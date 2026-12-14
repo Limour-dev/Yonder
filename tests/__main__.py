@@ -16,12 +16,15 @@ ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'tests/compose_smoke.py'}
 CRYPTO = {'tests.test_crypto', 'tests.test_https'}
 CLIENTS = CRYPTO | {'tests.test_cli', 'tests.test_names.NameCLI', 'tests.test_rotate.RotateCLI'}
+SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
+                    'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
+                    'tests.test_wal', 'tests.test_wal_recovery'}
 CONTRACTS = {'tests.test_' + name for name in
              ('cancel', 'timed', 'abandon', 'extend', 'dispute', 'subcontract', 'eligibility', 'attempts')}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
     'tests/wal.py': {'tests.test_wal', 'tests.test_capacity'},
-    'tests/capacity.py': {'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_capacity',
+    'tests/capacity.py': {'tests.test_wal', 'tests.test_capacity',
                           'tests.test_server', 'tests.test_timed', 'tests.test_service', 'tests.test_attempts',
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'},
     'yonder/attempts.py': {
@@ -36,9 +39,8 @@ IMPACT = {
     'yonder/sealed.py': CRYPTO,
     'requirements-e2ee.txt': CRYPTO,
     'yonder/__main__.py': CLIENTS,
-    'yonder/server.py': CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
-                                   'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
-                                   'tests.test_wal', 'tests.test_wal_recovery'},
+    'yonder/server.py': SERVER,
+    'yonder/writer.py': SERVER,
     'yonder/httpd.py': CLIENTS | {'tests.test_server'},
     'tests/client.py': CLIENTS,
     'tests/contracts.py': CONTRACTS | {'tests.test_capacity.WriterRecovery', 'tests.test_wal_recovery'},

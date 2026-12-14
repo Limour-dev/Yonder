@@ -13,6 +13,7 @@ from .common import MAX_BODY, PORT, WRITES, encode, rpc_body_size, unique_fields
 from .httpd import Connections, read_body
 from .service import ACTIVE, PAGE_SIZE, execute, expire_due
 from .store import Problem, backup, check_database, connect, initialize, utc_now
+from .writer import Writer
 
 WEB = Path(__file__).with_name('web')
 ASSETS = {
@@ -44,6 +45,7 @@ class GuildServer:
         self.directory = directory
         self.receiver = receiver
         self.writer = asyncio.Lock()
+        self.worker = Writer(directory)
         self.readers = asyncio.Semaphore(READ_SLOTS)
 
     async def dispatch(self, method, path, headers, reader):
@@ -105,9 +107,10 @@ class GuildServer:
 
     async def outcome(self, token, action, data, key):
         try:
-            # Bound competing SQLite readers before dispatch, independently of the
-            # writer queue. Each connection and transaction stays on one thread.
-            async with self.writer if action in WRITES else self.readers:
+            if action in WRITES:
+                async with self.writer:
+                    return 200, await self.worker.run(execute, token, action, data, key)
+            async with self.readers:
                 return 200, await asyncio.to_thread(execute, self.directory, token, action, data, key)
         except Problem as err:
             return err.status, {'error': err.code, 'hint': err.hint}
@@ -120,7 +123,7 @@ class GuildServer:
 
     async def scan(self):
         async with self.writer:
-            return await asyncio.to_thread(expire_due, self.directory)
+            return await self.worker.run(expire_due)
 
     async def scan_periodically(self, settled):
         while True:
@@ -134,14 +137,20 @@ class GuildServer:
                 print('timer storage error:', getattr(err, 'sqlite_errorname', 'unknown'), file=sys.stderr)
 
     async def serve(self, bind, port):
-        listener = await asyncio.start_server(Connections(self.dispatch), bind, port, start_serving=False)
-        async with listener:
+        clients = Connections(self.dispatch)
+        listener = await asyncio.start_server(clients, bind, port, start_serving=False)
+        try:
             settled = await self.scan()  # fail closed before accepting any requests
             await listener.start_serving()
             port = listener.sockets[0].getsockname()[1]
             mode = 'encrypted RPC' if self.receiver else 'local plaintext'
             print(f'Yonder test only ({mode}): http://{bind}:{port}', flush=True)
             await self.scan_periodically(settled)
+        finally:
+            listener.close()
+            clients.stop()
+            await asyncio.to_thread(self.worker.shutdown)
+            await listener.wait_closed()
 
 
 def inspect_guild(directory, *, clock=utc_now):

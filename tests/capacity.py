@@ -3,26 +3,23 @@
 import argparse
 import asyncio
 from collections import Counter, defaultdict, deque
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager, nullcontext
-from contextvars import ContextVar, copy_context
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
-from functools import partial
 from itertools import count
 import json
 from math import ceil
 from pathlib import Path
 import secrets
-import sqlite3
 from statistics import median
 import tempfile
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from yonder import attempts, names, server, service, store
-from yonder.common import WRITES, digest, encode, invite_code, secret_file
+from yonder import attempts, names, service, store
+from yonder.common import digest, encode, invite_code, secret_file
 from yonder.httpd import Connections
 from yonder.server import READ_SLOTS, GuildServer
 from yonder.service import PAGE_SIZE, execute, expire_due
@@ -327,12 +324,12 @@ WRITE_PHASES = {'post': ('connect', 'process', 'commit', 'close'),
 
 
 @contextmanager
-def writer_session(directory, mode):
-    """Route writes and scans only. Keep the server's existing lock and service transactions."""
-    wal = directory / (store.DB_NAME + '-wal')
-    writing = ContextVar('writing', default=False)
-    shared = None
-    stack = ExitStack()
+def writer_session(app, mode):
+    """Instrument the server writer, substituting fresh connections only in the controls."""
+    wal = app.directory / (store.DB_NAME + '-wal')
+    worker = app.worker
+    reuse = worker.checkout
+    discard = worker.discard
 
     def wal_bytes():
         try:
@@ -344,81 +341,47 @@ def writer_session(directory, mode):
     stats = dict(mode=mode, opens=0, requests=0, wal_start_bytes=start, wal_peak_bytes=start)
 
     @contextmanager
-    def reuse():
-        nonlocal shared
-        try:
-            if shared is None:
-                shared = stack.enter_context(connect(directory))
+    def measured():
+        opening = mode != 'reuse' or worker.db is None
+        with (reuse() if mode == 'reuse' else connect(app.directory)) as db:
+            if opening:
                 stats['opens'] += 1
-                stats['autocheckpoint_pages'] = shared.execute('PRAGMA wal_autocheckpoint').fetchone()[0]
-            try:
-                yield shared
-            finally:
-                # Replays and rejected writes can both leave an open transaction.
-                if shared.in_transaction:
-                    shared.rollback()
-        except sqlite3.Error:
-            # Commit may already be durable. Never retry here or lend out a suspect
-            # connection, even when the error came from rollback itself.
-            shared = None
-            stack.close()
-            raise
-
-    @contextmanager
-    def checkout():
-        if mode == 'reuse':
-            manager = reuse()
-        else:
-            manager = connect(directory)
-            stats['opens'] += 1
-        with manager as db:
+                if mode == 'reuse':
+                    stats['autocheckpoint_pages'] = db.execute('PRAGMA wal_autocheckpoint').fetchone()[0]
             stats['requests'] += 1
             try:
                 yield db
             finally:
-                # Sample before the final connection can close and remove the WAL.
                 stats['wal_peak_bytes'] = max(stats['wal_peak_bytes'], wal_bytes())
 
-    def acquire(path):
-        if not writing.get():
-            return connect(path)
-        if path != directory:
-            raise RuntimeError('unexpected writer directory')
-        samples = current_post.get()
-        return checkout() if samples is None else timed_connection(checkout(), samples)
+    @contextmanager
+    def checkout():
+        samples = current_post.get()  # set by timed_execute inside the worker
+        with (measured() if samples is None else timed_connection(measured(), samples)) as db:
+            yield db
 
-    to_thread = asyncio.to_thread
-
-    async def dispatch(fn, *args, **kwargs):
-        # Only the server's execute(directory, token, action, ...) and expire_due calls.
-        if fn is not server.expire_due and not (fn is server.execute and args[2] in WRITES):
-            return await to_thread(fn, *args, **kwargs)
-        # Like asyncio.to_thread, but with a fresh context on the selected executor.
-        ctx = copy_context()
-        ctx.run(writing.set, True)
-        return await asyncio.get_running_loop().run_in_executor(pool, ctx.run, partial(fn, *args, **kwargs))
+    async def fresh(fn, *args):
+        return await asyncio.to_thread(fn, app.directory, *args, connection=checkout())
 
     def shutdown():
         try:
             stats['wal_end_bytes'] = wal_bytes()
         finally:
             start = time.monotonic()
-            stack.close()
-            if shared is not None:
+            discard()
+            if mode == 'reuse':
                 stats['shutdown_close_ms'] = round((time.monotonic() - start) * 1000, 3)
         stats['wal_closed_bytes'] = wal_bytes()
 
-    executor = nullcontext() if mode == 'fresh' else ThreadPoolExecutor(max_workers=1)
-    with executor as pool, patch.object(asyncio, 'to_thread', dispatch), patch.object(service, 'connect', acquire):
+    dispatch = patch.object(worker, 'run', fresh) if mode == 'fresh' else nullcontext()
+    with dispatch, patch.object(worker, 'checkout', checkout):
         try:
             yield stats
         finally:
-            # asyncio.run has drained the default pool. Queue cleanup after any
-            # cancelled but still running work on the dedicated thread as well.
-            if pool is None:
-                shutdown()
-            else:
-                pool.submit(shutdown).result()
+            # asyncio.run has drained the default pool. Sample after any cancelled
+            # but still executing work on the dedicated thread as well.
+            with patch.object(worker, 'discard', shutdown):
+                worker.shutdown()
 
 
 @contextmanager
@@ -542,9 +505,9 @@ class DrillServer(GuildServer):
         await asyncio.sleep(delay)
         self.scheduled.append(target)  # exclude the final cancelled sleep
 
-    def timed_scan(self, directory):
+    def timed_scan(self, directory, *, connection):
         start = time.monotonic()
-        settled = expire_due(directory)
+        settled = expire_due(directory, connection=connection)
         self.transactions.append((start, time.monotonic()))
         return settled
 
@@ -671,8 +634,8 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_token, initi
         return call
 
     # Measure inside the worker thread, excluding dispatch and lock acquisition.
-    def timed_execute(directory, token, action, data, key):
-        # Each to_thread call runs in its own context, even when threads are reused.
+    def timed_execute(directory, token, action, data, key, *, connection=None):
+        # Each call runs in its own context, even when threads are reused.
         visitor = visitors.get(token) if action != 'post' else None
         if action == 'post':
             measurements = defaultdict(list)
@@ -682,7 +645,7 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_token, initi
             current_visit.set(samples)
             samples[action + '_wait_ms'].append(TimedSlots.wait.get())
         start = time.monotonic()
-        result = execute(directory, token, action, data, key)
+        result = execute(directory, token, action, data, key, connection=connection)
         finished = time.monotonic()
         elapsed = finished - start
         if visitor:
@@ -888,8 +851,8 @@ def main():
                         help='compare serial or parallel reads with one snapshot (default); lobby modes only')
     parser.add_argument('--read-slots', type=int, choices=range(1, READERS + 1), default=READ_SLOTS,
                         help='compare concurrent read limits during mixed load (default: server setting)')
-    parser.add_argument('--write-connection', choices=('fresh', 'dedicated', 'reuse'), default='fresh',
-                        help='fresh per write (default), fresh on one thread, or reused on one thread')
+    parser.add_argument('--write-connection', choices=('fresh', 'dedicated', 'reuse'), default='reuse',
+                        help='fresh per write, fresh on one thread, or reused on one thread (server default)')
     args = parser.parse_args()
     if args.lobby_load and args.peers not in LOBBY_MODES:
         parser.error('--lobby-load requires --peers ' + ', '.join(LOBBY_MODES))
@@ -929,7 +892,7 @@ def main():
         report['read_slots'] = args.read_slots
         app = DrillServer(directory, deadline)
         app.readers = TimedSlots(args.read_slots)
-        with writer_session(directory, args.write_connection) as stats:
+        with writer_session(app, args.write_connection) as stats:
             metrics, receipts = asyncio.run(load(app, load_pair[0], tasks[0], readers, args.lobby_load or 'snapshot',
                                                  writer_token=writer_token, initial_head=initial_head))
         requests = len(app.writer.holds) + len(app.batches) + 1  # include startup scan

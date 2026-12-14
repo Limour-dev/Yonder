@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tests import capacity, wal
+from tests import wal
 from yonder.server import GuildServer
 from yonder.store import connect
 
@@ -30,7 +30,7 @@ def serial_server(directory):
 class WalDrill(unittest.TestCase):
     def test_restart_after_snapshot_release(self):
         with (tempfile.TemporaryDirectory() as tmp,
-              patch.object(capacity, 'connect', checkpoint_each_write),
+              patch('yonder.writer.connect', checkpoint_each_write),
               patch.object(wal, 'GuildServer', serial_server)):
             for pinned in (False, True):
                 with self.subTest(pinned=pinned):

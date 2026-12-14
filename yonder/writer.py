@@ -1,0 +1,50 @@
+"""One SQLite connection owned by one worker, shared by requests and expiry scans."""
+
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
+from contextvars import copy_context
+from functools import partial
+import sqlite3
+
+from .store import connect
+
+
+class Writer:
+    def __init__(self, directory):
+        self.directory = directory
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='yonder-writer')
+        self.stack = ExitStack()
+        self.db = None
+
+    async def run(self, fn, *args):
+        # As with to_thread, don't carry request context over to the next call.
+        call = partial(fn, self.directory, *args, connection=self.checkout())
+        return await asyncio.get_running_loop().run_in_executor(self.pool, copy_context().run, call)
+
+    @contextmanager
+    def checkout(self):
+        try:
+            if self.db is None:
+                self.db = self.stack.enter_context(connect(self.directory))
+            try:
+                yield self.db
+            finally:
+                # Replays and business rejections may both leave a transaction open.
+                if self.db.in_transaction:
+                    self.db.rollback()
+        except sqlite3.Error:
+            # Even a failed commit may be durable. Discard, never retry here.
+            self.discard()
+            raise
+
+    def discard(self):
+        self.db = None
+        self.stack.close()
+
+    def shutdown(self):
+        # A cancelled await doesn't stop an executing transaction. Queue close
+        # behind it on the owning thread, then join the worker off the event loop.
+        with self.pool:
+            closed = self.pool.submit(self.discard)
+        closed.result()

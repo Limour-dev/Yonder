@@ -159,13 +159,13 @@ def rotate_credential(db, actor, credential, data, now):
                          'credential_id': replacement}
 
 
-def execute(directory, token, action, data, key='', *, clock=utc_now):
+def execute(directory, token, action, data, key='', *, clock=utc_now, connection=None):
     validate(action, data, key)
     if not valid_secret(token, 'member'):
         raise Problem(*UNAUTHORIZED)
     token_hash = digest(token)
     writing = action in WRITES
-    with connect(directory) as db:
+    with (connection if connection is not None else connect(directory)) as db:
         db.execute('BEGIN IMMEDIATE' if writing else 'BEGIN')
         now = clock()
         auth = db.execute('SELECT member_id,id,revoked_at FROM credentials WHERE digest=?',
@@ -277,8 +277,8 @@ def timeout(db, row, now):
                   VALUES (?,'timeout',?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
 
 
-def expire_due(directory, *, clock=utc_now):
-    with connect(directory) as db:
+def expire_due(directory, *, clock=utc_now, connection=None):
+    with (connection if connection is not None else connect(directory)) as db:
         db.execute('BEGIN IMMEDIATE')
         now = clock()
         rows = db.execute(DUE, (now, PAGE_SIZE)).fetchall()

@@ -10,7 +10,6 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-from tests.capacity import writer_session
 from tests.contracts import ContractCase, DUE, DURATION
 from tests.guild import NOW, POST
 from yonder import server, service, store
@@ -60,8 +59,7 @@ def crash_writer():
 
     with (patch.object(sqlite3, 'connect', partial(sqlite3.connect, factory=CrashWriter)),
           patch.object(server, 'execute', partial(service.execute, clock=lambda: NOW)),
-          patch.object(server, 'expire_due', partial(service.expire_due, clock=lambda: DUE)),
-          writer_session(directory, 'reuse')):
+          patch.object(server, 'expire_due', partial(service.expire_due, clock=lambda: DUE))):
         asyncio.run(exercise())
 
 

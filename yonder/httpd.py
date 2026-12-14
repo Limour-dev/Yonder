@@ -52,13 +52,20 @@ async def respond(writer, status, mime, body):
 class Connections:
     def __init__(self, dispatch):
         self.dispatch = dispatch
-        self.active = 0
+        self.active = set()
+        self.stopping = False
+
+    def stop(self):
+        self.stopping = True
+        for task in self.active:
+            task.cancel()
 
     async def __call__(self, reader, writer):
-        if self.active >= MAX_CONNECTIONS:
+        if self.stopping or len(self.active) >= MAX_CONNECTIONS:
             writer.close()
             return
-        self.active += 1
+        task = asyncio.current_task()
+        self.active.add(task)
         try:
             try:
                 async with asyncio.timeout(IO_TIMEOUT):
@@ -74,5 +81,5 @@ class Connections:
             # Never log request lines, headers, bodies or tokens.
             print('connection error:', type(err).__name__, file=sys.stderr)
         finally:
-            self.active -= 1
+            self.active.remove(task)
             writer.transport.abort()  # also discard pending output on timeout

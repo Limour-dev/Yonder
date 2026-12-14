@@ -1,6 +1,7 @@
 """Real loopback streams, isolated database, no external client or server."""
 
 import asyncio
+from functools import partial
 import json
 from pathlib import Path
 import sqlite3
@@ -9,7 +10,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from tests.guild import token
+from tests.guild import POST, token
 from yonder.common import encode, secret_file
 from yonder.httpd import Connections
 from yonder.server import READ_SLOTS, GuildServer
@@ -17,16 +18,13 @@ from yonder.service import PAGE_SIZE, execute
 from yonder.store import initialize
 
 
-class AsyncServer(unittest.IsolatedAsyncioTestCase):
+class Loopback(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'guild'
         initialize(directory, 1000)
         self.app = GuildServer(directory)
         self.token = token()
         self.join = encode({'invite': secret_file(directory / 'root.invite', 'invite')})
-        listener = await asyncio.start_server(Connections(self.app.dispatch), '127.0.0.1', 0)
-        await self.enterAsyncContext(listener)
-        self.address = listener.sockets[0].getsockname()
 
     def post(self, action, body):
         return (f'POST /v1/{action} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {self.token}\r\n'
@@ -46,6 +44,108 @@ class AsyncServer(unittest.IsolatedAsyncioTestCase):
             finally:
                 writer.close()
                 await writer.wait_closed()
+
+
+class ServerLifetime(Loopback):
+    def track_writer(self, before_commit):
+        trace = []
+
+        class Tracked(sqlite3.Connection):
+            def commit(db):
+                before_commit(db)
+                super().commit()
+                trace.append(('commit', threading.current_thread()))
+
+            def close(db):
+                super().close()
+                trace.append(('close', threading.current_thread()))
+
+        self.enterContext(patch.object(sqlite3, 'connect', partial(sqlite3.connect, factory=Tracked)))
+        return trace
+
+    async def test_failed_first_scan_never_accepts_and_joins_writer(self):
+        def fail(db):
+            self.assertTrue(db.in_transaction)
+            raise sqlite3.OperationalError('startup scan')
+
+        trace = self.track_writer(fail)
+        with patch.object(asyncio.Server, 'start_serving') as start:
+            with self.assertRaisesRegex(sqlite3.OperationalError, 'startup scan'):
+                await self.app.serve('127.0.0.1', 0)
+            start.assert_not_called()
+        (event, owner), = trace
+        self.assertEqual(event, 'close')
+        self.assertFalse(owner.is_alive())
+
+    async def test_stop_cancels_queued_request_but_waits_for_running_commit(self):
+        loop = asyncio.get_running_loop()
+        ready, started, queued = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        release = threading.Event()
+        outcome = self.app.outcome
+
+        def listening(message, *, flush):
+            self.address = ('127.0.0.1', int(message.rsplit(':', 1)[1]))
+            ready.set()
+
+        def pause(db):
+            row = db.execute("SELECT id FROM events WHERE action='join'").fetchone()
+            if row:
+                self.join_event = row[0]
+                loop.call_soon_threadsafe(started.set)
+                self.assertTrue(release.wait(5))
+
+        async def observe(token, action, data, key):
+            if action == 'post':
+                queued.set()
+            return await outcome(token, action, data, key)
+
+        async def send(action, body):
+            reader, writer = await asyncio.open_connection(*self.address)
+            self.addAsyncCleanup(writer.wait_closed)
+            self.addCleanup(writer.close)
+            writer.write(self.post(action, body))
+            return reader
+
+        trace = self.track_writer(pause)
+        with (patch('yonder.server.print', listening), patch.object(self.app, 'outcome', observe),
+              patch('yonder.server.sleep', lambda _: asyncio.Event().wait())):
+            serving = asyncio.create_task(self.app.serve('127.0.0.1', 0))
+            try:
+                async with asyncio.timeout(3):
+                    await ready.wait()
+                    first = await send('join', self.join)
+                    await started.wait()
+                    second = await send('post', encode(POST))
+                    await queued.wait()
+                    serving.cancel()
+                    # Both HTTP handlers stop even while the worker is blocked.
+                    self.assertEqual(await first.read(), b'')
+                    self.assertEqual(await second.read(), b'')
+                    self.assertFalse(serving.done())
+            finally:
+                release.set()
+                if not serving.cancelling():
+                    serving.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await serving
+
+        owner = trace[0][1]
+        self.assertEqual(trace, [('commit', owner), ('commit', owner), ('close', owner)])
+        self.assertFalse(owner.is_alive())
+        # The lost join response is replayable. The queued post didn't take funds.
+        replay = execute(self.app.directory, self.token, 'join', json.loads(self.join), 'one')
+        self.assertEqual(replay['event_id'], self.join_event)
+        wallet = execute(self.app.directory, self.token, 'wallet', {})
+        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000, 0))
+
+
+class AsyncServer(Loopback):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.addAsyncCleanup(asyncio.to_thread, self.app.worker.shutdown)
+        listener = await asyncio.start_server(Connections(self.app.dispatch), '127.0.0.1', 0)
+        await self.enterAsyncContext(listener)
+        self.address = listener.sockets[0].getsockname()
 
     async def test_partial_body_does_not_block_replays(self):
         raw = self.post('join', self.join)
@@ -71,9 +171,11 @@ class AsyncServer(unittest.IsolatedAsyncioTestCase):
         loop = asyncio.get_running_loop()
         started, release = asyncio.Event(), threading.Event()
 
-        def slow_scan(directory):
-            loop.call_soon_threadsafe(started.set)
-            self.assertTrue(release.wait(5))
+        def slow_scan(directory, *, connection):
+            with connection as db:
+                db.execute('BEGIN IMMEDIATE')
+                loop.call_soon_threadsafe(started.set)
+                self.assertTrue(release.wait(5))
 
         with patch('yonder.server.expire_due', slow_scan):
             scan = asyncio.create_task(self.app.scan())
@@ -83,9 +185,15 @@ class AsyncServer(unittest.IsolatedAsyncioTestCase):
                 status, _ = await self.request(self.post('me', b'{}'))
                 self.assertEqual(status, 200)
                 self.assertFalse(replay.done())
+                # The coroutine lock is released on cancellation, but the writer
+                # must finish and roll back the scan before serving the replay.
+                scan.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await scan
+                self.assertEqual((await self.request(self.post('me', b'{}')))[0], 200)
+                self.assertFalse(replay.done())
             finally:
                 release.set()
-                await scan
             self.assertEqual(await replay, receipt)
 
     async def test_full_read_queue_leaves_writes_and_scans_independent(self):

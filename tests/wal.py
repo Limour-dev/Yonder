@@ -27,8 +27,8 @@ def wal_sample(path):
         return int.from_bytes(header[12:16], 'big'), stream.seek(0, 2)
 
 
-async def exercise(directory, publisher, worker, records, posts, pin_reader):
-    app = GuildServer(directory)
+async def exercise(app, publisher, worker, records, posts, pin_reader):
+    directory = app.directory
     if await app.scan():  # open the shared writer before taking the snapshot
         raise RuntimeError('unexpected expiry during WAL drill')
     expected, totals = list(reversed(records)), attempt_totals(records)
@@ -97,8 +97,9 @@ def drill(directory, posts, pin_reader, history):
     records = {}
     sizes = dict(history=history, active=PAGE_SIZE + 1, pending=0)
     seed(directory, publisher, worker, **sizes, reconcile_orders=False, reopen=None, records=records)
-    with writer_session(directory, 'reuse') as stats:
-        phases, receipts = asyncio.run(exercise(directory, publisher, worker, records, posts, pin_reader))
+    app = GuildServer(directory)
+    with writer_session(app, 'reuse') as stats:
+        phases, receipts = asyncio.run(exercise(app, publisher, worker, records, posts, pin_reader))
     if stats['opens'] != 1 or stats['requests'] != 4 * posts + 1 or len(receipts) != 2 * posts:
         raise RuntimeError('unexpected WAL drill request counts')
     audit(directory, publisher, worker, [], receipts, **sizes, peers={},
