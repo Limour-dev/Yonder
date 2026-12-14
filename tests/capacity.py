@@ -10,7 +10,6 @@ from itertools import count
 import json
 from math import ceil
 from pathlib import Path
-import resource
 import secrets
 from statistics import median
 import tempfile
@@ -316,6 +315,45 @@ def seed_timers(directory, publisher, worker):
     return tasks, datetime.fromisoformat(receipt['deadline_at']).timestamp()
 
 
+@dataclass(frozen=True)
+class ScanWait:
+    waiting: float
+    acquired: float
+    first: int  # completed write count when the scanner requested the lock
+    stop: int   # completed write count when it acquired the lock
+    busy: bool
+
+    def queue_report(self, holds):
+        # Only the tail of the current holder overlaps the wait. All other
+        # predecessors acquire and release entirely inside this interval.
+        ahead = holds[self.first:self.stop]
+        if len(ahead) != self.stop - self.first or (self.busy and not ahead):
+            raise RuntimeError('missing write holds during scan wait')
+        cursor = self.waiting
+        holder = None
+        if self.busy:
+            holder, start, cursor, _ = ahead[0]
+            if not start <= self.waiting <= cursor:
+                raise RuntimeError('missing active writer at scan request')
+            ahead = ahead[1:]
+        times = {'in_flight_ms': cursor - self.waiting, 'handoff_ms': 0,
+                 'post_hold_ms': 0, 'replay_hold_ms': 0, 'post_tx_ms': 0, 'replay_tx_ms': 0}
+        order = []
+        for kind, start, end, tx in ahead:
+            if start < cursor:
+                raise RuntimeError('overlapping write holds')
+            times['handoff_ms'] += start - cursor
+            times[kind + '_hold_ms'] += end - start
+            times[kind + '_tx_ms'] += tx
+            order.append(kind)
+            cursor = end
+        if cursor > self.acquired:
+            raise RuntimeError('writer held lock past scan acquisition')
+        times['handoff_ms'] += self.acquired - cursor
+        return {'in_flight': holder, 'order': order, 'posts': order.count('post'), 'replays': order.count('replay'),
+                **{k: round(v * 1000, 3) for k, v in times.items()}}
+
+
 class TimedLock(asyncio.Lock):
     def __init__(self):
         super().__init__()
@@ -325,11 +363,15 @@ class TimedLock(asyncio.Lock):
         self.scanner = None
 
     async def acquire(self):
+        scanner = asyncio.current_task() is self.scanner
+        if scanner:
+            # No await between sampling the queue boundaries and requesting the lock.
+            first, busy = len(self.holds), self.locked()
         start = time.monotonic()
         await super().acquire()
         acquired = time.monotonic()
-        if asyncio.current_task() is self.scanner:
-            self.scans.append((start, acquired))
+        if scanner:
+            self.scans.append(ScanWait(start, acquired, first, len(self.holds), busy))
         else:
             self.writes.append(acquired - start)
             self.acquired = acquired
@@ -337,7 +379,7 @@ class TimedLock(asyncio.Lock):
 
     def release(self):
         if asyncio.current_task() is not self.scanner:
-            self.holds.append(time.monotonic() - self.acquired)
+            self.holds.append((self.acquired, time.monotonic()))
         super().release()
 
 
@@ -380,20 +422,21 @@ class DrillServer(GuildServer):
             self.done.set()
         return settled
 
-    def scan_report(self):
+    def scan_report(self, holds):
         # One periodic scanner: exactly one sleep, lock, transaction and return per batch.
         samples = zip(self.scheduled, self.writer.scans, self.transactions, self.batches, strict=True)
         batches = []
-        for target, (waiting, acquired), (started, finished), (n, returned) in samples:
-            stages = {'scheduled_lag_ms': target - self.deadline, 'wake_ms': waiting - target,
-                      'wait_ms': acquired - waiting, 'dispatch_ms': started - acquired,
+        for target, scan, (started, finished), (n, returned) in samples:
+            stages = {'scheduled_lag_ms': target - self.deadline, 'wake_ms': scan.waiting - target,
+                      'wait_ms': scan.acquired - scan.waiting, 'dispatch_ms': started - scan.acquired,
                       'tx_ms': finished - started, 'resume_ms': returned - finished,
                       'lag_ms': returned - self.deadline}
-            batches.append({'count': n} | {k: round(v * 1000, 3) for k, v in stages.items()})
+            batches.append({'count': n, 'queue': scan.queue_report(holds),
+                            **{k: round(v * 1000, 3) for k, v in stages.items()}})
         expected = [min(PAGE_SIZE, TIMERS - i) for i in range(0, TIMERS, PAGE_SIZE)]
         if [batch['count'] for batch in batches] != expected:
             raise RuntimeError('unexpected expiry batch sizes')
-        return {'scan_wait_ms': summary(end - start for start, end in self.writer.scans),
+        return {'scan_wait_ms': summary(s.acquired - s.waiting for s in self.writer.scans),
                 'scan_tx_ms': summary(end - start for start, end in self.transactions),
                 'expiry_batches': batches}
 
@@ -453,20 +496,25 @@ def write_report(lock, stages, receipts, writes):
     # Transactions run serially under the lock; HTTP responses can arrive out of order.
     seen = set()
     samples = defaultdict(list)
-    for (key, elapsed, balances), hold in zip(stages, lock.holds, strict=True):
+    holds = []
+    for (key, started, finished, balances), (acquired, released) in zip(stages, lock.holds, strict=True):
+        if not acquired <= started <= finished <= released:
+            raise RuntimeError('write transaction outside lock interval')
         replay = key in seen
         if len(balances) != (0 if replay else 1):
             raise RuntimeError('expected one balance check per new post and none on replay')
         seen.add(key)
         kind = 'replay' if replay else 'post'
+        elapsed = finished - started
+        holds.append((kind, acquired, released, elapsed))
         samples[kind + '_tx_ms'].append(elapsed)
-        samples[kind + '_hold_ms'].append(hold)
+        samples[kind + '_hold_ms'].append(released - acquired)
         samples['post_balance_ms'].extend(balances)
     if seen != receipts.keys() or not samples['replay_tx_ms'] or len(stages) != len(writes):
         raise RuntimeError('missing transactions or replay samples')
     if len({r['task_id'] for r in receipts.values()}) != len(receipts):
         raise RuntimeError('different keys produced the same task')
-    return {metric: summary(values, 3) for metric, values in samples.items()}
+    return {metric: summary(values, 3) for metric, values in samples.items()}, holds
 
 
 async def load(app, publisher, task, readers, lobby_load, *, writer_token, initial_head):
@@ -504,11 +552,12 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_token, initi
             samples[action + '_wait_ms'].append(TimedSlots.wait.get())
         start = time.monotonic()
         result = execute(directory, token, action, data, key)
-        elapsed = time.monotonic() - start
+        finished = time.monotonic()
+        elapsed = finished - start
         if visitor:
             samples[action + '_tx_ms'].append(elapsed)
         if action == 'post':
-            write_stages.append((key, elapsed, balances))
+            write_stages.append((key, start, finished, balances))
         elif (token, action) != (publisher, 'me'):  # exclude slow clients released after settlement
             read_stages.append((action, TimedSlots.wait.get(), elapsed))
         return result
@@ -621,8 +670,9 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_token, initi
     report = {'read_ms': summary(t for samples in reads.values() for t in samples), 'read_stages': by_action,
               'write_ms': summary(writes), 'new_posts': len(receipts),
               'write_wait_ms': summary(app.writer.writes)}
-    report.update(write_report(app.writer, write_stages, receipts, writes))
-    report.update(app.scan_report())
+    write_metrics, holds = write_report(app.writer, write_stages, receipts, writes)
+    report.update(write_metrics)
+    report.update(app.scan_report(holds))
     if visits:
         actions = ('lobby',) if lobby_load == 'snapshot' else ('me', 'list', 'wallet')
         metrics = {'first_page_ms', 'entrance_ms', 'wallet_ms', 'reviews_ms'}
@@ -691,6 +741,8 @@ def audit(directory, publisher, worker, tasks, receipts, history, active, pendin
 
 
 def main():
+    import resource  # Linux drill only; queue accounting tests are portable.
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--history', type=int, default=0, help='completed commissions before mixed load (0..10000)')
     parser.add_argument('--active', type=int, default=0, help='working commissions before mixed load (0..10000)')
