@@ -29,6 +29,9 @@ label, summary { display: block; font-size: 15px; font-weight: 600; }
 summary { display: list-item; color: var(--teal); }
 label { margin: 18px 0; }
 input, textarea { display: block; padding: 12px; border: 1px solid #c7d3cf; background: white; font-size: 16px; font-weight: normal; width: 100%; margin-top: 6px; }
+input[type=checkbox] { width: auto; display: inline; accent-color: var(--teal); }
+#keywords { display: flex; flex-wrap: wrap; gap: 6px; }
+#workReminder { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 textarea { resize: vertical; }
 input[type=file] { padding: 16px; font-size: 14px; border-style: dashed; background: #f6faf6; }
 input::file-selector-button { border: 0; border-radius: 6px; padding: 7px 10px; background: #e1eee8; color: var(--teal); margin-right: 12px; cursor: pointer; }
@@ -66,7 +69,7 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 .chatGrid { display: grid; grid-template-columns: 28% minmax(0,1fr); gap: 20px; }
 #inbox { max-height: 46vh; overflow-y: auto; }
 #inbox button { text-align: left; }
-#findPeople input { flex: 1; min-width: 0; margin: 0; }
+#findPeople input, #subscribe input { flex: 1; min-width: 0; margin: 0; }
 #chatter { max-height: 12rem; overflow-y: auto; }
 .chatLine { padding: 10px 0; border-top: 1px solid var(--line); }
 .chatLine p { color: inherit; margin: 4px 0; white-space: pre-wrap; unicode-bidi: plaintext; }

@@ -44,8 +44,13 @@ def arguments():
     revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
     revoke.add_argument('invite_id', help='full ID from invites, not the code; same ID retries')
     commands.add_parser('me', help='show my membership')
-    lobby = commands.add_parser('lobby', help='membership, wallet, board, public chat and unread counts')
+    lobby = commands.add_parser('lobby', help='membership, wallet, board, work, task alerts and chat previews')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS, help='0..20 previews (default 10)')
+    subscribe = commands.add_parser('subscribe', help='watch open jobs by title or criteria; never takes work')
+    subscribe.add_argument('keyword', help='literal substring, 1..64 characters')
+    unsubscribe = commands.add_parser('unsubscribe', help='remove one of my keyword subscriptions')
+    unsubscribe.add_argument('subscription_id', help='from opportunities')
+    dismiss = commands.add_parser('dismiss', help='hide my alert for one version; does not waive priority')
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
     dm = commands.add_parser('dm', help='send stdin to one member (server-readable)')
     dm.add_argument('member_id')
@@ -84,6 +89,7 @@ def arguments():
                               ('messages', 'public history, or private history given a room ID'),
                               ('inbox', 'my DMs and groups with unread counts'),
                               ('people', 'published profiles, optionally filter nickname or bio'),
+                              ('opportunities', 'my keywords and eligible, undismissed matches or targeted jobs'),
                               ('attempts', 'my work attempts, outcomes and payments'),
                               ('postings', 'open and in-progress jobs I published'),
                               ('reviews', 'pending submissions and disputes on jobs I published'),
@@ -124,7 +130,7 @@ def arguments():
     take = commands.add_parser('take', help='agree to contract version and escrow deposit')
     decline = commands.add_parser('decline-priority', help='end my priority period early without taking the job')
     cancel = commands.add_parser('cancel', help='withdraw my never-taken commission and recover its reward')
-    for command in (take, decline, cancel):
+    for command in (take, decline, cancel, dismiss):
         command.add_argument('task_id')
         command.add_argument('--version', type=int, required=True)
     for command in (post, take):
@@ -161,6 +167,7 @@ def arguments():
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
                              help='G to refund from original reward; worker gets remainder and all deposits')
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, dispute, propose, settle,
+                    subscribe, unsubscribe, dismiss,
                     lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     return vars(parser.parse_args())

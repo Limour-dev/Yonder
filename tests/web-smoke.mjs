@@ -3,7 +3,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn, execFileSync} from 'node:child_process';
-import {chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
+import {chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {setTimeout as wait} from 'node:timers/promises';
 
@@ -83,16 +83,21 @@ async function browser(t, home) {
   };
 }
 
-test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {timeout: 45000}, async t => {
+test('Web ↔ CLI: both roles, lost response, private text, subscriptions and timed subcontracting', {timeout: 60000}, async t => {
   const root = mkdtempSync('/tmp/yonder-test-');
   const guild = `${root}/guild`;
   execFileSync('python3', ['-m', 'yonder.server', 'init', guild, '--grant', '1000', '--rare-name', '远方']);
-  const server = spawn('python3', ['-m', 'yonder.server', 'serve', guild, '--port', '0']);
-  t.after(async () => {
+  let server, url;
+  async function start(...args) {
+    server = spawn('python3', ['-m', 'yonder.server', 'serve', guild, '--port', '0', ...args]);
+    const [out] = await once(server.stdout, 'data');
+    url = out.toString().trim().split(' ').pop() + '/';
+  }
+  async function stop() {
     if (server.kill()) await once(server, 'exit');
-  });
-  const [out] = await once(server.stdout, 'data');
-  const url = out.toString().trim().split(' ').pop() + '/';
+  }
+  t.after(stop);
+  await start();
   const cli = (args, input = '', who = 'B') => JSON.parse(execFileSync('python3', ['-m', 'yonder',
     '--port', new URL(url).port, '--home', `${root}/${who}`, ...args], {input, timeout: 10000}));
   let ui;
@@ -225,11 +230,27 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await click('#enter');
   await check(`q('available').textContent === '500 G' && q('items').querySelectorAll('.card').length === 3`);
   assert.equal((await evaluate(`window.fetch = fetchLogin; lobbyRequests.join(',')`)).value, '/v1/lobby');
+  await check(`q('opportunities').textContent.includes('（1）')`);
+  await click('#opportunities');
+  await check(`q('items').textContent.includes('指定给你') && !q('keywords').childElementCount`);
+  await evaluate(`q('watchWord').value = 'teSt'`);
+  await click('#subscribe button');
+  await check(`q('keywords').textContent.includes('teSt') && q('items').children.length === 1`);
+  await click('#refresh');
+  await check(`q('opportunities').textContent.includes('（1）')`);
+  await click('#items button:last-child');
+  await check(`q('opportunities').textContent === '委托提醒' && !q('items').querySelector('button')`);
+  await click('#keywords button');
+  await check(`!q('keywords').childElementCount`);
+  await click('#board');
   await click('.card');
   await check(`q('terms').textContent.includes('仅指定成员') && q('terms').textContent.includes('你符合接单资格')`);
   await check(`q('decline').hidden && q('cancel').hidden`);
   await click('#take');
   await check(`!q('submit').hidden`);
+  await click('#board');
+  await check(`q('workReminder').textContent.includes('1 单未提交')`);
+  await click('#workReminder button');
   await evaluate(`q('submit').elements.body.value = 'test'`);
   await click('#submit button');
   await check(`q('state').innerText === '待验收'`);
@@ -327,10 +348,12 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await click('.card');
   await check(`q('take').hidden && q('decline').hidden && q('terms').textContent.includes('CLI')`);
   await check(`q('terms').textContent.includes('自筹分包')`);
-  // Use the downloaded test identity for A's CLI-only timed contract.
-  const terms = ['--duration-seconds', '600', '--allow-dispute'];
-  const claim = cli(['take', parent.task_id, '--version', '1', ...parentTerms, '--key', 'parent'], '', 'Downloads');
-  const disputed = cli([...post, ...terms, '--parent-attempt-id', claim.attempt_id, '--key', 'case'], '', 'Downloads');
+  // Firefox can still change download permissions; give A a private CLI home like B and C.
+  mkdirSync(`${root}/A`, {mode: 0o700});
+  writeFileSync(`${root}/A/member.key`, readFileSync(key), {mode: 0o600, flag: 'wx'});
+  const terms = ['--duration-seconds', '600', '--allow-dispute', '--allow-subcontract'];
+  const claim = cli(['take', parent.task_id, '--version', '1', ...parentTerms, '--key', 'parent'], '', 'A');
+  const disputed = cli([...post, ...terms, '--parent-attempt-id', claim.attempt_id, '--key', 'case'], '', 'A');
   await click('#postings');
   await check(`q('items').textContent.includes('可用 CLI 撤单')`);
   await click('#items button');
@@ -339,6 +362,10 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await click('#postings');
   await check(`q('items').textContent.includes('执行截止 ${cli(['show', disputed.task_id]).deadline_at}')`);
   cli(['submit', work, '--key', 'case'], 'private delivery');
+  // A subcontract template with additional dispute terms must not enable basic web acceptance.
+  await click('#reviews');
+  await click('#items button');
+  await check(`q('state').innerText === '待验收' && q('accept').hidden && q('terms').textContent.includes('仅供查看')`);
   const objection = cli(['dispute', work, '--key', 'case'], 'private objection');
   const offer = cli(['propose', work, '--after-id', objection.event_id, '--publisher-refund', '25', '--key', 'case']);
   await click('#reviews');
@@ -346,7 +373,7 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await check(`!q('items').textContent.includes('private')`);
   await click('#items button');
   await check(`q('state').innerText === '异议中' && q('accept').hidden && q('terms').textContent.includes('CLI')`);
-  const settled = cli(['settle', work, '--offer-id', offer.event_id, '--publisher-refund', '25', '--key', 'case'], '', 'Downloads');
+  const settled = cli(['settle', work, '--offer-id', offer.event_id, '--publisher-refund', '25', '--key', 'case'], '', 'A');
   await click('#outcomes');
   await check(`q('listSummary').textContent.includes('双方和解 1') && !q('items').textContent.includes('private')`);
   await check(`q('items').firstElementChild.textContent.includes('本人实付 175 G · 出资 200 G · 退款 25 G')`);
@@ -404,4 +431,61 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await click('#reload');
   await click('#accept');
   await check(`q('state').innerText === '已结算'`);
+
+  // A posts and logs out. B finds the job via a subscription, C via a direct offer.
+  cli(['subscribe', '术语表', '--key', 'watch']);
+  const balance = who => cli(['wallet'], '', who).available_g;
+  const before = ['A', 'B', 'C'].map(balance);
+  await click('#create');
+  await evaluate(`const glossaryForm = q('post').elements;
+    glossaryForm.title.value = '术语表'; glossaryForm.criteria.value = '解释 UTC';
+    glossaryForm.reward_g.value = 100; glossaryForm.deposit_g.value = 25; glossaryForm.allow_subcontract.click()`);
+  await click('#post button');
+  await check(`q('message').textContent.includes('时限')`);
+  await evaluate(`q('post').elements.duration_seconds.value = 600;
+    q('post').elements.duration_seconds.dispatchEvent(new Event('input', {bubbles:true}))`);
+  await check(`q('post').querySelector('.terms').textContent.includes('超时全额押金')`);
+  await click('#post button');
+  await check(`!q('cancel').hidden && q('terms').textContent.includes('允许接单者自筹分包')`);
+  await open(url);
+  assert.equal(cli(['lobby']).opportunities.total, 1);
+  const job = cli(['opportunities']).items[0];
+  assert.equal(job.reason, 'keyword');
+  const contract = cli(['show', job.task_id]);
+  assert.ok(contract.eligible_to_take && contract.terms.subcontract);
+  const main = cli(['take', job.task_id, '--version', '1', ...parentTerms, '--key', 'glossary']);
+  assert.equal(cli(['lobby']).work.first.attempt_id, main.attempt_id);
+  cli(['chat', '--key', 'help'], '我能查词', 'C');
+  const partner = cli(['lobby']).chat.public[0].sender;
+  const request = cli(['dm', partner, '--key', 'ask'], '查一个词，30 G？');
+  cli(['send', request.room_id, '--key', 'yes'], '可以', 'C');
+  assert.equal(cli(['unread', request.room_id]).items[0].body, '可以');
+  const sub = cli(['post', '查词', '--criteria', 'UTC 中文全称', '--reward', '30', '--deposit', '5',
+    '--parent-attempt-id', main.attempt_id, '--target-member-id', partner, '--key', 'word']);
+  const offerToC = cli(['opportunities'], '', 'C').items[0];
+  assert.equal(offerToC.task_id, sub.task_id);
+  assert.equal(offerToC.reason, 'target');
+  const lookup = cli(['take', sub.task_id, '--version', '1', '--key', 'lookup'], '', 'C');
+  cli(['submit', lookup.attempt_id, '--key', 'answer'], '协调世界时', 'C');
+  assert.equal(cli(['show', sub.task_id]).submission.body, '协调世界时');
+  cli(['accept', lookup.attempt_id, '--key', 'pay-child']);
+  cli(['submit', main.attempt_id, '--key', 'define'], 'UTC 即协调世界时');
+  assert.equal(cli(['lobby']).work.total, 0);
+  // Another earlier job and a name auction are still running on this test guild.
+  await stop();
+  await start('--resume-timers');
+  await open(url);
+  await click('#returning summary');
+  await upload('key', key);
+  await click('#enter');
+  await click('#reviews');
+  await click('#items button');
+  await check(`q('terms').textContent.includes('执行已停表') && q('body').textContent === 'UTC 即协调世界时'`);
+  await click('#workerProfile');
+  await check(`q('people').textContent.includes('会写 Python')`);
+  await click('#reviews');
+  await click('#items button');
+  await click('#accept');
+  await check(`q('state').innerText === '已结算'`);
+  assert.deepEqual(['A', 'B', 'C'].map(balance), [before[0] - 100, before[1] + 70, before[2] + 30]);
 });

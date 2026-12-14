@@ -21,10 +21,11 @@ SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names'
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
                     'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup'}
 CONTRACTS = {'tests.test_' + name for name in
-             ('cancel', 'timed', 'abandon', 'extend', 'dispute', 'subcontract', 'eligibility', 'attempts')}
+             ('cancel', 'timed', 'abandon', 'extend', 'dispute', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
     'yonder/social.py': {'tests.test_social', 'tests.test_service', 'tests.test_cli'},
+    'yonder/opportunities.py': CONTRACTS | SERVER | {'tests.test_service'},
     'tests/backup.py': {'tests.test_backup', 'tests.test_capacity'},
     'tests/wal.py': {'tests.test_wal', 'tests.test_capacity'},
     'tests/capacity.py': {'tests.test_backup', 'tests.test_wal', 'tests.test_capacity',

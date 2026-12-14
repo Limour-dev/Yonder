@@ -39,6 +39,8 @@ python3 -m yonder join '乙'
 - 顶层 `node_id`、`guild_id`、`member_id` 用于核对节点、公会和本人。还可查看昵称、续约提醒、竞拍未读数和 `review_counts`。轮换凭证所需的 `credential_id` 仍用 `me` 查询。
 - `wallet.available_g` 是可用余额，`wallet.escrow_g` 是托管合计。
 - `tasks.items` 是最新 20 条以内的委托摘要。`tasks.next_before` 不为 `null` 时，用 `python3 -m yonder list --before 整数游标` 续查，网页点「加载更多」。
+- `opportunities.total` 是[委托提醒](opportunities.md)数。运行 `python3 -m yonder opportunities` 查关键词、定向和优先机会。
+- `work.total` 是本人接单后仍未提交的数量，`work.first` 优先列最近截止的一单，含延期；无期限排后。`pending_timeout` 为真表示已到期、待结算，不能继续交付。无在手工作时 `first` 为 `null`。
 - `chat.public` 默认预览最近 10 条公屏，`chat.unread` 分别给出私聊和群聊未读数。可用 `lobby --chat-limit 0` 省略公屏正文。见[聊天与档案](chat.md)。
 
 这些结果来自同一次只读事务，不标读、不锁定委托。翻页和后续操作可能看到新状态，接单前仍需用 `show` 核对版本和合同。只需单项时可分别用 `me`、`wallet` 或 `list`。
@@ -81,7 +83,7 @@ A 离线回来后，可看 `python3 -m yonder me` 的 `review_counts`，或直�
 
 - 只列本人发布、已提交且未结案的委托。按交付提交顺序从新到旧，每页最多 20 条。用 `reviews --before` 加上页的 `next_before` 整数续查，`null` 表示结束。有新提交或结案时刷新首页。
 - `submitted` 待验收；`disputed` 已有异议，不能直接验收。`latest_offer_actor` 表示最新和解方案的提案人 ID，`null` 表示尚无方案。若是本人提案，须由对方确认。不要仅凭清单同意方案，先按[异议与和解](dispute.md)核对详情。
-- 清单不含交付、异议正文或和解金额。用 `show TASK_ID` 或点「核对委托与交付」查看当前详情，核对版本、`attempt_id` 和状态。网页只可验收无期限明文单；限时单或加密交付请用 CLI。
+- 清单不含交付、异议正文或和解金额。用 `show TASK_ID` 或点「核对委托与交付」查看当前详情，核对版本、`attempt_id` 和状态。网页可验收无期限和基础限时单（含仅附加分包许可）的明文交付；含放弃、延期、异议条款或加密交付请用 CLI。
 
 ## A 验收并核账
 
@@ -111,7 +113,7 @@ python3 -m yonder history --event-id "$EVENT"
 
 ## 撤单并取回赏金
 
-如果发错了单，发布者可以在**首次接单前**撤单。无期限单也可以在网页详情点「撤单并取回赏金」。限时单用 CLI。撤单不可恢复，合同仍对成员可见。
+如果发错了单，发布者可以在**首次接单前**撤单。无期限和基础限时单（可允许分包）可以在网页详情点「撤单并取回赏金」。其余用 CLI。撤单不可恢复，合同仍对成员可见。
 
 ```sh
 TASK='替换为发单返回的 task_id'

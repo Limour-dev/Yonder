@@ -50,6 +50,7 @@
       </div>
       <nav aria-label="公会">
         <button id="board" class="tab">委托大厅</button><button id="ledger" class="tab">交易流水</button>
+        <button id="opportunities" class="tab">委托提醒</button>
         <button id="talk" class="tab">消息</button><button id="directory" class="tab">找同伴</button>
         <button id="postings" class="tab">待接与执行中</button>
         <button id="reviews" class="tab">待验收与异议</button>
@@ -73,6 +74,7 @@
         </form>
       </dialog>
       <section id="square" class="panel social" hidden>
+        <div id="workReminder" class="row" hidden></div>
         <div class="row"><h2>公屏</h2><button class="quiet" id="openChat">加入聊天 →</button></div>
         <div id="chatter"></div>
       </section>
@@ -119,6 +121,15 @@
         </div>
       </section>
       <section id="listing">
+        <section id="subscriptions" class="panel social" hidden>
+          <h2>订阅委托</h2>
+          <p>匹配标题或验收条件，最多 16 个关键词。指定给你或仍在你优先期内的委托会自动列出。</p>
+          <form id="subscribe" class="row" autocomplete="off">
+            <input id="watchWord" maxlength="64" aria-label="订阅关键词" placeholder="例如：校对" required><button>订阅</button>
+          </form>
+          <div id="keywords"></div>
+          <small>仅本人可查，节点可读。只提醒符合接单资格的待接单，不检查余额、不自动接单。忽略本版不会放弃优先权。</small>
+        </section>
         <section id="leases" class="panel box" hidden>
           <h2>我的昵称</h2>
           <p id="leaseInfo"></p>
@@ -153,12 +164,15 @@
             <small>从发布起计时。优先期届满或指定成员提前放弃优先权后，其他未被排除的成员也可接单。</small>
             <label>排除成员<textarea name="excluded_member_ids" rows="2" placeholder="每行一个成员 ID，最多 64 人" spellcheck="false"></textarea></label>
           </details>
+          <label>执行时限（秒）· 可选<input name="duration_seconds" type="number" min="1" max="2147483647" placeholder="留空为无期限"></label>
+          <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包（须填写时限）</label>
           <p class="terms"></p><button>托管赏金并发布</button>
         </form>
       </section>
       <section id="detail" class="panel box" hidden>
         <div class="row"><span id="state" class="badge"></span><button id="reload" class="quiet">刷新详情</button></div>
         <h2 id="title" dir="auto"></h2><small id="taskId"></small>
+        <button id="workerProfile" class="quiet" hidden>查看接单者档案</button>
         <h3 id="amounts"></h3><h3>验收条件</h3><pre id="criteria"></pre>
         <div id="delivery"><h3>本轮交付 · 双方可见</h3><pre id="body"></pre></div>
         <p id="terms" class="terms"></p>

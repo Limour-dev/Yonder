@@ -1,0 +1,122 @@
+"""Personal alerts follow live contract eligibility, not the public board cursor."""
+
+from tests.guild import GuildTest, POST
+
+
+class Opportunities(GuildTest):
+    def setUp(self):
+        super().setUp()
+        self.bid = self.call(self.b, 'me')['member_id']
+        self.cid = self.call(self.c, 'join', self.invitation())['member_id']
+
+    def alerts(self, actor, before=0):
+        return self.call(actor, 'opportunities', {'before': before})
+
+    def post(self, key, **fields):
+        job = self.call(self.a, 'post', POST | {'reward_g': 5} | fields, key)
+        return {'task_id': job['task_id'], 'version': 1}
+
+    def test_private_keywords_replay_and_stale_unsubscribe(self):
+        word = {'keyword': ' Straße '}
+        receipt = self.call(self.b, 'subscribe', word)
+        self.reject('already_subscribed', self.b, 'subscribe', {'keyword': 'STRASSE'}, 'again')
+        self.reject('idempotency_conflict', self.b, 'subscribe', {'keyword': 'test'})
+        self.assertFalse(self.alerts(self.a)['subscriptions'])
+        self.reject('invalid_fields', self.a, 'opportunities', {'before': 0, 'member_id': self.bid})
+        ref = {'subscription_id': receipt['subscription_id']}
+        self.reject('not_found', self.a, 'unsubscribe', ref)
+        self.post('match', criteria='STRASSE')
+        self.assertEqual(self.alerts(self.b)['total'], 1)
+        removed = self.call(self.b, 'unsubscribe', ref)
+        self.assertEqual(self.call(self.b, 'subscribe', word), receipt)
+        self.assertEqual(self.alerts(self.b)['total'], 0)
+        fresh = self.call(self.b, 'subscribe', word, 'new')
+        self.assertEqual(self.call(self.b, 'unsubscribe', ref), removed)
+        self.reject('not_found', self.b, 'unsubscribe', ref, 'stale')
+        self.assertEqual(self.alerts(self.b)['subscriptions'],
+                         [{'subscription_id': fresh['subscription_id'], 'keyword': 'Straße'}])
+        for invalid in (' ', 'x' * 65):
+            self.reject('invalid_text', self.b, 'subscribe', {'keyword': invalid})
+        for i in range(15):
+            self.call(self.b, 'subscribe', {'keyword': str(i)}, str(i))
+        self.reject('subscription_limit', self.b, 'subscribe', {'keyword': 'extra'}, 'extra')
+
+    def test_priority_exclusions_and_target_change_without_read_side_effects(self):
+        self.call(self.c, 'subscribe', {'keyword': 'test'})
+        priority = self.post('priority', target_member_id=self.bid, priority_seconds=10)
+        target = self.post('target', target_member_id=self.bid, excluded_member_ids=[self.cid])
+        self.post('excluded', excluded_member_ids=[self.cid])
+        self.call(self.c, 'post', POST)
+        self.assertEqual(self.alerts(self.c)['total'], 0)
+        self.reject('state_changed', self.c, 'dismiss', target)
+        page = self.alerts(self.b)
+        self.assertEqual([i['reason'] for i in page['items']], ['target', 'priority'])
+        self.assertNotIn(self.cid, str(page))
+        self.assertEqual(self.call(self.b, 'lobby')['opportunities'], {'total': 2})
+        self.call(self.b, 'dismiss', priority)
+        self.assertTrue(self.call(self.b, 'show', {'task_id': priority['task_id']})['can_decline_priority'])
+        self.assertEqual(self.alerts(self.c)['total'], 0)
+        self.now = page['items'][1]['priority_until']
+        self.assertEqual(self.alerts(self.c)['items'][0]['task_id'], priority['task_id'])
+        self.assertEqual(self.alerts(self.b)['total'], 1)
+        self.call(self.a, 'cancel', target)
+        self.assertEqual(self.alerts(self.b)['total'], 0)
+        self.assertEqual(self.call(self.b, 'lobby')['wallet'], {'available_g': 1000, 'escrow_g': 0})
+        self.assert_ledger(3000)
+
+    def test_eligible_pagination_deduplicates_and_never_searches_private_notes(self):
+        self.call(self.b, 'subscribe', {'keyword': '%_'})
+        self.call(self.b, 'subscribe', {'keyword': '校对'}, 'second')
+        self.call(self.c, 'subscribe', {'keyword': '校对'})
+        for n in range(21):
+            latest = self.post(str(n), title='校对', criteria='100%_')
+        self.post('not-a-wildcard')
+        self.call(self.a, 'dm', {'member_id': self.bid, 'body': '校对'})
+        self.assertEqual(self.call(self.b, 'lobby')['opportunities']['total'], 21)
+        first = self.alerts(self.b)
+        self.assertEqual(len(first['items']), 20)
+        self.assertEqual(first['items'][0]['task_id'], latest['task_id'])
+        self.call(self.b, 'dismiss', latest)
+        last = self.alerts(self.b, first['next_before'])
+        self.assertEqual([i['seq'] for i in last['items']], [1])
+        self.assertIsNone(last['next_before'])
+        self.assertEqual(last['total'], 20)
+        self.assertEqual(self.alerts(self.c)['total'], 21)
+        self.assertEqual(self.call(self.b, 'lobby')['chat']['unread']['dm'], 1)
+
+    def test_failure_notes_do_not_match_a_reopened_contract(self):
+        self.call(self.b, 'subscribe', {'keyword': 'private'})
+        options = dict(duration_seconds=60, allow_abandon=True)
+        ref = self.post('plain', **options)
+        taken = self.call(self.c, 'take', ref | options)
+        self.call(self.c, 'abandon', {'attempt_id': taken['attempt_id'], 'body': 'private'})
+        self.assertEqual(self.alerts(self.b)['total'], 0)
+        self.assertNotIn('private', str(self.call(self.b, 'lobby')))
+
+    def test_dismissal_cannot_hide_reopen_and_work_uses_effective_deadline(self):
+        self.call(self.b, 'subscribe', {'keyword': 'test'})
+        options = dict(duration_seconds=10, allow_abandon=True, extension_seconds=10)
+        ref = self.post('timed', **options)
+        hidden = self.call(self.b, 'dismiss', ref)
+        plain = self.post('plain')
+        untimed = self.call(self.b, 'take', plain, 'plain')
+        taken = self.call(self.b, 'take', ref | options)
+        self.assertEqual(self.alerts(self.b)['total'], 0)
+        extension = self.call(self.b, 'extend', {'attempt_id': taken['attempt_id'], 'add_deposit_g': 100})
+        self.now = taken['deadline_at']
+        work = self.call(self.b, 'lobby')['work']
+        self.assertEqual(work['total'], 2)
+        self.assertEqual(work['first']['deadline_at'], extension['deadline_at'])
+        self.assertFalse(work['first']['pending_timeout'])
+        self.now = extension['deadline_at']
+        self.assertTrue(self.call(self.b, 'lobby')['work']['first']['pending_timeout'])
+        self.assertEqual(self.alerts(self.b)['total'], 0)
+        self.call(self.a, 'scan')
+        self.assertEqual(self.call(self.b, 'dismiss', ref), hidden)
+        self.reject('state_changed', self.b, 'dismiss', ref, 'late')
+        reopened = self.alerts(self.b)['items'][0]
+        self.assertEqual((reopened['version'], reopened['reward_g']), (2, 205))
+        self.assertEqual(self.call(self.b, 'lobby')['work']['first']['attempt_id'], untimed['attempt_id'])
+        self.call(self.b, 'submit', {'attempt_id': untimed['attempt_id'], 'body': 'done'})
+        self.assertEqual(self.call(self.b, 'lobby')['work'], {'total': 0, 'first': None})
+        self.assert_ledger(3000)

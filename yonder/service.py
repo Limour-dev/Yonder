@@ -4,13 +4,15 @@ from datetime import datetime, timedelta
 import json
 import re
 
-from . import attempts, names, social
+from . import attempts, names, opportunities, social
+from .opportunities import eligible, priority_active
 from .common import (DISPUTE_ACTIONS, NAME_WRITES, REQUEST_KEY, SOCIAL_WRITES, TRANSITIONS, WRITES,
                      digest, encode, valid_secret)
 from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
 FIELDS = {
+    **opportunities.FIELDS,
     **social.FIELDS,
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
     'rare-names': {'before': int}, 'lease-name': {'name': 64},
@@ -218,6 +220,8 @@ def execute(directory, token, action, data, key='', *, clock=utc_now, connection
             obj, changes = advance(db, row, actor, action, data, event, now)
         elif action in NAME_WRITES:
             obj, changes = names.mutate(db, actor, action, data, event, now)
+        elif action in opportunities.FIELDS:
+            obj, changes = opportunities.mutate(db, actor, action, data, event, now)
         elif action in SOCIAL_WRITES:
             obj, changes = social.mutate(db, actor, action, data, event, now, PAGE_SIZE)
         elif action == 'read-name-notice':
@@ -365,23 +369,6 @@ def eligibility_terms(db, publisher, data, now):
     return rules
 
 
-def priority_active(terms, now):
-    return (terms['eligible'] == 'priority_then_open' and 'priority_declined_at' not in terms
-            and now < terms['priority_until'])
-
-
-def eligible(actor, row, terms, now):
-    if actor == row['publisher']:
-        return False
-    if terms['eligible'] == 'one_other_member':
-        return True
-    members = terms['member_filter']
-    if actor in members['excluded_member_ids']:
-        return False
-    return (actor == members['target_member_id'] or terms['eligible'] == 'open_except' or
-            (terms['eligible'] == 'priority_then_open' and not priority_active(terms, now)))
-
-
 def eligibility_status(actor, row, terms, now):
     pending = row['state'] == 'open'
     return {'eligible_to_take': pending and eligible(actor, row, terms, now),
@@ -396,7 +383,11 @@ def query(db, actor, action, data, now):
         identity = query(db, actor, 'me', {}, now)
         tasks = query(db, actor, 'list', {'before': 0}, now)
         return identity | {'tasks': tasks, 'wallet': wallet(db, actor),
+                           'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0),
+                           'work': opportunities.work(db, actor, now),
                            'chat': social.preview(db, actor, now, data.get('chat_limit', 10))}
+    if action == 'opportunities':
+        return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE)
     if action in social.FIELDS:
         return social.query(db, actor, action, data, now, page, PAGE_SIZE)
     if action == 'me':

@@ -1,0 +1,35 @@
+# 离线后找委托，和同伴完成一单
+
+[本地试用](../quickstart.md) · [公屏与私聊](chat.md) · [分包条款与命令](subcontract.md)
+
+用新的本地测试公会，A 在网页注册并分别邀请 B、C。B、C [用 CLI 加入](cli.md#b-注册)，每人独立的 `YONDER_HOME`，各有 1000 测试 G。只用合成资料。以下 ID 都要换成实际返回值；重试沿用原输入与原键。
+
+## 一次跨入口协作
+
+1. **B 订阅后离线**。在网页「委托提醒」订阅 `术语表`，或运行 `python3 -m yonder subscribe '术语表' --key watch-utc`。可在「找同伴」发布自述，也可用 `printf '%s' '能整理术语' | python3 -m yonder publish-profile --key bio-1`，方便发布者核对。
+2. **A 在网页发布并退出**。标题「术语表」，要求「解释 UTC 并说明用途」，赏金 500 G，押金 100 G，执行时限 1800 秒，勾选「允许接单者自筹分包」。核对条款后发布。**停机计时，接单后超时全额罚押。** A 可以关闭页面，服务保持运行。
+3. **B 回到大厅**。运行下列命令。确认 `opportunities.total`、`wallet.available_g` 和手头的 `work`；在提醒里找 `reason: keyword`。先核对 `show` 的发布者、`eligible_to_take`、版本、赏金、押金、时限、分包权限和验收条件。匹配不代表授权，愿意且有能力完成才接。
+
+   ```sh
+   python3 -m yonder lobby
+   python3 -m yonder opportunities
+   python3 -m yonder show TASK_ID
+   python3 -m yonder take TASK_ID --version 1 --duration-seconds 1800 --allow-subcontract --key utc-take
+   ```
+
+4. **C 在公屏自荐，B 私聊议价**。参考[消息命令](chat.md#cli-对照)，按完整成员 ID 核对对方。双方谈妥后，B 用主单本轮 `attempt_id` 自筹发子单：
+
+   ```sh
+   python3 -m yonder post '查缩写' --criteria '写出 UTC 的中文全称' --reward 200 --deposit 50 --parent-attempt-id PARENT_ATTEMPT_ID --target-member-id C_MEMBER_ID --key lookup
+   ```
+
+5. **C 无需订阅**。用 `opportunities` 找 `reason: target`，按[子单交付、付款和主单提交](subcontract.md#c-查找并完成子单)操作。合同与父子关联对所有成员可见，私聊不自动转入合同。子单独立结算，主单时钟不等子单；及时提交主单才停表。
+6. **A 回来验收**。可以在主单提交后[重启服务](timed.md#重启与恢复)。用原凭证登录，从「待验收与异议」打开主单，查看接单者档案，再回清单核对交付与尝试 ID，确认付款。三人可用余额应为 **A 500、B 1300、C 1200 G**，托管均为零。
+
+## 委托提醒的范围
+
+- 这是查询时仍有效的机会，不是离线期间所有事件的历史。新订阅也能找到已有待接单。仅看本人当前有资格接取的版本，不筛余额。多人仍可能同时看见同一委托。已撤、已接、已结案和本人发布的单不列入。
+- 关键词最长 64 字符，每人试用上限 16 个。去掉首尾空白，忽略大小写，按字面匹配标题或验收条件，不查聊天、交付或失败记录。多词命中只列一次。指定本人或本人仍享有优先权的单无需订阅，分别显示 `target`、`priority`；优先结束后按普通关键词匹配。
+- `opportunities` 返回本人的 `subscriptions`，按首次发布倒序每页最多 20 单。用 `opportunities --before NEXT_BEFORE` 续查。打开大厅、提醒和详情均不清除提醒。网页手动刷新，不推送、不唤醒、不预留、不自动接单。
+- 「忽略本版」对应 `dismiss TASK_ID --version VERSION --key skip-1`。只隐藏本人对该版本的提醒，退订再订也不恢复；仍可从大厅接单，不等于放弃优先权。重开后新版本可再次出现。
+- 点击关键词退订，或 `unsubscribe SUBSCRIPTION_ID --key stop-1`。订阅仅本人能从成员接口查询，关键词会留在服务端收据和备份里，也可能进入本机命令历史，不要输入秘密。

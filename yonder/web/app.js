@@ -7,6 +7,11 @@ const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', p
   return: '退还资金', forfeit: '押金转赏金', name_bid: '竞拍托管', name_refund: '竞拍退款', name_rent: '昵称租金'};
 const access = {target_only: '仅指定成员', priority_then_open: '优先期后开放', open_except: '设有排除名单'};
 const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。发布者仅可在首次接单前撤单取回赏金。接单后不能撤单或仲裁，失联可能永久锁款。';
+function timedTerms(seconds, subcontract) {
+  return `限时 ${seconds} 秒 · 单人独占，接单起计，停机计时。截止前提交即停表，超时全额押金转入赏金并重开。` +
+    (subcontract ? '允许接单者自筹分包，关联公开、独立结算，主单责任不变，不授权转发资料。' : '不允许分包。') +
+    '合同对成员公开，交付双方可见，非独占使用权。仅首次接单前可撤单。不能放弃、延期或发起异议。手动验收付赏金、退押金，失联可能永久锁款。限时接单和提交请用 CLI。';
+}
 const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效、已使用或已撤回',
   invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
   invalid_name: '请使用可见字符，不能使用成员 ID 格式', name_taken: '昵称已被租用，请换一个或留空加入',
@@ -15,6 +20,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   leading_bid: '已有领先出价，暂不能更换、续约或再次出价', bid_too_low: '出价须高于当前最高价，请刷新',
   auction_closed: '本轮竞拍已结束或尚未开放，请刷新',
   unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写 1 至 15 位其他公会成员的完整 ID',
+  already_subscribed: '已订阅该关键词，请刷新', subscription_limit: '已达 16 个关键词，请先退订',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
   invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
 const money = n => `${n.toLocaleString('zh-CN')} G`;
@@ -193,6 +199,9 @@ function view(id) {
   $('talk').classList.toggle('active', id === 'conversations');
   $('directory').classList.toggle('active', id === 'community');
   $('board').classList.toggle('active', id === 'detail' || (id === 'listing' && listing === 'list'));
+  const alertsOpen = id === 'listing' && listing === 'opportunities';
+  $('opportunities').classList.toggle('active', alertsOpen);
+  $('subscriptions').hidden = !alertsOpen;
   $('ledger').classList.toggle('active', id === 'listing' && listing === 'history');
   $('postings').classList.toggle('active', id === 'listing' && listing === 'postings');
   $('reviews').classList.toggle('active', id === 'listing' && listing === 'reviews');
@@ -270,7 +279,7 @@ function posting(row) {
     node.append(text('small', `接单者 ${row.worker} · 尝试 ${row.attempt_id}`),
       text('small', row.deadline_at ? `执行截止 ${row.deadline_at}` : limit));
   } else {
-    const cancel = row.can_cancel ? (row.duration_seconds ? '可用 CLI 撤单' : '可在详情撤单') : '重开后不可撤单';
+    const cancel = row.can_cancel ? (row.duration_seconds ? '可用 CLI 撤单，基础限时单也可在详情撤单' : '可在详情撤单') : '重开后不可撤单';
     node.append(text('small', `${limit} · ${cancel}`));
   }
   node.append(currentTaskButton(row));
@@ -287,7 +296,7 @@ function review(row) {
   node.append(text('span', `${status} · ${new Date(row.submitted_at).toLocaleString()} 提交`),
     text('small', `赏金 ${money(row.reward_g)} · 累计押金 ${money(row.total_deposit_g)}`),
     text('small', `接单者 ${row.worker} · v${row.version} · 尝试 ${row.attempt_id}`));
-  if (row.timed) node.append(text('small', '限时委托，执行已停表。请用 CLI 核对完整条款并操作。'));
+  if (row.timed) node.append(text('small', '限时委托，执行已停表。请在详情核对条款和交付。'));
   const open = text('button', '核对委托与交付', 'quiet');
   open.onclick = () => run(() => show(row.task_id, row.attempt_id));
   node.append(open);
@@ -446,8 +455,43 @@ function auction({name, expires_at, amount_g, auction_id, closes_at, pending_awa
   return node;
 }
 
+function showAlertCount({total}) {
+  $('opportunities').textContent = total ? `委托提醒（${total}）` : '委托提醒';
+}
+
+function opportunity(row) {
+  const node = workEntry(row);
+  const reason = {target: '指定给你', priority: `你优先至 ${row.priority_until}`, keyword: '订阅匹配'}[row.reason];
+  const duration = row.duration_seconds ? `限时 ${row.duration_seconds} 秒` : '无期限';
+  const dismiss = text('button', '忽略本版', 'quiet');
+  dismiss.onclick = () => run(() => write('dismiss', {task_id: row.task_id, version: row.version},
+    () => list('opportunities')));
+  const actions = text('div', '', 'row');
+  actions.append(currentTaskButton(row), dismiss);
+  node.append(text('span', `${reason} · v${row.version} · ${duration}`),
+    text('small', `赏金 ${money(row.reward_g)} · 押金 ${money(row.deposit_g)} · 发布者 ${row.publisher}`), actions);
+  return node;
+}
+
+function renderSubscriptions(page) {
+  showAlertCount(page);
+  $('keywords').replaceChildren(...page.subscriptions.map(({keyword, subscription_id}) => {
+    const remove = text('button', `退订「\u2068${keyword}\u2069」`, 'quiet');
+    remove.onclick = () => run(() => write('unsubscribe', {subscription_id}, () => list('opportunities')));
+    return remove;
+  }));
+}
+$('subscribe').onsubmit = event => {
+  event.preventDefault();
+  run(() => write('subscribe', {keyword: $('watchWord').value.trim()}, async () => {
+    $('subscribe').reset();
+    await list('opportunities');
+  }));
+};
+
 const listings = {
   list: ['全部委托', card, '还没有委托。发布第一份需求吧。'],
+  opportunities: ['等你查看的委托', opportunity, '暂时没有匹配的待接单。可回大厅查看所有委托。'],
   history: ['我的流水', transfer, '暂无流水。'],
   postings: ['我发布的委托 · 待接与执行中', posting, '暂无待接或执行中的委托。已提交的委托请看「待验收与异议」。'],
   reviews: ['我发布的委托 · 待验收与异议', review, '暂无待验收或有异议的交付。'],
@@ -640,6 +684,16 @@ $('inboxRefresh').onclick = () => run(() => inbox());
 function renderLobby(snapshot) {
   renderList('list', 0, snapshot.tasks);
   renderAccount(snapshot, snapshot.wallet);
+  showAlertCount(snapshot.opportunities);
+  const {total, first} = snapshot.work;
+  const reminder = $('workReminder');
+  reminder.hidden = !first;
+  if (first) {
+    const deadline = first.pending_timeout ? '已到期，待结算' : first.deadline_at ? `最近截止 ${first.deadline_at}` : '无期限';
+    const open = text('button', '核对当前工作', 'quiet');
+    open.onclick = () => run(() => show(first.task_id, first.attempt_id));
+    reminder.replaceChildren(text('strong', `我有 ${total} 单未提交 · ${deadline}`), open);
+  }
   const {public: lines, unread} = snapshot.chat;
   showUnread(unread.dm + unread.group);
   $('chatter').replaceChildren(...lines.map(chatLine));
@@ -655,6 +709,7 @@ async function list(action, before = 0) {
 
 function renderList(action, before, page) {
   listing = action;
+  if (action === 'opportunities') renderSubscriptions(page);
   view('listing');
   const [heading, render, empty] = listings[action];
   $('heading').textContent = heading;
@@ -675,6 +730,7 @@ function renderList(action, before, page) {
   $('more').hidden = next === null;
 }
 $('board').onclick = () => run(() => list('list'));
+$('opportunities').onclick = () => run(() => list('opportunities'));
 $('ledger').onclick = () => run(() => list('history'));
 $('postings').onclick = () => run(() => list('postings'));
 $('reviews').onclick = () => run(() => list('reviews'));
@@ -687,7 +743,14 @@ $('more').onclick = () => run(() => list(listing, next));
 $('refresh').onclick = () => run(() => list(listing));
 $('reload').onclick = () => run(() => show(task.task_id));
 $('create').onclick = () => view('editor');
-document.querySelector('#editor .terms').textContent = manual;
+function previewTerms() {
+  const {duration_seconds, allow_subcontract} = $('post').elements;
+  document.querySelector('#editor .terms').textContent = duration_seconds.value ?
+    timedTerms(duration_seconds.value, allow_subcontract.checked) : manual;
+}
+$('post').oninput = previewTerms;
+$('post').onreset = () => queueMicrotask(previewTerms);
+previewTerms();
 
 async function show(task_id, expectedAttempt) {
   const row = await api('show', {task_id});
@@ -701,6 +764,8 @@ async function show(task_id, expectedAttempt) {
   $('taskId').textContent = `委托 ${task_id} · v${row.version} / 发布者 ${party(row.publisher, row.publisher_name)}` +
     (row.worker ? ` / 接单者 ${party(row.worker, row.worker_name)} / 尝试 ${row.attempt_id}` : '') +
     (row.parent_attempt_id ? ` / 父单 ${row.parent_task_id} · v${row.parent_version} / 父尝试 ${row.parent_attempt_id}（独立结算）` : '');
+  $('workerProfile').hidden = !row.worker || member !== row.publisher;
+  $('workerProfile').onclick = () => run(() => showProfile(row.worker, row.worker_name));
   $('amounts').textContent = row.state === 'cancelled' ?
     `已退还赏金 ${money(row.reward_g)} · 撤单时间 ${new Date(row.cancelled_at).toLocaleString()}` :
     `赏金 ${money(row.reward_g)} · 初始押金 ${money(row.deposit_g)}`;
@@ -709,8 +774,12 @@ async function show(task_id, expectedAttempt) {
   const sealed = row.submission?.body.startsWith('yonder:hpke:');
   $('body').textContent = sealed ? '疑似加密交付。请用 CLI 解密、核对并验收，不要向网页提供解密私钥。' : row.submission?.body || '';
   const basic = row.terms.template === 'm1-test-v1';
-  $('terms').textContent = basic ? manual : `仅供查看，请用 CLI 核对完整条款并操作。${row.terms.template} · ` +
-    `时限 ${row.terms.duration_seconds} 秒` + (row.deadline_at ? ` · 执行截止 ${row.deadline_at}` : '') +
+  // The subcontract template can also include dispute, extension or abandonment options.
+  const simpleTimed = ['m2-timed-test-v1', 'm2-subcontract-test-v1'].includes(row.terms.template) &&
+    !row.terms.dispute && !row.terms.abandon && !row.terms.extension;
+  const deadline = row.deadline_at ? (row.state === 'working' ? ` · 执行截止 ${row.deadline_at}` : ' · 执行已停表') : '';
+  $('terms').textContent = basic ? manual : simpleTimed ? timedTerms(row.terms.duration_seconds, row.terms.subcontract) + deadline :
+    `仅供查看，请用 CLI 核对完整条款并操作。${row.terms.template} · 时限 ${row.terms.duration_seconds} 秒${deadline}` +
     (row.total_deposit_g ? ` · 累计押金 ${money(row.total_deposit_g)}` : '') +
     (row.terms.subcontract ? ' · 允许接单者自筹分包' : '');
   const {eligible, priority_until, priority_declined_at, has_exclusions, member_filter} = row.terms;
@@ -728,9 +797,9 @@ async function show(task_id, expectedAttempt) {
   }
   $('take').hidden = !(basic && row.eligible_to_take);
   $('decline').hidden = !(basic && row.can_decline_priority);
-  $('cancel').hidden = !(basic && row.can_cancel);
+  $('cancel').hidden = !((basic || simpleTimed) && row.can_cancel);
   $('submit').hidden = !(basic && row.state === 'working' && member === row.worker);
-  $('accept').hidden = !(basic && !sealed && row.state === 'submitted' && member === row.publisher && row.submission);
+  $('accept').hidden = !((basic || simpleTimed) && !sealed && row.state === 'submitted' && member === row.publisher && row.submission);
   await refreshAccount();
 }
 
@@ -749,6 +818,12 @@ $('post').onsubmit = event => {
   data.reward_g = Number(data.reward_g);
   data.deposit_g = Number(data.deposit_g);
   let limits = '';
+  if (data.allow_subcontract && !data.duration_seconds) return notice('允许分包须先填写执行时限。');
+  if (data.duration_seconds) {
+    data.duration_seconds = Number(data.duration_seconds);
+    if (data.allow_subcontract) data.allow_subcontract = true;
+    limits += '\n' + timedTerms(data.duration_seconds, data.allow_subcontract);
+  } else delete data.duration_seconds;
   if (!data.target_member_id) delete data.target_member_id;
   if (data.priority_seconds && !data.target_member_id) return notice('设置优先期前请先指定成员。');
   if (data.priority_seconds) data.priority_seconds = Number(data.priority_seconds);

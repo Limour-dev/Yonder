@@ -101,6 +101,21 @@ CREATE UNIQUE INDEX failure_once ON events(object_id) WHERE action IN ('timeout'
 CREATE UNIQUE INDEX decline_priority_once ON events(object_id) WHERE action='decline-priority';
 CREATE UNIQUE INDEX award_once ON events(object_id) WHERE action='award-name';
 
+-- A reminder belongs to one member and one exact contract version.
+CREATE TABLE subscriptions (
+    member_id TEXT NOT NULL REFERENCES members(id),
+    subscription_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    keyword TEXT NOT NULL,
+    UNIQUE (member_id,keyword)
+) STRICT;
+CREATE TABLE dismissed_tasks (
+    member_id TEXT NOT NULL REFERENCES members(id),
+    task_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    PRIMARY KEY (member_id,task_id,version),
+    FOREIGN KEY (task_id,version) REFERENCES contracts(task_id,version)
+) STRICT;
+
 -- Only published self-descriptions appear in member discovery.
 CREATE TABLE profiles (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,

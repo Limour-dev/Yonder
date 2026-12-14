@@ -77,6 +77,26 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 0, 'group': 1})
         self.assertEqual(self.cli('C', 'messages', group)['items'][0]['body'], 'plan')
 
+    def test_resume_subscription_and_dismissal_on_another_session(self):
+        self.join_members('B')
+        rule = self.cli('B', 'subscribe', 'translation', '--key', 'watch')
+        task = self.cli('A', 'post', 'Translation', '--criteria', 'test', '--reward', '20',
+                        '--deposit', '5', '--key', 'new')['task_id']
+        self.stop()
+        self.start(self.guild)
+        self.assertEqual(self.cli('B', 'lobby')['opportunities'], {'total': 1})
+        page = self.cli('B', 'opportunities')
+        self.assertEqual(page['items'][0]['task_id'], task)
+        dismiss = ('dismiss', task, '--version', '1', '--key', 'skip')
+        receipt = self.cli('B', *dismiss)
+        self.stop()
+        self.start(self.guild)
+        self.assertEqual(receipt, self.cli('B', *dismiss))
+        self.assertEqual(self.cli('B', 'opportunities')['total'], 0)
+        self.cli('B', 'unsubscribe', rule['subscription_id'], '--key', 'stop')
+        self.assertEqual(self.cli('B', 'opportunities')['subscriptions'], [])
+        self.check_funds(980, 1000, 20)
+
     def test_pasted_invite_replays_like_file_and_cannot_be_reused(self):
         root = (self.guild / 'root.invite').read_bytes()
         self.assertRegex(root, rb'^(?:[A-HJ-NP-Z2-9]{4}-){4}[A-HJ-NP-Z2-9]{4}\n$')
