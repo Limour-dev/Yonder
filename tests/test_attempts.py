@@ -123,6 +123,26 @@ class Reviews(ContractCase):
     def reviews(self, actor, before=0):
         return self.call(actor, 'reviews', {'before': before})
 
+    def test_pending_queues_are_independent_for_publishers_sharing_a_worker(self):
+        self.call(self.c, 'join', self.invitation())
+        refs = []
+        for n, publisher in enumerate((self.a, self.c)):
+            post = self.call(publisher, 'post', POST)
+            take = self.call(self.b, 'take', {'task_id': post['task_id'], 'version': 1}, str(n))
+            ref = {'attempt_id': take['attempt_id']}
+            self.call(self.b, 'submit', ref | {'body': 'done'}, str(n))
+            refs.append(ref)
+
+        for publisher, ref in zip((self.a, self.c), refs):
+            pending = self.reviews(publisher)
+            self.assertEqual(pending['counts'], {'submitted': 1, 'disputed': 0})
+            self.assertEqual(pending['counts'], self.call(publisher, 'me')['review_counts'])
+            self.assertEqual([item['attempt_id'] for item in pending['items']], [ref['attempt_id']])
+        self.call(self.a, 'accept', refs[0])
+        self.assertEqual(self.reviews(self.a)['total'], 0)
+        self.assertEqual(self.reviews(self.c)['total'], 1)
+        self.assert_ledger(3000)
+
     def test_only_publisher_sees_current_submission_and_latest_proposer(self):
         self.call(self.c, 'join', self.invitation())
         self.start_contract(OPTIONS | {'allow_dispute': True})

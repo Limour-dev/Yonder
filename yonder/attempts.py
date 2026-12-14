@@ -45,12 +45,10 @@ def history(db, actor, before, now, page):
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 
-# Start from the member's indexed post receipts, not a scan of every guild task.
-# The base state includes both submitted and disputed, but never settled cases.
+# Match the partial index on the base state. Disputes stay in it until settlement.
 PENDING = '''WITH pending AS (
-    SELECT t.id task_id,t.current_attempt attempt_id,t.version,t.state
-    FROM events p JOIN effective_tasks t ON t.id=p.object_id AND t.publisher=p.actor
-    WHERE p.actor=? AND p.action='post' AND t.base_state='submitted'
+    SELECT id task_id,current_attempt attempt_id,version,state
+    FROM effective_tasks WHERE publisher=? AND base_state='submitted'
 ) '''
 
 
