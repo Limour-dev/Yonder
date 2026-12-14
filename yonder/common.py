@@ -1,0 +1,45 @@
+"""Small shared wire and secret-file helpers. No database access here."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+
+PORT = 8787
+MAX_BODY = 65536
+WRITES = {'join', 'invite', 'post', 'take', 'submit', 'accept'}
+REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def valid_secret(value, kind):
+    return isinstance(value, str) and re.fullmatch(kind + r'_[0-9a-f]{64}', value) is not None
+
+
+def private_file(path: Path):
+    return os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w')
+
+
+def secret_file(path: Path, kind: str, *, create=False):
+    # Persist before the network call: retries after a lost response use the same secret.
+    if create and not path.exists():
+        with private_file(path) as f:
+            f.write(f'{kind}_{secrets.token_hex(32)}\n')
+            f.flush()
+            os.fsync(f.fileno())
+    if path.is_symlink() or (os.name == 'posix' and path.stat().st_mode & 0o077):
+        raise ValueError('use a private, non-symlink file (chmod 600)')
+    with path.open(encoding='ascii') as f:
+        secret = f.read(128).strip()
+    if not valid_secret(secret, kind):
+        raise ValueError('invalid secret file')
+    return secret

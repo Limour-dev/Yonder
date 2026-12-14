@@ -1,0 +1,118 @@
+"""Real loopback HTTP, separate clients and a restartable service process."""
+
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+from yonder.common import encode, secret_file
+
+
+class TwoClients(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.guild = self.root / 'guild'
+        self.server_command('init', self.guild, '--grant', '1000')
+        self.start(self.guild)
+        self.addCleanup(self.stop)
+
+    def server_command(self, *args):
+        subprocess.run([sys.executable, '-m', 'yonder.server', *args], check=True, timeout=10)
+
+    def start(self, guild):
+        self.server = subprocess.Popen(
+            [sys.executable, '-m', 'yonder.server', 'serve', guild, '--port', '0'],
+            stdout=subprocess.PIPE, text=True)
+        self.port = self.server.stdout.readline().strip().split(':')[-1]
+        self.assertTrue(self.port.isdigit())
+
+    def stop(self):
+        if self.server.poll() is None:
+            self.server.kill()
+        self.server.communicate(timeout=10)
+
+    def cli(self, who, *args, body=b'', error=None):
+        python = os.getenv('YONDER_TEST_PYTHON', sys.executable) if who == 'B' else sys.executable
+        result = subprocess.run(
+            [python, '-m', 'yonder', '--port', self.port, '--home', self.root / who, *args],
+            input=body, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, int(error is not None), result.stderr)
+        if error:
+            self.assertEqual(json.loads(result.stderr)['error'], error)
+            self.assertFalse(result.stdout)
+        else:
+            self.assertFalse(result.stderr)
+            return json.loads(result.stdout)
+
+    def check_funds(self, a, b, locked):
+        wa, wb = self.cli('A', 'wallet'), self.cli('B', 'wallet')
+        self.assertEqual((wa['available_g'], wb['available_g'], wa['escrow_g'] + wb['escrow_g']),
+                         (a, b, locked))
+        self.assertEqual(a + b + locked, 2000)
+
+    def test_round_trip_restart_and_restore(self):
+        a = self.cli('A', 'join', '甲', self.guild / 'root.invite')
+        invitation = self.root / 'b.invite'
+        receipt = self.cli('A', 'invite', invitation)
+        self.assertEqual(receipt, self.cli('A', 'invite', invitation))
+        b = self.cli('B', 'join', 'باء', invitation)
+        self.assertEqual(b, self.cli('B', 'join', 'باء', invitation))
+        self.assertNotEqual(a['member_id'], b['member_id'])
+        self.assertEqual(self.cli('B', 'me')['invited_by'], a['member_id'])
+        self.assertEqual(a['node_id'], b['node_id'])
+        self.assertNotEqual(a['node_id'], b['guild_id'])
+        self.check_funds(1000, 1000, 0)
+
+        post = ['post', '翻译', '--criteria', '原样保留标点', '--reward', '500',
+                '--deposit', '100', '--key', 'publish.1']
+        task = self.cli('A', *post)['task_id']
+        self.assertEqual(self.cli('A', *post)['task_id'], task)
+        self.cli('A', 'post', 'new', *post[2:], error='idempotency_conflict')
+        self.check_funds(500, 1000, 500)
+        self.assertEqual(self.cli('B', 'list')['items'][0]['task_id'], task)
+        contract = self.cli('B', 'show', task)
+        self.assertEqual(contract['criteria'], '原样保留标点')
+        self.assertEqual(contract['terms']['acceptance'], 'manual_publisher')
+        attempt = self.cli('B', 'take', task, '--version', str(contract['version']),
+                           '--key', 'claim.1')['attempt_id']
+        self.check_funds(500, 900, 600)
+        delivery = 'سلام，Yonder!\nnot a command: $(exit 1)\n'
+        self.cli('B', 'submit', attempt, '--key', 'delivery.1', body=delivery.encode())
+        self.check_funds(500, 900, 600)
+        self.assertEqual(self.cli('A', 'show', task)['submission']['body'], delivery)
+        # Drop the connection without reading any response. Wait for the commit
+        # via the other client so the retry cannot accidentally be the first write.
+        conn = HTTPConnection('127.0.0.1', int(self.port), timeout=5)
+        token = secret_file(self.root / 'A' / 'member.key', 'member')
+        conn.request('POST', '/v1/accept', encode({'attempt_id': attempt}),
+                     {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token,
+                      'Idempotency-Key': 'release.1'})
+        conn.close()
+        deadline = time.monotonic() + 5
+        while self.cli('B', 'show', task)['state'] != 'completed':
+            self.assertLess(time.monotonic(), deadline, 'missing commit after disconnect')
+            time.sleep(0.05)
+        accept = ['accept', attempt, '--key', 'release.1']
+        settled = self.cli('A', *accept)
+        self.check_funds(500, 1500, 0)
+        history = self.cli('B', 'history')
+        self.assertEqual([row['kind'] for row in history['items']], ['return', 'pay', 'lock', 'grant'])
+        self.assertEqual(history['items'][0]['event_id'], settled['event_id'])
+        snapshot = self.root / 'backup'
+        self.server_command('backup', self.guild, snapshot)
+        self.assertFalse((snapshot / 'root.invite').exists())
+        for directory in (self.guild, snapshot):
+            self.stop()
+            self.start(directory)
+            self.assertEqual(self.cli('A', *accept), settled)
+            self.cli('A', 'accept', attempt, '--key', 'another', error='state_changed')
+            self.assertEqual(self.cli('B', 'history'), history)
+            self.assertEqual(self.cli('B', 'show', task)['state'], 'completed')
+            self.check_funds(500, 1500, 0)
