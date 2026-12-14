@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 from urllib.parse import urlsplit
 
-from .common import PORT, REQUEST_KEY, WRITES, digest, encode, secret_file
+from .common import PORT, REQUEST_KEY, WRITES, digest, encode, read_rpc_body, secret_file
 
 
 def arguments():
@@ -21,6 +21,10 @@ def arguments():
     commands = parser.add_subparsers(dest='action', required=True)
     keygen = commands.add_parser('keygen', help='create or export a local ML-KEM-768 recipient key')
     keygen.add_argument('public', type=Path, help='new public key file to share')
+    verify = commands.add_parser('verify-key', help='check a public key offline, without creating files')
+    verify.add_argument('public', type=Path, help='node or recipient public key file')
+    verify.add_argument('--fingerprint', required=True, help='independently verified public key SHA-256')
+    verify.add_argument('--private', action='store_true', help='also require matching HOME/mlkem768.key')
     seal = commands.add_parser('seal', help='encrypt UTF-8 stdin locally before submission')
     unseal = commands.add_parser('open', help='decrypt one body locally from show or failures JSON on stdin')
     for command in (seal, unseal):
@@ -114,9 +118,9 @@ def encrypted_request(url, node_key, token, action, data, key):
         try:
             connection.request('POST', path, body, {'Content-Type': 'application/octet-stream'})
             response = connection.getresponse()
-            if response.status != 200 or response.getheader('Content-Type') != 'application/octet-stream':
+            if response.status != 200:
                 raise ValueError('invalid RPC response')
-            return response.read(limit + 1)
+            return read_rpc_body(response.headers, response, limit)
         finally:
             connection.close()
 
@@ -129,7 +133,7 @@ def run(data):
     home = data.pop('home').expanduser()
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
     url = data.pop('url', None)
-    if action in ('keygen', 'seal', 'open'):
+    if action in ('keygen', 'verify-key', 'seal', 'open'):
         try:
             from .sealed import local
         except ImportError:

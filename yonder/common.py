@@ -19,6 +19,23 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
 
 
+def read_rpc_body(headers, stream, limit):
+    """Both HTTP peers require one length-delimited, untransformed binary body."""
+    lengths = headers.get_all('Content-Length', [])
+    if (len(headers.get_all('Content-Type', [])) != 1 or
+            headers['Content-Type'].lower() != 'application/octet-stream' or
+            'Transfer-Encoding' in headers or 'Content-Encoding' in headers or
+            len(lengths) != 1 or not re.fullmatch('[0-9]+', lengths[0])):
+        raise ValueError('invalid RPC envelope')
+    size = int(lengths[0])
+    if size > limit:
+        raise ValueError('RPC body too large')
+    body = stream.read(size)
+    if len(body) != size:
+        raise ValueError('short RPC body')
+    return body
+
+
 def unique_fields(pairs):
     obj = dict(pairs)
     if len(obj) != len(pairs):

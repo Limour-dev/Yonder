@@ -62,10 +62,15 @@ def read_public(path):
         return MLKEM768PublicKey.from_public_bytes(base64.b64decode(f.read(1600), validate=True))
 
 
-def seal(data, stream):
+def verified_public(data):
     public = read_public(data['public'])
     if fingerprint(public) != data['fingerprint']:
-        raise ValueError('wrong recipient')
+        raise ValueError('public key fingerprint mismatch')
+    return public
+
+
+def seal(data, stream):
+    public = verified_public(data)
     raw = stream.read(MAX_TEXT + 1)
     check_text(raw)
     info = context(public, data['purpose'], data['attempt_id'])
@@ -112,6 +117,11 @@ def local(home, action, data, stream):
             public = recipient(home, create=True).public_key()
             write_new(data['public'], base64.b64encode(public.public_bytes_raw()).decode())
             return 200, {'fingerprint': fingerprint(public)}
+        if action == 'verify-key':
+            public = verified_public(data)
+            if data['private'] and fingerprint(recipient(home).public_key()) != data['fingerprint']:
+                raise ValueError('private key mismatch')
+            return 200, {'fingerprint': fingerprint(public), 'private_checked': data['private']}
         if not re.fullmatch('[0-9a-f]{32}', data['attempt_id']):
             raise ValueError('invalid attempt')
         if action == 'seal':

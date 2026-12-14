@@ -16,11 +16,15 @@ REQUEST = b'yonder:rpc:v1:request:'
 RESPONSE = b'yonder:rpc:v1:response:'
 MAX_FRAME = MAX_BODY + 2048
 MAX_REPLY = 2**21
+MAX_CHALLENGES = 4096
+CHALLENGE_TTL = 60
 
 
 def pack(public, challenge, token, action, data, key):
     if len(challenge) != 32:
         raise ValueError('invalid challenge')
+    if len(encode(data)) > MAX_BODY:
+        raise ValueError('request too large')
     reply_key = AESGCM.generate_key(bit_length=256)
     message = reply_key + encode([token, action, data, key])
     frame = challenge + suite().encrypt(message, public, REQUEST + challenge)
@@ -30,8 +34,11 @@ def pack(public, challenge, token, action, data, key):
 
 
 def reply(reply_key, challenge, status, result):
+    payload = encode([status, result])
+    if len(payload) + 28 > MAX_REPLY:  # 12-byte nonce and 16-byte tag
+        payload = encode([500, {'error': 'reply_too_large', 'hint': 'check outcome; retry same key/input'}])
     nonce = os.urandom(12)
-    return nonce + AESGCM(reply_key).encrypt(nonce, encode([status, result]), RESPONSE + challenge)
+    return nonce + AESGCM(reply_key).encrypt(nonce, payload, RESPONSE + challenge)
 
 
 def unpack(reply_key, challenge, frame):
@@ -56,12 +63,16 @@ class Receiver:
         self.pending = OrderedDict()
 
     def challenge(self):
-        value = os.urandom(32)
         with self.lock:
-            if len(self.pending) >= 4096:
+            now = time.monotonic()
+            # Equal TTLs keep insertion order identical to expiry order.
+            while self.pending and next(iter(self.pending.values())) <= now:
                 self.pending.popitem(last=False)
-            self.pending[value] = time.monotonic() + 60
-        return value
+            if len(self.pending) >= MAX_CHALLENGES:
+                return None  # refuse new work rather than evict an in-flight request
+            value = os.urandom(32)
+            self.pending[value] = now + CHALLENGE_TTL
+            return value
 
     def receive(self, frame):
         if not 32 < len(frame) <= MAX_FRAME:

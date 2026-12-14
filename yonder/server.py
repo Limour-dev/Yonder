@@ -9,7 +9,7 @@ import sqlite3
 import sys
 import time
 
-from .common import MAX_BODY, PORT, encode, unique_fields
+from .common import MAX_BODY, PORT, encode, read_rpc_body, unique_fields
 from .service import ACTIVE, execute, expire_due
 from .store import Problem, backup, check_database, connect, initialize, utc_now
 
@@ -49,18 +49,15 @@ class Handler(BaseHTTPRequestHandler):
         from . import rpc
         receiver = self.server.receiver
         try:
-            if (self.headers.get_content_type() != 'application/octet-stream' or
-                    'Transfer-Encoding' in self.headers or 'Origin' in self.headers or
-                    len(self.headers.get_all('Content-Length', [])) != 1):
-                raise ValueError('invalid envelope')
-            size = int(self.headers['Content-Length'])
-            if self.path == '/rpc/challenge' and size == 0:
-                return self.respond(200, 'application/octet-stream', receiver.challenge())
-            if self.path != '/rpc' or not 0 < size <= rpc.MAX_FRAME:
+            if 'Origin' in self.headers or self.path not in ('/rpc/challenge', '/rpc'):
                 raise ValueError('invalid RPC')
-            frame = self.rfile.read(size)
-            if len(frame) != size:
-                raise ValueError('short read')
+            if self.path == '/rpc/challenge':
+                read_rpc_body(self.headers, self.rfile, 0)
+                challenge = receiver.challenge()
+                if challenge is None:
+                    return self.respond(503, 'application/octet-stream', b'')
+                return self.respond(200, 'application/octet-stream', challenge)
+            frame = read_rpc_body(self.headers, self.rfile, rpc.MAX_FRAME)
             reply_key, challenge, token, action, data, key = receiver.receive(frame)
         except (ValueError, RecursionError, TypeError, OSError):
             return self.respond(400, 'application/octet-stream', b'')
