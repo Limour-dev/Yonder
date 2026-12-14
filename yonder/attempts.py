@@ -5,10 +5,25 @@ import json
 STATES = ('working', 'pending_timeout', 'submitted', 'disputed',
           'accepted', 'settled', 'abandoned', 'timed_out')
 
+# Each successful take writes one immutable receipt. Count those instead of
+# probing every wallet debit (including extensions) for a matching attempt.
+TAKES = '''WITH taken AS (
+    SELECT e.object_id attempt_id,
+           (SELECT deadline_at FROM effective_attempts WHERE id=e.object_id) deadline_at
+    FROM events e WHERE e.actor=? AND e.action='take'
+) '''
+
 # Only the initial lock references the bare attempt ID. Its immutable sequence
 # orders even simultaneous takes; extension locks must not create extra rows.
-MINE = '''WITH mine AS (
-    SELECT l.seq,a.id attempt_id,a.task_id,a.version,a.taken_at,a.deadline_at,s.submitted_at,
+LOCKS = '''WITH taken AS (
+    SELECT l.seq,a.id attempt_id,a.task_id,a.version,a.taken_at,a.deadline_at
+    FROM transfers l JOIN effective_attempts a ON a.id=l.reference
+    WHERE l.source=? AND l.kind='lock' AND a.worker=?
+) '''
+
+# Keep the deadline last: counts need it only for unsubmitted, open attempts.
+CLASSIFIED = ''', mine AS (
+    SELECT a.*,s.submitted_at,
            coalesce(f.id,r.id) closing_event_id,coalesce(f.created_at,r.created_at) closed_at,
            CASE WHEN f.action='timeout' THEN 'timed_out'
                 WHEN f.action='abandon' THEN 'abandoned'
@@ -18,12 +33,11 @@ MINE = '''WITH mine AS (
                 WHEN s.attempt_id IS NOT NULL THEN 'submitted'
                 WHEN a.deadline_at<=? THEN 'pending_timeout'
                 ELSE 'working' END state
-    FROM transfers l JOIN effective_attempts a ON a.id=l.reference
-    LEFT JOIN events f ON f.object_id=a.id AND f.action IN ('timeout','abandon')
-    LEFT JOIN events r ON r.object_id=a.id AND r.action IN ('accept','settle')
-    LEFT JOIN submissions s ON s.attempt_id=a.id
-    LEFT JOIN disputes d ON d.attempt_id=a.id
-    WHERE l.source=? AND l.kind='lock' AND a.worker=?
+    FROM taken a
+    LEFT JOIN events f ON f.object_id=a.attempt_id AND f.action IN ('timeout','abandon')
+    LEFT JOIN events r ON r.object_id=a.attempt_id AND r.action IN ('accept','settle')
+    LEFT JOIN submissions s ON s.attempt_id=a.attempt_id
+    LEFT JOIN disputes d ON d.attempt_id=a.attempt_id
 ) '''
 
 # Payment references the task, not the attempt. Match the closing event too:
@@ -35,15 +49,24 @@ DETAILS = '''SELECT m.*,c.title,c.reward_g,
              FROM mine m JOIN contracts c ON c.task_id=m.task_id AND c.version=m.version
              LEFT JOIN transfers p ON p.kind='pay' AND p.reference=m.task_id AND p.event_id=m.closing_event_id
              LEFT JOIN transfers b ON b.kind='return' AND b.reference=m.attempt_id
-             LEFT JOIN transfers x ON x.kind='forfeit' AND x.reference=m.attempt_id
-             WHERE (?=0 OR m.seq<?) ORDER BY m.seq DESC LIMIT ?'''
+             LEFT JOIN transfers x ON x.kind='forfeit' AND x.reference=m.attempt_id'''
+
+
+def attempt_counts(db, actor, now):
+    counts = dict.fromkeys(STATES, 0)
+    sql = TAKES + CLASSIFIED + 'SELECT state,count(*) FROM mine GROUP BY state'
+    counts.update(db.execute(sql, (actor, now)))
+    return counts
 
 
 def history(db, actor, before, now, page):
-    params = (now, 'wallet:' + actor, actor)
-    counts = dict.fromkeys(STATES, 0)
-    counts.update(db.execute(MINE + 'SELECT state,count(*) FROM mine GROUP BY state', params))
-    result = page(db, MINE + DETAILS, (*params, before, before))
+    counts = attempt_counts(db, actor, now)
+    sql = LOCKS + CLASSIFIED + DETAILS
+    params = ('wallet:' + actor, actor, now)
+    if before:  # Let by_source seek directly to the cursor instead of filtering newer rows.
+        sql += ' WHERE m.seq<?'
+        params += (before,)
+    result = page(db, sql + ' ORDER BY m.seq DESC LIMIT ?', params)
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 

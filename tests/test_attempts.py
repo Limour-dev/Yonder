@@ -116,17 +116,25 @@ class Attempts(ContractCase):
 
     def test_cursor_uses_take_order_not_wall_time_or_later_activity(self):
         def take(n):
-            task = self.call(self.a, 'post', POST | {'reward_g': 1, 'deposit_g': 1}, str(n))
-            return self.call(self.b, 'take', {'task_id': task['task_id'], 'version': 1}, str(n))['attempt_id']
+            task = self.call(self.a, 'post', POST | OPTIONS | {'reward_g': 1, 'deposit_g': 1}, str(n))
+            data = OPTIONS | {'task_id': task['task_id'], 'version': 1}
+            return self.call(self.b, 'take', data, str(n))['attempt_id']
 
         ids = [take(i) for i in range(PAGE_SIZE + 1)]
         page = self.records(self.b)
         self.assertEqual(page['counts']['working'], len(ids))
         self.assertEqual([i['attempt_id'] for i in page['items']], ids[:0:-1])
+        # The oldest attempt gets a new lock after the cursor was issued. It must
+        # stay on the second page while all other original attempts become due.
+        self.call(self.b, 'extend', {'attempt_id': ids[0], 'add_deposit_g': 1})
+        self.now = at(60)
         self.call(self.b, 'submit', {'attempt_id': ids[0], 'body': 'done'})
         take(len(ids))
         older = self.records(self.b, page['next_before'])
         self.assertEqual(older['total'], len(ids) + 1)
+        self.assertEqual({k: v for k, v in older['counts'].items() if v},
+                         {'submitted': 1, 'pending_timeout': PAGE_SIZE, 'working': 1})
+        self.assertEqual(older['items'][0]['total_deposit_g'], 2)
         self.assertEqual([(i['attempt_id'], i['state']) for i in older['items']], [(ids[0], 'submitted')])
         self.assertIsNone(older['next_before'])
 

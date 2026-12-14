@@ -2,7 +2,7 @@
 
 import argparse
 import asyncio
-from collections import deque
+from collections import Counter, deque
 from datetime import datetime
 from itertools import count
 import json
@@ -26,6 +26,8 @@ SLOW, READERS, WRITERS = 32, 8, 8
 TIMERS = 45  # more than two scan batches
 GRANT = 100_000
 POST = dict(title='test', criteria='text', reward_g=2, deposit_g=1)
+ATTEMPT_FIELDS = ('state', 'version', 'reward_g', 'total_deposit_g',
+                  'worker_reward_g', 'deposit_returned_g', 'forfeit_g')
 
 
 def measure(fn, *args, check):
@@ -74,20 +76,18 @@ def timed(fn, samples):
     return call
 
 
-def publisher_pages(directory, publisher, action, expected, report):
+def measured_pages(directory, token, action, expected, totals, report):
     # Instrument the actual reads in each service transaction, not a second query on a warm cache.
     counts, pages, transactions = [], [], []
-    count_fn = attempts.review_counts if action == 'reviews' else attempts.outcome_counts
+    count_fn = {'reviews': attempts.review_counts, 'outcomes': attempts.outcome_counts,
+                'attempts': attempts.attempt_counts}[action]
     read = timed(execute, transactions)
     before = 0
     for offset in range(0, max(len(expected), 1), PAGE_SIZE):
         with (patch.object(attempts, count_fn.__name__, timed(count_fn, counts)),
               patch.object(service, 'page', timed(service.page, pages))):
-            result = read(directory, publisher, action, {'before': before})
+            result = read(directory, token, action, {'before': before})
         items = result['items']
-        # Accepted reviews disappear between pages. Outcomes remain visible throughout.
-        totals = ({'submitted': len(expected) - offset, 'disputed': 0} if action == 'reviews' else
-                  {'accepted': len(expected), 'settled': 0, 'cancelled': 0})
         if result['counts'] != totals or result['total'] != sum(totals.values()):
             raise RuntimeError(f'unexpected {action} counts at offset {offset}')
         if [(r['task_id'], r['attempt_id']) for r in items] != expected[offset:offset + PAGE_SIZE]:
@@ -96,6 +96,8 @@ def publisher_pages(directory, publisher, action, expected, report):
         if before != (items[-1]['seq'] if offset + PAGE_SIZE < len(expected) else None):
             raise RuntimeError(f'unexpected {action} cursor at offset {offset}')
         yield from items
+        if action == 'reviews':  # Each yielded submission has now been accepted.
+            totals['submitted'] -= len(items)
     if not len(counts) == len(pages) == len(transactions):
         raise RuntimeError(f'missing {action} timing samples')
     report[action] = {'counts_ms': summary(counts, 3), 'page_ms': summary(pages, 3),
@@ -106,12 +108,14 @@ def reconcile(directory, publisher, pending, closed):
     report, writes = {}, []
     accept = timed(execute, writes)
     pending.reverse()  # newest submission first
-    for item in publisher_pages(directory, publisher, 'reviews', pending, report):
+    reviews = {'submitted': len(pending), 'disputed': 0}
+    for item in measured_pages(directory, publisher, 'reviews', pending, reviews, report):
         task, attempt = item['task_id'], item['attempt_id']
         receipt = accept(directory, publisher, 'accept', {'attempt_id': attempt}, attempt)
         closed[task, attempt] = receipt['event_id']
     report['accept_tx_ms'] = summary(writes, 3) if writes else None
-    for item in publisher_pages(directory, publisher, 'outcomes', list(reversed(closed)), report):
+    outcomes = {'accepted': len(closed), 'settled': 0, 'cancelled': 0}
+    for item in measured_pages(directory, publisher, 'outcomes', list(reversed(closed)), outcomes, report):
         event = closed[item['task_id'], item['attempt_id']]
         if (item['state'] != 'accepted' or item['closing_event_id'] != event or
                 item['publisher_funding_g'] != POST['reward_g'] or item['publisher_refund_g'] != 0 or
@@ -120,7 +124,50 @@ def reconcile(directory, publisher, pending, closed):
     return report
 
 
-def seed(directory, publisher, worker, history, active, pending, *, reconcile_orders):
+def reopen_orders(directory, publisher, worker, number, records):
+    # Only these synthetic contracts use an accelerated clock. No live timers exist yet.
+    terms = dict(duration_seconds=2, allow_abandon=True, extension_seconds=2)
+    now = utc_now()
+
+    def clock():
+        return now
+
+    for i in range(number):
+        key = f'reopen-{i}'
+        task = execute(directory, publisher, 'post', POST | terms, key, clock=clock)['task_id']
+        for version in (1, 2, 3):
+            take = terms | {'task_id': task, 'version': version}
+            attempt = execute(directory, worker, 'take', take, f'{key}-{version}', clock=clock)['attempt_id']
+            ref = {'attempt_id': attempt}
+            execute(directory, worker, 'extend', ref | {'add_deposit_g': 1}, attempt, clock=clock)
+            if version == 1:
+                now = service.deadline_after(now, 4)
+                if expire_due(directory, clock=clock) != 1:
+                    raise RuntimeError('expected one timeout after extension')
+                records[task, attempt] = ('timed_out', 1, 2, 2, 0, 0, 2)
+            elif version == 2:
+                execute(directory, worker, 'extend', ref | {'add_deposit_g': 2}, key, clock=clock)
+                now = service.deadline_after(now, 5)  # halfway through the second extension
+                execute(directory, worker, 'abandon', ref | {'body': 'note'}, key, clock=clock)
+                records[task, attempt] = ('abandoned', 2, 4, 4, 0, 1, 3)
+            else:
+                now = service.deadline_after(now, 3)
+                execute(directory, worker, 'submit', ref | {'body': 'done'}, key, clock=clock)
+                execute(directory, publisher, 'accept', ref, key, clock=clock)
+                records[task, attempt] = ('accepted', 3, 7, 2, 7, 2, 0)
+
+
+def check_attempts(directory, worker, records, report):
+    totals = dict.fromkeys(attempts.STATES, 0)
+    totals.update(Counter(row[0] for row in records.values()))
+    for item in measured_pages(directory, worker, 'attempts', list(reversed(records)), totals, report):
+        expected = records[item['task_id'], item['attempt_id']]
+        for field, value in zip(ATTEMPT_FIELDS, expected, strict=True):
+            if item[field] != value:
+                raise RuntimeError(f'unexpected {field} on attempt {item["seq"]}: expected {value}, got {item[field]}')
+
+
+def seed(directory, publisher, worker, history, active, pending, *, reconcile_orders, reopen):
     initialize(directory, GRANT)
     root = secret_file(directory / 'root.invite', 'invite')
     member = execute(directory, publisher, 'join', {'invite': root}, 'root')['member_id']
@@ -135,6 +182,7 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
     viewer = join(observer, 'observer')
     latest = deque(maxlen=PAGE_SIZE)
     submitted, closed = [], {}
+    records = {}
     total = history + pending + active
     # Keep the WAL open during setup, but use real service transactions and receipts.
     with connect(directory):
@@ -142,6 +190,14 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
             key = f'untimed-{i}'
             task = execute(directory, publisher, 'post', POST, key)['task_id']
             taken = execute(directory, worker, 'take', {'task_id': task, 'version': 1}, key)
+            if reopen is not None:
+                if i >= history + pending:
+                    record = ('working', 1, 2, 1, 0, 0, 0)
+                elif i < history or reconcile_orders:
+                    record = ('accepted', 1, 2, 1, 2, 1, 0)
+                else:
+                    record = ('submitted', 1, 2, 1, 0, 0, 0)
+                records[task, taken['attempt_id']] = record
             if i >= history + pending:
                 latest.append((task, 'working'))
                 continue
@@ -171,6 +227,11 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
     if reconcile_orders:
         with connect(directory):  # keep the WAL open across individual accept transactions
             metrics['reconciliation'] = reconcile(directory, publisher, submitted, closed)
+    if reopen is not None:
+        with connect(directory):
+            reopen_orders(directory, publisher, worker, reopen, records)
+            check_attempts(directory, worker, records, metrics)
+        metrics['reopen'] = reopen
     return metrics
 
 
@@ -344,18 +405,22 @@ def main():
     parser.add_argument('--active', type=int, default=0, help='working commissions before mixed load (0..10000)')
     parser.add_argument('--pending', type=int, default=0, help='submissions awaiting review (0..10000)')
     parser.add_argument('--reconcile', action='store_true', help='accept pending reviews and check all outcomes before load')
+    parser.add_argument('--reopen', type=int, help='add twice-reopened commissions and check worker history (0..10000)')
     args = parser.parse_args()
     sizes = dict(history=args.history, active=args.active, pending=args.pending)
     for name, value in sizes.items():
         if not 0 <= value <= 10_000:
             parser.error(f'--{name} must be between 0 and 10000')
+    if args.reopen is not None and not 0 <= args.reopen <= 10_000:
+        parser.error('--reopen must be between 0 and 10000')
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp) / 'guild'
         publisher, worker = ('member_' + secrets.token_hex(32) for _ in range(2))
-        report = seed(directory, publisher, worker, **sizes, reconcile_orders=args.reconcile)
+        report = seed(directory, publisher, worker, **sizes, reconcile_orders=args.reconcile, reopen=args.reopen)
         report.update(sizes)
         if args.reconcile:
             sizes.update(history=args.history + args.pending, pending=0)
+        sizes['history'] += args.reopen or 0  # same worker recovered all forfeits on the final take
         tasks, deadline = seed_timers(directory, publisher, worker)
         report.update(asyncio.run(load(DrillServer(directory, deadline), publisher, tasks[0])))
         audit(directory, publisher, worker, tasks, report['new_posts'], **sizes)
