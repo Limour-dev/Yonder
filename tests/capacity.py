@@ -15,7 +15,7 @@ import tempfile
 import time
 from unittest.mock import patch
 
-from yonder import attempts, names
+from yonder import attempts, names, service
 from yonder.common import digest, encode, invite_code, secret_file
 from yonder.httpd import Connections
 from yonder.server import GuildServer
@@ -65,7 +65,62 @@ def measure_lobby(directory, db, token, member, pending, latest, total):
             'list_ms': measure(execute, directory, token, 'list', {'before': 0}, check=first_page)}
 
 
-def seed(directory, publisher, worker, history, active, pending):
+def timed(fn, samples):
+    def call(*args):
+        start = time.monotonic()
+        result = fn(*args)
+        samples.append(time.monotonic() - start)
+        return result
+    return call
+
+
+def publisher_pages(directory, publisher, action, expected, report):
+    # Instrument the actual reads in each service transaction, not a second query on a warm cache.
+    counts, pages, transactions = [], [], []
+    count_fn = attempts.review_counts if action == 'reviews' else attempts.outcome_counts
+    read = timed(execute, transactions)
+    before = 0
+    for offset in range(0, max(len(expected), 1), PAGE_SIZE):
+        with (patch.object(attempts, count_fn.__name__, timed(count_fn, counts)),
+              patch.object(service, 'page', timed(service.page, pages))):
+            result = read(directory, publisher, action, {'before': before})
+        items = result['items']
+        # Accepted reviews disappear between pages. Outcomes remain visible throughout.
+        totals = ({'submitted': len(expected) - offset, 'disputed': 0} if action == 'reviews' else
+                  {'accepted': len(expected), 'settled': 0, 'cancelled': 0})
+        if result['counts'] != totals or result['total'] != sum(totals.values()):
+            raise RuntimeError(f'unexpected {action} counts at offset {offset}')
+        if [(r['task_id'], r['attempt_id']) for r in items] != expected[offset:offset + PAGE_SIZE]:
+            raise RuntimeError(f'unexpected {action} order at offset {offset}')
+        before = result['next_before']
+        if before != (items[-1]['seq'] if offset + PAGE_SIZE < len(expected) else None):
+            raise RuntimeError(f'unexpected {action} cursor at offset {offset}')
+        yield from items
+    if not len(counts) == len(pages) == len(transactions):
+        raise RuntimeError(f'missing {action} timing samples')
+    report[action] = {'counts_ms': summary(counts, 3), 'page_ms': summary(pages, 3),
+                      'tx_ms': summary(transactions, 3)}
+
+
+def reconcile(directory, publisher, pending, closed):
+    report, writes = {}, []
+    accept = timed(execute, writes)
+    pending.reverse()  # newest submission first
+    for item in publisher_pages(directory, publisher, 'reviews', pending, report):
+        task, attempt = item['task_id'], item['attempt_id']
+        receipt = accept(directory, publisher, 'accept', {'attempt_id': attempt}, attempt)
+        closed[task, attempt] = receipt['event_id']
+    report['accept_tx_ms'] = summary(writes, 3) if writes else None
+    for item in publisher_pages(directory, publisher, 'outcomes', list(reversed(closed)), report):
+        event = closed[item['task_id'], item['attempt_id']]
+        if (item['state'] != 'accepted' or item['closing_event_id'] != event or
+                item['publisher_funding_g'] != POST['reward_g'] or item['publisher_refund_g'] != 0 or
+                item['publisher_spent_g'] != POST['reward_g'] or item['worker_reward_g'] != POST['reward_g']):
+            raise RuntimeError('outcome does not match funding and acceptance')
+    return report
+
+
+def seed(directory, publisher, worker, history, active, pending, *, reconcile_orders):
     initialize(directory, GRANT)
     root = secret_file(directory / 'root.invite', 'invite')
     member = execute(directory, publisher, 'join', {'invite': root}, 'root')['member_id']
@@ -79,6 +134,7 @@ def seed(directory, publisher, worker, history, active, pending):
     observer = 'member_' + secrets.token_hex(32)
     viewer = join(observer, 'observer')
     latest = deque(maxlen=PAGE_SIZE)
+    submitted, closed = [], {}
     total = history + pending + active
     # Keep the WAL open during setup, but use real service transactions and receipts.
     with connect(directory):
@@ -92,10 +148,14 @@ def seed(directory, publisher, worker, history, active, pending):
             ref = {'attempt_id': taken['attempt_id']}
             execute(directory, worker, 'submit', ref | {'body': 'done'}, key)
             if i < history:
-                execute(directory, publisher, 'accept', ref, key)
+                receipt = execute(directory, publisher, 'accept', ref, key)
+                if reconcile_orders:
+                    closed[task, taken['attempt_id']] = receipt['event_id']
                 latest.append((task, 'completed'))
             else:
                 latest.append((task, 'submitted'))
+                if reconcile_orders:
+                    submitted.append((task, taken['attempt_id']))
     # Compare settled and outstanding escrows before any timers start.
     paid = POST['reward_g'] * history
     funded = POST['reward_g'] * (active + pending)
@@ -107,6 +167,14 @@ def seed(directory, publisher, worker, history, active, pending):
         lobby = {'publisher': measure_lobby(directory, db, publisher, member, pending, latest, total),
                  'worker': measure_lobby(directory, db, worker, taker, 0, latest, total),
                  'observer': measure_lobby(directory, db, observer, viewer, 0, latest, total)}
+    metrics = {'wallets': wallets, 'lobby': lobby}
+    if reconcile_orders:
+        with connect(directory):  # keep the WAL open across individual accept transactions
+            metrics['reconciliation'] = reconcile(directory, publisher, submitted, closed)
+    return metrics
+
+
+def seed_timers(directory, publisher, worker):
     terms = {'duration_seconds': 1}
     tasks = [execute(directory, publisher, 'post', POST | terms, f'seed-{i}')['task_id']
              for i in range(TIMERS)]
@@ -115,7 +183,7 @@ def seed(directory, publisher, worker, history, active, pending):
     for task in tasks:
         receipt = execute(directory, worker, 'take', terms | {'task_id': task, 'version': 1},
                           task, clock=lambda: taken)
-    return tasks, datetime.fromisoformat(receipt['deadline_at']).timestamp(), wallets, lobby
+    return tasks, datetime.fromisoformat(receipt['deadline_at']).timestamp()
 
 
 class TimedLock(asyncio.Lock):
@@ -275,17 +343,22 @@ def main():
     parser.add_argument('--history', type=int, default=0, help='completed commissions before mixed load (0..10000)')
     parser.add_argument('--active', type=int, default=0, help='working commissions before mixed load (0..10000)')
     parser.add_argument('--pending', type=int, default=0, help='submissions awaiting review (0..10000)')
+    parser.add_argument('--reconcile', action='store_true', help='accept pending reviews and check all outcomes before load')
     args = parser.parse_args()
-    for name, value in vars(args).items():
+    sizes = dict(history=args.history, active=args.active, pending=args.pending)
+    for name, value in sizes.items():
         if not 0 <= value <= 10_000:
             parser.error(f'--{name} must be between 0 and 10000')
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp) / 'guild'
         publisher, worker = ('member_' + secrets.token_hex(32) for _ in range(2))
-        tasks, deadline, wallets, lobby = seed(directory, publisher, worker, **vars(args))
-        report = asyncio.run(load(DrillServer(directory, deadline), publisher, tasks[0]))
-        audit(directory, publisher, worker, tasks, report['new_posts'], **vars(args))
-        report.update(vars(args), wallets=wallets, lobby=lobby)
+        report = seed(directory, publisher, worker, **sizes, reconcile_orders=args.reconcile)
+        report.update(sizes)
+        if args.reconcile:
+            sizes.update(history=args.history + args.pending, pending=0)
+        tasks, deadline = seed_timers(directory, publisher, worker)
+        report.update(asyncio.run(load(DrillServer(directory, deadline), publisher, tasks[0])))
+        audit(directory, publisher, worker, tasks, report['new_posts'], **sizes)
         report['peak_rss_kib'] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         print(json.dumps(report, indent=2))
 

@@ -74,4 +74,4 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 
 - CLI 帮助：`python3 -m yonder --help`、`python3 -m yonder.server --help`。
 - 可选浏览器联调：在 Linux 上准备支持原生 WebSocket 的 Node.js 22.4+ 和近期版 Firefox，运行 `node --test tests/web-smoke.mjs`。测试用临时目录和独立浏览器配置，自动确认测试弹窗，不安装扩展或 npm 包。正常使用网页不需要 Node.js。
-- 可选[混合负载演练](quickstart/docker.md#混合负载演练)：用隔离容器对照不同已完成、待验收和执行中委托量下的大厅与钱包查询、内存、写锁等待、事务耗时与集中到期延迟，结束后核账。
+- 可选[混合负载演练](quickstart/docker.md#混合负载演练)：用隔离容器对照不同已完成、待验收和执行中委托量下的大厅与钱包查询、分页验收与结案核账、内存、写锁等待、事务耗时与集中到期延迟，结束后核账。

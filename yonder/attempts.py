@@ -87,16 +87,22 @@ def review_counts(db, actor):
 
 def reviews(db, actor, before, page):
     # Submissions are append-only. Neither a new offer nor a dispute changes the cursor.
-    sql = '''SELECT s.rowid seq,p.task_id,p.attempt_id,p.version,p.state,s.submitted_at,
+    # Select the page before looking up deposits, contracts and the latest proposal.
+    sql = ''', batch AS (
+                 SELECT s.rowid seq,p.*,s.submitted_at
+                 FROM pending p JOIN submissions s ON s.attempt_id=p.attempt_id
+                 WHERE (?=0 OR s.rowid<?) ORDER BY s.rowid DESC LIMIT ?
+             )
+             SELECT p.*,
                     a.worker,c.title,c.reward_g,a.deadline_at IS NOT NULL timed,
                     (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || a.id) total_deposit_g,
                     e.actor latest_offer_actor
-             FROM pending p JOIN submissions s ON s.attempt_id=p.attempt_id
+             FROM batch p
              JOIN attempts a ON a.id=p.attempt_id
              JOIN contracts c ON c.task_id=p.task_id AND c.version=p.version
              LEFT JOIN events e ON e.id=(SELECT event_id FROM offers WHERE attempt_id=p.attempt_id
                                          ORDER BY seq DESC LIMIT 1)
-             WHERE (?=0 OR s.rowid<?) ORDER BY s.rowid DESC LIMIT ?'''
+             ORDER BY p.seq DESC'''
     result = page(db, PENDING + sql, (actor, before, before))
     for item in result['items']:
         item['timed'] = bool(item['timed'])
@@ -104,32 +110,49 @@ def reviews(db, actor, before, page):
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 
-# A reward pool closes with a payment, a refund, or both in one event. Use
-# one transfer sequence per closure, even for a settlement paying the worker 0 G.
 CLOSED = '''WITH closed AS (
-    SELECT coalesce(p.seq,r.seq) seq,t.id task_id,t.version,t.current_attempt attempt_id,
-           CASE e.action WHEN 'accept' THEN 'accepted' WHEN 'settle' THEN 'settled'
-                         WHEN 'cancel' THEN 'cancelled' END state,
-           f.event_id funding_event_id,e.id closing_event_id,e.created_at closed_at,
-           f.amount_g publisher_funding_g,coalesce(r.amount_g,0) publisher_refund_g,
-           coalesce(p.amount_g,0) worker_reward_g
+    SELECT t.id task_id,t.version,t.current_attempt attempt_id,t.state,f.destination,
+           f.event_id funding_event_id,f.amount_g publisher_funding_g
     FROM transfers f JOIN tasks t ON t.id=f.reference
-    LEFT JOIN transfers p ON p.kind='pay' AND p.reference=t.id
-    LEFT JOIN transfers r ON r.kind='return' AND r.reference=f.destination
-    JOIN events e ON e.id=coalesce(p.event_id,r.event_id)
     WHERE f.source=? AND f.kind='fund' AND t.publisher=? AND t.state IN ('completed','cancelled')
 ) '''
 
 
-def outcomes(db, actor, before, page):
-    params = ('wallet:' + actor, actor)
+def outcome_counts(db, actor):
     counts = {'accepted': 0, 'settled': 0, 'cancelled': 0}
-    counts.update(db.execute(CLOSED + 'SELECT state,count(*) FROM closed GROUP BY state', params))
-    sql = '''SELECT o.*,c.title,c.reward_g,c.parent_attempt_id,a.worker,
+    # release_once identifies the closing action even when the worker confirmed a settlement.
+    sql = '''SELECT CASE WHEN o.state='cancelled' THEN 'cancelled'
+                         WHEN e.action='accept' THEN 'accepted' WHEN e.action='settle' THEN 'settled' END,
+                    count(*)
+             FROM closed o LEFT JOIN events e ON e.object_id=o.attempt_id AND e.action IN ('accept','settle')
+             GROUP BY 1'''
+    counts.update(db.execute(CLOSED + sql, ('wallet:' + actor, actor)))
+    return counts
+
+
+def outcomes(db, actor, before, page):
+    counts = outcome_counts(db, actor)
+    params = ('wallet:' + actor, actor)
+    # Use one transfer per closure, even for a full refund. Fetch details only for this page.
+    sql = ''', batch AS (
+                 SELECT coalesce(p.seq,r.seq) seq,o.task_id,o.version,o.attempt_id,
+                        o.funding_event_id,coalesce(p.event_id,r.event_id) closing_event_id,
+                        o.publisher_funding_g,coalesce(r.amount_g,0) publisher_refund_g,
+                        coalesce(p.amount_g,0) worker_reward_g
+                 FROM closed o
+                 LEFT JOIN transfers p ON p.kind='pay' AND p.reference=o.task_id
+                 LEFT JOIN transfers r ON r.kind='return' AND r.reference=o.destination
+                 WHERE (?=0 OR coalesce(p.seq,r.seq)<?) ORDER BY seq DESC LIMIT ?
+             )
+             SELECT o.*,e.created_at closed_at,
+                    CASE e.action WHEN 'accept' THEN 'accepted' WHEN 'settle' THEN 'settled'
+                                  WHEN 'cancel' THEN 'cancelled' END state,
+                    c.title,c.reward_g,c.parent_attempt_id,a.worker,
                     o.publisher_funding_g-o.publisher_refund_g publisher_spent_g,
                     c.reward_g-o.publisher_funding_g prior_forfeit_g
-             FROM closed o JOIN contracts c ON c.task_id=o.task_id AND c.version=o.version
+             FROM batch o JOIN events e ON e.id=o.closing_event_id
+             JOIN contracts c ON c.task_id=o.task_id AND c.version=o.version
              LEFT JOIN attempts a ON a.id=o.attempt_id
-             WHERE (?=0 OR o.seq<?) ORDER BY o.seq DESC LIMIT ?'''
+             ORDER BY o.seq DESC'''
     result = page(db, CLOSED + sql, (*params, before, before))
     return result | {'total': sum(counts.values()), 'counts': counts}

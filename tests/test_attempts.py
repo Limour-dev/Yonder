@@ -334,16 +334,26 @@ class Outcomes(ContractCase):
         def cancel(post):
             return self.call(self.a, 'cancel', {'task_id': post['task_id'], 'version': 1}, post['task_id'])
 
+        self.start_contract(OPTIONS | {'allow_dispute': True})
+        self.call(self.b, 'submit', self.ref | {'body': 'done'})
+        case = self.call(self.b, 'dispute', self.ref | {'body': 'check'})
+        offer = self.call(self.a, 'propose', self.ref | {'after_id': case['event_id'], 'publisher_refund_g': 1})
+        self.call(self.b, 'settle', self.ref | {'offer_id': offer['event_id'], 'publisher_refund_g': 1})
+
         oldest = cancel(posts[-1])
         for post in reversed(posts[1:-1]):
             cancel(post)
         first = self.outcomes(self.a)
         self.assertEqual([r['task_id'] for r in first['items']], [p['task_id'] for p in posts[1:-1]])
-        cancel(posts[0])
+        claim = self.call(self.b, 'take', {'task_id': posts[0]['task_id'], 'version': 1}, 'later')
+        ref = {'attempt_id': claim['attempt_id']}
+        self.call(self.b, 'submit', ref | {'body': 'ok'}, 'later')
+        self.call(self.a, 'accept', ref)
         last = self.outcomes(self.a, first['next_before'])
-        self.assertEqual(last['counts']['cancelled'], len(posts))
+        self.assertEqual(last['counts'], {'accepted': 1, 'settled': 1, 'cancelled': len(posts) - 1})
         self.assertIsNone(last['next_before'])
-        row, = last['items']
+        row, settled = last['items']
+        self.assertEqual((settled['state'], settled['attempt_id']), ('settled', self.claim['attempt_id']))
         self.assertEqual((row['funding_event_id'], row['closing_event_id']),
                          (posts[-1]['event_id'], oldest['event_id']))
         self.assertEqual((row['attempt_id'], row['worker'], row['publisher_refund_g'],
