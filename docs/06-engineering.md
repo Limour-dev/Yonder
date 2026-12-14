@@ -63,6 +63,7 @@
 - `balance` 从 `transfers` 的 `source`、`destination` 两个索引读取单个账户的负、正分录，按唯一的 `seq` 合并后由 SQLite 做整数求和。账户余额受总发行量限制，累计借方、贷方各自的总量则没有这个界限；不可先分两边求和再相减，也不使用浮点 `total()`。`entries` 仍可用于核账。
 - `wallet` 在同一只读事务内查询可用余额和托管合计。`escrow_balance` 用一条 SQL 按 `accounts.owner` 选取本人的非钱包账户，对每个赏金、押金和竞拍托管按上述顺序求净余额，再合计。没有托管时返回 0。已清零账户仍参与计算，不依赖任务或竞拍状态推断余额。
 - 钱包查询使用覆盖索引：`accounts_by_owner(owner,id,kind)` 可按本人取出托管账户 ID 和类别；`by_source(source,seq,amount_g)` 和 `by_destination(destination,seq,amount_g)` 直接提供流水序号和金额。`seq` 位于金额前，便于按流水顺序合并和按游标查历史。不缓存余额；索引也占用磁盘并在开户和记账时维护。
+- `history` 传 `before`（首屏 0），可另传 `event_id` [查一笔事件的本人流水](quickstart/cli.md#按事件查本人流水)。指定事件时用 `transfers_by_event(event_id)` 按流水序号倒序取记录，逐笔查来源与去向账户的 `owner`。只有至少一端属于本人时才返回该笔，不能按事件发起人授权。无可见流水时不区分事件不存在、未转账或属于他人。
 - M1 仍无期限。M2 限时单在 `post` 和 `take` 都传 `duration_seconds`（1..2147483647）；每任务每版本仅一次尝试，`submit`、`accept` 指定尝试。绝对 UTC 截止随尝试保存，只有 `working` 计时。没有信用或经验发放。
 - `attempts` 传 `before`（首屏 0），只读本人作为接单者的[履约记录](quickstart/cli.md#核对本人履约记录)。以本人钱包首次锁押的流水序号倒序分页，按尝试 ID 关联原合同版本、有效截止、提交、异议和结案事件。实收赏金同时核对任务 ID 与结案事件，避免把后来付款计入先前尝试。全历史计数按本人 `take` 收据的 `object_id` 分类，每次成功接单只有一张，延期和重放不增加计数。后续页按 `by_source` 索引从 `seq < before` 倒序查锁押流水。计数和明细共用状态判断、查询时刻与读事务。
 - `postings` 传 `before`（首屏 0），用 `active_by_publisher` 部分索引查询本人发布、底层状态为 `open` 或 `working` 的委托，按 `tasks.seq` 倒序分页。`can_cancel` 复用 `effective_tasks` 的判断；当前尝试的 `effective_attempts.deadline_at` 不晚于本次查询时间时，清单显示 `pending_timeout`，不改库。`counts` 和明细共用读事务，`me` 不统计这份清单。

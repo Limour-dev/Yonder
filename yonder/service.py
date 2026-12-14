@@ -87,6 +87,8 @@ def validate(action, data, key):
         fields['name'] = 64
     if action == 'bid-name' and 'replace_lease_id' in data:
         fields['replace_lease_id'] = 32
+    if action == 'history' and 'event_id' in data:
+        fields['event_id'] = 32
     if action in ('post', 'list') and 'parent_attempt_id' in data:
         fields['parent_attempt_id'] = 32
     if action == 'post':
@@ -406,6 +408,13 @@ def query(db, actor, action, data, now):
     if action == 'outcomes':
         return attempts.outcomes(db, actor, data['before'], page)
     if action == 'history':
+        if 'event_id' in data:
+            # Look up just this event's endpoints, not all escrows ever owned by the member.
+            return page(db, '''SELECT t.*,e.created_at FROM transfers t JOIN events e ON e.id=t.event_id
+                               JOIN accounts s ON s.id=t.source JOIN accounts d ON d.id=t.destination
+                               WHERE t.event_id=? AND (s.owner=? OR d.owner=?)
+                                 AND (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?''',
+                        (data['event_id'], actor, actor, data['before'], data['before']))
         return page(db, '''SELECT t.*,e.created_at FROM transfers t JOIN events e ON e.id=t.event_id
                            WHERE (t.source IN (SELECT id FROM accounts WHERE owner=?)
                                OR t.destination IN (SELECT id FROM accounts WHERE owner=?))

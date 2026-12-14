@@ -72,6 +72,9 @@ def arguments():
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
         page.add_argument('--before', type=int, default=0, help='next_before from previous page')
+        if action == 'history':
+            page.add_argument('--event-id', default=argparse.SUPPRESS,
+                              help='only my transfers for one receipt event or closing_event_id')
         if action == 'failures':
             page.add_argument('task_id')
         if action == 'list':

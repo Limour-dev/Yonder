@@ -190,6 +190,8 @@ CREATE TABLE transfers (
 -- streams stay in ledger order and history cursors can still seek by seq.
 CREATE INDEX by_source ON transfers(source,seq,amount_g);
 CREATE INDEX by_destination ON transfers(destination,seq,amount_g);
+-- Within one receipt, rowid (= seq) already orders the transfers.
+CREATE INDEX transfers_by_event ON transfers(event_id);
 CREATE VIEW entries AS
     SELECT seq,source AS account,-amount_g AS delta_g FROM transfers
     UNION ALL SELECT seq,destination,amount_g FROM transfers;

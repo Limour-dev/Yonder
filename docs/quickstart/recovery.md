@@ -64,6 +64,8 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 
 `--event-id` 可重复，也可与撤权检查一起用。`event_states` 中的 `present` 只说明快照有该事件，不核验收据内容或金额。`missing` 表示快照没有这个 ID，**不代表原操作失败**。若已确认成功的事件缺失，先排除 ID 或目录错误；仍不符就保持隔离，另找更新的成功备份，不要补发写请求。
 
+若双方已[和解](dispute.md)，用 `--event-id` 分别查 `settle` 收据的 `offer_id` 和 `event_id`。前者是提案，后者才是结案。**提案存在、结案缺失时，即使提案金额与收据完全一致，也不要再次确认。**
+
 ## 从快照启动并核账
 
 检查通过后，只在隔离环境启动一份服务，不要让同一身份的两份节点同时写入。
@@ -89,6 +91,22 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 - 双方查 `wallet` 和 `history`。验收后发布者可用余额可能不变，因为赏金在发单时已托管；双方都应看到同一事件的 `pay`，接单者还应看到以尝试 ID 为 `reference` 的 `return`。撤单退款则只出现在发布者流水中，`reference` 为 `reward:` 加委托 ID。
 
 复现三个时点的[核账示例](../devlog/050-outcome-recovery.md)：`python3 -m tests tests.test_backup.OutcomeRecovery`。只用临时公会，无需启动服务。
+
+### 和解退款与退押核账
+
+1. 发布者查 `outcomes`，接单者查 `attempts`。核对同一 `attempt_id`、`settled` 状态与 `closing_event_id`。如果 `reviews` 或 `attempts` 仍显示 `disputed`，先停止恢复。没有在途计时不等于已经放款。
+2. 双方各用这个 `closing_event_id` [查本人流水](cli.md#按事件查本人流水)。发布者的 `return` 引用 `reward:` 加委托 ID；接单者的 `return` 引用尝试 ID，应退本轮全部押金，含延期追加。两笔不会同时出现在同一方的流水里。
+3. 双方核对 `pay`（引用委托 ID）。应付赏金为发布者实付 `publisher_spent_g` 加历史罚押 `prior_forfeit_g`，不含退押。**只有应付为零时才没有 `pay`**。若应付大于零却找不到，保持隔离，核对事件 ID 和快照，不要补付。
+
+例如发布者出资 500 G，接单者含延期共押 200 G。下表只列这次结案的流水，金额单位为 G：
+
+| 退发布者 / 历史罚押 | 发布者看到 | 接单者看到 |
+| --- | --- | --- |
+| 125 / 0 | `pay` 375、`return` 125 | `return` 200、`pay` 375 |
+| 500 / 0 | `return` 500 | `return` 200 |
+| 500 / 100 | `pay` 100、`return` 500 | `return` 200、`pay` 100 |
+
+第二行是和解，不是撤单。撤单没有接单尝试或退押。上面的 `OutcomeRecovery` 命令也会复现这[三种和解](../devlog/051-settlement-recovery.md)。
 
 ## 开发期数据目录
 

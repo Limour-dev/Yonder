@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 
 from tests import backup
-from tests.contracts import ContractCase
+from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import GuildTest, POST, token
 from yonder import server, service, store
 from yonder.common import digest, invite_code
@@ -172,8 +172,8 @@ class OutcomeRecovery(BackupWindow):
         return service.execute(self.path, actor, action, data, clock=lambda: self.now,
                                connection=store.connect(self.path, readonly=True))
 
-    def items(self, actor, action):
-        page = self.read(actor, action, before=0)
+    def items(self, actor, action, **filters):
+        page = self.read(actor, action, before=0, **filters)
         self.assertIsNone(page['next_before'])
         return page['items']
 
@@ -241,6 +241,76 @@ class OutcomeRecovery(BackupWindow):
                                       for r in self.items(actor, 'history') if r['kind'] in ('pay', 'return')],
                                      transfers)
                 self.assert_ledger(2000)
+
+    def test_partial_refund_across_publication_window(self):
+        self.check_settlement(refund=125, payout=375)
+
+    def test_full_refund_without_payment_across_publication_window(self):
+        self.check_settlement(refund=500, payout=0)
+
+    def test_full_refund_with_prior_forfeit_across_publication_window(self):
+        self.check_settlement(refund=500, payout=100, reopen=True)
+
+    def check_settlement(self, refund, payout, *, reopen=False):
+        before, after = self.path.parent / 'before', self.path.parent / 'after'
+        self.call(self.c, 'join', self.invitation())
+        options = OPTIONS | {'allow_dispute': True}
+        task = self.call(self.a, 'post', POST | options)['task_id']
+        take = dict(task_id=task, version=1) | options
+        if reopen:
+            self.call(self.c, 'take', take)
+            self.now = at(60)
+            self.assertEqual(self.call(None, 'scan'), 1)
+            take['version'] = 2
+        attempt = self.call(self.b, 'take', take)['attempt_id']
+        ref = {'attempt_id': attempt}
+        self.call(self.b, 'extend', ref | {'add_deposit_g': 100})
+        self.call(self.b, 'submit', ref | {'body': 'private delivery'})
+        case = self.call(self.a, 'dispute', ref | {'body': 'private objection'})
+        terms = ref | {'publisher_refund_g': refund}
+        offer = self.call(self.a, 'propose', terms | {'after_id': case['event_id']})['event_id']
+        receipt = self.backup_during(before, self.b, 'settle', terms | {'offer_id': offer})
+        store.backup(self.path, after)
+        event = receipt['event_id']
+        self.assertEqual((receipt['offer_id'], receipt['publisher_refund_g'], receipt['worker_reward_g'],
+                          receipt['total_deposit_g']), (offer, refund, payout, 200))
+
+        # A proposal has the same allocation as the final receipt but moves no money.
+        pay = [('pay', task, payout)] if payout else []
+        prior = 100 if reopen else 0
+        for path, settled in ((before, False), (after, True)):
+            with self.subTest(snapshot=path.name), patch.object(self, 'path', path):
+                report = server.inspect_guild(path, clock=lambda: at(3600), event_ids=[offer, event])
+                self.assertEqual(report['event_states'], {offer: 'present', event: 'present' if settled else 'missing'})
+                self.assertEqual(report['timers']['active_count'], 0)
+                self.assertNotIn('private', str(report))
+                reviews = self.items(self.a, 'reviews')
+                self.assertEqual([(r['attempt_id'], r['state']) for r in reviews],
+                                 [] if settled else [(attempt, 'disputed')])
+                outcomes = self.items(self.a, 'outcomes')
+                self.assertEqual([(r['attempt_id'], r['state'], r['closing_event_id'], r['publisher_refund_g'],
+                                   r['publisher_spent_g'], r['prior_forfeit_g'], r['worker_reward_g']) for r in outcomes],
+                                 [(attempt, 'settled', event, refund, 500 - refund, prior, payout)] if settled else [])
+                work, = self.items(self.b, 'attempts')
+                self.assertEqual((work['attempt_id'], work['state'], work['closing_event_id'],
+                                  work['worker_reward_g'], work['deposit_returned_g']),
+                                 (attempt, 'settled', event, payout, 200) if settled else
+                                 (attempt, 'disputed', None, 0, 0))
+
+                for actor, balances, transfers in (
+                    (self.a, (500 + refund, 0) if settled else (500, 500 + prior),
+                     pay + [('return', 'reward:' + task, refund)]),
+                    (self.b, (1000 + payout, 0) if settled else (800, 200), [('return', attempt, 200)] + pay),
+                    (self.c, (1000 - prior, 0), []),  # even a prior worker cannot see this closure
+                ):
+                    wallet = self.read(actor, 'wallet')
+                    self.assertEqual((wallet['available_g'], wallet['escrow_g']), balances)
+                    self.assertEqual(self.items(actor, 'history', event_id=offer), [])
+                    rows = self.items(actor, 'history', event_id=event)
+                    self.assertEqual(rows, [r for r in self.items(actor, 'history') if r['event_id'] == event])
+                    self.assertEqual([(r['kind'], r['reference'], r['amount_g']) for r in rows],
+                                     transfers if settled else [])
+                self.assert_ledger(3000)
 
 
 class BackupPublication(ContractCase):

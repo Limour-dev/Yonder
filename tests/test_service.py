@@ -213,6 +213,16 @@ class Operations(GuildTest):
             self.assertEqual(len(seq), expected)
         post = self.call(self.a, 'post', POST | {'reward_g': 1}, '0')
         self.call(self.b, 'take', {'task_id': post['task_id'], 'version': 1})
+        # An old event is directly addressable even when its transfer is no longer on the first page.
+        query = dict(before=0, event_id=post['event_id'])
+        funded, = self.call(self.a, 'history', query)['items']
+        self.assertEqual((funded['kind'], funded['reference']), ('fund', post['task_id']))
+        empty = self.call(self.a, 'history', query | {'before': funded['seq']})
+        self.assertEqual(empty['items'], [])
+        self.assertIsNone(empty['next_before'])
+        self.assertEqual(self.call(self.b, 'history', query), empty)
+        self.assertEqual(self.call(self.a, 'history', query | {'event_id': '0' * 32}), empty)
+        self.reject('invalid_text', self.a, 'history', query | {'event_id': 'not-an-event-id'})
         self.assertEqual(self.call(self.a, 'post', POST | {'reward_g': 1}, '0'), post)
         self.assert_ledger(2000)
 
