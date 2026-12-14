@@ -45,6 +45,7 @@
 - `init` 直接执行 [schema.sql](../yonder/schema.sql)，在同一事务启用不可变触发器、写入创世记录并复核完整性与外键。`store.py` 的 `SCHEMA_VERSION` 仅用来拒绝不匹配的开发库，不对应发布版本。正式上线运营前不维护逐版升级脚本，见[开发期数据目录](quickstart/recovery.md#开发期数据目录)。创世策略 `policy` 与具体合同 `terms.template` 分开。
 - SQLite `BEGIN IMMEDIATE` 串行化写入；`events` 同时保存成功收据。每条 `transfers` 投影出一正一负 `entries`，按来源账户核余额，业务种类与引用唯一。追加式记录防止应用误改，不防宿主改库。创世本身不发钱，注册绑定邀请、凭证、钱包、一次发行与事件同事务完成。
 - `balance` 从 `transfers` 的 `source`、`destination` 两个索引读取单个账户的负、正分录，按唯一的 `seq` 合并后由 SQLite 做整数求和。账户余额受总发行量限制，累计借方、贷方各自的总量则没有这个界限；不可先分两边求和再相减，也不使用浮点 `total()`。`entries` 仍可用于核账。
+- `wallet` 在同一只读事务内查询可用余额和托管合计。`escrow_balance` 用一条 SQL 按 `accounts.owner` 选取本人的非钱包账户，对每个赏金、押金和竞拍托管按上述顺序求净余额，再合计。没有托管时返回 0。已清零账户仍参与计算，不依赖任务或竞拍状态推断余额。
 - M1 仍无期限。M2 限时单在 `post` 和 `take` 都传 `duration_seconds`（1..2147483647）；每任务每版本仅一次尝试，`submit`、`accept` 指定尝试。绝对 UTC 截止随尝试保存，只有 `working` 计时。没有信用或经验发放。
 - `attempts` 传 `before`（首屏 0），只读本人作为接单者的[履约记录](quickstart/cli.md#核对本人履约记录)。以本人钱包首次锁押的流水序号倒序分页，按尝试 ID 关联原合同版本、有效截止、提交、异议和结案事件。实收赏金同时核对任务 ID 与结案事件，避免把后来付款计入先前尝试。全历史分类计数和本页明细使用同一读事务。
 - `reviews` 传 `before`（首屏 0），从本人的 `post` 收据关联本人发布的委托，筛选 `effective_tasks.base_state='submitted'`，按当前尝试的 `submissions.rowid` 倒序分页。`me.review_counts` 与清单的 `counts` 都区分待验收和异议中。`latest_offer_actor` 按提案序号确定，不按时间戳排序。完整交付与提案仍通过 `show` 核对。

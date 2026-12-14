@@ -2,7 +2,7 @@ import sqlite3
 
 from tests.guild import GuildTest, NOW, POST, token
 from yonder.common import digest, invite_code, secret_file
-from yonder.store import MAX_G, backup, balance, connect, initialize
+from yonder.store import MAX_G, backup, balance, connect, escrow_balance, initialize
 
 
 class Operations(GuildTest):
@@ -184,6 +184,26 @@ class Operations(GuildTest):
         self.assertEqual(self.call(self.a, 'post', POST | {'reward_g': 1}, '0'), post)
         self.assert_ledger(2000)
 
+    def test_escrow_totals_mixed_accounts_in_one_query(self):
+        member = self.call(self.a, 'me')['member_id']
+        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 0)
+        job = self.call(self.b, 'post', POST)
+        take = self.call(self.a, 'take', dict(task_id=job['task_id'], version=1))
+        self.call(self.a, 'post', POST)
+        # A owns a reward and a deposit; B's reward must not be included.
+        with connect(self.path, readonly=True) as db:
+            statements = []
+            db.set_trace_callback(statements.append)
+            self.assertEqual(escrow_balance(db, member), 600)
+            self.assertEqual(len(statements), 1)
+        ref = {'attempt_id': take['attempt_id']}
+        self.call(self.a, 'submit', ref | {'body': 'done'})
+        self.call(self.b, 'accept', ref)
+        for actor, expected in [(self.a, (1000, 500)), (self.b, (500, 0))]:
+            result = self.call(actor, 'wallet')
+            self.assertEqual((result['available_g'], result['escrow_g']), expected)
+        self.assert_ledger(2000)
+
     def test_balance_survives_turnover_beyond_int64(self):
         self.path = self.path.parent / 'turnover'
         initialize(self.path, MAX_G)
@@ -202,6 +222,7 @@ class Operations(GuildTest):
                             for kind, src, dst in [('return', pool, wallet), ('fund', wallet, pool)]))
             self.assertEqual(balance(db, wallet), 1)
             self.assertEqual(balance(db, pool), MAX_G - 1)
+            self.assertEqual(escrow_balance(db, member), MAX_G - 1)
 
     def test_issuance_limit_and_schema_guard(self):
         self.path = self.path.parent / 'limited'

@@ -96,14 +96,21 @@ class Problem(Exception):
         self.code, self.hint, self.status = code, hint, status
 
 
+# Merge both account indexes in ledger order. Lifetime debits alone can
+# overflow SQLite's integer sum, but every running balance fits in ±MAX_G.
+_BALANCE = '''SELECT coalesce(sum(delta_g),0) FROM (
+                  SELECT seq,-amount_g AS delta_g FROM transfers WHERE source={account}
+                  UNION ALL
+                  SELECT seq,amount_g FROM transfers WHERE destination={account}
+                  ORDER BY seq)'''
+_ACCOUNT_SQL = _BALANCE.format(account='?1')
+# Sum each escrow's net balance, not lifetime credits or debits across escrows.
+_ESCROW_SQL = f'''SELECT coalesce(sum(({_BALANCE.format(account='a.id')})),0)
+                  FROM accounts a WHERE a.owner=? AND a.kind!='wallet' '''
+
+
 def balance(db, account):
-    # Merge both account indexes in ledger order. Lifetime debits alone can
-    # overflow SQLite's integer sum, but every running balance fits in ±MAX_G.
-    return db.execute('''SELECT coalesce(sum(delta_g),0) FROM (
-                            SELECT seq,-amount_g AS delta_g FROM transfers WHERE source=?1
-                            UNION ALL
-                            SELECT seq,amount_g FROM transfers WHERE destination=?1
-                            ORDER BY seq)''', (account,)).fetchone()[0]
+    return db.execute(_ACCOUNT_SQL, (account,)).fetchone()[0]
 
 
 def transfer(db, event, kind, ref, source, destination, amount):
@@ -121,8 +128,7 @@ def transfer(db, event, kind, ref, source, destination, amount):
 
 
 def escrow_balance(db, actor):
-    rows = db.execute("SELECT id FROM accounts WHERE owner=? AND kind!='wallet'", (actor,))
-    return sum(balance(db, row[0]) for row in rows)
+    return db.execute(_ESCROW_SQL, (actor,)).fetchone()[0]
 
 
 def wallet(db, actor):
