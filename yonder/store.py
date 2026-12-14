@@ -10,6 +10,8 @@ from .common import digest, private_file, secret_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
+MIGRATIONS = ('schema.sql', 'migrate_v2.sql', 'migrate_v3.sql')
+SCHEMA_VERSION = len(MIGRATIONS)
 
 
 def uid():
@@ -29,7 +31,7 @@ def initialize(directory: Path, grant_g: int, clock=utc_now):
     private_file(path).close()
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
         db.execute('PRAGMA journal_mode=WAL')
-        build_v2(db, fresh=True)
+        build_schema(db)
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('BEGIN IMMEDIATE')
         now = clock()
@@ -46,13 +48,14 @@ def check_database(db):
         raise ValueError('database check failed; discard this copy')
 
 
-def build_v2(db, *, fresh=False):
-    files = ['schema.sql', 'migrate_v2.sql'] if fresh else ['migrate_v2.sql']
+def build_schema(db):
+    version = db.execute('PRAGMA user_version').fetchone()[0]
+    files = MIGRATIONS[version:]
     sql = '\n'.join(Path(__file__).with_name(f).read_text(encoding='utf8') for f in files)
     db.execute('PRAGMA foreign_keys=OFF')
     db.executescript('BEGIN IMMEDIATE;\n' + sql)
     for table in ('genesis', 'invites', 'contracts', 'submissions', 'attempts',
-                  'accounts', 'transfers', 'events'):
+                  'accounts', 'transfers', 'events', 'failure_notes'):
         for op in ('UPDATE', 'DELETE'):
             db.execute(f'''CREATE TRIGGER IF NOT EXISTS immutable_{table}_{op} BEFORE {op} ON {table}
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
@@ -61,21 +64,24 @@ def build_v2(db, *, fresh=False):
 
 
 @contextmanager
-def connect(directory: Path, *, version=2):
+def connect(directory: Path, *, version=SCHEMA_VERSION):
     uri = (directory / DB_NAME).resolve().as_uri() + '?mode=rw'
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA synchronous=FULL')
-        if db.execute('PRAGMA user_version').fetchone()[0] != version:
-            raise ValueError(f'unsupported schema; expected v{version}; migrate v1 or check path')
+        actual = db.execute('PRAGMA user_version').fetchone()[0]
+        allowed = (version,) if isinstance(version, int) else version
+        if actual not in allowed:
+            raise ValueError(f'unsupported schema v{actual}; expected {allowed}; check path or migration')
         if not db.execute('SELECT id FROM genesis WHERE singleton=1').fetchone():
             raise ValueError('missing genesis')
         yield db  # close also rolls back any failed/uncommitted transaction
 
 
 def backup(directory: Path, target: Path, *, migrate=False):
-    with connect(directory, version=1 if migrate else 2) as db:
+    versions = tuple(range(1, SCHEMA_VERSION)) if migrate else (SCHEMA_VERSION,)
+    with connect(directory, version=versions) as db:
         target.mkdir(mode=0o700)
         path = target / DB_NAME
         private_file(path).close()
@@ -83,7 +89,7 @@ def backup(directory: Path, target: Path, *, migrate=False):
             db.backup(snapshot)
             check_database(snapshot)
             if migrate:
-                build_v2(snapshot)
+                build_schema(snapshot)
 
 
 class Problem(Exception):

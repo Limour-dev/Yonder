@@ -9,7 +9,7 @@ import secrets
 
 PORT = 8787
 MAX_BODY = 65536
-WRITES = {'join', 'invite', 'post', 'take', 'submit', 'accept'}
+WRITES = {'join', 'invite', 'post', 'take', 'submit', 'abandon', 'accept'}
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 
 

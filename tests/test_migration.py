@@ -12,6 +12,30 @@ from yonder.service import expire_due
 
 
 class Upgrade(GuildTest):
+    def test_upgrade_v2_preserves_timer_and_terms(self):
+        options = {'duration_seconds': 60}
+        task = {'task_id': self.call(self.a, 'post', POST | options)['task_id']}
+        take = task | options | {'version': 1}
+        claim = self.call(self.b, 'take', take)
+        original = self.call(self.a, 'show', task)
+        source = self.path
+        with store.connect(source) as db:
+            db.executescript('''DROP TABLE failure_notes;
+                                DROP INDEX failure_once;
+                                CREATE UNIQUE INDEX timeout_once ON events(object_id) WHERE action='timeout';
+                                PRAGMA user_version=2;''')
+        self.path = source.parent / 'upgraded'
+        store.backup(source, self.path, migrate=True)
+        with store.connect(source, version=2) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM attempts').fetchone()[0], 1)
+        self.assertEqual(self.call(self.a, 'show', task), original)
+        self.assertEqual(self.call(self.b, 'take', take), claim)
+        note = {'attempt_id': claim['attempt_id'], 'body': 'not allowed'}
+        self.reject('state_changed', self.b, 'abandon', note)
+        self.assertEqual(expire_due(self.path, clock=lambda: claim['deadline_at']), 1)
+        self.assertEqual(self.call(self.a, 'show', task)['reward_g'], 600)
+        self.assert_ledger(2000)
+
     def test_upgrade_in_flight_and_no_retroactive_timeout(self):
         task = {'task_id': self.call(self.a, 'post', POST)['task_id']}
         take = task | {'version': 1}

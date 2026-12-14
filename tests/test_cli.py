@@ -58,6 +58,27 @@ class TwoClients(unittest.TestCase):
                          (a, b, locked))
         self.assertEqual(a + b + locked, 2000)
 
+    def test_abandon_and_replay_on_snapshot(self):
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        invitation = self.root / 'b.invite'
+        self.cli('A', 'invite', invitation)
+        self.cli('B', 'join', 'B', invitation)
+        options = ['--duration-seconds', '600', '--allow-abandon']
+        task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
+                        '--deposit', '100', *options, '--key', 'post')['task_id']
+        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
+        args = ['abandon', attempt, '--key', 'stop']
+        body = '已查阅资料，仍缺原文。\n'.encode()
+        receipt = self.cli('B', *args, body=body)
+        self.assertEqual(receipt['refund_g'] + receipt['forfeit_g'], 100)
+        snapshot = self.root / 'snapshot'
+        self.server_command('backup', self.guild, snapshot)
+        self.stop()
+        self.start(snapshot)
+        self.assertEqual(self.cli('B', *args, body=body), receipt)
+        self.assertEqual(self.cli('A', 'failures', task)['items'][0]['body'], body.decode())
+        self.check_funds(500, 900 + receipt['refund_g'], receipt['reward_g'])
+
     def test_timer_scan_and_restart_guard(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         invitation = self.root / 'b.invite'

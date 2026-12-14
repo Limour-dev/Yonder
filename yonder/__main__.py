@@ -24,9 +24,12 @@ def arguments():
     invite.add_argument('file', type=Path, help='new private file; same file retries')
     commands.add_parser('me', help='show my membership')
     commands.add_parser('wallet', help='show my available and escrowed test G')
-    for action, help_text in [('history', 'my transfers'), ('list', 'guild tasks')]:
+    for action, help_text in [('history', 'my transfers'), ('list', 'guild tasks'),
+                              ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
         page.add_argument('--before', type=int, default=0, help='next_before from previous page')
+        if action == 'failures':
+            page.add_argument('task_id')
     show = commands.add_parser('show', help='read contract and authorized delivery')
     show.add_argument('task_id')
     post = commands.add_parser('post', help='escrow reward, manual acceptance only')
@@ -40,11 +43,15 @@ def arguments():
     for command in (post, take):
         command.add_argument('--duration-seconds', type=int, default=argparse.SUPPRESS,
                              help='set/confirm execution limit; timeout adds deposit to reward')
+        command.add_argument('--allow-abandon', action='store_true', default=argparse.SUPPRESS,
+                             help='set/confirm timed option: leave a note for a prorated refund')
+    abandon = commands.add_parser('abandon', help='give up before deadline; UTF-8 failure note on stdin')
+    abandon.add_argument('attempt_id')
     submit = commands.add_parser('submit', help='deliver UTF-8 text on stdin, visible to parties')
     submit.add_argument('attempt_id')
     accept = commands.add_parser('accept', help='release reward and return deposit')
     accept.add_argument('attempt_id')
-    for command in (post, take, submit, accept):
+    for command in (post, take, submit, abandon, accept):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     return vars(parser.parse_args())
 
@@ -65,7 +72,7 @@ def request(port, token, action, data, key):
 def run(data):
     home = data.pop('home').expanduser()
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
-    if action in ('post', 'take', 'submit', 'accept') and not REQUEST_KEY.fullmatch(key):
+    if action in ('post', 'take', 'submit', 'abandon', 'accept') and not REQUEST_KEY.fullmatch(key):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}
     if action == 'join':
         data['invite'] = secret_file(data.pop('file'), 'invite')
@@ -75,7 +82,7 @@ def run(data):
     if action == 'invite':
         code = secret_file(data.pop('file'), 'invite', create=True)
         key = data['invite_hash'] = digest(code)
-    if action == 'submit':
+    if action in ('submit', 'abandon'):
         data['body'] = sys.stdin.buffer.read(32769).decode()
     return request(port, token, action, data, key)
 

@@ -95,7 +95,7 @@ def main():
     serve.add_argument('--port', type=int, default=PORT)
     serve.add_argument('--resume-timers', action='store_true',
                        help='confirm downtime counts for outstanding timed test attempts')
-    for action, description in [('backup', 'snapshot database'), ('migrate', 'upgrade v1 copy to v2')]:
+    for action, description in [('backup', 'snapshot database'), ('migrate', 'upgrade v1 or v2 copy to v3')]:
         save = commands.add_parser(action, help=description + ' into a NEW directory')
         save.add_argument('directory', type=Path)
         save.add_argument('target', type=Path)

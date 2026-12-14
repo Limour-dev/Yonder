@@ -14,6 +14,7 @@ FIELDS = {
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
     'show': {'task_id': 32}, 'take': {'task_id': 32, 'version': int},
     'submit': {'attempt_id': 32, 'body': 8192}, 'accept': {'attempt_id': 32},
+    'abandon': {'attempt_id': 32, 'body': 8192}, 'failures': {'task_id': 32, 'before': int},
 }
 TERMS = {
     'template': 'm1-test-v1', 'currency': 'G', 'delivery': 'text',
@@ -23,9 +24,16 @@ TERMS = {
     'rights': 'nonexclusive_use', 'contract_visibility': 'members',
     'delivery_visibility': 'parties',
 }
+ABANDON_TEMPLATE = 'm2-abandon-test-v1'
+ABANDON_TERMS = {
+    'when': 'working_before_deadline', 'requires': 'nonblank_text_max_8192',
+    'visibility': 'publisher_and_attempt_worker',
+    'refund': 'floor_deposit_times_remaining_us_over_duration_us',
+    'remainder': 'add_to_reward_and_reopen',
+}
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
 FORBIDDEN = ('forbidden', 'check your role in this operation', 403)
-CONFLICT = ('state_changed', 'refresh the task and check its version, duration and attempt', 409)
+CONFLICT = ('state_changed', 'refresh the task and check its version, terms and attempt', 409)
 MISSING = ('not_found', 'check the task or attempt ID', 404)
 EXPIRED = ('expired', 'attempt timed out; refresh the task before taking a new version', 409)
 MAX_DURATION = 2**31 - 1  # positive signed 32-bit seconds; not a policy default
@@ -40,11 +48,16 @@ def validate(action, data, key):
     fields = FIELDS[action]
     if type(data) is dict and action in ('post', 'take') and 'duration_seconds' in data:
         fields = fields | {'duration_seconds': int}
+        if 'allow_abandon' in data:
+            fields = fields | {'allow_abandon': bool}
     if type(data) is not dict or data.keys() != fields.keys():
         raise Problem('invalid_fields', 'check required fields and remove extra ones')
     for field, limit in fields.items():
         value = data[field]
-        if limit is int:
+        if limit is bool:
+            if value is not True:
+                raise Problem('invalid_fields', 'set allow_abandon to true or omit it')
+        elif limit is int:
             lower = 0 if field == 'before' else 1
             upper = MAX_DURATION if field == 'duration_seconds' else MAX_G
             if type(value) is not int or not lower <= value <= upper:
@@ -105,7 +118,7 @@ def execute(directory, token, action, data, key='', *, clock=utc_now):
             raise Problem('already_joined', 'use me or a separate client profile', 409)
 
         event = uid()
-        if action in ('take', 'submit', 'accept'):
+        if action in ('take', 'submit', 'abandon', 'accept'):
             row = current_task(db, actor, action, data)
             if row['state'] == 'working' and row['deadline_at'] and now >= row['deadline_at']:
                 # Commit only the independent system event, not the rejected member request.
@@ -131,20 +144,29 @@ TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.compl
 ACTIVE = TASK + " WHERE t.state='working' AND a.deadline_at IS NOT NULL"
 
 
-def timeout(db, row, now):
+def reopen(db, row, event, refund):
     task, attempt = row['task_id'], row['attempt_id']
-    event = uid()
-    transfer(db, event, 'forfeit', attempt, 'deposit:' + attempt, 'reward:' + task, row['deposit_g'])
+    deposit = 'deposit:' + attempt
+    forfeit = row['deposit_g'] - refund
+    if refund:
+        transfer(db, event, 'return', attempt, deposit, 'wallet:' + row['worker'], refund)
+    if forfeit:
+        transfer(db, event, 'forfeit', attempt, deposit, 'reward:' + task, forfeit)
     db.execute('''INSERT INTO contracts
-                  SELECT task_id,version+1,title,criteria,reward_g+deposit_g,deposit_g,terms
-                  FROM contracts WHERE task_id=? AND version=?''', (task, row['version']))
+                  SELECT task_id,version+1,title,criteria,reward_g+?,deposit_g,terms
+                  FROM contracts WHERE task_id=? AND version=?''', (forfeit, task, row['version']))
     db.execute("""UPDATE tasks SET state='open',version=version+1,current_attempt=NULL
                   WHERE id=?""", (task,))
-    result = {'task_id': task, 'attempt_id': attempt, 'deadline_at': row['deadline_at'],
-              'state': 'open', 'version': row['version'] + 1,
-              'reward_g': row['reward_g'] + row['deposit_g'], 'forfeit_g': row['deposit_g']}
+    return {'task_id': task, 'attempt_id': attempt, 'deadline_at': row['deadline_at'],
+            'state': 'open', 'version': row['version'] + 1,
+            'reward_g': row['reward_g'] + forfeit, 'forfeit_g': forfeit}
+
+
+def timeout(db, row, now):
+    event = uid()
+    result = reopen(db, row, event, refund=0)
     db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
-                  VALUES (?,'timeout',?,?,?)''', (event, attempt, now, encode(result).decode()))
+                  VALUES (?,'timeout',?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
 
 
 def expire_due(directory, *, clock=utc_now):
@@ -173,10 +195,11 @@ def current_task(db, actor, action, data):
     if not requested:
         raise Problem(*MISSING)
     row = db.execute(TASK + ' WHERE t.id=?', (requested['task_id'],)).fetchone()
-    if actor != (requested['worker'] if action == 'submit' else row['publisher']):
+    if actor != (row['publisher'] if action == 'accept' else requested['worker']):
         raise Problem(*FORBIDDEN)
     if row['attempt_id'] != attempt:
-        # Only timeouts retire attempts in this template. Never act on the replacement.
+        if db.execute('SELECT 1 FROM failure_notes WHERE attempt_id=?', (attempt,)).fetchone():
+            raise Problem(*CONFLICT)
         raise Problem(*EXPIRED)
     return row
 
@@ -200,6 +223,15 @@ def query(db, actor, action, data):
                                OR t.destination IN (SELECT id FROM accounts WHERE owner=?))
                              AND (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?''',
                     (actor, actor, data['before'], data['before']))
+    if action == 'failures':
+        # Filter by the historical worker, never by the task's current assignee.
+        return page(db, '''SELECT a.version seq,a.version,a.id attempt_id,a.worker,n.body,
+                                  n.event_id,e.created_at
+                           FROM tasks t JOIN attempts a ON a.task_id=t.id
+                           JOIN failure_notes n ON n.attempt_id=a.id JOIN events e ON e.id=n.event_id
+                           WHERE t.id=? AND (t.publisher=? OR a.worker=?)
+                             AND (?=0 OR a.version<?) ORDER BY a.version DESC LIMIT ?''',
+                    (data['task_id'], actor, actor, data['before'], data['before']))
     if action == 'list':
         result = page(db, '''SELECT t.seq,t.id task_id,t.state,t.version,c.title,c.reward_g,
                                     c.deposit_g,c.terms,a.deadline_at
@@ -208,7 +240,9 @@ def query(db, actor, action, data):
                              WHERE (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?''',
                       (data['before'], data['before']))
         for item in result['items']:
-            item['duration_seconds'] = json.loads(item.pop('terms')).get('duration_seconds')
+            terms = json.loads(item.pop('terms'))
+            item['duration_seconds'] = terms.get('duration_seconds')
+            item['template'] = terms['template']
         return result
     if action == 'show':
         row = db.execute(TASK + ' WHERE t.id=?', (data['task_id'],)).fetchone()
@@ -246,6 +280,8 @@ def mutate(db, actor, action, data, guild, event, now):
             terms = TERMS | {'template': 'm2-timed-test-v1', 'duration_seconds': data['duration_seconds'],
                              'deadline': 'exclusive_from_take_utc', 'timeout': 'deposit_to_reward_reopen',
                              'downtime': 'counts', 'timer_stops': 'on_submit'}
+            if data.get('allow_abandon'):
+                terms.update(template=ABANDON_TEMPLATE, abandon=ABANDON_TERMS)
         db.execute('''INSERT INTO tasks(id,guild_id,publisher,version,state,created_at)
                       VALUES (?,?,?,1,'open',?)''', (task, guild['guild_id'], actor, now))
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?)',
@@ -262,9 +298,11 @@ def mutate(db, actor, action, data, guild, event, now):
 def advance(db, row, actor, action, data, event, now):
     task, attempt, deadline = row['task_id'], row['attempt_id'], row['deadline_at']
     if action == 'take':
-        duration = json.loads(row['terms']).get('duration_seconds')
+        terms = json.loads(row['terms'])
+        duration = terms.get('duration_seconds')
         if (row['state'] != 'open' or data['version'] != row['version'] or
-                data.get('duration_seconds') != duration):
+                data.get('duration_seconds') != duration or
+                data.get('allow_abandon', False) != (terms['template'] == ABANDON_TEMPLATE)):
             raise Problem(*CONFLICT)
         if duration:
             end = datetime.fromisoformat(now) + timedelta(seconds=duration)
@@ -276,6 +314,19 @@ def advance(db, row, actor, action, data, event, now):
         transfer(db, event, 'lock', attempt, 'wallet:' + actor, 'deposit:' + attempt, row['deposit_g'])
         db.execute("UPDATE tasks SET state='working',current_attempt=? WHERE id=?", (attempt, task))
         state = 'working'
+    elif action == 'abandon':
+        if row['state'] != 'working' or json.loads(row['terms'])['template'] != ABANDON_TEMPLATE:
+            raise Problem(*CONFLICT)
+        start = datetime.fromisoformat(row['taken_at'])
+        end = datetime.fromisoformat(deadline)
+        current = datetime.fromisoformat(now)
+        if current < start:
+            raise Problem('clock_error', 'server time precedes take; check clock before retrying', 409)
+        # Deadline checked under the writer lock; avoid floating-point total_seconds().
+        unit = timedelta(microseconds=1)
+        refund = row['deposit_g'] * ((end - current) // unit) // ((end - start) // unit)
+        db.execute('INSERT INTO failure_notes VALUES (?,?,?)', (attempt, event, data['body']))
+        return attempt, reopen(db, row, event, refund) | {'refund_g': refund}
     elif action == 'submit':
         if row['state'] != 'working':
             raise Problem(*CONFLICT)
