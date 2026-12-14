@@ -1,0 +1,159 @@
+// Optional Linux browser smoke test: node --test tests/web-smoke.mjs
+// Uses Firefox WebDriver BiDi directly. No installed browser profile, guild or credentials.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn, execFileSync} from 'node:child_process';
+import {chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync} from 'node:fs';
+import {once} from 'node:events';
+import {setTimeout as wait} from 'node:timers/promises';
+
+async function until(condition) {
+  for (let i = 0; i < 100; i++) {
+    const result = await condition();
+    if (result) return result;
+    await wait(50);
+  }
+  throw Error(`Timed out: ${condition}`);
+}
+
+async function browser(t, home) {
+  mkdirSync(`${home}/profile`);
+  mkdirSync(`${home}/Downloads`);
+  const firefox = spawn('firefox', ['--headless', '--no-remote', '--profile', `${home}/profile`,
+    '--remote-debugging-port', '0', 'about:blank'],
+    {env: {...process.env, HOME: home, XDG_CONFIG_HOME: home}});
+  t.after(async () => {
+    if (firefox.pid && firefox.kill()) await once(firefox, 'exit');
+  });
+  const endpoint = await new Promise((resolve, reject) => {
+    firefox.on('error', reject);
+    firefox.on('exit', () => reject(Error('Firefox stopped')));
+    for (const stream of [firefox.stdout, firefox.stderr]) {
+      stream.on('data', line => {
+        const match = line.toString().match(/ws:\/\/127.0.0.1:\d+/);
+        if (match) resolve(match[0]);
+      });
+    }
+  });
+  const socket = new WebSocket(endpoint + '/session');
+  t.after(() => socket.close());
+  await once(socket, 'open');
+  let id = 0;
+  async function call(method, params) {
+    socket.send(JSON.stringify({id: ++id, method, params}));
+    for (;;) {
+      const [message] = await once(socket, 'message');
+      const reply = JSON.parse(message.data);
+      if (reply.id !== id) continue;
+      if (reply.error) throw Error(reply.message);
+      return reply.result;
+    }
+  }
+  await call('session.new', {capabilities: {}});
+  const {context} = await call('browsingContext.create', {type: 'tab'});
+  async function evaluate(expression) {
+    const reply = await call('script.evaluate', {target: {context}, expression, awaitPromise: true});
+    if (reply.type === 'exception') throw Error(reply.exceptionDetails.text);
+    return reply.result;
+  }
+  const value = async expr => (await evaluate(expr)).value;
+  return {
+    async open(url) {
+      await call('browsingContext.navigate', {context, url, wait: 'complete'});
+      await evaluate(`window.confirm = () => true; window.q = id => document.getElementById(id)`);
+    },
+    async upload(id, file) {
+      const {sharedId} = await evaluate(`q('${id}')`);
+      await call('input.setFiles', {context, element: {sharedId}, files: [file]});
+    },
+    async click(selector) {
+      await evaluate(`document.querySelector('${selector}').click()`);
+      await until(() => value(`!document.querySelector('main').inert || !q('retry').hidden`));
+    },
+    async check(expr) { assert.ok(await value(expr), expr); },
+    evaluate,
+    async download(suffix) {
+      const name = await until(() => readdirSync(`${home}/Downloads`).find(n => n.endsWith(suffix)));
+      const file = `${home}/Downloads/${name}`;
+      chmodSync(file, 0o600);
+      return file;
+    },
+  };
+}
+
+test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {timeout: 45000}, async t => {
+  const root = mkdtempSync('/tmp/yonder-test-');
+  const guild = `${root}/guild`;
+  execFileSync('python3', ['-m', 'yonder.server', 'init', guild, '--grant', '1000']);
+  const server = spawn('python3', ['-m', 'yonder.server', 'serve', guild, '--port', '0']);
+  t.after(async () => {
+    if (server.kill()) await once(server, 'exit');
+  });
+  const [out] = await once(server.stdout, 'data');
+  const url = out.toString().trim().split(' ').pop() + '/';
+  const cli = (args, input = '') => JSON.parse(execFileSync('python3', ['-m', 'yonder',
+    '--port', new URL(url).port, '--home', `${root}/B`, ...args], {input, timeout: 10000}));
+  let ui;
+  try {
+    ui = await browser(t, root);
+  } finally {
+    t.after(async () => {
+      rmSync(root, {recursive: true, force: true, maxRetries: 3});
+    });
+  }
+  const {open, upload, click, check, evaluate, download} = ui;
+  await open(url);
+  await click('summary');
+  await click('#generate');
+  const key = await download('.key');
+  await upload('key', key);
+  await upload('invitation', `${guild}/root.invite`);
+  await evaluate(`q('nickname').value = '测试甲'`);
+  await click('#enter');
+  await check(`q('name').innerText === '测试甲' && !q('invite').hidden`);
+  await click('#invite');
+  cli(['join', 'Test B', await download('.invite')]);
+  await click('#create');
+  await evaluate(`const form = q('post').elements;
+    form.title.value = '翻译'; form.criteria.value = 'Translate';
+    form.reward_g.value = 500; form.deposit_g.value = 100;
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      await original(...args);
+      window.fetch = original;
+      throw Error('simulated lost response');
+    }`);
+  await click('#post button');
+  await check(`!q('retry').hidden`);
+  await click('#retry');
+  await check(`q('state').innerText === '待接单' && q('take').hidden`);
+  const tasks = cli(['list']).items;
+  assert.equal(tasks.length, 1);
+  const task = cli(['show', tasks[0].task_id]);
+  const a = cli(['take', task.task_id, '--version', String(task.version), '--key', 'first']);
+  cli(['submit', a.attempt_id, '--key', 'deliver'], '<img src=x>你好');
+  await click('#reload');
+  await check(`q('body').textContent === '<img src=x>你好' && !q('body').children.length && !q('accept').hidden`);
+  await click('#accept');
+  await check(`q('available').textContent === '500 G' && q('escrow').textContent === '0 G' && q('state').innerText === '已结算'`);
+  assert.equal(cli(['wallet']).available_g, 1500);
+  await click('#ledger');
+  await check(`document.querySelectorAll('.entry').length === 3`);
+
+  const post = ['post', 'Test', '--reward', '200', '--deposit', '50', '--criteria', 'text'];
+  const other = cli([...post, '--key', 'post2']);
+  await open(url);
+  await upload('key', key);
+  await click('#enter');
+  await click('.card');
+  await click('#take');
+  await check(`!q('submit').hidden`);
+  await evaluate(`q('submit').elements.body.value = 'test'`);
+  await click('#submit button');
+  await check(`q('state').innerText === '待验收'`);
+  cli(['accept', cli(['show', other.task_id]).attempt_id, '--key', 'bpay']);
+  cli([...post, '--duration-seconds', '60', '--key', 'post3']);
+  await click('#board');
+  await click('.card');
+  await check(`q('take').hidden && q('terms').textContent.includes('CLI')`);
+});

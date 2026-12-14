@@ -1,0 +1,18 @@
+services:
+  guild:
+    build: .
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - guild-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_signal: SIGINT
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8787/', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+volumes:
+  guild-data:

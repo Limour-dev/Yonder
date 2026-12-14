@@ -1,9 +1,10 @@
-"""Loopback only. Use an authenticated SSH tunnel for a remote test client."""
+"""Local test service. Use an authenticated SSH tunnel for a remote test client."""
 
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import re
 import sqlite3
 import sys
 import time
@@ -20,13 +21,41 @@ def unique_fields(pairs):
     return obj
 
 
+WEB = Path(__file__).with_name('web')
+ASSETS = {
+    '/': ('index.html', 'text/html; charset=utf-8'),
+    '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
+    '/style.css': ('style.css', 'text/css; charset=utf-8'),
+    '/horizon.svg': ('horizon.svg', 'image/svg+xml'),
+}
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 10
 
     def log_message(self, *args):
         pass  # never log request lines, headers, bodies or tokens
 
+    def local_request(self):
+        # Permit SSH forwarding to a different local port, but not arbitrary hosts.
+        host = self.headers.get('Host', '')
+        origins = self.headers.get_all('Origin', [])
+        return (len(self.headers.get_all('Host', [])) == 1 and
+                re.fullmatch(r'(127\.0\.0\.1|localhost)(:[0-9]{1,5})?', host) and
+                (not origins or origins == ['http://' + host]))
+
+    def do_GET(self):
+        if not self.local_request():
+            self.respond(403, 'text/plain', b'Use a local address')
+        elif self.path not in ASSETS:
+            self.respond(404, 'text/plain', b'Not found')
+        else:
+            filename, mime = ASSETS[self.path]
+            self.respond(200, mime, (WEB / filename).read_bytes())
+
     def dispatch(self):
+        if not self.local_request():
+            raise Problem('forbidden', 'use a local address and same origin', 403)
         if not self.path.startswith('/v1/'):
             raise Problem('not_found', 'use /v1/<action>', 404)
         if (self.headers.get_content_type() != 'application/json' or
@@ -60,10 +89,16 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as err:
             print('request error:', type(err).__name__, file=sys.stderr)
             status, result = 500, {'error': 'internal_error', 'hint': 'check server; retry same key'}
-        body = encode(result)
+        self.respond(status, 'application/json; charset=utf-8', encode(result))
+
+    def respond(self, status, mime, body):
         try:
             self.send_response(status)
-            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Type', mime)
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Referrer-Policy', 'same-origin')
+            self.send_header('Content-Security-Policy', "default-src 'self'; object-src 'none'; "
+                             "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Cache-Control', 'no-store')
             self.end_headers()
@@ -93,6 +128,8 @@ def main():
     serve = commands.add_parser('serve', help='serve an existing test guild')
     serve.add_argument('directory', type=Path)
     serve.add_argument('--port', type=int, default=PORT)
+    serve.add_argument('--container', action='store_true',
+                       help='bind all IPv4 inside an isolated container only; publish to loopback')
     serve.add_argument('--resume-timers', action='store_true',
                        help='confirm downtime counts for outstanding timed test attempts')
     for action, description in [('backup', 'snapshot database'), ('migrate', 'upgrade older database')]:
@@ -110,10 +147,11 @@ def main():
                 if not args.resume_timers and db.execute(ACTIVE + ' LIMIT 1').fetchone():
                     raise ValueError('timed attempts pending; check clock and outage before '
                                      '--resume-timers (downtime counts, deposits at risk)')
-            with GuildServer(('127.0.0.1', args.port), Handler) as server:
+            bind = '0.0.0.0' if args.container else '127.0.0.1'
+            with GuildServer((bind, args.port), Handler) as server:
                 server.directory = args.directory
                 expire_due(args.directory)
-                print(f'Yonder test only: http://127.0.0.1:{server.server_port}', flush=True)
+                print(f'Yonder test only: http://{bind}:{server.server_port}', flush=True)
                 server.serve_forever()
     except KeyboardInterrupt:
         pass

@@ -58,6 +58,45 @@ class TwoClients(unittest.TestCase):
                          (a, b, locked))
         self.assertEqual(a + b + locked, 2000)
 
+    def http(self, path, *, headers=None, data=None):
+        conn = HTTPConnection('127.0.0.1', int(self.port), timeout=5)
+        try:
+            conn.request('GET' if data is None else 'POST', path, data, headers or {})
+            response = conn.getresponse()
+            return response.status, response.headers, response.read()
+        finally:
+            conn.close()
+
+    def test_web_only_serves_named_assets(self):
+        for path, mime in [('/', 'text/html'), ('/app.js', 'text/javascript'),
+                           ('/style.css', 'text/css'), ('/horizon.svg', 'image/svg+xml')]:
+            with self.subTest(path=path):
+                status, headers, body = self.http(path)
+                self.assertEqual(status, 200)
+                self.assertEqual(headers.get_content_type(), mime)
+                self.assertTrue(body)
+                self.assertEqual(headers['Cache-Control'], 'no-store')
+                self.assertIn("frame-ancestors 'none'", headers['Content-Security-Policy'])
+                self.assertEqual(headers['X-Content-Type-Options'], 'nosniff')
+                self.assertNotIn('Access-Control-Allow-Origin', headers)
+        for path in ('/root.invite', '/guild.sqlite3', '/../server.py', '/%2e%2e/schema.sql',
+                     '/member.key', '/v1/me', '/app.js?file=secret'):
+            self.assertEqual(self.http(path)[0], 404)
+
+    def test_web_requires_local_host_same_origin_and_member(self):
+        self.assertEqual(self.http('/', headers={'Host': 'other.example'})[0], 403)
+        host = '127.0.0.1:18787'  # forwarded local port need not match the service port
+        headers = {'Host': host, 'Origin': 'http://' + host, 'Content-Type': 'application/json'}
+        self.assertEqual(self.http('/v1/me', headers=headers, data=b'{}')[0], 401)
+        me = self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        headers['Authorization'] = 'Bearer ' + secret_file(self.root / 'A' / 'member.key', 'member')
+        status, _, body = self.http('/v1/me', headers=headers, data=b'{}')
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)['member_id'], me['member_id'])
+        for origin in ['null', 'http://other.example', 'http://127.0.0.1:18788']:
+            status, _, _ = self.http('/v1/me', headers=headers | {'Origin': origin}, data=b'{}')
+            self.assertEqual(status, 403)
+
     def test_abandon_and_replay_on_snapshot(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         invitation = self.root / 'b.invite'

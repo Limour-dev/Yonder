@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yonder · 公会大厅</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><svg width="40" height="34" viewBox="0 0 40 34" aria-hidden="true">
+      <circle cx="26" cy="9" r="7" fill="#ea994c"/>
+      <path d="M0 30 14 5 29 30H19L14 21 9 30ZM26 20 31 12 40 30H32Z" fill="currentColor"/>
+    </svg>Yonder</div>
+    <span class="tag">本地试验 · 测试 G</span>
+    <button id="logout" class="quiet" hidden>退出</button>
+  </header>
+  <div id="notice" role="status" hidden><span id="message"></span> <button id="retry" hidden>原样重试</button></div>
+  <main>
+    <section class="gate panel" id="gate">
+      <div class="landscape"><div class="eyebrow">YONDER / GUILD</div><h1>远方，自有同伴。</h1></div>
+      <div class="box">
+        <h2>进入公会</h2>
+        <p>用自己的成员密钥登录。请确认这是可信的本地服务或 SSH 隧道。</p>
+        <form id="login" autocomplete="off">
+          <details id="joining">
+            <summary>第一次来？使用邀请注册</summary>
+            <label>成员昵称<input id="nickname" maxlength="64" required disabled></label>
+            <label>一次性邀请文件<input type="file" id="invitation" required disabled></label>
+            <p>下载新密钥，存到私有目录，再在下方选中它。每个公会使用不同密钥，丢失无法找回。</p>
+            <button type="button" class="quiet" id="generate">生成并下载新密钥</button>
+          </details>
+          <label>成员密钥文件 · member.key<input type="file" required id="key"></label>
+          <button id="enter">进入大厅 →</button>
+        </form>
+        <small>密钥仅用于本页会话，刷新后需重新选择。</small>
+      </div>
+    </section>
+    <section id="guild" hidden>
+      <div class="banner panel">
+        <div><div class="eyebrow">GUILD / <span id="guildId"></span></div><h1 id="name" dir="auto"></h1><small id="memberId"></small></div>
+        <div class="funds"><div>可用<strong id="available">—</strong></div><div>托管<strong id="escrow">—</strong></div></div>
+      </div>
+      <nav aria-label="公会">
+        <button id="board" class="tab">委托大厅</button><button id="ledger" class="tab">交易流水</button>
+        <button id="invite" class="quiet" hidden>签发邀请</button><button id="create">＋ 发布委托</button>
+      </nav>
+      <section id="listing">
+        <div class="row"><h2 id="heading"></h2><button class="quiet" id="refresh">刷新</button></div>
+        <div class="stack" id="items"></div>
+        <button class="quiet" id="more" hidden>加载更多</button>
+      </section>
+      <section id="editor" class="panel box" hidden>
+        <h2>发布委托</h2>
+        <form id="post" autocomplete="off">
+          <label>委托标题<input name="title" maxlength="120" required></label>
+          <label>验收条件<textarea name="criteria" rows="5" maxlength="4096" required></textarea></label>
+          <div class="pair">
+            <label>赏金（G）<input name="reward_g" type="number" min="1" max="1000000000000000" required></label>
+            <label>接单押金（G）<input name="deposit_g" type="number" min="1" max="1000000000000000" required></label>
+          </div>
+          <p class="terms"></p><button>托管赏金并发布</button>
+        </form>
+      </section>
+      <section id="detail" class="panel box" hidden>
+        <div class="row"><span id="state" class="badge"></span><button id="reload" class="quiet">刷新详情</button></div>
+        <h2 id="title" dir="auto"></h2><small id="taskId"></small>
+        <h3 id="amounts"></h3><h3>验收条件</h3><pre id="criteria"></pre>
+        <div id="delivery"><h3>本轮交付 · 双方可见</h3><pre id="body"></pre></div>
+        <p id="terms" class="terms"></p>
+        <button id="take" hidden>锁定押金并接单</button>
+        <form id="submit" hidden autocomplete="off">
+          <label>一次性交付 · 仅双方可见<textarea name="body" maxlength="8192" rows="5" required></textarea></label>
+          <button>提交成果</button>
+        </form>
+        <button id="accept" hidden>验收并付款</button>
+      </section>
+    </section>
+  </main>
+  <footer>Yonder · 单节点预览　/　仅限合成数据，请勿提交隐私或真实资产。</footer>
+</body>
+</html>

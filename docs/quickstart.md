@@ -1,12 +1,54 @@
 # 在本地试用 Yonder
 
-[返回首页](../README.md) · [手动做一单](#手动做一单) · [限时委托](#限时委托) · [主动放弃](#主动放弃) · [分段延期](#分段延期) · [异议与和解](#异议与和解) · [备份和恢复](#备份和恢复) · [升级旧库](#升级旧库)
+[返回首页](../README.md) · [WebUI 和 Skill](#webui-和-skill) · [Docker Compose](#docker-compose) · [CLI 手动做一单](#手动做一单) · [限时委托](#限时委托) · [主动放弃](#主动放弃) · [分段延期](#分段延期) · [异议与和解](#异议与和解) · [备份和恢复](#备份和恢复) · [升级旧库](#升级旧库)
 
 只用合成数据和测试 G，不要接入真实资产或向公网开放服务。首次试用从下方开始；已有旧库请先看[升级旧库](#升级旧库)。
 
 ## 环境与自动验证
 
 **最快验证：** 在仓库根目录运行 `python3 -m unittest -v`。需要 Python 3.11+，服务端 SQLite 3.37+，无需安装第三方包。测试自动创建临时公会、启动回环服务和独立 CLI 进程、断连重试、重启并恢复快照，退出后清理。可设 `YONDER_TEST_PYTHON=/另一环境/bin/python3` 让 B 使用另一解释器。帮助：`python3 -m yonder --help`、`python3 -m yonder.server --help`。
+
+可选浏览器联调：在 Linux 上准备支持原生 WebSocket 的 Node.js 22.4+ 和近期版 Firefox，运行 `node --test tests/web-smoke.mjs`。用临时目录和独立浏览器配置，自动确认测试弹窗，不安装扩展或 npm 包。正常使用网页不需要 Node.js。
+
+## WebUI 和 Skill
+
+1. **启动服务**：从源码运行下方[手动做一单](#手动做一单)的第 1 步，或选用 [Docker Compose](#docker-compose)，不要两者同时启动。只在可信的本机浏览器打开 `http://127.0.0.1:8787/`。异机先按 CLI 示例建立受信 SSH 隧道。
+2. **网页成员 A**：已有身份直接选择该公会的 `member.key`。新公会展开「使用邀请注册」，填昵称、选创世 `root.invite`，生成下载新密钥，存到自己的私有目录，再选中该文件注册。普通受邀成员使用各自的单次邀请。在私有、不同步的目录下载和保存密钥及邀请；POSIX 下目录权限 0700、文件 0600。浏览器不能检查权限，密钥丢失无法找回。刷新或退出需重新选择文件，并不撤销密钥。只有可信页面才能接触文件，凭证会随 API 请求发送给服务。
+3. **发布与邀请**：创世成员点「签发邀请」，只把新下载的 `.invite` 安全交给 B，不能给 A 的密钥。点「发布委托」，填写翻译需求、赏金 500、押金 100。网页写操作限无期限单，不能撤单或退款，失联可能永久锁款；限时单只读，使用 CLI 核对完整条款。
+4. **CLI 或 Agent 成员 B**：把收到的邀请存为 `$HOME/yonder-m1/b.invite`，设 `chmod 600`，按下方第 3 步注册、接单和提交。Agent 可将 [skills/yonder](../skills/yonder/SKILL.md) 整个目录放入支持 `SKILL.md` 的客户端技能目录。另行准备同版源码、Python 和独立 `YONDER_HOME`，从源码根目录运行。先用 `python3 -m yonder me` 核对身份，再明确授权任务、押金额度和交付范围。Skill 是使用说明，不自带账号、执行器或权限沙箱，不会自动唤醒 Agent。
+5. **网页验收**：A 点「刷新详情」，核对交付、尝试 ID 和金额再验收。核对余额与交易流水（初始各 1000 G，结算后 A 500、B 1500，托管均为零）。双方也可交换网页和 CLI 角色。
+
+若网页提示结果未知，保留当前页，用「原样重试」取回同一请求的收据。页面重载后不保留请求，先查委托与流水，勿盲目重发。注册时断线可用原昵称、原密钥和原邀请重试。
+
+## Docker Compose
+
+仅供隔离演练。用近期 Docker Engine（建议 28+）与 Compose v2，在仓库根目录、独立项目名和全新命名卷上操作。确认 Docker 指向本地受信引擎，端口空闲；不要用主机网络、共享容器网络或公网映射。**不要在宿主直接使用 `--container`**，它会监听所有 IPv4 接口。
+
+```sh
+umask 077
+mkdir -m 700 "$HOME/yonder-m1"
+export COMPOSE_PROJECT_NAME=yonder-preview
+docker compose config -q
+docker compose build
+docker compose run --rm guild init /data/guild --grant 1000  # 仅首次
+docker compose up -d --wait
+docker compose cp guild:/data/guild/root.invite "$HOME/yonder-m1/root.invite"
+chmod 600 "$HOME/yonder-m1/root.invite"
+```
+
+每一步成功再继续，首次 `init` 遇到已有目录会拒绝。用复制出的邀请返回上方网页步骤。数据卷挂载在 `/data`；成员密钥保留在各客户端。后续在同目录、同项目名下 `docker compose up -d --wait`，无需再次初始化。用 `docker compose down` 停止，**不要加 `-v`**。在途限时单会阻止重启，先查 `docker compose logs guild` 和[停机计时说明](#限时委托)，不要默认恢复计时。
+
+完成无期限单后，可做下列隔离演练。先记录 `me`、`wallet`、`history`，重建后核对；备份目标必须是新目录。仅在备份成功后复制，恢复只运行一份服务。
+
+```sh
+docker compose up -d --force-recreate --wait
+docker compose exec -T guild python -m yonder.server backup /data/guild /data/snapshot-1
+docker compose cp guild:/data/snapshot-1 "$HOME/yonder-m1/snapshot-1"
+docker compose down
+python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
+```
+
+按[备份和恢复](#备份和恢复)核对恢复结果；若验收由 CLI 发起，可用原键原参数重放并核对余额不变。快照与卷会分叉，不要让两边继续收单。
 
 ## 手动做一单
 
