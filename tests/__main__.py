@@ -14,7 +14,7 @@ MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suf
            for p in (ROOT / 'tests').rglob('test*.py')}
 ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'tests/compose_smoke.py'}
-CRYPTO = {'tests.test_crypto', 'tests.test_https'}
+CRYPTO = {'tests.test_crypto', 'tests.test_https', 'tests.test_recovery.EncryptedRecovery'}
 CLIENTS = CRYPTO | {'tests.test_cli', 'tests.test_recovery', 'tests.test_names.NameCLI',
                     'tests.test_rotate.RotateCLI'}
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',

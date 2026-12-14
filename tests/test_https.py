@@ -117,6 +117,8 @@ class EncryptedHTTPS(ClientCase):
         self.cli('restored', *verify, '--private')
         self.start(self.guild, '--rpc-home', restored)
         self.remote('me', error='client_error')  # trusted TLS is not a substitute for the node pin
+        self.remote(*post, error='client_error')  # cannot recover even a committed receipt with the old pin
+        self.assertNotIn(b'synthetic criteria', self.relay.requests[-1][1])
         self.cli('A', *verify)
         replacement.replace(self.pin)
         self.assertEqual(self.remote('me')['member_id'], member['member_id'])

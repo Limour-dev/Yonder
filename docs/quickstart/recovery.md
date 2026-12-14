@@ -39,6 +39,14 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
 3. **核对两笔结算。** A 的 40 G 在被超价时已退回。启动后，B 的 200 G 押金转入赏金，A 查 `postings` 应见第 2 版、700 G；B 查 `attempts` 应见 `timed_out`。B 的出价托管支付 70 G 租金，`name-notices` 应见 `won`。双方按事件查 `history`：同一笔 `forfeit` 两人都能看到，不能算两次；`name_rent` 只有 B 看得到。A 可用 500 G、托管 700 G，B 可用 730 G、托管 0 G，加上租金共 2,000 G。
 4. **验证重启。** 仅在这次隔离演练中，核账后按原键和原参数重试已确认存在的请求，逐份比对收据。再停服检查两类 `active_count` 均为零，普通启动后身份、余额和流水应保持不变。实际恢复时不要用重发请求来挑选备份。
 
+### 加密入口换机演练
+
+安装[可选加密依赖](rpc.md#启动加密服务)后运行 `python3 -m tests tests.test_recovery.EncryptedRecovery tests.test_https`。未安装时跳过需要密码库的用例，普通换机演练仍可单独运行。
+
+- 数据库与节点私钥分别备份、分别恢复。对已截拍的 70 G 出价，传入原指纹和另一把有效私钥，`serve` 即使指定 `--resume-timers` 也应拒绝启动。复查 `inspect --bid-id` 仍是 `pending_award`，托管仍有 70 G。
+- [核对原私钥](rpc.md#节点密钥恢复与轮换)并确认计时后启动。客户端不换公钥，核对身份、授名和唯一一笔租金。原键重试应返回原收据，不改变流水。
+- 另用回环 HTTPS 中转模拟节点换钥。客户端还固定旧公钥时，不能取回已提交的发单收据，也不改走明文。
+
 ## 停止原服务并检查快照
 
 恢复演练前先停原服务。启动会写入快照目录，需留存时先复制一份。
@@ -179,7 +187,7 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 
 ## 从快照启动并核账
 
-检查通过后，只在隔离环境启动一份服务，不要让同一身份的两份节点同时写入。
+检查通过后，只在隔离环境启动一份服务，不要让同一身份的两份节点同时写入。以下是本机明文示例，**加密入口改用[带节点指纹的启动命令](rpc.md#节点密钥恢复与轮换)**。
 
 ```sh
 python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"

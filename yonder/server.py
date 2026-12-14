@@ -267,6 +267,8 @@ def main():
     serve.add_argument('directory', type=Path)
     serve.add_argument('--port', type=int, default=PORT)
     serve.add_argument('--rpc-home', type=Path, help='encrypted RPC only; directory containing node mlkem768.key')
+    serve.add_argument('--rpc-fingerprint', metavar='SHA256',
+                       help='require --rpc-home to match this trusted public key fingerprint before startup')
     serve.add_argument('--container', action='store_true',
                        help='bind all IPv4 inside an isolated container only; publish to loopback')
     serve.add_argument('--resume-timers', action='store_true',
@@ -286,20 +288,25 @@ def main():
         elif args.action == 'backup':
             backup(args.directory, args.target)
         else:
+            receiver = None
+            if args.rpc_fingerprint is not None and args.rpc_home is None:
+                parser.error('--rpc-fingerprint requires --rpc-home')
+            if args.rpc_home is not None:
+                try:
+                    from .rpc import Receiver
+                    from .sealed import fingerprint, recipient
+                except ImportError:
+                    parser.exit(1, 'install requirements-e2ee.txt for encrypted RPC\n')
+                private = recipient(args.rpc_home)
+                if args.rpc_fingerprint is not None and fingerprint(private.public_key()) != args.rpc_fingerprint:
+                    raise ValueError('RPC public key fingerprint mismatch')
+                receiver = Receiver(private)
             with connect(args.directory) as db:
                 if not args.resume_timers and (db.execute(ACTIVE + ' LIMIT 1').fetchone() or
                                                db.execute('SELECT 1 FROM name_bids LIMIT 1').fetchone()):
                     raise ValueError('timed attempts or auctions pending; run inspect and check clock and outage '
                                      'before --resume-timers (downtime counts, funds at risk)')
             bind = '0.0.0.0' if args.container else '127.0.0.1'
-            receiver = None
-            if args.rpc_home is not None:
-                try:
-                    from .rpc import Receiver
-                    from .sealed import recipient
-                except ImportError:
-                    parser.exit(1, 'install requirements-e2ee.txt for encrypted RPC\n')
-                receiver = Receiver(recipient(args.rpc_home))
             asyncio.run(GuildServer(args.directory, receiver).serve(bind, args.port))
     except KeyboardInterrupt:
         if args.action != 'serve':

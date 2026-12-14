@@ -31,11 +31,15 @@ class ClientCase(unittest.TestCase):
         return json.loads(subprocess.check_output(
             [sys.executable, '-m', 'yonder.server', 'inspect', directory, *options], timeout=10))
 
-    def assert_resume_required(self, directory):
+    def assert_serve_refused(self, directory, message, *options, code=1):
         refused = subprocess.run([sys.executable, '-m', 'yonder.server', 'serve', directory,
-                                  '--port', '0'], capture_output=True, timeout=10)
-        self.assertEqual(refused.returncode, 1)
-        self.assertIn(b'--resume-timers', refused.stderr)
+                                  '--port', '0', *options], capture_output=True, timeout=10)
+        self.assertEqual(refused.returncode, code)
+        self.assertFalse(refused.stdout)
+        self.assertIn(message, refused.stderr)
+
+    def assert_resume_required(self, directory, *options):
+        self.assert_serve_refused(directory, b'--resume-timers', *options)
 
     def start(self, guild, *options):
         self.start_process('-m', 'yonder.server', 'serve', guild, *options)

@@ -2,10 +2,16 @@
 
 from functools import partial
 import shutil
+import unittest
 
 from tests.client import ClientCase
 from yonder import server
 from yonder.store import DB_NAME, initialize
+
+try:
+    from yonder import rpc
+except ImportError:
+    rpc = None
 
 
 def source_time():
@@ -20,13 +26,25 @@ def serve_source():
     server.main()
 
 
-class NodeRecovery(ClientCase):
+class RecoveryCase(ClientCase):
     def boot(self):
         initialize(self.guild, 1000, clock=source_time, rare_names=['星'])
-        self.start_process('-c', 'from tests.test_recovery import serve_source; serve_source()',
-                           'serve', self.guild)
+        self.port = '0'  # allow offline key checks before starting a service
 
+    def start_source(self, *options):
+        self.start_process('-c', 'from tests.test_recovery import serve_source; serve_source()',
+                           'serve', self.guild, *options)
+
+    def restore(self, backup):
+        restored = self.root / 'replacement'
+        restored.mkdir(mode=0o700)
+        shutil.copy2(backup / DB_NAME, restored / DB_NAME)
+        return restored
+
+
+class NodeRecovery(RecoveryCase):
     def test_select_snapshot_resume_and_replay(self):
+        self.start_source()
         a = self.cli('A', 'join', '', self.guild / 'root.invite')
         invitation = self.root / 'b.invite'
         self.cli('A', 'invite', invitation)
@@ -96,9 +114,7 @@ class NodeRecovery(ClientCase):
             self.assertEqual((job['state'], job['version'], job['attempt_id']), ('pending_timeout', 1, attempt))
 
         # Transfer only the published database, never the source WAL, invites or client files.
-        restored = self.root / 'replacement'
-        restored.mkdir(mode=0o700)
-        shutil.copy2(latest / DB_NAME, restored / DB_NAME)
+        restored = self.restore(latest)
 
         def check_unsettled(directory):
             before = self.inspect(directory, *options)
@@ -158,3 +174,70 @@ class NodeRecovery(ClientCase):
         self.assertEqual(transfers('B', high), [('name_bid', 70, high)])
         self.assertEqual(transfers('A', award), [])
         self.assertEqual(transfers('B', award), [('name_rent', 70, award)])
+
+
+class EncryptedRecovery(RecoveryCase):
+    def test_fingerprint_never_selects_plaintext(self):
+        self.assert_serve_refused(self.guild, b'--rpc-fingerprint requires --rpc-home',
+                                  '--rpc-fingerprint', '0' * 64, code=2)
+
+    def remote(self, *args, **kwargs):
+        return self.cli('A', '--url', f'http://127.0.0.1:{self.port}', *args, **kwargs)
+
+    @unittest.skipUnless(rpc, 'install requirements-e2ee.txt for encrypted recovery')
+    def test_restore_node_key_before_auction_settlement(self):
+        pin = self.root / 'A' / 'node.pub'
+        pin.parent.mkdir(mode=0o700)
+        fp = self.cli('node', 'keygen', pin)['fingerprint']
+        verify = ('verify-key', pin, '--fingerprint', fp)
+        self.cli('A', *verify)
+        node = self.root / 'node'
+        vault = self.root / 'key-backup'
+        vault.mkdir(mode=0o700)
+        shutil.copy2(node / 'mlkem768.key', vault)
+        self.start_source('--rpc-home', node, '--rpc-fingerprint', fp)
+        member = self.remote('join', '', self.guild / 'root.invite')
+        auction = self.remote('rare-names')['items'][0]['auction_id']
+        args = ('bid-name', auction, '--amount', '70', '--key', 'bid')
+        receipt = self.remote(*args)
+        bid = receipt['event_id']
+        snapshot = self.root / 'snapshot'
+        self.server_command('backup', self.guild, snapshot)
+        self.stop()
+        self.assertEqual(list(snapshot.iterdir()), [snapshot / DB_NAME])
+        restored = self.restore(snapshot)
+        before = self.inspect(restored, '--bid-id', bid)
+        self.assertEqual(before['bid_states'], {bid: 'pending_award'})
+        self.assertEqual(before['auctions']['escrow_g'], 70)
+        for key in ('node_id', 'guild_id'):
+            self.assertEqual(before[key], member[key])
+
+        # A valid key from another directory must not trigger a sweep, even with consent to resume.
+        self.cli('wrong', 'keygen', self.root / 'wrong.pub')
+        self.cli('wrong', *verify, '--private', error='crypto_error')
+        self.assert_serve_refused(restored, b'fingerprint mismatch', '--resume-timers',
+                                  '--rpc-home', self.root / 'wrong', '--rpc-fingerprint', fp)
+        home = self.root / 'restored-node'
+        home.mkdir(mode=0o700)
+        shutil.copy2(vault / 'mlkem768.key', home)
+        self.assertTrue(self.cli(home.name, *verify, '--private')['private_checked'])
+        options = ('--rpc-home', home, '--rpc-fingerprint', fp)
+        self.assert_serve_refused(restored, b'fingerprint mismatch', '--resume-timers',
+                                  '--rpc-home', home, '--rpc-fingerprint', '')
+        self.assert_resume_required(restored, *options)
+        after = self.inspect(restored, '--bid-id', bid)
+        self.assertEqual(after, before | {'as_of': after['as_of']})
+
+        self.start(restored, *options, '--resume-timers')
+        self.cli('A', 'me', error='rpc_config')
+        me = self.remote('me')
+        for key in ('node_id', 'guild_id', 'member_id'):
+            self.assertEqual(me[key], member[key])
+        self.assertEqual(me['name'], '星')
+        history = self.remote('history')
+        rent, = [t for t in history['items'] if t['kind'] == 'name_rent']
+        self.assertEqual((rent['amount_g'], rent['reference']), (70, me['name_lease']['lease_id']))
+        self.assertEqual(self.remote(*args), receipt)
+        self.assertEqual(self.remote('history'), history)
+        wallet = self.remote('wallet')
+        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (930, 0))

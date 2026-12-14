@@ -10,8 +10,12 @@
 # 服务端：独立目录，不复用成员密钥。只在首次生成，重启仅执行 serve。
 D="$HOME/yonder-m1"
 python3 -m yonder --home "$D/node" keygen "$D/node.pub"
-python3 -m yonder.server serve "$D/guild" --rpc-home "$D/node"
+# 保存上一步输出的完整指纹，重启时沿用已核对的值
+FP='替换为节点公钥指纹'
+python3 -m yonder.server serve "$D/guild" --rpc-home "$D/node" --rpc-fingerprint "$FP"
 ```
+
+`--rpc-fingerprint` 可选，建议每次加上。服务用实际加载的私钥推导公钥，核对其 SHA-256 指纹（64 位小写十六进制）。指纹为空、不匹配或缺少 `--rpc-home` 都会在打开公会库前退出，`--resume-timers` 也不能跳过检查。只传 `--rpc-home` 仍使用加密，但不会识别选错了另一把有效私钥。
 
 ## 客户端核对公钥并加入
 
@@ -44,6 +48,13 @@ python3 -m yonder --url "$ORIGIN" me
 python3 -m yonder --home "$D/restored-node" verify-key "$D/node.pub" --fingerprint "$FP" --private
 ```
 
-确认成功且 `private_checked` 为 `true` 后，按[备份和恢复](recovery.md)检查数据库与停机计时，只启动一份 `serve`，指定 `--rpc-home "$D/restored-node"`。成员的正文解密密钥也可用相应公钥和指纹在自己的离线环境检查，不要交给节点。
+确认成功且 `private_checked` 为 `true` 后，按[备份和恢复](recovery.md)检查数据库与停机计时。指纹不能证明快照是正确的公会。保留备份原件，假设核对通过的工作副本在 `$D/restored-guild`，只启动一份服务：
 
-计划轮换时，先在**新目录**生成新节点密钥并备份，逐一分发新公钥和带外指纹。停旧服务后用新 `--rpc-home` 启动。客户端先对候选文件执行 `verify-key`，成功后才在同一目录直接替换 `node.pub`，不要先删除旧文件或改用明文。用 `--url` 执行 `me`，核对节点、公会与成员 ID 后才恢复写入。仅更换节点密钥不会撤销成员凭证；怀疑泄露时应停用该试验环境。
+```sh
+python3 -m yonder.server serve "$D/restored-guild" \
+  --rpc-home "$D/restored-node" --rpc-fingerprint "$FP"
+```
+
+有在途计时则先按[重启保护](timed.md#重启与恢复)确认，再给上面的命令追加 `--resume-timers`。若指纹不符，停下核对独立留存的指纹和私钥备份，不要删参数重试。恢复原密钥时，成员沿用原 `node.pub`，用 `--url` 执行 `me`，核对节点、公会与成员 ID。成员的正文解密密钥可用相应公钥和指纹在自己的离线环境检查，不要交给节点。
+
+计划轮换时，先在**新目录**生成新节点密钥并备份，逐一分发新公钥和带外指纹。停旧服务后用新 `--rpc-home` 和新指纹 `--rpc-fingerprint` 启动。客户端先对候选文件执行 `verify-key`，成功后才在同一目录直接替换 `node.pub`，不要先删除旧文件或改用明文。用 `--url` 执行 `me`，核对节点、公会与成员 ID 后才恢复写入。仅更换节点密钥不会撤销成员凭证；怀疑泄露时应停用该试验环境。

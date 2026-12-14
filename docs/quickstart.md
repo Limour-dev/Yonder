@@ -80,6 +80,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 - [写进程异常退出后的 WAL 恢复](quickstart/docker.md#写进程异常退出后的-wal-恢复)：让子进程在提交前后直接退出，重开原目录核对完整性、收据、赏金和押金。
 - [在线备份与到期续扫](quickstart/docker.md#在线备份与到期续扫)：边发单、重放和扫描边备份，核对快照的收据、流水和恢复后仍需结算的押金；另测[备份失败或中断](quickstart/recovery.md#备份失败或中断)后的重试与核账。
 - [单节点换机演练](quickstart/recovery.md#单节点换机演练)：在临时目录对照两份备份、核对撤权和到期资金，再用空目录恢复，验证原键重试与再次重启。
+- [加密入口换机演练](quickstart/recovery.md#加密入口换机演练)：用 `--rpc-fingerprint` 在启动结算前核对恢复的节点密钥，再用原公钥核对身份和收据。
 - [恢复前核对撤权](quickstart/recovery.md#启动前只读核对撤权)：按收据 ID 只读检查凭证和邀请状态，不用密钥或邀请码试探。
 - [恢复前核对收据](quickstart/recovery.md#启动前只读核对收据)：按事件 ID 检查快照，再由双方[查本人流水](quickstart/cli.md#按事件查本人流水)，核对[验收付款与撤单退款](quickstart/recovery.md#验收付款与撤单退款核账)或[和解退款与退押](quickstart/recovery.md#和解退款与退押核账)。
 - [恢复前核对竞拍](quickstart/recovery.md#启动前只读核对竞拍)：按出价 ID 区分仍在托管、被超价和已中标，再按通知核对[退款与租金](quickstart/recovery.md#竞拍退款与租金核账)。

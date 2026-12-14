@@ -14,8 +14,9 @@ class Selection(unittest.TestCase):
                          {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery',
                           'tests.test_recovery'})
         self.assertEqual(runner.affected(['yonder/web/app.js']), {'tests.test_cli.Web'})
-        self.assertEqual(runner.affected(['yonder/rpc.py', 'yonder/sealed.py']),
-                         {'tests.test_crypto', 'tests.test_https'})
+        for source in ('yonder/rpc.py', 'yonder/sealed.py', 'requirements-e2ee.txt'):
+            self.assertEqual(runner.affected([source]),
+                             {'tests.test_crypto', 'tests.test_https', 'tests.test_recovery.EncryptedRecovery'})
         self.assertEqual(runner.affected(['tests/wal.py']), {'tests.test_wal', 'tests.test_capacity'})
         self.assertEqual(runner.affected(['tests/backup.py']), {'tests.test_backup', 'tests.test_capacity'})
         self.assertEqual(runner.affected(['yonder/writer.py']), runner.affected(['yonder/server.py']))
