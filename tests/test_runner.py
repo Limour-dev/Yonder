@@ -11,7 +11,8 @@ class Selection(unittest.TestCase):
         self.assertFalse(runner.affected(['docs/quickstart.md']))
         self.assertEqual(runner.affected(['tests/test_extend.py']), {'tests.test_extend'})
         self.assertEqual(runner.affected(['yonder/names.py', 'tests.test_names.Names']),
-                         {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery'})
+                         {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery',
+                          'tests.test_recovery'})
         self.assertEqual(runner.affected(['yonder/web/app.js']), {'tests.test_cli.Web'})
         self.assertEqual(runner.affected(['yonder/rpc.py', 'yonder/sealed.py']),
                          {'tests.test_crypto', 'tests.test_https'})
@@ -21,6 +22,8 @@ class Selection(unittest.TestCase):
         self.assertIn('tests.test_backup.AttemptRecovery', runner.affected(['yonder/attempts.py']))
         self.assertIn('tests.test_backup.SubcontractRecovery', runner.affected(['yonder/attempts.py']))
         self.assertIn('tests.test_backup.PriorityRecovery', runner.affected(['yonder/attempts.py']))
+        for path in ('yonder/attempts.py', 'yonder/server.py', 'yonder/__main__.py', 'tests/client.py'):
+            self.assertIn('tests.test_recovery', runner.affected([path]))
         self.assertEqual(runner.affected(['tests/capacity.py']),
                          {'tests.test_backup', 'tests.test_wal', 'tests.test_capacity',
                           'tests.test_server', 'tests.test_timed', 'tests.test_service', 'tests.test_attempts',

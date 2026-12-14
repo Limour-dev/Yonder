@@ -2,8 +2,6 @@
 
 from http.client import HTTPConnection
 import json
-import subprocess
-import sys
 import time
 
 from tests.client import ClientCase
@@ -276,10 +274,7 @@ class TwoClients(ClientCase):
         token = secret_file(self.root / 'B' / 'member.key', 'member')
         execute(self.guild, token, 'take', {'task_id': task, 'version': 2, 'duration_seconds': 1},
                 'retry', clock=lambda: '2020-01-01T00:00:00.000000+00:00')
-        stopped = subprocess.run([sys.executable, '-m', 'yonder.server', 'serve', self.guild,
-                                  '--port', '0'], capture_output=True, timeout=5)
-        self.assertNotEqual(stopped.returncode, 0)
-        self.assertIn(b'--resume-timers', stopped.stderr)
+        self.assert_resume_required(self.guild)
         self.start(self.guild, '--resume-timers')
         row = self.cli('B', 'list')['items'][0]
         self.assertEqual((row['version'], row['reward_g'], row['duration_seconds']), (3, 700, 1))
@@ -298,18 +293,8 @@ class Recovery(ClientCase):
 
     def stop_and_inspect(self):
         self.stop()
-        refused = subprocess.run([sys.executable, '-m', 'yonder.server', 'serve', self.guild,
-                                  '--port', '0'], capture_output=True, timeout=5)
-        self.assertEqual(refused.returncode, 1)
-        self.assertIn(b'--resume-timers', refused.stderr)
+        self.assert_resume_required(self.guild)
         return self.inspect(self.guild)
-
-    def inspect(self, directory):
-        return json.loads(subprocess.check_output(
-            [sys.executable, '-m', 'yonder.server', 'inspect', directory], timeout=10))
-
-    def records(self):
-        return [self.cli(who, action) for who in ('A', 'B') for action in ('me', 'wallet', 'history')]
 
     def test_round_trip_restart_and_restore(self):
         a = self.cli('A', 'join', '甲', self.guild / 'root.invite')

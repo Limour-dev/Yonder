@@ -15,7 +15,8 @@ MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suf
 ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'tests/compose_smoke.py'}
 CRYPTO = {'tests.test_crypto', 'tests.test_https'}
-CLIENTS = CRYPTO | {'tests.test_cli', 'tests.test_names.NameCLI', 'tests.test_rotate.RotateCLI'}
+CLIENTS = CRYPTO | {'tests.test_cli', 'tests.test_recovery', 'tests.test_names.NameCLI',
+                    'tests.test_rotate.RotateCLI'}
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
                     'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup'}
@@ -34,12 +35,14 @@ IMPACT = {
         'tests.test_backup.AttemptRecovery',
         'tests.test_backup.SubcontractRecovery',
         'tests.test_backup.PriorityRecovery',
+        'tests.test_recovery',
         'tests.test_service',
         'tests.test_rotate.RotateCLI',
         'tests.test_cli.TwoClients.test_subcontract_after_snapshot_and_parent_abandonment',
         'tests.test_cli.TwoClients.test_extend_then_dispute_and_settle_across_snapshots',
     },
-    'yonder/names.py': {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery'},
+    'yonder/names.py': {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery',
+                        'tests.test_recovery'},
     'yonder/rpc.py': CRYPTO,
     'yonder/sealed.py': CRYPTO,
     'requirements-e2ee.txt': CRYPTO,

@@ -1,7 +1,5 @@
 from datetime import datetime, timedelta
 import sqlite3
-import subprocess
-import sys
 
 from tests.client import ClientCase
 from tests.guild import GuildTest, NOW, POST
@@ -314,9 +312,7 @@ class NameCLI(ClientCase):
         args = ['bid-name', lot['auction_id'], '--amount', '10', '--key', 'bid']
         bid = self.cli('A', *args)
         self.stop()
-        refused = subprocess.run([sys.executable, '-m', 'yonder.server', 'serve', self.guild, '--port', '0'],
-                                 capture_output=True, timeout=10)
-        self.assertIn(b'--resume-timers', refused.stderr)
+        self.assert_resume_required(self.guild)
         self.start(self.guild, '--resume-timers')
         self.assertEqual(self.cli('A', *args), bid)
         self.assertEqual(self.cli('A', 'me')['leading_bid']['amount_g'], 10)

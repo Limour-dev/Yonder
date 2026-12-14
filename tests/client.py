@@ -27,10 +27,22 @@ class ClientCase(unittest.TestCase):
     def server_command(self, *args):
         subprocess.run([sys.executable, '-m', 'yonder.server', *args], check=True, timeout=10)
 
+    def inspect(self, directory, *options):
+        return json.loads(subprocess.check_output(
+            [sys.executable, '-m', 'yonder.server', 'inspect', directory, *options], timeout=10))
+
+    def assert_resume_required(self, directory):
+        refused = subprocess.run([sys.executable, '-m', 'yonder.server', 'serve', directory,
+                                  '--port', '0'], capture_output=True, timeout=10)
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn(b'--resume-timers', refused.stderr)
+
     def start(self, guild, *options):
-        self.server = subprocess.Popen(
-            [sys.executable, '-m', 'yonder.server', 'serve', guild, *options, '--port', '0'],
-            stdout=subprocess.PIPE, text=True)
+        self.start_process('-m', 'yonder.server', 'serve', guild, *options)
+
+    def start_process(self, *args):
+        self.server = subprocess.Popen([sys.executable, *args, '--port', '0'],
+                                       stdout=subprocess.PIPE, text=True)
         self.port = self.server.stdout.readline().strip().split(':')[-1]
         self.assertTrue(self.port.isdigit())
 
@@ -54,6 +66,9 @@ class ClientCase(unittest.TestCase):
         else:
             self.assertFalse(result.stderr)
             return json.loads(result.stdout)
+
+    def records(self):
+        return [self.cli(who, action) for who in ('A', 'B') for action in ('me', 'wallet', 'history')]
 
     def check_funds(self, a, b, locked):
         wa, wb = self.cli('A', 'wallet'), self.cli('B', 'wallet')
