@@ -172,7 +172,7 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await check(`q('listSummary').textContent.includes('待验收 1') && q('items').textContent.includes('${a.attempt_id}')`);
   await check(`!q('items').textContent.includes('你好') && q('items').querySelectorAll('button').length === 1`);
   await click('#items button');
-  await check(`q('body').textContent === '<img src=x>你好' && !q('body').children.length && !q('accept').hidden`);
+  await check(`q('body').textContent === '<img src=x>你好' && !q('body').children.length && !q('accept').hidden && q('cancel').hidden`);
   await click('#accept');
   await check(`q('available').textContent === '500 G' && q('escrow').textContent === '0 G' && q('state').innerText === '已结算'`);
   assert.equal(cli(['wallet']).available_g, 1500);
@@ -182,6 +182,16 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await check(`q('items').textContent.includes('还没有接过委托') && q('listSummary').hidden`);
   await click('#ledger');
   await check(`document.querySelectorAll('.entry').length === 3`);
+  await click('#create');
+  await evaluate(`const f = q('post').elements;
+    f.title.value = 'Mistake'; f.criteria.value = 'Test';
+    f.reward_g.value = 200; f.deposit_g.value = 50;`);
+  await click('#post button');
+  await check(`!q('cancel').hidden && q('escrow').textContent === '200 G'`);
+  await click('#cancel');
+  await check(`q('state').innerText === '已撤单' && q('cancel').hidden && q('amounts').textContent.includes('已退还赏金 200 G')`);
+  await check(`q('available').textContent === '500 G' && q('escrow').textContent === '0 G'`);
+  assert.equal(cli(['list']).items[0].state, 'cancelled');
 
   const post = ['post', 'Test', '--reward', '200', '--deposit', '50', '--criteria', 'text'];
   const other = cli([...post, '--target-member-id', task.publisher, '--key', 'post2']);
@@ -200,7 +210,7 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await click('#enter');
   await click('.card');
   await check(`q('terms').textContent.includes('仅指定成员') && q('terms').textContent.includes('你符合接单资格')`);
-  await check(`q('decline').hidden`);
+  await check(`q('decline').hidden && q('cancel').hidden`);
   await click('#take');
   await check(`!q('submit').hidden`);
   await evaluate(`q('submit').elements.body.value = 'test'`);

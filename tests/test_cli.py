@@ -109,6 +109,22 @@ class TwoClients(ClientCase):
             wallet = self.cli(name, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (expected, 0))
 
+    def test_cancel_after_priority_decline_replays_across_snapshot(self):
+        target = self.join_members('B')['B']
+        task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500', '--deposit', '100',
+                        '--target-member-id', target, '--priority-seconds', '600',
+                        '--duration-seconds', '60', '--key', 'post')['task_id']
+        self.cli('B', 'decline-priority', task, '--version', '1', '--key', 'decline')
+        self.cli('A', 'cancel', task, '--version', '1', '--key', 'stale', error='state_changed')
+        self.assertTrue(self.cli('A', 'show', task)['can_cancel'])
+        args = ['cancel', task, '--version', '2', '--key', 'cancel']
+        receipt = self.cli('A', *args)
+        self.assertEqual((receipt['state'], receipt['publisher_refund_g']), ('cancelled', 500))
+        self.restore_snapshot('cancelled')
+        self.assertEqual(self.cli('A', *args), receipt)
+        self.assertEqual(self.cli('B', 'show', task)['state'], 'cancelled')
+        self.check_funds(1000, 1000, 0)
+
     def test_restricted_job_with_multiple_exclusions(self):
         ids = self.join_members('B', 'C', 'D')
         args = ['post', 'reserved', '--criteria', 'text', '--reward', '500', '--deposit', '100',

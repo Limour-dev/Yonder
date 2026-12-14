@@ -1,11 +1,11 @@
 const $ = id => document.getElementById(id);
-const states = {open: '待接单', working: '进行中', submitted: '待验收', disputed: '异议中', completed: '已结算'};
+const states = {open: '待接单', working: '进行中', submitted: '待验收', disputed: '异议中', completed: '已结算', cancelled: '已撤单'};
 const attemptStates = {working: states.working, pending_timeout: '已到期，待结算', submitted: states.submitted,
   disputed: states.disputed, accepted: '手动验收', settled: '双方和解', abandoned: '主动放弃', timed_out: '已超时'};
 const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', pay: '支付赏金',
   return: '退还资金', forfeit: '押金转赏金', name_bid: '竞拍托管', name_refund: '竞拍退款', name_rent: '昵称租金'};
 const access = {target_only: '仅指定成员', priority_then_open: '优先期后开放', open_except: '设有排除名单'};
-const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。不能撤单、退款或仲裁，失联可能永久锁款。';
+const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。发布者仅可在首次接单前撤单取回赏金。接单后不能撤单或仲裁，失联可能永久锁款。';
 const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效、已使用或已撤回',
   invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
   invalid_name: '请使用可见字符，不能使用成员 ID 格式', name_taken: '昵称已被租用，请换一个或留空加入',
@@ -449,7 +449,9 @@ async function show(task_id, expectedAttempt) {
   $('taskId').textContent = `委托 ${task_id} · v${row.version} / 发布者 ${party(row.publisher, row.publisher_name)}` +
     (row.worker ? ` / 接单者 ${party(row.worker, row.worker_name)} / 尝试 ${row.attempt_id}` : '') +
     (row.parent_attempt_id ? ` / 父单 ${row.parent_task_id} · v${row.parent_version} / 父尝试 ${row.parent_attempt_id}（独立结算）` : '');
-  $('amounts').textContent = `赏金 ${money(row.reward_g)} · 初始押金 ${money(row.deposit_g)}`;
+  $('amounts').textContent = row.state === 'cancelled' ?
+    `已退还赏金 ${money(row.reward_g)} · 撤单时间 ${new Date(row.cancelled_at).toLocaleString()}` :
+    `赏金 ${money(row.reward_g)} · 初始押金 ${money(row.deposit_g)}`;
   $('criteria').textContent = row.criteria;
   $('delivery').hidden = !row.submission;
   const sealed = row.submission?.body.startsWith('yonder:hpke:');
@@ -474,6 +476,7 @@ async function show(task_id, expectedAttempt) {
   }
   $('take').hidden = !(basic && row.eligible_to_take);
   $('decline').hidden = !(basic && row.can_decline_priority);
+  $('cancel').hidden = !(basic && row.can_cancel);
   $('submit').hidden = !(basic && row.state === 'working' && member === row.worker);
   $('accept').hidden = !(basic && !sealed && row.state === 'submitted' && member === row.publisher && row.submission);
   await refreshAccount();
@@ -483,7 +486,7 @@ function commit(action, data, prompt) {
   if (!confirm(prompt)) return;
   run(() => write(action, data, async receipt => {
     if (action === 'post' || action === 'submit') $(action).reset();
-    $('take').hidden = $('decline').hidden = $('submit').hidden = $('accept').hidden = true;
+    for (const id of ['take', 'decline', 'cancel', 'submit', 'accept']) $(id).hidden = true;
     await show(receipt.task_id);
     return `操作成功 · 收据 ${receipt.event_id}`;
   }));
@@ -500,15 +503,17 @@ $('post').onsubmit = event => {
   else delete data.priority_seconds;
   if (data.target_member_id) {
     limits += `\n指定 ${data.target_member_id}` + (data.priority_seconds ?
-      `，发布 ${data.priority_seconds} 秒后或此人提前放弃优先权后，其他未排除成员也可接单。` : '，仅此人可接单，可能永久锁款。');
+      `，发布 ${data.priority_seconds} 秒后或此人提前放弃优先权后，其他未排除成员也可接单。` : '，仅此人可接单。');
   }
   if (data.excluded_member_ids.trim()) {
     data.excluded_member_ids = data.excluded_member_ids.trim().split(/\s+/);
     if (data.excluded_member_ids.some(id => !/^[a-f0-9]{32}$/.test(id))) return notice('请填写 32 位成员 ID。');
     limits += `\n排除 ${data.excluded_member_ids.join('、')}`;
   } else delete data.excluded_member_ids;
-  commit('post', data, `确认托管 ${money(data.reward_g)} 并公开发布？不能撤单。${limits}`);
+  commit('post', data, `确认托管 ${money(data.reward_g)} 并公开发布？首次接单后不可撤单。${limits}`);
 };
+$('cancel').onclick = () => commit('cancel', {task_id: task.task_id, version: task.version},
+  `确认撤销委托 ${task.task_id} v${task.version} 并取回 ${money(task.reward_g)}？撤单不可恢复，合同仍对成员可见。`);
 $('take').onclick = () => commit('take', {task_id: task.task_id, version: task.version},
   `确认按 v${task.version} 接单并锁定 ${money(task.deposit_g)}？不能主动放弃。`);
 $('decline').onclick = () => commit('decline-priority', {task_id: task.task_id, version: task.version},

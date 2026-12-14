@@ -13,7 +13,7 @@ MAX_BODY = 65536
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle'}
 TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTIONS
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name', 'bid-name'}
-WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'decline-priority', 'read-name-notice'}
+WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority', 'read-name-notice'}
           | TRANSITIONS | NAME_WRITES)
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1

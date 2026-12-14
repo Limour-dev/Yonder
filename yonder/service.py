@@ -22,6 +22,7 @@ FIELDS = {
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
     'show': {'task_id': 32}, 'take': {'task_id': 32, 'version': int},
     'decline-priority': {'task_id': 32, 'version': int},
+    'cancel': {'task_id': 32, 'version': int},
     'extend': {'attempt_id': 32, 'add_deposit_g': int},
     'submit': {'attempt_id': 32, 'body': 8192}, 'accept': {'attempt_id': 32},
     'abandon': {'attempt_id': 32, 'body': 8192}, 'failures': {'task_id': 32, 'before': int},
@@ -33,7 +34,8 @@ TERMS = {
     'template': 'm1-test-v1', 'currency': 'G', 'delivery': 'text',
     'eligible': 'one_other_member', 'acceptance': 'manual_publisher',
     'release': 'pay_reward_and_return_deposit_on_accept',
-    'deadline': None, 'cancellation': False, 'dispute': False, 'subcontract': False,
+    'deadline': None, 'dispute': False, 'subcontract': False,
+    'cancellation': {'who': 'publisher', 'when': 'before_first_take', 'refund': 'full_reward'},
     'rights': 'nonexclusive_use', 'contract_visibility': 'members',
     'delivery_visibility': 'parties',
 }
@@ -218,6 +220,7 @@ def execute(directory, token, action, data, key='', *, clock=utc_now):
 
 
 TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.completed_at,
+                 t.cancelled_at,t.cancellable,
                  c.title,c.criteria,c.reward_g,c.deposit_g,c.terms,c.parent_attempt_id,
                  a.id attempt_id,a.worker,a.taken_at,a.deadline_at,a.initial_deadline_at,
                  (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || a.id) total_deposit_g
@@ -358,6 +361,7 @@ def eligible(actor, row, terms, now):
 def eligibility_status(actor, row, terms, now):
     pending = row['state'] == 'open'
     return {'eligible_to_take': pending and eligible(actor, row, terms, now),
+            'can_cancel': actor == row['publisher'] and bool(row['cancellable']),
             'can_decline_priority': (pending and priority_active(terms, now)
                                      and actor == terms['member_filter']['target_member_id'])}
 
@@ -398,7 +402,7 @@ def query(db, actor, action, data, now):
                              AND (?=0 OR a.version<?) ORDER BY a.version DESC LIMIT ?''',
                     (data['task_id'], actor, actor, data['before'], data['before']))
     if action == 'list':
-        sql = '''SELECT t.seq,t.id task_id,t.publisher,t.state,t.version,c.title,c.reward_g,
+        sql = '''SELECT t.seq,t.id task_id,t.publisher,t.state,t.version,t.cancellable,c.title,c.reward_g,
                         c.deposit_g,c.terms,c.parent_attempt_id,a.deadline_at
                  FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
                  LEFT JOIN effective_attempts a ON a.id=t.current_attempt
@@ -415,10 +419,12 @@ def query(db, actor, action, data, now):
             item['eligible'] = terms['eligible']
             item['priority_declined_at'] = terms.get('priority_declined_at')
             item.update(eligibility_status(actor, item, terms, now))
+            del item['cancellable']
         return result
     if action == 'show':
         row = task_by_id(db, data['task_id'])
         result = dict(row)
+        del result['cancellable']
         for role in ('publisher', 'worker'):
             if row[role]:
                 result[role + '_name'] = names.display(db, row[role], now)
@@ -465,6 +471,17 @@ def mutate(db, actor, action, data, guild, event, now):
             raise Problem('invite_unavailable', 'already used or revoked; refresh invites', 409)
         # The event inserted by execute is the revocation, under the same lock as join.
         return invitation, {'invite_id': invitation, 'state': 'revoked'}
+    if action == 'cancel':
+        task = data['task_id']
+        row = task_by_id(db, task)
+        if actor != row['publisher']:
+            raise Problem(*FORBIDDEN)
+        if not row['cancellable'] or row['version'] != data['version']:
+            raise Problem(*CONFLICT)
+        refund_reward(db, row, event, row['reward_g'])
+        db.execute("UPDATE tasks SET state='cancelled',cancelled_at=? WHERE id=?", (now, task))
+        return task, {'task_id': task, 'version': row['version'], 'state': 'cancelled',
+                      'publisher_refund_g': row['reward_g']}
     if action == 'decline-priority':
         row = task_by_id(db, data['task_id'])
         terms = json.loads(row['terms'])
@@ -571,13 +588,18 @@ def allocation(row, refund):
             'total_deposit_g': row['total_deposit_g']}
 
 
+def refund_reward(db, row, event, amount):
+    # Namespace reward returns separately from deposit returns (bare attempt IDs).
+    pool = 'reward:' + row['task_id']
+    transfer(db, event, 'return', pool, pool, 'wallet:' + row['publisher'], amount)
+
+
 def complete(db, row, event, now, refund=0):
     task, attempt = row['task_id'], row['attempt_id']
     worker = 'wallet:' + row['worker']
     pool = 'reward:' + task
     if refund:
-        # Namespace reward returns separately from deposit returns (bare attempt IDs).
-        transfer(db, event, 'return', pool, pool, 'wallet:' + row['publisher'], refund)
+        refund_reward(db, row, event, refund)
     if row['reward_g'] > refund:
         transfer(db, event, 'pay', task, pool, worker, row['reward_g'] - refund)
     transfer(db, event, 'return', attempt, 'deposit:' + attempt, worker, row['total_deposit_g'])

@@ -17,7 +17,7 @@ CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'tests/compose_smoke
 CRYPTO = {'tests.test_crypto', 'tests.test_https'}
 CLIENTS = CRYPTO | {'tests.test_cli', 'tests.test_names.NameCLI', 'tests.test_rotate.RotateCLI'}
 CONTRACTS = {'tests.test_' + name for name in
-             ('timed', 'abandon', 'extend', 'dispute', 'subcontract', 'eligibility', 'attempts')}
+             ('cancel', 'timed', 'abandon', 'extend', 'dispute', 'subcontract', 'eligibility', 'attempts')}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
     'tests/capacity.py': {'tests.test_server', 'tests.test_timed', 'tests.test_service',

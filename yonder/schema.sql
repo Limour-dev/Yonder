@@ -37,11 +37,13 @@ CREATE TABLE tasks (
     guild_id TEXT NOT NULL REFERENCES genesis(guild_id),
     publisher TEXT NOT NULL REFERENCES members(id),
     version INTEGER NOT NULL,
-    state TEXT NOT NULL CHECK (state IN ('open','working','submitted','completed')),
+    state TEXT NOT NULL CHECK (state IN ('open','working','submitted','completed','cancelled')),
     current_attempt TEXT REFERENCES attempts(id),
     created_at TEXT NOT NULL,
     completed_at TEXT,
-    CHECK ((state = 'open') = (current_attempt IS NULL)),
+    cancelled_at TEXT,
+    CHECK ((state IN ('open','cancelled')) = (current_attempt IS NULL)),
+    CHECK ((state = 'cancelled') = (cancelled_at IS NOT NULL)),
     CHECK ((state = 'completed') = (completed_at IS NOT NULL)),
     FOREIGN KEY (id,version) REFERENCES contracts(task_id,version) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
@@ -137,6 +139,12 @@ CREATE TABLE disputes (
 ) STRICT;
 CREATE VIEW effective_tasks AS
     SELECT t.seq,t.id,t.publisher,t.version,t.current_attempt,t.created_at,t.completed_at,
+           t.cancelled_at,
+           -- A post always funds the pool once. Neither a new version nor an
+           -- unchanged reward proves that nobody has ever taken the task.
+           CASE WHEN t.state='open' AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.task_id=t.id)
+                THEN (SELECT count(*) FROM transfers WHERE destination='reward:' || t.id) = 1
+                ELSE 0 END cancellable,
            t.state base_state,
            CASE WHEN t.state='submitted' AND d.attempt_id IS NOT NULL THEN 'disputed'
                 ELSE t.state END state

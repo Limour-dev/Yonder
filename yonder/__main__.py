@@ -91,7 +91,8 @@ def arguments():
                       help='bar this member from taking this task, not its children (repeatable)')
     take = commands.add_parser('take', help='agree to contract version and escrow deposit')
     decline = commands.add_parser('decline-priority', help='end my priority period early without taking the job')
-    for command in (take, decline):
+    cancel = commands.add_parser('cancel', help='withdraw my never-taken commission and recover its reward')
+    for command in (take, decline, cancel):
         command.add_argument('task_id')
         command.add_argument('--version', type=int, required=True)
     for command in (post, take):
@@ -125,7 +126,7 @@ def arguments():
         command.add_argument('attempt_id')
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
                              help='G to refund from original reward; worker gets remainder and all deposits')
-    for command in (post, take, decline, extend, submit, abandon, accept, dispute, propose, settle,
+    for command in (post, take, decline, cancel, extend, submit, abandon, accept, dispute, propose, settle,
                     lease, release, renew, bid):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     return vars(parser.parse_args())

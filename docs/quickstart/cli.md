@@ -4,7 +4,7 @@
 
 从仓库根目录打开三个终端：一个运行服务端，另两个分别扮演发布者 A 和接单者 B。以下为 POSIX 示例，只用合成数据和测试 G。
 
-**无期限单（M1）** 仅支持另一成员独占接取、一次文本交付、发布者手动验收、非独占使用权。没有截止、撤单、拒收或退款路径；任何一方失联都可能无限期锁款。
+**无期限单（M1）** 仅支持另一成员独占接取、一次文本交付、发布者手动验收、非独占使用权。接单后没有截止、撤单、拒收或退款路径；任何一方失联都可能无限期锁款。
 
 ## 准备测试公会
 
@@ -76,6 +76,23 @@ python3 -m yonder history
 ```
 
 接单和提交后 A、B 可用分别为 500、900 G，双方 `escrow_g` 合计 600；验收后分别为 500、1500 G，托管归零。两边可用 `wallet`、`history` 独立检查。`list` 和 `history` 用 `--before` 传上页 `next_before` 续查，`null` 表示结束。
+
+## 撤单并取回赏金
+
+如果发错了单，发布者可以在**首次接单前**撤单。无期限单也可以在网页详情点「撤单并取回赏金」。限时单用 CLI。撤单不可恢复，合同仍对成员可见。
+
+```sh
+TASK='替换为发单返回的 task_id'
+python3 -m yonder show "$TASK"
+# 核对委托，确认 can_cancel 为 true，把 1 换成当前 version
+python3 -m yonder cancel "$TASK" --version 1 --key cancel-1
+python3 -m yonder wallet
+python3 -m yonder history
+```
+
+成功后状态为 `cancelled`，`show` 可查 `cancelled_at`。按收据的 `event_id` 在 `history` 查 `return`，流水的 `amount_g` 和收据的 `publisher_refund_g` 都应等于原赏金。重新发布须用新的发单键。
+
+不要只看 `open` 或版本号。指定成员放弃优先权会换版本，不算接单；超时或主动放弃重开则已经有人接过，不能撤单。收到 `state_changed` 先刷新 `show`，不要自动换版本重发。
 
 ## 核对本人履约记录
 
