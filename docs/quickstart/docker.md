@@ -76,12 +76,16 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 
 要测其他成员的历史是否拖慢翻页和扫描，可在上例中分别使用 `--peers idle`、`--history 1000 --peers idle`、`--history 1000 --peers reading`。再用 `--active 1000 --peers idle` 对比执行中而非已完成的单。`--peers` 可以与 `--reconcile`、`--reopen` 合用，改变的是混合负载阶段的角色和读取方式：
 
-- 另用一对新成员负责限时单和并发发单，避免把原成员钱包历史的开销算进来。新发布者还向 8 位新接单者各发 21 单无期限委托，交错接单并保持执行中。这 168 单不计入报告顶层的 `active`。
+- 默认另用一对新成员负责限时单和并发发单，避免把原成员钱包历史的开销算进来。新发布者还向 8 位新接单者各发 21 单无期限委托，交错接单并保持执行中。这 168 单不计入报告顶层的 `active`。
 - `idle` 和 `reading` 下，8 个读客户端从查详情改为循环翻本人 `attempts`。前 7 个始终为新接单者；第 8 个在 `idle` 下是第 8 位新接单者，在 `reading` 下换成原接单者。原接单者的记录数由前面的造数参数决定。两种模式的写入角色、读并发和在途单量相同。
 - 要测两位长历史成员翻页时其他人进入大厅的耗时，对比 `--history 1000 --reconcile --peers lobby-idle` 和 `--history 1000 --reconcile --peers lobby`。前 6 位新接单者都循环进入大厅，核对昵称、提醒、首屏顺序和游标、余额与托管。`lobby-idle` 下另两位新成员分别查空的 `outcomes` 和 21 次接单的 `attempts`；`lobby` 下改由原发布者翻 `outcomes`、原接单者翻 `attempts`。`--reconcile` 在本例只为额外测量混合负载前的单独翻页耗时。
 - `--peers lobby-all` 让同样的 6 位新接单者和原发布者、原接单者共 8 人都循环进入大厅。分别用 `--history 1000`、`--pending 1000`、`--active 1000` 比较已结案、待验收和执行中三种情况。后两组托管和流水量相同，只有待验收组有交付需要统计。每次访问都按造数结果核对本人的待验收和异议数、余额及托管；若加 `--reconcile`，待验收数应已归零。
 - 仅这三种大厅模式接受 `--lobby-load`。固定 `--history 1000 --peers lobby`，分别加 `--lobby-load serial`（`me` → `list` 首屏 → `wallet`）、`--lobby-load parallel`（`me` 返回后并行请求首屏和钱包）或 `--lobby-load snapshot`（默认，和网页一样只请求一次 `lobby`）。三种方式的访客数相同，并行时每位访客最多有两个请求同时在途。
 - 每页核对本人计数、委托与尝试 ID、顺序和游标。翻完从头再读，到期结算结束时停止，不要求翻完长历史。结束后分成员核对钱包及托管。
+
+要单独比较发单者的流水历史，可固定 `--history 1000 --peers idle`，依次加 `--writer timer`（默认，负责限时单的新发布者）、`--writer publisher`（原发布者）或 `--writer worker`（原接单者）。只有 8 个并发发单和重放客户端更换身份，限时单和 168 单执行中委托的发布者不变。`--writer` 需要 `--peers`；不使用 `--peers` 时仍由原发布者负责限时单和并发发单。
+
+也可用 `--pending 1000 --peers lobby-all --writer publisher` 测同一成员边发单边进入大厅。若发单者也是大厅访客，只允许默认的单次快照：首屏最大序号相对混合负载开始前每增加 1，本人可用余额应少 2 G、赏金托管应多 2 G，且只有本人能撤回这些新单。分次请求可能看到不同数量的新单，无法这样核对。
 
 要对比读事务并发上限，可固定 `--history 1000 --peers reading`，分别加上 `--read-slots 8` 和 `--read-slots 2`。该参数只用于演练，范围 1–8，默认取服务端的上限（当前为 2），报告中的 `read_slots` 是本轮使用值。它只改变混合负载期间同时派发的只读业务请求数，不减少客户端；设为 8 时，8 个循环读客户端之间无需等名额。
 
@@ -98,6 +102,8 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 - 三个大厅模式均输出 `lobby_load`（加载方式）、`first_page_ms` 和 `entrance_ms`。两项均从同一次访问发起首个请求算起，前者到委托首屏数据返回，后者到全部数据返回；单次快照下两项相同。不含网页资源加载或渲染。单看某次请求的 HTTP 往返可查 `read_stages.list` 或 `read_stages.lobby`。
 - `visitors` 按大厅访客分组：`peers` 合并 6 位新接单者，`lobby-all` 另列 `publisher` 和 `worker`。各组分别报告 `first_page_ms`、`entrance_ms` 和按动作命名的等待及事务耗时（如 `lobby_wait_ms`、`lobby_tx_ms`）。`reviews_ms` 和 `wallet_ms` 在实际业务请求内计时，分别是待验收与异议统计和完整钱包查询，已包含在相应的事务耗时中，不是独立的 HTTP 请求耗时。
 - `post_tx_ms`、`replay_tx_ms`、`scan_tx_ms`：分别计首次发单、同键重放、周期扫描在工作线程内的耗时，含开关连接和事务处理，不含协程等锁和线程池排队。不是纯 SQL 耗时。
+- `writer` 是并发发单角色，`new_posts` 是不同幂等键的数量。`post_balance_ms` 是首次发单事务内核对可用余额的耗时；脚本按持锁执行顺序区分首次和重放，检查每个新键只核一次余额、重放不再核余额，结束后将每个键的收据与委托和出资流水逐一核对。
+- `post_hold_ms`、`replay_hold_ms` 是首次发单和同键重放从取得到释放协程写锁的耗时，含线程派发、上述事务和协程恢复，不含等锁或发送响应。不是 SQLite 内部锁的持有时间。
 - `expiry_batches` 按周期扫描顺序记录批次。`count` 是本批结算数。以共同截止点为零点，`scheduled_lag_ms` 是计划唤醒时刻，`lag_ms` 是提交后扫描协程返回的时刻。首批计划时间包含造限时单、启动和首次等待的影响，后续满批按上一批结束后让出事件循环的时间排期。不要把各批 `lag_ms` 相加。
 - 从计划唤醒到返回，依次是 `wake_ms`（到开始申请写锁）、`wait_ms`（等锁）、`dispatch_ms`（拿锁到工作线程开始，含线程池排队与调度）、`tx_ms`（线程内执行）和 `resume_ms`（到协程恢复并释放写锁）。五项之和约等于同批 `lag_ms - scheduled_lag_ms`。演练开始时将 UTC 截止点映射到单调时钟，各段按单调时钟计时；不改变结算取时。每轮请求数随结算速度变化，不能当作定时吞吐量测试。
 - `peak_rss_kib`：整个进程（含造数、客户端、服务端和核账）的峰值常驻内存，不是容器内存总量。

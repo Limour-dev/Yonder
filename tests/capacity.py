@@ -17,7 +17,7 @@ import tempfile
 import time
 from unittest.mock import patch
 
-from yonder import attempts, names, service
+from yonder import attempts, names, service, store
 from yonder.common import digest, encode, invite_code, secret_file
 from yonder.httpd import Connections
 from yonder.server import READ_SLOTS, GuildServer
@@ -258,7 +258,7 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
 
 
 def seed_peers(directory, founder):
-    # Keep the timed attempts and contending writers off the historical pair's wallets.
+    # Keep timer and peer commissions separate from the historical pair's wallets.
     def fresh(role):
         token = 'member_' + secrets.token_hex(32)
         join(directory, founder, token, role)
@@ -320,6 +320,7 @@ class TimedLock(asyncio.Lock):
     def __init__(self):
         super().__init__()
         self.writes = []
+        self.holds = []
         self.scans = []
         self.scanner = None
 
@@ -331,7 +332,13 @@ class TimedLock(asyncio.Lock):
             self.scans.append((start, acquired))
         else:
             self.writes.append(acquired - start)
+            self.acquired = acquired
         return True
+
+    def release(self):
+        if asyncio.current_task() is not self.scanner:
+            self.holds.append(time.monotonic() - self.acquired)
+        super().release()
 
 
 class TimedSlots(asyncio.Semaphore):
@@ -442,7 +449,27 @@ async def visit_lobby(read, token, mode):
     return me, page, wallet, first, time.monotonic() - start
 
 
-async def load(app, publisher, task, readers, lobby_load):
+def write_report(lock, stages, receipts, writes):
+    # Transactions run serially under the lock; HTTP responses can arrive out of order.
+    seen = set()
+    samples = defaultdict(list)
+    for (key, elapsed, balances), hold in zip(stages, lock.holds, strict=True):
+        replay = key in seen
+        if len(balances) != (0 if replay else 1):
+            raise RuntimeError('expected one balance check per new post and none on replay')
+        seen.add(key)
+        kind = 'replay' if replay else 'post'
+        samples[kind + '_tx_ms'].append(elapsed)
+        samples[kind + '_hold_ms'].append(hold)
+        samples['post_balance_ms'].extend(balances)
+    if seen != receipts.keys() or not samples['replay_tx_ms'] or len(stages) != len(writes):
+        raise RuntimeError('missing transactions or replay samples')
+    if len({r['task_id'] for r in receipts.values()}) != len(receipts):
+        raise RuntimeError('different keys produced the same task')
+    return {metric: summary(values, 3) for metric, values in samples.items()}
+
+
+async def load(app, publisher, task, readers, lobby_load, *, writer_token, initial_head):
     reads, writes, receipts = defaultdict(list), [], {}
     read_stages = deque()
     peer_reads, control_reads = [], []
@@ -450,11 +477,12 @@ async def load(app, publisher, task, readers, lobby_load):
     visits = {v.role: defaultdict(list) for v in visitors.values()}
     current_visit = ContextVar('current_visit', default=None)
     keys = count()
-    posts, replays = {}, []
+    write_stages = []
+    current_post = ContextVar('current_post', default=None)
 
-    def component(fn, metric):
+    def component(fn, metric, scope=current_visit):
         def call(*args):
-            samples = current_visit.get()
+            samples = scope.get()
             if samples is None:  # e.g. slow clients also call me
                 return fn(*args)
             start = time.monotonic()
@@ -466,8 +494,11 @@ async def load(app, publisher, task, readers, lobby_load):
     # Measure inside the worker thread, excluding dispatch and lock acquisition.
     def timed_execute(directory, token, action, data, key):
         # Each to_thread call runs in its own context, even when threads are reused.
-        visitor = visitors.get(token)
-        if visitor:
+        visitor = visitors.get(token) if action != 'post' else None
+        if action == 'post':
+            balances = []
+            current_post.set({'balance_ms': balances})
+        elif visitor:
             samples = visits[visitor.role]
             current_visit.set(samples)
             samples[action + '_wait_ms'].append(TimedSlots.wait.get())
@@ -476,12 +507,9 @@ async def load(app, publisher, task, readers, lobby_load):
         elapsed = time.monotonic() - start
         if visitor:
             samples[action + '_tx_ms'].append(elapsed)
-        if action == 'post':  # serialized by GuildServer.writer, not HTTP arrival order
-            if key in posts:
-                replays.append(elapsed)
-            else:
-                posts[key] = elapsed
-        elif (token, action) != (publisher, 'me'):  # exclude the slow clients released after settlement
+        if action == 'post':
+            write_stages.append((key, elapsed, balances))
+        elif (token, action) != (publisher, 'me'):  # exclude slow clients released after settlement
             read_stages.append((action, TimedSlots.wait.get(), elapsed))
         return result
 
@@ -489,7 +517,7 @@ async def load(app, publisher, task, readers, lobby_load):
         while not app.done.is_set():
             start = time.monotonic()
             key = f'load-{next(keys) // 2}'  # send each key twice under contention
-            result = await request(address, publisher, 'post', POST, key)
+            result = await request(address, writer_token, 'post', POST, key)
             writes.append(time.monotonic() - start)
             if receipts.setdefault(key, result) != result:
                 raise RuntimeError('receipt changed on replay')
@@ -515,15 +543,18 @@ async def load(app, publisher, task, readers, lobby_load):
             me, page, wallet, first, elapsed = await visit_lobby(read, token, lobby_load)
             samples['first_page_ms'].append(first)
             samples['entrance_ms'].append(elapsed)
-            if (me['name'] != me['member_id'] or me['unread_name_notices'] or me['review_counts'] != counts or
-                    (wallet['available_g'], wallet['escrow_g']) != (visitor.available, visitor.escrow)):
-                raise RuntimeError('unexpected lobby identity or funds')
-            # Concurrent posts can move the head between requests, never within a page.
+            # Only new posts advance the head. A writer visiting the lobby uses one snapshot.
             items = page['items']
             head = items[0]['seq']
-            if ([r['seq'] for r in items] != list(range(head, head - PAGE_SIZE, -1)) or
+            own_posts = token == writer_token
+            funded = (head - initial_head) * POST['reward_g'] if own_posts else 0
+            if (me['name'] != me['member_id'] or me['unread_name_notices'] or me['review_counts'] != counts or
+                    (wallet['available_g'], wallet['escrow_g']) != (visitor.available - funded, visitor.escrow + funded)):
+                raise RuntimeError('unexpected lobby identity or funds')
+            if (head < initial_head or [r['seq'] for r in items] != list(range(head, head - PAGE_SIZE, -1)) or
                     page['next_before'] != items[-1]['seq'] or len({r['task_id'] for r in items}) != PAGE_SIZE or
-                    any(r['can_cancel'] or r['state'] not in ('working', 'open') for r in items)):
+                    any(r['can_cancel'] != (own_posts and r['seq'] > initial_head) or
+                        r['state'] not in ('working', 'open') for r in items)):
                 raise RuntimeError('unexpected lobby first page')
 
     async def pager(token, action, records, samples):
@@ -554,6 +585,7 @@ async def load(app, publisher, task, readers, lobby_load):
         address = listener.sockets[0].getsockname()
         app.writer = TimedLock()
         with (patch('yonder.server.execute', timed_execute), patch('yonder.server.expire_due', app.timed_scan),
+              patch.object(store, 'balance', component(balance, 'balance_ms', current_post)),
               patch.object(service, 'wallet', component(wallet, 'wallet_ms')),
               patch.object(attempts, 'review_counts', component(attempts.review_counts, 'reviews_ms')),
               patch('yonder.server.sleep', app.timed_sleep)):
@@ -580,10 +612,6 @@ async def load(app, publisher, task, readers, lobby_load):
 
     if not reads or len(writes) < 2 or len(writes) != len(app.writer.writes):
         raise RuntimeError('missing requests or lock samples')
-    if posts.keys() != receipts.keys() or not replays or len(posts) + len(replays) != len(writes):
-        raise RuntimeError('missing transactions or replay samples')
-    if len({r['task_id'] for r in receipts.values()}) != len(receipts):
-        raise RuntimeError('different keys produced the same task')
     if Counter(action for action, _, _ in read_stages) != {k: len(v) for k, v in reads.items()}:
         raise RuntimeError('missing read timing samples')
     by_action = {action: {'http_ms': summary(samples),
@@ -592,8 +620,8 @@ async def load(app, publisher, task, readers, lobby_load):
                  for action, samples in reads.items()}
     report = {'read_ms': summary(t for samples in reads.values() for t in samples), 'read_stages': by_action,
               'write_ms': summary(writes), 'new_posts': len(receipts),
-              'write_wait_ms': summary(app.writer.writes),
-              'post_tx_ms': summary(posts.values()), 'replay_tx_ms': summary(replays)}
+              'write_wait_ms': summary(app.writer.writes)}
+    report.update(write_report(app.writer, write_stages, receipts, writes))
     report.update(app.scan_report())
     if visits:
         actions = ('lobby',) if lobby_load == 'snapshot' else ('me', 'list', 'wallet')
@@ -611,16 +639,10 @@ async def load(app, publisher, task, readers, lobby_load):
             report[metric] = summary(t for samples in visits.values() for t in samples[metric])
     elif readers:
         report.update(peer_read_ms=summary(peer_reads), control_read_ms=summary(control_reads))
-    return report
+    return report, receipts
 
 
-def check_wallet(directory, token, available, escrow):
-    result = execute(directory, token, 'wallet', {})
-    if (result['available_g'], result['escrow_g']) != (available, escrow):
-        raise RuntimeError('wallet mismatch after timeouts and replays')
-
-
-def audit(directory, publisher, worker, tasks, new_posts, history, active, pending, *, peers, load_pair):
+def audit(directory, publisher, worker, tasks, receipts, history, active, pending, *, peers, load_pair, writer_token):
     peer_tasks = sum(map(len, peers.values()))
     with connect(directory, readonly=True) as db:
         check_database(db)
@@ -638,18 +660,34 @@ def audit(directory, publisher, worker, tasks, new_posts, history, active, pendi
                                    AND f.source='deposit:' || a.id AND f.destination='reward:' || t.id''')
         if sorted(r[0] for r in reopened) != sorted(tasks):
             raise RuntimeError('expected one timeout and forfeit per timed attempt')
+        # All other tasks have been taken. Match each untaken task to its HTTP receipt and funding.
+        posts = db.execute('''SELECT e.request_key,t.id,e.id FROM tasks t
+                              JOIN events e ON e.object_id=t.id AND e.action='post' AND e.actor=t.publisher
+                              JOIN transfers f ON f.event_id=e.id AND f.kind='fund' AND f.reference=t.id
+                              WHERE t.state='open' AND t.version=1 AND f.amount_g=?
+                                AND f.source='wallet:' || t.publisher AND f.destination='reward:' || t.id''',
+                           (POST['reward_g'],))
+        if sorted(map(tuple, posts)) != sorted((k, r['task_id'], r['event_id']) for k, r in receipts.items()):
+            raise RuntimeError('expected one funded commission per post receipt')
+
+    def check(token, available, escrow):
+        extra = len(receipts) * POST['reward_g'] if token == writer_token else 0
+        result = execute(directory, token, 'wallet', {})
+        if (result['available_g'], result['escrow_g']) != (available - extra, escrow + extra):
+            raise RuntimeError('wallet mismatch after timeouts and replays')
+
     paid, funded, locked = expected_funds(history, active, pending)
     if peers:
-        check_wallet(directory, publisher, GRANT - paid - funded, funded)
-        check_wallet(directory, worker, GRANT + paid - locked, locked)
+        check(publisher, GRANT - paid - funded, funded)
+        check(worker, GRANT + paid - locked, locked)
         for token, records in peers.items():
             deposit = POST['deposit_g'] * len(records)
-            check_wallet(directory, token, GRANT - deposit, deposit)
+            check(token, GRANT - deposit, deposit)
         paid = locked = 0
         funded = POST['reward_g'] * peer_tasks
-    funded += POST['reward_g'] * (TIMERS + new_posts)
-    check_wallet(directory, load_pair[0], GRANT - paid - funded, funded + TIMERS)
-    check_wallet(directory, load_pair[1], GRANT + paid - TIMERS - locked, locked)
+    funded += POST['reward_g'] * TIMERS
+    check(load_pair[0], GRANT - paid - funded, funded + TIMERS)
+    check(load_pair[1], GRANT + paid - TIMERS - locked, locked)
 
 
 def main():
@@ -661,6 +699,8 @@ def main():
     parser.add_argument('--reopen', type=int, help='add twice-reopened commissions and check worker history (0..10000)')
     parser.add_argument('--peers', choices=('idle', 'reading', *LOBBY_MODES),
                         help='measure worker paging or lobby visits alongside short or historical reads')
+    parser.add_argument('--writer', choices=('timer', 'publisher', 'worker'),
+                        help='post and replay as the timer publisher (default) or a historical member; requires --peers')
     parser.add_argument('--lobby-load', choices=('serial', 'parallel', 'snapshot'),
                         help='compare serial or parallel reads with one snapshot (default); lobby modes only')
     parser.add_argument('--read-slots', type=int, choices=range(1, READERS + 1), default=READ_SLOTS,
@@ -668,6 +708,11 @@ def main():
     args = parser.parse_args()
     if args.lobby_load and args.peers not in LOBBY_MODES:
         parser.error('--lobby-load requires --peers ' + ', '.join(LOBBY_MODES))
+    if args.writer and not args.peers:
+        parser.error('--writer requires --peers')
+    if (args.peers == 'lobby-all' and args.writer in ('publisher', 'worker') and
+            args.lobby_load in ('serial', 'parallel')):
+        parser.error('a writer visiting the lobby requires --lobby-load snapshot')
     sizes = dict(history=args.history, active=args.active, pending=args.pending)
     for name, value in sizes.items():
         if not 0 <= value <= 10_000:
@@ -687,17 +732,23 @@ def main():
         peers, readers = {}, []
         load_pair = publisher, worker
         if args.peers:
-            writer, taker, peers = seed_peers(directory, publisher)
-            load_pair = writer, taker
+            timer_publisher, timer_worker, peers = seed_peers(directory, publisher)
+            load_pair = timer_publisher, timer_worker
             readers = peer_readers(args.peers, peers, publisher, worker, records, closed, **sizes)
             report['peers'] = args.peers
             report['idle_scan_ms'] = measure(expire_due, directory, check=lambda n: n == 0)
+        report['writer'] = args.writer or ('timer' if peers else 'publisher')
+        writer_token = {'timer': load_pair[0], 'publisher': publisher, 'worker': worker}[report['writer']]
+        initial_head = sum(sizes.values()) + sum(map(len, peers.values())) + TIMERS
         tasks, deadline = seed_timers(directory, *load_pair)
         report['read_slots'] = args.read_slots
         app = DrillServer(directory, deadline)
         app.readers = TimedSlots(args.read_slots)
-        report.update(asyncio.run(load(app, load_pair[0], tasks[0], readers, args.lobby_load or 'snapshot')))
-        audit(directory, publisher, worker, tasks, report['new_posts'], **sizes, peers=peers, load_pair=load_pair)
+        metrics, receipts = asyncio.run(load(app, load_pair[0], tasks[0], readers, args.lobby_load or 'snapshot',
+                                             writer_token=writer_token, initial_head=initial_head))
+        report.update(metrics)
+        audit(directory, publisher, worker, tasks, receipts, **sizes, peers=peers,
+              load_pair=load_pair, writer_token=writer_token)
         report['peak_rss_kib'] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         print(json.dumps(report, indent=2))
 
