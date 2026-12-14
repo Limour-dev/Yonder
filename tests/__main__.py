@@ -39,7 +39,7 @@ IMPACT = {
     'tests/client.py': CLIENTS,
     'tests/contracts.py': CONTRACTS,
     'tests/guild.py': CONTRACTS | {'tests.test_server', 'tests.test_service', 'tests.test_names.Names',
-                                   'tests.test_rotate.Rotation'},
+                                   'tests.test_rotate.Rotation', 'tests.test_capacity.WriteTiming'},
 }
 
 

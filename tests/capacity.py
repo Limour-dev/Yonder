@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 from collections import Counter, defaultdict, deque
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
@@ -14,6 +15,7 @@ import secrets
 from statistics import median
 import tempfile
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from yonder import attempts, names, service, store
@@ -315,6 +317,47 @@ def seed_timers(directory, publisher, worker):
     return tasks, datetime.fromisoformat(receipt['deadline_at']).timestamp()
 
 
+# Per to_thread context: reads and scans still use the original connection.
+current_post = ContextVar('current_post', default=None)
+WRITE_PHASES = {'post': ('connect', 'process', 'commit', 'close'),
+                'replay': ('connect', 'process', 'close')}
+
+
+def post_connect(directory):
+    samples = current_post.get()
+    if samples is None:
+        return connect(directory)
+    return timed_connection(directory, samples)
+
+
+@contextmanager
+def timed_connection(directory, samples):
+    start = time.monotonic()
+    with connect(directory) as db:
+        samples['connect'].append(time.monotonic() - start)
+        # Replays return without committing. Leave cleanup (including rollback)
+        # to the real connection manager on both normal and exceptional exits.
+        yield SimpleNamespace(execute=db.execute, commit=timed(db.commit, samples['commit']))
+        closing = time.monotonic()
+    samples['close'].append(time.monotonic() - closing)
+
+
+def write_durations(kind, elapsed, measurements):
+    expected = int(kind == 'post')
+    if len(measurements['balance']) != expected or len(measurements['commit']) != expected:
+        raise RuntimeError('expected one balance check and commit per new post and neither on replay')
+    if len(measurements['connect']) != 1 or len(measurements['close']) != 1:
+        raise RuntimeError('expected one connection per write request')
+    # Everything else inside execute(), including validation before opening the DB.
+    process = elapsed - sum(measurements['connect'] + measurements['commit'] + measurements['close'])
+    if process < sum(measurements['balance']):
+        raise RuntimeError('write timings exceed transaction duration')
+    parts = {'connect': measurements['connect'][0], 'process': process, 'close': measurements['close'][0]}
+    if expected:
+        parts['commit'] = measurements['commit'][0]
+    return parts
+
+
 @dataclass(frozen=True)
 class ScanWait:
     waiting: float
@@ -336,15 +379,16 @@ class ScanWait:
             if not start <= self.waiting <= cursor:
                 raise RuntimeError('missing active writer at scan request')
             ahead = ahead[1:]
-        times = {'in_flight_ms': cursor - self.waiting, 'handoff_ms': 0,
-                 'post_hold_ms': 0, 'replay_hold_ms': 0, 'post_tx_ms': 0, 'replay_tx_ms': 0}
+        times = {f'{kind}_{name}_ms': 0 for kind, phases in WRITE_PHASES.items()
+                 for name in ('hold', 'tx', *phases)}
+        times.update(in_flight_ms=cursor - self.waiting, handoff_ms=0)
         order = []
-        for kind, start, end, tx in ahead:
+        for kind, start, end, durations in ahead:
             if start < cursor:
                 raise RuntimeError('overlapping write holds')
             times['handoff_ms'] += start - cursor
-            times[kind + '_hold_ms'] += end - start
-            times[kind + '_tx_ms'] += tx
+            for name, seconds in durations.items():
+                times[f'{kind}_{name}_ms'] += seconds
             order.append(kind)
             cursor = end
         if cursor > self.acquired:
@@ -497,24 +541,23 @@ def write_report(lock, stages, receipts, writes):
     seen = set()
     samples = defaultdict(list)
     holds = []
-    for (key, started, finished, balances), (acquired, released) in zip(stages, lock.holds, strict=True):
+    for (key, started, finished, measurements), (acquired, released) in zip(stages, lock.holds, strict=True):
         if not acquired <= started <= finished <= released:
             raise RuntimeError('write transaction outside lock interval')
-        replay = key in seen
-        if len(balances) != (0 if replay else 1):
-            raise RuntimeError('expected one balance check per new post and none on replay')
+        kind = 'replay' if key in seen else 'post'
         seen.add(key)
-        kind = 'replay' if replay else 'post'
-        elapsed = finished - started
-        holds.append((kind, acquired, released, elapsed))
-        samples[kind + '_tx_ms'].append(elapsed)
-        samples[kind + '_hold_ms'].append(released - acquired)
-        samples['post_balance_ms'].extend(balances)
+        durations = write_durations(kind, finished - started, measurements)
+        durations.update(tx=finished - started, hold=released - acquired)
+        holds.append((kind, acquired, released, durations))
+        for name, seconds in durations.items():
+            samples[f'{kind}_{name}_ms'].append(seconds)
+        samples['post_balance_ms'].extend(measurements['balance'])
     if seen != receipts.keys() or not samples['replay_tx_ms'] or len(stages) != len(writes):
         raise RuntimeError('missing transactions or replay samples')
     if len({r['task_id'] for r in receipts.values()}) != len(receipts):
         raise RuntimeError('different keys produced the same task')
-    return {metric: summary(values, 3) for metric, values in samples.items()}, holds
+    return {metric: summary(values, 3) | {'total': round(sum(values) * 1000, 3)}
+            for metric, values in samples.items()}, holds
 
 
 async def load(app, publisher, task, readers, lobby_load, *, writer_token, initial_head):
@@ -526,7 +569,6 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_token, initi
     current_visit = ContextVar('current_visit', default=None)
     keys = count()
     write_stages = []
-    current_post = ContextVar('current_post', default=None)
 
     def component(fn, metric, scope=current_visit):
         def call(*args):
@@ -544,8 +586,8 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_token, initi
         # Each to_thread call runs in its own context, even when threads are reused.
         visitor = visitors.get(token) if action != 'post' else None
         if action == 'post':
-            balances = []
-            current_post.set({'balance_ms': balances})
+            measurements = defaultdict(list)
+            current_post.set(measurements)
         elif visitor:
             samples = visits[visitor.role]
             current_visit.set(samples)
@@ -557,7 +599,7 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_token, initi
         if visitor:
             samples[action + '_tx_ms'].append(elapsed)
         if action == 'post':
-            write_stages.append((key, start, finished, balances))
+            write_stages.append((key, start, finished, measurements))
         elif (token, action) != (publisher, 'me'):  # exclude slow clients released after settlement
             read_stages.append((action, TimedSlots.wait.get(), elapsed))
         return result
@@ -634,7 +676,8 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_token, initi
         address = listener.sockets[0].getsockname()
         app.writer = TimedLock()
         with (patch('yonder.server.execute', timed_execute), patch('yonder.server.expire_due', app.timed_scan),
-              patch.object(store, 'balance', component(balance, 'balance_ms', current_post)),
+              patch.object(service, 'connect', post_connect),
+              patch.object(store, 'balance', component(balance, 'balance', current_post)),
               patch.object(service, 'wallet', component(wallet, 'wallet_ms')),
               patch.object(attempts, 'review_counts', component(attempts.review_counts, 'reviews_ms')),
               patch('yonder.server.sleep', app.timed_sleep)):

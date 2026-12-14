@@ -104,8 +104,11 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 - `post_tx_ms`、`replay_tx_ms`、`scan_tx_ms`：分别计首次发单、同键重放、周期扫描在工作线程内的耗时，含开关连接和事务处理，不含协程等锁和线程池排队。不是纯 SQL 耗时。
 - `writer` 是并发发单角色，`new_posts` 是不同幂等键的数量。`post_balance_ms` 是首次发单事务内核对可用余额的耗时；脚本按持锁执行顺序区分首次和重放，检查每个新键只核一次余额、重放不再核余额，结束后将每个键的收据与委托和出资流水逐一核对。
 - `post_hold_ms`、`replay_hold_ms` 是首次发单和同键重放从取得到释放协程写锁的耗时，含线程派发、上述事务和协程恢复，不含等锁或发送响应。不是 SQLite 内部锁的持有时间。
+- 顶层 `post_*_ms`、`replay_*_ms` 除分位数等统计外还列出本轮合计 `total`。用合计核对线程内耗时：`post_tx_ms ≈ post_connect_ms + post_process_ms + post_commit_ms + post_close_ms`。重放对应 `replay_` 前缀，命中原收据后没有显式提交，故没有 `replay_commit_ms`。不能把各段的中位数或 p95 相加。
+- `connect` 从进入连接管理器到取得可用连接，含路径处理、SQLite 设置、库版本和创世记录检查。`commit` 只计显式调用 `db.commit()` 的时间。`close` 计退出连接管理器，重放时含未提交事务的清理。`process` 是线程内扣除这几段的剩余时间，含入参校验、开启事务、鉴权、查收据和必要的业务处理；首次发单的 `post_balance_ms` 已包含在其中。各段都可能包含线程暂停时间。
 - `expiry_batches` 按周期扫描顺序记录批次。`count` 是本批结算数。以共同截止点为零点，`scheduled_lag_ms` 是计划唤醒时刻，`lag_ms` 是提交后扫描协程返回的时刻。首批计划时间包含造限时单、启动和首次等待的影响，后续满批按上一批结束后让出事件循环的时间排期。不要把各批 `lag_ms` 相加。
 - 从计划唤醒到返回，依次是 `wake_ms`（到开始申请写锁）、`wait_ms`（等锁）、`dispatch_ms`（拿锁到工作线程开始，含线程池排队与调度）、`tx_ms`（线程内执行）和 `resume_ms`（到协程恢复并释放写锁）。五项之和约等于同批 `lag_ms - scheduled_lag_ms`。演练开始时将 UTC 截止点映射到单调时钟，各段按单调时钟计时；不改变结算取时。每轮请求数随结算速度变化，不能当作定时吞吐量测试。
 - 每批的 `queue` 只解释本批 `wait_ms`。申请写锁时已有请求持锁，`in_flight` 就是 `post` 或 `replay`，`in_flight_ms` 只计等它释放的剩余时间；无人持锁则分别为 `null` 和 0。`order` 按实际取得写锁的顺序列出排在扫描前的其他请求，`posts`、`replays` 是其中首次发单和重放的数量，不含在途那一笔，也不含排在扫描之后的请求。
 - `queue` 内的 `post_hold_ms`、`replay_hold_ms` 是 `order` 中两类请求分别持锁的总时间，其中工作线程执行的部分分别为 `post_tx_ms`、`replay_tx_ms`。`handoff_ms` 是等锁期间无人持锁的间隙合计，包括最后一次释放到扫描拿锁，含锁操作和协程调度开销。核对时 `wait_ms ≈ in_flight_ms + post_hold_ms + replay_hold_ms + handoff_ms`，不要再加两项事务耗时。
+- `queue` 也按上述 `connect`、`process`、`commit`、`close` 拆分两类事务耗时。同名字段在这里直接给出本批 `order` 内的毫秒合计，没有该类请求时为 0。不要用顶层整轮统计替代本批数值。
 - `peak_rss_kib`：整个进程（含造数、客户端、服务端和核账）的峰值常驻内存，不是容器内存总量。
