@@ -123,8 +123,8 @@ class Operations(GuildTest):
         self.reject('forbidden', self.a, 'accept', ref)
         self.assertNotIn('submission', self.call(self.a, 'show', {'task_id': task}))
         self.assertEqual(len(self.call(self.a, 'history', {'before': 0})['items']), 1)
-        with connect(self.path) as db:
-            db.execute('UPDATE credentials SET revoked_at=? WHERE digest=?', (NOW, digest(self.c)))
+        credential = self.call(self.c, 'me')['credential_id']
+        self.call(self.c, 'rotate', dict(credential_id=credential, replacement_hash=digest(token())))
         self.reject('unauthorized', self.c, 'submit', deliver)  # even receipt replay
         self.assert_ledger(3000)
 

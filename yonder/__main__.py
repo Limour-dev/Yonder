@@ -5,6 +5,7 @@ from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from urllib.parse import urlsplit
 
@@ -39,6 +40,8 @@ def arguments():
     invite = commands.add_parser('invite', help='issue an invitation (bootstrap member only)')
     invite.add_argument('file', type=Path, help='new private file; same file retries')
     commands.add_parser('me', help='show my membership')
+    rotate = commands.add_parser('rotate', help='replace my member.key and revoke all copies of the old key')
+    rotate.add_argument('--credential-id', required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
     for action, help_text in [('history', 'my transfers'), ('list', 'guild tasks'),
                               ('failures', 'failure notes visible to me for one task')]:
@@ -129,6 +132,47 @@ def encrypted_request(url, node_key, token, action, data, key):
     return rpc.unpack(reply_key, challenge, exchange('/rpc', frame, rpc.MAX_REPLY))
 
 
+def sync_directory(home):
+    # Persist the candidate's directory entry as well as the secret_file contents.
+    if os.name == 'posix':
+        fd = os.open(home, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def rotate(home, token, credential, send):
+    if not re.fullmatch('[0-9a-f]{32}', credential):
+        return 400, {'error': 'invalid_text', 'hint': 'use the full credential_id from me'}
+    pending = home / f'member.{credential}.next'
+    status, identity = send(token, 'me', {}, '')
+    if status == 200 and identity.get('credential_id') == credential:
+        # Persist the candidate before revocation. Retries must use the same file.
+        candidate = secret_file(pending, 'member', create=True)
+        sync_directory(home)
+        auth = token
+    elif status == 401 and pending.exists():
+        # Commit succeeded but the reply or the local rename may have failed.
+        candidate = auth = secret_file(pending, 'member')
+    elif status == 200:
+        # Already installed: request only the receipt matching our current key.
+        candidate = auth = token
+    else:
+        return status, identity
+
+    data = {'credential_id': credential, 'replacement_hash': digest(candidate)}
+    status, result = send(auth, 'rotate', data, credential)
+    if status == 200 and candidate != token:
+        current = home / 'member.key'
+        if (result.get('revoked_credential_id') != credential or secret_file(current, 'member') != token
+                or secret_file(pending, 'member') != candidate):
+            raise ValueError('rotation files or receipt changed')
+        pending.replace(current)
+        sync_directory(home)
+    return status, result
+
+
 def run(data):
     home = data.pop('home').expanduser()
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
@@ -142,24 +186,30 @@ def run(data):
     node_key = home / 'node.pub'
     if (url is not None) != (node_key.exists() or node_key.is_symlink()):
         return 400, {'error': 'rpc_config', 'hint': 'use --url and a verified HOME/node.pub together'}
-    if action in WRITES - {'join', 'invite'} and not REQUEST_KEY.fullmatch(key):
+
+    def send(token, action, data, key):
+        if url is None:
+            return request(port, token, action, data, key)
+        try:
+            return encrypted_request(url, node_key, token, action, data, key)
+        except ImportError:
+            return 400, {'error': 'crypto_unavailable', 'hint': 'install requirements-e2ee.txt'}
+
+    if action in WRITES - {'join', 'invite', 'rotate'} and not REQUEST_KEY.fullmatch(key):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}
     if action == 'join':
         data['invite'] = secret_file(data.pop('file'), 'invite')
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
         key = 'join'
     token = secret_file(home / 'member.key', 'member', create=action == 'join')
+    if action == 'rotate':
+        return rotate(home, token, data['credential_id'], send)
     if action == 'invite':
         code = secret_file(data.pop('file'), 'invite', create=True)
         key = data['invite_hash'] = digest(code)
     if action in ('submit', 'abandon', 'dispute'):
         data['body'] = sys.stdin.buffer.read(32769).decode()
-    if url is not None:
-        try:
-            return encrypted_request(url, node_key, token, action, data, key)
-        except ImportError:
-            return 400, {'error': 'crypto_unavailable', 'hint': 'install requirements-e2ee.txt'}
-    return request(port, token, action, data, key)
+    return send(token, action, data, key)
 
 
 def main():

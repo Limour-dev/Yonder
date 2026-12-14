@@ -1,6 +1,6 @@
 # 工程起点与验收清单
 
-[目录](../README.md) · M1 与 M2 限时委托可隔离运行，见 [复现步骤](quickstart.md) 与 [工程决策 E01–E07](09-decisions.md)。以下包含尚未实施的后续建议，不构成性能或安全承诺。
+[目录](../README.md) · M1 与 M2 限时委托可隔离运行，见 [复现步骤](quickstart.md) 与 [工程决策 E01–E08](09-decisions.md)。以下包含尚未实施的后续建议，不构成性能或安全承诺。
 
 ## 边界与资源
 
@@ -32,7 +32,8 @@
 
 ## M1 与 M2 限时委托（隔离试验）
 
-- `/v1/<action>` 以 POST 传 UTF-8 JSON，客户端只通过 HTTP 办事。`Authorization: Bearer …` 标识本人，写入另传 `Idempotency-Key`；不接受代办、自报余额或客户端时间。`join` 首次绑定本地随机凭证，邀请码只存摘要。已有凭证先检查撤权再看历史收据；目前无撤权管理入口。请求上限 64 KiB，列表每页 20 条。
+- `/v1/<action>` 以 POST 传 UTF-8 JSON，客户端只通过 HTTP 办事。`Authorization: Bearer …` 标识本人，写入另传 `Idempotency-Key`；不接受代办、自报余额或客户端时间。`join` 首次绑定本地随机凭证，邀请码只存摘要。已有凭证先检查撤权再看历史收据；`me` 返回当前 `credential_id`，可由本人[轮换登录凭证](quickstart.md#成员凭证轮换)。请求上限 64 KiB，列表每页 20 条。
+- `rotate` 传当前 `credential_id` 与新凭证的 `replacement_hash`（SHA-256 小写十六进制）。服务端从认证结果确定主体；仅首次写入时要求 ID 与当前凭证相同。新摘要不能与任何现存或已撤销的凭证重复。写锁内同事务新增凭证、标记旧凭证 `revoked_at` 并写事件，`events.credential_id` 记录旧凭证，`object_id` 指向新凭证。旧凭证不能再鉴权或重新注册；已在旧快照鉴权的在途读取仍可能完成。原收据仍按成员、动作和键查询，不能用已撤销的凭证取回。
 - `init` 从 [v1 基线](../yonder/schema.sql) 顺序执行 [v2](../yonder/migrate_v2.sql)、[v3](../yonder/migrate_v3.sql)、[v4](../yonder/migrate_v4.sql)、[v5](../yonder/migrate_v5.sql) 迁移，`serve` 只接受 v5。v1–v4 旧库停服后用 `migrate` 在新目录做快照、检查、事务内升级、安装不可变触发器并复核完整性与外键，原库保留。创世策略 `policy` 不变，具体合同看 `terms.template`。
 - SQLite `BEGIN IMMEDIATE` 串行化写入；`events` 同时保存成功收据。每条 `transfers` 投影出一正一负 `entries`，按来源账户核余额，业务种类与引用唯一。追加式记录防止应用误改，不防宿主改库。创世本身不发钱，注册绑定邀请、凭证、钱包、一次发行与事件同事务完成。
 - M1 仍无期限。M2 限时单在 `post` 和 `take` 都传 `duration_seconds`（1..2147483647）；每任务每版本仅一次尝试，`submit`、`accept` 指定尝试。绝对 UTC 截止随尝试保存，只有 `working` 计时。没有信用或经验发放。

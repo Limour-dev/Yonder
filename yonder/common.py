@@ -11,7 +11,7 @@ PORT = 8787
 MAX_BODY = 65536
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle'}
 TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTIONS
-WRITES = {'join', 'invite', 'post'} | TRANSITIONS
+WRITES = {'join', 'invite', 'rotate', 'post'} | TRANSITIONS
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 
 

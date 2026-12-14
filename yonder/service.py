@@ -10,6 +10,7 @@ from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
 FIELDS = {
     'join': {'invite': 71, 'name': 64}, 'invite': {'invite_hash': 64},
+    'rotate': {'credential_id': 32, 'replacement_hash': 64},
     'me': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
     'show': {'task_id': 32}, 'take': {'task_id': 32, 'version': int},
@@ -103,6 +104,21 @@ def register(db, token_hash, data, now):
     return actor, credential
 
 
+def rotate_credential(db, actor, credential, data, now):
+    if data['credential_id'] != credential:
+        raise Problem(*FORBIDDEN)
+    replacement = uid()
+    # Keep old digests reserved, including against a fresh join.
+    inserted = db.execute('''INSERT INTO credentials VALUES (?,?,?,NULL)
+                             ON CONFLICT(digest) DO NOTHING''',
+                          (replacement, actor, data['replacement_hash']))
+    if not inserted.rowcount:
+        raise Problem('credential_used', 'replacement must be a fresh member key', 409)
+    db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, credential))
+    return replacement, {'member_id': actor, 'revoked_credential_id': credential,
+                         'credential_id': replacement}
+
+
 def execute(directory, token, action, data, key='', *, clock=utc_now):
     validate(action, data, key)
     if not valid_secret(token, 'member'):
@@ -124,6 +140,8 @@ def execute(directory, token, action, data, key='', *, clock=utc_now):
         guild = dict(db.execute('SELECT * FROM genesis').fetchone())
         origin = {name: guild[name] for name in ('node_id', 'guild_id', 'currency', 'policy')}
         if not writing:
+            if action == 'me':
+                origin['credential_id'] = credential
             return origin | query(db, actor, action, data)
 
         request_hash = digest(encode(data).decode())
@@ -146,6 +164,8 @@ def execute(directory, token, action, data, key='', *, clock=utc_now):
                 db.commit()
                 raise Problem(*EXPIRED)
             obj, changes = advance(db, row, actor, action, data, event, now)
+        elif action == 'rotate':
+            obj, changes = rotate_credential(db, actor, credential, data, now)
         else:
             obj, changes = mutate(db, actor, action, data, guild, event, now)
         result = origin | changes | {'event_id': event, 'at': now}

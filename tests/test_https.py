@@ -52,7 +52,9 @@ class Relay(BaseHTTPRequestHandler):
         length = len(reply)
         if self.path == '/rpc' and status == 200:
             # The upstream has finished the transaction before we disturb the response.
-            if self.server.fault == 'drop':
+            if self.server.fault == 'drop_second':
+                self.server.fault = 'drop'
+            elif self.server.fault == 'drop':
                 return
             if self.server.fault == 'short':
                 length += 1
@@ -126,6 +128,32 @@ class EncryptedHTTPS(ClientCase):
         self.assertEqual([t['task_id'] for t in self.remote('list')['items']], [receipt['task_id']])
         paths = [path for path, _ in self.relay.requests]
         self.assertEqual(paths, ['/rpc/challenge', '/rpc'] * (len(paths) // 2))
+
+    def test_lost_member_rotation_reply(self):
+        self.remote('join', 'A', self.guild / 'root.invite')
+        me = self.remote('me')
+        old = me['credential_id']
+        args = ('rotate', '--credential-id', old)
+        current = self.pin.parent / 'member.key'
+        pending = self.pin.parent / f'member.{old}.next'
+        original = current.read_bytes()
+        self.relay.fault = 'drop_second'  # allow preflight me, discard the committed rotation
+        self.remote(*args, error='client_error')
+        self.relay.fault = None
+        self.assertEqual(current.read_bytes(), original)
+        candidate = pending.read_bytes()
+        self.assertNotEqual(candidate, original)
+        self.remote('me', error='unauthorized')
+        self.stop()
+        self.start(self.guild, '--rpc-home', self.node)
+        receipt = self.remote(*args)
+        self.assertEqual(current.read_bytes(), candidate)
+        self.assertFalse(pending.exists())
+        self.assertEqual(self.remote(*args), receipt)
+        self.assertEqual(self.remote('me'), me | {'credential_id': receipt['credential_id']})
+        for _, frame in self.relay.requests:
+            self.assertNotIn(candidate.strip(), frame)
+            self.assertNotIn(original.strip(), frame)
 
     def test_declared_reply_length_must_match(self):
         self.remote('join', 'A', self.guild / 'root.invite')
