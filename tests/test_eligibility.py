@@ -2,7 +2,7 @@ from tests.test_extend import at
 from tests.test_service import GuildTest, POST, token
 from tests.test_timed import DURATION
 from yonder.service import expire_due
-from yonder.store import backup
+from yonder.store import backup, connect
 
 
 class Eligibility(GuildTest):
@@ -91,6 +91,107 @@ class Eligibility(GuildTest):
         self.assertTrue(self.call(self.c, 'show', task)['eligible_to_take'])
         self.assertEqual(self.call(d, 'wallet')['available_g'], 1000)
         self.assert_ledger(4000)
+
+    def test_decline_requires_live_priority_and_current_target(self):
+        for key, restrictions in [('plain', {}), ('permanent', self.target),
+                                  ('except', {'excluded_member_ids': [self.c_id]})]:
+            post = self.call(self.a, 'post', POST | restrictions | {'reward_g': 10}, key)
+            task = {'task_id': post['task_id']}
+            self.assertFalse(self.call(self.b, 'show', task)['can_decline_priority'])
+            self.reject('forbidden', self.b, 'decline-priority', task | {'version': 1})
+            if key == 'permanent':
+                self.reject('forbidden', self.c, 'take', task | {'version': 1})
+        post = self.call(self.a, 'post', POST | self.target | {'priority_seconds': 60})
+        task = {'task_id': post['task_id']}
+        request = task | {'version': 1}
+        for actor in (self.a, self.c):
+            self.assertFalse(self.call(actor, 'show', task)['can_decline_priority'])
+            self.reject('forbidden', actor, 'decline-priority', request)
+        self.reject('invalid_fields', self.c, 'decline-priority', request | self.target)
+        self.reject('invalid_key', self.b, 'decline-priority', request, '')
+        self.reject('state_changed', self.b, 'decline-priority', task | {'version': 2})
+        self.now = at(60, -1)
+        self.assertTrue(self.call(self.b, 'show', task)['can_decline_priority'])
+        self.reject('forbidden', self.c, 'take', request)
+        self.now = at(60)
+        self.assertFalse(self.call(self.b, 'show', task)['can_decline_priority'])
+        self.reject('state_changed', self.b, 'decline-priority', request)
+        self.call(self.c, 'take', request)
+        self.assert_ledger(3000)
+
+    def test_decline_and_take_same_version_have_one_winner(self):
+        post = self.call(self.a, 'post', POST | self.target | {'priority_seconds': 600})
+        task = {'task_id': post['task_id']}
+        request = task | {'version': 1}
+        decline, take = self.race((self.b, 'decline-priority', request), (self.b, 'take', request))
+        self.assertEqual([decline, take].count('state_changed'), 1)
+        row = self.call(self.c, 'show', task)
+        if take == 'state_changed':
+            self.assertEqual((row['state'], row['version'], row['eligible_to_take']), ('open', 2, True))
+            self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
+        else:
+            self.assertEqual((row['state'], row['version'], row['worker']), ('working', 1, self.b_id))
+            self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
+        self.assert_ledger(3000)
+
+    def test_decline_survives_reopens_and_snapshot_without_changing_exclusions(self):
+        d = token()
+        d_id = self.call(d, 'join', self.invitation())['member_id']
+        options = DURATION | {'allow_abandon': True}
+        data = POST | options | self.target | {'priority_seconds': 600, 'excluded_member_ids': [d_id]}
+        task = {'task_id': self.call(self.a, 'post', data)['task_id']}
+        first = task | {'version': 1}
+        self.now = at(1)
+        decline = (self.b, 'decline-priority', first)
+        receipt, retry = self.race(decline, decline)
+        self.assertEqual(receipt, retry)
+        self.assertEqual((receipt['version'], receipt['priority_declined_at']), (2, at(1)))
+        second = task | {'version': 2}
+        self.reject('idempotency_conflict', self.b, 'decline-priority', second)
+        self.reject('state_changed', self.b, 'decline-priority', second, 'again')
+        self.reject('state_changed', self.b, 'take', first | options)
+        with connect(self.path) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM attempts').fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT count(*) FROM transfers WHERE kind!='grant'").fetchone()[0], 1)
+        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
+        self.reject('forbidden', d, 'take', second | options)
+        self.reject('forbidden', self.a, 'take', second | options)
+        claim = self.call(self.c, 'take', second | options)
+        self.now = at(31)
+        self.call(self.c, 'abandon', {'attempt_id': claim['attempt_id'], 'body': 'private'})
+        self.call(self.b, 'take', task | options | {'version': 3})
+        self.now = at(91)
+        self.assertEqual(expire_due(self.path, clock=lambda: self.now), 1)
+        snapshot = self.path.parent / 'snapshot'
+        backup(self.path, snapshot)
+        self.path = snapshot
+        self.assertEqual(self.call(*decline), receipt)
+        self.assertFalse(self.call(self.b, 'show', task)['can_decline_priority'])
+        row = self.call(self.c, 'show', task)
+        self.assertEqual((row['version'], row['reward_g'], row['eligible_to_take']), (4, 650, True))
+        self.assertEqual(row['terms']['priority_until'], at(600))
+        self.assertEqual(row['terms']['priority_declined_at'], at(1))
+        self.assertNotIn(self.b_id, str(row))
+        self.assertNotIn(d_id, str(row))
+        self.assertFalse(self.call(d, 'list', {'before': 0})['items'][0]['eligible_to_take'])
+        self.reject('forbidden', d, 'take', task | options | {'version': 4})
+        self.assert_ledger(4000)
+
+    def test_stale_decline_cannot_open_a_reopened_job(self):
+        post = self.call(self.a, 'post', POST | DURATION | self.target | {'priority_seconds': 600})
+        task = {'task_id': post['task_id']}
+        first = task | {'version': 1}
+        self.call(self.b, 'take', first | DURATION)
+        self.reject('state_changed', self.b, 'decline-priority', first)
+        self.now = at(60)
+        self.assertEqual(expire_due(self.path, clock=lambda: self.now), 1)
+        self.reject('state_changed', self.b, 'decline-priority', first)
+        self.reject('forbidden', self.c, 'take', task | DURATION | {'version': 2})
+        self.call(self.b, 'decline-priority', task | {'version': 2})
+        claim = self.call(self.c, 'take', task | DURATION | {'version': 3})
+        self.assertEqual(claim['reward_g'], 600)
+        self.assert_ledger(3000)
 
     def test_priority_expiry_does_not_displace_current_worker_or_unlock_deposit(self):
         post = self.call(self.a, 'post', POST | self.target | {'priority_seconds': 10})

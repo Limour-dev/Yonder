@@ -191,6 +191,7 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await click('#enter');
   await click('.card');
   await check(`q('terms').textContent.includes('仅指定成员') && q('terms').textContent.includes('你符合接单资格')`);
+  await check(`q('decline').hidden`);
   await click('#take');
   await check(`!q('submit').hidden`);
   await evaluate(`q('submit').elements.body.value = 'test'`);
@@ -204,6 +205,18 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await click('#board');
   await click('.card');
   await check(`q('take').hidden && q('terms').textContent.includes('你当前不符合接单资格')`);
+  const priority = ['--target-member-id', task.publisher, '--priority-seconds', '600'];
+  const reserved = cli([...post, ...priority, '--key', 'priority']);
+  assert.equal(cli(['show', reserved.task_id], '', 'C').eligible_to_take, false);
+  await click('#board');
+  await click('.card');
+  await check(`!q('take').hidden && !q('decline').hidden`);
+  await click('#decline');
+  await check(`!q('take').hidden && q('decline').hidden && q('terms').textContent.includes('优先期已提前结束')`);
+  const opened = cli(['show', reserved.task_id], '', 'C');
+  assert.equal(opened.version, 2);
+  assert.equal(opened.eligible_to_take, true);
+  assert.ok(opened.terms.priority_declined_at);
   // A prefix isn't proof of authenticity. Route suspected ciphertext to the offline CLI.
   await click('#create');
   await evaluate(`const f = q('post').elements;
@@ -218,9 +231,9 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   cli(['submit', sealed.attempt_id, '--key', 'sealed-submit'], 'yonder:hpke:v1:invalid');
   await click('#reload');
   await check(`q('body').textContent.includes('CLI') && q('accept').hidden`);
-  cli([...post, '--duration-seconds', '60', '--allow-subcontract', '--key', 'post3']);
+  cli([...post, ...priority, '--duration-seconds', '60', '--allow-subcontract', '--key', 'post3']);
   await click('#board');
   await click('.card');
-  await check(`q('take').hidden && q('terms').textContent.includes('CLI')`);
+  await check(`q('take').hidden && q('decline').hidden && q('terms').textContent.includes('CLI')`);
   await check(`q('terms').textContent.includes('自筹分包')`);
 });

@@ -46,7 +46,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 我想做什么 | 操作指南 |
 | --- | --- |
 | 不用网页完成第一单 | [CLI 注册、接单与验收](quickstart/cli.md) |
-| 限制谁能接单 | [指定成员、优先期与排除名单](quickstart/eligibility.md) |
+| 限制谁能接单 | [指定成员、优先期与排除名单](quickstart/eligibility.md) · [放弃优先权](quickstart/eligibility.md#放弃优先权) |
 | 试试限时单 | [超时重开](quickstart/timed.md) · [主动放弃](quickstart/timed.md#主动放弃) · [分段延期](quickstart/timed.md#分段延期) |
 | 对交付有异议，想协商退款 | [异议与和解](quickstart/dispute.md) |
 | 把部分工作交给第三位成员 | [自筹分包](quickstart/subcontract.md) |

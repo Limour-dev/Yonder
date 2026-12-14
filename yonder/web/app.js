@@ -201,14 +201,19 @@ function text(tag, value, className = '') {
   return node;
 }
 
+function accessLabel(mode, declinedAt) {
+  return declinedAt ? '优先期已提前结束' : access[mode];
+}
+
 function card(item) {
   const node = document.createElement('button');
   node.className = 'panel card';
   const title = text('strong', item.title);
   title.dir = 'auto';
+  const label = accessLabel(item.eligible, item.priority_declined_at);
   node.append(text('span', states[item.state], 'badge'), title,
     text('small', `${item.duration_seconds ? `限时 ${item.duration_seconds} 秒` : '无期限'} · 押 ${money(item.deposit_g)}` +
-      (access[item.eligible] ? ` · ${access[item.eligible]}` : '')),
+      (label ? ` · ${label}` : '')),
     text('b', money(item.reward_g)));
   node.onclick = () => run(() => show(item.task_id));
   return node;
@@ -289,10 +294,11 @@ async function show(task_id) {
     `时限 ${row.terms.duration_seconds} 秒` + (row.deadline_at ? ` · 执行截止 ${row.deadline_at}` : '') +
     (row.total_deposit_g ? ` · 累计押金 ${money(row.total_deposit_g)}` : '') +
     (row.terms.subcontract ? ' · 允许接单者自筹分包' : '');
-  const {eligible, priority_until, has_exclusions, member_filter} = row.terms;
-  if (access[eligible]) {
-    $('terms').textContent += ` · 仅本单：${access[eligible]}` +
-      (priority_until ? `（优先截止 ${priority_until}）` : '') +
+  const {eligible, priority_until, priority_declined_at, has_exclusions, member_filter} = row.terms;
+  const label = accessLabel(eligible, priority_declined_at);
+  if (label) {
+    $('terms').textContent += ` · 仅本单：${label}` +
+      (priority_declined_at ? `（${priority_declined_at}）` : priority_until ? `（优先截止 ${priority_until}）` : '') +
       (has_exclusions && eligible !== 'open_except' ? ' · 另有排除名单' : '');
     if (member_filter) {
       if (member_filter.target_member_id) $('terms').textContent += ` · 指定 ${member_filter.target_member_id}`;
@@ -302,6 +308,7 @@ async function show(task_id) {
     }
   }
   $('take').hidden = !(basic && row.eligible_to_take);
+  $('decline').hidden = !(basic && row.can_decline_priority);
   $('submit').hidden = !(basic && row.state === 'working' && member === row.worker);
   $('accept').hidden = !(basic && !sealed && row.state === 'submitted' && member === row.publisher && row.submission);
   await wallet();
@@ -311,7 +318,7 @@ function commit(action, data, prompt) {
   if (!confirm(prompt)) return;
   run(() => write(action, data, async receipt => {
     if (action === 'post' || action === 'submit') $(action).reset();
-    $('take').hidden = $('submit').hidden = $('accept').hidden = true;
+    $('take').hidden = $('decline').hidden = $('submit').hidden = $('accept').hidden = true;
     await show(receipt.task_id);
     return `操作成功 · 收据 ${receipt.event_id}`;
   }));
@@ -328,7 +335,7 @@ $('post').onsubmit = event => {
   else delete data.priority_seconds;
   if (data.target_member_id) {
     limits += `\n指定 ${data.target_member_id}` + (data.priority_seconds ?
-      `，发布 ${data.priority_seconds} 秒后其他未排除成员也可接单。` : '，仅此人可接单，可能永久锁款。');
+      `，发布 ${data.priority_seconds} 秒后或此人提前放弃优先权后，其他未排除成员也可接单。` : '，仅此人可接单，可能永久锁款。');
   }
   if (data.excluded_member_ids.trim()) {
     data.excluded_member_ids = data.excluded_member_ids.trim().split(/\s+/);
@@ -339,6 +346,8 @@ $('post').onsubmit = event => {
 };
 $('take').onclick = () => commit('take', {task_id: task.task_id, version: task.version},
   `确认按 v${task.version} 接单并锁定 ${money(task.deposit_g)}？不能主动放弃。`);
+$('decline').onclick = () => commit('decline-priority', {task_id: task.task_id, version: task.version},
+  `确认放弃 v${task.version} 的优先权？其他未被排除的成员将立即可以接单。此操作不可撤销，不扣押金，你仍可接单。`);
 $('submit').onsubmit = event => {
   event.preventDefault();
   commit('submit', {attempt_id: task.attempt_id, body: event.target.elements.body.value}, '确认提交？交付后不能修改。');

@@ -93,6 +93,7 @@ CREATE TABLE events (
     UNIQUE (actor,action,request_key)
 ) STRICT;
 CREATE UNIQUE INDEX failure_once ON events(object_id) WHERE action IN ('timeout','abandon');
+CREATE UNIQUE INDEX decline_priority_once ON events(object_id) WHERE action='decline-priority';
 
 -- Keep private text separate from public contract versions and settlement receipts.
 CREATE TABLE failure_notes (

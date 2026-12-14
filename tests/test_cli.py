@@ -230,7 +230,13 @@ class TwoClients(ClientCase):
         rules = self.cli('A', 'show', task)['terms']
         self.assertEqual(rules['member_filter']['excluded_member_ids'], [ids['C'], ids['D']])
         self.assertNotIn('member_filter', self.cli('B', 'show', task)['terms'])
-        take = ['take', task, '--version', '1', '--key', 'take']
+        self.assertTrue(self.cli('B', 'list')['items'][0]['can_decline_priority'])
+        decline = ['decline-priority', task, '--version', '1', '--key', 'decline']
+        self.cli('C', *decline, error='forbidden')
+        receipt = self.cli('B', *decline)
+        self.assertEqual(receipt['version'], 2)
+        self.assertEqual(self.cli('B', *decline), receipt)
+        take = ['take', task, '--version', '2', '--key', 'take']
         for actor in ('C', 'D'):
             self.assertFalse(self.cli(actor, 'list')['items'][0]['eligible_to_take'])
             self.cli(actor, *take, error='forbidden')

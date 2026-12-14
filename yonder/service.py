@@ -15,6 +15,7 @@ FIELDS = {
     'me': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
     'show': {'task_id': 32}, 'take': {'task_id': 32, 'version': int},
+    'decline-priority': {'task_id': 32, 'version': int},
     'extend': {'attempt_id': 32, 'add_deposit_g': int},
     'submit': {'attempt_id': 32, 'body': 8192}, 'accept': {'attempt_id': 32},
     'abandon': {'attempt_id': 32, 'body': 8192}, 'failures': {'task_id': 32, 'before': int},
@@ -207,6 +208,24 @@ TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.compl
 ACTIVE = TASK + " WHERE t.base_state='working' AND a.deadline_at IS NOT NULL"
 
 
+def task_by_id(db, task):
+    row = db.execute(TASK + ' WHERE t.id=?', (task,)).fetchone()
+    if not row:
+        raise Problem(*MISSING)
+    return row
+
+
+def next_open_version(db, row, terms, forfeit=0):
+    task = row['task_id']
+    db.execute('''INSERT INTO contracts
+                  SELECT task_id,version+1,title,criteria,reward_g+?,deposit_g,?,parent_attempt_id
+                  FROM contracts WHERE task_id=? AND version=?''', (forfeit, terms, task, row['version']))
+    db.execute("""UPDATE tasks SET state='open',version=version+1,current_attempt=NULL
+                  WHERE id=?""", (task,))
+    return {'task_id': task, 'state': 'open', 'version': row['version'] + 1,
+            'reward_g': row['reward_g'] + forfeit}
+
+
 def reopen(db, row, event, refund):
     task, attempt = row['task_id'], row['attempt_id']
     deposit = 'deposit:' + attempt
@@ -215,14 +234,8 @@ def reopen(db, row, event, refund):
         transfer(db, event, 'return', attempt, deposit, 'wallet:' + row['worker'], refund)
     if forfeit:
         transfer(db, event, 'forfeit', attempt, deposit, 'reward:' + task, forfeit)
-    db.execute('''INSERT INTO contracts
-                  SELECT task_id,version+1,title,criteria,reward_g+?,deposit_g,terms,parent_attempt_id
-                  FROM contracts WHERE task_id=? AND version=?''', (forfeit, task, row['version']))
-    db.execute("""UPDATE tasks SET state='open',version=version+1,current_attempt=NULL
-                  WHERE id=?""", (task,))
-    return {'task_id': task, 'attempt_id': attempt, 'deadline_at': row['deadline_at'],
-            'state': 'open', 'version': row['version'] + 1,
-            'reward_g': row['reward_g'] + forfeit, 'forfeit_g': forfeit}
+    return next_open_version(db, row, row['terms'], forfeit) | {
+        'attempt_id': attempt, 'deadline_at': row['deadline_at'], 'forfeit_g': forfeit}
 
 
 def timeout(db, row, now):
@@ -256,9 +269,7 @@ def checked_task(db, actor, action, data, now):
 
 def current_task(db, actor, action, data, now):
     if action == 'take':
-        row = db.execute(TASK + ' WHERE t.id=?', (data['task_id'],)).fetchone()
-        if not row:
-            raise Problem(*MISSING)
+        row = task_by_id(db, data['task_id'])
         if not eligible(actor, row, json.loads(row['terms']), now):
             raise Problem(*FORBIDDEN)
         return row
@@ -308,6 +319,11 @@ def eligibility_terms(db, publisher, data, now):
     return rules
 
 
+def priority_active(terms, now):
+    return (terms['eligible'] == 'priority_then_open' and 'priority_declined_at' not in terms
+            and now < terms['priority_until'])
+
+
 def eligible(actor, row, terms, now):
     if actor == row['publisher']:
         return False
@@ -317,7 +333,14 @@ def eligible(actor, row, terms, now):
     if actor in members['excluded_member_ids']:
         return False
     return (actor == members['target_member_id'] or terms['eligible'] == 'open_except' or
-            (terms['eligible'] == 'priority_then_open' and now >= terms['priority_until']))
+            (terms['eligible'] == 'priority_then_open' and not priority_active(terms, now)))
+
+
+def eligibility_status(actor, row, terms, now):
+    pending = row['state'] == 'open'
+    return {'eligible_to_take': pending and eligible(actor, row, terms, now),
+            'can_decline_priority': (pending and priority_active(terms, now)
+                                     and actor == terms['member_filter']['target_member_id'])}
 
 
 def query(db, actor, action, data, now):
@@ -362,15 +385,14 @@ def query(db, actor, action, data, now):
             item['duration_seconds'] = terms.get('duration_seconds')
             item['template'] = terms['template']
             item['eligible'] = terms['eligible']
-            item['eligible_to_take'] = item['state'] == 'open' and eligible(actor, item, terms, now)
+            item['priority_declined_at'] = terms.get('priority_declined_at')
+            item.update(eligibility_status(actor, item, terms, now))
         return result
     if action == 'show':
-        row = db.execute(TASK + ' WHERE t.id=?', (data['task_id'],)).fetchone()
-        if not row:
-            raise Problem(*MISSING)
+        row = task_by_id(db, data['task_id'])
         result = dict(row)
         result['terms'] = json.loads(row['terms'])
-        result['eligible_to_take'] = row['state'] == 'open' and eligible(actor, row, result['terms'], now)
+        result.update(eligibility_status(actor, row, result['terms'], now))
         if actor != row['publisher']:
             result['terms'].pop('member_filter', None)
         if row['parent_attempt_id']:
@@ -410,6 +432,17 @@ def mutate(db, actor, action, data, guild, event, now):
             raise Problem('invite_unavailable', 'already used or revoked; refresh invites', 409)
         # The event inserted by execute is the revocation, under the same lock as join.
         return invitation, {'invite_id': invitation, 'state': 'revoked'}
+    if action == 'decline-priority':
+        row = task_by_id(db, data['task_id'])
+        terms = json.loads(row['terms'])
+        if terms['eligible'] != 'priority_then_open' or actor != terms['member_filter']['target_member_id']:
+            raise Problem(*FORBIDDEN)
+        if row['state'] != 'open' or row['version'] != data['version'] or not priority_active(terms, now):
+            raise Problem(*CONFLICT)
+        # Invalidate a concurrent take of the same version without creating an attempt.
+        terms['priority_declined_at'] = now
+        result = next_open_version(db, row, encode(terms).decode())
+        return row['task_id'], result | {'priority_declined_at': now}
     if action == 'post':
         if 'parent_attempt_id' in data:
             parent = checked_task(db, actor, action, data, now)

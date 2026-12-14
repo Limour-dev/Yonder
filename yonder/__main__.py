@@ -68,12 +68,14 @@ def arguments():
     post.add_argument('--target-member-id', default=argparse.SUPPRESS,
                       help='reserve for this member only; no automatic release unless priority is set')
     post.add_argument('--priority-seconds', type=int, default=argparse.SUPPRESS,
-                      help='open to other eligible members this many seconds after first publication')
+                      help='seconds from publication before others may take; the target can end priority early')
     post.add_argument('--exclude-member-id', dest='excluded_member_ids', action='append', default=argparse.SUPPRESS,
                       help='bar this member from taking this task, not its children (repeatable)')
     take = commands.add_parser('take', help='agree to contract version and escrow deposit')
-    take.add_argument('task_id')
-    take.add_argument('--version', type=int, required=True)
+    decline = commands.add_parser('decline-priority', help='end my priority period early without taking the job')
+    for command in (take, decline):
+        command.add_argument('task_id')
+        command.add_argument('--version', type=int, required=True)
     for command in (post, take):
         command.add_argument('--duration-seconds', type=int, default=argparse.SUPPRESS,
                              help='set/confirm execution limit; timeout adds deposit to reward')
@@ -105,7 +107,7 @@ def arguments():
         command.add_argument('attempt_id')
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
                              help='G to refund from original reward; worker gets remainder and all deposits')
-    for command in (post, take, extend, submit, abandon, accept, dispute, propose, settle):
+    for command in (post, take, decline, extend, submit, abandon, accept, dispute, propose, settle):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     return vars(parser.parse_args())
 
