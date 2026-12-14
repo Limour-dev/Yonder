@@ -117,3 +117,79 @@ class Attempts(ContractCase):
         self.assertEqual(older['total'], len(ids) + 1)
         self.assertEqual([(i['attempt_id'], i['state']) for i in older['items']], [(ids[0], 'submitted')])
         self.assertIsNone(older['next_before'])
+
+
+class Reviews(ContractCase):
+    def reviews(self, actor, before=0):
+        return self.call(actor, 'reviews', {'before': before})
+
+    def test_only_publisher_sees_current_submission_and_latest_proposer(self):
+        self.call(self.c, 'join', self.invitation())
+        self.start_contract(OPTIONS | {'allow_dispute': True})
+        self.assertEqual(self.reviews(self.a)['total'], 0)
+        self.now = at(60)
+        self.call(None, 'scan')
+        self.assertEqual(self.reviews(self.a)['items'], [])
+        claim = self.call(self.c, 'take', self.take | {'version': 2})
+        ref = {'attempt_id': claim['attempt_id']}
+        self.call(self.c, 'extend', ref | {'add_deposit_g': 100})
+        submission = ref | {'body': 'private delivery'}
+        receipt = self.call(self.c, 'submit', submission)
+        self.assertEqual(self.call(self.c, 'submit', submission), receipt)
+        self.now = at(3600)
+        pending = self.reviews(self.a)
+        self.assertEqual(pending['counts'], {'submitted': 1, 'disputed': 0})
+        self.assertEqual(pending['counts'], self.call(self.a, 'me')['review_counts'])
+        row, = pending['items']
+        self.assertEqual((row['attempt_id'], row['version'], row['reward_g'], row['total_deposit_g']),
+                         (ref['attempt_id'], 2, 600, 200))
+        self.assertTrue(row['timed'])
+        self.assertEqual(row['submitted_at'], at(60))
+        self.assertNotIn('private', str(pending))
+        case = self.call(self.c, 'dispute', ref | {'body': 'private reason'})
+        self.assertIsNone(self.reviews(self.a)['items'][0]['latest_offer_actor'])
+        proposal = ref | {'after_id': case['event_id'], 'publisher_refund_g': 100}
+        first = self.call(self.a, 'propose', proposal)
+        publisher = self.call(self.a, 'me')['member_id']
+        self.assertEqual(self.reviews(self.a)['items'][0]['latest_offer_actor'], publisher)
+        last = self.call(self.c, 'propose', proposal | {'after_id': first['event_id'], 'publisher_refund_g': 150})
+        disputed = self.reviews(self.a)
+        self.assertEqual(disputed['counts'], {'submitted': 0, 'disputed': 1})
+        self.assertEqual(disputed['counts'], self.call(self.a, 'me')['review_counts'])
+        updated, = disputed['items']
+        self.assertEqual(updated, row | {'state': 'disputed', 'latest_offer_actor': row['worker']})
+        for hidden in ('private', last['event_id'], 'publisher_refund_g'):
+            self.assertNotIn(hidden, str(disputed))
+        for worker in (self.b, self.c):
+            self.assertEqual(self.reviews(worker)['items'], [])
+            self.assertEqual(self.call(worker, 'me')['review_counts'], {'submitted': 0, 'disputed': 0})
+            self.reject('invalid_fields', worker, 'reviews', {'before': 0, 'publisher': publisher})
+        self.reject('state_changed', self.a, 'accept', ref)
+        self.assertEqual(self.reviews(self.a), disputed)
+        self.assertEqual(self.call(self.c, 'wallet')['escrow_g'], 200)
+        self.call(self.a, 'settle', ref | {'offer_id': last['event_id'], 'publisher_refund_g': 150})
+        self.assertEqual(self.reviews(self.a)['total'], 0)
+        self.assertEqual(self.call(self.a, 'me')['review_counts']['disputed'], 0)
+        self.assert_ledger(3000)
+
+    def test_submission_order_and_cursor_survive_acceptance_and_new_work(self):
+        refs = []
+        for n in range(PAGE_SIZE + 2):
+            post = self.call(self.a, 'post', POST | {'reward_g': 1, 'deposit_g': 1}, str(n))
+            claim = self.call(self.b, 'take', {'task_id': post['task_id'], 'version': 1}, str(n))
+            refs.append({'attempt_id': claim['attempt_id']})
+        # Submit in reverse task order, at identical timestamps.
+        for ref in reversed(refs[1:]):
+            self.call(self.b, 'submit', ref | {'body': 'ok'}, ref['attempt_id'])
+        pending = self.reviews(self.a)
+        self.assertEqual(pending['total'], PAGE_SIZE + 1)
+        self.assertEqual([i['attempt_id'] for i in pending['items']], [r['attempt_id'] for r in refs[1:-1]])
+        self.call(self.a, 'accept', refs[-2])
+        self.call(self.b, 'submit', refs[0] | {'body': 'new'})
+        older = self.reviews(self.a, pending['next_before'])
+        self.assertEqual([i['attempt_id'] for i in older['items']], [refs[-1]['attempt_id']])
+        self.assertIsNone(older['next_before'])
+        refreshed = self.reviews(self.a)
+        self.assertEqual(refreshed['items'][0]['attempt_id'], refs[0]['attempt_id'])
+        self.assertNotIn(refs[-2]['attempt_id'], str(refreshed))
+        self.assert_ledger(2000)

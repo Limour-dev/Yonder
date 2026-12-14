@@ -196,7 +196,12 @@ class TwoClients(ClientCase):
                 '--key', 'offer']
         offer = self.cli('A', *args)
         self.check_funds(500, 800, 700)
+        pending = self.cli('A', 'reviews', '--before', '0')
+        self.assertEqual(pending['counts'], {'submitted': 0, 'disputed': 1})
+        self.assertEqual(pending['items'][0]['attempt_id'], attempt)
+        self.assertNotIn(body, str(pending))
         self.restore_snapshot('pending')
+        self.assertEqual(self.cli('A', 'reviews'), pending)
         row = self.cli('B', 'show', task)
         self.assertEqual(row['dispute']['body'], body)
         self.assertEqual(row['offer']['worker_reward_g'], 375)
@@ -207,6 +212,7 @@ class TwoClients(ClientCase):
         receipt = self.cli('B', *confirm)
         self.assertEqual(receipt['state'], 'completed')
         self.assertEqual(self.cli('B', *confirm), receipt)
+        self.assertEqual(self.cli('A', 'reviews')['items'], [])
         row = self.cli('B', 'attempts')['items'][0]
         self.assertEqual((row['state'], row['worker_reward_g'], row['deposit_returned_g']), ('settled', 375, 200))
         self.check_funds(625, 1375, 0)

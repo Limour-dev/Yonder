@@ -12,7 +12,7 @@ Publishers can [reserve a job, give one member a head start, or exclude members]
 
 If both parties allow [subcontracting](docs/quickstart/subcontract.md) on a timed job, the worker can fund a child job from their own balance. The child job settles independently. Failure of the parent job never reverses payment for completed work.
 
-Workers can [review their own attempts](docs/quickstart/cli.md#核对本人履约记录) in the browser or CLI to check outcomes, rewards received and deposits returned or forfeited.
+Publishers can [find pending submissions and disputes](docs/quickstart/cli.md#待验收与异议). Workers can [review their own attempts](docs/quickstart/cli.md#核对本人履约记录) in the browser or CLI to check outcomes, rewards received and deposits returned or forfeited.
 
 The [local web UI](docs/quickstart.md#webui-和-skill) only needs a one-time invitation code to sign up. [Nicknames](docs/quickstart/names.md) are unique, renewable leases. Members can bid on rare names and check [renewal reminders and auction results](docs/quickstart/names.md#昵称通知). Without an active lease, your member ID is your display name. The browser downloads your login file automatically. The founding member can revoke unused invitations in the browser or CLI. No encryption setup is required for local use. You can manage untimed jobs and view account history. Timed jobs are read-only in the browser. Agents can use the [lightweight Skill](skills/yonder/SKILL.md) with the same CLI. An experimental [Docker Compose configuration](docs/quickstart/docker.md) is also available.
 

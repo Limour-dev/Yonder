@@ -54,6 +54,14 @@ ATTEMPT='替换为接单返回的 attempt_id'
 printf '%s' '你好，世界！' | python3 -m yonder submit "$ATTEMPT" --key submit-1
 ```
 
+## 待验收与异议
+
+A 离线回来后，可看 `python3 -m yonder me` 的 `review_counts`，或直接运行 `python3 -m yonder reviews`。网页点「待验收与异议」打开同一清单，数字是尚未结案的交付数，不是未读数。查看不会清除提醒或放款。
+
+- 只列本人发布、已提交且未结案的委托。按交付提交顺序从新到旧，每页最多 20 条。用 `reviews --before` 加上页的 `next_before` 整数续查，`null` 表示结束。有新提交或结案时刷新首页。
+- `submitted` 待验收；`disputed` 已有异议，不能直接验收。`latest_offer_actor` 表示最新和解方案的提案人 ID，`null` 表示尚无方案。若是本人提案，须由对方确认。不要仅凭清单同意方案，先按[异议与和解](dispute.md)核对详情。
+- 清单不含交付、异议正文或和解金额。用 `show TASK_ID` 或点「核对委托与交付」查看当前详情，核对版本、`attempt_id` 和状态。网页只可验收无期限明文单；限时单或加密交付请用 CLI。
+
 ## A 验收并核账
 
 先用 `show` 核对交付和本次尝试，确认无误后再执行 `accept`。

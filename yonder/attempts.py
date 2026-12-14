@@ -1,4 +1,4 @@
-"""Read-only worker history, independent of the task's current version and assignee."""
+"""Read-only worker history and outstanding submissions for the publisher."""
 
 STATES = ('working', 'pending_timeout', 'submitted', 'disputed',
           'accepted', 'settled', 'abandoned', 'timed_out')
@@ -42,4 +42,38 @@ def history(db, actor, before, now, page):
     counts = dict.fromkeys(STATES, 0)
     counts.update(db.execute(MINE + 'SELECT state,count(*) FROM mine GROUP BY state', params))
     result = page(db, MINE + DETAILS, (*params, before, before))
+    return result | {'total': sum(counts.values()), 'counts': counts}
+
+
+# Start from the member's indexed post receipts, not a scan of every guild task.
+# The base state includes both submitted and disputed, but never settled cases.
+PENDING = '''WITH pending AS (
+    SELECT t.id task_id,t.current_attempt attempt_id,t.version,t.state
+    FROM events p JOIN effective_tasks t ON t.id=p.object_id AND t.publisher=p.actor
+    WHERE p.actor=? AND p.action='post' AND t.base_state='submitted'
+) '''
+
+
+def review_counts(db, actor):
+    counts = {'submitted': 0, 'disputed': 0}
+    counts.update(db.execute(PENDING + 'SELECT state,count(*) FROM pending GROUP BY state', (actor,)))
+    return counts
+
+
+def reviews(db, actor, before, page):
+    # Submissions are append-only. Neither a new offer nor a dispute changes the cursor.
+    sql = '''SELECT s.rowid seq,p.task_id,p.attempt_id,p.version,p.state,s.submitted_at,
+                    a.worker,c.title,c.reward_g,a.deadline_at IS NOT NULL timed,
+                    (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || a.id) total_deposit_g,
+                    e.actor latest_offer_actor
+             FROM pending p JOIN submissions s ON s.attempt_id=p.attempt_id
+             JOIN attempts a ON a.id=p.attempt_id
+             JOIN contracts c ON c.task_id=p.task_id AND c.version=p.version
+             LEFT JOIN events e ON e.id=(SELECT event_id FROM offers WHERE attempt_id=p.attempt_id
+                                         ORDER BY seq DESC LIMIT 1)
+             WHERE (?=0 OR s.rowid<?) ORDER BY s.rowid DESC LIMIT ?'''
+    result = page(db, PENDING + sql, (actor, before, before))
+    for item in result['items']:
+        item['timed'] = bool(item['timed'])
+    counts = review_counts(db, actor)
     return result | {'total': sum(counts.values()), 'counts': counts}

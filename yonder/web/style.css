@@ -43,8 +43,8 @@ input::file-selector-button { border: 0; border-radius: 6px; padding: 7px 10px; 
 .banner > div { min-width: 0; }
 .funds { gap: 28px; background: #fffef5ed; font-size: 14px; padding: 16px 24px; border-radius: 14px; }
 .funds strong { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
-nav { margin: 20px 0 28px; padding-bottom: 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.tab { background: none; color: #516864; }
+nav { margin: 20px 0 28px; padding-bottom: 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; gap: 6px; }
+.tab { padding-inline: 10px; background: none; color: #516864; }
 .active { color: var(--teal); background: #dfece4; }
 #invite, #invite[hidden] + #create { margin-left: auto; }
 .entry button { justify-self: start; }

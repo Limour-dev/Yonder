@@ -93,7 +93,6 @@ class RotateCLI(ClientCase):
     def test_snapshot_rejects_old_key_and_preserves_pending_payment(self):
         join = ('join', 'A', self.guild / 'root.invite')
         registration = self.cli('A', *join)
-        me = self.cli('A', 'me')
         invite = self.root / 'b.invite'
         self.cli('A', 'invite', invite)
         self.cli('B', 'join', 'B', invite)
@@ -102,6 +101,8 @@ class RotateCLI(ClientCase):
         task = receipt['task_id']
         attempt = self.cli('B', 'take', task, '--version', '1', '--key', 't')['attempt_id']
         self.cli('B', 'submit', attempt, '--key', 's', body=b'private')
+        me = self.cli('A', 'me')
+        self.assertEqual(me['review_counts'], {'submitted': 1, 'disputed': 0})
         show = self.cli('A', 'show', task)
         home = self.root / 'A'
         old = self.root / 'old'
@@ -117,7 +118,7 @@ class RotateCLI(ClientCase):
         self.stop()
         self.start(snapshot)
         accept = ('accept', attempt, '--key', 'a')
-        for args in [('me',), ('show', task), join, post, rotate, accept]:
+        for args in [('me',), ('reviews',), ('show', task), join, post, rotate, accept]:
             self.cli('old', *args, error='unauthorized')
         self.assertEqual(self.cli('A', 'me'), me | {'credential_id': rotation['credential_id']})
         self.assertEqual(self.cli('A', *rotate), rotation)
@@ -126,6 +127,7 @@ class RotateCLI(ClientCase):
         self.assertEqual(self.cli('A', 'show', task), show)
         self.check_funds(500, 900, 600)
         self.assertEqual(self.cli('A', *accept), self.cli('A', *accept))
+        self.assertEqual(self.cli('A', 'me')['review_counts'], {'submitted': 0, 'disputed': 0})
         self.check_funds(500, 1500, 0)
 
     def test_wrong_confirmation_and_unusable_pending_file_fail_closed(self):

@@ -189,6 +189,7 @@ function view(id) {
   for (const section of ['editor', 'listing', 'detail']) $(section).hidden = section !== id;
   $('board').classList.toggle('active', id === 'detail' || (id === 'listing' && listing === 'list'));
   $('ledger').classList.toggle('active', id === 'listing' && listing === 'history');
+  $('reviews').classList.toggle('active', id === 'listing' && listing === 'reviews');
   $('attempts').classList.toggle('active', id === 'listing' && listing === 'attempts');
   $('invites').classList.toggle('active', id === 'listing' && listing === 'invites');
   $('nameNotices').classList.toggle('active', id === 'listing' && listing === 'name-notices');
@@ -201,6 +202,10 @@ async function refreshAccount(identity) {
   const [me, funds] = await Promise.all([identity || api('me'), api('wallet')]);
   $('name').textContent = me.name;
   renderReminders(me);
+  if (me.review_counts) {
+    const count = me.review_counts.submitted + me.review_counts.disputed;
+    $('reviews').textContent = count ? `待验收与异议（${count}）` : '待验收与异议';
+  }
   if (listing === 'rare-names') renderLease(me);
   $('available').textContent = money(funds.available_g);
   $('escrow').textContent = money(funds.escrow_g);
@@ -228,6 +233,25 @@ function card(item) {
       (label ? ` · ${label}` : '')),
     text('b', money(item.reward_g)));
   node.onclick = () => run(() => show(item.task_id));
+  return node;
+}
+
+function review(row) {
+  const node = text('article', '', 'panel entry');
+  const title = text('strong', row.title);
+  title.dir = 'auto';
+  let status = states[row.state];
+  if (row.state === 'disputed') {
+    status += !row.latest_offer_actor ? ' · 暂无和解方案' :
+      row.latest_offer_actor === member ? ' · 已提案，等待对方确认' : ' · 对方已提案，请核对';
+  }
+  node.append(title, text('span', `${status} · ${new Date(row.submitted_at).toLocaleString()} 提交`),
+    text('small', `赏金 ${money(row.reward_g)} · 累计押金 ${money(row.total_deposit_g)}`),
+    text('small', `接单者 ${row.worker} · v${row.version} · 尝试 ${row.attempt_id}`));
+  if (row.timed) node.append(text('small', '限时委托，执行已停表。请用 CLI 核对完整条款并操作。'));
+  const open = text('button', '核对委托与交付', 'quiet');
+  open.onclick = () => run(() => show(row.task_id, row.attempt_id));
+  node.append(open);
   return node;
 }
 
@@ -372,6 +396,7 @@ function auction({name, expires_at, amount_g, auction_id, closes_at, pending_awa
 const listings = {
   list: ['全部委托', card, '还没有委托。发布第一份需求吧。'],
   history: ['我的流水', transfer, '暂无流水。'],
+  reviews: ['我发布的委托 · 待验收与异议', review, '暂无待验收或有异议的交付。'],
   attempts: ['我的履约记录', attempt, '还没有接过委托。'],
   invites: ['邀请记录', invitation, '暂无邀请。点击「生成邀请码」发出第一份邀请。'],
   'rare-names': ['稀有昵称', auction, '本公会未设置稀有昵称。'],
@@ -384,11 +409,13 @@ async function list(action, before = 0, identity) {
   view('listing');
   const [heading, render, empty] = listings[action];
   $('heading').textContent = heading;
-  $('attemptSummary').hidden = action !== 'attempts' || !page.total;
-  if (!$('attemptSummary').hidden) {
+  const summary = $('listSummary');
+  summary.hidden = !page.total || !['attempts', 'reviews'].includes(action);
+  if (!summary.hidden) {
     const counts = Object.keys(attemptStates).filter(key => page.counts[key])
       .map(key => `${attemptStates[key]} ${page.counts[key]}`);
-    $('attemptSummary').textContent = `接单共 ${page.total} 次 · ${counts.join(' · ')}`;
+    const total = action === 'reviews' ? `未结案 ${page.total} 单` : `接单共 ${page.total} 次`;
+    summary.textContent = `${total} · ${counts.join(' · ')}`;
   }
   if (!before) $('items').replaceChildren();
   $('items').append(...page.items.map(render));
@@ -399,6 +426,7 @@ async function list(action, before = 0, identity) {
 }
 $('board').onclick = () => run(() => list('list'));
 $('ledger').onclick = () => run(() => list('history'));
+$('reviews').onclick = () => run(() => list('reviews'));
 $('attempts').onclick = () => run(() => list('attempts'));
 $('invites').onclick = () => run(() => list('invites'));
 $('names').onclick = () => run(() => list('rare-names'));
@@ -409,8 +437,9 @@ $('reload').onclick = () => run(() => show(task.task_id));
 $('create').onclick = () => view('editor');
 document.querySelector('#editor .terms').textContent = manual;
 
-async function show(task_id) {
+async function show(task_id, expectedAttempt) {
   const row = await api('show', {task_id});
+  if (expectedAttempt && row.attempt_id !== expectedAttempt) throw Error('尝试已变化，请刷新清单后重新核对。');
   if (task?.attempt_id !== row.attempt_id) $('submit').reset();
   task = row;
   view('detail');

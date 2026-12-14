@@ -18,7 +18,7 @@ FIELDS = {
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
     'rotate': {'credential_id': 32, 'replacement_hash': 64},
     'me': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
-    'attempts': {'before': int},
+    'attempts': {'before': int}, 'reviews': {'before': int},
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
     'show': {'task_id': 32}, 'take': {'task_id': 32, 'version': int},
     'decline-priority': {'task_id': 32, 'version': int},
@@ -367,7 +367,7 @@ def query(db, actor, action, data, now):
         row = db.execute('''SELECT m.id member_id,m.joined_at,i.issuer invited_by
                             FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',
                          (actor,)).fetchone()
-        return dict(row) | names.identity(db, actor, now)
+        return dict(row) | names.identity(db, actor, now) | {'review_counts': attempts.review_counts(db, actor)}
     if action == 'name-notices':
         return names.notices(db, actor, data['before'], now, page)
     if action == 'rare-names':
@@ -380,6 +380,8 @@ def query(db, actor, action, data, now):
         return wallet(db, actor)
     if action == 'attempts':
         return attempts.history(db, actor, data['before'], now, page)
+    if action == 'reviews':
+        return attempts.reviews(db, actor, data['before'], page)
     if action == 'history':
         return page(db, '''SELECT t.*,e.created_at FROM transfers t JOIN events e ON e.id=t.event_id
                            WHERE (t.source IN (SELECT id FROM accounts WHERE owner=?)
