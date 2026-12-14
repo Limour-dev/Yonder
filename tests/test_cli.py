@@ -11,6 +11,7 @@ import time
 import unittest
 
 from yonder.common import encode, secret_file
+from yonder.service import execute
 
 
 class TwoClients(unittest.TestCase):
@@ -26,9 +27,9 @@ class TwoClients(unittest.TestCase):
     def server_command(self, *args):
         subprocess.run([sys.executable, '-m', 'yonder.server', *args], check=True, timeout=10)
 
-    def start(self, guild):
+    def start(self, guild, *options):
         self.server = subprocess.Popen(
-            [sys.executable, '-m', 'yonder.server', 'serve', guild, '--port', '0'],
+            [sys.executable, '-m', 'yonder.server', 'serve', guild, *options, '--port', '0'],
             stdout=subprocess.PIPE, text=True)
         self.port = self.server.stdout.readline().strip().split(':')[-1]
         self.assertTrue(self.port.isdigit())
@@ -56,6 +57,37 @@ class TwoClients(unittest.TestCase):
         self.assertEqual((wa['available_g'], wb['available_g'], wa['escrow_g'] + wb['escrow_g']),
                          (a, b, locked))
         self.assertEqual(a + b + locked, 2000)
+
+    def test_timer_scan_and_restart_guard(self):
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        invitation = self.root / 'b.invite'
+        self.cli('A', 'invite', invitation)
+        self.cli('B', 'join', 'B', invitation)
+        task = self.cli('A', 'post', 'timed', '--criteria', 'text', '--reward', '500',
+                        '--deposit', '100', '--duration-seconds', '1', '--key', 'post')['task_id']
+        take = ['take', task, '--version', '1', '--key', 'take']
+        self.cli('B', *take, error='state_changed')
+        claim = self.cli('B', *take, '--duration-seconds', '1')
+        self.assertTrue(claim['deadline_at'].endswith('+00:00'))
+        limit = time.monotonic() + 8
+        while self.cli('A', 'show', task)['state'] != 'open':
+            self.assertLess(time.monotonic(), limit, 'automatic scan did not reopen task')
+            time.sleep(0.1)
+        self.cli('B', 'submit', claim['attempt_id'], '--key', 'late', body=b'late', error='expired')
+        self.check_funds(500, 900, 600)
+        self.stop()
+        # Simulate a second attempt whose deadline passed while the server was down.
+        token = secret_file(self.root / 'B' / 'member.key', 'member')
+        execute(self.guild, token, 'take', {'task_id': task, 'version': 2, 'duration_seconds': 1},
+                'retry', clock=lambda: '2020-01-01T00:00:00.000000+00:00')
+        stopped = subprocess.run([sys.executable, '-m', 'yonder.server', 'serve', self.guild,
+                                  '--port', '0'], capture_output=True, timeout=5)
+        self.assertNotEqual(stopped.returncode, 0)
+        self.assertIn(b'--resume-timers', stopped.stderr)
+        self.start(self.guild, '--resume-timers')
+        row = self.cli('B', 'list')['items'][0]
+        self.assertEqual((row['version'], row['reward_g'], row['duration_seconds']), (3, 700, 1))
+        self.check_funds(500, 800, 700)
 
     def test_round_trip_restart_and_restore(self):
         a = self.cli('A', 'join', '甲', self.guild / 'root.invite')

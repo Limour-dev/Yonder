@@ -1,4 +1,4 @@
-"""Loopback only. Use an authenticated SSH tunnel for a remote M1 client."""
+"""Loopback only. Use an authenticated SSH tunnel for a remote test client."""
 
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -6,9 +6,10 @@ import json
 from pathlib import Path
 import sqlite3
 import sys
+import time
 
 from .common import MAX_BODY, PORT, encode
-from .service import execute
+from .service import ACTIVE, execute, expire_due
 from .store import Problem, backup, connect, initialize
 
 
@@ -71,6 +72,18 @@ class Handler(BaseHTTPRequestHandler):
             pass  # client can replay the receipt
 
 
+class GuildServer(ThreadingHTTPServer):
+    next_scan = 0
+
+    def service_actions(self):
+        if time.monotonic() >= self.next_scan:
+            try:
+                expire_due(self.directory)
+            except sqlite3.Error as err:
+                print('timer storage error:', getattr(err, 'sqlite_errorname', 'unknown'), file=sys.stderr)
+            self.next_scan = time.monotonic() + 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
@@ -80,21 +93,27 @@ def main():
     serve = commands.add_parser('serve', help='serve an existing test guild')
     serve.add_argument('directory', type=Path)
     serve.add_argument('--port', type=int, default=PORT)
-    save = commands.add_parser('backup', help='snapshot database into a NEW directory')
-    save.add_argument('directory', type=Path)
-    save.add_argument('target', type=Path)
+    serve.add_argument('--resume-timers', action='store_true',
+                       help='confirm downtime counts for outstanding timed test attempts')
+    for action, description in [('backup', 'snapshot database'), ('migrate', 'upgrade v1 copy to v2')]:
+        save = commands.add_parser(action, help=description + ' into a NEW directory')
+        save.add_argument('directory', type=Path)
+        save.add_argument('target', type=Path)
     args = parser.parse_args()
     try:
         if args.action == 'init':
             initialize(args.directory, args.grant)
-        elif args.action == 'backup':
-            backup(args.directory, args.target)
+        elif args.action in ('backup', 'migrate'):
+            backup(args.directory, args.target, migrate=args.action == 'migrate')
         else:
-            with connect(args.directory):
-                pass  # fail closed before listening if uninitialized or incompatible
-            with ThreadingHTTPServer(('127.0.0.1', args.port), Handler) as server:
+            with connect(args.directory) as db:
+                if not args.resume_timers and db.execute(ACTIVE + ' LIMIT 1').fetchone():
+                    raise ValueError('timed attempts pending; check clock and outage before '
+                                     '--resume-timers (downtime counts, deposits at risk)')
+            with GuildServer(('127.0.0.1', args.port), Handler) as server:
                 server.directory = args.directory
-                print(f'M1 test only: http://127.0.0.1:{server.server_port}', flush=True)
+                expire_due(args.directory)
+                print(f'Yonder test only: http://127.0.0.1:{server.server_port}', flush=True)
                 server.serve_forever()
     except KeyboardInterrupt:
         pass

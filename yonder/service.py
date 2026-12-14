@@ -1,5 +1,6 @@
 """Authenticated operations. The caller supplies neither actor nor clock."""
 
+from datetime import datetime, timedelta
 import json
 import re
 
@@ -24,8 +25,10 @@ TERMS = {
 }
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
 FORBIDDEN = ('forbidden', 'check your role in this operation', 403)
-CONFLICT = ('state_changed', 'refresh the task and check its version and attempt', 409)
+CONFLICT = ('state_changed', 'refresh the task and check its version, duration and attempt', 409)
 MISSING = ('not_found', 'check the task or attempt ID', 404)
+EXPIRED = ('expired', 'attempt timed out; refresh the task before taking a new version', 409)
+MAX_DURATION = 2**31 - 1  # positive signed 32-bit seconds; not a policy default
 PAGE_SIZE = 20
 
 
@@ -34,14 +37,18 @@ def validate(action, data, key):
         raise Problem('unknown_action', 'check CLI help', 404)
     if action in WRITES and not REQUEST_KEY.fullmatch(key):
         raise Problem('invalid_key', 'provide a stable Idempotency-Key')
-    if type(data) is not dict or data.keys() != FIELDS[action].keys():
+    fields = FIELDS[action]
+    if type(data) is dict and action in ('post', 'take') and 'duration_seconds' in data:
+        fields = fields | {'duration_seconds': int}
+    if type(data) is not dict or data.keys() != fields.keys():
         raise Problem('invalid_fields', 'check required fields and remove extra ones')
-    for field, limit in FIELDS[action].items():
+    for field, limit in fields.items():
         value = data[field]
         if limit is int:
             lower = 0 if field == 'before' else 1
-            if type(value) is not int or not lower <= value <= MAX_G:
-                raise Problem('invalid_integer', f'{field}: expected integer {lower}..{MAX_G}')
+            upper = MAX_DURATION if field == 'duration_seconds' else MAX_G
+            if type(value) is not int or not lower <= value <= upper:
+                raise Problem('invalid_integer', f'{field}: expected integer {lower}..{upper}')
         elif (type(value) is not str or not value.strip() or '\x00' in value or len(value) > limit
               or (field.endswith(('_id', '_hash')) and
                   (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
@@ -98,7 +105,16 @@ def execute(directory, token, action, data, key='', *, clock=utc_now):
             raise Problem('already_joined', 'use me or a separate client profile', 409)
 
         event = uid()
-        obj, changes = mutate(db, actor, action, data, guild, event, now)
+        if action in ('take', 'submit', 'accept'):
+            row = current_task(db, actor, action, data)
+            if row['state'] == 'working' and row['deadline_at'] and now >= row['deadline_at']:
+                # Commit only the independent system event, not the rejected member request.
+                timeout(db, row, now)
+                db.commit()
+                raise Problem(*EXPIRED)
+            obj, changes = advance(db, row, actor, action, data, event, now)
+        else:
+            obj, changes = mutate(db, actor, action, data, guild, event, now)
         result = origin | changes | {'event_id': event, 'at': now}
         db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
                    (event, actor, credential, action, key, request_hash, obj, now,
@@ -109,9 +125,60 @@ def execute(directory, token, action, data, key='', *, clock=utc_now):
 
 TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.completed_at,
                  c.title,c.criteria,c.reward_g,c.deposit_g,c.terms,
-                 a.id attempt_id,a.worker,a.taken_at
+                 a.id attempt_id,a.worker,a.taken_at,a.deadline_at
           FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
           LEFT JOIN attempts a ON a.id=t.current_attempt'''
+ACTIVE = TASK + " WHERE t.state='working' AND a.deadline_at IS NOT NULL"
+
+
+def timeout(db, row, now):
+    task, attempt = row['task_id'], row['attempt_id']
+    event = uid()
+    transfer(db, event, 'forfeit', attempt, 'deposit:' + attempt, 'reward:' + task, row['deposit_g'])
+    db.execute('''INSERT INTO contracts
+                  SELECT task_id,version+1,title,criteria,reward_g+deposit_g,deposit_g,terms
+                  FROM contracts WHERE task_id=? AND version=?''', (task, row['version']))
+    db.execute("""UPDATE tasks SET state='open',version=version+1,current_attempt=NULL
+                  WHERE id=?""", (task,))
+    result = {'task_id': task, 'attempt_id': attempt, 'deadline_at': row['deadline_at'],
+              'state': 'open', 'version': row['version'] + 1,
+              'reward_g': row['reward_g'] + row['deposit_g'], 'forfeit_g': row['deposit_g']}
+    db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
+                  VALUES (?,'timeout',?,?,?)''', (event, attempt, now, encode(result).decode()))
+
+
+def expire_due(directory, *, clock=utc_now):
+    with connect(directory) as db:
+        db.execute('BEGIN IMMEDIATE')
+        now = clock()
+        rows = db.execute(ACTIVE + ' AND a.deadline_at<=? ORDER BY a.deadline_at LIMIT ?',
+                          (now, PAGE_SIZE)).fetchall()
+        for row in rows:
+            timeout(db, row, now)
+        db.commit()
+        return len(rows)
+
+
+def current_task(db, actor, action, data):
+    if action == 'take':
+        row = db.execute(TASK + ' WHERE t.id=?', (data['task_id'],)).fetchone()
+        if not row:
+            raise Problem(*MISSING)
+        if row['publisher'] == actor:
+            raise Problem(*FORBIDDEN)
+        return row
+
+    attempt = data['attempt_id']
+    requested = db.execute('SELECT task_id,worker FROM attempts WHERE id=?', (attempt,)).fetchone()
+    if not requested:
+        raise Problem(*MISSING)
+    row = db.execute(TASK + ' WHERE t.id=?', (requested['task_id'],)).fetchone()
+    if actor != (requested['worker'] if action == 'submit' else row['publisher']):
+        raise Problem(*FORBIDDEN)
+    if row['attempt_id'] != attempt:
+        # Only timeouts retire attempts in this template. Never act on the replacement.
+        raise Problem(*EXPIRED)
+    return row
 
 
 def page(db, sql, params):
@@ -134,10 +201,15 @@ def query(db, actor, action, data):
                              AND (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?''',
                     (actor, actor, data['before'], data['before']))
     if action == 'list':
-        return page(db, '''SELECT t.seq,t.id task_id,t.state,t.version,c.title,c.reward_g,c.deposit_g
-                           FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
-                           WHERE (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?''',
-                    (data['before'], data['before']))
+        result = page(db, '''SELECT t.seq,t.id task_id,t.state,t.version,c.title,c.reward_g,
+                                    c.deposit_g,c.terms,a.deadline_at
+                             FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
+                             LEFT JOIN attempts a ON a.id=t.current_attempt
+                             WHERE (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?''',
+                      (data['before'], data['before']))
+        for item in result['items']:
+            item['duration_seconds'] = json.loads(item.pop('terms')).get('duration_seconds')
+        return result
     if action == 'show':
         row = db.execute(TASK + ' WHERE t.id=?', (data['task_id'],)).fetchone()
         if not row:
@@ -169,56 +241,56 @@ def mutate(db, actor, action, data, guild, event, now):
         return invitation, {'invite_id': invitation}
     if action == 'post':
         task = uid()
+        terms = TERMS
+        if 'duration_seconds' in data:
+            terms = TERMS | {'template': 'm2-timed-test-v1', 'duration_seconds': data['duration_seconds'],
+                             'deadline': 'exclusive_from_take_utc', 'timeout': 'deposit_to_reward_reopen',
+                             'downtime': 'counts', 'timer_stops': 'on_submit'}
         db.execute('''INSERT INTO tasks(id,guild_id,publisher,version,state,created_at)
                       VALUES (?,?,?,1,'open',?)''', (task, guild['guild_id'], actor, now))
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?)',
                    (task, data['title'], data['criteria'], data['reward_g'], data['deposit_g'],
-                    encode(TERMS).decode()))
+                    encode(terms).decode()))
         db.execute("INSERT INTO accounts VALUES (?,'reward',?)", ('reward:' + task, actor))
         transfer(db, event, 'fund', task, 'wallet:' + actor, 'reward:' + task, data['reward_g'])
         return task, {'task_id': task, 'state': 'open', 'version': 1,
-                      'reward_g': data['reward_g'], 'deposit_g': data['deposit_g']}
+                      'reward_g': data['reward_g'], 'deposit_g': data['deposit_g'],
+                      'duration_seconds': terms.get('duration_seconds')}
+    raise AssertionError('missing mutation handler')
 
+
+def advance(db, row, actor, action, data, event, now):
+    task, attempt, deadline = row['task_id'], row['attempt_id'], row['deadline_at']
     if action == 'take':
-        row = db.execute(TASK + ' WHERE t.id=?', (data['task_id'],)).fetchone()
-        if not row:
-            raise Problem(*MISSING)
-        if row['publisher'] == actor:
-            raise Problem(*FORBIDDEN)
-        if row['state'] != 'open' or data['version'] != row['version']:
+        duration = json.loads(row['terms']).get('duration_seconds')
+        if (row['state'] != 'open' or data['version'] != row['version'] or
+                data.get('duration_seconds') != duration):
             raise Problem(*CONFLICT)
-        task, attempt = row['task_id'], uid()
-        db.execute('INSERT INTO attempts VALUES (?,?,?,?,?)',
-                   (attempt, task, row['version'], actor, now))
+        if duration:
+            end = datetime.fromisoformat(now) + timedelta(seconds=duration)
+            deadline = end.isoformat(timespec='microseconds')
+        attempt = uid()
+        db.execute('INSERT INTO attempts VALUES (?,?,?,?,?,?)',
+                   (attempt, task, row['version'], actor, now, deadline))
         db.execute("INSERT INTO accounts VALUES (?,'deposit',?)", ('deposit:' + attempt, actor))
         transfer(db, event, 'lock', attempt, 'wallet:' + actor, 'deposit:' + attempt, row['deposit_g'])
         db.execute("UPDATE tasks SET state='working',current_attempt=? WHERE id=?", (attempt, task))
         state = 'working'
+    elif action == 'submit':
+        if row['state'] != 'working':
+            raise Problem(*CONFLICT)
+        db.execute('INSERT INTO submissions VALUES (?,?,?)', (attempt, data['body'], now))
+        db.execute("UPDATE tasks SET state='submitted' WHERE id=?", (task,))
+        state = 'submitted'
+    elif action == 'accept':
+        if row['state'] != 'submitted':
+            raise Problem(*CONFLICT)
+        worker = 'wallet:' + row['worker']
+        transfer(db, event, 'pay', task, 'reward:' + task, worker, row['reward_g'])
+        transfer(db, event, 'return', attempt, 'deposit:' + attempt, worker, row['deposit_g'])
+        db.execute("UPDATE tasks SET state='completed',completed_at=? WHERE id=?", (now, task))
+        state = 'completed'
     else:
-        attempt = data['attempt_id']
-        row = db.execute(TASK + ' WHERE t.current_attempt=?', (attempt,)).fetchone()
-        if not row:
-            raise Problem(*MISSING)
-        task = row['task_id']
-        if action == 'submit':
-            if actor != row['worker']:
-                raise Problem(*FORBIDDEN)
-            if row['state'] != 'working':
-                raise Problem(*CONFLICT)
-            db.execute('INSERT INTO submissions VALUES (?,?,?)', (attempt, data['body'], now))
-            db.execute("UPDATE tasks SET state='submitted' WHERE id=?", (task,))
-            state = 'submitted'
-        elif action == 'accept':
-            if actor != row['publisher']:
-                raise Problem(*FORBIDDEN)
-            if row['state'] != 'submitted':
-                raise Problem(*CONFLICT)
-            worker = 'wallet:' + row['worker']
-            transfer(db, event, 'pay', task, 'reward:' + task, worker, row['reward_g'])
-            transfer(db, event, 'return', attempt, 'deposit:' + attempt, worker, row['deposit_g'])
-            db.execute("UPDATE tasks SET state='completed',completed_at=? WHERE id=?", (now, task))
-            state = 'completed'
-        else:
-            raise AssertionError('missing mutation handler')
+        raise AssertionError('missing transition')
     return attempt, {'task_id': task, 'attempt_id': attempt, 'state': state, 'version': row['version'],
-                     'reward_g': row['reward_g'], 'deposit_g': row['deposit_g']}
+                     'reward_g': row['reward_g'], 'deposit_g': row['deposit_g'], 'deadline_at': deadline}

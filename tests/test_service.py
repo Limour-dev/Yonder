@@ -18,7 +18,9 @@ def token():
     return 'member_' + secrets.token_hex(32)
 
 
-class Operations(unittest.TestCase):
+class GuildTest(unittest.TestCase):
+    now = NOW
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -30,7 +32,7 @@ class Operations(unittest.TestCase):
         self.call(self.b, 'join', self.invitation())
 
     def call(self, actor, op, data=None, key='test'):
-        return execute(self.path, actor, op, data or {}, key, clock=lambda: NOW)
+        return execute(self.path, actor, op, data or {}, key, clock=lambda: self.now)
 
     def invitation(self):
         code = 'invite_' + secrets.token_hex(32)
@@ -65,6 +67,8 @@ class Operations(unittest.TestCase):
             self.assertFalse(db.execute('''SELECT seq FROM entries GROUP BY seq
                                            HAVING sum(delta_g)!=0 OR count(*)!=2''').fetchall())
 
+
+class Operations(GuildTest):
     def test_genesis_racing_join_and_immutable_records(self):
         with self.assertRaises(FileExistsError):
             initialize(self.path, 999)

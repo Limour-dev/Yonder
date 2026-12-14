@@ -27,16 +27,11 @@ def initialize(directory: Path, grant_g: int, clock=utc_now):
     bootstrap = secret_file(directory / 'root.invite', 'invite', create=True)
     path = directory / DB_NAME
     private_file(path).close()
-    schema = Path(__file__).with_name('schema.sql').read_text(encoding='utf8')
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
-        db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA journal_mode=WAL')
-        db.executescript('BEGIN IMMEDIATE;\n' + schema)
-        for table in ('genesis', 'invites', 'contracts', 'submissions', 'attempts',
-                      'accounts', 'transfers', 'events'):
-            for op in ('UPDATE', 'DELETE'):
-                db.execute(f'''CREATE TRIGGER immutable_{table}_{op} BEFORE {op} ON {table}
-                               BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
+        build_v2(db, fresh=True)
+        db.execute('PRAGMA foreign_keys=ON')
+        db.execute('BEGIN IMMEDIATE')
         now = clock()
         db.execute("INSERT INTO genesis VALUES (1,?,?,?,'G','m1-test-v1',?,?)",
                    (uid(), uid(), uid(), grant_g, now))
@@ -45,30 +40,50 @@ def initialize(directory: Path, grant_g: int, clock=utc_now):
         db.commit()
 
 
+def check_database(db):
+    if (db.execute('PRAGMA integrity_check').fetchall() != [('ok',)] or
+            db.execute('PRAGMA foreign_key_check').fetchone()):
+        raise ValueError('database check failed; discard this copy')
+
+
+def build_v2(db, *, fresh=False):
+    files = ['schema.sql', 'migrate_v2.sql'] if fresh else ['migrate_v2.sql']
+    sql = '\n'.join(Path(__file__).with_name(f).read_text(encoding='utf8') for f in files)
+    db.execute('PRAGMA foreign_keys=OFF')
+    db.executescript('BEGIN IMMEDIATE;\n' + sql)
+    for table in ('genesis', 'invites', 'contracts', 'submissions', 'attempts',
+                  'accounts', 'transfers', 'events'):
+        for op in ('UPDATE', 'DELETE'):
+            db.execute(f'''CREATE TRIGGER IF NOT EXISTS immutable_{table}_{op} BEFORE {op} ON {table}
+                           BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
+    check_database(db)
+    db.commit()
+
+
 @contextmanager
-def connect(directory: Path):
+def connect(directory: Path, *, version=2):
     uri = (directory / DB_NAME).resolve().as_uri() + '?mode=rw'
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA synchronous=FULL')
-        if db.execute('PRAGMA user_version').fetchone()[0] != 1:
-            raise ValueError('unsupported schema; check path and restore a compatible backup')
+        if db.execute('PRAGMA user_version').fetchone()[0] != version:
+            raise ValueError(f'unsupported schema; expected v{version}; migrate v1 or check path')
         if not db.execute('SELECT id FROM genesis WHERE singleton=1').fetchone():
             raise ValueError('missing genesis')
         yield db  # close also rolls back any failed/uncommitted transaction
 
 
-def backup(directory: Path, target: Path):
-    with connect(directory) as db:
+def backup(directory: Path, target: Path, *, migrate=False):
+    with connect(directory, version=1 if migrate else 2) as db:
         target.mkdir(mode=0o700)
         path = target / DB_NAME
         private_file(path).close()
         with closing(sqlite3.connect(path)) as snapshot:
             db.backup(snapshot)
-            if (snapshot.execute('PRAGMA integrity_check').fetchall() != [('ok',)] or
-                    snapshot.execute('PRAGMA foreign_key_check').fetchone()):
-                raise ValueError('snapshot integrity check failed; discard this backup')
+            check_database(snapshot)
+            if migrate:
+                build_v2(snapshot)
 
 
 class Problem(Exception):
