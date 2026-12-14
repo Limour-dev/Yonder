@@ -1,4 +1,4 @@
-"""Online backup across expiry, access changes and contract closures, including failed publication."""
+"""Online backup across expiry, access changes, closures and auctions, including failed publication."""
 
 from contextlib import contextmanager, redirect_stderr
 from functools import partial
@@ -87,6 +87,15 @@ class BackupWindow(GuildTest):
             store.backup(self.path, target)
         return receipt
 
+    def read(self, actor, action, **data):
+        return service.execute(self.path, actor, action, data, clock=lambda: self.now,
+                               connection=store.connect(self.path, readonly=True))
+
+    def items(self, actor, action, **filters):
+        page = self.read(actor, action, before=0, **filters)
+        self.assertIsNone(page['next_before'])
+        return page['items']
+
 
 class AccessRecovery(BackupWindow):
     def test_rotation_and_revocation_across_publication_windows(self):
@@ -156,9 +165,11 @@ class AccessRecovery(BackupWindow):
         self.assertNotIn('credential_states', plain)
         self.assertNotIn('invite_states', plain)
         self.assertNotIn('event_states', plain)
+        self.assertNotIn('bid_states', plain)
 
     def test_inspect_rejects_secrets_without_echoing_them(self):
-        for option, value in (('--credential-id', self.a), ('--invite-id', invite_code()), ('--event-id', self.b)):
+        for option, value in (('--credential-id', self.a), ('--invite-id', invite_code()),
+                              ('--event-id', self.b), ('--bid-id', self.a)):
             args = ['yonder.server', 'inspect', str(self.path), option, value]
             with (patch.object(sys, 'argv', args), redirect_stderr(StringIO()) as errors,
                   self.assertRaises(SystemExit) as failure):
@@ -168,15 +179,6 @@ class AccessRecovery(BackupWindow):
 
 
 class OutcomeRecovery(BackupWindow):
-    def read(self, actor, action, **data):
-        return service.execute(self.path, actor, action, data, clock=lambda: self.now,
-                               connection=store.connect(self.path, readonly=True))
-
-    def items(self, actor, action, **filters):
-        page = self.read(actor, action, before=0, **filters)
-        self.assertIsNone(page['next_before'])
-        return page['items']
-
     def test_accept_and_cancel_across_publication_windows(self):
         before, middle, after = (self.path.parent / name for name in ('before', 'middle', 'after'))
         first = self.call(self.a, 'post', POST, 'first')
@@ -311,6 +313,110 @@ class OutcomeRecovery(BackupWindow):
                     self.assertEqual([(r['kind'], r['reference'], r['amount_g']) for r in rows],
                                      transfers if settled else [])
                 self.assert_ledger(3000)
+
+
+class AuctionRecovery(BackupWindow):
+    rare_names = ('远方',)
+
+    def setUp(self):
+        super().setUp()
+        lot, = self.items(self.a, 'rare-names')
+        self.auction = lot['auction_id']
+        lease = self.read(self.a, 'me')['name_lease']['lease_id']
+        first = self.call(self.a, 'bid-name', dict(auction_id=self.auction, amount_g=40, replace_lease_id=lease))
+        self.first = first['event_id']
+        self.higher = dict(auction_id=self.auction, amount_g=70)
+
+    def test_outbid_and_award_across_publication_windows(self):
+        before, pending, after = (self.path.parent / name for name in ('before', 'pending', 'after'))
+        self.now = at(86400, -1)
+        top = self.backup_during(before, self.b, 'bid-name', self.higher)['event_id']
+        self.now = at(86400)
+        self.assertEqual(self.backup_during(pending, None, 'scan'), 1)
+        award = self.read(self.b, 'me')['name_lease']['lease_id']
+        store.backup(self.path, after)
+
+        # Inspect at cutoff without awarding either earlier copy's leader.
+        for path, first_state, top_state, escrow in (
+            (before, 'pending_award', 'missing', 40),
+            (pending, 'outbid', 'pending_award', 70),
+            (after, 'outbid', 'won', 0),
+        ):
+            with self.subTest(snapshot=path.name), patch.object(self, 'path', path):
+                report = server.inspect_guild(path, clock=lambda: self.now, bid_ids=[self.first, top],
+                                              event_ids=[self.first, top, award])
+                self.assertEqual(report['bid_states'], {self.first: first_state, top: top_state})
+                self.assertEqual(report['event_states'], {
+                    self.first: 'present', top: 'missing' if path == before else 'present',
+                    award: 'present' if path == after else 'missing',
+                })
+                due = 1 if escrow else 0
+                self.assertEqual(report['auctions'], dict(active_count=due, due_count=due, escrow_g=escrow,
+                                                          earliest_close_at=self.now if escrow else None))
+                self.check_bid(self.a, self.first, 40, first_state, top)
+                self.check_bid(self.b, top, 70, top_state, award)
+                self.assertEqual(self.items(self.a, 'history', event_id=award), [])
+                self.assertEqual(self.items(self.b, 'history', event_id=self.first), [])
+                with store.connect(path, readonly=True) as db:
+                    self.assertEqual(store.balance(db, 'name_fees'), 70 if path == after else 0)
+                self.assert_ledger(2000)
+
+        report = json.loads(subprocess.check_output([
+            sys.executable, '-m', 'yonder.server', 'inspect', after,
+            '--bid-id', self.first, '--bid-id', top, '--bid-id', award, '--event-id', award,
+        ], timeout=10))
+        self.assertEqual(report['bid_states'], {self.first: 'outbid', top: 'won', award: 'missing'})
+        self.assertEqual(report['event_states'], {award: 'present'})
+        self.assertNotIn(self.auction, str(report))
+        self.assertNotIn('远方', str(report))
+
+    def check_bid(self, actor, bid, amount, state, resolution):
+        pending = state == 'pending_award'
+        resolved = state in ('outbid', 'won')
+        me = self.read(actor, 'me')
+        self.assertEqual(me['unread_name_notices'], int(resolved))
+        self.assertEqual(me['leading_bid']['amount_g'] if me['leading_bid'] else None, amount if pending else None)
+        lot, = self.items(actor, 'rare-names')
+        self.assertEqual(lot['leading'], pending)
+        wallet = self.read(actor, 'wallet')
+        self.assertEqual(wallet['available_g'], 1000 - amount if pending or state == 'won' else 1000)
+        self.assertEqual(wallet['escrow_g'], amount if pending else 0)
+        funding = self.items(actor, 'history', event_id=bid)
+        self.assertEqual([(r['kind'], r['destination'], r['amount_g']) for r in funding],
+                         [] if state == 'missing' else [('name_bid', 'bid:' + bid, amount)])
+        notices = self.items(actor, 'name-notices')
+        rows = self.items(actor, 'history', event_id=resolution)
+        if not resolved:
+            self.assertEqual((notices, rows), ([], []))
+            return
+        notice, = notices
+        row, = rows
+        self.assertEqual((notice['kind'], notice['bid_id'], notice['auction_id'], notice['resolution_event_id']),
+                         (state, bid, self.auction, resolution))
+        self.assertEqual((row['seq'], row['source'], row['amount_g']), (notice['seq'], 'bid:' + bid, amount))
+        if state == 'won':
+            self.assertEqual((row['kind'], row['reference'], row['destination']),
+                             ('name_rent', resolution, 'name_fees'))
+            self.assertEqual(me['name_lease']['lease_id'], resolution)
+        else:
+            self.assertEqual((row['kind'], row['reference'], row['destination']),
+                             ('name_refund', bid, 'wallet:' + me['member_id']))
+
+    def test_bid_states_share_inspection_snapshot(self):
+        def outbid():
+            self.call(self.b, 'bid-name', self.higher)
+            return self.now
+
+        report = server.inspect_guild(self.path, clock=outbid, bid_ids=[self.first])
+        self.assertEqual(report['bid_states'], {self.first: 'leading'})
+        self.assertEqual(report['auctions']['escrow_g'], 40)
+        self.assertEqual(server.inspect_guild(self.path, bid_ids=[self.first])['bid_states'], {self.first: 'outbid'})
+
+    def test_missing_leader_without_refund_or_rent_is_not_a_win(self):
+        with store.connect(self.path) as db:
+            db.execute('DELETE FROM name_bids')
+        report = server.inspect_guild(self.path, bid_ids=[self.first])
+        self.assertEqual(report['bid_states'], {self.first: 'inconsistent'})
 
 
 class BackupPublication(ContractCase):

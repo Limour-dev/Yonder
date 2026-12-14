@@ -69,7 +69,8 @@ class Names(GuildTest):
         self.assertEqual(results['unread_name_notices'], 1)
         item, = results['items']
         self.assertEqual(item, dict(seq=item['seq'], amount_g=12, kind='outbid', name='Café', bid_id=bid,
-                                    auction_id=auction, created_at=self.now, read_at=None))
+                                    auction_id=auction, resolution_event_id=top['event_id'],
+                                    created_at=self.now, read_at=None))
         self.now = day(1)
         self.assertEqual(self.notices(self.a)['items'], [])  # Closed, not awarded by a read.
         self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 40)
@@ -243,7 +244,11 @@ class Names(GuildTest):
         self.reject('auction_closed', self.b, 'bid-name', first, 'stale')
         new_id = self.lot(self.b)['auction_id']
         self.assertNotEqual(new_id, ref['auction_id'])
-        self.call(self.b, 'bid-name', dict(auction_id=new_id, amount_g=1), 'new')
+        again = self.call(self.b, 'bid-name', dict(auction_id=new_id, amount_g=1), 'new')
+        # The same name has changed lease and auction IDs, but old bid outcomes stay put.
+        bids = [bid['event_id'], receipt['event_id'], again['event_id']]
+        states = inspect_guild(self.path, clock=lambda: self.now, bid_ids=bids)['bid_states']
+        self.assertEqual(states, {bids[0]: 'outbid', bids[1]: 'won', bids[2]: 'leading'})
         self.assert_ledger(2000)
 
     def test_racing_bids_and_interrupted_award(self):
@@ -285,9 +290,12 @@ class NameCLI(ClientCase):
         self.cli('B', 'join', '', invite)
         auction = self.cli('B', 'rare-names')['items'][0]['auction_id']
         bid = self.cli('B', 'bid-name', auction, '--amount', '4', '--key', 'b')['event_id']
-        self.cli('A', 'bid-name', auction, '--amount', '6', '--key', 'a')
+        top = self.cli('A', 'bid-name', auction, '--amount', '6', '--key', 'a')['event_id']
         self.assertEqual(self.cli('B', 'me')['unread_name_notices'], 1)
-        self.assertEqual(self.cli('B', 'name-notices')['items'][0]['bid_id'], bid)
+        notice, = self.cli('B', 'name-notices')['items']
+        self.assertEqual((notice['bid_id'], notice['resolution_event_id']), (bid, top))
+        refund, = self.cli('B', 'history', '--event-id', notice['resolution_event_id'])['items']
+        self.assertEqual((refund['seq'], refund['kind'], refund['reference']), (notice['seq'], 'name_refund', bid))
         self.cli('A', 'read-name-notice', bid, error='not_found')
         receipt = self.cli('B', 'read-name-notice', bid)
         self.stop()

@@ -11,7 +11,7 @@ class Selection(unittest.TestCase):
         self.assertFalse(runner.affected(['docs/quickstart.md']))
         self.assertEqual(runner.affected(['tests/test_extend.py']), {'tests.test_extend'})
         self.assertEqual(runner.affected(['yonder/names.py', 'tests.test_names.Names']),
-                         {'tests.test_names', 'tests.test_service'})
+                         {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery'})
         self.assertEqual(runner.affected(['yonder/web/app.js']), {'tests.test_cli.Web'})
         self.assertEqual(runner.affected(['yonder/rpc.py', 'yonder/sealed.py']),
                          {'tests.test_crypto', 'tests.test_https'})

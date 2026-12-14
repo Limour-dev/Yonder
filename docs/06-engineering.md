@@ -24,6 +24,7 @@
 - `backup` 在目标目录旁用私有临时目录复制数据库，暂存文件不使用 `inspect`、`serve` 识别的库名。完整性和外键检查通过、连接关闭后，独占创建目标目录，再在同一文件系统内改名发布 `guild.sqlite3`。文件改名与创建目录不是同一步，不能用目录存在代替命令成功退出。
 - `inspect` 在同一个只读事务中检查数据库、计时和[指定凭证与邀请的状态](quickstart/recovery.md#启动前只读核对撤权)。只按收据 ID 查 `credentials.revoked_at` 和注册时使用的 `invite_status`，不返回摘要，不通过 HTTP 开放。完整性检查无法判断备份是否包含最后一次撤权，须与库外留存的收据核对。
 - `inspect --event-id` 在上述事务中按 `events.id` 主键查[收据是否存在](quickstart/recovery.md#启动前只读核对收据)，不读取 `result`、请求键或摘要。`event_states` 只含指定 ID 的 `present` 或 `missing`，未指定时省略。检查不执行成员请求，不验证收据内容或补账。
+- `inspect --bid-id` 只查指定的 `bid-name` 事件。按 `name_bids.bid_id` 找领先记录，按 `transfers.source` 找该笔托管的转出流水。两者合计应恰有一条；领先时按报告的 `as_of` 判断是否已截拍。`bid_states` 只返回[出价状态](quickstart/recovery.md#启动前只读核对竞拍)，不核验逐笔金额，不从当前昵称或租约反推历史。
 - 同一服务只在固定 GET 路径提供网页、JS、CSS 与插图。限制本机 Host 与浏览器 Origin，无跨域授权，不从公会目录提供下载。后端仍校验凭证、权限、条款与版本。页面将成员文本按纯文本呈现，不把不可信内容插入 HTML。
 - 网页进入大厅与刷新委托首页、CLI `lobby` 共用 `lobby` 只读操作（明文入口 `POST /v1/lobby`，请求体 `{}`）。在同一个 SQLite 读事务内鉴权、取时并查询本人身份与提醒、委托首屏及钱包。首屏沿用 `list` 的可见范围和游标，不接受成员 ID、筛选条件或任意动作组合。续页用独立的 `list` 请求，不跨请求保留快照。
 - 邀请码为 20 个独立随机字符（32 个符号，100 位随机性），每四个一组。客户端将手输码和文件中的码统一为大写、连字符分组后再计算摘要或提交。
@@ -55,7 +56,7 @@
 - `/v1/<action>` 以 POST 传 UTF-8 JSON，客户端只通过 HTTP 办事。`Authorization: Bearer …` 标识本人，写入另传 `Idempotency-Key`；不接受代办、自报余额或客户端时间。`join` 首次绑定本地随机凭证，邀请码只存摘要。已有凭证先检查撤权再看历史收据；`me` 返回当前 `credential_id`，可由本人[轮换登录凭证](quickstart/members.md#成员凭证轮换)。请求上限 64 KiB，列表每页 20 条。
 - `join` 可省略 `name`。`me` 返回当前 `name`（无租约为成员 ID）、`name_lease` 和本人 `leading_bid`。`show` 的 `publisher_name`、`worker_name` 为当前显示名，不写入合同。`name_leases` 按规范名和成员分别唯一；`lease-name` 申领普通名，`renew-name` 核对本人 `lease_id` 和 `price_g` 再换发，`release-name` 按本人租约 ID 放弃。按服务端 UTC 即时判断到期，不依赖后台清理。历史收据保留原值。
 - `rare-names` 分页列出建会时指定的稀有昵称。`bid-name` 确认本轮 `auction_id`、整额 `amount_g` 和已有租约的 `replace_lease_id`。每轮只保留一个领先出价，同一成员只能领先一轮。扫描器在同一事务收取托管、替换租约、写入按轮唯一的 `award-name` 系统事件并更换轮次 ID；重复扫描或旧轮迟到请求不能再扣款。详见[昵称租约](quickstart/names.md)。
-- `name-notices` 传 `before`（首屏 0），与 `me` 共用当前租约提醒及未读结果数。按本人 `bid-name` 事件关联从对应托管账户转出的 `name_refund`、`name_rent`，按流水序号倒序分页。稀有昵称续租费从钱包支付，不产生中标通知。`read-name-notice` 要求 `bid_id` 与幂等键相同，先核对本人出价已有结果，复用 `(actor,action,request_key)` 唯一收据记录已读时间。
+- `name-notices` 传 `before`（首屏 0），与 `me` 共用当前租约提醒及未读结果数。按本人 `bid-name` 事件关联从对应托管账户转出的 `name_refund`、`name_rent`，按流水序号倒序分页。`resolution_event_id` 来自该笔本人可见流水的 `event_id`，不返回触发退款的其他成员的收据。稀有昵称续租费从钱包支付，不产生中标通知。`read-name-notice` 要求 `bid_id` 与幂等键相同，先核对本人出价已有结果，复用 `(actor,action,request_key)` 唯一收据记录已读时间。
 - `invites` 传 `before`（首屏 0），只给创世成员返回自己签发的邀请 ID、签发时间、状态与分页序号，不返回摘要、原码或受邀者。`revoke-invite` 传 `invite_id`，客户端以同一 ID 作幂等键。`invite_status` 视图从注册引用和唯一撤回事件推导状态，注册和撤回都在写锁内核对 `unused`，不改动原签发记录。
 - `rotate` 传当前 `credential_id` 与新凭证的 `replacement_hash`（SHA-256 小写十六进制）。服务端从认证结果确定主体；仅首次写入时要求 ID 与当前凭证相同。新摘要不能与任何现存或已撤销的凭证重复。写锁内同事务新增凭证、标记旧凭证 `revoked_at` 并写事件，`events.credential_id` 记录旧凭证，`object_id` 指向新凭证。旧凭证不能再鉴权或重新注册；已在旧快照鉴权的在途读取仍可能完成。原收据仍按成员、动作和键查询，不能用已撤销的凭证取回。
 - `init` 直接执行 [schema.sql](../yonder/schema.sql)，在同一事务启用不可变触发器、写入创世记录并复核完整性与外键。`store.py` 的 `SCHEMA_VERSION` 仅用来拒绝不匹配的开发库，不对应发布版本。正式上线运营前不维护逐版升级脚本，见[开发期数据目录](quickstart/recovery.md#开发期数据目录)。创世策略 `policy` 与具体合同 `terms.template` 分开。

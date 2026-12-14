@@ -26,7 +26,7 @@ def display(db, member, now):
 
 
 # Only transfers OUT of a bid escrow resolve a bid. A renewal also pays name_rent,
-# but from a wallet. Never expose the competing bidder's receipt on a refund.
+# but from a wallet. Show the event ID already in history, not the competing bidder's receipt.
 OUTCOMES = '''FROM events b JOIN transfers t ON t.source='bid:' || b.id
               LEFT JOIN events seen ON seen.actor=b.actor AND seen.action='read-name-notice'
                                    AND seen.request_key=b.id
@@ -35,7 +35,7 @@ OUTCOMES = '''FROM events b JOIN transfers t ON t.source='bid:' || b.id
 
 def notices(db, actor, before, now, page):
     result = page(db, '''SELECT t.seq,t.amount_g,t.kind,b.id bid_id,b.object_id auction_id,b.result,
-                                seen.created_at read_at,
+                                t.event_id resolution_event_id,seen.created_at read_at,
                                 (SELECT created_at FROM events WHERE id=t.event_id) created_at
                          ''' + OUTCOMES + ' AND (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?',
                   (actor, before, before))

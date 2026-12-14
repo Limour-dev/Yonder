@@ -36,7 +36,7 @@ IMPACT = {
         'tests.test_cli.TwoClients.test_subcontract_after_snapshot_and_parent_abandonment',
         'tests.test_cli.TwoClients.test_extend_then_dispute_and_settle_across_snapshots',
     },
-    'yonder/names.py': {'tests.test_names', 'tests.test_service'},
+    'yonder/names.py': {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery'},
     'yonder/rpc.py': CRYPTO,
     'yonder/sealed.py': CRYPTO,
     'requirements-e2ee.txt': CRYPTO,

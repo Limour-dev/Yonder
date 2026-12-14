@@ -153,17 +153,17 @@ class GuildServer:
             await listener.wait_closed()
 
 
-def inspect_states(db, query, ids):
+def inspect_states(db, query, ids, *params):
     states = {}
     for identifier in ids:
         if not re.fullmatch('[0-9a-f]{32}', identifier):
             raise ValueError('expected a 32-character lowercase hex ID, not a member key or invitation code')
-        row = db.execute(query, (identifier,)).fetchone()
+        row = db.execute(query, (identifier, *params)).fetchone()
         states[identifier] = row[0] if row else 'missing'
     return states
 
 
-def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(), event_ids=()):
+def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(), event_ids=(), bid_ids=()):
     """Report restart exposure without running the expiry scanner or opening a listener."""
     with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
@@ -189,6 +189,19 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
             report['invite_states'] = inspect_states(db, 'SELECT state FROM invite_status WHERE invite_id=?', invite_ids)
         if event_ids:
             report['event_states'] = inspect_states(db, "SELECT 'present' FROM events WHERE id=?", event_ids)
+        if bid_ids:
+            # Each bid is either still leading or has one transfer out of its own escrow.
+            report['bid_states'] = inspect_states(db, '''
+                SELECT CASE WHEN count(t.seq) + (n.bid_id IS NOT NULL) != 1 THEN 'inconsistent'
+                            WHEN n.closes_at <= ?2 THEN 'pending_award'
+                            WHEN n.bid_id IS NOT NULL THEN 'leading'
+                            WHEN min(t.kind) = 'name_refund' THEN 'outbid'
+                            WHEN min(t.kind) = 'name_rent' THEN 'won'
+                            ELSE 'inconsistent' END
+                FROM events b LEFT JOIN name_bids n ON n.bid_id=b.id
+                LEFT JOIN transfers t ON t.source='bid:' || b.id
+                WHERE b.id=?1 AND b.action='bid-name'
+                GROUP BY b.id,n.bid_id,n.closes_at''', bid_ids, now)
         return report
 
 
@@ -199,7 +212,7 @@ def main():
     init.add_argument('directory', type=Path)
     init.add_argument('--grant', required=True, type=int, help='test G issued once per registration')
     init.add_argument('--rare-name', action='append', default=[], help='reserve nickname for auction (repeatable)')
-    inspect = commands.add_parser('inspect', help='check database, timers and selected access or event IDs without writing')
+    inspect = commands.add_parser('inspect', help='check database, timers and selected IDs without writing')
     inspect.add_argument('directory', type=Path)
     inspect.add_argument('--credential-id', action='append', default=[], metavar='ID',
                          help='check a credential ID, never a member key (repeatable)')
@@ -207,6 +220,8 @@ def main():
                          help='check an invitation ID, never the code (repeatable)')
     inspect.add_argument('--event-id', action='append', default=[], metavar='ID',
                          help='check whether a receipt event ID is present (repeatable)')
+    inspect.add_argument('--bid-id', action='append', default=[], metavar='ID',
+                         help='check the state of a nickname bid by its bid-name event ID (repeatable)')
     serve = commands.add_parser('serve', help='serve an existing test guild')
     serve.add_argument('directory', type=Path)
     serve.add_argument('--port', type=int, default=PORT)
@@ -224,7 +239,7 @@ def main():
             initialize(args.directory, args.grant, rare_names=args.rare_name)
         elif args.action == 'inspect':
             report = inspect_guild(args.directory, credential_ids=args.credential_id,
-                                   invite_ids=args.invite_id, event_ids=args.event_id)
+                                   invite_ids=args.invite_id, event_ids=args.event_id, bid_ids=args.bid_id)
             sys.stdout.buffer.write(encode(report) + b'\n')
         elif args.action == 'backup':
             backup(args.directory, args.target)

@@ -66,6 +66,23 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 
 若双方已[和解](dispute.md)，用 `--event-id` 分别查 `settle` 收据的 `offer_id` 和 `event_id`。前者是提案，后者才是结案。**提案存在、结案缺失时，即使提案金额与收据完全一致，也不要再次确认。**
 
+### 启动前只读核对竞拍
+
+从 `bid-name` 收据取 `event_id`，或从[昵称通知](names.md#昵称通知)取 `bid_id`。每次出价有独立的 ID，不要填 `auction_id`。把下例的 `BID_ID` 换成要查的出价 ID；有多笔就重复 `--bid-id`。若已留存结果通知，还可用 `--event-id` 查通知的 `resolution_event_id`（下例 `RESULT_ID`）。
+
+```sh
+python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
+  --bid-id BID_ID --event-id RESULT_ID
+```
+
+`bid_states` 按出价列出快照中的状态：
+
+- `leading`：仍在托管，检查时尚未截拍。`pending_award`：已到截拍时间，仍未结算。**两者都不代表中标。**
+- `outbid`：被超价，已有退款流水。`won`：已有从该笔托管支付租金的流水，不代表租约目前有效。
+- `missing`：找不到该笔出价，先检查是否错填了其他类型的 ID。`inconsistent`：无法从领先记录和托管转出流水确定唯一结果，停止恢复，不要改库补账。
+
+**不要启动旧快照来试探谁中标。** 例如甲出 40 G，乙在截拍前加到 70 G。若快照中甲为 `pending_award`、乙为 `missing`，恢复计时可能把昵称授给甲。若乙在原库已中标而快照只显示 `pending_award`，再次结算也会产生不同的授名事件和租约。发现与留存记录不符时保持隔离，另找更新的成功备份。
+
 ## 从快照启动并核账
 
 检查通过后，只在隔离环境启动一份服务，不要让同一身份的两份节点同时写入。
@@ -107,6 +124,21 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 | 500 / 100 | `pay` 100、`return` 500 | `return` 200、`pay` 100 |
 
 第二行是和解，不是撤单。撤单没有接单尝试或退押。上面的 `OutcomeRecovery` 命令也会复现这[三种和解](../devlog/051-settlement-recovery.md)。
+
+### 竞拍退款与租金核账
+
+在各自的成员终端用 `python3 -m yonder name-notices` 找到对应出价。未读数不等于退款或中标次数，已读通知也可查。用下面两条命令分别核对托管和结算，替换 ID 后运行：
+
+```sh
+python3 -m yonder history --event-id BID_ID      # bid_id：本人出价
+python3 -m yonder history --event-id RESULT_ID   # resolution_event_id：退款或收租
+```
+
+1. 出价时的 `name_bid` 将出价全额从钱包转到 `bid:` 加 `bid_id`。若仍在托管，查 `me.leading_bid`、`rare-names` 和 `wallet`，此时没有结果通知。
+2. 结果流水的 `seq` 和 `amount_g` 应与通知一致，来源为上述托管账户。`outbid` 对应 `name_refund`，`reference` 是原出价 ID。触发退款的是下一笔更高出价，同一个事件，原出价人只见自己的退款，新出价人只见自己的托管。
+3. `won` 对应 `name_rent`，去向是 `name_fees`，`reference` 是授名事件 ID，也是首次获租的 `lease_id`。此时托管减少，不再扣钱包。续租也记 `name_rent`，但从钱包支付，不产生中标通知。
+
+用 `python3 -m tests tests.test_backup.AuctionRecovery` 在临时公会复现[三个备份时点](../devlog/052-auction-recovery.md)。
 
 ## 开发期数据目录
 
