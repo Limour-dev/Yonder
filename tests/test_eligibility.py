@@ -1,7 +1,5 @@
-from tests.test_extend import at
-from tests.test_service import GuildTest, POST, token
-from tests.test_timed import DURATION
-from yonder.service import expire_due
+from tests.contracts import DURATION, at
+from tests.guild import GuildTest, POST, token
 from yonder.store import backup, connect
 
 
@@ -42,7 +40,7 @@ class Eligibility(GuildTest):
         self.assertEqual(results[1], results[3])
         self.assertFalse(self.call(self.b, 'show', task)['eligible_to_take'])
         self.now = at(600)
-        self.assertEqual(expire_due(self.path, clock=lambda: self.now), 1)
+        self.assertEqual(self.call(None, 'scan'), 1)
         snapshot = self.path.parent / 'snapshot'
         backup(self.path, snapshot)
         self.path = snapshot
@@ -86,7 +84,7 @@ class Eligibility(GuildTest):
         self.assertEqual((result['deadline_at'], result['reward_g']), (at(150), 550))
         self.assertEqual(self.call(self.c, 'failures', task | {'before': 0})['items'], [])
         self.now = at(150)
-        self.assertEqual(expire_due(self.path, clock=lambda: self.now), 1)
+        self.assertEqual(self.call(None, 'scan'), 1)
         self.reject('forbidden', d, 'take', take | {'version': 3})
         self.assertTrue(self.call(self.c, 'show', task)['eligible_to_take'])
         self.assertEqual(self.call(d, 'wallet')['available_g'], 1000)
@@ -162,7 +160,7 @@ class Eligibility(GuildTest):
         self.call(self.c, 'abandon', {'attempt_id': claim['attempt_id'], 'body': 'private'})
         self.call(self.b, 'take', task | options | {'version': 3})
         self.now = at(91)
-        self.assertEqual(expire_due(self.path, clock=lambda: self.now), 1)
+        self.assertEqual(self.call(None, 'scan'), 1)
         snapshot = self.path.parent / 'snapshot'
         backup(self.path, snapshot)
         self.path = snapshot
@@ -185,7 +183,7 @@ class Eligibility(GuildTest):
         self.call(self.b, 'take', first | DURATION)
         self.reject('state_changed', self.b, 'decline-priority', first)
         self.now = at(60)
-        self.assertEqual(expire_due(self.path, clock=lambda: self.now), 1)
+        self.assertEqual(self.call(None, 'scan'), 1)
         self.reject('state_changed', self.b, 'decline-priority', first)
         self.reject('forbidden', self.c, 'take', task | DURATION | {'version': 2})
         self.call(self.b, 'decline-priority', task | {'version': 2})

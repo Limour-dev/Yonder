@@ -1,23 +1,16 @@
 import sqlite3
 
-from tests.test_abandon import OPT_IN
-from tests.test_extend import OPTIONS, at
-from tests.test_service import GuildTest, POST
-from tests.test_timed import DURATION
-from yonder.service import expire_due
+from tests.contracts import ContractCase, DURATION, OPTIONS, at
+from tests.guild import POST
 from yonder.store import connect
 
 
 DISPUTE = {'allow_dispute': True}
 
 
-class Dispute(GuildTest):
+class Dispute(ContractCase):
     def start(self, options=DURATION):
-        options = options | DISPUTE
-        post = self.call(self.a, 'post', POST | options)
-        self.task = {'task_id': post['task_id']}
-        self.take = self.task | options | {'version': 1}
-        self.ref = {'attempt_id': self.call(self.b, 'take', self.take)['attempt_id']}
+        self.start_contract(options | DISPUTE)
 
     def submit(self):
         self.call(self.b, 'submit', self.ref | {'body': 'private delivery'})
@@ -31,19 +24,7 @@ class Dispute(GuildTest):
     def confirmation(self, offer):
         return self.ref | {'offer_id': offer['event_id'], 'publisher_refund_g': offer['publisher_refund_g']}
 
-    def test_opt_in_and_legacy_isolation(self):
-        self.reject('invalid_fields', self.a, 'post', POST | DISPUTE)
-        for flag in (1, False, 'true'):
-            self.reject('invalid_fields', self.a, 'post', POST | DURATION | {'allow_dispute': flag})
-        for i, options in enumerate(({}, DURATION, OPT_IN, OPTIONS)):
-            key = str(i)
-            task = self.call(self.a, 'post', POST | options | {'reward_g': 1}, key)
-            take = {'task_id': task['task_id'], 'version': 1} | options
-            self.reject('state_changed', self.b, 'take', take | DURATION | DISPUTE, key)
-            claim = self.call(self.b, 'take', take, key)
-            body = {'attempt_id': claim['attempt_id'], 'body': 'text'}
-            self.call(self.b, 'submit', body, key)
-            self.reject('state_changed', self.a, 'dispute', body, key)
+    def test_worker_must_consent_and_cannot_dispute_after_acceptance(self):
         task = {'task_id': self.call(self.a, 'post', POST | DURATION | DISPUTE)['task_id']}
         take = task | DURATION | {'version': 1}
         self.reject('state_changed', self.b, 'take', take)
@@ -77,7 +58,7 @@ class Dispute(GuildTest):
         self.reject('forbidden', self.b, 'settle', confirm)
         self.reject('state_changed', self.a, 'settle', confirm | {'publisher_refund_g': 1})
         self.now = at(864000)
-        self.assertEqual(expire_due(self.path, clock=lambda: self.now), 0)
+        self.assertEqual(self.call(None, 'scan'), 0)
         for actor in (self.a, self.b):
             row = self.call(actor, 'show', self.task)
             self.assertEqual(row['dispute']['body'], self.reason['body'])
@@ -100,7 +81,7 @@ class Dispute(GuildTest):
         self.call(self.c, 'join', self.invitation())
         self.start(OPTIONS)
         self.now = at(60)
-        self.assertEqual(expire_due(self.path, clock=lambda: self.now), 1)
+        self.assertEqual(self.call(None, 'scan'), 1)
         claim = self.call(self.c, 'take', self.take | {'version': 2})
         old, self.ref = self.ref, {'attempt_id': claim['attempt_id']}
         self.call(self.c, 'extend', self.ref | {'add_deposit_g': 100})

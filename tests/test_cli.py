@@ -2,141 +2,16 @@
 
 from http.client import HTTPConnection
 import json
-import os
-from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import time
-import unittest
 
+from tests.client import ClientCase
 from yonder.common import encode, secret_file
 from yonder.service import execute
 
 
-class ClientCase(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
-        self.guild = self.root / 'guild'
-        self.server = None
-        self.addCleanup(self.stop)
-        self.boot()
-
-    def boot(self):
-        self.server_command('init', self.guild, '--grant', '1000')
-        self.start(self.guild)
-
-    def server_command(self, *args):
-        subprocess.run([sys.executable, '-m', 'yonder.server', *args], check=True, timeout=10)
-
-    def start(self, guild, *options):
-        self.server = subprocess.Popen(
-            [sys.executable, '-m', 'yonder.server', 'serve', guild, *options, '--port', '0'],
-            stdout=subprocess.PIPE, text=True)
-        self.port = self.server.stdout.readline().strip().split(':')[-1]
-        self.assertTrue(self.port.isdigit())
-
-    def stop(self):
-        if self.server is None:
-            return
-        if self.server.poll() is None:
-            self.server.kill()
-        self.server.communicate(timeout=10)
-        self.server = None
-
-    def cli(self, who, *args, body=b'', error=None):
-        python = os.getenv('YONDER_TEST_PYTHON', sys.executable) if who == 'B' else sys.executable
-        result = subprocess.run(
-            [python, '-m', 'yonder', '--port', self.port, '--home', self.root / who, *args],
-            input=body, capture_output=True, timeout=20)
-        self.assertEqual(result.returncode, int(error is not None), result.stderr)
-        if error:
-            self.assertEqual(json.loads(result.stderr)['error'], error)
-            self.assertFalse(result.stdout)
-        else:
-            self.assertFalse(result.stderr)
-            return json.loads(result.stdout)
-
-    def check_funds(self, a, b, locked):
-        wa, wb = self.cli('A', 'wallet'), self.cli('B', 'wallet')
-        self.assertEqual((wa['available_g'], wb['available_g'], wa['escrow_g'] + wb['escrow_g']),
-                         (a, b, locked))
-        self.assertEqual(a + b + locked, 2000)
-
-    def http(self, path, *, headers=None, data=None):
-        conn = HTTPConnection('127.0.0.1', int(self.port), timeout=5)
-        try:
-            conn.request('GET' if data is None else 'POST', path, data, headers or {})
-            response = conn.getresponse()
-            return response.status, response.headers, response.read()
-        finally:
-            conn.close()
-
-
-class TwoClients(ClientCase):
-    def test_pasted_invite_replays_like_file_and_cannot_be_reused(self):
-        root = (self.guild / 'root.invite').read_bytes()
-        self.assertRegex(root, rb'^(?:[A-HJ-NP-Z2-9]{4}-){4}[A-HJ-NP-Z2-9]{4}\n$')
-        first = self.cli('A', 'join', '甲', body=root.lower().replace(b'-', b''))
-        self.assertEqual(first, self.cli('A', 'join', '甲', self.guild / 'root.invite'))
-        path = self.root / 'b.invite'
-        issued = self.cli('A', 'invite', path)
-        code = path.read_bytes().strip()
-        self.assertNotIn(code, encode(issued))
-        for bad in (b'', b'too-short', b'I' * 20, b'\xff', b' ' * 129 + code):
-            self.cli('B', 'join', '乙', body=bad, error='invalid_invite')
-        self.assertFalse((self.root / 'B' / 'member.key').exists())
-        joined = self.cli('B', 'join', '乙', body=b' ' + code.lower() + b'\r\n')
-        self.assertNotIn(code, encode(joined))
-        self.assertEqual(joined, self.cli('B', 'join', '乙', path))
-        self.assertEqual(self.cli('B', 'me')['invited_by'], first['member_id'])
-        self.cli('C', 'join', '丙', body=code, error='invalid_invite')
-        self.cli('B', 'invite', self.root / 'c.invite', error='forbidden')
-        self.check_funds(1000, 1000, 0)
-
-    def test_legacy_invitation_file_and_prompt(self):
-        self.cli('A', 'join', 'A', self.guild / 'root.invite')
-        path = self.root / 'old.invite'
-        path.write_bytes(b'invite_' + os.urandom(32).hex().encode() + b'\n')
-        path.chmod(0o600)
-        self.cli('A', 'invite', path)
-        joined = self.cli('B', 'join', 'B', path)
-        self.assertEqual(joined, self.cli('B', 'join', 'B', body=path.read_bytes()))
-
-    def test_invite_withdrawal_survives_snapshot_and_two_new_members_trade(self):
-        self.cli('A', 'join', 'A', self.guild / 'root.invite')
-        lost = self.root / 'lost.invite'
-        issued = self.cli('A', 'invite', lost)
-        revoke = ('revoke-invite', issued['invite_id'])
-        receipt = self.cli('A', *revoke)
-        self.assertEqual(receipt['state'], 'revoked')
-        snapshot = self.root / 'snapshot'
-        self.server_command('backup', self.guild, snapshot)
-        self.stop()
-        self.start(snapshot)
-        self.assertEqual(self.cli('A', *revoke), receipt)
-        self.assertEqual(self.cli('A', 'invite', lost), issued)
-        self.assertEqual(self.cli('A', 'invites')['items'][0]['state'], 'revoked')
-        self.cli('B', 'join', 'B', lost, error='invalid_invite')
-        for name in ('B', 'C'):
-            path = self.root / f'{name}.invite'
-            self.cli('A', 'invite', path)
-            self.cli(name, 'join', name, path)
-        items = self.cli('A', 'invites')['items']
-        self.assertEqual([row['state'] for row in items], ['used', 'used', 'revoked'])
-        self.cli('A', 'revoke-invite', items[0]['invite_id'], error='invite_unavailable')
-        task = self.cli('B', 'post', 'test', '--criteria', 'text', '--reward', '500',
-                        '--deposit', '100', '--key', 'post')['task_id']
-        attempt = self.cli('C', 'take', task, '--version', '1', '--key', 'take')['attempt_id']
-        self.cli('C', 'submit', attempt, '--key', 'submit', body=b'done')
-        self.assertNotIn('submission', self.cli('A', 'show', task))
-        self.cli('B', 'accept', attempt, '--key', 'pay')
-        for name, expected in [('A', 1000), ('B', 500), ('C', 1500)]:
-            wallet = self.cli(name, 'wallet')
-            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (expected, 0))
-
+class Web(ClientCase):
     def test_web_only_serves_named_assets(self):
         for path, mime in [('/', 'text/html'), ('/app.js', 'text/javascript'),
                            ('/style.css', 'text/css'), ('/horizon.svg', 'image/svg+xml')]:
@@ -167,60 +42,75 @@ class TwoClients(ClientCase):
             status, _, _ = self.http('/v1/me', headers=headers | {'Origin': origin}, data=b'{}')
             self.assertEqual(status, 403)
 
-    def test_abandon_and_replay_on_snapshot(self):
-        self.cli('A', 'join', 'A', self.guild / 'root.invite')
-        invitation = self.root / 'b.invite'
-        self.cli('A', 'invite', invitation)
-        self.cli('B', 'join', 'B', invitation)
-        options = ['--duration-seconds', '600', '--allow-abandon']
-        task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
-                        '--deposit', '100', *options, '--key', 'post')['task_id']
-        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
-        args = ['abandon', attempt, '--key', 'stop']
-        body = '已查阅资料，仍缺原文。\n'.encode()
-        receipt = self.cli('B', *args, body=body)
-        self.assertEqual(receipt['refund_g'] + receipt['forfeit_g'], 100)
-        snapshot = self.root / 'snapshot'
-        self.server_command('backup', self.guild, snapshot)
-        self.stop()
-        self.start(snapshot)
-        self.assertEqual(self.cli('B', *args, body=body), receipt)
-        self.assertEqual(self.cli('A', 'failures', task)['items'][0]['body'], body.decode())
-        self.check_funds(500, 900 + receipt['refund_g'], receipt['reward_g'])
 
-    def test_extend_and_replay_on_active_snapshot(self):
-        self.cli('A', 'join', 'A', self.guild / 'root.invite')
-        invitation = self.root / 'b.invite'
-        self.cli('A', 'invite', invitation)
-        self.cli('B', 'join', 'B', invitation)
-        options = ['--duration-seconds', '600', '--allow-abandon', '--extension-seconds', '300']
-        task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
-                        '--deposit', '100', *options, '--key', 'post')['task_id']
-        claim = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')
-        attempt = claim['attempt_id']
-        args = ['extend', attempt, '--add-deposit', '100', '--key', 'more']
-        receipt = self.cli('B', *args)
-        self.assertEqual((receipt['add_deposit_g'], receipt['total_deposit_g']), (100, 200))
-        snapshot = self.root / 'snapshot'
-        self.server_command('backup', self.guild, snapshot)
-        self.stop()
-        self.start(snapshot, '--resume-timers')
-        self.assertEqual(self.cli('B', *args), receipt)
-        row = self.cli('A', 'show', task)
-        self.assertEqual(row['initial_deadline_at'], claim['deadline_at'])
-        self.assertEqual(row['deadline_at'], receipt['deadline_at'])
-        self.check_funds(500, 800, 700)
-        self.cli('B', 'submit', attempt, '--key', 'deliver', body=b'done')
-        self.cli('A', 'accept', attempt, '--key', 'release')
-        self.check_funds(500, 1500, 0)
-
-    def test_restricted_job_with_multiple_exclusions(self):
+class TwoClients(ClientCase):
+    def join_members(self, *others):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         ids = {}
-        for member in ('B', 'C', 'D'):
+        for member in others:
             path = self.root / f'{member}.invite'
             self.cli('A', 'invite', path)
             ids[member] = self.cli(member, 'join', member, path)['member_id']
+        return ids
+
+    def restore_snapshot(self, name, *options):
+        snapshot = self.root / name
+        self.server_command('backup', self.guild, snapshot)
+        self.stop()
+        self.guild = snapshot
+        self.start(snapshot, *options)
+
+    def test_pasted_invite_replays_like_file_and_cannot_be_reused(self):
+        root = (self.guild / 'root.invite').read_bytes()
+        self.assertRegex(root, rb'^(?:[A-HJ-NP-Z2-9]{4}-){4}[A-HJ-NP-Z2-9]{4}\n$')
+        first = self.cli('A', 'join', '甲', body=root.lower().replace(b'-', b''))
+        self.assertEqual(first, self.cli('A', 'join', '甲', self.guild / 'root.invite'))
+        path = self.root / 'b.invite'
+        issued = self.cli('A', 'invite', path)
+        code = path.read_bytes().strip()
+        self.assertNotIn(code, encode(issued))
+        for bad in (b'', b'too-short', b'I' * 20, b'\xff', b' ' * 129 + code):
+            self.cli('B', 'join', '乙', body=bad, error='invalid_invite')
+        self.assertFalse((self.root / 'B' / 'member.key').exists())
+        joined = self.cli('B', 'join', '乙', body=b' ' + code.lower() + b'\r\n')
+        self.assertNotIn(code, encode(joined))
+        self.assertEqual(joined, self.cli('B', 'join', '乙', path))
+        self.assertEqual(self.cli('B', 'me')['invited_by'], first['member_id'])
+        self.cli('C', 'join', '丙', body=code, error='invalid_invite')
+        self.cli('B', 'invite', self.root / 'c.invite', error='forbidden')
+        self.check_funds(1000, 1000, 0)
+
+    def test_invite_withdrawal_survives_snapshot_and_two_new_members_trade(self):
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        lost = self.root / 'lost.invite'
+        issued = self.cli('A', 'invite', lost)
+        revoke = ('revoke-invite', issued['invite_id'])
+        receipt = self.cli('A', *revoke)
+        self.assertEqual(receipt['state'], 'revoked')
+        self.restore_snapshot('revoked')
+        self.assertEqual(self.cli('A', *revoke), receipt)
+        self.assertEqual(self.cli('A', 'invite', lost), issued)
+        self.assertEqual(self.cli('A', 'invites')['items'][0]['state'], 'revoked')
+        self.cli('B', 'join', 'B', lost, error='invalid_invite')
+        for name in ('B', 'C'):
+            path = self.root / f'{name}.invite'
+            self.cli('A', 'invite', path)
+            self.cli(name, 'join', name, path)
+        items = self.cli('A', 'invites')['items']
+        self.assertEqual([row['state'] for row in items], ['used', 'used', 'revoked'])
+        self.cli('A', 'revoke-invite', items[0]['invite_id'], error='invite_unavailable')
+        task = self.cli('B', 'post', 'test', '--criteria', 'text', '--reward', '500',
+                        '--deposit', '100', '--key', 'post')['task_id']
+        attempt = self.cli('C', 'take', task, '--version', '1', '--key', 'take')['attempt_id']
+        self.cli('C', 'submit', attempt, '--key', 'submit', body=b'done')
+        self.assertNotIn('submission', self.cli('A', 'show', task))
+        self.cli('B', 'accept', attempt, '--key', 'pay')
+        for name, expected in [('A', 1000), ('B', 500), ('C', 1500)]:
+            wallet = self.cli(name, 'wallet')
+            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (expected, 0))
+
+    def test_restricted_job_with_multiple_exclusions(self):
+        ids = self.join_members('B', 'C', 'D')
         args = ['post', 'reserved', '--criteria', 'text', '--reward', '500', '--deposit', '100',
                 '--target-member-id', ids['B'], '--priority-seconds', '600',
                 '--exclude-member-id', ids['C'], '--exclude-member-id', ids['D'], '--key', 'post']
@@ -246,11 +136,7 @@ class TwoClients(ClientCase):
         self.check_funds(500, 1500, 0)
 
     def test_subcontract_after_snapshot_and_parent_abandonment(self):
-        self.cli('A', 'join', 'A', self.guild / 'root.invite')
-        for member in ('B', 'C'):
-            path = self.root / f'{member}.invite'
-            self.cli('A', 'invite', path)
-            self.cli(member, 'join', member, path)
+        self.join_members('B', 'C')
         options = ['--duration-seconds', '600', '--allow-subcontract', '--allow-abandon']
         task = self.cli('A', 'post', 'parent', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--key', 'parent')['task_id']
@@ -260,11 +146,14 @@ class TwoClients(ClientCase):
         args = ['post', 'child', '--criteria', 'text', '--reward', '200', '--deposit', '50',
                 *link, '--key', 'child']
         post = self.cli('B', *args)
-        self.cli('B', 'abandon', attempt, '--key', 'stop', body=b'private failure')
-        snapshot = self.root / 'snapshot'
-        self.server_command('backup', self.guild, snapshot)
-        self.stop()
-        self.start(snapshot)
+        abandon = ['abandon', attempt, '--key', 'stop']
+        note = '已查阅资料，仍缺原文。\n'.encode()
+        receipt = self.cli('B', *abandon, body=note)
+        self.assertEqual(receipt['refund_g'] + receipt['forfeit_g'], 100)
+        self.restore_snapshot('abandoned')
+        self.assertEqual(self.cli('B', *abandon, body=note), receipt)
+        self.assertEqual(self.cli('A', 'failures', task)['items'][0]['body'], note.decode())
+        self.check_funds(500, 700 + receipt['refund_g'], receipt['reward_g'] + 200)
         self.assertEqual(self.cli('B', *args), post)
         self.assertEqual([t['task_id'] for t in self.cli('C', 'list', *link)['items']], [post['task_id']])
         claim = self.cli('C', 'take', post['task_id'], '--version', '1', '--key', 'take')['attempt_id']
@@ -275,28 +164,32 @@ class TwoClients(ClientCase):
         self.assertNotIn('submission', row)
         self.assertEqual(self.cli('C', 'wallet')['available_g'], 1200)
 
-    def test_dispute_and_settle_from_pending_snapshot(self):
-        self.cli('A', 'join', 'A', self.guild / 'root.invite')
-        invitation = self.root / 'b.invite'
-        self.cli('A', 'invite', invitation)
-        self.cli('B', 'join', 'B', invitation)
-        options = ['--duration-seconds', '600', '--allow-dispute']
+    def test_extend_then_dispute_and_settle_across_snapshots(self):
+        self.join_members('B')
+        options = ['--duration-seconds', '600', '--allow-abandon', '--extension-seconds', '300',
+                   '--allow-dispute']
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--key', 'post')['task_id']
-        row = self.cli('B', 'show', task)
-        self.assertEqual(row['terms']['template'], 'm2-dispute-test-v1')
-        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
+        claim = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')
+        attempt = claim['attempt_id']
+        extend = ['extend', attempt, '--add-deposit', '100', '--key', 'more']
+        receipt = self.cli('B', *extend)
+        self.assertEqual((receipt['add_deposit_g'], receipt['total_deposit_g']), (100, 200))
+        self.restore_snapshot('extended', '--resume-timers')
+        self.assertEqual(self.cli('B', *extend), receipt)
+        row = self.cli('A', 'show', task)
+        self.assertEqual(row['initial_deadline_at'], claim['deadline_at'])
+        self.assertEqual(row['deadline_at'], receipt['deadline_at'])
+        self.check_funds(500, 800, 700)
+
         self.cli('B', 'submit', attempt, '--key', 'delivery', body=b'done')
         body = '缺少出处。'
         case = self.cli('A', 'dispute', attempt, '--key', 'dispute', body=body.encode())
         args = ['propose', attempt, '--after-id', case['event_id'], '--publisher-refund', '125',
                 '--key', 'offer']
         offer = self.cli('A', *args)
-        self.check_funds(500, 900, 600)
-        snapshot = self.root / 'snapshot'
-        self.server_command('backup', self.guild, snapshot)
-        self.stop()
-        self.start(snapshot)
+        self.check_funds(500, 800, 700)
+        self.restore_snapshot('pending')
         row = self.cli('B', 'show', task)
         self.assertEqual(row['dispute']['body'], body)
         self.assertEqual(row['offer']['worker_reward_g'], 375)
@@ -310,10 +203,7 @@ class TwoClients(ClientCase):
         self.check_funds(625, 1375, 0)
 
     def test_timer_scan_and_restart_guard(self):
-        self.cli('A', 'join', 'A', self.guild / 'root.invite')
-        invitation = self.root / 'b.invite'
-        self.cli('A', 'invite', invitation)
-        self.cli('B', 'join', 'B', invitation)
+        self.join_members('B')
         task = self.cli('A', 'post', 'timed', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', '--duration-seconds', '1', '--key', 'post')['task_id']
         take = ['take', task, '--version', '1', '--key', 'take']

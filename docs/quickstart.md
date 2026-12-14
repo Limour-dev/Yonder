@@ -34,7 +34,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 ### 登录与重试
 
 - 昵称可留空，默认显示成员 ID。在「昵称租约」中申领、续约或[竞拍稀有昵称](quickstart/names.md)。普通昵称免费租 30 天，最后 7 天可优先续约，到期未续即收回。
-- 邀请码仅用于注册，不区分大小写，可省略连字符。旧版 `invite_…` 请原样使用。
+- 邀请码仅用于注册，共 20 个字符，不区分大小写，可省略连字符。格式不符请联系签发人重新邀请。
 - 邀请码和凭证放在私有、不同步的目录中（POSIX 目录 0700、文件 0600）。凭证丢失无法找回。刷新或退出不会撤销凭证，下次展开「已有身份？用凭证登录」选择自己的 `member.key`，不要再注册。
 - 若网页提示结果未知，保留当前页，点「原样重试」。重载后先登录核账，不要盲目重发。
 
@@ -59,7 +59,13 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 
 ## 环境与自动验证
 
-不想手动操作？在仓库根目录运行 `python3 -m unittest -v`。测试会创建临时公会、启动回环服务和独立 CLI 进程，验证断连重试、重启和快照恢复，退出后清理。可设 `YONDER_TEST_PYTHON=/另一环境/bin/python3` 让 B 使用另一解释器。
+在仓库根目录运行：
+
+- 日常开发：`python3 -m tests --list` 预览范围，`python3 -m tests` 并行验证相对 `HEAD` 的改动（含暂存、未暂存和未忽略的新文件）。只改文档或没有改动时不运行。已提交的改动可用 `python3 -m tests --base HEAD~1`，对比指定提交和当前工作区。
+- 只测本次工作：`python3 -m tests yonder/names.py` 按源文件选测；`python3 -m tests tests/test_extend.py tests.test_names.Names` 指定测试文件、类或方法。显式传参后不读取 Git 差异。
+- Python 全量：`python3 -m tests --all`。默认并发不超过 4，可用 `-j 2` 限制并发或 `-j 1` 串行排查。仍可用 `python3 -m unittest -v` 查看逐项结果。CLI 用临时公会、回环服务和独立进程，可设 `YONDER_TEST_PYTHON=/另一环境/bin/python3` 让 B 使用另一解释器。
+
+选测按[文件与测试的对应关系](../tests/__main__.py)决定，不推断每一行的影响。改动 `service.py`、账本、数据库结构等共享代码或未知源码时会扩大到 Python 全量。浏览器和容器演练需单独运行。
 
 - CLI 帮助：`python3 -m yonder --help`、`python3 -m yonder.server --help`。
 - 可选浏览器联调：在 Linux 上准备支持原生 WebSocket 的 Node.js 22.4+ 和近期版 Firefox，运行 `node --test tests/web-smoke.mjs`。测试用临时目录和独立浏览器配置，自动确认测试弹窗，不安装扩展或 npm 包。正常使用网页不需要 Node.js。

@@ -10,7 +10,7 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
-from tests.test_cli import ClientCase
+from tests.client import ClientCase
 
 try:
     from yonder import rpc

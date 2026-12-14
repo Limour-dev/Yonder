@@ -1,38 +1,22 @@
-from tests.test_extend import OPTIONS, at
-from tests.test_service import GuildTest, POST
-from tests.test_timed import DURATION
-from yonder.service import expire_due
+from tests.contracts import ContractCase, DURATION, OPTIONS, at
+from tests.guild import POST
 
 
 ALLOW = {'allow_subcontract': True}
 
 
-class Subcontract(GuildTest):
+class Subcontract(ContractCase):
     def start(self, options=DURATION):
         self.call(self.c, 'join', self.invitation())
-        post = self.call(self.a, 'post', POST | options | ALLOW)
-        self.task = {'task_id': post['task_id']}
-        self.take = self.task | options | ALLOW | {'version': 1}
-        claim = self.call(self.b, 'take', self.take)
-        self.ref = {'attempt_id': claim['attempt_id']}
-        self.link = {'parent_attempt_id': claim['attempt_id']}
+        self.start_contract(options | ALLOW)
+        self.link = {'parent_attempt_id': self.ref['attempt_id']}
         self.child = POST | self.link | {'reward_g': 200, 'deposit_g': 50}
 
-    def test_requires_timed_opt_in_from_both_parties(self):
-        self.reject('invalid_fields', self.a, 'post', POST | ALLOW)
-        for value in (1, False, 'true'):
-            self.reject('invalid_fields', self.a, 'post', POST | DURATION | {'allow_subcontract': value})
-        for i, options in enumerate(({}, DURATION, OPTIONS | {'allow_dispute': True})):
-            key = str(i)
-            task = self.call(self.a, 'post', POST | options | {'reward_g': 1}, key)
-            take = {'task_id': task['task_id'], 'version': 1} | options
-            self.reject('state_changed', self.b, 'take', take | DURATION | ALLOW, key)
-            claim = self.call(self.b, 'take', take, key)
-            self.reject('state_changed', self.b, 'post', POST | {'parent_attempt_id': claim['attempt_id']})
+    def test_worker_must_consent_before_locking_deposit(self):
         task = self.call(self.a, 'post', POST | DURATION | ALLOW)
         take = {'task_id': task['task_id'], 'version': 1} | DURATION
         self.reject('state_changed', self.b, 'take', take)
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 700)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
         self.assert_ledger(2000)
 
     def test_only_current_worker_can_fund_from_available_balance(self):
@@ -74,7 +58,7 @@ class Subcontract(GuildTest):
         paid = self.call(self.b, 'accept', ref)
         self.now = at(60)
         self.reject('expired', self.b, 'post', self.child, 'late')
-        self.assertEqual(expire_due(self.path, clock=lambda: self.now), 0)
+        self.assertEqual(self.call(None, 'scan'), 0)
         parent = self.call(self.a, 'show', self.task)
         self.assertEqual((parent['version'], parent['reward_g'], parent['state']), (2, 600, 'open'))
         self.assertEqual(self.call(self.b, 'post', self.child), post)
@@ -118,7 +102,7 @@ class Subcontract(GuildTest):
         grandchild = POST | {'parent_attempt_id': claim['attempt_id']}
         self.call(self.c, 'post', grandchild)
         self.now = at(60)
-        self.assertEqual(expire_due(self.path, clock=lambda: self.now), 1)
+        self.assertEqual(self.call(None, 'scan'), 1)
         listing = self.call(self.a, 'list', self.link | {'before': 0})['items']
         self.assertEqual([item['task_id'] for item in listing], [task['task_id']])
         row = self.call(self.c, 'show', task)

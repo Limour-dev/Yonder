@@ -10,7 +10,7 @@ from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
 FIELDS = {
-    'join': {'invite': 71}, 'invite': {'invite_hash': 64},
+    'join': {'invite': 24}, 'invite': {'invite_hash': 64},
     'rare-names': {'before': int}, 'lease-name': {'name': 64},
     'name-notices': {'before': int}, 'read-name-notice': {'bid_id': 32},
     'renew-name': {'lease_id': 32, 'price_g': int}, 'release-name': {'lease_id': 32},

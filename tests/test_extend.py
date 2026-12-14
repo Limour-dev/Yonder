@@ -1,37 +1,15 @@
-from datetime import datetime, timedelta
 import sqlite3
 
-from tests.test_abandon import NOTE, OPT_IN
-from tests.test_service import GuildTest, NOW, POST
-from tests.test_timed import DUE, DURATION
-from yonder import service
+from tests.contracts import ContractCase, DUE, DURATION, NOTE, OPT_IN, OPTIONS, at
+from tests.guild import POST
 from yonder.server import inspect_guild
 from yonder.store import connect
 
 
-OPTIONS = OPT_IN | {'extension_seconds': 30}
-
-
-def at(seconds, micros=0):
-    stamp = datetime.fromisoformat(NOW) + timedelta(seconds=seconds, microseconds=micros)
-    return stamp.isoformat(timespec='microseconds')
-
-
-class Extend(GuildTest):
-    def call(self, actor, op, *args, **kwargs):
-        if op == 'scan':
-            return service.expire_due(self.path, clock=lambda: self.now)
-        return super().call(actor, op, *args, **kwargs)
-
+class Extend(ContractCase):
     def start(self, deposit=100):
-        post = self.call(self.a, 'post', POST | OPTIONS | {'deposit_g': deposit})
-        self.task = {'task_id': post['task_id']}
-        self.take = self.task | OPTIONS | {'version': 1}
-        self.ref = {'attempt_id': self.call(self.b, 'take', self.take)['attempt_id']}
+        self.start_contract(OPTIONS, deposit)
         self.add = self.ref | {'add_deposit_g': deposit}
-
-    def show(self):
-        return self.call(self.a, 'show', self.task)
 
     def test_inspect_uses_effective_deadlines_without_settling(self):
         self.start()
@@ -76,17 +54,6 @@ class Extend(GuildTest):
         self.reject('state_changed', self.b, 'extend', add | {'add_deposit_g': 99})
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
         self.assert_ledger(3000)
-
-    def test_legacy_templates_cannot_extend(self):
-        for i, options in enumerate(({}, DURATION, OPT_IN)):
-            key = str(i)
-            task = self.call(self.a, 'post', POST | options | {'reward_g': 10}, key)
-            take = {'task_id': task['task_id'], 'version': 1} | options
-            self.reject('state_changed', self.b, 'take', take | OPTIONS, key)
-            claim = self.call(self.b, 'take', take, key)
-            add = {'attempt_id': claim['attempt_id'], 'add_deposit_g': 100}
-            self.reject('state_changed', self.b, 'extend', add, key)
-        self.assert_ledger(2000)
 
     def test_multiple_extensions_replay_stale_scan_and_accept(self):
         self.start()

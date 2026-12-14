@@ -10,7 +10,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from tests.test_cli import ClientCase
+from tests.client import ClientCase
 from yonder.common import MAX_BODY, encode, read_rpc_body
 
 try:

@@ -1,30 +1,39 @@
 import sqlite3
 
-from tests.test_service import GuildTest, NOW, POST
-from yonder import service
+from tests.contracts import ContractCase, DUE, DURATION
+from tests.guild import NOW, POST
 from yonder.store import connect
 
-DUE = '2030-01-02T03:05:05.000000+00:00'
-DURATION = {'duration_seconds': 60}
 
-
-class Timed(GuildTest):
+class Timed(ContractCase):
     def start(self):
-        task = self.call(self.a, 'post', POST | DURATION)['task_id']
-        self.task = {'task_id': task}
-        self.take = self.task | DURATION | {'version': 1}
-        self.claim = self.call(self.b, 'take', self.take)
+        self.start_contract(DURATION)
         self.assertEqual(self.claim['deadline_at'], DUE)
-        self.ref = {'attempt_id': self.claim['attempt_id']}
         return self.ref | {'body': 'done'}
 
-    def show(self):
-        return self.call(self.a, 'show', self.task)
+    def test_optional_terms_require_explicit_consent(self):
+        flags = ('allow_abandon', 'allow_dispute', 'allow_subcontract')
+        for flag in flags:
+            self.reject('invalid_fields', self.a, 'post', POST | {flag: True})
+            for value in (1, False, 'true'):
+                self.reject('invalid_fields', self.a, 'post', POST | DURATION | {flag: value})
 
-    def call(self, actor, op, *args, **kwargs):
-        if op == 'scan':
-            return service.expire_due(self.path, clock=lambda: self.now)
-        return super().call(actor, op, *args, **kwargs)
+        for key, options in [('manual', {}), ('timed', DURATION)]:
+            with self.subTest(contract=key):
+                task = self.call(self.a, 'post', POST | options, key)
+                take = {'task_id': task['task_id'], 'version': 1} | options
+                for flag in flags:
+                    self.reject('state_changed', self.b, 'take', take | DURATION | {flag: True}, key)
+                claim = self.call(self.b, 'take', take, key)
+                ref = {'attempt_id': claim['attempt_id']}
+                body = ref | {'body': 'text'}
+                self.reject('state_changed', self.b, 'abandon', body, key)
+                self.reject('state_changed', self.b, 'extend', ref | {'add_deposit_g': 100}, key)
+                child = POST | {'parent_attempt_id': claim['attempt_id']}
+                self.reject('state_changed', self.b, 'post', child, key)
+                self.call(self.b, 'submit', body, key)
+                self.reject('state_changed', self.a, 'dispute', body, key)
+        self.assert_ledger(2000)
 
     def test_explicit_consent_and_clock(self):
         for value in (True, 0, -1, 1.5, None, 10**15):

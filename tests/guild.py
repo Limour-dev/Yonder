@@ -1,0 +1,72 @@
+"""Isolated service fixtures, with a per-test clock and SQLite directory."""
+
+import concurrent.futures
+from pathlib import Path
+import secrets
+import tempfile
+import threading
+import unittest
+
+from yonder.common import digest, invite_code, secret_file
+from yonder.service import execute, expire_due
+from yonder.store import Problem, connect, initialize
+
+NOW = '2030-01-02T03:04:05.000000+00:00'
+POST = dict(title='test', criteria='text', reward_g=500, deposit_g=100)
+
+
+def token():
+    return 'member_' + secrets.token_hex(32)
+
+
+class GuildTest(unittest.TestCase):
+    now = NOW
+    rare_names = ()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / 'guild'
+        initialize(self.path, 1000, clock=lambda: NOW, rare_names=self.rare_names)
+        self.a, self.b, self.c = token(), token(), token()
+        self.root = secret_file(self.path / 'root.invite', 'invite')
+        self.call(self.a, 'join', dict(invite=self.root, name='same'))
+        self.call(self.b, 'join', self.invitation())
+
+    def call(self, actor, op, data=None, key='test'):
+        if op == 'scan':
+            return expire_due(self.path, clock=lambda: self.now)
+        return execute(self.path, actor, op, data or {}, key, clock=lambda: self.now)
+
+    def invitation(self):
+        code = invite_code()
+        self.call(self.a, 'invite', {'invite_hash': digest(code)}, key=secrets.token_hex(8))
+        return dict(invite=code)
+
+    def reject(self, code, *args):
+        with self.assertRaises(Problem) as failure:
+            self.call(*args)
+        self.assertEqual(failure.exception.code, code)
+
+    def race(self, *operations):
+        barrier = threading.Barrier(len(operations), timeout=5)
+
+        def compete(args):
+            barrier.wait()
+            try:
+                return self.call(*args)
+            except Problem as error:
+                return error.code
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(operations)) as pool:
+            return list(pool.map(compete, operations))
+
+    def assert_ledger(self, supply):
+        with connect(self.path) as db:
+            self.assertIsNone(db.execute('PRAGMA foreign_key_check').fetchone())
+            balances = dict(db.execute('SELECT account,sum(delta_g) FROM entries GROUP BY account'))
+            self.assertEqual(balances.pop('issuance'), -supply)
+            self.assertTrue(all(value >= 0 for value in balances.values()))
+            self.assertEqual(sum(balances.values()), supply)
+            self.assertFalse(db.execute('''SELECT seq FROM entries GROUP BY seq
+                                           HAVING sum(delta_g)!=0 OR count(*)!=2''').fetchall())

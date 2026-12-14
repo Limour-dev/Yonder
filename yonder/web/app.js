@@ -22,9 +22,7 @@ function inviteCode() {
 }
 
 function parseInvite(input) {
-  const value = input.trim();
-  if (/^invite_[0-9a-f]{64}$/.test(value)) return value;
-  const raw = value.replaceAll('-', '');
+  const raw = input.trim().replaceAll('-', '');
   if (!/^[A-HJ-NP-Z2-9]{20}$/i.test(raw)) throw Error('请核对邀请码，或选择有效的邀请文件');
   return raw.toUpperCase().match(/.{4}/g).join('-');
 }

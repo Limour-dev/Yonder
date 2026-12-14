@@ -1,44 +1,17 @@
 import sqlite3
 
-from tests.test_service import GuildTest, NOW, POST
-from tests.test_timed import DUE, DURATION
-from yonder import service
+from tests.contracts import ContractCase, DUE, DURATION, NOTE, OPT_IN
+from tests.guild import NOW, POST
 from yonder.store import connect
 
-OPT_IN = DURATION | {'allow_abandon': True}
-NOTE = '已尝试离线转换，缺少原始字典。'
 
-
-class Abandon(GuildTest):
-    def call(self, actor, op, *args, **kwargs):
-        if op == 'scan':
-            return service.expire_due(self.path, clock=lambda: self.now)
-        return super().call(actor, op, *args, **kwargs)
-
-    def start(self, deposit=100):
-        task = self.call(self.a, 'post', POST | OPT_IN | {'deposit_g': deposit})
-        self.task = {'task_id': task['task_id']}
-        self.take = self.task | OPT_IN | {'version': 1}
-        claim = self.call(self.b, 'take', self.take)
-        self.ref = {'attempt_id': claim['attempt_id']}
+class Abandon(ContractCase):
+    def start(self):
+        self.start_contract(OPT_IN)
         self.note = self.ref | {'body': NOTE}
 
     def notes(self, actor, before=0):
         return self.call(actor, 'failures', self.task | {'before': before})
-
-    def test_opt_in_and_legacy_contracts(self):
-        for options in ({'allow_abandon': True}, DURATION | {'allow_abandon': 1},
-                        DURATION | {'allow_abandon': 'true'}):
-            self.reject('invalid_fields', self.a, 'post', POST | options)
-        for key, options in [('manual', {}), ('timed', DURATION)]:
-            task = self.call(self.a, 'post', POST | options, key)
-            take = {'task_id': task['task_id'], 'version': 1} | options
-            self.reject('state_changed', self.b, 'take', take | OPT_IN, key)
-            claim = self.call(self.b, 'take', take, key)
-            body = {'attempt_id': claim['attempt_id'], 'body': NOTE}
-            self.reject('state_changed', self.b, 'abandon', body, key)
-            self.call(self.b, 'submit', body, key)
-        self.assert_ledger(2000)
 
     def test_permissions_validation_and_consent(self):
         self.call(self.c, 'join', self.invitation())
@@ -48,8 +21,11 @@ class Abandon(GuildTest):
         self.assertEqual(terms['abandon']['visibility'], 'publisher_and_attempt_worker')
         take = task | DURATION | {'version': 1}
         self.reject('state_changed', self.b, 'take', take)
+        self.reject('state_changed', self.b, 'take', take | OPT_IN | {'extension_seconds': 30})
         claim = self.call(self.b, 'take', take | OPT_IN)
         note = {'attempt_id': claim['attempt_id'], 'body': NOTE}
+        add = {'attempt_id': claim['attempt_id'], 'add_deposit_g': 100}
+        self.reject('state_changed', self.b, 'extend', add)
         for other in (self.a, self.c):
             self.reject('forbidden', other, 'abandon', note)
         for text in ('', '  \n', 'x\x00', 'x' * 8193):

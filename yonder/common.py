@@ -67,8 +67,8 @@ def digest(text):
 def valid_secret(value, kind):
     if not isinstance(value, str):
         return False
-    if kind == 'invite' and INVITE_CODE.fullmatch(value):
-        return True
+    if kind == 'invite':
+        return INVITE_CODE.fullmatch(value) is not None
     return re.fullmatch(kind + r'_[0-9a-f]{64}', value) is not None
 
 
@@ -77,9 +77,9 @@ def invite_code():
 
 
 def parse_invite(value):
-    """Normalize before hashing or sending. Keep legacy invite_<hex> bytes intact."""
+    """Normalize before hashing or sending."""
     value = value.strip()
-    if value.isascii() and not value.startswith('invite_'):
+    if value.isascii():
         raw = value.replace('-', '').upper()
         value = '-'.join(raw[i:i + 4] for i in range(0, len(raw), 4))
     if not valid_secret(value, 'invite'):

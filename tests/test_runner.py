@@ -1,0 +1,27 @@
+"""Checks for the change selector; no servers, Git checkout or optional tools needed."""
+
+import unittest
+from unittest.mock import patch
+
+from tests import __main__ as runner
+
+
+class Selection(unittest.TestCase):
+    def test_focus_and_merge(self):
+        self.assertFalse(runner.affected(['docs/quickstart.md']))
+        self.assertEqual(runner.affected(['tests/test_extend.py']), {'tests.test_extend'})
+        self.assertEqual(runner.affected(['yonder/names.py', 'tests.test_names.Names']),
+                         {'tests.test_names', 'tests.test_service'})
+        self.assertEqual(runner.affected(['yonder/web/app.js']), {'tests.test_cli.Web'})
+        self.assertEqual(runner.affected(['yonder/rpc.py', 'yonder/sealed.py']),
+                         {'tests.test_crypto', 'tests.test_https'})
+
+    def test_shared_or_unknown_code_expands_scope(self):
+        for path in ('yonder/schema.sql', 'yonder/service.py', 'yonder/new.py'):
+            self.assertEqual(runner.affected([path, 'tests/client.py']), runner.ALL)
+
+    def test_tracked_and_untracked_paths(self):
+        with patch.object(runner.subprocess, 'check_output', side_effect=[
+                b'yonder/names.py\0docs/with space.md\0', b'tests/test_new.py\0']):
+            self.assertEqual(runner.changed('HEAD'),
+                             {'yonder/names.py', 'docs/with space.md', 'tests/test_new.py'})

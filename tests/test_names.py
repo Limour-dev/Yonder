@@ -3,10 +3,9 @@ import sqlite3
 import subprocess
 import sys
 
-from tests.test_cli import ClientCase
-from tests.test_service import GuildTest, NOW, POST
+from tests.client import ClientCase
+from tests.guild import GuildTest, NOW, POST
 from yonder.server import inspect_guild
-from yonder.service import expire_due
 from yonder.store import backup, balance, connect, initialize
 
 
@@ -17,11 +16,6 @@ def day(n, micros=0):
 
 class Names(GuildTest):
     rare_names = ('远方', 'Café')
-
-    def call(self, actor, op, *args, **kwargs):
-        if op == 'scan':
-            return expire_due(self.path, clock=lambda: self.now)
-        return super().call(actor, op, *args, **kwargs)
 
     def lot(self, actor):
         return self.call(actor, 'rare-names', {'before': 0})['items'][0]

@@ -1,0 +1,71 @@
+"""Isolated loopback server, client homes and ephemeral port for each test."""
+
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+class ClientCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.guild = self.root / 'guild'
+        self.server = None
+        self.addCleanup(self.stop)
+        self.boot()
+
+    def boot(self):
+        self.server_command('init', self.guild, '--grant', '1000')
+        self.start(self.guild)
+
+    def server_command(self, *args):
+        subprocess.run([sys.executable, '-m', 'yonder.server', *args], check=True, timeout=10)
+
+    def start(self, guild, *options):
+        self.server = subprocess.Popen(
+            [sys.executable, '-m', 'yonder.server', 'serve', guild, *options, '--port', '0'],
+            stdout=subprocess.PIPE, text=True)
+        self.port = self.server.stdout.readline().strip().split(':')[-1]
+        self.assertTrue(self.port.isdigit())
+
+    def stop(self):
+        if self.server is None:
+            return
+        if self.server.poll() is None:
+            self.server.kill()
+        self.server.communicate(timeout=10)
+        self.server = None
+
+    def cli(self, who, *args, body=b'', error=None):
+        python = os.getenv('YONDER_TEST_PYTHON', sys.executable) if who == 'B' else sys.executable
+        result = subprocess.run(
+            [python, '-m', 'yonder', '--port', self.port, '--home', self.root / who, *args],
+            input=body, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, int(error is not None), result.stderr)
+        if error:
+            self.assertEqual(json.loads(result.stderr)['error'], error)
+            self.assertFalse(result.stdout)
+        else:
+            self.assertFalse(result.stderr)
+            return json.loads(result.stdout)
+
+    def check_funds(self, a, b, locked):
+        wa, wb = self.cli('A', 'wallet'), self.cli('B', 'wallet')
+        self.assertEqual((wa['available_g'], wb['available_g'], wa['escrow_g'] + wb['escrow_g']),
+                         (a, b, locked))
+        self.assertEqual(a + b + locked, 2000)
+
+    def http(self, path, *, headers=None, data=None):
+        conn = HTTPConnection('127.0.0.1', int(self.port), timeout=5)
+        try:
+            conn.request('GET' if data is None else 'POST', path, data, headers or {})
+            response = conn.getresponse()
+            return response.status, response.headers, response.read()
+        finally:
+            conn.close()

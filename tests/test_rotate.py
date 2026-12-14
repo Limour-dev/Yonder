@@ -3,8 +3,8 @@
 import os
 import sqlite3
 
-from tests.test_cli import ClientCase
-from tests.test_service import GuildTest, NOW, POST, token
+from tests.client import ClientCase
+from tests.guild import GuildTest, NOW, POST, token
 from yonder.common import digest, secret_file
 from yonder.store import connect
 

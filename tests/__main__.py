@@ -1,0 +1,138 @@
+"""Run affected unittest suites in parallel. See python3 -m tests -h."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suffix('').parts)
+           for p in (ROOT / 'tests').rglob('test*.py')}
+ALL = set(MODULES.values())
+CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'tests/compose_smoke.py'}
+CRYPTO = {'tests.test_crypto', 'tests.test_https'}
+CLIENTS = CRYPTO | {'tests.test_cli', 'tests.test_names.NameCLI', 'tests.test_rotate.RotateCLI'}
+CONTRACTS = {'tests.test_' + name for name in
+             ('timed', 'abandon', 'extend', 'dispute', 'subcontract', 'eligibility')}
+# Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
+IMPACT = {
+    'yonder/names.py': {'tests.test_names', 'tests.test_service'},
+    'yonder/rpc.py': CRYPTO,
+    'yonder/sealed.py': CRYPTO,
+    'requirements-e2ee.txt': CRYPTO,
+    'yonder/__main__.py': CLIENTS,
+    'yonder/server.py': CLIENTS | {'tests.test_extend', 'tests.test_names'},
+    'tests/client.py': CLIENTS,
+    'tests/contracts.py': CONTRACTS,
+    'tests/guild.py': CONTRACTS | {'tests.test_service', 'tests.test_names.Names', 'tests.test_rotate.Rotation'},
+}
+
+
+def changed(base):
+    def git(*args):
+        data = subprocess.check_output(['git', *args], cwd=ROOT)
+        return {os.fsdecode(p) for p in data.split(b'\0') if p}
+
+    # No rename detection: both the old and the new dependency boundary matter.
+    return (git('diff', '--name-only', '-z', '--no-renames', '--end-of-options', base, '--') |
+            git('ls-files', '-z', '--others', '--exclude-standard'))
+
+
+def web(path):
+    return path.startswith('yonder/web/') or path == 'tests/web-smoke.mjs'
+
+
+def affected(paths):
+    targets = set()
+    for path in paths:
+        if path in MODULES:
+            targets.add(MODULES[path])
+        elif path.startswith('tests.test_') and '/' not in path:
+            targets.add(path)
+        elif web(path):
+            targets.add('tests.test_cli.Web')
+        elif path in IMPACT:
+            targets.update(IMPACT[path])
+        elif path in CONTAINER:
+            targets.add('tests.test_cli.Recovery')
+        elif not (path.endswith('.md') or path.startswith(('docs/', 'skills/')) or path == '.gitignore'):
+            targets.update(ALL)
+    return {t for t in targets if not any(t.startswith(parent + '.') for parent in targets)}
+
+
+def shards(targets):
+    for target in sorted(targets):
+        if target not in ('tests.test_cli', 'tests.test_names', 'tests.test_rotate'):
+            yield target
+            continue
+        # Split slow loopback scenarios from service tests. Leave class fixtures intact elsewhere.
+        loader = unittest.TestLoader()
+        suite = loader.loadTestsFromName(target)
+        if loader.errors:
+            yield target  # report the import failure through the normal worker
+            continue
+        cases = [case.id() for group in suite for case in group]
+        if target == 'tests.test_cli':
+            yield from cases
+        else:
+            yield from sorted({name.rsplit('.', 1)[0] for name in cases})
+
+
+def run(target):
+    python = [sys.executable] + (['-S'] if sys.flags.no_site else [])
+    return subprocess.run([*python, '-m', 'unittest', '-q', target], cwd=ROOT,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--all', action='store_true', help='all Python tests, without Git')
+    source.add_argument('--base', help='compare the worktree with this commit (default HEAD)')
+    parser.add_argument('paths', nargs='*', help='repo paths or tests.test_* identifiers, instead of Git')
+    parser.add_argument('--list', action='store_true', help='preview selected suites without running them')
+    cpu_count = getattr(os, 'process_cpu_count', os.cpu_count)
+    parser.add_argument('-j', '--jobs', type=int, default=min(4, cpu_count() or 1))
+    args = parser.parse_args()
+    if args.jobs < 1 or (args.paths and (args.all or args.base)):
+        parser.error('use positive jobs and only one of paths, --base or --all')
+    try:
+        paths = {Path(p).resolve().relative_to(ROOT).as_posix() for p in args.paths}
+        if not args.paths and not args.all:
+            paths = changed(args.base or 'HEAD')
+    except ValueError:
+        parser.error('paths must be inside the repository')
+    except (OSError, subprocess.CalledProcessError):
+        parser.error('cannot determine changes; specify files or use --all')
+    if any(map(web, paths)):
+        print('Optional browser check (not run): node --test tests/web-smoke.mjs', file=sys.stderr)
+    if paths.intersection(CONTAINER):
+        print('Optional container drill (not run): python3 -m tests.compose_smoke', file=sys.stderr)
+    targets = ALL if args.all else affected(paths)
+    if not targets:
+        print('No affected Python tests.', file=sys.stderr)
+        return 0
+    if args.list:
+        print(*sorted(targets), sep='\n')
+        return 0
+    start = time.monotonic()
+    failures = 0
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        pending = {pool.submit(run, t): t for t in shards(targets)}
+        for future in as_completed(pending):
+            result = future.result()
+            failures += int(result.returncode != 0)
+            output = result.stdout.strip()
+            if result.returncode == 0:
+                output = ' '.join(output.lstrip('-').split())
+            print(f'[{pending[future]}] {output}', flush=True)
+    print(f'{len(pending)} shards, {failures} failed, {time.monotonic() - start:.2f}s')
+    return int(failures != 0)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
