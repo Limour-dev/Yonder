@@ -214,6 +214,31 @@ class TwoClients(ClientCase):
         self.cli('A', 'accept', attempt, '--key', 'release')
         self.check_funds(500, 1500, 0)
 
+    def test_restricted_job_with_multiple_exclusions(self):
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        ids = {}
+        for member in ('B', 'C', 'D'):
+            path = self.root / f'{member}.invite'
+            self.cli('A', 'invite', path)
+            ids[member] = self.cli(member, 'join', member, path)['member_id']
+        args = ['post', 'reserved', '--criteria', 'text', '--reward', '500', '--deposit', '100',
+                '--target-member-id', ids['B'], '--priority-seconds', '600',
+                '--exclude-member-id', ids['C'], '--exclude-member-id', ids['D'], '--key', 'post']
+        post = self.cli('A', *args)
+        self.assertEqual(post, self.cli('A', *args))
+        task = post['task_id']
+        rules = self.cli('A', 'show', task)['terms']
+        self.assertEqual(rules['member_filter']['excluded_member_ids'], [ids['C'], ids['D']])
+        self.assertNotIn('member_filter', self.cli('B', 'show', task)['terms'])
+        take = ['take', task, '--version', '1', '--key', 'take']
+        for actor in ('C', 'D'):
+            self.assertFalse(self.cli(actor, 'list')['items'][0]['eligible_to_take'])
+            self.cli(actor, *take, error='forbidden')
+        claim = self.cli('B', *take)
+        self.cli('B', 'submit', claim['attempt_id'], '--key', 'submit', body=b'done')
+        self.cli('A', 'accept', claim['attempt_id'], '--key', 'accept')
+        self.check_funds(500, 1500, 0)
+
     def test_subcontract_after_snapshot_and_parent_abandonment(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         for member in ('B', 'C'):

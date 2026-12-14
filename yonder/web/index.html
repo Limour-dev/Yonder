@@ -78,6 +78,14 @@
             <label>赏金（G）<input name="reward_g" type="number" min="1" max="1000000000000000" required></label>
             <label>接单押金（G）<input name="deposit_g" type="number" min="1" max="1000000000000000" required></label>
           </div>
+          <details>
+            <summary>接单限制（可选）</summary>
+            <small>只限制本单接取，不隐藏合同。请核对同一公会的成员 ID，勿填凭证或邀请码。发布后不能改名单。</small>
+            <label>指定一位成员<input name="target_member_id" pattern="[a-f0-9]{32}" placeholder="32 位成员 ID" spellcheck="false"></label>
+            <label>优先期（秒）<input name="priority_seconds" type="number" min="1" max="2147483647" placeholder="指定成员后可填，留空则只限此人接单"></label>
+            <small>从发布起计时，到期后其他未被排除的成员也可接单。</small>
+            <label>排除成员<textarea name="excluded_member_ids" rows="2" placeholder="每行一个成员 ID，最多 64 人" spellcheck="false"></textarea></label>
+          </details>
           <p class="terms"></p><button>托管赏金并发布</button>
         </form>
       </section>

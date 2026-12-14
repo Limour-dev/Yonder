@@ -1,0 +1,123 @@
+from tests.test_extend import at
+from tests.test_service import GuildTest, POST, token
+from tests.test_timed import DURATION
+from yonder.service import expire_due
+from yonder.store import backup
+
+
+class Eligibility(GuildTest):
+    def setUp(self):
+        super().setUp()
+        self.a_id = self.call(self.a, 'me')['member_id']
+        self.b_id = self.call(self.b, 'me')['member_id']
+        self.c_id = self.call(self.c, 'join', self.invitation())['member_id']
+        self.target = {'target_member_id': self.b_id}
+
+    def test_bad_filters_never_fund_a_task(self):
+        for ids in (None, self.c_id, [], [None], [[]], ['bad'], ['0' * 32], [self.a_id],
+                    [self.c_id] * 2, [self.c_id, self.b_id], [f'{n:032x}' for n in range(65)]):
+            self.reject('invalid_fields', self.a, 'post', POST | {'excluded_member_ids': ids})
+        for target in (self.a_id, '0' * 32):
+            self.reject('invalid_fields', self.a, 'post', POST | {'target_member_id': target})
+        self.reject('invalid_text', self.a, 'post', POST | {'target_member_id': 'same'})
+        self.reject('invalid_fields', self.a, 'post', POST | self.target | {'excluded_member_ids': [self.b_id]})
+        self.reject('invalid_fields', self.a, 'post', POST | {'priority_seconds': 60})
+        for value in (True, 0, -1, 1.5, 2**31):
+            self.reject('invalid_integer', self.a, 'post', POST | self.target | {'priority_seconds': value})
+        self.assertEqual(self.call(self.a, 'list', {'before': 0})['items'], [])
+        self.assertEqual(self.call(self.a, 'wallet')['available_g'], 1000)
+        self.assert_ledger(3000)
+
+    def test_only_target_even_after_reopen_and_restore(self):
+        data = POST | DURATION | self.target
+        post = self.call(self.a, 'post', data)
+        task = {'task_id': post['task_id']}
+        take = task | DURATION | {'version': 1}
+        self.reject('invalid_fields', self.c, 'take', take | self.target)
+        self.reject('idempotency_conflict', self.a, 'post', POST | DURATION)
+        self.assertNotIn(self.b_id, str(self.call(self.c, 'show', task)))
+        self.assertNotIn(self.b_id, str(self.call(self.c, 'list', {'before': 0})))
+        results = self.race(*[(actor, 'take', take) for actor in (self.a, self.b, self.c, self.b)])
+        self.assertEqual(results[::2], ['forbidden', 'forbidden'])
+        self.assertEqual(results[1], results[3])
+        self.assertFalse(self.call(self.b, 'show', task)['eligible_to_take'])
+        self.now = at(600)
+        self.assertEqual(expire_due(self.path, clock=lambda: self.now), 1)
+        snapshot = self.path.parent / 'snapshot'
+        backup(self.path, snapshot)
+        self.path = snapshot
+        self.assertEqual(self.call(self.b, 'take', take), results[1])
+        self.assertEqual(self.call(self.a, 'post', data), post)
+        retry = take | {'version': 2}
+        self.reject('forbidden', self.c, 'take', retry)
+        self.assertEqual(self.call(self.c, 'wallet')['available_g'], 1000)
+        self.assertEqual(self.call(self.b, 'take', retry, 'again')['reward_g'], 600)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 800)
+        self.assert_ledger(3000)
+
+    def test_priority_is_from_publication_not_reopen_and_exclusion_persists(self):
+        d = token()
+        d_id = self.call(d, 'join', self.invitation())['member_id']
+        options = DURATION | {'allow_abandon': True}
+        data = POST | options | self.target | {'priority_seconds': 90, 'excluded_member_ids': [d_id]}
+        task = {'task_id': self.call(self.a, 'post', data)['task_id']}
+        take = task | options | {'version': 1}
+        self.now = at(10)
+        claim = self.call(self.b, 'take', take)
+        self.assertEqual(claim['deadline_at'], at(70))
+        self.now = at(40)
+        self.call(self.b, 'abandon', {'attempt_id': claim['attempt_id'], 'body': 'private'})
+        take['version'] = 2
+        self.now = at(90, -1)
+        self.assertFalse(self.call(self.c, 'list', {'before': 0})['items'][0]['eligible_to_take'])
+        self.reject('forbidden', self.c, 'take', take)
+        self.now = at(90)
+        for actor, allowed in ((self.a, False), (self.b, True), (self.c, True), (d, False)):
+            row = self.call(actor, 'show', task)
+            self.assertEqual(row['eligible_to_take'], allowed)
+            self.assertEqual(row['terms']['priority_until'], at(90))
+            self.assertEqual('member_filter' in row['terms'], actor == self.a)
+            item = self.call(actor, 'list', {'before': 0})['items'][0]
+            self.assertEqual(item['eligible_to_take'], allowed)
+            self.assertNotIn(d_id, str(item))
+        self.reject('forbidden', d, 'take', take)
+        self.reject('state_changed', self.c, 'take', take | {'version': 1})
+        result = self.call(self.c, 'take', take)
+        self.assertEqual((result['deadline_at'], result['reward_g']), (at(150), 550))
+        self.assertEqual(self.call(self.c, 'failures', task | {'before': 0})['items'], [])
+        self.now = at(150)
+        self.assertEqual(expire_due(self.path, clock=lambda: self.now), 1)
+        self.reject('forbidden', d, 'take', take | {'version': 3})
+        self.assertTrue(self.call(self.c, 'show', task)['eligible_to_take'])
+        self.assertEqual(self.call(d, 'wallet')['available_g'], 1000)
+        self.assert_ledger(4000)
+
+    def test_priority_expiry_does_not_displace_current_worker_or_unlock_deposit(self):
+        post = self.call(self.a, 'post', POST | self.target | {'priority_seconds': 10})
+        task = {'task_id': post['task_id']}
+        take = task | {'version': 1}
+        claim = self.call(self.b, 'take', take)
+        self.now = at(10)
+        self.assertFalse(self.call(self.c, 'show', task)['eligible_to_take'])
+        self.reject('state_changed', self.c, 'take', take)
+        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
+        ref = {'attempt_id': claim['attempt_id']}
+        self.call(self.b, 'submit', ref | {'body': 'done'})
+        self.call(self.a, 'accept', ref)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
+        self.assert_ledger(3000)
+
+    def test_exclusion_is_local_and_child_can_set_its_own_rules(self):
+        options = DURATION | {'allow_subcontract': True}
+        post = self.call(self.a, 'post', POST | options | {'excluded_member_ids': [self.c_id]})
+        take = options | {'task_id': post['task_id'], 'version': 1}
+        self.reject('forbidden', self.c, 'take', take)
+        claim = self.call(self.b, 'take', take)
+        data = POST | {'parent_attempt_id': claim['attempt_id'], 'reward_g': 100}
+        child = self.call(self.b, 'post', data)
+        self.call(self.c, 'take', {'task_id': child['task_id'], 'version': 1})
+        other = self.call(self.b, 'post', data | {'target_member_id': self.a_id}, 'restricted')
+        restricted = {'task_id': other['task_id'], 'version': 1}
+        self.reject('forbidden', self.c, 'take', restricted, 'new')
+        self.call(self.a, 'take', restricted)
+        self.assert_ledger(3000)

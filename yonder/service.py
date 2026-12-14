@@ -61,6 +61,7 @@ CONFLICT = ('state_changed', 'refresh the task and check its version, terms and 
 MISSING = ('not_found', 'check the task or attempt ID', 404)
 EXPIRED = ('expired', 'attempt timed out; refresh the task before taking a new version', 409)
 MAX_DURATION = 2**31 - 1  # positive signed 32-bit seconds; not a policy default
+MAX_EXCLUSIONS = 64
 PAGE_SIZE = 20
 
 
@@ -74,6 +75,13 @@ def validate(action, data, key):
     fields = FIELDS[action].copy()
     if action in ('post', 'list') and 'parent_attempt_id' in data:
         fields['parent_attempt_id'] = 32
+    if action == 'post':
+        if 'target_member_id' in data:
+            fields['target_member_id'] = 32
+            if 'priority_seconds' in data:
+                fields['priority_seconds'] = int
+        if 'excluded_member_ids' in data:
+            fields['excluded_member_ids'] = list
     if action in ('post', 'take') and 'duration_seconds' in data:
         fields['duration_seconds'] = int
         for option in ('allow_subcontract', 'allow_dispute', 'allow_abandon'):
@@ -90,9 +98,14 @@ def validate(action, data, key):
                 raise Problem('invalid_fields', f'set {field} to true or omit it')
         elif limit is int:
             lower = 0 if field in ('before', 'publisher_refund_g') else 1
-            upper = MAX_DURATION if field in ('duration_seconds', 'extension_seconds') else MAX_G
+            upper = MAX_DURATION if field.endswith('_seconds') else MAX_G
             if type(value) is not int or not lower <= value <= upper:
                 raise Problem('invalid_integer', f'{field}: expected integer {lower}..{upper}')
+        elif limit is list:
+            if (type(value) is not list or not 1 <= len(value) <= MAX_EXCLUSIONS or
+                    any(type(v) is not str or not re.fullmatch('[a-f0-9]{32}', v) for v in value) or
+                    len(set(value)) != len(value)):
+                raise Problem('invalid_fields', f'{field}: expected 1..{MAX_EXCLUSIONS} distinct member IDs')
         elif (type(value) is not str or not value.strip() or '\x00' in value or len(value) > limit
               or (field.endswith(('_id', '_hash')) and
                   (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
@@ -156,7 +169,7 @@ def execute(directory, token, action, data, key='', *, clock=utc_now):
         if not writing:
             if action == 'me':
                 origin['credential_id'] = credential
-            return origin | query(db, actor, action, data)
+            return origin | query(db, actor, action, data, now)
 
         request_hash = digest(encode(data).decode())
         scope = (actor, action, key)
@@ -232,7 +245,7 @@ def expire_due(directory, *, clock=utc_now):
 
 
 def checked_task(db, actor, action, data, now):
-    row = current_task(db, actor, action, data)
+    row = current_task(db, actor, action, data, now)
     if row['state'] == 'working' and row['deadline_at'] and now >= row['deadline_at']:
         # Commit only the independent system event, not the rejected member request.
         timeout(db, row, now)
@@ -241,12 +254,12 @@ def checked_task(db, actor, action, data, now):
     return row
 
 
-def current_task(db, actor, action, data):
+def current_task(db, actor, action, data, now):
     if action == 'take':
         row = db.execute(TASK + ' WHERE t.id=?', (data['task_id'],)).fetchone()
         if not row:
             raise Problem(*MISSING)
-        if row['publisher'] == actor:
+        if not eligible(actor, row, json.loads(row['terms']), now):
             raise Problem(*FORBIDDEN)
         return row
 
@@ -273,7 +286,41 @@ def page(db, sql, params):
     return {'items': rows[:PAGE_SIZE], 'next_before': more}
 
 
-def query(db, actor, action, data):
+def eligibility_terms(db, publisher, data, now):
+    target = data.get('target_member_id')
+    excluded = data.get('excluded_member_ids', [])
+    if not target and not excluded:
+        return {}
+    ids = excluded + ([target] if target else [])
+    if publisher in ids or target in excluded:
+        raise Problem('invalid_fields', 'omit the publisher and never exclude the target')
+    placeholders = ','.join('?' for _ in ids)
+    count = db.execute(f'SELECT count(*) FROM members WHERE id IN ({placeholders})', ids).fetchone()[0]
+    if count != len(ids):
+        raise Problem('invalid_fields', 'check member IDs against this guild')
+    if not target and db.execute('SELECT count(*) FROM members').fetchone()[0] <= len(excluded) + 1:
+        raise Problem('invalid_fields', 'leave at least one other member eligible')
+    rules = {'eligible': 'target_only' if target else 'open_except', 'eligibility_scope': 'task_only',
+             'has_exclusions': bool(excluded),
+             'member_filter': {'target_member_id': target, 'excluded_member_ids': excluded}}
+    if 'priority_seconds' in data:
+        rules.update(eligible='priority_then_open', priority_until=deadline_after(now, data['priority_seconds']))
+    return rules
+
+
+def eligible(actor, row, terms, now):
+    if actor == row['publisher']:
+        return False
+    if terms['eligible'] == 'one_other_member':
+        return True
+    members = terms['member_filter']
+    if actor in members['excluded_member_ids']:
+        return False
+    return (actor == members['target_member_id'] or terms['eligible'] == 'open_except' or
+            (terms['eligible'] == 'priority_then_open' and now >= terms['priority_until']))
+
+
+def query(db, actor, action, data, now):
     if action == 'me':
         return dict(db.execute('''SELECT m.id member_id,m.name,m.joined_at,i.issuer invited_by
                                   FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',
@@ -300,7 +347,7 @@ def query(db, actor, action, data):
                              AND (?=0 OR a.version<?) ORDER BY a.version DESC LIMIT ?''',
                     (data['task_id'], actor, actor, data['before'], data['before']))
     if action == 'list':
-        sql = '''SELECT t.seq,t.id task_id,t.state,t.version,c.title,c.reward_g,
+        sql = '''SELECT t.seq,t.id task_id,t.publisher,t.state,t.version,c.title,c.reward_g,
                         c.deposit_g,c.terms,c.parent_attempt_id,a.deadline_at
                  FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
                  LEFT JOIN effective_attempts a ON a.id=t.current_attempt
@@ -314,6 +361,8 @@ def query(db, actor, action, data):
             terms = json.loads(item.pop('terms'))
             item['duration_seconds'] = terms.get('duration_seconds')
             item['template'] = terms['template']
+            item['eligible'] = terms['eligible']
+            item['eligible_to_take'] = item['state'] == 'open' and eligible(actor, item, terms, now)
         return result
     if action == 'show':
         row = db.execute(TASK + ' WHERE t.id=?', (data['task_id'],)).fetchone()
@@ -321,6 +370,9 @@ def query(db, actor, action, data):
             raise Problem(*MISSING)
         result = dict(row)
         result['terms'] = json.loads(row['terms'])
+        result['eligible_to_take'] = row['state'] == 'open' and eligible(actor, row, result['terms'], now)
+        if actor != row['publisher']:
+            result['terms'].pop('member_filter', None)
         if row['parent_attempt_id']:
             # Historical link only: never inherit access to either contract's private data.
             result.update(db.execute('''SELECT task_id parent_task_id,version parent_version
@@ -382,6 +434,7 @@ def mutate(db, actor, action, data, guild, event, now):
                     'max_publisher_refund_g': data['reward_g']})
             if data.get('allow_subcontract'):
                 terms.update(template=SUBCONTRACT_TEMPLATE, subcontract=SUBCONTRACT_TERMS)
+        terms = terms | eligibility_terms(db, actor, data, now)
         db.execute('''INSERT INTO tasks(id,guild_id,publisher,version,state,created_at)
                       VALUES (?,?,?,1,'open',?)''', (task, guild['guild_id'], actor, now))
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',

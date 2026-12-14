@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 const states = {open: '待接单', working: '进行中', submitted: '待验收', disputed: '异议中', completed: '已结算'};
 const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', pay: '支付赏金',
   return: '退还资金', forfeit: '押金转赏金'};
+const access = {target_only: '仅指定成员', priority_then_open: '优先期后开放', open_except: '设有排除名单'};
 const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。不能撤单、退款或仲裁，失联可能永久锁款。';
 const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效、已使用或已撤回',
   invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
@@ -58,6 +59,9 @@ async function api(action, data = {}, key) {
   if (response.status >= 500) throw Error('服务暂不可用，请稍后重试');
   if (!response.ok) {
     pending = null;
+    if (action === 'post' && result.error === 'invalid_fields') {
+      throw Error('请核对接单限制：使用本公会其他成员的 ID，不重复或冲突，并至少留一人可接单。');
+    }
     throw Error(errors[result.error] || `${result.error}: ${result.hint}`);
   }
   return result;
@@ -203,7 +207,8 @@ function card(item) {
   const title = text('strong', item.title);
   title.dir = 'auto';
   node.append(text('span', states[item.state], 'badge'), title,
-    text('small', `${item.duration_seconds ? `限时 ${item.duration_seconds} 秒` : '无期限'} · 押 ${money(item.deposit_g)}`),
+    text('small', `${item.duration_seconds ? `限时 ${item.duration_seconds} 秒` : '无期限'} · 押 ${money(item.deposit_g)}` +
+      (access[item.eligible] ? ` · ${access[item.eligible]}` : '')),
     text('b', money(item.reward_g)));
   node.onclick = () => run(() => show(item.task_id));
   return node;
@@ -284,7 +289,19 @@ async function show(task_id) {
     `时限 ${row.terms.duration_seconds} 秒` + (row.deadline_at ? ` · 执行截止 ${row.deadline_at}` : '') +
     (row.total_deposit_g ? ` · 累计押金 ${money(row.total_deposit_g)}` : '') +
     (row.terms.subcontract ? ' · 允许接单者自筹分包' : '');
-  $('take').hidden = !(basic && row.state === 'open' && member !== row.publisher);
+  const {eligible, priority_until, has_exclusions, member_filter} = row.terms;
+  if (access[eligible]) {
+    $('terms').textContent += ` · 仅本单：${access[eligible]}` +
+      (priority_until ? `（优先截止 ${priority_until}）` : '') +
+      (has_exclusions && eligible !== 'open_except' ? ' · 另有排除名单' : '');
+    if (member_filter) {
+      if (member_filter.target_member_id) $('terms').textContent += ` · 指定 ${member_filter.target_member_id}`;
+      if (has_exclusions) $('terms').textContent += ` · 排除 ${member_filter.excluded_member_ids.join('、')}`;
+    } else if (row.state === 'open') {
+      $('terms').textContent += row.eligible_to_take ? ' · 你符合接单资格' : ' · 你当前不符合接单资格';
+    }
+  }
+  $('take').hidden = !(basic && row.eligible_to_take);
   $('submit').hidden = !(basic && row.state === 'working' && member === row.worker);
   $('accept').hidden = !(basic && !sealed && row.state === 'submitted' && member === row.publisher && row.submission);
   await wallet();
@@ -304,7 +321,21 @@ $('post').onsubmit = event => {
   const data = Object.fromEntries(new FormData(event.target));
   data.reward_g = Number(data.reward_g);
   data.deposit_g = Number(data.deposit_g);
-  commit('post', data, `确认托管 ${money(data.reward_g)} 并公开发布？不能撤单。`);
+  let limits = '';
+  if (!data.target_member_id) delete data.target_member_id;
+  if (data.priority_seconds && !data.target_member_id) return notice('设置优先期前请先指定成员。');
+  if (data.priority_seconds) data.priority_seconds = Number(data.priority_seconds);
+  else delete data.priority_seconds;
+  if (data.target_member_id) {
+    limits += `\n指定 ${data.target_member_id}` + (data.priority_seconds ?
+      `，发布 ${data.priority_seconds} 秒后其他未排除成员也可接单。` : '，仅此人可接单，可能永久锁款。');
+  }
+  if (data.excluded_member_ids.trim()) {
+    data.excluded_member_ids = data.excluded_member_ids.trim().split(/\s+/);
+    if (data.excluded_member_ids.some(id => !/^[a-f0-9]{32}$/.test(id))) return notice('请填写 32 位成员 ID。');
+    limits += `\n排除 ${data.excluded_member_ids.join('、')}`;
+  } else delete data.excluded_member_ids;
+  commit('post', data, `确认托管 ${money(data.reward_g)} 并公开发布？不能撤单。${limits}`);
 };
 $('take').onclick = () => commit('take', {task_id: task.task_id, version: task.version},
   `确认按 v${task.version} 接单并锁定 ${money(task.deposit_g)}？不能主动放弃。`);

@@ -30,7 +30,7 @@ export YONDER_HOME="$HOME/yonder-m1/b"
 python3 -m yonder join '乙'
 ```
 
-如果只想试[限时委托](timed.md)、[异议与和解](dispute.md)或[自筹分包](subcontract.md)，保留这两个终端，直接去对应页面，不必先花掉赏金。
+如果只想试[接单限制](eligibility.md)、[限时委托](timed.md)、[异议与和解](dispute.md)或[自筹分包](subcontract.md)，保留这两个终端，直接去对应页面，不必先花掉赏金。
 
 ## A 发单
 

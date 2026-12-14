@@ -1,6 +1,6 @@
 # 工程起点与验收清单
 
-[目录](../README.md) · M1 与 M2 限时委托可隔离运行，见 [复现步骤](quickstart.md) 与 [工程决策 E01–E12](09-decisions.md)。以下包含尚未实施的后续建议，不构成性能或安全承诺。
+[目录](../README.md) · M1 与 M2 限时委托可隔离运行，见 [复现步骤](quickstart.md) 与 [工程决策 E01–E13](09-decisions.md)。以下包含尚未实施的后续建议，不构成性能或安全承诺。
 
 ## 边界与资源
 
@@ -43,6 +43,7 @@
 - 可延期模板另要求双方在上述放弃选项基础上传相同的 `extension_seconds`（1..2147483647）。`extend` 传 `attempt_id` 和 `add_deposit_g`，金额须等于该尝试累计锁入额。`lock` 引用由尝试 ID 和原截止组成，`extensions` 按尝试与段起点唯一，引用对应流水。只追加，不改原尝试。`effective_attempts` 视图为列表、详情、状态推进与到期扫描提供同一截止点。
 - 限时单双方可另传 `allow_dispute: true`。`dispute` 传 `attempt_id` 和 `body`，按提交唯一写入 `disputes`。`effective_tasks` 视图把有异议的待验收单显示为 `disputed`，读写共用。`propose` 传 `attempt_id`、`publisher_refund_g` 和 `after_id`（最新方案或首提时的异议事件 ID），`offers` 每个前序事件最多一个后继。`settle` 指定同一尝试、金额和最新 `offer_id`，仅对方可确认。`accept` 与 `settle` 共用按尝试唯一的结算索引；没有后台裁决。
 - 限时单 `post` 和 `take` 都传 `allow_subcontract: true` 才允许分包。子单 `post` 另传 `parent_attempt_id`，写锁内先核对接单者、当前尝试、执行状态、条款和含延期的截止点，再创建新任务与独立托管。不可变的 `contracts.parent_attempt_id` 引用 `attempts.id`，重开照抄，无改绑接口。`list` 可按父尝试筛选直接子单，`show` 只从该历史尝试补充 `parent_task_id` 和 `parent_version`。
+- `post` 可传 `target_member_id`、搭配目标的 `priority_seconds`（1..2147483647）和 `excluded_member_ids`（1..64 个不同 ID）。发布时在写锁内验证成员，把接取模式、可选绝对截止 `priority_until` 与 `member_filter` 写入不可变的 `contracts.terms`，仅发布者的 `show` 返回名单。`list`、`show` 的 `eligible_to_take` 仅表示当前待接且本人符合限制，不预检余额。`take` 不接受名单或客户端时间，写锁内重新鉴权。开发库标识随条款语义变化，防止旧服务忽略限制。
 - `serve` 有在途限时尝试时要求明确 `--resume-timers`，启动和运行期间按批扫描（每批最多 20）。相关写请求也在写锁内取时检查；只读结果可能滞后。超时只提交独立的 `timeout` 系统事件、`forfeit` 转账与新合同版本，不伪造成员操作；旧尝试不能动新押金。停机计时只用于隔离试验，尚无时钟异常检测或故障补偿。
 - `inspect` 是服务端本地命令，使用 SQLite `mode=ro` 读事务核对完整性、外键和节点身份，按与扫描器相同的在途条件汇总全部计时尝试，不限单批。报告不含成员、合同正文或密钥，不提供远程接口。只读连接也可能需要目录权限来维护 WAL 辅助文件；不使用忽略 WAL 的不可变模式。
 

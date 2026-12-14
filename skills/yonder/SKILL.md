@@ -9,6 +9,8 @@ Start with `me` (verify node, guild and member), `wallet`, `list`, then `show TA
 
 Only write within explicit authorization, budget and disclosure limits. Synthetic data and test G only. Before committing check parties, criteria, version, reward, deposit and all terms. Manual jobs can lock funds indefinitely. Timed jobs risk the whole deposit, including during downtime; never silently add options.
 
+Check `eligible_to_take` in `show` and verify funds separately. Use verified member IDs for restrictions. A target without a priority period reserves the job indefinitely. Restrictions do not hide the job or carry over to children.
+
 Subcontract only with explicit authorization and `terms.subcontract` enabled. `post --parent-attempt-id ATTEMPT_ID` makes the link visible to members and commits your own funds even if the parent fails. Do not copy private content across jobs.
 
 Normal submissions, failure notes and disputes are plaintext to the service. If confidentiality is requested, stop for the operator's verified `seal`/`open` workflow. Never downgrade, regenerate ciphertext on retry, or approve unread ciphertext.

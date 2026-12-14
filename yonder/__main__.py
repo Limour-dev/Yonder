@@ -65,6 +65,12 @@ def arguments():
     post.add_argument('--deposit', dest='deposit_g', type=int, required=True)
     post.add_argument('--parent-attempt-id', default=argparse.SUPPRESS,
                       help='publish a member-visible child of your working attempt; fund independently')
+    post.add_argument('--target-member-id', default=argparse.SUPPRESS,
+                      help='reserve for this member only; no automatic release unless priority is set')
+    post.add_argument('--priority-seconds', type=int, default=argparse.SUPPRESS,
+                      help='open to other eligible members this many seconds after first publication')
+    post.add_argument('--exclude-member-id', dest='excluded_member_ids', action='append', default=argparse.SUPPRESS,
+                      help='bar this member from taking this task, not its children (repeatable)')
     take = commands.add_parser('take', help='agree to contract version and escrow deposit')
     take.add_argument('task_id')
     take.add_argument('--version', type=int, required=True)

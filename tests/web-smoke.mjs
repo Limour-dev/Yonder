@@ -93,8 +93,8 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   });
   const [out] = await once(server.stdout, 'data');
   const url = out.toString().trim().split(' ').pop() + '/';
-  const cli = (args, input = '') => JSON.parse(execFileSync('python3', ['-m', 'yonder',
-    '--port', new URL(url).port, '--home', `${root}/B`, ...args], {input, timeout: 10000}));
+  const cli = (args, input = '', who = 'B') => JSON.parse(execFileSync('python3', ['-m', 'yonder',
+    '--port', new URL(url).port, '--home', `${root}/${who}`, ...args], {input, timeout: 10000}));
   let ui;
   try {
     ui = await browser(t, root);
@@ -130,7 +130,7 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   assert.equal(readFileSync(invite, 'utf8').trim(), issued);
   await click('#issued button:last-child');
   await check(`!q('issued').open && !q('issuedCode').value`);
-  cli(['join', 'Test B'], issued);
+  const b = cli(['join', 'Test B'], issued);
   await click('#invites');
   await check(`q('items').textContent.includes('已使用') && !q('items').querySelector('button')`);
   await click('#invite');
@@ -175,7 +175,7 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await check(`document.querySelectorAll('.entry').length === 3`);
 
   const post = ['post', 'Test', '--reward', '200', '--deposit', '50', '--criteria', 'text'];
-  const other = cli([...post, '--key', 'post2']);
+  const other = cli([...post, '--target-member-id', task.publisher, '--key', 'post2']);
   await open(url);
   await click('#join summary');
   await upload('invitation', invite);
@@ -190,19 +190,30 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await upload('key', key);
   await click('#enter');
   await click('.card');
+  await check(`q('terms').textContent.includes('仅指定成员') && q('terms').textContent.includes('你符合接单资格')`);
   await click('#take');
   await check(`!q('submit').hidden`);
   await evaluate(`q('submit').elements.body.value = 'test'`);
   await click('#submit button');
   await check(`q('state').innerText === '待验收'`);
   cli(['accept', cli(['show', other.task_id]).attempt_id, '--key', 'bpay']);
+  await click('#invite');
+  const c = cli(['join', 'Test C'], (await evaluate(`q('issuedCode').value`)).value, 'C');
+  await click('#issued button:last-child');
+  cli([...post, '--exclude-member-id', task.publisher, '--key', 'exclude']);
+  await click('#board');
+  await click('.card');
+  await check(`q('take').hidden && q('terms').textContent.includes('你当前不符合接单资格')`);
   // A prefix isn't proof of authenticity. Route suspected ciphertext to the offline CLI.
   await click('#create');
   await evaluate(`const f = q('post').elements;
     f.title.value = 'Private'; f.criteria.value = 'Test';
-    f.reward_g.value = 100; f.deposit_g.value = 20;`);
+    f.reward_g.value = 100; f.deposit_g.value = 20;
+    f.target_member_id.value = '${b.member_id}'; f.priority_seconds.value = 600;
+    f.excluded_member_ids.value = '${c.member_id}';`);
   await click('#post button');
-  await check(`q('state').innerText === '待接单'`);
+  await check(`q('state').innerText === '待接单' && q('terms').textContent.includes('优先截止')`);
+  await check(`q('terms').textContent.includes('排除 ${c.member_id}')`);
   const sealed = cli(['take', cli(['list']).items[0].task_id, '--version', '1', '--key', 'sealed']);
   cli(['submit', sealed.attempt_id, '--key', 'sealed-submit'], 'yonder:hpke:v1:invalid');
   await click('#reload');
