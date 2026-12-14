@@ -18,13 +18,14 @@ CRYPTO = {'tests.test_crypto', 'tests.test_https'}
 CLIENTS = CRYPTO | {'tests.test_cli', 'tests.test_names.NameCLI', 'tests.test_rotate.RotateCLI'}
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
-                    'tests.test_wal', 'tests.test_wal_recovery'}
+                    'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup'}
 CONTRACTS = {'tests.test_' + name for name in
              ('cancel', 'timed', 'abandon', 'extend', 'dispute', 'subcontract', 'eligibility', 'attempts')}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
+    'tests/backup.py': {'tests.test_backup', 'tests.test_capacity'},
     'tests/wal.py': {'tests.test_wal', 'tests.test_capacity'},
-    'tests/capacity.py': {'tests.test_wal', 'tests.test_capacity',
+    'tests/capacity.py': {'tests.test_backup', 'tests.test_wal', 'tests.test_capacity',
                           'tests.test_server', 'tests.test_timed', 'tests.test_service', 'tests.test_attempts',
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'},
     'yonder/attempts.py': {
@@ -46,7 +47,7 @@ IMPACT = {
     'tests/contracts.py': CONTRACTS | {'tests.test_capacity.WriterRecovery', 'tests.test_wal_recovery'},
     'tests/guild.py': CONTRACTS | {'tests.test_server', 'tests.test_service', 'tests.test_names.Names',
                                    'tests.test_rotate.Rotation', 'tests.test_capacity.WriteTiming',
-                                   'tests.test_capacity.WriterRecovery', 'tests.test_wal_recovery'},
+                                   'tests.test_capacity.WriterRecovery', 'tests.test_wal_recovery', 'tests.test_backup'},
 }
 
 
@@ -130,7 +131,8 @@ def main():
         print('Optional browser check (not run): node --test tests/web-smoke.mjs', file=sys.stderr)
     if paths.intersection(CONTAINER):
         print('Optional container drill (not run): python3 -m tests.compose_smoke', file=sys.stderr)
-    if paths.intersection({'tests/capacity.py', 'tests/wal.py', 'yonder/server.py', 'yonder/httpd.py', 'yonder/store.py'}):
+    if paths.intersection({'tests/capacity.py', 'tests/wal.py', 'tests/backup.py',
+                           'yonder/server.py', 'yonder/httpd.py', 'yonder/store.py'}):
         print('Optional capacity drill (not run): see docs/quickstart/docker.md', file=sys.stderr)
     targets = ALL if args.all else affected(paths)
     if not targets:

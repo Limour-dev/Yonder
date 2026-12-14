@@ -172,3 +172,27 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 - 接单后扫描：固定测试时钟在截止点检查。扫描未提交时，应仍有一笔 100 G 到期押金；已提交时应为零。再扫两次，最终只应重开一次，赏金从 500 G 增至 600 G。
 
 这里只检查进程退出后的恢复，不模拟提交途中断电或介质损坏。不要据此删除或单独复制运行目录中的 WAL 文件；备份请用[快照命令](recovery.md)。
+
+## 在线备份与到期续扫
+
+在仓库根目录运行 `python3 -m tests tests.test_backup`。两个用例让写线程分别停在第二批到期结算提交前、提交成功后，等在线备份完成再继续。快照应分别还剩 25 笔、5 笔到期押金，不允许只保存半批。
+
+要观察不暂停写线程时的 WAL 长度和写锁等待，在隔离容器内执行：
+
+```sh
+(
+  set -e
+  image=$(docker build -q .)
+  for history in 0 1000; do
+    docker run --rm --network none --cpus 1 --memory 512m --memory-swap 512m \
+      -v "$PWD/tests:/app/tests:ro" --entrypoint python "$image" \
+      -m tests.backup --history "$history" --posts 256
+  done
+)
+```
+
+[演练脚本](../../tests/backup.py)每轮新建临时公会，先完成 `--history` 单（0–10000，默认 0），再准备 45 个同时到期的尝试。直接调用 `GuildServer`，手动触发三批扫描，扫描和恢复检查的时钟固定在截止点，不测 HTTP 或定时唤醒。
+
+- 先发一单并结算第一批 20 笔。另起线程运行与 `backup` 命令相同的复制和完整性检查，同时由两个协程共发 `--posts` 单（2–1000，默认 256），第二批 20 笔也加入写入队列。备份和并发发单都完成后，再结算最后 5 笔、发一单。每笔发单都用原键重放一次。`live_posts` 包括前后两单，不含造数。
+- `backup` 中的 `backup_ms` 含目标库检查。`wal_growth_bytes` 是备份结束和开始时源库 WAL 文件长度之差，不是写入量。`write_wait_ms` 只统计期间取得协程写锁的发单和重放，若没有则为 `null`。`scan_wait_ms` 是第二批扫描等锁时间，`scan_acquired_during_backup` 表示取得锁时备份是否仍在进行。不能由此判断某次写入是否进入快照。
+- 关闭原写连接后，逐行核对快照的事件与流水是否与原库从首笔到同一个提交点的记录一致，并检查出资、钱包和托管。`recovery.saved_posts` 与 `omitted_posts` 分别是快照内外的新单数。只对前者原键重放，核对完整收据。`due_count` 是恢复前仍需结算的尝试数，`restored_batches` 应为 `[20, 5, 0]` 或 `[5, 0, 0]`。最后检查每笔押金只转入对应赏金一次，每单只重开一次。

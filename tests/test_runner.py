@@ -16,9 +16,10 @@ class Selection(unittest.TestCase):
         self.assertEqual(runner.affected(['yonder/rpc.py', 'yonder/sealed.py']),
                          {'tests.test_crypto', 'tests.test_https'})
         self.assertEqual(runner.affected(['tests/wal.py']), {'tests.test_wal', 'tests.test_capacity'})
+        self.assertEqual(runner.affected(['tests/backup.py']), {'tests.test_backup', 'tests.test_capacity'})
         self.assertEqual(runner.affected(['yonder/writer.py']), runner.affected(['yonder/server.py']))
         self.assertEqual(runner.affected(['tests/capacity.py']),
-                         {'tests.test_wal', 'tests.test_capacity',
+                         {'tests.test_backup', 'tests.test_wal', 'tests.test_capacity',
                           'tests.test_server', 'tests.test_timed', 'tests.test_service', 'tests.test_attempts',
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'})
 
