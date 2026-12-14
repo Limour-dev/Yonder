@@ -2,39 +2,115 @@
 
 import asyncio
 from collections import defaultdict
+from threading import Event
 import unittest
 from unittest.mock import patch
 
-from tests.capacity import ScanWait, TimedLock, current_post, post_connect, write_durations, write_report
+from tests.capacity import ScanWait, TimedLock, current_post, write_durations, write_report, writer_session
 from tests.guild import GuildTest, POST
-from yonder.store import Problem, connect
+from yonder import service
+from yonder.common import digest
+from yonder.server import GuildServer
+from yonder.store import connect
 
 
 class WriteTiming(GuildTest):
     def test_commit_rollback_and_original_receipt(self):
-        def post(key, data=POST):
+        app = GuildServer(self.path)
+
+        async def post(key, data=POST, *, actor=self.a, error=None):
             samples = defaultdict(list)
             token = current_post.set(samples)
             try:
-                result = self.call(self.a, 'post', data, key)
+                status, result = await app.outcome(actor, 'post', data, key)
             finally:
                 current_post.reset(token)
+            if error:
+                self.assertEqual(result['error'], error)
+                self.assertFalse(samples['commit'])
+                return
+            self.assertEqual(status, 200)
             self.assertEqual((len(samples['connect']), len(samples['close'])), (1, 1))
             return result, len(samples['commit'])
 
-        with patch('yonder.service.connect', post_connect):
-            first, commits = post('first')
+        async def exercise():
+            self.assertEqual(await app.scan(), 0)
+            first, commits = await post('first')
             self.assertEqual(commits, 1)
             # A failed debit must not leave the task or its escrow account behind.
-            with self.assertRaises(Problem) as error:
-                post('next', POST | {'reward_g': 501})
-            self.assertEqual(error.exception.code, 'insufficient_funds')
-            self.assertEqual(post('first'), (first, 0))
-            self.assertEqual(post('next')[1], 1)
-            self.assertEqual(len(self.call(self.a, 'list', {'before': 0})['items']), 2)
-            with connect(self.path, readonly=True) as db:
-                self.assertEqual(db.execute("SELECT count(*) FROM accounts WHERE kind='reward'").fetchone()[0], 2)
-            self.assert_ledger(2000)
+            await post('next', POST | {'reward_g': 501}, error='insufficient_funds')
+            await post('first', POST | {'title': 'changed'}, error='idempotency_conflict')
+            self.assertEqual(await post('first'), (first, 0))
+            self.assertEqual((await post('next'))[1], 1)
+            # Reads still use separate connections; rotation must invalidate even a replay.
+            _, me = await app.outcome(self.a, 'me', {}, '')
+            data = dict(credential_id=me['credential_id'], replacement_hash=digest(self.c))
+            self.assertEqual((await app.outcome(self.a, 'rotate', data, 'rotate'))[0], 200)
+            await post('first', error='unauthorized')
+            self.assertEqual(await post('first', actor=self.c), (first, 0))
+            self.assertEqual(await app.scan(), 0)
+
+        with writer_session(self.path, 'reuse') as stats:
+            asyncio.run(exercise())
+        self.assertEqual((stats['opens'], stats['requests']), (1, 10))
+        self.assertGreater(stats['wal_peak_bytes'], 0)
+        self.assertEqual(stats['wal_closed_bytes'], 0)
+        self.assertEqual(len(self.call(self.c, 'list', {'before': 0})['items']), 2)
+        with connect(self.path, readonly=True) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM accounts WHERE kind='reward'").fetchone()[0], 2)
+        self.assert_ledger(2000)
+
+    def test_fresh_connections_in_both_controls(self):
+        app = GuildServer(self.path)
+
+        async def exercise(key):
+            self.assertEqual(await app.scan(), 0)
+            post = (self.a, 'post', POST, key)
+            first = await app.outcome(*post)
+            self.assertEqual(first[0], 200)
+            self.assertEqual(await app.outcome(*post), first)
+
+        for mode in ('fresh', 'dedicated'):
+            with self.subTest(mode=mode), writer_session(self.path, mode) as stats:
+                asyncio.run(exercise(mode))
+                self.assertEqual((stats['opens'], stats['requests']), (3, 3))
+                self.assertGreater(stats['wal_peak_bytes'], 0)
+
+    def test_shutdown_after_interrupted_drill(self):
+        app = GuildServer(self.path)
+        resume = Event()
+        mutate = service.mutate
+
+        async def interrupt():
+            loop = asyncio.get_running_loop()
+            started = asyncio.Event()
+
+            def pause(*args):
+                result = mutate(*args)
+                loop.call_soon_threadsafe(started.set)
+                if not resume.wait(5):
+                    raise TimeoutError('writer not released')
+                return result
+
+            with patch.object(service, 'mutate', pause):
+                task = asyncio.create_task(app.outcome(self.a, 'post', POST, 'first'))
+                try:
+                    await asyncio.wait_for(started.wait(), 5)
+                    task.cancel()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await task
+                    raise RuntimeError('interrupted')
+                finally:
+                    resume.set()
+
+        with self.assertRaisesRegex(RuntimeError, 'interrupted'):
+            with writer_session(self.path, 'reuse') as stats:
+                asyncio.run(interrupt())
+        self.assertGreater(stats['wal_end_bytes'], 0)
+        self.assertEqual(stats['wal_closed_bytes'], 0)
+        # Cancelling the await does not cancel a transaction already running on the worker.
+        first, = self.call(self.a, 'list', {'before': 0})['items']
+        self.assertEqual(self.call(self.a, 'post', POST, 'first')['task_id'], first['task_id'])
 
     def test_incomplete_or_overlapping_samples_rejected(self):
         good = dict(connect=[1], close=[1], commit=[1], balance=[1])
