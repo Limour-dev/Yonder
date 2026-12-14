@@ -1,6 +1,7 @@
 """Single-guild nickname leases and funded ascending auctions, under the service lock."""
 
 from datetime import datetime, timedelta
+import json
 
 from .common import encode, normalize_name
 from .store import Problem, transfer, uid
@@ -8,6 +9,7 @@ from .store import Problem, transfer, uid
 # Test terms, not production pricing. All intervals are half-open in server UTC.
 TERM = timedelta(days=30)
 PRIORITY = timedelta(days=7)
+URGENT = timedelta(days=1)
 AUCTION = timedelta(days=1)
 CHANGED = ('lease_changed', 'refresh me and confirm the current lease ID and rent', 409)
 CLOSED = ('auction_closed', 'refresh rare-names and check the auction ID and deadline', 409)
@@ -23,6 +25,32 @@ def display(db, member, now):
     return lease['name'] if lease else member
 
 
+# Only transfers OUT of a bid escrow resolve a bid. A renewal also pays name_rent,
+# but from a wallet. Never expose the competing bidder's receipt on a refund.
+OUTCOMES = '''FROM events b JOIN transfers t ON t.source='bid:' || b.id
+              LEFT JOIN events seen ON seen.actor=b.actor AND seen.action='read-name-notice'
+                                   AND seen.request_key=b.id
+              WHERE b.actor=? AND b.action='bid-name' AND t.kind IN ('name_refund','name_rent')'''
+
+
+def notices(db, actor, before, now, page):
+    result = page(db, '''SELECT t.seq,t.amount_g,t.kind,b.id bid_id,b.object_id auction_id,b.result,
+                                seen.created_at read_at,
+                                (SELECT created_at FROM events WHERE id=t.event_id) created_at
+                         ''' + OUTCOMES + ' AND (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?',
+                  (actor, before, before))
+    for item in result['items']:
+        item['name'] = json.loads(item.pop('result'))['name']
+        item['kind'] = 'won' if item['kind'] == 'name_rent' else 'outbid'
+    return result | identity(db, actor, now)
+
+
+def mark_read(db, actor, bid_id):
+    if not db.execute('SELECT 1 ' + OUTCOMES + ' AND b.id=?', (actor, bid_id)).fetchone():
+        raise Problem('not_found', 'use a resolved bid_id from your name-notices', 404)
+    return bid_id, {'bid_id': bid_id}
+
+
 def identity(db, member, now):
     lease = current(db, member, now)
     bid = db.execute('''SELECT r.name,b.auction_id,b.amount_g,b.closes_at FROM name_bids b
@@ -30,9 +58,14 @@ def identity(db, member, now):
     details = None
     if lease:
         details = {k: lease[k] for k in ('lease_id', 'renew_from', 'expires_at', 'price_g')}
-        details['can_renew'] = not bid and now >= lease['renew_from']
+        reminder = None
+        if now >= lease['renew_from']:
+            remaining = datetime.fromisoformat(lease['expires_at']) - datetime.fromisoformat(now)
+            reminder = 'expires_soon' if remaining <= URGENT else 'renewal_open'
+        details.update(reminder=reminder, can_renew=not bid and reminder is not None)
+    unread = db.execute('SELECT count(*) ' + OUTCOMES + ' AND seen.id IS NULL', (member,)).fetchone()[0]
     return {'name': lease['name'] if lease else member, 'name_lease': details,
-            'leading_bid': dict(bid) if bid else None}
+            'leading_bid': dict(bid) if bid else None, 'unread_name_notices': unread}
 
 
 def catalog(db, actor, before, now, page):

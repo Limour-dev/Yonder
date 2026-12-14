@@ -26,6 +26,106 @@ class Names(GuildTest):
     def lot(self, actor):
         return self.call(actor, 'rare-names', {'before': 0})['items'][0]
 
+    def notices(self, actor, before=0):
+        return self.call(actor, 'name-notices', {'before': before})
+
+    def test_renewal_reminder_tracks_current_lease_and_leading_bid(self):
+        def reminder():
+            lease = self.notices(self.a)['name_lease']
+            return lease['reminder'], lease['can_renew']
+
+        self.now = day(23, -1)
+        self.assertEqual(reminder(), (None, False))
+        self.now = day(23)
+        self.assertEqual(reminder(), ('renewal_open', True))
+        self.now = day(29, -1)
+        self.assertEqual(reminder(), ('renewal_open', True))
+        self.now = day(29)
+        self.assertEqual(reminder(), ('expires_soon', True))
+        lease = self.call(self.a, 'me')['name_lease']['lease_id']
+        auction = self.lot(self.a)['auction_id']
+        self.call(self.a, 'bid-name', dict(auction_id=auction, amount_g=1, replace_lease_id=lease))
+        self.assertEqual(reminder(), ('expires_soon', False))
+        self.assertEqual(self.notices(self.a)['unread_name_notices'], 0)
+        self.now = day(30, -1)
+        self.call(self.b, 'bid-name', dict(auction_id=auction, amount_g=2))
+        self.assertEqual(reminder(), ('expires_soon', True))
+        self.call(self.a, 'renew-name', dict(lease_id=lease, price_g=0))
+        self.assertEqual(reminder(), (None, False))
+        self.now = day(60)
+        self.assertIsNone(self.notices(self.a)['name_lease'])
+        self.assertEqual(self.call(self.a, 'me')['unread_name_notices'], 1)
+        self.assert_ledger(2000)
+
+    def test_private_outcomes_retries_and_snapshot(self):
+        auction = self.lot(self.b)['auction_id']
+        bid = self.call(self.b, 'bid-name', dict(auction_id=auction, amount_g=12))['event_id']
+        read = ('read-name-notice', {'bid_id': bid}, bid)
+        self.reject('not_found', self.b, *read)
+        self.reject('unauthorized', self.c, 'name-notices', {'before': 0})
+        me = self.call(self.a, 'me')
+        self.reject('invalid_fields', self.b, 'name-notices', {'before': 0, 'member_id': me['member_id']})
+        self.now = day(1, -1)
+        top = self.call(self.a, 'bid-name', dict(auction_id=auction, amount_g=40,
+                                                  replace_lease_id=me['name_lease']['lease_id']))
+        self.reject('not_found', self.a, *read)
+        self.reject('invalid_key', self.b, *read[:2], 'different')
+        results = self.notices(self.b)
+        self.assertEqual(results, self.notices(self.b))
+        self.assertEqual(results['unread_name_notices'], 1)
+        item, = results['items']
+        self.assertEqual(item, dict(seq=item['seq'], amount_g=12, kind='outbid', name='Café', bid_id=bid,
+                                    auction_id=auction, created_at=self.now, read_at=None))
+        self.now = day(1)
+        self.assertEqual(self.notices(self.a)['items'], [])  # Closed, not awarded by a read.
+        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 40)
+        self.call(None, 'scan')
+        won, = self.notices(self.a)['items']
+        self.assertEqual((won['kind'], won['bid_id'], won['amount_g']), ('won', top['event_id'], 40))
+        self.assertEqual(won['created_at'], self.now)
+        self.now = day(24)
+        lease = self.call(self.a, 'me')['name_lease']
+        self.call(self.a, 'renew-name', dict(lease_id=lease['lease_id'], price_g=40))
+        self.assertEqual(self.notices(self.a)['items'], [won])
+        history = self.call(self.b, 'history', {'before': 0})
+        first, second = self.race((self.b, *read), (self.b, *read))
+        self.assertEqual(first, second)
+        snapshot = self.path.parent / 'snapshot'
+        backup(self.path, snapshot)
+        self.path = snapshot
+        self.now = day(61)
+        self.call(None, 'scan')
+        self.assertEqual(first, self.call(self.b, *read))
+        self.assertEqual(self.notices(self.b)['items'], [item | {'read_at': day(24)}])
+        self.assertEqual(self.call(self.b, 'me')['unread_name_notices'], 0)
+        self.assertEqual(self.call(self.b, 'history', {'before': 0}), history)
+        self.assertEqual(self.notices(self.a)['items'], [won])
+        self.assert_ledger(2000)
+
+    def test_notices_page_and_read_individual_bids_while_leading(self):
+        auction = self.lot(self.b)['auction_id']
+        lease = self.call(self.a, 'me')['name_lease']['lease_id']
+        for i in range(43):
+            data = dict(auction_id=auction, amount_g=i + 1)
+            if i % 2:
+                self.call(self.a, 'bid-name', data | {'replace_lease_id': lease}, str(i))
+            else:
+                self.call(self.b, 'bid-name', data, str(i))
+        first = self.notices(self.b)
+        self.assertEqual(len(first['items']), 20)
+        self.assertEqual(first['unread_name_notices'], 21)
+        bid = first['items'][3]['bid_id']
+        self.call(self.b, 'read-name-notice', {'bid_id': bid}, bid)
+        self.call(self.a, 'bid-name', dict(auction_id=auction, amount_g=44, replace_lease_id=lease), 'last')
+        tail = self.notices(self.b, first['next_before'])
+        self.assertIsNone(tail['next_before'])
+        self.assertEqual([r['amount_g'] for r in first['items'] + tail['items']], list(range(41, 0, -2)))
+        fresh = self.notices(self.b)
+        self.assertEqual(fresh['unread_name_notices'], 21)
+        self.assertEqual([r['bid_id'] for r in fresh['items'] if r['read_at']], [bid])
+        self.assertEqual(self.notices(self.a)['unread_name_notices'], 21)
+        self.assert_ledger(2000)
+
     def test_join_rejected_name_does_not_consume_invite_or_issue_grant(self):
         invite = self.invitation()
         self.reject('name_taken', self.c, 'join', invite | {'name': ' ＳaＭＥ '})
@@ -170,6 +270,7 @@ class Names(GuildTest):
             self.assertEqual(balance(db, 'name_fees'), 0)
         self.assertEqual(self.call(winner, 'wallet')['escrow_g'], 800)
         self.assertIsNone(self.call(winner, 'me')['name_lease'])
+        self.assertEqual(self.notices(winner)['items'], [])
         self.call(None, 'scan')
         self.now = day(24)
         won = self.call(winner, 'me')['name_lease']
@@ -182,6 +283,24 @@ class NameCLI(ClientCase):
     def boot(self):
         self.server_command('init', self.guild, '--grant', '1000', '--rare-name', '星')
         self.start(self.guild)
+
+    def test_read_refund_in_another_session(self):
+        self.cli('A', 'join', body=(self.guild / 'root.invite').read_bytes())
+        invite = self.root / 'b.invite'
+        self.cli('A', 'invite', invite)
+        self.cli('B', 'join', '', invite)
+        auction = self.cli('B', 'rare-names')['items'][0]['auction_id']
+        bid = self.cli('B', 'bid-name', auction, '--amount', '4', '--key', 'b')['event_id']
+        self.cli('A', 'bid-name', auction, '--amount', '6', '--key', 'a')
+        self.assertEqual(self.cli('B', 'me')['unread_name_notices'], 1)
+        self.assertEqual(self.cli('B', 'name-notices')['items'][0]['bid_id'], bid)
+        self.cli('A', 'read-name-notice', bid, error='not_found')
+        receipt = self.cli('B', 'read-name-notice', bid)
+        self.stop()
+        self.start(self.guild, '--resume-timers')
+        self.assertEqual(self.cli('B', 'read-name-notice', bid), receipt)
+        self.assertEqual(self.cli('B', 'name-notices')['unread_name_notices'], 0)
+        self.check_funds(994, 1000, 6)
 
     def test_id_only_join_and_bid_restart_guard(self):
         joined = self.cli('A', 'join', body=(self.guild / 'root.invite').read_bytes())

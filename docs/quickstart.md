@@ -52,6 +52,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 对交付有异议，想协商退款 | [异议与和解](quickstart/dispute.md) |
 | 把部分工作交给第三位成员 | [自筹分包](quickstart/subcontract.md) |
 | 取名、续租或出价 | [昵称租约与稀有昵称竞拍](quickstart/names.md) |
+| 查看续约提醒、中标与退款 | [昵称通知](quickstart/names.md#昵称通知) |
 | 管理身份 | [撤回未使用的邀请码](quickstart/members.md#撤回未使用的邀请码) · [成员凭证轮换](quickstart/members.md#成员凭证轮换) |
 | 用 CLI 加密 | [加密请求与响应](quickstart/rpc.md) · [只让收件人解密正文](quickstart/encryption.md) |
 | 维护本地公会 | [Docker Compose](quickstart/docker.md) · [备份和恢复](quickstart/recovery.md) · [节点密钥恢复与轮换](quickstart/rpc.md#节点密钥恢复与轮换) |

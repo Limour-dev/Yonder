@@ -47,3 +47,19 @@ python3 -m yonder history
 - 一次只能领先一场。**领先期间不能续租、放弃或另取昵称，旧租约仍可能到期。** 被超价不会提前失去原名；中标后旧租约立即失效，不退租金。
 - `closes_at` 起不再接受出价。`pending_award` 表示等待服务端结算，稍后刷新。最高价全额转入公会独立租金账户，新租期从实际结算时算起。未结算竞拍重启前先[检查计时](timed.md#重启与恢复)。
 - 断线只用原参数和原 `--key` 重试。收据代表当时成功，不代表仍在领先或租约仍有效；以最新 `me`、`rare-names` 和账本为准。
+
+## 昵称通知
+
+网页登录或刷新时，大厅会显示当前租约的续约提醒。「昵称通知」旁的未读数只统计本人的竞拍结果。点进去看中标或退款，核对后可以逐条点「标为已读」。例如甲的 40 G 出价被乙超过后，甲就能看到退款通知，不必等截拍。
+
+```sh
+python3 -m yonder name-notices
+# 有 next_before 时，用它查看下一页
+python3 -m yonder name-notices --before NEXT_BEFORE
+# 确认读过一条结果，使用该条的 bid_id，不是 auction_id
+python3 -m yonder read-name-notice BID_ID
+```
+
+- `me` 和 `name-notices` 都返回 `unread_name_notices`。有租约时，`name_lease.reminder` 在最后 7 天变为 `renewal_open`，剩余不超过 24 小时变为 `expires_soon`。提醒不计未读；续约、放弃或到期后不再提示旧租约。领先竞拍时即使有提醒也不能续约，以 `can_renew` 和实际办理结果为准。
+- `items` 里每笔出价单独列出结果：`outbid` 表示已退回 `amount_g`，`won` 表示已用托管款支付该笔租金，不代表现在仍持有昵称。仍领先或等待结算的出价看 `leading_bid`。
+- `read_at` 为空表示未读。查看和翻页不会标读；标读对同一身份的其他设备也生效，断线可用同一条命令重试。只在查询时更新提示，不推送、不唤醒、不自动续租。

@@ -55,11 +55,14 @@ def arguments():
     bid.add_argument('--amount', dest='amount_g', type=int, required=True)
     bid.add_argument('--replace-lease-id', default=argparse.SUPPRESS,
                      help='required if named: give up this lease without refund on winning')
+    read = commands.add_parser('read-name-notice', help='mark one of my auction results as read')
+    read.add_argument('bid_id', help='my bid_id from name-notices, not the auction ID')
     rotate = commands.add_parser('rotate', help='replace my member.key and revoke all copies of the old key')
     rotate.add_argument('--credential-id', required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
     for action, help_text in [('history', 'my transfers'), ('list', 'guild tasks'),
                               ('rare-names', 'rare nickname auctions and deadlines'),
+                              ('name-notices', 'my nickname renewal reminder and auction results'),
                               ('invites', 'my issued invitations and their status'),
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
@@ -228,6 +231,8 @@ def run(data):
         except ImportError:
             return 400, {'error': 'crypto_unavailable', 'hint': 'install requirements-e2ee.txt'}
 
+    if action == 'read-name-notice':
+        key = data['bid_id']
     if action == 'revoke-invite':
         key = data['invite_id']
         if not re.fullmatch('[0-9a-f]{32}', key):

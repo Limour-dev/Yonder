@@ -12,6 +12,7 @@ from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 FIELDS = {
     'join': {'invite': 71}, 'invite': {'invite_hash': 64},
     'rare-names': {'before': int}, 'lease-name': {'name': 64},
+    'name-notices': {'before': int}, 'read-name-notice': {'bid_id': 32},
     'renew-name': {'lease_id': 32, 'price_g': int}, 'release-name': {'lease_id': 32},
     'bid-name': {'auction_id': 32, 'amount_g': int},
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
@@ -121,6 +122,8 @@ def validate(action, data, key):
               or (field.endswith(('_id', '_hash')) and
                   (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
             raise Problem('invalid_text', f'check {field} format and length (max {limit})')
+    if action == 'read-name-notice' and key != data['bid_id']:
+        raise Problem('invalid_key', 'use bid_id as Idempotency-Key')
     if action == 'join' and not valid_secret(data['invite'], 'invite'):
         raise Problem('invalid_invite', 'check invitation code', 403)
 
@@ -199,6 +202,8 @@ def execute(directory, token, action, data, key='', *, clock=utc_now):
             obj, changes = advance(db, row, actor, action, data, event, now)
         elif action in NAME_WRITES:
             obj, changes = names.mutate(db, actor, action, data, event, now)
+        elif action == 'read-name-notice':
+            obj, changes = names.mark_read(db, actor, data['bid_id'])
         elif action == 'rotate':
             obj, changes = rotate_credential(db, actor, credential, data, now)
         else:
@@ -362,6 +367,8 @@ def query(db, actor, action, data, now):
                             FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',
                          (actor,)).fetchone()
         return dict(row) | names.identity(db, actor, now)
+    if action == 'name-notices':
+        return names.notices(db, actor, data['before'], now, page)
     if action == 'rare-names':
         return names.catalog(db, actor, data['before'], now, page)
     if action == 'invites':

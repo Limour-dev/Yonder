@@ -190,6 +190,7 @@ function view(id) {
   $('board').classList.toggle('active', id === 'detail' || (id === 'listing' && listing === 'list'));
   $('ledger').classList.toggle('active', id === 'listing' && listing === 'history');
   $('invites').classList.toggle('active', id === 'listing' && listing === 'invites');
+  $('nameNotices').classList.toggle('active', id === 'listing' && listing === 'name-notices');
   const namesOpen = id === 'listing' && listing === 'rare-names';
   $('names').classList.toggle('active', namesOpen);
   $('leases').hidden = !namesOpen;
@@ -198,6 +199,7 @@ function view(id) {
 async function refreshAccount(identity) {
   const [me, funds] = await Promise.all([identity || api('me'), api('wallet')]);
   $('name').textContent = me.name;
+  renderReminders(me);
   if (listing === 'rare-names') renderLease(me);
   $('available').textContent = money(funds.available_g);
   $('escrow').textContent = money(funds.escrow_g);
@@ -251,6 +253,34 @@ function invitation({invite_id, state, created_at}) {
       }, invite_id));
     };
     node.append(revoke);
+  }
+  return node;
+}
+
+function renderReminders({name_lease: lease, unread_name_notices: count}) {
+  $('nameNotices').textContent = count ? `昵称通知（${count} 未读）` : '昵称通知';
+  $('renewal').hidden = !lease?.reminder;
+  if (!lease?.reminder) return;
+  const when = lease.reminder === 'expires_soon' ? '昵称将在 24 小时内到期' : '昵称已进入优先续约期';
+  const action = lease.can_renew ? `可在「昵称租约」续约，租金 ${money(lease.price_g)}。` : '竞拍领先期间无法续约。';
+  $('renewal').textContent = `${when}，截止 ${new Date(lease.expires_at).toLocaleString()}。${action}到期未续即收回。`;
+}
+
+function nameNotice({name, kind, amount_g, created_at, auction_id, bid_id, read_at}) {
+  const node = text('div', '', 'panel entry');
+  const result = kind === 'won' ? '已中标，租金' : '出价被超过，已退回';
+  node.append(text('strong', `「\u2068${name}\u2069」${result} ${money(amount_g)}`),
+    text('small', `${new Date(created_at).toLocaleString()} · 竞拍轮次 ${auction_id}`),
+    text('small', `出价 ID ${bid_id}`));
+  if (read_at) {
+    node.append(text('small', '已读'));
+  } else {
+    const mark = text('button', '标为已读', 'quiet');
+    mark.onclick = () => run(() => write('read-name-notice', {bid_id}, async () => {
+      mark.replaceWith(text('small', '已读'));
+      await refreshAccount();
+    }, bid_id));
+    node.append(mark);
   }
   return node;
 }
@@ -321,6 +351,7 @@ const listings = {
   history: ['我的流水', transfer, '暂无流水。'],
   invites: ['邀请记录', invitation, '暂无邀请。点击「生成邀请码」发出第一份邀请。'],
   'rare-names': ['稀有昵称', auction, '本公会未设置稀有昵称。'],
+  'name-notices': ['我的竞拍结果', nameNotice, '暂无中标或退款记录。领先中的出价请查看「昵称租约」。'],
 };
 
 async function list(action, before = 0, identity) {
@@ -334,12 +365,13 @@ async function list(action, before = 0, identity) {
   if (!$('items').childElementCount) $('items').append(text('p', empty));
   next = page.next_before;
   $('more').hidden = next === null;
-  await refreshAccount(identity);
+  await refreshAccount(action === 'name-notices' ? page : identity);
 }
 $('board').onclick = () => run(() => list('list'));
 $('ledger').onclick = () => run(() => list('history'));
 $('invites').onclick = () => run(() => list('invites'));
 $('names').onclick = () => run(() => list('rare-names'));
+$('nameNotices').onclick = () => run(() => list('name-notices'));
 $('more').onclick = () => run(() => list(listing, next));
 $('refresh').onclick = () => run(() => list(listing));
 $('reload').onclick = () => run(() => show(task.task_id));
