@@ -36,6 +36,23 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 - `due_count`、`due_deposit_g`：其中在取样时已到期的笔数和押金。即使为零，只要仍有在途限时单，就要遵守[重启保护](timed.md#重启与恢复)。检查不会暂停计时或预测实际启动时的罚押。
 - 另看 `auctions`：未结算竞拍数 `active_count`、托管总额 `escrow_g`、最早截拍时间 `earliest_close_at`、已截拍数 `due_count`。有未结算竞拍也需要 `--resume-timers`。已有昵称的租期照常流逝，恢复后核对 `me` 和 `rare-names`。
 
+### 启动前只读核对撤权
+
+**不要用旧密钥登录或用邀请码试注册。** 备份命令返回前拿到的轮换或撤回收据，也可能在快照之外。在持有快照的可信主机上，按[轮换与撤回收据](members.md)核对。下例中的 `OLD_ID`、`NEW_ID`、`INVITE_ID` 分别替换为 `revoked_credential_id`、`credential_id` 和 `invite_id`。只填完整的 32 位小写十六进制 ID，不填成员 ID、密钥、邀请码或摘要。命令行参数可能被记录。
+
+```sh
+python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
+  --credential-id OLD_ID --credential-id NEW_ID --invite-id INVITE_ID
+```
+
+两个选项均可重复或省略。报告只列所查 ID 的状态，不读取客户端文件，不消费邀请码：
+
+- `credential_states`：最近一次轮换的旧凭证应为 `revoked`，新凭证应为 `active`。若又轮换过，按最后一次成功收据判断。
+- `invite_states`：已撤回应为 `revoked`，已入会应为 `used`，仍能注册为 `unused`。**新凭证已生效，不代表随后撤回的邀请也已失效。**
+- `missing` 表示此类记录中找不到该 ID，**不等于已撤销**。先核对节点、公会和 ID。`as_of` 是检查时间，不是快照包含交易的截止时间。
+
+命令成功只表示检查完成，不代表与留存记录一致。若状态不符或无法确认，保持隔离，保留原件，查找更新的成功备份再核对。不要重发 `rotate`、`revoke-invite` 或 `join` 来补测。复现三个备份时点的差异可运行 `python3 -m tests tests.test_backup.AccessRecovery`，只使用临时测试公会。
+
 ## 从快照启动并核账
 
 检查通过后，只在隔离环境启动一份服务，不要让同一身份的两份节点同时写入。

@@ -1,8 +1,9 @@
-"""Online backup at expiry commit boundaries and on failed snapshot publication."""
+"""Online backup across expiry and access changes, including failed publication."""
 
 from contextlib import contextmanager, redirect_stderr
 from functools import partial
 from io import StringIO
+import json
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -15,8 +16,9 @@ from unittest.mock import patch
 
 from tests import backup
 from tests.contracts import ContractCase
-from tests.guild import POST
+from tests.guild import GuildTest, POST, token
 from yonder import server, service, store
+from yonder.common import digest, invite_code
 
 
 class OnlineBackup(unittest.TestCase):
@@ -68,6 +70,94 @@ class OnlineBackup(unittest.TestCase):
 
     def test_copy_with_committed_expiries(self):
         self.check_snapshot(True)
+
+
+class AccessRecovery(GuildTest):
+    def backup_during(self, target, *operation):
+        # The live receipt arrives before backup returns but after SQLite has copied the pages.
+        check = store.check_database
+
+        def validate(snapshot):
+            nonlocal receipt
+            receipt = self.call(*operation)
+            check(snapshot)
+
+        receipt = None
+        with patch.object(store, 'check_database', validate):
+            store.backup(self.path, target)
+        return receipt
+
+    def test_rotation_and_revocation_across_publication_windows(self):
+        before, middle, after = (self.path.parent / name for name in ('before', 'middle', 'after'))
+        me = self.call(self.a, 'me')
+        old = me['credential_id']
+        used = self.call(self.a, 'invites', {'before': 0})['items'][0]['invite_id']
+        code = invite_code()
+        invite = self.call(self.a, 'invite', {'invite_hash': digest(code)})['invite_id']
+        rotation = self.backup_during(before, self.a, 'rotate',
+                                      dict(credential_id=old, replacement_hash=digest(self.c)), old)
+        new = rotation['credential_id']
+        self.backup_during(middle, self.c, 'revoke-invite', {'invite_id': invite})
+        store.backup(self.path, after)
+
+        for path, active, rejected, credentials, state in (
+            (before, self.a, self.c, {old: 'active', new: 'missing'}, 'unused'),
+            (middle, self.c, self.a, {old: 'revoked', new: 'active'}, 'unused'),
+            (after, self.c, self.a, {old: 'revoked', new: 'active'}, 'revoked'),
+        ):
+            with self.subTest(snapshot=path.name), patch.object(self, 'path', path):
+                report = json.loads(subprocess.check_output([
+                    sys.executable, '-m', 'yonder.server', 'inspect', path,
+                    '--credential-id', old, '--credential-id', new, '--invite-id', used, '--invite-id', invite,
+                ], timeout=10))
+                self.assertEqual(report['credential_states'], credentials)
+                self.assertEqual(report['invite_states'], {used: 'used', invite: state})
+                for secret in (self.a, self.c, code):
+                    self.assertNotIn(secret, str(report))
+                    self.assertNotIn(digest(secret), str(report))
+                self.assertEqual(self.call(active, 'me'), me | {'credential_id': old if active == self.a else new})
+                self.reject('unauthorized', rejected, 'me')
+                items = self.call(active, 'invites', {'before': 0})['items']
+                self.assertEqual({i['invite_id']: i['state'] for i in items}, report['invite_states'])
+                self.assert_ledger(2000)
+
+                # Only exercise registration on a disposable fork, never as part of inspection.
+                fork = path.with_name(path.name + '-fork')
+                store.backup(path, fork)
+                with patch.object(self, 'path', fork):
+                    if state == 'unused':
+                        self.call(token(), 'join', {'invite': code})
+                    self.reject('invalid_invite', token(), 'join', {'invite': code})
+                    self.assert_ledger(3000 if state == 'unused' else 2000)
+
+    def test_inspect_uses_one_read_snapshot_and_only_requested_ids(self):
+        old = self.call(self.a, 'me')['credential_id']
+        invite = self.call(self.a, 'invite', {'invite_hash': digest(invite_code())})['invite_id']
+
+        def change_access():
+            self.call(self.a, 'revoke-invite', {'invite_id': invite})
+            self.call(self.a, 'rotate', dict(credential_id=old, replacement_hash=digest(self.c)))
+            return self.now
+
+        ids = dict(credential_ids=[old], invite_ids=[invite, old])
+        first = server.inspect_guild(self.path, clock=change_access, **ids)
+        self.assertEqual(first['credential_states'], {old: 'active'})
+        self.assertEqual(first['invite_states'], {invite: 'unused', old: 'missing'})
+        second = server.inspect_guild(self.path, **ids)
+        self.assertEqual(second['credential_states'], {old: 'revoked'})
+        self.assertEqual(second['invite_states'], {invite: 'revoked', old: 'missing'})
+        plain = server.inspect_guild(self.path)
+        self.assertNotIn('credential_states', plain)
+        self.assertNotIn('invite_states', plain)
+
+    def test_inspect_rejects_secrets_without_echoing_them(self):
+        for option, value in (('--credential-id', self.a), ('--invite-id', invite_code())):
+            args = ['yonder.server', 'inspect', str(self.path), option, value]
+            with (patch.object(sys, 'argv', args), redirect_stderr(StringIO()) as errors,
+                  self.assertRaises(SystemExit) as failure):
+                server.main()
+            self.assertEqual(failure.exception.code, 1)
+            self.assertNotIn(value, errors.getvalue())
 
 
 class BackupPublication(ContractCase):

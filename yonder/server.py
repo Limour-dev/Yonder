@@ -153,7 +153,17 @@ class GuildServer:
             await listener.wait_closed()
 
 
-def inspect_guild(directory, *, clock=utc_now):
+def access_states(db, query, ids):
+    states = {}
+    for identifier in ids:
+        if not re.fullmatch('[0-9a-f]{32}', identifier):
+            raise ValueError('expected a 32-character lowercase hex ID, not a member key or invitation code')
+        row = db.execute(query, (identifier,)).fetchone()
+        states[identifier] = row[0] if row else 'missing'
+    return states
+
+
+def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=()):
     """Report restart exposure without running the expiry scanner or opening a listener."""
     with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
@@ -170,7 +180,14 @@ def inspect_guild(directory, *, clock=utc_now):
                                         coalesce(sum(amount_g),0) escrow_g,
                                         count(*) FILTER (WHERE closes_at<=?) due_count
                                  FROM name_bids''', (now,)).fetchone()
-        return dict(identity) | {'as_of': now, 'timers': dict(timers), 'auctions': dict(auctions)}
+        report = dict(identity) | {'as_of': now, 'timers': dict(timers), 'auctions': dict(auctions)}
+        if credential_ids:
+            report['credential_states'] = access_states(db, '''
+                SELECT CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'revoked' END
+                FROM credentials WHERE id=?''', credential_ids)
+        if invite_ids:
+            report['invite_states'] = access_states(db, 'SELECT state FROM invite_status WHERE invite_id=?', invite_ids)
+        return report
 
 
 def main():
@@ -180,8 +197,12 @@ def main():
     init.add_argument('directory', type=Path)
     init.add_argument('--grant', required=True, type=int, help='test G issued once per registration')
     init.add_argument('--rare-name', action='append', default=[], help='reserve nickname for auction (repeatable)')
-    inspect = commands.add_parser('inspect', help='check database and report timer exposure without settling')
+    inspect = commands.add_parser('inspect', help='check database, timers and selected access IDs without writing')
     inspect.add_argument('directory', type=Path)
+    inspect.add_argument('--credential-id', action='append', default=[], metavar='ID',
+                         help='check a credential ID, never a member key (repeatable)')
+    inspect.add_argument('--invite-id', action='append', default=[], metavar='ID',
+                         help='check an invitation ID, never the code (repeatable)')
     serve = commands.add_parser('serve', help='serve an existing test guild')
     serve.add_argument('directory', type=Path)
     serve.add_argument('--port', type=int, default=PORT)
@@ -198,7 +219,8 @@ def main():
         if args.action == 'init':
             initialize(args.directory, args.grant, rare_names=args.rare_name)
         elif args.action == 'inspect':
-            sys.stdout.buffer.write(encode(inspect_guild(args.directory)) + b'\n')
+            report = inspect_guild(args.directory, credential_ids=args.credential_id, invite_ids=args.invite_id)
+            sys.stdout.buffer.write(encode(report) + b'\n')
         elif args.action == 'backup':
             backup(args.directory, args.target)
         else:
