@@ -4,6 +4,7 @@ import argparse
 import asyncio
 from collections import Counter, defaultdict, deque
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import datetime
 from itertools import count
 import json
@@ -27,6 +28,7 @@ SLOW, READERS, WRITERS = 32, 8, 8
 TIMERS = 45  # more than two scan batches
 GRANT = 100_000
 POST = dict(title='test', criteria='text', reward_g=2, deposit_g=1)
+LOBBY_MODES = ('lobby-idle', 'lobby', 'lobby-all')
 ATTEMPT_FIELDS = ('state', 'version', 'reward_g', 'total_deposit_g',
                   'worker_reward_g', 'deposit_returned_g', 'forfeit_g')
 
@@ -185,6 +187,13 @@ def join(directory, publisher, token, role):
     return execute(directory, token, 'join', {'invite': code}, role)['member_id']
 
 
+def expected_funds(history, active, pending):
+    paid = POST['reward_g'] * history
+    funded = POST['reward_g'] * (active + pending)
+    locked = POST['deposit_g'] * (active + pending)
+    return paid, funded, locked
+
+
 def seed(directory, publisher, worker, history, active, pending, *, reconcile_orders, reopen, records):
     initialize(directory, GRANT)
     root = secret_file(directory / 'root.invite', 'invite')
@@ -224,9 +233,7 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
                 if reconcile_orders:
                     submitted.append((task, taken['attempt_id']))
     # Compare settled and outstanding escrows before any timers start.
-    paid = POST['reward_g'] * history
-    funded = POST['reward_g'] * (active + pending)
-    locked = POST['deposit_g'] * (active + pending)
+    paid, funded, locked = expected_funds(history, active, pending)
     with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
         wallets = {'publisher': measure_wallet(db, member, GRANT - paid - funded, funded),
@@ -243,6 +250,9 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
             reopen_orders(directory, publisher, worker, reopen, records, closed)
             check_attempts(directory, worker, records, metrics)
         metrics['reopen'] = reopen
+    with connect(directory, readonly=True) as db:
+        sql = 'SELECT page_count * page_size FROM pragma_page_count, pragma_page_size'
+        metrics['seed_db_bytes'] = db.execute(sql).fetchone()[0]
     # Reconciliation accepts newest submissions first, not in take order.
     return metrics, closed
 
@@ -266,10 +276,25 @@ def seed_peers(directory, founder):
     return publisher, worker, peers
 
 
-def peer_readers(mode, peers, publisher, worker, records, closed):
-    if mode in ('lobby-idle', 'lobby'):
+@dataclass(frozen=True)
+class Visitor:
+    role: str
+    available: int
+    escrow: int
+    submitted: int = 0
+
+
+def peer_readers(mode, peers, publisher, worker, records, closed, *, history, active, pending):
+    if mode in LOBBY_MODES:
         *visitors, reviewer, taker = peers
-        readers = [(token, 'lobby', peers[token]) for token in visitors]
+        readers = []
+        for token in visitors:
+            locked = len(peers[token]) * POST['deposit_g']
+            readers.append((token, 'lobby', Visitor('peers', GRANT - locked, locked)))
+        if mode == 'lobby-all':
+            paid, funded, locked = expected_funds(history, active, pending)
+            return readers + [(publisher, 'lobby', Visitor('publisher', GRANT - paid - funded, funded, pending)),
+                              (worker, 'lobby', Visitor('worker', GRANT + paid - locked, locked))]
         if mode == 'lobby':
             return readers + [(publisher, 'outcomes', closed), (worker, 'attempts', records)]
         return readers + [(reviewer, 'outcomes', {}), (taker, 'attempts', peers[taker])]
@@ -421,15 +446,36 @@ async def load(app, publisher, task, readers, lobby_load):
     reads, writes, receipts = defaultdict(list), [], {}
     read_stages = deque()
     peer_reads, control_reads = [], []
-    first_pages, entrances = [], []
+    visitors = {token: visitor for token, action, visitor in readers if action == 'lobby'}
+    visits = {v.role: defaultdict(list) for v in visitors.values()}
+    current_visit = ContextVar('current_visit', default=None)
     keys = count()
     posts, replays = {}, []
 
+    def component(fn, metric):
+        def call(*args):
+            samples = current_visit.get()
+            if samples is None:  # e.g. slow clients also call me
+                return fn(*args)
+            start = time.monotonic()
+            result = fn(*args)
+            samples[metric].append(time.monotonic() - start)
+            return result
+        return call
+
     # Measure inside the worker thread, excluding dispatch and lock acquisition.
     def timed_execute(directory, token, action, data, key):
+        # Each to_thread call runs in its own context, even when threads are reused.
+        visitor = visitors.get(token)
+        if visitor:
+            samples = visits[visitor.role]
+            current_visit.set(samples)
+            samples[action + '_wait_ms'].append(TimedSlots.wait.get())
         start = time.monotonic()
         result = execute(directory, token, action, data, key)
         elapsed = time.monotonic() - start
+        if visitor:
+            samples[action + '_tx_ms'].append(elapsed)
         if action == 'post':  # serialized by GuildServer.writer, not HTTP arrival order
             if key in posts:
                 replays.append(elapsed)
@@ -461,15 +507,16 @@ async def load(app, publisher, task, readers, lobby_load):
         while not app.done.is_set():
             await read(publisher, 'show', {'task_id': task})
 
-    async def lobby(token, records):
+    async def lobby(token, visitor):
         # Finish each visit even if settlement completes during the identity check.
-        locked = len(records) * POST['deposit_g']
+        samples = visits[visitor.role]
+        counts = {'submitted': visitor.submitted, 'disputed': 0}
         while not app.done.is_set():
             me, page, wallet, first, elapsed = await visit_lobby(read, token, lobby_load)
-            first_pages.append(first)
-            entrances.append(elapsed)
-            if (me['name'] != me['member_id'] or me['unread_name_notices'] or any(me['review_counts'].values()) or
-                    (wallet['available_g'], wallet['escrow_g']) != (GRANT - locked, locked)):
+            samples['first_page_ms'].append(first)
+            samples['entrance_ms'].append(elapsed)
+            if (me['name'] != me['member_id'] or me['unread_name_notices'] or me['review_counts'] != counts or
+                    (wallet['available_g'], wallet['escrow_g']) != (visitor.available, visitor.escrow)):
                 raise RuntimeError('unexpected lobby identity or funds')
             # Concurrent posts can move the head between requests, never within a page.
             items = page['items']
@@ -507,6 +554,8 @@ async def load(app, publisher, task, readers, lobby_load):
         address = listener.sockets[0].getsockname()
         app.writer = TimedLock()
         with (patch('yonder.server.execute', timed_execute), patch('yonder.server.expire_due', app.timed_scan),
+              patch.object(service, 'wallet', component(wallet, 'wallet_ms')),
+              patch.object(attempts, 'review_counts', component(attempts.review_counts, 'reviews_ms')),
               patch('yonder.server.sleep', app.timed_sleep)):
             async with asyncio.timeout(8), asyncio.TaskGroup() as group:
                 app.writer.scanner = group.create_task(app.scan_periodically(settled))
@@ -546,11 +595,20 @@ async def load(app, publisher, task, readers, lobby_load):
               'write_wait_ms': summary(app.writer.writes),
               'post_tx_ms': summary(posts.values()), 'replay_tx_ms': summary(replays)}
     report.update(app.scan_report())
-    if entrances:
+    if visits:
         actions = ('lobby',) if lobby_load == 'snapshot' else ('me', 'list', 'wallet')
-        if any(len(reads[action]) != len(entrances) for action in actions):
+        metrics = {'first_page_ms', 'entrance_ms', 'wallet_ms', 'reviews_ms'}
+        metrics.update(a + suffix for a in actions for suffix in ('_wait_ms', '_tx_ms'))
+        for role, samples in visits.items():
+            if samples.keys() != metrics or len({len(v) for v in samples.values()}) != 1:
+                raise RuntimeError(f'incomplete lobby visits for {role}')
+        total = sum(len(samples['entrance_ms']) for samples in visits.values())
+        if any(len(reads[action]) != total for action in actions):
             raise RuntimeError('incomplete lobby visits')
-        report.update(lobby_load=lobby_load, first_page_ms=summary(first_pages), entrance_ms=summary(entrances))
+        report['lobby_load'] = lobby_load
+        report['visitors'] = {role: {k: summary(v, 3) for k, v in samples.items()} for role, samples in visits.items()}
+        for metric in ('first_page_ms', 'entrance_ms'):
+            report[metric] = summary(t for samples in visits.values() for t in samples[metric])
     elif readers:
         report.update(peer_read_ms=summary(peer_reads), control_read_ms=summary(control_reads))
     return report
@@ -580,9 +638,7 @@ def audit(directory, publisher, worker, tasks, new_posts, history, active, pendi
                                    AND f.source='deposit:' || a.id AND f.destination='reward:' || t.id''')
         if sorted(r[0] for r in reopened) != sorted(tasks):
             raise RuntimeError('expected one timeout and forfeit per timed attempt')
-    paid = POST['reward_g'] * history
-    funded = POST['reward_g'] * (active + pending)
-    locked = POST['deposit_g'] * (active + pending)
+    paid, funded, locked = expected_funds(history, active, pending)
     if peers:
         check_wallet(directory, publisher, GRANT - paid - funded, funded)
         check_wallet(directory, worker, GRANT + paid - locked, locked)
@@ -603,15 +659,15 @@ def main():
     parser.add_argument('--pending', type=int, default=0, help='submissions awaiting review (0..10000)')
     parser.add_argument('--reconcile', action='store_true', help='accept pending reviews and check all outcomes before load')
     parser.add_argument('--reopen', type=int, help='add twice-reopened commissions and check worker history (0..10000)')
-    parser.add_argument('--peers', choices=('idle', 'reading', 'lobby-idle', 'lobby'),
+    parser.add_argument('--peers', choices=('idle', 'reading', *LOBBY_MODES),
                         help='measure worker paging or lobby visits alongside short or historical reads')
     parser.add_argument('--lobby-load', choices=('serial', 'parallel', 'snapshot'),
                         help='compare serial or parallel reads with one snapshot (default); lobby modes only')
     parser.add_argument('--read-slots', type=int, choices=range(1, READERS + 1), default=READ_SLOTS,
                         help='compare concurrent read limits during mixed load (default: server setting)')
     args = parser.parse_args()
-    if args.lobby_load and args.peers not in ('lobby-idle', 'lobby'):
-        parser.error('--lobby-load requires --peers lobby-idle or --peers lobby')
+    if args.lobby_load and args.peers not in LOBBY_MODES:
+        parser.error('--lobby-load requires --peers ' + ', '.join(LOBBY_MODES))
     sizes = dict(history=args.history, active=args.active, pending=args.pending)
     for name, value in sizes.items():
         if not 0 <= value <= 10_000:
@@ -633,7 +689,7 @@ def main():
         if args.peers:
             writer, taker, peers = seed_peers(directory, publisher)
             load_pair = writer, taker
-            readers = peer_readers(args.peers, peers, publisher, worker, records, closed)
+            readers = peer_readers(args.peers, peers, publisher, worker, records, closed, **sizes)
             report['peers'] = args.peers
             report['idle_scan_ms'] = measure(expire_due, directory, check=lambda n: n == 0)
         tasks, deadline = seed_timers(directory, *load_pair)

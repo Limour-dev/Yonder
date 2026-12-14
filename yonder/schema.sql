@@ -170,7 +170,8 @@ CREATE TABLE accounts (
     owner TEXT REFERENCES members(id),
     CHECK ((kind IN ('issuance','name_fees')) = (owner IS NULL))
 ) STRICT;
-CREATE INDEX accounts_by_owner ON accounts(owner);
+-- Visit one member's escrows in account ID order without fetching account rows.
+CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);
 
 -- One positive amount and two endpoints enforce paired entries by construction.
 CREATE TABLE transfers (
@@ -185,8 +186,10 @@ CREATE TABLE transfers (
     CHECK (source <> destination),
     UNIQUE (kind,reference)
 ) STRICT;
-CREATE INDEX by_source ON transfers(source);
-CREATE INDEX by_destination ON transfers(destination);
+-- Cover both sides of the balance merge. Keep seq before amount_g so the
+-- streams stay in ledger order and history cursors can still seek by seq.
+CREATE INDEX by_source ON transfers(source,seq,amount_g);
+CREATE INDEX by_destination ON transfers(destination,seq,amount_g);
 CREATE VIEW entries AS
     SELECT seq,source AS account,-amount_g AS delta_g FROM transfers
     UNION ALL SELECT seq,destination,amount_g FROM transfers;

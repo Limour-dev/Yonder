@@ -221,7 +221,9 @@ class Operations(GuildTest):
         self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 0)
         job = self.call(self.b, 'post', POST)
         take = self.call(self.a, 'take', dict(task_id=job['task_id'], version=1))
-        self.call(self.a, 'post', POST)
+        other = self.call(self.a, 'post', POST)
+        second = self.call(self.b, 'take', dict(task_id=other['task_id'], version=1))
+        self.call(self.b, 'submit', {'attempt_id': second['attempt_id'], 'body': 'other'})
         # A owns a reward and a deposit; B's reward must not be included.
         with connect(self.path, readonly=True) as db:
             statements = []
@@ -231,9 +233,11 @@ class Operations(GuildTest):
         ref = {'attempt_id': take['attempt_id']}
         self.call(self.a, 'submit', ref | {'body': 'done'})
         self.call(self.b, 'accept', ref)
-        for actor, expected in [(self.a, (1000, 500)), (self.b, (500, 0))]:
-            result = self.call(actor, 'wallet')
-            self.assertEqual((result['available_g'], result['escrow_g']), expected)
+        # One closed and one pending task per member, with publisher and worker roles reversed.
+        for actor, available, escrow, pending in [(self.a, 1000, 500, 1), (self.b, 400, 100, 0)]:
+            snapshot = self.call(actor, 'lobby')
+            self.assertEqual(snapshot['wallet'], {'available_g': available, 'escrow_g': escrow})
+            self.assertEqual(snapshot['review_counts'], {'submitted': pending, 'disputed': 0})
         self.assert_ledger(2000)
 
     def test_balance_survives_turnover_beyond_int64(self):
