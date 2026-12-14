@@ -2,7 +2,7 @@ import sqlite3
 
 from tests.guild import GuildTest, NOW, POST, token
 from yonder.common import digest, invite_code, secret_file
-from yonder.store import MAX_G, backup, connect, initialize
+from yonder.store import MAX_G, backup, balance, connect, initialize
 
 
 class Operations(GuildTest):
@@ -183,6 +183,25 @@ class Operations(GuildTest):
         self.call(self.b, 'take', {'task_id': post['task_id'], 'version': 1})
         self.assertEqual(self.call(self.a, 'post', POST | {'reward_g': 1}, '0'), post)
         self.assert_ledger(2000)
+
+    def test_balance_survives_turnover_beyond_int64(self):
+        self.path = self.path.parent / 'turnover'
+        initialize(self.path, MAX_G)
+        code = secret_file(self.path / 'root.invite', 'invite')
+        member = self.call(self.a, 'join', {'invite': code})['member_id']
+        post = self.call(self.a, 'post', POST | {'reward_g': MAX_G - 1})
+        wallet, pool = 'wallet:' + member, 'reward:' + post['task_id']
+        # Synthetic round trips in a rolled-back transaction; each side's
+        # lifetime turnover exceeds 2**63, but the wallet ends with exactly 1 G.
+        with connect(self.path) as db:
+            db.execute('BEGIN')
+            db.executemany('''INSERT INTO transfers(event_id,kind,reference,source,destination,amount_g)
+                              VALUES (?,?,?,?,?,?)''',
+                           ((post['event_id'], kind, str(i), src, dst, MAX_G - 1)
+                            for i in range(10_000)
+                            for kind, src, dst in [('return', pool, wallet), ('fund', wallet, pool)]))
+            self.assertEqual(balance(db, wallet), 1)
+            self.assertEqual(balance(db, pool), MAX_G - 1)
 
     def test_issuance_limit_and_schema_guard(self):
         self.path = self.path.parent / 'limited'

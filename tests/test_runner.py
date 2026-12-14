@@ -15,7 +15,8 @@ class Selection(unittest.TestCase):
         self.assertEqual(runner.affected(['yonder/web/app.js']), {'tests.test_cli.Web'})
         self.assertEqual(runner.affected(['yonder/rpc.py', 'yonder/sealed.py']),
                          {'tests.test_crypto', 'tests.test_https'})
-        self.assertEqual(runner.affected(['tests/capacity.py']), {'tests.test_server', 'tests.test_timed'})
+        self.assertEqual(runner.affected(['tests/capacity.py']),
+                         {'tests.test_server', 'tests.test_timed', 'tests.test_service'})
 
     def test_shared_or_unknown_code_expands_scope(self):
         for path in ('yonder/schema.sql', 'yonder/service.py', 'yonder/new.py'):

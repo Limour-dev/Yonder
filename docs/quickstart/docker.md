@@ -48,11 +48,24 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 在仓库根目录，使用支持 CPU、内存和交换空间限制的本机 Linux Docker。无需启动 Compose。以下命令不挂载公会目录，不发布端口；[测试脚本](../../tests/capacity.py)经标准输入传入，不打包到服务镜像。
 
 ```sh
-image=$(docker build -q .) &&
-docker run --rm -i --network none --cpus 1 --memory 512m --memory-swap 512m \
-  --entrypoint python "$image" - < tests/capacity.py
+(
+  set -e
+  image=$(docker build -q .)
+  for n in 0 1000; do
+    docker run --rm -i --network none --cpus 1 --memory 512m --memory-swap 512m \
+      --entrypoint python "$image" - --history "$n" < tests/capacity.py
+  done
+)
 ```
 
-脚本在临时目录建会，让 45 个限时尝试在同一时刻到期。32 个回环客户端暂缓发送正文最后一字节，另有 8 个客户端反复查详情、8 个并发发单并重放请求。最后一批结算后补齐慢请求，检查收据、重开版本、罚押去向、钱包、托管和数据库完整性。混合负载阶段限时 8 秒，超时或核对失败时以非零状态退出。
+每轮使用新的临时公会。`--history` 指定同一对成员预先完成的无期限委托数（默认 0，可填 0–10000）。每单经发单、接单、提交、验收，新增 4 笔流水。历史越多，准备时间越长，不计入混合负载的 8 秒限时。
 
-成功时输出 JSON。`read_ms` 和 `write_ms` 是普通读写请求的往返耗时，`write_wait_ms` 和 `scan_wait_ms` 只计等待协程写锁的时间。`expiry_batches[].lag_ms` 从共同截止点算到该批提交后扫描协程返回。`peak_rss_kib` 是整个进程（含造数、客户端、服务端和核账）的峰值常驻内存，不是容器内存总量。每次运行的请求数随结算速度变化，不能当作定时吞吐量测试。
+随后让 45 个限时尝试在同一时刻到期。32 个回环客户端暂缓发送正文最后一字节，另有 8 个客户端反复查详情、8 个并发发单并重放请求。最后一批结算后补齐慢请求，检查历史完成数、收据、重开版本、罚押去向、钱包、托管和数据库完整性。若准备限时尝试时已过截止点、混合负载超时或核对失败，脚本以非零状态退出。
+
+成功时每轮输出一份 JSON。耗时单位为毫秒，样本组列出数量、中位数、p95 和最大值。
+
+- `balance_ms`：准备好历史委托后，在同一只读事务内查 20 次发布者可用余额，不含托管汇总和并发负载。
+- `read_ms`、`write_ms`：普通读写的请求往返时间。`write_wait_ms`、`scan_wait_ms` 只计等待协程写锁的时间。
+- `post_tx_ms`、`replay_tx_ms`、`scan_tx_ms`：分别计首次发单、同键重放、周期扫描在工作线程内的耗时，含开关连接和事务处理，不含协程等锁和线程池排队。不是纯 SQL 耗时。
+- `expiry_batches[].lag_ms`：从共同截止点到该批提交后扫描协程返回。每轮请求数随结算速度变化，不能当作定时吞吐量测试。
+- `peak_rss_kib`：整个进程（含造数、客户端、服务端和核账）的峰值常驻内存，不是容器内存总量。

@@ -97,7 +97,13 @@ class Problem(Exception):
 
 
 def balance(db, account):
-    return sum(r[0] for r in db.execute('SELECT delta_g FROM entries WHERE account=?', (account,)))
+    # Merge both account indexes in ledger order. Lifetime debits alone can
+    # overflow SQLite's integer sum, but every running balance fits in ±MAX_G.
+    return db.execute('''SELECT coalesce(sum(delta_g),0) FROM (
+                            SELECT seq,-amount_g AS delta_g FROM transfers WHERE source=?1
+                            UNION ALL
+                            SELECT seq,amount_g FROM transfers WHERE destination=?1
+                            ORDER BY seq)''', (account,)).fetchone()[0]
 
 
 def transfer(db, event, kind, ref, source, destination, amount):

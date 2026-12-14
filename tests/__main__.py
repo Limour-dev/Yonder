@@ -20,7 +20,7 @@ CONTRACTS = {'tests.test_' + name for name in
              ('timed', 'abandon', 'extend', 'dispute', 'subcontract', 'eligibility', 'attempts')}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
-    'tests/capacity.py': {'tests.test_server', 'tests.test_timed'},
+    'tests/capacity.py': {'tests.test_server', 'tests.test_timed', 'tests.test_service'},
     'yonder/attempts.py': {
         'tests.test_attempts',
         'tests.test_service',
@@ -122,7 +122,7 @@ def main():
         print('Optional browser check (not run): node --test tests/web-smoke.mjs', file=sys.stderr)
     if paths.intersection(CONTAINER):
         print('Optional container drill (not run): python3 -m tests.compose_smoke', file=sys.stderr)
-    if paths.intersection({'tests/capacity.py', 'yonder/server.py', 'yonder/httpd.py'}):
+    if paths.intersection({'tests/capacity.py', 'yonder/server.py', 'yonder/httpd.py', 'yonder/store.py'}):
         print('Optional capacity drill (not run): see docs/quickstart/docker.md', file=sys.stderr)
     targets = ALL if args.all else affected(paths)
     if not targets:
