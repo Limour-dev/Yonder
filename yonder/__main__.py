@@ -45,13 +45,19 @@ def arguments():
                              help='set/confirm execution limit; timeout adds deposit to reward')
         command.add_argument('--allow-abandon', action='store_true', default=argparse.SUPPRESS,
                              help='set/confirm timed option: leave a note for a prorated refund')
+        command.add_argument('--extension-seconds', type=int, default=argparse.SUPPRESS,
+                             help='with --allow-abandon, agree on each extension period; doubles deposit')
+    extend = commands.add_parser('extend', help='lock another deposit and extend the current deadline')
+    extend.add_argument('attempt_id')
+    extend.add_argument('--add-deposit', dest='add_deposit_g', type=int, required=True,
+                        help='confirm additional G equal to total_deposit_g from show')
     abandon = commands.add_parser('abandon', help='give up before deadline; UTF-8 failure note on stdin')
     abandon.add_argument('attempt_id')
     submit = commands.add_parser('submit', help='deliver UTF-8 text on stdin, visible to parties')
     submit.add_argument('attempt_id')
     accept = commands.add_parser('accept', help='release reward and return deposit')
     accept.add_argument('attempt_id')
-    for command in (post, take, submit, abandon, accept):
+    for command in (post, take, extend, submit, abandon, accept):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     return vars(parser.parse_args())
 
@@ -72,7 +78,7 @@ def request(port, token, action, data, key):
 def run(data):
     home = data.pop('home').expanduser()
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
-    if action in ('post', 'take', 'submit', 'abandon', 'accept') and not REQUEST_KEY.fullmatch(key):
+    if action in ('post', 'take', 'extend', 'submit', 'abandon', 'accept') and not REQUEST_KEY.fullmatch(key):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}
     if action == 'join':
         data['invite'] = secret_file(data.pop('file'), 'invite')

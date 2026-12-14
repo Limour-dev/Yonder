@@ -13,6 +13,7 @@ FIELDS = {
     'me': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
     'show': {'task_id': 32}, 'take': {'task_id': 32, 'version': int},
+    'extend': {'attempt_id': 32, 'add_deposit_g': int},
     'submit': {'attempt_id': 32, 'body': 8192}, 'accept': {'attempt_id': 32},
     'abandon': {'attempt_id': 32, 'body': 8192}, 'failures': {'task_id': 32, 'before': int},
 }
@@ -30,6 +31,11 @@ ABANDON_TERMS = {
     'visibility': 'publisher_and_attempt_worker',
     'refund': 'floor_deposit_times_remaining_us_over_duration_us',
     'remainder': 'add_to_reward_and_reopen',
+}
+EXTEND_TEMPLATE = 'm2-extend-test-v1'
+EXTEND_TERMS = {
+    'when': 'working_before_deadline', 'period': 'append_extension_seconds_to_deadline',
+    'additional_deposit': 'equal_to_total_deposit_g',
 }
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
 FORBIDDEN = ('forbidden', 'check your role in this operation', 403)
@@ -50,6 +56,8 @@ def validate(action, data, key):
         fields = fields | {'duration_seconds': int}
         if 'allow_abandon' in data:
             fields = fields | {'allow_abandon': bool}
+            if 'extension_seconds' in data:
+                fields = fields | {'extension_seconds': int}
     if type(data) is not dict or data.keys() != fields.keys():
         raise Problem('invalid_fields', 'check required fields and remove extra ones')
     for field, limit in fields.items():
@@ -59,7 +67,7 @@ def validate(action, data, key):
                 raise Problem('invalid_fields', 'set allow_abandon to true or omit it')
         elif limit is int:
             lower = 0 if field == 'before' else 1
-            upper = MAX_DURATION if field == 'duration_seconds' else MAX_G
+            upper = MAX_DURATION if field in ('duration_seconds', 'extension_seconds') else MAX_G
             if type(value) is not int or not lower <= value <= upper:
                 raise Problem('invalid_integer', f'{field}: expected integer {lower}..{upper}')
         elif (type(value) is not str or not value.strip() or '\x00' in value or len(value) > limit
@@ -118,7 +126,7 @@ def execute(directory, token, action, data, key='', *, clock=utc_now):
             raise Problem('already_joined', 'use me or a separate client profile', 409)
 
         event = uid()
-        if action in ('take', 'submit', 'abandon', 'accept'):
+        if action in ('take', 'extend', 'submit', 'abandon', 'accept'):
             row = current_task(db, actor, action, data)
             if row['state'] == 'working' and row['deadline_at'] and now >= row['deadline_at']:
                 # Commit only the independent system event, not the rejected member request.
@@ -138,16 +146,17 @@ def execute(directory, token, action, data, key='', *, clock=utc_now):
 
 TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.completed_at,
                  c.title,c.criteria,c.reward_g,c.deposit_g,c.terms,
-                 a.id attempt_id,a.worker,a.taken_at,a.deadline_at
+                 a.id attempt_id,a.worker,a.taken_at,a.deadline_at,a.initial_deadline_at,
+                 (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || a.id) total_deposit_g
           FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
-          LEFT JOIN attempts a ON a.id=t.current_attempt'''
+          LEFT JOIN effective_attempts a ON a.id=t.current_attempt'''
 ACTIVE = TASK + " WHERE t.state='working' AND a.deadline_at IS NOT NULL"
 
 
 def reopen(db, row, event, refund):
     task, attempt = row['task_id'], row['attempt_id']
     deposit = 'deposit:' + attempt
-    forfeit = row['deposit_g'] - refund
+    forfeit = row['total_deposit_g'] - refund
     if refund:
         transfer(db, event, 'return', attempt, deposit, 'wallet:' + row['worker'], refund)
     if forfeit:
@@ -236,7 +245,7 @@ def query(db, actor, action, data):
         result = page(db, '''SELECT t.seq,t.id task_id,t.state,t.version,c.title,c.reward_g,
                                     c.deposit_g,c.terms,a.deadline_at
                              FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
-                             LEFT JOIN attempts a ON a.id=t.current_attempt
+                             LEFT JOIN effective_attempts a ON a.id=t.current_attempt
                              WHERE (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?''',
                       (data['before'], data['before']))
         for item in result['items']:
@@ -250,6 +259,8 @@ def query(db, actor, action, data):
             raise Problem(*MISSING)
         result = dict(row)
         result['terms'] = json.loads(row['terms'])
+        if result['terms']['template'] != EXTEND_TEMPLATE:
+            del result['initial_deadline_at'], result['total_deposit_g']
         if actor in (row['publisher'], row['worker']):
             submission = db.execute('SELECT body,submitted_at FROM submissions WHERE attempt_id=?',
                                     (row['attempt_id'],)).fetchone()
@@ -282,6 +293,10 @@ def mutate(db, actor, action, data, guild, event, now):
                              'downtime': 'counts', 'timer_stops': 'on_submit'}
             if data.get('allow_abandon'):
                 terms.update(template=ABANDON_TEMPLATE, abandon=ABANDON_TERMS)
+            if 'extension_seconds' in data:
+                terms.update(template=EXTEND_TEMPLATE, extension_seconds=data['extension_seconds'],
+                             extension=EXTEND_TERMS, abandon=ABANDON_TERMS | {
+                                 'refund': 'sum_floor_per_segment_unused_full_elapsed_zero'})
         db.execute('''INSERT INTO tasks(id,guild_id,publisher,version,state,created_at)
                       VALUES (?,?,?,1,'open',?)''', (task, guild['guild_id'], actor, now))
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?)',
@@ -295,18 +310,51 @@ def mutate(db, actor, action, data, guild, event, now):
     raise AssertionError('missing mutation handler')
 
 
+def deadline_after(start, seconds):
+    end = datetime.fromisoformat(start) + timedelta(seconds=seconds)
+    return end.isoformat(timespec='microseconds')
+
+
+def check_lock_time(db, row, now):
+    latest = db.execute('''SELECT e.created_at FROM extensions x JOIN transfers t ON t.seq=x.lock_seq
+                           JOIN events e ON e.id=t.event_id WHERE x.attempt_id=?
+                           ORDER BY x.starts_at DESC LIMIT 1''', (row['attempt_id'],)).fetchone()
+    if now < (latest[0] if latest else row['taken_at']):
+        raise Problem('clock_error', 'server time precedes last deposit; check clock before retrying', 409)
+
+
+def abandonment_refund(db, row, now):
+    # Each lock covers its own interval, never the whole extended lifetime.
+    segments = [(row['taken_at'], row['initial_deadline_at'], row['deposit_g'])]
+    segments.extend(db.execute('''SELECT x.starts_at,x.deadline_at,t.amount_g FROM extensions x
+                                  JOIN transfers t ON t.seq=x.lock_seq WHERE x.attempt_id=?''',
+                               (row['attempt_id'],)))
+    unit = timedelta(microseconds=1)
+    current = datetime.fromisoformat(now)
+    refund = 0
+    for start, end, amount in segments:
+        start, end = datetime.fromisoformat(start), datetime.fromisoformat(end)
+        if current <= start:
+            refund += amount
+        elif current < end:
+            refund += amount * ((end - current) // unit) // ((end - start) // unit)
+    return refund
+
+
 def advance(db, row, actor, action, data, event, now):
     task, attempt, deadline = row['task_id'], row['attempt_id'], row['deadline_at']
+    terms = json.loads(row['terms'])
+    total = row['total_deposit_g']
     if action == 'take':
-        terms = json.loads(row['terms'])
         duration = terms.get('duration_seconds')
         if (row['state'] != 'open' or data['version'] != row['version'] or
                 data.get('duration_seconds') != duration or
-                data.get('allow_abandon', False) != (terms['template'] == ABANDON_TEMPLATE)):
+                data.get('allow_abandon', False) != ('abandon' in terms) or
+                data.get('extension_seconds') != terms.get('extension_seconds')):
             raise Problem(*CONFLICT)
         if duration:
-            end = datetime.fromisoformat(now) + timedelta(seconds=duration)
-            deadline = end.isoformat(timespec='microseconds')
+            deadline = deadline_after(now, duration)
+        total = row['deposit_g']
         attempt = uid()
         db.execute('INSERT INTO attempts VALUES (?,?,?,?,?,?)',
                    (attempt, task, row['version'], actor, now, deadline))
@@ -314,17 +362,23 @@ def advance(db, row, actor, action, data, event, now):
         transfer(db, event, 'lock', attempt, 'wallet:' + actor, 'deposit:' + attempt, row['deposit_g'])
         db.execute("UPDATE tasks SET state='working',current_attempt=? WHERE id=?", (attempt, task))
         state = 'working'
-    elif action == 'abandon':
-        if row['state'] != 'working' or json.loads(row['terms'])['template'] != ABANDON_TEMPLATE:
+    elif action == 'extend':
+        if (row['state'] != 'working' or terms['template'] != EXTEND_TEMPLATE or
+                data['add_deposit_g'] != total):
             raise Problem(*CONFLICT)
-        start = datetime.fromisoformat(row['taken_at'])
-        end = datetime.fromisoformat(deadline)
-        current = datetime.fromisoformat(now)
-        if current < start:
-            raise Problem('clock_error', 'server time precedes take; check clock before retrying', 409)
-        # Deadline checked under the writer lock; avoid floating-point total_seconds().
-        unit = timedelta(microseconds=1)
-        refund = row['deposit_g'] * ((end - current) // unit) // ((end - start) // unit)
+        check_lock_time(db, row, now)
+        start = deadline
+        deadline = deadline_after(start, terms['extension_seconds'])
+        lock = transfer(db, event, 'lock', attempt + ':' + start,
+                        'wallet:' + actor, 'deposit:' + attempt, total)
+        db.execute('INSERT INTO extensions VALUES (?,?,?,?)', (attempt, start, deadline, lock))
+        total += data['add_deposit_g']
+        state = 'working'
+    elif action == 'abandon':
+        if row['state'] != 'working' or 'abandon' not in terms:
+            raise Problem(*CONFLICT)
+        check_lock_time(db, row, now)
+        refund = abandonment_refund(db, row, now)
         db.execute('INSERT INTO failure_notes VALUES (?,?,?)', (attempt, event, data['body']))
         return attempt, reopen(db, row, event, refund) | {'refund_g': refund}
     elif action == 'submit':
@@ -338,10 +392,15 @@ def advance(db, row, actor, action, data, event, now):
             raise Problem(*CONFLICT)
         worker = 'wallet:' + row['worker']
         transfer(db, event, 'pay', task, 'reward:' + task, worker, row['reward_g'])
-        transfer(db, event, 'return', attempt, 'deposit:' + attempt, worker, row['deposit_g'])
+        transfer(db, event, 'return', attempt, 'deposit:' + attempt, worker, total)
         db.execute("UPDATE tasks SET state='completed',completed_at=? WHERE id=?", (now, task))
         state = 'completed'
     else:
         raise AssertionError('missing transition')
-    return attempt, {'task_id': task, 'attempt_id': attempt, 'state': state, 'version': row['version'],
-                     'reward_g': row['reward_g'], 'deposit_g': row['deposit_g'], 'deadline_at': deadline}
+    result = {'task_id': task, 'attempt_id': attempt, 'state': state, 'version': row['version'],
+              'reward_g': row['reward_g'], 'deposit_g': row['deposit_g'], 'deadline_at': deadline}
+    if terms['template'] == EXTEND_TEMPLATE:
+        result['total_deposit_g'] = total
+    if action == 'extend':
+        result['add_deposit_g'] = data['add_deposit_g']
+    return attempt, result

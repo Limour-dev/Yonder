@@ -79,6 +79,32 @@ class TwoClients(unittest.TestCase):
         self.assertEqual(self.cli('A', 'failures', task)['items'][0]['body'], body.decode())
         self.check_funds(500, 900 + receipt['refund_g'], receipt['reward_g'])
 
+    def test_extend_and_replay_on_active_snapshot(self):
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        invitation = self.root / 'b.invite'
+        self.cli('A', 'invite', invitation)
+        self.cli('B', 'join', 'B', invitation)
+        options = ['--duration-seconds', '600', '--allow-abandon', '--extension-seconds', '300']
+        task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
+                        '--deposit', '100', *options, '--key', 'post')['task_id']
+        claim = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')
+        attempt = claim['attempt_id']
+        args = ['extend', attempt, '--add-deposit', '100', '--key', 'more']
+        receipt = self.cli('B', *args)
+        self.assertEqual((receipt['add_deposit_g'], receipt['total_deposit_g']), (100, 200))
+        snapshot = self.root / 'snapshot'
+        self.server_command('backup', self.guild, snapshot)
+        self.stop()
+        self.start(snapshot, '--resume-timers')
+        self.assertEqual(self.cli('B', *args), receipt)
+        row = self.cli('A', 'show', task)
+        self.assertEqual(row['initial_deadline_at'], claim['deadline_at'])
+        self.assertEqual(row['deadline_at'], receipt['deadline_at'])
+        self.check_funds(500, 800, 700)
+        self.cli('B', 'submit', attempt, '--key', 'deliver', body=b'done')
+        self.cli('A', 'accept', attempt, '--key', 'release')
+        self.check_funds(500, 1500, 0)
+
     def test_timer_scan_and_restart_guard(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         invitation = self.root / 'b.invite'

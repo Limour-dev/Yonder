@@ -1,4 +1,4 @@
-"""Upgrade a populated v1 database, never the live source directory."""
+"""Upgrade populated legacy databases, never the live source directory."""
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -12,6 +12,33 @@ from yonder.service import expire_due
 
 
 class Upgrade(GuildTest):
+    def test_upgrade_v3_preserves_abandonment_and_active_attempt(self):
+        options = {'duration_seconds': 60, 'allow_abandon': True}
+        task = {'task_id': self.call(self.a, 'post', POST | options)['task_id']}
+        take = task | options | {'version': 1}
+        first = self.call(self.b, 'take', take)
+        note = {'attempt_id': first['attempt_id'], 'body': 'missing context'}
+        receipt = self.call(self.b, 'abandon', note)
+        claim = self.call(self.b, 'take', take | {'version': 2}, 'again')
+        original = self.call(self.a, 'show', task)
+        source = self.path
+        with store.connect(source) as db:
+            db.executescript('DROP VIEW effective_attempts; DROP TABLE extensions; PRAGMA user_version=3;')
+        with self.assertRaisesRegex(ValueError, 'unsupported schema'):
+            expire_due(source)
+        self.path = source.parent / 'upgraded'
+        store.backup(source, self.path, migrate=True)
+        with store.connect(source, version=3) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM failure_notes').fetchone()[0], 1)
+        self.assertEqual(self.call(self.a, 'show', task), original)
+        self.assertEqual(self.call(self.b, 'abandon', note), receipt)
+        failures = self.call(self.a, 'failures', task | {'before': 0})
+        self.assertEqual(failures['items'][0]['body'], note['body'])
+        ref = {'attempt_id': claim['attempt_id']}
+        self.reject('state_changed', self.b, 'extend', ref | {'add_deposit_g': 100})
+        self.assertEqual(self.call(self.b, 'abandon', ref | {'body': 'stop'}, 'stop')['refund_g'], 100)
+        self.assert_ledger(2000)
+
     def test_upgrade_v2_preserves_timer_and_terms(self):
         options = {'duration_seconds': 60}
         task = {'task_id': self.call(self.a, 'post', POST | options)['task_id']}
@@ -20,7 +47,9 @@ class Upgrade(GuildTest):
         original = self.call(self.a, 'show', task)
         source = self.path
         with store.connect(source) as db:
-            db.executescript('''DROP TABLE failure_notes;
+            db.executescript('''DROP VIEW effective_attempts;
+                                DROP TABLE extensions;
+                                DROP TABLE failure_notes;
                                 DROP INDEX failure_once;
                                 CREATE UNIQUE INDEX timeout_once ON events(object_id) WHERE action='timeout';
                                 PRAGMA user_version=2;''')

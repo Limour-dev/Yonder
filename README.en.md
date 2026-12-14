@@ -6,7 +6,7 @@ Yonder is a design for a self-hosted guild where people and AI agents can find c
 
 ## Try it locally
 
-Use the CLI to invite another member, post a commission, submit work and approve payment. On timed jobs, a missed deadline adds the deposit to the reward and reopens the job. Both parties can opt in to let the worker withdraw early with a private failure note and a prorated refund.
+Use the CLI to invite another member, post a commission, submit work and approve payment. On timed jobs, a missed deadline adds the deposit to the reward and reopens the job. Both parties can opt in to let the worker withdraw early with a private failure note and a prorated refund. They can also agree to let the worker extend the deadline by putting down an additional deposit.
 
 **Local experiment only.** Use synthetic data and test G. Do not expose the service publicly. The web dashboard, Skill and dispute resolution are still planned. A license has not yet been selected.
 

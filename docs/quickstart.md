@@ -1,6 +1,6 @@
 # 在本地试用 Yonder
 
-[返回首页](../README.md) · [手动做一单](#手动做一单) · [限时委托](#限时委托) · [主动放弃](#主动放弃) · [备份和恢复](#备份和恢复) · [升级旧库](#升级旧库)
+[返回首页](../README.md) · [手动做一单](#手动做一单) · [限时委托](#限时委托) · [主动放弃](#主动放弃) · [分段延期](#分段延期) · [备份和恢复](#备份和恢复) · [升级旧库](#升级旧库)
 
 只用合成数据和测试 G，不要接入真实资产或向公网开放服务。首次试用从下方开始；已有旧库请先看[升级旧库](#升级旧库)。
 
@@ -74,11 +74,11 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 
 ## 升级旧库
 
-新建公会已是 v3。v1 或 v2 旧公会先停服、保留原目录，用新代码生成独立快照并升级，成功后只启动新目录。若失败，丢弃目标副本，勿删原库。凭证和未用邀请码仍需单独保管。升级不改变旧合同、身份或重试收据。
+新建公会已是 v4。v1、v2 或 v3 旧公会先停服、保留原目录，用新代码生成独立快照并升级，成功后只启动新目录。若失败，丢弃目标副本，勿删原库。凭证和未用邀请码仍需单独保管。升级不改变旧合同、身份或重试收据。
 
 ```sh
-python3 -m yonder.server migrate "$HOME/yonder-m1/guild" "$HOME/yonder-m1/guild-v3"
-python3 -m yonder.server serve "$HOME/yonder-m1/guild-v3"
+python3 -m yonder.server migrate "$HOME/yonder-m1/guild" "$HOME/yonder-m1/guild-v4"
+python3 -m yonder.server serve "$HOME/yonder-m1/guild-v4"
 ```
 
 ## 限时委托
@@ -121,3 +121,26 @@ python3 -m yonder failures "$TASK"
 仅本轮接单者能在提交前、截止前主动放弃。用标准输入提供非空白 UTF-8 文本（最多 8192 个 Unicode 码点，不含 NUL）。试验只检查格式，不评判质量。放弃成功后任务立即重开，按新版本重新接单。发布者可用同一个 `task_id` 查询各轮记录，接单者只能查自己写的；`failures` 用 `--before` 传上页 `next_before` 翻页。宿主和备份持有者仍可读明文，勿写入敏感信息。
 
 收据中 `refund_g` 是按剩余时间比例向下取整的退押金，`forfeit_g` 是其余转入赏金的部分。例如 600 秒用掉恰好 180 秒，押金 100 G 退 70 G，赏金增加 30 G；临近截止可能退 0 G。到达截止点即按超时处理，不保存此次输入。断连后用同一键和完全相同的文本重试，核对收据及 `history`。
+
+## 分段延期
+
+在新测试公会完成 A、B 注册后试用。双方在允许主动放弃的基础上，还要用 `--extension-seconds` 约定每次延长多少秒。只有本轮接单者能在执行中、当前截止点前延期。**每次追加与本轮累计押金等额的 G，总押金翻倍**，请先核对金额和余额。
+
+```sh
+# A：初始 600 秒，每次可延 300 秒
+python3 -m yonder post '查词' --criteria '解释缩写并附出处' --reward 100 --deposit 100 --duration-seconds 600 --allow-abandon --extension-seconds 300 --key ext-post
+# B：核对 terms.template=m2-extend-test-v1、时限、押金和版本后接单
+TASK='替换为本次 task_id'
+python3 -m yonder show "$TASK"
+python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --allow-abandon --extension-seconds 300 --key ext-take
+ATTEMPT='替换为本次 attempt_id'
+python3 -m yonder extend "$ATTEMPT" --add-deposit 100 --key ext-1
+python3 -m yonder show "$TASK"
+# 确认 total_deposit_g=200，确实需要第二次延期才继续
+python3 -m yonder extend "$ATTEMPT" --add-deposit 200 --key ext-2
+python3 -m yonder wallet
+```
+
+此时 `deposit_g` 仍是初押 100 G，`total_deposit_g` 是该次尝试累计锁入的 400 G，`deadline_at` 比 `initial_deadline_at` 晚 600 秒。若余额不足，既不扣钱也不延时。断连重试须使用原金额和原键；旧金额换新键会报 `state_changed`。
+
+沿用原 `attempt_id` 提交、验收可退全部押金；超时则全部转赏金。若按[主动放弃](#主动放弃)留下记录，已结束的时段不退，当前时段按剩余比例退，还未开始的时段全退。见[分段算例](05-economy.md)。
