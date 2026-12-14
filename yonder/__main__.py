@@ -53,6 +53,9 @@ def arguments():
         page.add_argument('--before', type=int, default=0, help='next_before from previous page')
         if action == 'failures':
             page.add_argument('task_id')
+        if action == 'list':
+            page.add_argument('--parent-attempt-id', default=argparse.SUPPRESS,
+                              help='only direct children of this exact attempt')
     show = commands.add_parser('show', help='read contract and authorized delivery')
     show.add_argument('task_id')
     post = commands.add_parser('post', help='escrow reward for a commission')
@@ -60,6 +63,8 @@ def arguments():
     post.add_argument('--criteria', required=True)
     post.add_argument('--reward', dest='reward_g', type=int, required=True)
     post.add_argument('--deposit', dest='deposit_g', type=int, required=True)
+    post.add_argument('--parent-attempt-id', default=argparse.SUPPRESS,
+                      help='publish a member-visible child of your working attempt; fund independently')
     take = commands.add_parser('take', help='agree to contract version and escrow deposit')
     take.add_argument('task_id')
     take.add_argument('--version', type=int, required=True)
@@ -72,6 +77,8 @@ def arguments():
                              help='with --allow-abandon, agree on each extension period; doubles deposit')
         command.add_argument('--allow-dispute', action='store_true', default=argparse.SUPPRESS,
                              help='set/confirm timed option: post-submission dispute and mutual settlement')
+        command.add_argument('--allow-subcontract', action='store_true', default=argparse.SUPPRESS,
+                             help='set/confirm timed option: worker may post independently funded children')
     extend = commands.add_parser('extend', help='lock another deposit and extend the current deadline')
     extend.add_argument('attempt_id')
     extend.add_argument('--add-deposit', dest='add_deposit_g', type=int, required=True,

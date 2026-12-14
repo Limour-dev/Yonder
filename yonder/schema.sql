@@ -54,8 +54,10 @@ CREATE TABLE contracts (
     reward_g INTEGER NOT NULL CHECK (reward_g > 0),
     deposit_g INTEGER NOT NULL CHECK (deposit_g > 0),
     terms TEXT NOT NULL,
+    parent_attempt_id TEXT REFERENCES attempts(id), -- same historical attempt across reopens
     PRIMARY KEY (task_id,version)
 ) STRICT;
+CREATE INDEX children_by_attempt ON contracts(parent_attempt_id) WHERE parent_attempt_id IS NOT NULL;
 CREATE TABLE attempts (
     id TEXT PRIMARY KEY,
     task_id TEXT NOT NULL,

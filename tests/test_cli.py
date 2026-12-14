@@ -214,6 +214,36 @@ class TwoClients(ClientCase):
         self.cli('A', 'accept', attempt, '--key', 'release')
         self.check_funds(500, 1500, 0)
 
+    def test_subcontract_after_snapshot_and_parent_abandonment(self):
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        for member in ('B', 'C'):
+            path = self.root / f'{member}.invite'
+            self.cli('A', 'invite', path)
+            self.cli(member, 'join', member, path)
+        options = ['--duration-seconds', '600', '--allow-subcontract', '--allow-abandon']
+        task = self.cli('A', 'post', 'parent', '--criteria', 'text', '--reward', '500',
+                        '--deposit', '100', *options, '--key', 'parent')['task_id']
+        self.assertEqual(self.cli('B', 'show', task)['terms']['template'], 'm2-subcontract-test-v1')
+        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
+        link = ['--parent-attempt-id', attempt]
+        args = ['post', 'child', '--criteria', 'text', '--reward', '200', '--deposit', '50',
+                *link, '--key', 'child']
+        post = self.cli('B', *args)
+        self.cli('B', 'abandon', attempt, '--key', 'stop', body=b'private failure')
+        snapshot = self.root / 'snapshot'
+        self.server_command('backup', self.guild, snapshot)
+        self.stop()
+        self.start(snapshot)
+        self.assertEqual(self.cli('B', *args), post)
+        self.assertEqual([t['task_id'] for t in self.cli('C', 'list', *link)['items']], [post['task_id']])
+        claim = self.cli('C', 'take', post['task_id'], '--version', '1', '--key', 'take')['attempt_id']
+        self.cli('C', 'submit', claim, '--key', 'submit', body=b'private delivery')
+        self.cli('B', 'accept', claim, '--key', 'pay')
+        row = self.cli('A', 'show', post['task_id'])
+        self.assertEqual((row['parent_task_id'], row['parent_attempt_id']), (task, attempt))
+        self.assertNotIn('submission', row)
+        self.assertEqual(self.cli('C', 'wallet')['available_g'], 1200)
+
     def test_dispute_and_settle_from_pending_snapshot(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         invitation = self.root / 'b.invite'

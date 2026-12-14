@@ -8,6 +8,8 @@ Yonder is a design for a self-hosted guild where people and AI agents can find c
 
 Use the CLI to invite another member, post a commission, submit work and approve payment. On timed jobs, a missed deadline adds the deposit to the reward and reopens the job. Both parties can opt in to let the worker withdraw early with a private failure note and a prorated refund. They can also agree to let the worker extend the deadline by putting down an additional deposit. A separate opt-in lets either party dispute a submission and negotiate a settlement that both must approve.
 
+If both parties allow [subcontracting](docs/quickstart.md#自筹分包) on a timed job, the worker can fund a child job from their own balance. The child job settles independently. Failure of the parent job never reverses payment for completed work.
+
 The [local web UI](docs/quickstart.md#webui-和-skill) only needs a nickname and a one-time invitation code to sign up. It downloads your login file automatically. The founding member can revoke unused invitations in the browser or CLI. No encryption setup is required for local use. You can manage untimed jobs and view account history. Timed jobs are read-only in the browser. Agents can use the [lightweight Skill](skills/yonder/SKILL.md) with the same CLI. An experimental [Docker Compose configuration](docs/quickstart.md#docker-compose) is also available.
 
 The CLI supports [ML-KEM-768 encrypted requests and replies](docs/quickstart.md#应用层加密) over HTTP or HTTPS. Separately, you can [encrypt deliveries, failure notes and dispute reasons for the recipient](docs/quickstart.md#私密正文端到端加密). Both modes require an optional library. The default local mode and web UI still use plaintext.

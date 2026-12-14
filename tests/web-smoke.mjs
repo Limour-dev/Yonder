@@ -75,6 +75,8 @@ async function browser(t, home) {
     async download(suffix) {
       const name = await until(() => readdirSync(`${home}/Downloads`).find(n => n.endsWith(suffix)));
       const file = `${home}/Downloads/${name}`;
+      // Firefox may create an empty placeholder before completing the download.
+      await until(() => readFileSync(file, 'utf8').endsWith('\n'));
       chmodSync(file, 0o600);
       return file;
     },
@@ -205,8 +207,9 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   cli(['submit', sealed.attempt_id, '--key', 'sealed-submit'], 'yonder:hpke:v1:invalid');
   await click('#reload');
   await check(`q('body').textContent.includes('CLI') && q('accept').hidden`);
-  cli([...post, '--duration-seconds', '60', '--key', 'post3']);
+  cli([...post, '--duration-seconds', '60', '--allow-subcontract', '--key', 'post3']);
   await click('#board');
   await click('.card');
   await check(`q('take').hidden && q('terms').textContent.includes('CLI')`);
+  await check(`q('terms').textContent.includes('自筹分包')`);
 });

@@ -272,7 +272,8 @@ async function show(task_id) {
   $('state').textContent = states[row.state];
   $('title').textContent = row.title;
   $('taskId').textContent = `委托 ${task_id} · v${row.version} / 发布者 ${row.publisher}` +
-    (row.worker ? ` / 接单者 ${row.worker} / 尝试 ${row.attempt_id}` : '');
+    (row.worker ? ` / 接单者 ${row.worker} / 尝试 ${row.attempt_id}` : '') +
+    (row.parent_attempt_id ? ` / 父单 ${row.parent_task_id} · v${row.parent_version} / 父尝试 ${row.parent_attempt_id}（独立结算）` : '');
   $('amounts').textContent = `赏金 ${money(row.reward_g)} · 初始押金 ${money(row.deposit_g)}`;
   $('criteria').textContent = row.criteria;
   $('delivery').hidden = !row.submission;
@@ -281,7 +282,8 @@ async function show(task_id) {
   const basic = row.terms.template === 'm1-test-v1';
   $('terms').textContent = basic ? manual : `仅供查看，请用 CLI 核对完整条款并操作。${row.terms.template} · ` +
     `时限 ${row.terms.duration_seconds} 秒` + (row.deadline_at ? ` · 执行截止 ${row.deadline_at}` : '') +
-    (row.total_deposit_g ? ` · 累计押金 ${money(row.total_deposit_g)}` : '');
+    (row.total_deposit_g ? ` · 累计押金 ${money(row.total_deposit_g)}` : '') +
+    (row.terms.subcontract ? ' · 允许接单者自筹分包' : '');
   $('take').hidden = !(basic && row.state === 'open' && member !== row.publisher);
   $('submit').hidden = !(basic && row.state === 'working' && member === row.worker);
   $('accept').hidden = !(basic && !sealed && row.state === 'submitted' && member === row.publisher && row.submission);

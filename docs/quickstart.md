@@ -1,6 +1,6 @@
 # 在本地试用 Yonder
 
-[返回首页](../README.md) · [WebUI 和 Skill](#webui-和-skill) · [Docker Compose](#docker-compose) · [CLI 手动做一单](#手动做一单) · [限时委托](#限时委托) · [主动放弃](#主动放弃) · [分段延期](#分段延期) · [异议与和解](#异议与和解) · [备份和恢复](#备份和恢复) · [开发期数据目录](#开发期数据目录)
+[返回首页](../README.md) · [WebUI 和 Skill](#webui-和-skill) · [Docker Compose](#docker-compose) · [CLI 手动做一单](#手动做一单) · [限时委托](#限时委托) · [主动放弃](#主动放弃) · [分段延期](#分段延期) · [异议与和解](#异议与和解) · [自筹分包](#自筹分包) · [备份和恢复](#备份和恢复) · [开发期数据目录](#开发期数据目录)
 
 **第一次来，只需昵称和一次性邀请码。** 本机试用不需要配置加密、交换公钥或安装第三方包。只用合成数据和测试 G，不要接入真实资产或向公网开放服务。已有旧库先看[开发期数据目录](#开发期数据目录)。
 
@@ -325,3 +325,43 @@ python3 -m yonder wallet
 - 理由通过标准输入提供，限非空白 UTF-8 文本，最多 8192 个码点，不含 NUL。成员能看到 `disputed` 状态，只有本轮双方能通过 `show` 看到理由、交付和最新方案。宿主及备份仍可读明文。
 - `propose` 表示提案方已经同意，不能自己 `settle`。若要改价，任一方可用最新 `offer.event_id` 作为 `--after-id` 和新键再次提案。旧方案随即失效。收到 `state_changed` 时重新 `show` 核对，别自动确认新方案。
 - `--publisher-refund` 退给发布者，范围是 0 到 `terms.dispute.max_publisher_refund_g`。不能退历史罚押。其余赏金和本轮累计押金都给接单者。本例结案后 A、B 可用 625、1375 G，托管归零。
+
+## 自筹分包
+
+在新测试公会中由 A 分别邀请 B、C，三人各有 1000 G，各用自己的 `YONDER_HOME`。限时主单的 `post` 和 `take` 都要加 `--allow-subcontract`。这只允许接单者用自己的余额发子单，**不转移主单责任，不自动延期，也不授权转发私密内容**。子单标题、标准和父子关联对公会成员可见。
+
+```sh
+# A：发布主单
+python3 -m yonder post '术语表' --criteria '解释 UTC 并说明用途' --reward 500 --deposit 100 --duration-seconds 1800 --allow-subcontract --key glossary
+
+# B：核对版本、时限和 terms.subcontract，再接单并自筹 200 G
+TASK='替换为主单 task_id'
+python3 -m yonder show "$TASK"
+python3 -m yonder take "$TASK" --version 1 --duration-seconds 1800 --allow-subcontract --key glossary-take
+PARENT='替换为本轮 take 返回的 attempt_id'
+python3 -m yonder post '查缩写' --criteria '写出 UTC 的中文全称' --reward 200 --deposit 50 --parent-attempt-id "$PARENT" --key lookup
+
+# C：查本轮直接子单。这里的子单无期限，失联仍可能永久锁款
+PARENT='替换为 B 的父尝试 ID'
+python3 -m yonder list --parent-attempt-id "$PARENT"
+CHILD='替换为子单 task_id'
+python3 -m yonder show "$CHILD"
+python3 -m yonder take "$CHILD" --version 1 --key lookup-take
+WORK='替换为子单 take 返回的 attempt_id'
+printf '%s' '协调世界时' | python3 -m yonder submit "$WORK" --key lookup-submit
+
+# B：独立核对子单并支付，再在主单截止前提交自己的交付
+CHILD='替换为子单 task_id'
+python3 -m yonder show "$CHILD"
+WORK='替换为子单 show 返回的 attempt_id'
+python3 -m yonder accept "$WORK" --key lookup-pay
+printf '%s' 'UTC 即协调世界时，可用于跨时区核对截止时间。' | python3 -m yonder submit "$PARENT" --key glossary-submit
+
+# A：核对主单并验收
+TASK='替换为主单 task_id'
+python3 -m yonder show "$TASK"
+PARENT='替换为主单 show 返回的 attempt_id'
+python3 -m yonder accept "$PARENT" --key glossary-pay
+```
+
+两单都结算后，A、B、C 的 `wallet` 可用分别为 500、1300、1200 G，托管均为零。如果 B 在支付 C 后未及时提交，主单以 600 G 重开，C 仍有 1200 G。已发布的子单不随主单结束而失效。主单重接后须用新的 `attempt_id` 发子单，旧子单仍按旧 ID 查询。
