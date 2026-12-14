@@ -170,18 +170,17 @@ def main():
                        help='bind all IPv4 inside an isolated container only; publish to loopback')
     serve.add_argument('--resume-timers', action='store_true',
                        help='confirm downtime counts for outstanding timed test attempts')
-    for action, description in [('backup', 'snapshot database'), ('migrate', 'upgrade older database')]:
-        save = commands.add_parser(action, help=description + ' into a NEW directory')
-        save.add_argument('directory', type=Path)
-        save.add_argument('target', type=Path)
+    save = commands.add_parser('backup', help='snapshot database into a NEW directory')
+    save.add_argument('directory', type=Path)
+    save.add_argument('target', type=Path)
     args = parser.parse_args()
     try:
         if args.action == 'init':
             initialize(args.directory, args.grant)
         elif args.action == 'inspect':
             sys.stdout.buffer.write(encode(inspect_guild(args.directory)) + b'\n')
-        elif args.action in ('backup', 'migrate'):
-            backup(args.directory, args.target, migrate=args.action == 'migrate')
+        elif args.action == 'backup':
+            backup(args.directory, args.target)
         else:
             with connect(args.directory) as db:
                 if not args.resume_timers and db.execute(ACTIVE + ' LIMIT 1').fetchone():

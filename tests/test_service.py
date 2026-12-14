@@ -8,7 +8,7 @@ import unittest
 
 from yonder.common import digest, invite_code, secret_file
 from yonder.service import execute
-from yonder.store import MAX_G, Problem, connect, initialize
+from yonder.store import MAX_G, Problem, backup, connect, initialize
 
 NOW = '2030-01-02T03:04:05.000000+00:00'
 POST = dict(title='test', criteria='text', reward_g=500, deposit_g=100)
@@ -87,6 +87,27 @@ class Operations(GuildTest):
             for secret in (invite['invite'], self.root, self.a, self.b):
                 self.assertNotIn(secret, dump)
         self.assert_ledger(3000)
+
+    def test_snapshot_preserves_attempt_receipt_and_immutable_records(self):
+        task = {'task_id': self.call(self.a, 'post', POST)['task_id']}
+        take = task | {'version': 1}
+        claimed = self.call(self.b, 'take', take)
+        snapshot = self.path.parent / 'snapshot'
+        backup(self.path, snapshot)
+        with self.assertRaises(FileExistsError):
+            backup(self.path, snapshot)
+        self.path = snapshot
+        with connect(snapshot) as db:
+            for table in ('attempts', 'transfers', 'events'):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, 'immutable'):
+                    db.execute(f'DELETE FROM {table}')
+        self.assertEqual(self.call(self.b, 'take', take), claimed)
+        self.assertIsNone(self.call(self.a, 'show', task)['deadline_at'])
+        ref = {'attempt_id': claimed['attempt_id']}
+        self.call(self.b, 'submit', ref | {'body': 'done'})
+        self.call(self.a, 'accept', ref)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
+        self.assert_ledger(2000)
 
     def test_issuer_only_invite_status_and_revocation(self):
         code = invite_code()

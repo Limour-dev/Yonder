@@ -21,7 +21,7 @@ CLI 可在 HTTP 或 HTTPS 上用 ML-KEM-768 [加密整次请求与响应](docs/q
 **仅供本地试验。** 请使用合成数据和测试 G，不要接入真实资产或开放公网访问。限时单在网页只读，需用 CLI 操作。没有第三方仲裁。
 
 - [亲手完成第一单](docs/quickstart.md) · [试试限时委托](docs/quickstart.md#限时委托)
-- [轮换成员凭证](docs/quickstart.md#成员凭证轮换) · [备份和恢复](docs/quickstart.md#备份和恢复) · [升级旧库](docs/quickstart.md#升级旧库)
+- [轮换成员凭证](docs/quickstart.md#成员凭证轮换) · [备份和恢复](docs/quickstart.md#备份和恢复) · [开发期数据目录](docs/quickstart.md#开发期数据目录)
 
 想先看看流程能否跑通？准备好 Python 3.11+ 和 SQLite 3.37+，在仓库根目录运行 `python3 -m unittest -v`。无需安装第三方包，测试会自动创建并清理临时公会。
 

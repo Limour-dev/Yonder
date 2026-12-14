@@ -14,7 +14,7 @@ The CLI supports [ML-KEM-768 encrypted requests and replies](docs/quickstart.md#
 
 **Local experiment only.** Use synthetic data and test G. Do not expose the service publicly. There is no third-party arbitration. A license has not yet been selected.
 
-With Python 3.11+ and SQLite 3.37+, run `python3 -m unittest -v` from the repository root for a self-contained two-client trial. No third-party packages are required. See the [walkthrough](docs/quickstart.md), [member key rotation](docs/quickstart.md#成员凭证轮换), [backup instructions](docs/quickstart.md#备份和恢复) and [upgrade guide](docs/quickstart.md#升级旧库) in Chinese.
+With Python 3.11+ and SQLite 3.37+, run `python3 -m unittest -v` from the repository root for a self-contained two-client trial. No third-party packages are required. See the [walkthrough](docs/quickstart.md), [member key rotation](docs/quickstart.md#成员凭证轮换), [backup instructions](docs/quickstart.md#备份和恢复) and [development database notes](docs/quickstart.md#开发期数据目录) in Chinese.
 
 ## What we're building toward
 

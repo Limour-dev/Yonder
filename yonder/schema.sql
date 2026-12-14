@@ -1,4 +1,4 @@
--- Migration 1: one authoritative guild on this node. No implicit seed members.
+-- Current development schema: one authoritative guild, no implicit seed members.
 CREATE TABLE genesis (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     id TEXT NOT NULL UNIQUE,
@@ -58,12 +58,15 @@ CREATE TABLE contracts (
 ) STRICT;
 CREATE TABLE attempts (
     id TEXT PRIMARY KEY,
-    task_id TEXT NOT NULL UNIQUE, -- one attempt only in M1
+    task_id TEXT NOT NULL,
     version INTEGER NOT NULL,
     worker TEXT NOT NULL REFERENCES members(id),
     taken_at TEXT NOT NULL,
+    deadline_at TEXT CHECK (deadline_at > taken_at), -- NULL for untimed attempts
+    UNIQUE (task_id,version),
     FOREIGN KEY (task_id,version) REFERENCES contracts(task_id,version)
 ) STRICT;
+CREATE INDEX working_attempts ON tasks(current_attempt) WHERE state='working';
 CREATE TABLE submissions (
     attempt_id TEXT PRIMARY KEY REFERENCES attempts(id),
     body TEXT NOT NULL,
@@ -73,16 +76,53 @@ CREATE TABLE submissions (
 -- Each committed mutation also serves as its idempotency receipt.
 CREATE TABLE events (
     id TEXT PRIMARY KEY,
-    actor TEXT NOT NULL REFERENCES members(id),
-    credential_id TEXT NOT NULL REFERENCES credentials(id),
+    actor TEXT REFERENCES members(id),
+    credential_id TEXT REFERENCES credentials(id),
     action TEXT NOT NULL,
-    request_key TEXT NOT NULL,
-    request_hash TEXT NOT NULL,
+    request_key TEXT,
+    request_hash TEXT,
     object_id TEXT NOT NULL,
     created_at TEXT NOT NULL,
     result TEXT NOT NULL,
+    CHECK ((action='timeout') = (actor IS NULL)),
+    CHECK ((actor IS NULL) = (credential_id IS NULL)),
+    CHECK ((actor IS NULL) = (request_key IS NULL)),
+    CHECK ((actor IS NULL) = (request_hash IS NULL)),
     UNIQUE (actor,action,request_key)
 ) STRICT;
+CREATE UNIQUE INDEX failure_once ON events(object_id) WHERE action IN ('timeout','abandon');
+
+-- Keep private text separate from public contract versions and settlement receipts.
+CREATE TABLE failure_notes (
+    attempt_id TEXT PRIMARY KEY REFERENCES attempts(id),
+    event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 8192)
+) STRICT;
+
+-- A dispute is a substate of submitted, not another execution interval.
+CREATE TABLE disputes (
+    attempt_id TEXT PRIMARY KEY REFERENCES submissions(attempt_id),
+    event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 8192)
+) STRICT;
+CREATE VIEW effective_tasks AS
+    SELECT t.seq,t.id,t.publisher,t.version,t.current_attempt,t.created_at,t.completed_at,
+           t.state base_state,
+           CASE WHEN t.state='submitted' AND d.attempt_id IS NOT NULL THEN 'disputed'
+                ELSE t.state END state
+    FROM tasks t LEFT JOIN disputes d ON d.attempt_id=t.current_attempt;
+
+-- One successor per dispute/offer. Never order competing proposals by wall time.
+CREATE TABLE offers (
+    seq INTEGER PRIMARY KEY,
+    attempt_id TEXT NOT NULL REFERENCES disputes(attempt_id),
+    event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    after_id TEXT NOT NULL UNIQUE REFERENCES events(id),
+    publisher_refund_g INTEGER NOT NULL CHECK (publisher_refund_g >= 0)
+) STRICT;
+CREATE INDEX offers_by_attempt ON offers(attempt_id,seq);
+CREATE UNIQUE INDEX release_once ON events(object_id) WHERE action IN ('accept','settle');
+
 CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL CHECK (kind IN ('issuance','wallet','reward','deposit')),
@@ -95,7 +135,7 @@ CREATE INDEX accounts_by_owner ON accounts(owner);
 CREATE TABLE transfers (
     seq INTEGER PRIMARY KEY,
     event_id TEXT NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    kind TEXT NOT NULL CHECK (kind IN ('grant','fund','lock','pay','return')),
+    kind TEXT NOT NULL CHECK (kind IN ('grant','fund','lock','pay','return','forfeit')),
     reference TEXT NOT NULL,
     source TEXT NOT NULL REFERENCES accounts(id),
     destination TEXT NOT NULL REFERENCES accounts(id),
@@ -109,4 +149,28 @@ CREATE VIEW entries AS
     SELECT seq,source AS account,-amount_g AS delta_g FROM transfers
     UNION ALL SELECT seq,destination,amount_g FROM transfers;
 
-PRAGMA user_version = 1;
+-- Append a new interval without modifying the original attempt or its locks.
+CREATE TABLE extensions (
+    attempt_id TEXT NOT NULL REFERENCES attempts(id),
+    starts_at TEXT NOT NULL,
+    deadline_at TEXT NOT NULL CHECK (deadline_at > starts_at),
+    lock_seq INTEGER NOT NULL UNIQUE REFERENCES transfers(seq),
+    PRIMARY KEY (attempt_id,starts_at)
+) STRICT;
+
+-- The same effective deadline is used for reads, writes and timer scans.
+CREATE VIEW effective_attempts AS
+    SELECT a.id,a.task_id,a.version,a.worker,a.taken_at,a.deadline_at initial_deadline_at,
+           coalesce((SELECT x.deadline_at FROM extensions x WHERE x.attempt_id=a.id
+                     ORDER BY x.starts_at DESC LIMIT 1),a.deadline_at) deadline_at
+    FROM attempts a;
+
+-- A revocation is its own immutable receipt. Keep the original digest reserved.
+CREATE UNIQUE INDEX revoke_invite_once ON events(object_id) WHERE action='revoke-invite';
+CREATE VIEW invite_status AS
+    SELECT i.rowid seq,i.id invite_id,i.issuer,i.digest,i.created_at,
+           CASE WHEN e.id IS NOT NULL THEN 'revoked'
+                WHEN m.id IS NOT NULL THEN 'used' ELSE 'unused' END state
+    FROM invites i
+    LEFT JOIN members m ON m.invite_id=i.id
+    LEFT JOIN events e ON e.object_id=i.id AND e.action='revoke-invite';

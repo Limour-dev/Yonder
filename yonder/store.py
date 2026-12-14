@@ -10,9 +10,7 @@ from .common import digest, private_file, secret_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
-MIGRATIONS = ('schema.sql', 'migrate_v2.sql', 'migrate_v3.sql', 'migrate_v4.sql',
-              'migrate_v5.sql', 'migrate_v6.sql')
-SCHEMA_VERSION = len(MIGRATIONS)
+SCHEMA_VERSION = 6  # Guard against mismatched development databases, not a release number.
 
 
 def uid():
@@ -32,14 +30,17 @@ def initialize(directory: Path, grant_g: int, clock=utc_now):
     private_file(path).close()
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
         db.execute('PRAGMA journal_mode=WAL')
-        build_schema(db)
         db.execute('PRAGMA foreign_keys=ON')
-        db.execute('BEGIN IMMEDIATE')
+        sql = Path(__file__).with_name('schema.sql').read_text(encoding='utf8')
+        db.executescript('BEGIN IMMEDIATE;\n' + sql)
+        db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
+        install_guards(db)
         now = clock()
         db.execute("INSERT INTO genesis VALUES (1,?,?,?,'G','m1-test-v1',?,?)",
                    (uid(), uid(), uid(), grant_g, now))
         db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (uid(), digest(bootstrap), now))
         db.execute("INSERT INTO accounts VALUES ('issuance','issuance',NULL)")
+        check_database(db)
         db.commit()
 
 
@@ -49,23 +50,16 @@ def check_database(db):
         raise ValueError('database check failed; do not serve this directory')
 
 
-def build_schema(db):
-    version = db.execute('PRAGMA user_version').fetchone()[0]
-    files = MIGRATIONS[version:]
-    sql = '\n'.join(Path(__file__).with_name(f).read_text(encoding='utf8') for f in files)
-    db.execute('PRAGMA foreign_keys=OFF')
-    db.executescript('BEGIN IMMEDIATE;\n' + sql)
+def install_guards(db):
     for table in ('genesis', 'invites', 'contracts', 'submissions', 'attempts',
                   'accounts', 'transfers', 'events', 'failure_notes', 'extensions', 'disputes', 'offers'):
         for op in ('UPDATE', 'DELETE'):
-            db.execute(f'''CREATE TRIGGER IF NOT EXISTS immutable_{table}_{op} BEFORE {op} ON {table}
+            db.execute(f'''CREATE TRIGGER immutable_{table}_{op} BEFORE {op} ON {table}
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
-    check_database(db)
-    db.commit()
 
 
 @contextmanager
-def connect(directory: Path, *, version=SCHEMA_VERSION, readonly=False):
+def connect(directory: Path, *, readonly=False):
     mode = 'ro' if readonly else 'rw'
     uri = (directory / DB_NAME).resolve().as_uri() + '?mode=' + mode
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
@@ -73,25 +67,21 @@ def connect(directory: Path, *, version=SCHEMA_VERSION, readonly=False):
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA synchronous=FULL')
         actual = db.execute('PRAGMA user_version').fetchone()[0]
-        allowed = (version,) if isinstance(version, int) else version
-        if actual not in allowed:
-            raise ValueError(f'unsupported schema v{actual}; expected {allowed}; check path or migration')
+        if actual != SCHEMA_VERSION:
+            raise ValueError(f'unsupported schema v{actual}; expected v{SCHEMA_VERSION}; use matching code')
         if not db.execute('SELECT id FROM genesis WHERE singleton=1').fetchone():
             raise ValueError('missing genesis')
         yield db  # close also rolls back any failed/uncommitted transaction
 
 
-def backup(directory: Path, target: Path, *, migrate=False):
-    versions = tuple(range(1, SCHEMA_VERSION)) if migrate else (SCHEMA_VERSION,)
-    with connect(directory, version=versions) as db:
+def backup(directory: Path, target: Path):
+    with connect(directory) as db:
         target.mkdir(mode=0o700)
         path = target / DB_NAME
         private_file(path).close()
         with closing(sqlite3.connect(path)) as snapshot:
             db.backup(snapshot)
             check_database(snapshot)
-            if migrate:
-                build_schema(snapshot)
 
 
 class Problem(Exception):
