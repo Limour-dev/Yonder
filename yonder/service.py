@@ -17,7 +17,7 @@ FIELDS = {
     'bid-name': {'auction_id': 32, 'amount_g': int},
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
     'rotate': {'credential_id': 32, 'replacement_hash': 64},
-    'me': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
+    'me': {}, 'lobby': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
     'attempts': {'before': int}, 'postings': {'before': int}, 'reviews': {'before': int},
     'outcomes': {'before': int},
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
@@ -377,6 +377,11 @@ def eligibility_status(actor, row, terms, now):
 
 
 def query(db, actor, action, data, now):
+    if action == 'lobby':
+        # Fixed first page, one authenticated reader and one snapshot for all three views.
+        identity = query(db, actor, 'me', {}, now)
+        tasks = query(db, actor, 'list', {'before': 0}, now)
+        return identity | {'tasks': tasks, 'wallet': wallet(db, actor)}
     if action == 'me':
         row = db.execute('''SELECT m.id member_id,m.joined_at,i.issuer invited_by
                             FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',

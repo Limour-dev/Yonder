@@ -220,7 +220,11 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await check(`q('message').textContent.includes('已撤回') && q('guild').hidden`);
   await click('#returning summary');
   await upload('key', key);
+  await evaluate(`const lobbyRequests = [], fetchLogin = window.fetch;
+    window.fetch = (...args) => { lobbyRequests.push(args[0]); return fetchLogin(...args); }`);
   await click('#enter');
+  await check(`q('available').textContent === '500 G' && q('items').querySelectorAll('.card').length === 3`);
+  assert.equal((await evaluate(`window.fetch = fetchLogin; lobbyRequests.join(',')`)).value, '/v1/lobby');
   await click('.card');
   await check(`q('terms').textContent.includes('仅指定成员') && q('terms').textContent.includes('你符合接单资格')`);
   await check(`q('decline').hidden && q('cancel').hidden`);

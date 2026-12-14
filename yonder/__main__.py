@@ -43,6 +43,7 @@ def arguments():
     revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
     revoke.add_argument('invite_id', help='full ID from invites, not the code; same ID retries')
     commands.add_parser('me', help='show my membership')
+    commands.add_parser('lobby', help='show my membership, wallet and the first page of guild tasks together')
     lease = commands.add_parser('lease-name', help='claim an available ordinary nickname for 30 days, free')
     lease.add_argument('name')
     release = commands.add_parser('release-name', help='give up my nickname immediately without refund')

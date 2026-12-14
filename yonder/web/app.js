@@ -143,9 +143,8 @@ $('login').onsubmit = event => {
 };
 
 async function enter() {
-  const me = await api('me');
+  const me = await api('lobby');
   member = me.member_id;
-  $('name').textContent = me.name;
   $('guildId').textContent = me.guild_id;
   $('memberId').textContent = `成员 ${member} · 节点 ${me.node_id}`;
   $('invite').hidden = $('invites').hidden = me.invited_by !== null;
@@ -157,7 +156,7 @@ async function enter() {
   }
   $('gate').hidden = true;
   $('guild').hidden = $('logout').hidden = false;
-  await list('list', 0, me);
+  renderLobby(me);
 }
 
 $('invite').onclick = () => run(async () => {
@@ -203,6 +202,10 @@ function view(id) {
 
 async function refreshAccount(identity) {
   const [me, funds] = await Promise.all([identity || api('me'), api('wallet')]);
+  renderAccount(me, funds);
+}
+
+function renderAccount(me, funds) {
   $('name').textContent = me.name;
   renderReminders(me);
   if (me.review_counts) {
@@ -448,8 +451,19 @@ const listings = {
   'name-notices': ['我的竞拍结果', nameNotice, '暂无中标或退款记录。领先中的出价请查看「昵称租约」。'],
 };
 
-async function list(action, before = 0, identity) {
+function renderLobby(snapshot) {
+  renderList('list', 0, snapshot.tasks);
+  renderAccount(snapshot, snapshot.wallet);
+}
+
+async function list(action, before = 0) {
+  if (action === 'list' && !before) return renderLobby(await api('lobby'));
   const page = await api(action, {before});
+  renderList(action, before, page);
+  await refreshAccount(action === 'name-notices' ? page : undefined);
+}
+
+function renderList(action, before, page) {
   listing = action;
   view('listing');
   const [heading, render, empty] = listings[action];
@@ -469,7 +483,6 @@ async function list(action, before = 0, identity) {
   if (!$('items').childElementCount) $('items').append(text('p', empty));
   next = page.next_before;
   $('more').hidden = next === null;
-  await refreshAccount(action === 'name-notices' ? page : identity);
 }
 $('board').onclick = () => run(() => list('list'));
 $('ledger').onclick = () => run(() => list('history'));

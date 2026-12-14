@@ -1,6 +1,8 @@
 import sqlite3
+from unittest.mock import patch
 
 from tests.guild import GuildTest, NOW, POST, token
+from yonder import names
 from yonder.common import digest, invite_code, secret_file
 from yonder.store import MAX_G, backup, balance, connect, escrow_balance, initialize
 
@@ -167,12 +169,42 @@ class Operations(GuildTest):
         self.assertEqual(self.call(self.a, 'wallet')['available_g'], 0)
         self.assert_ledger(2000)
 
+    def test_lobby_keeps_one_snapshot_across_acceptance(self):
+        self.reject('unauthorized', self.c, 'lobby')
+        self.reject('invalid_fields', self.b, 'lobby', {'actor': self.a})
+        task = self.call(self.a, 'post', POST)['task_id']
+        taken = self.call(self.b, 'take', dict(task_id=task, version=1))
+        ref = {'attempt_id': taken['attempt_id']}
+        self.call(self.b, 'submit', ref | {'body': 'private'})
+        identity = names.identity
+
+        def accept_during_read(*args):
+            self.call(self.a, 'accept', ref)  # commit on another connection while the reader is open
+            return identity(*args)
+
+        with patch.object(names, 'identity', accept_during_read):
+            snapshot = self.call(self.a, 'lobby')
+        self.assertEqual(snapshot['review_counts']['submitted'], 1)
+        self.assertEqual(snapshot['tasks']['items'][0]['state'], 'submitted')
+        self.assertEqual(snapshot['wallet'], {'available_g': 500, 'escrow_g': 500})
+        for actor, available in [(self.a, 500), (self.b, 1500)]:
+            fresh = self.call(actor, 'lobby')
+            self.assertEqual(fresh['review_counts']['submitted'], 0)
+            self.assertEqual(fresh['tasks']['items'][0]['state'], 'completed')
+            self.assertEqual(fresh['wallet'], {'available_g': available, 'escrow_g': 0})
+            self.assertNotIn('credential_id', fresh)
+            self.assertNotIn('submission', fresh['tasks']['items'][0])
+
     def test_pagination_and_replay_after_state_change(self):
         for i in range(21):
             self.call(self.a, 'post', POST | {'reward_g': 1}, str(i))
             self.invitation()
         for action, expected in [('list', 21), ('history', 22), ('invites', 22)]:
             first = self.call(self.a, action, {'before': 0})
+            if action == 'list':
+                lobby = self.call(self.a, 'lobby')
+                self.assertEqual(lobby['tasks']['items'], first['items'])
+                self.assertEqual(lobby['tasks']['next_before'], first['next_before'])
             self.assertEqual(len(first['items']), 20)
             second = self.call(self.a, action, {'before': first['next_before']})
             self.assertIsNone(second['next_before'])

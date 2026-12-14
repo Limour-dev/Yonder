@@ -393,10 +393,35 @@ def summary(seconds, digits=2):
             'max': round(samples[-1] * 1000, digits)}
 
 
-async def load(app, publisher, task, readers):
+async def visit_lobby(read, token, mode):
+    start = time.monotonic()
+    if mode == 'snapshot':
+        result = await read(token, 'lobby', {})
+        elapsed = time.monotonic() - start
+        return result, result['tasks'], result['wallet'], elapsed, elapsed
+    me = await read(token, 'me', {})
+
+    async def first_page():
+        page = await read(token, 'list', {'before': 0})
+        return page, time.monotonic() - start
+
+    if mode == 'parallel':
+        async with asyncio.TaskGroup() as group:
+            listing = group.create_task(first_page())
+            funds = group.create_task(read(token, 'wallet', {}))
+        page, first = listing.result()
+        wallet = funds.result()
+    else:
+        page, first = await first_page()
+        wallet = await read(token, 'wallet', {})
+    return me, page, wallet, first, time.monotonic() - start
+
+
+async def load(app, publisher, task, readers, lobby_load):
     reads, writes, receipts = defaultdict(list), [], {}
     read_stages = deque()
-    peer_reads, control_reads, entrances = [], [], []
+    peer_reads, control_reads = [], []
+    first_pages, entrances = [], []
     keys = count()
     posts, replays = {}, []
 
@@ -437,14 +462,12 @@ async def load(app, publisher, task, readers):
             await read(publisher, 'show', {'task_id': task})
 
     async def lobby(token, records):
-        # Follow web enter(): identity, first page, then wallet. Finish in-flight visits.
+        # Finish each visit even if settlement completes during the identity check.
         locked = len(records) * POST['deposit_g']
         while not app.done.is_set():
-            start = time.monotonic()
-            me = await read(token, 'me', {})
-            page = await read(token, 'list', {'before': 0})
-            wallet = await read(token, 'wallet', {})
-            entrances.append(time.monotonic() - start)
+            me, page, wallet, first, elapsed = await visit_lobby(read, token, lobby_load)
+            first_pages.append(first)
+            entrances.append(elapsed)
             if (me['name'] != me['member_id'] or me['unread_name_notices'] or any(me['review_counts'].values()) or
                     (wallet['available_g'], wallet['escrow_g']) != (GRANT - locked, locked)):
                 raise RuntimeError('unexpected lobby identity or funds')
@@ -524,9 +547,10 @@ async def load(app, publisher, task, readers):
               'post_tx_ms': summary(posts.values()), 'replay_tx_ms': summary(replays)}
     report.update(app.scan_report())
     if entrances:
-        if any(len(reads[action]) != len(entrances) for action in ('me', 'list', 'wallet')):
+        actions = ('lobby',) if lobby_load == 'snapshot' else ('me', 'list', 'wallet')
+        if any(len(reads[action]) != len(entrances) for action in actions):
             raise RuntimeError('incomplete lobby visits')
-        report['entrance_ms'] = summary(entrances)
+        report.update(lobby_load=lobby_load, first_page_ms=summary(first_pages), entrance_ms=summary(entrances))
     elif readers:
         report.update(peer_read_ms=summary(peer_reads), control_read_ms=summary(control_reads))
     return report
@@ -581,9 +605,13 @@ def main():
     parser.add_argument('--reopen', type=int, help='add twice-reopened commissions and check worker history (0..10000)')
     parser.add_argument('--peers', choices=('idle', 'reading', 'lobby-idle', 'lobby'),
                         help='measure worker paging or lobby visits alongside short or historical reads')
+    parser.add_argument('--lobby-load', choices=('serial', 'parallel', 'snapshot'),
+                        help='compare serial or parallel reads with one snapshot (default); lobby modes only')
     parser.add_argument('--read-slots', type=int, choices=range(1, READERS + 1), default=READ_SLOTS,
                         help='compare concurrent read limits during mixed load (default: server setting)')
     args = parser.parse_args()
+    if args.lobby_load and args.peers not in ('lobby-idle', 'lobby'):
+        parser.error('--lobby-load requires --peers lobby-idle or --peers lobby')
     sizes = dict(history=args.history, active=args.active, pending=args.pending)
     for name, value in sizes.items():
         if not 0 <= value <= 10_000:
@@ -612,7 +640,7 @@ def main():
         report['read_slots'] = args.read_slots
         app = DrillServer(directory, deadline)
         app.readers = TimedSlots(args.read_slots)
-        report.update(asyncio.run(load(app, load_pair[0], tasks[0], readers)))
+        report.update(asyncio.run(load(app, load_pair[0], tasks[0], readers, args.lobby_load or 'snapshot')))
         audit(directory, publisher, worker, tasks, report['new_posts'], **sizes, peers=peers, load_pair=load_pair)
         report['peak_rss_kib'] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         print(json.dumps(report, indent=2))

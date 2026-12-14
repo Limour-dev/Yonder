@@ -32,6 +32,16 @@ python3 -m yonder join '乙'
 
 如果只想试[接单限制](eligibility.md)、[限时委托](timed.md)、[异议与和解](dispute.md)或[自筹分包](subcontract.md)，保留这两个终端，直接去对应页面，不必先花掉赏金。
 
+## 进入大厅
+
+加入后，在自己的终端运行 `python3 -m yonder lobby`。网页进入大厅、回到「委托大厅」或刷新该清单时也会一次读取以下内容：
+
+- 顶层 `node_id`、`guild_id`、`member_id` 用于核对节点、公会和本人。还可查看昵称、续约提醒、竞拍未读数和 `review_counts`。轮换凭证所需的 `credential_id` 仍用 `me` 查询。
+- `wallet.available_g` 是可用余额，`wallet.escrow_g` 是托管合计。
+- `tasks.items` 是最新 20 条以内的委托摘要。`tasks.next_before` 不为 `null` 时，用 `python3 -m yonder list --before 整数游标` 续查，网页点「加载更多」。
+
+这三项来自同一次只读事务，不标读、不锁定委托。翻页和后续操作可能看到新状态，接单前仍需用 `show` 核对版本和合同。只需单项时可分别用 `me`、`wallet` 或 `list`。
+
 ## A 发单
 
 `post` 返回 `task_id`。发单后 A 可以离线。
