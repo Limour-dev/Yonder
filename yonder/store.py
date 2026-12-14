@@ -120,7 +120,10 @@ def transfer(db, event, kind, ref, source, destination, amount):
     return cursor.lastrowid
 
 
-def wallet(db, actor):
+def escrow_balance(db, actor):
     rows = db.execute("SELECT id FROM accounts WHERE owner=? AND kind!='wallet'", (actor,))
-    return {'available_g': balance(db, 'wallet:' + actor),
-            'escrow_g': sum(balance(db, row[0]) for row in rows)}
+    return sum(balance(db, row[0]) for row in rows)
+
+
+def wallet(db, actor):
+    return {'available_g': balance(db, 'wallet:' + actor), 'escrow_g': escrow_balance(db, actor)}
