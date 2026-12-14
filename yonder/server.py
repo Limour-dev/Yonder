@@ -2,7 +2,7 @@
 
 import argparse
 import asyncio
-from contextlib import nullcontext
+from asyncio import sleep
 import json
 from pathlib import Path
 import re
@@ -22,6 +22,7 @@ ASSETS = {
     '/horizon.svg': ('horizon.svg', 'image/svg+xml'),
 }
 BINARY = 'application/octet-stream'
+READ_SLOTS = 2
 
 
 def local_request(headers):
@@ -43,6 +44,7 @@ class GuildServer:
         self.directory = directory
         self.receiver = receiver
         self.writer = asyncio.Lock()
+        self.readers = asyncio.Semaphore(READ_SLOTS)
 
     async def dispatch(self, method, path, headers, reader):
         if method == 'GET':
@@ -103,9 +105,9 @@ class GuildServer:
 
     async def outcome(self, token, action, data, key):
         try:
-            # Queue writers before occupying a worker. Keep each SQLite connection
-            # and the whole transaction on one thread, including commit/rollback.
-            async with self.writer if action in WRITES else nullcontext():
+            # Bound competing SQLite readers before dispatch, independently of the
+            # writer queue. Each connection and transaction stays on one thread.
+            async with self.writer if action in WRITES else self.readers:
                 return 200, await asyncio.to_thread(execute, self.directory, token, action, data, key)
         except Problem as err:
             return err.status, {'error': err.code, 'hint': err.hint}
@@ -124,7 +126,7 @@ class GuildServer:
         while True:
             # A full batch may leave more work. Yield and rejoin the writer queue
             # rather than holding the lock or sleeping a second per batch.
-            await asyncio.sleep(0 if settled >= PAGE_SIZE else 1)
+            await sleep(0 if settled >= PAGE_SIZE else 1)
             try:
                 settled = await self.scan()
             except sqlite3.Error as err:

@@ -18,7 +18,7 @@ from unittest.mock import patch
 from yonder import attempts, names, service
 from yonder.common import digest, encode, invite_code, secret_file
 from yonder.httpd import Connections
-from yonder.server import GuildServer
+from yonder.server import READ_SLOTS, GuildServer
 from yonder.service import PAGE_SIZE, execute, expire_due
 from yonder.store import balance, check_database, connect, escrow_balance, initialize, utc_now, wallet
 
@@ -283,27 +283,60 @@ class TimedLock(asyncio.Lock):
         self.scanner = None
 
     async def acquire(self):
-        samples = self.scans if asyncio.current_task() is self.scanner else self.writes
         start = time.monotonic()
         await super().acquire()
-        samples.append(time.monotonic() - start)
+        acquired = time.monotonic()
+        if asyncio.current_task() is self.scanner:
+            self.scans.append((start, acquired))
+        else:
+            self.writes.append(acquired - start)
         return True
 
 
 class DrillServer(GuildServer):
     def __init__(self, directory, deadline):
         super().__init__(directory)
-        self.deadline = deadline
+        # Anchor once to UTC. Keep all subsequent intervals on one monotonic timeline.
+        self.deadline = time.monotonic() + (deadline - time.time())
         self.batches = []
+        self.scheduled = []
+        self.transactions = []
         self.done = asyncio.Event()
+
+    async def timed_sleep(self, delay):
+        target = time.monotonic() + delay
+        await asyncio.sleep(delay)
+        self.scheduled.append(target)  # exclude the final cancelled sleep
+
+    def timed_scan(self, directory):
+        start = time.monotonic()
+        settled = expire_due(directory)
+        self.transactions.append((start, time.monotonic()))
+        return settled
 
     async def scan(self):
         settled = await super().scan()
-        if settled:
-            self.batches.append({'count': settled, 'lag_ms': round((time.time() - self.deadline) * 1000, 2)})
-            if sum(batch['count'] for batch in self.batches) >= TIMERS:
-                self.done.set()
+        self.batches.append((settled, time.monotonic()))
+        if sum(n for n, _ in self.batches) >= TIMERS:
+            self.done.set()
         return settled
+
+    def scan_report(self):
+        # One periodic scanner: exactly one sleep, lock, transaction and return per batch.
+        samples = zip(self.scheduled, self.writer.scans, self.transactions, self.batches, strict=True)
+        batches = []
+        for target, (waiting, acquired), (started, finished), (n, returned) in samples:
+            stages = {'scheduled_lag_ms': target - self.deadline, 'wake_ms': waiting - target,
+                      'wait_ms': acquired - waiting, 'dispatch_ms': started - acquired,
+                      'tx_ms': finished - started, 'resume_ms': returned - finished,
+                      'lag_ms': returned - self.deadline}
+            batches.append({'count': n} | {k: round(v * 1000, 3) for k, v in stages.items()})
+        expected = [min(PAGE_SIZE, TIMERS - i) for i in range(0, TIMERS, PAGE_SIZE)]
+        if [batch['count'] for batch in batches] != expected:
+            raise RuntimeError('unexpected expiry batch sizes')
+        return {'scan_wait_ms': summary(end - start for start, end in self.writer.scans),
+                'scan_tx_ms': summary(end - start for start, end in self.transactions),
+                'expiry_batches': batches}
 
 
 async def request(address, token, action, data, key='', pause=None):
@@ -337,7 +370,7 @@ async def load(app, publisher, task, readers):
     reads, writes, receipts = [], [], {}
     peer_reads, control_reads = [], []
     keys = count()
-    posts, replays, scans = {}, [], []
+    posts, replays = {}, []
 
     # Measure inside the worker thread, excluding dispatch and lock acquisition.
     def timed_execute(directory, token, action, data, key):
@@ -350,12 +383,6 @@ async def load(app, publisher, task, readers):
             else:
                 posts[key] = elapsed
         return result
-
-    def timed_scan(directory):
-        start = time.monotonic()
-        settled = expire_due(directory)
-        scans.append(time.monotonic() - start)
-        return settled
 
     async def writer():
         while not app.done.is_set():
@@ -390,13 +417,14 @@ async def load(app, publisher, task, readers):
 
     listener = await asyncio.start_server(Connections(app.dispatch), '127.0.0.1', 0, start_serving=False)
     async with listener:
-        settled = await app.scan()
-        if time.time() >= app.deadline:
+        settled = await GuildServer.scan(app)  # startup scan, not part of the periodic samples
+        if settled or time.monotonic() >= app.deadline:
             raise RuntimeError('fixture too slow; timers already due before mixed load')
         await listener.start_serving()
         address = listener.sockets[0].getsockname()
         app.writer = TimedLock()
-        with patch('yonder.server.execute', timed_execute), patch('yonder.server.expire_due', timed_scan):
+        with (patch('yonder.server.execute', timed_execute), patch('yonder.server.expire_due', app.timed_scan),
+              patch('yonder.server.sleep', app.timed_sleep)):
             async with asyncio.timeout(8), asyncio.TaskGroup() as group:
                 app.writer.scanner = group.create_task(app.scan_periodically(settled))
                 for _ in range(SLOW):
@@ -415,15 +443,14 @@ async def load(app, publisher, task, readers):
 
     if not reads or len(writes) < 2 or len(writes) != len(app.writer.writes):
         raise RuntimeError('missing requests or lock samples')
-    if (posts.keys() != receipts.keys() or not replays or len(posts) + len(replays) != len(writes)
-            or len(scans) != len(app.writer.scans)):
+    if posts.keys() != receipts.keys() or not replays or len(posts) + len(replays) != len(writes):
         raise RuntimeError('missing transactions or replay samples')
     if len({r['task_id'] for r in receipts.values()}) != len(receipts):
         raise RuntimeError('different keys produced the same task')
     report = {'read_ms': summary(reads), 'write_ms': summary(writes), 'new_posts': len(receipts),
-              'write_wait_ms': summary(app.writer.writes), 'scan_wait_ms': summary(app.writer.scans),
-              'post_tx_ms': summary(posts.values()), 'replay_tx_ms': summary(replays), 'scan_tx_ms': summary(scans),
-              'expiry_batches': app.batches}
+              'write_wait_ms': summary(app.writer.writes),
+              'post_tx_ms': summary(posts.values()), 'replay_tx_ms': summary(replays)}
+    report.update(app.scan_report())
     if readers:
         report.update(peer_read_ms=summary(peer_reads), control_read_ms=summary(control_reads))
     return report
@@ -478,6 +505,8 @@ def main():
     parser.add_argument('--reopen', type=int, help='add twice-reopened commissions and check worker history (0..10000)')
     parser.add_argument('--peers', choices=('idle', 'reading'),
                         help='page small workers under load with the original worker idle or reading')
+    parser.add_argument('--read-slots', type=int, choices=range(1, READERS + 1), default=READ_SLOTS,
+                        help='compare concurrent read limits during mixed load (default: server setting)')
     args = parser.parse_args()
     sizes = dict(history=args.history, active=args.active, pending=args.pending)
     for name, value in sizes.items():
@@ -506,7 +535,10 @@ def main():
             report['peers'] = args.peers
             report['idle_scan_ms'] = measure(expire_due, directory, check=lambda n: n == 0)
         tasks, deadline = seed_timers(directory, *load_pair)
-        report.update(asyncio.run(load(DrillServer(directory, deadline), load_pair[0], tasks[0], readers)))
+        report['read_slots'] = args.read_slots
+        with patch('yonder.server.READ_SLOTS', args.read_slots):
+            app = DrillServer(directory, deadline)
+        report.update(asyncio.run(load(app, load_pair[0], tasks[0], readers)))
         audit(directory, publisher, worker, tasks, report['new_posts'], **sizes, peers=peers, load_pair=load_pair)
         report['peak_rss_kib'] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         print(json.dumps(report, indent=2))

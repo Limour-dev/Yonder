@@ -12,8 +12,8 @@ from unittest.mock import patch
 from tests.guild import token
 from yonder.common import encode, secret_file
 from yonder.httpd import Connections
-from yonder.server import GuildServer
-from yonder.service import PAGE_SIZE
+from yonder.server import READ_SLOTS, GuildServer
+from yonder.service import PAGE_SIZE, execute
 from yonder.store import initialize
 
 
@@ -88,10 +88,39 @@ class AsyncServer(unittest.IsolatedAsyncioTestCase):
                 await scan
             self.assertEqual(await replay, receipt)
 
+    async def test_full_read_queue_leaves_writes_and_scans_independent(self):
+        # Hold all the read slots at the thread boundary. One more read must
+        # wait without dispatching, but the writer and scanner can still run.
+        started, release = asyncio.Queue(), asyncio.Event()
+        dispatch = asyncio.to_thread
+
+        async def hold_reads(fn, *args):
+            if fn is execute and args[2] == 'me':
+                started.put_nowait(None)
+                await release.wait()
+            return await dispatch(fn, *args)
+
+        def read():
+            return self.app.outcome(self.token, 'me', {}, '')
+
+        with patch('yonder.server.asyncio.to_thread', hold_reads):
+            async with asyncio.timeout(3), asyncio.TaskGroup() as group:
+                for _ in range(READ_SLOTS):
+                    group.create_task(read())
+                for _ in range(READ_SLOTS):
+                    await started.get()
+                queued = group.create_task(read())
+                status, _ = await self.request(self.post('join', self.join))
+                self.assertEqual(status, 200)
+                self.assertEqual(await self.app.scan(), 0)
+                self.assertTrue(started.empty())
+                release.set()
+            self.assertEqual(queued.result()[0], 200)
+
     async def test_full_scans_yield_and_retry_but_errors_back_off(self):
         batches = [PAGE_SIZE, PAGE_SIZE - 1, 2 * PAGE_SIZE, sqlite3.OperationalError(), 0]
         with (patch('yonder.server.expire_due', side_effect=batches) as expire,
-              patch('yonder.server.asyncio.sleep', side_effect=[None] * 4 + [asyncio.CancelledError]) as sleep,
+              patch('yonder.server.sleep', side_effect=[None] * 4 + [asyncio.CancelledError]) as sleep,
               patch('yonder.server.sys.stderr')):
             with self.assertRaises(asyncio.CancelledError):
                 await self.app.scan_periodically(await self.app.scan())
