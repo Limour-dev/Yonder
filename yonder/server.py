@@ -1,4 +1,4 @@
-"""Local test service. Use an authenticated SSH tunnel for a remote test client."""
+"""Local test service. Use --rpc-home for the encrypted CLI-only endpoint."""
 
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,17 +9,9 @@ import sqlite3
 import sys
 import time
 
-from .common import MAX_BODY, PORT, encode
+from .common import MAX_BODY, PORT, encode, unique_fields
 from .service import ACTIVE, execute, expire_due
 from .store import Problem, backup, check_database, connect, initialize, utc_now
-
-
-def unique_fields(pairs):
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise ValueError('duplicate JSON field')
-    return obj
-
 
 WEB = Path(__file__).with_name('web')
 ASSETS = {
@@ -37,7 +29,7 @@ class Handler(BaseHTTPRequestHandler):
         pass  # never log request lines, headers, bodies or tokens
 
     def local_request(self):
-        # Permit SSH forwarding to a different local port, but not arbitrary hosts.
+        # Plain HTTP is for local clients only.
         host = self.headers.get('Host', '')
         origins = self.headers.get_all('Origin', [])
         return (len(self.headers.get_all('Host', [])) == 1 and
@@ -45,13 +37,35 @@ class Handler(BaseHTTPRequestHandler):
                 (not origins or origins == ['http://' + host]))
 
     def do_GET(self):
-        if not self.local_request():
+        if self.server.receiver is not None or not self.local_request():
             self.respond(403, 'text/plain', b'Use a local address')
         elif self.path not in ASSETS:
             self.respond(404, 'text/plain', b'Not found')
         else:
             filename, mime = ASSETS[self.path]
             self.respond(200, mime, (WEB / filename).read_bytes())
+
+    def encrypted_post(self):
+        from . import rpc
+        receiver = self.server.receiver
+        try:
+            if (self.headers.get_content_type() != 'application/octet-stream' or
+                    'Transfer-Encoding' in self.headers or 'Origin' in self.headers or
+                    len(self.headers.get_all('Content-Length', [])) != 1):
+                raise ValueError('invalid envelope')
+            size = int(self.headers['Content-Length'])
+            if self.path == '/rpc/challenge' and size == 0:
+                return self.respond(200, 'application/octet-stream', receiver.challenge())
+            if self.path != '/rpc' or not 0 < size <= rpc.MAX_FRAME:
+                raise ValueError('invalid RPC')
+            frame = self.rfile.read(size)
+            if len(frame) != size:
+                raise ValueError('short read')
+            reply_key, challenge, token, action, data, key = receiver.receive(frame)
+        except (ValueError, RecursionError, TypeError, OSError):
+            return self.respond(400, 'application/octet-stream', b'')
+        status, result = self.outcome(execute, self.server.directory, token, action, data, key)
+        self.respond(200, 'application/octet-stream', rpc.reply(reply_key, challenge, status, result))
 
     def dispatch(self):
         if not self.local_request():
@@ -79,8 +93,15 @@ class Handler(BaseHTTPRequestHandler):
                        self.headers.get('Idempotency-Key', ''))
 
     def do_POST(self):
+        if self.server.receiver is not None:
+            return self.encrypted_post()
+        status, result = self.outcome(self.dispatch)
+        self.respond(status, 'application/json; charset=utf-8', encode(result))
+
+    @staticmethod
+    def outcome(operation, *args):
         try:
-            status, result = 200, self.dispatch()
+            return 200, operation(*args)
         except Problem as err:
             status, result = err.status, {'error': err.code, 'hint': err.hint}
         except sqlite3.Error as err:
@@ -89,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as err:
             print('request error:', type(err).__name__, file=sys.stderr)
             status, result = 500, {'error': 'internal_error', 'hint': 'check server; retry same key'}
-        self.respond(status, 'application/json; charset=utf-8', encode(result))
+        return status, result
 
     def respond(self, status, mime, body):
         try:
@@ -108,6 +129,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class GuildServer(ThreadingHTTPServer):
+    receiver = None
     next_scan = 0
 
     def service_actions(self):
@@ -146,6 +168,7 @@ def main():
     serve = commands.add_parser('serve', help='serve an existing test guild')
     serve.add_argument('directory', type=Path)
     serve.add_argument('--port', type=int, default=PORT)
+    serve.add_argument('--rpc-home', type=Path, help='encrypted RPC only; directory containing node mlkem768.key')
     serve.add_argument('--container', action='store_true',
                        help='bind all IPv4 inside an isolated container only; publish to loopback')
     serve.add_argument('--resume-timers', action='store_true',
@@ -170,8 +193,16 @@ def main():
             bind = '0.0.0.0' if args.container else '127.0.0.1'
             with GuildServer((bind, args.port), Handler) as server:
                 server.directory = args.directory
+                if args.rpc_home is not None:
+                    try:
+                        from .rpc import Receiver
+                        from .sealed import recipient
+                    except ImportError:
+                        parser.exit(1, 'install requirements-e2ee.txt for encrypted RPC\n')
+                    server.receiver = Receiver(recipient(args.rpc_home))
                 expire_due(args.directory)
-                print(f'Yonder test only: http://{bind}:{server.server_port}', flush=True)
+                mode = 'encrypted RPC' if server.receiver else 'local plaintext'
+                print(f'Yonder test only ({mode}): http://{bind}:{server.server_port}', flush=True)
                 server.serve_forever()
     except KeyboardInterrupt:
         pass

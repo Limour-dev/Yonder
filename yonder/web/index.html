@@ -22,7 +22,7 @@
       <div class="landscape"><div class="eyebrow">YONDER / GUILD</div><h1>远方，自有同伴。</h1></div>
       <div class="box">
         <h2>进入公会</h2>
-        <p>用自己的成员密钥登录。请确认这是可信的本地服务或 SSH 隧道。</p>
+        <p>请确认这是可信的本地服务。只选择成员密钥，切勿上传解密私钥。</p>
         <form id="login" autocomplete="off">
           <details id="joining">
             <summary>第一次来？使用邀请注册</summary>
@@ -71,7 +71,7 @@
         <p id="terms" class="terms"></p>
         <button id="take" hidden>锁定押金并接单</button>
         <form id="submit" hidden autocomplete="off">
-          <label>一次性交付 · 仅双方可见<textarea name="body" maxlength="8192" rows="5" required></textarea></label>
+          <label>一次性交付 · 明文，服务端可读；加密请用 CLI<textarea name="body" maxlength="8192" rows="5" required></textarea></label>
           <button>提交成果</button>
         </form>
         <button id="accept" hidden>验收并付款</button>

@@ -152,6 +152,17 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await click('#submit button');
   await check(`q('state').innerText === '待验收'`);
   cli(['accept', cli(['show', other.task_id]).attempt_id, '--key', 'bpay']);
+  // A prefix isn't proof of authenticity. Route suspected ciphertext to the offline CLI.
+  await click('#create');
+  await evaluate(`const f = q('post').elements;
+    f.title.value = 'Private'; f.criteria.value = 'Test';
+    f.reward_g.value = 100; f.deposit_g.value = 20;`);
+  await click('#post button');
+  await check(`q('state').innerText === '待接单'`);
+  const sealed = cli(['take', cli(['list']).items[0].task_id, '--version', '1', '--key', 'sealed']);
+  cli(['submit', sealed.attempt_id, '--key', 'sealed-submit'], 'yonder:hpke:v1:invalid');
+  await click('#reload');
+  await check(`q('body').textContent.includes('CLI') && q('accept').hidden`);
   cli([...post, '--duration-seconds', '60', '--key', 'post3']);
   await click('#board');
   await click('.card');

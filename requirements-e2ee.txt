@@ -1,0 +1,2 @@
+# Optional for local plaintext mode. Required on both peers for encrypted RPC.
+cryptography==49.0.0

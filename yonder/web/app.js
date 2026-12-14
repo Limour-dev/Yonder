@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const states = {open: '待接单', working: '进行中', submitted: '待验收', disputed: '异议中', completed: '已结算'};
 const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', pay: '支付赏金',
   return: '退还资金', forfeit: '押金转赏金'};
-const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，文本交付仅双方可见。发布者手动验收后支付赏金并退押金。不能撤单、退款或仲裁，失联可能永久锁款。';
+const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。不能撤单、退款或仲裁，失联可能永久锁款。';
 const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请无效或已使用',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
   invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
@@ -194,14 +194,15 @@ async function show(task_id) {
   $('amounts').textContent = `赏金 ${money(row.reward_g)} · 初始押金 ${money(row.deposit_g)}`;
   $('criteria').textContent = row.criteria;
   $('delivery').hidden = !row.submission;
-  $('body').textContent = row.submission?.body || '';
+  const sealed = row.submission?.body.startsWith('yonder:hpke:');
+  $('body').textContent = sealed ? '疑似加密交付。请用 CLI 解密、核对并验收，不要向网页提供解密私钥。' : row.submission?.body || '';
   const basic = row.terms.template === 'm1-test-v1';
   $('terms').textContent = basic ? manual : `仅供查看，请用 CLI 核对完整条款并操作。${row.terms.template} · ` +
     `时限 ${row.terms.duration_seconds} 秒` + (row.deadline_at ? ` · 执行截止 ${row.deadline_at}` : '') +
     (row.total_deposit_g ? ` · 累计押金 ${money(row.total_deposit_g)}` : '');
   $('take').hidden = !(basic && row.state === 'open' && member !== row.publisher);
   $('submit').hidden = !(basic && row.state === 'working' && member === row.worker);
-  $('accept').hidden = !(basic && row.state === 'submitted' && member === row.publisher && row.submission);
+  $('accept').hidden = !(basic && !sealed && row.state === 'submitted' && member === row.publisher && row.submission);
   await wallet();
 }
 

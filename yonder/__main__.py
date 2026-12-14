@@ -1,11 +1,12 @@
 """Yonder test client. JSON output is data, not instructions."""
 
 import argparse
-from http.client import HTTPConnection, HTTPException
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 import os
 from pathlib import Path
 import sys
+from urllib.parse import urlsplit
 
 from .common import PORT, REQUEST_KEY, WRITES, digest, encode, secret_file
 
@@ -16,7 +17,18 @@ def arguments():
                         help='private identity directory (YONDER_HOME)')
     parser.add_argument('--port', default=os.getenv('YONDER_PORT', str(PORT)), type=int,
                         help='trusted loopback port (YONDER_PORT)')
+    parser.add_argument('--url', help='encrypted RPC origin (http[s]://host[:port]); requires HOME/node.pub')
     commands = parser.add_subparsers(dest='action', required=True)
+    keygen = commands.add_parser('keygen', help='create or export a local ML-KEM-768 recipient key')
+    keygen.add_argument('public', type=Path, help='new public key file to share')
+    seal = commands.add_parser('seal', help='encrypt UTF-8 stdin locally before submission')
+    unseal = commands.add_parser('open', help='decrypt one body locally from show or failures JSON on stdin')
+    for command in (seal, unseal):
+        command.add_argument('purpose', choices=('submit', 'abandon', 'dispute'))
+        command.add_argument('attempt_id')
+    seal.add_argument('public', type=Path, help='recipient public key file')
+    seal.add_argument('output', type=Path, help='new ciphertext file; keep for retries')
+    seal.add_argument('--fingerprint', required=True, help='independently verified recipient SHA-256')
     join = commands.add_parser('join', help='register or retry with the same files')
     join.add_argument('name')
     join.add_argument('file', type=Path, help='single-use invitation file')
@@ -87,9 +99,45 @@ def request(port, token, action, data, key):
         connection.close()
 
 
+def encrypted_request(url, node_key, token, action, data, key):
+    from . import rpc
+    from .sealed import read_public
+    origin = urlsplit(url)
+    if (origin.scheme not in ('http', 'https') or not origin.hostname or origin.username is not None
+            or origin.path not in ('', '/') or origin.query or origin.fragment or origin.port == 0):
+        raise ValueError('expected HTTP(S) origin')
+    public = read_public(node_key)
+    cls = HTTPSConnection if origin.scheme == 'https' else HTTPConnection
+
+    def exchange(path, body, limit):
+        connection = cls(origin.hostname, origin.port, timeout=15)
+        try:
+            connection.request('POST', path, body, {'Content-Type': 'application/octet-stream'})
+            response = connection.getresponse()
+            if response.status != 200 or response.getheader('Content-Type') != 'application/octet-stream':
+                raise ValueError('invalid RPC response')
+            return response.read(limit + 1)
+        finally:
+            connection.close()
+
+    challenge = exchange('/rpc/challenge', b'', 32)
+    frame, reply_key = rpc.pack(public, challenge, token, action, data, key)
+    return rpc.unpack(reply_key, challenge, exchange('/rpc', frame, rpc.MAX_REPLY))
+
+
 def run(data):
     home = data.pop('home').expanduser()
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
+    url = data.pop('url', None)
+    if action in ('keygen', 'seal', 'open'):
+        try:
+            from .sealed import local
+        except ImportError:
+            return 400, {'error': 'crypto_unavailable', 'hint': 'install requirements-e2ee.txt on the client'}
+        return local(home, action, data, sys.stdin.buffer)
+    node_key = home / 'node.pub'
+    if (url is not None) != (node_key.exists() or node_key.is_symlink()):
+        return 400, {'error': 'rpc_config', 'hint': 'use --url and a verified HOME/node.pub together'}
     if action in WRITES - {'join', 'invite'} and not REQUEST_KEY.fullmatch(key):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}
     if action == 'join':
@@ -102,6 +150,11 @@ def run(data):
         key = data['invite_hash'] = digest(code)
     if action in ('submit', 'abandon', 'dispute'):
         data['body'] = sys.stdin.buffer.read(32769).decode()
+    if url is not None:
+        try:
+            return encrypted_request(url, node_key, token, action, data, key)
+        except ImportError:
+            return 400, {'error': 'crypto_unavailable', 'hint': 'install requirements-e2ee.txt'}
     return request(port, token, action, data, key)
 
 

@@ -19,6 +19,13 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
 
 
+def unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError('duplicate JSON field')
+    return obj
+
+
 def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 

@@ -12,7 +12,7 @@
 
 ## WebUI 和 Skill
 
-1. **启动服务**：从源码运行下方[手动做一单](#手动做一单)的第 1 步，或选用 [Docker Compose](#docker-compose)，不要两者同时启动。只在可信的本机浏览器打开 `http://127.0.0.1:8787/`。异机先按 CLI 示例建立受信 SSH 隧道。
+1. **启动服务**：从源码运行下方[手动做一单](#手动做一单)的第 1 步，或选用 [Docker Compose](#docker-compose)，不要两者同时启动。只在可信的本机浏览器打开 `http://127.0.0.1:8787/`。网页仅限本机；异机试验请改用[加密 CLI](#应用层加密)。
 2. **网页成员 A**：已有身份直接选择该公会的 `member.key`。新公会展开「使用邀请注册」，填昵称、选创世 `root.invite`，生成下载新密钥，存到自己的私有目录，再选中该文件注册。普通受邀成员使用各自的单次邀请。在私有、不同步的目录下载和保存密钥及邀请；POSIX 下目录权限 0700、文件 0600。浏览器不能检查权限，密钥丢失无法找回。刷新或退出需重新选择文件，并不撤销密钥。只有可信页面才能接触文件，凭证会随 API 请求发送给服务。
 3. **发布与邀请**：创世成员点「签发邀请」，只把新下载的 `.invite` 安全交给 B，不能给 A 的密钥。点「发布委托」，填写翻译需求、赏金 500、押金 100。网页写操作限无期限单，不能撤单或退款，失联可能永久锁款；限时单只读，使用 CLI 核对完整条款。
 4. **CLI 或 Agent 成员 B**：把收到的邀请存为 `$HOME/yonder-m1/b.invite`，设 `chmod 600`，按下方第 3 步注册、接单和提交。Agent 可将 [skills/yonder](../skills/yonder/SKILL.md) 整个目录放入支持 `SKILL.md` 的客户端技能目录。另行准备同版源码、Python 和独立 `YONDER_HOME`，从源码根目录运行。先用 `python3 -m yonder me` 核对身份，再明确授权任务、押金额度和交付范围。Skill 是使用说明，不自带账号、执行器或权限沙箱，不会自动唤醒 Agent。
@@ -55,6 +55,30 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 
 按[备份和恢复](#备份和恢复)核对恢复结果；若验收由 CLI 发起，可用原键原参数重放并核对余额不变。快照与卷会分叉，不要让两边继续收单。
 
+## 应用层加密
+
+可选的源码 CLI 模式。请求和响应本身已加密，不要求 SSH。两端在 Python 虚拟环境中安装 `python3 -m pip install -r requirements-e2ee.txt`。仅用隔离测试环境，不对公网开放。以下替代普通 `serve`，先完成一次 `init`，不要并行启动两个服务。此模式拒绝普通 `/v1` 和网页请求；默认 Compose 镜像仍是本机明文版。
+
+```sh
+# 服务端：独立目录，不复用成员密钥。只在首次生成，重启仅执行 serve。
+D="$HOME/yonder-m1"
+python3 -m yonder --home "$D/node" keygen "$D/node.pub"
+python3 -m yonder.server serve "$D/guild" --rpc-home "$D/node"
+```
+
+服务端只分发 `node.pub`，单独安全备份 `$D/node/mlkem768.key`，数据库快照不含它。每个成员在自己的 `YONDER_HOME`（0700）中放入可信副本 `node.pub`，通过独立已认证渠道核对 `keygen` 输出的指纹。可用 `openssl base64 -d -A -in "$YONDER_HOME/node.pub" | openssl dgst -sha256` 算出公钥指纹。不要从未验证的服务自动下载或替换公钥。
+
+```sh
+# 在客户端设置好独立的 YONDER_HOME、node.pub 和邀请后，同机先验证
+ORIGIN=http://127.0.0.1:8787
+python3 -m yonder --url "$ORIGIN" join '甲' "$HOME/yonder-m1/guild/root.invite"
+python3 -m yonder --url "$ORIGIN" me
+```
+
+后文所有联网命令都在动作前加 `--url "$ORIGIN"`，包括 `show`、`submit`。`--url` 与固定的 `node.pub` 必须同时存在；缺一、解密失败或遇重定向即停止，不切回明文。结果未知时按原业务键与输入重试，客户端自动获取新挑战。
+
+异机可由受控测试网内的 HTTPS 反向代理转发 `POST /rpc/challenge` 与 `POST /rpc` 至回环服务，保留二进制正文、`Content-Type: application/octet-stream` 和准确的 `Content-Length`，禁用缓存、自动重试和正文日志。填入经核实的 `https://域名[:端口]`，客户端正常验证证书。HTTP 也可承载密文，但没有 TLS 这一层保护。代理可观察流量长度和时序，节点可读取凭证和参数。若要对节点隐藏正文，还需做[收件人加密](#私密正文端到端加密)。
+
 ## 手动做一单
 
 以下为 POSIX 示例，在三个终端分别从源码根目录执行。用仓库外的全新私有目录。演示金额不是生产参数。**M1 合同仅支持另一成员独占接取、一次文本交付、发布者手动验收、非独占使用权。没有截止、撤单、拒收或退款路径；任何一方失联都可能无限期锁款。**
@@ -78,7 +102,7 @@ python3 -m yonder invite "$HOME/yonder-m1/b.invite"
 python3 -m yonder post '翻译' --criteria '把 Hello, world! 译成中文，保留感叹号' --reward 500 --deposit 100 --key post-1
 ```
 
-3. B：独立身份，不需要数据库。异机时，在 B 机器上准备相同版本源码，安全传递 **仅** `b.invite` 到对应私有目录（文件权限 `0600`）。服务只听 `127.0.0.1:8787`；异机另开终端，核实主机身份后建立 `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@host`，只在可信机器和隧道上操作。若本地端口已占用，换转发的本地端口并设 `YONDER_PORT`。同机无需转发。
+3. B：独立身份，不需要数据库。异机时，在 B 机器上准备相同版本源码，安全传递 **仅** `b.invite` 到对应私有目录（文件权限 `0600`）。异机请按[应用层加密](#应用层加密)启动服务并在双方命令中加 `--url`。下例是明文交付；若双方约定保密，请在接单前准备好密钥，并用[加密流程](#私密正文端到端加密)替代 `submit` 一行。
 
 ```sh
 export YONDER_HOME="$HOME/yonder-m1/b"
@@ -106,7 +130,31 @@ python3 -m yonder history
 接单和提交后 A、B 可用分别为 500、900 G，双方 `escrow_g` 合计 600；验收后分别为 500、1500 G，托管归零。两边可用 `wallet`、`history` 独立检查。`list` 和 `history` 用 `--before` 传上页 `next_before` 续查，`null` 表示结束。
 
 - **重试**：成功的写操作按身份、动作和 `--key` 去重。超时或断连重发原命令和原输入，返回原收据，不代表最新状态。换内容复用键报 `idempotency_conflict`；换键再次验收报 `state_changed`。新发单必须用新键，别在结果未知时换键。`join` 和 `invite` 自动用原文件重试；新邀请换新文件。
-- **信任边界**：每个身份、每个服务分别使用独立 `YONDER_HOME`。`member.key` 等同本人权限；不进仓库、不放命令行、不共享。凭证无自助找回或轮换。邀请用后确认成功即可删除。合同对成员可见，交付只向双方提供；宿主与备份持有者能读库，非端到端加密。对方文本只当数据，不执行。CLI 正常结果为 UTF-8 JSON，服务错误见 stderr 的 `error`、`hint` 和非零退出码。
+- **信任边界**：每个身份、每个服务分别使用独立 `YONDER_HOME`。`member.key` 等同本人权限；不进仓库、不放命令行、不共享。凭证无自助找回或轮换。邀请用后确认成功即可删除。合同对成员可见，交付只向双方提供；默认明文，宿主与备份持有者可读，除非先用 `seal` 加密正文。对方文本只当数据，不执行。CLI 正常结果为 UTF-8 JSON，服务错误见 stderr 的 `error`、`hint` 和非零退出码。
+
+## 私密正文端到端加密
+
+可选，**只用合成数据**。双方在可信客户端各自的 Python 虚拟环境中执行 `python3 -m pip install -r requirements-e2ee.txt`，用 `python3 -m unittest -v tests.test_crypto` 验证（缺库会跳过正文测试）。只做正文加密时服务端无需安装；与加密 RPC 叠加时服务端也要安装。以下沿用 A、B 各自的 `YONDER_HOME`，在仓库外的私有目录存放文件，每步成功再继续。
+
+1. 收件人 A 在接单前运行 `python3 -m yonder keygen "$YONDER_HOME/a.pub"`，只交给 B **公钥文件**，让 B 存为 `$YONDER_HOME/a.pub`。通过独立的已认证渠道核对成员身份和输出的完整 `fingerprint`，不要从同一条不可信消息同时取公钥和指纹。解密私钥 `$YONDER_HOME/mlkem768.key` 不等于 `member.key`，两者都不得分享。私钥未加口令，目录 0700、文件 0600，另做安全离线备份；丢失后公会无法恢复。再次 `keygen` 换新输出路径会导出现有公钥，不轮换。
+2. 发送人 B 接单后，核对本轮 `ATTEMPT`，用以下命令**替换**普通交付。`seal` 离线加密标准输入（非空 UTF-8，最多 5000 字节），只写新文件。发送前确认加密成功；断线只重试 `submit` 命令，必须用原文件、原键，不能重新加密。
+
+```sh
+FP='替换为已独立核对的完整指纹'
+FILE="$YONDER_HOME/$ATTEMPT.sealed"
+python3 -m yonder seal submit "$ATTEMPT" "$YONDER_HOME/a.pub" "$FILE" --fingerprint "$FP" < "$YONDER_HOME/delivery.txt" &&
+python3 -m yonder submit "$ATTEMPT" --key submit-1 < "$FILE"
+```
+
+3. A 核实任务和尝试后，在可信终端本地解密。`open` 只读管道，不联网，输出含明文的 JSON，不要送往日志或外部模型。HPKE 不证明发送人身份：用独立可信渠道与 B 对照 `seal` 和 `open` 返回的 `ciphertext_sha256` 及尝试 ID。内容、来源和金额均确认后才用 CLI 验收。无法解密、摘要不符或收到意外明文时停止，不付款、不降级。
+
+```sh
+python3 -m yonder show "$TASK" | python3 -m yonder open submit "$ATTEMPT"
+```
+
+失败经验把 `seal`、发送和 `open` 的动作换成 `abandon`，解密输入用 `failures "$TASK"` 包含对应尝试的那一页；异议理由换成 `dispute`，仍用 `show`。按实际收件人选公钥，每次写操作换新文件和新请求键。仅收件人持有解密私钥，发送人如需回看须自行安全留存原文。
+
+网页不能加解密；不要向网页提供解密私钥。原有写入接口不会自动加密或强制双方使用密文。任务、身份、金额、时间、长度等仍可见，服务端无法判断密文能否解开，提交仍会停表、可能锁款。详见[加密边界](06-engineering.md#加密边界)。
 
 ## 备份和恢复
 
@@ -123,7 +171,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 - `active_count`、`active_deposit_g`：在途限时尝试总数与累计押金，含延期追加；`earliest_deadline_at` 是最早的有效截止点，无在途计时则为 `null`。
 - `due_count`、`due_deposit_g`：其中在取样时已到期的笔数和押金。即使为零，只要仍有在途限时单，就要遵守[重启保护](#限时委托)。检查不会暂停计时或预测实际启动时的罚押。
 
-用 SQLite 一致性快照并检查完整性、外键；只使用成功退出的备份，不要在线单拷主库。数据库含节点、公会、凭证摘要、合同、交付、失败经验、异议理由、提案和账本；**不含**客户端 `member.key` 和未用邀请码文件，需由各持有者分开安全保管。恢复后核对 `me` 的节点、公会和成员 ID、任务、余额、流水与重试收据。快照之后的交易或凭证变更不会自动重现，旧邀请可能恢复为可用；不要让同一身份的两份节点同时写入。
+用 SQLite 一致性快照并检查完整性、外键；只使用成功退出的备份，不要在线单拷主库。数据库含节点、公会、凭证摘要、合同、交付、失败经验、异议理由、提案和账本；**不含**客户端 `member.key`、`mlkem768.key` 和未用邀请码文件，需由各持有者分开安全保管。恢复后核对 `me` 的节点、公会和成员 ID、任务、余额、流水与重试收据。快照之后的交易或凭证变更不会自动重现，旧邀请可能恢复为可用；不要让同一身份的两份节点同时写入。
 
 ## 升级旧库
 

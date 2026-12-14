@@ -1,0 +1,85 @@
+"""One-use encrypted RPC frames. No HTTP, credential storage or business logic."""
+
+from collections import OrderedDict
+import json
+import os
+from threading import Lock
+import time
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from .common import MAX_BODY, encode, unique_fields
+from .sealed import suite
+
+REQUEST = b'yonder:rpc:v1:request:'
+RESPONSE = b'yonder:rpc:v1:response:'
+MAX_FRAME = MAX_BODY + 2048
+MAX_REPLY = 2**21
+
+
+def pack(public, challenge, token, action, data, key):
+    if len(challenge) != 32:
+        raise ValueError('invalid challenge')
+    reply_key = AESGCM.generate_key(bit_length=256)
+    message = reply_key + encode([token, action, data, key])
+    frame = challenge + suite().encrypt(message, public, REQUEST + challenge)
+    if len(frame) > MAX_FRAME:
+        raise ValueError('request too large')
+    return frame, reply_key
+
+
+def reply(reply_key, challenge, status, result):
+    nonce = os.urandom(12)
+    return nonce + AESGCM(reply_key).encrypt(nonce, encode([status, result]), RESPONSE + challenge)
+
+
+def unpack(reply_key, challenge, frame):
+    if not 28 <= len(frame) <= MAX_REPLY:
+        raise ValueError('invalid reply size')
+    try:
+        payload = AESGCM(reply_key).decrypt(frame[:12], frame[12:], RESPONSE + challenge)
+    except InvalidTag:
+        raise ValueError('invalid reply') from None
+    status, result = json.loads(payload)
+    if type(status) is not int or not isinstance(result, dict):
+        raise ValueError('invalid reply format')
+    return status, result
+
+
+class Receiver:
+    """Single-process challenge pool: no synchronized client clock or persistent nonce state."""
+
+    def __init__(self, private):
+        self.private = private
+        self.lock = Lock()
+        self.pending = OrderedDict()
+
+    def challenge(self):
+        value = os.urandom(32)
+        with self.lock:
+            if len(self.pending) >= 4096:
+                self.pending.popitem(last=False)
+            self.pending[value] = time.monotonic() + 60
+        return value
+
+    def receive(self, frame):
+        if not 32 < len(frame) <= MAX_FRAME:
+            raise ValueError('invalid frame size')
+        challenge = frame[:32]
+        with self.lock:
+            if self.pending.pop(challenge, 0) <= time.monotonic():
+                raise ValueError('unknown or expired challenge')
+        try:
+            message = suite().decrypt(frame[32:], self.private, REQUEST + challenge)
+        except InvalidTag:
+            raise ValueError('invalid request') from None
+        fields = json.loads(message[32:].decode(), object_pairs_hook=unique_fields)
+        if not isinstance(fields, list) or len(fields) != 4:
+            raise ValueError('invalid field count')
+        token, action, data, key = fields
+        if not all(isinstance(s, str) for s in (token, action, key)) or not isinstance(data, dict):
+            raise ValueError('invalid request format')
+        if len(encode(data)) > MAX_BODY:
+            raise ValueError('request too large')
+        return message[:32], challenge, token, action, data, key
