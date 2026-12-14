@@ -348,6 +348,7 @@ def writer_session(directory, mode):
         if mode == 'reuse':
             if shared is None:  # first scan opens the connection on the dedicated thread
                 shared = stack.enter_context(connect(directory))
+                stats['autocheckpoint_pages'] = shared.execute('PRAGMA wal_autocheckpoint').fetchone()[0]
                 stats['opens'] += 1
             manager = nullcontext(shared)
         else:
@@ -388,7 +389,10 @@ def writer_session(directory, mode):
         try:
             stats['wal_end_bytes'] = wal_bytes()
         finally:
+            start = time.monotonic()
             stack.close()
+            if shared is not None:
+                stats['shutdown_close_ms'] = round((time.monotonic() - start) * 1000, 3)
         stats['wal_closed_bytes'] = wal_bytes()
 
     executor = nullcontext() if mode == 'fresh' else ThreadPoolExecutor(max_workers=1)
@@ -824,7 +828,7 @@ def audit(directory, publisher, worker, tasks, receipts, history, active, pendin
                                    AND f.source='deposit:' || a.id AND f.destination='reward:' || t.id''')
         if sorted(r[0] for r in reopened) != sorted(tasks):
             raise RuntimeError('expected one timeout and forfeit per timed attempt')
-        # All other tasks have been taken. Match each untaken task to its HTTP receipt and funding.
+        # All other tasks have been taken. Match each untaken task to its receipt and funding.
         posts = db.execute('''SELECT e.request_key,t.id,e.id FROM tasks t
                               JOIN events e ON e.object_id=t.id AND e.action='post' AND e.actor=t.publisher
                               JOIN transfers f ON f.event_id=e.id AND f.kind='fund' AND f.reference=t.id
@@ -849,9 +853,9 @@ def audit(directory, publisher, worker, tasks, receipts, history, active, pendin
             check(token, GRANT - deposit, deposit)
         paid = locked = 0
         funded = POST['reward_g'] * peer_tasks
-    funded += POST['reward_g'] * TIMERS
-    check(load_pair[0], GRANT - paid - funded, funded + TIMERS)
-    check(load_pair[1], GRANT + paid - TIMERS - locked, locked)
+    funded += POST['reward_g'] * len(tasks)
+    check(load_pair[0], GRANT - paid - funded, funded + len(tasks))
+    check(load_pair[1], GRANT + paid - len(tasks) - locked, locked)
 
 
 def main():

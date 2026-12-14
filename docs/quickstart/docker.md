@@ -111,6 +111,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 - `visitors` 按大厅访客分组：`peers` 合并 6 位新接单者，`lobby-all` 另列 `publisher` 和 `worker`。各组分别报告 `first_page_ms`、`entrance_ms` 和按动作命名的等待及事务耗时（如 `lobby_wait_ms`、`lobby_tx_ms`）。`reviews_ms` 和 `wallet_ms` 在实际业务请求内计时，分别是待验收与异议统计和完整钱包查询，已包含在相应的事务耗时中，不是独立的 HTTP 请求耗时。
 - `write_connection`：`mode` 为本轮写连接模式。`requests` 计发单、重放和扫描（含一次启动扫描），`opens` 是为这些请求实际新建的连接数。`reuse` 应为 1，其余应等于 `requests`。
 - `write_connection` 内的 `wal_start_bytes`、`wal_end_bytes`、`wal_closed_bytes` 分别是启动扫描前、请求结束后和写线程清理连接后的 WAL 文件长度（不存在计 0）。`wal_peak_bytes` 是开始时及每笔写请求和扫描释放连接前采到的最大长度。文件可被反复利用，长度不是累计写入量，也不是尚未写回主库的数据量。
+- `write_connection` 仅在 `reuse` 组另列 `autocheckpoint_pages`（写连接实际使用的 SQLite 自动检查点阈值，不是文件大小上限）和 `shutdown_close_ms`（写线程最终关闭复用连接的耗时，不含等在途请求、线程退出等时间）。
 - `post_tx_ms`、`replay_tx_ms`、`scan_tx_ms`：分别计首次发单、同键重放、周期扫描在工作线程内的耗时，含取得及释放连接和事务处理，不含协程等锁和线程池排队。不是纯 SQL 耗时。
 - `writer` 是并发发单角色，`new_posts` 是不同幂等键的数量。`post_balance_ms` 是首次发单事务内核对可用余额的耗时；脚本按持锁执行顺序区分首次和重放，检查每个新键只核一次余额、重放不再核余额，结束后将每个键的收据与委托和出资流水逐一核对。
 - `post_hold_ms`、`replay_hold_ms` 是首次发单和同键重放从取得到释放协程写锁的耗时，含线程派发、上述事务和协程恢复，不含等锁或发送响应。不是 SQLite 内部锁的持有时间。
@@ -123,3 +124,29 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 - `queue` 内的 `post_hold_ms`、`replay_hold_ms` 是 `order` 中两类请求分别持锁的总时间，其中工作线程执行的部分分别为 `post_tx_ms`、`replay_tx_ms`。`handoff_ms` 是等锁期间无人持锁的间隙合计，包括最后一次释放到扫描拿锁，含锁操作和协程调度开销。核对时 `wait_ms ≈ in_flight_ms + post_hold_ms + replay_hold_ms + handoff_ms`，不要再加两项事务耗时。
 - `queue` 也按上述 `connect`、`process`、`commit`、`close` 拆分两类事务耗时。同名字段在这里直接给出本批 `order` 内的毫秒合计，没有该类请求时为 0。不要用顶层整轮统计替代本批数值。
 - `peak_rss_kib`：整个进程（含造数、客户端、服务端和核账）的峰值常驻内存，不是容器内存总量。
+
+## 固定写入量与 WAL 复用
+
+要看长读事务是否妨碍复用 WAL，使用[独立演练](../../tests/wal.py)。仍用上述资源限制，只读挂载仓库的 `tests/`，不挂载公会目录。两次运行分别新建临时公会：
+
+```sh
+(
+  set -e
+  image=$(docker build -q .)
+  drill() {
+    docker run --rm --network none --cpus 1 --memory 512m --memory-swap 512m \
+      -v "$PWD/tests:/app/tests:ro" --entrypoint python "$image" \
+      -m tests.wal --history 1000 --posts 256 "$@"
+  }
+  drill
+  drill --pin-reader
+)
+```
+
+`--history` 是已完成单数（0–10000，默认 0），另有 21 单执行中。脚本直接调用 `GuildServer`，用启动扫描打开专用写线程的复用连接，不跑 HTTP、周期扫描或限时单。每轮有 `first` 和 `second` 两段，每段各发 `--posts` 单（2–1000，默认 256）。每次发单同时让接单者翻一页 `attempts`，两者都返回后原键重放发单。翻页均为独立读事务，翻完从头继续。核对每页记录、收据和提交次数，关停后重开数据库核对完整性、出资和钱包。
+
+两组在第一段前都另开只读连接，查询最大委托序号。普通组立即结束该读事务；`--pin-reader` 保留快照到第一段结束，检查此时仍看不到新单。两组都在进入第二段前核对最新序号并关闭这条读连接。不中断写连接，不手动触发检查点。
+
+- `first`、`second` 各自报告 `commit_ms`（新单显式提交耗时，含该段首笔 `first` 和 p99）、段末 `wal_end_bytes` 和 `restart_posts`。后者列出本段第几笔新单观察到 WAL 从头复用，从 1 开始编号，跨段连续比较。
+- 每次重放后、下一笔写入前读取 [WAL 文件头](https://www.sqlite.org/fileformat2.html#walformat)的检查点序号。序号变化表示开始新一轮写入，不代表该笔提交触发了检查点。空列表只表示没看到从头复用；笔数太少时可增加 `--posts`。复用不一定缩短文件。
+- `write_connection` 与混合负载的 `reuse` 组相同。`requests` 应为 `4 × posts + 1`，含启动扫描，不含翻页。用 `wal_peak_bytes` 和 `wal_closed_bytes` 比较写入期间采样峰值与关闭后的文件长度。
