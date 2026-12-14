@@ -143,6 +143,7 @@ python3 -m yonder history
 - 执行中 `working`，提交后待验收 `submitted`，异议中 `disputed`。到期未提交、系统尚未结算时显示 `pending_timeout`，不能再提交；查询不触发罚押。
 - 已结案分为手动验收 `accepted`、双方和解 `settled`、主动放弃 `abandoned` 和超时 `timed_out`。`reward_g` 是接单时的赏金，`worker_reward_g` 才是已收到的赏金。`total_deposit_g` 含延期追加，结案后等于退押 `deposit_returned_g` 加罚押 `forfeit_g`。用 `closing_event_id` 对照 `history` 的 `event_id`。
 - 一次接单对应一个 `attempt_id`。重接另算，延期和放弃优先权不增加次数。网页「查看当前委托」与 `show` 打开的是任务最新版本，可能已换人，操作前核对版本和尝试 ID。履约记录不含交付、异议或失败经验正文。
+- 子单的 `parent_attempt_id` 是发子单时绑定的父尝试，非子单为 `null`。网页可在履约记录的「核对时间与编号」或发单结案记录的「核对编号与流水」查看。父单重接后仍用原 ID [核对分包付款](recovery.md#分包付款与父单重开核账)。
 
 ## 断线重试与凭证保管
 

@@ -299,6 +299,7 @@ function outcome(row) {
   }
   const details = document.createElement('details');
   details.append(text('summary', '核对编号与流水'), text('div', `委托 ${row.task_id}`));
+  if (row.parent_attempt_id) details.append(text('div', `父尝试 ${row.parent_attempt_id}（独立结算）`));
   if (row.worker) details.append(text('div', `接单者 ${row.worker} · 尝试 ${row.attempt_id}`));
   details.append(text('div', `出资事件 ${row.funding_event_id}`), text('div', `结案事件 ${row.closing_event_id}`));
   node.append(details, currentTaskButton(row));
@@ -317,6 +318,7 @@ function attempt(row) {
   }
   const details = document.createElement('details');
   details.append(text('summary', '核对时间与编号'), text('div', `委托 ${row.task_id} · 尝试 ${row.attempt_id}`));
+  if (row.parent_attempt_id) details.append(text('div', `父尝试 ${row.parent_attempt_id}（独立结算）`));
   if (row.submitted_at) details.append(text('div', `提交 ${when(row.submitted_at)}`));
   if (row.closed_at) details.append(text('div', `结案 ${when(row.closed_at)} · 事件 ${row.closing_event_id}`));
   node.append(details, currentTaskButton(row));

@@ -42,7 +42,7 @@ CLASSIFIED = ''', mine AS (
 
 # Payment references the task, not the attempt. Match the closing event too:
 # an earlier worker (even the same member) never earned a later round's pay.
-DETAILS = '''SELECT m.*,c.title,c.reward_g,
+DETAILS = '''SELECT m.*,c.title,c.reward_g,c.parent_attempt_id,
                     (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || m.attempt_id) total_deposit_g,
                     coalesce(p.amount_g,0) worker_reward_g,coalesce(b.amount_g,0) deposit_returned_g,
                     coalesce(x.amount_g,0) forfeit_g
@@ -58,6 +58,7 @@ INSPECT = '''WITH taken AS (
     SELECT id attempt_id,task_id,version,deadline_at FROM effective_attempts WHERE id=?
 ) ''' + CLASSIFIED + f'''
     SELECT a.state,a.version,a.deadline_at,a.total_deposit_g,a.deposit_returned_g,a.forfeit_g,
+           a.parent_attempt_id,a.worker_reward_g,
            c.version reopened_version,c.reward_g reopened_reward_g
     FROM ({DETAILS}) a LEFT JOIN contracts c ON c.task_id=a.task_id AND c.version=a.version+1
         AND a.state IN ('abandoned','timed_out')'''

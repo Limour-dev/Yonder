@@ -275,14 +275,16 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await check(`!q('items').textContent.includes('yonder:hpke:')`);
   await click('#items button');
   await check(`q('body').textContent.includes('CLI') && q('accept').hidden`);
-  cli([...post, ...priority, '--duration-seconds', '60', '--allow-subcontract', '--key', 'post3']);
+  const parentTerms = ['--duration-seconds', '600', '--allow-subcontract'];
+  const parent = cli([...post, ...priority, ...parentTerms, '--key', 'post3']);
   await click('#board');
   await click('.card');
   await check(`q('take').hidden && q('decline').hidden && q('terms').textContent.includes('CLI')`);
   await check(`q('terms').textContent.includes('自筹分包')`);
   // Use the downloaded test identity for A's CLI-only timed contract.
   const terms = ['--duration-seconds', '600', '--allow-dispute'];
-  const disputed = cli([...post, ...terms, '--key', 'case'], '', 'Downloads');
+  const claim = cli(['take', parent.task_id, '--version', '1', ...parentTerms, '--key', 'parent'], '', 'Downloads');
+  const disputed = cli([...post, ...terms, '--parent-attempt-id', claim.attempt_id, '--key', 'case'], '', 'Downloads');
   await click('#postings');
   await check(`q('items').textContent.includes('可用 CLI 撤单')`);
   await click('#items button');
@@ -303,6 +305,7 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await check(`q('listSummary').textContent.includes('双方和解 1') && !q('items').textContent.includes('private')`);
   await check(`q('items').firstElementChild.textContent.includes('本人实付 175 G · 出资 200 G · 退款 25 G')`);
   await check(`q('items').firstElementChild.textContent.includes('结案事件 ${settled.event_id}')`);
+  await check(`q('items').firstElementChild.textContent.includes('父尝试 ${claim.attempt_id}（独立结算）')`);
   await click('#names');
   await check(`q('leaseInfo').textContent.includes('测试甲') && q('renewName').hidden`);
   await click('#releaseName');

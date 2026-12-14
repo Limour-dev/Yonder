@@ -108,6 +108,28 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 
 **前两份都不能用来恢复这次放弃。** 第二份虽未到期，恢复后若到第 120 秒仍未停表，会把 400 G 全转入赏金。与留存收据不符时保持隔离，另找更新的成功备份，不要补发请求或启动扫描。
 
+### 启动前只读核对分包
+
+从父单和子单的 `take` 收据分别取 `PARENT`、`WORK`（都是 `attempt_id`），从子单 `accept` 收据取 `PAY_ID`。`FAILURE_ID` 用父单 `abandon` 收据的事件 ID；若是系统超时，用事先留存的父尝试 `closing_event_id`。没有留存该 ID 时省略最后一个 `--event-id`。
+
+```sh
+python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
+  --attempt-id PARENT --attempt-id WORK --event-id PAY_ID --event-id FAILURE_ID
+```
+
+1. 在 `attempt_states` 中，先看 `WORK` 的 `parent_attempt_id` 是否为 `PARENT`，再核对 `accepted`、实收赏金 `worker_reward_g` 和退押 `deposit_returned_g`。**实收为零不能单独证明漏付**：尚未验收和全额退款的和解都可能为零。
+2. 再看 `PARENT` 的退押、罚押和重开版本。即使子单已经付款，父单仍可能显示 `pending_timeout`。若原库已经放弃，此时恢复计时会按超时处理，可能多罚押金。不要启动这份快照。
+
+例如 A 出 500 G，B 押 100 G 接 60 秒的父单，再自筹 200 G 请 C 做子单，C 押 50 G。B 验收子单后在第 30 秒放弃父单。第 60 秒检查三份备份：
+
+| 快照包含的最后一步 | 子单状态 · 实收 / 退押 | 父单状态 · 退押 / 罚押 | 父单重开赏金 |
+| --- | --- | --- | --- |
+| C 提交 | `submitted` · 0 / 0 G | `pending_timeout` · 0 / 0 G | 无 |
+| B 验收子单 | `accepted` · 200 / 50 G | `pending_timeout` · 0 / 0 G | 无 |
+| B 放弃父单 | `accepted` · 200 / 50 G | `abandoned` · 50 / 50 G | 550 G |
+
+如果 B 没有放弃，原库到期已结算，最后一行父单应为 `timed_out`，不退押，罚 100 G，以 600 G 重开。**两种重开都不扣减子单报酬。**
+
 ## 从快照启动并核账
 
 检查通过后，只在隔离环境启动一份服务，不要让同一身份的两份节点同时写入。
@@ -170,6 +192,16 @@ python3 -m yonder history --event-id RESULT_ID   # resolution_event_id：退款�
 接单者用 `attempts` 核对该轮 `attempt_id` 和 `closing_event_id`。按每次延期的事件 ID [查本人流水](cli.md#按事件查本人流水)，`lock` 的 `reference` 为尝试 ID、冒号和延期前的截止点。再按放弃事件 ID 查 `return` 和 `forfeit`，两者合计应等于本轮累计押金；金额为零的流水不写入。发布者只看到转入赏金的 `forfeit`，不是可用余额增加。
 
 在[第 90 秒检查快照的例子](#启动前只读核对限时尝试)中，原赏金 500 G，第 1 版放弃后应重开为第 2 版、651 G。尚无人重接时发布者可用 `postings` 核对。若已重接，按旧尝试查原结算，不要用新尝试的押金核账。用 `python3 -m tests tests.test_backup.AttemptRecovery` 在临时公会复现。
+
+### 分包付款与父单重开核账
+
+沿用[分包例子](#启动前只读核对分包)，只在已确认的快照上核对：
+
+- B 查 `outcomes`，C 查 `attempts`。两份记录的 `parent_attempt_id` 应指向 B 原来接的那一轮。按子单的 `closing_event_id` 查 `history --event-id`，B 和 C 都见 `pay` 200 G，只有 C 见 `return` 50 G。A 不参与子单结算。
+- B 查父单原尝试的 `closing_event_id`。A、B 都见 `forfeit`，若有退押则只有 B 见 `return`。C 不参与这次结算。
+- 重接后用 `list --parent-attempt-id PARENT` 查询原来的子单，换成新尝试 ID 不应再列出它。若 B 重接并通过验收，新一轮才有父单实收赏金；旧尝试的 `worker_reward_g` 仍为零。
+
+运行 `python3 -m tests tests.test_backup.SubcontractRecovery` 在临时公会复现两种重开及重接后的核账。
 
 ## 开发期数据目录
 

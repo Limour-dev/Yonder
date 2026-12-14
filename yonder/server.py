@@ -232,7 +232,7 @@ def main():
     inspect.add_argument('--bid-id', action='append', default=[], metavar='ID',
                          help='check the state of a nickname bid by its bid-name event ID (repeatable)')
     inspect.add_argument('--attempt-id', action='append', default=[], metavar='ID',
-                         help='check an attempt, its deadline, deposit and reopening (repeatable)')
+                         help='check an attempt, parent link, deadline, deposit, payout and reopening (repeatable)')
     serve = commands.add_parser('serve', help='serve an existing test guild')
     serve.add_argument('directory', type=Path)
     serve.add_argument('--port', type=int, default=PORT)
