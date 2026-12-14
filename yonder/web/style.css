@@ -46,7 +46,8 @@ input::file-selector-button { border: 0; border-radius: 6px; padding: 7px 10px; 
 nav { margin: 20px 0 28px; padding-bottom: 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .tab { background: none; color: #516864; }
 .active { color: var(--teal); background: #dfece4; }
-#ledger { margin-right: auto; }
+#invite, #invite[hidden] + #create { margin-left: auto; }
+.entry button { justify-self: start; }
 .row { justify-content: space-between; margin-bottom: 14px; }
 .stack { display: grid; gap: 12px; margin: 16px 0; }
 .card, .entry { display: grid; text-align: start; padding: 20px; gap: 16px; align-items: center; }

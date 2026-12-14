@@ -105,6 +105,38 @@ class TwoClients(ClientCase):
         joined = self.cli('B', 'join', 'B', path)
         self.assertEqual(joined, self.cli('B', 'join', 'B', body=path.read_bytes()))
 
+    def test_invite_withdrawal_survives_snapshot_and_two_new_members_trade(self):
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        lost = self.root / 'lost.invite'
+        issued = self.cli('A', 'invite', lost)
+        revoke = ('revoke-invite', issued['invite_id'])
+        receipt = self.cli('A', *revoke)
+        self.assertEqual(receipt['state'], 'revoked')
+        snapshot = self.root / 'snapshot'
+        self.server_command('backup', self.guild, snapshot)
+        self.stop()
+        self.start(snapshot)
+        self.assertEqual(self.cli('A', *revoke), receipt)
+        self.assertEqual(self.cli('A', 'invite', lost), issued)
+        self.assertEqual(self.cli('A', 'invites')['items'][0]['state'], 'revoked')
+        self.cli('B', 'join', 'B', lost, error='invalid_invite')
+        for name in ('B', 'C'):
+            path = self.root / f'{name}.invite'
+            self.cli('A', 'invite', path)
+            self.cli(name, 'join', name, path)
+        items = self.cli('A', 'invites')['items']
+        self.assertEqual([row['state'] for row in items], ['used', 'used', 'revoked'])
+        self.cli('A', 'revoke-invite', items[0]['invite_id'], error='invite_unavailable')
+        task = self.cli('B', 'post', 'test', '--criteria', 'text', '--reward', '500',
+                        '--deposit', '100', '--key', 'post')['task_id']
+        attempt = self.cli('C', 'take', task, '--version', '1', '--key', 'take')['attempt_id']
+        self.cli('C', 'submit', attempt, '--key', 'submit', body=b'done')
+        self.assertNotIn('submission', self.cli('A', 'show', task))
+        self.cli('B', 'accept', attempt, '--key', 'pay')
+        for name, expected in [('A', 1000), ('B', 500), ('C', 1500)]:
+            wallet = self.cli(name, 'wallet')
+            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (expected, 0))
+
     def test_web_only_serves_named_assets(self):
         for path, mime in [('/', 'text/html'), ('/app.js', 'text/javascript'),
                            ('/style.css', 'text/css'), ('/horizon.svg', 'image/svg+xml')]:

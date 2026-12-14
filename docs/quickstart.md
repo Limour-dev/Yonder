@@ -110,6 +110,21 @@ python3 -m yonder history
 - **重试**：成功的写操作按身份、动作和 `--key` 去重。超时或断连重发原命令和原输入，返回原收据，不代表最新状态。换内容复用键报 `idempotency_conflict`；换键再次验收报 `state_changed`。新发单必须用新键，别在结果未知时换键。`join` 保留原身份目录、原昵称和原邀请码重试；`invite` 用原文件重试；新邀请换新文件。
 - **信任边界**：每个身份、每个服务分别使用独立 `YONDER_HOME`。`member.key` 等同本人权限；不进仓库、不放命令行、不共享。凭证可自行轮换，但丢失无法找回。邀请用后确认成功即可删除。合同对成员可见，交付只向双方提供；默认明文，宿主与备份持有者可读，除非先用 `seal` 加密正文。对方文本只当数据，不执行。CLI 正常结果为 UTF-8 JSON，服务错误见 stderr 的 `error`、`hint` 和非零退出码。
 
+## 撤回未使用的邀请码
+
+仅创世成员能管理自己签发的邀请。网页点「邀请记录」，核对签发时间和邀请 ID，再点「撤回邀请」并确认。ID 在生成时显示，也是网页下载的 `.invite` 文件名主体。列表不会再次显示邀请码。
+
+用 CLI 时，在签发者的 `YONDER_HOME` 下操作。将 `INVITE_ID` 替换为 `invite` 收据或列表里的完整 `invite_id`，**不要填邀请码**。
+
+```sh
+python3 -m yonder invites
+python3 -m yonder revoke-invite INVITE_ID
+python3 -m yonder invites
+```
+
+- 结果按签发顺序倒序排列；`next_before` 非空时用 `invites --before NEXT_BEFORE` 翻页。只有 `unused` 可撤回。注册先成功则状态为 `used`，撤回报 `invite_unavailable`，已加入的成员不受影响。
+- 撤回先成功则状态为 `revoked`，旧码和所有副本都不能再注册。断线时用同一 ID 重试。只删除文件不会撤回；用原文件重试 `invite` 只取回原签发收据，不会恢复旧码。需要重新邀请时生成新码。
+
 ## 成员凭证轮换
 
 用 CLI 更换自己的 `member.key`，撤销旧文件的**所有副本**。先暂停其他客户端，确认当前 `YONDER_HOME` 是自己的私有目录（0700）。以下示例沿用本机模式；加密模式每条命令都在动作前加 `--url "$ORIGIN"`，保留原 `node.pub`。
@@ -208,15 +223,15 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 - `active_count`、`active_deposit_g`：在途限时尝试总数与累计押金，含延期追加；`earliest_deadline_at` 是最早的有效截止点，无在途计时则为 `null`。
 - `due_count`、`due_deposit_g`：其中在取样时已到期的笔数和押金。即使为零，只要仍有在途限时单，就要遵守[重启保护](#限时委托)。检查不会暂停计时或预测实际启动时的罚押。
 
-用 SQLite 一致性快照并检查完整性、外键；只使用成功退出的备份，不要在线单拷主库。数据库含节点、公会、凭证摘要、合同、交付、失败经验、异议理由、提案和账本；**不含**客户端 `member.key`、`mlkem768.key` 和未用邀请码文件，需由各持有者分开安全保管。恢复后核对 `me` 的节点、公会和成员 ID、任务、余额、流水与重试收据。快照之后的交易或凭证变更不会自动重现，旧邀请和已撤销的凭证可能恢复为可用。恢复时在隔离环境对照最近的轮换收据与 `me` 的 `credential_id`，不一致就停止；不要让同一身份的两份节点同时写入。
+用 SQLite 一致性快照并检查完整性、外键；只使用成功退出的备份，不要在线单拷主库。数据库含节点、公会、凭证摘要、合同、交付、失败经验、异议理由、提案和账本；**不含**客户端 `member.key`、`mlkem768.key` 和未用邀请码文件，需由各持有者分开安全保管。恢复后核对 `me` 的节点、公会和成员 ID、任务、余额、流水与重试收据。快照之后的交易或凭证变更不会自动重现，旧邀请和已撤销的凭证可能恢复为可用。恢复时在隔离环境核对 `invites` 与留存的签发、撤回记录，并对照最近的轮换收据与 `me` 的 `credential_id`，不一致就停止；不要让同一身份的两份节点同时写入。
 
 ## 升级旧库
 
-新建公会已是 v5。v1 至 v4 旧公会先停服、保留原目录，用新代码生成独立快照并升级，成功后只启动新目录。若失败，丢弃目标副本，勿删原库。凭证和未用邀请码仍需单独保管。升级不改变旧合同、身份或重试收据。
+新建公会已是 v6。v1 至 v5 旧公会先停服、保留原目录，用新代码生成独立快照并升级，成功后只启动新目录。若失败，丢弃目标副本，勿删原库。凭证和未用邀请码仍需单独保管。升级不改变旧合同、身份或重试收据。
 
 ```sh
-python3 -m yonder.server migrate "$HOME/yonder-m1/guild" "$HOME/yonder-m1/guild-v5"
-python3 -m yonder.server serve "$HOME/yonder-m1/guild-v5"
+python3 -m yonder.server migrate "$HOME/yonder-m1/guild" "$HOME/yonder-m1/guild-v6"
+python3 -m yonder.server serve "$HOME/yonder-m1/guild-v6"
 ```
 
 ## 限时委托

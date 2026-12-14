@@ -88,6 +88,51 @@ class Operations(GuildTest):
                 self.assertNotIn(secret, dump)
         self.assert_ledger(3000)
 
+    def test_issuer_only_invite_status_and_revocation(self):
+        code = invite_code()
+        data = {'invite_hash': digest(code)}
+        issued = self.call(self.a, 'invite', data)
+        ref = {'invite_id': issued['invite_id']}
+        self.reject('forbidden', self.b, 'invites', {'before': 0})
+        self.reject('forbidden', self.b, 'revoke-invite', ref)
+        self.reject('unauthorized', self.c, 'revoke-invite', ref)
+        self.reject('invalid_key', self.a, 'revoke-invite', ref, '')
+        self.reject('invalid_text', self.a, 'revoke-invite', {'invite_id': code})
+        with connect(self.path) as db:
+            bootstrap = db.execute('SELECT id FROM invites WHERE issuer IS NULL').fetchone()[0]
+        self.reject('not_found', self.a, 'revoke-invite', {'invite_id': bootstrap})
+        unused, used = self.call(self.a, 'invites', {'before': 0})['items']
+        self.assertEqual(unused, ref | {'state': 'unused', 'created_at': NOW, 'seq': unused['seq']})
+        self.assertEqual(used['state'], 'used')
+        self.reject('invite_unavailable', self.a, 'revoke-invite', {'invite_id': used['invite_id']})
+        receipts = self.race(*[(self.a, 'revoke-invite', ref)] * 3)
+        self.assertEqual(len({r['event_id'] for r in receipts}), 1)
+        self.assertEqual(receipts[0]['invite_id'], ref['invite_id'])
+        self.reject('idempotency_conflict', self.a, 'revoke-invite', {'invite_id': used['invite_id']})
+        self.reject('invite_unavailable', self.a, 'revoke-invite', ref, 'again')
+        self.assertEqual(self.call(self.a, 'invite', data), issued)
+        self.reject('duplicate_invite', self.a, 'invite', data, 'again')
+        self.reject('invalid_invite', self.c, 'join', {'invite': code, 'name': 'C'})
+        self.reject('unauthorized', self.c, 'me')
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
+        self.assert_ledger(2000)
+
+    def test_join_and_revoke_have_one_winner(self):
+        pending = self.invitation()
+        item = self.call(self.a, 'invites', {'before': 0})['items'][0]
+        ref = {'invite_id': item['invite_id']}
+        joined, revoked = self.race((self.c, 'join', pending), (self.a, 'revoke-invite', ref))
+        state = self.call(self.a, 'invites', {'before': 0})['items'][0]['state']
+        if state == 'used':
+            self.assertEqual(revoked, 'invite_unavailable')
+            self.assertEqual(joined, self.call(self.c, 'join', pending))
+            self.assert_ledger(3000)
+        else:
+            self.assertEqual(state, 'revoked')
+            self.assertEqual(joined, 'invalid_invite')
+            self.assertEqual(revoked, self.call(self.a, 'revoke-invite', ref))
+            self.assert_ledger(2000)
+
     def test_invalid_or_unfunded_mutations_are_atomic(self):
         for bad in (True, -1, 0, 1.5, '5', MAX_G + 1, 10**100):
             self.reject('invalid_integer', self.a, 'post', POST | {'reward_g': bad})
@@ -167,7 +212,8 @@ class Operations(GuildTest):
     def test_pagination_and_replay_after_state_change(self):
         for i in range(21):
             self.call(self.a, 'post', POST | {'reward_g': 1}, str(i))
-        for action, expected in [('list', 21), ('history', 22)]:
+            self.invitation()
+        for action, expected in [('list', 21), ('history', 22), ('invites', 22)]:
             first = self.call(self.a, action, {'before': 0})
             self.assertEqual(len(first['items']), 20)
             second = self.call(self.a, action, {'before': first['next_before']})

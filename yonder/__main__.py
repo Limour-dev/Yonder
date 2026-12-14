@@ -40,11 +40,14 @@ def arguments():
     join.add_argument('file', nargs='?', type=Path, help='omit to enter the code privately or read it from stdin')
     invite = commands.add_parser('invite', help='issue an invitation (bootstrap member only)')
     invite.add_argument('file', type=Path, help='new private file; same file retries')
+    revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
+    revoke.add_argument('invite_id', help='full ID from invites, not the code; same ID retries')
     commands.add_parser('me', help='show my membership')
     rotate = commands.add_parser('rotate', help='replace my member.key and revoke all copies of the old key')
     rotate.add_argument('--credential-id', required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
     for action, help_text in [('history', 'my transfers'), ('list', 'guild tasks'),
+                              ('invites', 'my issued invitations and their status'),
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
         page.add_argument('--before', type=int, default=0, help='next_before from previous page')
@@ -196,6 +199,10 @@ def run(data):
         except ImportError:
             return 400, {'error': 'crypto_unavailable', 'hint': 'install requirements-e2ee.txt'}
 
+    if action == 'revoke-invite':
+        key = data['invite_id']
+        if not re.fullmatch('[0-9a-f]{32}', key):
+            return 400, {'error': 'invalid_text', 'hint': 'use the full invite_id from invites, not the code'}
     if action in WRITES - {'join', 'invite', 'rotate'} and not REQUEST_KEY.fullmatch(key):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}
     if action == 'join':

@@ -11,7 +11,10 @@ from yonder.common import encode
 from yonder.service import expire_due
 
 
-REMOVE_V5 = '''DROP VIEW effective_tasks;
+REMOVE_V6 = '''DROP VIEW invite_status;
+               DROP INDEX revoke_invite_once;
+               PRAGMA user_version=5;'''
+REMOVE_V5 = REMOVE_V6 + '''DROP VIEW effective_tasks;
                DROP TABLE offers;
                DROP TABLE disputes;
                DROP INDEX release_once;
@@ -19,6 +22,30 @@ REMOVE_V5 = '''DROP VIEW effective_tasks;
 
 
 class Upgrade(GuildTest):
+    def test_upgrade_v5_preserves_invites_and_receipts(self):
+        pending = self.invitation()
+        joined = self.call(self.a, 'join', dict(invite=self.root, name='same'))
+        before = self.call(self.a, 'invites', {'before': 0})
+        source = self.path
+        with store.connect(source) as db:
+            db.executescript(REMOVE_V6)
+        with self.assertRaisesRegex(ValueError, 'unsupported schema'):
+            self.call(self.c, 'join', pending)
+        self.path = source.parent / 'upgraded'
+        store.backup(source, self.path, migrate=True)
+        with store.connect(source, version=5) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM invites').fetchone()[0], 3)
+        with self.assertRaisesRegex(ValueError, 'unsupported schema'):
+            with store.connect(self.path, version=5):
+                pass
+        self.assertEqual(self.call(self.a, 'invites', {'before': 0}), before)
+        self.assertEqual(self.call(self.a, 'join', dict(invite=self.root, name='same')), joined)
+        unused, used = before['items']
+        self.reject('invite_unavailable', self.a, 'revoke-invite', {'invite_id': used['invite_id']})
+        self.call(self.a, 'revoke-invite', {'invite_id': unused['invite_id']})
+        self.reject('invalid_invite', self.c, 'join', pending)
+        self.assert_ledger(2000)
+
     def test_upgrade_v4_preserves_extended_submission_and_receipts(self):
         options = {'duration_seconds': 60, 'allow_abandon': True, 'extension_seconds': 30}
         task = {'task_id': self.call(self.a, 'post', POST | options)['task_id']}

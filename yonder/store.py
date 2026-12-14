@@ -10,7 +10,8 @@ from .common import digest, private_file, secret_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
-MIGRATIONS = ('schema.sql', 'migrate_v2.sql', 'migrate_v3.sql', 'migrate_v4.sql', 'migrate_v5.sql')
+MIGRATIONS = ('schema.sql', 'migrate_v2.sql', 'migrate_v3.sql', 'migrate_v4.sql',
+              'migrate_v5.sql', 'migrate_v6.sql')
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

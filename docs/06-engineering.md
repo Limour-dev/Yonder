@@ -1,6 +1,6 @@
 # 工程起点与验收清单
 
-[目录](../README.md) · M1 与 M2 限时委托可隔离运行，见 [复现步骤](quickstart.md) 与 [工程决策 E01–E09](09-decisions.md)。以下包含尚未实施的后续建议，不构成性能或安全承诺。
+[目录](../README.md) · M1 与 M2 限时委托可隔离运行，见 [复现步骤](quickstart.md) 与 [工程决策 E01–E10](09-decisions.md)。以下包含尚未实施的后续建议，不构成性能或安全承诺。
 
 ## 边界与资源
 
@@ -17,7 +17,7 @@
 ### 单节点入口与 Docker 验证范围
 
 - 同一服务只在固定 GET 路径提供网页、JS、CSS 与插图。限制本机 Host 与浏览器 Origin，无跨域授权，不从公会目录提供下载。后端仍校验凭证、权限、条款与版本。页面将成员文本按纯文本呈现，不把不可信内容插入 HTML。
-- 新邀请码为 20 个独立随机字符（32 个符号，100 位随机性），每四个一组。客户端将手输码统一为大写、连字符分组后再计算摘要或提交，旧 `invite_` 加 64 位小写十六进制串保持原样。新码需要新版客户端和服务端，沿用 v5 表和单次消费事务。
+- 新邀请码为 20 个独立随机字符（32 个符号，100 位随机性），每四个一组。客户端将手输码统一为大写、连字符分组后再计算摘要或提交，旧 `invite_` 加 64 位小写十六进制串保持原样。新码需要新版客户端和服务端。
 - 注册时 CLI 自动保存 `member.key`，网页在请求前发起同格式文件的下载，无法检查下载结果和权限。浏览器不使用 Cookie 或 Web Storage；结果未知时只按原输入和键重试。重载后先核账。
 - [Compose](../compose.yaml) 用独立命名卷、非特权用户、只读根文件系统。容器内 `--container` 监听所有 IPv4 接口以接收端口映射，宿主仅发布到 `127.0.0.1`。这不是容器间访问控制，不能与不可信服务共享网络。`Host`、`Origin` 不能代替网络隔离。健康检查仅验证 HTTP 首页。
 - [容器演练](quickstart.md#docker-compose)与正式验收分开。[可选测试](../tests/compose_smoke.py)与源码版共用同一套 CLI 交易、重启、恢复和收据核对流程。只在临时项目上测试，不用既有公会。
@@ -34,8 +34,9 @@
 ## M1 与 M2 限时委托（隔离试验）
 
 - `/v1/<action>` 以 POST 传 UTF-8 JSON，客户端只通过 HTTP 办事。`Authorization: Bearer …` 标识本人，写入另传 `Idempotency-Key`；不接受代办、自报余额或客户端时间。`join` 首次绑定本地随机凭证，邀请码只存摘要。已有凭证先检查撤权再看历史收据；`me` 返回当前 `credential_id`，可由本人[轮换登录凭证](quickstart.md#成员凭证轮换)。请求上限 64 KiB，列表每页 20 条。
+- `invites` 传 `before`（首屏 0），只给创世成员返回自己签发的邀请 ID、签发时间、状态与分页序号，不返回摘要、原码或受邀者。`revoke-invite` 传 `invite_id`，客户端以同一 ID 作幂等键。`invite_status` 视图从注册引用和唯一撤回事件推导状态，注册和撤回都在写锁内核对 `unused`，不改动原签发记录。
 - `rotate` 传当前 `credential_id` 与新凭证的 `replacement_hash`（SHA-256 小写十六进制）。服务端从认证结果确定主体；仅首次写入时要求 ID 与当前凭证相同。新摘要不能与任何现存或已撤销的凭证重复。写锁内同事务新增凭证、标记旧凭证 `revoked_at` 并写事件，`events.credential_id` 记录旧凭证，`object_id` 指向新凭证。旧凭证不能再鉴权或重新注册；已在旧快照鉴权的在途读取仍可能完成。原收据仍按成员、动作和键查询，不能用已撤销的凭证取回。
-- `init` 从 [v1 基线](../yonder/schema.sql) 顺序执行 [v2](../yonder/migrate_v2.sql)、[v3](../yonder/migrate_v3.sql)、[v4](../yonder/migrate_v4.sql)、[v5](../yonder/migrate_v5.sql) 迁移，`serve` 只接受 v5。v1–v4 旧库停服后用 `migrate` 在新目录做快照、检查、事务内升级、安装不可变触发器并复核完整性与外键，原库保留。创世策略 `policy` 不变，具体合同看 `terms.template`。
+- `init` 从 [v1 基线](../yonder/schema.sql) 顺序执行 [v2](../yonder/migrate_v2.sql)、[v3](../yonder/migrate_v3.sql)、[v4](../yonder/migrate_v4.sql)、[v5](../yonder/migrate_v5.sql)、[v6](../yonder/migrate_v6.sql) 迁移，`serve` 只接受 v6。v1–v5 旧库停服后用 `migrate` 在新目录做快照、检查、事务内升级、安装不可变触发器并复核完整性与外键，原库保留。创世策略 `policy` 不变，具体合同看 `terms.template`。
 - SQLite `BEGIN IMMEDIATE` 串行化写入；`events` 同时保存成功收据。每条 `transfers` 投影出一正一负 `entries`，按来源账户核余额，业务种类与引用唯一。追加式记录防止应用误改，不防宿主改库。创世本身不发钱，注册绑定邀请、凭证、钱包、一次发行与事件同事务完成。
 - M1 仍无期限。M2 限时单在 `post` 和 `take` 都传 `duration_seconds`（1..2147483647）；每任务每版本仅一次尝试，`submit`、`accept` 指定尝试。绝对 UTC 截止随尝试保存，只有 `working` 计时。没有信用或经验发放。
 - 仅限时单可在 `post` 和 `take` 同时传 `allow_abandon: true`。`abandon` 传 `attempt_id` 和 `body`，在同一事务写入 `failure_notes`、退罚分录、新合同版本和收据。`timeout` 与 `abandon` 共用按尝试唯一的索引。`failures` 传 `task_id` 和 `before`（首屏 0），按历史尝试双方过滤后按版本倒序分页，不向列表、合同、收据或流水附带正文。

@@ -3,7 +3,8 @@ const states = {open: '待接单', working: '进行中', submitted: '待验收',
 const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', pay: '支付赏金',
   return: '退还资金', forfeit: '押金转赏金'};
 const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。不能撤单、退款或仲裁，失联可能永久锁款。';
-const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请无效或已使用',
+const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效、已使用或已撤回',
+  invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
   invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
 const money = n => `${n.toLocaleString('zh-CN')} G`;
@@ -138,7 +139,7 @@ async function enter() {
   $('name').textContent = me.name;
   $('guildId').textContent = me.guild_id;
   $('memberId').textContent = `成员 ${member} · 节点 ${me.node_id}`;
-  $('invite').hidden = me.invited_by !== null;
+  $('invite').hidden = $('invites').hidden = me.invited_by !== null;
   $('login').reset();
   $('join').reset();
   if (token !== candidate) {
@@ -153,10 +154,12 @@ async function enter() {
 $('invite').onclick = () => run(async () => {
   const value = inviteCode();
   const hash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
-  return write('invite', {invite_hash: hash}, receipt => {
+  return write('invite', {invite_hash: hash}, async receipt => {
     $('issuedCode').value = value;
+    $('issuedId').textContent = `邀请 ID ${receipt.invite_id} · 可在「邀请记录」撤回未用码`;
     $('saveCode').onclick = () => download(`${receipt.invite_id}.invite`, value);
     $('issued').showModal();
+    if (listing === 'invites' && !$('listing').hidden) await list('invites');
   }, hash);
 });
 $('issued').onclose = () => {
@@ -178,6 +181,7 @@ function view(id) {
   for (const section of ['editor', 'listing', 'detail']) $(section).hidden = section !== id;
   $('board').classList.toggle('active', id === 'detail' || (id === 'listing' && listing === 'list'));
   $('ledger').classList.toggle('active', id === 'listing' && listing === 'history');
+  $('invites').classList.toggle('active', id === 'listing' && listing === 'invites');
 }
 
 async function wallet() {
@@ -213,21 +217,47 @@ function transfer(row) {
   return node;
 }
 
+function invitation({invite_id, state, created_at}) {
+  const label = {unused: '未使用', used: '已使用', revoked: '已撤回'}[state];
+  const node = text('div', '', 'panel entry');
+  node.append(text('strong', `${label} · ${new Date(created_at).toLocaleString()} 签发`),
+    text('small', `邀请 ID ${invite_id}`));
+  if (state === 'unused') {
+    const revoke = text('button', '撤回邀请', 'quiet');
+    revoke.onclick = () => {
+      if (!confirm(`确认撤回邀请 ${invite_id}？该码将永久失效。`)) return;
+      run(() => write('revoke-invite', {invite_id}, async receipt => {
+        await list('invites');
+        return `邀请已撤回 · 收据 ${receipt.event_id}`;
+      }, invite_id));
+    };
+    node.append(revoke);
+  }
+  return node;
+}
+
+const listings = {
+  list: ['全部委托', card, '还没有委托。发布第一份需求吧。'],
+  history: ['我的流水', transfer, '暂无流水。'],
+  invites: ['邀请记录', invitation, '暂无邀请。点击「生成邀请码」发出第一份邀请。'],
+};
+
 async function list(action, before = 0) {
   const page = await api(action, {before});
   listing = action;
   view('listing');
-  const board = action === 'list';
-  $('heading').textContent = board ? '全部委托' : '我的流水';
+  const [heading, render, empty] = listings[action];
+  $('heading').textContent = heading;
   if (!before) $('items').replaceChildren();
-  $('items').append(...page.items.map(board ? card : transfer));
-  if (!$('items').childElementCount) $('items').append(text('p', board ? '还没有委托。发布第一份需求吧。' : '暂无流水。'));
+  $('items').append(...page.items.map(render));
+  if (!$('items').childElementCount) $('items').append(text('p', empty));
   next = page.next_before;
   $('more').hidden = next === null;
   await wallet();
 }
 $('board').onclick = () => run(() => list('list'));
 $('ledger').onclick = () => run(() => list('history'));
+$('invites').onclick = () => run(() => list('invites'));
 $('more').onclick = () => run(() => list(listing, next));
 $('refresh').onclick = () => run(() => list(listing));
 $('reload').onclick = () => run(() => show(task.task_id));

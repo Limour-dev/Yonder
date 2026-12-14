@@ -10,6 +10,7 @@ from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
 FIELDS = {
     'join': {'invite': 71, 'name': 64}, 'invite': {'invite_hash': 64},
+    'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
     'rotate': {'credential_id': 32, 'replacement_hash': 64},
     'me': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
@@ -92,8 +93,7 @@ def validate(action, data, key):
 
 
 def register(db, token_hash, data, now):
-    invitation = db.execute('''SELECT i.id FROM invites i LEFT JOIN members m ON m.invite_id=i.id
-                               WHERE i.digest=? AND m.id IS NULL''',
+    invitation = db.execute("SELECT invite_id FROM invite_status WHERE digest=? AND state='unused'",
                             (digest(data['invite']),)).fetchone()
     if not invitation:
         raise Problem('invalid_invite', 'request a fresh unused invitation', 403)
@@ -139,6 +139,11 @@ def execute(directory, token, action, data, key='', *, clock=utc_now):
 
         guild = dict(db.execute('SELECT * FROM genesis').fetchone())
         origin = {name: guild[name] for name in ('node_id', 'guild_id', 'currency', 'policy')}
+        if action in ('invite', 'invites', 'revoke-invite'):
+            root = db.execute('''SELECT 1 FROM members m JOIN invites i ON m.invite_id=i.id
+                                 WHERE m.id=? AND i.issuer IS NULL''', (actor,)).fetchone()
+            if not root:
+                raise Problem(*FORBIDDEN)
         if not writing:
             if action == 'me':
                 origin['credential_id'] = credential
@@ -259,6 +264,10 @@ def query(db, actor, action, data):
         return dict(db.execute('''SELECT m.id member_id,m.name,m.joined_at,i.issuer invited_by
                                   FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',
                                (actor,)).fetchone())
+    if action == 'invites':
+        return page(db, '''SELECT seq,invite_id,created_at,state FROM invite_status
+                           WHERE issuer=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
+                    (actor, data['before'], data['before']))
     if action == 'wallet':
         return wallet(db, actor)
     if action == 'history':
@@ -312,15 +321,21 @@ def mutate(db, actor, action, data, guild, event, now):
         transfer(db, event, 'grant', actor, 'issuance', 'wallet:' + actor, guild['grant_g'])
         return actor, {'member_id': actor, 'grant_g': guild['grant_g']}
     if action == 'invite':
-        root = db.execute('''SELECT 1 FROM members m JOIN invites i ON m.invite_id=i.id
-                             WHERE m.id=? AND i.issuer IS NULL''', (actor,)).fetchone()
-        if not root:
-            raise Problem(*FORBIDDEN)
         invitation = uid()
         if not db.execute('INSERT OR IGNORE INTO invites VALUES (?,?,?,?)',
                           (invitation, data['invite_hash'], actor, now)).rowcount:
             raise Problem('duplicate_invite', 'use a new invitation file', 409)
         return invitation, {'invite_id': invitation}
+    if action == 'revoke-invite':
+        invitation = data['invite_id']
+        row = db.execute('SELECT state FROM invite_status WHERE invite_id=? AND issuer=?',
+                         (invitation, actor)).fetchone()
+        if not row:
+            raise Problem('not_found', 'check invite_id in invites', 404)
+        if row['state'] != 'unused':
+            raise Problem('invite_unavailable', 'already used or revoked; refresh invites', 409)
+        # The event inserted by execute is the revocation, under the same lock as join.
+        return invitation, {'invite_id': invitation, 'state': 'revoked'}
     if action == 'post':
         task = uid()
         terms = TERMS

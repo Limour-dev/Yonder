@@ -129,6 +129,22 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await click('#issued button:last-child');
   await check(`!q('issued').open && !q('issuedCode').value`);
   cli(['join', 'Test B'], issued);
+  await click('#invites');
+  await check(`q('items').textContent.includes('已使用') && !q('items').querySelector('button')`);
+  await click('#invite');
+  const cancelled = (await evaluate(`q('issuedCode').value`)).value;
+  await click('#issued button:last-child');
+  await check(`q('items').textContent.includes('未使用') && !q('items').textContent.includes('${cancelled}')`);
+  await evaluate(`const send = window.fetch;
+    window.fetch = async (...args) => {
+      await send(...args);
+      window.fetch = send;
+      throw Error('lost revocation response');
+    }`);
+  await click('#items button');
+  await check(`!q('retry').hidden`);
+  await click('#retry');
+  await check(`q('items').textContent.includes('已撤回') && !q('items').querySelector('button')`);
   await click('#create');
   await evaluate(`const form = q('post').elements;
     form.title.value = '翻译'; form.criteria.value = 'Translate';
@@ -165,6 +181,9 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await evaluate(`q('nickname').value = '测试丙'`);
   await click('#register');
   await check(`q('message').textContent.includes('已使用') && q('guild').hidden`);
+  await evaluate(`q('code').value = ${JSON.stringify(cancelled)}`);
+  await click('#register');
+  await check(`q('message').textContent.includes('已撤回') && q('guild').hidden`);
   await click('#returning summary');
   await upload('key', key);
   await click('#enter');
