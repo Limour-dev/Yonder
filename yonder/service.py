@@ -88,7 +88,7 @@ def validate(action, data, key):
                   (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
             raise Problem('invalid_text', f'check {field} format and length (max {limit})')
     if action == 'join' and not valid_secret(data['invite'], 'invite'):
-        raise Problem('invalid_invite', 'check invitation file', 403)
+        raise Problem('invalid_invite', 'check invitation code', 403)
 
 
 def register(db, token_hash, data, now):

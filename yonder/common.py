@@ -13,6 +13,8 @@ DISPUTE_ACTIONS = {'dispute', 'propose', 'settle'}
 TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTIONS
 WRITES = {'join', 'invite', 'rotate', 'post'} | TRANSITIONS
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
+INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1
+INVITE_CODE = re.compile(rf'[{INVITE_ALPHABET}]{{4}}(?:-[{INVITE_ALPHABET}]{{4}}){{4}}')
 
 
 def encode(value):
@@ -48,7 +50,26 @@ def digest(text):
 
 
 def valid_secret(value, kind):
-    return isinstance(value, str) and re.fullmatch(kind + r'_[0-9a-f]{64}', value) is not None
+    if not isinstance(value, str):
+        return False
+    if kind == 'invite' and INVITE_CODE.fullmatch(value):
+        return True
+    return re.fullmatch(kind + r'_[0-9a-f]{64}', value) is not None
+
+
+def invite_code():
+    return '-'.join(''.join(secrets.choice(INVITE_ALPHABET) for _ in range(4)) for _ in range(5))
+
+
+def parse_invite(value):
+    """Normalize before hashing or sending. Keep legacy invite_<hex> bytes intact."""
+    value = value.strip()
+    if value.isascii() and not value.startswith('invite_'):
+        raw = value.replace('-', '').upper()
+        value = '-'.join(raw[i:i + 4] for i in range(0, len(raw), 4))
+    if not valid_secret(value, 'invite'):
+        raise ValueError('invalid invitation code')
+    return value
 
 
 def private_file(path: Path):
@@ -59,13 +80,19 @@ def secret_file(path: Path, kind: str, *, create=False):
     # Persist before the network call: retries after a lost response use the same secret.
     if create and not path.exists():
         with private_file(path) as f:
-            f.write(f'{kind}_{secrets.token_hex(32)}\n')
+            value = invite_code() if kind == 'invite' else f'{kind}_{secrets.token_hex(32)}'
+            f.write(value + '\n')
             f.flush()
             os.fsync(f.fileno())
     if path.is_symlink() or (os.name == 'posix' and path.stat().st_mode & 0o077):
         raise ValueError('use a private, non-symlink file (chmod 600)')
     with path.open(encoding='ascii') as f:
-        secret = f.read(128).strip()
+        secret = f.read(129)
+    if len(secret) > 128:
+        raise ValueError('invalid secret file')
+    if kind == 'invite':
+        return parse_invite(secret)
+    secret = secret.strip()
     if not valid_secret(secret, kind):
         raise ValueError('invalid secret file')
     return secret

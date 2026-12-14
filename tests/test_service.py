@@ -6,7 +6,7 @@ import tempfile
 import threading
 import unittest
 
-from yonder.common import digest, secret_file
+from yonder.common import digest, invite_code, secret_file
 from yonder.service import execute
 from yonder.store import MAX_G, Problem, connect, initialize
 
@@ -35,7 +35,7 @@ class GuildTest(unittest.TestCase):
         return execute(self.path, actor, op, data or {}, key, clock=lambda: self.now)
 
     def invitation(self):
-        code = 'invite_' + secrets.token_hex(32)
+        code = invite_code()
         self.call(self.a, 'invite', {'invite_hash': digest(code)}, key=secrets.token_hex(8))
         return dict(invite=code, name='same')
 

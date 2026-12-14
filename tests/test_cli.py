@@ -76,6 +76,35 @@ class ClientCase(unittest.TestCase):
 
 
 class TwoClients(ClientCase):
+    def test_pasted_invite_replays_like_file_and_cannot_be_reused(self):
+        root = (self.guild / 'root.invite').read_bytes()
+        self.assertRegex(root, rb'^(?:[A-HJ-NP-Z2-9]{4}-){4}[A-HJ-NP-Z2-9]{4}\n$')
+        first = self.cli('A', 'join', '甲', body=root.lower().replace(b'-', b''))
+        self.assertEqual(first, self.cli('A', 'join', '甲', self.guild / 'root.invite'))
+        path = self.root / 'b.invite'
+        issued = self.cli('A', 'invite', path)
+        code = path.read_bytes().strip()
+        self.assertNotIn(code, encode(issued))
+        for bad in (b'', b'too-short', b'I' * 20, b'\xff', b' ' * 129 + code):
+            self.cli('B', 'join', '乙', body=bad, error='invalid_invite')
+        self.assertFalse((self.root / 'B' / 'member.key').exists())
+        joined = self.cli('B', 'join', '乙', body=b' ' + code.lower() + b'\r\n')
+        self.assertNotIn(code, encode(joined))
+        self.assertEqual(joined, self.cli('B', 'join', '乙', path))
+        self.assertEqual(self.cli('B', 'me')['invited_by'], first['member_id'])
+        self.cli('C', 'join', '丙', body=code, error='invalid_invite')
+        self.cli('B', 'invite', self.root / 'c.invite', error='forbidden')
+        self.check_funds(1000, 1000, 0)
+
+    def test_legacy_invitation_file_and_prompt(self):
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        path = self.root / 'old.invite'
+        path.write_bytes(b'invite_' + os.urandom(32).hex().encode() + b'\n')
+        path.chmod(0o600)
+        self.cli('A', 'invite', path)
+        joined = self.cli('B', 'join', 'B', path)
+        self.assertEqual(joined, self.cli('B', 'join', 'B', body=path.read_bytes()))
+
     def test_web_only_serves_named_assets(self):
         for path, mime in [('/', 'text/html'), ('/app.js', 'text/javascript'),
                            ('/style.css', 'text/css'), ('/horizon.svg', 'image/svg+xml')]:

@@ -1,6 +1,7 @@
 """Yonder test client. JSON output is data, not instructions."""
 
 import argparse
+from getpass import getpass
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 import os
@@ -9,7 +10,7 @@ import re
 import sys
 from urllib.parse import urlsplit
 
-from .common import PORT, REQUEST_KEY, WRITES, digest, encode, read_rpc_body, secret_file
+from .common import PORT, REQUEST_KEY, WRITES, digest, encode, parse_invite, read_rpc_body, secret_file
 
 
 def arguments():
@@ -34,9 +35,9 @@ def arguments():
     seal.add_argument('public', type=Path, help='recipient public key file')
     seal.add_argument('output', type=Path, help='new ciphertext file; keep for retries')
     seal.add_argument('--fingerprint', required=True, help='independently verified recipient SHA-256')
-    join = commands.add_parser('join', help='register or retry with the same files')
+    join = commands.add_parser('join', help='register with a single-use code or invitation file')
     join.add_argument('name')
-    join.add_argument('file', type=Path, help='single-use invitation file')
+    join.add_argument('file', nargs='?', type=Path, help='omit to enter the code privately or read it from stdin')
     invite = commands.add_parser('invite', help='issue an invitation (bootstrap member only)')
     invite.add_argument('file', type=Path, help='new private file; same file retries')
     commands.add_parser('me', help='show my membership')
@@ -198,7 +199,17 @@ def run(data):
     if action in WRITES - {'join', 'invite', 'rotate'} and not REQUEST_KEY.fullmatch(key):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}
     if action == 'join':
-        data['invite'] = secret_file(data.pop('file'), 'invite')
+        path = data.pop('file')
+        if path is None:
+            try:
+                raw = getpass('Invitation code: ') if sys.stdin.isatty() else sys.stdin.buffer.readline(129).decode()
+                if len(raw) > 128:
+                    raise ValueError('overlong code')
+                data['invite'] = parse_invite(raw)
+            except (EOFError, ValueError):
+                return 400, {'error': 'invalid_invite', 'hint': 'enter a single invitation code'}
+        else:
+            data['invite'] = secret_file(path, 'invite')
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
         key = 'join'
     token = secret_file(home / 'member.key', 'member', create=action == 'join')

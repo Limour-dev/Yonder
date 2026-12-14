@@ -3,7 +3,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn, execFileSync} from 'node:child_process';
-import {chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync} from 'node:fs';
+import {chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
 import {once} from 'node:events';
 import {setTimeout as wait} from 'node:timers/promises';
 
@@ -103,16 +103,32 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   }
   const {open, upload, click, check, evaluate, download} = ui;
   await open(url);
-  await click('summary');
-  await click('#generate');
+  const code = readFileSync(`${guild}/root.invite`, 'utf8').trim();
+  await evaluate(`q('nickname').value = '测试甲'; q('code').value = 'wrong'`);
+  await click('#register');
+  await check(`q('message').textContent.includes('邀请码') && q('guild').hidden`);
+  await evaluate(`q('code').value = ${JSON.stringify(code.toLowerCase().replaceAll('-', ''))};
+    const realFetch = window.fetch;
+    window.fetch = async (...args) => {
+      await realFetch(...args);
+      window.fetch = realFetch;
+      throw Error('lost join response');
+    }`);
+  await click('#register');
   const key = await download('.key');
-  await upload('key', key);
-  await upload('invitation', `${guild}/root.invite`);
-  await evaluate(`q('nickname').value = '测试甲'`);
-  await click('#enter');
+  await check(`!q('retry').hidden`);
+  await click('#retry');
+  await check(`!q('backup').hidden && !q('code').value && q('available').textContent === '1,000 G'`);
   await check(`q('name').innerText === '测试甲' && !q('invite').hidden`);
   await click('#invite');
-  cli(['join', 'Test B', await download('.invite')]);
+  await check(`q('issued').open && q('issuedCode').value.length === 24`);
+  const issued = (await evaluate(`q('issuedCode').value`)).value;
+  await click('#saveCode');
+  const invite = await download('.invite');
+  assert.equal(readFileSync(invite, 'utf8').trim(), issued);
+  await click('#issued button:last-child');
+  await check(`!q('issued').open && !q('issuedCode').value`);
+  cli(['join', 'Test B'], issued);
   await click('#create');
   await evaluate(`const form = q('post').elements;
     form.title.value = '翻译'; form.criteria.value = 'Translate';
@@ -143,6 +159,13 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   const post = ['post', 'Test', '--reward', '200', '--deposit', '50', '--criteria', 'text'];
   const other = cli([...post, '--key', 'post2']);
   await open(url);
+  await click('#join summary');
+  await upload('invitation', invite);
+  await until(async () => (await evaluate(`q('code').value.length === 24`)).value);
+  await evaluate(`q('nickname').value = '测试丙'`);
+  await click('#register');
+  await check(`q('message').textContent.includes('已使用') && q('guild').hidden`);
+  await click('#returning summary');
   await upload('key', key);
   await click('#enter');
   await click('.card');

@@ -32,7 +32,12 @@ input, textarea { display: block; padding: 12px; border: 1px solid #c7d3cf; back
 textarea { resize: vertical; }
 input[type=file] { padding: 16px; font-size: 14px; border-style: dashed; background: #f6faf6; }
 input::file-selector-button { border: 0; border-radius: 6px; padding: 7px 10px; background: #e1eee8; color: var(--teal); margin-right: 12px; cursor: pointer; }
-#enter { width: 100%; margin-bottom: 14px; }
+#enter, #register { width: 100%; margin-bottom: 14px; }
+#returning { margin-bottom: 12px; }
+#issued { color: inherit; padding: 28px; }
+#issued::backdrop { background: #163d3d66; }
+#issuedCode { font-family: monospace; text-align: center; }
+#issued form { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
 #notice { z-index: 1; position: sticky; top: 6px; border-radius: 12px; padding: 12px 16px; color: #673e0d; background: #ffebbc; margin-bottom: 12px; }
 .banner { justify-content: space-between; padding: 34px; background-position: center 44%; background-image: linear-gradient(100deg, #fff3d7 5%, #fff3d780 45%, transparent 90%), url('/horizon.svg'); }
 .banner > div { min-width: 0; }
@@ -64,5 +69,5 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
   .card b { text-align: end; }
   nav { gap: 4px; }
   nav button { font-size: 14px; padding: 10px; }
-  header:has(#logout:not([hidden])) .tag { display: none; }
+  header:has(#backup:not([hidden])) .tag { display: none; }
 }

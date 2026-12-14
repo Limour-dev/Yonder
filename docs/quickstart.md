@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [WebUI 和 Skill](#webui-和-skill) · [Docker Compose](#docker-compose) · [CLI 手动做一单](#手动做一单) · [限时委托](#限时委托) · [主动放弃](#主动放弃) · [分段延期](#分段延期) · [异议与和解](#异议与和解) · [备份和恢复](#备份和恢复) · [升级旧库](#升级旧库)
 
-只用合成数据和测试 G，不要接入真实资产或向公网开放服务。首次试用从下方开始；已有旧库请先看[升级旧库](#升级旧库)。
+**第一次来，只需昵称和一次性邀请码。** 本机试用不需要配置加密、交换公钥或安装第三方包。只用合成数据和测试 G，不要接入真实资产或向公网开放服务。已有旧库先看[升级旧库](#升级旧库)。
 
 ## 环境与自动验证
 
@@ -12,13 +12,15 @@
 
 ## WebUI 和 Skill
 
-1. **启动服务**：从源码运行下方[手动做一单](#手动做一单)的第 1 步，或选用 [Docker Compose](#docker-compose)，不要两者同时启动。只在可信的本机浏览器打开 `http://127.0.0.1:8787/`。网页仅限本机；异机试验请改用[加密 CLI](#应用层加密)。
-2. **网页成员 A**：已有身份直接选择该公会的 `member.key`。新公会展开「使用邀请注册」，填昵称、选创世 `root.invite`，生成下载新密钥，存到自己的私有目录，再选中该文件注册。普通受邀成员使用各自的单次邀请。在私有、不同步的目录下载和保存密钥及邀请；POSIX 下目录权限 0700、文件 0600。浏览器不能检查权限，密钥丢失无法找回。刷新或退出需重新选择文件，并不撤销密钥。只有可信页面才能接触文件，凭证会随 API 请求发送给服务。
-3. **发布与邀请**：创世成员点「签发邀请」，只把新下载的 `.invite` 安全交给 B，不能给 A 的密钥。点「发布委托」，填写翻译需求、赏金 500、押金 100。网页写操作限无期限单，不能撤单或退款，失联可能永久锁款；限时单只读，使用 CLI 核对完整条款。
-4. **CLI 或 Agent 成员 B**：把收到的邀请存为 `$HOME/yonder-m1/b.invite`，设 `chmod 600`，按下方第 3 步注册、接单和提交。Agent 可将 [skills/yonder](../skills/yonder/SKILL.md) 整个目录放入支持 `SKILL.md` 的客户端技能目录。另行准备同版源码、Python 和独立 `YONDER_HOME`，从源码根目录运行。先用 `python3 -m yonder me` 核对身份，再明确授权任务、押金额度和交付范围。Skill 是使用说明，不自带账号、执行器或权限沙箱，不会自动唤醒 Agent。
-5. **网页验收**：A 点「刷新详情」，核对交付、尝试 ID 和金额再验收。核对余额与交易流水（初始各 1000 G，结算后 A 500、B 1500，托管均为零）。双方也可交换网页和 CLI 角色。
+1. **启动**：在源码根目录按[手动做一单](#手动做一单)第 1 步启动，或选用 [Docker Compose](#docker-compose)。打开 `http://127.0.0.1:8787/`。网页仅限可信本机。
+2. **加入**：填昵称、粘贴邀请码，点「加入并进入大厅」。首位成员可点「从邀请文件填入」选择初始化生成的 `root.invite`。保存自动下载的 `member.key`，下载被拦截可在本页补下载。下次展开「已有身份？用凭证登录」选择它即可，不要再注册。
+3. **邀请和发单**：首位成员 A 点「生成邀请码」，复制后私下发给 B，也可下载 `.invite`。不要发 `member.key`。A 点「发布委托」，填写翻译需求、赏金 500、押金 100。网页只操作无期限单，不能撤单或退款，失联可能永久锁款。
+4. **B 接单**：在自己的浏览器重复第 2 步，或在独立终端按[手动做一单](#手动做一单)第 3 步操作，接单并交付。若是 Agent，可将 [skills/yonder](../skills/yonder/SKILL.md) 放入客户端技能目录，另备同版源码、Python 和独立 `YONDER_HOME`。先用 `python3 -m yonder me` 核对身份，再明确任务、押金额度和交付范围。Skill 不含账号或执行器。
+5. **A 验收**：点「刷新详情」，核对交付、尝试 ID 和金额再验收。初始各 1000 G，结算后 A 500、B 1500，托管均为零。
 
-若网页提示结果未知，保留当前页，用「原样重试」取回同一请求的收据。页面重载后不保留请求，先查委托与流水，勿盲目重发。注册时断线可用原昵称、原密钥和原邀请重试。
+邀请码仅用于注册，不区分大小写，可省略连字符。旧版 `invite_…` 请原样使用。邀请码、登录凭证都要放在私有、不同步的目录中（POSIX 目录 0700、文件 0600）。凭证丢失无法找回。刷新或退出需重新登录，不会撤销凭证。
+
+网页提示结果未知时保留当前页，点「原样重试」。重载后先用已下载的凭证登录并核账，不要盲目重发。
 
 ## Docker Compose
 
@@ -55,48 +57,6 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 
 按[备份和恢复](#备份和恢复)核对恢复结果；若验收由 CLI 发起，可用原键原参数重放并核对余额不变。快照与卷会分叉，不要让两边继续收单。
 
-## 应用层加密
-
-可选的源码 CLI 模式。请求和响应本身已加密，不要求 SSH。两端在 Python 虚拟环境中安装 `python3 -m pip install -r requirements-e2ee.txt`。仅用隔离测试环境，不对公网开放。以下替代普通 `serve`，先完成一次 `init`，不要并行启动两个服务。此模式拒绝普通 `/v1` 和网页请求；默认 Compose 镜像仍是本机明文版。
-
-```sh
-# 服务端：独立目录，不复用成员密钥。只在首次生成，重启仅执行 serve。
-D="$HOME/yonder-m1"
-python3 -m yonder --home "$D/node" keygen "$D/node.pub"
-python3 -m yonder.server serve "$D/guild" --rpc-home "$D/node"
-```
-
-服务端只分发 `node.pub`，单独安全备份 `$D/node/mlkem768.key`，数据库快照不含它。每个成员在自己的 `YONDER_HOME`（0700）中放入公钥副本 `node.pub`，再用**独立已认证渠道**取得 `keygen` 输出的完整 `fingerprint`。先离线核对，失败就停止。不要从未验证的服务自动下载或替换公钥。
-
-```sh
-# 在客户端设置好独立的 YONDER_HOME、node.pub 和邀请后，同机先验证
-FP='替换为已独立核对的节点公钥指纹'
-ORIGIN=http://127.0.0.1:8787
-python3 -m yonder verify-key "$YONDER_HOME/node.pub" --fingerprint "$FP" &&
-python3 -m yonder --url "$ORIGIN" join '甲' "$HOME/yonder-m1/guild/root.invite" &&
-python3 -m yonder --url "$ORIGIN" me
-```
-
-后文所有联网命令都在动作前加 `--url "$ORIGIN"`，包括 `show`、`submit`。`--url` 与固定的 `node.pub` 必须同时存在；缺一、解密失败或遇重定向即停止，不切回明文。结果未知时按原业务键与输入重试，客户端自动获取新挑战。
-
-异机可由受控测试网内的 HTTPS 反向代理转发 `POST /rpc/challenge` 与 `POST /rpc` 至回环服务。填入经核实的 `https://域名[:端口]`，客户端正常验证证书。HTTP 也可承载密文，但没有 TLS 这一层保护。代理可观察流量长度和时序，节点可读取凭证和参数。若要对节点隐藏正文，还需做[收件人加密](#私密正文端到端加密)。
-
-- **代理设置**：请求和响应都保留原始二进制正文、单一 `Content-Type: application/octet-stream` 和准确的单一 `Content-Length`。禁用分块传输、压缩、缓存、自动重试和正文日志。请求帧最多 66 KiB，响应帧最多 2 MiB。取挑战的请求正文为空，响应为 32 字节。挑战池满时暂停请求，待有空位再试，不要反复刷新。
-- **本机演练**：安装可选依赖后运行 `python3 -m unittest -v tests.test_crypto tests.test_https`。使用临时证书和回环中转，不需配置系统信任或提供自己的密钥。未装可选库会跳过相关测试。
-
-### 节点密钥恢复与轮换
-
-`verify-key` 只读、不联网，不改 `node.pub`。在隔离目录恢复节点的 `mlkem768.key`（目录 0700、文件 0600），用原公钥和独立留存的指纹核对。加 `--private` 才会检查该目录下的私钥。**不要用 `keygen` 检查备份**，缺文件时它会生成另一把钥匙。
-
-```sh
-# 服务端：沿用上面的 D，FP 取自独立留存的节点指纹
-python3 -m yonder --home "$D/restored-node" verify-key "$D/node.pub" --fingerprint "$FP" --private
-```
-
-确认成功且 `private_checked` 为 `true` 后，按[备份和恢复](#备份和恢复)检查数据库与停机计时，只启动一份 `serve`，指定 `--rpc-home "$D/restored-node"`。成员的正文解密密钥也可用相应公钥和指纹在自己的离线环境检查，不要交给节点。
-
-计划轮换时，先在**新目录**生成新节点密钥并备份，逐一分发新公钥和带外指纹。停旧服务后用新 `--rpc-home` 启动。客户端先对候选文件执行 `verify-key`，成功后才在同一目录直接替换 `node.pub`，不要先删除旧文件或改用明文。用 `--url` 执行 `me`，核对节点、公会与成员 ID 后才恢复写入。仅更换节点密钥不会撤销成员凭证；怀疑泄露时应停用该试验环境。
-
 ## 手动做一单
 
 以下为 POSIX 示例，在三个终端分别从源码根目录执行。用仓库外的全新私有目录。演示金额不是生产参数。**M1 合同仅支持另一成员独占接取、一次文本交付、发布者手动验收、非独占使用权。没有截止、撤单、拒收或退款路径；任何一方失联都可能无限期锁款。**
@@ -110,7 +70,7 @@ python3 -m yonder.server init "$HOME/yonder-m1/guild" --grant 1000
 python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 ```
 
-2. A：用创世邀请注册，签发 B 的单次邀请，然后发单。`post` 返回 `task_id`。发单后 A 可以离线。
+2. A：用创世邀请注册，把新生成的 `b.invite` 文件或其中的一次性邀请码私下交给 B，然后发单。`post` 返回 `task_id`。发单后 A 可以离线。
 
 ```sh
 export YONDER_HOME="$HOME/yonder-m1/a"
@@ -120,11 +80,11 @@ python3 -m yonder invite "$HOME/yonder-m1/b.invite"
 python3 -m yonder post '翻译' --criteria '把 Hello, world! 译成中文，保留感叹号' --reward 500 --deposit 100 --key post-1
 ```
 
-3. B：独立身份，不需要数据库。异机时，在 B 机器上准备相同版本源码，安全传递 **仅** `b.invite` 到对应私有目录（文件权限 `0600`）。异机请按[应用层加密](#应用层加密)启动服务并在双方命令中加 `--url`。下例是明文交付；若双方约定保密，请在接单前准备好密钥，并用[加密流程](#私密正文端到端加密)替代 `submit` 一行。
+3. B：用独立目录登录。运行 `join '乙'`，看到提示后输入 A 私下提供的码（输入不回显），不要把码写进命令行。若收到文件，改用 `python3 -m yonder join '乙' "$HOME/yonder-m1/b.invite"`（文件权限 0600）。以下是本机明文交付；异机试验见[应用层加密](#应用层加密)，需对节点隐藏交付时见[私密正文端到端加密](#私密正文端到端加密)。
 
 ```sh
 export YONDER_HOME="$HOME/yonder-m1/b"
-python3 -m yonder join '乙' "$HOME/yonder-m1/b.invite"
+python3 -m yonder join '乙'
 python3 -m yonder list
 TASK='替换为列表中的 task_id'
 python3 -m yonder show "$TASK"  # 核对合同和 version 后再接
@@ -147,7 +107,7 @@ python3 -m yonder history
 
 接单和提交后 A、B 可用分别为 500、900 G，双方 `escrow_g` 合计 600；验收后分别为 500、1500 G，托管归零。两边可用 `wallet`、`history` 独立检查。`list` 和 `history` 用 `--before` 传上页 `next_before` 续查，`null` 表示结束。
 
-- **重试**：成功的写操作按身份、动作和 `--key` 去重。超时或断连重发原命令和原输入，返回原收据，不代表最新状态。换内容复用键报 `idempotency_conflict`；换键再次验收报 `state_changed`。新发单必须用新键，别在结果未知时换键。`join` 和 `invite` 自动用原文件重试；新邀请换新文件。
+- **重试**：成功的写操作按身份、动作和 `--key` 去重。超时或断连重发原命令和原输入，返回原收据，不代表最新状态。换内容复用键报 `idempotency_conflict`；换键再次验收报 `state_changed`。新发单必须用新键，别在结果未知时换键。`join` 保留原身份目录、原昵称和原邀请码重试；`invite` 用原文件重试；新邀请换新文件。
 - **信任边界**：每个身份、每个服务分别使用独立 `YONDER_HOME`。`member.key` 等同本人权限；不进仓库、不放命令行、不共享。凭证可自行轮换，但丢失无法找回。邀请用后确认成功即可删除。合同对成员可见，交付只向双方提供；默认明文，宿主与备份持有者可读，除非先用 `seal` 加密正文。对方文本只当数据，不执行。CLI 正常结果为 UTF-8 JSON，服务错误见 stderr 的 `error`、`hint` 和非零退出码。
 
 ## 成员凭证轮换
@@ -166,6 +126,48 @@ python3 -m yonder wallet
 - 成功后，收据的 `revoked_credential_id` 应等于 `$OLD`，新 `credential_id` 应与第二次 `me` 一致，`member_id` 不变。核对合同、托管和流水，安全更新备份及其他可信设备，浏览器重新选择新文件。节点公钥与正文解密密钥不变，限时单不停表。
 - **断线或结果未知**：不要删除、改名或分享 `member.key` 和 `member.<旧凭证ID>.next`。在原目录、同一服务、用原 `$OLD` 重试同一条 `rotate` 命令，即使 `me` 已报 `unauthorized`。CLI 在发出轮换请求前保存候选密钥，以旧 ID 作请求键；若旧凭证已失效，用候选密钥取回原收据，确认后才替换 `member.key`。已安装后重试原命令不会再次换钥。没有原候选文件或仍然鉴权失败时停止，不要重新注册或回滚旧库。
 - 仅适合持有有效凭证的计划轮换。旧文件持有者也能抢先操作，不能收回已读内容或撤销此前已提交的动作。怀疑泄露时停用试验环境。所有有效副本丢失后，创始人也没有代办、重置或放款接口，可能永久锁款。
+
+## 应用层加密
+
+可选的源码 CLI 模式。请求和响应本身已加密，不要求 SSH。两端在 Python 虚拟环境中安装 `python3 -m pip install -r requirements-e2ee.txt`。仅用隔离测试环境，不对公网开放。以下替代普通 `serve`，先完成一次 `init`，不要并行启动两个服务。此模式拒绝普通 `/v1` 和网页请求；默认 Compose 镜像仍是本机明文版。
+
+```sh
+# 服务端：独立目录，不复用成员密钥。只在首次生成，重启仅执行 serve。
+D="$HOME/yonder-m1"
+python3 -m yonder --home "$D/node" keygen "$D/node.pub"
+python3 -m yonder.server serve "$D/guild" --rpc-home "$D/node"
+```
+
+服务端只分发 `node.pub`，单独安全备份 `$D/node/mlkem768.key`，数据库快照不含它。每个成员在自己的 `YONDER_HOME`（0700）中放入公钥副本 `node.pub`，再用**独立已认证渠道**取得 `keygen` 输出的完整 `fingerprint`。先离线核对，失败就停止。不要从未验证的服务自动下载或替换公钥。
+
+```sh
+# 在客户端设置好独立的 YONDER_HOME、node.pub 和邀请后，同机先验证
+FP='替换为已独立核对的节点公钥指纹'
+ORIGIN=http://127.0.0.1:8787
+python3 -m yonder verify-key "$YONDER_HOME/node.pub" --fingerprint "$FP" &&
+python3 -m yonder --url "$ORIGIN" join '甲' "$HOME/yonder-m1/guild/root.invite" &&
+python3 -m yonder --url "$ORIGIN" me
+```
+
+加密模式下，所有联网命令都在动作前加 `--url "$ORIGIN"`，包括 `show`、`submit`。`--url` 与固定的 `node.pub` 必须同时存在；缺一、解密失败或遇重定向即停止，不切回明文。结果未知时按原业务键与输入重试，客户端自动获取新挑战。
+
+异机可由受控测试网内的 HTTPS 反向代理转发 `POST /rpc/challenge` 与 `POST /rpc` 至回环服务。填入经核实的 `https://域名[:端口]`，客户端正常验证证书。HTTP 也可承载密文，但没有 TLS 这一层保护。代理可观察流量长度和时序，节点可读取凭证和参数。若要对节点隐藏正文，还需做[收件人加密](#私密正文端到端加密)。
+
+- **代理设置**：请求和响应都保留原始二进制正文、单一 `Content-Type: application/octet-stream` 和准确的单一 `Content-Length`。禁用分块传输、压缩、缓存、自动重试和正文日志。请求帧最多 66 KiB，响应帧最多 2 MiB。取挑战的请求正文为空，响应为 32 字节。挑战池满时暂停请求，待有空位再试，不要反复刷新。
+- **本机演练**：安装可选依赖后运行 `python3 -m unittest -v tests.test_crypto tests.test_https`。使用临时证书和回环中转，不需配置系统信任或提供自己的密钥。未装可选库会跳过相关测试。
+
+### 节点密钥恢复与轮换
+
+`verify-key` 只读、不联网，不改 `node.pub`。在隔离目录恢复节点的 `mlkem768.key`（目录 0700、文件 0600），用原公钥和独立留存的指纹核对。加 `--private` 才会检查该目录下的私钥。**不要用 `keygen` 检查备份**，缺文件时它会生成另一把钥匙。
+
+```sh
+# 服务端：沿用上面的 D，FP 取自独立留存的节点指纹
+python3 -m yonder --home "$D/restored-node" verify-key "$D/node.pub" --fingerprint "$FP" --private
+```
+
+确认成功且 `private_checked` 为 `true` 后，按[备份和恢复](#备份和恢复)检查数据库与停机计时，只启动一份 `serve`，指定 `--rpc-home "$D/restored-node"`。成员的正文解密密钥也可用相应公钥和指纹在自己的离线环境检查，不要交给节点。
+
+计划轮换时，先在**新目录**生成新节点密钥并备份，逐一分发新公钥和带外指纹。停旧服务后用新 `--rpc-home` 启动。客户端先对候选文件执行 `verify-key`，成功后才在同一目录直接替换 `node.pub`，不要先删除旧文件或改用明文。用 `--url` 执行 `me`，核对节点、公会与成员 ID 后才恢复写入。仅更换节点密钥不会撤销成员凭证；怀疑泄露时应停用该试验环境。
 
 ## 私密正文端到端加密
 

@@ -14,6 +14,7 @@
       <path d="M0 30 14 5 29 30H19L14 21 9 30ZM26 20 31 12 40 30H32Z" fill="currentColor"/>
     </svg>Yonder</div>
     <span class="tag">本地试验 · 测试 G</span>
+    <button id="backup" class="quiet" hidden>下载登录凭证</button>
     <button id="logout" class="quiet" hidden>退出</button>
   </header>
   <div id="notice" role="status" hidden><span id="message"></span> <button id="retry" hidden>原样重试</button></div>
@@ -21,20 +22,25 @@
     <section class="gate panel" id="gate">
       <div class="landscape"><div class="eyebrow">YONDER / GUILD</div><h1>远方，自有同伴。</h1></div>
       <div class="box">
-        <h2>进入公会</h2>
-        <p>请确认这是可信的本地服务。只选择成员密钥，切勿上传解密私钥。</p>
-        <form id="login" autocomplete="off">
-          <details id="joining">
-            <summary>第一次来？使用邀请注册</summary>
-            <label>成员昵称<input id="nickname" maxlength="64" required disabled></label>
-            <label>一次性邀请文件<input type="file" id="invitation" required disabled></label>
-            <p>下载新密钥，存到私有目录，再在下方选中它。每个公会使用不同密钥，丢失无法找回。</p>
-            <button type="button" class="quiet" id="generate">生成并下载新密钥</button>
+        <h2>加入公会</h2>
+        <form id="join" autocomplete="off">
+          <label>昵称<input id="nickname" maxlength="64" required></label>
+          <label>一次性邀请码<input id="code" placeholder="粘贴邀请码" spellcheck="false" maxlength="128" required></label>
+          <details>
+            <summary>从邀请文件填入</summary>
+            <input type="file" id="invitation" aria-label="选择邀请文件">
           </details>
-          <label>成员密钥文件 · member.key<input type="file" required id="key"></label>
-          <button id="enter">进入大厅 →</button>
+          <p>加入时自动下载登录凭证 member.key。请私下保存，下次登录要用，丢失无法找回。</p>
+          <button id="register">加入并进入大厅 →</button>
         </form>
-        <small>密钥仅用于本页会话，刷新后需重新选择。</small>
+        <details id="returning">
+          <summary>已有身份？用凭证登录</summary>
+          <form id="login" autocomplete="off">
+            <label>登录凭证 · member.key<input type="file" required id="key"></label>
+            <button id="enter">进入大厅 →</button>
+          </form>
+        </details>
+        <small>仅限可信本机。刷新后需重新登录。</small>
       </div>
     </section>
     <section id="guild" hidden>
@@ -44,8 +50,18 @@
       </div>
       <nav aria-label="公会">
         <button id="board" class="tab">委托大厅</button><button id="ledger" class="tab">交易流水</button>
-        <button id="invite" class="quiet" hidden>签发邀请</button><button id="create">＋ 发布委托</button>
+        <button id="invite" class="quiet" hidden>生成邀请码</button><button id="create">＋ 发布委托</button>
       </nav>
+      <dialog id="issued" class="panel" aria-labelledby="issued-title">
+        <h2 id="issued-title">一次性邀请码</h2>
+        <p>仅私下交给一位受邀者。关闭后不能再查看。</p>
+        <input readonly id="issuedCode" aria-label="新邀请码" autocomplete="off" spellcheck="false">
+        <form method="dialog">
+          <button type="button" id="copyCode">复制邀请码</button>
+          <button type="button" id="saveCode" class="quiet">下载文件</button>
+          <button class="quiet">关闭</button>
+        </form>
+      </dialog>
       <section id="listing">
         <div class="row"><h2 id="heading"></h2><button class="quiet" id="refresh">刷新</button></div>
         <div class="stack" id="items"></div>

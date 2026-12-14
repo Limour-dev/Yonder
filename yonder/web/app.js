@@ -8,7 +8,20 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
 const money = n => `${n.toLocaleString('zh-CN')} G`;
 const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
-const secret = kind => `${kind}_${hex(crypto.getRandomValues(new Uint8Array(32)))}`;
+const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function inviteCode() {
+  const random = crypto.getRandomValues(new Uint8Array(20));
+  return Array.from(random, byte => alphabet[byte % 32]).join('').match(/.{4}/g).join('-');
+}
+
+function parseInvite(input) {
+  const value = input.trim();
+  if (/^invite_[0-9a-f]{64}$/.test(value)) return value;
+  const raw = value.replaceAll('-', '');
+  if (!/^[A-HJ-NP-Z2-9]{20}$/i.test(raw)) throw Error('请核对邀请码，或选择有效的邀请文件');
+  return raw.toUpperCase().match(/.{4}/g).join('-');
+}
+
 let token, member, task, listing, next, busy, pending;
 
 function notice(text) {
@@ -76,26 +89,46 @@ function download(filename, value) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-async function readSecret(id, kind) {
+async function readFile(id) {
   const file = $(id).files[0];
-  const value = file && file.size <= 128 ? (await file.text()).trim() : '';
-  if (!new RegExp(`^${kind}_[0-9a-f]{64}$`).test(value)) throw Error(`请选择有效的 ${kind} 文件`);
-  return value;
+  if (!file || file.size > 128) throw Error('请选择有效的文件');
+  return (await file.text()).trim();
 }
 
-$('joining').ontoggle = () => {
-  const joining = $('joining').open;
-  $('nickname').disabled = $('invitation').disabled = !joining;
-  $('enter').textContent = joining ? '注册并进入大厅 →' : '进入大厅 →';
+$('invitation').onchange = () => run(async () => {
+  $('code').value = '';
+  $('code').value = parseInvite(await readFile('invitation'));
+});
+
+// Keep one candidate across rejected codes. Start the download before consuming the invitation.
+let candidate;
+$('backup').onclick = () => download('member.key', candidate);
+$('join').onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    const invite = parseInvite($('code').value);
+    const name = $('nickname').value.trim();
+    if (!name) throw Error('请填写昵称');
+    if (!candidate) {
+      candidate = `member_${hex(crypto.getRandomValues(new Uint8Array(32)))}`;
+      download('member.key', candidate);
+    }
+    token = candidate;
+    return write('join', {name, invite}, async () => {
+      $('backup').hidden = false;
+      $('join').reset();
+      await enter();
+      return '已加入。请确认已保存 member.key，未下载成功可点击「下载登录凭证」。';
+    }, 'join');
+  });
 };
-$('generate').onclick = () => download('member.key', secret('member'));
 $('login').onsubmit = event => {
   event.preventDefault();
   run(async () => {
-    token = await readSecret('key', 'member');
-    if (!$('joining').open) return enter();
-    const invite = await readSecret('invitation', 'invite');
-    return write('join', {name: $('nickname').value, invite}, enter, 'join');
+    const value = await readFile('key');
+    if (!/^member_[0-9a-f]{64}$/.test(value)) throw Error('请选择有效的 member.key');
+    token = value;
+    return enter();
   });
 };
 
@@ -107,20 +140,39 @@ async function enter() {
   $('memberId').textContent = `成员 ${member} · 节点 ${me.node_id}`;
   $('invite').hidden = me.invited_by !== null;
   $('login').reset();
+  $('join').reset();
+  if (token !== candidate) {
+    candidate = null;
+    $('backup').hidden = true;
+  }
   $('gate').hidden = true;
   $('guild').hidden = $('logout').hidden = false;
   await list('list');
 }
 
 $('invite').onclick = () => run(async () => {
-  if (!confirm('签发单次邀请并下载到本机？请仅通过安全渠道交给受邀者。')) return;
-  const value = secret('invite');
+  const value = inviteCode();
   const hash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
   return write('invite', {invite_hash: hash}, receipt => {
-    download(`${receipt.invite_id}.invite`, value);
-    return '已签发邀请，请妥善保管下载文件。';
+    $('issuedCode').value = value;
+    $('saveCode').onclick = () => download(`${receipt.invite_id}.invite`, value);
+    $('issued').showModal();
   }, hash);
 });
+$('issued').onclose = () => {
+  $('issuedCode').value = '';
+  $('saveCode').onclick = null;
+  $('copyCode').textContent = '复制邀请码';
+};
+$('copyCode').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('issuedCode').value);
+    $('copyCode').textContent = '已复制';
+  } catch {
+    $('issuedCode').select();
+    $('copyCode').textContent = '请手动复制';
+  }
+};
 
 function view(id) {
   for (const section of ['editor', 'listing', 'detail']) $(section).hidden = section !== id;
