@@ -1,0 +1,9 @@
+.git
+**/.yonder
+**/*.key
+**/*.invite
+**/*.sqlite3*
+**/.env
+**/.env.*
+**/.venv
+**/__pycache__
