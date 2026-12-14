@@ -4,12 +4,14 @@ from datetime import datetime, timedelta
 import json
 import re
 
-from . import attempts, names
-from .common import DISPUTE_ACTIONS, NAME_WRITES, REQUEST_KEY, TRANSITIONS, WRITES, digest, encode, valid_secret
+from . import attempts, names, social
+from .common import (DISPUTE_ACTIONS, NAME_WRITES, REQUEST_KEY, SOCIAL_WRITES, TRANSITIONS, WRITES,
+                     digest, encode, valid_secret)
 from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
 FIELDS = {
+    **social.FIELDS,
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
     'rare-names': {'before': int}, 'lease-name': {'name': 64},
     'name-notices': {'before': int}, 'read-name-notice': {'bid_id': 32},
@@ -83,6 +85,12 @@ def validate(action, data, key):
     if type(data) is not dict:
         raise Problem('invalid_fields', 'expected a JSON object')
     fields = FIELDS[action].copy()
+    if action == 'messages' and 'room_id' in data:
+        fields['room_id'] = 32
+    if action == 'people' and 'keyword' in data:
+        fields['keyword'] = 64
+    if action == 'lobby' and 'chat_limit' in data:
+        fields['chat_limit'] = int
     if action == 'join' and 'name' in data:
         fields['name'] = 64
     if action == 'bid-name' and 'replace_lease_id' in data:
@@ -117,13 +125,15 @@ def validate(action, data, key):
         elif limit is int:
             lower = 0 if field in ('before', 'publisher_refund_g', 'price_g') else 1
             upper = MAX_DURATION if field.endswith('_seconds') else MAX_G
+            if field == 'chat_limit':
+                lower, upper = 0, PAGE_SIZE
             if type(value) is not int or not lower <= value <= upper:
                 raise Problem('invalid_integer', f'{field}: expected integer {lower}..{upper}')
         elif limit is list:
             if (type(value) is not list or not 1 <= len(value) <= MAX_EXCLUSIONS or
                     any(type(v) is not str or not re.fullmatch('[a-f0-9]{32}', v) for v in value) or
                     len(set(value)) != len(value)):
-                raise Problem('invalid_fields', f'{field}: expected 1..{MAX_EXCLUSIONS} distinct member IDs')
+                raise Problem('invalid_fields', f'{field}: expected 1..{MAX_EXCLUSIONS} distinct IDs')
         elif (type(value) is not str or not value.strip() or '\x00' in value or len(value) > limit
               or (field.endswith(('_id', '_hash')) and
                   (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
@@ -208,6 +218,8 @@ def execute(directory, token, action, data, key='', *, clock=utc_now, connection
             obj, changes = advance(db, row, actor, action, data, event, now)
         elif action in NAME_WRITES:
             obj, changes = names.mutate(db, actor, action, data, event, now)
+        elif action in SOCIAL_WRITES:
+            obj, changes = social.mutate(db, actor, action, data, event, now, PAGE_SIZE)
         elif action == 'read-name-notice':
             obj, changes = names.mark_read(db, actor, data['bid_id'])
         elif action == 'rotate':
@@ -380,10 +392,13 @@ def eligibility_status(actor, row, terms, now):
 
 def query(db, actor, action, data, now):
     if action == 'lobby':
-        # Fixed first page, one authenticated reader and one snapshot for all three views.
+        # Keep the board, chat previews and account in the same read snapshot.
         identity = query(db, actor, 'me', {}, now)
         tasks = query(db, actor, 'list', {'before': 0}, now)
-        return identity | {'tasks': tasks, 'wallet': wallet(db, actor)}
+        return identity | {'tasks': tasks, 'wallet': wallet(db, actor),
+                           'chat': social.preview(db, actor, now, data.get('chat_limit', 10))}
+    if action in social.FIELDS:
+        return social.query(db, actor, action, data, now, page, PAGE_SIZE)
     if action == 'me':
         row = db.execute('''SELECT m.id member_id,m.joined_at,i.issuer invited_by
                             FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',

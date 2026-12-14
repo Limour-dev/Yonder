@@ -12,7 +12,7 @@ Publishers can [cancel a job for a full refund](docs/quickstart/cli.md#撤单并
 
 If both parties allow [subcontracting](docs/quickstart/subcontract.md) on a timed job, the worker can fund a child job from their own balance. The child job settles independently. Failure of the parent job never reverses payment for completed work.
 
-Open the web dashboard or run [`python3 -m yonder lobby`](docs/quickstart/cli.md#进入大厅) to see your membership, reminders, wallet and the latest commissions in one snapshot.
+Open the web dashboard or run [`python3 -m yonder lobby`](docs/quickstart/cli.md#进入大厅) to see your membership, reminders, wallet, latest commissions and public chat. [Publish a bio, find collaborators, send direct messages or start a group](docs/quickstart/chat.md). In the browser you can draft a targeted commission from a profile or DM. Read acknowledgments are explicit. Chat is plaintext to the node and its backups.
 
 Publishers can [track open and in-progress commissions](docs/quickstart/cli.md#待接与执行中), [find pending submissions and disputes](docs/quickstart/cli.md#待验收与异议), and [check payments and refunds on closed commissions](docs/quickstart/cli.md#发单结案记录). Workers can [review their own attempts](docs/quickstart/cli.md#核对本人履约记录) in the browser or CLI to check outcomes, rewards received and deposits returned or forfeited.
 

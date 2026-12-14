@@ -14,6 +14,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   lease_changed: '租约已变化，请刷新昵称租约', too_early: '到期前最后 7 天才能续约',
   leading_bid: '已有领先出价，暂不能更换、续约或再次出价', bid_too_low: '出价须高于当前最高价，请刷新',
   auction_closed: '本轮竞拍已结束或尚未开放，请刷新',
+  unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写 1 至 15 位其他公会成员的完整 ID',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
   invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
 const money = n => `${n.toLocaleString('zh-CN')} G`;
@@ -68,6 +69,7 @@ async function api(action, data = {}, key) {
     if (action === 'post' && result.error === 'invalid_fields') {
       throw Error('请核对接单限制：使用本公会其他成员的 ID，不重复或冲突，并至少留一人可接单。');
     }
+    if (action === 'profile' && result.error === 'not_found') return null;
     throw Error(errors[result.error] || `${result.error}: ${result.hint}`);
   }
   return result;
@@ -186,7 +188,10 @@ $('copyCode').onclick = async () => {
 };
 
 function view(id) {
-  for (const section of ['editor', 'listing', 'detail']) $(section).hidden = section !== id;
+  for (const section of ['editor', 'listing', 'detail', 'community', 'conversations']) $(section).hidden = section !== id;
+  $('square').hidden = id !== 'listing' || listing !== 'list';
+  $('talk').classList.toggle('active', id === 'conversations');
+  $('directory').classList.toggle('active', id === 'community');
   $('board').classList.toggle('active', id === 'detail' || (id === 'listing' && listing === 'list'));
   $('ledger').classList.toggle('active', id === 'listing' && listing === 'history');
   $('postings').classList.toggle('active', id === 'listing' && listing === 'postings');
@@ -453,9 +458,192 @@ const listings = {
   'name-notices': ['我的竞拍结果', nameNotice, '暂无中标或退款记录。领先中的出价请查看「昵称租约」。'],
 };
 
+function showUnread(count) {
+  $('talk').textContent = count ? `消息（${count} 未读）` : '消息';
+}
+
+function chatLine({sender, name, sent_at, body, preview, truncated}) {
+  const line = text('div', '', 'chatLine');
+  const author = text('button', name, 'quiet');
+  author.dir = 'auto';
+  author.title = `查看档案 · ${sender}`;
+  author.onclick = () => run(() => showProfile(sender, name));
+  line.append(author, text('small', new Date(sent_at).toLocaleString()),
+    text('p', body ?? (preview + (truncated ? '…' : ''))));
+  return line;
+}
+
+function targetButton(memberId) {
+  const button = text('button', '定向发单', 'quiet');
+  button.onclick = () => {
+    const form = $('post');
+    if ([...new FormData(form).values()].some(Boolean) && !confirm('清空已有草稿并起草新的定向委托？')) return;
+    form.reset();
+    form.elements.target_member_id.value = memberId;
+    form.querySelector('details').open = true;
+    view('editor');
+    notice('已填入指定成员 ID。合同对全公会可见，请勿复制私聊内容。尚未发布或扣款。');
+  };
+  return button;
+}
+function profileCard({member_id, name, bio}) {
+  const card = text('article', '', 'panel entry');
+  card.append(text('strong', name), text('small', member_id), text('pre', bio ?? '未发布公开档案'));
+  if (member_id !== member) {
+    const dm = text('button', '私聊');
+    dm.onclick = () => run(() => newConversation('dm', member_id));
+    const actions = text('div', '', 'row');
+    actions.append(dm, targetButton(member_id));
+    card.append(actions);
+  }
+  return card;
+}
+
+async function showProfile(member_id, name) {
+  const profile = await api('profile', {member_id});
+  $('people').replaceChildren(profileCard(profile ?? {member_id, name}));
+  $('morePeople').hidden = $('bioForm').hidden = true;
+  view('community');
+}
+
+async function findPeople(keyword = '', before = 0) {
+  const page = await api('people', keyword ? {keyword, before} : {before});
+  view('community');
+  if (!before) {
+    $('people').replaceChildren();
+    $('keyword').value = keyword;
+    $('bioForm').hidden = true;
+  }
+  $('people').append(...page.items.map(profileCard));
+  if (!$('people').childElementCount) $('people').append(text('p', '没有匹配的公开档案。可以先写下你的自述。'));
+  $('morePeople').hidden = !page.next_before;
+  $('morePeople').onclick = () => run(() => findPeople(keyword, page.next_before));
+}
+$('directory').onclick = () => run(() => findPeople());
+$('findPeople').onsubmit = event => {
+  event.preventDefault();
+  run(() => findPeople($('keyword').value.trim()));
+};
+$('editBio').onclick = () => run(async () => {
+  const profile = await api('profile', {member_id: member});
+  $('bio').value = profile?.bio ?? '';
+  $('hideBio').hidden = !profile;
+  $('bioForm').hidden = false;
+});
+$('bioForm').onsubmit = event => {
+  event.preventDefault();
+  run(() => write('publish-profile', {body: $('bio').value}, () => findPeople()));
+};
+$('hideBio').onclick = () => run(() => write('hide-profile', {}, async () => {
+  $('bio').value = '';
+  await findPeople();
+  return '档案已撤下，不会清除历史发言。';
+}));
+
+function roomTitle(room) {
+  if (room.kind === 'public') return '公屏';
+  if (room.kind === 'group') return `群聊 · ${room.title}`;
+  return `私聊 · ${room.members.find(m => m.member_id !== member).name}`;
+}
+
+async function inbox(before = 0) {
+  const page = await api('inbox', {before});
+  showUnread(page.total_unread);
+  if (!before) $('inbox').replaceChildren();
+  for (const room of page.items) {
+    const button = text('button', `${roomTitle(room)} · ${room.unread} 未读`, 'quiet');
+    button.onclick = () => run(() => thread(room.room_id, room.unread > 0));
+    $('inbox').append(button);
+  }
+  $('moreRooms').hidden = !page.next_before;
+  $('moreRooms').onclick = () => run(() => inbox(page.next_before));
+}
+
+// Bind each draft to its audience. Never carry private text into a public composer.
+function composer(action, room_id) {
+  view('conversations');
+  $('compose').reset();
+  $('groupForm').reset();
+  $('proposal').replaceChildren();
+  $('groupForm').hidden = action !== 'group';
+  $('compose').hidden = action === 'group';
+  $('thread').hidden = action === 'dm' || action === 'group';
+  $('recipientLabel').hidden = action !== 'dm';
+  $('recipient').required = action === 'dm';
+  $('sendMessage').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '发送私聊' : '发送到本会话';
+  $('compose').onsubmit = event => {
+    event.preventDefault();
+    const data = {body: $('chatBody').value};
+    if (action === 'dm') data.member_id = $('recipient').value;
+    if (action === 'send') data.room_id = room_id;
+    run(() => write(action, data, async receipt => {
+      $('compose').reset();
+      await thread(action === 'chat' ? null : receipt.room_id);
+      await inbox();
+    }));
+  };
+}
+
+async function newConversation(kind, recipient = '') {
+  await inbox();
+  composer(kind);
+  $('roomName').textContent = kind === 'group' ? '新建群聊' : '发起私聊';
+  $('audience').textContent = kind === 'group' ? '加入 1–15 位同伴。名单对全群可见，创建后不可变更。' : '请核对成员 ID，不要使用昵称。';
+  $('recipient').value = recipient;
+}
+$('groupForm').onsubmit = event => {
+  event.preventDefault();
+  const data = {title: $('groupTitle').value, member_ids: $('groupMembers').value.trim().split(/\s+/)};
+  run(() => write('group', data, async receipt => {
+    await thread(receipt.room_id);
+    await inbox();
+  }));
+};
+
+async function thread(room_id, unread = false, before = 0) {
+  const target = room_id ? {room_id} : {};
+  const page = unread ? await api('unread', target) : await api('messages', {...target, before});
+  const {room, items} = page;
+  if (!before) {
+    composer(room_id ? 'send' : 'chat', room_id);
+    $('roomName').textContent = roomTitle(room);
+    $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
+    $('proposal').replaceChildren();
+    if (room.kind === 'dm') $('proposal').append(targetButton(room.members.find(m => m.member_id !== member).member_id));
+    $('messages').replaceChildren();
+    $('messages').scrollTop = 0;
+  }
+  $('messages').append(...items.map(chatLine));
+  if (!items.length && !before) $('messages').append(text('p', unread ? '未读已清空。可刷新历史查看完整对话。' : '还没有消息。'));
+  $('latest').onclick = () => run(() => thread(room_id));
+  $('older').hidden = !page.next_before;
+  $('older').onclick = () => run(() => thread(room_id, false, page.next_before));
+  $('loadUnread').hidden = !room_id;
+  $('loadUnread').textContent = `最早未读（共 ${room.unread ?? 0} 条）`;
+  $('loadUnread').onclick = () => run(() => thread(room_id, true));
+  $('ack').hidden = !unread || !items.length;
+  $('ack').textContent = `确认本页 ${items.length} 条已读，继续查看`;
+  $('ack').onclick = () => run(() => write('read-chat', {room_id, message_ids: items.map(m => m.message_id)}, async () => {
+    await thread(room_id, true);
+    await inbox();
+  }));
+}
+$('newDm').onclick = () => run(() => newConversation('dm'));
+$('newGroup').onclick = () => run(() => newConversation('group'));
+$('talk').onclick = $('openChat').onclick = () => run(async () => {
+  await inbox();
+  await thread(null);
+});
+$('publicRoom').onclick = () => run(() => thread(null));
+$('inboxRefresh').onclick = () => run(() => inbox());
+
 function renderLobby(snapshot) {
   renderList('list', 0, snapshot.tasks);
   renderAccount(snapshot, snapshot.wallet);
+  const {public: lines, unread} = snapshot.chat;
+  showUnread(unread.dm + unread.group);
+  $('chatter').replaceChildren(...lines.map(chatLine));
+  if (!lines.length) $('chatter').append(text('p', '还没有人发言。来打个招呼，或找一位一起做事的同伴。'));
 }
 
 async function list(action, before = 0) {

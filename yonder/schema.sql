@@ -101,6 +101,40 @@ CREATE UNIQUE INDEX failure_once ON events(object_id) WHERE action IN ('timeout'
 CREATE UNIQUE INDEX decline_priority_once ON events(object_id) WHERE action='decline-priority';
 CREATE UNIQUE INDEX award_once ON events(object_id) WHERE action='award-name';
 
+-- Only published self-descriptions appear in member discovery.
+CREATE TABLE profiles (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id TEXT NOT NULL UNIQUE REFERENCES members(id),
+    bio TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE rooms (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('public','dm','group')),
+    pair TEXT UNIQUE,
+    title TEXT,
+    CHECK ((kind='public') = (id='public')),
+    CHECK ((kind='dm') = (pair IS NOT NULL)),
+    CHECK ((kind='group') = (title IS NOT NULL))
+) STRICT;
+INSERT INTO rooms(id,kind) VALUES ('public','public');
+CREATE TABLE participants (
+    room_id TEXT NOT NULL REFERENCES rooms(id) CHECK (room_id!='public'),
+    member_id TEXT NOT NULL REFERENCES members(id),
+    seq INTEGER NOT NULL,
+    read_seq INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (room_id,member_id),
+    UNIQUE (member_id,seq)
+) STRICT;
+CREATE TABLE messages (
+    room_id TEXT NOT NULL REFERENCES rooms(id),
+    seq INTEGER NOT NULL,
+    message_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    sender TEXT NOT NULL REFERENCES members(id),
+    body TEXT NOT NULL,
+    sent_at TEXT NOT NULL,
+    PRIMARY KEY (room_id,seq)
+) STRICT;
 -- Current projections only. Events retain the original leases, bids and awards.
 CREATE TABLE name_leases (
     name_key TEXT PRIMARY KEY,

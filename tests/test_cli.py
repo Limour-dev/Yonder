@@ -58,6 +58,25 @@ class TwoClients(ClientCase):
         self.guild = snapshot
         self.start(snapshot, *options)
 
+    def test_meet_chat_and_resume_unread_after_restart(self):
+        ids = self.join_members('B', 'C')
+        self.cli('B', 'chat', '--key', 'public', body=b'hello')
+        self.cli('B', 'publish-profile', '--key', 'bio', body=b'proofreading')
+        peer = self.cli('A', 'lobby', '--chat-limit', '1')['chat']['public'][0]['sender']
+        self.assertEqual(self.cli('A', 'profile', peer)['bio'], 'proofreading')
+        first = self.cli('A', 'dm', peer, '--key', 'ask', body=b'interested?')
+        group = self.cli('A', 'group', 'team', peer, ids['C'], '--key', 'team')['room_id']
+        self.cli('A', 'send', group, '--key', 'plan', body=b'plan')
+        self.stop()
+        self.start(self.guild)
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
+        room = first['room_id']
+        self.cli('C', 'messages', room, error='not_found')
+        self.assertEqual(self.cli('B', 'unread', room)['items'][0]['body'], 'interested?')
+        self.cli('B', 'read-chat', room, first['message_id'], '--key', 'read')
+        self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 0, 'group': 1})
+        self.assertEqual(self.cli('C', 'messages', group)['items'][0]['body'], 'plan')
+
     def test_pasted_invite_replays_like_file_and_cannot_be_reused(self):
         root = (self.guild / 'root.invite').read_bytes()
         self.assertRegex(root, rb'^(?:[A-HJ-NP-Z2-9]{4}-){4}[A-HJ-NP-Z2-9]{4}\n$')

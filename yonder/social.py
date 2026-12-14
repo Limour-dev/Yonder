@@ -1,0 +1,135 @@
+"""Guild chat and opt-in profiles. All calls share the authenticated service transaction."""
+
+from .store import Problem, uid
+
+FIELDS = {
+    'chat': {'body': 1000}, 'dm': {'member_id': 32, 'body': 1000},
+    'group': {'title': 48, 'member_ids': list}, 'send': {'room_id': 32, 'body': 1000},
+    'inbox': {'before': int}, 'messages': {'before': int}, 'unread': {'room_id': 32},
+    'read-chat': {'room_id': 32, 'message_ids': list},
+    'publish-profile': {'body': 500}, 'hide-profile': {},
+    'people': {'before': int}, 'profile': {'member_id': 32},
+}
+
+# Sequence numbers are local to a room (or a member's inbox), not guild activity counters.
+MESSAGES = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.body,m.sent_at
+              FROM messages m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
+              WHERE m.room_id=?'''
+ROOMS = '''SELECT p.seq,p.room_id,r.kind,r.title,p.read_seq,
+                  (SELECT count(*) FROM messages m WHERE m.room_id=p.room_id
+                   AND m.seq>p.read_seq AND m.sender!=p.member_id) unread
+           FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.member_id=?'''
+PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio
+              FROM profiles p LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
+
+
+def preview(db, actor, now, limit):
+    public = []
+    for row in db.execute(MESSAGES + ' ORDER BY m.seq DESC LIMIT ?', (now, 'public', limit)):
+        item = dict(row)
+        body = item.pop('body')
+        public.append(item | {'preview': body[:100], 'truncated': len(body) > 100})
+    counts = {'dm': 0, 'group': 0}
+    counts.update(db.execute(f'SELECT kind,sum(unread) FROM ({ROOMS}) GROUP BY kind', (actor,)))
+    return {'public': public, 'unread': counts}
+
+
+def roster(db, room, now):
+    return [dict(row) for row in db.execute('''SELECT p.member_id,coalesce(n.name,p.member_id) name
+             FROM participants p LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?
+             WHERE p.room_id=? ORDER BY p.member_id''', (now, room))]
+
+
+def membership(db, actor, room):
+    row = db.execute(ROOMS + ' AND p.room_id=?', (actor, room)).fetchone()
+    if not row:
+        raise Problem('not_found', 'check room ID in your inbox', 404)
+    return dict(row)
+
+
+def incoming(db, actor, room, now, limit):
+    return [dict(row) for row in db.execute(MESSAGES + ''' AND m.seq>? AND m.sender!=?
+            ORDER BY m.seq LIMIT ?''', (now, room['room_id'], room['read_seq'], actor, limit))]
+
+
+def query(db, actor, action, data, now, page, page_size):
+    if action == 'profile':
+        row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
+        if not row:
+            raise Problem('not_found', 'no published profile', 404)
+        return dict(row)
+    before = data.get('before', 0)
+    if action == 'people':
+        keyword = data.get('keyword', '')
+        return page(db, PROFILES + ''' WHERE (?=0 OR p.seq<?) AND
+                    (instr(lower(p.bio),lower(?)) OR instr(lower(n.name),lower(?)))
+                    ORDER BY p.seq DESC LIMIT ?''', (now, before, before, keyword, keyword))
+    if action == 'inbox':
+        result = page(db, ROOMS + ' AND (?=0 OR p.seq<?) ORDER BY p.seq DESC LIMIT ?',
+                      (actor, before, before))
+        for room in result['items']:
+            room['members'] = roster(db, room['room_id'], now)
+        result['total_unread'] = db.execute(f'SELECT coalesce(sum(unread),0) FROM ({ROOMS})', (actor,)).fetchone()[0]
+        return result
+    room_id = data.get('room_id', 'public')
+    room = {'kind': 'public'}
+    if room_id != 'public':
+        room = membership(db, actor, room_id)
+        room['members'] = roster(db, room_id, now)
+    if action == 'unread':
+        return {'room': room, 'items': incoming(db, actor, room, now, page_size)}
+    return {'room': room} | page(db, MESSAGES + ' AND (?=0 OR m.seq<?) ORDER BY m.seq DESC LIMIT ?',
+                                 (now, room_id, before, before))
+
+
+def create_room(db, actor, others, title=None):
+    if actor in others or len(others) > 15 or any(
+            not db.execute('SELECT 1 FROM members WHERE id=?', (other,)).fetchone() for other in others):
+        raise Problem('invalid_members', 'choose 1..15 other members of this guild')
+    members = [actor, *others]
+    pair = None
+    if title is None:
+        pair = ':'.join(sorted(members))
+        existing = db.execute('SELECT id FROM rooms WHERE pair=?', (pair,)).fetchone()
+        if existing:
+            return existing[0]
+    room = uid()
+    db.execute('INSERT INTO rooms VALUES (?,?,?,?)', (room, 'dm' if pair else 'group', pair, title))
+    db.executemany('''INSERT INTO participants(room_id,member_id,seq)
+                      SELECT ?,?,coalesce(max(seq),0)+1 FROM participants WHERE member_id=?''',
+                   ((room, member, member) for member in members))
+    return room
+
+
+def mutate(db, actor, action, data, event, now, page_size):
+    if action == 'publish-profile':
+        db.execute('''INSERT INTO profiles(member_id,bio) VALUES (?,?)
+                      ON CONFLICT(member_id) DO UPDATE SET bio=excluded.bio''', (actor, data['body']))
+        return actor, {'member_id': actor, 'published': True}
+    if action == 'hide-profile':
+        db.execute('DELETE FROM profiles WHERE member_id=?', (actor,))
+        return actor, {'member_id': actor, 'published': False}
+    if action == 'group':
+        room_id = create_room(db, actor, data['member_ids'], data['title'])
+        return room_id, {'room_id': room_id}
+    if action == 'chat':
+        room_id = 'public'
+    elif action == 'dm':
+        room_id = create_room(db, actor, [data['member_id']])
+    else:
+        room_id = data['room_id']
+        room = membership(db, actor, room_id)
+        if action == 'read-chat':
+            # Require the exact oldest prefix. No cursor jumps via history, concurrent
+            # acknowledgements, own replies, or new arrivals between fetch and click.
+            ids = data['message_ids']
+            rows = incoming(db, actor, room, now, min(page_size, len(ids)))
+            if [row['message_id'] for row in rows] != ids:
+                raise Problem('unread_changed', 'refresh unread and confirm in order', 409)
+            seq = rows[-1]['seq']
+            db.execute('UPDATE participants SET read_seq=? WHERE room_id=? AND member_id=?',
+                       (seq, room_id, actor))
+            return room_id, {'room_id': room_id, 'read_seq': seq}
+    seq = db.execute('SELECT coalesce(max(seq),0)+1 FROM messages WHERE room_id=?', (room_id,)).fetchone()[0]
+    db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?)', (room_id, seq, event, actor, data['body'], now))
+    return room_id, {'room_id': room_id, 'message_id': event, 'seq': seq}

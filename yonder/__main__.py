@@ -44,7 +44,25 @@ def arguments():
     revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
     revoke.add_argument('invite_id', help='full ID from invites, not the code; same ID retries')
     commands.add_parser('me', help='show my membership')
-    commands.add_parser('lobby', help='show my membership, wallet and the first page of guild tasks together')
+    lobby = commands.add_parser('lobby', help='membership, wallet, board, public chat and unread counts')
+    lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS, help='0..20 previews (default 10)')
+    chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
+    dm = commands.add_parser('dm', help='send stdin to one member (server-readable)')
+    dm.add_argument('member_id')
+    group = commands.add_parser('group', help='create a fixed group with the listed other members')
+    group.add_argument('title')
+    group.add_argument('member_ids', nargs='+')
+    send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
+    send.add_argument('room_id')
+    unread = commands.add_parser('unread', help='oldest incoming unread messages; does not mark read')
+    unread.add_argument('room_id')
+    mark = commands.add_parser('read-chat', help='acknowledge consecutive message IDs from unread, oldest first')
+    mark.add_argument('room_id')
+    mark.add_argument('message_ids', nargs='+')
+    publish = commands.add_parser('publish-profile', help='publish or replace member-visible bio from stdin')
+    hide = commands.add_parser('hide-profile', help='remove my bio from discovery')
+    profile = commands.add_parser('profile', help='look up a published profile by ID')
+    profile.add_argument('member_id')
     lease = commands.add_parser('lease-name', help='claim an available ordinary nickname for 30 days, free')
     lease.add_argument('name')
     release = commands.add_parser('release-name', help='give up my nickname immediately without refund')
@@ -63,6 +81,9 @@ def arguments():
     rotate.add_argument('--credential-id', required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
     for action, help_text in [('history', 'my transfers'), ('list', 'guild tasks'),
+                              ('messages', 'public history, or private history given a room ID'),
+                              ('inbox', 'my DMs and groups with unread counts'),
+                              ('people', 'published profiles, optionally filter nickname or bio'),
                               ('attempts', 'my work attempts, outcomes and payments'),
                               ('postings', 'open and in-progress jobs I published'),
                               ('reviews', 'pending submissions and disputes on jobs I published'),
@@ -73,6 +94,10 @@ def arguments():
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
         page.add_argument('--before', type=int, default=0, help='next_before from previous page')
+        if action == 'messages':
+            page.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
+        if action == 'people':
+            page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
         if action == 'history':
             page.add_argument('--event-id', default=argparse.SUPPRESS,
                               help='only my transfers for one receipt event or closing_event_id')
@@ -136,7 +161,7 @@ def arguments():
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
                              help='G to refund from original reward; worker gets remainder and all deposits')
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, dispute, propose, settle,
-                    lease, release, renew, bid):
+                    lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     return vars(parser.parse_args())
 
@@ -273,7 +298,7 @@ def run(data):
     if action == 'invite':
         code = secret_file(data.pop('file'), 'invite', create=True)
         key = data['invite_hash'] = digest(code)
-    if action in ('submit', 'abandon', 'dispute'):
+    if action in ('submit', 'abandon', 'dispute', 'chat', 'dm', 'send', 'publish-profile'):
         expected = data.pop('ciphertext_sha256', None)
         raw = sys.stdin.buffer.read(32769)
         if expected is None:

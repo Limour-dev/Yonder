@@ -1,0 +1,92 @@
+"""Public discovery, conversation isolation and explicit read boundaries."""
+
+from tests.guild import GuildTest
+
+
+class Social(GuildTest):
+    def setUp(self):
+        super().setUp()
+        self.aid = self.call(self.a, 'me')['member_id']
+        self.bid = self.call(self.b, 'me')['member_id']
+        self.cid = self.call(self.c, 'join', self.invitation())['member_id']
+
+    def test_public_previews_history_and_opt_in_discovery(self):
+        self.assertFalse(self.call(self.b, 'people', {'before': 0})['items'])
+        self.call(self.a, 'publish-profile', {'body': '我做 Python 工具'})
+        for keyword in ('python', '工具', 'SAME'):
+            page = self.call(self.c, 'people', {'before': 0, 'keyword': keyword})
+            self.assertEqual([p['member_id'] for p in page['items']], [self.aid])
+        for n in range(21):
+            data = {'body': str(n) + '字' * 100}
+            sent = self.call(self.a, 'chat', data, str(n))
+        self.assertEqual(sent, self.call(self.a, 'chat', data, '20'))
+        self.reject('idempotency_conflict', self.a, 'chat', {'body': 'changed'}, '20')
+        self.reject('invalid_text', self.a, 'chat', {'body': ' '})
+        self.reject('invalid_text', self.a, 'chat', {'body': '字' * 1001})
+        lobby = self.call(self.b, 'lobby')['chat']
+        self.assertEqual(len(lobby['public']), 10)
+        first = lobby['public'][0]
+        self.assertEqual((first['sender'], first['name'], first['seq']), (self.aid, 'same', 21))
+        self.assertTrue(first['truncated'])
+        self.assertEqual(first['preview'], data['body'][:100])
+        self.assertFalse(self.call(self.b, 'lobby', {'chat_limit': 0})['chat']['public'])
+        self.reject('invalid_integer', self.b, 'lobby', {'chat_limit': 21})
+        page = self.call(self.b, 'messages', {'before': 0})
+        self.assertEqual(page['items'][0]['body'], data['body'])
+        self.assertEqual(self.call(self.b, 'messages', {'before': page['next_before']})['items'][0]['seq'], 1)
+        self.call(self.a, 'hide-profile')
+        self.reject('not_found', self.b, 'profile', {'member_id': self.aid})
+        self.now = '2030-03-01T00:00:00.000000+00:00'
+        self.assertEqual(self.call(self.b, 'lobby')['chat']['public'][0]['name'], self.aid)
+
+    def test_private_rooms_exclude_even_founder_and_bind_both_directions(self):
+        left, right = self.race((self.b, 'dm', {'member_id': self.cid, 'body': 'secret'}),
+                                (self.c, 'dm', {'member_id': self.bid, 'body': 'reply'}))
+        self.assertEqual(left['room_id'], right['room_id'])
+        self.assertEqual({left['seq'], right['seq']}, {1, 2})
+        group = self.call(self.b, 'group', {'title': 'team', 'member_ids': [self.cid]})
+        note = self.call(self.c, 'send', {'room_id': group['room_id'], 'body': 'secret'})
+        for receipt in (left, note):
+            ref = {'room_id': receipt['room_id']}
+            self.reject('not_found', self.a, 'messages', ref | {'before': 0})
+            self.reject('not_found', self.a, 'unread', ref)
+            self.reject('not_found', self.a, 'read-chat', ref | {'message_ids': [receipt['message_id']]})
+            self.reject('not_found', self.a, 'send', ref | {'body': 'intruder'})
+        self.assertFalse(self.call(self.a, 'inbox', {'before': 0})['items'])
+        self.assertFalse(self.call(self.a, 'people', {'before': 0, 'keyword': 'secret'})['items'])
+        self.assertFalse(self.call(self.b, 'messages', {'before': 0})['items'])
+        lobby = self.call(self.b, 'lobby')
+        self.assertNotIn('secret', str(lobby))
+        self.assertEqual(lobby['chat']['unread'], {'dm': 1, 'group': 1})
+        self.assert_ledger(3000)
+
+    def test_ack_exact_oldest_prefix_with_own_replies_and_late_arrivals(self):
+        data = {'title': 'review', 'member_ids': [self.bid, self.cid]}
+        group = self.call(self.a, 'group', data)
+        self.assertEqual(group, self.call(self.a, 'group', data))
+        ref = {'room_id': group['room_id']}
+        ids = []
+        for n in range(21):
+            ids.append(self.call(self.a, 'send', ref | {'body': str(n)}, str(n))['message_id'])
+            if n == 1:
+                self.call(self.b, 'send', ref | {'body': 'own'})
+        page = self.call(self.b, 'unread', ref)
+        self.assertEqual([m['message_id'] for m in page['items']], ids[:20])
+        self.assertEqual(self.call(self.b, 'messages', ref | {'before': 0})['room']['unread'], 21)
+        for invalid in (ids[1:3], ids[::-1], ids, [ids[0], ids[2]]):
+            self.reject('unread_changed', self.b, 'read-chat', ref | {'message_ids': invalid})
+        ack = ref | {'message_ids': ids[:20]}
+        receipt = self.call(self.b, 'read-chat', ack)
+        self.assertEqual(receipt, self.call(self.b, 'read-chat', ack))
+        self.reject('unread_changed', self.b, 'read-chat', ack, 'another-device')
+        self.assertEqual([m['message_id'] for m in self.call(self.b, 'unread', ref)['items']], ids[20:])
+        self.assertEqual(self.call(self.c, 'inbox', {'before': 0})['total_unread'], 22)
+        self.assertEqual(self.call(self.a, 'inbox', {'before': 0})['total_unread'], 1)
+
+    def test_invalid_recipients_cannot_leave_partial_rooms(self):
+        for other in (self.aid, '0' * 32):
+            self.reject('invalid_members', self.a, 'dm', {'member_id': other, 'body': 'test'})
+            self.reject('invalid_members', self.a, 'group', {'title': 'test', 'member_ids': [self.bid, other]})
+        self.reject('invalid_fields', self.a, 'group', {'title': 'x', 'member_ids': [self.bid, self.bid]})
+        self.reject('invalid_text', self.a, 'send', {'body': 'private', 'room_id': 'public'})
+        self.assertFalse(self.call(self.b, 'inbox', {'before': 0})['items'])
