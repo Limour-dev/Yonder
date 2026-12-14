@@ -218,7 +218,8 @@ def main():
                 receiver = Receiver(recipient(args.rpc_home))
             asyncio.run(GuildServer(args.directory, receiver).serve(bind, args.port))
     except KeyboardInterrupt:
-        pass
+        if args.action != 'serve':
+            parser.exit(130, f'{args.action} interrupted\n')
     except (OSError, sqlite3.Error, ValueError, OverflowError) as err:
         parser.exit(1, f'error: {err}\n')
 

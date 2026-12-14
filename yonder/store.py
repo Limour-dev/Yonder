@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from .common import digest, normalize_name, private_file, secret_file
@@ -81,13 +82,25 @@ def connect(directory: Path, *, readonly=False):
 
 
 def backup(directory: Path, target: Path):
-    with connect(directory) as db:
+    if target.exists() or target.is_symlink():
+        raise FileExistsError(f'backup target already exists: {target}')
+    # A killed process can leave the staging directory behind. Neither inspect
+    # nor serve should recognize even a complete but unchecked copy there.
+    with TemporaryDirectory(dir=target.parent, prefix='.yonder-backup-') as staging:
+        path = Path(staging) / 'pending.sqlite3'
+        with connect(directory) as db:
+            private_file(path).close()
+            with closing(sqlite3.connect(path)) as snapshot:
+                db.backup(snapshot)
+                check_database(snapshot)
+        # Reserve the name exclusively even if another backup raced the copy.
+        # Renaming a directory directly could replace an existing empty one.
         target.mkdir(mode=0o700)
-        path = target / DB_NAME
-        private_file(path).close()
-        with closing(sqlite3.connect(path)) as snapshot:
-            db.backup(snapshot)
-            check_database(snapshot)
+        try:
+            path.rename(target / DB_NAME)
+        except OSError:
+            target.rmdir()
+            raise
 
 
 class Problem(Exception):
