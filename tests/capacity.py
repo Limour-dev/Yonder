@@ -2,7 +2,8 @@
 
 import argparse
 import asyncio
-from collections import Counter, deque
+from collections import Counter, defaultdict, deque
+from contextvars import ContextVar
 from datetime import datetime
 from itertools import count
 import json
@@ -129,7 +130,7 @@ def reconcile(directory, publisher, pending, closed):
     return report
 
 
-def reopen_orders(directory, publisher, worker, number, records):
+def reopen_orders(directory, publisher, worker, number, records, closed):
     # Only these synthetic contracts use an accelerated clock. No live timers exist yet.
     terms = dict(duration_seconds=2, allow_abandon=True, extension_seconds=2)
     now = utc_now()
@@ -158,7 +159,8 @@ def reopen_orders(directory, publisher, worker, number, records):
             else:
                 now = service.deadline_after(now, 3)
                 execute(directory, worker, 'submit', ref | {'body': 'done'}, key, clock=clock)
-                execute(directory, publisher, 'accept', ref, key, clock=clock)
+                receipt = execute(directory, publisher, 'accept', ref, key, clock=clock)
+                closed[task, attempt] = receipt['event_id']
                 records[task, attempt] = ('accepted', 3, 7, 2, 7, 2, 0)
 
 
@@ -214,7 +216,7 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
             execute(directory, worker, 'submit', ref | {'body': 'done'}, key)
             if i < history:
                 receipt = execute(directory, publisher, 'accept', ref, key)
-                if reconcile_orders:
+                if reconcile_orders or records is not None:
                     closed[task, taken['attempt_id']] = receipt['event_id']
                 latest.append((task, 'completed'))
             else:
@@ -238,10 +240,11 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
             metrics['reconciliation'] = reconcile(directory, publisher, submitted, closed)
     if reopen is not None:
         with connect(directory):
-            reopen_orders(directory, publisher, worker, reopen, records)
+            reopen_orders(directory, publisher, worker, reopen, records, closed)
             check_attempts(directory, worker, records, metrics)
         metrics['reopen'] = reopen
-    return metrics
+    # Reconciliation accepts newest submissions first, not in take order.
+    return metrics, closed
 
 
 def seed_peers(directory, founder):
@@ -261,6 +264,19 @@ def seed_peers(directory, founder):
                 taken = execute(directory, token, 'take', {'task_id': task, 'version': 1}, key)
                 records[task, taken['attempt_id']] = ('working', 1, 2, 1, 0, 0, 0)
     return publisher, worker, peers
+
+
+def peer_readers(mode, peers, publisher, worker, records, closed):
+    if mode in ('lobby-idle', 'lobby'):
+        *visitors, reviewer, taker = peers
+        readers = [(token, 'lobby', peers[token]) for token in visitors]
+        if mode == 'lobby':
+            return readers + [(publisher, 'outcomes', closed), (worker, 'attempts', records)]
+        return readers + [(reviewer, 'outcomes', {}), (taker, 'attempts', peers[taker])]
+    readers = [(token, 'attempts', rows) for token, rows in peers.items()]
+    if mode == 'reading':
+        readers[-1] = (worker, 'attempts', records)
+    return readers
 
 
 def seed_timers(directory, publisher, worker):
@@ -290,6 +306,17 @@ class TimedLock(asyncio.Lock):
             self.scans.append((start, acquired))
         else:
             self.writes.append(acquired - start)
+        return True
+
+
+class TimedSlots(asyncio.Semaphore):
+    # asyncio.to_thread copies the request's context into the worker thread.
+    wait = ContextVar('read_wait')
+
+    async def acquire(self):
+        start = time.monotonic()
+        await super().acquire()
+        self.wait.set(time.monotonic() - start)
         return True
 
 
@@ -367,8 +394,9 @@ def summary(seconds, digits=2):
 
 
 async def load(app, publisher, task, readers):
-    reads, writes, receipts = [], [], {}
-    peer_reads, control_reads = [], []
+    reads, writes, receipts = defaultdict(list), [], {}
+    read_stages = deque()
+    peer_reads, control_reads, entrances = [], [], []
     keys = count()
     posts, replays = {}, []
 
@@ -376,12 +404,14 @@ async def load(app, publisher, task, readers):
     def timed_execute(directory, token, action, data, key):
         start = time.monotonic()
         result = execute(directory, token, action, data, key)
+        elapsed = time.monotonic() - start
         if action == 'post':  # serialized by GuildServer.writer, not HTTP arrival order
-            elapsed = time.monotonic() - start
             if key in posts:
                 replays.append(elapsed)
             else:
                 posts[key] = elapsed
+        elif (token, action) != (publisher, 'me'):  # exclude the slow clients released after settlement
+            read_stages.append((action, TimedSlots.wait.get(), elapsed))
         return result
 
     async def writer():
@@ -393,24 +423,54 @@ async def load(app, publisher, task, readers):
             if receipts.setdefault(key, result) != result:
                 raise RuntimeError('receipt changed on replay')
 
+    async def read(token, action, data, group_samples=None):
+        start = time.monotonic()
+        result = await request(address, token, action, data)
+        elapsed = time.monotonic() - start
+        reads[action].append(elapsed)
+        if group_samples is not None:
+            group_samples.append(elapsed)
+        return result
+
     async def viewer():
         while not app.done.is_set():
-            start = time.monotonic()
-            await request(address, publisher, 'show', {'task_id': task})
-            reads.append(time.monotonic() - start)
+            await read(publisher, 'show', {'task_id': task})
 
-    async def pager(token, records, samples):
-        expected, totals = list(reversed(records)), attempt_totals(records)
+    async def lobby(token, records):
+        # Follow web enter(): identity, first page, then wallet. Finish in-flight visits.
+        locked = len(records) * POST['deposit_g']
+        while not app.done.is_set():
+            start = time.monotonic()
+            me = await read(token, 'me', {})
+            page = await read(token, 'list', {'before': 0})
+            wallet = await read(token, 'wallet', {})
+            entrances.append(time.monotonic() - start)
+            if (me['name'] != me['member_id'] or me['unread_name_notices'] or any(me['review_counts'].values()) or
+                    (wallet['available_g'], wallet['escrow_g']) != (GRANT - locked, locked)):
+                raise RuntimeError('unexpected lobby identity or funds')
+            # Concurrent posts can move the head between requests, never within a page.
+            items = page['items']
+            head = items[0]['seq']
+            if ([r['seq'] for r in items] != list(range(head, head - PAGE_SIZE, -1)) or
+                    page['next_before'] != items[-1]['seq'] or len({r['task_id'] for r in items}) != PAGE_SIZE or
+                    any(r['can_cancel'] or r['state'] not in ('working', 'open') for r in items)):
+                raise RuntimeError('unexpected lobby first page')
+
+    async def pager(token, action, records, samples):
+        expected = list(reversed(records))
+        if action == 'outcomes':
+            totals = {'accepted': len(expected), 'settled': 0, 'cancelled': 0}
+        else:
+            totals = attempt_totals(records)
         before = offset = 0
         pages = 0
         while not app.done.is_set():
-            start = time.monotonic()
-            page = await request(address, token, 'attempts', {'before': before})
-            elapsed = time.monotonic() - start
-            before = check_page(page, 'attempts', expected, totals, offset) or 0
+            page = await read(token, action, {'before': before}, samples)
+            before = check_page(page, action, expected, totals, offset) or 0
+            if action == 'outcomes' and any(row['closing_event_id'] != records[row['task_id'], row['attempt_id']]
+                                            for row in page['items']):
+                raise RuntimeError('unexpected closing receipt')
             offset = offset + PAGE_SIZE if before else 0
-            samples.append(elapsed)
-            reads.append(elapsed)
             pages += 1
         if pages < (2 if len(expected) > PAGE_SIZE else 1):
             raise RuntimeError('insufficient pagination samples')
@@ -427,19 +487,24 @@ async def load(app, publisher, task, readers):
               patch('yonder.server.sleep', app.timed_sleep)):
             async with asyncio.timeout(8), asyncio.TaskGroup() as group:
                 app.writer.scanner = group.create_task(app.scan_periodically(settled))
+                release = asyncio.Event()
                 for _ in range(SLOW):
-                    group.create_task(request(address, publisher, 'me', {}, pause=app.done))
+                    group.create_task(request(address, publisher, 'me', {}, pause=release))
                 for _ in range(WRITERS):
                     group.create_task(writer())
-                if readers:
-                    for i, (token, records) in enumerate(readers):
-                        samples = control_reads if i == READERS - 1 else peer_reads
-                        group.create_task(pager(token, records, samples))
-                else:
-                    for _ in range(READERS):
-                        group.create_task(viewer())
-                await app.done.wait()
-                app.writer.scanner.cancel()
+                async with asyncio.TaskGroup() as clients:
+                    if not readers:
+                        for _ in range(READERS):
+                            clients.create_task(viewer())
+                    for i, (token, action, records) in enumerate(readers):
+                        if action == 'lobby':
+                            clients.create_task(lobby(token, records))
+                        else:
+                            samples = control_reads if i == READERS - 1 else peer_reads
+                            clients.create_task(pager(token, action, records, samples))
+                    await app.done.wait()
+                    app.writer.scanner.cancel()
+                release.set()  # don't queue the last visits behind a burst of 32 slow clients
 
     if not reads or len(writes) < 2 or len(writes) != len(app.writer.writes):
         raise RuntimeError('missing requests or lock samples')
@@ -447,11 +512,22 @@ async def load(app, publisher, task, readers):
         raise RuntimeError('missing transactions or replay samples')
     if len({r['task_id'] for r in receipts.values()}) != len(receipts):
         raise RuntimeError('different keys produced the same task')
-    report = {'read_ms': summary(reads), 'write_ms': summary(writes), 'new_posts': len(receipts),
+    if Counter(action for action, _, _ in read_stages) != {k: len(v) for k, v in reads.items()}:
+        raise RuntimeError('missing read timing samples')
+    by_action = {action: {'http_ms': summary(samples),
+                          'wait_ms': summary(wait for a, wait, _ in read_stages if a == action),
+                          'tx_ms': summary(tx for a, _, tx in read_stages if a == action)}
+                 for action, samples in reads.items()}
+    report = {'read_ms': summary(t for samples in reads.values() for t in samples), 'read_stages': by_action,
+              'write_ms': summary(writes), 'new_posts': len(receipts),
               'write_wait_ms': summary(app.writer.writes),
               'post_tx_ms': summary(posts.values()), 'replay_tx_ms': summary(replays)}
     report.update(app.scan_report())
-    if readers:
+    if entrances:
+        if any(len(reads[action]) != len(entrances) for action in ('me', 'list', 'wallet')):
+            raise RuntimeError('incomplete lobby visits')
+        report['entrance_ms'] = summary(entrances)
+    elif readers:
         report.update(peer_read_ms=summary(peer_reads), control_read_ms=summary(control_reads))
     return report
 
@@ -503,8 +579,8 @@ def main():
     parser.add_argument('--pending', type=int, default=0, help='submissions awaiting review (0..10000)')
     parser.add_argument('--reconcile', action='store_true', help='accept pending reviews and check all outcomes before load')
     parser.add_argument('--reopen', type=int, help='add twice-reopened commissions and check worker history (0..10000)')
-    parser.add_argument('--peers', choices=('idle', 'reading'),
-                        help='page small workers under load with the original worker idle or reading')
+    parser.add_argument('--peers', choices=('idle', 'reading', 'lobby-idle', 'lobby'),
+                        help='measure worker paging or lobby visits alongside short or historical reads')
     parser.add_argument('--read-slots', type=int, choices=range(1, READERS + 1), default=READ_SLOTS,
                         help='compare concurrent read limits during mixed load (default: server setting)')
     args = parser.parse_args()
@@ -517,9 +593,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp) / 'guild'
         publisher, worker = ('member_' + secrets.token_hex(32) for _ in range(2))
-        records = {} if args.reopen is not None or args.peers == 'reading' else None
-        report = seed(directory, publisher, worker, **sizes, reconcile_orders=args.reconcile, reopen=args.reopen,
-                      records=records)
+        records = {} if args.reopen is not None or args.peers in ('reading', 'lobby') else None
+        report, closed = seed(directory, publisher, worker, **sizes, reconcile_orders=args.reconcile,
+                              reopen=args.reopen, records=records)
         report.update(sizes)
         if args.reconcile:
             sizes.update(history=args.history + args.pending, pending=0)
@@ -529,15 +605,13 @@ def main():
         if args.peers:
             writer, taker, peers = seed_peers(directory, publisher)
             load_pair = writer, taker
-            readers = list(peers.items())
-            if args.peers == 'reading':
-                readers[-1] = worker, records
+            readers = peer_readers(args.peers, peers, publisher, worker, records, closed)
             report['peers'] = args.peers
             report['idle_scan_ms'] = measure(expire_due, directory, check=lambda n: n == 0)
         tasks, deadline = seed_timers(directory, *load_pair)
         report['read_slots'] = args.read_slots
-        with patch('yonder.server.READ_SLOTS', args.read_slots):
-            app = DrillServer(directory, deadline)
+        app = DrillServer(directory, deadline)
+        app.readers = TimedSlots(args.read_slots)
         report.update(asyncio.run(load(app, load_pair[0], tasks[0], readers)))
         audit(directory, publisher, worker, tasks, report['new_posts'], **sizes, peers=peers, load_pair=load_pair)
         report['peak_rss_kib'] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss

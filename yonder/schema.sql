@@ -72,6 +72,8 @@ CREATE TABLE attempts (
 CREATE INDEX working_attempts ON tasks(current_attempt) WHERE state='working';
 CREATE INDEX active_by_publisher ON tasks(publisher) WHERE state IN ('open','working');
 CREATE INDEX pending_by_publisher ON tasks(publisher) WHERE state='submitted';
+CREATE INDEX closed_by_publisher ON tasks(publisher,state,current_attempt,id,version)
+    WHERE state IN ('completed','cancelled');
 CREATE TABLE submissions (
     attempt_id TEXT PRIMARY KEY REFERENCES attempts(id),
     body TEXT NOT NULL,

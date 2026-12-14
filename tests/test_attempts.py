@@ -329,6 +329,11 @@ class Outcomes(ContractCase):
         self.assertEqual((row['publisher_funding_g'], row['publisher_refund_g'], row['publisher_spent_g'],
                           row['prior_forfeit_g'], row['worker_reward_g'], row['reward_g']),
                          (500, 125, 375, 100, 475, 600))
+        # A partial refund and payment share one closing event, but only pay is the cursor.
+        ledger = self.call(self.a, 'history', {'before': 0})['items']
+        payment, = [t for t in ledger if t['event_id'] == receipt['event_id'] and t['kind'] == 'pay']
+        self.assertEqual(row['seq'], payment['seq'])
+        self.assertEqual(self.outcomes(self.a, payment['seq'])['items'], [])
         self.assertNotIn('private', str(page))
         for actor in (self.b, self.c):
             self.assertEqual(self.outcomes(actor)['items'], [])
@@ -351,6 +356,9 @@ class Outcomes(ContractCase):
         oldest = cancel(posts[-1])
         for post in reversed(posts[1:-1]):
             cancel(post)
+        # A newer closure by a different publisher must not displace the last row of page one.
+        other = self.call(self.b, 'post', POST)
+        self.call(self.b, 'cancel', {'task_id': other['task_id'], 'version': 1})
         first = self.outcomes(self.a)
         self.assertEqual([r['task_id'] for r in first['items']], [p['task_id'] for p in posts[1:-1]])
         claim = self.call(self.b, 'take', {'task_id': posts[0]['task_id'], 'version': 1}, 'later')
@@ -367,4 +375,6 @@ class Outcomes(ContractCase):
         self.assertEqual((row['attempt_id'], row['worker'], row['publisher_refund_g'],
                           row['publisher_spent_g'], row['worker_reward_g']), (None, None, 1, 0, 0))
         self.assertEqual(self.outcomes(self.a)['items'][0]['task_id'], posts[0]['task_id'])
+        own, = self.outcomes(self.b)['items']
+        self.assertEqual(own['funding_event_id'], other['event_id'])
         self.assert_ledger(2000)

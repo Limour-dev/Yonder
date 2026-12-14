@@ -23,7 +23,7 @@
 - 注册时 CLI 自动保存 `member.key`，网页在请求前发起同格式文件的下载，无法检查下载结果和权限。浏览器不使用 Cookie 或 Web Storage；结果未知时只按原输入和键重试。重载后先核账。
 - [Compose](../compose.yaml) 用独立命名卷、非特权用户、只读根文件系统。容器内 `--container` 监听所有 IPv4 接口以接收端口映射，宿主仅发布到 `127.0.0.1`。这不是容器间访问控制，不能与不可信服务共享网络。`Host`、`Origin` 不能代替网络隔离。健康检查仅验证 HTTP 首页。
 - [容器演练](quickstart/docker.md)与正式验收分开。[可选测试](../tests/compose_smoke.py)与源码版共用同一套 CLI 交易、重启、恢复和收据核对流程。只在临时项目上测试，不用既有公会。
-- [混合负载演练](quickstart/docker.md#混合负载演练)用同一进程内的回环客户端和服务端对照不同已完成、待验收和执行中委托量下的大厅查询、可用余额、托管和完整钱包查询、分页验收、结案与多轮履约核账、多成员并发翻页、空扫描与不同读并发上限下的批量到期延迟，按批拆分唤醒、等写锁、线程派发、执行和协程恢复，不修改服务的对外接口，也不要求运行中的公会提供指标。
+- [混合负载演练](quickstart/docker.md#混合负载演练)用同一进程内的回环客户端和服务端对照不同已完成、待验收和执行中委托量下的大厅查询、可用余额、托管和完整钱包查询、分页验收、结案与多轮履约核账、长历史成员翻页时其他成员进入大厅的耗时（分动作测量等读名额、线程执行与 HTTP 往返）、空扫描与不同读并发上限下的批量到期延迟，按批拆分唤醒、等写锁、线程派发、执行和协程恢复，不修改服务的对外接口，也不要求运行中的公会提供指标。
 
 ### 加密边界
 
@@ -50,7 +50,7 @@
 - `attempts` 传 `before`（首屏 0），只读本人作为接单者的[履约记录](quickstart/cli.md#核对本人履约记录)。以本人钱包首次锁押的流水序号倒序分页，按尝试 ID 关联原合同版本、有效截止、提交、异议和结案事件。实收赏金同时核对任务 ID 与结案事件，避免把后来付款计入先前尝试。全历史计数按本人 `take` 收据的 `object_id` 分类，每次成功接单只有一张，延期和重放不增加计数。后续页按 `by_source` 索引从 `seq < before` 倒序查锁押流水。计数和明细共用状态判断、查询时刻与读事务。
 - `postings` 传 `before`（首屏 0），用 `active_by_publisher` 部分索引查询本人发布、底层状态为 `open` 或 `working` 的委托，按 `tasks.seq` 倒序分页。`can_cancel` 复用 `effective_tasks` 的判断；当前尝试的 `effective_attempts.deadline_at` 不晚于本次查询时间时，清单显示 `pending_timeout`，不改库。`counts` 和明细共用读事务，`me` 不统计这份清单。
 - `reviews` 传 `before`（首屏 0），用 `pending_by_publisher` 部分索引按本人 ID 筛选 `effective_tasks.base_state='submitted'` 的委托（包括异议中），按当前尝试的 `submissions.rowid` 倒序分页，选出本页及判断是否有下一页所需的一条记录，再查合同、押金和最新提案。`me.review_counts` 与清单的 `counts` 都区分待验收和异议中。`latest_offer_actor` 按提案序号确定，不按时间戳排序。完整交付与提案仍通过 `show` 核对。
-- `outcomes` 传 `before`（首屏 0），从本人钱包的 `fund` 流水关联本人发布、已完成或已撤单的委托。按委托 ID 查 `pay`，按赏金账户 ID 查 `return`，不混入以尝试 ID 为引用的退押。两笔同属一次结案，取 `pay` 的 `seq` 倒序分页；无 `pay` 时取退款的 `seq`。选出本页及额外一条后才查合同、接单者和结案事件。全历史计数在同一读事务中按撤单状态及当前尝试的 `release_once` 事件分类，无需为每单查找付款和退款。明细由结案流水的事件动作区分 `accepted`、`settled` 和 `cancelled`，不按金额推断。
+- `outcomes` 传 `before`（首屏 0），计数和选页都从 `closed_by_publisher` 部分索引查本人发布、已完成或已撤单的委托。计数按撤单状态及当前尝试的 `release_once` 事件分类。选页用流水的 `(kind,reference)` 唯一索引，按委托 ID 查 `pay` 序号、按赏金账户 ID 查 `return` 序号，不混入以尝试 ID 为引用的退押。取 `pay` 的 `seq` 倒序分页；无 `pay` 时取退款的 `seq`。在同一读事务内，仅为选中的本页及额外一条查本人钱包的 `fund` 出资、支付与退款金额、合同、接单者和结案事件。明细由结案事件动作区分 `accepted`、`settled` 和 `cancelled`，不按金额推断。
 - 仅限时单可在 `post` 和 `take` 同时传 `allow_abandon: true`。`abandon` 传 `attempt_id` 和 `body`，在同一事务写入 `failure_notes`、退罚分录、新合同版本和收据。`timeout` 与 `abandon` 共用按尝试唯一的索引。`failures` 传 `task_id` 和 `before`（首屏 0），按历史尝试双方过滤后按版本倒序分页，不向列表、合同、收据或流水附带正文。
 - 可延期模板另要求双方在上述放弃选项基础上传相同的 `extension_seconds`（1..2147483647）。`extend` 传 `attempt_id` 和 `add_deposit_g`，金额须等于该尝试累计锁入额。`lock` 引用由尝试 ID 和原截止组成，`extensions` 按尝试与段起点唯一，引用对应流水。只追加，不改原尝试。`effective_attempts` 视图为列表、详情、状态推进与到期扫描提供同一截止点。
 - 限时单双方可另传 `allow_dispute: true`。`dispute` 传 `attempt_id` 和 `body`，按提交唯一写入 `disputes`。`effective_tasks` 视图把有异议的待验收单显示为 `disputed`，读写共用。`propose` 传 `attempt_id`、`publisher_refund_g` 和 `after_id`（最新方案或首提时的异议事件 ID），`offers` 每个前序事件最多一个后继。`settle` 指定同一尝试、金额和最新 `offer_id`，仅对方可确认。`accept` 与 `settle` 共用按尝试唯一的结算索引；没有后台裁决。

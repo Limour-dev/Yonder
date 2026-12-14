@@ -134,10 +134,8 @@ def reviews(db, actor, before, page):
 
 
 CLOSED = '''WITH closed AS (
-    SELECT t.id task_id,t.version,t.current_attempt attempt_id,t.state,f.destination,
-           f.event_id funding_event_id,f.amount_g publisher_funding_g
-    FROM transfers f JOIN tasks t ON t.id=f.reference
-    WHERE f.source=? AND f.kind='fund' AND t.publisher=? AND t.state IN ('completed','cancelled')
+    SELECT id task_id,version,current_attempt attempt_id,state
+    FROM tasks WHERE publisher=? AND state IN ('completed','cancelled')
 ) '''
 
 
@@ -149,33 +147,37 @@ def outcome_counts(db, actor):
                     count(*)
              FROM closed o LEFT JOIN events e ON e.object_id=o.attempt_id AND e.action IN ('accept','settle')
              GROUP BY 1'''
-    counts.update(db.execute(CLOSED + sql, ('wallet:' + actor, actor)))
+    counts.update(db.execute(CLOSED + sql, (actor,)))
     return counts
 
 
 def outcomes(db, actor, before, page):
     counts = outcome_counts(db, actor)
-    params = ('wallet:' + actor, actor)
-    # Use one transfer per closure, even for a full refund. Fetch details only for this page.
+    # The (kind,reference) index supplies both transfer sequences without reading
+    # amounts. A partial settlement has both: page by payment, not by refund.
     sql = ''', batch AS (
                  SELECT coalesce(p.seq,r.seq) seq,o.task_id,o.version,o.attempt_id,
-                        o.funding_event_id,coalesce(p.event_id,r.event_id) closing_event_id,
-                        o.publisher_funding_g,coalesce(r.amount_g,0) publisher_refund_g,
-                        coalesce(p.amount_g,0) worker_reward_g
+                        p.seq payment,r.seq refund
                  FROM closed o
                  LEFT JOIN transfers p ON p.kind='pay' AND p.reference=o.task_id
-                 LEFT JOIN transfers r ON r.kind='return' AND r.reference=o.destination
+                 LEFT JOIN transfers r ON r.kind='return' AND r.reference='reward:' || o.task_id
                  WHERE (?=0 OR coalesce(p.seq,r.seq)<?) ORDER BY seq DESC LIMIT ?
              )
-             SELECT o.*,e.created_at closed_at,
+             SELECT o.seq,o.task_id,o.version,o.attempt_id,f.event_id funding_event_id,e.id closing_event_id,
+                    f.amount_g publisher_funding_g,coalesce(r.amount_g,0) publisher_refund_g,
+                    coalesce(p.amount_g,0) worker_reward_g,e.created_at closed_at,
                     CASE e.action WHEN 'accept' THEN 'accepted' WHEN 'settle' THEN 'settled'
                                   WHEN 'cancel' THEN 'cancelled' END state,
                     c.title,c.reward_g,c.parent_attempt_id,a.worker,
-                    o.publisher_funding_g-o.publisher_refund_g publisher_spent_g,
-                    c.reward_g-o.publisher_funding_g prior_forfeit_g
-             FROM batch o JOIN events e ON e.id=o.closing_event_id
+                    f.amount_g-coalesce(r.amount_g,0) publisher_spent_g,
+                    c.reward_g-f.amount_g prior_forfeit_g
+             FROM batch o
+             JOIN transfers f ON f.kind='fund' AND f.reference=o.task_id AND f.source='wallet:' || ?1
+             LEFT JOIN transfers p ON p.seq=o.payment
+             LEFT JOIN transfers r ON r.seq=o.refund
+             JOIN events e ON e.id=coalesce(p.event_id,r.event_id)
              JOIN contracts c ON c.task_id=o.task_id AND c.version=o.version
              LEFT JOIN attempts a ON a.id=o.attempt_id
              ORDER BY o.seq DESC'''
-    result = page(db, CLOSED + sql, (*params, before, before))
+    result = page(db, CLOSED + sql, (actor, before, before))
     return result | {'total': sum(counts.values()), 'counts': counts}
