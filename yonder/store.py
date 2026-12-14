@@ -6,11 +6,11 @@ from pathlib import Path
 import sqlite3
 from uuid import uuid4
 
-from .common import digest, private_file, secret_file
+from .common import digest, normalize_name, private_file, secret_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
-SCHEMA_VERSION = 9  # Guard against mismatched development databases, not a release number.
+SCHEMA_VERSION = 10  # Guard against mismatched development databases, not a release number.
 
 
 def uid():
@@ -21,9 +21,12 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat(timespec='microseconds')
 
 
-def initialize(directory: Path, grant_g: int, clock=utc_now):
+def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=()):
     if type(grant_g) is not int or not 0 < grant_g <= MAX_G:
         raise ValueError(f'grant must be an integer between 1 and {MAX_G}')
+    rare = [normalize_name(raw) for raw in rare_names]
+    if len({key for key, _ in rare}) != len(rare):
+        raise ValueError('duplicate rare nickname')
     directory.mkdir(mode=0o700)
     bootstrap = secret_file(directory / 'root.invite', 'invite', create=True)
     path = directory / DB_NAME
@@ -40,6 +43,9 @@ def initialize(directory: Path, grant_g: int, clock=utc_now):
                    (uid(), uid(), uid(), grant_g, now))
         db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (uid(), digest(bootstrap), now))
         db.execute("INSERT INTO accounts VALUES ('issuance','issuance',NULL)")
+        db.execute("INSERT INTO accounts VALUES ('name_fees','name_fees',NULL)")
+        db.executemany('INSERT INTO rare_names(name_key,name,auction_id) VALUES (?,?,?)',
+                       ((key, name, uid()) for key, name in rare))
         check_database(db)
         db.commit()
 

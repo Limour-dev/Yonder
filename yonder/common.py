@@ -6,15 +6,29 @@ import os
 from pathlib import Path
 import re
 import secrets
+import unicodedata
 
 PORT = 8787
 MAX_BODY = 65536
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle'}
 TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTIONS
-WRITES = {'join', 'invite', 'revoke-invite', 'rotate', 'post', 'decline-priority'} | TRANSITIONS
+NAME_WRITES = {'lease-name', 'renew-name', 'release-name', 'bid-name'}
+WRITES = {'join', 'invite', 'revoke-invite', 'rotate', 'post', 'decline-priority'} | TRANSITIONS | NAME_WRITES
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1
 INVITE_CODE = re.compile(rf'[{INVITE_ALPHABET}]{{4}}(?:-[{INVITE_ALPHABET}]{{4}}){{4}}')
+
+
+def normalize_name(raw):
+    """Keep display case but reserve one key across width, case and spacing variants."""
+    if len(raw) > 64 or any(not c.isprintable() and c != '\u3000' for c in raw):
+        raise ValueError('use up to 64 printable characters')
+    name = ' '.join(unicodedata.normalize('NFKC', raw).split())
+    key = name.casefold()
+    if (not 1 <= len(name) <= 64 or re.fullmatch('[0-9a-f]{32}', key) or
+            any('\ufe00' <= c <= '\ufe0f' or '\U000e0100' <= c <= '\U000e01ef' or c == '\u034f' for c in name)):
+        raise ValueError('use a nonblank nickname, not a member ID or invisible variant')
+    return key, name
 
 
 def encode(value):

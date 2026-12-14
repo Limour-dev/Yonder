@@ -86,7 +86,7 @@ async function browser(t, home) {
 test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {timeout: 45000}, async t => {
   const root = mkdtempSync('/tmp/yonder-test-');
   const guild = `${root}/guild`;
-  execFileSync('python3', ['-m', 'yonder.server', 'init', guild, '--grant', '1000']);
+  execFileSync('python3', ['-m', 'yonder.server', 'init', guild, '--grant', '1000', '--rare-name', '远方']);
   const server = spawn('python3', ['-m', 'yonder.server', 'serve', guild, '--port', '0']);
   t.after(async () => {
     if (server.kill()) await once(server, 'exit');
@@ -236,4 +236,22 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await click('.card');
   await check(`q('take').hidden && q('decline').hidden && q('terms').textContent.includes('CLI')`);
   await check(`q('terms').textContent.includes('自筹分包')`);
+  await click('#names');
+  await check(`q('leaseInfo').textContent.includes('测试甲') && q('renewName').hidden`);
+  await click('#releaseName');
+  await check(`q('name').textContent === '${task.publisher}' && !q('leaseName').hidden`);
+  await evaluate(`q('leaseName').elements.namedItem('name').value = 'TEST B'`);
+  await click('#leaseName button');
+  await check(`q('message').textContent.includes('已被租用')`);
+  await evaluate(`q('leaseName').elements.namedItem('name').value = '新名'`);
+  await click('#leaseName button');
+  await check(`q('name').textContent === '新名' && q('items').textContent.includes('远方')`);
+  await evaluate(`q('items').querySelector('input').value = 10`);
+  await click('#items button');
+  await check(`q('leaseInfo').textContent.includes('正领先') && q('releaseName').hidden`);
+  const lot = cli(['rare-names']).items[0];
+  assert.equal(lot.amount_g, 10);
+  cli(['bid-name', lot.auction_id, '--amount', '11', '--replace-lease-id', b.name_lease.lease_id, '--key', 'outbid']);
+  await click('#refresh');
+  await check(`!q('releaseName').hidden && q('items').textContent.includes('11 G')`);
 });

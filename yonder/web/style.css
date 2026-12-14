@@ -48,6 +48,8 @@ nav { margin: 20px 0 28px; padding-bottom: 14px; border-bottom: 1px solid var(--
 .active { color: var(--teal); background: #dfece4; }
 #invite, #invite[hidden] + #create { margin-left: auto; }
 .entry button { justify-self: start; }
+#leases { margin-bottom: 24px; }
+.entry form { max-width: 24rem; }
 .row { justify-content: space-between; margin-bottom: 14px; }
 .stack { display: grid; gap: 12px; margin: 16px 0; }
 .card, .entry { display: grid; text-align: start; padding: 20px; gap: 16px; align-items: center; }

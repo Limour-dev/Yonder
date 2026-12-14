@@ -1,11 +1,16 @@
 const $ = id => document.getElementById(id);
 const states = {open: '待接单', working: '进行中', submitted: '待验收', disputed: '异议中', completed: '已结算'};
 const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', pay: '支付赏金',
-  return: '退还资金', forfeit: '押金转赏金'};
+  return: '退还资金', forfeit: '押金转赏金', name_bid: '竞拍托管', name_refund: '竞拍退款', name_rent: '昵称租金'};
 const access = {target_only: '仅指定成员', priority_then_open: '优先期后开放', open_except: '设有排除名单'};
 const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。不能撤单、退款或仲裁，失联可能永久锁款。';
 const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效、已使用或已撤回',
   invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
+  invalid_name: '请使用可见字符，不能使用成员 ID 格式', name_taken: '昵称已被租用，请换一个或留空加入',
+  rare_name: '稀有昵称仅限竞拍，可留空加入后在「昵称租约」中出价',
+  lease_changed: '租约已变化，请刷新昵称租约', too_early: '到期前最后 7 天才能续约',
+  leading_bid: '已有领先出价，暂不能更换、续约或再次出价', bid_too_low: '出价须高于当前最高价，请刷新',
+  auction_closed: '本轮竞拍已结束或尚未开放，请刷新',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
   invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
 const money = n => `${n.toLocaleString('zh-CN')} G`;
@@ -113,13 +118,12 @@ $('join').onsubmit = event => {
   run(async () => {
     const invite = parseInvite($('code').value);
     const name = $('nickname').value.trim();
-    if (!name) throw Error('请填写昵称');
     if (!candidate) {
       candidate = `member_${hex(crypto.getRandomValues(new Uint8Array(32)))}`;
       download('member.key', candidate);
     }
     token = candidate;
-    return write('join', {name, invite}, async () => {
+    return write('join', name ? {name, invite} : {invite}, async () => {
       $('backup').hidden = false;
       $('join').reset();
       await enter();
@@ -152,7 +156,7 @@ async function enter() {
   }
   $('gate').hidden = true;
   $('guild').hidden = $('logout').hidden = false;
-  await list('list');
+  await list('list', 0, me);
 }
 
 $('invite').onclick = () => run(async () => {
@@ -186,10 +190,15 @@ function view(id) {
   $('board').classList.toggle('active', id === 'detail' || (id === 'listing' && listing === 'list'));
   $('ledger').classList.toggle('active', id === 'listing' && listing === 'history');
   $('invites').classList.toggle('active', id === 'listing' && listing === 'invites');
+  const namesOpen = id === 'listing' && listing === 'rare-names';
+  $('names').classList.toggle('active', namesOpen);
+  $('leases').hidden = !namesOpen;
 }
 
-async function wallet() {
-  const funds = await api('wallet');
+async function refreshAccount(identity) {
+  const [me, funds] = await Promise.all([identity || api('me'), api('wallet')]);
+  $('name').textContent = me.name;
+  if (listing === 'rare-names') renderLease(me);
   $('available').textContent = money(funds.available_g);
   $('escrow').textContent = money(funds.escrow_g);
 }
@@ -246,13 +255,75 @@ function invitation({invite_id, state, created_at}) {
   return node;
 }
 
+function changeName(action, data, prompt) {
+  if (!confirm(prompt)) return;
+  run(() => write(action, data, async receipt => {
+    $('leaseName').reset();
+    await list('rare-names');
+    return `操作成功 · 收据 ${receipt.event_id}`;
+  }));
+}
+$('leaseName').onsubmit = event => {
+  event.preventDefault();
+  const name = event.target.elements.namedItem('name').value.trim();
+  changeName('lease-name', {name}, `确认免费租用「${name}」30 天？`);
+};
+
+let currentLease;
+function renderLease({name, name_lease: lease, leading_bid: bid}) {
+  currentLease = lease;
+  $('leaseInfo').textContent = lease ?
+    `「${name}」租至 ${new Date(lease.expires_at).toLocaleString()}。${new Date(lease.renew_from).toLocaleString()} 起可续，租金 ${money(lease.price_g)}。` :
+    '尚无昵称，当前显示成员 ID。';
+  if (bid) $('leaseInfo').textContent += ` 正领先「${bid.name}」${money(bid.amount_g)}，${new Date(bid.closes_at).toLocaleString()} 截拍。领先时不能变更租约或再次出价。`;
+  $('leaseName').hidden = Boolean(lease || bid);
+  $('releaseName').hidden = !lease || Boolean(bid);
+  $('renewName').hidden = !lease?.can_renew;
+  if (lease) {
+    const {lease_id, price_g} = lease;
+    $('releaseName').onclick = () => changeName('release-name', {lease_id}, `立即放弃「${name}」并改用成员 ID？不退租金。`);
+    $('renewName').onclick = () => changeName('renew-name', {lease_id, price_g}, `支付 ${money(price_g)}，从原到期时间续租「${name}」30 天？`);
+  }
+  for (const form of $('items').querySelectorAll('form')) form.hidden = Boolean(bid);
+}
+
+function auction({name, expires_at, amount_g, auction_id, closes_at, pending_award}) {
+  const node = text('div', '', 'panel entry');
+  node.append(text('strong', name));
+  if (expires_at) {
+    node.append(text('small', `已租用 · ${new Date(expires_at).toLocaleString()} 到期`));
+    return node;
+  }
+  node.append(text('small', closes_at ? `最高价 ${money(amount_g)} · ${new Date(closes_at).toLocaleString()} 截拍` : '可发起竞拍 · 1 G 起'));
+  if (pending_award) {
+    node.append(text('small', '等待结算，请稍后刷新'));
+    return node;
+  }
+  const form = document.createElement('form');
+  const amount = document.createElement('input');
+  Object.assign(amount, {type: 'number', min: (amount_g || 0) + 1, max: 1e15, required: true});
+  const label = text('label', '出价（G）');
+  label.append(amount);
+  form.append(label, text('button', '出价'));
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = {auction_id, amount_g: amount.valueAsNumber};
+    if (currentLease) data.replace_lease_id = currentLease.lease_id;
+    changeName('bid-name', data, `确认托管 ${money(data.amount_g)} 竞拍「${name}」30 天？不可撤回，领先时不能续约。` +
+      (currentLease ? `中标将替换「${$('name').textContent}」，原租金不退。` : ''));
+  };
+  node.append(form);
+  return node;
+}
+
 const listings = {
   list: ['全部委托', card, '还没有委托。发布第一份需求吧。'],
   history: ['我的流水', transfer, '暂无流水。'],
   invites: ['邀请记录', invitation, '暂无邀请。点击「生成邀请码」发出第一份邀请。'],
+  'rare-names': ['稀有昵称', auction, '本公会未设置稀有昵称。'],
 };
 
-async function list(action, before = 0) {
+async function list(action, before = 0, identity) {
   const page = await api(action, {before});
   listing = action;
   view('listing');
@@ -263,11 +334,12 @@ async function list(action, before = 0) {
   if (!$('items').childElementCount) $('items').append(text('p', empty));
   next = page.next_before;
   $('more').hidden = next === null;
-  await wallet();
+  await refreshAccount(identity);
 }
 $('board').onclick = () => run(() => list('list'));
 $('ledger').onclick = () => run(() => list('history'));
 $('invites').onclick = () => run(() => list('invites'));
+$('names').onclick = () => run(() => list('rare-names'));
 $('more').onclick = () => run(() => list(listing, next));
 $('refresh').onclick = () => run(() => list(listing));
 $('reload').onclick = () => run(() => show(task.task_id));
@@ -281,8 +353,9 @@ async function show(task_id) {
   view('detail');
   $('state').textContent = states[row.state];
   $('title').textContent = row.title;
-  $('taskId').textContent = `委托 ${task_id} · v${row.version} / 发布者 ${row.publisher}` +
-    (row.worker ? ` / 接单者 ${row.worker} / 尝试 ${row.attempt_id}` : '') +
+  const party = (id, name) => id === name ? id : `${id}（当前昵称：\u2068${name}\u2069）`;
+  $('taskId').textContent = `委托 ${task_id} · v${row.version} / 发布者 ${party(row.publisher, row.publisher_name)}` +
+    (row.worker ? ` / 接单者 ${party(row.worker, row.worker_name)} / 尝试 ${row.attempt_id}` : '') +
     (row.parent_attempt_id ? ` / 父单 ${row.parent_task_id} · v${row.parent_version} / 父尝试 ${row.parent_attempt_id}（独立结算）` : '');
   $('amounts').textContent = `赏金 ${money(row.reward_g)} · 初始押金 ${money(row.deposit_g)}`;
   $('criteria').textContent = row.criteria;
@@ -311,7 +384,7 @@ async function show(task_id) {
   $('decline').hidden = !(basic && row.can_decline_priority);
   $('submit').hidden = !(basic && row.state === 'working' && member === row.worker);
   $('accept').hidden = !(basic && !sealed && row.state === 'submitted' && member === row.publisher && row.submission);
-  await wallet();
+  await refreshAccount();
 }
 
 function commit(action, data, prompt) {

@@ -20,12 +20,13 @@ def token():
 
 class GuildTest(unittest.TestCase):
     now = NOW
+    rare_names = ()
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / 'guild'
-        initialize(self.path, 1000, clock=lambda: NOW)
+        initialize(self.path, 1000, clock=lambda: NOW, rare_names=self.rare_names)
         self.a, self.b, self.c = token(), token(), token()
         self.root = secret_file(self.path / 'root.invite', 'invite')
         self.call(self.a, 'join', dict(invite=self.root, name='same'))
@@ -37,7 +38,7 @@ class GuildTest(unittest.TestCase):
     def invitation(self):
         code = invite_code()
         self.call(self.a, 'invite', {'invite_hash': digest(code)}, key=secrets.token_hex(8))
-        return dict(invite=code, name='same')
+        return dict(invite=code)
 
     def reject(self, code, *args):
         with self.assertRaises(Problem) as failure:

@@ -36,17 +36,30 @@ def arguments():
     seal.add_argument('output', type=Path, help='new ciphertext file; keep for retries')
     seal.add_argument('--fingerprint', required=True, help='independently verified recipient SHA-256')
     join = commands.add_parser('join', help='register with a single-use code or invitation file')
-    join.add_argument('name')
+    join.add_argument('name', nargs='?', default='', help="optional free nickname; use '' before FILE for ID only")
     join.add_argument('file', nargs='?', type=Path, help='omit to enter the code privately or read it from stdin')
     invite = commands.add_parser('invite', help='issue an invitation (bootstrap member only)')
     invite.add_argument('file', type=Path, help='new private file; same file retries')
     revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
     revoke.add_argument('invite_id', help='full ID from invites, not the code; same ID retries')
     commands.add_parser('me', help='show my membership')
+    lease = commands.add_parser('lease-name', help='claim an available ordinary nickname for 30 days, free')
+    lease.add_argument('name')
+    release = commands.add_parser('release-name', help='give up my nickname immediately without refund')
+    renew = commands.add_parser('renew-name', help='extend my nickname 30 days in its last 7 days')
+    for command in (release, renew):
+        command.add_argument('lease_id', help='current name_lease.lease_id from me')
+    renew.add_argument('--price', dest='price_g', type=int, required=True, help='confirm price_g from me')
+    bid = commands.add_parser('bid-name', help='lock G for a 30-day nickname; highest bid after 24h pays')
+    bid.add_argument('auction_id', help='current round from rare-names')
+    bid.add_argument('--amount', dest='amount_g', type=int, required=True)
+    bid.add_argument('--replace-lease-id', default=argparse.SUPPRESS,
+                     help='required if named: give up this lease without refund on winning')
     rotate = commands.add_parser('rotate', help='replace my member.key and revoke all copies of the old key')
     rotate.add_argument('--credential-id', required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
     for action, help_text in [('history', 'my transfers'), ('list', 'guild tasks'),
+                              ('rare-names', 'rare nickname auctions and deadlines'),
                               ('invites', 'my issued invitations and their status'),
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
@@ -107,7 +120,8 @@ def arguments():
         command.add_argument('attempt_id')
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
                              help='G to refund from original reward; worker gets remainder and all deposits')
-    for command in (post, take, decline, extend, submit, abandon, accept, dispute, propose, settle):
+    for command in (post, take, decline, extend, submit, abandon, accept, dispute, propose, settle,
+                    lease, release, renew, bid):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     return vars(parser.parse_args())
 
@@ -221,6 +235,8 @@ def run(data):
     if action in WRITES - {'join', 'invite', 'rotate'} and not REQUEST_KEY.fullmatch(key):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}
     if action == 'join':
+        if not data['name'].strip():
+            del data['name']
         path = data.pop('file')
         if path is None:
             try:

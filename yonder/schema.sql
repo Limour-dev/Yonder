@@ -21,7 +21,6 @@ CREATE UNIQUE INDEX one_bootstrap ON invites((1)) WHERE issuer IS NULL;
 -- Consumption is the unique reference itself, not a separate mutable flag.
 CREATE TABLE members (
     id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
     invite_id TEXT NOT NULL UNIQUE REFERENCES invites(id),
     joined_at TEXT NOT NULL
 ) STRICT;
@@ -86,7 +85,7 @@ CREATE TABLE events (
     object_id TEXT NOT NULL,
     created_at TEXT NOT NULL,
     result TEXT NOT NULL,
-    CHECK ((action='timeout') = (actor IS NULL)),
+    CHECK ((action IN ('timeout','award-name')) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (request_key IS NULL)),
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
@@ -94,6 +93,33 @@ CREATE TABLE events (
 ) STRICT;
 CREATE UNIQUE INDEX failure_once ON events(object_id) WHERE action IN ('timeout','abandon');
 CREATE UNIQUE INDEX decline_priority_once ON events(object_id) WHERE action='decline-priority';
+CREATE UNIQUE INDEX award_once ON events(object_id) WHERE action='award-name';
+
+-- Current projections only. Events retain the original leases, bids and awards.
+CREATE TABLE name_leases (
+    name_key TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    member_id TEXT NOT NULL UNIQUE REFERENCES members(id),
+    lease_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    renew_from TEXT NOT NULL,
+    expires_at TEXT NOT NULL CHECK (expires_at > renew_from),
+    price_g INTEGER NOT NULL CHECK (price_g >= 0)
+) STRICT;
+CREATE INDEX lease_expiry ON name_leases(expires_at);
+CREATE TABLE rare_names (
+    seq INTEGER PRIMARY KEY,
+    name_key TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    auction_id TEXT NOT NULL UNIQUE
+) STRICT;
+CREATE TABLE name_bids (
+    auction_id TEXT PRIMARY KEY REFERENCES rare_names(auction_id),
+    member_id TEXT NOT NULL UNIQUE REFERENCES members(id),
+    bid_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    amount_g INTEGER NOT NULL CHECK (amount_g > 0),
+    closes_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX auction_close ON name_bids(closes_at);
 
 -- Keep private text separate from public contract versions and settlement receipts.
 CREATE TABLE failure_notes (
@@ -128,9 +154,9 @@ CREATE UNIQUE INDEX release_once ON events(object_id) WHERE action IN ('accept',
 
 CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('issuance','wallet','reward','deposit')),
+    kind TEXT NOT NULL CHECK (kind IN ('issuance','wallet','reward','deposit','bid','name_fees')),
     owner TEXT REFERENCES members(id),
-    CHECK ((kind = 'issuance') = (owner IS NULL))
+    CHECK ((kind IN ('issuance','name_fees')) = (owner IS NULL))
 ) STRICT;
 CREATE INDEX accounts_by_owner ON accounts(owner);
 
@@ -138,7 +164,8 @@ CREATE INDEX accounts_by_owner ON accounts(owner);
 CREATE TABLE transfers (
     seq INTEGER PRIMARY KEY,
     event_id TEXT NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    kind TEXT NOT NULL CHECK (kind IN ('grant','fund','lock','pay','return','forfeit')),
+    kind TEXT NOT NULL CHECK (kind IN ('grant','fund','lock','pay','return','forfeit',
+                                      'name_bid','name_refund','name_rent')),
     reference TEXT NOT NULL,
     source TEXT NOT NULL REFERENCES accounts(id),
     destination TEXT NOT NULL REFERENCES accounts(id),

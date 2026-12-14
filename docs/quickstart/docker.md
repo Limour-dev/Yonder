@@ -14,7 +14,7 @@ mkdir -m 700 "$HOME/yonder-m1"
 export COMPOSE_PROJECT_NAME=yonder-preview
 docker compose config -q
 docker compose build
-docker compose run --rm guild init /data/guild --grant 1000  # 仅首次
+docker compose run --rm guild init /data/guild --grant 1000 --rare-name '远方'  # 仅首次
 docker compose up -d --wait
 docker compose cp guild:/data/guild/root.invite "$HOME/yonder-m1/root.invite"
 chmod 600 "$HOME/yonder-m1/root.invite"
@@ -26,7 +26,7 @@ chmod 600 "$HOME/yonder-m1/root.invite"
 
 用 `docker compose down` 停止，**不要加 `-v`**。后续在同目录、同项目名下 `docker compose up -d --wait`，无需再次初始化。
 
-在途限时单会阻止重启。先查 `docker compose logs guild`，再用 `docker compose run --rm -T guild inspect /data/guild` 核对数据卷。参见[停机计时说明](timed.md#重启与恢复)，不要默认恢复计时。
+在途限时单或未结算的昵称竞拍会阻止重启。先查 `docker compose logs guild`，再用 `docker compose run --rm -T guild inspect /data/guild` 核对数据卷。参见[停机计时说明](timed.md#重启与恢复)，不要默认恢复计时。
 
 ## 重建和恢复演练
 

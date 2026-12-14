@@ -151,7 +151,11 @@ def inspect_guild(directory, *, clock=utc_now):
                    count(*) FILTER (WHERE deadline_at <= :now) AS due_count,
                    coalesce(sum(total_deposit_g) FILTER (WHERE deadline_at <= :now), 0) AS due_deposit_g
             FROM ({ACTIVE})''', {'now': now}).fetchone()
-        return dict(identity) | {'as_of': now, 'timers': dict(timers)}
+        auctions = db.execute('''SELECT count(*) active_count,min(closes_at) earliest_close_at,
+                                        coalesce(sum(amount_g),0) escrow_g,
+                                        count(*) FILTER (WHERE closes_at<=?) due_count
+                                 FROM name_bids''', (now,)).fetchone()
+        return dict(identity) | {'as_of': now, 'timers': dict(timers), 'auctions': dict(auctions)}
 
 
 def main():
@@ -160,6 +164,7 @@ def main():
     init = commands.add_parser('init', help='create a NEW private directory and root.invite')
     init.add_argument('directory', type=Path)
     init.add_argument('--grant', required=True, type=int, help='test G issued once per registration')
+    init.add_argument('--rare-name', action='append', default=[], help='reserve nickname for auction (repeatable)')
     inspect = commands.add_parser('inspect', help='check database and report timer exposure without settling')
     inspect.add_argument('directory', type=Path)
     serve = commands.add_parser('serve', help='serve an existing test guild')
@@ -169,23 +174,24 @@ def main():
     serve.add_argument('--container', action='store_true',
                        help='bind all IPv4 inside an isolated container only; publish to loopback')
     serve.add_argument('--resume-timers', action='store_true',
-                       help='confirm downtime counts for outstanding timed test attempts')
+                       help='confirm downtime counts for outstanding timed attempts and nickname auctions')
     save = commands.add_parser('backup', help='snapshot database into a NEW directory')
     save.add_argument('directory', type=Path)
     save.add_argument('target', type=Path)
     args = parser.parse_args()
     try:
         if args.action == 'init':
-            initialize(args.directory, args.grant)
+            initialize(args.directory, args.grant, rare_names=args.rare_name)
         elif args.action == 'inspect':
             sys.stdout.buffer.write(encode(inspect_guild(args.directory)) + b'\n')
         elif args.action == 'backup':
             backup(args.directory, args.target)
         else:
             with connect(args.directory) as db:
-                if not args.resume_timers and db.execute(ACTIVE + ' LIMIT 1').fetchone():
-                    raise ValueError('timed attempts pending; run inspect and check clock and outage '
-                                     'before --resume-timers (downtime counts, deposits at risk)')
+                if not args.resume_timers and (db.execute(ACTIVE + ' LIMIT 1').fetchone() or
+                                               db.execute('SELECT 1 FROM name_bids LIMIT 1').fetchone()):
+                    raise ValueError('timed attempts or auctions pending; run inspect and check clock and outage '
+                                     'before --resume-timers (downtime counts, funds at risk)')
             bind = '0.0.0.0' if args.container else '127.0.0.1'
             with GuildServer((bind, args.port), Handler) as server:
                 server.directory = args.directory

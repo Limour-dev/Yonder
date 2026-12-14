@@ -1,6 +1,6 @@
 # 工程起点与验收清单
 
-[目录](../README.md) · M1 与 M2 限时委托可隔离运行，见 [复现步骤](quickstart.md) 与 [工程决策 E01–E13](09-decisions.md)。以下包含尚未实施的后续建议，不构成性能或安全承诺。
+[目录](../README.md) · M1 与 M2 限时委托可隔离运行，见 [复现步骤](quickstart.md) 与 [工程决策 E01–E15](09-decisions.md)。以下包含尚未实施的后续建议，不构成性能或安全承诺。
 
 ## 边界与资源
 
@@ -34,6 +34,8 @@
 ## M1 与 M2 限时委托（隔离试验）
 
 - `/v1/<action>` 以 POST 传 UTF-8 JSON，客户端只通过 HTTP 办事。`Authorization: Bearer …` 标识本人，写入另传 `Idempotency-Key`；不接受代办、自报余额或客户端时间。`join` 首次绑定本地随机凭证，邀请码只存摘要。已有凭证先检查撤权再看历史收据；`me` 返回当前 `credential_id`，可由本人[轮换登录凭证](quickstart/members.md#成员凭证轮换)。请求上限 64 KiB，列表每页 20 条。
+- `join` 可省略 `name`。`me` 返回当前 `name`（无租约为成员 ID）、`name_lease` 和本人 `leading_bid`。`show` 的 `publisher_name`、`worker_name` 为当前显示名，不写入合同。`name_leases` 按规范名和成员分别唯一；`lease-name` 申领普通名，`renew-name` 核对本人 `lease_id` 和 `price_g` 再换发，`release-name` 按本人租约 ID 放弃。按服务端 UTC 即时判断到期，不依赖后台清理。历史收据保留原值。
+- `rare-names` 分页列出建会时指定的稀有昵称。`bid-name` 确认本轮 `auction_id`、整额 `amount_g` 和已有租约的 `replace_lease_id`。每轮只保留一个领先出价，同一成员只能领先一轮。扫描器在同一事务收取托管、替换租约、写入按轮唯一的 `award-name` 系统事件并更换轮次 ID；重复扫描或旧轮迟到请求不能再扣款。详见[昵称租约](quickstart/names.md)。
 - `invites` 传 `before`（首屏 0），只给创世成员返回自己签发的邀请 ID、签发时间、状态与分页序号，不返回摘要、原码或受邀者。`revoke-invite` 传 `invite_id`，客户端以同一 ID 作幂等键。`invite_status` 视图从注册引用和唯一撤回事件推导状态，注册和撤回都在写锁内核对 `unused`，不改动原签发记录。
 - `rotate` 传当前 `credential_id` 与新凭证的 `replacement_hash`（SHA-256 小写十六进制）。服务端从认证结果确定主体；仅首次写入时要求 ID 与当前凭证相同。新摘要不能与任何现存或已撤销的凭证重复。写锁内同事务新增凭证、标记旧凭证 `revoked_at` 并写事件，`events.credential_id` 记录旧凭证，`object_id` 指向新凭证。旧凭证不能再鉴权或重新注册；已在旧快照鉴权的在途读取仍可能完成。原收据仍按成员、动作和键查询，不能用已撤销的凭证取回。
 - `init` 直接执行 [schema.sql](../yonder/schema.sql)，在同一事务启用不可变触发器、写入创世记录并复核完整性与外键。`store.py` 的 `SCHEMA_VERSION` 仅用来拒绝不匹配的开发库，不对应发布版本。首次正式发布前不维护逐版升级脚本，见[开发期数据目录](quickstart/recovery.md#开发期数据目录)。创世策略 `policy` 与具体合同 `terms.template` 分开。
@@ -45,7 +47,7 @@
 - 限时单 `post` 和 `take` 都传 `allow_subcontract: true` 才允许分包。子单 `post` 另传 `parent_attempt_id`，写锁内先核对接单者、当前尝试、执行状态、条款和含延期的截止点，再创建新任务与独立托管。不可变的 `contracts.parent_attempt_id` 引用 `attempts.id`，重开照抄，无改绑接口。`list` 可按父尝试筛选直接子单，`show` 只从该历史尝试补充 `parent_task_id` 和 `parent_version`。
 - `post` 可传 `target_member_id`、搭配目标的 `priority_seconds`（1..2147483647）和 `excluded_member_ids`（1..64 个不同 ID）。发布时在写锁内验证成员，把接取模式、可选绝对截止 `priority_until` 与 `member_filter` 写入不可变的 `contracts.terms`，仅发布者的 `show` 返回名单。`list`、`show` 的 `eligible_to_take` 仅表示当前待接且本人符合限制，不预检余额。`take` 不接受名单或客户端时间，写锁内重新鉴权。开发库标识随条款语义变化，防止旧服务忽略限制。
 - `decline-priority` 传 `task_id` 和 `version`。写锁内核对指定成员、待接状态、当前版本和未结束的有限优先期。新版本在原条款上增加 `priority_declined_at`，保留 `priority_until`、名单、父尝试和金额。按任务唯一的事件保存收据，不创建尝试或转账。自然到期不增版。`list`、`show` 返回本人的 `can_decline_priority`；提前结束时间在列表项和详情的 `terms` 中可见，不附带操作人 ID。
-- `serve` 有在途限时尝试时要求明确 `--resume-timers`，启动和运行期间按批扫描（每批最多 20）。相关写请求也在写锁内取时检查；只读结果可能滞后。超时只提交独立的 `timeout` 系统事件、`forfeit` 转账与新合同版本，不伪造成员操作；旧尝试不能动新押金。停机计时只用于隔离试验，尚无时钟异常检测或故障补偿。
+- `serve` 有在途限时尝试或未结算竞拍时要求明确 `--resume-timers`，启动和运行期间按批扫描（每类每批最多 20）。相关写请求也在写锁内取时检查；只读结果可能滞后。超时只提交独立的 `timeout` 系统事件、`forfeit` 转账与新合同版本，不伪造成员操作；旧尝试不能动新押金。停机计时只用于隔离试验，尚无时钟异常检测或故障补偿。
 - `inspect` 是服务端本地命令，使用 SQLite `mode=ro` 读事务核对完整性、外键和节点身份，按与扫描器相同的在途条件汇总全部计时尝试，不限单批。报告不含成员、合同正文或密钥，不提供远程接口。只读连接也可能需要目录权限来维护 WAL 辅助文件；不使用忽略 WAL 的不可变模式。
 
 ### 原验收要求

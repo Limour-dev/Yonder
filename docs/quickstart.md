@@ -15,11 +15,11 @@
 ```sh
 umask 077
 mkdir -m 700 "$HOME/yonder-m1"
-python3 -m yonder.server init "$HOME/yonder-m1/guild" --grant 1000
+python3 -m yonder.server init "$HOME/yonder-m1/guild" --grant 1000 --rare-name '远方'
 python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 ```
 
-保持终端运行。`init` 只运行一次，下次启动只需最后一条 `serve`。如果有执行中的限时单，先看[重启与恢复](quickstart/timed.md#重启与恢复)。
+保持终端运行。`init` 只运行一次，下次启动只需最后一条 `serve`。如果有执行中的限时单或未结算的昵称竞拍，先看[重启与恢复](quickstart/timed.md#重启与恢复)。
 
 ## WebUI 和 Skill
 
@@ -33,6 +33,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ### 登录与重试
 
+- 昵称可留空，默认显示成员 ID。在「昵称租约」中申领、续约或[竞拍稀有昵称](quickstart/names.md)。普通昵称免费租 30 天，最后 7 天可优先续约，到期未续即收回。
 - 邀请码仅用于注册，不区分大小写，可省略连字符。旧版 `invite_…` 请原样使用。
 - 邀请码和凭证放在私有、不同步的目录中（POSIX 目录 0700、文件 0600）。凭证丢失无法找回。刷新或退出不会撤销凭证，下次展开「已有身份？用凭证登录」选择自己的 `member.key`，不要再注册。
 - 若网页提示结果未知，保留当前页，点「原样重试」。重载后先登录核账，不要盲目重发。
@@ -50,6 +51,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 试试限时单 | [超时重开](quickstart/timed.md) · [主动放弃](quickstart/timed.md#主动放弃) · [分段延期](quickstart/timed.md#分段延期) |
 | 对交付有异议，想协商退款 | [异议与和解](quickstart/dispute.md) |
 | 把部分工作交给第三位成员 | [自筹分包](quickstart/subcontract.md) |
+| 取名、续租或出价 | [昵称租约与稀有昵称竞拍](quickstart/names.md) |
 | 管理身份 | [撤回未使用的邀请码](quickstart/members.md#撤回未使用的邀请码) · [成员凭证轮换](quickstart/members.md#成员凭证轮换) |
 | 用 CLI 加密 | [加密请求与响应](quickstart/rpc.md) · [只让收件人解密正文](quickstart/encryption.md) |
 | 维护本地公会 | [Docker Compose](quickstart/docker.md) · [备份和恢复](quickstart/recovery.md) · [节点密钥恢复与轮换](quickstart/rpc.md#节点密钥恢复与轮换) |

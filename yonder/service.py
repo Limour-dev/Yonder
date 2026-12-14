@@ -4,12 +4,16 @@ from datetime import datetime, timedelta
 import json
 import re
 
-from .common import DISPUTE_ACTIONS, REQUEST_KEY, TRANSITIONS, WRITES, digest, encode, valid_secret
+from . import names
+from .common import DISPUTE_ACTIONS, NAME_WRITES, REQUEST_KEY, TRANSITIONS, WRITES, digest, encode, valid_secret
 from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
 FIELDS = {
-    'join': {'invite': 71, 'name': 64}, 'invite': {'invite_hash': 64},
+    'join': {'invite': 71}, 'invite': {'invite_hash': 64},
+    'rare-names': {'before': int}, 'lease-name': {'name': 64},
+    'renew-name': {'lease_id': 32, 'price_g': int}, 'release-name': {'lease_id': 32},
+    'bid-name': {'auction_id': 32, 'amount_g': int},
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
     'rotate': {'credential_id': 32, 'replacement_hash': 64},
     'me': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
@@ -74,6 +78,10 @@ def validate(action, data, key):
     if type(data) is not dict:
         raise Problem('invalid_fields', 'expected a JSON object')
     fields = FIELDS[action].copy()
+    if action == 'join' and 'name' in data:
+        fields['name'] = 64
+    if action == 'bid-name' and 'replace_lease_id' in data:
+        fields['replace_lease_id'] = 32
     if action in ('post', 'list') and 'parent_attempt_id' in data:
         fields['parent_attempt_id'] = 32
     if action == 'post':
@@ -94,11 +102,13 @@ def validate(action, data, key):
         raise Problem('invalid_fields', 'check required fields and remove extra ones')
     for field, limit in fields.items():
         value = data[field]
+        if action == 'join' and field == 'name' and value == '':
+            continue
         if limit is bool:
             if value is not True:
                 raise Problem('invalid_fields', f'set {field} to true or omit it')
         elif limit is int:
-            lower = 0 if field in ('before', 'publisher_refund_g') else 1
+            lower = 0 if field in ('before', 'publisher_refund_g', 'price_g') else 1
             upper = MAX_DURATION if field.endswith('_seconds') else MAX_G
             if type(value) is not int or not lower <= value <= upper:
                 raise Problem('invalid_integer', f'{field}: expected integer {lower}..{upper}')
@@ -121,7 +131,7 @@ def register(db, token_hash, data, now):
     if not invitation:
         raise Problem('invalid_invite', 'request a fresh unused invitation', 403)
     actor, credential = uid(), uid()
-    db.execute('INSERT INTO members VALUES (?,?,?,?)', (actor, data['name'], invitation[0], now))
+    db.execute('INSERT INTO members VALUES (?,?,?)', (actor, invitation[0], now))
     db.execute('INSERT INTO credentials VALUES (?,?,?,NULL)', (credential, actor, token_hash))
     db.execute("INSERT INTO accounts VALUES (?,'wallet',?)", ('wallet:' + actor, actor))
     return actor, credential
@@ -187,6 +197,8 @@ def execute(directory, token, action, data, key='', *, clock=utc_now):
         if action in TRANSITIONS:
             row = checked_task(db, actor, action, data, now)
             obj, changes = advance(db, row, actor, action, data, event, now)
+        elif action in NAME_WRITES:
+            obj, changes = names.mutate(db, actor, action, data, event, now)
         elif action == 'rotate':
             obj, changes = rotate_credential(db, actor, credential, data, now)
         else:
@@ -253,8 +265,9 @@ def expire_due(directory, *, clock=utc_now):
                           (now, PAGE_SIZE)).fetchall()
         for row in rows:
             timeout(db, row, now)
+        awards = names.sweep(db, now, PAGE_SIZE)
         db.commit()
-        return len(rows)
+        return len(rows) + awards
 
 
 def checked_task(db, actor, action, data, now):
@@ -345,9 +358,12 @@ def eligibility_status(actor, row, terms, now):
 
 def query(db, actor, action, data, now):
     if action == 'me':
-        return dict(db.execute('''SELECT m.id member_id,m.name,m.joined_at,i.issuer invited_by
-                                  FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',
-                               (actor,)).fetchone())
+        row = db.execute('''SELECT m.id member_id,m.joined_at,i.issuer invited_by
+                            FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',
+                         (actor,)).fetchone()
+        return dict(row) | names.identity(db, actor, now)
+    if action == 'rare-names':
+        return names.catalog(db, actor, data['before'], now, page)
     if action == 'invites':
         return page(db, '''SELECT seq,invite_id,created_at,state FROM invite_status
                            WHERE issuer=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
@@ -391,6 +407,9 @@ def query(db, actor, action, data, now):
     if action == 'show':
         row = task_by_id(db, data['task_id'])
         result = dict(row)
+        for role in ('publisher', 'worker'):
+            if row[role]:
+                result[role + '_name'] = names.display(db, row[role], now)
         result['terms'] = json.loads(row['terms'])
         result.update(eligibility_status(actor, row, result['terms'], now))
         if actor != row['publisher']:
@@ -415,7 +434,9 @@ def query(db, actor, action, data, now):
 def mutate(db, actor, action, data, guild, event, now):
     if action == 'join':
         transfer(db, event, 'grant', actor, 'issuance', 'wallet:' + actor, guild['grant_g'])
-        return actor, {'member_id': actor, 'grant_g': guild['grant_g']}
+        identity = (names.acquire(db, actor, data['name'], event, now) if data.get('name')
+                    else {'name': actor, 'name_lease': None})
+        return actor, {'member_id': actor, 'grant_g': guild['grant_g']} | identity
     if action == 'invite':
         invitation = uid()
         if not db.execute('INSERT OR IGNORE INTO invites VALUES (?,?,?,?)',

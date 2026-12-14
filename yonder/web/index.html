@@ -24,7 +24,7 @@
       <div class="box">
         <h2>加入公会</h2>
         <form id="join" autocomplete="off">
-          <label>昵称<input id="nickname" maxlength="64" required></label>
+          <label>普通昵称 · 可选，免费租用 30 天<input id="nickname" maxlength="64" placeholder="留空使用成员 ID，入会后可竞拍稀有昵称"></label>
           <label>一次性邀请码<input id="code" placeholder="粘贴邀请码" spellcheck="false" maxlength="128" required></label>
           <details>
             <summary>从邀请文件填入</summary>
@@ -50,6 +50,7 @@
       </div>
       <nav aria-label="公会">
         <button id="board" class="tab">委托大厅</button><button id="ledger" class="tab">交易流水</button>
+        <button id="names" class="tab">昵称租约</button>
         <button id="invites" class="tab" hidden>邀请记录</button>
         <button id="invite" class="quiet" hidden>生成邀请码</button><button id="create">＋ 发布委托</button>
       </nav>
@@ -65,6 +66,18 @@
         </form>
       </dialog>
       <section id="listing">
+        <section id="leases" class="panel box" hidden>
+          <h2>我的昵称</h2>
+          <p id="leaseInfo"></p>
+          <button id="renewName" hidden>优先续约</button>
+          <button id="releaseName" class="quiet" hidden>放弃昵称</button>
+          <form id="leaseName" autocomplete="off" hidden>
+            <label>普通昵称<input name="name" required maxlength="64" dir="auto"></label>
+            <button>免费租用 30 天</button>
+          </form>
+          <p>一人一名，最后 7 天可优先续约。到期未续即收回，改用成员 ID。普通昵称免费，稀有昵称按成交价续约。</p>
+          <small>首笔出价后 24 小时截拍，最高出价者获得 30 天租约。出价即托管，不可撤回；被超价立即退款。停机计时。</small>
+        </section>
         <div class="row"><h2 id="heading"></h2><button class="quiet" id="refresh">刷新</button></div>
         <div class="stack" id="items"></div>
         <button class="quiet" id="more" hidden>加载更多</button>

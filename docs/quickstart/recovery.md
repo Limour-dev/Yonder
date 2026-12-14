@@ -13,7 +13,7 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
 
 备份使用 SQLite 一致性快照并检查完整性、外键。只使用成功退出的备份，不要在线单拷主库。
 
-- **快照包含**节点、公会、凭证摘要、合同、交付、失败经验、异议理由、提案和账本。
+- **快照包含**节点、公会、凭证摘要、昵称租约、竞拍、合同、交付、失败经验、异议理由、提案和账本。
 - **另行保管**客户端 `member.key`、`mlkem768.key` 和未用邀请码文件，快照不包含这些文件。
 
 ## 停止原服务并检查快照
@@ -28,6 +28,7 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 
 - `active_count`、`active_deposit_g`：在途限时尝试总数与累计押金，含延期追加；`earliest_deadline_at` 是最早的有效截止点，无在途计时则为 `null`。
 - `due_count`、`due_deposit_g`：其中在取样时已到期的笔数和押金。即使为零，只要仍有在途限时单，就要遵守[重启保护](timed.md#重启与恢复)。检查不会暂停计时或预测实际启动时的罚押。
+- 另看 `auctions`：未结算竞拍数 `active_count`、托管总额 `escrow_g`、最早截拍时间 `earliest_close_at`、已截拍数 `due_count`。有未结算竞拍也需要 `--resume-timers`。已有昵称的租期照常流逝，恢复后核对 `me` 和 `rare-names`。
 
 ## 从快照启动并核账
 
