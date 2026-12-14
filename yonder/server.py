@@ -11,7 +11,7 @@ import sys
 
 from .common import MAX_BODY, PORT, WRITES, encode, rpc_body_size, unique_fields
 from .httpd import Connections, read_body
-from .service import ACTIVE, execute, expire_due
+from .service import ACTIVE, PAGE_SIZE, execute, expire_due
 from .store import Problem, backup, check_database, connect, initialize, utc_now
 
 WEB = Path(__file__).with_name('web')
@@ -118,22 +118,28 @@ class GuildServer:
 
     async def scan(self):
         async with self.writer:
-            await asyncio.to_thread(expire_due, self.directory)
+            return await asyncio.to_thread(expire_due, self.directory)
+
+    async def scan_periodically(self, settled):
+        while True:
+            # A full batch may leave more work. Yield and rejoin the writer queue
+            # rather than holding the lock or sleeping a second per batch.
+            await asyncio.sleep(0 if settled >= PAGE_SIZE else 1)
+            try:
+                settled = await self.scan()
+            except sqlite3.Error as err:
+                settled = 0
+                print('timer storage error:', getattr(err, 'sqlite_errorname', 'unknown'), file=sys.stderr)
 
     async def serve(self, bind, port):
         listener = await asyncio.start_server(Connections(self.dispatch), bind, port, start_serving=False)
         async with listener:
-            await self.scan()  # fail closed before accepting any requests
+            settled = await self.scan()  # fail closed before accepting any requests
             await listener.start_serving()
             port = listener.sockets[0].getsockname()[1]
             mode = 'encrypted RPC' if self.receiver else 'local plaintext'
             print(f'Yonder test only ({mode}): http://{bind}:{port}', flush=True)
-            while True:
-                await asyncio.sleep(1)
-                try:
-                    await self.scan()
-                except sqlite3.Error as err:
-                    print('timer storage error:', getattr(err, 'sqlite_errorname', 'unknown'), file=sys.stderr)
+            await self.scan_periodically(settled)
 
 
 def inspect_guild(directory, *, clock=utc_now):

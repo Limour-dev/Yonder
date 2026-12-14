@@ -42,3 +42,17 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 ```
 
 按[备份和恢复](recovery.md)核对恢复结果；若验收由 CLI 发起，可用原键原参数重放并核对余额不变。快照与卷会分叉，不要让两边继续收单。
+
+## 混合负载演练
+
+在仓库根目录，使用支持 CPU、内存和交换空间限制的本机 Linux Docker。无需启动 Compose。以下命令不挂载公会目录，不发布端口；[测试脚本](../../tests/capacity.py)经标准输入传入，不打包到服务镜像。
+
+```sh
+image=$(docker build -q .) &&
+docker run --rm -i --network none --cpus 1 --memory 512m --memory-swap 512m \
+  --entrypoint python "$image" - < tests/capacity.py
+```
+
+脚本在临时目录建会，让 45 个限时尝试在同一时刻到期。32 个回环客户端暂缓发送正文最后一字节，另有 8 个客户端反复查详情、8 个并发发单并重放请求。最后一批结算后补齐慢请求，检查收据、重开版本、罚押去向、钱包、托管和数据库完整性。混合负载阶段限时 8 秒，超时或核对失败时以非零状态退出。
+
+成功时输出 JSON。`read_ms` 和 `write_ms` 是普通读写请求的往返耗时，`write_wait_ms` 和 `scan_wait_ms` 只计等待协程写锁的时间。`expiry_batches[].lag_ms` 从共同截止点算到该批提交后扫描协程返回。`peak_rss_kib` 是整个进程（含造数、客户端、服务端和核账）的峰值常驻内存，不是容器内存总量。每次运行的请求数随结算速度变化，不能当作定时吞吐量测试。
