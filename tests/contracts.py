@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta
 
 from tests.guild import GuildTest, NOW, POST
+from yonder import store
 
 DUE = '2030-01-02T03:05:05.000000+00:00'
 DURATION = {'duration_seconds': 60}
@@ -26,3 +27,16 @@ class ContractCase(GuildTest):
 
     def show(self):
         return self.call(self.a, 'show', self.task)
+
+    def assert_funded_posts(self, *receipts):
+        """Only A has posted, in receipt order; no subsequent contract changes."""
+        with store.connect(self.path, readonly=True) as db:
+            store.check_database(db)
+            for table in ('tasks', 'contracts', "accounts WHERE kind='reward'", "events WHERE action='post'"):
+                self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0], len(receipts), table)
+            funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind='fund' ORDER BY seq")
+            self.assertEqual(list(map(tuple, funds)), [
+                (r['event_id'], r['task_id'], POST['reward_g']) for r in receipts])
+        wallet = self.call(self.a, 'wallet')
+        escrow = len(receipts) * POST['reward_g']
+        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000 - escrow, escrow))

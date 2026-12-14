@@ -21,8 +21,9 @@ CONTRACTS = {'tests.test_' + name for name in
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
     'tests/wal.py': {'tests.test_wal', 'tests.test_capacity'},
-    'tests/capacity.py': {'tests.test_wal', 'tests.test_capacity', 'tests.test_server', 'tests.test_timed', 'tests.test_service',
-                          'tests.test_attempts', 'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'},
+    'tests/capacity.py': {'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_capacity',
+                          'tests.test_server', 'tests.test_timed', 'tests.test_service', 'tests.test_attempts',
+                          'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'},
     'yonder/attempts.py': {
         'tests.test_attempts',
         'tests.test_service',
@@ -37,13 +38,13 @@ IMPACT = {
     'yonder/__main__.py': CLIENTS,
     'yonder/server.py': CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
                                    'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
-                                   'tests.test_wal'},
+                                   'tests.test_wal', 'tests.test_wal_recovery'},
     'yonder/httpd.py': CLIENTS | {'tests.test_server'},
     'tests/client.py': CLIENTS,
-    'tests/contracts.py': CONTRACTS | {'tests.test_capacity.WriterRecovery'},
+    'tests/contracts.py': CONTRACTS | {'tests.test_capacity.WriterRecovery', 'tests.test_wal_recovery'},
     'tests/guild.py': CONTRACTS | {'tests.test_server', 'tests.test_service', 'tests.test_names.Names',
                                    'tests.test_rotate.Rotation', 'tests.test_capacity.WriteTiming',
-                                   'tests.test_capacity.WriterRecovery'},
+                                   'tests.test_capacity.WriterRecovery', 'tests.test_wal_recovery'},
 }
 
 

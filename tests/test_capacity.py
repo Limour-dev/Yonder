@@ -155,19 +155,6 @@ class WriterRecovery(ContractCase):
                 super().close()
                 closed.set()
 
-        def check_state(receipt):
-            with connect(self.path, readonly=True) as db:
-                store.check_database(db)
-                expected = int(receipt is not None)
-                for table in ('tasks', 'contracts', "accounts WHERE kind='reward'", "events WHERE action='post'"):
-                    self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0], expected, table)
-                funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind='fund'")
-                self.assertEqual(list(map(tuple, funds)), [] if not receipt else [
-                    (receipt['event_id'], receipt['task_id'], POST['reward_g'])])
-            wallet = self.call(self.a, 'wallet')
-            escrow = expected * POST['reward_g']
-            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000 - escrow, escrow))
-
         async def exercise():
             with (patch.object(sqlite3, 'connect', partial(sqlite3.connect, factory=FaultyWriter)),
                   redirect_stderr(StringIO()) as log):
@@ -177,7 +164,10 @@ class WriterRecovery(ContractCase):
                 self.assertIn('SQLITE_FULL', log.getvalue())
             self.assertTrue(closed.is_set())
             original, = attempted
-            check_state(original if committed else None)
+            if committed:
+                self.assert_funded_posts(original)
+            else:
+                self.assert_funded_posts()
             status, result = await app.outcome(*post)
             self.assertEqual(status, 200)
             if committed:
@@ -188,7 +178,7 @@ class WriterRecovery(ContractCase):
         with writer_session(self.path, 'reuse') as stats:
             receipt = asyncio.run(exercise())
         self.assertEqual((stats['opens'], stats['requests']), (2, 3))
-        check_state(receipt)
+        self.assert_funded_posts(receipt)
         self.assert_ledger(2000)
 
     def test_full_before_commit(self):
