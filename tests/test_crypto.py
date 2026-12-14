@@ -5,13 +5,16 @@ from http.client import HTTPMessage
 from io import BytesIO
 import json
 import os
+from pathlib import Path
+import shutil
 import subprocess
 import sys
 import unittest
 from unittest.mock import patch
 
 from tests.client import ClientCase
-from yonder.common import MAX_BODY, encode, read_rpc_body
+from yonder import __main__ as cli
+from yonder.common import MAX_BODY, SEALED_PREFIX, digest, encode, read_rpc_body
 
 try:
     from yonder import rpc, sealed
@@ -28,6 +31,17 @@ class Transport(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(json.loads(result.stderr)['error'], 'crypto_unavailable')
         self.assertNotIn(b'private', result.stderr + result.stdout)
+
+    def test_bad_sealed_input_never_reaches_transport(self):
+        for action in ('submit', 'abandon', 'dispute'):
+            for body in ('private text', SEALED_PREFIX + 'AA==', SEALED_PREFIX + '!' * 1500):
+                with (self.subTest(action=action, body=body[:16]), patch.object(cli, 'request') as send,
+                      patch.object(cli, 'secret_file', return_value='token'), patch.object(cli.sys, 'stdin') as stdin):
+                    stdin.buffer = BytesIO(body.encode())
+                    status, result = cli.run(dict(home=Path('unused'), port=0, action=action, key='retry',
+                                                 attempt_id='a' * 32, ciphertext_sha256=digest(body)))
+                    self.assertEqual((status, result['error']), (400, 'invalid_ciphertext'))
+                    send.assert_not_called()
 
     def test_binary_envelope(self):
         mime = 'application/octet-stream'
@@ -162,7 +176,7 @@ class PrivateBodies(ClientCase):
         with self.assertRaises(ValueError):
             rpc.unpack(key, challenge, response[:-1])
 
-    def test_private_http_bodies_and_replay(self):
+    def start_encrypted_guild(self):
         self.stop()
         for member in ('A', 'B'):
             (self.root / member).mkdir(exist_ok=True)
@@ -175,6 +189,10 @@ class PrivateBodies(ClientCase):
         remote('A', 'join', 'A', self.guild / 'root.invite')
         remote('A', 'invite', self.root / 'b.invite')
         remote('B', 'join', 'B', self.root / 'b.invite')
+        return remote
+
+    def test_private_http_bodies_and_replay(self):
+        remote = self.start_encrypted_guild()
         options = ['--duration-seconds', '600', '--allow-abandon', '--allow-dispute']
         task = remote('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
                       '--deposit', '100', *options, '--key', 'post')['task_id']
@@ -189,13 +207,71 @@ class PrivateBodies(ClientCase):
             ciphertext = output.read_bytes()
             self.assertNotIn(self.secret, ciphertext)
             args = [purpose, attempt, '--key', purpose]
-            first = remote('B', *args, body=ciphertext)
+            first = remote('B', *args, '--ciphertext-sha256', receipt['ciphertext_sha256'], body=ciphertext)
             self.assertEqual(first, remote('B', *args, body=ciphertext))
             view = remote('A', 'failures' if purpose == 'abandon' else 'show', task)
             self.assertIn(ciphertext, encode(view))
             self.assertNotIn(self.secret, encode(view))
             opened = self.cli('A', 'open', purpose, attempt, body=encode(view))
             self.assertEqual(opened, receipt | {'body': self.secret.decode()})
+
+    def test_member_recovery_and_sealed_retry(self):
+        remote = self.start_encrypted_guild()
+        task = remote('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
+                      '--deposit', '100', '--key', 'post')['task_id']
+        attempt = remote('B', 'take', task, '--version', '1', '--key', 'take')['attempt_id']
+        a, b = self.root / 'A', self.root / 'B'
+        delivery = b / 'delivery.sealed'
+        seal = ('seal', 'submit', attempt, self.public)
+        pin = ('--fingerprint', self.fp)
+        proof = self.cli('B', *seal, delivery, *pin, body=self.secret)
+        submit = ('submit', attempt, '--key', 'deliver')
+        guard = ('--ciphertext-sha256', proof['ciphertext_sha256'])
+
+        # Save each login separately from the decryption key and pending delivery.
+        members = {home: remote(home.name, 'me') for home in (a, b)}
+        for home in members:
+            backup = self.root / (home.name + '-login')
+            backup.mkdir(mode=0o700)
+            for name in ('member.key', 'node.pub'):
+                shutil.copy2(home / name, backup)
+        key_backup = self.root / 'A-private'
+        retry_backup = self.root / 'B-retry'
+        shutil.copy2(a / 'mlkem768.key', key_backup)
+        shutil.copy2(delivery, retry_backup)
+
+        remote('B', *submit, '--ciphertext-sha256', '', body=delivery.read_bytes(), error='invalid_ciphertext')
+        # Treat the response as lost; only the test retains it for comparison.
+        receipt = remote('B', *submit, *guard, body=delivery.read_bytes())
+        for home, member in members.items():
+            shutil.rmtree(home)
+            shutil.copytree(self.root / (home.name + '-login'), home)
+            restored = remote(home.name, 'me')
+            for field in ('node_id', 'guild_id', 'member_id', 'credential_id'):
+                self.assertEqual(restored[field], member[field])
+
+        view = encode(remote('A', 'show', task))
+        for who in ('A', 'node'):
+            self.cli(who, 'open', 'submit', attempt, body=view, error='crypto_error')
+        self.assertFalse((a / 'mlkem768.key').exists())
+        shutil.copy2(key_backup, a / 'mlkem768.key')
+        self.assertTrue(self.cli('A', 'verify-key', self.public, *pin, '--private')['private_checked'])
+        opened = self.cli('A', 'open', 'submit', attempt, body=view)
+        self.assertEqual(opened, proof | {'body': self.secret.decode()})
+
+        # Re-encrypting the same text changes the request, even for the same recipient.
+        replacement = b / 'replacement.sealed'
+        self.assertNotEqual(self.cli('B', *seal, replacement, *pin, body=self.secret), proof)
+        remote('B', *submit, *guard, body=replacement.read_bytes(), error='invalid_ciphertext')
+        remote('B', *submit, body=replacement.read_bytes(), error='idempotency_conflict')
+        shutil.copy2(retry_backup, delivery)
+        self.assertEqual(remote('B', *submit, *guard, body=delivery.read_bytes()), receipt)
+        self.assertEqual(encode(remote('A', 'show', task)), view)
+        remote('A', 'accept', attempt, '--key', 'accept')
+        self.assertEqual(remote('B', *submit, *guard, body=delivery.read_bytes()), receipt)
+        for who, available in [('A', 500), ('B', 1500)]:
+            wallet = remote(who, 'wallet')
+            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (available, 0))
 
     def test_wrong_context_key_or_corrupt_ciphertext(self):
         attempt = 'a' * 32
@@ -209,7 +285,7 @@ class PrivateBodies(ClientCase):
                  error='crypto_error')
         self.cli('A', 'open', 'dispute', attempt, body=encode(view | {'dispute': view['submission']}),
                  error='crypto_error')
-        for bad in ('plain', sealed.PREFIX + 'AA==', body[:-4],
+        for bad in ('plain', SEALED_PREFIX + 'AA==', body[:-4],
                     body[:-8] + ('A' if body[-8] != 'A' else 'B') + body[-7:]):
             view['submission']['body'] = bad
             self.cli('A', 'open', 'submit', attempt, body=encode(view), error='crypto_error')

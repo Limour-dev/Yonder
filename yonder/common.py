@@ -1,5 +1,6 @@
 """Small shared wire and secret-file helpers. No database access here."""
 
+import base64
 import hashlib
 import json
 import os
@@ -10,6 +11,8 @@ import unicodedata
 
 PORT = 8787
 MAX_BODY = 65536
+SEALED_PREFIX = 'yonder:hpke:v1:'
+MAX_SEALED_TEXT = 5000  # UTF-8 bytes before encryption
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle'}
 TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTIONS
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name', 'bid-name'}
@@ -63,6 +66,18 @@ def unique_fields(pairs):
     if len(obj) != len(pairs):
         raise ValueError('duplicate JSON field')
     return obj
+
+
+def decode_sealed(body):
+    """Check the v1 wire format only; authentication requires the recipient key."""
+    if not isinstance(body, str) or not body.startswith(SEALED_PREFIX) or len(body) > 8192:
+        raise ValueError('expected sealed body')
+    payload = body[len(SEALED_PREFIX):]
+    ciphertext = base64.b64decode(payload, validate=True)
+    text_size = len(ciphertext) - 1088 - 16  # ML-KEM-768 encapsulation and AES-GCM tag
+    if not 1 <= text_size <= MAX_SEALED_TEXT or base64.b64encode(ciphertext).decode() != payload:
+        raise ValueError('invalid ciphertext')
+    return ciphertext
 
 
 def digest(text):

@@ -10,7 +10,8 @@ import re
 import sys
 from urllib.parse import urlsplit
 
-from .common import PORT, REQUEST_KEY, WRITES, digest, encode, parse_invite, read_rpc_body, secret_file
+from .common import (PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode, parse_invite,
+                     read_rpc_body, secret_file)
 
 
 def arguments():
@@ -124,6 +125,8 @@ def arguments():
     accept.add_argument('attempt_id')
     dispute = commands.add_parser('dispute', help='freeze acceptance; private UTF-8 reason on stdin')
     dispute.add_argument('attempt_id')
+    for command in (submit, abandon, dispute):
+        command.add_argument('--ciphertext-sha256', help='require the exact sealed stdin matching the digest from seal')
     propose = commands.add_parser('propose', help='make or replace a binding settlement offer')
     propose.add_argument('--after-id', required=True, help='latest offer event_id, or dispute event_id if first')
     settle = commands.add_parser('settle', help='confirm the counterparty offer and release escrow')
@@ -271,7 +274,20 @@ def run(data):
         code = secret_file(data.pop('file'), 'invite', create=True)
         key = data['invite_hash'] = digest(code)
     if action in ('submit', 'abandon', 'dispute'):
-        data['body'] = sys.stdin.buffer.read(32769).decode()
+        expected = data.pop('ciphertext_sha256', None)
+        raw = sys.stdin.buffer.read(32769)
+        if expected is None:
+            data['body'] = raw.decode()
+        else:
+            # Check the same bytes we send, before even requesting an RPC challenge.
+            try:
+                data['body'] = raw.decode('ascii')
+                decode_sealed(data['body'])
+                if digest(data['body']) != expected:
+                    raise ValueError('ciphertext mismatch')
+            except ValueError:
+                return 400, {'error': 'invalid_ciphertext',
+                             'hint': 'restore the original sealed file and SHA-256 from seal; nothing sent'}
     return send(token, action, data, key)
 
 

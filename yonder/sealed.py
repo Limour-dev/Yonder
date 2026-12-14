@@ -10,10 +10,7 @@ from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hpke
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey, MLKEM768PublicKey
 
-from .common import digest, encode, private_file, unique_fields
-
-PREFIX = 'yonder:hpke:v1:'
-MAX_TEXT = 5000  # bytes; 1088 encapsulation + 16 tag + Base64 must fit 8192 characters
+from .common import MAX_SEALED_TEXT, SEALED_PREFIX, decode_sealed, digest, encode, private_file, unique_fields
 
 
 def suite():
@@ -47,12 +44,12 @@ def fingerprint(public):
 
 
 def context(public, purpose, attempt):
-    return encode([PREFIX, fingerprint(public), purpose, attempt])
+    return encode([SEALED_PREFIX, fingerprint(public), purpose, attempt])
 
 
 def check_text(raw):
     text = raw.decode()
-    if not text.strip() or '\x00' in text or len(raw) > MAX_TEXT:
+    if not text.strip() or '\x00' in text or len(raw) > MAX_SEALED_TEXT:
         raise ValueError('invalid text')
     return text
 
@@ -71,10 +68,10 @@ def verified_public(data):
 
 def seal(data, stream):
     public = verified_public(data)
-    raw = stream.read(MAX_TEXT + 1)
+    raw = stream.read(MAX_SEALED_TEXT + 1)
     check_text(raw)
     info = context(public, data['purpose'], data['attempt_id'])
-    body = PREFIX + base64.b64encode(suite().encrypt(raw, public, info)).decode()
+    body = SEALED_PREFIX + base64.b64encode(suite().encrypt(raw, public, info)).decode()
     # Never re-encrypt on a network retry: the original file is the idempotent payload.
     write_new(data['output'], body)
     return {'ciphertext_sha256': digest(body)}
@@ -87,10 +84,7 @@ def extract(result, purpose, attempt):
         if result['attempt_id'] != attempt:
             raise ValueError('wrong attempt')
         row = result['submission' if purpose == 'submit' else 'dispute']
-    body = row['body']
-    if not isinstance(body, str) or not body.startswith(PREFIX) or len(body) > 8192:
-        raise ValueError('expected sealed body')
-    return body
+    return row['body']
 
 
 def unseal(home, purpose, attempt, stream):
@@ -99,10 +93,7 @@ def unseal(home, purpose, attempt, stream):
     if len(page) > 2**21:
         raise ValueError('page too large')
     body = extract(json.loads(page, object_pairs_hook=unique_fields), purpose, attempt)
-    payload = body[len(PREFIX):]
-    ciphertext = base64.b64decode(payload, validate=True)
-    if base64.b64encode(ciphertext).decode() != payload:
-        raise ValueError('noncanonical ciphertext')
+    ciphertext = decode_sealed(body)
     private = recipient(home)
     info = context(private.public_key(), purpose, attempt)
     raw = suite().decrypt(ciphertext, private, info)

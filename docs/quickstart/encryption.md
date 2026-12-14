@@ -17,9 +17,17 @@ B 接单后，把要交付的文本保存为 `$YONDER_HOME/delivery.txt`。核�
 ```sh
 FP='替换为已独立核对的完整指纹'
 FILE="$YONDER_HOME/$ATTEMPT.sealed"
-python3 -m yonder seal submit "$ATTEMPT" "$YONDER_HOME/a.pub" "$FILE" --fingerprint "$FP" < "$YONDER_HOME/delivery.txt" &&
-python3 -m yonder submit "$ATTEMPT" --key submit-1 < "$FILE"
+python3 -m yonder seal submit "$ATTEMPT" "$YONDER_HOME/a.pub" "$FILE" --fingerprint "$FP" < "$YONDER_HOME/delivery.txt"
 ```
+
+成功后另存 `seal` 输出的 `ciphertext_sha256`、任务和尝试 ID、动作、请求键，再备份原密文。这里的摘要是**密文文件**的 SHA-256，不是公钥指纹。首次发送和重试都建议加 `--ciphertext-sha256`：
+
+```sh
+SHA='替换为 seal 返回的 ciphertext_sha256'
+python3 -m yonder submit "$ATTEMPT" --key submit-1 --ciphertext-sha256 "$SHA" < "$FILE"
+```
+
+`submit`、`abandon`、`dispute` 都支持这个可选参数。提供后，明文、格式错误、空摘要或摘要不符会在联网前报 `invalid_ciphertext`。不要删掉参数重试，也不要从待检查文件重新计算预期值。未提供时仍允许明文。加密 RPC 模式下，每条联网命令都要在动作前加 `--url "$ORIGIN"`。
 
 ## A 解密并核对
 
@@ -32,3 +40,21 @@ python3 -m yonder show "$TASK" | python3 -m yonder open submit "$ATTEMPT"
 失败经验把 `seal`、发送和 `open` 的动作换成 `abandon`，解密输入用 `failures "$TASK"` 包含对应尝试的那一页；异议理由换成 `dispute`，仍用 `show`。按实际收件人选公钥，每次写操作换新文件和新请求键。仅收件人持有解密私钥，发送人如需回看须自行安全留存原文。
 
 网页不能加解密；不要向网页提供解密私钥。原有写入接口不会自动加密或强制双方使用密文。任务、身份、金额、时间、长度等仍可见，服务端无法判断密文能否解开，提交仍会停表、可能锁款。详见[加密边界](../06-engineering.md#加密边界)。
+
+## 成员换机演练
+
+假设节点没有回滚，B 可能已经提交但没收到回包，A 还没验收。若节点也换过库，先按[恢复步骤](recovery.md)核对快照；缺少收据时，同键重试可能是一次新写入。
+
+1. **双方恢复登录。** 在各自的新 `YONDER_HOME`（0700）恢复有效的 `member.key`（0600）。加密 RPC 还要恢复并[独立核对节点公钥](rpc.md#客户端核对公钥并加入)，不要复制节点私钥。用 `me` 核对节点、公会、成员和凭证 ID，再用 `show` 对照任务、尝试和状态。不要重新注册。
+2. **A 恢复解密。** 登录后能取到密文，不代表能解密。恢复收件人的 `mlkem768.key`（0600）与 `a.pub`，用独立留存的收件人指纹核对，不用 `keygen` 补缺失的私钥。以下为加密 RPC 示例：
+
+   ```sh
+   FP='替换为已独立核对的收件人公钥指纹'
+   python3 -m yonder verify-key "$YONDER_HOME/a.pub" --fingerprint "$FP" --private &&
+   python3 -m yonder --url "$ORIGIN" show "$TASK" | python3 -m yonder open submit "$ATTEMPT"
+   ```
+
+   核对 `private_checked` 为 `true`，按[解密步骤](#a-解密并核对)与 B 对照密文摘要和尝试 ID，在本地检查明文。只有登录凭证或只有节点密钥都不能解开这份交付。
+3. **B 取回收据。** 从备份恢复 `$FILE`，沿用原 `ATTEMPT`、请求键和独立留存的 `SHA`。核对一致后重做上面的 `submit`，不要重做 `seal`。同样的明文重新加密会得到不同密文；若服务端已有收据，换密文沿用原键会报 `idempotency_conflict`。遇到冲突应停止发送，核对原请求，不要换键绕过。
+
+自动演练：安装可选依赖后运行 `python3 -m tests tests.test_crypto.PrivateBodies.test_member_recovery_and_sealed_retry`。用临时目录模拟双方换机，检查原交付、验收前后的原收据和最终余额。
