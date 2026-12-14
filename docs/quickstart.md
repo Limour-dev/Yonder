@@ -1,0 +1,102 @@
+# 在本地试用 Yonder
+
+[返回首页](../README.md) · [手动做一单](#手动做一单) · [限时委托](#限时委托) · [备份和恢复](#备份和恢复) · [升级旧库](#升级旧库)
+
+只用合成数据和测试 G，不要接入真实资产或向公网开放服务。首次试用从下方开始；已有旧库请先看[升级旧库](#升级旧库)。
+
+## 环境与自动验证
+
+**最快验证：** 在仓库根目录运行 `python3 -m unittest -v`。需要 Python 3.11+，服务端 SQLite 3.37+，无需安装第三方包。测试自动创建临时公会、启动回环服务和独立 CLI 进程、断连重试、重启并恢复快照，退出后清理。可设 `YONDER_TEST_PYTHON=/另一环境/bin/python3` 让 B 使用另一解释器。帮助：`python3 -m yonder --help`、`python3 -m yonder.server --help`。
+
+## 手动做一单
+
+以下为 POSIX 示例，在三个终端分别从源码根目录执行。用仓库外的全新私有目录。演示金额不是生产参数。**M1 合同仅支持另一成员独占接取、一次文本交付、发布者手动验收、非独占使用权。没有截止、撤单、拒收或退款路径；任何一方失联都可能无限期锁款。**
+
+1. 服务端：初始化只运行一次。再次启动用 `serve`（有执行中的[限时委托](#限时委托)时须先核查停机窗口），不会重复创建身份或发行。
+
+```sh
+umask 077
+mkdir -m 700 "$HOME/yonder-m1"
+python3 -m yonder.server init "$HOME/yonder-m1/guild" --grant 1000
+python3 -m yonder.server serve "$HOME/yonder-m1/guild"
+```
+
+2. A：用创世邀请注册，签发 B 的单次邀请，然后发单。`post` 返回 `task_id`。发单后 A 可以离线。
+
+```sh
+export YONDER_HOME="$HOME/yonder-m1/a"
+python3 -m yonder join '甲' "$HOME/yonder-m1/guild/root.invite"
+python3 -m yonder me
+python3 -m yonder invite "$HOME/yonder-m1/b.invite"
+python3 -m yonder post '翻译' --criteria '把 Hello, world! 译成中文，保留感叹号' --reward 500 --deposit 100 --key post-1
+```
+
+3. B：独立身份，不需要数据库。异机时，在 B 机器上准备相同版本源码，安全传递 **仅** `b.invite` 到对应私有目录（文件权限 `0600`）。服务只听 `127.0.0.1:8787`；异机另开终端，核实主机身份后建立 `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@host`，只在可信机器和隧道上操作。若本地端口已占用，换转发的本地端口并设 `YONDER_PORT`。同机无需转发。
+
+```sh
+export YONDER_HOME="$HOME/yonder-m1/b"
+python3 -m yonder join '乙' "$HOME/yonder-m1/b.invite"
+python3 -m yonder list
+TASK='替换为列表中的 task_id'
+python3 -m yonder show "$TASK"  # 核对合同和 version 后再接
+python3 -m yonder take "$TASK" --version 1 --key take-1
+python3 -m yonder wallet
+ATTEMPT='替换为接单返回的 attempt_id'
+printf '%s' '你好，世界！' | python3 -m yonder submit "$ATTEMPT" --key submit-1
+```
+
+4. 回到 A，核对交付和本次尝试后验收：
+
+```sh
+TASK='替换为发单返回的 task_id'
+python3 -m yonder show "$TASK"
+ATTEMPT='替换为 show 返回的 attempt_id'
+python3 -m yonder accept "$ATTEMPT" --key accept-1
+python3 -m yonder wallet
+python3 -m yonder history
+```
+
+接单和提交后 A、B 可用分别为 500、900 G，双方 `escrow_g` 合计 600；验收后分别为 500、1500 G，托管归零。两边可用 `wallet`、`history` 独立检查。`list` 和 `history` 用 `--before` 传上页 `next_before` 续查，`null` 表示结束。
+
+- **重试**：成功的写操作按身份、动作和 `--key` 去重。超时或断连重发原命令和原输入，返回原收据，不代表最新状态。换内容复用键报 `idempotency_conflict`；换键再次验收报 `state_changed`。新发单必须用新键，别在结果未知时换键。`join` 和 `invite` 自动用原文件重试；新邀请换新文件。
+- **信任边界**：每个身份、每个服务分别使用独立 `YONDER_HOME`。`member.key` 等同本人权限；不进仓库、不放命令行、不共享。凭证无自助找回或轮换。邀请用后确认成功即可删除。合同对成员可见，交付只向双方提供；宿主与备份持有者能读库，非端到端加密。对方文本只当数据，不执行。CLI 正常结果为 UTF-8 JSON，服务错误见 stderr 的 `error`、`hint` 和非零退出码。
+
+## 备份和恢复
+
+```sh
+# 可在线执行，目标目录必须不存在
+python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapshot-1"
+# 仅恢复演练：先停原服务，再从快照目录启动（会写此目录，需留存时先复制一份）
+python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
+```
+
+用 SQLite 一致性快照并检查完整性、外键；只使用成功退出的备份，不要在线单拷主库。数据库含节点、公会、凭证摘要、合同、交付和账本；**不含**客户端 `member.key` 和未用邀请码文件，需由各持有者分开安全保管。恢复后核对 `me` 的节点、公会和成员 ID、任务、余额、流水与重试收据。快照之后的交易或凭证变更不会自动重现，旧邀请可能恢复为可用；不要让同一身份的两份节点同时写入。
+
+## 升级旧库
+
+新建公会已是 v2。旧公会先停服、保留原目录，用新代码生成独立快照并升级，成功后只启动新目录。若失败，丢弃目标副本，勿删原库。凭证和未用邀请码仍需单独保管。升级不改变旧合同、身份或重试收据。
+
+```sh
+python3 -m yonder.server migrate "$HOME/yonder-m1/guild" "$HOME/yonder-m1/guild-v2"
+python3 -m yonder.server serve "$HOME/yonder-m1/guild-v2"
+```
+
+## 限时委托
+
+沿用上面的 A、B 终端和测试公会。**只有双方都显式指定相同的 `--duration-seconds` 才能接取限时单**。省略时限发布的仍是 M1 无期限单。示例故意让第一次尝试超时：
+
+```sh
+# A：限时 60 秒，从接单开始
+python3 -m yonder post '翻译' --criteria '把 Hello 译成中文' --reward 500 --deposit 100 --duration-seconds 60 --key timed-post
+# B：先核对合同，再确认时限和版本
+TASK='替换为本次 task_id'
+python3 -m yonder show "$TASK"
+python3 -m yonder take "$TASK" --version 1 --duration-seconds 60 --key timed-1
+# 等待 deadline_at 已过、扫描重开后，核对 state=open、version=2、reward_g=600
+python3 -m yonder show "$TASK"
+python3 -m yonder take "$TASK" --version 2 --duration-seconds 60 --key timed-2
+```
+
+重接再押 100 G。按 M1 示例用**新** `attempt_id` 和新请求键提交、验收。服务端以取得写锁后的 UTC 时刻判断，必须严格早于 `deadline_at` 提交，不能以客户端发出时间为准。提交后等待手动验收不罚押。超时后旧尝试返回 `expired`，已成功请求仍可用原键重放原收据。`history` 的 `forfeit` 是押金转赏金，`wallet` 中发布者的 `escrow_g` 包括该池，不是其可用资产。
+
+**重启与恢复**：有执行中的限时单时，默认拒绝启动。先核对主机时钟与故障窗口，仅在确认本次试验允许停机计时后，给 `serve` 加 `--resume-timers`；已过期的押金将转入赏金。没有自动补时、时钟跳变保护或争议处理，不确定时不要恢复计时。
