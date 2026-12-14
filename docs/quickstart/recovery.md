@@ -53,6 +53,17 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 
 命令成功只表示检查完成，不代表与留存记录一致。若状态不符或无法确认，保持隔离，保留原件，查找更新的成功备份再核对。不要重发 `rotate`、`revoke-invite` 或 `join` 来补测。复现三个备份时点的差异可运行 `python3 -m tests tests.test_backup.AccessRecovery`，只使用临时测试公会。
 
+### 启动前只读核对收据
+
+从另行留存的成功收据中取 `event_id`，或从结案记录、履约记录中取 `closing_event_id`。先核对节点和公会，再把下例的 `ACCEPT_ID`、`CANCEL_ID` 换成验收与撤单的事件 ID（32 位小写十六进制），不要填委托 ID、尝试 ID 或 `--key`。
+
+```sh
+python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
+  --event-id ACCEPT_ID --event-id CANCEL_ID
+```
+
+`--event-id` 可重复，也可与撤权检查一起用。`event_states` 中的 `present` 只说明快照有该事件，不核验收据内容或金额。`missing` 表示快照没有这个 ID，**不代表原操作失败**。若已确认成功的事件缺失，先排除 ID 或目录错误；仍不符就保持隔离，另找更新的成功备份，不要补发写请求。
+
 ## 从快照启动并核账
 
 检查通过后，只在隔离环境启动一份服务，不要让同一身份的两份节点同时写入。
@@ -68,6 +79,16 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 - 最近的轮换收据与 `me` 的 `credential_id`。
 
 备份命令返回前收到的成功回执也可能在快照之外。**不要用重发写请求来探测收据是否存在**：恢复后的库若没有原键记录，同键请求也可能再次发单、扣款。先按留存的委托 ID、流水和余额只读核对。见[在线备份与到期续扫演练](docker.md#在线备份与到期续扫)。
+
+### 验收付款与撤单退款核账
+
+在各自的成员终端运行 `python3 -m yonder` 加以下只读命令。清单和流水要用各自的 `--before` 续查至找到目标或 `next_before` 为 `null`，不要把首屏没有当作丢失。
+
+- 发布者查 `outcomes`，按 `task_id` 和 `closing_event_id` 对照验收或撤单收据。若验收前的交付仍在 `reviews` 中显示 `submitted`，或已撤的单仍在 `postings` 中显示 `open`，不要再验收或撤单。
+- 接单者查 `attempts`，按 `attempt_id` 核对 `accepted`、结案事件、实收赏金与退押。只见 `submitted` 不代表原库还没付钱。
+- 双方查 `wallet` 和 `history`。验收后发布者可用余额可能不变，因为赏金在发单时已托管；双方都应看到同一事件的 `pay`，接单者还应看到以尝试 ID 为 `reference` 的 `return`。撤单退款则只出现在发布者流水中，`reference` 为 `reward:` 加委托 ID。
+
+复现三个时点的[核账示例](../devlog/050-outcome-recovery.md)：`python3 -m tests tests.test_backup.OutcomeRecovery`。只用临时公会，无需启动服务。
 
 ## 开发期数据目录
 

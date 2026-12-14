@@ -1,4 +1,4 @@
-"""Online backup across expiry and access changes, including failed publication."""
+"""Online backup across expiry, access changes and contract closures, including failed publication."""
 
 from contextlib import contextmanager, redirect_stderr
 from functools import partial
@@ -72,7 +72,7 @@ class OnlineBackup(unittest.TestCase):
         self.check_snapshot(True)
 
 
-class AccessRecovery(GuildTest):
+class BackupWindow(GuildTest):
     def backup_during(self, target, *operation):
         # The live receipt arrives before backup returns but after SQLite has copied the pages.
         check = store.check_database
@@ -87,6 +87,8 @@ class AccessRecovery(GuildTest):
             store.backup(self.path, target)
         return receipt
 
+
+class AccessRecovery(BackupWindow):
     def test_rotation_and_revocation_across_publication_windows(self):
         before, middle, after = (self.path.parent / name for name in ('before', 'middle', 'after'))
         me = self.call(self.a, 'me')
@@ -133,31 +135,112 @@ class AccessRecovery(GuildTest):
     def test_inspect_uses_one_read_snapshot_and_only_requested_ids(self):
         old = self.call(self.a, 'me')['credential_id']
         invite = self.call(self.a, 'invite', {'invite_hash': digest(invite_code())})['invite_id']
+        revocation = 'a' * 32
 
         def change_access():
-            self.call(self.a, 'revoke-invite', {'invite_id': invite})
+            with patch.object(service, 'uid', return_value=revocation):
+                self.call(self.a, 'revoke-invite', {'invite_id': invite})
             self.call(self.a, 'rotate', dict(credential_id=old, replacement_hash=digest(self.c)))
             return self.now
 
-        ids = dict(credential_ids=[old], invite_ids=[invite, old])
+        ids = dict(credential_ids=[old], invite_ids=[invite, old], event_ids=[revocation])
         first = server.inspect_guild(self.path, clock=change_access, **ids)
         self.assertEqual(first['credential_states'], {old: 'active'})
         self.assertEqual(first['invite_states'], {invite: 'unused', old: 'missing'})
+        self.assertEqual(first['event_states'], {revocation: 'missing'})
         second = server.inspect_guild(self.path, **ids)
         self.assertEqual(second['credential_states'], {old: 'revoked'})
         self.assertEqual(second['invite_states'], {invite: 'revoked', old: 'missing'})
+        self.assertEqual(second['event_states'], {revocation: 'present'})
         plain = server.inspect_guild(self.path)
         self.assertNotIn('credential_states', plain)
         self.assertNotIn('invite_states', plain)
+        self.assertNotIn('event_states', plain)
 
     def test_inspect_rejects_secrets_without_echoing_them(self):
-        for option, value in (('--credential-id', self.a), ('--invite-id', invite_code())):
+        for option, value in (('--credential-id', self.a), ('--invite-id', invite_code()), ('--event-id', self.b)):
             args = ['yonder.server', 'inspect', str(self.path), option, value]
             with (patch.object(sys, 'argv', args), redirect_stderr(StringIO()) as errors,
                   self.assertRaises(SystemExit) as failure):
                 server.main()
             self.assertEqual(failure.exception.code, 1)
             self.assertNotIn(value, errors.getvalue())
+
+
+class OutcomeRecovery(BackupWindow):
+    def read(self, actor, action, **data):
+        return service.execute(self.path, actor, action, data, clock=lambda: self.now,
+                               connection=store.connect(self.path, readonly=True))
+
+    def items(self, actor, action):
+        page = self.read(actor, action, before=0)
+        self.assertIsNone(page['next_before'])
+        return page['items']
+
+    def test_accept_and_cancel_across_publication_windows(self):
+        before, middle, after = (self.path.parent / name for name in ('before', 'middle', 'after'))
+        first = self.call(self.a, 'post', POST, 'first')
+        second = self.call(self.a, 'post', POST | {'reward_g': 200}, 'second')
+        task, other = first['task_id'], second['task_id']
+        attempt = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
+        submitted = self.call(self.b, 'submit', dict(attempt_id=attempt, body='private delivery'))
+        accepted = self.backup_during(before, self.a, 'accept', dict(attempt_id=attempt))
+        cancelled = self.backup_during(middle, self.a, 'cancel', dict(task_id=other, version=1))
+        store.backup(self.path, after)
+        payment, refund = accepted['event_id'], cancelled['event_id']
+
+        # Each successive snapshot includes one more closure, in commit order.
+        closures = [(task, payment, 'accepted', 500, 0), (other, refund, 'cancelled', 0, 200)]
+        pay = (payment, 'pay', task, 500)
+        reward_return = (refund, 'return', 'reward:' + other, 200)
+        deposit_return = (payment, 'return', attempt, 100)
+        for path, closed, publisher_wallet, worker_wallet in (
+            (before, 0, (300, 700), (900, 100)),
+            (middle, 1, (300, 200), (1500, 0)),
+            (after, 2, (500, 0), (1500, 0)),
+        ):
+            paid, returned = closed >= 1, closed == 2
+            with self.subTest(snapshot=path.name), patch.object(self, 'path', path):
+                report = json.loads(subprocess.check_output([
+                    sys.executable, '-m', 'yonder.server', 'inspect', path,
+                    '--event-id', submitted['event_id'], '--event-id', payment, '--event-id', refund,
+                ], timeout=10))
+                self.assertEqual(report['event_states'], {
+                    submitted['event_id']: 'present', payment: 'present' if paid else 'missing',
+                    refund: 'present' if returned else 'missing',
+                })
+                self.assertNotIn('private delivery', str(report))
+                self.assertNotIn(attempt, str(report))
+                with store.connect(path, readonly=True) as db:
+                    rows = db.execute("SELECT result FROM events WHERE action IN ('accept','cancel')")
+                    self.assertCountEqual([json.loads(row[0]) for row in rows], [accepted, cancelled][:closed])
+
+                reviews = self.items(self.a, 'reviews')
+                self.assertEqual([(r['task_id'], r['attempt_id'], r['state']) for r in reviews],
+                                 [] if paid else [(task, attempt, 'submitted')])
+                postings = self.items(self.a, 'postings')
+                self.assertEqual([(r['task_id'], r['state']) for r in postings], [] if returned else [(other, 'open')])
+                outcomes = self.items(self.a, 'outcomes')
+                self.assertEqual([(r['task_id'], r['closing_event_id'], r['state'], r['worker_reward_g'],
+                                   r['publisher_refund_g']) for r in outcomes],
+                                 list(reversed(closures[:closed])))
+                work, = self.items(self.b, 'attempts')
+                self.assertEqual((work['task_id'], work['attempt_id']), (task, attempt))
+                self.assertEqual((work['state'], work['closing_event_id'], work['worker_reward_g'],
+                                  work['deposit_returned_g']),
+                                 ('accepted', payment, 500, 100) if paid else ('submitted', None, 0, 0))
+
+                publisher_transfers = [pay, reward_return][:closed]
+                for actor, balances, transfers in (
+                    (self.a, publisher_wallet, list(reversed(publisher_transfers))),
+                    (self.b, worker_wallet, [deposit_return, pay] if paid else []),
+                ):
+                    wallet = self.read(actor, 'wallet')
+                    self.assertEqual((wallet['available_g'], wallet['escrow_g']), balances)
+                    self.assertEqual([(r['event_id'], r['kind'], r['reference'], r['amount_g'])
+                                      for r in self.items(actor, 'history') if r['kind'] in ('pay', 'return')],
+                                     transfers)
+                self.assert_ledger(2000)
 
 
 class BackupPublication(ContractCase):
