@@ -33,6 +33,7 @@ IMPACT = {
         'tests.test_backup.OutcomeRecovery',
         'tests.test_backup.AttemptRecovery',
         'tests.test_backup.SubcontractRecovery',
+        'tests.test_backup.PriorityRecovery',
         'tests.test_service',
         'tests.test_rotate.RotateCLI',
         'tests.test_cli.TwoClients.test_subcontract_after_snapshot_and_parent_abandonment',

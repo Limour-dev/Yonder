@@ -130,6 +130,36 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 
 如果 B 没有放弃，原库到期已结算，最后一行父单应为 `timed_out`，不退押，罚 100 G，以 600 G 重开。**两种重开都不扣减子单报酬。**
 
+### 启动前只读核对优先权与撤单
+
+还没有人接单时，用发单收据的 `task_id` 查合同。若另有[放弃优先权](eligibility.md#放弃优先权)、撤单或接单收据，同时核对它们的 `event_id`。下例中 `DECLINE_ID` 是放弃优先权的事件，`NEXT_ID` 是随后的撤单或接单事件；没有相应收据时省略该选项。`--task-id` 可重复。
+
+```sh
+python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
+  --task-id TASK --event-id DECLINE_ID --event-id NEXT_ID
+```
+
+先看 `task_states` 中的 `state` 和 `version`。`missing` 表示查不到这张委托。再看 `priority_state`，它只描述有限优先期，不表示谁能接单：
+
+- `active`：检查时尚未到 `priority_until`。`expired`：已到原截止点，未见主动放弃，**自然到期不换版本**。
+- `declined`：有 `priority_declined_at`，即使检查时已过原截止点也显示放弃。放弃时版本加一，不产生尝试或资金流水。
+- `none`：没有有限优先期，可能是永久定向。报告不列指定或排除的成员。
+
+例如 A 出 500 G，给 B 60 秒优先期。B 在第 10 秒放弃优先权，第 20 秒 A 撤单或 D 接单。第 60 秒检查，最后两行是两种互斥结果：
+
+| 快照包含的最后一步 | `state` · 版本 | `priority_state` | `can_cancel` | `publisher_refund_g` | `attempt_id` |
+| --- | --- | --- | --- | --- | --- |
+| A 发单 | `open` · 1 | `expired` | `true` | 0 | `null` |
+| B 放弃优先权 | `open` · 2 | `declined` | `true` | 0 | `null` |
+| A 撤单 | `cancelled` · 2 | `declined` | `false` | 500 | `null` |
+| D 接单 | `working` · 2 | `declined` | `false` | 0 | D 的接单尝试 ID |
+
+**前两份看起来都能接单，但第一份仍可能接受第 1 版请求并锁押金。** 若与留存收据不符，保持隔离，另找更新的成功备份。不要通过接单或撤单来试探。
+
+`reward_g` 是当前合同赏金，不是托管余额。和解也能产生退款，只有 `cancelled` 表示撤单。重开后 `attempt_id` 也可为 `null`，但 `can_cancel` 为 `false`。有当前尝试时可加 `--attempt-id` [核对该轮](#启动前只读核对限时尝试)；`pending_timeout` 表示已到执行截止点、尚未结算。
+
+恢复后，按[撤单退款步骤](#验收付款与撤单退款核账)核对 A 的流水；若是 D 接单，D 用 `history --event-id NEXT_ID` 核对 `lock` 的金额与尝试 ID。用 `python3 -m tests tests.test_backup.PriorityRecovery` 在临时公会复现。
+
 ## 从快照启动并核账
 
 检查通过后，只在隔离环境启动一份服务，不要让同一身份的两份节点同时写入。

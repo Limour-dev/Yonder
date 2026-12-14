@@ -27,6 +27,7 @@
 - `inspect --bid-id` 只查指定的 `bid-name` 事件。按 `name_bids.bid_id` 找领先记录，按 `transfers.source` 找该笔托管的转出流水。两者合计应恰有一条；领先时按报告的 `as_of` 判断是否已截拍。`bid_states` 只返回[出价状态](quickstart/recovery.md#启动前只读核对竞拍)，不核验逐笔金额，不从当前昵称或租约反推历史。
 - `inspect --attempt-id` 在同一事务内按 `effective_attempts.id` 查[指定尝试](quickstart/recovery.md#启动前只读核对限时尝试)。复用 `attempts` 的分类与押金流水查询，按报告的 `as_of` 判断是否待超时。放弃和超时只关联本轮版本加一的合同，不从任务当前版本推断。报告不含委托 ID、成员、标题或私密正文。
 - [分包核账](quickstart/recovery.md#启动前只读核对分包)时，`inspect --attempt-id` 和本人 `attempts` 都从接单版本的合同读取 `parent_attempt_id`，按委托 ID 和该轮结案事件匹配 `pay` 得到 `worker_reward_g`，无付款则为零。报告可见直接父尝试 ID，但不展开未指定的尝试，也不汇总下游支出。
+- `inspect --task-id` 从 `effective_tasks` 和当前合同读取[委托版本与优先期](quickstart/recovery.md#启动前只读核对优先权与撤单)。按 `as_of` 分别判断有限优先期和执行截止点，已放弃的优先权不因时间流逝改报自然到期。按 `return` 和 `reward:` 加委托 ID 查发布者退款，不混入退押。只列当前尝试 ID，不返回成员、名单、合同原文或历史尝试。
 - 同一服务只在固定 GET 路径提供网页、JS、CSS 与插图。限制本机 Host 与浏览器 Origin，无跨域授权，不从公会目录提供下载。后端仍校验凭证、权限、条款与版本。页面将成员文本按纯文本呈现，不把不可信内容插入 HTML。
 - 网页进入大厅与刷新委托首页、CLI `lobby` 共用 `lobby` 只读操作（明文入口 `POST /v1/lobby`，请求体 `{}`）。在同一个 SQLite 读事务内鉴权、取时并查询本人身份与提醒、委托首屏及钱包。首屏沿用 `list` 的可见范围和游标，不接受成员 ID、筛选条件或任意动作组合。续页用独立的 `list` 请求，不跨请求保留快照。
 - 邀请码为 20 个独立随机字符（32 个符号，100 位随机性），每四个一组。客户端将手输码和文件中的码统一为大写、连字符分组后再计算摘要或提交。

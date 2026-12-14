@@ -167,16 +167,135 @@ class AccessRecovery(BackupWindow):
         self.assertNotIn('event_states', plain)
         self.assertNotIn('bid_states', plain)
         self.assertNotIn('attempt_states', plain)
+        self.assertNotIn('task_states', plain)
 
     def test_inspect_rejects_secrets_without_echoing_them(self):
         for option, value in (('--credential-id', self.a), ('--invite-id', invite_code()),
-                              ('--event-id', self.b), ('--bid-id', self.a), ('--attempt-id', self.b)):
+                              ('--event-id', self.b), ('--bid-id', self.a), ('--attempt-id', self.b),
+                              ('--task-id', self.a)):
             args = ['yonder.server', 'inspect', str(self.path), option, value]
             with (patch.object(sys, 'argv', args), redirect_stderr(StringIO()) as errors,
                   self.assertRaises(SystemExit) as failure):
                 server.main()
             self.assertEqual(failure.exception.code, 1)
             self.assertNotIn(value, errors.getvalue())
+
+
+class PriorityRecovery(BackupWindow):
+    def test_decline_then_cancel(self):
+        self.check_decline('cancel')
+
+    def test_decline_then_another_member_takes(self):
+        self.check_decline('take')
+
+    def check_decline(self, action):
+        before, middle, after = (self.path.parent / name for name in ('before', 'middle', 'after'))
+        target = self.read(self.b, 'me')['member_id']
+        excluded = self.call(self.c, 'join', self.invitation())['member_id']
+        d = token()
+        self.call(d, 'join', self.invitation())
+        post = self.call(self.a, 'post', POST | dict(target_member_id=target, priority_seconds=60,
+                                                    excluded_member_ids=[excluded]))
+        task = post['task_id']
+        first, second = (dict(task_id=task, version=v) for v in (1, 2))
+        self.now = at(10)
+        decline = self.b, 'decline-priority', first
+        declined = self.backup_during(before, *decline)
+        self.now = at(20)
+        cancel = action == 'cancel'
+        final = (self.a if cancel else d, action, second)
+        receipt = self.backup_during(middle, *final)
+        store.backup(self.path, after)
+        event = receipt['event_id']
+        attempt = receipt.get('attempt_id')
+        events = [post['event_id'], declined['event_id'], event]
+
+        for path, version, state, saved in ((before, 1, 'open', 1), (middle, 2, 'open', 2),
+                                            (after, 2, 'cancelled' if cancel else 'working', 3)):
+            with self.subTest(snapshot=path.name), patch.object(self, 'path', path):
+                done = path == after
+                refund = 500 if done and cancel else 0
+                locked = 100 if done and not cancel else 0
+                self.now = at(60)  # Natural expiry must not mask an earlier decline.
+                report = server.inspect_guild(path, clock=lambda: self.now, task_ids=[task], event_ids=events)
+                self.assertEqual(report['event_states'], {e: 'present' if e in events[:saved] else 'missing'
+                                                          for e in events})
+                self.assertEqual(report['task_states'], {task: dict(
+                    state=state, version=version, can_cancel=not done, attempt_id=attempt if done else None,
+                    reward_g=500, publisher_refund_g=refund, priority_until=at(60),
+                    priority_state='expired' if path == before else 'declined',
+                    priority_declined_at=None if path == before else at(10))})
+                for private in (target, excluded, 'member_filter', POST['title'], POST['criteria']):
+                    self.assertNotIn(private, str(report))
+                self.assertFalse(self.read(self.c, 'show', task_id=task)['eligible_to_take'])
+                self.assertEqual(self.read(d, 'show', task_id=task)['eligible_to_take'], not done)
+                self.assertEqual(self.items(self.b, 'attempts'), [])
+                self.assertEqual([r['attempt_id'] for r in self.items(d, 'attempts')], [attempt] if locked else [])
+                self.assertEqual([(r['closing_event_id'], r['publisher_refund_g'])
+                                  for r in self.items(self.a, 'outcomes')], [(event, 500)] if refund else [])
+                for actor, escrow, transfers in (
+                    (self.a, 500 - refund, [('return', 'reward:' + task, 500)] if refund else []),
+                    (self.b, 0, []), (self.c, 0, []), (d, locked, [('lock', attempt, 100)] if locked else []),
+                ):
+                    wallet = self.read(actor, 'wallet')
+                    self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000 - escrow, escrow))
+                    self.assertEqual(self.items(actor, 'history', event_id=declined['event_id']), [])
+                    rows = self.items(actor, 'history', event_id=event)
+                    self.assertEqual([(r['kind'], r['reference'], r['amount_g']) for r in rows], transfers)
+
+                # Only probe stale requests on disposable copies. An omitted decline leaves v1 live.
+                fork = path.with_name(path.name + '-fork')
+                store.backup(path, fork)
+                with patch.object(self, 'path', fork):
+                    if path == before:
+                        self.call(self.b, 'take', first)
+                        self.assertEqual(self.read(self.b, 'wallet')['escrow_g'], 100)
+                    else:
+                        self.assertEqual(self.call(*decline), declined)
+                        self.reject('state_changed', self.b, 'take', first)
+                        self.reject('state_changed', self.a, 'cancel', first, 'stale')
+                        self.assertEqual(self.read(self.b, 'wallet')['escrow_g'], 0)
+                        if done:
+                            self.assertEqual(self.call(*final), receipt)
+                    self.assert_ledger(4000)
+
+    def test_natural_expiry_does_not_change_version_or_end_permanent_targeting(self):
+        target = self.read(self.b, 'me')['member_id']
+        self.call(self.c, 'join', self.invitation())
+        data = POST | dict(target_member_id=target)
+        permanent = self.call(self.a, 'post', data)['task_id']
+        limited = self.call(self.a, 'post', data | dict(priority_seconds=60), 'limited')['task_id']
+        for self.now, expected in ((at(60, -1), 'active'), (at(60), 'expired')):
+            report = server.inspect_guild(self.path, clock=lambda: self.now, task_ids=[limited, permanent])
+            states = report['task_states']
+            self.assertEqual(states[permanent]['priority_state'], 'none')
+            self.assertEqual((states[limited]['priority_state'], states[limited]['version']), (expected, 1))
+            self.assertFalse(self.read(self.c, 'show', task_id=permanent)['eligible_to_take'])
+            self.assertEqual(self.read(self.c, 'show', task_id=limited)['eligible_to_take'], expected == 'expired')
+
+    def test_window_and_execution_deadlines_are_independent(self):
+        target = self.read(self.b, 'me')['member_id']
+        post = self.call(self.a, 'post', POST | dict(target_member_id=target, priority_seconds=120,
+                                                    duration_seconds=60))
+        task = post['task_id']
+        take = self.call(self.b, 'take', dict(task_id=task, version=1, duration_seconds=60))
+        self.now = at(60)
+        report = server.inspect_guild(self.path, clock=lambda: self.now, task_ids=[task])
+        row = report['task_states'][task]
+        self.assertEqual((row['state'], row['priority_state'], row['attempt_id']),
+                         ('pending_timeout', 'active', take['attempt_id']))
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.call(self.b, 'decline-priority', dict(task_id=task, version=2))
+        report = json.loads(subprocess.check_output([
+            sys.executable, '-m', 'yonder.server', 'inspect', self.path,
+            '--task-id', task, '--task-id', take['attempt_id'], '--attempt-id', take['attempt_id'],
+        ], timeout=10))
+        self.assertEqual(report['attempt_states'][take['attempt_id']]['reopened_version'], 2)
+        self.assertEqual(report['task_states'], {
+            take['attempt_id']: {'state': 'missing'},
+            task: dict(state='open', version=3, can_cancel=False, reward_g=600, publisher_refund_g=0,
+                       attempt_id=None, priority_state='declined', priority_until=at(120), priority_declined_at=at(60)),
+        })
 
 
 class OutcomeRecovery(BackupWindow):
@@ -284,7 +403,10 @@ class OutcomeRecovery(BackupWindow):
         for path, settled in ((before, False), (after, True)):
             with self.subTest(snapshot=path.name), patch.object(self, 'path', path):
                 report = server.inspect_guild(path, clock=lambda: at(3600), event_ids=[offer, event],
-                                              attempt_ids=[attempt])
+                                              attempt_ids=[attempt], task_ids=[task])
+                current = report['task_states'][task]
+                self.assertEqual((current['state'], current['priority_state'], current['publisher_refund_g']),
+                                 ('completed', 'none', refund) if settled else ('disputed', 'none', 0))
                 self.assertEqual(report['attempt_states'][attempt]['worker_reward_g'], payout if settled else 0)
                 self.assertEqual(report['event_states'], {offer: 'present', event: 'present' if settled else 'missing'})
                 self.assertEqual(report['timers']['active_count'], 0)

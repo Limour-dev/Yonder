@@ -12,7 +12,7 @@ import sys
 from .attempts import inspect_attempt
 from .common import MAX_BODY, PORT, WRITES, encode, rpc_body_size, unique_fields
 from .httpd import Connections, read_body
-from .service import ACTIVE, PAGE_SIZE, execute, expire_due
+from .service import ACTIVE, PAGE_SIZE, execute, expire_due, priority_active
 from .store import Problem, backup, check_database, connect, initialize, utc_now
 from .writer import Writer
 
@@ -169,8 +169,34 @@ def inspect_states(db, query, ids, *params):
     return states
 
 
+def inspect_task(db, task_id, now):
+    row = db.execute('''SELECT t.state,t.version,t.cancellable,t.current_attempt attempt_id,a.deadline_at,
+                               c.reward_g,c.terms,coalesce(r.amount_g,0) publisher_refund_g
+                        FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
+                        LEFT JOIN effective_attempts a ON a.id=t.current_attempt
+                        LEFT JOIN transfers r ON r.kind='return' AND r.reference='reward:' || t.id
+                        WHERE t.id=?''', (task_id,)).fetchone()
+    if not row:
+        return {'state': 'missing'}
+    state = row['state']
+    if state == 'working' and row['deadline_at'] and row['deadline_at'] <= now:
+        state = 'pending_timeout'
+    # Report the window independently of task state. Never export the member filter.
+    terms = json.loads(row['terms'])
+    if 'priority_declined_at' in terms:
+        priority = 'declined'
+    elif 'priority_until' in terms:
+        priority = 'active' if priority_active(terms, now) else 'expired'
+    else:
+        priority = 'none'
+    return dict(state=state, version=row['version'], can_cancel=bool(row['cancellable']),
+                attempt_id=row['attempt_id'], reward_g=row['reward_g'], publisher_refund_g=row['publisher_refund_g'],
+                priority_state=priority, priority_until=terms.get('priority_until'),
+                priority_declined_at=terms.get('priority_declined_at'))
+
+
 def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(), event_ids=(), bid_ids=(),
-                  attempt_ids=()):
+                  attempt_ids=(), task_ids=()):
     """Report restart exposure without running the expiry scanner or opening a listener."""
     with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
@@ -211,6 +237,8 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
                 GROUP BY b.id,n.bid_id,n.closes_at''', bid_ids, now)
         if attempt_ids:
             report['attempt_states'] = {i: inspect_attempt(db, i, now) for i in checked_ids(attempt_ids)}
+        if task_ids:
+            report['task_states'] = {i: inspect_task(db, i, now) for i in checked_ids(task_ids)}
         return report
 
 
@@ -233,6 +261,8 @@ def main():
                          help='check the state of a nickname bid by its bid-name event ID (repeatable)')
     inspect.add_argument('--attempt-id', action='append', default=[], metavar='ID',
                          help='check an attempt, parent link, deadline, deposit, payout and reopening (repeatable)')
+    inspect.add_argument('--task-id', action='append', default=[], metavar='ID',
+                         help='check the current contract version, priority window, attempt and refund (repeatable)')
     serve = commands.add_parser('serve', help='serve an existing test guild')
     serve.add_argument('directory', type=Path)
     serve.add_argument('--port', type=int, default=PORT)
@@ -251,7 +281,7 @@ def main():
         elif args.action == 'inspect':
             report = inspect_guild(args.directory, credential_ids=args.credential_id,
                                    invite_ids=args.invite_id, event_ids=args.event_id, bid_ids=args.bid_id,
-                                   attempt_ids=args.attempt_id)
+                                   attempt_ids=args.attempt_id, task_ids=args.task_id)
             sys.stdout.buffer.write(encode(report) + b'\n')
         elif args.action == 'backup':
             backup(args.directory, args.target)
