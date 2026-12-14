@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from collections import deque
 from datetime import datetime
 from itertools import count
 import json
@@ -14,10 +15,11 @@ import tempfile
 import time
 from unittest.mock import patch
 
+from yonder import attempts, names
 from yonder.common import digest, encode, invite_code, secret_file
 from yonder.httpd import Connections
 from yonder.server import GuildServer
-from yonder.service import execute, expire_due
+from yonder.service import PAGE_SIZE, execute, expire_due
 from yonder.store import balance, check_database, connect, escrow_balance, initialize, utc_now, wallet
 
 SLOW, READERS, WRITERS = 32, 8, 8
@@ -26,48 +28,85 @@ GRANT = 100_000
 POST = dict(title='test', criteria='text', reward_g=2, deposit_g=1)
 
 
+def measure(fn, *args, check):
+    samples = []
+    for _ in range(20):
+        start = time.monotonic()
+        result = fn(*args)
+        samples.append(time.monotonic() - start)
+        if not check(result):
+            raise RuntimeError(f'unexpected {fn.__name__} after seeding')
+    return summary(samples, digits=3)
+
+
 def measure_wallet(db, member, available, escrow):
-    def measure(query, arg, expected):
-        samples = []
-        for _ in range(20):
-            start = time.monotonic()
-            result = query(db, arg)
-            samples.append(time.monotonic() - start)
-            if result != expected:
-                raise RuntimeError(f'unexpected {query.__name__} after seeding')
-        return summary(samples)
-
-    return {'balance_ms': measure(balance, 'wallet:' + member, available),
-            'escrow_ms': measure(escrow_balance, member, escrow),
-            'wallet_ms': measure(wallet, member, {'available_g': available, 'escrow_g': escrow})}
+    expected = {'available_g': available, 'escrow_g': escrow}
+    return {'balance_ms': measure(balance, db, 'wallet:' + member, check=lambda r: r == available),
+            'escrow_ms': measure(escrow_balance, db, member, check=lambda r: r == escrow),
+            'wallet_ms': measure(wallet, db, member, check=lambda r: r == expected)}
 
 
-def seed(directory, publisher, worker, history, active):
+def measure_lobby(directory, db, token, member, pending, latest, total):
+    counts = {'submitted': pending, 'disputed': 0}
+
+    def identity_ok(result):
+        return result['name'] == member and result['unread_name_notices'] == 0
+
+    def first_page(result):
+        cursor = total - PAGE_SIZE + 1 if total > PAGE_SIZE else None
+        return (result['next_before'] == cursor and
+                [(row['task_id'], row['state']) for row in result['items']] == list(reversed(latest)))
+
+    # Time the two components in isolation, then full service calls with fresh connections.
+    return {'reviews_ms': measure(attempts.review_counts, db, member, check=lambda r: r == counts),
+            'identity_ms': measure(names.identity, db, member, utc_now(), check=identity_ok),
+            'me_ms': measure(execute, directory, token, 'me', {},
+                             check=lambda r: identity_ok(r) and r['review_counts'] == counts),
+            'list_ms': measure(execute, directory, token, 'list', {'before': 0}, check=first_page)}
+
+
+def seed(directory, publisher, worker, history, active, pending):
     initialize(directory, GRANT)
     root = secret_file(directory / 'root.invite', 'invite')
     member = execute(directory, publisher, 'join', {'invite': root}, 'root')['member_id']
-    code = invite_code()
-    execute(directory, publisher, 'invite', {'invite_hash': digest(code)}, 'invite')
-    taker = execute(directory, worker, 'join', {'invite': code}, 'worker')['member_id']
+
+    def join(token, role):
+        code = invite_code()
+        execute(directory, publisher, 'invite', {'invite_hash': digest(code)}, role)
+        return execute(directory, token, 'join', {'invite': code}, role)['member_id']
+
+    taker = join(worker, 'worker')
+    observer = 'member_' + secrets.token_hex(32)
+    viewer = join(observer, 'observer')
+    latest = deque(maxlen=PAGE_SIZE)
+    total = history + pending + active
     # Keep the WAL open during setup, but use real service transactions and receipts.
     with connect(directory):
-        for i in range(history + active):
+        for i in range(total):
             key = f'untimed-{i}'
             task = execute(directory, publisher, 'post', POST, key)['task_id']
             taken = execute(directory, worker, 'take', {'task_id': task, 'version': 1}, key)
-            if i >= history:
+            if i >= history + pending:
+                latest.append((task, 'working'))
                 continue
             ref = {'attempt_id': taken['attempt_id']}
             execute(directory, worker, 'submit', ref | {'body': 'done'}, key)
-            execute(directory, publisher, 'accept', ref, key)
+            if i < history:
+                execute(directory, publisher, 'accept', ref, key)
+                latest.append((task, 'completed'))
+            else:
+                latest.append((task, 'submitted'))
     # Compare settled and outstanding escrows before any timers start.
     paid = POST['reward_g'] * history
-    funded = POST['reward_g'] * active
-    locked = POST['deposit_g'] * active
+    funded = POST['reward_g'] * (active + pending)
+    locked = POST['deposit_g'] * (active + pending)
     with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
         wallets = {'publisher': measure_wallet(db, member, GRANT - paid - funded, funded),
                    'worker': measure_wallet(db, taker, GRANT + paid - locked, locked)}
+        lobby = {'publisher': measure_lobby(directory, db, publisher, member, pending, latest, total),
+                 'worker': measure_lobby(directory, db, worker, taker, 0, latest, total),
+                 'observer': measure_lobby(directory, db, observer, viewer, 0, latest, total)}
     terms = {'duration_seconds': 1}
     tasks = [execute(directory, publisher, 'post', POST | terms, f'seed-{i}')['task_id']
              for i in range(TIMERS)]
@@ -76,7 +115,7 @@ def seed(directory, publisher, worker, history, active):
     for task in tasks:
         receipt = execute(directory, worker, 'take', terms | {'task_id': task, 'version': 1},
                           task, clock=lambda: taken)
-    return tasks, datetime.fromisoformat(receipt['deadline_at']).timestamp(), wallets
+    return tasks, datetime.fromisoformat(receipt['deadline_at']).timestamp(), wallets, lobby
 
 
 class TimedLock(asyncio.Lock):
@@ -130,10 +169,11 @@ async def request(address, token, action, data, key='', pause=None):
         await writer.wait_closed()
 
 
-def summary(seconds):
+def summary(seconds, digits=2):
     samples = sorted(seconds)
-    return {'count': len(samples), 'median': round(median(samples) * 1000, 2),
-            'p95': round(samples[ceil(0.95 * len(samples)) - 1] * 1000, 2), 'max': round(samples[-1] * 1000, 2)}
+    return {'count': len(samples), 'median': round(median(samples) * 1000, digits),
+            'p95': round(samples[ceil(0.95 * len(samples)) - 1] * 1000, digits),
+            'max': round(samples[-1] * 1000, digits)}
 
 
 async def load(app, publisher, task):
@@ -203,13 +243,15 @@ async def load(app, publisher, task):
             'expiry_batches': app.batches}
 
 
-def audit(directory, publisher, worker, tasks, new_posts, history, active):
+def audit(directory, publisher, worker, tasks, new_posts, history, active, pending):
     with connect(directory, readonly=True) as db:
         check_database(db)
         if db.execute("SELECT count(*) FROM tasks WHERE state='completed'").fetchone()[0] != history:
             raise RuntimeError('missing completed history')
         if db.execute("SELECT count(*) FROM tasks WHERE state='working'").fetchone()[0] != active:
             raise RuntimeError('unexpected number of active commissions')
+        if db.execute("SELECT count(*) FROM tasks WHERE state='submitted'").fetchone()[0] != pending:
+            raise RuntimeError('unexpected number of pending reviews')
         reopened = db.execute('''SELECT t.id FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
                                  JOIN attempts a ON a.task_id=t.id AND a.version=1
                                  JOIN events e ON e.object_id=a.id AND e.action='timeout'
@@ -218,9 +260,9 @@ def audit(directory, publisher, worker, tasks, new_posts, history, active):
                                    AND f.source='deposit:' || a.id AND f.destination='reward:' || t.id''')
         if sorted(r[0] for r in reopened) != sorted(tasks):
             raise RuntimeError('expected one timeout and forfeit per timed attempt')
-    funded = POST['reward_g'] * (active + TIMERS + new_posts)
+    funded = POST['reward_g'] * (active + pending + TIMERS + new_posts)
     paid = POST['reward_g'] * history
-    locked = POST['deposit_g'] * active
+    locked = POST['deposit_g'] * (active + pending)
     for token, available, escrow in [(publisher, GRANT - paid - funded, funded + TIMERS),
                                      (worker, GRANT + paid - TIMERS - locked, locked)]:
         wallet = execute(directory, token, 'wallet', {})
@@ -232,6 +274,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--history', type=int, default=0, help='completed commissions before mixed load (0..10000)')
     parser.add_argument('--active', type=int, default=0, help='working commissions before mixed load (0..10000)')
+    parser.add_argument('--pending', type=int, default=0, help='submissions awaiting review (0..10000)')
     args = parser.parse_args()
     for name, value in vars(args).items():
         if not 0 <= value <= 10_000:
@@ -239,10 +282,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp) / 'guild'
         publisher, worker = ('member_' + secrets.token_hex(32) for _ in range(2))
-        tasks, deadline, wallets = seed(directory, publisher, worker, args.history, args.active)
+        tasks, deadline, wallets, lobby = seed(directory, publisher, worker, **vars(args))
         report = asyncio.run(load(DrillServer(directory, deadline), publisher, tasks[0]))
-        audit(directory, publisher, worker, tasks, report['new_posts'], args.history, args.active)
-        report.update(history=args.history, active=args.active, wallets=wallets)
+        audit(directory, publisher, worker, tasks, report['new_posts'], **vars(args))
+        report.update(vars(args), wallets=wallets, lobby=lobby)
         report['peak_rss_kib'] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         print(json.dumps(report, indent=2))
 
