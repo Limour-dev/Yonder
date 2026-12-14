@@ -150,3 +150,13 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 - `first`、`second` 各自报告 `commit_ms`（新单显式提交耗时，含该段首笔 `first` 和 p99）、段末 `wal_end_bytes` 和 `restart_posts`。后者列出本段第几笔新单观察到 WAL 从头复用，从 1 开始编号，跨段连续比较。
 - 每次重放后、下一笔写入前读取 [WAL 文件头](https://www.sqlite.org/fileformat2.html#walformat)的检查点序号。序号变化表示开始新一轮写入，不代表该笔提交触发了检查点。空列表只表示没看到从头复用；笔数太少时可增加 `--posts`。复用不一定缩短文件。
 - `write_connection` 与混合负载的 `reuse` 组相同。`requests` 应为 `4 × posts + 1`，含启动扫描，不含翻页。用 `wal_peak_bytes` 和 `wal_closed_bytes` 比较写入期间采样峰值与关闭后的文件长度。
+
+## 复用写连接的故障演练
+
+在仓库根目录执行 `python3 -m tests tests.test_capacity.WriterRecovery`。只使用测试创建的临时公会，不需要 Docker 或运行中的服务。当前服务仍逐笔建连，以下只验证演练脚本的 `reuse` 模式。
+
+- 发单：在写入收据后、提交前限制 SQLite 的可用页数，让额外写入触发 `SQLITE_FULL`；另一例在真正提交后抛出错误，模拟丢失提交确认。两者都应返回 `503 storage_error`。先用独立连接核账，再用原键和原参数重试、重放，最终只应有一张委托和一笔赏金出资。
+- 到期扫描：对同一限时单依次注入上述两种错误，再正常扫描。核对只重开一次、只转入一笔罚押。
+- 连接清理：重放后模拟回滚失败，临时改变测试代码期望的库版本，确认下次扫描拒绝不匹配的库。恢复版本后再次扫描、重放，核对原收据。
+
+这些用例不会填满宿主磁盘，也不模拟断电、文件损坏或网络中断。

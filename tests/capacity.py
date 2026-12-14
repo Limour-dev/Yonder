@@ -14,6 +14,7 @@ import json
 from math import ceil
 from pathlib import Path
 import secrets
+import sqlite3
 from statistics import median
 import tempfile
 import time
@@ -343,14 +344,30 @@ def writer_session(directory, mode):
     stats = dict(mode=mode, opens=0, requests=0, wal_start_bytes=start, wal_peak_bytes=start)
 
     @contextmanager
-    def checkout():
+    def reuse():
         nonlocal shared
-        if mode == 'reuse':
-            if shared is None:  # first scan opens the connection on the dedicated thread
+        try:
+            if shared is None:
                 shared = stack.enter_context(connect(directory))
-                stats['autocheckpoint_pages'] = shared.execute('PRAGMA wal_autocheckpoint').fetchone()[0]
                 stats['opens'] += 1
-            manager = nullcontext(shared)
+                stats['autocheckpoint_pages'] = shared.execute('PRAGMA wal_autocheckpoint').fetchone()[0]
+            try:
+                yield shared
+            finally:
+                # Replays and rejected writes can both leave an open transaction.
+                if shared.in_transaction:
+                    shared.rollback()
+        except sqlite3.Error:
+            # Commit may already be durable. Never retry here or lend out a suspect
+            # connection, even when the error came from rollback itself.
+            shared = None
+            stack.close()
+            raise
+
+    @contextmanager
+    def checkout():
+        if mode == 'reuse':
+            manager = reuse()
         else:
             manager = connect(directory)
             stats['opens'] += 1
@@ -359,10 +376,6 @@ def writer_session(directory, mode):
             try:
                 yield db
             finally:
-                # A replay returns a receipt without committing. Never let its transaction
-                # (or a partially applied failed write) survive until the next request.
-                if mode == 'reuse' and db.in_transaction:
-                    db.rollback()
                 # Sample before the final connection can close and remove the WAL.
                 stats['wal_peak_bytes'] = max(stats['wal_peak_bytes'], wal_bytes())
 

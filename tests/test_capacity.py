@@ -2,13 +2,19 @@
 
 import asyncio
 from collections import defaultdict
+from contextlib import redirect_stderr
+from functools import partial
+from io import StringIO
+import json
+import sqlite3
 from threading import Event
 import unittest
 from unittest.mock import patch
 
 from tests.capacity import ScanWait, TimedLock, current_post, write_durations, write_report, writer_session
+from tests.contracts import ContractCase, DUE, DURATION
 from tests.guild import GuildTest, POST
-from yonder import service
+from yonder import server, service, store
 from yonder.common import digest
 from yonder.server import GuildServer
 from yonder.store import connect
@@ -119,6 +125,137 @@ class WriteTiming(GuildTest):
                 write_durations('post', 4, good | change)
         with self.assertRaises(RuntimeError):
             write_durations('replay', 4, good | dict(balance=[]))
+
+
+def fail_commit(db, *, committed):
+    if committed:
+        sqlite3.Connection.commit(db)
+        raise sqlite3.OperationalError('lost commit acknowledgement')
+    # Clamp growth to the current size, without filling the host disk.
+    db.execute('PRAGMA max_page_count=1')
+    db.execute('CREATE TABLE overflow AS SELECT zeroblob(1048576) AS data')
+    raise AssertionError('expected SQLITE_FULL')
+
+
+class WriterRecovery(ContractCase):
+    def check_retry(self, *, committed):
+        app = GuildServer(self.path)
+        post = (self.a, 'post', POST, 'retry')
+        attempted = []
+        closed = Event()
+
+        class FaultyWriter(sqlite3.Connection):
+            def commit(db):
+                # The receipt and funding are already in this transaction.
+                result, = db.execute("SELECT result FROM events WHERE action='post'").fetchone()
+                attempted.append(json.loads(result))
+                fail_commit(db, committed=committed)
+
+            def close(db):
+                super().close()
+                closed.set()
+
+        def check_state(receipt):
+            with connect(self.path, readonly=True) as db:
+                store.check_database(db)
+                expected = int(receipt is not None)
+                for table in ('tasks', 'contracts', "accounts WHERE kind='reward'", "events WHERE action='post'"):
+                    self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0], expected, table)
+                funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind='fund'")
+                self.assertEqual(list(map(tuple, funds)), [] if not receipt else [
+                    (receipt['event_id'], receipt['task_id'], POST['reward_g'])])
+            wallet = self.call(self.a, 'wallet')
+            escrow = expected * POST['reward_g']
+            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000 - escrow, escrow))
+
+        async def exercise():
+            with (patch.object(sqlite3, 'connect', partial(sqlite3.connect, factory=FaultyWriter)),
+                  redirect_stderr(StringIO()) as log):
+                status, error = await app.outcome(*post)
+            self.assertEqual((status, error['error']), (503, 'storage_error'))
+            if not committed:
+                self.assertIn('SQLITE_FULL', log.getvalue())
+            self.assertTrue(closed.is_set())
+            original, = attempted
+            check_state(original if committed else None)
+            status, result = await app.outcome(*post)
+            self.assertEqual(status, 200)
+            if committed:
+                self.assertEqual(result, original)
+            self.assertEqual(await app.outcome(*post), (200, result))
+            return result
+
+        with writer_session(self.path, 'reuse') as stats:
+            receipt = asyncio.run(exercise())
+        self.assertEqual((stats['opens'], stats['requests']), (2, 3))
+        check_state(receipt)
+        self.assert_ledger(2000)
+
+    def test_full_before_commit(self):
+        self.check_retry(committed=False)
+
+    def test_lost_ack_after_commit(self):
+        self.check_retry(committed=True)
+
+    def test_scan_retries_settle_once(self):
+        self.start_contract(DURATION)
+        app = GuildServer(self.path)
+        scan_due = partial(service.expire_due, clock=lambda: DUE)
+
+        async def attempt(committed):
+            class FaultyScan(sqlite3.Connection):
+                def commit(db):
+                    fail_commit(db, committed=committed)
+
+            with patch.object(sqlite3, 'connect', partial(sqlite3.connect, factory=FaultyScan)):
+                with self.assertRaises(sqlite3.OperationalError) as failure:
+                    await app.scan()
+            if not committed:
+                self.assertEqual(failure.exception.sqlite_errorcode, sqlite3.SQLITE_FULL)
+            self.assertEqual(self.show()['version'], 2 if committed else 1)
+
+        async def exercise():
+            await attempt(committed=False)
+            await attempt(committed=True)
+            self.assertEqual(await app.scan(), 0)
+
+        with writer_session(self.path, 'reuse') as stats, patch.object(server, 'expire_due', scan_due):
+            asyncio.run(exercise())
+        self.assertEqual((stats['opens'], stats['requests']), (3, 3))
+        row = self.show()
+        self.assertEqual((row['state'], row['version'], row['reward_g']), ('open', 2, 600))
+        with connect(self.path, readonly=True) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM events WHERE action='timeout'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM transfers WHERE kind='forfeit'").fetchone()[0], 1)
+        self.assert_ledger(2000)
+
+    def test_failed_replay_rollback_and_schema_recheck(self):
+        app = GuildServer(self.path)
+        post = (self.a, 'post', POST, 'replay')
+
+        class FailedRollback(sqlite3.Connection):
+            def rollback(db):
+                raise sqlite3.OperationalError('rollback failed')
+
+        async def exercise():
+            with patch.object(sqlite3, 'connect', partial(sqlite3.connect, factory=FailedRollback)):
+                first = await app.outcome(*post)
+            self.assertEqual(first[0], 200)
+            with redirect_stderr(StringIO()):
+                status, error = await app.outcome(*post)
+            self.assertEqual((status, error['error']), (503, 'storage_error'))
+            # A scan shares the same writer. It must reconnect, reject an incompatible
+            # schema before starting work, and not cache the failed initialization.
+            with patch.object(store, 'SCHEMA_VERSION', store.SCHEMA_VERSION + 1):
+                with self.assertRaisesRegex(ValueError, 'unsupported schema'):
+                    await app.scan()
+            self.assertEqual(await app.scan(), 0)
+            self.assertEqual(await app.outcome(*post), first)
+
+        with writer_session(self.path, 'reuse') as stats:
+            asyncio.run(exercise())
+        self.assertEqual((stats['opens'], stats['requests']), (2, 4))
+        self.assert_ledger(2000)
 
 
 class ScanQueue(unittest.TestCase):

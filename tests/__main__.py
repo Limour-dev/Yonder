@@ -36,12 +36,14 @@ IMPACT = {
     'requirements-e2ee.txt': CRYPTO,
     'yonder/__main__.py': CLIENTS,
     'yonder/server.py': CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
-                                   'tests.test_capacity.WriteTiming', 'tests.test_wal'},
+                                   'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
+                                   'tests.test_wal'},
     'yonder/httpd.py': CLIENTS | {'tests.test_server'},
     'tests/client.py': CLIENTS,
-    'tests/contracts.py': CONTRACTS,
+    'tests/contracts.py': CONTRACTS | {'tests.test_capacity.WriterRecovery'},
     'tests/guild.py': CONTRACTS | {'tests.test_server', 'tests.test_service', 'tests.test_names.Names',
-                                   'tests.test_rotate.Rotation', 'tests.test_capacity.WriteTiming'},
+                                   'tests.test_rotate.Rotation', 'tests.test_capacity.WriteTiming',
+                                   'tests.test_capacity.WriterRecovery'},
 }
 
 
