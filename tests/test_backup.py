@@ -166,10 +166,11 @@ class AccessRecovery(BackupWindow):
         self.assertNotIn('invite_states', plain)
         self.assertNotIn('event_states', plain)
         self.assertNotIn('bid_states', plain)
+        self.assertNotIn('attempt_states', plain)
 
     def test_inspect_rejects_secrets_without_echoing_them(self):
         for option, value in (('--credential-id', self.a), ('--invite-id', invite_code()),
-                              ('--event-id', self.b), ('--bid-id', self.a)):
+                              ('--event-id', self.b), ('--bid-id', self.a), ('--attempt-id', self.b)):
             args = ['yonder.server', 'inspect', str(self.path), option, value]
             with (patch.object(sys, 'argv', args), redirect_stderr(StringIO()) as errors,
                   self.assertRaises(SystemExit) as failure):
@@ -313,6 +314,101 @@ class OutcomeRecovery(BackupWindow):
                     self.assertEqual([(r['kind'], r['reference'], r['amount_g']) for r in rows],
                                      transfers if settled else [])
                 self.assert_ledger(3000)
+
+
+class AttemptRecovery(BackupWindow, ContractCase):
+    def test_extension_and_abandonment_across_publication_windows(self):
+        before, middle, after = (self.path.parent / name for name in ('before', 'middle', 'after'))
+        self.start_contract(OPTIONS)
+        attempt = self.ref['attempt_id']
+        first = self.call(self.b, 'extend', self.ref | {'add_deposit_g': 100})
+        self.now = at(60)
+        second = self.backup_during(before, self.b, 'extend', self.ref | {'add_deposit_g': 200}, 'more')
+        self.now = at(75, 1)
+        closed = self.backup_during(middle, self.b, 'abandon', self.ref | {'body': 'private note'})
+        store.backup(self.path, after)
+        # First interval exhausted; floor just under half of 100, plus all of the future 200.
+        self.assertEqual((closed['refund_g'], closed['forfeit_g'], closed['version'], closed['reward_g']),
+                         (249, 151, 2, 651))
+        events = [r['event_id'] for r in (first, second, closed)]
+        self.now = at(90)  # first extension ends exactly here
+        for path, state, deposit, deadline, saved in (
+            (before, 'pending_timeout', 200, at(90), 1),
+            (middle, 'working', 400, at(120), 2),
+            (after, 'abandoned', 400, at(120), 3),
+        ):
+            with self.subTest(snapshot=path.name), patch.object(self, 'path', path):
+                done = path == after
+                report = server.inspect_guild(path, clock=lambda: self.now, attempt_ids=[attempt], event_ids=events)
+                self.assertEqual(report['event_states'], {e: 'present' if e in events[:saved] else 'missing'
+                                                          for e in events})
+                self.assertEqual(report['timers']['due_deposit_g'], 200 if path == before else 0)
+                self.assertEqual(report['timers']['active_deposit_g'], 0 if done else deposit)
+                expected = dict(state=state, version=1, deadline_at=deadline, total_deposit_g=deposit,
+                                deposit_returned_g=249 if done else 0, forfeit_g=151 if done else 0)
+                self.assertEqual(report['attempt_states'], {attempt: expected | dict(
+                    reopened_version=2 if done else None, reopened_reward_g=651 if done else None)})
+                work, = self.items(self.b, 'attempts')
+                self.assertEqual({k: work[k] for k in expected}, expected)
+                self.assertEqual(work['closing_event_id'], events[-1] if done else None)
+                posting, = self.items(self.a, 'postings')
+                self.assertEqual((posting['state'], posting['version'], posting['reward_g']),
+                                 ('open', 2, 651) if done else (state, 1, 500))
+                for index, amount in enumerate((100, 200)):
+                    locks = self.items(self.b, 'history', event_id=events[index])
+                    reference = attempt + ':' + at(60 + 30 * index)
+                    self.assertEqual([(r['kind'], r['reference'], r['amount_g']) for r in locks],
+                                     [('lock', reference, amount)] if index < saved else [])
+                for actor, balances, changes in (
+                    (self.a, (500, 651 if done else 500), [('forfeit', 151)]),
+                    (self.b, (849, 0) if done else (1000 - deposit, deposit), [('forfeit', 151), ('return', 249)]),
+                ):
+                    wallet = self.read(actor, 'wallet')
+                    self.assertEqual((wallet['available_g'], wallet['escrow_g']), balances)
+                    rows = self.items(actor, 'history', event_id=events[-1])
+                    self.assertEqual([(r['kind'], r['amount_g']) for r in rows], changes if done else [])
+                self.assert_ledger(2000)
+
+        stale = server.inspect_guild(middle, clock=lambda: at(120), attempt_ids=[attempt])
+        self.assertEqual(stale['attempt_states'][attempt]['state'], 'pending_timeout')
+        self.assertEqual(stale['timers']['due_deposit_g'], 400)
+
+        # Another failure changes the current reward, not the first round's reopening.
+        later = self.call(self.b, 'take', self.take | {'version': 2}, 'again')['attempt_id']
+        self.now = at(150)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        result = json.loads(subprocess.check_output([
+            sys.executable, '-m', 'yonder.server', 'inspect', self.path, '--attempt-id', attempt,
+            '--attempt-id', later, '--attempt-id', events[0], '--event-id', events[-1],
+        ], timeout=10))
+        self.assertEqual(result['attempt_states'], {
+            attempt: dict(state='abandoned', version=1, deadline_at=at(120), total_deposit_g=400,
+                          deposit_returned_g=249, forfeit_g=151, reopened_version=2, reopened_reward_g=651),
+            later: dict(state='timed_out', version=2, deadline_at=at(150), total_deposit_g=100,
+                        deposit_returned_g=0, forfeit_g=100, reopened_version=3, reopened_reward_g=751),
+            events[0]: {'state': 'missing'},
+        })
+        self.assertEqual(result['event_states'], {events[-1]: 'present'})
+        self.assertNotIn('private note', str(result))
+        self.assertNotIn(self.task['task_id'], str(result))
+
+    def test_submission_in_inspection_window_stops_only_the_next_snapshot(self):
+        self.start_contract(OPTIONS)
+        attempt = self.ref['attempt_id']
+        task = self.call(self.a, 'post', POST, 'untimed')['task_id']
+        other = self.call(self.b, 'take', dict(task_id=task, version=1), 'untimed')['attempt_id']
+
+        def submit():
+            self.call(self.b, 'submit', self.ref | {'body': 'private delivery'})
+            return at(60)
+
+        for clock, state, due in ((submit, 'pending_timeout', 1), (lambda: at(60), 'submitted', 0)):
+            report = server.inspect_guild(self.path, clock=clock, attempt_ids=[attempt, other])
+            self.assertEqual(report['timers']['due_count'], due)
+            self.assertEqual(report['attempt_states'][attempt]['state'], state)
+            self.assertEqual(report['attempt_states'][other]['state'], 'working')
+            self.assertIsNone(report['attempt_states'][other]['deadline_at'])
+            self.assertNotIn('private delivery', str(report))
 
 
 class AuctionRecovery(BackupWindow):

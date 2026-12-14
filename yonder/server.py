@@ -9,6 +9,7 @@ import re
 import sqlite3
 import sys
 
+from .attempts import inspect_attempt
 from .common import MAX_BODY, PORT, WRITES, encode, rpc_body_size, unique_fields
 from .httpd import Connections, read_body
 from .service import ACTIVE, PAGE_SIZE, execute, expire_due
@@ -153,17 +154,23 @@ class GuildServer:
             await listener.wait_closed()
 
 
-def inspect_states(db, query, ids, *params):
-    states = {}
+def checked_ids(ids):
     for identifier in ids:
         if not re.fullmatch('[0-9a-f]{32}', identifier):
             raise ValueError('expected a 32-character lowercase hex ID, not a member key or invitation code')
+        yield identifier
+
+
+def inspect_states(db, query, ids, *params):
+    states = {}
+    for identifier in checked_ids(ids):
         row = db.execute(query, (identifier, *params)).fetchone()
         states[identifier] = row[0] if row else 'missing'
     return states
 
 
-def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(), event_ids=(), bid_ids=()):
+def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(), event_ids=(), bid_ids=(),
+                  attempt_ids=()):
     """Report restart exposure without running the expiry scanner or opening a listener."""
     with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
@@ -202,6 +209,8 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
                 LEFT JOIN transfers t ON t.source='bid:' || b.id
                 WHERE b.id=?1 AND b.action='bid-name'
                 GROUP BY b.id,n.bid_id,n.closes_at''', bid_ids, now)
+        if attempt_ids:
+            report['attempt_states'] = {i: inspect_attempt(db, i, now) for i in checked_ids(attempt_ids)}
         return report
 
 
@@ -222,6 +231,8 @@ def main():
                          help='check whether a receipt event ID is present (repeatable)')
     inspect.add_argument('--bid-id', action='append', default=[], metavar='ID',
                          help='check the state of a nickname bid by its bid-name event ID (repeatable)')
+    inspect.add_argument('--attempt-id', action='append', default=[], metavar='ID',
+                         help='check an attempt, its deadline, deposit and reopening (repeatable)')
     serve = commands.add_parser('serve', help='serve an existing test guild')
     serve.add_argument('directory', type=Path)
     serve.add_argument('--port', type=int, default=PORT)
@@ -239,7 +250,8 @@ def main():
             initialize(args.directory, args.grant, rare_names=args.rare_name)
         elif args.action == 'inspect':
             report = inspect_guild(args.directory, credential_ids=args.credential_id,
-                                   invite_ids=args.invite_id, event_ids=args.event_id, bid_ids=args.bid_id)
+                                   invite_ids=args.invite_id, event_ids=args.event_id, bid_ids=args.bid_id,
+                                   attempt_ids=args.attempt_id)
             sys.stdout.buffer.write(encode(report) + b'\n')
         elif args.action == 'backup':
             backup(args.directory, args.target)

@@ -82,3 +82,4 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 - [恢复前核对撤权](quickstart/recovery.md#启动前只读核对撤权)：按收据 ID 只读检查凭证和邀请状态，不用密钥或邀请码试探。
 - [恢复前核对收据](quickstart/recovery.md#启动前只读核对收据)：按事件 ID 检查快照，再由双方[查本人流水](quickstart/cli.md#按事件查本人流水)，核对[验收付款与撤单退款](quickstart/recovery.md#验收付款与撤单退款核账)或[和解退款与退押](quickstart/recovery.md#和解退款与退押核账)。
 - [恢复前核对竞拍](quickstart/recovery.md#启动前只读核对竞拍)：按出价 ID 区分仍在托管、被超价和已中标，再按通知核对[退款与租金](quickstart/recovery.md#竞拍退款与租金核账)。
+- [恢复前核对限时尝试](quickstart/recovery.md#启动前只读核对限时尝试)：按尝试 ID 对照有效截止点、累计押金和重开版本，防止在遗漏延期或主动放弃的旧快照上恢复计时。

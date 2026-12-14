@@ -52,6 +52,22 @@ DETAILS = '''SELECT m.*,c.title,c.reward_g,
              LEFT JOIN transfers x ON x.kind='forfeit' AND x.reference=m.attempt_id'''
 
 
+# Local snapshot inspection only. A later take or another reopening must not
+# change the outcome or successor contract reported for this attempt.
+INSPECT = '''WITH taken AS (
+    SELECT id attempt_id,task_id,version,deadline_at FROM effective_attempts WHERE id=?
+) ''' + CLASSIFIED + f'''
+    SELECT a.state,a.version,a.deadline_at,a.total_deposit_g,a.deposit_returned_g,a.forfeit_g,
+           c.version reopened_version,c.reward_g reopened_reward_g
+    FROM ({DETAILS}) a LEFT JOIN contracts c ON c.task_id=a.task_id AND c.version=a.version+1
+        AND a.state IN ('abandoned','timed_out')'''
+
+
+def inspect_attempt(db, attempt_id, now):
+    row = db.execute(INSPECT, (attempt_id, now)).fetchone()
+    return dict(row) if row else {'state': 'missing'}
+
+
 def attempt_counts(db, actor, now):
     counts = dict.fromkeys(STATES, 0)
     sql = TAKES + CLASSIFIED + 'SELECT state,count(*) FROM mine GROUP BY state'

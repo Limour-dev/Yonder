@@ -83,6 +83,31 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 
 **不要启动旧快照来试探谁中标。** 例如甲出 40 G，乙在截拍前加到 70 G。若快照中甲为 `pending_award`、乙为 `missing`，恢复计时可能把昵称授给甲。若乙在原库已中标而快照只显示 `pending_award`，再次结算也会产生不同的授名事件和租约。发现与留存记录不符时保持隔离，另找更新的成功备份。
 
+### 启动前只读核对限时尝试
+
+从 `take` 收据取 `attempt_id`，不要填 `task_id`。把下例的 `ATTEMPT_ID` 换成该次尝试 ID，`EXTEND_ID`、`ABANDON_ID` 换成延期、主动放弃收据上的 `event_id`。各选项都可重复；有多次延期要逐次核对。若已提交，另查 `submit` 的事件 ID。
+
+```sh
+python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
+  --attempt-id ATTEMPT_ID --event-id EXTEND_ID --event-id ABANDON_ID
+```
+
+`attempt_states` 只列所查尝试。`state` 为 `missing` 时先核对 ID 和快照。其他状态与[本人履约记录](cli.md#核对本人履约记录)一致：
+
+- 核对接单时的 `version`、最后一次成功延期后的 `deadline_at` 和累计锁入的 `total_deposit_g`。无期限单的截止点为 `null`。`working` 仍在执行，`pending_timeout` 已到截止点但尚未结算，**恢复计时可能立即罚没全部押金**。
+- `submitted`、`disputed` 已停表，`accepted`、`settled` 已结案。保留的截止点不是新的计时。`deposit_returned_g` 是已退押金，`forfeit_g` 是已转入赏金的金额，未发生时为零。
+- `abandoned` 或 `timed_out` 时，核对 `reopened_version` 和 `reopened_reward_g`。这是这次失败直接产生的版本与赏金，不一定是当前版本；其他状态这两项为 `null`。
+
+例如初始 60 秒，押 100 G，先后追加 100、200 G，各延 30 秒。在第 75 秒后 1 微秒主动放弃。原时段不退，第一段延期剩余不足一半退 49 G，下一段尚未开始退 200 G。第 90 秒检查三份快照：
+
+| 快照包含的最后一步 | `state` | 截止点（距接单） | 累计锁入 | 已退 / 已转入赏金 |
+| --- | --- | --- | --- | --- |
+| 第一次延期 | `pending_timeout` | 90 秒 | 200 G | 0 / 0 G |
+| 第二次延期 | `working` | 120 秒 | 400 G | 0 / 0 G |
+| 主动放弃 | `abandoned` | 120 秒 | 400 G | 249 / 151 G |
+
+**前两份都不能用来恢复这次放弃。** 第二份虽未到期，恢复后若到第 120 秒仍未停表，会把 400 G 全转入赏金。与留存收据不符时保持隔离，另找更新的成功备份，不要补发请求或启动扫描。
+
 ## 从快照启动并核账
 
 检查通过后，只在隔离环境启动一份服务，不要让同一身份的两份节点同时写入。
@@ -139,6 +164,12 @@ python3 -m yonder history --event-id RESULT_ID   # resolution_event_id：退款�
 3. `won` 对应 `name_rent`，去向是 `name_fees`，`reference` 是授名事件 ID，也是首次获租的 `lease_id`。此时托管减少，不再扣钱包。续租也记 `name_rent`，但从钱包支付，不产生中标通知。
 
 用 `python3 -m tests tests.test_backup.AuctionRecovery` 在临时公会复现[三个备份时点](../devlog/052-auction-recovery.md)。
+
+### 延期与主动放弃核账
+
+接单者用 `attempts` 核对该轮 `attempt_id` 和 `closing_event_id`。按每次延期的事件 ID [查本人流水](cli.md#按事件查本人流水)，`lock` 的 `reference` 为尝试 ID、冒号和延期前的截止点。再按放弃事件 ID 查 `return` 和 `forfeit`，两者合计应等于本轮累计押金；金额为零的流水不写入。发布者只看到转入赏金的 `forfeit`，不是可用余额增加。
+
+在[第 90 秒检查快照的例子](#启动前只读核对限时尝试)中，原赏金 500 G，第 1 版放弃后应重开为第 2 版、651 G。尚无人重接时发布者可用 `postings` 核对。若已重接，按旧尝试查原结算，不要用新尝试的押金核账。用 `python3 -m tests tests.test_backup.AttemptRecovery` 在临时公会复现。
 
 ## 开发期数据目录
 

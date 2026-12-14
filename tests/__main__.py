@@ -31,6 +31,7 @@ IMPACT = {
     'yonder/attempts.py': {
         'tests.test_attempts',
         'tests.test_backup.OutcomeRecovery',
+        'tests.test_backup.AttemptRecovery',
         'tests.test_service',
         'tests.test_rotate.RotateCLI',
         'tests.test_cli.TwoClients.test_subcontract_after_snapshot_and_parent_abandonment',
