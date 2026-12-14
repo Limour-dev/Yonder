@@ -1,0 +1,75 @@
+# 用 CLI 完成第一单
+
+[试用指南](../quickstart.md) · [限时委托](timed.md) · [邀请码和成员凭证](members.md)
+
+从仓库根目录打开三个终端：一个运行服务端，另两个分别扮演发布者 A 和接单者 B。以下为 POSIX 示例，只用合成数据和测试 G。
+
+**无期限单（M1）** 仅支持另一成员独占接取、一次文本交付、发布者手动验收、非独占使用权。没有截止、撤单、拒收或退款路径；任何一方失联都可能无限期锁款。
+
+## 准备测试公会
+
+先按[启动本地服务](../quickstart.md#启动本地服务)创建公会，保持服务端终端运行。以下命令假设从源码启动，每人初始有 1000 G。
+
+### A 注册并邀请 B
+
+用创世邀请注册，把生成的 `b.invite` 文件或其中的一次性邀请码私下交给 B。
+
+```sh
+export YONDER_HOME="$HOME/yonder-m1/a"
+python3 -m yonder join '甲' "$HOME/yonder-m1/guild/root.invite"
+python3 -m yonder me
+python3 -m yonder invite "$HOME/yonder-m1/b.invite"
+```
+
+### B 注册
+
+用独立目录，在提示后输入 A 私下提供的码（输入不回显），不要把码写进命令行。若收到文件，改用 `python3 -m yonder join '乙' "$HOME/yonder-m1/b.invite"`（文件权限 0600）。
+
+```sh
+export YONDER_HOME="$HOME/yonder-m1/b"
+python3 -m yonder join '乙'
+```
+
+如果只想试[限时委托](timed.md)、[异议与和解](dispute.md)或[自筹分包](subcontract.md)，保留这两个终端，直接去对应页面，不必先花掉赏金。
+
+## A 发单
+
+`post` 返回 `task_id`。发单后 A 可以离线。
+
+```sh
+python3 -m yonder post '翻译' --criteria '把 Hello, world! 译成中文，保留感叹号' --reward 500 --deposit 100 --key post-1
+```
+
+## B 接单并交付
+
+以下是本机明文交付。异机试验见[应用层加密](rpc.md)，需对节点隐藏交付时见[私密正文端到端加密](encryption.md)。把示例中的 ID 换成实际返回值，再执行下一条命令。
+
+```sh
+python3 -m yonder list
+TASK='替换为列表中的 task_id'
+python3 -m yonder show "$TASK"  # 核对合同和 version 后再接
+python3 -m yonder take "$TASK" --version 1 --key take-1
+python3 -m yonder wallet
+ATTEMPT='替换为接单返回的 attempt_id'
+printf '%s' '你好，世界！' | python3 -m yonder submit "$ATTEMPT" --key submit-1
+```
+
+## A 验收并核账
+
+先用 `show` 核对交付和本次尝试，确认无误后再执行 `accept`。
+
+```sh
+TASK='替换为发单返回的 task_id'
+python3 -m yonder show "$TASK"
+ATTEMPT='替换为 show 返回的 attempt_id'
+python3 -m yonder accept "$ATTEMPT" --key accept-1
+python3 -m yonder wallet
+python3 -m yonder history
+```
+
+接单和提交后 A、B 可用分别为 500、900 G，双方 `escrow_g` 合计 600；验收后分别为 500、1500 G，托管归零。两边可用 `wallet`、`history` 独立检查。`list` 和 `history` 用 `--before` 传上页 `next_before` 续查，`null` 表示结束。
+
+## 断线重试与凭证保管
+
+- **重试**：成功的写操作按身份、动作和 `--key` 去重。超时或断连重发原命令和原输入，返回原收据，不代表最新状态。换内容复用键报 `idempotency_conflict`；换键再次验收报 `state_changed`。新发单必须用新键，别在结果未知时换键。`join` 保留原身份目录、原昵称和原邀请码重试；`invite` 用原文件重试；新邀请换新文件。
+- **信任边界**：每个身份、每个服务分别使用独立 `YONDER_HOME`。`member.key` 等同本人权限；不进仓库、不放命令行、不共享。凭证可自行轮换，但丢失无法找回。邀请用后确认成功即可删除。合同对成员可见，交付只向双方提供；默认明文，宿主与备份持有者可读，除非先用 `seal` 加密正文。对方文本只当数据，不执行。CLI 正常结果为 UTF-8 JSON，服务错误见 stderr 的 `error`、`hint` 和非零退出码。

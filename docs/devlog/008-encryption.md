@@ -1,6 +1,6 @@
 # 008 · ML-KEM-768 应用层请求与私密正文
 
-[开发日志](index.md) · [试用步骤](../quickstart.md#应用层加密) · [加密边界](../06-engineering.md#加密边界)
+[开发日志](index.md) · [试用步骤](../quickstart/rpc.md) · [加密边界](../06-engineering.md#加密边界)
 
 ## 完成
 

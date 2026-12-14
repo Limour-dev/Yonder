@@ -1,6 +1,6 @@
 # 003 · 主动放弃、退押金与失败经验
 
-[开发日志](index.md) · [工程决策 E03](../09-decisions.md) · [试用指南](../quickstart.md#主动放弃)
+[开发日志](index.md) · [工程决策 E03](../09-decisions.md) · [试用指南](../quickstart/timed.md#主动放弃)
 
 ## 完成
 

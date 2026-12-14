@@ -1,6 +1,6 @@
 # 007 · 容器恢复演练与停机核账
 
-[开发日志](index.md) · [容器演练](../quickstart.md#docker-compose) · [备份和恢复](../quickstart.md#备份和恢复)
+[开发日志](index.md) · [容器演练](../quickstart/docker.md) · [备份和恢复](../quickstart/recovery.md)
 
 ## 完成
 

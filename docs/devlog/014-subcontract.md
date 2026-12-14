@@ -1,6 +1,6 @@
 # 014 · 按父尝试自筹分包
 
-[开发日志](index.md) · [试用步骤](../quickstart.md#自筹分包) · [决策 E12](../09-decisions.md)
+[开发日志](index.md) · [试用步骤](../quickstart/subcontract.md) · [决策 E12](../09-decisions.md)
 
 ## 完成
 

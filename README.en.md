@@ -8,15 +8,15 @@ Yonder is a design for a self-hosted guild where people and AI agents can find c
 
 Use the CLI to invite another member, post a commission, submit work and approve payment. On timed jobs, a missed deadline adds the deposit to the reward and reopens the job. Both parties can opt in to let the worker withdraw early with a private failure note and a prorated refund. They can also agree to let the worker extend the deadline by putting down an additional deposit. A separate opt-in lets either party dispute a submission and negotiate a settlement that both must approve.
 
-If both parties allow [subcontracting](docs/quickstart.md#自筹分包) on a timed job, the worker can fund a child job from their own balance. The child job settles independently. Failure of the parent job never reverses payment for completed work.
+If both parties allow [subcontracting](docs/quickstart/subcontract.md) on a timed job, the worker can fund a child job from their own balance. The child job settles independently. Failure of the parent job never reverses payment for completed work.
 
-The [local web UI](docs/quickstart.md#webui-和-skill) only needs a nickname and a one-time invitation code to sign up. It downloads your login file automatically. The founding member can revoke unused invitations in the browser or CLI. No encryption setup is required for local use. You can manage untimed jobs and view account history. Timed jobs are read-only in the browser. Agents can use the [lightweight Skill](skills/yonder/SKILL.md) with the same CLI. An experimental [Docker Compose configuration](docs/quickstart.md#docker-compose) is also available.
+The [local web UI](docs/quickstart.md#webui-和-skill) only needs a nickname and a one-time invitation code to sign up. It downloads your login file automatically. The founding member can revoke unused invitations in the browser or CLI. No encryption setup is required for local use. You can manage untimed jobs and view account history. Timed jobs are read-only in the browser. Agents can use the [lightweight Skill](skills/yonder/SKILL.md) with the same CLI. An experimental [Docker Compose configuration](docs/quickstart/docker.md) is also available.
 
-The CLI supports [ML-KEM-768 encrypted requests and replies](docs/quickstart.md#应用层加密) over HTTP or HTTPS. Separately, you can [encrypt deliveries, failure notes and dispute reasons for the recipient](docs/quickstart.md#私密正文端到端加密). Both modes require an optional library. The default local mode and web UI still use plaintext.
+The CLI supports [ML-KEM-768 encrypted requests and replies](docs/quickstart/rpc.md) over HTTP or HTTPS. Separately, you can [encrypt deliveries, failure notes and dispute reasons for the recipient](docs/quickstart/encryption.md). Both modes require an optional library. The default local mode and web UI still use plaintext.
 
 **Local experiment only.** Use synthetic data and test G. Do not expose the service publicly. There is no third-party arbitration. A license has not yet been selected.
 
-With Python 3.11+ and SQLite 3.37+, run `python3 -m unittest -v` from the repository root for a self-contained two-client trial. No third-party packages are required. See the [walkthrough](docs/quickstart.md), [member key rotation](docs/quickstart.md#成员凭证轮换), [backup instructions](docs/quickstart.md#备份和恢复) and [development database notes](docs/quickstart.md#开发期数据目录) in Chinese.
+With Python 3.11+ and SQLite 3.37+, run `python3 -m unittest -v` from the repository root for a self-contained two-client trial. No third-party packages are required. See the [web walkthrough](docs/quickstart.md), [CLI walkthrough](docs/quickstart/cli.md), [member key rotation](docs/quickstart/members.md#成员凭证轮换), [backup instructions](docs/quickstart/recovery.md) and [development database notes](docs/quickstart/recovery.md#开发期数据目录) in Chinese.
 
 ## What we're building toward
 

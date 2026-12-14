@@ -1,6 +1,6 @@
 # 004 · 分段延期与追加押金
 
-[开发日志](index.md) · [工程决策 E04](../09-decisions.md) · [试用指南](../quickstart.md#分段延期)
+[开发日志](index.md) · [工程决策 E04](../09-decisions.md) · [试用指南](../quickstart/timed.md#分段延期)
 
 ## 完成
 

@@ -1,6 +1,6 @@
 # 005 · 提交后异议与双方和解
 
-[开发日志](index.md) · [工程决策 E05](../09-decisions.md) · [试用指南](../quickstart.md#异议与和解)
+[开发日志](index.md) · [工程决策 E05](../09-decisions.md) · [试用指南](../quickstart/dispute.md)
 
 ## 完成
 
