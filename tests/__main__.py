@@ -32,10 +32,12 @@ IMPACT = {
     'yonder/sealed.py': CRYPTO,
     'requirements-e2ee.txt': CRYPTO,
     'yonder/__main__.py': CLIENTS,
-    'yonder/server.py': CLIENTS | {'tests.test_extend', 'tests.test_names'},
+    'yonder/server.py': CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names'},
+    'yonder/httpd.py': CLIENTS | {'tests.test_server'},
     'tests/client.py': CLIENTS,
     'tests/contracts.py': CONTRACTS,
-    'tests/guild.py': CONTRACTS | {'tests.test_service', 'tests.test_names.Names', 'tests.test_rotate.Rotation'},
+    'tests/guild.py': CONTRACTS | {'tests.test_server', 'tests.test_service', 'tests.test_names.Names',
+                                   'tests.test_rotate.Rotation'},
 }
 
 

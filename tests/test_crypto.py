@@ -120,6 +120,10 @@ class PrivateBodies(ClientCase):
         origin = f'http://127.0.0.1:{self.port}'
         self.assertEqual(self.http('/v1/me', data=b'{}')[0], 400)
         self.assertEqual(self.http('/')[0], 403)
+        headers = {'Content-Type': 'application/octet-stream'}
+        for extra in ({'Origin': 'null'}, {'Content-Encoding': 'gzip'}, {'Content-Length': '1'}):
+            status, _, body = self.http('/rpc/challenge', headers=headers | extra, data=b'')
+            self.assertEqual((status, body), (400, b''))
         self.cli('A', 'me', error='rpc_config')
         self.cli('B', '--url', origin, 'me', error='rpc_config')
         joined = self.cli('A', '--url', origin, 'join', 'A', self.guild / 'root.invite')

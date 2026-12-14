@@ -36,7 +36,7 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
 
 
-def read_rpc_body(headers, stream, limit):
+def rpc_body_size(headers, limit):
     """Both HTTP peers require one length-delimited, untransformed binary body."""
     lengths = headers.get_all('Content-Length', [])
     if (len(headers.get_all('Content-Type', [])) != 1 or
@@ -47,6 +47,11 @@ def read_rpc_body(headers, stream, limit):
     size = int(lengths[0])
     if size > limit:
         raise ValueError('RPC body too large')
+    return size
+
+
+def read_rpc_body(headers, stream, limit):
+    size = rpc_body_size(headers, limit)
     body = stream.read(size)
     if len(body) != size:
         raise ValueError('short RPC body')
