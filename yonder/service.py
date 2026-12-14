@@ -227,7 +227,17 @@ TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.compl
                  (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || a.id) total_deposit_g
           FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
           LEFT JOIN effective_attempts a ON a.id=t.current_attempt'''
-ACTIVE = TASK + " WHERE t.base_state='working' AND a.deadline_at IS NOT NULL"
+
+# Extensions can move an existing deadline, never add one to an untimed attempt.
+# Filter those out before looking up extensions, and fetch contracts only for a due batch.
+ACTIVE = '''SELECT a.task_id,a.version,a.id attempt_id,a.deadline_at,
+                   (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || a.id) total_deposit_g
+            FROM tasks t JOIN effective_attempts a ON a.id=t.current_attempt
+            WHERE t.state='working' AND a.initial_deadline_at IS NOT NULL'''
+DUE = f'''SELECT d.*,c.reward_g,c.terms
+          FROM ({ACTIVE} AND a.deadline_at<=? ORDER BY a.deadline_at LIMIT ?) d
+          JOIN contracts c ON c.task_id=d.task_id AND c.version=d.version
+          ORDER BY d.deadline_at'''
 
 
 def task_by_id(db, task):
@@ -271,8 +281,7 @@ def expire_due(directory, *, clock=utc_now):
     with connect(directory) as db:
         db.execute('BEGIN IMMEDIATE')
         now = clock()
-        rows = db.execute(ACTIVE + ' AND a.deadline_at<=? ORDER BY a.deadline_at LIMIT ?',
-                          (now, PAGE_SIZE)).fetchall()
+        rows = db.execute(DUE, (now, PAGE_SIZE)).fetchall()
         for row in rows:
             timeout(db, row, now)
         awards = names.sweep(db, now, PAGE_SIZE)

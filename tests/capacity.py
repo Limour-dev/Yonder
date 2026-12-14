@@ -76,6 +76,18 @@ def timed(fn, samples):
     return call
 
 
+def check_page(result, action, expected, totals, offset):
+    items = result['items']
+    if result['counts'] != totals or result['total'] != sum(totals.values()):
+        raise RuntimeError(f'unexpected {action} counts at offset {offset}')
+    if [(r['task_id'], r['attempt_id']) for r in items] != expected[offset:offset + PAGE_SIZE]:
+        raise RuntimeError(f'unexpected {action} order at offset {offset}')
+    before = result['next_before']
+    if before != (items[-1]['seq'] if offset + PAGE_SIZE < len(expected) else None):
+        raise RuntimeError(f'unexpected {action} cursor at offset {offset}')
+    return before
+
+
 def measured_pages(directory, token, action, expected, totals, report):
     # Instrument the actual reads in each service transaction, not a second query on a warm cache.
     counts, pages, transactions = [], [], []
@@ -87,17 +99,10 @@ def measured_pages(directory, token, action, expected, totals, report):
         with (patch.object(attempts, count_fn.__name__, timed(count_fn, counts)),
               patch.object(service, 'page', timed(service.page, pages))):
             result = read(directory, token, action, {'before': before})
-        items = result['items']
-        if result['counts'] != totals or result['total'] != sum(totals.values()):
-            raise RuntimeError(f'unexpected {action} counts at offset {offset}')
-        if [(r['task_id'], r['attempt_id']) for r in items] != expected[offset:offset + PAGE_SIZE]:
-            raise RuntimeError(f'unexpected {action} order at offset {offset}')
-        before = result['next_before']
-        if before != (items[-1]['seq'] if offset + PAGE_SIZE < len(expected) else None):
-            raise RuntimeError(f'unexpected {action} cursor at offset {offset}')
-        yield from items
+        before = check_page(result, action, expected, totals, offset)
+        yield from result['items']
         if action == 'reviews':  # Each yielded submission has now been accepted.
-            totals['submitted'] -= len(items)
+            totals['submitted'] -= len(result['items'])
     if not len(counts) == len(pages) == len(transactions):
         raise RuntimeError(f'missing {action} timing samples')
     report[action] = {'counts_ms': summary(counts, 3), 'page_ms': summary(pages, 3),
@@ -157,9 +162,14 @@ def reopen_orders(directory, publisher, worker, number, records):
                 records[task, attempt] = ('accepted', 3, 7, 2, 7, 2, 0)
 
 
-def check_attempts(directory, worker, records, report):
+def attempt_totals(records):
     totals = dict.fromkeys(attempts.STATES, 0)
     totals.update(Counter(row[0] for row in records.values()))
+    return totals
+
+
+def check_attempts(directory, worker, records, report):
+    totals = attempt_totals(records)
     for item in measured_pages(directory, worker, 'attempts', list(reversed(records)), totals, report):
         expected = records[item['task_id'], item['attempt_id']]
         for field, value in zip(ATTEMPT_FIELDS, expected, strict=True):
@@ -167,22 +177,21 @@ def check_attempts(directory, worker, records, report):
                 raise RuntimeError(f'unexpected {field} on attempt {item["seq"]}: expected {value}, got {item[field]}')
 
 
-def seed(directory, publisher, worker, history, active, pending, *, reconcile_orders, reopen):
+def join(directory, publisher, token, role):
+    code = invite_code()
+    execute(directory, publisher, 'invite', {'invite_hash': digest(code)}, role)
+    return execute(directory, token, 'join', {'invite': code}, role)['member_id']
+
+
+def seed(directory, publisher, worker, history, active, pending, *, reconcile_orders, reopen, records):
     initialize(directory, GRANT)
     root = secret_file(directory / 'root.invite', 'invite')
     member = execute(directory, publisher, 'join', {'invite': root}, 'root')['member_id']
-
-    def join(token, role):
-        code = invite_code()
-        execute(directory, publisher, 'invite', {'invite_hash': digest(code)}, role)
-        return execute(directory, token, 'join', {'invite': code}, role)['member_id']
-
-    taker = join(worker, 'worker')
+    taker = join(directory, publisher, worker, 'worker')
     observer = 'member_' + secrets.token_hex(32)
-    viewer = join(observer, 'observer')
+    viewer = join(directory, publisher, observer, 'observer')
     latest = deque(maxlen=PAGE_SIZE)
     submitted, closed = [], {}
-    records = {}
     total = history + pending + active
     # Keep the WAL open during setup, but use real service transactions and receipts.
     with connect(directory):
@@ -190,7 +199,7 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
             key = f'untimed-{i}'
             task = execute(directory, publisher, 'post', POST, key)['task_id']
             taken = execute(directory, worker, 'take', {'task_id': task, 'version': 1}, key)
-            if reopen is not None:
+            if records is not None:
                 if i >= history + pending:
                     record = ('working', 1, 2, 1, 0, 0, 0)
                 elif i < history or reconcile_orders:
@@ -233,6 +242,25 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
             check_attempts(directory, worker, records, metrics)
         metrics['reopen'] = reopen
     return metrics
+
+
+def seed_peers(directory, founder):
+    # Keep the timed attempts and contending writers off the historical pair's wallets.
+    def fresh(role):
+        token = 'member_' + secrets.token_hex(32)
+        join(directory, founder, token, role)
+        return token
+
+    with connect(directory):
+        publisher, worker = fresh('timer-publisher'), fresh('timer-worker')
+        peers = {fresh(f'peer-{i}'): {} for i in range(READERS)}
+        for n in range(PAGE_SIZE + 1):  # interleave locks from different wallets
+            for i, (token, records) in enumerate(peers.items()):
+                key = f'peer-{i}-{n}'
+                task = execute(directory, publisher, 'post', POST, key)['task_id']
+                taken = execute(directory, token, 'take', {'task_id': task, 'version': 1}, key)
+                records[task, taken['attempt_id']] = ('working', 1, 2, 1, 0, 0, 0)
+    return publisher, worker, peers
 
 
 def seed_timers(directory, publisher, worker):
@@ -305,8 +333,9 @@ def summary(seconds, digits=2):
             'max': round(samples[-1] * 1000, digits)}
 
 
-async def load(app, publisher, task):
+async def load(app, publisher, task, readers):
     reads, writes, receipts = [], [], {}
+    peer_reads, control_reads = [], []
     keys = count()
     posts, replays, scans = {}, [], []
 
@@ -328,18 +357,36 @@ async def load(app, publisher, task):
         scans.append(time.monotonic() - start)
         return settled
 
-    async def client(writing):
+    async def writer():
         while not app.done.is_set():
             start = time.monotonic()
-            if writing:
-                key = f'load-{next(keys) // 2}'  # send each key twice under contention
-                result = await request(address, publisher, 'post', POST, key)
-                writes.append(time.monotonic() - start)
-                if receipts.setdefault(key, result) != result:
-                    raise RuntimeError('receipt changed on replay')
-            else:
-                await request(address, publisher, 'show', {'task_id': task})
-                reads.append(time.monotonic() - start)
+            key = f'load-{next(keys) // 2}'  # send each key twice under contention
+            result = await request(address, publisher, 'post', POST, key)
+            writes.append(time.monotonic() - start)
+            if receipts.setdefault(key, result) != result:
+                raise RuntimeError('receipt changed on replay')
+
+    async def viewer():
+        while not app.done.is_set():
+            start = time.monotonic()
+            await request(address, publisher, 'show', {'task_id': task})
+            reads.append(time.monotonic() - start)
+
+    async def pager(token, records, samples):
+        expected, totals = list(reversed(records)), attempt_totals(records)
+        before = offset = 0
+        pages = 0
+        while not app.done.is_set():
+            start = time.monotonic()
+            page = await request(address, token, 'attempts', {'before': before})
+            elapsed = time.monotonic() - start
+            before = check_page(page, 'attempts', expected, totals, offset) or 0
+            offset = offset + PAGE_SIZE if before else 0
+            samples.append(elapsed)
+            reads.append(elapsed)
+            pages += 1
+        if pages < (2 if len(expected) > PAGE_SIZE else 1):
+            raise RuntimeError('insufficient pagination samples')
 
     listener = await asyncio.start_server(Connections(app.dispatch), '127.0.0.1', 0, start_serving=False)
     async with listener:
@@ -354,8 +401,15 @@ async def load(app, publisher, task):
                 app.writer.scanner = group.create_task(app.scan_periodically(settled))
                 for _ in range(SLOW):
                     group.create_task(request(address, publisher, 'me', {}, pause=app.done))
-                for i in range(READERS + WRITERS):
-                    group.create_task(client(i < WRITERS))
+                for _ in range(WRITERS):
+                    group.create_task(writer())
+                if readers:
+                    for i, (token, records) in enumerate(readers):
+                        samples = control_reads if i == READERS - 1 else peer_reads
+                        group.create_task(pager(token, records, samples))
+                else:
+                    for _ in range(READERS):
+                        group.create_task(viewer())
                 await app.done.wait()
                 app.writer.scanner.cancel()
 
@@ -366,18 +420,28 @@ async def load(app, publisher, task):
         raise RuntimeError('missing transactions or replay samples')
     if len({r['task_id'] for r in receipts.values()}) != len(receipts):
         raise RuntimeError('different keys produced the same task')
-    return {'read_ms': summary(reads), 'write_ms': summary(writes), 'new_posts': len(receipts),
-            'write_wait_ms': summary(app.writer.writes), 'scan_wait_ms': summary(app.writer.scans),
-            'post_tx_ms': summary(posts.values()), 'replay_tx_ms': summary(replays), 'scan_tx_ms': summary(scans),
-            'expiry_batches': app.batches}
+    report = {'read_ms': summary(reads), 'write_ms': summary(writes), 'new_posts': len(receipts),
+              'write_wait_ms': summary(app.writer.writes), 'scan_wait_ms': summary(app.writer.scans),
+              'post_tx_ms': summary(posts.values()), 'replay_tx_ms': summary(replays), 'scan_tx_ms': summary(scans),
+              'expiry_batches': app.batches}
+    if readers:
+        report.update(peer_read_ms=summary(peer_reads), control_read_ms=summary(control_reads))
+    return report
 
 
-def audit(directory, publisher, worker, tasks, new_posts, history, active, pending):
+def check_wallet(directory, token, available, escrow):
+    result = execute(directory, token, 'wallet', {})
+    if (result['available_g'], result['escrow_g']) != (available, escrow):
+        raise RuntimeError('wallet mismatch after timeouts and replays')
+
+
+def audit(directory, publisher, worker, tasks, new_posts, history, active, pending, *, peers, load_pair):
+    peer_tasks = sum(map(len, peers.values()))
     with connect(directory, readonly=True) as db:
         check_database(db)
         if db.execute("SELECT count(*) FROM tasks WHERE state='completed'").fetchone()[0] != history:
             raise RuntimeError('missing completed history')
-        if db.execute("SELECT count(*) FROM tasks WHERE state='working'").fetchone()[0] != active:
+        if db.execute("SELECT count(*) FROM tasks WHERE state='working'").fetchone()[0] != active + peer_tasks:
             raise RuntimeError('unexpected number of active commissions')
         if db.execute("SELECT count(*) FROM tasks WHERE state='submitted'").fetchone()[0] != pending:
             raise RuntimeError('unexpected number of pending reviews')
@@ -389,14 +453,20 @@ def audit(directory, publisher, worker, tasks, new_posts, history, active, pendi
                                    AND f.source='deposit:' || a.id AND f.destination='reward:' || t.id''')
         if sorted(r[0] for r in reopened) != sorted(tasks):
             raise RuntimeError('expected one timeout and forfeit per timed attempt')
-    funded = POST['reward_g'] * (active + pending + TIMERS + new_posts)
     paid = POST['reward_g'] * history
+    funded = POST['reward_g'] * (active + pending)
     locked = POST['deposit_g'] * (active + pending)
-    for token, available, escrow in [(publisher, GRANT - paid - funded, funded + TIMERS),
-                                     (worker, GRANT + paid - TIMERS - locked, locked)]:
-        wallet = execute(directory, token, 'wallet', {})
-        if (wallet['available_g'], wallet['escrow_g']) != (available, escrow):
-            raise RuntimeError('wallet mismatch after timeouts and replays')
+    if peers:
+        check_wallet(directory, publisher, GRANT - paid - funded, funded)
+        check_wallet(directory, worker, GRANT + paid - locked, locked)
+        for token, records in peers.items():
+            deposit = POST['deposit_g'] * len(records)
+            check_wallet(directory, token, GRANT - deposit, deposit)
+        paid = locked = 0
+        funded = POST['reward_g'] * peer_tasks
+    funded += POST['reward_g'] * (TIMERS + new_posts)
+    check_wallet(directory, load_pair[0], GRANT - paid - funded, funded + TIMERS)
+    check_wallet(directory, load_pair[1], GRANT + paid - TIMERS - locked, locked)
 
 
 def main():
@@ -406,6 +476,8 @@ def main():
     parser.add_argument('--pending', type=int, default=0, help='submissions awaiting review (0..10000)')
     parser.add_argument('--reconcile', action='store_true', help='accept pending reviews and check all outcomes before load')
     parser.add_argument('--reopen', type=int, help='add twice-reopened commissions and check worker history (0..10000)')
+    parser.add_argument('--peers', choices=('idle', 'reading'),
+                        help='page small workers under load with the original worker idle or reading')
     args = parser.parse_args()
     sizes = dict(history=args.history, active=args.active, pending=args.pending)
     for name, value in sizes.items():
@@ -416,14 +488,26 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp) / 'guild'
         publisher, worker = ('member_' + secrets.token_hex(32) for _ in range(2))
-        report = seed(directory, publisher, worker, **sizes, reconcile_orders=args.reconcile, reopen=args.reopen)
+        records = {} if args.reopen is not None or args.peers == 'reading' else None
+        report = seed(directory, publisher, worker, **sizes, reconcile_orders=args.reconcile, reopen=args.reopen,
+                      records=records)
         report.update(sizes)
         if args.reconcile:
             sizes.update(history=args.history + args.pending, pending=0)
         sizes['history'] += args.reopen or 0  # same worker recovered all forfeits on the final take
-        tasks, deadline = seed_timers(directory, publisher, worker)
-        report.update(asyncio.run(load(DrillServer(directory, deadline), publisher, tasks[0])))
-        audit(directory, publisher, worker, tasks, report['new_posts'], **sizes)
+        peers, readers = {}, []
+        load_pair = publisher, worker
+        if args.peers:
+            writer, taker, peers = seed_peers(directory, publisher)
+            load_pair = writer, taker
+            readers = list(peers.items())
+            if args.peers == 'reading':
+                readers[-1] = worker, records
+            report['peers'] = args.peers
+            report['idle_scan_ms'] = measure(expire_due, directory, check=lambda n: n == 0)
+        tasks, deadline = seed_timers(directory, *load_pair)
+        report.update(asyncio.run(load(DrillServer(directory, deadline), load_pair[0], tasks[0], readers)))
+        audit(directory, publisher, worker, tasks, report['new_posts'], **sizes, peers=peers, load_pair=load_pair)
         report['peak_rss_kib'] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         print(json.dumps(report, indent=2))
 

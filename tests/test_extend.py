@@ -3,6 +3,7 @@ import sqlite3
 from tests.contracts import ContractCase, DUE, DURATION, NOTE, OPT_IN, OPTIONS, at
 from tests.guild import POST
 from yonder.server import inspect_guild
+from yonder.service import PAGE_SIZE
 from yonder.store import connect
 
 
@@ -30,6 +31,27 @@ class Extend(ContractCase):
         self.assertEqual(inspect_guild(self.path, clock=lambda: at(90))['timers'],
                          dict(active_count=0, active_deposit_g=0, earliest_deadline_at=None,
                               due_count=0, due_deposit_g=0))
+
+    def test_scan_pages_by_extended_deadline_and_skips_untimed(self):
+        # The earliest original deadline becomes the last due after an extension.
+        self.start(deposit=1)
+        self.call(self.b, 'extend', self.add)
+        for n in range(PAGE_SIZE + 1):
+            terms = {'duration_seconds': 61 + n} if n < PAGE_SIZE else {}
+            post = POST | terms | {'deposit_g': 1, 'reward_g': 1}
+            task = self.call(self.a, 'post', post, str(n))['task_id']
+            self.call(self.b, 'take', terms | {'task_id': task, 'version': 1}, str(n))
+        self.now = at(90)
+        self.assertEqual(self.call(None, 'scan'), PAGE_SIZE)
+        self.assertEqual(self.show()['state'], 'working')
+        self.assertEqual(inspect_guild(self.path, clock=lambda: self.now)['timers'],
+                         dict(active_count=1, active_deposit_g=2, earliest_deadline_at=self.now,
+                              due_count=1, due_deposit_g=2))
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.show()['reward_g'], 502)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 1)
+        self.assert_ledger(2000)
 
     def test_template_consent_and_validation(self):
         for value in (True, 1.5, 0, -1, 2**31):
