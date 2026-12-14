@@ -14,15 +14,19 @@ from yonder.common import encode, secret_file
 from yonder.service import execute
 
 
-class TwoClients(unittest.TestCase):
+class ClientCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.guild = self.root / 'guild'
+        self.server = None
+        self.addCleanup(self.stop)
+        self.boot()
+
+    def boot(self):
         self.server_command('init', self.guild, '--grant', '1000')
         self.start(self.guild)
-        self.addCleanup(self.stop)
 
     def server_command(self, *args):
         subprocess.run([sys.executable, '-m', 'yonder.server', *args], check=True, timeout=10)
@@ -35,9 +39,12 @@ class TwoClients(unittest.TestCase):
         self.assertTrue(self.port.isdigit())
 
     def stop(self):
+        if self.server is None:
+            return
         if self.server.poll() is None:
             self.server.kill()
         self.server.communicate(timeout=10)
+        self.server = None
 
     def cli(self, who, *args, body=b'', error=None):
         python = os.getenv('YONDER_TEST_PYTHON', sys.executable) if who == 'B' else sys.executable
@@ -67,6 +74,8 @@ class TwoClients(unittest.TestCase):
         finally:
             conn.close()
 
+
+class TwoClients(ClientCase):
     def test_web_only_serves_named_assets(self):
         for path, mime in [('/', 'text/html'), ('/app.js', 'text/javascript'),
                            ('/style.css', 'text/css'), ('/horizon.svg', 'image/svg+xml')]:
@@ -209,6 +218,32 @@ class TwoClients(unittest.TestCase):
         self.assertEqual((row['version'], row['reward_g'], row['duration_seconds']), (3, 700, 1))
         self.check_funds(500, 800, 700)
 
+
+class Recovery(ClientCase):
+    """Also run against the container by python -m tests.compose_smoke."""
+
+    def recreate(self):
+        self.stop()
+        self.start(self.guild)
+
+    def backup(self, snapshot):
+        self.server_command('backup', self.guild, snapshot)
+
+    def stop_and_inspect(self):
+        self.stop()
+        refused = subprocess.run([sys.executable, '-m', 'yonder.server', 'serve', self.guild,
+                                  '--port', '0'], capture_output=True, timeout=5)
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn(b'--resume-timers', refused.stderr)
+        return self.inspect(self.guild)
+
+    def inspect(self, directory):
+        return json.loads(subprocess.check_output(
+            [sys.executable, '-m', 'yonder.server', 'inspect', directory], timeout=10))
+
+    def records(self):
+        return [self.cli(who, action) for who in ('A', 'B') for action in ('me', 'wallet', 'history')]
+
     def test_round_trip_restart_and_restore(self):
         a = self.cli('A', 'join', '甲', self.guild / 'root.invite')
         invitation = self.root / 'b.invite'
@@ -257,14 +292,36 @@ class TwoClients(unittest.TestCase):
         history = self.cli('B', 'history')
         self.assertEqual([row['kind'] for row in history['items']], ['return', 'pay', 'lock', 'grant'])
         self.assertEqual(history['items'][0]['event_id'], settled['event_id'])
-        snapshot = self.root / 'backup'
-        self.server_command('backup', self.guild, snapshot)
-        self.assertFalse((snapshot / 'root.invite').exists())
-        for directory in (self.guild, snapshot):
-            self.stop()
-            self.start(directory)
+
+        def verify_settlement(records):
             self.assertEqual(self.cli('A', *accept), settled)
             self.cli('A', 'accept', attempt, '--key', 'another', error='state_changed')
-            self.assertEqual(self.cli('B', 'history'), history)
             self.assertEqual(self.cli('B', 'show', task)['state'], 'completed')
-            self.check_funds(500, 1500, 0)
+            self.assertEqual(self.records(), records)
+
+        records = self.records()
+        self.recreate()
+        verify_settlement(records)
+        self.check_funds(500, 1500, 0)
+
+        # Back up with a live timer as well as a completed commission.
+        duration = ['--duration-seconds', '3600']
+        timed = self.cli('A', 'post', 'timed', '--criteria', 'text', '--reward', '200',
+                         '--deposit', '100', *duration, '--key', 'post.2')['task_id']
+        claim = self.cli('B', 'take', timed, '--version', '1', *duration, '--key', 'claim.2')
+        self.check_funds(300, 1400, 300)
+        records = self.records()
+        snapshot = self.root / 'backup'
+        self.backup(snapshot)
+        self.assertFalse((snapshot / 'root.invite').exists())
+        source = self.stop_and_inspect()
+        restored = self.inspect(snapshot)
+        for report in (source, restored):
+            self.assertEqual((report['node_id'], report['guild_id']), (a['node_id'], a['guild_id']))
+            self.assertEqual(report['timers'], dict(active_count=1, active_deposit_g=100,
+                                                    earliest_deadline_at=claim['deadline_at'],
+                                                    due_count=0, due_deposit_g=0))
+        self.start(snapshot, '--resume-timers')
+        verify_settlement(records)
+        self.assertEqual(self.cli('B', 'show', timed)['attempt_id'], claim['attempt_id'])
+        self.check_funds(300, 1400, 300)

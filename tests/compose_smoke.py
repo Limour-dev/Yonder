@@ -1,0 +1,74 @@
+"""Opt-in local Docker recovery drill. Run with python3 -m tests.compose_smoke."""
+
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import unittest
+
+from tests import test_cli
+
+
+class ComposeRecovery(test_cli.Recovery):
+    def compose(self, *args, timeout=90, check=True):
+        return subprocess.run([*self.command, *args], check=check, timeout=timeout,
+                              stdout=subprocess.PIPE, stderr=None if check else subprocess.PIPE,
+                              text=True, env=self.env)
+
+    def boot(self):
+        endpoint = subprocess.check_output(
+            ['docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
+            text=True, timeout=10).strip()
+        self.assertTrue(endpoint.startswith('unix:///'), 'use a trusted local Unix socket')
+        project = 'yonder-drill-' + secrets.token_hex(12)
+        print('Temporary Compose project:', project, flush=True)
+        self.env = {k: v for k, v in os.environ.items()
+                    if not k.startswith('COMPOSE_') and k not in ('DOCKER_HOST', 'DOCKER_CONTEXT')}
+        config = Path(__file__).resolve().parents[1] / 'compose.yaml'
+        self.command = ['docker', '--host', endpoint, 'compose', '--env-file', os.devnull,
+                        '-p', project, '-f', config]
+        model = json.loads(self.compose('config', '--format', 'json').stdout)
+        self.assertEqual(model['volumes']['guild-data']['name'], project + '_guild-data')
+        self.assertFalse(model['volumes']['guild-data'].get('external'))
+        port, = model['services']['guild']['ports']
+        self.assertEqual(port['host_ip'], '127.0.0.1')
+        self.port = str(port['published'])
+        self.addCleanup(self.compose, 'down', '--volumes', '--rmi', 'local')
+        self.compose('build', timeout=600)
+        self.compose('run', '--rm', '-T', 'guild', 'init', '/data/guild', '--grant', '1000')
+        self.up()
+        self.guild.mkdir(mode=0o700)
+        invite = self.guild / 'root.invite'
+        self.compose('cp', 'guild:/data/guild/root.invite', invite)
+        invite.chmod(0o600)
+
+    def up(self):
+        self.compose('up', '-d', '--force-recreate', '--wait', '--wait-timeout', '60')
+        self.assertEqual(self.compose('port', 'guild', '8787').stdout.strip(), '127.0.0.1:' + self.port)
+        self.assertEqual(self.http('/')[0], 200)
+        self.assertEqual(self.compose('exec', '-T', 'guild', 'id', '-u').stdout.strip(), '10001')
+        self.assertEqual(self.compose('exec', '-T', 'guild', 'stat', '-c', '%u:%a', '/data',
+                                      '/data/guild', '/data/guild/root.invite').stdout.splitlines(),
+                         ['10001:700', '10001:700', '10001:600'])
+
+    def recreate(self):
+        before = self.compose('ps', '-q', 'guild').stdout.strip()
+        self.up()
+        self.assertNotEqual(self.compose('ps', '-q', 'guild').stdout.strip(), before)
+
+    def backup(self, snapshot):
+        self.compose('exec', '-T', 'guild', 'python', '-m', 'yonder.server',
+                     'backup', '/data/guild', '/data/snapshot')
+        self.compose('cp', 'guild:/data/snapshot', snapshot)
+
+    def stop_and_inspect(self):
+        self.compose('down')  # keep the named volume; no listener during inspection
+        refused = self.compose('run', '--rm', '-T', 'guild', check=False)
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn('--resume-timers', refused.stderr)
+        return json.loads(self.compose('run', '--rm', '-T', 'guild', 'inspect', '/data/guild').stdout)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

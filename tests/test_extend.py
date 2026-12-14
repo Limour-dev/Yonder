@@ -5,6 +5,7 @@ from tests.test_abandon import NOTE, OPT_IN
 from tests.test_service import GuildTest, NOW, POST
 from tests.test_timed import DUE, DURATION
 from yonder import service
+from yonder.server import inspect_guild
 from yonder.store import connect
 
 
@@ -31,6 +32,26 @@ class Extend(GuildTest):
 
     def show(self):
         return self.call(self.a, 'show', self.task)
+
+    def test_inspect_uses_effective_deadlines_without_settling(self):
+        self.start()
+        self.call(self.b, 'extend', self.add)
+        task = self.call(self.a, 'post', POST | DURATION, 'other')['task_id']
+        self.call(self.b, 'take', {'task_id': task, 'version': 1} | DURATION, 'other')
+        expected = dict(active_count=2, active_deposit_g=300, earliest_deadline_at=DUE,
+                        due_count=1, due_deposit_g=100)
+        report = inspect_guild(self.path, clock=lambda: DUE)
+        self.assertEqual(report['as_of'], DUE)
+        self.assertEqual(report['timers'], expected)
+        self.assertEqual(inspect_guild(self.path, clock=lambda: at(90))['timers'],
+                         expected | {'due_count': 2, 'due_deposit_g': 300})
+        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 300)
+        self.now = DUE
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.call(self.b, 'submit', self.ref | {'body': 'private delivery'})
+        self.assertEqual(inspect_guild(self.path, clock=lambda: at(90))['timers'],
+                         dict(active_count=0, active_deposit_g=0, earliest_deadline_at=None,
+                              due_count=0, due_deposit_g=0))
 
     def test_template_consent_and_validation(self):
         for value in (True, 1.5, 0, -1, 2**31):

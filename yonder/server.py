@@ -11,7 +11,7 @@ import time
 
 from .common import MAX_BODY, PORT, encode
 from .service import ACTIVE, execute, expire_due
-from .store import Problem, backup, connect, initialize
+from .store import Problem, backup, check_database, connect, initialize, utc_now
 
 
 def unique_fields(pairs):
@@ -119,12 +119,30 @@ class GuildServer(ThreadingHTTPServer):
             self.next_scan = time.monotonic() + 1
 
 
+def inspect_guild(directory, *, clock=utc_now):
+    """Report restart exposure without running the expiry scanner or opening a listener."""
+    with connect(directory, readonly=True) as db:
+        db.execute('BEGIN')
+        identity = db.execute('SELECT node_id, guild_id FROM genesis').fetchone()
+        now = clock()
+        check_database(db)
+        timers = db.execute(f'''
+            SELECT count(*) AS active_count, min(deadline_at) AS earliest_deadline_at,
+                   coalesce(sum(total_deposit_g), 0) AS active_deposit_g,
+                   count(*) FILTER (WHERE deadline_at <= :now) AS due_count,
+                   coalesce(sum(total_deposit_g) FILTER (WHERE deadline_at <= :now), 0) AS due_deposit_g
+            FROM ({ACTIVE})''', {'now': now}).fetchone()
+        return dict(identity) | {'as_of': now, 'timers': dict(timers)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
     init = commands.add_parser('init', help='create a NEW private directory and root.invite')
     init.add_argument('directory', type=Path)
     init.add_argument('--grant', required=True, type=int, help='test G issued once per registration')
+    inspect = commands.add_parser('inspect', help='check database and report timer exposure without settling')
+    inspect.add_argument('directory', type=Path)
     serve = commands.add_parser('serve', help='serve an existing test guild')
     serve.add_argument('directory', type=Path)
     serve.add_argument('--port', type=int, default=PORT)
@@ -140,13 +158,15 @@ def main():
     try:
         if args.action == 'init':
             initialize(args.directory, args.grant)
+        elif args.action == 'inspect':
+            sys.stdout.buffer.write(encode(inspect_guild(args.directory)) + b'\n')
         elif args.action in ('backup', 'migrate'):
             backup(args.directory, args.target, migrate=args.action == 'migrate')
         else:
             with connect(args.directory) as db:
                 if not args.resume_timers and db.execute(ACTIVE + ' LIMIT 1').fetchone():
-                    raise ValueError('timed attempts pending; check clock and outage before '
-                                     '--resume-timers (downtime counts, deposits at risk)')
+                    raise ValueError('timed attempts pending; run inspect and check clock and outage '
+                                     'before --resume-timers (downtime counts, deposits at risk)')
             bind = '0.0.0.0' if args.container else '127.0.0.1'
             with GuildServer((bind, args.port), Handler) as server:
                 server.directory = args.directory

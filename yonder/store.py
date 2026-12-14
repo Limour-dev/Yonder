@@ -43,9 +43,9 @@ def initialize(directory: Path, grant_g: int, clock=utc_now):
 
 
 def check_database(db):
-    if (db.execute('PRAGMA integrity_check').fetchall() != [('ok',)] or
+    if ([row[0] for row in db.execute('PRAGMA integrity_check')] != ['ok'] or
             db.execute('PRAGMA foreign_key_check').fetchone()):
-        raise ValueError('database check failed; discard this copy')
+        raise ValueError('database check failed; do not serve this directory')
 
 
 def build_schema(db):
@@ -64,8 +64,9 @@ def build_schema(db):
 
 
 @contextmanager
-def connect(directory: Path, *, version=SCHEMA_VERSION):
-    uri = (directory / DB_NAME).resolve().as_uri() + '?mode=rw'
+def connect(directory: Path, *, version=SCHEMA_VERSION, readonly=False):
+    mode = 'ro' if readonly else 'rw'
+    uri = (directory / DB_NAME).resolve().as_uri() + '?mode=' + mode
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')

@@ -22,7 +22,11 @@
 
 ## Docker Compose
 
-仅供隔离演练。用近期 Docker Engine（建议 28+）与 Compose v2，在仓库根目录、独立项目名和全新命名卷上操作。确认 Docker 指向本地受信引擎，端口空闲；不要用主机网络、共享容器网络或公网映射。**不要在宿主直接使用 `--container`**，它会监听所有 IPv4 接口。
+仅供隔离演练。用近期 Docker Engine（建议 28+）与 `docker compose` 插件，在仓库根目录、独立项目名和全新命名卷上操作。确认 Docker 指向本地受信引擎，端口 8787 空闲；不要用主机网络、共享容器网络或公网映射。**不要在宿主直接使用 `--container`**，它会监听所有 IPv4 接口。
+
+**自动演练（可选）**：Linux 本地 Unix 套接字环境下，准备好上文的 Python 和 SQLite，运行 `python3 -m tests.compose_smoke`。首次构建需拉取基础镜像。脚本独立生成 `yonder-drill-…` 项目名，完成交易、容器重建、在线备份、重启保护和宿主恢复，结束时清理该项目的容器、网络、卷和本地构建镜像。若强制中断，按输出的随机项目名核实残留资源，不要清理其他公会。
+
+**手动试用**：
 
 ```sh
 umask 077
@@ -36,7 +40,7 @@ docker compose cp guild:/data/guild/root.invite "$HOME/yonder-m1/root.invite"
 chmod 600 "$HOME/yonder-m1/root.invite"
 ```
 
-每一步成功再继续，首次 `init` 遇到已有目录会拒绝。用复制出的邀请返回上方网页步骤。数据卷挂载在 `/data`；成员密钥保留在各客户端。后续在同目录、同项目名下 `docker compose up -d --wait`，无需再次初始化。用 `docker compose down` 停止，**不要加 `-v`**。在途限时单会阻止重启，先查 `docker compose logs guild` 和[停机计时说明](#限时委托)，不要默认恢复计时。
+每一步成功再继续，首次 `init` 遇到已有目录会拒绝。用复制出的邀请返回上方网页步骤。数据卷挂载在 `/data`；成员密钥保留在各客户端。后续在同目录、同项目名下 `docker compose up -d --wait`，无需再次初始化。用 `docker compose down` 停止，**不要加 `-v`**。在途限时单会阻止重启，先查 `docker compose logs guild`，再用 `docker compose run --rm -T guild inspect /data/guild` 核对数据卷，参见[停机计时说明](#限时委托)，不要默认恢复计时。
 
 完成无期限单后，可做下列隔离演练。先记录 `me`、`wallet`、`history`，重建后核对；备份目标必须是新目录。仅在备份成功后复制，恢复只运行一份服务。
 
@@ -45,6 +49,7 @@ docker compose up -d --force-recreate --wait
 docker compose exec -T guild python -m yonder.server backup /data/guild /data/snapshot-1
 docker compose cp guild:/data/snapshot-1 "$HOME/yonder-m1/snapshot-1"
 docker compose down
+python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 ```
 
@@ -109,8 +114,14 @@ python3 -m yonder history
 # 可在线执行，目标目录必须不存在
 python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapshot-1"
 # 仅恢复演练：先停原服务，再从快照目录启动（会写此目录，需留存时先复制一份）
+python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 ```
+
+`inspect` 用只读连接检查当前版本库的完整性和外键，不启动 HTTP 或执行结算。失败时停止恢复，保留原件。成功时核对 `node_id`、`guild_id`、UTC 取样时间 `as_of` 和 `timers`：
+
+- `active_count`、`active_deposit_g`：在途限时尝试总数与累计押金，含延期追加；`earliest_deadline_at` 是最早的有效截止点，无在途计时则为 `null`。
+- `due_count`、`due_deposit_g`：其中在取样时已到期的笔数和押金。即使为零，只要仍有在途限时单，就要遵守[重启保护](#限时委托)。检查不会暂停计时或预测实际启动时的罚押。
 
 用 SQLite 一致性快照并检查完整性、外键；只使用成功退出的备份，不要在线单拷主库。数据库含节点、公会、凭证摘要、合同、交付、失败经验、异议理由、提案和账本；**不含**客户端 `member.key` 和未用邀请码文件，需由各持有者分开安全保管。恢复后核对 `me` 的节点、公会和成员 ID、任务、余额、流水与重试收据。快照之后的交易或凭证变更不会自动重现，旧邀请可能恢复为可用；不要让同一身份的两份节点同时写入。
 
