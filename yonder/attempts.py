@@ -102,3 +102,34 @@ def reviews(db, actor, before, page):
         item['timed'] = bool(item['timed'])
     counts = review_counts(db, actor)
     return result | {'total': sum(counts.values()), 'counts': counts}
+
+
+# A reward pool closes with a payment, a refund, or both in one event. Use
+# one transfer sequence per closure, even for a settlement paying the worker 0 G.
+CLOSED = '''WITH closed AS (
+    SELECT coalesce(p.seq,r.seq) seq,t.id task_id,t.version,t.current_attempt attempt_id,
+           CASE e.action WHEN 'accept' THEN 'accepted' WHEN 'settle' THEN 'settled'
+                         WHEN 'cancel' THEN 'cancelled' END state,
+           f.event_id funding_event_id,e.id closing_event_id,e.created_at closed_at,
+           f.amount_g publisher_funding_g,coalesce(r.amount_g,0) publisher_refund_g,
+           coalesce(p.amount_g,0) worker_reward_g
+    FROM transfers f JOIN tasks t ON t.id=f.reference
+    LEFT JOIN transfers p ON p.kind='pay' AND p.reference=t.id
+    LEFT JOIN transfers r ON r.kind='return' AND r.reference=f.destination
+    JOIN events e ON e.id=coalesce(p.event_id,r.event_id)
+    WHERE f.source=? AND f.kind='fund' AND t.publisher=? AND t.state IN ('completed','cancelled')
+) '''
+
+
+def outcomes(db, actor, before, page):
+    params = ('wallet:' + actor, actor)
+    counts = {'accepted': 0, 'settled': 0, 'cancelled': 0}
+    counts.update(db.execute(CLOSED + 'SELECT state,count(*) FROM closed GROUP BY state', params))
+    sql = '''SELECT o.*,c.title,c.reward_g,c.parent_attempt_id,a.worker,
+                    o.publisher_funding_g-o.publisher_refund_g publisher_spent_g,
+                    c.reward_g-o.publisher_funding_g prior_forfeit_g
+             FROM closed o JOIN contracts c ON c.task_id=o.task_id AND c.version=o.version
+             LEFT JOIN attempts a ON a.id=o.attempt_id
+             WHERE (?=0 OR o.seq<?) ORDER BY o.seq DESC LIMIT ?'''
+    result = page(db, CLOSED + sql, (*params, before, before))
+    return result | {'total': sum(counts.values()), 'counts': counts}

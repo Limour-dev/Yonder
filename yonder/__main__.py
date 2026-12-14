@@ -64,6 +64,7 @@ def arguments():
                               ('attempts', 'my work attempts, outcomes and payments'),
                               ('postings', 'open and in-progress jobs I published'),
                               ('reviews', 'pending submissions and disputes on jobs I published'),
+                              ('outcomes', 'closed jobs I published, refunds and payouts'),
                               ('rare-names', 'rare nickname auctions and deadlines'),
                               ('name-notices', 'my nickname renewal reminder and auction results'),
                               ('invites', 'my issued invitations and their status'),

@@ -1,7 +1,8 @@
 const $ = id => document.getElementById(id);
 const states = {open: '待接单', working: '进行中', submitted: '待验收', disputed: '异议中', completed: '已结算', cancelled: '已撤单'};
 const workStates = {open: states.open, working: states.working, pending_timeout: '已到期，待结算', submitted: states.submitted,
-  disputed: states.disputed, accepted: '手动验收', settled: '双方和解', abandoned: '主动放弃', timed_out: '已超时'};
+  disputed: states.disputed, accepted: '手动验收', settled: '双方和解', cancelled: states.cancelled,
+  abandoned: '主动放弃', timed_out: '已超时'};
 const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', pay: '支付赏金',
   return: '退还资金', forfeit: '押金转赏金', name_bid: '竞拍托管', name_refund: '竞拍退款', name_rent: '昵称租金'};
 const access = {target_only: '仅指定成员', priority_then_open: '优先期后开放', open_except: '设有排除名单'};
@@ -191,6 +192,7 @@ function view(id) {
   $('ledger').classList.toggle('active', id === 'listing' && listing === 'history');
   $('postings').classList.toggle('active', id === 'listing' && listing === 'postings');
   $('reviews').classList.toggle('active', id === 'listing' && listing === 'reviews');
+  $('outcomes').classList.toggle('active', id === 'listing' && listing === 'outcomes');
   $('attempts').classList.toggle('active', id === 'listing' && listing === 'attempts');
   $('invites').classList.toggle('active', id === 'listing' && listing === 'invites');
   $('nameNotices').classList.toggle('active', id === 'listing' && listing === 'name-notices');
@@ -281,6 +283,22 @@ function review(row) {
   const open = text('button', '核对委托与交付', 'quiet');
   open.onclick = () => run(() => show(row.task_id, row.attempt_id));
   node.append(open);
+  return node;
+}
+
+function outcome(row) {
+  const node = workEntry(row);
+  node.append(text('span', `${workStates[row.state]} · v${row.version} · ${new Date(row.closed_at).toLocaleString()} 结案`),
+    text('strong', `本人实付 ${money(row.publisher_spent_g)} · 出资 ${money(row.publisher_funding_g)} · 退款 ${money(row.publisher_refund_g)}`));
+  if (row.worker) {
+    const extra = row.prior_forfeit_g ? `（含历史罚押 ${money(row.prior_forfeit_g)}）` : '';
+    node.append(text('small', `接单者实收赏金 ${money(row.worker_reward_g)}${extra}`));
+  }
+  const details = document.createElement('details');
+  details.append(text('summary', '核对编号与流水'), text('div', `委托 ${row.task_id}`));
+  if (row.worker) details.append(text('div', `接单者 ${row.worker} · 尝试 ${row.attempt_id}`));
+  details.append(text('div', `出资事件 ${row.funding_event_id}`), text('div', `结案事件 ${row.closing_event_id}`));
+  node.append(details, currentTaskButton(row));
   return node;
 }
 
@@ -423,6 +441,7 @@ const listings = {
   history: ['我的流水', transfer, '暂无流水。'],
   postings: ['我发布的委托 · 待接与执行中', posting, '暂无待接或执行中的委托。已提交的委托请看「待验收与异议」。'],
   reviews: ['我发布的委托 · 待验收与异议', review, '暂无待验收或有异议的交付。'],
+  outcomes: ['我发布的委托 · 结案记录', outcome, '暂无已验收、和解或撤单的委托。'],
   attempts: ['我的履约记录', attempt, '还没有接过委托。'],
   invites: ['邀请记录', invitation, '暂无邀请。点击「生成邀请码」发出第一份邀请。'],
   'rare-names': ['稀有昵称', auction, '本公会未设置稀有昵称。'],
@@ -440,8 +459,9 @@ async function list(action, before = 0, identity) {
   if (!summary.hidden) {
     const counts = Object.keys(workStates).filter(key => page.counts[key])
       .map(key => `${workStates[key]} ${page.counts[key]}`);
-    const total = action === 'attempts' ? `接单共 ${page.total} 次` :
-      action === 'reviews' ? `未结案 ${page.total} 单` : `未交付 ${page.total} 单`;
+    const totals = {attempts: `接单共 ${page.total} 次`, postings: `未交付 ${page.total} 单`,
+      reviews: `未结案 ${page.total} 单`, outcomes: `已结案 ${page.total} 单`};
+    const total = totals[action];
     summary.textContent = `${total} · ${counts.join(' · ')}`;
   }
   if (!before) $('items').replaceChildren();
@@ -455,6 +475,7 @@ $('board').onclick = () => run(() => list('list'));
 $('ledger').onclick = () => run(() => list('history'));
 $('postings').onclick = () => run(() => list('postings'));
 $('reviews').onclick = () => run(() => list('reviews'));
+$('outcomes').onclick = () => run(() => list('outcomes'));
 $('attempts').onclick = () => run(() => list('attempts'));
 $('invites').onclick = () => run(() => list('invites'));
 $('names').onclick = () => run(() => list('rare-names'));

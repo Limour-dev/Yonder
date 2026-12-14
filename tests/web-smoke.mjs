@@ -199,6 +199,12 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await check(`q('state').innerText === '已撤单' && q('cancel').hidden && q('amounts').textContent.includes('已退还赏金 200 G')`);
   await check(`q('available').textContent === '500 G' && q('escrow').textContent === '0 G'`);
   assert.equal(cli(['list']).items[0].state, 'cancelled');
+  await click('#outcomes');
+  await check(`q('listSummary').textContent.includes('已结案 2 单 · 手动验收 1 · 已撤单 1')`);
+  await check(`q('items').firstElementChild.textContent.includes('本人实付 0 G · 出资 200 G · 退款 200 G')`);
+  await check(`q('items').lastElementChild.textContent.includes('接单者实收赏金 500 G') && !q('items').textContent.includes('你好')`);
+  await click('#items button');
+  await check(`q('state').innerText === '已撤单' && q('cancel').hidden`);
 
   const post = ['post', 'Test', '--reward', '200', '--deposit', '50', '--criteria', 'text'];
   const other = cli([...post, '--target-member-id', task.publisher, '--key', 'post2']);
@@ -282,12 +288,17 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await check(`q('items').textContent.includes('执行截止 ${cli(['show', disputed.task_id]).deadline_at}')`);
   cli(['submit', work, '--key', 'case'], 'private delivery');
   const objection = cli(['dispute', work, '--key', 'case'], 'private objection');
-  cli(['propose', work, '--after-id', objection.event_id, '--publisher-refund', '25', '--key', 'case']);
+  const offer = cli(['propose', work, '--after-id', objection.event_id, '--publisher-refund', '25', '--key', 'case']);
   await click('#reviews');
   await check(`q('listSummary').textContent.includes('异议中 1') && q('items').textContent.includes('对方已提案')`);
   await check(`!q('items').textContent.includes('private')`);
   await click('#items button');
   await check(`q('state').innerText === '异议中' && q('accept').hidden && q('terms').textContent.includes('CLI')`);
+  const settled = cli(['settle', work, '--offer-id', offer.event_id, '--publisher-refund', '25', '--key', 'case'], '', 'Downloads');
+  await click('#outcomes');
+  await check(`q('listSummary').textContent.includes('双方和解 1') && !q('items').textContent.includes('private')`);
+  await check(`q('items').firstElementChild.textContent.includes('本人实付 175 G · 出资 200 G · 退款 25 G')`);
+  await check(`q('items').firstElementChild.textContent.includes('结案事件 ${settled.event_id}')`);
   await click('#names');
   await check(`q('leaseInfo').textContent.includes('测试甲') && q('renewName').hidden`);
   await click('#releaseName');

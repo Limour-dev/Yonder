@@ -51,6 +51,14 @@ class Attempts(ContractCase):
         self.assertEqual(items[0]['closing_event_id'], paid['event_id'])
         self.assertEqual(items[1]['closing_event_id'], abandoned['event_id'])
         self.assertEqual(items[2]['closed_at'], at(95))
+        closed = self.call(self.a, 'outcomes', {'before': 0})
+        self.assertEqual(closed['counts'], {'accepted': 1, 'settled': 0, 'cancelled': 0})
+        row, = closed['items']
+        self.assertEqual((row['version'], row['attempt_id'], row['closing_event_id']),
+                         (3, third['attempt_id'], paid['event_id']))
+        self.assertEqual((row['publisher_spent_g'], row['prior_forfeit_g'], row['worker_reward_g']),
+                         (500, 225, 725))
+        self.assertNotIn('private', str(closed))
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
         self.assert_ledger(2000)
 
@@ -76,6 +84,10 @@ class Attempts(ContractCase):
         row = closed['items'][0]
         self.assertEqual((row['worker_reward_g'], row['deposit_returned_g'], row['forfeit_g']), (0, 100, 0))
         self.assertEqual(row['closing_event_id'], receipt['event_id'])
+        outcome, = self.call(self.a, 'outcomes', {'before': 0})['items']
+        self.assertEqual((outcome['state'], outcome['publisher_refund_g'], outcome['publisher_spent_g'],
+                          outcome['worker_reward_g'], outcome['closing_event_id']),
+                         ('settled', 500, 0, 0, receipt['event_id']))
         self.assert_ledger(2000)
 
     def test_no_history_for_priority_or_other_members_and_rotation_keeps_attempts(self):
@@ -278,4 +290,63 @@ class Reviews(ContractCase):
         refreshed = self.reviews(self.a)
         self.assertEqual(refreshed['items'][0]['attempt_id'], refs[0]['attempt_id'])
         self.assertNotIn(refs[-2]['attempt_id'], str(refreshed))
+        self.assert_ledger(2000)
+
+
+class Outcomes(ContractCase):
+    def outcomes(self, actor, before=0):
+        return self.call(actor, 'outcomes', {'before': before})
+
+    def test_settlement_by_worker_counts_once_for_publisher_only(self):
+        worker = self.call(self.c, 'join', self.invitation())['member_id']
+        self.start_contract(OPTIONS | {'allow_dispute': True})
+        self.now = at(60)
+        self.call(None, 'scan')
+        claim = self.call(self.c, 'take', self.take | {'version': 2})
+        ref = {'attempt_id': claim['attempt_id']}
+        self.call(self.c, 'extend', ref | {'add_deposit_g': 100})
+        self.call(self.c, 'submit', ref | {'body': 'private delivery'})
+        case = self.call(self.c, 'dispute', ref | {'body': 'private objection'})
+        offer = self.call(self.a, 'propose', ref | {'after_id': case['event_id'], 'publisher_refund_g': 125})
+        self.assertEqual(self.outcomes(self.a)['total'], 0)
+        self.now = at(120)
+        args = ref | {'offer_id': offer['event_id'], 'publisher_refund_g': 125}
+        receipt = self.call(self.c, 'settle', args)
+        self.assertEqual(self.call(self.c, 'settle', args), receipt)
+        page = self.outcomes(self.a)
+        self.assertEqual(page['counts'], {'accepted': 0, 'settled': 1, 'cancelled': 0})
+        row, = page['items']
+        self.assertEqual((row['attempt_id'], row['worker'], row['closed_at'], row['closing_event_id']),
+                         (ref['attempt_id'], worker, at(120), receipt['event_id']))
+        self.assertEqual((row['publisher_funding_g'], row['publisher_refund_g'], row['publisher_spent_g'],
+                          row['prior_forfeit_g'], row['worker_reward_g'], row['reward_g']),
+                         (500, 125, 375, 100, 475, 600))
+        self.assertNotIn('private', str(page))
+        for actor in (self.b, self.c):
+            self.assertEqual(self.outcomes(actor)['items'], [])
+            self.reject('invalid_fields', actor, 'outcomes', {'before': 0, 'publisher': self.show()['publisher']})
+        self.reject('invalid_integer', self.a, 'outcomes', {'before': -1})
+        self.assert_ledger(3000)
+
+    def test_cursor_follows_closure_not_publication_or_wall_time(self):
+        posts = [self.call(self.a, 'post', POST | {'reward_g': 1}, str(n)) for n in range(PAGE_SIZE + 2)]
+
+        def cancel(post):
+            return self.call(self.a, 'cancel', {'task_id': post['task_id'], 'version': 1}, post['task_id'])
+
+        oldest = cancel(posts[-1])
+        for post in reversed(posts[1:-1]):
+            cancel(post)
+        first = self.outcomes(self.a)
+        self.assertEqual([r['task_id'] for r in first['items']], [p['task_id'] for p in posts[1:-1]])
+        cancel(posts[0])
+        last = self.outcomes(self.a, first['next_before'])
+        self.assertEqual(last['counts']['cancelled'], len(posts))
+        self.assertIsNone(last['next_before'])
+        row, = last['items']
+        self.assertEqual((row['funding_event_id'], row['closing_event_id']),
+                         (posts[-1]['event_id'], oldest['event_id']))
+        self.assertEqual((row['attempt_id'], row['worker'], row['publisher_refund_g'],
+                          row['publisher_spent_g'], row['worker_reward_g']), (None, None, 1, 0, 0))
+        self.assertEqual(self.outcomes(self.a)['items'][0]['task_id'], posts[0]['task_id'])
         self.assert_ledger(2000)

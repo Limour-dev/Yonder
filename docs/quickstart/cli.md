@@ -104,6 +104,16 @@ python3 -m yonder history
 
 不要只看 `open` 或版本号。指定成员放弃优先权会换版本，不算接单；超时或主动放弃重开则已经有人接过，不能撤单。收到 `state_changed` 先刷新 `show`，不要自动换版本重发。
 
+## 发单结案记录
+
+运行 `python3 -m yonder outcomes`，或在网页点「发单结案记录」。只列自己发布的已结案委托，包括自筹子单。`accepted` 是手动验收，`settled` 是双方和解，`cancelled` 是首次接单前撤单。即使全额退款，和解也不会记作撤单。
+
+- **我花了多少？** 原出资 `publisher_funding_g` 减退款 `publisher_refund_g` 等于实付 `publisher_spent_g`。撤单实付为零，没有接单者或尝试 ID。
+- **对方拿到多少？** 实收赏金 `worker_reward_g` 等于本人实付加历史罚押 `prior_forfeit_g`，不含退押。例如出资 500 G，前一轮超时罚押 100 G，最终和解退回 125 G，本人实付 375 G，接单者实收赏金 475 G。
+- **如何核对？** 网页展开「核对编号与流水」，或用 `funding_event_id` 和 `closing_event_id` 对照 `history` 的 `event_id`，分别查出资与结案流水。记录不附交付和异议正文，按 `task_id` 用 `show` 查详情。
+
+按结案顺序从新到旧，每页最多 20 条。用 `outcomes --before` 加上页的 `next_before` 整数续查，`null` 表示结束。`counts` 和 `total` 统计查询时的全部结案记录，新结案请刷新首页。
+
 ## 核对本人履约记录
 
 在 B 的终端运行 `python3 -m yonder attempts`，或登录网页点「履约记录」。第一次接单并通过验收后，应看到 `total` 为 1，`counts.accepted` 为 1，实收赏金 500 G、退押 100 G。A 只发布没接单，履约记录为空。

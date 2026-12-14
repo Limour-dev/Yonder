@@ -190,6 +190,10 @@ class TwoClients(ClientCase):
         row = self.cli('A', 'show', post['task_id'])
         self.assertEqual((row['parent_task_id'], row['parent_attempt_id']), (task, attempt))
         self.assertEqual(self.cli('B', 'postings')['total'], 0)
+        closed, = self.cli('B', 'outcomes', '--before', '0')['items']
+        self.assertEqual((closed['parent_attempt_id'], closed['state'], closed['publisher_spent_g']),
+                         (attempt, 'accepted', 200))
+        self.assertEqual(self.cli('A', 'outcomes')['total'], 0)
         self.assertNotIn('submission', row)
         self.assertEqual(self.cli('C', 'wallet')['available_g'], 1200)
         self.assertEqual(self.cli('B', 'attempts'), record)
@@ -238,6 +242,12 @@ class TwoClients(ClientCase):
         self.assertEqual(receipt['state'], 'completed')
         self.assertEqual(self.cli('B', *confirm), receipt)
         self.assertEqual(self.cli('A', 'reviews')['items'], [])
+        closed = self.cli('A', 'outcomes')
+        outcome, = closed['items']
+        self.assertEqual((outcome['closing_event_id'], outcome['publisher_refund_g'], outcome['worker_reward_g']),
+                         (receipt['event_id'], 125, 375))
+        self.restore_snapshot('settled')
+        self.assertEqual(self.cli('A', 'outcomes'), closed)
         row = self.cli('B', 'attempts')['items'][0]
         self.assertEqual((row['state'], row['worker_reward_g'], row['deposit_returned_g']), ('settled', 375, 200))
         self.check_funds(625, 1375, 0)

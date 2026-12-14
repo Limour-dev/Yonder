@@ -19,6 +19,7 @@ FIELDS = {
     'rotate': {'credential_id': 32, 'replacement_hash': 64},
     'me': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
     'attempts': {'before': int}, 'postings': {'before': int}, 'reviews': {'before': int},
+    'outcomes': {'before': int},
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
     'show': {'task_id': 32}, 'take': {'task_id': 32, 'version': int},
     'decline-priority': {'task_id': 32, 'version': int},
@@ -388,6 +389,8 @@ def query(db, actor, action, data, now):
         return attempts.postings(db, actor, data['before'], now, page)
     if action == 'reviews':
         return attempts.reviews(db, actor, data['before'], page)
+    if action == 'outcomes':
+        return attempts.outcomes(db, actor, data['before'], page)
     if action == 'history':
         return page(db, '''SELECT t.*,e.created_at FROM transfers t JOIN events e ON e.id=t.event_id
                            WHERE (t.source IN (SELECT id FROM accounts WHERE owner=?)
