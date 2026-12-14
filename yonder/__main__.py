@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import sys
 
-from .common import PORT, REQUEST_KEY, digest, encode, secret_file
+from .common import PORT, REQUEST_KEY, WRITES, digest, encode, secret_file
 
 
 def arguments():
@@ -32,7 +32,7 @@ def arguments():
             page.add_argument('task_id')
     show = commands.add_parser('show', help='read contract and authorized delivery')
     show.add_argument('task_id')
-    post = commands.add_parser('post', help='escrow reward, manual acceptance only')
+    post = commands.add_parser('post', help='escrow reward for a commission')
     post.add_argument('title')
     post.add_argument('--criteria', required=True)
     post.add_argument('--reward', dest='reward_g', type=int, required=True)
@@ -47,6 +47,8 @@ def arguments():
                              help='set/confirm timed option: leave a note for a prorated refund')
         command.add_argument('--extension-seconds', type=int, default=argparse.SUPPRESS,
                              help='with --allow-abandon, agree on each extension period; doubles deposit')
+        command.add_argument('--allow-dispute', action='store_true', default=argparse.SUPPRESS,
+                             help='set/confirm timed option: post-submission dispute and mutual settlement')
     extend = commands.add_parser('extend', help='lock another deposit and extend the current deadline')
     extend.add_argument('attempt_id')
     extend.add_argument('--add-deposit', dest='add_deposit_g', type=int, required=True,
@@ -57,7 +59,17 @@ def arguments():
     submit.add_argument('attempt_id')
     accept = commands.add_parser('accept', help='release reward and return deposit')
     accept.add_argument('attempt_id')
-    for command in (post, take, extend, submit, abandon, accept):
+    dispute = commands.add_parser('dispute', help='freeze acceptance; private UTF-8 reason on stdin')
+    dispute.add_argument('attempt_id')
+    propose = commands.add_parser('propose', help='make or replace a binding settlement offer')
+    propose.add_argument('--after-id', required=True, help='latest offer event_id, or dispute event_id if first')
+    settle = commands.add_parser('settle', help='confirm the counterparty offer and release escrow')
+    settle.add_argument('--offer-id', required=True, help='latest offer event_id from show')
+    for command in (propose, settle):
+        command.add_argument('attempt_id')
+        command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
+                             help='G to refund from original reward; worker gets remainder and all deposits')
+    for command in (post, take, extend, submit, abandon, accept, dispute, propose, settle):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     return vars(parser.parse_args())
 
@@ -78,7 +90,7 @@ def request(port, token, action, data, key):
 def run(data):
     home = data.pop('home').expanduser()
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
-    if action in ('post', 'take', 'extend', 'submit', 'abandon', 'accept') and not REQUEST_KEY.fullmatch(key):
+    if action in WRITES - {'join', 'invite'} and not REQUEST_KEY.fullmatch(key):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}
     if action == 'join':
         data['invite'] = secret_file(data.pop('file'), 'invite')
@@ -88,7 +100,7 @@ def run(data):
     if action == 'invite':
         code = secret_file(data.pop('file'), 'invite', create=True)
         key = data['invite_hash'] = digest(code)
-    if action in ('submit', 'abandon'):
+    if action in ('submit', 'abandon', 'dispute'):
         data['body'] = sys.stdin.buffer.read(32769).decode()
     return request(port, token, action, data, key)
 

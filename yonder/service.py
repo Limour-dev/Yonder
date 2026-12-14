@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import json
 import re
 
-from .common import REQUEST_KEY, WRITES, digest, encode, valid_secret
+from .common import DISPUTE_ACTIONS, REQUEST_KEY, TRANSITIONS, WRITES, digest, encode, valid_secret
 from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
@@ -16,6 +16,9 @@ FIELDS = {
     'extend': {'attempt_id': 32, 'add_deposit_g': int},
     'submit': {'attempt_id': 32, 'body': 8192}, 'accept': {'attempt_id': 32},
     'abandon': {'attempt_id': 32, 'body': 8192}, 'failures': {'task_id': 32, 'before': int},
+    'dispute': {'attempt_id': 32, 'body': 8192},
+    'propose': {'attempt_id': 32, 'after_id': 32, 'publisher_refund_g': int},
+    'settle': {'attempt_id': 32, 'offer_id': 32, 'publisher_refund_g': int},
 }
 TERMS = {
     'template': 'm1-test-v1', 'currency': 'G', 'delivery': 'text',
@@ -37,6 +40,13 @@ EXTEND_TERMS = {
     'when': 'working_before_deadline', 'period': 'append_extension_seconds_to_deadline',
     'additional_deposit': 'equal_to_total_deposit_g',
 }
+DISPUTE_TEMPLATE = 'm2-dispute-test-v1'
+DISPUTE_TERMS = {
+    'when': 'submitted_before_accept', 'who': 'either_party',
+    'requires': 'nonblank_text_max_8192', 'visibility': 'publisher_and_attempt_worker',
+    'release': 'other_party_confirms_latest_offer_id_and_publisher_refund_g',
+    'worker': 'remaining_reward_and_all_attempt_deposits', 'no_agreement': 'hold_indefinitely',
+}
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
 FORBIDDEN = ('forbidden', 'check your role in this operation', 403)
 CONFLICT = ('state_changed', 'refresh the task and check its version, terms and attempt', 409)
@@ -54,6 +64,8 @@ def validate(action, data, key):
     fields = FIELDS[action]
     if type(data) is dict and action in ('post', 'take') and 'duration_seconds' in data:
         fields = fields | {'duration_seconds': int}
+        if 'allow_dispute' in data:
+            fields = fields | {'allow_dispute': bool}
         if 'allow_abandon' in data:
             fields = fields | {'allow_abandon': bool}
             if 'extension_seconds' in data:
@@ -64,9 +76,9 @@ def validate(action, data, key):
         value = data[field]
         if limit is bool:
             if value is not True:
-                raise Problem('invalid_fields', 'set allow_abandon to true or omit it')
+                raise Problem('invalid_fields', f'set {field} to true or omit it')
         elif limit is int:
-            lower = 0 if field == 'before' else 1
+            lower = 0 if field in ('before', 'publisher_refund_g') else 1
             upper = MAX_DURATION if field in ('duration_seconds', 'extension_seconds') else MAX_G
             if type(value) is not int or not lower <= value <= upper:
                 raise Problem('invalid_integer', f'{field}: expected integer {lower}..{upper}')
@@ -126,7 +138,7 @@ def execute(directory, token, action, data, key='', *, clock=utc_now):
             raise Problem('already_joined', 'use me or a separate client profile', 409)
 
         event = uid()
-        if action in ('take', 'extend', 'submit', 'abandon', 'accept'):
+        if action in TRANSITIONS:
             row = current_task(db, actor, action, data)
             if row['state'] == 'working' and row['deadline_at'] and now >= row['deadline_at']:
                 # Commit only the independent system event, not the rejected member request.
@@ -148,9 +160,9 @@ TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.compl
                  c.title,c.criteria,c.reward_g,c.deposit_g,c.terms,
                  a.id attempt_id,a.worker,a.taken_at,a.deadline_at,a.initial_deadline_at,
                  (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || a.id) total_deposit_g
-          FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
+          FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
           LEFT JOIN effective_attempts a ON a.id=t.current_attempt'''
-ACTIVE = TASK + " WHERE t.state='working' AND a.deadline_at IS NOT NULL"
+ACTIVE = TASK + " WHERE t.base_state='working' AND a.deadline_at IS NOT NULL"
 
 
 def reopen(db, row, event, refund):
@@ -204,7 +216,10 @@ def current_task(db, actor, action, data):
     if not requested:
         raise Problem(*MISSING)
     row = db.execute(TASK + ' WHERE t.id=?', (requested['task_id'],)).fetchone()
-    if actor != (row['publisher'] if action == 'accept' else requested['worker']):
+    if action in DISPUTE_ACTIONS:
+        if actor not in (row['publisher'], requested['worker']):
+            raise Problem(*FORBIDDEN)
+    elif actor != (row['publisher'] if action == 'accept' else requested['worker']):
         raise Problem(*FORBIDDEN)
     if row['attempt_id'] != attempt:
         if db.execute('SELECT 1 FROM failure_notes WHERE attempt_id=?', (attempt,)).fetchone():
@@ -244,7 +259,7 @@ def query(db, actor, action, data):
     if action == 'list':
         result = page(db, '''SELECT t.seq,t.id task_id,t.state,t.version,c.title,c.reward_g,
                                     c.deposit_g,c.terms,a.deadline_at
-                             FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
+                             FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
                              LEFT JOIN effective_attempts a ON a.id=t.current_attempt
                              WHERE (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?''',
                       (data['before'], data['before']))
@@ -259,13 +274,15 @@ def query(db, actor, action, data):
             raise Problem(*MISSING)
         result = dict(row)
         result['terms'] = json.loads(row['terms'])
-        if result['terms']['template'] != EXTEND_TEMPLATE:
+        if 'extension' not in result['terms']:
             del result['initial_deadline_at'], result['total_deposit_g']
         if actor in (row['publisher'], row['worker']):
             submission = db.execute('SELECT body,submitted_at FROM submissions WHERE attempt_id=?',
                                     (row['attempt_id'],)).fetchone()
             if submission:
                 result['submission'] = dict(submission)
+                if result['terms']['dispute']:
+                    result.update(dispute_details(db, row))
         return result
     raise AssertionError('missing query handler')
 
@@ -297,6 +314,9 @@ def mutate(db, actor, action, data, guild, event, now):
                 terms.update(template=EXTEND_TEMPLATE, extension_seconds=data['extension_seconds'],
                              extension=EXTEND_TERMS, abandon=ABANDON_TERMS | {
                                  'refund': 'sum_floor_per_segment_unused_full_elapsed_zero'})
+            if data.get('allow_dispute'):
+                terms.update(template=DISPUTE_TEMPLATE, dispute=DISPUTE_TERMS | {
+                    'max_publisher_refund_g': data['reward_g']})
         db.execute('''INSERT INTO tasks(id,guild_id,publisher,version,state,created_at)
                       VALUES (?,?,?,1,'open',?)''', (task, guild['guild_id'], actor, now))
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?)',
@@ -341,15 +361,92 @@ def abandonment_refund(db, row, now):
     return refund
 
 
+def dispute_details(db, row):
+    """Only for the publisher and this attempt's worker, including after settlement."""
+    case = db.execute('''SELECT d.event_id,d.body,e.actor,e.created_at FROM disputes d
+                         JOIN events e ON e.id=d.event_id WHERE d.attempt_id=?''',
+                      (row['attempt_id'],)).fetchone()
+    if not case:
+        return {}
+    result = {'dispute': dict(case)}
+    offer = latest_offer(db, row['attempt_id'])
+    if offer:
+        result['offer'] = dict(offer) | allocation(row, offer['publisher_refund_g'])
+    return result
+
+
+def latest_offer(db, attempt):
+    return db.execute('''SELECT o.event_id,o.after_id,o.publisher_refund_g,e.actor,e.created_at
+                         FROM offers o JOIN events e ON e.id=o.event_id
+                         WHERE o.attempt_id=? ORDER BY o.seq DESC LIMIT 1''', (attempt,)).fetchone()
+
+
+def allocation(row, refund):
+    return {'publisher_refund_g': refund, 'worker_reward_g': row['reward_g'] - refund,
+            'total_deposit_g': row['total_deposit_g']}
+
+
+def complete(db, row, event, now, refund=0):
+    task, attempt = row['task_id'], row['attempt_id']
+    worker = 'wallet:' + row['worker']
+    pool = 'reward:' + task
+    if refund:
+        # Namespace reward returns separately from deposit returns (bare attempt IDs).
+        transfer(db, event, 'return', pool, pool, 'wallet:' + row['publisher'], refund)
+    if row['reward_g'] > refund:
+        transfer(db, event, 'pay', task, pool, worker, row['reward_g'] - refund)
+    transfer(db, event, 'return', attempt, 'deposit:' + attempt, worker, row['total_deposit_g'])
+    db.execute("UPDATE tasks SET state='completed',completed_at=? WHERE id=?", (now, task))
+
+
+def negotiate(db, row, actor, action, data, event, now, terms):
+    attempt = row['attempt_id']
+    result = {'task_id': row['task_id'], 'attempt_id': attempt, 'version': row['version'],
+              'state': 'disputed'}
+    if terms['template'] != DISPUTE_TEMPLATE:
+        raise Problem(*CONFLICT)
+    if action == 'dispute':
+        if row['state'] != 'submitted':
+            raise Problem(*CONFLICT)
+        db.execute('INSERT INTO disputes VALUES (?,?,?)', (attempt, event, data['body']))
+        return result
+    if row['state'] != 'disputed':
+        raise Problem(*CONFLICT)
+    refund = data['publisher_refund_g']
+    if refund > terms['dispute']['max_publisher_refund_g']:
+        raise Problem('invalid_amount', 'refund cannot exceed the original publisher funding')
+    offer = latest_offer(db, attempt)
+    if action == 'propose':
+        head = offer or db.execute('SELECT event_id FROM disputes WHERE attempt_id=?', (attempt,)).fetchone()
+        if data['after_id'] != head['event_id']:
+            raise Problem(*CONFLICT)
+        db.execute('''INSERT INTO offers(attempt_id,event_id,after_id,publisher_refund_g)
+                      VALUES (?,?,?,?)''', (attempt, event, data['after_id'], refund))
+        result['after_id'] = data['after_id']
+    elif action == 'settle':
+        if not offer or offer['event_id'] != data['offer_id'] or offer['publisher_refund_g'] != refund:
+            raise Problem(*CONFLICT)
+        if offer['actor'] == actor:
+            raise Problem(*FORBIDDEN)
+        complete(db, row, event, now, refund)
+        result.update(state='completed', offer_id=offer['event_id'])
+    else:
+        raise AssertionError('missing dispute handler')
+    return result | allocation(row, refund)
+
+
 def advance(db, row, actor, action, data, event, now):
     task, attempt, deadline = row['task_id'], row['attempt_id'], row['deadline_at']
     terms = json.loads(row['terms'])
     total = row['total_deposit_g']
+    if action in DISPUTE_ACTIONS:
+        return attempt, negotiate(db, row, actor, action, data, event, now, terms)
     if action == 'take':
         duration = terms.get('duration_seconds')
         if (row['state'] != 'open' or data['version'] != row['version'] or
                 data.get('duration_seconds') != duration or
                 data.get('allow_abandon', False) != ('abandon' in terms) or
+                data.get('allow_dispute', False) != bool(terms['dispute']) or
                 data.get('extension_seconds') != terms.get('extension_seconds')):
             raise Problem(*CONFLICT)
         if duration:
@@ -363,7 +460,7 @@ def advance(db, row, actor, action, data, event, now):
         db.execute("UPDATE tasks SET state='working',current_attempt=? WHERE id=?", (attempt, task))
         state = 'working'
     elif action == 'extend':
-        if (row['state'] != 'working' or terms['template'] != EXTEND_TEMPLATE or
+        if (row['state'] != 'working' or 'extension' not in terms or
                 data['add_deposit_g'] != total):
             raise Problem(*CONFLICT)
         check_lock_time(db, row, now)
@@ -390,16 +487,13 @@ def advance(db, row, actor, action, data, event, now):
     elif action == 'accept':
         if row['state'] != 'submitted':
             raise Problem(*CONFLICT)
-        worker = 'wallet:' + row['worker']
-        transfer(db, event, 'pay', task, 'reward:' + task, worker, row['reward_g'])
-        transfer(db, event, 'return', attempt, 'deposit:' + attempt, worker, total)
-        db.execute("UPDATE tasks SET state='completed',completed_at=? WHERE id=?", (now, task))
+        complete(db, row, event, now)
         state = 'completed'
     else:
         raise AssertionError('missing transition')
     result = {'task_id': task, 'attempt_id': attempt, 'state': state, 'version': row['version'],
               'reward_g': row['reward_g'], 'deposit_g': row['deposit_g'], 'deadline_at': deadline}
-    if terms['template'] == EXTEND_TEMPLATE:
+    if 'extension' in terms:
         result['total_deposit_g'] = total
     if action == 'extend':
         result['add_deposit_g'] = data['add_deposit_g']

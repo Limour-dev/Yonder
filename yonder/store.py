@@ -10,7 +10,7 @@ from .common import digest, private_file, secret_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
-MIGRATIONS = ('schema.sql', 'migrate_v2.sql', 'migrate_v3.sql', 'migrate_v4.sql')
+MIGRATIONS = ('schema.sql', 'migrate_v2.sql', 'migrate_v3.sql', 'migrate_v4.sql', 'migrate_v5.sql')
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -55,7 +55,7 @@ def build_schema(db):
     db.execute('PRAGMA foreign_keys=OFF')
     db.executescript('BEGIN IMMEDIATE;\n' + sql)
     for table in ('genesis', 'invites', 'contracts', 'submissions', 'attempts',
-                  'accounts', 'transfers', 'events', 'failure_notes', 'extensions'):
+                  'accounts', 'transfers', 'events', 'failure_notes', 'extensions', 'disputes', 'offers'):
         for op in ('UPDATE', 'DELETE'):
             db.execute(f'''CREATE TRIGGER IF NOT EXISTS immutable_{table}_{op} BEFORE {op} ON {table}
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')

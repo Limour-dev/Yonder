@@ -9,7 +9,9 @@ import secrets
 
 PORT = 8787
 MAX_BODY = 65536
-WRITES = {'join', 'invite', 'post', 'take', 'extend', 'submit', 'abandon', 'accept'}
+DISPUTE_ACTIONS = {'dispute', 'propose', 'settle'}
+TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTIONS
+WRITES = {'join', 'invite', 'post'} | TRANSITIONS
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 
 

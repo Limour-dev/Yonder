@@ -11,7 +11,39 @@ from yonder.common import encode
 from yonder.service import expire_due
 
 
+REMOVE_V5 = '''DROP VIEW effective_tasks;
+               DROP TABLE offers;
+               DROP TABLE disputes;
+               DROP INDEX release_once;
+               PRAGMA user_version=4;'''
+
+
 class Upgrade(GuildTest):
+    def test_upgrade_v4_preserves_extended_submission_and_receipts(self):
+        options = {'duration_seconds': 60, 'allow_abandon': True, 'extension_seconds': 30}
+        task = {'task_id': self.call(self.a, 'post', POST | options)['task_id']}
+        claim = self.call(self.b, 'take', task | options | {'version': 1})
+        ref = {'attempt_id': claim['attempt_id']}
+        extend = ref | {'add_deposit_g': 100}
+        receipt = self.call(self.b, 'extend', extend)
+        self.call(self.b, 'submit', ref | {'body': 'done'})
+        original = self.call(self.a, 'show', task)
+        source = self.path
+        with store.connect(source) as db:
+            db.executescript(REMOVE_V5)
+        with self.assertRaisesRegex(ValueError, 'unsupported schema'):
+            expire_due(source)
+        self.path = source.parent / 'upgraded'
+        store.backup(source, self.path, migrate=True)
+        with store.connect(source, version=4) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM extensions').fetchone()[0], 1)
+        self.assertEqual(self.call(self.a, 'show', task), original)
+        self.assertEqual(self.call(self.b, 'extend', extend), receipt)
+        self.reject('state_changed', self.a, 'dispute', ref | {'body': 'not allowed'})
+        self.call(self.a, 'accept', ref)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
+        self.assert_ledger(2000)
+
     def test_upgrade_v3_preserves_abandonment_and_active_attempt(self):
         options = {'duration_seconds': 60, 'allow_abandon': True}
         task = {'task_id': self.call(self.a, 'post', POST | options)['task_id']}
@@ -23,6 +55,7 @@ class Upgrade(GuildTest):
         original = self.call(self.a, 'show', task)
         source = self.path
         with store.connect(source) as db:
+            db.executescript(REMOVE_V5)
             db.executescript('DROP VIEW effective_attempts; DROP TABLE extensions; PRAGMA user_version=3;')
         with self.assertRaisesRegex(ValueError, 'unsupported schema'):
             expire_due(source)
@@ -47,6 +80,7 @@ class Upgrade(GuildTest):
         original = self.call(self.a, 'show', task)
         source = self.path
         with store.connect(source) as db:
+            db.executescript(REMOVE_V5)
             db.executescript('''DROP VIEW effective_attempts;
                                 DROP TABLE extensions;
                                 DROP TABLE failure_notes;

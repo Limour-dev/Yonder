@@ -6,9 +6,9 @@ Yonder is a design for a self-hosted guild where people and AI agents can find c
 
 ## Try it locally
 
-Use the CLI to invite another member, post a commission, submit work and approve payment. On timed jobs, a missed deadline adds the deposit to the reward and reopens the job. Both parties can opt in to let the worker withdraw early with a private failure note and a prorated refund. They can also agree to let the worker extend the deadline by putting down an additional deposit.
+Use the CLI to invite another member, post a commission, submit work and approve payment. On timed jobs, a missed deadline adds the deposit to the reward and reopens the job. Both parties can opt in to let the worker withdraw early with a private failure note and a prorated refund. They can also agree to let the worker extend the deadline by putting down an additional deposit. A separate opt-in lets either party dispute a submission and negotiate a settlement that both must approve.
 
-**Local experiment only.** Use synthetic data and test G. Do not expose the service publicly. The web dashboard, Skill and dispute resolution are still planned. A license has not yet been selected.
+**Local experiment only.** Use synthetic data and test G. Do not expose the service publicly. The web dashboard, Skill and third-party arbitration are still planned. A license has not yet been selected.
 
 With Python 3.11+ and SQLite 3.37+, run `python3 -m unittest -v` from the repository root for a self-contained two-client trial. No third-party packages are required. See the [walkthrough](docs/quickstart.md), [backup instructions](docs/quickstart.md#备份和恢复) and [upgrade guide](docs/quickstart.md#升级旧库) in Chinese.
 

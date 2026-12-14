@@ -105,6 +105,40 @@ class TwoClients(unittest.TestCase):
         self.cli('A', 'accept', attempt, '--key', 'release')
         self.check_funds(500, 1500, 0)
 
+    def test_dispute_and_settle_from_pending_snapshot(self):
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        invitation = self.root / 'b.invite'
+        self.cli('A', 'invite', invitation)
+        self.cli('B', 'join', 'B', invitation)
+        options = ['--duration-seconds', '600', '--allow-dispute']
+        task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
+                        '--deposit', '100', *options, '--key', 'post')['task_id']
+        row = self.cli('B', 'show', task)
+        self.assertEqual(row['terms']['template'], 'm2-dispute-test-v1')
+        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
+        self.cli('B', 'submit', attempt, '--key', 'delivery', body=b'done')
+        body = '缺少出处。'
+        case = self.cli('A', 'dispute', attempt, '--key', 'dispute', body=body.encode())
+        args = ['propose', attempt, '--after-id', case['event_id'], '--publisher-refund', '125',
+                '--key', 'offer']
+        offer = self.cli('A', *args)
+        self.check_funds(500, 900, 600)
+        snapshot = self.root / 'snapshot'
+        self.server_command('backup', self.guild, snapshot)
+        self.stop()
+        self.start(snapshot)
+        row = self.cli('B', 'show', task)
+        self.assertEqual(row['dispute']['body'], body)
+        self.assertEqual(row['offer']['worker_reward_g'], 375)
+        self.assertEqual(self.cli('A', *args), offer)
+        self.cli('A', 'accept', attempt, '--key', 'accept', error='state_changed')
+        confirm = ['settle', attempt, '--offer-id', row['offer']['event_id'],
+                   '--publisher-refund', '125', '--key', 'settle']
+        receipt = self.cli('B', *confirm)
+        self.assertEqual(receipt['state'], 'completed')
+        self.assertEqual(self.cli('B', *confirm), receipt)
+        self.check_funds(625, 1375, 0)
+
     def test_timer_scan_and_restart_guard(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         invitation = self.root / 'b.invite'

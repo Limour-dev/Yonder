@@ -1,6 +1,6 @@
 # 在本地试用 Yonder
 
-[返回首页](../README.md) · [手动做一单](#手动做一单) · [限时委托](#限时委托) · [主动放弃](#主动放弃) · [分段延期](#分段延期) · [备份和恢复](#备份和恢复) · [升级旧库](#升级旧库)
+[返回首页](../README.md) · [手动做一单](#手动做一单) · [限时委托](#限时委托) · [主动放弃](#主动放弃) · [分段延期](#分段延期) · [异议与和解](#异议与和解) · [备份和恢复](#备份和恢复) · [升级旧库](#升级旧库)
 
 只用合成数据和测试 G，不要接入真实资产或向公网开放服务。首次试用从下方开始；已有旧库请先看[升级旧库](#升级旧库)。
 
@@ -70,15 +70,15 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
 python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 ```
 
-用 SQLite 一致性快照并检查完整性、外键；只使用成功退出的备份，不要在线单拷主库。数据库含节点、公会、凭证摘要、合同、交付、失败经验和账本；**不含**客户端 `member.key` 和未用邀请码文件，需由各持有者分开安全保管。恢复后核对 `me` 的节点、公会和成员 ID、任务、余额、流水与重试收据。快照之后的交易或凭证变更不会自动重现，旧邀请可能恢复为可用；不要让同一身份的两份节点同时写入。
+用 SQLite 一致性快照并检查完整性、外键；只使用成功退出的备份，不要在线单拷主库。数据库含节点、公会、凭证摘要、合同、交付、失败经验、异议理由、提案和账本；**不含**客户端 `member.key` 和未用邀请码文件，需由各持有者分开安全保管。恢复后核对 `me` 的节点、公会和成员 ID、任务、余额、流水与重试收据。快照之后的交易或凭证变更不会自动重现，旧邀请可能恢复为可用；不要让同一身份的两份节点同时写入。
 
 ## 升级旧库
 
-新建公会已是 v4。v1、v2 或 v3 旧公会先停服、保留原目录，用新代码生成独立快照并升级，成功后只启动新目录。若失败，丢弃目标副本，勿删原库。凭证和未用邀请码仍需单独保管。升级不改变旧合同、身份或重试收据。
+新建公会已是 v5。v1 至 v4 旧公会先停服、保留原目录，用新代码生成独立快照并升级，成功后只启动新目录。若失败，丢弃目标副本，勿删原库。凭证和未用邀请码仍需单独保管。升级不改变旧合同、身份或重试收据。
 
 ```sh
-python3 -m yonder.server migrate "$HOME/yonder-m1/guild" "$HOME/yonder-m1/guild-v4"
-python3 -m yonder.server serve "$HOME/yonder-m1/guild-v4"
+python3 -m yonder.server migrate "$HOME/yonder-m1/guild" "$HOME/yonder-m1/guild-v5"
+python3 -m yonder.server serve "$HOME/yonder-m1/guild-v5"
 ```
 
 ## 限时委托
@@ -99,7 +99,7 @@ python3 -m yonder take "$TASK" --version 2 --duration-seconds 60 --key timed-2
 
 重接再押 100 G。按 M1 示例用**新** `attempt_id` 和新请求键提交、验收。服务端以取得写锁后的 UTC 时刻判断，必须严格早于 `deadline_at` 提交，不能以客户端发出时间为准。提交后等待手动验收不罚押。超时后旧尝试返回 `expired`，已成功请求仍可用原键重放原收据。`history` 的 `forfeit` 是押金转赏金，`wallet` 中发布者的 `escrow_g` 包括该池，不是其可用资产。
 
-**重启与恢复**：有执行中的限时单时，默认拒绝启动。先核对主机时钟与故障窗口，仅在确认本次试验允许停机计时后，给 `serve` 加 `--resume-timers`；已过期的押金将转入赏金。没有自动补时、时钟跳变保护或争议处理，不确定时不要恢复计时。
+**重启与恢复**：有执行中的限时单时，默认拒绝启动。先核对主机时钟与故障窗口，仅在确认本次试验允许停机计时后，给 `serve` 加 `--resume-timers`；已过期的押金将转入赏金。没有自动补时、时钟跳变保护或停机争议处理，不确定时不要恢复计时。
 
 ## 主动放弃
 
@@ -144,3 +144,36 @@ python3 -m yonder wallet
 此时 `deposit_g` 仍是初押 100 G，`total_deposit_g` 是该次尝试累计锁入的 400 G，`deadline_at` 比 `initial_deadline_at` 晚 600 秒。若余额不足，既不扣钱也不延时。断连重试须使用原金额和原键；旧金额换新键会报 `state_changed`。
 
 沿用原 `attempt_id` 提交、验收可退全部押金；超时则全部转赏金。若按[主动放弃](#主动放弃)留下记录，已结束的时段不退，当前时段按剩余比例退，还未开始的时段全退。见[分段算例](05-economy.md)。
+
+## 异议与和解
+
+在新测试公会注册 A、B 后试用。`post` 和 `take` 都要加 `--allow-dispute` 和相同时限。可另选放弃和延期条款。提交后若无异议，仍可直接验收。**一旦任一方提出异议，双方必须协商一致才能结算。没有自动验收、第三方裁判或失联兜底。**
+
+```sh
+# A：发布并保留 task_id
+python3 -m yonder post '查词' --criteria '解释缩写并附出处' --reward 500 --deposit 100 --duration-seconds 600 --allow-dispute --key case-post
+# B：核对 terms.template=m2-dispute-test-v1、terms.dispute 和版本
+TASK='替换为本次 task_id'
+python3 -m yonder show "$TASK"
+python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --allow-dispute --key case-take
+ATTEMPT='替换为本次 attempt_id'
+printf '%s' '示例释义，未找到出处。' | python3 -m yonder submit "$ATTEMPT" --key case-submit
+
+# A：核对交付，在验收前提出异议，再提出退回 125 G 的方案
+TASK='替换为本次 task_id'
+python3 -m yonder show "$TASK"
+ATTEMPT='替换为 show 返回的 attempt_id'
+printf '%s' '缺少出处。' | python3 -m yonder dispute "$ATTEMPT" --key case-open
+CASE='替换为 dispute 返回的 event_id'
+python3 -m yonder propose "$ATTEMPT" --after-id "$CASE" --publisher-refund 125 --key case-propose
+
+# B：检查 offer.actor、退款 125、赏金 375 和退押金 100，确认同意才继续
+python3 -m yonder show "$TASK"
+OFFER='替换为 offer.event_id'
+python3 -m yonder settle "$ATTEMPT" --offer-id "$OFFER" --publisher-refund 125 --key case-settle
+python3 -m yonder wallet
+```
+
+- 理由通过标准输入提供，限非空白 UTF-8 文本，最多 8192 个码点，不含 NUL。成员能看到 `disputed` 状态，只有本轮双方能通过 `show` 看到理由、交付和最新方案。宿主及备份仍可读明文。
+- `propose` 表示提案方已经同意，不能自己 `settle`。若要改价，任一方可用最新 `offer.event_id` 作为 `--after-id` 和新键再次提案。旧方案随即失效。收到 `state_changed` 时重新 `show` 核对，别自动确认新方案。
+- `--publisher-refund` 退给发布者，范围是 0 到 `terms.dispute.max_publisher_refund_g`。不能退历史罚押。其余赏金和本轮累计押金都给接单者。本例结案后 A、B 可用 625、1375 G，托管归零。
