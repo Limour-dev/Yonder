@@ -62,6 +62,7 @@ def arguments():
     commands.add_parser('wallet', help='show my available and escrowed test G')
     for action, help_text in [('history', 'my transfers'), ('list', 'guild tasks'),
                               ('attempts', 'my work attempts, outcomes and payments'),
+                              ('postings', 'open and in-progress jobs I published'),
                               ('reviews', 'pending submissions and disputes on jobs I published'),
                               ('rare-names', 'rare nickname auctions and deadlines'),
                               ('name-notices', 'my nickname renewal reminder and auction results'),

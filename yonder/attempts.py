@@ -1,4 +1,6 @@
-"""Read-only worker history and outstanding submissions for the publisher."""
+"""Read-only worker history and publisher queues."""
+
+import json
 
 STATES = ('working', 'pending_timeout', 'submitted', 'disputed',
           'accepted', 'settled', 'abandoned', 'timed_out')
@@ -42,6 +44,31 @@ def history(db, actor, before, now, page):
     counts = dict.fromkeys(STATES, 0)
     counts.update(db.execute(MINE + 'SELECT state,count(*) FROM mine GROUP BY state', params))
     result = page(db, MINE + DETAILS, (*params, before, before))
+    return result | {'total': sum(counts.values()), 'counts': counts}
+
+
+# A reopened task keeps its original post sequence but loses the previous worker.
+# A deadline reached before the scanner runs is not yet a new open version.
+ACTIVE = '''WITH active AS (
+    SELECT t.seq,t.id task_id,t.version,t.created_at,t.cancellable can_cancel,
+           t.current_attempt attempt_id,a.worker,a.taken_at,a.deadline_at,
+           CASE WHEN a.deadline_at<=? THEN 'pending_timeout' ELSE t.base_state END state
+    FROM effective_tasks t LEFT JOIN effective_attempts a ON a.id=t.current_attempt
+    WHERE t.publisher=? AND t.base_state IN ('open','working')
+) '''
+
+
+def postings(db, actor, before, now, page):
+    params = (now, actor)
+    counts = {'open': 0, 'working': 0, 'pending_timeout': 0}
+    counts.update(db.execute(ACTIVE + 'SELECT state,count(*) FROM active GROUP BY state', params))
+    sql = '''SELECT p.*,c.title,c.reward_g,c.terms,c.parent_attempt_id
+             FROM active p JOIN contracts c ON c.task_id=p.task_id AND c.version=p.version
+             WHERE (?=0 OR p.seq<?) ORDER BY p.seq DESC LIMIT ?'''
+    result = page(db, ACTIVE + sql, (*params, before, before))
+    for item in result['items']:
+        item['can_cancel'] = bool(item['can_cancel'])
+        item['duration_seconds'] = json.loads(item.pop('terms')).get('duration_seconds')
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 

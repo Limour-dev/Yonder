@@ -40,6 +40,16 @@ python3 -m yonder join '乙'
 python3 -m yonder post '翻译' --criteria '把 Hello, world! 译成中文，保留感叹号' --reward 500 --deposit 100 --key post-1
 ```
 
+## 待接与执行中
+
+在 A 的终端运行 `python3 -m yonder postings`，或在网页点「待接与执行中」。只列本人发布、尚未交付也未撤单的委托，包括自己出资的子单。点「查看当前委托」或运行 `python3 -m yonder show TASK_ID` 核对最新版本和条款。
+
+- `open`：等待接单。`can_cancel` 为 `true` 时可[撤单并取回赏金](#撤单并取回赏金)。重开单仍是 `open`，但不能撤单。
+- `working`：`worker` 是当前接单者的成员 ID，`attempt_id` 是本轮尝试。`deadline_at` 为含延期的执行截止时间，`null` 表示无期限。
+- `pending_timeout`：已到截止点，服务端尚未结算。查询不会触发罚押或重开。稍后刷新，重开后看新版本和赏金，不再显示上一轮接单者。
+
+按首次发单顺序从新到旧，每页最多 20 条。用 `postings --before` 加上页的 `next_before` 整数续查，`null` 表示结束。`counts` 和 `total` 统计查询时的整份清单。翻页期间可能有变化，刷新首页可查看新单。交付后转到[待验收与异议](#待验收与异议)。
+
 ## B 接单并交付
 
 以下是本机明文交付。异机试验见[应用层加密](rpc.md)，需对节点隐藏交付时见[私密正文端到端加密](encryption.md)。把示例中的 ID 换成实际返回值，再执行下一条命令。

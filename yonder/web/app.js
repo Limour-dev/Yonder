@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const states = {open: '待接单', working: '进行中', submitted: '待验收', disputed: '异议中', completed: '已结算', cancelled: '已撤单'};
-const attemptStates = {working: states.working, pending_timeout: '已到期，待结算', submitted: states.submitted,
+const workStates = {open: states.open, working: states.working, pending_timeout: '已到期，待结算', submitted: states.submitted,
   disputed: states.disputed, accepted: '手动验收', settled: '双方和解', abandoned: '主动放弃', timed_out: '已超时'};
 const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', pay: '支付赏金',
   return: '退还资金', forfeit: '押金转赏金', name_bid: '竞拍托管', name_refund: '竞拍退款', name_rent: '昵称租金'};
@@ -189,6 +189,7 @@ function view(id) {
   for (const section of ['editor', 'listing', 'detail']) $(section).hidden = section !== id;
   $('board').classList.toggle('active', id === 'detail' || (id === 'listing' && listing === 'list'));
   $('ledger').classList.toggle('active', id === 'listing' && listing === 'history');
+  $('postings').classList.toggle('active', id === 'listing' && listing === 'postings');
   $('reviews').classList.toggle('active', id === 'listing' && listing === 'reviews');
   $('attempts').classList.toggle('active', id === 'listing' && listing === 'attempts');
   $('invites').classList.toggle('active', id === 'listing' && listing === 'invites');
@@ -236,16 +237,44 @@ function card(item) {
   return node;
 }
 
-function review(row) {
+function workEntry(row) {
   const node = text('article', '', 'panel entry');
   const title = text('strong', row.title);
   title.dir = 'auto';
+  node.append(title);
+  return node;
+}
+
+function currentTaskButton(row) {
+  const open = text('button', '查看当前委托', 'quiet');
+  open.onclick = () => run(() => show(row.task_id));
+  return open;
+}
+
+function posting(row) {
+  const node = workEntry(row);
+  const limit = row.duration_seconds ? `限时 ${row.duration_seconds} 秒` : '无期限';
+  node.append(text('span', `${workStates[row.state]} · v${row.version} · 赏金 ${money(row.reward_g)}`),
+    text('small', `委托 ${row.task_id} · ${new Date(row.created_at).toLocaleString()} 发布`));
+  if (row.worker) {
+    node.append(text('small', `接单者 ${row.worker} · 尝试 ${row.attempt_id}`),
+      text('small', row.deadline_at ? `执行截止 ${row.deadline_at}` : limit));
+  } else {
+    const cancel = row.can_cancel ? (row.duration_seconds ? '可用 CLI 撤单' : '可在详情撤单') : '重开后不可撤单';
+    node.append(text('small', `${limit} · ${cancel}`));
+  }
+  node.append(currentTaskButton(row));
+  return node;
+}
+
+function review(row) {
+  const node = workEntry(row);
   let status = states[row.state];
   if (row.state === 'disputed') {
     status += !row.latest_offer_actor ? ' · 暂无和解方案' :
       row.latest_offer_actor === member ? ' · 已提案，等待对方确认' : ' · 对方已提案，请核对';
   }
-  node.append(title, text('span', `${status} · ${new Date(row.submitted_at).toLocaleString()} 提交`),
+  node.append(text('span', `${status} · ${new Date(row.submitted_at).toLocaleString()} 提交`),
     text('small', `赏金 ${money(row.reward_g)} · 累计押金 ${money(row.total_deposit_g)}`),
     text('small', `接单者 ${row.worker} · v${row.version} · 尝试 ${row.attempt_id}`));
   if (row.timed) node.append(text('small', '限时委托，执行已停表。请用 CLI 核对完整条款并操作。'));
@@ -256,11 +285,9 @@ function review(row) {
 }
 
 function attempt(row) {
-  const node = text('article', '', 'panel entry');
-  const title = text('strong', row.title);
-  title.dir = 'auto';
+  const node = workEntry(row);
   const when = time => new Date(time).toLocaleString();
-  node.append(title, text('span', `${attemptStates[row.state]} · v${row.version} · 接单 ${when(row.taken_at)}`),
+  node.append(text('span', `${workStates[row.state]} · v${row.version} · 接单 ${when(row.taken_at)}`),
     text('small', `约定赏金 ${money(row.reward_g)} · 累计押金 ${money(row.total_deposit_g)}`));
   if (row.closed_at) {
     node.append(text('strong', `实收赏金 ${money(row.worker_reward_g)} · 退押 ${money(row.deposit_returned_g)} · 罚押 ${money(row.forfeit_g)}`));
@@ -271,9 +298,7 @@ function attempt(row) {
   details.append(text('summary', '核对时间与编号'), text('div', `委托 ${row.task_id} · 尝试 ${row.attempt_id}`));
   if (row.submitted_at) details.append(text('div', `提交 ${when(row.submitted_at)}`));
   if (row.closed_at) details.append(text('div', `结案 ${when(row.closed_at)} · 事件 ${row.closing_event_id}`));
-  const open = text('button', '查看当前委托', 'quiet');
-  open.onclick = () => run(() => show(row.task_id));
-  node.append(details, open);
+  node.append(details, currentTaskButton(row));
   return node;
 }
 
@@ -396,6 +421,7 @@ function auction({name, expires_at, amount_g, auction_id, closes_at, pending_awa
 const listings = {
   list: ['全部委托', card, '还没有委托。发布第一份需求吧。'],
   history: ['我的流水', transfer, '暂无流水。'],
+  postings: ['我发布的委托 · 待接与执行中', posting, '暂无待接或执行中的委托。已提交的委托请看「待验收与异议」。'],
   reviews: ['我发布的委托 · 待验收与异议', review, '暂无待验收或有异议的交付。'],
   attempts: ['我的履约记录', attempt, '还没有接过委托。'],
   invites: ['邀请记录', invitation, '暂无邀请。点击「生成邀请码」发出第一份邀请。'],
@@ -410,11 +436,12 @@ async function list(action, before = 0, identity) {
   const [heading, render, empty] = listings[action];
   $('heading').textContent = heading;
   const summary = $('listSummary');
-  summary.hidden = !page.total || !['attempts', 'reviews'].includes(action);
+  summary.hidden = !page.total || !page.counts;
   if (!summary.hidden) {
-    const counts = Object.keys(attemptStates).filter(key => page.counts[key])
-      .map(key => `${attemptStates[key]} ${page.counts[key]}`);
-    const total = action === 'reviews' ? `未结案 ${page.total} 单` : `接单共 ${page.total} 次`;
+    const counts = Object.keys(workStates).filter(key => page.counts[key])
+      .map(key => `${workStates[key]} ${page.counts[key]}`);
+    const total = action === 'attempts' ? `接单共 ${page.total} 次` :
+      action === 'reviews' ? `未结案 ${page.total} 单` : `未交付 ${page.total} 单`;
     summary.textContent = `${total} · ${counts.join(' · ')}`;
   }
   if (!before) $('items').replaceChildren();
@@ -426,6 +453,7 @@ async function list(action, before = 0, identity) {
 }
 $('board').onclick = () => run(() => list('list'));
 $('ledger').onclick = () => run(() => list('history'));
+$('postings').onclick = () => run(() => list('postings'));
 $('reviews').onclick = () => run(() => list('reviews'));
 $('attempts').onclick = () => run(() => list('attempts'));
 $('invites').onclick = () => run(() => list('invites'));

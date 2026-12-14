@@ -119,6 +119,72 @@ class Attempts(ContractCase):
         self.assertIsNone(older['next_before'])
 
 
+class Postings(ContractCase):
+    def postings(self, actor, before=0):
+        return self.call(actor, 'postings', {'before': before})
+
+    def test_effective_deadline_and_current_worker_until_submission(self):
+        other = self.call(self.c, 'join', self.invitation())['member_id']
+        self.start_contract(OPTIONS | {'allow_dispute': True})
+        self.call(self.b, 'extend', self.ref | {'add_deposit_g': 100})
+        self.now = at(60)
+        page = self.postings(self.a)
+        self.assertEqual(page['counts'], {'open': 0, 'working': 1, 'pending_timeout': 0})
+        row, = page['items']
+        self.assertEqual((row['worker'], row['attempt_id']),
+                         (self.call(self.b, 'me')['member_id'], self.ref['attempt_id']))
+        self.assertEqual((row['duration_seconds'], row['deadline_at']), (60, at(90)))
+        self.assertIs(row['can_cancel'], False)
+        self.assertEqual(self.postings(self.b)['total'], 0)
+        self.assertEqual(self.postings(self.c)['items'], [])
+        self.reject('invalid_fields', self.b, 'postings', {'before': 0, 'publisher': self.show()['publisher']})
+        self.reject('invalid_integer', self.a, 'postings', {'before': -1})
+
+        self.now = at(90)
+        due = self.postings(self.a)
+        self.assertEqual(due['counts']['pending_timeout'], 1)
+        self.assertEqual(due['items'], [row | {'state': 'pending_timeout'}])
+        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 200)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        reopened, = self.postings(self.a)['items']
+        self.assertEqual(reopened, row | {'version': 2, 'state': 'open', 'reward_g': 700,
+                                         'worker': None, 'attempt_id': None, 'taken_at': None, 'deadline_at': None})
+        claim = self.call(self.c, 'take', self.take | {'version': 2})
+        ref = {'attempt_id': claim['attempt_id']}
+        active, = self.postings(self.a)['items']
+        self.assertEqual((active['worker'], active['attempt_id'], active['deadline_at']),
+                         (other, ref['attempt_id'], at(150)))
+        self.call(self.c, 'submit', ref | {'body': 'private'})
+        self.assertEqual(self.postings(self.a)['items'], [])
+        self.call(self.a, 'dispute', ref | {'body': 'objection'})
+        self.assertEqual(self.postings(self.a)['total'], 0)
+        self.assertEqual(self.call(self.a, 'me')['review_counts']['disputed'], 1)
+        self.assert_ledger(3000)
+
+    def test_post_order_survives_priority_change_cancel_and_new_posts(self):
+        worker = self.call(self.b, 'me')['member_id']
+        terms = POST | {'reward_g': 1, 'target_member_id': worker, 'priority_seconds': 30}
+        ids = [self.call(self.a, 'post', terms, str(n))['task_id'] for n in range(PAGE_SIZE + 1)]
+        self.call(self.b, 'post', POST)
+        first = self.postings(self.a)
+        self.assertEqual(first['counts']['open'], len(ids))
+        self.assertEqual([r['task_id'] for r in first['items']], ids[:0:-1])
+        self.assertNotIn(worker, str(first))
+        self.call(self.b, 'decline-priority', {'task_id': ids[0], 'version': 1})
+        self.call(self.a, 'cancel', {'task_id': ids[1], 'version': 1})
+        new = self.call(self.a, 'post', terms, 'new')
+        last = self.postings(self.a, first['next_before'])
+        self.assertIsNone(last['next_before'])
+        self.assertEqual(last['total'], len(ids))
+        row, = last['items']
+        self.assertEqual((row['task_id'], row['version'], row['duration_seconds']), (ids[0], 2, None))
+        self.assertIs(row['can_cancel'], True)
+        refreshed = self.postings(self.a)
+        self.assertEqual(refreshed['items'][0]['task_id'], new['task_id'])
+        self.assertNotIn(ids[1], str(refreshed))
+        self.assert_ledger(2000)
+
+
 class Reviews(ContractCase):
     def reviews(self, actor, before=0):
         return self.call(actor, 'reviews', {'before': before})

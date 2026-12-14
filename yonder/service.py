@@ -18,7 +18,7 @@ FIELDS = {
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
     'rotate': {'credential_id': 32, 'replacement_hash': 64},
     'me': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
-    'attempts': {'before': int}, 'reviews': {'before': int},
+    'attempts': {'before': int}, 'postings': {'before': int}, 'reviews': {'before': int},
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
     'show': {'task_id': 32}, 'take': {'task_id': 32, 'version': int},
     'decline-priority': {'task_id': 32, 'version': int},
@@ -384,6 +384,8 @@ def query(db, actor, action, data, now):
         return wallet(db, actor)
     if action == 'attempts':
         return attempts.history(db, actor, data['before'], now, page)
+    if action == 'postings':
+        return attempts.postings(db, actor, data['before'], now, page)
     if action == 'reviews':
         return attempts.reviews(db, actor, data['before'], page)
     if action == 'history':

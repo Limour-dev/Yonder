@@ -162,6 +162,10 @@ class TwoClients(ClientCase):
         args = ['post', 'child', '--criteria', 'text', '--reward', '200', '--deposit', '50',
                 *link, '--key', 'child']
         post = self.cli('B', *args)
+        children = self.cli('B', 'postings', '--before', '0')
+        child, = children['items']
+        self.assertEqual((child['task_id'], child['parent_attempt_id']), (post['task_id'], attempt))
+        self.assertTrue(child['can_cancel'])
         abandon = ['abandon', attempt, '--key', 'stop']
         note = '已查阅资料，仍缺原文。\n'.encode()
         receipt = self.cli('B', *abandon, body=note)
@@ -172,6 +176,10 @@ class TwoClients(ClientCase):
         self.assertEqual(record['counts']['abandoned'], 1)
         self.assertEqual(record['items'][0]['deposit_returned_g'], receipt['refund_g'])
         self.assertNotIn(note.decode().strip(), str(record))
+        self.assertEqual(self.cli('B', 'postings'), children)
+        parent, = self.cli('A', 'postings')['items']
+        self.assertEqual((parent['task_id'], parent['state'], parent['version']), (task, 'open', 2))
+        self.assertFalse(parent['can_cancel'])
         self.assertEqual(self.cli('A', 'failures', task)['items'][0]['body'], note.decode())
         self.check_funds(500, 700 + receipt['refund_g'], receipt['reward_g'] + 200)
         self.assertEqual(self.cli('B', *args), post)
@@ -181,6 +189,7 @@ class TwoClients(ClientCase):
         self.cli('B', 'accept', claim, '--key', 'pay')
         row = self.cli('A', 'show', post['task_id'])
         self.assertEqual((row['parent_task_id'], row['parent_attempt_id']), (task, attempt))
+        self.assertEqual(self.cli('B', 'postings')['total'], 0)
         self.assertNotIn('submission', row)
         self.assertEqual(self.cli('C', 'wallet')['available_g'], 1200)
         self.assertEqual(self.cli('B', 'attempts'), record)

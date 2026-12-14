@@ -165,8 +165,12 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   assert.equal(tasks.length, 1);
   const task = cli(['show', tasks[0].task_id]);
   const a = cli(['take', task.task_id, '--version', String(task.version), '--key', 'first']);
+  await click('#postings');
+  await check(`q('listSummary').textContent.includes('进行中 1') && q('items').textContent.includes('${b.member_id}')`);
+  await check(`q('items').textContent.includes('${a.attempt_id}') && q('items').textContent.includes('无期限')`);
   cli(['submit', a.attempt_id, '--key', 'deliver'], '<img src=x>你好');
-  await click('#board');
+  await click('#refresh');
+  await check(`q('listSummary').hidden && q('items').textContent.includes('暂无待接')`);
   await check(`q('reviews').textContent.includes('（1）')`);
   await click('#reviews');
   await check(`q('listSummary').textContent.includes('待验收 1') && q('items').textContent.includes('${a.attempt_id}')`);
@@ -188,6 +192,9 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
     f.reward_g.value = 200; f.deposit_g.value = 50;`);
   await click('#post button');
   await check(`!q('cancel').hidden && q('escrow').textContent === '200 G'`);
+  await click('#postings');
+  await check(`q('listSummary').textContent.includes('待接单 1') && q('items').textContent.includes('可在详情撤单')`);
+  await click('#items button');
   await click('#cancel');
   await check(`q('state').innerText === '已撤单' && q('cancel').hidden && q('amounts').textContent.includes('已退还赏金 200 G')`);
   await check(`q('available').textContent === '500 G' && q('escrow').textContent === '0 G'`);
@@ -266,7 +273,13 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   // Use the downloaded test identity for A's CLI-only timed contract.
   const terms = ['--duration-seconds', '600', '--allow-dispute'];
   const disputed = cli([...post, ...terms, '--key', 'case'], '', 'Downloads');
+  await click('#postings');
+  await check(`q('items').textContent.includes('可用 CLI 撤单')`);
+  await click('#items button');
+  await check(`q('cancel').hidden`);
   const work = cli(['take', disputed.task_id, '--version', '1', ...terms, '--key', 'case']).attempt_id;
+  await click('#postings');
+  await check(`q('items').textContent.includes('执行截止 ${cli(['show', disputed.task_id]).deadline_at}')`);
   cli(['submit', work, '--key', 'case'], 'private delivery');
   const objection = cli(['dispute', work, '--key', 'case'], 'private objection');
   cli(['propose', work, '--after-id', objection.event_id, '--publisher-refund', '25', '--key', 'case']);
