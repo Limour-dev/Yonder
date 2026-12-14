@@ -152,6 +152,10 @@ class TwoClients(ClientCase):
         self.assertEqual(receipt['refund_g'] + receipt['forfeit_g'], 100)
         self.restore_snapshot('abandoned')
         self.assertEqual(self.cli('B', *abandon, body=note), receipt)
+        record = self.cli('B', 'attempts', '--before', '0')
+        self.assertEqual(record['counts']['abandoned'], 1)
+        self.assertEqual(record['items'][0]['deposit_returned_g'], receipt['refund_g'])
+        self.assertNotIn(note.decode().strip(), str(record))
         self.assertEqual(self.cli('A', 'failures', task)['items'][0]['body'], note.decode())
         self.check_funds(500, 700 + receipt['refund_g'], receipt['reward_g'] + 200)
         self.assertEqual(self.cli('B', *args), post)
@@ -163,6 +167,9 @@ class TwoClients(ClientCase):
         self.assertEqual((row['parent_task_id'], row['parent_attempt_id']), (task, attempt))
         self.assertNotIn('submission', row)
         self.assertEqual(self.cli('C', 'wallet')['available_g'], 1200)
+        self.assertEqual(self.cli('B', 'attempts'), record)
+        child = self.cli('C', 'attempts')['items'][0]
+        self.assertEqual((child['attempt_id'], child['state'], child['worker_reward_g']), (claim, 'accepted', 200))
 
     def test_extend_then_dispute_and_settle_across_snapshots(self):
         self.join_members('B')
@@ -200,6 +207,8 @@ class TwoClients(ClientCase):
         receipt = self.cli('B', *confirm)
         self.assertEqual(receipt['state'], 'completed')
         self.assertEqual(self.cli('B', *confirm), receipt)
+        row = self.cli('B', 'attempts')['items'][0]
+        self.assertEqual((row['state'], row['worker_reward_g'], row['deposit_returned_g']), ('settled', 375, 200))
         self.check_funds(625, 1375, 0)
 
     def test_timer_scan_and_restart_guard(self):

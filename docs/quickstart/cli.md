@@ -69,6 +69,15 @@ python3 -m yonder history
 
 接单和提交后 A、B 可用分别为 500、900 G，双方 `escrow_g` 合计 600；验收后分别为 500、1500 G，托管归零。两边可用 `wallet`、`history` 独立检查。`list` 和 `history` 用 `--before` 传上页 `next_before` 续查，`null` 表示结束。
 
+## 核对本人履约记录
+
+在 B 的终端运行 `python3 -m yonder attempts`，或登录网页点「履约记录」。第一次接单并通过验收后，应看到 `total` 为 1，`counts.accepted` 为 1，实收赏金 500 G、退押 100 G。A 只发布没接单，履约记录为空。
+
+- `total` 和 `counts` 统计本人历次接单，不限于本页。`items` 按接单顺序从新到旧排列，每页最多 20 次。将上页 `next_before` 的值传给 `--before` 续查，例如 `python3 -m yonder attempts --before 42`；`next_before` 为 `null` 时结束。翻页时状态可能已变，核账前刷新。
+- 执行中 `working`，提交后待验收 `submitted`，异议中 `disputed`。到期未提交、系统尚未结算时显示 `pending_timeout`，不能再提交；查询不触发罚押。
+- 已结案分为手动验收 `accepted`、双方和解 `settled`、主动放弃 `abandoned` 和超时 `timed_out`。`reward_g` 是接单时的赏金，`worker_reward_g` 才是已收到的赏金。`total_deposit_g` 含延期追加，结案后等于退押 `deposit_returned_g` 加罚押 `forfeit_g`。用 `closing_event_id` 对照 `history` 的 `event_id`。
+- 一次接单对应一个 `attempt_id`。重接另算，延期和放弃优先权不增加次数。网页「查看当前委托」与 `show` 打开的是任务最新版本，可能已换人，操作前核对版本和尝试 ID。履约记录不含交付、异议或失败经验正文。
+
 ## 断线重试与凭证保管
 
 - **重试**：成功的写操作按身份、动作和 `--key` 去重。超时或断连重发原命令和原输入，返回原收据，不代表最新状态。换内容复用键报 `idempotency_conflict`；换键再次验收报 `state_changed`。新发单必须用新键，别在结果未知时换键。`join` 保留原身份目录、原昵称和原邀请码重试；`invite` 用原文件重试；新邀请换新文件。

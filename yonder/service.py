@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import json
 import re
 
-from . import names
+from . import attempts, names
 from .common import DISPUTE_ACTIONS, NAME_WRITES, REQUEST_KEY, TRANSITIONS, WRITES, digest, encode, valid_secret
 from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
@@ -18,6 +18,7 @@ FIELDS = {
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
     'rotate': {'credential_id': 32, 'replacement_hash': 64},
     'me': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
+    'attempts': {'before': int},
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
     'show': {'task_id': 32}, 'take': {'task_id': 32, 'version': int},
     'decline-priority': {'task_id': 32, 'version': int},
@@ -377,6 +378,8 @@ def query(db, actor, action, data, now):
                     (actor, data['before'], data['before']))
     if action == 'wallet':
         return wallet(db, actor)
+    if action == 'attempts':
+        return attempts.history(db, actor, data['before'], now, page)
     if action == 'history':
         return page(db, '''SELECT t.*,e.created_at FROM transfers t JOIN events e ON e.id=t.event_id
                            WHERE (t.source IN (SELECT id FROM accounts WHERE owner=?)

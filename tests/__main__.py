@@ -17,9 +17,14 @@ CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'tests/compose_smoke
 CRYPTO = {'tests.test_crypto', 'tests.test_https'}
 CLIENTS = CRYPTO | {'tests.test_cli', 'tests.test_names.NameCLI', 'tests.test_rotate.RotateCLI'}
 CONTRACTS = {'tests.test_' + name for name in
-             ('timed', 'abandon', 'extend', 'dispute', 'subcontract', 'eligibility')}
+             ('timed', 'abandon', 'extend', 'dispute', 'subcontract', 'eligibility', 'attempts')}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
+    'yonder/attempts.py': {
+        'tests.test_attempts',
+        'tests.test_cli.TwoClients.test_subcontract_after_snapshot_and_parent_abandonment',
+        'tests.test_cli.TwoClients.test_extend_then_dispute_and_settle_across_snapshots',
+    },
     'yonder/names.py': {'tests.test_names', 'tests.test_service'},
     'yonder/rpc.py': CRYPTO,
     'yonder/sealed.py': CRYPTO,

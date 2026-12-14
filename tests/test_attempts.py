@@ -1,0 +1,119 @@
+from tests.contracts import ContractCase, OPTIONS, at
+from tests.guild import POST, token
+from yonder.common import digest
+from yonder.service import PAGE_SIZE
+
+
+class Attempts(ContractCase):
+    def records(self, actor, before=0):
+        return self.call(actor, 'attempts', {'before': before})
+
+    def test_reopening_keeps_each_round_and_its_own_payment(self):
+        self.start_contract(OPTIONS)
+        self.assertEqual(self.call(self.b, 'take', self.take), self.claim)
+        self.call(self.b, 'extend', self.ref | {'add_deposit_g': 100})
+        self.now = at(60)
+        page = self.records(self.b)
+        self.assertEqual((page['total'], page['counts']['working']), (1, 1))
+        self.assertEqual(page['items'][0]['deadline_at'], at(90))
+        self.now = at(90)
+        pending = self.records(self.b)
+        self.assertEqual(pending['counts']['pending_timeout'], 1)
+        self.assertIsNone(pending['items'][0]['closed_at'])
+        self.assertEqual(pending['items'][0]['forfeit_g'], 0)
+        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 200)
+        self.now = at(95)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        second = self.call(self.b, 'take', self.take | {'version': 2}, 'again')
+        self.now = at(110)
+        note = {'attempt_id': second['attempt_id'], 'body': 'private note'}
+        abandoned = self.call(self.b, 'abandon', note)
+        third = self.call(self.b, 'take', self.take | {'version': 3}, 'last')
+        ref = {'attempt_id': third['attempt_id']}
+        self.call(self.b, 'submit', ref | {'body': 'private delivery'})
+        self.now = at(300)
+        self.assertEqual(self.records(self.b)['counts']['submitted'], 1)
+        paid = self.call(self.a, 'accept', ref)
+        self.assertEqual(self.call(self.a, 'accept', ref), paid)
+        result = self.records(self.b)
+        self.assertNotIn('private', str(result))
+        self.assertEqual(result['total'], 3)
+        self.assertEqual({k: v for k, v in result['counts'].items() if v},
+                         {'timed_out': 1, 'abandoned': 1, 'accepted': 1})
+        items = result['items']
+        self.assertEqual([i['attempt_id'] for i in items],
+                         [third['attempt_id'], second['attempt_id'], self.ref['attempt_id']])
+        self.assertEqual([(i['version'], i['state'], i['reward_g'], i['total_deposit_g'],
+                           i['worker_reward_g'], i['deposit_returned_g'], i['forfeit_g']) for i in items],
+                         [(3, 'accepted', 725, 100, 725, 100, 0),
+                          (2, 'abandoned', 700, 100, 0, 75, 25),
+                          (1, 'timed_out', 500, 200, 0, 0, 200)])
+        self.assertEqual(items[0]['closing_event_id'], paid['event_id'])
+        self.assertEqual(items[1]['closing_event_id'], abandoned['event_id'])
+        self.assertEqual(items[2]['closed_at'], at(95))
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
+        self.assert_ledger(2000)
+
+    def test_dispute_is_not_payment_and_full_refund_is_not_acceptance(self):
+        self.start_contract(OPTIONS | {'allow_dispute': True})
+        self.call(self.b, 'submit', self.ref | {'body': 'private delivery'})
+        case = self.call(self.a, 'dispute', self.ref | {'body': 'private reason'})
+        self.now = at(100)
+        offer = self.call(self.b, 'propose', self.ref | {'after_id': case['event_id'], 'publisher_refund_g': 500})
+        pending = self.records(self.b)
+        self.assertEqual(pending['counts']['disputed'], 1)
+        self.assertIsNone(pending['items'][0]['closing_event_id'])
+        self.assertNotIn('private', str(pending))
+        self.assertNotIn(offer['event_id'], str(pending))
+        args = self.ref | {'offer_id': offer['event_id'], 'publisher_refund_g': 500}
+        self.reject('forbidden', self.b, 'settle', args)
+        self.assertEqual(self.records(self.b), pending)
+        receipt = self.call(self.a, 'settle', args)
+        self.assertEqual(self.call(self.a, 'settle', args), receipt)
+        closed = self.records(self.b)
+        self.assertNotIn('private', str(closed))
+        self.assertEqual((closed['total'], closed['counts']['settled']), (1, 1))
+        row = closed['items'][0]
+        self.assertEqual((row['worker_reward_g'], row['deposit_returned_g'], row['forfeit_g']), (0, 100, 0))
+        self.assertEqual(row['closing_event_id'], receipt['event_id'])
+        self.assert_ledger(2000)
+
+    def test_no_history_for_priority_or_other_members_and_rotation_keeps_attempts(self):
+        self.call(self.c, 'join', self.invitation())
+        member = self.call(self.b, 'me')
+        post = POST | OPTIONS | {'target_member_id': member['member_id'], 'priority_seconds': 30}
+        task = {'task_id': self.call(self.a, 'post', post)['task_id']}
+        self.call(self.b, 'decline-priority', task | {'version': 1})
+        self.assertEqual(self.records(self.b)['total'], 0)
+        claim = self.call(self.b, 'take', task | OPTIONS | {'version': 2})
+        self.now = at(60)
+        self.call(None, 'scan')
+        self.call(self.c, 'take', task | OPTIONS | {'version': 3})
+        record = self.records(self.b)
+        self.assertEqual((record['total'], record['items'][0]['version']), (1, 2))
+        self.assertEqual(self.records(self.a)['items'], [])
+        other = self.records(self.c)
+        self.assertEqual((other['total'], other['counts']['working']), (1, 1))
+        self.assertNotIn(claim['attempt_id'], str(other))
+        self.reject('invalid_fields', self.a, 'attempts', {'before': 0, 'member_id': member['member_id']})
+        self.reject('invalid_integer', self.b, 'attempts', {'before': -1})
+        replacement = token()
+        self.call(self.b, 'rotate', {'credential_id': member['credential_id'], 'replacement_hash': digest(replacement)})
+        self.reject('unauthorized', self.b, 'attempts', {'before': 0})
+        self.assertEqual(self.records(replacement), record)
+
+    def test_cursor_uses_take_order_not_wall_time_or_later_activity(self):
+        def take(n):
+            task = self.call(self.a, 'post', POST | {'reward_g': 1, 'deposit_g': 1}, str(n))
+            return self.call(self.b, 'take', {'task_id': task['task_id'], 'version': 1}, str(n))['attempt_id']
+
+        ids = [take(i) for i in range(PAGE_SIZE + 1)]
+        page = self.records(self.b)
+        self.assertEqual(page['counts']['working'], len(ids))
+        self.assertEqual([i['attempt_id'] for i in page['items']], ids[:0:-1])
+        self.call(self.b, 'submit', {'attempt_id': ids[0], 'body': 'done'})
+        take(len(ids))
+        older = self.records(self.b, page['next_before'])
+        self.assertEqual(older['total'], len(ids) + 1)
+        self.assertEqual([(i['attempt_id'], i['state']) for i in older['items']], [(ids[0], 'submitted')])
+        self.assertIsNone(older['next_before'])

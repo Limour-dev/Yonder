@@ -171,6 +171,8 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await click('#accept');
   await check(`q('available').textContent === '500 G' && q('escrow').textContent === '0 G' && q('state').innerText === '已结算'`);
   assert.equal(cli(['wallet']).available_g, 1500);
+  await click('#attempts');
+  await check(`q('items').textContent.includes('还没有接过委托') && q('attemptSummary').hidden`);
   await click('#ledger');
   await check(`document.querySelectorAll('.entry').length === 3`);
 
@@ -197,7 +199,13 @@ test('Web ↔ CLI: both roles, lost response, private text, timed read-only', {t
   await evaluate(`q('submit').elements.body.value = 'test'`);
   await click('#submit button');
   await check(`q('state').innerText === '待验收'`);
+  await click('#attempts');
+  await check(`q('attemptSummary').textContent.includes('待验收 1') && !q('items').textContent.includes('实收赏金')`);
   cli(['accept', cli(['show', other.task_id]).attempt_id, '--key', 'bpay']);
+  await click('#refresh');
+  await check(`q('attemptSummary').textContent.includes('手动验收 1') && q('items').textContent.includes('实收赏金 200 G · 退押 50 G')`);
+  await click('#items button');
+  await check(`q('state').innerText === '已结算' && q('taskId').textContent.includes('${other.task_id}')`);
   await click('#invite');
   const c = cli(['join', 'Test C'], (await evaluate(`q('issuedCode').value`)).value, 'C');
   await click('#issued button:last-child');
