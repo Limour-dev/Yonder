@@ -89,6 +89,10 @@ class InstalledSkill(ClientCase):
         self.assertIn(b'lobby', run('--help'))
         joined = json.loads(run('lobby', '--join', 'Agent', '--invite-file', 'guild/root.invite'))
         self.assertEqual(joined['wallet']['available_g'], 1000)
+        self.assertRegex(joined['member_id'], r'^@[a-z2-7]{8}$')
+        full = json.loads(run('--full', 'lobby'))
+        self.assertEqual(full, self.cli('member', 'lobby'))
+        self.assertEqual(json.loads(run('resolve', joined['member_id']))['ids'], [full['member_id']])
         run('lobby', '--join', '--invite-file', 'no-such-file')
         env['YONDER_KEY'] = 'member/member.key'
         lobby = json.loads(run('lobby'))
@@ -98,3 +102,69 @@ class InstalledSkill(ClientCase):
         receipt = run(*message, body=b'hello')
         self.assertEqual(run(*message, body=b'hello'), receipt)
         self.assertFalse(list(skill.rglob('*.key')))
+        self.assertNotIn('public', json.loads(run('lobby'))['chat'])
+        self.assertEqual(json.loads(run('lobby', '--chat-limit', '1'))['chat']['public'][0]['preview'], 'hello')
+        self.assertFalse(list(skill.rglob('*.sqlite3')))
+
+    def test_brief_round_trip_and_pagination(self):
+        publisher = self.cli('A', 'join', 'Publisher', self.guild / 'root.invite')['member_id']
+        self.cli('A', 'invite', self.root / 'invite')
+        self.cli('B', 'join', 'Worker', self.root / 'invite')
+        for i in range(9):
+            task = self.cli('A', 'post', str(i), '--criteria', 'check', '--reward', '10', '--deposit', '3',
+                            '--key', str(i))
+        full = self.cli('B', 'lobby')
+        self.assertFalse((self.root / 'B/references.sqlite3').exists())
+        lobby = self.cli('B', '--brief', 'lobby')
+        self.assertLess(len(json.dumps(lobby)), len(json.dumps(full)) // 3)
+        first = lobby['tasks']
+        self.assertEqual(len(first['items']), 3)
+        second = self.cli('B', '--brief', 'list', '--before', str(first['next_before']))
+        third = self.cli('B', '--brief', 'list', '--before', str(second['next_before']))
+        self.assertEqual([i['title'] for p in (first, second, third) for i in p['items']],
+                         [str(i) for i in reversed(range(9))])
+        code = first['items'][0]['task_id']
+        self.assertEqual(self.cli('B', 'resolve', code, first['items'][0]['publisher'])['ids'],
+                         [task['task_id'], publisher])
+        self.assertEqual(self.cli('B', '--full', 'show', code), self.cli('B', 'show', task['task_id']))
+        self.assertEqual(self.cli('B', '--brief', 'show', code)['task_id'], code)
+        args = ('--version', '1', '--key', 'take-once')
+        taken = self.cli('B', '--brief', 'take', code, *args)
+        retry = self.cli('B', 'take', task['task_id'], *args)
+        self.assertEqual(self.cli('B', 'resolve', taken['event_id'])['ids'], [retry['event_id']])
+        first_work = self.cli('B', '--brief', 'lobby')['work']['first']
+        self.assertEqual(first_work['attempt_id'], taken['attempt_id'])
+        self.assertEqual(first_work['deadline_at'], retry['deadline_at'])
+        self.cli('B', '--brief', 'submit', taken['attempt_id'], '--key', 'deliver', body=b'private delivery')
+        preview = self.cli('B', '--brief', 'show', code)
+        self.assertTrue(preview['submission']['body_omitted'])
+        self.assertEqual(self.cli('B', '--full', 'show', code)['submission']['body'], 'private delivery')
+        self.assertEqual(self.cli('B', '--brief', 'lobby')['claim_windows']['worker']['upcoming']['task_id'], code)
+
+    def test_cache_scope_text_and_failure(self):
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        self.cli('A', 'invite', self.root / 'invite')
+        self.cli('B', 'join', 'B', self.root / 'invite')
+        text = b'abcdef01' * 4
+        sent = self.cli('A', '--brief', 'chat', '--key', 'post', body=text)
+        message = self.cli('B', '--brief', 'messages')['items'][0]
+        self.assertEqual(message['body'], text.decode())
+        self.assertNotEqual(sent['message_id'], message['message_id'])
+        cache = self.root / 'B/references.sqlite3'
+        self.assertNotIn(text, cache.read_bytes())
+        if os.name == 'posix':
+            self.assertEqual(cache.stat().st_mode & 0o077, 0)
+        sender = message['sender']
+        self.cli('B', '--key', self.root / 'A/member.key', 'resolve', sender, error='unknown_reference')
+        self.cli('B', '--port', '1', 'resolve', sender, error='unknown_reference')
+        self.cli('B', '--brief', 'group', sender, sender, '--key', 'chat-group')
+        room = self.cli('B', 'inbox')['items'][0]
+        self.assertEqual(room['title'], sender)  # only the member_ids list expands
+        cache.unlink()
+        self.cli('B', '--brief', 'dm', sender, '--key', 'unsent', body=text, error='unknown_reference')
+        cache.unlink()
+        cache.mkdir()
+        receipt = self.cli('B', '--brief', 'chat', '--key', 'cache-error', body=b'done')
+        self.assertIn('warning', receipt)
+        retry = self.cli('B', 'chat', '--key', 'cache-error', body=b'done')
+        self.assertEqual(receipt['event_id'], retry['event_id'])

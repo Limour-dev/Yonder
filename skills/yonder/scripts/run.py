@@ -52,4 +52,4 @@ except ImportError as exc:
     except (OSError, subprocess.CalledProcessError):
         sys.exit('Yonder setup failed. Check venv, cache permissions and wheel access for scripts/requirements.txt.')
 
-sys.exit(main())
+sys.exit(main(default_brief=True))

@@ -34,6 +34,7 @@ IMPACT = {
     'yonder/fund.py': {'tests.test_fund', 'tests.test_income', 'tests.test_arbitration', 'tests.test_cancel', 'tests.test_identity'},
     'yonder/memory.py': {'tests.test_memory', 'tests.test_service', 'tests.test_identity'},
     'yonder/memory_client.py': {'tests.test_memory', 'tests.test_skill'},
+    'yonder/brief.py': {'tests.test_skill', 'tests.test_cli'},
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
     'yonder/social.py': {'tests.test_social', 'tests.test_attempts', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
     'yonder/opportunities.py': CONTRACTS | SERVER | {'tests.test_service'},

@@ -12,15 +12,20 @@ from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
-from . import memory_client, rpc
+from . import brief, memory_client, rpc
 from .common import (PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode, invite_file, parse_invite,
                      read_rpc_body)
 from .identity import Member, b64, password, unpack
 from .sealed import local, read_public, verified_public
 
 
-def arguments():
+def arguments(default_brief=False):
     parser = argparse.ArgumentParser(description=__doc__)
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument('--brief', action='store_true', default=default_brief,
+                        help='short IDs and summary JSON (Skill default)')
+    output.add_argument('--full', dest='brief', action='store_false',
+                        help='original JSON and full IDs (ordinary CLI default)')
     parser.add_argument('--home', default=os.getenv('YONDER_HOME', '~/.yonder'), type=Path,
                         help='private identity directory (YONDER_HOME)')
     parser.add_argument('--key', dest='member_file', default=os.getenv('YONDER_KEY'), type=Path,
@@ -30,6 +35,8 @@ def arguments():
     parser.add_argument('--url', help='guild HTTPS origin (https://host[:port]); '
                                       'HOME/node.pub selects encrypted RPC over HTTP(S)')
     commands = parser.add_subparsers(dest='action', required=True)
+    resolve = commands.add_parser('resolve', help='look up local @codes without contacting the guild')
+    resolve.add_argument('object_ids', nargs='+', metavar='@CODE', type=brief.reference)
     for name, help_text in [('keygen', 'export member encryption public key (create identity if absent)'),
                             ('node-keygen', 'create or export a separate RPC node key')]:
         command = commands.add_parser(name, help=help_text)
@@ -66,7 +73,7 @@ def arguments():
     commands.add_parser('me', help='show my membership')
     commands.add_parser('credit', help='my worker credit level, score and all-time closed attempt counts')
     lobby = commands.add_parser('lobby', help='membership, wallet, board, work, claim windows, disputes, task alerts, Q&A and chat previews')
-    lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS, help='0..20 previews (default 10)')
+    lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS, help='0..20 previews (default 0 in brief, otherwise 10)')
     lobby.add_argument('--join', nargs='?', const='', metavar='NAME',
                        help='if no member file exists, join first using a single-use code on stdin (optional nickname)')
     lobby.add_argument('--invite-file', type=Path, help='with --join, read a private invitation file instead of stdin')
@@ -354,6 +361,10 @@ def arguments():
                     subscribe, unsubscribe, dismiss, share, withdraw, ask, answer, choose,
                     opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
+    if default_brief:
+        parser.usage = '%(prog)s [OPTIONS] COMMAND ...'
+        commands.help = argparse.SUPPRESS
+        parser.epilog = 'Use COMMAND --help for details. Commands: ' + ', '.join(commands.choices)
     return vars(parser.parse_args())
 
 
@@ -477,6 +488,7 @@ def update_file(member, path):
 
 def run(data):
     home = data.pop('home').expanduser()
+    compact = data.pop('brief', False)
     explicit = data.pop('member_file', None)
     current = explicit.expanduser() if explicit else home / 'member.key'
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
@@ -528,6 +540,24 @@ def run(data):
     if origin is None and (type(port) is not int or not 1 <= port <= 65535):
         return 400, {'error': 'invalid_url', 'hint': 'invalid loopback port'}
 
+    endpoint = target.rstrip('/') if origin else f'loopback:{port}'
+    if member:
+        refs = brief.References(home, member, endpoint)
+        try:
+            refs.expand(data)
+        except brief.UnknownReference:
+            return 400, {'error': 'unknown_reference', 'hint': 'refresh with the same identity and origin or use full IDs'}
+        except OSError:
+            return 400, {'error': 'reference_cache_unavailable', 'hint': 'check private cache or use full IDs'}
+        if action == 'resolve':
+            return 200, {'ids': data['object_ids']}
+
+    def finish(reply):
+        status, result = reply
+        if compact and status == 200:
+            return status, refs.render(action, result)
+        return reply
+
     def send(identity, action, data, key):
         if public:
             return encrypted_request(origin, public, identity, action, data, key)
@@ -538,7 +568,7 @@ def run(data):
     if action in ('save-memory', 'retry-memory', 'read-memory'):
         if not member:
             raise ValueError('missing member.key')
-        return memory_client.run(action, data, sys.stdin.buffer, member, send)
+        return finish(memory_client.run(action, data, sys.stdin.buffer, member, send))
     if action == 'read-name-notice':
         key = data['bid_id']
     if action == 'revoke-invite':
@@ -549,6 +579,8 @@ def run(data):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}
     after_join = None
     if action == 'lobby':
+        if compact:
+            data.setdefault('chat_limit', 0)
         name, path = data.pop('join', None), data.pop('invite_file', None)
         if path is not None and name is None:
             return 400, {'error': 'invalid_fields', 'hint': '--invite-file requires --join'}
@@ -578,6 +610,7 @@ def run(data):
             current.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             member = Member.generate({'connection': settings}, password(confirm=True) if lock else None)
             member.save(current)
+            refs = brief.References(home, member, endpoint)
             sync_directory(current.parent)
         elif lock and not member.passphrase:
             raise ValueError('existing file is not locked')
@@ -589,9 +622,10 @@ def run(data):
             status, result = send(member, action, data, key)
             if status != 200:
                 return status, result
-            return send(member, 'lobby', after_join, '')
+            action = 'lobby'
+            return finish(send(member, action, after_join, ''))
     if action == 'rotate' and member:
-        return rotate(current, member, data['credential_id'], send)
+        return finish(rotate(current, member, data['credential_id'], send))
     if action == 'invite':
         code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
@@ -615,12 +649,12 @@ def run(data):
                              'hint': 'restore the original sealed file and SHA-256 from seal; nothing sent'}
     if not member:
         raise ValueError('missing member.key')
-    return send(member, action, data, key)
+    return finish(send(member, action, data, key))
 
 
-def main():
+def main(default_brief=False):
     try:
-        status, result = run(arguments())
+        status, result = run(arguments(default_brief))
     except (OSError, EOFError, ValueError, OverflowError, HTTPException) as err:
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,
