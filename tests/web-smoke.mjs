@@ -68,7 +68,7 @@ async function browser(t, home) {
     },
     async click(selector) {
       await evaluate(`document.querySelector('${selector}').click()`);
-      await until(() => value(`!document.querySelector('main').inert || !q('retry').hidden`));
+      await until(() => value(`!document.querySelector('main').hasAttribute('aria-busy')`));
     },
     async check(expr) { assert.ok(await value(expr), expr); },
     evaluate,
@@ -110,6 +110,78 @@ async function trial(t) {
   }
   return {...ui, open: () => ui.open(url), root, guild, cli, start, stop};
 }
+
+test('Navigation: preview, refresh, replace late reads and wait for a real receipt', async t => {
+  const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  const post = key => cli(['post', key, '--criteria', '核对', '--reward', '100', '--deposit', '10', '--key', key], '', 'A');
+  post('first');
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/A/member.key`);
+  await click('#enter');
+  await click('#ledger');
+  post('second');
+  // Buffer a complete response so aborting the network alone cannot prevent a late paint.
+  await evaluate(`const real = window.fetch, main = document.querySelector('main');
+    let release, buffered, signal, calls;
+    function pause(path) {
+      calls = 0;
+      const gate = new Promise(resolve => { release = resolve; });
+      buffered = new Promise(ready => {
+        window.fetch = async (url, init) => {
+          if (url !== '/v1/' + path) return real(url, init);
+          calls++;
+          signal = init.signal;
+          const response = await real(url, init);
+          const data = await response.json();
+          ready();
+          await gate;
+          return {ok: response.ok, status: response.status, json: async () => data};
+        };
+      });
+    }
+    pause('lobby'); q('board').click();`);
+  await check(`!main.inert && !q('square').hidden && q('items').textContent.includes('first') &&
+    !q('items').textContent.includes('second') && q('pageStatus').textContent.includes('上次') && !q('pageStatus').hidden`);
+  await evaluate(`buffered.then(() => release())`);
+  await until(async () => (await evaluate(`!main.hasAttribute('aria-busy')`)).value);
+  await check(`q('items').textContent.includes('second') && q('pageStatus').hidden && q('available').textContent === '800 G'`);
+  await evaluate(`pause('history'); q('ledger').click(); buffered`);
+  await check(`q('items').childElementCount > 0 && q('available').textContent === '800 G' && !main.inert`);
+  await click('#library');
+  await check(`signal.aborted && !q('books').hidden`);
+  await evaluate(`release(); new Promise(resolve => setTimeout(resolve, 0))`);
+  await check(`!q('books').hidden && q('listing').hidden && q('notice').hidden`);
+  await evaluate(`pause('lobby'); q('board').click(); buffered`);
+  await click('#create');
+  await evaluate(`release(); new Promise(resolve => setTimeout(resolve, 0))`);
+  await check(`signal.aborted && !q('editor').hidden`);
+  await evaluate(`const form = q('post'), fields = form.elements;
+    fields.title.value = 'third'; fields.criteria.value = '核对'; fields.reward_g.value = 100; fields.deposit_g.value = 10;
+    pause('post'); form.requestSubmit(); buffered`);
+  await evaluate(`q('board').click(); form.requestSubmit()`);
+  await check(`main.inert && !signal.aborted && calls === 1 && !q('editor').hidden && q('available').textContent === '800 G'`);
+  await evaluate(`release(); pause('show'); buffered`);
+  await check(`!main.inert && !q('detailPreview').hidden && q('message').textContent.includes('收据') && q('available').textContent === '待刷新'`);
+  await evaluate(`release()`);
+  await until(async () => (await evaluate(`!main.hasAttribute('aria-busy')`)).value);
+  await check(`!main.inert && q('message').textContent.includes('收据') && q('available').textContent === '700 G'`);
+  await evaluate(`pause('lobby'); q('board').click(); buffered`);
+  await check(`!q('items').childElementCount && !q('pageStatus').textContent.includes('上次')`);
+  await evaluate(`release()`);
+  await until(async () => (await evaluate(`!main.hasAttribute('aria-busy')`)).value);
+  await check(`q('items').textContent.includes('third')`);
+  await evaluate(`window.fetch = () => Promise.reject(Error('offline'))`);
+  await click('#board');
+  await check(`!main.inert && q('items').textContent.includes('third') && q('pageStatus').textContent.includes('未能更新')`);
+  await evaluate(`window.fetch = () => Promise.resolve(new Response(JSON.stringify({error:'unauthorized'}), {status:401}))`);
+  await click('#board');
+  await check(`q('listing').hidden && q('pageStatus').hidden && q('message').textContent.includes('失效')`);
+  await evaluate(`pause('lobby'); q('board').click(); buffered`);
+  await check(`!q('items').childElementCount`);
+  await evaluate(`release()`);
+});
 
 test('Web: agree to worker claims, check the review window and retry a lost payment receipt', async t => {
   const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
@@ -749,7 +821,18 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('available').textContent === '500 G' && q('items').querySelectorAll('.card').length === 3`);
   assert.equal((await evaluate(`window.fetch = fetchLogin; lobbyRequests.join(',')`)).value, '/v1/lobby');
   await check(`q('opportunities').textContent.includes('（1）')`);
-  await click('#opportunities');
+  await evaluate(`const pages = []; let releasePage;
+    window.fetch = async (...args) => {
+      pages.push(args[0]);
+      if (pages.length === 1) await new Promise(resolve => { releasePage = resolve; });
+      return fetchLogin(...args);
+    };
+    q('opportunities').click();`);
+  await check(`!document.querySelector('main').inert && !q('pageStatus').hidden && q('opportunities').classList.contains('active') && !q('listing').hidden`);
+  await evaluate(`releasePage()`);
+  await until(async () => (await evaluate(`!document.querySelector('main').hasAttribute('aria-busy')`)).value);
+  await check(`q('progress').hidden && pages.join(',') === '/v1/opportunities'`);
+  await evaluate(`window.fetch = fetchLogin`);
   await check(`q('items').textContent.includes('指定给你') && !q('keywords').childElementCount`);
   await evaluate(`q('watchWord').value = 'teSt'`);
   await click('#subscribe button');
@@ -761,7 +844,9 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#keywords button');
   await check(`!q('keywords').childElementCount`);
   await click('#board');
+  await evaluate(`pages.length = 0; window.fetch = (...args) => { pages.push(args[0]); return fetchLogin(...args); }`);
   await click('.card');
+  assert.equal((await evaluate(`window.fetch = fetchLogin; pages.join(',')`)).value, '/v1/show');
   await check(`q('terms').textContent.includes('仅指定成员') && q('terms').textContent.includes('你符合接单资格')`);
   await check(`q('decline').hidden && q('cancel').hidden`);
   await click('#take');

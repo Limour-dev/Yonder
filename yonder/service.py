@@ -109,6 +109,10 @@ def validate(action, data, key):
         fields['cite_id'] = 32
     if action == 'lobby' and 'chat_limit' in data:
         fields['chat_limit'] = int
+    if action in ('show', 'list', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
+                  'work', 'deliveries', 'disputes', 'attempts', 'invites', 'rare-names', 'name-notices'):
+        if 'with_account' in data:
+            fields['with_account'] = bool
     if action == 'join' and 'name' in data:
         fields['name'] = 64
     if action == 'bid-name' and 'replace_lease_id' in data:
@@ -522,6 +526,12 @@ def eligibility_status(actor, row, terms, now):
 
 
 def query(db, actor, action, data, now):
+    if data.get('with_account'):
+        # Same actor, read transaction and clock for the page and its header.
+        params = data.copy()
+        del params['with_account']
+        result = query(db, actor, action, params, now)
+        return result | {'account': query(db, actor, 'me', {}, now), 'wallet': wallet(db, actor)}
     if action == 'lobby':
         # Keep the board, chat previews and account in the same read snapshot.
         identity = query(db, actor, 'me', {}, now)

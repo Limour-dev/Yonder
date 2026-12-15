@@ -541,7 +541,7 @@ async def request(address, token, action, data, key='', pause=None):
     body = encode(data)
     head = (f'POST /v1/{action} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\n'
             f'Idempotency-Key: {key}\r\nContent-Type: application/json\r\n'
-            f'Content-Length: {len(body)}\r\n\r\n').encode()
+            f'Connection: close\r\nContent-Length: {len(body)}\r\n\r\n').encode()
     reader, writer = await asyncio.open_connection(*address)
     try:
         writer.write(head + body[:-1])

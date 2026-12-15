@@ -17,6 +17,7 @@
     <button id="backup" class="quiet" hidden>下载登录凭证</button>
     <button id="logout" class="quiet" hidden>退出</button>
   </header>
+  <div id="progress" role="status" hidden>处理中…</div>
   <div id="notice" role="status" hidden><span id="message"></span> <button id="retry" hidden>原样重试</button></div>
   <main>
     <section class="gate panel" id="gate">
@@ -80,6 +81,8 @@
           <button class="quiet">关闭</button>
         </form>
       </dialog>
+      <div id="pageStatus" role="status" hidden></div>
+      <section id="detailPreview" class="panel box" hidden></section>
       <section id="square" class="panel social" hidden>
         <div id="claimReminders" hidden></div>
         <div id="workReminder" class="row" hidden></div>

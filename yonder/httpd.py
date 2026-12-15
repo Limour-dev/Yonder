@@ -1,4 +1,4 @@
-"""Small HTTP/1 adapter for the isolated preview: one request per connection."""
+"""Small HTTP/1 adapter for the isolated preview, with bounded sequential reuse."""
 
 import asyncio
 from http import HTTPStatus
@@ -8,13 +8,14 @@ import sys
 
 IO_TIMEOUT = 10
 MAX_CONNECTIONS = 128
+MAX_REQUESTS = 32
 
 
 def parse_head(raw):
     # Only origin-form requests and unfolded fields. Preserve duplicate headers
     # for the application's Host, Origin and body framing checks.
     line, *fields = raw[:-4].decode('latin-1').split('\r\n')
-    request = re.fullmatch(r'([A-Z]+) (/[!-~]*) HTTP/1\.[01]', line)
+    request = re.fullmatch(r'([A-Z]+) (/[!-~]*) HTTP/(1\.[01])', line)
     if not request or len(fields) > 100:
         raise ValueError('invalid request')
     headers = HTTPMessage()
@@ -23,7 +24,20 @@ def parse_head(raw):
             raise ValueError('invalid header')
         name, value = field.split(':', 1)
         headers[name] = value.strip(' \t')
-    return *request.groups(), headers
+    method, path, version = request.groups()
+    return method, path, headers, version
+
+
+def reusable(method, path, headers, version):
+    if version != '1.1' or 'Transfer-Encoding' in headers or 'Expect' in headers:
+        return False
+    if [v.lower() for v in headers.get_all('Connection', [])] not in ([], ['keep-alive']):
+        return False
+    # A successful /v1/ POST consumed exactly one validated Content-Length.
+    # GET never reads a body, and encrypted RPC remains single-request.
+    if method == 'GET':
+        return 'Content-Length' not in headers
+    return method == 'POST' and path.startswith('/v1/')
 
 
 async def read_body(reader, size):
@@ -31,11 +45,12 @@ async def read_body(reader, size):
         return await reader.readexactly(size)
 
 
-async def respond(writer, status, mime, body):
+async def respond(writer, status, mime, body, keep_alive):
+    connection = 'keep-alive' if keep_alive else 'close'
     head = (f'HTTP/1.1 {status} {HTTPStatus(status).phrase}\r\n'
             f'Content-Type: {mime}\r\n'
             f'Content-Length: {len(body)}\r\n'
-            'Connection: close\r\n'
+            f'Connection: {connection}\r\n'
             'Cache-Control: no-store\r\n'
             'X-Content-Type-Options: nosniff\r\n'
             'Referrer-Policy: same-origin\r\n'
@@ -45,8 +60,9 @@ async def respond(writer, status, mime, body):
         writer.write(head.encode('ascii'))
         writer.write(body)
         await writer.drain()
-        writer.close()
-        await writer.wait_closed()
+        if not keep_alive:
+            writer.close()
+            await writer.wait_closed()
 
 
 class Connections:
@@ -67,14 +83,21 @@ class Connections:
         task = asyncio.current_task()
         self.active.add(task)
         try:
-            try:
-                async with asyncio.timeout(IO_TIMEOUT):
-                    request = parse_head(await reader.readuntil(b'\r\n\r\n'))
-            except (ValueError, asyncio.LimitOverrunError):
-                response = 400, 'text/plain', b'Bad request'
-            else:
-                response = await self.dispatch(*request, reader)
-            await respond(writer, *response)
+            for count in range(1, MAX_REQUESTS + 1):
+                keep_alive = False
+                try:
+                    async with asyncio.timeout(IO_TIMEOUT):
+                        raw = await reader.readuntil(b'\r\n\r\n')
+                    method, path, headers, version = parse_head(raw)
+                except (ValueError, asyncio.LimitOverrunError):
+                    response = 400, 'text/plain', b'Bad request'
+                else:
+                    response = await self.dispatch(method, path, headers, reader)
+                    keep_alive = (response[0] == 200 and count < MAX_REQUESTS and
+                                  reusable(method, path, headers, version))
+                await respond(writer, *response, keep_alive)
+                if not keep_alive:
+                    break
         except (ConnectionError, TimeoutError, asyncio.IncompleteReadError):
             pass  # a disconnected client can replay a receipt
         except Exception as err:

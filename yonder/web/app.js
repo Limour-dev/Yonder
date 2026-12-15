@@ -68,41 +68,84 @@ function parseInvite(input) {
   return raw.toUpperCase().match(/.{4}/g).join('-');
 }
 
-let token, member, task, listing, busy, pending;
+let token, member, task, listing, active, pending;
+const main = document.querySelector('main');
+const pages = new Map();
 
 function notice(text) {
   $('message').textContent = text;
   $('notice').hidden = !text;
 }
 
-// Serialize UI actions. An ambiguous write can only be replayed with its original input and key.
-async function run(fn) {
-  if (busy) return;
-  busy = true;
+// Navigation supersedes reads, never a write awaiting confirmation.
+function lock() {
+  active.exclusive = true;
+  main.inert = true;
+}
+
+function finish(op) {
+  if (active !== op) return;
+  active = null;
+  clearTimeout(op.delay);
+  op.controller.abort();
+  for (const node of op.held) node.inert = false;
+  main.removeAttribute('aria-busy');
+  main.inert = Boolean(pending);
+  $('retry').hidden = !pending;
+  $('progress').hidden = true;
+  if (op.preview && !$('pageStatus').hidden) {
+    $('pageStatus').textContent = op.cached ? '上次查看的内容 · 未能更新，请重新打开' : '未加载完成，请重新打开';
+  }
+}
+
+// Only pause the forms a read is about to replace, not the navigation bar.
+function hold(...ids) {
+  for (const id of ids) {
+    $(id).inert = true;
+    active.held.add($(id));
+  }
+}
+
+async function run(fn, exclusive = false) {
+  if (active?.exclusive || (pending && fn !== pending)) return;
+  if (active) finish(active);
+  const op = active = {controller: new AbortController(), held: new Set()};
+  if (exclusive || !member || pending) lock();
+  main.setAttribute('aria-busy', 'true');
   $('retry').hidden = true;
-  document.querySelector('main').inert = true;
-  notice('正在连接…');
+  notice('');
+  op.delay = setTimeout(() => {
+    if (op.preview && !$('pageStatus').hidden) return;
+    $('progress').textContent = op.exclusive ? '处理中…' : '加载中…';
+    $('progress').hidden = false;
+  }, 300);
   try {
     const message = await fn();
-    notice(message || '');
+    if (active === op) notice(message || '');
   } catch (err) {
-    notice(pending ? '操作结果未知，请勿刷新或重复发起。请恢复连接后原样重试。' : err.message);
+    if (active === op) notice(pending ? '操作结果未知，请勿刷新或重复发起。请恢复连接后原样重试。' : err.message);
   } finally {
-    busy = false;
-    $('retry').hidden = !pending;
-    document.querySelector('main').inert = Boolean(pending);
+    finish(op);
   }
 }
 
 async function api(action, data = {}, key) {
+  const op = active;
+  const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);
   const headers = {'Content-Type': 'application/json', Authorization: `Bearer ${token}`};
   if (key) headers['Idempotency-Key'] = key;
   const response = await fetch(`/v1/${action}`, {method: 'POST', mode: 'same-origin',
-    redirect: 'error', credentials: 'omit', headers, body: JSON.stringify(data), signal: AbortSignal.timeout(15000)});
+    redirect: 'error', credentials: 'omit', headers, body: JSON.stringify(data), signal});
   const result = await response.json();
+  // Even a response already buffered when navigation cancelled cannot mutate the next view or pending write.
+  signal.throwIfAborted();
   if (response.status >= 500) throw Error('服务暂不可用，请稍后重试');
   if (!response.ok) {
-    pending = null;
+    if (key) pending = null;
+    if (response.status === 401) {
+      pages.clear();
+      if (op.preview && !$('pageStatus').hidden) view(null);
+    }
     if (action === 'post' && data.parent_attempt_id && ['expired', 'state_changed'].includes(result.error)) {
       const reason = result.error === 'expired' ? '本轮已超时' : '父单状态已变化';
       throw Error(`${reason}，子单未发布。请从履约记录核对父单，不能将此草稿转到新一轮。`);
@@ -125,6 +168,8 @@ async function api(action, data = {}, key) {
 }
 
 function write(action, data, done, key = crypto.randomUUID()) {
+  lock();
+  pages.clear();
   pending = async () => {
     const receipt = await api(action, data, key);
     pending = null;
@@ -213,6 +258,8 @@ async function enter() {
   }
   $('gate').hidden = true;
   $('guild').hidden = $('logout').hidden = false;
+  pages.clear();
+  remember('lobby', {tasks: me.tasks, chat: me.chat});
   renderLobby(me);
 }
 
@@ -226,7 +273,7 @@ $('invite').onclick = () => run(async () => {
     $('issued').showModal();
     if (listing === 'invites' && !$('listing').hidden) await list('invites');
   }, hash);
-});
+}, true);
 $('issued').onclose = () => {
   $('issuedCode').value = '';
   $('saveCode').onclick = null;
@@ -242,7 +289,36 @@ $('copyCode').onclick = async () => {
   }
 };
 
+// Bounded, document-only first pages. Never replay an account, a wallet or a cursor.
+function remember(key, page) {
+  const {account, wallet, ...snapshot} = page;
+  pages.delete(key);
+  pages.set(key, snapshot);
+  if (pages.size > 24) pages.delete(pages.keys().next().value);
+}
+
+function preview(key) {
+  const snapshot = pages.get(key);
+  active.preview = true;
+  active.cached = Boolean(snapshot);
+  $('pageStatus').textContent = snapshot ? '上次查看的内容 · 正在更新…' : '加载中…';
+  $('pageStatus').hidden = false;
+  return snapshot;
+}
+
+async function pageRead(action, data, paint) {
+  const key = action === 'lobby' ? action : JSON.stringify([action, data]);
+  if (!data.before) paint(preview(key), true);
+  const page = await api(action, data);
+  if (!data.before) {
+    remember(key, action === 'lobby' ? {tasks: page.tasks, chat: page.chat} : page);
+    $('pageStatus').hidden = true;
+  }
+  paint(page, false);
+}
+
 function view(id) {
+  $('pageStatus').hidden = $('detailPreview').hidden = true;
   for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
   $('talk').classList.toggle('active', id === 'conversations');
@@ -273,10 +349,9 @@ function view(id) {
   $('leases').hidden = !namesOpen;
 }
 
-async function refreshAccount(identity) {
-  const [me, funds] = await Promise.all([identity || api('me'), api('wallet')]);
+async function refreshAccount() {
+  const [me, funds] = await Promise.all([api('me'), api('wallet')]);
   renderAccount(me, funds);
-  return funds;
 }
 
 function renderAccount(me, funds) {
@@ -838,17 +913,19 @@ async function showProfile(member_id, name, origin) {
 }
 
 async function findPeople(keyword = '', before = 0) {
-  const page = await api('people', keyword ? {keyword, before} : {before});
-  view('community');
   if (!before) {
-    $('people').replaceChildren();
+    view('community');
     $('keyword').value = keyword;
     $('bioForm').hidden = true;
   }
-  $('people').append(...page.items.map(item => profileCard(item)));
-  if (!$('people').childElementCount) $('people').append(text('p', '没有匹配的公开档案。可以先写下你的自述。'));
-  $('morePeople').hidden = !page.next_before;
-  $('morePeople').onclick = () => run(() => findPeople(keyword, page.next_before));
+  return pageRead('people', keyword ? {keyword, before} : {before}, (page, stale) => {
+    if (!before) $('people').replaceChildren();
+    $('morePeople').hidden = stale || !page.next_before;
+    if (!page) return;
+    $('people').append(...page.items.map(item => profileCard(item)));
+    if (!$('people').childElementCount) $('people').append(text('p', '没有匹配的公开档案。可以先写下你的自述。'));
+    $('morePeople').onclick = () => run(() => findPeople(keyword, page.next_before));
+  });
 }
 $('directory').onclick = () => run(() => findPeople());
 $('findPeople').onsubmit = event => {
@@ -856,6 +933,7 @@ $('findPeople').onsubmit = event => {
   run(() => findPeople($('keyword').value.trim()));
 };
 $('editBio').onclick = () => run(async () => {
+  hold('bioForm');
   const profile = await api('profile', {member_id: member});
   const counts = profile?.closed_counts ?? (await api('attempts', {before: 0})).counts;
   $('recordPreview').textContent = `当前${profile?.share_record ? '已' : '未'}公开结案统计：${recordSummary(counts)}`;
@@ -898,6 +976,7 @@ function appendCitation(card, item, actions) {
   if (!actions) card.append(content);
   source.onclick = () => run(async () => {
     content.replaceChildren();
+    if (actions) active.readingArticle = true;
     const article = await api('article', {article_id: item.cite_id});
     if (!article) {
       status.textContent = label('withdrawn');
@@ -933,7 +1012,9 @@ function bindCitationPreview(input, consent) {
     clear();
     consent.checked = false;
     if (!input.value || !input.validity.valid) return '请先填写完整的 32 位文献 ID。';
-    const article = await api('article', {article_id: input.value});
+    const article_id = input.value;
+    const article = await api('article', {article_id});
+    if (input.value !== article_id) return;
     if (!article) return missingArticle;
     showCitationPreview(preview, article);
   });
@@ -979,9 +1060,13 @@ function clearReader(reader) {
   reader.replaceChildren();
   reader.hidden = true;
 }
-$('articleId').oninput = () => clearReader($('reader'));
+$('articleId').oninput = () => {
+  if (active?.readingArticle) finish(active);
+  clearReader($('reader'));
+};
 
 async function readArticle(article_id) {
+  active.readingArticle = true;
   clearReader($('reader'));
   const article = await api('article', {article_id});
   if (!article) return missingArticle;
@@ -1005,18 +1090,20 @@ function appendArticleHits(list, items, open) {
 }
 
 async function findArticles(filters = {}, before = 0) {
-  const page = await api('search', {...filters, before});
-  view('books');
   if (!before) {
+    view('books');
     clearReader($('reader'));
     $('articleId').value = '';
     $('articleKeyword').value = filters.keyword ?? '';
     $('myArticles').checked = Boolean(filters.mine);
-    $('articles').replaceChildren();
   }
-  appendArticleHits($('articles'), page.items, readArticle);
-  $('moreArticles').hidden = !page.next_before;
-  $('moreArticles').onclick = () => run(() => findArticles(filters, page.next_before));
+  return pageRead('search', {...filters, before}, (page, stale) => {
+    if (!before) $('articles').replaceChildren();
+    $('moreArticles').hidden = stale || !page.next_before;
+    if (!page) return;
+    appendArticleHits($('articles'), page.items, readArticle);
+    $('moreArticles').onclick = () => run(() => findArticles(filters, page.next_before));
+  });
 }
 $('library').onclick = () => run(() => findArticles());
 $('findArticles').onsubmit = event => {
@@ -1089,19 +1176,21 @@ async function findQuestions(filter = '', keyword = '', before = 0) {
   const data = {before};
   if (filter) data[filter] = true;
   if (keyword) data.keyword = keyword;
-  const page = await api('questions', data);
-  view('qa');
-  $('questionDetail').hidden = true;
-  $('questionList').hidden = false;
   if (!before) {
+    view('qa');
+    $('questionDetail').hidden = true;
+    $('questionList').hidden = false;
     $('questionFilter').value = filter;
     $('questionKeyword').value = keyword;
-    $('questionItems').replaceChildren();
   }
-  $('questionItems').append(...page.items.map(item => questionCard(item, keyword)));
-  if (!$('questionItems').childElementCount) $('questionItems').append(text('p', '没有符合条件的问题。换个范围，或点「提问」请教同伴。'));
-  $('moreQuestions').hidden = !page.next_before;
-  $('moreQuestions').onclick = () => run(() => findQuestions(filter, keyword, page.next_before));
+  return pageRead('questions', data, (page, stale) => {
+    if (!before) $('questionItems').replaceChildren();
+    $('moreQuestions').hidden = stale || !page.next_before;
+    if (!page) return;
+    $('questionItems').append(...page.items.map(item => questionCard(item, keyword)));
+    if (!$('questionItems').childElementCount) $('questionItems').append(text('p', '没有符合条件的问题。换个范围，或点「提问」请教同伴。'));
+    $('moreQuestions').onclick = () => run(() => findQuestions(filter, keyword, page.next_before));
+  });
 }
 $('questions').onclick = () => run(() => findQuestions());
 $('pendingQuestions').onclick = () => run(() => findQuestions('pending'));
@@ -1149,6 +1238,7 @@ $('pickCitation').onclick = () => {
   $('citationKeyword').focus();
 };
 $('cancelCitation').onclick = () => {
+  if (active && !active.exclusive) finish(active);
   showAnswerDraft(false);
   $('answerForm').scrollIntoView();
 };
@@ -1213,11 +1303,13 @@ function answerCard(item, question) {
 }
 
 async function readAnswer(answer_id) {
+  hold('questionDetail', 'askForm');
   showQuestion(await api('read-answer', {answer_id}));
 }
 async function readQuestion(question_id, keyword = '', before = 0, previousChoice = null) {
   const data = {question_id, before};
   if (keyword) data.keyword = keyword;
+  if (!before) hold('questionDetail', 'askForm');
   const question = await api('question', data);
   // If another client closed the question between pages, replace stale action buttons too.
   if (before && previousChoice !== question.chosen_id) return readQuestion(question_id, keyword);
@@ -1341,33 +1433,33 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
     if (action === 'send') data.room_id = room_id;
     run(() => write(action, data, async receipt => {
       $('chatBody').value = '';
-      await thread(action === 'chat' ? null : receipt.room_id, {origin});
-      await inbox();
+      await Promise.all([thread(action === 'chat' ? null : receipt.room_id, {origin}), inbox()]);
     }));
   };
 }
 
 async function newConversation(kind, recipient = '', origin) {
-  await inbox();
   if (origin) {
-    const page = await api('messages', {member_id: recipient, before: 0});
+    hold('compose', 'groupForm');
+    const [page] = await Promise.all([api('messages', {member_id: recipient, before: 0}), inbox()]);
     if (page.room) return renderThread(page, {origin});
   }
   composer(kind, {recipient, origin});
   $('roomName').textContent = kind === 'group' ? '新建群聊' : '发起私聊';
   $('audience').textContent = kind === 'group' ? '加入 1–15 位同伴。名单对全群可见，创建后不可变更。'
     : origin ? '暂无双方私聊。发送第一条消息后才会创建会话。' : '请核对成员 ID，不要使用昵称。';
+  if (!origin) await inbox();
 }
 $('groupForm').onsubmit = event => {
   event.preventDefault();
   const data = {title: $('groupTitle').value, member_ids: $('groupMembers').value.trim().split(/\s+/)};
   run(() => write('group', data, async receipt => {
-    await thread(receipt.room_id);
-    await inbox();
+    await Promise.all([thread(receipt.room_id), inbox()]);
   }));
 };
 
 async function thread(room_id, {unread = false, before = 0, origin} = {}) {
+  if (!before) hold('compose', 'groupForm');
   const target = room_id ? {room_id} : {};
   const page = unread ? await api('unread', target) : await api('messages', {...target, before});
   renderThread(page, {unread, before, origin});
@@ -1377,6 +1469,7 @@ function renderThread(page, {unread, before, origin}) {
   const {room, items} = page;
   const {room_id} = room;
   if (!before) {
+    if (!room_id) remember('public', {items});
     composer(room_id ? 'send' : 'chat', {room_id, origin});
     $('roomName').textContent = roomTitle(room);
     $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
@@ -1389,6 +1482,7 @@ function renderThread(page, {unread, before, origin}) {
   }
   $('messages').append(...items.map(chatLine));
   if (!items.length && !before) $('messages').append(text('p', unread ? '未读已清空。可刷新历史查看完整对话。' : '还没有消息。'));
+  $('latest').hidden = false;
   $('latest').onclick = () => run(() => thread(room_id, {origin}));
   $('older').hidden = !page.next_before;
   $('older').onclick = () => run(() => thread(room_id, {before: page.next_before, origin}));
@@ -1398,15 +1492,21 @@ function renderThread(page, {unread, before, origin}) {
   $('ack').hidden = !unread || !items.length;
   $('ack').textContent = `确认本页 ${items.length} 条已读，继续查看`;
   $('ack').onclick = () => run(() => write('read-chat', {room_id, message_ids: items.map(m => m.message_id)}, async () => {
-    await thread(room_id, {unread: true, origin});
-    await inbox();
+    await Promise.all([thread(room_id, {unread: true, origin}), inbox()]);
   }));
 }
 $('newDm').onclick = () => run(() => newConversation('dm'));
 $('newGroup').onclick = () => run(() => newConversation('group'));
 $('talk').onclick = $('openChat').onclick = () => run(async () => {
-  await inbox();
-  await thread(null);
+  view('conversations');
+  const old = preview('public');
+  $('roomName').textContent = '公屏';
+  $('audience').textContent = '';
+  for (const id of ['proposal', 'contactContext', 'inbox']) $(id).replaceChildren();
+  for (const id of ['moreRooms', 'groupForm', 'compose', 'older', 'loadUnread', 'ack', 'latest']) $(id).hidden = true;
+  $('thread').hidden = false;
+  $('messages').replaceChildren(...(old?.items ?? []).map(chatLine));
+  await Promise.all([inbox(), thread(null)]);
 });
 $('publicRoom').onclick = () => run(() => thread(null));
 $('inboxRefresh').onclick = () => run(() => inbox());
@@ -1466,10 +1566,22 @@ function renderLobby(snapshot) {
 }
 
 async function list(action, before = 0, filters = {}) {
-  if (action === 'list' && !before) return renderLobby(await api('lobby'));
-  const page = action === 'closed' ? await api('attempts', {before, closed: true}) : await api(action, {before, ...filters});
-  renderList(action, before, page, filters);
-  await refreshAccount(action === 'name-notices' ? page : undefined);
+  const lobby = action === 'list' && !before;
+  const query = action === 'closed' ? 'attempts' : action;
+  const data = action === 'closed' ? {before, closed: true} : {before, ...filters};
+  if (!before) {
+    listing = action;
+    view('listing');
+  }
+  return pageRead(lobby ? 'lobby' : query, lobby ? {} : {...data, with_account: true}, (page, stale) => {
+    if (lobby && !stale) return renderLobby(page);
+    if (lobby) {
+      for (const id of ['claimReminders', 'workReminder', 'questionReminder']) $(id).hidden = true;
+      $('chatter').replaceChildren(...(page?.chat.public ?? []).map(chatLine));
+    }
+    renderList(action, before, (lobby ? page?.tasks : page) ?? {items: []}, filters, stale);
+    if (!stale) renderAccount(page.account, page.wallet);
+  });
 }
 
 function renderListSummary(action, page, incomingOnly) {
@@ -1496,15 +1608,19 @@ function renderListSummary(action, page, incomingOnly) {
   }
 }
 
-function renderList(action, before, page, filters = {}) {
+function renderList(action, before, page, filters = {}, stale = false) {
   const {incoming: incomingOnly, parent_attempt_id} = filters;
   if (action === 'disputes') {
     $('offerFilter').textContent = incomingOnly ? '查看全部接单异议' : '只看待回应';
     $('offerFilter').onclick = () => run(() => list('disputes', 0, incomingOnly ? {} : {incoming: true}));
   }
   listing = action;
-  if (action === 'opportunities') renderSubscriptions(page);
-  view('listing');
+  if (!stale) view('listing');
+  if (action === 'opportunities') {
+    if (stale) $('keywords').replaceChildren();
+    else renderSubscriptions(page);
+  }
+  if (stale) $('leases').hidden = true;
   let [heading, render, empty] = listings[action];
   $('heading').textContent = parent_attempt_id ? `${heading} · 仅父尝试 ${parent_attempt_id} 的直接子单` : heading;
   $('findTransfers').hidden = action !== 'history';
@@ -1512,8 +1628,10 @@ function renderList(action, before, page, filters = {}) {
   if (action === 'history') {
     const {counterparty_id, payments, task_id, event_id} = filters;
     if (!event_id) render = payments || counterparty_id ? paymentTransfer : ledgerTransfer;
-    $('historyScope').value = counterparty_id ? 'counterparty_id' : task_id ? 'task_id' : 'event_id';
-    $('transferId').value = counterparty_id ?? task_id ?? event_id ?? '';
+    if (stale) {
+      $('historyScope').value = counterparty_id ? 'counterparty_id' : task_id ? 'task_id' : 'event_id';
+      $('transferId').value = counterparty_id ?? task_id ?? event_id ?? '';
+    }
     $('payments').hidden = !!payments;
     $('allTransfers').hidden = !event_id && !task_id && !payments && !counterparty_id;
     if (payments || counterparty_id) {
@@ -1535,7 +1653,12 @@ function renderList(action, before, page, filters = {}) {
     }
   }
   $('items').append(...page.items.map(render));
-  if (!$('items').childElementCount) {
+  if (stale) {
+    // A preview can link to a new read, never to a write or an old pagination cursor.
+    if (['rare-names', 'name-notices', 'invites', 'opportunities'].includes(action)) {
+      for (const control of $('items').querySelectorAll('button, form')) control.hidden = true;
+    }
+  } else if (!$('items').childElementCount) {
     let message = empty;
     if (action === 'disputes' && incomingOnly) message = '暂无待回应的和解方案。';
     if (filters.event_id) message = '未查到本人流水。请核对事件 ID；此结果不能证明事件不存在。';
@@ -1544,7 +1667,7 @@ function renderList(action, before, page, filters = {}) {
     if (filters.counterparty_id) message = '未查到双方赏金收付。请核对成员 ID；没有赏金转账不代表尚未结案。';
     $('items').append(text('p', message));
   }
-  $('more').hidden = page.next_before === null;
+  $('more').hidden = stale || page.next_before === null;
   $('more').onclick = () => run(() => list(action, page.next_before, filters));
   $('refresh').onclick = () => run(() => list(action, 0, filters));
 }
@@ -1571,6 +1694,7 @@ $('reload').onclick = () => run(() => show(task.task_id));
 // A child draft belongs to one attempt, not whichever detail was viewed last.
 let draftParent;
 function openEditor(parent = null, target = '') {
+  if (pending || active?.exclusive) return false;
   const form = $('post');
   if (target || parent?.attempt_id !== draftParent?.attempt_id) {
     if ([...new FormData(form).values()].some(Boolean) && !confirm('清空已有草稿并起草新委托？')) return false;
@@ -1578,6 +1702,7 @@ function openEditor(parent = null, target = '') {
     form.elements.target_member_id.value = target;
     form.querySelector('details').open = Boolean(target);
   }
+  if (active) finish(active);
   draftParent = parent;
   $('editorTitle').textContent = parent ? '自筹发布子单' : '发布委托';
   $('parentContext').hidden = $('budget').hidden = !parent;
@@ -1597,9 +1722,9 @@ function parentReference(row) {
 $('create').onclick = () => openEditor();
 $('subcontract').onclick = () => run(async () => {
   const {task_id, attempt_id} = task;
-  const [row, wallet] = await Promise.all([api('show', {task_id}), api('wallet')]);
+  const row = await api('show', {task_id, with_account: true});
   if (!row.can_subcontract || row.attempt_id !== attempt_id) throw Error('父尝试已变化或不能再分包，请刷新详情。');
-  openEditor({...row, available: wallet.available_g});
+  openEditor({...row, available: row.wallet.available_g});
 });
 
 async function choosePartner(before = 0) {
@@ -1807,9 +1932,23 @@ function renderSubmission(row, supported, previous) {
 }
 
 async function show(task_id, expectedAttempt, expectedVersion) {
-  const row = await api('show', {task_id});
+  // Guarded links stay at their origin until the attempt/version is verified.
+  const key = `show:${task_id}`;
+  if (!expectedAttempt && !expectedVersion) {
+    view('detail');
+    $('detail').hidden = true;
+    const old = preview(key);
+    const panel = $('detailPreview');
+    panel.replaceChildren(text('h2', old?.title ?? '委托详情'), text('small', `委托 ${task_id}`));
+    if (old) panel.append(text('p', old.criteria));
+    panel.hidden = false;
+  } else {
+    hold('detail');
+  }
+  const row = await api('show', {task_id, with_account: true});
   if (expectedAttempt && row.attempt_id !== expectedAttempt) throw Error('尝试已变化，未切换到新一轮。请从大厅核对当前委托。');
   if (expectedVersion && row.version !== expectedVersion) throw Error('委托版本已变化，请刷新流水核对。');
+  remember(key, {title: row.title, criteria: row.criteria});
   if (task?.attempt_id !== row.attempt_id || row.state !== 'working') {
     $('abandon').reset();
     $('withdrawal').open = false;
@@ -1880,8 +2019,8 @@ async function show(task_id, expectedAttempt, expectedVersion) {
   $('claimPayment').hidden = !(supported && !sealed && row.can_claim_payment);
   renderNegotiation(row);
   $('extension').hidden = true;
-  const funds = await refreshAccount();
-  if (timed) renderExtension(row, funds);
+  renderAccount(row.account, row.wallet);
+  if (timed) renderExtension(row, row.wallet);
 }
 
 function commit(action, data, prompt) {
@@ -1893,17 +2032,27 @@ function commit(action, data, prompt) {
       $('abandon').reset();
     }
     for (const id of ['workerProfile', 'contactParty', 'claim', 'decline', 'cancel', 'subcontract', 'extension', 'submit', 'withdrawal', 'accept', 'claimPayment', 'negotiation']) $(id).hidden = true;
+    // The receipt is final. The following detail lookup is just another cancellable read.
+    active.exclusive = main.inert = false;
+    $('progress').hidden = true;
+    $('available').textContent = $('escrow').textContent = '待刷新';
+    const message = receiptMessage(action, receipt);
+    notice(message);
     await show(receipt.task_id);
-    if (action === 'extend') {
-      return `已为尝试 ${receipt.attempt_id} 追加 ${money(receipt.add_deposit_g)} · 当次累计押金 ${money(receipt.total_deposit_g)} ` +
-        `· 延期至 ${receipt.deadline_at} · 收据 ${receipt.event_id}`;
-    }
-    if (action === 'abandon') {
-      return `已放弃尝试 ${receipt.attempt_id} · 退押 ${money(receipt.refund_g)} · 罚押 ${money(receipt.forfeit_g)} ` +
-        `· 重开时 v${receipt.version} 赏金 ${money(receipt.reward_g)} · 收据 ${receipt.event_id}`;
-    }
-    return `操作成功 · 收据 ${receipt.event_id}`;
+    return message;
   }));
+}
+
+function receiptMessage(action, receipt) {
+  if (action === 'extend') {
+    return `已为尝试 ${receipt.attempt_id} 追加 ${money(receipt.add_deposit_g)} · 当次累计押金 ${money(receipt.total_deposit_g)} ` +
+      `· 延期至 ${receipt.deadline_at} · 收据 ${receipt.event_id}`;
+  }
+  if (action === 'abandon') {
+    return `已放弃尝试 ${receipt.attempt_id} · 退押 ${money(receipt.refund_g)} · 罚押 ${money(receipt.forfeit_g)} ` +
+      `· 重开时 v${receipt.version} 赏金 ${money(receipt.reward_g)} · 收据 ${receipt.event_id}`;
+  }
+  return `操作成功 · 收据 ${receipt.event_id}`;
 }
 $('post').onsubmit = event => {
   event.preventDefault();

@@ -29,7 +29,7 @@ class Loopback(unittest.IsolatedAsyncioTestCase):
     def post(self, action, body):
         return (f'POST /v1/{action} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {self.token}\r\n'
                 f'Idempotency-Key: one\r\nContent-Type: application/json\r\n'
-                f'Content-Length: {len(body)}\r\n\r\n').encode() + body
+                f'Connection: close\r\nContent-Length: {len(body)}\r\n\r\n').encode() + body
 
     async def request(self, raw):
         async with asyncio.timeout(3):
@@ -146,6 +146,47 @@ class AsyncServer(Loopback):
         listener = await asyncio.start_server(Connections(self.app.dispatch), '127.0.0.1', 0)
         await self.enterAsyncContext(listener)
         self.address = listener.sockets[0].getsockname()
+
+    async def exchange(self, reader, writer, request, status=200, *, close=False):
+        async with asyncio.timeout(3):
+            writer.write(request)
+            head = await reader.readuntil(b'\r\n\r\n')
+            self.assertEqual(int(head.split()[1]), status)
+            self.assertIn(b'Connection: close' if close else b'Connection: keep-alive', head)
+            length = int(head.split(b'Content-Length: ')[1].split(b'\r\n')[0])
+            body = await reader.readexactly(length)
+            if close:
+                self.assertEqual(await reader.read(), b'')
+            return body
+
+    async def test_reuse_reauthenticates_and_replays_only_one_join(self):
+        reader, writer = await asyncio.open_connection(*self.address)
+        self.addAsyncCleanup(writer.wait_closed)
+        self.addCleanup(writer.close)
+        send = partial(self.exchange, reader, writer)
+        await send(b'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n')
+        join = self.post('join', self.join).replace(b'Connection: close', b'Connection: Keep-Alive')
+        receipt = await send(join)
+        self.assertEqual(await send(join), receipt)
+        me = self.post('me', b'{}').replace(b'Connection: close\r\n', b'')
+        self.assertEqual(json.loads(await send(me))['member_id'], json.loads(receipt)['member_id'])
+        await send(me.replace(self.token.encode(), token().encode()), 401, close=True)
+
+    async def test_reuse_limits_and_unconsumed_bodies(self):
+        get = b'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n'
+        with patch('yonder.httpd.MAX_REQUESTS', 2):
+            for last in (get, get.replace(b'1.1', b'1.0'),
+                         get[:-2] + b'Connection: close\r\n\r\n',
+                         get[:-2] + b'Content-Length: 1\r\n\r\nx',
+                         get[:-2] + b'Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n'):
+                reader, writer = await asyncio.open_connection(*self.address)
+                try:
+                    if last == get:
+                        await self.exchange(reader, writer, get)
+                    await self.exchange(reader, writer, last + get, close=True)
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
 
     async def test_partial_body_does_not_block_replays(self):
         raw = self.post('join', self.join)

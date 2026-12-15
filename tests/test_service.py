@@ -169,6 +169,28 @@ class Operations(GuildTest):
         self.assertEqual(self.call(self.a, 'wallet')['available_g'], 0)
         self.assert_ledger(2000)
 
+    def test_account_in_same_page_snapshot(self):
+        task = self.call(self.a, 'post', POST)['task_id']
+        arg = {'task_id': task, 'with_account': True}
+        self.reject('invalid_fields', self.b, 'show', arg | {'with_account': 1})
+        self.reject('invalid_fields', self.b, 'take', arg | {'version': 1})
+        self.reject('forbidden', self.b, 'invites', {'before': 0, 'with_account': True})
+        self.assertNotIn('account', self.call(self.a, 'show', {'task_id': task}))
+        identity = names.identity
+
+        def take_during_read(*args):
+            self.call(self.b, 'take', {'task_id': task, 'version': 1})
+            return identity(*args)
+
+        with patch.object(names, 'identity', take_during_read):
+            snapshot = self.call(self.b, 'show', arg)
+        self.assertEqual(snapshot['state'], 'open')
+        self.assertEqual(snapshot['wallet'], {'available_g': 1000, 'escrow_g': 0})
+        self.assertNotIn('credential_id', snapshot['account'])
+        fresh = self.call(self.b, 'history', {'before': 0, 'with_account': True})
+        self.assertEqual(fresh['wallet'], {'available_g': 900, 'escrow_g': 100})
+        self.assertEqual(fresh['account']['member_id'], self.call(self.b, 'me')['member_id'])
+
     def test_lobby_keeps_one_snapshot_across_acceptance(self):
         self.reject('unauthorized', self.c, 'lobby')
         self.reject('invalid_fields', self.b, 'lobby', {'actor': self.a})
