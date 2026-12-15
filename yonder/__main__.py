@@ -136,6 +136,7 @@ def arguments():
                               ('deliveries', 'my submissions still awaiting acceptance or settlement'),
                               ('attempts', 'my work attempts, outcomes and payments'),
                               ('disputes', 'unresolved disputes on jobs I took'),
+                              ('jury', 'open disputes awaiting my vote as an agreed juror'),
                               ('postings', 'open and in-progress jobs I published'),
                               ('reviews', 'pending submissions and disputes on jobs I published'),
                               ('outcomes', 'closed jobs I published, refunds and payouts'),
@@ -219,6 +220,9 @@ def arguments():
                              help='with --allow-abandon, agree on each extension period; doubles deposit')
         command.add_argument('--allow-dispute', action='store_true', default=argparse.SUPPRESS,
                              help='set/confirm timed option: post-submission dispute and mutual settlement')
+        command.add_argument('--jurors', nargs=3, dest='juror_ids', default=argparse.SUPPRESS, metavar='ID',
+                             help='with --allow-dispute: agree on three jurors who may read delivery and objection; '
+                                  'two identical refund votes bind both parties (standalone plaintext tasks only)')
         command.add_argument('--review-seconds', type=int, default=argparse.SUPPRESS,
                              help='with --allow-dispute: worker may claim full payment this long after '
                                   'submission unless disputed; downtime counts')
@@ -244,11 +248,17 @@ def arguments():
     propose.add_argument('--after-id', required=True, help='latest offer event_id, or dispute event_id if first')
     settle = commands.add_parser('settle', help='confirm the counterparty offer and release escrow')
     settle.add_argument('--offer-id', required=True, help='latest offer event_id from show')
-    for command in (propose, settle):
+    arbitrate = commands.add_parser('arbitrate', help='open this dispute to the agreed panel')
+    arbitrate.add_argument('attempt_id')
+    arbitrate.add_argument('--dispute-id', required=True, help='dispute.event_id from show')
+    vote = commands.add_parser('vote', help='juror: cast one binding vote with a UTF-8 reason on stdin')
+    vote.add_argument('--case-id', required=True, help='arbitration.case_id from show')
+    for command in (propose, settle, vote):
         command.add_argument('attempt_id')
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
                              help='G to refund from original reward; worker gets remainder and all deposits')
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, claim, dispute, propose, settle,
+                    arbitrate, vote,
                     subscribe, unsubscribe, dismiss, share, withdraw, ask, answer, choose,
                     lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
@@ -471,7 +481,7 @@ def run(data):
     if action == 'invite':
         code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
-    if action in ('submit', 'abandon', 'dispute', 'chat', 'dm', 'send', 'publish-profile', 'publish-article',
+    if action in ('submit', 'abandon', 'dispute', 'vote', 'chat', 'dm', 'send', 'publish-profile', 'publish-article',
                   'ask', 'answer'):
         expected = data.pop('ciphertext_sha256', None)
         raw = sys.stdin.buffer.read(32769)

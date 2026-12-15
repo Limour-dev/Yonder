@@ -449,6 +449,30 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('A', 'profile', ids['C'])['closed_counts'],
                          dict(accepted=1, settled=0, abandoned=0, timed_out=0))
 
+    def test_arbitration_full_refund_and_replay_after_restore(self):
+        ids = self.join_members('B', 'C', 'D', 'E')
+        options = ['--duration-seconds', '600', '--allow-dispute', '--jurors', ids['C'], ids['D'], ids['E']]
+        task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
+                        '--deposit', '100', *options, '--key', 'post')['task_id']
+        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
+        self.cli('B', 'submit', attempt, '--key', 'submit', body=b'incomplete')
+        dispute = self.cli('A', 'dispute', attempt, '--key', 'object', body=b'missing citation')
+        case = self.cli('B', 'arbitrate', attempt, '--dispute-id', dispute['event_id'], '--key', 'refer')
+        vote = ['vote', attempt, '--case-id', case['case_id'], '--publisher-refund', '500', '--key', 'vote']
+        self.cli('C', *vote, body=b'no citation')
+        self.restore_snapshot('voting')
+        self.assertEqual(self.cli('D', 'jury')['items'][0]['case_id'], case['case_id'])
+        receipt = self.cli('D', *vote, body=b'incomplete')
+        self.restore_snapshot('awarded')
+        self.assertEqual(self.cli('D', *vote, body=b'incomplete'), receipt)
+        self.assertFalse(self.cli('E', 'jury')['items'])
+        report = self.inspect(self.guild, '--attempt-id', attempt)
+        self.assertEqual(report['attempt_states'][attempt]['state'], 'arbitrated')
+        for actor in ('A', 'B'):
+            closing = self.cli(actor, 'show', task)['closing']
+            self.assertEqual(closing['closing_event_id'], receipt['closing_event_id'])
+            self.assertEqual(self.cli(actor, 'wallet')['available_g'], 1000)
+
     def test_worker_claim_after_snapshot_and_replay(self):
         self.join_members('B')
         options = ['--duration-seconds', '600', '--allow-dispute', '--review-seconds', '1']

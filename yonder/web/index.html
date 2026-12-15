@@ -81,6 +81,7 @@
         <div id="extraLinks" class="navLinks" hidden>
           <div><strong>公会</strong>
             <button id="directory" class="tab">找同伴</button>
+            <button id="jury" class="tab">待我仲裁</button>
             <button id="library" class="tab">图书馆</button>
             <button id="questions" class="tab">公会问答</button>
             <button id="invites" class="tab" hidden>邀请记录</button>
@@ -321,6 +322,7 @@
             <label>每次延期（秒）· 须允许主动放弃<input name="extension_seconds" type="number" min="1" max="2147483647" placeholder="留空则不能延期"></label>
             <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包（须填写时限）</label>
             <label><input name="allow_dispute" type="checkbox"> 允许双方在提交后、验收前提出异议（须填写时限）</label>
+            <label>仲裁员（可选）· 须允许异议，不能分包或用于子单<input name="juror_ids" placeholder="三名独立成员 ID，用空格分隔；留空不启用"></label>
             <label>无异议可领款等待期（秒）· 须允许异议<input name="review_seconds" type="number" min="1" max="2147483647" placeholder="留空不允许接单者自行领款"></label>
           </details>
           <p class="terms"></p><button>托管赏金并发布</button>
@@ -333,7 +335,7 @@
         <button id="contactParty" class="quiet" hidden></button>
         <h3 id="amounts"></h3><h3>验收条件</h3><pre id="criteria"></pre>
         <section id="closing" class="stack" hidden></section>
-        <div id="delivery"><h3>本轮交付 · 双方可见</h3><pre id="body"></pre></div>
+        <div id="delivery"><h3>本轮交付</h3><pre id="body"></pre></div>
         <p id="terms" class="terms"></p>
         <button id="parentJob" class="quiet" hidden>查看原父单</button>
         <button id="parentRecord" class="quiet" hidden></button>
@@ -371,17 +373,24 @@
         <button id="accept" hidden>验收并付款</button>
         <button id="claimPayment" hidden>无异议领款并退押</button>
         <section id="negotiation" hidden>
-          <h3>异议与和解 · 本轮双方可见</h3>
+          <h3>异议与和解</h3>
           <form id="dispute" autocomplete="off" hidden>
             <label>异议理由 · 明文，节点和备份可读；加密请用 CLI<textarea name="body" maxlength="8192" rows="4" required></textarea></label>
-            <p>提出后不能撤回或直接验收。只能由双方协商和解，没有仲裁或自动放款，可能永久锁款。</p>
+            <p>提出后不能撤回或直接验收。未约定仲裁的委托只能由双方协商和解，可能永久锁款。</p>
             <button class="quiet">提出异议并冻结验收</button>
           </form>
           <div id="caseDetails"></div>
+          <button id="arbitrate" class="quiet" hidden>提交仲裁</button>
+          <form id="vote" autocomplete="off" hidden>
+            <p>如有关联或利益冲突，请回避，不要投票。独立判断，投票后不能修改或再次读取证据。两票同额立即结算。</p>
+            <label>退给发布者（G）<input name="refund" type="number" min="0" required></label>
+            <label>裁判理由 · 裁决或三票分歧后向双方展示<textarea name="body" rows="4" maxlength="2048" required></textarea></label>
+            <button>核对并投票</button>
+          </form>
           <button id="settle" hidden>同意对方方案并结算</button>
           <form id="propose" autocomplete="off" hidden>
             <h3>提出和解方案</h3>
-            <small>只能退发布者原出资。历史罚押归接单者，本轮押金全部退还。提案即表示你同意，新方案会替换旧方案，未达成一致将一直托管。</small>
+            <small>只能退发布者原出资。历史罚押归接单者，本轮押金全部退还。提案即表示你同意，新方案会替换旧方案；如已提交仲裁，以先达成的和解或裁决为准。</small>
             <label>退给发布者（整数 G）<input name="refund" type="number" min="0" required></label>
             <button class="quiet">核对并提案</button>
           </form>

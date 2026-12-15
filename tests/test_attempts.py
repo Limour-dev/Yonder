@@ -105,13 +105,13 @@ class Attempts(ContractCase):
             record = self.call(self.b, 'attempt', {'attempt_id': item['attempt_id']})
             self.assertEqual(record, item | {k: result[k] for k in ('node_id', 'guild_id', 'currency', 'policy')})
         history = self.closed(self.b)
-        self.assertEqual(history['counts'], dict(accepted=1, settled=0, claimed=0, abandoned=1, timed_out=1))
+        self.assertEqual(history['counts'], dict(accepted=1, settled=0, claimed=0, arbitrated=0, abandoned=1, timed_out=1))
         self.assertEqual(history['total'], 3)
         for actual, expected in zip(history['items'], items, strict=True):
             self.assertGreater(actual['seq'], expected['seq'])
             self.assertEqual(actual, expected | {'seq': actual['seq']})
         closed = self.call(self.a, 'outcomes', {'before': 0})
-        self.assertEqual(closed['counts'], {'accepted': 1, 'settled': 0, 'claimed': 0, 'cancelled': 0})
+        self.assertEqual(closed['counts'], {'accepted': 1, 'settled': 0, 'claimed': 0, 'arbitrated': 0, 'cancelled': 0})
         row, = closed['items']
         self.assertEqual((row['version'], row['attempt_id'], row['closing_event_id']),
                          (3, third['attempt_id'], paid['event_id']))
@@ -638,7 +638,7 @@ class Outcomes(ContractCase):
         receipt = self.call(self.c, 'settle', args)
         self.assertEqual(self.call(self.c, 'settle', args), receipt)
         page = self.outcomes(self.a)
-        self.assertEqual(page['counts'], {'accepted': 0, 'settled': 1, 'claimed': 0, 'cancelled': 0})
+        self.assertEqual(page['counts'], {'accepted': 0, 'settled': 1, 'claimed': 0, 'arbitrated': 0, 'cancelled': 0})
         row, = page['items']
         self.assertEqual((row['attempt_id'], row['worker'], row['closed_at'], row['closing_event_id']),
                          (ref['attempt_id'], worker, at(120), receipt['event_id']))
@@ -690,7 +690,7 @@ class Outcomes(ContractCase):
         self.call(self.b, 'submit', ref | {'body': 'ok'}, 'later')
         self.call(self.a, 'accept', ref)
         last = self.outcomes(self.a, first['next_before'])
-        self.assertEqual(last['counts'], {'accepted': 1, 'settled': 1, 'claimed': 0, 'cancelled': len(posts) - 1})
+        self.assertEqual(last['counts'], {'accepted': 1, 'settled': 1, 'claimed': 0, 'arbitrated': 0, 'cancelled': len(posts) - 1})
         self.assertIsNone(last['next_before'])
         row, settled = last['items']
         self.assertEqual((settled['state'], settled['attempt_id']), ('settled', self.claim['attempt_id']))

@@ -244,6 +244,58 @@ test('Navigation: preview, refresh, replace late reads and wait for a real recei
   await evaluate(`release()`);
 });
 
+test('Arbitration: Web consent, scoped evidence, independent Web and CLI votes and award', async t => {
+  const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  const ids = ['B', 'C', 'D', 'E'].map(who => {
+    cli(['invite', `${root}/${who}.invite`], '', 'A');
+    return cli(['join', who, `${root}/${who}.invite`], '', who).member_id;
+  });
+  async function login(who) {
+    await open();
+    await click('#returning summary');
+    await upload('key', `${root}/${who}/member.key`);
+    await click('#enter');
+  }
+  await login('A');
+  await click('#create');
+  await click('#timing summary');
+  await evaluate(`const f = q('post').elements;
+    f.title.value = '核验出处'; f.criteria.value = '附出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
+    f.duration_seconds.value = 600; f.allow_dispute.click(); f.juror_ids.value = '${ids.slice(1).join(' ')}'`);
+  await click('#post button:last-child');
+  await check(`q('terms').textContent.includes('两票退款同额')`);
+  await login('B');
+  await click('.card');
+  await check(`q('terms').textContent.includes('${ids[3]}')`);
+  await click('#agreeTerms');
+  await click('#take');
+  await evaluate(`q('submit').elements.body.value = '待核验的交付'`);
+  await click('#submit button');
+  await evaluate(`q('dispute').elements.body.value = '发布者失联'`);
+  await click('#dispute button');
+  await check(`visible('arbitrate')`);
+  await click('#arbitrate');
+  await check(`!visible('arbitrate') && q('caseDetails').textContent.includes('等待裁决')`);
+  await login('C');
+  await check(`q('quickLinks').textContent.includes('待我仲裁（1）')`);
+  await click('#jury');
+  await click('#items button');
+  await check(`visible('vote') && !visible('propose') && q('body').textContent === '待核验的交付' &&
+    q('caseDetails').textContent.includes('发布者失联')`);
+  await evaluate(`q('vote').elements.body.value = '<b>已完成</b>'; q('vote').elements.refund.value = 0`);
+  await click('#vote button');
+  await check(`q('message').textContent.includes('已投票') && !q('body').textContent && !visible('vote')`);
+  const [job] = cli(['jury'], '', 'D').items;
+  const receipt = cli(['vote', job.attempt_id, '--case-id', job.case_id, '--publisher-refund', '0', '--key', 'v'], '核对无误', 'D');
+  assert.equal(receipt.state, 'completed');
+  assert.equal(cli(['jury'], '', 'E').items.length, 0);
+  await login('A');
+  await click('.card');
+  await check(`q('closing').textContent.includes('仲裁结案') && q('caseDetails').textContent.includes('<b>已完成</b>') &&
+    !q('caseDetails').querySelector('b') && !visible('settle')`);
+});
+
 test('Web: agree to worker claims, check the review window and retry a lost payment receipt', async t => {
   const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

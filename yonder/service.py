@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import json
 import re
 
-from . import attempts, library, names, opportunities, social
+from . import arbitration, attempts, library, names, opportunities, social
 from .opportunities import eligible, priority_active
 from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, REQUEST_KEY, SOCIAL_WRITES, TRANSITIONS,
                      WRITES, digest, encode)
@@ -35,6 +35,8 @@ FIELDS = {
     'claim-payment': {'attempt_id': 32},
     'abandon': {'attempt_id': 32, 'body': 8192}, 'failures': {'task_id': 32, 'before': int},
     'dispute': {'attempt_id': 32, 'body': 8192},
+    'arbitrate': {'attempt_id': 32, 'dispute_id': 32}, 'jury': {'before': int},
+    'vote': {'attempt_id': 32, 'case_id': 32, 'publisher_refund_g': int, 'body': 2048},
     'propose': {'attempt_id': 32, 'after_id': 32, 'publisher_refund_g': int},
     'settle': {'attempt_id': 32, 'offer_id': 32, 'publisher_refund_g': int},
 }
@@ -110,7 +112,7 @@ def validate(action, data, key):
     if action == 'lobby' and 'chat_limit' in data:
         fields['chat_limit'] = int
     if action in ('show', 'list', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
-                  'work', 'deliveries', 'disputes', 'attempts', 'invites', 'rare-names', 'name-notices'):
+                  'work', 'deliveries', 'disputes', 'jury', 'attempts', 'invites', 'rare-names', 'name-notices'):
         if 'with_account' in data:
             fields['with_account'] = bool
     if action == 'join' and 'name' in data:
@@ -147,6 +149,9 @@ def validate(action, data, key):
             fields['extension_seconds'] = int
         if 'allow_dispute' in data and 'review_seconds' in data:
             fields['review_seconds'] = int
+        if ('allow_dispute' in data and 'juror_ids' in data and 'allow_subcontract' not in data
+                and 'parent_attempt_id' not in data):
+            fields['juror_ids'] = list
     if data.keys() != fields.keys():
         raise Problem('invalid_fields', 'check required fields and remove extra ones')
     for field, limit in fields.items():
@@ -363,7 +368,11 @@ def current_task(db, actor, action, data, now):
     if not requested:
         raise Problem(*MISSING)
     row = db.execute(TASK + ' WHERE t.id=?', (requested['task_id'],)).fetchone()
-    if action in DISPUTE_ACTIONS:
+    if action == 'vote':
+        panel = json.loads(row['terms']).get('arbitration', {}).get('juror_ids', ())
+        if actor not in panel or actor in (row['publisher'], requested['worker']):
+            raise Problem(*FORBIDDEN)
+    elif action in DISPUTE_ACTIONS:
         if actor not in (row['publisher'], requested['worker']):
             raise Problem(*FORBIDDEN)
     elif actor != (row['publisher'] if action == 'accept' else requested['worker']):
@@ -481,7 +490,7 @@ def transfer_contexts(db, event_ids):
                      a.id attempt_id,t.version current_version
               FROM events e
               LEFT JOIN attempts a ON a.id=e.object_id AND e.action IN
-                  ('take','extend','accept','claim-payment','settle','abandon','timeout')
+                  ('take','extend','accept','claim-payment','settle','award-dispute','abandon','timeout')
               JOIN tasks t ON t.id=CASE WHEN e.action IN ('post','cancel') THEN e.object_id
                                        ELSE a.task_id END
               JOIN contracts c ON c.task_id=t.id AND c.version=CASE e.action
@@ -556,6 +565,7 @@ def query(db, actor, action, data, now):
                          (actor,)).fetchone()
         return dict(row) | names.identity(db, actor, now) | {
             'has_accepted_task': attempts.has_accepted_task(db, actor),
+            'jury_count': arbitration.pending_count(db, actor),
             'review_counts': attempts.review_counts(db, actor),
             **attempts.worker_counts(db, actor),
         }
@@ -581,6 +591,8 @@ def query(db, actor, action, data, now):
     if action in ('reviews', 'deliveries'):
         return attempts.reviews(db, actor, data['before'], now, page, as_worker=action == 'deliveries',
                                 parent_attempt_id=data.get('parent_attempt_id'))
+    if action == 'jury':
+        return arbitration.jury(db, actor, data['before'], page)
     if action == 'disputes':
         return attempts.disputes(db, actor, data['before'], data.get('incoming', False), page)
     if action == 'outcomes':
@@ -652,6 +664,8 @@ def query(db, actor, action, data, now):
                     result.update(attempts.claim_status(submission['claimable_at'], now, actor == row['worker']))
                 if result['terms']['dispute']:
                     result.update(dispute_details(db, row))
+        if 'arbitration' in result['terms'] and row['state'] in ('disputed', 'completed'):
+            result.update(arbitration.details(db, result, actor))
         return result
     raise AssertionError('missing query handler')
 
@@ -730,6 +744,8 @@ def mutate(db, actor, action, data, guild, event, now):
                              release='pay_reward_and_return_deposit_on_accept_or_undisputed_claim')
                 terms['dispute']['when'] = 'submitted_before_accept_or_claim'
         terms = terms | eligibility_terms(db, actor, data, now)
+        if 'juror_ids' in data:
+            arbitration.configure(db, actor, data, terms)
         db.execute('''INSERT INTO tasks(id,guild_id,publisher,version,state,created_at)
                       VALUES (?,?,?,1,'open',?)''', (task, guild['guild_id'], actor, now))
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',
@@ -838,9 +854,22 @@ def negotiate(db, row, actor, action, data, event, now, terms):
         return result
     if row['state'] != 'disputed':
         raise Problem(*CONFLICT)
+    if action == 'arbitrate':
+        arbitration.open_case(db, data, event, terms)
+        return result | {'case_id': event, 'dispute_id': data['dispute_id']}
     refund = data['publisher_refund_g']
     if refund > terms['dispute']['max_publisher_refund_g']:
         raise Problem('invalid_amount', 'refund cannot exceed the original publisher funding')
+    if action == 'vote':
+        result.update(case_id=data['case_id'], publisher_refund_g=refund)
+        if arbitration.vote(db, actor, data, event):
+            # The award, not any individual ballot, is the unique escrow release.
+            award = uid()
+            complete(db, row, award, now, refund)
+            result.update(allocation(row, refund), state='completed', closing_event_id=award)
+            db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
+                          VALUES (?,'award-dispute',?,?,?)''', (award, attempt, now, encode(result).decode()))
+        return result
     offer = latest_offer(db, attempt)
     if action == 'propose':
         head = offer or db.execute('SELECT event_id FROM disputes WHERE attempt_id=?', (attempt,)).fetchone()
@@ -865,6 +894,9 @@ def advance(db, row, actor, action, data, event, now):
     task, attempt, deadline = row['task_id'], row['attempt_id'], row['deadline_at']
     terms = json.loads(row['terms'])
     total = row['total_deposit_g']
+    if ('arbitration' in terms and action in ('submit', 'dispute', 'vote')
+            and data['body'].startswith('yonder:hpke:')):
+        raise Problem('invalid_text', 'arbitration requires plaintext evidence and reasons')
     if action in DISPUTE_ACTIONS:
         return attempt, negotiate(db, row, actor, action, data, event, now, terms)
     if action == 'take':
@@ -873,6 +905,7 @@ def advance(db, row, actor, action, data, event, now):
                 data.get('duration_seconds') != duration or
                 data.get('allow_abandon', False) != ('abandon' in terms) or
                 data.get('allow_dispute', False) != bool(terms['dispute']) or
+                data.get('juror_ids') != terms.get('arbitration', {}).get('juror_ids') or
                 data.get('review_seconds') != terms.get('review_seconds') or
                 data.get('allow_subcontract', False) != bool(terms['subcontract']) or
                 data.get('extension_seconds') != terms.get('extension_seconds')):

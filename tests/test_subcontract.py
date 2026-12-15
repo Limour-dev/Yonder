@@ -129,7 +129,7 @@ class Subcontract(ContractCase):
         for i, child in enumerate(siblings):
             self.call(self.b, 'cancel', {'task_id': child['task_id'], 'version': 1}, str(i))
         first = self.call(self.b, 'outcomes', query)
-        self.assertEqual(first['counts'], dict(accepted=0, settled=1, claimed=0, cancelled=20))
+        self.assertEqual(first['counts'], dict(accepted=0, settled=1, claimed=0, arbitrated=0, cancelled=20))
         self.assertEqual((first['total'], first['total_spent_g']), (21, '175'))
         self.assertEqual(len(first['items']), 20)
         self.assertTrue(all(row['state'] == 'cancelled' and row['publisher_spent_g'] == 0

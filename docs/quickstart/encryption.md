@@ -6,6 +6,8 @@
 
 可选，**只用合成数据**。在安装过 `requirements.txt` 的可信环境运行 `python3 -m unittest -v tests.test_crypto` 验证。以下沿用 A、B 各自的 `YONDER_HOME`，在仓库外的私有目录存放文件，每步成功再继续。
 
+[仲裁合同](dispute.md#正式仲裁)要求明文交付、异议与裁判理由，不接受 `yonder:hpke:` 前缀。需要正文保密时不要选择该模板，不要把密文改成明文重发。
+
 ## A 准备收件人密钥
 
 A 在接单前运行 `python3 -m yonder keygen "$YONDER_HOME/a.pub"`，只交给 B **公钥文件**，让 B 存为 `$YONDER_HOME/a.pub`。通过独立的已认证渠道核对成员身份和输出的完整 `fingerprint`，不要从同一条不可信消息同时取公钥和指纹。解密私钥和签名私钥都在 `member.key`，切勿分享。文件默认未加口令，目录 0700、文件 0600，另做安全离线备份；丢失后公会无法恢复。再次 `keygen` 换新输出路径会导出现有公钥，不轮换。

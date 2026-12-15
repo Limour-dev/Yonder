@@ -18,7 +18,7 @@ def priority_active(terms, now):
 
 
 def eligible(actor, row, terms, now):
-    if actor == row['publisher']:
+    if actor == row['publisher'] or actor in terms.get('arbitration', {}).get('juror_ids', ()):
         return False
     if terms['eligible'] == 'one_other_member':
         return True

@@ -21,7 +21,7 @@ SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names'
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
                     'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup'}
 CONTRACTS = {'tests.test_' + name for name in
-             ('cancel', 'timed', 'abandon', 'extend', 'dispute', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
+             ('cancel', 'timed', 'abandon', 'extend', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
     'tests/residency.py': {'tests.test_residency'},
@@ -39,6 +39,7 @@ IMPACT = {
         'tests.test_backup.OnlineBackup',
         'tests.test_wal',
         'tests.test_dispute',
+        'tests.test_arbitration',
         'tests.test_social',
         'tests.test_backup.OutcomeRecovery',
         'tests.test_backup.AttemptRecovery',
@@ -49,6 +50,7 @@ IMPACT = {
         'tests.test_rotate.RotateCLI',
         'tests.test_cli.TwoClients.test_subcontract_after_snapshot_and_parent_abandonment',
         'tests.test_cli.TwoClients.test_extend_then_dispute_and_settle_across_snapshots',
+        'tests.test_cli.TwoClients.test_arbitration_full_refund_and_replay_after_restore',
         'tests.test_cli.TwoClients.test_worker_claim_after_snapshot_and_replay',
     },
     'yonder/names.py': {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery',

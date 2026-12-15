@@ -92,7 +92,7 @@ CREATE TABLE events (
     object_id TEXT NOT NULL,
     created_at TEXT NOT NULL,
     result TEXT NOT NULL,
-    CHECK ((action IN ('timeout','award-name')) = (actor IS NULL)),
+    CHECK ((action IN ('timeout','award-name','award-dispute')) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (request_key IS NULL)),
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
@@ -246,7 +246,27 @@ CREATE TABLE offers (
     publisher_refund_g INTEGER NOT NULL CHECK (publisher_refund_g >= 0)
 ) STRICT;
 CREATE INDEX offers_by_attempt ON offers(attempt_id,seq);
-CREATE UNIQUE INDEX release_once ON events(object_id) WHERE action IN ('accept','settle','claim-payment');
+CREATE UNIQUE INDEX release_once ON events(object_id)
+    WHERE action IN ('accept','settle','claim-payment','award-dispute');
+
+-- Create all three seats atomically on escalation, never merely on submission.
+CREATE TABLE arbitration_seats (
+    seq INTEGER PRIMARY KEY,
+    attempt_id TEXT NOT NULL REFERENCES disputes(attempt_id),
+    juror TEXT NOT NULL REFERENCES members(id),
+    case_id TEXT NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    UNIQUE (attempt_id,juror)
+) STRICT;
+CREATE INDEX seats_by_juror ON arbitration_seats(juror,seq);
+CREATE TABLE ballots (
+    attempt_id TEXT NOT NULL,
+    juror TEXT NOT NULL,
+    event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    publisher_refund_g INTEGER NOT NULL CHECK (publisher_refund_g >= 0),
+    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 2048),
+    PRIMARY KEY (attempt_id,juror),
+    FOREIGN KEY (attempt_id,juror) REFERENCES arbitration_seats(attempt_id,juror)
+) STRICT;
 
 CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
