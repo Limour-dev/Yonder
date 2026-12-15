@@ -206,7 +206,7 @@ def rotate_credential(db, actor, credential, data, now):
 
 
 def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None):
-    """Internal API. Only pass the signing key fingerprint returned by verification."""
+    """Internal API. Pass a verified fingerprint, directly or via a scoped read session."""
     validate(action, data, key)
     if not isinstance(key_hash, str) or not re.fullmatch('[0-9a-f]{64}', key_hash):
         raise Problem(*UNAUTHORIZED)

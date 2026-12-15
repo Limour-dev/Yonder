@@ -17,6 +17,7 @@ from .identity import fingerprint, verify
 from . import rpc
 from .sealed import node_private_key
 from .service import ACTIVE, PAGE_SIZE, execute, expire_due, priority_active
+from .sessions import READ_ACTIONS, ReadSessions
 from .store import Problem, backup, check_database, connect, initialize, utc_now
 from .writer import Writer
 
@@ -61,6 +62,7 @@ class GuildServer:
         self.directory = directory
         self.receiver = receiver
         self.challenges = rpc.Challenges()
+        self.sessions = ReadSessions()
         self.writer = asyncio.Lock()
         self.worker = Writer(directory)
         self.readers = asyncio.Semaphore(READ_SLOTS)
@@ -128,12 +130,31 @@ class GuildServer:
         try:
             [auth] = headers.get_all('Authorization', [])
             [key] = headers.get_all('Idempotency-Key', [''])
+            read = action in READ_ACTIONS and action not in WRITES and not key
+            if auth.startswith('Bearer '):
+                discard = action == 'end-session' and data == {} and not key
+                if not discard and not read:
+                    raise ValueError('signature required')
+                handle = self.sessions.resolve(auth[7:], discard=discard)
+                if handle is None:
+                    raise Problem('invalid_token', 'sign a fresh read', 401)
+                if discard:
+                    return 200, {}
+                # execute rechecks this exact credential and all permissions in the read snapshot.
+                return await self.outcome(handle, action, data, key)
             _, nonce, _, _ = auth.split(' ')
             self.challenges.consume(bytes.fromhex(nonce))
             handle = await asyncio.to_thread(verify, auth, nonce, action, data, key)
         except ValueError:
             raise Problem('unauthorized', 'expected signed member request', 401) from None
-        return await self.outcome(handle, action, data, key)
+        # Opt-in must be part of the signed input, never an unsigned request header.
+        issue = read and isinstance(data, dict) and data.get('read_session') is True
+        if issue:
+            del data['read_session']
+        status, result = await self.outcome(handle, action, data, key)
+        if issue and status == 200:
+            result = result | self.sessions.issue(handle)
+        return status, result
 
     async def outcome(self, handle, action, data, key):
         try:

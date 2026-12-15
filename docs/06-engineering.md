@@ -31,7 +31,7 @@
 - [分包核账](quickstart/recovery.md#启动前只读核对分包)时，`inspect --attempt-id` 和本人 `attempts` 都从接单版本的合同读取 `parent_attempt_id`，按委托 ID 和该轮结案事件匹配 `pay` 得到 `worker_reward_g`，无付款则为零。报告可见直接父尝试 ID，但不展开未指定的尝试，也不汇总下游支出。
 - `inspect --task-id` 从 `effective_tasks` 和当前合同读取[委托版本与优先期](quickstart/recovery.md#启动前只读核对优先权与撤单)。按 `as_of` 分别判断有限优先期和执行截止点，已放弃的优先权不因时间流逝改报自然到期。按 `return` 和 `reward:` 加委托 ID 查发布者退款，不混入退押。只列当前尝试 ID，不返回成员、名单、合同原文或历史尝试。
 - 同一服务只在固定 GET 路径提供网页、JS、CSS 与插图。默认限制本机 Host 与浏览器 Origin。可选[可信反代](quickstart.md#https-反代)按 TCP 对端 IPv4 判断，只接受单一 `X-Forwarded-Proto: https` 声明的外部域名，POST 还须有唯一且与 `https://` 加 Host 一致的 Origin。不使用 `X-Forwarded-For` 判定代理身份，无跨域授权，不从公会目录提供下载。后端仍校验凭证、权限、条款与版本。页面将成员文本按纯文本呈现，不把不可信内容插入 HTML。
-- 网页进入大厅与刷新委托首页、CLI `lobby` 共用 `lobby` 只读操作（明文入口 `POST /v1/lobby`，请求体 `{}` 或仅指定 `chat_limit` 为 0–20）。在同一个 SQLite 读事务内鉴权、取时并查询本人身份与提醒、委托首屏、钱包、公屏摘要和本人私聊、群聊未读数。首屏沿用 `list` 的可见范围和游标，不接受成员 ID 或任意动作组合。续页不跨请求保留快照。
+- 网页进入大厅与刷新委托首页、CLI `lobby` 共用 `lobby` 只读操作（明文入口 `POST /v1/lobby`，业务参数 `{}` 或仅指定 `chat_limit` 为 0–20）。在同一个 SQLite 读事务内鉴权、取时并查询本人身份与提醒、委托首屏、钱包、公屏摘要和本人私聊、群聊未读数。首屏沿用 `list` 的可见范围和游标，不接受成员 ID 或任意动作组合。续页不跨请求保留快照。
 - [委托提醒](quickstart/opportunities.md)与大厅计数共用当前合同和接单资格判定，取时与大厅一致。订阅只关联本人，退订用创建事件 ID；忽略按成员、委托、版本记录，写入前重新检查是否命中。不扫描私密正文，不提前为每位成员生成通知。`lobby.work` 从本人仍执行中的尝试取总数与最早有效截止，过期待结算仍计入，读取不触发罚押。
 - [会话](quickstart/chat.md)按公会公屏、固定双方私聊、固定名单群聊隔离。`participants` 保存个人会话序号与已读位置；消息序号只在各自会话内递增，消息 ID 为发送事件 ID。个人确认必须匹配该会话从最早未读开始的连续来信 ID。档案检索只读主动发布的自述和当前昵称。消息及自述以明文进入节点和备份，聊天不支持正文端到端加密。
 - `publish-profile` 仅在显式传 `share_record: true` 时授权公会成员查看接单结案统计；替换时省略即关闭，`hide-profile` 删除整个档案。`people` 只附授权标记，避免对搜索结果逐个查履历。`profile` 在同一读事务检查授权并从 `attempts` 的全历史计数中只选 `accepted`、`settled`、`abandoned`、`timed_out` 返回 `closed_counts`。不维护独立计数器。
@@ -59,6 +59,9 @@
 
 - `yonder-member` v1 是 UTF-8 JSON（最多 32 KiB）。标准 Base64 保存独立的 ML-DSA-65 与 ML-KEM-768 种子（32、64 字节）。`binding` 签名覆盖域标记、解密种子和连接设置，用于检查损坏，不防持有种子者篡改。可选 `yonder-member-locked` v1 封装全文件：口令 UTF-8、PBKDF2-HMAC-SHA256 60 万轮、随机盐 16 字节、AES-256-GCM、随机 nonce 12 字节、附加数据 `yonder-member:locked:v1`。默认不加口令。网页可接触两个种子，只在可信站点打开。
 - `POST /v1/challenge` 传 `{}` 取一次性挑战，RPC 复用帧挑战。`Authorization: Yonder1 挑战十六进制 公钥Base64 签名Base64`。签名输入为 `["yonder:request:v1",挑战十六进制,动作,幂等键或空串,参数]` 的紧凑 UTF-8 JSON，对象按字段名排序。服务端验签后按原始签名公钥的 SHA-256 小写十六进制指纹查 `credentials.key_hash`。指纹不能代替签名。合同动作也签名，收据按原业务输入幂等；不存可供第三方离线核验的签署原件。
+- `/v1/` 的[只读清单](../yonder/sessions.py)允许在无幂等键的签名查询参数中加 `"read_session":true`。节点验签后移除此字段，查询成功才可随结果返回 `access_token` 和 `expires_in`（秒）。Web 登录随 `lobby` 申请，后续用 `Authorization: Bearer <access_token>` 查数据，不重复申请。令牌不能签发令牌；所有业务写入（含聊天、标读、订阅）仍须一次性签名。CLI 和加密 RPC 不使用会话。
+- 试验默认值：随机 256 位令牌，单进程内存只索引 SHA-256 摘要、原签名公钥指纹和单调时钟截止点，15 分钟固定有效，不滑动续期。每个指纹最多 8 个，超出替换自己的最早会话；全局 4096 个，满时仍返回查询结果，不挤掉其他成员。每次读取在同一数据库快照重查凭证撤销状态和访问权限，轮换后旧会话不能再读。
+- 网页只在当前页面内存持有令牌，到期后下一次读重新签名；重启或淘汰导致 `401 invalid_token` 时，仅该查询可再签一次。离页时尽力以该令牌 `POST /v1/end-session` 传 `{}`，只能丢弃自身会话。令牌泄露可暴露账目、私聊、交付等成员可见数据；只经可信本机、隧道或 HTTPS 访问，代理不得记录认证头或请求、响应正文。
 - [CLI 直连 HTTPS](quickstart/cli.md#直连-https) 复用网页的 `/v1/`，校验证书与主机名，不跟随重定向。代理可见公钥、签名、幂等键和明文正文。内置节点公钥或目录模式存在 `node.pub` 时只用下述加密 RPC。
 - [D15 / E07](09-decisions.md) 仅在启用可选加密时使用 ML-KEM-768（FIPS 203）做密钥封装。[应用层加密](quickstart/rpc.md)与载体分离：[RPC 帧](../yonder/rpc.py)只处理字节，HTTP(S) 适配器负责收发。当前不是 MQTT、裸 TCP 或 UDP 实现。传输密钥归节点，正文解密密钥归收件人，必须独立生成。两层均用下述 HPKE 套件，协议上下文分离。
 - `serve --rpc-home` 可加 `--rpc-fingerprint`，在连接数据库、监听和到期扫描之前，按 `node-keygen` 同一算法核对将交给 RPC 接收器的密钥。预期指纹来自库外，不入库、不自动更新，不能代替对节点 ID、公会 ID 或快照内容的检查。见[恢复步骤](quickstart/rpc.md#节点密钥恢复与轮换)。
@@ -71,7 +74,7 @@
 
 ## M1 与 M2 限时委托（隔离试验）
 
-- `/v1/<action>` 以 POST 传 UTF-8 JSON，客户端只通过 HTTP 办事。`Authorization: Yonder1 …` 标识本人，写入另传 `Idempotency-Key`；不接受代办、自报余额或客户端时间。`join` 首次绑定签名公钥指纹，邀请码只存摘要。已有凭证先检查撤权再看历史收据；`me` 返回当前 `credential_id`，可由本人[轮换登录凭证](quickstart/members.md#成员凭证轮换)。请求上限 64 KiB，列表每页 20 条。
+- `/v1/<action>` 以 POST 传 UTF-8 JSON，客户端只通过 HTTP 办事。`Authorization: Yonder1 …` 标识本人（只读会话也可用 `Bearer`），写入另传 `Idempotency-Key`；不接受代办、自报余额或客户端时间。`join` 首次绑定签名公钥指纹，邀请码只存摘要。已有凭证先检查撤权再看历史收据；`me` 返回当前 `credential_id`，可由本人[轮换登录凭证](quickstart/members.md#成员凭证轮换)。请求上限 64 KiB，列表每页 20 条。
 - `join` 可省略 `name`。`me` 返回当前 `name`（无租约为成员 ID）、`name_lease` 和本人 `leading_bid`。`show` 的 `publisher_name`、`worker_name` 为当前显示名，不写入合同。`name_leases` 按规范名和成员分别唯一；`lease-name` 申领普通名，`renew-name` 核对本人 `lease_id` 和 `price_g` 再换发，`release-name` 按本人租约 ID 放弃。按服务端 UTC 即时判断到期，不依赖后台清理。历史收据保留原值。
 - `rare-names` 分页列出建会时指定的稀有昵称。`bid-name` 确认本轮 `auction_id`、整额 `amount_g` 和已有租约的 `replace_lease_id`。每轮只保留一个领先出价，同一成员只能领先一轮。扫描器在同一事务收取托管、替换租约、写入按轮唯一的 `award-name` 系统事件并更换轮次 ID；重复扫描或旧轮迟到请求不能再扣款。详见[昵称租约](quickstart/names.md)。
 - `name-notices` 传 `before`（首屏 0），与 `me` 共用当前租约提醒及未读结果数。按本人 `bid-name` 事件关联从对应托管账户转出的 `name_refund`、`name_rent`，按流水序号倒序分页。`resolution_event_id` 来自该笔本人可见流水的 `event_id`，不返回触发退款的其他成员的收据。稀有昵称续租费从钱包支付，不产生中标通知。`read-name-notice` 要求 `bid_id` 与幂等键相同，先核对本人出价已有结果，复用 `(actor,action,request_key)` 唯一收据记录已读时间。

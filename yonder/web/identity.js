@@ -56,13 +56,13 @@ export async function loadMember(text, passphrase) {
     if (!ml_dsa65.verify(unpack(doc.binding, 3309), binding(doc), pair.publicKey)) throw Error('binding');
     const config = doc.extensions?.connection ?? {};
     if (config.node_public_key || (config.origin && config.origin !== location.origin)) throw Error('origin');
-    return pair;
+    return memberSession(pair);
   } catch {
     throw Error('请核对 member.key、口令和公会网址。加密 RPC 身份请使用 CLI。');
   }
 }
 
-export async function authorize(pair, action, data, key, signal) {
+async function authorize(pair, action, data, key, signal) {
   const response = await fetch('/v1/challenge', {method: 'POST', mode: 'same-origin', redirect: 'error',
     credentials: 'omit', headers: {'Content-Type': 'application/json'}, body: '{}', signal});
   if (!response.ok) throw Error('无法获取登录挑战，请稍后重试');
@@ -71,4 +71,50 @@ export async function authorize(pair, action, data, key, signal) {
   if (typeof challenge !== 'string' || !/^[a-f0-9]{64}$/.test(challenge)) throw Error('无效登录挑战');
   const message = encode(['yonder:request:v1', challenge, action, key || '', data]);
   return `Yonder1 ${challenge} ${b64(pair.publicKey)} ${b64(ml_dsa65.sign(message, pair.secretKey))}`;
+}
+
+function post(action, data, authorization, key, signal, keepalive = false) {
+  const headers = {'Content-Type': 'application/json', Authorization: authorization};
+  if (key) headers['Idempotency-Key'] = key;
+  return fetch(`/v1/${action}`, {method: 'POST', mode: 'same-origin', redirect: 'error',
+    credentials: 'omit', headers, body: JSON.stringify(data), signal, keepalive});
+}
+
+// Credentials belong to this loaded identity only, never to a page preview or a receipt.
+function memberSession(pair) {
+  let token, expires = 0, acquiring = false;
+  async function request(action, data, key, signal) {
+    if (!key && token && performance.now() < expires) {
+      const used = token;
+      const response = await post(action, data, `Bearer ${used}`, key, signal);
+      const result = await response.json();
+      signal.throwIfAborted();
+      if (response.status !== 401 || result.error !== 'invalid_token') return {response, result};
+      // Server restart or eviction: only this read may make one signed recovery attempt.
+      if (token === used) token = null;
+    }
+    // Parallel reads can sign independently, but only one asks for a new session.
+    const start = performance.now();
+    const issue = !key && !acquiring && (!token || start >= expires);
+    if (issue) acquiring = true;
+    try {
+      const input = issue ? {...data, read_session: true} : data;
+      const proof = await authorize(pair, action, input, key, signal);
+      const response = await post(action, input, proof, key, signal);
+      const {access_token, expires_in, ...result} = await response.json();
+      signal.throwIfAborted();
+      if (issue && response.ok && access_token) {
+        token = access_token;
+        expires = start + expires_in * 1000;
+      }
+      return {response, result};
+    } finally {
+      if (issue) acquiring = false;
+    }
+  }
+  function close() {
+    if (token) post('end-session', {}, `Bearer ${token}`, undefined, undefined, true).catch(() => {});
+    token = null;
+  }
+  return {request, close};
 }

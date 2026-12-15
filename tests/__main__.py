@@ -59,6 +59,7 @@ IMPACT = {
     'requirements.txt': SERVER,
     'yonder/__main__.py': CLIENTS,
     'yonder/server.py': SERVER,
+    'yonder/sessions.py': SERVER,
     'yonder/writer.py': SERVER,
     'yonder/httpd.py': CLIENTS | {'tests.test_server'},
     'tests/client.py': CLIENTS,

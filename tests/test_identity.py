@@ -6,12 +6,15 @@ import os
 import shutil
 import subprocess
 import sys
+import unittest
 from unittest.mock import patch
 
 from tests.client import ClientCase
 from yonder import __main__ as cli
 from yonder.common import encode
 from yonder.identity import Member, b64
+from yonder.service import FIELDS, WRITES
+from yonder.sessions import READ_ACTIONS, ReadSessions, TTL
 from yonder.store import connect
 
 
@@ -68,6 +71,58 @@ class Identity(ClientCase):
         self.assertEqual(send(auth), 401)
         self.assertEqual(send(proof()), 200)
 
+    def request(self, auth, action, data=None, **headers):
+        headers.update({'Content-Type': 'application/json', 'Authorization': auth})
+        status, _, raw = self.http('/v1/' + action, headers=headers, data=encode(data or {}))
+        return status, json.loads(raw)
+
+    def bearer(self, who='A'):
+        data = {'read_session': True}
+        proof = self.proof(who, 'me', data)
+        status, result = self.request(proof, 'me', data)
+        self.assertEqual(status, 200)
+        self.assertEqual(result['expires_in'], 900)
+        self.assertRegex(result['access_token'], r'^[A-Za-z0-9_-]{43}$')
+        self.assertEqual(self.request(proof, 'me', data)[0], 401)
+        return 'Bearer ' + result['access_token']
+
+    def test_session_requires_signed_opt_in_and_never_authorizes_writes(self):
+        self.assertEqual(READ_ACTIONS, FIELDS.keys() - WRITES)
+        opt_in = {'read_session': True}
+        self.assertEqual(self.request(self.proof('A', 'me', {}), 'me', opt_in)[0], 401)
+        self.assertNotIn('access_token', self.cli('A', 'me'))
+        auth = self.bearer()
+        self.assertEqual(self.request(auth, 'me'), (200, self.cli('A', 'me')))
+        self.assertEqual(self.request(auth, 'wallet'), (200, self.cli('A', 'wallet')))
+        self.assertEqual(self.request(auth, 'me', opt_in)[0], 400)
+        self.assertEqual(self.request(auth, 'me', Origin='https://example.invalid')[0], 403)
+        self.assertEqual(self.request(auth, 'me', **{'Idempotency-Key': 'k'})[0], 401)
+        for action in WRITES | {'unknown'}:
+            with self.subTest(action=action):
+                self.assertEqual(self.request(auth, action)[0], 401)
+                self.assertEqual(self.request(auth, action, {'body': 'test'}, **{'Idempotency-Key': 'k'})[0], 401)
+        self.assertEqual(self.request(auth, 'end-session'), (200, {}))
+        self.assertEqual(self.request(auth, 'me')[1]['error'], 'invalid_token')
+
+    def test_sessions_recheck_role_rotation_and_restart(self):
+        invitation = self.root / 'B.invite'
+        self.cli('A', 'invite', invitation)
+        joined = self.cli('B', 'join', 'B', invitation)
+        a, b = self.bearer(), self.bearer('B')
+        self.assertEqual(self.request(b, 'me')[1]['member_id'], joined['member_id'])
+        self.assertEqual(self.request(b, 'invites', {'before': 0})[0], 403)
+        data = {'before': 0, 'read_session': True}
+        status, result = self.request(self.proof('B', 'invites', data), 'invites', data)
+        self.assertEqual(status, 403)
+        self.assertNotIn('access_token', result)
+        self.cli('A', 'rotate', '--credential-id', self.cli('A', 'me')['credential_id'])
+        self.assertEqual(self.request(a, 'wallet')[0], 401)
+        self.assertEqual(self.request(b, 'wallet')[0], 200)
+        self.stop()
+        self.start(self.guild)
+        self.assertEqual(self.request(b, 'wallet')[1]['error'], 'invalid_token')
+        self.assertEqual(self.request(self.bearer(), 'wallet')[0], 200)
+
     def test_locked_rotation_preserves_recipient_and_extensions(self):
         path = self.root / 'private.key'
         self.member.extensions['future'] = {'tag': '测试'}
@@ -101,3 +156,25 @@ class Identity(ClientCase):
             self.file.chmod(0o644)
             with self.assertRaises(ValueError):
                 Member.load(self.file)
+
+
+class SessionPool(unittest.TestCase):
+    def test_fixed_expiry_and_capacity_isolation(self):
+        pool = ReadSessions()
+        with patch('yonder.sessions.monotonic', return_value=10) as now, \
+                patch('yonder.sessions.MAX_SESSIONS', 2), patch('yonder.sessions.PER_KEY', 1):
+            first = pool.issue('a')['access_token']
+            self.assertNotIn(first, repr(pool.entries))
+            other = pool.issue('b')['access_token']
+            self.assertEqual(pool.issue('c'), {})
+            now.return_value += 1
+            replacement = pool.issue('a')['access_token']
+            self.assertIsNone(pool.resolve(first))
+            now.return_value = 10 + TTL - 1
+            self.assertEqual(pool.resolve(other), 'b')
+            now.return_value += 1
+            self.assertIsNone(pool.resolve(other))
+            self.assertEqual(pool.resolve(replacement), 'a')
+            now.return_value += 1
+            self.assertIn('access_token', pool.issue('c'))
+            self.assertEqual(len(pool.entries), 1)

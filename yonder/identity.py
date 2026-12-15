@@ -1,4 +1,4 @@
-"""Portable member v1. Only a public key and a single-use signature go on the wire."""
+"""Portable member v1. Private keys stay local; each signature binds one request."""
 
 import base64
 from dataclasses import dataclass, field

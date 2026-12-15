@@ -1,4 +1,4 @@
-import {authorize, createMember, loadMember} from './identity.js';
+import {createMember, loadMember} from './identity.js';
 const $ = id => document.getElementById(id);
 const states = {open: '待接单', working: '进行中', submitted: '待验收', disputed: '异议中', completed: '已结算', cancelled: '已撤单'};
 const workStates = {open: states.open, working: states.working, pending_timeout: '已到期，待结算', submitted: states.submitted,
@@ -69,7 +69,7 @@ function parseInvite(input) {
   return raw.toUpperCase().match(/.{4}/g).join('-');
 }
 
-let signingPair, member, task, listing, active, pending;
+let session, member, task, listing, active, pending;
 const main = document.querySelector('main');
 const pages = new Map();
 
@@ -133,11 +133,7 @@ async function run(fn, exclusive = false) {
 async function api(action, data = {}, key) {
   const op = active;
   const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);
-  const headers = {'Content-Type': 'application/json', Authorization: await authorize(signingPair, action, data, key, signal)};
-  if (key) headers['Idempotency-Key'] = key;
-  const response = await fetch(`/v1/${action}`, {method: 'POST', mode: 'same-origin',
-    redirect: 'error', credentials: 'omit', headers, body: JSON.stringify(data), signal});
-  const result = await response.json();
+  const {response, result} = await session.request(action, data, key, signal);
   // Even a response already buffered when navigation cancelled cannot mutate the next view or pending write.
   signal.throwIfAborted();
   if (response.status >= 500) throw Error('服务暂不可用，请稍后重试');
@@ -187,6 +183,7 @@ window.addEventListener('beforeunload', event => {
   if (pending) { event.preventDefault(); event.returnValue = true; }
 });
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+window.addEventListener('pagehide', () => session?.close());
 $('logout').onclick = () => location.reload();
 
 function download(filename, value) {
@@ -227,7 +224,7 @@ $('join').onsubmit = event => {
     if (await readFile('savedKey') !== candidate) {
       throw Error('文件与本页生成的凭证不符，未发起入会。请选回刚保存的 member.key。');
     }
-    signingPair = await loadMember(candidate, $('newPassword').value);
+    session = await loadMember(candidate, $('newPassword').value);
     return write('join', name ? {name, invite} : {invite}, async () => {
       $('backup').hidden = false;
       $('join').reset();
@@ -240,7 +237,7 @@ $('login').onsubmit = event => {
   event.preventDefault();
   run(async () => {
     const value = await readFile('key');
-    signingPair = await loadMember(value, $('password').value);
+    session = await loadMember(value, $('password').value);
     return enter();
   });
 };

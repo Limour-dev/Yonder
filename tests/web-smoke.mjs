@@ -146,6 +146,32 @@ Member.load(Path(sys.argv[1]), '仅供测试')`, copy]);
   await check(`!q('guild').hidden && q('available').textContent === '1,000 G'`);
 });
 
+test('Read session: one round trip, signed recovery, no write retry', async t => {
+  const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/A/member.key`);
+  await click('#enter');
+  await evaluate(`const send = window.fetch, calls = []; let discard = true;
+    window.fetch = async (url, init) => {
+      const scheme = init.headers.Authorization?.split(' ')[0] || '-';
+      calls.push(url + ':' + scheme);
+      if (scheme === 'Bearer' && discard) {
+        discard = false;
+        await send('/v1/end-session', {...init, body:'{}'});
+      }
+      if (url === '/v1/invite') return new Response(JSON.stringify({error:'unauthorized'}), {status:401});
+      return send(url, init);
+    }`);
+  await click('#ledger');
+  await check(`calls.splice(0).join(',') === '/v1/history:Bearer,/v1/challenge:-,/v1/history:Yonder1' && q('notice').hidden`);
+  await click('#board');
+  await check(`calls.splice(0).join(',') === '/v1/lobby:Bearer' && q('notice').hidden`);
+  await click('#invite');
+  await check(`calls.join(',') === '/v1/challenge:-,/v1/invite:Yonder1' && q('message').textContent.includes('失效')`);
+});
+
 test('Navigation: preview, refresh, replace late reads and wait for a real receipt', async t => {
   const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
@@ -913,7 +939,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#board');
   await evaluate(`pages.length = 0; window.fetch = (...args) => { pages.push(args[0]); return fetchLogin(...args); }`);
   await click('.card');
-  assert.equal((await evaluate(`window.fetch = fetchLogin; pages.join(',')`)).value, '/v1/challenge,/v1/show');
+  assert.equal((await evaluate(`window.fetch = fetchLogin; pages.join(',')`)).value, '/v1/show');
   await check(`q('terms').textContent.includes('仅指定成员') && q('terms').textContent.includes('你符合接单资格')`);
   await check(`q('decline').hidden && q('cancel').hidden`);
   await click('#take');
