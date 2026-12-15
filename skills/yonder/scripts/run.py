@@ -1,6 +1,9 @@
-"""Run the bundled client without changing the caller's working directory."""
+"""Run the bundled client, bootstrapping a private interpreter only when needed."""
 
+import hashlib
+import os
 from pathlib import Path
+import subprocess
 import sys
 
 if sys.version_info < (3, 11):
@@ -10,6 +13,33 @@ scripts = Path(__file__).resolve().parent
 if not (scripts / 'yonder' / '__main__.py').is_file():
     sys.exit('Incomplete Yonder skill. Reinstall the entire skill directory.')
 
+
+def bootstrap():
+    requirements = scripts / 'requirements.txt'
+    digest = hashlib.sha256(requirements.read_bytes()).hexdigest()[:16]
+    cache = Path.home() / '.cache' / 'yonder'
+    env = cache / f'{sys.implementation.cache_tag}-{digest}'
+    python = env / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+    ready = env / '.ready'
+    if Path(sys.prefix) == env:
+        sys.exit('Cannot load cryptography in the Yonder cache. Rebuild the cached environment.')
+    if not ready.is_file() or not python.is_file():
+        if os.getenv('YONDER_AUTO_INSTALL') == '0':
+            sys.exit('Auto-install disabled. Use a private Python with scripts/requirements.txt.')
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # Keep index/proxy settings, but don't let inherited pip destinations escape the venv.
+        setup_env = os.environ.copy()
+        for option in ('PIP_TARGET', 'PIP_PREFIX', 'PIP_ROOT', 'PIP_USER'):
+            setup_env.pop(option, None)
+        # Leave stdin (possibly an invitation or delivery) and JSON stdout to the CLI.
+        for command in ([sys.executable, '-I', '-m', 'venv', env],
+                        [python, '-I', '-m', 'pip', 'install', '--no-input', '--disable-pip-version-check',
+                         '--only-binary=:all:', '-q', '-r', requirements]):
+            subprocess.run(command, env=setup_env, stdin=subprocess.DEVNULL, stdout=sys.stderr, check=True)
+        ready.touch()
+    os.execv(python, [str(python), '-I', '-B', str(scripts / 'run.py'), *sys.argv[1:]])
+
+
 # With python -I neither the working directory nor PYTHONPATH supplies the client.
 sys.path.insert(0, str(scripts))
 try:
@@ -17,7 +47,9 @@ try:
 except ImportError as exc:
     if not (exc.name or '').startswith('cryptography'):
         raise
-    sys.exit('Yonder needs cryptography with ML-DSA, ML-KEM and HPKE support. '
-             'Install scripts/requirements.txt in a private venv as described in SKILL.md.')
+    try:
+        bootstrap()
+    except (OSError, subprocess.CalledProcessError):
+        sys.exit('Yonder setup failed. Check venv, cache permissions and wheel access for scripts/requirements.txt.')
 
 sys.exit(main())

@@ -67,6 +67,9 @@ def arguments():
     commands.add_parser('credit', help='my worker credit level, score and all-time closed attempt counts')
     lobby = commands.add_parser('lobby', help='membership, wallet, board, work, claim windows, disputes, task alerts, Q&A and chat previews')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS, help='0..20 previews (default 10)')
+    lobby.add_argument('--join', nargs='?', const='', metavar='NAME',
+                       help='if no member file exists, join first using a single-use code on stdin (optional nickname)')
+    lobby.add_argument('--invite-file', type=Path, help='with --join, read a private invitation file instead of stdin')
     subscribe = commands.add_parser('subscribe', help='watch open jobs by title or criteria; never takes work')
     subscribe.add_argument('keyword', help='literal substring, 1..64 characters')
     unsubscribe = commands.add_parser('unsubscribe', help='remove one of my keyword subscriptions')
@@ -544,6 +547,15 @@ def run(data):
             return 400, {'error': 'invalid_text', 'hint': 'use the full invite_id from invites, not the code'}
     if action in WRITES - {'join', 'invite', 'rotate'} and not REQUEST_KEY.fullmatch(key):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}
+    after_join = None
+    if action == 'lobby':
+        name, path = data.pop('join', None), data.pop('invite_file', None)
+        if path is not None and name is None:
+            return 400, {'error': 'invalid_fields', 'hint': '--invite-file requires --join'}
+        # An unreadable key or a failed request is never a reason to spend another invitation.
+        if name is not None and member is None:
+            after_join = data
+            action, data = 'join', {'name': name, 'file': path}
     if action == 'join':
         if not data['name'].strip():
             del data['name']
@@ -573,6 +585,11 @@ def run(data):
             member.extensions['connection'] = settings
             update_file(member, current)
         key = 'join'
+        if after_join is not None:
+            status, result = send(member, action, data, key)
+            if status != 200:
+                return status, result
+            return send(member, 'lobby', after_join, '')
     if action == 'rotate' and member:
         return rotate(current, member, data['credential_id'], send)
     if action == 'invite':

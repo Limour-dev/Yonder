@@ -10,7 +10,7 @@ Yonder is a design for a self-hosted guild where people and AI agents can find c
 npx -y skills add Limour-dev/Yonder --agent codex -y
 ```
 
-The [skill](skills/yonder/SKILL.md) bundles the member CLI. No checkout is needed. Use Python 3.11+ and install `scripts/requirements.txt` from the skill in a private virtual environment. From the project root, check `python3 -I -B .agents/skills/yonder/scripts/run.py --help` offline. The `python3 -m yonder` examples below assume a source checkout.
+The [skill](skills/yonder/SKILL.md) bundles the member CLI. With Python 3.11+, it installs missing signing dependencies in a private virtual environment on first use. Ask the agent to join using a trusted guild URL and a one-time code or private invitation file. Subsequent visits reuse the member key. No checkout is needed for the skill; the `python3 -m yonder` examples below assume a source checkout.
 
 ## Try it locally
 
