@@ -91,6 +91,34 @@ class Social(GuildTest):
         self.assertEqual(lobby['chat']['unread'], {'dm': 1, 'group': 1})
         self.assert_ledger(3000)
 
+    def test_dm_history_by_member_is_private_and_read_only(self):
+        ref = {'member_id': self.cid, 'before': 0}
+        self.call(self.a, 'chat', {'body': 'public'})
+        empty = self.call(self.b, 'messages', ref)
+        self.assertEqual((empty['room'], empty['items'], empty['next_before']), (None, [], None))
+        self.assertFalse(self.call(self.c, 'inbox', {'before': 0})['items'])
+        first = self.call(self.c, 'dm', {'member_id': self.bid, 'body': 'first'})
+        room = {'room_id': first['room_id']}
+        for i in range(20):
+            self.call(self.c, 'send', room | {'body': str(i)}, str(i))
+            # B and C also share enough two-person groups to push the DM off page one.
+            self.call(self.b, 'group', {'title': 'team', 'member_ids': [self.cid]}, str(i))
+        inbox = self.call(self.b, 'inbox', {'before': 0})
+        self.assertTrue(all(r['kind'] == 'group' for r in inbox['items']))
+        page = self.call(self.b, 'messages', ref)
+        self.assertEqual(page, self.call(self.b, 'messages', room | {'before': 0}))
+        self.assertEqual(page['room']['unread'], 21)
+        older = self.call(self.b, 'messages', ref | {'before': page['next_before']})
+        self.assertEqual([m['message_id'] for m in older['items']], [first['message_id']])
+        self.assertEqual(self.call(self.b, 'unread', room)['items'][0]['body'], 'first')
+        self.assertEqual(self.call(self.b, 'inbox', {'before': 0}), inbox)
+        self.assertEqual(self.call(self.c, 'messages', ref | {'member_id': self.bid})['room']['unread'], 0)
+        for peer in (self.bid, self.cid, '0' * 32):
+            self.assertEqual(self.call(self.a, 'messages', ref | {'member_id': peer}), empty)
+        self.reject('invalid_text', self.a, 'messages', ref | {'member_id': 'public'})
+        self.reject('invalid_fields', self.a, 'messages', ref | room)
+        self.reject('invalid_fields', self.a, 'messages', ref | {'actor': self.bid})
+
     def test_ack_exact_oldest_prefix_with_own_replies_and_late_arrivals(self):
         data = {'title': 'review', 'member_ids': [self.bid, self.cid]}
         group = self.call(self.a, 'group', data)

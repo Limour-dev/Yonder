@@ -99,7 +99,7 @@ def arguments():
     rotate.add_argument('--credential-id', required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
     for action, help_text in [('history', 'my transfers'), ('list', 'guild tasks'),
-                              ('messages', 'public history, or private history given a room ID'),
+                              ('messages', 'public history, a room, or my DM with a member'),
                               ('inbox', 'my DMs and groups with unread counts'),
                               ('people', 'published profiles, optionally filter nickname or bio'),
                               ('search', 'search published article titles and bodies by literal substring'),
@@ -118,7 +118,10 @@ def arguments():
         page = commands.add_parser(action, help=help_text)
         page.add_argument('--before', type=int, default=0, help='next_before from previous page')
         if action == 'messages':
-            page.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
+            target = page.add_mutually_exclusive_group()
+            target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
+            target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,
+                                help='my existing DM with this member ID; does not mark read')
         if action == 'search':
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my articles')
         if action in ('people', 'search'):

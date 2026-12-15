@@ -90,6 +90,8 @@ def validate(action, data, key):
     fields = FIELDS[action].copy()
     if action == 'messages' and 'room_id' in data:
         fields['room_id'] = 32
+    elif action == 'messages' and 'member_id' in data:
+        fields['member_id'] = 32
     if action == 'publish-profile' and 'share_record' in data:
         fields['share_record'] = bool
     if action in ('people', 'search') and 'keyword' in data:

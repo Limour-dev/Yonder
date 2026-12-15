@@ -53,6 +53,12 @@ def incoming(db, actor, room, now, limit):
             ORDER BY m.seq LIMIT ?''', (now, room['room_id'], room['read_seq'], actor, limit))]
 
 
+def find_dm(db, actor, peer):
+    pair = ':'.join(sorted((actor, peer)))
+    row = db.execute('SELECT id FROM rooms WHERE pair=?', (pair,)).fetchone()
+    return pair, row[0] if row else None
+
+
 def query(db, actor, action, data, now, page, page_size):
     if action == 'profile':
         row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
@@ -81,6 +87,11 @@ def query(db, actor, action, data, now, page, page_size):
         result['total_unread'] = db.execute(f'SELECT coalesce(sum(unread),0) FROM ({ROOMS})', (actor,)).fetchone()[0]
         return result
     room_id = data.get('room_id', 'public')
+    if action == 'messages' and 'member_id' in data:
+        _, room_id = find_dm(db, actor, data['member_id'])
+        if room_id is None:
+            # No public fallback, membership probe or room creation on a history lookup.
+            return {'room': None, 'items': [], 'next_before': None}
     room = {'kind': 'public'}
     if room_id != 'public':
         room = membership(db, actor, room_id)
@@ -98,10 +109,9 @@ def create_room(db, actor, others, title=None):
     members = [actor, *others]
     pair = None
     if title is None:
-        pair = ':'.join(sorted(members))
-        existing = db.execute('SELECT id FROM rooms WHERE pair=?', (pair,)).fetchone()
+        pair, existing = find_dm(db, actor, others[0])
         if existing:
-            return existing[0]
+            return existing
     room = uid()
     db.execute('INSERT INTO rooms VALUES (?,?,?,?)', (room, 'dm' if pair else 'group', pair, title))
     db.executemany('''INSERT INTO participants(room_id,member_id,seq)

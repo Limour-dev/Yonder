@@ -64,6 +64,7 @@ class TwoClients(ClientCase):
         self.cli('B', 'publish-profile', '--key', 'bio', body=b'proofreading')
         peer = self.cli('A', 'lobby', '--chat-limit', '1')['chat']['public'][0]['sender']
         self.assertEqual(self.cli('A', 'profile', peer)['bio'], 'proofreading')
+        self.assertIsNone(self.cli('A', 'messages', '--with', peer)['room'])
         first = self.cli('A', 'dm', peer, '--key', 'ask', body=b'interested?')
         group = self.cli('A', 'group', 'team', peer, ids['C'], '--key', 'team')['room_id']
         self.cli('A', 'send', group, '--key', 'plan', body=b'plan')
@@ -72,6 +73,8 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
         room = first['room_id']
         self.cli('C', 'messages', room, error='not_found')
+        self.assertEqual(self.cli('A', 'messages', '--with', peer), self.cli('A', 'messages', room))
+        self.assertIsNone(self.cli('C', 'messages', '--with', peer)['room'])
         self.assertEqual(self.cli('B', 'unread', room)['items'][0]['body'], 'interested?')
         self.cli('B', 'read-chat', room, first['message_id'], '--key', 'read')
         self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 0, 'group': 1})

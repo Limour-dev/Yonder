@@ -586,7 +586,12 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   const lookup = cli(['take', sub.task_id, '--version', '1', '--key', 'lookup'], '', 'C');
   cli(['submit', lookup.attempt_id, '--key', 'answer'], '协调世界时', 'C');
   assert.equal(cli(['show', sub.task_id]).submission.body, '协调世界时');
-  await click('#board');
+  // B resumes without a task ID, room ID or any prior browser state.
+  await open(url);
+  cli(['send', request.room_id, '--key', 'note'], '已核对译名', 'C');
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
   await click('#workReminder button:last-child');
   await check(`q('listSummary').textContent.includes('未提交 1 单') && q('items').textContent.includes('${main.deadline_at}')`);
   await check(`q('items').textContent.includes('查看子单 · 待验收与异议 1') && !q('items').textContent.includes('协调世界时')`);
@@ -597,9 +602,16 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   // B asks C for clarification in their existing DM, not the upstream conversation with A.
   await check(`!q('contactParty').hidden && q('contactParty').textContent === '私聊接单者'`);
   await click('#contactParty');
-  await check(`!q('conversations').hidden && q('recipient').readOnly && q('recipient').value === '${partner}'`);
+  await check(`!q('conversations').hidden && !q('thread').hidden && q('audience').textContent.includes('${partner}')`);
+  await check(`q('audience').textContent.includes('${request.room_id}') && q('messages').textContent.includes('已核对译名')`);
+  await check(`q('loadUnread').textContent.includes('2 条') && q('ack').hidden`);
   await check(`q('contactContext').textContent.includes('${lookup.attempt_id}') && !q('chatBody').value`);
-  await check(`!q('conversations').innerText.includes('协调世界时') && q('thread').hidden`);
+  await check(`!q('conversations').innerText.includes('协调世界时') && !q('messages').textContent.includes('私聊回复')`);
+  await click('#contactContext button');
+  await check(`!q('accept').hidden && q('taskId').textContent.includes('${lookup.attempt_id}')`);
+  assert.equal(cli(['messages', '--with', partner]).room.unread, 2);
+  assert.equal(balance('B'), available - 30);
+  await click('#contactParty');
   const incomingC = () => cli(['unread', request.room_id], '', 'C').items.map(m => m.body);
   assert.deepEqual(incomingC(), ['查一个词，30 G？']);
   await evaluate(`q('chatBody').value = '请补充出处';
@@ -615,7 +627,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.deepEqual(incomingC(), ['查一个词，30 G？', '请补充出处']);
   cli(['send', request.room_id, '--key', 'explain'], '见术语表第二页', 'C');
   await click('#loadUnread');
-  await check(`q('messages').textContent.includes('见术语表第二页') && q('ack').textContent.includes('2 条')`);
+  await check(`q('messages').textContent.includes('见术语表第二页') && q('ack').textContent.includes('3 条')`);
   await click('#contactContext button');
   await check(`!q('detail').hidden && !q('accept').hidden && q('taskId').textContent.includes('${lookup.attempt_id}')`);
   assert.equal(cli(['show', job.task_id]).deadline_at, main.deadline_at);
@@ -779,7 +791,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('caseDetails').textContent.includes('missing sources') && q('dispute').hidden && q('accept').hidden`);
   await check(`!q('contactParty').hidden && q('contactParty').textContent === '私聊发布者'`);
   await click('#contactParty');
-  await check(`q('recipient').value === '${b.member_id}' && !q('chatBody').value`);
+  await check(`q('audience').textContent.includes('${b.member_id}') && !q('chatBody').value`);
+  await check(`q('messages').textContent.includes('私聊回复') && !q('messages').textContent.includes('已核对译名')`);
   await check(`!['private delivery', 'missing sources'].some(s => q('conversations').innerText.includes(s))`);
   await evaluate(`q('chatBody').value = '仅给发布者'`);
   await click('#publicRoom');
@@ -969,6 +982,10 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await latestAs('C');
   await click('#contactParty');
   await check(`q('contactContext').textContent.includes('${secondRound.attempt_id}')`);
+  await check(`q('thread').hidden && q('audience').textContent.includes('暂无双方私聊') && !q('chatBody').value`);
+  const otherWorker = cli(['show', failedId]).worker;
+  await check(`q('recipient').readOnly && q('recipient').value === '${otherWorker}'`);
+  assert.equal(cli(['messages', '--with', otherWorker], '', 'C').room, null);
   cli(['abandon', secondRound.attempt_id, '--key', 'other-note'], 'yonder:hpke:v1:invalid', 'D');
   await click('#contactContext button');
   await check(`q('message').textContent.includes('尝试已变化') && !q('conversations').hidden`);

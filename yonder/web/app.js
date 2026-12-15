@@ -843,6 +843,8 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   view('conversations');
   $('compose').reset();
   $('groupForm').reset();
+  $('messages').replaceChildren();
+  $('messages').scrollTop = 0;
   $('proposal').replaceChildren();
   const context = $('contactContext');
   context.replaceChildren();
@@ -850,7 +852,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
     const back = text('button', '返回本轮委托', 'quiet');
     back.onclick = () => run(() => show(origin.task_id, origin.attempt_id));
     context.append(text('small', `联系${origin.role} · 尝试 ${origin.attempt_id}（编号不会随消息发送）\n` +
-      '私聊不会暂停计时，也不替代交付、验收或和解。'), back);
+      '双方私聊不按委托分隔。查看历史不会标读，聊天不暂停计时，也不替代交付、验收或和解。'), back);
   }
   $('groupForm').hidden = action !== 'group';
   $('compose').hidden = action === 'group';
@@ -875,9 +877,14 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
 
 async function newConversation(kind, recipient = '', origin) {
   await inbox();
+  if (origin) {
+    const page = await api('messages', {member_id: recipient, before: 0});
+    if (page.room) return renderThread(page, {origin});
+  }
   composer(kind, {recipient, origin});
   $('roomName').textContent = kind === 'group' ? '新建群聊' : '发起私聊';
-  $('audience').textContent = kind === 'group' ? '加入 1–15 位同伴。名单对全群可见，创建后不可变更。' : '请核对成员 ID，不要使用昵称。';
+  $('audience').textContent = kind === 'group' ? '加入 1–15 位同伴。名单对全群可见，创建后不可变更。'
+    : origin ? '暂无双方私聊。发送第一条消息后才会创建会话。' : '请核对成员 ID，不要使用昵称。';
 }
 $('groupForm').onsubmit = event => {
   event.preventDefault();
@@ -891,14 +898,17 @@ $('groupForm').onsubmit = event => {
 async function thread(room_id, {unread = false, before = 0, origin} = {}) {
   const target = room_id ? {room_id} : {};
   const page = unread ? await api('unread', target) : await api('messages', {...target, before});
+  renderThread(page, {unread, before, origin});
+}
+
+function renderThread(page, {unread, before, origin}) {
   const {room, items} = page;
+  const {room_id} = room;
   if (!before) {
     composer(room_id ? 'send' : 'chat', {room_id, origin});
     $('roomName').textContent = roomTitle(room);
     $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
     if (room.kind === 'dm') $('proposal').append(targetButton(room.members.find(m => m.member_id !== member).member_id));
-    $('messages').replaceChildren();
-    $('messages').scrollTop = 0;
   }
   $('messages').append(...items.map(chatLine));
   if (!items.length && !before) $('messages').append(text('p', unread ? '未读已清空。可刷新历史查看完整对话。' : '还没有消息。'));
