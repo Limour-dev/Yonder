@@ -534,9 +534,24 @@ function targetButton(memberId) {
   };
   return button;
 }
-function profileCard({member_id, name, bio}) {
+function recordSummary(counts) {
+  return ['accepted', 'settled', 'abandoned', 'timed_out']
+    .map(state => `${workStates[state]} ${counts[state]}`).join(' · ');
+}
+
+function profileCard({member_id, name, bio, share_record, closed_counts}) {
   const card = text('article', '', 'panel entry');
-  card.append(text('strong', name), text('small', member_id), text('pre', bio ?? '未发布公开档案'));
+  card.append(text('strong', name), text('small', member_id));
+  if (closed_counts) {
+    card.append(text('b', '接单结案统计 · 公会记录'), text('div', recordSummary(closed_counts)),
+      text('small', '每轮只计一次。和解不代表过错，次数不是信用分。'));
+  } else if (share_record) {
+    const open = text('button', '查看接单结案统计', 'quiet');
+    open.onclick = () => run(() => showProfile(member_id, name));
+    card.append(open);
+  }
+  if (bio) card.append(text('small', '成员自述'), text('pre', bio));
+  else card.append(text('pre', '未发布公开档案'));
   if (member_id !== member) {
     const dm = text('button', '私聊');
     dm.onclick = () => run(() => newConversation('dm', member_id));
@@ -574,13 +589,23 @@ $('findPeople').onsubmit = event => {
 };
 $('editBio').onclick = () => run(async () => {
   const profile = await api('profile', {member_id: member});
+  const counts = profile?.closed_counts ?? (await api('attempts', {before: 0})).counts;
+  $('recordPreview').textContent = `当前${profile?.share_record ? '已' : '未'}公开结案统计：${recordSummary(counts)}`;
+  $('shareRecord').checked = false;
   $('bio').value = profile?.bio ?? '';
   $('hideBio').hidden = !profile;
   $('bioForm').hidden = false;
 });
 $('bioForm').onsubmit = event => {
   event.preventDefault();
-  run(() => write('publish-profile', {body: $('bio').value}, () => findPeople()));
+  const data = {body: $('bio').value};
+  if ($('shareRecord').checked) data.share_record = true;
+  run(() => write('publish-profile', data, async receipt => {
+    $('shareRecord').checked = false;
+    $('bioForm').hidden = true;
+    await findPeople();
+    return `档案发布收据 ${receipt.event_id} · 本次${receipt.share_record ? '已' : '未'}授权公开接单结案统计。`;
+  }));
 };
 $('hideBio').onclick = () => run(() => write('hide-profile', {}, async () => {
   $('bio').value = '';

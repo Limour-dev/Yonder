@@ -211,7 +211,9 @@ class TwoClients(ClientCase):
         self.check_funds(500, 1500, 0)
 
     def test_subcontract_after_snapshot_and_parent_abandonment(self):
-        self.join_members('B', 'C')
+        ids = self.join_members('B', 'C')
+        for member in ('B', 'C'):
+            self.cli(member, 'publish-profile', '--share-record', '--key', 'bio', body=b'editor')
         options = ['--duration-seconds', '600', '--allow-subcontract', '--allow-abandon']
         task = self.cli('A', 'post', 'parent', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--key', 'parent')['task_id']
@@ -258,6 +260,11 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'attempts'), record)
         child = self.cli('C', 'attempts')['items'][0]
         self.assertEqual((child['attempt_id'], child['state'], child['worker_reward_g']), (claim, 'accepted', 200))
+        self.cli('B', 'accept', claim, '--key', 'pay')
+        self.assertEqual(self.cli('C', 'profile', ids['B'])['closed_counts'],
+                         dict(accepted=0, settled=0, abandoned=1, timed_out=0))
+        self.assertEqual(self.cli('A', 'profile', ids['C'])['closed_counts'],
+                         dict(accepted=1, settled=0, abandoned=0, timed_out=0))
 
     def test_extend_then_dispute_and_settle_across_snapshots(self):
         self.join_members('B')

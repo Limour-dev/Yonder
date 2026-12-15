@@ -8,8 +8,20 @@ class Attempts(ContractCase):
     def records(self, actor, before=0):
         return self.call(actor, 'attempts', {'before': before})
 
+    def publish_record(self):
+        self.call(self.b, 'publish-profile', {'body': 'proofreader', 'share_record': True})
+        self.worker = {'member_id': self.call(self.b, 'me')['member_id']}
+
+    def check_record(self, accepted=0, settled=0, abandoned=0, timed_out=0):
+        profile = self.call(self.a, 'profile', self.worker)
+        self.assertEqual(set(profile), {'node_id', 'guild_id', 'currency', 'policy', 'member_id', 'name',
+                                        'seq', 'bio', 'share_record', 'closed_counts'})
+        self.assertEqual(profile['closed_counts'], dict(accepted=accepted, settled=settled,
+                                                       abandoned=abandoned, timed_out=timed_out))
+
     def test_reopening_keeps_each_round_and_its_own_payment(self):
         self.start_contract(OPTIONS)
+        self.publish_record()
         self.assertEqual(self.call(self.b, 'take', self.take), self.claim)
         self.call(self.b, 'extend', self.ref | {'add_deposit_g': 100})
         self.now = at(60)
@@ -19,6 +31,7 @@ class Attempts(ContractCase):
         self.now = at(90)
         pending = self.records(self.b)
         self.assertEqual(pending['counts']['pending_timeout'], 1)
+        self.check_record()
         self.assertIsNone(pending['items'][0]['closed_at'])
         self.assertEqual(pending['items'][0]['forfeit_g'], 0)
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 200)
@@ -33,8 +46,10 @@ class Attempts(ContractCase):
         self.call(self.b, 'submit', ref | {'body': 'private delivery'})
         self.now = at(300)
         self.assertEqual(self.records(self.b)['counts']['submitted'], 1)
+        self.check_record(abandoned=1, timed_out=1)
         paid = self.call(self.a, 'accept', ref)
         self.assertEqual(self.call(self.a, 'accept', ref), paid)
+        self.check_record(accepted=1, abandoned=1, timed_out=1)
         result = self.records(self.b)
         self.assertNotIn('private', str(result))
         self.assertEqual(result['total'], 3)
@@ -70,6 +85,8 @@ class Attempts(ContractCase):
         offer = self.call(self.b, 'propose', self.ref | {'after_id': case['event_id'], 'publisher_refund_g': 500})
         pending = self.records(self.b)
         self.assertEqual(pending['counts']['disputed'], 1)
+        self.publish_record()
+        self.check_record()
         self.assertIsNone(pending['items'][0]['closing_event_id'])
         self.assertNotIn('private', str(pending))
         self.assertNotIn(offer['event_id'], str(pending))
@@ -78,6 +95,7 @@ class Attempts(ContractCase):
         self.assertEqual(self.records(self.b), pending)
         receipt = self.call(self.a, 'settle', args)
         self.assertEqual(self.call(self.a, 'settle', args), receipt)
+        self.check_record(settled=1)
         closed = self.records(self.b)
         self.assertNotIn('private', str(closed))
         self.assertEqual((closed['total'], closed['counts']['settled']), (1, 1))

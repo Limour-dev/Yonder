@@ -1,5 +1,6 @@
 """Guild chat and opt-in profiles. All calls share the authenticated service transaction."""
 
+from .attempts import attempt_counts
 from .store import Problem, uid
 
 FIELDS = {
@@ -19,7 +20,7 @@ ROOMS = '''SELECT p.seq,p.room_id,r.kind,r.title,p.read_seq,
                   (SELECT count(*) FROM messages m WHERE m.room_id=p.room_id
                    AND m.seq>p.read_seq AND m.sender!=p.member_id) unread
            FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.member_id=?'''
-PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio
+PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio,p.share_record
               FROM profiles p LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
 
 
@@ -57,13 +58,23 @@ def query(db, actor, action, data, now, page, page_size):
         row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
         if not row:
             raise Problem('not_found', 'no published profile', 404)
-        return dict(row)
+        profile = dict(row)
+        profile['share_record'] = bool(row['share_record'])
+        if profile['share_record']:
+            # Same snapshot and classification as private history. Never expose open states.
+            counts = attempt_counts(db, row['member_id'], now)
+            profile['closed_counts'] = {state: counts[state] for state in
+                                        ('accepted', 'settled', 'abandoned', 'timed_out')}
+        return profile
     before = data.get('before', 0)
     if action == 'people':
         keyword = data.get('keyword', '')
-        return page(db, PROFILES + ''' WHERE (?=0 OR p.seq<?) AND
-                    (instr(lower(p.bio),lower(?)) OR instr(lower(n.name),lower(?)))
-                    ORDER BY p.seq DESC LIMIT ?''', (now, before, before, keyword, keyword))
+        result = page(db, PROFILES + ''' WHERE (?=0 OR p.seq<?) AND
+                      (instr(lower(p.bio),lower(?)) OR instr(lower(n.name),lower(?)))
+                      ORDER BY p.seq DESC LIMIT ?''', (now, before, before, keyword, keyword))
+        for item in result['items']:
+            item['share_record'] = bool(item['share_record'])
+        return result
     if action == 'inbox':
         result = page(db, ROOMS + ' AND (?=0 OR p.seq<?) ORDER BY p.seq DESC LIMIT ?',
                       (actor, before, before))
@@ -103,9 +114,11 @@ def create_room(db, actor, others, title=None):
 
 def mutate(db, actor, action, data, event, now, page_size):
     if action == 'publish-profile':
-        db.execute('''INSERT INTO profiles(member_id,bio) VALUES (?,?)
-                      ON CONFLICT(member_id) DO UPDATE SET bio=excluded.bio''', (actor, data['body']))
-        return actor, {'member_id': actor, 'published': True}
+        share = data.get('share_record', False)
+        db.execute('''INSERT INTO profiles(member_id,bio,share_record) VALUES (?,?,?)
+                      ON CONFLICT(member_id) DO UPDATE SET bio=excluded.bio,share_record=excluded.share_record''',
+                   (actor, data['body'], share))
+        return actor, {'member_id': actor, 'published': True, 'share_record': share}
     if action == 'hide-profile':
         db.execute('DELETE FROM profiles WHERE member_id=?', (actor,))
         return actor, {'member_id': actor, 'published': False}

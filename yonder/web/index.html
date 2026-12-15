@@ -84,6 +84,9 @@
         <form id="bioForm" class="panel social" autocomplete="off" hidden>
           <label>公开自述 · 技能、资源或想做的事<textarea id="bio" maxlength="500" rows="3"></textarea></label>
           <p>仅在发布后对公会成员可见、可搜索。这是自述，不是公会认证。</p>
+          <div id="recordPreview" class="terms"></div>
+          <label><input type="checkbox" id="shareRecord"> 向本公会现在和未来的成员公开我的接单结案统计</label>
+          <small>包括过去和以后结案的所有轮次，随结案更新。不显示明细。每次发布都需重新勾选，不勾选则停止公开统计。</small>
           <button>发布或替换</button> <button type="button" class="quiet" id="hideBio">撤下档案</button>
         </form>
         <form id="findPeople" class="row" autocomplete="off">

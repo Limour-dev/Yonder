@@ -10,6 +10,37 @@ class Social(GuildTest):
         self.bid = self.call(self.b, 'me')['member_id']
         self.cid = self.call(self.c, 'join', self.invitation())['member_id']
 
+    def test_record_needs_fresh_opt_in_and_only_the_service_supplies_counts(self):
+        ref = {'member_id': self.bid}
+        bio = {'body': 'accepted 999'}
+        share = bio | {'share_record': True}
+        for value in (False, 1, 'true', None):
+            self.reject('invalid_fields', self.b, 'publish-profile', bio | {'share_record': value})
+        self.reject('invalid_fields', self.b, 'publish-profile', share | {'closed_counts': {'accepted': 999}})
+        self.reject('invalid_fields', self.a, 'publish-profile', share | ref)
+        self.call(self.b, 'publish-profile', bio)
+        self.reject('invalid_fields', self.c, 'profile', ref | {'share_record': True})
+        self.assertNotIn('closed_counts', self.call(self.a, 'profile', ref))
+        self.reject('idempotency_conflict', self.b, 'publish-profile', share)
+        receipt = self.call(self.b, 'publish-profile', share, 'allow')
+        self.assertIs(receipt['share_record'], True)
+        hit, = self.call(self.c, 'people', {'before': 0})['items']
+        self.assertIs(hit['share_record'], True)
+        self.assertNotIn('closed_counts', hit)
+        profile = self.call(self.c, 'profile', ref)
+        self.assertEqual(profile['closed_counts'], dict(accepted=0, settled=0, abandoned=0, timed_out=0))
+        self.assertFalse(self.call(self.c, 'people', {'before': 0, 'keyword': 'settled'})['items'])
+        self.call(self.b, 'publish-profile', bio, 'stop')
+        self.assertEqual(self.call(self.b, 'publish-profile', share, 'allow'), receipt)
+        stopped = self.call(self.c, 'profile', ref)
+        self.assertIs(stopped['share_record'], False)
+        self.assertNotIn('closed_counts', stopped)
+        self.call(self.b, 'publish-profile', share, 'again')
+        self.call(self.b, 'hide-profile')
+        self.call(self.b, 'publish-profile', share, 'again')
+        self.reject('not_found', self.c, 'profile', ref)
+        self.assertFalse(self.call(self.c, 'people', {'before': 0})['items'])
+
     def test_public_previews_history_and_opt_in_discovery(self):
         self.assertFalse(self.call(self.b, 'people', {'before': 0})['items'])
         self.call(self.a, 'publish-profile', {'body': '我做 Python 工具'})

@@ -65,7 +65,10 @@ def arguments():
     mark.add_argument('room_id')
     mark.add_argument('message_ids', nargs='+')
     publish = commands.add_parser('publish-profile', help='publish or replace member-visible bio from stdin')
-    hide = commands.add_parser('hide-profile', help='remove my bio from discovery')
+    publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,
+                         help='show all past and future counts of accepted, settled, abandoned and timed-out '
+                              'attempts to guild members; omit on replacement to stop sharing')
+    hide = commands.add_parser('hide-profile', help='withdraw my bio and stop sharing my record')
     profile = commands.add_parser('profile', help='look up a published profile by ID')
     profile.add_argument('member_id')
     article = commands.add_parser('article', help='read a published guild article')

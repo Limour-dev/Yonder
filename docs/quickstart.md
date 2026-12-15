@@ -51,6 +51,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 我想做什么 | 操作指南 |
 | --- | --- |
 | 聊天、找同伴、组队或从私聊发单 | [公屏、档案与消息](quickstart/chat.md) |
+| 预览、分享或停止公开接单结案次数 | [档案中的接单统计](quickstart/chat.md#在档案中分享接单结案统计) |
 | 离线后找委托、订阅或忽略提醒 | [三人跨入口协作](quickstart/opportunities.md) |
 | 分享经验、搜索答案或引用来源 | [图书馆](quickstart/library.md) |
 | 不用网页完成第一单 | [CLI 注册、接单与验收](quickstart/cli.md) |

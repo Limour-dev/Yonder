@@ -305,8 +305,17 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#directory');
   await click('#editBio');
   await evaluate(`q('bio').value = '可以校稿'`);
+  await check(`!q('shareRecord').checked && q('recordPreview').textContent.includes('未公开结案统计：手动验收 1')`);
+  await click('#shareRecord');
   await click('#bioForm button');
   assert.equal(cli(['people', '校稿']).items[0].member_id, task.publisher);
+  assert.equal(cli(['profile', task.publisher]).closed_counts.accepted, 1);
+  await click('#people button');
+  await check(`q('people').textContent.includes('手动验收 1 · 双方和解 0 · 主动放弃 0 · 已超时 0')`);
+  await click('#editBio');
+  await check(`!q('shareRecord').checked && q('recordPreview').textContent.includes('已公开结案统计')`);
+  await click('#bioForm button');
+  assert.ok(!('closed_counts' in cli(['profile', task.publisher])));
   await click('#editBio');
   await click('#hideBio');
   assert.equal(cli(['people', '校稿']).items.length, 0);
@@ -434,6 +443,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
 
   // A posts and logs out. B finds the job via a subscription, C via a direct offer.
   cli(['subscribe', '术语表', '--key', 'watch']);
+  cli(['publish-profile', '--share-record', '--key', 'share'], '会写 Python');
   const balance = who => cli(['wallet'], '', who).available_g;
   const before = ['A', 'B', 'C'].map(balance);
   await click('#create');
@@ -483,11 +493,14 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('terms').textContent.includes('执行已停表') && q('body').textContent === 'UTC 即协调世界时'`);
   await click('#workerProfile');
   await check(`q('people').textContent.includes('会写 Python')`);
+  await check(`q('people').textContent.includes('手动验收 2 · 双方和解 1') && !q('people').textContent.includes('private')`);
   await click('#reviews');
   await click('#items button');
   await click('#accept');
   await check(`q('state').innerText === '已结算'`);
   assert.deepEqual(['A', 'B', 'C'].map(balance), [before[0] - 100, before[1] + 70, before[2] + 30]);
+  await click('#workerProfile');
+  await check(`q('people').textContent.includes('手动验收 3 · 双方和解 1')`);
 
   // No automatic indexing. A writes a separate article; a newcomer finds and cites it.
   await click('#library');

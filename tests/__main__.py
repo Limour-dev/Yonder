@@ -25,7 +25,7 @@ CONTRACTS = {'tests.test_' + name for name in
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli'},
-    'yonder/social.py': {'tests.test_social', 'tests.test_service', 'tests.test_cli'},
+    'yonder/social.py': {'tests.test_social', 'tests.test_attempts', 'tests.test_service', 'tests.test_cli'},
     'yonder/opportunities.py': CONTRACTS | SERVER | {'tests.test_service'},
     'tests/backup.py': {'tests.test_backup', 'tests.test_capacity'},
     'tests/wal.py': {'tests.test_wal', 'tests.test_capacity'},
@@ -34,6 +34,7 @@ IMPACT = {
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'},
     'yonder/attempts.py': {
         'tests.test_attempts',
+        'tests.test_social',
         'tests.test_backup.OutcomeRecovery',
         'tests.test_backup.AttemptRecovery',
         'tests.test_backup.SubcontractRecovery',
