@@ -6,7 +6,8 @@ import re
 import time
 
 from tests.client import ClientCase
-from yonder.common import encode, secret_file
+from yonder.common import encode
+from yonder.identity import Member
 from yonder.service import execute
 
 
@@ -33,7 +34,7 @@ class Web(ClientCase):
         headers = {'Host': host, 'Origin': 'http://' + host, 'Content-Type': 'application/json'}
         self.assertEqual(self.http('/v1/me', headers=headers, data=b'{}')[0], 401)
         me = self.cli('A', 'join', 'A', self.guild / 'root.invite')
-        headers['Authorization'] = 'Bearer ' + secret_file(self.root / 'A' / 'member.key', 'member')
+        headers['Authorization'] = self.proof('A', 'me', {})
         status, _, body = self.http('/v1/me', headers=headers, data=b'{}')
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)['member_id'], me['member_id'])
@@ -64,7 +65,7 @@ class Web(ClientCase):
         headers['Origin'] = origin
         self.assertEqual(self.http('/v1/me', headers=headers, data=b'{}')[0], 401)
         me = self.cli('A', 'join', 'A', self.guild / 'root.invite')
-        headers['Authorization'] = 'Bearer ' + secret_file(self.root / 'A' / 'member.key', 'member')
+        headers['Authorization'] = self.proof('A', 'me', {})
         status, _, body = self.http('/v1/me', headers=headers, data=b'{}')
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)['member_id'], me['member_id'])
@@ -592,7 +593,7 @@ class TwoClients(ClientCase):
         self.check_funds(500, 900, 600)
         self.stop()
         # Simulate a second attempt whose deadline passed while the server was down.
-        token = secret_file(self.root / 'B' / 'member.key', 'member')
+        token = Member.load(self.root / 'B' / 'member.key').handle
         execute(self.guild, token, 'take', {'task_id': task, 'version': 2, 'duration_seconds': 1},
                 'retry', clock=lambda: '2020-01-01T00:00:00.000000+00:00')
         self.assert_resume_required(self.guild)
@@ -650,9 +651,9 @@ class Recovery(ClientCase):
         # Drop the connection without reading any response. Wait for the commit
         # via the other client so the retry cannot accidentally be the first write.
         conn = HTTPConnection('127.0.0.1', int(self.port), timeout=5)
-        token = secret_file(self.root / 'A' / 'member.key', 'member')
+        proof = self.proof('A', 'accept', {'attempt_id': attempt}, 'release.1')
         conn.request('POST', '/v1/accept', encode({'attempt_id': attempt}),
-                     {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token,
+                     {'Content-Type': 'application/json', 'Authorization': proof,
                       'Idempotency-Key': 'release.1'})
         conn.close()
         deadline = time.monotonic() + 5

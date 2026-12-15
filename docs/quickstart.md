@@ -8,11 +8,12 @@
 
 ## 启动本地服务
 
-需要 Python 3.11+ 和 SQLite 3.37+，不用安装第三方包或配置加密。也可以改用 [Docker Compose](quickstart/docker.md) 启动，二选一即可。
+需要 Python 3.11+、SQLite 3.37+。在虚拟环境安装下列签名依赖，CLI 和服务端都需要。也可用 [Docker Compose](quickstart/docker.md) 启动服务端。**本版身份协议和开发库 v23 不兼容旧版**。旧公会与旧凭证请保留匹配代码和备份，不要改库版本、覆盖文件或重新注册。
 
 在仓库根目录打开终端，使用仓库外的全新私有目录。以下为 POSIX 示例，每条命令成功后再继续：
 
 ```sh
+python3 -m pip install -r requirements-e2ee.txt
 umask 077
 mkdir -m 700 "$HOME/yonder-m1"
 python3 -m yonder.server init "$HOME/yonder-m1/guild" --grant 1000 --rare-name '远方'
@@ -23,11 +24,11 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ## HTTPS 反代
 
-**成员**：已有可信 HTTPS 网页，无需调整服务端。用 `python3 -m yonder --url https://guild.example/ lobby` 访问同一公会，首次使用见 [CLI 入会](quickstart/cli.md#直连-https)。
+**成员**：已有新版网页身份？装好依赖，执行 `python3 -m yonder --key /私有目录/member.key lobby`，自动连接文件中的公会。首次使用见 [CLI 入会](quickstart/cli.md#直连-https)。
 
 **部署者**：已有可信 TLS 反向代理时，在 `serve` 命令末尾加 `--https-proxy 代理IPv4`。Compose 在服务下用 `command: ["serve", "/data/guild", "--container", "--https-proxy", "代理IPv4"]`。填后端实际看到的代理源地址，不是浏览器地址；代理地址变化时同步更新。重启前先核对[计时事项](quickstart/timed.md#重启与恢复)。
 
-代理必须将 HTTP 重定向到 HTTPS，保留原始 `Host`（含非默认端口）和 `Origin`，用实际连接协议覆盖 `X-Forwarded-Proto`。从站点根路径转发页面和 `/v1/`。应用不限制代理提供的 HTTPS 域名，但网页 POST 必须同源。仅在确认可信的网址使用成员凭证。代理能看到凭证和正文；不要记录请求体或 `Authorization`，不要把后端端口直接发布到公网。
+代理必须将 HTTP 重定向到 HTTPS，保留原始 `Host`（含非默认端口）和 `Origin`，用实际连接协议覆盖 `X-Forwarded-Proto`。从站点根路径转发页面和 `/v1/`。应用不限制代理提供的 HTTPS 域名，但网页 POST 必须同源。仅在确认可信的网址使用成员凭证。代理能看到公钥、签名和明文正文，需允许约 7 KiB 的单个认证头；不要记录请求体或 `Authorization`，不要把后端端口直接发布到公网。
 
 ## WebUI 和 Skill
 

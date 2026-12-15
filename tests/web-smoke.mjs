@@ -7,6 +7,9 @@ import {chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, wr
 import {once} from 'node:events';
 import {setTimeout as wait} from 'node:timers/promises';
 
+// A developer's portable file must never override the isolated trial homes.
+delete process.env.YONDER_KEY;
+
 async function until(condition) {
   for (let i = 0; i < 100; i++) {
     const result = await condition();
@@ -112,6 +115,37 @@ async function trial(t) {
   return {...ui, open: () => ui.open(url), root, guild, cli, start, stop};
 }
 
+test('Locked member file: register on Web, verify offline in Python, reopen in browser', async t => {
+  const {open, upload, click, check, evaluate, download, guild, root} = await trial(t);
+  await open();
+  await click('#join summary');
+  await upload('invitation', `${guild}/root.invite`);
+  await until(async () => (await evaluate(`q('code').value.length === 24`)).value);
+  await evaluate(`q('newPassword').value = '仅供测试'`);
+  await click('#register');
+  const file = await download('.key');
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).format, 'yonder-member-locked');
+  // Firefox can reapply download permissions. Import a private copy as on a second device.
+  const copy = `${root}/portable.key`;
+  writeFileSync(copy, readFileSync(file), {mode: 0o600, flag: 'wx'});
+  execFileSync('python3', ['-c', `from pathlib import Path
+import sys
+from yonder.identity import Member
+Member.load(Path(sys.argv[1]), '仅供测试')`, copy]);
+  await upload('savedKey', file);
+  await click('#register');
+  await check(`!q('guild').hidden`);
+  await open();
+  await click('#returning summary');
+  await upload('key', file);
+  await evaluate(`q('password').value = 'wrong'`);
+  await click('#enter');
+  await check(`q('guild').hidden && q('message').textContent.includes('口令')`);
+  await evaluate(`q('password').value = '仅供测试'`);
+  await click('#enter');
+  await check(`!q('guild').hidden && q('available').textContent === '1,000 G'`);
+});
+
 test('Navigation: preview, refresh, replace late reads and wait for a real receipt', async t => {
   const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
@@ -176,7 +210,7 @@ test('Navigation: preview, refresh, replace late reads and wait for a real recei
   await evaluate(`window.fetch = () => Promise.reject(Error('offline'))`);
   await click('#board');
   await check(`!main.inert && q('items').textContent.includes('third') && q('pageStatus').textContent.includes('未能更新')`);
-  await evaluate(`window.fetch = () => Promise.resolve(new Response(JSON.stringify({error:'unauthorized'}), {status:401}))`);
+  await evaluate(`window.fetch = (...args) => args[0] === '/v1/challenge' ? real(...args) : Promise.resolve(new Response(JSON.stringify({error:'unauthorized'}), {status:401}))`);
   await click('#board');
   await check(`q('listing').hidden && q('pageStatus').hidden && q('message').textContent.includes('失效')`);
   await evaluate(`pause('lobby'); q('board').click(); buffered`);
@@ -234,6 +268,7 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   await click('#claimReminders button');
   await check(`!q('claimPayment').hidden && q('accept').hidden`);
   await evaluate(`const realFetch = window.fetch; window.fetch = async (...args) => {
+    if (args[0] === '/v1/challenge') return realFetch(...args);
     await realFetch(...args); window.fetch = realFetch; throw Error('lost receipt');
   }`);
   await click('#claimPayment');
@@ -692,7 +727,7 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   assert.equal(cli(['inbox']).total_unread, 1);
 });
 
-test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and Q&A with library citations', {timeout: 60000}, async t => {
+test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and Q&A with library citations', {timeout: 90000}, async t => {
   const {open, upload, click, check, evaluate, download, root, guild, cli, start, stop} = await trial(t);
   await open();
   const code = readFileSync(`${guild}/root.invite`, 'utf8').trim();
@@ -702,6 +737,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await evaluate(`q('code').value = ${JSON.stringify(code.toLowerCase().replaceAll('-', ''))};
     const realFetch = window.fetch;
     window.fetch = async (...args) => {
+      if (args[0] === '/v1/challenge') return realFetch(...args);
       await realFetch(...args);
       window.fetch = realFetch;
       throw Error('lost join response');
@@ -746,6 +782,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('items').textContent.includes('未使用') && !q('items').textContent.includes('${cancelled}')`);
   await evaluate(`const send = window.fetch;
     window.fetch = async (...args) => {
+      if (args[0] === '/v1/challenge') return send(...args);
       await send(...args);
       window.fetch = send;
       throw Error('lost revocation response');
@@ -761,6 +798,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
     form.reward_g.value = 500; form.deposit_g.value = 100;
     const original = window.fetch;
     window.fetch = async (...args) => {
+      if (args[0] === '/v1/challenge') return original(...args);
       await original(...args);
       window.fetch = original;
       throw Error('simulated lost response');
@@ -844,18 +882,20 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
     window.fetch = (...args) => { lobbyRequests.push(args[0]); return fetchLogin(...args); }`);
   await click('#enter');
   await check(`q('available').textContent === '500 G' && q('items').querySelectorAll('.card').length === 3`);
-  assert.equal((await evaluate(`window.fetch = fetchLogin; lobbyRequests.join(',')`)).value, '/v1/lobby');
+  assert.equal((await evaluate(`window.fetch = fetchLogin; lobbyRequests.join(',')`)).value, '/v1/challenge,/v1/lobby');
   await check(`q('opportunities').textContent.includes('（1）')`);
   await check(`visible('switchMode') && !visible('ledger') && q('quickLinks').textContent.includes('委托提醒')`);
   await click('#switchMode');
   await evaluate(`const pages = []; let releasePage;
     window.fetch = async (...args) => {
+      if (args[0] === '/v1/challenge') return fetchLogin(...args);
       pages.push(args[0]);
       if (pages.length === 1) await new Promise(resolve => { releasePage = resolve; });
       return fetchLogin(...args);
     };
     q('opportunities').click();`);
   await check(`!document.querySelector('main').inert && !q('pageStatus').hidden && q('opportunities').classList.contains('active') && !q('listing').hidden`);
+  await until(async () => (await evaluate(`typeof releasePage === 'function'`)).value);
   await evaluate(`releasePage()`);
   await until(async () => (await evaluate(`!document.querySelector('main').hasAttribute('aria-busy')`)).value);
   await check(`q('progress').hidden && pages.join(',') === '/v1/opportunities'`);
@@ -873,7 +913,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#board');
   await evaluate(`pages.length = 0; window.fetch = (...args) => { pages.push(args[0]); return fetchLogin(...args); }`);
   await click('.card');
-  assert.equal((await evaluate(`window.fetch = fetchLogin; pages.join(',')`)).value, '/v1/show');
+  assert.equal((await evaluate(`window.fetch = fetchLogin; pages.join(',')`)).value, '/v1/challenge,/v1/show');
   await check(`q('terms').textContent.includes('仅指定成员') && q('terms').textContent.includes('你符合接单资格')`);
   await check(`q('decline').hidden && q('cancel').hidden`);
   await click('#take');
@@ -1082,6 +1122,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await evaluate(`const beforeSettle = window.fetch;
     window.confirm = msg => { window.promptText = msg; return true; };
     window.fetch = async (...args) => {
+      if (args[0] === '/v1/challenge') return beforeSettle(...args);
       await beforeSettle(...args);
       window.fetch = beforeSettle;
       throw Error('lost settlement receipt');
@@ -1135,6 +1176,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('nameNotices').textContent.includes('1 未读')`);
   await evaluate(`const beforeRead = window.fetch;
     window.fetch = async (...args) => {
+      if (args[0] === '/v1/challenge') return beforeRead(...args);
       await beforeRead(...args);
       window.fetch = beforeRead;
       throw Error('lost read receipt');
@@ -1226,6 +1268,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
     window.confirm = msg => { window.promptText = msg; return true; };
     const postChild = window.fetch;
     window.fetch = async (...args) => {
+      if (args[0] === '/v1/challenge') return postChild(...args);
       await postChild(...args);
       window.fetch = postChild;
       throw Error('lost child receipt');
@@ -1289,6 +1332,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await evaluate(`q('chatBody').value = '请补充出处';
     const sendQuestion = window.fetch;
     window.fetch = async (...args) => {
+      if (args[0] === '/v1/challenge') return sendQuestion(...args);
       await sendQuestion(...args);
       window.fetch = sendQuestion;
       throw Error('lost DM receipt');
@@ -1346,6 +1390,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await evaluate(`window.confirm = msg => { window.promptText = msg; return true; };
     const beforeAccept = window.fetch;
     window.fetch = async (...args) => {
+      if (args[0] === '/v1/challenge') return beforeAccept(...args);
       await beforeAccept(...args);
       window.fetch = beforeAccept;
       throw Error('lost acceptance receipt');
@@ -1768,6 +1813,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await evaluate(`window.confirm = () => true;
     const sendExtension = window.fetch;
     window.fetch = async (...args) => {
+      if (args[0] === '/v1/challenge') return sendExtension(...args);
       await sendExtension(...args);
       window.fetch = sendExtension;
       throw Error('lost extension response');
@@ -1794,6 +1840,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
     window.confirm = msg => { window.promptText = msg; return true; };
     const sendNote = window.fetch;
     window.fetch = async (...args) => {
+      if (args[0] === '/v1/challenge') return sendNote(...args);
       await sendNote(...args);
       window.fetch = sendNote;
       throw Error('lost abandonment response');
@@ -1986,7 +2033,7 @@ test('Answer draft: search and read without publishing, handle withdrawal and co
   const draft = '周二 03:29 归周一。';
   await evaluate(`q('answerBody').value = '${draft}'; q('answerCite').value = '${rule.article_id}';
     window.lookups = []; window.originalFetch = window.fetch;
-    window.fetch = (url, init) => { lookups.push([url, JSON.parse(init.body)]); return originalFetch(url, init); }`);
+    window.fetch = (url, init) => { if (url !== '/v1/challenge') lookups.push([url, JSON.parse(init.body)]); return originalFetch(url, init); }`);
   const search = async keyword => {
     await evaluate(`q('citationKeyword').value = '${keyword}'`);
     await click('#findCitations button');

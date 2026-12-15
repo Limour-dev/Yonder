@@ -68,7 +68,7 @@ class WalRecovery(ContractCase):
         main = self.path / store.DB_NAME
         original = main.read_bytes()
         child = subprocess.run(
-            [sys.executable, '-S', '-c', 'from tests.test_wal_recovery import crash_writer; crash_writer()'],
+            [sys.executable, '-c', 'from tests.test_wal_recovery import crash_writer; crash_writer()'],
             input=json.dumps([str(self.path), first, second, committed]),
             text=True, capture_output=True, timeout=10)
         self.assertEqual(child.returncode, AFTER if committed else BEFORE, child.stderr)

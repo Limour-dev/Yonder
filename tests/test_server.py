@@ -10,7 +10,8 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from tests.guild import POST, token
+from tests.guild import POST
+from yonder.identity import Member
 from yonder.common import encode, secret_file
 from yonder.httpd import Connections
 from yonder.server import READ_SLOTS, GuildServer
@@ -23,11 +24,14 @@ class Loopback(unittest.IsolatedAsyncioTestCase):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'guild'
         initialize(directory, 1000)
         self.app = GuildServer(directory)
-        self.token = token()
+        self.member = Member.generate()
+        self.token = self.member.handle
         self.join = encode({'invite': secret_file(directory / 'root.invite', 'invite')})
 
     def post(self, action, body):
-        return (f'POST /v1/{action} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {self.token}\r\n'
+        data = json.loads(body)
+        proof = self.member.authorize(self.app.challenges.challenge().hex(), action, data if isinstance(data, dict) else {}, 'one')
+        return (f'POST /v1/{action} HTTP/1.1\r\nHost: localhost\r\nAuthorization: {proof}\r\n'
                 f'Idempotency-Key: one\r\nContent-Type: application/json\r\n'
                 f'Connection: close\r\nContent-Length: {len(body)}\r\n\r\n').encode() + body
 
@@ -167,10 +171,11 @@ class AsyncServer(Loopback):
         await send(b'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n')
         join = self.post('join', self.join).replace(b'Connection: close', b'Connection: Keep-Alive')
         receipt = await send(join)
-        self.assertEqual(await send(join), receipt)
+        retry = self.post('join', self.join).replace(b'Connection: close', b'Connection: Keep-Alive')
+        self.assertEqual(await send(retry), receipt)
         me = self.post('me', b'{}').replace(b'Connection: close\r\n', b'')
         self.assertEqual(json.loads(await send(me))['member_id'], json.loads(receipt)['member_id'])
-        await send(me.replace(self.token.encode(), token().encode()), 401, close=True)
+        await send(me, 401, close=True)  # same signature cannot be replayed
 
     async def test_reuse_limits_and_unconsumed_bodies(self):
         get = b'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n'
@@ -193,7 +198,7 @@ class AsyncServer(Loopback):
         reader, writer = await asyncio.open_connection(*self.address)
         try:
             writer.write(raw[:-1])
-            replies = await asyncio.gather(*(self.request(raw) for _ in range(8)))
+            replies = await asyncio.gather(*(self.request(self.post('join', self.join)) for _ in range(8)))
             status, receipt = replies[0]
             self.assertEqual(status, 200)
             self.assertEqual(replies, [(status, receipt)] * 8)
@@ -207,8 +212,7 @@ class AsyncServer(Loopback):
         self.assertEqual((status, json.loads(wallet)['available_g']), (200, 1000))
 
     async def test_busy_scanner_queues_writes_but_not_reads(self):
-        raw = self.post('join', self.join)
-        receipt = await self.request(raw)
+        receipt = await self.request(self.post('join', self.join))
         loop = asyncio.get_running_loop()
         started, release = asyncio.Event(), threading.Event()
 
@@ -222,7 +226,7 @@ class AsyncServer(Loopback):
             scan = asyncio.create_task(self.app.scan())
             try:
                 await asyncio.wait_for(started.wait(), 3)
-                replay = asyncio.create_task(self.request(raw))
+                replay = asyncio.create_task(self.request(self.post('join', self.join)))
                 status, _ = await self.request(self.post('me', b'{}'))
                 self.assertEqual(status, 200)
                 self.assertFalse(replay.done())

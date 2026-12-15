@@ -13,6 +13,8 @@ import sys
 from .attempts import inspect_attempt
 from .common import MAX_BODY, PORT, WRITES, encode, rpc_body_size, unique_fields
 from .httpd import Connections, read_body
+from .identity import verify
+from .rpc import Challenges
 from .service import ACTIVE, PAGE_SIZE, execute, expire_due, priority_active
 from .store import Problem, backup, check_database, connect, initialize, utc_now
 from .writer import Writer
@@ -21,6 +23,8 @@ WEB = Path(__file__).with_name('web')
 ASSETS = {
     '/': ('index.html', 'text/html; charset=utf-8'),
     '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
+    '/identity.js': ('identity.js', 'text/javascript; charset=utf-8'),
+    '/mldsa.js': ('mldsa.js', 'text/javascript; charset=utf-8'),
     '/style.css': ('style.css', 'text/css; charset=utf-8'),
     '/horizon.svg': ('horizon.svg', 'image/svg+xml'),
 }
@@ -55,6 +59,7 @@ class GuildServer:
         self.https_proxy = str(https_proxy) if https_proxy is not None else None
         self.directory = directory
         self.receiver = receiver
+        self.challenges = Challenges()
         self.writer = asyncio.Lock()
         self.worker = Writer(directory)
         self.readers = asyncio.Semaphore(READ_SLOTS)
@@ -91,6 +96,7 @@ class GuildServer:
                 return 200, BINARY, challenge
             frame = await read_body(reader, rpc_body_size(headers, rpc.MAX_FRAME))
             reply_key, challenge, token, action, data, key = await asyncio.to_thread(self.receiver.receive, frame)
+            token = await asyncio.to_thread(verify, token, challenge.hex(), action, data, key)
         except (ValueError, RecursionError, TypeError, OSError, asyncio.IncompleteReadError):
             return 400, BINARY, b''
         status, result = await self.outcome(token, action, data, key)
@@ -113,9 +119,21 @@ class GuildServer:
             data = await asyncio.to_thread(decode_json, raw)
         except (ValueError, RecursionError, asyncio.IncompleteReadError):
             raise Problem('invalid_json', 'send valid UTF-8 JSON') from None
-        auth = headers.get('Authorization', '')
-        token = auth[7:] if auth.startswith('Bearer ') else ''
-        return await self.outcome(token, path[4:], data, headers.get('Idempotency-Key', ''))
+        if path == '/v1/challenge':
+            nonce = self.challenges.challenge()
+            if nonce is None:
+                raise Problem('busy', 'retry later', 503)
+            return 200, {'challenge': nonce.hex()}
+        action = path[4:]
+        try:
+            [auth] = headers.get_all('Authorization', [])
+            [key] = headers.get_all('Idempotency-Key', [''])
+            _, nonce, _, _ = auth.split(' ')
+            self.challenges.consume(bytes.fromhex(nonce))
+            handle = await asyncio.to_thread(verify, auth, nonce, action, data, key)
+        except ValueError:
+            raise Problem('unauthorized', 'expected signed member request', 401) from None
+        return await self.outcome(handle, action, data, key)
 
     async def outcome(self, token, action, data, key):
         try:

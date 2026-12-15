@@ -27,6 +27,7 @@ CREATE TABLE members (
 CREATE TABLE credentials (
     id TEXT PRIMARY KEY,
     member_id TEXT NOT NULL REFERENCES members(id),
+    -- Digest of the verified ML-DSA public-key handle, never a shared login secret.
     digest TEXT NOT NULL UNIQUE,
     revoked_at TEXT
 ) STRICT;

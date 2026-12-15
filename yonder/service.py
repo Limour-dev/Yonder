@@ -206,6 +206,7 @@ def rotate_credential(db, actor, credential, data, now):
 
 
 def execute(directory, token, action, data, key='', *, clock=utc_now, connection=None):
+    """Internal API. token is a verified public-key handle, NOT a wire credential."""
     validate(action, data, key)
     if not valid_secret(token, 'member'):
         raise Problem(*UNAUTHORIZED)

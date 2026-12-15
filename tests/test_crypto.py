@@ -36,9 +36,9 @@ class Transport(unittest.TestCase):
         for action in ('submit', 'abandon', 'dispute'):
             for body in ('private text', SEALED_PREFIX + 'AA==', SEALED_PREFIX + '!' * 1500):
                 with (self.subTest(action=action, body=body[:16]), patch.object(cli, 'request') as send,
-                      patch.object(cli, 'secret_file', return_value='token'), patch.object(cli.sys, 'stdin') as stdin):
+                      patch.object(cli.sys, 'stdin') as stdin):
                     stdin.buffer = BytesIO(body.encode())
-                    status, result = cli.run(dict(home=Path('unused'), port=0, action=action, key='retry',
+                    status, result = cli.run(dict(home=Path('unused'), port=8787, action=action, key='retry',
                                                  attempt_id='a' * 32, ciphertext_sha256=digest(body)))
                     self.assertEqual((status, result['error']), (400, 'invalid_ciphertext'))
                     send.assert_not_called()
@@ -128,7 +128,7 @@ class PrivateBodies(ClientCase):
 
     def test_encrypted_rpc_and_no_plaintext_fallback(self):
         home = self.root / 'node'
-        self.cli('node', 'keygen', self.root / 'A' / 'node.pub')
+        self.cli('node', 'node-keygen', self.root / 'A' / 'node.pub')
         self.stop()
         self.start(self.guild, '--rpc-home', home)
         origin = f'http://127.0.0.1:{self.port}'
@@ -151,7 +151,7 @@ class PrivateBodies(ClientCase):
         self.cli('A', '--url', origin, 'me', error='client_error')
 
     def test_transport_independent_frames(self):
-        node = sealed.recipient(self.root / 'A')
+        node = sealed.MLKEM768PrivateKey.generate()
         receiver = rpc.Receiver(node)
         challenge = receiver.challenge()
         args = ('sensitive-token', 'submit', {'body': 'private delivery'}, 'private-request-id')
@@ -180,7 +180,7 @@ class PrivateBodies(ClientCase):
         self.stop()
         for member in ('A', 'B'):
             (self.root / member).mkdir(exist_ok=True)
-            self.cli('node', 'keygen', self.root / member / 'node.pub')
+            self.cli('node', 'node-keygen', self.root / member / 'node.pub')
         self.start(self.guild, '--rpc-home', self.root / 'node')
 
         def remote(member, *args, **kwargs):
@@ -228,16 +228,13 @@ class PrivateBodies(ClientCase):
         submit = ('submit', attempt, '--key', 'deliver')
         guard = ('--ciphertext-sha256', proof['ciphertext_sha256'])
 
-        # Save each login separately from the decryption key and pending delivery.
+        # Only the member file travels. No pin or decryption sidecar is available.
         members = {home: remote(home.name, 'me') for home in (a, b)}
         for home in members:
             backup = self.root / (home.name + '-login')
             backup.mkdir(mode=0o700)
-            for name in ('member.key', 'node.pub'):
-                shutil.copy2(home / name, backup)
-        key_backup = self.root / 'A-private'
+            shutil.copy2(home / 'member.key', backup)
         retry_backup = self.root / 'B-retry'
-        shutil.copy2(a / 'mlkem768.key', key_backup)
         shutil.copy2(delivery, retry_backup)
 
         remote('B', *submit, '--ciphertext-sha256', '', body=delivery.read_bytes(), error='invalid_ciphertext')
@@ -246,15 +243,14 @@ class PrivateBodies(ClientCase):
         for home, member in members.items():
             shutil.rmtree(home)
             shutil.copytree(self.root / (home.name + '-login'), home)
-            restored = remote(home.name, 'me')
+            restored = self.cli(home.name, 'me')
             for field in ('node_id', 'guild_id', 'member_id', 'credential_id'):
                 self.assertEqual(restored[field], member[field])
 
         view = encode(remote('A', 'show', task))
-        for who in ('A', 'node'):
+        for who in ('B', 'node'):
             self.cli(who, 'open', 'submit', attempt, body=view, error='crypto_error')
         self.assertFalse((a / 'mlkem768.key').exists())
-        shutil.copy2(key_backup, a / 'mlkem768.key')
         self.assertTrue(self.cli('A', 'verify-key', self.public, *pin, '--private')['private_checked'])
         opened = self.cli('A', 'open', 'submit', attempt, body=view)
         self.assertEqual(opened, proof | {'body': self.secret.decode()})
@@ -301,7 +297,7 @@ class PrivateBodies(ClientCase):
         self.assertEqual(self.cli('A', *args, '--private'), {'fingerprint': self.fp, 'private_checked': True})
 
     def test_files_limits_and_recipient_pinning(self):
-        key = self.root / 'A' / 'mlkem768.key'
+        key = self.root / 'A' / 'member.key'
         self.assertEqual(self.cli('A', 'keygen', self.root / 'copy.pub')['fingerprint'], self.fp)
         self.cli('A', 'keygen', self.public, error='crypto_error')
         if os.name == 'posix':

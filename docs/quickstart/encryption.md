@@ -4,11 +4,11 @@
 
 要让节点也看不到交付正文，先在客户端加密，再提交密文。以下步骤替换 [CLI 首单](cli.md#b-接单并交付)中的明文交付，**在 B 接单前**开始准备。
 
-可选，**只用合成数据**。双方在可信客户端各自的 Python 虚拟环境中执行 `python3 -m pip install -r requirements-e2ee.txt`，用 `python3 -m unittest -v tests.test_crypto` 验证（缺库会跳过正文测试）。只做正文加密时服务端无需安装；与加密 RPC 叠加时服务端也要安装。以下沿用 A、B 各自的 `YONDER_HOME`，在仓库外的私有目录存放文件，每步成功再继续。
+可选，**只用合成数据**。在安装过 `requirements-e2ee.txt` 的可信环境运行 `python3 -m unittest -v tests.test_crypto` 验证。以下沿用 A、B 各自的 `YONDER_HOME`，在仓库外的私有目录存放文件，每步成功再继续。
 
 ## A 准备收件人密钥
 
-A 在接单前运行 `python3 -m yonder keygen "$YONDER_HOME/a.pub"`，只交给 B **公钥文件**，让 B 存为 `$YONDER_HOME/a.pub`。通过独立的已认证渠道核对成员身份和输出的完整 `fingerprint`，不要从同一条不可信消息同时取公钥和指纹。解密私钥 `$YONDER_HOME/mlkem768.key` 不等于 `member.key`，两者都不得分享。私钥未加口令，目录 0700、文件 0600，另做安全离线备份；丢失后公会无法恢复。再次 `keygen` 换新输出路径会导出现有公钥，不轮换。
+A 在接单前运行 `python3 -m yonder keygen "$YONDER_HOME/a.pub"`，只交给 B **公钥文件**，让 B 存为 `$YONDER_HOME/a.pub`。通过独立的已认证渠道核对成员身份和输出的完整 `fingerprint`，不要从同一条不可信消息同时取公钥和指纹。解密私钥和签名私钥都在 `member.key`，切勿分享。文件默认未加口令，目录 0700、文件 0600，另做安全离线备份；丢失后公会无法恢复。再次 `keygen` 换新输出路径会导出现有公钥，不轮换。
 
 ## B 加密并提交
 
@@ -45,8 +45,8 @@ python3 -m yonder show "$TASK" | python3 -m yonder open submit "$ATTEMPT"
 
 假设节点没有回滚，B 可能已经提交但没收到回包，A 还没验收。若节点也换过库，先按[恢复步骤](recovery.md)核对快照；缺少收据时，同键重试可能是一次新写入。
 
-1. **双方恢复登录。** 在各自的新 `YONDER_HOME`（0700）恢复有效的 `member.key`（0600）。加密 RPC 还要恢复并[独立核对节点公钥](rpc.md#客户端核对公钥并加入)，不要复制节点私钥。用 `me` 核对节点、公会、成员和凭证 ID，再用 `show` 对照任务、尝试和状态。不要重新注册。
-2. **A 恢复解密。** 登录后能取到密文，不代表能解密。恢复收件人的 `mlkem768.key`（0600）与 `a.pub`，用独立留存的收件人指纹核对，不用 `keygen` 补缺失的私钥。以下为加密 RPC 示例：
+1. **双方恢复登录。** 在各自的新 `YONDER_HOME`（0700）恢复有效的 `member.key`（0600）。加密 RPC 的节点公钥已包含在内，不要复制节点私钥。用 `me` 核对节点、公会、成员和凭证 ID，再用 `show` 对照任务、尝试和状态。不要重新注册。
+2. **A 核对解密密钥。** 使用保留的 `a.pub` 和独立留存的收件人指纹核对 `member.key` 内的解密密钥，不用 `keygen` 补缺失的私钥。
 
    ```sh
    FP='替换为已独立核对的收件人公钥指纹'
@@ -54,7 +54,7 @@ python3 -m yonder show "$TASK" | python3 -m yonder open submit "$ATTEMPT"
    python3 -m yonder --url "$ORIGIN" show "$TASK" | python3 -m yonder open submit "$ATTEMPT"
    ```
 
-   核对 `private_checked` 为 `true`，按[解密步骤](#a-解密并核对)与 B 对照密文摘要和尝试 ID，在本地检查明文。只有登录凭证或只有节点密钥都不能解开这份交付。
+   核对 `private_checked` 为 `true`，按[解密步骤](#a-解密并核对)与 B 对照密文摘要和尝试 ID，在本地检查明文。只有签名私钥或只有节点密钥都不能解开这份交付。
 3. **B 取回收据。** 从备份恢复 `$FILE`，沿用原 `ATTEMPT`、请求键和独立留存的 `SHA`。核对一致后重做上面的 `submit`，不要重做 `seal`。同样的明文重新加密会得到不同密文；若服务端已有收据，换密文沿用原键会报 `idempotency_conflict`。遇到冲突应停止发送，核对原请求，不要换键绕过。
 
 自动演练：安装可选依赖后运行 `python3 -m tests tests.test_crypto.PrivateBodies.test_member_recovery_and_sealed_retry`。用临时目录模拟双方换机，检查原交付、验收前后的原收据和最终余额。

@@ -1,2 +1,2 @@
-# Optional for local plaintext mode. Required on both peers for encrypted RPC.
+# Member signatures, optional HPKE body encryption and encrypted RPC.
 cryptography==49.0.0

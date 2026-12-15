@@ -87,37 +87,51 @@ def extract(result, purpose, attempt):
     return row['body']
 
 
-def unseal(home, purpose, attempt, stream):
+def unseal(member_file, purpose, attempt, stream):
+    from .identity import Member
     # One page of failures, including JSON escaping of legacy plain text.
     page = stream.read(2**21 + 1)
     if len(page) > 2**21:
         raise ValueError('page too large')
     body = extract(json.loads(page, object_pairs_hook=unique_fields), purpose, attempt)
     ciphertext = decode_sealed(body)
-    private = recipient(home)
+    private = Member.load(member_file).recipient
     info = context(private.public_key(), purpose, attempt)
     raw = suite().decrypt(ciphertext, private, info)
     return {'body': check_text(raw), 'ciphertext_sha256': digest(body)}
 
 
-def local(home, action, data, stream):
+def local(home, action, data, stream, member_file, explicit):
+    from .identity import Member
     try:
-        if action == 'keygen':
-            if data['public'].resolve() == (home / 'mlkem768.key').resolve():
+        if action in ('keygen', 'node-keygen'):
+            if data['public'].resolve() in (member_file.resolve(), (home / 'mlkem768.key').resolve()):
                 raise ValueError('reserved private key path')
-            public = recipient(home, create=True).public_key()
+            if action == 'node-keygen':
+                if explicit or member_file.exists():
+                    raise ValueError('use a separate node home')
+                private = recipient(home, create=True)
+            else:
+                if not member_file.exists():
+                    member_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    Member.generate().save(member_file)
+                private = Member.load(member_file).recipient
+            public = private.public_key()
             write_new(data['public'], base64.b64encode(public.public_bytes_raw()).decode())
             return 200, {'fingerprint': fingerprint(public)}
         if action == 'verify-key':
             public = verified_public(data)
-            if data['private'] and fingerprint(recipient(home).public_key()) != data['fingerprint']:
-                raise ValueError('private key mismatch')
+            if data['private']:
+                private = (Member.load(member_file).recipient if explicit or member_file.exists()
+                           else recipient(home))
+                if fingerprint(private.public_key()) != data['fingerprint']:
+                    raise ValueError('private key mismatch')
             return 200, {'fingerprint': fingerprint(public), 'private_checked': data['private']}
         if not re.fullmatch('[0-9a-f]{32}', data['attempt_id']):
             raise ValueError('invalid attempt')
         if action == 'seal':
             return 200, seal(data, stream)
-        return 200, unseal(home, data['purpose'], data['attempt_id'], stream)
+        return 200, unseal(member_file, data['purpose'], data['attempt_id'], stream)
     except UnsupportedAlgorithm:
         return 400, {'error': 'crypto_unavailable', 'hint': 'check ML-KEM-768 and HPKE support'}
     except (OSError, ValueError, InvalidTag, KeyError, TypeError, RecursionError):

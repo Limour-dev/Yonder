@@ -31,6 +31,7 @@
             <summary>从邀请文件填入</summary>
             <input type="file" id="invitation" aria-label="选择邀请文件">
           </details>
+          <label>文件口令 · 可选，遗忘无法恢复<input id="newPassword" type="password" autocomplete="new-password"></label>
           <p>先保存 member.key，再选回同一文件核对。核对前不使用邀请码。凭证丢失无法找回，请勿分享。</p>
           <label id="verifyKey" hidden>选择刚保存的登录凭证 · 只在本页核对<input id="savedKey" type="file"></label>
           <button id="register">下载凭证，准备加入</button>
@@ -40,6 +41,7 @@
           <summary>已有身份？用凭证登录</summary>
           <form id="login" autocomplete="off">
             <label>登录凭证 · member.key<input type="file" required id="key"></label>
+            <label>文件口令 · 未加密则留空<input id="password" type="password" autocomplete="off"></label>
             <button id="enter">进入大厅 →</button>
           </form>
         </details>

@@ -114,10 +114,12 @@ def private_file(path: Path):
 
 
 def secret_file(path: Path, kind: str, *, create=False):
+    if kind != 'invite':
+        raise ValueError('expected invitation file')
     # Persist before the network call: retries after a lost response use the same secret.
     if create and not path.exists():
         with private_file(path) as f:
-            value = invite_code() if kind == 'invite' else f'{kind}_{secrets.token_hex(32)}'
+            value = invite_code()
             f.write(value + '\n')
             f.flush()
             os.fsync(f.fileno())
@@ -127,9 +129,4 @@ def secret_file(path: Path, kind: str, *, create=False):
         secret = f.read(129)
     if len(secret) > 128:
         raise ValueError('invalid secret file')
-    if kind == 'invite':
-        return parse_invite(secret)
-    secret = secret.strip()
-    if not valid_secret(secret, kind):
-        raise ValueError('invalid secret file')
-    return secret
+    return parse_invite(secret)

@@ -188,7 +188,7 @@ class EncryptedRecovery(RecoveryCase):
     def test_restore_node_key_before_auction_settlement(self):
         pin = self.root / 'A' / 'node.pub'
         pin.parent.mkdir(mode=0o700)
-        fp = self.cli('node', 'keygen', pin)['fingerprint']
+        fp = self.cli('node', 'node-keygen', pin)['fingerprint']
         verify = ('verify-key', pin, '--fingerprint', fp)
         self.cli('A', *verify)
         node = self.root / 'node'
@@ -213,7 +213,7 @@ class EncryptedRecovery(RecoveryCase):
             self.assertEqual(before[key], member[key])
 
         # A valid key from another directory must not trigger a sweep, even with consent to resume.
-        self.cli('wrong', 'keygen', self.root / 'wrong.pub')
+        self.cli('wrong', 'node-keygen', self.root / 'wrong.pub')
         self.cli('wrong', *verify, '--private', error='crypto_error')
         self.assert_serve_refused(restored, b'fingerprint mismatch', '--resume-timers',
                                   '--rpc-home', self.root / 'wrong', '--rpc-fingerprint', fp)
@@ -229,7 +229,7 @@ class EncryptedRecovery(RecoveryCase):
         self.assertEqual(after, before | {'as_of': after['as_of']})
 
         self.start(restored, *options, '--resume-timers')
-        self.cli('A', 'me', error='rpc_config')
+        self.cli('A', 'me', error='client_error')
         me = self.remote('me')
         for key in ('node_id', 'guild_id', 'member_id'):
             self.assertEqual(me[key], member[key])

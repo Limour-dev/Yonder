@@ -1,3 +1,4 @@
+import {authorize, createMember, loadMember} from './identity.js';
 const $ = id => document.getElementById(id);
 const states = {open: '待接单', working: '进行中', submitted: '待验收', disputed: '异议中', completed: '已结算', cancelled: '已撤单'};
 const workStates = {open: states.open, working: states.working, pending_timeout: '已到期，待结算', submitted: states.submitted,
@@ -132,7 +133,7 @@ async function run(fn, exclusive = false) {
 async function api(action, data = {}, key) {
   const op = active;
   const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);
-  const headers = {'Content-Type': 'application/json', Authorization: `Bearer ${token}`};
+  const headers = {'Content-Type': 'application/json', Authorization: await authorize(token, action, data, key, signal)};
   if (key) headers['Idempotency-Key'] = key;
   const response = await fetch(`/v1/${action}`, {method: 'POST', mode: 'same-origin',
     redirect: 'error', credentials: 'omit', headers, body: JSON.stringify(data), signal});
@@ -198,7 +199,7 @@ function download(filename, value) {
 
 async function readFile(id) {
   const file = $(id).files[0];
-  if (!file || file.size > 128) throw Error('请选择有效的文件');
+  if (!file || file.size > (id === 'invitation' ? 128 : 32768)) throw Error('请选择有效的文件');
   return (await file.text()).trim();
 }
 
@@ -216,7 +217,8 @@ $('join').onsubmit = event => {
     const invite = parseInvite($('code').value);
     const name = $('nickname').value.trim();
     if (!candidate) {
-      candidate = `member_${hex(crypto.getRandomValues(new Uint8Array(32)))}`;
+      candidate = await createMember($('newPassword').value);
+      $('newPassword').readOnly = true;
       $('verifyKey').hidden = $('redownload').hidden = false;
       $('register').textContent = '核对凭证并加入公会';
       download('member.key', candidate);
@@ -225,11 +227,11 @@ $('join').onsubmit = event => {
     if (await readFile('savedKey') !== candidate) {
       throw Error('文件与本页生成的凭证不符，未发起入会。请选回刚保存的 member.key。');
     }
-    token = candidate;
+    token = await loadMember(candidate, $('newPassword').value);
     return write('join', name ? {name, invite} : {invite}, async () => {
       $('backup').hidden = false;
       $('join').reset();
-      await enter();
+      await enter(true);
       return '已加入。请妥善保管核对过的 member.key，下次登录要用。';
     }, 'join');
   });
@@ -238,13 +240,12 @@ $('login').onsubmit = event => {
   event.preventDefault();
   run(async () => {
     const value = await readFile('key');
-    if (!/^member_[0-9a-f]{64}$/.test(value)) throw Error('请选择有效的 member.key');
-    token = value;
+    token = await loadMember(value, $('password').value);
     return enter();
   });
 };
 
-async function enter() {
+async function enter(joined = false) {
   const me = await api('lobby');
   member = me.member_id;
   $('guildId').textContent = me.guild_id;
@@ -252,7 +253,7 @@ async function enter() {
   $('invite').hidden = $('invites').hidden = me.invited_by !== null;
   $('login').reset();
   $('join').reset();
-  if (token !== candidate) {
+  if (!joined) {
     candidate = null;
     $('backup').hidden = true;
   }

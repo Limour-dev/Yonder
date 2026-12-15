@@ -14,7 +14,7 @@ from .sealed import suite
 
 REQUEST = b'yonder:rpc:v1:request:'
 RESPONSE = b'yonder:rpc:v1:response:'
-MAX_FRAME = MAX_BODY + 2048
+MAX_FRAME = MAX_BODY + 9216  # HPKE envelope plus member public key and signature
 MAX_REPLY = 2**21
 MAX_CHALLENGES = 4096
 CHALLENGE_TTL = 60
@@ -54,11 +54,10 @@ def unpack(reply_key, challenge, frame):
     return status, result
 
 
-class Receiver:
-    """Single-process challenge pool: no synchronized client clock or persistent nonce state."""
+class Challenges:
+    """Single-process challenge pool shared by the two transport implementations."""
 
-    def __init__(self, private):
-        self.private = private
+    def __init__(self):
         self.lock = Lock()
         self.pending = OrderedDict()
 
@@ -74,13 +73,22 @@ class Receiver:
             self.pending[value] = now + CHALLENGE_TTL
             return value
 
+    def consume(self, challenge):
+        with self.lock:
+            if self.pending.pop(challenge, 0) <= time.monotonic():
+                raise ValueError('unknown or expired challenge')
+
+
+class Receiver(Challenges):
+    def __init__(self, private):
+        super().__init__()
+        self.private = private
+
     def receive(self, frame):
         if not 32 < len(frame) <= MAX_FRAME:
             raise ValueError('invalid frame size')
         challenge = frame[:32]
-        with self.lock:
-            if self.pending.pop(challenge, 0) <= time.monotonic():
-                raise ValueError('unknown or expired challenge')
+        self.consume(challenge)
         try:
             message = suite().decrypt(frame[32:], self.private, REQUEST + challenge)
         except InvalidTag:

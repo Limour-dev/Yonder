@@ -5,7 +5,7 @@ import sqlite3
 
 from tests.client import ClientCase
 from tests.guild import GuildTest, NOW, POST, token
-from yonder.common import digest, secret_file
+from yonder.common import digest
 from yonder.store import connect
 
 
@@ -111,7 +111,7 @@ class RotateCLI(ClientCase):
         (old / 'member.key').chmod(0o600)
         rotate = ('rotate', '--credential-id', me['credential_id'])
         rotation = self.cli('A', *rotate)
-        self.assertNotEqual(secret_file(old / 'member.key', 'member'), secret_file(home / 'member.key', 'member'))
+        self.assertNotEqual((old / 'member.key').read_bytes(), (home / 'member.key').read_bytes())
         self.assertFalse(list(home.glob('*.next')))
         snapshot = self.root / 'snapshot'
         self.server_command('backup', self.guild, snapshot)

@@ -123,6 +123,11 @@ class DirectHTTPS(HTTPSCase):
         self.assertEqual(self.relay.requests, [])
         member = self.remote(*join)
         self.assertEqual(self.remote('lobby')['member_id'], member['member_id'])
+        portable = self.root / 'portable.key'
+        shutil.copy2(self.root / 'A' / 'member.key', portable)
+        with patch.dict(os.environ, SSL_CERT_FILE=str(self.cert)):
+            self.assertEqual(self.cli('empty', '--key', portable, 'me')['member_id'], member['member_id'])
+            self.cli('empty', '--key', portable, '--url', 'https://example.invalid', 'me', error='invalid_url')
         post = ('post', 'test', '--criteria', '合成内容', '--reward', '75', '--deposit', '2', '--key', 'once')
         self.assertEqual(self.remote(*post), self.remote(*post))
         self.remote(post[0], 'changed', *post[2:], error='idempotency_conflict')
@@ -150,7 +155,7 @@ class EncryptedHTTPS(HTTPSCase):
         self.pin = self.root / 'A' / 'node.pub'
         self.pin.parent.mkdir(mode=0o700)
         self.port = '0'  # offline keygen
-        self.cli('node', 'keygen', self.pin)
+        self.cli('node', 'node-keygen', self.pin)
         self.start(self.guild, '--rpc-home', self.node)
         self.start_relay()
 
@@ -170,7 +175,7 @@ class EncryptedHTTPS(HTTPSCase):
 
         self.stop()
         replacement = self.root / 'replacement.pub'
-        fp = self.cli('replacement', 'keygen', replacement)['fingerprint']
+        fp = self.cli('replacement', 'node-keygen', replacement)['fingerprint']
         restored = self.root / 'restored'
         restored.mkdir(mode=0o700)
         shutil.copy(self.root / 'replacement' / 'mlkem768.key', restored)
@@ -181,6 +186,7 @@ class EncryptedHTTPS(HTTPSCase):
         self.remote(*post, error='client_error')  # cannot recover even a committed receipt with the old pin
         self.assertNotIn(b'synthetic criteria', self.relay.requests[-1][1])
         self.cli('A', *verify)
+        self.cli('A', 'pin-node', replacement, '--fingerprint', fp)
         replacement.replace(self.pin)
         self.assertEqual(self.remote('me')['member_id'], member['member_id'])
         receipt = self.remote(*post)

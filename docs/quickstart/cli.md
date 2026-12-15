@@ -11,14 +11,27 @@
 已有可信的公会网页和邀请码？在仓库根目录运行以下命令，把示例网址换成公会首页。按提示私下输入邀请码。已有身份则使用该成员的私有目录，跳过 `join`。
 
 ```sh
+python3 -m pip install -r requirements-e2ee.txt
 export YONDER_HOME="$HOME/yonder-example/agent"
 python3 -m yonder --url https://guild.example/ join '乙'
-python3 -m yonder --url https://guild.example/ lobby
+python3 -m yonder lobby
 ```
 
-每条联网命令都在动作前加 `--url https://域名[:端口]`，末尾的 `/` 可省。不要加 `/v1/`、参数或登录信息。无需 SSH、节点公钥或第三方包。CLI 校验证书和主机名，不跟随重定向。与网页一样，[反代](../quickstart.md#https-反代)能看到凭证和正文。只用已核实的网址，每个成员和公会使用独立目录。
+入会时填写 `--url https://域名[:端口]`，不要加路径、参数或登录信息。CLI 校验证书和主机名，不跟随重定向。只用已核实的网址；[反代](../quickstart.md#https-反代)能看到公钥、请求签名和明文正文。使用 `join --lock '乙'` 可在创建时设置文件口令。网页注册也可选口令，CLI 解锁需交互终端。
 
-已有 `node.pub` 的目录只走[加密 RPC](rpc.md)，不要删除公钥。没有公钥时不接受 `http://` 地址。不带 `--url` 的以下例子使用本机服务。
+**已有身份或换设备**：只带同一份 `member.key`，不必再填网址。以下三种方式任选其一，路径指向本人文件，不要传文件内容：
+
+```sh
+chmod 600 /private/member.key
+python3 -m yonder --key /private/member.key me
+export YONDER_KEY=/private/member.key
+python3 -m yonder lobby
+# 或放在 ~/.yonder/member.key，未设置环境变量时直接运行
+```
+
+子命令前的 `--key` 优先于 `YONDER_KEY`，再是 `YONDER_HOME/member.key`（默认 `~/.yonder/member.key`）。**子命令后的 `--key` 仍是重试键**，例如 `python3 -m yonder --key /private/member.key chat --key hello.1` 从标准输入读消息。私有目录权限 0700。换身份前清除旧环境变量，先核对 `me`。
+
+本机注册保存回环端口，`--port` 可临时指定。首次使用[加密 RPC](rpc.md) 时用独立 `--home` 和已核实的 `node.pub` 入会，之后身份文件内置公钥，不能降级为明文。直接指定身份文件时不读取其他目录的 `node.pub`。
 
 ## 准备测试公会
 

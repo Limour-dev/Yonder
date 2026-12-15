@@ -11,7 +11,6 @@ from itertools import count
 import json
 from math import ceil
 from pathlib import Path
-import secrets
 from statistics import median
 import tempfile
 import time
@@ -21,6 +20,7 @@ from unittest.mock import patch
 from yonder import attempts, names, service, store
 from yonder.common import digest, encode, invite_code, secret_file
 from yonder.httpd import Connections
+from yonder.identity import Member
 from yonder.server import READ_SLOTS, GuildServer
 from yonder.service import PAGE_SIZE, execute, expire_due
 from yonder.store import balance, check_database, connect, escrow_balance, initialize, utc_now, wallet
@@ -182,6 +182,15 @@ def check_attempts(directory, worker, records, report):
                 raise RuntimeError(f'unexpected {field} on attempt {item["seq"]}: expected {value}, got {item[field]}')
 
 
+class Participant(str):
+    """Service fixture handle with a signer for the HTTP phase of the drill."""
+    def __new__(cls):
+        member = Member.generate()
+        handle = super().__new__(cls, member.handle)
+        handle.member = member
+        return handle
+
+
 def join(directory, publisher, token, role):
     code = invite_code()
     execute(directory, publisher, 'invite', {'invite_hash': digest(code)}, role)
@@ -200,7 +209,7 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
     root = secret_file(directory / 'root.invite', 'invite')
     member = execute(directory, publisher, 'join', {'invite': root}, 'root')['member_id']
     taker = join(directory, publisher, worker, 'worker')
-    observer = 'member_' + secrets.token_hex(32)
+    observer = Participant()
     viewer = join(directory, publisher, observer, 'observer')
     latest = deque(maxlen=PAGE_SIZE)
     submitted, closed = [], {}
@@ -261,7 +270,7 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
 def seed_peers(directory, founder):
     # Keep timer and peer commissions separate from the historical pair's wallets.
     def fresh(role):
-        token = 'member_' + secrets.token_hex(32)
+        token = Participant()
         join(directory, founder, token, role)
         return token
 
@@ -539,7 +548,12 @@ class DrillServer(GuildServer):
 
 async def request(address, token, action, data, key='', pause=None):
     body = encode(data)
-    head = (f'POST /v1/{action} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\n'
+    if action == 'challenge':
+        proof = ''
+    else:
+        challenge = await request(address, None, 'challenge', {})
+        proof = token.member.authorize(challenge['challenge'], action, data, key)
+    head = (f'POST /v1/{action} HTTP/1.1\r\nHost: localhost\r\nAuthorization: {proof}\r\n'
             f'Idempotency-Key: {key}\r\nContent-Type: application/json\r\n'
             f'Connection: close\r\nContent-Length: {len(body)}\r\n\r\n').encode()
     reader, writer = await asyncio.open_connection(*address)
@@ -869,7 +883,7 @@ def main():
         parser.error('--reopen must be between 0 and 10000')
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp) / 'guild'
-        publisher, worker = ('member_' + secrets.token_hex(32) for _ in range(2))
+        publisher, worker = (Participant() for _ in range(2))
         records = {} if args.reopen is not None or args.peers in ('reading', 'lobby') else None
         report, closed = seed(directory, publisher, worker, **sizes, reconcile_orders=args.reconcile,
                               reopen=args.reopen, records=records)

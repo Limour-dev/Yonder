@@ -11,7 +11,17 @@ import unittest
 
 
 class ClientCase(unittest.TestCase):
+    def proof(self, who, action, data, key=''):
+        from yonder.identity import Member
+        status, _, reply = self.http('/v1/challenge', headers={'Content-Type': 'application/json'}, data=b'{}')
+        self.assertEqual(status, 200)
+        member = Member.load(self.root / who / 'member.key')
+        return member.authorize(json.loads(reply)['challenge'], action, data, key)
+
     def setUp(self):
+        saved = os.environ.pop('YONDER_KEY', None)
+        if saved is not None:
+            self.addCleanup(os.environ.__setitem__, 'YONDER_KEY', saved)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)

@@ -18,17 +18,24 @@ def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--home', default=os.getenv('YONDER_HOME', '~/.yonder'), type=Path,
                         help='private identity directory (YONDER_HOME)')
-    parser.add_argument('--port', default=os.getenv('YONDER_PORT', str(PORT)), type=int,
+    parser.add_argument('--key', dest='member_file', default=os.getenv('YONDER_KEY'), type=Path,
+                        help='portable member file (YONDER_KEY; default HOME/member.key)')
+    parser.add_argument('--port', default=os.getenv('YONDER_PORT'), type=int,
                         help='trusted loopback port (YONDER_PORT)')
     parser.add_argument('--url', help='guild HTTPS origin (https://host[:port]); '
                                       'HOME/node.pub selects encrypted RPC over HTTP(S)')
     commands = parser.add_subparsers(dest='action', required=True)
-    keygen = commands.add_parser('keygen', help='create or export a local ML-KEM-768 recipient key')
-    keygen.add_argument('public', type=Path, help='new public key file to share')
+    for name, help_text in [('keygen', 'export member encryption public key (create identity if absent)'),
+                            ('node-keygen', 'create or export a separate RPC node key')]:
+        command = commands.add_parser(name, help=help_text)
+        command.add_argument('public', type=Path, help='new public key file to share')
+    pin = commands.add_parser('pin-node', help='replace the embedded RPC pin after independent verification')
+    pin.add_argument('public', type=Path)
+    pin.add_argument('--fingerprint', required=True)
     verify = commands.add_parser('verify-key', help='check a public key offline, without creating files')
     verify.add_argument('public', type=Path, help='node or recipient public key file')
     verify.add_argument('--fingerprint', required=True, help='independently verified public key SHA-256')
-    verify.add_argument('--private', action='store_true', help='also require matching HOME/mlkem768.key')
+    verify.add_argument('--private', action='store_true', help='require matching member or RPC node private key')
     seal = commands.add_parser('seal', help='encrypt UTF-8 stdin locally before submission')
     unseal = commands.add_parser('open', help='decrypt one body locally from show or failures JSON on stdin')
     for command in (seal, unseal):
@@ -38,6 +45,7 @@ def arguments():
     seal.add_argument('output', type=Path, help='new ciphertext file; keep for retries')
     seal.add_argument('--fingerprint', required=True, help='independently verified recipient SHA-256')
     join = commands.add_parser('join', help='register with a single-use code or invitation file')
+    join.add_argument('--lock', action='store_true', help='protect new member.key with a passphrase (interactive)')
     join.add_argument('name', nargs='?', default='', help="optional free nickname; use '' before FILE for ID only")
     join.add_argument('file', nargs='?', type=Path, help='omit to enter the code privately or read it from stdin')
     invite = commands.add_parser('invite', help='issue an invitation (bootstrap member only)')
@@ -251,8 +259,8 @@ def parse_origin(url):
     return origin
 
 
-def request(port, token, action, data, key, origin=None):
-    headers = {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token}
+def request(port, member, action, data, key, origin=None):
+    headers = {'Content-Type': 'application/json'}
     if origin is None:
         connection = HTTPConnection('127.0.0.1', port, timeout=15)
     else:
@@ -262,9 +270,17 @@ def request(port, token, action, data, key, origin=None):
         if origin.port not in (None, 443):
             host += f':{origin.port}'
         headers.update({'Host': host, 'Origin': 'https://' + host})
-    if key:
-        headers['Idempotency-Key'] = key
     try:
+        connection.request('POST', '/v1/challenge', b'{}', headers)
+        response = connection.getresponse()
+        if response.status != 200:
+            raise ValueError('challenge unavailable')
+        challenge = json.loads(response.read(1024))
+        if not isinstance(challenge, dict):
+            raise ValueError('invalid challenge')
+        headers['Authorization'] = member.authorize(challenge.get('challenge'), action, data, key)
+        if key:
+            headers['Idempotency-Key'] = key
         connection.request('POST', '/v1/' + action, encode(data), headers)
         response = connection.getresponse()
         if 300 <= response.status < 400:
@@ -274,10 +290,8 @@ def request(port, token, action, data, key, origin=None):
         connection.close()
 
 
-def encrypted_request(origin, node_key, token, action, data, key):
+def encrypted_request(origin, public, member, action, data, key):
     from . import rpc
-    from .sealed import read_public
-    public = read_public(node_key)
     cls = HTTPSConnection if origin.scheme == 'https' else HTTPConnection
 
     def exchange(path, body, limit):
@@ -292,7 +306,8 @@ def encrypted_request(origin, node_key, token, action, data, key):
             connection.close()
 
     challenge = exchange('/rpc/challenge', b'', 32)
-    frame, reply_key = rpc.pack(public, challenge, token, action, data, key)
+    proof = member.authorize(challenge.hex(), action, data, key)
+    frame, reply_key = rpc.pack(public, challenge, proof, action, data, key)
     return rpc.unpack(reply_key, challenge, exchange('/rpc', frame, rpc.MAX_REPLY))
 
 
@@ -306,69 +321,115 @@ def sync_directory(home):
             os.close(fd)
 
 
-def rotate(home, token, credential, send):
+def rotate(current, token, credential, send):
+    from .identity import Member
     if not re.fullmatch('[0-9a-f]{32}', credential):
         return 400, {'error': 'invalid_text', 'hint': 'use the full credential_id from me'}
+    home = current.parent
     pending = home / f'member.{credential}.next'
     status, identity = send(token, 'me', {}, '')
     if status == 200 and identity.get('credential_id') == credential:
         # Persist the candidate before revocation. Retries must use the same file.
-        candidate = secret_file(pending, 'member', create=True)
+        if not pending.exists():
+            token.rotated().save(pending)
         sync_directory(home)
+        candidate = Member.load(pending, token.passphrase)
         auth = token
     elif status == 401 and pending.exists():
         # Commit succeeded but the reply or the local rename may have failed.
-        candidate = auth = secret_file(pending, 'member')
+        candidate = auth = Member.load(pending, token.passphrase)
     elif status == 200:
         # Already installed: request only the receipt matching our current key.
         candidate = auth = token
     else:
         return status, identity
 
-    data = {'credential_id': credential, 'replacement_hash': digest(candidate)}
+    if candidate is not token:
+        if (candidate.binding() != token.binding() or candidate.extensions != token.extensions
+                or candidate.handle == token.handle or candidate.passphrase != token.passphrase):
+            raise ValueError('mismatched rotation candidate')
+    data = {'credential_id': credential, 'replacement_hash': digest(candidate.handle)}
     status, result = send(auth, 'rotate', data, credential)
-    if status == 200 and candidate != token:
-        current = home / 'member.key'
-        if (result.get('revoked_credential_id') != credential or secret_file(current, 'member') != token
-                or secret_file(pending, 'member') != candidate):
+    if status == 200 and candidate is not token:
+        if (result.get('revoked_credential_id') != credential or not token.unchanged(current)
+                or not candidate.unchanged(pending)):
             raise ValueError('rotation files or receipt changed')
         pending.replace(current)
         sync_directory(home)
     return status, result
 
 
+def update_file(member, path):
+    # Do not touch the active file until the new container is durable.
+    staged = path.with_name(f'member.{os.urandom(16).hex()}.next')
+    member.save(staged)
+    if not member.unchanged(path):
+        staged.unlink()
+        raise ValueError('identity changed during update')
+    staged.replace(path)
+    sync_directory(path.parent)
+
+
 def run(data):
     home = data.pop('home').expanduser()
+    explicit = data.pop('member_file', None)
+    current = explicit.expanduser() if explicit else home / 'member.key'
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
     url = data.pop('url', None)
-    if action in ('keygen', 'verify-key', 'seal', 'open'):
-        try:
-            from .sealed import local
-        except ImportError:
-            return 400, {'error': 'crypto_unavailable', 'hint': 'install requirements-e2ee.txt on the client'}
-        return local(home, action, data, sys.stdin.buffer)
+    try:
+        from .identity import Member, b64, password, unpack
+        from .sealed import local, read_public, verified_public, MLKEM768PublicKey
+    except ImportError:
+        return 400, {'error': 'crypto_unavailable', 'hint': 'install requirements-e2ee.txt'}
+    if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open'):
+        return local(home, action, data, sys.stdin.buffer, current, bool(explicit))
+    try:
+        member = Member.load(current)
+    except FileNotFoundError:
+        member = None
+    if action == 'pin-node':
+        if not member or 'node_public_key' not in member.connection:
+            raise ValueError('expected RPC identity')
+        public = verified_public(data)
+        member.connection['node_public_key'] = b64(public.public_bytes_raw())
+        update_file(member, current)
+        return 200, {'fingerprint': data['fingerprint']}
+    config = member.connection if member else {}
+    saved = config.get('origin')
+    try:
+        target = url if url is not None else saved
+        origin = parse_origin(target) if target is not None else None
+        if saved and url and parse_origin(saved).scheme == 'https' and saved.rstrip('/') != url.rstrip('/'):
+            raise ValueError('wrong origin')
+    except (ValueError, TypeError, AttributeError):
+        return 400, {'error': 'invalid_url', 'hint': 'use the saved site origin without credentials, path, query or fragment'}
+    public = None
+    if 'node_public_key' in config:
+        public = MLKEM768PublicKey.from_public_bytes(unpack(config['node_public_key'], 1184))
     node_key = home / 'node.pub'
     try:
-        node_key.lstat()  # Even a broken pin must not switch the client to /v1/.
-        pinned = True
+        if not explicit:
+            node_key.lstat()  # Even a broken or inaccessible pin must not select the web API.
     except FileNotFoundError:
-        pinned = False
-    try:
-        origin = parse_origin(url) if url is not None else None
-    except ValueError:
-        return 400, {'error': 'invalid_url', 'hint': 'use a site origin without credentials, path, query or fragment'}
-    if pinned and origin is None:
+        node_key = None
+    if not explicit and node_key is not None:
+        external = read_public(node_key)
+        if public and public.public_bytes_raw() != external.public_bytes_raw():
+            raise ValueError('node pin changed; verify with pin-node')
+        public = external
+    if public and origin is None:
         return 400, {'error': 'rpc_config', 'hint': 'use --url with the verified HOME/node.pub'}
-    if not pinned and origin is not None and origin.scheme != 'https':
+    if not public and origin is not None and origin.scheme != 'https':
         return 400, {'error': 'rpc_config', 'hint': 'use https:// or configure encrypted RPC with a verified HOME/node.pub'}
+    if port is None:
+        port = config.get('port', PORT)
+    if origin is None and (type(port) is not int or not 1 <= port <= 65535):
+        return 400, {'error': 'invalid_url', 'hint': 'invalid loopback port'}
 
-    def send(token, action, data, key):
-        if not pinned:
-            return request(port, token, action, data, key, origin)
-        try:
-            return encrypted_request(origin, node_key, token, action, data, key)
-        except ImportError:
-            return 400, {'error': 'crypto_unavailable', 'hint': 'install requirements-e2ee.txt'}
+    def send(identity, action, data, key):
+        if public:
+            return encrypted_request(origin, public, identity, action, data, key)
+        return request(port, identity, action, data, key, origin)
 
     if action == 'read-name-notice':
         key = data['bid_id']
@@ -392,11 +453,23 @@ def run(data):
                 return 400, {'error': 'invalid_invite', 'hint': 'enter a single invitation code'}
         else:
             data['invite'] = secret_file(path, 'invite')
-        home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        lock = data.pop('lock', False)
+        settings = {'origin': target.rstrip('/')} if origin else {'port': port}
+        if public:
+            settings['node_public_key'] = b64(public.public_bytes_raw())
+        if not member:
+            current.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            member = Member.generate({'connection': settings}, password(confirm=True) if lock else None)
+            member.save(current)
+            sync_directory(current.parent)
+        elif lock and not member.passphrase:
+            raise ValueError('existing file is not locked')
+        elif not config:
+            member.extensions['connection'] = settings
+            update_file(member, current)
         key = 'join'
-    token = secret_file(home / 'member.key', 'member', create=action == 'join')
-    if action == 'rotate':
-        return rotate(home, token, data['credential_id'], send)
+    if action == 'rotate' and member:
+        return rotate(current, member, data['credential_id'], send)
     if action == 'invite':
         code = secret_file(data.pop('file'), 'invite', create=True)
         key = data['invite_hash'] = digest(code)
@@ -416,16 +489,18 @@ def run(data):
             except ValueError:
                 return 400, {'error': 'invalid_ciphertext',
                              'hint': 'restore the original sealed file and SHA-256 from seal; nothing sent'}
-    return send(token, action, data, key)
+    if not member:
+        raise ValueError('missing member.key')
+    return send(member, action, data, key)
 
 
 def main():
     try:
         status, result = run(arguments())
-    except (OSError, ValueError, OverflowError, HTTPException) as err:
+    except (OSError, EOFError, ValueError, OverflowError, HTTPException) as err:
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,
-                  'hint': 'check port, private files (0600), UTF-8 and server; retry same key/input'}
+                  'hint': 'check member file (0600), passphrase, origin, UTF-8 and server; retry same key/input'}
     stream = sys.stdout if status == 200 else sys.stderr
     stream.buffer.write(encode(result) + b'\n')
     return int(status != 200)
