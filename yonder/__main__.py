@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
-from . import rpc
+from . import memory_client, rpc
 from .common import (PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode, invite_file, parse_invite,
                      read_rpc_body)
 from .identity import Member, b64, password, unpack
@@ -57,6 +57,12 @@ def arguments():
     invite.add_argument('file', type=Path, help='new private file; same file retries')
     revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
     revoke.add_argument('invite_id', help='full ID from invites, not the code; same ID retries')
+    memory_client.commands(commands)
+    rent = commands.add_parser('rent-memory', help='rent 10 MiB for 30 days; no automatic renewal')
+    rent.add_argument('--lease-id', required=True, help='current lease.lease_id from memory')
+    rent.add_argument('--price', dest='price_g', required=True, type=int, help='confirm test G from memory')
+    forget = commands.add_parser('forget-memory', help='delete one stored entry, not backups or exports')
+    forget.add_argument('memory_id')
     commands.add_parser('me', help='show my membership')
     lobby = commands.add_parser('lobby', help='membership, wallet, board, work, claim windows, disputes, task alerts, Q&A and chat previews')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS, help='0..20 previews (default 10)')
@@ -143,6 +149,7 @@ def arguments():
                               ('rare-names', 'rare nickname auctions and deadlines'),
                               ('name-notices', 'my nickname renewal reminder and auction results'),
                               ('invites', 'my issued invitations and their status'),
+                              ('memory', 'my private entry IDs, storage usage and rental terms'),
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
         page.add_argument('--before', type=int, default=0, help='next_before from previous page')
@@ -278,7 +285,7 @@ def arguments():
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, claim, dispute, propose, settle,
                     arbitrate, vote, recuse, replace, appeal, finalize,
                     subscribe, unsubscribe, dismiss, share, withdraw, ask, answer, choose,
-                    lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
+                    rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     return vars(parser.parse_args())
 
@@ -407,6 +414,8 @@ def run(data):
     current = explicit.expanduser() if explicit else home / 'member.key'
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
     url = data.pop('url', None)
+    if action == 'memory-keygen':
+        return memory_client.generate(data['secret'])
     if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open'):
         return local(home, action, data, sys.stdin.buffer, current, bool(explicit))
     try:
@@ -457,6 +466,12 @@ def run(data):
             return encrypted_request(origin, public, identity, action, data, key)
         return request(port, identity, action, data, key, origin)
 
+    if action == 'forget-memory':
+        key = data['memory_id']
+    if action in ('save-memory', 'retry-memory', 'read-memory'):
+        if not member:
+            raise ValueError('missing member.key')
+        return memory_client.run(action, data, sys.stdin.buffer, member, send)
     if action == 'read-name-notice':
         key = data['bid_id']
     if action == 'revoke-invite':

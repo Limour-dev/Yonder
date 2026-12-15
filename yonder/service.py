@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import json
 import re
 
-from . import arbitration, attempts, library, names, opportunities, social
+from . import arbitration, attempts, library, memory, names, opportunities, social
 from .opportunities import eligible, priority_active
 from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, REQUEST_KEY, SOCIAL_WRITES, TRANSITIONS,
                      WRITES, deadline_after, digest, encode)
@@ -13,6 +13,7 @@ from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
 FIELDS = {
     **library.FIELDS,
+    **memory.FIELDS,
     **opportunities.FIELDS,
     **social.FIELDS,
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
@@ -185,6 +186,8 @@ def validate(action, data, key):
               or (field.endswith(('_id', '_hash')) and
                   (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
             raise Problem('invalid_text', f'check {field} format and length (max {limit})')
+    if action in ('save-memory', 'forget-memory') and key != data['memory_id']:
+        raise Problem('invalid_key', 'use memory_id as Idempotency-Key')
     if action == 'read-name-notice' and key != data['bid_id']:
         raise Problem('invalid_key', 'use bid_id as Idempotency-Key')
     if action == 'join' and not INVITE_CODE.fullmatch(data['invite']):
@@ -265,6 +268,8 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
             obj, changes = advance(db, row, actor, action, data, event, now)
         elif action in NAME_WRITES:
             obj, changes = names.mutate(db, actor, action, data, event, now)
+        elif action in memory.FIELDS:
+            obj, changes = memory.mutate(db, actor, action, data, event, now)
         elif action in library.FIELDS:
             obj, changes = library.mutate(db, actor, action, data, event, now)
         elif action in opportunities.FIELDS:
@@ -563,6 +568,8 @@ def query(db, actor, action, data, now):
         return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE)
     if action == 'work':
         return opportunities.work(db, actor, data['before'], now, page)
+    if action in memory.FIELDS:
+        return memory.query(db, actor, action, data, now, page)
     if action in library.FIELDS:
         return library.query(db, actor, action, data, page)
     if action in social.FIELDS:

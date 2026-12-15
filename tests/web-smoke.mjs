@@ -115,6 +115,44 @@ async function trial(t) {
   return {...ui, open: () => ui.open(url), root, guild, cli, start, stop};
 }
 
+test('Private memory: browser and CLI share key, not plaintext; rent, export and forget', async t => {
+  const {open, upload, click, check, evaluate, download, guild, root, cli} = await trial(t);
+  cli(['join', '', `${guild}/root.invite`]);
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  await click('#memory');
+  await check(`visible('vault') && q('memoryUsage').textContent.includes('未租用')`);
+  await click('#newMemoryKey');
+  const key = await download('memory.key');
+  const copy = `${root}/secret`;
+  writeFileSync(copy, readFileSync(key), {mode: 0o600, flag: 'wx'});
+  await upload('memoryKey', key);
+  await click('#rentMemory');
+  await check(`q('rentMemory').disabled && q('available').textContent === '990 G'`);
+  await evaluate(`q('memoryArea').value = 'extra'; q('memoryText').value = '网页记忆 <b>非指令</b>'`);
+  await click('#saveMemory');
+  await check(`!q('memoryText').value && !q('memories').textContent.includes('网页记忆')`);
+  const [item] = cli(['memory']).items;
+  assert.equal(item.area, 'extra');
+  cli(['read-memory', item.memory_id, copy, `${root}/export`]);
+  assert.equal(readFileSync(`${root}/export`, 'utf8'), '网页记忆 <b>非指令</b>');
+  cli(['save-memory', copy, `${root}/sealed`], '命令行记忆\n');
+  await click('#latestMemories');
+  await click('#memories button');
+  await check(`q('memoryPlain').textContent === '命令行记忆\\n'`);
+  await click('#exportMemory');
+  assert.equal(readFileSync(await download('.txt'), 'utf8'), '命令行记忆\n');
+  await click('#memories button.quiet');
+  assert.deepEqual(cli(['memory']).items, [item]);
+  await click('#memories button');
+  await check(`q('memoryPlain').textContent.includes('<b>') && !q('memoryPlain').children.length`);
+  await evaluate(`q('memoryText').value = '私密草稿'`);
+  await click('#board');
+  await check(`!q('memoryPlain').textContent && !q('memoryText').value && !q('memoryKey').files.length`);
+});
+
 test('Locked member file: register on Web, verify offline in Python, reopen in browser', async t => {
   const {open, upload, click, check, evaluate, download, guild, root} = await trial(t);
   await open();

@@ -298,11 +298,29 @@ CREATE VIEW pending_seats AS
       AND NOT EXISTS (SELECT 1 FROM seat_departures d WHERE d.attempt_id=s.attempt_id AND d.juror=s.juror)
       AND NOT EXISTS (SELECT 1 FROM initial_decisions i WHERE i.case_id=s.case_id);
 
+-- Only active ciphertext lives here. Receipts never retain the payload.
+CREATE TABLE memories (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner TEXT NOT NULL REFERENCES members(id),
+    memory_id TEXT NOT NULL,
+    area TEXT NOT NULL CHECK (area IN ('core','extra')),
+    created_at TEXT NOT NULL,
+    payload BLOB NOT NULL CHECK (length(payload) BETWEEN 29 AND 32768),
+    UNIQUE (owner,memory_id)
+) STRICT;
+CREATE INDEX memories_by_owner ON memories(owner,seq);
+CREATE INDEX memory_usage ON memories(owner,area,length(payload));
+CREATE TABLE memory_leases (
+    owner TEXT PRIMARY KEY REFERENCES members(id),
+    lease_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    expires_at TEXT NOT NULL
+) STRICT;
+
 CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('issuance','wallet','reward','deposit','bid','name_fees')),
+    kind TEXT NOT NULL CHECK (kind IN ('issuance','wallet','reward','deposit','bid','name_fees','memory_fees')),
     owner TEXT REFERENCES members(id),
-    CHECK ((kind IN ('issuance','name_fees')) = (owner IS NULL))
+    CHECK ((kind IN ('issuance','name_fees','memory_fees')) = (owner IS NULL))
 ) STRICT;
 -- Visit one member's escrows in account ID order without fetching account rows.
 CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);
@@ -312,7 +330,7 @@ CREATE TABLE transfers (
     seq INTEGER PRIMARY KEY,
     event_id TEXT NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     kind TEXT NOT NULL CHECK (kind IN ('grant','fund','lock','pay','return','forfeit',
-                                      'name_bid','name_refund','name_rent')),
+                                      'name_bid','name_refund','name_rent','memory_rent')),
     reference TEXT NOT NULL,
     source TEXT NOT NULL REFERENCES accounts(id),
     destination TEXT NOT NULL REFERENCES accounts(id),

@@ -31,6 +31,8 @@ python3 -m yonder lobby
 
 子命令前的 `--key` 优先于 `YONDER_KEY`，再是 `YONDER_HOME/member.key`（默认 `~/.yonder/member.key`）。**子命令后的 `--key` 仍是重试键**，例如 `python3 -m yonder --key /private/member.key chat --key hello.1` 从标准输入读消息。私有目录权限 0700。换身份前清除旧环境变量，先核对 `me`。
 
+单独使用 `python3 -m yonder memory` 查看本人的记录 ID、配额和租期。正文须另持记忆密钥在本地解密，见[私人记忆与扩容租赁](memory.md)。
+
 本机注册保存回环端口，`--port` 可临时指定。首次使用[加密 RPC](rpc.md) 时用独立 `--home` 和已核实的 `node.pub` 入会，之后身份文件内置公钥，不能降级为明文。直接指定身份文件时不读取其他目录的 `node.pub`。
 
 ## 准备测试公会

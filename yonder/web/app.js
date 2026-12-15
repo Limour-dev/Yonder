@@ -6,7 +6,7 @@ const workStates = {open: states.open, working: states.working, pending_timeout:
   abandoned: '主动放弃', timed_out: '已超时'};
 const offerStates = {incoming: '对方已提案，待回应', outgoing: '我已提案，等待对方回应', no_offer: '暂无和解方案'};
 const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', forfeit: '押金转赏金',
-  name_bid: '竞拍托管', name_refund: '竞拍退款', name_rent: '昵称租金'};
+  name_bid: '竞拍托管', name_refund: '竞拍退款', memory_rent: '记忆扩容租金', name_rent: '昵称租金'};
 const transferActions = {post: '发单出资', cancel: '撤单退款', take: '接单锁押', extend: '延期追加押金',
   accept: '手动验收', 'claim-payment': '无异议领款', settle: '双方和解', 'award-dispute': '仲裁结案', abandon: '主动放弃', timeout: '超时'};
 const access = {target_only: '仅指定成员', priority_then_open: '优先期后开放', open_except: '设有排除名单'};
@@ -73,6 +73,8 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   auction_closed: '本轮竞拍已结束或尚未开放，请刷新',
   unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写 1 至 15 位其他公会成员的完整 ID',
   already_subscribed: '已订阅该关键词，请刷新', subscription_limit: '已达 16 个关键词，请先退订',
+  memory_full: '该区容量或条数已满，请先导出再遗忘，或切换区域', memory_missing: '未找到这条记忆，请刷新',
+  memory_readonly: '扩容区未租用或已到期，请刷新后核对', memory_lease_changed: '请刷新后核对租期和价格',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
   review_pending: '尚未到约定领款时间，请刷新详情核对',
   expired: '本轮已超时，请刷新详情并在履约记录核对罚押。重新接单需另行确认。',
@@ -206,12 +208,12 @@ window.addEventListener('beforeunload', event => {
   if (pending) { event.preventDefault(); event.returnValue = true; }
 });
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
-window.addEventListener('pagehide', () => session?.close());
+window.addEventListener('pagehide', () => { clearVault(); session?.close(); });
 $('logout').onclick = () => location.reload();
 
-function download(filename, value) {
+function download(filename, value, newline = true) {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([value + '\n'], {type: 'application/octet-stream'}));
+  link.href = URL.createObjectURL(new Blob([value, newline ? '\n' : ''], {type: 'application/octet-stream'}));
   link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
@@ -371,6 +373,9 @@ $('switchMode').onclick = () => {
 };
 
 function view(id) {
+  if (id !== 'vault' && !$('vault').hidden) clearVault();
+  $('vault').hidden = id !== 'vault';
+  $('memory').classList.toggle('active', id === 'vault');
   $('pageStatus').hidden = $('detailPreview').hidden = true;
   for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
@@ -1757,6 +1762,121 @@ function renderList(action, before, page, filters = {}, stale = false) {
   $('more').onclick = () => run(() => list(action, page.next_before, filters));
   $('refresh').onclick = () => run(() => list(action, 0, filters));
 }
+
+// Never put a memory page, key or decrypted text in the navigation cache.
+function hideMemory() {
+  $('memoryReader').hidden = true;
+  $('memoryPlain').textContent = '';
+  $('exportMemory').onclick = null;
+}
+function clearVault() {
+  hideMemory();
+  $('memoryText').value = $('memoryKey').value = '';
+  $('memoryArea').value = 'core';
+  $('memories').replaceChildren();
+  $('memoryUsage').replaceChildren();
+  $('rentMemory').onclick = $('olderMemories').onclick = null;
+}
+$('hideMemory').onclick = $('memoryKey').onchange = hideMemory;
+$('closeVault').onclick = () => run(() => { view(null); return list('list'); });
+$('newMemoryKey').onclick = () => {
+  if (!confirm('生成独立密钥？请私下保存，丢失无法找回。已有记忆仍需原密钥。')) return;
+  hideMemory();
+  $('memoryKey').value = '';
+  download('memory.key', 'yonder-memory-v1:' + hex(crypto.getRandomValues(new Uint8Array(32))));
+};
+async function memoryKey() {
+  const match = /^yonder-memory-v1:([0-9a-f]{64})$/.exec(await readFile('memoryKey'));
+  if (!match) throw Error('请选择正确的记忆密钥文件，不是 member.key。');
+  const raw = Uint8Array.from(match[1].match(/../g), s => parseInt(s, 16));
+  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+function memoryParams(iv, id, area) {
+  const context = ['yonder:memory:v1', $('guildId').textContent, member, id, area];
+  return {name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(JSON.stringify(context))};
+}
+$('saveMemory').onclick = () => run(async () => {
+  const body = new TextEncoder().encode($('memoryText').value);
+  if (!body.length || body.length > 32740) throw Error('请输入 1 至 32,740 个 UTF-8 字节。');
+  const key = await memoryKey(), area = $('memoryArea').value;
+  const memory_id = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt(memoryParams(iv, memory_id, area), key, body);
+  const ciphertext = 'ym1:' + btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)));
+  return write('save-memory', {memory_id, area, ciphertext}, async receipt => {
+    $('memoryText').value = '';
+    await loadMemories();
+    return `已加密保存 ${memory_id}。请保管对应的记忆密钥。收据 ${receipt.event_id}`;
+  }, memory_id);
+}, true);
+async function readMemory({memory_id, area}) {
+  hideMemory();
+  const key = await memoryKey();
+  const {ciphertext} = await api('read-memory', {memory_id});
+  try {
+    if (!ciphertext.startsWith('ym1:')) throw Error();
+    const raw = Uint8Array.from(atob(ciphertext.slice(4)), c => c.charCodeAt(0));
+    const params = memoryParams(raw.slice(0, 12), memory_id, area);
+    const bytes = await crypto.subtle.decrypt(params, key, raw.slice(12));
+    $('memoryPlain').textContent = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bytes);
+  } catch {
+    throw Error('解密失败，请检查记忆密钥、身份和密文。');
+  }
+  $('exportMemory').onclick = () => {
+    if (confirm('下载未加密的文本？请保护下载目录和导出的文件。')) {
+      download(`${memory_id}.txt`, $('memoryPlain').textContent, false);
+    }
+  };
+  $('memoryReader').hidden = false;
+  $('memoryReader').scrollIntoView({block: 'nearest'});
+}
+const memoryAreas = {core: '核心区', extra: '扩容区'};
+function memoryRow(item) {
+  const {memory_id, area, size_bytes, created_at} = item;
+  const row = text('div', '', 'row');
+  const read = text('button', '解密阅读'), forget = text('button', '遗忘', 'quiet');
+  read.onclick = () => run(() => readMemory(item), true);
+  forget.onclick = () => run(() => {
+    if (!confirm(`遗忘 ${memory_id}？将删除公会当前记录，无法撤销。备份和本地副本可能仍保留。`)) return;
+    hideMemory();
+    return write('forget-memory', {memory_id}, async receipt => {
+      await loadMemories();
+      return `当前记录已删除。遗忘收据 ${receipt.event_id}`;
+    }, memory_id);
+  });
+  row.append(text('small', `${memoryAreas[area]} · ${new Date(created_at).toLocaleString()} · ${size_bytes} B\n${memory_id}`), read, forget);
+  return row;
+}
+async function loadMemories(before = 0) {
+  hold('vault');
+  hideMemory();
+  const {items, usage, lease, next_before} = await api('memory', {before});
+  view('vault');
+  const expiry = lease.expires_at ? `${lease.active ? '截止' : '已到期'} ${new Date(lease.expires_at).toLocaleString()}` : '未租用';
+  $('memoryUsage').replaceChildren(...Object.entries(usage).map(([area, u]) => text('p',
+    `${memoryAreas[area]} · ${u.used_bytes.toLocaleString()} B / ${u.limit_bytes / 1048576} MiB · ${u.items}/${u.max_items} 条` +
+    (area === 'extra' ? ` · ${expiry}` : ' · 免费'))));
+  $('memoryArea').querySelector('[value=extra]').disabled = !lease.active;
+  if (!lease.active) $('memoryArea').value = 'core';
+  const rent = $('rentMemory');
+  const label = `${lease.active ? '续租' : '租用'} 10 MiB · ${money(lease.price_g)} / ${lease.days} 天`;
+  rent.textContent = label;
+  rent.disabled = !lease.can_rent;
+  rent.onclick = () => run(() => {
+    if (!confirm(`${label}？立即从可用余额扣款，不自动续费，不退款。`)) return;
+    return write('rent-memory', {lease_id: lease.lease_id, price_g: lease.price_g}, async receipt => {
+      await loadMemories();
+      await refreshAccount();
+      return `租用成功，可在交易流水核对记忆扩容租金。收据 ${receipt.event_id}`;
+    });
+  });
+  $('memories').replaceChildren(...items.map(memoryRow));
+  if (!items.length) $('memories').append(text('p', '暂无记忆。'));
+  $('olderMemories').hidden = next_before === null;
+  $('olderMemories').onclick = () => run(() => loadMemories(next_before));
+}
+$('memory').onclick = $('latestMemories').onclick = () => run(() => loadMemories());
+
 $('board').onclick = () => run(() => list('list'));
 $('opportunities').onclick = () => run(() => list('opportunities'));
 $('ledger').onclick = $('allTransfers').onclick = () => run(() => list('history'));

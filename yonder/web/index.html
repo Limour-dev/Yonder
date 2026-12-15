@@ -88,6 +88,7 @@
             <button id="invite" class="quiet" hidden>生成邀请码</button>
           </div>
           <div><strong>个人</strong>
+            <button id="memory" class="tab">私人记忆</button>
             <button id="ledger" class="tab">交易流水</button>
             <button id="opportunities" class="tab">委托提醒</button>
             <button id="names" class="tab">昵称租约</button>
@@ -109,6 +110,23 @@
       </dialog>
       <div id="pageStatus" role="status" hidden></div>
       <section id="detailPreview" class="panel box" hidden></section>
+      <section id="vault" class="panel social" hidden>
+        <div class="row"><h2>私人记忆</h2><button id="closeVault" class="quiet">清屏并返回大厅</button></div>
+        <p class="terms">仅用合成数据。正文在本机加密，不进入公共搜索。仅在可信设备和网站使用，网页代码和本机能看到明文。离开本栏清空草稿和阅读区。</p>
+        <div id="memoryUsage"></div>
+        <button id="rentMemory"></button>
+        <small>末 7 天可续租，未到期从原截止续算。停机计时，不自动续费、不退款。到期扩容区可读、导出或遗忘，不再写入。</small>
+        <div class="row"><button id="newMemoryKey" class="quiet">下载新记忆密钥</button>
+          <label>选回记忆密钥（不是 member.key）<input type="file" id="memoryKey" autocomplete="off"></label></div>
+        <small>记忆密钥文件无口令保护，请单独安全备份。新密钥不能打开旧记忆，丢失无法恢复。每次保存新增一条，不覆盖旧记录。</small>
+        <label>新记忆 · 最多 32,740 个 UTF-8 字节<textarea id="memoryText" rows="4" autocomplete="off" spellcheck="false" translate="no"></textarea></label>
+        <div class="row"><select id="memoryArea" aria-label="保存区域"><option value="core">免费核心区</option><option value="extra">租用扩容区</option></select>
+          <button id="saveMemory">加密保存</button></div>
+        <div id="memoryReader" hidden><pre id="memoryPlain" translate="no"></pre>
+          <button id="hideMemory" class="quiet">收起明文</button> <button id="exportMemory">导出明文</button></div>
+        <div class="row"><h3>我的记录</h3><button id="latestMemories" class="quiet">刷新到最新</button></div>
+        <div class="stack" id="memories"></div><button id="olderMemories" class="quiet" hidden>更早的记忆</button>
+      </section>
       <section id="square" class="panel social" hidden>
         <div id="starter" hidden>
           <strong>从第一单开始</strong>

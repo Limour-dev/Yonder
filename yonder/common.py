@@ -21,6 +21,7 @@ NAME_WRITES = {'lease-name', 'renew-name', 'release-name', 'bid-name'}
 SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile'}
 WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority', 'read-name-notice'}
           | {'publish-article', 'withdraw-article', 'ask', 'answer', 'choose-answer'}
+          | {'save-memory', 'forget-memory', 'rent-memory'}
           | TRANSITIONS | NAME_WRITES | SOCIAL_WRITES | {'subscribe', 'unsubscribe', 'dismiss'})
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1
@@ -87,6 +88,15 @@ def decode_sealed(body):
     if not 1 <= text_size <= MAX_SEALED_TEXT or base64.b64encode(ciphertext).decode() != payload:
         raise ValueError('invalid ciphertext')
     return ciphertext
+
+
+def unpack_memory(text):
+    if not isinstance(text, str) or not text.startswith('ym1:'):
+        raise ValueError('invalid memory envelope')
+    raw = base64.b64decode(text[4:], validate=True)
+    if not 29 <= len(raw) <= 32768 or base64.b64encode(raw).decode() != text[4:]:
+        raise ValueError('invalid memory envelope')
+    return raw
 
 
 def digest(text):

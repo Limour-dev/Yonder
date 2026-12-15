@@ -11,7 +11,7 @@ from .common import digest, invite_file, normalize_name, private_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
-SCHEMA_VERSION = 26  # Guard against mismatched development databases, not a release number.
+SCHEMA_VERSION = 27  # Guard against mismatched development databases, not a release number.
 
 
 def uid():
@@ -45,6 +45,7 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=()):
         db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (uid(), digest(bootstrap), now))
         db.execute("INSERT INTO accounts VALUES ('issuance','issuance',NULL)")
         db.execute("INSERT INTO accounts VALUES ('name_fees','name_fees',NULL)")
+        db.execute("INSERT INTO accounts VALUES ('memory_fees','memory_fees',NULL)")
         db.executemany('INSERT INTO rare_names(name_key,name,auction_id) VALUES (?,?,?)',
                        ((key, name, uid()) for key, name in rare))
         check_database(db)
