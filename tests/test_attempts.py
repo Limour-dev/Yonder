@@ -228,6 +228,40 @@ class Attempts(ContractCase):
         self.reject('unauthorized', self.b, 'attempts', {'before': 0})
         self.assertEqual(self.records(replacement), record)
 
+    def test_payments_with_one_member_filter_before_paging_in_both_directions(self):
+        self.call(self.c, 'join', self.invitation())
+        a, b, c = (self.call(actor, 'me')['member_id'] for actor in (self.a, self.b, self.c))
+
+        def pay(publisher, worker, key):
+            task = self.call(publisher, 'post', POST | {'reward_g': 1, 'deposit_g': 1}, key)
+            take = self.call(worker, 'take', dict(task_id=task['task_id'], version=1), key)
+            ref = {'attempt_id': take['attempt_id']}
+            self.call(worker, 'submit', ref | {'body': 'private'}, key)
+            return self.call(publisher, 'accept', ref, key)['event_id']
+
+        events = [pay(self.a, self.b, str(i)) for i in range(PAGE_SIZE)]
+        events.append(pay(self.b, self.a, 'reverse'))
+        pay(self.a, self.c, 'unrelated')
+        pay(self.c, self.b, 'other')
+        for actor, peer, direction in ((self.a, b, 1), (self.b, a, -1)):
+            query = dict(before=0, counterparty_id=peer)
+            first = self.call(actor, 'history', query)
+            self.assertEqual(len(first['items']), PAGE_SIZE)
+            last = self.call(actor, 'history', query | {'before': first['next_before']})
+            self.assertIsNone(last['next_before'])
+            rows = first['items'] + last['items']
+            self.assertEqual([row['event_id'] for row in rows], events[::-1])
+            self.assertEqual({row['counterparty_id'] for row in rows}, {peer})
+            self.assertEqual([row['available_delta_g'] + row['escrow_delta_g'] for row in rows],
+                             [direction] + [-direction] * PAGE_SIZE)
+        for peer in (a, '0' * 32):
+            page = self.call(self.a, 'history', dict(before=0, counterparty_id=peer))
+            self.assertEqual((page['items'], page['next_before']), ([], None))
+        self.reject('invalid_text', self.a, 'history', dict(before=0, counterparty_id='nickname'))
+        for extra in (dict(task_id=a), dict(event_id=b), dict(payments=True)):
+            self.reject('invalid_fields', self.a, 'history', dict(before=0, counterparty_id=c) | extra)
+        self.assert_ledger(3000)
+
     def test_closed_pages_follow_payment_order_not_take_order(self):
         attempts = []
         for n in range(PAGE_SIZE + 2):

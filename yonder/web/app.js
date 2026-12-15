@@ -571,7 +571,8 @@ function renderEventTask(row) {
 function paymentTransfer(row) {
   const node = ledgerTransfer(row);
   const {title, task_id, parent_attempt_id} = row.event_task;
-  node.prepend(text('strong', title), text('small', `委托 ${task_id}` + (parent_attempt_id ? ` · 父尝试 ${parent_attempt_id}` : '')));
+  node.prepend(text('strong', title), text('small', `${row.available_delta_g > 0 ? '发布者' : '接单者'} ${row.counterparty_id}`),
+    text('small', `委托 ${task_id}` + (parent_attempt_id ? ` · 父尝试 ${parent_attempt_id}` : '')));
   return node;
 }
 
@@ -1370,7 +1371,12 @@ function renderThread(page, {unread, before, origin}) {
     composer(room_id ? 'send' : 'chat', {room_id, origin});
     $('roomName').textContent = roomTitle(room);
     $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
-    if (room.kind === 'dm') $('proposal').append(targetButton(room.members.find(m => m.member_id !== member).member_id));
+    if (room.kind === 'dm') {
+      const peer = room.members.find(m => m.member_id !== member).member_id;
+      const payments = text('button', '核对双方赏金收付', 'quiet peerPayments');
+      payments.onclick = () => run(() => list('history', 0, {counterparty_id: peer}));
+      $('proposal').append(targetButton(peer), payments);
+    }
   }
   $('messages').append(...items.map(chatLine));
   if (!items.length && !before) $('messages').append(text('p', unread ? '未读已清空。可刷新历史查看完整对话。' : '还没有消息。'));
@@ -1471,14 +1477,18 @@ function renderList(action, before, page, filters = {}) {
   $('findTransfers').hidden = action !== 'history';
   renderEventTask(page.event_task);
   if (action === 'history') {
-    if (!filters.event_id) render = filters.payments ? paymentTransfer : ledgerTransfer;
-    $('historyScope').value = filters.task_id ? 'task_id' : 'event_id';
-    $('transferId').value = filters.task_id ?? filters.event_id ?? '';
-    $('payments').hidden = !!filters.payments;
-    $('allTransfers').hidden = !filters.event_id && !filters.task_id && !filters.payments;
-    if (filters.payments) $('heading').textContent = `${heading} · 赏金收付（不含退押和退款）`;
-    if (filters.event_id) $('heading').textContent = `${heading} · 事件 ${filters.event_id}`;
-    if (filters.task_id) $('heading').textContent = `${heading} · 委托 ${filters.task_id}（所有版本，不含子单）`;
+    const {counterparty_id, payments, task_id, event_id} = filters;
+    if (!event_id) render = payments || counterparty_id ? paymentTransfer : ledgerTransfer;
+    $('historyScope').value = counterparty_id ? 'counterparty_id' : task_id ? 'task_id' : 'event_id';
+    $('transferId').value = counterparty_id ?? task_id ?? event_id ?? '';
+    $('payments').hidden = !!payments;
+    $('allTransfers').hidden = !event_id && !task_id && !payments && !counterparty_id;
+    if (payments || counterparty_id) {
+      const peer = counterparty_id ? `与成员 ${counterparty_id} 的` : '';
+      $('heading').textContent = `${heading} · ${peer}赏金收付（不含退押和退款）`;
+    }
+    if (event_id) $('heading').textContent = `${heading} · 事件 ${event_id}`;
+    if (task_id) $('heading').textContent = `${heading} · 委托 ${task_id}（所有版本，不含子单）`;
   }
   const summary = $('listSummary');
   summary.hidden = !page.total || !page.counts;
@@ -1510,6 +1520,7 @@ function renderList(action, before, page, filters = {}) {
     if (filters.event_id) message = '未查到本人流水。请核对事件 ID；此结果不能证明事件不存在。';
     if (filters.task_id) message = '未查到本人流水。请核对委托 ID；此结果不能证明委托不存在。';
     if (filters.payments) message = '暂无赏金收付。零赏金和解请查发单结案记录或履约记录。';
+    if (filters.counterparty_id) message = '未查到双方赏金收付。请核对成员 ID；没有赏金转账不代表尚未结案。';
     $('items').append(text('p', message));
   }
   $('more').hidden = page.next_before === null;

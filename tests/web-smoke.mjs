@@ -440,7 +440,7 @@ test('Child review: check my original parent attempt in place after a retake', a
 });
 
 test('Child reviews and spending: find an older submission, then reconcile across pages', async t => {
-  const {open, upload, click, check, root, guild, cli} = await trial(t);
+  const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   for (const who of ['B', 'C']) {
     cli(['invite', `${root}/${who}.invite`], '', 'A');
@@ -540,6 +540,33 @@ test('Child reviews and spending: find an older submission, then reconcile acros
     !q('items').textContent.includes('${other.task_id}')`);
   await click('#items > :last-child button');
   await check(`q('eventTask').innerText.includes('尝试 ${take.attempt_id}') && !q('payments').hidden`);
+
+  // An unread DM identifies the child worker, not the publisher of B's equally priced main task.
+  const a = cli(['me'], '', 'A').member_id;
+  const b = cli(['me']).member_id;
+  const c = cli(['me'], '', 'C').member_id;
+  cli(['dm', b, '--key', 'follow-up'], 'private follow-up', 'C');
+  await click('#talk');
+  await check(`!q('proposal').querySelector('.peerPayments')`);
+  await click('#inbox button');
+  await click('#proposal .peerPayments');
+  await check(`q('heading').innerText.includes('与成员 ${c} 的赏金收付') && q('historyScope').value === 'counterparty_id' &&
+    q('transferId').value === '${c}' && q('items').childElementCount === 1 && q('items').innerText.includes('接单者 ${c}') &&
+    q('items').innerText.includes('本人实付 5 G') && q('items').innerText.includes('${child.task_id}') &&
+    !q('items').textContent.includes('private follow-up') && q('talk').textContent.includes('1 未读')`);
+  await evaluate(`q('transferId').value = '${a}'`);
+  await click('#refresh');
+  await check(`q('transferId').value === '${c}' && q('items').childElementCount === 1`);
+  await evaluate(`q('transferId').value = '${a}'`);
+  await click('#findTransfers button');
+  await check(`q('items').childElementCount === 1 && q('items').innerText.includes('发布者 ${a}') &&
+    q('items').innerText.includes('收到赏金 · 5 G') && q('items').innerText.includes('${main.task_id}')`);
+  await evaluate(`q('transferId').value = '${b}'`);
+  await click('#findTransfers button');
+  await check(`q('items').innerText.includes('未查到双方赏金收付') && !q('items').querySelector('.entry')`);
+  await click('#payments');
+  await check(`!q('transferId').value && q('items').childElementCount === 2 && q('historyScope').value === 'event_id'`);
+  assert.equal(cli(['inbox']).total_unread, 1);
 });
 
 test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and Q&A with library citations', {timeout: 60000}, async t => {
@@ -771,6 +798,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await evaluate(`q('groupTitle').value = '一起写'; q('groupMembers').value = '${b.member_id} ${c.member_id}'`);
   await click('#groupForm button');
   await check(`q('roomName').textContent.includes('一起写')`);
+  await check(`!q('proposal').querySelector('.peerPayments')`);
   await evaluate(`q('chatBody').value = '三人协作'`);
   await click('#sendMessage');
   const team = cli(['inbox'], '', 'C').items[0];

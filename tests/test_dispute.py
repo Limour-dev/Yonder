@@ -105,6 +105,12 @@ class Dispute(ContractCase):
         self.assertEqual((received['event_id'], received['available_delta_g']), (sent['event_id'], 100))
         self.assertNotIn('publisher_spent_g', received)
         self.assertNotIn('prior_forfeit_g', received)
+        # C confirmed the deal; B funded the entire payout via forfeiture. The pay is still A → C.
+        a, b, c = (self.call(actor, 'me')['member_id'] for actor in (self.a, self.b, self.c))
+        for actor, peer, expected in ((self.a, c, [sent]), (self.c, a, [received]),
+                                      (self.a, b, []), (self.b, c, []), (self.b, a, [])):
+            page = self.call(actor, 'history', dict(before=0, counterparty_id=peer))
+            self.assertEqual(page['items'], expected)
         for actor, amount in ((self.a, 1000), (self.b, 900), (self.c, 1100)):
             wallet = self.call(actor, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (amount, 0))

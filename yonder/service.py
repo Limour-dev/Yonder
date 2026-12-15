@@ -123,6 +123,8 @@ def validate(action, data, key):
         fields['task_id'] = 32
     elif action == 'history' and 'payments' in data:
         fields['payments'] = bool
+    elif action == 'history' and 'counterparty_id' in data:
+        fields['counterparty_id'] = 32
     if action in ('post', 'list', 'postings', 'reviews', 'outcomes') and 'parent_attempt_id' in data:
         fields['parent_attempt_id'] = 32
     if action == 'post':
@@ -375,10 +377,15 @@ def page(db, sql, params):
     return {'items': rows[:PAGE_SIZE], 'next_before': more}
 
 
-def transfer_history(db, actor, before, event_id=None, task_id=None, payments=False):
+def transfer_history(db, actor, before, event_id=None, task_id=None, payments=False, counterparty_id=None):
+    payments = payments or counterparty_id is not None
+    # A pay goes from the publisher's reward pool to the worker's wallet.
+    # The member who confirmed settlement need not be the publisher.
+    peer = 'CASE WHEN s.owner=?1 THEN d.owner ELSE s.owner END'
+    extra = f'{peer} counterparty_id,' if payments else ''
     # An internal move affects both balances. System accounts have NULL owners;
     # use IS so issuance and rent never turn a delta into NULL.
-    sql = '''SELECT t.*,e.created_at,
+    sql = f'''SELECT t.*,e.created_at,{extra}
                     t.amount_g * ((d.owner IS ?1 AND d.kind='wallet') -
                                   (s.owner IS ?1 AND s.kind='wallet')) available_delta_g,
                     t.amount_g * ((d.owner IS ?1 AND d.kind!='wallet') -
@@ -408,6 +415,9 @@ def transfer_history(db, actor, before, event_id=None, task_id=None, payments=Fa
             # Unary + keeps SQLite from scanning every guild payment via
             # (kind,reference) instead of using the member's two endpoint indexes.
             sql += " AND +t.kind='pay'"
+            if counterparty_id is not None:
+                sql += f' AND {peer}=?'
+                params += (counterparty_id,)
     result = page(db, sql + ' ORDER BY t.seq DESC LIMIT ?', params)
     rows = result['items']
     if rows and (event_id or task_id or payments):

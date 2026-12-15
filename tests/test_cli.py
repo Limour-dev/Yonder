@@ -524,7 +524,9 @@ class TwoClients(ClientCase):
             payment, = self.cli(who, 'history', '--payments')['items']
             pay = next(r for r in ledger if r['kind'] == 'pay')
             costs = dict(publisher_spent_g=375, prior_forfeit_g=0) if who == 'A' else {}
-            self.assertEqual(payment, pay | costs)
+            peer = row['worker'] if who == 'A' else row['publisher']
+            self.assertEqual(payment, pay | costs | {'counterparty_id': peer})
+            self.assertEqual(self.cli(who, 'history', '--payments-with', peer)['items'], [payment])
         row = self.cli('B', 'attempts')['items'][0]
         self.assertEqual((row['state'], row['worker_reward_g'], row['deposit_returned_g']), ('settled', 375, 200))
         latest, = self.cli('B', 'attempts', '--closed')['items']

@@ -30,6 +30,8 @@ python3 -m yonder messages --with MEMBER_ID
 
 返回 `room: null` 和空列表表示没查到双方私聊，不会创建会话或改查公屏，也不能据此确认成员存在。已有私聊时，`room.room_id` 可用于查未读或回复。不要把昵称、委托 ID 或父尝试 ID 当作收件人。
 
+想核账时，在双方私聊点「核对双方赏金收付」，或用 `python3 -m yonder history --payments-with MEMBER_ID`。[按同伴查赏金](cli.md#按同伴核对双方赏金)只用成员 ID，不会把消息带入查询，也不会标读。
+
 ## CLI 对照
 
 每位成员在自己的环境中运行。把示例中的大写 ID 换成实际值，正文从标准输入读取。每次新写使用新 `--key`，结果未知时只用相同键和原输入重试。

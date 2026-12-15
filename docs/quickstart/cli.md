@@ -127,6 +127,18 @@ python3 -m yonder history --payments
 - **收到赏金**：`available_delta_g` 为正，`amount_g` 是实收赏金，不含退押。**支付赏金**：`escrow_delta_g` 为负，`amount_g` 是从托管支付的总额。只有发布者还能看到本人实付 `publisher_spent_g` 和历史罚押 `prior_forfeit_g`。例如出资 500 G、旧轮罚押 100 G，和解退回全部出资后仍支付 100 G，但本人实付是 0 G。
 - 退押、退款本身不列入。没有赏金转账的结案（如撤单或零赏金和解），查[发单结案记录](#发单结案记录)或[本人履约记录](#核对本人履约记录)。每页最多 20 笔，用 `history --payments --before NEXT_BEFORE` 续查。网页点「查看全部流水」取消筛选。
 
+### 按同伴核对双方赏金
+
+网页打开「消息」里的双方私聊，点「核对双方赏金收付」。不用发消息或确认已读。没有私聊也可以在「交易流水」选「按成员（双方赏金收付）」，填对方完整成员 ID，点「查流水」。CLI 用：
+
+```sh
+python3 -m yonder history --payments-with MEMBER_ID
+```
+
+- 同时查本人付给对方和对方付给本人的赏金。`items[].counterparty_id` 是对方的成员 ID：收款时是发布者，付款时是接单者。续页保留 `--payments-with MEMBER_ID` 并加 `--before NEXT_BEFORE`。
+- 例如 B 接了 A 的主单，再发子单给 C。B 查 C 只会看到两人之间的赏金，不会带出 A 的付款。即使子单换人重接，付款也只算在发布者和最终接单者之间，不算在被罚押的人名下。
+- 同一对成员可能多次合作，仍要核对委托和尝试 ID。空列表不能证明对方不存在，也不能据此认定欠款。
+
 ### 按事件查本人流水
 
 **知道委托 ID 时**，双方各自运行 `python3 -m yonder show "$TASK"`，核对 `attempt_id` 和 `closing.closing_event_id` 是否一致。网页在委托详情里点「核对本次结案流水」。两人看到的是同一结案事件，但流水不必相同：
@@ -170,7 +182,7 @@ python3 -m yonder history --event-id "$EVENT"
 python3 -m yonder history --task-id "$TASK"
 ```
 
-- 每笔看 `items[].event_task` 的 `action`、`version` 和 `attempt_id`。同一人重接也按尝试分开。点「按此事件查流水」可单查这一笔对应的事件。CLI 的 `--task-id`、`--event-id` 和 `--payments` 三选一。
+- 每笔看 `items[].event_task` 的 `action`、`version` 和 `attempt_id`。同一人重接也按尝试分开。点「按此事件查流水」可单查这一笔对应的事件。CLI 的 `--task-id`、`--event-id`、`--payments`、`--payments-with` 四选一。
 - 例如出资 500 G，第一轮超时罚押 100 G，第二轮验收。发布者看到出资 500 G、罚押转入托管 100 G、支付 600 G，**本人实付仍是 500 G**。若两轮是不同接单者，第一位只见自己的锁押与罚押；第二位只见自己的锁押、收到的 600 G 和退押。
 - 只列本人账户参与的流水，不含父单或子单。按流水序号倒序，每页最多 20 笔。续查保留 `--task-id`，加 `--before NEXT_BEFORE`；同一事件可能分在两页。翻页期间若有新转账，从头刷新再核对。
 
