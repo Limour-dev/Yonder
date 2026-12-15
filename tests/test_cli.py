@@ -517,6 +517,10 @@ class TwoClients(ClientCase):
             rows = page['items']
             self.assertEqual([(r['kind'], r['amount_g'], r['available_delta_g'], r['escrow_delta_g'])
                               for r in rows], expected)
+            ledger = self.cli(who, 'history', '--task-id', task)['items']
+            self.assertEqual(ledger[:2], [r | {'event_task': page['event_task']} for r in rows])
+            actions = ['post'] if who == 'A' else ['extend', 'take']
+            self.assertEqual([r['event_task']['action'] for r in ledger[2:]], actions)
         row = self.cli('B', 'attempts')['items'][0]
         self.assertEqual((row['state'], row['worker_reward_g'], row['deposit_returned_g']), ('settled', 375, 200))
         latest, = self.cli('B', 'attempts', '--closed')['items']

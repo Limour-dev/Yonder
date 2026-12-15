@@ -119,6 +119,8 @@ def validate(action, data, key):
         fields['incoming'] = bool
     if action == 'history' and 'event_id' in data:
         fields['event_id'] = 32
+    elif action == 'history' and 'task_id' in data:
+        fields['task_id'] = 32
     if action in ('post', 'list', 'postings', 'reviews', 'outcomes') and 'parent_attempt_id' in data:
         fields['parent_attempt_id'] = 32
     if action == 'post':
@@ -371,7 +373,7 @@ def page(db, sql, params):
     return {'items': rows[:PAGE_SIZE], 'next_before': more}
 
 
-def transfer_history(db, actor, before, event_id=None):
+def transfer_history(db, actor, before, event_id=None, task_id=None):
     # An internal move affects both balances. System accounts have NULL owners;
     # use IS so issuance and rent never turn a delta into NULL.
     sql = '''SELECT t.*,e.created_at,
@@ -387,26 +389,50 @@ def transfer_history(db, actor, before, event_id=None):
         # Probe only the requested event's endpoints, not the member's entire account list.
         sql += 't.event_id=? AND (s.owner=?1 OR d.owner=?1)'
         params += (event_id,)
+    elif task_id is not None:
+        # A payment touches the task pool, not the deposit. A forfeiture touches
+        # both; match either endpoint once and still enforce account ownership.
+        sql = '''WITH escrows(id) AS (
+                     SELECT 'reward:' || ?3
+                     UNION ALL
+                     SELECT 'deposit:' || id FROM attempts WHERE task_id=?3 AND worker=?1
+                 ) ''' + sql + '''(t.source IN escrows OR t.destination IN escrows)
+                                 AND (s.owner=?1 OR d.owner=?1)'''
+        params += (task_id,)
     else:
         sql += '''(t.source IN (SELECT id FROM accounts WHERE owner=?1)
                    OR t.destination IN (SELECT id FROM accounts WHERE owner=?1))'''
     result = page(db, sql + ' ORDER BY t.seq DESC LIMIT ?', params)
-    if event_id is not None and result['items']:
-        # Only resolve events with a transfer visible on this page. A reopening
-        # receipt describes the NEXT version; its object is the original attempt.
-        context = db.execute('''SELECT e.action,c.task_id,c.title,c.version,c.parent_attempt_id,
-                                       a.id attempt_id,t.version current_version
-                                FROM events e
-                                LEFT JOIN attempts a ON a.id=e.object_id AND e.action IN
-                                    ('take','extend','accept','claim-payment','settle','abandon','timeout')
-                                JOIN tasks t ON t.id=CASE WHEN e.action IN ('post','cancel') THEN e.object_id
-                                                         ELSE a.task_id END
-                                JOIN contracts c ON c.task_id=t.id AND c.version=CASE e.action
-                                    WHEN 'post' THEN 1 WHEN 'cancel' THEN t.version ELSE a.version END
-                                WHERE e.id=?''', (event_id,)).fetchone()
-        if context:
-            result['event_task'] = dict(context)
+    if (event_id is not None or task_id is not None) and result['items']:
+        contexts = transfer_contexts(db, {row['event_id'] for row in result['items']})
+        if task_id is not None:
+            for row in result['items']:
+                row['event_task'] = contexts[row['event_id']]
+        elif event_id in contexts:
+            result['event_task'] = contexts[event_id]
     return result
+
+
+def transfer_contexts(db, event_ids):
+    # Resolve only this page's visible events. A reopening receipt describes
+    # the NEXT version; its object is the original attempt.
+    marks = ','.join('?' for _ in event_ids)
+    sql = f'''SELECT e.id,e.action,c.task_id,c.title,c.version,c.parent_attempt_id,
+                     a.id attempt_id,t.version current_version
+              FROM events e
+              LEFT JOIN attempts a ON a.id=e.object_id AND e.action IN
+                  ('take','extend','accept','claim-payment','settle','abandon','timeout')
+              JOIN tasks t ON t.id=CASE WHEN e.action IN ('post','cancel') THEN e.object_id
+                                       ELSE a.task_id END
+              JOIN contracts c ON c.task_id=t.id AND c.version=CASE e.action
+                  WHEN 'post' THEN 1 WHEN 'cancel' THEN t.version ELSE a.version END
+              WHERE e.id IN ({marks})'''
+    contexts = {}
+    for row in db.execute(sql, tuple(event_ids)):
+        context = dict(row)
+        event_id = context.pop('id')
+        contexts[event_id] = context
+    return contexts
 
 
 def eligibility_terms(db, publisher, data, now):
@@ -493,7 +519,7 @@ def query(db, actor, action, data, now):
     if action == 'outcomes':
         return attempts.outcomes(db, actor, data['before'], page, parent_attempt_id=data.get('parent_attempt_id'))
     if action == 'history':
-        return transfer_history(db, actor, data['before'], data.get('event_id'))
+        return transfer_history(db, actor, **data)
     if action == 'failures':
         # Filter by the historical worker, never by the task's current assignee.
         return page(db, '''SELECT a.version seq,a.version,a.id attempt_id,a.worker,n.body,

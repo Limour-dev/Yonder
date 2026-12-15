@@ -237,8 +237,11 @@
         </section>
         <div class="row"><h2 id="heading"></h2><button class="quiet" id="refresh">刷新</button></div>
         <form id="findTransfers" class="row" autocomplete="off" hidden>
-          <input id="eventId" aria-label="事件 ID" placeholder="输入 32 位事件 ID" pattern="[a-f0-9]{32}" required>
-          <button class="quiet">按事件查流水</button>
+          <select id="historyScope" aria-label="流水查询方式">
+            <option value="event_id">按事件</option><option value="task_id">按委托（所有版本）</option>
+          </select>
+          <input id="transferId" aria-label="事件或委托 ID" placeholder="输入 32 位 ID" pattern="[a-f0-9]{32}" required>
+          <button class="quiet">查流水</button>
           <button type="button" class="quiet" id="allTransfers" hidden>查看全部流水</button>
         </form>
         <div id="eventTask" hidden></div>

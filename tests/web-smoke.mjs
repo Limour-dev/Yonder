@@ -348,20 +348,30 @@ test('Child review: check my original parent attempt in place after a retake', a
   // B can follow a transfer without copying an ID, but not into a different round.
   await click('#ledger');
   await click('#items button');
-  await check(`q('eventId').value === '${paid.closing_event_id}' && q('eventTask').innerText.includes('手动验收 · v1') &&
+  await check(`q('transferId').value === '${paid.closing_event_id}' && q('eventTask').innerText.includes('手动验收 · v1') &&
     q('eventTask').innerText.includes('尝试 ${take.attempt_id}') && !q('items').querySelector('button')`);
-  await evaluate(`q('eventId').value = '${next.event_id}'`);
+  await evaluate(`q('transferId').value = '${next.event_id}'`);
   await click('#findTransfers button');
   await check(`q('eventTask').innerText.includes('接单锁押 · v2')`);
   cli(['abandon', next.attempt_id, '--key', 'stop-again'], 'another private note');
   await click('#eventTask button');
   await check(`q('message').textContent.includes('尝试已变化') && !q('listing').hidden`);
   await click('#refresh');
-  await check(`q('eventTask').innerText.includes('已更新至 v3') && !q('eventTask').querySelector('button')`);
-  await evaluate(`q('eventId').value = '${stop.event_id}'`);
+  await check(`q('eventTask').innerText.includes('已更新至 v3') && !q('eventTask').querySelector('.openVersion')`);
+  await evaluate(`q('transferId').value = '${stop.event_id}'`);
   await click('#findTransfers button');
   await check(`q('eventTask').innerText.includes('主动放弃 · v1') && q('eventTask').innerText.includes('${first.attempt_id}') &&
-    !q('eventTask').textContent.includes('private note') && !q('eventTask').querySelector('button')`);
+    !q('eventTask').textContent.includes('private note') && !q('eventTask').querySelector('.openVersion')`);
+  await click('#eventTask .taskTransfers');
+  await check(`q('historyScope').value === 'task_id' && q('transferId').value === '${main.task_id}' && q('eventTask').hidden &&
+    q('items').innerText.includes('主动放弃 · v1 · 尝试 ${first.attempt_id}') &&
+    q('items').innerText.includes('接单锁押 · v2 · 尝试 ${next.attempt_id}') &&
+    !q('items').textContent.includes('private note') && !q('items').textContent.includes('${child.task_id}')`);
+  await evaluate(`q('historyScope').value = 'event_id'; q('transferId').value = ''`);
+  await click('#refresh');
+  await check(`q('heading').innerText.includes('委托 ${main.task_id}') && q('historyScope').value === 'task_id'`);
+  await click('#items button');
+  await check(`q('eventTask').innerText.includes('主动放弃 · v2') && q('historyScope').value === 'event_id'`);
 
   // A funding event has no attempt; giving up priority can still change its version.
   const target = cli(['me'], '', 'C').member_id;
@@ -374,7 +384,7 @@ test('Child review: check my original parent attempt in place after a retake', a
   await click('#eventTask button');
   await check(`q('message').textContent.includes('委托版本已变化') && !q('listing').hidden`);
   await click('#refresh');
-  await check(`q('eventTask').innerText.includes('已更新至 v2') && !q('eventTask').querySelector('button')`);
+  await check(`q('eventTask').innerText.includes('已更新至 v2') && !q('eventTask').querySelector('.openVersion')`);
 
   // C returns with only the event ID. A has the same ID but no stake in the child.
   for (const who of ['C', 'A']) {
@@ -383,8 +393,8 @@ test('Child review: check my original parent attempt in place after a retake', a
     await upload('key', `${root}/${who}/member.key`);
     await click('#enter');
     await click('#ledger');
-    await check(`!q('findTransfers').hidden && !q('eventId').value && q('allTransfers').hidden`);
-    await evaluate(`q('eventId').value = '${paid.closing_event_id}'`);
+    await check(`!q('findTransfers').hidden && !q('transferId').value && q('allTransfers').hidden`);
+    await evaluate(`q('transferId').value = '${paid.closing_event_id}'`);
     await click('#findTransfers button');
     await check(`q('heading').innerText.includes('${paid.closing_event_id}') && !q('allTransfers').hidden && q('more').hidden`);
     if (who === 'C') {
@@ -393,21 +403,27 @@ test('Child review: check my original parent attempt in place after a retake', a
       await check(`q('items').childElementCount === 2 && q('items').innerText.includes('收到赏金 · 200 G') &&
         q('items').innerText.includes('可用变动 +200 G · 托管变动 0 G') && q('items').innerText.includes('退还押金 · 50 G') &&
         q('items').innerText.includes('可用变动 +50 G · 托管变动 -50 G')`);
-      await evaluate(`q('eventId').value = 'invalid'`);
-      await check(`!q('eventId').checkValidity()`);
+      await evaluate(`q('transferId').value = 'invalid'`);
+      await check(`!q('transferId').checkValidity()`);
       await click('#refresh');
-      await check(`q('eventId').value === '${paid.closing_event_id}' && q('items').childElementCount === 2`);
+      await check(`q('transferId').value === '${paid.closing_event_id}' && q('items').childElementCount === 2`);
       await click('#eventTask button');
       await check(`q('taskId').innerText.includes('${take.attempt_id}') && q('body').innerText === 'child delivery' &&
         q('closing').innerText.includes('${paid.closing_event_id}')`);
+      await click('#closing .taskTransfers');
+      await check(`q('heading').innerText.includes('委托 ${child.task_id}') && q('items').childElementCount === 3 &&
+        q('items').innerText.includes('接单锁押 · v1') && !q('items').innerText.includes('发单出资')`);
       await click('#ledger');
       await click('#items button');
     } else {
       await check(`q('items').innerText.includes('未查到本人流水') && !q('items').querySelector('.entry')`);
       await check(`q('eventTask').hidden && !q('eventTask').textContent`);
+      await evaluate(`q('historyScope').value = 'task_id'; q('transferId').value = '${child.task_id}'`);
+      await click('#findTransfers button');
+      await check(`q('items').innerText.includes('请核对委托 ID') && !q('items').querySelector('.entry') && q('eventTask').hidden`);
     }
     await click('#allTransfers');
-    await check(`!q('eventId').value && q('allTransfers').hidden && q('items').innerText.includes('初始金')`);
+    await check(`!q('transferId').value && q('allTransfers').hidden && q('items').innerText.includes('初始金')`);
     await check(`q('eventTask').hidden && !q('eventTask').textContent`);
     await click('#work');
     await check(`q('findTransfers').hidden`);

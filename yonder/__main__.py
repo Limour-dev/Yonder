@@ -157,8 +157,11 @@ def arguments():
             page.add_argument('--incoming', action='store_true', default=argparse.SUPPRESS,
                               help='only where the latest settlement offer is from the publisher')
         if action == 'history':
-            page.add_argument('--event-id', default=argparse.SUPPRESS,
-                              help='my transfers for one event and the related task version and attempt, if any')
+            scope = page.add_mutually_exclusive_group()
+            scope.add_argument('--event-id', default=argparse.SUPPRESS,
+                               help='my transfers for one event and the related task version and attempt, if any')
+            scope.add_argument('--task-id', default=argparse.SUPPRESS,
+                               help='my transfers across all versions of this task, excluding subcontracts')
         if action == 'failures':
             page.add_argument('task_id')
         if action in ('list', 'postings', 'reviews', 'outcomes'):

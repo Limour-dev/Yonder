@@ -84,6 +84,20 @@ class Attempts(ContractCase):
             self.assertEqual(context, expected | dict(action=action, current_version=3))
             if action in ('extend', 'take'):
                 self.assertNotIn('event_task', self.call(self.a, 'history', query))
+        query = self.task | {'before': 0}
+        for actor, expected in (
+            (self.a, [(3, 'pay', 725), (2, 'forfeit', 25), (1, 'forfeit', 200), (1, 'fund', 500)]),
+            (self.b, [(3, 'return', 100), (3, 'pay', 725), (3, 'lock', 100),
+                      (2, 'forfeit', 25), (2, 'return', 75), (2, 'lock', 100),
+                      (1, 'forfeit', 200), (1, 'lock', 100), (1, 'lock', 100)]),
+        ):
+            ledger = self.call(actor, 'history', query)
+            self.assertNotIn('private', str(ledger))
+            self.assertEqual([(r['event_task']['version'], r['kind'], r['amount_g']) for r in ledger['items']], expected)
+            self.assertEqual(sum(r['escrow_delta_g'] for r in ledger['items']), 0)
+            for row in ledger['items']:
+                event = self.call(actor, 'history', dict(before=0, event_id=row['event_id']))
+                self.assertEqual(row['event_task'], event['event_task'])
         for item in items:
             record = self.call(self.b, 'attempt', {'attempt_id': item['attempt_id']})
             self.assertEqual(record, item | {k: result[k] for k in ('node_id', 'guild_id', 'currency', 'policy')})
@@ -103,6 +117,40 @@ class Attempts(ContractCase):
         self.assertNotIn('private', str(closed))
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
         self.assert_ledger(2000)
+
+    def test_task_transfers_page_across_workers_without_sharing_the_pool_history(self):
+        self.call(self.c, 'join', self.invitation())
+        self.start_contract(OPTIONS, deposit=1)
+        query = self.task | {'before': 0}
+        empty = self.call(self.c, 'history', query)
+        self.assertEqual(empty['items'], [])
+        self.assertEqual(self.call(self.c, 'history', query | {'task_id': '0' * 32}), empty)
+        self.reject('invalid_text', self.c, 'history', query | {'task_id': 'bad'})
+        self.reject('invalid_fields', self.c, 'history', query | {'event_id': self.claim['event_id']})
+        # Another task has the same title and parties. Interleave its first lock.
+        other = self.call(self.a, 'post', POST | OPTIONS, 'other')
+        self.call(self.b, 'take', self.take | {'task_id': other['task_id']}, 'other')
+        for version in range(1, PAGE_SIZE // 2 + 2):
+            self.now = at(60 * version)
+            self.call(None, 'scan')
+            worker = self.b if version <= PAGE_SIZE // 2 else self.c
+            last = self.call(worker, 'take', self.take | {'version': version + 1}, str(version))
+        ref = dict(attempt_id=last['attempt_id'])
+        self.call(self.c, 'submit', ref | {'body': 'private delivery'})
+        self.call(self.a, 'accept', ref)
+        first = self.call(self.b, 'history', query)
+        self.assertEqual(len(first['items']), PAGE_SIZE)
+        second = self.call(self.b, 'history', query | {'before': first['next_before']})
+        self.assertIsNone(second['next_before'])
+        rows = first['items'] + second['items']
+        self.assertEqual([r['kind'] for r in rows], ['forfeit', 'lock'] * (PAGE_SIZE // 2 + 1))
+        self.assertEqual([r['seq'] for r in rows], sorted({r['seq'] for r in rows}, reverse=True))
+        self.assertEqual({r['event_task']['task_id'] for r in rows}, {self.task['task_id']})
+        self.assertNotIn(last['attempt_id'], str(rows))
+        paid = self.call(self.c, 'history', query)['items']
+        self.assertEqual([r['kind'] for r in paid], ['return', 'pay', 'lock'])
+        self.assertEqual({r['event_task']['attempt_id'] for r in paid}, {last['attempt_id']})
+        self.assert_ledger(3000)
 
     def test_dispute_is_not_payment_and_full_refund_is_not_acceptance(self):
         self.start_contract(OPTIONS | {'allow_dispute': True})

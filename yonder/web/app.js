@@ -6,6 +6,8 @@ const workStates = {open: states.open, working: states.working, pending_timeout:
 const offerStates = {incoming: '对方已提案，待回应', outgoing: '我已提案，等待对方回应', no_offer: '暂无和解方案'};
 const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', forfeit: '押金转赏金',
   name_bid: '竞拍托管', name_refund: '竞拍退款', name_rent: '昵称租金'};
+const transferActions = {post: '发单出资', cancel: '撤单退款', take: '接单锁押', extend: '延期追加押金',
+  accept: '手动验收', 'claim-payment': '无异议领款', settle: '双方和解', abandon: '主动放弃', timeout: '超时'};
 const access = {target_only: '仅指定成员', priority_then_open: '优先期后开放', open_except: '设有排除名单'};
 const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。发布者仅可在首次接单前撤单取回赏金。接单后不能撤单或仲裁，失联可能永久锁款。';
 function timingError(data) {
@@ -442,7 +444,7 @@ function publisherAmounts(node, row) {
   }
 }
 
-function renderClosing({closing, publisher}) {
+function renderClosing({closing, publisher, task_id}) {
   const panel = $('closing');
   panel.replaceChildren();
   panel.hidden = !closing;
@@ -452,6 +454,7 @@ function renderClosing({closing, publisher}) {
   else panel.append(text('strong', `实收赏金 ${money(closing.worker_reward_g)} · 退押 ${money(closing.deposit_returned_g)}`));
   panel.append(text('small', `结案事件 ${closing.closing_event_id}`));
   closingTransfers(panel, closing.closing_event_id);
+  panel.append(taskTransfersButton(task_id));
 }
 
 function attempt(row) {
@@ -539,29 +542,38 @@ function closingTransfers(node, event_id) {
   node.append(toggle, rows);
 }
 
+function taskTransfersButton(task_id) {
+  const button = text('button', '查此委托各版流水', 'quiet taskTransfers');
+  button.onclick = () => run(() => list('history', 0, {task_id}));
+  return button;
+}
+
 function renderEventTask(row) {
   const panel = $('eventTask');
   panel.replaceChildren();
   panel.hidden = !row;
   if (!row) return;
-  const labels = {post: '发单出资', cancel: '撤单退款', take: '接单锁押', extend: '延期追加押金',
-    accept: '手动验收', 'claim-payment': '无异议领款', settle: '双方和解', abandon: '主动放弃', timeout: '超时'};
   const node = workEntry(row);
-  node.append(text('span', `${labels[row.action]} · v${row.version}`), text('small', `委托 ${row.task_id}`));
+  node.append(text('span', `${transferActions[row.action]} · v${row.version}`), text('small', `委托 ${row.task_id}`));
   if (row.attempt_id) node.append(text('small', `尝试 ${row.attempt_id}`));
   if (row.parent_attempt_id) node.append(text('small', `父尝试 ${row.parent_attempt_id}（独立结算）`));
   if (row.current_version === row.version) {
-    const open = text('button', '查看本版委托', 'quiet');
+    const open = text('button', '查看本版委托', 'quiet openVersion');
     open.onclick = () => run(() => show(row.task_id, row.attempt_id, row.version));
     node.append(open);
   } else {
     node.append(text('small', `委托已更新至 v${row.current_version}，此事件属于旧版本。`));
   }
+  node.append(taskTransfersButton(row.task_id));
   panel.append(node);
 }
 
 function ledgerTransfer(row) {
   const node = transfer(row);
+  if (row.event_task) {
+    const {action, version, attempt_id} = row.event_task;
+    node.prepend(text('span', `${transferActions[action]} · v${version}` + (attempt_id ? ` · 尝试 ${attempt_id}` : '')));
+  }
   const open = text('button', '按此事件查流水', 'quiet');
   open.onclick = () => run(() => list('history', 0, {event_id: row.event_id}));
   node.append(open);
@@ -1449,9 +1461,11 @@ function renderList(action, before, page, filters = {}) {
   $('findTransfers').hidden = action !== 'history';
   renderEventTask(page.event_task);
   if (action === 'history') {
-    $('eventId').value = filters.event_id ?? '';
-    $('allTransfers').hidden = !filters.event_id;
+    $('historyScope').value = filters.task_id ? 'task_id' : 'event_id';
+    $('transferId').value = filters.task_id ?? filters.event_id ?? '';
+    $('allTransfers').hidden = !filters.event_id && !filters.task_id;
     if (filters.event_id) $('heading').textContent = `${heading} · 事件 ${filters.event_id}`;
+    if (filters.task_id) $('heading').textContent = `${heading} · 委托 ${filters.task_id}（所有版本，不含子单）`;
   }
   const summary = $('listSummary');
   summary.hidden = !page.total || !page.counts;
@@ -1481,6 +1495,7 @@ function renderList(action, before, page, filters = {}) {
     let message = empty;
     if (action === 'disputes' && incomingOnly) message = '暂无待回应的和解方案。';
     if (filters.event_id) message = '未查到本人流水。请核对事件 ID；此结果不能证明事件不存在。';
+    if (filters.task_id) message = '未查到本人流水。请核对委托 ID；此结果不能证明委托不存在。';
     $('items').append(text('p', message));
   }
   $('more').hidden = page.next_before === null;
@@ -1492,7 +1507,7 @@ $('opportunities').onclick = () => run(() => list('opportunities'));
 $('ledger').onclick = $('allTransfers').onclick = () => run(() => list('history'));
 $('findTransfers').onsubmit = event => {
   event.preventDefault();
-  run(() => list('history', 0, {event_id: $('eventId').value}));
+  run(() => list('history', 0, {[$('historyScope').value]: $('transferId').value}));
 };
 $('postings').onclick = () => run(() => list('postings'));
 $('reviews').onclick = () => run(() => list('reviews'));

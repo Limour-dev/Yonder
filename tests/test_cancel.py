@@ -55,6 +55,9 @@ class Cancellation(ContractCase):
                             current_version=2, attempt_id=None, parent_attempt_id=None)
             self.assertEqual(page['event_task'], task | expected)
             self.assertNotIn('event_task', self.call(self.b, 'history', query))
+        ledger = self.call(self.a, 'history', task | dict(before=0))
+        self.assertEqual([(r['event_task']['version'], r['event_task']['attempt_id'], r['kind'])
+                          for r in ledger['items']], [(2, None, 'return'), (1, None, 'fund')])
 
     def test_cancel_and_take_have_one_winner(self):
         post = self.call(self.a, 'post', POST)
