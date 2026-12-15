@@ -8,10 +8,11 @@ const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', p
   return: '退还资金', forfeit: '押金转赏金', name_bid: '竞拍托管', name_refund: '竞拍退款', name_rent: '昵称租金'};
 const access = {target_only: '仅指定成员', priority_then_open: '优先期后开放', open_except: '设有排除名单'};
 const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。发布者仅可在首次接单前撤单取回赏金。接单后不能撤单或仲裁，失联可能永久锁款。';
-function timedTerms(seconds, subcontract) {
+function timedTerms(seconds, subcontract, dispute) {
   return `限时 ${seconds} 秒 · 单人独占，接单起计，停机计时。截止前提交即停表，超时全额押金转入赏金并重开。` +
     (subcontract ? '允许接单者自筹分包，关联公开、独立结算，主单责任不变，不授权转发资料。' : '不允许分包。') +
-    '合同对成员公开，交付双方可见，非独占使用权。仅首次接单前可撤单。不能放弃、延期或发起异议。手动验收付赏金、退押金，失联可能永久锁款。限时接单和提交请用 CLI。';
+    (dispute ? '提交后、验收前双方均可提出异议。异议不可撤回，冻结验收，须双方同意和解。仅发布者原出资可协商退款，其余赏金和本轮全部押金归接单者。' : '不允许提出异议。') +
+    '合同对成员公开，网页交付为明文，服务端可读，向双方展示，非独占使用权。仅首次接单前可撤单。不能放弃或延期。手动验收付赏金、退押金。无自动验收或仲裁，失联可能永久锁款。';
 }
 const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效、已使用或已撤回',
   invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
@@ -23,6 +24,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写 1 至 15 位其他公会成员的完整 ID',
   already_subscribed: '已订阅该关键词，请刷新', subscription_limit: '已达 16 个关键词，请先退订',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
+  expired: '本轮已超时，请刷新详情并在履约记录核对罚押。重新接单需另行确认。',
   invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
 const money = n => `${n.toLocaleString('zh-CN')} G`;
 const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
@@ -291,7 +293,7 @@ function posting(row) {
     node.append(text('small', `接单者 ${row.worker} · 尝试 ${row.attempt_id}`),
       text('small', row.deadline_at ? `执行截止 ${row.deadline_at}` : limit));
   } else {
-    const cancel = row.can_cancel ? (row.duration_seconds ? '可用 CLI 撤单，基础限时单也可在详情撤单' : '可在详情撤单') : '重开后不可撤单';
+    const cancel = row.can_cancel ? (row.duration_seconds ? '可用 CLI 撤单，无放弃和延期条款时也可在详情撤单' : '可在详情撤单') : '重开后不可撤单';
     node.append(text('small', `${limit} · ${cancel}`));
   }
   node.append(currentTaskButton(row));
@@ -900,9 +902,10 @@ $('refresh').onclick = () => run(() => list(listing));
 $('reload').onclick = () => run(() => show(task.task_id));
 $('create').onclick = () => view('editor');
 function previewTerms() {
-  const {duration_seconds, allow_subcontract} = $('post').elements;
+  const {duration_seconds, allow_subcontract, allow_dispute} = $('post').elements;
   document.querySelector('#editor .terms').textContent = duration_seconds.value ?
-    timedTerms(duration_seconds.value, allow_subcontract.checked) : manual;
+    timedTerms(duration_seconds.value, allow_subcontract.checked, allow_dispute.checked) :
+    allow_subcontract.checked || allow_dispute.checked ? '允许分包或异议须先填写执行时限。' : manual;
 }
 $('post').oninput = previewTerms;
 $('post').onreset = () => queueMicrotask(previewTerms);
@@ -995,11 +998,14 @@ async function show(task_id, expectedAttempt) {
   const sealed = row.submission && looksSealed(row.submission.body);
   $('body').textContent = sealed ? '疑似加密交付。请用 CLI 解密、核对并验收，不要向网页提供解密私钥。' : row.submission?.body || '';
   const basic = row.terms.template === 'm1-test-v1';
-  // The subcontract template can also include dispute, extension or abandonment options.
-  const simpleTimed = ['m2-timed-test-v1', 'm2-subcontract-test-v1'].includes(row.terms.template) &&
-    !row.terms.dispute && !row.terms.abandon && !row.terms.extension;
+  // Check nested options too: dispute and subcontract templates can include abandonment or extensions.
+  const simpleTimed = ['m2-timed-test-v1', 'm2-dispute-test-v1', 'm2-subcontract-test-v1'].includes(row.terms.template) &&
+    !row.terms.abandon && !row.terms.extension;
+  const supported = basic || simpleTimed;
   const deadline = row.deadline_at ? (row.state === 'working' ? ` · 执行截止 ${row.deadline_at}` : ' · 执行已停表') : '';
-  $('terms').textContent = basic ? manual : simpleTimed ? timedTerms(row.terms.duration_seconds, row.terms.subcontract) + deadline :
+  $('terms').textContent = basic ? manual : simpleTimed ?
+    timedTerms(row.terms.duration_seconds, row.terms.subcontract, row.terms.dispute) + deadline +
+    (row.terms.subcontract ? ' · 发布子单请用 CLI' : '') :
     (row.terms.dispute ? '约定允许提交后提出异议。请用 CLI 核对完整条款，未提异议时可用 CLI 直接验收。' : '仅供查看，请用 CLI 核对完整条款并操作。') +
     `${row.terms.template} · 时限 ${row.terms.duration_seconds} 秒${deadline}` +
     (row.total_deposit_g ? ` · 累计押金 ${money(row.total_deposit_g)}` : '') +
@@ -1017,11 +1023,14 @@ async function show(task_id, expectedAttempt) {
       $('terms').textContent += row.eligible_to_take ? ' · 你符合接单资格' : ' · 你当前不符合接单资格';
     }
   }
-  $('take').hidden = !(basic && row.eligible_to_take);
-  $('decline').hidden = !(basic && row.can_decline_priority);
-  $('cancel').hidden = !((basic || simpleTimed) && row.can_cancel);
-  $('submit').hidden = !(basic && row.state === 'working' && member === row.worker);
-  $('accept').hidden = !((basic || simpleTimed) && !sealed && row.state === 'submitted' && member === row.publisher && row.submission);
+  $('claim').reset();
+  $('claim').hidden = !(supported && row.eligible_to_take);
+  $('timedConsent').hidden = !simpleTimed;
+  $('agreeTerms').required = simpleTimed;
+  $('decline').hidden = !(supported && row.can_decline_priority);
+  $('cancel').hidden = !(supported && row.can_cancel);
+  $('submit').hidden = !(supported && row.state === 'working' && member === row.worker);
+  $('accept').hidden = !(supported && !sealed && row.state === 'submitted' && member === row.publisher && row.submission);
   renderNegotiation(row);
   await refreshAccount();
 }
@@ -1030,7 +1039,7 @@ function commit(action, data, prompt) {
   if (!confirm(prompt)) return;
   run(() => write(action, data, async receipt => {
     if (action === 'post' || action === 'submit') $(action).reset();
-    for (const id of ['take', 'decline', 'cancel', 'submit', 'accept', 'negotiation']) $(id).hidden = true;
+    for (const id of ['claim', 'decline', 'cancel', 'submit', 'accept', 'negotiation']) $(id).hidden = true;
     await show(receipt.task_id);
     return `操作成功 · 收据 ${receipt.event_id}`;
   }));
@@ -1041,11 +1050,12 @@ $('post').onsubmit = event => {
   data.reward_g = Number(data.reward_g);
   data.deposit_g = Number(data.deposit_g);
   let limits = '';
-  if (data.allow_subcontract && !data.duration_seconds) return notice('允许分包须先填写执行时限。');
+  if ((data.allow_subcontract || data.allow_dispute) && !data.duration_seconds) return notice('允许分包或异议须先填写执行时限。');
   if (data.duration_seconds) {
     data.duration_seconds = Number(data.duration_seconds);
     if (data.allow_subcontract) data.allow_subcontract = true;
-    limits += '\n' + timedTerms(data.duration_seconds, data.allow_subcontract);
+    if (data.allow_dispute) data.allow_dispute = true;
+    limits += '\n' + timedTerms(data.duration_seconds, data.allow_subcontract, data.allow_dispute);
   } else delete data.duration_seconds;
   if (!data.target_member_id) delete data.target_member_id;
   if (data.priority_seconds && !data.target_member_id) return notice('设置优先期前请先指定成员。');
@@ -1064,13 +1074,28 @@ $('post').onsubmit = event => {
 };
 $('cancel').onclick = () => commit('cancel', {task_id: task.task_id, version: task.version},
   `确认撤销委托 ${task.task_id} v${task.version} 并取回 ${money(task.reward_g)}？撤单不可恢复，合同仍对成员可见。`);
-$('take').onclick = () => commit('take', {task_id: task.task_id, version: task.version},
-  `确认按 v${task.version} 接单并锁定 ${money(task.deposit_g)}？不能主动放弃。`);
+$('claim').onsubmit = event => {
+  event.preventDefault();
+  const {task_id, version, terms, deposit_g} = task;
+  const data = {task_id, version};
+  let warning = '不能主动放弃。';
+  if (terms.duration_seconds) {
+    data.duration_seconds = terms.duration_seconds;
+    if (terms.subcontract) data.allow_subcontract = true;
+    if (terms.dispute) data.allow_dispute = true;
+    warning = '\n' + timedTerms(terms.duration_seconds, terms.subcontract, terms.dispute);
+  }
+  commit('take', data, `确认按 v${version} 接单并锁定 ${money(deposit_g)}？${warning}`);
+};
 $('decline').onclick = () => commit('decline-priority', {task_id: task.task_id, version: task.version},
   `确认放弃 v${task.version} 的优先权？其他未被排除的成员将立即可以接单。此操作不可撤销，不扣押金，你仍可接单。`);
 $('submit').onsubmit = event => {
   event.preventDefault();
-  commit('submit', {attempt_id: task.attempt_id, body: event.target.elements.body.value}, '确认提交？交付后不能修改。');
+  const body = event.target.elements.body.value;
+  if (looksSealed(body)) return notice('疑似密文，请用 CLI 核对并发送。');
+  commit('submit', {attempt_id: task.attempt_id, body}, '确认提交明文交付？提交后不能修改。' +
+    (task.deadline_at ? `\n尝试 ${task.attempt_id}\n须在 ${task.deadline_at} 前由服务端受理才停表。` : ''));
 };
 $('accept').onclick = () => commit('accept', {attempt_id: task.attempt_id},
-  `确认已核对交付，支付 ${money(task.reward_g)} 并退还押金 ${money(task.deposit_g)}？`);
+  `确认已核对尝试 ${task.attempt_id} 的交付，支付 ${money(task.reward_g)} 并退还押金 ${money(task.deposit_g)}？` +
+  (task.terms.dispute ? '\n验收后立即结算，双方不能再提出异议。' : ''));

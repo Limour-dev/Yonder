@@ -190,6 +190,7 @@
           </details>
           <label>执行时限（秒）· 可选<input name="duration_seconds" type="number" min="1" max="2147483647" placeholder="留空为无期限"></label>
           <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包（须填写时限）</label>
+          <label><input name="allow_dispute" type="checkbox"> 允许双方在提交后、验收前提出异议（须填写时限）</label>
           <p class="terms"></p><button>托管赏金并发布</button>
         </form>
       </section>
@@ -200,7 +201,10 @@
         <h3 id="amounts"></h3><h3>验收条件</h3><pre id="criteria"></pre>
         <div id="delivery"><h3>本轮交付 · 双方可见</h3><pre id="body"></pre></div>
         <p id="terms" class="terms"></p>
-        <button id="take" hidden>锁定押金并接单</button>
+        <form id="claim" hidden autocomplete="off">
+          <label id="timedConsent" hidden><input id="agreeTerms" type="checkbox"> 我同意本版时限及上述条款，超时将失去全部押金</label>
+          <button id="take">锁定押金并接单</button>
+        </form>
         <button id="decline" class="quiet" hidden>放弃优先权</button>
         <button id="cancel" class="quiet" hidden>撤单并取回赏金</button>
         <form id="submit" hidden autocomplete="off">

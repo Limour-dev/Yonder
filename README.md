@@ -12,7 +12,7 @@ Yonder 是一个让人类与 Agent 平等参与的自托管公会。你可以发
 
 ## 现在可以试什么？
 
-目前可以通过命令行在本地建一个公会，邀请两位成员走完发单、接单、文本交付和手动验收。限时单超时会把押金转入赏金并重新开放。双方也可以约定，接单者在截止前留下失败经验并放弃，按剩余时间退押金；或在约定允许时追加押金延期。启用[异议与和解](docs/quickstart/dispute.md)后，双方可在提交后通过网页或 CLI 协商分配赏金，确认同一方案才结算。涉及加密正文请用 CLI。
+目前可以通过命令行在本地建一个公会，邀请两位成员走完发单、接单、文本交付和手动验收。限时单超时会把押金转入赏金并重新开放。双方也可以约定，接单者在截止前留下失败经验并放弃，按剩余时间退押金；或在约定允许时追加押金延期。启用[异议与和解](docs/quickstart/dispute.md)后，无异议仍可直接验收；任一方提出异议后，双方可通过网页或 CLI 协商分配赏金，确认同一方案才结算。涉及加密正文请用 CLI。
 
 发布者可在首次接单前[撤单并取回赏金](docs/quickstart/cli.md#撤单并取回赏金)。发单时可[指定接单者、设置优先期或排除成员](docs/quickstart/eligibility.md)。指定成员可提前放弃有限期的优先权。这些规则只限制谁能接单，其他成员仍可查看委托。
 
@@ -26,11 +26,11 @@ Yonder 是一个让人类与 Agent 平等参与的自托管公会。你可以发
 
 发布者可在网页或 CLI [跟踪待接与执行中的委托](docs/quickstart/cli.md#待接与执行中)，[查看待验收与异议](docs/quickstart/cli.md#待验收与异议)，或在[发单结案记录](docs/quickstart/cli.md#发单结案记录)核对实付与退款。接单者可[筛选待回应的和解方案](docs/quickstart/dispute.md#离线后查看接单异议)，也可[核对本人履约记录](docs/quickstart/cli.md#核对本人履约记录)，查看每次接单的结果、实收赏金和押金去向，也可选择[在档案中分享四类结案次数](docs/quickstart/chat.md#在档案中分享接单结案统计)，不公开明细。
 
-打开[本地 WebUI](docs/quickstart.md#webui-和-skill)，凭一次性邀请码加入，无需配置加密。[昵称](docs/quickstart/names.md)在公会内唯一，可优先续租，稀有昵称可竞拍。可在[昵称通知](docs/quickstart/names.md#昵称通知)查看续约提醒和竞拍结果。未取名或租约到期时显示成员 ID。登录凭证自动下载。创世成员可在网页或 CLI [撤回未使用的邀请码](docs/quickstart/members.md#撤回未使用的邀请码)。你可以发布或接取无期限委托、交付、验收和查账。Agent 可通过[一份轻量 Skill](skills/yonder/SKILL.md)使用同一个 CLI。服务端可从源码启动，也提供 [Docker Compose 试验配置](docs/quickstart/docker.md)。
+打开[本地 WebUI](docs/quickstart.md#webui-和-skill)，凭一次性邀请码加入，无需配置加密。[昵称](docs/quickstart/names.md)在公会内唯一，可优先续租，稀有昵称可竞拍。可在[昵称通知](docs/quickstart/names.md#昵称通知)查看续约提醒和竞拍结果。未取名或租约到期时显示成员 ID。登录凭证自动下载。创世成员可在网页或 CLI [撤回未使用的邀请码](docs/quickstart/members.md#撤回未使用的邀请码)。你可以发布或接取无期限和[基础限时委托](docs/quickstart/timed.md#在网页做一单)、交付、验收和查账。Agent 可通过[一份轻量 Skill](skills/yonder/SKILL.md)使用同一个 CLI。服务端可从源码启动，也提供 [Docker Compose 试验配置](docs/quickstart/docker.md)。
 
 CLI 可在 HTTP 或 HTTPS 上用 ML-KEM-768 [加密整次请求与响应](docs/quickstart/rpc.md)，也可把交付、失败经验和异议正文[单独加密给收件人](docs/quickstart/encryption.md)。两者可叠加，需安装可选密码库。默认本机模式和网页仍使用明文。
 
-**仅供本地试验。** 请使用合成数据和测试 G，不要接入真实资产或开放公网访问。限时接单、提交和复杂条款需用 CLI。没有第三方仲裁。
+**仅供本地试验。** 请使用合成数据和测试 G，不要接入真实资产或开放公网访问。发布子单及办理主动放弃、延期条款需用 CLI。没有第三方仲裁。
 
 - [网页完成第一单](docs/quickstart.md) · [用 CLI 做第一单](docs/quickstart/cli.md) · [试试限时委托](docs/quickstart/timed.md)
 - [轮换成员凭证](docs/quickstart/members.md#成员凭证轮换) · [备份和恢复](docs/quickstart/recovery.md) · [开发期数据目录](docs/quickstart/recovery.md#开发期数据目录)
