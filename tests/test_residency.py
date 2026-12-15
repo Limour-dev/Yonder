@@ -88,6 +88,61 @@ class Jury(unittest.TestCase):
 class BasicIncome(unittest.TestCase):
     policy = dict(daily=10, cap=300, limit=3000)
 
+    def test_demo_runs_offline(self):
+        output = subprocess.check_output([sys.executable, '-m', 'tests.residency', 'income-demo'])
+        report = json.loads(output)
+        self.assertIs(report['simulation_only'], True)
+        cases = report['income-demo']
+        first, repeat, end = cases['elapsed_time']
+        self.assertEqual(first, repeat)
+        self.assertEqual((first['pending_g'], first['remainder_86400']), (2, DAY//2))
+        self.assertEqual((end['pending_g'], end['remainder_86400']), (10, 0))
+
+        capped, paid, later = cases['unclaimed_cap']
+        self.assertEqual(capped['stopped_by'], ['unclaimed_cap'])
+        self.assertEqual([r['pending_g'] for r in (capped, paid, later)], [300, 290, 295])
+        self.assertEqual(paid['stopped_by'], [])
+        limited = cases['asset_limit']
+        self.assertEqual([r['pending_g'] for r in limited], [5, 0, 0])
+        for row in limited:
+            self.assertEqual(row['total_whole_g'], 3000)
+            self.assertEqual(row['stopped_by'], ['asset_limit'])
+
+        wake, paid, later = cases['long_offline']
+        self.assertEqual((wake['second'], wake['pending_g']), (100*DAY, 300))
+        self.assertEqual((paid['claim_g'], paid['pending_g']), (300, 0))
+        self.assertEqual((later['pending_g'], later['remainder_86400']), (0, 10))
+        partial, full = cases['fractional_claim']
+        self.assertEqual((partial['owned_g'], partial['pending_g'], partial['remainder_86400']),
+                         (2, 0, DAY//2))
+        self.assertEqual((full['claim_g'], full['simulated_issued_g'], full['remainder_86400']),
+                         (3, 5, 0))
+        above, below, later = cases['resume']
+        self.assertEqual(above['stopped_by'], ['asset_limit'])
+        self.assertEqual(below['stopped_by'], [])
+        self.assertEqual([r['pending_g'] for r in (above, below, later)], [5, 5, 15])
+
+    def test_claim_releases_only_one_of_two_simultaneous_stops(self):
+        both, paid, later = income(**self.policy, owned=2700, events=[
+            (30*DAY, 0, 0), (30*DAY, 0, 100), (31*DAY, 0, 0)])
+        self.assertEqual(both['stopped_by'], ['unclaimed_cap', 'asset_limit'])
+        self.assertEqual(paid['stopped_by'], ['asset_limit'])
+        self.assertEqual((later['pending_g'], later['total_whole_g']), (200, 3000))
+
+    def test_fraction_survives_pause_and_only_remaining_room_accrues(self):
+        rows = income(**self.policy, owned=2997, events=[
+            (DAY//4, 1, 0), (50*DAY, -1, 0), (50*DAY+1, 0, 0), (51*DAY, 0, 0)])
+        self.assertEqual([r['remainder_86400'] for r in rows], [DAY//2, DAY//2, DAY//2+10, 0])
+        self.assertEqual([r['pending_g'] for r in rows], [2, 2, 2, 3])
+        self.assertEqual(rows[-1]['stopped_by'], ['asset_limit'])
+
+    def test_only_integer_inputs(self):
+        for override in [dict(owned=0.5), dict(daily=True), dict(cap=3.5), dict(limit=5.5),
+                         dict(events=[(1.5, 0, 0)]), dict(events=[(DAY, 0.5, 0)]),
+                         dict(events=[(DAY, 0, 0.5)])]:
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                income(**(self.policy | dict(owned=0, events=[(DAY, 0, 0)]) | override))
+
     def test_external_income_stops_accrual_but_does_not_claw_back(self):
         rows = income(**self.policy, owned=2995, events=[(DAY, 100, 0), (2*DAY, 0, 5),
                                                        (10*DAY, -110, 0), (11*DAY, 0, 0)])

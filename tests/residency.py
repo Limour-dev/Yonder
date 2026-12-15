@@ -69,11 +69,15 @@ def panel_demo():
 
 def income(*, owned, daily, cap, limit, events):
     """Trial P includes fractional accrual. One G = DAY units at second resolution."""
+    if any(type(value) is not int for value in (owned, daily, cap, limit)):
+        raise ValueError('use integer assets and policy values')
     if owned < 0 or min(daily, cap, limit) <= 0:
         raise ValueError('use nonnegative starting assets and positive policy values')
     previous = pending = issued = 0
     timeline = []
     for second, delta, claim in events:
+        if any(type(value) is not int for value in (second, delta, claim)):
+            raise ValueError('use integer seconds and amounts')
         if second < previous or claim < 0:
             raise ValueError('use ordered elapsed seconds and nonnegative claims')
         # Apply old conditions first. Income from outside can push total assets
@@ -87,9 +91,40 @@ def income(*, owned, daily, cap, limit, events):
         issued += claim
         previous = second
         whole, fraction = divmod(pending, DAY)
-        timeline.append(dict(second=second, owned_g=owned, pending_g=whole,
-                             remainder_86400=fraction, simulated_issued_g=issued))
+        # Both thresholds are whole G, so the shared fraction cannot cross
+        # either one without also raising the whole part.
+        total = owned + whole
+        stopped_by = []
+        if whole >= cap:
+            stopped_by.append('unclaimed_cap')
+        if total >= limit:
+            stopped_by.append('asset_limit')
+        timeline.append(dict(second=second, external_delta_g=delta, claim_g=claim,
+                             owned_g=owned, pending_g=whole, total_whole_g=total,
+                             remainder_86400=fraction, simulated_issued_g=issued,
+                             stopped_by=stopped_by))
     return timeline
+
+
+def income_demo():
+    """Compare six independent histories under the same trial policy."""
+    policy = dict(daily=10, cap=300, limit=3000)
+    quarter = DAY // 4
+    wake = 100 * DAY
+    return {
+        'elapsed_time': income(**policy, owned=0, events=[
+            (quarter, 0, 0), (quarter, 0, 0), (DAY, 0, 0)]),
+        'unclaimed_cap': income(**policy, owned=0, events=[
+            (30*DAY, 0, 0), (31*DAY, 0, 10), (31*DAY + DAY//2, 0, 0)]),
+        'asset_limit': income(**policy, owned=2995, events=[
+            (DAY, 0, 0), (2*DAY, 0, 5), (3*DAY, 0, 0)]),
+        'long_offline': income(**policy, owned=0, events=[
+            (wake, 0, 0), (wake, 0, 300), (wake + 1, 0, 0)]),
+        'fractional_claim': income(**policy, owned=0, events=[
+            (quarter, 0, 2), (2*quarter, 0, 3)]),
+        'resume': income(**policy, owned=2990, events=[
+            (DAY//2, 100, 0), (wake, -110, 0), (wake + DAY, 0, 0)]),
+    }
 
 
 def main():
@@ -104,6 +139,7 @@ def main():
     jury.add_argument('--funding', type=int, required=True, help='publisher funding only, in G')
     jury.add_argument('--vote', dest='votes', action='append', nargs=3, default=[],
                       metavar=('VOTER', 'REFUND_G', 'SYNTHETIC_REASON'))
+    commands.add_parser('income-demo', help='compare six synthetic basic income histories offline')
     ubi = commands.add_parser('income', help='replay hypothetical basic income from second zero')
     ubi.add_argument('--owned', required=True, type=int, help='initial assets in G including own frozen funds')
     ubi.add_argument('--daily', required=True, type=int, help='G per 86400 seconds')
@@ -114,7 +150,8 @@ def main():
     args = vars(parser.parse_args())
     scenario = args.pop('scenario')
     try:
-        run = {'panel-demo': panel_demo, 'panel': panel, 'income': income}[scenario]
+        run = {'panel-demo': panel_demo, 'panel': panel,
+               'income-demo': income_demo, 'income': income}[scenario]
         result = run(**args)
     except ValueError as exc:
         parser.error(str(exc))
