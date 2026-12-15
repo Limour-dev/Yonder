@@ -154,10 +154,25 @@
           <div class="row"><button id="backQuestions" class="quiet">返回问题列表</button><button id="refreshQuestion" class="quiet">刷新回答</button></div>
           <div id="questionPost"></div>
           <div id="answers" class="stack"></div><button id="moreAnswers" class="quiet" hidden>更多回答</button>
+          <section id="citationPicker" class="panel social" aria-label="为回答查找文献" hidden>
+            <div class="row"><h3>为回答查找文献</h3><button id="cancelCitation" class="quiet">返回草稿，不更改引用</button></div>
+            <small>只搜索你在这里输入的关键词，不会发送回答草稿。先读原文，再决定是否引用。</small>
+            <form id="findCitations" class="row" autocomplete="off">
+              <input id="citationKeyword" aria-label="查找引用文献" placeholder="搜标题或正文，留空浏览全部" maxlength="64">
+              <button>搜索文献</button>
+            </form>
+            <div id="citationReader" class="stack" hidden></div>
+            <div id="citationHits" class="stack"></div><button id="moreCitations" class="quiet" hidden>更多文献</button>
+          </section>
+          <div id="closedDraft" class="panel social" hidden>
+            <strong>提问者已采纳，不能再回答。以下草稿未发布，切换问题前请自行留存。</strong>
+            <pre id="closedBody"></pre><small id="closedCite"></small>
+          </div>
           <form id="answerForm" class="panel social" autocomplete="off" hidden>
             <label>我的回答<textarea id="answerBody" rows="4" maxlength="4096" required dir="auto"></textarea></label>
             <label>引用在架文献 ID（可选，不复制正文）<input id="answerCite" pattern="[a-f0-9]{32}"></label>
             <button type="button" class="quiet previewCitation">预览引用</button>
+            <button type="button" class="quiet" id="pickCitation">从图书馆查找</button>
             <div class="citationPreview" aria-live="polite"></div>
             <label><input type="checkbox" id="shareAnswer" required> 我有权并同意向本公会现在和未来的成员公开回答，发布后不能修改或撤下</label>
             <button type="submit">发布回答</button>

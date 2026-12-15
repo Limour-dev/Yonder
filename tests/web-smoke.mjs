@@ -1308,3 +1308,93 @@ test('Blue clock: two newcomers exchange article and answer IDs and recheck a wi
   assert.equal(cli(['read-answer', answerId], '', 'C').answer.cite_status, 'published');
   assert.equal(cli(['article', manual.article_id], '', 'C').cite_status, 'withdrawn');
 });
+
+test('Answer draft: search and read without publishing, handle withdrawal and concurrent choice', {timeout: 30000}, async t => {
+  const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  const share = ['--share-with-guild', '--key'];
+  const ask = key => cli(['ask', key, ...share, key], '周二凌晨怎么归档？', 'A').question_id;
+  const other = ask('other');
+  const question = ask('current');
+  const rule = cli(['publish-article', '归档规则', ...share, 'rule'], '换班之前归前一天。', 'A');
+  const guide = cli(['publish-article', '蓝钟手册', '--cite', rule.article_id, ...share, 'guide'],
+    '练习说明。'.repeat(30) + '03:30 UTC 换班。', 'A');
+  for (let i = 0; i < 20; i++) {
+    cli(['publish-article', '蓝钟手册', ...share, `copy-${i}`], `待核对 <img src=x> ${i}`, 'A');
+  }
+  const temp = cli(['publish-article', '临时说明', ...share, 'temp'], '修订中。', 'A');
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  await click('#questions');
+  await click('#questionItems button');
+  const draft = '周二 03:29 归周一。';
+  await evaluate(`q('answerBody').value = '${draft}'; q('answerCite').value = '${rule.article_id}';
+    window.lookups = []; window.originalFetch = window.fetch;
+    window.fetch = (url, init) => { lookups.push([url, JSON.parse(init.body)]); return originalFetch(url, init); }`);
+  const search = async keyword => {
+    await evaluate(`q('citationKeyword').value = '${keyword}'`);
+    await click('#findCitations button');
+  };
+  await click('#shareAnswer');
+  await click('#pickCitation');
+  await check(`!q('citationKeyword').value && !q('shareAnswer').checked && !q('citationPicker').hidden`);
+  await search('无此文献');
+  await check(`q('citationHits').textContent.includes('没有符合')`);
+  await search('临时');
+  await click('#citationHits button');
+  await check(`q('citationReader').textContent.includes('修订中')`);
+  cli(['withdraw-article', temp.article_id, '--key', 'withdraw'], '', 'A');
+  await click('#citationReader button');
+  await check(`q('message').textContent.includes('已撤下') && q('citationReader').hidden && !q('citationReader').textContent`);
+  await click('#cancelCitation');
+  await check(`!q('answerForm').hidden && q('answerBody').value === '${draft}' && q('answerCite').value === '${rule.article_id}'`);
+  await click('#pickCitation');
+  await check(`!q('citationKeyword').value && !q('citationHits').textContent`);
+  await search('蓝钟');
+  await check(`q('citationHits').children.length === 20 && !q('citationHits').querySelector('img') && !q('moreCitations').hidden`);
+  await evaluate(`q('citationKeyword').value = '别的词'`);
+  await click('#moreCitations');
+  await check(`q('citationHits').children.length === 21 && q('moreCitations').hidden && !q('citationHits').textContent.includes('03:30')`);
+  await click('#citationHits article:last-child button');
+  await check(`q('citationReader').textContent.includes('03:30 UTC')`);
+  await click('#citationReader button.quiet');
+  await check(`q('citationReader').textContent.includes('归前一天')`);
+  await evaluate(`window.confirm = () => false`);
+  await click('#citationReader button');
+  await check(`!q('citationPicker').hidden && q('answerCite').value === '${rule.article_id}'`);
+  await evaluate(`window.confirm = () => true`);
+  await click('#citationReader button');
+  await check(`q('citationPicker').hidden && !q('answerForm').hidden && !q('shareAnswer').checked`);
+  await check(`q('answerBody').value === '${draft}' && q('answerCite').value === '${guide.article_id}' && q('answerForm').textContent.includes('03:30 UTC')`);
+  await check(`lookups.every(([url, data]) => url === '/v1/search' ? Object.keys(data).sort().join() === 'before,keyword' :
+    url === '/v1/article' && Object.keys(data).join() === 'article_id') && !JSON.stringify(lookups).includes('${draft}')`);
+  await evaluate(`window.fetch = originalFetch`);
+  await click('#shareAnswer');
+  await click('#answerForm button[type=submit]');
+  const [reply] = cli(['question', question]).items;
+  assert.equal(reply.body, draft);
+  assert.equal(reply.cite_id, guide.article_id);
+
+  // Another client chooses an answer while the writer is still comparing sources.
+  await evaluate(`q('answerBody').value = '未发布 <img src=x>'`);
+  await click('#pickCitation');
+  await search('归档规则');
+  await click('#citationHits button');
+  cli(['choose-answer', question, reply.answer_id, '--key', 'choose'], '', 'A');
+  await click('#citationReader button');
+  await click('#shareAnswer');
+  await click('#answerForm button[type=submit]');
+  await check(`q('message').textContent.includes('已采纳') && q('answerForm').hidden && !q('closedDraft').hidden`);
+  await click('#refreshQuestion');
+  await check(`q('answers').querySelector('.chosen') && q('closedBody').textContent === '未发布 <img src=x>' && !q('closedDraft').querySelector('img')`);
+  await check(`q('closedCite').textContent.includes('${rule.article_id}') && !q('closedDraft').hidden`);
+  assert.equal(cli(['question', question]).items.length, 0);
+  await click('#backQuestions');
+  await click('#questionItems article:last-child button');
+  await check(`q('answerForm').dataset.question === '${other}' && !q('answerBody').value && !q('answerCite').value`);
+  await check(`q('closedDraft').hidden && !q('closedBody').textContent && q('citationPicker').hidden && !q('citationHits').textContent`);
+});

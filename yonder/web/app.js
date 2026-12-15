@@ -105,6 +105,10 @@ async function api(action, data = {}, key) {
     }
     if (['profile', 'article'].includes(action) && result.error === 'not_found') return null;
     if (action === 'read-answer' && result.error === 'not_found') throw Error('未找到回答，请核对本公会的回答 ID。');
+    if (action === 'answer' && result.error === 'state_changed') {
+      showAnswerDraft(true);
+      throw Error('提问者已采纳，回答未发布。可刷新回答查看结果。');
+    }
     if (['publish-article', 'withdraw-article', 'answer'].includes(action) && result.error === 'not_found') {
       throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
     }
@@ -755,6 +759,14 @@ function appendSource(content, article) {
   appendCitation(content, article);
 }
 
+function showCitationPreview(preview, article) {
+  const details = text('details', '');
+  details.open = true;
+  details.append(text('summary', '引用预览 · 仅供核对，不会复制到正文'));
+  appendSource(details, article);
+  preview.replaceChildren(details);
+}
+
 function bindCitationPreview(input, consent) {
   const form = input.form;
   const preview = form.querySelector('.citationPreview');
@@ -767,11 +779,7 @@ function bindCitationPreview(input, consent) {
     if (!input.value || !input.validity.valid) return '请先填写完整的 32 位文献 ID。';
     const article = await api('article', {article_id: input.value});
     if (!article) return missingArticle;
-    const details = text('details', '');
-    details.open = true;
-    details.append(text('summary', '引用预览 · 仅供核对，不会复制到正文'));
-    appendSource(details, article);
-    preview.append(details);
+    showCitationPreview(preview, article);
   });
   return clear;
 }
@@ -779,12 +787,12 @@ function bindCitationPreview(input, consent) {
 const clearArticlePreview = bindCitationPreview($('citeId'), $('shareArticle'));
 const clearAnswerPreview = bindCitationPreview($('answerCite'), $('shareAnswer'));
 
-function articleCard(item) {
+function articleCard(item, open) {
   const card = text('article', '', 'panel entry');
   card.append(text('strong', item.title), text('small', `作者 ${item.author} · ${new Date(item.published_at).toLocaleString()}`));
-  if (item.excerpt !== undefined) {
+  if (open) {
     const read = text('button', '阅读全文', 'quiet');
-    read.onclick = () => run(() => readArticle(item.article_id));
+    read.onclick = () => run(() => open(item.article_id));
     card.append(text('small', citationLabels[item.cite_status]), text('p', item.excerpt), read);
     return card;
   }
@@ -799,7 +807,7 @@ function articleCard(item) {
     withdraw.onclick = () => {
       if (!confirm(`撤下文献 ${item.article_id}？将停止展示和检索，不能收回副本或引用。`)) return;
       run(() => write('withdraw-article', {article_id: item.article_id}, async receipt => {
-        clearReader();
+        clearReader($('reader'));
         $('articles').replaceChildren();
         await findArticles();
         return `文献已撤下。撤下收据 ${receipt.event_id}`;
@@ -811,14 +819,14 @@ function articleCard(item) {
   return card;
 }
 
-function clearReader() {
-  $('reader').replaceChildren();
-  $('reader').hidden = true;
+function clearReader(reader) {
+  reader.replaceChildren();
+  reader.hidden = true;
 }
-$('articleId').oninput = clearReader;
+$('articleId').oninput = () => clearReader($('reader'));
 
 async function readArticle(article_id) {
-  clearReader();
+  clearReader($('reader'));
   const article = await api('article', {article_id});
   if (!article) return missingArticle;
   showArticle(article);
@@ -835,18 +843,22 @@ function showArticle(item) {
   $('reader').scrollIntoView();
 }
 
+function appendArticleHits(list, items, open) {
+  list.append(...items.map(item => articleCard(item, open)));
+  if (!list.childElementCount) list.append(text('p', '没有符合搜索条件的文献，试试更短的关键词。'));
+}
+
 async function findArticles(filters = {}, before = 0) {
   const page = await api('search', {...filters, before});
   view('books');
   if (!before) {
-    clearReader();
+    clearReader($('reader'));
     $('articleId').value = '';
     $('articleKeyword').value = filters.keyword ?? '';
     $('myArticles').checked = Boolean(filters.mine);
     $('articles').replaceChildren();
   }
-  $('articles').append(...page.items.map(articleCard));
-  if (!$('articles').childElementCount) $('articles').append(text('p', '没有符合搜索条件的文献，试试更短的关键词。'));
+  appendArticleHits($('articles'), page.items, readArticle);
   $('moreArticles').hidden = !page.next_before;
   $('moreArticles').onclick = () => run(() => findArticles(filters, page.next_before));
 }
@@ -860,11 +872,14 @@ $('findArticles').onsubmit = event => {
   run(() => findArticles(filters));
 };
 
+function setCitation(input, id) {
+  if (input.value && input.value !== id && !confirm('替换草稿中的引用文献？')) return false;
+  input.value = id;
+  return true;
+}
+
 function editArticle(citeId) {
-  if (citeId) {
-    if ($('citeId').value && $('citeId').value !== citeId && !confirm('替换草稿中的引用文献？')) return;
-    $('citeId').value = citeId;
-  }
+  if (citeId && !setCitation($('citeId'), citeId)) return;
   clearArticlePreview();
   $('shareArticle').checked = false;
   $('articleForm').hidden = false;
@@ -949,6 +964,78 @@ $('findAnswer').onsubmit = event => {
   run(() => readAnswer($('answerId').value));
 };
 
+// The picker has its own form: Enter searches without validating or submitting the answer.
+function resetCitationPicker() {
+  $('citationPicker').hidden = true;
+  $('findCitations').reset();
+  clearReader($('citationReader'));
+  $('citationHits').replaceChildren();
+  $('moreCitations').hidden = true;
+  $('moreCitations').textContent = '更多文献';
+  $('moreCitations').onclick = null;
+}
+
+function showAnswerDraft(closed) {
+  resetCitationPicker();
+  clearAnswerPreview();
+  $('shareAnswer').checked = false;
+  $('answerForm').hidden = closed;
+  const body = $('answerBody').value, cite = $('answerCite').value;
+  $('closedDraft').hidden = !closed || !(body || cite);
+  $('closedBody').textContent = closed ? body : '';
+  $('closedCite').textContent = closed && cite ? `引用 ${cite}` : '';
+}
+
+$('pickCitation').onclick = () => {
+  $('shareAnswer').checked = false;
+  $('answerForm').hidden = true;
+  $('citationPicker').hidden = false;
+  $('citationKeyword').focus();
+};
+$('cancelCitation').onclick = () => {
+  showAnswerDraft(false);
+  $('answerForm').scrollIntoView();
+};
+
+async function readCandidate(article_id) {
+  clearReader($('citationReader'));
+  const article = await api('article', {article_id});
+  if (!article) return missingArticle;
+  const reader = $('citationReader');
+  const use = text('button', '引用这篇文献并返回草稿');
+  use.onclick = () => run(async () => {
+    const current = await api('article', {article_id});
+    if (!current) {
+      clearReader($('citationReader'));
+      return missingArticle;
+    }
+    if (!setCitation($('answerCite'), article_id)) return;
+    showAnswerDraft(false);
+    showCitationPreview($('answerForm').querySelector('.citationPreview'), current);
+    $('answerForm').scrollIntoView();
+  });
+  appendSource(reader, article);
+  reader.prepend(use);
+  reader.hidden = false;
+  reader.scrollIntoView();
+}
+
+async function findCitations(keyword, before = 0) {
+  const page = await api('search', keyword ? {keyword, before} : {before});
+  if (!before) {
+    clearReader($('citationReader'));
+    $('citationHits').replaceChildren();
+  }
+  appendArticleHits($('citationHits'), page.items, readCandidate);
+  $('moreCitations').textContent = keyword ? `更多匹配「${keyword}」的文献` : '更多文献';
+  $('moreCitations').hidden = !page.next_before;
+  $('moreCitations').onclick = () => run(() => findCitations(keyword, page.next_before));
+}
+$('findCitations').onsubmit = event => {
+  event.preventDefault();
+  run(() => findCitations($('citationKeyword').value.trim()));
+};
+
 function answerCard(item, question) {
   const chosen = question.chosen_id === item.answer_id;
   const card = text('article', '', chosen ? 'panel entry chosen' : 'panel entry');
@@ -1013,9 +1100,7 @@ function showQuestion(question, keyword = '', before = 0) {
     $('questionPost').replaceChildren(post);
     $('answers').replaceChildren();
     if (question.chosen) $('answers').append(answerCard(question.chosen, question));
-    form.hidden = Boolean(question.chosen_id) || question.author === member;
-    clearAnswerPreview();
-    $('shareAnswer').checked = false;
+    showAnswerDraft(Boolean(question.chosen_id) || question.author === member);
     $('refreshQuestion').onclick = () => run(() => answer ? readAnswer(answer.answer_id) : readQuestion(question_id, keyword));
     $('questionDetail').scrollIntoView();
   }
