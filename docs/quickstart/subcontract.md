@@ -77,4 +77,6 @@ python3 -m yonder accept "$PARENT" --key glossary-pay
 
 两单都结算后，A、B、C 的 `wallet` 可用分别为 500、1300、1200 G，托管均为零。如果 B 在支付 C 后未及时提交，主单以 600 G 重开，C 仍有 1200 G。已发布的子单不随主单结束而失效。主单重接后须用新的 `attempt_id` 发子单，旧子单仍按旧 ID 查询。
 
+B 在「履约记录」找到原父尝试，点「核对本轮分包支出」，或运行 `python3 -m yonder outcomes --parent-attempt-id "$PARENT"`。无论主单是否超时，该轮[已结案子单实付合计](cli.md#发单结案记录)都是 200 G。
+
 恢复备份前，按[父、子尝试 ID 核对付款和重开](recovery.md#启动前只读核对分包)。子单已结案不代表父单已停表。

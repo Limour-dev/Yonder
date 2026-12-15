@@ -254,7 +254,7 @@ python3 -m yonder history --event-id RESULT_ID   # resolution_event_id：退款�
 
 沿用[分包例子](#启动前只读核对分包)，只在已确认的快照上核对：
 
-- B 查 `outcomes`，C 查 `attempts`。两份记录的 `parent_attempt_id` 应指向 B 原来接的那一轮。按子单的 `closing_event_id` 查 `history --event-id`，B 和 C 都见 `pay` 200 G，只有 C 见 `return` 50 G。A 不参与子单结算。
+- B 查 `outcomes --parent-attempt-id PARENT`（原父尝试），确认 `total_spent_g` 为 `"200"`，C 查 `attempts`。两份记录的 `parent_attempt_id` 应指向 B 原来接的那一轮。按子单的 `closing_event_id` 查 `history --event-id`，B 和 C 都见 `pay` 200 G，只有 C 见 `return` 50 G。A 不参与子单结算。
 - B 查父单原尝试的 `closing_event_id`。A、B 都见 `forfeit`，若有退押则只有 B 见 `return`。C 不参与这次结算。
 - 重接后用 `list --parent-attempt-id PARENT` 查询原来的子单，换成新尝试 ID 不应再列出它。若 B 重接并通过验收，新一轮才有父单实收赏金；旧尝试的 `worker_reward_g` 仍为零。
 

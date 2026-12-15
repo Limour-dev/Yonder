@@ -160,7 +160,7 @@ def arguments():
                               help='only my transfers for one receipt event or closing_event_id')
         if action == 'failures':
             page.add_argument('task_id')
-        if action in ('list', 'reviews'):
+        if action in ('list', 'reviews', 'outcomes'):
             page.add_argument('--parent-attempt-id', default=argparse.SUPPRESS,
                               help='only direct children of this exact attempt')
     show = commands.add_parser('show', help='read contract and authorized delivery')

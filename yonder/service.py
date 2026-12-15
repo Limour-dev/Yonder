@@ -118,7 +118,7 @@ def validate(action, data, key):
         fields['incoming'] = bool
     if action == 'history' and 'event_id' in data:
         fields['event_id'] = 32
-    if action in ('post', 'list', 'reviews') and 'parent_attempt_id' in data:
+    if action in ('post', 'list', 'reviews', 'outcomes') and 'parent_attempt_id' in data:
         fields['parent_attempt_id'] = 32
     if action == 'post':
         if 'target_member_id' in data:
@@ -447,7 +447,7 @@ def query(db, actor, action, data, now):
     if action == 'disputes':
         return attempts.disputes(db, actor, data['before'], data.get('incoming', False), page)
     if action == 'outcomes':
-        return attempts.outcomes(db, actor, data['before'], page)
+        return attempts.outcomes(db, actor, data['before'], page, parent_attempt_id=data.get('parent_attempt_id'))
     if action == 'history':
         if 'event_id' in data:
             # Look up just this event's endpoints, not all escrows ever owned by the member.

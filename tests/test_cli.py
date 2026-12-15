@@ -378,6 +378,9 @@ class TwoClients(ClientCase):
         closed, = self.cli('B', 'outcomes', '--before', '0')['items']
         self.assertEqual((closed['parent_attempt_id'], closed['state'], closed['publisher_spent_g']),
                          (attempt, 'accepted', 200))
+        scoped = self.cli('B', 'outcomes', *link)
+        self.assertEqual((scoped['items'], scoped['total_spent_g']), ([closed], '200'))
+        self.assertTrue(record['items'][0]['has_children'])
         self.assertEqual(self.cli('A', 'outcomes')['total'], 0)
         self.assertNotIn('submission', row)
         self.assertEqual(self.cli('C', 'wallet')['available_g'], 1200)

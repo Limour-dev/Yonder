@@ -237,7 +237,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   assert.equal(cli(['outcomes'], '', 'A').total, 0);
 });
 
-test('Child reviews: resume an older submission behind a full page of open siblings', async t => {
+test('Child reviews and spending: find an older submission, then reconcile across pages', async t => {
   const {open, upload, click, check, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   for (const who of ['B', 'C']) {
@@ -253,7 +253,7 @@ test('Child reviews: resume an older submission behind a full page of open sibli
   const child = post('first');
   const take = cli(['take', child.task_id, '--version', '1', '--key', 'take'], '', 'C');
   cli(['submit', take.attempt_id, '--key', 'answer'], 'private delivery', 'C');
-  for (let i = 0; i < 20; i++) post(`open-${i}`);
+  const siblings = Array.from({length: 20}, (_, i) => post(`open-${i}`));
   assert.ok(cli(['list', ...link]).items.every(row => row.state === 'open'));
   await open();
   await click('#returning summary');
@@ -274,6 +274,32 @@ test('Child reviews: resume an older submission behind a full page of open sibli
   await click('#childReviews');
   await check(`q('childJobs').textContent.includes('暂无') && !q('childJobs').querySelector('button')`);
   assert.equal(cli(['work']).items[0].child_reviews, 0);
+
+  // A separate refund with the same title must not appear under this attempt.
+  const other = cli(['post', '查词', ...price, '--key', 'other']);
+  cli(['cancel', other.task_id, '--version', '1', '--key', 'other']);
+  const late = post('late');
+  cli(['submit', parent.attempt_id, '--key', 'main'], 'main delivery');
+  cli(['accept', parent.attempt_id, '--key', 'main'], '', 'A');
+  await click('#attempts');
+  await click('#closedFilter');
+  await click('#items .childOutcomes');
+  await check(`q('items').textContent.includes('子单已结案 1 单 · 本人实付合计 5 G')`);
+  await check(`q('items').textContent.includes('${take.attempt_id}') && !q('items').textContent.includes('${other.task_id}')`);
+  await check(`!q('items').textContent.includes('private delivery') && q('items').textContent.includes('实收赏金 5 G · 退押 1 G')`);
+  await click('#items article article button:last-of-type');
+  await check(`q('items').textContent.includes('reward:${child.task_id}')`);
+  await click('#items .childOutcomes');
+  await check(`!q('items').innerText.includes('${take.attempt_id}')`);
+  for (const sibling of siblings) cli(['cancel', sibling.task_id, '--version', '1', '--key', sibling.task_id]);
+  await click('#items .childOutcomes');
+  await check(`q('items').textContent.includes('子单已结案 21 单 · 本人实付合计 5 G') && !q('items').textContent.includes('${take.attempt_id}')`);
+  cli(['cancel', late.task_id, '--version', '1', '--key', 'late']);
+  await click('#items .moreOutcomes');
+  await check(`q('message').textContent.includes('子单有新结案') && q('items').textContent.includes('${late.task_id}')`);
+  await click('#items .moreOutcomes');
+  await check(`q('items').querySelectorAll('article article').length === 22 && q('items').querySelector('.moreOutcomes').hidden`);
+  await check(`q('items').textContent.includes('${take.attempt_id}') && !q('items').textContent.includes('${other.task_id}')`);
 });
 
 test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and Q&A with library citations', {timeout: 60000}, async t => {

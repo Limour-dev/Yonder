@@ -74,6 +74,50 @@ class Subcontract(ContractCase):
         self.assertEqual(self.call(self.b, 'work', {'before': 0})['items'][0]['child_reviews'], 20)
         self.assert_ledger(3000)
 
+    def test_child_outcomes_scope_totals_and_cursor_to_the_original_attempt(self):
+        self.start()
+        query = self.link | {'before': 0}
+        opts = DURATION | {'allow_dispute': True}
+        post = self.call(self.b, 'post', self.child | opts)
+        task = {'task_id': post['task_id']}
+        self.call(self.c, 'take', task | opts | {'version': 1})
+        self.assertEqual(self.call(self.b, 'outcomes', query)['total_spent_g'], '0')
+        siblings = [self.call(self.b, 'post', self.child | {'reward_g': 1}, str(i)) for i in range(20)]
+        self.now = at(60)
+        self.call(None, 'scan')
+        again = self.call(self.b, 'take', self.take | {'version': 2}, 'again')
+        new_link = {'parent_attempt_id': again['attempt_id']}
+        claim = self.call(self.c, 'take', task | opts | {'version': 2}, 'again')
+        ref = {'attempt_id': claim['attempt_id']}
+        self.call(self.c, 'submit', ref | {'body': 'private delivery'})
+        case = self.call(self.b, 'dispute', ref | {'body': 'private reason'})
+        refund = ref | {'publisher_refund_g': 25}
+        offer = self.call(self.c, 'propose', refund | {'after_id': case['event_id']})
+        paid = self.call(self.b, 'settle', refund | {'offer_id': offer['event_id']})
+        # Only the newest cancellation belongs to the retake.
+        siblings.append(self.call(self.b, 'post', self.child | new_link, 'new'))
+        for i, child in enumerate(siblings):
+            self.call(self.b, 'cancel', {'task_id': child['task_id'], 'version': 1}, str(i))
+        first = self.call(self.b, 'outcomes', query)
+        self.assertEqual(first['counts'], dict(accepted=0, settled=1, claimed=0, cancelled=20))
+        self.assertEqual((first['total'], first['total_spent_g']), (21, '175'))
+        self.assertEqual(len(first['items']), 20)
+        self.assertTrue(all(row['state'] == 'cancelled' and row['publisher_spent_g'] == 0
+                            and row['parent_attempt_id'] == self.ref['attempt_id'] for row in first['items']))
+        second = self.call(self.b, 'outcomes', query | {'before': first['next_before']})
+        self.assertEqual((second['next_before'], second['total_spent_g']), (None, '175'))
+        row, = second['items']
+        self.assertEqual((row['closing_event_id'], row['worker_reward_g'], row['publisher_spent_g']),
+                         (paid['event_id'], 225, 175))  # The previous worker's 50 G is not B's expense.
+        self.assertNotIn('private', str(second))
+        self.assertEqual(self.call(self.b, 'outcomes', query | new_link)['total_spent_g'], '0')
+        self.assertEqual(self.call(self.b, 'outcomes', {'before': 0})['total'], 22)
+        for actor in (self.a, self.c):
+            empty = self.call(actor, 'outcomes', query)
+            self.assertEqual((empty['items'], empty['total'], empty['total_spent_g']), ([], 0, '0'))
+        self.reject('invalid_text', self.b, 'outcomes', query | {'parent_attempt_id': None})
+        self.assert_ledger(3000)
+
     def test_work_counts_only_direct_unresolved_deliveries_from_this_round(self):
         self.start()
         query = {'before': 0}

@@ -64,7 +64,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 发错委托，想取回赏金 | [撤单并取回赏金](quickstart/cli.md#撤单并取回赏金) |
 | 找到我发布后收到的交付 | [待验收与异议](quickstart/cli.md#待验收与异议) |
 | 我接的单有异议，想找待回应的提案 | [接单异议清单](quickstart/dispute.md#离线后查看接单异议) |
-| 核对我发的单如何结案、实付和退了多少 | [发单结案记录](quickstart/cli.md#发单结案记录) |
+| 核对发单实付、退款或某一轮分包支出 | [发单结案记录](quickstart/cli.md#发单结案记录) |
 | 按最近结案查实收赏金、退罚押金与本人流水 | [履约记录 → 只看结案](quickstart/cli.md#核对本人履约记录) |
 | 限制谁能接单 | [指定成员、优先期与排除名单](quickstart/eligibility.md) · [放弃优先权](quickstart/eligibility.md#放弃优先权) |
 | 试试限时单 | [超时重开](quickstart/timed.md) · [主动放弃](quickstart/timed.md#主动放弃) · [分段延期](quickstart/timed.md#在网页分段延期) |

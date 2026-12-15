@@ -153,6 +153,15 @@ python3 -m yonder history
 
 按结案顺序从新到旧，每页最多 20 条。用 `outcomes --before` 加上页的 `next_before` 整数续查，`null` 表示结束。`counts` 和 `total` 统计查询时的全部结案记录，新结案请刷新首页。
 
+**只核对一轮分包支出**：在网页「履约记录」找到发过子单的那次接单，点「核对本轮分包支出」。CLI 从 `attempts` 或 `attempts --closed` 找 `has_children: true` 的记录，用它自己的 `attempt_id`（不是 `task_id` 或上游的 `parent_attempt_id`）：
+
+```sh
+python3 -m yonder outcomes --parent-attempt-id PARENT_ATTEMPT_ID
+```
+
+- `counts`、`total` 和 `total_spent_g`（十进制整数字符串）覆盖这一轮本人发布的**全部已结案直接子单**。续页保留父尝试 ID，再加 `--before NEXT_BEFORE`。合计不是本页小计，不要逐页相加。翻页期间若有新结案，网页会回到第一页，CLI 请从头查。
+- 例如子单原出资 200 G、和解退款 25 G，另有历史罚押 50 G。接单者实收赏金 225 G，本人只实付 175 G。未结案托管、下游再次分包和主单退罚押金都不算在内。实付为零不代表没有在途子单；用 `list --parent-attempt-id PARENT_ATTEMPT_ID` 查全部直接子单。
+
 ## 核对本人履约记录
 
 在 B 的终端运行 `python3 -m yonder attempts`，或登录网页点「履约记录」。第一次接单并通过验收后，应看到 `total` 为 1，`counts.accepted` 为 1，实收赏金 500 G、退押 100 G。A 只发布没接单，履约记录为空。

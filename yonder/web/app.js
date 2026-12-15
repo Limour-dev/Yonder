@@ -455,7 +455,37 @@ function attempt(row) {
   if (row.closed_at) details.append(text('div', `结案事件 ${row.closing_event_id}`));
   node.append(details, currentTaskButton(row));
   if (row.closed_at) closingTransfers(node, row.closing_event_id);
+  if (row.has_children) childOutcomes(node, row.attempt_id);
   return node;
+}
+
+function childOutcomes(node, parent_attempt_id) {
+  const toggle = text('button', '核对本轮分包支出', 'quiet childOutcomes');
+  const panel = text('div', '', 'stack');
+  panel.hidden = true;
+  const summary = text('strong', '');
+  const rows = text('div', '', 'stack');
+  const more = text('button', '更多子单结案记录', 'quiet moreOutcomes');
+  panel.append(summary, text('small', `父尝试 ${parent_attempt_id} · 只计已结案的直接子单，不含未结案托管。`), rows, more);
+  async function load(before = 0, total) {
+    const page = await api('outcomes', {parent_attempt_id, before});
+    // New closures precede the cursor. Don't show their cost beside an incomplete list.
+    if (before && page.total !== total) {
+      await load();
+      return '子单有新结案，已刷新本轮支出并返回第一页。';
+    }
+    summary.textContent = `子单已结案 ${page.total} 单 · 本人实付合计 ${money(BigInt(page.total_spent_g))}`;
+    if (!before) rows.replaceChildren();
+    rows.append(...page.items.map(outcome));
+    more.hidden = page.next_before === null;
+    more.onclick = () => run(() => load(page.next_before, page.total));
+  }
+  toggle.onclick = () => run(async () => {
+    if (panel.hidden) await load();
+    panel.hidden = !panel.hidden;
+    toggle.textContent = panel.hidden ? '核对本轮分包支出' : '收起本轮分包支出';
+  });
+  node.append(toggle, panel);
 }
 
 function closingTransfers(node, event_id) {

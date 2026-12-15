@@ -55,6 +55,7 @@ CLASSIFIED = ''', mine AS (
 # Payment references the task, not the attempt. Match the closing event too:
 # an earlier worker (even the same member) never earned a later round's pay.
 DETAILS = '''SELECT m.*,c.title,c.reward_g,c.parent_attempt_id,
+                    EXISTS(SELECT 1 FROM contracts WHERE parent_attempt_id=m.attempt_id) has_children,
                     (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || m.attempt_id) total_deposit_g,
                     coalesce(p.amount_g,0) worker_reward_g,coalesce(b.amount_g,0) deposit_returned_g,
                     coalesce(x.amount_g,0) forfeit_g
@@ -106,6 +107,8 @@ def history(db, actor, before, now, page, closed=False):
         sql += ' WHERE m.seq<?'
         params += (before,)
     result = page(db, sql + ' ORDER BY m.seq DESC LIMIT ?', params)
+    for item in result['items']:
+        item['has_children'] = bool(item['has_children'])
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 
@@ -140,9 +143,8 @@ PENDING_BY_PUBLISHER = '''
     FROM effective_tasks WHERE publisher=? AND base_state='submitted'
 '''
 PENDING = f'WITH pending AS ({PENDING_BY_PUBLISHER}) '
-CHILD_REVIEWS = f'''WITH pending AS ({PENDING_BY_PUBLISHER}
-    AND (id,version) IN (SELECT task_id,version FROM contracts WHERE parent_attempt_id=?)
-) '''
+DIRECT_CHILDREN = ' AND (id,version) IN (SELECT task_id,version FROM contracts WHERE parent_attempt_id=?)'
+CHILD_REVIEWS = f'WITH pending AS ({PENDING_BY_PUBLISHER}{DIRECT_CHILDREN}) '
 
 DELIVERIES = '''WITH pending AS (
     SELECT t.id task_id,t.current_attempt attempt_id,t.version,t.state,t.publisher
@@ -260,13 +262,15 @@ def disputes(db, actor, before, incoming, page):
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 
-CLOSED = '''WITH closed AS (
+CLOSED_BY_PUBLISHER = '''
     SELECT id task_id,version,current_attempt attempt_id,state
     FROM tasks WHERE publisher=? AND state IN ('completed','cancelled')
-) '''
+'''
+CLOSED = f'WITH closed AS ({CLOSED_BY_PUBLISHER}) '
+CHILD_OUTCOMES = f'WITH closed AS ({CLOSED_BY_PUBLISHER}{DIRECT_CHILDREN}) '
 
 
-def outcome_counts(db, actor):
+def outcome_counts(db, actor, scope=CLOSED, filters=()):
     counts = {'accepted': 0, 'claimed': 0, 'settled': 0, 'cancelled': 0}
     # release_once identifies the closing action even when the worker confirmed a settlement.
     sql = '''SELECT CASE WHEN o.state='cancelled' THEN 'cancelled'
@@ -275,12 +279,15 @@ def outcome_counts(db, actor):
                     count(*)
              FROM closed o LEFT JOIN events e ON e.object_id=o.attempt_id AND e.action IN ('accept','settle','claim-payment')
              GROUP BY 1'''
-    counts.update(db.execute(CLOSED + sql, (actor,)))
+    counts.update(db.execute(scope + sql, (actor, *filters)))
     return counts
 
 
-def outcomes(db, actor, before, page):
-    counts = outcome_counts(db, actor)
+def outcomes(db, actor, before, page, *, parent_attempt_id=None):
+    scope, filters = CLOSED, ()
+    if parent_attempt_id is not None:
+        scope, filters = CHILD_OUTCOMES, (parent_attempt_id,)
+    counts = outcome_counts(db, actor, scope, filters)
     # The (kind,reference) index supplies both transfer sequences without reading
     # amounts. A partial settlement has both: page by payment, not by refund.
     sql = ''', batch AS (
@@ -308,5 +315,13 @@ def outcomes(db, actor, before, page):
              JOIN contracts c ON c.task_id=o.task_id AND c.version=o.version
              LEFT JOIN attempts a ON a.id=o.attempt_id
              ORDER BY o.seq DESC'''
-    result = page(db, CLOSED + sql, (actor, before, before))
+    params = (actor, *filters)
+    result = page(db, scope + sql, (*params, before, before))
+    if parent_attempt_id is not None:
+        # Turnover can exceed SQLite SUM and browser safe integers as G are reused.
+        spent = '''SELECT f.amount_g-coalesce(r.amount_g,0)
+                   FROM closed o
+                   JOIN transfers f ON f.kind='fund' AND f.reference=o.task_id AND f.source='wallet:' || ?1
+                   LEFT JOIN transfers r ON r.kind='return' AND r.reference='reward:' || o.task_id'''
+        result['total_spent_g'] = str(sum(row[0] for row in db.execute(scope + spent, params)))
     return result | {'total': sum(counts.values()), 'counts': counts}
