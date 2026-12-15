@@ -65,7 +65,7 @@ function parseInvite(input) {
   return raw.toUpperCase().match(/.{4}/g).join('-');
 }
 
-let token, member, task, listing, next, busy, pending;
+let token, member, task, listing, busy, pending;
 
 function notice(text) {
   $('message').textContent = text;
@@ -466,7 +466,12 @@ function childOutcomes(node, parent_attempt_id) {
   const summary = text('strong', '');
   const rows = text('div', '', 'stack');
   const more = text('button', '更多子单结案记录', 'quiet moreOutcomes');
-  panel.append(summary, text('small', `父尝试 ${parent_attempt_id} · 只计已结案的直接子单，不含未结案托管。`), rows, more);
+  const escrow = text('span', '');
+  const postings = text('button', '', 'quiet childPostings');
+  const reviews = text('button', '', 'quiet childReviews');
+  postings.onclick = () => run(() => list('postings', 0, {parent_attempt_id}));
+  reviews.onclick = () => run(() => list('reviews', 0, {parent_attempt_id}));
+  panel.append(text('small', `父尝试 ${parent_attempt_id} · 仅直接子单`), escrow, postings, reviews, summary, rows, more);
   async function load(before = 0, total) {
     const page = await api('outcomes', {parent_attempt_id, before});
     // New closures precede the cursor. Don't show their cost beside an incomplete list.
@@ -474,6 +479,13 @@ function childOutcomes(node, parent_attempt_id) {
       await load();
       return '子单有新结案，已刷新本轮支出并返回第一页。';
     }
+    const open = page.unclosed;
+    escrow.textContent = `未结案 ${open.postings + open.reviews} 单 · 本人出资仍托管 ${money(open.publisher_funding_g)}` +
+      (open.prior_forfeit_g ? ` · 另有历史罚押 ${money(open.prior_forfeit_g)}` : '');
+    postings.hidden = !open.postings;
+    reviews.hidden = !open.reviews;
+    postings.textContent = `本轮子单 · 待接与执行中 ${open.postings}`;
+    reviews.textContent = `本轮子单 · 待验收与异议 ${open.reviews}`;
     summary.textContent = `子单已结案 ${page.total} 单 · 本人实付合计 ${money(BigInt(page.total_spent_g))}`;
     if (!before) rows.replaceChildren();
     rows.append(...page.items.map(outcome));
@@ -1361,26 +1373,24 @@ function renderLobby(snapshot) {
   if (!lines.length) $('chatter').append(text('p', '还没有人发言。来打个招呼，或找一位一起做事的同伴。'));
 }
 
-let incomingOnly = false;
-async function list(action, before = 0, incoming = incomingOnly) {
+async function list(action, before = 0, filters = {}) {
   if (action === 'list' && !before) return renderLobby(await api('lobby'));
-  const data = {before};
-  if (action === 'disputes' && incoming) data.incoming = true;
-  const page = action === 'closed' ? await api('attempts', {before, closed: true}) : await api(action, data);
-  if (action === 'disputes') {
-    incomingOnly = incoming;
-    $('offerFilter').textContent = incoming ? '查看全部接单异议' : '只看待回应';
-  }
-  renderList(action, before, page);
+  const page = action === 'closed' ? await api('attempts', {before, closed: true}) : await api(action, {before, ...filters});
+  renderList(action, before, page, filters);
   await refreshAccount(action === 'name-notices' ? page : undefined);
 }
 
-function renderList(action, before, page) {
+function renderList(action, before, page, filters = {}) {
+  const {incoming: incomingOnly, parent_attempt_id} = filters;
+  if (action === 'disputes') {
+    $('offerFilter').textContent = incomingOnly ? '查看全部接单异议' : '只看待回应';
+    $('offerFilter').onclick = () => run(() => list('disputes', 0, incomingOnly ? {} : {incoming: true}));
+  }
   listing = action;
   if (action === 'opportunities') renderSubscriptions(page);
   view('listing');
   const [heading, render, empty] = listings[action];
-  $('heading').textContent = heading;
+  $('heading').textContent = parent_attempt_id ? `${heading} · 仅父尝试 ${parent_attempt_id} 的直接子单` : heading;
   const summary = $('listSummary');
   summary.hidden = !page.total || !page.counts;
   if (!summary.hidden) {
@@ -1408,8 +1418,9 @@ function renderList(action, before, page) {
   if (!$('items').childElementCount) {
     $('items').append(text('p', action === 'disputes' && incomingOnly ? '暂无待回应的和解方案。' : empty));
   }
-  next = page.next_before;
-  $('more').hidden = next === null;
+  $('more').hidden = page.next_before === null;
+  $('more').onclick = () => run(() => list(action, page.next_before, filters));
+  $('refresh').onclick = () => run(() => list(action, 0, filters));
 }
 $('board').onclick = () => run(() => list('list'));
 $('opportunities').onclick = () => run(() => list('opportunities'));
@@ -1419,15 +1430,12 @@ $('reviews').onclick = () => run(() => list('reviews'));
 $('outcomes').onclick = () => run(() => list('outcomes'));
 $('work').onclick = () => run(() => list('work'));
 $('deliveries').onclick = () => run(() => list('deliveries'));
-$('disputes').onclick = () => run(() => list('disputes', 0, false));
-$('offerFilter').onclick = () => run(() => list('disputes', 0, !incomingOnly));
+$('disputes').onclick = () => run(() => list('disputes'));
 $('attempts').onclick = () => run(() => list('attempts'));
 $('closedFilter').onclick = () => run(() => list(listing === 'closed' ? 'attempts' : 'closed'));
 $('invites').onclick = () => run(() => list('invites'));
 $('names').onclick = () => run(() => list('rare-names'));
 $('nameNotices').onclick = () => run(() => list('name-notices'));
-$('more').onclick = () => run(() => list(listing, next));
-$('refresh').onclick = () => run(() => list(listing));
 $('reload').onclick = () => run(() => show(task.task_id));
 // A child draft belongs to one attempt, not whichever detail was viewed last.
 let draftParent;

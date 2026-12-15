@@ -319,14 +319,23 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   await check(`q('childJobs').childElementCount === 21 && q('moreChildren').hidden`);
   await click('#childReviews');
   await check(`q('childHeading').textContent.includes('待验收与异议 1') && q('childJobs').childElementCount === 1`);
+  await click('#attempts');
+  await click('#items .childOutcomes');
+  await check(`q('items').innerText.includes('未结案 21 单 · 本人出资仍托管 105 G') && q('items').innerText.includes('本人实付合计 0 G')`);
+  await click('#items .childReviews');
+  await check(`q('heading').textContent.includes('${parent.attempt_id}') && q('items').textContent.includes('${take.attempt_id}')`);
+  await check(`!q('items').textContent.includes('private delivery')`);
   cli(['accept', take.attempt_id, '--key', 'pay']);
+  await click('#refresh');
+  await check(`q('heading').textContent.includes('${parent.attempt_id}') && q('items').textContent.includes('暂无')`);
+  await click('#work');
+  await click('#items button');
   await click('#childReviews');
   await check(`q('childJobs').textContent.includes('暂无') && !q('childJobs').querySelector('button')`);
   assert.equal(cli(['work']).items[0].child_reviews, 0);
 
   // A separate refund with the same title must not appear under this attempt.
   const other = cli(['post', '查词', ...price, '--key', 'other']);
-  cli(['cancel', other.task_id, '--version', '1', '--key', 'other']);
   const late = post('late');
   cli(['submit', parent.attempt_id, '--key', 'main'], 'main delivery');
   cli(['accept', parent.attempt_id, '--key', 'main'], '', 'A');
@@ -334,6 +343,19 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   await click('#closedFilter');
   await click('#items .childOutcomes');
   await check(`q('items').textContent.includes('子单已结案 1 单 · 本人实付合计 5 G')`);
+  await check(`q('items').innerText.includes('未结案 21 单 · 本人出资仍托管 105 G') && q('items').querySelector('.childReviews').hidden`);
+  await click('#items .childPostings');
+  await check(`q('heading').textContent.includes('${parent.attempt_id}') && q('listSummary').textContent.includes('未交付 21 单')`);
+  await click('#more');
+  await check(`q('items').childElementCount === 21 && q('items').textContent.includes('${siblings[0].task_id}') && !q('items').textContent.includes('${other.task_id}')`);
+  await click('#refresh');
+  await check(`q('items').childElementCount === 20 && !q('items').textContent.includes('${other.task_id}')`);
+  await click('#postings');
+  await check(`!q('heading').textContent.includes('${parent.attempt_id}') && q('items').textContent.includes('${other.task_id}')`);
+  cli(['cancel', other.task_id, '--version', '1', '--key', 'other']);
+  await click('#attempts');
+  await click('#closedFilter');
+  await click('#items .childOutcomes');
   await check(`q('items').textContent.includes('${take.attempt_id}') && !q('items').textContent.includes('${other.task_id}')`);
   await check(`!q('items').textContent.includes('private delivery') && q('items').textContent.includes('实收赏金 5 G · 退押 1 G')`);
   await click('#items article article button:last-of-type');
@@ -346,6 +368,7 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   cli(['cancel', late.task_id, '--version', '1', '--key', 'late']);
   await click('#items .moreOutcomes');
   await check(`q('message').textContent.includes('子单有新结案') && q('items').textContent.includes('${late.task_id}')`);
+  await check(`q('items').innerText.includes('未结案 0 单 · 本人出资仍托管 0 G') && q('items').querySelector('.childPostings').hidden`);
   await click('#items .moreOutcomes');
   await check(`q('items').querySelectorAll('article article').length === 22 && q('items').querySelector('.moreOutcomes').hidden`);
   await check(`q('items').textContent.includes('${take.attempt_id}') && !q('items').textContent.includes('${other.task_id}')`);

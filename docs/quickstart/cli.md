@@ -160,7 +160,9 @@ python3 -m yonder outcomes --parent-attempt-id PARENT_ATTEMPT_ID
 ```
 
 - `counts`、`total` 和 `total_spent_g`（十进制整数字符串）覆盖这一轮本人发布的**全部已结案直接子单**。续页保留父尝试 ID，再加 `--before NEXT_BEFORE`。合计不是本页小计，不要逐页相加。翻页期间若有新结案，网页会回到第一页，CLI 请从头查。
-- 例如子单原出资 200 G、和解退款 25 G，另有历史罚押 50 G。接单者实收赏金 225 G，本人只实付 175 G。未结案托管、下游再次分包和主单退罚押金都不算在内。实付为零不代表没有在途子单；用 `list --parent-attempt-id PARENT_ATTEMPT_ID` 查全部直接子单。
+- `unclosed` 单列本轮**未结案直接子单**。`publisher_funding_g` 是本人仍在托管的出资，`prior_forfeit_g` 是另计的历史罚押，都不是已结案实付。例如子单原出资 200 G、历史罚押 50 G，和解前本人仍托管 200 G；若和解退款 25 G，接单者实收赏金 225 G，本人实付 175 G。这两项托管金额随该子单结案分别减少 200 G 和 50 G。
+- `unclosed.postings` 是待接、执行中和到期待结算的单数；`unclosed.reviews` 是待验收和异议中的单数。网页点对应的「本轮子单」按钮查看，刷新和翻页保留父尝试，点导航栏的同类清单恢复查看全部。CLI 分别用 `postings --parent-attempt-id PARENT_ATTEMPT_ID` 和 `reviews --parent-attempt-id PARENT_ATTEMPT_ID`。清单会重新查询，操作前须再核对最新状态。
+- 主单已结案也可能仍有子单托管。下游再次分包和主单退罚押金不计入上述金额。用 `list --parent-attempt-id PARENT_ATTEMPT_ID` 查全部直接子单。
 
 ## 核对本人履约记录
 

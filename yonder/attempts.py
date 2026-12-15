@@ -114,23 +114,28 @@ def history(db, actor, before, now, page, closed=False):
 
 # A reopened task keeps its original post sequence but loses the previous worker.
 # A deadline reached before the scanner runs is not yet a new open version.
-ACTIVE = '''WITH active AS (
+DIRECT_CHILDREN = ' AND (t.id,t.version) IN (SELECT task_id,version FROM contracts WHERE parent_attempt_id=?)'
+ACTIVE_BY_PUBLISHER = '''
     SELECT t.seq,t.id task_id,t.version,t.created_at,t.cancellable can_cancel,
            t.current_attempt attempt_id,a.worker,a.taken_at,a.deadline_at,
            CASE WHEN a.deadline_at<=? THEN 'pending_timeout' ELSE t.base_state END state
     FROM effective_tasks t LEFT JOIN effective_attempts a ON a.id=t.current_attempt
     WHERE t.publisher=? AND t.base_state IN ('open','working')
-) '''
+'''
+ACTIVE = f'WITH active AS ({ACTIVE_BY_PUBLISHER}) '
+CHILD_POSTINGS = f'WITH active AS ({ACTIVE_BY_PUBLISHER}{DIRECT_CHILDREN}) '
 
 
-def postings(db, actor, before, now, page):
-    params = (now, actor)
+def postings(db, actor, before, now, page, *, parent_attempt_id=None):
+    scope, params = ACTIVE, (now, actor)
+    if parent_attempt_id is not None:
+        scope, params = CHILD_POSTINGS, (now, actor, parent_attempt_id)
     counts = {'open': 0, 'working': 0, 'pending_timeout': 0}
-    counts.update(db.execute(ACTIVE + 'SELECT state,count(*) FROM active GROUP BY state', params))
+    counts.update(db.execute(scope + 'SELECT state,count(*) FROM active GROUP BY state', params))
     sql = '''SELECT p.*,c.title,c.reward_g,c.terms,c.parent_attempt_id
              FROM active p JOIN contracts c ON c.task_id=p.task_id AND c.version=p.version
              WHERE (?=0 OR p.seq<?) ORDER BY p.seq DESC LIMIT ?'''
-    result = page(db, ACTIVE + sql, (*params, before, before))
+    result = page(db, scope + sql, (*params, before, before))
     for item in result['items']:
         item['can_cancel'] = bool(item['can_cancel'])
         item['duration_seconds'] = json.loads(item.pop('terms')).get('duration_seconds')
@@ -140,10 +145,9 @@ def postings(db, actor, before, now, page):
 # Match the partial index on the base state. Disputes stay in it until settlement.
 PENDING_BY_PUBLISHER = '''
     SELECT id task_id,current_attempt attempt_id,version,state,publisher
-    FROM effective_tasks WHERE publisher=? AND base_state='submitted'
+    FROM effective_tasks t WHERE publisher=? AND base_state='submitted'
 '''
 PENDING = f'WITH pending AS ({PENDING_BY_PUBLISHER}) '
-DIRECT_CHILDREN = ' AND (id,version) IN (SELECT task_id,version FROM contracts WHERE parent_attempt_id=?)'
 CHILD_REVIEWS = f'WITH pending AS ({PENDING_BY_PUBLISHER}{DIRECT_CHILDREN}) '
 
 DELIVERIES = '''WITH pending AS (
@@ -264,7 +268,7 @@ def disputes(db, actor, before, incoming, page):
 
 CLOSED_BY_PUBLISHER = '''
     SELECT id task_id,version,current_attempt attempt_id,state
-    FROM tasks WHERE publisher=? AND state IN ('completed','cancelled')
+    FROM tasks t WHERE publisher=? AND state IN ('completed','cancelled')
 '''
 CLOSED = f'WITH closed AS ({CLOSED_BY_PUBLISHER}) '
 CHILD_OUTCOMES = f'WITH closed AS ({CLOSED_BY_PUBLISHER}{DIRECT_CHILDREN}) '
@@ -281,6 +285,19 @@ def outcome_counts(db, actor, scope=CLOSED, filters=()):
              GROUP BY 1'''
     counts.update(db.execute(scope + sql, (actor, *filters)))
     return counts
+
+
+def child_escrow(db, actor, parent_attempt_id):
+    # Unlike cumulative spending, concurrent reward pools are bounded by issuance.
+    # Match only the current version: a reopen carries the same original funding.
+    sql = '''SELECT count(*) FILTER (WHERE t.state IN ('open','working')) postings,
+                    count(*) FILTER (WHERE t.state='submitted') reviews,
+                    coalesce(sum(f.amount_g),0) publisher_funding_g,
+                    coalesce(sum(c.reward_g-f.amount_g),0) prior_forfeit_g
+             FROM contracts c JOIN tasks t ON t.id=c.task_id AND t.version=c.version
+             JOIN transfers f ON f.kind='fund' AND f.reference=t.id AND f.source='wallet:' || ?1
+             WHERE t.publisher=?1 AND c.parent_attempt_id=?2 AND t.state IN ('open','working','submitted')'''
+    return dict(db.execute(sql, (actor, parent_attempt_id)).fetchone())
 
 
 def outcomes(db, actor, before, page, *, parent_attempt_id=None):
@@ -324,4 +341,5 @@ def outcomes(db, actor, before, page, *, parent_attempt_id=None):
                    JOIN transfers f ON f.kind='fund' AND f.reference=o.task_id AND f.source='wallet:' || ?1
                    LEFT JOIN transfers r ON r.kind='return' AND r.reference='reward:' || o.task_id'''
         result['total_spent_g'] = str(sum(row[0] for row in db.execute(scope + spent, params)))
+        result['unclosed'] = child_escrow(db, actor, parent_attempt_id)
     return result | {'total': sum(counts.values()), 'counts': counts}

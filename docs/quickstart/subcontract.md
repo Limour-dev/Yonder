@@ -59,6 +59,8 @@ printf '%s' '协调世界时' | python3 -m yonder submit "$WORK" --key lookup-su
 
 独立核对子单并支付，再在主单截止前提交自己的交付。
 
+验收前可用 `python3 -m yonder outcomes --parent-attempt-id "$PARENT"` 核账。此时应见 `total_spent_g: "0"`、`unclosed.publisher_funding_g: 200`、`unclosed.reviews: 1`。若 C 还没提交，改查 `python3 -m yonder postings --parent-attempt-id "$PARENT"`。即使父单已重开，也要用原父尝试 ID 查这笔出资。
+
 ```sh
 python3 -m yonder reviews --parent-attempt-id "$PARENT"
 CHILD='替换为待验收子单的 task_id'

@@ -118,7 +118,7 @@ def validate(action, data, key):
         fields['incoming'] = bool
     if action == 'history' and 'event_id' in data:
         fields['event_id'] = 32
-    if action in ('post', 'list', 'reviews', 'outcomes') and 'parent_attempt_id' in data:
+    if action in ('post', 'list', 'postings', 'reviews', 'outcomes') and 'parent_attempt_id' in data:
         fields['parent_attempt_id'] = 32
     if action == 'post':
         if 'target_member_id' in data:
@@ -440,7 +440,7 @@ def query(db, actor, action, data, now):
     if action == 'attempts':
         return attempts.history(db, actor, data['before'], now, page, closed=data.get('closed', False))
     if action == 'postings':
-        return attempts.postings(db, actor, data['before'], now, page)
+        return attempts.postings(db, actor, data['before'], now, page, parent_attempt_id=data.get('parent_attempt_id'))
     if action in ('reviews', 'deliveries'):
         return attempts.reviews(db, actor, data['before'], now, page, as_worker=action == 'deliveries',
                                 parent_attempt_id=data.get('parent_attempt_id'))

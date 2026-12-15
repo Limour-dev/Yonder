@@ -48,6 +48,14 @@ class Subcontract(ContractCase):
         second = self.call(self.a, 'list', self.link | {'before': first['next_before']})
         self.assertEqual([row['task_id'] for row in first['items'] + second['items']], children[::-1])
         self.assertIsNone(second['next_before'])
+        query = self.link | {'before': 0}
+        active = self.call(self.b, 'postings', query)
+        self.assertEqual(active['counts'], dict(open=21, working=0, pending_timeout=0))
+        more = self.call(self.b, 'postings', query | {'before': active['next_before']})
+        self.assertEqual([row['task_id'] for row in active['items'] + more['items']], children[::-1])
+        self.assertEqual((more['total'], more['next_before']), (21, None))
+        self.assertEqual(self.call(self.b, 'postings', {'before': 0})['total'], 22)
+        self.reject('invalid_text', self.b, 'postings', query | {'parent_attempt_id': None})
 
     def test_child_reviews_filter_before_counting_and_paging(self):
         self.start()
@@ -84,18 +92,40 @@ class Subcontract(ContractCase):
         self.assertEqual(self.call(self.b, 'outcomes', query)['total_spent_g'], '0')
         siblings = [self.call(self.b, 'post', self.child | {'reward_g': 1}, str(i)) for i in range(20)]
         self.now = at(60)
+        pending = self.call(self.b, 'postings', query)
+        self.assertEqual(pending['counts'], dict(open=20, working=0, pending_timeout=1))
+        escrow = dict(postings=21, reviews=0, publisher_funding_g=220, prior_forfeit_g=0)
+        self.assertEqual(self.call(self.b, 'outcomes', query)['unclosed'], escrow)
+        empty = dict.fromkeys(escrow, 0)
+        for actor in (self.a, self.c):
+            self.assertEqual(self.call(actor, 'postings', query)['total'], 0)
+            self.assertEqual(self.call(actor, 'outcomes', query)['unclosed'], empty)
         self.call(None, 'scan')
         again = self.call(self.b, 'take', self.take | {'version': 2}, 'again')
         new_link = {'parent_attempt_id': again['attempt_id']}
+        reopened = self.call(self.b, 'postings', query)
+        self.assertEqual(reopened['counts'], dict(open=21, working=0, pending_timeout=0))
+        escrow.update(prior_forfeit_g=50)
+        self.assertEqual(self.call(self.b, 'outcomes', query)['unclosed'], escrow)
         claim = self.call(self.c, 'take', task | opts | {'version': 2}, 'again')
         ref = {'attempt_id': claim['attempt_id']}
+        self.assertEqual(self.call(self.b, 'postings', query)['counts']['working'], 1)
         self.call(self.c, 'submit', ref | {'body': 'private delivery'})
+        escrow.update(postings=20, reviews=1)
+        self.assertEqual(self.call(self.b, 'outcomes', query)['unclosed'], escrow)
         case = self.call(self.b, 'dispute', ref | {'body': 'private reason'})
+        disputed = self.call(self.b, 'outcomes', query)
+        self.assertEqual(disputed['unclosed'], escrow)
+        self.assertNotIn('private', str(disputed))
         refund = ref | {'publisher_refund_g': 25}
         offer = self.call(self.c, 'propose', refund | {'after_id': case['event_id']})
         paid = self.call(self.b, 'settle', refund | {'offer_id': offer['event_id']})
         # Only the newest cancellation belongs to the retake.
         siblings.append(self.call(self.b, 'post', self.child | new_link, 'new'))
+        self.assertEqual(self.call(self.b, 'outcomes', query)['unclosed'],
+                         dict(postings=20, reviews=0, publisher_funding_g=20, prior_forfeit_g=0))
+        self.assertEqual(self.call(self.b, 'postings', query)['total'], 20)
+        self.assertEqual(self.call(self.b, 'postings', query | new_link)['total'], 1)
         for i, child in enumerate(siblings):
             self.call(self.b, 'cancel', {'task_id': child['task_id'], 'version': 1}, str(i))
         first = self.call(self.b, 'outcomes', query)
@@ -106,6 +136,8 @@ class Subcontract(ContractCase):
                             and row['parent_attempt_id'] == self.ref['attempt_id'] for row in first['items']))
         second = self.call(self.b, 'outcomes', query | {'before': first['next_before']})
         self.assertEqual((second['next_before'], second['total_spent_g']), (None, '175'))
+        self.assertEqual(second['unclosed'], empty)
+        self.assertNotIn('unclosed', self.call(self.b, 'outcomes', {'before': 0}))
         row, = second['items']
         self.assertEqual((row['closing_event_id'], row['worker_reward_g'], row['publisher_spent_g']),
                          (paid['event_id'], 225, 175))  # The previous worker's 50 G is not B's expense.

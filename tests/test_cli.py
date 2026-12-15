@@ -353,6 +353,9 @@ class TwoClients(ClientCase):
         self.assertEqual(record['items'][0]['deposit_returned_g'], receipt['refund_g'])
         self.assertNotIn(note.decode().strip(), str(record))
         self.assertEqual(self.cli('B', 'postings'), children)
+        self.assertEqual(self.cli('B', 'postings', *link), children)
+        self.assertEqual(self.cli('B', 'outcomes', *link)['unclosed'],
+                         dict(postings=1, reviews=0, publisher_funding_g=200, prior_forfeit_g=0))
         parent, = self.cli('A', 'postings')['items']
         self.assertEqual((parent['task_id'], parent['state'], parent['version']), (task, 'open', 2))
         self.assertFalse(parent['can_cancel'])
@@ -370,6 +373,8 @@ class TwoClients(ClientCase):
                          (claim, attempt, 50))
         self.assertNotIn('private delivery', str(delivery))
         self.assertEqual(self.cli('B', 'reviews', *link)['items'], [delivery])
+        self.assertEqual(self.cli('B', 'postings', *link)['total'], 0)
+        self.assertEqual(self.cli('B', 'outcomes', *link)['unclosed']['reviews'], 1)
         self.cli('B', 'accept', claim, '--key', 'pay')
         self.assertEqual(self.cli('B', 'reviews', *link)['total'], 0)
         row = self.cli('A', 'show', post['task_id'])
@@ -380,6 +385,7 @@ class TwoClients(ClientCase):
                          (attempt, 'accepted', 200))
         scoped = self.cli('B', 'outcomes', *link)
         self.assertEqual((scoped['items'], scoped['total_spent_g']), ([closed], '200'))
+        self.assertEqual(scoped['unclosed']['publisher_funding_g'], 0)
         self.assertTrue(record['items'][0]['has_children'])
         self.assertEqual(self.cli('A', 'outcomes')['total'], 0)
         self.assertNotIn('submission', row)
