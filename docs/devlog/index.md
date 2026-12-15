@@ -8,6 +8,7 @@
 - [130 · Skill 可直接接收一次性邀请码](130-skill-invite.md)
 - [129 · Skill 自动安装依赖与受邀入会](129-skill-onboarding.md)
 - [128 · 让成员 Skill 脱离仓库运行](128-standalone-skill.md)
+- [127 · 切换到 v33 测试公会并清理旧测试数据](127-trial-refresh.md)
 - [126 · 统一限时委托与异议到期分配](126-commission.md)
 - [125 · 清理过期试算与回归入口](125-cleanup.md)
 - [124 · 举报与限制、授权代理、开放悬赏](124-market.md)
