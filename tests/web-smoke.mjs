@@ -237,6 +237,55 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   assert.equal(cli(['outcomes'], '', 'A').total, 0);
 });
 
+test('Delivery drafts: keep each job separate, discard on retake or submission elsewhere', async t => {
+  const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  const terms = ['--duration-seconds', '600', '--allow-abandon'];
+  function startJob(key) {
+    const {task_id} = cli(['post', '查词', '--criteria', '核对', '--reward', '10', '--deposit', '5',
+      ...terms, '--key', key], '', 'A');
+    return cli(['take', task_id, '--version', '1', ...terms, '--key', key]);
+  }
+  const first = startJob('one');
+  const second = startJob('two');
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  await evaluate(`const send = window.fetch;
+    window.sentDraft = false;
+    window.fetch = (url, init) => {
+      if (/草稿|只给旧尝试/.test(init.body)) window.sentDraft = true;
+      return send(url, init);
+    }`);
+  async function work(job, draft) {
+    await click('#work');
+    await click(`[data-work="${job.task_id}"] button`);
+    await check(`q('taskId').textContent.includes('${job.attempt_id}') && !q('submit').hidden &&
+      q('submit').elements.body.value === '${draft}'`);
+  }
+  await work(first, '');
+  await evaluate(`q('submit').elements.body.value = '第一份草稿'`);
+  await work(second, '');
+  await evaluate(`q('submit').elements.body.value = '第二份草稿'`);
+  await work(first, '第一份草稿');
+  await evaluate(`q('submit').elements.body.value = ''`);
+  await work(second, '第二份草稿');
+  await work(first, '');
+  await evaluate(`q('submit').elements.body.value = '只给旧尝试'`);
+  await work(second, '第二份草稿');
+  cli(['abandon', first.attempt_id, '--key', 'stop'], '另端放弃');
+  const again = cli(['take', first.task_id, '--version', '2', ...terms, '--key', 'again']);
+  await work(again, '');
+  cli(['submit', second.attempt_id, '--key', 'done'], '另端正式交付');
+  await click('#deliveries');
+  await click('#items button');
+  await check(`q('submit').hidden && !q('submit').elements.body.value && q('body').textContent === '另端正式交付'`);
+  await check(`!window.sentDraft`);
+});
+
 test('Child reviews and spending: find an older submission, then reconcile across pages', async t => {
   const {open, upload, click, check, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
@@ -762,6 +811,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`!q('subcontract').hidden && q('parentJob').hidden`);
   await click('#children');
   await check(`q('childJobs').textContent.includes('暂无')`);
+  await evaluate(`q('submit').elements.body.value = '分包前的主单草稿'`);
   await click('#subcontract');
   await check(`!q('parentContext').hidden && q('parentRef').textContent.includes('${main.attempt_id}')`);
   await check(`q('parentRef').textContent.includes('${main.deadline_at}') && q('parentTitle').textContent === '术语表'`);
@@ -799,6 +849,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.equal(cli(['show', job.task_id]).deadline_at, main.deadline_at);
   await click('#parentJob');
   await check(`!q('submit').hidden && q('taskId').textContent.includes('${main.attempt_id}')`);
+  await check(`q('submit').elements.body.value === '分包前的主单草稿'`);
   const offerToC = cli(['opportunities'], '', 'C').items[0];
   assert.equal(offerToC.task_id, sub.task_id);
   assert.equal(offerToC.reason, 'target');
@@ -817,8 +868,11 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('items').textContent.includes('${main.attempt_id}') && q('items').textContent.includes('累计押金 25 G')`);
   await click('#items button:last-child');
   await check(`q('childJobs').childElementCount === 1 && q('childJobs').textContent.includes('查词')`);
+  await check(`!q('submit').elements.body.value`); // No draft after reopening the page.
+  await evaluate(`q('submit').elements.body.value = 'UTC 即'`);
   await click('#childJobs button');
   await check(`q('body').textContent === '协调世界时' && !q('accept').hidden`);
+  await check(`q('submit').hidden && !q('submit').elements.body.value`);
   await check(`q('taskId').textContent.includes('父尝试 ${main.attempt_id}') && q('amounts').textContent.includes('赏金 30 G')`);
   const pendingChild = cli(['deliveries'], '', 'C').items[0];
   assert.deepEqual([pendingChild.attempt_id, pendingChild.total_deposit_g], [lookup.attempt_id, 5]);
@@ -860,10 +914,11 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.equal(cli(['work']).items[0].child_reviews, 0);
   assert.equal(balance('C'), before[2] + 30);
   await click('#parentJob');
-  await check(`!q('submit').hidden && !q('submit').elements.body.value && !q('body').textContent`);
-  await evaluate(`q('submit').elements.body.value = 'UTC 即协调世界时'`);
+  await check(`!q('submit').hidden && q('submit').elements.body.value === 'UTC 即' && !q('body').textContent`);
+  await evaluate(`q('submit').elements.body.value += '协调世界时'`);
   await click('#submit button');
   await check(`q('subcontract').hidden && q('terms').textContent.includes('执行已停表')`);
+  await check(`q('submit').hidden && !q('submit').elements.body.value`);
   await click('#work');
   await check(`q('listSummary').hidden && q('items').textContent.includes('没有待交付')`);
   await click('#create');

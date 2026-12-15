@@ -1458,7 +1458,6 @@ function parentReference(row) {
 $('create').onclick = () => openEditor();
 $('subcontract').onclick = () => run(async () => {
   const {task_id, attempt_id} = task;
-  if ($('submit').elements.body.value && !confirm('发布子单后会离开父单并清除未提交的交付草稿。已另存草稿，继续分包？')) return;
   const [row, wallet] = await Promise.all([api('show', {task_id}), api('wallet')]);
   if (!row.can_subcontract || row.attempt_id !== attempt_id) throw Error('父尝试已变化或不能再分包，请刷新详情。');
   openEditor({...row, available: wallet.available_g});
@@ -1630,14 +1629,31 @@ function renderContact({task_id, attempt_id, publisher, worker, worker_name}) {
   if (!profile.hidden) profile.onclick = () => run(() => showProfile(worker, worker_name, origin));
 }
 
+// The active form owns its text. Only park drafts for other tasks, in this page's memory.
+const deliveryDrafts = new Map();
+function renderSubmission(row, supported, previous) {
+  const form = $('submit');
+  form.hidden = !(supported && row.state === 'working' && member === row.worker && !row.pending_timeout);
+  if (!form.hidden && previous?.attempt_id === row.attempt_id) return;
+
+  const body = form.elements.body.value;
+  if (body && previous?.worker === member && previous.task_id !== row.task_id) {
+    deliveryDrafts.set(previous.task_id, {attempt_id: previous.attempt_id, body});
+  }
+  form.reset();
+  const draft = deliveryDrafts.get(row.task_id);
+  deliveryDrafts.delete(row.task_id);
+  if (!form.hidden && draft?.attempt_id === row.attempt_id) form.elements.body.value = draft.body;
+}
+
 async function show(task_id, expectedAttempt) {
   const row = await api('show', {task_id});
   if (expectedAttempt && row.attempt_id !== expectedAttempt) throw Error('尝试已变化，未切换到新一轮。请从大厅核对当前委托。');
   if (task?.attempt_id !== row.attempt_id || row.state !== 'working') {
-    $('submit').reset();
     $('abandon').reset();
     $('withdrawal').open = false;
   }
+  const previous = task;
   task = row;
   view('detail');
   $('state').textContent = row.pending_timeout ? workStates.pending_timeout : states[row.state];
@@ -1691,7 +1707,7 @@ async function show(task_id, expectedAttempt) {
   $('agreeTerms').required = timed;
   $('decline').hidden = !(supported && row.can_decline_priority);
   $('cancel').hidden = !(supported && row.can_cancel);
-  $('submit').hidden = !(supported && row.state === 'working' && member === row.worker && !row.pending_timeout);
+  renderSubmission(row, supported, previous);
   $('withdrawal').hidden = !(timed && row.can_abandon);
   $('failureHistory').hidden = !row.terms.abandon;
   $('failures').onclick = () => run(() => failureNotes(task_id));
