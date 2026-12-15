@@ -101,6 +101,7 @@ class Arbitration(ContractCase):
         self.assertEqual(len(self.show()['arbitration']['ballots']), 2)
         self.assertEqual(self.call(self.a, 'wallet')['available_g'], 625)
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1375)
+        self.assertEqual(self.call(self.b, 'credit')['credit']['samples'], 0)
         for actor, action in ((self.a, 'outcomes'), (self.b, 'attempts')):
             page = self.call(actor, action, dict(before=0))
             self.assertEqual(page['counts']['arbitrated'], 1)

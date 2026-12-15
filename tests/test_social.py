@@ -41,6 +41,31 @@ class Social(GuildTest):
         self.reject('not_found', self.c, 'profile', ref)
         self.assertFalse(self.call(self.c, 'people', {'before': 0})['items'])
 
+    def test_credit_only_by_separate_consent_and_no_client_supplied_grade(self):
+        ref = {'member_id': self.bid}
+        bio = {'body': 'A'}
+        share = bio | {'share_credit': True}
+        self.reject('invalid_fields', self.c, 'credit', ref)
+        self.reject('invalid_fields', self.c, 'profile', ref | {'share_credit': True})
+        self.reject('invalid_fields', self.b, 'publish-profile', share | {'credit': {'level': 'A'}})
+        for value in (False, 1, 'true', None):
+            self.reject('invalid_fields', self.b, 'publish-profile', bio | {'share_credit': value})
+        receipt = self.call(self.b, 'publish-profile', share)
+        self.assertIs(receipt['share_credit'], True)
+        self.reject('idempotency_conflict', self.b, 'publish-profile', bio)
+        hit, = self.call(self.a, 'people', {'before': 0})['items']
+        self.assertIs(hit['share_credit'], True)
+        self.assertNotIn('credit', hit)
+        profile = self.call(self.c, 'profile', ref)
+        self.assertEqual(profile['credit'], dict(version=1, level='unrated'))
+        self.assertNotIn('closed_counts', profile)
+        self.call(self.b, 'publish-profile', bio | {'share_record': True}, 'replace')
+        self.assertEqual(self.call(self.b, 'publish-profile', share), receipt)
+        self.assertNotIn('credit', self.call(self.c, 'profile', ref))
+        self.call(self.b, 'publish-profile', share, 'again')
+        self.call(self.b, 'hide-profile')
+        self.reject('not_found', self.c, 'profile', ref)
+
     def test_public_previews_history_and_opt_in_discovery(self):
         self.assertFalse(self.call(self.b, 'people', {'before': 0})['items'])
         self.call(self.a, 'publish-profile', {'body': '我做 Python 工具'})

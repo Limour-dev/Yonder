@@ -1,5 +1,6 @@
 from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import POST, key_hash
+from yonder.attempts import credit
 from yonder.service import PAGE_SIZE
 
 
@@ -17,9 +18,21 @@ class Attempts(ContractCase):
     def check_record(self, accepted=0, settled=0, abandoned=0, timed_out=0):
         profile = self.call(self.a, 'profile', self.worker)
         self.assertEqual(set(profile), {'node_id', 'guild_id', 'currency', 'policy', 'member_id', 'name',
-                                        'seq', 'bio', 'share_record', 'closed_counts'})
+                                        'seq', 'bio', 'share_record', 'share_credit', 'closed_counts'})
         self.assertEqual(profile['closed_counts'], dict(accepted=accepted, settled=settled,
                                                        abandoned=abandoned, timed_out=timed_out))
+
+    def test_credit_boundaries_and_weighting(self):
+        for accepted, abandoned, timed_out, score, level in (
+            (0, 0, 0, None, 'unrated'), (0, 0, 2, 0, 'unrated'), (2, 0, 0, 100, 'unrated'),
+            (0, 3, 0, 0, 'D'), (1, 2, 0, 33, 'D'), (2, 0, 1, 50, 'C'), (2, 1, 0, 66, 'C'),
+            (3, 1, 0, 75, 'B'), (9, 0, 0, 100, 'B'), (9, 0, 1, 81, 'B'), (9, 1, 0, 90, 'A'),
+        ):
+            counts = dict(accepted=accepted, abandoned=abandoned, timed_out=timed_out,
+                          claimed=10, settled=10, arbitrated=10, submitted=10, disputed=10)
+            with self.subTest(counts=counts):
+                self.assertEqual(credit(counts), dict(version=1, level=level, score=score,
+                                                     samples=accepted + abandoned + timed_out))
 
     def test_reopening_keeps_each_round_and_its_own_payment(self):
         self.start_contract(OPTIONS)
@@ -34,6 +47,7 @@ class Attempts(ContractCase):
         pending = self.records(self.b)
         self.assertEqual(pending['counts']['pending_timeout'], 1)
         self.check_record()
+        self.assertEqual(pending['credit'], dict(version=1, level='unrated', samples=0, score=None))
         self.assertIsNone(pending['items'][0]['closed_at'])
         self.assertEqual(pending['items'][0]['forfeit_g'], 0)
         self.assertEqual(self.closed(self.b)['total'], 0)
@@ -54,6 +68,9 @@ class Attempts(ContractCase):
         self.assertEqual(self.call(self.a, 'accept', ref), paid)
         self.check_record(accepted=1, abandoned=1, timed_out=1)
         result = self.records(self.b)
+        self.assertEqual(result['credit'], dict(version=1, level='D', samples=3, score=25))
+        self.assertEqual(self.call(self.b, 'credit')['credit'], result['credit'])
+        self.assertEqual(self.call(self.a, 'credit')['credit']['samples'], 0)
         self.assertNotIn('private', str(result))
         self.assertEqual(result['total'], 3)
         self.assertEqual({k: v for k, v in result['counts'].items() if v},
@@ -106,6 +123,7 @@ class Attempts(ContractCase):
             self.assertEqual(record, item | {k: result[k] for k in ('node_id', 'guild_id', 'currency', 'policy')})
         history = self.closed(self.b)
         self.assertEqual(history['counts'], dict(accepted=1, settled=0, claimed=0, arbitrated=0, abandoned=1, timed_out=1))
+        self.assertEqual(history['credit'], result['credit'])
         self.assertEqual(history['total'], 3)
         for actual, expected in zip(history['items'], items, strict=True):
             self.assertGreater(actual['seq'], expected['seq'])
@@ -187,6 +205,7 @@ class Attempts(ContractCase):
         receipt = self.call(self.a, 'settle', args)
         self.assertEqual(self.call(self.a, 'settle', args), receipt)
         self.check_record(settled=1)
+        self.assertEqual(self.call(self.b, 'credit')['credit']['samples'], 0)
         for actor in (self.a, self.b):
             self.assertIs(self.call(actor, 'me')['has_accepted_task'], False)
         closed = self.records(self.b)
@@ -288,6 +307,9 @@ class Attempts(ContractCase):
         self.assert_ledger(3000)
 
     def test_closed_pages_follow_payment_order_not_take_order(self):
+        worker = {'member_id': self.call(self.b, 'me')['member_id']}
+        self.call(self.b, 'publish-profile', {'body': 'editor', 'share_credit': True})
+        self.assertEqual(self.call(self.a, 'profile', worker)['credit']['level'], 'unrated')
         attempts = []
         for n in range(PAGE_SIZE + 2):
             task = self.call(self.a, 'post', POST | {'reward_g': 1, 'deposit_g': 1}, str(n))
@@ -301,6 +323,8 @@ class Attempts(ContractCase):
             self.call(self.a, 'accept', ref, ref['attempt_id'])
         page = self.closed(self.b)
         self.assertEqual(page['total'], PAGE_SIZE + 1)
+        self.assertEqual(page['credit'], dict(version=1, level='A', samples=PAGE_SIZE + 1, score=100))
+        self.assertEqual(self.call(self.a, 'profile', worker)['credit'], dict(version=1, level='A'))
         self.assertEqual([row['attempt_id'] for row in page['items']],
                          [ref['attempt_id'] for ref in order[:0:-1]])
         payments = dict(before=0, payments=True)
@@ -317,6 +341,7 @@ class Attempts(ContractCase):
         self.assertEqual({r['kind'] for r in rows}, {'pay'})
         older = self.closed(self.b, page['next_before'])
         self.assertEqual(older['counts']['accepted'], PAGE_SIZE + 2)
+        self.assertEqual(older['credit']['samples'], PAGE_SIZE + 2)
         self.assertEqual([row['attempt_id'] for row in older['items']], [order[0]['attempt_id']])
         self.assertIsNone(older['next_before'])
         self.assertEqual(self.closed(self.b)['items'][0]['attempt_id'], attempts[1]['attempt_id'])

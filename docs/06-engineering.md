@@ -35,6 +35,7 @@
 - [委托提醒](quickstart/opportunities.md)与大厅计数共用当前合同和接单资格判定，取时与大厅一致。订阅只关联本人，退订用创建事件 ID；忽略按成员、委托、版本记录，写入前重新检查是否命中。不扫描私密正文，不提前为每位成员生成通知。`lobby.work` 从本人仍执行中的尝试取总数与最早有效截止，过期待结算仍计入，读取不触发罚押。
 - [会话](quickstart/chat.md)按公会公屏、固定双方私聊、固定名单群聊隔离。`participants` 保存个人会话序号与已读位置；消息序号只在各自会话内递增，消息 ID 为发送事件 ID。个人确认必须匹配该会话从最早未读开始的连续来信 ID。档案检索只读主动发布的自述和当前昵称。消息及自述以明文进入节点和备份，聊天不支持正文端到端加密。
 - `publish-profile` 仅在显式传 `share_record: true` 时授权公会成员查看接单结案统计；替换时省略即关闭，`hide-profile` 删除整个档案。`people` 只附授权标记，避免对搜索结果逐个查履历。`profile` 在同一读事务检查授权并从 `attempts` 的全历史计数中只选 `accepted`、`settled`、`abandoned`、`timed_out` 返回 `closed_counts`。不维护独立计数器。
+- [接单信用](quickstart/cli.md#接单信用等级)由服务端按全历史分类计算。`credit` 不接收成员 ID，返回本人 `counts` 与 `credit`；`attempts` 复用已有计数。`publish-profile` 另用 `share_credit: true` 授权展示等级，替换时省略即关闭。`profile` 两项授权共用一次查询，信用只返回版本和等级，不增加大厅查询。
 - [图书馆](quickstart/library.md)的 `publish-article` 必须传 `share_with_guild: true`。`search` 与 `article` 只查 `articles`，前者按 `seq` 倒序分页返回短摘录，后者按发布事件 ID 取全文。可选 `cite_id` 写入时须仍在架，外键指向持久的发布收据。`withdraw-article` 按作者和文献 ID 删除在架记录，不级联删除引用；收据不含标题和正文。
 - [问答](quickstart/library.md#公会问答)的 `ask`、`answer` 单独确认公开，`questions` 只搜 `questions` 和 `answers`，有关键词时每题最多附一段摘录。`question` 的关键词只筛选回答，先匹配再分页，不改变 `chosen_id`。回答与文献共用在架引用检查；采纳以问题和回答的组合外键限定同一题。`lobby.questions` 只统计题数，不带问答正文。
 - `read-answer` 按 `answers.answer_id` 唯一索引定位一条回答，从该行取 `question_id` 读取原问题。同一读事务返回问题、当前 `chosen_id` 和单条 `answer`（含 `cite_status`），不查通用事件收据，不附带其他回答。
@@ -94,7 +95,7 @@
 - `history` 可用 `counterparty_id` 代替 `payments: true` [只查与某位同伴的赏金收付](quickstart/cli.md#按同伴核对双方赏金)。两种赏金查询都按转账另一端的账户归属返回 `items[].counterparty_id`。先限定本人账户参与的 `pay`，按需匹配对方，再排序分页。无需查询成员档案或私聊；对方 ID 不存在和双方没有付款都返回空页。
 - `history` 每笔按本人账户分类计算 `available_delta_g`（钱包）和 `escrow_delta_g`（其余本人账户，与 `wallet` 口径一致）。转入为正，转出为负；两端都属于本人时两端都算。无归属的发行和租金账户均不算本人账户。不改变原 `amount_g`、转账种类或顺序，不从整页金额推断某次结案所得。
 - 仅按事件查询且 `before=0`、`next_before=null`、`items` 非空时返回 `event_totals`。将已按归属筛选的明细分别求和，`net_delta_g` 为可用与托管变动之和。独立于 `event_task`，昵称等非委托事件也可核对。无需额外查询，不合并多页或多个事件。
-- M1 仍无期限。M2 限时单在 `post` 和 `take` 都传 `duration_seconds`（1..2147483647）；每任务每版本仅一次尝试，`submit`、`accept` 指定尝试。绝对 UTC 截止随尝试保存，只有 `working` 计算执行时限。没有信用或经验发放。
+- M1 仍无期限。M2 限时单在 `post` 和 `take` 都传 `duration_seconds`（1..2147483647）；每任务每版本仅一次尝试，`submit`、`accept` 指定尝试。绝对 UTC 截止随尝试保存，只有 `working` 计算执行时限。接单信用只读结案记录，不发放经验。
 - `attempts` 传 `before`（首屏 0），只读本人作为接单者的[履约记录](quickstart/cli.md#核对本人履约记录)。以本人钱包首次锁押的流水序号倒序分页，按尝试 ID 关联原合同版本、有效截止、提交、异议和结案事件。实收赏金同时核对任务 ID 与结案事件，避免把后来付款计入先前尝试。全历史计数按本人 `take` 收据的 `object_id` 分类，每次成功接单只有一张，延期和重放不增加计数。后续页按 `by_source` 索引从 `seq < before` 倒序查锁押流水。计数和明细共用状态判断、查询时刻与读事务。
 - `attempts` 可加 `closed: true`。只统计手动验收、无异议领款、和解、仲裁结案、主动放弃、已超时六类尝试。按本人 `take` 收据关联本轮押金转出，优先取退押流水序号，没有退押时取罚押流水序号，按该序号倒序分页。两种模式的 `next_before` 不混用。按 `closing_event_id` 查本人流水仍走 `history`。
 - `attempt` 传完整 `attempt_id`，用本人钱包的首次 `lock` 流水和接单者 ID 限定查询，返回与 `attempts` 单条明细相同的字段，不统计或分页。不是本人接单与尝试不存在均返回 `not_found`。子单发布者可用 `parent_attempt_id` 查自己承接的原父单，不能凭公开关联查他人履约明细。

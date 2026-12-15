@@ -939,6 +939,12 @@ function targetButton(memberId) {
   };
   return button;
 }
+function creditSummary({version, level, score, samples}) {
+  const grade = level === 'unrated' ? '暂未评级' : `${level} 级`;
+  const label = `接单信用 v${version} · ${grade}`;
+  if (samples === undefined) return label;
+  return `${label} · 计入 ${samples} 轮` + (score === null ? '' : ` · ${score} 分`);
+}
 function recordSummary(counts) {
   return ['accepted', 'settled', 'abandoned', 'timed_out']
     .map(state => `${workStates[state]} ${counts[state]}`).join(' · ');
@@ -950,14 +956,15 @@ function returnTaskButton({task_id, attempt_id}) {
   return back;
 }
 
-function profileCard({member_id, name, bio, share_record, closed_counts}, origin) {
+function profileCard({member_id, name, bio, share_record, closed_counts, share_credit, credit}, origin) {
   const card = text('article', '', 'panel entry');
   card.append(text('strong', name), text('small', member_id));
+  if (credit) card.append(text('b', creditSummary(credit)), text('small', '公会履约记录试算，仅供参考。'));
   if (closed_counts) {
     card.append(text('b', '接单结案统计 · 公会记录'), text('div', recordSummary(closed_counts)),
-      text('small', '每轮只计一次。和解不代表过错，次数不是信用分。'));
-  } else if (share_record) {
-    const open = text('button', '查看接单结案统计', 'quiet');
+      text('small', '每轮只计一次。和解不代表过错。'));
+  } else if (!credit && (share_record || share_credit)) {
+    const open = text('button', share_credit ? '查看接单信用与授权记录' : '查看接单结案统计', 'quiet');
     open.onclick = () => run(() => showProfile(member_id, name));
     card.append(open);
   }
@@ -1005,7 +1012,9 @@ $('findPeople').onsubmit = event => {
 $('editBio').onclick = () => run(async () => {
   hold('bioForm');
   const profile = await api('profile', {member_id: member});
-  const counts = profile?.closed_counts ?? (await api('attempts', {before: 0})).counts;
+  const {counts, credit} = await api('credit');
+  $('creditPreview').textContent = `当前${profile?.share_credit ? '已' : '未'}公开等级：${creditSummary(credit)}`;
+  $('shareCredit').checked = false;
   $('recordPreview').textContent = `当前${profile?.share_record ? '已' : '未'}公开结案统计：${recordSummary(counts)}`;
   $('shareRecord').checked = false;
   $('bio').value = profile?.bio ?? '';
@@ -1016,11 +1025,13 @@ $('bioForm').onsubmit = event => {
   event.preventDefault();
   const data = {body: $('bio').value};
   if ($('shareRecord').checked) data.share_record = true;
+  if ($('shareCredit').checked) data.share_credit = true;
   run(() => write('publish-profile', data, async receipt => {
     $('shareRecord').checked = false;
+    $('shareCredit').checked = false;
     $('bioForm').hidden = true;
     await findPeople();
-    return `档案发布收据 ${receipt.event_id} · 本次${receipt.share_record ? '已' : '未'}授权公开接单结案统计。`;
+    return `档案发布收据 ${receipt.event_id} · 结案统计${receipt.share_record ? '已' : '未'}公开 · 信用等级${receipt.share_credit ? '已' : '未'}公开。`;
   }));
 };
 $('hideBio').onclick = () => run(() => write('hide-profile', {}, async () => {
@@ -1676,6 +1687,8 @@ async function list(action, before = 0, filters = {}) {
 }
 
 function renderListSummary(action, page, incomingOnly) {
+  $('creditPanel').hidden = !page.credit;
+  $('creditSummary').textContent = page.credit ? creditSummary(page.credit) : '';
   const summary = $('listSummary');
   const totals = page.task_totals ?? page.event_totals;
   summary.hidden = !totals && !(page.total && page.counts);

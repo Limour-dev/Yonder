@@ -337,6 +337,7 @@ class ReviewWindow(ContractCase):
             self.assertEqual((item['state'], item['closing_event_id']), ('claimed', receipt['event_id']))
         worker = self.call(self.c, 'me')['member_id']
         profile = self.call(self.a, 'profile', {'member_id': worker})
+        self.assertEqual(self.call(self.c, 'credit')['credit']['samples'], 0)
         self.assertNotIn('claimed', profile['closed_counts'])
         self.assertEqual(sum(profile['closed_counts'].values()), 0)
         self.assert_ledger(3000)

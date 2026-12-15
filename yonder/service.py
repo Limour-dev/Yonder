@@ -24,6 +24,7 @@ FIELDS = {
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
     'rotate': {'credential_id': 32, 'new_key_hash': 64},
     'me': {}, 'lobby': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
+    'credit': {},
     'attempt': {'attempt_id': 32},
     'attempts': {'before': int}, 'postings': {'before': int}, 'reviews': {'before': int},
     'deliveries': {'before': int}, 'disputes': {'before': int}, 'outcomes': {'before': int},
@@ -101,8 +102,10 @@ def validate(action, data, key):
         fields['room_id'] = 32
     elif action == 'messages' and 'member_id' in data:
         fields['member_id'] = 32
-    if action == 'publish-profile' and 'share_record' in data:
-        fields['share_record'] = bool
+    if action == 'publish-profile':
+        for flag in ('share_record', 'share_credit'):
+            if flag in data:
+                fields[flag] = bool
     if action in ('people', 'search', 'questions', 'question') and 'keyword' in data:
         fields['keyword'] = 64
     if action in ('search', 'questions') and 'mine' in data:
@@ -599,6 +602,9 @@ def query(db, actor, action, data, now):
         if record is None:
             raise Problem(*MISSING)
         return record
+    if action == 'credit':
+        counts = attempts.closed_counts(db, actor, now)
+        return {'credit': attempts.credit(counts), 'counts': counts}
     if action == 'attempts':
         return attempts.history(db, actor, data['before'], now, page, closed=data.get('closed', False))
     if action == 'postings':

@@ -8,7 +8,7 @@
 
 ## 启动本地服务
 
-需要 Python 3.11+、SQLite 3.37+。CLI 和服务端都需要在虚拟环境安装签名依赖，也可用 [Docker Compose](quickstart/docker.md) 启动服务端。开发库 v27 只接受当前结构，客户端和服务端须使用同一版本。
+需要 Python 3.11+、SQLite 3.37+。CLI 和服务端都需要在虚拟环境安装签名依赖，也可用 [Docker Compose](quickstart/docker.md) 启动服务端。开发库 v28 只接受当前结构，客户端和服务端须使用同一版本。
 
 在仓库根目录打开终端，使用仓库外的全新私有目录。以下为 POSIX 示例，每条命令成功后再继续：
 
@@ -70,7 +70,8 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | --- | --- |
 | 聊天、找同伴、组队或从私聊发单 | [公屏、档案与消息](quickstart/chat.md) |
 | 查看接单者档案、查双方私聊或追问，再回到本轮验收 | [从委托详情私聊对方](quickstart/chat.md#从委托详情私聊对方) |
-| 预览、分享或停止公开接单结案次数 | [档案中的接单统计](quickstart/chat.md#在档案中分享接单结案统计) |
+| 查看本人的接单信用等级和计算依据 | [履约记录 → 接单信用](quickstart/cli.md#接单信用等级) |
+| 预览、分享或停止公开信用等级和接单结案次数 | [档案中的接单统计](quickstart/chat.md#在档案中分享接单结案统计) |
 | 离线后找委托、订阅或忽略提醒 | [三人跨入口协作](quickstart/opportunities.md) |
 | 跳过到期待结算的工作，查截止时间与本轮待验收子单 | [我的待交付](quickstart/opportunities.md#离线后继续交付) |
 | 组织独立成员试做，准备首批常驻居民 | [隔离试做与制度试算](quickstart/residents.md) |

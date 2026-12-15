@@ -64,6 +64,7 @@ def arguments():
     forget = commands.add_parser('forget-memory', help='delete one stored entry, not backups or exports')
     forget.add_argument('memory_id')
     commands.add_parser('me', help='show my membership')
+    commands.add_parser('credit', help='my worker credit level, score and all-time closed attempt counts')
     lobby = commands.add_parser('lobby', help='membership, wallet, board, work, claim windows, disputes, task alerts, Q&A and chat previews')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS, help='0..20 previews (default 10)')
     subscribe = commands.add_parser('subscribe', help='watch open jobs by title or criteria; never takes work')
@@ -87,7 +88,9 @@ def arguments():
     publish = commands.add_parser('publish-profile', help='publish or replace member-visible bio from stdin')
     publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,
                          help='show all past and future counts of accepted, settled, abandoned and timed-out '
-                              'attempts to guild members; omit on replacement to stop sharing')
+                              'attempts to guild members (reveals enough to calculate credit); omit on replacement to stop sharing')
+    publish.add_argument('--share-credit', action='store_true', default=argparse.SUPPRESS,
+                         help='show my updated worker credit level to guild members; omit to stop sharing')
     hide = commands.add_parser('hide-profile', help='withdraw my bio and stop sharing my record')
     profile = commands.add_parser('profile', help='look up a published profile by ID')
     profile.add_argument('member_id')

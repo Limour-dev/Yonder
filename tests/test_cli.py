@@ -364,7 +364,7 @@ class TwoClients(ClientCase):
     def test_subcontract_after_snapshot_and_parent_abandonment(self):
         ids = self.join_members('B', 'C')
         for member in ('B', 'C'):
-            self.cli(member, 'publish-profile', '--share-record', '--key', 'bio', body=b'editor')
+            self.cli(member, 'publish-profile', '--share-record', '--share-credit', '--key', 'bio', body=b'editor')
         options = ['--duration-seconds', '600', '--allow-subcontract', '--allow-abandon']
         task = self.cli('A', 'post', 'parent', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--key', 'parent')['task_id']
@@ -444,6 +444,9 @@ class TwoClients(ClientCase):
             self.assertEqual((closing['closing_event_id'], closing[amount]), (latest['closing_event_id'], expected))
         self.assertEqual(latest['deposit_returned_g'], child['total_deposit_g'])
         self.cli('B', 'accept', claim, '--key', 'pay')
+        self.assertEqual(self.cli('C', 'credit')['credit'], dict(version=1, level='unrated', samples=1, score=100))
+        self.assertEqual(self.cli('B', 'credit')['credit'], dict(version=1, level='unrated', samples=1, score=0))
+        self.assertEqual(self.cli('A', 'profile', ids['C'])['credit'], dict(version=1, level='unrated'))
         self.assertEqual(self.cli('C', 'profile', ids['B'])['closed_counts'],
                          dict(accepted=0, settled=0, abandoned=1, timed_out=0))
         self.assertEqual(self.cli('A', 'profile', ids['C'])['closed_counts'],

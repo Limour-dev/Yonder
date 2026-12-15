@@ -150,7 +150,9 @@
           <p>仅在发布后对公会成员可见、可搜索。这是自述，不是公会认证。</p>
           <div id="recordPreview" class="terms"></div>
           <label><input type="checkbox" id="shareRecord"> 向本公会现在和未来的成员公开我的接单结案统计</label>
-          <small>包括过去和以后结案的所有轮次，随结案更新。不显示明细。每次发布都需重新勾选，不勾选则停止公开统计。</small>
+          <div id="creditPreview" class="terms"></div>
+          <label><input type="checkbox" id="shareCredit"> 向本公会现在和未来的成员公开我的接单信用等级（不含分数和样本数）</label>
+          <small>两项独立选择，按过去和今后的结案更新。每次发布都需重新勾选，未选的项目停止公开。公开统计后他人可算出分数和等级；只分享等级也可能透露履约情况。</small>
           <button>发布或替换</button> <button type="button" class="quiet" id="hideBio">撤下档案</button>
         </form>
         <form id="findPeople" class="row" autocomplete="off">
@@ -305,6 +307,11 @@
         <button id="closedFilter" class="quiet" hidden>只看结案</button>
         <button id="writeLesson" class="quiet" hidden>去图书馆整理经验</button>
         <p id="listSummary" hidden></p>
+        <details id="creditPanel" class="terms" hidden>
+          <summary id="creditSummary"></summary>
+          <p>接单信用试行规则：手动验收次数 × 100 ÷（手动验收 + 主动放弃 + 2 × 已超时），向下取整。三类结案每轮算一个样本，其他结果不计。</p>
+          <p>不足 3 轮暂不评级。满 10 轮且 ≥90 分为 A；其余 ≥75 分为 B，≥50 分为 C，低于 50 分为 D。仅供参考，不影响接单或资金。可在「我的档案」单独授权公开等级。</p>
+        </details>
         <div class="stack" id="items"></div>
         <button class="quiet" id="more" hidden>加载更多</button>
       </section>

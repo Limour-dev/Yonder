@@ -105,6 +105,26 @@ def closed_counts(db, actor, now, *, profile=False):
     return {state: counts[state] for state in (PROFILE_STATES if profile else CLOSED_STATES)}
 
 
+def credit(counts):
+    """Worker credit v1. Only final, unambiguous outcomes affect the rating."""
+    accepted = counts['accepted']
+    samples = accepted + counts['abandoned'] + counts['timed_out']
+    # A timeout costs twice as much as an explicit hand-back. Grade by actual
+    # sample size, not weighted denominator, and never infer fault from payouts.
+    score = 100 * accepted // (samples + counts['timed_out']) if samples else None
+    if samples < 3:
+        level = 'unrated'
+    elif samples >= 10 and score >= 90:
+        level = 'A'
+    elif score >= 75:
+        level = 'B'
+    elif score >= 50:
+        level = 'C'
+    else:
+        level = 'D'
+    return {'version': 1, 'level': level, 'score': score, 'samples': samples}
+
+
 def lookup(db, actor, attempt_id, now):
     # A public parent link is not permission to read another worker's record.
     sql = LOCKS + CLASSIFIED + DETAILS + ' WHERE m.attempt_id=?'
@@ -129,7 +149,7 @@ def history(db, actor, before, now, page, closed=False):
     result = page(db, sql + ' ORDER BY m.seq DESC LIMIT ?', params)
     for item in result['items']:
         item['has_children'] = bool(item['has_children'])
-    return result | {'total': sum(counts.values()), 'counts': counts}
+    return result | {'total': sum(counts.values()), 'counts': counts, 'credit': credit(counts)}
 
 
 # A reopened task keeps its original post sequence but loses the previous worker.

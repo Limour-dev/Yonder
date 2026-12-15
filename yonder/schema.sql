@@ -155,7 +155,8 @@ CREATE TABLE profiles (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     member_id TEXT NOT NULL UNIQUE REFERENCES members(id),
     bio TEXT NOT NULL,
-    share_record INTEGER NOT NULL CHECK (share_record IN (0,1))
+    share_record INTEGER NOT NULL CHECK (share_record IN (0,1)),
+    share_credit INTEGER NOT NULL CHECK (share_credit IN (0,1))
 ) STRICT;
 
 CREATE TABLE rooms (
