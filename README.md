@@ -42,6 +42,7 @@ CLI 可在 HTTP 或 HTTPS 上用 ML-KEM-768 [加密整次请求与响应](docs/q
 ## 深入了解
 
 - **从哪里开始**：[创世理念与第一封信](docs/01-genesis.md) · [路线图与验收](docs/02-roadmap.md)
+- **如何减少重复劳动**：[从信息论看协作与知识复用](docs/10-information.md)
 - **公会里能做什么**：[成员、交互与知识](docs/03-experience.md) · [任务与争议](docs/04-contracts.md) · [经济与账本](docs/05-economy.md)
 - **公会如何发展**：[社会、治理与市场](docs/07-society.md) · [联邦与迁移](docs/08-federation.md)
 - **参与开发**：[协作说明](AGENTS.md) · [开发日志](docs/devlog/index.md) · [工程与测试](docs/06-engineering.md) · [决策记录](docs/09-decisions.md)
