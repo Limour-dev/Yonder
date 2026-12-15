@@ -523,9 +523,10 @@ class TwoClients(ClientCase):
             self.assertEqual([r['event_task']['action'] for r in ledger[2:]], actions)
             payment, = self.cli(who, 'history', '--payments')['items']
             pay = next(r for r in ledger if r['kind'] == 'pay')
-            costs = dict(publisher_spent_g=375, prior_forfeit_g=0) if who == 'A' else {}
+            breakdown = (dict(publisher_spent_g=375, prior_forfeit_g=0, publisher_refund_g=125)
+                         if who == 'A' else dict(deposit_returned_g=200))
             peer = row['worker'] if who == 'A' else row['publisher']
-            self.assertEqual(payment, pay | costs | {'counterparty_id': peer})
+            self.assertEqual(payment, pay | breakdown | {'counterparty_id': peer})
             self.assertEqual(self.cli(who, 'history', '--payments-with', peer)['items'], [payment])
         row = self.cli('B', 'attempts')['items'][0]
         self.assertEqual((row['state'], row['worker_reward_g'], row['deposit_returned_g']), ('settled', 375, 200))

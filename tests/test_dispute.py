@@ -99,10 +99,14 @@ class Dispute(ContractCase):
         payments = dict(before=0, payments=True)
         sent, = self.call(self.a, 'history', payments)['items']
         self.assertEqual((sent['amount_g'], sent['publisher_spent_g'], sent['prior_forfeit_g']), (100, 0, 100))
+        self.assertEqual(sent['publisher_refund_g'], 500)
+        self.assertNotIn('deposit_returned_g', sent)
         self.assertEqual(self.call(self.b, 'history', payments)['items'], [])  # forfeited, not paid
         received, = self.call(self.c, 'history', payments)['items']
         self.assertEqual(received['event_task'], sent['event_task'])
         self.assertEqual((received['event_id'], received['available_delta_g']), (sent['event_id'], 100))
+        self.assertEqual(received['deposit_returned_g'], 200)
+        self.assertNotIn('publisher_refund_g', received)
         self.assertNotIn('publisher_spent_g', received)
         self.assertNotIn('prior_forfeit_g', received)
         # C confirmed the deal; B funded the entire payout via forfeiture. The pay is still A → C.
@@ -319,6 +323,9 @@ class ReviewWindow(ContractCase):
             self.assertEqual(payment['event_task'], context)
             if actor == self.a:
                 self.assertEqual((payment['publisher_spent_g'], payment['prior_forfeit_g']), (500, 100))
+                self.assertEqual(payment['publisher_refund_g'], 0)
+            else:
+                self.assertEqual(payment['deposit_returned_g'], 200)
         self.assertNotIn('event_task', self.call(self.b, 'history', query))
         for actor, amount in ((self.a, 500), (self.b, 900), (self.c, 1600)):
             wallet = self.call(actor, 'wallet')

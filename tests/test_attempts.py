@@ -254,6 +254,13 @@ class Attempts(ContractCase):
             self.assertEqual({row['counterparty_id'] for row in rows}, {peer})
             self.assertEqual([row['available_delta_g'] + row['escrow_delta_g'] for row in rows],
                              [direction] + [-direction] * PAGE_SIZE)
+            for row in rows:
+                if row['available_delta_g'] > 0:
+                    self.assertEqual(row['deposit_returned_g'], 1)
+                    self.assertNotIn('publisher_refund_g', row)
+                else:
+                    self.assertEqual(row['publisher_refund_g'], 0)
+                    self.assertNotIn('deposit_returned_g', row)
         for peer in (a, '0' * 32):
             page = self.call(self.a, 'history', dict(before=0, counterparty_id=peer))
             self.assertEqual((page['items'], page['next_before']), ([], None))

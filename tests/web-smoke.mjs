@@ -399,6 +399,7 @@ test('Child review: check my original parent attempt in place after a retake', a
     if (who === 'C') {
       await check(`q('items').childElementCount === 1 && q('items').innerText.includes('收到赏金 · 200 G') &&
         q('items').innerText.includes('父尝试 ${first.attempt_id}') && !q('items').innerText.includes('退还押金') &&
+        q('items').innerText.includes('另退押 50 G · 本次结案可用共增加 250 G') && !q('items').innerText.includes('本人退款') &&
         !q('items').innerText.includes('本人实付') && !q('items').textContent.includes('child delivery')`);
     } else {
       await check(`q('items').innerText.includes('暂无赏金收付') && !q('items').textContent.includes('${paid.closing_event_id}')`);
@@ -553,6 +554,7 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   await check(`q('heading').innerText.includes('与成员 ${c} 的赏金收付') && q('historyScope').value === 'counterparty_id' &&
     q('transferId').value === '${c}' && q('items').childElementCount === 1 && q('items').innerText.includes('接单者 ${c}') &&
     q('items').innerText.includes('本人实付 5 G') && q('items').innerText.includes('${child.task_id}') &&
+    q('items').innerText.includes('本人退款 0 G') && !q('items').innerText.includes('另退押') &&
     !q('items').textContent.includes('private follow-up') && q('talk').textContent.includes('1 未读')`);
   await evaluate(`q('transferId').value = '${a}'`);
   await click('#refresh');
@@ -560,6 +562,7 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   await evaluate(`q('transferId').value = '${a}'`);
   await click('#findTransfers button');
   await check(`q('items').childElementCount === 1 && q('items').innerText.includes('发布者 ${a}') &&
+    q('items').innerText.includes('另退押 1 G · 本次结案可用共增加 6 G') && !q('items').innerText.includes('本人退款') &&
     q('items').innerText.includes('收到赏金 · 5 G') && q('items').innerText.includes('${main.task_id}')`);
   await evaluate(`q('transferId').value = '${b}'`);
   await click('#findTransfers button');
@@ -938,6 +941,12 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('items').firstElementChild.textContent.includes('父尝试 ${claim.attempt_id}（独立结算）')`);
   await click('#items article:first-child button:last-of-type');
   await check(`q('items').querySelector('.stack').textContent.includes('退回出资 · 25 G') && !q('items').querySelector('.stack').textContent.includes('退还押金')`);
+  await click('#ledger');
+  await click('#payments');
+  await check(`q('items').firstElementChild.innerText.includes('${settled.closing_event_id}') &&
+    q('items').firstElementChild.innerText.includes('支付赏金 · 175 G') &&
+    q('items').firstElementChild.innerText.includes('本人实付 175 G · 历史罚押 0 G · 本人退款 25 G') &&
+    !q('items').firstElementChild.innerText.includes('另退押')`);
   await click('#names');
   await check(`q('leaseInfo').textContent.includes('测试甲') && q('renewName').hidden`);
   await click('#releaseName');

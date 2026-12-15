@@ -428,24 +428,29 @@ def transfer_history(db, actor, before, event_id=None, task_id=None, payments=Fa
         elif event_id in contexts:
             result['event_task'] = contexts[event_id]
         if payments:
-            payment_costs(db, actor, rows)
+            payment_breakdown(db, actor, rows)
     return result
 
 
-def payment_costs(db, actor, rows):
-    # Only publishers can reconcile their own funding and refunds. The rest of
-    # the payout came from earlier forfeits, even after a full funding refund.
-    outgoing = {row['reference']: row for row in rows if row['escrow_delta_g'] < 0}
-    if not outgoing:
-        return
-    marks = ','.join('?' for _ in outgoing)
-    sql = f'''SELECT f.reference, f.amount_g-coalesce(r.amount_g,0) spent
-              FROM transfers f LEFT JOIN transfers r ON r.kind='return' AND r.reference=f.destination
-              WHERE f.kind='fund' AND f.source='wallet:' || ? AND f.reference IN ({marks})'''
-    for task_id, spent in db.execute(sql, (actor, *outgoing)):
-        row = outgoing[task_id]
-        row['publisher_spent_g'] = spent
-        row['prior_forfeit_g'] = row['amount_g'] - spent
+def payment_breakdown(db, actor, rows):
+    # One settlement may return money to both parties. Match the caller's wallet
+    # and the return reference: attempt ID for a deposit, pool ID for a refund.
+    payments = {row['seq']: row for row in rows}
+    marks = ','.join('?' for _ in payments)
+    sql = f'''SELECT p.seq,f.amount_g,coalesce(r.amount_g,0)
+              FROM transfers p JOIN events e ON e.id=p.event_id
+              LEFT JOIN transfers f ON f.kind='fund' AND f.reference=p.reference AND f.source=?1
+              LEFT JOIN transfers r ON r.kind='return' AND r.event_id=p.event_id AND r.destination=?1
+                  AND r.reference=CASE WHEN p.destination=?1 THEN e.object_id ELSE p.source END
+              WHERE p.seq IN ({marks})'''
+    for seq, funding, returned in db.execute(sql, ('wallet:' + actor, *payments)):
+        row = payments[seq]
+        if row['available_delta_g'] > 0:
+            row['deposit_returned_g'] = returned
+        else:
+            row['publisher_refund_g'] = returned
+            row['publisher_spent_g'] = funding - returned
+            row['prior_forfeit_g'] = row['amount_g'] - row['publisher_spent_g']
 
 
 def transfer_contexts(db, event_ids):

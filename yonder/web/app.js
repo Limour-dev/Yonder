@@ -582,8 +582,10 @@ function ledgerTransfer(row) {
     const {action, version, attempt_id} = row.event_task;
     node.prepend(text('span', `${transferActions[action]} · v${version}` + (attempt_id ? ` · 尝试 ${attempt_id}` : '')));
   }
-  if (row.publisher_spent_g !== undefined) {
-    node.append(text('span', `本人实付 ${money(row.publisher_spent_g)} · 历史罚押 ${money(row.prior_forfeit_g)}`));
+  if (row.deposit_returned_g !== undefined) {
+    node.append(text('span', `另退押 ${money(row.deposit_returned_g)} · 本次结案可用共增加 ${money(row.amount_g + row.deposit_returned_g)}`));
+  } else if (row.publisher_spent_g !== undefined) {
+    node.append(text('span', `本人实付 ${money(row.publisher_spent_g)} · 历史罚押 ${money(row.prior_forfeit_g)} · 本人退款 ${money(row.publisher_refund_g)}`));
   }
   const open = text('button', '按此事件查流水', 'quiet');
   open.onclick = () => run(() => list('history', 0, {event_id: row.event_id}));
@@ -1485,7 +1487,7 @@ function renderList(action, before, page, filters = {}) {
     $('allTransfers').hidden = !event_id && !task_id && !payments && !counterparty_id;
     if (payments || counterparty_id) {
       const peer = counterparty_id ? `与成员 ${counterparty_id} 的` : '';
-      $('heading').textContent = `${heading} · ${peer}赏金收付（不含退押和退款）`;
+      $('heading').textContent = `${heading} · ${peer}赏金收付（退押与退款另列）`;
     }
     if (event_id) $('heading').textContent = `${heading} · 事件 ${event_id}`;
     if (task_id) $('heading').textContent = `${heading} · 委托 ${task_id}（所有版本，不含子单）`;

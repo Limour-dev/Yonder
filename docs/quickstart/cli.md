@@ -124,8 +124,9 @@ python3 -m yonder history --payments
 ```
 
 - 只列涉及本人账户的赏金转账 `pay`，最新在前。找同名委托时，核对 `items[].event_task` 的 `task_id`、`version`、`attempt_id`，子单另有 `parent_attempt_id`。双方用同一个 `event_id` [复查结案流水](#按事件查本人流水)。
-- **收到赏金**：`available_delta_g` 为正，`amount_g` 是实收赏金，不含退押。**支付赏金**：`escrow_delta_g` 为负，`amount_g` 是从托管支付的总额。只有发布者还能看到本人实付 `publisher_spent_g` 和历史罚押 `prior_forfeit_g`。例如出资 500 G、旧轮罚押 100 G，和解退回全部出资后仍支付 100 G，但本人实付是 0 G。
-- 退押、退款本身不列入。没有赏金转账的结案（如撤单或零赏金和解），查[发单结案记录](#发单结案记录)或[本人履约记录](#核对本人履约记录)。每页最多 20 笔，用 `history --payments --before NEXT_BEFORE` 续查。网页点「查看全部流水」取消筛选。
+- **收到赏金**：`amount_g` 是报酬，`deposit_returned_g` 是同一事件退回的本人押金（含延期追加）。例如收到赏金 200 G、另退押 50 G，本次结案可用余额共增加 250 G。`available_delta_g` 仍只算这笔 `pay`，是 +200 G。
+- **支付赏金**：`amount_g` 是从托管支付的总额，等于本人实付 `publisher_spent_g` 加历史罚押 `prior_forfeit_g`。`publisher_refund_g` 是同一事件退回本人的出资。例如出资 500 G、旧轮罚押 100 G，和解退款 500 G 后仍支付 100 G，但本人实付是 0 G。
+- 退押和退款只在本人的赏金旁标明，不单独列一笔。没有赏金转账的结案（如撤单或零赏金和解），查[发单结案记录](#发单结案记录)或[本人履约记录](#核对本人履约记录)。每页最多 20 笔，用 `history --payments --before NEXT_BEFORE` 续查。网页点「查看全部流水」取消筛选。
 
 ### 按同伴核对双方赏金
 
@@ -136,7 +137,7 @@ python3 -m yonder history --payments-with MEMBER_ID
 ```
 
 - 同时查本人付给对方和对方付给本人的赏金。`items[].counterparty_id` 是对方的成员 ID：收款时是发布者，付款时是接单者。续页保留 `--payments-with MEMBER_ID` 并加 `--before NEXT_BEFORE`。
-- 例如 B 接了 A 的主单，再发子单给 C。B 查 C 只会看到两人之间的赏金，不会带出 A 的付款。即使子单换人重接，付款也只算在发布者和最终接单者之间，不算在被罚押的人名下。
+- 例如 B 接了 A 的主单，再发子单给 C。B 查 C 时核对本人的实付和退款，C 查 B 时核对实收赏金和退押。两边都不带出 A 的付款。即使子单换人重接，付款也只算在发布者和最终接单者之间，不算在被罚押的人名下。
 - 同一对成员可能多次合作，仍要核对委托和尝试 ID。空列表不能证明对方不存在，也不能据此认定欠款。
 
 ### 按事件查本人流水
