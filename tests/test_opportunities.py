@@ -1,5 +1,6 @@
 """Personal alerts follow live contract eligibility, not the public board cursor."""
 
+from tests.contracts import at
 from tests.guild import GuildTest, POST
 
 
@@ -93,6 +94,36 @@ class Opportunities(GuildTest):
         self.assertEqual(self.alerts(self.b)['total'], 0)
         self.assertNotIn('private', str(self.call(self.b, 'lobby')))
 
+    def test_resume_past_an_expired_job_before_the_scanner_runs(self):
+        early = self.post('early', duration_seconds=60)
+        later = self.post('later', duration_seconds=120)
+        first = self.call(self.b, 'take', early | {'duration_seconds': 60}, 'early')
+        second = self.call(self.b, 'take', later | {'duration_seconds': 120}, 'later')
+        for i in range(20):
+            self.call(self.a, 'cancel', self.post(str(i)), str(i))
+        for i in range(10):
+            self.call(self.c, 'chat', {'body': 'hello'}, str(i))
+
+        self.now = at(61)
+        lobby = self.call(self.b, 'lobby')
+        self.assertEqual([row['state'] for row in lobby['tasks']['items']], ['cancelled'] * 20)
+        self.assertEqual(lobby['work']['first']['attempt_id'], first['attempt_id'])
+        self.assertTrue(lobby['work']['first']['pending_timeout'])
+        current = lobby['work']['next_working']
+        detail = self.call(self.b, 'show', {'task_id': current['task_id']})
+        self.assertEqual(detail['attempt_id'], current['attempt_id'])
+        self.assertEqual((detail['attempt_id'], detail['deadline_at']), (second['attempt_id'], at(120)))
+        self.assertFalse(detail['pending_timeout'])
+        self.assertEqual(self.call(self.b, 'work', {'before': 0})['items'][1]['attempt_id'], current['attempt_id'])
+        self.assertEqual(self.call(self.c, 'lobby')['work'], {'total': 0, 'first': None})
+
+        self.now = at(120)
+        expired = self.call(self.b, 'lobby')
+        self.assertIsNone(expired['work']['next_working'])
+        self.assertEqual(expired['wallet'], lobby['wallet'])
+        self.assertEqual(expired['wallet']['escrow_g'], 200)
+        self.assert_ledger(3000)
+
     def test_work_pages_follow_deadlines_not_board_order_or_current_cursor_state(self):
         query = {'before': 0}
         plain = []
@@ -125,6 +156,9 @@ class Opportunities(GuildTest):
         self.assertEqual(last['total'], 41)
         self.assertEqual([row['attempt_id'] for row in last['items']], plain[18:])
         self.assertIsNone(last['next_before'])
+        self.now = at(60)  # All 20 earlier deadlines are pending; the extended job is on page two.
+        current = self.call(self.b, 'lobby')['work']['next_working']
+        self.assertEqual((current['attempt_id'], current['deadline_at']), (early[19], at(90)))
         self.assert_ledger(3000)
 
     def test_dismissal_cannot_hide_reopen_and_work_uses_effective_deadline(self):
@@ -149,7 +183,10 @@ class Opportunities(GuildTest):
         self.assertIsNone(second['deadline_at'])
         self.assertEqual(second['attempt_id'], untimed['attempt_id'])
         self.now = extension['deadline_at']
-        self.assertTrue(self.call(self.b, 'lobby')['work']['first']['pending_timeout'])
+        summary = self.call(self.b, 'lobby')['work']
+        self.assertTrue(summary['first']['pending_timeout'])
+        self.assertEqual(summary['next_working']['attempt_id'], untimed['attempt_id'])
+        self.assertIsNone(summary['next_working']['deadline_at'])
         page = self.call(self.b, 'work', query)
         self.assertEqual(page['counts'], {'working': 1, 'pending_timeout': 1})
         self.assertEqual(page['items'][0], first | {'state': 'pending_timeout'})

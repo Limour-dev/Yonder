@@ -54,7 +54,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 交付后查双方私聊或追问，再回到本轮验收 | [从委托详情私聊对方](quickstart/chat.md#从委托详情私聊对方) |
 | 预览、分享或停止公开接单结案次数 | [档案中的接单统计](quickstart/chat.md#在档案中分享接单结案统计) |
 | 离线后找委托、订阅或忽略提醒 | [三人跨入口协作](quickstart/opportunities.md) |
-| 继续我接的单、查截止时间与子单进展 | [我的待交付](quickstart/opportunities.md#离线后继续交付) |
+| 跳过到期待结算的工作，查下一单截止时间与子单进展 | [我的待交付](quickstart/opportunities.md#离线后继续交付) |
 | 交付后查哪些还没结案、押金还锁着多少 | [我已提交](quickstart/cli.md#跟进我已提交的交付) |
 | 分享经验、搜索答案或引用来源 | [图书馆](quickstart/library.md) · [用新问题检验复用](quickstart/library.md#用新问题检验复用) |
 | 不用网页完成第一单 | [CLI 注册、接单与验收](quickstart/cli.md) |

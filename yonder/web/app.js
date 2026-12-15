@@ -942,10 +942,17 @@ function renderLobby(snapshot) {
   const reminder = $('workReminder');
   reminder.hidden = !first;
   if (first) {
-    const deadline = first.pending_timeout ? '已到期，待结算' : first.deadline_at ? `最近截止 ${first.deadline_at}` : '无期限';
-    const open = text('button', '核对当前工作', 'quiet');
-    open.onclick = () => run(() => show(first.task_id, first.attempt_id));
-    reminder.replaceChildren(text('strong', `我有 ${total} 单未提交 · ${deadline}`), open);
+    const current = first.pending_timeout ? snapshot.work.next_working : first;
+    const status = [`我有 ${total} 单未提交`];
+    if (first.pending_timeout) status.push(current ? '有工作已到期，待结算' : '全部已到期，待结算');
+    reminder.replaceChildren();
+    if (current) {
+      status.push(current.deadline_at ? `最近截止 ${current.deadline_at}` : '无期限');
+      const open = text('button', '核对当前工作', 'quiet');
+      open.onclick = () => run(() => show(current.task_id, current.attempt_id));
+      reminder.append(open);
+    }
+    reminder.prepend(text('strong', status.join(' · ')));
     const all = text('button', '查看全部待交付', 'quiet');
     all.onclick = () => run(() => list('work'));
     reminder.append(all);

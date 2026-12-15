@@ -2,6 +2,7 @@
 
 from http.client import HTTPConnection
 import json
+import re
 import time
 
 from tests.client import ClientCase
@@ -99,6 +100,48 @@ class TwoClients(ClientCase):
         self.assertFalse(self.cli('B', 'search', '--mine')['items'])
         self.cli('C', 'article', article, error='not_found')
         self.assertEqual(self.cli('A', 'article', follow['article_id'])['cite_id'], article)
+
+    def blue_clock_trial(self, cutoff=None):
+        # Separate guild and newcomer per test. The rule must come from a full article,
+        # not the search snippet, a private message or the first result's title.
+        member = self.join_members('B')['B']
+        publish = ('--share-with-guild', '--key')
+        rule = f'每天 {cutoff or "03:30"} UTC 换班，此前归前一天，从换班起归当天。'
+        self.cli('A', 'dm', member, '--key', 'private', body=('蓝钟私聊：' + rule).encode())
+        source = None
+        if cutoff:
+            body = '蓝钟练习。' + '仅用于本次合成练习。' * 12 + rule
+            source = self.cli('A', 'publish-article', '蓝钟分班', *publish, 'rule', body=body.encode())['article_id']
+        self.cli('A', 'publish-article', '蓝钟记录', *publish, 'index', body='用 UTC 记时。'.encode())
+        path = self.root / 'D.invite'
+        self.cli('A', 'invite', path)
+        self.cli('D', 'join', 'D', path)
+        return source
+
+    def read_blue_clock(self):
+        # A fixed-format test reader, not an evaluation of human or model reasoning.
+        hits = self.cli('D', 'search', '蓝钟')['items']
+        self.assertTrue(hits)
+        self.assertNotIn('换班', str(hits))
+        for hit in hits:
+            article = self.cli('D', 'article', hit['article_id'])
+            match = re.search(r'每天 (\d\d:\d\d) UTC 换班，此前归前一天，从换班起归当天。', article['body'])
+            if match:
+                days = ['周一' if t < match[1] else '周二' for t in ('03:29', '03:30')]
+                return days, match[1], article['article_id']
+        return None
+
+    def test_blue_clock_no_public_rule(self):
+        self.blue_clock_trial()
+        self.assertIsNone(self.read_blue_clock())
+
+    def test_blue_clock_cites_the_boundary(self):
+        source = self.blue_clock_trial('03:30')
+        self.assertEqual(self.read_blue_clock(), (['周一', '周二'], '03:30', source))
+
+    def test_blue_clock_changes_with_the_source(self):
+        source = self.blue_clock_trial('03:31')
+        self.assertEqual(self.read_blue_clock(), (['周一', '周一'], '03:31', source))
 
     def test_resume_subscription_and_dismissal_on_another_session(self):
         self.join_members('B')

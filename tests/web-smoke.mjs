@@ -250,7 +250,20 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`!q('submit').hidden`);
   await click('#board');
   await check(`q('workReminder').textContent.includes('1 单未提交')`);
+  // Simulate the pre-scan snapshot only; the untimed job and subsequent show are real.
+  await evaluate(`const fetchBoard = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await fetchBoard(...args);
+      if (args[0] !== '/v1/lobby') return response;
+      window.fetch = fetchBoard;
+      const snapshot = await response.json();
+      snapshot.work = {total: 2, first: {pending_timeout: true}, next_working: snapshot.work.first};
+      return Response.json(snapshot);
+    }`);
+  await click('#board');
+  await check(`q('workReminder').textContent.includes('已到期，待结算') && q('workReminder').textContent.includes('无期限')`);
   await click('#workReminder button');
+  await check(`q('taskId').textContent.includes('${other.task_id}') && !q('submit').hidden`);
   await evaluate(`q('submit').elements.body.value = 'test'`);
   await click('#submit button');
   await check(`q('state').innerText === '待验收'`);
@@ -595,10 +608,15 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#workReminder button:last-child');
   await check(`q('listSummary').textContent.includes('未提交 1 单') && q('items').textContent.includes('${main.deadline_at}')`);
   await check(`q('items').textContent.includes('查看子单 · 待验收与异议 1') && !q('items').textContent.includes('协调世界时')`);
+  await check(`q('items').textContent.includes('${main.attempt_id}') && q('items').textContent.includes('累计押金 25 G')`);
   await click('#items button:last-child');
   await check(`q('childJobs').childElementCount === 1 && q('childJobs').textContent.includes('查词')`);
   await click('#childJobs .card');
   await check(`q('body').textContent === '协调世界时' && !q('accept').hidden`);
+  await check(`q('taskId').textContent.includes('父尝试 ${main.attempt_id}') && q('amounts').textContent.includes('赏金 30 G')`);
+  const pendingChild = cli(['deliveries'], '', 'C').items[0];
+  assert.deepEqual([pendingChild.attempt_id, pendingChild.total_deposit_g], [lookup.attempt_id, 5]);
+  assert.equal(balance('C'), before[2] - 5);
   // B asks C for clarification in their existing DM, not the upstream conversation with A.
   await check(`!q('contactParty').hidden && q('contactParty').textContent === '私聊接单者'`);
   await click('#contactParty');
@@ -634,6 +652,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#accept');
   assert.ok(!cli(['show', sub.task_id], '', 'A').submission);
   assert.equal(cli(['work']).items[0].child_reviews, 0);
+  assert.equal(balance('C'), before[2] + 30);
   await click('#parentJob');
   await check(`!q('submit').hidden && !q('submit').elements.body.value && !q('body').textContent`);
   await evaluate(`q('submit').elements.body.value = 'UTC 即协调世界时'`);
@@ -644,6 +663,9 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#create');
   await check(`q('parentContext').hidden && q('budget').hidden && !q('post').elements.target_member_id.value`);
   assert.equal(cli(['lobby']).work.total, 0);
+  const pendingMain = cli(['deliveries']).items[0];
+  assert.deepEqual([pendingMain.attempt_id, pendingMain.total_deposit_g], [main.attempt_id, 25]);
+  assert.equal(balance('B'), before[1] - 30 - 25);
   // Another earlier job and a name auction are still running on this test guild.
   await stop();
   await start('--resume-timers');
@@ -687,13 +709,26 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.equal(paidMain.attempt_id, main.attempt_id);
   assert.deepEqual([paidMain.worker_reward_g, paidMain.deposit_returned_g], [100, 25]);
   assert.deepEqual([paidChild.worker_reward_g, paidChild.deposit_returned_g], [30, 5]);
+  // Match both sides to the same closing event, including after the lost receipt.
+  for (const [publisher, worker, paid, reward, deposit] of [
+    ['A', 'B', paidMain, 100, 25], ['B', 'C', paidChild, 30, 5],
+  ]) {
+    const outcome = cli(['outcomes'], '', publisher).items[0];
+    assert.equal(outcome.closing_event_id, paid.closing_event_id);
+    const transfers = who => cli(['history', '--event-id', paid.closing_event_id], '', who).items
+      .map(row => [row.kind, row.reference, row.amount_g]);
+    const pay = ['pay', paid.task_id, reward];
+    assert.deepEqual(transfers(publisher), [pay]);
+    assert.deepEqual(transfers(worker), [['return', paid.attempt_id, deposit], pay]);
+    assert.deepEqual(transfers(publisher === 'A' ? 'C' : 'A'), []);
+  }
 
   // No automatic indexing. A writes a separate article; a newcomer finds and cites it.
   await click('#library');
   await check(`!q('articles').querySelector('article')`);
   await click('#newArticle');
   await check(`!q('articleBody').value && !q('shareArticle').checked && !q('citeId').value`);
-  await evaluate(`q('articleTitle').value = '时区换算'; q('articleBody').value = '北京时间比 UTC 快八小时 <img src=x>'`);
+  await evaluate(`q('articleTitle').value = '时区换算'; q('articleBody').value = '北京时间比 UTC 快8小时 <img src=x>'`);
   await click('#articleForm button');
   assert.deepEqual(cli(['search']).items, []);
   await click('#shareArticle');
@@ -705,9 +740,16 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   cli(['join', 'D'], newcomer, 'D');
   const [hit] = cli(['search', 'utc'], '', 'D').items;
   const lesson = cli(['article', hit.article_id], '', 'D');
-  assert.match(lesson.body, /快八小时/);
-  const example = cli(['publish-article', '换算示例', '--share-with-guild', '--cite', hit.article_id,
-    '--key', 'example'], '02:00 UTC 对应北京时间 10:00', 'D');
+  assert.equal(lesson.article_id, hit.article_id);
+  const [, hours] = /北京时间比 UTC 快(\d+)小时/.exec(lesson.body);
+  const answer = `02:00 UTC 对应北京时间 ${Number(hours) + 2}:00`;
+  assert.equal(answer, '02:00 UTC 对应北京时间 10:00');
+  const example = cli(['publish-article', '换算示例', '--share-with-guild', '--cite', lesson.article_id,
+    '--key', 'example'], answer, 'D');
+  assert.equal(example.cite_id, lesson.article_id);
+  for (const keyword of ['协调世界时', '已核对译名']) {
+    assert.deepEqual(cli(['search', keyword], '', 'D').items, []);
+  }
   await click('#myArticles');
   await evaluate(`q('articleKeyword').value = '10:00'`);
   await click('#findArticles button');
@@ -721,10 +763,10 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('reader').textContent.includes('<img src=x>') && !q('reader').querySelector('img')`);
   await click('#reader button:last-child');
   await check(`/撤下收据 [a-f0-9]{32}/.test(q('message').textContent)`);
-  assert.deepEqual(cli(['search', '快八小时'], '', 'D').items, []);
+  assert.deepEqual(cli(['search', '快8小时'], '', 'D').items, []);
   await click('#articles button');
   await click('#reader button:last-child');
-  await check(`q('message').textContent.includes('已撤下') && !q('reader').textContent.includes('快八小时')`);
+  await check(`q('message').textContent.includes('已撤下') && !q('reader').textContent.includes('快8小时')`);
 
   // Web worker submits; a CLI objection beats the publisher's stale acceptance page.
   const caseJob = cli(['post', '补充来源', '--reward', '10', '--deposit', '5', '--criteria', '出处',
@@ -974,6 +1016,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.ok(penalty > 0 && penalty < 20);
   const secondRound = cli(['take', failedId, '--version', '2', ...complex, '--key', 'take-second'], '', 'D');
   assert.deepEqual(cli(['failures', failedId], '', 'D').items, []);
+  assert.deepEqual(cli(['search', '缺少上下文'], '', 'D').items, []);
   await click('#retry');
   await check(`q('message').textContent.includes('退押 ${80 - penalty} G · 罚押 ${penalty} G · 重开时 v2 赏金 ${reopened.reward_g} G')`);
   await check(`q('taskId').textContent.includes('${secondRound.attempt_id}') && q('withdrawal').hidden && !q('abandon').elements.body.value`);

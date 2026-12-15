@@ -102,7 +102,14 @@ def work_summary(db, actor, now):
     item = dict(first)
     total = item.pop('total')
     item['pending_timeout'] = item.pop('state') == 'pending_timeout'
-    return {'total': total, 'first': item}
+    summary = {'total': total, 'first': item}
+    if item['pending_timeout']:
+        # The entire first work page may be overdue. Look past it in this same snapshot.
+        active = db.execute(WORK + '''SELECT task_id,attempt_id,deadline_at FROM work
+                                      WHERE state='working' ORDER BY due,posted LIMIT 1''',
+                            (now, actor)).fetchone()
+        summary['next_working'] = dict(active) if active else None
+    return summary
 
 
 def work(db, actor, before, now, page):
