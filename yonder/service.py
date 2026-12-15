@@ -494,6 +494,8 @@ def query(db, actor, action, data, now):
                                         FROM attempts WHERE id=?''', (row['parent_attempt_id'],)).fetchone())
         if 'extension' not in result['terms']:
             del result['initial_deadline_at'], result['total_deposit_g']
+        elif executing:
+            result['next_extension'] = next_extension(row, result['terms'])
         if actor in (row['publisher'], row['worker']):
             submission = db.execute('SELECT body,submitted_at FROM submissions WHERE attempt_id=?',
                                     (row['attempt_id'],)).fetchone()
@@ -591,6 +593,12 @@ def mutate(db, actor, action, data, guild, event, now):
 def deadline_after(start, seconds):
     end = datetime.fromisoformat(start) + timedelta(seconds=seconds)
     return end.isoformat(timespec='microseconds')
+
+
+def next_extension(row, terms):
+    total = row['total_deposit_g']
+    return {'add_deposit_g': total, 'total_deposit_g': total * 2,
+            'deadline_at': deadline_after(row['deadline_at'], terms['extension_seconds'])}
 
 
 def check_lock_time(db, row, now):
@@ -728,12 +736,12 @@ def advance(db, row, actor, action, data, event, now):
                 data['add_deposit_g'] != total):
             raise Problem(*CONFLICT)
         check_lock_time(db, row, now)
-        start = deadline
-        deadline = deadline_after(start, terms['extension_seconds'])
+        extension = next_extension(row, terms)
+        start, deadline = deadline, extension['deadline_at']
         lock = transfer(db, event, 'lock', attempt + ':' + start,
                         'wallet:' + actor, 'deposit:' + attempt, total)
         db.execute('INSERT INTO extensions VALUES (?,?,?,?)', (attempt, start, deadline, lock))
-        total += data['add_deposit_g']
+        total = extension['total_deposit_g']
         state = 'working'
     elif action == 'abandon':
         if row['state'] != 'working' or 'abandon' not in terms:

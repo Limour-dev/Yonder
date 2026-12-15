@@ -197,7 +197,8 @@
             <label>排除成员<textarea name="excluded_member_ids" rows="2" placeholder="每行一个成员 ID，最多 64 人" spellcheck="false"></textarea></label>
           </details>
           <label>执行时限（秒）· 可选<input name="duration_seconds" type="number" min="1" max="2147483647" placeholder="留空为无期限"></label>
-          <label><input name="allow_abandon" type="checkbox"> 允许接单者留失败经验后主动放弃，按剩余时间退押（须填写时限）</label>
+          <label><input name="allow_abandon" type="checkbox"> 允许接单者留失败经验后主动放弃（须填写时限）</label>
+          <label>每次延期（秒）· 须允许主动放弃<input name="extension_seconds" type="number" min="1" max="2147483647" placeholder="留空则不能延期"></label>
           <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包（须填写时限）</label>
           <label><input name="allow_dispute" type="checkbox"> 允许双方在提交后、验收前提出异议（须填写时限）</label>
           <p class="terms"></p><button>托管赏金并发布</button>
@@ -221,6 +222,11 @@
         </form>
         <button id="decline" class="quiet" hidden>放弃优先权</button>
         <button id="cancel" class="quiet" hidden>撤单并取回赏金</button>
+        <section id="extension" hidden>
+          <h3>需要更多时间？</h3>
+          <p id="extensionQuote" class="terms"></p>
+          <button id="extend" class="quiet">追加押金并延期</button>
+        </section>
         <form id="submit" hidden autocomplete="off">
           <label>一次性交付 · 明文，服务端可读；加密请用 CLI<textarea name="body" maxlength="8192" rows="5" required></textarea></label>
           <button>提交成果</button>

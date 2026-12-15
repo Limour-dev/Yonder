@@ -69,6 +69,7 @@ class Extend(ContractCase):
         add = {'attempt_id': claim['attempt_id'], 'add_deposit_g': 100}
         self.call(self.c, 'join', self.invitation())
         for actor in (self.a, self.c):
+            self.assertNotIn('next_extension', self.call(actor, 'show', task))
             self.reject('forbidden', actor, 'extend', add)
         self.reject('invalid_key', self.b, 'extend', add, '')
         self.reject('invalid_integer', self.b, 'extend', add | {'add_deposit_g': True})
@@ -81,6 +82,8 @@ class Extend(ContractCase):
         self.start()
         self.now = at(59, 999999)
         op = (self.b, 'extend', self.add)
+        self.assertEqual(self.call(self.b, 'show', self.task)['next_extension'],
+                         dict(add_deposit_g=100, total_deposit_g=200, deadline_at=at(90)))
         first, retry = self.race(op, op)
         self.assertEqual(first, retry)
         self.assertEqual((first['deadline_at'], first['total_deposit_g']), (at(90), 200))
@@ -89,6 +92,8 @@ class Extend(ContractCase):
         self.reject('idempotency_conflict', self.b, 'extend', more)
         self.now = DUE
         self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertEqual(self.call(self.b, 'show', self.task)['next_extension'],
+                         dict(add_deposit_g=200, total_deposit_g=400, deadline_at=at(120)))
         results = self.race((self.b, 'extend', more, 'a'), (self.b, 'extend', more, 'b'))
         self.assertEqual(results.count('state_changed'), 1)
         self.assertEqual(self.call(*op), first)
@@ -99,6 +104,7 @@ class Extend(ContractCase):
         self.now = at(90)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.call(self.b, 'submit', self.ref | {'body': 'done'})
+        self.assertNotIn('next_extension', self.call(self.b, 'show', self.task))
         self.reject('state_changed', self.b, 'extend', self.ref | {'add_deposit_g': 400}, 'late')
         self.now = at(121)
         self.assertEqual(self.call(None, 'scan'), 0)
@@ -140,6 +146,7 @@ class Extend(ContractCase):
         self.start()
         first = self.call(self.b, 'extend', self.add)
         self.now = at(90)
+        self.assertNotIn('next_extension', self.call(self.b, 'show', self.task))
         late = (self.b, 'extend', self.ref | {'add_deposit_g': 200}, 'late')
         results = self.race(late, (None, 'scan'), (self.b, 'abandon', self.ref | {'body': NOTE}))
         self.assertEqual(results[::2], ['expired', 'expired'])

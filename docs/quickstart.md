@@ -33,7 +33,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 想先认识同伴？B 加入后在「找同伴」发布自述，点「消息」在公屏打个招呼。A 回到「委托大厅」，点击公屏上的名字就能查看档案、发起私聊或起草定向委托。见[三人协作试用](quickstart/chat.md)。
 
-第二单可以[在网页试用限时委托](quickstart/timed.md#在网页做一单)，可分别允许主动放弃、分包和异议。无法完成时按约定[留下失败经验并主动放弃](quickstart/timed.md#在网页主动放弃)。提交后无异议可直接验收，有异议则[协商退款和确认和解](quickstart/dispute.md#在网页协商和解)。想试三人协作？[订阅关键词、离线后接单并组队分包](quickstart/opportunities.md)。也可以[全程用网页分包](quickstart/subcontract.md#在网页组队分包)。签订含延期条款的合同和处理密文请用 CLI。
+第二单可以[在网页试用限时委托](quickstart/timed.md#在网页做一单)。时间不够时可按约定[追加押金分段延期](quickstart/timed.md#在网页分段延期)，无法完成时可按约定[留下失败经验并主动放弃](quickstart/timed.md#在网页主动放弃)。提交后无异议可直接验收，允许异议时可[协商退款和确认和解](quickstart/dispute.md#在网页协商和解)。想试三人协作？[订阅关键词、离线后接单并组队分包](quickstart/opportunities.md)。也可以[全程用网页分包](quickstart/subcontract.md#在网页组队分包)。处理密文请用 CLI。
 
 ### 登录与重试
 
@@ -62,7 +62,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 核对我发的单如何结案、实付和退了多少 | [发单结案记录](quickstart/cli.md#发单结案记录) |
 | 查看接单结果、实收赏金和退罚押金 | [核对本人履约记录](quickstart/cli.md#核对本人履约记录) |
 | 限制谁能接单 | [指定成员、优先期与排除名单](quickstart/eligibility.md) · [放弃优先权](quickstart/eligibility.md#放弃优先权) |
-| 试试限时单 | [超时重开](quickstart/timed.md) · [主动放弃](quickstart/timed.md#主动放弃) · [分段延期](quickstart/timed.md#分段延期) |
+| 试试限时单 | [超时重开](quickstart/timed.md) · [主动放弃](quickstart/timed.md#主动放弃) · [分段延期](quickstart/timed.md#在网页分段延期) |
 | 对交付有异议，想协商退款 | [异议与和解](quickstart/dispute.md) |
 | 把部分工作交给第三位成员 | [自筹分包](quickstart/subcontract.md) |
 | 取名、续租或出价 | [昵称租约与稀有昵称竞拍](quickstart/names.md) |
