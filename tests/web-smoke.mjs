@@ -286,6 +286,54 @@ test('Delivery drafts: keep each job separate, discard on retake or submission e
   await check(`!window.sentDraft`);
 });
 
+test('Child review: check my original parent attempt in place after a retake', async t => {
+  const {open, upload, click, check, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  for (const who of ['B', 'C']) {
+    cli(['invite', `${root}/${who}.invite`], '', 'A');
+    cli(['join', who, `${root}/${who}.invite`], '', who);
+  }
+  const terms = ['--duration-seconds', '600', '--allow-abandon', '--allow-subcontract'];
+  const main = cli(['post', '主单', '--criteria', 'text', '--reward', '500', '--deposit', '100',
+    ...terms, '--key', 'main'], '', 'A');
+  const first = cli(['take', main.task_id, '--version', '1', ...terms, '--key', 'first']);
+  const child = cli(['post', '查词', '--criteria', 'text', '--reward', '200', '--deposit', '50',
+    '--parent-attempt-id', first.attempt_id, '--key', 'child']);
+  const take = cli(['take', child.task_id, '--version', '1', '--key', 'take'], '', 'C');
+  cli(['submit', take.attempt_id, '--key', 'answer'], 'child delivery', 'C');
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  await click('#reviews');
+  await click('#items button');
+  await check(`!q('parentRecord').hidden && q('parentHistory').hidden`);
+  await click('#parentRecord');
+  await check(`q('parentHistory').innerText.includes('执行截止 ${first.deadline_at}')`);
+  await click('#parentRecord');
+  const stop = cli(['abandon', first.attempt_id, '--key', 'stop'], 'private note');
+  const next = cli(['take', main.task_id, '--version', '2', ...terms, '--key', 'again']);
+  await click('#parentJob');
+  await check(`q('message').textContent.includes('尝试已变化') && q('parentHistory').hidden`);
+  await click('#parentRecord');
+  await check(`q('parentHistory').innerText.includes('主动放弃 · v1') &&
+    q('parentHistory').innerText.includes('退押 ${stop.refund_g} G · 罚押 ${stop.forfeit_g} G') &&
+    !q('parentHistory').textContent.includes('private note') && !q('parentHistory').textContent.includes('${next.attempt_id}')`);
+  await click('#parentHistory article button');
+  await check(`q('parentHistory').innerText.includes('事件 ${stop.event_id}')`);
+  await click('#parentHistory .childOutcomes');
+  await check(`q('parentHistory').innerText.includes('本人出资仍托管 200 G')`);
+  await check(`q('taskId').textContent.includes('${take.attempt_id}') && q('body').innerText === 'child delivery' && !q('accept').hidden`);
+  await click('#accept');
+  await check(`q('parentHistory').hidden && !q('parentHistory').textContent`);
+  await click('#parentRecord');
+  await click('#parentHistory .childOutcomes');
+  await check(`q('parentHistory').innerText.includes('本人实付合计 200 G')`);
+  await click('#work');
+  await click('#items button');
+  await check(`q('taskId').textContent.includes('${next.attempt_id}') && q('parentRecord').hidden && !q('parentHistory').textContent`);
+});
+
 test('Child reviews and spending: find an older submission, then reconcile across pages', async t => {
   const {open, upload, click, check, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
@@ -964,6 +1012,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#children');
   await click('#childJobs .card');
   await check(`q('delivery').hidden && !q('body').textContent && q('state').innerText === '已结算'`);
+  await check(`q('parentRecord').hidden && !q('parentRecord').onclick && !q('parentHistory').textContent`);
   await check(`q('contactParty').hidden && !q('contactParty').onclick && q('workerProfile').hidden && !q('workerProfile').onclick`);
   await click('#parentJob');
   await click('#workerProfile');

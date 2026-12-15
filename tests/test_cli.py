@@ -352,6 +352,12 @@ class TwoClients(ClientCase):
         self.assertEqual(record['counts']['abandoned'], 1)
         self.assertEqual(record['items'][0]['deposit_returned_g'], receipt['refund_g'])
         self.assertNotIn(note.decode().strip(), str(record))
+        original = self.cli('B', 'attempt', child['parent_attempt_id'])
+        self.assertEqual((original['version'], original['state'], original['closing_event_id']),
+                         (1, 'abandoned', receipt['event_id']))
+        self.assertIs(original['has_children'], True)
+        self.assertNotIn(note.decode().strip(), str(original))
+        self.cli('C', 'attempt', child['parent_attempt_id'], error='not_found')
         self.assertEqual(self.cli('B', 'postings'), children)
         self.assertEqual(self.cli('B', 'postings', *link), children)
         self.assertEqual(self.cli('B', 'outcomes', *link)['unclosed'],

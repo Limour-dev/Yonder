@@ -70,6 +70,9 @@ class Attempts(ContractCase):
         self.assertEqual(items[0]['closing_event_id'], paid['event_id'])
         self.assertEqual(items[1]['closing_event_id'], abandoned['event_id'])
         self.assertEqual(items[2]['closed_at'], at(95))
+        for item in items:
+            record = self.call(self.b, 'attempt', {'attempt_id': item['attempt_id']})
+            self.assertEqual(record, item | {k: result[k] for k in ('node_id', 'guild_id', 'currency', 'policy')})
         history = self.closed(self.b)
         self.assertEqual(history['counts'], dict(accepted=1, settled=0, claimed=0, abandoned=1, timed_out=1))
         self.assertEqual(history['total'], 3)
@@ -140,6 +143,11 @@ class Attempts(ContractCase):
         self.assertNotIn(claim['attempt_id'], str(other))
         for actor in (self.a, self.c):
             self.assertEqual(self.closed(actor)['items'], [])
+            self.reject('not_found', actor, 'attempt', {'attempt_id': claim['attempt_id']})
+        self.reject('not_found', self.b, 'attempt', {'attempt_id': task['task_id']})
+        self.reject('invalid_text', self.b, 'attempt', {'attempt_id': 'bad'})
+        self.reject('invalid_fields', self.c, 'attempt', {'attempt_id': claim['attempt_id'],
+                                                        'member_id': member['member_id']})
         self.assertEqual(self.closed(self.b)['items'][0]['attempt_id'], claim['attempt_id'])
         self.reject('invalid_fields', self.b, 'attempts', {'before': 0, 'closed': 1})
         self.reject('invalid_fields', self.a, 'attempts', {'before': 0, 'member_id': member['member_id']})
@@ -196,6 +204,9 @@ class Attempts(ContractCase):
                          {'submitted': 1, 'pending_timeout': PAGE_SIZE, 'working': 1})
         self.assertEqual(older['items'][0]['total_deposit_g'], 2)
         self.assertEqual([(i['attempt_id'], i['state']) for i in older['items']], [(ids[0], 'submitted')])
+        record = self.call(self.b, 'attempt', {'attempt_id': ids[0]})
+        self.assertEqual((record['state'], record['deadline_at'], record['total_deposit_g']), ('submitted', at(90), 2))
+        self.assertNotIn('done', str(record))
         self.assertIsNone(older['next_before'])
 
 

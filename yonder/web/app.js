@@ -438,6 +438,10 @@ function outcome(row) {
 }
 
 function attempt(row) {
+  return attemptCard(row, currentTaskButton(row));
+}
+
+function attemptCard(row, currentLink) {
   const node = workEntry(row);
   const when = time => new Date(time).toLocaleString();
   node.append(text('span', `${workStates[row.state]} · v${row.version} · 接单 ${when(row.taken_at)}`),
@@ -453,7 +457,8 @@ function attempt(row) {
   if (row.parent_attempt_id) details.append(text('div', `父尝试 ${row.parent_attempt_id}（独立结算）`));
   if (row.submitted_at) details.append(text('div', `提交 ${when(row.submitted_at)}`));
   if (row.closed_at) details.append(text('div', `结案事件 ${row.closing_event_id}`));
-  node.append(details, currentTaskButton(row));
+  node.append(details);
+  if (currentLink) node.append(currentLink);
   if (row.closed_at) closingTransfers(node, row.closing_event_id);
   if (row.has_children) childOutcomes(node, row.attempt_id);
   return node;
@@ -1637,6 +1642,27 @@ function renderContact({task_id, attempt_id, publisher, worker, worker_name}) {
   if (!profile.hidden) profile.onclick = () => run(() => showProfile(worker, worker_name, origin));
 }
 
+function renderParentRecord({publisher, parent_attempt_id}) {
+  const toggle = $('parentRecord');
+  const panel = $('parentHistory');
+  panel.replaceChildren();
+  panel.hidden = true;
+  toggle.hidden = !parent_attempt_id || publisher !== member;
+  toggle.onclick = null;
+  if (toggle.hidden) return;
+  const label = '核对原父单履约记录';
+  toggle.textContent = label;
+  toggle.onclick = () => run(async () => {
+    if (panel.hidden) {
+      const record = await api('attempt', {attempt_id: parent_attempt_id});
+      // Don't offer a link to the latest version in place of the original attempt.
+      panel.replaceChildren(text('small', `我的父单履约记录 · 尝试 ${parent_attempt_id}`), attemptCard(record));
+    }
+    panel.hidden = !panel.hidden;
+    toggle.textContent = panel.hidden ? label : '收起原父单履约记录';
+  });
+}
+
 // The active form owns its text. Only park drafts for other tasks, in this page's memory.
 const deliveryDrafts = new Map();
 function renderSubmission(row, supported, previous) {
@@ -1702,6 +1728,7 @@ async function show(task_id, expectedAttempt) {
   }
   $('parentJob').hidden = !row.parent_attempt_id;
   $('parentJob').onclick = () => run(() => show(row.parent_task_id, row.parent_attempt_id));
+  renderParentRecord(row);
   $('children').hidden = !(row.attempt_id && row.terms.subcontract);
   $('children').onclick = () => run(() => childJobs(row.attempt_id, 'list'));
   $('childReviews').hidden = $('children').hidden || row.worker !== member;

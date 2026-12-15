@@ -23,6 +23,7 @@ FIELDS = {
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
     'rotate': {'credential_id': 32, 'replacement_hash': 64},
     'me': {}, 'lobby': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
+    'attempt': {'attempt_id': 32},
     'attempts': {'before': int}, 'postings': {'before': int}, 'reviews': {'before': int},
     'deliveries': {'before': int}, 'disputes': {'before': int}, 'outcomes': {'before': int},
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
@@ -437,6 +438,11 @@ def query(db, actor, action, data, now):
                     (actor, data['before'], data['before']))
     if action == 'wallet':
         return wallet(db, actor)
+    if action == 'attempt':
+        record = attempts.lookup(db, actor, data['attempt_id'], now)
+        if record is None:
+            raise Problem(*MISSING)
+        return record
     if action == 'attempts':
         return attempts.history(db, actor, data['before'], now, page, closed=data.get('closed', False))
     if action == 'postings':

@@ -19,6 +19,8 @@ B 可以先在父单交付框写下「UTC 即」，不点提交，再去查看�
 
 子单可另约时限、主动放弃、延期、异议和再分包，不继承父单条款。父单和子单的[延期](timed.md#在网页分段延期)须分别办理。父单一旦提交、主动放弃或超时，本轮不能再发子单。若父单重开，「查看原父单」不会跳到新一轮；旧子单仍可独立履约、结算。
 
+**从子单查原父单**：B 可在自己发布的子单详情点「核对原父单履约记录」，不离开子单就能查父单的执行截止或结案退罚。点「核对本轮分包支出」核对该轮仍在托管的出资与已结案实付。收起再展开会重新查询。A 和 C 看得到父子关联，但不能查看 B 的履约记录。
+
 ## 用 CLI 分包
 
 三人各用自己的 `YONDER_HOME`。限时主单的 `post` 和 `take` 都要加 `--allow-subcontract`。
@@ -63,6 +65,7 @@ printf '%s' '协调世界时' | python3 -m yonder submit "$WORK" --key lookup-su
 
 ```sh
 python3 -m yonder reviews --parent-attempt-id "$PARENT"
+python3 -m yonder attempt "$PARENT"
 CHILD='替换为待验收子单的 task_id'
 python3 -m yonder show "$CHILD"
 WORK='替换为子单 show 返回的 attempt_id'

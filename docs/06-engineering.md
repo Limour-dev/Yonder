@@ -81,6 +81,7 @@
 - M1 仍无期限。M2 限时单在 `post` 和 `take` 都传 `duration_seconds`（1..2147483647）；每任务每版本仅一次尝试，`submit`、`accept` 指定尝试。绝对 UTC 截止随尝试保存，只有 `working` 计算执行时限。没有信用或经验发放。
 - `attempts` 传 `before`（首屏 0），只读本人作为接单者的[履约记录](quickstart/cli.md#核对本人履约记录)。以本人钱包首次锁押的流水序号倒序分页，按尝试 ID 关联原合同版本、有效截止、提交、异议和结案事件。实收赏金同时核对任务 ID 与结案事件，避免把后来付款计入先前尝试。全历史计数按本人 `take` 收据的 `object_id` 分类，每次成功接单只有一张，延期和重放不增加计数。后续页按 `by_source` 索引从 `seq < before` 倒序查锁押流水。计数和明细共用状态判断、查询时刻与读事务。
 - `attempts` 可加 `closed: true`。只统计手动验收、无异议领款、和解、主动放弃、已超时五类尝试。按本人 `take` 收据关联本轮押金转出，优先取退押流水序号，没有退押时取罚押流水序号，按该序号倒序分页。两种模式的 `next_before` 不混用。按 `closing_event_id` 查本人流水仍走 `history`。
+- `attempt` 传完整 `attempt_id`，用本人钱包的首次 `lock` 流水和接单者 ID 限定查询，返回与 `attempts` 单条明细相同的字段，不统计或分页。不是本人接单与尝试不存在均返回 `not_found`。子单发布者可用 `parent_attempt_id` 查自己承接的原父单，不能凭公开关联查他人履约明细。
 - `work` 传 `before`（首屏 0），与 `lobby.work` 共用本人当前未提交尝试，按有效截止点（无期限最后）、首次发单序号升序排列。续页用上页末行当时最新的锁押流水序号，从本人的原始尝试或延期段还原当时的排序位置。`child_reviews` 只计本轮直接子单当前版本中底层状态为 `submitted` 的数量。`show.pending_timeout` 表示本轮执行已到期、尚未结算。
 - `lobby.work.first` 是上述顺序的首项，没有时为 `null`。仅当首项 `pending_timeout` 为真，同一读事务和时刻再按相同顺序查第一条 `working`，在 `lobby.work.next_working` 返回 `task_id`、`attempt_id`、`deadline_at`（无期限为 `null`）。没有仍可交付的尝试时，`next_working` 本身为 `null`。
 - `postings` 传 `before`（首屏 0），用 `active_by_publisher` 部分索引查询本人发布、底层状态为 `open` 或 `working` 的委托，按 `tasks.seq` 倒序分页。`can_cancel` 复用 `effective_tasks` 的判断；当前尝试的 `effective_attempts.deadline_at` 不晚于本次查询时间时，清单显示 `pending_timeout`，不改库。`counts` 和明细共用读事务，`me` 不统计这份清单。

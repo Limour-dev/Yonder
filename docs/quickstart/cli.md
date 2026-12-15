@@ -168,6 +168,8 @@ python3 -m yonder outcomes --parent-attempt-id PARENT_ATTEMPT_ID
 
 在 B 的终端运行 `python3 -m yonder attempts`，或登录网页点「履约记录」。第一次接单并通过验收后，应看到 `total` 为 1，`counts.accepted` 为 1，实收赏金 500 G、退押 100 G。A 只发布没接单，履约记录为空。
 
+**已知尝试 ID**：`python3 -m yonder attempt ATTEMPT_ID` 直接查本人这一次接单，不必翻页。比如 B 从 `reviews` 找到子单，用它的 `parent_attempt_id` 查原父单，核对 `version`、`state`、截止点和退罚。即使 B 已重接同一委托，也不会换到新一轮。不是本人接下的尝试和不存在的 ID 都返回 `not_found`。
+
 **离线后查最近结案**：在「履约记录」点「只看结案」，或运行：
 
 ```sh

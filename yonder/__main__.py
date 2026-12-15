@@ -165,6 +165,8 @@ def arguments():
                               help='only direct children of this exact attempt')
     show = commands.add_parser('show', help='read contract and authorized delivery')
     show.add_argument('task_id')
+    attempt = commands.add_parser('attempt', help='read one of my work attempts, even after a retake')
+    attempt.add_argument('attempt_id', help='full attempt ID, e.g. parent_attempt_id from a child I posted')
     post = commands.add_parser('post', help='escrow reward for a commission')
     post.add_argument('title')
     post.add_argument('--criteria', required=True)

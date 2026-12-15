@@ -66,12 +66,12 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 找到我发布后收到的交付 | [待验收与异议](quickstart/cli.md#待验收与异议) |
 | 我接的单有异议，想找待回应的提案 | [接单异议清单](quickstart/dispute.md#离线后查看接单异议) |
 | 核对发单实付、退款或某一轮分包实付和未结案托管 | [发单结案记录](quickstart/cli.md#发单结案记录) |
-| 按最近结案查实收赏金、退罚押金与本人流水 | [履约记录 → 只看结案](quickstart/cli.md#核对本人履约记录) |
+| 按尝试 ID 或最近结案查实收赏金、退罚押金与本人流水 | [履约记录 → 只看结案](quickstart/cli.md#核对本人履约记录) |
 | 限制谁能接单 | [指定成员、优先期与排除名单](quickstart/eligibility.md) · [放弃优先权](quickstart/eligibility.md#放弃优先权) |
 | 试试限时单 | [超时重开](quickstart/timed.md) · [主动放弃](quickstart/timed.md#主动放弃) · [分段延期](quickstart/timed.md#在网页分段延期) |
 | 对交付有异议，想协商退款 | [异议与和解](quickstart/dispute.md) |
 | 签约时约定领款条件，离线后从大厅找到最早可领款的一单 | [约定无异议领款](quickstart/dispute.md#约定无异议领款) |
-| 把部分工作交给第三位成员 | [自筹分包](quickstart/subcontract.md) |
+| 找第三位成员分包，从子单查原父单履约记录 | [自筹分包](quickstart/subcontract.md) |
 | 取名、续租或出价 | [昵称租约与稀有昵称竞拍](quickstart/names.md) |
 | 查看续约提醒、中标与退款 | [昵称通知](quickstart/names.md#昵称通知) |
 | 管理身份 | [撤回未使用的邀请码](quickstart/members.md#撤回未使用的邀请码) · [成员凭证轮换](quickstart/members.md#成员凭证轮换) |

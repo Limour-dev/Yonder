@@ -94,6 +94,15 @@ def closed_counts(db, actor, now, *, profile=False):
     return {state: counts[state] for state in (PROFILE_STATES if profile else CLOSED_STATES)}
 
 
+def lookup(db, actor, attempt_id, now):
+    # A public parent link is not permission to read another worker's record.
+    sql = LOCKS + CLASSIFIED + DETAILS + ' WHERE m.attempt_id=?'
+    row = db.execute(sql, ('wallet:' + actor, actor, now, attempt_id)).fetchone()
+    if row is None:
+        return None
+    return dict(row) | {'has_children': bool(row['has_children'])}
+
+
 def history(db, actor, before, now, page, closed=False):
     if closed:
         counts = closed_counts(db, actor, now)
