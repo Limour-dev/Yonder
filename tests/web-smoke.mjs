@@ -394,6 +394,15 @@ test('Child review: check my original parent attempt in place after a retake', a
     await click('#enter');
     await click('#ledger');
     await check(`!q('findTransfers').hidden && !q('transferId').value && q('allTransfers').hidden`);
+    await click('#payments');
+    await check(`q('heading').innerText.includes('赏金收付') && q('payments').hidden && !q('allTransfers').hidden`);
+    if (who === 'C') {
+      await check(`q('items').childElementCount === 1 && q('items').innerText.includes('收到赏金 · 200 G') &&
+        q('items').innerText.includes('父尝试 ${first.attempt_id}') && !q('items').innerText.includes('退还押金') &&
+        !q('items').innerText.includes('本人实付') && !q('items').textContent.includes('child delivery')`);
+    } else {
+      await check(`q('items').innerText.includes('暂无赏金收付') && !q('items').textContent.includes('${paid.closing_event_id}')`);
+    }
     await evaluate(`q('transferId').value = '${paid.closing_event_id}'`);
     await click('#findTransfers button');
     await check(`q('heading').innerText.includes('${paid.closing_event_id}') && !q('allTransfers').hidden && q('more').hidden`);
@@ -516,6 +525,21 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   await click('#items .moreOutcomes');
   await check(`q('items').querySelectorAll('article article').length === 22 && q('items').querySelector('.moreOutcomes').hidden`);
   await check(`q('items').textContent.includes('${take.attempt_id}') && !q('items').textContent.includes('${other.task_id}')`);
+
+  // With no IDs, B can find both sides even after a page of unrelated refunds.
+  await click('#ledger');
+  await check(`!q('items').textContent.includes('${take.attempt_id}')`);
+  await click('#payments');
+  await click('#refresh');
+  await check(`q('heading').innerText.includes('赏金收付') && q('items').childElementCount === 2 && q('more').hidden`);
+  await check(`q('items').firstElementChild.innerText.includes('收到赏金 · 5 G') &&
+    q('items').firstElementChild.innerText.includes('委托 ${main.task_id}') &&
+    q('items').lastElementChild.innerText.includes('支付赏金 · 5 G') &&
+    q('items').lastElementChild.innerText.includes('本人实付 5 G · 历史罚押 0 G') &&
+    q('items').lastElementChild.innerText.includes('查词') && q('items').lastElementChild.innerText.includes('父尝试 ${parent.attempt_id}') &&
+    !q('items').textContent.includes('${other.task_id}')`);
+  await click('#items > :last-child button');
+  await check(`q('eventTask').innerText.includes('尝试 ${take.attempt_id}') && !q('payments').hidden`);
 });
 
 test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and Q&A with library citations', {timeout: 60000}, async t => {

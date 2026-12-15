@@ -121,6 +121,8 @@ def validate(action, data, key):
         fields['event_id'] = 32
     elif action == 'history' and 'task_id' in data:
         fields['task_id'] = 32
+    elif action == 'history' and 'payments' in data:
+        fields['payments'] = bool
     if action in ('post', 'list', 'postings', 'reviews', 'outcomes') and 'parent_attempt_id' in data:
         fields['parent_attempt_id'] = 32
     if action == 'post':
@@ -373,7 +375,7 @@ def page(db, sql, params):
     return {'items': rows[:PAGE_SIZE], 'next_before': more}
 
 
-def transfer_history(db, actor, before, event_id=None, task_id=None):
+def transfer_history(db, actor, before, event_id=None, task_id=None, payments=False):
     # An internal move affects both balances. System accounts have NULL owners;
     # use IS so issuance and rent never turn a delta into NULL.
     sql = '''SELECT t.*,e.created_at,
@@ -402,15 +404,38 @@ def transfer_history(db, actor, before, event_id=None, task_id=None):
     else:
         sql += '''(t.source IN (SELECT id FROM accounts WHERE owner=?1)
                    OR t.destination IN (SELECT id FROM accounts WHERE owner=?1))'''
+        if payments:
+            # Unary + keeps SQLite from scanning every guild payment via
+            # (kind,reference) instead of using the member's two endpoint indexes.
+            sql += " AND +t.kind='pay'"
     result = page(db, sql + ' ORDER BY t.seq DESC LIMIT ?', params)
-    if (event_id is not None or task_id is not None) and result['items']:
-        contexts = transfer_contexts(db, {row['event_id'] for row in result['items']})
-        if task_id is not None:
-            for row in result['items']:
+    rows = result['items']
+    if rows and (event_id or task_id or payments):
+        contexts = transfer_contexts(db, {row['event_id'] for row in rows})
+        if event_id is None:
+            for row in rows:
                 row['event_task'] = contexts[row['event_id']]
         elif event_id in contexts:
             result['event_task'] = contexts[event_id]
+        if payments:
+            payment_costs(db, actor, rows)
     return result
+
+
+def payment_costs(db, actor, rows):
+    # Only publishers can reconcile their own funding and refunds. The rest of
+    # the payout came from earlier forfeits, even after a full funding refund.
+    outgoing = {row['reference']: row for row in rows if row['escrow_delta_g'] < 0}
+    if not outgoing:
+        return
+    marks = ','.join('?' for _ in outgoing)
+    sql = f'''SELECT f.reference, f.amount_g-coalesce(r.amount_g,0) spent
+              FROM transfers f LEFT JOIN transfers r ON r.kind='return' AND r.reference=f.destination
+              WHERE f.kind='fund' AND f.source='wallet:' || ? AND f.reference IN ({marks})'''
+    for task_id, spent in db.execute(sql, (actor, *outgoing)):
+        row = outgoing[task_id]
+        row['publisher_spent_g'] = spent
+        row['prior_forfeit_g'] = row['amount_g'] - spent
 
 
 def transfer_contexts(db, event_ids):

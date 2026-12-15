@@ -187,6 +187,8 @@ class Attempts(ContractCase):
                           outcome['worker_reward_g'], outcome['closing_event_id']),
                          ('settled', 500, 0, 0, receipt['event_id']))
         # A full refund has no pay transfer. Both parties must still see the settlement.
+        for actor in (self.a, self.b):
+            self.assertEqual(self.call(actor, 'history', dict(before=0, payments=True))['items'], [])
         common = dict(state='settled', closed_at=at(100), closing_event_id=receipt['event_id'], worker_reward_g=0)
         self.assertEqual(self.show()['closing'], common | dict(funding_event_id=outcome['funding_event_id'],
                          publisher_funding_g=500, publisher_refund_g=500, publisher_spent_g=0, prior_forfeit_g=0))
@@ -242,7 +244,18 @@ class Attempts(ContractCase):
         self.assertEqual(page['total'], PAGE_SIZE + 1)
         self.assertEqual([row['attempt_id'] for row in page['items']],
                          [ref['attempt_id'] for ref in order[:0:-1]])
+        payments = dict(before=0, payments=True)
+        for invalid in ({'event_id': task['event_id']}, {'task_id': task['task_id']}, {'payments': 1}):
+            self.reject('invalid_fields', self.b, 'history', payments | invalid)
+        first = self.call(self.b, 'history', payments)
+        self.assertEqual(len(first['items']), PAGE_SIZE)
+        self.assertEqual(first['next_before'], first['items'][-1]['seq'])
         self.call(self.a, 'accept', attempts[1], 'last')
+        last = self.call(self.b, 'history', payments | {'before': first['next_before']})
+        self.assertIsNone(last['next_before'])
+        rows = first['items'] + last['items']
+        self.assertEqual([r['event_task']['attempt_id'] for r in rows], [r['attempt_id'] for r in reversed(order)])
+        self.assertEqual({r['kind'] for r in rows}, {'pay'})
         older = self.closed(self.b, page['next_before'])
         self.assertEqual(older['counts']['accepted'], PAGE_SIZE + 2)
         self.assertEqual([row['attempt_id'] for row in older['items']], [order[0]['attempt_id']])

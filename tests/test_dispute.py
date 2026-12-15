@@ -96,6 +96,15 @@ class Dispute(ContractCase):
         offer = self.call(self.a, 'propose', proposal)
         self.assertEqual((offer['worker_reward_g'], offer['total_deposit_g']), (100, 200))
         self.call(self.c, 'settle', self.confirmation(offer))
+        payments = dict(before=0, payments=True)
+        sent, = self.call(self.a, 'history', payments)['items']
+        self.assertEqual((sent['amount_g'], sent['publisher_spent_g'], sent['prior_forfeit_g']), (100, 0, 100))
+        self.assertEqual(self.call(self.b, 'history', payments)['items'], [])  # forfeited, not paid
+        received, = self.call(self.c, 'history', payments)['items']
+        self.assertEqual(received['event_task'], sent['event_task'])
+        self.assertEqual((received['event_id'], received['available_delta_g']), (sent['event_id'], 100))
+        self.assertNotIn('publisher_spent_g', received)
+        self.assertNotIn('prior_forfeit_g', received)
         for actor, amount in ((self.a, 1000), (self.b, 900), (self.c, 1100)):
             wallet = self.call(actor, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (amount, 0))
@@ -300,6 +309,10 @@ class ReviewWindow(ContractCase):
         for actor in (self.a, self.c):
             context = self.call(actor, 'history', query)['event_task']
             self.assertEqual((context['action'], context['attempt_id']), ('claim-payment', fresh['attempt_id']))
+            payment, = self.call(actor, 'history', dict(before=0, payments=True))['items']
+            self.assertEqual(payment['event_task'], context)
+            if actor == self.a:
+                self.assertEqual((payment['publisher_spent_g'], payment['prior_forfeit_g']), (500, 100))
         self.assertNotIn('event_task', self.call(self.b, 'history', query))
         for actor, amount in ((self.a, 500), (self.b, 900), (self.c, 1600)):
             wallet = self.call(actor, 'wallet')

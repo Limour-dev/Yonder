@@ -162,6 +162,8 @@ def arguments():
                                help='my transfers for one event and the related task version and attempt, if any')
             scope.add_argument('--task-id', default=argparse.SUPPRESS,
                                help='my transfers across all versions of this task, excluding subcontracts')
+            scope.add_argument('--payments', action='store_true', default=argparse.SUPPRESS,
+                               help='only reward payments I sent or received, with task and attempt IDs; no refunds')
         if action == 'failures':
             page.add_argument('task_id')
         if action in ('list', 'postings', 'reviews', 'outcomes'):

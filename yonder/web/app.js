@@ -568,11 +568,21 @@ function renderEventTask(row) {
   panel.append(node);
 }
 
+function paymentTransfer(row) {
+  const node = ledgerTransfer(row);
+  const {title, task_id, parent_attempt_id} = row.event_task;
+  node.prepend(text('strong', title), text('small', `委托 ${task_id}` + (parent_attempt_id ? ` · 父尝试 ${parent_attempt_id}` : '')));
+  return node;
+}
+
 function ledgerTransfer(row) {
   const node = transfer(row);
   if (row.event_task) {
     const {action, version, attempt_id} = row.event_task;
     node.prepend(text('span', `${transferActions[action]} · v${version}` + (attempt_id ? ` · 尝试 ${attempt_id}` : '')));
+  }
+  if (row.publisher_spent_g !== undefined) {
+    node.append(text('span', `本人实付 ${money(row.publisher_spent_g)} · 历史罚押 ${money(row.prior_forfeit_g)}`));
   }
   const open = text('button', '按此事件查流水', 'quiet');
   open.onclick = () => run(() => list('history', 0, {event_id: row.event_id}));
@@ -1456,14 +1466,17 @@ function renderList(action, before, page, filters = {}) {
   listing = action;
   if (action === 'opportunities') renderSubscriptions(page);
   view('listing');
-  const [heading, render, empty] = listings[action];
+  let [heading, render, empty] = listings[action];
   $('heading').textContent = parent_attempt_id ? `${heading} · 仅父尝试 ${parent_attempt_id} 的直接子单` : heading;
   $('findTransfers').hidden = action !== 'history';
   renderEventTask(page.event_task);
   if (action === 'history') {
+    if (!filters.event_id) render = filters.payments ? paymentTransfer : ledgerTransfer;
     $('historyScope').value = filters.task_id ? 'task_id' : 'event_id';
     $('transferId').value = filters.task_id ?? filters.event_id ?? '';
-    $('allTransfers').hidden = !filters.event_id && !filters.task_id;
+    $('payments').hidden = !!filters.payments;
+    $('allTransfers').hidden = !filters.event_id && !filters.task_id && !filters.payments;
+    if (filters.payments) $('heading').textContent = `${heading} · 赏金收付（不含退押和退款）`;
     if (filters.event_id) $('heading').textContent = `${heading} · 事件 ${filters.event_id}`;
     if (filters.task_id) $('heading').textContent = `${heading} · 委托 ${filters.task_id}（所有版本，不含子单）`;
   }
@@ -1490,12 +1503,13 @@ function renderList(action, before, page, filters = {}) {
       if (moved.has(node.dataset.work)) node.remove();
     }
   }
-  $('items').append(...page.items.map(action === 'history' && !filters.event_id ? ledgerTransfer : render));
+  $('items').append(...page.items.map(render));
   if (!$('items').childElementCount) {
     let message = empty;
     if (action === 'disputes' && incomingOnly) message = '暂无待回应的和解方案。';
     if (filters.event_id) message = '未查到本人流水。请核对事件 ID；此结果不能证明事件不存在。';
     if (filters.task_id) message = '未查到本人流水。请核对委托 ID；此结果不能证明委托不存在。';
+    if (filters.payments) message = '暂无赏金收付。零赏金和解请查发单结案记录或履约记录。';
     $('items').append(text('p', message));
   }
   $('more').hidden = page.next_before === null;
@@ -1505,6 +1519,7 @@ function renderList(action, before, page, filters = {}) {
 $('board').onclick = () => run(() => list('list'));
 $('opportunities').onclick = () => run(() => list('opportunities'));
 $('ledger').onclick = $('allTransfers').onclick = () => run(() => list('history'));
+$('payments').onclick = () => run(() => list('history', 0, {payments: true}));
 $('findTransfers').onsubmit = event => {
   event.preventDefault();
   run(() => list('history', 0, {[$('historyScope').value]: $('transferId').value}));
