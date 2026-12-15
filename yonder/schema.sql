@@ -69,7 +69,7 @@ CREATE TABLE attempts (
     version INTEGER NOT NULL,
     worker TEXT NOT NULL REFERENCES members(id),
     taken_at TEXT NOT NULL,
-    deadline_at TEXT CHECK (deadline_at > taken_at), -- NULL for untimed attempts
+    deadline_at TEXT NOT NULL CHECK (deadline_at > taken_at),
     UNIQUE (task_id,version),
     FOREIGN KEY (task_id,version) REFERENCES contracts(task_id,version)
 ) STRICT;
@@ -82,7 +82,7 @@ CREATE TABLE submissions (
     attempt_id TEXT PRIMARY KEY REFERENCES attempts(id),
     body TEXT NOT NULL,
     submitted_at TEXT NOT NULL,
-    claimable_at TEXT CHECK (claimable_at > submitted_at)
+    claimable_at TEXT NOT NULL CHECK (claimable_at > submitted_at)
 ) STRICT;
 
 -- Each committed mutation also serves as its idempotency receipt.
@@ -307,7 +307,7 @@ CREATE TABLE failure_notes (
 CREATE TABLE disputes (
     attempt_id TEXT PRIMARY KEY REFERENCES submissions(attempt_id),
     event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    fallback_at TEXT,
+    fallback_at TEXT NOT NULL,
     body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 8192)
 ) STRICT;
 CREATE VIEW effective_tasks AS
@@ -375,7 +375,7 @@ CREATE TABLE initial_decisions (
 CREATE TABLE appeals (
     attempt_id TEXT PRIMARY KEY REFERENCES initial_decisions(attempt_id),
     event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    fallback_at TEXT,
+    fallback_at TEXT NOT NULL,
     body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 2048)
 ) STRICT;
 -- A timely appeal replaces the first clock. Without appeal, preserve the entire
@@ -388,7 +388,7 @@ CREATE VIEW dispute_deadlines AS
                 ELSE d.fallback_at END release_at,
            CASE WHEN a.event_id IS NULL THEN i.publisher_refund_g END award_g
     FROM disputes d LEFT JOIN initial_decisions i USING(attempt_id)
-    LEFT JOIN appeals a USING(attempt_id) WHERE d.fallback_at IS NOT NULL;
+    LEFT JOIN appeals a USING(attempt_id);
 CREATE VIEW pending_releases AS
     SELECT t.id task_id,d.* FROM tasks t JOIN dispute_deadlines d ON d.attempt_id=t.current_attempt
     WHERE t.state='submitted';
@@ -434,7 +434,7 @@ CREATE TABLE transfers (
     seq INTEGER PRIMARY KEY,
     event_id TEXT NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     kind TEXT NOT NULL CHECK (kind IN ('grant','fund','lock','pay','return','forfeit',
-                                      'ubi','gift','sponsor','sponsor_refund',
+                                      'ubi','gift','sponsor','sponsor_refund','treasury',
                                       'bounty_fund','bounty_pay','bounty_refund',
                                       'seed_fund','allocate','release_budget',
                                       'name_bid','name_refund','name_rent','memory_rent')),

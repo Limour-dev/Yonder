@@ -375,7 +375,7 @@ class OutcomeRecovery(BackupWindow):
     def check_settlement(self, refund, payout, *, reopen=False):
         before, after = self.path.parent / 'before', self.path.parent / 'after'
         self.call(self.c, 'join', self.invitation())
-        options = OPTIONS | {'allow_dispute': True}
+        options = OPTIONS
         task = self.call(self.a, 'post', POST | options)['task_id']
         take = dict(task_id=task, version=1) | options
         if reopen:
@@ -521,8 +521,8 @@ class AttemptRecovery(BackupWindow, ContractCase):
     def test_submission_in_inspection_window_stops_only_the_next_snapshot(self):
         self.start_contract(OPTIONS)
         attempt = self.ref['attempt_id']
-        task = self.call(self.a, 'post', POST, 'untimed')['task_id']
-        other = self.call(self.b, 'take', dict(task_id=task, version=1), 'untimed')['attempt_id']
+        task = self.call(self.a, 'post', POST, 'default')['task_id']
+        other = self.call(self.b, 'take', dict(task_id=task, version=1), 'default')['attempt_id']
 
         def submit():
             self.call(self.b, 'submit', self.ref | {'body': 'private delivery'})
@@ -533,7 +533,7 @@ class AttemptRecovery(BackupWindow, ContractCase):
             self.assertEqual(report['timers']['due_count'], due)
             self.assertEqual(report['attempt_states'][attempt]['state'], state)
             self.assertEqual(report['attempt_states'][other]['state'], 'working')
-            self.assertIsNone(report['attempt_states'][other]['deadline_at'])
+            self.assertEqual(report['attempt_states'][other]['deadline_at'], at(86400))
             self.assertNotIn('private delivery', str(report))
 
 

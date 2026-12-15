@@ -123,8 +123,8 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 
 `attempt_states` 只列所查尝试。`state` 为 `missing` 时先核对 ID 和快照。其他状态与[本人履约记录](cli.md#核对本人履约记录)一致：
 
-- 核对接单时的 `version`、最后一次成功延期后的 `deadline_at` 和累计锁入的 `total_deposit_g`。无期限单的截止点为 `null`。`working` 仍在执行，`pending_timeout` 已到截止点但尚未结算，**恢复计时可能立即罚没全部押金**。
-- `submitted`、`disputed` 已停止执行计时，`accepted`、`claimed`、`settled` 已结案。保留的截止点不是新的计时。`deposit_returned_g` 是已退押金，`forfeit_g` 是已转入赏金的金额，未发生时为零。
+- 核对接单时的 `version`、最后一次成功延期后的 `deadline_at` 和累计锁入的 `total_deposit_g`。`working` 仍在执行，`pending_timeout` 已到截止点但尚未结算，**恢复计时可能立即罚没全部押金**。
+- `submitted`、`disputed` 已停止执行计时，`accepted`、`claimed`、`settled`、`arbitrated`、`fallback` 已结案。保留的截止点不是新的计时。`deposit_returned_g` 是已退押金，`forfeit_g` 是已转入赏金的金额，未发生时为零。
 - `abandoned` 或 `timed_out` 时，核对 `reopened_version` 和 `reopened_reward_g`。这是这次失败直接产生的版本与赏金，不一定是当前版本；其他状态这两项为 `null`。
 
 例如初始 60 秒，押 100 G，先后追加 100、200 G，各延 30 秒。在第 75 秒后 1 微秒主动放弃。原时段不退，第一段延期剩余不足一半退 49 G，下一段尚未开始退 200 G。第 90 秒检查三份快照：

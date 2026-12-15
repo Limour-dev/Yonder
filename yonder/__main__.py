@@ -199,7 +199,7 @@ def arguments():
                               ('questions', 'search guild questions and answers by literal substring'),
                               ('question', 'read a question, chosen answer and other answers'),
                               ('opportunities', 'my keywords and eligible, undismissed matches or targeted jobs'),
-                              ('work', 'my unsubmitted jobs by effective deadline, untimed last'),
+                              ('work', 'my unsubmitted jobs by effective deadline'),
                               ('deliveries', 'my submissions still awaiting acceptance or settlement'),
                               ('attempts', 'my work attempts, outcomes and payments'),
                               ('disputes', 'unresolved disputes on jobs I took'),
@@ -285,15 +285,11 @@ def arguments():
         command.add_argument('--version', type=int, required=True)
     for command in (post, take):
         command.add_argument('--duration-seconds', type=int, default=argparse.SUPPRESS,
-                             help='set/confirm execution limit; timeout adds deposit to reward')
-        command.add_argument('--allow-abandon', action='store_true', default=argparse.SUPPRESS,
-                             help='set/confirm timed option: leave a note for a prorated refund')
+                             help='execution limit (default 86400); timeout forfeits deposit; may abandon with note')
         command.add_argument('--extension-seconds', type=int, default=argparse.SUPPRESS,
-                             help='with --allow-abandon, agree on each extension period; doubles deposit')
-        command.add_argument('--allow-dispute', action='store_true', default=argparse.SUPPRESS,
-                             help='set/confirm timed option: post-submission dispute and mutual settlement')
+                             help='period per extension (default execution limit); doubles deposit')
         command.add_argument('--jurors', nargs=3, dest='juror_ids', default=argparse.SUPPRESS, metavar='ID',
-                             help='with --allow-dispute: agree on three jurors who may read delivery and objection; '
+                             help='agree on three jurors who may read delivery and objection; '
                                   'two identical refund votes bind both parties (standalone plaintext tasks only)')
         command.add_argument('--reserves', nargs='+', dest='reserve_ids', default=argparse.SUPPRESS, metavar='ID',
                              help='one to three ordered alternates shared across rounds; requires --replacement-seconds')
@@ -304,12 +300,10 @@ def arguments():
         command.add_argument('--appeal-seconds', type=int, default=argparse.SUPPRESS,
                              help='hold after first majority or split; downtime counts')
         command.add_argument('--fallback-seconds', type=int, default=argparse.SUPPRESS,
-                             help='with --allow-dispute and --fallback-refund: auto-release after dispute, '
-                                  'preserve appeal window, pay unappealed majority at expiry or restart on appeal')
-        command.add_argument('--fallback-refund', dest='fallback_refund_g', type=int, default=argparse.SUPPRESS,
-                             help='agreed refund in G if unresolved, 0 to original funding; worker gets rest and deposit')
+                             help='unresolved dispute timeout (default 259200); initial reward to public fund, '
+                                  'or split on official tasks (odd G to worker); return deposit and pay extras to worker')
         command.add_argument('--review-seconds', type=int, default=argparse.SUPPRESS,
-                             help='with --allow-dispute: worker may claim full payment this long after '
+                             help='worker may claim full payment this long (default 259200 seconds) after '
                                   'submission unless disputed; downtime counts')
         command.add_argument('--allow-subcontract', action='store_true', default=argparse.SUPPRESS,
                              help='set/confirm timed option: worker may post independently funded children')
@@ -342,20 +336,18 @@ def arguments():
     replace.add_argument('--juror-id', required=True)
     replace.add_argument('--reserve-id', required=True, help='next_reserve_id from show')
     appeal = commands.add_parser('appeal', help='party: seek a new vote with a plaintext reason on stdin')
-    finalize = commands.add_parser('finalize-award', help='party: release an unappealed majority after the window')
     for command in (vote, recuse, replace):
         command.add_argument('--case-id', required=True, help='arbitration.case_id from show')
-    for command in (appeal, finalize):
-        command.add_argument('--decision-id', required=True, help='arbitration.initial.decision_id from show')
-    for command in (propose, settle, vote, finalize, appeal, recuse, replace):
+    appeal.add_argument('--decision-id', required=True, help='arbitration.initial.decision_id from show')
+    for command in (propose, settle, vote, appeal, recuse, replace):
         command.add_argument('attempt_id')
-    for command in (propose, settle, vote, finalize):
+    for command in (propose, settle, vote):
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
                              help='G to refund from original reward; worker gets remainder and all deposits')
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, claim, dispute, propose, settle,
                     report, restrict, dismiss_report, lift, contest, delegate, revoke_grant, proxy_submit, proxy_extend,
                     publish_bounty, enter, reject, award, cancel_bounty,
-                    arbitrate, vote, recuse, replace, appeal, finalize,
+                    arbitrate, vote, recuse, replace, appeal,
                     subscribe, unsubscribe, dismiss, share, withdraw, ask, answer, choose,
                     opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')

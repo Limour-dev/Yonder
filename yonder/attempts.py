@@ -180,7 +180,7 @@ def postings(db, actor, before, now, page, *, parent_attempt_id=None):
     for item in result['items']:
         item['can_cancel'] = bool(item['can_cancel'])
         terms = json.loads(item.pop('terms'))
-        item['duration_seconds'] = terms.get('duration_seconds')
+        item['duration_seconds'] = terms['duration_seconds']
         if 'official' in terms:
             item['official'] = terms['official']
     return result | {'total': sum(counts.values()), 'counts': counts}
@@ -214,7 +214,7 @@ def claim_windows(db, actor, now, identity):
                  SELECT p.task_id,p.attempt_id,s.claimable_at,s.rowid seq,
                         CASE WHEN s.claimable_at<=? THEN 'ready' ELSE 'upcoming' END phase
                  FROM pending p JOIN submissions s ON s.attempt_id=p.attempt_id
-                 WHERE p.state='submitted' AND s.claimable_at IS NOT NULL
+                 WHERE p.state='submitted'
              ), ranked AS (
                  SELECT *,count(*) OVER (PARTITION BY phase) count,
                         row_number() OVER (PARTITION BY phase ORDER BY claimable_at,seq) position
@@ -250,7 +250,7 @@ def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=
                  WHERE (?=0 OR s.rowid<?) ORDER BY s.rowid DESC LIMIT ?
              )
              SELECT p.*,
-                    a.worker,c.title,c.reward_g,c.parent_attempt_id,c.terms,a.deadline_at IS NOT NULL timed,
+                    a.worker,c.title,c.reward_g,c.parent_attempt_id,c.terms,
                     (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || a.id) total_deposit_g,
                     e.actor latest_offer_actor
              FROM batch p
@@ -261,13 +261,11 @@ def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=
              ORDER BY p.seq DESC'''
     result = page(db, scope + sql, (actor, *filters, before, before))
     for item in result['items']:
-        item['timed'] = bool(item['timed'])
         terms = json.loads(item.pop('terms'))
-        item['allows_dispute'] = bool(terms['dispute'])
         if 'official' in terms:
             item['official'] = terms['official']
         claimable_at = item.pop('claimable_at')
-        if claimable_at and item['state'] == 'submitted':
+        if item['state'] == 'submitted':
             item.update(claim_status(claimable_at, now, as_worker))
     counts = review_counts(db, actor, scope, filters)
     return result | {'total': sum(counts.values()), 'counts': counts}
@@ -349,20 +347,21 @@ def child_escrow(db, actor, parent_attempt_id):
     return dict(db.execute(sql, (actor, parent_attempt_id)).fetchone())
 
 
-# The (kind,reference) index supplies both transfer sequences without reading
-# amounts. A partial settlement has both: page by payment, not by refund.
+# A treasury-only settlement has neither payment nor refund. Pick one cursor per closing.
 OUTCOME_ROWS = ''', batch AS (
-                 SELECT coalesce(p.seq,r.seq) seq,o.task_id,o.version,o.attempt_id,
-                        p.seq payment,r.seq refund
+                 SELECT coalesce(p.seq,r.seq,k.seq) seq,o.task_id,o.version,o.attempt_id,
+                        p.seq payment,r.seq refund,k.seq treasury
                  FROM closed o
                  LEFT JOIN transfers p ON p.kind='pay' AND p.reference=o.task_id
                  LEFT JOIN transfers r ON r.kind='return' AND r.reference='reward:' || o.task_id
-                 WHERE (?=0 OR coalesce(p.seq,r.seq)<?) ORDER BY seq DESC LIMIT ?
+                 LEFT JOIN transfers k ON k.kind='treasury' AND k.reference=o.task_id
+                 WHERE (?=0 OR coalesce(p.seq,r.seq,k.seq)<?) ORDER BY seq DESC LIMIT ?
              )
              SELECT o.seq,o.task_id,o.version,o.attempt_id,f.event_id funding_event_id,e.id closing_event_id,
                     CASE WHEN f.source LIKE 'budget:%' THEN substr(f.source,8) END budget_id,
                     f.amount_g publisher_funding_g,coalesce(r.amount_g,0) publisher_refund_g,
                     coalesce(p.amount_g,0) worker_reward_g,e.created_at closed_at,
+                    coalesce(k.amount_g,0) treasury_g,
                     CASE e.action WHEN 'accept' THEN 'accepted' WHEN 'settle' THEN 'settled'
                                   WHEN 'claim-payment' THEN 'claimed'
                                   WHEN 'award-dispute' THEN 'arbitrated'
@@ -375,7 +374,8 @@ OUTCOME_ROWS = ''', batch AS (
              JOIN transfers f ON f.kind='fund' AND f.reference=o.task_id
              LEFT JOIN transfers p ON p.seq=o.payment
              LEFT JOIN transfers r ON r.seq=o.refund
-             JOIN events e ON e.id=coalesce(p.event_id,r.event_id)
+             LEFT JOIN transfers k ON k.seq=o.treasury
+             JOIN events e ON e.id=coalesce(p.event_id,r.event_id,k.event_id)
              JOIN contracts c ON c.task_id=o.task_id AND c.version=o.version
              LEFT JOIN attempts a ON a.id=o.attempt_id
              ORDER BY o.seq DESC'''
@@ -404,6 +404,8 @@ def closing(db, actor, task, now):
         record = lookup(db, actor, task['attempt_id'], now)
         fields += ('deposit_returned_g',)
     result = {key: record[key] for key in fields}
+    if result['state'] == 'fallback':
+        result['treasury_g'] = task['terms']['dispute']['fallback_treasury_g']
     if actor == task['publisher']:
         if record['budget_id']:
             result['budget_id'] = record['budget_id']

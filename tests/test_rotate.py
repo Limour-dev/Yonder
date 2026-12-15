@@ -65,7 +65,7 @@ class Rotation(GuildTest):
         self.assert_ledger(2000)
 
     def test_timers_and_private_records_follow_member_not_key(self):
-        opts = dict(duration_seconds=600, allow_abandon=True, allow_dispute=True)
+        opts = dict(duration_seconds=600)
         task = dict(task_id=self.call(self.a, 'post', POST | opts)['task_id'])
         first = self.call(self.b, 'take', task | opts | {'version': 1})
         self.call(self.b, 'abandon', dict(attempt_id=first['attempt_id'], body='private note'))
@@ -114,7 +114,7 @@ class RotateCLI(ClientCase):
         snapshot = self.root / 'snapshot'
         self.server_command('backup', self.guild, snapshot)
         self.stop()
-        self.start(snapshot)
+        self.start(snapshot, '--resume-timers')
         accept = ('accept', attempt, '--key', 'a')
         for args in [('me',), ('reviews',), ('show', task), join, post, rotate, accept]:
             self.cli('old', *args, error='unauthorized')

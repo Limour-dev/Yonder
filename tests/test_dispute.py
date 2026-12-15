@@ -5,12 +5,11 @@ from tests.guild import POST
 from yonder.store import connect
 
 
-DISPUTE = {'allow_dispute': True}
 
 
 class Dispute(ContractCase):
     def start(self, options=DURATION):
-        self.start_contract(options | DISPUTE)
+        self.start_contract(options)
 
     def submit(self):
         self.call(self.b, 'submit', self.ref | {'body': 'private delivery'})
@@ -24,18 +23,14 @@ class Dispute(ContractCase):
     def confirmation(self, offer):
         return self.ref | {'offer_id': offer['event_id'], 'publisher_refund_g': offer['publisher_refund_g']}
 
-    def test_worker_must_consent_and_cannot_dispute_after_acceptance(self):
-        task = {'task_id': self.call(self.a, 'post', POST | DURATION | DISPUTE)['task_id']}
-        take = task | DURATION | {'version': 1}
-        self.reject('state_changed', self.b, 'take', take)
-        claim = self.call(self.b, 'take', take | DISPUTE)
-        self.ref = {'attempt_id': claim['attempt_id']}
+    def test_cannot_dispute_after_acceptance(self):
+        self.start()
         self.submit()
         self.call(self.a, 'accept', self.ref)
         self.reject('state_changed', self.b, 'dispute', self.reason)
         self.assert_ledger(2000)
 
-    def test_private_evidence_no_unilateral_release_or_timeout(self):
+    def test_private_evidence_no_unilateral_release_before_deadline(self):
         self.call(self.c, 'join', self.invitation())
         self.start()
         self.reject('state_changed', self.b, 'dispute', self.ref | {'body': 'early'})
@@ -57,7 +52,7 @@ class Dispute(ContractCase):
         self.reject('forbidden', self.c, 'settle', confirm)
         self.reject('forbidden', self.b, 'settle', confirm)
         self.reject('state_changed', self.a, 'settle', confirm | {'publisher_refund_g': 1})
-        self.now = at(864000)
+        self.now = at(3600 + 259199, 999999)
         self.assertEqual(self.call(None, 'scan'), 0)
         for actor in (self.a, self.b):
             row = self.call(actor, 'show', self.task)
@@ -196,36 +191,31 @@ class Dispute(ContractCase):
 
 
 class ReviewWindow(ContractCase):
-    options = DURATION | DISPUTE | {'review_seconds': 300}
+    options = DURATION | {'review_seconds': 300}
 
-    def test_explicit_consent_only(self):
-        for missing in ('allow_dispute', 'duration_seconds'):
-            data = POST | self.options
-            del data[missing]
-            self.reject('invalid_fields', self.a, 'post', data)
+    def test_custom_window_requires_consent(self):
         for invalid in (True, 0, -1, 1.5, 2**31):
             self.reject('invalid_integer', self.a, 'post', POST | self.options | {'review_seconds': invalid})
         post = self.call(self.a, 'post', POST | self.options)
-        take = DURATION | DISPUTE | {'task_id': post['task_id'], 'version': 1}
+        take = DURATION | {'task_id': post['task_id'], 'version': 1}
         self.reject('state_changed', self.b, 'take', take)
         self.reject('state_changed', self.b, 'take', take | {'review_seconds': 299})
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
         self.assert_funded_posts(post)
 
-    def test_no_claim_by_default(self):
-        self.start_contract(DURATION | DISPUTE)
+    def test_claim_by_default_requires_worker_action(self):
+        self.start_contract({})
         self.call(self.b, 'submit', self.ref | {'body': 'text'})
-        self.now = at(864000)
-        self.reject('state_changed', self.b, 'claim-payment', self.ref)
-        self.assertNotIn('claimable_at', self.show())
+        self.now = at(259200)
         self.assertEqual(self.show()['state'], 'submitted')
+        self.assertEqual(self.call(self.b, 'claim-payment', self.ref)['worker_reward_g'], 500)
 
     def test_lobby_separates_ready_and_upcoming_even_beyond_first_page(self):
         self.call(self.c, 'join', self.invitation())
 
         def deliver(key, seconds=None, publisher=None, worker=None):
             publisher, worker = publisher or self.a, worker or self.b
-            options = DURATION | DISPUTE
+            options = DURATION.copy()
             if seconds:
                 options['review_seconds'] = seconds
             post = POST | options | {'reward_g': 10, 'deposit_g': 1}
@@ -242,30 +232,30 @@ class ReviewWindow(ContractCase):
         first = deliver('short', 60)
         tied = deliver('tie', 60)
         reverse = deliver('reverse', 30, self.b, self.a)
-        for i in range(20):
-            deliver(str(i))  # Manual review only, more recent than every window.
+        defaults = [deliver(str(i)) for i in range(20)]
         self.now = at(59, 999999)
-        self.assertEqual(windows(self.a), {'publisher': {'upcoming': first | {'count': 3}},
+        self.assertEqual(windows(self.a), {'publisher': {'upcoming': first | {'count': 23}},
                                            'worker': {'ready': reverse | {'count': 1}}})
         self.now = at(60)
-        expected = {'ready': first | {'count': 2}, 'upcoming': later | {'count': 1}}
+        expected = {'ready': first | {'count': 2}, 'upcoming': later | {'count': 21}}
         self.assertEqual(windows(self.a)['publisher'], expected)
         self.assertEqual(windows(self.b)['worker'], expected)
         self.assertEqual(windows(self.c), {'publisher': {}, 'worker': {}})
         for actor, action in ((self.a, 'reviews'), (self.b, 'deliveries')):
             page = self.call(actor, action, {'before': 0})
             self.assertTrue(page['next_before'])
-            self.assertTrue(all('claimable_at' not in row for row in page['items']))
+            self.assertTrue(all(row['claimable_at'] == at(259200) for row in page['items']))
             rows = self.call(actor, action, {'before': page['next_before']})['items']
             self.assertEqual([row['claim_ready'] for row in rows], [True, True, False])
             self.assertEqual(rows[0]['can_claim_payment'], actor == self.b)
         self.call(self.a, 'dispute', {'attempt_id': first['attempt_id'], 'body': 'private reason'})
         self.assertEqual(windows(self.b)['worker']['ready'], tied | {'count': 1})
         self.call(self.b, 'claim-payment', {'attempt_id': tied['attempt_id']})
-        self.assertEqual(windows(self.a)['publisher'], {'upcoming': later | {'count': 1}})
+        self.assertEqual(windows(self.a)['publisher'], {'upcoming': later | {'count': 21}})
         self.call(self.a, 'accept', {'attempt_id': later['attempt_id']})
-        self.assertEqual(windows(self.b)['worker'], {})
-        self.assertEqual(windows(self.a)['publisher'], {})
+        remaining = {'upcoming': defaults[0] | {'count': 20}}
+        self.assertEqual(windows(self.b)['worker'], remaining)
+        self.assertEqual(windows(self.a)['publisher'], remaining)
         self.assert_ledger(3000)
 
     def test_claim_after_reopening_and_extension(self):

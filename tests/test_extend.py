@@ -1,6 +1,6 @@
 import sqlite3
 
-from tests.contracts import ContractCase, DUE, DURATION, NOTE, OPT_IN, OPTIONS, at
+from tests.contracts import ContractCase, DUE, DURATION, NOTE, OPTIONS, at
 from tests.guild import POST
 from yonder.server import inspect_guild
 from yonder.service import PAGE_SIZE
@@ -32,7 +32,7 @@ class Extend(ContractCase):
                          dict(active_count=0, active_deposit_g=0, earliest_deadline_at=None,
                               due_count=0, due_deposit_g=0))
 
-    def test_scan_pages_by_extended_deadline_and_skips_untimed(self):
+    def test_scan_pages_by_extended_deadline(self):
         # The earliest original deadline becomes the last due after an extension.
         self.start(deposit=1)
         self.call(self.b, 'extend', self.add)
@@ -45,7 +45,7 @@ class Extend(ContractCase):
         self.assertEqual(self.call(None, 'scan'), PAGE_SIZE)
         self.assertEqual(self.show()['state'], 'working')
         self.assertEqual(inspect_guild(self.path, clock=lambda: self.now)['timers'],
-                         dict(active_count=1, active_deposit_g=2, earliest_deadline_at=self.now,
+                         dict(active_count=2, active_deposit_g=3, earliest_deadline_at=self.now,
                               due_count=1, due_deposit_g=2))
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.show()['reward_g'], 502)
@@ -55,14 +55,12 @@ class Extend(ContractCase):
 
     def test_template_consent_and_validation(self):
         for value in (True, 1.5, 0, -1, 2**31):
-            self.reject('invalid_integer', self.a, 'post', POST | OPT_IN | {'extension_seconds': value})
-        for options in ({}, DURATION):
-            self.reject('invalid_fields', self.a, 'post', POST | options | {'extension_seconds': 30})
+            self.reject('invalid_integer', self.a, 'post', POST | DURATION | {'extension_seconds': value})
         task = {'task_id': self.call(self.a, 'post', POST | OPTIONS)['task_id']}
         terms = self.call(self.b, 'show', task)['terms']
-        self.assertEqual(terms['template'], 'm2-extend-test-v1')
+        self.assertEqual(terms['template'], 'commission')
         self.assertEqual(terms['extension_seconds'], 30)
-        take = task | OPT_IN | {'version': 1}
+        take = task | DURATION | {'version': 1}
         self.reject('state_changed', self.b, 'take', take)
         self.reject('state_changed', self.b, 'take', take | {'extension_seconds': 60})
         claim = self.call(self.b, 'take', take | OPTIONS)

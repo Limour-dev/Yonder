@@ -212,7 +212,7 @@ class Giving(GuildTest):
 
     def test_settlement_cannot_refund_sponsorship_to_publisher(self):
         self.call(self.c, 'join', self.invitation())
-        terms = DURATION | dict(allow_dispute=True)
+        terms = DURATION
         task = self.call(self.a, 'post', POST | terms, 'negotiable')['task_id']
         self.call(self.c, 'sponsor', self.first | dict(task_id=task))
         take = self.call(self.b, 'take', terms | dict(task_id=task, version=2))

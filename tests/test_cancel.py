@@ -1,6 +1,6 @@
 """Publisher cancellation is limited to a pool that has never backed an attempt."""
 
-from tests.contracts import ContractCase, DUE, DURATION, NOTE, OPT_IN, POST, at
+from tests.contracts import ContractCase, DUE, DURATION, NOTE, POST, at
 
 
 class Cancellation(ContractCase):
@@ -85,7 +85,7 @@ class Cancellation(ContractCase):
         self.assert_ledger(2000)
 
     def test_full_deposit_return_does_not_restore_cancellation_right(self):
-        self.start_contract(OPT_IN)
+        self.start_contract(DURATION)
         self.call(self.b, 'abandon', self.ref | {'body': NOTE})
         self.assertEqual(self.show()['reward_g'], 500)
         self.assertFalse(self.show()['can_cancel'])

@@ -184,7 +184,7 @@ class Attempts(ContractCase):
         self.assert_ledger(3000)
 
     def test_dispute_is_not_payment_and_full_refund_is_not_acceptance(self):
-        self.start_contract(OPTIONS | {'allow_dispute': True})
+        self.start_contract(OPTIONS)
         self.call(self.b, 'submit', self.ref | {'body': 'private delivery'})
         case = self.call(self.a, 'dispute', self.ref | {'body': 'private reason'})
         self.now = at(100)
@@ -382,7 +382,7 @@ class Postings(ContractCase):
 
     def test_effective_deadline_and_current_worker_until_submission(self):
         other = self.call(self.c, 'join', self.invitation())['member_id']
-        self.start_contract(OPTIONS | {'allow_dispute': True})
+        self.start_contract(OPTIONS)
         self.call(self.b, 'extend', self.ref | {'add_deposit_g': 100})
         self.now = at(60)
         page = self.postings(self.a)
@@ -434,7 +434,7 @@ class Postings(ContractCase):
         self.assertIsNone(last['next_before'])
         self.assertEqual(last['total'], len(ids))
         row, = last['items']
-        self.assertEqual((row['task_id'], row['version'], row['duration_seconds']), (ids[0], 2, None))
+        self.assertEqual((row['task_id'], row['version'], row['duration_seconds']), (ids[0], 2, 86400))
         self.assertIs(row['can_cancel'], True)
         refreshed = self.postings(self.a)
         self.assertEqual(refreshed['items'][0]['task_id'], new['task_id'])
@@ -451,7 +451,7 @@ class Reviews(ContractCase):
 
     def test_delivery_counts_include_disputes_once_and_exclude_jobs_i_published(self):
         self.call(self.c, 'join', self.invitation())
-        self.start_contract(OPTIONS | {'allow_dispute': True})
+        self.start_contract(OPTIONS)
         self.call(self.b, 'submit', self.ref | {'body': 'first'})
         self.call(self.a, 'dispute', self.ref | {'body': 'reason'})
         for publisher, worker in ((self.a, self.b), (self.b, self.c)):
@@ -472,7 +472,7 @@ class Reviews(ContractCase):
         self.assert_ledger(3000)
 
     def test_filter_before_paging_and_order_by_dispute_not_offer(self):
-        options = OPTIONS | {'allow_dispute': True}
+        options = OPTIONS
         refs = []
         for n in range(PAGE_SIZE + 2):
             post = self.call(self.a, 'post', POST | options | {'reward_g': 1, 'deposit_g': 1}, str(n))
@@ -521,7 +521,7 @@ class Reviews(ContractCase):
         both = self.deliveries(self.b)
         self.assertEqual([item['attempt_id'] for item in both['items']], [r['attempt_id'] for r in reversed(refs)])
         self.assertEqual(both['counts'], self.call(self.b, 'lobby')['delivery_counts'])
-        self.assertFalse(any(i['allows_dispute'] or i['timed'] for i in both['items']))
+        self.assertTrue(all(i['claimable_at'] == at(259200) for i in both['items']))
         for publisher, ref in zip((self.a, self.c), refs):
             pending = self.reviews(publisher)
             self.assertEqual(pending['counts'], {'submitted': 1, 'disputed': 0})
@@ -535,7 +535,7 @@ class Reviews(ContractCase):
 
     def test_publisher_reviews_and_current_worker_disputes_follow_latest_offer(self):
         self.call(self.c, 'join', self.invitation())
-        self.start_contract(OPTIONS | {'allow_dispute': True})
+        self.start_contract(OPTIONS)
         self.assertEqual(self.reviews(self.a)['total'], 0)
         self.now = at(60)
         self.call(None, 'scan')
@@ -553,10 +553,8 @@ class Reviews(ContractCase):
         row, = pending['items']
         self.assertEqual((row['attempt_id'], row['version'], row['reward_g'], row['total_deposit_g']),
                          (ref['attempt_id'], 2, 600, 200))
-        self.assertTrue(row['timed'])
         self.assertEqual(row['submitted_at'], at(60))
         self.assertNotIn('private', str(pending))
-        self.assertTrue(row['allows_dispute'])
         self.assertEqual(self.deliveries(self.c), pending)
         self.assertEqual(self.call(self.c, 'me')['delivery_counts'], pending['counts'])
         query = {'before': 0}
@@ -595,6 +593,8 @@ class Reviews(ContractCase):
         self.assertEqual(disputed['counts'], {'submitted': 0, 'disputed': 1})
         self.assertEqual(disputed['counts'], self.call(self.a, 'me')['review_counts'])
         updated, = disputed['items']
+        for key in ('claimable_at', 'claim_ready', 'can_claim_payment'):
+            row.pop(key)
         self.assertEqual(updated, row | {'state': 'disputed', 'latest_offer_actor': row['worker']})
         self.assertEqual(self.deliveries(self.c), disputed)
         self.assertEqual(self.call(self.c, 'lobby')['delivery_counts'], disputed['counts'])
@@ -648,7 +648,7 @@ class Outcomes(ContractCase):
 
     def test_settlement_by_worker_counts_once_for_publisher_only(self):
         worker = self.call(self.c, 'join', self.invitation())['member_id']
-        self.start_contract(OPTIONS | {'allow_dispute': True})
+        self.start_contract(OPTIONS)
         self.now = at(60)
         self.call(None, 'scan')
         claim = self.call(self.c, 'take', self.take | {'version': 2})
@@ -696,7 +696,7 @@ class Outcomes(ContractCase):
         def cancel(post):
             return self.call(self.a, 'cancel', {'task_id': post['task_id'], 'version': 1}, post['task_id'])
 
-        self.start_contract(OPTIONS | {'allow_dispute': True})
+        self.start_contract(OPTIONS)
         self.call(self.b, 'submit', self.ref | {'body': 'done'})
         case = self.call(self.b, 'dispute', self.ref | {'body': 'check'})
         offer = self.call(self.a, 'propose', self.ref | {'after_id': case['event_id'], 'publisher_refund_g': 1})

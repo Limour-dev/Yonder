@@ -177,7 +177,7 @@ class PrivateBodies(ClientCase):
 
     def test_private_http_bodies_and_replay(self):
         remote = self.start_encrypted_guild()
-        options = ['--duration-seconds', '600', '--allow-abandon', '--allow-dispute']
+        options = ['--duration-seconds', '600']
         task = remote('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
                       '--deposit', '100', *options, '--key', 'post')['task_id']
         for purpose in ('abandon', 'submit', 'dispute'):

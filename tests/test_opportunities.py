@@ -87,7 +87,7 @@ class Opportunities(GuildTest):
 
     def test_failure_notes_do_not_match_a_reopened_contract(self):
         self.call(self.b, 'subscribe', {'keyword': 'private'})
-        options = dict(duration_seconds=60, allow_abandon=True)
+        options = dict(duration_seconds=60)
         ref = self.post('plain', **options)
         taken = self.call(self.c, 'take', ref | options)
         self.call(self.c, 'abandon', {'attempt_id': taken['attempt_id'], 'body': 'private'})
@@ -130,7 +130,7 @@ class Opportunities(GuildTest):
         for i in range(21):
             ref = self.post(str(i), deposit_g=1)
             plain.append(self.call(self.b, 'take', ref, str(i))['attempt_id'])
-        timed = dict(duration_seconds=60, allow_abandon=True, extension_seconds=30)
+        timed = dict(duration_seconds=60, extension_seconds=30)
         early = []
         for i in range(21):
             key = f'timed-{i}'
@@ -163,11 +163,11 @@ class Opportunities(GuildTest):
 
     def test_dismissal_cannot_hide_reopen_and_work_uses_effective_deadline(self):
         self.call(self.b, 'subscribe', {'keyword': 'test'})
-        options = dict(duration_seconds=10, allow_abandon=True, extension_seconds=10)
+        options = dict(duration_seconds=10, extension_seconds=10)
         ref = self.post('timed', **options)
         hidden = self.call(self.b, 'dismiss', ref)
         plain = self.post('plain')
-        untimed = self.call(self.b, 'take', plain, 'plain')
+        standard = self.call(self.b, 'take', plain, 'plain')
         taken = self.call(self.b, 'take', ref | options)
         self.assertEqual(self.alerts(self.b)['total'], 0)
         extension = self.call(self.b, 'extend', {'attempt_id': taken['attempt_id'], 'add_deposit_g': 100})
@@ -180,13 +180,13 @@ class Opportunities(GuildTest):
         first, second = self.call(self.b, 'work', query)['items']
         self.assertEqual((first['attempt_id'], first['deadline_at'], first['total_deposit_g']),
                          (taken['attempt_id'], extension['deadline_at'], 200))
-        self.assertIsNone(second['deadline_at'])
-        self.assertEqual(second['attempt_id'], untimed['attempt_id'])
+        self.assertEqual(second['deadline_at'], at(86400))
+        self.assertEqual(second['attempt_id'], standard['attempt_id'])
         self.now = extension['deadline_at']
         summary = self.call(self.b, 'lobby')['work']
         self.assertTrue(summary['first']['pending_timeout'])
-        self.assertEqual(summary['next_working']['attempt_id'], untimed['attempt_id'])
-        self.assertIsNone(summary['next_working']['deadline_at'])
+        self.assertEqual(summary['next_working']['attempt_id'], standard['attempt_id'])
+        self.assertEqual(summary['next_working']['deadline_at'], at(86400))
         page = self.call(self.b, 'work', query)
         self.assertEqual(page['counts'], {'working': 1, 'pending_timeout': 1})
         self.assertEqual(page['items'][0], first | {'state': 'pending_timeout'})
@@ -198,8 +198,8 @@ class Opportunities(GuildTest):
         self.reject('state_changed', self.b, 'dismiss', ref, 'late')
         reopened = self.alerts(self.b)['items'][0]
         self.assertEqual((reopened['version'], reopened['reward_g']), (2, 205))
-        self.assertEqual(self.call(self.b, 'lobby')['work']['first']['attempt_id'], untimed['attempt_id'])
-        self.call(self.b, 'submit', {'attempt_id': untimed['attempt_id'], 'body': 'done'})
+        self.assertEqual(self.call(self.b, 'lobby')['work']['first']['attempt_id'], standard['attempt_id'])
+        self.call(self.b, 'submit', {'attempt_id': standard['attempt_id'], 'body': 'done'})
         self.assertEqual(self.call(self.b, 'lobby')['work'], {'total': 0, 'first': None})
         self.assertEqual(self.call(self.b, 'work', query)['items'], [])
         self.assert_ledger(3000)

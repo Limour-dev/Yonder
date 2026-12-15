@@ -1,13 +1,13 @@
 import sqlite3
 
-from tests.contracts import ContractCase, DUE, DURATION, NOTE, OPT_IN
+from tests.contracts import ContractCase, DUE, DURATION, NOTE
 from tests.guild import NOW, POST
 from yonder.store import connect
 
 
 class Abandon(ContractCase):
     def start(self):
-        self.start_contract(OPT_IN)
+        self.start_contract(DURATION)
         self.note = self.ref | {'body': NOTE}
 
     def notes(self, actor, before=0):
@@ -15,17 +15,15 @@ class Abandon(ContractCase):
 
     def test_permissions_validation_and_consent(self):
         self.call(self.c, 'join', self.invitation())
-        task = {'task_id': self.call(self.a, 'post', POST | OPT_IN)['task_id']}
+        task = {'task_id': self.call(self.a, 'post', POST | DURATION)['task_id']}
         terms = self.call(self.b, 'show', task)['terms']
-        self.assertEqual(terms['template'], 'm2-abandon-test-v1')
+        self.assertEqual(terms['template'], 'commission')
         self.assertEqual(terms['abandon']['visibility'], 'publisher_and_attempt_worker')
         take = task | DURATION | {'version': 1}
-        self.reject('state_changed', self.b, 'take', take)
-        self.reject('state_changed', self.b, 'take', take | OPT_IN | {'extension_seconds': 30})
-        claim = self.call(self.b, 'take', take | OPT_IN)
+        self.reject('state_changed', self.b, 'take', take | {'extension_seconds': 30})
+        claim = self.call(self.b, 'take', take)
         note = {'attempt_id': claim['attempt_id'], 'body': NOTE}
-        add = {'attempt_id': claim['attempt_id'], 'add_deposit_g': 100}
-        self.reject('state_changed', self.b, 'extend', add)
+        self.assertEqual(terms['extension_seconds'], 60)
         self.assertTrue(self.call(self.b, 'show', task)['can_abandon'])
         for other in (self.a, self.c):
             self.assertFalse(self.call(other, 'show', task)['can_abandon'])

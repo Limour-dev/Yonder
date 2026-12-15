@@ -15,7 +15,7 @@ MAX_BODY = 65536
 SEALED_PREFIX = 'yonder:hpke:v1:'
 MAX_SEALED_TEXT = 5000  # UTF-8 bytes before encryption
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'arbitrate', 'vote', 'recuse', 'replace-juror',
-                   'appeal', 'finalize-award'}
+                   'appeal'}
 TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept', 'claim-payment'} | DISPUTE_ACTIONS
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name', 'bid-name'}
 SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile'}

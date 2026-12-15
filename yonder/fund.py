@@ -101,4 +101,6 @@ def query(db, action, data, page):
     result = page(db, BUDGETS + ' WHERE (?=0 OR b.seq<?) ORDER BY b.seq DESC LIMIT ?', (before, before))
     for row in result['items']:
         describe(db, row)
-    return result | funds | dict(seed_event_id=event, initial_g=initial, available_g=available, budgeted_g=reserved)
+    treasury = sum(row[0] for row in db.execute("SELECT amount_g FROM transfers WHERE kind='treasury'"))
+    return result | funds | dict(seed_event_id=event, initial_g=initial, treasury_g=treasury,
+                                 available_g=available, budgeted_g=reserved)

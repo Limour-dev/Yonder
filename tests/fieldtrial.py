@@ -103,7 +103,7 @@ def pending(read, phase, member_id):
         wallet(read, 700, 300)
         current = read('show', task_id=work['task_id'])
         expect(current, attempt_id=parent, deadline_at=work['deadline_at'], can_subcontract=True)
-        expect(current['terms'], duration_seconds=1800, timer_stops='on_submit', acceptance='manual_publisher')
+        expect(current['terms'], duration_seconds=1800, timer_stops='on_submit', template='commission')
         return dict(parent=parent, child=child['attempt_id'], deadline=work['deadline_at'])
 
     worker = phase == 'submitted'
@@ -255,7 +255,8 @@ def verify(db, files):
     require(len(paid) == 2, 'expected two manual acceptances')
     main, child = paid
     expect(main, publisher=a, worker=b, reward_g=500, deposit_g=100, parent_attempt_id=None)
-    expect(child, publisher=b, worker=c, reward_g=200, deposit_g=50, parent_attempt_id=main['attempt'], deadline_at=None)
+    expect(child, publisher=b, worker=c, reward_g=200, deposit_g=50, parent_attempt_id=main['attempt'])
+    require(child['submitted_at'] < child['deadline_at'], 'child delivery was late')
     require(child['paid_at'] <= main['submitted_at'] < main['deadline_at'], 'payment or submission out of order')
     failed = db.execute('''SELECT t.id,w.id FROM tasks t JOIN attempts w ON w.task_id=t.id
         JOIN failure_notes n ON n.attempt_id=w.id WHERE t.publisher=? AND w.worker=? AND t.created_at>=?''',

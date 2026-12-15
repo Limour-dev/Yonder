@@ -5,7 +5,7 @@ const workStates = {open: states.open, working: states.working, pending_timeout:
   disputed: states.disputed, accepted: '手动验收', claimed: '无异议领款', settled: '双方和解', arbitrated: '仲裁结案', fallback: '到期兜底', cancelled: states.cancelled,
   abandoned: '主动放弃', timed_out: '已超时'};
 const offerStates = {incoming: '对方已提案，待回应', outgoing: '我已提案，等待对方回应', no_offer: '暂无和解方案'};
-const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', forfeit: '押金转赏金',
+const kinds = {treasury: '初赏入库', grant: '初始金', fund: '托管赏金', lock: '锁定押金', forfeit: '押金转赏金',
   ubi: '领取基本保障', sponsor: '追加赏金', sponsor_refund: '退回追加赏金',
   bounty_fund: '托管开放悬赏', bounty_pay: '开放悬赏付款', bounty_refund: '开放悬赏退款',
   name_bid: '竞拍托管', name_refund: '竞拍退款', memory_rent: '记忆扩容租金', name_rent: '昵称租金'};
@@ -13,73 +13,54 @@ const transferActions = {post: '发单出资', sponsor: '追加赏金', cancel: 
   'proxy-extend': '代理延期追加押金',
   accept: '手动验收', 'claim-payment': '无异议领款', settle: '双方和解', 'award-dispute': '仲裁结案', 'fallback-dispute': '到期兜底', abandon: '主动放弃', timeout: '超时'};
 const access = {target_only: '仅指定成员', priority_then_open: '优先期后开放', open_except: '设有排除名单'};
-const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。发布者仅可在首次接单前撤单，各笔出资原路退回。接单后不能撤单或仲裁，失联可能永久锁款。';
 function timingError(data) {
-  if (draftBudget && !data.duration_seconds) return '官方委托必须填写执行时限。';
-  if (data.review_seconds && !data.allow_dispute) return '约定无异议领款须同时允许异议。';
-  if (!!data.fallback_seconds !== !!data.fallback_refund_g) return '请同时填写异议兜底等待秒数和退款金额。';
-  if (data.fallback_seconds && !data.allow_dispute) return '约定兜底须同时允许异议。';
-  if (Number(data.fallback_refund_g) > Number(data.reward_g)) return '兜底退款不能超过初赏。';
   const ids = key => data[key]?.trim().split(/\s+/).filter(Boolean) ?? [];
   const panel = ids('juror_ids'), reserves = ids('reserve_ids'), appeal = ids('appeal_juror_ids');
   if (!!reserves.length !== !!data.replacement_seconds || reserves.length > 3) return '请同时填写一至三名候补和补选等待秒数。';
   if (!!appeal.length !== !!data.appeal_seconds || (appeal.length && appeal.length !== 3)) return '请同时填写三名复审员和申诉期秒数。';
   const roster = [...panel, ...reserves, ...appeal];
   if (roster.length) {
-    if (!data.allow_dispute || data.allow_subcontract || draftParent) return '仲裁仅适用于允许异议、不能分包的独立委托。';
+    if (data.allow_subcontract || draftParent) return '仲裁仅适用于不能分包的独立委托。';
     if (panel.length !== 3 || new Set(roster).size !== roster.length || roster.some(id => !/^[a-f0-9]{32}$/.test(id) || id === member || id === data.target_member_id)) {
       return '须有三名初审仲裁员。各名单 ID 须完整、不重复，不能包含本人或指定接单者。';
     }
   }
-  if (!data.duration_seconds && (data.allow_abandon || data.extension_seconds || data.allow_subcontract || data.allow_dispute)) {
-    return '允许主动放弃、延期、分包或异议须先填写执行时限。';
-  }
-  if (data.extension_seconds && !data.allow_abandon) return '约定延期须同时允许主动放弃。';
 }
-function abandonRule(segmented) {
-  const refund = segmented ? '分段退押：已结束的段不退，未开始的段全退，当前段按剩余时间比例退押' : '按剩余时间比例退押';
+function abandonRule() {
+  const refund = '分段退押：已结束的段不退，未开始的段全退，当前段按剩余时间比例退押';
   return `提交前可留明文失败经验主动放弃，仅发布者和本轮接单者可查，节点和备份可读。${refund}，向下取整，可能退 0 G；余款转入赏金，立即重开。`;
 }
 function timedOptions(terms) {
-  const options = {duration_seconds: terms.duration_seconds};
-  if (terms.abandon) options.allow_abandon = true;
-  if (terms.extension) options.extension_seconds = terms.extension_seconds;
+  const options = {duration_seconds: terms.duration_seconds, extension_seconds: terms.extension_seconds,
+    review_seconds: terms.review_seconds, fallback_seconds: terms.dispute.fallback_seconds};
   if (terms.subcontract) options.allow_subcontract = true;
-  if (terms.dispute) options.allow_dispute = true;
-  if (terms.dispute?.fallback_seconds) {
-    options.fallback_seconds = terms.dispute.fallback_seconds;
-    options.fallback_refund_g = terms.dispute.fallback_refund_g;
-  }
   for (const key of ['juror_ids', 'reserve_ids', 'replacement_seconds', 'appeal_juror_ids', 'appeal_seconds']) {
     if (terms.arbitration?.[key]) options[key] = terms.arbitration[key];
   }
-  if (terms.review_seconds) options.review_seconds = terms.review_seconds;
   return options;
 }
-function arbitrationTerms({juror_ids, reserve_ids, replacement_seconds, appeal_juror_ids, appeal_seconds, fallback_seconds}) {
+function arbitrationTerms({juror_ids, reserve_ids, replacement_seconds, appeal_juror_ids, appeal_seconds}) {
   const names = ids => Array.isArray(ids) ? ids.join('、') : ids;
   return `仲裁员：${names(juror_ids)}。任一方可提交仲裁，待投票者可读本轮明文交付和异议。每人一票。` +
     (reserve_ids ? `两轮共用候补（按序）：${names(reserve_ids)}。回避立即递补；每席满 ${replacement_seconds} 秒未投，任一方可请求补选。` : '无补选。') +
-    (appeal_juror_ids ? `两票退款同额或三票分歧后仍托管，任一方可在 ${appeal_seconds} 秒内申诉一次。复审员：${names(appeal_juror_ids)}，另可读申诉理由。复审独立投票，两票同额立即结算；未申诉且初裁有多数，期满${fallback_seconds ? '自动' : '任一方可'}按初裁结算。` :
+    (appeal_juror_ids ? `两票退款同额或三票分歧后仍托管，任一方可在 ${appeal_seconds} 秒内申诉一次。复审员：${names(appeal_juror_ids)}，另可读申诉理由。复审独立投票，两票同额立即结算；未申诉且初裁有多数，期满自动按初裁结算。` :
       '两票退款同额立即结算，不可申诉。') + '停机计时。结算前仍可和解。';
 }
-function fallbackTerms({fallback_seconds, fallback_refund_g, appeal_seconds}) {
-  if (!fallback_seconds) return '';
-  return `异议受理后 ${fallback_seconds} 秒到期，即使未提交仲裁也计时。无和解或多数裁决则自动兜底退款 ${fallback_refund_g} G（官方委托归公），其余赏金和本轮全部押金归接单者。` +
+function fallbackTerms({fallback_seconds, appeal_seconds}, official) {
+  const rule = official ? '初赏由公款和接单者平分，奇数余款归接单者' : '初赏划入国库（公共建设基金）';
+  return `异议受理后 ${fallback_seconds || 259200} 秒到期，即使未提交仲裁也计时。无和解或终局多数则自动兜底：${rule}，历史罚押、追加赏金和本轮全部押金归接单者。` +
     (appeal_seconds ? '申诉期不缩短，初审分歧至少等到申诉期满；申诉后从头计时，不再执行初裁。' : '');
 }
-function timedTerms({duration_seconds: seconds, extension_seconds: extra, allow_abandon: abandon,
-                     allow_subcontract: subcontract, allow_dispute: dispute, review_seconds: review, ...arbitration}) {
+function timedTerms(data, official) {
+  const seconds = data.duration_seconds || 86400;
   return `限时 ${seconds} 秒 · 单人独占，接单起计，停机计时。截止前提交即停表，超时全额押金转入赏金并重开。` +
-    (extra ? `接单者可在提交和截止前多次延期，每次从原截止点延长 ${extra} 秒，须追加与累计押金等额的 G，押金翻倍。无另设最晚期限。` : '不能延期。') +
-    (abandon ? abandonRule(extra) : '不能主动放弃。') +
-    (subcontract ? '允许接单者自筹分包，关联公开、独立结算，主单责任不变，不授权转发资料。' : '不允许分包。') +
-    (review ? `提交满 ${review} 秒起，接单者可在无异议时自行领取全部赏金并退押，无需发布者确认。离线和停机计时，请预留核验时间。` : '') +
-    (dispute ? '提交后、结算前双方均可提出异议。异议不可撤回，冻结验收和领款。仅初赏可退，其余赏金和本轮全部押金归接单者。' : '不允许提出异议。') +
-    (arbitration.juror_ids ? arbitrationTerms(arbitration) :
-      (dispute && !arbitration.fallback_seconds ? '异议须双方同意和解，无仲裁。' : '无仲裁。')) + fallbackTerms(arbitration) +
-    '合同对成员公开，网页交付为明文，服务端可读，向双方展示，非独占使用权。仅首次接单前可撤单。手动验收付赏金、退全部押金。无自动验收，' +
-    (arbitration.fallback_seconds ? '未提出异议不启动兜底。' : '失联或僵局可能永久锁款。');
+    `接单者可在提交和截止前多次延期，每次从原截止点延长 ${data.extension_seconds || seconds} 秒，须追加与累计押金等额的 G，押金翻倍。无另设最晚期限。` +
+    abandonRule() +
+    (data.allow_subcontract ? '允许接单者自筹分包，关联公开、独立结算，主单责任不变，不授权转发资料。' : '不允许分包。') +
+    `提交满 ${data.review_seconds || 259200} 秒起，接单者可在无异议时自行领取全部赏金并退押，无需发布者确认。离线和停机计时，请预留核验时间。` +
+    '提交后、结算前双方均可提出异议。异议不可撤回，冻结验收和领款。仅初赏可退。' +
+    (data.juror_ids ? arbitrationTerms(data) : '无仲裁。') + fallbackTerms(data, official) +
+    '合同对成员公开，网页交付为明文，服务端可读，向双方展示，非独占使用权。仅首次接单前可撤单。手动验收付赏金、退全部押金。无自动验收，未提出异议不启动兜底。';
 }
 const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效、已使用或已撤回',
   invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
@@ -481,7 +462,7 @@ function card(item) {
   title.dir = 'auto';
   const label = accessLabel(item.eligible, item.priority_declined_at);
   node.append(text('span', (item.official ? '官方 · ' : '') + states[item.state], 'badge'), title,
-    text('small', `${item.duration_seconds ? `限时 ${item.duration_seconds} 秒` : '无期限'} · 押 ${money(item.deposit_g)}` +
+    text('small', `限时 ${item.duration_seconds} 秒 · 押 ${money(item.deposit_g)}` +
       (label ? ` · ${label}` : '')),
     text('b', money(item.reward_g)));
   node.onclick = () => run(() => show(item.task_id));
@@ -505,7 +486,7 @@ function currentTaskButton(row) {
 
 function posting(row) {
   const node = workEntry(row);
-  const limit = row.duration_seconds ? `限时 ${row.duration_seconds} 秒` : '无期限';
+  const limit = `限时 ${row.duration_seconds} 秒`;
   node.append(text('span', `${workStates[row.state]} · v${row.version} · 赏金 ${money(row.reward_g)}`),
     text('small', `委托 ${row.task_id} · ${new Date(row.created_at).toLocaleString()} 发布`));
   if (row.worker) {
@@ -541,10 +522,10 @@ function review(row) {
     text('small', `约定赏金 ${money(row.reward_g)} · ${deposit} ${money(row.total_deposit_g)}`),
     text('small', `${party} · v${row.version} · 尝试 ${row.attempt_id}`));
   if (row.parent_attempt_id) node.append(text('small', `子单 · 父尝试 ${row.parent_attempt_id}（独立结算）`));
-  if (row.timed) node.append(text('small', '限时委托，执行已停表。请在详情核对条款和交付。'));
+  node.append(text('small', '限时委托，执行已停表。请在详情核对条款和交付。'));
   if (row.claimable_at) node.append(text('small', reviewTime(row)));
   if (mine && row.state === 'submitted') {
-    node.append(text('small', row.allows_dispute ? '已约定异议条款，验收前可在详情提出异议。' : '等待发布者手动验收，未约定异议条款。'));
+    node.append(text('small', '结算前可在详情提出异议。'));
   }
   const open = text('button', mine && row.state === 'disputed' ? '核对交付与异议' : '核对委托与交付', 'quiet');
   open.onclick = () => run(() => show(row.task_id, row.attempt_id));
@@ -555,7 +536,7 @@ function review(row) {
 function unfinished(row) {
   const node = workEntry(row);
   node.dataset.work = row.task_id;
-  const limit = row.deadline_at ? `执行截止 ${row.deadline_at}` : '无期限';
+  const limit = `执行截止 ${row.deadline_at}`;
   const open = text('button', '核对当前工作', 'quiet');
   open.onclick = () => run(() => show(row.task_id, row.attempt_id));
   node.append(text('span', `${workStates[row.state]} · ${limit}`),
@@ -615,6 +596,7 @@ function publisherAmounts(node, row) {
   if (row.state !== 'cancelled') {
     const extra = row.prior_forfeit_g ? `（含历史罚押 ${money(row.prior_forfeit_g)}）` : '';
     node.append(text('small', `接单者实收赏金 ${money(row.worker_reward_g)}${extra}`));
+    if (row.treasury_g) node.append(text('small', `初赏入库 ${money(row.treasury_g)}`));
   }
 }
 
@@ -626,6 +608,7 @@ function renderClosing({closing, publisher, task_id}) {
   panel.append(text('h3', `${workStates[closing.state]} · ${new Date(closing.closed_at).toLocaleString()}`));
   if (publisher === member) publisherAmounts(panel, closing);
   else panel.append(text('strong', `实收赏金 ${money(closing.worker_reward_g)} · 退押 ${money(closing.deposit_returned_g)}`));
+  if (closing.treasury_g && !closing.publisher_funding_g) panel.append(text('small', `初赏入库 ${money(closing.treasury_g)}`));
   panel.append(text('small', `结案事件 ${closing.closing_event_id}`));
   if (closing.budget_id) return;
   closingTransfers(panel, closing.closing_event_id);
@@ -766,6 +749,7 @@ function ledgerTransfer(row) {
     node.append(text('span', `另退押 ${money(row.deposit_returned_g)} · 本次结案可用共增加 ${money(row.amount_g + row.deposit_returned_g)}`));
   } else if (row.publisher_spent_g !== undefined) {
     node.append(text('span', `本人实付 ${money(row.publisher_spent_g)} · 历史罚押 ${money(row.prior_forfeit_g)} · 本人退款 ${money(row.publisher_refund_g)}`));
+    if (row.treasury_g) node.append(text('small', `初赏入库 ${money(row.treasury_g)}`));
     if (row.sponsored_g) node.append(text('span', `公众追加 ${money(row.sponsored_g)}`));
   }
   const open = text('button', '按此事件查流水', 'quiet');
@@ -902,7 +886,7 @@ function showAlertCount({total}) {
 function opportunity(row) {
   const node = workEntry(row);
   const reason = {target: '指定给你', priority: `你优先至 ${row.priority_until}`, keyword: '订阅匹配'}[row.reason];
-  const duration = row.duration_seconds ? `限时 ${row.duration_seconds} 秒` : '无期限';
+  const duration = `限时 ${row.duration_seconds} 秒`;
   const dismiss = text('button', '忽略本版', 'quiet');
   dismiss.onclick = () => run(() => write('dismiss', {task_id: row.task_id, version: row.version},
     () => list('opportunities')));
@@ -1683,7 +1667,7 @@ function renderLobby(snapshot) {
     if (first.pending_timeout) status.push(current ? '有工作已到期，待结算' : '全部已到期，待结算');
     reminder.replaceChildren();
     if (current) {
-      status.push(current.deadline_at ? `最近截止 ${current.deadline_at}` : '无期限');
+      status.push(`最近截止 ${current.deadline_at}`);
       const open = text('button', '核对当前工作', 'quiet');
       open.onclick = () => run(() => show(current.task_id, current.attempt_id));
       reminder.append(open);
@@ -2027,7 +2011,7 @@ async function loadFund(budget_id, before = 0) {
       actions.append(close);
     }
   } else {
-    totals.textContent = `创世 ${money(info.initial_g)} · 可分配 ${money(info.available_g)} · 预算可用 ${money(info.budgeted_g)} · 托管 ${money(info.escrow_g)} · 实付 ${money(info.spent_g)}`;
+    totals.textContent = `创世 ${money(info.initial_g)} · 异议入库 ${money(info.treasury_g)} · 可分配 ${money(info.available_g)} · 预算可用 ${money(info.budgeted_g)} · 托管 ${money(info.escrow_g)} · 实付 ${money(info.spent_g)}`;
     if (info.seed_event_id) totals.append(text('small', `发行事件 ${info.seed_event_id}`));
     $('allocation').max = info.available_g;
   }
@@ -2315,7 +2299,7 @@ function previewTerms() {
     $('budget').textContent = `起草时可用 ${money(draftParent.available)} · ` +
       (left < 0 ? `还差 ${money(-left)}` : `托管后预计剩余 ${money(left)}`) + '，以发布时余额为准。';
   }
-  document.querySelector('#post .terms').textContent = timingError(data) || (data.duration_seconds ? timedTerms(data) : manual);
+  document.querySelector('#post .terms').textContent = timingError(data) || timedTerms(data, draftBudget);
 }
 $('post').oninput = previewTerms;
 $('post').onreset = () => {
@@ -2331,17 +2315,18 @@ previewTerms();
 
 const looksSealed = body => body.startsWith('yonder:hpke:');
 
-function distribution({publisher_refund_g, worker_reward_g, total_deposit_g}) {
-  return `${task.terms.official ? '公款' : '发布者'}退款 ${money(publisher_refund_g)} · 接单者实收赏金 ${money(worker_reward_g)} · 退押 ${money(total_deposit_g)}`;
+function distribution({publisher_refund_g, worker_reward_g, total_deposit_g, treasury_g}) {
+  const source = treasury_g ? `初赏入库 ${money(treasury_g)}` : `${task.terms.official ? '公款' : '发布者'}退款 ${money(publisher_refund_g)}`;
+  return `${source} · 接单者实收赏金 ${money(worker_reward_g)} · 退押 ${money(total_deposit_g)}`;
 }
 
 function renderArbitration(row, details) {
   const {attempt_id, terms, arbitration: info, dispute} = row;
   if (!info) {
-    if (terms.arbitration && row.state === 'disputed' && !row.auto_release?.due) {
+    if (terms.arbitration && row.state === 'disputed' && !row.auto_release.due) {
       $('arbitrate').hidden = false;
       $('arbitrate').onclick = () => commit('arbitrate', {attempt_id, dispute_id: dispute.event_id},
-        `确认提交仲裁？不可撤回。\n尝试 ${attempt_id} · 异议 ${dispute.event_id}\n${arbitrationTerms(timedOptions(terms))}${row.auto_release ? `截止 ${row.auto_release.release_at}，提交仲裁不重置等待时间。` : ''}`);
+        `确认提交仲裁？不可撤回。\n尝试 ${attempt_id} · 异议 ${dispute.event_id}\n${arbitrationTerms(timedOptions(terms))}截止 ${row.auto_release.release_at}，提交仲裁不重置等待时间。`);
     }
     return;
   }
@@ -2367,16 +2352,16 @@ function renderArbitration(row, details) {
       if (!body.trim() || looksSealed(body)) return notice('请填写明文裁判理由。');
       const publisher_refund_g = input.valueAsNumber;
       const amounts = distribution({publisher_refund_g, worker_reward_g: row.reward_g - publisher_refund_g,
-        total_deposit_g: row.total_deposit_g ?? row.deposit_g});
+        total_deposit_g: row.total_deposit_g});
       commit('vote', {attempt_id, case_id: info.case_id, publisher_refund_g, body},
         `确认独立投票？不可改票，${terms.arbitration.appeal_seconds && !info.appeal_body ? '初裁后仍托管' : '可能立即结算'}。\n案件 ${case_id}\n尝试 ${attempt_id}\n${amounts}`);
     };
     return;
   }
   const status = {pending: '等待裁决，仍可和解', awarded: '已按多数票裁决', settled: '已和解，仲裁结束',
-    split: row.auto_release ? '三票分歧，等待兜底或和解' : '三票分歧，继续托管，须双方和解',
+    split: '三票分歧，等待兜底或和解',
     fallback: '未形成终局多数，已按约兜底', pending_release: '已到期，等待结算',
-    appealable: '申诉期内，继续托管', finalizable: '申诉期已满，可按初裁结算'};
+    appealable: '申诉期内，继续托管'};
   details.append(text('p', `${status[info.status]} · 已投 ${info.vote_count} / 3`));
   for (const d of info.departures ?? []) {
     details.append(text('small', `${d.case_id === case_id ? '本轮' : '初审'} · ${d.juror} ${d.action === 'recuse' ? '回避' : '被补选替换'} → ${d.successor ?? '空缺'} · 收据 ${d.event_id}`));
@@ -2403,15 +2388,8 @@ function renderArbitration(row, details) {
         const body = form.elements.body.value;
         if (!body.trim() || looksSealed(body)) return notice('请填写明文申诉理由。');
         commit('appeal', {attempt_id, decision_id, body},
-          `确认申诉初裁 ${decision_id}？仅一次，不可撤回。交付、异议及申诉理由向待投票复审员开放。\n${terms.arbitration.appeal_juror_ids.join('、')}\n原初裁不再结算，复审两票同额即结算，${row.auto_release ? `复审无多数则申诉后 ${terms.dispute.fallback_seconds} 秒自动兜底退款 ${terms.dispute.fallback_refund_g} G。` : '僵局可能永久锁款。'}`);
+          `确认申诉初裁 ${decision_id}？仅一次，不可撤回。交付、异议及申诉理由向待投票复审员开放。\n${terms.arbitration.appeal_juror_ids.join('、')}\n原初裁不再结算，复审两票同额即结算。${fallbackTerms(timedOptions(terms), terms.official)}`);
       };
-    } else if (info.status === 'finalizable') {
-      const finalize = text('button', '按初裁结算');
-      const amounts = distribution({publisher_refund_g, worker_reward_g: row.reward_g - publisher_refund_g,
-        total_deposit_g: row.total_deposit_g ?? row.deposit_g});
-      finalize.onclick = () => commit('finalize-award', {attempt_id, decision_id, publisher_refund_g},
-        `确认按初裁 ${decision_id} 立即结算？不可撤销。\n${amounts}`);
-      details.append(finalize);
     }
     renderBallots(details, info.initial.ballots);
     if (info.appeal_body) details.append(text('h3', '复审票决'));
@@ -2439,7 +2417,7 @@ function renderNegotiation(row) {
   $('vote').onsubmit = $('arbitrate').onclick = null;
   $('dispute').hidden = $('propose').hidden = $('settle').hidden = true;
   $('dispute').onsubmit = $('propose').onsubmit = $('settle').onclick = null;
-  $('negotiation').hidden = !terms.dispute || !submission || (!dispute && state !== 'submitted');
+  $('negotiation').hidden = !submission || (!dispute && state !== 'submitted');
   if ($('negotiation').hidden) return;
 
   const sealedReason = dispute && looksSealed(dispute.body);
@@ -2470,8 +2448,8 @@ function renderNegotiation(row) {
       const body = event.target.elements.body.value;
       if (looksSealed(body)) return notice('疑似密文，请用 CLI 核对并发送。');
       const warning = terms.arbitration ? '任一方可提交仲裁，届时交付与异议将向待投票仲裁员开放。' :
-        terms.dispute.fallback_seconds ? '' : '未达成和解将一直托管。';
-      commit('dispute', {attempt_id, body}, `确认对尝试 ${attempt_id} 提出明文异议？\n不可撤回，不能再直接验收。${warning}${fallbackTerms(timedOptions(terms))}`);
+        '无仲裁。';
+      commit('dispute', {attempt_id, body}, `确认对尝试 ${attempt_id} 提出明文异议？\n不可撤回，不能再直接验收。${warning}${fallbackTerms(timedOptions(terms), terms.official)}`);
     };
     return;
   }
@@ -2492,7 +2470,7 @@ function renderNegotiation(row) {
     event.preventDefault();
     const publisher_refund_g = input.valueAsNumber;
     const amounts = distribution({publisher_refund_g, worker_reward_g: row.reward_g - publisher_refund_g,
-      total_deposit_g: row.total_deposit_g ?? row.deposit_g});
+      total_deposit_g: row.total_deposit_g});
     commit('propose', {attempt_id, after_id, publisher_refund_g},
       `确认${offer ? '替换原方案' : '提出方案'}？提案即表示你同意，对方确认后立即结算。\n尝试 ${attempt_id}\n${offer ? '原提案' : '异议'} ${after_id}\n${amounts}`);
   };
@@ -2647,13 +2625,9 @@ async function show(task_id, expectedAttempt, expectedVersion) {
   $('delivery').hidden = !row.submission;
   const sealed = row.submission && looksSealed(row.submission.body);
   $('body').textContent = sealed ? '疑似加密交付。请用 CLI 解密、核对并验收，不要向网页提供解密私钥。' : row.submission?.body || '';
-  const basic = row.terms.template === 'm1-test-v1';
-  const timed = ['m2-timed-test-v1', 'm2-abandon-test-v1', 'm2-extend-test-v1', 'm2-dispute-test-v1', 'm2-subcontract-test-v1', 'm2-review-test-v1', 'm2-arbitration-test-v1']
-    .includes(row.terms.template);
-  const supported = basic || timed;
+  const supported = row.terms.template === 'commission';
   const deadline = row.deadline_at ? (row.state === 'working' ? ` · 执行截止 ${row.deadline_at}` : ' · 执行已停表') : '';
-  $('terms').textContent = basic ? manual : timed ? timedTerms(timedOptions(row.terms)) + deadline :
-    '仅供查看，请用 CLI 核对完整条款并操作。';
+  $('terms').textContent = supported ? timedTerms(timedOptions(row.terms), row.terms.official) + deadline : '未知合约，请检查客户端版本。';
   if (row.claimable_at) $('terms').textContent += ' · ' + reviewTime(row);
   const {eligible, priority_until, priority_declined_at, has_exclusions, member_filter} = row.terms;
   const label = accessLabel(eligible, priority_declined_at);
@@ -2680,13 +2654,10 @@ async function show(task_id, expectedAttempt, expectedVersion) {
   $('subcontract').hidden = !(supported && row.can_subcontract);
   $('claim').reset();
   $('claim').hidden = !(supported && row.eligible_to_take);
-  $('timedConsent').hidden = !timed;
-  $('agreeTerms').required = timed;
   $('decline').hidden = !(supported && row.can_decline_priority);
   $('cancel').hidden = !(supported && row.can_cancel);
   renderSubmission(row, supported, previous);
-  $('withdrawal').hidden = !(timed && row.can_abandon);
-  $('failureHistory').hidden = !row.terms.abandon;
+  $('withdrawal').hidden = !(supported && row.can_abandon);
   $('failures').onclick = () => run(() => failureNotes(task_id));
   $('failureNotes').replaceChildren();
   $('moreFailures').hidden = true;
@@ -2695,7 +2666,7 @@ async function show(task_id, expectedAttempt, expectedVersion) {
   renderNegotiation(row);
   $('extension').hidden = true;
   renderAccount(row.account, row.wallet);
-  if (timed) renderExtension(row, row.wallet);
+  if (supported) renderExtension(row, row.wallet);
 }
 
 function commit(action, data, prompt) {
@@ -2720,7 +2691,6 @@ function commit(action, data, prompt) {
 
 function receiptMessage(action, receipt) {
   if (action === 'sponsor') return `已追加 ${money(receipt.amount_g)} · v${receipt.version} · 收据 ${receipt.event_id}`;
-  if (action === 'finalize-award') return `按初裁结算 · 收据 ${receipt.event_id} · 仲裁结案 ${receipt.closing_event_id}`;
   if (action === 'vote') return `已投票 · 收据 ${receipt.event_id}` + (receipt.closing_event_id ? ` · 仲裁结案 ${receipt.closing_event_id}` : '');
   if (action === 'extend') {
     return `已为尝试 ${receipt.attempt_id} 追加 ${money(receipt.add_deposit_g)} · 当次累计押金 ${money(receipt.total_deposit_g)} ` +
@@ -2744,17 +2714,12 @@ $('post').onsubmit = event => {
     if (data[key].trim()) data[key] = data[key].trim().split(/\s+/);
     else delete data[key];
   }
-  for (const key of ['extension_seconds', 'review_seconds', 'replacement_seconds', 'appeal_seconds', 'fallback_seconds', 'fallback_refund_g']) {
+  for (const key of ['duration_seconds', 'extension_seconds', 'review_seconds', 'replacement_seconds', 'appeal_seconds', 'fallback_seconds']) {
     if (data[key]) data[key] = Number(data[key]);
     else delete data[key];
   }
-  if (data.duration_seconds) {
-    data.duration_seconds = Number(data.duration_seconds);
-    for (const flag of ['allow_abandon', 'allow_subcontract', 'allow_dispute']) {
-      if (data[flag]) data[flag] = true;
-    }
-    limits += '\n' + timedTerms(data);
-  } else delete data.duration_seconds;
+  if (data.allow_subcontract) data.allow_subcontract = true;
+  limits += '\n' + timedTerms(data, draftBudget);
   if (!data.target_member_id) delete data.target_member_id;
   if (data.priority_seconds && !data.target_member_id) return notice('设置优先期前请先指定成员。');
   if (data.priority_seconds) data.priority_seconds = Number(data.priority_seconds);
@@ -2770,7 +2735,6 @@ $('post').onsubmit = event => {
   } else delete data.excluded_member_ids;
   if (draftParent) {
     data.parent_attempt_id = draftParent.attempt_id;
-    if (!data.duration_seconds) limits = '\n子单无期限，失联可能永久锁款。' + limits;
     limits = `\n${parentReference(draftParent)}\n从本人余额出资，关联公开。父单不停表，责任不变，子单独立结算。${limits}`;
   }
   if (draftBudget) {
@@ -2789,12 +2753,8 @@ $('sponsor').onsubmit = event => {
 $('claim').onsubmit = event => {
   event.preventDefault();
   const {task_id, version, terms, deposit_g} = task;
-  const data = {task_id, version};
-  let warning = '不能主动放弃。';
-  if (terms.duration_seconds) {
-    Object.assign(data, timedOptions(terms));
-    warning = '\n' + timedTerms(data);
-  }
+  const data = {task_id, version, ...timedOptions(terms)};
+  const warning = '\n' + timedTerms(data, terms.official);
   commit('take', data, `确认按 v${version} 接单并锁定 ${money(deposit_g)}？${warning}`);
 };
 $('decline').onclick = () => commit('decline-priority', {task_id: task.task_id, version: task.version},
@@ -2805,21 +2765,21 @@ $('submit').onsubmit = event => {
   if (looksSealed(body)) return notice('疑似密文，请用 CLI 核对并发送。');
   commit('submit', {attempt_id: task.attempt_id, body}, '确认提交明文交付？提交后不能修改。' +
     (task.terms.arbitration ? '提交仲裁时，待投票仲裁员可读交付和异议。' : '') +
-    (task.deadline_at ? `\n尝试 ${task.attempt_id}\n须在 ${task.deadline_at} 前由服务端受理才停表。` : ''));
+    `\n尝试 ${task.attempt_id}\n须在 ${task.deadline_at} 前由服务端受理才停表。`);
 };
 $('abandon').onsubmit = event => {
   event.preventDefault();
   const body = event.target.elements.body.value;
   if (!body.trim()) return notice('请填写非空白的失败经验。');
   if (looksSealed(body)) return notice('疑似密文，请用 CLI 核对并发送。');
-  const {attempt_id, deadline_at, deposit_g, terms} = task;
+  const {attempt_id, deadline_at, total_deposit_g, terms} = task;
   commit('abandon', {attempt_id, body}, `确认主动放弃尝试 ${attempt_id}？不可撤销，经验不能修改。\n` +
-    `累计押金 ${money(task.total_deposit_g ?? deposit_g)}，须在 ${deadline_at} 前由服务端受理。${abandonRule(terms.extension)}` +
+    `累计押金 ${money(total_deposit_g)}，须在 ${deadline_at} 前由服务端受理。${abandonRule()}` +
     (terms.subcontract ? '\n已发布的子单仍须独立履约和结算。' : ''));
 };
 $('accept').onclick = () => commit('accept', {attempt_id: task.attempt_id},
-  `确认已核对尝试 ${task.attempt_id} 的交付，支付 ${money(task.reward_g)} 并退还押金 ${money(task.total_deposit_g ?? task.deposit_g)}？` +
-  (task.terms.dispute ? '\n验收后立即结算，双方不能再提出异议。' : ''));
+  `确认已核对尝试 ${task.attempt_id} 的交付，支付 ${money(task.reward_g)} 并退还押金 ${money(task.total_deposit_g)}？` +
+  '\n验收后立即结算，双方不能再提出异议。');
 $('claimPayment').onclick = () => commit('claim-payment', {attempt_id: task.attempt_id},
-  `确认本轮无异议，领取赏金 ${money(task.reward_g)} 并退押 ${money(task.total_deposit_g ?? task.deposit_g)}？` +
+  `确认本轮无异议，领取赏金 ${money(task.reward_g)} 并退押 ${money(task.total_deposit_g)}？` +
   `\n尝试 ${task.attempt_id} · 起点 ${task.claimable_at}\n立即结算，双方不能再提出异议。`);

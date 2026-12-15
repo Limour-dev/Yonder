@@ -81,18 +81,16 @@ def alerts(db, actor, now, before, limit):
         item = {key: row[key] for key in ('seq', 'task_id', 'version', 'publisher', 'title', 'reward_g', 'deposit_g')}
         if 'official' in terms:
             item['official'] = terms['official']
-        items.append(item | {'reason': reason, 'duration_seconds': terms.get('duration_seconds'),
+        items.append(item | {'reason': reason, 'duration_seconds': terms['duration_seconds'],
                              'priority_until': terms['priority_until'] if reason == 'priority' else None})
     if not limit:
         return {'total': total}
     return {'subscriptions': rules, 'total': total, 'items': items, 'next_before': more}
 
 
-# Same order for the lobby shortcut and the full list. The sentinel sorts after
-# all UTC timestamps and keeps untimed jobs comparable across page boundaries.
+# Same order for the lobby shortcut and the full list.
 WORK = '''WITH work AS (
     SELECT t.seq posted,t.id task_id,t.version,t.publisher,a.id attempt_id,a.deadline_at,
-           coalesce(a.deadline_at,'never') due,
            CASE WHEN a.deadline_at<=? THEN 'pending_timeout' ELSE 'working' END state
     FROM tasks t JOIN effective_attempts a ON a.id=t.current_attempt
     WHERE t.state='working' AND a.worker=?
@@ -101,7 +99,7 @@ WORK = '''WITH work AS (
 
 def work_summary(db, actor, now):
     first = db.execute(WORK + '''SELECT task_id,attempt_id,deadline_at,state,count(*) OVER () total
-                                 FROM work ORDER BY due,posted LIMIT 1''', (now, actor)).fetchone()
+                                 FROM work ORDER BY deadline_at,posted LIMIT 1''', (now, actor)).fetchone()
     if not first:
         return {'total': 0, 'first': None}
     item = dict(first)
@@ -111,7 +109,7 @@ def work_summary(db, actor, now):
     if item['pending_timeout']:
         # The entire first work page may be overdue. Look past it in this same snapshot.
         active = db.execute(WORK + '''SELECT task_id,attempt_id,deadline_at FROM work
-                                      WHERE state='working' ORDER BY due,posted LIMIT 1''',
+                                      WHERE state='working' ORDER BY deadline_at,posted LIMIT 1''',
                             (now, actor)).fetchone()
         summary['next_working'] = dict(active) if active else None
     return summary
@@ -123,14 +121,14 @@ def work(db, actor, before, now, page):
     # The last lock identifies the exact deadline seen on the previous page,
     # even if that attempt was since extended, submitted or replaced.
     sql = ''', cursor AS (
-                 SELECT coalesce(x.deadline_at,a.deadline_at,'never'),t.seq
+                 SELECT coalesce(x.deadline_at,a.deadline_at),t.seq
                  FROM transfers l LEFT JOIN extensions x ON x.lock_seq=l.seq
                  JOIN attempts a ON a.id=coalesce(x.attempt_id,l.reference)
                  JOIN tasks t ON t.id=a.task_id
                  WHERE l.seq=? AND l.kind='lock' AND a.worker=?
              ), batch AS (
-                 SELECT * FROM work WHERE ?=0 OR (due,posted)>(SELECT * FROM cursor)
-                 ORDER BY due,posted LIMIT ?
+                 SELECT * FROM work WHERE ?=0 OR (deadline_at,posted)>(SELECT * FROM cursor)
+                 ORDER BY deadline_at,posted LIMIT ?
              )
              SELECT b.task_id,b.attempt_id,b.version,b.publisher,b.state,b.deadline_at,
                     c.title,c.reward_g,c.parent_attempt_id,
@@ -139,7 +137,7 @@ def work(db, actor, before, now, page):
                     (SELECT count(*) FROM contracts child JOIN tasks t ON t.id=child.task_id AND t.version=child.version
                      WHERE child.parent_attempt_id=b.attempt_id AND t.state='submitted') child_reviews
              FROM batch b JOIN contracts c ON c.task_id=b.task_id AND c.version=b.version
-             ORDER BY b.due,b.posted'''
+             ORDER BY b.deadline_at,b.posted'''
     result = page(db, WORK + sql, (now, actor, before, actor, before))
     return result | {'total': sum(counts.values()), 'counts': counts}
 

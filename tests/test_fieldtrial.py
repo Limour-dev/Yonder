@@ -71,14 +71,14 @@ class FieldTrial(HTTPSCase):
         self.cli('B', 'submit', parent, '--key', 'submit', body=(MARKERS[0] + ' 03:30 UTC').encode())
         self.capture('submitted')
         self.stop()
-        self.start(self.guild, '--https-proxy', '127.0.0.1')
+        self.start(self.guild, '--https-proxy', '127.0.0.1', '--resume-timers')
         self.capture('review')
         accept = ('accept', parent, '--key', 'pay')
         self.assertEqual(self.cli('A', *accept), self.cli('A', *accept))
         for phase in ('publisher', 'contractor', 'helper'):
             self.capture(phase)
 
-        terms = ('--duration-seconds', '600', '--allow-abandon')
+        terms = ('--duration-seconds', '600')
         other = self.cli('A', 'post', '负对照', '--criteria', '合成', '--reward', '10', '--deposit', '2',
                          *terms, '--key', 'other')['task_id']
         attempt = self.cli('B', 'take', other, '--version', '1', *terms, '--key', 'other')['attempt_id']

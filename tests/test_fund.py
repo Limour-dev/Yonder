@@ -48,7 +48,6 @@ class Fund(GuildTest):
         self.allocate()
         self.reject('forbidden', self.a, 'post', self.post)
         self.reject('forbidden', self.c, 'post', self.post)
-        self.reject('invalid_fields', self.b, 'post', POST | self.project)
         self.reject('invalid_fields', self.b, 'post', self.post | dict(parent_attempt_id='1'*32))
         posted = self.call(self.b, 'post', self.post)
         task = dict(task_id=posted['task_id'])
@@ -103,9 +102,40 @@ class Fund(GuildTest):
             self.assertEqual(self.call(actor, 'wallet')['available_g'], 1000)
         self.check_fund(900, 0, 0, 0)
 
+    def test_official_default_fallback_splits_odd_initial_reward_into_open_budget(self):
+        self.allocate()
+        posted = self.call(self.b, 'post', POST | self.project | dict(reward_g=501))
+        task = dict(task_id=posted['task_id'])
+        ref = dict(attempt_id=self.call(self.c, 'take', task | dict(version=1))['attempt_id'])
+        self.call(self.c, 'submit', ref | dict(body='delivery'))
+        self.call(self.b, 'dispute', ref | dict(body='objection'))
+        preview = self.call(self.c, 'show', task)['auto_release']
+        self.assertEqual((preview['publisher_refund_g'], preview['worker_reward_g'], preview['treasury_g']), (250, 251, 0))
+        self.now = at(259200)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.report()['items'][0]['refund_to'], 'budget:' + self.project['budget_id'])
+        self.assertEqual(self.call(self.c, 'wallet')['available_g'], 1251)
+        self.check_fund(200, 449, 0, 251)
+
+    def test_personal_fallback_separates_sponsorship_and_replenishes_public_fund(self):
+        task = dict(task_id=self.call(self.a, 'post', POST)['task_id'])
+        self.call(self.c, 'sponsor', task | dict(version=1, amount_g=50))
+        ref = dict(attempt_id=self.call(self.b, 'take', task | dict(version=2))['attempt_id'])
+        self.call(self.b, 'submit', ref | dict(body='delivery'))
+        self.call(self.a, 'dispute', ref | dict(body='objection'))
+        self.now = at(259200)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        row, = self.call(self.a, 'history', dict(before=0, payments=True))['items']
+        self.assertEqual((row['amount_g'], row['treasury_g'], row['sponsored_g'], row['prior_forfeit_g']), (50, 500, 50, 0))
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1050)
+        info = self.call(self.c, 'fund', dict(before=0))
+        self.assertEqual((info['initial_g'], info['treasury_g'], info['available_g']), (900, 500, 1400))
+        self.assert_ledger(3900)
+
     def test_dispute_fallback_after_budget_closed_preserves_sponsorship(self):
         self.allocate()
-        terms = dict(allow_dispute=True, fallback_seconds=10, fallback_refund_g=500)
+        terms = dict(fallback_seconds=10)
         task = dict(task_id=self.call(self.b, 'post', self.post | terms)['task_id'])
         self.call(self.a, 'sponsor', task | dict(version=1, amount_g=50))
         take = task | DURATION | terms | dict(version=2)
@@ -119,14 +149,14 @@ class Fund(GuildTest):
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.report()['items'][0]['refund_to'], 'public_fund')
         self.assertNotIn('private', str(self.report()))
-        self.assertEqual(self.call(self.c, 'wallet')['available_g'], 1050)
+        self.assertEqual(self.call(self.c, 'wallet')['available_g'], 1300)
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
-        self.check_fund(900, 0, 0, 0)
+        self.check_fund(650, 0, 0, 250)
 
     def test_reopen_and_settlement_separate_penalty_and_sponsorship(self):
         self.allocate()
-        task = dict(task_id=self.call(self.b, 'post', self.post | dict(allow_dispute=True))['task_id'])
-        take = task | DURATION | dict(allow_dispute=True)
+        task = dict(task_id=self.call(self.b, 'post', self.post)['task_id'])
+        take = task | DURATION
         self.call(self.c, 'take', take | dict(version=1))
         self.now = at(60)
         self.call(None, 'scan')
@@ -151,7 +181,7 @@ class Fund(GuildTest):
         self.allocate()
         jurors = [key_hash() for _ in range(3)]
         panel = [self.call(j, 'join', self.invitation())['member_id'] for j in jurors]
-        terms = DURATION | dict(allow_dispute=True, juror_ids=panel)
+        terms = DURATION | dict(juror_ids=panel)
         task = self.call(self.b, 'post', self.post | terms)['task_id']
         ref = dict(attempt_id=self.call(self.c, 'take', terms | dict(task_id=task, version=1))['attempt_id'])
         self.call(self.c, 'submit', ref | dict(body='work'))

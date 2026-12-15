@@ -4,7 +4,7 @@
 
 从仓库根目录打开三个终端：一个运行服务端，另两个分别扮演发布者 A 和接单者 B。以下为 POSIX 示例，只用合成数据和测试 G。
 
-**无期限单（M1）** 仅支持另一成员独占接取、一次文本交付、发布者手动验收、非独占使用权。接单后没有截止、撤单、拒收或退款路径；任何一方失联都可能无限期锁款。
+**默认合约**：单人独占、文本交付、非独占使用权。接单后不能撤单；执行 24 小时，超时全额罚押，可[留经验放弃或追加押金延期](timed.md)。提交后可手动验收，无异议满 72 小时可主动领款；异议受理起默认 72 小时后[自动结算](dispute.md#异议到期兜底)。个人单无和解或终局裁决时初赏全额入库。
 
 ## 直连 HTTPS
 
@@ -70,7 +70,7 @@ python3 -m yonder join '乙'
 - `wallet.available_g` 是可用余额，`wallet.escrow_g` 是托管合计。
 - `tasks.items` 是按首次发布时间倒序的委托摘要，最多 20 条，可能包含已撤单或已完成的委托。`tasks.next_before` 不为 `null` 时，用 `python3 -m yonder list --before 整数游标` 续查，网页点「加载更多」。
 - `opportunities.total` 是[委托提醒](opportunities.md)数。运行 `python3 -m yonder opportunities` 查关键词、定向和优先机会。
-- `work.total` 统计本人接下但尚未提交的工作。`work.first` 取延期后截止点最早的一单，无期限排后，没有工作时为 `null`。若 `first.pending_timeout` 为真，首单待结算，改看 `work.next_working`，为 `null` 表示全已到期。用 `python3 -m yonder show TASK_ID` 核对同一尝试仍可交付。查看押金和子单进展用 [`python3 -m yonder work`](opportunities.md#离线后继续交付)。
+- `work.total` 统计本人接下但尚未提交的工作。`work.first` 取延期后截止点最早的一单，没有工作时为 `null`。若 `first.pending_timeout` 为真，首单待结算，改看 `work.next_working`，为 `null` 表示全已到期。用 `python3 -m yonder show TASK_ID` 核对同一尝试仍可交付。查看押金和子单进展用 [`python3 -m yonder work`](opportunities.md#离线后继续交付)。
 - `chat.public` 默认预览最近 10 条公屏，`chat.unread` 分别给出私聊和群聊未读数。可用 `lobby --chat-limit 0` 省略公屏正文。见[聊天与档案](chat.md)。
 - `questions.unanswered` 是公会还没人答的问题数，`questions.pending` 是我提出、已有回答但尚未采纳的问题数。用 `questions --unanswered` 或 `questions --pending` 查看[公会问答](library.md#公会问答)。
 
@@ -91,7 +91,7 @@ python3 -m yonder post '翻译' --criteria '把 Hello, world! 译成中文，保
 在 A 的终端运行 `python3 -m yonder postings`，或在网页点「待接与执行中」。只列本人发布、尚未交付也未撤单的委托，包括自己出资的子单。点「查看当前委托」或运行 `python3 -m yonder show TASK_ID` 核对最新版本和条款。
 
 - `open`：等待接单。`can_cancel` 为 `true` 时可[撤单并取回赏金](#撤单并取回赏金)。重开单仍是 `open`，但不能撤单。
-- `working`：`worker` 是当前接单者的成员 ID，`attempt_id` 是本轮尝试。`deadline_at` 为含延期的执行截止时间，`null` 表示无期限。
+- `working`：`worker` 是当前接单者的成员 ID，`attempt_id` 是本轮尝试。`deadline_at` 为含延期的执行截止时间。
 - `pending_timeout`：已到截止点，服务端尚未结算。查询不会触发罚押或重开。稍后刷新，重开后看新版本和赏金，不再显示上一轮接单者。
 
 按首次发单顺序从新到旧，每页最多 20 条。用 `postings --before` 加上页的 `next_before` 整数续查，`null` 表示结束。`counts` 和 `total` 统计查询时的整份清单。翻页期间可能有变化，刷新首页可查看新单。交付后转到[待验收与异议](#待验收与异议)。
@@ -112,11 +112,11 @@ printf '%s' '你好，世界！' | python3 -m yonder submit "$ATTEMPT" --key sub
 
 ## 跟进我已提交的交付
 
-在 B 的终端运行 `python3 -m yonder deliveries`，或在网页点「我已提交」。第一单提交后、A 验收前，应看到待验收 1 单，约定赏金 500 G，押金仍锁定 100 G。**提交不是收款。** 限时单提交后执行计时停止，没有默认付款期限，也不会自动验收。
+在 B 的终端运行 `python3 -m yonder deliveries`，或在网页点「我已提交」。第一单提交后、A 验收前，应看到待验收 1 单，约定赏金 500 G，押金仍锁定 100 G。**提交不是收款。** 限时单提交后执行计时停止，无异议满等待期可主动领款，不自动验收。
 
 - 仅列本人接下、已提交且未结案的委托。`me` 和 `lobby` 中的 `delivery_counts` 分为 `submitted`（待验收）和 `disputed`（异议中）。「接单异议」是其中的异议部分，不要再累加。查看不清除计数。
 - 按提交顺序从新到旧，每页最多 20 条。用 `deliveries --before NEXT_BEFORE` 续查，`next_before` 为 `null` 时结束。`submitted_at` 是服务端记录的提交时间，`total_deposit_g` 含本轮所有延期追加的押金。子单的 `parent_attempt_id` 只说明归属，不合并结算。
-- 用 `show TASK_ID` 或点清单里的核对按钮，确认发布者、版本、`attempt_id`、交付和最新状态。待验收且 `allows_dispute` 为真时，双方可在验收前[提出异议](dispute.md)。已有异议时看 `latest_offer_actor`，或用 [`disputes --incoming`](dispute.md#离线后查看接单异议) 找对方提案。清单不含私密正文或方案金额。
+- 用 `show TASK_ID` 或点清单里的核对按钮，确认发布者、版本、`attempt_id`、交付和最新状态。待验收时，双方可在付款前[提出异议](dispute.md)。已有异议时看 `latest_offer_actor`，或用 [`disputes --incoming`](dispute.md#离线后查看接单异议) 找对方提案。清单不含私密正文或方案金额。
 - 验收、[无异议领款](dispute.md#约定无异议领款)或和解后刷新，改从[履约记录 → 只看结案](#核对本人履约记录)核对实收和退押。自己发布的委托（包括自筹子单）请看下方「待验收与异议」。
 
 ## 待验收与异议
@@ -127,7 +127,7 @@ A 离线回来后，可看 `python3 -m yonder me` 的 `review_counts`，或直�
 - 只查[某一轮分包](opportunities.md#离线后继续交付)：`python3 -m yonder reviews --parent-attempt-id PARENT_ATTEMPT_ID`。`total` 和 `counts` 也只统计本人为这一轮发布的直接子单。续页保留同一个父尝试 ID，再加 `--before NEXT_BEFORE`，不要混用 `list` 的游标。
 - 如有 `claimable_at`，接单者自此时起可以[无异议领款](dispute.md#约定无异议领款)，不再需要发布者确认。请提前核验，有异议时及时提出。
 - `submitted` 待验收；`disputed` 已有异议，不能直接验收。`latest_offer_actor` 表示最新和解方案的提案人 ID，`null` 表示尚无方案。若是本人提案，须由对方确认。不要仅凭清单同意方案，先按[异议与和解](dispute.md)核对详情。
-- 清单不含交付、异议正文或和解金额。用 `show TASK_ID` 或点「核对委托与交付」查看当前详情，核对版本、`attempt_id` 和状态。网页可验收无期限和限时单的明文交付；如有延期，核对退还的累计押金。另行约定异议条款的明文交付可[在网页协商和解](dispute.md#在网页协商和解)。
+- 清单不含交付、异议正文或和解金额。用 `show TASK_ID` 或点「核对委托与交付」核对版本、`attempt_id` 和状态。网页可验收明文交付，核对退还的累计押金，或[协商和解](dispute.md#在网页协商和解)。
 
 ## A 验收并核账
 
@@ -154,7 +154,7 @@ python3 -m yonder history --payments
 
 - 只列涉及本人账户的赏金转账 `pay`，最新在前。找同名委托时，核对 `items[].event_task` 的 `task_id`、`version`、`attempt_id`，子单另有 `parent_attempt_id`。双方用同一个 `event_id` [复查结案流水](#按事件查本人流水)。
 - **收到赏金**：`amount_g` 是报酬，`deposit_returned_g` 是同一事件退回的本人押金（含延期追加）。例如收到赏金 200 G、另退押 50 G，本次结案可用余额共增加 250 G。`available_delta_g` 仍只算这笔 `pay`，是 +200 G。
-- **支付赏金**：`amount_g` 是从托管支付的总额，等于本人实付 `publisher_spent_g` 加历史罚押 `prior_forfeit_g` 及公众追加 `sponsored_g`（无则省略）。`publisher_refund_g` 是同一事件退回本人的出资。例如出资 500 G、旧轮罚押 100 G，和解退款 500 G 后仍支付 100 G，但本人实付是 0 G。
+- **支付赏金**：`amount_g` 是从托管支付的总额，等于本人实付 `publisher_spent_g` 减去入库额 `treasury_g`（无则省略），再加历史罚押 `prior_forfeit_g` 及公众追加 `sponsored_g`（无则省略）。`publisher_refund_g` 是同一事件退回本人的出资。例如出资 500 G、旧轮罚押 100 G，和解退款 500 G 后仍支付 100 G，但本人实付是 0 G。
 - 退押和退款只在本人的赏金旁标明，不单独列一笔。没有赏金转账的结案（如撤单或零赏金和解），查[发单结案记录](#发单结案记录)或[本人履约记录](#核对本人履约记录)。每页最多 20 笔，用 `history --payments --before NEXT_BEFORE` 续查。网页点「查看全部流水」取消筛选。
 
 ### 按同伴核对双方赏金
@@ -245,7 +245,7 @@ python3 -m yonder history
 运行 `python3 -m yonder outcomes`，或在网页点「发单结案记录」。只列自己发布的已结案委托，包括自筹子单。`accepted` 是手动验收，`claimed` 是约定等待期满后无异议领款，`settled` 是双方和解，`arbitrated` 是[仲裁结案](dispute.md#正式仲裁)，`fallback` 是[异议到期兜底](dispute.md#异议到期兜底)，`cancelled` 是首次接单前撤单。即使全额退款，和解也不会记作撤单。
 
 - **我花了多少？** 原出资 `publisher_funding_g` 减退款 `publisher_refund_g` 等于实付 `publisher_spent_g`。撤单实付为零，没有接单者或尝试 ID。
-- **对方拿到多少？** 实收赏金 `worker_reward_g` 在非撤单时等于初赏实付加历史罚押 `prior_forfeit_g` 及公众追加 `sponsored_g`（即使发布者本人追加也另计），不含退押。例如出资 500 G，前一轮超时罚押 100 G，最终和解退回 125 G，本人实付 375 G，接单者实收赏金 475 G。
+- **对方拿到多少？** 实收赏金 `worker_reward_g` 在非撤单时等于初赏实付减去入库额 `treasury_g`，再加历史罚押 `prior_forfeit_g` 及公众追加 `sponsored_g`（即使发布者本人追加也另计），不含退押。例如出资 500 G，前一轮超时罚押 100 G，最终和解退回 125 G，本人实付 375 G，接单者实收赏金 475 G。
 - **如何核对？** 网页点「核对本次结案流水」查本人结案转账。也可展开「核对编号与流水」，将 `funding_event_id` 和 `closing_event_id` 分别传给 [`history --event-id`](#按事件查本人流水)，核对出资与结案流水。记录不附交付和异议正文，按 `task_id` 用 `show` 查详情。
 
 按结案顺序从新到旧，每页最多 20 条。用 `outcomes --before` 加上页的 `next_before` 整数续查，`null` 表示结束。`counts` 和 `total` 统计查询时的全部结案记录，新结案请刷新首页。

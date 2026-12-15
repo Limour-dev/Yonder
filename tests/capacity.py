@@ -135,7 +135,7 @@ def reconcile(directory, publisher, pending, closed):
 
 def reopen_orders(directory, publisher, worker, number, records, closed):
     # Only these synthetic contracts use an accelerated clock. No live timers exist yet.
-    terms = dict(duration_seconds=2, allow_abandon=True, extension_seconds=2)
+    terms = dict(duration_seconds=2, extension_seconds=2)
     now = utc_now()
 
     def clock():
@@ -217,7 +217,7 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
     # Keep the WAL open during setup, but use real service transactions and receipts.
     with connect(directory):
         for i in range(total):
-            key = f'untimed-{i}'
+            key = f'standard-{i}'
             task = execute(directory, publisher, 'post', POST, key)['task_id']
             taken = execute(directory, worker, 'take', {'task_id': task, 'version': 1}, key)
             if records is not None:
@@ -242,7 +242,7 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
                 latest.append((task, 'submitted'))
                 if reconcile_orders:
                     submitted.append((task, taken['attempt_id']))
-    # Compare settled and outstanding escrows before any timers start.
+    # Compare escrows before seeding the short-deadline load.
     paid, funded, locked = expected_funds(history, active, pending)
     with connect(directory, readonly=True) as db:
         db.execute('BEGIN')

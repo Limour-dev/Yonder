@@ -429,7 +429,7 @@ test('Arbitration: Web consent, scoped evidence, independent Web and CLI votes a
   await click('#timing summary');
   await evaluate(`const f = q('post').elements;
     f.title.value = '核验出处'; f.criteria.value = '附出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
-    f.duration_seconds.value = 600; f.allow_dispute.click(); f.juror_ids.value = '${ids.slice(1).join(' ')}'`);
+    f.duration_seconds.value = 600; f.juror_ids.value = '${ids.slice(1).join(' ')}'`);
   await click('#post button:last-child');
   await check(`q('terms').textContent.includes('两票退款同额')`);
   await login('B');
@@ -463,7 +463,7 @@ test('Arbitration: Web consent, scoped evidence, independent Web and CLI votes a
     !q('caseDetails').querySelector('b') && !visible('settle')`);
 });
 
-test('Dispute fallback: both Web parties confirm zero refund, server closes without a vote', async t => {
+test('Dispute fallback: personal funding goes to the public fund without a vote', async t => {
   const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
@@ -479,9 +479,9 @@ test('Dispute fallback: both Web parties confirm zero refund, server closes with
   await click('#timing summary');
   await evaluate(`const f = q('post').elements;
     f.title.value = '异议兜底'; f.criteria.value = '附出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
-    f.duration_seconds.value = 600; f.allow_dispute.click(); f.fallback_seconds.value = 2; f.fallback_refund_g.value = 0`);
+    f.duration_seconds.value = 600; f.fallback_seconds.value = 2`);
   await click('#post button:last-child');
-  await check(`q('terms').textContent.includes('兜底退款 0 G')`);
+  await check(`q('terms').textContent.includes('初赏划入国库')`);
   await login('B');
   await click('.card');
   await check(`q('terms').textContent.includes('异议受理后 2 秒')`);
@@ -496,7 +496,9 @@ test('Dispute fallback: both Web parties confirm zero refund, server closes with
   await login('A');
   await click('.card');
   await check(`q('closing').textContent.includes('到期兜底') && !visible('propose')`);
-  assert.equal(cli(['wallet'], '', 'B').available_g, 1500);
+  await check(`q('closing').textContent.includes('初赏入库 500 G')`);
+  assert.equal(cli(['wallet'], '', 'B').available_g, 1000);
+  assert.equal(cli(['fund'], '', 'A').available_g, 500);
 });
 
 test('Arbitration: pre-agreed reserve, recusal and appeal to an independent Web panel', async t => {
@@ -518,15 +520,15 @@ test('Arbitration: pre-agreed reserve, recusal and appeal to an independent Web 
   await click('#timing summary');
   await evaluate(`const f = q('post').elements;
     f.title.value = '核验初裁'; f.criteria.value = '附出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
-    f.duration_seconds.value = 600; f.allow_dispute.click(); f.juror_ids.value = '${ids.C} ${ids.D} ${ids.E}';
+    f.duration_seconds.value = 600; f.juror_ids.value = '${ids.C} ${ids.D} ${ids.E}';
     f.reserve_ids.value = '${ids.F}'; f.replacement_seconds.value = 120;
-    f.fallback_seconds.value = 300; f.fallback_refund_g.value = 250;
+    f.fallback_seconds.value = 300;
     f.appeal_juror_ids.value = '${ids.G} ${ids.H} ${ids.I}'; f.appeal_seconds.value = 120`);
   await click('#post button:last-child');
   await check(`q('terms').textContent.includes('申诉一次')`);
   await login('B');
   await click('.card');
-  await check(`q('terms').textContent.includes('${ids.F}') && q('terms').textContent.includes('${ids.I}') && q('terms').textContent.includes('兜底退款 250 G')`);
+  await check(`q('terms').textContent.includes('${ids.F}') && q('terms').textContent.includes('${ids.I}') && q('terms').textContent.includes('初赏划入国库')`);
   await click('#agreeTerms');
   await click('#take');
   await evaluate(`q('submit').elements.body.value = '附录中列出来源'`);
@@ -586,9 +588,6 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
     f.title.value = '校对'; f.criteria.value = '简短文本'; f.reward_g.value = 500; f.deposit_g.value = 100;
     f.duration_seconds.value = 600; f.review_seconds.value = 1`);
   await click('#post button:last-child');
-  await check(`q('message').textContent.includes('须同时允许异议')`);
-  await click('#post input[name=allow_dispute]');
-  await click('#post button:last-child');
   await check(`q('terms').textContent.includes('提交满 1 秒起')`);
   await login('B');
   await click('.card');
@@ -638,7 +637,7 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   await check(`q('claimReminders').hidden`);
 
   // While the publisher is reading the reminder, the worker freezes payment.
-  const options = ['--duration-seconds', '600', '--allow-dispute', '--review-seconds', '300'];
+  const options = ['--duration-seconds', '600', '--review-seconds', '300'];
   const task = cli(['post', '第二单', '--criteria', '说明', '--reward', '100', '--deposit', '10',
     ...options, '--key', 'second'], '', 'A').task_id;
   const attempt = cli(['take', task, '--version', '1', ...options, '--key', 'second']).attempt_id;
@@ -658,7 +657,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   const worker = cli(['join', 'B', `${root}/B.invite`]).member_id;
-  const terms = ['--duration-seconds', '600', '--allow-dispute', '--allow-abandon'];
+  const terms = ['--duration-seconds', '600'];
   function startJob(key) {
     const {task_id} = cli(['post', '校对', '--criteria', '检查', '--reward', '50', '--deposit', '5',
       ...terms, '--key', key], '', 'A');
@@ -709,7 +708,7 @@ test('Delivery drafts: keep each job separate, discard on retake or submission e
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
-  const terms = ['--duration-seconds', '600', '--allow-abandon'];
+  const terms = ['--duration-seconds', '600'];
   function startJob(key) {
     const {task_id} = cli(['post', '查词', '--criteria', '核对', '--reward', '10', '--deposit', '5',
       ...terms, '--key', key], '', 'A');
@@ -760,7 +759,7 @@ test('Child review: check my original parent attempt in place after a retake', a
     cli(['invite', `${root}/${who}.invite`], '', 'A');
     cli(['join', who, `${root}/${who}.invite`], '', who);
   }
-  const terms = ['--duration-seconds', '600', '--allow-abandon', '--allow-subcontract'];
+  const terms = ['--duration-seconds', '600', '--allow-subcontract'];
   const main = cli(['post', '主单', '--criteria', 'text', '--reward', '500', '--deposit', '100',
     ...terms, '--key', 'main'], '', 'A');
   const first = cli(['take', main.task_id, '--version', '1', ...terms, '--key', 'first']);
@@ -915,7 +914,7 @@ test('Task ledger: keep the first read totals across pages until refresh', async
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
-  const terms = ['--duration-seconds', '600', '--allow-abandon'];
+  const terms = ['--duration-seconds', '600'];
   const task = cli(['post', '主单', '--criteria', 'text', '--reward', '500', '--deposit', '1',
     ...terms, '--key', 'post'], '', 'A');
   const take = v => cli(['take', task.task_id, '--version', String(v), ...terms, '--key', `take-${v}`]);
@@ -1165,7 +1164,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#postings');
   await check(`!visible('jobLinks')`);
   await check(`q('listSummary').textContent.includes('进行中 1') && q('items').textContent.includes('${b.member_id}')`);
-  await check(`q('items').textContent.includes('${a.attempt_id}') && q('items').textContent.includes('无期限')`);
+  await check(`q('items').textContent.includes('${a.attempt_id}') && q('items').textContent.includes('执行截止')`);
   cli(['submit', a.attempt_id, '--key', 'deliver'], '<img src=x>你好');
   await click('#refresh');
   await check(`q('listSummary').hidden && q('items').textContent.includes('暂无待接')`);
@@ -1265,11 +1264,12 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.equal((await evaluate(`window.fetch = fetchLogin; pages.join(',')`)).value, '/v1/show');
   await check(`q('terms').textContent.includes('仅指定成员') && q('terms').textContent.includes('你符合接单资格')`);
   await check(`q('decline').hidden && q('cancel').hidden`);
+  await click('#agreeTerms');
   await click('#take');
   await check(`!q('submit').hidden`);
   await click('#board');
   await check(`q('workReminder').textContent.includes('1 单未提交')`);
-  // Simulate the pre-scan snapshot only; the untimed job and subsequent show are real.
+  // Simulate the pre-scan snapshot only; the default-duration job and subsequent show are real.
   await evaluate(`const fetchBoard = window.fetch;
     window.fetch = async (...args) => {
       const response = await fetchBoard(...args);
@@ -1280,7 +1280,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
       return Response.json(snapshot);
     }`);
   await click('#board');
-  await check(`q('workReminder').textContent.includes('已到期，待结算') && q('workReminder').textContent.includes('无期限')`);
+  await check(`q('workReminder').textContent.includes('已到期，待结算') && q('workReminder').textContent.includes('最近截止')`);
   await click('#workReminder button');
   await check(`q('taskId').textContent.includes('${other.task_id}') && !q('submit').hidden`);
   await evaluate(`q('submit').elements.body.value = 'test'`);
@@ -1288,8 +1288,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('state').innerText === '待验收'`);
   await check(`q('deliveries').textContent === '我已提交（1）'`);
   await click('#deliveries');
-  await check(`q('listSummary').textContent.includes('待验收 1') && q('items').textContent.includes('未约定异议条款')`);
-  await check(`q('items').textContent.includes('仍锁定押金 50 G') && !q('items').textContent.includes('执行已停表')`);
+  await check(`q('listSummary').textContent.includes('待验收 1') && q('items').textContent.includes('结算前可在详情提出异议')`);
+  await check(`q('items').textContent.includes('仍锁定押金 50 G') && q('items').textContent.includes('执行已停表')`);
   await click('#attempts');
   await check(`q('listSummary').textContent.includes('待验收 1') && !q('items').textContent.includes('实收赏金')`);
   await click('#closedFilter');
@@ -1405,14 +1405,12 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
     f.title.value = 'Private'; f.criteria.value = 'Test';
     f.reward_g.value = 100; f.deposit_g.value = 20;
     f.target_member_id.value = '${b.member_id}'; f.priority_seconds.value = 600;
-    f.excluded_member_ids.value = '${c.member_id}'; f.allow_dispute.click()`);
-  await click('#post button');
-  await check(`q('message').textContent.includes('时限') && !q('editor').hidden`);
+    f.excluded_member_ids.value = '${c.member_id}'`);
   await evaluate(`q('post').elements.duration_seconds.value = 600`);
   await click('#post button');
   await check(`q('state').innerText === '待接单' && q('terms').textContent.includes('优先截止')`);
   await check(`q('terms').textContent.includes('排除 ${c.member_id}')`);
-  const disputeTerms = ['--duration-seconds', '600', '--allow-dispute'];
+  const disputeTerms = ['--duration-seconds', '600'];
   const sealed = cli(['take', cli(['list']).items[0].task_id, '--version', '1', ...disputeTerms, '--key', 'sealed']);
   cli(['submit', sealed.attempt_id, '--key', 'sealed-submit'], 'yonder:hpke:v1:invalid');
   await click('#reviews');
@@ -1438,7 +1436,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   mkdirSync(`${root}/A`, {mode: 0o700});
   writeFileSync(`${root}/A/member.key`, readFileSync(key), {mode: 0o600, flag: 'wx'});
   const terms = [...disputeTerms, '--allow-subcontract'];
-  const complex = [...terms, '--allow-abandon', '--extension-seconds', '60'];
+  const complex = [...terms, '--extension-seconds', '60'];
   const disputed = cli([...post, ...complex, '--parent-attempt-id', claim.attempt_id, '--key', 'case'], '', 'A');
   await click('#postings');
   await check(`q('items').textContent.includes('可在详情撤单')`);
@@ -1571,14 +1569,11 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await evaluate(`const glossaryForm = q('post').elements;
     glossaryForm.title.value = '术语表'; glossaryForm.criteria.value = '解释 UTC';
     glossaryForm.reward_g.value = 100; glossaryForm.deposit_g.value = 25;
-    if (glossaryForm.allow_dispute.checked) throw Error('dispute consent leaked from a previous post');
     glossaryForm.allow_subcontract.click()`);
-  await click('#post button');
-  await check(`q('message').textContent.includes('时限')`);
+  await check(`q('post').querySelector('.terms').textContent.includes('限时 86400 秒')`);
   await evaluate(`q('post').elements.duration_seconds.value = 600;
     q('post').elements.duration_seconds.dispatchEvent(new Event('input', {bubbles:true}))`);
   await check(`q('post').querySelector('.terms').textContent.includes('超时全额押金')`);
-  await click('#post input[name=allow_dispute]');
   await check(`q('post').querySelector('.terms').textContent.includes('异议不可撤回')`);
   await click('#post button');
   await check(`!q('cancel').hidden && q('terms').textContent.includes('允许接单者自筹分包')`);
@@ -1632,7 +1627,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
     }`);
   await click('#post button');
   await check(`!q('retry').hidden && promptText.includes('${main.attempt_id}') && promptText.includes('${partner}')`);
-  await check(`promptText.includes('父单不停表') && promptText.includes('30 G') && promptText.includes('子单无期限')`);
+  await check(`promptText.includes('父单不停表') && promptText.includes('30 G') && promptText.includes('限时 86400 秒')`);
   await click('#retry');
   await check(`!q('parentJob').hidden && q('subcontract').hidden && q('taskId').textContent.includes('${main.attempt_id}')`);
   await check(`q('contactParty').hidden && !q('contactParty').onclick`);
@@ -1994,7 +1989,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.deepEqual(cli(['wallet'], '', 'D'), held);
 
   // A is now the worker. Return the extra deposit too, even on a full publisher refund.
-  const extra = ['--duration-seconds', '600', '--allow-dispute', '--allow-abandon', '--extension-seconds', '60'];
+  const extra = ['--duration-seconds', '600', '--extension-seconds', '60'];
   const workerCase = cli([...post, ...extra, '--key', 'worker-case']);
   await click('#board');
   await click('.card');
@@ -2016,7 +2011,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   const submittedAt = cli(['deliveries'], '', 'A').items[0].submitted_at;
   await check(`q('items').textContent.includes(new Date('${submittedAt}').toLocaleString() + ' 提交')`);
   await check(`q('listSummary').textContent.includes('不会自动验收') && q('items').textContent.includes('仍锁定押金 100 G')`);
-  await check(`q('items').textContent.includes('执行已停表') && q('items').textContent.includes('验收前可在详情提出异议')`);
+  await check(`q('items').textContent.includes('执行已停表') && q('items').textContent.includes('结算前可在详情提出异议')`);
   const objection = cli(['dispute', attempt, '--key', 'worker-dispute'], 'missing sources');
   await click('#refresh');
   await check(`q('items').textContent.includes('暂无和解方案') && q('listSummary').textContent.includes('异议中 1')`);
@@ -2082,7 +2077,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
 
   // A late submission cannot cross into the reopened version or carry over consent.
   const short = cli(['post', '短时翻译', '--criteria', 'Hello', '--reward', '10', '--deposit', '5',
-    '--duration-seconds', '1', '--allow-abandon', '--extension-seconds', '30', '--key', 'short'], '', 'D');
+    '--duration-seconds', '1', '--extension-seconds', '30', '--key', 'short'], '', 'D');
   await click('#board');
   await click('.card');
   await click('#agreeTerms');
@@ -2130,19 +2125,12 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   // C opts in; B leaves a private note. D takes the reopened job before B recovers the receipt.
   await evaluate(`const failedJob = q('post').elements;
     failedJob.title.value = '缩写'; failedJob.criteria.value = '找出处';
-    failedJob.reward_g.value = 40; failedJob.deposit_g.value = 20; failedJob.allow_abandon.click()`);
-  await click('#post button');
-  await check(`q('message').textContent.includes('时限') && !q('editor').hidden`);
-  await evaluate(`const f = q('post').elements;
-    f.duration_seconds.value = 600; f.extension_seconds.value = 60; f.allow_abandon.click()`);
-  await click('#post button');
-  await check(`q('message').textContent.includes('须同时允许主动放弃') && !q('editor').hidden`);
-  await click('#post input[name=allow_abandon]');
+    failedJob.reward_g.value = 40; failedJob.deposit_g.value = 20;
+    failedJob.duration_seconds.value = 600; failedJob.extension_seconds.value = 60`);
   await click('#post input[name=allow_subcontract]');
-  await click('#post input[name=allow_dispute]');
   await check(`q('post').querySelector('.terms').textContent.includes('押金翻倍')`);
   await click('#post button');
-  await check(`!q('cancel').hidden && q('withdrawal').hidden && !q('post').elements.allow_abandon.checked`);
+  await check(`!q('cancel').hidden && q('withdrawal').hidden && !q('post').elements.allow_subcontract.checked`);
   await check(`!q('post').elements.extension_seconds.value && q('terms').textContent.includes('延长 60 秒')`);
   const failedId = cli(['list']).items[0].task_id;
   const initialB = balance('B');
@@ -2280,7 +2268,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.equal(balance('B'), initialB - penalty + cli(['show', failedId]).reward_g);
 
   // A stale work list must not drop the same member into a new attempt.
-  const retryable = ['--duration-seconds', '600', '--allow-abandon'];
+  const retryable = ['--duration-seconds', '600'];
   const jobToRetake = cli(['post', '换轮', '--criteria', '检查', '--reward', '10', '--deposit', '5', ...retryable, '--key', 'retake']);
   const original = cli(['take', jobToRetake.task_id, '--version', '1', ...retryable, '--key', 'old'], '', 'C');
   await click('#work');

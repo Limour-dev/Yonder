@@ -7,8 +7,7 @@ from yonder import store
 
 DUE = '2030-01-02T03:05:05.000000+00:00'
 DURATION = {'duration_seconds': 60}
-OPT_IN = DURATION | {'allow_abandon': True}
-OPTIONS = OPT_IN | {'extension_seconds': 30}
+OPTIONS = DURATION | {'extension_seconds': 30}
 NOTE = '已尝试离线转换，缺少原始字典。'
 
 

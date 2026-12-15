@@ -85,7 +85,7 @@ class Subcontract(ContractCase):
     def test_child_outcomes_scope_totals_and_cursor_to_the_original_attempt(self):
         self.start()
         query = self.link | {'before': 0}
-        opts = DURATION | {'allow_dispute': True}
+        opts = DURATION
         post = self.call(self.b, 'post', self.child | opts)
         task = {'task_id': post['task_id']}
         self.call(self.c, 'take', task | opts | {'version': 1})
@@ -153,7 +153,7 @@ class Subcontract(ContractCase):
     def test_work_counts_only_direct_unresolved_deliveries_from_this_round(self):
         self.start()
         query = {'before': 0}
-        options = DURATION | {'allow_dispute': True}
+        options = DURATION
         child = self.call(self.b, 'post', self.child | options)
         claim = self.call(self.c, 'take', {'task_id': child['task_id'], 'version': 1} | options)
         ref = {'attempt_id': claim['attempt_id']}
@@ -222,7 +222,7 @@ class Subcontract(ContractCase):
         self.assert_ledger(3000)
 
     def test_submitted_and_disputed_parent_cannot_spawn_or_read_across_contracts(self):
-        self.start(OPTIONS | {'allow_dispute': True})
+        self.start(OPTIONS)
         self.call(self.b, 'extend', self.ref | {'add_deposit_g': 100})
         self.now = at(70)
         task = {'task_id': self.call(self.b, 'post', self.child)['task_id']}

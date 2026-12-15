@@ -6,7 +6,7 @@ from .client import ClientCase
 from .guild import GuildTest, NOW, POST
 
 PAGE = {'before': 0}
-TIMED = dict(duration_seconds=90, allow_abandon=True, extension_seconds=60)
+TIMED = dict(duration_seconds=90, extension_seconds=60)
 
 
 class Market(GuildTest):

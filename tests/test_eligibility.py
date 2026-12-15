@@ -56,7 +56,7 @@ class Eligibility(GuildTest):
     def test_priority_is_from_publication_not_reopen_and_exclusion_persists(self):
         d = key_hash()
         d_id = self.call(d, 'join', self.invitation())['member_id']
-        options = DURATION | {'allow_abandon': True}
+        options = DURATION
         data = POST | options | self.target | {'priority_seconds': 90, 'excluded_member_ids': [d_id]}
         task = {'task_id': self.call(self.a, 'post', data)['task_id']}
         take = task | options | {'version': 1}
@@ -135,7 +135,7 @@ class Eligibility(GuildTest):
     def test_decline_survives_reopens_and_snapshot_without_changing_exclusions(self):
         d = key_hash()
         d_id = self.call(d, 'join', self.invitation())['member_id']
-        options = DURATION | {'allow_abandon': True}
+        options = DURATION
         data = POST | options | self.target | {'priority_seconds': 600, 'excluded_member_ids': [d_id]}
         task = {'task_id': self.call(self.a, 'post', data)['task_id']}
         first = task | {'version': 1}

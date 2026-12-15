@@ -28,17 +28,17 @@ def configure(db, publisher, data, terms):
     rules.update(when='either_party_after_dispute', evidence='plaintext_submission_and_objection_only',
                  vote='one_final_refund_amount_and_reason_per_juror', release='immediate_on_two_identical_refunds',
                  appeal=False, replacement=False, disclosure='ballots_to_parties_after_award_or_split',
-                 no_majority='hold_until_mutual_settlement')
+                 no_majority='fallback_at_deadline_not_before_appeal_until')
     if 'reserve_ids' in rules:
         rules.update(replacement='next_unused_reserve_on_recusal_or_party_request_after_seat_wait')
     if 'appeal_juror_ids' in rules:
         rules.update(appeal='either_party_once_after_first_majority_or_split_before_deadline',
                      disclosure='ballots_to_parties_after_each_decision_or_split',
                      evidence='plaintext_submission_objection_and_on_appeal_appeal_reason',
-                     release='party_finalizes_unappealed_majority_after_window_or_immediate_new_panel_majority',
-                     no_majority='hold_unless_appeal_majority_or_mutual_settlement')
-    terms.update(template='m2-arbitration-test-v1', delivery_visibility=visibility, arbitration=rules)
-    terms['dispute'].update(visibility=visibility, no_agreement='hold_unless_arbitration_award')
+                     release='auto_unappealed_majority_at_appeal_until_or_immediate_new_panel_majority',
+                     on_appeal='restart_fallback_seconds')
+    terms.update(delivery_visibility=visibility, arbitration=rules)
+    terms['dispute'].update(visibility=visibility)
 
 
 def seat(db, attempt, case, members, rules, now):
@@ -57,13 +57,8 @@ def open_case(db, data, event, rules, now):
     seat(db, attempt, event, rules['juror_ids'], rules, now)
 
 
-def fallback_at(dispute, now):
-    seconds = dispute.get('fallback_seconds')
-    return deadline_after(now, seconds) if seconds else None
-
-
 # A delayed scanner must not prolong evidence access.
-PENDING = 'juror=? AND (release_at IS NULL OR release_at>?)'
+PENDING = 'juror=? AND release_at>?'
 
 
 def pending_count(db, actor, now):
@@ -141,13 +136,6 @@ def appeal(db, data, event, rules, now, deadline):
     seat(db, attempt, event, rules['appeal_juror_ids'], rules, now)
 
 
-def final_case(db, data, now):
-    first = decision(db, data)
-    if now < first['appeal_until'] or data['publisher_refund_g'] != first['publisher_refund_g']:
-        raise Problem(*CONFLICT)
-    return first['case_id']
-
-
 def ballots(db, attempt, case):
     return [dict(b) for b in db.execute('''SELECT b.juror,b.event_id,b.publisher_refund_g,b.body,e.created_at
         FROM arbitration_seats s JOIN ballots b USING(attempt_id,juror) JOIN events e ON e.id=b.event_id
@@ -162,8 +150,7 @@ def details(db, row, actor, now):
         if not current:
             return {}
         info = {'case_id': current['case_id'], 'can_vote': True, 'replaceable_at': current['replaceable_at']}
-        if current['release_at']:
-            info['release_at'] = current['release_at']
+        info['release_at'] = current['release_at']
         appeal = db.execute('SELECT body FROM appeals WHERE event_id=?', (current['case_id'],)).fetchone()
         if appeal:
             info['appeal_body'] = appeal[0]
@@ -188,14 +175,11 @@ def details(db, row, actor, now):
         if first['case_id'] != case['case_id']:
             info['initial']['ballots'] = ballots(db, attempt, first['case_id'])
             info['appeal_body'] = db.execute('SELECT body FROM appeals WHERE attempt_id=?', (attempt,)).fetchone()[0]
-        elif not closed:
-            if now < first['appeal_until']:
-                status = 'appealable'
-            elif first['publisher_refund_g'] is not None:
-                status = 'finalizable'
+        elif not closed and now < first['appeal_until']:
+            status = 'appealable'
     if closed:
         status = {'arbitrated': 'awarded', 'fallback': 'fallback', 'settled': 'settled'}[row['closing']['state']]
-    elif row.get('auto_release', {}).get('due'):
+    elif row['auto_release']['due']:
         status = 'pending_release'
     info.update(status=status, vote_count=len(votes))
     if status == 'awarded' or len(votes) == 3 or (first and first['case_id'] == case['case_id']):

@@ -11,28 +11,21 @@ class Timed(ContractCase):
         self.assertEqual(self.claim['deadline_at'], DUE)
         return self.ref | {'body': 'done'}
 
-    def test_optional_terms_require_explicit_consent(self):
-        flags = ('allow_abandon', 'allow_dispute', 'allow_subcontract')
-        for flag in flags:
+    def test_one_contract_defaults_and_subcontract_consent(self):
+        for flag in ('allow_abandon', 'allow_dispute', 'fallback_refund_g'):
             self.reject('invalid_fields', self.a, 'post', POST | {flag: True})
-            for value in (1, False, 'true'):
-                self.reject('invalid_fields', self.a, 'post', POST | DURATION | {flag: value})
-
-        for key, options in [('manual', {}), ('timed', DURATION)]:
-            with self.subTest(contract=key):
-                task = self.call(self.a, 'post', POST | options, key)
-                take = {'task_id': task['task_id'], 'version': 1} | options
-                for flag in flags:
-                    self.reject('state_changed', self.b, 'take', take | DURATION | {flag: True}, key)
-                claim = self.call(self.b, 'take', take, key)
-                ref = {'attempt_id': claim['attempt_id']}
-                body = ref | {'body': 'text'}
-                self.reject('state_changed', self.b, 'abandon', body, key)
-                self.reject('state_changed', self.b, 'extend', ref | {'add_deposit_g': 100}, key)
-                child = POST | {'parent_attempt_id': claim['attempt_id']}
-                self.reject('state_changed', self.b, 'post', child, key)
-                self.call(self.b, 'submit', body, key)
-                self.reject('state_changed', self.a, 'dispute', body, key)
+        for value in (1, False, 'true'):
+            self.reject('invalid_fields', self.a, 'post', POST | {'allow_subcontract': value})
+        task = self.call(self.a, 'post', POST)
+        take = {'task_id': task['task_id'], 'version': 1}
+        self.reject('state_changed', self.b, 'take', take | {'allow_subcontract': True})
+        claim = self.call(self.b, 'take', take)
+        terms = self.call(self.b, 'show', {'task_id': task['task_id']})['terms']
+        self.assertEqual(terms['duration_seconds'], 86400)
+        self.assertEqual(terms['extension_seconds'], 86400)
+        self.assertEqual(terms['review_seconds'], 259200)
+        self.assertEqual(terms['dispute']['fallback_seconds'], 259200)
+        self.reject('state_changed', self.b, 'post', POST | {'parent_attempt_id': claim['attempt_id']})
         self.assert_ledger(2000)
 
     def test_explicit_consent_and_clock(self):

@@ -58,7 +58,7 @@ class NodeRecovery(RecoveryCase):
 
         auction = self.cli('A', 'rare-names')['items'][0]['auction_id']
         low = save('A', 'bid-name', auction, '--amount', '40', '--key', 'first')['event_id']
-        terms = ('--duration-seconds', '60', '--allow-abandon', '--extension-seconds', '30')
+        terms = ('--duration-seconds', '60', '--extension-seconds', '30')
         task = save('A', 'post', 'job', '--criteria', 'text', '--reward', '500', '--deposit', '100',
                     *terms, '--key', 'post')['task_id']
         take = save('B', 'take', task, '--version', '1', *terms, '--key', 'take')

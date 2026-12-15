@@ -6,14 +6,14 @@
 
 用两个浏览器分别作为 A 和 B [加入本地测试公会](../quickstart.md#webui-和-skill)，只用测试 G。
 
-1. **A 发布**。标题「查词」，要求「解释缩写 UTC 并附出处」，赏金 500 G、押金 100 G。展开「执行时限与附加条款」，填执行时限 600 秒。勾选允许双方提出异议，核对条款再发布。也可另选[允许自筹分包](subcontract.md#在网页组队分包)。
-2. **B 接单**。从大厅打开详情，核对版本、金额、时限、分包和异议条款。勾选同意本版条款，再点「锁定押金并接单」确认。**接单即计时，停机也计时。超时全额罚押，本例未约定主动放弃或延期。**
+1. **A 发布**。标题「查词」，要求「解释缩写 UTC 并附出处」，赏金 500 G、押金 100 G。展开「调整时限、分包与仲裁」，填执行时限 600 秒。核对条款再发布。也可另选[允许自筹分包](subcontract.md#在网页组队分包)。
+2. **B 接单**。从大厅打开详情，核对版本、金额、时限、分包和异议条款。勾选同意本版条款，再点「锁定押金并接单」确认。**接单即计时，停机也计时。超时全额罚押。**
 3. **B 提交**。查看「执行截止」的 UTC 时间，在本轮尝试中提交明文。服务端须在截止前受理，以「执行已停表」为准。超时后到「履约记录」核对罚押；刷新详情会清除旧轮草稿，重接须重新同意并交押金。
 4. **A 回来验收**。从「待验收与异议」打开交付。满足要求就核对尝试 ID 和金额，点「验收并付款」。如果缺少出处，可改为[提出异议并协商](dispute.md#在网页协商和解)。两种操作只有先成功的生效，提示状态变化时请刷新详情。
 
 ## 在网页主动放弃
 
-1. **A 另发限时单**。沿用上例的 600 秒、赏金 500 G、押金 100 G，勾选「允许接单者留失败经验后主动放弃」。可同时允许分包或异议。B 核对退罚规则和记录可见范围，同意本版条款后接单。
+1. **A 另发限时单**。沿用上例的 600 秒、赏金 500 G、押金 100 G。B 核对退罚规则和记录可见范围，同意本版条款后接单。
 2. **B 无法交付**。在提交前展开「无法交付？主动放弃本轮」，填入「查过术语表，有两个同名条目，缺少上下文。」核对尝试 ID、押金和截止点，点「留存经验并放弃本轮」并确认。**不可撤销，已发出的子单仍须独立结算。** 如果服务端到截止点才受理，按超时全额罚押，不保存这次经验。
 3. **B 核账**。成功提示列出本轮退押、罚押、重开时的版本与赏金。若受理时恰好用掉 180 秒，退 70 G、罚 30 G，新版赏金 530 G。实际退押向下取整，可能为零。也可在「履约记录」核对。结果未知时保留当前页原样重试；若上次未生效，计时仍继续。
 4. **双方回看**。A 从发单清单、B 从履约记录点「查看当前委托」→「查看失败经验」。按尝试 ID 和收据辨别各轮。A 可看本单所有记录，B 只能看自己写的，后任不会继承。节点和备份可读明文；要公开分享须[另行整理并授权](library.md)。疑似密文用 [CLI 解密](encryption.md)。
@@ -22,7 +22,7 @@
 
 ## 在网页分段延期
 
-1. **A 约定每段时长**。执行时限填 600 秒、押金填 100 G，勾选允许主动放弃，「每次延期」填 300 秒。留空则不能延期。可同时允许分包和异议。**可多次延期，没有另设最晚期限**，不适合有硬截止的工作。
+1. **A 约定每段时长**。执行时限填 600 秒、押金填 100 G，「每次延期」填 300 秒。留空则每次延长 600 秒。**可多次延期，没有另设最晚期限**，不适合有硬截止的工作。
 2. **B 接单后需要更多时间**。在「核对当前工作」或「履约记录」打开委托，核对本轮尝试、当前截止和可用余额。点「追加押金并延期」，确认追加 100 G，累计 200 G，截止点后移 300 秒。新时段从上一个截止点算起，不是从点击时算起。**须在提交前、当前截止前由服务端受理。**
 3. **B 核对收据**。每次只延一段。再次延期须另行确认追加 200 G，累计 400 G。余额不足时不扣款、不延时。若其他设备已延期，旧金额会被拒绝，点「刷新详情」重新核对。结果未知时只用「原样重试」；收据对应那一次延期，详情可能已有新进展。
 4. **双方核账**。若只延一次，按新截止点提交并验收，退回全部 200 G；超时则全部转入赏金。若恰好在接单 450 秒后主动放弃，初始段退 25 G，未开始的延期段全退 100 G，共退 125 G、罚 75 G。每段分别按剩余比例向下取整，延期不会重置先前风险。见[分段算例](../05-economy.md)和 [CLI 操作](#分段延期)。
@@ -31,7 +31,7 @@
 
 先[准备测试公会](cli.md#准备测试公会)，再选一个示例。各示例独立，建议每次用新目录和新公会，避免余额不足。按注释切换 A、B 终端，填入实际返回的 ID。
 
-**发布和接单都要指定相同的 `--duration-seconds`**。省略时限发布的仍是无期限单。要试其他条款，见[异议与和解](dispute.md)和[自筹分包](subcontract.md)。
+**发布和接单的时限必须一致**。`--duration-seconds` 默认 86400，`--extension-seconds` 默认等于本单执行时限，`--review-seconds` 和 `--fallback-seconds` 默认各 259200。均可改为正整数秒，不能关闭。见[异议与和解](dispute.md)和[自筹分包](subcontract.md)。
 
 ## 超时重开
 
@@ -55,21 +55,21 @@ python3 -m yonder take "$TASK" --version 2 --duration-seconds 60 --key timed-2
 
 有执行中的限时单或未结算的[昵称竞拍](names.md)时，默认拒绝启动。先核对主机时钟与故障窗口，仅在确认本次试验允许停机计时后，给 `serve` 加 `--resume-timers`；已超时的押金将转入赏金，已截拍的昵称将按最高价结算。没有自动补时、时钟跳变保护或停机争议处理，不确定时不要恢复计时。
 
-有[约定无异议领款](dispute.md#约定无异议领款)且仍待验收的交付时也需要 `--resume-timers`。核对 `inspect` 的 `reviews` 和双方留存的异议、结案收据。等待期满后不会自动付款，但接单者可能在启动后立即领款。
+有待验收交付或未结案异议时也需要 `--resume-timers`。核对 `inspect` 的 `reviews`、`arbitration_timers` 和双方留存的收据。无异议等待期满后接单者可主动领款；异议到期则可能在启动时自动划款。
 
 若停机前有延期、主动放弃或提交，先用 `inspect --attempt-id` [核对这一轮的截止点和押金](recovery.md#启动前只读核对限时尝试)。只看最早截止点或当前委托版本，不能判断某次延期或停表是否已进快照。
 
 ## 主动放弃
 
-使用 CLI 时，只有 `post` 和 `take` **都加上 `--allow-abandon` 和相同的时限**才适用，之前的委托不会自动获得退款条款。以下命令分别在 A、B 的终端执行：
+放弃不用额外签订条款。以下命令分别在 A、B 的终端执行：
 
 ```sh
 # A：发布允许主动放弃的限时单
-python3 -m yonder post '查词' --criteria '找出示例缩写的含义并附出处' --reward 100 --deposit 100 --duration-seconds 600 --allow-abandon --key note-post
-# B：核对 terms.template=m2-abandon-test-v1、terms.abandon 和版本
+python3 -m yonder post '查词' --criteria '找出示例缩写的含义并附出处' --reward 100 --deposit 100 --duration-seconds 600 --key note-post
+# B：核对 terms.template=commission、terms.abandon 和版本
 TASK='替换为本次 task_id'
 python3 -m yonder show "$TASK"
-python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --allow-abandon --key note-take
+python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --key note-take
 ATTEMPT='替换为本次 attempt_id'
 printf '%s' '查过术语表，有两个同名条目，缺少上下文。' | python3 -m yonder abandon "$ATTEMPT" --key note-stop
 python3 -m yonder show "$TASK"
@@ -82,15 +82,15 @@ python3 -m yonder failures "$TASK"
 
 ## 分段延期
 
-在新测试公会完成 A、B 注册后试用。双方在允许主动放弃的基础上，还要用 `--extension-seconds` 约定每次延长多少秒。只有本轮接单者能在执行中、当前截止点前延期。**每次追加与本轮累计押金等额的 G，总押金翻倍**，请先核对金额和余额。
+在新测试公会完成 A、B 注册后试用。双方可用 `--extension-seconds` 约定每次延长多少秒。只有本轮接单者能在执行中、当前截止点前延期。**每次追加与本轮累计押金等额的 G，总押金翻倍**，请先核对金额和余额。
 
 ```sh
 # A：初始 600 秒，每次可延 300 秒
-python3 -m yonder post '查词' --criteria '解释缩写并附出处' --reward 100 --deposit 100 --duration-seconds 600 --allow-abandon --extension-seconds 300 --key ext-post
-# B：核对 terms.template=m2-extend-test-v1、时限、押金和版本后接单
+python3 -m yonder post '查词' --criteria '解释缩写并附出处' --reward 100 --deposit 100 --duration-seconds 600 --extension-seconds 300 --key ext-post
+# B：核对 terms.template=commission、时限、押金和版本后接单
 TASK='替换为本次 task_id'
 python3 -m yonder show "$TASK"
-python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --allow-abandon --extension-seconds 300 --key ext-take
+python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --extension-seconds 300 --key ext-take
 ATTEMPT='替换为本次 attempt_id'
 # B：核对 next_extension 的追加额、延期后累计押金和新截止点
 python3 -m yonder show "$TASK"

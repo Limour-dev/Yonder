@@ -252,7 +252,7 @@ def inspect_task(db, task_id, now):
 # opening the listener even though the expiry scanner never pays them out.
 REVIEW_WINDOWS = '''SELECT s.claimable_at FROM effective_tasks t
                     JOIN submissions s ON s.attempt_id=t.current_attempt
-                    WHERE t.base_state='submitted' AND t.state='submitted' AND s.claimable_at IS NOT NULL'''
+                    WHERE t.base_state='submitted' AND t.state='submitted' '''
 # Conservative: include pending seats even if the shared reserve list ran out.
 ARBITRATION_TIMERS = '''SELECT replaceable_at AS deadline FROM pending_seats WHERE replaceable_at IS NOT NULL
                         UNION ALL

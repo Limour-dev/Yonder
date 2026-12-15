@@ -1,6 +1,6 @@
 """Opt-in sharing, search isolation, stable citations and withdrawal."""
 
-from tests.contracts import OPT_IN
+from tests.contracts import DURATION
 from tests.guild import GuildTest, POST
 
 
@@ -19,8 +19,8 @@ class Library(GuildTest):
         self.reject('invalid_key', self.b, 'publish-article', ARTICLE, '')
         bid = self.call(self.b, 'me')['member_id']
         self.reject('invalid_fields', self.a, 'publish-article', ARTICLE | {'author': bid})
-        task = self.call(self.a, 'post', POST | OPT_IN)['task_id']
-        take = {'task_id': task, 'version': 1} | OPT_IN
+        task = self.call(self.a, 'post', POST | DURATION)['task_id']
+        take = {'task_id': task, 'version': 1} | DURATION
         first = self.call(self.b, 'take', take)['attempt_id']
         self.call(self.b, 'abandon', {'attempt_id': first, 'body': '私密失败记录'})
         second = self.call(self.b, 'take', take | {'version': 2}, 'again')['attempt_id']

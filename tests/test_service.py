@@ -41,7 +41,7 @@ class Operations(GuildTest):
                 with self.assertRaisesRegex(sqlite3.IntegrityError, 'immutable'):
                     db.execute(f'DELETE FROM {table}')
         self.assertEqual(self.call(self.b, 'take', take), claimed)
-        self.assertIsNone(self.call(self.a, 'show', task)['deadline_at'])
+        self.assertEqual(self.call(self.a, 'show', task)['deadline_at'], claimed['deadline_at'])
         ref = {'attempt_id': claimed['attempt_id']}
         self.call(self.b, 'submit', ref | {'body': 'done'})
         self.call(self.a, 'accept', ref)
