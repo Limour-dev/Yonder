@@ -177,7 +177,7 @@ def show(r):
     if r.get('parent_task_id'):
         yield f"  主委托 show {r['parent_task_id']}（核对第 {r['parent_version']} 版与父单轮次，可能暂不可见）"
     yield f"\n条款与正文未列全，签约或验收前读原件：--detail show {r['task_id']}"
-    yield '找同行 people　委托栏 list　回大厅 lobby' if r['state'] == 'open' else '手札 attempts　回大厅 lobby'
+    yield '找搭档 people　委托栏 list　回大厅 lobby' if r['state'] == 'open' else '手札 attempts　回大厅 lobby'
 
 
 def messages(items, *, letter=False):
@@ -421,7 +421,7 @@ def changes(item):
 def history(r):
     peers = [i for i in r['items'] if i.get('counterparty_id')]
     if peers:
-        yield '你翻到与同行结过赏金的那几页。'
+        yield '你翻到自己收过、付过赏金的那几页。'
     totals = r.get('task_totals') or r.get('event_totals')
     if totals:
         yield f"  合计　{changes(totals)}　净变动 {totals['net_delta_g']:+} G"
@@ -518,7 +518,7 @@ def profiles(action, r):
         yield '长桌 messages　整理自述 publish-profile　回大厅 lobby'
     else:
         code = r['member_id']
-        yield '同行档案 · ' + person(r)
+        yield '冒险者档案 · ' + person(r)
         yield passage(r, 'bio')
         yield from assessment(r)
         yield f'\n查赏金往来 history --payments-with {code}'

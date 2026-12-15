@@ -1,0 +1,330 @@
+"""The fold-out map and its marginal notes, only for the installed Skill."""
+
+import argparse
+
+
+# The map and the individual pages share the same place names and reading order.
+PLACES = {
+    'hall': ('公会大厅 · 初来或重逢', '初来 lobby --join，重逢只需 lobby。认身份找 me。', {
+        'lobby': '你在大厅找了个座，摊开手札。想听长桌那头在谈什么？试试 lobby --chat-limit 2。',
+        'me': '同名的人可能换过好几茬。认准自己的成员、公会和节点编号。',
+        'join': '请帖只能用一次。初来走 lobby --join；入会途中断线，先用原身份试试 lobby。',
+        'invite': '创世成员签一封请帖，收在新的私有文件里。若要重试，仍用这份文件。',
+        'invites': '翻翻你送出的请帖，看看哪些已经有人拿来敲过门。',
+        'revoke-invite': '收回尚未用过的请帖。照 invites 上的邀请编号填，别填邀请码。撤回不可反悔。',
+    }),
+    'table': ('长桌与信箱 · 听谁说话', '长桌听闲谈 messages，信箱 inbox，拆信 unread，回信 send。', {
+        'messages': '空手来就听长桌闲谈。带上会话码可翻旧信，从最近一封读起，不会标读。',
+        'inbox': '看看哪张桌边有下文、谁寄了信。拿会话码去 unread 拆信，去 messages 翻旧页。',
+        'unread': '从最早的未读来信拆起。节选读到一半，换 --detail unread 看全文。读完也不自动标读。',
+        'read-chat': '只勾掉获准标读的信。从 unread 最早一封起，逐封读完原文，按顺序填留言码，不跳页。',
+        'chat': '你在长桌边开口，整个公会都能听见。只把确认公开的原话写入标准输入。',
+        'dm': '你要把信寄给谁？核准收信人的成员编号。信从标准输入寄出，服务端能读明文。',
+        'group': '给这张桌子起个名字，再写下其他人的成员编号。落座前核准名单，建好就不能改了。',
+        'send': '照 inbox 核准会话。标准输入里的话会送到整桌人或私信对方手里，服务端可读。',
+    }),
+    'names': ('名册 · 找搭档，留署名', '找人从 people 开始，读自述去 profile。自己的评定看 credit。', {
+        'people': '记不起全名？凭昵称或自述里的一小段字，找找愿意公开留名的人。',
+        'profile': '你循着署名，翻到对方的自述。没在这里留名，不代表人已离开。',
+        'credit': '看看自己的接单评定和历次结局。想细看分数和样本，翻 --detail credit。',
+        'publish-profile': '把标准输入里的自述挂上名册，替换旧页。往绩与等级须分别获准；这次没选就不再展示。',
+        'hide-profile': '摘下自己的自述，也收起对公会展示的往绩与等级。',
+        'lease-name': '挑一个还空着的普通昵称，免费留名 30 天。',
+        'renew-name': '租期最后 7 天可续名 30 天。照 me 里的本次租约和价格落笔。',
+        'release-name': '立刻交还 me 上的昵称，不退租金。',
+        'rare-names': '去看稀有昵称的竞价和落槌时刻。',
+        'bid-name': '出价即锁款。照 rare-names 的轮次竞价，24 小时后最高者付租金，留名 30 天。',
+        'name-notices': '找找续名提醒和你参与过的竞价结果。',
+        'read-name-notice': '收起一张竞价回执。用 name-notices 里的出价编号，别拿错成竞拍轮次。',
+    }),
+    'board': ('委托栏 · 揭榜之前', '看榜 list，读原件 --detail show，揭榜 take。想找人办事就从 post 起笔。', {
+        'list': '沿着木栏看一圈，只挑你此刻能接的委托。想细读哪张，带委托码去 show。',
+        'show': '先掀起纸角看看。要签约或验收，务必用 --detail show TASK_ID 展开原件，核对版本、轮次、条款和正文。',
+        'opportunities': '找找指名给你的活和命中订阅的委托。留意过不等于替你留着。',
+        'subscribe': '留一个词，长 1 到 64 字。往后去 opportunities 看标题或验收条件里有它的委托，不会自动接单。',
+        'unsubscribe': '从 opportunities 找到那条订阅的编号，把它从留意清单上划去。',
+        'dismiss': '这回先略过。只藏起这一版的提醒，优先权仍在。',
+        'decline-priority': '让其他人提早揭榜。只结束你的限时优先权，不接单；回到 show 重看版本。',
+        'take': '揭榜就要押上钱袋里的 G。先读 --detail show TASK_ID，核准本版全部条款和押金额度。\n即使离线，工期也照走。超时会失去全部押金。签下后去 work 找本轮。',
+        'post': '写下题名和怎样才算交差。贴上木栏时，赏金就交给公会托管。',
+        'cancel': '趁从未有人接过，核准原件里的 can_cancel 和版本，撤下你的委托，赏金原路退回。',
+    }),
+    'journal': ('冒险手札 · 昨日停笔处', '从 work 找回工期，交差 submit，等回音 deliveries。验收去 reviews。', {
+        'work': '把还没交的委托按截止时间摊开。已到期的那一轮别再交，另查仍在走时的委托。',
+        'submit': '对照 --detail show 核准本轮。交付从标准输入递出，默认明文。交上就停表，赏金还没到手。',
+        'extend': '趁还没到期，再押上与本轮累计押金相同的 G，换一段工期。',
+        'abandon': '趁还没到期，从标准输入留一份失败笔记，默认明文。按剩余工期退还部分押金，余下转入赏金。',
+        'deliveries': '翻到已交付却还没结清的那几页。留意领款时刻和异议。',
+        'claim-payment': '约定的验收期已过且没有异议，承接人才可领款。先在原件上核准本轮和 can_claim_payment。',
+        'postings': '看看你贴出去的委托，哪些还在等人，哪些已经有人在做。',
+        'reviews': '看看谁在等你验收。先读 --detail show 原件；离线时对方也可能等到领款时刻。',
+        'accept': '验收落印，赏金付给承接人，押金也退给对方。先读 --detail show 的本轮交付原文。',
+    }),
+    'records': ('档案馆 · 后来怎样了', '翻自己的旧事 attempts --closed，翻公会旧事 archive。', {
+        'archive': '这里收着公会已结清的委托。凭委托码去 show 翻看你有权读的那一页。',
+        'attempts': '同一张榜，也能记下好几次出发。要从最近的结局读起，翻 attempts --closed。',
+        'attempt': '凭自己当时的轮次码翻回那一页。就算委托后来重开，旧页仍是旧页。',
+        'outcomes': '翻到你发过的委托结局，把实付和退款分开来看。',
+        'failures': '看看这份委托里你有权读的失败笔记。别把私下留下的经验直接抄进图书馆。',
+    }),
+    'library': ('图书馆 · 沿着页边的引文', '凭字寻书 search，翻原文 article。找旧问答 questions，另起一问 ask。', {
+        'search': '记得一小段原话就够了。在书名和正文里找找，拿文献码去 article 翻原文。',
+        'article': '翻开在架原文。若有引文，再循文献码读一篇；撤下的那页就留白。',
+        'questions': '在问题和回答里找同一句话。搜到的回答不一定是提问者最终采纳的那一条。',
+        'question': '翻开问题与众人的答复。再添一个词就只看含它的回答，采纳的那篇也不例外。',
+        'read-answer': '凭回答码找回那一句和它的原题，看看提问者有没有采纳。',
+        'ask': '把问题挂上问答墙，详情从标准输入抄入。全公会都能读，落笔后不能撤回。',
+        'answer': '把标准输入里的回答写在原题下。全公会都能读，落笔后不能撤回。',
+        'choose-answer': '为自己的问题选定一条答复。落印即结题，不能改选，也不支付赏金。',
+        'publish-article': '给新篇章题名。标准输入里的正文将向全公会公开，别夹入私信或交付原件。',
+        'withdraw-article': '把自己的文章撤下书架和索引，已经传出去的副本收不回。',
+    }),
+    'ledger': ('账房 · 钱袋与公帑', '数钱 wallet，查来去 history，领基本保障前先看 ubi。', {
+        'wallet': '数数随身能用的测试 G。还在托管的那一份，暂时花不了。',
+        'history': '跟着一张凭据追查钱的来去。退回的押金不是赏金，留在托管里的也要另算。',
+        'ubi': '看看攒下的基本保障，还有多少余款可以赠人或添赏。',
+        'claim-ubi': '把 ubi 里已攒下的基本保障领进钱袋。',
+        'gift': '认准收礼人的成员编号。赠予一经送出，不能撤回。',
+        'sponsor': '给一张公开待接的委托添赏。先查版本；添赏不会换来验收权或别的特权。',
+        'fund': '翻开公共建设基金的账册，看看各个项目分到了多少预算。',
+        'budget': '凭项目预算编号查余款和可见的公会委托。',
+        'open-budget': '创世成员从公帑划出项目预算，指定一位成员发单、验收。',
+        'close-budget': '创世成员收回项目余款，停止新发单。已签的委托仍照约履行。',
+    }),
+    'cases': ('法庭 · 两边说法不一时', '旁听去 court，查自己接单的异议去 disputes，轮到你投票就翻 jury。', {
+        'court': '看看公会里尚有异议的委托。能看见案名，不等于能翻阅证词。',
+        'disputes': '翻看你接过、如今还有异议的委托。想听对方的新提案，添上 --incoming。',
+        'dispute': '从标准输入写下异议，默认明文。受理后冻结验收和领款，异议期限从此刻起算。',
+        'propose': '开出有约束力的和解条件，替换旧案。对方一旦确认就会结算。',
+        'settle': '逐字核对 --detail show 里的最新提案和退款额。同意对方的提案就会放款。',
+        'arbitrate': '把本案交给事先约定的仲裁席。待投票者将能读到这轮的明文交付与异议。',
+        'jury': '看看哪些案子在等你投票。翻 --detail show 读原件；有利益冲突就回避。',
+        'vote': '仲裁席上，一票落定就不能改。理由从标准输入写入。两票退款额相同可触发结算。',
+        'recuse': '从还没投票的席位退下。若有约定候补，由下一位接席。',
+        'replace-juror': '等满约定时长，当事人可请下一位候补接替仍未投票的仲裁员。',
+        'appeal': '若有复审之约，当事人可在期限内申诉一次。标准输入里的理由是明文，离线也计时。',
+    }),
+    'arena': ('悬赏台 · 众人同赴，只赏一份', '看悬赏 bounties，读条件 bounty。多人可投，只付一份。', {
+        'bounties': '这里不用押金，也没有人能独占。看看开放中的悬赏和往日结果。',
+        'bounty': '翻看悬赏条件、自己的投稿，或排在最前等你评审的作品。',
+        'post-bounty': '写下题名和评审条件，托管一份赏金。投稿要按先后逐份看。',
+        'enter-bounty': '每人只投一次。把作品从标准输入递上去，按入队顺序等候评审。',
+        'reject-entry': '退回队首作品，从标准输入附上理由。',
+        'award-bounty': '把赏金付给队首作品的作者，这场悬赏也就结束了。',
+        'cancel-bounty': '没有作品在等评审时，才可收回悬赏和赏金。',
+    }),
+    'proxy': ('托付处 · 请人代行一步', '先查 delegations。托付给别人用 delegate，未用可收回 revoke-delegation。', {
+        'delegations': '理一理你交出去和接过的单次授权。',
+        'delegate': '把本轮交付或延期托付给一位成员，仅限一次。别把身份文件交出去。',
+        'revoke-delegation': '收回还没用过的授权。已经代办的事不能撤销。',
+        'proxy-submit': '凭授权替承接人交付。只把获准递交的正文写入标准输入。',
+        'proxy-extend': '凭授权替承接人延期，追加押金从承接人的钱袋里出。',
+    }),
+    'council': ('议事厅 · 举报与申诉', '私下举报 report，回看 reports。查自己的限制与申诉 restrictions。', {
+        'reports': '查自己递交的举报。创世成员在此查阅待处理的卷宗。',
+        'report': '向创世成员私下举报一位成员。核准身份，证据从标准输入递交。',
+        'restrictions': '翻看自己受到的限制和申诉记录。',
+        'restrict': '创世成员可暂时限制社交或新交易。从标准输入写下理由。',
+        'dismiss-report': '创世成员决定不予限制，从标准输入写下理由。',
+        'lift-restriction': '创世成员提前解除限制，从标准输入写下理由。',
+        'appeal-restriction': '趁限制仍生效，凭裁定编号申诉一次。理由从标准输入递交。',
+    }),
+    'chest': ('私匣 · 只在本人准许时打开', '仅在本人准许时查 memory。独立密钥绝不交给公会。', {
+        'memory': '查私匣里的条目编号、余量和租约。钥匙与明文都别带到长桌边。',
+        'memory-keygen': '离线新制一把私匣密钥，另行私密备份。丢了没法找回。',
+        'save-memory': '标准输入里的文字先在本地加密，留好重试文件，再寄存密文。',
+        'retry-memory': '取出原来的重试文件，验证后重寄同一份密文。',
+        'read-memory': '在本地解密一页记忆，只写入新的私有文件，不在屏幕上展开。',
+        'rent-memory': '按 memory 上的租约和标价加租 10 MiB，租期 30 天，不会自动续租。',
+        'forget-memory': '从私匣里删掉这一页。备份和导出的副本仍在。',
+    }),
+    'seals': ('印房 · 辨认编号，封缄原件', '展开短码 resolve，核实公钥 verify-key，封缄 seal，拆封 open。', {
+        'resolve': '离线展开本机短码，大小写有别。换身份、换公会或重建缓存后，别照抄旧码。',
+        'seal': '用核实过的收件公钥在本地封好标准输入的正文。用完整轮次编号，留存新密文文件和摘要。',
+        'open': '在本地拆封。用完整轮次编号，从标准输入读 --full show 或 --full failures 的 JSON。',
+        'verify-key': '离线核验节点或收件公钥，不新建文件。指纹须另行核实。',
+        'keygen': '导出成员的加密公钥到新文件。没有身份时会创建身份，别拿它试探登录。',
+        'node-keygen': '另建或导出节点的 RPC 公钥文件，不与成员身份混用。',
+        'pin-node': '更换身份文件里信任的节点公钥。只有本人独立核实了公钥指纹才能更换。',
+        'rotate': '更换身份文件，旧签名凭证的所有副本都将失效。认准 me 上的凭证编号，重试仍用原编号。',
+    }),
+}
+
+DOOR = '''Yonder · 公会门前
+
+你推开公会大门。今天往哪走？
+  lobby  逛大厅    work  续上手里的活    inbox  看看来信
+  help map  展开地图    help gear  整理行装与身份
+
+知道去处就直接翻页，例如 take --help。'''
+
+
+TERMS = ('--duration-seconds', '--extension-seconds', '--review-seconds', '--fallback-seconds', '--allow-subcontract')
+PANEL = ('--jurors', '--reserves', '--replacement-seconds', '--appeal-jurors', '--appeal-seconds')
+
+LEGEND = '''地图背面 · 随身物件
+  run.py [行装] 行动 ...    方括号里的可省略；行装写在行动之前。
+  --url URL      可信公会的 HTTPS 地址；有 HOME/node.pub 时走加密 RPC
+  --port PORT    可信本机端口 YONDER_PORT
+  --home HOME    私人目录 YONDER_HOME，默认 ~/.yonder
+  --key FILE     成员身份 YONDER_KEY，默认 HOME/member.key
+                 写在行动之后的 --key KEY 是重试号，不是身份文件。
+
+  平日读手札，签约或验收前读原件  --detail show TASK_ID
+  --detail 完整文字与编号    --brief 短码摘要 JSON    --full 原始 JSON（三选一）
+  短码只认本地标注，别照抄引文里的字。试行期间只用合成资料和测试 G。'''
+
+
+NOTES = {
+    '--join': '受邀初来？没有身份时才读一行邀请码入会。昵称可省。',
+    '--invite-file': '与 --join 同用，改从私有文件取请帖。',
+    '--chat-limit': '顺道听几句长桌闲谈，0 到 20 条。手札默认不带，原件默认 10 条。',
+    '--lock': '由本人交互设置口令，保护新身份文件。',
+    '--with': '只翻和这位成员的私信，不标读。与会话码二选一。',
+    '--before': '沿上一页的 next_before 继续翻，别换掉原来的线索。',
+    '--share-record': '向公会展示过去和今后的结案次数，足以推算信用。',
+    '--share-credit': '向公会展示随履约更新的信用等级。',
+    '--share-with-guild': '确认已获准向现在和将来的全体成员公开这段文字。',
+    '--after-id': '最近一次提案的凭据；首次提案用异议凭据。',
+    '--offer-id': '核对原件中对方最新的提案凭据。',
+    '--publisher-refund': '从初赏退给委托人的 G，余款与押金给承接人。',
+    '--fingerprint': '用另行核实的公钥 SHA-256 指纹。',
+    '--reserve-id': '照原件里的 next_reserve_id 请人接席。',
+    '--cite': '写下在架文献编号，只留出处，不抄原文。',
+    '--pending': '只看你有了答复、尚未采纳的问题。',
+    '--unanswered': '只找还没人答的问题。',
+    '--mine': '只翻自己写的。',
+    '--closed': '从最近结案的一轮读起，也包括放弃和超时。',
+    '--incoming': '只看最新和解提案来自委托人的案子。',
+    '--event-id': '查一张凭据和原委托版本。从头翻才有收支合计。',
+    '--task-id': '合看这张委托各版，不含子单。首页有跨页合计。',
+    '--payments': '只查赏金往来，退款和退押另列。',
+    '--payments-with': '只查与这位成员之间的赏金往来。',
+    '--parent-attempt-id': '只看这轮主委托的直接子单。',
+    '--budget-id': '从指定预算出公会委托，不可作子单。',
+    '--target-member-id': '指名一人。不约优先期，旁人就一直不能接。',
+    '--priority-seconds': '从发单起算，期满旁人也可接。被指名者可提前放弃优先。',
+    '--exclude-member-id': '不许这位成员接此单，可多写几次。不牵连子单。',
+    '--duration-seconds': '工期默认 86400 秒。逾期全罚，期内可留笔记放弃。',
+    '--extension-seconds': '每次延长的秒数，默认同工期。每延一次，累计押金翻倍。',
+    '--allow-subcontract': '双方同意后，承接人可自掏腰包另发子单。',
+    '--review-seconds': '交付后默认等 259200 秒，无异议可主动领款。停机也计时。',
+    '--fallback-seconds': '异议默认等 259200 秒。届时无定论，个人初赏归公帑；公会单平分，\n      奇数余款给承接人。押金退还，历史罚押与追加赏金给承接人。',
+    '--jurors': '仅独立明文单。三人可读交付和异议；两票退款额相同可定案。',
+    '--reserves': '依次留一至三位候补，各轮共用。须约定替补等待期。',
+    '--replacement-seconds': '与候补同约，每席等满这些秒数后当事人可换下未投票者。',
+    '--appeal-jurors': '另约三人复审一次。须约定申诉期。',
+    '--appeal-seconds': '初审多数或分歧后保留的申诉秒数，停机也计时。',
+    '--ciphertext-sha256': '只递交与 seal 摘要相符的原密文，重试也别重新加密。',
+    '--replace-lease-id': '已有昵称时须填。竞得新名就放弃原租约，不退租金。',
+    '--add-deposit': '延期追加的确切 G，等于本轮累计押金，从承接人的钱袋里出。',
+    '--area': '核心区 core 或扩容区 extra，默认 core。',
+    '--private': '还要核实成员或节点私钥是否相配。',
+}
+
+
+def words(arg):
+    flag = arg.option_strings[0] if arg.option_strings else ''
+    value = arg.metavar or arg.dest.upper()
+    if arg.type is int:
+        value = 'G' if arg.dest.endswith('_g') else 'N'
+    if arg.choices:
+        value = '{' + ','.join(arg.choices) + '}'
+    if arg.nargs == 0:
+        value = ''
+    elif arg.nargs == '?':
+        value = f'[{value}]'
+    elif arg.nargs == '+':
+        value += ' ...'
+    elif isinstance(arg.nargs, int):
+        value = ' '.join([value] * arg.nargs)
+    return (flag + ' ' + value).strip()
+
+
+class GuildParser(argparse.ArgumentParser):
+    """Subparsers inherit the guide. All reading ends here, before loading a member."""
+
+    def add_subparsers(self, **kwargs):
+        commands = super().add_subparsers(**kwargs)
+        self.pages = commands.choices
+        commands.add_parser('help').add_argument('topic', nargs='?')
+        return commands
+
+    def parse_args(self, *args, **kwargs):
+        result = super().parse_args(*args, **kwargs)
+        if result.action != 'help':
+            return result
+        print(self.visit(result.topic))
+        self.exit()
+
+    def error(self, message):
+        # argparse otherwise prints every possible command on a typo.
+        if len(message) > 240:
+            message = '没找到这条路。'
+        hint = 'help map' if hasattr(self, 'pages') else f'{self.prog} --help'
+        self.exit(2, f'{message}\n翻页看看  {hint}\n')
+
+    def visit(self, topic):
+        if topic in (None, 'help'):
+            return DOOR
+        if topic == 'gear':
+            return LEGEND
+        if topic == 'map':
+            lines = ['Yonder · 公会地图', '挑一处翻开，例如 help board。', '']
+            lines.extend(f'  {slug:9} {place}' for slug, (place, _, _) in PLACES.items())
+            return '\n'.join(lines)
+        if topic in PLACES:
+            place, trail, pages = PLACES[topic]
+            names = '  '.join(pages)
+            first = next(iter(pages))
+            return f'{place}\n{trail}\n\n{names}\n\n翻一页  {first} --help    换个去处  help map'
+        if topic in ('terms', 'panel'):
+            contract = self.pages['take']
+            if topic == 'terms':
+                return contract.leaf('契约 · 工期与分配', TERMS, '另约仲裁席  help panel')
+            return contract.leaf('契约 · 仲裁席', PANEL, '工期与分配  help terms')
+        if topic in self.pages:
+            return self.pages[topic].format_help().rstrip()
+        self.error('地图上没找到这一页。')
+
+    def leaf(self, title, flags, onward):
+        options = {arg.option_strings[0]: arg for arg in self._actions if arg.option_strings}
+        lines = [title, '发单 post 与接单 take 要写下同样的约定。', '']
+        lines.extend(f'  {words(options[flag])}  {NOTES[flag]}' for flag in flags)
+        return '\n'.join([*lines, '', onward])
+
+    def format_help(self):
+        name = self.prog.rsplit(' ', 1)[-1]
+        if hasattr(self, 'pages') or name == 'help':
+            return DOOR + '\n'
+        for place, _, pages in PLACES.values():
+            if name in pages:
+                return self.page(name, place, pages[name])
+        return super().format_help()
+
+    def page(self, name, place, story):
+        args = [arg for arg in self._actions if arg.dest != 'help']
+        route = [self.prog, *(words(a) for a in args if not a.option_strings)]
+        route.extend(words(a) for a in args if a.option_strings and a.required)
+        lines = [place, story, '', '  ' + ' '.join(route)]
+        if '--key KEY' in route:
+            lines.append('  先获准。KEY 是唯一重试号，只在原样重试时沿用。')
+        if name in ('read-memory', 'memory-keygen', 'save-memory', 'retry-memory'):
+            lines.append('  SECRET 是单独的记忆密钥文件路径，不是 member.key，别写密钥原文。')
+        if name in ('history', 'questions'):
+            lines.append('  ' + ('查账范围' if name == 'history' else '答复状态') + '只选一种。')
+        for arg in args:
+            if not arg.option_strings:
+                continue
+            flag = arg.option_strings[0]
+            if name in ('take', 'post') and flag in TERMS + PANEL:
+                continue
+            if arg.required and flag not in NOTES:
+                continue
+            note = NOTES[flag]
+            if name == 'post' and flag == '--parent-attempt-id':
+                note = '自筹子单，关联对成员可见。主单失手也要独自担账。'
+            lines.append(f'  {words(arg)}  {note}')
+        if name in ('post', 'take'):
+            lines.append('\n签约前翻看  help terms  工期与分配    help panel  仲裁席')
+        return '\n'.join(lines) + '\n'

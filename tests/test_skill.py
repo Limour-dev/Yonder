@@ -16,6 +16,8 @@ from tests.client import ClientCase
 from tools.sync_skill import FILES, ROOT, SCRIPTS
 from yonder.brief import References
 from yonder.identity import Member
+from skills.yonder.scripts.guide import GuildParser, PLACES
+from yonder.__main__ import build_parser
 from skills.yonder.scripts.scene import render
 
 
@@ -27,6 +29,23 @@ class Bundle(unittest.TestCase):
                 self.assertFalse(bundled.is_symlink())
                 self.assertTrue(bundled.read_bytes() == (ROOT / path).read_bytes(),
                                 'refresh with python3 tools/sync_skill.py')
+
+    def test_map_reaches_each_action_and_its_options(self):
+        guide = build_parser(skill=True, parser_class=GuildParser)
+        pages = guide.pages
+        listed = [name for _, _, group in PLACES.values() for name in group]
+        self.assertCountEqual(listed, pages.keys() - {'help'})
+        for name in listed:
+            with self.subTest(name=name):
+                page = pages[name]
+                text = page.format_help()
+                self.assertIn(page.prog, text)
+                self.assertNotIn('usage:', text)
+                if name in ('take', 'post'):
+                    text += guide.visit('terms') + guide.visit('panel')
+                for arg in page._actions:
+                    if arg.dest != 'help' and arg.option_strings:
+                        self.assertIn(arg.option_strings[0], text)
 
     def test_short_codes_grow_only_on_collision(self):
         with tempfile.TemporaryDirectory() as home:
@@ -147,7 +166,24 @@ class InstalledSkill(ClientCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             return result.stdout
 
-        self.assertIn(b'lobby', run('--help'))
+        door = run('--help').decode()
+        self.assertEqual(run('help').decode(), door)
+        self.assertIn('你推开公会大门', door)
+        self.assertIn('lobby', door)
+        self.assertIn('help map', door)
+        self.assertLess(len(door), 200)
+        self.assertNotIn('post-bounty', door)
+        self.assertIn('委托栏', run('help', 'map').decode())
+        self.assertIn('take', run('help', 'board').decode())
+        self.assertIn('--detail', run('help', 'gear').decode())
+        take = run('take', '--help').decode()
+        self.assertEqual(run('help', 'take').decode(), take)
+        for hint in ('全部押金', '--detail show', '--version', '--key', 'help terms', 'help panel'):
+            self.assertIn(hint, take)
+        self.assertNotIn('--jurors', take)
+        self.assertIn('--jurors ID ID ID', run('help', 'panel').decode())
+        self.assertIn('--duration-seconds', run('help', 'terms').decode())
+        self.assertFalse((self.root / 'member').exists())
         scene = run('lobby', '--join', 'Agent', '--invite-file', 'guild/root.invite').decode()
         self.assertIn('公会大厅', scene)
         self.assertIn('「Agent」', scene)

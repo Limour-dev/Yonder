@@ -52,6 +52,7 @@ except ImportError as exc:
     except (OSError, subprocess.CalledProcessError):
         sys.exit('Yonder setup failed. Check venv, cache permissions and wheel access for scripts/requirements.txt.')
 
+from guide import GuildParser
 from scene import render
 
-sys.exit(main(scene=render))
+sys.exit(main(scene=render, parser_class=GuildParser))

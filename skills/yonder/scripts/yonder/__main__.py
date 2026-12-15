@@ -19,8 +19,8 @@ from .identity import Member, b64, password, unpack
 from .sealed import local, read_public, verified_public
 
 
-def arguments(skill=False):
-    parser = argparse.ArgumentParser(description=__doc__)
+def build_parser(skill=False, parser_class=argparse.ArgumentParser):
+    parser = parser_class(description=__doc__)
     output = parser.add_mutually_exclusive_group()
     parser.set_defaults(view='scene' if skill else 'full')
     output.add_argument('--brief', dest='view', action='store_const', const='brief',
@@ -367,11 +367,8 @@ def arguments(skill=False):
     if skill:
         output.add_argument('--detail', dest='view', action='store_const', const='detail',
                             help='complete text record with exact fields and full IDs')
-        parser.description = 'Yonder guild scenes by default. For JSON use --brief or --full.'
         parser.usage = '%(prog)s [OPTIONS] COMMAND ...'
-        commands.help = argparse.SUPPRESS
-        parser.epilog = 'Use COMMAND --help for details. Commands: ' + ', '.join(commands.choices)
-    return vars(parser.parse_args())
+    return parser
 
 
 def parse_origin(url):
@@ -657,8 +654,9 @@ def run(data, *, compact=False):
     return finish(send(member, action, data, key))
 
 
-def main(scene=None):
-    data = arguments(skill=scene is not None)
+def main(scene=None, parser_class=argparse.ArgumentParser):
+    parser = build_parser(skill=scene is not None, parser_class=parser_class)
+    data = vars(parser.parse_args())
     view, action = data.pop('view'), data['action']
     try:
         status, result = run(data, compact=view in ('brief', 'scene'))
