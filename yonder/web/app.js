@@ -401,7 +401,7 @@ function unfinished(row) {
     const children = text('button', `查看子单 · 待验收与异议 ${row.child_reviews}`, 'quiet');
     children.onclick = () => run(async () => {
       await show(row.task_id, row.attempt_id);
-      await childJobs(row.attempt_id);
+      await childJobs(row.attempt_id, 'reviews');
     });
     actions.append(children);
   }
@@ -1558,15 +1558,18 @@ async function failureNotes(task_id, before = 0) {
   $('moreFailures').onclick = () => run(() => failureNotes(task_id, page.next_before));
 }
 
-async function childJobs(parent_attempt_id, before = 0) {
-  const page = await api('list', {parent_attempt_id, before});
+async function childJobs(parent_attempt_id, action, before = 0) {
+  const page = await api(action, {parent_attempt_id, before});
+  const reviewsOnly = action === 'reviews';
   const jobs = $('childJobs');
   if (!before) jobs.replaceChildren();
-  jobs.append(...page.items.map(card));
-  if (!jobs.childElementCount) jobs.append(text('small', '本轮暂无直接子单。'));
+  $('childHeading').textContent = reviewsOnly ? `本轮子单 · 待验收与异议 ${page.total}` : '本轮全部直接子单';
+  $('childHeading').hidden = false;
+  jobs.append(...page.items.map(reviewsOnly ? review : card));
+  if (!jobs.childElementCount) jobs.append(text('small', reviewsOnly ? '本轮暂无待验收或有异议的子单。' : '本轮暂无直接子单。'));
   jobs.hidden = false;
   $('moreChildren').hidden = !page.next_before;
-  $('moreChildren').onclick = () => run(() => childJobs(parent_attempt_id, page.next_before));
+  $('moreChildren').onclick = () => run(() => childJobs(parent_attempt_id, action, page.next_before));
 }
 function renderExtension(row, funds) {
   const offer = row.next_extension;
@@ -1646,8 +1649,10 @@ async function show(task_id, expectedAttempt) {
   $('parentJob').hidden = !row.parent_attempt_id;
   $('parentJob').onclick = () => run(() => show(row.parent_task_id, row.parent_attempt_id));
   $('children').hidden = !(row.attempt_id && row.terms.subcontract);
-  $('children').onclick = () => run(() => childJobs(row.attempt_id));
-  $('childJobs').hidden = $('moreChildren').hidden = true;
+  $('children').onclick = () => run(() => childJobs(row.attempt_id, 'list'));
+  $('childReviews').hidden = $('children').hidden || row.worker !== member;
+  $('childReviews').onclick = () => run(() => childJobs(row.attempt_id, 'reviews'));
+  $('childHeading').hidden = $('childJobs').hidden = $('moreChildren').hidden = true;
   $('childJobs').replaceChildren();
   $('subcontract').hidden = !(supported && row.can_subcontract);
   $('claim').reset();

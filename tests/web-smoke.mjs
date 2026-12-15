@@ -237,6 +237,45 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   assert.equal(cli(['outcomes'], '', 'A').total, 0);
 });
 
+test('Child reviews: resume an older submission behind a full page of open siblings', async t => {
+  const {open, upload, click, check, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  for (const who of ['B', 'C']) {
+    cli(['invite', `${root}/${who}.invite`], '', 'A');
+    cli(['join', who, `${root}/${who}.invite`], '', who);
+  }
+  const price = ['--criteria', 'text', '--reward', '5', '--deposit', '1'];
+  const options = ['--duration-seconds', '600', '--allow-subcontract'];
+  const main = cli(['post', '主单', ...price, ...options, '--key', 'main'], '', 'A');
+  const parent = cli(['take', main.task_id, '--version', '1', ...options, '--key', 'main']);
+  const link = ['--parent-attempt-id', parent.attempt_id];
+  const post = key => cli(['post', '查词', ...price, ...link, '--key', key]);
+  const child = post('first');
+  const take = cli(['take', child.task_id, '--version', '1', '--key', 'take'], '', 'C');
+  cli(['submit', take.attempt_id, '--key', 'answer'], 'private delivery', 'C');
+  for (let i = 0; i < 20; i++) post(`open-${i}`);
+  assert.ok(cli(['list', ...link]).items.every(row => row.state === 'open'));
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  await click('#work');
+  await check(`q('items').textContent.includes('待验收与异议 1')`);
+  await click('#items button:last-child');
+  await check(`q('childJobs').textContent.includes('${take.attempt_id}') && q('moreChildren').hidden`);
+  await check(`!q('childJobs').textContent.includes('private delivery') && !q('submit').hidden`);
+  await click('#children');
+  await check(`q('childJobs').childElementCount === 20 && !q('moreChildren').hidden`);
+  await click('#moreChildren');
+  await check(`q('childJobs').childElementCount === 21 && q('moreChildren').hidden`);
+  await click('#childReviews');
+  await check(`q('childHeading').textContent.includes('待验收与异议 1') && q('childJobs').childElementCount === 1`);
+  cli(['accept', take.attempt_id, '--key', 'pay']);
+  await click('#childReviews');
+  await check(`q('childJobs').textContent.includes('暂无') && !q('childJobs').querySelector('button')`);
+  assert.equal(cli(['work']).items[0].child_reviews, 0);
+});
+
 test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and Q&A with library citations', {timeout: 60000}, async t => {
   const {open, upload, click, check, evaluate, download, root, guild, cli, start, stop} = await trial(t);
   await open();
@@ -752,7 +791,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('items').textContent.includes('${main.attempt_id}') && q('items').textContent.includes('累计押金 25 G')`);
   await click('#items button:last-child');
   await check(`q('childJobs').childElementCount === 1 && q('childJobs').textContent.includes('查词')`);
-  await click('#childJobs .card');
+  await click('#childJobs button');
   await check(`q('body').textContent === '协调世界时' && !q('accept').hidden`);
   await check(`q('taskId').textContent.includes('父尝试 ${main.attempt_id}') && q('amounts').textContent.includes('赏金 30 G')`);
   const pendingChild = cli(['deliveries'], '', 'C').items[0];
@@ -817,7 +856,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#reviews');
   await click('#items button');
   await check(`q('terms').textContent.includes('执行已停表') && q('body').textContent === 'UTC 即协调世界时'`);
-  await check(`q('subcontract').hidden && !q('children').hidden`);
+  await check(`q('subcontract').hidden && !q('children').hidden && q('childReviews').hidden`);
   await click('#children');
   await click('#childJobs .card');
   await check(`q('delivery').hidden && !q('body').textContent && q('state').innerText === '已结算'`);

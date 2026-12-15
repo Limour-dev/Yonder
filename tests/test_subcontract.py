@@ -49,6 +49,31 @@ class Subcontract(ContractCase):
         self.assertEqual([row['task_id'] for row in first['items'] + second['items']], children[::-1])
         self.assertIsNone(second['next_before'])
 
+    def test_child_reviews_filter_before_counting_and_paging(self):
+        self.start()
+        query = self.link | {'before': 0}
+        jobs = []
+        for i in range(22):
+            # Same publisher, worker and title; the newest submission is unrelated.
+            terms = self.link if i < 21 else {}
+            task = self.call(self.b, 'post', POST | terms | {'reward_g': 2, 'deposit_g': 1}, str(i))
+            take = self.call(self.c, 'take', {'task_id': task['task_id'], 'version': 1}, str(i))
+            ref = {'attempt_id': take['attempt_id']}
+            self.call(self.c, 'submit', ref | {'body': 'private delivery'}, str(i))
+            jobs.append(ref['attempt_id'])
+        first = self.call(self.b, 'reviews', query)
+        self.assertEqual(first['counts'], {'submitted': 21, 'disputed': 0})
+        self.assertEqual([r['attempt_id'] for r in first['items']], jobs[1:21][::-1])
+        self.assertNotIn('private delivery', str(first))
+        self.assertEqual(self.call(self.b, 'me')['review_counts']['submitted'], 22)
+        self.call(self.b, 'accept', {'attempt_id': jobs[1]})
+        second = self.call(self.b, 'reviews', query | {'before': first['next_before']})
+        self.assertEqual(second['total'], 20)
+        self.assertEqual([r['attempt_id'] for r in second['items']], jobs[:1])
+        self.assertIsNone(second['next_before'])
+        self.assertEqual(self.call(self.b, 'work', {'before': 0})['items'][0]['child_reviews'], 20)
+        self.assert_ledger(3000)
+
     def test_work_counts_only_direct_unresolved_deliveries_from_this_round(self):
         self.start()
         query = {'before': 0}
@@ -63,6 +88,13 @@ class Subcontract(ContractCase):
         waiting, = self.call(self.b, 'work', query)['items']
         self.assertNotIn('private', str(waiting))
         self.assertEqual(waiting['child_reviews'], 1)
+        pending = self.call(self.b, 'reviews', query | self.link)
+        self.assertEqual(pending['counts'], {'submitted': 0, 'disputed': 1})
+        self.assertEqual(pending['items'][0]['attempt_id'], ref['attempt_id'])
+        self.assertNotIn('private', str(pending))
+        for actor in (self.a, self.c):
+            self.assertEqual(self.call(actor, 'reviews', query | self.link)['total'], 0)
+        self.reject('invalid_fields', self.c, 'deliveries', query | self.link)
         self.assertEqual(self.call(self.c, 'work', query)['total'], 0)
         self.now = at(60)
         self.call(None, 'scan')
@@ -70,6 +102,8 @@ class Subcontract(ContractCase):
         current, = self.call(self.b, 'work', query)['items']
         self.assertEqual((current['attempt_id'], current['child_reviews']), (again['attempt_id'], 0))
         self.assertEqual(self.call(self.b, 'reviews', query)['total'], 1)
+        self.assertEqual(self.call(self.b, 'reviews', query | self.link), pending)
+        self.assertEqual(self.call(self.b, 'reviews', query | {'parent_attempt_id': again['attempt_id']})['total'], 0)
         self.assert_ledger(3000)
 
     def test_paid_child_survives_parent_timeout_and_retake(self):

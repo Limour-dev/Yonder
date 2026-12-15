@@ -135,9 +135,13 @@ def postings(db, actor, before, now, page):
 
 
 # Match the partial index on the base state. Disputes stay in it until settlement.
-PENDING = '''WITH pending AS (
+PENDING_BY_PUBLISHER = '''
     SELECT id task_id,current_attempt attempt_id,version,state,publisher
     FROM effective_tasks WHERE publisher=? AND base_state='submitted'
+'''
+PENDING = f'WITH pending AS ({PENDING_BY_PUBLISHER}) '
+CHILD_REVIEWS = f'''WITH pending AS ({PENDING_BY_PUBLISHER}
+    AND (id,version) IN (SELECT task_id,version FROM contracts WHERE parent_attempt_id=?)
 ) '''
 
 DELIVERIES = '''WITH pending AS (
@@ -147,9 +151,9 @@ DELIVERIES = '''WITH pending AS (
 ) '''
 
 
-def review_counts(db, actor, scope=PENDING):
+def review_counts(db, actor, scope=PENDING, filters=()):
     counts = {'submitted': 0, 'disputed': 0}
-    counts.update(db.execute(scope + 'SELECT state,count(*) FROM pending GROUP BY state', (actor,)))
+    counts.update(db.execute(scope + 'SELECT state,count(*) FROM pending GROUP BY state', (actor, *filters)))
     return counts
 
 
@@ -183,8 +187,11 @@ def claim_status(claimable_at, now, as_worker):
     return {'claimable_at': claimable_at, 'claim_ready': ready, 'can_claim_payment': as_worker and ready}
 
 
-def reviews(db, actor, before, now, page, *, as_worker=False):
+def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=None):
     scope = DELIVERIES if as_worker else PENDING
+    filters = ()
+    if parent_attempt_id is not None:
+        scope, filters = CHILD_REVIEWS, (parent_attempt_id,)
     # Submissions are append-only. Neither a new offer nor a dispute changes the cursor.
     # Select the page before looking up deposits, contracts and the latest proposal.
     sql = ''', batch AS (
@@ -202,14 +209,14 @@ def reviews(db, actor, before, now, page, *, as_worker=False):
              LEFT JOIN events e ON e.id=(SELECT event_id FROM offers WHERE attempt_id=p.attempt_id
                                          ORDER BY seq DESC LIMIT 1)
              ORDER BY p.seq DESC'''
-    result = page(db, scope + sql, (actor, before, before))
+    result = page(db, scope + sql, (actor, *filters, before, before))
     for item in result['items']:
         item['timed'] = bool(item['timed'])
         item['allows_dispute'] = bool(json.loads(item.pop('terms'))['dispute'])
         claimable_at = item.pop('claimable_at')
         if claimable_at and item['state'] == 'submitted':
             item.update(claim_status(claimable_at, now, as_worker))
-    counts = review_counts(db, actor, scope)
+    counts = review_counts(db, actor, scope, filters)
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 

@@ -34,6 +34,9 @@ IMPACT = {
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'},
     'yonder/attempts.py': {
         'tests.test_attempts',
+        'tests.test_subcontract',
+        'tests.test_backup.OnlineBackup',
+        'tests.test_wal',
         'tests.test_dispute',
         'tests.test_social',
         'tests.test_backup.OutcomeRecovery',

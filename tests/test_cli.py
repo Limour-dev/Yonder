@@ -369,7 +369,9 @@ class TwoClients(ClientCase):
         self.assertEqual((delivery['attempt_id'], delivery['parent_attempt_id'], delivery['total_deposit_g']),
                          (claim, attempt, 50))
         self.assertNotIn('private delivery', str(delivery))
+        self.assertEqual(self.cli('B', 'reviews', *link)['items'], [delivery])
         self.cli('B', 'accept', claim, '--key', 'pay')
+        self.assertEqual(self.cli('B', 'reviews', *link)['total'], 0)
         row = self.cli('A', 'show', post['task_id'])
         self.assertEqual((row['parent_task_id'], row['parent_attempt_id']), (task, attempt))
         self.assertEqual(self.cli('B', 'postings')['total'], 0)
