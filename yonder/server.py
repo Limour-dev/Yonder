@@ -252,6 +252,12 @@ def inspect_task(db, task_id, now):
 REVIEW_WINDOWS = '''SELECT s.claimable_at FROM effective_tasks t
                     JOIN submissions s ON s.attempt_id=t.current_attempt
                     WHERE t.base_state='submitted' AND t.state='submitted' AND s.claimable_at IS NOT NULL'''
+# Conservative: include pending seats even if the shared reserve list ran out.
+ARBITRATION_TIMERS = '''SELECT replaceable_at AS deadline FROM pending_seats WHERE replaceable_at IS NOT NULL
+                        UNION ALL
+                        SELECT i.appeal_until FROM initial_decisions i JOIN tasks t ON t.current_attempt=i.attempt_id
+                        WHERE t.state='submitted' AND NOT EXISTS (
+                            SELECT 1 FROM appeals a WHERE a.attempt_id=i.attempt_id)'''
 
 
 def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(), event_ids=(), bid_ids=(),
@@ -277,6 +283,10 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
             SELECT count(*) active_count,min(claimable_at) earliest_claimable_at,
                    count(*) FILTER (WHERE claimable_at<=?) due_count
             FROM ({REVIEW_WINDOWS})''', (now,)).fetchone())
+        report['arbitration_timers'] = dict(db.execute(f'''
+            SELECT count(*) active_count,min(deadline) earliest_deadline_at,
+                   count(*) FILTER (WHERE deadline<=?) due_count
+            FROM ({ARBITRATION_TIMERS})''', (now,)).fetchone())
         if credential_ids:
             report['credential_states'] = inspect_states(db, '''
                 SELECT CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'revoked' END
@@ -337,7 +347,7 @@ def main():
     serve.add_argument('--container', action='store_true',
                        help='bind all IPv4 inside an isolated container only; publish to loopback')
     serve.add_argument('--resume-timers', action='store_true',
-                       help='confirm downtime counts for outstanding timed attempts, review windows and auctions')
+                       help='confirm downtime counts for outstanding timed attempts, review windows, arbitration timers and auctions')
     save = commands.add_parser('backup', help='snapshot database into a NEW directory')
     save.add_argument('directory', type=Path)
     save.add_argument('target', type=Path)
@@ -366,8 +376,9 @@ def main():
             with connect(args.directory) as db:
                 if not args.resume_timers and (db.execute(ACTIVE + ' LIMIT 1').fetchone() or
                                                db.execute(REVIEW_WINDOWS + ' LIMIT 1').fetchone() or
+                                               db.execute(ARBITRATION_TIMERS + ' LIMIT 1').fetchone() or
                                                db.execute('SELECT 1 FROM name_bids LIMIT 1').fetchone()):
-                    raise ValueError('timed attempts, review windows or auctions pending; run inspect and check '
+                    raise ValueError('timed attempts, review windows, arbitration timers or auctions pending; run inspect and check '
                                      'clock and outage before --resume-timers (downtime counts, funds at risk)')
             bind = '0.0.0.0' if args.container else '127.0.0.1'
             server = GuildServer(args.directory, receiver, https_proxy=args.https_proxy)

@@ -13,11 +13,15 @@ const access = {target_only: '仅指定成员', priority_then_open: '优先期�
 const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。发布者仅可在首次接单前撤单取回赏金。接单后不能撤单或仲裁，失联可能永久锁款。';
 function timingError(data) {
   if (data.review_seconds && !data.allow_dispute) return '约定无异议领款须同时允许异议。';
-  if (data.juror_ids?.trim()) {
+  const ids = key => data[key]?.trim().split(/\s+/).filter(Boolean) ?? [];
+  const panel = ids('juror_ids'), reserves = ids('reserve_ids'), appeal = ids('appeal_juror_ids');
+  if (!!reserves.length !== !!data.replacement_seconds || reserves.length > 3) return '请同时填写一至三名候补和补选等待秒数。';
+  if (!!appeal.length !== !!data.appeal_seconds || (appeal.length && appeal.length !== 3)) return '请同时填写三名复审员和申诉期秒数。';
+  const roster = [...panel, ...reserves, ...appeal];
+  if (roster.length) {
     if (!data.allow_dispute || data.allow_subcontract || draftParent) return '仲裁仅适用于允许异议、不能分包的独立委托。';
-    const ids = data.juror_ids.trim().split(/\s+/);
-    if (ids.length !== 3 || new Set(ids).size !== 3 || ids.some(id => !/^[a-f0-9]{32}$/.test(id) || id === member || id === data.target_member_id)) {
-      return '请填写三名不同的仲裁员 ID，不能包含本人或指定接单者。';
+    if (panel.length !== 3 || new Set(roster).size !== roster.length || roster.some(id => !/^[a-f0-9]{32}$/.test(id) || id === member || id === data.target_member_id)) {
+      return '须有三名初审仲裁员。各名单 ID 须完整、不重复，不能包含本人或指定接单者。';
     }
   }
   if (!data.duration_seconds && (data.allow_abandon || data.extension_seconds || data.allow_subcontract || data.allow_dispute)) {
@@ -35,19 +39,28 @@ function timedOptions(terms) {
   if (terms.extension) options.extension_seconds = terms.extension_seconds;
   if (terms.subcontract) options.allow_subcontract = true;
   if (terms.dispute) options.allow_dispute = true;
-  if (terms.arbitration) options.juror_ids = terms.arbitration.juror_ids;
+  for (const key of ['juror_ids', 'reserve_ids', 'replacement_seconds', 'appeal_juror_ids', 'appeal_seconds']) {
+    if (terms.arbitration?.[key]) options[key] = terms.arbitration[key];
+  }
   if (terms.review_seconds) options.review_seconds = terms.review_seconds;
   return options;
 }
+function arbitrationTerms({juror_ids, reserve_ids, replacement_seconds, appeal_juror_ids, appeal_seconds}) {
+  const names = ids => Array.isArray(ids) ? ids.join('、') : ids;
+  return `仲裁员：${names(juror_ids)}。任一方可提交仲裁，待投票者可读本轮明文交付和异议。每人一票。` +
+    (reserve_ids ? `两轮共用候补（按序）：${names(reserve_ids)}。回避立即递补；每席满 ${replacement_seconds} 秒未投，任一方可请求补选。` : '无补选。') +
+    (appeal_juror_ids ? `两票退款同额或三票分歧后仍托管，任一方可在 ${appeal_seconds} 秒内申诉一次。复审员：${names(appeal_juror_ids)}，另可读申诉理由。复审独立投票，两票同额立即结算；未申诉且初裁有多数，期满任一方可按初裁结算。` :
+      '两票退款同额立即结算，不可申诉。') + '停机计时。结算前仍可和解。';
+}
 function timedTerms({duration_seconds: seconds, extension_seconds: extra, allow_abandon: abandon,
-                     allow_subcontract: subcontract, allow_dispute: dispute, review_seconds: review, juror_ids: panel}) {
+                     allow_subcontract: subcontract, allow_dispute: dispute, review_seconds: review, ...arbitration}) {
   return `限时 ${seconds} 秒 · 单人独占，接单起计，停机计时。截止前提交即停表，超时全额押金转入赏金并重开。` +
     (extra ? `接单者可在提交和截止前多次延期，每次从原截止点延长 ${extra} 秒，须追加与累计押金等额的 G，押金翻倍。无另设最晚期限。` : '不能延期。') +
     (abandon ? abandonRule(extra) : '不能主动放弃。') +
     (subcontract ? '允许接单者自筹分包，关联公开、独立结算，主单责任不变，不授权转发资料。' : '不允许分包。') +
     (review ? `提交满 ${review} 秒起，接单者可在无异议时自行领取全部赏金并退押，无需发布者确认。离线和停机计时，请预留核验时间。` : '') +
     (dispute ? '提交后、结算前双方均可提出异议。异议不可撤回，冻结验收和领款。仅发布者原出资可退，其余赏金和本轮全部押金归接单者。' : '不允许提出异议。') +
-    (panel ? `仲裁员：${Array.isArray(panel) ? panel.join('、') : panel}。双方均可将异议提交仲裁，向待投票仲裁员开放本轮明文交付和异议。每人一票，两票退款同额立即结算，不可申诉；未裁决仍可和解。` :
+    (arbitration.juror_ids ? arbitrationTerms(arbitration) :
       (dispute ? '异议须双方同意和解，无仲裁。' : '无仲裁。')) +
     '合同对成员公开，网页交付为明文，服务端可读，向双方展示，非独占使用权。仅首次接单前可撤单。手动验收付赏金、退全部押金。无自动验收，失联或僵局可能永久锁款。';
 }
@@ -1858,12 +1871,20 @@ function renderArbitration(row, details) {
     if (terms.arbitration && row.state === 'disputed') {
       $('arbitrate').hidden = false;
       $('arbitrate').onclick = () => commit('arbitrate', {attempt_id, dispute_id: dispute.event_id},
-        `确认将尝试 ${attempt_id} 的交付与异议 ${dispute.event_id} 开放给以下仲裁员？\n${terms.arbitration.juror_ids.join('、')}\n不可撤回。两票退款同额即结算，裁决前仍可和解。`);
+        `确认提交仲裁？不可撤回。\n尝试 ${attempt_id} · 异议 ${dispute.event_id}\n${arbitrationTerms(terms.arbitration)}`);
     }
     return;
   }
-  details.append(text('h3', `仲裁案件 ${info.case_id}`));
+  const case_id = info.case_id;
+  details.append(text('h3', `${info.appeal_body ? '申诉复审' : '仲裁案件'} ${case_id}`));
+  if (info.appeal_body) details.append(text('small', '申诉理由'), text('pre', info.appeal_body));
   if (info.can_vote) {
+    if (info.replaceable_at) {
+      const recuse = text('button', '回避本案', 'quiet');
+      recuse.onclick = () => commit('recuse', {attempt_id, case_id},
+        `确认回避案件 ${case_id}？将失去证据访问权和投票权，有候补时立即按序递补。不可撤销。`);
+      details.append(text('p', `自 ${info.replaceable_at} 起，若仍未投票且有候补，双方可申请补选。`), recuse);
+    }
     const form = $('vote');
     const input = form.elements.refund;
     input.max = terms.dispute.max_publisher_refund_g;
@@ -1877,13 +1898,56 @@ function renderArbitration(row, details) {
       const amounts = distribution({publisher_refund_g, worker_reward_g: row.reward_g - publisher_refund_g,
         total_deposit_g: row.total_deposit_g ?? row.deposit_g});
       commit('vote', {attempt_id, case_id: info.case_id, publisher_refund_g, body},
-        `确认独立投票？不可改票，可能立即结算。\n案件 ${info.case_id}\n尝试 ${attempt_id}\n${amounts}`);
+        `确认独立投票？不可改票，${terms.arbitration.appeal_seconds && !info.appeal_body ? '初裁后仍托管' : '可能立即结算'}。\n案件 ${case_id}\n尝试 ${attempt_id}\n${amounts}`);
     };
     return;
   }
-  const status = {pending: '等待裁决，仍可和解', awarded: '已按多数票裁决', settled: '已和解，仲裁结束', split: '三票分歧，继续托管，须双方和解'};
+  const status = {pending: '等待裁决，仍可和解', awarded: '已按多数票裁决', settled: '已和解，仲裁结束', split: '三票分歧，继续托管，须双方和解',
+    appealable: '申诉期内，继续托管', finalizable: '申诉期已满，可按初裁结算'};
   details.append(text('p', `${status[info.status]} · 已投 ${info.vote_count} / 3`));
-  for (const vote of info.ballots ?? []) {
+  for (const d of info.departures ?? []) {
+    details.append(text('small', `${d.case_id === case_id ? '本轮' : '初审'} · ${d.juror} ${d.action === 'recuse' ? '回避' : '被补选替换'} → ${d.successor ?? '空缺'} · 收据 ${d.event_id}`));
+  }
+  const reserve_id = info.next_reserve_id;
+  if (info.pending_seats) details.append(text('p', reserve_id ? `下一候补：${reserve_id}` : '候补已用完。'));
+  for (const seat of info.pending_seats ?? []) {
+    details.append(text('p', `待投票 ${seat.juror}` + (reserve_id ? ` · 可补选起点 ${seat.replaceable_at}` : '')));
+    if (!seat.can_replace) continue;
+    const replace = text('button', '补选此席', 'quiet');
+    replace.onclick = () => commit('replace-juror', {attempt_id, case_id, juror_id: seat.juror, reserve_id},
+      `确认补选案件 ${case_id}？\n${seat.juror} 将失去投票权和证据访问权，改由 ${reserve_id} 查阅证据并投票。`);
+    details.append(replace);
+  }
+  if (info.initial) {
+    const {decision_id, publisher_refund_g, appeal_until} = info.initial;
+    const result = publisher_refund_g === null ? '三票分歧' : `发布者退款 ${money(publisher_refund_g)}`;
+    details.append(text('h3', `初裁：${result}`), text('small', `初裁编号 ${decision_id} · 申诉截止 ${appeal_until}（不含）`));
+    if (info.status === 'appealable') {
+      const form = $('appeal');
+      form.hidden = false;
+      form.onsubmit = event => {
+        event.preventDefault();
+        const body = form.elements.body.value;
+        if (!body.trim() || looksSealed(body)) return notice('请填写明文申诉理由。');
+        commit('appeal', {attempt_id, decision_id, body},
+          `确认申诉初裁 ${decision_id}？仅一次，不可撤回。交付、异议及申诉理由向待投票复审员开放。\n${terms.arbitration.appeal_juror_ids.join('、')}\n原初裁不再结算，复审两票同额即结算，僵局可能永久锁款。`);
+      };
+    } else if (info.status === 'finalizable') {
+      const finalize = text('button', '按初裁结算');
+      const amounts = distribution({publisher_refund_g, worker_reward_g: row.reward_g - publisher_refund_g,
+        total_deposit_g: row.total_deposit_g ?? row.deposit_g});
+      finalize.onclick = () => commit('finalize-award', {attempt_id, decision_id, publisher_refund_g},
+        `确认按初裁 ${decision_id} 立即结算？不可撤销。\n${amounts}`);
+      details.append(finalize);
+    }
+    renderBallots(details, info.initial.ballots);
+    if (info.appeal_body) details.append(text('h3', '复审票决'));
+  }
+  renderBallots(details, info.ballots);
+}
+
+function renderBallots(details, ballots) {
+  for (const vote of ballots ?? []) {
     details.append(text('small', `仲裁员 ${vote.juror} · 发布者退款 ${money(vote.publisher_refund_g)} · 票据 ${vote.event_id}`), text('pre', vote.body));
   }
 }
@@ -1894,6 +1958,9 @@ function renderNegotiation(row) {
   details.replaceChildren();
   $('dispute').reset();
   $('propose').reset();
+  $('appeal').reset();
+  $('appeal').hidden = true;
+  $('appeal').onsubmit = null;
   $('vote').reset();
   $('vote').hidden = $('arbitrate').hidden = true;
   $('vote').onsubmit = $('arbitrate').onclick = null;
@@ -2161,6 +2228,7 @@ function commit(action, data, prompt) {
 }
 
 function receiptMessage(action, receipt) {
+  if (action === 'finalize-award') return `按初裁结算 · 收据 ${receipt.event_id} · 仲裁结案 ${receipt.closing_event_id}`;
   if (action === 'vote') return `已投票 · 收据 ${receipt.event_id}` + (receipt.closing_event_id ? ` · 仲裁结案 ${receipt.closing_event_id}` : '');
   if (action === 'extend') {
     return `已为尝试 ${receipt.attempt_id} 追加 ${money(receipt.add_deposit_g)} · 当次累计押金 ${money(receipt.total_deposit_g)} ` +
@@ -2180,12 +2248,14 @@ $('post').onsubmit = event => {
   let limits = '';
   const error = timingError(data);
   if (error) return notice(error);
-  if (data.juror_ids.trim()) data.juror_ids = data.juror_ids.trim().split(/\s+/);
-  else delete data.juror_ids;
-  if (data.extension_seconds) data.extension_seconds = Number(data.extension_seconds);
-  else delete data.extension_seconds;
-  if (data.review_seconds) data.review_seconds = Number(data.review_seconds);
-  else delete data.review_seconds;
+  for (const key of ['juror_ids', 'reserve_ids', 'appeal_juror_ids']) {
+    if (data[key].trim()) data[key] = data[key].trim().split(/\s+/);
+    else delete data[key];
+  }
+  for (const key of ['extension_seconds', 'review_seconds', 'replacement_seconds', 'appeal_seconds']) {
+    if (data[key]) data[key] = Number(data[key]);
+    else delete data[key];
+  }
   if (data.duration_seconds) {
     data.duration_seconds = Number(data.duration_seconds);
     for (const flag of ['allow_abandon', 'allow_subcontract', 'allow_dispute']) {

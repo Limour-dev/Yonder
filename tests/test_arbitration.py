@@ -164,3 +164,178 @@ class Arbitration(ContractCase):
         self.assertEqual((receipt['worker_reward_g'], receipt['total_deposit_g']), (100, 200))
         self.assertEqual(self.show()['closing']['prior_forfeit_g'], 100)
         self.assert_ledger(6000)
+
+    def extended_rules(self):
+        self.reserves = [key_hash(), key_hash()]
+        self.reviewers = [key_hash() for _ in range(3)]
+        self.queue = [self.call(j, 'join', self.invitation())['member_id'] for j in self.reserves]
+        self.review = [self.call(j, 'join', self.invitation())['member_id'] for j in self.reviewers]
+        return self.options | dict(reserve_ids=self.queue, replacement_seconds=10,
+                                   appeal_juror_ids=self.review, appeal_seconds=20)
+
+    def open_extended(self):
+        self.start_contract(self.extended_rules())
+        self.dispute()
+        self.escalate()
+        self.case = self.ref | dict(case_id=self.vote['case_id'])
+
+    def initial_decision(self, amounts=(125, 125)):
+        self.open_extended()
+        for actor, amount in zip(self.jurors, amounts):
+            receipt = self.call(actor, 'vote', self.vote | dict(publisher_refund_g=amount))
+            self.assertEqual(receipt['state'], 'disputed')
+        info = self.show()['arbitration']
+        self.assertEqual(info['status'], 'appealable')
+        self.assertEqual(info['initial']['appeal_until'], at(20))
+        self.assertEqual(info['initial']['decision_id'], receipt['event_id'])
+        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
+        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
+        decision = self.ref | dict(decision_id=receipt['event_id'])
+        self.appeal = decision | dict(body='private request for review')
+        self.finalize = decision | dict(publisher_refund_g=amounts[0])
+
+    def test_reserves_and_reviewers_require_exact_consent_and_cannot_take(self):
+        options = self.extended_rules()
+        for extra in (dict(reserve_ids=self.panel[:1]), dict(reserve_ids=self.review[:1]),
+                      dict(appeal_juror_ids=self.panel), dict(appeal_juror_ids=self.review[:2]),
+                      dict(target_member_id=self.queue[0]), dict(reserve_ids=['0'*32])):
+            self.reject('invalid_fields', self.a, 'post', POST | options | extra)
+        for k in ('reserve_ids', 'replacement_seconds', 'appeal_juror_ids', 'appeal_seconds'):
+            partial = options.copy()
+            del partial[k]
+            self.reject('invalid_fields', self.a, 'post', POST | partial)
+        self.reject('invalid_integer', self.a, 'post', POST | options | dict(appeal_seconds=0))
+        self.assert_funded_posts()
+        task = dict(task_id=self.call(self.a, 'post', POST | options)['task_id'])
+        take = task | dict(version=1)
+        for opt in (self.options, options | dict(appeal_seconds=30), options | dict(reserve_ids=self.queue[::-1]),
+                    options | dict(replacement_seconds=5), options | dict(appeal_juror_ids=self.review[::-1])):
+            self.reject('state_changed', self.b, 'take', take | opt)
+        for actor in self.reserves + self.reviewers:
+            self.assertFalse(self.call(actor, 'show', task)['eligible_to_take'])
+            self.reject('forbidden', actor, 'take', take | options)
+
+    def test_replacement_preserves_votes_revokes_access_and_resets_wait(self):
+        self.open_extended()
+        j, k, last = self.jurors
+        r, s = self.reserves
+        self.call(j, 'vote', self.vote)
+        change = self.case | dict(juror_id=self.panel[1], reserve_id=self.queue[0])
+        self.reject('forbidden', self.c, 'replace-juror', change)
+        self.reject('forbidden', self.a, 'recuse', self.case)
+        self.reject('state_changed', r, 'recuse', self.case)
+        self.assertNotIn('private', str(self.call(r, 'show', self.task)))
+        self.now = at(9, 999999)
+        self.reject('state_changed', self.a, 'replace-juror', change)
+        self.now = at(10)
+        self.reject('state_changed', self.a, 'replace-juror', change | dict(juror_id=self.panel[0]))
+        self.reject('state_changed', self.a, 'replace-juror', change | dict(reserve_id=self.queue[1]))
+        receipt = self.call(self.a, 'replace-juror', change)
+        self.assertEqual(self.call(self.a, 'replace-juror', change), receipt)
+        self.reject('state_changed', self.b, 'replace-juror', change | dict(juror_id=self.panel[2]))
+        self.reject('state_changed', self.b, 'replace-juror', self.case | dict(juror_id=self.queue[0], reserve_id=self.queue[1]))
+        self.reject('state_changed', k, 'vote', self.vote)
+        self.assertNotIn('private', str(self.call(k, 'show', self.task)))
+        self.assertEqual(self.call(k, 'me')['jury_count'], 0)
+        self.assertEqual(self.call(r, 'jury', dict(before=0))['items'][0]['replaceable_at'], at(20))
+        self.assertNotIn('rationale', str(self.call(r, 'show', self.task)))
+        self.assertEqual(self.call(last, 'recuse', self.case)['reserve_id'], self.queue[1])
+        self.assertIsNone(self.show()['arbitration']['next_reserve_id'])
+        self.assertNotIn('submission', self.call(last, 'show', self.task))
+        self.call(r, 'vote', self.vote)
+        self.assertEqual(self.show()['arbitration']['status'], 'appealable')
+        self.assertNotIn('submission', self.call(s, 'show', self.task))
+        self.reject('state_changed', s, 'vote', self.vote)
+        self.assert_ledger(11000)
+
+    def test_recusal_races_vote_only_one_wins(self):
+        self.open_extended()
+        j = self.jurors[0]
+        result = self.race((j, 'vote', self.vote), (j, 'recuse', self.case))
+        self.assertEqual(result.count('state_changed'), 1)
+        info = self.show()['arbitration']
+        self.assertEqual(info['vote_count'] + len(info['departures']), 1)
+        self.assertNotIn('submission', self.call(j, 'show', self.task))
+        self.assertEqual(self.call(self.reserves[0], 'me')['jury_count'], len(info['departures']))
+
+    def test_appeal_new_case_no_cross_round_votes_or_evidence(self):
+        self.initial_decision()
+        r, s, last = self.reviewers
+        self.assertNotIn('private', str(self.call(r, 'show', self.task)))
+        self.reject('state_changed', self.jurors[2], 'vote', self.vote)
+        self.reject('forbidden', r, 'appeal', self.appeal)
+        self.reject('invalid_text', self.a, 'appeal', self.appeal | dict(body='yonder:hpke:v1:test'))
+        self.reject('state_changed', self.a, 'appeal', self.appeal | dict(decision_id='0'*32))
+        self.now = at(19, 999999)
+        receipt = self.call(self.b, 'appeal', self.appeal)
+        self.assertEqual(self.call(self.b, 'appeal', self.appeal), receipt)
+        self.reject('state_changed', self.a, 'appeal', self.appeal)
+        case = self.ref | dict(case_id=receipt['case_id'])
+        self.assertNotEqual(self.case, case)
+        info = self.show()['arbitration']
+        self.assertEqual((info['vote_count'], len(info['initial']['ballots'])), (0, 2))
+        self.assertNotIn('ballots', info)
+        self.assertNotIn('private', str(self.call(self.jurors[2], 'show', self.task)))
+        self.reject('state_changed', r, 'vote', self.vote)
+        self.call(r, 'recuse', case)
+        r = self.reserves[0]
+        evidence = self.call(r, 'show', self.task)
+        self.assertEqual(evidence['arbitration']['appeal_body'], self.appeal['body'])
+        self.assertNotIn('rationale', str(evidence))
+        self.assertNotIn('private', str(self.call(self.c, 'show', self.task)))
+        self.now = at(100)
+        self.reject('state_changed', self.b, 'finalize-award', self.finalize)
+        self.call(r, 'vote', self.vote | case)
+        self.assertNotIn('private', str(self.call(r, 'show', self.task)))
+        new_vote = self.vote | case | dict(publisher_refund_g=0)
+        self.assertEqual(self.call(s, 'vote', new_vote)['state'], 'disputed')
+        award = self.call(last, 'vote', new_vote)
+        self.assertEqual(self.call(last, 'vote', new_vote), award)
+        self.assertEqual(self.show()['closing']['closing_event_id'], award['closing_event_id'])
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
+        self.assertEqual(len(self.show()['arbitration']['ballots']), 3)
+        self.assert_ledger(11000)
+
+    def test_appeal_cutoff_explicit_finalization_and_atomic_rollback(self):
+        self.initial_decision()
+        self.now = at(19, 999999)
+        self.reject('state_changed', self.a, 'finalize-award', self.finalize)
+        self.now = at(20)
+        self.reject('state_changed', self.b, 'appeal', self.appeal)
+        self.reject('forbidden', self.c, 'finalize-award', self.finalize)
+        self.reject('state_changed', self.a, 'finalize-award', self.finalize | dict(publisher_refund_g=124))
+        self.call(None, 'scan')
+        with connect(self.path) as db:
+            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='finalize-award'
+                          BEGIN SELECT RAISE(ABORT, 'interrupted'); END''')
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.call(self.b, 'finalize-award', self.finalize)
+            db.execute('DROP TRIGGER interrupt')
+        self.assertEqual(self.show()['arbitration']['status'], 'finalizable')
+        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
+        receipt = self.call(self.b, 'finalize-award', self.finalize)
+        self.assertEqual(self.call(self.b, 'finalize-award', self.finalize), receipt)
+        self.reject('state_changed', self.a, 'finalize-award', self.finalize)
+        self.assertEqual(self.show()['closing']['closing_event_id'], receipt['closing_event_id'])
+        self.assertEqual(self.call(self.a, 'wallet')['available_g'], 625)
+        self.assert_ledger(11000)
+
+    def test_split_appeal_and_second_split_require_mutual_settlement(self):
+        self.initial_decision((0, 1, 2))
+        receipt = self.call(self.a, 'appeal', self.appeal)
+        for j, refund in zip(self.reviewers, (0, 1, 2)):
+            self.call(j, 'vote', self.vote | dict(case_id=receipt['case_id'], publisher_refund_g=refund))
+        self.assertEqual(self.show()['arbitration']['status'], 'split')
+        self.reject('state_changed', self.b, 'appeal', self.appeal)
+        self.call(self.b, 'settle', self.propose())
+        self.assertEqual(self.show()['arbitration']['status'], 'settled')
+        self.assert_ledger(11000)
+
+    def test_settlement_and_expired_award_race(self):
+        self.initial_decision()
+        self.now = at(20)
+        results = self.race((self.b, 'settle', self.propose()), (self.a, 'finalize-award', self.finalize))
+        self.assertEqual(results.count('state_changed'), 1)
+        self.assertIn(self.show()['closing']['state'], ('settled', 'arbitrated'))
+        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
+        self.assert_ledger(11000)

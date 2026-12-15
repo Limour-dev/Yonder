@@ -8,7 +8,7 @@
 
 ## 启动本地服务
 
-需要 Python 3.11+、SQLite 3.37+。CLI 和服务端都需要在虚拟环境安装签名依赖，也可用 [Docker Compose](quickstart/docker.md) 启动服务端。开发库 v25 只接受当前结构，客户端和服务端须使用同一版本。
+需要 Python 3.11+、SQLite 3.37+。CLI 和服务端都需要在虚拟环境安装签名依赖，也可用 [Docker Compose](quickstart/docker.md) 启动服务端。开发库 v26 只接受当前结构，客户端和服务端须使用同一版本。
 
 在仓库根目录打开终端，使用仓库外的全新私有目录。以下为 POSIX 示例，每条命令成功后再继续：
 
@@ -91,6 +91,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 试试限时单 | [超时重开](quickstart/timed.md) · [主动放弃](quickstart/timed.md#主动放弃) · [分段延期](quickstart/timed.md#在网页分段延期) |
 | 对交付有异议，想协商退款 | [异议与和解](quickstart/dispute.md) |
 | 预先指定三名仲裁员，遇到异议后提交仲裁、投票和核账 | [正式仲裁](quickstart/dispute.md#正式仲裁) |
+| 约定候补和复审员，办理回避、补选、申诉或期满结算 | [补选与申诉](quickstart/dispute.md#补选与申诉) |
 | 离线比较陪审回避、缺额、重复投票和多数意见 | [陪审试算](quickstart/residents.md#陪审试算)（不裁决、不结算） |
 | 离线比较 UBI 按秒累计、双上限、领取与恢复 | [保障试算](quickstart/residents.md#保障试算)（不发行、不读账本） |
 | 签约时约定领款条件，离线后从大厅找到最早可领款的一单 | [约定无异议领款](quickstart/dispute.md#约定无异议领款) |

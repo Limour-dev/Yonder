@@ -118,6 +118,47 @@ PANEL_CASE='替换为 arbitration.case_id'
 printf '%s' '交付给出了释义，但缺少约定出处。' | python3 -m yonder vote "$ATTEMPT" --case-id "$PANEL_CASE" --publisher-refund 125 --key vote-1
 ```
 
-- **两票退款同额即结案**，无需另行确认。退款上限是发布者原出资，剩余赏金（含历史罚押）和本轮全部押金归接单者。以上例两票均为 125 G 时，A 退 125 G，B 实收 375 G 并退押 100 G。决定票与结案事件有不同 ID；结果未知按原键原文重试。
+- **未约定申诉时，两票退款同额即结案**，无需另行确认。退款上限是发布者原出资，剩余赏金（含历史罚押）和本轮全部押金归接单者。以上例两票均为 125 G 时，A 退 125 G，B 实收 375 G 并退押 100 G。决定票与结案事件有不同 ID；结果未知按原键原文重试。
 - 双方 `show` 查 `arbitration.status` 和票数。投票中 `pending` 不展示票面；裁决 `awarded` 或三票分歧 `split` 后，双方可核对各票金额、理由和票据。`outcomes`、`attempts --closed` 中裁决记作 `arbitrated`，用 `closing_event_id` 核账，不计入公开履约统计。
-- **没有自动兜底**。未形成多数时继续托管，仍可按上文和解，先成功的结案生效。和解后仲裁停止，状态为 `settled`。不设截止、补选、申诉或仲裁报酬；服务无法识别同一控制人或隐性关联。缺票或三票分歧且谈不拢时可能永久锁款。
+- **没有自动兜底**。未形成多数时继续托管，仍可按上文和解，先成功的结案生效。和解后仲裁停止，状态为 `settled`。没有仲裁报酬；服务无法识别同一控制人或隐性关联。缺票或三票分歧且谈不拢时可能永久锁款。
+
+## 补选与申诉
+
+在上面的三人仲裁合同中，双方可以预先选择以下任一项或两项。网页在「执行时限与附加条款」填写名单及对应秒数；CLI 在 `post` 和 `take` 上追加完全相同的参数。下列时长仅作演示。**所有名单之间也不能重复**，不得包含发布者、指定接单者，名单内成员不能接单。名单对成员公开，未入席者无权查证据。
+
+| 选项 | CLI 示例 | 生效条件 |
+| --- | --- | --- |
+| 按序补选 | `--reserves "$F" "$G" --replacement-seconds 600` | 一至三人，按顺序使用，两轮共用 |
+| 一次申诉 | `--appeal-jurors "$H" "$I" "$J" --appeal-seconds 3600` | 另三人独立复审；初审不立即结算 |
+
+### 回避或补选
+
+约定补选后，未投票的仲裁员可在详情点「回避本案」，立即退席并按序递补。每席从入席起独立计时，满约定秒数仍未投票时，任一当事人可刷新详情点「补选此席」。等待期满不自动换人，原仲裁员仍可投票，先成功的操作有效。已有票不变，案件 ID 不变。
+
+```sh
+# 待投票者本人回避
+python3 -m yonder recuse "$ATTEMPT" --case-id "$PANEL_CASE" --key recuse-1
+
+# 或由任一方从 show 的 arbitration.pending_seats 选 can_replace 为真的 juror
+# RESERVE 必须是此时的 arbitration.next_reserve_id
+python3 -m yonder replace-juror "$ATTEMPT" --case-id "$PANEL_CASE" --juror-id "$JUROR" --reserve-id "$RESERVE" --key replace-1
+```
+
+双方查 `arbitration.departures` 核对换席和收据。新入席者从「待我仲裁」或 `jury` 查阅；退席者不能再查证据或投票。候补用尽仍可回避，只留空缺，不降低两票门槛。
+
+### 申诉或按初裁结算
+
+约定申诉后，初审两票同额或三票分歧时，状态变为 `appealable`。双方可查初审票面与 `arbitration.initial`。初审剩余席位关闭，赏金和押金仍在托管。**以服务端受理时间为准，离线和停机都计时**。没有自动放款或推送，须及时刷新委托详情。
+
+- 在 `appeal_until` **之前**，任一方可点「提交申诉」，附明文理由（非空，最多 2048 个码点）。每案仅一次，不可撤回。复审用新的 `arbitration.case_id`，按上文独立投票；复审员可读交付、异议和申诉理由，不能查初审票面或和解提案。复审两票同额即结算，不再执行初裁。
+- **从截止点起**，未申诉且初裁有多数时为 `finalizable`，任一方可点「按初裁结算」，核对金额后执行。未申诉的三票分歧或复审三票分歧均为 `split`，只能和解。实际结算前双方仍可按最新有效提案和解，申诉不会撤销提案。
+
+```sh
+python3 -m yonder show "$TASK"
+DECISION='替换为 arbitration.initial.decision_id'
+# 二选一：期内提交申诉，或期满后执行未申诉的初裁（示例退款 125 G）
+printf '%s' '请复核交付末尾的出处。' | python3 -m yonder appeal "$ATTEMPT" --decision-id "$DECISION" --key appeal-1
+python3 -m yonder finalize-award "$ATTEMPT" --decision-id "$DECISION" --publisher-refund 125 --key finalize-1
+```
+
+遇到 `state_changed` 重新核对，不要自动改投新案件、换人或改金额。结案后仍以 `closing_event_id` 核账。

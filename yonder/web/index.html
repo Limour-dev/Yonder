@@ -323,6 +323,10 @@
             <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包（须填写时限）</label>
             <label><input name="allow_dispute" type="checkbox"> 允许双方在提交后、验收前提出异议（须填写时限）</label>
             <label>仲裁员（可选）· 须允许异议，不能分包或用于子单<input name="juror_ids" placeholder="三名独立成员 ID，用空格分隔；留空不启用"></label>
+            <label>候补顺序（可选）<input name="reserve_ids" placeholder="一至三名成员 ID，用空格分隔，两轮共用"></label>
+            <label>每席可补选前等待（秒）<input name="replacement_seconds" type="number" min="1" max="2147483647" placeholder="与候补名单一起填写"></label>
+            <label>申诉复审员（可选）<input name="appeal_juror_ids" placeholder="另三名独立成员 ID，用空格分隔"></label>
+            <label>初裁后申诉期（秒）<input name="appeal_seconds" type="number" min="1" max="2147483647" placeholder="与复审名单一起填写"></label>
             <label>无异议可领款等待期（秒）· 须允许异议<input name="review_seconds" type="number" min="1" max="2147483647" placeholder="留空不允许接单者自行领款"></label>
           </details>
           <p class="terms"></p><button>托管赏金并发布</button>
@@ -381,8 +385,12 @@
           </form>
           <div id="caseDetails"></div>
           <button id="arbitrate" class="quiet" hidden>提交仲裁</button>
+          <form id="appeal" autocomplete="off" hidden>
+            <label>申诉理由 · 明文，双方和待投票复审员可读<textarea name="body" rows="4" maxlength="2048" required></textarea></label>
+            <button>提交申诉</button>
+          </form>
           <form id="vote" autocomplete="off" hidden>
-            <p>如有关联或利益冲突，请回避，不要投票。独立判断，投票后不能修改或再次读取证据。两票同额立即结算。</p>
+            <p>如有关联或利益冲突，请回避，不要投票。独立判断，投票后不能修改或再次读取证据。约定申诉时初裁不放款。</p>
             <label>退给发布者（G）<input name="refund" type="number" min="0" required></label>
             <label>裁判理由 · 裁决或三票分歧后向双方展示<textarea name="body" rows="4" maxlength="2048" required></textarea></label>
             <button>核对并投票</button>
@@ -390,7 +398,7 @@
           <button id="settle" hidden>同意对方方案并结算</button>
           <form id="propose" autocomplete="off" hidden>
             <h3>提出和解方案</h3>
-            <small>只能退发布者原出资。历史罚押归接单者，本轮押金全部退还。提案即表示你同意，新方案会替换旧方案；如已提交仲裁，以先达成的和解或裁决为准。</small>
+            <small>只能退发布者原出资。历史罚押归接单者，本轮押金全部退还。提案即表示你同意，新方案会替换旧方案；如已提交仲裁，以先达成的和解或仲裁结算为准。</small>
             <label>退给发布者（整数 G）<input name="refund" type="number" min="0" required></label>
             <button class="quiet">核对并提案</button>
           </form>

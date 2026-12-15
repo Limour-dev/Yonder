@@ -296,6 +296,73 @@ test('Arbitration: Web consent, scoped evidence, independent Web and CLI votes a
     !q('caseDetails').querySelector('b') && !visible('settle')`);
 });
 
+test('Arbitration: pre-agreed reserve, recusal and appeal to an independent Web panel', async t => {
+  const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  const ids = {};
+  for (const who of 'BCDEFGHI') {
+    cli(['invite', `${root}/${who}.invite`], '', 'A');
+    ids[who] = cli(['join', who, `${root}/${who}.invite`], '', who).member_id;
+  }
+  async function login(who) {
+    await open();
+    await click('#returning summary');
+    await upload('key', `${root}/${who}/member.key`);
+    await click('#enter');
+  }
+  await login('A');
+  await click('#create');
+  await click('#timing summary');
+  await evaluate(`const f = q('post').elements;
+    f.title.value = '核验初裁'; f.criteria.value = '附出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
+    f.duration_seconds.value = 600; f.allow_dispute.click(); f.juror_ids.value = '${ids.C} ${ids.D} ${ids.E}';
+    f.reserve_ids.value = '${ids.F}'; f.replacement_seconds.value = 120;
+    f.appeal_juror_ids.value = '${ids.G} ${ids.H} ${ids.I}'; f.appeal_seconds.value = 120`);
+  await click('#post button:last-child');
+  await check(`q('terms').textContent.includes('申诉一次')`);
+  await login('B');
+  await click('.card');
+  await check(`q('terms').textContent.includes('${ids.F}') && q('terms').textContent.includes('${ids.I}')`);
+  await click('#agreeTerms');
+  await click('#take');
+  await evaluate(`q('submit').elements.body.value = '附录中列出来源'`);
+  await click('#submit button');
+  await evaluate(`q('dispute').elements.body.value = '未确认出处'`);
+  await click('#dispute button');
+  await click('#arbitrate');
+  await check(`q('caseDetails').textContent.includes('下一候补')`);
+  await login('C');
+  await click('#jury');
+  await click('#items button');
+  await click('#caseDetails button');
+  await check(`!visible('vote') && !q('body').textContent`);
+  const [job] = cli(['jury'], '', 'F').items;
+  for (const who of ['F', 'D']) {
+    cli(['vote', job.attempt_id, '--case-id', job.case_id, '--publisher-refund', '500', '--key', 'v'], '初审意见', who);
+  }
+  await login('B');
+  await click('.card');
+  await check(`visible('appeal') && q('caseDetails').textContent.includes('申诉期内')`);
+  await evaluate(`q('appeal').elements.body.value = '<b>请复核附录</b>'`);
+  await click('#appeal button');
+  await check(`!visible('appeal') && q('caseDetails').textContent.includes('申诉复审')`);
+  await login('G');
+  await click('#jury');
+  await click('#items button');
+  await check(`visible('vote') && !visible('appeal') && q('caseDetails').textContent.includes('<b>请复核附录</b>') &&
+    !q('caseDetails').querySelector('b') && !q('caseDetails').textContent.includes('初审意见')`);
+  await evaluate(`q('vote').elements.body.value = '出处齐全'; q('vote').elements.refund.value = 0`);
+  await click('#vote button');
+  await check(`!visible('vote')`);
+  const [review] = cli(['jury'], '', 'H').items;
+  assert.notEqual(review.case_id, job.case_id);
+  cli(['vote', job.attempt_id, '--case-id', review.case_id, '--publisher-refund', '0', '--key', 'v'], '符合条件', 'H');
+  await login('A');
+  await click('.card');
+  await check(`q('closing').textContent.includes('仲裁结案') && q('caseDetails').textContent.includes('初审意见') &&
+    q('caseDetails').textContent.includes('出处齐全') && !visible('appeal')`);
+});
+
 test('Web: agree to worker claims, check the review window and retry a lost payment receipt', async t => {
   const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

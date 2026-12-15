@@ -2,6 +2,7 @@
 
 import json
 
+from .arbitration import roster
 from .store import Problem
 
 MAX_SUBSCRIPTIONS = 16
@@ -18,7 +19,7 @@ def priority_active(terms, now):
 
 
 def eligible(actor, row, terms, now):
-    if actor == row['publisher'] or actor in terms.get('arbitration', {}).get('juror_ids', ()):
+    if actor == row['publisher'] or actor in roster(terms.get('arbitration', {})):
         return False
     if terms['eligible'] == 'one_other_member':
         return True

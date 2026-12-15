@@ -11,7 +11,7 @@ from .common import digest, invite_file, normalize_name, private_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
-SCHEMA_VERSION = 25  # Guard against mismatched development databases, not a release number.
+SCHEMA_VERSION = 26  # Guard against mismatched development databases, not a release number.
 
 
 def uid():
@@ -60,7 +60,7 @@ def check_database(db):
 def install_guards(db):
     for table in ('genesis', 'invites', 'contracts', 'submissions', 'attempts',
                   'accounts', 'transfers', 'events', 'failure_notes', 'extensions', 'disputes', 'offers',
-                  'arbitration_seats', 'ballots'):
+                  'arbitration_seats', 'ballots', 'seat_departures', 'initial_decisions', 'appeals'):
         for op in ('UPDATE', 'DELETE'):
             db.execute(f'''CREATE TRIGGER immutable_{table}_{op} BEFORE {op} ON {table}
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')

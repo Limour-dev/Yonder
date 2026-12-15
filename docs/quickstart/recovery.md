@@ -62,6 +62,7 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 - `due_count`、`due_deposit_g`：其中在取样时已到期的笔数和押金。即使为零，只要仍有在途限时单，就要遵守[重启保护](timed.md#重启与恢复)。检查不会暂停计时或预测实际启动时的罚押。
 - 另看 `auctions`：未结算竞拍数 `active_count`、托管总额 `escrow_g`、最早截拍时间 `earliest_close_at`、已截拍数 `due_count`。有未结算竞拍也需要 `--resume-timers`。已有昵称的租期照常流逝，恢复后核对 `me` 和 `rare-names`。
 - `reviews`：已约定[无异议领款](dispute.md#约定无异议领款)、已提交但尚未验收且无异议的笔数 `active_count`、最早可领取时间 `earliest_claimable_at`、已可领取笔数 `due_count`。有此类交付须确认 `--resume-timers`。恢复的快照可能早于异议或付款，先按尝试和事件 ID 核对；遗漏时不要启动。
+- `arbitration_timers`：按[补选与申诉](dispute.md#补选与申诉)的待投席位和未结未申诉初裁统计 `active_count`、`earliest_deadline_at`、`due_count`，不是案件数。保守计入候补耗尽的等待席位和已过期的申诉窗口。有记录时须核对停机时间及补选、投票、申诉、结案收据，再用 `--resume-timers`。扫描不会换人或放款。
 
 ### 启动前只读核对撤权
 

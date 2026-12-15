@@ -7,7 +7,7 @@ import re
 from . import arbitration, attempts, library, names, opportunities, social
 from .opportunities import eligible, priority_active
 from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, REQUEST_KEY, SOCIAL_WRITES, TRANSITIONS,
-                     WRITES, digest, encode)
+                     WRITES, deadline_after, digest, encode)
 from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
@@ -37,6 +37,10 @@ FIELDS = {
     'dispute': {'attempt_id': 32, 'body': 8192},
     'arbitrate': {'attempt_id': 32, 'dispute_id': 32}, 'jury': {'before': int},
     'vote': {'attempt_id': 32, 'case_id': 32, 'publisher_refund_g': int, 'body': 2048},
+    'recuse': {'attempt_id': 32, 'case_id': 32},
+    'replace-juror': {'attempt_id': 32, 'case_id': 32, 'juror_id': 32, 'reserve_id': 32},
+    'appeal': {'attempt_id': 32, 'decision_id': 32, 'body': 2048},
+    'finalize-award': {'attempt_id': 32, 'decision_id': 32, 'publisher_refund_g': int},
     'propose': {'attempt_id': 32, 'after_id': 32, 'publisher_refund_g': int},
     'settle': {'attempt_id': 32, 'offer_id': 32, 'publisher_refund_g': int},
 }
@@ -152,6 +156,10 @@ def validate(action, data, key):
         if ('allow_dispute' in data and 'juror_ids' in data and 'allow_subcontract' not in data
                 and 'parent_attempt_id' not in data):
             fields['juror_ids'] = list
+            if 'reserve_ids' in data:
+                fields.update(reserve_ids=list, replacement_seconds=int)
+            if 'appeal_juror_ids' in data:
+                fields.update(appeal_juror_ids=list, appeal_seconds=int)
     if data.keys() != fields.keys():
         raise Problem('invalid_fields', 'check required fields and remove extra ones')
     for field, limit in fields.items():
@@ -368,8 +376,8 @@ def current_task(db, actor, action, data, now):
     if not requested:
         raise Problem(*MISSING)
     row = db.execute(TASK + ' WHERE t.id=?', (requested['task_id'],)).fetchone()
-    if action == 'vote':
-        panel = json.loads(row['terms']).get('arbitration', {}).get('juror_ids', ())
+    if action in ('vote', 'recuse'):
+        panel = arbitration.roster(json.loads(row['terms']).get('arbitration', {}))
         if actor not in panel or actor in (row['publisher'], requested['worker']):
             raise Problem(*FORBIDDEN)
     elif action in DISPUTE_ACTIONS:
@@ -665,7 +673,7 @@ def query(db, actor, action, data, now):
                 if result['terms']['dispute']:
                     result.update(dispute_details(db, row))
         if 'arbitration' in result['terms'] and row['state'] in ('disputed', 'completed'):
-            result.update(arbitration.details(db, result, actor))
+            result.update(arbitration.details(db, result, actor, now))
         return result
     raise AssertionError('missing query handler')
 
@@ -761,11 +769,6 @@ def mutate(db, actor, action, data, guild, event, now):
     raise AssertionError('missing mutation handler')
 
 
-def deadline_after(start, seconds):
-    end = datetime.fromisoformat(start) + timedelta(seconds=seconds)
-    return end.isoformat(timespec='microseconds')
-
-
 def next_extension(row, terms):
     total = row['total_deposit_g']
     return {'add_deposit_g': total, 'total_deposit_g': total * 2,
@@ -854,21 +857,31 @@ def negotiate(db, row, actor, action, data, event, now, terms):
         return result
     if row['state'] != 'disputed':
         raise Problem(*CONFLICT)
+    rules = terms.get('arbitration')
     if action == 'arbitrate':
-        arbitration.open_case(db, data, event, terms)
+        arbitration.open_case(db, data, event, rules, now)
         return result | {'case_id': event, 'dispute_id': data['dispute_id']}
+    if action in ('recuse', 'replace-juror'):
+        return result | arbitration.replace(db, actor, data, event, rules, now)
+    if action == 'appeal':
+        arbitration.appeal(db, data, event, rules, now)
+        return result | {'case_id': event, 'decision_id': data['decision_id']}
     refund = data['publisher_refund_g']
     if refund > terms['dispute']['max_publisher_refund_g']:
         raise Problem('invalid_amount', 'refund cannot exceed the original publisher funding')
-    if action == 'vote':
-        result.update(case_id=data['case_id'], publisher_refund_g=refund)
-        if arbitration.vote(db, actor, data, event):
-            # The award, not any individual ballot, is the unique escrow release.
-            award = uid()
-            complete(db, row, award, now, refund)
-            result.update(allocation(row, refund), state='completed', closing_event_id=award)
-            db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
-                          VALUES (?,'award-dispute',?,?,?)''', (award, attempt, now, encode(result).decode()))
+    if action in ('vote', 'finalize-award'):
+        if action == 'vote':
+            result.update(case_id=data['case_id'], publisher_refund_g=refund)
+            if not arbitration.vote(db, actor, data, event, rules, now):
+                return result
+        else:
+            result.update(case_id=arbitration.final_case(db, data, now), decision_id=data['decision_id'])
+        # The award, not any individual ballot, is the unique escrow release.
+        award = uid()
+        complete(db, row, award, now, refund)
+        result.update(allocation(row, refund), state='completed', closing_event_id=award)
+        db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
+                      VALUES (?,'award-dispute',?,?,?)''', (award, attempt, now, encode(result).decode()))
         return result
     offer = latest_offer(db, attempt)
     if action == 'propose':
@@ -894,7 +907,7 @@ def advance(db, row, actor, action, data, event, now):
     task, attempt, deadline = row['task_id'], row['attempt_id'], row['deadline_at']
     terms = json.loads(row['terms'])
     total = row['total_deposit_g']
-    if ('arbitration' in terms and action in ('submit', 'dispute', 'vote')
+    if ('arbitration' in terms and action in ('submit', 'dispute', 'vote', 'appeal')
             and data['body'].startswith('yonder:hpke:')):
         raise Problem('invalid_text', 'arbitration requires plaintext evidence and reasons')
     if action in DISPUTE_ACTIONS:
@@ -905,7 +918,7 @@ def advance(db, row, actor, action, data, event, now):
                 data.get('duration_seconds') != duration or
                 data.get('allow_abandon', False) != ('abandon' in terms) or
                 data.get('allow_dispute', False) != bool(terms['dispute']) or
-                data.get('juror_ids') != terms.get('arbitration', {}).get('juror_ids') or
+                any(data.get(k) != terms.get('arbitration', {}).get(k) for k in arbitration.OPTIONS) or
                 data.get('review_seconds') != terms.get('review_seconds') or
                 data.get('allow_subcontract', False) != bool(terms['subcontract']) or
                 data.get('extension_seconds') != terms.get('extension_seconds')):

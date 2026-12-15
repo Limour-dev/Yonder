@@ -449,6 +449,37 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('A', 'profile', ids['C'])['closed_counts'],
                          dict(accepted=1, settled=0, abandoned=0, timed_out=0))
 
+    def test_arbitration_replacement_and_appeal_restore(self):
+        ids = self.join_members('B', 'C', 'D', 'E', 'F', 'G', 'H', 'I')
+        options = ['--duration-seconds', '600', '--allow-dispute', '--jurors', ids['C'], ids['D'], ids['E'],
+                   '--reserves', ids['F'], '--replacement-seconds', '60', '--appeal-seconds', '60',
+                   '--appeal-jurors', ids['G'], ids['H'], ids['I']]
+        task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
+                        '--deposit', '100', *options, '--key', 'post')['task_id']
+        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
+        self.cli('B', 'submit', attempt, '--key', 'submit', body=b'incomplete')
+        dispute = self.cli('A', 'dispute', attempt, '--key', 'object', body=b'missing citation')
+        case = self.cli('B', 'arbitrate', attempt, '--dispute-id', dispute['event_id'], '--key', 'refer')['case_id']
+        self.cli('C', 'recuse', attempt, '--case-id', case, '--key', 'leave')
+        for actor in ('D', 'F'):
+            self.cli(actor, 'vote', attempt, '--case-id', case, '--publisher-refund', '500', '--key', 'v', body=b'no')
+        first = self.cli('B', 'show', task)['arbitration']['initial']
+        self.stop()
+        self.assert_resume_required(self.guild)
+        timers = self.inspect(self.guild)['arbitration_timers']
+        self.assertEqual((timers['active_count'], timers['earliest_deadline_at']), (1, first['appeal_until']))
+        self.restore_snapshot('provisional', '--resume-timers')
+        args = ['appeal', attempt, '--decision-id', first['decision_id'], '--key', 'review']
+        receipt = self.cli('B', *args, body=b'check again')
+        self.restore_snapshot('appealed', '--resume-timers')
+        self.assertEqual(self.cli('B', *args, body=b'check again'), receipt)
+        for actor in ('G', 'H'):
+            self.cli(actor, 'vote', attempt, '--case-id', receipt['case_id'], '--publisher-refund', '0',
+                     '--key', 'v', body=b'yes')
+        self.restore_snapshot('reviewed')
+        self.assertEqual(self.cli('B', 'wallet')['available_g'], 1500)
+        self.assertEqual(self.cli('A', 'show', task)['arbitration']['status'], 'awarded')
+
     def test_arbitration_full_refund_and_replay_after_restore(self):
         ids = self.join_members('B', 'C', 'D', 'E')
         options = ['--duration-seconds', '600', '--allow-dispute', '--jurors', ids['C'], ids['D'], ids['E']]

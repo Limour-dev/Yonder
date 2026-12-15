@@ -1,6 +1,7 @@
 """Small shared wire and secret-file helpers. No database access here."""
 
 import base64
+from datetime import datetime, timedelta
 import hashlib
 import json
 import os
@@ -13,7 +14,8 @@ PORT = 8787
 MAX_BODY = 65536
 SEALED_PREFIX = 'yonder:hpke:v1:'
 MAX_SEALED_TEXT = 5000  # UTF-8 bytes before encryption
-DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'arbitrate', 'vote'}
+DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'arbitrate', 'vote', 'recuse', 'replace-juror',
+                   'appeal', 'finalize-award'}
 TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept', 'claim-payment'} | DISPUTE_ACTIONS
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name', 'bid-name'}
 SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile'}
@@ -23,6 +25,11 @@ WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decli
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1
 INVITE_CODE = re.compile(rf'[{INVITE_ALPHABET}]{{4}}(?:-[{INVITE_ALPHABET}]{{4}}){{4}}')
+
+
+def deadline_after(start, seconds):
+    end = datetime.fromisoformat(start) + timedelta(seconds=seconds)
+    return end.isoformat(timespec='microseconds')
 
 
 def normalize_name(raw):
