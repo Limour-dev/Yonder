@@ -73,6 +73,8 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 #questionFilter { background: white; border: 1px solid #c7d3cf; max-width: 100%; }
 #articleId, #answerId, #questionKeyword { flex: 1 1 14rem; margin: 0; }
 #answers .chosen { border: 2px solid var(--teal); }
+.citationPreview details { margin: 14px 0; padding: 12px; border-left: 3px solid var(--teal); }
+.citationPreview summary { margin-bottom: 8px; }
 #findArticles label, #reader .row { margin: 0; }
 #articleKeyword, #findPeople input, #subscribe input { flex: 1; min-width: 0; margin: 0; }
 #chatter { max-height: 12rem; overflow-y: auto; }

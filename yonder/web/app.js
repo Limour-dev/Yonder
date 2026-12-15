@@ -722,6 +722,7 @@ $('hideBio').onclick = () => run(() => write('hide-profile', {}, async () => {
 }));
 
 const citationLabels = {none: '未引用文献', published: '来源在架', withdrawn: '来源已撤下，无法核对原文'};
+const missingArticle = '文献不存在或已撤下，请核对本公会的文献 ID 或重新搜索。';
 
 function appendCitation(card, item, actions) {
   const label = status => citationLabels[status] + (item.cite_id ? ` · 引用 ${item.cite_id}` : '');
@@ -729,8 +730,9 @@ function appendCitation(card, item, actions) {
   card.append(status);
   if (item.cite_status !== 'published') return;
 
-  // The library opens a full article; keep Q&A sources inline, one explicit read per hop.
+  // The library opens a full article; keep other sources inline, one explicit read per hop.
   const source = text('button', '查看来源', 'quiet');
+  source.type = 'button';
   const content = text('div', '');
   (actions || card).append(source);
   if (!actions) card.append(content);
@@ -743,11 +745,39 @@ function appendCitation(card, item, actions) {
       return citationLabels.withdrawn;
     }
     if (actions) return showArticle(article);
-    content.append(text('strong', article.title), text('small', `文献 ${article.article_id} · 作者 ${article.author}`),
-      text('pre', article.body));
-    appendCitation(content, article);
+    appendSource(content, article);
   });
 }
+
+function appendSource(content, article) {
+  content.append(text('strong', article.title), text('small', `文献 ${article.article_id} · 作者 ${article.author}`),
+    text('pre', article.body));
+  appendCitation(content, article);
+}
+
+function bindCitationPreview(input, consent) {
+  const form = input.form;
+  const preview = form.querySelector('.citationPreview');
+  const clear = () => preview.replaceChildren();
+  input.oninput = form.onreset = clear;
+  form.addEventListener('submit', clear);
+  form.querySelector('.previewCitation').onclick = () => run(async () => {
+    clear();
+    consent.checked = false;
+    if (!input.value || !input.validity.valid) return '请先填写完整的 32 位文献 ID。';
+    const article = await api('article', {article_id: input.value});
+    if (!article) return missingArticle;
+    const details = text('details', '');
+    details.open = true;
+    details.append(text('summary', '引用预览 · 仅供核对，不会复制到正文'));
+    appendSource(details, article);
+    preview.append(details);
+  });
+  return clear;
+}
+
+const clearArticlePreview = bindCitationPreview($('citeId'), $('shareArticle'));
+const clearAnswerPreview = bindCitationPreview($('answerCite'), $('shareAnswer'));
 
 function articleCard(item) {
   const card = text('article', '', 'panel entry');
@@ -790,7 +820,7 @@ $('articleId').oninput = clearReader;
 async function readArticle(article_id) {
   clearReader();
   const article = await api('article', {article_id});
-  if (!article) return '文献不存在或已撤下，请核对本公会的文献 ID 或重新搜索。';
+  if (!article) return missingArticle;
   showArticle(article);
 }
 $('findArticle').onsubmit = event => {
@@ -835,6 +865,7 @@ function editArticle(citeId) {
     if ($('citeId').value && $('citeId').value !== citeId && !confirm('替换草稿中的引用文献？')) return;
     $('citeId').value = citeId;
   }
+  clearArticlePreview();
   $('shareArticle').checked = false;
   $('articleForm').hidden = false;
   $('articleForm').scrollIntoView();
@@ -983,6 +1014,7 @@ function showQuestion(question, keyword = '', before = 0) {
     $('answers').replaceChildren();
     if (question.chosen) $('answers').append(answerCard(question.chosen, question));
     form.hidden = Boolean(question.chosen_id) || question.author === member;
+    clearAnswerPreview();
     $('shareAnswer').checked = false;
     $('refreshQuestion').onclick = () => run(() => answer ? readAnswer(answer.answer_id) : readQuestion(question_id, keyword));
     $('questionDetail').scrollIntoView();

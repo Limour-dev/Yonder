@@ -733,10 +733,10 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#newArticle');
   await check(`!q('articleBody').value && !q('shareArticle').checked && !q('citeId').value`);
   await evaluate(`q('articleTitle').value = '时区换算'; q('articleBody').value = '北京时间比 UTC 快8小时 <img src=x>'`);
-  await click('#articleForm button');
+  await click('#articleForm button[type=submit]');
   assert.deepEqual(cli(['search']).items, []);
   await click('#shareArticle');
-  await click('#articleForm button');
+  await click('#articleForm button[type=submit]');
   await check(`q('articleForm').hidden && q('myArticles').checked && !q('articles').querySelector('img')`);
   await click('#invite');
   const newcomer = (await evaluate(`q('issuedCode').value`)).value;
@@ -762,9 +762,17 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#reader button:first-child');
   await check(`q('citeId').value === '${example.article_id}'`);
   await check(`!q('articleTitle').value && !q('articleBody').value && !q('shareArticle').checked`);
+  await click('#articleForm .previewCitation');
+  await check(`q('articleForm').querySelector('details').open && q('articleForm').textContent.includes('10:00')`);
+  await click('#articleForm details button');
+  await check(`q('articleForm').textContent.includes('<img src=x>') && !q('articleForm').querySelector('img')`);
+  await check(`!q('articleBody').value && !q('shareArticle').checked && q('citeId').value === '${example.article_id}'`);
   await click('#closeArticle');
   await click('#reader button:last-child');
   await check(`q('reader').textContent.includes('<img src=x>') && !q('reader').querySelector('img')`);
+  await click('#reader button:first-child');
+  await check(`q('citeId').value === '${lesson.article_id}' && !q('articleForm').querySelector('details')`);
+  await click('#closeArticle');
   await click('#reader button:last-child');
   await check(`/撤下收据 [a-f0-9]{32}/.test(q('message').textContent)`);
   assert.deepEqual(cli(['search', '快8小时'], '', 'D').items, []);
@@ -807,9 +815,44 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`!q('answerForm').hidden && !q('shareAnswer').checked && !q('answerBody').value`);
   const guide = cli(['publish-article', '换算说明', '--share-with-guild', '--cite', example.article_id,
     '--key', 'guide'], '参考例题 <img src=x>', 'D');
-  await evaluate(`q('answerBody').value = '02:00 UTC'; q('answerCite').value = '${guide.article_id}'`);
+  // A similarly titled, live article is a valid ID but covers the wrong timezone.
+  const tokyo = cli(['publish-article', '换算说明', '--share-with-guild', '--key', 'tokyo'], '东京时间', 'D');
+  const cite = id => evaluate(`q('answerCite').value = '${id}'; q('answerCite').dispatchEvent(new Event('input', {bubbles: true}))`);
+  await evaluate(`q('answerBody').value = '02:00 UTC'`);
+  await cite(tokyo.article_id);
+  await click('#answerForm .previewCitation');
+  await check(`q('answerForm').textContent.includes('东京时间') && q('answerForm').textContent.includes('文献 ${tokyo.article_id}')`);
   await click('#shareAnswer');
-  await click('#answerForm button');
+  await cite(guide.article_id + '0');
+  await check(`!q('answerCite').validity.valid && !q('shareAnswer').checked && !q('answerForm').querySelector('details')`);
+  await click('#answerForm .previewCitation');
+  await check(`q('message').textContent.includes('32 位') && !q('answerForm').querySelector('details')`);
+  await cite(asked.question_id);
+  await click('#answerForm .previewCitation');
+  await check(`q('message').textContent.includes('文献不存在') && q('answerBody').value === '02:00 UTC'`);
+
+  // A preview doesn't reserve a source. Withdrawal before submit must prevent publication.
+  const temporary = cli(['publish-article', '临时换算说明', '--share-with-guild', '--key', 'temporary'], '减去八小时', 'D');
+  await cite(temporary.article_id);
+  await click('#answerForm .previewCitation');
+  await check(`q('answerForm').textContent.includes('减去八小时')`);
+  cli(['withdraw-article', temporary.article_id, '--key', 'remove-temporary'], '', 'D');
+  await click('#shareAnswer');
+  await click('#answerForm button[type=submit]');
+  await check(`q('message').textContent.includes('已撤下') && !q('answerForm').querySelector('details')`);
+  await click('#answerForm .previewCitation');
+  await check(`q('message').textContent.includes('已撤下') && !q('shareAnswer').checked && q('answerBody').value === '02:00 UTC'`);
+
+  await cite(guide.article_id);
+  await click('#answerForm .previewCitation');
+  await check(`q('answerForm').textContent.includes('参考例题 <img src=x>') && !q('answerForm').querySelector('img')`);
+  await check(`!q('answerForm').textContent.includes('10:00') && !q('shareAnswer').checked`);
+  await click('#shareAnswer');
+  await click('#answerForm details button');
+  await check(`q('answerForm').textContent.includes('10:00') && q('answerCite').value === '${guide.article_id}'`);
+  assert.deepEqual(cli(['question', asked.question_id]).items, []);
+  await click('#answerForm button[type=submit]');
+  await check(`!q('answerForm').querySelector('details') && !q('answerCite').value`);
   const [webAnswer] = cli(['question', asked.question_id]).items;
   assert.equal(webAnswer.cite_id, guide.article_id);
   assert.equal(webAnswer.body, '02:00 UTC');

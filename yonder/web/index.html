@@ -107,10 +107,12 @@
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
           <label>标题<input id="articleTitle" maxlength="120" required></label>
           <label>正文<textarea id="articleBody" rows="7" maxlength="8192" required dir="auto"></textarea></label>
-          <label>引用文献 ID（可选，只关联一篇，不复制原文）<input id="citeId" pattern="[a-f0-9]{32}" maxlength="32"></label>
+          <label>引用文献 ID（可选，只关联一篇，不复制原文）<input id="citeId" pattern="[a-f0-9]{32}"></label>
+          <button type="button" class="quiet previewCitation">预览引用</button>
+          <div class="citationPreview" aria-live="polite"></div>
           <small>请独立整理，不要粘贴私聊、交付或失败记录。撤下不能收回副本、引用或备份。</small>
           <label><input type="checkbox" id="shareArticle" required> 我有权并同意向本公会现在和未来的成员公开以上内容</label>
-          <button>确认发布文献</button> <button type="button" class="quiet" id="closeArticle">收起草稿</button>
+          <button type="submit">确认发布文献</button> <button type="button" class="quiet" id="closeArticle">收起草稿</button>
         </form>
         <form id="findArticles" class="row" autocomplete="off">
           <input id="articleKeyword" aria-label="搜索文献" placeholder="按标题或正文搜索" maxlength="64">
@@ -154,9 +156,11 @@
           <div id="answers" class="stack"></div><button id="moreAnswers" class="quiet" hidden>更多回答</button>
           <form id="answerForm" class="panel social" autocomplete="off" hidden>
             <label>我的回答<textarea id="answerBody" rows="4" maxlength="4096" required dir="auto"></textarea></label>
-            <label>引用在架文献 ID（可选，不复制正文）<input id="answerCite" pattern="[a-f0-9]{32}" maxlength="32"></label>
+            <label>引用在架文献 ID（可选，不复制正文）<input id="answerCite" pattern="[a-f0-9]{32}"></label>
+            <button type="button" class="quiet previewCitation">预览引用</button>
+            <div class="citationPreview" aria-live="polite"></div>
             <label><input type="checkbox" id="shareAnswer" required> 我有权并同意向本公会现在和未来的成员公开回答，发布后不能修改或撤下</label>
-            <button>发布回答</button>
+            <button type="submit">发布回答</button>
           </form>
         </div>
       </section>
