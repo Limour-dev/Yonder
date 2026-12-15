@@ -15,7 +15,7 @@ MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suf
 ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'tests/compose_smoke.py'}
 CRYPTO = {'tests.test_crypto', 'tests.test_identity', 'tests.test_https', 'tests.test_recovery.EncryptedRecovery'}
-CLIENTS = CRYPTO | {'tests.test_cli', 'tests.test_recovery', 'tests.test_names.NameCLI',
+CLIENTS = CRYPTO | {'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_recovery', 'tests.test_names.NameCLI',
                     'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
                     'tests.test_rotate.RotateCLI'}
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
@@ -26,12 +26,14 @@ CONTRACTS = {'tests.test_' + name for name in
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
     'tests/residency.py': {'tests.test_residency'},
+    'tests/fieldtrial.py': {'tests.test_fieldtrial'},
+    'tests/test_https.py': {'tests.test_fieldtrial'},
     'yonder/income.py': {'tests.test_income', 'tests.test_fund', 'tests.test_service', 'tests.test_identity'},
     'yonder/fund.py': {'tests.test_fund', 'tests.test_income', 'tests.test_cancel', 'tests.test_identity'},
     'yonder/memory.py': {'tests.test_memory', 'tests.test_service', 'tests.test_identity'},
     'yonder/memory_client.py': {'tests.test_memory'},
-    'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli'},
-    'yonder/social.py': {'tests.test_social', 'tests.test_attempts', 'tests.test_service', 'tests.test_cli'},
+    'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
+    'yonder/social.py': {'tests.test_social', 'tests.test_attempts', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
     'yonder/opportunities.py': CONTRACTS | SERVER | {'tests.test_service'},
     'tests/backup.py': {'tests.test_backup', 'tests.test_capacity'},
     'tests/wal.py': {'tests.test_wal', 'tests.test_capacity'},
@@ -40,6 +42,7 @@ IMPACT = {
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'},
     'yonder/attempts.py': {
         'tests.test_attempts',
+        'tests.test_fieldtrial',
         'tests.test_income',
         'tests.test_fund',
         'tests.test_subcontract',
@@ -102,6 +105,7 @@ def affected(paths):
     for path in paths:
         if path in MODULES:
             targets.add(MODULES[path])
+            targets.update(IMPACT.get(path, ()))
         elif path.startswith('tests.test_') and '/' not in path:
             targets.add(path)
         elif web(path):
