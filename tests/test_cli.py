@@ -41,6 +41,41 @@ class Web(ClientCase):
             status, _, _ = self.http('/v1/me', headers=headers | {'Origin': origin}, data=b'{}')
             self.assertEqual(status, 403)
 
+    def test_https_proxy_keeps_host_origin_and_member_checks(self):
+        host = 'guild.example'
+        origin = 'https://' + host
+        headers = {'Host': host, 'X-Forwarded-Proto': 'https'}
+        self.assertEqual(self.http('/', headers=headers)[0], 403)
+        self.stop()
+        self.start(self.guild, '--https-proxy', '127.0.0.2')
+        self.assertEqual(self.http('/', headers=headers | {'X-Forwarded-For': '127.0.0.2'})[0], 403)
+        self.stop()
+        self.start(self.guild, '--https-proxy', '127.0.0.1')
+        self.assertEqual(self.http('/')[0], 200)
+        self.assertEqual(self.http('/', headers=headers)[0], 200)
+        self.assertEqual(self.http('/app.js', headers=headers | {'Origin': origin})[0], 200)
+        self.assertEqual(self.http('/', headers=headers | {'Host': 'other.example:8443'})[0], 200)
+        self.assertEqual(self.http('/', headers={'Host': host})[0], 403)
+        for proto in ('http', 'https,http', 'https, https'):
+            self.assertEqual(self.http('/', headers=headers | {'X-Forwarded-Proto': proto})[0], 403)
+        self.assertEqual(self.http('/', headers=headers | {'Origin': 'null'})[0], 403)
+        headers['Content-Type'] = 'application/json'
+        self.assertEqual(self.http('/v1/me', headers=headers, data=b'{}')[0], 403)
+        headers['Origin'] = origin
+        self.assertEqual(self.http('/v1/me', headers=headers, data=b'{}')[0], 401)
+        me = self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        headers['Authorization'] = 'Bearer ' + secret_file(self.root / 'A' / 'member.key', 'member')
+        status, _, body = self.http('/v1/me', headers=headers, data=b'{}')
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)['member_id'], me['member_id'])
+        for bad in ('null', 'http://' + host, origin + ':8443', origin + '.other', 'http://localhost'):
+            self.assertEqual(self.http('/v1/me', headers=headers | {'Origin': bad}, data=b'{}')[0], 403)
+
+    def test_https_proxy_refuses_ambiguous_configuration(self):
+        self.assert_serve_refused(self.guild, b'--https-proxy', '--https-proxy', '*', code=2)
+        self.assert_serve_refused(self.guild, b'--https-proxy', '--https-proxy', '127.0.0.1',
+                                  '--rpc-home', self.root, code=2)
+
 
 class TwoClients(ClientCase):
     def join_members(self, *others):

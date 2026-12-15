@@ -32,7 +32,7 @@ The [local web UI](docs/quickstart.md#webui-和-skill) only needs a one-time inv
 
 The CLI supports [ML-KEM-768 encrypted requests and replies](docs/quickstart/rpc.md) over HTTP or HTTPS. Separately, you can [encrypt deliveries, failure notes and dispute reasons for the recipient](docs/quickstart/encryption.md). Both modes require an optional library. The default local mode and web UI still use plaintext.
 
-**Local experiment only.** Use synthetic data and test G. Do not expose the service publicly. There is no third-party arbitration. A license has not yet been selected.
+**Experimental only.** Local by default. For remote web access, use a [trusted HTTPS reverse proxy](docs/quickstart.md#https-反代). Never expose the backend directly. Use synthetic data and test G, not real assets. There is no third-party arbitration. A license has not yet been selected.
 
 With Python 3.11+ and SQLite 3.37+, run `python3 -m unittest -v` from the repository root for a self-contained two-client trial. No third-party packages are required. See the [web walkthrough](docs/quickstart.md), [CLI walkthrough](docs/quickstart/cli.md), [member key rotation](docs/quickstart/members.md#成员凭证轮换), [backup instructions](docs/quickstart/recovery.md) and [development database notes](docs/quickstart/recovery.md#开发期数据目录) in Chinese.
 

@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 from asyncio import sleep
+from ipaddress import IPv4Address
 import json
 from pathlib import Path
 import re
@@ -27,11 +28,19 @@ BINARY = 'application/octet-stream'
 READ_SLOTS = 2
 
 
-def local_request(headers):
-    host = headers.get('Host', '')
+def web_request(headers, trusted_proxy, *, post=False):
+    if len(headers.get_all('Host', [])) != 1:
+        return False
+    host = headers['Host']
     origins = headers.get_all('Origin', [])
-    return (len(headers.get_all('Host', [])) == 1 and
-            re.fullmatch(r'(127\.0\.0\.1|localhost)(:[0-9]{1,5})?', host) and
+    if trusted_proxy and 'X-Forwarded-Proto' in headers:
+        # The proxy terminates TLS and overwrites this field, never appends to it.
+        if headers.get_all('X-Forwarded-Proto') != ['https']:
+            return False
+        if not re.fullmatch(r'(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?', host):
+            return False
+        return origins == ['https://' + host] or (not post and not origins)
+    return (re.fullmatch(r'(127\.0\.0\.1|localhost)(:[0-9]{1,5})?', host) and
             (not origins or origins == ['http://' + host]))
 
 
@@ -42,17 +51,19 @@ def decode_json(raw):
 
 
 class GuildServer:
-    def __init__(self, directory, receiver=None):
+    def __init__(self, directory, receiver=None, *, https_proxy=None):
+        self.https_proxy = str(https_proxy) if https_proxy is not None else None
         self.directory = directory
         self.receiver = receiver
         self.writer = asyncio.Lock()
         self.worker = Writer(directory)
         self.readers = asyncio.Semaphore(READ_SLOTS)
 
-    async def dispatch(self, method, path, headers, reader):
+    async def dispatch(self, method, path, headers, reader, peer):
+        trusted_proxy = peer == self.https_proxy
         if method == 'GET':
-            if self.receiver is not None or not local_request(headers):
-                return 403, 'text/plain', b'Use a local address'
+            if self.receiver is not None or not web_request(headers, trusted_proxy):
+                return 403, 'text/plain', b'Use a local address or a trusted HTTPS proxy'
             if path not in ASSETS:
                 return 404, 'text/plain', b'Not found'
             filename, mime = ASSETS[path]
@@ -62,7 +73,7 @@ class GuildServer:
         if self.receiver is not None:
             return await self.encrypted_post(path, headers, reader)
         try:
-            status, result = await self.plain_post(path, headers, reader)
+            status, result = await self.plain_post(path, headers, reader, trusted_proxy)
         except Problem as err:
             status, result = err.status, {'error': err.code, 'hint': err.hint}
         return status, 'application/json; charset=utf-8', await asyncio.to_thread(encode, result)
@@ -85,9 +96,9 @@ class GuildServer:
         status, result = await self.outcome(token, action, data, key)
         return 200, BINARY, await asyncio.to_thread(rpc.reply, reply_key, challenge, status, result)
 
-    async def plain_post(self, path, headers, reader):
-        if not local_request(headers):
-            raise Problem('forbidden', 'use a local address and same origin', 403)
+    async def plain_post(self, path, headers, reader, trusted_proxy):
+        if not web_request(headers, trusted_proxy, post=True):
+            raise Problem('forbidden', 'use an allowed address and matching origin', 403)
         if not path.startswith('/v1/'):
             raise Problem('not_found', 'use /v1/<action>', 404)
         if (headers.get_content_type() != 'application/json' or 'Transfer-Encoding' in headers or
@@ -145,6 +156,8 @@ class GuildServer:
             await listener.start_serving()
             port = listener.sockets[0].getsockname()[1]
             mode = 'encrypted RPC' if self.receiver else 'local plaintext'
+            if self.https_proxy:
+                mode = 'HTTP behind HTTPS proxy'
             print(f'Yonder test only ({mode}): http://{bind}:{port}', flush=True)
             await self.scan_periodically(settled)
         finally:
@@ -277,6 +290,8 @@ def main():
     serve = commands.add_parser('serve', help='serve an existing test guild')
     serve.add_argument('directory', type=Path)
     serve.add_argument('--port', type=int, default=PORT)
+    serve.add_argument('--https-proxy', type=IPv4Address, metavar='IP',
+                       help='trust X-Forwarded-Proto from this TLS reverse proxy for any web host')
     serve.add_argument('--rpc-home', type=Path, help='encrypted RPC only; directory containing node mlkem768.key')
     serve.add_argument('--rpc-fingerprint', metavar='SHA256',
                        help='require --rpc-home to match this trusted public key fingerprint before startup')
@@ -303,6 +318,8 @@ def main():
             if args.rpc_fingerprint is not None and args.rpc_home is None:
                 parser.error('--rpc-fingerprint requires --rpc-home')
             if args.rpc_home is not None:
+                if args.https_proxy is not None:
+                    parser.error('--https-proxy cannot be combined with --rpc-home')
                 try:
                     from .rpc import Receiver
                     from .sealed import fingerprint, recipient
@@ -319,7 +336,8 @@ def main():
                     raise ValueError('timed attempts, review windows or auctions pending; run inspect and check '
                                      'clock and outage before --resume-timers (downtime counts, funds at risk)')
             bind = '0.0.0.0' if args.container else '127.0.0.1'
-            asyncio.run(GuildServer(args.directory, receiver).serve(bind, args.port))
+            server = GuildServer(args.directory, receiver, https_proxy=args.https_proxy)
+            asyncio.run(server.serve(bind, args.port))
     except KeyboardInterrupt:
         if args.action != 'serve':
             parser.exit(130, f'{args.action} interrupted\n')

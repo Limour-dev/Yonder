@@ -80,6 +80,10 @@ class Connections:
         if self.stopping or len(self.active) >= MAX_CONNECTIONS:
             writer.close()
             return
+        peer = writer.get_extra_info('peername')
+        if not peer:
+            writer.close()
+            return
         task = asyncio.current_task()
         self.active.add(task)
         try:
@@ -92,7 +96,7 @@ class Connections:
                 except (ValueError, asyncio.LimitOverrunError):
                     response = 400, 'text/plain', b'Bad request'
                 else:
-                    response = await self.dispatch(method, path, headers, reader)
+                    response = await self.dispatch(method, path, headers, reader, peer[0])
                     keep_alive = (response[0] == 200 and count < MAX_REQUESTS and
                                   reusable(method, path, headers, version))
                 await respond(writer, *response, keep_alive)
