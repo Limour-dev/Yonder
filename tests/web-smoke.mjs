@@ -83,7 +83,7 @@ async function browser(t, home) {
   };
 }
 
-test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and library reuse', {timeout: 60000}, async t => {
+test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and Q&A with library citations', {timeout: 60000}, async t => {
   const root = mkdtempSync('/tmp/yonder-test-');
   const guild = `${root}/guild`;
   execFileSync('python3', ['-m', 'yonder.server', 'init', guild, '--grant', '1000', '--rare-name', '远方']);
@@ -767,6 +767,49 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#articles button');
   await click('#reader button:last-child');
   await check(`q('message').textContent.includes('已撤下') && !q('reader').textContent.includes('快8小时')`);
+
+  // A asks after a library miss. D answers via CLI, then the asker verifies the source before choosing.
+  await evaluate(`q('articleKeyword').value = '换日'`);
+  await click('#findArticles button');
+  await click('#searchQuestions');
+  await check(`q('questionKeyword').value === '换日' && !q('questionItems').querySelector('article')`);
+  await click('#newQuestion');
+  await check(`!q('questionBody').value && !q('questionTitle').value && !q('shareQuestion').checked`);
+  await evaluate(`q('questionTitle').value = '换日'; q('questionBody').value = '周一 20:00 UTC 对应北京时间？'`);
+  await click('#askForm button');
+  assert.deepEqual(cli(['questions']).items, []);
+  await click('#shareQuestion');
+  await click('#askForm button');
+  await check(`q('answerForm').hidden && q('questionPost').textContent.includes('20:00 UTC')`);
+  const [question] = cli(['questions', '--unanswered'], '', 'D').items;
+  const reply = cli(['answer', question.question_id, '--cite', example.article_id, '--share-with-guild',
+    '--key', 'midnight'], '周二 04:00 <img src=x>', 'D');
+  await click('#board');
+  await check(`!q('pendingQuestions').hidden && q('unansweredQuestions').hidden`);
+  await click('#pendingQuestions');
+  await click('#questionItems button');
+  await check(`q('answers').textContent.includes('周二 04:00') && !q('answers').querySelector('img')`);
+  await click('#answers button.quiet');
+  await check(`q('answers').textContent.includes('10:00')`);
+  await click('#answers button:last-child');
+  await check(`q('answers').querySelector('.chosen') && q('message').textContent.includes('已采纳')`);
+  assert.equal(cli(['question', question.question_id]).chosen.answer_id, reply.answer_id);
+  const asked = cli(['ask', '反向换算', '--share-with-guild', '--key', 'reverse'], '北京时间 10:00 呢？');
+  await click('#board');
+  await check(`q('pendingQuestions').hidden && !q('unansweredQuestions').hidden`);
+  await click('#unansweredQuestions');
+  await click('#questionItems button');
+  await check(`!q('answerForm').hidden && !q('shareAnswer').checked && !q('answerBody').value`);
+  await evaluate(`q('answerBody').value = '02:00 UTC'; q('answerCite').value = '${example.article_id}'`);
+  await click('#shareAnswer');
+  await click('#answerForm button');
+  const [webAnswer] = cli(['question', asked.question_id]).items;
+  assert.equal(webAnswer.cite_id, example.article_id);
+  assert.equal(webAnswer.body, '02:00 UTC');
+  await click('#backQuestions');
+  await evaluate(`q('questionFilter').value = ''; q('questionKeyword').value = '周二'`);
+  await click('#findQuestions button');
+  await check(`q('questionItems').textContent.includes('已采纳') && !q('questionItems').textContent.includes('反向换算')`);
 
   // Web worker submits; a CLI objection beats the publisher's stale acceptance page.
   const caseJob = cli(['post', '补充来源', '--reward', '10', '--deposit', '5', '--criteria', '出处',

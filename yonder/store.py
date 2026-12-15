@@ -11,7 +11,7 @@ from .common import digest, normalize_name, private_file, secret_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
-SCHEMA_VERSION = 20  # Guard against mismatched development databases, not a release number.
+SCHEMA_VERSION = 21  # Guard against mismatched development databases, not a release number.
 
 
 def uid():

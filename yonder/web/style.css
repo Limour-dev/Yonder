@@ -18,7 +18,7 @@ h2 { font-size: 24px; }
 h3 { font-size: 17px; margin-top: 20px; }
 p { color: #536766; font-size: 15px; margin: 12px 0 22px; }
 .box { padding: clamp(25px, 4vw, 56px); min-width: 0; align-self: center; }
-button, input, textarea { font: inherit; color: inherit; border-radius: 10px; padding: 10px 16px; }
+button, input, textarea, select { font: inherit; color: inherit; border-radius: 10px; padding: 10px 16px; }
 button, summary { cursor: pointer; font-weight: 600; }
 button { background: var(--teal); border: 1px solid transparent; color: white; }
 button:hover { background-color: #0a5148; }
@@ -70,6 +70,10 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 #inbox { max-height: 46vh; overflow-y: auto; }
 #inbox button { text-align: left; }
 #findArticles, #reader .row { flex-wrap: wrap; }
+#questionFilter { background: white; border: 1px solid #c7d3cf; max-width: 100%; }
+#qa .row { flex-wrap: wrap; }
+#questionKeyword { flex: 1 1 14rem; margin: 0; }
+#answers .chosen { border: 2px solid var(--teal); }
 #findArticles label, #reader .row { margin: 0; }
 #articleKeyword, #findPeople input, #subscribe input { flex: 1; min-width: 0; margin: 0; }
 #chatter { max-height: 12rem; overflow-y: auto; }

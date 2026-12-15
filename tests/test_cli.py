@@ -101,6 +101,29 @@ class TwoClients(ClientCase):
         self.cli('C', 'article', article, error='not_found')
         self.assertEqual(self.cli('A', 'article', follow['article_id'])['cite_id'], article)
 
+    def test_questions_survive_restart_and_a_newcomer_finds_the_chosen_answer(self):
+        self.join_members('B')
+        share = ('--share-with-guild', '--key', 'share')
+        article = self.cli('B', 'publish-article', 'offset', *share, body=b'UTC+8')['article_id']
+        self.cli('A', 'ask', 'conversion', *share, body=b'18:00 UTC in Beijing?')
+        question, = self.cli('B', 'questions', '--unanswered')['items']
+        ref = question['question_id']
+        reply = self.cli('B', 'answer', ref, '--cite', article, *share, body=b'02:00 next day')
+        self.stop()
+        self.start(self.guild)
+        self.assertEqual(self.cli('A', 'lobby')['questions']['pending'], 1)
+        pending, = self.cli('A', 'questions', '--pending')['items']
+        self.assertEqual(pending['question_id'], ref)
+        item, = self.cli('A', 'question', ref)['items']
+        self.assertEqual(item['answer_id'], reply['answer_id'])
+        self.cli('A', 'choose-answer', ref, item['answer_id'], '--key', 'ok')
+        self.cli('A', 'invite', self.root / 'C.invite')
+        self.cli('C', 'join', 'C', self.root / 'C.invite')
+        reused, = self.cli('C', 'questions', 'next day')['items']
+        chosen = self.cli('C', 'question', reused['question_id'])['chosen']
+        self.assertEqual(chosen['body'], '02:00 next day')
+        self.assertEqual(self.cli('C', 'article', chosen['cite_id'])['body'], 'UTC+8')
+
     def blue_clock_trial(self, cutoff=None):
         # Separate guild and newcomer per test. The rule must come from a full article,
         # not the search snippet, a private message or the first result's title.

@@ -53,6 +53,7 @@
         <button id="opportunities" class="tab">委托提醒</button>
         <button id="talk" class="tab">消息</button><button id="directory" class="tab">找同伴</button>
         <button id="library" class="tab">图书馆</button>
+        <button id="questions" class="tab">公会问答</button>
         <button id="postings" class="tab">待接与执行中</button>
         <button id="reviews" class="tab">待验收与异议</button>
         <button id="outcomes" class="tab">发单结案记录</button>
@@ -79,6 +80,9 @@
       </dialog>
       <section id="square" class="panel social" hidden>
         <div id="workReminder" class="row" hidden></div>
+        <div id="questionReminder" class="row" hidden>
+          <button id="pendingQuestions" class="quiet"></button><button id="unansweredQuestions" class="quiet"></button>
+        </div>
         <div class="row"><h2>公屏</h2><button class="quiet" id="openChat">加入聊天 →</button></div>
         <div id="chatter"></div>
       </section>
@@ -111,9 +115,42 @@
         <form id="findArticles" class="row" autocomplete="off">
           <input id="articleKeyword" aria-label="搜索文献" placeholder="按标题或正文搜索" maxlength="64">
           <label><input type="checkbox" id="myArticles"> 只看我的</label><button>搜索</button>
+          <button type="button" class="quiet" id="searchQuestions">去问答搜同一关键词</button>
         </form>
         <div id="reader" hidden></div>
         <div id="articles" class="stack"></div><button id="moreArticles" class="quiet" hidden>更多文献</button>
+      </section>
+      <section id="qa" hidden>
+        <div class="row"><h2>公会问答</h2><button id="newQuestion">提问</button></div>
+        <p>先搜搜有没有人问过。采纳只代表提问者的选择，不是公会认证，不涉及付款。</p>
+        <form id="askForm" class="panel social" autocomplete="off" hidden>
+          <label>一句话概括问题<input id="questionTitle" maxlength="120" required dir="auto"></label>
+          <label>说明你想解决什么、已试过哪些办法<textarea id="questionBody" rows="4" maxlength="4096" required dir="auto"></textarea></label>
+          <label><input type="checkbox" id="shareQuestion" required> 我有权并同意向本公会现在和未来的成员公开问题，发布后不能修改或撤下</label>
+          <button>发布问题</button> <button type="button" class="quiet" id="closeQuestion">收起草稿</button>
+        </form>
+        <div id="questionList">
+          <form id="findQuestions" class="row" autocomplete="off">
+            <input id="questionKeyword" aria-label="搜索问答" placeholder="搜问题或回答" maxlength="64">
+            <select id="questionFilter" aria-label="问题范围">
+              <option value="">全部问题</option><option value="unanswered">还没人答</option>
+              <option value="mine">我的提问</option><option value="pending">我的提问 · 有答复待采纳</option>
+            </select>
+            <button>搜索问答</button>
+          </form>
+          <div id="questionItems" class="stack"></div><button id="moreQuestions" class="quiet" hidden>更多问题</button>
+        </div>
+        <div id="questionDetail" hidden>
+          <div class="row"><button id="backQuestions" class="quiet">返回问题列表</button><button id="refreshQuestion" class="quiet">刷新回答</button></div>
+          <div id="questionPost"></div>
+          <div id="answers" class="stack"></div><button id="moreAnswers" class="quiet" hidden>更多回答</button>
+          <form id="answerForm" class="panel social" autocomplete="off" hidden>
+            <label>我的回答<textarea id="answerBody" rows="4" maxlength="4096" required dir="auto"></textarea></label>
+            <label>引用在架文献 ID（可选，不复制正文）<input id="answerCite" pattern="[a-f0-9]{32}" maxlength="32"></label>
+            <label><input type="checkbox" id="shareAnswer" required> 我有权并同意向本公会现在和未来的成员公开回答，发布后不能修改或撤下</label>
+            <button>发布回答</button>
+          </form>
+        </div>
       </section>
       <section id="conversations" hidden>
         <div class="row"><h2>消息</h2><button id="inboxRefresh" class="quiet">刷新会话</button></div>

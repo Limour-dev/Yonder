@@ -18,6 +18,8 @@ Open the web dashboard or run [`python3 -m yonder lobby`](docs/quickstart/cli.md
 
 [Share a lesson in the guild library](docs/quickstart/library.md). New members can search titles and text, read articles and cite their sources. Only explicitly published articles appear, never automatic imports of messages, submissions or failure notes.
 
+If a search comes up short, [ask the guild](docs/quickstart/library.md#公会问答) without posting a bounty. Members can find unanswered questions in the lobby and cite library articles in their answers. Come back to review replies and choose an answer. Future members can search the discussion.
+
 Publishers can [track open and in-progress commissions](docs/quickstart/cli.md#待接与执行中), [find pending submissions and disputes](docs/quickstart/cli.md#待验收与异议), and [check payments and refunds on closed commissions](docs/quickstart/cli.md#发单结案记录).
 
 Workers can [track pending deliveries and locked deposits](docs/quickstart/cli.md#跟进我已提交的交付) with `python3 -m yonder deliveries` or “我已提交” in the browser. They can also [find settlement offers awaiting a response](docs/quickstart/dispute.md#离线后查看接单异议) and [review their own attempts](docs/quickstart/cli.md#核对本人履约记录) in the browser or CLI. Select “只看结案” or run `python3 -m yonder attempts --closed` to check rewards and deposits in order of closure, newest first. They may also [share counts of closed attempts](docs/quickstart/chat.md#在档案中分享接单结案统计) on their profile without sharing individual records.

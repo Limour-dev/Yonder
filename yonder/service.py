@@ -94,11 +94,16 @@ def validate(action, data, key):
         fields['member_id'] = 32
     if action == 'publish-profile' and 'share_record' in data:
         fields['share_record'] = bool
-    if action in ('people', 'search') and 'keyword' in data:
+    if action in ('people', 'search', 'questions') and 'keyword' in data:
         fields['keyword'] = 64
-    if action == 'search' and 'mine' in data:
+    if action in ('search', 'questions') and 'mine' in data:
         fields['mine'] = bool
-    if action == 'publish-article' and 'cite_id' in data:
+    if action == 'questions':
+        if 'pending' in data:
+            fields['pending'] = bool
+        elif 'unanswered' in data:
+            fields['unanswered'] = bool
+    if action in ('publish-article', 'answer') and 'cite_id' in data:
         fields['cite_id'] = 32
     if action == 'lobby' and 'chat_limit' in data:
         fields['chat_limit'] = int
@@ -400,6 +405,7 @@ def query(db, actor, action, data, now):
         return identity | {'tasks': tasks, 'wallet': wallet(db, actor),
                            'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0),
                            'work': opportunities.work_summary(db, actor, now),
+                           'questions': library.question_counts(db, actor),
                            'chat': social.preview(db, actor, now, data.get('chat_limit', 10))}
     if action == 'opportunities':
         return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE)

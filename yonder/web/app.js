@@ -104,7 +104,7 @@ async function api(action, data = {}, key) {
       throw Error('请核对接单限制：使用本公会其他成员的 ID，不重复或冲突，并至少留一人可接单。');
     }
     if (action === 'profile' && result.error === 'not_found') return null;
-    if (['article', 'publish-article', 'withdraw-article'].includes(action) && result.error === 'not_found') {
+    if (['article', 'publish-article', 'withdraw-article', 'answer'].includes(action) && result.error === 'not_found') {
       throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
     }
     throw Error(errors[result.error] || `${result.error}: ${result.hint}`);
@@ -225,11 +225,12 @@ $('copyCode').onclick = async () => {
 };
 
 function view(id) {
-  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'conversations']) $(section).hidden = section !== id;
+  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
   $('talk').classList.toggle('active', id === 'conversations');
   $('directory').classList.toggle('active', id === 'community');
   $('library').classList.toggle('active', id === 'books');
+  $('questions').classList.toggle('active', id === 'qa');
   $('board').classList.toggle('active', id === 'detail' || (id === 'listing' && listing === 'list'));
   const alertsOpen = id === 'listing' && listing === 'opportunities';
   $('opportunities').classList.toggle('active', alertsOpen);
@@ -819,6 +820,132 @@ $('articleForm').onsubmit = event => {
   }));
 };
 
+function questionCard(item) {
+  const card = workEntry(item);
+  const status = item.chosen_id ? '已采纳' : item.answer_count ? '待采纳' : '还没人答';
+  const open = text('button', '查看问答', 'quiet');
+  open.onclick = () => run(() => readQuestion(item.question_id));
+  card.append(text('small', `${status} · ${item.answer_count} 个回答 · 提问者 ${item.author} · ${new Date(item.asked_at).toLocaleString()}`), open);
+  return card;
+}
+
+async function findQuestions(filter = '', keyword = '', before = 0) {
+  const data = {before};
+  if (filter) data[filter] = true;
+  if (keyword) data.keyword = keyword;
+  const page = await api('questions', data);
+  view('qa');
+  $('questionDetail').hidden = true;
+  $('questionList').hidden = false;
+  if (!before) {
+    $('questionFilter').value = filter;
+    $('questionKeyword').value = keyword;
+    $('questionItems').replaceChildren();
+  }
+  $('questionItems').append(...page.items.map(questionCard));
+  if (!$('questionItems').childElementCount) $('questionItems').append(text('p', '没有符合条件的问题。换个范围，或点「提问」请教同伴。'));
+  $('moreQuestions').hidden = !page.next_before;
+  $('moreQuestions').onclick = () => run(() => findQuestions(filter, keyword, page.next_before));
+}
+$('questions').onclick = () => run(() => findQuestions());
+$('pendingQuestions').onclick = () => run(() => findQuestions('pending'));
+$('unansweredQuestions').onclick = () => run(() => findQuestions('unanswered'));
+$('searchQuestions').onclick = () => run(() => findQuestions('', $('articleKeyword').value.trim()));
+function searchQuestions() {
+  run(() => findQuestions($('questionFilter').value, $('questionKeyword').value.trim()));
+}
+$('backQuestions').onclick = searchQuestions;
+$('findQuestions').onsubmit = event => {
+  event.preventDefault();
+  searchQuestions();
+};
+
+function answerCard(item, question) {
+  const chosen = question.chosen_id === item.answer_id;
+  const card = text('article', '', chosen ? 'panel entry chosen' : 'panel entry');
+  card.append(text('strong', chosen ? '提问者已采纳' : '回答'), text('small', `${item.author} · ${new Date(item.answered_at).toLocaleString()}`),
+    text('pre', item.body), text('small', `回答 ${item.answer_id}`));
+  if (item.cite_id) {
+    const source = text('button', '查看来源', 'quiet');
+    const content = text('div', '');
+    source.onclick = () => run(async () => {
+      content.replaceChildren();
+      const article = await api('article', {article_id: item.cite_id});
+      content.append(text('strong', article.title), text('small', `作者 ${article.author}`), text('pre', article.body));
+    });
+    card.append(text('small', `引用 ${item.cite_id}`), source, content);
+  }
+  if (!question.chosen_id && question.author === member) {
+    const choose = text('button', '采纳此回答');
+    choose.onclick = () => {
+      if (!confirm(`采纳后不能改选或新增回答，不涉及付款。\n问题 ${question.question_id}\n回答 ${item.answer_id}`)) return;
+      run(() => write('choose-answer', {question_id: question.question_id, answer_id: item.answer_id}, async receipt => {
+        await readQuestion(receipt.question_id);
+        return `已采纳。收据 ${receipt.event_id}`;
+      }));
+    };
+    card.append(choose);
+  }
+  return card;
+}
+
+async function readQuestion(question_id, before = 0, previousChoice = null) {
+  const question = await api('question', {question_id, before});
+  // If another client closed the question between pages, replace stale action buttons too.
+  if (before && previousChoice !== question.chosen_id) return readQuestion(question_id);
+  const form = $('answerForm');
+  if (!before) {
+    if (form.dataset.question !== question_id) {
+      if (($('answerBody').value || $('answerCite').value) && !confirm('切换问题会丢弃上一个回答草稿，继续？')) return;
+      form.reset();
+      form.dataset.question = question_id;
+    }
+    view('qa');
+    $('questionList').hidden = $('askForm').hidden = true;
+    $('questionDetail').hidden = false;
+    const post = workEntry(question);
+    post.append(text('small', `提问者 ${question.author} · ${new Date(question.asked_at).toLocaleString()}`),
+      text('small', `问题 ${question_id}`), text('pre', question.body));
+    $('questionPost').replaceChildren(post);
+    $('answers').replaceChildren();
+    if (question.chosen) $('answers').append(answerCard(question.chosen, question));
+    form.hidden = Boolean(question.chosen_id) || question.author === member;
+    $('shareAnswer').checked = false;
+    $('refreshQuestion').onclick = () => run(() => readQuestion(question_id));
+    $('questionDetail').scrollIntoView();
+  }
+  $('answers').append(...question.items.map(item => answerCard(item, question)));
+  if (!$('answers').childElementCount) $('answers').append(text('p', '还没有回答。'));
+  $('moreAnswers').hidden = !question.next_before;
+  $('moreAnswers').onclick = () => run(() => readQuestion(question_id, question.next_before, question.chosen_id));
+}
+
+$('newQuestion').onclick = () => {
+  $('shareQuestion').checked = false;
+  $('askForm').hidden = false;
+  $('questionTitle').focus();
+};
+$('closeQuestion').onclick = () => { $('askForm').hidden = true; };
+for (const [action, consent] of [['ask', 'shareQuestion'], ['answer', 'shareAnswer']]) {
+  const form = $(action + 'Form');
+  form.oninput = event => {
+    if (event.target !== $(consent)) $(consent).checked = false;
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = action === 'ask' ? {title: $('questionTitle').value, body: $('questionBody').value} :
+      {question_id: form.dataset.question, body: $('answerBody').value};
+    if (action === 'answer' && $('answerCite').value) data.cite_id = $('answerCite').value;
+    data.share_with_guild = $(consent).checked;
+    run(() => write(action, data, async receipt => {
+      form.reset();
+      form.hidden = true;
+      await readQuestion(receipt.question_id);
+      return `已发布。收据 ${receipt.event_id}`;
+    }));
+  };
+}
+
 function roomTitle(room) {
   if (room.kind === 'public') return '公屏';
   if (room.kind === 'group') return `群聊 · ${room.title}`;
@@ -938,6 +1065,12 @@ function renderLobby(snapshot) {
   renderList('list', 0, snapshot.tasks);
   renderAccount(snapshot, snapshot.wallet);
   showAlertCount(snapshot.opportunities);
+  const {pending, unanswered} = snapshot.questions;
+  $('questionReminder').hidden = !pending && !unanswered;
+  $('pendingQuestions').hidden = !pending;
+  $('pendingQuestions').textContent = `我的提问 · ${pending} 题有答复待采纳`;
+  $('unansweredQuestions').hidden = !unanswered;
+  $('unansweredQuestions').textContent = `公会还有 ${unanswered} 题没人答 →`;
   const {total, first} = snapshot.work;
   const reminder = $('workReminder');
   reminder.hidden = !first;

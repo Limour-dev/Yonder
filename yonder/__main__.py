@@ -44,7 +44,7 @@ def arguments():
     revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
     revoke.add_argument('invite_id', help='full ID from invites, not the code; same ID retries')
     commands.add_parser('me', help='show my membership')
-    lobby = commands.add_parser('lobby', help='membership, wallet, board, work, dispute counts, task alerts and chat previews')
+    lobby = commands.add_parser('lobby', help='membership, wallet, board, work, dispute counts, task alerts, Q&A and chat previews')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS, help='0..20 previews (default 10)')
     subscribe = commands.add_parser('subscribe', help='watch open jobs by title or criteria; never takes work')
     subscribe.add_argument('keyword', help='literal substring, 1..64 characters')
@@ -75,10 +75,19 @@ def arguments():
     article.add_argument('article_id')
     share = commands.add_parser('publish-article', help='publish a new title and UTF-8 stdin to the guild')
     share.add_argument('title')
-    share.add_argument('--share-with-guild', action='store_true', required=True,
-                       help='confirm permission to share this text with all current and future members')
-    share.add_argument('--cite', dest='cite_id', default=argparse.SUPPRESS,
-                       help='reference a published article ID without copying its text')
+    ask = commands.add_parser('ask', help='post a permanent guild question with details from UTF-8 stdin')
+    ask.add_argument('title')
+    answer = commands.add_parser('answer', help='post a permanent guild answer from UTF-8 stdin')
+    answer.add_argument('question_id')
+    choose = commands.add_parser('choose-answer', help='permanently close my question with one answer; no payment')
+    choose.add_argument('question_id')
+    choose.add_argument('answer_id')
+    for command in (share, ask, answer):
+        command.add_argument('--share-with-guild', action='store_true', required=True,
+                             help='confirm permission to share this text with all current and future members')
+    for command in (share, answer):
+        command.add_argument('--cite', dest='cite_id', default=argparse.SUPPRESS,
+                             help='reference a published article ID without copying its text')
     withdraw = commands.add_parser('withdraw-article', help='remove my article from reading and search, not copies')
     withdraw.add_argument('article_id')
     lease = commands.add_parser('lease-name', help='claim an available ordinary nickname for 30 days, free')
@@ -103,6 +112,8 @@ def arguments():
                               ('inbox', 'my DMs and groups with unread counts'),
                               ('people', 'published profiles, optionally filter nickname or bio'),
                               ('search', 'search published article titles and bodies by literal substring'),
+                              ('questions', 'search guild questions and answers by literal substring'),
+                              ('question', 'read a question, chosen answer and other answers'),
                               ('opportunities', 'my keywords and eligible, undismissed matches or targeted jobs'),
                               ('work', 'my unsubmitted jobs by effective deadline, untimed last'),
                               ('deliveries', 'my submissions still awaiting acceptance or settlement'),
@@ -122,9 +133,17 @@ def arguments():
             target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
             target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,
                                 help='my existing DM with this member ID; does not mark read')
-        if action == 'search':
-            page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my articles')
-        if action in ('people', 'search'):
+        if action == 'question':
+            page.add_argument('question_id')
+        if action == 'questions':
+            status = page.add_mutually_exclusive_group()
+            status.add_argument('--pending', action='store_true', default=argparse.SUPPRESS,
+                                help='my questions with answers but no choice yet')
+            status.add_argument('--unanswered', action='store_true', default=argparse.SUPPRESS,
+                                help='questions with no answers yet')
+        if action in ('search', 'questions'):
+            page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my publications')
+        if action in ('people', 'search', 'questions'):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
         if action == 'attempts':
             page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
@@ -195,7 +214,7 @@ def arguments():
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
                              help='G to refund from original reward; worker gets remainder and all deposits')
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, dispute, propose, settle,
-                    subscribe, unsubscribe, dismiss, share, withdraw,
+                    subscribe, unsubscribe, dismiss, share, withdraw, ask, answer, choose,
                     lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     return vars(parser.parse_args())
@@ -333,7 +352,8 @@ def run(data):
     if action == 'invite':
         code = secret_file(data.pop('file'), 'invite', create=True)
         key = data['invite_hash'] = digest(code)
-    if action in ('submit', 'abandon', 'dispute', 'chat', 'dm', 'send', 'publish-profile', 'publish-article'):
+    if action in ('submit', 'abandon', 'dispute', 'chat', 'dm', 'send', 'publish-profile', 'publish-article',
+                  'ask', 'answer'):
         expected = data.pop('ciphertext_sha256', None)
         raw = sys.stdin.buffer.read(32769)
         if expected is None:

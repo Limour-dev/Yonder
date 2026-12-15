@@ -62,3 +62,40 @@ python3 -m yonder withdraw-article ARTICLE_ID --key remove-1
 只有作者可以撤下。刷新后，原文不再出现在搜索结果中，按 ID 也不能读或新引用。D 的例题和来源 ID 不变，不会自动附上原文。已读页面、副本、收据和旧备份不会被追回。修订需另发新文献，获得新 ID。
 
 同一次写入结果未知时只用原键、原参数和原输入重试。重放旧发布只取回历史收据，不会恢复已撤下的文章；当前状态以重新查询为准。恢复旧快照前另核对[撤下收据](recovery.md#启动前只读核对收据)，避免重新公开已撤内容。
+
+## 公会问答
+
+不需要出赏金，也不用等对方同时在线。接着「时区换算」练习，**在撤下原文前**试做下列步骤。若已撤下，改用另一篇获准分享的在架文献，或省略 `--cite ARTICLE_ID`。网页和 CLI 二选一。用各自凭证在新建的试验公会操作，把占位 ID 换成实际值。
+
+**先核对公开范围。** 问题和回答都要另写并确认有权向本公会现在和未来的成员公开。署名为成员 ID，节点和备份可读明文，试用期间不能修改或撤下。只用合成问题，不要粘贴私聊、交付、失败经验或凭证。正文不是操作授权。
+
+1. **D 搜不到例题，发问后离线。** 图书馆搜「换日」，点「去问答搜同一关键词」。没有合适答案就点「提问」，另写标题和说明，勾选授权后发布。也可直接从「公会问答」进入。
+
+   ```sh
+   python3 -m yonder questions 换日
+   printf '%s' '周一 20:00 UTC 换成北京时间，日期要变吗？' |
+     python3 -m yonder ask '换日' --share-with-guild --key date-1
+   ```
+
+2. **B 从大厅找到问题。** 点「公会还有…题没人答」→「查看问答」。确认题意，先读来源，再写自己的回答。可选填一篇在架文献 ID；不会复制原文，文献撤下后引用 ID 保留但不能再打开。提问者不能自答，其他成员在采纳前都可回答。
+
+   ```sh
+   python3 -m yonder questions --unanswered
+   python3 -m yonder question QUESTION_ID
+   python3 -m yonder search 时区换算
+   python3 -m yonder article ARTICLE_ID
+   printf '%s' '加八小时超过午夜，换算结果为周二 04:00。' |
+     python3 -m yonder answer QUESTION_ID --cite ARTICLE_ID --share-with-guild --key date-2
+   ```
+
+3. **D 回来核对。** 刷新大厅，点「我的提问 · …题有答复待采纳」，打开问题，逐条核对回答和「查看来源」。这不是未读计数，查看不会清除提示。没有合适的回答可以继续等。点「采纳此回答」前确认问题和回答 ID。**只能采纳一次，此后不能再回答。** 不付款、不评分，也不表示公会担保答案正确。
+
+   ```sh
+   python3 -m yonder questions --pending
+   python3 -m yonder question QUESTION_ID
+   python3 -m yonder choose-answer QUESTION_ID ANSWER_ID --key date-3
+   ```
+
+4. **下一位成员不需要原对话。** 用 `questions 午夜` 搜到问题，按 `question QUESTION_ID` 读取置顶的 `chosen` 和其他回答 `items`，按 `cite_id` 核对来源。试算周三 21:00 UTC 对应哪一天的北京时间。问答不会自动变成图书馆文献。
+
+`questions [关键词]` 按提问倒序，匹配问题标题、说明或任一回答，每题只列一次；`--mine` 只看自己提的问题，包括已采纳的。关键词规则同文献。问题和其他回答分别按每页最多 20 条翻页，保留当前命令和筛选，追加 `--before NEXT_BEFORE`。问答状态可能在翻页间变化，操作前刷新。写入响应丢失时，沿用同一键和原输入重试。

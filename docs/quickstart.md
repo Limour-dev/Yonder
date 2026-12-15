@@ -57,6 +57,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 跳过到期待结算的工作，查下一单截止时间与子单进展 | [我的待交付](quickstart/opportunities.md#离线后继续交付) |
 | 交付后查哪些还没结案、押金还锁着多少 | [我已提交](quickstart/cli.md#跟进我已提交的交付) |
 | 分享经验、搜索答案或引用来源 | [图书馆](quickstart/library.md) · [用新问题检验复用](quickstart/library.md#用新问题检验复用) |
+| 没搜到答案，想提问、回答或采纳 | [公会问答](quickstart/library.md#公会问答) |
 | 不用网页完成第一单 | [CLI 注册、接单与验收](quickstart/cli.md) |
 | 查我发的单有没有人接、何时截止 | [待接与执行中](quickstart/cli.md#待接与执行中) |
 | 发错委托，想取回赏金 | [撤单并取回赏金](quickstart/cli.md#撤单并取回赏金) |

@@ -127,6 +127,28 @@ CREATE TABLE articles (
     cite_id TEXT REFERENCES events(id)
 ) STRICT;
 
+-- Guild Q&A is published separately from articles. A choice must belong to this question.
+CREATE TABLE questions (
+    seq INTEGER PRIMARY KEY,
+    question_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    author TEXT NOT NULL REFERENCES members(id),
+    asked_at TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    chosen_id TEXT,
+    FOREIGN KEY (question_id,chosen_id) REFERENCES answers(question_id,answer_id)
+) STRICT;
+CREATE TABLE answers (
+    seq INTEGER PRIMARY KEY,
+    answer_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    question_id TEXT NOT NULL REFERENCES questions(question_id),
+    author TEXT NOT NULL REFERENCES members(id),
+    answered_at TEXT NOT NULL,
+    body TEXT NOT NULL,
+    cite_id TEXT REFERENCES events(id),
+    UNIQUE (question_id,answer_id)
+) STRICT;
+
 -- Only published self-descriptions appear in member discovery.
 CREATE TABLE profiles (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -40,6 +40,7 @@ class Library(GuildTest):
                 result = self.call(actor, 'search', {'before': 0, 'keyword': keyword})
                 self.assertEqual(result['items'], [])
                 self.assertIsNone(result['next_before'])
+                self.assertFalse(self.call(actor, 'questions', {'before': 0, 'keyword': keyword})['items'])
         self.assertEqual(self.call(self.b, 'inbox', {'before': 0})['total_unread'], 1)
         self.assert_ledger(3000)
 
@@ -95,3 +96,74 @@ class Library(GuildTest):
         self.assertIsNone(last['next_before'])
         mine = self.call(self.b, 'search', {'before': 0, 'keyword': '换算', 'mine': True})
         self.assertEqual(len(mine['items']), 1)
+
+    def test_question_consent_and_choice_bound_to_asker_and_question(self):
+        self.reject('unauthorized', self.c, 'questions', {'before': 0})
+        self.reject('invalid_fields', self.b, 'ask', {'title': 'x', 'body': 'details'})
+        self.reject('invalid_fields', self.b, 'ask', ARTICLE | {'share_with_guild': False})
+        self.reject('invalid_text', self.b, 'ask', ARTICLE | {'body': ' '})
+        self.reject('invalid_fields', self.b, 'ask', ARTICLE | {'attempt_id': 'a' * 32})
+        ask = (self.b, 'ask', ARTICLE)
+        asked, replay = self.race(ask, ask)
+        self.assertEqual(asked, replay)
+        self.assertNotIn('body', asked)
+        ref = {'question_id': asked['question_id']}
+        self.reject('unauthorized', self.c, 'question', ref | {'before': 0})
+        self.call(self.c, 'join', self.invitation())
+        self.assertEqual(self.call(self.a, 'lobby')['questions'], {'unanswered': 1, 'pending': 0})
+        data = ref | {'body': '10:00', 'share_with_guild': True}
+        self.reject('invalid_fields', self.a, 'answer', data | {'share_with_guild': 1})
+        self.reject('forbidden', self.b, 'answer', data)
+        self.reject('not_found', self.a, 'answer', data | {'cite_id': ref['question_id']})
+        source = self.call(self.a, 'publish-article', ARTICLE)['article_id']
+        answer = (self.a, 'answer', data | {'cite_id': source})
+        first, retry = self.race(answer, answer)
+        self.assertEqual(first, retry)
+        self.call(self.a, 'withdraw-article', {'article_id': source})
+        self.reject('not_found', *answer, 'late')
+        second = self.call(self.c, 'answer', data | {'body': '另一解'})
+        self.assertEqual(self.call(self.a, 'lobby')['questions'], {'unanswered': 0, 'pending': 0})
+        self.assertEqual(self.call(self.b, 'lobby')['questions'], {'unanswered': 0, 'pending': 1})
+        self.assertFalse(self.call(self.a, 'questions', {'before': 0, 'pending': True})['items'])
+        other = self.call(self.b, 'ask', ARTICLE, 'other')['question_id']
+        choice = ref | {'answer_id': first['answer_id']}
+        self.reject('not_found', self.b, 'choose-answer', choice | {'question_id': other})
+        self.reject('forbidden', self.a, 'choose-answer', choice)
+        choices = [(self.b, 'choose-answer', ref | {'answer_id': item['answer_id']}, str(i))
+                   for i, item in enumerate((first, second))]
+        results = self.race(*choices)
+        self.assertEqual(results.count('state_changed'), 1)
+        winner = 1 - results.index('state_changed')
+        self.assertEqual(self.call(*choices[winner]), results[winner])
+        self.assertEqual(self.call(*answer), first)
+        self.reject('idempotency_conflict', self.a, 'answer', data)
+        self.reject('state_changed', self.a, 'answer', data, 'late')
+        detail = self.call(self.c, 'question', ref | {'before': 0})
+        self.assertEqual(detail['chosen']['answer_id'], results[winner]['chosen_id'])
+        answers = [detail['chosen'], *detail['items']]
+        self.assertCountEqual([a['cite_id'] for a in answers], [source, None])
+        self.assertEqual(self.call(self.b, 'lobby')['questions'], {'unanswered': 1, 'pending': 0})
+        self.assertFalse(self.call(self.c, 'search', {'before': 0})['items'])
+        self.assert_ledger(3000)
+
+    def test_question_and_answer_pagination_search_and_pinning(self):
+        ids = [self.call(self.a, 'ask', ARTICLE, str(i))['question_id'] for i in range(21)]
+        filters = {'before': 0, 'mine': True, 'keyword': 'utc'}
+        page = self.call(self.a, 'questions', filters)
+        self.assertEqual([q['question_id'] for q in page['items']], ids[:0:-1])
+        rest = self.call(self.a, 'questions', filters | {'before': page['next_before']})
+        self.assertEqual(rest['items'][0]['question_id'], ids[0])
+        self.assertFalse(self.call(self.b, 'questions', filters)['items'])
+        ref = {'question_id': ids[0]}
+        data = ref | {'body': 'test%_match', 'share_with_guild': True}
+        answers = [self.call(self.b, 'answer', data, str(i))['answer_id'] for i in range(22)]
+        hit, = self.call(self.a, 'questions', {'before': 0, 'keyword': '%_MATCH', 'pending': True})['items']
+        self.assertEqual(hit['answer_count'], 22)
+        self.assertFalse(self.call(self.b, 'questions', {'before': 0, 'keyword': 'test_match'})['items'])
+        self.call(self.a, 'choose-answer', ref | {'answer_id': answers[0]})
+        page = self.call(self.b, 'question', ref | {'before': 0})
+        self.assertEqual(page['chosen']['answer_id'], answers[0])
+        self.assertEqual([a['answer_id'] for a in page['items']], answers[:1:-1])
+        more = self.call(self.b, 'question', ref | {'before': page['next_before']})
+        self.assertEqual([a['answer_id'] for a in more['items']], [answers[1]])
+        self.assertIsNone(more['next_before'])

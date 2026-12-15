@@ -42,6 +42,7 @@ python3 -m yonder join '乙'
 - `opportunities.total` 是[委托提醒](opportunities.md)数。运行 `python3 -m yonder opportunities` 查关键词、定向和优先机会。
 - `work.total` 统计本人接下但尚未提交的工作。`work.first` 取延期后截止点最早的一单，无期限排后，没有工作时为 `null`。若 `first.pending_timeout` 为真，首单待结算，改看 `work.next_working`，为 `null` 表示全已到期。用 `python3 -m yonder show TASK_ID` 核对同一尝试仍可交付。查看押金和子单进展用 [`python3 -m yonder work`](opportunities.md#离线后继续交付)。
 - `chat.public` 默认预览最近 10 条公屏，`chat.unread` 分别给出私聊和群聊未读数。可用 `lobby --chat-limit 0` 省略公屏正文。见[聊天与档案](chat.md)。
+- `questions.unanswered` 是公会还没人答的问题数，`questions.pending` 是我提出、已有回答但尚未采纳的问题数。用 `questions --unanswered` 或 `questions --pending` 查看[公会问答](library.md#公会问答)。
 
 这些结果来自同一次只读事务，不标读、不锁定委托。翻页和后续操作可能看到新状态，接单前仍需用 `show` 核对版本和合同。只需单项时可分别用 `me`、`wallet` 或 `list`。
 
