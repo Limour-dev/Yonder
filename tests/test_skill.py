@@ -14,6 +14,8 @@ import cryptography
 
 from tests.client import ClientCase
 from tools.sync_skill import FILES, ROOT, SCRIPTS
+from yonder.brief import References
+from yonder.identity import Member
 
 
 class Bundle(unittest.TestCase):
@@ -24,6 +26,19 @@ class Bundle(unittest.TestCase):
                 self.assertFalse(bundled.is_symlink())
                 self.assertTrue(bundled.read_bytes() == (ROOT / path).read_bytes(),
                                 'refresh with python3 tools/sync_skill.py')
+
+    def test_short_codes_grow_only_on_collision(self):
+        with tempfile.TemporaryDirectory() as home:
+            refs = References(Path(home), Member.generate(), 'loopback:1')
+            # Fixed scope and IDs with Base64url prefixes A…, A7…, A7-… and distinct single digits.
+            refs.scope = bytes(32)
+            ids = [f'{n:032x}' for n in (171, 3882, 8316, 11, 3, 77, 79)]
+            codes = ['@A', '@A7', '@A7-', '@a', '@0', '@-', '@_']
+            self.assertEqual(refs.shorten({'object_ids': ids})['object_ids'], codes)
+            self.assertEqual(refs.shorten({'object_ids': ids[::-1]})['object_ids'], codes[::-1])
+            data = {'object_ids': codes}
+            refs.expand(data)
+            self.assertEqual(data['object_ids'], ids)
 
     def test_auto_install_can_be_disabled(self):
         with tempfile.TemporaryDirectory() as home:
@@ -89,7 +104,7 @@ class InstalledSkill(ClientCase):
         self.assertIn(b'lobby', run('--help'))
         joined = json.loads(run('lobby', '--join', 'Agent', '--invite-file', 'guild/root.invite'))
         self.assertEqual(joined['wallet']['available_g'], 1000)
-        self.assertRegex(joined['member_id'], r'^@[a-z2-7]{8}$')
+        self.assertRegex(joined['member_id'], r'^@[A-Za-z0-9_-]+$')
         full = json.loads(run('--full', 'lobby'))
         self.assertEqual(full, self.cli('member', 'lobby'))
         self.assertEqual(json.loads(run('resolve', joined['member_id']))['ids'], [full['member_id']])
@@ -149,7 +164,9 @@ class InstalledSkill(ClientCase):
         sent = self.cli('A', '--brief', 'chat', '--key', 'post', body=text)
         message = self.cli('B', '--brief', 'messages')['items'][0]
         self.assertEqual(message['body'], text.decode())
-        self.assertNotEqual(sent['message_id'], message['message_id'])
+        # Independent caches can assign the same short code.
+        self.assertEqual(self.cli('A', 'resolve', sent['message_id']),
+                         self.cli('B', 'resolve', message['message_id']))
         cache = self.root / 'B/references.sqlite3'
         self.assertNotIn(text, cache.read_bytes())
         if os.name == 'posix':

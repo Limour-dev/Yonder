@@ -54,10 +54,10 @@ class References:
             raise OSError('reference cache unavailable') from exc
 
     def codes(self, value):
-        # Stable, non-sequential codes: clearing the cache mustn't renumber the next page from 1.
+        # Try the shortest shell-safe hash prefix first. Never lengthen an issued code.
         bits = hashlib.sha256(self.scope + value.encode()).digest()
-        text = base64.b32encode(bits).decode().lower().rstrip('=')
-        for size in range(8, len(text) + 1):
+        text = base64.urlsafe_b64encode(bits).decode().rstrip('=')
+        for size in range(1, len(text) + 1):
             yield '@' + text[:size]
 
     def expand(self, data):
