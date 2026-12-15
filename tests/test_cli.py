@@ -246,6 +246,9 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', *args), post)
         self.assertEqual([t['task_id'] for t in self.cli('C', 'list', *link)['items']], [post['task_id']])
         claim = self.cli('C', 'take', post['task_id'], '--version', '1', '--key', 'take')['attempt_id']
+        active, = self.cli('C', 'work', '--before', '0')['items']
+        self.assertEqual((active['attempt_id'], active['parent_attempt_id']), (claim, attempt))
+        self.assertEqual(self.cli('B', 'work')['total'], 0)
         self.cli('C', 'submit', claim, '--key', 'submit', body=b'private delivery')
         self.cli('B', 'accept', claim, '--key', 'pay')
         row = self.cli('A', 'show', post['task_id'])
@@ -279,6 +282,9 @@ class TwoClients(ClientCase):
         self.assertEqual((receipt['add_deposit_g'], receipt['total_deposit_g']), (100, 200))
         self.restore_snapshot('extended', '--resume-timers')
         self.assertEqual(self.cli('B', *extend), receipt)
+        active, = self.cli('B', 'work')['items']
+        self.assertEqual((active['attempt_id'], active['deadline_at'], active['total_deposit_g']),
+                         (attempt, receipt['deadline_at'], 200))
         row = self.cli('A', 'show', task)
         self.assertEqual(row['initial_deadline_at'], claim['deadline_at'])
         self.assertEqual(row['deadline_at'], receipt['deadline_at'])

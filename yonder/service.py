@@ -395,10 +395,12 @@ def query(db, actor, action, data, now):
         tasks = query(db, actor, 'list', {'before': 0}, now)
         return identity | {'tasks': tasks, 'wallet': wallet(db, actor),
                            'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0),
-                           'work': opportunities.work(db, actor, now),
+                           'work': opportunities.work_summary(db, actor, now),
                            'chat': social.preview(db, actor, now, data.get('chat_limit', 10))}
     if action == 'opportunities':
         return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE)
+    if action == 'work':
+        return opportunities.work(db, actor, data['before'], now, page)
     if action in library.FIELDS:
         return library.query(db, actor, action, data, page)
     if action in social.FIELDS:
@@ -482,8 +484,10 @@ def query(db, actor, action, data, now):
                 result[role + '_name'] = names.display(db, row[role], now)
         result['terms'] = json.loads(row['terms'])
         result.update(eligibility_status(actor, row, result['terms'], now))
+        result['pending_timeout'] = (row['state'] == 'working' and row['deadline_at'] is not None
+                                     and now >= row['deadline_at'])
         executing = (actor == row['worker'] and row['state'] == 'working'
-                     and row['deadline_at'] is not None and now < row['deadline_at'])
+                     and row['deadline_at'] is not None and not result['pending_timeout'])
         result['can_subcontract'] = executing and bool(result['terms']['subcontract'])
         result['can_abandon'] = executing and 'abandon' in result['terms']
         if actor != row['publisher']:

@@ -93,6 +93,40 @@ class Opportunities(GuildTest):
         self.assertEqual(self.alerts(self.b)['total'], 0)
         self.assertNotIn('private', str(self.call(self.b, 'lobby')))
 
+    def test_work_pages_follow_deadlines_not_board_order_or_current_cursor_state(self):
+        query = {'before': 0}
+        plain = []
+        for i in range(21):
+            ref = self.post(str(i), deposit_g=1)
+            plain.append(self.call(self.b, 'take', ref, str(i))['attempt_id'])
+        timed = dict(duration_seconds=60, allow_abandon=True, extension_seconds=30)
+        early = []
+        for i in range(21):
+            key = f'timed-{i}'
+            ref = self.post(key, deposit_g=1, **timed)
+            early.append(self.call(self.b, 'take', ref | timed, key)['attempt_id'])
+        first = self.call(self.b, 'work', query)
+        self.assertEqual(first['counts'], {'working': 42, 'pending_timeout': 0})
+        self.assertEqual([row['attempt_id'] for row in first['items']], early[:20])
+        self.assertEqual(self.call(self.b, 'lobby')['work']['first']['attempt_id'], early[0])
+        cursor = {'before': first['next_before']}
+        for other in (self.a, self.c):
+            self.assertEqual(self.call(other, 'work', cursor)['items'], [])
+            self.reject('invalid_fields', other, 'work', query | {'worker': self.bid})
+        self.reject('invalid_integer', self.b, 'work', {'before': -1})
+
+        # The 20th job moves later; the 21st must not be skipped.
+        extension = self.call(self.b, 'extend', {'attempt_id': early[19], 'add_deposit_g': 1})
+        second = self.call(self.b, 'work', cursor)
+        self.assertEqual([row['attempt_id'] for row in second['items']], [early[20], early[19], *plain[:18]])
+        self.assertEqual(second['items'][1]['deadline_at'], extension['deadline_at'])
+        self.call(self.b, 'submit', {'attempt_id': plain[17], 'body': 'done'})
+        last = self.call(self.b, 'work', {'before': second['next_before']})
+        self.assertEqual(last['total'], 41)
+        self.assertEqual([row['attempt_id'] for row in last['items']], plain[18:])
+        self.assertIsNone(last['next_before'])
+        self.assert_ledger(3000)
+
     def test_dismissal_cannot_hide_reopen_and_work_uses_effective_deadline(self):
         self.call(self.b, 'subscribe', {'keyword': 'test'})
         options = dict(duration_seconds=10, allow_abandon=True, extension_seconds=10)
@@ -108,8 +142,19 @@ class Opportunities(GuildTest):
         self.assertEqual(work['total'], 2)
         self.assertEqual(work['first']['deadline_at'], extension['deadline_at'])
         self.assertFalse(work['first']['pending_timeout'])
+        query = {'before': 0}
+        first, second = self.call(self.b, 'work', query)['items']
+        self.assertEqual((first['attempt_id'], first['deadline_at'], first['total_deposit_g']),
+                         (taken['attempt_id'], extension['deadline_at'], 200))
+        self.assertIsNone(second['deadline_at'])
+        self.assertEqual(second['attempt_id'], untimed['attempt_id'])
         self.now = extension['deadline_at']
         self.assertTrue(self.call(self.b, 'lobby')['work']['first']['pending_timeout'])
+        page = self.call(self.b, 'work', query)
+        self.assertEqual(page['counts'], {'working': 1, 'pending_timeout': 1})
+        self.assertEqual(page['items'][0], first | {'state': 'pending_timeout'})
+        self.assertTrue(self.call(self.b, 'show', {'task_id': ref['task_id']})['pending_timeout'])
+        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 300)
         self.assertEqual(self.alerts(self.b)['total'], 0)
         self.call(self.a, 'scan')
         self.assertEqual(self.call(self.b, 'dismiss', ref), hidden)
@@ -119,4 +164,5 @@ class Opportunities(GuildTest):
         self.assertEqual(self.call(self.b, 'lobby')['work']['first']['attempt_id'], untimed['attempt_id'])
         self.call(self.b, 'submit', {'attempt_id': untimed['attempt_id'], 'body': 'done'})
         self.assertEqual(self.call(self.b, 'lobby')['work'], {'total': 0, 'first': None})
+        self.assertEqual(self.call(self.b, 'work', query)['items'], [])
         self.assert_ledger(3000)

@@ -30,7 +30,7 @@
 - `inspect --task-id` 从 `effective_tasks` 和当前合同读取[委托版本与优先期](quickstart/recovery.md#启动前只读核对优先权与撤单)。按 `as_of` 分别判断有限优先期和执行截止点，已放弃的优先权不因时间流逝改报自然到期。按 `return` 和 `reward:` 加委托 ID 查发布者退款，不混入退押。只列当前尝试 ID，不返回成员、名单、合同原文或历史尝试。
 - 同一服务只在固定 GET 路径提供网页、JS、CSS 与插图。限制本机 Host 与浏览器 Origin，无跨域授权，不从公会目录提供下载。后端仍校验凭证、权限、条款与版本。页面将成员文本按纯文本呈现，不把不可信内容插入 HTML。
 - 网页进入大厅与刷新委托首页、CLI `lobby` 共用 `lobby` 只读操作（明文入口 `POST /v1/lobby`，请求体 `{}` 或仅指定 `chat_limit` 为 0–20）。在同一个 SQLite 读事务内鉴权、取时并查询本人身份与提醒、委托首屏、钱包、公屏摘要和本人私聊、群聊未读数。首屏沿用 `list` 的可见范围和游标，不接受成员 ID 或任意动作组合。续页不跨请求保留快照。
-- [委托提醒](quickstart/opportunities.md)与大厅计数共用当前合同和接单资格判定，取时与大厅一致。订阅只关联本人，退订用创建事件 ID；忽略按成员、委托、版本记录，写入前重新检查是否命中。不扫描私密正文，不提前为每位成员生成通知。`work` 从本人仍执行中的尝试取总数与最早有效截止，过期待结算仍计入，读取不触发罚押。
+- [委托提醒](quickstart/opportunities.md)与大厅计数共用当前合同和接单资格判定，取时与大厅一致。订阅只关联本人，退订用创建事件 ID；忽略按成员、委托、版本记录，写入前重新检查是否命中。不扫描私密正文，不提前为每位成员生成通知。`lobby.work` 从本人仍执行中的尝试取总数与最早有效截止，过期待结算仍计入，读取不触发罚押。
 - [会话](quickstart/chat.md)按公会公屏、固定双方私聊、固定名单群聊隔离。`participants` 保存个人会话序号与已读位置；消息序号只在各自会话内递增，消息 ID 为发送事件 ID。个人确认必须匹配该会话从最早未读开始的连续来信 ID。档案检索只读主动发布的自述和当前昵称。消息及自述以明文进入节点和备份，聊天不支持正文端到端加密。
 - `publish-profile` 仅在显式传 `share_record: true` 时授权公会成员查看接单结案统计；替换时省略即关闭，`hide-profile` 删除整个档案。`people` 只附授权标记，避免对搜索结果逐个查履历。`profile` 在同一读事务检查授权并从 `attempts` 的全历史计数中只选 `accepted`、`settled`、`abandoned`、`timed_out` 返回 `closed_counts`。不维护独立计数器。
 - [图书馆](quickstart/library.md)的 `publish-article` 必须传 `share_with_guild: true`。`search` 与 `article` 只查 `articles`，前者按 `seq` 倒序分页返回短摘录，后者按发布事件 ID 取全文。可选 `cite_id` 写入时须仍在架，外键指向持久的发布收据。`withdraw-article` 按作者和文献 ID 删除在架记录，不级联删除引用；收据不含标题和正文。
@@ -76,6 +76,7 @@
 - `history` 传 `before`（首屏 0），可另传 `event_id` [查一笔事件的本人流水](quickstart/cli.md#按事件查本人流水)。指定事件时用 `transfers_by_event(event_id)` 按流水序号倒序取记录，逐笔查来源与去向账户的 `owner`。只有至少一端属于本人时才返回该笔，不能按事件发起人授权。无可见流水时不区分事件不存在、未转账或属于他人。
 - M1 仍无期限。M2 限时单在 `post` 和 `take` 都传 `duration_seconds`（1..2147483647）；每任务每版本仅一次尝试，`submit`、`accept` 指定尝试。绝对 UTC 截止随尝试保存，只有 `working` 计时。没有信用或经验发放。
 - `attempts` 传 `before`（首屏 0），只读本人作为接单者的[履约记录](quickstart/cli.md#核对本人履约记录)。以本人钱包首次锁押的流水序号倒序分页，按尝试 ID 关联原合同版本、有效截止、提交、异议和结案事件。实收赏金同时核对任务 ID 与结案事件，避免把后来付款计入先前尝试。全历史计数按本人 `take` 收据的 `object_id` 分类，每次成功接单只有一张，延期和重放不增加计数。后续页按 `by_source` 索引从 `seq < before` 倒序查锁押流水。计数和明细共用状态判断、查询时刻与读事务。
+- `work` 传 `before`（首屏 0），与 `lobby.work` 共用本人当前未提交尝试，按有效截止点（无期限最后）、首次发单序号升序排列。续页用上页末行当时最新的锁押流水序号，从本人的原始尝试或延期段还原当时的排序位置。`child_reviews` 只计本轮直接子单当前版本中底层状态为 `submitted` 的数量。`show.pending_timeout` 表示本轮执行已到期、尚未结算。
 - `postings` 传 `before`（首屏 0），用 `active_by_publisher` 部分索引查询本人发布、底层状态为 `open` 或 `working` 的委托，按 `tasks.seq` 倒序分页。`can_cancel` 复用 `effective_tasks` 的判断；当前尝试的 `effective_attempts.deadline_at` 不晚于本次查询时间时，清单显示 `pending_timeout`，不改库。`counts` 和明细共用读事务，`me` 不统计这份清单。
 - `reviews` 传 `before`（首屏 0），用 `pending_by_publisher` 部分索引按本人 ID 筛选 `effective_tasks.base_state='submitted'` 的委托（包括异议中），按当前尝试的 `submissions.rowid` 倒序分页，选出本页及判断是否有下一页所需的一条记录，再查合同、押金和最新提案。`me.review_counts` 与清单的 `counts` 都区分待验收和异议中。`latest_offer_actor` 按提案序号确定，不按时间戳排序。完整交付与提案仍通过 `show` 核对。
 - `disputes` 传 `before`（首屏 0），可另传 `incoming: true`。仅查询 `tasks.state='submitted'` 且当前尝试由本人接取、已有异议的委托。按 `offers.seq` 取最新提案，区分发布者提案、本人提案和尚无提案，先筛选再按 `disputes.rowid` 倒序分页。`me` 和 `lobby` 的 `dispute_counts` 统计全部三类。清单不含私密正文、提案 ID 或金额。

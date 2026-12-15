@@ -49,6 +49,29 @@ class Subcontract(ContractCase):
         self.assertEqual([row['task_id'] for row in first['items'] + second['items']], children[::-1])
         self.assertIsNone(second['next_before'])
 
+    def test_work_counts_only_direct_unresolved_deliveries_from_this_round(self):
+        self.start()
+        query = {'before': 0}
+        options = DURATION | {'allow_dispute': True}
+        child = self.call(self.b, 'post', self.child | options)
+        claim = self.call(self.c, 'take', {'task_id': child['task_id'], 'version': 1} | options)
+        ref = {'attempt_id': claim['attempt_id']}
+        self.assertEqual(self.call(self.c, 'work', query)['items'][0]['parent_attempt_id'], self.ref['attempt_id'])
+        self.assertEqual(self.call(self.b, 'work', query)['items'][0]['child_reviews'], 0)
+        self.call(self.c, 'submit', ref | {'body': 'private delivery'})
+        self.call(self.b, 'dispute', ref | {'body': 'private reason'})
+        waiting, = self.call(self.b, 'work', query)['items']
+        self.assertNotIn('private', str(waiting))
+        self.assertEqual(waiting['child_reviews'], 1)
+        self.assertEqual(self.call(self.c, 'work', query)['total'], 0)
+        self.now = at(60)
+        self.call(None, 'scan')
+        again = self.call(self.b, 'take', self.take | {'version': 2}, 'again')
+        current, = self.call(self.b, 'work', query)['items']
+        self.assertEqual((current['attempt_id'], current['child_reviews']), (again['attempt_id'], 0))
+        self.assertEqual(self.call(self.b, 'reviews', query)['total'], 1)
+        self.assert_ledger(3000)
+
     def test_paid_child_survives_parent_timeout_and_retake(self):
         self.start()
         post = self.call(self.b, 'post', self.child)

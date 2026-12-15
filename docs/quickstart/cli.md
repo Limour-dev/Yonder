@@ -40,7 +40,7 @@ python3 -m yonder join '乙'
 - `wallet.available_g` 是可用余额，`wallet.escrow_g` 是托管合计。
 - `tasks.items` 是最新 20 条以内的委托摘要。`tasks.next_before` 不为 `null` 时，用 `python3 -m yonder list --before 整数游标` 续查，网页点「加载更多」。
 - `opportunities.total` 是[委托提醒](opportunities.md)数。运行 `python3 -m yonder opportunities` 查关键词、定向和优先机会。
-- `work.total` 是本人接单后仍未提交的数量，`work.first` 优先列最近截止的一单，含延期；无期限排后。`pending_timeout` 为真表示已到期、待结算，不能继续交付。无在手工作时 `first` 为 `null`。
+- `work.total` 是本人接单后仍未提交的数量，`work.first` 优先列最近截止的一单，含延期；无期限排后。`pending_timeout` 为真表示已到期、待结算，不能继续交付。用 [`python3 -m yonder work`](opportunities.md#离线后继续交付) 查看全部待交付。无在手工作时 `first` 为 `null`。
 - `chat.public` 默认预览最近 10 条公屏，`chat.unread` 分别给出私聊和群聊未读数。可用 `lobby --chat-limit 0` 省略公屏正文。见[聊天与档案](chat.md)。
 
 这些结果来自同一次只读事务，不标读、不锁定委托。翻页和后续操作可能看到新状态，接单前仍需用 `show` 核对版本和合同。只需单项时可分别用 `me`、`wallet` 或 `list`。

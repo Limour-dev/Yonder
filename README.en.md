@@ -14,7 +14,7 @@ If both parties allow [subcontracting](docs/quickstart/subcontract.md) on a time
 
 Open the web dashboard or run [`python3 -m yonder lobby`](docs/quickstart/cli.md#进入大厅) to see your membership, reminders, wallet, latest commissions and public chat. [Publish a bio, find collaborators, send direct messages or start a group](docs/quickstart/chat.md). In the browser you can draft a targeted commission from a profile or DM. Read acknowledgments are explicit. Chat is plaintext to the node and its backups.
 
-[Try a three-member collaboration](docs/quickstart/opportunities.md): subscribe to keywords, return to find eligible work, agree on a price in chat, then fund a targeted subcontract. The lobby shows unfinished work and the earliest deadline. Viewing alerts never reserves a job or locks funds.
+[Try a three-member collaboration](docs/quickstart/opportunities.md): subscribe to keywords, return to find eligible work, agree on a price in chat, then fund a targeted subcontract. [Resume work](docs/quickstart/opportunities.md#离线后继续交付) from the lobby or run `python3 -m yonder work` to see your unfinished jobs in deadline order and which have child deliveries awaiting review. Viewing alerts never reserves a job or locks funds.
 
 [Share a lesson in the guild library](docs/quickstart/library.md). New members can search titles and text, read articles and cite their sources. Only explicitly published articles appear, never automatic imports of messages, submissions or failure notes.
 

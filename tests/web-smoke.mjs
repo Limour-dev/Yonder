@@ -570,17 +570,24 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   const lookup = cli(['take', sub.task_id, '--version', '1', '--key', 'lookup'], '', 'C');
   cli(['submit', lookup.attempt_id, '--key', 'answer'], '协调世界时', 'C');
   assert.equal(cli(['show', sub.task_id]).submission.body, '协调世界时');
-  await click('#children');
+  await click('#board');
+  await click('#workReminder button:last-child');
+  await check(`q('listSummary').textContent.includes('未提交 1 单') && q('items').textContent.includes('${main.deadline_at}')`);
+  await check(`q('items').textContent.includes('查看子单 · 待验收与异议 1') && !q('items').textContent.includes('协调世界时')`);
+  await click('#items button:last-child');
   await check(`q('childJobs').childElementCount === 1 && q('childJobs').textContent.includes('查词')`);
   await click('#childJobs .card');
   await check(`q('body').textContent === '协调世界时' && !q('accept').hidden`);
   await click('#accept');
   assert.ok(!cli(['show', sub.task_id], '', 'A').submission);
+  assert.equal(cli(['work']).items[0].child_reviews, 0);
   await click('#parentJob');
   await check(`!q('submit').hidden && !q('submit').elements.body.value && !q('body').textContent`);
   await evaluate(`q('submit').elements.body.value = 'UTC 即协调世界时'`);
   await click('#submit button');
   await check(`q('subcontract').hidden && q('terms').textContent.includes('执行已停表')`);
+  await click('#work');
+  await check(`q('listSummary').hidden && q('items').textContent.includes('没有待交付')`);
   await click('#create');
   await check(`q('parentContext').hidden && q('budget').hidden && !q('post').elements.target_member_id.value`);
   assert.equal(cli(['lobby']).work.total, 0);
@@ -857,6 +864,9 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('message').textContent.includes('当次累计押金 40 G') && q('message').textContent.includes('${nextSegment.deadline_at}')`);
   await check(`q('amounts').textContent.includes('累计押金 80 G') && q('terms').textContent.includes('${secondSegment.deadline_at}')`);
   assert.equal(balance('B'), initialB - 80);
+  await click('#work');
+  await check(`q('items').textContent.includes('${secondSegment.deadline_at}') && q('items').textContent.includes('累计押金 80 G')`);
+  await click('#items button');
   await click('#withdrawal summary');
   await evaluate(`q('abandon').elements.body.value = '   '`);
   await click('#abandon button');
@@ -925,4 +935,17 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`promptText.includes('退还押金 40 G')`);
   await check(`q('state').innerText === '已结算' && !q('failureNotes').textContent`);
   assert.equal(balance('B'), initialB - penalty + cli(['show', failedId]).reward_g);
+
+  // A stale work list must not drop the same member into a new attempt.
+  const retryable = ['--duration-seconds', '600', '--allow-abandon'];
+  const jobToRetake = cli(['post', '换轮', '--criteria', '检查', '--reward', '10', '--deposit', '5', ...retryable, '--key', 'retake']);
+  const original = cli(['take', jobToRetake.task_id, '--version', '1', ...retryable, '--key', 'old'], '', 'C');
+  await click('#work');
+  cli(['abandon', original.attempt_id, '--key', 'stop-old'], '退出', 'C');
+  const replacement = cli(['take', jobToRetake.task_id, '--version', '2', ...retryable, '--key', 'new'], '', 'C');
+  await click(`[data-work="${jobToRetake.task_id}"] button`);
+  await check(`q('message').textContent.includes('尝试已变化') && q('detail').hidden`);
+  await click('#refresh');
+  await click(`[data-work="${jobToRetake.task_id}"] button`);
+  await check(`q('taskId').textContent.includes('${replacement.attempt_id}') && !q('submit').hidden`);
 });

@@ -8,6 +8,7 @@ MAX_SUBSCRIPTIONS = 16
 FIELDS = {
     'subscribe': {'keyword': 64}, 'unsubscribe': {'subscription_id': 32},
     'opportunities': {'before': int}, 'dismiss': {'task_id': 32, 'version': int},
+    'work': {'before': int},
 }
 
 
@@ -82,17 +83,53 @@ def alerts(db, actor, now, before, limit):
     return {'subscriptions': rules, 'total': total, 'items': items, 'next_before': more}
 
 
-def work(db, actor, now):
-    first = db.execute('''SELECT t.id task_id,a.id attempt_id,a.deadline_at,count(*) OVER () total
-                          FROM tasks t JOIN effective_attempts a ON a.id=t.current_attempt
-                          WHERE t.state='working' AND a.worker=?
-                          ORDER BY a.deadline_at NULLS LAST,t.seq LIMIT 1''', (actor,)).fetchone()
+# Same order for the lobby shortcut and the full list. The sentinel sorts after
+# all UTC timestamps and keeps untimed jobs comparable across page boundaries.
+WORK = '''WITH work AS (
+    SELECT t.seq posted,t.id task_id,t.version,t.publisher,a.id attempt_id,a.deadline_at,
+           coalesce(a.deadline_at,'never') due,
+           CASE WHEN a.deadline_at<=? THEN 'pending_timeout' ELSE 'working' END state
+    FROM tasks t JOIN effective_attempts a ON a.id=t.current_attempt
+    WHERE t.state='working' AND a.worker=?
+) '''
+
+
+def work_summary(db, actor, now):
+    first = db.execute(WORK + '''SELECT task_id,attempt_id,deadline_at,state,count(*) OVER () total
+                                 FROM work ORDER BY due,posted LIMIT 1''', (now, actor)).fetchone()
     if not first:
         return {'total': 0, 'first': None}
-    overdue = bool(first['deadline_at'] and first['deadline_at'] <= now)
     item = dict(first)
     total = item.pop('total')
-    return {'total': total, 'first': item | {'pending_timeout': overdue}}
+    item['pending_timeout'] = item.pop('state') == 'pending_timeout'
+    return {'total': total, 'first': item}
+
+
+def work(db, actor, before, now, page):
+    counts = {'working': 0, 'pending_timeout': 0}
+    counts.update(db.execute(WORK + 'SELECT state,count(*) FROM work GROUP BY state', (now, actor)))
+    # The last lock identifies the exact deadline seen on the previous page,
+    # even if that attempt was since extended, submitted or replaced.
+    sql = ''', cursor AS (
+                 SELECT coalesce(x.deadline_at,a.deadline_at,'never'),t.seq
+                 FROM transfers l LEFT JOIN extensions x ON x.lock_seq=l.seq
+                 JOIN attempts a ON a.id=coalesce(x.attempt_id,l.reference)
+                 JOIN tasks t ON t.id=a.task_id
+                 WHERE l.seq=? AND l.kind='lock' AND a.worker=?
+             ), batch AS (
+                 SELECT * FROM work WHERE ?=0 OR (due,posted)>(SELECT * FROM cursor)
+                 ORDER BY due,posted LIMIT ?
+             )
+             SELECT b.task_id,b.attempt_id,b.version,b.publisher,b.state,b.deadline_at,
+                    c.title,c.reward_g,c.parent_attempt_id,
+                    (SELECT max(seq) FROM transfers WHERE destination='deposit:' || b.attempt_id) seq,
+                    (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || b.attempt_id) total_deposit_g,
+                    (SELECT count(*) FROM contracts child JOIN tasks t ON t.id=child.task_id AND t.version=child.version
+                     WHERE child.parent_attempt_id=b.attempt_id AND t.state='submitted') child_reviews
+             FROM batch b JOIN contracts c ON c.task_id=b.task_id AND c.version=b.version
+             ORDER BY b.due,b.posted'''
+    result = page(db, WORK + sql, (now, actor, before, actor, before))
+    return result | {'total': sum(counts.values()), 'counts': counts}
 
 
 def mutate(db, actor, action, data, event, now):

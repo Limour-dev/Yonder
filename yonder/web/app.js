@@ -238,6 +238,7 @@ function view(id) {
   $('postings').classList.toggle('active', id === 'listing' && listing === 'postings');
   $('reviews').classList.toggle('active', id === 'listing' && listing === 'reviews');
   $('outcomes').classList.toggle('active', id === 'listing' && listing === 'outcomes');
+  $('work').classList.toggle('active', id === 'listing' && listing === 'work');
   $('disputes').classList.toggle('active', id === 'listing' && listing === 'disputes');
   $('offerFilter').hidden = id !== 'listing' || listing !== 'disputes';
   $('attempts').classList.toggle('active', id === 'listing' && listing === 'attempts');
@@ -340,6 +341,30 @@ function review(row) {
   const open = text('button', '核对委托与交付', 'quiet');
   open.onclick = () => run(() => show(row.task_id, row.attempt_id));
   node.append(open);
+  return node;
+}
+
+function unfinished(row) {
+  const node = workEntry(row);
+  node.dataset.work = row.task_id;
+  const limit = row.deadline_at ? `执行截止 ${row.deadline_at}` : '无期限';
+  const open = text('button', '核对当前工作', 'quiet');
+  open.onclick = () => run(() => show(row.task_id, row.attempt_id));
+  node.append(text('span', `${workStates[row.state]} · ${limit}`),
+    text('small', `赏金 ${money(row.reward_g)} · 累计押金 ${money(row.total_deposit_g)} · 发布者 ${row.publisher}`),
+    text('small', `委托 ${row.task_id} · v${row.version} · 尝试 ${row.attempt_id}`));
+  if (row.parent_attempt_id) node.append(text('small', `子单 · 父尝试 ${row.parent_attempt_id}（独立结算）`));
+  const actions = text('div', '', 'row');
+  actions.append(open);
+  if (row.child_reviews) {
+    const children = text('button', `查看子单 · 待验收与异议 ${row.child_reviews}`, 'quiet');
+    children.onclick = () => run(async () => {
+      await show(row.task_id, row.attempt_id);
+      await childJobs(row.attempt_id);
+    });
+    actions.append(children);
+  }
+  node.append(actions);
   return node;
 }
 
@@ -546,6 +571,7 @@ const listings = {
   postings: ['我发布的委托 · 待接与执行中', posting, '暂无待接或执行中的委托。已提交的委托请看「待验收与异议」。'],
   reviews: ['我发布的委托 · 待验收与异议', review, '暂无待验收或有异议的交付。'],
   outcomes: ['我发布的委托 · 结案记录', outcome, '暂无已验收、和解或撤单的委托。'],
+  work: ['我的待交付 · 按截止时间排列', unfinished, '没有待交付的委托。已提交的工作可在「履约记录」中查看。'],
   disputes: ['我接的委托 · 未解决的异议', workerDispute, '暂无未解决的接单异议。'],
   attempts: ['我的履约记录', attempt, '还没有接过委托。'],
   invites: ['邀请记录', invitation, '暂无邀请。点击「生成邀请码」发出第一份邀请。'],
@@ -859,6 +885,9 @@ function renderLobby(snapshot) {
     const open = text('button', '核对当前工作', 'quiet');
     open.onclick = () => run(() => show(first.task_id, first.attempt_id));
     reminder.replaceChildren(text('strong', `我有 ${total} 单未提交 · ${deadline}`), open);
+    const all = text('button', '查看全部待交付', 'quiet');
+    all.onclick = () => run(() => list('work'));
+    reminder.append(all);
   }
   const {public: lines, unread} = snapshot.chat;
   showUnread(unread.dm + unread.group);
@@ -893,12 +922,20 @@ function renderList(action, before, page) {
     const counts = Object.keys(labels).filter(key => page.counts[key])
       .map(key => `${labels[key]} ${page.counts[key]}`);
     const totals = {attempts: `接单共 ${page.total} 次`, postings: `未交付 ${page.total} 单`,
+      work: `未提交 ${page.total} 单`,
       disputes: `${incomingOnly ? '筛选结果' : '未解决'} ${page.total} 单`,
       reviews: `未结案 ${page.total} 单`, outcomes: `已结案 ${page.total} 单`};
     const total = totals[action];
     summary.textContent = `${total} · ${counts.join(' · ')}`;
   }
   if (!before) $('items').replaceChildren();
+  // Extension or retake on another device can move a job past our cursor.
+  if (action === 'work' && before) {
+    const moved = new Set(page.items.map(row => row.task_id));
+    for (const node of $('items').querySelectorAll('[data-work]')) {
+      if (moved.has(node.dataset.work)) node.remove();
+    }
+  }
   $('items').append(...page.items.map(render));
   if (!$('items').childElementCount) {
     $('items').append(text('p', action === 'disputes' && incomingOnly ? '暂无待回应的和解方案。' : empty));
@@ -912,6 +949,7 @@ $('ledger').onclick = () => run(() => list('history'));
 $('postings').onclick = () => run(() => list('postings'));
 $('reviews').onclick = () => run(() => list('reviews'));
 $('outcomes').onclick = () => run(() => list('outcomes'));
+$('work').onclick = () => run(() => list('work'));
 $('disputes').onclick = () => run(() => list('disputes', 0, false));
 $('offerFilter').onclick = () => run(() => list('disputes', 0, !incomingOnly));
 $('attempts').onclick = () => run(() => list('attempts'));
@@ -1113,7 +1151,7 @@ async function show(task_id, expectedAttempt) {
   }
   task = row;
   view('detail');
-  $('state').textContent = states[row.state];
+  $('state').textContent = row.pending_timeout ? workStates.pending_timeout : states[row.state];
   $('title').textContent = row.title;
   const party = (id, name) => id === name ? id : `${id}（当前昵称：\u2068${name}\u2069）`;
   $('taskId').textContent = `委托 ${task_id} · v${row.version} / 发布者 ${party(row.publisher, row.publisher_name)}` +
@@ -1162,7 +1200,7 @@ async function show(task_id, expectedAttempt) {
   $('agreeTerms').required = timed;
   $('decline').hidden = !(supported && row.can_decline_priority);
   $('cancel').hidden = !(supported && row.can_cancel);
-  $('submit').hidden = !(supported && row.state === 'working' && member === row.worker);
+  $('submit').hidden = !(supported && row.state === 'working' && member === row.worker && !row.pending_timeout);
   $('withdrawal').hidden = !(timed && row.can_abandon);
   $('failureHistory').hidden = !row.terms.abandon;
   $('failures').onclick = () => run(() => failureNotes(task_id));

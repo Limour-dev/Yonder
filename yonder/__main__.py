@@ -104,6 +104,7 @@ def arguments():
                               ('people', 'published profiles, optionally filter nickname or bio'),
                               ('search', 'search published article titles and bodies by literal substring'),
                               ('opportunities', 'my keywords and eligible, undismissed matches or targeted jobs'),
+                              ('work', 'my unsubmitted jobs by effective deadline, untimed last'),
                               ('attempts', 'my work attempts, outcomes and payments'),
                               ('disputes', 'unresolved disputes on jobs I took'),
                               ('postings', 'open and in-progress jobs I published'),
