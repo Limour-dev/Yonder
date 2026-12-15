@@ -452,6 +452,23 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('A', 'profile', ids['C'])['closed_counts'],
                          dict(accepted=1, settled=0, abandoned=0, timed_out=0))
 
+    def test_fallback_cli_opt_in_and_restart_guard_without_panel(self):
+        self.join_members('B')
+        options = ['--duration-seconds', '600', '--allow-dispute', '--fallback-seconds', '300', '--fallback-refund', '0']
+        task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
+                        '--deposit', '100', *options, '--key', 'post')['task_id']
+        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
+        self.cli('B', 'submit', attempt, '--key', 'submit', body=b'done')
+        args = ['dispute', attempt, '--key', 'object']
+        receipt = self.cli('B', *args, body=b'no reply')
+        self.stop()
+        self.assert_resume_required(self.guild)
+        self.assertEqual(self.inspect(self.guild)['arbitration_timers']['earliest_deadline_at'], receipt['release_at'])
+        self.restore_snapshot('waiting', '--resume-timers')
+        self.assertEqual(self.cli('B', *args, body=b'no reply'), receipt)
+        timer = self.cli('A', 'show', task)['auto_release']
+        self.assertEqual((timer['release_at'], timer['publisher_refund_g']), (receipt['release_at'], 0))
+
     def test_arbitration_replacement_and_appeal_restore(self):
         ids = self.join_members('B', 'C', 'D', 'E', 'F', 'G', 'H', 'I')
         options = ['--duration-seconds', '600', '--allow-dispute', '--jurors', ids['C'], ids['D'], ids['E'],

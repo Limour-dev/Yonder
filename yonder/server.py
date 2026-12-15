@@ -258,7 +258,8 @@ ARBITRATION_TIMERS = '''SELECT replaceable_at AS deadline FROM pending_seats WHE
                         UNION ALL
                         SELECT i.appeal_until FROM initial_decisions i JOIN tasks t ON t.current_attempt=i.attempt_id
                         WHERE t.state='submitted' AND NOT EXISTS (
-                            SELECT 1 FROM appeals a WHERE a.attempt_id=i.attempt_id)'''
+                            SELECT 1 FROM appeals a WHERE a.attempt_id=i.attempt_id)
+                        UNION ALL SELECT release_at FROM pending_releases'''
 
 
 def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(), event_ids=(), bid_ids=(),

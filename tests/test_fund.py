@@ -103,6 +103,26 @@ class Fund(GuildTest):
             self.assertEqual(self.call(actor, 'wallet')['available_g'], 1000)
         self.check_fund(900, 0, 0, 0)
 
+    def test_dispute_fallback_after_budget_closed_preserves_sponsorship(self):
+        self.allocate()
+        terms = dict(allow_dispute=True, fallback_seconds=10, fallback_refund_g=500)
+        task = dict(task_id=self.call(self.b, 'post', self.post | terms)['task_id'])
+        self.call(self.a, 'sponsor', task | dict(version=1, amount_g=50))
+        take = task | DURATION | terms | dict(version=2)
+        ref = dict(attempt_id=self.call(self.c, 'take', take)['attempt_id'])
+        self.call(self.c, 'submit', ref | dict(body='private'))
+        self.now = at(100)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.call(self.c, 'dispute', ref | dict(body='private'))
+        self.call(self.a, 'close-budget', self.project)
+        self.now = at(110)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.report()['items'][0]['refund_to'], 'public_fund')
+        self.assertNotIn('private', str(self.report()))
+        self.assertEqual(self.call(self.c, 'wallet')['available_g'], 1050)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
+        self.check_fund(900, 0, 0, 0)
+
     def test_reopen_and_settlement_separate_penalty_and_sponsorship(self):
         self.allocate()
         task = dict(task_id=self.call(self.b, 'post', self.post | dict(allow_dispute=True))['task_id'])

@@ -3,7 +3,7 @@
 import json
 
 PROFILE_STATES = ('accepted', 'settled', 'abandoned', 'timed_out')
-CLOSED_STATES = PROFILE_STATES + ('claimed', 'arbitrated')
+CLOSED_STATES = PROFILE_STATES + ('claimed', 'arbitrated', 'fallback')
 STATES = ('working', 'pending_timeout', 'submitted', 'disputed') + CLOSED_STATES
 
 # Each successful take writes one immutable receipt. Count those instead of
@@ -42,13 +42,14 @@ CLASSIFIED = ''', mine AS (
                 WHEN r.action='settle' THEN 'settled'
                 WHEN r.action='claim-payment' THEN 'claimed'
                 WHEN r.action='award-dispute' THEN 'arbitrated'
+                WHEN r.action='fallback-dispute' THEN 'fallback'
                 WHEN d.attempt_id IS NOT NULL THEN 'disputed'
                 WHEN s.attempt_id IS NOT NULL THEN 'submitted'
                 WHEN a.deadline_at<=? THEN 'pending_timeout'
                 ELSE 'working' END state
     FROM taken a
     LEFT JOIN events f ON f.object_id=a.attempt_id AND f.action IN ('timeout','abandon')
-    LEFT JOIN events r ON r.object_id=a.attempt_id AND r.action IN ('accept','settle','claim-payment','award-dispute')
+    LEFT JOIN events r ON r.object_id=a.attempt_id AND r.action IN ('accept','settle','claim-payment','award-dispute','fallback-dispute')
     LEFT JOIN submissions s ON s.attempt_id=a.attempt_id
     LEFT JOIN disputes d ON d.attempt_id=a.attempt_id
 ) '''
@@ -89,7 +90,7 @@ def has_accepted_task(db, actor):
     row = db.execute('''SELECT EXISTS(SELECT 1 FROM events WHERE actor=?1 AND action='accept')
         OR EXISTS(SELECT 1 FROM events t WHERE t.actor=?1 AND t.action='take'
                   AND (SELECT action FROM events WHERE object_id=t.object_id
-                       AND action IN ('accept','settle','claim-payment','award-dispute'))='accept')''', (actor,)).fetchone()
+                       AND action IN ('accept','settle','claim-payment','award-dispute','fallback-dispute'))='accept')''', (actor,)).fetchone()
     return bool(row[0])
 
 
@@ -321,14 +322,15 @@ CHILD_OUTCOMES = f'WITH closed AS ({CLOSED_BY_PUBLISHER}{DIRECT_CHILDREN}) '
 
 
 def outcome_counts(db, actor, scope=CLOSED, filters=()):
-    counts = {'accepted': 0, 'claimed': 0, 'settled': 0, 'arbitrated': 0, 'cancelled': 0}
+    counts = {'accepted': 0, 'claimed': 0, 'settled': 0, 'arbitrated': 0, 'fallback': 0, 'cancelled': 0}
     # release_once identifies the closing action even when the worker confirmed a settlement.
     sql = '''SELECT CASE WHEN o.state='cancelled' THEN 'cancelled'
                          WHEN e.action='accept' THEN 'accepted' WHEN e.action='settle' THEN 'settled'
                          WHEN e.action='award-dispute' THEN 'arbitrated'
+                         WHEN e.action='fallback-dispute' THEN 'fallback'
                          WHEN e.action='claim-payment' THEN 'claimed' END,
                     count(*)
-             FROM closed o LEFT JOIN events e ON e.object_id=o.attempt_id AND e.action IN ('accept','settle','claim-payment','award-dispute')
+             FROM closed o LEFT JOIN events e ON e.object_id=o.attempt_id AND e.action IN ('accept','settle','claim-payment','award-dispute','fallback-dispute')
              GROUP BY 1'''
     counts.update(db.execute(scope + sql, (actor, *filters)))
     return counts
@@ -364,6 +366,7 @@ OUTCOME_ROWS = ''', batch AS (
                     CASE e.action WHEN 'accept' THEN 'accepted' WHEN 'settle' THEN 'settled'
                                   WHEN 'claim-payment' THEN 'claimed'
                                   WHEN 'award-dispute' THEN 'arbitrated'
+                                  WHEN 'fallback-dispute' THEN 'fallback'
                                   WHEN 'cancel' THEN 'cancelled' END state,
                     c.title,c.reward_g,c.parent_attempt_id,a.worker,
                     f.amount_g-coalesce(r.amount_g,0) publisher_spent_g,

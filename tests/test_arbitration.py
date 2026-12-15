@@ -2,6 +2,7 @@ import sqlite3
 
 from tests.contracts import ContractCase, DURATION, OPTIONS, at
 from tests.guild import POST, key_hash
+from yonder.server import inspect_guild
 from yonder.store import backup, connect
 
 
@@ -27,6 +28,145 @@ class Arbitration(ContractCase):
     def propose(self):
         offer = self.call(self.a, 'propose', self.proposal)
         return self.ref | dict(offer_id=offer['event_id'], publisher_refund_g=100)
+
+    def test_fallback_requires_bilateral_exact_consent_and_initial_funding_cap(self):
+        option = dict(fallback_seconds=30, fallback_refund_g=0)
+        for bad in (option | DURATION, self.options | dict(fallback_seconds=30),
+                    self.options | dict(fallback_refund_g=0)):
+            self.reject('invalid_fields', self.a, 'post', POST | bad)
+        for bad in (dict(fallback_seconds=0), dict(fallback_seconds=True), dict(fallback_refund_g=-1)):
+            self.reject('invalid_integer', self.a, 'post', POST | self.options | option | bad)
+        self.reject('invalid_amount', self.a, 'post', POST | self.options | option | dict(fallback_refund_g=501))
+        self.assert_funded_posts()
+        post = self.call(self.a, 'post', POST | self.options | option)
+        take = dict(task_id=post['task_id'], version=1) | self.options
+        for extra in ({}, option | dict(fallback_seconds=29), option | dict(fallback_refund_g=1)):
+            self.reject('state_changed', self.b, 'take', take | extra)
+        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
+        self.call(self.b, 'take', take | option)
+
+    def test_fallback_exclusive_cutoff_before_scan_no_late_vote_or_disclosure(self):
+        self.start_contract(self.options | dict(fallback_seconds=30, fallback_refund_g=175))
+        self.dispute()
+        self.now = at(25)
+        self.escalate()
+        j, k, last = self.jurors
+        receipt = self.call(j, 'vote', self.vote)
+        settle = self.propose()
+        self.now = at(29, 999999)
+        self.assertEqual(self.call(k, 'jury', dict(before=0))['items'][0]['release_at'], at(30))
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.now = at(30)
+        self.assertEqual(self.call(k, 'me')['jury_count'], 0)
+        self.assertFalse(self.call(k, 'jury', dict(before=0))['items'])
+        self.assertNotIn('private', str(self.call(k, 'show', self.task)))
+        self.assertNotIn('auto_release', self.call(self.c, 'show', self.task))
+        self.assertTrue(self.show()['auto_release']['due'])
+        self.assertEqual(self.show()['arbitration']['status'], 'pending_release')
+        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
+        self.assertEqual(self.call(j, 'vote', self.vote), receipt)
+        self.reject('forbidden', self.c, 'settle', settle)
+        results = self.race((k, 'vote', self.vote), (self.b, 'settle', settle), (None, 'scan'))
+        self.assertEqual(results[:2], ['state_changed', 'state_changed'])
+        self.assertEqual(self.call(None, 'scan'), 0)
+        info = self.show()['arbitration']
+        self.assertEqual((info['status'], info['vote_count']), ('fallback', 1))
+        self.assertNotIn('ballots', info)
+        closing = self.show()['closing']
+        self.assertEqual((closing['state'], closing['publisher_refund_g']), ('fallback', 175))
+        for actor, action, balance in ((self.a, 'outcomes', 675), (self.b, 'attempts', 1325)):
+            wallet = self.call(actor, 'wallet')
+            self.assertEqual((wallet['escrow_g'], wallet['available_g']), (0, balance))
+            page = self.call(actor, action, dict(before=0))
+            self.assertEqual(page['counts']['fallback'], 1)
+            event = page['items'][0]['closing_event_id']
+            self.assertEqual(event, closing['closing_event_id'])
+            history = self.call(actor, 'history', dict(before=0, event_id=event))
+            self.assertEqual(history['event_task']['action'], 'fallback-dispute')
+        self.assertEqual(self.call(self.b, 'credit')['credit']['samples'], 0)
+        self.assert_ledger(6000)
+
+    def test_unreferred_expiry_restore_atomic_rollback_and_reopened_deposits(self):
+        self.start_contract(self.options | OPTIONS | dict(fallback_seconds=30, fallback_refund_g=500))
+        self.now = at(60)
+        self.call(None, 'scan')
+        self.ref = dict(attempt_id=self.call(self.b, 'take', self.take | dict(version=2), 'again')['attempt_id'])
+        self.call(self.b, 'extend', self.ref | dict(add_deposit_g=100))
+        self.dispute()
+        snapshot = self.path.parent / 'copy'
+        backup(self.path, snapshot)
+        self.path = snapshot
+        self.now = at(90)
+        timers = inspect_guild(snapshot, clock=lambda: self.now)['arbitration_timers']
+        self.assertEqual(timers, dict(active_count=1, due_count=1, earliest_deadline_at=at(90)))
+        with connect(self.path) as db:
+            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='fallback-dispute'
+                          BEGIN SELECT RAISE(ABORT, 'interrupted'); END''')
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.call(None, 'scan')
+            db.execute('DROP TRIGGER interrupt')
+        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 600)
+        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 200)
+        self.reject('state_changed', self.a, 'arbitrate', self.request)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertEqual(self.show()['closing']['worker_reward_g'], 100)
+        self.assertEqual(self.call(self.b, 'show', self.task)['closing']['deposit_returned_g'], 200)
+        self.assertEqual(inspect_guild(snapshot)['arbitration_timers']['active_count'], 0)
+        self.assert_ledger(6000)
+
+    def test_fallback_waits_for_full_appeal_window_after_split(self):
+        self.options.update(fallback_seconds=10, fallback_refund_g=250)
+        self.initial_decision((0, 1, 2))
+        self.now = at(10)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertEqual(self.show()['auto_release']['release_at'], at(20))
+        self.now = at(20)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.show()['closing']['publisher_refund_g'], 250)
+        self.assertEqual(len(self.show()['arbitration']['ballots']), 3)
+        self.assert_ledger(11000)
+
+    def test_fallback_automatically_honors_unappealed_majority_even_zero(self):
+        self.options.update(fallback_seconds=300, fallback_refund_g=250)
+        self.initial_decision((0, 0))
+        self.assertEqual(self.show()['auto_release']['basis'], 'arbitrated')
+        self.now = at(20)
+        self.reject('state_changed', self.a, 'appeal', self.appeal)
+        self.assertEqual(self.show()['closing']['worker_reward_g'], 500)
+        self.assertEqual(self.show()['arbitration']['status'], 'awarded')
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assert_ledger(11000)
+
+    def test_appeal_restarts_once_and_split_does_not_reinstate_majority(self):
+        self.options.update(fallback_seconds=10, fallback_refund_g=250)
+        self.initial_decision()
+        self.now = at(19)
+        receipt = self.call(self.b, 'appeal', self.appeal)
+        self.assertEqual(receipt['release_at'], at(29))
+        self.now = at(20)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        for member, amount in zip(self.reviewers, (0, 1, 2)):
+            self.call(member, 'vote', self.vote | dict(case_id=receipt['case_id'], publisher_refund_g=amount))
+        self.assertEqual(self.show()['auto_release']['basis'], 'fallback')
+        self.now = at(29)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.show()['closing']['publisher_refund_g'], 250)
+        self.assertEqual(self.show()['arbitration']['status'], 'fallback')
+        self.assert_ledger(11000)
+
+    def test_exhausted_reserves_do_not_extend_deadline_and_early_settlement_wins(self):
+        self.options.update(fallback_seconds=30, fallback_refund_g=250)
+        self.open_extended()
+        self.now = at(29)
+        for juror in self.jurors:
+            self.call(juror, 'recuse', self.case)
+        self.assertIsNone(self.show()['arbitration']['next_reserve_id'])
+        self.assertEqual(self.show()['auto_release']['release_at'], at(30))
+        self.call(self.b, 'settle', self.propose())
+        self.now = at(100)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertEqual(self.show()['closing']['state'], 'settled')
+        self.assert_ledger(11000)
 
     def test_joint_opt_in_roles_and_plaintext_only(self):
         publisher = self.call(self.a, 'me')['member_id']

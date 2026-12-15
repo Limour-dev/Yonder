@@ -260,7 +260,12 @@ def arguments():
         command.add_argument('--appeal-jurors', nargs=3, dest='appeal_juror_ids', default=argparse.SUPPRESS, metavar='ID',
                              help='three independent reviewers for one new vote; requires --appeal-seconds')
         command.add_argument('--appeal-seconds', type=int, default=argparse.SUPPRESS,
-                             help='hold after first majority or split; downtime counts, no automatic payout')
+                             help='hold after first majority or split; downtime counts')
+        command.add_argument('--fallback-seconds', type=int, default=argparse.SUPPRESS,
+                             help='with --allow-dispute and --fallback-refund: auto-release after dispute, '
+                                  'preserve appeal window, pay unappealed majority at expiry or restart on appeal')
+        command.add_argument('--fallback-refund', dest='fallback_refund_g', type=int, default=argparse.SUPPRESS,
+                             help='agreed refund in G if unresolved, 0 to original funding; worker gets rest and deposit')
         command.add_argument('--review-seconds', type=int, default=argparse.SUPPRESS,
                              help='with --allow-dispute: worker may claim full payment this long after '
                                   'submission unless disputed; downtime counts')

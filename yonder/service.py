@@ -162,6 +162,8 @@ def validate(action, data, key):
             fields['extension_seconds'] = int
         if 'allow_dispute' in data and 'review_seconds' in data:
             fields['review_seconds'] = int
+        if 'allow_dispute' in data and 'fallback_seconds' in data:
+            fields.update(fallback_seconds=int, fallback_refund_g=int)
         if ('allow_dispute' in data and 'juror_ids' in data and 'allow_subcontract' not in data
                 and 'parent_attempt_id' not in data):
             fields['juror_ids'] = list
@@ -179,7 +181,7 @@ def validate(action, data, key):
             if value is not True:
                 raise Problem('invalid_fields', f'set {field} to true or omit it')
         elif limit is int:
-            lower = 0 if field in ('before', 'publisher_refund_g', 'price_g') else 1
+            lower = 0 if field in ('before', 'publisher_refund_g', 'fallback_refund_g', 'price_g') else 1
             upper = MAX_DURATION if field.endswith('_seconds') else MAX_G
             if field == 'chat_limit':
                 lower, upper = 0, PAGE_SIZE
@@ -365,8 +367,12 @@ def expire_due(directory, *, clock=utc_now, connection=None):
         for row in rows:
             timeout(db, row, now)
         awards = names.sweep(db, now, PAGE_SIZE)
+        releases = db.execute('''SELECT * FROM pending_releases WHERE release_at<=?
+                                 ORDER BY release_at,attempt_id LIMIT ?''', (now, PAGE_SIZE)).fetchall()
+        for timer in releases:
+            release_due(db, task_by_id(db, timer['task_id']), timer, now)
         db.commit()
-        return len(rows) + awards
+        return len(rows) + awards + len(releases)
 
 
 def checked_task(db, actor, action, data, now):
@@ -376,6 +382,13 @@ def checked_task(db, actor, action, data, now):
         timeout(db, row, now)
         db.commit()
         raise Problem(*EXPIRED)
+    if row['state'] == 'disputed':
+        timer = db.execute('SELECT * FROM dispute_deadlines WHERE attempt_id=? AND release_at<=?',
+                           (row['attempt_id'], now)).fetchone()
+        if timer:
+            release_due(db, row, timer, now)
+            db.commit()
+            raise Problem(*CONFLICT)
     return row
 
 
@@ -513,7 +526,7 @@ def transfer_contexts(db, event_ids):
                      a.id attempt_id,t.version current_version
               FROM events e
               LEFT JOIN attempts a ON a.id=e.object_id AND e.action IN
-                  ('take','extend','accept','claim-payment','settle','award-dispute','abandon','timeout')
+                  ('take','extend','accept','claim-payment','settle','award-dispute','fallback-dispute','abandon','timeout')
               LEFT JOIN sponsorships s ON s.event_id=e.id
               JOIN tasks t ON t.id=CASE WHEN e.action IN ('post','cancel','sponsor') THEN e.object_id
                                        ELSE a.task_id END
@@ -593,7 +606,7 @@ def query(db, actor, action, data, now):
                          (actor,)).fetchone()
         return dict(row) | names.identity(db, actor, now) | {
             'has_accepted_task': attempts.has_accepted_task(db, actor),
-            'jury_count': arbitration.pending_count(db, actor),
+            'jury_count': arbitration.pending_count(db, actor, now),
             'review_counts': attempts.review_counts(db, actor),
             **attempts.worker_counts(db, actor),
         }
@@ -625,7 +638,7 @@ def query(db, actor, action, data, now):
         return attempts.reviews(db, actor, data['before'], now, page, as_worker=action == 'deliveries',
                                 parent_attempt_id=data.get('parent_attempt_id'))
     if action == 'jury':
-        return arbitration.jury(db, actor, data['before'], page)
+        return arbitration.jury(db, actor, now, data['before'], page)
     if action == 'disputes':
         return attempts.disputes(db, actor, data['before'], data.get('incoming', False), page)
     if action == 'outcomes':
@@ -699,7 +712,7 @@ def query(db, actor, action, data, now):
                 if submission['claimable_at'] and row['state'] == 'submitted':
                     result.update(attempts.claim_status(submission['claimable_at'], now, actor == row['worker']))
                 if result['terms']['dispute']:
-                    result.update(dispute_details(db, row))
+                    result.update(dispute_details(db, row, result['terms']['dispute'], now))
         if 'arbitration' in result['terms'] and row['state'] in ('disputed', 'completed'):
             result.update(arbitration.details(db, result, actor, now))
         return result
@@ -811,6 +824,18 @@ def mutate(db, actor, action, data, guild, event, now):
             terms['official'] = fund.authorize(db, actor, data)
         if 'juror_ids' in data:
             arbitration.configure(db, actor, data, terms)
+        if 'fallback_seconds' in data:
+            if data['fallback_refund_g'] > data['reward_g']:
+                raise Problem('invalid_amount', 'fallback refund cannot exceed the original funding')
+            terms['dispute'].update(fallback_seconds=data['fallback_seconds'],
+                                    fallback_refund_g=data['fallback_refund_g'],
+                                    no_agreement='auto_release_from_dispute_unless_settled_or_awarded')
+            if 'arbitration' in terms:
+                rules = terms['arbitration']
+                rules['no_majority'] = 'fallback_at_deadline_not_before_appeal_until'
+                if 'appeal_seconds' in rules:
+                    rules.update(release='auto_unappealed_majority_at_appeal_until_or_immediate_new_panel_majority',
+                                 on_appeal='restart_fallback_seconds')
         db.execute('''INSERT INTO tasks(id,guild_id,publisher,version,state,created_at)
                       VALUES (?,?,?,1,'open',?)''', (task, guild['guild_id'], actor, now))
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',
@@ -864,7 +889,7 @@ def abandonment_refund(db, row, now):
     return refund
 
 
-def dispute_details(db, row):
+def dispute_details(db, row, dispute, now):
     """Only for the publisher and this attempt's worker, including after settlement."""
     case = db.execute('''SELECT d.event_id,d.body,e.actor,e.created_at FROM disputes d
                          JOIN events e ON e.id=d.event_id WHERE d.attempt_id=?''',
@@ -872,6 +897,14 @@ def dispute_details(db, row):
     if not case:
         return {}
     result = {'dispute': dict(case)}
+    if row['state'] == 'disputed' and 'fallback_seconds' in dispute:
+        timer = db.execute('SELECT release_at,award_g FROM dispute_deadlines WHERE attempt_id=?',
+                           (row['attempt_id'],)).fetchone()
+        fallback = timer['award_g'] is None
+        refund = dispute['fallback_refund_g'] if fallback else timer['award_g']
+        result['auto_release'] = allocation(row, refund) | {
+            'release_at': timer['release_at'], 'basis': 'fallback' if fallback else 'arbitrated',
+            'due': now >= timer['release_at']}
     offer = latest_offer(db, row['attempt_id'])
     if offer:
         result['offer'] = dict(offer) | allocation(row, offer['publisher_refund_g'])
@@ -907,6 +940,28 @@ def complete(db, row, event, now, refund=0):
     db.execute("UPDATE tasks SET state='completed',completed_at=? WHERE id=?", (now, task))
 
 
+def release_dispute(db, row, result, now, refund, action):
+    # The system event, never an individual vote, owns the unique escrow release.
+    event = uid()
+    complete(db, row, event, now, refund)
+    result.update(allocation(row, refund), state='completed', closing_event_id=event)
+    db.execute('''INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,?)''',
+               (event, action, row['attempt_id'], now, encode(result).decode()))
+    return result
+
+
+def release_due(db, row, timer, now):
+    result = dict(task_id=row['task_id'], attempt_id=row['attempt_id'], version=row['version'],
+                  dispute_id=timer['dispute_id'], release_at=timer['release_at'])
+    if timer['award_g'] is not None:
+        result.update(db.execute('SELECT case_id,decision_id FROM initial_decisions WHERE attempt_id=?',
+                                 (row['attempt_id'],)).fetchone())
+        release_dispute(db, row, result, now, timer['award_g'], 'award-dispute')
+    else:
+        refund = json.loads(row['terms'])['dispute']['fallback_refund_g']
+        release_dispute(db, row, result, now, refund, 'fallback-dispute')
+
+
 def negotiate(db, row, actor, action, data, event, now, terms):
     attempt = row['attempt_id']
     result = {'task_id': row['task_id'], 'attempt_id': attempt, 'version': row['version'],
@@ -916,7 +971,10 @@ def negotiate(db, row, actor, action, data, event, now, terms):
     if action == 'dispute':
         if row['state'] != 'submitted':
             raise Problem(*CONFLICT)
-        db.execute('INSERT INTO disputes VALUES (?,?,?)', (attempt, event, data['body']))
+        deadline = arbitration.fallback_at(terms['dispute'], now)
+        db.execute('INSERT INTO disputes VALUES (?,?,?,?)', (attempt, event, deadline, data['body']))
+        if deadline:
+            result['release_at'] = deadline
         return result
     if row['state'] != 'disputed':
         raise Problem(*CONFLICT)
@@ -927,7 +985,10 @@ def negotiate(db, row, actor, action, data, event, now, terms):
     if action in ('recuse', 'replace-juror'):
         return result | arbitration.replace(db, actor, data, event, rules, now)
     if action == 'appeal':
-        arbitration.appeal(db, data, event, rules, now)
+        deadline = arbitration.fallback_at(terms['dispute'], now)
+        arbitration.appeal(db, data, event, rules, now, deadline)
+        if deadline:
+            result['release_at'] = deadline
         return result | {'case_id': event, 'decision_id': data['decision_id']}
     refund = data['publisher_refund_g']
     if refund > terms['dispute']['max_publisher_refund_g']:
@@ -939,13 +1000,7 @@ def negotiate(db, row, actor, action, data, event, now, terms):
                 return result
         else:
             result.update(case_id=arbitration.final_case(db, data, now), decision_id=data['decision_id'])
-        # The award, not any individual ballot, is the unique escrow release.
-        award = uid()
-        complete(db, row, award, now, refund)
-        result.update(allocation(row, refund), state='completed', closing_event_id=award)
-        db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
-                      VALUES (?,'award-dispute',?,?,?)''', (award, attempt, now, encode(result).decode()))
-        return result
+        return release_dispute(db, row, result, now, refund, 'award-dispute')
     offer = latest_offer(db, attempt)
     if action == 'propose':
         head = offer or db.execute('SELECT event_id FROM disputes WHERE attempt_id=?', (attempt,)).fetchone()
@@ -981,6 +1036,7 @@ def advance(db, row, actor, action, data, event, now):
                 data.get('duration_seconds') != duration or
                 data.get('allow_abandon', False) != ('abandon' in terms) or
                 data.get('allow_dispute', False) != bool(terms['dispute']) or
+                any(data.get(k) != (terms['dispute'] or {}).get(k) for k in ('fallback_seconds', 'fallback_refund_g')) or
                 any(data.get(k) != terms.get('arbitration', {}).get(k) for k in arbitration.OPTIONS) or
                 data.get('review_seconds') != terms.get('review_seconds') or
                 data.get('allow_subcontract', False) != bool(terms['subcontract']) or

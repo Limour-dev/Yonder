@@ -8,7 +8,7 @@
 
 ## 启动本地服务
 
-需要 Python 3.11+、SQLite 3.37+。CLI 和服务端都需要在虚拟环境安装签名依赖，也可用 [Docker Compose](quickstart/docker.md) 启动服务端。开发库 v30 只接受当前结构，客户端和服务端须使用同一版本。
+需要 Python 3.11+、SQLite 3.37+。CLI 和服务端都需要在虚拟环境安装签名依赖，也可用 [Docker Compose](quickstart/docker.md) 启动服务端。开发库 v31 只接受当前结构，客户端和服务端须使用同一版本。
 
 在仓库根目录打开终端，使用仓库外的全新私有目录。以下为 POSIX 示例，每条命令成功后再继续：
 
@@ -95,6 +95,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 对交付有异议，想协商退款 | [异议与和解](quickstart/dispute.md) |
 | 预先指定三名仲裁员，遇到异议后提交仲裁、投票和核账 | [正式仲裁](quickstart/dispute.md#正式仲裁) |
 | 约定候补和复审员，办理回避、补选、申诉或期满结算 | [补选与申诉](quickstart/dispute.md#补选与申诉) |
+| 限制异议锁款时间，处理缺票、分歧与复审僵局 | [异议到期兜底](quickstart/dispute.md#异议到期兜底) |
 | 离线比较陪审回避、缺额、重复投票和多数意见 | [陪审试算](quickstart/residents.md#陪审试算)（不裁决、不结算） |
 | 领取离线累计的测试 G、赠予同伴或追加赏金 | [基本保障与赠予](quickstart/income.md)（会记账） |
 | 分配和关闭项目预算、发官方委托、核对公款 | [公共建设基金](quickstart/fund.md)（会记账） |

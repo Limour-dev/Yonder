@@ -409,6 +409,42 @@ test('Arbitration: Web consent, scoped evidence, independent Web and CLI votes a
     !q('caseDetails').querySelector('b') && !visible('settle')`);
 });
 
+test('Dispute fallback: both Web parties confirm zero refund, server closes without a vote', async t => {
+  const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`], '', 'B');
+  async function login(who) {
+    await open();
+    await click('#returning summary');
+    await upload('key', `${root}/${who}/member.key`);
+    await click('#enter');
+  }
+  await login('A');
+  await click('#create');
+  await click('#timing summary');
+  await evaluate(`const f = q('post').elements;
+    f.title.value = '异议兜底'; f.criteria.value = '附出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
+    f.duration_seconds.value = 600; f.allow_dispute.click(); f.fallback_seconds.value = 2; f.fallback_refund_g.value = 0`);
+  await click('#post button:last-child');
+  await check(`q('terms').textContent.includes('兜底退款 0 G')`);
+  await login('B');
+  await click('.card');
+  await check(`q('terms').textContent.includes('异议受理后 2 秒')`);
+  await click('#agreeTerms');
+  await click('#take');
+  await evaluate(`q('submit').elements.body.value = '交付'`);
+  await click('#submit button');
+  await evaluate(`q('dispute').elements.body.value = '发布者失联'`);
+  await click('#dispute button');
+  await check(`q('caseDetails').textContent.includes('当前自动结算时间') && !visible('arbitrate')`);
+  await until(() => cli(['outcomes'], '', 'A').counts.fallback === 1);
+  await login('A');
+  await click('.card');
+  await check(`q('closing').textContent.includes('到期兜底') && !visible('propose')`);
+  assert.equal(cli(['wallet'], '', 'B').available_g, 1500);
+});
+
 test('Arbitration: pre-agreed reserve, recusal and appeal to an independent Web panel', async t => {
   const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
@@ -430,12 +466,13 @@ test('Arbitration: pre-agreed reserve, recusal and appeal to an independent Web 
     f.title.value = '核验初裁'; f.criteria.value = '附出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
     f.duration_seconds.value = 600; f.allow_dispute.click(); f.juror_ids.value = '${ids.C} ${ids.D} ${ids.E}';
     f.reserve_ids.value = '${ids.F}'; f.replacement_seconds.value = 120;
+    f.fallback_seconds.value = 300; f.fallback_refund_g.value = 250;
     f.appeal_juror_ids.value = '${ids.G} ${ids.H} ${ids.I}'; f.appeal_seconds.value = 120`);
   await click('#post button:last-child');
   await check(`q('terms').textContent.includes('申诉一次')`);
   await login('B');
   await click('.card');
-  await check(`q('terms').textContent.includes('${ids.F}') && q('terms').textContent.includes('${ids.I}')`);
+  await check(`q('terms').textContent.includes('${ids.F}') && q('terms').textContent.includes('${ids.I}') && q('terms').textContent.includes('兜底退款 250 G')`);
   await click('#agreeTerms');
   await click('#take');
   await evaluate(`q('submit').elements.body.value = '附录中列出来源'`);

@@ -21,7 +21,7 @@
 - 浏览器仅在当前页面内存保留最多 24 份查询首屏或详情摘要，按动作和参数区分。先显示带标记的预览并重新读取；不回填旧余额、私聊正文、交付正文或可操作的旧合同。后续页、指定版本和尝试的链接仍须实查。新操作可取消前一读；解析响应后再次检查取消信号，过期读不更新视图或处理回执。写入开始、登录和鉴权失效时清空预览缓存，写入未取得明确结果前不可换页，未知结果只允许原样重试。
 - 网络等待不占工作线程。静态文件读取、JSON 编解码、RPC 密码操作和只读业务请求用 `asyncio.to_thread`。只读请求各自建连，派给线程前另排队，同时最多放行 2 个，不占写锁。
 - 明文和加密入口的写请求与到期扫描先共用一把协程锁排队，再交给[专用写线程](../yonder/writer.py)。从首次扫描起复用一个 SQLite 连接，不跨事务保留鉴权结果。每笔独立开始事务，归还连接前回滚尚未提交的事务。遇到 `sqlite3.Error`（包括回滚失败）则关闭连接，下一笔重新建连并检查库版本与创世记录，不自动重试本笔。
-- 首次扫描成功后才开始接收请求，之后每批释放写锁，按本批限时尝试与昵称竞拍的结算总数决定间隔：达到 20 时让出事件循环后重新排队，否则等 1 秒。运行中扫描遇到 SQLite 错误也等 1 秒。
+- 首次扫描成功后才开始接收请求，之后每批释放写锁，按本批限时尝试、昵称竞拍与到期异议的结算总数决定间隔：达到 20 时让出事件循环后重新排队，否则等 1 秒。运行中扫描遇到 SQLite 错误也等 1 秒。
 - 正常停机时先停止接收连接、取消请求协程，再由写线程完成已开始的操作、关闭连接并退出。断线或取消等待不代表写入回滚，结果未知时仍须按原键和原输入重试。运行中不要替换或单拷主库；长读快照可能阻碍 WAL 复用，需预留磁盘空间。见[备份与恢复](quickstart/recovery.md)。
 - `backup` 在目标目录旁用私有临时目录复制数据库，暂存文件不使用 `inspect`、`serve` 识别的库名。完整性和外键检查通过、连接关闭后，独占创建目标目录，再在同一文件系统内改名发布 `guild.sqlite3`。文件改名与创建目录不是同一步，不能用目录存在代替命令成功退出。
 - `inspect` 在同一个只读事务中检查数据库、计时和[指定凭证与邀请的状态](quickstart/recovery.md#启动前只读核对撤权)。只按收据 ID 查 `credentials.revoked_at` 和注册时使用的 `invite_status`，不返回摘要，不通过 HTTP 开放。完整性检查无法判断备份是否包含最后一次撤权，须与库外留存的收据核对。
@@ -90,7 +90,7 @@
 - `wallet` 在同一只读事务内查询可用余额和托管合计。`escrow_balance` 用一条 SQL 按 `accounts.owner` 选取本人的非钱包账户，对每个赏金、押金和竞拍托管按上述顺序求净余额，再合计。没有托管时返回 0。已清零账户仍参与计算，不依赖任务或竞拍状态推断余额。
 - 钱包查询使用覆盖索引：`accounts_by_owner(owner,id,kind)` 可按本人取出托管账户 ID 和类别；`by_source(source,seq,amount_g)` 和 `by_destination(destination,seq,amount_g)` 直接提供流水序号和金额。`seq` 位于金额前，便于按流水顺序合并和按游标查历史。不缓存余额；索引也占用磁盘并在开户和记账时维护。
 - `history` 传 `before`（首屏 0），可另传 `event_id` [查一笔事件的本人流水](quickstart/cli.md#按事件查本人流水)。指定事件时用 `transfers_by_event(event_id)` 按流水序号倒序取记录，逐笔查来源与去向账户的 `owner`。只有至少一端属于本人时才返回该笔，不能按事件发起人授权。无可见流水时不区分事件不存在、未转账或属于他人。
-- 按事件查询时，仅本页有本人可见的委托流水才在顶层附 `event_task`，不返回事件收据。按 `events.action` 区分 `object_id`：发单取委托首版，追加取换版后的合同，撤单取撤销时的终版；接单、延期、验收、领款、和解、仲裁裁决、放弃和超时按尝试查原合同。`version` 与 `parent_attempt_id` 来自该版，`current_version` 仅用于识别换版。
+- 按事件查询时，仅本页有本人可见的委托流水才在顶层附 `event_task`，不返回事件收据。按 `events.action` 区分 `object_id`：发单取委托首版，追加取换版后的合同，撤单取撤销时的终版；接单、延期、验收、领款、和解、仲裁裁决、到期兜底、放弃和超时按尝试查原合同。`version` 与 `parent_attempt_id` 来自该版，`current_version` 仅用于识别换版。
 - `history` 也可用 `task_id` 代替 `event_id` [核对同一委托的各版流水](quickstart/cli.md#按委托核对各版流水)。按委托赏金账户及本人在该委托历次尝试的押金账户匹配转账任一端，再核对两端归属。罚押同时命中两端也只列一笔。只为本页命中的事件批量查原合同，每笔附 `items[].event_task`，不递归父子单。
 - 按委托从头查（`before=0`）且有本人流水时，`task_totals` 返回全部可见流水笔数 `transfer_count`、可用和托管变动 `available_delta_g`、`escrow_delta_g` 及两者之和 `net_delta_g`。一页能列完时直接合计；否则在同一读事务内复用归属与委托筛选，按流水序号升序做整数求和，不用当页小计代替。续页不重复汇总，网页追加旧流水时保留首屏合计。
 - `history` 的 `payments: true` 与 `event_id`、`task_id`、`counterparty_id` 互斥。[只看赏金收付](quickstart/cli.md#只看赏金收付)在本人账户两端筛选 `kind='pay'` 后分页，再批量查本页 `items[].event_task`。按本页 `pay` 序号批量查同事件转回本人钱包的 `return`。收款方以尝试 ID 匹配 `deposit_returned_g`，付款方以赏金账户 ID 匹配 `publisher_refund_g`。仅付款方按委托 ID 核对本人 `fund` 出资，减去退款得到 `publisher_spent_g`；付款额减去初赏实付及公众追加 `sponsored_g`（无则省略）才是 `prior_forfeit_g`。不从结案事件发起人推断收付方向。
@@ -99,7 +99,7 @@
 - 仅按事件查询且 `before=0`、`next_before=null`、`items` 非空时返回 `event_totals`。将已按归属筛选的明细分别求和，`net_delta_g` 为可用与托管变动之和。独立于 `event_task`，昵称等非委托事件也可核对。无需额外查询，不合并多页或多个事件。
 - M1 仍无期限。M2 限时单在 `post` 和 `take` 都传 `duration_seconds`（1..2147483647）；每任务每版本仅一次尝试，`submit`、`accept` 指定尝试。绝对 UTC 截止随尝试保存，只有 `working` 计算执行时限。接单信用只读结案记录，不发放经验。
 - `attempts` 传 `before`（首屏 0），只读本人作为接单者的[履约记录](quickstart/cli.md#核对本人履约记录)。以本人钱包首次锁押的流水序号倒序分页，按尝试 ID 关联原合同版本、有效截止、提交、异议和结案事件。实收赏金同时核对任务 ID 与结案事件，避免把后来付款计入先前尝试。全历史计数按本人 `take` 收据的 `object_id` 分类，每次成功接单只有一张，延期和重放不增加计数。后续页按 `by_source` 索引从 `seq < before` 倒序查锁押流水。计数和明细共用状态判断、查询时刻与读事务。
-- `attempts` 可加 `closed: true`。只统计手动验收、无异议领款、和解、仲裁结案、主动放弃、已超时六类尝试。按本人 `take` 收据关联本轮押金转出，优先取退押流水序号，没有退押时取罚押流水序号，按该序号倒序分页。两种模式的 `next_before` 不混用。按 `closing_event_id` 查本人流水仍走 `history`。
+- `attempts` 可加 `closed: true`。只统计手动验收、无异议领款、和解、仲裁结案、到期兜底、主动放弃、已超时七类尝试。按本人 `take` 收据关联本轮押金转出，优先取退押流水序号，没有退押时取罚押流水序号，按该序号倒序分页。两种模式的 `next_before` 不混用。按 `closing_event_id` 查本人流水仍走 `history`。
 - `attempt` 传完整 `attempt_id`，用本人钱包的首次 `lock` 流水和接单者 ID 限定查询，返回与 `attempts` 单条明细相同的字段，不统计或分页。不是本人接单与尝试不存在均返回 `not_found`。子单发布者可用 `parent_attempt_id` 查自己承接的原父单，不能凭公开关联查他人履约明细。
 - `work` 传 `before`（首屏 0），与 `lobby.work` 共用本人当前未提交尝试，按有效截止点（无期限最后）、首次发单序号升序排列。续页用上页末行当时最新的锁押流水序号，从本人的原始尝试或延期段还原当时的排序位置。`child_reviews` 只计本轮直接子单当前版本中底层状态为 `submitted` 的数量。`show.pending_timeout` 表示本轮执行已到期、尚未结算。
 - `lobby.work.first` 是上述顺序的首项，没有时为 `null`。仅当首项 `pending_timeout` 为真，同一读事务和时刻再按相同顺序查第一条 `working`，在 `lobby.work.next_working` 返回 `task_id`、`attempt_id`、`deadline_at`（无期限为 `null`）。没有仍可交付的尝试时，`next_working` 本身为 `null`。
@@ -118,6 +118,7 @@
 - 网页[协商和解](quickstart/dispute.md#在网页协商和解)用 `show` 返回的本轮交付和异议详情。确认只提交页面展示的尝试 ID、提案 ID 和退款额，不从改价输入框取值，也不在冲突后自动改用新提案。`submission.body` 或 `dispute.body` 有密文前缀时不提供网页协商操作；这只是入口提示，不验证密文。
 - [正式仲裁](quickstart/dispute.md#正式仲裁)逐次签名。`arbitrate`、`appeal` 分别以事件 ID 立案，`arbitration_seats` 固定当轮三席。`recuse`、`replace-juror` 追加 `seat_departures` 与按序递补的席位，不改已有选票。`jury`、`show`、投票和退席共用 `pending_seats`，投过票、已退席、已初裁或已结案均不可再读证据。`ballots` 以尝试和仲裁员为唯一键，按案件分别计票。
 - 约定申诉时，初裁与决定票一同写 `initial_decisions`，退款为 NULL 表示三票分歧。`appeals` 每次尝试至多一条，立案后不允许再执行初裁。终局决定票或 `finalize-award` 与系统 `award-dispute` 事件、转账和任务完成同事务提交。`release_once` 与验收、无异议领款和和解共用，重放用原请求键，核账用 `closing_event_id`。见[补选与申诉](quickstart/dispute.md#补选与申诉)。
+- [异议到期兜底](quickstart/dispute.md#异议到期兜底)要求 `post` 与 `take` 同意相同的 `fallback_seconds`、`fallback_refund_g`。`disputes`、`appeals` 分别固定本轮 `fallback_at`，`dispute_deadlines` 结合申诉截止和初裁多数给出实际结算点。待投票者只在截止前可看证据。扫描每批最多处理 20 笔；相关写请求也在写锁内检查截止点，到期时只提交系统结案，拒绝迟到动作。`fallback-dispute` 与 `award-dispute` 共享 `release_once`，不存在管理员放款接口。
 - [无异议领款](quickstart/dispute.md#约定无异议领款)要求双方在异议条款上加相同的 `review_seconds`（1..2147483647）。`submit` 在 `submissions` 固定 `claimable_at`。`claim-payment` 只接受 `attempt_id`，在同一写锁内检查本人、本轮、无异议和服务端时间，与 `accept`、`settle` 共用唯一索引 `release_once`。`inspect` 和启动保护只统计未结案且无异议的领款等待期，不增加扫描付款。
 - 限时单 `post` 和 `take` 都传 `allow_subcontract: true` 才允许分包。子单 `post` 另传 `parent_attempt_id`，写锁内先核对接单者、当前尝试、执行状态、条款和含延期的截止点，再创建新任务与独立托管。不可变的 `contracts.parent_attempt_id` 引用 `attempts.id`，重开照抄，无改绑接口。`list` 可按父尝试筛选直接子单，`show` 只从该历史尝试补充 `parent_task_id` 和 `parent_version`。
 - `post` 可传 `target_member_id`、搭配目标的 `priority_seconds`（1..2147483647）和 `excluded_member_ids`（1..64 个不同 ID）。发布时在写锁内验证成员，把接取模式、可选绝对截止 `priority_until` 与 `member_filter` 写入不可变的 `contracts.terms`，仅发布者的 `show` 返回名单。`list`、`show` 的 `eligible_to_take` 仅表示当前待接且本人符合限制，不预检余额。`take` 不接受名单或客户端时间，写锁内重新鉴权。开发库标识随条款语义变化，防止旧服务忽略限制。

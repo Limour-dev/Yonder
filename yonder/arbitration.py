@@ -57,20 +57,30 @@ def open_case(db, data, event, rules, now):
     seat(db, attempt, event, rules['juror_ids'], rules, now)
 
 
-def pending_count(db, actor):
-    return db.execute('SELECT count(*) FROM pending_seats WHERE juror=?', (actor,)).fetchone()[0]
+def fallback_at(dispute, now):
+    seconds = dispute.get('fallback_seconds')
+    return deadline_after(now, seconds) if seconds else None
 
 
-def jury(db, actor, before, page):
-    sql = '''WITH batch AS (
-                 SELECT seq,attempt_id,case_id,task_id,version,replaceable_at FROM pending_seats
-                 WHERE juror=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?)
+# A delayed scanner must not prolong evidence access.
+PENDING = 'juror=? AND (release_at IS NULL OR release_at>?)'
+
+
+def pending_count(db, actor, now):
+    return db.execute('SELECT count(*) FROM pending_seats WHERE ' + PENDING, (actor, now)).fetchone()[0]
+
+
+def jury(db, actor, now, before, page):
+    sql = f'''WITH batch AS (
+                 SELECT seq,attempt_id,case_id,task_id,version,replaceable_at,release_at FROM pending_seats
+                 WHERE {PENDING} AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?)
              SELECT b.*,c.title FROM batch b JOIN contracts c USING(task_id,version) ORDER BY b.seq DESC'''
-    return page(db, sql, (actor, before, before))
+    return page(db, sql, (actor, now, before, before))
 
 
-def pending_seat(db, actor, attempt):
-    return db.execute('SELECT * FROM pending_seats WHERE juror=? AND attempt_id=?', (actor, attempt)).fetchone()
+def pending_seat(db, actor, attempt, now):
+    return db.execute(f'SELECT * FROM pending_seats WHERE {PENDING} AND attempt_id=?',
+                      (actor, now, attempt)).fetchone()
 
 
 def next_reserve(db, rules, attempt):
@@ -82,7 +92,7 @@ def next_reserve(db, rules, attempt):
 def replace(db, actor, data, event, rules, now):
     attempt, case = data['attempt_id'], data['case_id']
     juror = data.get('juror_id', actor)
-    current = pending_seat(db, juror, attempt)
+    current = pending_seat(db, juror, attempt, now)
     if not current or current['case_id'] != case or not current['replaceable_at']:
         raise Problem(*CONFLICT)
     successor = next_reserve(db, rules, attempt)
@@ -97,7 +107,7 @@ def replace(db, actor, data, event, rules, now):
 def vote(db, actor, data, event, rules, now):
     """Count only this case's votes. Only a final majority can release escrow."""
     attempt, case, refund = data['attempt_id'], data['case_id'], data['publisher_refund_g']
-    current = pending_seat(db, actor, attempt)
+    current = pending_seat(db, actor, attempt, now)
     if not current or current['case_id'] != case:
         raise Problem(*CONFLICT)
     db.execute('INSERT INTO ballots VALUES (?,?,?,?,?)', (attempt, actor, event, refund, data['body']))
@@ -122,12 +132,12 @@ def decision(db, data):
     return row
 
 
-def appeal(db, data, event, rules, now):
+def appeal(db, data, event, rules, now, deadline):
     first = decision(db, data)
     if now >= first['appeal_until']:
         raise Problem(*CONFLICT)
     attempt = data['attempt_id']
-    db.execute('INSERT INTO appeals VALUES (?,?,?)', (attempt, event, data['body']))
+    db.execute('INSERT INTO appeals VALUES (?,?,?,?)', (attempt, event, deadline, data['body']))
     seat(db, attempt, event, rules['appeal_juror_ids'], rules, now)
 
 
@@ -148,10 +158,12 @@ def details(db, row, actor, now):
     """Jurors lose evidence access on voting, departure, decision or closure."""
     attempt = row['attempt_id']
     if actor not in (row['publisher'], row['worker']):
-        current = pending_seat(db, actor, attempt)
+        current = pending_seat(db, actor, attempt, now)
         if not current:
             return {}
         info = {'case_id': current['case_id'], 'can_vote': True, 'replaceable_at': current['replaceable_at']}
+        if current['release_at']:
+            info['release_at'] = current['release_at']
         appeal = db.execute('SELECT body FROM appeals WHERE event_id=?', (current['case_id'],)).fetchone()
         if appeal:
             info['appeal_body'] = appeal[0]
@@ -182,7 +194,9 @@ def details(db, row, actor, now):
             elif first['publisher_refund_g'] is not None:
                 status = 'finalizable'
     if closed:
-        status = 'awarded' if row['closing']['state'] == 'arbitrated' else 'settled'
+        status = {'arbitrated': 'awarded', 'fallback': 'fallback', 'settled': 'settled'}[row['closing']['state']]
+    elif row.get('auto_release', {}).get('due'):
+        status = 'pending_release'
     info.update(status=status, vote_count=len(votes))
     if status == 'awarded' or len(votes) == 3 or (first and first['case_id'] == case['case_id']):
         info['ballots'] = votes

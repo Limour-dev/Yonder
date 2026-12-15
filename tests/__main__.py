@@ -59,6 +59,7 @@ IMPACT = {
         'tests.test_cli.TwoClients.test_extend_then_dispute_and_settle_across_snapshots',
         'tests.test_cli.TwoClients.test_arbitration_full_refund_and_replay_after_restore',
         'tests.test_cli.TwoClients.test_arbitration_replacement_and_appeal_restore',
+        'tests.test_cli.TwoClients.test_fallback_cli_opt_in_and_restart_guard_without_panel',
         'tests.test_cli.TwoClients.test_worker_claim_after_snapshot_and_replay',
     },
     'yonder/names.py': {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery',

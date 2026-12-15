@@ -388,6 +388,9 @@
             <label>每席可补选前等待（秒）<input name="replacement_seconds" type="number" min="1" max="2147483647" placeholder="与候补名单一起填写"></label>
             <label>申诉复审员（可选）<input name="appeal_juror_ids" placeholder="另三名独立成员 ID，用空格分隔"></label>
             <label>初裁后申诉期（秒）<input name="appeal_seconds" type="number" min="1" max="2147483647" placeholder="与复审名单一起填写"></label>
+            <label>异议兜底等待（秒，可选）<input name="fallback_seconds" type="number" min="1" max="2147483647" placeholder="须允许异议，可不设仲裁员"></label>
+            <label>兜底退款（G）<input name="fallback_refund_g" type="number" min="0" placeholder="与等待时间一起填写，0 至初赏"></label>
+            <small>约定后从提出异议起计时，未提交仲裁也会到期自动结算。请留足协商和投票时间。留空则无兜底，可能长期锁款。</small>
             <label>无异议可领款等待期（秒）· 须允许异议<input name="review_seconds" type="number" min="1" max="2147483647" placeholder="留空不允许接单者自行领款"></label>
           </details>
           <p class="terms"></p><button>托管赏金并发布</button>
@@ -450,7 +453,7 @@
           <h3>异议与和解</h3>
           <form id="dispute" autocomplete="off" hidden>
             <label>异议理由 · 明文，节点和备份可读；加密请用 CLI<textarea name="body" maxlength="8192" rows="4" required></textarea></label>
-            <p>提出后不能撤回或直接验收。未约定仲裁的委托只能由双方协商和解，可能永久锁款。</p>
+            <p>提出后不能撤回或直接验收。未约定仲裁或兜底的委托只能由双方协商和解，可能永久锁款。</p>
             <button class="quiet">提出异议并冻结验收</button>
           </form>
           <div id="caseDetails"></div>
