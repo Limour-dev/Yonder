@@ -104,6 +104,8 @@ def validate(action, data, key):
         fields['name'] = 64
     if action == 'bid-name' and 'replace_lease_id' in data:
         fields['replace_lease_id'] = 32
+    if action == 'attempts' and 'closed' in data:
+        fields['closed'] = bool
     if action == 'disputes' and 'incoming' in data:
         fields['incoming'] = bool
     if action == 'history' and 'event_id' in data:
@@ -424,7 +426,7 @@ def query(db, actor, action, data, now):
     if action == 'wallet':
         return wallet(db, actor)
     if action == 'attempts':
-        return attempts.history(db, actor, data['before'], now, page)
+        return attempts.history(db, actor, data['before'], now, page, closed=data.get('closed', False))
     if action == 'postings':
         return attempts.postings(db, actor, data['before'], now, page)
     if action == 'reviews':

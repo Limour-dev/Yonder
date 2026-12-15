@@ -256,9 +256,18 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('state').innerText === '待验收'`);
   await click('#attempts');
   await check(`q('listSummary').textContent.includes('待验收 1') && !q('items').textContent.includes('实收赏金')`);
+  await click('#closedFilter');
+  await check(`q('listSummary').hidden && q('items').textContent.includes('还没有已结案')`);
   cli(['accept', cli(['show', other.task_id]).attempt_id, '--key', 'bpay']);
   await click('#refresh');
   await check(`q('listSummary').textContent.includes('手动验收 1') && q('items').textContent.includes('实收赏金 200 G · 退押 50 G')`);
+  await check(`q('listSummary').textContent.includes('已结案 1 次') && q('heading').textContent.includes('最近结案')`);
+  await click('#items button:last-of-type');
+  await check(`q('items').querySelector('.stack').textContent.includes('支付赏金 · 200 G') && q('items').querySelector('.stack').textContent.includes('退还资金 · 50 G')`);
+  await click('#items button:last-of-type');
+  await check(`q('items').querySelector('.stack').hidden`);
+  await click('#closedFilter');
+  await check(`q('listSummary').textContent.includes('接单共 1 次') && q('writeLesson').hidden`);
   await click('#items button');
   await check(`q('state').innerText === '已结算' && q('taskId').textContent.includes('${other.task_id}')`);
   await click('#invite');
@@ -433,6 +442,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('items').firstElementChild.textContent.includes('本人实付 175 G · 出资 200 G · 退款 25 G')`);
   await check(`q('items').firstElementChild.textContent.includes('结案事件 ${settled.closing_event_id}')`);
   await check(`q('items').firstElementChild.textContent.includes('父尝试 ${claim.attempt_id}（独立结算）')`);
+  await click('#items article:first-child button:last-of-type');
+  await check(`q('items').querySelector('.stack').textContent.includes('退还资金 · 25 G') && !q('items').querySelector('.stack').textContent.includes('退还资金 · 50 G')`);
   await click('#names');
   await check(`q('leaseInfo').textContent.includes('测试甲') && q('renewName').hidden`);
   await click('#releaseName');
@@ -627,6 +638,12 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.deepEqual(['A', 'B', 'C'].map(balance), [before[0] - 100, before[1] + 70, before[2] + 30]);
   await click('#workerProfile');
   await check(`q('people').textContent.includes('手动验收 3 · 双方和解 1')`);
+  const paidMain = cli(['attempts', '--closed']).items[0];
+  const paidChild = cli(['attempts', '--closed'], '', 'C').items[0];
+  assert.equal(paidChild.parent_attempt_id, paidMain.attempt_id);
+  assert.equal(paidMain.attempt_id, main.attempt_id);
+  assert.deepEqual([paidMain.worker_reward_g, paidMain.deposit_returned_g], [100, 25]);
+  assert.deepEqual([paidChild.worker_reward_g, paidChild.deposit_returned_g], [30, 5]);
 
   // No automatic indexing. A writes a separate article; a newcomer finds and cites it.
   await click('#library');
@@ -898,6 +915,18 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   cli(['abandon', secondRound.attempt_id, '--key', 'other-note'], 'yonder:hpke:v1:invalid', 'D');
   await click('#attempts');
   await check(`q('items').textContent.includes('退押 ${80 - penalty} G · 罚押 ${penalty} G')`);
+  await click('#closedFilter');
+  await check(`q('items').firstElementChild.textContent.includes('${firstRound.attempt_id}') && !q('items').textContent.includes('${secondRound.attempt_id}')`);
+  await click('#items article:first-child button:last-of-type');
+  await check(`q('items').querySelector('.stack').textContent.includes('押金转赏金 · ${penalty} G') && !q('items').textContent.includes('${privateLesson}')`);
+  await click('#writeLesson');
+  await check(`!q('articleForm').hidden && !q('articleBody').value && !q('articleTitle').value && !q('citeId').value && !q('shareArticle').checked`);
+  await evaluate(`q('articleBody').value = '单独整理的草稿'; q('shareArticle').checked = true`);
+  await click('#attempts');
+  await click('#closedFilter');
+  await click('#writeLesson');
+  await check(`q('articleBody').value === '单独整理的草稿' && !q('shareArticle').checked`);
+  await click('#attempts');
   await click('#items button');
   await check(`!q('agreeTerms').checked && q('taskId').textContent.includes('v3')`);
   await click('#failures');

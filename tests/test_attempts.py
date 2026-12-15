@@ -8,6 +8,9 @@ class Attempts(ContractCase):
     def records(self, actor, before=0):
         return self.call(actor, 'attempts', {'before': before})
 
+    def closed(self, actor, before=0):
+        return self.call(actor, 'attempts', {'before': before, 'closed': True})
+
     def publish_record(self):
         self.call(self.b, 'publish-profile', {'body': 'proofreader', 'share_record': True})
         self.worker = {'member_id': self.call(self.b, 'me')['member_id']}
@@ -34,6 +37,7 @@ class Attempts(ContractCase):
         self.check_record()
         self.assertIsNone(pending['items'][0]['closed_at'])
         self.assertEqual(pending['items'][0]['forfeit_g'], 0)
+        self.assertEqual(self.closed(self.b)['total'], 0)
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 200)
         self.now = at(95)
         self.assertEqual(self.call(None, 'scan'), 1)
@@ -66,6 +70,12 @@ class Attempts(ContractCase):
         self.assertEqual(items[0]['closing_event_id'], paid['event_id'])
         self.assertEqual(items[1]['closing_event_id'], abandoned['event_id'])
         self.assertEqual(items[2]['closed_at'], at(95))
+        history = self.closed(self.b)
+        self.assertEqual(history['counts'], dict(accepted=1, settled=0, abandoned=1, timed_out=1))
+        self.assertEqual(history['total'], 3)
+        for actual, expected in zip(history['items'], items, strict=True):
+            self.assertGreater(actual['seq'], expected['seq'])
+            self.assertEqual(actual, expected | {'seq': actual['seq']})
         closed = self.call(self.a, 'outcomes', {'before': 0})
         self.assertEqual(closed['counts'], {'accepted': 1, 'settled': 0, 'cancelled': 0})
         row, = closed['items']
@@ -90,6 +100,7 @@ class Attempts(ContractCase):
         self.assertIsNone(pending['items'][0]['closing_event_id'])
         self.assertNotIn('private', str(pending))
         self.assertNotIn(offer['event_id'], str(pending))
+        self.assertEqual(self.closed(self.b)['items'], [])
         args = self.ref | {'offer_id': offer['event_id'], 'publisher_refund_g': 500}
         self.reject('forbidden', self.b, 'settle', args)
         self.assertEqual(self.records(self.b), pending)
@@ -102,6 +113,8 @@ class Attempts(ContractCase):
         row = closed['items'][0]
         self.assertEqual((row['worker_reward_g'], row['deposit_returned_g'], row['forfeit_g']), (0, 100, 0))
         self.assertEqual(row['closing_event_id'], receipt['event_id'])
+        result, = self.closed(self.b)['items']
+        self.assertEqual(result, row | {'seq': result['seq']})
         outcome, = self.call(self.a, 'outcomes', {'before': 0})['items']
         self.assertEqual((outcome['state'], outcome['publisher_refund_g'], outcome['publisher_spent_g'],
                           outcome['worker_reward_g'], outcome['closing_event_id']),
@@ -125,12 +138,41 @@ class Attempts(ContractCase):
         other = self.records(self.c)
         self.assertEqual((other['total'], other['counts']['working']), (1, 1))
         self.assertNotIn(claim['attempt_id'], str(other))
+        for actor in (self.a, self.c):
+            self.assertEqual(self.closed(actor)['items'], [])
+        self.assertEqual(self.closed(self.b)['items'][0]['attempt_id'], claim['attempt_id'])
+        self.reject('invalid_fields', self.b, 'attempts', {'before': 0, 'closed': 1})
         self.reject('invalid_fields', self.a, 'attempts', {'before': 0, 'member_id': member['member_id']})
         self.reject('invalid_integer', self.b, 'attempts', {'before': -1})
         replacement = token()
         self.call(self.b, 'rotate', {'credential_id': member['credential_id'], 'replacement_hash': digest(replacement)})
         self.reject('unauthorized', self.b, 'attempts', {'before': 0})
         self.assertEqual(self.records(replacement), record)
+
+    def test_closed_pages_follow_payment_order_not_take_order(self):
+        attempts = []
+        for n in range(PAGE_SIZE + 2):
+            task = self.call(self.a, 'post', POST | {'reward_g': 1, 'deposit_g': 1}, str(n))
+            claim = self.call(self.b, 'take', {'task_id': task['task_id'], 'version': 1}, str(n))
+            ref = {'attempt_id': claim['attempt_id']}
+            self.call(self.b, 'submit', ref | {'body': 'done'}, str(n))
+            attempts.append(ref)
+        # All timestamps are identical. Pay the oldest submission last.
+        order = attempts[2:] + [attempts[0]]
+        for ref in order:
+            self.call(self.a, 'accept', ref, ref['attempt_id'])
+        page = self.closed(self.b)
+        self.assertEqual(page['total'], PAGE_SIZE + 1)
+        self.assertEqual([row['attempt_id'] for row in page['items']],
+                         [ref['attempt_id'] for ref in order[:0:-1]])
+        self.call(self.a, 'accept', attempts[1], 'last')
+        older = self.closed(self.b, page['next_before'])
+        self.assertEqual(older['counts']['accepted'], PAGE_SIZE + 2)
+        self.assertEqual([row['attempt_id'] for row in older['items']], [order[0]['attempt_id']])
+        self.assertIsNone(older['next_before'])
+        self.assertEqual(self.closed(self.b)['items'][0]['attempt_id'], attempts[1]['attempt_id'])
+        self.assertEqual(self.records(self.b)['items'][0]['attempt_id'], attempts[-1]['attempt_id'])
+        self.assert_ledger(2000)
 
     def test_cursor_uses_take_order_not_wall_time_or_later_activity(self):
         def take(n):

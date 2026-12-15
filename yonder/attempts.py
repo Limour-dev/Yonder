@@ -2,8 +2,8 @@
 
 import json
 
-STATES = ('working', 'pending_timeout', 'submitted', 'disputed',
-          'accepted', 'settled', 'abandoned', 'timed_out')
+CLOSED_STATES = ('accepted', 'settled', 'abandoned', 'timed_out')
+STATES = ('working', 'pending_timeout', 'submitted', 'disputed') + CLOSED_STATES
 
 # Each successful take writes one immutable receipt. Count those instead of
 # probing every wallet debit (including extensions) for a matching attempt.
@@ -19,6 +19,16 @@ LOCKS = '''WITH taken AS (
     SELECT l.seq,a.id attempt_id,a.task_id,a.version,a.taken_at,a.deadline_at
     FROM transfers l JOIN effective_attempts a ON a.id=l.reference
     WHERE l.source=? AND l.kind='lock' AND a.worker=?
+) '''
+
+# Every closure moves the entire deposit out. Pick one sequence even when
+# abandonment splits it, or a full settlement refund leaves no reward payment.
+CLOSURES = '''WITH taken AS (
+    SELECT coalesce(b.seq,x.seq) seq,a.id attempt_id,a.task_id,a.version,a.taken_at,a.deadline_at
+    FROM events e JOIN effective_attempts a ON a.id=e.object_id
+    LEFT JOIN transfers b ON b.kind='return' AND b.reference=a.id
+    LEFT JOIN transfers x ON x.kind='forfeit' AND x.reference=a.id
+    WHERE e.actor=? AND e.action='take' AND coalesce(b.seq,x.seq) IS NOT NULL
 ) '''
 
 # Keep the deadline last: counts need it only for unsubmitted, open attempts.
@@ -76,11 +86,21 @@ def attempt_counts(db, actor, now):
     return counts
 
 
-def history(db, actor, before, now, page):
+def closed_counts(db, actor, now):
     counts = attempt_counts(db, actor, now)
-    sql = LOCKS + CLASSIFIED + DETAILS
-    params = ('wallet:' + actor, actor, now)
-    if before:  # Let by_source seek directly to the cursor instead of filtering newer rows.
+    return {state: counts[state] for state in CLOSED_STATES}
+
+
+def history(db, actor, before, now, page, closed=False):
+    if closed:
+        counts = closed_counts(db, actor, now)
+        sql = CLOSURES + CLASSIFIED + DETAILS
+        params = (actor, now)
+    else:
+        counts = attempt_counts(db, actor, now)
+        sql = LOCKS + CLASSIFIED + DETAILS
+        params = ('wallet:' + actor, actor, now)
+    if before:  # Let by_source seek directly to the cursor for take order.
         sql += ' WHERE m.seq<?'
         params += (before,)
     result = page(db, sql + ' ORDER BY m.seq DESC LIMIT ?', params)

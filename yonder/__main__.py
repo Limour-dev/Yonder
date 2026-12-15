@@ -122,6 +122,9 @@ def arguments():
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my articles')
         if action in ('people', 'search'):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
+        if action == 'attempts':
+            page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
+                              help='only completed attempts, most recently closed first (including failures)')
         if action == 'disputes':
             page.add_argument('--incoming', action='store_true', default=argparse.SUPPRESS,
                               help='only where the latest settlement offer is from the publisher')

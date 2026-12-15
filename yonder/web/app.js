@@ -241,7 +241,11 @@ function view(id) {
   $('work').classList.toggle('active', id === 'listing' && listing === 'work');
   $('disputes').classList.toggle('active', id === 'listing' && listing === 'disputes');
   $('offerFilter').hidden = id !== 'listing' || listing !== 'disputes';
-  $('attempts').classList.toggle('active', id === 'listing' && listing === 'attempts');
+  const attemptsOpen = id === 'listing' && (listing === 'attempts' || listing === 'closed');
+  $('attempts').classList.toggle('active', attemptsOpen);
+  $('closedFilter').hidden = !attemptsOpen;
+  $('closedFilter').textContent = listing === 'closed' ? '查看全部履约记录' : '只看结案';
+  $('writeLesson').hidden = id !== 'listing' || listing !== 'closed';
   $('invites').classList.toggle('active', id === 'listing' && listing === 'invites');
   $('nameNotices').classList.toggle('active', id === 'listing' && listing === 'name-notices');
   const namesOpen = id === 'listing' && listing === 'rare-names';
@@ -392,6 +396,7 @@ function outcome(row) {
   if (row.worker) details.append(text('div', `接单者 ${row.worker} · 尝试 ${row.attempt_id}`));
   details.append(text('div', `出资事件 ${row.funding_event_id}`), text('div', `结案事件 ${row.closing_event_id}`));
   node.append(details, currentTaskButton(row));
+  closingTransfers(node, row.closing_event_id);
   return node;
 }
 
@@ -401,6 +406,7 @@ function attempt(row) {
   node.append(text('span', `${workStates[row.state]} · v${row.version} · 接单 ${when(row.taken_at)}`),
     text('small', `约定赏金 ${money(row.reward_g)} · 累计押金 ${money(row.total_deposit_g)}`));
   if (row.closed_at) {
+    node.append(text('span', `结案 ${when(row.closed_at)}`));
     node.append(text('strong', `实收赏金 ${money(row.worker_reward_g)} · 退押 ${money(row.deposit_returned_g)} · 罚押 ${money(row.forfeit_g)}`));
   } else if (row.deadline_at && !row.submitted_at) {
     node.append(text('small', `执行截止 ${row.deadline_at}`));
@@ -409,9 +415,27 @@ function attempt(row) {
   details.append(text('summary', '核对时间与编号'), text('div', `委托 ${row.task_id} · 尝试 ${row.attempt_id}`));
   if (row.parent_attempt_id) details.append(text('div', `父尝试 ${row.parent_attempt_id}（独立结算）`));
   if (row.submitted_at) details.append(text('div', `提交 ${when(row.submitted_at)}`));
-  if (row.closed_at) details.append(text('div', `结案 ${when(row.closed_at)} · 事件 ${row.closing_event_id}`));
+  if (row.closed_at) details.append(text('div', `结案事件 ${row.closing_event_id}`));
   node.append(details, currentTaskButton(row));
+  if (row.closed_at) closingTransfers(node, row.closing_event_id);
   return node;
+}
+
+function closingTransfers(node, event_id) {
+  const toggle = text('button', '核对本次结案流水', 'quiet');
+  const rows = text('div', '', 'stack');
+  rows.hidden = true;
+  toggle.onclick = () => run(async () => {
+    if (rows.hidden) {
+      // A single closing event has at most three transfers; history filters by account owner.
+      const {items} = await api('history', {event_id, before: 0});
+      rows.replaceChildren(...items.map(transfer));
+      if (!items.length) rows.append(text('p', '未查到本人流水，请核对结案事件。'));
+    }
+    rows.hidden = !rows.hidden;
+    toggle.textContent = rows.hidden ? '核对本次结案流水' : '收起结案流水';
+  });
+  node.append(toggle, rows);
 }
 
 function transfer(row) {
@@ -574,6 +598,7 @@ const listings = {
   work: ['我的待交付 · 按截止时间排列', unfinished, '没有待交付的委托。已提交的工作可在「履约记录」中查看。'],
   disputes: ['我接的委托 · 未解决的异议', workerDispute, '暂无未解决的接单异议。'],
   attempts: ['我的履约记录', attempt, '还没有接过委托。'],
+  closed: ['我的履约记录 · 最近结案在前', attempt, '还没有已结案的接单。'],
   invites: ['邀请记录', invitation, '暂无邀请。点击「生成邀请码」发出第一份邀请。'],
   'rare-names': ['稀有昵称', auction, '本公会未设置稀有昵称。'],
   'name-notices': ['我的竞拍结果', nameNotice, '暂无中标或退款记录。领先中的出价请查看「昵称租约」。'],
@@ -760,6 +785,11 @@ function editArticle(citeId) {
   $('articleTitle').focus();
 }
 $('newArticle').onclick = () => editArticle();
+$('writeLesson').onclick = () => run(async () => {
+  await findArticles();
+  editArticle();
+  return '未带入委托内容。请核对已有草稿和引用，只写有权公开的经验。';
+});
 $('closeArticle').onclick = () => { $('articleForm').hidden = true; };
 $('articleForm').oninput = event => {
   if (event.target !== $('shareArticle')) $('shareArticle').checked = false;
@@ -900,7 +930,7 @@ async function list(action, before = 0, incoming = incomingOnly) {
   if (action === 'list' && !before) return renderLobby(await api('lobby'));
   const data = {before};
   if (action === 'disputes' && incoming) data.incoming = true;
-  const page = await api(action, data);
+  const page = action === 'closed' ? await api('attempts', {before, closed: true}) : await api(action, data);
   if (action === 'disputes') {
     incomingOnly = incoming;
     $('offerFilter').textContent = incoming ? '查看全部接单异议' : '只看待回应';
@@ -922,6 +952,7 @@ function renderList(action, before, page) {
     const counts = Object.keys(labels).filter(key => page.counts[key])
       .map(key => `${labels[key]} ${page.counts[key]}`);
     const totals = {attempts: `接单共 ${page.total} 次`, postings: `未交付 ${page.total} 单`,
+      closed: `已结案 ${page.total} 次`,
       work: `未提交 ${page.total} 单`,
       disputes: `${incomingOnly ? '筛选结果' : '未解决'} ${page.total} 单`,
       reviews: `未结案 ${page.total} 单`, outcomes: `已结案 ${page.total} 单`};
@@ -953,6 +984,7 @@ $('work').onclick = () => run(() => list('work'));
 $('disputes').onclick = () => run(() => list('disputes', 0, false));
 $('offerFilter').onclick = () => run(() => list('disputes', 0, !incomingOnly));
 $('attempts').onclick = () => run(() => list('attempts'));
+$('closedFilter').onclick = () => run(() => list(listing === 'closed' ? 'attempts' : 'closed'));
 $('invites').onclick = () => run(() => list('invites'));
 $('names').onclick = () => run(() => list('rare-names'));
 $('nameNotices').onclick = () => run(() => list('name-notices'));

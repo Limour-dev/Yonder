@@ -136,7 +136,7 @@ python3 -m yonder history
 
 - **我花了多少？** 原出资 `publisher_funding_g` 减退款 `publisher_refund_g` 等于实付 `publisher_spent_g`。撤单实付为零，没有接单者或尝试 ID。
 - **对方拿到多少？** 实收赏金 `worker_reward_g` 等于本人实付加历史罚押 `prior_forfeit_g`，不含退押。例如出资 500 G，前一轮超时罚押 100 G，最终和解退回 125 G，本人实付 375 G，接单者实收赏金 475 G。
-- **如何核对？** 网页展开「核对编号与流水」，或将 `funding_event_id` 和 `closing_event_id` 分别传给 [`history --event-id`](#按事件查本人流水)，核对出资与结案流水。记录不附交付和异议正文，按 `task_id` 用 `show` 查详情。
+- **如何核对？** 网页点「核对本次结案流水」查本人结案转账。也可展开「核对编号与流水」，将 `funding_event_id` 和 `closing_event_id` 分别传给 [`history --event-id`](#按事件查本人流水)，核对出资与结案流水。记录不附交付和异议正文，按 `task_id` 用 `show` 查详情。
 
 按结案顺序从新到旧，每页最多 20 条。用 `outcomes --before` 加上页的 `next_before` 整数续查，`null` 表示结束。`counts` 和 `total` 统计查询时的全部结案记录，新结案请刷新首页。
 
@@ -144,7 +144,17 @@ python3 -m yonder history
 
 在 B 的终端运行 `python3 -m yonder attempts`，或登录网页点「履约记录」。第一次接单并通过验收后，应看到 `total` 为 1，`counts.accepted` 为 1，实收赏金 500 G、退押 100 G。A 只发布没接单，履约记录为空。
 
-- `total` 和 `counts` 统计本人历次接单，不限于本页。`items` 按接单顺序从新到旧排列，每页最多 20 次。将上页 `next_before` 的值传给 `--before` 续查，例如 `python3 -m yonder attempts --before 42`；`next_before` 为 `null` 时结束。翻页时状态可能已变，核账前刷新。
+**离线后查最近结案**：在「履约记录」点「只看结案」，或运行：
+
+```sh
+python3 -m yonder attempts --closed
+python3 -m yonder history --event-id CLOSING_EVENT_ID
+```
+
+用该轮 `closing_event_id` 替换占位符。网页点「核对本次结案流水」就能查同一事件下本人可见的转账。退押是拿回自己的钱，不是额外报酬；和解实收赏金为零时可能只有退押。要整理经验可点「去图书馆整理经验」，不会自动复制委托内容，已有草稿与引用会保留，须重新确认[公开授权](library.md)。
+
+- 「只看结案」按实际结案顺序从新到旧排，`total` 和 `counts` 只统计已结案的尝试。用 `attempts --closed --before NEXT_BEFORE` 翻页，不要与全部记录混用游标。新结案从首页刷新。
+- 不筛选时，`total` 和 `counts` 统计本人历次接单，不限于本页。`items` 按接单顺序从新到旧排列，每页最多 20 次。将上页 `next_before` 的值传给 `--before` 续查，例如 `python3 -m yonder attempts --before 42`；`next_before` 为 `null` 时结束。翻页时状态可能已变，核账前刷新。
 - 执行中 `working`，提交后待验收 `submitted`，异议中 `disputed`。到期未提交、系统尚未结算时显示 `pending_timeout`，不能再提交；查询不触发罚押。
 - 已结案分为手动验收 `accepted`、双方和解 `settled`、主动放弃 `abandoned` 和超时 `timed_out`。`reward_g` 是接单时的赏金，`worker_reward_g` 才是已收到的赏金。`total_deposit_g` 含延期追加，结案后等于退押 `deposit_returned_g` 加罚押 `forfeit_g`。用 `closing_event_id` 对照 `history` 的 `event_id`。
 - 一次接单对应一个 `attempt_id`。重接另算，延期和放弃优先权不增加次数。网页「查看当前委托」与 `show` 打开的是任务最新版本，可能已换人，操作前核对版本和尝试 ID。履约记录不含交付、异议或失败经验正文。

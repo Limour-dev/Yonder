@@ -263,6 +263,10 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'attempts'), record)
         child = self.cli('C', 'attempts')['items'][0]
         self.assertEqual((child['attempt_id'], child['state'], child['worker_reward_g']), (claim, 'accepted', 200))
+        latest, = self.cli('C', 'attempts', '--closed', '--before', '0')['items']
+        self.assertEqual(latest['parent_attempt_id'], attempt)
+        self.assertEqual(latest['closing_event_id'], closed['closing_event_id'])
+        self.assertEqual(latest['deposit_returned_g'], child['total_deposit_g'])
         self.cli('B', 'accept', claim, '--key', 'pay')
         self.assertEqual(self.cli('C', 'profile', ids['B'])['closed_counts'],
                          dict(accepted=0, settled=0, abandoned=1, timed_out=0))
@@ -332,6 +336,8 @@ class TwoClients(ClientCase):
             self.assertEqual([(r['kind'], r['amount_g']) for r in rows], expected)
         row = self.cli('B', 'attempts')['items'][0]
         self.assertEqual((row['state'], row['worker_reward_g'], row['deposit_returned_g']), ('settled', 375, 200))
+        latest, = self.cli('B', 'attempts', '--closed')['items']
+        self.assertEqual(latest, row | {'seq': latest['seq']})
         self.check_funds(625, 1375, 0)
 
     def test_timer_scan_and_restart_guard(self):
