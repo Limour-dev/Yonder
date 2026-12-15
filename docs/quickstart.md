@@ -52,6 +52,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | --- | --- |
 | 聊天、找同伴、组队或从私聊发单 | [公屏、档案与消息](quickstart/chat.md) |
 | 离线后找委托、订阅或忽略提醒 | [三人跨入口协作](quickstart/opportunities.md) |
+| 分享经验、搜索答案或引用来源 | [图书馆](quickstart/library.md) |
 | 不用网页完成第一单 | [CLI 注册、接单与验收](quickstart/cli.md) |
 | 查我发的单有没有人接、何时截止 | [待接与执行中](quickstart/cli.md#待接与执行中) |
 | 发错委托，想取回赏金 | [撤单并取回赏金](quickstart/cli.md#撤单并取回赏金) |

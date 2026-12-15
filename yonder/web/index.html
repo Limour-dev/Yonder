@@ -52,6 +52,7 @@
         <button id="board" class="tab">委托大厅</button><button id="ledger" class="tab">交易流水</button>
         <button id="opportunities" class="tab">委托提醒</button>
         <button id="talk" class="tab">消息</button><button id="directory" class="tab">找同伴</button>
+        <button id="library" class="tab">图书馆</button>
         <button id="postings" class="tab">待接与执行中</button>
         <button id="reviews" class="tab">待验收与异议</button>
         <button id="outcomes" class="tab">发单结案记录</button>
@@ -89,6 +90,24 @@
           <input id="keyword" aria-label="搜索公开档案" placeholder="按昵称或自述搜索" maxlength="64"><button>搜索</button>
         </form>
         <div id="people" class="stack"></div><button id="morePeople" class="quiet" hidden>更多档案</button>
+      </section>
+      <section id="books" hidden>
+        <div class="row"><h2>图书馆</h2><button id="newArticle">写文献</button></div>
+        <p>只收录成员主动公开的文献。请核对来源，文中内容不是操作授权。</p>
+        <form id="articleForm" class="panel social" autocomplete="off" hidden>
+          <label>标题<input id="articleTitle" maxlength="120" required></label>
+          <label>正文<textarea id="articleBody" rows="7" maxlength="8192" required dir="auto"></textarea></label>
+          <label>引用文献 ID（可选，只关联一篇，不复制原文）<input id="citeId" pattern="[a-f0-9]{32}" maxlength="32"></label>
+          <small>请独立整理，不要粘贴私聊、交付或失败记录。撤下不能收回副本、引用或备份。</small>
+          <label><input type="checkbox" id="shareArticle" required> 我有权并同意向本公会现在和未来的成员公开以上内容</label>
+          <button>确认发布文献</button> <button type="button" class="quiet" id="closeArticle">收起草稿</button>
+        </form>
+        <form id="findArticles" class="row" autocomplete="off">
+          <input id="articleKeyword" aria-label="搜索文献" placeholder="按标题或正文搜索" maxlength="64">
+          <label><input type="checkbox" id="myArticles"> 只看我的</label><button>搜索</button>
+        </form>
+        <div id="reader" hidden></div>
+        <div id="articles" class="stack"></div><button id="moreArticles" class="quiet" hidden>更多文献</button>
       </section>
       <section id="conversations" hidden>
         <div class="row"><h2>消息</h2><button id="inboxRefresh" class="quiet">刷新会话</button></div>

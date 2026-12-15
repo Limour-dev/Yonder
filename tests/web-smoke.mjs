@@ -83,7 +83,7 @@ async function browser(t, home) {
   };
 }
 
-test('Web ↔ CLI: both roles, lost response, private text, subscriptions and timed subcontracting', {timeout: 60000}, async t => {
+test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and library reuse', {timeout: 60000}, async t => {
   const root = mkdtempSync('/tmp/yonder-test-');
   const guild = `${root}/guild`;
   execFileSync('python3', ['-m', 'yonder.server', 'init', guild, '--grant', '1000', '--rare-name', '远方']);
@@ -488,4 +488,42 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions and ti
   await click('#accept');
   await check(`q('state').innerText === '已结算'`);
   assert.deepEqual(['A', 'B', 'C'].map(balance), [before[0] - 100, before[1] + 70, before[2] + 30]);
+
+  // No automatic indexing. A writes a separate article; a newcomer finds and cites it.
+  await click('#library');
+  await check(`!q('articles').querySelector('article')`);
+  await click('#newArticle');
+  await check(`!q('articleBody').value && !q('shareArticle').checked && !q('citeId').value`);
+  await evaluate(`q('articleTitle').value = '时区换算'; q('articleBody').value = '北京时间比 UTC 快八小时 <img src=x>'`);
+  await click('#articleForm button');
+  assert.deepEqual(cli(['search']).items, []);
+  await click('#shareArticle');
+  await click('#articleForm button');
+  await check(`q('articleForm').hidden && q('myArticles').checked && !q('articles').querySelector('img')`);
+  await click('#invite');
+  const newcomer = (await evaluate(`q('issuedCode').value`)).value;
+  await click('#issued button:last-child');
+  cli(['join', 'D'], newcomer, 'D');
+  const [hit] = cli(['search', 'utc'], '', 'D').items;
+  const lesson = cli(['article', hit.article_id], '', 'D');
+  assert.match(lesson.body, /快八小时/);
+  const example = cli(['publish-article', '换算示例', '--share-with-guild', '--cite', hit.article_id,
+    '--key', 'example'], '02:00 UTC 对应北京时间 10:00', 'D');
+  await click('#myArticles');
+  await evaluate(`q('articleKeyword').value = '10:00'`);
+  await click('#findArticles button');
+  await click('#articles button');
+  await check(`q('reader').textContent.includes('${example.article_id}') && !q('reader').textContent.includes('撤下文献')`);
+  await click('#reader button:first-child');
+  await check(`q('citeId').value === '${example.article_id}'`);
+  await check(`!q('articleTitle').value && !q('articleBody').value && !q('shareArticle').checked`);
+  await click('#closeArticle');
+  await click('#reader button:last-child');
+  await check(`q('reader').textContent.includes('<img src=x>') && !q('reader').querySelector('img')`);
+  await click('#reader button:last-child');
+  await check(`/撤下收据 [a-f0-9]{32}/.test(q('message').textContent)`);
+  assert.deepEqual(cli(['search', '快八小时'], '', 'D').items, []);
+  await click('#articles button');
+  await click('#reader button:last-child');
+  await check(`q('message').textContent.includes('已撤下') && !q('reader').textContent.includes('快八小时')`);
 });

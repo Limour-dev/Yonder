@@ -76,6 +76,9 @@ async function api(action, data = {}, key) {
       throw Error('请核对接单限制：使用本公会其他成员的 ID，不重复或冲突，并至少留一人可接单。');
     }
     if (action === 'profile' && result.error === 'not_found') return null;
+    if (['article', 'publish-article', 'withdraw-article'].includes(action) && result.error === 'not_found') {
+      throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
+    }
     throw Error(errors[result.error] || `${result.error}: ${result.hint}`);
   }
   return result;
@@ -194,10 +197,11 @@ $('copyCode').onclick = async () => {
 };
 
 function view(id) {
-  for (const section of ['editor', 'listing', 'detail', 'community', 'conversations']) $(section).hidden = section !== id;
+  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'conversations']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
   $('talk').classList.toggle('active', id === 'conversations');
   $('directory').classList.toggle('active', id === 'community');
+  $('library').classList.toggle('active', id === 'books');
   $('board').classList.toggle('active', id === 'detail' || (id === 'listing' && listing === 'list'));
   const alertsOpen = id === 'listing' && listing === 'opportunities';
   $('opportunities').classList.toggle('active', alertsOpen);
@@ -583,6 +587,101 @@ $('hideBio').onclick = () => run(() => write('hide-profile', {}, async () => {
   await findPeople();
   return '档案已撤下，不会清除历史发言。';
 }));
+
+function articleCard(item) {
+  const card = text('article', '', 'panel entry');
+  card.append(text('strong', item.title), text('small', `作者 ${item.author} · ${new Date(item.published_at).toLocaleString()}`));
+  if (item.excerpt !== undefined) {
+    const read = text('button', '阅读全文', 'quiet');
+    read.onclick = () => run(() => readArticle(item.article_id));
+    card.append(text('p', item.excerpt), read);
+    return card;
+  }
+  const actions = text('div', '', 'row');
+  const cite = text('button', '引用并写文献');
+  cite.onclick = () => editArticle(item.article_id);
+  actions.append(cite);
+  if (item.cite_id) {
+    const source = text('button', '查看来源', 'quiet');
+    source.onclick = () => run(() => readArticle(item.cite_id));
+    actions.append(source);
+  }
+  if (item.author === member) {
+    const withdraw = text('button', '撤下文献', 'quiet');
+    withdraw.onclick = () => {
+      if (!confirm(`撤下文献 ${item.article_id}？将停止展示和检索，不能收回副本或引用。`)) return;
+      run(() => write('withdraw-article', {article_id: item.article_id}, async receipt => {
+        $('reader').replaceChildren();
+        $('articles').replaceChildren();
+        await findArticles();
+        return `文献已撤下。撤下收据 ${receipt.event_id}`;
+      }));
+    };
+    actions.append(withdraw);
+  }
+  card.append(text('small', `文献 ${item.article_id}`), text('pre', item.body));
+  if (item.cite_id) card.append(text('small', `引用 ${item.cite_id}`));
+  card.append(actions);
+  return card;
+}
+
+async function readArticle(article_id) {
+  const item = await api('article', {article_id});
+  $('reader').replaceChildren(articleCard(item));
+  $('reader').hidden = false;
+  $('reader').scrollIntoView();
+}
+
+async function findArticles(filters = {}, before = 0) {
+  const page = await api('search', {...filters, before});
+  view('books');
+  if (!before) {
+    $('reader').hidden = true;
+    $('articleKeyword').value = filters.keyword ?? '';
+    $('myArticles').checked = Boolean(filters.mine);
+    $('articles').replaceChildren();
+  }
+  $('articles').append(...page.items.map(articleCard));
+  if (!$('articles').childElementCount) $('articles').append(text('p', '没有找到文献，试试更短的关键词。'));
+  $('moreArticles').hidden = !page.next_before;
+  $('moreArticles').onclick = () => run(() => findArticles(filters, page.next_before));
+}
+$('library').onclick = () => run(() => findArticles());
+$('findArticles').onsubmit = event => {
+  event.preventDefault();
+  const filters = {};
+  const keyword = $('articleKeyword').value.trim();
+  if (keyword) filters.keyword = keyword;
+  if ($('myArticles').checked) filters.mine = true;
+  run(() => findArticles(filters));
+};
+
+function editArticle(citeId) {
+  if (citeId) {
+    if ($('citeId').value && $('citeId').value !== citeId && !confirm('替换草稿中的引用文献？')) return;
+    $('citeId').value = citeId;
+  }
+  $('shareArticle').checked = false;
+  $('articleForm').hidden = false;
+  $('articleForm').scrollIntoView();
+  $('articleTitle').focus();
+}
+$('newArticle').onclick = () => editArticle();
+$('closeArticle').onclick = () => { $('articleForm').hidden = true; };
+$('articleForm').oninput = event => {
+  if (event.target !== $('shareArticle')) $('shareArticle').checked = false;
+};
+$('articleForm').onsubmit = event => {
+  event.preventDefault();
+  const data = {title: $('articleTitle').value, body: $('articleBody').value, share_with_guild: $('shareArticle').checked};
+  if ($('citeId').value) data.cite_id = $('citeId').value;
+  run(() => write('publish-article', data, async receipt => {
+    $('articleForm').reset();
+    $('articleForm').hidden = true;
+    await findArticles({mine: true});
+    return `文献发布收据 ${receipt.article_id}。当前在架文献见下方列表。`;
+  }));
+};
 
 function roomTitle(room) {
   if (room.kind === 'public') return '公屏';

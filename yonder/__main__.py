@@ -68,6 +68,16 @@ def arguments():
     hide = commands.add_parser('hide-profile', help='remove my bio from discovery')
     profile = commands.add_parser('profile', help='look up a published profile by ID')
     profile.add_argument('member_id')
+    article = commands.add_parser('article', help='read a published guild article')
+    article.add_argument('article_id')
+    share = commands.add_parser('publish-article', help='publish a new title and UTF-8 stdin to the guild')
+    share.add_argument('title')
+    share.add_argument('--share-with-guild', action='store_true', required=True,
+                       help='confirm permission to share this text with all current and future members')
+    share.add_argument('--cite', dest='cite_id', default=argparse.SUPPRESS,
+                       help='reference a published article ID without copying its text')
+    withdraw = commands.add_parser('withdraw-article', help='remove my article from reading and search, not copies')
+    withdraw.add_argument('article_id')
     lease = commands.add_parser('lease-name', help='claim an available ordinary nickname for 30 days, free')
     lease.add_argument('name')
     release = commands.add_parser('release-name', help='give up my nickname immediately without refund')
@@ -89,6 +99,7 @@ def arguments():
                               ('messages', 'public history, or private history given a room ID'),
                               ('inbox', 'my DMs and groups with unread counts'),
                               ('people', 'published profiles, optionally filter nickname or bio'),
+                              ('search', 'search published article titles and bodies by literal substring'),
                               ('opportunities', 'my keywords and eligible, undismissed matches or targeted jobs'),
                               ('attempts', 'my work attempts, outcomes and payments'),
                               ('postings', 'open and in-progress jobs I published'),
@@ -102,7 +113,9 @@ def arguments():
         page.add_argument('--before', type=int, default=0, help='next_before from previous page')
         if action == 'messages':
             page.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
-        if action == 'people':
+        if action == 'search':
+            page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my articles')
+        if action in ('people', 'search'):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
         if action == 'history':
             page.add_argument('--event-id', default=argparse.SUPPRESS,
@@ -167,7 +180,7 @@ def arguments():
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
                              help='G to refund from original reward; worker gets remainder and all deposits')
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, dispute, propose, settle,
-                    subscribe, unsubscribe, dismiss,
+                    subscribe, unsubscribe, dismiss, share, withdraw,
                     lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     return vars(parser.parse_args())
@@ -305,7 +318,7 @@ def run(data):
     if action == 'invite':
         code = secret_file(data.pop('file'), 'invite', create=True)
         key = data['invite_hash'] = digest(code)
-    if action in ('submit', 'abandon', 'dispute', 'chat', 'dm', 'send', 'publish-profile'):
+    if action in ('submit', 'abandon', 'dispute', 'chat', 'dm', 'send', 'publish-profile', 'publish-article'):
         expected = data.pop('ciphertext_sha256', None)
         raw = sys.stdin.buffer.read(32769)
         if expected is None:

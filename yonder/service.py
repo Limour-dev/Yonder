@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import json
 import re
 
-from . import attempts, names, opportunities, social
+from . import attempts, library, names, opportunities, social
 from .opportunities import eligible, priority_active
 from .common import (DISPUTE_ACTIONS, NAME_WRITES, REQUEST_KEY, SOCIAL_WRITES, TRANSITIONS, WRITES,
                      digest, encode, valid_secret)
@@ -12,6 +12,7 @@ from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
 FIELDS = {
+    **library.FIELDS,
     **opportunities.FIELDS,
     **social.FIELDS,
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
@@ -89,8 +90,12 @@ def validate(action, data, key):
     fields = FIELDS[action].copy()
     if action == 'messages' and 'room_id' in data:
         fields['room_id'] = 32
-    if action == 'people' and 'keyword' in data:
+    if action in ('people', 'search') and 'keyword' in data:
         fields['keyword'] = 64
+    if action == 'search' and 'mine' in data:
+        fields['mine'] = bool
+    if action == 'publish-article' and 'cite_id' in data:
+        fields['cite_id'] = 32
     if action == 'lobby' and 'chat_limit' in data:
         fields['chat_limit'] = int
     if action == 'join' and 'name' in data:
@@ -220,6 +225,8 @@ def execute(directory, token, action, data, key='', *, clock=utc_now, connection
             obj, changes = advance(db, row, actor, action, data, event, now)
         elif action in NAME_WRITES:
             obj, changes = names.mutate(db, actor, action, data, event, now)
+        elif action in library.FIELDS:
+            obj, changes = library.mutate(db, actor, action, data, event, now)
         elif action in opportunities.FIELDS:
             obj, changes = opportunities.mutate(db, actor, action, data, event, now)
         elif action in SOCIAL_WRITES:
@@ -388,6 +395,8 @@ def query(db, actor, action, data, now):
                            'chat': social.preview(db, actor, now, data.get('chat_limit', 10))}
     if action == 'opportunities':
         return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE)
+    if action in library.FIELDS:
+        return library.query(db, actor, action, data, page)
     if action in social.FIELDS:
         return social.query(db, actor, action, data, now, page, PAGE_SIZE)
     if action == 'me':

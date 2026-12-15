@@ -45,6 +45,8 @@ python3 -m yonder join '乙'
 
 这些结果来自同一次只读事务，不标读、不锁定委托。翻页和后续操作可能看到新状态，接单前仍需用 `show` 核对版本和合同。只需单项时可分别用 `me`、`wallet` 或 `list`。
 
+如果只想查答案，用 `python3 -m yonder search 关键词` 和 `python3 -m yonder article ARTICLE_ID`，不需要先读取大厅。见[图书馆](library.md)。
+
 ## A 发单
 
 `post` 返回 `task_id`。发单后 A 可以离线。

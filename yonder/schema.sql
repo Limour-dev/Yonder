@@ -116,6 +116,17 @@ CREATE TABLE dismissed_tasks (
     FOREIGN KEY (task_id,version) REFERENCES contracts(task_id,version)
 ) STRICT;
 
+-- Only actively shared articles. A citation keeps the publication ID, not a copy.
+CREATE TABLE articles (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    article_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    author TEXT NOT NULL REFERENCES members(id),
+    published_at TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    cite_id TEXT REFERENCES events(id)
+) STRICT;
+
 -- Only published self-descriptions appear in member discovery.
 CREATE TABLE profiles (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,

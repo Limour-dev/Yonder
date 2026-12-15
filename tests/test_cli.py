@@ -77,6 +77,26 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 0, 'group': 1})
         self.assertEqual(self.cli('C', 'messages', group)['items'][0]['body'], 'plan')
 
+    def test_new_member_finds_and_cites_an_article_after_restart(self):
+        self.join_members('B')
+        publish = ('publish-article', '时区换算', '--share-with-guild', '--key', 'teach')
+        body = '北京时间 = UTC + 8 小时'.encode()
+        receipt = self.cli('B', *publish, body=body)
+        self.stop()
+        self.start(self.guild)
+        self.cli('A', 'invite', self.root / 'C.invite')
+        self.cli('C', 'join', 'C', self.root / 'C.invite')
+        hit, = self.cli('C', 'search', 'utc')['items']
+        article = hit['article_id']
+        self.assertEqual(self.cli('C', 'article', article)['body'], body.decode())
+        follow = self.cli('C', 'publish-article', 'example', '--cite', article, '--share-with-guild',
+                          '--key', 'apply', body=b'02:00 UTC = 10:00 Beijing')
+        self.cli('B', 'withdraw-article', article, '--key', 'remove')
+        self.assertEqual(receipt, self.cli('B', *publish, body=body))
+        self.assertFalse(self.cli('B', 'search', '--mine')['items'])
+        self.cli('C', 'article', article, error='not_found')
+        self.assertEqual(self.cli('A', 'article', follow['article_id'])['cite_id'], article)
+
     def test_resume_subscription_and_dismissal_on_another_session(self):
         self.join_members('B')
         rule = self.cli('B', 'subscribe', 'translation', '--key', 'watch')
