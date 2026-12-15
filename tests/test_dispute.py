@@ -201,6 +201,54 @@ class ReviewWindow(ContractCase):
         self.assertNotIn('claimable_at', self.show())
         self.assertEqual(self.show()['state'], 'submitted')
 
+    def test_lobby_separates_ready_and_upcoming_even_beyond_first_page(self):
+        self.call(self.c, 'join', self.invitation())
+
+        def deliver(key, seconds=None, publisher=None, worker=None):
+            publisher, worker = publisher or self.a, worker or self.b
+            options = DURATION | DISPUTE
+            if seconds:
+                options['review_seconds'] = seconds
+            post = POST | options | {'reward_g': 10, 'deposit_g': 1}
+            task = self.call(publisher, 'post', post, key)['task_id']
+            take = self.call(worker, 'take', options | {'task_id': task, 'version': 1}, key)
+            ref = {'attempt_id': take['attempt_id']}
+            receipt = self.call(worker, 'submit', ref | {'body': 'private delivery'}, key)
+            return ref | {'task_id': task, 'claimable_at': receipt.get('claimable_at')}
+
+        def windows(actor):
+            return self.call(actor, 'lobby')['claim_windows']
+
+        later = deliver('long', 300)
+        first = deliver('short', 60)
+        tied = deliver('tie', 60)
+        reverse = deliver('reverse', 30, self.b, self.a)
+        for i in range(20):
+            deliver(str(i))  # Manual review only, more recent than every window.
+        self.now = at(59, 999999)
+        self.assertEqual(windows(self.a), {'publisher': {'upcoming': first | {'count': 3}},
+                                           'worker': {'ready': reverse | {'count': 1}}})
+        self.now = at(60)
+        expected = {'ready': first | {'count': 2}, 'upcoming': later | {'count': 1}}
+        self.assertEqual(windows(self.a)['publisher'], expected)
+        self.assertEqual(windows(self.b)['worker'], expected)
+        self.assertEqual(windows(self.c), {'publisher': {}, 'worker': {}})
+        for actor, action in ((self.a, 'reviews'), (self.b, 'deliveries')):
+            page = self.call(actor, action, {'before': 0})
+            self.assertTrue(page['next_before'])
+            self.assertTrue(all('claimable_at' not in row for row in page['items']))
+            rows = self.call(actor, action, {'before': page['next_before']})['items']
+            self.assertEqual([row['claim_ready'] for row in rows], [True, True, False])
+            self.assertEqual(rows[0]['can_claim_payment'], actor == self.b)
+        self.call(self.a, 'dispute', {'attempt_id': first['attempt_id'], 'body': 'private reason'})
+        self.assertEqual(windows(self.b)['worker']['ready'], tied | {'count': 1})
+        self.call(self.b, 'claim-payment', {'attempt_id': tied['attempt_id']})
+        self.assertEqual(windows(self.a)['publisher'], {'upcoming': later | {'count': 1}})
+        self.call(self.a, 'accept', {'attempt_id': later['attempt_id']})
+        self.assertEqual(windows(self.b)['worker'], {})
+        self.assertEqual(windows(self.a)['publisher'], {})
+        self.assert_ledger(3000)
+
     def test_claim_after_reopening_and_extension(self):
         self.call(self.c, 'join', self.invitation())
         self.start_contract(self.options | OPTIONS)
@@ -221,12 +269,16 @@ class ReviewWindow(ContractCase):
         self.assertEqual(self.call(self.c, 'submit', data), submitted)
         self.reject('review_pending', self.c, 'claim-payment', ref)
         self.assertFalse(self.call(self.c, 'show', self.task)['can_claim_payment'])
+        self.assertFalse(self.show()['claim_ready'])
         self.now = at(390, 1)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.reject('expired', self.b, 'claim-payment', self.ref)
         for actor in (self.a, self.b):
             self.reject('forbidden', actor, 'claim-payment', ref)
         self.assertNotIn('claimable_at', self.call(self.b, 'show', self.task))
+        self.assertTrue(self.show()['claim_ready'])
+        self.assertFalse(self.show()['can_claim_payment'])
+        self.assertEqual(self.call(self.b, 'lobby')['claim_windows'], {'publisher': {}, 'worker': {}})
         for actor, action in ((self.a, 'reviews'), (self.c, 'deliveries')):
             item, = self.call(actor, action, {'before': 0})['items']
             self.assertEqual(item['claimable_at'], at(390, 1))

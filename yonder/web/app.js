@@ -353,8 +353,11 @@ function posting(row) {
 }
 
 function reviewTime(row) {
-  return `无异议领款起点 ${row.claimable_at} · ` + (row.can_claim_payment ? '现在可领款' :
-    row.publisher === member ? '届时接单者可自行领款。如有异议请尽快提出。' : '到时请刷新详情，未结算前仍可提出异议。');
+  const start = `无异议领款起点 ${row.claimable_at} · `;
+  if (row.publisher === member) {
+    return start + (row.claim_ready ? '接单者现在可自行领款。' : '届时接单者可自行领款。') + '如有异议请在付款前提出。';
+  }
+  return start + (row.can_claim_payment ? '现在可领款' : '到时请刷新详情，未结算前仍可提出异议。');
 }
 
 function review(row) {
@@ -1268,10 +1271,29 @@ $('talk').onclick = $('openChat').onclick = () => run(async () => {
 $('publicRoom').onclick = () => run(() => thread(null));
 $('inboxRefresh').onclick = () => run(() => inbox());
 
+function renderClaimReminders({publisher, worker}) {
+  const panel = $('claimReminders');
+  panel.replaceChildren();
+  function reminder(item, label) {
+    if (!item) return;
+    const line = text('div', '', 'row');
+    const open = text('button', item.count > 1 ? '核对最早一单' : '核对交付', 'quiet');
+    open.onclick = () => run(() => show(item.task_id, item.attempt_id));
+    line.append(text('strong', `${label}（${item.count} 单）`), text('small', `领款起点 ${item.claimable_at}`), open);
+    panel.append(line);
+  }
+  reminder(publisher.ready, '我发布的 · 接单者现在可自行领款，请尽快核验');
+  reminder(publisher.upcoming, '我发布的 · 请在接单者可领款前核验');
+  reminder(worker.ready, '我已提交 · 现在可领款');
+  reminder(worker.upcoming, '我已提交 · 等待领款起点');
+  panel.hidden = !panel.childElementCount;
+}
+
 function renderLobby(snapshot) {
   renderList('list', 0, snapshot.tasks);
   renderAccount(snapshot, snapshot.wallet);
   showAlertCount(snapshot.opportunities);
+  renderClaimReminders(snapshot.claim_windows);
   const {pending, unanswered} = snapshot.questions;
   $('questionReminder').hidden = !pending && !unanswered;
   $('pendingQuestions').hidden = !pending;

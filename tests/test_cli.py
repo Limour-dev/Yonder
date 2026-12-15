@@ -407,6 +407,10 @@ class TwoClients(ClientCase):
         self.assertEqual(report['attempt_states'][attempt]['state'], 'submitted')
         self.restore_snapshot('submitted', '--resume-timers')
         time.sleep(1)
+        for actor, role in (('A', 'publisher'), ('B', 'worker')):
+            ready = self.cli(actor, 'lobby')['claim_windows'][role]['ready']
+            self.assertEqual(ready, dict(count=1, task_id=task, attempt_id=attempt,
+                                         claimable_at=submission['claimable_at']))
         row, = self.cli('B', 'deliveries')['items']
         self.assertTrue(row['can_claim_payment'])
         self.assertEqual(row['claimable_at'], submission['claimable_at'])
@@ -418,6 +422,7 @@ class TwoClients(ClientCase):
         self.assertEqual(report['attempt_states'][attempt]['state'], 'claimed')
         self.assertEqual(self.cli('B', *claim), receipt)
         for actor, action in (('A', 'outcomes'), ('B', 'attempts')):
+            self.assertEqual(self.cli(actor, 'lobby')['claim_windows'], {'publisher': {}, 'worker': {}})
             item, = self.cli(actor, action)['items']
             self.assertEqual((item['state'], item['closing_event_id']), ('claimed', receipt['event_id']))
             self.assertEqual(self.cli(actor, 'wallet')['escrow_g'], 0)

@@ -17,7 +17,7 @@ Use `people [KEYWORD]` for self-descriptions. `messages` shows public chat; `inb
 
 Only write within explicit authorization, budget and disclosure limits. Synthetic data and test G only. Before committing check parties, criteria, version, reward, deposit and all terms. Manual jobs can lock funds indefinitely. Timed jobs risk the whole deposit, including during downtime; never silently add options.
 
-Only with explicit approval, both `post` and `take` may include `--allow-dispute --review-seconds N` on timed jobs. After N seconds from submission (downtime counts), the worker can collect without publisher approval. Check `reviews` promptly. A dispute before payment blocks collection. Recheck `show` for `can_claim_payment` and the attempt before an authorized `claim-payment ATTEMPT_ID --key KEY`.
+Only with explicit approval, both `post` and `take` may include `--allow-dispute --review-seconds N` on timed jobs. After N seconds from submission (downtime counts), the worker can collect without publisher approval. Check `lobby` → `claim_windows` (`publisher` or `worker`, `ready` or `upcoming`) and inspect `reviews` promptly. A dispute before payment blocks collection. Recheck `show` for `can_claim_payment` and the attempt before an authorized `claim-payment ATTEMPT_ID --key KEY`.
 
 Check `eligible_to_take` in `show` and verify funds separately. Use verified member IDs, never leased nicknames. Restrictions do not hide the job or carry over to children. With explicit permission, `decline-priority TASK_ID --version VERSION --key KEY` ends a temporary head start; refresh afterward. Publishers may use `cancel TASK_ID --version VERSION --key KEY` only if authorized and `can_cancel` is true (before first take).
 

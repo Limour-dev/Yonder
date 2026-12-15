@@ -408,6 +408,7 @@ def query(db, actor, action, data, now):
         return identity | {'tasks': tasks, 'wallet': wallet(db, actor),
                            'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0),
                            'work': opportunities.work_summary(db, actor, now),
+                           'claim_windows': attempts.claim_windows(db, actor, now, identity),
                            'questions': library.question_counts(db, actor),
                            'chat': social.preview(db, actor, now, data.get('chat_limit', 10))}
     if action == 'opportunities':
@@ -519,8 +520,7 @@ def query(db, actor, action, data, now):
             if submission:
                 result['submission'] = {k: submission[k] for k in ('body', 'submitted_at')}
                 if submission['claimable_at'] and row['state'] == 'submitted':
-                    result['claimable_at'] = submission['claimable_at']
-                    result['can_claim_payment'] = actor == row['worker'] and now >= submission['claimable_at']
+                    result.update(attempts.claim_status(submission['claimable_at'], now, actor == row['worker']))
                 if result['terms']['dispute']:
                     result.update(dispute_details(db, row))
         return result

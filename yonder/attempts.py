@@ -153,6 +153,36 @@ def review_counts(db, actor, scope=PENDING):
     return counts
 
 
+def claim_windows(db, actor, now, identity):
+    # An already collectible job must not hide the next one still awaiting review.
+    # Rank the whole queue, not just the latest page of submissions.
+    sql = ''', windows AS (
+                 SELECT p.task_id,p.attempt_id,s.claimable_at,s.rowid seq,
+                        CASE WHEN s.claimable_at<=? THEN 'ready' ELSE 'upcoming' END phase
+                 FROM pending p JOIN submissions s ON s.attempt_id=p.attempt_id
+                 WHERE p.state='submitted' AND s.claimable_at IS NOT NULL
+             ), ranked AS (
+                 SELECT *,count(*) OVER (PARTITION BY phase) count,
+                        row_number() OVER (PARTITION BY phase ORDER BY claimable_at,seq) position
+                 FROM windows
+             )
+             SELECT phase,count,task_id,attempt_id,claimable_at FROM ranked WHERE position=1'''
+    result = {'publisher': {}, 'worker': {}}
+    for role, scope, counts in (('publisher', PENDING, 'review_counts'),
+                                ('worker', DELIVERIES, 'delivery_counts')):
+        if identity[counts]['submitted']:
+            for row in db.execute(scope + sql, (actor, now)):
+                item = dict(row)
+                phase = item.pop('phase')
+                result[role][phase] = item
+    return result
+
+
+def claim_status(claimable_at, now, as_worker):
+    ready = now >= claimable_at
+    return {'claimable_at': claimable_at, 'claim_ready': ready, 'can_claim_payment': as_worker and ready}
+
+
 def reviews(db, actor, before, now, page, *, as_worker=False):
     scope = DELIVERIES if as_worker else PENDING
     # Submissions are append-only. Neither a new offer nor a dispute changes the cursor.
@@ -176,10 +206,9 @@ def reviews(db, actor, before, now, page, *, as_worker=False):
     for item in result['items']:
         item['timed'] = bool(item['timed'])
         item['allows_dispute'] = bool(json.loads(item.pop('terms'))['dispute'])
-        if not item['claimable_at'] or item['state'] != 'submitted':
-            del item['claimable_at']
-        else:
-            item['can_claim_payment'] = as_worker and now >= item['claimable_at']
+        claimable_at = item.pop('claimable_at')
+        if claimable_at and item['state'] == 'submitted':
+            item.update(claim_status(claimable_at, now, as_worker))
     counts = review_counts(db, actor, scope)
     return result | {'total': sum(counts.values()), 'counts': counts}
 

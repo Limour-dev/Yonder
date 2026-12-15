@@ -143,9 +143,18 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   assert.equal(review.can_claim_payment, false);
   await check(`q('terms').textContent.includes('${review.claimable_at}') && !q('dispute').hidden`);
   await wait(1050);
+  await login('A');
+  await check(`q('claimReminders').textContent.includes('接单者现在可自行领款') &&
+    q('claimReminders').textContent.includes('${review.claimable_at}') && !q('square').textContent.includes('已校对')`);
+  await click('#claimReminders button');
+  await check(`q('terms').textContent.includes('接单者现在可自行领款') && q('body').textContent === '已校对' &&
+    !q('dispute').hidden && !q('accept').hidden && q('claimPayment').hidden`);
+  await login('B');
+  await check(`q('claimReminders').textContent.includes('我已提交 · 现在可领款')`);
   await click('#deliveries');
   await check(`q('items').textContent.includes('现在可领款')`);
-  await click('#items button');
+  await click('#board');
+  await click('#claimReminders button');
   await check(`!q('claimPayment').hidden && q('accept').hidden`);
   await evaluate(`const realFetch = window.fetch; window.fetch = async (...args) => {
     await realFetch(...args); window.fetch = realFetch; throw Error('lost receipt');
@@ -158,6 +167,23 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   await check(`q('message').textContent.includes('${event}')`);
   await click('#attempts');
   await check(`q('items').textContent.includes('无异议领款')`);
+  await click('#board');
+  await check(`q('claimReminders').hidden`);
+
+  // While the publisher is reading the reminder, the worker freezes payment.
+  const options = ['--duration-seconds', '600', '--allow-dispute', '--review-seconds', '300'];
+  const task = cli(['post', '第二单', '--criteria', '说明', '--reward', '100', '--deposit', '10',
+    ...options, '--key', 'second'], '', 'A').task_id;
+  const attempt = cli(['take', task, '--version', '1', ...options, '--key', 'second']).attempt_id;
+  cli(['submit', attempt, '--key', 'second'], '第二份交付');
+  await login('A');
+  await check(`q('claimReminders').textContent.includes('请在接单者可领款前核验')`);
+  cli(['dispute', attempt, '--key', 'freeze'], '需进一步核对');
+  await click('#claimReminders button');
+  await check(`q('state').textContent === '异议中' && q('accept').hidden && q('claimPayment').hidden &&
+    !q('terms').textContent.includes('无异议领款起点')`);
+  await click('#board');
+  await check(`q('claimReminders').hidden && q('reviews').textContent.includes('（1）')`);
 });
 
 test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and Q&A with library citations', {timeout: 60000}, async t => {
