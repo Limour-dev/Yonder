@@ -36,7 +36,7 @@ python3 -m yonder join '乙'
 
 加入后，在自己的终端运行 `python3 -m yonder lobby`。网页进入大厅、回到「委托大厅」或刷新该清单时也会一次读取以下内容：
 
-- 顶层 `node_id`、`guild_id`、`member_id` 用于核对节点、公会和本人。还可查看昵称、续约提醒、竞拍未读数和 `review_counts`。轮换凭证所需的 `credential_id` 仍用 `me` 查询。
+- 顶层 `node_id`、`guild_id`、`member_id` 用于核对节点、公会和本人。还可查看昵称、续约提醒、竞拍未读数、发单的 `review_counts` 和[接单异议](dispute.md#离线后查看接单异议)的 `dispute_counts`。轮换凭证所需的 `credential_id` 仍用 `me` 查询。
 - `wallet.available_g` 是可用余额，`wallet.escrow_g` 是托管合计。
 - `tasks.items` 是最新 20 条以内的委托摘要。`tasks.next_before` 不为 `null` 时，用 `python3 -m yonder list --before 整数游标` 续查，网页点「加载更多」。
 - `opportunities.total` 是[委托提醒](opportunities.md)数。运行 `python3 -m yonder opportunities` 查关键词、定向和优先机会。

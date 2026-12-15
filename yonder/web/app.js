@@ -3,6 +3,7 @@ const states = {open: '待接单', working: '进行中', submitted: '待验收',
 const workStates = {open: states.open, working: states.working, pending_timeout: '已到期，待结算', submitted: states.submitted,
   disputed: states.disputed, accepted: '手动验收', settled: '双方和解', cancelled: states.cancelled,
   abandoned: '主动放弃', timed_out: '已超时'};
+const offerStates = {incoming: '对方已提案，待回应', outgoing: '我已提案，等待对方回应', no_offer: '暂无和解方案'};
 const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', pay: '支付赏金',
   return: '退还资金', forfeit: '押金转赏金', name_bid: '竞拍托管', name_refund: '竞拍退款', name_rent: '昵称租金'};
 const access = {target_only: '仅指定成员', priority_then_open: '优先期后开放', open_except: '设有排除名单'};
@@ -210,6 +211,8 @@ function view(id) {
   $('postings').classList.toggle('active', id === 'listing' && listing === 'postings');
   $('reviews').classList.toggle('active', id === 'listing' && listing === 'reviews');
   $('outcomes').classList.toggle('active', id === 'listing' && listing === 'outcomes');
+  $('disputes').classList.toggle('active', id === 'listing' && listing === 'disputes');
+  $('offerFilter').hidden = id !== 'listing' || listing !== 'disputes';
   $('attempts').classList.toggle('active', id === 'listing' && listing === 'attempts');
   $('invites').classList.toggle('active', id === 'listing' && listing === 'invites');
   $('nameNotices').classList.toggle('active', id === 'listing' && listing === 'name-notices');
@@ -229,6 +232,11 @@ function renderAccount(me, funds) {
   if (me.review_counts) {
     const count = me.review_counts.submitted + me.review_counts.disputed;
     $('reviews').textContent = count ? `待验收与异议（${count}）` : '待验收与异议';
+  }
+  if (me.dispute_counts) {
+    const {incoming, outgoing, no_offer} = me.dispute_counts;
+    const total = incoming + outgoing + no_offer;
+    $('disputes').textContent = total ? `接单异议（${total} · 待回应 ${incoming}）` : '接单异议';
   }
   if (listing === 'rare-names') renderLease(me);
   $('available').textContent = money(funds.available_g);
@@ -304,6 +312,16 @@ function review(row) {
   const open = text('button', '核对委托与交付', 'quiet');
   open.onclick = () => run(() => show(row.task_id, row.attempt_id));
   node.append(open);
+  return node;
+}
+
+function workerDispute(row) {
+  const node = workEntry(row);
+  const open = text('button', '核对交付与异议', 'quiet');
+  open.onclick = () => run(() => show(row.task_id, row.attempt_id));
+  node.append(text('span', offerStates[row.offer_status]),
+    text('small', `${new Date(row.disputed_at).toLocaleString()} 提出异议 · 发布者 ${row.publisher}`),
+    text('small', `委托 ${row.task_id} · v${row.version} · 尝试 ${row.attempt_id}`), open);
   return node;
 }
 
@@ -500,6 +518,7 @@ const listings = {
   postings: ['我发布的委托 · 待接与执行中', posting, '暂无待接或执行中的委托。已提交的委托请看「待验收与异议」。'],
   reviews: ['我发布的委托 · 待验收与异议', review, '暂无待验收或有异议的交付。'],
   outcomes: ['我发布的委托 · 结案记录', outcome, '暂无已验收、和解或撤单的委托。'],
+  disputes: ['我接的委托 · 未解决的异议', workerDispute, '暂无未解决的接单异议。'],
   attempts: ['我的履约记录', attempt, '还没有接过委托。'],
   invites: ['邀请记录', invitation, '暂无邀请。点击「生成邀请码」发出第一份邀请。'],
   'rare-names': ['稀有昵称', auction, '本公会未设置稀有昵称。'],
@@ -824,9 +843,16 @@ function renderLobby(snapshot) {
   if (!lines.length) $('chatter').append(text('p', '还没有人发言。来打个招呼，或找一位一起做事的同伴。'));
 }
 
-async function list(action, before = 0) {
+let incomingOnly = false;
+async function list(action, before = 0, incoming = incomingOnly) {
   if (action === 'list' && !before) return renderLobby(await api('lobby'));
-  const page = await api(action, {before});
+  const data = {before};
+  if (action === 'disputes' && incoming) data.incoming = true;
+  const page = await api(action, data);
+  if (action === 'disputes') {
+    incomingOnly = incoming;
+    $('offerFilter').textContent = incoming ? '查看全部接单异议' : '只看待回应';
+  }
   renderList(action, before, page);
   await refreshAccount(action === 'name-notices' ? page : undefined);
 }
@@ -840,16 +866,20 @@ function renderList(action, before, page) {
   const summary = $('listSummary');
   summary.hidden = !page.total || !page.counts;
   if (!summary.hidden) {
-    const counts = Object.keys(workStates).filter(key => page.counts[key])
-      .map(key => `${workStates[key]} ${page.counts[key]}`);
+    const labels = action === 'disputes' ? offerStates : workStates;
+    const counts = Object.keys(labels).filter(key => page.counts[key])
+      .map(key => `${labels[key]} ${page.counts[key]}`);
     const totals = {attempts: `接单共 ${page.total} 次`, postings: `未交付 ${page.total} 单`,
+      disputes: `${incomingOnly ? '筛选结果' : '未解决'} ${page.total} 单`,
       reviews: `未结案 ${page.total} 单`, outcomes: `已结案 ${page.total} 单`};
     const total = totals[action];
     summary.textContent = `${total} · ${counts.join(' · ')}`;
   }
   if (!before) $('items').replaceChildren();
   $('items').append(...page.items.map(render));
-  if (!$('items').childElementCount) $('items').append(text('p', empty));
+  if (!$('items').childElementCount) {
+    $('items').append(text('p', action === 'disputes' && incomingOnly ? '暂无待回应的和解方案。' : empty));
+  }
   next = page.next_before;
   $('more').hidden = next === null;
 }
@@ -859,6 +889,8 @@ $('ledger').onclick = () => run(() => list('history'));
 $('postings').onclick = () => run(() => list('postings'));
 $('reviews').onclick = () => run(() => list('reviews'));
 $('outcomes').onclick = () => run(() => list('outcomes'));
+$('disputes').onclick = () => run(() => list('disputes', 0, false));
+$('offerFilter').onclick = () => run(() => list('disputes', 0, !incomingOnly));
 $('attempts').onclick = () => run(() => list('attempts'));
 $('invites').onclick = () => run(() => list('invites'));
 $('names').onclick = () => run(() => list('rare-names'));

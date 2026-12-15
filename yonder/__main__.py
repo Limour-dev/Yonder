@@ -44,7 +44,7 @@ def arguments():
     revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
     revoke.add_argument('invite_id', help='full ID from invites, not the code; same ID retries')
     commands.add_parser('me', help='show my membership')
-    lobby = commands.add_parser('lobby', help='membership, wallet, board, work, task alerts and chat previews')
+    lobby = commands.add_parser('lobby', help='membership, wallet, board, work, dispute counts, task alerts and chat previews')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS, help='0..20 previews (default 10)')
     subscribe = commands.add_parser('subscribe', help='watch open jobs by title or criteria; never takes work')
     subscribe.add_argument('keyword', help='literal substring, 1..64 characters')
@@ -105,6 +105,7 @@ def arguments():
                               ('search', 'search published article titles and bodies by literal substring'),
                               ('opportunities', 'my keywords and eligible, undismissed matches or targeted jobs'),
                               ('attempts', 'my work attempts, outcomes and payments'),
+                              ('disputes', 'unresolved disputes on jobs I took'),
                               ('postings', 'open and in-progress jobs I published'),
                               ('reviews', 'pending submissions and disputes on jobs I published'),
                               ('outcomes', 'closed jobs I published, refunds and payouts'),
@@ -120,6 +121,9 @@ def arguments():
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my articles')
         if action in ('people', 'search'):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
+        if action == 'disputes':
+            page.add_argument('--incoming', action='store_true', default=argparse.SUPPRESS,
+                              help='only where the latest settlement offer is from the publisher')
         if action == 'history':
             page.add_argument('--event-id', default=argparse.SUPPRESS,
                               help='only my transfers for one receipt event or closing_event_id')

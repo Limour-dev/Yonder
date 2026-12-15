@@ -579,12 +579,29 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   cli(['extend', attempt, '--add-deposit', '50', '--key', 'longer'], '', 'A');
   cli(['submit', attempt, '--key', 'worker-submit'], 'private delivery', 'A');
   const objection = cli(['dispute', attempt, '--key', 'worker-dispute'], 'missing sources');
-  cli(['propose', attempt, '--after-id', objection.event_id, '--publisher-refund', '200', '--key', 'refund']);
-  await click('#attempts');
+  await click('#board');
+  await check(`q('disputes').textContent === '接单异议（1 · 待回应 0）'`);
+  await click('#disputes');
+  await check(`q('items').textContent.includes('暂无和解方案') && q('items').textContent.includes('${attempt}')`);
+  await click('#offerFilter');
+  await check(`q('items').textContent.includes('暂无待回应')`);
+  const counter = cli(['propose', attempt, '--after-id', objection.event_id, '--publisher-refund', '0', '--key', 'counter'], '', 'A');
+  await click('#refresh');
+  await check(`q('items').textContent.includes('暂无待回应')`);
+  await click('#offerFilter');
+  await check(`q('items').textContent.includes('等待对方回应')`);
+  const refund = cli(['propose', attempt, '--after-id', counter.event_id, '--publisher-refund', '200', '--key', 'refund']);
+  await click('#board');
+  await check(`q('disputes').textContent === '接单异议（1 · 待回应 1）'`);
+  await click('#disputes');
+  await click('#offerFilter');
+  await check(`q('items').textContent.includes('对方已提案') && q('listSummary').textContent.includes('待回应 1')`);
+  await check(`!['private delivery', 'missing sources', '${refund.event_id}'].some(s => q('items').textContent.includes(s))`);
   await click('#items button');
   await check(`!q('settle').hidden && q('caseDetails').textContent.includes('接单者实收赏金 0 G · 退押 100 G')`);
   await click('#settle');
   assert.equal(cli(['outcomes']).items[0].publisher_refund_g, 200);
+  await check(`q('disputes').textContent === '接单异议'`);
 
   // Opening a third party's disputed job must clear the previous private details.
   const privateCase = cli([...post, ...terms, '--key', 'private-case']);

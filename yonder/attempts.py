@@ -1,4 +1,4 @@
-"""Read-only worker history and publisher queues."""
+"""Read-only worker history, unresolved disputes and publisher queues."""
 
 import json
 
@@ -147,6 +147,41 @@ def reviews(db, actor, before, page):
     for item in result['items']:
         item['timed'] = bool(item['timed'])
     counts = review_counts(db, actor)
+    return result | {'total': sum(counts.values()), 'counts': counts}
+
+
+# The dispute stays on file after settlement. Only the current worker on a
+# still-submitted task needs a reminder. Replacing an offer never moves the cursor.
+DISPUTED = '''WITH disputed AS (
+    SELECT d.rowid seq,t.id task_id,t.version,t.publisher,d.attempt_id,d.event_id,
+           CASE WHEN e.actor IS NULL THEN 'no_offer'
+                WHEN e.actor=a.worker THEN 'outgoing' ELSE 'incoming' END offer_status
+    FROM tasks t JOIN attempts a ON a.id=t.current_attempt
+    JOIN disputes d ON d.attempt_id=a.id
+    LEFT JOIN events e ON e.id=(SELECT event_id FROM offers WHERE attempt_id=a.id ORDER BY seq DESC LIMIT 1)
+    WHERE t.state='submitted' AND a.worker=?
+), selected AS (
+    SELECT * FROM disputed WHERE ?=0 OR offer_status='incoming'
+) '''
+
+
+def dispute_counts(db, actor, incoming=False):
+    counts = {'incoming': 0, 'outgoing': 0, 'no_offer': 0}
+    sql = DISPUTED + 'SELECT offer_status,count(*) FROM selected GROUP BY offer_status'
+    counts.update(db.execute(sql, (actor, incoming)))
+    return counts
+
+
+def disputes(db, actor, before, incoming, page):
+    counts = dispute_counts(db, actor, incoming)
+    sql = ''', batch AS (
+                 SELECT * FROM selected WHERE (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?
+             )
+             SELECT b.seq,b.task_id,b.version,b.publisher,b.attempt_id,b.offer_status,
+                    c.title,e.created_at disputed_at
+             FROM batch b JOIN contracts c ON c.task_id=b.task_id AND c.version=b.version
+             JOIN events e ON e.id=b.event_id ORDER BY b.seq DESC'''
+    result = page(db, DISPUTED + sql, (actor, incoming, before, before))
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 

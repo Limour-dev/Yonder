@@ -227,6 +227,36 @@ class Reviews(ContractCase):
     def reviews(self, actor, before=0):
         return self.call(actor, 'reviews', {'before': before})
 
+    def test_filter_before_paging_and_order_by_dispute_not_offer(self):
+        options = OPTIONS | {'allow_dispute': True}
+        refs = []
+        for n in range(PAGE_SIZE + 2):
+            post = self.call(self.a, 'post', POST | options | {'reward_g': 1, 'deposit_g': 1}, str(n))
+            take = self.call(self.b, 'take', options | {'task_id': post['task_id'], 'version': 1}, str(n))
+            ref = {'attempt_id': take['attempt_id']}
+            self.call(self.b, 'submit', ref | {'body': 'done'}, str(n))
+            refs.append(ref)
+        offers = {}
+        # Identical wall times, reverse submission order, newest dispute has no offer.
+        for n, ref in enumerate(reversed(refs)):
+            case = self.call(self.a, 'dispute', ref | {'body': 'reason'}, str(n))
+            if ref != refs[0]:
+                proposal = ref | {'after_id': case['event_id'], 'publisher_refund_g': 0}
+                offers[ref['attempt_id']] = self.call(self.a, 'propose', proposal, str(n))['event_id']
+        query = {'before': 0, 'incoming': True}
+        first = self.call(self.b, 'disputes', query)
+        self.assertEqual(first['total'], PAGE_SIZE + 1)
+        self.assertEqual([r['attempt_id'] for r in first['items']], [r['attempt_id'] for r in refs[1:-1]])
+        # Replace the oldest proposal, settle one on the first page, then continue.
+        oldest, recent = refs[-1], refs[1]
+        self.call(self.a, 'propose', oldest | {'after_id': offers[oldest['attempt_id']], 'publisher_refund_g': 1})
+        self.call(self.b, 'settle', recent | {'offer_id': offers[recent['attempt_id']], 'publisher_refund_g': 0})
+        older = self.call(self.b, 'disputes', query | {'before': first['next_before']})
+        self.assertEqual(older['total'], PAGE_SIZE)
+        self.assertIsNone(older['next_before'])
+        self.assertEqual([r['attempt_id'] for r in older['items']], [refs[-1]['attempt_id']])
+        self.assert_ledger(2000)
+
     def test_pending_queues_are_independent_for_publishers_sharing_a_worker(self):
         self.call(self.c, 'join', self.invitation())
         refs = []
@@ -247,7 +277,7 @@ class Reviews(ContractCase):
         self.assertEqual(self.reviews(self.c)['total'], 1)
         self.assert_ledger(3000)
 
-    def test_only_publisher_sees_current_submission_and_latest_proposer(self):
+    def test_publisher_reviews_and_current_worker_disputes_follow_latest_offer(self):
         self.call(self.c, 'join', self.invitation())
         self.start_contract(OPTIONS | {'allow_dispute': True})
         self.assertEqual(self.reviews(self.a)['total'], 0)
@@ -270,13 +300,35 @@ class Reviews(ContractCase):
         self.assertTrue(row['timed'])
         self.assertEqual(row['submitted_at'], at(60))
         self.assertNotIn('private', str(pending))
+        query = {'before': 0}
+        incoming = query | {'incoming': True}
+        self.assertEqual(self.call(self.c, 'disputes', query)['total'], 0)
         case = self.call(self.c, 'dispute', ref | {'body': 'private reason'})
         self.assertIsNone(self.reviews(self.a)['items'][0]['latest_offer_actor'])
+        publisher = self.call(self.a, 'me')['member_id']
+        no_offer = self.call(self.c, 'disputes', query)
+        self.assertEqual(no_offer['counts'], {'no_offer': 1, 'incoming': 0, 'outgoing': 0})
+        alert, = no_offer['items']
+        self.assertEqual(alert, self.task | ref | dict(seq=alert['seq'], version=2, title=POST['title'],
+                                                      disputed_at=self.now, publisher=publisher, offer_status='no_offer'))
         proposal = ref | {'after_id': case['event_id'], 'publisher_refund_g': 100}
         first = self.call(self.a, 'propose', proposal)
-        publisher = self.call(self.a, 'me')['member_id']
+        offers = self.call(self.c, 'disputes', incoming)
+        self.assertEqual(offers['items'], [alert | {'offer_status': 'incoming'}])
+        self.assertEqual(offers['counts'], self.call(self.c, 'lobby')['dispute_counts'])
+        self.assertEqual(offers['counts']['incoming'], 1)
+        self.assertEqual(self.call(self.c, 'disputes', query), offers)  # not marked read
+        for other in (self.a, self.b):  # publisher and previous worker
+            self.assertEqual(self.call(other, 'disputes', query)['items'], [])
+            self.assertEqual(sum(self.call(other, 'lobby')['dispute_counts'].values()), 0)
+            self.reject('invalid_fields', other, 'disputes', query | {'worker': row['worker']})
+        self.reject('invalid_fields', self.c, 'disputes', query | {'incoming': 1})
         self.assertEqual(self.reviews(self.a)['items'][0]['latest_offer_actor'], publisher)
         last = self.call(self.c, 'propose', proposal | {'after_id': first['event_id'], 'publisher_refund_g': 150})
+        self.assertEqual(self.call(self.a, 'propose', proposal), first)  # replay cannot restore the old offer
+        self.assertEqual(self.call(self.c, 'disputes', incoming)['total'], 0)
+        self.assertEqual(self.call(self.c, 'disputes', query)['items'], [alert | {'offer_status': 'outgoing'}])
+        self.assertEqual(self.call(self.c, 'me')['dispute_counts']['outgoing'], 1)
         disputed = self.reviews(self.a)
         self.assertEqual(disputed['counts'], {'submitted': 0, 'disputed': 1})
         self.assertEqual(disputed['counts'], self.call(self.a, 'me')['review_counts'])
@@ -294,6 +346,8 @@ class Reviews(ContractCase):
         self.call(self.a, 'settle', ref | {'offer_id': last['event_id'], 'publisher_refund_g': 150})
         self.assertEqual(self.reviews(self.a)['total'], 0)
         self.assertEqual(self.call(self.a, 'me')['review_counts']['disputed'], 0)
+        self.assertEqual(self.call(self.c, 'disputes', query)['total'], 0)
+        self.assertEqual(sum(self.call(self.c, 'lobby')['dispute_counts'].values()), 0)
         self.assert_ledger(3000)
 
     def test_submission_order_and_cursor_survive_acceptance_and_new_work(self):

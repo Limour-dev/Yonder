@@ -295,8 +295,14 @@ class TwoClients(ClientCase):
         self.assertEqual(pending['counts'], {'submitted': 0, 'disputed': 1})
         self.assertEqual(pending['items'][0]['attempt_id'], attempt)
         self.assertNotIn(body, str(pending))
+        incoming = self.cli('B', 'disputes', '--incoming', '--before', '0')
+        self.assertEqual(incoming['counts'], self.cli('B', 'lobby')['dispute_counts'])
+        self.assertEqual(incoming['items'][0]['attempt_id'], attempt)
+        for hidden in (body, 'done', offer['event_id'], 'publisher_refund_g'):
+            self.assertNotIn(hidden, str(incoming))
         self.restore_snapshot('pending')
         self.assertEqual(self.cli('A', 'reviews'), pending)
+        self.assertEqual(self.cli('B', 'disputes'), incoming)
         row = self.cli('B', 'show', task)
         self.assertEqual(row['dispute']['body'], body)
         self.assertEqual(row['offer']['worker_reward_g'], 375)
@@ -308,6 +314,7 @@ class TwoClients(ClientCase):
         self.assertEqual(receipt['state'], 'completed')
         self.assertEqual(self.cli('B', *confirm), receipt)
         self.assertEqual(self.cli('A', 'reviews')['items'], [])
+        self.assertEqual(self.cli('B', 'disputes')['items'], [])
         closed = self.cli('A', 'outcomes')
         outcome, = closed['items']
         self.assertEqual((outcome['closing_event_id'], outcome['publisher_refund_g'], outcome['worker_reward_g']),

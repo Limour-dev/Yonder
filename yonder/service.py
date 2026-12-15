@@ -24,7 +24,7 @@ FIELDS = {
     'rotate': {'credential_id': 32, 'replacement_hash': 64},
     'me': {}, 'lobby': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
     'attempts': {'before': int}, 'postings': {'before': int}, 'reviews': {'before': int},
-    'outcomes': {'before': int},
+    'disputes': {'before': int}, 'outcomes': {'before': int},
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
     'show': {'task_id': 32}, 'take': {'task_id': 32, 'version': int},
     'decline-priority': {'task_id': 32, 'version': int},
@@ -104,6 +104,8 @@ def validate(action, data, key):
         fields['name'] = 64
     if action == 'bid-name' and 'replace_lease_id' in data:
         fields['replace_lease_id'] = 32
+    if action == 'disputes' and 'incoming' in data:
+        fields['incoming'] = bool
     if action == 'history' and 'event_id' in data:
         fields['event_id'] = 32
     if action in ('post', 'list') and 'parent_attempt_id' in data:
@@ -405,7 +407,10 @@ def query(db, actor, action, data, now):
         row = db.execute('''SELECT m.id member_id,m.joined_at,i.issuer invited_by
                             FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',
                          (actor,)).fetchone()
-        return dict(row) | names.identity(db, actor, now) | {'review_counts': attempts.review_counts(db, actor)}
+        return dict(row) | names.identity(db, actor, now) | {
+            'review_counts': attempts.review_counts(db, actor),
+            'dispute_counts': attempts.dispute_counts(db, actor),
+        }
     if action == 'name-notices':
         return names.notices(db, actor, data['before'], now, page)
     if action == 'rare-names':
@@ -422,6 +427,8 @@ def query(db, actor, action, data, now):
         return attempts.postings(db, actor, data['before'], now, page)
     if action == 'reviews':
         return attempts.reviews(db, actor, data['before'], page)
+    if action == 'disputes':
+        return attempts.disputes(db, actor, data['before'], data.get('incoming', False), page)
     if action == 'outcomes':
         return attempts.outcomes(db, actor, data['before'], page)
     if action == 'history':
