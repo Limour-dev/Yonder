@@ -48,26 +48,49 @@
     </section>
     <section id="guild" hidden>
       <div class="banner panel">
-        <div><div class="eyebrow">GUILD / <span id="guildId"></span></div><h1 id="name" dir="auto"></h1><small id="memberId"></small></div>
+        <div>
+          <div class="mode"><span id="level" class="badge"></span><button id="switchMode" class="quiet" hidden></button></div>
+          <h1 id="name" dir="auto"></h1>
+          <details id="identity"><summary>查看身份编号</summary>
+            <small>公会 <span id="guildId"></span></small><small id="memberId"></small>
+          </details>
+        </div>
         <div class="funds"><div>可用<strong id="available">—</strong></div><div>托管<strong id="escrow">—</strong></div></div>
       </div>
       <nav aria-label="公会">
-        <button id="board" class="tab">委托大厅</button><button id="ledger" class="tab">交易流水</button>
-        <button id="opportunities" class="tab">委托提醒</button>
-        <button id="talk" class="tab">消息</button><button id="directory" class="tab">找同伴</button>
-        <button id="library" class="tab">图书馆</button>
-        <button id="questions" class="tab">公会问答</button>
-        <button id="postings" class="tab">待接与执行中</button>
-        <button id="reviews" class="tab">待验收与异议</button>
-        <button id="outcomes" class="tab">发单结案记录</button>
-        <button id="work" class="tab">我的待交付</button>
-        <button id="deliveries" class="tab">我已提交</button>
-        <button id="disputes" class="tab">接单异议</button>
-        <button id="attempts" class="tab">履约记录</button>
-        <button id="names" class="tab">昵称租约</button>
-        <button id="nameNotices" class="tab">昵称通知</button>
-        <button id="invites" class="tab" hidden>邀请记录</button>
-        <button id="invite" class="quiet" hidden>生成邀请码</button><button id="create">＋ 发布委托</button>
+        <button id="board" class="tab">委托大厅</button>
+        <button id="myJobs" class="tab simpleOnly" aria-expanded="false" aria-controls="jobLinks">我的委托</button>
+        <button id="talk" class="tab">消息</button>
+        <button id="extras" class="tab simpleOnly" aria-expanded="false" aria-controls="extraLinks">更多</button>
+        <button id="create">＋ 发布委托</button>
+        <div id="jobLinks" class="navLinks" hidden>
+          <div><strong>我接的</strong>
+            <button id="work" class="tab">我的待交付</button>
+            <button id="deliveries" class="tab">我已提交</button>
+            <button id="disputes" class="tab">接单异议</button>
+            <button id="attempts" class="tab">履约记录</button>
+          </div>
+          <div><strong>我发的</strong>
+            <button id="postings" class="tab">待接与执行中</button>
+            <button id="reviews" class="tab">待验收与异议</button>
+            <button id="outcomes" class="tab">发单结案记录</button>
+          </div>
+        </div>
+        <div id="extraLinks" class="navLinks" hidden>
+          <div><strong>公会</strong>
+            <button id="directory" class="tab">找同伴</button>
+            <button id="library" class="tab">图书馆</button>
+            <button id="questions" class="tab">公会问答</button>
+            <button id="invites" class="tab" hidden>邀请记录</button>
+            <button id="invite" class="quiet" hidden>生成邀请码</button>
+          </div>
+          <div><strong>个人</strong>
+            <button id="ledger" class="tab">交易流水</button>
+            <button id="opportunities" class="tab">委托提醒</button>
+            <button id="names" class="tab">昵称租约</button>
+            <button id="nameNotices" class="tab">昵称通知</button>
+          </div>
+        </div>
       </nav>
       <p id="renewal" class="terms" role="status" hidden></p>
       <dialog id="issued" class="panel" aria-labelledby="issued-title">
@@ -84,13 +107,20 @@
       <div id="pageStatus" role="status" hidden></div>
       <section id="detailPreview" class="panel box" hidden></section>
       <section id="square" class="panel social" hidden>
+        <div id="starter" hidden>
+          <strong>从第一单开始</strong>
+          <p>点开委托查看条件，或发布自己的需求。发单或接单首次通过手动验收后，升至 Lv.2，解锁高级大厅。</p>
+        </div>
+        <div class="simpleOnly" id="quickLinks"></div>
         <div id="claimReminders" hidden></div>
         <div id="workReminder" class="row" hidden></div>
-        <div id="questionReminder" class="row" hidden>
-          <button id="pendingQuestions" class="quiet"></button><button id="unansweredQuestions" class="quiet"></button>
+        <div class="advancedOnly">
+          <div id="questionReminder" class="row" hidden>
+            <button id="pendingQuestions" class="quiet"></button><button id="unansweredQuestions" class="quiet"></button>
+          </div>
+          <div class="row"><h2>公屏</h2><button class="quiet" id="openChat">加入聊天 →</button></div>
+          <div id="chatter"></div>
         </div>
-        <div class="row"><h2>公屏</h2><button class="quiet" id="openChat">加入聊天 →</button></div>
-        <div id="chatter"></div>
       </section>
       <section id="community" hidden>
         <div class="row"><h2>找同伴</h2><button class="quiet" id="editBio">我的档案</button></div>
@@ -282,12 +312,15 @@
             <small>从发布起计时。优先期届满或指定成员提前放弃优先权后，其他未被排除的成员也可接单。</small>
             <label>排除成员<textarea name="excluded_member_ids" rows="2" placeholder="每行一个成员 ID，最多 64 人" spellcheck="false"></textarea></label>
           </details>
-          <label>执行时限（秒）· 可选<input name="duration_seconds" type="number" min="1" max="2147483647" placeholder="留空为无期限"></label>
-          <label><input name="allow_abandon" type="checkbox"> 允许接单者留失败经验后主动放弃（须填写时限）</label>
-          <label>每次延期（秒）· 须允许主动放弃<input name="extension_seconds" type="number" min="1" max="2147483647" placeholder="留空则不能延期"></label>
-          <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包（须填写时限）</label>
-          <label><input name="allow_dispute" type="checkbox"> 允许双方在提交后、验收前提出异议（须填写时限）</label>
-          <label>无异议可领款等待期（秒）· 须允许异议<input name="review_seconds" type="number" min="1" max="2147483647" placeholder="留空不允许接单者自行领款"></label>
+          <details id="timing">
+            <summary>执行时限与附加条款（可选）</summary>
+            <label>执行时限（秒）<input name="duration_seconds" type="number" min="1" max="2147483647" placeholder="留空为无期限"></label>
+            <label><input name="allow_abandon" type="checkbox"> 允许接单者留失败经验后主动放弃（须填写时限）</label>
+            <label>每次延期（秒）· 须允许主动放弃<input name="extension_seconds" type="number" min="1" max="2147483647" placeholder="留空则不能延期"></label>
+            <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包（须填写时限）</label>
+            <label><input name="allow_dispute" type="checkbox"> 允许双方在提交后、验收前提出异议（须填写时限）</label>
+            <label>无异议可领款等待期（秒）· 须允许异议<input name="review_seconds" type="number" min="1" max="2147483647" placeholder="留空不允许接单者自行领款"></label>
+          </details>
           <p class="terms"></p><button>托管赏金并发布</button>
         </form>
       </section>

@@ -143,6 +143,8 @@ class Attempts(ContractCase):
         ref = dict(attempt_id=last['attempt_id'])
         self.call(self.c, 'submit', ref | {'body': 'private delivery'})
         self.call(self.a, 'accept', ref)
+        self.assertIs(self.call(self.b, 'me')['has_accepted_task'], False)
+        self.assertIs(self.call(self.c, 'me')['has_accepted_task'], True)
         first = self.call(self.b, 'history', query)
         self.assertEqual(len(first['items']), PAGE_SIZE)
         second = self.call(self.b, 'history', query | {'before': first['next_before']})
@@ -186,6 +188,8 @@ class Attempts(ContractCase):
         receipt = self.call(self.a, 'settle', args)
         self.assertEqual(self.call(self.a, 'settle', args), receipt)
         self.check_record(settled=1)
+        for actor in (self.a, self.b):
+            self.assertIs(self.call(actor, 'me')['has_accepted_task'], False)
         closed = self.records(self.b)
         self.assertNotIn('private', str(closed))
         self.assertEqual((closed['total'], closed['counts']['settled']), (1, 1))

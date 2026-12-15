@@ -61,6 +61,7 @@ async function browser(t, home) {
     async open(url) {
       await call('browsingContext.navigate', {context, url, wait: 'complete'});
       await evaluate(`window.confirm = () => true; window.q = id => document.getElementById(id)`);
+      await evaluate(`window.visible = id => q(id).checkVisibility()`);
     },
     async upload(id, file) {
       const {sharedId} = await evaluate(`q('${id}')`);
@@ -196,6 +197,8 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   }
   await login('A');
   await click('#create');
+  await click('#timing summary');
+  await check(`q('timing').open && !visible('switchMode')`);
   await evaluate(`const f = q('post').elements;
     f.title.value = '校对'; f.criteria.value = '简短文本'; f.reward_g.value = 500; f.deposit_g.value = 100;
     f.duration_seconds.value = 600; f.review_seconds.value = 1`);
@@ -223,6 +226,8 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
     !q('dispute').hidden && !q('accept').hidden && q('claimPayment').hidden`);
   await login('B');
   await check(`q('claimReminders').textContent.includes('我已提交 · 现在可领款')`);
+  await check(`visible('claimReminders') && !visible('chatter') && !visible('switchMode')`);
+  await click('#myJobs');
   await click('#deliveries');
   await check(`q('items').textContent.includes('现在可领款')`);
   await click('#board');
@@ -235,12 +240,14 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   await check(`!q('retry').hidden`);
   await click('#retry');
   await check(`q('claimPayment').hidden && q('available').textContent === '1,500 G'`);
+  await check(`!visible('switchMode')`);
   const event = cli(['outcomes'], '', 'A').items[0].closing_event_id;
   await check(`q('message').textContent.includes('${event}')`);
   await check(`q('closing').innerText.includes('无异议领款') && q('closing').innerText.includes('结案事件 ${event}') &&
     q('closing').innerText.includes('实收赏金 500 G · 退押 100 G') && !q('closing').textContent.includes('本人实付')`);
   await click('#closing button');
   await check(`q('closing').innerText.includes('收到赏金 · 500 G') && q('closing').innerText.includes('退还押金 · 100 G')`);
+  await click('#myJobs');
   await click('#attempts');
   await check(`q('items').textContent.includes('无异议领款')`);
   await click('#board');
@@ -714,6 +721,12 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#retry');
   await check(`!q('backup').hidden && !q('code').value && q('available').textContent === '1,000 G'`);
   await check(`q('name').innerText === '测试甲' && !q('invite').hidden`);
+  await check(`q('quickLinks').textContent.includes('生成邀请码')`);
+  await check(`q('level').textContent === 'Lv.1 · 简易大厅' && visible('starter') && !visible('switchMode')`);
+  await check(`!visible('chatter') && !visible('ledger') && !visible('reviews')`);
+  await check(`!q('identity').open && visible('talk') && visible('create')`);
+  await click('#extras');
+  await check(`visible('invite') && visible('ledger') && !visible('reviews')`);
   await click('#invite');
   await check(`q('issued').open && q('issuedCode').value.length === 24`);
   const issued = (await evaluate(`q('issuedCode').value`)).value;
@@ -723,8 +736,10 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#issued button:last-child');
   await check(`!q('issued').open && !q('issuedCode').value`);
   const b = cli(['join', 'Test B'], issued);
+  await click('#extras');
   await click('#invites');
   await check(`q('items').textContent.includes('已使用') && !q('items').querySelector('button')`);
+  await click('#extras');
   await click('#invite');
   const cancelled = (await evaluate(`q('issuedCode').value`)).value;
   await click('#issued button:last-child');
@@ -740,6 +755,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#retry');
   await check(`q('items').textContent.includes('已撤回') && !q('items').querySelector('button')`);
   await click('#create');
+  await check(`!visible('extraLinks') && !q('timing').open`);
   await evaluate(`const form = q('post').elements;
     form.title.value = '翻译'; form.criteria.value = 'Translate';
     form.reward_g.value = 500; form.deposit_g.value = 100;
@@ -757,14 +773,19 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.equal(tasks.length, 1);
   const task = cli(['show', tasks[0].task_id]);
   const a = cli(['take', task.task_id, '--version', String(task.version), '--key', 'first']);
+  await click('#myJobs');
+  await check(`visible('postings') && visible('reviews') && !visible('ledger')`);
   await click('#postings');
+  await check(`!visible('jobLinks')`);
   await check(`q('listSummary').textContent.includes('进行中 1') && q('items').textContent.includes('${b.member_id}')`);
   await check(`q('items').textContent.includes('${a.attempt_id}') && q('items').textContent.includes('无期限')`);
   cli(['submit', a.attempt_id, '--key', 'deliver'], '<img src=x>你好');
   await click('#refresh');
   await check(`q('listSummary').hidden && q('items').textContent.includes('暂无待接')`);
   await check(`q('reviews').textContent.includes('（1）')`);
-  await click('#reviews');
+  await click('#board');
+  await check(`!visible('switchMode') && visible('quickLinks') && q('quickLinks').textContent.includes('待验收')`);
+  await click('#quickLinks button');
   await check(`q('listSummary').textContent.includes('待验收 1') && q('items').textContent.includes('${a.attempt_id}')`);
   await check(`!q('items').textContent.includes('你好') && q('items').querySelectorAll('button').length === 1`);
   await click('#items button');
@@ -772,6 +793,10 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#accept');
   await check(`q('available').textContent === '500 G' && q('escrow').textContent === '0 G' && q('state').innerText === '已结算'`);
   assert.equal(cli(['wallet']).available_g, 1500);
+  assert.equal(cli(['me']).has_accepted_task, true);
+  await check(`q('level').textContent === 'Lv.2 · 简易大厅' && visible('switchMode') && !visible('ledger')`);
+  await click('#switchMode');
+  await check(`visible('detail') && visible('ledger') && visible('reviews') && !visible('myJobs')`);
   await click('#reviews');
   await check(`q('reviews').textContent === '待验收与异议' && q('items').textContent.includes('暂无待验收')`);
   await click('#attempts');
@@ -821,6 +846,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('available').textContent === '500 G' && q('items').querySelectorAll('.card').length === 3`);
   assert.equal((await evaluate(`window.fetch = fetchLogin; lobbyRequests.join(',')`)).value, '/v1/lobby');
   await check(`q('opportunities').textContent.includes('（1）')`);
+  await check(`visible('switchMode') && !visible('ledger') && q('quickLinks').textContent.includes('委托提醒')`);
+  await click('#switchMode');
   await evaluate(`const pages = []; let releasePage;
     window.fetch = async (...args) => {
       pages.push(args[0]);
@@ -896,6 +923,10 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   // Discover a collaborator in the public square; no HTML, auto-read or private draft reuse.
   cli(['chat', '--key', 'intro'], '我能协作');
   await click('#board');
+  await check(`visible('chatter') && !visible('starter') && q('level').textContent.includes('高级大厅')`);
+  await click('#switchMode');
+  await check(`!visible('chatter') && !visible('ledger') && visible('myJobs') && visible('items')`);
+  await click('#switchMode');
   await check(`q('chatter').textContent.includes('暂无公开档案')`);
   await click('#chatter button');
   await check(`q('people').textContent.includes('${b.member_id}') && q('people').textContent.includes('私聊')`);

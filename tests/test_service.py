@@ -207,11 +207,13 @@ class Operations(GuildTest):
         with patch.object(names, 'identity', accept_during_read):
             snapshot = self.call(self.a, 'lobby')
         self.assertEqual(snapshot['review_counts']['submitted'], 1)
+        self.assertIs(snapshot['has_accepted_task'], False)
         self.assertEqual(snapshot['tasks']['items'][0]['state'], 'submitted')
         self.assertEqual(snapshot['wallet'], {'available_g': 500, 'escrow_g': 500})
         for actor, available in [(self.a, 500), (self.b, 1500)]:
             fresh = self.call(actor, 'lobby')
             self.assertEqual(fresh['review_counts']['submitted'], 0)
+            self.assertIs(fresh['has_accepted_task'], True)
             self.assertEqual(fresh['tasks']['items'][0]['state'], 'completed')
             self.assertEqual(fresh['wallet'], {'available_g': available, 'escrow_g': 0})
             self.assertNotIn('credential_id', fresh)

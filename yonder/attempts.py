@@ -82,6 +82,16 @@ def inspect_attempt(db, attempt_id, now):
     return dict(row) if row else {'state': 'missing'}
 
 
+def has_accepted_task(db, actor):
+    # One acceptance suffices for either role. Match the worker's original
+    # attempt, not a previous worker on a reopened task.
+    row = db.execute('''SELECT EXISTS(SELECT 1 FROM events WHERE actor=?1 AND action='accept')
+        OR EXISTS(SELECT 1 FROM events t WHERE t.actor=?1 AND t.action='take'
+                  AND (SELECT action FROM events WHERE object_id=t.object_id
+                       AND action IN ('accept','settle','claim-payment'))='accept')''', (actor,)).fetchone()
+    return bool(row[0])
+
+
 def attempt_counts(db, actor, now):
     counts = dict.fromkeys(STATES, 0)
     sql = TAKES + CLASSIFIED + 'SELECT state,count(*) FROM mine GROUP BY state'

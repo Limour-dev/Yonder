@@ -51,7 +51,22 @@ input::file-selector-button { border: 0; border-radius: 6px; padding: 7px 10px; 
 nav { margin: 20px 0 28px; padding-bottom: 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; gap: 6px; }
 .tab { padding-inline: 10px; background: none; color: #516864; }
 .active { color: var(--teal); background: #dfece4; }
-#invite, #invite[hidden] + #create { margin-left: auto; }
+#create { margin-left: auto; }
+.mode, .navLinks > div, #quickLinks { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.mode button, #identity summary { font-size: 14px; }
+.mode button, .navLinks button { padding: 6px 10px; }
+#identity small { display: block; }
+#guild:not(.advanced) .advancedOnly, .advanced .simpleOnly { display: none !important; }
+nav [aria-expanded]::after { content: ' ▾'; }
+nav [aria-expanded=true] { background: #dfece4; color: var(--teal); }
+.navLinks { flex-basis: 100%; border-top: 1px solid var(--line); padding-top: 6px; }
+.navLinks strong { min-width: 4rem; padding-left: 10px; font-size: 14px; }
+#starter p { margin: 4px 0 0; }
+#quickLinks:not(:empty) { margin-top: 10px; }
+#guild:not(.advanced) #square:not(:has(#starter:not([hidden]), #quickLinks:not(:empty),
+    #claimReminders:not([hidden]), #workReminder:not([hidden]))) { display: none; }
+#guild:not(.advanced) #square .row { padding: 10px 0 0; margin: 0; border: none; }
+#post details { margin-bottom: 14px; }
 .entry button { justify-self: start; }
 #leases { margin-bottom: 24px; }
 .entry form { max-width: 24rem; }
@@ -98,5 +113,7 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
   .card b { text-align: end; }
   nav { gap: 4px; }
   nav button { font-size: 14px; padding: 10px; }
+  .navLinks > div { gap: 2px; }
+  .navLinks strong { flex-basis: 100%; margin-top: 8px; }
   header:has(#backup:not([hidden])) .tag { display: none; }
 }

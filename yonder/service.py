@@ -555,6 +555,7 @@ def query(db, actor, action, data, now):
                             FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',
                          (actor,)).fetchone()
         return dict(row) | names.identity(db, actor, now) | {
+            'has_accepted_task': attempts.has_accepted_task(db, actor),
             'review_counts': attempts.review_counts(db, actor),
             **attempts.worker_counts(db, actor),
         }

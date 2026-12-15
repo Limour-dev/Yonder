@@ -317,6 +317,38 @@ async function pageRead(action, data, paint) {
   paint(page, false);
 }
 
+// The layout is local to this page. Only a fresh account snapshot can unlock it.
+let advanced = false;
+const menus = [$('myJobs'), $('extras')];
+function expandMenu(selected) {
+  for (const menu of menus) {
+    const open = advanced || menu === selected;
+    menu.setAttribute('aria-expanded', String(open));
+    $(menu.getAttribute('aria-controls')).hidden = !open;
+  }
+}
+
+document.querySelector('nav').addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (button) expandMenu(button.getAttribute('aria-expanded') === 'false' ? button : null);
+});
+
+function renderMode(unlocked) {
+  if (!unlocked) advanced = false;
+  $('guild').classList.toggle('advanced', advanced);
+  $('level').textContent = `Lv.${unlocked ? 2 : 1} · ${advanced ? '高级大厅' : '简易大厅'}`;
+  $('starter').hidden = unlocked;
+  $('switchMode').hidden = !unlocked;
+  $('switchMode').textContent = advanced ? '切回简易大厅' : '打开高级大厅';
+}
+
+$('switchMode').onclick = () => {
+  if ($('switchMode').hidden) return;
+  advanced = !advanced;
+  renderMode(true);
+  expandMenu();
+};
+
 function view(id) {
   $('pageStatus').hidden = $('detailPreview').hidden = true;
   for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations']) $(section).hidden = section !== id;
@@ -355,6 +387,7 @@ async function refreshAccount() {
 }
 
 function renderAccount(me, funds) {
+  renderMode(me.has_accepted_task);
   $('name').textContent = me.name;
   renderReminders(me);
   if (me.review_counts) {
@@ -1529,6 +1562,24 @@ function renderClaimReminders({publisher, worker}) {
   panel.hidden = !panel.childElementCount;
 }
 
+function quickLinks(snapshot) {
+  const links = $('quickLinks');
+  links.replaceChildren();
+  function shortcut(id, count) {
+    if (!count) return;
+    const button = text('button', $(id).textContent, 'quiet');
+    button.onclick = () => $(id).click();
+    links.append(button);
+  }
+  const {review_counts, delivery_counts, opportunities, questions, unread_name_notices} = snapshot;
+  shortcut('reviews', review_counts.submitted + review_counts.disputed);
+  shortcut('disputes', delivery_counts.disputed);
+  shortcut('opportunities', opportunities.total);
+  shortcut('pendingQuestions', questions.pending);
+  shortcut('nameNotices', unread_name_notices);
+  if (!$('invite').hidden && !snapshot.tasks.items.length) shortcut('invite', true);
+}
+
 function renderLobby(snapshot) {
   renderList('list', 0, snapshot.tasks);
   renderAccount(snapshot, snapshot.wallet);
@@ -1540,6 +1591,7 @@ function renderLobby(snapshot) {
   $('pendingQuestions').textContent = `我的提问 · ${pending} 题有答复待采纳`;
   $('unansweredQuestions').hidden = !unanswered;
   $('unansweredQuestions').textContent = `公会还有 ${unanswered} 题没人答 →`;
+  quickLinks(snapshot);
   const {total, first} = snapshot.work;
   const reminder = $('workReminder');
   reminder.hidden = !first;
@@ -1576,6 +1628,7 @@ async function list(action, before = 0, filters = {}) {
   return pageRead(lobby ? 'lobby' : query, lobby ? {} : {...data, with_account: true}, (page, stale) => {
     if (lobby && !stale) return renderLobby(page);
     if (lobby) {
+      $('quickLinks').replaceChildren();
       for (const id of ['claimReminders', 'workReminder', 'questionReminder']) $(id).hidden = true;
       $('chatter').replaceChildren(...(page?.chat.public ?? []).map(chatLine));
     }
@@ -1696,6 +1749,7 @@ let draftParent;
 function openEditor(parent = null, target = '') {
   if (pending || active?.exclusive) return false;
   const form = $('post');
+  if (advanced) $('timing').open = true;
   if (target || parent?.attempt_id !== draftParent?.attempt_id) {
     if ([...new FormData(form).values()].some(Boolean) && !confirm('清空已有草稿并起草新委托？')) return false;
     form.reset();
@@ -1764,6 +1818,7 @@ function previewTerms() {
 $('post').oninput = previewTerms;
 $('post').onreset = () => {
   draftParent = null;
+  $('timing').open = advanced;
   $('parentContext').hidden = $('budget').hidden = true;
   $('editorTitle').textContent = '发布委托';
   queueMicrotask(previewTerms);
