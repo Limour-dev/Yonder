@@ -206,6 +206,22 @@
           <button>提交成果</button>
         </form>
         <button id="accept" hidden>验收并付款</button>
+        <section id="negotiation" hidden>
+          <h3>异议与和解 · 本轮双方可见</h3>
+          <form id="dispute" autocomplete="off" hidden>
+            <label>异议理由 · 明文，节点和备份可读；加密请用 CLI<textarea name="body" maxlength="8192" rows="4" required></textarea></label>
+            <p>提出后不能撤回或直接验收。只能由双方协商和解，没有仲裁或自动放款，可能永久锁款。</p>
+            <button class="quiet">提出异议并冻结验收</button>
+          </form>
+          <div id="caseDetails"></div>
+          <button id="settle" hidden>同意对方方案并结算</button>
+          <form id="propose" autocomplete="off" hidden>
+            <h3>提出和解方案</h3>
+            <small>只能退发布者原出资。历史罚押归接单者，本轮押金全部退还。提案即表示你同意，新方案会替换旧方案，未达成一致将一直托管。</small>
+            <label>退给发布者（整数 G）<input name="refund" type="number" min="0" required></label>
+            <button class="quiet">核对并提案</button>
+          </form>
+        </section>
       </section>
     </section>
   </main>

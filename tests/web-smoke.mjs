@@ -374,19 +374,51 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   // A subcontract template with additional dispute terms must not enable basic web acceptance.
   await click('#reviews');
   await click('#items button');
-  await check(`q('state').innerText === '待验收' && q('accept').hidden && q('terms').textContent.includes('仅供查看')`);
-  const objection = cli(['dispute', work, '--key', 'case'], 'private objection');
-  const offer = cli(['propose', work, '--after-id', objection.event_id, '--publisher-refund', '25', '--key', 'case']);
+  await check(`q('state').innerText === '待验收' && q('accept').hidden && !q('dispute').hidden`);
+  await evaluate(`q('dispute').elements.body.value = '<img src=x>private objection'`);
+  await click('#dispute button');
+  await check(`q('dispute').hidden && q('caseDetails').textContent.includes('暂无和解方案') && q('settle').hidden`);
+  await check(`!q('propose').hidden && q('propose').elements.refund.max === '200'`);
+  await evaluate(`q('propose').elements.refund.value = 200`);
+  await click('#propose button');
+  await check(`q('settle').hidden && q('caseDetails').textContent.includes('等待对方确认')`);
+  const firstOffer = cli(['show', disputed.task_id]).offer;
+  assert.equal(firstOffer.worker_reward_g, 0);
+  const offer = cli(['propose', work, '--after-id', firstOffer.event_id, '--publisher-refund', '25', '--key', 'case']);
   await click('#reviews');
   await check(`q('listSummary').textContent.includes('异议中 1') && q('items').textContent.includes('对方已提案')`);
   await check(`!q('items').textContent.includes('private')`);
   await click('#items button');
   await check(`q('state').innerText === '异议中' && q('accept').hidden && q('terms').textContent.includes('CLI')`);
-  const settled = cli(['settle', work, '--offer-id', offer.event_id, '--publisher-refund', '25', '--key', 'case'], '', 'A');
+  await check(`!q('settle').hidden && q('caseDetails').textContent.includes('接单者 ${b.member_id}')`);
+  await check(`q('caseDetails').textContent.includes('<img src=x>private objection') && !q('caseDetails').querySelector('img')`);
+  // Even a replacement with the same amount needs separate approval.
+  const replaced = cli(['propose', work, '--after-id', offer.event_id, '--publisher-refund', '25', '--key', 'replace']);
+  await click('#settle');
+  await check(`q('message').textContent.includes('状态已变化') && q('retry').hidden`);
+  assert.equal(cli(['show', disputed.task_id]).state, 'disputed');
+  await click('#reload');
+  await check(`q('caseDetails').textContent.includes('${replaced.event_id}') && !q('propose').elements.refund.value`);
+  await evaluate(`const beforeSettle = window.fetch;
+    window.confirm = msg => { window.promptText = msg; return true; };
+    window.fetch = async (...args) => {
+      await beforeSettle(...args);
+      window.fetch = beforeSettle;
+      throw Error('lost settlement receipt');
+    }`);
+  await click('#settle');
+  await check(`!q('retry').hidden && promptText.includes('${work}') && promptText.includes('${replaced.event_id}')`);
+  await check(`promptText.includes('发布者退款 25 G · 接单者实收赏金 175 G · 退押 50 G')`);
+  await click('#retry');
+  await check(`q('caseDetails').textContent.includes('已按此方案和解') && q('settle').hidden && q('propose').hidden`);
+  const settled = cli(['attempts']).items[0];
+  assert.equal(settled.worker_reward_g, 175);
+  assert.equal(settled.deposit_returned_g, 50);
+  await check(`q('message').textContent.includes('${settled.closing_event_id}')`);
   await click('#outcomes');
   await check(`q('listSummary').textContent.includes('双方和解 1') && !q('items').textContent.includes('private')`);
   await check(`q('items').firstElementChild.textContent.includes('本人实付 175 G · 出资 200 G · 退款 25 G')`);
-  await check(`q('items').firstElementChild.textContent.includes('结案事件 ${settled.event_id}')`);
+  await check(`q('items').firstElementChild.textContent.includes('结案事件 ${settled.closing_event_id}')`);
   await check(`q('items').firstElementChild.textContent.includes('父尝试 ${claim.attempt_id}（独立结算）')`);
   await click('#names');
   await check(`q('leaseInfo').textContent.includes('测试甲') && q('renewName').hidden`);
@@ -539,4 +571,37 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#articles button');
   await click('#reader button:last-child');
   await check(`q('message').textContent.includes('已撤下') && !q('reader').textContent.includes('快八小时')`);
+
+  // A is now the worker. Return the extra deposit too, even on a full publisher refund.
+  const extra = ['--duration-seconds', '600', '--allow-dispute', '--allow-abandon', '--extension-seconds', '60'];
+  const workerCase = cli([...post, ...extra, '--key', 'worker-case']);
+  const attempt = cli(['take', workerCase.task_id, '--version', '1', ...extra, '--key', 'worker-case'], '', 'A').attempt_id;
+  cli(['extend', attempt, '--add-deposit', '50', '--key', 'longer'], '', 'A');
+  cli(['submit', attempt, '--key', 'worker-submit'], 'private delivery', 'A');
+  const objection = cli(['dispute', attempt, '--key', 'worker-dispute'], 'missing sources');
+  cli(['propose', attempt, '--after-id', objection.event_id, '--publisher-refund', '200', '--key', 'refund']);
+  await click('#attempts');
+  await click('#items button');
+  await check(`!q('settle').hidden && q('caseDetails').textContent.includes('接单者实收赏金 0 G · 退押 100 G')`);
+  await click('#settle');
+  assert.equal(cli(['outcomes']).items[0].publisher_refund_g, 200);
+
+  // Opening a third party's disputed job must clear the previous private details.
+  const privateCase = cli([...post, ...terms, '--key', 'private-case']);
+  const privateWork = cli(['take', privateCase.task_id, '--version', '1', ...terms, '--key', 'private'], '', 'C').attempt_id;
+  cli(['submit', privateWork, '--key', 'private-submit'], 'hidden delivery', 'C');
+  const privateReason = cli(['dispute', privateWork, '--key', 'private-dispute'], 'yonder:hpke:v1:invalid');
+  const hidden = cli(['propose', privateWork, '--after-id', privateReason.event_id, '--publisher-refund', '0', '--key', 'private-offer']);
+  await click('#board');
+  await click('.card');
+  await check(`q('state').innerText === '异议中' && q('negotiation').hidden && !q('caseDetails').textContent && !q('body').textContent`);
+  const third = cli(['show', privateCase.task_id], '', 'A');
+  assert.ok(!third.submission && !third.dispute && !third.offer);
+  await open(url);
+  await click('#returning summary');
+  await upload('key', `${root}/C/member.key`);
+  await click('#enter');
+  await click('.card');
+  await check(`q('caseDetails').textContent.includes('${hidden.event_id}') && q('caseDetails').textContent.includes('疑似加密')`);
+  await check(`!q('caseDetails').textContent.includes('yonder:hpke:') && q('settle').hidden && q('propose').hidden`);
 });

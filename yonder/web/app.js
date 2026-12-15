@@ -876,6 +876,71 @@ $('post').oninput = previewTerms;
 $('post').onreset = () => queueMicrotask(previewTerms);
 previewTerms();
 
+const looksSealed = body => body.startsWith('yonder:hpke:');
+
+function distribution({publisher_refund_g, worker_reward_g, total_deposit_g}) {
+  return `发布者退款 ${money(publisher_refund_g)} · 接单者实收赏金 ${money(worker_reward_g)} · 退押 ${money(total_deposit_g)}`;
+}
+
+function renderNegotiation(row) {
+  const {attempt_id, dispute, offer, submission, state, terms} = row;
+  const details = $('caseDetails');
+  details.replaceChildren();
+  $('dispute').reset();
+  $('propose').reset();
+  $('dispute').hidden = $('propose').hidden = $('settle').hidden = true;
+  $('dispute').onsubmit = $('propose').onsubmit = $('settle').onclick = null;
+  $('negotiation').hidden = !terms.dispute || !submission || (!dispute && state !== 'submitted');
+  if ($('negotiation').hidden) return;
+
+  const sealedReason = dispute && looksSealed(dispute.body);
+  const actor = id => `${id === row.publisher ? '发布者' : '接单者'}${id === member ? '（你）' : ''} ${id}`;
+  if (dispute) {
+    details.append(text('small', `${actor(dispute.actor)} · 异议 ${dispute.event_id}`),
+      text('pre', sealedReason ? '疑似加密异议理由，请用 CLI 核对。' : dispute.body));
+    if (offer) {
+      details.append(text('h3', state === 'completed' ? '已按此方案和解' : '最新和解方案'),
+        text('small', `${actor(offer.actor)} · 提案 ${offer.event_id}`), text('p', distribution(offer)));
+    } else details.append(text('p', '暂无和解方案。'));
+  }
+  if (state === 'completed') return;
+  if (looksSealed(submission.body) || sealedReason) {
+    details.append(text('p', '涉及疑似密文，请用 CLI 核对并处理异议与和解。'));
+    return;
+  }
+  if (state === 'submitted') {
+    $('dispute').hidden = false;
+    $('dispute').onsubmit = event => {
+      event.preventDefault();
+      const body = event.target.elements.body.value;
+      if (looksSealed(body)) return notice('疑似密文，请用 CLI 核对并发送。');
+      commit('dispute', {attempt_id, body}, `确认对尝试 ${attempt_id} 提出明文异议？\n不可撤回，不能再直接验收，未达成和解将一直托管。`);
+    };
+    return;
+  }
+  if (state !== 'disputed' || !dispute) return;
+  if (offer?.actor === member) {
+    details.append(text('p', '你已提案，等待对方确认。'));
+  } else if (offer) {
+    $('settle').hidden = false;
+    $('settle').onclick = () => commit('settle', {attempt_id, offer_id: offer.event_id, publisher_refund_g: offer.publisher_refund_g},
+      `确认同意对方方案并立即结算？不可撤销。\n尝试 ${attempt_id}\n提案 ${offer.event_id}\n${distribution(offer)}`);
+  }
+  const after_id = offer?.event_id ?? dispute.event_id;
+  const input = $('propose').elements.refund;
+  input.max = terms.dispute.max_publisher_refund_g;
+  input.placeholder = `0 至 ${input.max}`;
+  $('propose').hidden = false;
+  $('propose').onsubmit = event => {
+    event.preventDefault();
+    const publisher_refund_g = input.valueAsNumber;
+    const amounts = distribution({publisher_refund_g, worker_reward_g: row.reward_g - publisher_refund_g,
+      total_deposit_g: row.total_deposit_g ?? row.deposit_g});
+    commit('propose', {attempt_id, after_id, publisher_refund_g},
+      `确认${offer ? '替换原方案' : '提出方案'}？提案即表示你同意，对方确认后立即结算。\n尝试 ${attempt_id}\n${offer ? '原提案' : '异议'} ${after_id}\n${amounts}`);
+  };
+}
+
 async function show(task_id, expectedAttempt) {
   const row = await api('show', {task_id});
   if (expectedAttempt && row.attempt_id !== expectedAttempt) throw Error('尝试已变化，请刷新清单后重新核对。');
@@ -895,7 +960,7 @@ async function show(task_id, expectedAttempt) {
     `赏金 ${money(row.reward_g)} · 初始押金 ${money(row.deposit_g)}`;
   $('criteria').textContent = row.criteria;
   $('delivery').hidden = !row.submission;
-  const sealed = row.submission?.body.startsWith('yonder:hpke:');
+  const sealed = row.submission && looksSealed(row.submission.body);
   $('body').textContent = sealed ? '疑似加密交付。请用 CLI 解密、核对并验收，不要向网页提供解密私钥。' : row.submission?.body || '';
   const basic = row.terms.template === 'm1-test-v1';
   // The subcontract template can also include dispute, extension or abandonment options.
@@ -903,7 +968,8 @@ async function show(task_id, expectedAttempt) {
     !row.terms.dispute && !row.terms.abandon && !row.terms.extension;
   const deadline = row.deadline_at ? (row.state === 'working' ? ` · 执行截止 ${row.deadline_at}` : ' · 执行已停表') : '';
   $('terms').textContent = basic ? manual : simpleTimed ? timedTerms(row.terms.duration_seconds, row.terms.subcontract) + deadline :
-    `仅供查看，请用 CLI 核对完整条款并操作。${row.terms.template} · 时限 ${row.terms.duration_seconds} 秒${deadline}` +
+    (row.terms.dispute ? '约定允许提交后提出异议。请用 CLI 核对完整条款，未提异议时可用 CLI 直接验收。' : '仅供查看，请用 CLI 核对完整条款并操作。') +
+    `${row.terms.template} · 时限 ${row.terms.duration_seconds} 秒${deadline}` +
     (row.total_deposit_g ? ` · 累计押金 ${money(row.total_deposit_g)}` : '') +
     (row.terms.subcontract ? ' · 允许接单者自筹分包' : '');
   const {eligible, priority_until, priority_declined_at, has_exclusions, member_filter} = row.terms;
@@ -924,6 +990,7 @@ async function show(task_id, expectedAttempt) {
   $('cancel').hidden = !((basic || simpleTimed) && row.can_cancel);
   $('submit').hidden = !(basic && row.state === 'working' && member === row.worker);
   $('accept').hidden = !((basic || simpleTimed) && !sealed && row.state === 'submitted' && member === row.publisher && row.submission);
+  renderNegotiation(row);
   await refreshAccount();
 }
 
@@ -931,7 +998,7 @@ function commit(action, data, prompt) {
   if (!confirm(prompt)) return;
   run(() => write(action, data, async receipt => {
     if (action === 'post' || action === 'submit') $(action).reset();
-    for (const id of ['take', 'decline', 'cancel', 'submit', 'accept']) $(id).hidden = true;
+    for (const id of ['take', 'decline', 'cancel', 'submit', 'accept', 'negotiation']) $(id).hidden = true;
     await show(receipt.task_id);
     return `操作成功 · 收据 ${receipt.event_id}`;
   }));
