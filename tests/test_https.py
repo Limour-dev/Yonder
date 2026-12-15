@@ -1,4 +1,4 @@
-"""Encrypted CLI through a loopback TLS relay with an ephemeral test certificate."""
+"""Direct HTTPS and encrypted RPC through a loopback relay with a temporary certificate."""
 
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -47,8 +47,18 @@ class Relay(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers['Content-Length']))
         self.server.requests.append((self.path, body))
-        status, headers, reply = self.server.forward(
-            self.path, headers={'Content-Type': self.headers['Content-Type']}, data=body)
+        if self.server.fault == 'redirect':
+            self.send_response(307)
+            self.send_header('Location', '/v1/other')
+            self.end_headers()
+            return
+        forwarded = {'Content-Type': self.headers['Content-Type']}
+        if self.path.startswith('/v1/'):
+            for key in ('Host', 'Origin', 'Authorization', 'Idempotency-Key'):
+                if key in self.headers:
+                    forwarded[key] = self.headers[key]
+            forwarded['X-Forwarded-Proto'] = 'https'
+        status, headers, reply = self.server.forward(self.path, headers=forwarded, data=body)
         length = len(reply)
         if self.path == '/rpc' and status == 200:
             # The upstream has finished the transaction before we disturb the response.
@@ -67,17 +77,22 @@ class Relay(BaseHTTPRequestHandler):
         self.wfile.write(reply)
 
 
-@unittest.skipUnless(rpc, 'install requirements-e2ee.txt for HTTPS tests')
-class EncryptedHTTPS(ClientCase):
+class OriginChecks(ClientCase):
     def boot(self):
-        self.server_command('init', self.guild, '--grant', '1000')
-        self.node = self.root / 'node'
-        self.pin = self.root / 'A' / 'node.pub'
-        self.pin.parent.mkdir(mode=0o700)
-        self.port = '0'  # offline keygen
-        self.cli('node', 'keygen', self.pin)
-        self.start(self.guild, '--rpc-home', self.node)
+        self.port = '0'  # refuse bad destinations before reading an invitation or creating a home
 
+    def test_reject_unsafe_origins(self):
+        for url in ('https://user:pass@example.org', 'https://example.org/path', 'https://example.org?x',
+                    'https://example.org#x', 'https://bad\nhost', 'https://example.org:0',
+                    'https://example.org:65536', 'https://[::1', 'https://', 'ftp://example.org'):
+            with self.subTest(url=url):
+                self.cli('A', '--url', url, 'join', error='invalid_url')
+        self.cli('A', '--url', 'http://example.org', 'join', error='rpc_config')
+        self.assertFalse((self.root / 'A').exists())
+
+
+class HTTPSCase(ClientCase):
+    def start_relay(self):
         context, self.cert = tls_context(self.root)
         relay = self.relay = HTTPServer(('127.0.0.1', 0), Relay)
         self.addCleanup(relay.server_close)
@@ -92,6 +107,52 @@ class EncryptedHTTPS(ClientCase):
     def remote(self, *args, **kwargs):
         with patch.dict(os.environ, SSL_CERT_FILE=str(self.cert)):
             return self.cli('A', '--url', self.origin, *args, **kwargs)
+
+
+@unittest.skipUnless(rpc, 'install requirements-e2ee.txt for temporary test certificates')
+class DirectHTTPS(HTTPSCase):
+    def boot(self):
+        self.server_command('init', self.guild, '--grant', '1000')
+        self.start(self.guild, '--https-proxy', '127.0.0.1')
+        self.start_relay()
+
+    def test_web_origin_without_pin(self):
+        self.origin += '/'
+        join = ('join', 'A', self.guild / 'root.invite')
+        self.cli('A', '--url', self.origin, *join, error='client_error')
+        self.assertEqual(self.relay.requests, [])
+        member = self.remote(*join)
+        self.assertEqual(self.remote('lobby')['member_id'], member['member_id'])
+        post = ('post', 'test', '--criteria', '合成内容', '--reward', '75', '--deposit', '2', '--key', 'once')
+        self.assertEqual(self.remote(*post), self.remote(*post))
+        self.remote(post[0], 'changed', *post[2:], error='idempotency_conflict')
+        self.assertEqual(self.remote('wallet')['available_g'], 925)
+        self.assertTrue(all(path.startswith('/v1/') for path, _ in self.relay.requests))
+        self.relay.fault = 'redirect'
+        count = len(self.relay.requests)
+        self.remote('me', error='client_error')
+        self.assertEqual(len(self.relay.requests), count + 1)
+
+    def test_broken_pin_never_uses_web_api(self):
+        self.remote('join', 'A', self.guild / 'root.invite')
+        self.relay.requests.clear()
+        pin = self.root / 'A' / 'node.pub'
+        pin.write_bytes(b'invalid')
+        self.remote('me', error='client_error')
+        self.assertEqual(self.relay.requests, [])
+
+
+@unittest.skipUnless(rpc, 'install requirements-e2ee.txt for HTTPS tests')
+class EncryptedHTTPS(HTTPSCase):
+    def boot(self):
+        self.server_command('init', self.guild, '--grant', '1000')
+        self.node = self.root / 'node'
+        self.pin = self.root / 'A' / 'node.pub'
+        self.pin.parent.mkdir(mode=0o700)
+        self.port = '0'  # offline keygen
+        self.cli('node', 'keygen', self.pin)
+        self.start(self.guild, '--rpc-home', self.node)
+        self.start_relay()
 
     def test_lost_receipt_and_rotation(self):
         join = ('join', 'A', self.guild / 'root.invite')

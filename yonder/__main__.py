@@ -20,7 +20,8 @@ def arguments():
                         help='private identity directory (YONDER_HOME)')
     parser.add_argument('--port', default=os.getenv('YONDER_PORT', str(PORT)), type=int,
                         help='trusted loopback port (YONDER_PORT)')
-    parser.add_argument('--url', help='encrypted RPC origin (http[s]://host[:port]); requires HOME/node.pub')
+    parser.add_argument('--url', help='guild HTTPS origin (https://host[:port]); '
+                                      'HOME/node.pub selects encrypted RPC over HTTP(S)')
     commands = parser.add_subparsers(dest='action', required=True)
     keygen = commands.add_parser('keygen', help='create or export a local ML-KEM-768 recipient key')
     keygen.add_argument('public', type=Path, help='new public key file to share')
@@ -241,26 +242,41 @@ def arguments():
     return vars(parser.parse_args())
 
 
-def request(port, token, action, data, key):
-    connection = HTTPConnection('127.0.0.1', port, timeout=15)
+def parse_origin(url):
+    origin = urlsplit(url)
+    if (origin.scheme not in ('http', 'https') or not origin.hostname or origin.port == 0
+            or origin.path not in ('', '/') or re.search(r'[\x00-\x20\x7f?#]', url)
+            or not re.fullmatch(r'(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?', origin.netloc)):
+        raise ValueError('expected HTTP(S) origin')
+    return origin
+
+
+def request(port, token, action, data, key, origin=None):
     headers = {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token}
+    if origin is None:
+        connection = HTTPConnection('127.0.0.1', port, timeout=15)
+    else:
+        connection = HTTPSConnection(origin.hostname, origin.port, timeout=15)
+        # Match the browser's Origin, including brackets and non-default ports.
+        host = f'[{origin.hostname}]' if ':' in origin.hostname else origin.hostname
+        if origin.port not in (None, 443):
+            host += f':{origin.port}'
+        headers.update({'Host': host, 'Origin': 'https://' + host})
     if key:
         headers['Idempotency-Key'] = key
     try:
         connection.request('POST', '/v1/' + action, encode(data), headers)
         response = connection.getresponse()
+        if 300 <= response.status < 400:
+            raise ValueError('unexpected redirect')
         return response.status, json.loads(response.read())
     finally:
         connection.close()
 
 
-def encrypted_request(url, node_key, token, action, data, key):
+def encrypted_request(origin, node_key, token, action, data, key):
     from . import rpc
     from .sealed import read_public
-    origin = urlsplit(url)
-    if (origin.scheme not in ('http', 'https') or not origin.hostname or origin.username is not None
-            or origin.path not in ('', '/') or origin.query or origin.fragment or origin.port == 0):
-        raise ValueError('expected HTTP(S) origin')
     public = read_public(node_key)
     cls = HTTPSConnection if origin.scheme == 'https' else HTTPConnection
 
@@ -332,14 +348,25 @@ def run(data):
             return 400, {'error': 'crypto_unavailable', 'hint': 'install requirements-e2ee.txt on the client'}
         return local(home, action, data, sys.stdin.buffer)
     node_key = home / 'node.pub'
-    if (url is not None) != (node_key.exists() or node_key.is_symlink()):
-        return 400, {'error': 'rpc_config', 'hint': 'use --url and a verified HOME/node.pub together'}
+    try:
+        node_key.lstat()  # Even a broken pin must not switch the client to /v1/.
+        pinned = True
+    except FileNotFoundError:
+        pinned = False
+    try:
+        origin = parse_origin(url) if url is not None else None
+    except ValueError:
+        return 400, {'error': 'invalid_url', 'hint': 'use a site origin without credentials, path, query or fragment'}
+    if pinned and origin is None:
+        return 400, {'error': 'rpc_config', 'hint': 'use --url with the verified HOME/node.pub'}
+    if not pinned and origin is not None and origin.scheme != 'https':
+        return 400, {'error': 'rpc_config', 'hint': 'use https:// or configure encrypted RPC with a verified HOME/node.pub'}
 
     def send(token, action, data, key):
-        if url is None:
-            return request(port, token, action, data, key)
+        if not pinned:
+            return request(port, token, action, data, key, origin)
         try:
-            return encrypted_request(url, node_key, token, action, data, key)
+            return encrypted_request(origin, node_key, token, action, data, key)
         except ImportError:
             return 400, {'error': 'crypto_unavailable', 'hint': 'install requirements-e2ee.txt'}
 

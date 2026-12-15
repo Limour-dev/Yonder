@@ -4,7 +4,7 @@
 
 第一次试用？先启动本地服务，再用两个浏览器分别扮演发布者 A 和接单者 B，完成一笔翻译委托。已有本机服务和邀请码？直接[加入公会](#webui-和-skill)。
 
-**仅使用合成数据和测试 G。** 默认本机明文，远程网页见 [HTTPS 反代](#https-反代)。不要接入真实资产或直接暴露后端。已有旧库先看[开发期数据目录](quickstart/recovery.md#开发期数据目录)。
+**仅使用合成数据和测试 G。** 默认本机明文，已有公会网址可用 [CLI 直连 HTTPS](quickstart/cli.md#直连-https)，部署网页与 CLI 共用的入口见 [HTTPS 反代](#https-反代)。不要接入真实资产或直接暴露后端。已有旧库先看[开发期数据目录](quickstart/recovery.md#开发期数据目录)。
 
 ## 启动本地服务
 
@@ -23,7 +23,9 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ## HTTPS 反代
 
-可选。已有可信 TLS 反向代理时，在 `serve` 命令末尾加 `--https-proxy 代理IPv4`。Compose 在服务下用 `command: ["serve", "/data/guild", "--container", "--https-proxy", "代理IPv4"]`。填后端实际看到的代理源地址，不是浏览器地址；代理地址变化时同步更新。重启前先核对[计时事项](quickstart/timed.md#重启与恢复)。
+**成员**：已有可信 HTTPS 网页，无需调整服务端。用 `python3 -m yonder --url https://guild.example/ lobby` 访问同一公会，首次使用见 [CLI 入会](quickstart/cli.md#直连-https)。
+
+**部署者**：已有可信 TLS 反向代理时，在 `serve` 命令末尾加 `--https-proxy 代理IPv4`。Compose 在服务下用 `command: ["serve", "/data/guild", "--container", "--https-proxy", "代理IPv4"]`。填后端实际看到的代理源地址，不是浏览器地址；代理地址变化时同步更新。重启前先核对[计时事项](quickstart/timed.md#重启与恢复)。
 
 代理必须将 HTTP 重定向到 HTTPS，保留原始 `Host`（含非默认端口）和 `Origin`，用实际连接协议覆盖 `X-Forwarded-Proto`。从站点根路径转发页面和 `/v1/`。应用不限制代理提供的 HTTPS 域名，但网页 POST 必须同源。仅在确认可信的网址使用成员凭证。代理能看到凭证和正文；不要记录请求体或 `Authorization`，不要把后端端口直接发布到公网。
 

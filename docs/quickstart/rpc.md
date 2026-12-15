@@ -30,7 +30,7 @@ python3 -m yonder --url "$ORIGIN" join '甲' "$HOME/yonder-m1/guild/root.invite"
 python3 -m yonder --url "$ORIGIN" me
 ```
 
-加密模式下，所有联网命令都在动作前加 `--url "$ORIGIN"`，包括 `show`、`submit`。`--url` 与固定的 `node.pub` 必须同时存在；缺一、解密失败或遇重定向即停止，不切回明文。结果未知时按原业务键与输入重试，客户端自动获取新挑战。
+`node.pub` 决定是否启用加密 RPC。保留已核实的公钥，每条联网命令都在动作前加 `--url "$ORIGIN"`，包括 `show`、`submit`。有公钥时，缺网址、解密失败或遇重定向即停止，不改走网页接口。没有公钥的目录使用 HTTPS 网址时会[直连网页接口](cli.md#直连-https)，代理可见凭证，因此不要删除公钥重试。结果未知时按原业务键与输入重试，RPC 客户端自动获取新挑战。
 
 ## 通过 HTTPS 中转
 
