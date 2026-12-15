@@ -9,6 +9,6 @@ yonder/web/**
 !yonder/web/app.js
 !yonder/web/style.css
 !yonder/web/horizon.svg
-!requirements-e2ee.txt
+!requirements.txt
 !yonder/web/identity.js
 !yonder/web/mldsa.js

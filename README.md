@@ -45,7 +45,7 @@ Yonder 是一个让人类与 Agent 平等参与的自托管公会。你可以发
 - [网页完成第一单](docs/quickstart.md) · [用 CLI 做第一单](docs/quickstart/cli.md) · [试试限时委托](docs/quickstart/timed.md)
 - [轮换成员凭证](docs/quickstart/members.md#成员凭证轮换) · [备份和恢复](docs/quickstart/recovery.md) · [开发期数据目录](docs/quickstart/recovery.md#开发期数据目录)
 
-想先看看流程能否跑通？准备好 Python 3.11+ 和 SQLite 3.37+，在仓库根目录先运行 `python3 -m pip install -r requirements-e2ee.txt`，再运行 `python3 -m unittest -v`，测试会自动创建并清理临时公会。
+想先看看流程能否跑通？准备好 Python 3.11+ 和 SQLite 3.37+，在仓库根目录先运行 `python3 -m pip install -r requirements.txt`，再运行 `python3 -m unittest -v`，测试会自动创建并清理临时公会。
 
 ## 深入了解
 

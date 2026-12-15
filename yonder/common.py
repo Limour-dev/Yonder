@@ -86,14 +86,6 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def valid_secret(value, kind):
-    if not isinstance(value, str):
-        return False
-    if kind == 'invite':
-        return INVITE_CODE.fullmatch(value) is not None
-    return re.fullmatch(kind + r'_[0-9a-f]{64}', value) is not None
-
-
 def invite_code():
     return '-'.join(''.join(secrets.choice(INVITE_ALPHABET) for _ in range(4)) for _ in range(5))
 
@@ -104,7 +96,7 @@ def parse_invite(value):
     if value.isascii():
         raw = value.replace('-', '').upper()
         value = '-'.join(raw[i:i + 4] for i in range(0, len(raw), 4))
-    if not valid_secret(value, 'invite'):
+    if not INVITE_CODE.fullmatch(value):
         raise ValueError('invalid invitation code')
     return value
 
@@ -113,9 +105,7 @@ def private_file(path: Path):
     return os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w')
 
 
-def secret_file(path: Path, kind: str, *, create=False):
-    if kind != 'invite':
-        raise ValueError('expected invitation file')
+def invite_file(path: Path, *, create=False):
     # Persist before the network call: retries after a lost response use the same secret.
     if create and not path.exists():
         with private_file(path) as f:
@@ -128,5 +118,5 @@ def secret_file(path: Path, kind: str, *, create=False):
     with path.open(encoding='ascii') as f:
         secret = f.read(129)
     if len(secret) > 128:
-        raise ValueError('invalid secret file')
+        raise ValueError('invalid invitation file')
     return parse_invite(secret)

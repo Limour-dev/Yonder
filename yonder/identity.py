@@ -31,9 +31,8 @@ def unpack(text, size):
     return raw
 
 
-def principal(public):
-    # This handle is public. Never accept it as an authorization credential.
-    return 'member_' + hashlib.sha256(public).hexdigest()
+def fingerprint(public):
+    return hashlib.sha256(public.public_bytes_raw()).hexdigest()
 
 
 def message(challenge, action, data, key):
@@ -50,7 +49,7 @@ def verify(proof, challenge, action, data, key):
         raw = unpack(public, 1952)
         verifier = mldsa.MLDSA65PublicKey.from_public_bytes(raw)
         verifier.verify(unpack(signature, 3309), message(nonce, action, data, key))
-        return principal(raw)
+        return fingerprint(verifier)
     except (InvalidSignature, ValueError, TypeError, RecursionError):
         raise ValueError('invalid member proof') from None
 
@@ -115,7 +114,7 @@ class Member:
 
     @property
     def handle(self):
-        return principal(self.public)
+        return fingerprint(self.signing.public_key())
 
     @property
     def connection(self):

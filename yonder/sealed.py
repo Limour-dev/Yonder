@@ -1,7 +1,6 @@
 """Offline single-recipient envelopes for the existing private text fields."""
 
 import base64
-import hashlib
 import json
 import os
 import re
@@ -11,6 +10,7 @@ from cryptography.hazmat.primitives import hpke
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey, MLKEM768PublicKey
 
 from .common import MAX_SEALED_TEXT, SEALED_PREFIX, decode_sealed, digest, encode, private_file, unique_fields
+from .identity import Member, fingerprint
 
 
 def suite():
@@ -24,7 +24,7 @@ def write_new(path, text):
         os.fsync(f.fileno())
 
 
-def recipient(home, create=False):
+def node_private_key(home, create=False):
     path = home / 'mlkem768.key'
     if create and not path.exists():
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -37,10 +37,6 @@ def recipient(home, create=False):
     if not re.fullmatch(b'[0-9a-f]{128}', seed):
         raise ValueError('invalid private key')
     return MLKEM768PrivateKey.from_seed_bytes(bytes.fromhex(seed.decode()))
-
-
-def fingerprint(public):
-    return hashlib.sha256(public.public_bytes_raw()).hexdigest()
 
 
 def context(public, purpose, attempt):
@@ -88,8 +84,7 @@ def extract(result, purpose, attempt):
 
 
 def unseal(member_file, purpose, attempt, stream):
-    from .identity import Member
-    # One page of failures, including JSON escaping of legacy plain text.
+    # One page of failures, including JSON escaping of plain text.
     page = stream.read(2**21 + 1)
     if len(page) > 2**21:
         raise ValueError('page too large')
@@ -102,7 +97,6 @@ def unseal(member_file, purpose, attempt, stream):
 
 
 def local(home, action, data, stream, member_file, explicit):
-    from .identity import Member
     try:
         if action in ('keygen', 'node-keygen'):
             if data['public'].resolve() in (member_file.resolve(), (home / 'mlkem768.key').resolve()):
@@ -110,7 +104,7 @@ def local(home, action, data, stream, member_file, explicit):
             if action == 'node-keygen':
                 if explicit or member_file.exists():
                     raise ValueError('use a separate node home')
-                private = recipient(home, create=True)
+                private = node_private_key(home, create=True)
             else:
                 if not member_file.exists():
                     member_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -123,7 +117,7 @@ def local(home, action, data, stream, member_file, explicit):
             public = verified_public(data)
             if data['private']:
                 private = (Member.load(member_file).recipient if explicit or member_file.exists()
-                           else recipient(home))
+                           else node_private_key(home))
                 if fingerprint(private.public_key()) != data['fingerprint']:
                     raise ValueError('private key mismatch')
             return 200, {'fingerprint': fingerprint(public), 'private_checked': data['private']}

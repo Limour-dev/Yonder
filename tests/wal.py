@@ -6,11 +6,11 @@ from collections import defaultdict
 import json
 from math import ceil
 from pathlib import Path
-import secrets
 import tempfile
 
 from tests.capacity import (POST, attempt_totals, audit, check_page, current_post, seed,
                             summary, writer_session)
+from tests.guild import key_hash
 from yonder.server import GuildServer
 from yonder.service import PAGE_SIZE
 from yonder.store import DB_NAME, connect
@@ -37,8 +37,8 @@ async def exercise(app, publisher, worker, records, posts, pin_reader):
     wal = directory / (DB_NAME + '-wal')
     sequence = None
 
-    async def call(token, action, data, key=''):
-        status, result = await app.outcome(token, action, data, key)
+    async def call(handle, action, data, key=''):
+        status, result = await app.outcome(handle, action, data, key)
         if status != 200:
             raise RuntimeError(f'{action} failed: {result["error"]}')
         return result
@@ -93,7 +93,7 @@ async def exercise(app, publisher, worker, records, posts, pin_reader):
 
 
 def drill(directory, posts, pin_reader, history):
-    publisher, worker = ('member_' + secrets.token_hex(32) for _ in range(2))
+    publisher, worker = key_hash(), key_hash()
     records = {}
     sizes = dict(history=history, active=PAGE_SIZE + 1, pending=0)
     seed(directory, publisher, worker, **sizes, reconcile_orders=False, reopen=None, records=records)
@@ -103,7 +103,7 @@ def drill(directory, posts, pin_reader, history):
     if stats['opens'] != 1 or stats['requests'] != 4 * posts + 1 or len(receipts) != 2 * posts:
         raise RuntimeError('unexpected WAL drill request counts')
     audit(directory, publisher, worker, [], receipts, **sizes, peers={},
-          load_pair=(publisher, worker), writer_token=publisher)
+          load_pair=(publisher, worker), writer_handle=publisher)
     return dict(history=history, posts_per_phase=posts, pin_reader=pin_reader, write_connection=stats, **phases)
 
 

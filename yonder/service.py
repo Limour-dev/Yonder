@@ -6,8 +6,8 @@ import re
 
 from . import attempts, library, names, opportunities, social
 from .opportunities import eligible, priority_active
-from .common import (DISPUTE_ACTIONS, NAME_WRITES, REQUEST_KEY, SOCIAL_WRITES, TRANSITIONS, WRITES,
-                     digest, encode, valid_secret)
+from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, REQUEST_KEY, SOCIAL_WRITES, TRANSITIONS,
+                     WRITES, digest, encode)
 from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
@@ -21,7 +21,7 @@ FIELDS = {
     'renew-name': {'lease_id': 32, 'price_g': int}, 'release-name': {'lease_id': 32},
     'bid-name': {'auction_id': 32, 'amount_g': int},
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
-    'rotate': {'credential_id': 32, 'replacement_hash': 64},
+    'rotate': {'credential_id': 32, 'new_key_hash': 64},
     'me': {}, 'lobby': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
     'attempt': {'attempt_id': 32},
     'attempts': {'before': int}, 'postings': {'before': int}, 'reviews': {'before': int},
@@ -174,18 +174,18 @@ def validate(action, data, key):
             raise Problem('invalid_text', f'check {field} format and length (max {limit})')
     if action == 'read-name-notice' and key != data['bid_id']:
         raise Problem('invalid_key', 'use bid_id as Idempotency-Key')
-    if action == 'join' and not valid_secret(data['invite'], 'invite'):
+    if action == 'join' and not INVITE_CODE.fullmatch(data['invite']):
         raise Problem('invalid_invite', 'check invitation code', 403)
 
 
-def register(db, token_hash, data, now):
+def register(db, key_hash, data, now):
     invitation = db.execute("SELECT invite_id FROM invite_status WHERE digest=? AND state='unused'",
                             (digest(data['invite']),)).fetchone()
     if not invitation:
         raise Problem('invalid_invite', 'request a fresh unused invitation', 403)
     actor, credential = uid(), uid()
     db.execute('INSERT INTO members VALUES (?,?,?)', (actor, invitation[0], now))
-    db.execute('INSERT INTO credentials VALUES (?,?,?,NULL)', (credential, actor, token_hash))
+    db.execute('INSERT INTO credentials VALUES (?,?,?,NULL)', (credential, actor, key_hash))
     db.execute("INSERT INTO accounts VALUES (?,'wallet',?)", ('wallet:' + actor, actor))
     return actor, credential
 
@@ -196,8 +196,8 @@ def rotate_credential(db, actor, credential, data, now):
     replacement = uid()
     # Keep old digests reserved, including against a fresh join.
     inserted = db.execute('''INSERT INTO credentials VALUES (?,?,?,NULL)
-                             ON CONFLICT(digest) DO NOTHING''',
-                          (replacement, actor, data['replacement_hash']))
+                             ON CONFLICT(key_hash) DO NOTHING''',
+                          (replacement, actor, data['new_key_hash']))
     if not inserted.rowcount:
         raise Problem('credential_used', 'replacement must be a fresh member key', 409)
     db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, credential))
@@ -205,22 +205,21 @@ def rotate_credential(db, actor, credential, data, now):
                          'credential_id': replacement}
 
 
-def execute(directory, token, action, data, key='', *, clock=utc_now, connection=None):
-    """Internal API. token is a verified public-key handle, NOT a wire credential."""
+def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None):
+    """Internal API. Only pass the signing key fingerprint returned by verification."""
     validate(action, data, key)
-    if not valid_secret(token, 'member'):
+    if not isinstance(key_hash, str) or not re.fullmatch('[0-9a-f]{64}', key_hash):
         raise Problem(*UNAUTHORIZED)
-    token_hash = digest(token)
     writing = action in WRITES
     with (connection if connection is not None else connect(directory)) as db:
         db.execute('BEGIN IMMEDIATE' if writing else 'BEGIN')
         now = clock()
-        auth = db.execute('SELECT member_id,id,revoked_at FROM credentials WHERE digest=?',
-                          (token_hash,)).fetchone()
+        auth = db.execute('SELECT member_id,id,revoked_at FROM credentials WHERE key_hash=?',
+                          (key_hash,)).fetchone()
         if auth and auth['revoked_at'] is None:
             actor, credential = auth['member_id'], auth['id']
         elif not auth and action == 'join':
-            actor, credential = register(db, token_hash, data, now)
+            actor, credential = register(db, key_hash, data, now)
         else:
             raise Problem(*UNAUTHORIZED)
 

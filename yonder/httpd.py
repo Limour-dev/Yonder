@@ -105,7 +105,7 @@ class Connections:
         except (ConnectionError, TimeoutError, asyncio.IncompleteReadError):
             pass  # a disconnected client can replay a receipt
         except Exception as err:
-            # Never log request lines, headers, bodies or tokens.
+            # Never log request lines, headers, or bodies.
             print('connection error:', type(err).__name__, file=sys.stderr)
         finally:
             self.active.remove(task)

@@ -56,7 +56,7 @@ IMPACT = {
     'yonder/rpc.py': SERVER,
     'yonder/sealed.py': SERVER,
     'yonder/identity.py': SERVER,
-    'requirements-e2ee.txt': SERVER,
+    'requirements.txt': SERVER,
     'yonder/__main__.py': CLIENTS,
     'yonder/server.py': SERVER,
     'yonder/writer.py': SERVER,
@@ -65,8 +65,8 @@ IMPACT = {
     'tests/contracts.py': CONTRACTS | {'tests.test_library', 'tests.test_capacity.WriterRecovery',
                                        'tests.test_wal_recovery',
                                        'tests.test_backup'},
-    'tests/guild.py': CONTRACTS | {'tests.test_social', 'tests.test_server', 'tests.test_service', 'tests.test_names.Names',
-                                   'tests.test_rotate.Rotation', 'tests.test_capacity.WriteTiming',
+    'tests/guild.py': CONTRACTS | {'tests.test_wal', 'tests.test_social', 'tests.test_server', 'tests.test_service',
+                                   'tests.test_names.Names', 'tests.test_rotate.Rotation', 'tests.test_capacity.WriteTiming',
                                    'tests.test_capacity.WriterRecovery', 'tests.test_wal_recovery', 'tests.test_backup'},
 }
 

@@ -20,13 +20,13 @@ MAX_CHALLENGES = 4096
 CHALLENGE_TTL = 60
 
 
-def pack(public, challenge, token, action, data, key):
+def pack(public, challenge, proof, action, data, key):
     if len(challenge) != 32:
         raise ValueError('invalid challenge')
     if len(encode(data)) > MAX_BODY:
         raise ValueError('request too large')
     reply_key = AESGCM.generate_key(bit_length=256)
-    message = reply_key + encode([token, action, data, key])
+    message = reply_key + encode([proof, action, data, key])
     frame = challenge + suite().encrypt(message, public, REQUEST + challenge)
     if len(frame) > MAX_FRAME:
         raise ValueError('request too large')
@@ -96,9 +96,9 @@ class Receiver(Challenges):
         fields = json.loads(message[32:].decode(), object_pairs_hook=unique_fields)
         if not isinstance(fields, list) or len(fields) != 4:
             raise ValueError('invalid field count')
-        token, action, data, key = fields
-        if not all(isinstance(s, str) for s in (token, action, key)) or not isinstance(data, dict):
+        proof, action, data, key = fields
+        if not all(isinstance(s, str) for s in (proof, action, key)) or not isinstance(data, dict):
             raise ValueError('invalid request format')
         if len(encode(data)) > MAX_BODY:
             raise ValueError('request too large')
-        return message[:32], challenge, token, action, data, key
+        return message[:32], challenge, proof, action, data, key

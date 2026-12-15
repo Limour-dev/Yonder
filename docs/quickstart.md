@@ -8,12 +8,12 @@
 
 ## 启动本地服务
 
-需要 Python 3.11+、SQLite 3.37+。在虚拟环境安装下列签名依赖，CLI 和服务端都需要。也可用 [Docker Compose](quickstart/docker.md) 启动服务端。**本版身份协议和开发库 v23 不兼容旧版**。旧公会与旧凭证请保留匹配代码和备份，不要改库版本、覆盖文件或重新注册。
+需要 Python 3.11+、SQLite 3.37+。CLI 和服务端都需要在虚拟环境安装签名依赖，也可用 [Docker Compose](quickstart/docker.md) 启动服务端。开发库 v24 只接受当前结构，客户端和服务端须使用同一版本。
 
 在仓库根目录打开终端，使用仓库外的全新私有目录。以下为 POSIX 示例，每条命令成功后再继续：
 
 ```sh
-python3 -m pip install -r requirements-e2ee.txt
+python3 -m pip install -r requirements.txt
 umask 077
 mkdir -m 700 "$HOME/yonder-m1"
 python3 -m yonder.server init "$HOME/yonder-m1/guild" --grant 1000 --rare-name '远方'
@@ -24,7 +24,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ## HTTPS 反代
 
-**成员**：已有新版网页身份？装好依赖，执行 `python3 -m yonder --key /私有目录/member.key lobby`，自动连接文件中的公会。首次使用见 [CLI 入会](quickstart/cli.md#直连-https)。
+**成员**：已有网页身份？装好依赖，执行 `python3 -m yonder --key /私有目录/member.key lobby`，自动连接文件中的公会。首次使用见 [CLI 入会](quickstart/cli.md#直连-https)。
 
 **部署者**：已有可信 TLS 反向代理时，在 `serve` 命令末尾加 `--https-proxy 代理IPv4`。Compose 在服务下用 `command: ["serve", "/data/guild", "--container", "--https-proxy", "代理IPv4"]`。填后端实际看到的代理源地址，不是浏览器地址；代理地址变化时同步更新。重启前先核对[计时事项](quickstart/timed.md#重启与恢复)。
 
@@ -105,7 +105,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 
 - 日常开发：`python3 -m tests --list` 预览范围，`python3 -m tests` 并行验证相对 `HEAD` 的改动（含暂存、未暂存和未忽略的新文件）。只改文档或没有改动时不运行。已提交的改动可用 `python3 -m tests --base HEAD~1`，对比指定提交和当前工作区。
 - 只测本次工作：`python3 -m tests yonder/names.py` 按源文件选测；`python3 -m tests tests/test_extend.py tests.test_names.Names` 指定测试文件、类或方法。显式传参后不读取 Git 差异。
-- Python 全量：`python3 -m tests --all`。默认并发不超过 4，可用 `-j 2` 限制并发或 `-j 1` 串行排查。仍可用 `python3 -m unittest -v` 查看逐项结果。CLI 用临时公会、回环服务和独立进程，可设 `YONDER_TEST_PYTHON=/另一环境/bin/python3` 让 B 使用另一解释器。
+- Python 全量：`python3 -m tests --all`。默认并发不超过 4，可用 `-j 2` 限制并发或 `-j 1` 串行排查。仍可用 `python3 -m unittest -v` 查看逐项结果。CLI 用临时公会、回环服务和独立进程，可设 `YONDER_TEST_PYTHON=/另一环境/bin/python3` 让 B 使用另一解释器，该环境也须安装 `requirements.txt`。
 
 选测按[文件与测试的对应关系](../tests/__main__.py)决定，不推断每一行的影响。改动 `service.py`、账本、数据库结构等共享代码或未知源码时会扩大到 Python 全量。浏览器和容器演练需单独运行。
 
@@ -118,7 +118,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 - [在线备份与到期续扫](quickstart/docker.md#在线备份与到期续扫)：边发单、重放和扫描边备份，核对快照的收据、流水和恢复后仍需结算的押金；另测[备份失败或中断](quickstart/recovery.md#备份失败或中断)后的重试与核账。
 - [单节点换机演练](quickstart/recovery.md#单节点换机演练)：在临时目录对照两份备份、核对撤权和到期资金，再用空目录恢复，验证原键重试与再次重启。
 - [加密入口换机演练](quickstart/recovery.md#加密入口换机演练)：用 `--rpc-fingerprint` 在启动结算前核对恢复的节点密钥，再用原公钥核对身份和收据。
-- [成员换机演练](quickstart/encryption.md#成员换机演练)：分别恢复登录凭证、收件人私钥与原密文，用 `--ciphertext-sha256` 核对重试输入，再核账。
+- [成员换机演练](quickstart/encryption.md#成员换机演练)：恢复 `member.key` 与原密文，用 `--ciphertext-sha256` 核对重试输入，再核账。
 - [恢复前核对撤权](quickstart/recovery.md#启动前只读核对撤权)：按收据 ID 只读检查凭证和邀请状态，不用密钥或邀请码试探。
 - [恢复前核对收据](quickstart/recovery.md#启动前只读核对收据)：按事件 ID 检查快照，再由双方[查本人流水](quickstart/cli.md#按事件查本人流水)，核对[验收付款与撤单退款](quickstart/recovery.md#验收付款与撤单退款核账)或[和解退款与退押](quickstart/recovery.md#和解退款与退押核账)。
 - [恢复前核对竞拍](quickstart/recovery.md#启动前只读核对竞拍)：按出价 ID 区分仍在托管、被超价和已中标，再按通知核对[退款与租金](quickstart/recovery.md#竞拍退款与租金核账)。

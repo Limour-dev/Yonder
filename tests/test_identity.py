@@ -1,5 +1,6 @@
 """Only temporary guilds, generated identities and synthetic requests."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -11,6 +12,7 @@ from tests.client import ClientCase
 from yonder import __main__ as cli
 from yonder.common import encode
 from yonder.identity import Member, b64
+from yonder.store import connect
 
 
 class Identity(ClientCase):
@@ -19,6 +21,17 @@ class Identity(ClientCase):
         self.joined = self.cli('A', 'join', 'Alice', self.guild / 'root.invite')
         self.file = self.root / 'A' / 'member.key'
         self.member = Member.load(self.file)
+
+    def test_only_signing_key_fingerprint_is_bound(self):
+        expected = hashlib.sha256(self.member.public).hexdigest()
+        with connect(self.guild) as db:
+            row = db.execute('SELECT key_hash FROM credentials WHERE member_id=?',
+                             (self.joined['member_id'],)).fetchone()
+            self.assertEqual(row['key_hash'], expected)
+            dump = '\n'.join(db.iterdump())
+        for material in (self.member.public, self.member.signing.private_bytes_raw(),
+                         self.member.recipient.private_bytes_raw()):
+            self.assertNotIn(b64(material), dump)
 
     def test_file_alone_selects_member_and_endpoint(self):
         path = self.root / 'portable.key'
@@ -44,7 +57,7 @@ class Identity(ClientCase):
         def proof():
             return self.proof('A', 'chat', {'body': 'text'}, 'id')
 
-        self.assertEqual(send('Bearer ' + self.member.handle), 401)
+        self.assertEqual(send(self.member.handle), 401)  # A public fingerprint is not proof.
         self.assertEqual(send(proof(), body='changed'), 401)
         self.assertEqual(send(proof(), key='changed'), 401)
         self.assertEqual(send(proof(), action='publish-profile'), 401)

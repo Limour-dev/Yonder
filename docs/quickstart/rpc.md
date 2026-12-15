@@ -4,7 +4,7 @@
 
 ## 启动加密服务
 
-可选的源码 CLI 模式。请求和响应本身已加密，不要求 SSH。两端在 Python 虚拟环境中安装 `python3 -m pip install -r requirements-e2ee.txt`。仅用隔离测试环境，不对公网开放。以下替代普通 `serve`，先按[启动本地服务](../quickstart.md#启动本地服务)执行到 `init` 为止，不要并行启动两个服务。此模式拒绝普通 `/v1` 和网页请求；默认 Compose 镜像仍是本机明文版。
+可选的源码 CLI 模式。请求和响应本身已加密，不要求 SSH。两端在 Python 虚拟环境中安装 `python3 -m pip install -r requirements.txt`。仅用隔离测试环境，不对公网开放。以下替代普通 `serve`，先按[启动本地服务](../quickstart.md#启动本地服务)执行到 `init` 为止，不要并行启动两个服务。此模式拒绝普通 `/v1` 和网页请求；默认 Compose 镜像仍是本机明文版。
 
 ```sh
 # 服务端：独立目录，不复用成员密钥。只在首次生成，重启仅执行 serve。

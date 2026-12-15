@@ -10,8 +10,13 @@ import re
 import sys
 from urllib.parse import urlsplit
 
-from .common import (PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode, parse_invite,
-                     read_rpc_body, secret_file)
+from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
+
+from . import rpc
+from .common import (PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode, invite_file, parse_invite,
+                     read_rpc_body)
+from .identity import Member, b64, password, unpack
+from .sealed import local, read_public, verified_public
 
 
 def arguments():
@@ -291,7 +296,6 @@ def request(port, member, action, data, key, origin=None):
 
 
 def encrypted_request(origin, public, member, action, data, key):
-    from . import rpc
     cls = HTTPSConnection if origin.scheme == 'https' else HTTPConnection
 
     def exchange(path, body, limit):
@@ -312,7 +316,7 @@ def encrypted_request(origin, public, member, action, data, key):
 
 
 def sync_directory(home):
-    # Persist the candidate's directory entry as well as the secret_file contents.
+    # Persist the new directory entry as well as the file contents.
     if os.name == 'posix':
         fd = os.open(home, os.O_RDONLY | os.O_DIRECTORY)
         try:
@@ -321,37 +325,36 @@ def sync_directory(home):
             os.close(fd)
 
 
-def rotate(current, token, credential, send):
-    from .identity import Member
+def rotate(current, member, credential, send):
     if not re.fullmatch('[0-9a-f]{32}', credential):
         return 400, {'error': 'invalid_text', 'hint': 'use the full credential_id from me'}
     home = current.parent
     pending = home / f'member.{credential}.next'
-    status, identity = send(token, 'me', {}, '')
+    status, identity = send(member, 'me', {}, '')
     if status == 200 and identity.get('credential_id') == credential:
         # Persist the candidate before revocation. Retries must use the same file.
         if not pending.exists():
-            token.rotated().save(pending)
+            member.rotated().save(pending)
         sync_directory(home)
-        candidate = Member.load(pending, token.passphrase)
-        auth = token
+        candidate = Member.load(pending, member.passphrase)
+        auth = member
     elif status == 401 and pending.exists():
         # Commit succeeded but the reply or the local rename may have failed.
-        candidate = auth = Member.load(pending, token.passphrase)
+        candidate = auth = Member.load(pending, member.passphrase)
     elif status == 200:
         # Already installed: request only the receipt matching our current key.
-        candidate = auth = token
+        candidate = auth = member
     else:
         return status, identity
 
-    if candidate is not token:
-        if (candidate.binding() != token.binding() or candidate.extensions != token.extensions
-                or candidate.handle == token.handle or candidate.passphrase != token.passphrase):
+    if candidate is not member:
+        if (candidate.binding() != member.binding() or candidate.extensions != member.extensions
+                or candidate.handle == member.handle or candidate.passphrase != member.passphrase):
             raise ValueError('mismatched rotation candidate')
-    data = {'credential_id': credential, 'replacement_hash': digest(candidate.handle)}
+    data = {'credential_id': credential, 'new_key_hash': candidate.handle}
     status, result = send(auth, 'rotate', data, credential)
-    if status == 200 and candidate is not token:
-        if (result.get('revoked_credential_id') != credential or not token.unchanged(current)
+    if status == 200 and candidate is not member:
+        if (result.get('revoked_credential_id') != credential or not member.unchanged(current)
                 or not candidate.unchanged(pending)):
             raise ValueError('rotation files or receipt changed')
         pending.replace(current)
@@ -376,11 +379,6 @@ def run(data):
     current = explicit.expanduser() if explicit else home / 'member.key'
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
     url = data.pop('url', None)
-    try:
-        from .identity import Member, b64, password, unpack
-        from .sealed import local, read_public, verified_public, MLKEM768PublicKey
-    except ImportError:
-        return 400, {'error': 'crypto_unavailable', 'hint': 'install requirements-e2ee.txt'}
     if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open'):
         return local(home, action, data, sys.stdin.buffer, current, bool(explicit))
     try:
@@ -452,7 +450,7 @@ def run(data):
             except (EOFError, ValueError):
                 return 400, {'error': 'invalid_invite', 'hint': 'enter a single invitation code'}
         else:
-            data['invite'] = secret_file(path, 'invite')
+            data['invite'] = invite_file(path)
         lock = data.pop('lock', False)
         settings = {'origin': target.rstrip('/')} if origin else {'port': port}
         if public:
@@ -471,7 +469,7 @@ def run(data):
     if action == 'rotate' and member:
         return rotate(current, member, data['credential_id'], send)
     if action == 'invite':
-        code = secret_file(data.pop('file'), 'invite', create=True)
+        code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
     if action in ('submit', 'abandon', 'dispute', 'chat', 'dm', 'send', 'publish-profile', 'publish-article',
                   'ask', 'answer'):

@@ -1,9 +1,9 @@
 import sqlite3
 from unittest.mock import patch
 
-from tests.guild import GuildTest, NOW, POST, token
+from tests.guild import GuildTest, NOW, POST, key_hash
 from yonder import names
-from yonder.common import digest, invite_code, secret_file
+from yonder.common import digest, invite_code, invite_file
 from yonder.store import MAX_G, backup, balance, connect, escrow_balance, initialize
 
 
@@ -14,7 +14,7 @@ class Operations(GuildTest):
         self.reject('invalid_invite', self.c, 'join', dict(invite=self.root, name='C'))
         self.reject('forbidden', self.b, 'invite', {'invite_hash': digest('code')})
         invite = self.invitation()
-        results = self.race(*[(token(), 'join', invite) for _ in range(5)])
+        results = self.race(*[(key_hash(), 'join', invite) for _ in range(5)])
         self.assertEqual(results.count('invalid_invite'), 4)
         self.assertEqual(self.call(self.b, 'me')['joined_at'], NOW)
         with connect(self.path) as db:
@@ -23,7 +23,7 @@ class Operations(GuildTest):
                     db.execute(sql)
             self.assertEqual(db.execute('SELECT count(*) FROM members').fetchone()[0], 3)
             dump = '\n'.join(db.iterdump())
-            for secret in (invite['invite'], self.root, self.a, self.b):
+            for secret in (invite['invite'], self.root):
                 self.assertNotIn(secret, dump)
         self.assert_ledger(3000)
 
@@ -129,7 +129,7 @@ class Operations(GuildTest):
         self.assertNotIn('submission', self.call(self.a, 'show', {'task_id': task}))
         self.assertEqual(len(self.call(self.a, 'history', {'before': 0})['items']), 1)
         credential = self.call(self.c, 'me')['credential_id']
-        self.call(self.c, 'rotate', dict(credential_id=credential, replacement_hash=digest(token())))
+        self.call(self.c, 'rotate', dict(credential_id=credential, new_key_hash=key_hash()))
         self.reject('unauthorized', self.c, 'submit', deliver)  # even receipt replay
         self.assert_ledger(3000)
 
@@ -289,7 +289,7 @@ class Operations(GuildTest):
     def test_balance_survives_turnover_beyond_int64(self):
         self.path = self.path.parent / 'turnover'
         initialize(self.path, MAX_G)
-        code = secret_file(self.path / 'root.invite', 'invite')
+        code = invite_file(self.path / 'root.invite')
         member = self.call(self.a, 'join', {'invite': code})['member_id']
         post = self.call(self.a, 'post', POST | {'reward_g': MAX_G - 1})
         wallet, pool = 'wallet:' + member, 'reward:' + post['task_id']
@@ -309,7 +309,7 @@ class Operations(GuildTest):
     def test_issuance_limit_and_schema_guard(self):
         self.path = self.path.parent / 'limited'
         initialize(self.path, MAX_G)
-        code = secret_file(self.path / 'root.invite', 'invite')
+        code = invite_file(self.path / 'root.invite')
         self.call(self.a, 'join', {'invite': code, 'name': 'A'})
         self.reject('issuance_limit', self.b, 'join', self.invitation())
         self.reject('unauthorized', self.b, 'me')

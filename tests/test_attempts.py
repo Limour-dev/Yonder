@@ -1,6 +1,5 @@
 from tests.contracts import ContractCase, OPTIONS, at
-from tests.guild import POST, token
-from yonder.common import digest
+from tests.guild import POST, key_hash
 from yonder.service import PAGE_SIZE
 
 
@@ -242,8 +241,8 @@ class Attempts(ContractCase):
         self.reject('invalid_fields', self.b, 'attempts', {'before': 0, 'closed': 1})
         self.reject('invalid_fields', self.a, 'attempts', {'before': 0, 'member_id': member['member_id']})
         self.reject('invalid_integer', self.b, 'attempts', {'before': -1})
-        replacement = token()
-        self.call(self.b, 'rotate', {'credential_id': member['credential_id'], 'replacement_hash': digest(replacement)})
+        replacement = key_hash()
+        self.call(self.b, 'rotate', {'credential_id': member['credential_id'], 'new_key_hash': replacement})
         self.reject('unauthorized', self.b, 'attempts', {'before': 0})
         self.assertEqual(self.records(replacement), record)
 

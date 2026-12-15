@@ -7,7 +7,7 @@ import tempfile
 import threading
 import unittest
 
-from yonder.common import digest, invite_code, secret_file
+from yonder.common import digest, invite_code, invite_file
 from yonder.service import execute, expire_due
 from yonder.store import Problem, connect, initialize
 
@@ -15,8 +15,9 @@ NOW = '2030-01-02T03:04:05.000000+00:00'
 POST = dict(title='test', criteria='text', reward_g=500, deposit_g=100)
 
 
-def token():
-    return 'member_' + secrets.token_hex(32)
+def key_hash():
+    """Synthetic signing key fingerprint for direct service calls."""
+    return secrets.token_hex(32)
 
 
 class GuildTest(unittest.TestCase):
@@ -28,8 +29,8 @@ class GuildTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / 'guild'
         initialize(self.path, 1000, clock=lambda: NOW, rare_names=self.rare_names)
-        self.a, self.b, self.c = token(), token(), token()
-        self.root = secret_file(self.path / 'root.invite', 'invite')
+        self.a, self.b, self.c = key_hash(), key_hash(), key_hash()
+        self.root = invite_file(self.path / 'root.invite')
         self.call(self.a, 'join', dict(invite=self.root, name='same'))
         self.call(self.b, 'join', self.invitation())
 

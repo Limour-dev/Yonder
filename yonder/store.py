@@ -7,11 +7,11 @@ import sqlite3
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from .common import digest, normalize_name, private_file, secret_file
+from .common import digest, invite_file, normalize_name, private_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
-SCHEMA_VERSION = 23  # Guard against mismatched development databases, not a release number.
+SCHEMA_VERSION = 24  # Guard against mismatched development databases, not a release number.
 
 
 def uid():
@@ -29,7 +29,7 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=()):
     if len({key for key, _ in rare}) != len(rare):
         raise ValueError('duplicate rare nickname')
     directory.mkdir(mode=0o700)
-    bootstrap = secret_file(directory / 'root.invite', 'invite', create=True)
+    bootstrap = invite_file(directory / 'root.invite', create=True)
     path = directory / DB_NAME
     private_file(path).close()
     with closing(sqlite3.connect(path, isolation_level=None)) as db:

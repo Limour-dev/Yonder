@@ -13,7 +13,7 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
 
 备份先在目标旁的私有临时目录复制 SQLite 一致性快照，完整性和外键检查通过后才创建目标目录并移入 `guild.sqlite3`。即使其他进程抢先创建了空目录，备份也会拒绝覆盖。**只使用命令成功退出的备份**，不要在线单拷主库。
 
-- **快照包含**节点、公会、凭证摘要、昵称租约、竞拍、消息、档案、订阅、图书馆文献、合同、交付、失败经验、异议理由、提案和账本。
+- **快照包含**节点、公会、签名公钥指纹、昵称租约、竞拍、消息、档案、订阅、图书馆文献、合同、交付、失败经验、异议理由、提案和账本。
 - **另行保管**客户端 `member.key`（含解密私钥）、节点的 `mlkem768.key` 和未用邀请码文件，快照不包含这些文件。
 - 恢复旧快照可能重新公开已撤下的文献、档案或已停止分享的接单统计。恢复前用 `inspect --event-id` [核对撤下或替换收据](#启动前只读核对收据)的 `event_id`，不要误用发布时的 `article_id` 或成员 ID。若遗漏变更，保持隔离，不要直接恢复对成员的服务。
 
@@ -42,7 +42,7 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
 
 ### 加密入口换机演练
 
-安装[可选加密依赖](rpc.md#启动加密服务)后运行 `python3 -m tests tests.test_recovery.EncryptedRecovery tests.test_https`。未安装时跳过需要密码库的用例，普通换机演练仍可单独运行。
+运行 `python3 -m tests tests.test_recovery.EncryptedRecovery tests.test_https`，核对[加密服务](rpc.md#启动加密服务)的密钥恢复和 HTTPS 中转。
 
 - 数据库与节点私钥分别备份、分别恢复。对已截拍的 70 G 出价，传入原指纹和另一把有效私钥，`serve` 即使指定 `--resume-timers` 也应拒绝启动。复查 `inspect --bid-id` 仍是 `pending_award`，托管仍有 70 G。
 - [核对原私钥](rpc.md#节点密钥恢复与轮换)并确认计时后启动。客户端不换公钥，核对身份、授名和唯一一笔租金。原键重试应返回原收据，不改变流水。

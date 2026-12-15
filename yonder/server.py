@@ -13,8 +13,9 @@ import sys
 from .attempts import inspect_attempt
 from .common import MAX_BODY, PORT, WRITES, encode, rpc_body_size, unique_fields
 from .httpd import Connections, read_body
-from .identity import verify
-from .rpc import Challenges
+from .identity import fingerprint, verify
+from . import rpc
+from .sealed import node_private_key
 from .service import ACTIVE, PAGE_SIZE, execute, expire_due, priority_active
 from .store import Problem, backup, check_database, connect, initialize, utc_now
 from .writer import Writer
@@ -59,7 +60,7 @@ class GuildServer:
         self.https_proxy = str(https_proxy) if https_proxy is not None else None
         self.directory = directory
         self.receiver = receiver
-        self.challenges = Challenges()
+        self.challenges = rpc.Challenges()
         self.writer = asyncio.Lock()
         self.worker = Writer(directory)
         self.readers = asyncio.Semaphore(READ_SLOTS)
@@ -84,7 +85,6 @@ class GuildServer:
         return status, 'application/json; charset=utf-8', await asyncio.to_thread(encode, result)
 
     async def encrypted_post(self, path, headers, reader):
-        from . import rpc
         try:
             if 'Origin' in headers or path not in ('/rpc/challenge', '/rpc'):
                 raise ValueError('invalid RPC')
@@ -95,11 +95,11 @@ class GuildServer:
                     return 503, BINARY, b''
                 return 200, BINARY, challenge
             frame = await read_body(reader, rpc_body_size(headers, rpc.MAX_FRAME))
-            reply_key, challenge, token, action, data, key = await asyncio.to_thread(self.receiver.receive, frame)
-            token = await asyncio.to_thread(verify, token, challenge.hex(), action, data, key)
+            reply_key, challenge, proof, action, data, key = await asyncio.to_thread(self.receiver.receive, frame)
+            handle = await asyncio.to_thread(verify, proof, challenge.hex(), action, data, key)
         except (ValueError, RecursionError, TypeError, OSError, asyncio.IncompleteReadError):
             return 400, BINARY, b''
-        status, result = await self.outcome(token, action, data, key)
+        status, result = await self.outcome(handle, action, data, key)
         return 200, BINARY, await asyncio.to_thread(rpc.reply, reply_key, challenge, status, result)
 
     async def plain_post(self, path, headers, reader, trusted_proxy):
@@ -135,13 +135,13 @@ class GuildServer:
             raise Problem('unauthorized', 'expected signed member request', 401) from None
         return await self.outcome(handle, action, data, key)
 
-    async def outcome(self, token, action, data, key):
+    async def outcome(self, handle, action, data, key):
         try:
             if action in WRITES:
                 async with self.writer:
-                    return 200, await self.worker.run(execute, token, action, data, key)
+                    return 200, await self.worker.run(execute, handle, action, data, key)
             async with self.readers:
-                return 200, await asyncio.to_thread(execute, self.directory, token, action, data, key)
+                return 200, await asyncio.to_thread(execute, self.directory, handle, action, data, key)
         except Problem as err:
             return err.status, {'error': err.code, 'hint': err.hint}
         except sqlite3.Error as err:
@@ -338,15 +338,10 @@ def main():
             if args.rpc_home is not None:
                 if args.https_proxy is not None:
                     parser.error('--https-proxy cannot be combined with --rpc-home')
-                try:
-                    from .rpc import Receiver
-                    from .sealed import fingerprint, recipient
-                except ImportError:
-                    parser.exit(1, 'install requirements-e2ee.txt for encrypted RPC\n')
-                private = recipient(args.rpc_home)
+                private = node_private_key(args.rpc_home)
                 if args.rpc_fingerprint is not None and fingerprint(private.public_key()) != args.rpc_fingerprint:
                     raise ValueError('RPC public key fingerprint mismatch')
-                receiver = Receiver(private)
+                receiver = rpc.Receiver(private)
             with connect(args.directory) as db:
                 if not args.resume_timers and (db.execute(ACTIVE + ' LIMIT 1').fetchone() or
                                                db.execute(REVIEW_WINDOWS + ' LIMIT 1').fetchone() or

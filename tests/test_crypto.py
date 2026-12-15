@@ -1,36 +1,21 @@
-"""Only the optional E2EE clients need cryptography. Never connect to a remote host."""
+"""Signed RPC frames and private bodies. Never connect to a remote host."""
 
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPMessage
 from io import BytesIO
-import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
-import sys
 import unittest
 from unittest.mock import patch
 
 from tests.client import ClientCase
-from yonder import __main__ as cli
+from yonder import __main__ as cli, rpc, sealed
 from yonder.common import MAX_BODY, SEALED_PREFIX, digest, encode, read_rpc_body
-
-try:
-    from yonder import rpc, sealed
-except ImportError:
-    sealed = None
+from yonder.identity import Member
 
 
 class Transport(unittest.TestCase):
-
-    def test_missing_dependency_does_not_submit(self):
-        result = subprocess.run([sys.executable, '-S', '-m', 'yonder', 'seal', 'submit', 'a' * 32,
-                                 'missing.pub', 'unused', '--fingerprint', '0' * 64],
-                                input=b'private', capture_output=True, timeout=10)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(json.loads(result.stderr)['error'], 'crypto_unavailable')
-        self.assertNotIn(b'private', result.stderr + result.stdout)
 
     def test_bad_sealed_input_never_reaches_transport(self):
         for action in ('submit', 'abandon', 'dispute'):
@@ -55,12 +40,17 @@ class Transport(unittest.TestCase):
                 read_rpc_body(headers, BytesIO(b'xyzw'), 3)
 
 
-@unittest.skipUnless(sealed, 'install requirements-e2ee.txt for HPKE tests')
 class Frames(unittest.TestCase):
     def setUp(self):
         node = sealed.MLKEM768PrivateKey.generate()
         self.public = node.public_key()
         self.receiver = rpc.Receiver(node)
+        self.member = Member.generate()
+
+    def pack(self, challenge, action='me', data=None, key=''):
+        data = {} if data is None else data
+        proof = self.member.authorize(challenge.hex(), action, data, key)
+        return rpc.pack(self.public, challenge, proof, action, data, key)
 
     def test_pool_capacity_expiry_and_out_of_order_consumption(self):
         with patch('yonder.rpc.MAX_CHALLENGES', 2), patch('yonder.rpc.time.monotonic', return_value=1) as clock:
@@ -68,7 +58,7 @@ class Frames(unittest.TestCase):
             second = self.receiver.challenge()
             self.assertIsNone(self.receiver.challenge())
             for challenge in (second, first):
-                frame, _ = rpc.pack(self.public, challenge, 'token', 'me', {}, '')
+                frame, _ = self.pack(challenge)
                 self.assertEqual(self.receiver.receive(frame)[1], challenge)
             self.assertIsNotNone(self.receiver.challenge())
             self.assertIsNotNone(self.receiver.challenge())
@@ -77,7 +67,7 @@ class Frames(unittest.TestCase):
             self.assertEqual(len(self.receiver.pending), 1)
 
     def test_concurrent_replay_only_one_consumer(self):
-        frame, _ = rpc.pack(self.public, self.receiver.challenge(), 'token', 'me', {}, '')
+        frame, _ = self.pack(self.receiver.challenge())
 
         def consume(frame):
             try:
@@ -92,11 +82,11 @@ class Frames(unittest.TestCase):
     def test_body_and_reply_limits_include_encoding_overhead(self):
         challenge = self.receiver.challenge()
         data = {'body': 'x' * (MAX_BODY - len(encode({'body': ''})))}
-        frame, key = rpc.pack(self.public, challenge, 'token', 'submit', data, 'id')
+        frame, key = self.pack(challenge, 'submit', data, 'id')
         self.assertEqual(self.receiver.receive(frame)[4], data)
         data['body'] += 'x'
         with self.assertRaises(ValueError):
-            rpc.pack(self.public, self.receiver.challenge(), 'token', 'submit', data, 'id')
+            self.pack(self.receiver.challenge(), 'submit', data, 'id')
         with self.assertRaises(ValueError):
             self.receiver.receive(b'x' * (rpc.MAX_FRAME + 1))
 
@@ -110,15 +100,7 @@ class Frames(unittest.TestCase):
         self.assertEqual((status, error['error']), (500, 'reply_too_large'))
 
 
-@unittest.skipUnless(sealed, 'install requirements-e2ee.txt for HPKE tests')
 class PrivateBodies(ClientCase):
-    @classmethod
-    def setUpClass(cls):
-        other = os.getenv('YONDER_TEST_PYTHON')
-        if other and subprocess.run([other, '-c', 'import yonder.sealed'], capture_output=True,
-                                    timeout=10).returncode:
-            raise unittest.SkipTest('install requirements-e2ee.txt in the second interpreter too')
-
     def setUp(self):
         super().setUp()
         self.public = self.root / 'recipient.pub'
@@ -154,9 +136,11 @@ class PrivateBodies(ClientCase):
         node = sealed.MLKEM768PrivateKey.generate()
         receiver = rpc.Receiver(node)
         challenge = receiver.challenge()
-        args = ('sensitive-token', 'submit', {'body': 'private delivery'}, 'private-request-id')
+        request = ('submit', {'body': 'private delivery'}, 'private-request-id')
+        proof = Member.generate().authorize(challenge.hex(), *request)
+        args = (proof, *request)
         frame, key = rpc.pack(node.public_key(), challenge, *args)
-        for text in (b'sensitive-token', b'private delivery', b'private-request-id'):
+        for text in (proof.encode(), b'private delivery', b'private-request-id'):
             self.assertNotIn(text, frame)
         self.assertEqual(receiver.receive(frame), (key, challenge, *args))
         with self.assertRaises(ValueError):

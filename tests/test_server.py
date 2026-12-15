@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from tests.guild import POST
 from yonder.identity import Member
-from yonder.common import encode, secret_file
+from yonder.common import encode, invite_file
 from yonder.httpd import Connections
 from yonder.server import READ_SLOTS, GuildServer
 from yonder.service import PAGE_SIZE, execute
@@ -25,8 +25,8 @@ class Loopback(unittest.IsolatedAsyncioTestCase):
         initialize(directory, 1000)
         self.app = GuildServer(directory)
         self.member = Member.generate()
-        self.token = self.member.handle
-        self.join = encode({'invite': secret_file(directory / 'root.invite', 'invite')})
+        self.handle = self.member.handle
+        self.join = encode({'invite': invite_file(directory / 'root.invite')})
 
     def post(self, action, body):
         data = json.loads(body)
@@ -98,10 +98,10 @@ class ServerLifetime(Loopback):
                 loop.call_soon_threadsafe(started.set)
                 self.assertTrue(release.wait(5))
 
-        async def observe(token, action, data, key):
+        async def observe(handle, action, data, key):
             if action == 'post':
                 queued.set()
-            return await outcome(token, action, data, key)
+            return await outcome(handle, action, data, key)
 
         async def send(action, body):
             reader, writer = await asyncio.open_connection(*self.address)
@@ -137,9 +137,9 @@ class ServerLifetime(Loopback):
         self.assertEqual(trace, [('commit', owner), ('commit', owner), ('close', owner)])
         self.assertFalse(owner.is_alive())
         # The lost join response is replayable. The queued post didn't take funds.
-        replay = execute(self.app.directory, self.token, 'join', json.loads(self.join), 'one')
+        replay = execute(self.app.directory, self.handle, 'join', json.loads(self.join), 'one')
         self.assertEqual(replay['event_id'], self.join_event)
-        wallet = execute(self.app.directory, self.token, 'wallet', {})
+        wallet = execute(self.app.directory, self.handle, 'wallet', {})
         self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000, 0))
 
 
@@ -254,7 +254,7 @@ class AsyncServer(Loopback):
             return await dispatch(fn, *args)
 
         def read():
-            return self.app.outcome(self.token, 'me', {}, '')
+            return self.app.outcome(self.handle, 'me', {}, '')
 
         with patch('yonder.server.asyncio.to_thread', hold_reads):
             async with asyncio.timeout(3), asyncio.TaskGroup() as group:

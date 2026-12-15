@@ -7,15 +7,10 @@ import os
 import shutil
 import ssl
 from threading import Thread
-import unittest
 from unittest.mock import patch
 
 from tests.client import ClientCase
-
-try:
-    from yonder import rpc
-except ImportError:
-    rpc = None
+from yonder import rpc
 
 
 def tls_context(root):
@@ -109,7 +104,6 @@ class HTTPSCase(ClientCase):
             return self.cli('A', '--url', self.origin, *args, **kwargs)
 
 
-@unittest.skipUnless(rpc, 'install requirements-e2ee.txt for temporary test certificates')
 class DirectHTTPS(HTTPSCase):
     def boot(self):
         self.server_command('init', self.guild, '--grant', '1000')
@@ -147,7 +141,6 @@ class DirectHTTPS(HTTPSCase):
         self.assertEqual(self.relay.requests, [])
 
 
-@unittest.skipUnless(rpc, 'install requirements-e2ee.txt for HTTPS tests')
 class EncryptedHTTPS(HTTPSCase):
     def boot(self):
         self.server_command('init', self.guild, '--grant', '1000')

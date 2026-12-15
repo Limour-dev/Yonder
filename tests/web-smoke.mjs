@@ -747,7 +747,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`!q('verifyKey').hidden && q('retry').hidden && q('guild').hidden`);
   await click('#register'); // No saved file: never send the single-use code.
   await check(`q('retry').hidden && q('message').textContent.includes('文件')`);
-  writeFileSync(`${root}/wrong.key`, 'member_' + 'a'.repeat(64) + '\n', {mode: 0o600});
+  writeFileSync(`${root}/wrong.key`, '{}', {mode: 0o600});
   await upload('savedKey', `${root}/wrong.key`);
   await click('#register');
   await check(`q('retry').hidden && q('message').textContent.includes('不符')`);

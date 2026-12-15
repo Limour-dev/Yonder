@@ -11,7 +11,7 @@ import time
 from unittest.mock import patch
 
 from tests.capacity import POST, TIMERS, TimedLock, audit, seed, seed_timers, summary, writer_session
-from tests.guild import token
+from tests.guild import key_hash
 from yonder import server, service, store
 from yonder.service import PAGE_SIZE
 
@@ -90,7 +90,7 @@ def check_prefix(live, snapshot, missing):
 def restore(directory, target, publisher, worker, tasks, receipts, history, clock):
     def verify(path, settled, posts):
         audit(path, publisher, worker, settled, posts, history, TIMERS - len(settled), 0,
-              peers={}, load_pair=(publisher, worker), writer_token=publisher)
+              peers={}, load_pair=(publisher, worker), writer_handle=publisher)
 
     verify(directory, tasks, receipts)
     report = server.inspect_guild(target, clock=clock)
@@ -126,7 +126,7 @@ def restore(directory, target, publisher, worker, tasks, receipts, history, cloc
 
 def drill(root, posts, history):
     directory, target = root / 'guild', root / 'snapshot'
-    publisher, worker = token(), token()
+    publisher, worker = key_hash(), key_hash()
     seed(directory, publisher, worker, history, 0, 0, reconcile_orders=False, reopen=None, records=None)
     tasks, timestamp = seed_timers(directory, publisher, worker)
     deadline = datetime.fromtimestamp(timestamp, timezone.utc).isoformat(timespec='microseconds')

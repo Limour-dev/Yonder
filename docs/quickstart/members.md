@@ -23,7 +23,7 @@ python3 -m yonder invites
 
 ## 成员凭证轮换
 
-用 CLI 更换自己的 `member.key`，撤销旧文件的**所有副本**。先暂停其他客户端，确认当前 `YONDER_HOME` 是自己的私有目录（0700）。以下示例沿用本机模式；加密模式每条命令都在动作前加 `--url "$ORIGIN"`，保留原 `node.pub`。
+用 CLI 轮换 `member.key` 中的签名密钥，使旧文件的所有副本都不能再登录。先暂停其他客户端，确认 `YONDER_KEY` 指向本人文件，或未设置该变量并使用自己的私有 `YONDER_HOME`（0700）。地址和 RPC 节点公钥沿用文件内设置。
 
 ```sh
 python3 -m yonder me

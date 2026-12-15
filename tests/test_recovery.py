@@ -2,16 +2,10 @@
 
 from functools import partial
 import shutil
-import unittest
 
 from tests.client import ClientCase
 from yonder import server
 from yonder.store import DB_NAME, initialize
-
-try:
-    from yonder import rpc
-except ImportError:
-    rpc = None
 
 
 def source_time():
@@ -184,7 +178,6 @@ class EncryptedRecovery(RecoveryCase):
     def remote(self, *args, **kwargs):
         return self.cli('A', '--url', f'http://127.0.0.1:{self.port}', *args, **kwargs)
 
-    @unittest.skipUnless(rpc, 'install requirements-e2ee.txt for encrypted recovery')
     def test_restore_node_key_before_auction_settlement(self):
         pin = self.root / 'A' / 'node.pub'
         pin.parent.mkdir(mode=0o700)

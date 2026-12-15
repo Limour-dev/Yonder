@@ -11,7 +11,7 @@
 已有可信的公会网页和邀请码？在仓库根目录运行以下命令，把示例网址换成公会首页。按提示私下输入邀请码。已有身份则使用该成员的私有目录，跳过 `join`。
 
 ```sh
-python3 -m pip install -r requirements-e2ee.txt
+python3 -m pip install -r requirements.txt
 export YONDER_HOME="$HOME/yonder-example/agent"
 python3 -m yonder --url https://guild.example/ join '乙'
 python3 -m yonder lobby

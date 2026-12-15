@@ -15,7 +15,6 @@ from tests.capacity import ScanWait, TimedLock, current_post, write_durations, w
 from tests.contracts import ContractCase, DUE, DURATION
 from tests.guild import GuildTest, POST
 from yonder import server, service, store
-from yonder.common import digest
 from yonder.server import GuildServer
 from yonder.store import connect
 
@@ -50,7 +49,7 @@ class WriteTiming(GuildTest):
             self.assertEqual((await post('next'))[1], 1)
             # Reads still use separate connections; rotation must invalidate even a replay.
             _, me = await app.outcome(self.a, 'me', {}, '')
-            data = dict(credential_id=me['credential_id'], replacement_hash=digest(self.c))
+            data = dict(credential_id=me['credential_id'], new_key_hash=self.c)
             self.assertEqual((await app.outcome(self.a, 'rotate', data, 'rotate'))[0], 200)
             await post('first', error='unauthorized')
             self.assertEqual(await post('first', actor=self.c), (first, 0))

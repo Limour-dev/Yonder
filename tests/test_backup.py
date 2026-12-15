@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 from tests import backup
 from tests.contracts import ContractCase, OPTIONS, at
-from tests.guild import GuildTest, POST, token
+from tests.guild import GuildTest, POST, key_hash
 from yonder import server, service, store
 from yonder.common import digest, invite_code
 
@@ -106,7 +106,7 @@ class AccessRecovery(BackupWindow):
         code = invite_code()
         invite = self.call(self.a, 'invite', {'invite_hash': digest(code)})['invite_id']
         rotation = self.backup_during(before, self.a, 'rotate',
-                                      dict(credential_id=old, replacement_hash=digest(self.c)), old)
+                                      dict(credential_id=old, new_key_hash=self.c), old)
         new = rotation['credential_id']
         self.backup_during(middle, self.c, 'revoke-invite', {'invite_id': invite})
         store.backup(self.path, after)
@@ -123,9 +123,8 @@ class AccessRecovery(BackupWindow):
                 ], timeout=10))
                 self.assertEqual(report['credential_states'], credentials)
                 self.assertEqual(report['invite_states'], {used: 'used', invite: state})
-                for secret in (self.a, self.c, code):
-                    self.assertNotIn(secret, str(report))
-                    self.assertNotIn(digest(secret), str(report))
+                for private in (self.a, self.c, code, digest(code)):
+                    self.assertNotIn(private, str(report))
                 self.assertEqual(self.call(active, 'me'), me | {'credential_id': old if active == self.a else new})
                 self.reject('unauthorized', rejected, 'me')
                 items = self.call(active, 'invites', {'before': 0})['items']
@@ -137,8 +136,8 @@ class AccessRecovery(BackupWindow):
                 store.backup(path, fork)
                 with patch.object(self, 'path', fork):
                     if state == 'unused':
-                        self.call(token(), 'join', {'invite': code})
-                    self.reject('invalid_invite', token(), 'join', {'invite': code})
+                        self.call(key_hash(), 'join', {'invite': code})
+                    self.reject('invalid_invite', key_hash(), 'join', {'invite': code})
                     self.assert_ledger(3000 if state == 'unused' else 2000)
 
     def test_inspect_uses_one_read_snapshot_and_only_requested_ids(self):
@@ -149,7 +148,7 @@ class AccessRecovery(BackupWindow):
         def change_access():
             with patch.object(service, 'uid', return_value=revocation):
                 self.call(self.a, 'revoke-invite', {'invite_id': invite})
-            self.call(self.a, 'rotate', dict(credential_id=old, replacement_hash=digest(self.c)))
+            self.call(self.a, 'rotate', dict(credential_id=old, new_key_hash=self.c))
             return self.now
 
         ids = dict(credential_ids=[old], invite_ids=[invite, old], event_ids=[revocation])
@@ -192,7 +191,7 @@ class PriorityRecovery(BackupWindow):
         before, middle, after = (self.path.parent / name for name in ('before', 'middle', 'after'))
         target = self.read(self.b, 'me')['member_id']
         excluded = self.call(self.c, 'join', self.invitation())['member_id']
-        d = token()
+        d = key_hash()
         self.call(d, 'join', self.invitation())
         post = self.call(self.a, 'post', POST | dict(target_member_id=target, priority_seconds=60,
                                                     excluded_member_ids=[excluded]))

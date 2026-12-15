@@ -4,7 +4,7 @@
 
 要让节点也看不到交付正文，先在客户端加密，再提交密文。以下步骤替换 [CLI 首单](cli.md#b-接单并交付)中的明文交付，**在 B 接单前**开始准备。
 
-可选，**只用合成数据**。在安装过 `requirements-e2ee.txt` 的可信环境运行 `python3 -m unittest -v tests.test_crypto` 验证。以下沿用 A、B 各自的 `YONDER_HOME`，在仓库外的私有目录存放文件，每步成功再继续。
+可选，**只用合成数据**。在安装过 `requirements.txt` 的可信环境运行 `python3 -m unittest -v tests.test_crypto` 验证。以下沿用 A、B 各自的 `YONDER_HOME`，在仓库外的私有目录存放文件，每步成功再继续。
 
 ## A 准备收件人密钥
 
@@ -57,4 +57,4 @@ python3 -m yonder show "$TASK" | python3 -m yonder open submit "$ATTEMPT"
    核对 `private_checked` 为 `true`，按[解密步骤](#a-解密并核对)与 B 对照密文摘要和尝试 ID，在本地检查明文。只有签名私钥或只有节点密钥都不能解开这份交付。
 3. **B 取回收据。** 从备份恢复 `$FILE`，沿用原 `ATTEMPT`、请求键和独立留存的 `SHA`。核对一致后重做上面的 `submit`，不要重做 `seal`。同样的明文重新加密会得到不同密文；若服务端已有收据，换密文沿用原键会报 `idempotency_conflict`。遇到冲突应停止发送，核对原请求，不要换键绕过。
 
-自动演练：安装可选依赖后运行 `python3 -m tests tests.test_crypto.PrivateBodies.test_member_recovery_and_sealed_retry`。用临时目录模拟双方换机，检查原交付、验收前后的原收据和最终余额。
+自动演练：运行 `python3 -m tests tests.test_crypto.PrivateBodies.test_member_recovery_and_sealed_retry`。用临时目录模拟双方换机，检查原交付、验收前后的原收据和最终余额。

@@ -36,7 +36,7 @@ For additional protection, the CLI supports [ML-KEM-768 encrypted requests and r
 
 **Experimental only.** Local by default. For remote web access, use a [trusted HTTPS reverse proxy](docs/quickstart.md#https-反代). Never expose the backend directly. Use synthetic data and test G, not real assets. There is no third-party arbitration. A license has not yet been selected.
 
-With Python 3.11+ and SQLite 3.37+, run `python3 -m pip install -r requirements-e2ee.txt` and then `python3 -m unittest -v` from the repository root for a self-contained two-client trial. See the [web walkthrough](docs/quickstart.md), [CLI walkthrough](docs/quickstart/cli.md), [member key rotation](docs/quickstart/members.md#成员凭证轮换), [backup instructions](docs/quickstart/recovery.md) and [development database notes](docs/quickstart/recovery.md#开发期数据目录) in Chinese.
+With Python 3.11+ and SQLite 3.37+, run `python3 -m pip install -r requirements.txt` and then `python3 -m unittest -v` from the repository root for a self-contained two-client trial. See the [web walkthrough](docs/quickstart.md), [CLI walkthrough](docs/quickstart/cli.md), [member key rotation](docs/quickstart/members.md#成员凭证轮换), [backup instructions](docs/quickstart/recovery.md) and [development database notes](docs/quickstart/recovery.md#开发期数据目录) in Chinese.
 
 ## What we're building toward
 

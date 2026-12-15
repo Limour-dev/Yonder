@@ -4,21 +4,21 @@ import os
 import sqlite3
 
 from tests.client import ClientCase
-from tests.guild import GuildTest, NOW, POST, token
-from yonder.common import digest
+from tests.guild import GuildTest, NOW, POST, key_hash
+from yonder.identity import Member
 from yonder.store import connect
 
 
 class Rotation(GuildTest):
     def test_only_current_holder_can_rotate_and_digests_stay_reserved(self):
         me = self.call(self.b, 'me')
-        data = dict(credential_id=me['credential_id'], replacement_hash=digest(self.c))
+        data = dict(credential_id=me['credential_id'], new_key_hash=self.c)
         self.reject('forbidden', self.a, 'rotate', data)  # not even the bootstrap member
         self.reject('unauthorized', self.c, 'rotate', data)
         self.reject('invalid_fields', self.b, 'rotate', data | {'member_id': me['member_id']})
-        self.reject('invalid_text', self.b, 'rotate', data | {'replacement_hash': self.c})
+        self.reject('invalid_text', self.b, 'rotate', data | {'new_key_hash': self.c[:-1]})
         for used in (self.a, self.b):
-            self.reject('credential_used', self.b, 'rotate', data | {'replacement_hash': digest(used)})
+            self.reject('credential_used', self.b, 'rotate', data | {'new_key_hash': used})
         self.assertEqual(self.call(self.b, 'me'), me)
 
         receipt = self.call(self.b, 'rotate', data)
@@ -27,27 +27,25 @@ class Rotation(GuildTest):
         self.assertEqual(self.call(self.c, 'me'), me | {'credential_id': receipt['credential_id']})
         self.reject('unauthorized', self.b, 'rotate', data)
         self.assertEqual(self.call(self.c, 'rotate', data), receipt)
-        self.reject('idempotency_conflict', self.c, 'rotate', data | {'replacement_hash': digest(token())})
+        self.reject('idempotency_conflict', self.c, 'rotate', data | {'new_key_hash': key_hash()})
         self.reject('forbidden', self.c, 'rotate', data, 'other')
-        reuse = dict(credential_id=receipt['credential_id'], replacement_hash=digest(self.b))
+        reuse = dict(credential_id=receipt['credential_id'], new_key_hash=self.b)
         self.reject('credential_used', self.c, 'rotate', reuse, 'other')
         invite = self.invitation()
         self.reject('unauthorized', self.b, 'join', invite)
-        self.call(token(), 'join', invite)
+        self.call(key_hash(), 'join', invite)
         with connect(self.path) as db:
             row = db.execute('''SELECT e.credential_id,e.object_id,c.revoked_at FROM events e
                                 JOIN credentials c ON c.id=e.credential_id WHERE e.action='rotate' ''').fetchone()
             self.assertEqual(tuple(row), (me['credential_id'], receipt['credential_id'], NOW))
-            dump = '\n'.join(db.iterdump())
-            for secret in (self.b, self.c):
-                self.assertNotIn(secret, dump)
-                self.assertNotIn(digest(secret), str(receipt))
+            for handle in (self.b, self.c):
+                self.assertNotIn(handle, str(receipt))
         self.assert_ledger(3000)
 
     def test_rollback_and_two_competing_replacements(self):
         old = self.call(self.a, 'me')['credential_id']
-        candidates = [token(), token()]
-        requests = [dict(credential_id=old, replacement_hash=digest(t)) for t in candidates]
+        candidates = [key_hash(), key_hash()]
+        requests = [dict(credential_id=old, new_key_hash=handle) for handle in candidates]
         with connect(self.path) as db:
             db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='rotate'
                           BEGIN SELECT RAISE(ABORT,'fail before receipt'); END""")
@@ -74,7 +72,7 @@ class Rotation(GuildTest):
         claim = self.call(self.b, 'take', task | opts | {'version': 2}, 'again')
         before = self.call(self.b, 'show', task)
         old = self.call(self.b, 'me')['credential_id']
-        self.call(self.b, 'rotate', dict(credential_id=old, replacement_hash=digest(self.c)))
+        self.call(self.b, 'rotate', dict(credential_id=old, new_key_hash=self.c))
         self.assertEqual(self.call(self.c, 'show', task), before)
         ref = dict(attempt_id=claim['attempt_id'])
         self.reject('unauthorized', self.b, 'submit', ref | {'body': 'old'})
@@ -140,7 +138,8 @@ class RotateCLI(ClientCase):
         pending.touch(mode=0o600)
         self.cli('A', 'rotate', '--credential-id', old, error='client_error')
         if os.name == 'posix':
-            pending.write_text(token())
+            pending.unlink()
+            Member.load(pending.parent / 'member.key').rotated().save(pending)
             pending.chmod(0o644)
             self.cli('A', 'rotate', '--credential-id', old, error='client_error')
         self.assertEqual(self.cli('A', 'me'), me)

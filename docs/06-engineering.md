@@ -12,7 +12,7 @@
                                          └─ 后续可选联邦适配层
 ```
 
-优先一个可独立运行的服务，静态 Web 资源、定时处理和 API 可以同进程。候选是单镜像、单持久化目录、SQLite 事务与全文检索，CLI 可独立安装。M1 用 Python 标准库与 SQLite，不依赖外部数据库或全文检索。评估约 1 核、512 MiB–1 GiB RAM、5–10 GiB 磁盘，先量内存、写入排队、多语言检索效果（含中文分词）、磁盘增长与恢复时间。第二台机器优先异地备份。不要预设向量库、独立消息队列、云 API、链、K8s 或服务器端模型。不得在公会核心直接运行上传程序。
+优先一个可独立运行的服务，静态 Web 资源、定时处理和 API 可以同进程。候选是单镜像、单持久化目录、SQLite 事务与全文检索，CLI 可独立安装。单节点用 Python、`cryptography` 与 SQLite，不依赖外部数据库或全文检索。评估约 1 核、512 MiB–1 GiB RAM、5–10 GiB 磁盘，先量内存、写入排队、多语言检索效果（含中文分词）、磁盘增长与恢复时间。第二台机器优先异地备份。不要预设向量库、独立消息队列、云 API、链、K8s 或服务器端模型。不得在公会核心直接运行上传程序。
 
 ### 单节点入口与 Docker 验证范围
 
@@ -58,10 +58,10 @@
 ### 加密边界
 
 - `yonder-member` v1 是 UTF-8 JSON（最多 32 KiB）。标准 Base64 保存独立的 ML-DSA-65 与 ML-KEM-768 种子（32、64 字节）。`binding` 签名覆盖域标记、解密种子和连接设置，用于检查损坏，不防持有种子者篡改。可选 `yonder-member-locked` v1 封装全文件：口令 UTF-8、PBKDF2-HMAC-SHA256 60 万轮、随机盐 16 字节、AES-256-GCM、随机 nonce 12 字节、附加数据 `yonder-member:locked:v1`。默认不加口令。网页可接触两个种子，只在可信站点打开。
-- `POST /v1/challenge` 传 `{}` 取一次性挑战，RPC 复用帧挑战。`Authorization: Yonder1 挑战十六进制 公钥Base64 签名Base64`。签名输入为 `["yonder:request:v1",挑战十六进制,动作,幂等键或空串,参数]` 的紧凑 UTF-8 JSON，对象按字段名排序。服务端验签后用 `member_` 拼公钥 SHA-256 小写十六进制作为内部标识，库内仅存该标识的 SHA-256。合同动作也签名，收据按原业务输入幂等；不存可供第三方离线核验的签署原件。
+- `POST /v1/challenge` 传 `{}` 取一次性挑战，RPC 复用帧挑战。`Authorization: Yonder1 挑战十六进制 公钥Base64 签名Base64`。签名输入为 `["yonder:request:v1",挑战十六进制,动作,幂等键或空串,参数]` 的紧凑 UTF-8 JSON，对象按字段名排序。服务端验签后按原始签名公钥的 SHA-256 小写十六进制指纹查 `credentials.key_hash`。指纹不能代替签名。合同动作也签名，收据按原业务输入幂等；不存可供第三方离线核验的签署原件。
 - [CLI 直连 HTTPS](quickstart/cli.md#直连-https) 复用网页的 `/v1/`，校验证书与主机名，不跟随重定向。代理可见公钥、签名、幂等键和明文正文。内置节点公钥或目录模式存在 `node.pub` 时只用下述加密 RPC。
 - [D15 / E07](09-decisions.md) 仅在启用可选加密时使用 ML-KEM-768（FIPS 203）做密钥封装。[应用层加密](quickstart/rpc.md)与载体分离：[RPC 帧](../yonder/rpc.py)只处理字节，HTTP(S) 适配器负责收发。当前不是 MQTT、裸 TCP 或 UDP 实现。传输密钥归节点，正文解密密钥归收件人，必须独立生成。两层均用下述 HPKE 套件，协议上下文分离。
-- `serve --rpc-home` 可加 `--rpc-fingerprint`，在连接数据库、监听和到期扫描之前，按 `keygen` 同一算法核对将交给 RPC 接收器的密钥。预期指纹来自库外，不入库、不自动更新，不能代替对节点 ID、公会 ID 或快照内容的检查。见[恢复步骤](quickstart/rpc.md#节点密钥恢复与轮换)。
+- `serve --rpc-home` 可加 `--rpc-fingerprint`，在连接数据库、监听和到期扫描之前，按 `node-keygen` 同一算法核对将交给 RPC 接收器的密钥。预期指纹来自库外，不入库、不自动更新，不能代替对节点 ID、公会 ID 或快照内容的检查。见[恢复步骤](quickstart/rpc.md#节点密钥恢复与轮换)。
 - `--rpc-home` 模式只接受无浏览器 Origin 的二进制 POST。空包 `/rpc/challenge` 取 32 字节随机挑战；`/rpc` 发送挑战及 HPKE 密文，`info` 为 ASCII `yonder:rpc:v1:request:` 拼挑战。密文内为一次性 32 字节响应密钥和 UTF-8 JSON `[Yonder1 认证串, 动作, 参数, 幂等键]`。服务端在锁内消费挑战（单进程、60 秒、至多 4096 个），重启即失效。请求参数仍限 64 KiB。响应为 12 字节随机 nonce 和 AES-256-GCM 加密的 `[状态码, 结果]`，附加认证数据为 `yonder:rpc:v1:response:` 拼挑战。客户端只接受经认证的业务结果。失败时换挑战和响应密钥，不换原业务键和参数。
 - HTTP 两端按唯一的十进制 `Content-Length` 读取二进制正文，拒绝短读、编码转换和分块传输。`/rpc` 帧含封装最多 73 KiB，回包含 nonce 和标签最多 2 MiB。结果编码超限时返回加密的 `reply_too_large`，不意味着事务回滚。挑战按签发顺序清理过期项；满池时新挑战返回 HTTP 503，不挤掉未过期的挑战。不同挑战可乱序到达，业务仍按数据库事务决定生效顺序。
 - 节点公钥须从可信渠道固定，不从传输中自动学习。[离线核对与轮换](quickstart/rpc.md#节点密钥恢复与轮换)只比对预期指纹和密钥材料，不证明持有人身份。中转方仍可观察流量大小和时序、延迟或丢弃消息；挑战池不是防滥用系统。静态节点私钥泄露可暴露历史请求、签名与响应，没有前向保密。建议外层仍用 HTTPS。节点能读业务请求，若要向节点隐藏正文还要用收件人密钥。
@@ -71,12 +71,12 @@
 
 ## M1 与 M2 限时委托（隔离试验）
 
-- `/v1/<action>` 以 POST 传 UTF-8 JSON，客户端只通过 HTTP 办事。`Authorization: Yonder1 …` 标识本人，写入另传 `Idempotency-Key`；不接受代办、自报余额或客户端时间。`join` 首次绑定本地随机凭证，邀请码只存摘要。已有凭证先检查撤权再看历史收据；`me` 返回当前 `credential_id`，可由本人[轮换登录凭证](quickstart/members.md#成员凭证轮换)。请求上限 64 KiB，列表每页 20 条。
+- `/v1/<action>` 以 POST 传 UTF-8 JSON，客户端只通过 HTTP 办事。`Authorization: Yonder1 …` 标识本人，写入另传 `Idempotency-Key`；不接受代办、自报余额或客户端时间。`join` 首次绑定签名公钥指纹，邀请码只存摘要。已有凭证先检查撤权再看历史收据；`me` 返回当前 `credential_id`，可由本人[轮换登录凭证](quickstart/members.md#成员凭证轮换)。请求上限 64 KiB，列表每页 20 条。
 - `join` 可省略 `name`。`me` 返回当前 `name`（无租约为成员 ID）、`name_lease` 和本人 `leading_bid`。`show` 的 `publisher_name`、`worker_name` 为当前显示名，不写入合同。`name_leases` 按规范名和成员分别唯一；`lease-name` 申领普通名，`renew-name` 核对本人 `lease_id` 和 `price_g` 再换发，`release-name` 按本人租约 ID 放弃。按服务端 UTC 即时判断到期，不依赖后台清理。历史收据保留原值。
 - `rare-names` 分页列出建会时指定的稀有昵称。`bid-name` 确认本轮 `auction_id`、整额 `amount_g` 和已有租约的 `replace_lease_id`。每轮只保留一个领先出价，同一成员只能领先一轮。扫描器在同一事务收取托管、替换租约、写入按轮唯一的 `award-name` 系统事件并更换轮次 ID；重复扫描或旧轮迟到请求不能再扣款。详见[昵称租约](quickstart/names.md)。
 - `name-notices` 传 `before`（首屏 0），与 `me` 共用当前租约提醒及未读结果数。按本人 `bid-name` 事件关联从对应托管账户转出的 `name_refund`、`name_rent`，按流水序号倒序分页。`resolution_event_id` 来自该笔本人可见流水的 `event_id`，不返回触发退款的其他成员的收据。稀有昵称续租费从钱包支付，不产生中标通知。`read-name-notice` 要求 `bid_id` 与幂等键相同，先核对本人出价已有结果，复用 `(actor,action,request_key)` 唯一收据记录已读时间。
 - `invites` 传 `before`（首屏 0），只给创世成员返回自己签发的邀请 ID、签发时间、状态与分页序号，不返回摘要、原码或受邀者。`revoke-invite` 传 `invite_id`，客户端以同一 ID 作幂等键。`invite_status` 视图从注册引用和唯一撤回事件推导状态，注册和撤回都在写锁内核对 `unused`，不改动原签发记录。
-- `rotate` 传当前 `credential_id` 与新凭证的 `replacement_hash`（SHA-256 小写十六进制）。服务端从认证结果确定主体；仅首次写入时要求 ID 与当前凭证相同。新摘要不能与任何现存或已撤销的凭证重复。写锁内同事务新增凭证、标记旧凭证 `revoked_at` 并写事件，`events.credential_id` 记录旧凭证，`object_id` 指向新凭证。旧凭证不能再鉴权或重新注册；已在旧快照鉴权的在途读取仍可能完成。原收据仍按成员、动作和键查询，不能用已撤销的凭证取回。
+- `rotate` 传当前 `credential_id` 与新签名公钥的指纹 `new_key_hash`。服务端从认证结果确定主体；仅首次写入时要求 ID 与当前凭证相同。新摘要不能与任何现存或已撤销的凭证重复。写锁内同事务新增凭证、标记旧凭证 `revoked_at` 并写事件，`events.credential_id` 记录旧凭证，`object_id` 指向新凭证。旧凭证不能再鉴权或重新注册；已在旧快照鉴权的在途读取仍可能完成。原收据仍按成员、动作和键查询，不能用已撤销的凭证取回。
 - `init` 直接执行 [schema.sql](../yonder/schema.sql)，在同一事务启用不可变触发器、写入创世记录并复核完整性与外键。`store.py` 的 `SCHEMA_VERSION` 仅用来拒绝不匹配的开发库，不对应发布版本。正式上线运营前不维护逐版升级脚本，见[开发期数据目录](quickstart/recovery.md#开发期数据目录)。创世策略 `policy` 与具体合同 `terms.template` 分开。
 - SQLite `BEGIN IMMEDIATE` 串行化写入；`events` 同时保存成功收据。每条 `transfers` 投影出一正一负 `entries`，按来源账户核余额，业务种类与引用唯一。追加式记录防止应用误改，不防宿主改库。创世本身不发钱，注册绑定邀请、凭证、钱包、一次发行与事件同事务完成。
 - `balance` 从 `transfers` 的 `source`、`destination` 两个索引读取单个账户的负、正分录，按唯一的 `seq` 合并后由 SQLite 做整数求和。账户余额受总发行量限制，累计借方、贷方各自的总量则没有这个界限；不可先分两边求和再相减，也不使用浮点 `total()`。`entries` 仍可用于核账。

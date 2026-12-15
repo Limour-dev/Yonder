@@ -69,7 +69,7 @@ function parseInvite(input) {
   return raw.toUpperCase().match(/.{4}/g).join('-');
 }
 
-let token, member, task, listing, active, pending;
+let signingPair, member, task, listing, active, pending;
 const main = document.querySelector('main');
 const pages = new Map();
 
@@ -133,7 +133,7 @@ async function run(fn, exclusive = false) {
 async function api(action, data = {}, key) {
   const op = active;
   const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);
-  const headers = {'Content-Type': 'application/json', Authorization: await authorize(token, action, data, key, signal)};
+  const headers = {'Content-Type': 'application/json', Authorization: await authorize(signingPair, action, data, key, signal)};
   if (key) headers['Idempotency-Key'] = key;
   const response = await fetch(`/v1/${action}`, {method: 'POST', mode: 'same-origin',
     redirect: 'error', credentials: 'omit', headers, body: JSON.stringify(data), signal});
@@ -227,7 +227,7 @@ $('join').onsubmit = event => {
     if (await readFile('savedKey') !== candidate) {
       throw Error('文件与本页生成的凭证不符，未发起入会。请选回刚保存的 member.key。');
     }
-    token = await loadMember(candidate, $('newPassword').value);
+    signingPair = await loadMember(candidate, $('newPassword').value);
     return write('join', name ? {name, invite} : {invite}, async () => {
       $('backup').hidden = false;
       $('join').reset();
@@ -240,7 +240,7 @@ $('login').onsubmit = event => {
   event.preventDefault();
   run(async () => {
     const value = await readFile('key');
-    token = await loadMember(value, $('password').value);
+    signingPair = await loadMember(value, $('password').value);
     return enter();
   });
 };

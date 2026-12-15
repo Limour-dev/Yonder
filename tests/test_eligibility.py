@@ -1,5 +1,5 @@
 from tests.contracts import DURATION, at
-from tests.guild import GuildTest, POST, token
+from tests.guild import GuildTest, POST, key_hash
 from yonder.store import backup, connect
 
 
@@ -54,7 +54,7 @@ class Eligibility(GuildTest):
         self.assert_ledger(3000)
 
     def test_priority_is_from_publication_not_reopen_and_exclusion_persists(self):
-        d = token()
+        d = key_hash()
         d_id = self.call(d, 'join', self.invitation())['member_id']
         options = DURATION | {'allow_abandon': True}
         data = POST | options | self.target | {'priority_seconds': 90, 'excluded_member_ids': [d_id]}
@@ -133,7 +133,7 @@ class Eligibility(GuildTest):
         self.assert_ledger(3000)
 
     def test_decline_survives_reopens_and_snapshot_without_changing_exclusions(self):
-        d = token()
+        d = key_hash()
         d_id = self.call(d, 'join', self.invitation())['member_id']
         options = DURATION | {'allow_abandon': True}
         data = POST | options | self.target | {'priority_seconds': 600, 'excluded_member_ids': [d_id]}
