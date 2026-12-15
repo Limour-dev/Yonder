@@ -3,7 +3,9 @@ import base64
 import json
 import os
 import secrets
+from unittest.mock import patch
 
+from yonder import memory_client
 from yonder.common import deadline_after
 from yonder.store import backup, balance, connect
 from .client import ClientCase
@@ -120,6 +122,45 @@ class Memory(GuildTest):
 
 
 class MemoryCLI(ClientCase):
+    def test_wake_only_fetches_one_authenticated_letter_across_pages(self):
+        self.cli('A', 'join', '', self.guild / 'root.invite')
+        me = self.cli('A', 'me')
+        key, retry = self.root / 'secret', self.root / 'letter'
+        self.cli('A', 'memory-keygen', key)
+        env = dict(YONDER_MEMORY_KEY=str(key), YONDER_MEMORY_OWNER=f"{me['guild_id']}:{me['member_id']}")
+        with patch.dict(os.environ, env):
+            for bad in (b' ', b'x' * 4097):
+                self.cli('A', 'remember', retry, '--kind', 'wake', body=bad, error='invalid_memory_size')
+                self.assertFalse(retry.exists())
+            mid = self.cli('A', 'remember', retry, '--kind', 'wake', body=b'letter')['memory_id']
+            note = json.loads(retry.read_bytes())
+            others = [dict(memory_id=secrets.token_hex(16)) for _ in range(20)]
+            calls = []
+
+            def send(member, action, data, request_key):
+                calls.append((action, data))
+                if action == 'lobby':
+                    return 200, me
+                if action == 'memory':
+                    if data['before'] == 0:
+                        return 200, dict(items=others, next_before=2, usage={'core': {'items': 21}})
+                    return 200, dict(items=[dict(memory_id=mid, created_at=NOW)], next_before=None)
+                self.assertEqual((action, data), ('read-memory', {'memory_id': mid}))
+                return 200, note
+
+            def wake():
+                return memory_client.run('wake', {}, None, None, send)
+
+            self.assertEqual(wake()[1]['private_memory']['letter']['body'], 'letter')
+            self.assertEqual(calls, [('lobby', {'chat_limit': 0}), ('memory', {'before': 0}),
+                                     ('memory', {'before': 2}), ('read-memory', {'memory_id': mid})])
+            note['area'] = 'extra'
+            self.assertEqual(wake()[1]['error'], 'memory_auth_failed')
+            calls.clear()
+            with patch.dict(os.environ, YONDER_MEMORY_KEY=''):
+                self.assertEqual(wake()[1]['private_memory'], {'enabled': False})
+                self.assertEqual(calls, [('lobby', {'chat_limit': 0})])
+
     def test_local_key_export_and_retry(self):
         self.cli('A', 'join', '', self.guild / 'root.invite')
         key, wrong, envelope, output = [self.root / name for name in ('key', 'wrong', 'sealed', 'out')]

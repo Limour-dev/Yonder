@@ -567,7 +567,7 @@ def run(data, *, compact=False):
 
     if action == 'forget-memory':
         key = data['memory_id']
-    if action in ('save-memory', 'retry-memory', 'read-memory'):
+    if action in ('save-memory', 'retry-memory', 'read-memory', *memory_client.JOURNAL):
         if not member:
             raise ValueError('missing member.key')
         return finish(memory_client.run(action, data, sys.stdin.buffer, member, send))

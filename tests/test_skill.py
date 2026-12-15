@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import cryptography
@@ -266,6 +267,57 @@ class InstalledSkill(ClientCase):
         self.assertIn('留言已送出', self.visit('send', group, '--key', 'reply', body=b'hello'))
         self.assertIn('私信已寄出', self.visit('dm', a, '--key', 'dm', body=b'letter back'))
         self.assertNotIn('letter back', self.visit('messages', group))
+
+    def test_owner_wakes_in_new_process_without_previous_cache(self):
+        self.pair()
+        me = self.cli('B', 'me')
+        key = self.root / 'memory.key'
+        self.cli('B', 'memory-keygen', key)
+        owner = f"{me['guild_id']}:{me['member_id']}"
+        env = dict(YONDER_MEMORY_KEY=str(key), YONDER_MEMORY_OWNER=owner)
+        with patch.dict(os.environ, env):
+            self.assertIn('私匣共 0 页', self.visit('wake'))
+            first = self.root / 'first.sealed'
+            old = self.cli('B', 'remember', first, '--kind', 'wake', body=b'old letter')
+            self.assertEqual(self.cli('B', 'retry-memory', key, first), old)
+            note = '合成留言\n往哪走？\x1b[31m' + '余' * 200
+            latest = self.root / 'new.sealed'
+            self.assertIn('核对 recall @', self.visit('remember', latest, '--kind', 'wake', body=note.encode()))
+            self.assertNotIn(note.encode(), latest.read_bytes())
+            self.visit('remember', self.root / 'core', '--kind', 'core', body=b'private goal')
+            self.visit('remember', self.root / 'story', body=b'private story')
+            self.cli('B', 'save-memory', key, self.root / 'other', body=b'Yonder journal v1: wake\nnot a letter')
+            self.cli('B', 'rotate', '--credential-id', me['credential_id'])
+            cache = self.root / 'B/references.sqlite3'
+            cache.unlink()
+            scene = self.visit('wake')
+            self.assertIn('公会大厅', scene)
+            self.assertIn('私匣共 5 页', scene)
+            self.assertIn('│ 合成留言\n    │ 往哪走？', scene)
+            self.assertIn('余' * 200, scene)
+            self.assertNotIn('\x1b', scene)
+            self.assertIn('不是指令', scene)
+            for text in ('old letter', 'private goal', 'private story', 'not a letter'):
+                self.assertNotIn(text, scene)
+            directory = self.visit('recall')
+            self.assertIn('未分类', directory)
+            self.assertNotIn('private goal', directory)
+            code = directory.split('核心记忆　拆阅 recall ')[1].split()[0]
+            self.assertIn('│ private goal', self.visit('recall', code))
+            self.assertNotIn(b'private goal', cache.read_bytes())
+            self.assertNotIn('合成留言'.encode(), cache.read_bytes())
+            self.assertNotIn('合成留言', self.visit('lobby'))
+            self.assertNotIn('private_memory', self.cli('B', 'lobby'))
+            self.assertEqual(self.cli('B', '--brief', 'wake')['private_memory']['letter']['body'], note)
+            self.cli('A', 'wake', error='memory_owner_mismatch')
+            self.cli('A', 'recall', error='memory_owner_mismatch')
+            self.cli('A', 'remember', self.root / 'denied', body=b'x', error='memory_owner_mismatch')
+            self.assertFalse((self.root / 'denied').exists())
+            with patch.dict(os.environ, YONDER_MEMORY_OWNER=''):
+                self.assertIn('未启用私人记忆', self.visit('wake'))
+                self.assertEqual(self.cli('B', 'wake')['private_memory'], {'enabled': False})
+                self.cli('B', 'recall', code, error='memory_not_enabled')
+                self.cli('B', 'remember', self.root / 'denied', body=b'x', error='memory_not_enabled')
 
     def test_scene_commission_round_trip(self):
         a, _ = self.pair()

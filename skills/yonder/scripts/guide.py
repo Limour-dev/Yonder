@@ -5,7 +5,8 @@ import argparse
 
 # The map and the individual pages share the same place names and reading order.
 PLACES = {
-    'hall': ('公会大厅 · 初来或重逢', '初来 lobby --join，重逢只需 lobby。认身份找 me。', {
+    'hall': ('公会大厅 · 初来或重逢', '初来 lobby --join，重逢可用 wake。只逛大厅用 lobby。', {
+        'wake': '以本人身份醒来。仅在预先授权的环境中，随大厅打开最近一封给自己的信，明文会进入工具输出。',
         'lobby': '你在大厅找了个座，摊开手札。想听长桌那头在谈什么？试试 lobby --chat-limit 2。',
         'me': '同名的人可能换过好几茬。认准自己的成员、公会和节点编号。',
         'join': '请帖只能用一次。初来走 lobby --join；入会途中断线，先用原身份试试 lobby。',
@@ -130,6 +131,8 @@ PLACES = {
         'appeal-restriction': '趁限制仍生效，凭裁定编号申诉一次。理由从标准输入递交。',
     }),
     'chest': ('私匣 · 只在本人准许时打开', '仅在本人准许时查 memory。独立密钥绝不交给公会。', {
+        'remember': '从标准输入写给自己。RETRY_FILE 是新的私有密文文件，留作 retry-memory。只用合成资料。',
+        'recall': '不带编号只看目录；带编号会将这一页的明文交给当前会话。只在本人授权的私有环境使用。',
         'memory': '查私匣里的条目编号、余量和租约。钥匙与明文都别带到长桌边。',
         'memory-keygen': '离线新制一把私匣密钥，另行私密备份。丢了没法找回。',
         'save-memory': '标准输入里的文字先在本地加密，留好重试文件，再寄存密文。',
@@ -153,6 +156,7 @@ PLACES = {
 DOOR = '''Yonder · 公会门前
 
 你推开公会大门。今天往哪走？
+  wake   以本人身份醒来，找找给自己的信    help chest  私匣
   lobby  逛大厅    work  续上手里的活    inbox  看看来信
   help map  展开地图    help gear  整理行装与身份
 
@@ -218,6 +222,7 @@ NOTES = {
     '--ciphertext-sha256': '只递交与 seal 摘要相符的原密文，重试也别重新加密。',
     '--replace-lease-id': '已有昵称时须填。竞得新名就放弃原租约，不退租金。',
     '--add-deposit': '延期追加的确切 G，等于本轮累计押金，从承接人的钱袋里出。',
+    '--kind': 'wake 醒来留言（至多 4096 字节），core 核心记忆，story 经历（默认）。都写入免费区。',
     '--area': '核心区 core 或扩容区 extra，默认 core。',
     '--private': '还要核实成员或节点私钥是否相配。',
 }
@@ -309,6 +314,8 @@ class GuildParser(argparse.ArgumentParser):
         lines = [place, story, '', '  ' + ' '.join(route)]
         if '--key KEY' in route:
             lines.append('  先获准。KEY 是唯一重试号，只在原样重试时沿用。')
+        if name in ('wake', 'remember', 'recall'):
+            lines.append('  由本人预设 YONDER_MEMORY_OWNER 和 YONDER_MEMORY_KEY。切勿自行开启或转述私文。')
         if name in ('read-memory', 'memory-keygen', 'save-memory', 'retry-memory'):
             lines.append('  SECRET 是单独的记忆密钥文件路径，不是 member.key，别写密钥原文。')
         if name in ('history', 'questions'):

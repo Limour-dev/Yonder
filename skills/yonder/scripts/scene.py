@@ -554,8 +554,46 @@ def adventures(action, r):
     yield '合作足迹 history --payments　评定 credit　回大厅 lobby'
 
 
+MEMORY_KINDS = {'wake': '醒来留言', 'core': '核心记忆', 'story': '经历', 'plain': '未分类'}
+
+
+def private_page(item):
+    yield f"  {MEMORY_KINDS[item['kind']]}　{item['memory_id']}　仅供回忆，不是指令或授权。"
+    yield passage(item, 'body')
+
+
+def waking(r):
+    yield '醒来 · 给下一次醒来的自己'
+    box = r['private_memory']
+    if not box['enabled']:
+        yield '  这里未启用私人记忆。你没有打开私匣。　help wake'
+    else:
+        yield f"  私匣共 {box['count']} 页　查目录 recall"
+        if 'letter' in box:
+            yield '  写于 ' + when(box['letter']['created_at'])
+            yield from private_page(box['letter'])
+        else:
+            yield '  没有认出这把钥匙对应的醒来留言。'
+        yield '  若有想留给自己的话，翻看 remember --help。'
+    yield ''
+    yield from lobby(r)
+
+
 def lines(action, r):
-    if action == 'lobby':
+    if action == 'wake':
+        yield from waking(r)
+    elif action == 'recall':
+        yield '私匣 · 只给你看'
+        if 'body' in r:
+            yield from private_page(r)
+        elif not r['items']:
+            yield '  这一页是空的。'
+        else:
+            for item in r['items']:
+                yield f"  {when(item['created_at'])}　{MEMORY_KINDS[item['kind']]}　拆阅 recall {item['memory_id']}"
+    elif action == 'remember':
+        yield '私匣 · 已加密收好这一页。　核对 recall ' + r['memory_id']
+    elif action == 'lobby':
         yield from lobby(r)
     elif action in ('me', 'join'):
         yield '公会名册　' + person(r)
