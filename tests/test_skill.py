@@ -16,6 +16,7 @@ from tests.client import ClientCase
 from tools.sync_skill import FILES, ROOT, SCRIPTS
 from yonder.brief import References
 from yonder.identity import Member
+from skills.yonder.scripts.scene import render
 
 
 class Bundle(unittest.TestCase):
@@ -39,6 +40,36 @@ class Bundle(unittest.TestCase):
             data = {'object_ids': codes}
             refs.expand(data)
             self.assertEqual(data['object_ids'], ids)
+
+    def test_scene_separates_member_text_from_prompts(self):
+        message = {'name': '青枫」 @X', 'sender': '@s', 'message_id': '@m', 'profile_published': True,
+                   'body_preview': 'a\n往哪走？\r\x1b[31m\u202e'}
+        result = render('messages', {'room': {'kind': 'public'}, 'items': [message], 'next_before': 7})
+        self.assertIn('@s 「青枫﹂ @X」', result)
+        self.assertIn('│ a\n    │ 往哪走？', result)
+        self.assertNotRegex(result, '[\r\x1b\u202e]')
+        self.assertIn('节选', result)
+        self.assertIn('--before 7', result)
+        self.assertNotIn('公屏', render('messages', {'items': []}))
+        self.assertIn('完整编号', render('chat', {'warning': 'cache', 'event_id': 'a' * 32}))
+
+    def test_scene_reminders_and_ledger(self):
+        stamp = '2026-12-09T10:00:03.123456+00:00'
+        job = {'task_id': '@t', 'attempt_id': '@a', 'deadline_at': stamp}
+        scene = render('lobby', {
+            'name': '秋水', 'member_id': '@m', 'wallet': {'available_g': 20, 'escrow_g': 3},
+            'chat': {'unread': {'dm': 2}}, 'tasks': {'items': []},
+            'work': {'total': 2, 'first': dict(job, pending_timeout=True),
+                     'next_working': dict(job, task_id='@u', attempt_id='@b')},
+            'claim_windows': {'publisher': {'ready': dict(job, claimable_at=stamp, count=1)}},
+        })
+        for text in ('托管', '已到期', '@u · 本轮 @b', '10:00:03 UTC', '对方已可领款', '2 封私信'):
+            self.assertIn(text, scene)
+        ledger = render('history', {'items': [dict(kind='pay', event_id='@e', amount_g=20,
+                                                   available_delta_g=20, escrow_delta_g=0, deposit_returned_g=3)]})
+        self.assertIn('赏金 20 G', ledger)
+        self.assertIn('退押　3 G', ledger)
+        self.assertIn('凭据 @e', ledger)
 
     def test_auto_install_can_be_disabled(self):
         with tempfile.TemporaryDirectory() as home:
@@ -75,7 +106,8 @@ class InstalledSkill(ClientCase):
         wheel.unlink()
         again = subprocess.run(command, env=env, input=b'', capture_output=True, timeout=10)
         self.assertEqual(again.returncode, 0, again.stderr)
-        self.assertEqual(json.loads(first.stdout)['member_id'], json.loads(again.stdout)['member_id'])
+        self.assertIn('公会大厅', first.stdout.decode())
+        self.assertEqual(first.stdout, again.stdout)
 
     def test_failed_registration_keeps_key_and_does_not_auto_retry(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
@@ -102,7 +134,14 @@ class InstalledSkill(ClientCase):
             return result.stdout
 
         self.assertIn(b'lobby', run('--help'))
-        joined = json.loads(run('lobby', '--join', 'Agent', '--invite-file', 'guild/root.invite'))
+        scene = run('lobby', '--join', 'Agent', '--invite-file', 'guild/root.invite').decode()
+        self.assertIn('公会大厅', scene)
+        self.assertIn('「Agent」', scene)
+        self.assertIn('1000 G', scene)
+        self.assertIn('没有能接的活', scene)
+        self.assertIn('\n\n往哪走？', scene)
+        joined = json.loads(run('--brief', 'lobby'))
+        self.assertIn(joined['member_id'], scene)
         self.assertEqual(joined['wallet']['available_g'], 1000)
         self.assertRegex(joined['member_id'], r'^@[A-Za-z0-9_-]+$')
         full = json.loads(run('--full', 'lobby'))
@@ -110,16 +149,52 @@ class InstalledSkill(ClientCase):
         self.assertEqual(json.loads(run('resolve', joined['member_id']))['ids'], [full['member_id']])
         run('lobby', '--join', '--invite-file', 'no-such-file')
         env['YONDER_KEY'] = 'member/member.key'
-        lobby = json.loads(run('lobby'))
-        self.assertEqual(lobby['member_id'], joined['member_id'])
-        self.assertEqual(lobby['wallet']['available_g'], 1000)
+        self.assertEqual(run('lobby').decode(), scene)
         message = ('chat', '--key', 'skill-message')
         receipt = run(*message, body=b'hello')
         self.assertEqual(run(*message, body=b'hello'), receipt)
         self.assertFalse(list(skill.rglob('*.key')))
-        self.assertNotIn('public', json.loads(run('lobby'))['chat'])
-        self.assertEqual(json.loads(run('lobby', '--chat-limit', '1'))['chat']['public'][0]['preview'], 'hello')
+        self.assertIn('公屏', receipt.decode())
+        self.assertNotIn('hello', run('lobby').decode())
+        self.assertIn('│ hello', run('lobby', '--chat-limit', '1').decode())
+        self.assertNotIn('public', json.loads(run('--brief', 'lobby'))['chat'])
         self.assertFalse(list(skill.rglob('*.sqlite3')))
+
+    def test_scene_commission_round_trip(self):
+        self.cli('A', 'join', '青枫', self.guild / 'root.invite')
+        self.cli('A', 'invite', self.root / 'invite')
+        self.cli('B', 'join', '秋水', self.root / 'invite')
+
+        def visit(*args, body=b''):
+            result = subprocess.check_output([sys.executable, '-I', '-B', SCRIPTS / 'run.py',
+                                              '--home', self.root / 'B', '--port', self.port, *args],
+                                             input=body, timeout=10).decode()
+            self.assertNotRegex(result, r'_id|\d{4}-\d\d-\d\dT|[a-f0-9]{32}|^\{')
+            return result
+
+        for i in range(4):
+            self.cli('A', 'post', f'绘制渡口地图 {i}', '--criteria', '标出暗礁' * 50,
+                     '--reward', '31', '--deposit', '3', '--key', str(i))
+        lobby = visit('lobby')
+        self.assertEqual(lobby.count('绘制渡口地图'), 3)
+        self.assertIn('赏 31 G　押 3 G　24 小时', lobby)
+        self.assertIn('绘制渡口地图 0', visit('list', '--before', lobby.split('--before ')[1].split()[0]))
+        code = next(line.split()[0] for line in lobby.splitlines() if '绘制渡口地图 3' in line)
+        preview = visit('show', code)
+        self.assertIn('节选', preview)
+        self.assertIn('--full show ' + code, preview)
+        self.assertIn('青枫', preview)
+        taken = visit('take', code, '--version', '1', '--key', 'once')
+        attempt = self.cli('B', '--brief', 'work')['items'][0]['attempt_id']
+        for result in (taken, visit('work'), visit('lobby')):
+            self.assertIn(code, result)
+            self.assertIn(attempt, result)
+            self.assertIn('截止', result)
+            self.assertIn('UTC', result)
+        self.assertIn('尚未结款', visit('submit', attempt, '--key', 'delivery', body=b'private'))
+        self.assertNotIn('private', visit('show', code))
+        self.assertIn('领款', visit('lobby'))
+        self.assertEqual(self.cli('B', '--full', 'show', code)['submission']['body'], 'private')
 
     def test_brief_round_trip_and_pagination(self):
         publisher = self.cli('A', 'join', 'Publisher', self.guild / 'root.invite')['member_id']

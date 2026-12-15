@@ -19,12 +19,13 @@ from .identity import Member, b64, password, unpack
 from .sealed import local, read_public, verified_public
 
 
-def arguments(default_brief=False):
+def arguments(skill=False):
     parser = argparse.ArgumentParser(description=__doc__)
     output = parser.add_mutually_exclusive_group()
-    output.add_argument('--brief', action='store_true', default=default_brief,
-                        help='short IDs and summary JSON (Skill default)')
-    output.add_argument('--full', dest='brief', action='store_false',
+    parser.set_defaults(view='scene' if skill else 'full')
+    output.add_argument('--brief', dest='view', action='store_const', const='brief',
+                        help='short IDs and summary JSON')
+    output.add_argument('--full', dest='view', action='store_const', const='full',
                         help='original JSON and full IDs (ordinary CLI default)')
     parser.add_argument('--home', default=os.getenv('YONDER_HOME', '~/.yonder'), type=Path,
                         help='private identity directory (YONDER_HOME)')
@@ -363,7 +364,8 @@ def arguments(default_brief=False):
                     subscribe, unsubscribe, dismiss, share, withdraw, ask, answer, choose,
                     opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
-    if default_brief:
+    if skill:
+        parser.description = 'Yonder guild scenes by default. For JSON use --brief or --full.'
         parser.usage = '%(prog)s [OPTIONS] COMMAND ...'
         commands.help = argparse.SUPPRESS
         parser.epilog = 'Use COMMAND --help for details. Commands: ' + ', '.join(commands.choices)
@@ -488,9 +490,8 @@ def update_file(member, path):
     sync_directory(path.parent)
 
 
-def run(data):
+def run(data, *, compact=False):
     home = data.pop('home').expanduser()
-    compact = data.pop('brief', False)
     explicit = data.pop('member_file', None)
     current = explicit.expanduser() if explicit else home / 'member.key'
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
@@ -654,15 +655,18 @@ def run(data):
     return finish(send(member, action, data, key))
 
 
-def main(default_brief=False):
+def main(scene=None):
+    data = arguments(skill=scene is not None)
+    view, action = data.pop('view'), data['action']
     try:
-        status, result = run(arguments(default_brief))
+        status, result = run(data, compact=view != 'full')
     except (OSError, EOFError, ValueError, OverflowError, HTTPException) as err:
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,
                   'hint': 'check member file (0600), passphrase, origin, UTF-8 and server; retry same key/input'}
     stream = sys.stdout if status == 200 else sys.stderr
-    stream.buffer.write(encode(result) + b'\n')
+    text = scene(action, result) if view == 'scene' and status == 200 else None
+    stream.buffer.write((text.encode() if text is not None else encode(result)) + b'\n')
     return int(status != 200)
 
 

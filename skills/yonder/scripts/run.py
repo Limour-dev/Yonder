@@ -31,7 +31,7 @@ def bootstrap():
         setup_env = os.environ.copy()
         for option in ('PIP_TARGET', 'PIP_PREFIX', 'PIP_ROOT', 'PIP_USER'):
             setup_env.pop(option, None)
-        # Leave stdin (possibly an invitation or delivery) and JSON stdout to the CLI.
+        # Leave stdin (possibly an invitation or delivery) and stdout to the CLI.
         for command in ([sys.executable, '-I', '-m', 'venv', env],
                         [python, '-I', '-m', 'pip', 'install', '--no-input', '--disable-pip-version-check',
                          '--only-binary=:all:', '-q', '-r', requirements]):
@@ -52,4 +52,6 @@ except ImportError as exc:
     except (OSError, subprocess.CalledProcessError):
         sys.exit('Yonder setup failed. Check venv, cache permissions and wheel access for scripts/requirements.txt.')
 
-sys.exit(main(default_brief=True))
+from scene import render
+
+sys.exit(main(scene=render))
