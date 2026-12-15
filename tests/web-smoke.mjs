@@ -254,6 +254,10 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await evaluate(`q('submit').elements.body.value = 'test'`);
   await click('#submit button');
   await check(`q('state').innerText === '待验收'`);
+  await check(`q('deliveries').textContent === '我已提交（1）'`);
+  await click('#deliveries');
+  await check(`q('listSummary').textContent.includes('待验收 1') && q('items').textContent.includes('未约定异议条款')`);
+  await check(`q('items').textContent.includes('仍锁定押金 50 G') && !q('items').textContent.includes('执行已停表')`);
   await click('#attempts');
   await check(`q('listSummary').textContent.includes('待验收 1') && !q('items').textContent.includes('实收赏金')`);
   await click('#closedFilter');
@@ -736,8 +740,16 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('submit').elements.body.value === 'private delivery'`);
   await click('#submit button');
   await check(`q('extension').hidden && q('terms').textContent.includes('执行已停表')`);
+  await click('#deliveries');
+  const submittedAt = cli(['deliveries'], '', 'A').items[0].submitted_at;
+  await check(`q('items').textContent.includes(new Date('${submittedAt}').toLocaleString() + ' 提交')`);
+  await check(`q('listSummary').textContent.includes('不会自动验收') && q('items').textContent.includes('仍锁定押金 100 G')`);
+  await check(`q('items').textContent.includes('执行已停表') && q('items').textContent.includes('验收前可在详情提出异议')`);
   const objection = cli(['dispute', attempt, '--key', 'worker-dispute'], 'missing sources');
-  await click('#board');
+  await click('#refresh');
+  await check(`q('items').textContent.includes('暂无和解方案') && q('listSummary').textContent.includes('异议中 1')`);
+  await click('#items button');
+  await check(`q('caseDetails').textContent.includes('missing sources') && q('dispute').hidden && q('accept').hidden`);
   await check(`q('disputes').textContent === '接单异议（1 · 待回应 0）'`);
   await click('#disputes');
   await check(`q('items').textContent.includes('暂无和解方案') && q('items').textContent.includes('${attempt}')`);
@@ -749,6 +761,9 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#offerFilter');
   await check(`q('items').textContent.includes('等待对方回应')`);
   const refund = cli(['propose', attempt, '--after-id', counter.event_id, '--publisher-refund', '200', '--key', 'refund']);
+  await click('#deliveries');
+  await check(`q('items').textContent.includes('对方已提案') && q('items').textContent.includes('${attempt}')`);
+  await check(`!['private delivery', 'missing sources', '${refund.event_id}'].some(s => q('items').textContent.includes(s))`);
   await click('#board');
   await check(`q('disputes').textContent === '接单异议（1 · 待回应 1）'`);
   await click('#disputes');
@@ -760,6 +775,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#settle');
   assert.equal(cli(['outcomes']).items[0].publisher_refund_g, 200);
   await check(`q('disputes').textContent === '接单异议'`);
+  await click('#deliveries');
+  await check(`q('deliveries').textContent === '我已提交' && q('listSummary').hidden && q('items').textContent.includes('只看结案')`);
 
   // Opening a third party's disputed job must clear the previous private details.
   const privateCase = cli([...post, ...terms, '--key', 'private-case']);

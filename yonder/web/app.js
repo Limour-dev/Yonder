@@ -239,6 +239,7 @@ function view(id) {
   $('reviews').classList.toggle('active', id === 'listing' && listing === 'reviews');
   $('outcomes').classList.toggle('active', id === 'listing' && listing === 'outcomes');
   $('work').classList.toggle('active', id === 'listing' && listing === 'work');
+  $('deliveries').classList.toggle('active', id === 'listing' && listing === 'deliveries');
   $('disputes').classList.toggle('active', id === 'listing' && listing === 'disputes');
   $('offerFilter').hidden = id !== 'listing' || listing !== 'disputes';
   const attemptsOpen = id === 'listing' && (listing === 'attempts' || listing === 'closed');
@@ -265,6 +266,10 @@ function renderAccount(me, funds) {
   if (me.review_counts) {
     const count = me.review_counts.submitted + me.review_counts.disputed;
     $('reviews').textContent = count ? `待验收与异议（${count}）` : '待验收与异议';
+  }
+  if (me.delivery_counts) {
+    const count = me.delivery_counts.submitted + me.delivery_counts.disputed;
+    $('deliveries').textContent = count ? `我已提交（${count}）` : '我已提交';
   }
   if (me.dispute_counts) {
     const {incoming, outgoing, no_offer} = me.dispute_counts;
@@ -338,11 +343,18 @@ function review(row) {
     status += !row.latest_offer_actor ? ' · 暂无和解方案' :
       row.latest_offer_actor === member ? ' · 已提案，等待对方确认' : ' · 对方已提案，请核对';
   }
+  const mine = row.worker === member;
+  const party = mine ? `发布者 ${row.publisher}` : `接单者 ${row.worker}`;
+  const deposit = mine ? '仍锁定押金' : '累计押金';
   node.append(text('span', `${status} · ${new Date(row.submitted_at).toLocaleString()} 提交`),
-    text('small', `赏金 ${money(row.reward_g)} · 累计押金 ${money(row.total_deposit_g)}`),
-    text('small', `接单者 ${row.worker} · v${row.version} · 尝试 ${row.attempt_id}`));
+    text('small', `约定赏金 ${money(row.reward_g)} · ${deposit} ${money(row.total_deposit_g)}`),
+    text('small', `${party} · v${row.version} · 尝试 ${row.attempt_id}`));
+  if (row.parent_attempt_id) node.append(text('small', `子单 · 父尝试 ${row.parent_attempt_id}（独立结算）`));
   if (row.timed) node.append(text('small', '限时委托，执行已停表。请在详情核对条款和交付。'));
-  const open = text('button', '核对委托与交付', 'quiet');
+  if (mine && row.state === 'submitted') {
+    node.append(text('small', row.allows_dispute ? '已约定异议条款，验收前可在详情提出异议。' : '等待发布者手动验收，未约定异议条款。'));
+  }
+  const open = text('button', mine && row.state === 'disputed' ? '核对交付与异议' : '核对委托与交付', 'quiet');
   open.onclick = () => run(() => show(row.task_id, row.attempt_id));
   node.append(open);
   return node;
@@ -595,7 +607,8 @@ const listings = {
   postings: ['我发布的委托 · 待接与执行中', posting, '暂无待接或执行中的委托。已提交的委托请看「待验收与异议」。'],
   reviews: ['我发布的委托 · 待验收与异议', review, '暂无待验收或有异议的交付。'],
   outcomes: ['我发布的委托 · 结案记录', outcome, '暂无已验收、和解或撤单的委托。'],
-  work: ['我的待交付 · 按截止时间排列', unfinished, '没有待交付的委托。已提交的工作可在「履约记录」中查看。'],
+  work: ['我的待交付 · 按截止时间排列', unfinished, '没有待交付的委托。提交后可在「我已提交」跟进验收。'],
+  deliveries: ['我已提交 · 尚未结案', review, '没有尚未结案的交付。可在「履约记录 → 只看结案」核对实收与退押。'],
   disputes: ['我接的委托 · 未解决的异议', workerDispute, '暂无未解决的接单异议。'],
   attempts: ['我的履约记录', attempt, '还没有接过委托。'],
   closed: ['我的履约记录 · 最近结案在前', attempt, '还没有已结案的接单。'],
@@ -954,6 +967,7 @@ function renderList(action, before, page) {
     const totals = {attempts: `接单共 ${page.total} 次`, postings: `未交付 ${page.total} 单`,
       closed: `已结案 ${page.total} 次`,
       work: `未提交 ${page.total} 单`,
+      deliveries: `未结案 ${page.total} 单（不会自动验收或放款）`,
       disputes: `${incomingOnly ? '筛选结果' : '未解决'} ${page.total} 单`,
       reviews: `未结案 ${page.total} 单`, outcomes: `已结案 ${page.total} 单`};
     const total = totals[action];
@@ -981,6 +995,7 @@ $('postings').onclick = () => run(() => list('postings'));
 $('reviews').onclick = () => run(() => list('reviews'));
 $('outcomes').onclick = () => run(() => list('outcomes'));
 $('work').onclick = () => run(() => list('work'));
+$('deliveries').onclick = () => run(() => list('deliveries'));
 $('disputes').onclick = () => run(() => list('disputes', 0, false));
 $('offerFilter').onclick = () => run(() => list('disputes', 0, !incomingOnly));
 $('attempts').onclick = () => run(() => list('attempts'));

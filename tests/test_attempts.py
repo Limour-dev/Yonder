@@ -269,6 +269,31 @@ class Reviews(ContractCase):
     def reviews(self, actor, before=0):
         return self.call(actor, 'reviews', {'before': before})
 
+    def deliveries(self, actor, before=0):
+        return self.call(actor, 'deliveries', {'before': before})
+
+    def test_delivery_counts_include_disputes_once_and_exclude_jobs_i_published(self):
+        self.call(self.c, 'join', self.invitation())
+        self.start_contract(OPTIONS | {'allow_dispute': True})
+        self.call(self.b, 'submit', self.ref | {'body': 'first'})
+        self.call(self.a, 'dispute', self.ref | {'body': 'reason'})
+        for publisher, worker in ((self.a, self.b), (self.b, self.c)):
+            job = self.call(publisher, 'post', POST, 'manual')
+            take = self.call(worker, 'take', {'task_id': job['task_id'], 'version': 1}, 'manual')
+            self.call(worker, 'submit', {'attempt_id': take['attempt_id'], 'body': 'manual'}, 'manual')
+
+        snapshot = self.call(self.b, 'lobby')
+        self.assertEqual(snapshot['delivery_counts'], {'submitted': 1, 'disputed': 1})
+        self.assertEqual(snapshot['review_counts'], {'submitted': 1, 'disputed': 0})
+        self.assertEqual(snapshot['dispute_counts'], {'incoming': 0, 'outgoing': 0, 'no_offer': 1})
+        page = self.deliveries(self.b)
+        self.assertEqual(page['counts'], snapshot['delivery_counts'])
+        self.assertEqual(page['total'], 2)
+        self.assertEqual([item['state'] for item in page['items']], ['submitted', 'disputed'])
+        self.assertNotIn(take['attempt_id'], str(page))  # C's delivery to B
+        self.assertEqual(self.call(self.b, 'disputes', {'before': 0})['total'], 1)
+        self.assert_ledger(3000)
+
     def test_filter_before_paging_and_order_by_dispute_not_offer(self):
         options = OPTIONS | {'allow_dispute': True}
         refs = []
@@ -278,6 +303,8 @@ class Reviews(ContractCase):
             ref = {'attempt_id': take['attempt_id']}
             self.call(self.b, 'submit', ref | {'body': 'done'}, str(n))
             refs.append(ref)
+        deliveries = self.deliveries(self.b)
+        self.assertEqual(deliveries['counts'], {'submitted': PAGE_SIZE + 2, 'disputed': 0})
         offers = {}
         # Identical wall times, reverse submission order, newest dispute has no offer.
         for n, ref in enumerate(reversed(refs)):
@@ -293,6 +320,11 @@ class Reviews(ContractCase):
         oldest, recent = refs[-1], refs[1]
         self.call(self.a, 'propose', oldest | {'after_id': offers[oldest['attempt_id']], 'publisher_refund_g': 1})
         self.call(self.b, 'settle', recent | {'offer_id': offers[recent['attempt_id']], 'publisher_refund_g': 0})
+        # The dispute and offer order must not move the submission cursor.
+        remaining = self.deliveries(self.b, deliveries['next_before'])
+        self.assertEqual([r['attempt_id'] for r in remaining['items']], [refs[0]['attempt_id']])
+        self.assertIsNone(remaining['items'][0]['latest_offer_actor'])
+        self.assertEqual(remaining['counts'], {'submitted': 0, 'disputed': PAGE_SIZE + 1})
         older = self.call(self.b, 'disputes', query | {'before': first['next_before']})
         self.assertEqual(older['total'], PAGE_SIZE)
         self.assertIsNone(older['next_before'])
@@ -309,6 +341,10 @@ class Reviews(ContractCase):
             self.call(self.b, 'submit', ref | {'body': 'done'}, str(n))
             refs.append(ref)
 
+        both = self.deliveries(self.b)
+        self.assertEqual([item['attempt_id'] for item in both['items']], [r['attempt_id'] for r in reversed(refs)])
+        self.assertEqual(both['counts'], self.call(self.b, 'lobby')['delivery_counts'])
+        self.assertFalse(any(i['allows_dispute'] or i['timed'] for i in both['items']))
         for publisher, ref in zip((self.a, self.c), refs):
             pending = self.reviews(publisher)
             self.assertEqual(pending['counts'], {'submitted': 1, 'disputed': 0})
@@ -317,6 +353,7 @@ class Reviews(ContractCase):
         self.call(self.a, 'accept', refs[0])
         self.assertEqual(self.reviews(self.a)['total'], 0)
         self.assertEqual(self.reviews(self.c)['total'], 1)
+        self.assertEqual(self.deliveries(self.b), self.reviews(self.c))
         self.assert_ledger(3000)
 
     def test_publisher_reviews_and_current_worker_disputes_follow_latest_offer(self):
@@ -342,6 +379,9 @@ class Reviews(ContractCase):
         self.assertTrue(row['timed'])
         self.assertEqual(row['submitted_at'], at(60))
         self.assertNotIn('private', str(pending))
+        self.assertTrue(row['allows_dispute'])
+        self.assertEqual(self.deliveries(self.c), pending)
+        self.assertEqual(self.call(self.c, 'me')['delivery_counts'], pending['counts'])
         query = {'before': 0}
         incoming = query | {'incoming': True}
         self.assertEqual(self.call(self.c, 'disputes', query)['total'], 0)
@@ -364,6 +404,9 @@ class Reviews(ContractCase):
             self.assertEqual(self.call(other, 'disputes', query)['items'], [])
             self.assertEqual(sum(self.call(other, 'lobby')['dispute_counts'].values()), 0)
             self.reject('invalid_fields', other, 'disputes', query | {'worker': row['worker']})
+            self.assertEqual(self.deliveries(other)['total'], 0)
+            self.assertEqual(sum(self.call(other, 'me')['delivery_counts'].values()), 0)
+            self.reject('invalid_fields', other, 'deliveries', query | {'worker': row['worker']})
         self.reject('invalid_fields', self.c, 'disputes', query | {'incoming': 1})
         self.assertEqual(self.reviews(self.a)['items'][0]['latest_offer_actor'], publisher)
         last = self.call(self.c, 'propose', proposal | {'after_id': first['event_id'], 'publisher_refund_g': 150})
@@ -376,6 +419,8 @@ class Reviews(ContractCase):
         self.assertEqual(disputed['counts'], self.call(self.a, 'me')['review_counts'])
         updated, = disputed['items']
         self.assertEqual(updated, row | {'state': 'disputed', 'latest_offer_actor': row['worker']})
+        self.assertEqual(self.deliveries(self.c), disputed)
+        self.assertEqual(self.call(self.c, 'lobby')['delivery_counts'], disputed['counts'])
         for hidden in ('private', last['event_id'], 'publisher_refund_g'):
             self.assertNotIn(hidden, str(disputed))
         for worker in (self.b, self.c):
@@ -389,6 +434,8 @@ class Reviews(ContractCase):
         self.assertEqual(self.reviews(self.a)['total'], 0)
         self.assertEqual(self.call(self.a, 'me')['review_counts']['disputed'], 0)
         self.assertEqual(self.call(self.c, 'disputes', query)['total'], 0)
+        self.assertEqual(self.deliveries(self.c)['total'], 0)
+        self.assertEqual(sum(self.call(self.c, 'lobby')['delivery_counts'].values()), 0)
         self.assertEqual(sum(self.call(self.c, 'lobby')['dispute_counts'].values()), 0)
         self.assert_ledger(3000)
 
@@ -404,12 +451,15 @@ class Reviews(ContractCase):
         pending = self.reviews(self.a)
         self.assertEqual(pending['total'], PAGE_SIZE + 1)
         self.assertEqual([i['attempt_id'] for i in pending['items']], [r['attempt_id'] for r in refs[1:-1]])
+        self.assertEqual(self.deliveries(self.b), pending)
         self.call(self.a, 'accept', refs[-2])
         self.call(self.b, 'submit', refs[0] | {'body': 'new'})
         older = self.reviews(self.a, pending['next_before'])
+        self.assertEqual(self.deliveries(self.b, pending['next_before']), older)
         self.assertEqual([i['attempt_id'] for i in older['items']], [refs[-1]['attempt_id']])
         self.assertIsNone(older['next_before'])
         refreshed = self.reviews(self.a)
+        self.assertEqual(self.deliveries(self.b), refreshed)
         self.assertEqual(refreshed['items'][0]['attempt_id'], refs[0]['attempt_id'])
         self.assertNotIn(refs[-2]['attempt_id'], str(refreshed))
         self.assert_ledger(2000)

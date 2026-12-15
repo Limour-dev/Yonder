@@ -134,18 +134,25 @@ def postings(db, actor, before, now, page):
 
 # Match the partial index on the base state. Disputes stay in it until settlement.
 PENDING = '''WITH pending AS (
-    SELECT id task_id,current_attempt attempt_id,version,state
+    SELECT id task_id,current_attempt attempt_id,version,state,publisher
     FROM effective_tasks WHERE publisher=? AND base_state='submitted'
 ) '''
 
+DELIVERIES = '''WITH pending AS (
+    SELECT t.id task_id,t.current_attempt attempt_id,t.version,t.state,t.publisher
+    FROM effective_tasks t JOIN attempts a ON a.id=t.current_attempt
+    WHERE t.base_state='submitted' AND a.worker=?
+) '''
 
-def review_counts(db, actor):
+
+def review_counts(db, actor, scope=PENDING):
     counts = {'submitted': 0, 'disputed': 0}
-    counts.update(db.execute(PENDING + 'SELECT state,count(*) FROM pending GROUP BY state', (actor,)))
+    counts.update(db.execute(scope + 'SELECT state,count(*) FROM pending GROUP BY state', (actor,)))
     return counts
 
 
-def reviews(db, actor, before, page):
+def reviews(db, actor, before, page, *, as_worker=False):
+    scope = DELIVERIES if as_worker else PENDING
     # Submissions are append-only. Neither a new offer nor a dispute changes the cursor.
     # Select the page before looking up deposits, contracts and the latest proposal.
     sql = ''', batch AS (
@@ -154,7 +161,7 @@ def reviews(db, actor, before, page):
                  WHERE (?=0 OR s.rowid<?) ORDER BY s.rowid DESC LIMIT ?
              )
              SELECT p.*,
-                    a.worker,c.title,c.reward_g,a.deadline_at IS NOT NULL timed,
+                    a.worker,c.title,c.reward_g,c.parent_attempt_id,c.terms,a.deadline_at IS NOT NULL timed,
                     (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || a.id) total_deposit_g,
                     e.actor latest_offer_actor
              FROM batch p
@@ -163,37 +170,43 @@ def reviews(db, actor, before, page):
              LEFT JOIN events e ON e.id=(SELECT event_id FROM offers WHERE attempt_id=p.attempt_id
                                          ORDER BY seq DESC LIMIT 1)
              ORDER BY p.seq DESC'''
-    result = page(db, PENDING + sql, (actor, before, before))
+    result = page(db, scope + sql, (actor, before, before))
     for item in result['items']:
         item['timed'] = bool(item['timed'])
-    counts = review_counts(db, actor)
+        item['allows_dispute'] = bool(json.loads(item.pop('terms'))['dispute'])
+    counts = review_counts(db, actor, scope)
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 
 # The dispute stays on file after settlement. Only the current worker on a
 # still-submitted task needs a reminder. Replacing an offer never moves the cursor.
-DISPUTED = '''WITH disputed AS (
-    SELECT d.rowid seq,t.id task_id,t.version,t.publisher,d.attempt_id,d.event_id,
-           CASE WHEN e.actor IS NULL THEN 'no_offer'
-                WHEN e.actor=a.worker THEN 'outgoing' ELSE 'incoming' END offer_status
-    FROM tasks t JOIN attempts a ON a.id=t.current_attempt
-    JOIN disputes d ON d.attempt_id=a.id
-    LEFT JOIN events e ON e.id=(SELECT event_id FROM offers WHERE attempt_id=a.id ORDER BY seq DESC LIMIT 1)
-    WHERE t.state='submitted' AND a.worker=?
-), selected AS (
-    SELECT * FROM disputed WHERE ?=0 OR offer_status='incoming'
+WORKER_STATUS = DELIVERIES + ''', statuses AS (
+    SELECT d.rowid seq,p.task_id,p.version,p.publisher,p.attempt_id,d.event_id,
+           CASE WHEN d.attempt_id IS NULL THEN 'submitted'
+                WHEN e.actor IS NULL THEN 'no_offer'
+                WHEN e.actor=p.publisher THEN 'incoming' ELSE 'outgoing' END offer_status
+    FROM pending p LEFT JOIN disputes d ON d.attempt_id=p.attempt_id
+    LEFT JOIN events e ON e.id=(SELECT event_id FROM offers WHERE attempt_id=d.attempt_id ORDER BY seq DESC LIMIT 1)
+) '''
+DISPUTED = WORKER_STATUS + ''', selected AS (
+    SELECT * FROM statuses WHERE seq IS NOT NULL AND (?=0 OR offer_status='incoming')
 ) '''
 
 
-def dispute_counts(db, actor, incoming=False):
+def worker_counts(db, actor):
+    # One pass for both reminders. Disputed deliveries are a subset, not extra jobs.
     counts = {'incoming': 0, 'outgoing': 0, 'no_offer': 0}
-    sql = DISPUTED + 'SELECT offer_status,count(*) FROM selected GROUP BY offer_status'
-    counts.update(db.execute(sql, (actor, incoming)))
-    return counts
+    sql = WORKER_STATUS + 'SELECT offer_status,count(*) FROM statuses GROUP BY offer_status'
+    counts.update(db.execute(sql, (actor,)))
+    submitted = counts.pop('submitted', 0)
+    deliveries = {'submitted': submitted, 'disputed': sum(counts.values())}
+    return {'delivery_counts': deliveries, 'dispute_counts': counts}
 
 
 def disputes(db, actor, before, incoming, page):
-    counts = dispute_counts(db, actor, incoming)
+    counts = worker_counts(db, actor)['dispute_counts']
+    if incoming:
+        counts.update(outgoing=0, no_offer=0)
     sql = ''', batch AS (
                  SELECT * FROM selected WHERE (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?
              )

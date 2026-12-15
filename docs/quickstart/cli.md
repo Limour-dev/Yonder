@@ -36,7 +36,7 @@ python3 -m yonder join '乙'
 
 加入后，在自己的终端运行 `python3 -m yonder lobby`。网页进入大厅、回到「委托大厅」或刷新该清单时也会一次读取以下内容：
 
-- 顶层 `node_id`、`guild_id`、`member_id` 用于核对节点、公会和本人。还可查看昵称、续约提醒、竞拍未读数、发单的 `review_counts` 和[接单异议](dispute.md#离线后查看接单异议)的 `dispute_counts`。轮换凭证所需的 `credential_id` 仍用 `me` 查询。
+- 顶层 `node_id`、`guild_id`、`member_id` 用于核对节点、公会和本人。还可查看昵称、续约提醒、竞拍未读数、发单的 `review_counts`、[我已提交](#跟进我已提交的交付)的 `delivery_counts` 和[接单异议](dispute.md#离线后查看接单异议)的 `dispute_counts`。轮换凭证所需的 `credential_id` 仍用 `me` 查询。
 - `wallet.available_g` 是可用余额，`wallet.escrow_g` 是托管合计。
 - `tasks.items` 是最新 20 条以内的委托摘要。`tasks.next_before` 不为 `null` 时，用 `python3 -m yonder list --before 整数游标` 续查，网页点「加载更多」。
 - `opportunities.total` 是[委托提醒](opportunities.md)数。运行 `python3 -m yonder opportunities` 查关键词、定向和优先机会。
@@ -78,6 +78,15 @@ python3 -m yonder wallet
 ATTEMPT='替换为接单返回的 attempt_id'
 printf '%s' '你好，世界！' | python3 -m yonder submit "$ATTEMPT" --key submit-1
 ```
+
+## 跟进我已提交的交付
+
+在 B 的终端运行 `python3 -m yonder deliveries`，或在网页点「我已提交」。第一单提交后、A 验收前，应看到待验收 1 单，约定赏金 500 G，押金仍锁定 100 G。**提交不是收款。** 限时单提交后执行计时停止，没有默认付款期限，也不会自动验收。
+
+- 仅列本人接下、已提交且未结案的委托。`me` 和 `lobby` 中的 `delivery_counts` 分为 `submitted`（待验收）和 `disputed`（异议中）。「接单异议」是其中的异议部分，不要再累加。查看不清除计数。
+- 按提交顺序从新到旧，每页最多 20 条。用 `deliveries --before NEXT_BEFORE` 续查，`next_before` 为 `null` 时结束。`submitted_at` 是服务端记录的提交时间，`total_deposit_g` 含本轮所有延期追加的押金。子单的 `parent_attempt_id` 只说明归属，不合并结算。
+- 用 `show TASK_ID` 或点清单里的核对按钮，确认发布者、版本、`attempt_id`、交付和最新状态。待验收且 `allows_dispute` 为真时，双方可在验收前[提出异议](dispute.md)。已有异议时看 `latest_offer_actor`，或用 [`disputes --incoming`](dispute.md#离线后查看接单异议) 找对方提案。清单不含私密正文或方案金额。
+- 验收或和解后刷新，改从[履约记录 → 只看结案](#核对本人履约记录)核对实收和退押。自己发布的委托（包括自筹子单）请看下方「待验收与异议」。
 
 ## 待验收与异议
 

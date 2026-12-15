@@ -24,7 +24,7 @@ FIELDS = {
     'rotate': {'credential_id': 32, 'replacement_hash': 64},
     'me': {}, 'lobby': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
     'attempts': {'before': int}, 'postings': {'before': int}, 'reviews': {'before': int},
-    'disputes': {'before': int}, 'outcomes': {'before': int},
+    'deliveries': {'before': int}, 'disputes': {'before': int}, 'outcomes': {'before': int},
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
     'show': {'task_id': 32}, 'take': {'task_id': 32, 'version': int},
     'decline-priority': {'task_id': 32, 'version': int},
@@ -413,7 +413,7 @@ def query(db, actor, action, data, now):
                          (actor,)).fetchone()
         return dict(row) | names.identity(db, actor, now) | {
             'review_counts': attempts.review_counts(db, actor),
-            'dispute_counts': attempts.dispute_counts(db, actor),
+            **attempts.worker_counts(db, actor),
         }
     if action == 'name-notices':
         return names.notices(db, actor, data['before'], now, page)
@@ -429,8 +429,8 @@ def query(db, actor, action, data, now):
         return attempts.history(db, actor, data['before'], now, page, closed=data.get('closed', False))
     if action == 'postings':
         return attempts.postings(db, actor, data['before'], now, page)
-    if action == 'reviews':
-        return attempts.reviews(db, actor, data['before'], page)
+    if action in ('reviews', 'deliveries'):
+        return attempts.reviews(db, actor, data['before'], page, as_worker=action == 'deliveries')
     if action == 'disputes':
         return attempts.disputes(db, actor, data['before'], data.get('incoming', False), page)
     if action == 'outcomes':
