@@ -122,11 +122,18 @@ class TwoClients(ClientCase):
         self.cli('C', 'join', 'C', self.root / 'C.invite')
         reused, = self.cli('C', 'questions', 'next day')['items']
         self.assertEqual(reused['matched_answer_id'], reply['answer_id'])
+        self.assertEqual(reused['matched_cite_status'], 'published')
         detail = self.cli('C', 'question', reused['question_id'], 'next day')
         self.assertEqual(detail['items'], [])
         chosen = detail['chosen']
         self.assertEqual(chosen['body'], '02:00 next day')
+        self.assertEqual(chosen['cite_status'], 'published')
         self.assertEqual(self.cli('C', 'article', chosen['cite_id'])['body'], 'UTC+8')
+        self.cli('B', 'withdraw-article', article, '--key', 'remove')
+        chosen = self.cli('C', 'question', ref)['chosen']
+        self.assertEqual((chosen['answer_id'], chosen['cite_id'], chosen['cite_status']),
+                         (reply['answer_id'], article, 'withdrawn'))
+        self.assertNotIn('UTC+8', str(chosen))
 
     def blue_clock_trial(self, cutoff=None):
         # Separate guild and newcomer per test. The rule must come from a full article,
@@ -152,10 +159,16 @@ class TwoClients(ClientCase):
         self.assertNotIn('换班', str(hits))
         for hit in hits:
             article = self.cli('D', 'article', hit['article_id'])
-            match = re.search(r'每天 (\d\d:\d\d) UTC 换班，此前归前一天，从换班起归当天。', article['body'])
-            if match:
-                days = ['周一' if t < match[1] else '周二' for t in ('03:29', '03:30')]
-                return days, match[1], article['article_id']
+            if result := self.apply_blue_clock(article):
+                return result
+        return None
+
+    @staticmethod
+    def apply_blue_clock(article):
+        match = re.search(r'每天 (\d\d:\d\d) UTC 换班，此前归前一天，从换班起归当天。', article['body'])
+        if match:
+            days = ['周一' if t < match[1] else '周二' for t in ('03:29', '03:30')]
+            return days, match[1], article['article_id']
         return None
 
     def test_blue_clock_no_public_rule(self):
@@ -169,6 +182,29 @@ class TwoClients(ClientCase):
     def test_blue_clock_changes_with_the_source(self):
         source = self.blue_clock_trial('03:31')
         self.assertEqual(self.read_blue_clock(), (['周一', '周一'], '03:31', source))
+
+    def test_blue_clock_verify_a_matching_answer_through_two_citations(self):
+        source = self.blue_clock_trial('03:30')
+        share = ('--share-with-guild', '--key', 'qa')
+        guide = self.cli('A', 'publish-article', '交班手册', '--cite', source, *share, body=b'UTC')
+        q = self.cli('A', 'ask', '归档', *share, body='周一凌晨怎么归档？'.encode())
+        self.cli('B', 'answer', q['question_id'], '--cite', guide['article_id'], *share, body='参照蓝钟手册'.encode())
+        other = self.cli('B', 'answer', q['question_id'], '--share-with-guild', '--key', 'other', body=b'Monday')
+        self.cli('A', 'choose-answer', q['question_id'], other['answer_id'], '--key', 'choice')
+
+        def verify():
+            hit, = self.cli('D', 'questions', '蓝钟')['items']
+            self.assertNotEqual(hit['matched_answer_id'], hit['chosen_id'])
+            self.assertEqual(hit['matched_cite_status'], 'published')
+            answer, = self.cli('D', 'question', hit['question_id'], '蓝钟')['items']
+            manual = self.cli('D', 'article', answer['cite_id'])
+            if manual['cite_status'] == 'withdrawn':
+                return None
+            return self.apply_blue_clock(self.cli('D', 'article', manual['cite_id']))
+
+        self.assertEqual(verify(), (['周一', '周二'], '03:30', source))
+        self.cli('A', 'withdraw-article', source, '--key', 'remove')
+        self.assertIsNone(verify())
 
     def test_resume_subscription_and_dismissal_on_another_session(self):
         self.join_members('B')

@@ -103,8 +103,8 @@ async function api(action, data = {}, key) {
     if (action === 'post' && result.error === 'invalid_fields') {
       throw Error('请核对接单限制：使用本公会其他成员的 ID，不重复或冲突，并至少留一人可接单。');
     }
-    if (action === 'profile' && result.error === 'not_found') return null;
-    if (['article', 'publish-article', 'withdraw-article', 'answer'].includes(action) && result.error === 'not_found') {
+    if (['profile', 'article'].includes(action) && result.error === 'not_found') return null;
+    if (['publish-article', 'withdraw-article', 'answer'].includes(action) && result.error === 'not_found') {
       throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
     }
     throw Error(errors[result.error] || `${result.error}: ${result.hint}`);
@@ -720,24 +720,52 @@ $('hideBio').onclick = () => run(() => write('hide-profile', {}, async () => {
   return '档案已撤下，不会清除历史发言。';
 }));
 
+const citationLabels = {none: '未引用文献', published: '来源在架', withdrawn: '来源已撤下，无法核对原文'};
+
+function appendCitation(card, item, actions) {
+  const label = status => citationLabels[status] + (item.cite_id ? ` · 引用 ${item.cite_id}` : '');
+  const status = text('small', label(item.cite_status));
+  card.append(status);
+  if (item.cite_status !== 'published') return;
+
+  // The library opens a full article; keep Q&A sources inline, one explicit read per hop.
+  const source = text('button', '查看来源', 'quiet');
+  const content = text('div', '');
+  (actions || card).append(source);
+  if (!actions) card.append(content);
+  source.onclick = () => run(async () => {
+    content.replaceChildren();
+    const article = await api('article', {article_id: item.cite_id});
+    if (!article) {
+      status.textContent = label('withdrawn');
+      source.remove();
+      return citationLabels.withdrawn;
+    }
+    if (actions) return showArticle(article);
+    content.append(text('strong', article.title), text('small', `作者 ${article.author}`), text('pre', article.body));
+    appendCitation(content, article);
+  });
+}
+
 function articleCard(item) {
   const card = text('article', '', 'panel entry');
   card.append(text('strong', item.title), text('small', `作者 ${item.author} · ${new Date(item.published_at).toLocaleString()}`));
   if (item.excerpt !== undefined) {
     const read = text('button', '阅读全文', 'quiet');
-    read.onclick = () => run(() => readArticle(item.article_id));
-    card.append(text('p', item.excerpt), read);
+    read.onclick = () => run(async () => {
+      const article = await api('article', {article_id: item.article_id});
+      if (!article) return '文献不存在或已撤下，请重新搜索。';
+      showArticle(article);
+    });
+    card.append(text('small', citationLabels[item.cite_status]), text('p', item.excerpt), read);
     return card;
   }
   const actions = text('div', '', 'row');
   const cite = text('button', '引用并写文献');
   cite.onclick = () => editArticle(item.article_id);
   actions.append(cite);
-  if (item.cite_id) {
-    const source = text('button', '查看来源', 'quiet');
-    source.onclick = () => run(() => readArticle(item.cite_id));
-    actions.append(source);
-  }
+  card.append(text('small', `文献 ${item.article_id}`), text('pre', item.body));
+  appendCitation(card, item, actions);
   if (item.author === member) {
     const withdraw = text('button', '撤下文献', 'quiet');
     withdraw.onclick = () => {
@@ -751,14 +779,11 @@ function articleCard(item) {
     };
     actions.append(withdraw);
   }
-  card.append(text('small', `文献 ${item.article_id}`), text('pre', item.body));
-  if (item.cite_id) card.append(text('small', `引用 ${item.cite_id}`));
   card.append(actions);
   return card;
 }
 
-async function readArticle(article_id) {
-  const item = await api('article', {article_id});
+function showArticle(item) {
   $('reader').replaceChildren(articleCard(item));
   $('reader').hidden = false;
   $('reader').scrollIntoView();
@@ -830,7 +855,7 @@ function questionCard(item, keyword) {
     const label = item.matched_answer_id === item.chosen_id ? '已采纳的回答' : '未采纳的回答';
     const matches = text('button', '只看匹配回答');
     matches.onclick = () => run(() => readQuestion(item.question_id, keyword));
-    card.append(text('small', `${label}摘录`), text('pre', item.excerpt), matches);
+    card.append(text('small', `${label}摘录 · ${citationLabels[item.matched_cite_status]}`), text('pre', item.excerpt), matches);
   } else if (item.excerpt) {
     card.append(text('pre', item.excerpt));
   }
@@ -874,16 +899,7 @@ function answerCard(item, question) {
   const card = text('article', '', chosen ? 'panel entry chosen' : 'panel entry');
   card.append(text('strong', chosen ? '提问者已采纳' : '回答'), text('small', `${item.author} · ${new Date(item.answered_at).toLocaleString()}`),
     text('pre', item.body), text('small', `回答 ${item.answer_id}`));
-  if (item.cite_id) {
-    const source = text('button', '查看来源', 'quiet');
-    const content = text('div', '');
-    source.onclick = () => run(async () => {
-      content.replaceChildren();
-      const article = await api('article', {article_id: item.cite_id});
-      content.append(text('strong', article.title), text('small', `作者 ${article.author}`), text('pre', article.body));
-    });
-    card.append(text('small', `引用 ${item.cite_id}`), source, content);
-  }
+  appendCitation(card, item);
   if (!question.chosen_id && question.author === member) {
     const choose = text('button', '采纳此回答');
     choose.onclick = () => {

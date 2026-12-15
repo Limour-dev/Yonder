@@ -765,8 +765,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`/撤下收据 [a-f0-9]{32}/.test(q('message').textContent)`);
   assert.deepEqual(cli(['search', '快8小时'], '', 'D').items, []);
   await click('#articles button');
-  await click('#reader button:last-child');
-  await check(`q('message').textContent.includes('已撤下') && !q('reader').textContent.includes('快8小时')`);
+  await check(`q('articles').textContent.includes('来源已撤下') && q('reader').textContent.includes('无法核对原文')`);
+  await check(`!q('reader').textContent.includes('查看来源') && !q('reader').textContent.includes('快8小时')`);
 
   // A asks after a library miss. D answers via CLI, then the asker verifies the source before choosing.
   await evaluate(`q('articleKeyword').value = '换日'`);
@@ -790,7 +790,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#questionItems button');
   await check(`q('answers').textContent.includes('周二 04:00') && !q('answers').querySelector('img')`);
   await click('#answers button.quiet');
-  await check(`q('answers').textContent.includes('10:00')`);
+  await check(`q('answers').textContent.includes('10:00') && q('answers').textContent.includes('来源已撤下')`);
+  await check(`!q('answers').textContent.includes('快8小时') && q('answers').querySelectorAll('button.quiet').length === 1`);
   await click('#answers button:last-child');
   await check(`q('answers').querySelector('.chosen') && q('message').textContent.includes('已采纳')`);
   assert.equal(cli(['question', question.question_id]).chosen.answer_id, reply.answer_id);
@@ -800,11 +801,13 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#unansweredQuestions');
   await click('#questionItems button');
   await check(`!q('answerForm').hidden && !q('shareAnswer').checked && !q('answerBody').value`);
-  await evaluate(`q('answerBody').value = '02:00 UTC'; q('answerCite').value = '${example.article_id}'`);
+  const guide = cli(['publish-article', '换算说明', '--share-with-guild', '--cite', example.article_id,
+    '--key', 'guide'], '参考例题 <img src=x>', 'D');
+  await evaluate(`q('answerBody').value = '02:00 UTC'; q('answerCite').value = '${guide.article_id}'`);
   await click('#shareAnswer');
   await click('#answerForm button');
   const [webAnswer] = cli(['question', asked.question_id]).items;
-  assert.equal(webAnswer.cite_id, example.article_id);
+  assert.equal(webAnswer.cite_id, guide.article_id);
   assert.equal(webAnswer.body, '02:00 UTC');
   await click('#backQuestions');
   await evaluate(`q('questionFilter').value = ''; q('questionKeyword').value = '周二'`);
@@ -819,16 +822,25 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   cli(['choose-answer', asked.question_id, alternate.answer_id, '--key', 'choose']);
   await evaluate(`q('questionKeyword').value = '02:00 utc'`);
   await click('#findQuestions button');
-  await check(`q('questionItems').textContent.includes('未采纳的回答')`);
+  await check(`q('questionItems').textContent.includes('未采纳的回答摘录 · 来源在架')`);
   await evaluate(`q('questionKeyword').value = 'not submitted'`);
   await click('#questionItems button');
   await click('#refreshQuestion');
   await check(`q('questionPost').textContent.includes('已采纳的回答不含此关键词') && q('answerForm').hidden`);
   await check(`!q('answers').querySelector('.chosen') && q('answers').textContent.includes('${webAnswer.answer_id}')`);
   await click('#answers button.quiet');
-  await check(`q('answers').textContent.includes('10:00')`);
+  await check(`q('answers').textContent.includes('参考例题') && !q('answers').querySelector('img')`);
+  await check(`!q('answers').textContent.includes('10:00') && q('answers').textContent.includes('${example.article_id}')`);
+  await click('#answers article div button.quiet');
+  await check(`q('answers').textContent.includes('10:00') && q('answers').textContent.includes('无法核对原文')`);
+  // The direct source disappears while the filtered answer and both sources are open.
+  cli(['withdraw-article', guide.article_id, '--key', 'remove-guide'], '', 'D');
+  await click('#answers button.quiet');
+  await check(`!q('answers').textContent.includes('参考例题') && !q('answers').textContent.includes('10:00')`);
+  await check(`q('answers').textContent.includes('来源已撤下') && !q('answers').querySelector('button')`);
   await click('#questionPost button');
   await check(`q('answers').querySelector('.chosen').textContent.includes('减八小时') && q('answers').children.length === 2`);
+  await check(`q('answers').querySelector('.chosen').textContent.includes('未引用文献') && q('answers').textContent.includes('来源已撤下')`);
 
   // Web worker submits; a CLI objection beats the publisher's stale acceptance page.
   const caseJob = cli(['post', '补充来源', '--reward', '10', '--deposit', '5', '--criteria', '出处',

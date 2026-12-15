@@ -55,11 +55,15 @@ class Library(GuildTest):
         self.call(self.c, 'join', self.invitation())
         hit, = self.call(self.c, 'search', {'before': 0, 'keyword': 'utc'})['items']
         self.assertEqual(hit['author'], self.call(self.b, 'me')['member_id'])
+        self.assertEqual(hit['cite_status'], 'none')
         self.assertEqual(hit['article_id'], ref['article_id'])
         self.assertFalse(self.call(self.c, 'search', {'before': 0, 'mine': True})['items'])
         follow = {'title': '例题', 'body': '零点加八小时是早上八点。',
                   'share_with_guild': True, 'cite_id': hit['article_id']}
         reply = self.call(self.c, 'publish-article', follow)
+        follow_ref = {'article_id': reply['article_id']}
+        self.assertEqual(self.call(self.a, 'article', follow_ref)['cite_status'], 'published')
+        self.assertEqual(self.call(self.a, 'search', {'before': 0})['items'][0]['cite_status'], 'published')
         self.reject('not_found', self.a, 'withdraw-article', ref)
         self.assertEqual(self.call(self.a, 'article', ref)['body'], ARTICLE['body'])
         withdraw = (self.b, 'withdraw-article', ref)
@@ -70,7 +74,10 @@ class Library(GuildTest):
         self.reject('not_found', self.b, 'article', ref)
         self.reject('not_found', self.c, 'article', ref)
         self.assertFalse(self.call(self.b, 'search', {'before': 0, 'keyword': 'utc'})['items'])
-        article = self.call(self.a, 'article', {'article_id': reply['article_id']})
+        remaining, = self.call(self.a, 'search', {'before': 0})['items']
+        self.assertEqual(remaining['cite_status'], 'withdrawn')
+        article = self.call(self.a, 'article', follow_ref)
+        self.assertEqual(article['cite_status'], 'withdrawn')
         self.assertEqual(article['cite_id'], hit['article_id'])
         self.assertNotIn(ARTICLE['title'], str(article))
         self.assertNotIn(ARTICLE['body'], str(article))
@@ -142,6 +149,7 @@ class Library(GuildTest):
         self.assertEqual(detail['chosen']['answer_id'], results[winner]['chosen_id'])
         answers = [detail['chosen'], *detail['items']]
         self.assertCountEqual([a['cite_id'] for a in answers], [source, None])
+        self.assertEqual({a['cite_id']: a['cite_status'] for a in answers}, {source: 'withdrawn', None: 'none'})
         self.assertEqual(self.call(self.b, 'lobby')['questions'], {'unanswered': 1, 'pending': 0})
         self.assertFalse(self.call(self.c, 'search', {'before': 0})['items'])
         self.assert_ledger(3000)
@@ -161,6 +169,7 @@ class Library(GuildTest):
         self.assertEqual(hit['answer_count'], 22)
         self.assertFalse(self.call(self.b, 'questions', {'before': 0, 'keyword': 'test_match'})['items'])
         self.assertEqual(hit['matched_answer_id'], answers[-1])
+        self.assertEqual(hit['matched_cite_status'], 'none')
         self.call(self.b, 'answer', ref | {'body': 'not a match', 'share_with_guild': True}, 'extra')
         self.call(self.a, 'choose-answer', ref | {'answer_id': answers[0]})
         ref['keyword'] = '%_MATCH'
@@ -187,6 +196,7 @@ class Library(GuildTest):
         self.call(self.c, 'join', self.invitation())
         hit, = self.call(self.c, 'questions', query)['items']
         self.assertEqual(hit['matched_answer_id'], old['answer_id'])
+        self.assertEqual(hit['matched_cite_status'], 'withdrawn')
         self.assertEqual(hit['answer_count'], 22)
         self.assertIn('蓝钟100%_UTC', hit['excerpt'])
         self.assertLessEqual(len(hit['excerpt']), 120)
@@ -196,10 +206,12 @@ class Library(GuildTest):
         self.assertIsNone(detail['next_before'])
         item, = detail['items']
         self.assertEqual((item['answer_id'], item['body'], item['cite_id']), (hit['matched_answer_id'], body, source))
+        self.assertEqual(item['cite_status'], 'withdrawn')
         self.assertNotIn(ARTICLE['body'], str(detail))
         self.reject('not_found', self.c, 'article', {'article_id': source})
         text_hit, = self.call(self.c, 'questions', {'before': 0, 'keyword': '哪天'})['items']
         self.assertIsNone(text_hit['matched_answer_id'])
+        self.assertIsNone(text_hit['matched_cite_status'])
         self.assertIn('哪天', text_hit['excerpt'])
         for bad in (' ', 'a' * 65):
             self.reject('invalid_text', self.c, 'question', ref | {'before': 0, 'keyword': bad})

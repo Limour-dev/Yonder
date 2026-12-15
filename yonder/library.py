@@ -14,6 +14,12 @@ FIELDS = {
 MISSING = ('not_found', 'check the published article ID in search', 404)
 MISSING_QUESTION = ('not_found', 'check the question ID in questions', 404)
 
+# Resolve just the direct citation against live publications in this read snapshot.
+# The unique article_id index also serves the IN lookup; no source text is selected.
+CITE_STATUS = """CASE WHEN cite_id IS NULL THEN 'none'
+                      WHEN cite_id IN (SELECT article_id FROM articles) THEN 'published'
+                      ELSE 'withdrawn' END"""
+
 
 def question_counts(db, actor):
     return dict(db.execute('''SELECT count(*) FILTER (WHERE NOT EXISTS
@@ -29,9 +35,10 @@ def questions(db, actor, data, page):
     author = actor if pending or data.get('mine') else None
     before = data['before']
     # One preview per question. Prefer the latest matching answer, not necessarily the chosen one.
-    return page(db, '''SELECT q.seq,q.question_id,q.title,q.author,q.asked_at,q.chosen_id,
+    return page(db, f'''SELECT q.seq,q.question_id,q.title,q.author,q.asked_at,q.chosen_id,
                           (SELECT count(*) FROM answers a WHERE a.question_id=q.question_id) answer_count,
                           hit.answer_id matched_answer_id,
+                          CASE WHEN hit.seq IS NOT NULL THEN {CITE_STATUS} END matched_cite_status,
                           CASE WHEN ?1<>'' THEN substr(coalesce(hit.body,q.body),
                             max(1,instr(lower(coalesce(hit.body,q.body)),lower(?1))-32),120) END excerpt
                        FROM questions q LEFT JOIN answers hit ON hit.seq=(
@@ -53,7 +60,8 @@ def question(db, data, page):
     if not row:
         raise Problem(*MISSING_QUESTION)
     # Filter before paging. The choice still closes the question even if it doesn't match.
-    sql = 'SELECT seq,answer_id,author,answered_at,body,cite_id FROM answers WHERE question_id=?'
+    sql = f'''SELECT seq,answer_id,author,answered_at,body,cite_id,{CITE_STATUS} cite_status
+              FROM answers WHERE question_id=?'''
     params = (ref,)
     if 'keyword' in data:
         sql += ' AND instr(lower(body),lower(?))'
@@ -71,8 +79,8 @@ def query(db, actor, action, data, page):
     if action == 'question':
         return question(db, data, page)
     if action == 'article':
-        row = db.execute('''SELECT article_id,author,published_at,title,body,cite_id
-                            FROM articles WHERE article_id=?''', (data['article_id'],)).fetchone()
+        row = db.execute(f'''SELECT article_id,author,published_at,title,body,cite_id,{CITE_STATUS} cite_status
+                             FROM articles WHERE article_id=?''', (data['article_id'],)).fetchone()
         if not row:
             raise Problem(*MISSING)
         return dict(row)
@@ -81,7 +89,7 @@ def query(db, actor, action, data, page):
     before = data['before']
     author = actor if data.get('mine') else None
     # SQLite lower() folds ASCII, leaving character offsets intact even in mixed text.
-    return page(db, '''SELECT seq,article_id,author,published_at,title,
+    return page(db, f'''SELECT seq,article_id,author,published_at,title,{CITE_STATUS} cite_status,
                           substr(body,max(1,instr(lower(body),lower(?))-32),120) excerpt
                        FROM articles WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?)
                          AND (instr(lower(title),lower(?)) OR instr(lower(body),lower(?)))
