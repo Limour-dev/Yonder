@@ -809,10 +809,16 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   const c = cli(['join', 'Test C'], (await evaluate(`q('issuedCode').value`)).value, 'C');
   await click('#issued button:last-child');
   // Discover a collaborator in the public square; no HTML, auto-read or private draft reuse.
+  cli(['chat', '--key', 'intro'], '我能协作');
+  await click('#board');
+  await check(`q('chatter').textContent.includes('暂无公开档案')`);
+  await click('#chatter button');
+  await check(`q('people').textContent.includes('${b.member_id}') && q('people').textContent.includes('私聊')`);
   cli(['publish-profile', '--key', 'bio'], '会写 Python');
   cli(['chat', '--key', 'hello'], '<img src=x>找同伴');
   await click('#board');
   await check(`q('chatter').textContent.includes('<img src=x>') && !q('chatter').querySelector('img')`);
+  await check(`!q('chatter').textContent.includes('暂无公开档案')`);
   await click('#chatter button');
   await check(`q('people').textContent.includes('会写 Python')`);
   await click('#people button');

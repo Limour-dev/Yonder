@@ -13,7 +13,8 @@ FIELDS = {
 }
 
 # Sequence numbers are local to a room (or a member's inbox), not guild activity counters.
-MESSAGES = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.body,m.sent_at
+MESSAGES = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.body,m.sent_at,
+                     EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published
               FROM messages m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
               WHERE m.room_id=?'''
 ROOMS = '''SELECT p.seq,p.room_id,r.kind,r.title,p.read_seq,
@@ -24,10 +25,14 @@ PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio,p
               FROM profiles p LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
 
 
+def message(row):
+    return dict(row) | {'profile_published': bool(row['profile_published'])}
+
+
 def preview(db, actor, now, limit):
     public = []
     for row in db.execute(MESSAGES + ' ORDER BY m.seq DESC LIMIT ?', (now, 'public', limit)):
-        item = dict(row)
+        item = message(row)
         body = item.pop('body')
         public.append(item | {'preview': body[:100], 'truncated': len(body) > 100})
     counts = {'dm': 0, 'group': 0}
@@ -49,7 +54,7 @@ def membership(db, actor, room):
 
 
 def incoming(db, actor, room, now, limit):
-    return [dict(row) for row in db.execute(MESSAGES + ''' AND m.seq>? AND m.sender!=?
+    return [message(row) for row in db.execute(MESSAGES + ''' AND m.seq>? AND m.sender!=?
             ORDER BY m.seq LIMIT ?''', (now, room['room_id'], room['read_seq'], actor, limit))]
 
 
@@ -63,7 +68,7 @@ def query(db, actor, action, data, now, page, page_size):
     if action == 'profile':
         row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
         if not row:
-            raise Problem('not_found', 'no published profile', 404)
+            raise Problem('not_found', 'no published profile; verify the member ID from the message or contract, not the nickname', 404)
         profile = dict(row)
         profile['share_record'] = bool(row['share_record'])
         if profile['share_record']:
@@ -98,8 +103,10 @@ def query(db, actor, action, data, now, page, page_size):
         room['members'] = roster(db, room_id, now)
     if action == 'unread':
         return {'room': room, 'items': incoming(db, actor, room, now, page_size)}
-    return {'room': room} | page(db, MESSAGES + ' AND (?=0 OR m.seq<?) ORDER BY m.seq DESC LIMIT ?',
-                                 (now, room_id, before, before))
+    result = page(db, MESSAGES + ' AND (?=0 OR m.seq<?) ORDER BY m.seq DESC LIMIT ?',
+                  (now, room_id, before, before))
+    result['items'] = [message(item) for item in result['items']]
+    return {'room': room} | result
 
 
 def create_room(db, actor, others, title=None):

@@ -59,6 +59,7 @@ class Social(GuildTest):
         first = lobby['public'][0]
         self.assertEqual((first['sender'], first['name'], first['seq']), (self.aid, 'same', 21))
         self.assertTrue(first['truncated'])
+        self.assertIs(first['profile_published'], True)
         self.assertEqual(first['preview'], data['body'][:100])
         self.assertFalse(self.call(self.b, 'lobby', {'chat_limit': 0})['chat']['public'])
         self.reject('invalid_integer', self.b, 'lobby', {'chat_limit': 21})
@@ -67,6 +68,11 @@ class Social(GuildTest):
         self.assertEqual(self.call(self.b, 'messages', {'before': page['next_before']})['items'][0]['seq'], 1)
         self.call(self.a, 'hide-profile')
         self.reject('not_found', self.b, 'profile', {'member_id': self.aid})
+        sender = self.call(self.b, 'messages', {'before': 0})['items'][0]
+        self.assertIs(sender['profile_published'], False)
+        self.assertIs(self.call(self.b, 'lobby')['chat']['public'][0]['profile_published'], False)
+        self.call(self.b, 'dm', {'member_id': sender['sender'], 'body': 'available?'})
+        self.assertEqual(self.call(self.a, 'inbox', {'before': 0})['total_unread'], 1)
         self.now = '2030-03-01T00:00:00.000000+00:00'
         self.assertEqual(self.call(self.b, 'lobby')['chat']['public'][0]['name'], self.aid)
 

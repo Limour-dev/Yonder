@@ -773,13 +773,15 @@ function showUnread(count) {
   $('talk').textContent = count ? `消息（${count} 未读）` : '消息';
 }
 
-function chatLine({sender, name, sent_at, body, preview, truncated}) {
+function chatLine({sender, name, profile_published, sent_at, body, preview, truncated}) {
   const line = text('div', '', 'chatLine');
   const author = text('button', name, 'quiet');
   author.dir = 'auto';
   author.title = `查看档案 · ${sender}`;
   author.onclick = () => run(() => showProfile(sender, name));
-  line.append(author, text('small', new Date(sent_at).toLocaleString()),
+  line.append(author);
+  if (!profile_published && sender !== member) line.append(text('small', '暂无公开档案 · 可按成员 ID 联系'));
+  line.append(text('small', new Date(sent_at).toLocaleString()),
     text('p', body ?? (preview + (truncated ? '…' : ''))));
   return line;
 }
