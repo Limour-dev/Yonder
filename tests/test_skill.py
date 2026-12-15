@@ -71,6 +71,20 @@ class Bundle(unittest.TestCase):
         self.assertIn('退押　3 G', ledger)
         self.assertIn('凭据 @e', ledger)
 
+    def test_scene_leads_and_fallback(self):
+        for action, lead in [('questions', 'ask'), ('search', 'questions'), ('people', 'messages'),
+                             ('list', 'archive'), ('attempts', 'history --payments')]:
+            scene = render(action, {'items': []})
+            self.assertIn(lead, scene)
+            self.assertIn('lobby', scene)
+        book = render('article', dict(article_id='@a', author='@b', title='海图', body='旧船', cite_id='@c',
+                                      cite_status='withdrawn'))
+        self.assertIn('profile @b', book)
+        self.assertNotIn('article @c', book)
+        fallback = render('take', {'event_id': '@e', 'body': 'x\n\x1b[31m'})
+        self.assertIn('@e', fallback)
+        self.assertNotRegex(fallback, r'\x1b|^\{')
+
     def test_auto_install_can_be_disabled(self):
         with tempfile.TemporaryDirectory() as home:
             env = dict(os.environ, HOME=home, USERPROFILE=home, YONDER_AUTO_INSTALL='0')
@@ -146,7 +160,8 @@ class InstalledSkill(ClientCase):
         self.assertRegex(joined['member_id'], r'^@[A-Za-z0-9_-]+$')
         full = json.loads(run('--full', 'lobby'))
         self.assertEqual(full, self.cli('member', 'lobby'))
-        self.assertEqual(json.loads(run('resolve', joined['member_id']))['ids'], [full['member_id']])
+        self.assertEqual(run('resolve', joined['member_id']).decode().strip(), full['member_id'])
+        self.assertEqual(json.loads(run('--full', 'resolve', joined['member_id']))['ids'], [full['member_id']])
         run('lobby', '--join', '--invite-file', 'no-such-file')
         env['YONDER_KEY'] = 'member/member.key'
         self.assertEqual(run('lobby').decode(), scene)
@@ -160,17 +175,65 @@ class InstalledSkill(ClientCase):
         self.assertNotIn('public', json.loads(run('--brief', 'lobby'))['chat'])
         self.assertFalse(list(skill.rglob('*.sqlite3')))
 
-    def test_scene_commission_round_trip(self):
-        self.cli('A', 'join', '青枫', self.guild / 'root.invite')
-        self.cli('A', 'invite', self.root / 'invite')
-        self.cli('B', 'join', '秋水', self.root / 'invite')
+    def visit(self, *args, body=b'', error=False):
+        result = subprocess.run([sys.executable, '-I', '-B', SCRIPTS / 'run.py',
+                                 '--home', self.root / 'B', '--port', self.port, *args],
+                                input=body, timeout=10, capture_output=True)
+        self.assertEqual(result.returncode, int(error), result.stderr)
+        text = (result.stderr if error else result.stdout).decode()
+        self.assertNotRegex(text, r'^\s*\{')
+        if not error and '--detail' not in args:
+            self.assertNotRegex(text, r'_id|\d{4}-\d\d-\d\dT|[a-f0-9]{32}|^摘录 ·')
+        return text
 
-        def visit(*args, body=b''):
-            result = subprocess.check_output([sys.executable, '-I', '-B', SCRIPTS / 'run.py',
-                                              '--home', self.root / 'B', '--port', self.port, *args],
-                                             input=body, timeout=10).decode()
-            self.assertNotRegex(result, r'_id|\d{4}-\d\d-\d\dT|[a-f0-9]{32}|^\{')
-            return result
+    def pair(self):
+        a = self.cli('A', 'join', '青枫', self.guild / 'root.invite')
+        self.cli('A', 'invite', self.root / 'invite')
+        b = self.cli('B', 'join', '秋水', self.root / 'invite')
+        return a['member_id'], b['member_id']
+
+    def test_letters_and_group_table(self):
+        a, b = self.pair()
+        self.assertIn('没有私信往来', self.visit('messages', '--with', a))
+        self.cli('A', 'publish-profile', '--key', 'bio', body=b'maps')
+        self.cli('A', 'dm', b, '--key', 'letter', body=b'x' * 170 + b'private ending')
+        self.visit('group', '渡口', a, '--key', 'table')
+        table = self.cli('A', 'inbox')['items'][0]['room_id']
+        for key in ('first', 'second'):
+            self.cli('A', 'send', table, '--key', key, body=key.encode())
+        rooms = self.cli('B', '--brief', 'inbox')['items']
+        group, dm = (r['room_id'] for r in rooms)
+        inbox = self.visit('inbox')
+        self.assertIn('拆信 unread ' + dm, inbox)
+        self.assertIn('听下文 unread ' + group, inbox)
+        preview = self.visit('unread', dm)
+        self.assertIn('回信 send ' + dm, preview)
+        self.assertIn('profile @', preview)
+        self.assertNotIn('read-chat', preview)
+        self.assertNotIn('private ending', preview)
+        self.assertIn('private ending', self.visit('--detail', 'unread', dm))
+        history = self.visit('messages', group)
+        self.assertIn('群聊 · 「渡口」', history)
+        self.assertIn('向全组接话 send ' + group, history)
+        self.assertNotIn('read-chat', history)
+        letters = self.visit('unread', group)
+        self.assertLess(letters.index('│ first'), letters.index('│ second'))
+        self.assertEqual(letters.count('profile @'), 1)
+        unread = self.cli('B', '--brief', 'unread', group)['items']
+        self.assertEqual(letters.count(' UTC'), len({r['sent_at'][:10] for r in unread}))
+        ids = [r['message_id'] for r in unread]
+        self.assertIn('read-chat ' + ' '.join([group, *ids]), letters)
+        self.assertIn('unread_changed', self.visit('read-chat', group, ids[1], '--key', 'skip', error=True))
+        self.assertIn('未读 3', self.visit('inbox'))
+        self.assertIn('书签', self.visit('read-chat', group, *ids, '--key', 'read'))
+        self.assertIn('未读 1', self.visit('inbox'))
+        self.assertIn('留言已送出', self.visit('send', group, '--key', 'reply', body=b'hello'))
+        self.assertIn('私信已寄出', self.visit('dm', a, '--key', 'dm', body=b'letter back'))
+        self.assertNotIn('letter back', self.visit('messages', group))
+
+    def test_scene_commission_round_trip(self):
+        a, _ = self.pair()
+        visit = self.visit
 
         for i in range(4):
             self.cli('A', 'post', f'绘制渡口地图 {i}', '--criteria', '标出暗礁' * 50,
@@ -182,7 +245,7 @@ class InstalledSkill(ClientCase):
         code = next(line.split()[0] for line in lobby.splitlines() if '绘制渡口地图 3' in line)
         preview = visit('show', code)
         self.assertIn('节选', preview)
-        self.assertIn('--full show ' + code, preview)
+        self.assertIn('--detail show ' + code, preview)
         self.assertIn('青枫', preview)
         taken = visit('take', code, '--version', '1', '--key', 'once')
         attempt = self.cli('B', '--brief', 'work')['items'][0]['attempt_id']
@@ -195,6 +258,18 @@ class InstalledSkill(ClientCase):
         self.assertNotIn('private', visit('show', code))
         self.assertIn('领款', visit('lobby'))
         self.assertEqual(self.cli('B', '--full', 'show', code)['submission']['body'], 'private')
+        original = visit('--detail', 'show', code)
+        self.assertIn('private', original)
+        self.assertIn('标出暗礁' * 50, original)
+        self.assertIn('deadline_at', original)
+        self.cli('A', 'accept', self.cli('B', 'show', code)['attempt_id'], '--key', 'pay')
+        journal = visit('attempts', '--closed')
+        self.assertIn('冒险手札', journal)
+        self.assertIn('实得赏金 31 G　收回押金 3 G', journal)
+        self.assertIn('尚未定级', visit('credit'))
+        payments = visit('history', '--payments-with', a)
+        self.assertIn('messages --with @', payments)
+        self.assertIn('show ' + code, payments)
 
     def test_brief_round_trip_and_pagination(self):
         publisher = self.cli('A', 'join', 'Publisher', self.guild / 'root.invite')['member_id']

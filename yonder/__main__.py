@@ -365,6 +365,8 @@ def arguments(skill=False):
                     opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     if skill:
+        output.add_argument('--detail', dest='view', action='store_const', const='detail',
+                            help='complete text record with exact fields and full IDs')
         parser.description = 'Yonder guild scenes by default. For JSON use --brief or --full.'
         parser.usage = '%(prog)s [OPTIONS] COMMAND ...'
         commands.help = argparse.SUPPRESS
@@ -659,13 +661,13 @@ def main(scene=None):
     data = arguments(skill=scene is not None)
     view, action = data.pop('view'), data['action']
     try:
-        status, result = run(data, compact=view != 'full')
+        status, result = run(data, compact=view in ('brief', 'scene'))
     except (OSError, EOFError, ValueError, OverflowError, HTTPException) as err:
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,
                   'hint': 'check member file (0600), passphrase, origin, UTF-8 and server; retry same key/input'}
     stream = sys.stdout if status == 200 else sys.stderr
-    text = scene(action, result) if view == 'scene' and status == 200 else None
+    text = scene(action, result, detail=view == 'detail') if view in ('scene', 'detail') else None
     stream.buffer.write((text.encode() if text is not None else encode(result)) + b'\n')
     return int(status != 200)
 
