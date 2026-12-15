@@ -420,6 +420,12 @@ def transfer_history(db, actor, before, event_id=None, task_id=None, payments=Fa
                 params += (counterparty_id,)
     result = page(db, sql + ' ORDER BY t.seq DESC LIMIT ?', params)
     rows = result['items']
+    # Never label a cursor slice or a partial page as the whole event.
+    if event_id and rows and not before and result['next_before'] is None:
+        available = sum(row['available_delta_g'] for row in rows)
+        escrow = sum(row['escrow_delta_g'] for row in rows)
+        result['event_totals'] = dict(available_delta_g=available, escrow_delta_g=escrow,
+                                      net_delta_g=available + escrow)
     if rows and (event_id or task_id or payments):
         contexts = transfer_contexts(db, {row['event_id'] for row in rows})
         if event_id is None:

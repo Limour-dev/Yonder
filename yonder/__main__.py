@@ -159,7 +159,8 @@ def arguments():
         if action == 'history':
             scope = page.add_mutually_exclusive_group()
             scope.add_argument('--event-id', default=argparse.SUPPRESS,
-                               help='my transfers for one event and the related task version and attempt, if any')
+                               help='my transfers for one event, balance changes (omit --before for totals), '
+                                    'and related task version and attempt if any')
             scope.add_argument('--task-id', default=argparse.SUPPRESS,
                                help='my transfers across all versions of this task, excluding subcontracts')
             scope.add_argument('--payments', action='store_true', default=argparse.SUPPRESS,

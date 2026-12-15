@@ -54,7 +54,16 @@ class Abandon(ContractCase):
         self.assertEqual([(r['kind'], r['amount_g'], r['available_delta_g'], r['escrow_delta_g'])
                           for r in history['items'] if r['event_id'] == receipt['event_id']],
                          [('forfeit', 30, 0, -30), ('return', 70, 70, -70)])
-        penalty, = self.call(self.a, 'history', dict(before=0, event_id=receipt['event_id']))['items']
+        self.assertNotIn('event_totals', history)
+        query = dict(before=0, event_id=receipt['event_id'])
+        worker = self.call(self.b, 'history', query)
+        self.assertEqual(worker['event_totals'], dict(available_delta_g=70, escrow_delta_g=-100, net_delta_g=-30))
+        partial = self.call(self.b, 'history', query | {'before': worker['items'][0]['seq']})
+        self.assertEqual(partial['items'], worker['items'][1:])
+        self.assertNotIn('event_totals', partial)
+        publisher = self.call(self.a, 'history', query)
+        self.assertEqual(publisher['event_totals'], dict(available_delta_g=0, escrow_delta_g=30, net_delta_g=30))
+        penalty, = publisher['items']
         self.assertEqual((penalty['kind'], penalty['available_delta_g'], penalty['escrow_delta_g']),
                          ('forfeit', 0, 30))
         for public in (receipt, history, self.call(self.a, 'show', self.task),

@@ -512,6 +512,9 @@ class TwoClients(ClientCase):
         for who, expected in [('A', [('pay', 375, 0, -375), ('return', 125, 125, -125)]),
                               ('B', [('return', 200, 200, -200), ('pay', 375, 375, 0)])]:
             page = self.cli(who, 'history', '--event-id', receipt['event_id'])
+            totals = (dict(available_delta_g=125, escrow_delta_g=-500, net_delta_g=-375) if who == 'A' else
+                      dict(available_delta_g=575, escrow_delta_g=-200, net_delta_g=375))
+            self.assertEqual(page['event_totals'], totals)
             self.assertEqual(page['event_task'], dict(action='settle', task_id=task, title='test', version=1,
                                                       current_version=1, attempt_id=attempt, parent_attempt_id=None))
             rows = page['items']

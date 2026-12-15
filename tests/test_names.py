@@ -299,6 +299,7 @@ class NameCLI(ClientCase):
         self.assertEqual((notice['bid_id'], notice['resolution_event_id']), (bid, top))
         page = self.cli('B', 'history', '--event-id', notice['resolution_event_id'])
         self.assertNotIn('event_task', page)
+        self.assertEqual(page['event_totals'], dict(available_delta_g=4, escrow_delta_g=-4, net_delta_g=0))
         refund, = page['items']
         self.assertEqual((refund['seq'], refund['kind'], refund['reference']), (notice['seq'], 'name_refund', bid))
         self.cli('A', 'read-name-notice', bid, error='not_found')

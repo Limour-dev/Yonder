@@ -226,9 +226,11 @@ class Operations(GuildTest):
         funded, = event['items']
         self.assertEqual((funded['kind'], funded['reference']), ('fund', post['task_id']))
         self.assertEqual((funded['available_delta_g'], funded['escrow_delta_g']), (-1, 1))
+        self.assertEqual(event['event_totals'], dict(available_delta_g=-1, escrow_delta_g=1, net_delta_g=0))
         empty = self.call(self.a, 'history', query | {'before': funded['seq']})
         self.assertEqual(empty['items'], [])
         self.assertNotIn('event_task', empty)
+        self.assertNotIn('event_totals', empty)
         self.assertIsNone(empty['next_before'])
         self.assertEqual(self.call(self.b, 'history', query), empty)
         self.assertEqual(self.call(self.a, 'history', query | {'event_id': '0' * 32}), empty)

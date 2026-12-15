@@ -83,6 +83,7 @@
 - `history` 的 `payments: true` 与 `event_id`、`task_id`、`counterparty_id` 互斥。[只看赏金收付](quickstart/cli.md#只看赏金收付)在本人账户两端筛选 `kind='pay'` 后分页，再批量查本页 `items[].event_task`。按本页 `pay` 序号批量查同事件转回本人钱包的 `return`。收款方以尝试 ID 匹配 `deposit_returned_g`，付款方以赏金账户 ID 匹配 `publisher_refund_g`。仅付款方按委托 ID 核对本人 `fund` 出资，减去退款得到 `publisher_spent_g`；付款额减去实付即 `prior_forfeit_g`。不从结案事件发起人推断收付方向。
 - `history` 可用 `counterparty_id` 代替 `payments: true` [只查与某位同伴的赏金收付](quickstart/cli.md#按同伴核对双方赏金)。两种赏金查询都按转账另一端的账户归属返回 `items[].counterparty_id`。先限定本人账户参与的 `pay`，按需匹配对方，再排序分页。无需查询成员档案或私聊；对方 ID 不存在和双方没有付款都返回空页。
 - `history` 每笔按本人账户分类计算 `available_delta_g`（钱包）和 `escrow_delta_g`（其余本人账户，与 `wallet` 口径一致）。转入为正，转出为负；两端都属于本人时两端都算。无归属的发行和租金账户均不算本人账户。不改变原 `amount_g`、转账种类或顺序，不从整页金额推断某次结案所得。
+- 仅按事件查询且 `before=0`、`next_before=null`、`items` 非空时返回 `event_totals`。将已按归属筛选的明细分别求和，`net_delta_g` 为可用与托管变动之和。独立于 `event_task`，昵称等非委托事件也可核对。无需额外查询，不合并多页或多个事件。
 - M1 仍无期限。M2 限时单在 `post` 和 `take` 都传 `duration_seconds`（1..2147483647）；每任务每版本仅一次尝试，`submit`、`accept` 指定尝试。绝对 UTC 截止随尝试保存，只有 `working` 计算执行时限。没有信用或经验发放。
 - `attempts` 传 `before`（首屏 0），只读本人作为接单者的[履约记录](quickstart/cli.md#核对本人履约记录)。以本人钱包首次锁押的流水序号倒序分页，按尝试 ID 关联原合同版本、有效截止、提交、异议和结案事件。实收赏金同时核对任务 ID 与结案事件，避免把后来付款计入先前尝试。全历史计数按本人 `take` 收据的 `object_id` 分类，每次成功接单只有一张，延期和重放不增加计数。后续页按 `by_source` 索引从 `seq < before` 倒序查锁押流水。计数和明细共用状态判断、查询时刻与读事务。
 - `attempts` 可加 `closed: true`。只统计手动验收、无异议领款、和解、主动放弃、已超时五类尝试。按本人 `take` 收据关联本轮押金转出，优先取退押流水序号，没有退押时取罚押流水序号，按该序号倒序分页。两种模式的 `next_before` 不混用。按 `closing_event_id` 查本人流水仍走 `history`。

@@ -187,8 +187,11 @@ class Attempts(ContractCase):
                           outcome['worker_reward_g'], outcome['closing_event_id']),
                          ('settled', 500, 0, 0, receipt['event_id']))
         # A full refund has no pay transfer. Both parties must still see the settlement.
-        for actor in (self.a, self.b):
+        for actor, returned in ((self.a, 500), (self.b, 100)):
             self.assertEqual(self.call(actor, 'history', dict(before=0, payments=True))['items'], [])
+            event = self.call(actor, 'history', dict(before=0, event_id=receipt['event_id']))
+            self.assertEqual(event['event_totals'], dict(available_delta_g=returned, escrow_delta_g=-returned,
+                                                         net_delta_g=0))
         common = dict(state='settled', closed_at=at(100), closing_event_id=receipt['event_id'], worker_reward_g=0)
         self.assertEqual(self.show()['closing'], common | dict(funding_event_id=outcome['funding_event_id'],
                          publisher_funding_g=500, publisher_refund_g=500, publisher_spent_g=0, prior_forfeit_g=0))

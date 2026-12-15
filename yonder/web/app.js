@@ -525,6 +525,10 @@ function childOutcomes(node, parent_attempt_id) {
   node.append(toggle, panel);
 }
 
+function eventSummary(totals) {
+  return `我的账户变动：可用 ${change(totals.available_delta_g)} · 托管 ${change(totals.escrow_delta_g)} · 合计 ${change(totals.net_delta_g)}`;
+}
+
 function closingTransfers(node, event_id) {
   const toggle = text('button', '核对本次结案流水', 'quiet');
   const rows = text('div', '', 'stack');
@@ -532,8 +536,9 @@ function closingTransfers(node, event_id) {
   toggle.onclick = () => run(async () => {
     if (rows.hidden) {
       // A single closing event has at most three transfers; history filters by account owner.
-      const {items} = await api('history', {event_id, before: 0});
+      const {items, event_totals} = await api('history', {event_id, before: 0});
       rows.replaceChildren(...items.map(transfer));
+      if (event_totals) rows.prepend(text('p', eventSummary(event_totals)));
       if (!items.length) rows.append(text('p', '未查到本人流水，请核对结案事件。'));
     }
     rows.hidden = !rows.hidden;
@@ -1493,8 +1498,12 @@ function renderList(action, before, page, filters = {}) {
     if (task_id) $('heading').textContent = `${heading} · 委托 ${task_id}（所有版本，不含子单）`;
   }
   const summary = $('listSummary');
-  summary.hidden = !page.total || !page.counts;
-  if (!summary.hidden) {
+  summary.hidden = !page.event_totals && !(page.total && page.counts);
+  if (summary.hidden) {
+    summary.textContent = '';
+  } else if (page.event_totals) {
+    summary.textContent = eventSummary(page.event_totals);
+  } else {
     const labels = action === 'disputes' ? offerStates : workStates;
     const counts = Object.keys(labels).filter(key => page.counts[key])
       .map(key => `${labels[key]} ${page.counts[key]}`);

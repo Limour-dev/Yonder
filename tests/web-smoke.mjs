@@ -337,6 +337,7 @@ test('Child review: check my original parent attempt in place after a retake', a
   await click('#closing button');
   await check(`q('closing').innerText.includes('支付赏金 · 200 G') && !q('closing').textContent.includes('退还押金') &&
     q('closing').innerText.includes('可用变动 0 G · 托管变动 -200 G')`);
+  await check(`q('closing').innerText.includes('我的账户变动：可用 0 G · 托管 -200 G · 合计 -200 G')`);
   await click('#parentRecord');
   await click('#parentHistory .childOutcomes');
   await check(`q('parentHistory').innerText.includes('本人实付合计 200 G')`);
@@ -413,6 +414,7 @@ test('Child review: check my original parent attempt in place after a retake', a
       await check(`q('items').childElementCount === 2 && q('items').innerText.includes('收到赏金 · 200 G') &&
         q('items').innerText.includes('可用变动 +200 G · 托管变动 0 G') && q('items').innerText.includes('退还押金 · 50 G') &&
         q('items').innerText.includes('可用变动 +50 G · 托管变动 -50 G')`);
+      await check(`!q('listSummary').hidden && q('listSummary').innerText.includes('可用 +250 G · 托管 -50 G · 合计 +200 G')`);
       await evaluate(`q('transferId').value = 'invalid'`);
       await check(`!q('transferId').checkValidity()`);
       await click('#refresh');
@@ -423,10 +425,12 @@ test('Child review: check my original parent attempt in place after a retake', a
       await click('#closing .taskTransfers');
       await check(`q('heading').innerText.includes('委托 ${child.task_id}') && q('items').childElementCount === 3 &&
         q('items').innerText.includes('接单锁押 · v1') && !q('items').innerText.includes('发单出资')`);
+      await check(`q('listSummary').hidden && !q('listSummary').textContent`);
       await click('#ledger');
       await click('#items button');
     } else {
       await check(`q('items').innerText.includes('未查到本人流水') && !q('items').querySelector('.entry')`);
+      await check(`q('listSummary').hidden && !q('listSummary').textContent`);
       await check(`q('eventTask').hidden && !q('eventTask').textContent`);
       await evaluate(`q('historyScope').value = 'task_id'; q('transferId').value = '${child.task_id}'`);
       await click('#findTransfers button');
