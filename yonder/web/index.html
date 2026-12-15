@@ -236,6 +236,11 @@
           <small>首笔出价后 24 小时截拍，最高出价者获得 30 天租约。出价即托管，不可撤回；被超价立即退款。停机计时。</small>
         </section>
         <div class="row"><h2 id="heading"></h2><button class="quiet" id="refresh">刷新</button></div>
+        <form id="findTransfers" class="row" autocomplete="off" hidden>
+          <input id="eventId" aria-label="事件 ID" placeholder="输入 32 位事件 ID" pattern="[a-f0-9]{32}" required>
+          <button class="quiet">按事件查流水</button>
+          <button type="button" class="quiet" id="allTransfers" hidden>查看全部流水</button>
+        </form>
         <button id="offerFilter" class="quiet" hidden>只看待回应</button>
         <button id="closedFilter" class="quiet" hidden>只看结案</button>
         <button id="writeLesson" class="quiet" hidden>去图书馆整理经验</button>

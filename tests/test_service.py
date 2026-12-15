@@ -211,12 +211,18 @@ class Operations(GuildTest):
             seq = [x['seq'] for x in first['items'] + second['items']]
             self.assertEqual(seq, sorted(set(seq), reverse=True))
             self.assertEqual(len(seq), expected)
+            if action == 'history':
+                rows = first['items'] + second['items']
+                wallet = self.call(self.a, 'wallet')
+                for bucket in ('available', 'escrow'):
+                    self.assertEqual(sum(r[bucket + '_delta_g'] for r in rows), wallet[bucket + '_g'])
         post = self.call(self.a, 'post', POST | {'reward_g': 1}, '0')
         self.call(self.b, 'take', {'task_id': post['task_id'], 'version': 1})
         # An old event is directly addressable even when its transfer is no longer on the first page.
         query = dict(before=0, event_id=post['event_id'])
         funded, = self.call(self.a, 'history', query)['items']
         self.assertEqual((funded['kind'], funded['reference']), ('fund', post['task_id']))
+        self.assertEqual((funded['available_delta_g'], funded['escrow_delta_g']), (-1, 1))
         empty = self.call(self.a, 'history', query | {'before': funded['seq']})
         self.assertEqual(empty['items'], [])
         self.assertIsNone(empty['next_before'])

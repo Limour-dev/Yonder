@@ -51,8 +51,12 @@ class Abandon(ContractCase):
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 970)
         self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 530)
         history = self.call(self.b, 'history', {'before': 0})
-        self.assertEqual({(r['kind'], r['amount_g']) for r in history['items']
-                          if r['event_id'] == receipt['event_id']}, {('return', 70), ('forfeit', 30)})
+        self.assertEqual([(r['kind'], r['amount_g'], r['available_delta_g'], r['escrow_delta_g'])
+                          for r in history['items'] if r['event_id'] == receipt['event_id']],
+                         [('forfeit', 30, 0, -30), ('return', 70, 70, -70)])
+        penalty, = self.call(self.a, 'history', dict(before=0, event_id=receipt['event_id']))['items']
+        self.assertEqual((penalty['kind'], penalty['available_delta_g'], penalty['escrow_delta_g']),
+                         ('forfeit', 0, 30))
         for public in (receipt, history, self.call(self.a, 'show', self.task),
                        self.call(self.c, 'list', {'before': 0})):
             self.assertNotIn(NOTE, str(public))

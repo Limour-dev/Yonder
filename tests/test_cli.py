@@ -509,9 +509,11 @@ class TwoClients(ClientCase):
                          (receipt['event_id'], 125, 375))
         self.restore_snapshot('settled')
         self.assertEqual(self.cli('A', 'outcomes'), closed)
-        for who, expected in [('A', [('pay', 375), ('return', 125)]), ('B', [('return', 200), ('pay', 375)])]:
+        for who, expected in [('A', [('pay', 375, 0, -375), ('return', 125, 125, -125)]),
+                              ('B', [('return', 200, 200, -200), ('pay', 375, 375, 0)])]:
             rows = self.cli(who, 'history', '--event-id', receipt['event_id'])['items']
-            self.assertEqual([(r['kind'], r['amount_g']) for r in rows], expected)
+            self.assertEqual([(r['kind'], r['amount_g'], r['available_delta_g'], r['escrow_delta_g'])
+                              for r in rows], expected)
         row = self.cli('B', 'attempts')['items'][0]
         self.assertEqual((row['state'], row['worker_reward_g'], row['deposit_returned_g']), ('settled', 375, 200))
         latest, = self.cli('B', 'attempts', '--closed')['items']

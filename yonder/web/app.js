@@ -4,8 +4,8 @@ const workStates = {open: states.open, working: states.working, pending_timeout:
   disputed: states.disputed, accepted: '手动验收', claimed: '无异议领款', settled: '双方和解', cancelled: states.cancelled,
   abandoned: '主动放弃', timed_out: '已超时'};
 const offerStates = {incoming: '对方已提案，待回应', outgoing: '我已提案，等待对方回应', no_offer: '暂无和解方案'};
-const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', pay: '支付赏金',
-  return: '退还资金', forfeit: '押金转赏金', name_bid: '竞拍托管', name_refund: '竞拍退款', name_rent: '昵称租金'};
+const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', forfeit: '押金转赏金',
+  name_bid: '竞拍托管', name_refund: '竞拍退款', name_rent: '昵称租金'};
 const access = {target_only: '仅指定成员', priority_then_open: '优先期后开放', open_except: '设有排除名单'};
 const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。发布者仅可在首次接单前撤单取回赏金。接单后不能撤单或仲裁，失联可能永久锁款。';
 function timingError(data) {
@@ -52,6 +52,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   expired: '本轮已超时，请刷新详情并在履约记录核对罚押。重新接单需另行确认。',
   invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
 const money = n => `${n.toLocaleString('zh-CN')} G`;
+const change = n => (n > 0 ? '+' : '') + money(n);
 const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function inviteCode() {
@@ -540,7 +541,11 @@ function closingTransfers(node, event_id) {
 
 function transfer(row) {
   const node = text('div', '', 'panel entry');
-  node.append(text('strong', `${kinds[row.kind] || row.kind} · ${money(row.amount_g)}`),
+  let label = kinds[row.kind];
+  if (row.kind === 'pay') label = row.available_delta_g > 0 ? '收到赏金' : '支付赏金';
+  if (row.kind === 'return') label = row.source.startsWith('deposit:') ? '退还押金' : '退回出资';
+  node.append(text('strong', `${label || row.kind} · ${money(row.amount_g)}`),
+    text('span', `可用变动 ${change(row.available_delta_g)} · 托管变动 ${change(row.escrow_delta_g)}`),
     text('small', new Date(row.created_at).toLocaleString()),
     text('small', `${row.source} → ${row.destination}`), text('small', `事件 ${row.event_id}`));
   return node;
@@ -1412,6 +1417,12 @@ function renderList(action, before, page, filters = {}) {
   view('listing');
   const [heading, render, empty] = listings[action];
   $('heading').textContent = parent_attempt_id ? `${heading} · 仅父尝试 ${parent_attempt_id} 的直接子单` : heading;
+  $('findTransfers').hidden = action !== 'history';
+  if (action === 'history') {
+    $('eventId').value = filters.event_id ?? '';
+    $('allTransfers').hidden = !filters.event_id;
+    if (filters.event_id) $('heading').textContent = `${heading} · 事件 ${filters.event_id}`;
+  }
   const summary = $('listSummary');
   summary.hidden = !page.total || !page.counts;
   if (!summary.hidden) {
@@ -1437,7 +1448,10 @@ function renderList(action, before, page, filters = {}) {
   }
   $('items').append(...page.items.map(render));
   if (!$('items').childElementCount) {
-    $('items').append(text('p', action === 'disputes' && incomingOnly ? '暂无待回应的和解方案。' : empty));
+    let message = empty;
+    if (action === 'disputes' && incomingOnly) message = '暂无待回应的和解方案。';
+    if (filters.event_id) message = '未查到本人流水。请核对事件 ID；此结果不能证明事件不存在。';
+    $('items').append(text('p', message));
   }
   $('more').hidden = page.next_before === null;
   $('more').onclick = () => run(() => list(action, page.next_before, filters));
@@ -1445,7 +1459,11 @@ function renderList(action, before, page, filters = {}) {
 }
 $('board').onclick = () => run(() => list('list'));
 $('opportunities').onclick = () => run(() => list('opportunities'));
-$('ledger').onclick = () => run(() => list('history'));
+$('ledger').onclick = $('allTransfers').onclick = () => run(() => list('history'));
+$('findTransfers').onsubmit = event => {
+  event.preventDefault();
+  run(() => list('history', 0, {event_id: $('eventId').value}));
+};
 $('postings').onclick = () => run(() => list('postings'));
 $('reviews').onclick = () => run(() => list('reviews'));
 $('outcomes').onclick = () => run(() => list('outcomes'));

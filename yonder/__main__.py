@@ -109,7 +109,8 @@ def arguments():
     rotate = commands.add_parser('rotate', help='replace my member.key and revoke all copies of the old key')
     rotate.add_argument('--credential-id', required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
-    for action, help_text in [('history', 'my transfers'), ('list', 'guild tasks'),
+    for action, help_text in [('history', 'my transfers and changes in available and escrowed test G'),
+                              ('list', 'guild tasks'),
                               ('messages', 'public history, a room, or my DM with a member'),
                               ('inbox', 'my DMs and groups with unread counts'),
                               ('people', 'published profiles, optionally filter nickname or bio'),

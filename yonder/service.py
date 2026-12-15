@@ -371,6 +371,28 @@ def page(db, sql, params):
     return {'items': rows[:PAGE_SIZE], 'next_before': more}
 
 
+def transfer_history(db, actor, before, event_id=None):
+    # An internal move affects both balances. System accounts have NULL owners;
+    # use IS so issuance and rent never turn a delta into NULL.
+    sql = '''SELECT t.*,e.created_at,
+                    t.amount_g * ((d.owner IS ?1 AND d.kind='wallet') -
+                                  (s.owner IS ?1 AND s.kind='wallet')) available_delta_g,
+                    t.amount_g * ((d.owner IS ?1 AND d.kind!='wallet') -
+                                  (s.owner IS ?1 AND s.kind!='wallet')) escrow_delta_g
+             FROM transfers t JOIN events e ON e.id=t.event_id
+             JOIN accounts s ON s.id=t.source JOIN accounts d ON d.id=t.destination
+             WHERE (?2=0 OR t.seq<?2) AND '''
+    params = (actor, before)
+    if event_id is not None:
+        # Probe only the requested event's endpoints, not the member's entire account list.
+        sql += 't.event_id=? AND (s.owner=?1 OR d.owner=?1)'
+        params += (event_id,)
+    else:
+        sql += '''(t.source IN (SELECT id FROM accounts WHERE owner=?1)
+                   OR t.destination IN (SELECT id FROM accounts WHERE owner=?1))'''
+    return page(db, sql + ' ORDER BY t.seq DESC LIMIT ?', params)
+
+
 def eligibility_terms(db, publisher, data, now):
     target = data.get('target_member_id')
     excluded = data.get('excluded_member_ids', [])
@@ -455,18 +477,7 @@ def query(db, actor, action, data, now):
     if action == 'outcomes':
         return attempts.outcomes(db, actor, data['before'], page, parent_attempt_id=data.get('parent_attempt_id'))
     if action == 'history':
-        if 'event_id' in data:
-            # Look up just this event's endpoints, not all escrows ever owned by the member.
-            return page(db, '''SELECT t.*,e.created_at FROM transfers t JOIN events e ON e.id=t.event_id
-                               JOIN accounts s ON s.id=t.source JOIN accounts d ON d.id=t.destination
-                               WHERE t.event_id=? AND (s.owner=? OR d.owner=?)
-                                 AND (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?''',
-                        (data['event_id'], actor, actor, data['before'], data['before']))
-        return page(db, '''SELECT t.*,e.created_at FROM transfers t JOIN events e ON e.id=t.event_id
-                           WHERE (t.source IN (SELECT id FROM accounts WHERE owner=?)
-                               OR t.destination IN (SELECT id FROM accounts WHERE owner=?))
-                             AND (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?''',
-                    (actor, actor, data['before'], data['before']))
+        return transfer_history(db, actor, data['before'], data.get('event_id'))
     if action == 'failures':
         # Filter by the historical worker, never by the task's current assignee.
         return page(db, '''SELECT a.version seq,a.version,a.id attempt_id,a.worker,n.body,

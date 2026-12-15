@@ -81,6 +81,11 @@ class Names(GuildTest):
         self.call(self.a, 'renew-name', dict(lease_id=lease['lease_id'], price_g=40))
         self.assertEqual(self.notices(self.a)['items'], [won])
         history = self.call(self.b, 'history', {'before': 0})
+        for actor, expected in [(self.b, [('name_refund', 12, -12), ('name_bid', -12, 12)]),
+                                (self.a, [('name_rent', -40, 0), ('name_rent', 0, -40), ('name_bid', -40, 40)])]:
+            rows = self.call(actor, 'history', {'before': 0})['items']
+            self.assertEqual([(r['kind'], r['available_delta_g'], r['escrow_delta_g']) for r in rows
+                              if r['kind'] != 'grant'], expected)
         first, second = self.race((self.b, *read), (self.b, *read))
         self.assertEqual(first, second)
         snapshot = self.path.parent / 'snapshot'
