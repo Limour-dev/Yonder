@@ -83,15 +83,18 @@ def describe(db, row):
     return row
 
 
-def query(db, action, data, page):
+def query(db, actor, action, data, page):
     before = data['before']
     if action == 'budget':
         budget_id = data['budget_id']
         budget = describe(db, lookup(db, budget_id))
         tasks = page(db, '''SELECT o.*,c.title,c.reward_g FROM official_tasks o
                             JOIN contracts c ON c.task_id=o.task_id AND c.version=o.version
-                            WHERE o.budget_id=? AND (?=0 OR o.seq<?) ORDER BY o.seq DESC LIMIT ?''',
-                     (budget_id, before, before))
+                            JOIN tasks t ON t.id=o.task_id LEFT JOIN attempts a ON a.id=t.current_attempt
+                            WHERE o.budget_id=? AND (?=0 OR o.seq<?)
+                              AND (o.state NOT IN ('working','submitted') OR ? IN (t.publisher,a.worker,?))
+                            ORDER BY o.seq DESC LIMIT ?''',
+                     (budget_id, before, before, actor, budget['authorizer_id']))
         return tasks | {'budget': budget}
     seed = db.execute("SELECT event_id,amount_g FROM transfers WHERE kind='seed_fund'").fetchone()
     event, initial = seed or (None, 0)

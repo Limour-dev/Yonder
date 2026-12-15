@@ -187,7 +187,7 @@ class EncryptedHTTPS(HTTPSCase):
         self.assertEqual(self.remote(*post), receipt)
         self.remote(post[0], 'changed', *post[2:], error='idempotency_conflict')
         self.assertEqual(self.remote('wallet')['available_g'], 925)
-        self.assertEqual([t['task_id'] for t in self.remote('list')['items']], [receipt['task_id']])
+        self.assertEqual([t['task_id'] for t in self.remote('postings')['items']], [receipt['task_id']])
         paths = [path for path, _ in self.relay.requests]
         self.assertEqual(paths, ['/rpc/challenge', '/rpc'] * (len(paths) // 2))
 

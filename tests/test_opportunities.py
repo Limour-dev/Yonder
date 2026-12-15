@@ -17,6 +17,25 @@ class Opportunities(GuildTest):
         job = self.call(self.a, 'post', POST | {'reward_g': 5} | fields, key)
         return {'task_id': job['task_id'], 'version': 1}
 
+    def test_board_filters_before_paging_and_tracks_available_deposit(self):
+        jobs = [self.post(str(i))['task_id'] for i in range(21)]
+        for i in range(24):
+            self.post(f'other-{i}', target_member_id=self.cid)
+        expensive = self.post('expensive', target_member_id=self.bid, deposit_g=1000)
+        hold = self.call(self.b, 'post', POST)
+        first = self.call(self.b, 'lobby')['tasks']
+        self.assertEqual(len(first['items']), 20)
+        second = self.call(self.b, 'list', {'before': first['next_before']})
+        self.assertEqual([r['task_id'] for r in first['items'] + second['items']], jobs[::-1])
+        self.assertIsNone(second['next_before'])
+        self.assertEqual(self.alerts(self.b)['total'], 0)
+        task = {'task_id': expensive['task_id']}
+        self.assertFalse(self.call(self.b, 'show', task)['eligible_to_take'])
+        self.call(self.b, 'cancel', dict(task_id=hold['task_id'], version=1))
+        lobby = self.call(self.b, 'lobby')
+        self.assertEqual(lobby['tasks']['items'][0]['task_id'], task['task_id'])
+        self.assertEqual(lobby['opportunities']['total'], 1)
+
     def test_private_keywords_replay_and_stale_unsubscribe(self):
         word = {'keyword': ' Straße '}
         receipt = self.call(self.b, 'subscribe', word)
@@ -106,7 +125,7 @@ class Opportunities(GuildTest):
 
         self.now = at(61)
         lobby = self.call(self.b, 'lobby')
-        self.assertEqual([row['state'] for row in lobby['tasks']['items']], ['cancelled'] * 20)
+        self.assertEqual(lobby['tasks']['items'], [])
         self.assertEqual(lobby['work']['first']['attempt_id'], first['attempt_id'])
         self.assertTrue(lobby['work']['first']['pending_timeout'])
         current = lobby['work']['next_working']

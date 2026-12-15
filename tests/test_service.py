@@ -126,7 +126,7 @@ class Operations(GuildTest):
         self.reject('state_changed', self.c, 'submit', deliver, 'again')
         self.reject('forbidden', self.c, 'accept', ref)
         self.reject('forbidden', self.a, 'accept', ref)
-        self.assertNotIn('submission', self.call(self.a, 'show', {'task_id': task}))
+        self.reject('not_found', self.a, 'show', {'task_id': task})
         self.assertEqual(len(self.call(self.a, 'history', {'before': 0})['items']), 1)
         credential = self.call(self.c, 'me')['credential_id']
         self.call(self.c, 'rotate', dict(credential_id=credential, new_key_hash=key_hash()))
@@ -208,29 +208,32 @@ class Operations(GuildTest):
             snapshot = self.call(self.a, 'lobby')
         self.assertEqual(snapshot['review_counts']['submitted'], 1)
         self.assertIs(snapshot['has_accepted_task'], False)
-        self.assertEqual(snapshot['tasks']['items'][0]['state'], 'submitted')
+        self.assertFalse(snapshot['tasks']['items'])
         self.assertEqual(snapshot['wallet'], {'available_g': 500, 'escrow_g': 500})
         for actor, available in [(self.a, 500), (self.b, 1500)]:
             fresh = self.call(actor, 'lobby')
             self.assertEqual(fresh['review_counts']['submitted'], 0)
             self.assertIs(fresh['has_accepted_task'], True)
-            self.assertEqual(fresh['tasks']['items'][0]['state'], 'completed')
+            self.assertFalse(fresh['tasks']['items'])
             self.assertEqual(fresh['wallet'], {'available_g': available, 'escrow_g': 0})
             self.assertNotIn('credential_id', fresh)
-            self.assertNotIn('submission', fresh['tasks']['items'][0])
+            archived, = self.call(actor, 'archive', {'before': 0, 'with_account': True})['items']
+            self.assertEqual(archived['state'], 'completed')
+            self.assertNotIn('submission', archived)
 
     def test_pagination_and_replay_after_state_change(self):
         for i in range(21):
             self.call(self.a, 'post', POST | {'reward_g': 1}, str(i))
             self.invitation()
         for action, expected in [('list', 21), ('history', 22), ('invites', 22)]:
-            first = self.call(self.a, action, {'before': 0})
+            actor = self.b if action == 'list' else self.a
+            first = self.call(actor, action, {'before': 0})
             if action == 'list':
-                lobby = self.call(self.a, 'lobby')
+                lobby = self.call(actor, 'lobby')
                 self.assertEqual(lobby['tasks']['items'], first['items'])
                 self.assertEqual(lobby['tasks']['next_before'], first['next_before'])
             self.assertEqual(len(first['items']), 20)
-            second = self.call(self.a, action, {'before': first['next_before']})
+            second = self.call(actor, action, {'before': first['next_before']})
             self.assertIsNone(second['next_before'])
             seq = [x['seq'] for x in first['items'] + second['items']]
             self.assertEqual(seq, sorted(set(seq), reverse=True))

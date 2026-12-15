@@ -60,7 +60,7 @@ class WriteTiming(GuildTest):
         self.assertEqual((stats['opens'], stats['requests']), (1, 10))
         self.assertGreater(stats['wal_peak_bytes'], 0)
         self.assertEqual(stats['wal_closed_bytes'], 0)
-        self.assertEqual(len(self.call(self.c, 'list', {'before': 0})['items']), 2)
+        self.assertEqual(len(self.call(self.c, 'postings', {'before': 0})['items']), 2)
         with connect(self.path, readonly=True) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM accounts WHERE kind='reward'").fetchone()[0], 2)
         self.assert_ledger(2000)
@@ -113,7 +113,7 @@ class WriteTiming(GuildTest):
         self.assertGreater(stats['wal_end_bytes'], 0)
         self.assertEqual(stats['wal_closed_bytes'], 0)
         # Cancelling the await does not cancel a transaction already running on the worker.
-        first, = self.call(self.a, 'list', {'before': 0})['items']
+        first, = self.call(self.a, 'postings', {'before': 0})['items']
         self.assertEqual(self.call(self.a, 'post', POST, 'first')['task_id'], first['task_id'])
 
     def test_incomplete_or_overlapping_samples_rejected(self):

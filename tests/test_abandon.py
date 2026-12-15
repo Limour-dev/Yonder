@@ -25,8 +25,9 @@ class Abandon(ContractCase):
         note = {'attempt_id': claim['attempt_id'], 'body': NOTE}
         self.assertEqual(terms['extension_seconds'], 60)
         self.assertTrue(self.call(self.b, 'show', task)['can_abandon'])
+        self.assertFalse(self.call(self.a, 'show', task)['can_abandon'])
+        self.reject('not_found', self.c, 'show', task)
         for other in (self.a, self.c):
-            self.assertFalse(self.call(other, 'show', task)['can_abandon'])
             self.reject('forbidden', other, 'abandon', note)
         for text in ('', '  \n', 'x\x00', 'x' * 8193):
             self.reject('invalid_text', self.b, 'abandon', note | {'body': text})

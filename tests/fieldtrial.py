@@ -171,10 +171,10 @@ def knowledge(read, phase, answer):
                        article['body'])
     require(len(rules) == 1, 'expected one published boundary')
     # A separate abandonment after reconciliation provides a real, private negative control.
-    page = read('list', before=0)
-    require(len(page['items']) == 3 and page['next_before'] is None, 'expected the three trial tasks')
+    page = read('archive', before=0)
+    require(len(page['items']) == 2 and page['next_before'] is None, 'expected two settled trial tasks')
     tasks = sorted(page['items'], key=lambda row: row['seq'])
-    failure = tasks[2]['task_id']
+    failure = only(read('list', before=0), 'reopened negative control')['task_id']
     notes = read('failures', before=0, task_id=failure)
     for row, marker in zip(tasks[:2], MARKERS[:2]):
         task = read('show', task_id=row['task_id'])

@@ -21,7 +21,8 @@ class Subcontract(ContractCase):
 
     def test_only_current_worker_can_fund_from_available_balance(self):
         self.start()
-        for actor in (self.a, self.b, self.c):
+        self.reject('not_found', self.c, 'show', self.task)
+        for actor in (self.a, self.b):
             self.assertEqual(self.call(actor, 'show', self.task)['can_subcontract'], actor == self.b)
         self.reject('invalid_text', self.b, 'post', POST | {'parent_attempt_id': None})
         self.reject('not_found', self.b, 'post', POST | {'parent_attempt_id': self.task['task_id']})
@@ -69,6 +70,8 @@ class Subcontract(ContractCase):
             ref = {'attempt_id': take['attempt_id']}
             self.call(self.c, 'submit', ref | {'body': 'private delivery'}, str(i))
             jobs.append(ref['attempt_id'])
+        self.assertEqual(self.call(self.a, 'list', query)['items'], [])
+        self.assertEqual(len(self.call(self.c, 'list', query)['items']), 20)
         first = self.call(self.b, 'reviews', query)
         self.assertEqual(first['counts'], {'submitted': 21, 'disputed': 0})
         self.assertEqual([r['attempt_id'] for r in first['items']], jobs[1:21][::-1])

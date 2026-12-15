@@ -191,7 +191,7 @@ test('Public budget, official commission and closure across Web and CLI', async 
   await click('#post button');
   await check(`visible('official') && q('official').textContent.includes('官方委托')`);
   assert.equal(cli(['wallet']).escrow_g, 0);
-  const task = cli(['list']).items[0];
+  const task = cli(['list'], '', 'C').items[0];
   const {attempt_id} = cli(['take', task.task_id, '--duration-seconds', '600', '--version', '1', '--key', 't'], '', 'C');
   cli(['submit', attempt_id, '--key', 's'], '例子', 'C');
   await click('#reload');
@@ -342,11 +342,13 @@ test('Read session: one round trip, signed recovery, no write retry', async t =>
 test('Navigation: preview, refresh, replace late reads and wait for a real receipt', async t => {
   const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/invite`], '', 'A');
+  cli(['join', 'B', `${root}/invite`]);
   const post = key => cli(['post', key, '--criteria', '核对', '--reward', '100', '--deposit', '10', '--key', key], '', 'A');
   post('first');
   await open();
   await click('#returning summary');
-  await upload('key', `${root}/A/member.key`);
+  await upload('key', `${root}/B/member.key`);
   await click('#enter');
   await click('#ledger');
   post('second');
@@ -374,9 +376,9 @@ test('Navigation: preview, refresh, replace late reads and wait for a real recei
     !q('items').textContent.includes('second') && q('pageStatus').textContent.includes('上次') && !q('pageStatus').hidden`);
   await evaluate(`buffered.then(() => release())`);
   await until(async () => (await evaluate(`!main.hasAttribute('aria-busy')`)).value);
-  await check(`q('items').textContent.includes('second') && q('pageStatus').hidden && q('available').textContent === '800 G'`);
+  await check(`q('items').textContent.includes('second') && q('pageStatus').hidden && q('available').textContent === '1,000 G'`);
   await evaluate(`pause('history'); q('ledger').click(); buffered`);
-  await check(`q('items').childElementCount > 0 && q('available').textContent === '800 G' && !main.inert`);
+  await check(`q('items').childElementCount > 0 && q('available').textContent === '1,000 G' && !main.inert`);
   await click('#library');
   await check(`signal.aborted && !q('books').hidden`);
   await evaluate(`release(); new Promise(resolve => setTimeout(resolve, 0))`);
@@ -389,20 +391,20 @@ test('Navigation: preview, refresh, replace late reads and wait for a real recei
     fields.title.value = 'third'; fields.criteria.value = '核对'; fields.reward_g.value = 100; fields.deposit_g.value = 10;
     pause('post'); form.requestSubmit(); buffered`);
   await evaluate(`q('board').click(); form.requestSubmit()`);
-  await check(`main.inert && !signal.aborted && calls === 1 && !q('editor').hidden && q('available').textContent === '800 G'`);
+  await check(`main.inert && !signal.aborted && calls === 1 && !q('editor').hidden && q('available').textContent === '1,000 G'`);
   await evaluate(`release(); pause('show'); buffered`);
   await check(`!main.inert && !q('detailPreview').hidden && q('message').textContent.includes('收据') && q('available').textContent === '待刷新'`);
   await evaluate(`release()`);
   await until(async () => (await evaluate(`!main.hasAttribute('aria-busy')`)).value);
-  await check(`!main.inert && q('message').textContent.includes('收据') && q('available').textContent === '700 G'`);
+  await check(`!main.inert && q('message').textContent.includes('收据') && q('available').textContent === '900 G'`);
   await evaluate(`pause('lobby'); q('board').click(); buffered`);
   await check(`!q('items').childElementCount && !q('pageStatus').textContent.includes('上次')`);
   await evaluate(`release()`);
   await until(async () => (await evaluate(`!main.hasAttribute('aria-busy')`)).value);
-  await check(`q('items').textContent.includes('third')`);
+  await check(`q('items').textContent.includes('second') && !q('items').textContent.includes('third')`);
   await evaluate(`window.fetch = () => Promise.reject(Error('offline'))`);
   await click('#board');
-  await check(`!main.inert && q('items').textContent.includes('third') && q('pageStatus').textContent.includes('未能更新')`);
+  await check(`!main.inert && q('items').textContent.includes('second') && q('pageStatus').textContent.includes('未能更新')`);
   await evaluate(`window.fetch = (...args) => args[0] === '/v1/challenge' ? real(...args) : Promise.resolve(new Response(JSON.stringify({error:'unauthorized'}), {status:401}))`);
   await click('#board');
   await check(`q('listing').hidden && q('pageStatus').hidden && q('message').textContent.includes('失效')`);
@@ -458,6 +460,7 @@ test('Arbitration: Web consent, scoped evidence, independent Web and CLI votes a
   assert.equal(receipt.state, 'completed');
   assert.equal(cli(['jury'], '', 'E').items.length, 0);
   await login('A');
+  await click('#archive');
   await click('.card');
   await check(`q('closing').textContent.includes('仲裁结案') && q('caseDetails').textContent.includes('<b>已完成</b>') &&
     !q('caseDetails').querySelector('b') && !visible('settle')`);
@@ -494,6 +497,7 @@ test('Dispute fallback: personal funding goes to the public fund without a vote'
   await check(`q('caseDetails').textContent.includes('当前自动结算时间') && !visible('arbitrate')`);
   await until(() => cli(['outcomes'], '', 'A').counts.fallback === 1);
   await login('A');
+  await click('#archive');
   await click('.card');
   await check(`q('closing').textContent.includes('到期兜底') && !visible('propose')`);
   await check(`q('closing').textContent.includes('初赏入库 500 G')`);
@@ -547,6 +551,7 @@ test('Arbitration: pre-agreed reserve, recusal and appeal to an independent Web 
     cli(['vote', job.attempt_id, '--case-id', job.case_id, '--publisher-refund', '500', '--key', 'v'], '初审意见', who);
   }
   await login('B');
+  await click('#court');
   await click('.card');
   await check(`visible('appeal') && q('caseDetails').textContent.includes('申诉期内')`);
   await evaluate(`q('appeal').elements.body.value = '<b>请复核附录</b>'`);
@@ -564,6 +569,7 @@ test('Arbitration: pre-agreed reserve, recusal and appeal to an independent Web 
   assert.notEqual(review.case_id, job.case_id);
   cli(['vote', job.attempt_id, '--case-id', review.case_id, '--publisher-refund', '0', '--key', 'v'], '符合条件', 'H');
   await login('A');
+  await click('#archive');
   await click('.card');
   await check(`q('closing').textContent.includes('仲裁结案') && q('caseDetails').textContent.includes('初审意见') &&
     q('caseDetails').textContent.includes('出处齐全') && !visible('appeal')`);
@@ -1202,7 +1208,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('state').innerText === '已撤单' && q('cancel').hidden && q('amounts').textContent.includes('已退还赏金 200 G')`);
   await check(`q('closing').innerText.includes('本人实付 0 G · 出资 200 G · 退款 200 G') && !q('closing').textContent.includes('接单者实收')`);
   await check(`q('available').textContent === '500 G' && q('escrow').textContent === '0 G'`);
-  assert.equal(cli(['list']).items[0].state, 'cancelled');
+  assert.deepEqual(cli(['list']).items, []);
+  assert.deepEqual(cli(['archive']).items.map(row => row.state), ['completed']);
   await click('#outcomes');
   await check(`q('listSummary').textContent.includes('已结案 2 单 · 手动验收 1 · 已撤单 1')`);
   await check(`q('items').firstElementChild.textContent.includes('本人实付 0 G · 出资 200 G · 退款 200 G')`);
@@ -1229,7 +1236,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await evaluate(`const lobbyRequests = [], fetchLogin = window.fetch;
     window.fetch = (...args) => { lobbyRequests.push(args[0]); return fetchLogin(...args); }`);
   await click('#enter');
-  await check(`q('available').textContent === '500 G' && q('items').querySelectorAll('.card').length === 3`);
+  await check(`q('available').textContent === '500 G' && q('items').querySelectorAll('.card').length === 1`);
   assert.equal((await evaluate(`window.fetch = fetchLogin; lobbyRequests.join(',')`)).value, '/v1/challenge,/v1/lobby');
   await check(`q('opportunities').textContent.includes('（1）')`);
   await check(`visible('switchMode') && !visible('ledger') && q('quickLinks').textContent.includes('委托提醒')`);
@@ -1385,8 +1392,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.equal(cli(['people', '校稿']).items.length, 0);
   cli([...post, '--exclude-member-id', task.publisher, '--key', 'exclude']);
   await click('#board');
-  await click('.card');
-  await check(`q('claim').hidden && q('terms').textContent.includes('你当前不符合接单资格')`);
+  await check(`!q('items').querySelector('.card') && q('items').textContent.includes('暂无可接取')`);
   const priority = ['--target-member-id', task.publisher, '--priority-seconds', '600'];
   const reserved = cli([...post, ...priority, '--key', 'priority']);
   assert.equal(cli(['show', reserved.task_id], '', 'C').eligible_to_take, false);
@@ -2062,7 +2068,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   cli(['submit', privateWork, '--key', 'private-submit'], 'hidden delivery', 'C');
   const privateReason = cli(['dispute', privateWork, '--key', 'private-dispute'], 'yonder:hpke:v1:invalid');
   const hidden = cli(['propose', privateWork, '--after-id', privateReason.event_id, '--publisher-refund', '0', '--key', 'private-offer']);
-  await click('#board');
+  await click('#court');
+  await check(`q('heading').textContent.includes('法庭') && q('items').textContent.includes('异议中')`);
   await click('.card');
   await check(`q('state').innerText === '异议中' && q('negotiation').hidden && !q('caseDetails').textContent && !q('body').textContent`);
   const third = cli(['show', privateCase.task_id], '', 'A');
@@ -2071,6 +2078,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#returning summary');
   await upload('key', `${root}/C/member.key`);
   await click('#enter');
+  await click('#court');
   await click('.card');
   await check(`q('caseDetails').textContent.includes('${hidden.event_id}') && q('caseDetails').textContent.includes('疑似加密')`);
   await check(`!q('caseDetails').textContent.includes('yonder:hpke:') && q('settle').hidden && q('propose').hidden`);
@@ -2139,7 +2147,10 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
     await click('#returning summary');
     await upload('key', `${root}/${who}/member.key`);
     await click('#enter');
-    await click('.card');
+    if (who === 'C') {
+      await click('#postings');
+      await click('#items button');
+    } else await click('.card');
     await check(`q('taskId').textContent.includes('${failedId}')`);
   }
   await latestAs('B');
@@ -2201,14 +2212,14 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.deepEqual(cli(['search', '缺少上下文'], '', 'D').items, []);
   await click('#retry');
   await check(`q('message').textContent.includes('退押 ${80 - penalty} G · 罚押 ${penalty} G · 重开时 v2 赏金 ${reopened.reward_g} G')`);
-  await check(`q('taskId').textContent.includes('${secondRound.attempt_id}') && q('withdrawal').hidden && !q('abandon').elements.body.value`);
+  await check(`!q('items').textContent.includes('${secondRound.attempt_id}') && q('detail').hidden && !q('abandon').elements.body.value`);
   assert.equal(balance('B'), initialB - penalty);
-  await check(`q('contactParty').hidden && !q('contactParty').onclick`);
+  await check(`q('items').textContent.includes('${firstRound.attempt_id}') && q('message').textContent.includes('已不可见')`);
   await latestAs('C');
   await click('#contactParty');
   await check(`q('contactContext').textContent.includes('${secondRound.attempt_id}')`);
   await check(`q('thread').hidden && q('audience').textContent.includes('暂无双方私聊') && !q('chatBody').value`);
-  const otherWorker = cli(['show', failedId]).worker;
+  const otherWorker = cli(['show', failedId], '', 'C').worker;
   await check(`q('recipient').readOnly && q('recipient').value === '${otherWorker}'`);
   assert.equal(cli(['messages', '--with', otherWorker], '', 'C').room, null);
   cli(['abandon', secondRound.attempt_id, '--key', 'other-note'], 'yonder:hpke:v1:invalid', 'D');

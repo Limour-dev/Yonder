@@ -29,6 +29,7 @@ FIELDS = {
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
     'rotate': {'credential_id': 32, 'new_key_hash': 64},
     'me': {}, 'lobby': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
+    'archive': {'before': int}, 'court': {'before': int},
     'credit': {},
     'ubi': {}, 'claim-ubi': {'amount_g': int}, 'gift': {'member_id': 32, 'amount_g': int},
     'sponsor': {'task_id': 32, 'version': int, 'amount_g': int},
@@ -134,7 +135,7 @@ def validate(action, data, key):
     if action == 'lobby' and 'chat_limit' in data:
         fields['chat_limit'] = int
     if action in ('bounties', 'bounty', 'reports', 'restrictions', 'delegations',
-                  'fund', 'budget', 'ubi', 'show', 'list', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
+                  'fund', 'budget', 'ubi', 'show', 'list', 'archive', 'court', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
                   'work', 'deliveries', 'disputes', 'jury', 'attempts', 'invites', 'rare-names', 'name-notices'):
         if 'with_account' in data:
             fields['with_account'] = bool
@@ -597,33 +598,76 @@ def eligibility_terms(db, publisher, data, now):
     return rules
 
 
-def eligibility_status(actor, row, terms, now):
+def eligibility_status(actor, row, terms, now, limit):
     pending = row['state'] == 'open'
-    return {'eligible_to_take': pending and eligible(actor, row, terms, now),
+    return {'eligible_to_take': pending and row['deposit_g'] <= limit and eligible(actor, row, terms, now),
             'can_cancel': actor == row['publisher'] and bool(row['cancellable']),
             'can_decline_priority': (pending and priority_active(terms, now)
                                      and actor == terms['member_filter']['target_member_id'])}
 
 
-def query(db, actor, action, data, now):
+def task_page(db, actor, action, data, now, funds):
+    parent = data.get('parent_attempt_id')
+    limit = opportunities.deposit_limit(db, actor, now, funds) if action == 'list' else 0
+    sql = '''SELECT t.seq,t.id task_id,t.publisher,t.state,t.version,t.cancellable,c.title,c.reward_g,
+                    c.deposit_g,c.terms,c.parent_attempt_id,a.deadline_at
+             FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
+             LEFT JOIN effective_attempts a ON a.id=t.current_attempt WHERE 1=1'''
+    params = ()
+    if data['before']:
+        sql += ' AND t.seq<?'
+        params += (data['before'],)
+    if parent:
+        # A scoped subcontract lookup is not the board. Keep the parties' own work accessible.
+        sql += ''' AND c.parent_attempt_id=? AND
+                   (t.state NOT IN ('working','submitted') OR ? IN (t.publisher,a.worker))'''
+        params += (parent, actor)
+    elif action == 'list':
+        sql += " AND t.base_state='open' AND t.publisher!=? AND c.deposit_g<=?"
+        params += (actor, limit)
+    else:
+        sql += ' AND t.state=?'
+        params += ('completed' if action == 'archive' else 'disputed',)
+
+    items = []
+    for row in db.execute(sql + ' ORDER BY t.seq DESC', params):
+        item = dict(row)
+        terms = json.loads(item.pop('terms'))
+        item.update(eligibility_status(actor, item, terms, now, limit))
+        # Apply live priority and member filters before counting even the lookahead row.
+        if action == 'list' and not parent and not item['eligible_to_take']:
+            continue
+        if len(items) == PAGE_SIZE:
+            return {'items': items, 'next_before': items[-1]['seq']}
+        del item['cancellable']
+        if 'official' in terms:
+            item['official'] = terms['official']
+        items.append(item | {key: terms.get(key) for key in
+                             ('duration_seconds', 'template', 'eligible', 'priority_declined_at')})
+    return {'items': items, 'next_before': None}
+
+
+def query(db, actor, action, data, now, funds=None):
     if data.get('with_account'):
         # Same actor, read transaction and clock for the page and its header.
         params = data.copy()
         del params['with_account']
-        result = query(db, actor, action, params, now)
-        return result | {'account': query(db, actor, 'me', {}, now), 'wallet': wallet(db, actor)}
+        funds = wallet(db, actor)
+        result = query(db, actor, action, params, now, funds)
+        return result | {'account': query(db, actor, 'me', {}, now), 'wallet': funds}
     if action == 'lobby':
         # Keep the board, chat previews and account in the same read snapshot.
         identity = query(db, actor, 'me', {}, now)
-        tasks = query(db, actor, 'list', {'before': 0}, now)
-        return identity | {'tasks': tasks, 'wallet': wallet(db, actor),
-                           'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0),
+        funds = wallet(db, actor)
+        tasks = task_page(db, actor, 'list', {'before': 0}, now, funds)
+        return identity | {'tasks': tasks, 'wallet': funds,
+                           'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0, funds=funds),
                            'work': opportunities.work_summary(db, actor, now),
                            'claim_windows': attempts.claim_windows(db, actor, now, identity),
                            'questions': library.question_counts(db, actor),
                            'chat': social.preview(db, actor, now, data.get('chat_limit', 10))}
     if action == 'opportunities':
-        return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE)
+        return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE, funds)
     if action == 'work':
         return opportunities.work(db, actor, data['before'], now, page)
     if action in moderation.FIELDS:
@@ -633,7 +677,7 @@ def query(db, actor, action, data, now):
     if action == 'delegations':
         return delegation.query(db, actor, data['before'], now, page)
     if action in fund.FIELDS:
-        return fund.query(db, action, data, page)
+        return fund.query(db, actor, action, data, page)
     if action in memory.FIELDS:
         return memory.query(db, actor, action, data, now, page)
     if action in library.FIELDS:
@@ -694,37 +738,20 @@ def query(db, actor, action, data, now):
                            WHERE t.id=? AND (t.publisher=? OR a.worker=?)
                              AND (?=0 OR a.version<?) ORDER BY a.version DESC LIMIT ?''',
                     (data['task_id'], actor, actor, data['before'], data['before']))
-    if action == 'list':
-        sql = '''SELECT t.seq,t.id task_id,t.publisher,t.state,t.version,t.cancellable,c.title,c.reward_g,
-                        c.deposit_g,c.terms,c.parent_attempt_id,a.deadline_at
-                 FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
-                 LEFT JOIN effective_attempts a ON a.id=t.current_attempt
-                 WHERE (?=0 OR t.seq<?)'''
-        params = (data['before'], data['before'])
-        if 'parent_attempt_id' in data:
-            sql += ' AND c.parent_attempt_id=?'
-            params += (data['parent_attempt_id'],)
-        result = page(db, sql + ' ORDER BY t.seq DESC LIMIT ?', params)
-        for item in result['items']:
-            terms = json.loads(item.pop('terms'))
-            if 'official' in terms:
-                item['official'] = terms['official']
-            item['duration_seconds'] = terms['duration_seconds']
-            item['template'] = terms['template']
-            item['eligible'] = terms['eligible']
-            item['priority_declined_at'] = terms.get('priority_declined_at')
-            item.update(eligibility_status(actor, item, terms, now))
-            del item['cancellable']
-        return result
+    if action in ('list', 'archive', 'court'):
+        return task_page(db, actor, action, data, now, funds)
     if action == 'show':
         row = task_by_id(db, data['task_id'])
+        if row['state'] in ('working', 'submitted') and actor not in (row['publisher'], row['worker']):
+            raise Problem(*MISSING)
         result = dict(row)
         del result['cancellable']
         for role in ('publisher', 'worker'):
             if row[role]:
                 result[role + '_name'] = names.display(db, row[role], now)
         result['terms'] = json.loads(row['terms'])
-        result.update(eligibility_status(actor, row, result['terms'], now))
+        limit = opportunities.deposit_limit(db, actor, now, funds) if row['state'] == 'open' else 0
+        result.update(eligibility_status(actor, row, result['terms'], now, limit))
         result['sponsorship_open'] = sponsorship_open(row, result['terms'])
         result['pending_timeout'] = row['state'] == 'working' and now >= row['deadline_at']
         executing = actor == row['worker'] and row['state'] == 'working' and not result['pending_timeout']

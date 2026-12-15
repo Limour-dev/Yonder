@@ -66,8 +66,9 @@ class Extend(ContractCase):
         claim = self.call(self.b, 'take', take | OPTIONS)
         add = {'attempt_id': claim['attempt_id'], 'add_deposit_g': 100}
         self.call(self.c, 'join', self.invitation())
+        self.assertNotIn('next_extension', self.call(self.a, 'show', task))
+        self.reject('not_found', self.c, 'show', task)
         for actor in (self.a, self.c):
-            self.assertNotIn('next_extension', self.call(actor, 'show', task))
             self.reject('forbidden', actor, 'extend', add)
         self.reject('invalid_key', self.b, 'extend', add, '')
         self.reject('invalid_integer', self.b, 'extend', add | {'add_deposit_g': True})
@@ -98,7 +99,7 @@ class Extend(ContractCase):
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 600)
         row = self.show()
         self.assertEqual((row['deposit_g'], row['total_deposit_g'], row['deadline_at']), (100, 400, at(120)))
-        self.assertEqual(self.call(self.b, 'list', {'before': 0})['items'][0]['deadline_at'], at(120))
+        self.assertEqual(self.call(self.b, 'work', {'before': 0})['items'][0]['deadline_at'], at(120))
         self.now = at(90)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.call(self.b, 'submit', self.ref | {'body': 'done'})

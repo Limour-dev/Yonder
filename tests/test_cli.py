@@ -311,8 +311,10 @@ class TwoClients(ClientCase):
                         '--deposit', '100', '--key', 'post')['task_id']
         attempt = self.cli('C', 'take', task, '--version', '1', '--key', 'take')['attempt_id']
         self.cli('C', 'submit', attempt, '--key', 'submit', body=b'done')
-        self.assertNotIn('submission', self.cli('A', 'show', task))
+        self.cli('A', 'show', task, error='not_found')
         self.cli('B', 'accept', attempt, '--key', 'pay')
+        self.assertEqual(self.cli('A', 'archive')['items'][0]['task_id'], task)
+        self.assertNotIn('submission', self.cli('A', 'show', task))
         for name, expected in [('A', 1000), ('B', 500), ('C', 1500)]:
             wallet = self.cli(name, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (expected, 0))
@@ -354,7 +356,7 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', *decline), receipt)
         take = ['take', task, '--version', '2', '--key', 'take']
         for actor in ('C', 'D'):
-            self.assertFalse(self.cli(actor, 'list')['items'][0]['eligible_to_take'])
+            self.assertEqual(self.cli(actor, 'list')['items'], [])
             self.cli(actor, *take, error='forbidden')
         claim = self.cli('B', *take)
         self.cli('B', 'submit', claim['attempt_id'], '--key', 'submit', body=b'done')

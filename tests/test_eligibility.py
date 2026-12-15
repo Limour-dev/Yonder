@@ -67,7 +67,7 @@ class Eligibility(GuildTest):
         self.call(self.b, 'abandon', {'attempt_id': claim['attempt_id'], 'body': 'private'})
         take['version'] = 2
         self.now = at(90, -1)
-        self.assertFalse(self.call(self.c, 'list', {'before': 0})['items'][0]['eligible_to_take'])
+        self.assertFalse(self.call(self.c, 'list', {'before': 0})['items'])
         self.reject('forbidden', self.c, 'take', take)
         self.now = at(90)
         for actor, allowed in ((self.a, False), (self.b, True), (self.c, True), (d, False)):
@@ -75,9 +75,9 @@ class Eligibility(GuildTest):
             self.assertEqual(row['eligible_to_take'], allowed)
             self.assertEqual(row['terms']['priority_until'], at(90))
             self.assertEqual('member_filter' in row['terms'], actor == self.a)
-            item = self.call(actor, 'list', {'before': 0})['items'][0]
-            self.assertEqual(item['eligible_to_take'], allowed)
-            self.assertNotIn(d_id, str(item))
+            items = self.call(actor, 'list', {'before': 0})['items']
+            self.assertEqual([item['eligible_to_take'] for item in items], [True] if allowed else [])
+            self.assertNotIn(d_id, str(items))
         self.reject('forbidden', d, 'take', take)
         self.reject('state_changed', self.c, 'take', take | {'version': 1})
         result = self.call(self.c, 'take', take)
@@ -123,11 +123,13 @@ class Eligibility(GuildTest):
         request = task | {'version': 1}
         decline, take = self.race((self.b, 'decline-priority', request), (self.b, 'take', request))
         self.assertEqual([decline, take].count('state_changed'), 1)
-        row = self.call(self.c, 'show', task)
         if take == 'state_changed':
+            row = self.call(self.c, 'show', task)
             self.assertEqual((row['state'], row['version'], row['eligible_to_take']), ('open', 2, True))
             self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
         else:
+            self.reject('not_found', self.c, 'show', task)
+            row = self.call(self.a, 'show', task)
             self.assertEqual((row['state'], row['version'], row['worker']), ('working', 1, self.b_id))
             self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
         self.assert_ledger(3000)
@@ -172,7 +174,7 @@ class Eligibility(GuildTest):
         self.assertEqual(row['terms']['priority_declined_at'], at(1))
         self.assertNotIn(self.b_id, str(row))
         self.assertNotIn(d_id, str(row))
-        self.assertFalse(self.call(d, 'list', {'before': 0})['items'][0]['eligible_to_take'])
+        self.assertFalse(self.call(d, 'list', {'before': 0})['items'])
         self.reject('forbidden', d, 'take', task | options | {'version': 4})
         self.assert_ledger(4000)
 
@@ -197,7 +199,7 @@ class Eligibility(GuildTest):
         take = task | {'version': 1}
         claim = self.call(self.b, 'take', take)
         self.now = at(10)
-        self.assertFalse(self.call(self.c, 'show', task)['eligible_to_take'])
+        self.reject('not_found', self.c, 'show', task)
         self.reject('state_changed', self.c, 'take', take)
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
         ref = {'attempt_id': claim['attempt_id']}

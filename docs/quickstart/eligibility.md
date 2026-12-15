@@ -37,7 +37,7 @@ TASK='替换为发单返回的 task_id'
 python3 -m yonder show "$TASK"
 ```
 
-待接时 B 的 `eligible_to_take` 为 `true`，C 为 `false`。这不检查余额，也不预留名额。C 尝试接单会得到 `forbidden`，不会扣押金。由 B 核对余额和版本后接取：
+待接时 B 的 `eligible_to_take` 为 `true`，C 为 `false`。此判断会核对可用余额和交易限制，但不预留名额或押金。C 尝试接单会得到 `forbidden`，不会扣押金。由 B 核对余额和版本后接取：
 
 ```sh
 python3 -m yonder take "$TASK" --version 1 --key reserved-take-1

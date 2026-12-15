@@ -25,13 +25,19 @@ JOINS = ''' FROM reports r LEFT JOIN rulings d USING(report_id)
             LEFT JOIN events a ON a.object_id=d.ruling_id AND a.action='appeal-restriction' '''
 
 
-def enforce(db, actor, action, now):
+def restricted(db, actor, action, now):
     for scope, actions in SCOPES.items():
         if action in actions and db.execute('''SELECT 1 FROM reports r JOIN rulings d USING(report_id)
                 WHERE r.member_id=? AND d.scope=? AND d.expires_at>?
                 AND NOT EXISTS (SELECT 1 FROM events WHERE object_id=d.ruling_id AND action='lift-restriction')''',
-                                            (actor, scope, now)).fetchone():
-            raise Problem('restricted', 'check restrictions for reasons, expiry and appeal', 403)
+                                             (actor, scope, now)).fetchone():
+            return True
+    return False
+
+
+def enforce(db, actor, action, now):
+    if restricted(db, actor, action, now):
+        raise Problem('restricted', 'check restrictions for reasons, expiry and appeal', 403)
 
 
 def mutate(db, actor, action, data, event, now):

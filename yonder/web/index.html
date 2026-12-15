@@ -84,6 +84,8 @@
             <button id="fund" class="tab">公共建设基金</button>
             <button id="bounties" class="tab">开放悬赏</button>
             <button id="reports" class="tab">举报与限制</button>
+            <button id="archive" class="tab">档案馆</button>
+            <button id="court" class="tab">法庭</button>
             <button id="jury" class="tab">待我仲裁</button>
             <button id="library" class="tab">图书馆</button>
             <button id="questions" class="tab">公会问答</button>
@@ -339,7 +341,7 @@
             <input id="watchWord" maxlength="64" aria-label="订阅关键词" placeholder="例如：校对" required><button>订阅</button>
           </form>
           <div id="keywords"></div>
-          <small>仅本人可查，节点可读。只提醒符合接单资格的待接单，不检查余额、不自动接单。忽略本版不会放弃优先权。</small>
+          <small>仅本人可查，节点可读。只提醒符合接单资格且可用余额够付押金的待接单，不自动接单。忽略本版不会放弃优先权。</small>
         </section>
         <section id="leases" class="panel box" hidden>
           <h2>我的昵称</h2>
@@ -383,7 +385,7 @@
         <section id="parentContext" hidden>
           <h3 id="parentTitle" dir="auto"></h3>
           <small id="parentRef"></small>
-          <p class="terms">从你的可用余额托管赏金，不预支父单赏金。子单单独计时、独立结算；父单不停表，责任仍由你承担。即使父单失败，子单仍有效。关联和合同对公会公开，不要转发私聊或未授权资料。</p>
+          <p class="terms">从你的可用余额托管赏金，不预支父单赏金。子单单独计时、独立结算；父单不停表，责任仍由你承担。即使父单失败，子单仍有效。父子关联可见，执行和待验收期间仅子单双方能查子单详情，不要转发私聊或未授权资料。</p>
           <button id="pickPartner" class="quiet">从私聊选择指定成员</button>
           <div id="partners" class="stack"></div>
         </section>
@@ -434,7 +436,7 @@
         <button id="parentRecord" class="quiet" hidden></button>
         <div id="parentHistory" class="stack" hidden></div>
         <button id="subcontract" hidden>自筹发布子单</button>
-        <button id="children" class="quiet" hidden>查看本轮全部子单</button>
+        <button id="children" class="quiet" hidden>查看本轮可见子单</button>
         <button id="childReviews" class="quiet" hidden>本轮子单 · 待验收与异议</button>
         <h3 id="childHeading" hidden></h3>
         <div id="childJobs" class="stack" hidden></div>

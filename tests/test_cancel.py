@@ -10,7 +10,7 @@ class Cancellation(ContractCase):
         task = {'task_id': post['task_id']}
         request = task | {'version': 1}
         self.assertFalse(self.call(self.a, 'show', task)['can_cancel'])
-        self.assertTrue(self.call(self.b, 'list', {'before': 0})['items'][0]['can_cancel'])
+        self.assertTrue(self.call(self.b, 'postings', {'before': 0})['items'][0]['can_cancel'])
         self.reject('forbidden', self.a, 'cancel', request)  # Neither founder nor target may intervene.
         self.reject('invalid_key', self.b, 'cancel', request, '')
         self.reject('invalid_fields', self.b, 'cancel', request | {'publisher_refund_g': 1})
@@ -64,7 +64,7 @@ class Cancellation(ContractCase):
         request = {'task_id': post['task_id'], 'version': 1}
         cancel, take = self.race((self.a, 'cancel', request), (self.b, 'take', request))
         self.assertEqual([cancel, take].count('state_changed'), 1)
-        state = self.call(self.a, 'list', {'before': 0})['items'][0]['state']
+        state = self.call(self.a, 'show', {'task_id': post['task_id']})['state']
         if cancel == 'state_changed':
             self.assertEqual(state, 'working')
             expected = (500, 100)

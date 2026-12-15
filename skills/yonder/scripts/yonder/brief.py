@@ -128,7 +128,7 @@ def page(result, limit, action):
         del items[limit:]
     for item in items:
         item.pop('seq', None)
-        if action == 'list':
+        if action in ('list', 'archive', 'court'):
             for key in ('eligible', 'template', 'priority_declined_at'):
                 item.pop(key, None)
             for key in ('can_cancel', 'can_decline_priority'):

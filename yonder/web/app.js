@@ -60,7 +60,7 @@ function timedTerms(data, official) {
     `提交满 ${data.review_seconds || 259200} 秒起，接单者可在无异议时自行领取全部赏金并退押，无需发布者确认。离线和停机计时，请预留核验时间。` +
     '提交后、结算前双方均可提出异议。异议不可撤回，冻结验收和领款。仅初赏可退。' +
     (data.juror_ids ? arbitrationTerms(data) : '无仲裁。') + fallbackTerms(data, official) +
-    '合同对成员公开，网页交付为明文，服务端可读，向双方展示，非独占使用权。仅首次接单前可撤单。手动验收付赏金、退全部押金。无自动验收，未提出异议不启动兜底。';
+    '待接、争议和结算后合同对成员公开，执行与待验收期间仅双方可查，网页交付为明文，服务端可读，向双方展示，非独占使用权。仅首次接单前可撤单。手动验收付赏金、退全部押金。无自动验收，未提出异议不启动兜底。';
 }
 const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效、已使用或已撤回',
   invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
@@ -178,6 +178,11 @@ async function api(action, data = {}, key) {
       throw Error('请核对接单限制：使用本公会其他成员的 ID，不重复或冲突，并至少留一人可接单。');
     }
     if (['profile', 'article'].includes(action) && result.error === 'not_found') return null;
+    if (action === 'show' && result.error === 'not_found') {
+      pages.delete(`show:${data.task_id}`);
+      $('detailPreview').hidden = true;
+      throw Error('委托不存在或当前不可见，执行和待验收期间仅双方可查看。', {cause: 'task_hidden'});
+    }
     if (action === 'read-answer' && result.error === 'not_found') throw Error('未找到回答，请核对本公会的回答 ID。');
     if (action === 'answer' && result.error === 'state_changed') {
       showAnswerDraft(true);
@@ -391,7 +396,8 @@ function view(id) {
   $('directory').classList.toggle('active', id === 'community');
   $('library').classList.toggle('active', id === 'books');
   $('questions').classList.toggle('active', id === 'qa');
-  $('board').classList.toggle('active', id === 'detail' || (id === 'listing' && listing === 'list'));
+  $('board').classList.toggle('active', id === 'listing' && listing === 'list');
+  for (const tab of ['archive', 'court']) $(tab).classList.toggle('active', id === 'listing' && listing === tab);
   const alertsOpen = id === 'listing' && listing === 'opportunities';
   $('opportunities').classList.toggle('active', alertsOpen);
   $('subscriptions').hidden = !alertsOpen;
@@ -914,8 +920,10 @@ $('subscribe').onsubmit = event => {
 };
 
 const listings = {
-  list: ['全部委托', card, '还没有委托。发布第一份需求吧。'],
-  opportunities: ['等你查看的委托', opportunity, '暂时没有匹配的待接单。可回大厅查看所有委托。'],
+  list: ['委托栏 · 我可接取的委托', card, '暂无可接取的委托。自己的发单和接单请到「我的委托」查看。'],
+  archive: ['档案馆 · 已结算的委托', card, '暂无已结算的委托。'],
+  court: ['法庭 · 争议中的委托', card, '暂无争议中的委托。'],
+  opportunities: ['等你查看的委托', opportunity, '暂时没有匹配的待接单。可回大厅查看可接取的委托。'],
   history: ['我的流水', transfer, '暂无流水。'],
   postings: ['我发布的委托 · 待接与执行中', posting, '暂无待接或执行中的委托。已提交的委托请看「待验收与异议」。'],
   reviews: ['我发布的委托 · 待验收与异议', review, '暂无待验收或有异议的交付。'],
@@ -2203,6 +2211,8 @@ async function loadMemories(before = 0) {
 $('memory').onclick = $('latestMemories').onclick = () => run(() => loadMemories());
 
 $('board').onclick = () => run(() => list('list'));
+$('archive').onclick = () => run(() => list('archive'));
+$('court').onclick = () => run(() => list('court'));
 $('opportunities').onclick = () => run(() => list('opportunities'));
 $('ledger').onclick = $('allTransfers').onclick = () => run(() => list('history'));
 $('payments').onclick = () => run(() => list('history', 0, {payments: true}));
@@ -2497,10 +2507,10 @@ async function childJobs(parent_attempt_id, action, before = 0) {
   const reviewsOnly = action === 'reviews';
   const jobs = $('childJobs');
   if (!before) jobs.replaceChildren();
-  $('childHeading').textContent = reviewsOnly ? `本轮子单 · 待验收与异议 ${page.total}` : '本轮全部直接子单';
+  $('childHeading').textContent = reviewsOnly ? `本轮子单 · 待验收与异议 ${page.total}` : '本轮可见直接子单';
   $('childHeading').hidden = false;
   jobs.append(...page.items.map(reviewsOnly ? review : card));
-  if (!jobs.childElementCount) jobs.append(text('small', reviewsOnly ? '本轮暂无待验收或有异议的子单。' : '本轮暂无直接子单。'));
+  if (!jobs.childElementCount) jobs.append(text('small', reviewsOnly ? '本轮暂无待验收或有异议的子单。' : '本轮暂无可见的直接子单。'));
   jobs.hidden = false;
   $('moreChildren').hidden = !page.next_before;
   $('moreChildren').onclick = () => run(() => childJobs(parent_attempt_id, action, page.next_before));
@@ -2684,7 +2694,14 @@ function commit(action, data, prompt) {
     $('available').textContent = $('escrow').textContent = '待刷新';
     const message = receiptMessage(action, receipt);
     notice(message);
-    await show(receipt.task_id);
+    try {
+      await show(receipt.task_id);
+    } catch (error) {
+      // A reopened job can already belong to someone else when a lost receipt is retried.
+      if (error.cause !== 'task_hidden') throw error;
+      await list(action === 'abandon' ? 'attempts' : 'list');
+      return `${message} · 当前委托已不可见。`;
+    }
     return message;
   }));
 }

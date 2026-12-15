@@ -52,16 +52,15 @@ def measure_wallet(db, member, available, escrow):
             'wallet_ms': measure(wallet, db, member, check=lambda r: r == expected)}
 
 
-def measure_lobby(directory, db, handle, member, pending, latest, total):
+def measure_lobby(directory, db, handle, member, pending):
     counts = {'submitted': pending, 'disputed': 0}
 
     def identity_ok(result):
         return result['name'] == member and result['unread_name_notices'] == 0
 
     def first_page(result):
-        cursor = total - PAGE_SIZE + 1 if total > PAGE_SIZE else None
-        return (result['next_before'] == cursor and
-                [(row['task_id'], row['state']) for row in result['items']] == list(reversed(latest)))
+        # All seeded commissions have already been taken.
+        return result['next_before'] is None and not result['items']
 
     # Time the two components in isolation, then full service calls with fresh connections.
     return {'reviews_ms': measure(attempts.review_counts, db, member, check=lambda r: r == counts),
@@ -211,7 +210,6 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
     taker = join(directory, publisher, worker, 'worker')
     observer = Participant()
     viewer = join(directory, publisher, observer, 'observer')
-    latest = deque(maxlen=PAGE_SIZE)
     submitted, closed = [], {}
     total = history + pending + active
     # Keep the WAL open during setup, but use real service transactions and receipts.
@@ -229,7 +227,6 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
                     record = ('submitted', 1, 2, 1, 0, 0, 0)
                 records[task, taken['attempt_id']] = record
             if i >= history + pending:
-                latest.append((task, 'working'))
                 continue
             ref = {'attempt_id': taken['attempt_id']}
             execute(directory, worker, 'submit', ref | {'body': 'done'}, key)
@@ -237,20 +234,17 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
                 receipt = execute(directory, publisher, 'accept', ref, key)
                 if reconcile_orders or records is not None:
                     closed[task, taken['attempt_id']] = receipt['event_id']
-                latest.append((task, 'completed'))
-            else:
-                latest.append((task, 'submitted'))
-                if reconcile_orders:
-                    submitted.append((task, taken['attempt_id']))
+            elif reconcile_orders:
+                submitted.append((task, taken['attempt_id']))
     # Compare escrows before seeding the short-deadline load.
     paid, funded, locked = expected_funds(history, active, pending)
     with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
         wallets = {'publisher': measure_wallet(db, member, GRANT - paid - funded, funded),
                    'worker': measure_wallet(db, taker, GRANT + paid - locked, locked)}
-        lobby = {'publisher': measure_lobby(directory, db, publisher, member, pending, latest, total),
-                 'worker': measure_lobby(directory, db, worker, taker, 0, latest, total),
-                 'observer': measure_lobby(directory, db, observer, viewer, 0, latest, total)}
+        lobby = {'publisher': measure_lobby(directory, db, publisher, member, pending),
+                 'worker': measure_lobby(directory, db, worker, taker, 0),
+                 'observer': measure_lobby(directory, db, observer, viewer, 0)}
     metrics = {'wallets': wallets, 'lobby': lobby}
     if reconcile_orders:
         with connect(directory):  # keep the WAL open across individual accept transactions
@@ -700,18 +694,21 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
             me, page, wallet, first, elapsed = await visit_lobby(read, handle, lobby_load)
             samples['first_page_ms'].append(first)
             samples['entrance_ms'].append(elapsed)
-            # Only new posts advance the head. A writer visiting the lobby uses one snapshot.
+            # The writer never sees its own new posts on the board.
             items = page['items']
-            head = items[0]['seq']
             own_posts = handle == writer_handle
-            funded = (head - initial_head) * POST['reward_g'] if own_posts else 0
+            funded = visitor.available - wallet['available_g'] if own_posts else 0
+            if funded < 0 or funded % POST['reward_g']:
+                raise RuntimeError('unexpected lobby funding')
             if (me['name'] != me['member_id'] or me['unread_name_notices'] or me['review_counts'] != counts or
                     (wallet['available_g'], wallet['escrow_g']) != (visitor.available - funded, visitor.escrow + funded)):
                 raise RuntimeError('unexpected lobby identity or funds')
-            if (head < initial_head or [r['seq'] for r in items] != list(range(head, head - PAGE_SIZE, -1)) or
-                    page['next_before'] != items[-1]['seq'] or len({r['task_id'] for r in items}) != PAGE_SIZE or
-                    any(r['can_cancel'] != (own_posts and r['seq'] > initial_head) or
-                        r['state'] not in ('working', 'open') for r in items)):
+            seqs = [r['seq'] for r in items]
+            if (len(items) > PAGE_SIZE or seqs != sorted(set(seqs), reverse=True) or
+                    (page['next_before'] is not None and
+                     (len(items) != PAGE_SIZE or page['next_before'] != seqs[-1])) or
+                    any(r['state'] != 'open' or not r['eligible_to_take'] or r['can_cancel'] or
+                        r['publisher'] == me['member_id'] or (own_posts and r['seq'] > initial_head) for r in items)):
                 raise RuntimeError('unexpected lobby first page')
 
     async def pager(handle, action, records, samples):

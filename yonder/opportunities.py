@@ -3,7 +3,8 @@
 import json
 
 from .arbitration import roster
-from .store import Problem
+from .moderation import restricted
+from .store import Problem, balance
 
 MAX_SUBSCRIPTIONS = 16
 FIELDS = {
@@ -16,6 +17,12 @@ FIELDS = {
 def priority_active(terms, now):
     return (terms['eligible'] == 'priority_then_open' and 'priority_declined_at' not in terms
             and now < terms['priority_until'])
+
+
+def deposit_limit(db, actor, now, funds=None):
+    if restricted(db, actor, 'take', now):
+        return 0
+    return funds['available_g'] if funds is not None else balance(db, 'wallet:' + actor)
 
 
 def eligible(actor, row, terms, now):
@@ -37,7 +44,7 @@ def subscriptions(db, actor):
                                                WHERE member_id=? ORDER BY rowid''', (actor,))]
 
 
-def matches(db, actor, now, rules, task_id=None):
+def matches(db, actor, now, rules, task_id=None, funds=None):
     # Resolve eligibility at read time: a priority window can end without a write.
     keywords = [rule['keyword'].casefold() for rule in rules]
     sql = '''SELECT t.seq,t.id task_id,t.version,t.publisher,c.title,c.criteria,c.terms,c.reward_g,c.deposit_g
@@ -48,6 +55,8 @@ def matches(db, actor, now, rules, task_id=None):
     if task_id is not None:
         sql += ' AND t.id=?'
         params += (task_id,)
+    sql += ' AND c.deposit_g<=?'
+    params += (deposit_limit(db, actor, now, funds),)
     for row in db.execute(sql + ' ORDER BY t.seq DESC', params):
         terms = json.loads(row['terms'])
         if not eligible(actor, row, terms, now):
@@ -66,12 +75,12 @@ def matches(db, actor, now, rules, task_id=None):
         yield row, terms, reason
 
 
-def alerts(db, actor, now, before, limit):
+def alerts(db, actor, now, before, limit, funds=None):
     rules = subscriptions(db, actor)
     items = []
     total = 0
     more = None
-    for row, terms, reason in matches(db, actor, now, rules):
+    for row, terms, reason in matches(db, actor, now, rules, funds=funds):
         total += 1
         if not limit or (before and row['seq'] >= before):
             continue

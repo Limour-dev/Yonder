@@ -226,7 +226,10 @@ class PriorityRecovery(BackupWindow):
                     priority_declined_at=None if path == before else at(10))})
                 for private in (target, excluded, 'member_filter', POST['title'], POST['criteria']):
                     self.assertNotIn(private, str(report))
-                self.assertFalse(self.read(self.c, 'show', task_id=task)['eligible_to_take'])
+                if locked:
+                    self.reject('not_found', self.c, 'show', {'task_id': task})
+                else:
+                    self.assertFalse(self.read(self.c, 'show', task_id=task)['eligible_to_take'])
                 self.assertEqual(self.read(d, 'show', task_id=task)['eligible_to_take'], not done)
                 self.assertEqual(self.items(self.b, 'attempts'), [])
                 self.assertEqual([r['attempt_id'] for r in self.items(d, 'attempts')], [attempt] if locked else [])

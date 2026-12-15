@@ -63,12 +63,18 @@ class Dispute(ContractCase):
         self.assertNotIn('dispute', public)
         self.assertNotIn('offer', public)
         self.assertNotIn('private', str(public))
-        listing = self.call(self.c, 'list', {'before': 0})['items'][0]
+        self.assertFalse(self.call(self.c, 'list', {'before': 0})['items'])
+        self.assertFalse(self.call(self.c, 'archive', {'before': 0})['items'])
+        listing, = self.call(self.c, 'court', {'before': 0})['items']
         self.assertEqual(listing['state'], 'disputed')
         self.assertNotIn('private', str(listing))
         self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
         self.call(self.a, 'settle', confirm)
+        self.assertFalse(self.call(self.c, 'court', {'before': 0})['items'])
+        archived, = self.call(self.c, 'archive', {'before': 0})['items']
+        self.assertEqual((archived['state'], archived['task_id']), ('completed', listing['task_id']))
+        self.assertNotIn('private', str(archived))
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
         self.assert_ledger(3000)
 
@@ -284,7 +290,7 @@ class ReviewWindow(ContractCase):
         self.reject('expired', self.b, 'claim-payment', self.ref)
         for actor in (self.a, self.b):
             self.reject('forbidden', actor, 'claim-payment', ref)
-        self.assertNotIn('claimable_at', self.call(self.b, 'show', self.task))
+        self.reject('not_found', self.b, 'show', self.task)
         self.assertTrue(self.show()['claim_ready'])
         self.assertFalse(self.show()['can_claim_payment'])
         self.assertEqual(self.call(self.b, 'lobby')['claim_windows'], {'publisher': {}, 'worker': {}})

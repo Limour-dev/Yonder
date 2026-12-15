@@ -44,6 +44,20 @@ class Fund(GuildTest):
         self.assertEqual(len(self.call(self.b, 'fund', dict(before=0))['items']), 1)
         self.check_fund(200, 700, 0, 0)
 
+    def test_active_budget_task_hidden_from_unrelated_member(self):
+        self.allocate()
+        stranger = key_hash()
+        self.call(stranger, 'join', self.invitation())
+        query = self.project | dict(before=0)
+        task = dict(task_id=self.call(self.b, 'post', self.post)['task_id'])
+        taken = self.call(self.c, 'take', task | DURATION | dict(version=1))
+        self.assertFalse(self.call(stranger, 'budget', query)['items'])
+        self.call(self.c, 'submit', dict(attempt_id=taken['attempt_id'], body='private'))
+        self.assertFalse(self.call(stranger, 'budget', query)['items'])
+        for member in (self.a, self.b, self.c):
+            item, = self.call(member, 'budget', query)['items']
+            self.assertEqual(item['state'], 'submitted')
+
     def test_delegated_review_accept_and_replay_after_restore(self):
         self.allocate()
         self.reject('forbidden', self.a, 'post', self.post)
@@ -60,7 +74,7 @@ class Fund(GuildTest):
         ref = dict(attempt_id=self.call(self.c, 'take', take)['attempt_id'])
         self.call(self.c, 'submit', ref | dict(body='private'))
         self.reject('forbidden', self.a, 'accept', ref)
-        self.assertNotIn('submission', self.call(self.a, 'show', task))
+        self.reject('not_found', self.a, 'show', task)
         self.assertNotIn('private', str(self.report()))
         closed = self.call(self.b, 'accept', ref)
         snapshot = self.path.parent / 'copy'
