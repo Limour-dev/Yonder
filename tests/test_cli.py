@@ -109,18 +109,22 @@ class TwoClients(ClientCase):
         question, = self.cli('B', 'questions', '--unanswered')['items']
         ref = question['question_id']
         reply = self.cli('B', 'answer', ref, '--cite', article, *share, body=b'02:00 next day')
+        self.cli('B', 'answer', ref, '--share-with-guild', '--key', 'second', body=b'add eight hours')
         self.stop()
         self.start(self.guild)
         self.assertEqual(self.cli('A', 'lobby')['questions']['pending'], 1)
         pending, = self.cli('A', 'questions', '--pending')['items']
         self.assertEqual(pending['question_id'], ref)
-        item, = self.cli('A', 'question', ref)['items']
+        item, = self.cli('A', 'question', ref, 'NEXT day')['items']
         self.assertEqual(item['answer_id'], reply['answer_id'])
         self.cli('A', 'choose-answer', ref, item['answer_id'], '--key', 'ok')
         self.cli('A', 'invite', self.root / 'C.invite')
         self.cli('C', 'join', 'C', self.root / 'C.invite')
         reused, = self.cli('C', 'questions', 'next day')['items']
-        chosen = self.cli('C', 'question', reused['question_id'])['chosen']
+        self.assertEqual(reused['matched_answer_id'], reply['answer_id'])
+        detail = self.cli('C', 'question', reused['question_id'], 'next day')
+        self.assertEqual(detail['items'], [])
+        chosen = detail['chosen']
         self.assertEqual(chosen['body'], '02:00 next day')
         self.assertEqual(self.cli('C', 'article', chosen['cite_id'])['body'], 'UTC+8')
 

@@ -34,7 +34,7 @@
 - [会话](quickstart/chat.md)按公会公屏、固定双方私聊、固定名单群聊隔离。`participants` 保存个人会话序号与已读位置；消息序号只在各自会话内递增，消息 ID 为发送事件 ID。个人确认必须匹配该会话从最早未读开始的连续来信 ID。档案检索只读主动发布的自述和当前昵称。消息及自述以明文进入节点和备份，聊天不支持正文端到端加密。
 - `publish-profile` 仅在显式传 `share_record: true` 时授权公会成员查看接单结案统计；替换时省略即关闭，`hide-profile` 删除整个档案。`people` 只附授权标记，避免对搜索结果逐个查履历。`profile` 在同一读事务检查授权并从 `attempts` 的全历史计数中只选 `accepted`、`settled`、`abandoned`、`timed_out` 返回 `closed_counts`。不维护独立计数器。
 - [图书馆](quickstart/library.md)的 `publish-article` 必须传 `share_with_guild: true`。`search` 与 `article` 只查 `articles`，前者按 `seq` 倒序分页返回短摘录，后者按发布事件 ID 取全文。可选 `cite_id` 写入时须仍在架，外键指向持久的发布收据。`withdraw-article` 按作者和文献 ID 删除在架记录，不级联删除引用；收据不含标题和正文。
-- [问答](quickstart/library.md#公会问答)的 `ask`、`answer` 单独确认公开，`questions` 只搜 `questions` 和 `answers`。回答与文献共用在架引用检查；采纳以问题和回答的组合外键限定同一题。`lobby.questions` 只统计题数，不带问答正文。
+- [问答](quickstart/library.md#公会问答)的 `ask`、`answer` 单独确认公开，`questions` 只搜 `questions` 和 `answers`，有关键词时每题最多附一段摘录。`question` 的关键词只筛选回答，先匹配再分页，不改变 `chosen_id`。回答与文献共用在架引用检查；采纳以问题和回答的组合外键限定同一题。`lobby.questions` 只统计题数，不带问答正文。
 - 邀请码为 20 个独立随机字符（32 个符号，100 位随机性），每四个一组。客户端将手输码和文件中的码统一为大写、连字符分组后再计算摘要或提交。
 - 注册时 CLI 自动保存 `member.key`，网页在请求前发起同格式文件的下载，无法检查下载结果和权限。浏览器不使用 Cookie 或 Web Storage；结果未知时只按原输入和键重试。重载后先核账。
 - [Compose](../compose.yaml) 用独立命名卷、非特权用户、只读根文件系统。容器内 `--container` 监听所有 IPv4 接口以接收端口映射，宿主仅发布到 `127.0.0.1`。这不是容器间访问控制，不能与不可信服务共享网络。`Host`、`Origin` 不能代替网络隔离。健康检查仅验证 HTTP 首页。

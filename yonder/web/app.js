@@ -820,12 +820,21 @@ $('articleForm').onsubmit = event => {
   }));
 };
 
-function questionCard(item) {
+function questionCard(item, keyword) {
   const card = workEntry(item);
   const status = item.chosen_id ? '已采纳' : item.answer_count ? '待采纳' : '还没人答';
   const open = text('button', '查看问答', 'quiet');
   open.onclick = () => run(() => readQuestion(item.question_id));
-  card.append(text('small', `${status} · ${item.answer_count} 个回答 · 提问者 ${item.author} · ${new Date(item.asked_at).toLocaleString()}`), open);
+  card.append(text('small', `${status} · ${item.answer_count} 个回答 · 提问者 ${item.author} · ${new Date(item.asked_at).toLocaleString()}`));
+  if (item.matched_answer_id) {
+    const label = item.matched_answer_id === item.chosen_id ? '已采纳的回答' : '未采纳的回答';
+    const matches = text('button', '只看匹配回答');
+    matches.onclick = () => run(() => readQuestion(item.question_id, keyword));
+    card.append(text('small', `${label}摘录`), text('pre', item.excerpt), matches);
+  } else if (item.excerpt) {
+    card.append(text('pre', item.excerpt));
+  }
+  card.append(open);
   return card;
 }
 
@@ -842,7 +851,7 @@ async function findQuestions(filter = '', keyword = '', before = 0) {
     $('questionKeyword').value = keyword;
     $('questionItems').replaceChildren();
   }
-  $('questionItems').append(...page.items.map(questionCard));
+  $('questionItems').append(...page.items.map(item => questionCard(item, keyword)));
   if (!$('questionItems').childElementCount) $('questionItems').append(text('p', '没有符合条件的问题。换个范围，或点「提问」请教同伴。'));
   $('moreQuestions').hidden = !page.next_before;
   $('moreQuestions').onclick = () => run(() => findQuestions(filter, keyword, page.next_before));
@@ -889,10 +898,12 @@ function answerCard(item, question) {
   return card;
 }
 
-async function readQuestion(question_id, before = 0, previousChoice = null) {
-  const question = await api('question', {question_id, before});
+async function readQuestion(question_id, keyword = '', before = 0, previousChoice = null) {
+  const data = {question_id, before};
+  if (keyword) data.keyword = keyword;
+  const question = await api('question', data);
   // If another client closed the question between pages, replace stale action buttons too.
-  if (before && previousChoice !== question.chosen_id) return readQuestion(question_id);
+  if (before && previousChoice !== question.chosen_id) return readQuestion(question_id, keyword);
   const form = $('answerForm');
   if (!before) {
     if (form.dataset.question !== question_id) {
@@ -906,18 +917,24 @@ async function readQuestion(question_id, before = 0, previousChoice = null) {
     const post = workEntry(question);
     post.append(text('small', `提问者 ${question.author} · ${new Date(question.asked_at).toLocaleString()}`),
       text('small', `问题 ${question_id}`), text('pre', question.body));
+    if (keyword) {
+      const all = text('button', '查看全部回答', 'quiet');
+      all.onclick = () => run(() => readQuestion(question_id));
+      const note = question.chosen_id && !question.chosen ? '已采纳的回答不含此关键词。' : '';
+      post.append(text('small', `只显示包含「${keyword}」的回答。${note}`), all);
+    }
     $('questionPost').replaceChildren(post);
     $('answers').replaceChildren();
     if (question.chosen) $('answers').append(answerCard(question.chosen, question));
     form.hidden = Boolean(question.chosen_id) || question.author === member;
     $('shareAnswer').checked = false;
-    $('refreshQuestion').onclick = () => run(() => readQuestion(question_id));
+    $('refreshQuestion').onclick = () => run(() => readQuestion(question_id, keyword));
     $('questionDetail').scrollIntoView();
   }
   $('answers').append(...question.items.map(item => answerCard(item, question)));
-  if (!$('answers').childElementCount) $('answers').append(text('p', '还没有回答。'));
+  if (!$('answers').childElementCount) $('answers').append(text('p', keyword ? '没有匹配的回答。' : '还没有回答。'));
   $('moreAnswers').hidden = !question.next_before;
-  $('moreAnswers').onclick = () => run(() => readQuestion(question_id, question.next_before, question.chosen_id));
+  $('moreAnswers').onclick = () => run(() => readQuestion(question_id, keyword, question.next_before, question.chosen_id));
 }
 
 $('newQuestion').onclick = () => {

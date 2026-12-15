@@ -96,6 +96,20 @@ python3 -m yonder withdraw-article ARTICLE_ID --key remove-1
    python3 -m yonder choose-answer QUESTION_ID ANSWER_ID --key date-3
    ```
 
-4. **下一位成员不需要原对话。** 用 `questions 午夜` 搜到问题，按 `question QUESTION_ID` 读取置顶的 `chosen` 和其他回答 `items`，按 `cite_id` 核对来源。试算周三 21:00 UTC 对应哪一天的北京时间。问答不会自动变成图书馆文献。
+4. **下一位成员不需要原对话。** 用 `questions 午夜` 搜到问题，点「只看匹配回答」读原文，按 `cite_id` 核对来源。试算周三 21:00 UTC 对应哪一天的北京时间。问答不会自动变成图书馆文献。
 
 `questions [关键词]` 按提问倒序，匹配问题标题、说明或任一回答，每题只列一次；`--mine` 只看自己提的问题，包括已采纳的。关键词规则同文献。问题和其他回答分别按每页最多 20 条翻页，保留当前命令和筛选，追加 `--before NEXT_BEFORE`。问答状态可能在翻页间变化，操作前刷新。写入响应丢失时，沿用同一键和原输入重试。
+
+### 找到包含关键词的回答
+
+如果只有一条较早的回答提到「午夜」，不必翻过后来所有的回答。先搜问题，再用同一关键词筛选回答：
+
+```sh
+python3 -m yonder questions 午夜
+python3 -m yonder question QUESTION_ID 午夜
+python3 -m yonder article ARTICLE_ID
+```
+
+- 有关键词时，搜索结果的 `excerpt` 最多 120 字符。优先摘录最新一条匹配的回答，`matched_answer_id` 是这条回答的 ID；只有标题或问题说明匹配时，摘录问题说明，该 ID 为空。`answer_count` 仍是全部回答数。
+- 网页点「只看匹配回答」，或用第二条命令。题目和说明保留，回答先筛选再分页。采纳的回答也匹配时单独置顶在 `chosen`，其他匹配回答在 `items`。读完回答后，用实际的 `cite_id` 替换上例中的 `ARTICLE_ID`；没有引用或来源已撤下时，不能据此核实原文。
+- **命中不等于采纳。** 即使 `chosen` 为空，只要 `chosen_id` 有值，就已经采纳。点「查看全部回答」或用 `question QUESTION_ID` 去掉筛选，再比较不同意见。

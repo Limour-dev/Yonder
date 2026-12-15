@@ -135,6 +135,8 @@ def arguments():
                                 help='my existing DM with this member ID; does not mark read')
         if action == 'question':
             page.add_argument('question_id')
+            page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS,
+                              help='only matching answers, including the chosen one if it matches')
         if action == 'questions':
             status = page.add_mutually_exclusive_group()
             status.add_argument('--pending', action='store_true', default=argparse.SUPPRESS,

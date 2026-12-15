@@ -94,7 +94,7 @@ def validate(action, data, key):
         fields['member_id'] = 32
     if action == 'publish-profile' and 'share_record' in data:
         fields['share_record'] = bool
-    if action in ('people', 'search', 'questions') and 'keyword' in data:
+    if action in ('people', 'search', 'questions', 'question') and 'keyword' in data:
         fields['keyword'] = 64
     if action in ('search', 'questions') and 'mine' in data:
         fields['mine'] = bool

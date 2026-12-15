@@ -28,16 +28,22 @@ def questions(db, actor, data, page):
     pending = data.get('pending', False)
     author = actor if pending or data.get('mine') else None
     before = data['before']
+    # One preview per question. Prefer the latest matching answer, not necessarily the chosen one.
     return page(db, '''SELECT q.seq,q.question_id,q.title,q.author,q.asked_at,q.chosen_id,
-                          (SELECT count(*) FROM answers a WHERE a.question_id=q.question_id) answer_count
-                       FROM questions q WHERE (?=0 OR q.seq<?) AND (? IS NULL OR q.author=?)
-                         AND (NOT ? OR (q.chosen_id IS NULL AND answer_count>0))
-                         AND (NOT ? OR answer_count=0)
-                         AND (instr(lower(q.title),lower(?)) OR instr(lower(q.body),lower(?)) OR EXISTS
-                              (SELECT 1 FROM answers a WHERE a.question_id=q.question_id
-                                 AND instr(lower(a.body),lower(?))))
+                          (SELECT count(*) FROM answers a WHERE a.question_id=q.question_id) answer_count,
+                          hit.answer_id matched_answer_id,
+                          CASE WHEN ?1<>'' THEN substr(coalesce(hit.body,q.body),
+                            max(1,instr(lower(coalesce(hit.body,q.body)),lower(?1))-32),120) END excerpt
+                       FROM questions q LEFT JOIN answers hit ON hit.seq=(
+                         SELECT max(a.seq) FROM answers a WHERE ?1<>'' AND a.question_id=q.question_id
+                           AND instr(lower(a.body),lower(?1)))
+                       WHERE (?2=0 OR q.seq<?2) AND (?3 IS NULL OR q.author=?3)
+                         AND (NOT ?4 OR (q.chosen_id IS NULL AND answer_count>0))
+                         AND (NOT ?5 OR answer_count=0)
+                         AND (?1='' OR instr(lower(q.title),lower(?1)) OR instr(lower(q.body),lower(?1))
+                              OR hit.seq IS NOT NULL)
                        ORDER BY q.seq DESC LIMIT ?''',
-                (before, before, author, author, pending, data.get('unanswered', False), keyword, keyword, keyword))
+                (keyword, before, author, pending, data.get('unanswered', False)))
 
 
 def question(db, data, page):
@@ -46,12 +52,16 @@ def question(db, data, page):
                      (ref,)).fetchone()
     if not row:
         raise Problem(*MISSING_QUESTION)
-    # Pin the chosen answer even when older than the first page. Never copy its source text.
+    # Filter before paging. The choice still closes the question even if it doesn't match.
     sql = 'SELECT seq,answer_id,author,answered_at,body,cite_id FROM answers WHERE question_id=?'
+    params = (ref,)
+    if 'keyword' in data:
+        sql += ' AND instr(lower(body),lower(?))'
+        params += (data['keyword'],)
     chosen = row['chosen_id']
-    pinned = db.execute(sql + ' AND answer_id=?', (ref, chosen)).fetchone() if chosen else None
+    pinned = db.execute(sql + ' AND answer_id=?', (*params, chosen)).fetchone() if chosen else None
     others = page(db, sql + ' AND answer_id IS NOT ? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?',
-                  (ref, chosen, before, before))
+                  (*params, chosen, before, before))
     return dict(row) | {'chosen': dict(pinned) if pinned else None} | others
 
 

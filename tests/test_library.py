@@ -160,10 +160,47 @@ class Library(GuildTest):
         hit, = self.call(self.a, 'questions', {'before': 0, 'keyword': '%_MATCH', 'pending': True})['items']
         self.assertEqual(hit['answer_count'], 22)
         self.assertFalse(self.call(self.b, 'questions', {'before': 0, 'keyword': 'test_match'})['items'])
+        self.assertEqual(hit['matched_answer_id'], answers[-1])
+        self.call(self.b, 'answer', ref | {'body': 'not a match', 'share_with_guild': True}, 'extra')
         self.call(self.a, 'choose-answer', ref | {'answer_id': answers[0]})
+        ref['keyword'] = '%_MATCH'
         page = self.call(self.b, 'question', ref | {'before': 0})
         self.assertEqual(page['chosen']['answer_id'], answers[0])
         self.assertEqual([a['answer_id'] for a in page['items']], answers[:1:-1])
         more = self.call(self.b, 'question', ref | {'before': page['next_before']})
         self.assertEqual([a['answer_id'] for a in more['items']], [answers[1]])
         self.assertIsNone(more['next_before'])
+
+    def test_older_answer_found_without_unrelated_pages_or_source_text(self):
+        source = self.call(self.b, 'publish-article', ARTICLE)['article_id']
+        question = self.call(self.a, 'ask', ARTICLE | {'title': '分班', 'body': '前' * 150 + '哪天？'})
+        ref = {'question_id': question['question_id']}
+        data = ref | {'share_with_guild': True}
+        body = '前' * 200 + '蓝钟100%_UTC' + '后' * 200
+        old = self.call(self.b, 'answer', data | {'body': body, 'cite_id': source})
+        for i in range(21):
+            newest = self.call(self.b, 'answer', data | {'body': '另一解'}, str(i))
+        self.call(self.a, 'choose-answer', ref | {'answer_id': newest['answer_id']})
+        self.call(self.b, 'withdraw-article', {'article_id': source})
+        query = {'before': 0, 'keyword': '蓝钟100%_utc'}
+        self.reject('unauthorized', self.c, 'question', ref | query)
+        self.call(self.c, 'join', self.invitation())
+        hit, = self.call(self.c, 'questions', query)['items']
+        self.assertEqual(hit['matched_answer_id'], old['answer_id'])
+        self.assertEqual(hit['answer_count'], 22)
+        self.assertIn('蓝钟100%_UTC', hit['excerpt'])
+        self.assertLessEqual(len(hit['excerpt']), 120)
+        detail = self.call(self.c, 'question', ref | query)
+        self.assertIsNone(detail['chosen'])
+        self.assertEqual(detail['chosen_id'], newest['answer_id'])
+        self.assertIsNone(detail['next_before'])
+        item, = detail['items']
+        self.assertEqual((item['answer_id'], item['body'], item['cite_id']), (hit['matched_answer_id'], body, source))
+        self.assertNotIn(ARTICLE['body'], str(detail))
+        self.reject('not_found', self.c, 'article', {'article_id': source})
+        text_hit, = self.call(self.c, 'questions', {'before': 0, 'keyword': '哪天'})['items']
+        self.assertIsNone(text_hit['matched_answer_id'])
+        self.assertIn('哪天', text_hit['excerpt'])
+        for bad in (' ', 'a' * 65):
+            self.reject('invalid_text', self.c, 'question', ref | {'before': 0, 'keyword': bad})
+        self.assertFalse(self.call(self.c, 'question', ref | {'before': 0, 'keyword': '100_utc'})['items'])

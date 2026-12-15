@@ -810,6 +810,25 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await evaluate(`q('questionFilter').value = ''; q('questionKeyword').value = '周二'`);
   await click('#findQuestions button');
   await check(`q('questionItems').textContent.includes('已采纳') && !q('questionItems').textContent.includes('反向换算')`);
+  await check(`q('questionItems').textContent.includes('周二 04:00') && !q('questionItems').querySelector('img')`);
+  await click('#questionItems button');
+  await check(`q('answers').querySelector('.chosen') && q('questionPost').textContent.includes('周二')`);
+  await click('#backQuestions');
+  // The chosen answer is not the one matching the keyword. Don't confuse the two.
+  const alternate = cli(['answer', asked.question_id, '--share-with-guild', '--key', 'alternate'], '减八小时', 'D');
+  cli(['choose-answer', asked.question_id, alternate.answer_id, '--key', 'choose']);
+  await evaluate(`q('questionKeyword').value = '02:00 utc'`);
+  await click('#findQuestions button');
+  await check(`q('questionItems').textContent.includes('未采纳的回答')`);
+  await evaluate(`q('questionKeyword').value = 'not submitted'`);
+  await click('#questionItems button');
+  await click('#refreshQuestion');
+  await check(`q('questionPost').textContent.includes('已采纳的回答不含此关键词') && q('answerForm').hidden`);
+  await check(`!q('answers').querySelector('.chosen') && q('answers').textContent.includes('${webAnswer.answer_id}')`);
+  await click('#answers button.quiet');
+  await check(`q('answers').textContent.includes('10:00')`);
+  await click('#questionPost button');
+  await check(`q('answers').querySelector('.chosen').textContent.includes('减八小时') && q('answers').children.length === 2`);
 
   // Web worker submits; a CLI objection beats the publisher's stale acceptance page.
   const caseJob = cli(['post', '补充来源', '--reward', '10', '--deposit', '5', '--criteria', '出处',
