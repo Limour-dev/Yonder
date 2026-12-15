@@ -6,6 +6,7 @@
 
 - [085 · 离线后从大厅核对无异议领款起点](085-claim-reminders.md)
 - [084 · 入会前核对凭证，约定交付后无异议领款](084-review-window.md)
+- [083 · 回到创世内测：本地回归与独立成员验收](083-genesis-acceptance.md)
 - [082 · 从回答草稿查找文献，核对原文再引用](082-find-citation.md)
 - [081 · 发布回答或文献前，在草稿中核对引用](081-preview-citation.md)
 - [080 · 网页按文献 ID 查原文，两名新成员交换依据](080-read-article.md)
