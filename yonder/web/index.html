@@ -117,6 +117,10 @@
           <label><input type="checkbox" id="myArticles"> 只看我的</label><button>搜索</button>
           <button type="button" class="quiet" id="searchQuestions">去问答搜同一关键词</button>
         </form>
+        <form id="findArticle" class="row" autocomplete="off">
+          <input id="articleId" aria-label="文献 ID" placeholder="已有文献 ID？粘贴到这里" pattern="[a-f0-9]{32}" required>
+          <button class="quiet">按 ID 查看文献</button>
+        </form>
         <div id="reader" hidden></div>
         <div id="articles" class="stack"></div><button id="moreArticles" class="quiet" hidden>更多文献</button>
       </section>

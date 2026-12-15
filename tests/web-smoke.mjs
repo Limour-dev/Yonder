@@ -83,7 +83,7 @@ async function browser(t, home) {
   };
 }
 
-test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and Q&A with library citations', {timeout: 60000}, async t => {
+async function trial(t) {
   const root = mkdtempSync('/tmp/yonder-test-');
   const guild = `${root}/guild`;
   execFileSync('python3', ['-m', 'yonder.server', 'init', guild, '--grant', '1000', '--rare-name', '远方']);
@@ -108,8 +108,12 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
       rmSync(root, {recursive: true, force: true, maxRetries: 3});
     });
   }
-  const {open, upload, click, check, evaluate, download} = ui;
-  await open(url);
+  return {...ui, open: () => ui.open(url), root, guild, cli, start, stop};
+}
+
+test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and Q&A with library citations', {timeout: 60000}, async t => {
+  const {open, upload, click, check, evaluate, download, root, guild, cli, start, stop} = await trial(t);
+  await open();
   const code = readFileSync(`${guild}/root.invite`, 'utf8').trim();
   await evaluate(`q('nickname').value = '测试甲'; q('code').value = 'wrong'`);
   await click('#register');
@@ -213,7 +217,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
 
   const post = ['post', 'Test', '--reward', '200', '--deposit', '50', '--criteria', 'text'];
   const other = cli([...post, '--target-member-id', task.publisher, '--key', 'post2']);
-  await open(url);
+  await open();
   await click('#join summary');
   await upload('invitation', invite);
   await until(async () => (await evaluate(`q('code').value.length === 24`)).value);
@@ -535,7 +539,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#post button');
   await check(`!q('cancel').hidden && q('terms').textContent.includes('允许接单者自筹分包')`);
   await check(`promptText.includes('异议不可撤回') && promptText.includes('允许接单者自筹分包')`);
-  await open(url);
+  await open();
   assert.equal(cli(['lobby']).opportunities.total, 1);
   const job = cli(['opportunities']).items[0];
   assert.equal(job.reason, 'keyword');
@@ -600,7 +604,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   cli(['submit', lookup.attempt_id, '--key', 'answer'], '协调世界时', 'C');
   assert.equal(cli(['show', sub.task_id]).submission.body, '协调世界时');
   // B resumes without a task ID, room ID or any prior browser state.
-  await open(url);
+  await open();
   cli(['send', request.room_id, '--key', 'note'], '已核对译名', 'C');
   await click('#returning summary');
   await upload('key', `${root}/B/member.key`);
@@ -669,7 +673,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   // Another earlier job and a name auction are still running on this test guild.
   await stop();
   await start('--resume-timers');
-  await open(url);
+  await open();
   await click('#returning summary');
   await upload('key', key);
   await click('#enter');
@@ -862,7 +866,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   // Web worker submits; a CLI objection beats the publisher's stale acceptance page.
   const caseJob = cli(['post', '补充来源', '--reward', '10', '--deposit', '5', '--criteria', '出处',
     ...disputeTerms, '--key', 'source'], '', 'A');
-  await open(url);
+  await open();
   await click('#returning summary');
   await upload('key', `${root}/D/member.key`);
   await click('#enter');
@@ -877,7 +881,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await evaluate(`q('submit').elements.body.value = '出处待核对'`);
   await click('#submit button');
   await check(`q('terms').textContent.includes('执行已停表') && !q('dispute').hidden && q('accept').hidden`);
-  await open(url);
+  await open();
   await click('#returning summary');
   await upload('key', key);
   await click('#enter');
@@ -971,7 +975,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('state').innerText === '异议中' && q('negotiation').hidden && !q('caseDetails').textContent && !q('body').textContent`);
   const third = cli(['show', privateCase.task_id], '', 'A');
   assert.ok(!third.submission && !third.dispute && !third.offer);
-  await open(url);
+  await open();
   await click('#returning summary');
   await upload('key', `${root}/C/member.key`);
   await click('#enter');
@@ -1046,7 +1050,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   const failedId = cli(['list']).items[0].task_id;
   const initialB = balance('B');
   async function latestAs(who) {
-    await open(url);
+    await open();
     await click('#returning summary');
     await upload('key', `${root}/${who}/member.key`);
     await click('#enter');
@@ -1160,7 +1164,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await evaluate(`q('submit').elements.body.value = '找到出处'`);
   await click('#submit button');
   await check(`q('withdrawal').hidden && q('terms').textContent.includes('执行已停表')`);
-  await open(url);
+  await open();
   await click('#returning summary');
   await upload('key', `${root}/C/member.key`);
   await click('#enter');
@@ -1188,4 +1192,76 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#refresh');
   await click(`[data-work="${jobToRetake.task_id}"] button`);
   await check(`q('taskId').textContent.includes('${replacement.attempt_id}') && !q('submit').hidden`);
+});
+
+test('Blue clock: two newcomers exchange article and answer IDs and recheck a withdrawn source', {timeout: 30000}, async t => {
+  const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  function join(who) {
+    const invite = `${root}/${who}.invite`;
+    cli(['invite', invite], '', 'A');
+    cli(['join', who, invite], '', who);
+  }
+  join('B');
+  const share = ['--share-with-guild', '--key'];
+  const rule = '每天 03:30 UTC 换班，此前归前一天，从换班起归当天。';
+  const source = cli(['publish-article', '蓝钟分班', ...share, 'rule'], '仅用于合成练习。'.repeat(20) + rule);
+  const guide = cli(['publish-article', '交班手册', '--cite', source.article_id, ...share, 'guide'], '按 UTC 记时。');
+  const question = cli(['ask', '归档', ...share, 'ask'], '周一凌晨怎么归档？', 'A');
+  cli(['answer', question.question_id, '--cite', guide.article_id, ...share, 'answer'], '参照蓝钟手册。');
+  join('C');
+  join('D');
+
+  // C starts with the library. Only the full article contains the boundary.
+  const [hit] = cli(['search', '蓝钟'], '', 'C').items;
+  assert.ok(!hit.excerpt.includes('换班'));
+  const article = cli(['article', hit.article_id], '', 'C');
+  assert.ok(article.body.endsWith(rule));
+
+  // D starts with Q&A, without C's ID or the publication receipts.
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/D/member.key`);
+  await click('#enter');
+  await click('#questions');
+  await evaluate(`q('questionKeyword').value = '蓝钟'`);
+  await click('#findQuestions button');
+  await click('#questionItems button.quiet');
+  const answerId = (await evaluate(`q('answers').textContent.match(/回答 ([a-f0-9]{32})/)[1]`)).value;
+  await click('#answers button.quiet');
+  await check(`q('answers').textContent.includes('按 UTC 记时') && !q('answers').textContent.includes('换班')`);
+  await click('#answers article div button.quiet');
+  await check(`q('answers').querySelectorAll('pre').length === 3 && q('answers').textContent.includes('${rule}')`);
+
+  // Compare the IDs from the two reads, then exchange them across clients.
+  await check(`q('answers').textContent.includes('文献 ${article.article_id}')`);
+  const answer = cli(['read-answer', answerId], '', 'C').answer;
+  const manual = cli(['article', answer.cite_id], '', 'C');
+  assert.equal(manual.cite_id, article.article_id);
+  await click('#library');
+  await evaluate(`q('articleKeyword').value = '手册'; q('myArticles').checked = true`);
+  await click('#findArticles button');
+  await check(`!q('articles').querySelector('article')`);
+  await evaluate(`q('articleId').value = '${article.article_id}'`);
+  await click('#findArticle button');
+  await check(`!q('reader').hidden && q('reader').querySelector('pre').textContent.endsWith('${rule}')`);
+  await check(`q('articleKeyword').value === '手册' && q('myArticles').checked && !q('articles').querySelector('article')`);
+  await evaluate(`q('articleId').value = '${article.article_id}0'; q('articleId').dispatchEvent(new Event('input'))`);
+  await check(`!q('articleId').validity.valid && q('reader').hidden`);
+  await evaluate(`q('articleId').value = '${answerId}'`);
+  await click('#findArticle button');
+  await check(`q('reader').hidden && !q('reader').textContent && q('message').textContent.includes('文献不存在')`);
+
+  // The same lookup must not serve the old body. Only the second citation broke.
+  await evaluate(`q('articleId').value = '${article.article_id}'`);
+  await click('#findArticle button');
+  await check(`q('reader').textContent.includes('${rule}')`);
+  cli(['withdraw-article', source.article_id, '--key', 'remove']);
+  await click('#findArticle button');
+  await check(`q('reader').hidden && !q('reader').textContent && q('message').textContent.includes('已撤下')`);
+  await evaluate(`q('articleId').value = '${manual.article_id}'`);
+  await click('#findArticle button');
+  await check(`q('reader').textContent.includes('来源已撤下') && q('reader').textContent.includes('${article.article_id}')`);
+  assert.equal(cli(['read-answer', answerId], '', 'C').answer.cite_status, 'published');
+  assert.equal(cli(['article', manual.article_id], '', 'C').cite_status, 'withdrawn');
 });

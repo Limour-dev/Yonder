@@ -69,10 +69,9 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 .chatGrid { display: grid; grid-template-columns: 28% minmax(0,1fr); gap: 20px; }
 #inbox { max-height: 46vh; overflow-y: auto; }
 #inbox button { text-align: left; }
-#findArticles, #reader .row { flex-wrap: wrap; }
+#books .row, #qa .row { flex-wrap: wrap; }
 #questionFilter { background: white; border: 1px solid #c7d3cf; max-width: 100%; }
-#qa .row { flex-wrap: wrap; }
-#questionKeyword { flex: 1 1 14rem; margin: 0; }
+#articleId, #answerId, #questionKeyword { flex: 1 1 14rem; margin: 0; }
 #answers .chosen { border: 2px solid var(--teal); }
 #findArticles label, #reader .row { margin: 0; }
 #articleKeyword, #findPeople input, #subscribe input { flex: 1; min-width: 0; margin: 0; }
