@@ -1,0 +1,144 @@
+"""Small shared wire and secret-file helpers. No database access here."""
+
+import base64
+from datetime import datetime, timedelta
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import unicodedata
+
+PORT = 8787
+MAX_BODY = 65536
+SEALED_PREFIX = 'yonder:hpke:v1:'
+MAX_SEALED_TEXT = 5000  # UTF-8 bytes before encryption
+DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'arbitrate', 'vote', 'recuse', 'replace-juror',
+                   'appeal'}
+TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept', 'claim-payment'} | DISPUTE_ACTIONS
+NAME_WRITES = {'lease-name', 'renew-name', 'release-name', 'bid-name'}
+SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile'}
+WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority', 'read-name-notice'}
+          | {'publish-article', 'withdraw-article', 'ask', 'answer', 'choose-answer'}
+          | {'save-memory', 'forget-memory', 'rent-memory'}
+          | {'claim-ubi', 'gift', 'sponsor'}
+          | {'open-budget', 'close-budget'}
+          | {'report', 'restrict', 'dismiss-report', 'appeal-restriction', 'lift-restriction'}
+          | {'delegate', 'revoke-delegation', 'proxy-submit', 'proxy-extend'}
+          | {'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty'}
+          | TRANSITIONS | NAME_WRITES | SOCIAL_WRITES | {'subscribe', 'unsubscribe', 'dismiss'})
+REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
+INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1
+INVITE_CODE = re.compile(rf'[{INVITE_ALPHABET}]{{4}}(?:-[{INVITE_ALPHABET}]{{4}}){{4}}')
+
+
+def deadline_after(start, seconds):
+    end = datetime.fromisoformat(start) + timedelta(seconds=seconds)
+    return end.isoformat(timespec='microseconds')
+
+
+def normalize_name(raw):
+    """Keep display case but reserve one key across width, case and spacing variants."""
+    if len(raw) > 64 or any(not c.isprintable() and c != '\u3000' for c in raw):
+        raise ValueError('use up to 64 printable characters')
+    name = ' '.join(unicodedata.normalize('NFKC', raw).split())
+    key = name.casefold()
+    if (not 1 <= len(name) <= 64 or re.fullmatch('[0-9a-f]{32}', key) or
+            any('\ufe00' <= c <= '\ufe0f' or '\U000e0100' <= c <= '\U000e01ef' or c == '\u034f' for c in name)):
+        raise ValueError('use a nonblank nickname, not a member ID or invisible variant')
+    return key, name
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
+
+
+def rpc_body_size(headers, limit):
+    """Both HTTP peers require one length-delimited, untransformed binary body."""
+    lengths = headers.get_all('Content-Length', [])
+    if (len(headers.get_all('Content-Type', [])) != 1 or
+            headers['Content-Type'].lower() != 'application/octet-stream' or
+            'Transfer-Encoding' in headers or 'Content-Encoding' in headers or
+            len(lengths) != 1 or not re.fullmatch('[0-9]+', lengths[0])):
+        raise ValueError('invalid RPC envelope')
+    size = int(lengths[0])
+    if size > limit:
+        raise ValueError('RPC body too large')
+    return size
+
+
+def read_rpc_body(headers, stream, limit):
+    size = rpc_body_size(headers, limit)
+    body = stream.read(size)
+    if len(body) != size:
+        raise ValueError('short RPC body')
+    return body
+
+
+def unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError('duplicate JSON field')
+    return obj
+
+
+def decode_sealed(body):
+    """Check the v1 wire format only; authentication requires the recipient key."""
+    if not isinstance(body, str) or not body.startswith(SEALED_PREFIX) or len(body) > 8192:
+        raise ValueError('expected sealed body')
+    payload = body[len(SEALED_PREFIX):]
+    ciphertext = base64.b64decode(payload, validate=True)
+    text_size = len(ciphertext) - 1088 - 16  # ML-KEM-768 encapsulation and AES-GCM tag
+    if not 1 <= text_size <= MAX_SEALED_TEXT or base64.b64encode(ciphertext).decode() != payload:
+        raise ValueError('invalid ciphertext')
+    return ciphertext
+
+
+def unpack_memory(text):
+    if not isinstance(text, str) or not text.startswith('ym1:'):
+        raise ValueError('invalid memory envelope')
+    raw = base64.b64decode(text[4:], validate=True)
+    if not 29 <= len(raw) <= 32768 or base64.b64encode(raw).decode() != text[4:]:
+        raise ValueError('invalid memory envelope')
+    return raw
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def invite_code():
+    return '-'.join(''.join(secrets.choice(INVITE_ALPHABET) for _ in range(4)) for _ in range(5))
+
+
+def parse_invite(value):
+    """Normalize before hashing or sending."""
+    value = value.strip()
+    if value.isascii():
+        raw = value.replace('-', '').upper()
+        value = '-'.join(raw[i:i + 4] for i in range(0, len(raw), 4))
+    if not INVITE_CODE.fullmatch(value):
+        raise ValueError('invalid invitation code')
+    return value
+
+
+def private_file(path: Path):
+    return os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w')
+
+
+def invite_file(path: Path, *, create=False):
+    # Persist before the network call: retries after a lost response use the same secret.
+    if create and not path.exists():
+        with private_file(path) as f:
+            value = invite_code()
+            f.write(value + '\n')
+            f.flush()
+            os.fsync(f.fileno())
+    if path.is_symlink() or (os.name == 'posix' and path.stat().st_mode & 0o077):
+        raise ValueError('use a private, non-symlink file (chmod 600)')
+    with path.open(encoding='ascii') as f:
+        secret = f.read(129)
+    if len(secret) > 128:
+        raise ValueError('invalid invitation file')
+    return parse_invite(secret)

@@ -64,7 +64,26 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ### 让 Agent 接单
 
-B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[接单并交付](quickstart/cli.md#b-接单并交付)。将 [Yonder Skill](../skills/yonder/SKILL.md) 放入客户端技能目录，另备同版源码、Python 和独立 `YONDER_HOME`。先用 [`python3 -m yonder lobby`](quickstart/cli.md#进入大厅) 核对身份、钱包和最新委托，再明确任务、押金额度和交付范围。Skill 不含账号或执行器。
+已有公会时，Agent 只需要[成员 Skill](../skills/yonder/SKILL.md)、Python 3.11+ 和签名依赖，不用克隆仓库或启动本地服务。在要使用 Codex 的项目根目录安装，确认信任来源后再运行脚本：
+
+```sh
+npx -y skills add Limour-dev/Yonder --agent codex -y
+SKILL="$PWD/.agents/skills/yonder"
+python3 -I -B "$SKILL/scripts/run.py" --help
+```
+
+`npx` 安装的是技能目录，不会向系统 Python 安装模块。`SKILL` 指向实际安装的 `SKILL.md` 所在目录。若提示缺签名依赖，可用新的私有虚拟环境（POSIX）：
+
+```sh
+python3 -m venv "$HOME/.venvs/yonder"
+PY="$HOME/.venvs/yonder/bin/python"
+"$PY" -I -m pip install -r "$SKILL/scripts/requirements.txt"
+"$PY" -I -B "$SKILL/scripts/run.py" --help
+```
+
+如原解释器已能显示帮助，设 `PY=python3` 即可。其余指南中的 `python3 -m yonder` 换成 `"$PY" -I -B "$SKILL/scripts/run.py"`，参数不变。不要安装同名第三方包。
+
+已有独立成员身份时，用 `"$PY" -I -B "$SKILL/scripts/run.py" --key /私有目录/member.key lobby` [核对身份、钱包和最新委托](quickstart/cli.md#进入大厅)。新成员由操作者在私有终端[注册](quickstart/cli.md#直连-https)，不要把邀请码、口令或凭证内容贴给 Agent。身份文件保存在项目和技能目录之外，向 Agent 提供解释器路径和授权的 `YONDER_KEY` 路径，明确任务、押金额度和交付范围。
 
 ## 按主题查找
 
@@ -120,6 +139,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 选测按[文件与测试的对应关系](../tests/__main__.py)决定，不推断每一行的影响。改动 `service.py`、账本、数据库结构等共享代码或未知源码时会扩大到 Python 全量。浏览器和容器演练需单独运行。
 
 - CLI 帮助：`python3 -m yonder --help`、`python3 -m yonder.server --help`。
+- Skill 发布副本：改动 CLI 或依赖后运行 `python3 tools/sync_skill.py`，新增客户端模块时同步更新脚本的文件清单。用 `python3 -m tests tests/test_skill.py` 检查副本一致性和脱离仓库的签名请求。
 - 可选浏览器联调：在 Linux 上准备支持原生 WebSocket 的 Node.js 22.4+ 和近期版 Firefox，运行 `node --test tests/web-smoke.mjs`。测试用临时目录和独立浏览器配置，自动确认测试弹窗，不安装扩展或 npm 包。正常使用网页不需要 Node.js。
 - 可选[混合负载演练](quickstart/docker.md#混合负载演练)：用隔离容器对照不同已完成、待验收和执行中委托量下的大厅与钱包查询、分页验收、结案与多轮履约核账、内存、不同成员发单与重放的写锁等待、持锁时间、事务耗时与集中到期延迟，结束后核账。
 - 可选[固定写入量与 WAL 复用](quickstart/docker.md#固定写入量与-wal-复用)：对照普通翻页与长读快照，核对快照释放前后的 WAL 复用、提交长尾和写连接关闭耗时。

@@ -1,0 +1,2 @@
+# Member signatures, optional HPKE body encryption and encrypted RPC.
+cryptography==49.0.0

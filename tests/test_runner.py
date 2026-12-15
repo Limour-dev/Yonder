@@ -14,6 +14,8 @@ class Selection(unittest.TestCase):
                          {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery',
                           'tests.test_recovery'})
         self.assertEqual(runner.affected(['yonder/web/app.js']), {'tests.test_cli.Web'})
+        for path in ('skills/yonder/SKILL.md', 'skills/yonder/scripts/run.py', 'tools/sync_skill.py'):
+            self.assertEqual(runner.affected([path]), {'tests.test_skill'})
         for source in ('yonder/identity.py', 'yonder/rpc.py', 'yonder/sealed.py', 'requirements.txt'):
             self.assertEqual(runner.affected([source]), runner.affected(['yonder/server.py']))
             self.assertIn('tests.test_identity', runner.affected([source]))
