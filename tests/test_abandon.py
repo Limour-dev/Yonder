@@ -26,13 +26,16 @@ class Abandon(ContractCase):
         note = {'attempt_id': claim['attempt_id'], 'body': NOTE}
         add = {'attempt_id': claim['attempt_id'], 'add_deposit_g': 100}
         self.reject('state_changed', self.b, 'extend', add)
+        self.assertTrue(self.call(self.b, 'show', task)['can_abandon'])
         for other in (self.a, self.c):
+            self.assertFalse(self.call(other, 'show', task)['can_abandon'])
             self.reject('forbidden', other, 'abandon', note)
         for text in ('', '  \n', 'x\x00', 'x' * 8193):
             self.reject('invalid_text', self.b, 'abandon', note | {'body': text})
         self.reject('invalid_fields', self.b, 'abandon', note | {'refund_g': 100})
         self.reject('invalid_key', self.b, 'abandon', note, '')
         self.call(self.b, 'submit', note)
+        self.assertFalse(self.call(self.b, 'show', task)['can_abandon'])
         self.reject('state_changed', self.b, 'abandon', note)
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
         self.assert_ledger(3000)
@@ -89,6 +92,7 @@ class Abandon(ContractCase):
     def test_deadline_race_only_timeout_wins(self):
         self.start()
         self.now = DUE
+        self.assertFalse(self.call(self.b, 'show', self.task)['can_abandon'])
         results = self.race((self.b, 'abandon', self.note), (None, 'scan'), (self.b, 'submit', self.note))
         self.assertEqual(results[::2], ['expired', 'expired'])
         self.assertEqual(self.notes(self.a)['items'], [])

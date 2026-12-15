@@ -374,7 +374,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   mkdirSync(`${root}/A`, {mode: 0o700});
   writeFileSync(`${root}/A/member.key`, readFileSync(key), {mode: 0o600, flag: 'wx'});
   const terms = [...disputeTerms, '--allow-subcontract'];
-  const complex = [...terms, '--allow-abandon'];
+  const complex = [...terms, '--allow-abandon', '--extension-seconds', '60'];
   const disputed = cli([...post, ...complex, '--parent-attempt-id', claim.attempt_id, '--key', 'case'], '', 'A');
   await click('#postings');
   await check(`q('items').textContent.includes('可用 CLI 撤单')`);
@@ -384,7 +384,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#postings');
   await check(`q('items').textContent.includes('执行截止 ${cli(['show', disputed.task_id]).deadline_at}')`);
   cli(['submit', work, '--key', 'case'], 'private delivery');
-  // The nested abandonment option still requires CLI acceptance, even on a subcontract template.
+  // The nested extension option still requires CLI acceptance, even on a subcontract template.
   await click('#reviews');
   await click('#items button');
   await check(`q('state').innerText === '待验收' && q('accept').hidden && !q('dispute').hidden`);
@@ -698,6 +698,9 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   const workerCase = cli([...post, ...extra, '--key', 'worker-case']);
   const attempt = cli(['take', workerCase.task_id, '--version', '1', ...extra, '--key', 'worker-case'], '', 'A').attempt_id;
   cli(['extend', attempt, '--add-deposit', '50', '--key', 'longer'], '', 'A');
+  await click('#board');
+  await click('.card');
+  await check(`q('withdrawal').hidden && q('submit').hidden && q('terms').textContent.includes('CLI')`);
   cli(['submit', attempt, '--key', 'worker-submit'], 'private delivery', 'A');
   const objection = cli(['dispute', attempt, '--key', 'worker-dispute'], 'missing sources');
   await click('#board');
@@ -745,19 +748,26 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
 
   // A late submission cannot cross into the reopened version or carry over consent.
   const short = cli(['post', '短时翻译', '--criteria', 'Hello', '--reward', '10', '--deposit', '5',
-    '--duration-seconds', '1', '--key', 'short'], '', 'D');
+    '--duration-seconds', '1', '--allow-abandon', '--key', 'short'], '', 'D');
   await click('#board');
   await click('.card');
   await click('#agreeTerms');
   await click('#take');
   await check(`!q('submit').hidden && q('taskId').textContent.includes('${short.task_id}')`);
   await evaluate(`q('submit').elements.body.value = '你好'`);
+  await check(`!q('withdrawal').hidden`);
+  await click('#withdrawal summary');
+  await evaluate(`q('abandon').elements.body.value = 'late failure'`);
   await wait(1100);
   await click('#submit button');
   await check(`q('message').textContent.includes('本轮已超时') && q('retry').hidden`);
+  await click('#abandon button');
+  await check(`q('message').textContent.includes('本轮已超时') && q('retry').hidden`);
+  assert.deepEqual(cli(['failures', short.task_id], '', 'D').items, []);
   await click('#reload');
   await check(`q('taskId').textContent.includes('v2') && q('amounts').textContent.includes('赏金 15 G')`);
   await check(`!q('claim').hidden && !q('agreeTerms').checked && q('submit').hidden && !q('submit').elements.body.value`);
+  await check(`q('withdrawal').hidden && !q('abandon').elements.body.value`);
   assert.equal(cli(['attempts'], '', 'C').items[0].forfeit_g, 5);
 
   // The same worker retakes a timed-out job. An old child draft cannot charge the new attempt.
@@ -780,4 +790,82 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.deepEqual(cli(['list', '--parent-attempt-id', again.attempt_id]).items, []);
   await click('#create');
   await check(`q('parentContext').hidden && !q('post').elements.title.value && !q('post').elements.criteria.value`);
+
+  // C opts in; B leaves a private note. D takes the reopened job before B recovers the receipt.
+  await evaluate(`const failedJob = q('post').elements;
+    failedJob.title.value = '缩写'; failedJob.criteria.value = '找出处';
+    failedJob.reward_g.value = 40; failedJob.deposit_g.value = 20; failedJob.allow_abandon.click()`);
+  await click('#post button');
+  await check(`q('message').textContent.includes('时限') && !q('editor').hidden`);
+  await evaluate(`q('post').elements.duration_seconds.value = 600`);
+  await click('#post input[name=allow_subcontract]');
+  await click('#post input[name=allow_dispute]');
+  await check(`q('post').querySelector('.terms').textContent.includes('按剩余时间比例退押')`);
+  await click('#post button');
+  await check(`!q('cancel').hidden && q('withdrawal').hidden && !q('post').elements.allow_abandon.checked`);
+  const failedId = cli(['list']).items[0].task_id;
+  const initialB = balance('B');
+  async function latestAs(who) {
+    await open(url);
+    await click('#returning summary');
+    await upload('key', `${root}/${who}/member.key`);
+    await click('#enter');
+    await click('.card');
+    await check(`q('taskId').textContent.includes('${failedId}')`);
+  }
+  await latestAs('B');
+  await check(`q('terms').textContent.includes('可能退 0 G') && !q('agreeTerms').checked`);
+  await click('#agreeTerms');
+  await click('#take');
+  const firstRound = cli(['show', failedId]);
+  assert.ok(firstRound.can_abandon && firstRound.can_subcontract && firstRound.terms.dispute);
+  await click('#withdrawal summary');
+  await evaluate(`q('abandon').elements.body.value = '   '`);
+  await click('#abandon button');
+  await check(`q('message').textContent.includes('非空白')`);
+  await evaluate(`q('abandon').elements.body.value = 'yonder:hpke:v1:invalid'`);
+  await click('#abandon button');
+  await check(`q('message').textContent.includes('CLI')`);
+  const privateLesson = '<img src=x>缺少上下文';
+  await evaluate(`q('abandon').elements.body.value = '${privateLesson}';
+    window.confirm = msg => { window.promptText = msg; return true; };
+    const sendNote = window.fetch;
+    window.fetch = async (...args) => {
+      await sendNote(...args);
+      window.fetch = sendNote;
+      throw Error('lost abandonment response');
+    }`);
+  await click('#abandon button');
+  await check(`!q('retry').hidden && promptText.includes('${firstRound.attempt_id}') && promptText.includes('20 G')`);
+  const reopened = cli(['show', failedId]);
+  assert.equal(reopened.version, 2);
+  const penalty = reopened.reward_g - 40;
+  assert.ok(penalty > 0 && penalty < 20);
+  const withNotes = [...terms, '--allow-abandon'];
+  const secondRound = cli(['take', failedId, '--version', '2', ...withNotes, '--key', 'take-second'], '', 'D');
+  assert.deepEqual(cli(['failures', failedId], '', 'D').items, []);
+  await click('#retry');
+  await check(`q('message').textContent.includes('退押 ${20 - penalty} G · 罚押 ${penalty} G · 重开时 v2 赏金 ${reopened.reward_g} G')`);
+  await check(`q('taskId').textContent.includes('${secondRound.attempt_id}') && q('withdrawal').hidden && !q('abandon').elements.body.value`);
+  assert.equal(balance('B'), initialB - penalty);
+  cli(['abandon', secondRound.attempt_id, '--key', 'other-note'], 'yonder:hpke:v1:invalid', 'D');
+  await click('#attempts');
+  await check(`q('items').textContent.includes('退押 ${20 - penalty} G · 罚押 ${penalty} G')`);
+  await click('#items button');
+  await check(`!q('agreeTerms').checked && q('taskId').textContent.includes('v3')`);
+  await click('#failures');
+  await check(`q('failureNotes').childElementCount === 1 && q('failureNotes').textContent.includes('${privateLesson}') && !q('failureNotes').querySelector('img')`);
+  await click('#agreeTerms');
+  await click('#take');
+  await check(`!q('failureNotes').textContent && !q('withdrawal').open && !q('withdrawal').hidden`);
+  await evaluate(`q('submit').elements.body.value = '找到出处'`);
+  await click('#submit button');
+  await check(`q('withdrawal').hidden && q('terms').textContent.includes('执行已停表')`);
+  await latestAs('C');
+  await click('#failures');
+  await check(`q('failureNotes').childElementCount === 2 && q('failureNotes').textContent.includes('${privateLesson}')`);
+  await check(`q('failureNotes').textContent.includes('疑似加密') && !q('failureNotes').textContent.includes('yonder:hpke:')`);
+  await click('#accept');
+  await check(`q('state').innerText === '已结算' && !q('failureNotes').textContent`);
+  assert.equal(balance('B'), initialB - penalty + cli(['show', failedId]).reward_g);
 });

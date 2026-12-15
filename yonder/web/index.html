@@ -197,6 +197,7 @@
             <label>排除成员<textarea name="excluded_member_ids" rows="2" placeholder="每行一个成员 ID，最多 64 人" spellcheck="false"></textarea></label>
           </details>
           <label>执行时限（秒）· 可选<input name="duration_seconds" type="number" min="1" max="2147483647" placeholder="留空为无期限"></label>
+          <label><input name="allow_abandon" type="checkbox"> 允许接单者留失败经验后主动放弃，按剩余时间退押（须填写时限）</label>
           <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包（须填写时限）</label>
           <label><input name="allow_dispute" type="checkbox"> 允许双方在提交后、验收前提出异议（须填写时限）</label>
           <p class="terms"></p><button>托管赏金并发布</button>
@@ -224,6 +225,14 @@
           <label>一次性交付 · 明文，服务端可读；加密请用 CLI<textarea name="body" maxlength="8192" rows="5" required></textarea></label>
           <button>提交成果</button>
         </form>
+        <details id="withdrawal" hidden>
+          <summary>无法交付？主动放弃本轮</summary>
+          <form id="abandon" autocomplete="off">
+            <label>失败经验 · 仅发布者和你可查看，节点及备份可读明文<textarea name="body" maxlength="8192" rows="4" dir="auto" required placeholder="尝试了什么？遇到什么困难？不要填写秘密或未获授权的资料。"></textarea></label>
+            <small>提交成果前才可放弃。以服务端受理时间为准，可能退 0 G。到期按超时处理，不保存经验。</small>
+            <button class="quiet">留存经验并放弃本轮</button>
+          </form>
+        </details>
         <button id="accept" hidden>验收并付款</button>
         <section id="negotiation" hidden>
           <h3>异议与和解 · 本轮双方可见</h3>
@@ -240,6 +249,13 @@
             <label>退给发布者（整数 G）<input name="refund" type="number" min="0" required></label>
             <button class="quiet">核对并提案</button>
           </form>
+        </section>
+        <section id="failureHistory" hidden>
+          <h3>主动放弃记录</h3>
+          <small>发布者可看本单各轮记录，接单者只能看自己写的。不会自动公开到图书馆。</small>
+          <button id="failures" class="quiet">查看失败经验</button>
+          <div id="failureNotes" class="stack"></div>
+          <button id="moreFailures" class="quiet" hidden>更早的记录</button>
         </section>
       </section>
     </section>

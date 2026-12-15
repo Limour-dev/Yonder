@@ -23,7 +23,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ## WebUI 和 Skill
 
-打开 <http://127.0.0.1:8787/>。第一单先留空执行时限，不勾选分包和异议。首次接单前发布者可在详情点「撤单并取回赏金」。一旦有人接单就不能撤单，任何一方失联都可能永久锁款。
+打开 <http://127.0.0.1:8787/>。第一单先留空执行时限，不勾选主动放弃、分包和异议。首次接单前发布者可在详情点「撤单并取回赏金」。一旦有人接单就不能撤单，任何一方失联都可能永久锁款。
 
 1. **A 加入公会**：填昵称，点「从邀请文件填入」，选择刚生成的 `~/yonder-m1/guild/root.invite`，再点「加入并进入大厅」。确认已保存自动下载的 `member.key`，下载被拦截可在本页补下载。
 2. **A 邀请 B**：点「生成邀请码」，私下把一次性邀请码发给 B，也可以下载 `.invite` 交给 B。**不要发送 `member.key`。**
@@ -33,7 +33,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 想先认识同伴？B 加入后在「找同伴」发布自述，点「消息」在公屏打个招呼。A 回到「委托大厅」，点击公屏上的名字就能查看档案、发起私聊或起草定向委托。见[三人协作试用](quickstart/chat.md)。
 
-第二单可以[在网页试用限时委托](quickstart/timed.md#在网页做一单)，可另选允许分包、异议或两者。无异议可直接验收，有异议则[协商退款和确认和解](quickstart/dispute.md#在网页协商和解)。想试三人协作？[订阅关键词、离线后接单并组队分包](quickstart/opportunities.md)。也可以[全程用网页分包](quickstart/subcontract.md#在网页组队分包)。签订含主动放弃或延期条款的合同和处理密文请用 CLI。
+第二单可以[在网页试用限时委托](quickstart/timed.md#在网页做一单)，可分别允许主动放弃、分包和异议。无法完成时按约定[留下失败经验并主动放弃](quickstart/timed.md#在网页主动放弃)。提交后无异议可直接验收，有异议则[协商退款和确认和解](quickstart/dispute.md#在网页协商和解)。想试三人协作？[订阅关键词、离线后接单并组队分包](quickstart/opportunities.md)。也可以[全程用网页分包](quickstart/subcontract.md#在网页组队分包)。签订含延期条款的合同和处理密文请用 CLI。
 
 ### 登录与重试
 
