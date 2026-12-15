@@ -193,6 +193,9 @@ def arguments():
                              help='with --allow-abandon, agree on each extension period; doubles deposit')
         command.add_argument('--allow-dispute', action='store_true', default=argparse.SUPPRESS,
                              help='set/confirm timed option: post-submission dispute and mutual settlement')
+        command.add_argument('--review-seconds', type=int, default=argparse.SUPPRESS,
+                             help='with --allow-dispute: worker may claim full payment this long after '
+                                  'submission unless disputed; downtime counts')
         command.add_argument('--allow-subcontract', action='store_true', default=argparse.SUPPRESS,
                              help='set/confirm timed option: worker may post independently funded children')
     extend = commands.add_parser('extend', help='lock another deposit and extend the current deadline')
@@ -205,6 +208,8 @@ def arguments():
     submit.add_argument('attempt_id')
     accept = commands.add_parser('accept', help='release reward and return deposit')
     accept.add_argument('attempt_id')
+    claim = commands.add_parser('claim-payment', help='worker: collect undisputed payment after agreed review time')
+    claim.add_argument('attempt_id')
     dispute = commands.add_parser('dispute', help='freeze acceptance; private UTF-8 reason on stdin')
     dispute.add_argument('attempt_id')
     for command in (submit, abandon, dispute):
@@ -217,7 +222,7 @@ def arguments():
         command.add_argument('attempt_id')
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
                              help='G to refund from original reward; worker gets remainder and all deposits')
-    for command in (post, take, decline, cancel, extend, submit, abandon, accept, dispute, propose, settle,
+    for command in (post, take, decline, cancel, extend, submit, abandon, accept, claim, dispute, propose, settle,
                     subscribe, unsubscribe, dismiss, share, withdraw, ask, answer, choose,
                     lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')

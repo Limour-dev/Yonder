@@ -61,6 +61,7 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 - `active_count`、`active_deposit_g`：在途限时尝试总数与累计押金，含延期追加；`earliest_deadline_at` 是最早的有效截止点，无在途计时则为 `null`。
 - `due_count`、`due_deposit_g`：其中在取样时已到期的笔数和押金。即使为零，只要仍有在途限时单，就要遵守[重启保护](timed.md#重启与恢复)。检查不会暂停计时或预测实际启动时的罚押。
 - 另看 `auctions`：未结算竞拍数 `active_count`、托管总额 `escrow_g`、最早截拍时间 `earliest_close_at`、已截拍数 `due_count`。有未结算竞拍也需要 `--resume-timers`。已有昵称的租期照常流逝，恢复后核对 `me` 和 `rare-names`。
+- `reviews`：已约定[无异议领款](dispute.md#约定无异议领款)、已提交但尚未验收且无异议的笔数 `active_count`、最早可领取时间 `earliest_claimable_at`、已可领取笔数 `due_count`。有此类交付须确认 `--resume-timers`。恢复的快照可能早于异议或付款，先按尝试和事件 ID 核对；遗漏时不要启动。
 
 ### 启动前只读核对撤权
 
@@ -121,7 +122,7 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 `attempt_states` 只列所查尝试。`state` 为 `missing` 时先核对 ID 和快照。其他状态与[本人履约记录](cli.md#核对本人履约记录)一致：
 
 - 核对接单时的 `version`、最后一次成功延期后的 `deadline_at` 和累计锁入的 `total_deposit_g`。无期限单的截止点为 `null`。`working` 仍在执行，`pending_timeout` 已到截止点但尚未结算，**恢复计时可能立即罚没全部押金**。
-- `submitted`、`disputed` 已停表，`accepted`、`settled` 已结案。保留的截止点不是新的计时。`deposit_returned_g` 是已退押金，`forfeit_g` 是已转入赏金的金额，未发生时为零。
+- `submitted`、`disputed` 已停止执行计时，`accepted`、`claimed`、`settled` 已结案。保留的截止点不是新的计时。`deposit_returned_g` 是已退押金，`forfeit_g` 是已转入赏金的金额，未发生时为零。
 - `abandoned` 或 `timed_out` 时，核对 `reopened_version` 和 `reopened_reward_g`。这是这次失败直接产生的版本与赏金，不一定是当前版本；其他状态这两项为 `null`。
 
 例如初始 60 秒，押 100 G，先后追加 100、200 G，各延 30 秒。在第 75 秒后 1 微秒主动放弃。原时段不退，第一段延期剩余不足一半退 49 G，下一段尚未开始退 200 G。第 90 秒检查三份快照：

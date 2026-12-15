@@ -123,7 +123,7 @@ def reconcile(directory, publisher, pending, closed):
         receipt = accept(directory, publisher, 'accept', {'attempt_id': attempt}, attempt)
         closed[task, attempt] = receipt['event_id']
     report['accept_tx_ms'] = summary(writes, 3) if writes else None
-    outcomes = {'accepted': len(closed), 'settled': 0, 'cancelled': 0}
+    outcomes = {'accepted': len(closed), 'settled': 0, 'claimed': 0, 'cancelled': 0}
     for item in measured_pages(directory, publisher, 'outcomes', list(reversed(closed)), outcomes, report):
         event = closed[item['task_id'], item['attempt_id']]
         if (item['state'] != 'accepted' or item['closing_event_id'] != event or
@@ -703,7 +703,7 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_token, initi
     async def pager(token, action, records, samples):
         expected = list(reversed(records))
         if action == 'outcomes':
-            totals = {'accepted': len(expected), 'settled': 0, 'cancelled': 0}
+            totals = {'accepted': len(expected), 'settled': 0, 'claimed': 0, 'cancelled': 0}
         else:
             totals = attempt_totals(records)
         before = offset = 0

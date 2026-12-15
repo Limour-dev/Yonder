@@ -30,8 +30,10 @@
             <summary>从邀请文件填入</summary>
             <input type="file" id="invitation" aria-label="选择邀请文件">
           </details>
-          <p>加入时自动下载登录凭证 member.key。请私下保存，下次登录要用，丢失无法找回。</p>
-          <button id="register">加入并进入大厅 →</button>
+          <p>先保存 member.key，再选回同一文件核对。核对前不使用邀请码。凭证丢失无法找回，请勿分享。</p>
+          <label id="verifyKey" hidden>选择刚保存的登录凭证 · 只在本页核对<input id="savedKey" type="file"></label>
+          <button id="register">下载凭证，准备加入</button>
+          <button type="button" id="redownload" class="quiet" hidden>重新下载同一凭证</button>
         </form>
         <details id="returning">
           <summary>已有身份？用凭证登录</summary>
@@ -270,6 +272,7 @@
           <label>每次延期（秒）· 须允许主动放弃<input name="extension_seconds" type="number" min="1" max="2147483647" placeholder="留空则不能延期"></label>
           <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包（须填写时限）</label>
           <label><input name="allow_dispute" type="checkbox"> 允许双方在提交后、验收前提出异议（须填写时限）</label>
+          <label>无异议可领款等待期（秒）· 须允许异议<input name="review_seconds" type="number" min="1" max="2147483647" placeholder="留空不允许接单者自行领款"></label>
           <p class="terms"></p><button>托管赏金并发布</button>
         </form>
       </section>
@@ -310,6 +313,7 @@
           </form>
         </details>
         <button id="accept" hidden>验收并付款</button>
+        <button id="claimPayment" hidden>无异议领款并退押</button>
         <section id="negotiation" hidden>
           <h3>异议与和解 · 本轮双方可见</h3>
           <form id="dispute" autocomplete="off" hidden>

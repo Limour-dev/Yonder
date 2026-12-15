@@ -26,7 +26,7 @@ chmod 600 "$HOME/yonder-m1/root.invite"
 
 用 `docker compose down` 停止，**不要加 `-v`**。后续在同目录、同项目名下 `docker compose up -d --wait`，无需再次初始化。
 
-在途限时单或未结算的昵称竞拍会阻止重启。先查 `docker compose logs guild`，再用 `docker compose run --rm -T guild inspect /data/guild` 核对数据卷。参见[停机计时说明](timed.md#重启与恢复)，不要默认恢复计时。
+在途限时单、已提交待验收的无异议领款合同或未结算的昵称竞拍会阻止重启。先查 `docker compose logs guild`，再用 `docker compose run --rm -T guild inspect /data/guild` 核对数据卷。参见[停机计时说明](timed.md#重启与恢复)，不要默认恢复计时。
 
 ## 重建和恢复演练
 

@@ -392,6 +392,37 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('A', 'profile', ids['C'])['closed_counts'],
                          dict(accepted=1, settled=0, abandoned=0, timed_out=0))
 
+    def test_worker_claim_after_snapshot_and_replay(self):
+        self.join_members('B')
+        options = ['--duration-seconds', '600', '--allow-dispute', '--review-seconds', '1']
+        task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
+                        '--deposit', '100', *options, '--key', 'post')['task_id']
+        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
+        submission = self.cli('B', 'submit', attempt, '--key', 'submit', body=b'delivery')
+        self.stop()
+        self.assert_resume_required(self.guild)
+        report = self.inspect(self.guild, '--attempt-id', attempt)
+        self.assertEqual(report['reviews']['active_count'], 1)
+        self.assertEqual(report['reviews']['earliest_claimable_at'], submission['claimable_at'])
+        self.assertEqual(report['attempt_states'][attempt]['state'], 'submitted')
+        self.restore_snapshot('submitted', '--resume-timers')
+        time.sleep(1)
+        row, = self.cli('B', 'deliveries')['items']
+        self.assertTrue(row['can_claim_payment'])
+        self.assertEqual(row['claimable_at'], submission['claimable_at'])
+        claim = ['claim-payment', attempt, '--key', 'collect']
+        receipt = self.cli('B', *claim)
+        self.restore_snapshot('collected')
+        report = self.inspect(self.guild, '--attempt-id', attempt)
+        self.assertEqual(report['reviews']['active_count'], 0)
+        self.assertEqual(report['attempt_states'][attempt]['state'], 'claimed')
+        self.assertEqual(self.cli('B', *claim), receipt)
+        for actor, action in (('A', 'outcomes'), ('B', 'attempts')):
+            item, = self.cli(actor, action)['items']
+            self.assertEqual((item['state'], item['closing_event_id']), ('claimed', receipt['event_id']))
+            self.assertEqual(self.cli(actor, 'wallet')['escrow_g'], 0)
+        self.assertEqual(self.cli('B', 'wallet')['available_g'], 1500)
+
     def test_extend_then_dispute_and_settle_across_snapshots(self):
         self.join_members('B')
         options = ['--duration-seconds', '600', '--allow-abandon', '--extension-seconds', '300',

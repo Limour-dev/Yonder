@@ -195,6 +195,13 @@ def inspect_task(db, task_id, now):
                 priority_declined_at=terms.get('priority_declined_at'))
 
 
+# A restored snapshot may predate a dispute. Check pending worker claims before
+# opening the listener even though the expiry scanner never pays them out.
+REVIEW_WINDOWS = '''SELECT s.claimable_at FROM effective_tasks t
+                    JOIN submissions s ON s.attempt_id=t.current_attempt
+                    WHERE t.base_state='submitted' AND t.state='submitted' AND s.claimable_at IS NOT NULL'''
+
+
 def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(), event_ids=(), bid_ids=(),
                   attempt_ids=(), task_ids=()):
     """Report restart exposure without running the expiry scanner or opening a listener."""
@@ -214,6 +221,10 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
                                         count(*) FILTER (WHERE closes_at<=?) due_count
                                  FROM name_bids''', (now,)).fetchone()
         report = dict(identity) | {'as_of': now, 'timers': dict(timers), 'auctions': dict(auctions)}
+        report['reviews'] = dict(db.execute(f'''
+            SELECT count(*) active_count,min(claimable_at) earliest_claimable_at,
+                   count(*) FILTER (WHERE claimable_at<=?) due_count
+            FROM ({REVIEW_WINDOWS})''', (now,)).fetchone())
         if credential_ids:
             report['credential_states'] = inspect_states(db, '''
                 SELECT CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'revoked' END
@@ -272,7 +283,7 @@ def main():
     serve.add_argument('--container', action='store_true',
                        help='bind all IPv4 inside an isolated container only; publish to loopback')
     serve.add_argument('--resume-timers', action='store_true',
-                       help='confirm downtime counts for outstanding timed attempts and nickname auctions')
+                       help='confirm downtime counts for outstanding timed attempts, review windows and auctions')
     save = commands.add_parser('backup', help='snapshot database into a NEW directory')
     save.add_argument('directory', type=Path)
     save.add_argument('target', type=Path)
@@ -303,9 +314,10 @@ def main():
                 receiver = Receiver(private)
             with connect(args.directory) as db:
                 if not args.resume_timers and (db.execute(ACTIVE + ' LIMIT 1').fetchone() or
+                                               db.execute(REVIEW_WINDOWS + ' LIMIT 1').fetchone() or
                                                db.execute('SELECT 1 FROM name_bids LIMIT 1').fetchone()):
-                    raise ValueError('timed attempts or auctions pending; run inspect and check clock and outage '
-                                     'before --resume-timers (downtime counts, funds at risk)')
+                    raise ValueError('timed attempts, review windows or auctions pending; run inspect and check '
+                                     'clock and outage before --resume-timers (downtime counts, funds at risk)')
             bind = '0.0.0.0' if args.container else '127.0.0.1'
             asyncio.run(GuildServer(args.directory, receiver).serve(bind, args.port))
     except KeyboardInterrupt:

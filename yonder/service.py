@@ -31,6 +31,7 @@ FIELDS = {
     'cancel': {'task_id': 32, 'version': int},
     'extend': {'attempt_id': 32, 'add_deposit_g': int},
     'submit': {'attempt_id': 32, 'body': 8192}, 'accept': {'attempt_id': 32},
+    'claim-payment': {'attempt_id': 32},
     'abandon': {'attempt_id': 32, 'body': 8192}, 'failures': {'task_id': 32, 'before': int},
     'dispute': {'attempt_id': 32, 'body': 8192},
     'propose': {'attempt_id': 32, 'after_id': 32, 'publisher_refund_g': int},
@@ -133,6 +134,8 @@ def validate(action, data, key):
                 fields[option] = bool
         if 'allow_abandon' in data and 'extension_seconds' in data:
             fields['extension_seconds'] = int
+        if 'allow_dispute' in data and 'review_seconds' in data:
+            fields['review_seconds'] = int
     if data.keys() != fields.keys():
         raise Problem('invalid_fields', 'check required fields and remove extra ones')
     for field, limit in fields.items():
@@ -438,7 +441,7 @@ def query(db, actor, action, data, now):
     if action == 'postings':
         return attempts.postings(db, actor, data['before'], now, page)
     if action in ('reviews', 'deliveries'):
-        return attempts.reviews(db, actor, data['before'], page, as_worker=action == 'deliveries')
+        return attempts.reviews(db, actor, data['before'], now, page, as_worker=action == 'deliveries')
     if action == 'disputes':
         return attempts.disputes(db, actor, data['before'], data.get('incoming', False), page)
     if action == 'outcomes':
@@ -511,10 +514,13 @@ def query(db, actor, action, data, now):
         elif executing:
             result['next_extension'] = next_extension(row, result['terms'])
         if actor in (row['publisher'], row['worker']):
-            submission = db.execute('SELECT body,submitted_at FROM submissions WHERE attempt_id=?',
+            submission = db.execute('SELECT body,submitted_at,claimable_at FROM submissions WHERE attempt_id=?',
                                     (row['attempt_id'],)).fetchone()
             if submission:
-                result['submission'] = dict(submission)
+                result['submission'] = {k: submission[k] for k in ('body', 'submitted_at')}
+                if submission['claimable_at'] and row['state'] == 'submitted':
+                    result['claimable_at'] = submission['claimable_at']
+                    result['can_claim_payment'] = actor == row['worker'] and now >= submission['claimable_at']
                 if result['terms']['dispute']:
                     result.update(dispute_details(db, row))
         return result
@@ -589,6 +595,11 @@ def mutate(db, actor, action, data, guild, event, now):
                     'max_publisher_refund_g': data['reward_g']})
             if data.get('allow_subcontract'):
                 terms.update(template=SUBCONTRACT_TEMPLATE, subcontract=SUBCONTRACT_TERMS)
+            if 'review_seconds' in data:
+                terms.update(template='m2-review-test-v1', review_seconds=data['review_seconds'],
+                             acceptance='manual_or_worker_claim_from_submission_plus_review_seconds',
+                             release='pay_reward_and_return_deposit_on_accept_or_undisputed_claim')
+                terms['dispute']['when'] = 'submitted_before_accept_or_claim'
         terms = terms | eligibility_terms(db, actor, data, now)
         db.execute('''INSERT INTO tasks(id,guild_id,publisher,version,state,created_at)
                       VALUES (?,?,?,1,'open',?)''', (task, guild['guild_id'], actor, now))
@@ -600,6 +611,7 @@ def mutate(db, actor, action, data, guild, event, now):
         return task, {'task_id': task, 'state': 'open', 'version': 1,
                       'reward_g': data['reward_g'], 'deposit_g': data['deposit_g'],
                       'duration_seconds': terms.get('duration_seconds'),
+                      'review_seconds': terms.get('review_seconds'),
                       'parent_attempt_id': data.get('parent_attempt_id')}
     raise AssertionError('missing mutation handler')
 
@@ -732,6 +744,7 @@ def advance(db, row, actor, action, data, event, now):
                 data.get('duration_seconds') != duration or
                 data.get('allow_abandon', False) != ('abandon' in terms) or
                 data.get('allow_dispute', False) != bool(terms['dispute']) or
+                data.get('review_seconds') != terms.get('review_seconds') or
                 data.get('allow_subcontract', False) != bool(terms['subcontract']) or
                 data.get('extension_seconds') != terms.get('extension_seconds')):
             raise Problem(*CONFLICT)
@@ -767,18 +780,37 @@ def advance(db, row, actor, action, data, event, now):
     elif action == 'submit':
         if row['state'] != 'working':
             raise Problem(*CONFLICT)
-        db.execute('INSERT INTO submissions VALUES (?,?,?)', (attempt, data['body'], now))
+        claimable = None
+        if 'review_seconds' in terms:
+            check_lock_time(db, row, now)
+            claimable = deadline_after(now, terms['review_seconds'])
+        db.execute('INSERT INTO submissions VALUES (?,?,?,?)', (attempt, data['body'], now, claimable))
         db.execute("UPDATE tasks SET state='submitted' WHERE id=?", (task,))
         state = 'submitted'
-    elif action == 'accept':
+    elif action in ('accept', 'claim-payment'):
+        # effective_tasks distinguishes disputes from submissions. Recheck under the same
+        # write lock as payment, even if a previous read showed the claim button.
         if row['state'] != 'submitted':
             raise Problem(*CONFLICT)
+        if action == 'claim-payment':
+            claimable = db.execute('SELECT claimable_at FROM submissions WHERE attempt_id=?',
+                                   (attempt,)).fetchone()[0]
+            if not claimable or 'review_seconds' not in terms:
+                raise Problem(*CONFLICT)
+            if now < claimable:
+                raise Problem('review_pending', 'check claimable_at before claiming payment', 409)
         complete(db, row, event, now)
         state = 'completed'
     else:
         raise AssertionError('missing transition')
     result = {'task_id': task, 'attempt_id': attempt, 'state': state, 'version': row['version'],
               'reward_g': row['reward_g'], 'deposit_g': row['deposit_g'], 'deadline_at': deadline}
+    if 'review_seconds' in terms:
+        result['review_seconds'] = terms['review_seconds']
+        if action in ('submit', 'claim-payment'):
+            result['claimable_at'] = claimable
+        if action == 'claim-payment':
+            result.update(allocation(row, 0))
     if 'extension' in terms:
         result['total_deposit_g'] = total
     if action == 'extend':

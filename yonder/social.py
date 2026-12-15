@@ -68,7 +68,7 @@ def query(db, actor, action, data, now, page, page_size):
         profile['share_record'] = bool(row['share_record'])
         if profile['share_record']:
             # Same snapshot and classification as private history. Never expose open states.
-            profile['closed_counts'] = closed_counts(db, row['member_id'], now)
+            profile['closed_counts'] = closed_counts(db, row['member_id'], now, profile=True)
         return profile
     before = data.get('before', 0)
     if action == 'people':

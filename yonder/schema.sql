@@ -77,7 +77,8 @@ CREATE INDEX closed_by_publisher ON tasks(publisher,state,current_attempt,id,ver
 CREATE TABLE submissions (
     attempt_id TEXT PRIMARY KEY REFERENCES attempts(id),
     body TEXT NOT NULL,
-    submitted_at TEXT NOT NULL
+    submitted_at TEXT NOT NULL,
+    claimable_at TEXT CHECK (claimable_at > submitted_at)
 ) STRICT;
 
 -- Each committed mutation also serves as its idempotency receipt.
@@ -245,7 +246,7 @@ CREATE TABLE offers (
     publisher_refund_g INTEGER NOT NULL CHECK (publisher_refund_g >= 0)
 ) STRICT;
 CREATE INDEX offers_by_attempt ON offers(attempt_id,seq);
-CREATE UNIQUE INDEX release_once ON events(object_id) WHERE action IN ('accept','settle');
+CREATE UNIQUE INDEX release_once ON events(object_id) WHERE action IN ('accept','settle','claim-payment');
 
 CREATE TABLE accounts (
     id TEXT PRIMARY KEY,

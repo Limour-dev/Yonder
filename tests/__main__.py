@@ -34,6 +34,7 @@ IMPACT = {
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'},
     'yonder/attempts.py': {
         'tests.test_attempts',
+        'tests.test_dispute',
         'tests.test_social',
         'tests.test_backup.OutcomeRecovery',
         'tests.test_backup.AttemptRecovery',
@@ -44,6 +45,7 @@ IMPACT = {
         'tests.test_rotate.RotateCLI',
         'tests.test_cli.TwoClients.test_subcontract_after_snapshot_and_parent_abandonment',
         'tests.test_cli.TwoClients.test_extend_then_dispute_and_settle_across_snapshots',
+        'tests.test_cli.TwoClients.test_worker_claim_after_snapshot_and_replay',
     },
     'yonder/names.py': {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery',
                         'tests.test_recovery'},

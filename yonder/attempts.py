@@ -2,7 +2,8 @@
 
 import json
 
-CLOSED_STATES = ('accepted', 'settled', 'abandoned', 'timed_out')
+PROFILE_STATES = ('accepted', 'settled', 'abandoned', 'timed_out')
+CLOSED_STATES = PROFILE_STATES + ('claimed',)
 STATES = ('working', 'pending_timeout', 'submitted', 'disputed') + CLOSED_STATES
 
 # Each successful take writes one immutable receipt. Count those instead of
@@ -39,13 +40,14 @@ CLASSIFIED = ''', mine AS (
                 WHEN f.action='abandon' THEN 'abandoned'
                 WHEN r.action='accept' THEN 'accepted'
                 WHEN r.action='settle' THEN 'settled'
+                WHEN r.action='claim-payment' THEN 'claimed'
                 WHEN d.attempt_id IS NOT NULL THEN 'disputed'
                 WHEN s.attempt_id IS NOT NULL THEN 'submitted'
                 WHEN a.deadline_at<=? THEN 'pending_timeout'
                 ELSE 'working' END state
     FROM taken a
     LEFT JOIN events f ON f.object_id=a.attempt_id AND f.action IN ('timeout','abandon')
-    LEFT JOIN events r ON r.object_id=a.attempt_id AND r.action IN ('accept','settle')
+    LEFT JOIN events r ON r.object_id=a.attempt_id AND r.action IN ('accept','settle','claim-payment')
     LEFT JOIN submissions s ON s.attempt_id=a.attempt_id
     LEFT JOIN disputes d ON d.attempt_id=a.attempt_id
 ) '''
@@ -86,9 +88,9 @@ def attempt_counts(db, actor, now):
     return counts
 
 
-def closed_counts(db, actor, now):
+def closed_counts(db, actor, now, *, profile=False):
     counts = attempt_counts(db, actor, now)
-    return {state: counts[state] for state in CLOSED_STATES}
+    return {state: counts[state] for state in (PROFILE_STATES if profile else CLOSED_STATES)}
 
 
 def history(db, actor, before, now, page, closed=False):
@@ -151,12 +153,12 @@ def review_counts(db, actor, scope=PENDING):
     return counts
 
 
-def reviews(db, actor, before, page, *, as_worker=False):
+def reviews(db, actor, before, now, page, *, as_worker=False):
     scope = DELIVERIES if as_worker else PENDING
     # Submissions are append-only. Neither a new offer nor a dispute changes the cursor.
     # Select the page before looking up deposits, contracts and the latest proposal.
     sql = ''', batch AS (
-                 SELECT s.rowid seq,p.*,s.submitted_at
+                 SELECT s.rowid seq,p.*,s.submitted_at,s.claimable_at
                  FROM pending p JOIN submissions s ON s.attempt_id=p.attempt_id
                  WHERE (?=0 OR s.rowid<?) ORDER BY s.rowid DESC LIMIT ?
              )
@@ -174,6 +176,10 @@ def reviews(db, actor, before, page, *, as_worker=False):
     for item in result['items']:
         item['timed'] = bool(item['timed'])
         item['allows_dispute'] = bool(json.loads(item.pop('terms'))['dispute'])
+        if not item['claimable_at'] or item['state'] != 'submitted':
+            del item['claimable_at']
+        else:
+            item['can_claim_payment'] = as_worker and now >= item['claimable_at']
     counts = review_counts(db, actor, scope)
     return result | {'total': sum(counts.values()), 'counts': counts}
 
@@ -225,12 +231,13 @@ CLOSED = '''WITH closed AS (
 
 
 def outcome_counts(db, actor):
-    counts = {'accepted': 0, 'settled': 0, 'cancelled': 0}
+    counts = {'accepted': 0, 'claimed': 0, 'settled': 0, 'cancelled': 0}
     # release_once identifies the closing action even when the worker confirmed a settlement.
     sql = '''SELECT CASE WHEN o.state='cancelled' THEN 'cancelled'
-                         WHEN e.action='accept' THEN 'accepted' WHEN e.action='settle' THEN 'settled' END,
+                         WHEN e.action='accept' THEN 'accepted' WHEN e.action='settle' THEN 'settled'
+                         WHEN e.action='claim-payment' THEN 'claimed' END,
                     count(*)
-             FROM closed o LEFT JOIN events e ON e.object_id=o.attempt_id AND e.action IN ('accept','settle')
+             FROM closed o LEFT JOIN events e ON e.object_id=o.attempt_id AND e.action IN ('accept','settle','claim-payment')
              GROUP BY 1'''
     counts.update(db.execute(CLOSED + sql, (actor,)))
     return counts
@@ -252,6 +259,7 @@ def outcomes(db, actor, before, page):
                     f.amount_g publisher_funding_g,coalesce(r.amount_g,0) publisher_refund_g,
                     coalesce(p.amount_g,0) worker_reward_g,e.created_at closed_at,
                     CASE e.action WHEN 'accept' THEN 'accepted' WHEN 'settle' THEN 'settled'
+                                  WHEN 'claim-payment' THEN 'claimed'
                                   WHEN 'cancel' THEN 'cancelled' END state,
                     c.title,c.reward_g,c.parent_attempt_id,a.worker,
                     f.amount_g-coalesce(r.amount_g,0) publisher_spent_g,

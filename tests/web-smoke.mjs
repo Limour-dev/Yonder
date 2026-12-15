@@ -72,8 +72,8 @@ async function browser(t, home) {
     },
     async check(expr) { assert.ok(await value(expr), expr); },
     evaluate,
-    async download(suffix) {
-      const name = await until(() => readdirSync(`${home}/Downloads`).find(n => n.endsWith(suffix)));
+    async download(suffix, previous) {
+      const name = await until(() => readdirSync(`${home}/Downloads`).find(n => n.endsWith(suffix) && `${home}/Downloads/${n}` !== previous));
       const file = `${home}/Downloads/${name}`;
       // Firefox may create an empty placeholder before completing the download.
       await until(() => readFileSync(file, 'utf8').endsWith('\n'));
@@ -111,6 +111,55 @@ async function trial(t) {
   return {...ui, open: () => ui.open(url), root, guild, cli, start, stop};
 }
 
+test('Web: agree to worker claims, check the review window and retry a lost payment receipt', async t => {
+  const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  async function login(who) {
+    await open();
+    await click('#returning summary');
+    await upload('key', `${root}/${who}/member.key`);
+    await click('#enter');
+  }
+  await login('A');
+  await click('#create');
+  await evaluate(`const f = q('post').elements;
+    f.title.value = '校对'; f.criteria.value = '简短文本'; f.reward_g.value = 500; f.deposit_g.value = 100;
+    f.duration_seconds.value = 600; f.review_seconds.value = 1`);
+  await click('#post button:last-child');
+  await check(`q('message').textContent.includes('须同时允许异议')`);
+  await click('#post input[name=allow_dispute]');
+  await click('#post button:last-child');
+  await check(`q('terms').textContent.includes('提交满 1 秒起')`);
+  await login('B');
+  await click('.card');
+  await check(`q('terms').textContent.includes('无需发布者确认') && !q('agreeTerms').checked`);
+  await click('#agreeTerms');
+  await click('#take');
+  await evaluate(`q('submit').elements.body.value = '已校对'`);
+  await click('#submit button');
+  const review = cli(['reviews'], '', 'A').items[0];
+  assert.equal(review.can_claim_payment, false);
+  await check(`q('terms').textContent.includes('${review.claimable_at}') && !q('dispute').hidden`);
+  await wait(1050);
+  await click('#deliveries');
+  await check(`q('items').textContent.includes('现在可领款')`);
+  await click('#items button');
+  await check(`!q('claimPayment').hidden && q('accept').hidden`);
+  await evaluate(`const realFetch = window.fetch; window.fetch = async (...args) => {
+    await realFetch(...args); window.fetch = realFetch; throw Error('lost receipt');
+  }`);
+  await click('#claimPayment');
+  await check(`!q('retry').hidden`);
+  await click('#retry');
+  await check(`q('claimPayment').hidden && q('available').textContent === '1,500 G'`);
+  const event = cli(['outcomes'], '', 'A').items[0].closing_event_id;
+  await check(`q('message').textContent.includes('${event}')`);
+  await click('#attempts');
+  await check(`q('items').textContent.includes('无异议领款')`);
+});
+
 test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and Q&A with library citations', {timeout: 60000}, async t => {
   const {open, upload, click, check, evaluate, download, root, guild, cli, start, stop} = await trial(t);
   await open();
@@ -127,6 +176,15 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
     }`);
   await click('#register');
   const key = await download('.key');
+  await check(`!q('verifyKey').hidden && q('retry').hidden && q('guild').hidden`);
+  await click('#register'); // No saved file: never send the single-use code.
+  await check(`q('retry').hidden && q('message').textContent.includes('文件')`);
+  writeFileSync(`${root}/wrong.key`, 'member_' + 'a'.repeat(64) + '\n', {mode: 0o600});
+  await upload('savedKey', `${root}/wrong.key`);
+  await click('#register');
+  await check(`q('retry').hidden && q('message').textContent.includes('不符')`);
+  await upload('savedKey', key);
+  await click('#register');
   await check(`!q('retry').hidden`);
   await click('#retry');
   await check(`!q('backup').hidden && !q('code').value && q('available').textContent === '1,000 G'`);
@@ -222,6 +280,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await upload('invitation', invite);
   await until(async () => (await evaluate(`q('code').value.length === 24`)).value);
   await evaluate(`q('nickname').value = '测试丙'`);
+  await click('#register');
+  await upload('savedKey', await download('.key', key));
   await click('#register');
   await check(`q('message').textContent.includes('已使用') && q('guild').hidden`);
   await evaluate(`q('code').value = ${JSON.stringify(cancelled)}`);

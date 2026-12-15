@@ -87,13 +87,14 @@ printf '%s' '你好，世界！' | python3 -m yonder submit "$ATTEMPT" --key sub
 - 仅列本人接下、已提交且未结案的委托。`me` 和 `lobby` 中的 `delivery_counts` 分为 `submitted`（待验收）和 `disputed`（异议中）。「接单异议」是其中的异议部分，不要再累加。查看不清除计数。
 - 按提交顺序从新到旧，每页最多 20 条。用 `deliveries --before NEXT_BEFORE` 续查，`next_before` 为 `null` 时结束。`submitted_at` 是服务端记录的提交时间，`total_deposit_g` 含本轮所有延期追加的押金。子单的 `parent_attempt_id` 只说明归属，不合并结算。
 - 用 `show TASK_ID` 或点清单里的核对按钮，确认发布者、版本、`attempt_id`、交付和最新状态。待验收且 `allows_dispute` 为真时，双方可在验收前[提出异议](dispute.md)。已有异议时看 `latest_offer_actor`，或用 [`disputes --incoming`](dispute.md#离线后查看接单异议) 找对方提案。清单不含私密正文或方案金额。
-- 验收或和解后刷新，改从[履约记录 → 只看结案](#核对本人履约记录)核对实收和退押。自己发布的委托（包括自筹子单）请看下方「待验收与异议」。
+- 验收、[无异议领款](dispute.md#约定无异议领款)或和解后刷新，改从[履约记录 → 只看结案](#核对本人履约记录)核对实收和退押。自己发布的委托（包括自筹子单）请看下方「待验收与异议」。
 
 ## 待验收与异议
 
 A 离线回来后，可看 `python3 -m yonder me` 的 `review_counts`，或直接运行 `python3 -m yonder reviews`。网页点「待验收与异议」打开同一清单，数字是尚未结案的交付数，不是未读数。查看不会清除提醒或放款。
 
 - 只列本人发布、已提交且未结案的委托。按交付提交顺序从新到旧，每页最多 20 条。用 `reviews --before` 加上页的 `next_before` 整数续查，`null` 表示结束。有新提交或结案时刷新首页。
+- 如有 `claimable_at`，接单者自此时起可以[无异议领款](dispute.md#约定无异议领款)，不再需要发布者确认。请提前核验，有异议时及时提出。
 - `submitted` 待验收；`disputed` 已有异议，不能直接验收。`latest_offer_actor` 表示最新和解方案的提案人 ID，`null` 表示尚无方案。若是本人提案，须由对方确认。不要仅凭清单同意方案，先按[异议与和解](dispute.md)核对详情。
 - 清单不含交付、异议正文或和解金额。用 `show TASK_ID` 或点「核对委托与交付」查看当前详情，核对版本、`attempt_id` 和状态。网页可验收无期限和限时单的明文交付；如有延期，核对退还的累计押金。另行约定异议条款的明文交付可[在网页协商和解](dispute.md#在网页协商和解)。
 
@@ -142,7 +143,7 @@ python3 -m yonder history
 
 ## 发单结案记录
 
-运行 `python3 -m yonder outcomes`，或在网页点「发单结案记录」。只列自己发布的已结案委托，包括自筹子单。`accepted` 是手动验收，`settled` 是双方和解，`cancelled` 是首次接单前撤单。即使全额退款，和解也不会记作撤单。
+运行 `python3 -m yonder outcomes`，或在网页点「发单结案记录」。只列自己发布的已结案委托，包括自筹子单。`accepted` 是手动验收，`claimed` 是约定等待期满后无异议领款，`settled` 是双方和解，`cancelled` 是首次接单前撤单。即使全额退款，和解也不会记作撤单。
 
 - **我花了多少？** 原出资 `publisher_funding_g` 减退款 `publisher_refund_g` 等于实付 `publisher_spent_g`。撤单实付为零，没有接单者或尝试 ID。
 - **对方拿到多少？** 实收赏金 `worker_reward_g` 等于本人实付加历史罚押 `prior_forfeit_g`，不含退押。例如出资 500 G，前一轮超时罚押 100 G，最终和解退回 125 G，本人实付 375 G，接单者实收赏金 475 G。
@@ -166,7 +167,7 @@ python3 -m yonder history --event-id CLOSING_EVENT_ID
 - 「只看结案」按实际结案顺序从新到旧排，`total` 和 `counts` 只统计已结案的尝试。用 `attempts --closed --before NEXT_BEFORE` 翻页，不要与全部记录混用游标。新结案从首页刷新。
 - 不筛选时，`total` 和 `counts` 统计本人历次接单，不限于本页。`items` 按接单顺序从新到旧排列，每页最多 20 次。将上页 `next_before` 的值传给 `--before` 续查，例如 `python3 -m yonder attempts --before 42`；`next_before` 为 `null` 时结束。翻页时状态可能已变，核账前刷新。
 - 执行中 `working`，提交后待验收 `submitted`，异议中 `disputed`。到期未提交、系统尚未结算时显示 `pending_timeout`，不能再提交；查询不触发罚押。
-- 已结案分为手动验收 `accepted`、双方和解 `settled`、主动放弃 `abandoned` 和超时 `timed_out`。`reward_g` 是接单时的赏金，`worker_reward_g` 才是已收到的赏金。`total_deposit_g` 含延期追加，结案后等于退押 `deposit_returned_g` 加罚押 `forfeit_g`。用 `closing_event_id` 对照 `history` 的 `event_id`。
+- 已结案分为手动验收 `accepted`、无异议领款 `claimed`、双方和解 `settled`、主动放弃 `abandoned` 和超时 `timed_out`。`reward_g` 是接单时的赏金，`worker_reward_g` 才是已收到的赏金。`total_deposit_g` 含延期追加，结案后等于退押 `deposit_returned_g` 加罚押 `forfeit_g`。用 `closing_event_id` 对照 `history` 的 `event_id`。
 - 一次接单对应一个 `attempt_id`。重接另算，延期和放弃优先权不增加次数。网页「查看当前委托」与 `show` 打开的是任务最新版本，可能已换人，操作前核对版本和尝试 ID。履约记录不含交付、异议或失败经验正文。
 - 子单的 `parent_attempt_id` 是发子单时绑定的父尝试，非子单为 `null`。网页可在履约记录的「核对时间与编号」或发单结案记录的「核对编号与流水」查看。父单重接后仍用原 ID [核对分包付款](recovery.md#分包付款与父单重开核账)。
 

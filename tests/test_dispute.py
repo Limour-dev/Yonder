@@ -174,3 +174,112 @@ class Dispute(ContractCase):
         self.assertEqual(state, 'disputed' if results[0] == 'state_changed' else 'completed')
         self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500 if state == 'disputed' else 0)
         self.assert_ledger(2000)
+
+
+class ReviewWindow(ContractCase):
+    options = DURATION | DISPUTE | {'review_seconds': 300}
+
+    def test_explicit_consent_only(self):
+        for missing in ('allow_dispute', 'duration_seconds'):
+            data = POST | self.options
+            del data[missing]
+            self.reject('invalid_fields', self.a, 'post', data)
+        for invalid in (True, 0, -1, 1.5, 2**31):
+            self.reject('invalid_integer', self.a, 'post', POST | self.options | {'review_seconds': invalid})
+        post = self.call(self.a, 'post', POST | self.options)
+        take = DURATION | DISPUTE | {'task_id': post['task_id'], 'version': 1}
+        self.reject('state_changed', self.b, 'take', take)
+        self.reject('state_changed', self.b, 'take', take | {'review_seconds': 299})
+        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
+        self.assert_funded_posts(post)
+
+    def test_no_claim_by_default(self):
+        self.start_contract(DURATION | DISPUTE)
+        self.call(self.b, 'submit', self.ref | {'body': 'text'})
+        self.now = at(864000)
+        self.reject('state_changed', self.b, 'claim-payment', self.ref)
+        self.assertNotIn('claimable_at', self.show())
+        self.assertEqual(self.show()['state'], 'submitted')
+
+    def test_claim_after_reopening_and_extension(self):
+        self.call(self.c, 'join', self.invitation())
+        self.start_contract(self.options | OPTIONS)
+        self.now = at(60)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        fresh = self.call(self.c, 'take', self.take | {'version': 2})
+        ref = {'attempt_id': fresh['attempt_id']}
+        self.now = at(75)
+        self.call(self.c, 'extend', ref | {'add_deposit_g': 100})
+        self.reject('state_changed', self.c, 'claim-payment', ref)
+        data = ref | {'body': 'private'}
+        self.now = at(74)
+        self.reject('clock_error', self.c, 'submit', data)
+        self.now = at(90, 1)
+        submitted = self.call(self.c, 'submit', data)
+        self.assertEqual(submitted['claimable_at'], at(390, 1))
+        self.now = at(390)
+        self.assertEqual(self.call(self.c, 'submit', data), submitted)
+        self.reject('review_pending', self.c, 'claim-payment', ref)
+        self.assertFalse(self.call(self.c, 'show', self.task)['can_claim_payment'])
+        self.now = at(390, 1)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.reject('expired', self.b, 'claim-payment', self.ref)
+        for actor in (self.a, self.b):
+            self.reject('forbidden', actor, 'claim-payment', ref)
+        self.assertNotIn('claimable_at', self.call(self.b, 'show', self.task))
+        for actor, action in ((self.a, 'reviews'), (self.c, 'deliveries')):
+            item, = self.call(actor, action, {'before': 0})['items']
+            self.assertEqual(item['claimable_at'], at(390, 1))
+            self.assertEqual(item['can_claim_payment'], actor == self.c)
+        self.call(self.c, 'publish-profile', {'body': 'test', 'share_record': True})
+        op = (self.c, 'claim-payment', ref)
+        with connect(self.path) as db:
+            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='claim-payment'
+                          BEGIN SELECT RAISE(ABORT,'after transfers'); END''')
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.call(*op)
+            db.execute('DROP TRIGGER interrupt')
+        self.assertEqual(self.call(self.c, 'wallet')['escrow_g'], 200)
+        receipt = self.call(*op)
+        self.assertEqual(self.call(*op), receipt)
+        self.reject('state_changed', *op, 'again')
+        self.assertEqual((receipt['worker_reward_g'], receipt['total_deposit_g']), (600, 200))
+        for actor, amount in ((self.a, 500), (self.b, 900), (self.c, 1600)):
+            wallet = self.call(actor, 'wallet')
+            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (amount, 0))
+        for actor, action in ((self.a, 'outcomes'), (self.c, 'attempts')):
+            page = self.call(actor, action, {'before': 0})
+            self.assertEqual((page['counts']['claimed'], page['counts']['accepted']), (1, 0))
+            item, = page['items']
+            self.assertEqual((item['state'], item['closing_event_id']), ('claimed', receipt['event_id']))
+        worker = self.call(self.c, 'me')['member_id']
+        profile = self.call(self.a, 'profile', {'member_id': worker})
+        self.assertNotIn('claimed', profile['closed_counts'])
+        self.assertEqual(sum(profile['closed_counts'].values()), 0)
+        self.assert_ledger(3000)
+
+    def test_dispute_after_window_blocks_claim_until_settlement(self):
+        self.start_contract(self.options)
+        self.call(self.b, 'submit', self.ref | {'body': 'text'})
+        self.now = at(301)
+        self.assertTrue(self.call(self.b, 'show', self.task)['can_claim_payment'])
+        case = self.call(self.a, 'dispute', self.ref | {'body': 'reason'})
+        self.reject('state_changed', self.b, 'claim-payment', self.ref)
+        self.assertNotIn('claimable_at', self.call(self.b, 'deliveries', {'before': 0})['items'][0])
+        offer = self.call(self.b, 'propose', self.ref | {'after_id': case['event_id'], 'publisher_refund_g': 50})
+        self.call(self.a, 'settle', self.ref | {'offer_id': offer['event_id'], 'publisher_refund_g': 50})
+        self.reject('state_changed', self.b, 'claim-payment', self.ref)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1450)
+        self.assert_ledger(2000)
+
+    def test_dispute_accept_and_claim_are_mutually_exclusive(self):
+        self.start_contract(self.options)
+        self.call(self.b, 'submit', self.ref | {'body': 'text'})
+        self.now = at(300)
+        results = self.race((self.a, 'dispute', self.ref | {'body': 'reason'}),
+                            (self.a, 'accept', self.ref), (self.b, 'claim-payment', self.ref))
+        self.assertEqual(results.count('state_changed'), 2)
+        disputed = isinstance(results[0], dict)
+        self.assertEqual(self.show()['state'], 'disputed' if disputed else 'completed')
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 900 if disputed else 1500)
+        self.assert_ledger(2000)
