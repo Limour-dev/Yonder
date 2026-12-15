@@ -21,6 +21,8 @@ class Subcontract(ContractCase):
 
     def test_only_current_worker_can_fund_from_available_balance(self):
         self.start()
+        for actor in (self.a, self.b, self.c):
+            self.assertEqual(self.call(actor, 'show', self.task)['can_subcontract'], actor == self.b)
         self.reject('invalid_text', self.b, 'post', POST | {'parent_attempt_id': None})
         self.reject('not_found', self.b, 'post', POST | {'parent_attempt_id': self.task['task_id']})
         for actor in (self.a, self.c):
@@ -57,6 +59,7 @@ class Subcontract(ContractCase):
         self.reject('forbidden', self.a, 'accept', ref)
         paid = self.call(self.b, 'accept', ref)
         self.now = at(60)
+        self.assertFalse(self.call(self.b, 'show', self.task)['can_subcontract'])
         self.reject('expired', self.b, 'post', self.child, 'late')
         self.assertEqual(self.call(None, 'scan'), 0)
         parent = self.call(self.a, 'show', self.task)
@@ -82,6 +85,7 @@ class Subcontract(ContractCase):
         self.now = at(70)
         task = {'task_id': self.call(self.b, 'post', self.child)['task_id']}
         self.call(self.b, 'submit', self.ref | {'body': 'private work'})
+        self.assertFalse(self.call(self.b, 'show', self.task)['can_subcontract'])
         self.reject('state_changed', self.b, 'post', self.child, 'next')
         self.call(self.a, 'dispute', self.ref | {'body': 'private reason'})
         self.reject('state_changed', self.b, 'post', self.child, 'next')

@@ -75,6 +75,10 @@ async function api(action, data = {}, key) {
   if (response.status >= 500) throw Error('服务暂不可用，请稍后重试');
   if (!response.ok) {
     pending = null;
+    if (action === 'post' && data.parent_attempt_id && ['expired', 'state_changed'].includes(result.error)) {
+      const reason = result.error === 'expired' ? '本轮已超时' : '父单状态已变化';
+      throw Error(`${reason}，子单未发布。请从履约记录核对父单，不能将此草稿转到新一轮。`);
+    }
     if (action === 'post' && result.error === 'invalid_fields') {
       throw Error('请核对接单限制：使用本公会其他成员的 ID，不重复或冲突，并至少留一人可接单。');
     }
@@ -545,12 +549,7 @@ function chatLine({sender, name, sent_at, body, preview, truncated}) {
 function targetButton(memberId) {
   const button = text('button', '定向发单', 'quiet');
   button.onclick = () => {
-    const form = $('post');
-    if ([...new FormData(form).values()].some(Boolean) && !confirm('清空已有草稿并起草新的定向委托？')) return;
-    form.reset();
-    form.elements.target_member_id.value = memberId;
-    form.querySelector('details').open = true;
-    view('editor');
+    if (!openEditor(null, memberId)) return;
     notice('已填入指定成员 ID。合同对全公会可见，请勿复制私聊内容。尚未发布或扣款。');
   };
   return button;
@@ -900,15 +899,84 @@ $('nameNotices').onclick = () => run(() => list('name-notices'));
 $('more').onclick = () => run(() => list(listing, next));
 $('refresh').onclick = () => run(() => list(listing));
 $('reload').onclick = () => run(() => show(task.task_id));
-$('create').onclick = () => view('editor');
+// A child draft belongs to one attempt, not whichever detail was viewed last.
+let draftParent;
+function openEditor(parent = null, target = '') {
+  const form = $('post');
+  if (target || parent?.attempt_id !== draftParent?.attempt_id) {
+    if ([...new FormData(form).values()].some(Boolean) && !confirm('清空已有草稿并起草新委托？')) return false;
+    form.reset();
+    form.elements.target_member_id.value = target;
+    form.querySelector('details').open = Boolean(target);
+  }
+  draftParent = parent;
+  $('editorTitle').textContent = parent ? '自筹发布子单' : '发布委托';
+  $('parentContext').hidden = $('budget').hidden = !parent;
+  $('partners').replaceChildren();
+  if (parent) {
+    $('parentTitle').textContent = parent.title;
+    $('parentRef').textContent = parentReference(parent);
+  }
+  previewTerms();
+  view('editor');
+  notice('');
+  return true;
+}
+function parentReference(row) {
+  return `父单 ${row.task_id} · v${row.version} · 父尝试 ${row.attempt_id} · 执行截止 ${row.deadline_at}`;
+}
+$('create').onclick = () => openEditor();
+$('subcontract').onclick = () => run(async () => {
+  const {task_id, attempt_id} = task;
+  if ($('submit').elements.body.value && !confirm('发布子单后会离开父单并清除未提交的交付草稿。已另存草稿，继续分包？')) return;
+  const [row, wallet] = await Promise.all([api('show', {task_id}), api('wallet')]);
+  if (!row.can_subcontract || row.attempt_id !== attempt_id) throw Error('父尝试已变化或不能再分包，请刷新详情。');
+  openEditor({...row, available: wallet.available_g});
+});
+
+async function choosePartner(before = 0) {
+  const page = await api('inbox', {before});
+  const partners = $('partners');
+  if (!before) partners.replaceChildren();
+  else $('morePartners').remove();
+  for (const room of page.items) {
+    if (room.kind !== 'dm') continue;
+    const peer = room.members.find(m => m.member_id !== member);
+    const button = text('button', `指定 ${peer.member_id} · \u2068${peer.name}\u2069`, 'quiet');
+    button.onclick = () => {
+      $('post').elements.target_member_id.value = peer.member_id;
+      $('post').querySelector('details').open = true;
+      partners.replaceChildren();
+      notice(`已填入 ${peer.member_id}，请核对接单限制。没有复制私聊内容。`);
+    };
+    partners.append(button);
+  }
+  if (page.next_before) {
+    const more = text('button', '更多联系人', 'quiet');
+    more.id = 'morePartners';
+    more.onclick = () => run(() => choosePartner(page.next_before));
+    partners.append(more);
+  } else if (!partners.childElementCount) partners.append(text('small', '暂无私聊，也可在接单限制中填写指定成员 ID。'));
+}
+$('pickPartner').onclick = () => run(() => choosePartner());
 function previewTerms() {
-  const {duration_seconds, allow_subcontract, allow_dispute} = $('post').elements;
-  document.querySelector('#editor .terms').textContent = duration_seconds.value ?
+  const {duration_seconds, allow_subcontract, allow_dispute, reward_g} = $('post').elements;
+  if (draftParent) {
+    const left = draftParent.available - Number(reward_g.value);
+    $('budget').textContent = `起草时可用 ${money(draftParent.available)} · ` +
+      (left < 0 ? `还差 ${money(-left)}` : `托管后预计剩余 ${money(left)}`) + '，以发布时余额为准。';
+  }
+  document.querySelector('#post .terms').textContent = duration_seconds.value ?
     timedTerms(duration_seconds.value, allow_subcontract.checked, allow_dispute.checked) :
     allow_subcontract.checked || allow_dispute.checked ? '允许分包或异议须先填写执行时限。' : manual;
 }
 $('post').oninput = previewTerms;
-$('post').onreset = () => queueMicrotask(previewTerms);
+$('post').onreset = () => {
+  draftParent = null;
+  $('parentContext').hidden = $('budget').hidden = true;
+  $('editorTitle').textContent = '发布委托';
+  queueMicrotask(previewTerms);
+};
 previewTerms();
 
 const looksSealed = body => body.startsWith('yonder:hpke:');
@@ -976,9 +1044,19 @@ function renderNegotiation(row) {
   };
 }
 
+async function childJobs(parent_attempt_id, before = 0) {
+  const page = await api('list', {parent_attempt_id, before});
+  const jobs = $('childJobs');
+  if (!before) jobs.replaceChildren();
+  jobs.append(...page.items.map(card));
+  if (!jobs.childElementCount) jobs.append(text('small', '本轮暂无直接子单。'));
+  jobs.hidden = false;
+  $('moreChildren').hidden = !page.next_before;
+  $('moreChildren').onclick = () => run(() => childJobs(parent_attempt_id, page.next_before));
+}
 async function show(task_id, expectedAttempt) {
   const row = await api('show', {task_id});
-  if (expectedAttempt && row.attempt_id !== expectedAttempt) throw Error('尝试已变化，请刷新清单后重新核对。');
+  if (expectedAttempt && row.attempt_id !== expectedAttempt) throw Error('尝试已变化，未切换到新一轮。请从大厅核对当前委托。');
   if (task?.attempt_id !== row.attempt_id) $('submit').reset();
   task = row;
   view('detail');
@@ -1004,8 +1082,7 @@ async function show(task_id, expectedAttempt) {
   const supported = basic || simpleTimed;
   const deadline = row.deadline_at ? (row.state === 'working' ? ` · 执行截止 ${row.deadline_at}` : ' · 执行已停表') : '';
   $('terms').textContent = basic ? manual : simpleTimed ?
-    timedTerms(row.terms.duration_seconds, row.terms.subcontract, row.terms.dispute) + deadline +
-    (row.terms.subcontract ? ' · 发布子单请用 CLI' : '') :
+    timedTerms(row.terms.duration_seconds, row.terms.subcontract, row.terms.dispute) + deadline :
     (row.terms.dispute ? '约定允许提交后提出异议。请用 CLI 核对完整条款，未提异议时可用 CLI 直接验收。' : '仅供查看，请用 CLI 核对完整条款并操作。') +
     `${row.terms.template} · 时限 ${row.terms.duration_seconds} 秒${deadline}` +
     (row.total_deposit_g ? ` · 累计押金 ${money(row.total_deposit_g)}` : '') +
@@ -1023,6 +1100,13 @@ async function show(task_id, expectedAttempt) {
       $('terms').textContent += row.eligible_to_take ? ' · 你符合接单资格' : ' · 你当前不符合接单资格';
     }
   }
+  $('parentJob').hidden = !row.parent_attempt_id;
+  $('parentJob').onclick = () => run(() => show(row.parent_task_id, row.parent_attempt_id));
+  $('children').hidden = !(row.attempt_id && row.terms.subcontract);
+  $('children').onclick = () => run(() => childJobs(row.attempt_id));
+  $('childJobs').hidden = $('moreChildren').hidden = true;
+  $('childJobs').replaceChildren();
+  $('subcontract').hidden = !(supported && row.can_subcontract);
   $('claim').reset();
   $('claim').hidden = !(supported && row.eligible_to_take);
   $('timedConsent').hidden = !simpleTimed;
@@ -1039,7 +1123,7 @@ function commit(action, data, prompt) {
   if (!confirm(prompt)) return;
   run(() => write(action, data, async receipt => {
     if (action === 'post' || action === 'submit') $(action).reset();
-    for (const id of ['claim', 'decline', 'cancel', 'submit', 'accept', 'negotiation']) $(id).hidden = true;
+    for (const id of ['claim', 'decline', 'cancel', 'subcontract', 'submit', 'accept', 'negotiation']) $(id).hidden = true;
     await show(receipt.task_id);
     return `操作成功 · 收据 ${receipt.event_id}`;
   }));
@@ -1070,7 +1154,12 @@ $('post').onsubmit = event => {
     if (data.excluded_member_ids.some(id => !/^[a-f0-9]{32}$/.test(id))) return notice('请填写 32 位成员 ID。');
     limits += `\n排除 ${data.excluded_member_ids.join('、')}`;
   } else delete data.excluded_member_ids;
-  commit('post', data, `确认托管 ${money(data.reward_g)} 并公开发布？首次接单后不可撤单。${limits}`);
+  if (draftParent) {
+    data.parent_attempt_id = draftParent.attempt_id;
+    if (!data.duration_seconds) limits = '\n子单无期限，失联可能永久锁款。' + limits;
+    limits = `\n${parentReference(draftParent)}\n从本人余额出资，关联公开。父单不停表，责任不变，子单独立结算。${limits}`;
+  }
+  commit('post', data, `确认托管 ${money(data.reward_g)} 并公开发布${draftParent ? '子单' : ''}？首次接单后不可撤单。${limits}`);
 };
 $('cancel').onclick = () => commit('cancel', {task_id: task.task_id, version: task.version},
   `确认撤销委托 ${task.task_id} v${task.version} 并取回 ${money(task.reward_g)}？撤单不可恢复，合同仍对成员可见。`);

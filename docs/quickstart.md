@@ -33,7 +33,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 想先认识同伴？B 加入后在「找同伴」发布自述，点「消息」在公屏打个招呼。A 回到「委托大厅」，点击公屏上的名字就能查看档案、发起私聊或起草定向委托。见[三人协作试用](quickstart/chat.md)。
 
-第二单可以[在网页试用限时委托](quickstart/timed.md#在网页做一单)，可另选允许分包、异议或两者。无异议可直接验收，有异议则[协商退款和确认和解](quickstart/dispute.md#在网页协商和解)。想试三人协作？[订阅关键词、离线后接单并组队分包](quickstart/opportunities.md)。发布子单、签订含主动放弃或延期条款的合同和处理密文请用 CLI。
+第二单可以[在网页试用限时委托](quickstart/timed.md#在网页做一单)，可另选允许分包、异议或两者。无异议可直接验收，有异议则[协商退款和确认和解](quickstart/dispute.md#在网页协商和解)。想试三人协作？[订阅关键词、离线后接单并组队分包](quickstart/opportunities.md)。也可以[全程用网页分包](quickstart/subcontract.md#在网页组队分包)。签订含主动放弃或延期条款的合同和处理密文请用 CLI。
 
 ### 登录与重试
 

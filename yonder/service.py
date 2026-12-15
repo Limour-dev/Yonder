@@ -482,6 +482,8 @@ def query(db, actor, action, data, now):
                 result[role + '_name'] = names.display(db, row[role], now)
         result['terms'] = json.loads(row['terms'])
         result.update(eligibility_status(actor, row, result['terms'], now))
+        result['can_subcontract'] = (actor == row['worker'] and row['state'] == 'working'
+                                     and bool(result['terms']['subcontract']) and now < row['deadline_at'])
         if actor != row['publisher']:
             result['terms'].pop('member_filter', None)
         if row['parent_attempt_id']:

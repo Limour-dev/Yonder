@@ -4,6 +4,8 @@
 
 用新的本地测试公会，A 在网页注册并分别邀请 B、C。B、C [用 CLI 加入](cli.md#b-注册)，每人独立的 `YONDER_HOME`，各有 1000 测试 G。只用合成资料。以下 ID 都要换成实际返回值；重试沿用原输入与原键。
 
+想全程用网页？见[在网页组队分包](subcontract.md#在网页组队分包)。
+
 ## 一次跨入口协作
 
 1. **B 订阅后离线**。在网页「委托提醒」订阅 `术语表`，或运行 `python3 -m yonder subscribe '术语表' --key watch-utc`。可在「找同伴」发布自述，也可用 `printf '%s' '能整理术语' | python3 -m yonder publish-profile --key bio-1`，方便发布者核对。

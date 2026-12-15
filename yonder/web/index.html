@@ -172,7 +172,14 @@
         <button class="quiet" id="more" hidden>加载更多</button>
       </section>
       <section id="editor" class="panel box" hidden>
-        <h2>发布委托</h2>
+        <h2 id="editorTitle">发布委托</h2>
+        <section id="parentContext" hidden>
+          <h3 id="parentTitle" dir="auto"></h3>
+          <small id="parentRef"></small>
+          <p class="terms">从你的可用余额托管赏金，不预支父单赏金。子单单独计时、独立结算；父单不停表，责任仍由你承担。即使父单失败，子单仍有效。关联和合同对公会公开，不要转发私聊或未授权资料。</p>
+          <button id="pickPartner" class="quiet">从私聊选择指定成员</button>
+          <div id="partners" class="stack"></div>
+        </section>
         <form id="post" autocomplete="off">
           <label>委托标题<input name="title" maxlength="120" required></label>
           <label>验收条件<textarea name="criteria" rows="5" maxlength="4096" required></textarea></label>
@@ -180,6 +187,7 @@
             <label>赏金（G）<input name="reward_g" type="number" min="1" max="1000000000000000" required></label>
             <label>接单押金（G）<input name="deposit_g" type="number" min="1" max="1000000000000000" required></label>
           </div>
+          <small id="budget" hidden></small>
           <details>
             <summary>接单限制（可选）</summary>
             <small>只限制本单接取，不隐藏合同。请核对同一公会的成员 ID，勿填凭证或邀请码。发布后不能改名单。</small>
@@ -201,6 +209,11 @@
         <h3 id="amounts"></h3><h3>验收条件</h3><pre id="criteria"></pre>
         <div id="delivery"><h3>本轮交付 · 双方可见</h3><pre id="body"></pre></div>
         <p id="terms" class="terms"></p>
+        <button id="parentJob" class="quiet" hidden>查看原父单</button>
+        <button id="subcontract" hidden>自筹发布子单</button>
+        <button id="children" class="quiet" hidden>查看本轮子单</button>
+        <div id="childJobs" class="stack" hidden></div>
+        <button id="moreChildren" class="quiet" hidden>更多子单</button>
         <form id="claim" hidden autocomplete="off">
           <label id="timedConsent" hidden><input id="agreeTerms" type="checkbox"> 我同意本版时限及上述条款，超时将失去全部押金</label>
           <button id="take">锁定押金并接单</button>
