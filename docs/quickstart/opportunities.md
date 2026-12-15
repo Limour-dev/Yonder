@@ -32,7 +32,7 @@
    分别从 `outcomes` 和 `attempts --closed` 找到同一轮的 `closing_event_id`，各自在网页「交易流水」[按事件查流水](cli.md#按事件查本人流水)，或用 `python3 -m yonder history --event-id CLOSING_EVENT_ID` 查账。主单 A、B 应看到同一笔 500 G 付款，只有 B 看到退押 100 G；子单 B、C 应看到同一笔 200 G 付款，只有 C 看到退押 50 G。
    不给 B、C 任何编号，让两人各自在「交易流水」点[「只看赏金收付」](cli.md#只看赏金收付)，或运行 `python3 -m yonder history --payments`。B 应能区分主单收款与子单付款；C 应能找到同一笔子单付款。对照子单的 `event_id` 和 `event_task.parent_attempt_id`，C 应看到另退押 `deposit_returned_g: 50`，B 应看到本人退款 `publisher_refund_g: 0`。两人再按事件查原流水，核对 `event_totals.net_delta_g`：B 为 −200 G，C 为 +200 G。请 C 说明可用余额为什么增加了 250 G。
    如果同名子单有多笔，B 从与 C 的私聊点[「核对双方赏金收付」](cli.md#按同伴核对双方赏金)，C 用 `python3 -m yonder history --payments-with B_MEMBER_ID`。两人应找到同一个结案事件，`counterparty_id` 各自指向对方。B 不应在这里看到 A 支付的主单赏金。
-   若只知道子单 ID，B、C 分别运行 `python3 -m yonder history --task-id CHILD_TASK_ID`，或在「交易流水」选[「按委托（所有版本）」](cli.md#按委托核对各版流水)。从各自的 `pay` 核对同一事件与子尝试。查主单不会带出子单支出。
+   若只知道子单 ID，B、C 分别运行 `python3 -m yonder history --task-id CHILD_TASK_ID`，或在「交易流水」选[「按委托（所有版本）」](cli.md#按委托核对各版流水)。从各自的 `pay` 核对同一事件与子尝试。两人查到的 `task_totals.net_delta_g` 分别应为 −200 G、+200 G，托管变动均为 0 G。让 B 再查主单，应见 +500 G，不含子单支出。
 7. **让新成员找到答案**。验收后不会自动公开交付。A 可以另写一篇有权分享的[图书馆文献](library.md)，再邀请 D 通过关键词搜索、阅读，试着[解决一道新题](library.md#用新问题检验复用)。引用与再发布由 D 自行决定。
 
 ## 离线后继续交付

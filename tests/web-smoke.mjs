@@ -425,7 +425,8 @@ test('Child review: check my original parent attempt in place after a retake', a
       await click('#closing .taskTransfers');
       await check(`q('heading').innerText.includes('委托 ${child.task_id}') && q('items').childElementCount === 3 &&
         q('items').innerText.includes('接单锁押 · v1') && !q('items').innerText.includes('发单出资')`);
-      await check(`q('listSummary').hidden && !q('listSummary').textContent`);
+      await check(`!q('listSummary').hidden && q('listSummary').innerText.includes('各版共 3 笔') &&
+        q('listSummary').innerText.includes('可用 +200 G · 托管 0 G · 合计 +200 G')`);
       await click('#ledger');
       await click('#items button');
     } else {
@@ -435,13 +436,49 @@ test('Child review: check my original parent attempt in place after a retake', a
       await evaluate(`q('historyScope').value = 'task_id'; q('transferId').value = '${child.task_id}'`);
       await click('#findTransfers button');
       await check(`q('items').innerText.includes('请核对委托 ID') && !q('items').querySelector('.entry') && q('eventTask').hidden`);
+      await check(`q('listSummary').hidden && !q('listSummary').textContent`);
     }
     await click('#allTransfers');
     await check(`!q('transferId').value && q('allTransfers').hidden && q('items').innerText.includes('初始金')`);
+    await check(`q('listSummary').hidden && !q('listSummary').textContent`);
     await check(`q('eventTask').hidden && !q('eventTask').textContent`);
     await click('#work');
     await check(`q('findTransfers').hidden`);
   }
+});
+
+test('Task ledger: keep the first read totals across pages until refresh', async t => {
+  const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  const terms = ['--duration-seconds', '600', '--allow-abandon'];
+  const task = cli(['post', '主单', '--criteria', 'text', '--reward', '500', '--deposit', '1',
+    ...terms, '--key', 'post'], '', 'A');
+  const take = v => cli(['take', task.task_id, '--version', String(v), ...terms, '--key', `take-${v}`]);
+  for (let v = 1; v <= 10; v++) {
+    const result = cli(['abandon', take(v).attempt_id, '--key', `stop-${v}`], 'private note');
+    assert.equal(result.forfeit_g, 1);
+  }
+  const last = take(11);
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  await click('#ledger');
+  await evaluate(`q('historyScope').value = 'task_id'; q('transferId').value = '${task.task_id}'`);
+  await click('#findTransfers button');
+  const initial = `q('listSummary').innerText.includes('各版共 21 笔') &&
+    q('listSummary').innerText.includes('可用 -11 G · 托管 +1 G · 合计 -10 G')`;
+  await check(`${initial} && q('items').childElementCount === 20 && !q('more').hidden`);
+  cli(['submit', last.attempt_id, '--key', 'submit'], 'private delivery');
+  cli(['accept', last.attempt_id, '--key', 'accept'], '', 'A');
+  await click('#more');
+  await check(`${initial} && q('items').childElementCount === 21 && q('more').hidden`);
+  await click('#refresh');
+  await check(`q('listSummary').innerText.includes('各版共 23 笔') &&
+    q('listSummary').innerText.includes('可用 +500 G · 托管 0 G · 合计 +500 G') &&
+    q('items').innerText.includes('收到赏金 · 510 G') && !q('items').textContent.includes('private')`);
 });
 
 test('Child reviews and spending: find an older submission, then reconcile across pages', async t => {

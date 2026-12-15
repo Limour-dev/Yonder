@@ -202,6 +202,15 @@ class Subcontract(ContractCase):
         self.assertEqual(self.call(self.c, 'wallet')['available_g'], 1200)
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 700)
         retry = self.call(self.b, 'take', self.take | {'version': 2}, 'again')
+        for actor, scope, count, available, escrow in (
+            (self.a, self.task, 2, -500, 600),  # Reopened pool includes B's first deposit.
+            (self.b, self.task, 3, -200, 100),  # Second deposit still locked; no child payment.
+            (self.b, task, 2, -200, 0),
+            (self.c, task, 3, 200, 0),
+        ):
+            totals = self.call(actor, 'history', scope | {'before': 0})['task_totals']
+            self.assertEqual(totals, dict(transfer_count=count, available_delta_g=available,
+                                          escrow_delta_g=escrow, net_delta_g=available + escrow))
         self.reject('expired', self.b, 'post', self.child, 'late')
         new_link = {'before': 0, 'parent_attempt_id': retry['attempt_id']}
         self.assertEqual(self.call(self.b, 'list', new_link)['items'], [])

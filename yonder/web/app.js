@@ -525,7 +525,7 @@ function childOutcomes(node, parent_attempt_id) {
   node.append(toggle, panel);
 }
 
-function eventSummary(totals) {
+function balanceSummary(totals) {
   return `我的账户变动：可用 ${change(totals.available_delta_g)} · 托管 ${change(totals.escrow_delta_g)} · 合计 ${change(totals.net_delta_g)}`;
 }
 
@@ -538,7 +538,7 @@ function closingTransfers(node, event_id) {
       // A single closing event has at most three transfers; history filters by account owner.
       const {items, event_totals} = await api('history', {event_id, before: 0});
       rows.replaceChildren(...items.map(transfer));
-      if (event_totals) rows.prepend(text('p', eventSummary(event_totals)));
+      if (event_totals) rows.prepend(text('p', balanceSummary(event_totals)));
       if (!items.length) rows.append(text('p', '未查到本人流水，请核对结案事件。'));
     }
     rows.hidden = !rows.hidden;
@@ -1470,6 +1470,30 @@ async function list(action, before = 0, filters = {}) {
   await refreshAccount(action === 'name-notices' ? page : undefined);
 }
 
+function renderListSummary(action, page, incomingOnly) {
+  const summary = $('listSummary');
+  const totals = page.task_totals ?? page.event_totals;
+  summary.hidden = !totals && !(page.total && page.counts);
+  if (summary.hidden) {
+    summary.textContent = '';
+  } else if (totals) {
+    const scope = page.task_totals ? `各版共 ${totals.transfer_count} 笔 · ` : '';
+    summary.textContent = scope + balanceSummary(totals);
+  } else {
+    const labels = action === 'disputes' ? offerStates : workStates;
+    const counts = Object.keys(labels).filter(key => page.counts[key])
+      .map(key => `${labels[key]} ${page.counts[key]}`);
+    const labelsByList = {attempts: `接单共 ${page.total} 次`, postings: `未交付 ${page.total} 单`,
+      closed: `已结案 ${page.total} 次`,
+      work: `未提交 ${page.total} 单`,
+      deliveries: `未结案 ${page.total} 单（不会自动验收或放款）`,
+      disputes: `${incomingOnly ? '筛选结果' : '未解决'} ${page.total} 单`,
+      reviews: `未结案 ${page.total} 单`, outcomes: `已结案 ${page.total} 单`};
+    const total = labelsByList[action];
+    summary.textContent = `${total} · ${counts.join(' · ')}`;
+  }
+}
+
 function renderList(action, before, page, filters = {}) {
   const {incoming: incomingOnly, parent_attempt_id} = filters;
   if (action === 'disputes') {
@@ -1497,25 +1521,9 @@ function renderList(action, before, page, filters = {}) {
     if (event_id) $('heading').textContent = `${heading} · 事件 ${event_id}`;
     if (task_id) $('heading').textContent = `${heading} · 委托 ${task_id}（所有版本，不含子单）`;
   }
-  const summary = $('listSummary');
-  summary.hidden = !page.event_totals && !(page.total && page.counts);
-  if (summary.hidden) {
-    summary.textContent = '';
-  } else if (page.event_totals) {
-    summary.textContent = eventSummary(page.event_totals);
-  } else {
-    const labels = action === 'disputes' ? offerStates : workStates;
-    const counts = Object.keys(labels).filter(key => page.counts[key])
-      .map(key => `${labels[key]} ${page.counts[key]}`);
-    const totals = {attempts: `接单共 ${page.total} 次`, postings: `未交付 ${page.total} 单`,
-      closed: `已结案 ${page.total} 次`,
-      work: `未提交 ${page.total} 单`,
-      deliveries: `未结案 ${page.total} 单（不会自动验收或放款）`,
-      disputes: `${incomingOnly ? '筛选结果' : '未解决'} ${page.total} 单`,
-      reviews: `未结案 ${page.total} 单`, outcomes: `已结案 ${page.total} 单`};
-    const total = totals[action];
-    summary.textContent = `${total} · ${counts.join(' · ')}`;
-  }
+  // The task total covers all pages as of the first read. Appending older
+  // transfers must not replace it with a subtotal or a newer snapshot.
+  if (!before || !filters.task_id) renderListSummary(action, page, incomingOnly);
   if (!before) $('items').replaceChildren();
   // Extension or retake on another device can move a job past our cursor.
   if (action === 'work' && before) {

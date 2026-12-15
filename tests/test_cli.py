@@ -520,7 +520,11 @@ class TwoClients(ClientCase):
             rows = page['items']
             self.assertEqual([(r['kind'], r['amount_g'], r['available_delta_g'], r['escrow_delta_g'])
                               for r in rows], expected)
-            ledger = self.cli(who, 'history', '--task-id', task)['items']
+            task_page = self.cli(who, 'history', '--task-id', task)
+            ledger = task_page['items']
+            net = totals['net_delta_g']
+            self.assertEqual(task_page['task_totals'], dict(transfer_count=len(ledger), available_delta_g=net,
+                                                            escrow_delta_g=0, net_delta_g=net))
             self.assertEqual(ledger[:2], [r | {'event_task': page['event_task']} for r in rows])
             actions = ['post'] if who == 'A' else ['extend', 'take']
             self.assertEqual([r['event_task']['action'] for r in ledger[2:]], actions)

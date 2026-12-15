@@ -162,7 +162,8 @@ def arguments():
                                help='my transfers for one event, balance changes (omit --before for totals), '
                                     'and related task version and attempt if any')
             scope.add_argument('--task-id', default=argparse.SUPPRESS,
-                               help='my transfers across all versions of this task, excluding subcontracts')
+                               help='my transfers across all versions of this task, excluding subcontracts; '
+                                    'omit --before for totals across all pages')
             scope.add_argument('--payments', action='store_true', default=argparse.SUPPRESS,
                                help='reward payments I sent or received, with my refund or deposit return shown separately')
             scope.add_argument('--payments-with', dest='counterparty_id', metavar='MEMBER_ID', default=argparse.SUPPRESS,

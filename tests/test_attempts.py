@@ -95,6 +95,10 @@ class Attempts(ContractCase):
             self.assertNotIn('private', str(ledger))
             self.assertEqual([(r['event_task']['version'], r['kind'], r['amount_g']) for r in ledger['items']], expected)
             self.assertEqual(sum(r['escrow_delta_g'] for r in ledger['items']), 0)
+            net = -500 if actor == self.a else 500  # 725 paid, including B's own earlier losses.
+            self.assertEqual(ledger['task_totals'], dict(transfer_count=len(expected), available_delta_g=net,
+                                                         escrow_delta_g=0, net_delta_g=net))
+            self.assertNotIn('event_totals', ledger)
             for row in ledger['items']:
                 event = self.call(actor, 'history', dict(before=0, event_id=row['event_id']))
                 self.assertEqual(row['event_task'], event['event_task'])
@@ -124,6 +128,7 @@ class Attempts(ContractCase):
         query = self.task | {'before': 0}
         empty = self.call(self.c, 'history', query)
         self.assertEqual(empty['items'], [])
+        self.assertNotIn('task_totals', empty)
         self.assertEqual(self.call(self.c, 'history', query | {'task_id': '0' * 32}), empty)
         self.reject('invalid_text', self.c, 'history', query | {'task_id': 'bad'})
         self.reject('invalid_fields', self.c, 'history', query | {'event_id': self.claim['event_id']})
@@ -142,12 +147,19 @@ class Attempts(ContractCase):
         self.assertEqual(len(first['items']), PAGE_SIZE)
         second = self.call(self.b, 'history', query | {'before': first['next_before']})
         self.assertIsNone(second['next_before'])
+        losses = PAGE_SIZE // 2 + 1
+        self.assertEqual(first['task_totals'], dict(transfer_count=2 * losses, available_delta_g=-losses,
+                                                    escrow_delta_g=0, net_delta_g=-losses))
+        self.assertNotIn('task_totals', second)
         rows = first['items'] + second['items']
         self.assertEqual([r['kind'] for r in rows], ['forfeit', 'lock'] * (PAGE_SIZE // 2 + 1))
         self.assertEqual([r['seq'] for r in rows], sorted({r['seq'] for r in rows}, reverse=True))
         self.assertEqual({r['event_task']['task_id'] for r in rows}, {self.task['task_id']})
         self.assertNotIn(last['attempt_id'], str(rows))
-        paid = self.call(self.c, 'history', query)['items']
+        ledger = self.call(self.c, 'history', query)
+        self.assertEqual(ledger['task_totals'], dict(transfer_count=3, available_delta_g=500 + losses,
+                                                     escrow_delta_g=0, net_delta_g=500 + losses))
+        paid = ledger['items']
         self.assertEqual([r['kind'] for r in paid], ['return', 'pay', 'lock'])
         self.assertEqual({r['event_task']['attempt_id'] for r in paid}, {last['attempt_id']})
         self.assert_ledger(3000)

@@ -420,12 +420,22 @@ def transfer_history(db, actor, before, event_id=None, task_id=None, payments=Fa
                 params += (counterparty_id,)
     result = page(db, sql + ' ORDER BY t.seq DESC LIMIT ?', params)
     rows = result['items']
-    # Never label a cursor slice or a partial page as the whole event.
-    if event_id and rows and not before and result['next_before'] is None:
-        available = sum(row['available_delta_g'] for row in rows)
-        escrow = sum(row['escrow_delta_g'] for row in rows)
-        result['event_totals'] = dict(available_delta_g=available, escrow_delta_g=escrow,
-                                      net_delta_g=available + escrow)
+    if rows and not before and (task_id or (event_id and result['next_before'] is None)):
+        if result['next_before'] is None:
+            count = len(rows)
+            available = sum(row['available_delta_g'] for row in rows)
+            escrow = sum(row['escrow_delta_g'] for row in rows)
+        else:
+            # Only long task histories need a second pass. Reuse the exact visibility
+            # filter and sum in ledger order, in the same read transaction.
+            aggregate = f'''SELECT count(*),sum(available_delta_g),sum(escrow_delta_g)
+                            FROM ({sql} ORDER BY t.seq)'''
+            count, available, escrow = db.execute(aggregate, params).fetchone()
+        totals = dict(available_delta_g=available, escrow_delta_g=escrow, net_delta_g=available + escrow)
+        if task_id:
+            result['task_totals'] = totals | {'transfer_count': count}
+        else:
+            result['event_totals'] = totals
     if rows and (event_id or task_id or payments):
         contexts = transfer_contexts(db, {row['event_id'] for row in rows})
         if event_id is None:

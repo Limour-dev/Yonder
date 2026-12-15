@@ -80,6 +80,7 @@
 - `history` 传 `before`（首屏 0），可另传 `event_id` [查一笔事件的本人流水](quickstart/cli.md#按事件查本人流水)。指定事件时用 `transfers_by_event(event_id)` 按流水序号倒序取记录，逐笔查来源与去向账户的 `owner`。只有至少一端属于本人时才返回该笔，不能按事件发起人授权。无可见流水时不区分事件不存在、未转账或属于他人。
 - 按事件查询时，仅本页有本人可见的委托流水才在顶层附 `event_task`，不返回事件收据。按 `events.action` 区分 `object_id`：发单取委托首版，撤单取撤销时的终版；接单、延期、验收、领款、和解、放弃和超时按尝试查原合同。`version` 与 `parent_attempt_id` 来自该版，`current_version` 仅用于识别换版。
 - `history` 也可用 `task_id` 代替 `event_id` [核对同一委托的各版流水](quickstart/cli.md#按委托核对各版流水)。按委托赏金账户及本人在该委托历次尝试的押金账户匹配转账任一端，再核对两端归属。罚押同时命中两端也只列一笔。只为本页命中的事件批量查原合同，每笔附 `items[].event_task`，不递归父子单。
+- 按委托从头查（`before=0`）且有本人流水时，`task_totals` 返回全部可见流水笔数 `transfer_count`、可用和托管变动 `available_delta_g`、`escrow_delta_g` 及两者之和 `net_delta_g`。一页能列完时直接合计；否则在同一读事务内复用归属与委托筛选，按流水序号升序做整数求和，不用当页小计代替。续页不重复汇总，网页追加旧流水时保留首屏合计。
 - `history` 的 `payments: true` 与 `event_id`、`task_id`、`counterparty_id` 互斥。[只看赏金收付](quickstart/cli.md#只看赏金收付)在本人账户两端筛选 `kind='pay'` 后分页，再批量查本页 `items[].event_task`。按本页 `pay` 序号批量查同事件转回本人钱包的 `return`。收款方以尝试 ID 匹配 `deposit_returned_g`，付款方以赏金账户 ID 匹配 `publisher_refund_g`。仅付款方按委托 ID 核对本人 `fund` 出资，减去退款得到 `publisher_spent_g`；付款额减去实付即 `prior_forfeit_g`。不从结案事件发起人推断收付方向。
 - `history` 可用 `counterparty_id` 代替 `payments: true` [只查与某位同伴的赏金收付](quickstart/cli.md#按同伴核对双方赏金)。两种赏金查询都按转账另一端的账户归属返回 `items[].counterparty_id`。先限定本人账户参与的 `pay`，按需匹配对方，再排序分页。无需查询成员档案或私聊；对方 ID 不存在和双方没有付款都返回空页。
 - `history` 每笔按本人账户分类计算 `available_delta_g`（钱包）和 `escrow_delta_g`（其余本人账户，与 `wallet` 口径一致）。转入为正，转出为负；两端都属于本人时两端都算。无归属的发行和租金账户均不算本人账户。不改变原 `amount_g`、转账种类或顺序，不从整页金额推断某次结案所得。
