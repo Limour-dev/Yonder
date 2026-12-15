@@ -1,0 +1,253 @@
+"""Single-node test G: ownership intervals, issuance, transfers and recovery."""
+
+from tests.client import ClientCase
+from tests.contracts import ContractCase, DURATION, POST, at
+from tests.guild import GuildTest
+from yonder.store import MAX_G, backup, initialize
+
+DAY = 86400
+
+
+class Income(ContractCase):
+    def test_offline_cap_fractional_claim_and_restore(self):
+        self.reject('ubi_limit', self.a, 'claim-ubi', dict(amount_g=1))
+        self.now = at(DAY // 4)
+        self.assertEqual(self.call(self.a, 'ubi')['pending_g'], 2)
+        self.reject('ubi_limit', self.a, 'claim-ubi', dict(amount_g=3))
+        self.call(self.a, 'claim-ubi', dict(amount_g=2))
+        self.now = at(DAY // 2 - 1, 999999)
+        self.assertEqual(self.call(self.a, 'ubi')['pending_g'], 2)
+        self.now = at(DAY // 2)
+        self.assertEqual(self.call(self.a, 'ubi')['pending_g'], 3)
+        self.now = at(100 * DAY)
+        info = self.call(self.a, 'ubi')
+        self.assertEqual((info['pending_g'], info['stopped_by']), (300, ['unclaimed_cap']))
+        self.assertEqual(info, self.call(self.a, 'ubi'))
+        self.assert_ledger(2002)
+        request = (self.a, 'claim-ubi', dict(amount_g=300), 'wake')
+        receipt = self.call(*request)
+        restored = self.path.parent / 'copy'
+        backup(self.path, restored)
+        self.path = restored
+        self.now = at(100 * DAY + 1)
+        self.assertEqual(receipt, self.call(*request))
+        self.reject('idempotency_conflict', self.a, 'claim-ubi', dict(amount_g=299), 'wake')
+        after = self.call(self.a, 'ubi')
+        self.assertEqual((after['pending_g'], after['total_whole_g']), (0, info['total_whole_g']))
+        self.assertEqual(self.call(self.a, 'wallet')['available_g'], 1302)
+        self.now = at(DAY)
+        self.reject('clock_error', self.a, 'claim-ubi', dict(amount_g=1), 'past')
+        self.assert_ledger(2302)
+
+    def test_racing_claims_and_private_receipt(self):
+        self.now = at(DAY)
+        args = self.a, 'claim-ubi', dict(amount_g=10)
+        results = self.race((*args, 'one'), (*args, 'two'))
+        self.assertEqual(results.count('ubi_limit'), 1)
+        receipt = next(r for r in results if isinstance(r, dict))
+        lookup = dict(before=0, event_id=receipt['event_id'])
+        self.assertEqual(self.call(self.b, 'history', lookup)['items'], [])
+        self.assertEqual(self.call(self.a, 'history', lookup)['items'][0]['source'], 'issuance')
+        self.reject('invalid_fields', self.a, 'ubi', dict(member_id=self.call(self.b, 'me')['member_id']))
+        self.assert_ledger(2010)
+
+    def test_policy_and_amount_validation(self):
+        for policy in (dict(daily_g=True), dict(daily_g=0), dict(unclaimed_cap_g=-1),
+                       dict(asset_limit_g=5000), dict(gift_threshold_g=2999), dict(gift_threshold_g=MAX_G+1)):
+            with self.assertRaises(ValueError):
+                initialize(self.path.parent / 'invalid', 1, **policy)
+        peer = self.call(self.b, 'me')['member_id']
+        for n in (0, -1, 1.5, True, MAX_G+1):
+            for action, data in [('claim-ubi', {}), ('gift', dict(member_id=peer)),
+                                 ('sponsor', dict(task_id='1'*32, version=1))]:
+                self.reject('invalid_integer', self.a, action, data | dict(amount_g=n))
+        self.reject('invalid_key', self.a, 'claim-ubi', dict(amount_g=1), '')
+        self.reject('unauthorized', self.c, 'gift', dict(member_id=peer, amount_g=1))
+
+    def test_issuance_limit_preserves_entitlement(self):
+        from unittest.mock import patch
+        self.now = at(DAY)
+        with patch('yonder.store.MAX_G', 2000):
+            self.reject('issuance_limit', self.a, 'claim-ubi', dict(amount_g=1))
+        self.assertEqual(self.call(self.a, 'ubi')['pending_g'], 10)
+        self.assert_ledger(2000)
+
+
+class Thresholds(ContractCase):
+    policy = dict(asset_limit_g=1005, gift_threshold_g=1100)
+    rare_names = ('rare',)
+
+    def test_cap_and_resumption_after_spending_not_escrow(self):
+        self.start_contract(DURATION)
+        self.now = at(DAY)
+        for actor in (self.a, self.b):
+            info = self.call(actor, 'ubi')
+            self.assertEqual((info['owned_g'], info['pending_g'], info['stopped_by']), (1000, 5, ['asset_limit']))
+        self.call(None, 'scan')
+        self.now = at(100 * DAY)
+        self.assertEqual(self.call(self.b, 'ubi')['pending_g'], 105)
+        self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 1000)  # not the forfeit
+        self.call(self.a, 'claim-ubi', dict(amount_g=5))
+        self.call(self.a, 'rent-memory', dict(lease_id='0'*32, price_g=10))
+        self.now = at(100 * DAY + DAY // 2)
+        self.assertEqual(self.call(self.a, 'ubi')['pending_g'], 5)
+        self.assert_ledger(2005)
+
+    def test_bid_stays_owned_until_rent(self):
+        auction = self.call(self.b, 'rare-names', dict(before=0))['items'][0]['auction_id']
+        self.call(self.b, 'bid-name', dict(auction_id=auction, amount_g=30))
+        self.now = at(DAY)
+        self.assertEqual(self.call(self.b, 'ubi')['pending_g'], 5)
+        self.call(None, 'scan')
+        self.now = at(2 * DAY)
+        self.assertEqual(self.call(self.b, 'ubi')['pending_g'], 15)
+
+    def test_gifts_cross_thresholds_and_retain_earned_income(self):
+        self.start_contract({})
+        self.now = at(DAY // 4)
+        self.call(self.b, 'submit', self.ref | dict(body='ok'))
+        self.call(self.a, 'accept', self.ref)
+        self.now = at(DAY * 2)
+        self.assertEqual(self.call(self.b, 'ubi')['pending_g'], 2)
+        self.assertEqual(self.call(self.b, 'ubi')['giftable_g'], 402)
+        peer = self.call(self.c, 'join', self.invitation())['member_id']
+        gift = dict(member_id=peer, amount_g=402)
+        receipt = self.call(self.b, 'gift', gift)
+        self.assertEqual(receipt, self.call(self.b, 'gift', gift))
+        self.reject('idempotency_conflict', self.b, 'gift', gift | dict(amount_g=1))
+        self.reject('gift_limit', self.b, 'gift', gift | dict(amount_g=1), 'again')
+        self.call(self.b, 'claim-ubi', dict(amount_g=2))
+        self.now = at(10 * DAY)
+        self.assertEqual(self.call(self.b, 'ubi')['total_whole_g'], 1100)
+        self.assertEqual(self.call(self.c, 'ubi')['pending_g'], 0)
+        self.assertEqual(self.call(self.c, 'wallet')['available_g'], 1402)
+        lookup = dict(before=0, event_id=receipt['event_id'])
+        self.assertEqual(self.call(self.a, 'history', lookup)['items'], [])
+        for actor, amount in [(self.b, -402), (self.c, 402)]:
+            self.assertEqual(self.call(actor, 'history', lookup)['event_totals']['available_delta_g'], amount)
+        self.assert_ledger(3002)
+
+
+class Giving(GuildTest):
+    policy = dict(asset_limit_g=700, gift_threshold_g=900)
+
+    def setUp(self):
+        super().setUp()
+        self.peer = self.call(self.b, 'me')['member_id']
+        self.task = dict(task_id=self.call(self.a, 'post', POST | DURATION)['task_id'])
+        self.first = self.task | dict(version=1, amount_g=70)
+
+    def test_gift_guard_and_shared_limit_under_race(self):
+        for target in (self.call(self.a, 'me')['member_id'], '0'*32):
+            self.reject('invalid_recipient', self.a, 'gift', dict(member_id=target, amount_g=1))
+        gift = dict(member_id=self.peer, amount_g=70)
+        self.call(self.a, 'post', POST | dict(reward_g=450), 'more')
+        self.assertEqual(self.call(self.a, 'ubi')['giftable_g'], 50)
+        self.reject('gift_limit', self.a, 'gift', gift)
+        self.reject('gift_limit', self.a, 'sponsor', self.first)
+        actor = self.call(self.a, 'me')['member_id']
+        results = self.race((self.b, 'gift', dict(member_id=actor, amount_g=70)),
+                            (self.b, 'sponsor', self.first))
+        self.assertEqual(results.count('gift_limit'), 1)
+        self.assertEqual(self.call(self.b, 'ubi')['giftable_g'], 30)
+        self.assert_ledger(2000)
+
+    def test_cancellation_refunds_each_source_and_preserves_version_context(self):
+        receipt = self.call(self.b, 'sponsor', self.first)
+        self.assertEqual(receipt, self.call(self.b, 'sponsor', self.first))
+        self.reject('state_changed', self.a, 'cancel', self.task | dict(version=1))
+        self.reject('state_changed', self.b, 'take', self.task | DURATION | dict(version=1))
+        self.call(self.a, 'sponsor', self.first | dict(version=2))
+        self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 1000)
+        self.assertEqual(self.call(self.b, 'ubi')['reserved_sponsorship_g'], 70)
+        self.reject('forbidden', self.b, 'cancel', self.task | dict(version=3))
+        result = self.call(self.a, 'cancel', self.task | dict(version=3))
+        self.assertEqual(result['publisher_refund_g'], 500)
+        for actor in (self.a, self.b):
+            self.assertEqual(self.call(actor, 'ubi')['giftable_g'], 100)
+            self.assertEqual(self.call(actor, 'wallet')['available_g'], 1000)
+        rows = self.call(self.b, 'history', self.task | dict(before=0))['items']
+        self.assertEqual([(t['kind'], t['event_task']['version']) for t in rows],
+                         [('sponsor_refund', 3), ('sponsor', 2)])
+        self.assertEqual(rows[0]['reference'], receipt['event_id'])
+        self.assert_ledger(2000)
+
+    def test_reopen_and_payment_keep_sponsors_separate_from_penalties(self):
+        self.call(self.c, 'join', self.invitation())
+        self.call(self.c, 'sponsor', self.first)
+        self.call(self.b, 'take', self.task | DURATION | dict(version=2))
+        self.assertEqual(self.call(self.c, 'ubi')['owned_g'], 930)
+        self.reject('state_changed', self.c, 'sponsor', self.first | dict(version=2), 'late')
+        self.now = at(60)
+        self.call(None, 'scan')
+        self.call(self.c, 'sponsor', self.first | dict(version=3, amount_g=30), 'more')
+        self.assertEqual(self.call(self.c, 'ubi')['owned_g'], 900)
+        self.reject('state_changed', self.a, 'cancel', self.task | dict(version=4))
+        take = self.call(self.b, 'take', self.task | DURATION | dict(version=4), 'retry')
+        ref = dict(attempt_id=take['attempt_id'])
+        self.call(self.b, 'submit', ref | dict(body='ok'))
+        self.reject('forbidden', self.c, 'accept', ref)
+        self.call(self.a, 'accept', ref)
+        for item in (self.call(self.a, 'show', self.task)['closing'],
+                     self.call(self.a, 'outcomes', dict(before=0))['items'][0],
+                     self.call(self.a, 'history', dict(before=0, payments=True))['items'][0]):
+            self.assertEqual((item['sponsored_g'], item['prior_forfeit_g'], item['publisher_spent_g']), (100, 100, 500))
+        self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 500)
+        self.assertEqual(self.call(self.b, 'ubi')['owned_g'], 1600)
+        self.assert_ledger(3000)
+
+    def test_settlement_cannot_refund_sponsorship_to_publisher(self):
+        self.call(self.c, 'join', self.invitation())
+        terms = DURATION | dict(allow_dispute=True)
+        task = self.call(self.a, 'post', POST | terms, 'negotiable')['task_id']
+        self.call(self.c, 'sponsor', self.first | dict(task_id=task))
+        take = self.call(self.b, 'take', terms | dict(task_id=task, version=2))
+        ref = dict(attempt_id=take['attempt_id'])
+        self.call(self.b, 'submit', ref | dict(body='ok'))
+        dispute = self.call(self.a, 'dispute', ref | dict(body='reason'))
+        proposal = ref | dict(after_id=dispute['event_id'], publisher_refund_g=500)
+        self.reject('invalid_amount', self.a, 'propose', proposal | dict(publisher_refund_g=501))
+        offer = self.call(self.a, 'propose', proposal)
+        self.call(self.b, 'settle', ref | dict(offer_id=offer['event_id'], publisher_refund_g=500))
+        for actor, expected in [(self.a, 1000), (self.b, 1070), (self.c, 930)]:
+            self.assertEqual(self.call(actor, 'ubi')['owned_g'], expected)
+        self.assert_ledger(3000)
+
+    def test_targeted_and_over_capacity_contributions_rejected(self):
+        target = self.call(self.a, 'post', POST | dict(target_member_id=self.peer), 'private')
+        self.reject('state_changed', self.b, 'sponsor', self.first | dict(task_id=target['task_id']))
+        for version in range(1, 17):
+            self.call(self.b, 'sponsor', self.first | dict(version=version, amount_g=1), str(version))
+        self.reject('state_changed', self.b, 'sponsor', self.first | dict(version=17, amount_g=1))
+        self.call(self.a, 'cancel', self.task | dict(version=17))
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
+        self.assert_ledger(2000)
+
+
+class IncomeCLI(ClientCase):
+    def boot(self):
+        self.server_command('init', self.guild, '--grant', '1000', '--ubi-daily', '86400000',
+                            '--ubi-cap', '20', '--ubi-limit', '1050', '--gift-threshold', '1100')
+        self.start(self.guild)
+
+    def test_signed_claim_gift_sponsor_and_restart(self):
+        a = self.cli('A', 'join', 'A', self.guild / 'root.invite')['member_id']
+        self.cli('A', 'invite', self.root / 'i')
+        self.cli('B', 'join', 'B', self.root / 'i')
+        self.assertEqual(self.cli('B', 'ubi')['pending_g'], 20)
+        claim = ('B', 'claim-ubi', '--amount', '20', '--key', 'claim')
+        receipt = self.cli(*claim)
+        task = self.cli('A', 'post', 'job', '--reward', '300', '--deposit', '1', '--criteria', 'text', '--key', 'p')['task_id']
+        attempt = self.cli('B', 'take', task, '--version', '1', '--key', 't')['attempt_id']
+        self.cli('B', 'submit', attempt, '--key', 's', body=b'ok')
+        self.cli('A', 'accept', attempt, '--key', 'a')
+        gift = ('B', 'gift', a, '--amount', '100', '--key', 'gift')
+        sent = self.cli(*gift)
+        job = self.cli('A', 'post', 'next', '--reward', '10', '--deposit', '1', '--criteria', 'text', '--key', 'p2')
+        self.cli('B', 'sponsor', job['task_id'], '--version', '1', '--amount', '100', '--key', 'top')
+        self.stop()
+        self.start(self.guild)
+        self.assertEqual(receipt, self.cli(*claim))
+        self.assertEqual(sent, self.cli(*gift))
+        self.assertEqual(self.cli('B', 'wallet')['available_g'], 1120)
+        self.assertEqual(self.cli('B', 'ubi')['giftable_g'], 40)

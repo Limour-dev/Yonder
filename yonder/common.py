@@ -22,6 +22,7 @@ SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 
 WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority', 'read-name-notice'}
           | {'publish-article', 'withdraw-article', 'ask', 'answer', 'choose-answer'}
           | {'save-memory', 'forget-memory', 'rent-memory'}
+          | {'claim-ubi', 'gift', 'sponsor'}
           | TRANSITIONS | NAME_WRITES | SOCIAL_WRITES | {'subscribe', 'unsubscribe', 'dismiss'})
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1

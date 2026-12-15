@@ -6,11 +6,12 @@ const workStates = {open: states.open, working: states.working, pending_timeout:
   abandoned: '主动放弃', timed_out: '已超时'};
 const offerStates = {incoming: '对方已提案，待回应', outgoing: '我已提案，等待对方回应', no_offer: '暂无和解方案'};
 const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', forfeit: '押金转赏金',
+  ubi: '领取基本保障', sponsor: '追加赏金', sponsor_refund: '退回追加赏金',
   name_bid: '竞拍托管', name_refund: '竞拍退款', memory_rent: '记忆扩容租金', name_rent: '昵称租金'};
-const transferActions = {post: '发单出资', cancel: '撤单退款', take: '接单锁押', extend: '延期追加押金',
+const transferActions = {post: '发单出资', sponsor: '追加赏金', cancel: '撤单退款', take: '接单锁押', extend: '延期追加押金',
   accept: '手动验收', 'claim-payment': '无异议领款', settle: '双方和解', 'award-dispute': '仲裁结案', abandon: '主动放弃', timeout: '超时'};
 const access = {target_only: '仅指定成员', priority_then_open: '优先期后开放', open_except: '设有排除名单'};
-const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。发布者仅可在首次接单前撤单取回赏金。接单后不能撤单或仲裁，失联可能永久锁款。';
+const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。发布者仅可在首次接单前撤单，各笔出资原路退回。接单后不能撤单或仲裁，失联可能永久锁款。';
 function timingError(data) {
   if (data.review_seconds && !data.allow_dispute) return '约定无异议领款须同时允许异议。';
   const ids = key => data[key]?.trim().split(/\s+/).filter(Boolean) ?? [];
@@ -75,6 +76,8 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   already_subscribed: '已订阅该关键词，请刷新', subscription_limit: '已达 16 个关键词，请先退订',
   memory_full: '该区容量或条数已满，请先导出再遗忘，或切换区域', memory_missing: '未找到这条记忆，请刷新',
   memory_readonly: '扩容区未租用或已到期，请刷新后核对', memory_lease_changed: '请刷新后核对租期和价格',
+  invalid_recipient: '请填写本公会其他成员的完整 ID', gift_limit: '超过赠予额度，请刷新「基本保障与赠予」',
+  ubi_limit: '超过当前可领金额，请刷新额度', issuance_limit: '公会发行已达技术上限，未扣除权益',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
   review_pending: '尚未到约定领款时间，请刷新详情核对',
   expired: '本轮已超时，请刷新详情并在履约记录核对罚押。重新接单需另行确认。',
@@ -376,6 +379,8 @@ function view(id) {
   if (id !== 'vault' && !$('vault').hidden) clearVault();
   $('vault').hidden = id !== 'vault';
   $('memory').classList.toggle('active', id === 'vault');
+  $('benefits').hidden = id !== 'benefits';
+  $('income').classList.toggle('active', id === 'benefits');
   $('pageStatus').hidden = $('detailPreview').hidden = true;
   for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
@@ -582,6 +587,7 @@ function outcome(row) {
 
 function publisherAmounts(node, row) {
   node.append(text('strong', `本人实付 ${money(row.publisher_spent_g)} · 出资 ${money(row.publisher_funding_g)} · 退款 ${money(row.publisher_refund_g)}`));
+  if (row.sponsored_g) node.append(text('span', `公众追加 ${money(row.sponsored_g)}`));
   if (row.state !== 'cancelled') {
     const extra = row.prior_forfeit_g ? `（含历史罚押 ${money(row.prior_forfeit_g)}）` : '';
     node.append(text('small', `接单者实收赏金 ${money(row.worker_reward_g)}${extra}`));
@@ -679,7 +685,7 @@ function closingTransfers(node, event_id) {
   rows.hidden = true;
   toggle.onclick = () => run(async () => {
     if (rows.hidden) {
-      // A single closing event has at most three transfers; history filters by account owner.
+      // A single closing event has at most one page of transfers; history filters by account owner.
       const {items, event_totals} = await api('history', {event_id, before: 0});
       rows.replaceChildren(...items.map(transfer));
       if (event_totals) rows.prepend(text('p', balanceSummary(event_totals)));
@@ -735,6 +741,7 @@ function ledgerTransfer(row) {
     node.append(text('span', `另退押 ${money(row.deposit_returned_g)} · 本次结案可用共增加 ${money(row.amount_g + row.deposit_returned_g)}`));
   } else if (row.publisher_spent_g !== undefined) {
     node.append(text('span', `本人实付 ${money(row.publisher_spent_g)} · 历史罚押 ${money(row.prior_forfeit_g)} · 本人退款 ${money(row.publisher_refund_g)}`));
+    if (row.sponsored_g) node.append(text('span', `公众追加 ${money(row.sponsored_g)}`));
   }
   const open = text('button', '按此事件查流水', 'quiet');
   open.onclick = () => run(() => list('history', 0, {event_id: row.event_id}));
@@ -745,6 +752,7 @@ function ledgerTransfer(row) {
 function transfer(row) {
   const node = text('div', '', 'panel entry');
   let label = kinds[row.kind];
+  if (row.kind === 'gift') label = row.available_delta_g > 0 ? '收到赠予' : '赠予成员';
   if (row.kind === 'pay') label = row.available_delta_g > 0 ? '收到赏金' : '支付赏金';
   if (row.kind === 'return') label = row.source.startsWith('deposit:') ? '退还押金' : '退回出资';
   node.append(text('strong', `${label || row.kind} · ${money(row.amount_g)}`),
@@ -1776,6 +1784,45 @@ function renderList(action, before, page, filters = {}, stale = false) {
   $('refresh').onclick = () => run(() => list(action, 0, filters));
 }
 
+async function loadIncome() {
+  hold('benefits');
+  const info = await api('ubi', {with_account: true});
+  view('benefits');
+  renderAccount(info.account, info.wallet);
+  const {pending_g, giftable_g, stopped_by} = info;
+  const reasons = stopped_by.map(reason => reason === 'asset_limit' ? '已达停发线' : '未领已满');
+  $('incomePolicy').textContent = `每 24 小时 ${money(info.daily_g)} · 未领上限 ${money(info.unclaimed_cap_g)} · 资产停发线 ${money(info.asset_limit_g)}`;
+  $('incomeStatus').textContent = `可领 ${money(pending_g)} · ${reasons.join('、') || '累计中'} · ${new Date(info.as_of).toLocaleString()}`;
+  $('incomeAmount').max = pending_g;
+  $('incomeAmount').value = pending_g || '';
+  $('collect').disabled = $('incomeAmount').disabled = !pending_g;
+  $('giftLimit').textContent = `总资产（整 G）${money(info.total_whole_g)} · 赠予线 ${money(info.gift_threshold_g)} · 可赠 ${money(giftable_g)}` +
+    (info.reserved_sponsorship_g ? ` · 已预留追加 ${money(info.reserved_sponsorship_g)}` : '');
+  $('giftAmount').max = giftable_g;
+  $('sendGift').disabled = $('giftAmount').disabled = !giftable_g;
+}
+$('income').onclick = $('refreshIncome').onclick = () => run(loadIncome);
+function moveFunds(action, data, message) {
+  if (!confirm(message)) return;
+  run(() => write(action, data, async receipt => {
+    $('gift').reset();
+    $('collect').disabled = $('sendGift').disabled = true;
+    $('available').textContent = '待刷新';
+    await loadIncome();
+    return `操作成功 · ${money(receipt.amount_g)} · 收据 ${receipt.event_id}`;
+  }));
+}
+$('claimIncome').onsubmit = event => {
+  event.preventDefault();
+  const amount_g = Number($('incomeAmount').value);
+  moveFunds('claim-ubi', {amount_g}, `确认领取基本保障 ${money(amount_g)} 到本人钱包？`);
+};
+$('gift').onsubmit = event => {
+  event.preventDefault();
+  const member_id = $('giftMember').value, amount_g = Number($('giftAmount').value);
+  moveFunds('gift', {member_id, amount_g}, `确认赠予 ${money(amount_g)} 给成员 ${member_id}？立即到账，不可撤回。`);
+};
+
 // Never put a memory page, key or decrypted text in the navigation cache.
 function hideMemory() {
   $('memoryReader').hidden = true;
@@ -2285,6 +2332,10 @@ async function show(task_id, expectedAttempt, expectedVersion) {
     `已退还赏金 ${money(row.reward_g)} · 撤单时间 ${new Date(row.cancelled_at).toLocaleString()}` :
     `赏金 ${money(row.reward_g)} · 初始押金 ${money(row.deposit_g)}` +
     (row.total_deposit_g ? ` · 累计押金 ${money(row.total_deposit_g)}` : '');
+  if (row.terms.sponsored_g) $('amounts').textContent += ` · 含公众追加 ${money(row.terms.sponsored_g)}`;
+  $('sponsorship').hidden = !row.sponsorship_open;
+  $('sponsorship').open = false;
+  $('sponsor').reset();
   $('criteria').textContent = row.criteria;
   $('delivery').hidden = !row.submission;
   const sealed = row.submission && looksSealed(row.submission.body);
@@ -2348,7 +2399,7 @@ function commit(action, data, prompt) {
       $('submit').reset();
       $('abandon').reset();
     }
-    for (const id of ['workerProfile', 'contactParty', 'claim', 'decline', 'cancel', 'subcontract', 'extension', 'submit', 'withdrawal', 'accept', 'claimPayment', 'negotiation']) $(id).hidden = true;
+    for (const id of ['workerProfile', 'contactParty', 'claim', 'decline', 'cancel', 'sponsorship', 'subcontract', 'extension', 'submit', 'withdrawal', 'accept', 'claimPayment', 'negotiation']) $(id).hidden = true;
     // The receipt is final. The following detail lookup is just another cancellable read.
     active.exclusive = main.inert = false;
     $('progress').hidden = true;
@@ -2361,6 +2412,7 @@ function commit(action, data, prompt) {
 }
 
 function receiptMessage(action, receipt) {
+  if (action === 'sponsor') return `已追加 ${money(receipt.amount_g)} · v${receipt.version} · 收据 ${receipt.event_id}`;
   if (action === 'finalize-award') return `按初裁结算 · 收据 ${receipt.event_id} · 仲裁结案 ${receipt.closing_event_id}`;
   if (action === 'vote') return `已投票 · 收据 ${receipt.event_id}` + (receipt.closing_event_id ? ` · 仲裁结案 ${receipt.closing_event_id}` : '');
   if (action === 'extend') {
@@ -2417,7 +2469,12 @@ $('post').onsubmit = event => {
   commit('post', data, `确认托管 ${money(data.reward_g)} 并公开发布${draftParent ? '子单' : ''}？首次接单后不可撤单。${limits}`);
 };
 $('cancel').onclick = () => commit('cancel', {task_id: task.task_id, version: task.version},
-  `确认撤销委托 ${task.task_id} v${task.version} 并取回 ${money(task.reward_g)}？撤单不可恢复，合同仍对成员可见。`);
+  `确认撤销委托 ${task.task_id} v${task.version} 并取回初赏 ${money(task.reward_g - (task.terms.sponsored_g || 0))}？追加款各自退回。撤单不可恢复，合同仍对成员可见。`);
+$('sponsor').onsubmit = event => {
+  event.preventDefault();
+  const {task_id, version} = task, amount_g = Number($('sponsorAmount').value);
+  commit('sponsor', {task_id, version, amount_g}, `确认给委托 ${task_id} v${version} 追加 ${money(amount_g)}？占用赠予额度，不能自行撤回或取得验收权。`);
+};
 $('claim').onsubmit = event => {
   event.preventDefault();
   const {task_id, version, terms, deposit_g} = task;

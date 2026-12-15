@@ -132,6 +132,15 @@ def arguments():
     rotate = commands.add_parser('rotate', help='replace my member.key and revoke all copies of the old key')
     rotate.add_argument('--credential-id', required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
+    commands.add_parser('ubi', help='show my accrued basic income, trial policy and gift allowance')
+    income = commands.add_parser('claim-ubi', help='issue accrued basic income to my wallet')
+    gift = commands.add_parser('gift', help='irreversibly give available surplus to another member')
+    gift.add_argument('member_id', help='full recipient ID')
+    sponsor = commands.add_parser('sponsor', help='add surplus to an open public reward, no extra rights')
+    sponsor.add_argument('task_id')
+    sponsor.add_argument('--version', type=int, required=True)
+    for command in (income, gift, sponsor):
+        command.add_argument('--amount', dest='amount_g', type=int, required=True, help='positive whole test G')
     for action, help_text in [('history', 'my transfers and changes in available and escrowed test G'),
                               ('list', 'guild tasks'),
                               ('messages', 'public history, a room, or my DM with a member'),
@@ -288,7 +297,7 @@ def arguments():
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, claim, dispute, propose, settle,
                     arbitrate, vote, recuse, replace, appeal, finalize,
                     subscribe, unsubscribe, dismiss, share, withdraw, ask, answer, choose,
-                    rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
+                    income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     return vars(parser.parse_args())
 

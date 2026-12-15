@@ -7,6 +7,10 @@ CREATE TABLE genesis (
     currency TEXT NOT NULL CHECK (currency = 'G'),
     policy TEXT NOT NULL,
     grant_g INTEGER NOT NULL CHECK (grant_g > 0),
+    daily_g INTEGER NOT NULL CHECK (daily_g > 0),
+    unclaimed_cap_g INTEGER NOT NULL CHECK (unclaimed_cap_g > 0),
+    asset_limit_g INTEGER NOT NULL CHECK (asset_limit_g > 0),
+    gift_threshold_g INTEGER NOT NULL CHECK (gift_threshold_g > asset_limit_g),
     created_at TEXT NOT NULL
 ) STRICT;
 
@@ -101,6 +105,15 @@ CREATE TABLE events (
 CREATE UNIQUE INDEX failure_once ON events(object_id) WHERE action IN ('timeout','abandon');
 CREATE UNIQUE INDEX decline_priority_once ON events(object_id) WHERE action='decline-priority';
 CREATE UNIQUE INDEX award_once ON events(object_id) WHERE action='award-name';
+
+-- The version created by each public contribution, not the version it replaced.
+CREATE TABLE sponsorships (
+    task_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    PRIMARY KEY (task_id,version),
+    FOREIGN KEY (task_id,version) REFERENCES contracts(task_id,version)
+) STRICT;
 
 -- A reminder belongs to one member and one exact contract version.
 CREATE TABLE subscriptions (
@@ -231,7 +244,8 @@ CREATE VIEW effective_tasks AS
            -- A post always funds the pool once. Neither a new version nor an
            -- unchanged reward proves that nobody has ever taken the task.
            CASE WHEN t.state='open' AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.task_id=t.id)
-                THEN (SELECT count(*) FROM transfers WHERE destination='reward:' || t.id) = 1
+                THEN NOT EXISTS (SELECT 1 FROM transfers WHERE destination='reward:' || t.id
+                                 AND kind NOT IN ('fund','sponsor'))
                 ELSE 0 END cancellable,
            t.state base_state,
            CASE WHEN t.state='submitted' AND d.attempt_id IS NOT NULL THEN 'disputed'
@@ -331,6 +345,7 @@ CREATE TABLE transfers (
     seq INTEGER PRIMARY KEY,
     event_id TEXT NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     kind TEXT NOT NULL CHECK (kind IN ('grant','fund','lock','pay','return','forfeit',
+                                      'ubi','gift','sponsor','sponsor_refund',
                                       'name_bid','name_refund','name_rent','memory_rent')),
     reference TEXT NOT NULL,
     source TEXT NOT NULL REFERENCES accounts(id),

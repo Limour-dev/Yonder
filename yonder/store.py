@@ -11,7 +11,8 @@ from .common import digest, invite_file, normalize_name, private_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
-SCHEMA_VERSION = 28  # Guard against mismatched development databases, not a release number.
+DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
+SCHEMA_VERSION = 29  # Guard against mismatched development databases, not a release number.
 
 
 def uid():
@@ -22,9 +23,14 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat(timespec='microseconds')
 
 
-def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=()):
-    if type(grant_g) is not int or not 0 < grant_g <= MAX_G:
-        raise ValueError(f'grant must be an integer between 1 and {MAX_G}')
+def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=(),
+               daily_g=DAILY_G, unclaimed_cap_g=UNCLAIMED_CAP_G,
+               asset_limit_g=ASSET_LIMIT_G, gift_threshold_g=GIFT_THRESHOLD_G):
+    amounts = (grant_g, daily_g, unclaimed_cap_g, asset_limit_g, gift_threshold_g)
+    if any(type(n) is not int or not 0 < n <= MAX_G for n in amounts):
+        raise ValueError(f'grant and policy amounts must be integers between 1 and {MAX_G}')
+    if gift_threshold_g <= asset_limit_g:
+        raise ValueError('gift threshold must exceed UBI asset limit')
     rare = [normalize_name(raw) for raw in rare_names]
     if len({key for key, _ in rare}) != len(rare):
         raise ValueError('duplicate rare nickname')
@@ -40,8 +46,8 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=()):
         db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
         install_guards(db)
         now = clock()
-        db.execute("INSERT INTO genesis VALUES (1,?,?,?,'G','m1-test-v1',?,?)",
-                   (uid(), uid(), uid(), grant_g, now))
+        db.execute("INSERT INTO genesis VALUES (1,?,?,?,'G','income-test-v1',?,?,?,?,?,?)",
+                   (uid(), uid(), uid(), *amounts, now))
         db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (uid(), digest(bootstrap), now))
         db.execute("INSERT INTO accounts VALUES ('issuance','issuance',NULL)")
         db.execute("INSERT INTO accounts VALUES ('name_fees','name_fees',NULL)")
@@ -59,7 +65,7 @@ def check_database(db):
 
 
 def install_guards(db):
-    for table in ('genesis', 'invites', 'contracts', 'submissions', 'attempts',
+    for table in ('genesis', 'invites', 'contracts', 'sponsorships', 'submissions', 'attempts',
                   'accounts', 'transfers', 'events', 'failure_notes', 'extensions', 'disputes', 'offers',
                   'arbitration_seats', 'ballots', 'seat_departures', 'initial_decisions', 'appeals'):
         for op in ('UPDATE', 'DELETE'):

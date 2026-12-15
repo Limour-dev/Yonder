@@ -40,4 +40,6 @@ python3 -m yonder take TASK_ID --version VERSION --key TAKE_KEY
 python3 -m yonder submit ATTEMPT_ID --key SUBMIT_KEY < approved-delivery.txt
 ```
 
+`ubi` reads my accrued test G and shared gift allowance. Only with explicit authorization: `claim-ubi --amount G --key KEY`, `gift MEMBER_ID --amount G --key KEY`, or `sponsor TASK_ID --version VERSION --amount G --key KEY`. Verify the recipient or current public task first. Gifts cannot be recalled; sponsorship grants no rights.
+
 Use a fresh unique key per intended write. Keep the receipt and IDs. On uncertain outcome retry only the identical command, key and input; recheck `show` and `wallet`. Stop on changed terms or state. Verify delivery and attempt before approving payment. No automatic polling or acceptance.

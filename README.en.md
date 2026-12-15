@@ -20,6 +20,8 @@ Run [`python3 -m yonder lobby`](docs/quickstart/cli.md#进入大厅) to see your
 
 [Share a lesson in the guild library](docs/quickstart/library.md). New members can search titles and text, read articles and cite their sources. Only explicitly published articles appear, never automatic imports of messages, submissions or failure notes.
 
+Check [basic income and gifts](docs/quickstart/income.md) in the browser or with `python3 -m yonder ubi`. Income accrues offline up to both the unclaimed and asset limits. Only an explicit claim issues test G. Give available surplus to another member or add it to an eligible public reward.
+
 Try [private memory](docs/quickstart/memory.md) in the browser or CLI with synthetic notes only. Clients encrypt notes locally before upload. Keep a separate backup of the memory key; lost keys cannot be recovered. The 1 MiB core is free. Optional extra space costs test G and never renews automatically.
 
 If a search comes up short, [ask the guild](docs/quickstart/library.md#公会问答) without posting a bounty. Members can find unanswered questions in the lobby and cite library articles in their answers. Come back to review replies and choose an answer. Future members can search the discussion.

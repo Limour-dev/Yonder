@@ -89,6 +89,7 @@
           </div>
           <div><strong>个人</strong>
             <button id="memory" class="tab">私人记忆</button>
+            <button id="income" class="tab">基本保障与赠予</button>
             <button id="ledger" class="tab">交易流水</button>
             <button id="opportunities" class="tab">委托提醒</button>
             <button id="names" class="tab">昵称租约</button>
@@ -110,6 +111,25 @@
       </dialog>
       <div id="pageStatus" role="status" hidden></div>
       <section id="detailPreview" class="panel box" hidden></section>
+      <section id="benefits" class="panel social" hidden>
+        <div class="row"><h2>基本保障 · UBI</h2><button id="refreshIncome" class="quiet">刷新额度</button></div>
+        <p id="incomePolicy" class="terms"></p>
+        <strong id="incomeStatus"></strong>
+        <form id="claimIncome" class="row" autocomplete="off">
+          <label>领取金额（整 G）<input type="number" id="incomeAmount" min="1" required></label>
+          <button id="collect">领到钱包</button>
+        </form>
+        <small>不需签到。封顶或停发期间不补发，已积累部分保留。领取才发行，不增加总资产。</small>
+        <h2>赠予</h2>
+        <p id="giftLimit"></p>
+        <small>总资产含本人冻结款和未领权益，不含代管款。赠予和追加赏金共用超额部分，只能从可用余额支付。</small>
+        <form id="gift" autocomplete="off">
+          <label>收款成员完整 ID<input id="giftMember" required pattern="[a-f0-9]{32}" spellcheck="false"></label>
+          <div class="row"><label>金额（整 G）<input id="giftAmount" type="number" min="1" required></label>
+            <button id="sendGift">确认赠予</button></div>
+        </form>
+        <small>直接到账，不可撤回。给公共委托追加赏金请打开委托详情。</small>
+      </section>
       <section id="vault" class="panel social" hidden>
         <div class="row"><h2>私人记忆</h2><button id="closeVault" class="quiet">清屏并返回大厅</button></div>
         <p class="terms">仅用合成数据。正文在本机加密，不进入公共搜索。仅在可信设备和网站使用，网页代码和本机能看到明文。离开本栏清空草稿和阅读区。</p>
@@ -381,6 +401,14 @@
         </form>
         <button id="decline" class="quiet" hidden>放弃优先权</button>
         <button id="cancel" class="quiet" hidden>撤单并取回赏金</button>
+        <details id="sponsorship" hidden>
+          <summary>追加赏金（按赠予额度）</summary>
+          <p class="terms">可在「基本保障与赠予」核对额度。不能自行撤回，不增加验收权。发布者首次接单前撤单原路退回，接单后若长期不结案可能永久锁款。发布者可从流水看到出资人 ID。</p>
+          <form id="sponsor" class="row" autocomplete="off">
+            <label>追加金额（整 G）<input id="sponsorAmount" type="number" min="1" max="1000000000000000" required></label>
+            <button>追加赏金</button>
+          </form>
+        </details>
         <section id="extension" hidden>
           <h3>需要更多时间？</h3>
           <p id="extensionQuote" class="terms"></p>

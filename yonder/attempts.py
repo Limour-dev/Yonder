@@ -360,7 +360,7 @@ OUTCOME_ROWS = ''', batch AS (
                                   WHEN 'cancel' THEN 'cancelled' END state,
                     c.title,c.reward_g,c.parent_attempt_id,a.worker,
                     f.amount_g-coalesce(r.amount_g,0) publisher_spent_g,
-                    c.reward_g-f.amount_g prior_forfeit_g
+                    c.reward_g-f.amount_g extra_g
              FROM batch o
              JOIN transfers f ON f.kind='fund' AND f.reference=o.task_id AND f.source='wallet:' || ?1
              LEFT JOIN transfers p ON p.seq=o.payment
@@ -371,6 +371,17 @@ OUTCOME_ROWS = ''', batch AS (
              ORDER BY o.seq DESC'''
 
 
+def split_reward(db, row, task, extra):
+    """Separate voluntary contributions from automatic penalties in the same pool."""
+    sponsored = 0
+    if extra:
+        sponsored = db.execute('''SELECT coalesce(sum(amount_g),0) FROM transfers
+                                  WHERE destination=? AND +kind='sponsor' ''', ('reward:' + task,)).fetchone()[0]
+    if sponsored:
+        row['sponsored_g'] = sponsored
+    row['prior_forfeit_g'] = extra - sponsored
+
+
 def closing(db, actor, task, now):
     """Project only this party's figures from the same records as the history lists."""
     fields = ('state', 'closed_at', 'closing_event_id', 'worker_reward_g')
@@ -378,11 +389,14 @@ def closing(db, actor, task, now):
         scope = f'WITH closed AS ({CLOSED_BY_PUBLISHER} AND t.id=?) '
         record = db.execute(scope + OUTCOME_ROWS, (actor, task['task_id'], 0, 0, 1)).fetchone()
         fields += ('funding_event_id', 'publisher_funding_g', 'publisher_refund_g',
-                   'publisher_spent_g', 'prior_forfeit_g')
+                   'publisher_spent_g',)
     else:
         record = lookup(db, actor, task['attempt_id'], now)
         fields += ('deposit_returned_g',)
-    return {key: record[key] for key in fields}
+    result = {key: record[key] for key in fields}
+    if actor == task['publisher']:
+        split_reward(db, result, task['task_id'], record['extra_g'])
+    return result
 
 
 def outcomes(db, actor, before, page, *, parent_attempt_id=None):
@@ -392,6 +406,8 @@ def outcomes(db, actor, before, page, *, parent_attempt_id=None):
     counts = outcome_counts(db, actor, scope, filters)
     params = (actor, *filters)
     result = page(db, scope + OUTCOME_ROWS, (*params, before, before))
+    for row in result['items']:
+        split_reward(db, row, row['task_id'], row.pop('extra_g'))
     if parent_attempt_id is not None:
         # Turnover can exceed SQLite SUM and browser safe integers as G are reused.
         spent = '''SELECT f.amount_g-coalesce(r.amount_g,0)

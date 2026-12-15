@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import json
 import re
 
-from . import arbitration, attempts, library, memory, names, opportunities, social
+from . import arbitration, attempts, income, library, memory, names, opportunities, social
 from .opportunities import eligible, priority_active
 from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, REQUEST_KEY, SOCIAL_WRITES, TRANSITIONS,
                      WRITES, deadline_after, digest, encode)
@@ -25,6 +25,8 @@ FIELDS = {
     'rotate': {'credential_id': 32, 'new_key_hash': 64},
     'me': {}, 'lobby': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
     'credit': {},
+    'ubi': {}, 'claim-ubi': {'amount_g': int}, 'gift': {'member_id': 32, 'amount_g': int},
+    'sponsor': {'task_id': 32, 'version': int, 'amount_g': int},
     'attempt': {'attempt_id': 32},
     'attempts': {'before': int}, 'postings': {'before': int}, 'reviews': {'before': int},
     'deliveries': {'before': int}, 'disputes': {'before': int}, 'outcomes': {'before': int},
@@ -51,7 +53,7 @@ TERMS = {
     'eligible': 'one_other_member', 'acceptance': 'manual_publisher',
     'release': 'pay_reward_and_return_deposit_on_accept',
     'deadline': None, 'dispute': False, 'subcontract': False,
-    'cancellation': {'who': 'publisher', 'when': 'before_first_take', 'refund': 'full_reward'},
+    'cancellation': {'who': 'publisher', 'when': 'before_first_take', 'refund': 'full_by_source'},
     'rights': 'nonexclusive_use', 'contract_visibility': 'members',
     'delivery_visibility': 'parties',
 }
@@ -119,7 +121,7 @@ def validate(action, data, key):
         fields['cite_id'] = 32
     if action == 'lobby' and 'chat_limit' in data:
         fields['chat_limit'] = int
-    if action in ('show', 'list', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
+    if action in ('ubi', 'show', 'list', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
                   'work', 'deliveries', 'disputes', 'jury', 'attempts', 'invites', 'rare-names', 'name-notices'):
         if 'with_account' in data:
             fields['with_account'] = bool
@@ -320,15 +322,15 @@ def task_by_id(db, task):
     return row
 
 
-def next_open_version(db, row, terms, forfeit=0):
+def next_open_version(db, row, terms, increase=0):
     task = row['task_id']
     db.execute('''INSERT INTO contracts
                   SELECT task_id,version+1,title,criteria,reward_g+?,deposit_g,?,parent_attempt_id
-                  FROM contracts WHERE task_id=? AND version=?''', (forfeit, terms, task, row['version']))
+                  FROM contracts WHERE task_id=? AND version=?''', (increase, terms, task, row['version']))
     db.execute("""UPDATE tasks SET state='open',version=version+1,current_attempt=NULL
                   WHERE id=?""", (task,))
     return {'task_id': task, 'state': 'open', 'version': row['version'] + 1,
-            'reward_g': row['reward_g'] + forfeit}
+            'reward_g': row['reward_g'] + increase}
 
 
 def reopen(db, row, event, refund):
@@ -495,7 +497,7 @@ def payment_breakdown(db, actor, rows):
         else:
             row['publisher_refund_g'] = returned
             row['publisher_spent_g'] = funding - returned
-            row['prior_forfeit_g'] = row['amount_g'] - row['publisher_spent_g']
+            attempts.split_reward(db, row, row['reference'], row['amount_g'] - row['publisher_spent_g'])
 
 
 def transfer_contexts(db, event_ids):
@@ -507,10 +509,11 @@ def transfer_contexts(db, event_ids):
               FROM events e
               LEFT JOIN attempts a ON a.id=e.object_id AND e.action IN
                   ('take','extend','accept','claim-payment','settle','award-dispute','abandon','timeout')
-              JOIN tasks t ON t.id=CASE WHEN e.action IN ('post','cancel') THEN e.object_id
+              LEFT JOIN sponsorships s ON s.event_id=e.id
+              JOIN tasks t ON t.id=CASE WHEN e.action IN ('post','cancel','sponsor') THEN e.object_id
                                        ELSE a.task_id END
               JOIN contracts c ON c.task_id=t.id AND c.version=CASE e.action
-                  WHEN 'post' THEN 1 WHEN 'cancel' THEN t.version ELSE a.version END
+                  WHEN 'post' THEN 1 WHEN 'cancel' THEN t.version WHEN 'sponsor' THEN s.version ELSE a.version END
               WHERE e.id IN ({marks})'''
     contexts = {}
     for row in db.execute(sql, tuple(event_ids)):
@@ -595,6 +598,8 @@ def query(db, actor, action, data, now):
         return page(db, '''SELECT seq,invite_id,created_at,state FROM invite_status
                            WHERE issuer=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
                     (actor, data['before'], data['before']))
+    if action == 'ubi':
+        return income.status(db, actor, now)
     if action == 'wallet':
         return wallet(db, actor)
     if action == 'attempt':
@@ -658,6 +663,7 @@ def query(db, actor, action, data, now):
                 result[role + '_name'] = names.display(db, row[role], now)
         result['terms'] = json.loads(row['terms'])
         result.update(eligibility_status(actor, row, result['terms'], now))
+        result['sponsorship_open'] = sponsorship_open(row, result['terms'])
         result['pending_timeout'] = (row['state'] == 'working' and row['deadline_at'] is not None
                                      and now >= row['deadline_at'])
         executing = (actor == row['worker'] and row['state'] == 'working'
@@ -691,6 +697,12 @@ def query(db, actor, action, data, now):
     raise AssertionError('missing query handler')
 
 
+def sponsorship_open(row, terms):
+    return (row['state'] == 'open' and terms['eligible'] == 'one_other_member'
+            and not row['parent_attempt_id'] and 'arbitration' not in terms
+            and terms.get('sponsorship_count', 0) < income.MAX_SPONSORSHIPS)
+
+
 def mutate(db, actor, action, data, guild, event, now):
     if action == 'join':
         transfer(db, event, 'grant', actor, 'issuance', 'wallet:' + actor, guild['grant_g'])
@@ -713,6 +725,21 @@ def mutate(db, actor, action, data, guild, event, now):
             raise Problem('invite_unavailable', 'already used or revoked; refresh invites', 409)
         # The event inserted by execute is the revocation, under the same lock as join.
         return invitation, {'invite_id': invitation, 'state': 'revoked'}
+    if action in ('claim-ubi', 'gift'):
+        return income.mutate(db, actor, action, data, event, now)
+    if action == 'sponsor':
+        task, amount = data['task_id'], data['amount_g']
+        row = task_by_id(db, task)
+        terms = json.loads(row['terms'])
+        if data['version'] != row['version'] or not sponsorship_open(row, terms):
+            raise Problem(*CONFLICT)
+        income.check_surplus(db, actor, amount, now)
+        transfer(db, event, 'sponsor', event, 'wallet:' + actor, 'reward:' + task, amount)
+        terms['sponsorship_count'] = terms.get('sponsorship_count', 0) + 1
+        terms['sponsored_g'] = terms.get('sponsored_g', 0) + amount
+        result = next_open_version(db, row, encode(terms).decode(), amount)
+        db.execute('INSERT INTO sponsorships VALUES (?,?,?)', (task, result['version'], event))
+        return task, result | {'amount_g': amount}
     if action == 'cancel':
         task = data['task_id']
         row = task_by_id(db, task)
@@ -720,10 +747,16 @@ def mutate(db, actor, action, data, guild, event, now):
             raise Problem(*FORBIDDEN)
         if not row['cancellable'] or row['version'] != data['version']:
             raise Problem(*CONFLICT)
-        refund_reward(db, row, event, row['reward_g'])
+        pool = 'reward:' + task
+        contributions = db.execute('''SELECT event_id,source,amount_g FROM transfers
+                                      WHERE destination=? AND kind='sponsor' ORDER BY seq''', (pool,)).fetchall()
+        refund = row['reward_g'] - sum(t['amount_g'] for t in contributions)
+        refund_reward(db, row, event, refund)
+        for contribution, source, amount in contributions:
+            transfer(db, event, 'sponsor_refund', contribution, pool, source, amount)
         db.execute("UPDATE tasks SET state='cancelled',cancelled_at=? WHERE id=?", (now, task))
         return task, {'task_id': task, 'version': row['version'], 'state': 'cancelled',
-                      'publisher_refund_g': row['reward_g']}
+                      'publisher_refund_g': refund}
     if action == 'decline-priority':
         row = task_by_id(db, data['task_id'])
         terms = json.loads(row['terms'])
