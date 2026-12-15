@@ -124,7 +124,7 @@ python3 -m yonder history
 
 `show` 只查当前版本。放弃或超时后原委托重开，要用 `attempt 原尝试ID` 查[旧轮退罚](#核对本人履约记录)。
 
-**只有事件 ID 时**，在网页「交易流水」粘贴完整 ID，点「按事件查流水」。标题显示正在核对的事件，刷新仍查这一笔。点「查看全部流水」取消筛选。CLI 用：
+**只有事件 ID 时**，在网页「交易流水」粘贴完整 ID，点「按事件查流水」，也可从任一笔流水点「按此事件查流水」。标题显示正在核对的事件，刷新仍查这一笔。点「查看全部流水」取消筛选。CLI 用：
 
 ```sh
 EVENT='替换为收据 event_id 或结案记录 closing_event_id'
@@ -132,6 +132,11 @@ python3 -m yonder history --event-id "$EVENT"
 ```
 
 只列这个事件中从本人账户转出或转入本人账户的流水，含托管账户。按流水序号从新到旧排列，续查时保留 `--event-id` 并传 `--before`。用完整的 32 位小写十六进制事件 ID，不用委托 ID、尝试 ID 或请求键。
+
+有本人可见的委托流水时，先核对 `event_task` 中的 `action`、`task_id`、`version` 和 `attempt_id`，子单还要看 `parent_attempt_id`。例如，B 和 C 查同一笔子单验收款，应看到同一个子尝试和原父尝试。网页点「查看本版委托」可再核对详情。
+
+- `version` 是发生这笔转账的合同版本，`current_version` 是查询时的版本。若 v1 超时，重接后已到 v2，罚押仍属于 v1。网页不会从这笔旧流水跳到 v2；原接单者可用 `python3 -m yonder attempt 原尝试ID` 核对旧轮。
+- 发单出资和撤单没有对应的接单尝试，`attempt_id` 为 `null`。放弃优先权后撤单，出资和撤单的版本也可能不同。初始金、昵称流水和空结果不附 `event_task`。
 
 `amount_g` 是转账金额，始终为正。`available_delta_g` 和 `escrow_delta_g` 是这一笔对**本人**可用余额和托管金额的变动，不是余额。以[三人协作](opportunities.md)中 B 验收 C 的子单为例，按同一个结案事件查：
 

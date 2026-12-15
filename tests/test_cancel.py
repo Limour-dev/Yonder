@@ -42,6 +42,20 @@ class Cancellation(ContractCase):
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
         self.assert_ledger(2000)
 
+    def test_funding_and_cancellation_refer_to_distinct_versions_after_priority_decline(self):
+        target = self.call(self.b, 'me')['member_id']
+        post = self.call(self.a, 'post', POST | dict(target_member_id=target, priority_seconds=60))
+        task = dict(task_id=post['task_id'])
+        self.call(self.b, 'decline-priority', task | dict(version=1))
+        cancel = self.call(self.a, 'cancel', task | dict(version=2))
+        for receipt, action in ((post, 'post'), (cancel, 'cancel')):
+            query = dict(before=0, event_id=receipt['event_id'])
+            page = self.call(self.a, 'history', query)
+            expected = dict(action=action, title=POST['title'], version=receipt['version'],
+                            current_version=2, attempt_id=None, parent_attempt_id=None)
+            self.assertEqual(page['event_task'], task | expected)
+            self.assertNotIn('event_task', self.call(self.b, 'history', query))
+
     def test_cancel_and_take_have_one_winner(self):
         post = self.call(self.a, 'post', POST)
         request = {'task_id': post['task_id'], 'version': 1}

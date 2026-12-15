@@ -390,7 +390,23 @@ def transfer_history(db, actor, before, event_id=None):
     else:
         sql += '''(t.source IN (SELECT id FROM accounts WHERE owner=?1)
                    OR t.destination IN (SELECT id FROM accounts WHERE owner=?1))'''
-    return page(db, sql + ' ORDER BY t.seq DESC LIMIT ?', params)
+    result = page(db, sql + ' ORDER BY t.seq DESC LIMIT ?', params)
+    if event_id is not None and result['items']:
+        # Only resolve events with a transfer visible on this page. A reopening
+        # receipt describes the NEXT version; its object is the original attempt.
+        context = db.execute('''SELECT e.action,c.task_id,c.title,c.version,c.parent_attempt_id,
+                                       a.id attempt_id,t.version current_version
+                                FROM events e
+                                LEFT JOIN attempts a ON a.id=e.object_id AND e.action IN
+                                    ('take','extend','accept','claim-payment','settle','abandon','timeout')
+                                JOIN tasks t ON t.id=CASE WHEN e.action IN ('post','cancel') THEN e.object_id
+                                                         ELSE a.task_id END
+                                JOIN contracts c ON c.task_id=t.id AND c.version=CASE e.action
+                                    WHEN 'post' THEN 1 WHEN 'cancel' THEN t.version ELSE a.version END
+                                WHERE e.id=?''', (event_id,)).fetchone()
+        if context:
+            result['event_task'] = dict(context)
+    return result
 
 
 def eligibility_terms(db, publisher, data, now):

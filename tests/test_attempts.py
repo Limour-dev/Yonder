@@ -26,7 +26,7 @@ class Attempts(ContractCase):
         self.start_contract(OPTIONS)
         self.publish_record()
         self.assertEqual(self.call(self.b, 'take', self.take), self.claim)
-        self.call(self.b, 'extend', self.ref | {'add_deposit_g': 100})
+        extension = self.call(self.b, 'extend', self.ref | {'add_deposit_g': 100})
         self.now = at(60)
         page = self.records(self.b)
         self.assertEqual((page['total'], page['counts']['working']), (1, 1))
@@ -70,6 +70,20 @@ class Attempts(ContractCase):
         self.assertEqual(items[0]['closing_event_id'], paid['event_id'])
         self.assertEqual(items[1]['closing_event_id'], abandoned['event_id'])
         self.assertEqual(items[2]['closed_at'], at(95))
+        # Historical transfers must not pick up the attempt that eventually got paid.
+        for action, actor, item, event_id in (
+            ('take', self.b, items[0], third['event_id']),
+            ('extend', self.b, items[2], extension['event_id']),
+            ('timeout', self.a, items[2], items[2]['closing_event_id']),
+            ('abandon', self.b, items[1], abandoned['event_id']),
+            ('accept', self.a, items[0], paid['event_id']),
+        ):
+            query = dict(before=0, event_id=event_id)
+            context = self.call(actor, 'history', query)['event_task']
+            expected = {k: item[k] for k in ('task_id', 'title', 'version', 'attempt_id', 'parent_attempt_id')}
+            self.assertEqual(context, expected | dict(action=action, current_version=3))
+            if action in ('extend', 'take'):
+                self.assertNotIn('event_task', self.call(self.a, 'history', query))
         for item in items:
             record = self.call(self.b, 'attempt', {'attempt_id': item['attempt_id']})
             self.assertEqual(record, item | {k: result[k] for k in ('node_id', 'guild_id', 'currency', 'policy')})

@@ -539,6 +539,35 @@ function closingTransfers(node, event_id) {
   node.append(toggle, rows);
 }
 
+function renderEventTask(row) {
+  const panel = $('eventTask');
+  panel.replaceChildren();
+  panel.hidden = !row;
+  if (!row) return;
+  const labels = {post: '发单出资', cancel: '撤单退款', take: '接单锁押', extend: '延期追加押金',
+    accept: '手动验收', 'claim-payment': '无异议领款', settle: '双方和解', abandon: '主动放弃', timeout: '超时'};
+  const node = workEntry(row);
+  node.append(text('span', `${labels[row.action]} · v${row.version}`), text('small', `委托 ${row.task_id}`));
+  if (row.attempt_id) node.append(text('small', `尝试 ${row.attempt_id}`));
+  if (row.parent_attempt_id) node.append(text('small', `父尝试 ${row.parent_attempt_id}（独立结算）`));
+  if (row.current_version === row.version) {
+    const open = text('button', '查看本版委托', 'quiet');
+    open.onclick = () => run(() => show(row.task_id, row.attempt_id, row.version));
+    node.append(open);
+  } else {
+    node.append(text('small', `委托已更新至 v${row.current_version}，此事件属于旧版本。`));
+  }
+  panel.append(node);
+}
+
+function ledgerTransfer(row) {
+  const node = transfer(row);
+  const open = text('button', '按此事件查流水', 'quiet');
+  open.onclick = () => run(() => list('history', 0, {event_id: row.event_id}));
+  node.append(open);
+  return node;
+}
+
 function transfer(row) {
   const node = text('div', '', 'panel entry');
   let label = kinds[row.kind];
@@ -1418,6 +1447,7 @@ function renderList(action, before, page, filters = {}) {
   const [heading, render, empty] = listings[action];
   $('heading').textContent = parent_attempt_id ? `${heading} · 仅父尝试 ${parent_attempt_id} 的直接子单` : heading;
   $('findTransfers').hidden = action !== 'history';
+  renderEventTask(page.event_task);
   if (action === 'history') {
     $('eventId').value = filters.event_id ?? '';
     $('allTransfers').hidden = !filters.event_id;
@@ -1446,7 +1476,7 @@ function renderList(action, before, page, filters = {}) {
       if (moved.has(node.dataset.work)) node.remove();
     }
   }
-  $('items').append(...page.items.map(render));
+  $('items').append(...page.items.map(action === 'history' && !filters.event_id ? ledgerTransfer : render));
   if (!$('items').childElementCount) {
     let message = empty;
     if (action === 'disputes' && incomingOnly) message = '暂无待回应的和解方案。';
@@ -1714,9 +1744,10 @@ function renderSubmission(row, supported, previous) {
   if (!form.hidden && draft?.attempt_id === row.attempt_id) form.elements.body.value = draft.body;
 }
 
-async function show(task_id, expectedAttempt) {
+async function show(task_id, expectedAttempt, expectedVersion) {
   const row = await api('show', {task_id});
   if (expectedAttempt && row.attempt_id !== expectedAttempt) throw Error('尝试已变化，未切换到新一轮。请从大厅核对当前委托。');
+  if (expectedVersion && row.version !== expectedVersion) throw Error('委托版本已变化，请刷新流水核对。');
   if (task?.attempt_id !== row.attempt_id || row.state !== 'working') {
     $('abandon').reset();
     $('withdrawal').open = false;

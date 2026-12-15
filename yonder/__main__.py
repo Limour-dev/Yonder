@@ -158,7 +158,7 @@ def arguments():
                               help='only where the latest settlement offer is from the publisher')
         if action == 'history':
             page.add_argument('--event-id', default=argparse.SUPPRESS,
-                              help='only my transfers for one receipt event or closing_event_id')
+                              help='my transfers for one event and the related task version and attempt, if any')
         if action == 'failures':
             page.add_argument('task_id')
         if action in ('list', 'postings', 'reviews', 'outcomes'):

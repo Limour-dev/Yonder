@@ -297,7 +297,9 @@ class NameCLI(ClientCase):
         self.assertEqual(self.cli('B', 'me')['unread_name_notices'], 1)
         notice, = self.cli('B', 'name-notices')['items']
         self.assertEqual((notice['bid_id'], notice['resolution_event_id']), (bid, top))
-        refund, = self.cli('B', 'history', '--event-id', notice['resolution_event_id'])['items']
+        page = self.cli('B', 'history', '--event-id', notice['resolution_event_id'])
+        self.assertNotIn('event_task', page)
+        refund, = page['items']
         self.assertEqual((refund['seq'], refund['kind'], refund['reference']), (notice['seq'], 'name_refund', bid))
         self.cli('A', 'read-name-notice', bid, error='not_found')
         receipt = self.cli('B', 'read-name-notice', bid)

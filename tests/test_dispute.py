@@ -296,6 +296,11 @@ class ReviewWindow(ContractCase):
         self.assertEqual(self.call(*op), receipt)
         self.reject('state_changed', *op, 'again')
         self.assertEqual((receipt['worker_reward_g'], receipt['total_deposit_g']), (600, 200))
+        query = dict(before=0, event_id=receipt['event_id'])
+        for actor in (self.a, self.c):
+            context = self.call(actor, 'history', query)['event_task']
+            self.assertEqual((context['action'], context['attempt_id']), ('claim-payment', fresh['attempt_id']))
+        self.assertNotIn('event_task', self.call(self.b, 'history', query))
         for actor, amount in ((self.a, 500), (self.b, 900), (self.c, 1600)):
             wallet = self.call(actor, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (amount, 0))

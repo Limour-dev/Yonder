@@ -511,7 +511,10 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('A', 'outcomes'), closed)
         for who, expected in [('A', [('pay', 375, 0, -375), ('return', 125, 125, -125)]),
                               ('B', [('return', 200, 200, -200), ('pay', 375, 375, 0)])]:
-            rows = self.cli(who, 'history', '--event-id', receipt['event_id'])['items']
+            page = self.cli(who, 'history', '--event-id', receipt['event_id'])
+            self.assertEqual(page['event_task'], dict(action='settle', task_id=task, title='test', version=1,
+                                                      current_version=1, attempt_id=attempt, parent_attempt_id=None))
+            rows = page['items']
             self.assertEqual([(r['kind'], r['amount_g'], r['available_delta_g'], r['escrow_delta_g'])
                               for r in rows], expected)
         row = self.cli('B', 'attempts')['items'][0]

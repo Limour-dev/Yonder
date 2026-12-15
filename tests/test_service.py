@@ -220,11 +220,15 @@ class Operations(GuildTest):
         self.call(self.b, 'take', {'task_id': post['task_id'], 'version': 1})
         # An old event is directly addressable even when its transfer is no longer on the first page.
         query = dict(before=0, event_id=post['event_id'])
-        funded, = self.call(self.a, 'history', query)['items']
+        event = self.call(self.a, 'history', query)
+        self.assertEqual(event['event_task'], dict(action='post', task_id=post['task_id'], title=POST['title'],
+                                                  version=1, current_version=1, attempt_id=None, parent_attempt_id=None))
+        funded, = event['items']
         self.assertEqual((funded['kind'], funded['reference']), ('fund', post['task_id']))
         self.assertEqual((funded['available_delta_g'], funded['escrow_delta_g']), (-1, 1))
         empty = self.call(self.a, 'history', query | {'before': funded['seq']})
         self.assertEqual(empty['items'], [])
+        self.assertNotIn('event_task', empty)
         self.assertIsNone(empty['next_before'])
         self.assertEqual(self.call(self.b, 'history', query), empty)
         self.assertEqual(self.call(self.a, 'history', query | {'event_id': '0' * 32}), empty)
