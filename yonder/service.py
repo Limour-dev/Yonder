@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import json
 import re
 
-from . import arbitration, attempts, income, library, memory, names, opportunities, social
+from . import arbitration, attempts, fund, income, library, memory, names, opportunities, social
 from .opportunities import eligible, priority_active
 from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, REQUEST_KEY, SOCIAL_WRITES, TRANSITIONS,
                      WRITES, deadline_after, digest, encode)
@@ -12,6 +12,7 @@ from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
 FIELDS = {
+    **fund.FIELDS,
     **library.FIELDS,
     **memory.FIELDS,
     **opportunities.FIELDS,
@@ -121,7 +122,7 @@ def validate(action, data, key):
         fields['cite_id'] = 32
     if action == 'lobby' and 'chat_limit' in data:
         fields['chat_limit'] = int
-    if action in ('ubi', 'show', 'list', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
+    if action in ('fund', 'budget', 'ubi', 'show', 'list', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
                   'work', 'deliveries', 'disputes', 'jury', 'attempts', 'invites', 'rare-names', 'name-notices'):
         if 'with_account' in data:
             fields['with_account'] = bool
@@ -144,6 +145,8 @@ def validate(action, data, key):
     if action in ('post', 'list', 'postings', 'reviews', 'outcomes') and 'parent_attempt_id' in data:
         fields['parent_attempt_id'] = 32
     if action == 'post':
+        if 'budget_id' in data and 'parent_attempt_id' not in data and 'duration_seconds' in data:
+            fields['budget_id'] = 32
         if 'target_member_id' in data:
             fields['target_member_id'] = 32
             if 'priority_seconds' in data:
@@ -246,7 +249,7 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
 
         guild = dict(db.execute('SELECT * FROM genesis').fetchone())
         origin = {name: guild[name] for name in ('node_id', 'guild_id', 'currency', 'policy')}
-        if action in ('invite', 'invites', 'revoke-invite'):
+        if action in ('invite', 'invites', 'revoke-invite', 'open-budget', 'close-budget'):
             root = db.execute('''SELECT 1 FROM members m JOIN invites i ON m.invite_id=i.id
                                  WHERE m.id=? AND i.issuer IS NULL''', (actor,)).fetchone()
             if not root:
@@ -271,6 +274,8 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
         if action in TRANSITIONS:
             row = checked_task(db, actor, action, data, now)
             obj, changes = advance(db, row, actor, action, data, event, now)
+        elif action in fund.FIELDS:
+            obj, changes = fund.mutate(db, action, data, event)
         elif action in NAME_WRITES:
             obj, changes = names.mutate(db, actor, action, data, event, now)
         elif action in memory.FIELDS:
@@ -574,6 +579,8 @@ def query(db, actor, action, data, now):
         return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE)
     if action == 'work':
         return opportunities.work(db, actor, data['before'], now, page)
+    if action in fund.FIELDS:
+        return fund.query(db, action, data, page)
     if action in memory.FIELDS:
         return memory.query(db, actor, action, data, now, page)
     if action in library.FIELDS:
@@ -647,6 +654,8 @@ def query(db, actor, action, data, now):
         result = page(db, sql + ' ORDER BY t.seq DESC LIMIT ?', params)
         for item in result['items']:
             terms = json.loads(item.pop('terms'))
+            if 'official' in terms:
+                item['official'] = terms['official']
             item['duration_seconds'] = terms.get('duration_seconds')
             item['template'] = terms['template']
             item['eligible'] = terms['eligible']
@@ -798,6 +807,8 @@ def mutate(db, actor, action, data, guild, event, now):
                              release='pay_reward_and_return_deposit_on_accept_or_undisputed_claim')
                 terms['dispute']['when'] = 'submitted_before_accept_or_claim'
         terms = terms | eligibility_terms(db, actor, data, now)
+        if 'budget_id' in data:
+            terms['official'] = fund.authorize(db, actor, data)
         if 'juror_ids' in data:
             arbitration.configure(db, actor, data, terms)
         db.execute('''INSERT INTO tasks(id,guild_id,publisher,version,state,created_at)
@@ -805,9 +816,15 @@ def mutate(db, actor, action, data, guild, event, now):
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',
                    (task, data['title'], data['criteria'], data['reward_g'], data['deposit_g'],
                     encode(terms).decode(), data.get('parent_attempt_id')))
-        db.execute("INSERT INTO accounts VALUES (?,'reward',?)", ('reward:' + task, actor))
-        transfer(db, event, 'fund', task, 'wallet:' + actor, 'reward:' + task, data['reward_g'])
+        if 'official' in terms:
+            source = 'budget:' + data['budget_id']
+            db.execute("INSERT INTO accounts VALUES (?,'official_reward',NULL)", ('reward:' + task,))
+        else:
+            source = 'wallet:' + actor
+            db.execute("INSERT INTO accounts VALUES (?,'reward',?)", ('reward:' + task, actor))
+        transfer(db, event, 'fund', task, source, 'reward:' + task, data['reward_g'])
         return task, {'task_id': task, 'state': 'open', 'version': 1,
+                      **({'official': terms['official']} if 'official' in terms else {}),
                       'reward_g': data['reward_g'], 'deposit_g': data['deposit_g'],
                       'duration_seconds': terms.get('duration_seconds'),
                       'review_seconds': terms.get('review_seconds'),
@@ -875,7 +892,7 @@ def allocation(row, refund):
 def refund_reward(db, row, event, amount):
     # Namespace reward returns separately from deposit returns (bare attempt IDs).
     pool = 'reward:' + row['task_id']
-    transfer(db, event, 'return', pool, pool, 'wallet:' + row['publisher'], amount)
+    transfer(db, event, 'return', pool, pool, fund.refund_destination(db, row['task_id']), amount)
 
 
 def complete(db, row, event, now, refund=0):

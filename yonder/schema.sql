@@ -96,7 +96,7 @@ CREATE TABLE events (
     object_id TEXT NOT NULL,
     created_at TEXT NOT NULL,
     result TEXT NOT NULL,
-    CHECK ((action IN ('timeout','award-name','award-dispute')) = (actor IS NULL)),
+    CHECK ((action IN ('seed-fund','timeout','award-name','award-dispute')) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (request_key IS NULL)),
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
@@ -105,6 +105,15 @@ CREATE TABLE events (
 CREATE UNIQUE INDEX failure_once ON events(object_id) WHERE action IN ('timeout','abandon');
 CREATE UNIQUE INDEX decline_priority_once ON events(object_id) WHERE action='decline-priority';
 CREATE UNIQUE INDEX award_once ON events(object_id) WHERE action='award-name';
+
+-- The opening event is the mandate. Closing stops new posts, not existing contracts.
+CREATE TABLE budgets (
+    seq INTEGER PRIMARY KEY,
+    budget_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    title TEXT NOT NULL,
+    reviewer_id TEXT NOT NULL REFERENCES members(id)
+) STRICT;
+CREATE UNIQUE INDEX close_budget_once ON events(object_id) WHERE action='close-budget';
 
 -- The version created by each public contribution, not the version it replaced.
 CREATE TABLE sponsorships (
@@ -333,9 +342,9 @@ CREATE TABLE memory_leases (
 
 CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('issuance','wallet','reward','deposit','bid','name_fees','memory_fees')),
+    kind TEXT NOT NULL CHECK (kind IN ('issuance','wallet','reward','deposit','bid','name_fees','memory_fees','public_fund','budget','official_reward')),
     owner TEXT REFERENCES members(id),
-    CHECK ((kind IN ('issuance','name_fees','memory_fees')) = (owner IS NULL))
+    CHECK ((kind IN ('issuance','name_fees','memory_fees','public_fund','budget','official_reward')) = (owner IS NULL))
 ) STRICT;
 -- Visit one member's escrows in account ID order without fetching account rows.
 CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);
@@ -346,6 +355,7 @@ CREATE TABLE transfers (
     event_id TEXT NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     kind TEXT NOT NULL CHECK (kind IN ('grant','fund','lock','pay','return','forfeit',
                                       'ubi','gift','sponsor','sponsor_refund',
+                                      'seed_fund','allocate','release_budget',
                                       'name_bid','name_refund','name_rent','memory_rent')),
     reference TEXT NOT NULL,
     source TEXT NOT NULL REFERENCES accounts(id),
@@ -360,6 +370,19 @@ CREATE INDEX by_source ON transfers(source,seq,amount_g);
 CREATE INDEX by_destination ON transfers(destination,seq,amount_g);
 -- Within one receipt, rowid (= seq) already orders the transfers.
 CREATE INDEX transfers_by_event ON transfers(event_id);
+
+-- Count only the original public stake, not sponsorships or prior forfeitures.
+-- Prefer the source index per budget over scanning all personal funding by kind.
+CREATE VIEW official_tasks AS
+    SELECT b.budget_id,t.seq,t.id task_id,t.state,t.version,t.created_at,
+           f.event_id funding_event_id,coalesce(p.event_id,r.event_id) closing_event_id,
+           f.amount_g funding_g,coalesce(r.amount_g,0) refund_g,r.destination refund_to,
+           CASE WHEN t.state IN ('completed','cancelled') THEN 0 ELSE f.amount_g END escrow_g,
+           CASE WHEN t.state='completed' THEN f.amount_g-coalesce(r.amount_g,0) ELSE 0 END spent_g
+    FROM budgets b JOIN transfers f ON f.source='budget:' || b.budget_id AND +f.kind='fund'
+    JOIN effective_tasks t ON t.id=f.reference
+    LEFT JOIN transfers r ON r.kind='return' AND r.reference=f.destination
+    LEFT JOIN transfers p ON p.kind='pay' AND p.reference=t.id;
 CREATE VIEW entries AS
     SELECT seq,source AS account,-amount_g AS delta_g FROM transfers
     UNION ALL SELECT seq,destination,amount_g FROM transfers;

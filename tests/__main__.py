@@ -16,17 +16,18 @@ ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'tests/compose_smoke.py'}
 CRYPTO = {'tests.test_crypto', 'tests.test_identity', 'tests.test_https', 'tests.test_recovery.EncryptedRecovery'}
 CLIENTS = CRYPTO | {'tests.test_cli', 'tests.test_recovery', 'tests.test_names.NameCLI',
-                    'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI',
+                    'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
                     'tests.test_rotate.RotateCLI'}
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
                     'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup'}
 CONTRACTS = {'tests.test_' + name for name in
-             ('income', 'cancel', 'timed', 'abandon', 'extend', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
+             ('fund', 'income', 'cancel', 'timed', 'abandon', 'extend', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
     'tests/residency.py': {'tests.test_residency'},
-    'yonder/income.py': {'tests.test_income', 'tests.test_service', 'tests.test_identity'},
+    'yonder/income.py': {'tests.test_income', 'tests.test_fund', 'tests.test_service', 'tests.test_identity'},
+    'yonder/fund.py': {'tests.test_fund', 'tests.test_income', 'tests.test_cancel', 'tests.test_identity'},
     'yonder/memory.py': {'tests.test_memory', 'tests.test_service', 'tests.test_identity'},
     'yonder/memory_client.py': {'tests.test_memory'},
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli'},
@@ -40,6 +41,7 @@ IMPACT = {
     'yonder/attempts.py': {
         'tests.test_attempts',
         'tests.test_income',
+        'tests.test_fund',
         'tests.test_subcontract',
         'tests.test_backup.OnlineBackup',
         'tests.test_wal',

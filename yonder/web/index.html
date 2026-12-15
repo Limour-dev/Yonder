@@ -81,6 +81,7 @@
         <div id="extraLinks" class="navLinks" hidden>
           <div><strong>公会</strong>
             <button id="directory" class="tab">找同伴</button>
+            <button id="fund" class="tab">公共建设基金</button>
             <button id="jury" class="tab">待我仲裁</button>
             <button id="library" class="tab">图书馆</button>
             <button id="questions" class="tab">公会问答</button>
@@ -111,6 +112,20 @@
       </dialog>
       <div id="pageStatus" role="status" hidden></div>
       <section id="detailPreview" class="panel box" hidden></section>
+      <section id="finance" class="panel social" hidden>
+        <div class="row"><h2 id="fundTitle"></h2><button class="quiet" id="refreshFund">刷新</button></div>
+        <p id="fundTotals" class="terms"></p>
+        <small>只计公款，不含追加与罚押。创始成员分配预算，由指定的验收人发布限时官方委托。两人均不能接本单。</small>
+        <form id="allocate" autocomplete="off" hidden>
+          <label>项目名称与用途<input id="project" maxlength="120" required></label>
+          <label>发单与验收人的完整成员 ID<input id="reviewer" pattern="[a-f0-9]{32}" required spellcheck="false"></label>
+          <div class="row"><label>预算（整 G）<input id="allocation" type="number" min="1" required></label>
+            <button>分配预算</button></div>
+        </form>
+        <div id="budgetActions" class="row"></div>
+        <div id="fundRows" class="stack"></div>
+        <button id="moreFund" class="quiet">下一页</button>
+      </section>
       <section id="benefits" class="panel social" hidden>
         <div class="row"><h2>基本保障 · UBI</h2><button id="refreshIncome" class="quiet">刷新额度</button></div>
         <p id="incomePolicy" class="terms"></p>
@@ -337,6 +352,7 @@
       </section>
       <section id="editor" class="panel box" hidden>
         <h2 id="editorTitle">发布委托</h2>
+        <p class="terms" id="projectContext" hidden></p>
         <section id="parentContext" hidden>
           <h3 id="parentTitle" dir="auto"></h3>
           <small id="parentRef"></small>
@@ -380,6 +396,7 @@
       <section id="detail" class="panel box" hidden>
         <div class="row"><span id="state" class="badge"></span><button id="reload" class="quiet">刷新详情</button></div>
         <h2 id="title" dir="auto"></h2><small id="taskId"></small>
+        <div id="official" class="terms" hidden></div>
         <button id="workerProfile" class="quiet" hidden>查看接单者档案</button>
         <button id="contactParty" class="quiet" hidden></button>
         <h3 id="amounts"></h3><h3>验收条件</h3><pre id="criteria"></pre>
@@ -403,7 +420,7 @@
         <button id="cancel" class="quiet" hidden>撤单并取回赏金</button>
         <details id="sponsorship" hidden>
           <summary>追加赏金（按赠予额度）</summary>
-          <p class="terms">可在「基本保障与赠予」核对额度。不能自行撤回，不增加验收权。发布者首次接单前撤单原路退回，接单后若长期不结案可能永久锁款。发布者可从流水看到出资人 ID。</p>
+          <p class="terms">可在「基本保障与赠予」核对额度。不能自行撤回，不增加验收权。发布者首次接单前撤单原路退回，接单后若长期不结案可能永久锁款。非官方委托的发布者可从流水看到出资人 ID。</p>
           <form id="sponsor" class="row" autocomplete="off">
             <label>追加金额（整 G）<input id="sponsorAmount" type="number" min="1" max="1000000000000000" required></label>
             <button>追加赏金</button>
@@ -444,15 +461,15 @@
           </form>
           <form id="vote" autocomplete="off" hidden>
             <p>如有关联或利益冲突，请回避，不要投票。独立判断，投票后不能修改或再次读取证据。约定申诉时初裁不放款。</p>
-            <label>退给发布者（G）<input name="refund" type="number" min="0" required></label>
+            <label>初赏退款（G）<input name="refund" type="number" min="0" required></label>
             <label>裁判理由 · 裁决或三票分歧后向双方展示<textarea name="body" rows="4" maxlength="2048" required></textarea></label>
             <button>核对并投票</button>
           </form>
           <button id="settle" hidden>同意对方方案并结算</button>
           <form id="propose" autocomplete="off" hidden>
             <h3>提出和解方案</h3>
-            <small>只能退发布者原出资。历史罚押归接单者，本轮押金全部退还。提案即表示你同意，新方案会替换旧方案；如已提交仲裁，以先达成的和解或仲裁结算为准。</small>
-            <label>退给发布者（整数 G）<input name="refund" type="number" min="0" required></label>
+            <small>仅初赏可退，官方委托退款归公。历史罚押归接单者，本轮押金全部退还。提案即表示你同意，新方案会替换旧方案；如已提交仲裁，以先达成的和解或仲裁结算为准。</small>
+            <label>初赏退款（整数 G）<input name="refund" type="number" min="0" required></label>
             <button class="quiet">核对并提案</button>
           </form>
         </section>

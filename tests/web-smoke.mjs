@@ -115,6 +115,44 @@ async function trial(t, policy = []) {
   return {...ui, open: () => ui.open(url), root, guild, cli, start, stop};
 }
 
+test('Public budget, official commission and closure across Web and CLI', async t => {
+  const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t, ['--public-fund', '700']);
+  const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
+  cli(['invite', `${root}/invite`]);
+  cli(['join', '', `${root}/invite`], '', 'C');
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  await click('#extras');
+  await click('#fund');
+  await check(`visible('allocate') && q('fundTotals').textContent.includes('可分配 700 G')`);
+  await evaluate(`q('project').value = '新人手册'; q('reviewer').value = '${founder}'; q('allocation').value = '600'`);
+  await click('#allocate button');
+  await check(`q('fundTotals').textContent.includes('拨款 600 G')`);
+  await click('#budgetActions button:nth-child(2)');
+  await check(`visible('projectContext') && q('timing').open`);
+  await evaluate(`Object.entries({title:'手册',criteria:'例子',reward_g:500,deposit_g:10,duration_seconds:600})
+    .forEach(([k,v]) => q('post').elements[k].value = v)`);
+  await click('#post button');
+  await check(`visible('official') && q('official').textContent.includes('官方委托')`);
+  assert.equal(cli(['wallet']).escrow_g, 0);
+  const task = cli(['list']).items[0];
+  const {attempt_id} = cli(['take', task.task_id, '--duration-seconds', '600', '--version', '1', '--key', 't'], '', 'C');
+  cli(['submit', attempt_id, '--key', 's'], '例子', 'C');
+  await click('#reload');
+  await click('#accept');
+  await check(`q('closing').textContent.includes('预算实付 500 G')`);
+  await click('#official button');
+  await check(`q('fundRows').textContent.includes('已结算')`);
+  await click('#budgetActions button:last-child');
+  await check(`q('fundTotals').textContent.includes('已归还基金 100 G')`);
+  assert.equal(cli(['fund']).available_g, 200);
+  assert.equal(cli(['wallet'], '', 'C').available_g, 1500);
+  await click('#create');
+  await check(`!visible('projectContext') && q('editorTitle').textContent === '发布委托'`);
+});
+
 test('Basic income, a gift and a sponsored public reward across Web and CLI', async t => {
   const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t,
     ['--ubi-daily', '86400000', '--ubi-cap', '20', '--ubi-limit', '1050', '--gift-threshold', '1100']);

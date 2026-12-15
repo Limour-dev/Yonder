@@ -240,6 +240,8 @@ python3 -m yonder history
 
 ## 发单结案记录
 
+[官方委托](fund.md)的发单结案记录及发布者的 `show.closing` 带 `budget_id`。此时 `publisher_*` 金额归项目，不是个人收支；验收人要查 `budget BUDGET_ID`，不是个人 `history`。接单者的 `history --payments` 中，公款支付的 `counterparty_id` 为 `null`，不归到与某位成员之间的赏金往来。
+
 运行 `python3 -m yonder outcomes`，或在网页点「发单结案记录」。只列自己发布的已结案委托，包括自筹子单。`accepted` 是手动验收，`claimed` 是约定等待期满后无异议领款，`settled` 是双方和解，`arbitrated` 是[仲裁结案](dispute.md#正式仲裁)，`cancelled` 是首次接单前撤单。即使全额退款，和解也不会记作撤单。
 
 - **我花了多少？** 原出资 `publisher_funding_g` 减退款 `publisher_refund_g` 等于实付 `publisher_spent_g`。撤单实付为零，没有接单者或尝试 ID。

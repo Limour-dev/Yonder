@@ -1,0 +1,184 @@
+"""Public stakes never belong to the founder or the designated reviewer."""
+
+from tests.client import ClientCase
+from tests.contracts import DURATION, POST, at
+from tests.guild import GuildTest, key_hash
+from yonder.store import MAX_G, backup, initialize
+
+
+class Fund(GuildTest):
+    policy = dict(public_fund_g=900, asset_limit_g=500, gift_threshold_g=600)
+
+    def setUp(self):
+        super().setUp()
+        self.call(self.c, 'join', self.invitation())
+        self.reviewer = self.call(self.b, 'me')['member_id']
+        self.opening = dict(title='建设', reviewer_id=self.reviewer, amount_g=700)
+
+    def allocate(self):
+        self.receipt = self.call(self.a, 'open-budget', self.opening)
+        self.project = {'budget_id': self.receipt['budget_id']}
+        self.post = POST | DURATION | self.project
+
+    def report(self):
+        return self.call(self.c, 'budget', self.project | dict(before=0))
+
+    def check_fund(self, available, budgeted, escrow, spent):
+        info = self.call(self.c, 'fund', dict(before=0))
+        self.assertEqual([info[key] for key in ('initial_g', 'available_g', 'budgeted_g', 'escrow_g', 'spent_g')],
+                         [900, available, budgeted, escrow, spent])
+        self.assertEqual(available + budgeted + escrow + spent, 900)
+        self.assert_ledger(3900)
+
+    def test_genesis_and_allocation_limits(self):
+        for n in (-1, 1.5, True, MAX_G):
+            with self.assertRaises(ValueError):
+                initialize(self.path.parent / 'invalid', 1, public_fund_g=n)
+        self.check_fund(900, 0, 0, 0)
+        self.reject('forbidden', self.b, 'open-budget', self.opening)
+        self.reject('invalid_reviewer', self.a, 'open-budget', self.opening | dict(reviewer_id='0'*32))
+        for n in (0, -1, 1.5, True, MAX_G+1):
+            self.reject('invalid_integer', self.a, 'open-budget', self.opening | dict(amount_g=n))
+        args = self.a, 'open-budget', self.opening
+        self.assertEqual(self.race((*args, 'one'), (*args, 'two')).count('insufficient_funds'), 1)
+        self.assertEqual(len(self.call(self.b, 'fund', dict(before=0))['items']), 1)
+        self.check_fund(200, 700, 0, 0)
+
+    def test_delegated_review_accept_and_replay_after_restore(self):
+        self.allocate()
+        self.reject('forbidden', self.a, 'post', self.post)
+        self.reject('forbidden', self.c, 'post', self.post)
+        self.reject('invalid_fields', self.b, 'post', POST | self.project)
+        self.reject('invalid_fields', self.b, 'post', self.post | dict(parent_attempt_id='1'*32))
+        posted = self.call(self.b, 'post', self.post)
+        task = dict(task_id=posted['task_id'])
+        self.check_fund(200, 200, 500, 0)
+        self.assertEqual(self.call(self.c, 'list', dict(before=0))['items'][0]['official'], posted['official'])
+        take = task | DURATION | dict(version=1)
+        for actor in (self.a, self.b):
+            self.reject('forbidden', actor, 'take', take)
+            self.assertEqual(self.call(actor, 'wallet')['escrow_g'], 0)
+        ref = dict(attempt_id=self.call(self.c, 'take', take)['attempt_id'])
+        self.call(self.c, 'submit', ref | dict(body='private'))
+        self.reject('forbidden', self.a, 'accept', ref)
+        self.assertNotIn('submission', self.call(self.a, 'show', task))
+        self.assertNotIn('private', str(self.report()))
+        closed = self.call(self.b, 'accept', ref)
+        snapshot = self.path.parent / 'copy'
+        backup(self.path, snapshot)
+        self.path = snapshot
+        self.assertEqual(self.receipt, self.call(self.a, 'open-budget', self.opening))
+        self.reject('idempotency_conflict', self.a, 'open-budget', self.opening | dict(amount_g=5))
+        self.assertEqual(posted, self.call(self.b, 'post', self.post))
+        self.assertEqual(closed, self.call(self.b, 'accept', ref))
+        self.assertEqual(self.report()['items'][0]['closing_event_id'], closed['event_id'])
+        self.assertEqual(self.call(self.b, 'outcomes', dict(before=0))['items'][0]['budget_id'], self.project['budget_id'])
+        self.assertEqual(self.call(self.b, 'show', task)['closing']['publisher_spent_g'], 500)
+        self.assertFalse(self.call(self.b, 'history', task | dict(before=0))['items'])
+        self.assertEqual(self.call(self.b, 'ubi')['owned_g'], 1000)
+        self.assertEqual(self.call(self.c, 'ubi')['owned_g'], 1500)
+        self.assertEqual(self.call(self.c, 'history', dict(before=0, payments=True))['items'][0]['deposit_returned_g'], 100)
+        self.check_fund(200, 200, 0, 500)
+
+    def test_racing_posts_close_and_refund_sponsored_stake(self):
+        self.allocate()
+        args = self.b, 'post', self.post
+        result = self.race((*args, 'p1'), (*args, 'p2'))
+        self.assertEqual(result.count('insufficient_funds'), 1)
+        task = dict(task_id=self.report()['items'][0]['task_id'])
+        self.call(self.c, 'sponsor', task | dict(version=1, amount_g=30))
+        self.reject('forbidden', self.b, 'close-budget', self.project)
+        self.reject('forbidden', self.a, 'cancel', task | dict(version=2))
+        close = self.a, 'close-budget', self.project
+        receipt = self.call(*close)
+        self.assertEqual(receipt['released_g'], 200)
+        self.assertEqual(receipt, self.call(*close))
+        self.reject('budget_closed', *close, 'again')
+        self.reject('budget_closed', *args, 'again')
+        self.check_fund(400, 0, 500, 0)
+        self.call(self.b, 'cancel', task | dict(version=2))
+        self.assertEqual(self.report()['budget']['released_g'], 700)
+        self.assertEqual(self.report()['items'][0]['refund_to'], 'public_fund')
+        for actor in (self.a, self.b, self.c):
+            self.assertEqual(self.call(actor, 'wallet')['available_g'], 1000)
+        self.check_fund(900, 0, 0, 0)
+
+    def test_reopen_and_settlement_separate_penalty_and_sponsorship(self):
+        self.allocate()
+        task = dict(task_id=self.call(self.b, 'post', self.post | dict(allow_dispute=True))['task_id'])
+        take = task | DURATION | dict(allow_dispute=True)
+        self.call(self.c, 'take', take | dict(version=1))
+        self.now = at(60)
+        self.call(None, 'scan')
+        self.call(self.a, 'sponsor', task | dict(version=2, amount_g=50))
+        self.check_fund(200, 200, 500, 0)
+        self.assertEqual(self.call(self.c, 'show', task)['terms']['official']['reviewer_id'], self.reviewer)
+        ref = dict(attempt_id=self.call(self.c, 'take', take | dict(version=3), 'again')['attempt_id'])
+        self.call(self.c, 'submit', ref | dict(body='delivery'))
+        dispute = self.call(self.b, 'dispute', ref | dict(body='short'))
+        self.assertEqual(self.report()['items'][0]['state'], 'disputed')
+        proposal = ref | dict(publisher_refund_g=300)
+        offer = self.call(self.b, 'propose', proposal | dict(after_id=dispute['event_id']))
+        self.call(self.c, 'settle', proposal | dict(offer_id=offer['event_id']))
+        self.check_fund(200, 500, 0, 200)
+        self.assertEqual(self.report()['items'][0]['refund_to'], 'budget:' + self.project['budget_id'])
+        self.assertEqual(self.call(self.c, 'wallet')['available_g'], 1250)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
+        self.call(self.a, 'close-budget', self.project)
+        self.check_fund(700, 0, 0, 200)
+
+    def test_full_award_after_closure_returns_to_fund(self):
+        self.allocate()
+        jurors = [key_hash() for _ in range(3)]
+        panel = [self.call(j, 'join', self.invitation())['member_id'] for j in jurors]
+        terms = DURATION | dict(allow_dispute=True, juror_ids=panel)
+        task = self.call(self.b, 'post', self.post | terms)['task_id']
+        ref = dict(attempt_id=self.call(self.c, 'take', terms | dict(task_id=task, version=1))['attempt_id'])
+        self.call(self.c, 'submit', ref | dict(body='work'))
+        dispute = self.call(self.b, 'dispute', ref | dict(body='missing part'))
+        case = self.call(self.b, 'arbitrate', ref | dict(dispute_id=dispute['event_id']))
+        self.call(self.a, 'close-budget', self.project)
+        vote = ref | dict(case_id=case['case_id'], publisher_refund_g=500, body='incomplete')
+        self.call(jurors[0], 'vote', vote)
+        award = self.call(jurors[1], 'vote', vote)
+        item = self.report()['items'][0]
+        self.assertEqual(item['closing_event_id'], award['closing_event_id'])
+        self.assertEqual((item['spent_g'], item['refund_to']), (0, 'public_fund'))
+        self.assertEqual(self.call(self.c, 'fund', dict(before=0))['available_g'], 900)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
+        self.assert_ledger(6900)
+
+    def test_paging_does_not_change_totals(self):
+        self.allocate()
+        for i in range(21):
+            self.call(self.a, 'open-budget', self.opening | dict(amount_g=1), str(i))
+            self.call(self.b, 'post', self.post | dict(reward_g=1), str(i))
+        for action, params in [('fund', {}), ('budget', self.project)]:
+            first = self.call(self.c, action, params | dict(before=0))
+            more = self.call(self.c, action, params | dict(before=first['next_before']))
+            self.assertIsNone(more['next_before'])
+            self.assertEqual(len(first['items']), 20)
+            self.assertEqual(len(more['items']), 2 if action == 'fund' else 1)
+            self.assertEqual(first.get('budget', first)['escrow_g'], 21)
+            self.assertEqual(more.get('budget', more)['escrow_g'], 21)
+        self.check_fund(179, 700, 21, 0)
+
+
+class FundCLI(ClientCase):
+    def boot(self):
+        self.server_command('init', self.guild, '--grant', '1000', '--public-fund', '50')
+        self.start(self.guild)
+
+    def test_signed_budget_lifecycle_and_restart(self):
+        founder = self.cli('A', 'join', 'A', self.guild / 'root.invite')['member_id']
+        budget = self.cli('A', 'open-budget', '手册', '--amount', '50', '--reviewer-id', founder, '--key', 'o')['budget_id']
+        post = ('A', 'post', '初稿', '--budget-id', budget, '--criteria', '文字', '--reward', '50',
+                '--deposit', '10', '--duration-seconds', '60', '--key', 'p')
+        task = self.cli(*post)
+        self.stop()
+        self.start(self.guild)
+        self.assertEqual(task, self.cli(*post))
+        self.assertEqual(self.cli('A', 'close-budget', budget, '--key', 'c')['released_g'], 0)
+        self.cli('A', 'cancel', task['task_id'], '--version', '1', '--key', 'x')
+        self.assertEqual(self.cli('A', 'budget', budget)['budget']['released_g'], 50)
+        self.assertEqual(self.cli('A', 'fund')['available_g'], 50)

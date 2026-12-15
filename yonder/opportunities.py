@@ -19,6 +19,8 @@ def priority_active(terms, now):
 
 
 def eligible(actor, row, terms, now):
+    if actor == terms.get('official', {}).get('authorizer_id'):
+        return False
     if actor == row['publisher'] or actor in roster(terms.get('arbitration', {})):
         return False
     if terms['eligible'] == 'one_other_member':
@@ -77,6 +79,8 @@ def alerts(db, actor, now, before, limit):
             more = items[-1]['seq']
             continue
         item = {key: row[key] for key in ('seq', 'task_id', 'version', 'publisher', 'title', 'reward_g', 'deposit_g')}
+        if 'official' in terms:
+            item['official'] = terms['official']
         items.append(item | {'reason': reason, 'duration_seconds': terms.get('duration_seconds'),
                              'priority_until': terms['priority_until'] if reason == 'priority' else None})
     if not limit:

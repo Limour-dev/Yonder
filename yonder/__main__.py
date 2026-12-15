@@ -132,6 +132,11 @@ def arguments():
     rotate = commands.add_parser('rotate', help='replace my member.key and revoke all copies of the old key')
     rotate.add_argument('--credential-id', required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
+    opening = commands.add_parser('open-budget', help='founder: allocate public funds to a project reviewer')
+    opening.add_argument('title')
+    opening.add_argument('--reviewer-id', required=True, help='member who will post and review official tasks')
+    closing = commands.add_parser('close-budget', help='founder: stop new posts and release unused G')
+    closing.add_argument('budget_id')
     commands.add_parser('ubi', help='show my accrued basic income, trial policy and gift allowance')
     income = commands.add_parser('claim-ubi', help='issue accrued basic income to my wallet')
     gift = commands.add_parser('gift', help='irreversibly give available surplus to another member')
@@ -139,9 +144,11 @@ def arguments():
     sponsor = commands.add_parser('sponsor', help='add surplus to an open public reward, no extra rights')
     sponsor.add_argument('task_id')
     sponsor.add_argument('--version', type=int, required=True)
-    for command in (income, gift, sponsor):
+    for command in (income, gift, sponsor, opening):
         command.add_argument('--amount', dest='amount_g', type=int, required=True, help='positive whole test G')
     for action, help_text in [('history', 'my transfers and changes in available and escrowed test G'),
+                              ('fund', 'public construction fund and project budgets'),
+                              ('budget', 'project balance and official tasks'),
                               ('list', 'guild tasks'),
                               ('messages', 'public history, a room, or my DM with a member'),
                               ('inbox', 'my DMs and groups with unread counts'),
@@ -165,6 +172,8 @@ def arguments():
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
         page.add_argument('--before', type=int, default=0, help='next_before from previous page')
+        if action == 'budget':
+            page.add_argument('budget_id')
         if action == 'messages':
             target = page.add_mutually_exclusive_group()
             target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
@@ -216,6 +225,8 @@ def arguments():
     post.add_argument('--criteria', required=True)
     post.add_argument('--reward', dest='reward_g', type=int, required=True)
     post.add_argument('--deposit', dest='deposit_g', type=int, required=True)
+    post.add_argument('--budget-id', default=argparse.SUPPRESS,
+                      help='official task charged to this budget; requires duration and no parent')
     post.add_argument('--parent-attempt-id', default=argparse.SUPPRESS,
                       help='publish a member-visible child of your working attempt; fund independently')
     post.add_argument('--target-member-id', default=argparse.SUPPRESS,
@@ -297,7 +308,7 @@ def arguments():
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, claim, dispute, propose, settle,
                     arbitrate, vote, recuse, replace, appeal, finalize,
                     subscribe, unsubscribe, dismiss, share, withdraw, ask, answer, choose,
-                    income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
+                    opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     return vars(parser.parse_args())
 

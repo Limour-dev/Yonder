@@ -322,6 +322,7 @@ def main():
     init = commands.add_parser('init', help='create a NEW private directory and root.invite')
     init.add_argument('directory', type=Path)
     init.add_argument('--grant', required=True, type=int, help='test G issued once per registration')
+    init.add_argument('--public-fund', type=int, default=0, help='one-time public construction fund in G (default 0)')
     init.add_argument('--ubi-daily', type=int, default=DAILY_G, help='trial G per 24 hours')
     init.add_argument('--ubi-cap', type=int, default=UNCLAIMED_CAP_G, help='maximum unclaimed G')
     init.add_argument('--ubi-limit', type=int, default=ASSET_LIMIT_G, help='stop accruing at this total wealth in G')
@@ -361,7 +362,7 @@ def main():
         if args.action == 'init':
             initialize(args.directory, args.grant, rare_names=args.rare_name, daily_g=args.ubi_daily,
                        unclaimed_cap_g=args.ubi_cap, asset_limit_g=args.ubi_limit,
-                       gift_threshold_g=args.gift_threshold)
+                       gift_threshold_g=args.gift_threshold, public_fund_g=args.public_fund)
         elif args.action == 'inspect':
             report = inspect_guild(args.directory, credential_ids=args.credential_id,
                                    invite_ids=args.invite_id, event_ids=args.event_id, bid_ids=args.bid_id,

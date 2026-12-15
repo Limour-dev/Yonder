@@ -178,7 +178,10 @@ def postings(db, actor, before, now, page, *, parent_attempt_id=None):
     result = page(db, scope + sql, (*params, before, before))
     for item in result['items']:
         item['can_cancel'] = bool(item['can_cancel'])
-        item['duration_seconds'] = json.loads(item.pop('terms')).get('duration_seconds')
+        terms = json.loads(item.pop('terms'))
+        item['duration_seconds'] = terms.get('duration_seconds')
+        if 'official' in terms:
+            item['official'] = terms['official']
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 
@@ -258,7 +261,10 @@ def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=
     result = page(db, scope + sql, (actor, *filters, before, before))
     for item in result['items']:
         item['timed'] = bool(item['timed'])
-        item['allows_dispute'] = bool(json.loads(item.pop('terms'))['dispute'])
+        terms = json.loads(item.pop('terms'))
+        item['allows_dispute'] = bool(terms['dispute'])
+        if 'official' in terms:
+            item['official'] = terms['official']
         claimable_at = item.pop('claimable_at')
         if claimable_at and item['state'] == 'submitted':
             item.update(claim_status(claimable_at, now, as_worker))
@@ -352,6 +358,7 @@ OUTCOME_ROWS = ''', batch AS (
                  WHERE (?=0 OR coalesce(p.seq,r.seq)<?) ORDER BY seq DESC LIMIT ?
              )
              SELECT o.seq,o.task_id,o.version,o.attempt_id,f.event_id funding_event_id,e.id closing_event_id,
+                    CASE WHEN f.source LIKE 'budget:%' THEN substr(f.source,8) END budget_id,
                     f.amount_g publisher_funding_g,coalesce(r.amount_g,0) publisher_refund_g,
                     coalesce(p.amount_g,0) worker_reward_g,e.created_at closed_at,
                     CASE e.action WHEN 'accept' THEN 'accepted' WHEN 'settle' THEN 'settled'
@@ -362,7 +369,7 @@ OUTCOME_ROWS = ''', batch AS (
                     f.amount_g-coalesce(r.amount_g,0) publisher_spent_g,
                     c.reward_g-f.amount_g extra_g
              FROM batch o
-             JOIN transfers f ON f.kind='fund' AND f.reference=o.task_id AND f.source='wallet:' || ?1
+             JOIN transfers f ON f.kind='fund' AND f.reference=o.task_id
              LEFT JOIN transfers p ON p.seq=o.payment
              LEFT JOIN transfers r ON r.seq=o.refund
              JOIN events e ON e.id=coalesce(p.event_id,r.event_id)
@@ -395,6 +402,8 @@ def closing(db, actor, task, now):
         fields += ('deposit_returned_g',)
     result = {key: record[key] for key in fields}
     if actor == task['publisher']:
+        if record['budget_id']:
+            result['budget_id'] = record['budget_id']
         split_reward(db, result, task['task_id'], record['extra_g'])
     return result
 
@@ -407,6 +416,8 @@ def outcomes(db, actor, before, page, *, parent_attempt_id=None):
     params = (actor, *filters)
     result = page(db, scope + OUTCOME_ROWS, (*params, before, before))
     for row in result['items']:
+        if row['budget_id'] is None:
+            del row['budget_id']
         split_reward(db, row, row['task_id'], row.pop('extra_g'))
     if parent_attempt_id is not None:
         # Turnover can exceed SQLite SUM and browser safe integers as G are reused.

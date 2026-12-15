@@ -83,8 +83,9 @@
 - `invites` 传 `before`（首屏 0），只给创世成员返回自己签发的邀请 ID、签发时间、状态与分页序号，不返回摘要、原码或受邀者。`revoke-invite` 传 `invite_id`，客户端以同一 ID 作幂等键。`invite_status` 视图从注册引用和唯一撤回事件推导状态，注册和撤回都在写锁内核对 `unused`，不改动原签发记录。
 - `rotate` 传当前 `credential_id` 与新签名公钥的指纹 `new_key_hash`。服务端从认证结果确定主体；仅首次写入时要求 ID 与当前凭证相同。新摘要不能与任何现存或已撤销的凭证重复。写锁内同事务新增凭证、标记旧凭证 `revoked_at` 并写事件，`events.credential_id` 记录旧凭证，`object_id` 指向新凭证。旧凭证不能再鉴权或重新注册；已在旧快照鉴权的在途读取仍可能完成。原收据仍按成员、动作和键查询，不能用已撤销的凭证取回。
 - `init` 直接执行 [schema.sql](../yonder/schema.sql)，在同一事务启用不可变触发器、写入创世记录并复核完整性与外键。`store.py` 的 `SCHEMA_VERSION` 仅用来拒绝不匹配的开发库，不对应发布版本。正式上线运营前不维护逐版升级脚本，见[开发期数据目录](quickstart/recovery.md#开发期数据目录)。创世策略 `policy` 与具体合同 `terms.template` 分开。
-- SQLite `BEGIN IMMEDIATE` 串行化写入；`events` 同时保存成功收据。每条 `transfers` 投影出一正一负 `entries`，按来源账户核余额，业务种类与引用唯一。追加式记录防止应用误改，不防宿主改库。创世本身不发钱，注册绑定邀请、凭证、钱包、一次发行与事件同事务完成。
+- SQLite `BEGIN IMMEDIATE` 串行化写入；`events` 同时保存成功收据。每条 `transfers` 投影出一正一负 `entries`，按来源账户核余额，业务种类与引用唯一。追加式记录防止应用误改，不防宿主改库。创世可选一次 `seed_fund`，注册绑定邀请、凭证、钱包、一次发行与事件同事务完成。
 - [基本保障与赠予](quickstart/income.md)：`genesis` 固定 `income-test-v1` 的参数与生效时间。`ubi` 按 `transfers.seq` 回放本人所有权变化，以 `events.created_at` 的 UTC 微秒结清旧区间。每 G 用 86400000000 个整数单位，保留余量，不另存余额或定时发钱。预留追加款以首次锁押和追加两者中较晚一笔为转移点，撤单无所有权转移。`claim-ubi`、`gift`、`sponsor` 与其它签名写入共用写锁、额度复核、收据与事务。领取和赠予以事件为流水引用，`sponsorships` 关联追加事件与其新合同版本。
+- [公共建设基金](quickstart/fund.md)：`public_fund`、`budget:预算ID` 与官方 `reward:委托ID` 均无个人账户所有人。开户事件 ID 即预算 ID；`allocate` 实拨，`fund` 转入托管，`release_budget` 收回未用款。关闭事件唯一，即使余额为零也阻止新发单。`official_tasks` 按初赏来源与实际退款分列在途及实付，不累加可反复周转的历史拨款总额。
 - `balance` 从 `transfers` 的 `source`、`destination` 两个索引读取单个账户的负、正分录，按唯一的 `seq` 合并后由 SQLite 做整数求和。账户余额受总发行量限制，累计借方、贷方各自的总量则没有这个界限；不可先分两边求和再相减，也不使用浮点 `total()`。`entries` 仍可用于核账。
 - `wallet` 在同一只读事务内查询可用余额和托管合计。`escrow_balance` 用一条 SQL 按 `accounts.owner` 选取本人的非钱包账户，对每个赏金、押金和竞拍托管按上述顺序求净余额，再合计。没有托管时返回 0。已清零账户仍参与计算，不依赖任务或竞拍状态推断余额。
 - 钱包查询使用覆盖索引：`accounts_by_owner(owner,id,kind)` 可按本人取出托管账户 ID 和类别；`by_source(source,seq,amount_g)` 和 `by_destination(destination,seq,amount_g)` 直接提供流水序号和金额。`seq` 位于金额前，便于按流水顺序合并和按游标查历史。不缓存余额；索引也占用磁盘并在开户和记账时维护。

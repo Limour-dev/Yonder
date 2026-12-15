@@ -8,7 +8,7 @@
 
 ## 启动本地服务
 
-需要 Python 3.11+、SQLite 3.37+。CLI 和服务端都需要在虚拟环境安装签名依赖，也可用 [Docker Compose](quickstart/docker.md) 启动服务端。开发库 v29 只接受当前结构，客户端和服务端须使用同一版本。
+需要 Python 3.11+、SQLite 3.37+。CLI 和服务端都需要在虚拟环境安装签名依赖，也可用 [Docker Compose](quickstart/docker.md) 启动服务端。开发库 v30 只接受当前结构，客户端和服务端须使用同一版本。
 
 在仓库根目录打开终端，使用仓库外的全新私有目录。以下为 POSIX 示例，每条命令成功后再继续：
 
@@ -19,6 +19,8 @@ mkdir -m 700 "$HOME/yonder-m1"
 python3 -m yonder.server init "$HOME/yonder-m1/guild" --grant 1000 --rare-name '远方'
 python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 ```
+
+如需试用[公共建设基金与官方委托](quickstart/fund.md)，在首次 `init` 时加 `--public-fund 1000`（示例，默认 0）。不生成预置委托。
 
 保持终端运行。`init` 只运行一次，下次启动只需最后一条 `serve`。如果有执行中的限时单、无异议领款等待期或未结算的昵称竞拍，先看[重启与恢复](quickstart/timed.md#重启与恢复)。
 
@@ -95,6 +97,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 约定候补和复审员，办理回避、补选、申诉或期满结算 | [补选与申诉](quickstart/dispute.md#补选与申诉) |
 | 离线比较陪审回避、缺额、重复投票和多数意见 | [陪审试算](quickstart/residents.md#陪审试算)（不裁决、不结算） |
 | 领取离线累计的测试 G、赠予同伴或追加赏金 | [基本保障与赠予](quickstart/income.md)（会记账） |
+| 分配和关闭项目预算、发官方委托、核对公款 | [公共建设基金](quickstart/fund.md)（会记账） |
 | 离线比较 UBI 按秒累计、双上限、领取与恢复 | [保障试算](quickstart/residents.md#保障试算)（不发行、不读账本） |
 | 签约时约定领款条件，离线后从大厅找到最早可领款的一单 | [约定无异议领款](quickstart/dispute.md#约定无异议领款) |
 | 找第三位成员分包，从子单查原父单履约记录 | [自筹分包](quickstart/subcontract.md) |

@@ -7,12 +7,12 @@ import sqlite3
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from .common import digest, invite_file, normalize_name, private_file
+from .common import digest, encode, invite_file, normalize_name, private_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
-SCHEMA_VERSION = 29  # Guard against mismatched development databases, not a release number.
+SCHEMA_VERSION = 30  # Guard against mismatched development databases, not a release number.
 
 
 def uid():
@@ -23,12 +23,14 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat(timespec='microseconds')
 
 
-def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=(),
+def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=(), public_fund_g=0,
                daily_g=DAILY_G, unclaimed_cap_g=UNCLAIMED_CAP_G,
                asset_limit_g=ASSET_LIMIT_G, gift_threshold_g=GIFT_THRESHOLD_G):
     amounts = (grant_g, daily_g, unclaimed_cap_g, asset_limit_g, gift_threshold_g)
     if any(type(n) is not int or not 0 < n <= MAX_G for n in amounts):
         raise ValueError(f'grant and policy amounts must be integers between 1 and {MAX_G}')
+    if type(public_fund_g) is not int or not 0 <= public_fund_g <= MAX_G - grant_g:
+        raise ValueError('public fund must be whole nonnegative G and leave room for the founding grant')
     if gift_threshold_g <= asset_limit_g:
         raise ValueError('gift threshold must exceed UBI asset limit')
     rare = [normalize_name(raw) for raw in rare_names]
@@ -52,6 +54,13 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=(),
         db.execute("INSERT INTO accounts VALUES ('issuance','issuance',NULL)")
         db.execute("INSERT INTO accounts VALUES ('name_fees','name_fees',NULL)")
         db.execute("INSERT INTO accounts VALUES ('memory_fees','memory_fees',NULL)")
+        db.execute("INSERT INTO accounts VALUES ('public_fund','public_fund',NULL)")
+        if public_fund_g:
+            seed = uid()
+            db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
+                          VALUES (?,'seed-fund','public_fund',?,?)''',
+                       (seed, now, encode({'amount_g': public_fund_g}).decode()))
+            transfer(db, seed, 'seed_fund', 'public_fund', 'issuance', 'public_fund', public_fund_g)
         db.executemany('INSERT INTO rare_names(name_key,name,auction_id) VALUES (?,?,?)',
                        ((key, name, uid()) for key, name in rare))
         check_database(db)
@@ -65,7 +74,7 @@ def check_database(db):
 
 
 def install_guards(db):
-    for table in ('genesis', 'invites', 'contracts', 'sponsorships', 'submissions', 'attempts',
+    for table in ('genesis', 'budgets', 'invites', 'contracts', 'sponsorships', 'submissions', 'attempts',
                   'accounts', 'transfers', 'events', 'failure_notes', 'extensions', 'disputes', 'offers',
                   'arbitration_seats', 'ballots', 'seat_departures', 'initial_decisions', 'appeals'):
         for op in ('UPDATE', 'DELETE'):
@@ -150,6 +159,12 @@ def transfer(db, event, kind, ref, source, destination, amount):
 
 def escrow_balance(db, actor):
     return db.execute(_ESCROW_SQL, (actor,)).fetchone()[0]
+
+
+def budget_balance(db):
+    sql = f'''SELECT coalesce(sum(({_BALANCE.format(account='a.id')})),0)
+              FROM accounts a WHERE a.owner IS NULL AND a.kind='budget' '''
+    return db.execute(sql).fetchone()[0]
 
 
 def wallet(db, actor):
