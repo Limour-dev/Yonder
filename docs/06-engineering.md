@@ -1,6 +1,6 @@
 # 工程起点与验收清单
 
-[目录](../README.md) · M1 与 M2 限时委托可隔离运行，见 [复现步骤](quickstart.md) 与 [工程决策 E01–E32](09-decisions.md)。以下包含尚未实施的后续建议，不构成性能或安全承诺。
+[目录](../README.md) · 单节点隔离试验，见[复现步骤](quickstart.md)与[工程决策](09-decisions.md)。以下包含尚未实施的后续建议，不构成性能或安全承诺。
 
 ## 边界与资源
 
@@ -114,7 +114,7 @@
 - `show` 在同一读事务内为已完成或已撤单的当事人返回 `closing`。发布者按委托 ID 限定 `outcomes` 明细查询，最终接单者按当前尝试查本人的 `attempt`，不做清单计数。双方可核对 `state`（`accepted`、`claimed`、`settled`，撤单为 `cancelled`）、`closed_at`、`closing_event_id` 和 `worker_reward_g`。仅发布者另见 `funding_event_id`、`publisher_funding_g`、`publisher_refund_g`、`publisher_spent_g` 和 `prior_forfeit_g`，仅接单者另见 `deposit_returned_g`。未结案及非当事人不返回 `closing`。
 - 仅限时单可在 `post` 和 `take` 同时传 `allow_abandon: true`。`show.can_abandon` 只表示查询时本人是该轮接单者、合同允许且仍在执行期内，不保留退押比例。`abandon` 传 `attempt_id` 和 `body`，在同一事务写入 `failure_notes`、退罚分录、新合同版本和收据。`timeout` 与 `abandon` 共用按尝试唯一的索引。`failures` 传 `task_id` 和 `before`（首屏 0），按历史尝试双方过滤后按版本倒序分页，不向列表、合同、收据或流水附带正文。
 - 可延期模板另要求双方在上述放弃选项基础上传相同的 `extension_seconds`（1..2147483647）。仅本轮仍在执行期内的接单者可从 `show.next_extension` 预览追加额、延期后累计押金和新截止点，不预留余额或时间。`extend` 传 `attempt_id` 和 `add_deposit_g`，金额须等于该尝试累计锁入额。`lock` 引用由尝试 ID 和原截止组成，`extensions` 按尝试与段起点唯一，引用对应流水。只追加，不改原尝试。`effective_attempts` 视图为列表、详情、状态推进与到期扫描提供同一截止点。
-- 限时单双方可另传 `allow_dispute: true`。`dispute` 传 `attempt_id` 和 `body`，按提交唯一写入 `disputes`。`effective_tasks` 视图把有异议的待验收单显示为 `disputed`，读写共用。`propose` 传 `attempt_id`、`publisher_refund_g` 和 `after_id`（最新方案或首提时的异议事件 ID），`offers` 每个前序事件最多一个后继。`settle` 指定同一尝试、金额和最新 `offer_id`，仅对方可确认。`accept` 与 `settle` 共用按尝试唯一的结算索引；没有后台裁决。
+- 限时单双方可另传 `allow_dispute: true`。`dispute` 传 `attempt_id` 和 `body`，按提交唯一写入 `disputes`。`effective_tasks` 视图把有异议的待验收单显示为 `disputed`，读写共用。`propose` 传 `attempt_id`、`publisher_refund_g` 和 `after_id`（最新方案或首提时的异议事件 ID），`offers` 每个前序事件最多一个后继。`settle` 指定同一尝试、金额和最新 `offer_id`，仅对方可确认。`accept` 与 `settle` 共用按尝试唯一的结算索引。
 - 网页[协商和解](quickstart/dispute.md#在网页协商和解)用 `show` 返回的本轮交付和异议详情。确认只提交页面展示的尝试 ID、提案 ID 和退款额，不从改价输入框取值，也不在冲突后自动改用新提案。`submission.body` 或 `dispute.body` 有密文前缀时不提供网页协商操作；这只是入口提示，不验证密文。
 - [正式仲裁](quickstart/dispute.md#正式仲裁)逐次签名。`arbitrate`、`appeal` 分别以事件 ID 立案，`arbitration_seats` 固定当轮三席。`recuse`、`replace-juror` 追加 `seat_departures` 与按序递补的席位，不改已有选票。`jury`、`show`、投票和退席共用 `pending_seats`，投过票、已退席、已初裁或已结案均不可再读证据。`ballots` 以尝试和仲裁员为唯一键，按案件分别计票。
 - 约定申诉时，初裁与决定票一同写 `initial_decisions`，退款为 NULL 表示三票分歧。`appeals` 每次尝试至多一条，立案后不允许再执行初裁。终局决定票或 `finalize-award` 与系统 `award-dispute` 事件、转账和任务完成同事务提交。`release_once` 与验收、无异议领款和和解共用，重放用原请求键，核账用 `closing_event_id`。见[补选与申诉](quickstart/dispute.md#补选与申诉)。
@@ -124,20 +124,13 @@
 - `post` 可传 `target_member_id`、搭配目标的 `priority_seconds`（1..2147483647）和 `excluded_member_ids`（1..64 个不同 ID）。发布时在写锁内验证成员，把接取模式、可选绝对截止 `priority_until` 与 `member_filter` 写入不可变的 `contracts.terms`，仅发布者的 `show` 返回名单。`list`、`show` 的 `eligible_to_take` 仅表示当前待接且本人符合限制，不预检余额。`take` 不接受名单或客户端时间，写锁内重新鉴权。开发库标识随条款语义变化，防止旧服务忽略限制。
 - `decline-priority` 传 `task_id` 和 `version`。写锁内核对指定成员、待接状态、当前版本和未结束的有限优先期。新版本在原条款上增加 `priority_declined_at`，保留 `priority_until`、名单、父尝试和金额。按任务唯一的事件保存收据，不创建尝试或转账。自然到期不增版。`list`、`show` 返回本人的 `can_decline_priority`；提前结束时间在列表项和详情的 `terms` 中可见，不附带操作人 ID。
 - `cancel` 传 `task_id` 和 `version`。`effective_tasks` 只对 `open`、无历史尝试且赏金池只有初赏与可原路退回的公众追加的任务开放撤单。`list`、`show` 的 `can_cancel` 另核对本人是发布者。写锁内重查资格和合同版本，原额退款、写入 `cancelled` 和 `cancelled_at`、保存收据同事务完成。`show` 保留合同金额，`completed_at` 仍为空。
-- `serve` 有在途限时尝试或未结算竞拍时要求明确 `--resume-timers`，启动和运行期间按批扫描（每类每批最多 20）。相关写请求也在写锁内取时检查；只读结果可能滞后。超时只提交独立的 `timeout` 系统事件、`forfeit` 转账与新合同版本，不伪造成员操作；旧尝试不能动新押金。停机计时只用于隔离试验，尚无时钟异常检测或故障补偿。
+- `serve` 有在途限时尝试、无异议领款窗口、仲裁计时、异议兜底计时或未结算竞拍时要求明确 `--resume-timers`，启动和运行期间按批扫描（每类每批最多 20）。相关写请求也在写锁内取时检查；只读结果可能滞后。超时只提交独立的 `timeout` 系统事件、`forfeit` 转账与新合同版本，不伪造成员操作；旧尝试不能动新押金。停机计时只用于隔离试验，尚无时钟异常检测或故障补偿。
 - 计时检查从 `working_attempts` 部分索引中的当前尝试出发。无初始截止点的尝试不能延期，先排除，再按 `effective_attempts` 的实际截止点判断是否到期并排序。扫描只为本批到期尝试读取合同条款和赏金；仍需检查全部执行中的尝试，不另存倒计时或维护到期队列。
 - `inspect` 是服务端本地命令，使用 SQLite `mode=ro` 读事务核对完整性、外键和节点身份，按与扫描器相同的在途条件汇总全部计时尝试，不限单批。报告不含成员、合同正文或密钥，不提供远程接口。只读连接也可能需要目录权限来维护 WAL 辅助文件；不使用忽略 WAL 的不可变模式。
 
-### 原验收要求
+### 核账示例
 
-1. 检查仓库现状，选便于小 VPS、跨平台 CLI 和可重复构建的技术栈；用短决策记录说明选项、代价、命令。先用临时数据和可控测试时钟。
-2. 设计节点、成员、邀请、凭证、账户、交易与分录、任务、尝试、合同快照、提交、幂等操作和迁移。节点与公会不是同一概念，主键与昵称、地址、前端短编号分离。来源公会、结算币种和权威写入方可显式表示。
-3. 建立有唯一标识的创世初始化；再次启动不重复造币。两成员不同凭证，服务端验证操作者、被代理主体、对象权限、余额和状态，不相信客户端传的身份、余额或时间。
-4. 最小用例接口：建立邀请与加入、查询身份/余额/流水、发布、列表、查看、接取、提交、验收。文本交付即可。CLI 经远程接口操作，不直接打开数据库。错误区分权限不足、资金不足、状态已变、已过期、幂等冲突等，给出可恢复动作。
-5. 每次状态变化与分录、事件在同一事务落盘。写请求由主体、操作、幂等键和请求摘要约束；重复同请求返回原结果，复用键换载荷要拒绝。网断重试、过期扫描、人工动作都必须共同受业务唯一约束，不只靠客户端键。通知提交后再送，不以发送成功决定记账。
-6. 写可重复的集成测试和两个独立客户端的演示说明，更新 README。M1 只跑受控试验；[完整内测范围](02-roadmap.md) 还包括失败、争议、通讯、记忆与 Web 等。
-
-**M1 的验算数据**（显式固定两人各 1000G，测试窗口内无其他收支）：A 出 500，B 押 100。接单后 A 可用 500、B 可用 900，两个托管共 600。提交时金额不变；验收后 A 500、B 1500、托管 0。总额始终 2000。第二次验收、请求超时后重试及服务重启均不能改变结果。
+两人各有 1000 G，期间无其他收支。A 出 500，B 押 100。接单后 A 可用 500、B 可用 900，两个托管共 600。提交时金额不变；验收后 A 500、B 1500、托管 0。总额始终 2000。第二次验收、请求超时后重试及服务重启均不能改变结果。完整协作验收见[内测剧本](02-roadmap.md#完整内测验收剧本)。
 
 ## 多语言从接口边界开始（建议）
 

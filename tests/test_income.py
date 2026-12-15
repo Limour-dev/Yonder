@@ -73,6 +73,20 @@ class Income(ContractCase):
         self.assert_ledger(2000)
 
 
+class CoincidentLimits(GuildTest):
+    policy = dict(unclaimed_cap_g=5, asset_limit_g=1005)
+
+    def test_claim_clears_only_the_unclaimed_cap(self):
+        self.now = at(DAY)
+        self.assertCountEqual(self.call(self.a, 'ubi')['stopped_by'], ['unclaimed_cap', 'asset_limit'])
+        self.call(self.a, 'claim-ubi', dict(amount_g=2))
+        self.now = at(2 * DAY)
+        status = self.call(self.a, 'ubi')
+        self.assertEqual(status['stopped_by'], ['asset_limit'])
+        self.assertEqual((status['owned_g'], status['pending_g']), (1002, 3))
+        self.assert_ledger(2002)
+
+
 class Thresholds(ContractCase):
     policy = dict(asset_limit_g=1005, gift_threshold_g=1100)
     rare_names = ('rare',)

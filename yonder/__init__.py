@@ -1,1 +1,1 @@
-"""Yonder M1 — isolated single-guild trial."""
+"""Yonder — isolated single-guild trial."""

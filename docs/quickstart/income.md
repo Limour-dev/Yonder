@@ -48,4 +48,4 @@ python3 -m yonder.server init NEW_DIRECTORY --grant 1000 \
   --ubi-daily 10 --ubi-cap 300 --ubi-limit 3000 --gift-threshold 5000
 ```
 
-四项分别是每 24 小时的日额、未领上限、资产停发线及赠予线。均为正整数 G，赠予线必须严格高于停发线。建库后固定，`ubi` 返回 `policy`、`effective_at` 和四个数值。仅为快速验证可另建两个隔离库：`--grant 1000 --ubi-daily 86400` 每秒累计 1 G；`--grant 6200` 直接试赠予。不要改旧库、调系统时钟或拿真实资产试。另有[不读账本的离线试算](residents.md#保障试算)。
+四项分别是每 24 小时的日额、未领上限、资产停发线及赠予线。均为正整数 G，赠予线必须严格高于停发线。建库后固定，`ubi` 返回 `policy`、`effective_at` 和四个数值。仅为快速验证可另建两个隔离库：`--grant 1000 --ubi-daily 86400` 每秒累计 1 G；`--grant 6200` 直接试赠予。不要改旧库、调系统时钟或拿真实资产试。

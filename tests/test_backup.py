@@ -809,7 +809,7 @@ class BackupPublication(ContractCase):
 
     def test_exit_before_validation_leaves_no_loadable_snapshot(self):
         child = subprocess.run(
-            [sys.executable, '-S', '-c',
+            [sys.executable, '-c',
              'import os, sys; from pathlib import Path; from yonder import store; '
              'store.check_database = lambda snapshot: os._exit(70); '
              'store.backup(Path(sys.argv[1]), Path(sys.argv[2]))', self.path, self.target],

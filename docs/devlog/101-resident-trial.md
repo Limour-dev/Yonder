@@ -15,8 +15,7 @@
 
 暂停非必要核账扩展。消息随当前公开状态返回 `profile_published`，网页提示没有公开自述仍可按 ID 联系，Skill 说明如何处理撤下时的竞态。保持未知 ID 和未发布的查询结果一致。不改权限、合同或账本。
 
-- `python3 -m tests --list` 预览，`python3 -m tests --all` 通过 45 组，包含档案撤下、超时、争议、越权、恢复及制度试算。`node --test tests/web-smoke.mjs` 通过 9 组，含未发档案时从公屏找到联系入口、稍后发布自述。
-- 运行手册中两条 `python3 -m tests.residency` 命令。仅离线试算陪审回避与多数、基本保障双上限和按时间累计。不提供裁决、发放或实际生活保障。
+- `python3 -m tests --list` 预览，`python3 -m tests --all` 通过 45 组，包含档案撤下、超时、争议、越权及恢复。`node --test tests/web-smoke.mjs` 通过 9 组，含未发档案时从公屏找到联系入口、稍后发布自述。
 
 ## 未验收与下一步
 

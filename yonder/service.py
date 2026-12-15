@@ -62,26 +62,22 @@ TERMS = {
     'rights': 'nonexclusive_use', 'contract_visibility': 'members',
     'delivery_visibility': 'parties',
 }
-ABANDON_TEMPLATE = 'm2-abandon-test-v1'
 ABANDON_TERMS = {
     'when': 'working_before_deadline', 'requires': 'nonblank_text_max_8192',
     'visibility': 'publisher_and_attempt_worker',
     'refund': 'floor_deposit_times_remaining_us_over_duration_us',
     'remainder': 'add_to_reward_and_reopen',
 }
-EXTEND_TEMPLATE = 'm2-extend-test-v1'
 EXTEND_TERMS = {
     'when': 'working_before_deadline', 'period': 'append_extension_seconds_to_deadline',
     'additional_deposit': 'equal_to_total_deposit_g',
 }
-DISPUTE_TEMPLATE = 'm2-dispute-test-v1'
 DISPUTE_TERMS = {
     'when': 'submitted_before_accept', 'who': 'either_party',
     'requires': 'nonblank_text_max_8192', 'visibility': 'publisher_and_attempt_worker',
     'release': 'other_party_confirms_latest_offer_id_and_publisher_refund_g',
     'worker': 'remaining_reward_and_all_attempt_deposits', 'no_agreement': 'hold_indefinitely',
 }
-SUBCONTRACT_TEMPLATE = 'm2-subcontract-test-v1'
 SUBCONTRACT_TERMS = {
     'when': 'working_before_deadline', 'who': 'attempt_worker',
     'funding': 'worker_wallet', 'link_visibility': 'members',
@@ -843,17 +839,17 @@ def mutate(db, actor, action, data, guild, event, now):
             terms = TERMS | {'template': 'm2-timed-test-v1', 'duration_seconds': data['duration_seconds'],
                              'deadline': 'exclusive_from_take_utc', 'timeout': 'deposit_to_reward_reopen',
                              'downtime': 'counts', 'timer_stops': 'on_submit'}
-            if data.get('allow_abandon'):
-                terms.update(template=ABANDON_TEMPLATE, abandon=ABANDON_TERMS)
             if 'extension_seconds' in data:
-                terms.update(template=EXTEND_TEMPLATE, extension_seconds=data['extension_seconds'],
+                terms.update(template='m2-extend-test-v1', extension_seconds=data['extension_seconds'],
                              extension=EXTEND_TERMS, abandon=ABANDON_TERMS | {
                                  'refund': 'sum_floor_per_segment_unused_full_elapsed_zero'})
+            elif data.get('allow_abandon'):
+                terms.update(template='m2-abandon-test-v1', abandon=ABANDON_TERMS)
             if data.get('allow_dispute'):
-                terms.update(template=DISPUTE_TEMPLATE, dispute=DISPUTE_TERMS | {
+                terms.update(template='m2-dispute-test-v1', dispute=DISPUTE_TERMS | {
                     'max_publisher_refund_g': data['reward_g']})
             if data.get('allow_subcontract'):
-                terms.update(template=SUBCONTRACT_TEMPLATE, subcontract=SUBCONTRACT_TERMS)
+                terms.update(template='m2-subcontract-test-v1', subcontract=SUBCONTRACT_TERMS)
             if 'review_seconds' in data:
                 terms.update(template='m2-review-test-v1', review_seconds=data['review_seconds'],
                              acceptance='manual_or_worker_claim_from_submission_plus_review_seconds',

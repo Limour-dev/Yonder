@@ -14,11 +14,10 @@ MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suf
            for p in (ROOT / 'tests').rglob('test*.py')}
 ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'tests/compose_smoke.py'}
-CRYPTO = {'tests.test_crypto', 'tests.test_identity', 'tests.test_https', 'tests.test_recovery.EncryptedRecovery'}
-CLIENTS = CRYPTO | {'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_recovery', 'tests.test_names.NameCLI',
-                    'tests.test_market.MarketCLI',
-                    'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
-                    'tests.test_rotate.RotateCLI'}
+CLIENTS = {'tests.test_crypto', 'tests.test_identity', 'tests.test_https', 'tests.test_recovery',
+           'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_names.NameCLI', 'tests.test_market.MarketCLI',
+           'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
+           'tests.test_rotate.RotateCLI'}
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
                     'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup'}
@@ -26,7 +25,6 @@ CONTRACTS = {'tests.test_' + name for name in
              ('market', 'fund', 'income', 'cancel', 'timed', 'abandon', 'extend', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
-    'tests/residency.py': {'tests.test_residency'},
     'tests/fieldtrial.py': {'tests.test_fieldtrial'},
     'tests/test_https.py': {'tests.test_fieldtrial'},
     'yonder/moderation.py': {'tests.test_market', 'tests.test_social', 'tests.test_identity'},
@@ -142,8 +140,7 @@ def shards(targets):
 
 
 def run(target):
-    python = [sys.executable] + (['-S'] if sys.flags.no_site else [])
-    return subprocess.run([*python, '-m', 'unittest', '-q', target], cwd=ROOT,
+    return subprocess.run([sys.executable, '-m', 'unittest', '-q', target], cwd=ROOT,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
 
 

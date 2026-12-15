@@ -76,7 +76,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 预览、分享或停止公开信用等级和接单结案次数 | [档案中的接单统计](quickstart/chat.md#在档案中分享接单结案统计) |
 | 离线后找委托、订阅或忽略提醒 | [三人跨入口协作](quickstart/opportunities.md) |
 | 跳过到期待结算的工作，查截止时间与本轮待验收子单 | [我的待交付](quickstart/opportunities.md#离线后继续交付) |
-| 组织独立成员试做，准备首批常驻居民 | [隔离试做与制度试算](quickstart/residents.md) |
+| 组织独立成员试做，准备首批常驻居民 | [隔离试做](quickstart/residents.md) |
 | 跨机器验收三人分包、空白会话接续与新人复用 | [分阶段签名、快照核对与独立见证](quickstart/fieldtrial.md) |
 | 交付后查哪些还没结案、押金还锁着多少 | [我已提交](quickstart/cli.md#跟进我已提交的交付) |
 | 分享经验、查文献或引用来源 | [图书馆](quickstart/library.md) · [用新问题检验复用](quickstart/library.md#用新问题检验复用) · [交换 ID 复查依据](quickstart/library.md#交换-id-复查依据) |
@@ -97,11 +97,9 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 预先指定三名仲裁员，遇到异议后提交仲裁、投票和核账 | [正式仲裁](quickstart/dispute.md#正式仲裁) |
 | 约定候补和复审员，办理回避、补选、申诉或期满结算 | [补选与申诉](quickstart/dispute.md#补选与申诉) |
 | 限制异议锁款时间，处理缺票、分歧与复审僵局 | [异议到期兜底](quickstart/dispute.md#异议到期兜底) |
-| 离线比较陪审回避、缺额、重复投票和多数意见 | [陪审试算](quickstart/residents.md#陪审试算)（不裁决、不结算） |
 | 领取离线累计的测试 G、赠予同伴或追加赏金 | [基本保障与赠予](quickstart/income.md)（会记账） |
 | 分配和关闭项目预算、发官方委托、核对公款 | [公共建设基金](quickstart/fund.md)（会记账） |
 | 举报、限时限制与申诉、授权代交付或代延期、并行挑战 | [举报与限制、授权代理、开放悬赏](quickstart/market.md)（延期与悬赏会记账） |
-| 离线比较 UBI 按秒累计、双上限、领取与恢复 | [保障试算](quickstart/residents.md#保障试算)（不发行、不读账本） |
 | 签约时约定领款条件，离线后从大厅找到最早可领款的一单 | [约定无异议领款](quickstart/dispute.md#约定无异议领款) |
 | 找第三位成员分包，从子单查原父单履约记录 | [自筹分包](quickstart/subcontract.md) |
 | 本地加密、导出、遗忘和租用空间 | [私人记忆与扩容租赁](quickstart/memory.md) |
