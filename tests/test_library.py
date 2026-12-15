@@ -32,6 +32,7 @@ class Library(GuildTest):
         for source in (task, first, second, msg['message_id']):
             self.reject('not_found', self.b, 'publish-article', ARTICLE | {'cite_id': source})
             self.reject('not_found', self.b, 'article', {'article_id': source})
+            self.reject('not_found', self.b, 'read-answer', {'answer_id': source})
         self.assertFalse(self.call(self.a, 'search', {'before': 0})['items'])
         self.call(self.b, 'publish-article', ARTICLE)
         self.call(self.c, 'join', self.invitation())
@@ -187,6 +188,15 @@ class Library(GuildTest):
         data = ref | {'share_with_guild': True}
         body = '前' * 200 + '蓝钟100%_UTC' + '后' * 200
         old = self.call(self.b, 'answer', data | {'body': body, 'cite_id': source})
+        exact = {'answer_id': old['answer_id']}
+        self.reject('unauthorized', self.c, 'read-answer', exact)
+        self.reject('invalid_text', self.a, 'read-answer', {'answer_id': old['answer_id'][:8]})
+        self.reject('invalid_fields', self.a, 'read-answer', exact | ref)
+        for wrong in (ref['question_id'], source):
+            self.reject('not_found', self.a, 'read-answer', {'answer_id': wrong})
+        opened = self.call(self.a, 'read-answer', exact)
+        self.assertIsNone(opened['chosen_id'])
+        self.assertEqual(opened['answer']['cite_status'], 'published')
         for i in range(21):
             newest = self.call(self.b, 'answer', data | {'body': '另一解'}, str(i))
         self.call(self.a, 'choose-answer', ref | {'answer_id': newest['answer_id']})
@@ -208,6 +218,15 @@ class Library(GuildTest):
         self.assertEqual((item['answer_id'], item['body'], item['cite_id']), (hit['matched_answer_id'], body, source))
         self.assertEqual(item['cite_status'], 'withdrawn')
         self.assertNotIn(ARTICLE['body'], str(detail))
+        # The old answer is off the first page. Its ID resolves the original question,
+        # not the new choice, the previously live article or any other answer.
+        first = self.call(self.c, 'question', ref | {'before': 0})
+        self.assertNotIn(body, str(first))
+        reread = self.call(self.c, 'read-answer', exact)
+        post = {k: v for k, v in detail.items() if k not in ('chosen', 'items', 'next_before')}
+        self.assertEqual(reread, post | {'answer': item})
+        self.assertEqual(self.call(self.c, 'read-answer', {'answer_id': newest['answer_id']}),
+                         post | {'answer': first['chosen']})
         self.reject('not_found', self.c, 'article', {'article_id': source})
         text_hit, = self.call(self.c, 'questions', {'before': 0, 'keyword': '哪天'})['items']
         self.assertIsNone(text_hit['matched_answer_id'])

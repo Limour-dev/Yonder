@@ -138,6 +138,10 @@
             </select>
             <button>搜索问答</button>
           </form>
+          <form id="findAnswer" class="row" autocomplete="off">
+            <input id="answerId" aria-label="回答 ID" placeholder="已有回答 ID？粘贴到这里" pattern="[a-f0-9]{32}" required>
+            <button class="quiet">按 ID 查看回答</button>
+          </form>
           <div id="questionItems" class="stack"></div><button id="moreQuestions" class="quiet" hidden>更多问题</button>
         </div>
         <div id="questionDetail" hidden>

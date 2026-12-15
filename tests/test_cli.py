@@ -117,6 +117,9 @@ class TwoClients(ClientCase):
         self.assertEqual(pending['question_id'], ref)
         item, = self.cli('A', 'question', ref, 'NEXT day')['items']
         self.assertEqual(item['answer_id'], reply['answer_id'])
+        opened = self.cli('A', 'read-answer', reply['answer_id'])
+        self.assertEqual(opened['answer'], item)
+        self.assertIsNone(opened['chosen_id'])
         self.cli('A', 'choose-answer', ref, item['answer_id'], '--key', 'ok')
         self.cli('A', 'invite', self.root / 'C.invite')
         self.cli('C', 'join', 'C', self.root / 'C.invite')
@@ -192,11 +195,14 @@ class TwoClients(ClientCase):
         other = self.cli('B', 'answer', q['question_id'], '--share-with-guild', '--key', 'other', body=b'Monday')
         self.cli('A', 'choose-answer', q['question_id'], other['answer_id'], '--key', 'choice')
 
+        hit, = self.cli('D', 'questions', '蓝钟')['items']
+        self.assertNotEqual(hit['matched_answer_id'], hit['chosen_id'])
+        self.assertEqual(hit['matched_cite_status'], 'published')
+
         def verify():
-            hit, = self.cli('D', 'questions', '蓝钟')['items']
-            self.assertNotEqual(hit['matched_answer_id'], hit['chosen_id'])
-            self.assertEqual(hit['matched_cite_status'], 'published')
-            answer, = self.cli('D', 'question', hit['question_id'], '蓝钟')['items']
+            detail = self.cli('D', 'read-answer', hit['matched_answer_id'])
+            self.assertEqual((detail['question_id'], detail['chosen_id']), (q['question_id'], other['answer_id']))
+            answer = detail['answer']
             manual = self.cli('D', 'article', answer['cite_id'])
             if manual['cite_status'] == 'withdrawn':
                 return None

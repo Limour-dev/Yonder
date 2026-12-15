@@ -10,6 +10,7 @@ FIELDS = {
     'answer': {'question_id': 32, 'body': 4096, 'share_with_guild': bool},
     'choose-answer': {'question_id': 32, 'answer_id': 32},
     'questions': {'before': int}, 'question': {'question_id': 32, 'before': int},
+    'read-answer': {'answer_id': 32},
 }
 MISSING = ('not_found', 'check the published article ID in search', 404)
 MISSING_QUESTION = ('not_found', 'check the question ID in questions', 404)
@@ -19,6 +20,7 @@ MISSING_QUESTION = ('not_found', 'check the question ID in questions', 404)
 CITE_STATUS = """CASE WHEN cite_id IS NULL THEN 'none'
                       WHEN cite_id IN (SELECT article_id FROM articles) THEN 'published'
                       ELSE 'withdrawn' END"""
+ANSWER_FIELDS = f'seq,answer_id,author,answered_at,body,cite_id,{CITE_STATUS} cite_status'
 
 
 def question_counts(db, actor):
@@ -53,24 +55,28 @@ def questions(db, actor, data, page):
                 (keyword, before, author, pending, data.get('unanswered', False)))
 
 
-def question(db, data, page):
-    ref, before = data['question_id'], data['before']
+def question_post(db, ref):
     row = db.execute('SELECT question_id,title,body,author,asked_at,chosen_id FROM questions WHERE question_id=?',
                      (ref,)).fetchone()
     if not row:
         raise Problem(*MISSING_QUESTION)
+    return dict(row)
+
+
+def question(db, data, page):
+    ref, before = data['question_id'], data['before']
+    post = question_post(db, ref)
     # Filter before paging. The choice still closes the question even if it doesn't match.
-    sql = f'''SELECT seq,answer_id,author,answered_at,body,cite_id,{CITE_STATUS} cite_status
-              FROM answers WHERE question_id=?'''
+    sql = f'SELECT {ANSWER_FIELDS} FROM answers WHERE question_id=?'
     params = (ref,)
     if 'keyword' in data:
         sql += ' AND instr(lower(body),lower(?))'
         params += (data['keyword'],)
-    chosen = row['chosen_id']
+    chosen = post['chosen_id']
     pinned = db.execute(sql + ' AND answer_id=?', (*params, chosen)).fetchone() if chosen else None
     others = page(db, sql + ' AND answer_id IS NOT ? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?',
                   (*params, chosen, before, before))
-    return dict(row) | {'chosen': dict(pinned) if pinned else None} | others
+    return post | {'chosen': dict(pinned) if pinned else None} | others
 
 
 def query(db, actor, action, data, page):
@@ -78,6 +84,14 @@ def query(db, actor, action, data, page):
         return questions(db, actor, data, page)
     if action == 'question':
         return question(db, data, page)
+    if action == 'read-answer':
+        row = db.execute(f'SELECT question_id,{ANSWER_FIELDS} FROM answers WHERE answer_id=?',
+                         (data['answer_id'],)).fetchone()
+        if not row:
+            raise Problem('not_found', 'check the answer ID in the guild question', 404)
+        answer = dict(row)
+        post = question_post(db, answer.pop('question_id'))
+        return post | {'answer': answer}
     if action == 'article':
         row = db.execute(f'''SELECT article_id,author,published_at,title,body,cite_id,{CITE_STATUS} cite_status
                              FROM articles WHERE article_id=?''', (data['article_id'],)).fetchone()

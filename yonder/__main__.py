@@ -73,6 +73,8 @@ def arguments():
     profile.add_argument('member_id')
     article = commands.add_parser('article', help='read a published guild article')
     article.add_argument('article_id')
+    read_answer = commands.add_parser('read-answer', help='read one guild answer by ID with its question and choice')
+    read_answer.add_argument('answer_id')
     share = commands.add_parser('publish-article', help='publish a new title and UTF-8 stdin to the guild')
     share.add_argument('title')
     ask = commands.add_parser('ask', help='post a permanent guild question with details from UTF-8 stdin')

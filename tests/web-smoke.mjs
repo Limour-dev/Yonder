@@ -819,7 +819,24 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#backQuestions');
   // The chosen answer is not the one matching the keyword. Don't confuse the two.
   const alternate = cli(['answer', asked.question_id, '--share-with-guild', '--key', 'alternate'], '减八小时', 'D');
+  // A saved answer ID ignores the current keyword. Refresh keeps that exact answer even after a choice.
+  await evaluate(`q('answerId').value = '${asked.question_id}'`);
+  await click('#findAnswer button');
+  await check(`q('message').textContent.includes('未找到回答') && q('questionDetail').hidden`);
+  await evaluate(`q('answerId').value = '${webAnswer.answer_id}'`);
+  await click('#findAnswer button');
+  await check(`q('questionPost').textContent.includes('${asked.question_id}') && q('questionPost').textContent.includes('尚未采纳')`);
+  await check(`q('answers').children.length === 1 && q('answers').textContent.includes('02:00 UTC') && q('moreAnswers').hidden`);
   cli(['choose-answer', asked.question_id, alternate.answer_id, '--key', 'choose']);
+  await click('#refreshQuestion');
+  await check(`q('questionPost').textContent.includes('已采纳另一条回答') && q('answerForm').hidden`);
+  await check(`q('answers').children.length === 1 && !q('answers').querySelector('.chosen') && !q('answers').textContent.includes('减八小时')`);
+  await click('#backQuestions');
+  await check(`q('questionKeyword').value === '周二'`);
+  await click('#questionItems button.quiet');
+  await check(`q('answers').querySelector('.chosen').textContent.includes('${reply.answer_id}') && !q('answers').querySelector('img')`);
+  await check(`q('questionPost').textContent.includes('只显示指定的回答')`);
+  await click('#backQuestions');
   await evaluate(`q('questionKeyword').value = '02:00 utc'`);
   await click('#findQuestions button');
   await check(`q('questionItems').textContent.includes('未采纳的回答摘录 · 来源在架')`);

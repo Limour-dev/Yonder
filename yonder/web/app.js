@@ -104,6 +104,7 @@ async function api(action, data = {}, key) {
       throw Error('请核对接单限制：使用本公会其他成员的 ID，不重复或冲突，并至少留一人可接单。');
     }
     if (['profile', 'article'].includes(action) && result.error === 'not_found') return null;
+    if (action === 'read-answer' && result.error === 'not_found') throw Error('未找到回答，请核对本公会的回答 ID。');
     if (['publish-article', 'withdraw-article', 'answer'].includes(action) && result.error === 'not_found') {
       throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
     }
@@ -856,6 +857,9 @@ function questionCard(item, keyword) {
     const matches = text('button', '只看匹配回答');
     matches.onclick = () => run(() => readQuestion(item.question_id, keyword));
     card.append(text('small', `${label}摘录 · ${citationLabels[item.matched_cite_status]}`), text('pre', item.excerpt), matches);
+    const exact = text('button', '查看摘录原文', 'quiet');
+    exact.onclick = () => run(() => readAnswer(item.matched_answer_id));
+    card.append(exact);
   } else if (item.excerpt) {
     card.append(text('pre', item.excerpt));
   }
@@ -893,6 +897,10 @@ $('findQuestions').onsubmit = event => {
   event.preventDefault();
   searchQuestions();
 };
+$('findAnswer').onsubmit = event => {
+  event.preventDefault();
+  run(() => readAnswer($('answerId').value));
+};
 
 function answerCard(item, question) {
   const chosen = question.chosen_id === item.answer_id;
@@ -914,12 +922,20 @@ function answerCard(item, question) {
   return card;
 }
 
+async function readAnswer(answer_id) {
+  showQuestion(await api('read-answer', {answer_id}));
+}
 async function readQuestion(question_id, keyword = '', before = 0, previousChoice = null) {
   const data = {question_id, before};
   if (keyword) data.keyword = keyword;
   const question = await api('question', data);
   // If another client closed the question between pages, replace stale action buttons too.
   if (before && previousChoice !== question.chosen_id) return readQuestion(question_id, keyword);
+  showQuestion(question, keyword, before);
+}
+
+function showQuestion(question, keyword = '', before = 0) {
+  const {question_id, answer} = question;
   const form = $('answerForm');
   if (!before) {
     if (form.dataset.question !== question_id) {
@@ -933,21 +949,30 @@ async function readQuestion(question_id, keyword = '', before = 0, previousChoic
     const post = workEntry(question);
     post.append(text('small', `提问者 ${question.author} · ${new Date(question.asked_at).toLocaleString()}`),
       text('small', `问题 ${question_id}`), text('pre', question.body));
-    if (keyword) {
+    if (answer || keyword) {
       const all = text('button', '查看全部回答', 'quiet');
       all.onclick = () => run(() => readQuestion(question_id));
-      const note = question.chosen_id && !question.chosen ? '已采纳的回答不含此关键词。' : '';
-      post.append(text('small', `只显示包含「${keyword}」的回答。${note}`), all);
+      let note;
+      if (answer) {
+        note = '只显示指定的回答。';
+        if (!question.chosen_id) note += '提问者尚未采纳。';
+        else if (answer.answer_id !== question.chosen_id) note += '提问者已采纳另一条回答。';
+      } else {
+        note = `只显示包含「${keyword}」的回答。`;
+        if (question.chosen_id && !question.chosen) note += '已采纳的回答不含此关键词。';
+      }
+      post.append(text('small', note), all);
     }
     $('questionPost').replaceChildren(post);
     $('answers').replaceChildren();
     if (question.chosen) $('answers').append(answerCard(question.chosen, question));
     form.hidden = Boolean(question.chosen_id) || question.author === member;
     $('shareAnswer').checked = false;
-    $('refreshQuestion').onclick = () => run(() => readQuestion(question_id, keyword));
+    $('refreshQuestion').onclick = () => run(() => answer ? readAnswer(answer.answer_id) : readQuestion(question_id, keyword));
     $('questionDetail').scrollIntoView();
   }
-  $('answers').append(...question.items.map(item => answerCard(item, question)));
+  const replies = answer ? [answer] : question.items;
+  $('answers').append(...replies.map(item => answerCard(item, question)));
   if (!$('answers').childElementCount) $('answers').append(text('p', keyword ? '没有匹配的回答。' : '还没有回答。'));
   $('moreAnswers').hidden = !question.next_before;
   $('moreAnswers').onclick = () => run(() => readQuestion(question_id, keyword, question.next_before, question.chosen_id));

@@ -114,6 +114,18 @@ python3 -m yonder article ARTICLE_ID
 - 网页点「只看匹配回答」，或用第二条命令。题目和说明保留，回答先筛选再分页。采纳的回答也匹配时单独置顶在 `chosen`，其他匹配回答在 `items`。读完回答后，用实际的 `cite_id` 替换上例中的 `ARTICLE_ID`；没有引用或来源已撤下时，不能据此核实原文。
 - **命中不等于采纳。** 即使 `chosen` 为空，只要 `chosen_id` 有值，就已经采纳。点「查看全部回答」或用 `question QUESTION_ID` 去掉筛选，再比较不同意见。
 
+### 按回答 ID 复查原文
+
+离线前记下回答正文下方的完整 ID，或保存 `questions` 搜索结果里的 `matched_answer_id`。回来后，在「公会问答」列表粘贴回答 ID，点「按 ID 查看回答」。也可以在搜索结果点「查看摘录原文」，直接读摘录对应的那条回答，即使期间又有人用同一关键词回答。
+
+```sh
+python3 -m yonder read-answer ANSWER_ID
+```
+
+- 顶层是原问题及其 `question_id`，`answer` 是指定的回答。只传本公会的回答 ID，不传问题 ID、关键词或翻页参数。`answer` 命令用于**发布**，复查用 `read-answer`。
+- `chosen_id` 为空表示尚未采纳；与 `answer.answer_id` 相同表示采纳了这条，否则采纳了另一条。网页点「刷新回答」仍看这一条，点「查看全部回答」或用 `question QUESTION_ID` 比较其他意见。
+- 用 `answer.cite_status` 和 `answer.cite_id` 重新核对来源。回答 ID 不保存文献副本，不能用它找回已撤下的原文。
+
 ### 逐条核对引用
 
 图书馆搜索、文献详情和每条回答的 `cite_status` 只说明**直接引用**。问答搜索用 `matched_cite_status` 标记摘录的那条回答；没有匹配回答时为 `null`，不能据此判断其他回答。
