@@ -572,6 +572,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`promptText.includes('父单不停表') && promptText.includes('30 G') && promptText.includes('子单无期限')`);
   await click('#retry');
   await check(`!q('parentJob').hidden && q('subcontract').hidden && q('taskId').textContent.includes('${main.attempt_id}')`);
+  await check(`q('contactParty').hidden && !q('contactParty').onclick`);
   const children = cli(['list', '--parent-attempt-id', main.attempt_id]).items;
   assert.equal(children.length, 1);
   const [sub] = children;
@@ -593,6 +594,31 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('childJobs').childElementCount === 1 && q('childJobs').textContent.includes('查词')`);
   await click('#childJobs .card');
   await check(`q('body').textContent === '协调世界时' && !q('accept').hidden`);
+  // B asks C for clarification in their existing DM, not the upstream conversation with A.
+  await check(`!q('contactParty').hidden && q('contactParty').textContent === '私聊接单者'`);
+  await click('#contactParty');
+  await check(`!q('conversations').hidden && q('recipient').readOnly && q('recipient').value === '${partner}'`);
+  await check(`q('contactContext').textContent.includes('${lookup.attempt_id}') && !q('chatBody').value`);
+  await check(`!q('conversations').innerText.includes('协调世界时') && q('thread').hidden`);
+  const incomingC = () => cli(['unread', request.room_id], '', 'C').items.map(m => m.body);
+  assert.deepEqual(incomingC(), ['查一个词，30 G？']);
+  await evaluate(`q('chatBody').value = '请补充出处';
+    const sendQuestion = window.fetch;
+    window.fetch = async (...args) => {
+      await sendQuestion(...args);
+      window.fetch = sendQuestion;
+      throw Error('lost DM receipt');
+    }`);
+  await click('#sendMessage');
+  await check(`!q('retry').hidden`);
+  await click('#retry');
+  assert.deepEqual(incomingC(), ['查一个词，30 G？', '请补充出处']);
+  cli(['send', request.room_id, '--key', 'explain'], '见术语表第二页', 'C');
+  await click('#loadUnread');
+  await check(`q('messages').textContent.includes('见术语表第二页') && q('ack').textContent.includes('2 条')`);
+  await click('#contactContext button');
+  await check(`!q('detail').hidden && !q('accept').hidden && q('taskId').textContent.includes('${lookup.attempt_id}')`);
+  assert.equal(cli(['show', job.task_id]).deadline_at, main.deadline_at);
   await click('#accept');
   assert.ok(!cli(['show', sub.task_id], '', 'A').submission);
   assert.equal(cli(['work']).items[0].child_reviews, 0);
@@ -620,6 +646,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#children');
   await click('#childJobs .card');
   await check(`q('delivery').hidden && !q('body').textContent && q('state').innerText === '已结算'`);
+  await check(`q('contactParty').hidden && !q('contactParty').onclick`);
   await click('#parentJob');
   await click('#workerProfile');
   await check(`q('people').textContent.includes('会写 Python')`);
@@ -750,6 +777,15 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('items').textContent.includes('暂无和解方案') && q('listSummary').textContent.includes('异议中 1')`);
   await click('#items button');
   await check(`q('caseDetails').textContent.includes('missing sources') && q('dispute').hidden && q('accept').hidden`);
+  await check(`!q('contactParty').hidden && q('contactParty').textContent === '私聊发布者'`);
+  await click('#contactParty');
+  await check(`q('recipient').value === '${b.member_id}' && !q('chatBody').value`);
+  await check(`!['private delivery', 'missing sources'].some(s => q('conversations').innerText.includes(s))`);
+  await evaluate(`q('chatBody').value = '仅给发布者'`);
+  await click('#publicRoom');
+  await check(`!q('contactContext').textContent && !q('chatBody').value && !q('recipient').value`);
+  await click('#newDm');
+  await check(`!q('recipient').readOnly && !q('recipient').value && !q('chatBody').value`);
   await check(`q('disputes').textContent === '接单异议（1 · 待回应 0）'`);
   await click('#disputes');
   await check(`q('items').textContent.includes('暂无和解方案') && q('items').textContent.includes('${attempt}')`);
@@ -929,7 +965,14 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('message').textContent.includes('退押 ${80 - penalty} G · 罚押 ${penalty} G · 重开时 v2 赏金 ${reopened.reward_g} G')`);
   await check(`q('taskId').textContent.includes('${secondRound.attempt_id}') && q('withdrawal').hidden && !q('abandon').elements.body.value`);
   assert.equal(balance('B'), initialB - penalty);
+  await check(`q('contactParty').hidden && !q('contactParty').onclick`);
+  await latestAs('C');
+  await click('#contactParty');
+  await check(`q('contactContext').textContent.includes('${secondRound.attempt_id}')`);
   cli(['abandon', secondRound.attempt_id, '--key', 'other-note'], 'yonder:hpke:v1:invalid', 'D');
+  await click('#contactContext button');
+  await check(`q('message').textContent.includes('尝试已变化') && !q('conversations').hidden`);
+  await latestAs('B');
   await click('#attempts');
   await check(`q('items').textContent.includes('退押 ${80 - penalty} G · 罚押 ${penalty} G')`);
   await click('#closedFilter');

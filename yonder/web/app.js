@@ -831,7 +831,7 @@ async function inbox(before = 0) {
   if (!before) $('inbox').replaceChildren();
   for (const room of page.items) {
     const button = text('button', `${roomTitle(room)} · ${room.unread} 未读`, 'quiet');
-    button.onclick = () => run(() => thread(room.room_id, room.unread > 0));
+    button.onclick = () => run(() => thread(room.room_id, {unread: room.unread > 0}));
     $('inbox').append(button);
   }
   $('moreRooms').hidden = !page.next_before;
@@ -839,36 +839,45 @@ async function inbox(before = 0) {
 }
 
 // Bind each draft to its audience. Never carry private text into a public composer.
-function composer(action, room_id) {
+function composer(action, {room_id, recipient = '', origin} = {}) {
   view('conversations');
   $('compose').reset();
   $('groupForm').reset();
   $('proposal').replaceChildren();
+  const context = $('contactContext');
+  context.replaceChildren();
+  if (origin) {
+    const back = text('button', '返回本轮委托', 'quiet');
+    back.onclick = () => run(() => show(origin.task_id, origin.attempt_id));
+    context.append(text('small', `联系${origin.role} · 尝试 ${origin.attempt_id}（编号不会随消息发送）\n` +
+      '私聊不会暂停计时，也不替代交付、验收或和解。'), back);
+  }
   $('groupForm').hidden = action !== 'group';
   $('compose').hidden = action === 'group';
   $('thread').hidden = action === 'dm' || action === 'group';
   $('recipientLabel').hidden = action !== 'dm';
   $('recipient').required = action === 'dm';
+  $('recipient').value = recipient;
+  $('recipient').readOnly = Boolean(origin);
   $('sendMessage').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '发送私聊' : '发送到本会话';
   $('compose').onsubmit = event => {
     event.preventDefault();
     const data = {body: $('chatBody').value};
-    if (action === 'dm') data.member_id = $('recipient').value;
+    if (action === 'dm') data.member_id = origin ? recipient : $('recipient').value;
     if (action === 'send') data.room_id = room_id;
     run(() => write(action, data, async receipt => {
-      $('compose').reset();
-      await thread(action === 'chat' ? null : receipt.room_id);
+      $('chatBody').value = '';
+      await thread(action === 'chat' ? null : receipt.room_id, {origin});
       await inbox();
     }));
   };
 }
 
-async function newConversation(kind, recipient = '') {
+async function newConversation(kind, recipient = '', origin) {
   await inbox();
-  composer(kind);
+  composer(kind, {recipient, origin});
   $('roomName').textContent = kind === 'group' ? '新建群聊' : '发起私聊';
   $('audience').textContent = kind === 'group' ? '加入 1–15 位同伴。名单对全群可见，创建后不可变更。' : '请核对成员 ID，不要使用昵称。';
-  $('recipient').value = recipient;
 }
 $('groupForm').onsubmit = event => {
   event.preventDefault();
@@ -879,31 +888,30 @@ $('groupForm').onsubmit = event => {
   }));
 };
 
-async function thread(room_id, unread = false, before = 0) {
+async function thread(room_id, {unread = false, before = 0, origin} = {}) {
   const target = room_id ? {room_id} : {};
   const page = unread ? await api('unread', target) : await api('messages', {...target, before});
   const {room, items} = page;
   if (!before) {
-    composer(room_id ? 'send' : 'chat', room_id);
+    composer(room_id ? 'send' : 'chat', {room_id, origin});
     $('roomName').textContent = roomTitle(room);
     $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
-    $('proposal').replaceChildren();
     if (room.kind === 'dm') $('proposal').append(targetButton(room.members.find(m => m.member_id !== member).member_id));
     $('messages').replaceChildren();
     $('messages').scrollTop = 0;
   }
   $('messages').append(...items.map(chatLine));
   if (!items.length && !before) $('messages').append(text('p', unread ? '未读已清空。可刷新历史查看完整对话。' : '还没有消息。'));
-  $('latest').onclick = () => run(() => thread(room_id));
+  $('latest').onclick = () => run(() => thread(room_id, {origin}));
   $('older').hidden = !page.next_before;
-  $('older').onclick = () => run(() => thread(room_id, false, page.next_before));
+  $('older').onclick = () => run(() => thread(room_id, {before: page.next_before, origin}));
   $('loadUnread').hidden = !room_id;
   $('loadUnread').textContent = `最早未读（共 ${room.unread ?? 0} 条）`;
-  $('loadUnread').onclick = () => run(() => thread(room_id, true));
+  $('loadUnread').onclick = () => run(() => thread(room_id, {unread: true, origin}));
   $('ack').hidden = !unread || !items.length;
   $('ack').textContent = `确认本页 ${items.length} 条已读，继续查看`;
   $('ack').onclick = () => run(() => write('read-chat', {room_id, message_ids: items.map(m => m.message_id)}, async () => {
-    await thread(room_id, true);
+    await thread(room_id, {unread: true, origin});
     await inbox();
   }));
 }
@@ -1188,6 +1196,18 @@ function renderExtension(row, funds) {
     `确认延期一次？尝试 ${row.attempt_id}\n${summary}\n须在原截止前由服务端受理。超时将失去全部累计押金，主动放弃按段退押。`);
   $('extension').hidden = false;
 }
+
+function renderContact({task_id, attempt_id, publisher, worker}) {
+  const button = $('contactParty');
+  const recipient = member === publisher ? worker : member === worker ? publisher : null;
+  button.hidden = !attempt_id || !recipient;
+  button.onclick = null;
+  if (button.hidden) return;
+  const role = member === publisher ? '接单者' : '发布者';
+  button.textContent = `私聊${role}`;
+  button.onclick = () => run(() => newConversation('dm', recipient, {task_id, attempt_id, role}));
+}
+
 async function show(task_id, expectedAttempt) {
   const row = await api('show', {task_id});
   if (expectedAttempt && row.attempt_id !== expectedAttempt) throw Error('尝试已变化，未切换到新一轮。请从大厅核对当前委托。');
@@ -1206,6 +1226,7 @@ async function show(task_id, expectedAttempt) {
     (row.parent_attempt_id ? ` / 父单 ${row.parent_task_id} · v${row.parent_version} / 父尝试 ${row.parent_attempt_id}（独立结算）` : '');
   $('workerProfile').hidden = !row.worker || member !== row.publisher;
   $('workerProfile').onclick = () => run(() => showProfile(row.worker, row.worker_name));
+  renderContact(row);
   $('amounts').textContent = row.state === 'cancelled' ?
     `已退还赏金 ${money(row.reward_g)} · 撤单时间 ${new Date(row.cancelled_at).toLocaleString()}` :
     `赏金 ${money(row.reward_g)} · 初始押金 ${money(row.deposit_g)}` +
@@ -1268,7 +1289,7 @@ function commit(action, data, prompt) {
       $('submit').reset();
       $('abandon').reset();
     }
-    for (const id of ['claim', 'decline', 'cancel', 'subcontract', 'extension', 'submit', 'withdrawal', 'accept', 'negotiation']) $(id).hidden = true;
+    for (const id of ['contactParty', 'claim', 'decline', 'cancel', 'subcontract', 'extension', 'submit', 'withdrawal', 'accept', 'negotiation']) $(id).hidden = true;
     await show(receipt.task_id);
     if (action === 'extend') {
       return `已为尝试 ${receipt.attempt_id} 追加 ${money(receipt.add_deposit_g)} · 当次累计押金 ${money(receipt.total_deposit_g)} ` +

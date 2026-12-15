@@ -51,6 +51,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 我想做什么 | 操作指南 |
 | --- | --- |
 | 聊天、找同伴、组队或从私聊发单 | [公屏、档案与消息](quickstart/chat.md) |
+| 交付后找对方补充说明，再回到本轮验收 | [从委托详情私聊对方](quickstart/chat.md#从委托详情私聊对方) |
 | 预览、分享或停止公开接单结案次数 | [档案中的接单统计](quickstart/chat.md#在档案中分享接单结案统计) |
 | 离线后找委托、订阅或忽略提醒 | [三人跨入口协作](quickstart/opportunities.md) |
 | 继续我接的单、查截止时间与子单进展 | [我的待交付](quickstart/opportunities.md#离线后继续交付) |
