@@ -4,7 +4,8 @@ from datetime import datetime, timedelta
 import json
 import re
 
-from . import arbitration, attempts, fund, income, library, memory, names, opportunities, social
+from . import (arbitration, attempts, bounties, delegation, fund, income, library, memory,
+               moderation, names, opportunities, social)
 from .opportunities import eligible, priority_active
 from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, REQUEST_KEY, SOCIAL_WRITES, TRANSITIONS,
                      WRITES, deadline_after, digest, encode)
@@ -12,6 +13,9 @@ from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
 FIELDS = {
+    **bounties.FIELDS,
+    **delegation.FIELDS,
+    **moderation.FIELDS,
     **fund.FIELDS,
     **library.FIELDS,
     **memory.FIELDS,
@@ -101,6 +105,8 @@ def validate(action, data, key):
     if type(data) is not dict:
         raise Problem('invalid_fields', 'expected a JSON object')
     fields = FIELDS[action].copy()
+    if action == 'delegate' and data.get('permission') == 'extend':
+        fields['add_deposit_g'] = int
     if action == 'messages' and 'room_id' in data:
         fields['room_id'] = 32
     elif action == 'messages' and 'member_id' in data:
@@ -122,7 +128,8 @@ def validate(action, data, key):
         fields['cite_id'] = 32
     if action == 'lobby' and 'chat_limit' in data:
         fields['chat_limit'] = int
-    if action in ('fund', 'budget', 'ubi', 'show', 'list', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
+    if action in ('bounties', 'bounty', 'reports', 'restrictions', 'delegations',
+                  'fund', 'budget', 'ubi', 'show', 'list', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
                   'work', 'deliveries', 'disputes', 'jury', 'attempts', 'invites', 'rare-names', 'name-notices'):
         if 'with_account' in data:
             fields['with_account'] = bool
@@ -251,7 +258,7 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
 
         guild = dict(db.execute('SELECT * FROM genesis').fetchone())
         origin = {name: guild[name] for name in ('node_id', 'guild_id', 'currency', 'policy')}
-        if action in ('invite', 'invites', 'revoke-invite', 'open-budget', 'close-budget'):
+        if action in moderation.REVIEW or action in ('invite', 'invites', 'revoke-invite', 'open-budget', 'close-budget'):
             root = db.execute('''SELECT 1 FROM members m JOIN invites i ON m.invite_id=i.id
                                  WHERE m.id=? AND i.issuer IS NULL''', (actor,)).fetchone()
             if not root:
@@ -272,10 +279,17 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
         if action == 'join' and auth:
             raise Problem('already_joined', 'use me or a separate client profile', 409)
 
+        moderation.enforce(db, actor, action, now)
         event = uid()
         if action in TRANSITIONS:
             row = checked_task(db, actor, action, data, now)
             obj, changes = advance(db, row, actor, action, data, event, now)
+        elif action in moderation.FIELDS:
+            obj, changes = moderation.mutate(db, actor, action, data, event, now)
+        elif action in bounties.FIELDS:
+            obj, changes = bounties.mutate(db, actor, action, data, event)
+        elif action in delegation.FIELDS:
+            obj, changes = delegated_action(db, actor, action, data, event, now)
         elif action in fund.FIELDS:
             obj, changes = fund.mutate(db, action, data, event)
         elif action in NAME_WRITES:
@@ -420,6 +434,26 @@ def current_task(db, actor, action, data, now):
     return row
 
 
+def delegated_action(db, actor, action, data, event, now):
+    if action == 'delegate':
+        row = checked_task(db, actor, 'submit', data, now)
+        return delegation.grant(db, actor, data, event, now, row)
+    grant = delegation.authorize(db, actor, action, data, now)
+    principal, obj = grant['principal_id'], grant['delegation_id']
+    result = dict(delegation_id=obj, principal_id=principal, agent_id=grant['agent_id'])
+    if action != 'revoke-delegation':
+        moderation.enforce(db, principal, action, now)
+        # Only the underlying task transition runs as the principal. The event,
+        # signing credential and idempotency key always belong to the caller.
+        inputs = dict(data, attempt_id=grant['attempt_id'])
+        permission = grant['permission']
+        row = checked_task(db, principal, permission, inputs, now)
+        obj, changes = advance(db, row, principal, permission, inputs, event, now)
+        result.update(changes)
+    db.execute('INSERT INTO delegation_ends VALUES (?,?)', (grant['delegation_id'], event))
+    return obj, result
+
+
 def page(db, sql, params):
     rows = [dict(row) for row in db.execute(sql, (*params, PAGE_SIZE + 1))]
     more = rows[PAGE_SIZE - 1]['seq'] if len(rows) > PAGE_SIZE else None
@@ -526,7 +560,7 @@ def transfer_contexts(db, event_ids):
                      a.id attempt_id,t.version current_version
               FROM events e
               LEFT JOIN attempts a ON a.id=e.object_id AND e.action IN
-                  ('take','extend','accept','claim-payment','settle','award-dispute','fallback-dispute','abandon','timeout')
+                  ('take','extend','proxy-extend','accept','claim-payment','settle','award-dispute','fallback-dispute','abandon','timeout')
               LEFT JOIN sponsorships s ON s.event_id=e.id
               JOIN tasks t ON t.id=CASE WHEN e.action IN ('post','cancel','sponsor') THEN e.object_id
                                        ELSE a.task_id END
@@ -592,6 +626,12 @@ def query(db, actor, action, data, now):
         return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE)
     if action == 'work':
         return opportunities.work(db, actor, data['before'], now, page)
+    if action in moderation.FIELDS:
+        return moderation.query(db, actor, action, data, now, page)
+    if action in bounties.FIELDS:
+        return bounties.query(db, actor, action, data, page)
+    if action == 'delegations':
+        return delegation.query(db, actor, data['before'], now, page)
     if action in fund.FIELDS:
         return fund.query(db, action, data, page)
     if action in memory.FIELDS:

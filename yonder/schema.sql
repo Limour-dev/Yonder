@@ -106,6 +106,68 @@ CREATE UNIQUE INDEX failure_once ON events(object_id) WHERE action IN ('timeout'
 CREATE UNIQUE INDEX decline_priority_once ON events(object_id) WHERE action='decline-priority';
 CREATE UNIQUE INDEX award_once ON events(object_id) WHERE action='award-name';
 
+-- A report is private evidence, not an automatic sanction. Decisions and lifts are final events.
+CREATE TABLE reports (
+    seq INTEGER PRIMARY KEY,
+    report_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    reporter_id TEXT NOT NULL REFERENCES members(id),
+    member_id TEXT NOT NULL REFERENCES members(id),
+    body TEXT NOT NULL,
+    CHECK (reporter_id <> member_id)
+) STRICT;
+CREATE INDEX reports_by_target ON reports(member_id,seq);
+CREATE INDEX reports_by_author ON reports(reporter_id,seq);
+CREATE TABLE rulings (
+    report_id TEXT PRIMARY KEY REFERENCES reports(report_id),
+    ruling_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    scope TEXT NOT NULL CHECK (scope IN ('social','trade','dismissed')),
+    reason TEXT NOT NULL,
+    expires_at TEXT,
+    CHECK ((scope='dismissed') = (expires_at IS NULL))
+) STRICT;
+CREATE UNIQUE INDEX one_restriction_action ON events(object_id,action)
+    WHERE action IN ('lift-restriction','appeal-restriction');
+
+CREATE TABLE delegations (
+    seq INTEGER PRIMARY KEY,
+    delegation_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    principal_id TEXT NOT NULL REFERENCES members(id),
+    agent_id TEXT NOT NULL REFERENCES members(id),
+    attempt_id TEXT NOT NULL REFERENCES attempts(id),
+    permission TEXT NOT NULL CHECK (permission IN ('submit','extend')),
+    amount_g INTEGER NOT NULL CHECK (amount_g >= 0),
+    expires_at TEXT NOT NULL,
+    CHECK ((permission='submit') = (amount_g=0)),
+    CHECK (principal_id <> agent_id)
+) STRICT;
+CREATE INDEX grants_sent ON delegations(principal_id,seq);
+CREATE INDEX grants_received ON delegations(agent_id,seq);
+CREATE TABLE delegation_ends (
+    delegation_id TEXT PRIMARY KEY REFERENCES delegations(delegation_id),
+    event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+
+-- No exclusive attempt or deposit. The server-assigned entry sequence breaks clock ties.
+CREATE TABLE bounties (
+    seq INTEGER PRIMARY KEY,
+    bounty_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    publisher TEXT NOT NULL REFERENCES members(id),
+    title TEXT NOT NULL,
+    criteria TEXT NOT NULL,
+    reward_g INTEGER NOT NULL CHECK (reward_g > 0)
+) STRICT;
+CREATE TABLE bounty_entries (
+    seq INTEGER PRIMARY KEY,
+    entry_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    bounty_id TEXT NOT NULL REFERENCES bounties(bounty_id),
+    author TEXT NOT NULL REFERENCES members(id),
+    body TEXT NOT NULL,
+    UNIQUE (bounty_id,author)
+) STRICT;
+CREATE INDEX bounty_queue ON bounty_entries(bounty_id,seq);
+CREATE UNIQUE INDEX end_bounty_once ON events(object_id) WHERE action IN ('award-bounty','cancel-bounty');
+CREATE UNIQUE INDEX reject_entry_once ON events(object_id) WHERE action='reject-entry';
+
 -- The opening event is the mandate. Closing stops new posts, not existing contracts.
 CREATE TABLE budgets (
     seq INTEGER PRIMARY KEY,
@@ -373,6 +435,7 @@ CREATE TABLE transfers (
     event_id TEXT NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     kind TEXT NOT NULL CHECK (kind IN ('grant','fund','lock','pay','return','forfeit',
                                       'ubi','gift','sponsor','sponsor_refund',
+                                      'bounty_fund','bounty_pay','bounty_refund',
                                       'seed_fund','allocate','release_budget',
                                       'name_bid','name_refund','name_rent','memory_rent')),
     reference TEXT NOT NULL,

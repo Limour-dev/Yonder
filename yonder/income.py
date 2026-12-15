@@ -14,11 +14,11 @@ MAX_SPONSORSHIPS = 16  # Keep a cancellation, including every refund, within one
 CHANGES = '''
     WITH changes(seq,delta,claimed,reserved) AS (
         SELECT seq,amount_g,kind='ubi',0 FROM transfers
-        WHERE destination='wallet:' || ?1 AND +kind IN ('grant','ubi','gift','pay')
+        WHERE destination='wallet:' || ?1 AND +kind IN ('grant','ubi','gift','pay','bounty_pay')
         UNION ALL
         SELECT t.seq,-t.amount_g,0,0 FROM transfers t
         WHERE t.source IN (SELECT id FROM accounts WHERE owner=?1)
-          AND +t.kind IN ('gift','forfeit','name_rent','memory_rent')
+          AND +t.kind IN ('gift','bounty_pay','forfeit','name_rent','memory_rent')
         UNION ALL
         SELECT p.seq,coalesce(r.amount_g,0)-f.amount_g,0,0
         FROM transfers f JOIN transfers p ON p.kind='pay' AND p.reference=f.reference

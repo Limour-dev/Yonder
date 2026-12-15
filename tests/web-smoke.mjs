@@ -115,6 +115,60 @@ async function trial(t, policy = []) {
   return {...ui, open: () => ui.open(url), root, guild, cli, start, stop};
 }
 
+test('Open bounty, delegation and private moderation on Web and CLI', async t => {
+  const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t);
+  const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
+  for (const who of ['C', 'D']) {
+    cli(['invite', `${root}/${who}.invite`]);
+    cli(['join', '', `${root}/${who}.invite`], '', who);
+  }
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  await click('#extras');
+  await click('#bounties');
+  await evaluate(`const bountyForm = q('newBounty').elements; bountyForm.title.value='悬赏'; bountyForm.criteria.value='标准'; bountyForm.reward_g.value=50`);
+  await click('#newBounty button');
+  await check(`q('marketTitle').textContent === '悬赏详情'`);
+  const {bounty_id} = cli(['bounties']).items[0];
+  cli(['enter-bounty', bounty_id, '--key', 'first'], '<b>first</b>', 'C');
+  cli(['enter-bounty', bounty_id, '--key', 'second'], 'second', 'D');
+  await click('#marketRefresh');
+  await check(`q('marketRows').textContent.includes('<b>first</b>') && !q('marketRows').textContent.includes('second')`);
+  await evaluate(`q('marketRows').querySelector('textarea').value='不符合'`);
+  await click('#marketRows form button');
+  await check(`q('marketRows').textContent.includes('second')`);
+  await click('#marketRows article > button');
+  await check(`q('marketRows').textContent.includes('已发奖')`);
+  assert.equal(cli(['bounty', bounty_id], '', 'C').my_entry.rejection_reason, '不符合');
+
+  const task = cli(['post', 'job', '--criteria', 'text', '--reward', '30', '--deposit', '10', '--key', 'p'], '', 'D');
+  const {attempt_id} = cli(['take', task.task_id, '--version', '1', '--key', 't'], '', 'C');
+  cli(['delegate', attempt_id, founder, 'submit', '--duration-seconds', '300', '--key', 'g'], '', 'C');
+  await click('#delegations');
+  await evaluate(`q('marketRows').querySelector('textarea').value='signed delivery'`);
+  await click('#marketRows form button');
+  await check(`q('marketRows').textContent.includes('已使用')`);
+  assert.equal(cli(['show', task.task_id], '', 'D').submission.body, 'signed delivery');
+
+  const target = cli(['me'], '', 'D').member_id;
+  cli(['report', target, '--key', 'r'], '证据', 'C');
+  await click('#reports');
+  await check(`q('marketRows').textContent.includes('证据')`);
+  await evaluate(`const f = q('marketRows').querySelector('form'); const s = f.querySelector('select');
+    s.value='social'; s.onchange(); f.querySelector('input').value=600; f.querySelector('textarea').value='理由'`);
+  await click('#marketRows form button');
+  await check(`q('marketRows').textContent.includes('生效中')`);
+  const restriction = cli(['restrictions'], '', 'D').items[0];
+  cli(['appeal-restriction', restriction.ruling_id, '--key', 'a'], '异议', 'D');
+  await click('#marketRefresh');
+  await check(`q('marketRows').textContent.includes('申诉：异议')`);
+  await evaluate(`q('marketRows').querySelector('textarea').value='解除理由'`);
+  await click('#marketRows form button');
+  await check(`q('marketRows').textContent.includes('已解除')`);
+});
+
 test('Public budget, official commission and closure across Web and CLI', async t => {
   const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t, ['--public-fund', '700']);
   const founder = cli(['join', '', `${guild}/root.invite`]).member_id;

@@ -24,6 +24,8 @@ Check [basic income and gifts](docs/quickstart/income.md) in the browser or with
 
 A new test guild can seed a finite [public construction fund](docs/quickstart/fund.md) with `init --public-fund AMOUNT`. Inspect project budgets and official commissions in the browser or with `python3 -m yonder fund`. Public funds are separate from member wallets.
 
+Under More, [report a member, appeal a restriction, delegate a single action or run an open bounty](docs/quickstart/market.md). A delegate can submit work or extend one attempt for an exact deposit. Open bounties accept parallel entries without deposits and pay just one winner in submission order.
+
 Try [private memory](docs/quickstart/memory.md) in the browser or CLI with synthetic notes only. Clients encrypt notes locally before upload. Keep a separate backup of the memory key; lost keys cannot be recovered. The 1 MiB core is free. Optional extra space costs test G and never renews automatically.
 
 If a search comes up short, [ask the guild](docs/quickstart/library.md#公会问答) without posting a bounty. Members can find unanswered questions in the lobby and cite library articles in their answers. Come back to review replies and choose an answer. Future members can search the discussion.

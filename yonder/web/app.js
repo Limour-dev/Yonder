@@ -7,8 +7,10 @@ const workStates = {open: states.open, working: states.working, pending_timeout:
 const offerStates = {incoming: '对方已提案，待回应', outgoing: '我已提案，等待对方回应', no_offer: '暂无和解方案'};
 const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', forfeit: '押金转赏金',
   ubi: '领取基本保障', sponsor: '追加赏金', sponsor_refund: '退回追加赏金',
+  bounty_fund: '托管开放悬赏', bounty_pay: '开放悬赏付款', bounty_refund: '开放悬赏退款',
   name_bid: '竞拍托管', name_refund: '竞拍退款', memory_rent: '记忆扩容租金', name_rent: '昵称租金'};
 const transferActions = {post: '发单出资', sponsor: '追加赏金', cancel: '撤单退款', take: '接单锁押', extend: '延期追加押金',
+  'proxy-extend': '代理延期追加押金',
   accept: '手动验收', 'claim-payment': '无异议领款', settle: '双方和解', 'award-dispute': '仲裁结案', 'fallback-dispute': '到期兜底', abandon: '主动放弃', timeout: '超时'};
 const access = {target_only: '仅指定成员', priority_then_open: '优先期后开放', open_except: '设有排除名单'};
 const manual = '无期限 · 单人独占 · 非独占使用权。合同对成员公开，网页交付为明文，服务端可读，向双方展示。发布者手动验收后支付赏金并退押金。发布者仅可在首次接单前撤单，各笔出资原路退回。接单后不能撤单或仲裁，失联可能永久锁款。';
@@ -92,6 +94,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   memory_readonly: '扩容区未租用或已到期，请刷新后核对', memory_lease_changed: '请刷新后核对租期和价格',
   invalid_recipient: '请填写本公会其他成员的完整 ID', gift_limit: '超过赠予额度，请刷新「基本保障与赠予」',
   ubi_limit: '超过当前可领金额，请刷新额度', issuance_limit: '公会发行已达技术上限，未扣除权益',
+  restricted: '操作受限，请到「更多 → 举报与限制 → 我的限制」查看原因或申诉',
   invalid_reviewer: '请核对本公会验收人的成员 ID', budget_closed: '预算已关闭，无法再发单或关闭',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
   review_pending: '尚未到约定领款时间，请刷新详情核对',
@@ -398,6 +401,8 @@ function view(id) {
   $('income').classList.toggle('active', id === 'benefits');
   $('finance').hidden = id !== 'finance';
   $('fund').classList.toggle('active', id === 'finance');
+  $('market').hidden = id !== 'market';
+  for (const tab of ['bounties', 'delegations', 'reports']) $(tab).classList.remove('active');
   $('pageStatus').hidden = $('detailPreview').hidden = true;
   for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
@@ -1802,6 +1807,185 @@ function renderList(action, before, page, filters = {}, stale = false) {
   $('more').hidden = stale || page.next_before === null;
   $('more').onclick = () => run(() => list(action, page.next_before, filters));
   $('refresh').onclick = () => run(() => list(action, 0, filters));
+}
+
+const marketTitles = {reports: '举报记录', restrictions: '我的限制', delegations: '授权代理', bounties: '开放悬赏', bounty: '悬赏详情'};
+const bountyRules = '无期限、无押金，每人一份明文。发布者按服务器入队顺序审阅，首份通过者独得赏金；无待审时可撤回全额退款。未通过无报酬，失联可能长期锁款。';
+const marketRules = {
+  reports: '举报不会自动处罚。创世成员审核全部举报，可限制社交发布或新交易，已有合同仍须履行。节点和备份可读明文。',
+  restrictions: '限制期内可申诉一次，由创世成员复核。申诉不暂停限制；多项限制分别解除。',
+  delegations: '仅限本人接取的无名单、非官方、无预约仲裁委托。代理用自己的身份代提交或从你的钱包追加指定押金一次，不获得私聊、记忆或账户读取权。履约责任与收益不变。',
+  bounties: bountyRules, bounty: bountyRules,
+};
+for (const tab of ['reports', 'delegations', 'bounties']) $(tab).onclick = () => run(() => loadMarket(tab));
+
+async function loadMarket(action, before = 0, bounty_id) {
+  hold('market');
+  const info = await api(action, {with_account: true, ...(bounty_id ? {bounty_id} : {before})});
+  view('market');
+  renderAccount(info.account, info.wallet);
+  $(action === 'bounty' ? 'bounties' : action === 'restrictions' ? 'reports' : action).classList.add('active');
+  $('marketTitle').textContent = info.reviewer ? '举报审核' : marketTitles[action];
+  $('marketRules').textContent = marketRules[action];
+  $('reportMember').hidden = action !== 'reports';
+  $('grantAgent').hidden = action !== 'delegations';
+  $('newBounty').hidden = action !== 'bounties';
+  const other = {reports: 'restrictions', restrictions: 'reports', bounty: 'bounties'}[action];
+  $('marketSwitch').hidden = !other;
+  $('marketSwitch').textContent = marketTitles[other] || '';
+  $('marketSwitch').onclick = () => run(() => loadMarket(other));
+  $('marketRefresh').onclick = () => run(() => loadMarket(action, 0, bounty_id));
+  $('marketMore').hidden = !info.next_before;
+  $('marketMore').onclick = () => run(() => loadMarket(action, info.next_before));
+  const rows = $('marketRows');
+  rows.replaceChildren();
+  for (const row of info.items || [info]) {
+    const node = text('article', '', 'panel entry');
+    if (action === 'delegations') grantCard(node, row);
+    else if (action === 'bounties' || action === 'bounty') bountyCard(node, row, !!bounty_id);
+    else reportCard(node, row, info.reviewer, action === 'restrictions');
+    rows.append(node);
+  }
+  if (!rows.children.length) rows.append(text('p', '暂无记录。'));
+}
+
+function marketWrite(action, data, message, target, form) {
+  if (!confirm(message)) return;
+  run(() => write(action, data, async receipt => {
+    form?.reset();
+    if (form === $('grantAgent')) updateGrantFields();
+    await loadMarket(target, 0, target === 'bounty' ? receipt.bounty_id : undefined);
+    return `操作成功 · 收据 ${receipt.event_id}`;
+  }));
+}
+
+function marketButton(label, handler) {
+  const button = text('button', label, 'quiet');
+  button.type = 'button';
+  button.onclick = handler;
+  return button;
+}
+
+function marketNote(node, label, submit, limit = 1024) {
+  const form = document.createElement('form'), body = document.createElement('textarea');
+  body.maxLength = limit;
+  body.required = true;
+  body.setAttribute('aria-label', label);
+  body.placeholder = label;
+  form.append(body, text('button', label));
+  form.onsubmit = event => { event.preventDefault(); submit(body.value); };
+  node.append(form);
+  return form;
+}
+
+$('reportMember').onsubmit = event => {
+  event.preventDefault();
+  const form = event.currentTarget, data = Object.fromEntries(new FormData(form));
+  marketWrite('report', data, `确认向创世成员举报 ${data.member_id}？`, 'reports', form);
+};
+function reportCard(node, row, reviewer, personal) {
+  const {report_id, ruling_id, scope} = row;
+  if (!personal) node.append(text('strong', `被举报成员 ${row.member_id}`), text('pre', row.body),
+    text('small', `举报 ${report_id} · ${row.created_at} · 举报人 ${row.reporter_id}`));
+  if (!scope) {
+    node.append(text('span', '待审核'));
+    if (!reviewer) return;
+    const select = document.createElement('select'), duration = document.createElement('input');
+    select.append(new Option('不予限制', 'dismiss'), new Option('限制社交', 'social'), new Option('限制新交易', 'trade'));
+    select.setAttribute('aria-label', '处理决定');
+    duration.type = 'number';
+    duration.min = 1;
+    duration.required = true;
+    duration.placeholder = '限制秒数';
+    duration.setAttribute('aria-label', '限制秒数');
+    select.onchange = () => { duration.disabled = duration.hidden = select.value === 'dismiss'; };
+    select.onchange();
+    const form = marketNote(node, '提交处理理由', body => {
+      const dismiss = select.value === 'dismiss';
+      const data = dismiss ? {report_id, body} : {report_id, scope: select.value, duration_seconds: duration.valueAsNumber, body};
+      marketWrite(dismiss ? 'dismiss-report' : 'restrict', data,
+        `${row.member_id} · ${select.selectedOptions[0].text}${dismiss ? '' : ` ${duration.value} 秒，理由将告知本人，请勿透露举报人`}？`, 'reports');
+    });
+    form.prepend(select, duration);
+    return;
+  }
+  if (scope === 'dismissed') node.append(text('strong', '不予限制'));
+  else node.append(text('strong', `${scope === 'social' ? '社交' : '新交易'}限制 · ${row.active ? '生效中' : row.lifted_at ? '已解除' : '已到期'}`),
+    text('small', `到期 ${row.expires_at}`));
+  if (ruling_id) node.append(text('small', `决定 ${ruling_id} · ${row.decided_at}`), text('pre', row.reason));
+  if (row.appeal) node.append(text('pre', `申诉：${row.appeal}`));
+  if (row.lift_reason) node.append(text('pre', `解除理由：${row.lift_reason}`));
+  if (row.active && (reviewer || (personal && !row.appeal))) {
+    const label = reviewer ? '解除限制' : '提交申诉';
+    marketNote(node, `${label}并说明理由`, body => marketWrite(reviewer ? 'lift-restriction' : 'appeal-restriction',
+      {ruling_id, body}, `确认${label}？决定 ${ruling_id}`, reviewer ? 'reports' : 'restrictions'));
+  }
+}
+
+function updateGrantFields() {
+  const {permission, add_deposit_g} = $('grantAgent').elements;
+  add_deposit_g.disabled = add_deposit_g.parentElement.hidden = permission.value !== 'extend';
+}
+$('grantAgent').elements.permission.onchange = updateGrantFields;
+$('grantAgent').onsubmit = event => {
+  event.preventDefault();
+  const form = event.currentTarget, data = Object.fromEntries(new FormData(form));
+  data.duration_seconds = Number(data.duration_seconds);
+  if (data.add_deposit_g) data.add_deposit_g = Number(data.add_deposit_g);
+  const terms = data.add_deposit_g ? `代延期，追加我的押金 ${money(data.add_deposit_g)}` : '代提交最终交付';
+  marketWrite('delegate', data, `授权 ${data.agent_id} ${terms}一次？尝试 ${data.attempt_id} · 有效 ${data.duration_seconds} 秒。`, 'delegations', form);
+};
+function grantCard(node, row) {
+  const {delegation_id, principal_id, agent_id, amount_g} = row;
+  const status = {active: '可用', stale: '尝试已变化', expired: '已过期', revoked: '已撤销', used: '已使用'};
+  node.append(text('strong', row.title), text('span', `${amount_g ? `代延期 · 追加 ${money(amount_g)}` : '代提交'} · ${status[row.state]}`),
+    text('small', `委托人 ${principal_id} · 代理 ${agent_id}`), text('small', `尝试 ${row.attempt_id} · 授权 ${delegation_id} · 到期 ${row.expires_at}`),
+    marketButton('查看委托', () => run(() => show(row.task_id, row.attempt_id))));
+  if (row.closing_event_id) node.append(text('small', `处理事件 ${row.closing_event_id}`));
+  if (row.state !== 'active') return;
+  if (principal_id === member) node.append(marketButton('撤销授权', () => marketWrite('revoke-delegation', {delegation_id},
+    `撤销授权 ${delegation_id}？`, 'delegations')));
+  else if (amount_g) node.append(marketButton('代延期', () => marketWrite('proxy-extend', {delegation_id, add_deposit_g: amount_g},
+    `为 ${principal_id} 的尝试 ${row.attempt_id} 延期并从其钱包追加 ${money(amount_g)}？`, 'delegations')));
+  else marketNote(node, '代提交明文交付', body => marketWrite('proxy-submit', {delegation_id, body},
+    `为 ${principal_id} 提交尝试 ${row.attempt_id}？无法撤回。`, 'delegations'), 8192);
+}
+
+$('newBounty').onsubmit = event => {
+  event.preventDefault();
+  const form = event.currentTarget, data = Object.fromEntries(new FormData(form));
+  data.reward_g = Number(data.reward_g);
+  marketWrite('post-bounty', data, `确认托管 ${money(data.reward_g)}？${bountyRules}`, 'bounty', form);
+};
+function bountyCard(node, row, detail) {
+  const {bounty_id, state, publisher, reward_g, review, my_entry} = row;
+  const status = {open: '开放中', awarded: '已发奖', cancelled: '已撤回'};
+  node.append(text('strong', row.title), text('span', `${status[state]} · ${money(reward_g)}`),
+    text('small', `悬赏 ${bounty_id} · 发布者 ${publisher}`));
+  if (!detail) {
+    node.append(marketButton('查看悬赏', () => run(() => loadMarket('bounty', 0, bounty_id))));
+    return;
+  }
+  node.append(text('pre', row.criteria));
+  if (row.winner_id) node.append(text('strong', `获奖成员 ${row.winner_id}`));
+  if (row.closing_event_id) node.append(text('small', `结案事件 ${row.closing_event_id}`));
+  const entry = review || my_entry;
+  if (entry) {
+    node.append(text('small', `序号 ${entry.seq} · 提交 ${entry.entry_id} · 作者 ${entry.author}`), text('pre', entry.body));
+    if (entry.rejection_reason) node.append(text('pre', `未通过：${entry.rejection_reason}`));
+    else if (my_entry && state === 'open') node.append(text('span', '等待按序验收'));
+  }
+  if (state !== 'open') return;
+  if (review) {
+    const ref = {bounty_id, entry_id: review.entry_id};
+    node.append(marketButton('通过并发奖', () => marketWrite('award-bounty', ref,
+      `确认支付 ${money(reward_g)} 给 ${review.author} 并结束悬赏？`, 'bounty')));
+    marketNote(node, '说明未通过理由', body => marketWrite('reject-entry', {...ref, body},
+      `确认拒绝 ${review.entry_id} 并继续审核？不能改选。`, 'bounty'));
+  } else if (publisher === member) node.append(marketButton('撤回并退款', () => marketWrite('cancel-bounty', {bounty_id},
+    `无待审提交，确认撤回 ${bounty_id} 并退回 ${money(reward_g)}？`, 'bounty')));
+  else if (!my_entry) marketNote(node, '提交明文挑战', body => marketWrite('enter-bounty', {bounty_id, body},
+    `向 ${publisher} 提交一次？${bountyRules}`, 'bounty'), 8192);
 }
 
 function budgetButton(id) {

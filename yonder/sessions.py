@@ -11,6 +11,7 @@ READ_ACTIONS = frozenset({
     'me', 'lobby', 'wallet', 'ubi', 'history', 'invites', 'rare-names', 'name-notices',
     'memory', 'read-memory',
     'fund', 'budget',
+    'reports', 'restrictions', 'delegations', 'bounties', 'bounty',
     'list', 'show', 'attempt', 'attempts', 'credit', 'work', 'postings', 'reviews', 'deliveries',
     'disputes', 'jury', 'outcomes', 'failures', 'opportunities', 'people', 'profile',
     'inbox', 'messages', 'unread', 'article', 'search', 'questions', 'question', 'read-answer',

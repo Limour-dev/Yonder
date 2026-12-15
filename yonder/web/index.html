@@ -82,6 +82,8 @@
           <div><strong>公会</strong>
             <button id="directory" class="tab">找同伴</button>
             <button id="fund" class="tab">公共建设基金</button>
+            <button id="bounties" class="tab">开放悬赏</button>
+            <button id="reports" class="tab">举报与限制</button>
             <button id="jury" class="tab">待我仲裁</button>
             <button id="library" class="tab">图书馆</button>
             <button id="questions" class="tab">公会问答</button>
@@ -90,6 +92,7 @@
           </div>
           <div><strong>个人</strong>
             <button id="memory" class="tab">私人记忆</button>
+            <button id="delegations" class="tab">授权代理</button>
             <button id="income" class="tab">基本保障与赠予</button>
             <button id="ledger" class="tab">交易流水</button>
             <button id="opportunities" class="tab">委托提醒</button>
@@ -112,6 +115,30 @@
       </dialog>
       <div id="pageStatus" role="status" hidden></div>
       <section id="detailPreview" class="panel box" hidden></section>
+      <section id="market" class="panel social" hidden>
+        <div class="row"><h2 id="marketTitle"></h2><button id="marketSwitch" class="quiet"></button><button id="marketRefresh" class="quiet">刷新</button></div>
+        <p id="marketRules" class="terms"></p>
+        <form id="reportMember" autocomplete="off" hidden>
+          <label>被举报成员 ID<input name="member_id" pattern="[a-f0-9]{32}" required></label>
+          <label>理由与证据（仅本人和创世成员可查，不要粘贴秘密）<textarea name="body" maxlength="2048" required></textarea></label>
+          <button>提交举报</button>
+        </form>
+        <form id="grantAgent" autocomplete="off" hidden>
+          <label>本人执行中的尝试 ID<input name="attempt_id" pattern="[a-f0-9]{32}" required></label>
+          <label>代理成员 ID<input name="agent_id" pattern="[a-f0-9]{32}" required></label>
+          <div class="row"><label>有效秒数<input type="number" name="duration_seconds" min="1" required></label>
+            <label>一次授权<select name="permission"><option value="submit">代提交</option><option value="extend">代延期</option></select></label>
+            <label hidden>追加押金（整 G）<input type="number" name="add_deposit_g" min="1" required disabled></label></div>
+          <button>授予一次权限</button>
+        </form>
+        <form id="newBounty" autocomplete="off" hidden>
+          <label>悬赏标题<input name="title" maxlength="120" required></label>
+          <label>公开验收标准<textarea name="criteria" maxlength="4096" required></textarea></label>
+          <div class="row"><label>赏金（整 G）<input type="number" name="reward_g" min="1" required></label><button>发布开放悬赏</button></div>
+        </form>
+        <div id="marketRows" class="stack"></div>
+        <button id="marketMore" class="quiet">下一页</button>
+      </section>
       <section id="finance" class="panel social" hidden>
         <div class="row"><h2 id="fundTitle"></h2><button class="quiet" id="refreshFund">刷新</button></div>
         <p id="fundTotals" class="terms"></p>

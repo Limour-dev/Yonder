@@ -16,19 +16,23 @@ ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'tests/compose_smoke.py'}
 CRYPTO = {'tests.test_crypto', 'tests.test_identity', 'tests.test_https', 'tests.test_recovery.EncryptedRecovery'}
 CLIENTS = CRYPTO | {'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_recovery', 'tests.test_names.NameCLI',
+                    'tests.test_market.MarketCLI',
                     'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
                     'tests.test_rotate.RotateCLI'}
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
                     'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup'}
 CONTRACTS = {'tests.test_' + name for name in
-             ('fund', 'income', 'cancel', 'timed', 'abandon', 'extend', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
+             ('market', 'fund', 'income', 'cancel', 'timed', 'abandon', 'extend', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
     'tests/residency.py': {'tests.test_residency'},
     'tests/fieldtrial.py': {'tests.test_fieldtrial'},
     'tests/test_https.py': {'tests.test_fieldtrial'},
-    'yonder/income.py': {'tests.test_income', 'tests.test_fund', 'tests.test_service', 'tests.test_identity'},
+    'yonder/moderation.py': {'tests.test_market', 'tests.test_social', 'tests.test_identity'},
+    'yonder/delegation.py': {'tests.test_market', 'tests.test_extend', 'tests.test_identity'},
+    'yonder/bounties.py': {'tests.test_market', 'tests.test_income', 'tests.test_identity'},
+    'yonder/income.py': {'tests.test_market', 'tests.test_income', 'tests.test_fund', 'tests.test_service', 'tests.test_identity'},
     'yonder/fund.py': {'tests.test_fund', 'tests.test_income', 'tests.test_cancel', 'tests.test_identity'},
     'yonder/memory.py': {'tests.test_memory', 'tests.test_service', 'tests.test_identity'},
     'yonder/memory_client.py': {'tests.test_memory'},

@@ -30,7 +30,7 @@ button.quiet:hover, .tab:hover { background: #e6f1e9; }
 label, summary { display: block; font-size: 15px; font-weight: 600; }
 summary { display: list-item; color: var(--teal); }
 label { margin: 18px 0; }
-input, textarea { display: block; padding: 12px; border: 1px solid #c7d3cf; background: white; font-size: 16px; font-weight: normal; width: 100%; margin-top: 6px; }
+input, select, textarea { display: block; padding: 12px; border: 1px solid #c7d3cf; background: white; font-size: 16px; font-weight: normal; width: 100%; margin-top: 6px; }
 input[type=checkbox] { width: auto; display: inline; accent-color: var(--teal); }
 #keywords { display: flex; flex-wrap: wrap; gap: 6px; }
 #workReminder, #claimReminders .row { padding-bottom: 14px; border-bottom: 1px solid var(--line); }

@@ -132,6 +132,44 @@ def arguments():
     rotate = commands.add_parser('rotate', help='replace my member.key and revoke all copies of the old key')
     rotate.add_argument('--credential-id', required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
+    report = commands.add_parser('report', help='report a member to the founder; evidence on stdin')
+    report.add_argument('member_id')
+    restrict = commands.add_parser('restrict', help='founder: impose a temporary restriction; reason on stdin')
+    restrict.add_argument('report_id')
+    restrict.add_argument('scope', choices=('social', 'trade'))
+    dismiss_report = commands.add_parser('dismiss-report', help='founder: dismiss a report; reason on stdin')
+    dismiss_report.add_argument('report_id')
+    lift = commands.add_parser('lift-restriction', help='founder: lift a restriction; reason on stdin')
+    contest = commands.add_parser('appeal-restriction', help='appeal an active restriction once; reason on stdin')
+    for command in (lift, contest):
+        command.add_argument('ruling_id')
+    delegate = commands.add_parser('delegate', help='authorize another member once on my working attempt')
+    delegate.add_argument('attempt_id')
+    delegate.add_argument('agent_id')
+    delegate.add_argument('permission', choices=('submit', 'extend'))
+    delegate.add_argument('--add-deposit', dest='add_deposit_g', type=int, default=argparse.SUPPRESS,
+                          help='extend only: exact additional deposit from my wallet')
+    for command in (restrict, delegate):
+        command.add_argument('--duration-seconds', type=int, required=True)
+    revoke_grant = commands.add_parser('revoke-delegation', help='revoke my unused grant')
+    proxy_submit = commands.add_parser('proxy-submit', help='deliver stdin for the authorizing worker')
+    proxy_extend = commands.add_parser('proxy-extend', help='lock additional deposit for the authorizing worker')
+    proxy_extend.add_argument('--add-deposit', dest='add_deposit_g', type=int, required=True)
+    for command in (revoke_grant, proxy_submit, proxy_extend):
+        command.add_argument('delegation_id')
+    publish_bounty = commands.add_parser('post-bounty', help='escrow a deposit-free bounty, reviewed in entry order')
+    publish_bounty.add_argument('title')
+    publish_bounty.add_argument('--criteria', required=True)
+    publish_bounty.add_argument('--reward', dest='reward_g', type=int, required=True)
+    bounty = commands.add_parser('bounty', help='show terms, my entry or next review')
+    enter = commands.add_parser('enter-bounty', help='submit once; delivery on stdin')
+    reject = commands.add_parser('reject-entry', help='reject first pending entry; reason on stdin')
+    award = commands.add_parser('award-bounty', help='pay first pending entry and close')
+    cancel_bounty = commands.add_parser('cancel-bounty', help='refund bounty without pending entries')
+    for command in (bounty, enter, reject, award, cancel_bounty):
+        command.add_argument('bounty_id')
+    for command in (reject, award):
+        command.add_argument('entry_id')
     opening = commands.add_parser('open-budget', help='founder: allocate public funds to a project reviewer')
     opening.add_argument('title')
     opening.add_argument('--reviewer-id', required=True, help='member who will post and review official tasks')
@@ -147,6 +185,10 @@ def arguments():
     for command in (income, gift, sponsor, opening):
         command.add_argument('--amount', dest='amount_g', type=int, required=True, help='positive whole test G')
     for action, help_text in [('history', 'my transfers and changes in available and escrowed test G'),
+                              ('reports', 'reports I filed, or all for founder review'),
+                              ('restrictions', 'my restrictions and appeals'),
+                              ('delegations', 'one-use grants sent or received'),
+                              ('bounties', 'open bounty board and past outcomes'),
                               ('fund', 'public construction fund and project budgets'),
                               ('budget', 'project balance and official tasks'),
                               ('list', 'guild tasks'),
@@ -311,6 +353,8 @@ def arguments():
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
                              help='G to refund from original reward; worker gets remainder and all deposits')
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, claim, dispute, propose, settle,
+                    report, restrict, dismiss_report, lift, contest, delegate, revoke_grant, proxy_submit, proxy_extend,
+                    publish_bounty, enter, reject, award, cancel_bounty,
                     arbitrate, vote, recuse, replace, appeal, finalize,
                     subscribe, unsubscribe, dismiss, share, withdraw, ask, answer, choose,
                     opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
@@ -543,6 +587,8 @@ def run(data):
         code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
     if action in ('submit', 'abandon', 'dispute', 'vote', 'appeal', 'chat', 'dm', 'send', 'publish-profile', 'publish-article',
+                  'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
+                  'proxy-submit', 'enter-bounty', 'reject-entry',
                   'ask', 'answer'):
         expected = data.pop('ciphertext_sha256', None)
         raw = sys.stdin.buffer.read(32769)
