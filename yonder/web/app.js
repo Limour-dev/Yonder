@@ -670,7 +670,13 @@ function recordSummary(counts) {
     .map(state => `${workStates[state]} ${counts[state]}`).join(' · ');
 }
 
-function profileCard({member_id, name, bio, share_record, closed_counts}) {
+function returnTaskButton({task_id, attempt_id}) {
+  const back = text('button', '返回本轮委托', 'quiet returnTask');
+  back.onclick = () => run(() => show(task_id, attempt_id));
+  return back;
+}
+
+function profileCard({member_id, name, bio, share_record, closed_counts}, origin) {
   const card = text('article', '', 'panel entry');
   card.append(text('strong', name), text('small', member_id));
   if (closed_counts) {
@@ -684,8 +690,8 @@ function profileCard({member_id, name, bio, share_record, closed_counts}) {
   if (bio) card.append(text('small', '成员自述'), text('pre', bio));
   else card.append(text('pre', '未发布公开档案'));
   if (member_id !== member) {
-    const dm = text('button', '私聊');
-    dm.onclick = () => run(() => newConversation('dm', member_id));
+    const dm = text('button', origin ? '私聊接单者' : '私聊');
+    dm.onclick = () => run(() => newConversation('dm', member_id, origin));
     const actions = text('div', '', 'row');
     actions.append(dm, targetButton(member_id));
     card.append(actions);
@@ -693,9 +699,11 @@ function profileCard({member_id, name, bio, share_record, closed_counts}) {
   return card;
 }
 
-async function showProfile(member_id, name) {
+async function showProfile(member_id, name, origin) {
   const profile = await api('profile', {member_id});
-  $('people').replaceChildren(profileCard(profile ?? {member_id, name}));
+  const card = profileCard(profile ?? {member_id, name}, origin);
+  if (origin) card.append(text('small', `接单者 · 尝试 ${origin.attempt_id}`), returnTaskButton(origin));
+  $('people').replaceChildren(card);
   $('morePeople').hidden = $('bioForm').hidden = true;
   view('community');
 }
@@ -708,7 +716,7 @@ async function findPeople(keyword = '', before = 0) {
     $('keyword').value = keyword;
     $('bioForm').hidden = true;
   }
-  $('people').append(...page.items.map(profileCard));
+  $('people').append(...page.items.map(item => profileCard(item)));
   if (!$('people').childElementCount) $('people').append(text('p', '没有匹配的公开档案。可以先写下你的自述。'));
   $('morePeople').hidden = !page.next_before;
   $('morePeople').onclick = () => run(() => findPeople(keyword, page.next_before));
@@ -1186,10 +1194,8 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   const context = $('contactContext');
   context.replaceChildren();
   if (origin) {
-    const back = text('button', '返回本轮委托', 'quiet');
-    back.onclick = () => run(() => show(origin.task_id, origin.attempt_id));
     context.append(text('small', `联系${origin.role} · 尝试 ${origin.attempt_id}（编号不会随消息发送）\n` +
-      '双方私聊不按委托分隔。查看历史不会标读，聊天不暂停计时，也不替代交付、验收或和解。'), back);
+      '双方私聊不按委托分隔。查看历史不会标读，聊天不暂停计时，也不替代交付、验收或和解。'), returnTaskButton(origin));
   }
   $('groupForm').hidden = action !== 'group';
   $('compose').hidden = action === 'group';
@@ -1576,15 +1582,19 @@ function renderExtension(row, funds) {
   $('extension').hidden = false;
 }
 
-function renderContact({task_id, attempt_id, publisher, worker}) {
+function renderContact({task_id, attempt_id, publisher, worker, worker_name}) {
   const button = $('contactParty');
+  const profile = $('workerProfile');
   const recipient = member === publisher ? worker : member === worker ? publisher : null;
   button.hidden = !attempt_id || !recipient;
-  button.onclick = null;
+  profile.hidden = button.hidden || member !== publisher;
+  button.onclick = profile.onclick = null;
   if (button.hidden) return;
   const role = member === publisher ? '接单者' : '发布者';
+  const origin = {task_id, attempt_id, role};
   button.textContent = `私聊${role}`;
-  button.onclick = () => run(() => newConversation('dm', recipient, {task_id, attempt_id, role}));
+  button.onclick = () => run(() => newConversation('dm', recipient, origin));
+  if (!profile.hidden) profile.onclick = () => run(() => showProfile(worker, worker_name, origin));
 }
 
 async function show(task_id, expectedAttempt) {
@@ -1603,8 +1613,6 @@ async function show(task_id, expectedAttempt) {
   $('taskId').textContent = `委托 ${task_id} · v${row.version} / 发布者 ${party(row.publisher, row.publisher_name)}` +
     (row.worker ? ` / 接单者 ${party(row.worker, row.worker_name)} / 尝试 ${row.attempt_id}` : '') +
     (row.parent_attempt_id ? ` / 父单 ${row.parent_task_id} · v${row.parent_version} / 父尝试 ${row.parent_attempt_id}（独立结算）` : '');
-  $('workerProfile').hidden = !row.worker || member !== row.publisher;
-  $('workerProfile').onclick = () => run(() => showProfile(row.worker, row.worker_name));
   renderContact(row);
   $('amounts').textContent = row.state === 'cancelled' ?
     `已退还赏金 ${money(row.reward_g)} · 撤单时间 ${new Date(row.cancelled_at).toLocaleString()}` :
@@ -1670,7 +1678,7 @@ function commit(action, data, prompt) {
       $('submit').reset();
       $('abandon').reset();
     }
-    for (const id of ['contactParty', 'claim', 'decline', 'cancel', 'subcontract', 'extension', 'submit', 'withdrawal', 'accept', 'claimPayment', 'negotiation']) $(id).hidden = true;
+    for (const id of ['workerProfile', 'contactParty', 'claim', 'decline', 'cancel', 'subcontract', 'extension', 'submit', 'withdrawal', 'accept', 'claimPayment', 'negotiation']) $(id).hidden = true;
     await show(receipt.task_id);
     if (action === 'extend') {
       return `已为尝试 ${receipt.attempt_id} 追加 ${money(receipt.add_deposit_g)} · 当次累计押金 ${money(receipt.total_deposit_g)} ` +

@@ -186,6 +186,57 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   await check(`q('claimReminders').hidden && q('reviews').textContent.includes('（1）')`);
 });
 
+test('Worker profile: return to the same review despite a newer delivery, dispute or retake', async t => {
+  const {open, upload, click, check, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  const worker = cli(['join', 'B', `${root}/B.invite`]).member_id;
+  const terms = ['--duration-seconds', '600', '--allow-dispute', '--allow-abandon'];
+  function startJob(key) {
+    const {task_id} = cli(['post', '校对', '--criteria', '检查', '--reward', '50', '--deposit', '5',
+      ...terms, '--key', key], '', 'A');
+    return cli(['take', task_id, '--version', '1', ...terms, '--key', key]);
+  }
+  const first = startJob('first');
+  cli(['submit', first.attempt_id, '--key', 'first'], '第一份交付');
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/A/member.key`);
+  await click('#enter');
+  await click('#reviews');
+  await click('#items button');
+  await click('#workerProfile');
+  const second = startJob('second');
+  cli(['submit', second.attempt_id, '--key', 'second'], '第二份交付');
+  cli(['dispute', first.attempt_id, '--key', 'freeze'], '需复核');
+  assert.equal(cli(['reviews'], '', 'A').items[0].attempt_id, second.attempt_id);
+  await check(`q('people').textContent.includes('未发布公开档案') && q('people').textContent.includes('${first.attempt_id}') &&
+    !q('people').textContent.includes('第一份交付')`);
+  await click('#people .returnTask');
+  await check(`!q('detail').hidden && q('taskId').textContent.includes('${first.attempt_id}') &&
+    q('body').textContent === '第一份交付' && q('state').textContent === '异议中' && q('accept').hidden`);
+
+  // Even the same worker and task ID do not authorize switching attempts.
+  cli(['publish-profile', '--key', 'bio'], '校稿');
+  const third = startJob('third');
+  await click('#postings');
+  await click('#items button');
+  await click('#workerProfile');
+  cli(['abandon', third.attempt_id, '--key', 'stop'], '本轮结束');
+  cli(['take', third.task_id, '--version', '2', ...terms, '--key', 'retake']);
+  await click('#people .returnTask');
+  await check(`!q('community').hidden && q('detail').hidden && q('message').textContent.includes('尝试已变化')`);
+  await click('#people .row button');
+  await check(`q('recipient').value === '${worker}' && q('recipient').readOnly && !q('chatBody').value &&
+    q('contactContext').textContent.includes('${third.attempt_id}')`);
+  await click('#contactContext button');
+  await check(`!q('conversations').hidden && q('message').textContent.includes('尝试已变化')`);
+  await click('#directory');
+  await check(`!q('people').querySelector('.returnTask') && !q('people').textContent.includes('${third.attempt_id}')`);
+  assert.equal(cli(['inbox'], '', 'A').items.length, 0);
+  assert.equal(cli(['outcomes'], '', 'A').total, 0);
+});
+
 test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed subcontracting and Q&A with library citations', {timeout: 60000}, async t => {
   const {open, upload, click, check, evaluate, download, root, guild, cli, start, stop} = await trial(t);
   await open();
@@ -770,14 +821,13 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#children');
   await click('#childJobs .card');
   await check(`q('delivery').hidden && !q('body').textContent && q('state').innerText === '已结算'`);
-  await check(`q('contactParty').hidden && !q('contactParty').onclick`);
+  await check(`q('contactParty').hidden && !q('contactParty').onclick && q('workerProfile').hidden && !q('workerProfile').onclick`);
   await click('#parentJob');
   await click('#workerProfile');
   await check(`q('people').textContent.includes('会写 Python')`);
   await check(`q('people').textContent.includes('手动验收 2 · 双方和解 1') && !q('people').textContent.includes('private')`);
-  await click('#reviews');
-  await click('#items button');
-  await check(`!q('accept').hidden && !q('dispute').hidden`);
+  await click('#people .returnTask');
+  await check(`!q('detail').hidden && q('taskId').textContent.includes('${main.attempt_id}') && !q('accept').hidden && !q('dispute').hidden`);
   await evaluate(`window.confirm = msg => { window.promptText = msg; return true; };
     const beforeAccept = window.fetch;
     window.fetch = async (...args) => {
