@@ -1,5 +1,8 @@
 """Check the assumptions and limits of the offline policy trials."""
 
+import json
+import subprocess
+import sys
 import unittest
 
 from tests.residency import DAY, income, panel
@@ -8,6 +11,54 @@ from tests.residency import DAY, income, panel
 class Jury(unittest.TestCase):
     case = dict(parties=['A', 'B'], related=['C'], funding=500, seats=['D', 'E', 'F'])
     votes = [('D', '125', 'partial'), ('E', '125', 'partial'), ('F', '0', 'complete')]
+
+    def test_demo_runs_offline(self):
+        output = subprocess.check_output([sys.executable, '-m', 'tests.residency', 'panel-demo'])
+        report = json.loads(output)
+        self.assertIs(report['simulation_only'], True)
+        cases = report['panel-demo']
+        self.assertEqual(cases['recusals']['recused'], ['A', 'B', 'C'])
+        self.assertEqual(cases['missing_vote']['awaiting'], ['F'])
+        for name in ('recusals', 'missing_vote'):
+            self.assertEqual(cases[name]['status'], 'hold_incomplete')
+            self.assertIsNone(cases[name]['tally'])
+            self.assertIsNone(cases[name]['suggested_refund_g'])
+        self.assertEqual(cases['majority']['tally'], [{'refund_g': 0, 'votes': 1},
+                                                     {'refund_g': 125, 'votes': 2}])
+        self.assertEqual(cases['majority']['suggested_refund_g'], 125)
+        for name in ('split', 'tie'):
+            self.assertEqual(cases[name]['status'], 'hold_no_majority')
+            self.assertIsNone(cases[name]['suggested_refund_g'])
+        self.assertEqual(cases['duplicate_vote'], {'status': 'rejected', 'reason': 'duplicate vote'})
+
+    def test_exact_half_even_with_a_unique_leader_is_not_a_majority(self):
+        case = self.case | {'seats': ['D', 'E', 'F', 'G']}
+        votes = [*self.votes, ('G', '500', 'failed')]
+        result = panel(**case, votes=votes)
+        self.assertEqual(result, panel(**case, votes=reversed(votes)))
+        self.assertEqual(result['majority_required'], 3)
+        self.assertEqual(result['status'], 'hold_no_majority')
+        self.assertIsNone(result['suggested_refund_g'])
+
+    def test_no_extra_seat_or_second_ballot(self):
+        for seats in (['D', 'D', 'F'], ['D', 'E', ''], ['D', 'E', 'D '], ['D', 'E', ' A']):
+            with self.subTest(seats=seats), self.assertRaises(ValueError):
+                panel(**(self.case | {'seats': seats}), votes=[])
+        for repeat in (self.votes[0], ('D', '0', 'changed')):
+            with self.subTest(repeat=repeat), self.assertRaisesRegex(ValueError, 'duplicate vote'):
+                panel(**self.case, votes=[*self.votes, repeat])
+
+    def test_cli_retains_all_declared_conflicts_and_rejects_invalid_ballots(self):
+        command = [sys.executable, '-m', 'tests.residency', 'panel', '--parties', 'A', 'B',
+                   '--related', 'C', '--related', 'G', '--seats', 'C', 'D', 'E', '--funding', '500',
+                   '--vote', 'D', '125', 'partial']
+        for voter, error in [('C', 'independent'), ('D', 'duplicate vote')]:
+            with self.subTest(voter=voter):
+                run = subprocess.run([*command, '--vote', voter, '0', 'complete'],
+                                     capture_output=True, text=True)
+                self.assertEqual(run.returncode, 2)
+                self.assertEqual(run.stdout, '')
+                self.assertIn(error, run.stderr)
 
     def test_majority_requires_all_seats_and_independent_votes(self):
         result = panel(**self.case, votes=self.votes)
@@ -28,12 +79,10 @@ class Jury(unittest.TestCase):
         split = panel(**self.case, votes=[('D', '500', 'failed'), *self.votes[1:]])
         self.assertEqual(split['status'], 'hold_no_majority')
         self.assertIsNone(split['suggested_refund_g'])
-        for vote in [('D', '0', 'repeat'), ('G', '0', 'not seated'), ('F', '125', ' '),
+        for vote in [('G', '0', 'not seated'), ('F', '125', ' '),
                      ('F', '-1', 'negative'), ('F', '501', 'includes old forfeit')]:
             with self.subTest(vote=vote), self.assertRaises(ValueError):
                 panel(**self.case, votes=[*self.votes[:2], vote])
-        with self.assertRaises(ValueError):
-            panel(**(self.case | {'seats': ['D', 'D', 'F']}), votes=[])
 
 
 class BasicIncome(unittest.TestCase):

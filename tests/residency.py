@@ -10,30 +10,61 @@ DAY = 86400
 
 def panel(*, parties, related, seats, funding, votes):
     """Try a full panel with equal votes on exact refunds. Never break a tie."""
-    if len(set(parties)) != 2 or funding <= 0 or len(seats) < 3 or len(set(seats)) != len(seats):
-        raise ValueError('use two different parties, positive funding and at least three distinct seats')
     excluded = set(parties) | set(related)
+    if any(not label or label != label.strip() for label in excluded.union(seats)):
+        raise ValueError('use nonempty labels without surrounding whitespace')
+    if len(parties) != 2 or len(set(parties)) != 2 or funding <= 0:
+        raise ValueError('use two different parties and positive funding')
+    if len(seats) < 3 or len(set(seats)) != len(seats):
+        raise ValueError('use at least three distinct seats')
+    recused = [seat for seat in seats if seat in excluded]
     eligible = set(seats) - excluded
     ballots = {}
     for voter, amount, reason in votes:
-        if voter not in eligible or voter in ballots:
-            raise ValueError('only one vote per independent seated member')
+        if voter not in eligible:
+            raise ValueError('only independent seated members may vote')
+        if voter in ballots:
+            raise ValueError('duplicate vote')
         refund = int(amount)
         if not reason.strip() or not 0 <= refund <= funding:
             raise ValueError('supply a synthetic reason and a refund within original funding')
         ballots[voter] = refund
-    vacant = len(seats) - len(eligible)
-    missing = len(eligible) - len(ballots)
-    recommendation = None
-    if vacant or missing:
-        status = 'hold_incomplete'
-    else:
-        amount, count = Counter(ballots.values()).most_common(1)[0]
-        if count * 2 > len(seats):
-            status, recommendation = 'advisory_only', amount
-        else:
-            status = 'hold_no_majority'
-    return dict(status=status, vacant=vacant, missing=missing, suggested_refund_g=recommendation)
+
+    awaiting = [seat for seat in seats if seat in eligible and seat not in ballots]
+    required = len(seats) // 2 + 1
+    result = dict(status='hold_incomplete', vacant=len(recused), missing=len(awaiting),
+                  recused=recused, awaiting=awaiting, majority_required=required,
+                  tally=None, suggested_refund_g=None)
+    if recused or awaiting:
+        return result
+
+    counts = Counter(ballots.values())
+    result['tally'] = [dict(refund_g=g, votes=n) for g, n in sorted(counts.items())]
+    result['status'] = 'hold_no_majority'
+    for amount, count in counts.items():
+        if count >= required:
+            result.update(status='advisory_only', suggested_refund_g=amount)
+            break
+    return result
+
+
+def panel_demo():
+    """Replay independent snapshots of the same synthetic dispute."""
+    case = dict(parties=['A', 'B'], related=['C'], funding=500)
+    seats = ['D', 'E', 'F']
+    votes = [('D', '125', 'partial'), ('E', '125', 'one item missing'), ('F', '0', 'complete')]
+    results = {
+        'recusals': panel(**case, seats=['A', 'B', 'C', 'D', 'E'], votes=votes[:2]),
+        'missing_vote': panel(**case, seats=seats, votes=votes[:2]),
+        'majority': panel(**case, seats=seats, votes=votes),
+        'split': panel(**case, seats=seats, votes=[('D', '500', 'failed'), *votes[1:]]),
+        'tie': panel(**case, seats=[*seats, 'G'], votes=[*votes, ('G', '0', 'complete')]),
+    }
+    try:
+        results['duplicate_vote'] = panel(**case, seats=seats, votes=[*votes, ('D', '0', 'changed')])
+    except ValueError as exc:
+        results['duplicate_vote'] = dict(status='rejected', reason=str(exc))
+    return results
 
 
 def income(*, owned, daily, cap, limit, events):
@@ -64,9 +95,11 @@ def income(*, owned, daily, cap, limit, events):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='scenario', required=True)
+    commands.add_parser('panel-demo', help='compare six synthetic jury scenarios offline')
     jury = commands.add_parser('panel', help='try advisory majority and recusals using synthetic labels')
     jury.add_argument('--parties', nargs=2, required=True, metavar=('PUBLISHER', 'WORKER'))
-    jury.add_argument('--related', nargs='*', default=[], help='upstream, downstream and other conflicts')
+    jury.add_argument('--related', nargs='*', action='extend', default=[],
+                      help='upstream, downstream and other conflicts')
     jury.add_argument('--seats', nargs='+', required=True, help='preselected panel, before recusals')
     jury.add_argument('--funding', type=int, required=True, help='publisher funding only, in G')
     jury.add_argument('--vote', dest='votes', action='append', nargs=3, default=[],
@@ -81,7 +114,8 @@ def main():
     args = vars(parser.parse_args())
     scenario = args.pop('scenario')
     try:
-        result = panel(**args) if scenario == 'panel' else income(**args)
+        run = {'panel-demo': panel_demo, 'panel': panel, 'income': income}[scenario]
+        result = run(**args)
     except ValueError as exc:
         parser.error(str(exc))
     print(json.dumps({'simulation_only': True, scenario: result}, indent=2))

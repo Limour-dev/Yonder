@@ -35,14 +35,30 @@
 
 ## 陪审试算
 
-下面的两个命令均在仓库根目录离线运行，仅用虚构标签和数据，不读服务或成员目录。参数可能进入命令历史。不要使用真实姓名、证据或理由。
+在仓库根目录离线运行，不需要启动服务或提供成员凭证。只用虚构标签和数据，命令历史里不要留下真实姓名、证据或理由。
+
+```sh
+python3 -m tests.residency panel-demo
+```
+
+这条命令对同一笔 500 测试 G 的虚构出资做六次独立试算。输出为 JSON，`simulation_only` 始终为 `true`。
+
+| 案例 | 如何核对 |
+| --- | --- |
+| `recusals` | 当事人 A、B 与关联方 C 回避，`recused` 列出三人，`vacant` 为 3。D、E 意见一致也不能缩减席位，仍为 `hold_incomplete`。 |
+| `missing_vote` | 三席中 D、E 都建议退 125 G，但 F 还没投。`awaiting` 列出 F，`missing` 为 1，仍为 `hold_incomplete`。 |
+| `majority` | F 投 0 G。三席到齐，`tally` 中 125 G 得两票，达到 `majority_required`，仅建议退 125 G（`advisory_only`）。 |
+| `split`、`tie` | 三人各选不同金额，或四人 2∶2 平票，均为 `hold_no_majority`，`suggested_refund_g` 为空。 |
+| `duplicate_vote` | D 再投一票，演示记录 `rejected`，不覆盖原票、不输出建议。 |
+
+也可自行换席位、金额或理由：
 
 ```sh
 python3 -m tests.residency panel --parties A B --related C --seats D E F --funding 500 \
   --vote D 125 部分完成 --vote E 125 缺一项 --vote F 0 全部达标
 ```
 
-候选规则：事前列出至少三席，双方、上下游与已知关联者回避。每人一票，附理由，只能就发布者原始出资范围内的退款额表态。满席且全员投票后，同一金额须严格过半。例中建议退 125 G。去掉 F 的票会变成 `hold_incomplete`；用关联方 C 替换空席仍缺额。三种不同金额会得到 `hold_no_majority`。没有创始人加权或默认票。
+候选规则：事前列出至少三个不同席位。`--related` 列出上下游和其他已知关联者，可重复指定。仅独立在席成员可投票，一人一票，须附理由，退款额为 0 至发布者原始出资之间的整数 G。回避者、席外成员或重复投票都会让这次 `panel` 命令报错退出。缺席或缺票不计票；满席且全员投票后，同一金额须严格超过原定席位的一半。没有创始人加权或默认票。
 
 程序不验证身份、关联申报、证据或理由质量，不能替代秘密投票和申诉。即使有多数意见也只输出 `advisory_only`，不改变[现有和解流程](dispute.md)。
 

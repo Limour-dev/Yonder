@@ -75,6 +75,7 @@ B 也可以在独立终端[用 CLI 注册](quickstart/cli.md#b-注册)，然后[
 | 限制谁能接单 | [指定成员、优先期与排除名单](quickstart/eligibility.md) · [放弃优先权](quickstart/eligibility.md#放弃优先权) |
 | 试试限时单 | [超时重开](quickstart/timed.md) · [主动放弃](quickstart/timed.md#主动放弃) · [分段延期](quickstart/timed.md#在网页分段延期) |
 | 对交付有异议，想协商退款 | [异议与和解](quickstart/dispute.md) |
+| 离线比较陪审回避、缺额、重复投票和多数意见 | [陪审试算](quickstart/residents.md#陪审试算)（不裁决、不结算） |
 | 签约时约定领款条件，离线后从大厅找到最早可领款的一单 | [约定无异议领款](quickstart/dispute.md#约定无异议领款) |
 | 找第三位成员分包，从子单查原父单履约记录 | [自筹分包](quickstart/subcontract.md) |
 | 取名、续租或出价 | [昵称租约与稀有昵称竞拍](quickstart/names.md) |
