@@ -421,12 +421,8 @@ function workerDispute(row) {
 
 function outcome(row) {
   const node = workEntry(row);
-  node.append(text('span', `${workStates[row.state]} · v${row.version} · ${new Date(row.closed_at).toLocaleString()} 结案`),
-    text('strong', `本人实付 ${money(row.publisher_spent_g)} · 出资 ${money(row.publisher_funding_g)} · 退款 ${money(row.publisher_refund_g)}`));
-  if (row.worker) {
-    const extra = row.prior_forfeit_g ? `（含历史罚押 ${money(row.prior_forfeit_g)}）` : '';
-    node.append(text('small', `接单者实收赏金 ${money(row.worker_reward_g)}${extra}`));
-  }
+  node.append(text('span', `${workStates[row.state]} · v${row.version} · ${new Date(row.closed_at).toLocaleString()} 结案`));
+  publisherAmounts(node, row);
   const details = document.createElement('details');
   details.append(text('summary', '核对编号与流水'), text('div', `委托 ${row.task_id}`));
   if (row.parent_attempt_id) details.append(text('div', `父尝试 ${row.parent_attempt_id}（独立结算）`));
@@ -435,6 +431,26 @@ function outcome(row) {
   node.append(details, currentTaskButton(row));
   closingTransfers(node, row.closing_event_id);
   return node;
+}
+
+function publisherAmounts(node, row) {
+  node.append(text('strong', `本人实付 ${money(row.publisher_spent_g)} · 出资 ${money(row.publisher_funding_g)} · 退款 ${money(row.publisher_refund_g)}`));
+  if (row.state !== 'cancelled') {
+    const extra = row.prior_forfeit_g ? `（含历史罚押 ${money(row.prior_forfeit_g)}）` : '';
+    node.append(text('small', `接单者实收赏金 ${money(row.worker_reward_g)}${extra}`));
+  }
+}
+
+function renderClosing({closing, publisher}) {
+  const panel = $('closing');
+  panel.replaceChildren();
+  panel.hidden = !closing;
+  if (!closing) return;
+  panel.append(text('h3', `${workStates[closing.state]} · ${new Date(closing.closed_at).toLocaleString()}`));
+  if (publisher === member) publisherAmounts(panel, closing);
+  else panel.append(text('strong', `实收赏金 ${money(closing.worker_reward_g)} · 退押 ${money(closing.deposit_returned_g)}`));
+  panel.append(text('small', `结案事件 ${closing.closing_event_id}`));
+  closingTransfers(panel, closing.closing_event_id);
 }
 
 function attempt(row) {
@@ -1697,6 +1713,7 @@ async function show(task_id, expectedAttempt) {
     (row.worker ? ` / 接单者 ${party(row.worker, row.worker_name)} / 尝试 ${row.attempt_id}` : '') +
     (row.parent_attempt_id ? ` / 父单 ${row.parent_task_id} · v${row.parent_version} / 父尝试 ${row.parent_attempt_id}（独立结算）` : '');
   renderContact(row);
+  renderClosing(row);
   $('amounts').textContent = row.state === 'cancelled' ?
     `已退还赏金 ${money(row.reward_g)} · 撤单时间 ${new Date(row.cancelled_at).toLocaleString()}` :
     `赏金 ${money(row.reward_g)} · 初始押金 ${money(row.deposit_g)}` +

@@ -522,6 +522,8 @@ def query(db, actor, action, data, now):
         elif executing:
             result['next_extension'] = next_extension(row, result['terms'])
         if actor in (row['publisher'], row['worker']):
+            if row['state'] in ('completed', 'cancelled'):
+                result['closing'] = attempts.closing(db, actor, row, now)
             submission = db.execute('SELECT body,submitted_at,claimable_at FROM submissions WHERE attempt_id=?',
                                     (row['attempt_id'],)).fetchone()
             if submission:

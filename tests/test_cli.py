@@ -402,6 +402,10 @@ class TwoClients(ClientCase):
         latest, = self.cli('C', 'attempts', '--closed', '--before', '0')['items']
         self.assertEqual(latest['parent_attempt_id'], attempt)
         self.assertEqual(latest['closing_event_id'], closed['closing_event_id'])
+        self.assertNotIn('closing', row)  # A published the parent, not this job.
+        for actor, amount, expected in [('B', 'publisher_spent_g', 200), ('C', 'deposit_returned_g', 50)]:
+            closing = self.cli(actor, 'show', post['task_id'])['closing']
+            self.assertEqual((closing['closing_event_id'], closing[amount]), (latest['closing_event_id'], expected))
         self.assertEqual(latest['deposit_returned_g'], child['total_deposit_g'])
         self.cli('B', 'accept', claim, '--key', 'pay')
         self.assertEqual(self.cli('C', 'profile', ids['B'])['closed_counts'],

@@ -101,6 +101,8 @@ class Attempts(ContractCase):
         self.publish_record()
         self.check_record()
         self.assertIsNone(pending['items'][0]['closing_event_id'])
+        for actor in (self.a, self.b):
+            self.assertNotIn('closing', self.call(actor, 'show', self.task))
         self.assertNotIn('private', str(pending))
         self.assertNotIn(offer['event_id'], str(pending))
         self.assertEqual(self.closed(self.b)['items'], [])
@@ -122,6 +124,11 @@ class Attempts(ContractCase):
         self.assertEqual((outcome['state'], outcome['publisher_refund_g'], outcome['publisher_spent_g'],
                           outcome['worker_reward_g'], outcome['closing_event_id']),
                          ('settled', 500, 0, 0, receipt['event_id']))
+        # A full refund has no pay transfer. Both parties must still see the settlement.
+        common = dict(state='settled', closed_at=at(100), closing_event_id=receipt['event_id'], worker_reward_g=0)
+        self.assertEqual(self.show()['closing'], common | dict(funding_event_id=outcome['funding_event_id'],
+                         publisher_funding_g=500, publisher_refund_g=500, publisher_spent_g=0, prior_forfeit_g=0))
+        self.assertEqual(self.call(self.b, 'show', self.task)['closing'], common | dict(deposit_returned_g=100))
         self.assert_ledger(2000)
 
     def test_no_history_for_priority_or_other_members_and_rotation_keeps_attempts(self):
@@ -504,6 +511,14 @@ class Outcomes(ContractCase):
         self.assertEqual((row['publisher_funding_g'], row['publisher_refund_g'], row['publisher_spent_g'],
                           row['prior_forfeit_g'], row['worker_reward_g'], row['reward_g']),
                          (500, 125, 375, 100, 475, 600))
+        publisher = self.show()['closing']
+        self.assertEqual(publisher, {key: row[key] for key in publisher})
+        self.assertEqual((publisher['prior_forfeit_g'], publisher['publisher_spent_g']), (100, 375))
+        self.assertNotIn('deposit_returned_g', publisher)
+        self.assertEqual(self.call(self.c, 'show', self.task)['closing'],
+                         dict(state='settled', closed_at=at(120), closing_event_id=receipt['event_id'],
+                              worker_reward_g=475, deposit_returned_g=200))
+        self.assertNotIn('closing', self.call(self.b, 'show', self.task))  # previous worker
         # A partial refund and payment share one closing event, but only pay is the cursor.
         ledger = self.call(self.a, 'history', {'before': 0})['items']
         payment, = [t for t in ledger if t['event_id'] == receipt['event_id'] and t['kind'] == 'pay']
@@ -549,6 +564,11 @@ class Outcomes(ContractCase):
                          (posts[-1]['event_id'], oldest['event_id']))
         self.assertEqual((row['attempt_id'], row['worker'], row['publisher_refund_g'],
                           row['publisher_spent_g'], row['worker_reward_g']), (None, None, 1, 0, 0))
+        task = {'task_id': posts[-1]['task_id']}
+        cancelled = self.call(self.a, 'show', task)['closing']
+        self.assertEqual((cancelled['state'], cancelled['closing_event_id'], cancelled['publisher_refund_g']),
+                         ('cancelled', oldest['event_id'], 1))
+        self.assertNotIn('closing', self.call(self.b, 'show', task))
         self.assertEqual(self.outcomes(self.a)['items'][0]['task_id'], posts[0]['task_id'])
         own, = self.outcomes(self.b)['items']
         self.assertEqual(own['funding_event_id'], other['event_id'])

@@ -309,14 +309,9 @@ def child_escrow(db, actor, parent_attempt_id):
     return dict(db.execute(sql, (actor, parent_attempt_id)).fetchone())
 
 
-def outcomes(db, actor, before, page, *, parent_attempt_id=None):
-    scope, filters = CLOSED, ()
-    if parent_attempt_id is not None:
-        scope, filters = CHILD_OUTCOMES, (parent_attempt_id,)
-    counts = outcome_counts(db, actor, scope, filters)
-    # The (kind,reference) index supplies both transfer sequences without reading
-    # amounts. A partial settlement has both: page by payment, not by refund.
-    sql = ''', batch AS (
+# The (kind,reference) index supplies both transfer sequences without reading
+# amounts. A partial settlement has both: page by payment, not by refund.
+OUTCOME_ROWS = ''', batch AS (
                  SELECT coalesce(p.seq,r.seq) seq,o.task_id,o.version,o.attempt_id,
                         p.seq payment,r.seq refund
                  FROM closed o
@@ -341,8 +336,29 @@ def outcomes(db, actor, before, page, *, parent_attempt_id=None):
              JOIN contracts c ON c.task_id=o.task_id AND c.version=o.version
              LEFT JOIN attempts a ON a.id=o.attempt_id
              ORDER BY o.seq DESC'''
+
+
+def closing(db, actor, task, now):
+    """Project only this party's figures from the same records as the history lists."""
+    fields = ('state', 'closed_at', 'closing_event_id', 'worker_reward_g')
+    if actor == task['publisher']:
+        scope = f'WITH closed AS ({CLOSED_BY_PUBLISHER} AND t.id=?) '
+        record = db.execute(scope + OUTCOME_ROWS, (actor, task['task_id'], 0, 0, 1)).fetchone()
+        fields += ('funding_event_id', 'publisher_funding_g', 'publisher_refund_g',
+                   'publisher_spent_g', 'prior_forfeit_g')
+    else:
+        record = lookup(db, actor, task['attempt_id'], now)
+        fields += ('deposit_returned_g',)
+    return {key: record[key] for key in fields}
+
+
+def outcomes(db, actor, before, page, *, parent_attempt_id=None):
+    scope, filters = CLOSED, ()
+    if parent_attempt_id is not None:
+        scope, filters = CHILD_OUTCOMES, (parent_attempt_id,)
+    counts = outcome_counts(db, actor, scope, filters)
     params = (actor, *filters)
-    result = page(db, scope + sql, (*params, before, before))
+    result = page(db, scope + OUTCOME_ROWS, (*params, before, before))
     if parent_attempt_id is not None:
         # Turnover can exceed SQLite SUM and browser safe integers as G are reused.
         spent = '''SELECT f.amount_g-coalesce(r.amount_g,0)

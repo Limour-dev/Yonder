@@ -165,6 +165,10 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   await check(`q('claimPayment').hidden && q('available').textContent === '1,500 G'`);
   const event = cli(['outcomes'], '', 'A').items[0].closing_event_id;
   await check(`q('message').textContent.includes('${event}')`);
+  await check(`q('closing').innerText.includes('无异议领款') && q('closing').innerText.includes('结案事件 ${event}') &&
+    q('closing').innerText.includes('实收赏金 500 G · 退押 100 G') && !q('closing').textContent.includes('本人实付')`);
+  await click('#closing button');
+  await check(`q('closing').innerText.includes('支付赏金 · 500 G') && q('closing').innerText.includes('退还资金 · 100 G')`);
   await click('#attempts');
   await check(`q('items').textContent.includes('无异议领款')`);
   await click('#board');
@@ -326,12 +330,19 @@ test('Child review: check my original parent attempt in place after a retake', a
   await check(`q('taskId').textContent.includes('${take.attempt_id}') && q('body').innerText === 'child delivery' && !q('accept').hidden`);
   await click('#accept');
   await check(`q('parentHistory').hidden && !q('parentHistory').textContent`);
+  const paid = cli(['show', child.task_id], '', 'C').closing;
+  assert.equal(paid.deposit_returned_g, 50);
+  await check(`q('closing').innerText.includes('手动验收') && q('closing').innerText.includes('本人实付 200 G') &&
+    q('closing').innerText.includes('结案事件 ${paid.closing_event_id}')`);
+  await click('#closing button');
+  await check(`q('closing').innerText.includes('支付赏金 · 200 G') && !q('closing').textContent.includes('退还资金')`);
   await click('#parentRecord');
   await click('#parentHistory .childOutcomes');
   await check(`q('parentHistory').innerText.includes('本人实付合计 200 G')`);
   await click('#work');
   await click('#items button');
   await check(`q('taskId').textContent.includes('${next.attempt_id}') && q('parentRecord').hidden && !q('parentHistory').textContent`);
+  await check(`q('closing').hidden && !q('closing').textContent`);
 });
 
 test('Child reviews and spending: find an older submission, then reconcile across pages', async t => {
@@ -526,6 +537,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#items button');
   await click('#cancel');
   await check(`q('state').innerText === '已撤单' && q('cancel').hidden && q('amounts').textContent.includes('已退还赏金 200 G')`);
+  await check(`q('closing').innerText.includes('本人实付 0 G · 出资 200 G · 退款 200 G') && !q('closing').textContent.includes('接单者实收')`);
   await check(`q('available').textContent === '500 G' && q('escrow').textContent === '0 G'`);
   assert.equal(cli(['list']).items[0].state, 'cancelled');
   await click('#outcomes');
@@ -780,6 +792,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   assert.equal(settled.worker_reward_g, 175);
   assert.equal(settled.deposit_returned_g, 50);
   await check(`q('message').textContent.includes('${settled.closing_event_id}')`);
+  await check(`q('closing').innerText.includes('双方和解') && q('closing').innerText.includes('本人实付 175 G · 出资 200 G · 退款 25 G') &&
+    q('closing').innerText.includes('结案事件 ${settled.closing_event_id}')`);
   await click('#outcomes');
   await check(`q('listSummary').textContent.includes('双方和解 1') && !q('items').textContent.includes('private')`);
   await check(`q('items').firstElementChild.textContent.includes('本人实付 175 G · 出资 200 G · 退款 25 G')`);
@@ -1331,6 +1345,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`!q('settle').hidden && q('caseDetails').textContent.includes('接单者实收赏金 0 G · 退押 100 G')`);
   await click('#settle');
   assert.equal(cli(['outcomes']).items[0].publisher_refund_g, 200);
+  await check(`q('closing').innerText.includes('双方和解') && q('closing').innerText.includes('实收赏金 0 G · 退押 100 G')`);
   await check(`q('disputes').textContent === '接单异议'`);
   await click('#deliveries');
   await check(`q('deliveries').textContent === '我已提交' && q('listSummary').hidden && q('items').textContent.includes('只看结案')`);

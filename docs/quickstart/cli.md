@@ -117,6 +117,13 @@ python3 -m yonder history
 
 ### 按事件查本人流水
 
+**知道委托 ID 时**，双方各自运行 `python3 -m yonder show "$TASK"`，核对 `attempt_id` 和 `closing.closing_event_id` 是否一致。网页在委托详情里点「核对本次结案流水」。两人看到的是同一结案事件，但流水不必相同：
+
+- 发布者看 `publisher_spent_g`（本人实付）、`publisher_refund_g`（退款）和 `prior_forfeit_g`（历史罚押）。首次接单前撤单时只有发布者能查结案明细。
+- 最终接单者看 `worker_reward_g`（实收赏金）和 `deposit_returned_g`（退押）。全额退款的和解也会退押；历史罚押可能让实收赏金高于发布者实付。
+
+`show` 只查当前版本。放弃或超时后原委托重开，要用 `attempt 原尝试ID` 查[旧轮退罚](#核对本人履约记录)。
+
 ```sh
 EVENT='替换为收据 event_id 或结案记录 closing_event_id'
 python3 -m yonder history --event-id "$EVENT"
