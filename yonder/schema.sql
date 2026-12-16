@@ -58,10 +58,18 @@ CREATE TABLE open_keys (
     PRIMARY KEY (key,seq)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX open_keys_by_task ON open_keys(seq);
+-- Lossy prefilter for literal keyword subscriptions, never evidence of a match.
+CREATE TABLE open_signatures (
+    seq INTEGER PRIMARY KEY REFERENCES tasks(seq),
+    unicode_version TEXT NOT NULL,
+    chars INTEGER NOT NULL,
+    pairs INTEGER NOT NULL
+) STRICT;
 CREATE TRIGGER clear_open_keys AFTER UPDATE OF state,version ON tasks
 WHEN OLD.state='open' AND (NEW.state!='open' OR NEW.version!=OLD.version)
 BEGIN
     DELETE FROM open_keys WHERE seq=OLD.seq;
+    DELETE FROM open_signatures WHERE seq=OLD.seq;
 END;
 CREATE INDEX open_tasks ON tasks(seq) WHERE state='open';
 CREATE TABLE contracts (

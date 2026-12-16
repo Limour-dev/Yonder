@@ -8,7 +8,7 @@
 
 ## 启动本地服务
 
-需要 Python 3.11+、SQLite 3.37+。CLI 和服务端都需要在虚拟环境安装签名依赖，也可用 [Docker Compose](quickstart/docker.md) 启动服务端。开发库 v36 只接受当前结构，客户端和服务端须使用同一版本。
+需要 Python 3.11+、SQLite 3.37+。CLI 和服务端都需要在虚拟环境安装签名依赖，也可用 [Docker Compose](quickstart/docker.md) 启动服务端。开发库 v37 只接受当前结构，客户端和服务端须使用同一版本。
 
 在仓库根目录打开终端，使用仓库外的全新私有目录。以下为 POSIX 示例，每条命令成功后再继续：
 

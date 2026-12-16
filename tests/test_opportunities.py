@@ -56,6 +56,30 @@ class Opportunities(GuildTest):
         compare(at(10))
         self.assertIsNone(self.alerts(self.b, saved=True)['items'][0]['reason'])
 
+    def test_keyword_signatures_are_only_a_prefilter(self):
+        # '}' and '¼' hit the same high bit. 'abc' has both pairs in 'ab bc'.
+        words = ['}', 'ABC', 'SS', '漁', 'i\u0307', '🌊', '%_']
+        for i, word in enumerate(words):
+            self.call(self.b, 'subscribe', dict(keyword=word), str(i))
+        hits = [self.post(str(i), criteria=text)['task_id']
+                for i, text in enumerate(['}', 'abc', 'Straße', '漁港', 'İ', 'x🌊', '100%_'])]
+        collision = self.post('collision', title='¼', criteria='ab bc')
+        self.post('split', title='ab', criteria='c')
+        miss = self.post('miss', title='x', criteria='x')
+        self.post('excluded', title='ABC', excluded_member_ids=[self.bid])
+        self.post('expensive', title='ABC', deposit_g=1001)
+        self.assertEqual([r['task_id'] for r in self.alerts(self.b)['items']], hits[::-1])
+        sql, params = opportunities.keyword_seqs([w.casefold() for w in words])
+        with store.connect(self.path) as db:
+            candidates = {r[0] for r in db.execute(f'SELECT id FROM tasks WHERE seq IN ({sql})', params)}
+            self.assertIn(collision['task_id'], candidates)
+            self.assertNotIn(miss['task_id'], candidates)
+            # A different Unicode database could have folded the same title differently.
+            db.execute("UPDATE open_signatures SET unicode_version='different',chars=0,pairs=0")
+        self.assertEqual([r['task_id'] for r in self.alerts(self.b)['items']], hits[::-1])
+        self.reject('state_changed', self.b, 'bookmark', collision)
+        self.assertEqual(self.call(self.b, 'lobby', dict(skip_tasks=True))['opportunities']['total'], len(hits))
+
     def test_compact_lobby_checks_only_candidates(self):
         for i in range(25):
             self.post(str(i), tags=['航道'], language='zh')
@@ -85,6 +109,7 @@ class Opportunities(GuildTest):
         take = self.call(self.c, 'take', job | dict(version=2))
         with store.connect(self.path) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM open_keys').fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT count(*) FROM open_signatures').fetchone()[0], 0)
         self.call(self.c, 'abandon', dict(attempt_id=take['attempt_id'], body='private'))
         restored = self.path.parent / 'restored'
         store.backup(self.path, restored)
@@ -92,6 +117,9 @@ class Opportunities(GuildTest):
         with store.connect(self.path) as db:
             self.assertEqual({r[0] for r in db.execute('SELECT key FROM open_keys')}, {'tag:潮汐', 'lang:ja'})
         self.assertEqual(self.alerts(self.b)['total'], 0)
+        self.call(self.b, 'subscribe', dict(keyword='TEXT'))
+        reopened, = self.alerts(self.b)['items']
+        self.assertEqual((reopened['task_id'], reopened['version'], reopened['reason']), (job['task_id'], 3, 'keyword'))
         item, = self.alerts(self.c)['items']
         self.assertEqual((item['task_id'], item['version'], item['reason']), (job['task_id'], 3, 'preference'))
         self.assert_ledger(3000)

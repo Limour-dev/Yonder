@@ -389,12 +389,13 @@ def task_by_id(db, task):
 
 def next_open_version(db, row, terms, increase=0):
     task = row['task_id']
-    db.execute('''INSERT INTO contracts
-                  SELECT task_id,version+1,title,criteria,reward_g+?,deposit_g,?,parent_attempt_id
-                  FROM contracts WHERE task_id=? AND version=?''', (increase, terms, task, row['version']))
+    title, criteria = db.execute('''INSERT INTO contracts
+                                    SELECT task_id,version+1,title,criteria,reward_g+?,deposit_g,?,parent_attempt_id
+                                    FROM contracts WHERE task_id=? AND version=? RETURNING title,criteria''',
+                                 (increase, terms, task, row['version'])).fetchone()
     seq = db.execute("""UPDATE tasks SET state='open',version=version+1,current_attempt=NULL
                         WHERE id=? RETURNING seq""", (task,)).fetchone()[0]
-    opportunities.index_open(db, seq, json.loads(terms))
+    opportunities.index_open(db, seq, json.loads(terms), title, criteria)
     return {'task_id': task, 'state': 'open', 'version': row['version'] + 1,
             'reward_g': row['reward_g'] + increase}
 
@@ -966,7 +967,7 @@ def mutate(db, actor, action, data, guild, event, now):
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',
                    (task, data['title'], data['criteria'], data['reward_g'], data['deposit_g'],
                     encode(terms).decode(), data.get('parent_attempt_id')))
-        opportunities.index_open(db, seq, terms)
+        opportunities.index_open(db, seq, terms, data['title'], data['criteria'])
         if 'official' in terms:
             source = 'budget:' + data['budget_id']
             db.execute("INSERT INTO accounts VALUES (?,'official_reward',NULL)", ('reward:' + task,))

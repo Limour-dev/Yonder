@@ -96,8 +96,24 @@ def subscriptions(db, actor):
                                                WHERE member_id=? ORDER BY rowid''', (actor,))]
 
 
-def index_open(db, seq, terms):
+def text_signature(*folded_fields):
+    # A substring must contribute all its character and adjacent-pair bits. Keep
+    # each mask within SQLite's positive 63 bits. Collisions only add candidates.
+    chars = pairs = 0
+    for field in folded_fields:
+        previous = None
+        for code in map(ord, field):
+            chars |= 1 << (code % 63)
+            if previous is not None:
+                pairs |= 1 << ((31 * previous ^ code) % 63)
+            previous = code
+    return chars, pairs
+
+
+def index_open(db, seq, terms, title, criteria):
     # clear_open_keys removes the previous version on take, cancellation or replacement.
+    masks = text_signature(title.casefold(), criteria.casefold())
+    db.execute('INSERT INTO open_signatures VALUES (?,?,?,?)', (seq, unicodedata.unidata_version, *masks))
     keys = ['tag:' + tag for tag in tag_keys(terms.get('tags', []))]
     if 'language' in terms:
         keys.append('lang:' + terms['language'].lower())
@@ -124,6 +140,17 @@ def candidate_seqs(labels, actor=None, *, include_saved=False):
     return sql, tuple(keys)
 
 
+def keyword_seqs(keywords):
+    # Case folding may change on a Python upgrade. Recheck such rows in full.
+    sql = 'SELECT seq FROM open_signatures WHERE unicode_version!=?'
+    params = [unicodedata.unidata_version]
+    for word in keywords:
+        chars, pairs = text_signature(word)
+        sql += ' OR ((chars & ?)=? AND (pairs & ?)=?)'
+        params.extend((chars, chars, pairs, pairs))
+    return sql, tuple(params)
+
+
 def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_saved=False):
     # Resolve eligibility at read time: a priority window can end without a write.
     keywords = [rule['keyword'].casefold() for rule in rules]
@@ -132,25 +159,29 @@ def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_s
     if not limit:
         return
     params = (actor, actor, limit)
-    where = ''
-    candidate = '1'
+    prefix, candidate = '', '1'
     if task_id is not None:
-        where = ' AND t.id=?'
+        where = 't.id=?'
         params += (task_id,)
     else:
         seqs, keys = candidate_seqs(labels, actor, include_saved=include_saved)
         if keywords:
-            # Literal Unicode substrings still need a scan. Skip parsing unrelated contracts.
-            candidate = f't.seq IN ({seqs})'
-            params = keys + params
+            # A signature can match by accident. Remember the other sources so
+            # we can skip decoding unrelated terms even for saturated masks.
+            prefix = f'WITH other(seq) AS ({seqs})'
+            candidate = 't.seq IN other'
+            hits, words = keyword_seqs(keywords)
+            where = f't.seq IN (SELECT seq FROM other UNION ALL {hits})'
+            params = keys + params + words
         else:
-            where = f' AND t.seq IN ({seqs})'
+            where = f't.seq IN ({seqs})'
             params += keys
-    sql = f'''SELECT t.seq,t.id task_id,t.version,t.publisher,c.title,c.criteria,c.terms,c.reward_g,c.deposit_g,
+    sql = f'''{prefix}
+              SELECT t.seq,t.id task_id,t.version,t.publisher,c.title,c.criteria,c.terms,c.reward_g,c.deposit_g,
                      m.seen,m.dismissed,m.bookmark_id,{candidate} AS candidate
               FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
               LEFT JOIN opportunity_marks m ON m.member_id=? AND m.task_id=t.id AND m.version=t.version
-              WHERE t.state='open' AND t.publisher!=? AND c.deposit_g<=?{where} ORDER BY t.seq DESC'''
+              WHERE t.state='open' AND t.publisher!=? AND c.deposit_g<=? AND {where} ORDER BY t.seq DESC'''
     for row in db.execute(sql, params):
         keyword_hit = False
         if keywords:
