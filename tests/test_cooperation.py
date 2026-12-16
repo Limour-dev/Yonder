@@ -7,6 +7,7 @@ import sys
 
 from tests.client import ClientCase
 from tools.sync_skill import SCRIPTS
+from yonder.store import connect, wallet
 
 
 class Handbook(ClientCase):
@@ -14,17 +15,26 @@ class Handbook(ClientCase):
         self.rehearse(with_space=False)
 
     def test_with_space(self):
-        self.rehearse(with_space=True)
+        self.rehearse(with_space=True, invite_f=True)
 
-    def late_reader(self, *args, body=b''):
+    def test_maintainer_offline_before_inviting_late_reader(self):
+        self.rehearse(with_space=True, invite_f=False)
+
+    def late_reader(self, *args, body=b'', error=None):
         # F starts a new Skill process for each command, with no project or other member's cache.
-        return json.loads(subprocess.check_output(
+        result = subprocess.run(
             [sys.executable, '-I', '-B', SCRIPTS / 'run.py', '--port', self.port, '--full', *args],
             env=dict(PATH=os.defpath, HOME=str(self.root / 'F'), YONDER_AUTO_INSTALL='0',
                      YONDER_KEY=str(self.root / 'F/member.key')),
-            cwd=self.root / 'F', input=body, timeout=20))
+            cwd=self.root / 'F', input=body, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, int(error is not None), result.stderr)
+        if error:
+            self.assertFalse(result.stdout)
+            self.assertEqual(json.loads(result.stderr)['error'], error)
+        else:
+            return json.loads(result.stdout)
 
-    def rehearse(self, with_space):
+    def rehearse(self, *, with_space, invite_f=False):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         ids = {}
         for who in 'BCDEF':
@@ -44,7 +54,7 @@ class Handbook(ClientCase):
         self.cli('A', 'messages', sample, error='not_found')
         self.cli('B', 'message', correction, '--room-id', team, error='not_found')
 
-        # C finds a dead end on the CLI. Preserve the same evidence in both arms.
+        # C finds a dead end on the CLI. Preserve the same evidence in each scenario.
         received = self.cli('C', 'unread', sample)['items']
         self.cli('C', 'read-chat', sample, *(m['message_id'] for m in received), '--key', 'read')
         self.assertEqual(self.cli('C', 'unread', sample)['items'], [])
@@ -62,7 +72,8 @@ class Handbook(ClientCase):
             share = ('--version', '2', '--share-with-future')
             self.cli('C', 'publish-brief', space, *share, '--base-revision', '0', '--key', 'plan', body=plan.encode())
             self.cli('C', 'record-experiment', space, *share, '--key', 'trial', body=json.dumps(note).encode())
-            self.cli('C', 'offer-space', space, 'invite', ids['F'], '--version', '2', '--key', 'f')
+            if invite_f:
+                self.cli('C', 'offer-space', space, 'invite', ids['F'], '--version', '2', '--key', 'f')
             self.cli('D', 'space-brief', space, error='not_found')
             self.cli('A', 'experiments', space, '--negative', error='not_found')
         else:
@@ -71,8 +82,10 @@ class Handbook(ClientCase):
         self.cli('A', 'messages', team, error='not_found')
 
         # C stays offline. F gets no IDs from setup, even for the source messages.
-        report = self.resume(with_space)
-        if with_space:
+        if with_space and not invite_f:
+            self.continue_without_maintainer(space, ids['F'])
+        report = self.resume(with_space=with_space, invited=invite_f)
+        if invite_f:
             hit, = self.cli('B', 'experiments', space, 'unread', '--negative')['items']
             review, = self.cli('B', 'experiment-reviews', space, hit['experiment_id'])['items']
             self.assertEqual((review['author_id'], review['basis']), (ids['F'], 'firsthand'))
@@ -83,27 +96,54 @@ class Handbook(ClientCase):
             observed = latest['body']
         self.assertEqual(observed, report)
         self.assertIn('第 7 页', observed)
-        self.check_payment(task, attempt, observed)
+        if with_space and not invite_f:
+            # Probe known IDs only after the unaided group report, not as discovery hints.
+            for action in ('space', 'space-brief', 'experiments', 'space-messages'):
+                self.late_reader(action, space, error='not_found')
+            self.late_reader('submit', attempt, '--key', 'wrong-worker', body=report.encode(), error='forbidden')
+            current = self.cli('B', 'space', space)
+            self.assertEqual(current['maintainer_id'], ids['C'])
+            self.assertCountEqual(current['member_ids'], [ids['B'], ids['C']])
+        self.check_payment(task, attempt, observed, ids['C'])
 
-    def resume(self, with_space):
+    def continue_without_maintainer(self, space, late_member):
+        brief = self.cli('B', 'space-brief', space)
+        hit, = self.cli('B', 'experiments', space, '更正', '--negative')['items']
+        note = self.cli('B', 'experiment', space, hit['experiment_id'])
+        self.check_evidence(brief['body'], note)
+        version = str(brief['version'])
+        self.cli('B', 'offer-space', space, 'invite', late_member, '--version', version, '--key', 'f', error='forbidden')
+        draft = '问：标读后未读为空怎么办？答：从历史回复找原话。待补另一端观察。'
+        self.cli('B', 'send-space', space, '--version', version, '--key', 'draft', body=draft.encode())
+        saved, = self.cli('B', 'space-messages', space)['items']
+        self.assertEqual(saved['body'], draft)
+
+    def check_evidence(self, plan, note):
+        self.assertIn('问答体', plan)
+        self.assertIn('标读前后', plan)
+        self.assertEqual((note['conditions'], note['failed_attempts'], note['observations']),
+                         ('CLI 已标读两条', '标读后查 unread', '空列表'))
+
+    def resume(self, *, with_space, invited):
         visit = self.late_reader
         # Same title and roster. Identify the source by its reply chain, not the inbox order.
         rooms = {r['room_id']: visit('messages', r['room_id'])['items'] for r in visit('inbox')['items']}
         room, = [ref for ref, messages in rooms.items() if any(m.get('reply_to_id') for m in messages)]
         team, = rooms.keys() - {room}
-        if with_space:
+        if invited:
             invite, = visit('space-offers')['items']
             space = visit('decide-space', invite['offer_id'], 'accept', '--key', 'join')['space_id']
             plan = visit('space-brief', space)['body']
             hit, = visit('experiments', space, '更正', '--negative')['items']
             note = visit('experiment', space, hit['experiment_id'])
+            self.check_evidence(plan, note)
+        elif with_space:
+            self.assertEqual(visit('space-offers')['items'], [])
+            self.assertEqual(visit('spaces')['items'], [])
+            self.assertEqual(rooms[team], [])  # No brief, experiment or draft mirrored to the group.
         else:
             trial, decision = rooms[team]
-            plan, note = decision['body'], json.loads(trial['body'])
-        self.assertIn('问答体', plan)
-        self.assertIn('标读前后', plan)
-        self.assertEqual((note['conditions'], note['failed_attempts'], note['observations']),
-                         ('CLI 已标读两条', '标读后查 unread', '空列表'))
+            self.check_evidence(decision['body'], json.loads(trial['body']))
 
         # Deliberate comparison: change the read cursor, not the messages or membership.
         first, reply = visit('unread', room)['items']
@@ -114,7 +154,7 @@ class Handbook(ClientCase):
         original = visit('message', latest['reply_to_id'], '--room-id', room)
         self.assertEqual((original['message_id'], original['sender']), (first['message_id'], first['sender']))
         report = f"Skill 未标读时有两条，标读后未读为空；从历史回复按原会话查原文仍得 {original['body']}。"
-        if with_space:
+        if invited:
             review = dict(conditions='Skill 标读前后', observations=report, sources='校样群亲测')
             visit('review-experiment', space, note['experiment_id'], 'reproduced', 'firsthand',
                   '--version', str(note['version']), '--share-with-future', '--key', 'check',
@@ -123,7 +163,7 @@ class Handbook(ClientCase):
             visit('send', team, '--key', 'check', body=report.encode())
         return report
 
-    def check_payment(self, task, attempt, observed):
+    def check_payment(self, task, attempt, observed, offline_member):
         answer = ('如何找回已读更正？从 inbox 分别取同名群的 ROOM，CLI 和 Skill（--full）都用 messages ROOM '
                   '核对回复和作者，取 reply_to_id，再用 message REPLY_TO_ID --room-id ROOM。'
                   '未读不含已标读消息，群外不能读，同名单也不能跨群查询。' + observed)
@@ -139,6 +179,9 @@ class Handbook(ClientCase):
             history = self.cli(who, 'history', '--event-id', receipt['event_id'])
             self.assertEqual(history['event_task']['attempt_id'], attempt)
             self.assertEqual(history['event_totals']['net_delta_g'], net)
-        for who in 'CDEF':
-            wallet = self.cli(who, 'wallet')
-            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000, 0))
+        # Audit C's test balance without signing another request as the offline member.
+        with connect(self.guild, readonly=True) as db:
+            self.assertEqual(wallet(db, offline_member), dict(available_g=1000, escrow_g=0))
+        for who in 'DEF':
+            funds = self.cli(who, 'wallet')
+            self.assertEqual((funds['available_g'], funds['escrow_g']), (1000, 0))
