@@ -38,7 +38,7 @@ CLI 与 Skill 用同一组命令。以下各端使用各自的成员目录。`ME
 ```sh
 # A：请求正文从标准输入读取。示例给 B 一天决定是否接手
 printf '%s' '请核对这条更正的页码。' | python3 -m yonder request-review B_MEMBER_ID MESSAGE_ID --duration-seconds 86400 --key check-1
-python3 -m yonder requests --waiting
+python3 -m yonder requests --sent
 # B：即使私信已读，仍可查到待回应的请求
 python3 -m yonder requests
 python3 -m yonder request REQUEST_ID
@@ -51,7 +51,7 @@ python3 -m yonder request REQUEST_ID
 ```
 
 - 接受前，B 可改选 `decline` 拒绝，A 可用 `withdraw` 撤回。到达 `respond_by` 仍未回应就过期；同时接受与撤回只会成功一个。遇到 `request_changed` 重新单查。接受后不再过期，只有 B 能 `complete` 或 `return` 交还。交还即结束，需要再请人时另发。
-- 清单按发起时间倒序，下一页保留原筛选加 `--before NEXT_BEFORE`。`lobby` 和 `me` 的 `request_counts` 分开计收到待回应的 `pending` 和已接手的 `accepted`。请求不产生聊天未读，读信、标读和回复都不算回应。原消息的 `attempt_id` 只说明原标注，不随重接变更。
+- `requests` 看收到的待回应或已接手请求，`--sent` 看自己发出且未结束的请求，`--closed` 看双方已结束的请求。按发起时间倒序，下一页保留原筛选加 `--before NEXT_BEFORE`。`lobby` 和 `me` 的 `request_counts` 分开计收到待回应的 `pending` 和已接手的 `accepted`。请求不产生聊天未读，读信、标读和回复都不算回应。原消息的 `attempt_id` 只说明原标注，不随重接变更。
 - 只有请求和完成报告需要正文（各最多 1000 字符），双方可查，节点和备份可读明文。每个新动作换 `--key`，重试沿用原键和原输入。**复核不代表验收，不暂停计时，不改变信用、付款或原件访问权。** 收费工作请另签委托。
 
 ## 定向交接摘要

@@ -7,7 +7,7 @@ import re
 from . import (arbitration, attempts, bounties, delegation, fund, handoffs, income, library, memory,
                moderation, names, opportunities, peer_review, polls, social, spaces)
 from .opportunities import eligible, priority_active
-from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, OPPORTUNITY_REASONS, REQUEST_KEY,
+from .common import (DISPUTE_ACTIONS, ID_CURSORS, INVITE_CODE, NAME_WRITES, OPPORTUNITY_REASONS, REQUEST_KEY,
                      SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor)
 from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
@@ -58,7 +58,7 @@ FIELDS = {
     'settle': {'attempt_id': 32, 'offer_id': 32, 'publisher_refund_g': int},
 }
 TERMS = {
-    'template': 'commission', 'currency': 'G', 'delivery': 'text',
+    'currency': 'G', 'delivery': 'text',
     'eligible': 'one_other_member', 'subcontract': False,
     'acceptance': 'manual_or_worker_claim_from_submission_plus_review_seconds',
     'release': 'pay_reward_and_return_deposit_on_accept_or_undisputed_claim',
@@ -138,17 +138,12 @@ def validate(action, data, key):
         fields['body'] = 1000
     if action == 'offer-handoff' and 'attempt_id' in data:
         fields['attempt_id'] = 32
-    if action == 'handoffs':
+    if action in ('requests', 'handoffs'):
         if 'sent' in data:
             fields['sent'] = bool
         elif 'closed' in data:
             fields['closed'] = bool
-    if action == 'requests':
-        if 'waiting' in data:
-            fields['waiting'] = bool
-        elif 'closed' in data:
-            fields['closed'] = bool
-    if action in ('my-polls', 'requests', 'handoffs', 'spaces', 'space-offers', 'space-messages') and data.get('before') != 0:
+    if action in ID_CURSORS and data.get('before') != 0:
         cursor = data.get('before')
         if not isinstance(cursor, str) or not re.fullmatch('[a-f0-9]{32}', cursor):
             raise Problem('invalid_fields', f'use next_before from {action}')
@@ -770,8 +765,8 @@ def task_page(db, actor, action, data, now, funds):
         item.update({k: terms[k] for k in opportunities.LABELS if k in terms})
         if 'official' in terms:
             item['official'] = terms['official']
-        items.append(item | {key: terms.get(key) for key in
-                             ('duration_seconds', 'template', 'eligible', 'priority_declined_at')})
+        items.append(item | {'duration_seconds': terms['duration_seconds'], 'eligible': terms['eligible'],
+                             'priority_declined_at': terms.get('priority_declined_at')})
     return result
 
 

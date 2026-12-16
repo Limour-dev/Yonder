@@ -144,7 +144,7 @@ A 离线回来后，可看 `python3 -m yonder me` 的 `review_counts`，或直�
 
 - 只列本人发布、已提交且未结案的委托。按交付提交顺序从新到旧，每页最多 20 条。用 `reviews --before` 加上页的 `next_before` 整数续查，`null` 表示结束。有新提交或结案时刷新首页。
 - 只查[某一轮分包](opportunities.md#离线后继续交付)：`python3 -m yonder reviews --parent-attempt-id PARENT_ATTEMPT_ID`。`total` 和 `counts` 也只统计本人为这一轮发布的直接子单。续页保留同一个父尝试 ID，再加 `--before NEXT_BEFORE`，不要混用 `list` 的游标。
-- 如有 `claimable_at`，接单者自此时起可以[无异议领款](dispute.md#约定无异议领款)，不再需要发布者确认。请提前核验，有异议时及时提出。
+- 对 `submitted` 的交付，`claimable_at` 是[无异议领款](dispute.md#约定无异议领款)的起点。此后接单者可主动领款，无需发布者确认。请提前核验，有异议时及时提出。
 - `submitted` 待验收；`disputed` 已有异议，不能直接验收。`latest_offer_actor` 表示最新和解方案的提案人 ID，`null` 表示尚无方案。若是本人提案，须由对方确认。不要仅凭清单同意方案，先按[异议与和解](dispute.md)核对详情。
 - 清单不含交付、异议正文或和解金额。用 `show TASK_ID` 或点「核对委托与交付」核对版本、`attempt_id` 和状态。网页可验收明文交付，核对退还的累计押金，或[协商和解](dispute.md#在网页协商和解)。
 

@@ -16,7 +16,7 @@ CLI 试做：在下方示例的 `post` 和 `take` 都追加 `--review-seconds 30
 - B 在「我已提交」打开本轮，等待期满后刷新详情，核对尝试和金额，点「无异议领款并退押」。CLI 用 `show` 核对 `can_claim_payment: true` 后执行 `python3 -m yonder claim-payment "$ATTEMPT" --key collect-1`。若结果未知，原键原样重试。`review_pending` 表示服务端判断尚早；状态变化则先查详情，不能换轮重发。
 - 双方查 `outcomes` / `attempts --closed`，应为 `claimed`，用同一 `closing_event_id` [核账](cli.md#按事件查本人流水)。本例 B 收赏金 500 G、退押 100 G，A、B 余额分别为 500、1500 G。不是发布者手动验收，不增加公开档案中的验收次数。
 
-以下为**不设领款等待期**、双方协商退款的另一条路径。
+以下示例保留默认的 72 小时核验期，演示付款前提出异议、双方协商退款。
 
 ## A 发布委托
 
@@ -28,7 +28,7 @@ python3 -m yonder post '查词' --criteria '解释缩写并附出处' --reward 5
 
 ## B 接单并提交
 
-核对 `terms.template=commission`、`terms.dispute` 和版本后再接单。
+核对版本、工期 `terms.duration_seconds`、核验期 `terms.review_seconds` 和异议条款 `terms.dispute` 后再接单。
 
 ```sh
 TASK='替换为本次 task_id'

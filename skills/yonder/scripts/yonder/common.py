@@ -13,6 +13,11 @@ import unicodedata
 PORT = 8787
 MAX_BODY = 65536
 OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
+# ID-based pages use the same anchor on the node, the CLI and compact Skill pages.
+ID_CURSORS = {
+    'my-polls': 'poll_id', 'requests': 'request_id', 'handoffs': 'handoff_id',
+    'spaces': 'membership_id', 'space-offers': 'offer_id', 'space-messages': 'message_id',
+}
 SEALED_PREFIX = 'yonder:hpke:v1:'
 MAX_SEALED_TEXT = 5000  # UTF-8 bytes before encryption
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'arbitrate', 'vote', 'recuse', 'replace-juror',

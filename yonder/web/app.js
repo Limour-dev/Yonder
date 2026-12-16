@@ -2098,7 +2098,7 @@ function requestSummary(item) {
 async function requestList(queue = 'incoming', before = 0) {
   hold('newRequest', 'finishRequest');
   const page = await api('requests', queue === 'incoming' ? {before} : {before, [queue]: true});
-  requestView(text('h3', {incoming: '等我处理', waiting: '等对方', closed: '已结束'}[queue] + ' · 最近发起在前'));
+  requestView(text('h3', {incoming: '等我处理', sent: '等对方', closed: '已结束'}[queue] + ' · 最近发起在前'));
   const content = $('requestContent');
   if (!page.items.length) content.append(text('p', '暂无请求。可从私聊消息发起复核。'));
   for (const item of page.items) {
@@ -2153,7 +2153,7 @@ async function showRequest(request_id) {
   }
 }
 $('myRequests').onclick = $('incomingRequests').onclick = () => run(() => requestList());
-$('waitingRequests').onclick = () => run(() => requestList('waiting'));
+$('waitingRequests').onclick = () => run(() => requestList('sent'));
 $('closedRequests').onclick = () => run(() => requestList('closed'));
 $('requestBack').onclick = () => $('talk').click();
 $('findRequest').onsubmit = event => {
@@ -3219,6 +3219,7 @@ async function childJobs(parent_attempt_id, action, before = 0) {
 }
 function renderExtension(row, funds) {
   const offer = row.next_extension;
+  $('extension').hidden = !offer;
   if (!offer) return;
   const left = funds.available_g - offer.add_deposit_g;
   const summary = `追加 ${money(offer.add_deposit_g)}，累计押金从 ${money(row.total_deposit_g)} 增至 ${money(offer.total_deposit_g)}。` +
@@ -3228,7 +3229,6 @@ function renderExtension(row, funds) {
   $('extend').disabled = left < 0;
   $('extend').onclick = () => commit('extend', {attempt_id: row.attempt_id, add_deposit_g: offer.add_deposit_g},
     `确认延期一次？尝试 ${row.attempt_id}\n${summary}\n须在原截止前由服务端受理。超时将失去全部累计押金，主动放弃按段退押。`);
-  $('extension').hidden = false;
 }
 
 function renderContact({task_id, attempt_id, publisher, worker, worker_name}) {
@@ -3269,9 +3269,9 @@ function renderParentRecord({publisher, parent_attempt_id}) {
 
 // The active form owns its text. Only park drafts for other tasks, in this page's memory.
 const deliveryDrafts = new Map();
-function renderSubmission(row, supported, previous) {
+function renderSubmission(row, previous) {
   const form = $('submit');
-  form.hidden = !(supported && row.state === 'working' && member === row.worker && !row.pending_timeout);
+  form.hidden = !(row.state === 'working' && member === row.worker && !row.pending_timeout);
   if (!form.hidden && previous?.attempt_id === row.attempt_id) return;
 
   const body = form.elements.body.value;
@@ -3338,9 +3338,8 @@ async function show(task_id, expectedAttempt, expectedVersion) {
   $('delivery').hidden = !row.submission;
   const sealed = row.submission && looksSealed(row.submission.body);
   $('body').textContent = sealed ? '疑似加密交付。请用 CLI 解密、核对并验收，不要向网页提供解密私钥。' : row.submission?.body || '';
-  const supported = row.terms.template === 'commission';
   const deadline = row.deadline_at ? (row.state === 'working' ? ` · 执行截止 ${row.deadline_at}` : ' · 执行已停表') : '';
-  $('terms').textContent = supported ? timedTerms(timedOptions(row.terms), row.terms.official) + deadline : '未知合约，请检查客户端版本。';
+  $('terms').textContent = timedTerms(timedOptions(row.terms), row.terms.official) + deadline;
   if (row.claimable_at) $('terms').textContent += ' · ' + reviewTime(row);
   const {eligible, priority_until, priority_declined_at, has_exclusions, member_filter} = row.terms;
   const label = accessLabel(eligible, priority_declined_at);
@@ -3364,22 +3363,21 @@ async function show(task_id, expectedAttempt, expectedVersion) {
   $('childReviews').onclick = () => run(() => childJobs(row.attempt_id, 'reviews'));
   $('childHeading').hidden = $('childJobs').hidden = $('moreChildren').hidden = true;
   $('childJobs').replaceChildren();
-  $('subcontract').hidden = !(supported && row.can_subcontract);
+  $('subcontract').hidden = !row.can_subcontract;
   $('claim').reset();
-  $('claim').hidden = !(supported && row.eligible_to_take);
-  $('decline').hidden = !(supported && row.can_decline_priority);
-  $('cancel').hidden = !(supported && row.can_cancel);
-  renderSubmission(row, supported, previous);
-  $('withdrawal').hidden = !(supported && row.can_abandon);
+  $('claim').hidden = !row.eligible_to_take;
+  $('decline').hidden = !row.can_decline_priority;
+  $('cancel').hidden = !row.can_cancel;
+  renderSubmission(row, previous);
+  $('withdrawal').hidden = !row.can_abandon;
   $('failures').onclick = () => run(() => failureNotes(task_id));
   $('failureNotes').replaceChildren();
   $('moreFailures').hidden = true;
-  $('accept').hidden = !(supported && !sealed && row.state === 'submitted' && member === row.publisher && row.submission);
-  $('claimPayment').hidden = !(supported && !sealed && row.can_claim_payment);
+  $('accept').hidden = sealed || row.state !== 'submitted' || member !== row.publisher || !row.submission;
+  $('claimPayment').hidden = sealed || !row.can_claim_payment;
   renderNegotiation(row);
-  $('extension').hidden = true;
   renderAccount(row.account, row.wallet);
-  if (supported) renderExtension(row, row.wallet);
+  renderExtension(row, row.wallet);
 }
 
 function commit(action, data, prompt) {

@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
 from . import brief, memory_client, rpc
-from .common import (OPPORTUNITY_REASONS, PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode,
+from .common import (ID_CURSORS, OPPORTUNITY_REASONS, PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode,
                      invite_file, parse_invite, read_rpc_body, unique_fields)
 from .identity import Member, b64, password, unpack
 from .sealed import local, read_public, verified_public
@@ -321,17 +321,14 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                               ('memory', 'my private entry IDs, storage usage and rental terms'),
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
-        id_cursor = action in ('my-polls', 'requests', 'handoffs', 'spaces', 'space-offers', 'space-messages')
-        page.add_argument('--before', type=board_cursor if action == 'list' else str if id_cursor else int, default=0,
+        cursor_type = board_cursor if action == 'list' else str if action in ID_CURSORS else int
+        page.add_argument('--before', type=cursor_type, default=0,
                           help='next_before from previous page; keep the same filters and sort')
         if action == 'budget':
             page.add_argument('budget_id')
         if action in ('requests', 'handoffs'):
             queue = page.add_mutually_exclusive_group()
-            if action == 'handoffs':
-                queue.add_argument('--sent', action='store_true', default=argparse.SUPPRESS, help='active offers I sent')
-            else:
-                queue.add_argument('--waiting', action='store_true', default=argparse.SUPPRESS, help='waiting on my peers')
+            queue.add_argument('--sent', action='store_true', default=argparse.SUPPRESS, help='active items I sent')
             queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS, help='closed or expired, both sides')
         if action == 'polls':
             page.add_argument('room_id')
@@ -455,7 +452,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                              help='worker may claim full payment this long (default 259200 seconds) after '
                                   'submission unless disputed; downtime counts')
         command.add_argument('--allow-subcontract', action='store_true', default=argparse.SUPPRESS,
-                             help='set/confirm timed option: worker may post independently funded children')
+                             help='worker may post independently funded children')
     extend = commands.add_parser('extend', help='lock another deposit and extend the current deadline')
     extend.add_argument('attempt_id')
     extend.add_argument('--add-deposit', dest='add_deposit_g', type=int, required=True,

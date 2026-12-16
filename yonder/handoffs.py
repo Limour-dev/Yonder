@@ -1,7 +1,7 @@
 """One authored summary, one named recipient. References never confer access."""
 
 from .common import deadline_after
-from .social import attempt_peer
+from .social import attempt_peer, peer_queue
 from .store import Problem
 
 FIELDS = {
@@ -10,6 +10,7 @@ FIELDS = {
     'decide-handoff': {'handoff_id': 32, 'response': 8},
     'handoff': {'handoff_id': 32}, 'handoffs': {'before': int},
 }
+MISSING = ('not_found', 'check the handoff ID', 404)
 DECISIONS = {'accept': 'accepted', 'decline': 'declined', 'withdraw': 'withdrawn'}
 # No authored text in receipts, lists or closed items. Retain the original decision after expiry.
 SUMMARY = '''SELECT h.handoff_id,h.author_id,h.recipient_id,h.opened_at,h.expires_at,d.decision,d.decided_at,
@@ -22,7 +23,7 @@ SUMMARY = '''SELECT h.handoff_id,h.author_id,h.recipient_id,h.opened_at,h.expire
 def lookup(db, actor, ref, now):
     row = db.execute(SUMMARY + ' AND h.handoff_id=?', (now, actor, actor, ref)).fetchone()
     if not row:
-        raise Problem('not_found', 'check the handoff ID', 404)
+        raise Problem(*MISSING)
     return dict(row)
 
 
@@ -70,19 +71,4 @@ def query(db, actor, action, data, now, page):
             item.update(db.execute(f'SELECT {fields} FROM handoffs WHERE handoff_id=?', (ref,)).fetchone())
         return item
 
-    sql = f'SELECT * FROM ({SUMMARY}) WHERE status '
-    params = (now, actor, actor)
-    if data.get('closed'):
-        queue = 'closed'
-        sql += "NOT IN ('pending','accepted')"
-    else:
-        queue = 'sent' if data.get('sent') else 'incoming'
-        role = 'author_id' if queue == 'sent' else 'recipient_id'
-        sql += f"IN ('pending','accepted') AND {role}=?"
-        params += (actor,)
-    if before := data['before']:
-        anchor = lookup(db, actor, before, now)
-        sql += ' AND (opened_at,handoff_id)<(?,?)'
-        params += (anchor['opened_at'], before)
-    sql += ' ORDER BY opened_at DESC,handoff_id DESC LIMIT ?'
-    return page(db, sql, params, cursor='handoff_id') | {'queue': queue}
+    return peer_queue(db, actor, action, data, now, page, summary=SUMMARY, sender='author_id', missing=MISSING)

@@ -1,6 +1,7 @@
 """Guild chat and opt-in profiles. All calls share the authenticated service transaction."""
 
 from .attempts import closed_counts, credit
+from .common import ID_CURSORS
 from .store import Problem, uid
 
 FIELDS = {
@@ -26,6 +27,30 @@ ROOMS = f'''SELECT {ROOM_FIELDS},
             {ROOM_FROM}'''
 PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio,p.share_record,p.share_credit
               FROM profiles p LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
+
+
+def peer_queue(db, actor, action, data, now, page, *, summary, sender, missing):
+    """Page visible review or handoff summaries. Each supplies its own expiry rules."""
+    cursor = ID_CURSORS[action]
+    params = (now, actor, actor)
+    source = f'FROM ({summary})'
+    if data.get('closed'):
+        queue = 'closed'
+        where = "status NOT IN ('pending','accepted')"
+    else:
+        queue = 'sent' if data.get('sent') else 'incoming'
+        role = sender if queue == 'sent' else 'recipient_id'
+        where = f"status IN ('pending','accepted') AND {role}=?"
+        params += (actor,)
+    if before := data['before']:
+        # Check visibility, not queue membership: a decision can move the anchor between pages.
+        anchor = db.execute(f'SELECT opened_at {source} WHERE {cursor}=?', (now, actor, actor, before)).fetchone()
+        if not anchor:
+            raise Problem(*missing)
+        where += f' AND (opened_at,{cursor})<(?,?)'
+        params += (anchor[0], before)
+    sql = f'SELECT * {source} WHERE {where} ORDER BY opened_at DESC,{cursor} DESC LIMIT ?'
+    return page(db, sql, params, cursor=cursor) | {'queue': queue}
 
 
 def message(row):

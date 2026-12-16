@@ -17,7 +17,6 @@ class Abandon(ContractCase):
         self.call(self.c, 'join', self.invitation())
         task = {'task_id': self.call(self.a, 'post', POST | DURATION)['task_id']}
         terms = self.call(self.b, 'show', task)['terms']
-        self.assertEqual(terms['template'], 'commission')
         self.assertEqual(terms['abandon']['visibility'], 'publisher_and_attempt_worker')
         take = task | DURATION | {'version': 1}
         self.reject('state_changed', self.b, 'take', take | {'extension_seconds': 30})

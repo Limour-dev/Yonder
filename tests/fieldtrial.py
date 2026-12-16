@@ -103,7 +103,7 @@ def pending(read, phase, member_id):
         wallet(read, 700, 300)
         current = read('show', task_id=work['task_id'])
         expect(current, attempt_id=parent, deadline_at=work['deadline_at'], can_subcontract=True)
-        expect(current['terms'], duration_seconds=1800, timer_stops='on_submit', template='commission')
+        expect(current['terms'], duration_seconds=1800, timer_stops='on_submit')
         return dict(parent=parent, child=child['attempt_id'], deadline=work['deadline_at'])
 
     worker = phase == 'submitted'

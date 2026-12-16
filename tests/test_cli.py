@@ -171,7 +171,7 @@ class TwoClients(ClientCase):
         ref = self.cli('B', 'request-review', ids['C'], message, '--duration-seconds', '300', '--key', 'ask',
                        body=b'check links')['request_id']
         self.cli('C', 'respond', ref, 'accept', '--key', 'yes')
-        self.assertEqual(self.cli('B', 'requests', '--waiting')['items'][0]['status'], 'accepted')
+        self.assertEqual(self.cli('B', 'requests', '--sent')['items'][0]['status'], 'accepted')
         args = ('respond', ref, 'complete', '--key', 'report')
         receipt = self.cli('C', *args, body=b'broken link')
         self.restore_snapshot('review-backup')
@@ -468,7 +468,7 @@ class TwoClients(ClientCase):
         options = ['--duration-seconds', '600', '--allow-subcontract']
         task = self.cli('A', 'post', 'parent', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--key', 'parent')['task_id']
-        self.assertEqual(self.cli('B', 'show', task)['terms']['template'], 'commission')
+        self.assertEqual(self.cli('B', 'show', task)['terms']['subcontract']['funding'], 'worker_wallet')
         attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
         link = ['--parent-attempt-id', attempt]
         args = ['post', 'child', '--criteria', 'text', '--reward', '200', '--deposit', '50',

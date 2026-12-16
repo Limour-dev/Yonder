@@ -343,7 +343,7 @@ def conversation(action, r):
     if not dm:
         yield f'看本群提案 polls {code}　发起议事 help open-poll'
     elif items:
-        yield '请对方复核私信 help request-review　等对方 requests --waiting'
+        yield '请对方复核私信 help request-review　等对方 requests --sent'
 
 
 def chat_receipt(action, r):
@@ -445,7 +445,7 @@ def handoffs(action, r):
 
 def peer_reviews(action, r):
     if action == 'requests':
-        yield '私聊复核 · ' + {'incoming': '等我处理', 'waiting': '等对方', 'closed': '已结束'}[r['queue']]
+        yield '私聊复核 · ' + {'incoming': '等我处理', 'sent': '等对方', 'closed': '已结束'}[r['queue']]
         if not r['items']:
             yield '  这一页是空的。'
     if action in ('request-review', 'respond'):
@@ -469,7 +469,7 @@ def peer_reviews(action, r):
                 yield '复核报告\n' + passage(r, 'report')
             if r['status'] in ('pending', 'accepted'):
                 yield '无偿复核，不是委托验收。先核对原私信与身份，获准后再回应 help respond'
-    yield '等我处理 requests　等对方 requests --waiting　已结束 requests --closed'
+    yield '等我处理 requests　等对方 requests --sent　已结束 requests --closed'
 
 
 CHOICES = {'yes': '赞成', 'no': '反对', 'abstain': '弃权'}

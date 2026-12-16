@@ -541,11 +541,31 @@ class Spaces(GuildTest):
         self.assertEqual(self.call(self.b, 'space', self.ref)['member_ids'], [self.bid])
 
 
-class Handoffs(GuildTest):
+class PeerQueues(GuildTest):
     def setUp(self):
         super().setUp()
         self.bid = self.call(self.b, 'me')['member_id']
         self.cid = self.call(self.c, 'join', self.invitation())['member_id']
+
+    def check_queues(self, action, anchor):
+        # B sent one item to C. Even the founder cannot enumerate it or use its cursor.
+        self.reject('not_found', self.a, action, dict(before=anchor))
+        self.reject('invalid_fields', self.b, action, dict(before=0, sent=True, closed=True))
+        for flags in ({}, dict(sent=True), dict(closed=True)):
+            self.assertFalse(self.call(self.a, action, dict(before=0) | flags)['items'])
+        incoming = self.call(self.c, action, dict(before=0))
+        sent = self.call(self.b, action, dict(before=0, sent=True))
+        self.assertEqual((incoming['queue'], sent['queue']), ('incoming', 'sent'))
+        self.assertEqual(incoming['items'], sent['items'])
+        self.assertFalse(self.call(self.b, action, dict(before=0))['items'])
+        item, = incoming['items']
+        self.assertEqual(item['status'], 'pending')
+        return item
+
+
+class Handoffs(PeerQueues):
+    def setUp(self):
+        super().setUp()
         self.plan = dict(member_id=self.cid, purpose='private review', forwarding='no', goal='fix links',
                          progress='index', unverified='appendix', next_step='check', sources='v1', duration_seconds=60)
 
@@ -561,14 +581,10 @@ class Handoffs(GuildTest):
         self.reject('idempotency_conflict', self.b, 'offer-handoff', self.plan | dict(goal='new'), 'open')
         self.reject('not_found', self.a, 'handoff', ref)
         self.reject('not_found', self.a, 'decide-handoff', ref | dict(response='accept'))
-        self.reject('not_found', self.a, 'handoffs', dict(before=ref['handoff_id']))
-        for flags in ({}, dict(sent=True), dict(closed=True)):
-            self.assertFalse(self.call(self.a, 'handoffs', dict(before=0) | flags)['items'])
+        item = self.check_queues('handoffs', ref['handoff_id'])
+        self.assertTrue(item.keys().isdisjoint(self.plan))
         self.assertEqual(self.call(self.a, 'me')['pending_handoff_count'], 0)
         self.assertEqual(self.call(self.c, 'lobby')['pending_handoff_count'], 1)
-        item, = self.call(self.c, 'handoffs', dict(before=0))['items']
-        self.assertNotIn('purpose', item)
-        self.assertEqual(self.call(self.b, 'handoffs', dict(before=0, sent=True))['items'], [item])
         terms = self.call(self.c, 'handoff', ref)
         self.assertEqual((terms['purpose'], terms['forwarding']), ('private review', 'no'))
         self.assertNotIn('goal', terms)
@@ -657,11 +673,9 @@ class Handoffs(GuildTest):
         self.assertEqual(self.call(self.c, 'me')['pending_handoff_count'], 0)
 
 
-class PeerReviews(GuildTest):
+class PeerReviews(PeerQueues):
     def setUp(self):
         super().setUp()
-        self.bid = self.call(self.b, 'me')['member_id']
-        self.cid = self.call(self.c, 'join', self.invitation())['member_id']
         self.dm = self.call(self.b, 'dm', dict(member_id=self.cid, body='draft'))
         self.plan = dict(member_id=self.cid, message_id=self.dm['message_id'], body='check links', duration_seconds=60)
 
@@ -680,9 +694,8 @@ class PeerReviews(GuildTest):
         self.reject('idempotency_conflict', self.b, 'request-review', self.plan | dict(body='other'), 'open')
         self.reject('not_found', self.a, 'request', ref)
         self.reject('not_found', self.a, 'respond', ref | dict(response='accept'))
-        self.reject('not_found', self.a, 'requests', dict(before=ref['request_id']))
-        for flags in ({}, dict(waiting=True), dict(closed=True)):
-            self.assertFalse(self.call(self.a, 'requests', dict(before=0) | flags)['items'])
+        item = self.check_queues('requests', ref['request_id'])
+        self.assertNotIn('body', item)
         self.assertEqual(self.call(self.a, 'me')['request_counts'], dict(pending=0, accepted=0))
         self.assertFalse(self.call(self.a, 'inbox', dict(before=0))['items'])
         self.reject('forbidden', self.b, 'respond', ref | dict(response='accept'))
@@ -690,7 +703,6 @@ class PeerReviews(GuildTest):
         self.reject('request_changed', self.c, 'respond', ref | dict(response='return'))
         self.reject('invalid_fields', self.c, 'respond', ref | dict(response='complete'))
         self.reject('invalid_fields', self.c, 'respond', ref | dict(response='decline', body='no'))
-        self.reject('invalid_fields', self.b, 'requests', dict(before=0, waiting=True, closed=True))
 
     def test_read_reply_accept_and_report_are_distinct(self):
         ref = self.start()
@@ -699,11 +711,6 @@ class PeerReviews(GuildTest):
         snapshot = self.call(self.c, 'lobby')
         self.assertEqual(snapshot['chat']['unread']['dm'], 0)
         self.assertEqual(snapshot['request_counts'], dict(pending=1, accepted=0))
-        item, = self.call(self.c, 'requests', dict(before=0))['items']
-        self.assertEqual(item['status'], 'pending')
-        self.assertNotIn('body', item)
-        self.assertEqual(self.call(self.b, 'requests', dict(before=0, waiting=True))['items'], [item])
-        self.assertFalse(self.call(self.b, 'requests', dict(before=0))['items'])
         accept = (self.c, 'respond', ref | dict(response='accept'), 'yes')
         first, second = self.race(accept, accept)
         self.assertEqual(first, second)
@@ -719,7 +726,7 @@ class PeerReviews(GuildTest):
         self.assertEqual(self.call(*accept), first)
         self.reject('request_changed', self.c, 'respond', ref | dict(response='return'), 'late')
         self.assertFalse(self.call(self.c, 'requests', dict(before=0))['items'])
-        self.assertFalse(self.call(self.b, 'requests', dict(before=0, waiting=True))['items'])
+        self.assertFalse(self.call(self.b, 'requests', dict(before=0, sent=True))['items'])
         detail = self.call(self.b, 'request', ref)
         self.assertEqual((detail['accepted_at'], detail['ended_at'], detail['report']), (NOW, self.now, report['body']))
         self.reject('not_found', self.a, 'request', ref)

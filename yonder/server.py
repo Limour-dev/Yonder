@@ -232,7 +232,7 @@ def inspect_task(db, task_id, now):
     if not row:
         return {'state': 'missing'}
     state = row['state']
-    if state == 'working' and row['deadline_at'] and row['deadline_at'] <= now:
+    if state == 'working' and row['deadline_at'] <= now:
         state = 'pending_timeout'
     # Report the window independently of task state. Never export the member filter.
     terms = json.loads(row['terms'])

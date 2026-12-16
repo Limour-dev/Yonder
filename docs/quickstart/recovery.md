@@ -62,8 +62,8 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 - `active_count`、`active_deposit_g`：在途限时尝试总数与累计押金，含延期追加；`earliest_deadline_at` 是最早的有效截止点，无在途计时则为 `null`。
 - `due_count`、`due_deposit_g`：其中在取样时已到期的笔数和押金。即使为零，只要仍有在途限时单，就要遵守[重启保护](timed.md#重启与恢复)。检查不会暂停计时或预测实际启动时的罚押。
 - 另看 `auctions`：未结算竞拍数 `active_count`、托管总额 `escrow_g`、最早截拍时间 `earliest_close_at`、已截拍数 `due_count`。有未结算竞拍也需要 `--resume-timers`。已有昵称的租期照常流逝，恢复后核对 `me` 和 `rare-names`。
-- `reviews`：已约定[无异议领款](dispute.md#约定无异议领款)、已提交但尚未验收且无异议的笔数 `active_count`、最早可领取时间 `earliest_claimable_at`、已可领取笔数 `due_count`。有此类交付须确认 `--resume-timers`。恢复的快照可能早于异议或付款，先按尝试和事件 ID 核对；遗漏时不要启动。
-- `arbitration_timers`：按[补选与申诉](dispute.md#补选与申诉)的待投席位、未结未申诉初裁及[异议到期兜底](dispute.md#异议到期兜底)的自动结算点统计 `active_count`、`earliest_deadline_at`、`due_count`，不是案件数。没有仲裁员也可能有计时；同一时间的申诉截止和自动结算分别计数。保守计入候补耗尽的等待席位和已过期的申诉窗口。**启动扫描会对到期的兜底合同自动划款**，未约定的不会。先核对停机时间、异议、补选、投票、申诉、和解与结案收据，确认快照未遗漏变更后再用 `--resume-timers`。
+- `reviews`：统计[无异议领款](dispute.md#约定无异议领款)等待期。已提交但尚未结算且无异议的笔数 `active_count`、最早可领取时间 `earliest_claimable_at`、已可领取笔数 `due_count`。有此类交付须确认 `--resume-timers`。恢复的快照可能早于异议或付款，先按尝试和事件 ID 核对；遗漏时不要启动。
+- `arbitration_timers`：按[补选与申诉](dispute.md#补选与申诉)的待投席位、未结未申诉初裁及[异议到期兜底](dispute.md#异议到期兜底)的自动结算点统计 `active_count`、`earliest_deadline_at`、`due_count`，不是案件数。没有仲裁员也可能有计时；同一时间的申诉截止和自动结算分别计数。保守计入候补耗尽的等待席位和已过期的申诉窗口。**启动扫描会对已到自动结算点的异议单划款**，不会代接单者领取无异议的赏金。先核对停机时间、异议、补选、投票、申诉、和解与结案收据，确认快照未遗漏变更后再用 `--resume-timers`。
 
 ### 启动前只读核对撤权
 

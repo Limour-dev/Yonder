@@ -53,12 +53,11 @@ class Extend(ContractCase):
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 1)
         self.assert_ledger(2000)
 
-    def test_template_consent_and_validation(self):
+    def test_extension_consent_and_validation(self):
         for value in (True, 1.5, 0, -1, 2**31):
             self.reject('invalid_integer', self.a, 'post', POST | DURATION | {'extension_seconds': value})
         task = {'task_id': self.call(self.a, 'post', POST | OPTIONS)['task_id']}
         terms = self.call(self.b, 'show', task)['terms']
-        self.assertEqual(terms['template'], 'commission')
         self.assertEqual(terms['extension_seconds'], 30)
         take = task | DURATION | {'version': 1}
         self.reject('state_changed', self.b, 'take', take)

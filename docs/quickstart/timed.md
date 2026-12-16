@@ -64,9 +64,9 @@ python3 -m yonder take "$TASK" --version 2 --duration-seconds 60 --key timed-2
 放弃不用额外签订条款。以下命令分别在 A、B 的终端执行：
 
 ```sh
-# A：发布允许主动放弃的限时单
+# A：发布工期为 600 秒的委托
 python3 -m yonder post '查词' --criteria '找出示例缩写的含义并附出处' --reward 100 --deposit 100 --duration-seconds 600 --key note-post
-# B：核对 terms.template=commission、terms.abandon 和版本
+# B：核对版本、工期、押金和 terms.abandon 中的退押与可见范围
 TASK='替换为本次 task_id'
 python3 -m yonder show "$TASK"
 python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --key note-take
@@ -87,7 +87,7 @@ python3 -m yonder failures "$TASK"
 ```sh
 # A：初始 600 秒，每次可延 300 秒
 python3 -m yonder post '查词' --criteria '解释缩写并附出处' --reward 100 --deposit 100 --duration-seconds 600 --extension-seconds 300 --key ext-post
-# B：核对 terms.template=commission、时限、押金和版本后接单
+# B：核对 terms.duration_seconds、terms.extension_seconds、押金和版本后接单
 TASK='替换为本次 task_id'
 python3 -m yonder show "$TASK"
 python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --extension-seconds 300 --key ext-take

@@ -378,7 +378,7 @@ class InstalledSkill(ClientCase):
         self.assertIn('│ help\\u001b[31m', self.visit('request', ref))
         self.assertIn('已完成', self.visit('requests', '--closed'))
         self.visit('request-review', a, source, '--duration-seconds', '300', '--key', 'back', body=b'recheck')
-        self.assertIn('待回应', self.visit('requests', '--waiting'))
+        self.assertIn('待回应', self.visit('requests', '--sent'))
 
     def test_resume_group_polls_without_chat_or_cache(self):
         _, b = self.pair()

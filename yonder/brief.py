@@ -8,7 +8,7 @@ import re
 import sqlite3
 import stat
 
-from .common import page_cursor, private_file
+from .common import ID_CURSORS, page_cursor, private_file
 
 
 ID = re.compile('[0-9a-f]{32}')
@@ -121,18 +121,8 @@ def page(result, limit, action):
     if len(items) > limit:
         if action == 'unread':  # Acknowledging a reviewed prefix advances this queue, not --before.
             result['more'] = True
-        elif action == 'requests':
-            result['next_before'] = items[limit - 1]['request_id']
-        elif action == 'handoffs':
-            result['next_before'] = items[limit - 1]['handoff_id']
-        elif action == 'spaces':
-            result['next_before'] = items[limit - 1]['membership_id']
-        elif action == 'space-offers':
-            result['next_before'] = items[limit - 1]['offer_id']
-        elif action == 'space-messages':
-            result['next_before'] = items[limit - 1]['message_id']
-        elif action == 'my-polls':
-            result['next_before'] = items[limit - 1]['poll_id']
+        elif action in ID_CURSORS:
+            result['next_before'] = items[limit - 1][ID_CURSORS[action]]
         elif 'seq' in items[limit - 1]:
             result['next_before'] = page_cursor(items[limit - 1], result.get('sort'))
         else:
@@ -141,7 +131,7 @@ def page(result, limit, action):
     for item in items:
         item.pop('seq', None)
         if action in ('list', 'archive', 'court'):
-            for key in ('eligible', 'template', 'priority_declined_at'):
+            for key in ('eligible', 'priority_declined_at'):
                 item.pop(key, None)
             for key in ('can_cancel', 'can_decline_priority'):
                 if not item.get(key):

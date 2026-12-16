@@ -11,9 +11,7 @@ class Timed(ContractCase):
         self.assertEqual(self.claim['deadline_at'], DUE)
         return self.ref | {'body': 'done'}
 
-    def test_one_contract_defaults_and_subcontract_consent(self):
-        for flag in ('allow_abandon', 'allow_dispute', 'fallback_refund_g'):
-            self.reject('invalid_fields', self.a, 'post', POST | {flag: True})
+    def test_default_periods_and_subcontract_consent(self):
         for value in (1, False, 'true'):
             self.reject('invalid_fields', self.a, 'post', POST | {'allow_subcontract': value})
         task = self.call(self.a, 'post', POST)

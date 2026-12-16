@@ -1,7 +1,7 @@
 """Voluntary two-party reviews, independent of unread cursors and contract acceptance."""
 
 from .common import deadline_after
-from .social import find_dm, find_message
+from .social import find_dm, find_message, peer_queue
 from .store import Problem
 
 FIELDS = {
@@ -74,20 +74,5 @@ def counts(db, actor, now):
 def query(db, actor, action, data, now, page):
     if action == 'request':
         return lookup(db, actor, data['request_id'], now)
-    sql = f'SELECT * FROM (SELECT {SUMMARY}{VISIBLE}) WHERE status '
-    params = (now, actor, actor)
-    if data.get('closed'):
-        queue = 'closed'
-        sql += "NOT IN ('pending','accepted')"
-    else:
-        queue = 'waiting' if data.get('waiting') else 'incoming'
-        role = 'requester_id' if queue == 'waiting' else 'recipient_id'
-        sql += f"IN ('pending','accepted') AND {role}=?"
-        params += (actor,)
-    # The immutable creation key remains usable after the anchor leaves this queue.
-    if before := data['before']:
-        anchor = lookup(db, actor, before, now)
-        sql += ' AND (opened_at,request_id)<(?,?)'
-        params += (anchor['opened_at'], before)
-    sql += ' ORDER BY opened_at DESC,request_id DESC LIMIT ?'
-    return page(db, sql, params, cursor='request_id') | {'queue': queue}
+    return peer_queue(db, actor, action, data, now, page, summary=f'SELECT {SUMMARY}{VISIBLE}',
+                      sender='requester_id', missing=MISSING)
