@@ -320,6 +320,10 @@ class Opportunities(GuildTest):
         page = self.call(self.b, 'list', params)
         self.assertEqual([(r['task_id'], r['version'], r['first_posted_at']) for r in page['items']],
                          [(declined['task_id'], 2, at(0)), (newer['task_id'], 1, at(60))])
+        reopened = self.call(self.b, 'list', dict(before=0, sort='reopened'))
+        self.assertEqual(reopened['items'], [item | dict(first_posted_at=at(0), reopened=True)
+                                             for item in reversed(lobby['tasks']['items'][1:3])])
+        self.assertEqual(self.call(self.b, 'list', dict(before=0, sort='reopened', keyword='private'))['items'], [])
         self.assertEqual(self.call(self.b, 'lobby'), lobby)
 
     def test_waiting_pages_by_publication_sequence_after_eligibility(self):
@@ -339,6 +343,54 @@ class Opportunities(GuildTest):
         self.assertEqual([r['task_id'] for r in second['items']], [last['task_id']])
         self.assertIsNone(second['next_before'])
 
+    def test_reopened_is_live_and_independent_of_alerts(self):
+        for actor in (self.b, self.c):
+            self.call(actor, 'subscribe', dict(keyword='test'))
+        direct = self.post('direct', target_member_id=self.bid)
+        early = self.post('early', target_member_id=self.bid, priority_seconds=10)
+        for key, job in [('direct', direct), ('early', early)]:
+            take = self.call(self.b, 'take', job, key)
+            note = dict(attempt_id=take['attempt_id'], body='private')
+            receipt = self.call(self.b, 'abandon', note, key)
+            self.assertEqual(receipt, self.call(self.b, 'abandon', note, key))
+        query = dict(before=0, sort='reopened')
+        self.now = at(10, -1)
+        empty = self.call(self.c, 'list', query)
+        self.assertEqual((empty['items'], empty['next_before'], empty['sort']), ([], None, 'reopened'))
+        alerts = self.alerts(self.b, new=True)
+        self.assertEqual(alerts['reason_counts'], dict(target=1, priority=1, keyword=0, preference=0))
+        self.assertEqual([r['task_id'] for r in self.call(self.b, 'list', query)['items']],
+                         [direct['task_id'], early['task_id']])
+        self.assertEqual(self.alerts(self.b, new=True), alerts)
+        self.now = at(10)
+        row, = self.call(self.c, 'list', query)['items']
+        self.assertEqual(row['task_id'], early['task_id'])
+        self.assertEqual(self.alerts(self.c, reason='keyword')['total'], 1)
+        self.call(self.c, 'take', early | dict(version=2))
+        self.assertFalse(self.call(self.c, 'list', query)['items'])
+        self.assertEqual([r['task_id'] for r in self.call(self.b, 'list', query)['items']], [direct['task_id']])
+
+    def test_reopened_pages_skip_ineligible_rows_and_keep_publication_order(self):
+        def reopen(key, **fields):
+            job = self.post(key, tags=['渡口'], **fields)
+            taken = self.call(self.c, 'take', job, key)
+            self.call(self.c, 'abandon', dict(attempt_id=taken['attempt_id'], body='private'), key)
+            return job | dict(version=2)
+
+        query = dict(before=0, sort='reopened', tags=['渡口'], keyword='test', max_deposit_g=100)
+        jobs = [reopen(str(i)) for i in range(20)]
+        reopen('excluded', excluded_member_ids=[self.bid])
+        reopen('too-much', deposit_g=101)
+        self.assertIsNone(self.call(self.b, 'list', query)['next_before'])
+        last = reopen('last')
+        page = self.call(self.b, 'list', query)
+        self.assertEqual([r['task_id'] for r in page['items']], [job['task_id'] for job in jobs])
+        self.assertEqual(page['next_before'], f"reopened:{page['items'][-1]['seq']}")
+        self.call(self.b, 'take', jobs[-1])
+        second = self.call(self.b, 'list', query | dict(before=page['next_before']))
+        self.assertEqual([r['task_id'] for r in second['items']], [last['task_id']])
+        self.assertIsNone(second['next_before'])
+
     def test_board_rejects_mixed_scopes_and_invalid_ranges_or_cursors(self):
         for field, value in [('keyword', '渡'), ('min_reward_g', 1), ('max_deposit_g', 2),
                              ('min_duration_seconds', 1), ('max_duration_seconds', 2), ('sort', 'newest')]:
@@ -349,6 +401,9 @@ class Opportunities(GuildTest):
         self.reject('invalid_integer', self.b, 'list', dict(before='1:1', sort='newest'))
         for cursor in (1, True, '1:1', 'waiting:0', 'waiting:-1', 'waiting:1:2', 'waiting:1000000000000001'):
             self.reject('invalid_fields', self.b, 'list', dict(before=cursor, sort='waiting'))
+        for cursor in (1, 'waiting:1', 'reopened:0', 'reopened:1000000000000001'):
+            self.reject('invalid_fields', self.b, 'list', dict(before=cursor, sort='reopened'))
+        self.reject('invalid_fields', self.b, 'list', dict(before='reopened:1', sort='waiting'))
         self.reject('invalid_fields', self.b, 'list', dict(before='waiting:1', sort='reward'))
         self.reject('invalid_integer', self.b, 'list', dict(before='waiting:1'))
         self.reject('invalid_fields', self.b, 'list', dict(before=0, sort='other'))

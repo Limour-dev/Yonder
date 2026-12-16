@@ -180,6 +180,7 @@ class Giving(GuildTest):
         self.assertEqual((item['version'], item['reward_g']), (2, 570))
         waiting, = self.call(self.b, 'list', dict(before=0, sort='waiting'))['items']
         self.assertEqual((waiting['task_id'], waiting['version'], waiting['reward_g']), (ref['task_id'], 2, 570))
+        self.assertFalse(self.call(self.b, 'list', dict(before=0, sort='reopened'))['items'])
         self.assert_ledger(2000)
 
     def test_cancellation_refunds_each_source_and_preserves_version_context(self):
@@ -211,6 +212,8 @@ class Giving(GuildTest):
         self.now = at(60)
         self.call(None, 'scan')
         self.call(self.c, 'sponsor', self.first | dict(version=3, amount_g=30), 'more')
+        reopened, = self.call(self.b, 'list', dict(before=0, sort='reopened'))['items']
+        self.assertEqual((reopened['version'], reopened['reward_g']), (4, 700))
         self.assertEqual(self.call(self.c, 'ubi')['owned_g'], 900)
         self.reject('state_changed', self.a, 'cancel', self.task | dict(version=4))
         take = self.call(self.b, 'take', self.task | DURATION | dict(version=4), 'retry')

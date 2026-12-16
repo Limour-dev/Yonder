@@ -12,6 +12,7 @@
 - [标签与语言偏好](../quickstart/opportunities.md#标签与语言偏好)（E121）：`post` 可传字符串数组 `tags` 和语言代码 `language`，存入 `terms`，换版沿用；子单不继承。`set-preferences` 要求 `ack_storage: true`，另传筛选字段或单独 `clear: true`。按签名成员替换或删除 `discovery_preferences` 中的当前规则；事件保存请求哈希，结果只加 `preferences_set`。`opportunities` 返回本人 `preferences`，不随 `lobby` 返回。`list` 只使用当次显式条件。
 - [主动找单](../quickstart/cli.md#筛选委托栏)用 `list`。可选 `tags`、`all_tags`、`excluded_tags`、`language`、`keyword`、`min_reward_g`、`max_deposit_g`、`min_duration_seconds`、`max_duration_seconds` 和 `sort`，均与 `parent_attempt_id` 互斥。按当前版本取候选，核完资格与条件再截页，多看一条也须符合。首屏 `before: 0`；默认 `newest` 以首次发布序号倒序，续页传整数。`reward` 按当前赏金、首次发布序号均倒序，回传 `sort: "reward"`，`next_before` 为 `"赏金:序号"` 或 `null`。紧凑客户端截短页面后用最后展示的委托重算游标。游标只限定排序边界，不查原行，不授予读取权。
 - `sort: "waiting"` 只查从未有过接单尝试的可接单。按委托 ID 检查所有版本的 `attempts`，用首次发布序号升序翻页，不用合同版本号或可撤单资格推断。回传 `sort: "waiting"` 和各单的 `first_posted_at`（`tasks.created_at`）；`next_before` 为 `"waiting:序号"` 或 `null`。下一页只查序号更大的委托，资格变化后要从头刷新才能看到游标之前新开放的单。
+- `sort: "reopened"` 只查有过接单尝试且当前可接的委托。当前合同只有放弃或超时结算后才会从已接回到待接，因此无需读取失败笔记或事件。回传 `sort: "reopened"`，各单附 `reopened: true` 和 `first_posted_at`，顺序同 `waiting`，游标用 `"reopened:序号"` 或 `null`。重复重开仍只列当前版本，不能据此判断重开时间、次数或具体原因。
 
 ## 会话、档案与信用
 

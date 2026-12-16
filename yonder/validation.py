@@ -199,21 +199,22 @@ def validate(action, data, key):
             if field in data:
                 fields[field] = int
         if 'sort' in data:
-            if data['sort'] not in ('newest', 'reward', 'waiting'):
-                raise Problem('invalid_fields', 'choose newest, reward or waiting')
-            fields['sort'] = 7
+            if data['sort'] not in ('newest', 'reward', 'waiting', 'reopened'):
+                raise Problem('invalid_fields', 'choose newest, reward, waiting or reopened')
+            fields['sort'] = 8
         if data.get('sort') == 'reward' and data.get('before') != 0:
             cursor = data.get('before')
             if (not isinstance(cursor, str) or not re.fullmatch(r'[1-9][0-9]{0,15}:[1-9][0-9]{0,15}', cursor)
                     or any(int(part) > MAX_G for part in cursor.split(':'))):
                 raise Problem('invalid_fields', 'use next_before from a reward-sorted page')
             fields['before'] = 33
-        if data.get('sort') == 'waiting' and data.get('before') != 0:
+        if data.get('sort') in ('waiting', 'reopened') and data.get('before') != 0:
+            sort = data['sort']
             cursor = data.get('before')
-            if (not isinstance(cursor, str) or not re.fullmatch(r'waiting:[1-9][0-9]{0,15}', cursor)
+            if (not isinstance(cursor, str) or not re.fullmatch(rf'{sort}:[1-9][0-9]{{0,15}}', cursor)
                     or int(cursor.split(':')[1]) > MAX_G):
-                raise Problem('invalid_fields', 'use next_before from a waiting page')
-            fields['before'] = 24
+                raise Problem('invalid_fields', f'use next_before from the {sort} page')
+            fields['before'] = 25
     if action == 'post':
         fields.update({k: v for k, v in opportunities.LABELS.items() if k in data})
         if 'budget_id' in data and 'parent_attempt_id' not in data:

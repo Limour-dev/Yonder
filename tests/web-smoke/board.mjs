@@ -38,6 +38,15 @@ test('Board: search live contracts, page through ties and clear filters', async 
   await check(`${first} === '稿件 0' && q('items').textContent.includes('从未被接过 · 首次发布')`);
   await click('#more');
   await check(`q('items').childElementCount === 22 && q('more').hidden && q('items').lastChild.textContent.includes('稿件 21')`);
+  await evaluate(`f.sort.value = 'reopened'`);
+  await click('#findTasks button');
+  await check(`q('items').textContent.includes('清空筛选') && q('more').hidden`);
+  const task = cli(['list']).items[0];
+  const take = cli(['take', task.task_id, '--version', '1', '--key', 'take']);
+  cli(['abandon', take.attempt_id, '--key', 'stop'], 'private');
+  await click('#refresh');
+  await check(`${first} === '稿件 21' && q('items').childElementCount === 1 &&
+    q('items').textContent.includes('失败后重开 · 首次发布') && q('items').textContent.includes('v2')`);
   await click('#clearBoard');
   await check(`${first} === '稿件 21' && !q('items').textContent.includes('首次发布')`);
   await click('#extras');

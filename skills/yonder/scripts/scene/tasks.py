@@ -80,7 +80,8 @@ def task(item):
     details.append(f"第 {item['version']} 版")
     lines = ['　'.join(details)]
     if item.get('first_posted_at'):
-        lines.append('从未被接过　首次发布 ' + when(item['first_posted_at']))
+        status = '失败后重开' if item.get('reopened') else '从未被接过'
+        lines.append(status + '　首次发布 ' + when(item['first_posted_at']))
     if terms.get('tags') or terms.get('language'):
         lines.append('　'.join([*(quote(tag) for tag in terms.get('tags', [])), terms.get('language', '')]).rstrip())
     if item.get('attempt_id'):

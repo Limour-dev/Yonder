@@ -932,6 +932,10 @@ class TwoClients(ClientCase):
         self.assertEqual((row['version'], row['reward_g'], row['duration_seconds']), (3, 700, 1))
         self.assertEqual(self.cli('B', 'list', 'text', '--sort', 'reward', '--min-reward', '700',
                                   '--max-deposit', '100', '--max-duration-seconds', '1')['items'], [row])
+        reopened, = self.cli('B', 'list', '--sort', 'reopened')['items']
+        self.assertTrue(reopened.pop('first_posted_at'))
+        self.assertEqual(reopened, row | dict(reopened=True))
+        self.assertFalse(self.cli('B', 'list', '--sort', 'waiting')['items'])
         self.assertFalse(self.cli('B', 'list', '--min-reward', '701')['items'])
         self.check_funds(500, 800, 700)
 

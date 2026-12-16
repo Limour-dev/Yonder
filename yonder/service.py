@@ -213,8 +213,11 @@ def task_page(db, actor, action, data, now, funds):
     min_duration = data.get('min_duration_seconds', 1)
     max_duration = data.get('max_duration_seconds', MAX_DURATION)
     sort = data.get('sort', 'newest')
-    order = {'newest': 't.seq DESC', 'reward': 'c.reward_g DESC, t.seq DESC', 'waiting': 't.seq ASC'}[sort]
-    extra = ',t.created_at first_posted_at' if sort == 'waiting' else ''
+    by_take_history = sort in ('waiting', 'reopened')
+    order = 't.seq ASC' if by_take_history else 't.seq DESC'
+    if sort == 'reward':
+        order = 'c.reward_g DESC, t.seq DESC'
+    extra = ',t.created_at first_posted_at' if by_take_history else ''
     sql = f'''SELECT t.seq,t.id task_id,t.publisher,t.state,t.version,t.cancellable,c.title,c.reward_g{extra},
                     c.deposit_g,c.terms,c.parent_attempt_id,a.deadline_at{',c.criteria' if keyword else ''}
              FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
@@ -224,7 +227,7 @@ def task_page(db, actor, action, data, now, funds):
         if sort == 'reward':
             sql += ' AND (c.reward_g,t.seq)<(?,?)'
             params += tuple(map(int, data['before'].split(':')))
-        elif sort == 'waiting':
+        elif by_take_history:
             sql += ' AND t.seq>?'
             params += (int(data['before'].split(':')[1]),)
         else:
@@ -238,9 +241,10 @@ def task_page(db, actor, action, data, now, funds):
     elif action == 'list':
         sql += " AND t.base_state='open' AND t.publisher!=? AND c.deposit_g<=?"
         params += (actor, min(limit, data.get('max_deposit_g', limit)))
-        if sort == 'waiting':
-            # Sponsorship and declining priority also change version, without a take.
-            sql += ' AND NOT EXISTS (SELECT 1 FROM attempts prior WHERE prior.task_id=t.id)'
+        if by_take_history:
+            # An open task with a past take was reopened; a version bump alone proves nothing.
+            test = 'EXISTS' if sort == 'reopened' else 'NOT EXISTS'
+            sql += f' AND {test} (SELECT 1 FROM attempts prior WHERE prior.task_id=t.id)'
         if labels.tags or labels.language:
             candidates, keys = opportunities.candidate_seqs(labels)
             sql += f' AND t.seq IN ({candidates})'
@@ -274,6 +278,8 @@ def task_page(db, actor, action, data, now, funds):
             result['next_before'] = page_cursor(items[-1], sort)
             break
         del item['cancellable']
+        if sort == 'reopened':
+            item['reopened'] = True
         item.update({k: terms[k] for k in opportunities.LABELS if k in terms})
         if 'official' in terms:
             item['official'] = terms['official']

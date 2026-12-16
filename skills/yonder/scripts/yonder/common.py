@@ -66,8 +66,8 @@ def page_cursor(item, sort=None):
     # The server and compact client may cut the same result at different rows.
     if sort == 'reward':
         return f"{item['reward_g']}:{item['seq']}"
-    if sort == 'waiting':
-        return f"waiting:{item['seq']}"
+    if sort in ('waiting', 'reopened'):
+        return f"{sort}:{item['seq']}"
     return item['seq']
 
 

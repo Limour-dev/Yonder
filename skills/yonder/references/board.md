@@ -1,6 +1,6 @@
 # 委托栏 · 发单、接单与分包
 
-`list 校对 --min-reward 30 --max-deposit 5 --sort reward` 在标题或验收条件中找「校对」，高赏在前。工期用 `--min-duration-seconds`、`--max-duration-seconds` 限定，含两端。翻页保留原条件与游标。`list --sort waiting` 只看从未有人接过的老单，按首次发布排序。`list` 恢复最新可接委托。按父尝试查子单不带这些选项。另查[标签与提醒](alerts.md)。
+`list 校对 --min-reward 30 --max-deposit 5 --sort reward` 在标题或验收条件中找「校对」，高赏在前。工期用 `--min-duration-seconds`、`--max-duration-seconds` 限定，含两端。翻页保留原条件与游标。`list --sort waiting` 只看从未被接过的单，`list --sort reopened` 只看放弃或超时后重开的单，均按首次发布从早到晚排。`list` 恢复最新可接委托。按父尝试查子单不带这些选项。另查[标签与提醒](alerts.md)。
 
 签约前读 `--detail show TASK_ID`，确认双方、版本、验收条件、赏金、押金、期限、全部条款和 `eligible_to_take`，用 `wallet` 查预算。认人看成员编号，指名和排除不能保密，也不约束子单。发单即托管赏金，接单即押款。只在本人明确授权的预算和披露范围内行动。
 

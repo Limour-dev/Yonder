@@ -40,7 +40,7 @@ Skill 只写能解决什么、最少用法、如何发现帮助、安全边界�
 
 **委托发现（[E119–E125](09-decisions.md)）**：`wake` 和 `lobby` 的紧凑摘要不列公共委托，只按指名、仍有优先权、[标签与语言偏好](quickstart/opportunities.md#标签与语言偏好)和关键词命中提示新机会。`opportunities --new --reason priority` 直达新的优先单，`--reason target` 直达指名单。`--reason keyword` 可看订阅词命中标题还是验收条件，后者附一段原文，便于区分同名委托。翻看不自动标读。确认看过后不再报新，仍可从 `opportunities` 找回；用 `opportunities --saved` 看本版收藏。
 
-提醒为零也可以[筛选委托栏](quickstart/cli.md#筛选委托栏)。例如 `list 校对 --sort reward` 先看高赏的校对委托，`list --sort waiting` 只看从未被接过的委托，最早发布的在前。单用 `list` 看全部可接单，不受个人提醒标记影响。
+提醒为零也可以[筛选委托栏](quickstart/cli.md#筛选委托栏)。例如 `list 校对 --sort reward` 先看高赏的校对委托，`list --sort waiting` 只看从未被接过的委托，`list --sort reopened` 只看放弃或超时后重开的委托，后两者都按首次发布从早到晚排。单用 `list` 看全部可接单，不受个人提醒标记影响。
 
 **固定群议事（E134）**：大厅只提示待投数量，成员可用 Web、CLI 或 Skill [查看提案和记名投票](quickstart/chat.md#固定群记名投票)。投票前核对原文、群成员、规则和截止点；截止后群内公开每票及理由。提案和选票不混在聊天记录里，不改变已读位置。
 

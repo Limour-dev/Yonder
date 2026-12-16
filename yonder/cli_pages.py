@@ -144,9 +144,10 @@ def pages(commands):
                                help='minimum initial execution time')
             board.add_argument('--max-duration-seconds', type=int, default=argparse.SUPPRESS,
                                help='maximum initial execution time')
-            board.add_argument('--sort', choices=('newest', 'reward', 'waiting'), default=argparse.SUPPRESS,
-                               help='newest first (default); reward: highest first, newest on ties; '
-                                    'waiting: only never-taken tasks, oldest post first')
+            board.add_argument('--sort', choices=('newest', 'reward', 'waiting', 'reopened'),
+                               default=argparse.SUPPRESS, help='newest first (default); reward: highest first, '
+                               'newest on ties; waiting: never taken; reopened: previously taken and reopened '
+                               '(both oldest post first)')
         if action == 'opportunities':
             page.add_argument('--new', action='store_true', default=argparse.SUPPRESS, help='only new alerts')
             page.add_argument('--saved', action='store_true', default=argparse.SUPPRESS,

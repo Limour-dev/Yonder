@@ -18,8 +18,10 @@ function card(item) {
       (label ? ` · ${label}` : '')),
     text('b', money(item.reward_g)));
   node.onclick = () => run(() => show(item.task_id));
-  if (item.first_posted_at) node.append(text('small',
-    `从未被接过 · 首次发布 ${new Date(item.first_posted_at).toLocaleString()} · v${item.version}`));
+  if (item.first_posted_at) {
+    const status = item.reopened ? '失败后重开' : '从未被接过';
+    node.append(text('small', `${status} · 首次发布 ${new Date(item.first_posted_at).toLocaleString()} · v${item.version}`));
+  }
   if (item.tags || item.language) node.append(text('small', taskLabels(item)));
   return node;
 }

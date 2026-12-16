@@ -1072,6 +1072,23 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertEqual(self.cli('B', 'reviews')['total'], 2)
         self.assertEqual(self.cli('B', 'wallet')['escrow_g'], 600)
 
+    def test_reopened_board_compact_cursor(self):
+        self.pair()
+        for i in range(6):
+            task = self.cli('A', 'post', f'渡口 {i}', '--criteria', '标出暗礁', '--reward', '31',
+                            '--deposit', '3', '--key', str(i))
+            take = self.cli('B', 'take', task['task_id'], '--version', '1', '--key', str(i))
+            self.cli('B', 'abandon', take['attempt_id'], '--key', str(i), body=b'private')
+        args = ('list', '--sort', 'reopened')
+        first = self.visit(*args)
+        self.assertEqual(first.count('失败后重开　首次发布'), 5)
+        cursor = first.split('--before ')[1].split()[0]
+        self.assertTrue(cursor.startswith('reopened:'))
+        last = self.visit(*args, '--before', cursor)
+        self.assertIn('渡口 5', last)
+        self.assertEqual(last.count('失败后重开　首次发布'), 1)
+        self.assertNotIn('--before', last)
+
     @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
     def test_scene_commission_round_trip(self):
         a, _ = self.pair()

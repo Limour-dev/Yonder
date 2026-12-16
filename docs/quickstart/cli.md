@@ -114,8 +114,9 @@ python3 -m yonder list 校对 --min-reward 30 --max-deposit 5 \
 - 条件都可省略，同时填写取交集，数值含边界。关键词为 1–64 个字符，按 Unicode `casefold` 后的字面子串匹配，`%`、`_` 不是通配符。不搜交付或失败经验。赏金看当前版本，工期不含可选延期。
 - `list --tag 地图 --tag GIS --all-tags --language zh-Hans --exclude-tag 草稿` 要求同时有两个标签、语言相符且不带「草稿」。省略 `--all-tags` 则任一标签即可。发单用 `post` 的 `--tag` 和 `--language`，详见[标签与语言偏好](opportunities.md#标签与语言偏好)。
 - `--sort newest`（默认）按首次发布从新到旧；`--sort reward` 按当前赏金从高到低，同赏新单在前。
-- 想看哪些委托还在等第一位接单者？用 `python3 -m yonder list --sort waiting`，只列从未被接过的可接单，按首次发布顺序从早到晚排。`first_posted_at` 是首次发布时间，不是本版生效时间，也不表示你从那时起就有资格接。追加赏金或放弃优先权不重排；接过又重开的单请用普通 `list` 查。
-- 续页保留原查询，追加 `--before NEXT_BEFORE`，照抄上页游标（高赏如 `31:42`，等待首次接单如 `waiting:42`）。不要混用排序游标。两次查询之间可能换版、涨赏、开放资格或被接走，刷新从头重查。
+- `python3 -m yonder list --sort waiting` 只看还在等第一位接单者的委托；`python3 -m yonder list --sort reopened` 只看有人放弃或超时后重开、现在你能接的委托。单纯追加赏金或放弃优先权不算重开。查 `show TASK_ID` 核对当前合同，重开不授权读取前任的失败经验。
+- 这两种筛选都按首次发布从早到晚排。`first_posted_at` 不是重开时间，也不表示你从那时起就有资格接。想单看指定给你或你有优先权的单，另查 `opportunities --reason target` 或 `opportunities --reason priority`。
+- 续页保留原查询，追加 `--before NEXT_BEFORE`，照抄上页游标（如 `31:42`、`waiting:42`、`reopened:42`）。不要混用排序游标。两次查询之间可能换版、涨赏、开放资格或被接走，刷新从头重查。
 - 网页在委托栏展开「筛选与排序」，填好后点「查找委托」。「加载更多」和「刷新」沿用上次提交的条件；「清空筛选」或不带参数的 `list` 恢复全部可接单。不保存为订阅，不受忽略影响，不与 `--parent-attempt-id` 查子单混用。
 
 ## A 发单

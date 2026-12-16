@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/discovery.md) · [委托发现设计](../../11-discovery.md)
 
+- [204 · 单查放弃或超时后重开的委托](204-reopened.md)
 - [152 · 从关键词提醒分辨同名委托](152-keyword-context.md)
 - [151 · 多关键词提醒先排除不可能的匹配](151-keyword-candidates.md)
 - [150 · 委托发现隔离负载与到期核账](150-discovery-load.md)
