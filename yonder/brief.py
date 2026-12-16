@@ -118,7 +118,8 @@ class References:
 
 def page(result, limit, action):
     items = result['items']
-    if len(items) > limit:
+    # An explicit board sample is a single draw, not a resumable prefix.
+    if len(items) > limit and 'sample_pool' not in result:
         if action == 'unread':  # Acknowledging a reviewed prefix advances this queue, not --before.
             result['more'] = True
         elif action in ID_CURSORS:

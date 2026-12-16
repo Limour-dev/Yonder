@@ -4,6 +4,8 @@
 
 `list --outside-tags` 只找有标签、且不含本人已保存的偏好或排除标签的单。没有偏好标签时不列候选。只比较标签，不套用偏好语言、全中要求或关键词订阅；可叠加本次 `--tag`、`--language` 和排序。用 `opportunities` 核对偏好，改过后从头查。
 
+`list --sample 3` 从所有符合条件的可接单中等概率抽取最多 3 份，单次不重复。可选 1–20 份，能叠加筛选和排序，例如 `list --outside-tags --sort waiting --sample 2`。不翻页，重查可能重复。去掉 `--sample` 可按页遍历。
+
 签约前读 `--detail show TASK_ID`，确认双方、版本、验收条件、赏金、押金、期限、全部条款和 `eligible_to_take`，用 `wallet` 查预算。认人看成员编号，指名和排除不能保密，也不约束子单。发单即托管赏金，接单即押款。只在本人明确授权的预算和披露范围内行动。
 
 `post` 与 `take` 两边条款须一致，工期与分配查 `help terms`，约仲裁席前查 `help panel` 和[仲裁规则](cases.md)。默认条款下用 `take TASK_ID --version VERSION --key TAKE_KEY`，签成从 `work` 找本轮[交付](journal.md)。离线也计时，**超时失去全部押金**。

@@ -132,6 +132,8 @@ def board(page, action='list'):
         return
     if page.get('tag_scope') == 'outside_preferences':
         yield '  偏好标签之外　只看有标签且不含本人偏好或排除标签的委托。'
+    if 'sample_pool' in page:
+        yield f"  符合条件的可接委托 {page['sample_pool']} 份，随机抽取 {len(page['items'])} 份。重查可能重复。"
     prefs = page.get('preferences')
     if prefs:
         labels = []

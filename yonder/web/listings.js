@@ -288,6 +288,7 @@ function renderList(action, before, page, filters = {}, stale = false) {
     }
     if (filtered) {
       heading += filters.outside_tags ? ' · 偏好标签之外' : ' · 查询结果';
+      if (page.sample_pool !== undefined) heading += ` · 符合条件 ${page.sample_pool} 份，随机抽取 ${page.items.length} 份`;
       empty = page.tag_scope === 'no_preferred_tags'
         ? '尚未设置偏好标签，无法比较。可在「委托提醒」设置，或清空筛选查看全部可接委托。'
         : '没有符合条件的可接委托。可调整条件或清空筛选。';

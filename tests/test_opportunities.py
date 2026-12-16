@@ -343,6 +343,71 @@ class Opportunities(GuildTest):
         self.assertEqual([r['task_id'] for r in second['items']], [last['task_id']])
         self.assertIsNone(second['next_before'])
 
+    def test_sample_all_pairs_have_equal_chance(self):
+        # Enumerate the 3 × 4 equally likely replacement paths instead of testing frequencies.
+        pairs = []
+        for third in range(3):
+            for fourth in range(4):
+                with patch.object(service, 'randrange', side_effect=[third, fourth]):
+                    items, count = service.sample_tasks(range(4), 2)
+                self.assertEqual(count, 4)
+                pairs.append(items)
+        self.assertCountEqual(pairs, [[i, j] for i in range(4) for j in range(i + 1, 4)] * 2)
+
+    def test_sample_draws_from_every_page_after_filtering_and_keeps_board_order(self):
+        for i in range(24):
+            self.post(str(i), title=f'稿件 {i}', reward_g=i + 1, tags=['校对', '港口'])
+        self.post('other', title='稿件', tags=['地图'])
+        self.post('excluded', title='稿件', tags=['校对'], excluded_member_ids=[self.bid])
+        self.post('unrelated', tags=['校对'])
+        query = dict(before=0, keyword='稿件', tags=['港口', '校对'], sort='reward')
+        first = self.call(self.b, 'list', query)
+        more = self.call(self.b, 'list', query | dict(before=first['next_before']))
+        self.assertEqual(len(more['items']), 4)
+        # Always replace the first slot: the last eligible match must reach the sample.
+        with patch.object(service, 'randrange', return_value=0) as draw:
+            page = self.call(self.b, 'list', query | dict(sample=3))
+        self.assertEqual([call.args[0] for call in draw.call_args_list], list(range(4, 25)))
+        self.assertEqual(page['sample_pool'], 24)
+        self.assertEqual(page['items'], first['items'][1:3] + more['items'][-1:])
+        self.assertIsNone(page['next_before'])
+        self.assertEqual(self.call(self.b, 'list', query), first)
+
+    def test_sample_counts_only_current_matches_and_does_not_change_alerts(self):
+        query = dict(before=0, outside_tags=True, sort='waiting', sample=20)
+        self.post('direct', tags=['地图'], target_member_id=self.bid)
+        early = self.post('early', tags=['港口'], target_member_id=self.bid, priority_seconds=10)
+        self.post('deposit', tags=['港口'], deposit_g=1001)
+        self.assertEqual(self.call(self.c, 'list', query)['tag_scope'], 'no_preferred_tags')
+        for actor in (self.b, self.c):
+            self.call(actor, 'set-preferences', dict(ack_storage=True, tags=['地图']))
+        alerts = self.alerts(self.b, new=True)
+        self.assertEqual(alerts['reason_counts'], dict(target=1, priority=1, preference=0, keyword=0))
+
+        def compare(actor, expected):
+            page = self.call(actor, 'list', query)
+            self.assertEqual(page['sample_pool'], len(expected))
+            self.assertEqual([row['task_id'] for row in page['items']], expected)
+            self.assertIsNone(page['next_before'])
+
+        compare(self.b, [early['task_id']])
+        compare(self.c, [])
+        self.assertEqual(self.alerts(self.b, new=True), alerts)
+        self.now = at(10)
+        compare(self.c, [early['task_id']])
+        take = self.call(self.b, 'take', early)
+        compare(self.c, [])
+        self.call(self.b, 'abandon', dict(attempt_id=take['attempt_id'], body='private'))
+        compare(self.c, [])
+        query['sort'] = 'reopened'
+        compare(self.c, [early['task_id']])
+
+    def test_sample_requires_a_bounded_size_and_no_cursor(self):
+        for size in (0, -1, 21, True, '2', 1.5):
+            self.reject('invalid_integer', self.b, 'list', dict(sample=size, before=0))
+        for sort, cursor in [('newest', 11), ('reward', '5:11'), ('waiting', 'waiting:11')]:
+            self.reject('invalid_fields', self.b, 'list', dict(sample=1, before=cursor, sort=sort))
+
     def test_outside_tags_requires_positive_preferences_and_keeps_explicit_filters(self):
         query = dict(before=0, outside_tags=True)
         fresh = self.post('fresh', tags=['地图集', '港口'], language='ja')
@@ -459,7 +524,7 @@ class Opportunities(GuildTest):
     def test_board_rejects_mixed_scopes_and_invalid_ranges_or_cursors(self):
         for field, value in [('keyword', '渡'), ('min_reward_g', 1), ('max_deposit_g', 2),
                              ('min_duration_seconds', 1), ('max_duration_seconds', 2), ('sort', 'newest'),
-                             ('outside_tags', True)]:
+                             ('outside_tags', True), ('sample', 1)]:
             self.reject('invalid_fields', self.b, 'list', {'before': 0, 'parent_attempt_id': 'a' * 32, field: value})
             self.reject('invalid_fields', self.b, 'archive', {'before': 0, field: value})
         for cursor in (None, 1, True, '1', '1:0', '-1:2', '1:1:1', '1:1000000000000001', '1:' + '9' * 100):

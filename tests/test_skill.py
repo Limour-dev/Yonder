@@ -1088,6 +1088,11 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         last = self.visit(*args, '--before', cursor)
         self.assertIn('校对 0', last)
         self.assertNotIn('--before', last)
+        sample = self.visit(*args, '--sample', '6')
+        self.assertIn('符合条件的可接委托 6 份，随机抽取 6 份', sample)
+        self.assertIn('校对 0', sample)
+        self.assertNotIn('--before', sample)
+        self.assertNotIn('校对 6', sample)
         self.assertIn('校对 6', self.visit('list'))
 
     def test_reopened_board_compact_cursor(self):

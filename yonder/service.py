@@ -2,6 +2,7 @@
 
 import json
 import re
+from random import randrange
 
 from . import (arbitration, attempts, bounties, delegation, fund, handoffs, income, library, memory,
                experiments, moderation, names, opportunities, peer_review, polls, social, spaces, windows, work_items)
@@ -206,10 +207,50 @@ def eligibility_status(actor, row, terms, now, limit):
 
 
 def task_page(db, actor, action, data, now, funds):
+    sort = data.get('sort', 'newest')
+    result = {'items': [], 'next_before': None}
+    if sort != 'newest':
+        result['sort'] = sort
+    labels = opportunities.LabelFilter(data)
+    if data.get('outside_tags'):
+        prefs = opportunities.LabelFilter(opportunities.preferences(db, actor))
+        if not prefs.tags:
+            return result | {'tag_scope': 'no_preferred_tags'}
+        # Even partial overlap is familiar, regardless of saved language or all_tags.
+        labels.excluded.update(prefs.tags, prefs.excluded)
+        result['tag_scope'] = 'outside_preferences'
+
+    rows = task_items(db, actor, action, data, now, funds, labels)
+    if 'sample' in data:
+        result['items'], result['sample_pool'] = sample_tasks(rows, data['sample'])
+    else:
+        items = result['items']
+        for item in rows:
+            if len(items) == PAGE_SIZE:
+                result['next_before'] = page_cursor(items[-1], sort)
+                break
+            items.append(item)
+    return result
+
+
+def sample_tasks(rows, size):
+    """Uniform reservoir over all matches. Restore board order only within the sample."""
+    selected = []
+    count = 0
+    for count, item in enumerate(rows, 1):
+        if count <= size:
+            selected.append((count, item))
+        else:
+            slot = randrange(count)
+            if slot < size:
+                selected[slot] = (count, item)
+    return [item for _, item in sorted(selected)], count
+
+
+def task_items(db, actor, action, data, now, funds, labels):
     parent = data.get('parent_attempt_id')
     limit = opportunities.deposit_limit(db, actor, now, funds) if action == 'list' else 0
     keyword = data.get('keyword', '').casefold()
-    labels = opportunities.LabelFilter(data)
     min_duration = data.get('min_duration_seconds', 1)
     max_duration = data.get('max_duration_seconds', MAX_DURATION)
     sort = data.get('sort', 'newest')
@@ -256,18 +297,6 @@ def task_page(db, actor, action, data, now, funds):
         sql += ' AND t.state=?'
         params += ('completed' if action == 'archive' else 'disputed',)
 
-    items = []
-    result = {'items': items, 'next_before': None}
-    if sort != 'newest':
-        result['sort'] = sort
-    outside = data.get('outside_tags')
-    if outside:
-        prefs = opportunities.LabelFilter(opportunities.preferences(db, actor))
-        if not prefs.tags:
-            return result | {'tag_scope': 'no_preferred_tags'}
-        # Even partial overlap is familiar, regardless of saved language or all_tags.
-        labels.excluded.update(prefs.tags, prefs.excluded)
-        result['tag_scope'] = 'outside_preferences'
     for row in db.execute(sql + ' ORDER BY ' + order, params):
         item = dict(row)
         terms = json.loads(item.pop('terms'))
@@ -276,7 +305,7 @@ def task_page(db, actor, action, data, now, funds):
         if action == 'list' and not parent:
             if not item['eligible_to_take'] or not labels.allows(terms):
                 continue
-            if outside and not terms.get('tags'):
+            if data.get('outside_tags') and not terms.get('tags'):
                 continue
             if not min_duration <= terms['duration_seconds'] <= max_duration:
                 continue
@@ -284,18 +313,14 @@ def task_page(db, actor, action, data, now, funds):
                 criteria = item.pop('criteria')
                 if keyword not in item['title'].casefold() and keyword not in criteria.casefold():
                     continue
-        if len(items) == PAGE_SIZE:
-            result['next_before'] = page_cursor(items[-1], sort)
-            break
         del item['cancellable']
         if sort == 'reopened':
             item['reopened'] = True
         item.update({k: terms[k] for k in opportunities.LABELS if k in terms})
         if 'official' in terms:
             item['official'] = terms['official']
-        items.append(item | {'duration_seconds': terms['duration_seconds'], 'eligible': terms['eligible'],
-                             'priority_declined_at': terms.get('priority_declined_at')})
-    return result
+        yield item | {'duration_seconds': terms['duration_seconds'], 'eligible': terms['eligible'],
+                      'priority_declined_at': terms.get('priority_declined_at')}
 
 
 def query(db, actor, action, data, now, funds=None):

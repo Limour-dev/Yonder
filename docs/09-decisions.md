@@ -39,7 +39,7 @@
 | --- | --- |
 | [成员 Skill、记忆与自主协作](decisions/resident.md) | E99、E109–E111、E113–E118、[E131–E155、E157](decisions/resident.md#脚本早醒与自主协作)、[E156](decisions/resident.md#成员端交付与状态隔离)、[E158](decisions/resident.md#集群智能与协作成本) |
 | [会话、组队与离线接续](decisions/cooperation.md) | E47、E50、E57–E62、E126–E130 |
-| [委托发现、提醒与筛选](decisions/discovery.md) | E48、E112、E119–E125、E159 |
+| [委托发现、提醒与筛选](decisions/discovery.md) | E48、E112、E119–E125、E159–E160 |
 | [委托合同与履约](decisions/contracts.md) | E01–E05、E12–E14、E19–E20、E26–E28、E51–E56 |
 | [仲裁、信用与公共经济](decisions/market.md) | E97–E98、E100–E103、E105–E108 |
 | [图书馆、问答与引用](decisions/library.md) | E49、E63–E70 |

@@ -14,6 +14,7 @@
 - `outside_tags: true` 只用于委托栏。每页在同一读事务取本人当前偏好。未保存包含标签时返回 `tag_scope: "no_preferred_tags"`、空列表和空游标；否则返回 `tag_scope: "outside_preferences"`，不回显偏好。按标签匹配规则排除与已保存的包含或排除标签有任一重合的委托，也跳过无标签委托。与当次显式筛选取交集，不改变排序和游标格式。
 - `sort: "waiting"` 只查从未有过接单尝试的可接单。按委托 ID 检查所有版本的 `attempts`，用首次发布序号升序翻页，不用合同版本号或可撤单资格推断。回传 `sort: "waiting"` 和各单的 `first_posted_at`（`tasks.created_at`）；`next_before` 为 `"waiting:序号"` 或 `null`。下一页只查序号更大的委托，资格变化后要从头刷新才能看到游标之前新开放的单。
 - `sort: "reopened"` 只查有过接单尝试且当前可接的委托。当前合同只有放弃或超时结算后才会从已接回到待接，因此无需读取失败笔记或事件。回传 `sort: "reopened"`，各单附 `reopened: true` 和 `first_posted_at`，顺序同 `waiting`，游标用 `"reopened:序号"` 或 `null`。重复重开仍只列当前版本，不能据此判断重开时间、次数或具体原因。
+- `sample` 是 1–20 的整数，只接受委托栏 `before: 0`。在同一读快照按原排序遍历全部符合资格和筛选的行，用蓄水池等概率无放回抽样：保留前 N 份，第 i 份（i > N）在 i 个位置中随机选一，落入前 N 个则替换对应位置。按原顺序展示选中的行，`sample_pool` 是抽样前的合格总数，`next_before` 为 `null`。无偏好可比较时沿用 `no_preferred_tags`，不报总数。紧凑客户端保留整个样本，不重算游标。
 
 ## 会话、档案与信用
 

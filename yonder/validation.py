@@ -193,6 +193,10 @@ def validate(action, data, key):
         else:
             fields.update({k: v for k, v in opportunities.FILTERS.items() if k in data})
     if action == 'list' and 'parent_attempt_id' not in data:
+        if 'sample' in data:
+            if data.get('before') != 0:
+                raise Problem('invalid_fields', 'a random sample has no cursor; start with before=0')
+            fields['sample'] = int
         if 'outside_tags' in data:
             fields['outside_tags'] = bool
         if 'keyword' in data:
@@ -252,6 +256,8 @@ def validate(action, data, key):
             upper = MAX_DURATION if field.endswith('_seconds') else MAX_G
             if field == 'chat_limit':
                 lower, upper = 0, PAGE_SIZE
+            elif field == 'sample':
+                upper = PAGE_SIZE
             if type(value) is not int or not lower <= value <= upper:
                 raise Problem('invalid_integer', f'{field}: expected integer {lower}..{upper}')
         elif limit is list:

@@ -136,6 +136,9 @@ def pages(commands):
         if action == 'list':
             board = page.add_argument_group('board only: match title or criteria; omit with --parent-attempt-id')
             label_options(board)
+            board.add_argument('--sample', type=int, metavar='N', default=argparse.SUPPRESS,
+                               help='draw up to N (1-20) uniformly from all eligible matches; keep sort order; '
+                                    'no pagination, repeats possible on refresh')
             board.add_argument('--outside-tags', action='store_true', default=argparse.SUPPRESS,
                                help='only tagged tasks sharing no saved preferred or excluded tags; '
                                'requires at least one saved preferred tag')

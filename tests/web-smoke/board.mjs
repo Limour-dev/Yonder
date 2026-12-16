@@ -24,6 +24,12 @@ test('Board: search live contracts, page through ties and clear filters', async 
   await check(`q('items').childElementCount === 21 && q('more').hidden && !q('items').textContent.includes('稿件 21')`);
   await click('#refresh');
   await check(`${first} === '稿件 0' && q('findTasks').elements.keyword.value === '地名' && !q('more').hidden`);
+  await evaluate(`f.sample.value = 3`);
+  await click('#findTasks button');
+  await check(`q('items').childElementCount === 3 && q('more').hidden &&
+    q('heading').textContent.includes('符合条件 21 份，随机抽取 3 份')`);
+  await click('#refresh');
+  await check(`q('items').childElementCount === 3 && f.sample.value === '3' && q('more').hidden`);
   await evaluate(`f.tags.value = '绘图 gis'; f.all_tags.checked = true; f.language.value = 'zh-hans'`);
   await click('#findTasks button');
   await check(`${first} === '稿件 0' && q('items').childElementCount === 1 && q('items').textContent.includes('GIS')`);
@@ -31,7 +37,7 @@ test('Board: search live contracts, page through ties and clear filters', async 
   await click('#findTasks button');
   await check(`q('items').textContent.includes('清空筛选') && q('more').hidden`);
   await click('#clearBoard');
-  await check(`${first} === '稿件 21' && !q('findTasks').elements.keyword.value && !q('findTasks').elements.sort.value`);
+  await check(`${first} === '稿件 21' && !q('findTasks').elements.keyword.value && !f.sort.value && !f.sample.value`);
   await click('#boardOptions summary');
   await evaluate(`f.outside_tags.checked = true`);
   await click('#findTasks button');

@@ -504,6 +504,8 @@ class TwoClients(ClientCase):
         self.assertEqual(page['preferences'], dict(tags=['地理'], excluded_tags=['草稿'], language='en'))
         row, = self.cli('B', 'list', '--outside-tags', '--tag', '声音')['items']
         self.assertEqual(row['task_id'], task)
+        sample = self.cli('B', 'list', '--outside-tags', '--tag', '声音', '--sample', '3')
+        self.assertEqual((sample['sample_pool'], sample['items'], sample['next_before']), (1, [row], None))
         self.cli('B', 'bookmark', task, '--version', '1', '--key', 'saved')
         seen = ('mark-seen', task, '--version', '1', '--key', 'read')
         confirmed = self.cli('B', *seen)

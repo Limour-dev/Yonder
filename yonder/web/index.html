@@ -630,6 +630,8 @@
               <option value="waiting">只看从未被接过的，最早发布在前</option>
               <option value="reopened">只看放弃或超时后重开的，最早发布在前</option>
             </select></label>
+            <label>随机抽取（份）<input name="sample" type="number" min="1" max="20" placeholder="1–20，留空则按页查看"></label>
+            <small>从所有符合条件的可接委托中等概率抽取，再按所选顺序展示。一次不重复，刷新重抽可能重复。</small>
             <button>查找委托</button> <button type="button" class="quiet" id="clearBoard">清空筛选</button>
           </form>
         </details>
