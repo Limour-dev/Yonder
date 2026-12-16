@@ -178,6 +178,28 @@ test('Opt-in spaces: join, establish, invite, transfer and leave across clients'
   await click('#workUpdate button');
   await check(`!visible('workLease') && !visible('workUpdate') && q('spaceContent').textContent.includes('已完成')`);
   assert.equal(read().note, 'verified');
+  await check(`!visible('workReview')`);
+  const share = ['--version', '2', '--share-with-future'];
+  const second = cli(['open-work', space_id, 'review me', ...share, '--key', 'draft'], 'chapter', 'C').work_id;
+  cli(['claim-work', second, ...share, '--revision', '1', '--duration-seconds', '300', '--key', 'claim'], '', 'C');
+  const draft = cli(['update-work', second, 'progress', ...share, '--revision', '2', '--key', 'update'], 'draft', 'C');
+  await click('#spaceContent > button');
+  await click('#spaceContent article button');
+  await check(`visible('workReview') && !visible('workLease') && q('spaceContent').textContent.includes('${draft.event_id}')`);
+  await evaluate(`q('workReview').elements.body.value='<i>check</i>'`);
+  await click('#workReview input');
+  await click('#workReview button');
+  const [review] = cli(['work-reviews', second], '', 'C').items;
+  assert.equal(review.reviewer_id, founder);
+  assert.equal(review.current, true);
+  assert.equal(review.note_id, draft.event_id);
+  await check(`!q('workReview').elements.share.checked`);
+  cli(['update-work', second, 'done', ...share, '--revision', '3', '--key', 'finish'], 'final', 'C');
+  await click('#spaceContent > button:nth-of-type(3)');
+  await check(`!visible('workReview') && q('spaceContent').textContent.includes('旧版 · 版次 3') &&
+    q('spaceContent').textContent.includes('<i>check</i>') && !q('spaceContent').querySelector('i')`);
+  await click('#spaceContent > button');
+  await check(`visible('workReview') && q('spaceContent').textContent.includes('已完成')`);
   await click('#spaceContent > button');
   await click('#spaceContent > button');
   await click('#spaceContent > button:last-child');

@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [172 · 空间工作项独立复核](172-work-reviews.md)
 - [171 · 空间无偿工作板与限时认领](171-space-work.md)
 - [170 · 空间提案与退组终止](170-space-polls.md)
 - [168 · 空间讨论与入组历史边界](168-space-discussion.md)

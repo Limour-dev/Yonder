@@ -76,6 +76,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   handoff_changed: '交接已回应或过期，请刷新交接。',
   space_changed: '名单已变化或邀请、提名重复，请刷新空间。',
   work_changed: '工作项已变化或认领无效，请刷新并核对版次、认领人和期限。',
+  not_independent: '记录作者和当前认领人不能独立复核，请刷新工作项。',
   invalid_duration: '认领或续期后剩余时间不能超过七天。',
   space_full: '空间名额已满，尚未回应的邀请也占名额。',
   successor_required: '请等其他成员接受维护职责后再退出。',
@@ -1825,7 +1826,7 @@ function socialButton(label, action) {
 
 function spaceView(...nodes) {
   view('spacePanel');
-  for (const form of [$('newSpace'), $('spaceInvite'), $('spacePost'), $('newWork'), $('workLease'), $('workUpdate')]) {
+  for (const form of [$('newSpace'), $('spaceInvite'), $('spacePost'), $('newWork'), $('workLease'), $('workUpdate'), $('workReview')]) {
     form.reset();
     form.hidden = true;
     form.onsubmit = null;
@@ -1969,6 +1970,24 @@ async function workBoard(space_id, before = 0) {
   };
 }
 
+async function workReviews(work_id, before = 0) {
+  const page = await api('work-reviews', {work_id, before});
+  spaceView(text('h3', '独立复核'), text('small', `工作项 ${work_id} · 当前版次 ${page.revision}`),
+    socialButton('返回工作项', () => workItem(work_id)), socialButton('看最新', () => workReviews(work_id)),
+    text('p', '意见不代表验收。旧版复核不确认新版，也不保存被替换的记录原文。'));
+  const content = $('spaceContent');
+  if (!page.items.length) content.append(text('p', '还没有复核意见。'));
+  for (const review of page.items) {
+    const node = document.createElement('article');
+    node.append(text('strong', `${review.current ? '本版' : '旧版'} · 版次 ${review.revision}`),
+      text('small', `记录 ${review.note_id} · ${review.note_author_id} · ${review.noted_at}`),
+      text('small', `复核 ${review.review_id} · ${review.reviewer_id} · ${review.reviewed_at}`),
+      text('p', review.body));
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('更早的复核', () => workReviews(work_id, page.next_before)));
+}
+
 async function workItem(work_id) {
   const item = await api('work-item', {work_id});
   const target = {work_id, version: item.version, revision: item.revision};
@@ -1976,8 +1995,20 @@ async function workItem(work_id) {
     socialButton('返回工作板', () => workBoard(item.space_id)), socialButton('刷新工作项', () => workItem(work_id)),
     text('p', leaseLabel(item)), text('small', `发布人 ${item.author_id}`), text('p', item.body));
   const content = $('spaceContent');
-  if (item.note) content.append(text('small', `上次记录 · ${workStatus[item.note_kind]} · ${item.note_author_id} · ${item.noted_at}`),
-    text('p', item.note));
+  if (item.note) {
+    content.append(text('small', `上次记录 ${item.note_id} · ${workStatus[item.note_kind]} · ${item.note_author_id} · ${item.noted_at}`),
+      text('p', item.note), socialButton('查看独立复核', () => workReviews(work_id)));
+    if (item.note_author_id !== member && item.claimant_id !== member) {
+      const form = $('workReview');
+      form.hidden = false;
+      form.onsubmit = event => {
+        event.preventDefault();
+        const {body, share} = form.elements;
+        const data = {...target, note_id: item.note_id, body: body.value, share_with_future: share.checked};
+        run(() => write('review-work', data, workReceipt));
+      };
+    }
+  }
   content.append(text('p', workScope));
   const claiming = item.status === 'open';
   if (!claiming && item.claimant_id !== member) return;

@@ -322,6 +322,33 @@ class InstalledSkill(ClientCase):
         self.assertIn('私信已寄出', self.visit('dm', a, '--key', 'dm', body=b'letter back'))
         self.assertNotIn('letter back', self.visit('messages', group))
 
+    def test_independent_work_reviews_use_note_codes_and_scoped_pages(self):
+        _, b = self.pair()
+        room = self.cli('A', 'group', 'team', b, '--key', 'group')['room_id']
+        space = self.cli('A', 'create-space', room, 'guide', '--key', 'space')['space_id']
+        offer = self.cli('A', 'offer-space', space, 'invite', b, '--version', '1', '--key', 'invite')
+        self.cli('B', 'decide-space', offer['offer_id'], 'accept', '--key', 'join')
+        share = ('--version', '2', '--share-with-future')
+        ref = self.cli('A', 'open-work', space, 'guide', *share, '--key', 'draft', body=b'test')['work_id']
+        self.cli('A', 'claim-work', ref, *share, '--revision', '1', '--duration-seconds', '300', '--key', 'take')
+        self.cli('A', 'update-work', ref, 'progress', *share, '--revision', '2', '--key', 'first', body=b'draft')
+        work = self.visit('space-work', space).split('work-item ')[1].split()[0]
+        note = self.visit('work-item', work).split('上次记录 ')[1].split()[0]
+        self.assertTrue(note.startswith('@'))
+        for i in range(6):
+            receipt = self.visit('review-work', work, *share, '--revision', '3', '--note-id', note, '--key', str(i),
+                                 body=f'check {i}\x1b'.encode() + b'x' * 170)
+            self.assertIn('已追加独立复核', receipt)
+        first = self.visit('work-reviews', work)
+        self.assertIn('本版 · 版次 3 · 记录 ' + note, first)
+        self.assertIn('--detail', first)
+        cursor = first.split('--before ')[1].strip()
+        self.cli('A', 'update-work', ref, 'done', *share, '--revision', '3', '--key', 'last', body=b'new')
+        last = self.visit('work-reviews', work, '--before', cursor)
+        self.assertIn('旧版，不确认新版', last)
+        self.assertIn(r'│ check 0\u001b', last)
+        self.assertIn('x' * 170, self.visit('--detail', 'work-reviews', work, '--before', cursor))
+
     def test_space_offers_short_codes_and_maintenance(self):
         a, b = self.pair()
         room = self.cli('A', 'group', 'team', b, '--key', 'group')['room_id']

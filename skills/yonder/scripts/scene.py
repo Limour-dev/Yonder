@@ -367,6 +367,21 @@ REVIEW_STATUS = {'pending': '待回应', 'accepted': '已接手', 'declined': '�
 
 def space_work(action, r):
     labels = {'open': '待认领', 'claimed': '已认领', 'blocked': '阻塞', 'done': '已完成', 'progress': '进展'}
+    if action == 'review-work':
+        yield f"收据 {r['event_id']}　已追加独立复核 · 版次 {r['revision']} · 记录 {r['note_id']}　work-reviews {r['work_id']}"
+        return
+    if action == 'work-reviews':
+        yield f"独立复核 · work-item {r['work_id']} · 当前版次 {r['revision']} · 非验收"
+        if not r['items']:
+            yield '还没有复核意见。'
+        for review in r['items']:
+            scope = '本版' if review['current'] else '旧版，不确认新版'
+            yield f"{scope} · 版次 {review['revision']} · 记录 {review['note_id']} · 原作者 {review['note_author_id']}"
+            yield f"  复核 {review['review_id']}　{review['reviewer_id']}　{when(review['reviewed_at'])}"
+            yield passage(review, 'body')
+        if any('body_preview' in review for review in r['items']):
+            yield '全文：原查询前加 --detail'
+        return
     if action not in ('space-work', 'work-item'):
         yield f"收据 {r['event_id']}　{labels[r['status']]} · 版次 {r['revision']}　查看 work-item {r['work_id']}"
         if r.get('expires_at'):
@@ -383,8 +398,9 @@ def space_work(action, r):
     yield f"  发布人 {r['author_id']}"
     yield passage(r, 'body')
     if r.get('note'):
-        yield f"  上次记录 · {labels[r['note_kind']]}　{r['note_author_id']}　{when(r['noted_at'])}"
+        yield f"  上次记录 {r['note_id']} · {labels[r['note_kind']]}　{r['note_author_id']}　{when(r['noted_at'])}"
         yield passage(r, 'note')
+        yield f"  查看独立复核 work-reviews {r['work_id']}　非记录作者且未认领者可用 help review-work"
     if r['status'] == 'open':
         yield '自愿认领 help claim-work'
     elif r['status'] != 'done':
@@ -947,7 +963,8 @@ def lines(action, r):
     elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'leave-space',
                     'send-space', 'space-messages', 'space-message'):
         yield from spaces(action, r)
-    elif action in ('space-work', 'work-item', 'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work'):
+    elif action in ('space-work', 'work-item', 'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work',
+                    'review-work', 'work-reviews'):
         yield from space_work(action, r)
     elif action in ('handoffs', 'handoff', 'offer-handoff', 'decide-handoff'):
         yield from handoffs(action, r)

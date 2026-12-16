@@ -144,6 +144,8 @@ class TwoClients(ClientCase):
         self.cli('C', 'claim-work', work, *share, '--revision', '1', '--duration-seconds', '300', '--key', 'take')
         update = ('update-work', work, 'blocked', *share, '--revision', '2', '--key', 'stop')
         saved = self.cli('C', *update, body=b'missing intro')
+        review = ('review-work', work, *share, '--revision', '3', '--note-id', saved['event_id'], '--key', 'check')
+        checked = self.cli('B', *review, body=b'confirmed')
         self.cli('C', 'leave-space', ref, '--version', '2', '--key', 'out')
         self.restore_snapshot('space-backup')
         self.assertEqual(self.cli('C', *accept), receipt)
@@ -152,6 +154,10 @@ class TwoClients(ClientCase):
         self.cli('C', 'space-message', ref, message, error='not_found')
         self.cli('C', 'poll', poll, error='not_found')
         self.cli('C', 'work-item', work, error='not_found')
+        self.cli('C', 'work-reviews', work, error='not_found')
+        self.assertEqual(self.cli('B', *review, body=b'confirmed'), checked)
+        opinion, = self.cli('B', 'work-reviews', work)['items']
+        self.assertEqual((opinion['body'], opinion['current'], opinion['note_id']), ('confirmed', False, saved['event_id']))
         self.assertEqual(self.cli('C', *update, body=b'missing intro'), saved)
         self.assertNotIn('missing intro', str(saved))
         board = self.cli('B', 'space-work', ref)['items'][0]

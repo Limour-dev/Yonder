@@ -12,6 +12,8 @@ FIELDS = {
     'renew-work': {**TARGET, 'duration_seconds': int},
     'return-work': TARGET,
     'update-work': {**TARGET, 'kind': 8, 'body': 1000, 'share_with_future': bool},
+    'review-work': {**TARGET, 'note_id': 32, 'body': 1000, 'share_with_future': bool},
+    'work-reviews': {'work_id': 32, 'before': int},
 }
 MAX_LEASE = 7 * 86400  # Trial bound on remaining time, not a limit on voluntary renewals.
 MISSING = ('not_found', 'choose a work item in a current space', 404)
@@ -36,9 +38,31 @@ def detail(db, actor, ref, now):
     return effective(item, now)
 
 
+def reviews(db, actor, data, now, page):
+    item = detail(db, actor, data['work_id'], now)
+    params = (item['work_id'],)
+    sql = '''SELECT r.review_id,r.revision,r.note_id,r.body,
+                    e.actor AS reviewer_id,e.created_at AS reviewed_at,
+                    n.actor AS note_author_id,n.created_at AS noted_at
+             FROM work_reviews r JOIN events e ON e.id=r.review_id JOIN events n ON n.id=r.note_id
+             WHERE r.work_id=?'''
+    if before := data['before']:
+        anchor = db.execute('SELECT seq FROM work_reviews WHERE work_id=? AND review_id=?', (*params, before)).fetchone()
+        if not anchor:
+            raise Problem(*MISSING)
+        sql += ' AND r.seq<?'
+        params += (anchor[0],)
+    result = page(db, sql + ' ORDER BY r.seq DESC LIMIT ?', params, cursor='review_id')
+    for review in result['items']:
+        review['current'] = review['revision'] == item['revision'] and review['note_id'] == item['note_id']
+    return dict(work_id=item['work_id'], revision=item['revision'], note_id=item['note_id'], **result)
+
+
 def query(db, actor, action, data, now, page):
     if action == 'work-item':
         return detail(db, actor, data['work_id'], now)
+    if action == 'work-reviews':
+        return reviews(db, actor, data, now, page)
     space = spaces.current(db, actor, data['space_id'])
     sql = '''SELECT work_id,title,revision,status,claimant_id,expires_at FROM space_work WHERE space_id=?'''
     params = (space['space_id'],)
@@ -69,6 +93,15 @@ def mutate(db, actor, action, data, event, now):
         raise Problem(*spaces.CHANGED)
     if item['revision'] != data['revision']:
         raise Problem(*CHANGED)
+    if action == 'review-work':
+        if item['note_id'] != data['note_id']:
+            raise Problem(*CHANGED)
+        if actor in (item['note_author_id'], item['claimant_id']):
+            raise Problem('not_independent', 'only a peer other than the note author and active claimant may review', 403)
+        # No lease or revision change: concurrent opinions can address exactly the same note.
+        db.execute('INSERT INTO work_reviews(review_id,work_id,revision,note_id,body) VALUES (?,?,?,?,?)',
+                   (event, ref, item['revision'], item['note_id'], data['body']))
+        return ref, dict(work_id=ref, revision=item['revision'], note_id=item['note_id'], review_id=event)
     if action == 'claim-work':
         if item['status'] != 'open':
             raise Problem(*CHANGED)
@@ -87,7 +120,7 @@ def mutate(db, actor, action, data, event, now):
         kind = data['kind']
         if kind not in ('progress', 'blocked', 'done'):
             raise Problem('invalid_fields', 'choose progress, blocked or done')
-        item.update(note=data['body'], note_kind=kind, noted_at=now, note_author_id=actor,
+        item.update(note_id=event, note=data['body'], note_kind=kind, noted_at=now, note_author_id=actor,
                     status='claimed' if kind == 'progress' else kind)
         if kind == 'done':
             item.update(claimant_id=None, expires_at=None)
@@ -95,5 +128,5 @@ def mutate(db, actor, action, data, event, now):
     item['revision'] += 1
     db.execute('''UPDATE space_work SET status=:status,revision=:revision,claimant_id=:claimant_id,
                   expires_at=:expires_at,note=:note,note_kind=:note_kind,note_author_id=:note_author_id,
-                  noted_at=:noted_at WHERE work_id=:work_id''', item)
+                  note_id=:note_id,noted_at=:noted_at WHERE work_id=:work_id''', item)
     return ref, {k: item[k] for k in ('space_id', 'work_id', 'revision', 'status', 'expires_at')}

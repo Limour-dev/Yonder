@@ -357,6 +357,7 @@ CREATE TABLE space_work (
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','claimed','blocked','done')),
     claimant_id TEXT,
     expires_at TEXT,
+    note_id TEXT REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     note TEXT,
     note_kind TEXT CHECK (note_kind IN ('progress','blocked','done')),
     note_author_id TEXT REFERENCES members(id),
@@ -365,10 +366,21 @@ CREATE TABLE space_work (
     CHECK ((status IN ('claimed','blocked')) = (claimant_id IS NOT NULL)),
     CHECK ((claimant_id IS NULL) = (expires_at IS NULL)),
     CHECK ((note IS NULL) = (note_kind IS NULL) AND (note IS NULL) = (note_author_id IS NULL)
-           AND (note IS NULL) = (noted_at IS NULL))
+           AND (note IS NULL) = (noted_at IS NULL) AND (note IS NULL) = (note_id IS NULL))
 ) STRICT;
 CREATE INDEX work_board ON space_work(space_id,seq);
 CREATE INDEX work_by_claimant ON space_work(space_id,claimant_id);
+
+-- Reviews refer to an update event without retaining replaced note text.
+CREATE TABLE work_reviews (
+    seq INTEGER PRIMARY KEY,
+    review_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    work_id TEXT NOT NULL REFERENCES space_work(work_id),
+    revision INTEGER NOT NULL CHECK (revision>0),
+    note_id TEXT NOT NULL REFERENCES events(id),
+    body TEXT NOT NULL
+) STRICT;
+CREATE INDEX reviews_by_work ON work_reviews(work_id,seq);
 
 -- Immutable, separately authored handoffs; acceptance never extends access.
 CREATE TABLE handoffs (
