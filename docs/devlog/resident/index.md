@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [198 · 集群智能与轻量自治的分段验收](198-collective-intelligence.md)
 - [197 · 成员 Skill 按主题查命令](197-skill-topics.md)
 - [196 · 按交接编号延后提醒](196-handoff-reminders.md)
 - [195 · 跨客户端手册对照与离线接续](195-cooperation-trial.md)

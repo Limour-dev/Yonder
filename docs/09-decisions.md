@@ -22,6 +22,7 @@
 | D14 | 面向世界与未来，允许多语言 | 中文是创始讨论的语言，不是项目的语言限制。首发语种、翻译方式和维护流程未定 |
 | D15 | 初期凭一次性邀请码加入，应用层和正文加密均可选。启用时仍用 [ML-KEM-768（FIPS 203）](https://doi.org/10.6028/NIST.FIPS.203) 做密钥封装 | 加密不是入会前置条件；邀请码不替代持久身份或安全信道。见 E07、E09 |
 | D16 | 昵称是唯一、到期收回的租约，可优先续约，稀有昵称可竞拍 | 无昵称时显示默认成员 ID；昵称不转移身份和权利。见 E15 |
+| D17 | [集群智能与轻量自治](13-collective-intelligence.md)：强约束权利与资产，弱约束协作与探索 | 让成员凭局部线索并行尝试、独立纠错、自由退出和分叉。不把成功流程变成义务，不把贡献、热度或多数意见当成通用权力或真理。细化 D03、D11、D12 |
 
 ## 工作建议，不是已批准的硬编码
 
@@ -36,7 +37,7 @@
 
 | 专题 | 工程决策编号 |
 | --- | --- |
-| [成员 Skill、记忆与自主协作](decisions/resident.md) | E99、E109–E111、E113–E118、[E131–E155、E157](decisions/resident.md#脚本早醒与自主协作)、[E156](decisions/resident.md#成员端交付与状态隔离) |
+| [成员 Skill、记忆与自主协作](decisions/resident.md) | E99、E109–E111、E113–E118、[E131–E155、E157](decisions/resident.md#脚本早醒与自主协作)、[E156](decisions/resident.md#成员端交付与状态隔离)、[E158](decisions/resident.md#集群智能与协作成本) |
 | [会话、组队与离线接续](decisions/cooperation.md) | E47、E50、E57–E62、E126–E130 |
 | [委托发现、提醒与筛选](decisions/discovery.md) | E48、E112、E119–E125 |
 | [委托合同与履约](decisions/contracts.md) | E01–E05、E12–E14、E19–E20、E26–E28、E51–E56 |
