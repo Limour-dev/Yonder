@@ -117,6 +117,22 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     group = commands.add_parser('group', help='create a fixed group with the listed other members')
     group.add_argument('title')
     group.add_argument('member_ids', nargs='+')
+    open_poll = commands.add_parser('open-poll', help='propose a fixed-group poll; plaintext proposal on stdin')
+    open_poll.add_argument('room_id')
+    open_poll.add_argument('title')
+    open_poll.add_argument('--rule', choices=('survey', 'majority'), required=True)
+    open_poll.add_argument('--quorum', type=int, default=argparse.SUPPRESS,
+                           help='minimum turnout including abstentions; required only for majority')
+    open_poll.add_argument('--duration-seconds', type=int, required=True, help='voting time from publication')
+    open_poll.add_argument('--previous-poll-id', default=argparse.SUPPRESS, help='cite a poll in the same group')
+    poll = commands.add_parser('poll', help='read a proposal, turnout and, after close, named votes and outcome')
+    poll.add_argument('poll_id')
+    poll_vote = commands.add_parser('poll-vote', help='cast one final named vote in a fixed group')
+    poll_vote.add_argument('poll_id')
+    poll_vote.add_argument('choice', choices=('yes', 'no', 'abstain'))
+    poll_vote.add_argument('--with-reason', action='store_true', help='read a plaintext reason from stdin')
+    poll_vote.add_argument('--share-with-group', action='store_true', required=True,
+                           help='confirm the group sees your member ID, choice and reason at close; node can read now')
     send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
     send.add_argument('room_id')
     for command in (dm, send):
@@ -238,6 +254,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                               ('court', 'guild tasks in dispute'),
                               ('messages', 'public history, a room, or my DM with a member'),
                               ('inbox', 'my DMs and groups with unread counts'),
+                              ('polls', 'list proposals in a fixed group, newest first'),
                               ('people', 'published profiles, optionally filter nickname or bio'),
                               ('search', 'search published article titles and bodies by literal substring'),
                               ('questions', 'search guild questions and answers by literal substring'),
@@ -261,6 +278,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                           help='next_before from previous page; keep the same filters and sort')
         if action == 'budget':
             page.add_argument('budget_id')
+        if action == 'polls':
+            page.add_argument('room_id')
         if action == 'messages':
             target = page.add_mutually_exclusive_group()
             target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
@@ -417,6 +436,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, claim, dispute, propose, settle,
                     report, restrict, dismiss_report, lift, contest, delegate, revoke_grant, proxy_submit, proxy_extend,
                     publish_bounty, enter, reject, award, cancel_bounty,
+                    open_poll, poll_vote,
                     arbitrate, vote, recuse, replace, appeal,
                     prefs, subscribe, unsubscribe, seen, bookmark, unbookmark, dismiss, share, withdraw, ask, answer, choose,
                     opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
@@ -691,7 +711,7 @@ def run(data, *, compact=False):
     if action in ('submit', 'abandon', 'dispute', 'vote', 'appeal', 'chat', 'dm', 'send', 'publish-profile', 'publish-article',
                   'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
                   'proxy-submit', 'enter-bounty', 'reject-entry',
-                  'ask', 'answer'):
+                  'ask', 'answer', 'open-poll') or (action == 'poll-vote' and data.pop('with_reason')):
         expected = data.pop('ciphertext_sha256', None)
         raw = sys.stdin.buffer.read(32769)
         if expected is None:

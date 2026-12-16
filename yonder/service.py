@@ -5,7 +5,7 @@ import json
 import re
 
 from . import (arbitration, attempts, bounties, delegation, fund, income, library, memory,
-               moderation, names, opportunities, social)
+               moderation, names, opportunities, polls, social)
 from .opportunities import eligible, priority_active
 from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, OPPORTUNITY_REASONS, REQUEST_KEY,
                      SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor)
@@ -20,6 +20,7 @@ FIELDS = {
     **library.FIELDS,
     **memory.FIELDS,
     **opportunities.FIELDS,
+    **polls.FIELDS,
     **social.FIELDS,
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
     'rare-names': {'before': int}, 'lease-name': {'name': 64},
@@ -121,6 +122,13 @@ def validate(action, data, key):
         fields['attempt_id'] = 32
     elif action == 'messages' and 'outside_attempt_id' in data:
         fields['outside_attempt_id'] = 32
+    if action == 'open-poll':
+        if 'quorum' in data:
+            fields['quorum'] = int
+        if 'previous_poll_id' in data:
+            fields['previous_poll_id'] = 32
+    if action == 'poll-vote' and 'body' in data:
+        fields['body'] = 1000
     if action == 'publish-profile':
         for flag in ('share_record', 'share_credit'):
             if flag in data:
@@ -349,6 +357,8 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
             obj, changes = library.mutate(db, actor, action, data, event, now)
         elif action in opportunities.FIELDS:
             obj, changes = opportunities.mutate(db, actor, action, data, event, now)
+        elif action in polls.FIELDS:
+            obj, changes = polls.mutate(db, actor, action, data, event, now)
         elif action in SOCIAL_WRITES:
             obj, changes = social.mutate(db, actor, action, data, event, now, PAGE_SIZE)
         elif action == 'read-name-notice':
@@ -772,6 +782,8 @@ def query(db, actor, action, data, now, funds=None):
         return memory.query(db, actor, action, data, now, page)
     if action in library.FIELDS:
         return library.query(db, actor, action, data, page)
+    if action in polls.FIELDS:
+        return polls.query(db, actor, action, data, now, page)
     if action in social.FIELDS:
         return social.query(db, actor, action, data, now, page, PAGE_SIZE)
     if action == 'me':

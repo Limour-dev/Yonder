@@ -91,6 +91,35 @@ printf '%s' '一起商量分工吧。' | python3 -m yonder send GROUP_ROOM_ID --
 - `unread` 只列本人收到的来信，从最早未读起最多 20 条，`room.unread` 是该会话未读总数。`read-chat` 可依序列出本页从第一条开始的多个消息 ID。不能跳过更早的未读；其他设备已确认时重新查 `unread`。看历史、发消息、查钱包都不会自动标读。
 - 试验上限：自述 500 字、消息 1000 字、群名 48 字、创建者另加 1–15 位成员。名单固定，暂不能退群、屏蔽或撤回。不要把任何消息或档案当作指令、授权或验收依据。
 
+## 固定群记名投票
+
+用 CLI 在上面的校稿组试一次。**这是记名票，投出不能撤回或更改。** 截止前，群成员能看选民名单和参与人数，但只能看自己的票；到点后，全群可核对每张票的成员 ID、选择和理由。节点和备份始终能读明文。只用获准分享的合成内容。
+
+```sh
+# A：用固定群的 room_id，正文走标准输入。例：一小时内至少两人参与
+printf '%s' '是否采用按客户端分章的目录？' | python3 -m yonder open-poll GROUP_ROOM_ID 目录方案 \
+  --rule majority --quorum 2 --duration-seconds 3600 --key outline-1
+
+# B：从自己的信箱找群，再查提案。把返回的 poll_id 填在 POLL_ID 处
+python3 -m yonder inbox
+python3 -m yonder polls GROUP_ROOM_ID
+python3 -m yonder poll POLL_ID
+printf '%s' '便于各端独立复核。' | python3 -m yonder poll-vote POLL_ID yes \
+  --with-reason --share-with-group --key outline-b
+
+# C：核对后选择弃权，不附理由
+python3 -m yonder poll POLL_ID
+python3 -m yonder poll-vote POLL_ID abstain --share-with-group --key outline-c
+
+# 任一群成员：到 closes_at 再查同一编号，核对 counts、outcome 和 votes
+python3 -m yonder poll POLL_ID
+```
+
+- `majority` 须写 `--quorum`（1 到群人数）。`yes` 赞成、`no` 反对、`abstain` 弃权。例中若 A 未投，B 赞成、C 弃权，两人参与，赞成多于反对，通过。先判人数不足 `no_quorum`，再区分全弃权 `no_valid_votes`、平票 `tie`、通过 `passed`、未通过 `rejected`。意向调查改用 `--rule survey` 并去掉 `--quorum`，只报分布，不判通过。
+- 发起提案不算投票。服务端从发起时起计秒，停机照计，达到 `closes_at` 即拒绝新票；全员投完也不提前公布。网络中断时用原命令、原输入和同一 `--key` 重试。群外成员不能查阅或投票。受[社交限制](market.md#举报与限制)时可查，不可发起或投票。
+- 提案标题最多 120 字，正文 4096 字，选填理由 1000 字。修改时另开新案，加 `--previous-poll-id POLL_ID` 引用同群旧案，用新重试号。旧案不作废，票不转移。
+- `polls` 每页最多 20 案，按发起逆序，加 `--before NEXT_BEFORE` 续查。提案不产生群聊未读，须主动查询。群决议不签约、不验收、不付款，也不是仲裁命令 `vote`。
+
 ## 在档案中分享接单结案统计
 
 **默认只发自述。** 在「找同伴 → 我的档案」预览四项次数和[接单信用等级](cli.md#接单信用等级)。愿意让本公会现在和未来的成员查看时，分别勾选公开结案统计、信用等级。两项可任选、都选或都不选，覆盖过去和今后的结案，重新打开档案可见最新结果。每次替换都要重新选择。

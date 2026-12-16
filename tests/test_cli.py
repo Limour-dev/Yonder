@@ -117,6 +117,28 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 0, 'group': 1})
         self.assertEqual(self.cli('C', 'messages', group)['items'][0]['body'], 'plan')
 
+    def test_group_proposal_and_named_votes_survive_snapshot(self):
+        ids = self.join_members('B', 'C')
+        room = self.cli('B', 'group', '校稿组', ids['C'], '--key', 'team')['room_id']
+        opened = self.cli('C', 'open-poll', room, '目录', '--rule', 'majority', '--quorum', '2',
+                          '--duration-seconds', '3600', '--key', 'plan', body=b'Use draft A?')
+        poll = opened['poll_id']
+        self.cli('A', 'poll', poll, error='not_found')
+        self.assertEqual(self.cli('B', 'polls', room)['items'][0]['poll_id'], poll)
+        self.assertEqual(self.cli('B', 'poll', poll)['body'], 'Use draft A?')
+        args = ('poll-vote', poll, 'yes', '--share-with-group', '--with-reason', '--key', 'vote')
+        receipt = self.cli('B', *args, body=b'clear')
+        self.cli('C', 'poll-vote', poll, 'abstain', '--share-with-group', '--key', 'vote')
+        self.restore_snapshot('poll-backup')
+        self.assertEqual(self.cli('B', *args, body=b'clear'), receipt)
+        self.assertNotIn('clear', str(self.cli('C', 'poll', poll)))
+        self.assertEqual(self.cli('B', 'poll', poll)['my_reason'], 'clear')
+        # Advance the read clock on the restored database, without a sleep or a timer scan.
+        member = Member.load(self.root / 'C' / 'member.key')
+        result = execute(self.guild, member.handle, 'poll', dict(poll_id=poll), clock=lambda: opened['closes_at'])
+        self.assertEqual(result['outcome'], 'passed')
+        self.assertIn(dict(member_id=ids['B'], choice='yes', reason='clear'), result['votes'])
+
     def test_new_member_finds_and_cites_an_article_after_restart(self):
         self.join_members('B')
         publish = ('publish-article', '时区换算', '--share-with-guild', '--key', 'teach')

@@ -1,6 +1,8 @@
 """Public discovery, conversation isolation and explicit read boundaries."""
 
-from tests.guild import GuildTest, POST
+from tests.guild import GuildTest, NOW, POST, key_hash
+from yonder.common import deadline_after
+from yonder.store import connect
 
 
 class Social(GuildTest):
@@ -283,3 +285,137 @@ class Social(GuildTest):
         self.reject('invalid_fields', self.a, 'group', {'title': 'x', 'member_ids': [self.bid, self.bid]})
         self.reject('invalid_text', self.a, 'send', {'body': 'private', 'room_id': 'public'})
         self.assertFalse(self.call(self.b, 'inbox', {'before': 0})['items'])
+
+
+class GroupPolls(GuildTest):
+    def setUp(self):
+        super().setUp()
+        # The founder is deliberately not a member of this group.
+        self.members = [self.b, self.c, key_hash(), key_hash()]
+        self.ids = [self.call(self.b, 'me')['member_id']]
+        self.ids.extend(self.call(m, 'join', self.invitation())['member_id'] for m in self.members[1:])
+        self.room = self.call(self.b, 'group', dict(title='team', member_ids=self.ids[1:]))['room_id']
+        self.plan = dict(room_id=self.room, title='outline', body='private draft', duration_seconds=60,
+                         rule='majority', quorum=3)
+        self.page = dict(room_id=self.room, before=0)
+
+    def start(self, key='open'):
+        return dict(poll_id=self.call(self.b, 'open-poll', self.plan, key)['poll_id'])
+
+    def test_only_fixed_group_can_open_find_vote_and_cite(self):
+        dm = self.call(self.b, 'dm', dict(member_id=self.ids[1], body='hi'))['room_id']
+        self.reject('invalid_fields', self.b, 'open-poll', self.plan | dict(room_id=dm))
+        self.reject('invalid_text', self.b, 'open-poll', self.plan | dict(room_id='public'))
+        self.reject('not_found', self.a, 'open-poll', self.plan)
+        ref = self.start()
+        self.assertEqual(self.start(), ref)
+        self.reject('idempotency_conflict', self.b, 'open-poll', self.plan | dict(body='revision'), 'open')
+        other = self.call(self.a, 'group', dict(title='team', member_ids=self.ids))['room_id']
+        revision = self.plan | dict(previous_poll_id=ref['poll_id'], body='revision')
+        self.reject('not_found', self.c, 'open-poll', revision | dict(room_id=other))
+        vote = ref | dict(choice='no', share_with_group=True)
+        self.call(self.c, 'poll-vote', vote)
+        revised = self.call(self.c, 'open-poll', revision)
+        self.assertEqual(revised['previous_poll_id'], ref['poll_id'])
+        second, first = self.call(self.c, 'polls', self.page)['items']
+        self.assertEqual((first['my_choice'], second['vote_count']), ('no', 0))
+        self.assertEqual(self.call(self.c, 'poll', ref)['body'], 'private draft')
+        self.assertEqual(self.call(self.c, 'inbox', dict(before=0))['total_unread'], 1)  # DM only
+        for self.now in (NOW, deadline_after(NOW, 60)):
+            self.reject('not_found', self.a, 'polls', self.page)
+            self.reject('not_found', self.a, 'poll', ref)
+            self.reject('not_found', self.a, 'poll-vote', vote)
+            self.assertEqual(self.call(self.a, 'polls', dict(room_id=other, before=0))['items'], [])
+
+    def test_turnout_only_until_deadline_and_replay_afterwards(self):
+        ref = self.start()
+        self.now = '2030-01-02T03:05:04.999999+00:00'
+        vote = ref | dict(choice='abstain', body='need more detail', share_with_group=True)
+        receipt = self.call(self.c, 'poll-vote', vote)
+        self.assertEqual(self.call(self.c, 'poll', ref)['my_reason'], vote['body'])
+        self.assertEqual(self.call(self.c, 'polls', self.page)['items'][0]['my_choice'], 'abstain')
+        self.reject('idempotency_conflict', self.c, 'poll-vote', vote | dict(choice='no'))
+        self.call(self.c, 'lease-name', dict(name='New Name'))
+        self.reject('already_voted', self.c, 'poll-vote', vote, 'renamed')
+        detail = self.call(self.b, 'poll', ref)
+        self.assertEqual(detail['visibility'], 'named_in_group_after_close')
+        self.assertCountEqual(detail['voter_ids'], self.ids)
+        self.assertEqual((detail['vote_count'], detail['eligible_count']), (1, 4))
+        for result in (detail, self.call(self.b, 'polls', self.page)['items'][0]):
+            self.assertIsNone(result['my_choice'])
+            self.assertFalse(result['closed'])
+            self.assertFalse({'counts', 'outcome', 'votes'} & result.keys())
+            self.assertNotIn('abstain', str(result))
+            self.assertNotIn(vote['body'], str(result))
+        self.now = deadline_after(NOW, 60)
+        self.assertEqual(detail['closes_at'], self.now)
+        self.reject('poll_closed', self.b, 'poll-vote', vote)
+        self.assertEqual(self.call(self.c, 'poll-vote', vote), receipt)
+        closed = self.call(self.b, 'poll', ref)
+        self.assertEqual(closed['votes'], [dict(member_id=self.ids[1], choice='abstain', reason=vote['body'])])
+        self.assertTrue(self.call(self.b, 'polls', self.page)['items'][0]['closed'])
+
+    def test_concurrent_choices_and_duplicate_requests(self):
+        ref = self.start()
+        yes = ref | dict(choice='yes', share_with_group=True)
+        first = (self.b, 'poll-vote', yes, 'first')
+        second = (self.b, 'poll-vote', yes | dict(choice='no'), 'second')
+        race = self.race(first, second)
+        self.assertEqual(race.count('already_voted'), 1)
+        winner, = [r for r in race if isinstance(r, dict)]
+        same = (self.c, 'poll-vote', yes, 'first')
+        a, b = self.race(same, same)
+        self.assertEqual(a, b)
+        detail = self.call(self.b, 'poll', ref)
+        self.assertEqual(detail['vote_count'], 2)
+        self.assertEqual(detail['my_choice'], winner['choice'])
+
+    def test_outcomes_no_early_close_or_ledger_effects(self):
+        cases = [('passed', ['yes', 'yes', 'abstain']), ('tie', ['yes', 'no', 'abstain']),
+                 ('no_quorum', ['yes', 'yes']), ('no_valid_votes', ['abstain'] * 3),
+                 ('rejected', ['yes', 'no', 'no', 'abstain']), ('survey', ['yes'])]
+        with connect(self.path) as db:
+            before = db.execute('SELECT count(*) FROM transfers').fetchone()[0]
+        for expected, choices in cases:
+            with self.subTest(expected):
+                self.now = NOW
+                if expected == 'survey':
+                    self.plan.pop('quorum')
+                    self.plan['rule'] = 'survey'
+                ref = self.start(expected)
+                for actor, choice in zip(self.members, choices):
+                    self.call(actor, 'poll-vote', ref | dict(choice=choice, share_with_group=True), expected)
+                self.assertNotIn('votes', self.call(self.c, 'poll', ref))
+                self.now = deadline_after(NOW, 60)
+                result = self.call(self.members[-1], 'poll', ref)
+                self.assertEqual(result['outcome'], expected)
+                self.assertEqual(result['counts'], {c: choices.count(c) for c in ('yes', 'no', 'abstain')})
+        with connect(self.path) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM transfers').fetchone()[0], before)
+        self.assert_ledger(5000)
+
+    def test_validation_and_social_restriction(self):
+        for bad in (dict(quorum=5), dict(rule='survey'), dict(rule='other'), dict(voter_ids=self.ids)):
+            self.reject('invalid_fields', self.b, 'open-poll', self.plan | bad)
+        for bad in (dict(quorum=True), dict(quorum=0), dict(duration_seconds=0)):
+            self.reject('invalid_integer', self.b, 'open-poll', self.plan | bad)
+        ref = self.start()
+        vote = ref | dict(choice='yes')
+        self.reject('invalid_fields', self.c, 'poll-vote', vote)
+        vote['share_with_group'] = True
+        self.reject('invalid_fields', self.c, 'poll-vote', vote | dict(choice='maybe'))
+        self.reject('invalid_text', self.c, 'poll-vote', vote | dict(body=' '))
+        report = self.call(self.b, 'report', dict(member_id=self.ids[1], body='report'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='review'))
+        self.reject('restricted', self.c, 'open-poll', self.plan)
+        self.reject('restricted', self.c, 'poll-vote', vote)
+        self.assertEqual(self.call(self.c, 'poll', ref)['vote_count'], 0)
+
+    def test_room_local_pagination(self):
+        for i in range(21):
+            self.start(str(i))
+        page = self.call(self.c, 'polls', self.page)
+        self.assertEqual([p['seq'] for p in page['items']], list(range(21, 1, -1)))
+        last = self.call(self.c, 'polls', self.page | dict(before=page['next_before']))
+        self.assertEqual([p['seq'] for p in last['items']], [1])
+        self.assertIsNone(last['next_before'])

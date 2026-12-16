@@ -23,6 +23,10 @@ PLACES = {
         'dm': '核准收信人的成员编号。可用 --attempt-id 轮次 标注双方委托。信从标准输入寄出，服务端能读明文。',
         'group': '给这张桌子起个名字，再写下其他人的成员编号。落座前核准名单，建好就不能改了。',
         'send': '照 inbox 核准会话。标准输入里的话会送到整桌人或私信对方手里，服务端可读。只有私信可用 --attempt-id 标注轮次。',
+        'open-poll': '在固定群发起记名议事，标准输入写全文。survey 只看分布；majority 须写最低参与人数，弃权计参与。',
+        'polls': '按群聊会话码翻提案，最新在前。不标读。',
+        'poll': '核对提案、名单、截止点和本人选择。到期后全群可看记名票和理由。',
+        'poll-vote': '先用 --detail poll 核对原件。赞成 yes、反对 no、弃权 abstain，只投一次，不能改票。',
     }),
     'names': ('名册 · 找搭档，留署名', '找人从 people 开始，读自述去 profile。自己的评定看 credit。', {
         'people': '记不起全名？凭昵称或自述里的一小段字，找找愿意公开留名的人。',
@@ -209,6 +213,10 @@ NOTES = {
     '--share-record': '向公会展示过去和今后的结案次数，足以推算信用。',
     '--share-credit': '向公会展示随履约更新的信用等级。',
     '--share-with-guild': '确认已获准向现在和将来的全体成员公开这段文字。',
+    '--share-with-group': '确认截止时群内公开本人编号、选择和理由，节点和备份可读明文。',
+    '--with-reason': '从标准输入读入投票理由。',
+    '--quorum': '简单多数须填，从 1 到群人数；意向调查不填。',
+    '--previous-poll-id': '引用同群旧案，不转移票。',
     '--after-id': '最近一次提案的凭据；首次提案用异议凭据。',
     '--offer-id': '核对原件中对方最新的提案凭据。',
     '--publisher-refund': '从初赏退给委托人的 G，余款与押金给承接人。',
@@ -351,6 +359,8 @@ class GuildParser(argparse.ArgumentParser):
             note = NOTES[flag]
             if name == 'post' and flag == '--parent-attempt-id':
                 note = '自筹子单，关联对成员可见。主单失手也要独自担账。'
+            if name == 'open-poll' and flag == '--duration-seconds':
+                note = '从发起时算起的投票秒数，到点拒绝新票。'
             lines.append(f'  {words(arg)}  {note}')
         if name in ('post', 'take'):
             lines.append('\n签约前翻看  help terms  工期与分配    help panel  仲裁席')

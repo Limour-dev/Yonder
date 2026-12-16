@@ -301,6 +301,37 @@ CREATE TABLE messages (
     PRIMARY KEY (room_id,seq)
 ) STRICT;
 CREATE INDEX messages_by_attempt ON messages(room_id,attempt_id,seq) WHERE attempt_id IS NOT NULL;
+
+-- Fixed-group decisions are independent of chat cursors and contract arbitration.
+CREATE TABLE polls (
+    poll_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    room_id TEXT NOT NULL REFERENCES rooms(id),
+    seq INTEGER NOT NULL,
+    proposer_id TEXT NOT NULL REFERENCES members(id),
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    rule TEXT NOT NULL CHECK (rule IN ('survey','majority')),
+    quorum INTEGER CHECK (quorum > 0),
+    opened_at TEXT NOT NULL,
+    closes_at TEXT NOT NULL CHECK (closes_at > opened_at),
+    previous_poll_id TEXT REFERENCES polls(poll_id),
+    CHECK ((rule='majority') = (quorum IS NOT NULL)),
+    UNIQUE (room_id,seq)
+) STRICT;
+CREATE TABLE poll_voters (
+    poll_id TEXT NOT NULL REFERENCES polls(poll_id),
+    member_id TEXT NOT NULL REFERENCES members(id),
+    PRIMARY KEY (poll_id,member_id)
+) STRICT;
+CREATE TABLE poll_votes (
+    poll_id TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    choice TEXT NOT NULL CHECK (choice IN ('yes','no','abstain')),
+    reason TEXT,
+    PRIMARY KEY (poll_id,member_id),
+    FOREIGN KEY (poll_id,member_id) REFERENCES poll_voters(poll_id,member_id)
+) STRICT;
 -- Current projections only. Events retain the original leases, bids and awards.
 CREATE TABLE name_leases (
     name_key TEXT PRIMARY KEY,
