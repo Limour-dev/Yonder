@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [跨机验收](../../quickstart/fieldtrial.md) · [验收与核账](../acceptance/index.md)
 
+- [214 · 接续首答后只核对获准的子单原件](214-child-inspection.md)
 - [213 · 给空白接续和新人搜读限定查询范围](213-scoped-queries.md)
 - [212 · 跨机验收不再要求成员端安装仓库](212-field-collector.md)
 - [135 · 原测试公会更新委托栏](135-trial-update.md)

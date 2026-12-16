@@ -9,11 +9,10 @@ import sqlite3
 from zipfile import ZipFile, ZipInfo
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric import mldsa
 
-from tests.field_capture import DOMAIN, ROLES, Mismatch, add_commands, expect, require, run_collector
-from yonder.common import encode, private_file, unique_fields
-from yonder.identity import fingerprint, unpack
+from tests.field_capture import ROLES, Mismatch, add_commands, expect, load, require, run_collector, signed_report
+from yonder.common import encode, private_file
+from yonder.identity import fingerprint
 from yonder.store import connect
 
 
@@ -39,21 +38,11 @@ def pack(output):
     return dict(sha256=hashlib.sha256(payload).hexdigest())
 
 
-def load(path):
-    with path.open('rb') as stream:
-        raw = stream.read(16385)
-    require(len(raw) <= 16384, 'oversized report')
-    return json.loads(raw.decode(), object_pairs_hook=unique_fields)
-
-
 def verify(db, files):
     guild = db.execute('SELECT guild_id FROM genesis').fetchone()[0]
     reports, actors, signatures = {}, {}, {}
     for path in files:
-        doc = load(path)
-        record = doc['record']
-        public = mldsa.MLDSA65PublicKey.from_public_bytes(unpack(doc['public'], 1952))
-        public.verify(unpack(doc['signature'], 3309), encode([DOMAIN, record]))
+        record, public, signature = signed_report(path)
         phase, member = record['phase'], record['member']
         require(phase in ROLES and phase not in reports, 'unknown or duplicate phase')
         require(record['guild'] == guild and db.execute('''SELECT 1 FROM credentials
@@ -61,7 +50,7 @@ def verify(db, files):
             'wrong guild or inactive signing key')
         require(actors.setdefault(ROLES[phase], member) == member, 'role changed identity')
         reports[phase] = record['facts']
-        signatures[phase] = doc['signature']
+        signatures[phase] = signature
     require(reports.keys() == ROLES.keys(), 'missing checkpoint')
     require(len(set(actors.values())) == 4, 'roles require four different members')
     a, b, c, d = (actors[role] for role in 'ABCD')
@@ -120,7 +109,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     add_commands(commands)
-    build = commands.add_parser('pack', help='build a standalone check/query/capture zipapp for credential holders')
+    build = commands.add_parser('pack', help='build a standalone check/query/inspect/capture zipapp for credential holders')
     build.add_argument('output', type=Path, help='new .pyz file')
     audit = commands.add_parser('verify', help='check all signed reports against a local test snapshot')
     audit.add_argument('snapshot', type=Path)

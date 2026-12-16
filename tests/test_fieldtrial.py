@@ -126,6 +126,8 @@ class FieldTrial(HTTPSCase):
             ('resume', '{"action":"accept"}', 'not allowed'),
             ('resume', '{"action":"show"}', 'not allowed'),
             ('resume', '{"action":"messages"}', 'not allowed'),
+            ('resume', '{"action":"inspect"}', 'not allowed'),
+            ('resume', '{"action":"message"}', 'not allowed'),
             ('resume', '{"action":"article"}', 'not allowed'),
             ('reuse', '{"action":"work"}', 'not allowed'),
             ('reuse', '{"action":"me"}', 'not allowed'),
@@ -149,15 +151,61 @@ class FieldTrial(HTTPSCase):
         self.assertEqual([p for p, _ in self.relay.requests], ['/v1/challenge', '/v1/me'] * 2)
         self.assertEqual([p.name for p in self.project.iterdir()], ['yonder.py'])
 
+    def check_inspection(self, b, c, price, agree, rejected):
+        resume = self.root / 'resume'
+        me = self.cli('B', 'me')
+        args = ('inspect', '--url', self.origin, '--owner', f"{me['guild_id']}:{b}", '--key')
+        local = (*args, self.root / 'B/member.key', '--resume')
+        selected = ('--messages', agree, price['message_id'])
+        tampered = self.root / 'tampered'
+        doc = json.loads(resume.read_text())
+        facts = doc['record']['facts']
+        doc['record']['facts']['deadline'] = 'changed'
+        tampered.write_text(json.dumps(doc))
+        self.relay.requests.clear()
+        self.trial(*local, tampered, *selected, standalone=True, error='InvalidSignature')
+        self.trial(*local, self.root / 'offer', *selected, standalone=True, error='unexpected phase')
+        self.trial(*args, self.root / 'C/member.key', '--resume', resume, *selected,
+                   standalone=True, error='signing key mismatch')
+        for ids in ((agree,), (agree, agree), (agree, 'short')):
+            self.trial(*local, resume, '--messages', *ids, standalone=True, error='distinct full message IDs')
+        self.assertFalse(self.relay.requests)
+        for ids, error in rejected.items():
+            self.trial(*local, resume, '--messages', *ids, standalone=True, error=error)
+
+        before = self.cli('B', 'messages', '--with', c)
+        self.relay.requests.clear()
+        command = (*local, resume, *selected)
+        result = self.trial(*command, standalone=True, stdin='{"action":"accept"}')
+        self.assertEqual([json.loads(body) for path, body in self.relay.requests if path == '/v1/messages'],
+                         [dict(member_id=c, before=1)])
+        self.assertEqual([json.loads(body) for path, body in self.relay.requests if path == '/v1/message'],
+                         [dict(room_id=price['room_id'], message_id=ref) for ref in selected[1:]])
+        self.assertFalse({path.removeprefix('/v1/') for path, _ in self.relay.requests} & WRITES)
+        self.assertEqual(self.cli('B', 'messages', '--with', c), before)
+        self.assertEqual(result['parent']['attempt_id'], facts['parent'])
+        self.assertEqual(result['child']['attempt_id'], facts['child'])
+        self.assertEqual(result['child']['criteria'], '核对边界')
+        self.assertEqual(result['child']['submission']['body'], MARKERS[1] + ' 03:30 UTC')
+        self.assertEqual([(m['sender'], m['body']) for m in result['selected_messages']], [(b, '议价 200'), (c, 'OK')])
+        self.assertEqual(result['selected_messages'][1]['reply_to_id'], price['message_id'])
+        excluded_ids = {ref for ids in rejected for ref in ids} - set(selected[1:])
+        for excluded in (*excluded_ids, 'unrelated', 'before take', 'after posting', 'room_id', 'credential_id', 'guild_id'):
+            self.assertNotIn(excluded, json.dumps(result))
+        return command
+
     def test_https_trial(self):
         _, b, c = map(self.join, 'ABC')
         main_terms = ('--duration-seconds', '1800', '--allow-subcontract')
         task = self.cli('A', 'post', '蓝钟', '--criteria', '说明换班规则', '--reward', '500',
                         '--deposit', '100', *main_terms, '--key', 'post')['task_id']
-        self.cli('C', 'chat', '--key', 'intro', body='可以验证换班'.encode())
+        intro = self.cli('C', 'chat', '--key', 'intro', body='可以验证换班'.encode())['message_id']
+        old = self.cli('C', 'dm', b, '--key', 'old', body=b'before take')['message_id']
         parent = self.cli('B', 'take', task, '--version', '1', *main_terms, '--key', 'take')['attempt_id']
-        self.cli('B', 'dm', c, '--key', 'price', body='议价 200'.encode())
-        self.cli('C', 'dm', b, '--key', 'agree', body=b'OK')
+        price = self.cli('B', 'dm', c, '--key', 'price', body='议价 200'.encode())
+        other_dm = self.cli('C', 'dm', b, '--key', 'other', body=b'unrelated')['message_id']
+        reply = self.cli('C', 'dm', b, '--key', 'reply', '--reply-to', other_dm, body=b'reply')['message_id']
+        agree = self.cli('C', 'dm', b, '--key', 'agree', '--reply-to', price['message_id'], body=b'OK')['message_id']
 
         sub = self.cli('B', 'post', '核对', '--criteria', '核对边界', '--reward', '200', '--deposit', '50',
                        '--parent-attempt-id', parent, '--target-member-id', c, '--key', 'post')['task_id']
@@ -181,9 +229,18 @@ class FieldTrial(HTTPSCase):
             self.assertNotIn(private, json.dumps([work, summary], ensure_ascii=False))
         self.capture('resume')
         self.capture('resume', error='FileExistsError')
+        late = self.cli('C', 'dm', b, '--key', 'late', body=b'after posting')['message_id']
+        inspect = self.check_inspection(b, c, price, agree, {
+            (other_dm, reply): 'both sides', (price['message_id'], reply): 'reply outside selection',
+            (price['message_id'], intro): 'message failed (404)',
+            (price['message_id'], old): 'before the subcontract', (price['message_id'], late): 'before the subcontract',
+        })
         self.cli('C', 'accept', child, '--key', 'invalid', error='forbidden')
         child_accept = ('accept', child, '--key', 'accept')
         self.assertEqual(self.cli('B', *child_accept), self.cli('B', *child_accept))
+        self.relay.requests.clear()
+        self.trial(*inspect, standalone=True, error='child_reviews')
+        self.assertNotIn('/v1/message', [p for p, _ in self.relay.requests])
         self.cli('B', 'submit', parent, '--key', 'submit', body=(MARKERS[0] + ' 03:30 UTC').encode())
         self.capture('submitted')
         self.stop()

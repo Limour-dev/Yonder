@@ -7,7 +7,8 @@ from pathlib import Path
 import re
 import sys
 
-from cryptography.hazmat.primitives.asymmetric import mlkem
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem
 
 from yonder.common import WRITES, encode, private_file, unique_fields
 from yonder.identity import Member, b64, unpack
@@ -39,6 +40,20 @@ def expect(row, **fields):
         require(row[key] == value, f'unexpected {key}; check role, phase and contract')
 
 
+def load(path):
+    with path.open('rb') as stream:
+        raw = stream.read(16385)
+    require(len(raw) <= 16384, 'oversized report')
+    return json.loads(raw.decode(), object_pairs_hook=unique_fields)
+
+
+def signed_report(path):
+    doc = load(path)
+    public = mldsa.MLDSA65PublicKey.from_public_bytes(unpack(doc['public'], 1952))
+    public.verify(unpack(doc['signature'], 3309), encode([DOMAIN, doc['record']]))
+    return doc['record'], public, doc['signature']
+
+
 def reader(member, url):
     # As with explicit --key, only the verified member file supplies the connection and RPC pin.
     origin = parse_origin(url)
@@ -49,7 +64,7 @@ def reader(member, url):
     if 'node_public_key' in config:
         pin = mlkem.MLKEM768PublicKey.from_public_bytes(unpack(config['node_public_key'], 1184))
 
-    def read(action, **params):
+    def fetch(action, **params):
         require(action not in WRITES, 'read-only trial')
         if pin:
             status, result = encrypted_request(origin, pin, member, action, params, '')
@@ -58,11 +73,39 @@ def reader(member, url):
         require(status == 200, f'{action} failed ({status})')
         return result
 
-    return read
+    me = fetch('me')
+
+    def read(action, **params):
+        result = fetch(action, **params)
+        expect(result, guild_id=me['guild_id'])
+        return result
+
+    return me, read
 
 
 def wallet(read, available, escrow):
     expect(read('wallet'), available_g=available, escrow_g=escrow)
+
+
+def resume_state(read, member_id, checkpoint=None):
+    work = only(read('work', before=0), 'working contract')
+    expect(work, state='working', total_deposit_g=100, child_reviews=1)
+    parent = work['attempt_id']
+    child = only(read('reviews', before=0, parent_attempt_id=parent), 'child review')
+    expect(child, state='submitted', reward_g=200, total_deposit_g=50, parent_attempt_id=parent)
+    facts = dict(parent=parent, child=child['attempt_id'], deadline=work['deadline_at'])
+    if checkpoint is not None:
+        require(checkpoint['facts'] == facts, 'resume no longer matches current work')
+    task = read('show', task_id=child['task_id'])
+    expect(task, attempt_id=child['attempt_id'], state='submitted', parent_attempt_id=parent,
+           worker=child['worker'], publisher=member_id)
+    expect(task['terms']['member_filter'], target_member_id=child['worker'])
+    require(MARKERS[1] in task['submission']['body'], 'missing child marker')
+    wallet(read, 700, 300)
+    current = read('show', task_id=work['task_id'])
+    expect(current, attempt_id=parent, deadline_at=work['deadline_at'], can_subcontract=True, worker=member_id)
+    expect(current['terms'], duration_seconds=1800, timer_stops='on_submit')
+    return facts, current, task
 
 
 def pending(read, phase, member_id):
@@ -83,20 +126,8 @@ def pending(read, phase, member_id):
         return dict(parent=task['parent_attempt_id'], child_task=task['task_id'])
 
     if phase == 'resume':
-        work = only(read('work', before=0), 'working contract')
-        expect(work, state='working', total_deposit_g=100, child_reviews=1)
-        parent = work['attempt_id']
-        child = only(read('reviews', before=0, parent_attempt_id=parent), 'child review')
-        expect(child, state='submitted', reward_g=200, total_deposit_g=50, parent_attempt_id=parent)
-        task = read('show', task_id=child['task_id'])
-        expect(task, attempt_id=child['attempt_id'], state='submitted', parent_attempt_id=parent)
-        expect(task['terms']['member_filter'], target_member_id=child['worker'])
-        require(MARKERS[1] in task['submission']['body'], 'missing child marker')
-        wallet(read, 700, 300)
-        current = read('show', task_id=work['task_id'])
-        expect(current, attempt_id=parent, deadline_at=work['deadline_at'], can_subcontract=True)
-        expect(current['terms'], duration_seconds=1800, timer_stops='on_submit')
-        return dict(parent=parent, child=child['attempt_id'], deadline=work['deadline_at'])
+        facts, _, _ = resume_state(read, member_id)
+        return facts
 
     worker = phase == 'submitted'
     item = only(read('deliveries' if worker else 'reviews', before=0), 'unpaid main delivery')
@@ -222,18 +253,58 @@ def query_input(scope, stream):
     return action, params
 
 
+def inspect_child(read, checkpoint, message_ids):
+    actor = checkpoint['member']
+    _, parent, child = resume_state(read, actor, checkpoint)
+    peer = child['worker']
+    # Room sequences start at 1. Resolve the pair without fetching any history bodies.
+    page = read('messages', member_id=peer, before=1)
+    require(page['room'] and not page['items'], 'expected a private conversation')
+    room = page['room']
+    expect(room, kind='dm')
+    require({m['member_id'] for m in room['members']} == {actor, peer}, 'unexpected conversation members')
+    selected = []
+    for ref in message_ids:
+        item = read('message', room_id=room['room_id'], message_id=ref)
+        expect(item, room_id=room['room_id'], message_id=ref)
+        require(parent['taken_at'] <= item['sent_at'] < child['created_at'] and 'attempt_id' not in item,
+                'expected unlabelled negotiation before the subcontract')
+        require('reply_to_id' not in item or item['reply_to_id'] in message_ids, 'reply outside selection')
+        selected.append(item)
+    require({m['sender'] for m in selected} == {actor, peer}, 'expected both sides of the negotiation')
+    selected.sort(key=lambda m: m['seq'])
+    # Never follow reply links or pass through profiles, room metadata or unrelated fields.
+    fields = ('task_id', 'attempt_id', 'publisher', 'worker', 'title', 'criteria', 'reward_g', 'total_deposit_g')
+    message_fields = ('message_id', 'sender', 'sent_at', 'body', 'reply_to_id')
+    delivery = {k: child[k] for k in (*fields, 'parent_attempt_id')}
+    delivery['submission'] = {k: child['submission'][k] for k in ('body', 'submitted_at')}
+    return dict(parent={k: parent[k] for k in (*fields, 'deadline_at')}, child=delivery,
+                selected_messages=[{k: m[k] for k in message_fields if k in m} for m in selected])
+
+
 def collect(args):
     if args.command == 'capture':
         require(bool(args.answer) == (args.phase == 'reuse'), 'only reuse requires --answer')
     if args.command == 'query':
         action, params = query_input(args.scope, sys.stdin.buffer)
     member = Member.load(args.key.expanduser())
-    read = reader(member, args.url)
-    me = read('me')
+    if args.command == 'inspect':
+        ids = args.messages
+        require(2 <= len(ids) <= 20 and len(set(ids)) == len(ids)
+                and all(re.fullmatch('[0-9a-f]{32}', ref) for ref in ids),
+                'provide 2 to 20 distinct full message IDs')
+        checkpoint, public, _ = signed_report(args.resume)
+        expect(checkpoint, phase='resume')
+        require(public.public_bytes_raw() == member.public, 'resume signing key mismatch')
+    me, read = reader(member, args.url)
+    if args.command in ('query', 'inspect'):
+        require(args.owner == f"{me['guild_id']}:{me['member_id']}", 'owner mismatch')
+
+    if args.command == 'inspect':
+        expect(checkpoint, guild=me['guild_id'], member=me['member_id'])
+        return inspect_child(read, checkpoint, ids)
     if args.command == 'query':
-        require(args.owner == f"{me['guild_id']}:{me['member_id']}", 'query owner mismatch')
         result = read(action, **params)
-        expect(result, guild_id=me['guild_id'])
         # The participant needs the page, not the node and guild configuration.
         return {k: v for k, v in result.items() if k not in ('guild_id', 'node_id', 'currency', 'policy')}
     if args.command == 'check':
@@ -257,8 +328,12 @@ def add_commands(commands):
     capture = commands.add_parser('capture', help='run signed reads locally with your own HTTPS member file')
     query = commands.add_parser('query', help='run one scoped JSON query from stdin without a report')
     query.add_argument('scope', choices=('resume', 'reuse'), help='work summaries or published articles')
-    query.add_argument('--owner', required=True, help='verified guild_id:member_id from check')
-    for command in (check, capture, query):
+    inspect = commands.add_parser('inspect', help='after resume, read the pending child and selected negotiation DMs')
+    inspect.add_argument('--resume', type=Path, required=True, help='your signed resume report')
+    inspect.add_argument('--messages', nargs='+', required=True, metavar='ID', help='approved negotiation message IDs')
+    for command in (query, inspect):
+        command.add_argument('--owner', required=True, help='verified guild_id:member_id from check')
+    for command in (check, capture, query, inspect):
         command.add_argument('--url', required=True)
         command.add_argument('--key', type=Path, required=True)
     capture.add_argument('phase', choices=ROLES)
@@ -271,7 +346,8 @@ def run_collector(parser, args):
         return collect(args)
     except Mismatch as exc:
         parser.error(str(exc))
-    except (OSError, EOFError, ValueError, LookupError, TypeError, AttributeError, RecursionError, HTTPException) as exc:
+    except (InvalidSignature, OSError, EOFError, ValueError, LookupError, TypeError, AttributeError,
+            RecursionError, HTTPException) as exc:
         parser.error(f'{type(exc).__name__}: check connection, private files and trial state')
 
 
