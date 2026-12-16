@@ -35,6 +35,13 @@ INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1
 INVITE_CODE = re.compile(rf'[{INVITE_ALPHABET}]{{4}}(?:-[{INVITE_ALPHABET}]{{4}}){{4}}')
 
 
+def page_cursor(item, sort=None):
+    # The server and compact client may cut the same result at different rows.
+    if sort == 'reward':
+        return f"{item['reward_g']}:{item['seq']}"
+    return item['seq']
+
+
 def deadline_after(start, seconds):
     end = datetime.fromisoformat(start) + timedelta(seconds=seconds)
     return end.isoformat(timespec='microseconds')

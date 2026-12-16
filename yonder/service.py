@@ -8,7 +8,7 @@ from . import (arbitration, attempts, bounties, delegation, fund, income, librar
                moderation, names, opportunities, social)
 from .opportunities import eligible, priority_active
 from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, OPPORTUNITY_REASONS, REQUEST_KEY,
-                     SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode)
+                     SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor)
 from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
@@ -167,6 +167,22 @@ def validate(action, data, key):
         fields['counterparty_id'] = 32
     if action in ('post', 'list', 'postings', 'reviews', 'outcomes') and 'parent_attempt_id' in data:
         fields['parent_attempt_id'] = 32
+    if action == 'list' and 'parent_attempt_id' not in data:
+        if 'keyword' in data:
+            fields['keyword'] = 64
+        for field in ('min_reward_g', 'max_deposit_g', 'min_duration_seconds', 'max_duration_seconds'):
+            if field in data:
+                fields[field] = int
+        if 'sort' in data:
+            if data['sort'] not in ('newest', 'reward'):
+                raise Problem('invalid_fields', 'choose newest or reward')
+            fields['sort'] = 6
+        if data.get('sort') == 'reward' and data.get('before') != 0:
+            cursor = data.get('before')
+            if (not isinstance(cursor, str) or not re.fullmatch(r'[1-9][0-9]{0,15}:[1-9][0-9]{0,15}', cursor)
+                    or any(int(part) > MAX_G for part in cursor.split(':'))):
+                raise Problem('invalid_fields', 'use next_before from a reward-sorted page')
+            fields['before'] = 33
     if action == 'post':
         if 'budget_id' in data and 'parent_attempt_id' not in data:
             fields['budget_id'] = 32
@@ -197,7 +213,7 @@ def validate(action, data, key):
             if value is not True:
                 raise Problem('invalid_fields', f'set {field} to true or omit it')
         elif limit is int:
-            lower = 0 if field in ('before', 'publisher_refund_g', 'price_g') else 1
+            lower = 0 if field in ('before', 'publisher_refund_g', 'price_g', 'min_reward_g', 'max_deposit_g') else 1
             upper = MAX_DURATION if field.endswith('_seconds') else MAX_G
             if field == 'chat_limit':
                 lower, upper = 0, PAGE_SIZE
@@ -212,6 +228,8 @@ def validate(action, data, key):
               or (field.endswith(('_id', '_hash')) and
                   (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
             raise Problem('invalid_text', f'check {field} format and length (max {limit})')
+    if action == 'list' and data.get('min_duration_seconds', 1) > data.get('max_duration_seconds', MAX_DURATION):
+        raise Problem('invalid_fields', 'minimum duration exceeds maximum')
     if action in ('save-memory', 'forget-memory') and key != data['memory_id']:
         raise Problem('invalid_key', 'use memory_id as Idempotency-Key')
     if action == 'read-name-notice' and key != data['bid_id']:
@@ -619,14 +637,23 @@ def eligibility_status(actor, row, terms, now, limit):
 def task_page(db, actor, action, data, now, funds):
     parent = data.get('parent_attempt_id')
     limit = opportunities.deposit_limit(db, actor, now, funds) if action == 'list' else 0
-    sql = '''SELECT t.seq,t.id task_id,t.publisher,t.state,t.version,t.cancellable,c.title,c.reward_g,
-                    c.deposit_g,c.terms,c.parent_attempt_id,a.deadline_at
+    keyword = data.get('keyword', '').casefold()
+    min_duration = data.get('min_duration_seconds', 1)
+    max_duration = data.get('max_duration_seconds', MAX_DURATION)
+    by_reward = data.get('sort') == 'reward'
+    order = 'c.reward_g DESC, t.seq DESC' if by_reward else 't.seq DESC'
+    sql = f'''SELECT t.seq,t.id task_id,t.publisher,t.state,t.version,t.cancellable,c.title,c.reward_g,
+                    c.deposit_g,c.terms,c.parent_attempt_id,a.deadline_at{',c.criteria' if keyword else ''}
              FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
              LEFT JOIN effective_attempts a ON a.id=t.current_attempt WHERE 1=1'''
     params = ()
     if data['before']:
-        sql += ' AND t.seq<?'
-        params += (data['before'],)
+        if by_reward:
+            sql += ' AND (c.reward_g,t.seq)<(?,?)'
+            params += tuple(map(int, data['before'].split(':')))
+        else:
+            sql += ' AND t.seq<?'
+            params += (data['before'],)
     if parent:
         # A scoped subcontract lookup is not the board. Keep the parties' own work accessible.
         sql += ''' AND c.parent_attempt_id=? AND
@@ -634,27 +661,41 @@ def task_page(db, actor, action, data, now, funds):
         params += (parent, actor)
     elif action == 'list':
         sql += " AND t.base_state='open' AND t.publisher!=? AND c.deposit_g<=?"
-        params += (actor, limit)
+        params += (actor, min(limit, data.get('max_deposit_g', limit)))
+        if 'min_reward_g' in data:
+            sql += ' AND c.reward_g>=?'
+            params += (data['min_reward_g'],)
     else:
         sql += ' AND t.state=?'
         params += ('completed' if action == 'archive' else 'disputed',)
 
     items = []
-    for row in db.execute(sql + ' ORDER BY t.seq DESC', params):
+    result = {'items': items, 'next_before': None}
+    if by_reward:
+        result['sort'] = 'reward'
+    for row in db.execute(sql + ' ORDER BY ' + order, params):
         item = dict(row)
         terms = json.loads(item.pop('terms'))
         item.update(eligibility_status(actor, item, terms, now, limit))
         # Apply live priority and member filters before counting even the lookahead row.
-        if action == 'list' and not parent and not item['eligible_to_take']:
-            continue
+        if action == 'list' and not parent:
+            if not item['eligible_to_take']:
+                continue
+            if not min_duration <= terms['duration_seconds'] <= max_duration:
+                continue
+            if keyword:
+                criteria = item.pop('criteria')
+                if keyword not in item['title'].casefold() and keyword not in criteria.casefold():
+                    continue
         if len(items) == PAGE_SIZE:
-            return {'items': items, 'next_before': items[-1]['seq']}
+            result['next_before'] = page_cursor(items[-1], data.get('sort'))
+            break
         del item['cancellable']
         if 'official' in terms:
             item['official'] = terms['official']
         items.append(item | {key: terms.get(key) for key in
                              ('duration_seconds', 'template', 'eligible', 'priority_declined_at')})
-    return {'items': items, 'next_before': None}
+    return result
 
 
 def query(db, actor, action, data, now, funds=None):

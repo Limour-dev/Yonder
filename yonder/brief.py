@@ -8,7 +8,7 @@ import re
 import sqlite3
 import stat
 
-from .common import private_file
+from .common import page_cursor, private_file
 
 
 ID = re.compile('[0-9a-f]{32}')
@@ -122,7 +122,7 @@ def page(result, limit, action):
         if action == 'unread':  # Acknowledging a reviewed prefix advances this queue, not --before.
             result['more'] = True
         elif 'seq' in items[limit - 1]:
-            result['next_before'] = items[limit - 1]['seq']
+            result['next_before'] = page_cursor(items[limit - 1], result.get('sort'))
         else:
             return
         del items[limit:]

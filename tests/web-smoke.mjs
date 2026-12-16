@@ -915,6 +915,41 @@ test('Child review: check my original parent attempt in place after a retake', a
   }
 });
 
+test('Board: search live contracts, page through ties and clear filters', async t => {
+  const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t);
+  cli(['join', '', `${guild}/root.invite`]);
+  cli(['invite', `${root}/C.invite`]);
+  cli(['join', '', `${root}/C.invite`], '', 'C');
+  for (let i = 0; i < 22; i++) {
+    cli(['post', `稿件 ${i}`, '--criteria', i === 21 ? '其他' : '校对地名', '--reward', i ? '5' : '9',
+      '--deposit', '3', '--key', String(i)], '', 'C');
+  }
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  const first = `q('items').querySelector('strong').textContent`;
+  await check(`${first} === '稿件 21'`);
+  await click('#boardOptions summary');
+  await evaluate(`const f = q('findTasks').elements;
+    f.keyword.value = '地名'; f.sort.value = 'reward'; f.min_reward_g.value = 5; f.max_deposit_g.value = 3;
+    f.min_duration_seconds.value = 86400; f.max_duration_seconds.value = 86400`);
+  await click('#findTasks button');
+  await check(`${first} === '稿件 0' && q('items').childElementCount === 20 && !q('more').hidden`);
+  await click('#more');
+  await check(`q('items').childElementCount === 21 && q('more').hidden && !q('items').textContent.includes('稿件 21')`);
+  await click('#refresh');
+  await check(`${first} === '稿件 0' && q('findTasks').elements.keyword.value === '地名' && !q('more').hidden`);
+  await evaluate(`q('findTasks').elements.max_deposit_g.value = 2`);
+  await click('#findTasks button');
+  await check(`q('items').textContent.includes('清空筛选') && q('more').hidden`);
+  await click('#clearBoard');
+  await check(`${first} === '稿件 21' && !q('findTasks').elements.keyword.value && !q('findTasks').elements.sort.value`);
+  await click('#myJobs');
+  await click('#postings');
+  await check(`!visible('boardOptions')`);
+});
+
 test('Task ledger: keep the first read totals across pages until refresh', async t => {
   const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

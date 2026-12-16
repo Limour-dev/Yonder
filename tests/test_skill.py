@@ -405,6 +405,16 @@ class InstalledSkill(ClientCase):
         self.assertIn('赏 31 G　押 3 G　24 小时', board)
         older = visit('list', '--before', board.split('--before ')[1].split()[0])
         code = next(line.split()[0] for line in older.splitlines() if '绘制渡口地图 0' in line)
+        args = ('list', '暗礁', '--min-reward', '31', '--max-deposit', '3', '--min-duration-seconds', '86400',
+                '--max-duration-seconds', '86400', '--sort', 'reward')
+        filtered = visit(*args)
+        self.assertEqual(filtered.count('绘制渡口地图'), 5)
+        cursor = filtered.split('--before ')[1].split()[0]
+        self.assertTrue(cursor.startswith('31:'))
+        last = visit(*args, '--before', cursor)
+        self.assertIn(code, last)
+        self.assertEqual(last.count('绘制渡口地图'), 1)
+        self.assertNotIn('--before', last)
         matches = visit('opportunities')
         self.assertIn(code + '  「绘制渡口地图 0」', matches)
         self.assertIn('符合订阅', matches)

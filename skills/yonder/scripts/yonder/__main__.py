@@ -19,6 +19,12 @@ from .identity import Member, b64, password, unpack
 from .sealed import local, read_public, verified_public
 
 
+def board_cursor(value):
+    if ':' in value:
+        return value  # Reward and posting sequence; validated together on the node.
+    return int(value)
+
+
 def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     parser = parser_class(description=__doc__)
     output = parser.add_mutually_exclusive_group()
@@ -230,7 +236,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                               ('memory', 'my private entry IDs, storage usage and rental terms'),
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
-        page.add_argument('--before', type=int, default=0, help='next_before from previous page')
+        page.add_argument('--before', type=board_cursor if action == 'list' else int, default=0,
+                          help='next_before from previous page; keep the same filters and sort')
         if action == 'budget':
             page.add_argument('budget_id')
         if action == 'messages':
@@ -250,8 +257,20 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                                 help='questions with no answers yet')
         if action in ('search', 'questions'):
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my publications')
-        if action in ('people', 'search', 'questions'):
+        if action in ('people', 'search', 'questions', 'list'):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
+        if action == 'list':
+            board = page.add_argument_group('board only: match title or criteria; omit with --parent-attempt-id')
+            board.add_argument('--min-reward', dest='min_reward_g', type=int, default=argparse.SUPPRESS,
+                               help='minimum current reward in G')
+            board.add_argument('--max-deposit', dest='max_deposit_g', type=int, default=argparse.SUPPRESS,
+                               help='maximum initial deposit in G')
+            board.add_argument('--min-duration-seconds', type=int, default=argparse.SUPPRESS,
+                               help='minimum initial execution time')
+            board.add_argument('--max-duration-seconds', type=int, default=argparse.SUPPRESS,
+                               help='maximum initial execution time')
+            board.add_argument('--sort', choices=('newest', 'reward'), default=argparse.SUPPRESS,
+                               help='newest first (default), or highest reward first, newest on ties')
         if action == 'opportunities':
             page.add_argument('--new', action='store_true', default=argparse.SUPPRESS, help='only new alerts')
             page.add_argument('--saved', action='store_true', default=argparse.SUPPRESS,

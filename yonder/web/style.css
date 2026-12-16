@@ -80,6 +80,7 @@ nav [aria-expanded=true] { background: #dfece4; color: var(--teal); }
 .card b { color: #99601a; }
 .card:hover { border-color: #77ab95; background: #fcfff9; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 20px; }
+#findTasks .pair label { margin: 0; min-width: 0; }
 pre, .terms { background: #f2f5ef; border-radius: 10px; padding: 16px; }
 pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 .social { padding: 20px; margin-bottom: 18px; }

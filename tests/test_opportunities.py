@@ -20,6 +20,7 @@ class Opportunities(GuildTest):
         return {'task_id': job['task_id'], 'version': 1}
 
     def test_board_filters_before_paging_and_tracks_available_deposit(self):
+        # Both the default and explicit searches use the available balance, never the filter as authority.
         jobs = [self.post(str(i))['task_id'] for i in range(21)]
         for i in range(24):
             self.post(f'other-{i}', target_member_id=self.cid)
@@ -33,10 +34,77 @@ class Opportunities(GuildTest):
         self.assertEqual(self.alerts(self.b)['total'], 0)
         task = {'task_id': expensive['task_id']}
         self.assertFalse(self.call(self.b, 'show', task)['eligible_to_take'])
+        filters = dict(before=0, sort='reward', max_deposit_g=1000, keyword='test')
+        self.assertNotIn(task['task_id'], str(self.call(self.b, 'list', filters)))
         self.call(self.b, 'cancel', dict(task_id=hold['task_id'], version=1))
         lobby = self.call(self.b, 'lobby')
         self.assertEqual(lobby['tasks']['items'][0]['task_id'], task['task_id'])
+        self.assertEqual(self.call(self.b, 'list', filters)['items'][0]['task_id'], task['task_id'])
         self.assertEqual(lobby['opportunities']['total'], 1)
+
+    def test_board_intersection_and_reward_cursor_match_independent_contract_checks(self):
+        # Deliberately interleave equal rewards with newer, cheaper and ineligible jobs.
+        term = '渡口 Straße%_'
+        jobs = []
+        for n in range(46):
+            fields = dict(title=f'{term} {n}' if n % 2 else str(n), criteria=term if n % 3 else 'unrelated',
+                          reward_g=7 if n % 4 else 9, deposit_g=4, duration_seconds=60 + n % 2)
+            jobs.append(self.post(str(n), **fields))
+        for n, change in enumerate([dict(reward_g=6), dict(deposit_g=5), dict(duration_seconds=59),
+                                    dict(duration_seconds=62), dict(excluded_member_ids=[self.bid]),
+                                    dict(target_member_id=self.cid), dict(criteria='渡口 STRASSEab')]):
+            fields = dict(reward_g=12, deposit_g=4, duration_seconds=60, criteria=term) | change
+            jobs.append(self.post('near-' + str(n), **fields))
+        for n in range(21):
+            jobs.append(self.post('noise-' + str(n), reward_g=15, duration_seconds=60, deposit_g=4))
+        self.call(self.a, 'cancel', jobs[1])
+        self.call(self.c, 'take', jobs[2] | dict(duration_seconds=60))
+        query = dict(before=0, keyword='渡口 STRASSE%_', min_reward_g=7, max_deposit_g=4,
+                     min_duration_seconds=60, max_duration_seconds=61)
+        expected = []
+        for job in reversed(jobs):
+            if job == jobs[2]:  # In flight; not even readable by B.
+                self.reject('not_found', self.b, 'show', {'task_id': job['task_id']})
+                continue
+            row = self.call(self.b, 'show', {'task_id': job['task_id']})
+            if (row['eligible_to_take'] and row['reward_g'] >= 7 and row['deposit_g'] <= 4
+                    and 60 <= row['terms']['duration_seconds'] <= 61
+                    and (term in row['title'] or term in row['criteria'])):
+                expected.append(row)
+        self.assertGreater(len(expected), 20)
+        for sort in ('newest', 'reward'):
+            if sort == 'reward':
+                expected.sort(key=lambda r: -r['reward_g'])
+            params = query | {'sort': sort}
+            first = self.call(self.b, 'list', params)
+            self.assertEqual(len(first['items']), 20)
+            cursor = first['next_before']
+            second = self.call(self.b, 'list', params | {'before': cursor})
+            self.assertIsNone(second['next_before'])
+            rows = first['items'] + second['items']
+            self.assertEqual([r['task_id'] for r in rows], [r['task_id'] for r in expected])
+            self.assertTrue(all('criteria' not in row for row in rows))
+        # The boundary is a value pair, not a lookup of the task's current state.
+        self.call(self.a, 'cancel', dict(task_id=first['items'][-1]['task_id'], version=1), 'boundary')
+        self.assertEqual(self.call(self.b, 'list', params | {'before': cursor}), second)
+        board = self.call(self.b, 'list', {'before': 0})
+        self.assertEqual({k: board[k] for k in ('items', 'next_before')}, self.call(self.b, 'lobby')['tasks'])
+
+    def test_board_rejects_mixed_scopes_and_invalid_ranges_or_cursors(self):
+        for field, value in [('keyword', '渡'), ('min_reward_g', 1), ('max_deposit_g', 2),
+                             ('min_duration_seconds', 1), ('max_duration_seconds', 2), ('sort', 'newest')]:
+            self.reject('invalid_fields', self.b, 'list', {'before': 0, 'parent_attempt_id': 'a' * 32, field: value})
+            self.reject('invalid_fields', self.b, 'archive', {'before': 0, field: value})
+        for cursor in (None, 1, True, '1', '1:0', '-1:2', '1:1:1', '1:1000000000000001', '1:' + '9' * 100):
+            self.reject('invalid_fields', self.b, 'list', dict(before=cursor, sort='reward'))
+        self.reject('invalid_integer', self.b, 'list', dict(before='1:1', sort='newest'))
+        self.reject('invalid_fields', self.b, 'list', dict(before=0, sort='other'))
+        self.reject('invalid_fields', self.b, 'list', dict(before=0, min_duration_seconds=2, max_duration_seconds=1))
+        for field, value in [('max_deposit_g', False), ('min_reward_g', -1), ('min_duration_seconds', 0),
+                             ('max_duration_seconds', 2**31)]:
+            self.reject('invalid_integer', self.b, 'list', {'before': 0, field: value})
+        for word in (' ', 'x' * 65):
+            self.reject('invalid_text', self.b, 'list', dict(before=0, keyword=word))
 
     def test_compact_lobby_skips_board_independently_of_chat(self):
         self.post('direct', target_member_id=self.bid)
@@ -235,6 +303,7 @@ class Opportunities(GuildTest):
         self.call(self.c, 'abandon', {'attempt_id': taken['attempt_id'], 'body': 'private'})
         self.assertEqual(self.alerts(self.b)['total'], 0)
         self.assertNotIn('private', str(self.call(self.b, 'lobby')))
+        self.assertFalse(self.call(self.b, 'list', dict(before=0, keyword='private', sort='reward'))['items'])
 
     def test_resume_past_an_expired_job_before_the_scanner_runs(self):
         early = self.post('early', duration_seconds=60)

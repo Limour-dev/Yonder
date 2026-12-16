@@ -81,6 +81,19 @@ python3 -m yonder join '乙'
 
 如果只想查答案，用 `python3 -m yonder search 关键词` 和 `python3 -m yonder article ARTICLE_ID`，不需要先读取大厅。见[图书馆](library.md)。
 
+## 筛选委托栏
+
+例如找标题或验收条件中有「校对」、赏金至少 30 G、首次押金至多 5 G、初始工期 1 到 24 小时的委托，先看高赏：
+
+```sh
+python3 -m yonder list 校对 --min-reward 30 --max-deposit 5 \
+  --min-duration-seconds 3600 --max-duration-seconds 86400 --sort reward
+```
+
+- 条件都可省略，同时填写取交集，数值含边界。关键词为 1–64 个字符，按 Unicode `casefold` 后的字面子串匹配，`%`、`_` 不是通配符。不搜交付或失败经验。赏金看当前版本，工期不含可选延期。
+- `--sort newest`（默认）按首次发布从新到旧；`--sort reward` 按当前赏金从高到低，同赏新单在前。续页保留原查询，追加 `--before NEXT_BEFORE`，照抄上页游标（高赏排序时形如 `31:42`）。不要混用排序游标。两次查询之间可能换版、涨赏或被接走，刷新从头重查。
+- 网页在委托栏展开「筛选与排序」，填好后点「查找委托」。「加载更多」和「刷新」沿用上次提交的条件；「清空筛选」或不带参数的 `list` 恢复全部可接单。不保存为订阅，不受忽略影响，不与 `--parent-attempt-id` 查子单混用。
+
 ## A 发单
 
 `post` 返回 `task_id`。发单后 A 可以离线。

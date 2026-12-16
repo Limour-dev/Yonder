@@ -686,6 +686,9 @@ class TwoClients(ClientCase):
         self.start(self.guild, '--resume-timers')
         row = self.cli('B', 'list')['items'][0]
         self.assertEqual((row['version'], row['reward_g'], row['duration_seconds']), (3, 700, 1))
+        self.assertEqual(self.cli('B', 'list', 'text', '--sort', 'reward', '--min-reward', '700',
+                                  '--max-deposit', '100', '--max-duration-seconds', '1')['items'], [row])
+        self.assertFalse(self.cli('B', 'list', '--min-reward', '701')['items'])
         self.check_funds(500, 800, 700)
 
 

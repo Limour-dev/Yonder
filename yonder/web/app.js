@@ -1713,8 +1713,20 @@ function renderLobby(snapshot) {
   if (!lines.length) $('chatter').append(text('p', '还没有人发言。来打个招呼，或找一位一起做事的同伴。'));
 }
 
+$('findTasks').onsubmit = event => {
+  event.preventDefault();
+  const filters = {};
+  for (const input of event.currentTarget.elements) {
+    if (!input.name || !input.value.trim()) continue;
+    filters[input.name] = input.type === 'number' ? input.valueAsNumber : input.value;
+  }
+  if (filters.min_duration_seconds > filters.max_duration_seconds) return notice('最短工期不能超过最长工期。');
+  run(() => list('list', 0, filters));
+};
+$('clearBoard').onclick = () => run(() => list('list'));
+
 async function list(action, before = 0, filters = {}) {
-  const lobby = action === 'list' && !before;
+  const lobby = action === 'list' && !before && !Object.keys(filters).length;
   const query = action === 'closed' ? 'attempts' : action;
   const data = action === 'closed' ? {before, closed: true} : {before, ...filters};
   if (!before) {
@@ -1775,6 +1787,21 @@ function renderList(action, before, page, filters = {}, stale = false) {
   }
   if (stale) $('leases').hidden = true;
   let [heading, render, empty] = listings[action];
+  const board = action === 'list' && !parent_attempt_id;
+  $('boardOptions').hidden = !board;
+  if (board) {
+    const filtered = Object.keys(filters).length > 0;
+    if (!before && (stale || !filtered)) {
+      const form = $('findTasks');
+      form.reset();
+      for (const [key, value] of Object.entries(filters)) form.elements[key].value = value;
+      $('boardOptions').open = filtered;
+    }
+    if (filtered) {
+      heading += ' · 查询结果';
+      empty = '没有符合条件的可接委托。可调整条件或清空筛选。';
+    }
+  }
   if (action === 'opportunities') render = row => opportunity(row, filters);
   $('heading').textContent = parent_attempt_id ? `${heading} · 仅父尝试 ${parent_attempt_id} 的直接子单` : heading;
   $('findTransfers').hidden = action !== 'history';
