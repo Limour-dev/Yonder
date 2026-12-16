@@ -1,7 +1,7 @@
 from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import POST, key_hash
 from yonder.attempts import credit
-from yonder.service import PAGE_SIZE
+from yonder.validation import PAGE_SIZE
 
 
 class Attempts(ContractCase):

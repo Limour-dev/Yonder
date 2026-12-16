@@ -5,6 +5,7 @@
 ## 建库与公共资金
 
 - `init` 直接执行 [schema.sql](../../yonder/schema.sql)，在同一事务启用不可变触发器、写入创世记录并复核完整性与外键。`store.py` 的 `SCHEMA_VERSION` 仅用来拒绝不匹配的开发库，不对应发布版本。正式上线运营前不维护逐版升级脚本，见[开发期数据目录](../quickstart/recovery.md#开发期数据目录)。创世策略 `policy` 与各版合同条款 `contracts.terms` 分开。
+- 每个数据目录对应一个节点上的一个公会。`genesis` 只有一行，分别保存 `node_id` 和 `guild_id`；委托归属由所在库确定。对外核对收据和恢复快照时仍须同时核对这两个 ID。
 - SQLite `BEGIN IMMEDIATE` 串行化写入；`events` 同时保存成功收据。每条 `transfers` 投影出一正一负 `entries`，按来源账户核余额，业务种类与引用唯一。追加式记录防止应用误改，不防宿主改库。创世可选一次 `seed_fund`，注册绑定邀请、凭证、钱包、一次发行与事件同事务完成。
 - [基本保障与赠予](../quickstart/income.md)：`genesis` 固定 `income-test-v1` 的参数与生效时间。`ubi` 按 `transfers.seq` 回放本人所有权变化，以 `events.created_at` 的 UTC 微秒结清旧区间。每 G 用 86400000000 个整数单位，保留余量，不另存余额或定时发钱。预留追加款以首次锁押和追加两者中较晚一笔为转移点，撤单无所有权转移。`claim-ubi`、`gift`、`sponsor` 与其它签名写入共用写锁、额度复核、收据与事务。领取和赠予以事件为流水引用，`sponsorships` 关联追加事件与其新合同版本。
 - [公共建设基金](../quickstart/fund.md)：`public_fund`、`budget:预算ID` 与官方 `reward:委托ID` 均无个人账户所有人。开户事件 ID 即预算 ID；`allocate` 实拨，`fund` 转入托管，`release_budget` 收回未用款。关闭事件唯一，即使余额为零也阻止新发单。`official_tasks` 按初赏来源与实际退款分列在途及实付，不累加可反复周转的历史拨款总额。

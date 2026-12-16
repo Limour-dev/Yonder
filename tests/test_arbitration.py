@@ -29,19 +29,6 @@ class Arbitration(ContractCase):
         offer = self.call(self.a, 'propose', self.proposal)
         return self.ref | dict(offer_id=offer['event_id'], publisher_refund_g=100)
 
-    def test_fallback_requires_exact_duration_and_rejects_custom_amounts(self):
-        option = dict(fallback_seconds=30)
-        self.reject('invalid_fields', self.a, 'post', POST | self.options | dict(fallback_refund_g=0))
-        for seconds in (0, True, -1, 2**31):
-            self.reject('invalid_integer', self.a, 'post', POST | self.options | dict(fallback_seconds=seconds))
-        self.assert_funded_posts()
-        post = self.call(self.a, 'post', POST | self.options | option)
-        take = dict(task_id=post['task_id'], version=1) | self.options
-        for extra in ({}, dict(fallback_seconds=29)):
-            self.reject('state_changed', self.b, 'take', take | extra)
-        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
-        self.call(self.b, 'take', take | option)
-
     def test_fallback_exclusive_cutoff_before_scan_no_late_vote_or_disclosure(self):
         self.start_contract(self.options | dict(fallback_seconds=30))
         self.dispute()

@@ -17,7 +17,7 @@ from tests import discovery_load
 from tests.capacity import ScanWait, TimedLock, current_post, write_durations, write_report, writer_session
 from tests.contracts import ContractCase, DUE, DURATION
 from tests.guild import GuildTest, POST
-from yonder import server, service, store
+from yonder import server, service, store, transitions
 from yonder.server import GuildServer
 from yonder.store import connect
 
@@ -239,7 +239,7 @@ class WriterRecovery(ContractCase):
     def test_scan_retries_settle_once(self):
         self.start_contract(DURATION)
         app = GuildServer(self.path)
-        scan_due = partial(service.expire_due, clock=lambda: DUE)
+        scan_due = partial(transitions.expire_due, clock=lambda: DUE)
 
         async def attempt(committed):
             class FaultyScan(sqlite3.Connection):

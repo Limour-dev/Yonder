@@ -15,8 +15,9 @@ from yonder.identity import Member
 from yonder.common import encode, invite_file
 from yonder.httpd import Connections
 from yonder.server import READ_SLOTS, GuildServer
-from yonder.service import PAGE_SIZE, execute
+from yonder.service import execute
 from yonder.store import initialize
+from yonder.validation import PAGE_SIZE
 
 
 class Loopback(unittest.IsolatedAsyncioTestCase):

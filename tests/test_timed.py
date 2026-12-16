@@ -26,18 +26,32 @@ class Timed(ContractCase):
         self.reject('state_changed', self.b, 'post', POST | {'parent_attempt_id': claim['attempt_id']})
         self.assert_ledger(2000)
 
-    def test_explicit_consent_and_clock(self):
-        for value in (True, 0, -1, 1.5, None, 10**15):
-            self.reject('invalid_integer', self.a, 'post', POST | {'duration_seconds': value})
-        post = self.call(self.a, 'post', POST | DURATION)
-        task = {'task_id': post['task_id']}
-        take = task | {'version': 1}
-        self.assertEqual(self.call(self.b, 'show', task)['terms']['duration_seconds'], 60)
-        self.reject('state_changed', self.b, 'take', take)
-        self.reject('state_changed', self.b, 'take', take | {'duration_seconds': 61})
-        self.reject('invalid_fields', self.b, 'take', take | DURATION | {'deadline_at': DUE})
+    def test_all_periods_require_positive_seconds_and_exact_consent(self):
+        periods = dict(duration_seconds=60, extension_seconds=30, review_seconds=300, fallback_seconds=120)
+        for field in periods:
+            for value in (True, 0, -1, 1.5, None, 2**31):
+                with self.subTest(field=field, value=value):
+                    self.reject('invalid_integer', self.a, 'post', POST | periods | {field: value})
+        for field in ('fallback_refund_g', 'fallback_treasury_g'):
+            self.reject('invalid_fields', self.a, 'post', POST | periods | {field: 0})
+        self.assert_funded_posts()
+        post = self.call(self.a, 'post', POST | periods)
+        terms = self.call(self.b, 'show', {'task_id': post['task_id']})['terms']
+        for field, seconds in periods.items():
+            source = terms['dispute'] if field == 'fallback_seconds' else terms
+            self.assertEqual(source[field], seconds, field)
+        take = {'task_id': post['task_id'], 'version': 1} | periods
+        for field, seconds in periods.items():
+            with self.subTest(field=field):
+                omitted = take.copy()
+                del omitted[field]
+                self.reject('state_changed', self.b, 'take', omitted)
+                self.reject('state_changed', self.b, 'take', take | {field: seconds + 1})
+        self.reject('invalid_fields', self.b, 'take', take | {'deadline_at': DUE})
+        self.assert_funded_posts(post)
+        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
         self.now = DUE
-        claim = self.call(self.b, 'take', take | DURATION)
+        claim = self.call(self.b, 'take', take)
         self.assertEqual(claim['deadline_at'], '2030-01-02T03:06:05.000000+00:00')
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 900)
 

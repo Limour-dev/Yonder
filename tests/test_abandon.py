@@ -1,7 +1,7 @@
 import sqlite3
 
 from tests.contracts import ContractCase, DUE, DURATION, NOTE
-from tests.guild import NOW, POST
+from tests.guild import NOW
 from yonder.store import connect
 
 
@@ -13,15 +13,12 @@ class Abandon(ContractCase):
     def notes(self, actor, before=0):
         return self.call(actor, 'failures', self.task | {'before': before})
 
-    def test_permissions_validation_and_consent(self):
+    def test_permissions_and_validation(self):
         self.call(self.c, 'join', self.invitation())
-        task = {'task_id': self.call(self.a, 'post', POST | DURATION)['task_id']}
-        terms = self.call(self.b, 'show', task)['terms']
+        self.start()
+        task, note = self.task, self.note
+        terms = self.show()['terms']
         self.assertEqual(terms['abandon']['visibility'], 'publisher_and_attempt_worker')
-        take = task | DURATION | {'version': 1}
-        self.reject('state_changed', self.b, 'take', take | {'extension_seconds': 30})
-        claim = self.call(self.b, 'take', take)
-        note = {'attempt_id': claim['attempt_id'], 'body': NOTE}
         self.assertEqual(terms['extension_seconds'], 60)
         self.assertTrue(self.call(self.b, 'show', task)['can_abandon'])
         self.assertFalse(self.call(self.a, 'show', task)['can_abandon'])

@@ -9,12 +9,10 @@ from .opportunities import eligible, priority_active
 from .common import NAME_WRITES, SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor
 from .history import transfer_history
 from .store import Problem, connect, transfer, uid, utc_now, wallet
-from .transitions import (ACTIVE, CONFLICT, FORBIDDEN, MISSING, advance, check_lock_time, checked_task,
-                          delegated_action, dispute_details, expire_due, next_extension, next_open_version,
+from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_lock_time, checked_task,
+                          delegated_action, dispute_details, next_extension, next_open_version,
                           refund_reward, task_by_id)
-from .validation import FIELDS, MAX_DURATION, PAGE_SIZE, periods, validate
-
-__all__ = ['ACTIVE', 'FIELDS', 'PAGE_SIZE', 'WRITES', 'execute', 'expire_due', 'priority_active']
+from .validation import MAX_DURATION, PAGE_SIZE, periods, validate
 
 TERMS = {
     'currency': 'G', 'delivery': 'text',
@@ -529,8 +527,8 @@ def mutate(db, actor, action, data, guild, event, now):
             terms['official'] = fund.authorize(db, actor, data)
         if 'juror_ids' in data:
             arbitration.configure(db, actor, data, terms)
-        seq = db.execute('''INSERT INTO tasks(id,guild_id,publisher,version,state,created_at)
-                            VALUES (?,?,?,1,'open',?)''', (task, guild['guild_id'], actor, now)).lastrowid
+        seq = db.execute('''INSERT INTO tasks(id,publisher,version,state,created_at)
+                            VALUES (?,?,1,'open',?)''', (task, actor, now)).lastrowid
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',
                    (task, data['title'], data['criteria'], data['reward_g'], data['deposit_g'],
                     encode(terms).decode(), data.get('parent_attempt_id')))

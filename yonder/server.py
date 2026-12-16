@@ -14,12 +14,15 @@ from .attempts import inspect_attempt
 from .common import MAX_BODY, PORT, WRITES, encode, rpc_body_size, unique_fields
 from .httpd import Connections, read_body
 from .identity import fingerprint, verify
+from .opportunities import priority_active
 from . import rpc
 from .sealed import node_private_key
-from .service import ACTIVE, PAGE_SIZE, execute, expire_due, priority_active
+from .service import execute
 from .sessions import READ_ACTIONS, ReadSessions
 from .store import ASSET_LIMIT_G, DAILY_G, GIFT_THRESHOLD_G, UNCLAIMED_CAP_G
 from .store import Problem, backup, check_database, connect, initialize, utc_now
+from .transitions import ACTIVE, expire_due
+from .validation import PAGE_SIZE
 from .writer import Writer
 
 WEB = Path(__file__).with_name('web')

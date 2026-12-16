@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from tests.contracts import ContractCase, DUE, DURATION
 from tests.guild import NOW, POST
-from yonder import server, service, store
+from yonder import server, service, store, transitions
 
 
 BEFORE, AFTER = 70, 71
@@ -59,7 +59,7 @@ def crash_writer():
 
     with (patch.object(sqlite3, 'connect', partial(sqlite3.connect, factory=CrashWriter)),
           patch.object(server, 'execute', partial(service.execute, clock=lambda: NOW)),
-          patch.object(server, 'expire_due', partial(service.expire_due, clock=lambda: DUE))):
+          patch.object(server, 'expire_due', partial(transitions.expire_due, clock=lambda: DUE))):
         asyncio.run(exercise())
 
 

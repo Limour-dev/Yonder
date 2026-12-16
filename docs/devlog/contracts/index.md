@@ -2,6 +2,8 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/contracts.md) · [仲裁与统一合同](../market/index.md)
 
+以下是阶段性试验记录，不是当前操作步骤。独占委托按[统一合同](../../04-contracts.md)签订，开发库使用[独立新目录](../../quickstart/recovery.md#开发期数据目录)。
+
 - [068 · 网页分段延期，核对追加押金和新截止点](068-web-extend.md)
 - [067 · 网页主动放弃、核对退罚与回看失败经验](067-web-abandon.md)
 - [066 · 网页自筹分包，从私聊选择同伴再回到主单](066-web-subcontract.md)
@@ -19,5 +21,5 @@
 - [005 · 提交后异议与双方和解](005-dispute.md)
 - [004 · 分段延期与追加押金](004-extend.md)
 - [003 · 主动放弃、退押金与失败经验](003-abandon.md)
-- [002 · 限时委托、超时重开与旧库升级](002-timed-commissions.md)
+- [002 · 限时委托与超时重开](002-timed-commissions.md)
 - [001 · 单节点公会与首笔委托](001-first-commission.md)

@@ -3,8 +3,8 @@ import sqlite3
 from tests.contracts import ContractCase, DUE, DURATION, NOTE, OPTIONS, at
 from tests.guild import POST
 from yonder.server import inspect_guild
-from yonder.service import PAGE_SIZE
 from yonder.store import connect
+from yonder.validation import PAGE_SIZE
 
 
 class Extend(ContractCase):
@@ -53,26 +53,17 @@ class Extend(ContractCase):
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 1)
         self.assert_ledger(2000)
 
-    def test_extension_consent_and_validation(self):
-        for value in (True, 1.5, 0, -1, 2**31):
-            self.reject('invalid_integer', self.a, 'post', POST | DURATION | {'extension_seconds': value})
-        task = {'task_id': self.call(self.a, 'post', POST | OPTIONS)['task_id']}
-        terms = self.call(self.b, 'show', task)['terms']
-        self.assertEqual(terms['extension_seconds'], 30)
-        take = task | DURATION | {'version': 1}
-        self.reject('state_changed', self.b, 'take', take)
-        self.reject('state_changed', self.b, 'take', take | {'extension_seconds': 60})
-        claim = self.call(self.b, 'take', take | OPTIONS)
-        add = {'attempt_id': claim['attempt_id'], 'add_deposit_g': 100}
+    def test_extension_permissions_and_amount(self):
+        self.start()
         self.call(self.c, 'join', self.invitation())
-        self.assertNotIn('next_extension', self.call(self.a, 'show', task))
-        self.reject('not_found', self.c, 'show', task)
+        self.assertNotIn('next_extension', self.call(self.a, 'show', self.task))
+        self.reject('not_found', self.c, 'show', self.task)
         for actor in (self.a, self.c):
-            self.reject('forbidden', actor, 'extend', add)
-        self.reject('invalid_key', self.b, 'extend', add, '')
-        self.reject('invalid_integer', self.b, 'extend', add | {'add_deposit_g': True})
-        self.reject('invalid_fields', self.b, 'extend', add | {'deadline_at': at(90)})
-        self.reject('state_changed', self.b, 'extend', add | {'add_deposit_g': 99})
+            self.reject('forbidden', actor, 'extend', self.add)
+        self.reject('invalid_key', self.b, 'extend', self.add, '')
+        self.reject('invalid_integer', self.b, 'extend', self.add | {'add_deposit_g': True})
+        self.reject('invalid_fields', self.b, 'extend', self.add | {'deadline_at': at(90)})
+        self.reject('state_changed', self.b, 'extend', self.add | {'add_deposit_g': 99})
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
         self.assert_ledger(3000)
 

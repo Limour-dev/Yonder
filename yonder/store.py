@@ -12,7 +12,7 @@ from .common import digest, encode, invite_file, normalize_name, private_file
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
-SCHEMA_VERSION = 59  # Guard against mismatched development databases, not a release number.
+SCHEMA_VERSION = 60  # Guard against mismatched development databases, not a release number.
 
 
 def uid():
@@ -48,8 +48,8 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=(), p
         db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
         install_guards(db)
         now = clock()
-        db.execute("INSERT INTO genesis VALUES (1,?,?,?,'G','income-test-v1',?,?,?,?,?,?)",
-                   (uid(), uid(), uid(), *amounts, now))
+        db.execute("INSERT INTO genesis VALUES (1,?,?,'G','income-test-v1',?,?,?,?,?,?)",
+                   (uid(), uid(), *amounts, now))
         db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (uid(), digest(bootstrap), now))
         db.execute("INSERT INTO accounts VALUES ('issuance','issuance',NULL)")
         db.execute("INSERT INTO accounts VALUES ('name_fees','name_fees',NULL)")
@@ -99,7 +99,7 @@ def connect(directory: Path, *, readonly=False):
         actual = db.execute('PRAGMA user_version').fetchone()[0]
         if actual != SCHEMA_VERSION:
             raise ValueError(f'unsupported schema v{actual}; expected v{SCHEMA_VERSION}; use matching code')
-        if not db.execute('SELECT id FROM genesis WHERE singleton=1').fetchone():
+        if not db.execute('SELECT 1 FROM genesis WHERE singleton=1').fetchone():
             raise ValueError('missing genesis')
         yield db  # close also rolls back any failed/uncommitted transaction
 

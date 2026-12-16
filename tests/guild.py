@@ -8,8 +8,9 @@ import threading
 import unittest
 
 from yonder.common import digest, invite_code, invite_file
-from yonder.service import execute, expire_due
+from yonder.service import execute
 from yonder.store import Problem, connect, initialize
+from yonder.transitions import expire_due
 
 NOW = '2030-01-02T03:04:05.000000+00:00'
 POST = dict(title='test', criteria='text', reward_g=500, deposit_g=100)

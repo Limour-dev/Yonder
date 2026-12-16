@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 from tests.capacity import POST, TIMERS, TimedLock, audit, seed, seed_timers, summary, writer_session
 from tests.guild import key_hash
-from yonder import server, service, store
-from yonder.service import PAGE_SIZE
+from yonder import server, service, store, transitions
+from yonder.validation import PAGE_SIZE
 
 
 def online_copy(directory, target, started):
@@ -116,7 +116,7 @@ def restore(directory, target, publisher, worker, tasks, receipts, history, cloc
         for key, receipt in saved.items():
             if service.execute(target, publisher, 'post', POST, key) != receipt:
                 raise RuntimeError('restored receipt mismatch')
-        batches = [service.expire_due(target, clock=clock) for _ in range(3)]
+        batches = [transitions.expire_due(target, clock=clock) for _ in range(3)]
     if batches != [min(due, PAGE_SIZE), max(0, due - PAGE_SIZE), 0]:
         raise RuntimeError('unexpected expiry batches after restore')
     verify(target, tasks, saved)
@@ -135,7 +135,7 @@ def drill(root, posts, history):
         return deadline
 
     app = server.GuildServer(directory)
-    with (patch.object(server, 'expire_due', partial(service.expire_due, clock=clock)),
+    with (patch.object(server, 'expire_due', partial(transitions.expire_due, clock=clock)),
           writer_session(app, 'reuse') as stats):
         receipts, window = asyncio.run(exercise(app, publisher, target, posts))
     if stats['opens'] != 1 or stats['requests'] != 2 * len(receipts) + 3:

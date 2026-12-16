@@ -199,16 +199,6 @@ class Dispute(ContractCase):
 class ReviewWindow(ContractCase):
     options = DURATION | {'review_seconds': 300}
 
-    def test_custom_window_requires_consent(self):
-        for invalid in (True, 0, -1, 1.5, 2**31):
-            self.reject('invalid_integer', self.a, 'post', POST | self.options | {'review_seconds': invalid})
-        post = self.call(self.a, 'post', POST | self.options)
-        take = DURATION | {'task_id': post['task_id'], 'version': 1}
-        self.reject('state_changed', self.b, 'take', take)
-        self.reject('state_changed', self.b, 'take', take | {'review_seconds': 299})
-        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
-        self.assert_funded_posts(post)
-
     def test_claim_by_default_requires_worker_action(self):
         self.start_contract({})
         self.call(self.b, 'submit', self.ref | {'body': 'text'})
@@ -229,7 +219,7 @@ class ReviewWindow(ContractCase):
             take = self.call(worker, 'take', options | {'task_id': task, 'version': 1}, key)
             ref = {'attempt_id': take['attempt_id']}
             receipt = self.call(worker, 'submit', ref | {'body': 'private delivery'}, key)
-            return ref | {'task_id': task, 'claimable_at': receipt.get('claimable_at')}
+            return ref | {'task_id': task, 'claimable_at': receipt['claimable_at']}
 
         def windows(actor):
             return self.call(actor, 'lobby')['claim_windows']

@@ -18,12 +18,14 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from yonder import attempts, names, service, store
-from yonder.common import digest, encode, invite_code, invite_file
+from yonder.common import deadline_after, digest, encode, invite_code, invite_file
 from yonder.httpd import Connections
 from yonder.identity import Member
 from yonder.server import READ_SLOTS, GuildServer
-from yonder.service import PAGE_SIZE, execute, expire_due
+from yonder.service import execute
 from yonder.store import balance, check_database, connect, escrow_balance, initialize, utc_now, wallet
+from yonder.transitions import expire_due
+from yonder.validation import PAGE_SIZE
 
 SLOW, READERS, WRITERS = 32, 8, 8
 TIMERS = 45  # more than two scan batches
@@ -149,17 +151,17 @@ def reopen_orders(directory, publisher, worker, number, records, closed):
             ref = {'attempt_id': attempt}
             execute(directory, worker, 'extend', ref | {'add_deposit_g': 1}, attempt, clock=clock)
             if version == 1:
-                now = service.deadline_after(now, 4)
+                now = deadline_after(now, 4)
                 if expire_due(directory, clock=clock) != 1:
                     raise RuntimeError('expected one timeout after extension')
                 records[task, attempt] = ('timed_out', 1, 2, 2, 0, 0, 2)
             elif version == 2:
                 execute(directory, worker, 'extend', ref | {'add_deposit_g': 2}, key, clock=clock)
-                now = service.deadline_after(now, 5)  # halfway through the second extension
+                now = deadline_after(now, 5)  # halfway through the second extension
                 execute(directory, worker, 'abandon', ref | {'body': 'note'}, key, clock=clock)
                 records[task, attempt] = ('abandoned', 2, 4, 4, 0, 1, 3)
             else:
-                now = service.deadline_after(now, 3)
+                now = deadline_after(now, 3)
                 execute(directory, worker, 'submit', ref | {'body': 'done'}, key, clock=clock)
                 receipt = execute(directory, publisher, 'accept', ref, key, clock=clock)
                 closed[task, attempt] = receipt['event_id']

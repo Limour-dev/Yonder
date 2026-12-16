@@ -17,14 +17,14 @@ from unittest.mock import patch
 from tests import backup
 from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import GuildTest, POST, key_hash
-from yonder import server, service, store
+from yonder import server, service, store, transitions
 from yonder.common import digest, invite_code
 
 
 class OnlineBackup(unittest.TestCase):
     def check_snapshot(self, committed):
         ready, copied = Event(), Event()
-        original_copy, expire = store.backup, service.expire_due
+        original_copy, expire = store.backup, transitions.expire_due
         scans = 0
 
         def copy(directory, target):
@@ -55,7 +55,7 @@ class OnlineBackup(unittest.TestCase):
             return expire(directory, clock=clock, connection=pause(connection) if scans == 2 else connection)
 
         with (tempfile.TemporaryDirectory() as tmp, patch.object(store, 'backup', copy),
-              patch.object(service, 'expire_due', scan)):
+              patch.object(transitions, 'expire_due', scan)):
             report = backup.drill(Path(tmp), posts=4, history=1)
         self.assertEqual(report['live_posts'], 6)
         self.assertEqual(report['write_connection']['requests'], 15)

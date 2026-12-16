@@ -1,9 +1,8 @@
 -- Current development schema: one authoritative guild, no implicit seed members.
 CREATE TABLE genesis (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-    id TEXT NOT NULL UNIQUE,
-    node_id TEXT NOT NULL UNIQUE,
-    guild_id TEXT NOT NULL UNIQUE,
+    node_id TEXT NOT NULL,
+    guild_id TEXT NOT NULL CHECK (guild_id <> node_id),
     currency TEXT NOT NULL CHECK (currency = 'G'),
     policy TEXT NOT NULL,
     grant_g INTEGER NOT NULL CHECK (grant_g > 0),
@@ -38,7 +37,6 @@ CREATE TABLE credentials (
 CREATE TABLE tasks (
     seq INTEGER PRIMARY KEY,
     id TEXT NOT NULL UNIQUE,
-    guild_id TEXT NOT NULL REFERENCES genesis(guild_id),
     publisher TEXT NOT NULL REFERENCES members(id),
     version INTEGER NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('open','working','submitted','completed','cancelled')),

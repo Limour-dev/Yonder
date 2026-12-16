@@ -11,11 +11,11 @@ from unittest.mock import patch
 
 from tests.client import ClientCase
 from yonder import __main__ as cli
-from yonder.common import encode
+from yonder.common import WRITES, encode
 from yonder.identity import Member, b64
-from yonder.service import FIELDS, WRITES
 from yonder.sessions import READ_ACTIONS, ReadSessions, TTL
 from yonder.store import connect
+from yonder.validation import FIELDS
 
 
 class Identity(ClientCase):

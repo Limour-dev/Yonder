@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [188 · 清理单公会库、内部接口与合同回归](188-current-schema.md)
 - [187 · 按主题拆分 Web 冒烟测试](187-web-smoke.md)
 - [176 · 拆分 CLI 命令与 Skill 展示](176-cli-scenes.md)
 - [175 · 拆分 Web、服务端与协作测试](175-module-split.md)
