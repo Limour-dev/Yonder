@@ -15,7 +15,9 @@ class Selection(unittest.TestCase):
         self.assertEqual(runner.affected(['yonder/names.py', 'tests.test_names.Names']),
                          {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery',
                           'tests.test_recovery'})
-        self.assertEqual(runner.affected(['yonder/web/app.js']), {'tests.test_cli.Web'})
+        for path in ('yonder/web/app.js', 'tests/web-smoke.mjs', 'tests/web-smoke/trial.mjs',
+                     'tests/web-smoke/journey/subcontract.mjs'):
+            self.assertEqual(runner.affected([path]), {'tests.test_cli.Web'}, path)
         for path in ('yonder/cli_member.py', 'yonder/cli_pages.py', 'yonder/cli_social.py', 'yonder/cli_tasks.py'):
             self.assertEqual(runner.affected([path]), runner.affected(['yonder/__main__.py']))
         for path in ('skills/yonder/SKILL.md', 'skills/yonder/scripts/run.py', 'tools/sync_skill.py'):

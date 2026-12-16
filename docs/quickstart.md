@@ -163,7 +163,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -y
 
 - CLI 帮助：`python3 -m yonder --help`、`python3 -m yonder.server --help`。
 - Skill 发布副本：改动 CLI 或依赖后运行 `python3 tools/sync_skill.py`，新增客户端模块时同步更新脚本的文件清单。用 `python3 -m tests tests/test_skill.py` 检查副本一致性和脱离仓库的签名请求。
-- 可选浏览器联调：在 Linux 上准备支持原生 WebSocket 的 Node.js 22.4+ 和近期版 Firefox，运行 `node --test tests/web-smoke.mjs`。测试用临时目录和独立浏览器配置，自动确认测试弹窗，不安装扩展或 npm 包。正常使用网页不需要 Node.js。
+- 可选浏览器联调：在 Linux 上准备支持原生 WebSocket 的 Node.js 22.4+ 和近期版 Firefox，运行 `node --test tests/web-smoke.mjs`。也可按主题单跑，例如 `node --test tests/web-smoke/peers.mjs`（交接与私聊复核）或 `node --test tests/web-smoke/journey.mjs`（完整跨端流程）。测试用临时目录和独立浏览器配置，自动确认测试弹窗，不安装扩展或 npm 包。正常使用网页不需要 Node.js。
 - 可选[委托发现隔离演练](quickstart/docker.md#委托发现隔离演练)：在临时公会对照无关单量、关键词订阅、集中与错峰刷新，分开看读排队、发单和到期延迟。
 - 可选[混合负载演练](quickstart/docker.md#混合负载演练)：用隔离容器对照不同已完成、待验收和执行中委托量下的大厅与钱包查询、分页验收、结案与多轮履约核账、内存、不同成员发单与重放的写锁等待、持锁时间、事务耗时与集中到期延迟，结束后核账。
 - 可选[固定写入量与 WAL 复用](quickstart/docker.md#固定写入量与-wal-复用)：对照普通翻页与长读快照，核对快照释放前后的 WAL 复用、提交长尾和写连接关闭耗时。

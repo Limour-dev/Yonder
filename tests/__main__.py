@@ -112,7 +112,7 @@ def changed(base):
 
 
 def web(path):
-    return path.startswith('yonder/web/') or path == 'tests/web-smoke.mjs'
+    return path.startswith(('yonder/web/', 'tests/web-smoke/')) or path == 'tests/web-smoke.mjs'
 
 
 def affected(paths):

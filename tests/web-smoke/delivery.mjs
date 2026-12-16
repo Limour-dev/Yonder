@@ -1,0 +1,244 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {setTimeout as wait} from 'node:timers/promises';
+import {trial} from './trial.mjs';
+
+test('Web: agree to worker claims, check the review window and retry a lost payment receipt', async t => {
+  const {login, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  await login('A');
+  await click('#create');
+  await click('#timing summary');
+  await check(`q('timing').open && !visible('switchMode')`);
+  await evaluate(`const f = q('post').elements;
+    f.title.value = '校对'; f.criteria.value = '简短文本'; f.reward_g.value = 500; f.deposit_g.value = 100;
+    f.duration_seconds.value = 600; f.review_seconds.value = 1`);
+  await click('#post button:last-child');
+  await check(`q('terms').textContent.includes('提交满 1 秒起')`);
+  await login('B');
+  await click('.card');
+  await check(`q('terms').textContent.includes('无需发布者确认') && !q('agreeTerms').checked`);
+  await click('#agreeTerms');
+  await click('#take');
+  await evaluate(`q('submit').elements.body.value = '已校对'`);
+  await click('#submit button');
+  const review = cli(['reviews'], '', 'A').items[0];
+  assert.equal(review.can_claim_payment, false);
+  await check(`q('terms').textContent.includes('${review.claimable_at}') && !q('dispute').hidden`);
+  await wait(1050);
+  await login('A');
+  await check(`q('claimReminders').textContent.includes('接单者现在可自行领款') &&
+    q('claimReminders').textContent.includes('${review.claimable_at}') && !q('square').textContent.includes('已校对')`);
+  await click('#claimReminders button');
+  await check(`q('terms').textContent.includes('接单者现在可自行领款') && q('body').textContent === '已校对' &&
+    !q('dispute').hidden && !q('accept').hidden && q('claimPayment').hidden`);
+  await login('B');
+  await check(`q('claimReminders').textContent.includes('我已提交 · 现在可领款')`);
+  await check(`visible('claimReminders') && !visible('chatter') && !visible('switchMode')`);
+  await click('#myJobs');
+  await click('#deliveries');
+  await check(`q('items').textContent.includes('现在可领款')`);
+  await click('#board');
+  await click('#claimReminders button');
+  await check(`!q('claimPayment').hidden && q('accept').hidden`);
+  await evaluate(`const realFetch = window.fetch; window.fetch = async (...args) => {
+    if (args[0] === '/v1/challenge') return realFetch(...args);
+    await realFetch(...args); window.fetch = realFetch; throw Error('lost receipt');
+  }`);
+  await click('#claimPayment');
+  await check(`!q('retry').hidden`);
+  await click('#retry');
+  await check(`q('claimPayment').hidden && q('available').textContent === '1,500 G'`);
+  await check(`!visible('switchMode')`);
+  const event = cli(['outcomes'], '', 'A').items[0].closing_event_id;
+  await check(`q('message').textContent.includes('${event}')`);
+  await check(`q('closing').innerText.includes('无异议领款') && q('closing').innerText.includes('结案事件 ${event}') &&
+    q('closing').innerText.includes('实收赏金 500 G · 退押 100 G') && !q('closing').textContent.includes('本人实付')`);
+  await click('#closing button');
+  await check(`q('closing').innerText.includes('收到赏金 · 500 G') && q('closing').innerText.includes('退还押金 · 100 G')`);
+  await click('#myJobs');
+  await click('#attempts');
+  await check(`q('items').textContent.includes('无异议领款')`);
+  await click('#board');
+  await check(`q('claimReminders').hidden`);
+
+  // While the publisher is reading the reminder, the worker freezes payment.
+  const options = ['--duration-seconds', '600', '--review-seconds', '300'];
+  const task = cli(['post', '第二单', '--criteria', '说明', '--reward', '100', '--deposit', '10',
+    ...options, '--key', 'second'], '', 'A').task_id;
+  const attempt = cli(['take', task, '--version', '1', ...options, '--key', 'second']).attempt_id;
+  cli(['submit', attempt, '--key', 'second'], '第二份交付');
+  await login('A');
+  await check(`q('claimReminders').textContent.includes('请在接单者可领款前核验')`);
+  cli(['dispute', attempt, '--key', 'freeze'], '需进一步核对');
+  await click('#claimReminders button');
+  await check(`q('state').textContent === '异议中' && q('accept').hidden && q('claimPayment').hidden &&
+    !q('terms').textContent.includes('无异议领款起点')`);
+  await click('#board');
+  await check(`q('claimReminders').hidden && q('reviews').textContent.includes('（1）')`);
+});
+
+test('Worker profile: return to the same review despite a newer delivery, dispute or retake', async t => {
+  const {login, click, check, evaluate, root, guild, cli} = await trial(t);
+  const publisher = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  const worker = cli(['join', 'B', `${root}/B.invite`]).member_id;
+  const terms = ['--duration-seconds', '600'];
+  function startJob(key) {
+    const {task_id} = cli(['post', '校对', '--criteria', '检查', '--reward', '50', '--deposit', '5',
+      ...terms, '--key', key], '', 'A');
+    return cli(['take', task_id, '--version', '1', ...terms, '--key', key]);
+  }
+  const first = startJob('first');
+  cli(['submit', first.attempt_id, '--key', 'first'], '第一份交付');
+  await login('A');
+  await click('#reviews');
+  await click('#items button');
+  await click('#workerProfile');
+  const second = startJob('second');
+  cli(['submit', second.attempt_id, '--key', 'second'], '第二份交付');
+  cli(['dispute', first.attempt_id, '--key', 'freeze'], '需复核');
+  assert.equal(cli(['reviews'], '', 'A').items[0].attempt_id, second.attempt_id);
+  await check(`q('people').textContent.includes('未发布公开档案') && q('people').textContent.includes('${first.attempt_id}') &&
+    !q('people').textContent.includes('第一份交付')`);
+  await click('#people .returnTask');
+  await check(`!q('detail').hidden && q('taskId').textContent.includes('${first.attempt_id}') &&
+    q('body').textContent === '第一份交付' && q('state').textContent === '异议中' && q('accept').hidden`);
+
+  // Even the same worker and task ID do not authorize switching attempts.
+  cli(['publish-profile', '--key', 'bio'], '校稿');
+  const third = startJob('third');
+  await click('#postings');
+  await click('#items button');
+  await click('#workerProfile');
+  cli(['abandon', third.attempt_id, '--key', 'stop'], '本轮结束');
+  const current = cli(['take', third.task_id, '--version', '2', ...terms, '--key', 'retake']);
+  await click('#people .returnTask');
+  await check(`!q('community').hidden && q('detail').hidden && q('message').textContent.includes('尝试已变化')`);
+  await click('#people .row button');
+  await check(`q('recipient').value === '${worker}' && q('recipient').readOnly && !q('chatBody').value &&
+    q('contactContext').textContent.includes('${third.attempt_id}')`);
+  await click('#contactContext button');
+  await check(`!q('conversations').hidden && q('message').textContent.includes('尝试已变化')`);
+  await click('#directory');
+  await check(`!q('people').querySelector('.returnTask') && !q('people').textContent.includes('${third.attempt_id}')`);
+  assert.equal(cli(['inbox'], '', 'A').items.length, 0);
+  assert.equal(cli(['outcomes'], '', 'A').total, 0);
+
+  // B mislabels a correction after retaking the same job. Never switch A's review to the old attempt.
+  cli(['submit', current.attempt_id, '--key', 'revised'], '第二轮交付');
+  cli(['dm', publisher, '--attempt-id', third.attempt_id, '--key', 'wrong'], '更正：第三页');
+  await click('#reviews');
+  await click('#items button');
+  // Inspect the requests, not just the DOM: never preload other messages and hide them locally.
+  await evaluate(`window.mailReads = [];
+    const fetchMail = window.fetch;
+    window.fetch = (url, init) => {
+      if (url === '/v1/message' || url === '/v1/messages' || url === '/v1/unread') mailReads.push([url, JSON.parse(init.body)]);
+      return fetchMail(url, init);
+    }`);
+  await click('#workerProfile');
+  await click('#people .row button');
+  await check(`mailReads.length === 1 && mailReads[0][0] === '/v1/messages' &&
+    mailReads[0][1].attempt_id === '${current.attempt_id}' && q('latest').innerText === '查看全部历史'`);
+  await check(`q('labelCounts').innerText.includes('本轮 0，其他轮次 1，未标注 0') &&
+    !q('messages').textContent.includes('更正') && q('ack').hidden`);
+  await click('#latest');
+  await check(`q('messages').innerText.includes('标注的是其他轮次') && q('messages').innerText.includes('更正：第三页') &&
+    q('messages').textContent.includes('${third.attempt_id}') && q('contactContext').textContent.includes('${current.attempt_id}')`);
+  await click('#loadUnread');
+  await check(`q('messages').innerText.includes('标注的是其他轮次') && !q('ack').hidden`);
+  await click('#contactContext button');
+  await check(`q('body').textContent === '第二轮交付' && q('taskId').textContent.includes('${current.attempt_id}')`);
+  assert.equal(cli(['inbox'], '', 'A').total_unread, 1);
+
+  // The CLI acknowledges the correction. A can still recover it without marking the new message.
+  const {room, items} = cli(['messages', '--with', worker], '', 'A');
+  cli(['read-chat', room.room_id, items[0].message_id, '--key', 'elsewhere'], '', 'A');
+  cli(['send', room.room_id, '--attempt-id', current.attempt_id, '--reply-to', items[0].message_id,
+    '--key', 'current'], '本轮见第二页');
+  await click('#contactParty');
+  await check(`q('labelCounts').innerText.includes('本轮 1，其他轮次 0，未标注 0') &&
+    q('messages').innerText.includes('本轮见第二页') && !q('messages').innerText.includes('更正')`);
+  await check(`!mailReads.some(([url]) => url === '/v1/message')`);
+  await click('#messages .original');
+  await check(`q('messages').innerText.includes('更正：第三页') && q('messages').innerText.includes('标注的是其他轮次') &&
+    mailReads.at(-1)[0] === '/v1/message' && mailReads.at(-1)[1].message_id === '${items[0].message_id}' &&
+    mailReads.at(-1)[1].room_id === '${room.room_id}' && q('ack').hidden`);
+  await click('#messages .original');
+  await check(`!q('messages').innerText.includes('更正')`);
+  await evaluate(`q('chatBody').value = '第三页指本轮吗？'`);
+  await click('#tagAttempt');
+  await click('#outsideMessages');
+  await check(`q('labelCounts').innerText.includes('包括已读') && q('messages').innerText.includes('更正：第三页') &&
+    !q('messages').innerText.includes('本轮见第二页') && q('ack').hidden && q('tagAttempt').checked &&
+    q('chatBody').value === '第三页指本轮吗？'`);
+  await click('#messages .reply');
+  await click('#attemptMessages');
+  await check(`q('replyLabel').textContent.includes('${items[0].message_id}') && q('tagAttempt').checked`);
+  await evaluate('mailReads.length = 0');
+  await click('#sendMessage');
+  await check(`q('messages').innerText.includes('第三页指本轮吗？') && !q('messages').innerText.includes('更正') &&
+    !q('chatBody').value && !q('tagAttempt').checked`);
+  await evaluate(`q('chatBody').value = '谢谢'`);
+  await click('#sendMessage');
+  await check(`q('message').textContent.includes('未标注尝试编号') && !q('messages').textContent.includes('谢谢') &&
+    mailReads.length === 2 && mailReads.every(([url, data]) => url === '/v1/messages' && data.attempt_id === '${current.attempt_id}')`);
+  const replies = cli(['unread', room.room_id]).items;
+  assert.deepEqual(replies.map(m => [m.body, m.attempt_id]), [['第三页指本轮吗？', current.attempt_id], ['谢谢', undefined]]);
+  assert.equal(replies[0].reply_to_id, items[0].message_id);
+  assert.equal(replies[1].reply_to_id, undefined);
+  assert.equal(cli(['message', replies[0].reply_to_id, '--room-id', room.room_id]).body, '更正：第三页');
+  await click('#contactContext button');
+  await check(`q('body').textContent === '第二轮交付' && q('taskId').textContent.includes('${current.attempt_id}')`);
+  assert.equal(cli(['inbox'], '', 'A').total_unread, 1);
+  assert.equal(cli(['outcomes'], '', 'A').total, 0);
+});
+
+test('Delivery drafts: keep each job separate, discard on retake or submission elsewhere', async t => {
+  const {login, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  const terms = ['--duration-seconds', '600'];
+  function startJob(key) {
+    const {task_id} = cli(['post', '查词', '--criteria', '核对', '--reward', '10', '--deposit', '5',
+      ...terms, '--key', key], '', 'A');
+    return cli(['take', task_id, '--version', '1', ...terms, '--key', key]);
+  }
+  const first = startJob('one');
+  const second = startJob('two');
+  await login('B');
+  await evaluate(`const send = window.fetch;
+    window.sentDraft = false;
+    window.fetch = (url, init) => {
+      if (/草稿|只给旧尝试/.test(init.body)) window.sentDraft = true;
+      return send(url, init);
+    }`);
+  async function work(job, draft) {
+    await click('#work');
+    await click(`[data-work="${job.task_id}"] button`);
+    await check(`q('taskId').textContent.includes('${job.attempt_id}') && !q('submit').hidden &&
+      q('submit').elements.body.value === '${draft}'`);
+  }
+  await work(first, '');
+  await evaluate(`q('submit').elements.body.value = '第一份草稿'`);
+  await work(second, '');
+  await evaluate(`q('submit').elements.body.value = '第二份草稿'`);
+  await work(first, '第一份草稿');
+  await evaluate(`q('submit').elements.body.value = ''`);
+  await work(second, '第二份草稿');
+  await work(first, '');
+  await evaluate(`q('submit').elements.body.value = '只给旧尝试'`);
+  await work(second, '第二份草稿');
+  cli(['abandon', first.attempt_id, '--key', 'stop'], '另端放弃');
+  const again = cli(['take', first.task_id, '--version', '2', ...terms, '--key', 'again']);
+  await work(again, '');
+  cli(['submit', second.attempt_id, '--key', 'done'], '另端正式交付');
+  await click('#deliveries');
+  await click('#items button');
+  await check(`q('submit').hidden && !q('submit').elements.body.value && q('body').textContent === '另端正式交付'`);
+  await check(`!window.sentDraft`);
+});
