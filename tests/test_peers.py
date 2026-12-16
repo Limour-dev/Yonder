@@ -195,6 +195,78 @@ class PeerReviews(PeerQueues):
         self.reject('not_found', self.a, 'request', ref)
         self.assert_ledger(3000)
 
+    def test_checks_are_private_and_bound_to_the_response_seen(self):
+        ref = self.start()
+        queue = dict(before=0, updates=True)
+        ack = ref | dict(status='accepted')
+        self.assertFalse(self.call(self.b, 'requests', queue)['items'])
+        self.reject('not_found', self.b, 'ack-request', ack)
+        self.reject('invalid_fields', self.b, 'ack-request', ref | dict(status='pending'))
+        self.call(self.c, 'respond', ref | dict(response='accept'), 'yes')
+        message = self.call(self.c, 'dm', dict(member_id=self.bid, body='working'))
+        self.call(self.b, 'read-chat', dict(room_id=self.dm['room_id'], message_ids=[message['message_id']]))
+        reviewer = self.call(self.c, 'request', ref)
+        self.assertNotIn('needs_ack', reviewer)
+        for other in (self.a, self.c):
+            self.assertFalse(self.call(other, 'requests', queue)['items'])
+            self.reject('not_found', other, 'requests', queue | dict(before=ref['request_id']))
+            self.reject('not_found', other, 'ack-request', ack)
+        self.assertTrue(self.call(self.b, 'request', ref)['needs_ack'])
+        item, = self.call(self.b, 'requests', queue)['items']
+        self.assertEqual(item['status'], 'accepted')
+        self.reject('request_changed', self.b, 'ack-request', ref | dict(status='completed'))
+        receipt = self.call(self.b, 'ack-request', ack)
+        self.assertFalse(self.call(self.b, 'requests', queue)['items'])
+        self.assertFalse(self.call(self.b, 'request', ref)['needs_ack'])
+        self.assertEqual(self.call(self.c, 'request', ref), reviewer)
+        self.assertEqual(self.call(self.b, 'requests', dict(before=0, sent=True))['items'], [item])
+        self.now = deadline_after(NOW, 61)
+        self.call(self.c, 'respond', ref | dict(response='complete', body='report text'), 'done')
+        self.assertEqual(self.call(self.b, 'ack-request', ack), receipt)
+        self.reject('request_changed', self.b, 'ack-request', ack, 'stale')
+        done = ref | dict(status='completed')
+        self.reject('idempotency_conflict', self.b, 'ack-request', done)
+        item, = self.call(self.b, 'requests', queue)['items']
+        self.assertEqual((item['status'], item['accepted_at'], item['ended_at']), ('completed', NOW, self.now))
+        self.assertTrue(item.keys().isdisjoint(('body', 'report')))
+        results = self.race((self.b, 'ack-request', done, 'a'), (self.b, 'ack-request', done, 'b'))
+        self.assertEqual(results.count('not_found'), 1)
+        self.assertFalse(self.call(self.b, 'requests', queue)['items'])
+        self.assertEqual(self.call(self.b, 'request', ref)['report'], 'report text')
+        self.assert_ledger(3000)
+
+    def test_latest_response_wins_even_during_ack_and_at_expiry(self):
+        ref = self.start()
+        self.call(self.c, 'respond', ref | dict(response='accept'), 'yes')
+        checked, returned = self.race((self.b, 'ack-request', ref | dict(status='accepted'), 'check'),
+                                      (self.c, 'respond', ref | dict(response='return'), 'back'))
+        self.assertTrue(checked == 'request_changed' or checked['status'] == 'accepted')
+        self.assertEqual(returned['status'], 'returned')
+        declined, withdrawn, expired = self.start('no'), self.start('stop'), self.start('late')
+        self.call(self.c, 'respond', declined | dict(response='decline'), 'no')
+        self.call(self.b, 'respond', withdrawn | dict(response='withdraw'), 'stop')
+        queue = dict(before=0, updates=True)
+        self.assertEqual(len(self.call(self.b, 'requests', queue)['items']), 2)
+        self.now = deadline_after(NOW, 60)
+        changes = self.call(self.b, 'requests', queue)['items']
+        self.assertCountEqual([dict(request_id=i['request_id'], status=i['status']) for i in changes],
+                              [ref | dict(status='returned'), declined | dict(status='declined'), expired | dict(status='expired')])
+        self.call(self.b, 'ack-request', expired | dict(status='expired'), 'expired')
+        self.assertEqual(len(self.call(self.b, 'requests', queue)['items']), 2)
+
+    def test_updates_page_uses_stable_request_anchor_after_check(self):
+        ids = sorted((self.start(str(i))['request_id'] for i in range(21)), reverse=True)
+        self.now = deadline_after(NOW, 60)
+        queue = dict(before=0, updates=True)
+        for flag in ('sent', 'closed'):
+            self.reject('invalid_fields', self.b, 'requests', queue | {flag: True})
+        self.reject('invalid_fields', self.b, 'handoffs', queue)
+        first = self.call(self.b, 'requests', queue)
+        cursor = first['next_before']
+        self.call(self.b, 'ack-request', dict(request_id=cursor, status='expired'))
+        last, = self.call(self.b, 'requests', queue | dict(before=cursor))['items']
+        self.assertEqual([item['request_id'] for item in first['items'] + [last]], ids)
+
     def test_race_deadline_and_terminal_states(self):
         ref = self.start()
         race = self.race((self.b, 'respond', ref | dict(response='withdraw'), 'stop'),

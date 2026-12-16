@@ -477,6 +477,25 @@ test('DM peer reviews: find requests without marking read, report, request and w
   assert.equal(cli(['request', reverse.request_id], '', 'C').status, 'withdrawn');
   await click('#closedRequests');
   await check(`q('requestContent').textContent.includes('已完成') && q('requestContent').textContent.includes('已撤回')`);
+  await click('#requestUpdates');
+  await check(`q('requestContent').textContent.includes('暂无待核对')`);
+  const {member_id} = cli(['me'], '', 'C');
+  const ref = cli(['request-review', member_id, message_id, '--duration-seconds', '300', '--key', 'again'], 'again').request_id;
+  cli(['respond', ref, 'accept', '--key', 'accept'], '', 'C');
+  await click('#requestUpdates');
+  await click('#requestContent article button');
+  await check(`q('requestContent').textContent.includes('已核对：已接手')`);
+  await click('#requestContent > button');
+  await check(`q('requestContent').textContent.includes('暂无待核对')`);
+  cli(['respond', ref, 'complete', '--key', 'finish'], '<i>done</i>', 'C');
+  await click('#requestUpdates');
+  await check(`q('requestContent').textContent.includes('已完成') && !q('requestContent').textContent.includes('done')`);
+  await click('#requestContent article button');
+  await check(`q('requestContent').textContent.includes('<i>done</i>') && !q('requestContent').querySelector('i')`);
+  assert.equal(cli(['requests', '--updates']).items.length, 1);
+  await click('#requestContent > button');
+  await check(`q('requestContent').textContent.includes('暂无待核对')`);
+  assert.equal(cli(['requests', '--updates']).items.length, 0);
 });
 
 test('Space polls: propose, vote and re-propose after a voter leaves', async t => {

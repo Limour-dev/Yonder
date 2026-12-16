@@ -553,6 +553,12 @@ CREATE TABLE review_endings (
     report TEXT,
     CHECK ((outcome='completed') = (report IS NOT NULL))
 ) STRICT;
+-- A request cannot reach the same status twice. Acknowledging acceptance never covers a report.
+CREATE TABLE review_checks (
+    request_id TEXT NOT NULL REFERENCES review_requests(request_id),
+    status TEXT NOT NULL CHECK (status IN ('accepted','declined','completed','returned','expired')),
+    PRIMARY KEY (request_id,status)
+) STRICT, WITHOUT ROWID;
 
 -- One electorate per proposal, independent of chat cursors and contract arbitration.
 CREATE TABLE polls (

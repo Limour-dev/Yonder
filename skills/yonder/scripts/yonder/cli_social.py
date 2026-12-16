@@ -147,6 +147,10 @@ def peer_requests(commands):
     review.add_argument('message_id', help='one message in this DM')
     review.add_argument('--duration-seconds', type=int, required=True, help='time to respond, not a work deadline')
     commands.add_parser('request', help='check a peer review request and any report').add_argument('request_id')
+    ack = commands.add_parser('ack-request', help='acknowledge only this response to my unpaid review request')
+    ack.add_argument('request_id')
+    ack.add_argument('status', choices=('accepted', 'declined', 'completed', 'returned', 'expired'),
+                     help='exact status seen in requests --updates')
     respond = commands.add_parser('respond', help='respond to peer review; complete requires a plaintext report on stdin')
     respond.add_argument('request_id')
     respond.add_argument('response', choices=('accept', 'decline', 'withdraw', 'complete', 'return'))

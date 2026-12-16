@@ -281,10 +281,18 @@ class TwoClients(ClientCase):
                        body=b'check links')['request_id']
         self.cli('C', 'respond', ref, 'accept', '--key', 'yes')
         self.assertEqual(self.cli('B', 'requests', '--sent')['items'][0]['status'], 'accepted')
+        check = ('ack-request', ref, 'accepted', '--key', 'seen')
+        seen = self.cli('B', *check)
+        self.assertFalse(self.cli('B', 'requests', '--updates')['items'])
         args = ('respond', ref, 'complete', '--key', 'report')
         receipt = self.cli('C', *args, body=b'broken link')
         self.restore_snapshot('review-backup')
         self.assertEqual(self.cli('C', *args, body=b'broken link'), receipt)
+        self.assertEqual(self.cli('B', *check), seen)
+        change, = self.cli('B', 'requests', '--updates')['items']
+        self.assertEqual((change['request_id'], change['status']), (ref, 'completed'))
+        self.cli('B', 'ack-request', ref, 'completed', '--key', 'checked')
+        self.assertFalse(self.cli('B', 'requests', '--updates')['items'])
         self.assertEqual(self.cli('B', 'requests', '--closed')['items'][0]['request_id'], ref)
         self.assertEqual(self.cli('B', 'request', ref)['report'], 'broken link')
         self.cli('A', 'request', ref, error='not_found')

@@ -114,6 +114,8 @@ def validate(action, data, key):
             fields['sent'] = bool
         elif 'closed' in data:
             fields['closed'] = bool
+        elif action == 'requests' and 'updates' in data:
+            fields['updates'] = bool
     if action in ID_CURSORS and data.get('before') != 0:
         cursor = data.get('before')
         if not isinstance(cursor, str) or not re.fullmatch('[a-f0-9]{32}', cursor):

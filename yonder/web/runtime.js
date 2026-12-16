@@ -195,6 +195,9 @@ async function api(action, data = {}, key) {
     if (['handoff', 'offer-handoff', 'decide-handoff'].includes(action) && result.error === 'not_found') {
       throw Error('请核对交接编号或来源尝试。仅合同双方可标注来源轮次。');
     }
+    if (action === 'ack-request' && result.error === 'not_found') {
+      throw Error('没有这条待核对的回应，请刷新待核对回应清单。');
+    }
     if (['request', 'request-review', 'respond'].includes(action) && result.error === 'not_found') {
       throw Error('请核对私聊双方、原消息和复核请求编号。');
     }

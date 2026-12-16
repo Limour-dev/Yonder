@@ -138,11 +138,11 @@ def chat_receipt(action, r):
 
 
 REVIEW_STATUS = {'pending': '待回应', 'accepted': '已接手', 'declined': '已拒绝', 'withdrawn': '已撤回',
-                 'completed': '已完成', 'returned': '已交还', 'expired': '已过期'}
+                 'completed': '已完成', 'returned': '已交还', 'expired': '到期未回应'}
 
 
 def handoffs(action, r):
-    states = REVIEW_STATUS | {'accepted': '已接收'}
+    states = REVIEW_STATUS | {'accepted': '已接收', 'expired': '已过期'}
     if action == 'handoffs':
         yield '定向交接 · ' + {'incoming': '收到', 'sent': '发出', 'closed': '已结束'}[r['queue']]
         if not r['items']:
@@ -169,10 +169,13 @@ def handoffs(action, r):
 
 def peer_reviews(action, r):
     if action == 'requests':
-        yield '私聊复核 · ' + {'incoming': '等我处理', 'sent': '等对方', 'closed': '已结束'}[r['queue']]
+        queues = {'incoming': '等我处理', 'sent': '等对方', 'closed': '已结束', 'updates': '待核对回应'}
+        yield '私聊复核 · ' + queues[r['queue']]
         if not r['items']:
             yield '  这一页是空的。'
-    if action in ('request-review', 'respond'):
+    if action == 'ack-request':
+        yield f"收据 {r['event_id']}　已核对本次回应：{REVIEW_STATUS[r['status']]}　复查 request {r['request_id']}"
+    elif action in ('request-review', 'respond'):
         yield f"收据 {r['event_id']}　{REVIEW_STATUS[r['status']]}　复查 request {r['request_id']}"
         if action == 'request-review':
             yield '  回应截止 ' + when(r['respond_by'])
@@ -191,6 +194,8 @@ def peer_reviews(action, r):
             yield '请求\n' + passage(r, 'body')
             if r.get('report'):
                 yield '复核报告\n' + passage(r, 'report')
-            if r['status'] in ('pending', 'accepted'):
+            if r.get('needs_ack'):
+                yield f"只核对本次回应，不代表验收。获准后用 ack-request {r['request_id']} {r['status']} --key KEY"
+            elif r['status'] in ('pending', 'accepted'):
                 yield '无偿复核，不是委托验收。先核对原私信与身份，获准后再回应 help respond'
-    yield '等我处理 requests　等对方 requests --sent　已结束 requests --closed'
+    yield '等我处理 requests　等对方 requests --sent　待核对回应 requests --updates　已结束 requests --closed'

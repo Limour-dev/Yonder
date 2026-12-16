@@ -70,6 +70,9 @@ def pages(commands):
             queue = page.add_mutually_exclusive_group()
             queue.add_argument('--sent', action='store_true', default=argparse.SUPPRESS, help='active items I sent')
             queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS, help='closed or expired, both sides')
+            if action == 'requests':
+                queue.add_argument('--updates', action='store_true', default=argparse.SUPPRESS,
+                                   help='unchecked responses to my requests, including unanswered expirations')
         if action == 'brief-updates':
             page.add_argument('--all-watched', action='store_true', default=argparse.SUPPRESS,
                               help='include watches with no pending updates')

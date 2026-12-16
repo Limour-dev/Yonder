@@ -567,6 +567,18 @@ class InstalledSkill(ClientCase):
         self.assertIn('已完成', self.visit('requests', '--closed'))
         self.visit('request-review', a, source, '--duration-seconds', '300', '--key', 'back', body=b'recheck')
         self.assertIn('待回应', self.visit('requests', '--sent'))
+        reverse, = self.cli('A', 'requests')['items']
+        self.cli('A', 'respond', reverse['request_id'], 'accept', '--key', 'accept')
+        change = self.visit('requests', '--updates')
+        self.assertIn('待核对回应', change)
+        short = change.split('复核 request ')[1].split()[0]
+        self.assertNotEqual(short, reverse['request_id'])
+        self.assertIn(f'ack-request {short} accepted', self.visit('request', short))
+        self.assertIn('已核对本次回应', self.visit('ack-request', short, 'accepted', '--key', 'ack'))
+        self.assertIn('这一页是空的', self.visit('requests', '--updates'))
+        self.cli('A', 'respond', reverse['request_id'], 'complete', '--key', 'report', body=b'fixed')
+        self.assertIn('已完成', self.visit('requests', '--updates'))
+        self.assertIn(f'ack-request {short} completed', self.visit('request', short))
 
     def test_resume_group_polls_without_chat_or_cache(self):
         _, b = self.pair()

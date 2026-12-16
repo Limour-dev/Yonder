@@ -121,7 +121,7 @@ def lines(action, r):
         yield from space_work(action, r)
     elif action in ('handoffs', 'handoff', 'offer-handoff', 'decide-handoff'):
         yield from handoffs(action, r)
-    elif action in ('requests', 'request', 'request-review', 'respond'):
+    elif action in ('requests', 'request', 'request-review', 'respond', 'ack-request'):
         yield from peer_reviews(action, r)
     elif action in ('polls', 'space-polls', 'my-polls', 'poll', 'open-poll', 'open-space-poll', 'poll-vote'):
         yield from polls(action, r)

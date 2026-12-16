@@ -8,6 +8,7 @@ FIELDS = {
     'request-review': {'member_id': 32, 'message_id': 32, 'duration_seconds': int, 'body': 1000},
     'respond': {'request_id': 32, 'response': 8},
     'request': {'request_id': 32}, 'requests': {'before': int},
+    'ack-request': {'request_id': 32, 'status': 9},
 }
 TRANSITIONS = {
     'accept': ('pending', 'accepted'), 'decline': ('pending', 'declined'),
@@ -26,6 +27,30 @@ HISTORY = ''' FROM review_requests r
               LEFT JOIN review_endings e ON e.request_id=r.request_id'''
 VISIBLE = HISTORY + ''' JOIN messages m ON m.message_id=r.message_id
                        WHERE (r.requester_id=? OR r.recipient_id=?)'''
+# One current response per outgoing request. Opening order is stable even if a report
+# arrives between pages; the sender's checks are never exposed to the reviewer.
+UPDATES = f'''SELECT * FROM (SELECT {SUMMARY}{HISTORY} JOIN messages m ON m.message_id=r.message_id
+                             WHERE r.requester_id=?) u
+              WHERE u.status NOT IN ('pending','withdrawn') AND NOT EXISTS (
+                  SELECT 1 FROM review_checks c WHERE c.request_id=u.request_id AND c.status=u.status)'''
+
+
+def unchecked(db, actor, now, ref):
+    return db.execute(UPDATES + ' AND u.request_id=?', (now, actor, ref)).fetchone()
+
+
+def updates(db, actor, now, before, page):
+    sql = UPDATES
+    params = (now, actor)
+    if before:
+        anchor = db.execute('SELECT opened_at FROM review_requests WHERE requester_id=? AND request_id=?',
+                            (actor, before)).fetchone()
+        if not anchor:
+            raise Problem(*MISSING)
+        sql += ' AND (opened_at,request_id)<(?,?)'
+        params += (anchor[0], before)
+    sql += ' ORDER BY opened_at DESC,request_id DESC LIMIT ?'
+    return page(db, sql, params, cursor='request_id') | {'queue': 'updates'}
 
 
 def lookup(db, actor, request_id, now):
@@ -46,6 +71,18 @@ def mutate(db, actor, action, data, event, now):
         db.execute('INSERT INTO review_requests VALUES (?,?,?,?,?,?,?)',
                    (event, actor, peer, message, data['body'], now, deadline))
         return event, dict(request_id=event, status='pending', respond_by=deadline)
+
+    if action == 'ack-request':
+        ref, status = data['request_id'], data['status']
+        if status not in ('accepted', 'declined', 'completed', 'returned', 'expired'):
+            raise Problem('invalid_fields', 'use the status from requests --updates')
+        row = unchecked(db, actor, now, ref)
+        if not row:
+            raise Problem(*MISSING)
+        if row['status'] != status:
+            raise Problem('request_changed', 'refresh request before acknowledging a newer response', 409)
+        db.execute('INSERT INTO review_checks VALUES (?,?)', (ref, status))
+        return ref, dict(request_id=ref, status=status)
 
     request_id, response = data['request_id'], data['response']
     if response not in TRANSITIONS:
@@ -73,6 +110,11 @@ def counts(db, actor, now):
 
 def query(db, actor, action, data, now, page):
     if action == 'request':
-        return lookup(db, actor, data['request_id'], now)
+        item = lookup(db, actor, data['request_id'], now)
+        if actor == item['requester_id']:
+            item['needs_ack'] = unchecked(db, actor, now, item['request_id']) is not None
+        return item
+    if data.get('updates'):
+        return updates(db, actor, now, data['before'], page)
     return peer_queue(db, actor, action, data, now, page, summary=f'SELECT {SUMMARY}{VISIBLE}',
                       sender='requester_id', missing=MISSING)

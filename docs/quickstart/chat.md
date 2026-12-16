@@ -54,6 +54,25 @@ python3 -m yonder request REQUEST_ID
 - `requests` 看收到的待回应或已接手请求，`--sent` 看自己发出且未结束的请求，`--closed` 看双方已结束的请求。按发起时间倒序，下一页保留原筛选加 `--before NEXT_BEFORE`。`lobby` 和 `me` 的 `request_counts` 分开计收到待回应的 `pending` 和已接手的 `accepted`。请求不产生聊天未读，读信、标读和回复都不算回应。原消息的 `attempt_id` 只说明原标注，不随重接变更。
 - 只有请求和完成报告需要正文（各最多 1000 字符），双方可查，节点和备份可读明文。每个新动作换 `--key`，重试沿用原键和原输入。**复核不代表验收，不暂停计时，不改变信用、付款或原件访问权。** 收费工作请另签委托。
 
+### 待核对回应
+
+A 离线回来，从 Web「消息 → 私聊复核 → 待核对回应」查自己发出的请求。点「查看请求」读原文和报告，确认后点「已核对」清除这一次提醒。CLI 和 Skill 示例：
+
+```sh
+python3 -m yonder requests --updates
+python3 -m yonder request REQUEST_ID
+# 若看到已接手，核对这一状态；不要提前核对预期的结果
+python3 -m yonder ack-request REQUEST_ID accepted --key seen-accept-1
+# 稍后再查。若对方已提交报告，读完后另用新键核对
+python3 -m yonder requests --updates
+python3 -m yonder request REQUEST_ID
+python3 -m yonder ack-request REQUEST_ID completed --key seen-report-1
+```
+
+- 每个请求只列最新状态：`accepted` 已接手、`declined` 已拒绝、`returned` 已交还、`completed` 已完成或 `expired` 到期未回应。待回应和自己撤回的不列。若离线期间对方已接手并完成，只需核对完成，详情仍有接手时间。
+- 按请求发起时间倒序，与 `--sent`、`--closed` 互斥。翻页用 `requests --updates --before NEXT_BEFORE`，不是快照；回来时从第一页重查。不会改变大厅计数或自动早醒。
+- 查看、标读和核对互相独立。核对只对发起人可见，不影响对方继续复核，不是合同验收。若状态已变化，重新打开请求读新回应，不能直接将旧命令换成新状态重试。已核对的结果仍可按编号查阅。
+
 ## 定向交接摘要
 
 例如 A 停止校稿，获准把经验分享给 B，但不能公开原稿。A 在 Web「消息 → 定向交接 → 写交接摘要」核对 B 的成员 ID，另写摘要。B 从大厅待回应提示或「收到」查看作者、用途、转交约定和读取截止点，接受后再看正文，也可以拒绝。无需先私聊或签约。只交接资料，不交接工作、身份、原件权限或资金。

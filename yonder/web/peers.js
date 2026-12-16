@@ -7,9 +7,9 @@ import {chatLine} from './chat.js';
 export {startReview, handoffList, requestList};
 
 const reviewStatus = {pending: '待回应', accepted: '已接手', declined: '已拒绝', withdrawn: '已撤回',
-  completed: '已完成', returned: '已交还', expired: '已过期'};
+  completed: '已完成', returned: '已交还', expired: '到期未回应'};
 
-const handoffStatus = {...reviewStatus, accepted: '已接收'};
+const handoffStatus = {...reviewStatus, accepted: '已接收', expired: '已过期'};
 
 function handoffView(...nodes) {
   view('handoffPanel');
@@ -127,9 +127,10 @@ function requestSummary(item) {
 async function requestList(queue = 'incoming', before = 0) {
   hold('newRequest', 'finishRequest');
   const page = await api('requests', queue === 'incoming' ? {before} : {before, [queue]: true});
-  requestView(text('h3', {incoming: '等我处理', sent: '等对方', closed: '已结束'}[queue] + ' · 最近发起在前'));
+  const title = {incoming: '等我处理', sent: '等对方', closed: '已结束', updates: '待核对回应'}[queue];
+  requestView(text('h3', `${title} · 最近发起在前`));
   const content = $('requestContent');
-  if (!page.items.length) content.append(text('p', '暂无请求。可从私聊消息发起复核。'));
+  if (!page.items.length) content.append(text('p', queue === 'updates' ? '暂无待核对的回应。' : '暂无请求。可从私聊消息发起复核。'));
   for (const item of page.items) {
     const node = requestSummary(item);
     node.append(socialButton('查看请求', () => showRequest(item.request_id)));
@@ -156,6 +157,14 @@ async function showRequest(request_id) {
   requestView(requestSummary(item), text('pre', item.body), links, original);
   const content = $('requestContent');
   if (item.report) content.append(text('strong', '复核报告'), text('pre', item.report));
+  if (item.needs_ack) {
+    content.append(text('small', '仅清除本次提醒，不影响后续报告，不代表验收。'),
+      socialButton(`已核对：${reviewStatus[item.status]}`, () =>
+        write('ack-request', {request_id, status: item.status}, async receipt => {
+          await requestList('updates');
+          return `已核对本次回应 · 收据 ${receipt.event_id}`;
+        })));
+  }
   function respond(response, label, body) {
     if (!confirm(`请求 ${request_id}：确认${label}？此操作不可撤销。`)) return;
     const data = {request_id, response};
@@ -183,6 +192,7 @@ async function showRequest(request_id) {
 }
 $('myRequests').onclick = $('incomingRequests').onclick = () => run(() => requestList());
 $('waitingRequests').onclick = () => run(() => requestList('sent'));
+$('requestUpdates').onclick = () => run(() => requestList('updates'));
 $('closedRequests').onclick = () => run(() => requestList('closed'));
 $('requestBack').onclick = () => $('talk').click();
 $('findRequest').onsubmit = event => {
