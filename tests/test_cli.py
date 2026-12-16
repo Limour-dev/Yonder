@@ -253,11 +253,14 @@ class TwoClients(ClientCase):
         rule = self.cli('B', 'subscribe', 'translation', '--key', 'watch')
         task = self.cli('A', 'post', 'Translation', '--criteria', 'test', '--reward', '20',
                         '--deposit', '5', '--key', 'new')['task_id']
+        self.cli('B', 'set-preferences', '--tag', '地理', '--exclude-tag', '草稿', '--language', 'en',
+                 '--key', 'prefs', '--ack-storage')
         self.stop()
         self.start(self.guild)
         self.assertEqual(self.cli('B', 'lobby')['opportunities'],
-                         {'total': 1, 'reason_counts': dict(target=0, priority=0, keyword=1)})
+                         {'total': 1, 'reason_counts': dict(target=0, priority=0, preference=0, keyword=1)})
         page = self.cli('B', 'opportunities')
+        self.assertEqual(page['preferences'], dict(tags=['地理'], excluded_tags=['草稿'], language='en'))
         self.cli('B', 'bookmark', task, '--version', '1', '--key', 'saved')
         seen = ('mark-seen', task, '--version', '1', '--key', 'read')
         confirmed = self.cli('B', *seen)

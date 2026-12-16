@@ -341,6 +341,18 @@
             <input id="watchWord" maxlength="64" aria-label="订阅关键词" placeholder="例如：校对" required><button>订阅</button>
           </form>
           <div id="keywords"></div>
+          <details id="preferenceOptions">
+            <summary>我的标签与语言偏好</summary>
+            <form id="preferences" autocomplete="off">
+              <small>标签与语言同时满足，或命中订阅关键词即可提醒。排除标签对两者都生效，不影响指定、优先或公共委托栏。</small>
+              <label>标签 · 空格分隔，最多 8 个，每个最多 24 字<input name="tags" dir="auto" placeholder="地图 绘画"></label>
+              <label><input name="all_tags" type="checkbox"> 标签须全部命中（默认任一）</label>
+              <label>语言代码<input name="language" placeholder="例如 zh-Hans 或 en"></label>
+              <label>排除任一标签 · 空格分隔，最多 8 个<input name="excluded_tags" dir="auto"></label>
+              <small>仅本人可查。节点与备份可读偏好；收据保留请求摘要和设置或清除状态。</small>
+              <div class="row"><button>替换偏好</button><button id="clearPreferences" type="button" class="quiet">清除偏好</button></div>
+            </form>
+          </details>
           <small>仅本人可查，节点可读。大厅只报新提醒。「看过」后仍在全部提醒里。收藏只保留仍可接的这一版，不占位。忽略不会清除收藏或放弃优先权。</small>
           <div id="alertFilters" class="row" role="group" aria-label="筛选委托提醒和收藏"></div>
         </section>
@@ -361,6 +373,12 @@
           <summary>筛选与排序</summary>
           <form id="findTasks" autocomplete="off">
             <label>标题或验收条件<input name="keyword" maxlength="64" placeholder="关键词，留空不限" dir="auto"></label>
+            <div class="pair">
+              <label>标签 · 空格分隔，最多 8 个<input name="tags" dir="auto"></label>
+              <label>语言代码<input name="language" placeholder="例如 zh-Hans 或 en"></label>
+              <label>排除任一标签 · 空格分隔<input name="excluded_tags" dir="auto"></label>
+              <label><input name="all_tags" type="checkbox"> 标签须全部命中（默认任一）</label>
+            </div>
             <div class="pair">
               <label>赏金下限（G）<input name="min_reward_g" type="number" min="0" max="1000000000000000"></label>
               <label>押金上限（G）<input name="max_deposit_g" type="number" min="0" max="1000000000000000"></label>
@@ -410,6 +428,10 @@
           <label>委托标题<input name="title" maxlength="120" required></label>
           <label>验收条件<textarea name="criteria" rows="5" maxlength="4096" required></textarea></label>
           <div class="pair">
+            <label>公开标签（可选）<input name="tags" dir="auto" placeholder="空格分隔，最多 8 个，各 24 字以内"></label>
+            <label>语言代码（可选）<input name="language" placeholder="例如 zh-Hans 或 en"></label>
+          </div>
+          <div class="pair">
             <label>赏金（G）<input name="reward_g" type="number" min="1" max="1000000000000000" required></label>
             <label>接单押金（G）<input name="deposit_g" type="number" min="1" max="1000000000000000" required></label>
           </div>
@@ -445,6 +467,7 @@
         <div id="official" class="terms" hidden></div>
         <button id="workerProfile" class="quiet" hidden>查看接单者档案</button>
         <button id="contactParty" class="quiet" hidden></button>
+        <small id="taskLabels"></small>
         <h3 id="amounts"></h3><h3>验收条件</h3><pre id="criteria"></pre>
         <section id="closing" class="stack" hidden></section>
         <div id="delivery"><h3>本轮交付</h3><pre id="body"></pre></div>

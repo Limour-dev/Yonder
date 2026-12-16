@@ -25,6 +25,17 @@ def board_cursor(value):
     return int(value)
 
 
+def label_options(parser, *, posting=False):
+    parser.add_argument('--tag', dest='tags', action='append', default=argparse.SUPPRESS,
+                        help='repeat for up to 8 distinct tags, each 1..24 characters without spaces')
+    parser.add_argument('--language', default=argparse.SUPPRESS, help='one language code, e.g. en or zh-Hans')
+    if not posting:
+        parser.add_argument('--all-tags', action='store_true', default=argparse.SUPPRESS,
+                            help='require every listed tag instead of any; language must also match if set')
+        parser.add_argument('--exclude-tag', dest='excluded_tags', action='append', default=argparse.SUPPRESS,
+                            help='exclude any of these tags; repeat up to 8 times')
+
+
 def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     parser = parser_class(description=__doc__)
     output = parser.add_mutually_exclusive_group()
@@ -84,6 +95,13 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     lobby.add_argument('--join', nargs='?', const='', metavar='NAME',
                        help='if no member file exists, join first using a single-use code on stdin (optional nickname)')
     lobby.add_argument('--invite-file', type=Path, help='with --join, read a private invitation file instead of stdin')
+    prefs = commands.add_parser('set-preferences', help='replace my alert preferences; view in opportunities',
+                                description='Tags or language add alerts alongside keyword subscriptions. Exclusions '
+                                            'apply to both, never to direct or priority invitations.')
+    label_options(prefs)
+    prefs.add_argument('--clear', action='store_true', default=argparse.SUPPRESS, help='remove my rule instead')
+    prefs.add_argument('--ack-storage', action='store_true', required=True,
+                       help='node and backups can read preferences; receipts retain request hash and set/clear status')
     subscribe = commands.add_parser('subscribe', help='watch open jobs by title or criteria; never takes work')
     subscribe.add_argument('keyword', help='literal substring, 1..64 characters')
     unsubscribe = commands.add_parser('unsubscribe', help='remove one of my keyword subscriptions')
@@ -261,6 +279,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
         if action == 'list':
             board = page.add_argument_group('board only: match title or criteria; omit with --parent-attempt-id')
+            label_options(board)
             board.add_argument('--min-reward', dest='min_reward_g', type=int, default=argparse.SUPPRESS,
                                help='minimum current reward in G')
             board.add_argument('--max-deposit', dest='max_deposit_g', type=int, default=argparse.SUPPRESS,
@@ -276,7 +295,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
             page.add_argument('--saved', action='store_true', default=argparse.SUPPRESS,
                               help='my bookmarked versions still available to take')
             page.add_argument('--reason', choices=OPPORTUNITY_REASONS, default=argparse.SUPPRESS,
-                              help='only direct assignments, active priority windows or ordinary keyword matches')
+                              help='only direct assignments, active priority windows or preference or keyword matches')
         if action == 'attempts':
             page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
                               help='only completed attempts, most recently closed first (including failures)')
@@ -307,6 +326,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     post = commands.add_parser('post', help='escrow reward for a commission')
     post.add_argument('title')
     post.add_argument('--criteria', required=True)
+    label_options(post, posting=True)
     post.add_argument('--reward', dest='reward_g', type=int, required=True)
     post.add_argument('--deposit', dest='deposit_g', type=int, required=True)
     post.add_argument('--budget-id', default=argparse.SUPPRESS,
@@ -390,7 +410,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                     report, restrict, dismiss_report, lift, contest, delegate, revoke_grant, proxy_submit, proxy_extend,
                     publish_bounty, enter, reject, award, cancel_bounty,
                     arbitrate, vote, recuse, replace, appeal,
-                    subscribe, unsubscribe, seen, bookmark, unbookmark, dismiss, share, withdraw, ask, answer, choose,
+                    prefs, subscribe, unsubscribe, seen, bookmark, unbookmark, dismiss, share, withdraw, ask, answer, choose,
                     opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     if skill:

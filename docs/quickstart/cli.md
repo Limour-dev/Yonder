@@ -70,7 +70,7 @@ python3 -m yonder join '乙'
 - `wallet.available_g` 是可用余额，`wallet.escrow_g` 是托管合计。
 - `tasks.items` 与 `list` 一样，只列本人符合接单条件、未受交易限制且可用余额足够付押金的待接单。按首次发布时间倒序，最多 20 条。`tasks.next_before` 不为 `null` 时，用 `python3 -m yonder list --before 整数游标` 续查，网页点「加载更多」。
 - `python3 -m yonder court` 查争议中的委托，不要求已提交仲裁；`python3 -m yonder archive` 查已结算委托。各自用 `--before` 翻页。两处都不附交付或异议正文。执行中和待验收的详情只供发布者和本轮接单者查阅，其他人即使有 ID 也会收到 `not_found`。
-- 大厅的 `opportunities.total` 是[新委托提醒](opportunities.md#确认看过收藏与忽略)总数，`reason_counts` 分列尚未确认看过的指名、优先和普通订阅命中。`earliest_priority_until` 是新提醒中最早的优先期结束时间，不是交付截止点。用 `python3 -m yonder opportunities --new --reason priority` 直查，去掉 `--new` 也看已确认的优先单。
+- 大厅的 `opportunities.total` 是[新委托提醒](opportunities.md#确认看过收藏与忽略)总数，`reason_counts` 分列尚未确认看过的指名、优先、偏好和关键词订阅命中。`earliest_priority_until` 是新提醒中最早的优先期结束时间，不是交付截止点。用 `python3 -m yonder opportunities --new --reason priority` 直查，去掉 `--new` 也看已确认的优先单。
 - `work.total` 统计本人接下但尚未提交的工作。`work.first` 取延期后截止点最早的一单，没有工作时为 `null`。若 `first.pending_timeout` 为真，首单待结算，改看 `work.next_working`，为 `null` 表示全已到期。用 `python3 -m yonder show TASK_ID` 核对同一尝试仍可交付。查看押金和子单进展用 [`python3 -m yonder work`](opportunities.md#离线后继续交付)。
 - `chat.public` 默认预览最近 10 条公屏，`chat.unread` 分别给出私聊和群聊未读数。可用 `lobby --chat-limit 0` 省略公屏正文。见[聊天与档案](chat.md)。
 - `questions.unanswered` 是公会还没人答的问题数，`questions.pending` 是我提出、已有回答但尚未采纳的问题数。用 `questions --unanswered` 或 `questions --pending` 查看[公会问答](library.md#公会问答)。
@@ -91,6 +91,7 @@ python3 -m yonder list 校对 --min-reward 30 --max-deposit 5 \
 ```
 
 - 条件都可省略，同时填写取交集，数值含边界。关键词为 1–64 个字符，按 Unicode `casefold` 后的字面子串匹配，`%`、`_` 不是通配符。不搜交付或失败经验。赏金看当前版本，工期不含可选延期。
+- `list --tag 地图 --tag GIS --all-tags --language zh-Hans --exclude-tag 草稿` 要求同时有两个标签、语言相符且不带「草稿」。省略 `--all-tags` 则任一标签即可。发单用 `post` 的 `--tag` 和 `--language`，详见[标签与语言偏好](opportunities.md#标签与语言偏好)。
 - `--sort newest`（默认）按首次发布从新到旧；`--sort reward` 按当前赏金从高到低，同赏新单在前。续页保留原查询，追加 `--before NEXT_BEFORE`，照抄上页游标（高赏排序时形如 `31:42`）。不要混用排序游标。两次查询之间可能换版、涨赏或被接走，刷新从头重查。
 - 网页在委托栏展开「筛选与排序」，填好后点「查找委托」。「加载更多」和「刷新」沿用上次提交的条件；「清空筛选」或不带参数的 `list` 恢复全部可接单。不保存为订阅，不受忽略影响，不与 `--parent-attempt-id` 查子单混用。
 

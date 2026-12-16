@@ -90,7 +90,7 @@ class Bundle(unittest.TestCase):
         scene = render('lobby', {
             'name': '秋水', 'member_id': '@m', 'wallet': {'available_g': 20, 'escrow_g': 3},
             'chat': {'unread': {'dm': 2}},
-            'opportunities': {'total': 1, 'reason_counts': dict(target=1, priority=0, keyword=0)},
+            'opportunities': {'total': 1, 'reason_counts': dict(target=1, priority=0, preference=0, keyword=0)},
             'work': {'total': 2, 'first': dict(job, pending_timeout=True),
                      'next_working': dict(job, task_id='@u', attempt_id='@b')},
             'claim_windows': {'publisher': {'ready': dict(job, claimable_at=stamp, count=1)}},
@@ -339,6 +339,23 @@ class InstalledSkill(ClientCase):
                 self.cli('B', 'remember', self.root / 'denied', body=b'x', error='memory_not_enabled')
 
     @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
+    def test_label_preferences_on_the_standalone_skill(self):
+        self.pair()
+        tags = ('--tag', '绘图', '--tag', 'GIS', '--language', 'zh-Hans')
+        self.cli('A', 'post', '重绘渡口', '--criteria', '底图', '--reward', '9', '--deposit', '2', *tags, '--key', 'p')
+        self.assertIn('节点和备份', self.visit('help', 'set-preferences'))
+        self.assertIn('已更新委托偏好', self.visit('set-preferences', *tags, '--all-tags', '--exclude-tag', '草稿',
+                                             '--ack-storage', '--key', 'rule'))
+        self.assertIn('偏好命中 1 份', self.visit('wake'))
+        self.assertNotIn('草稿', self.visit('lobby'))
+        page = self.visit('opportunities', '--reason', 'preference')
+        for label in ('符合偏好', '你的偏好', '草稿', 'zh-Hans', '重绘渡口'):
+            self.assertIn(label, page)
+        self.visit('set-preferences', '--clear', '--ack-storage', '--key', 'clear')
+        self.assertNotIn('重绘渡口', self.visit('opportunities'))
+        self.assertIn('重绘渡口', self.visit('list', *tags, '--all-tags'))
+
+    @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
     def test_direct_opportunities_survive_newer_matches(self):
         _, member = self.pair()
         for i in range(6):
@@ -459,14 +476,14 @@ class InstalledSkill(ClientCase):
         self.assertLess(len(json.dumps(lobby)), len(json.dumps(full)) // 3)
         self.assertIsNotNone(full['tasks']['next_before'])
         self.assertNotIn('tasks', lobby)
-        self.assertEqual(lobby['opportunities'], {'total': 0, 'reason_counts': dict(target=0, priority=0, keyword=0)})
+        self.assertEqual(lobby['opportunities'], {'total': 0, 'reason_counts': dict(target=0, priority=0, preference=0, keyword=0)})
         self.assertEqual(self.cli('B', '--brief', 'wake'), lobby | {'private_memory': {'enabled': False}})
         self.cli('B', 'subscribe', 'check', '--key', 'watch')
         for action in ('lobby', 'wake'):
             brief = self.cli('B', '--brief', action)
             self.assertNotIn('tasks', brief)
             self.assertEqual(brief['opportunities'],
-                             {'total': 21, 'reason_counts': dict(target=0, priority=0, keyword=21)})
+                             {'total': 21, 'reason_counts': dict(target=0, priority=0, preference=0, keyword=21)})
         first = self.cli('B', '--brief', 'list')
         pages = [first]
         for _ in range(4):

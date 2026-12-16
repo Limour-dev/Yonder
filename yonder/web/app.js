@@ -70,6 +70,8 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   leading_bid: '已有领先出价，暂不能更换、续约或再次出价', bid_too_low: '出价须高于当前最高价，请刷新',
   auction_closed: '本轮竞拍已结束或尚未开放，请刷新',
   unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写 1 至 15 位其他公会成员的完整 ID',
+  invalid_tags: '每组 1 至 8 个不同标签，各 1 至 24 个可打印字符，不含空格。不能同时包含和排除同一标签；全选须填写标签。',
+  invalid_language: '请使用语言代码，如 en 或 zh-Hans。',
   already_subscribed: '已订阅该关键词，请刷新', subscription_limit: '已达 16 个关键词，请先退订',
   memory_full: '该区容量或条数已满，请先导出再遗忘，或切换区域', memory_missing: '未找到这条记忆，请刷新',
   memory_readonly: '扩容区未租用或已到期，请刷新后核对', memory_lease_changed: '请刷新后核对租期和价格',
@@ -461,6 +463,29 @@ function accessLabel(mode, declinedAt) {
   return declinedAt ? '优先期已提前结束' : access[mode];
 }
 
+function taskLabels({tags, language}) {
+  return [...(tags || []).map(tag => `#\u2068${tag}\u2069`), language].filter(Boolean).join(' · ');
+}
+
+function parseLabels(data) {
+  for (const key of ['tags', 'excluded_tags']) {
+    if (data[key]?.trim()) data[key] = data[key].trim().split(/\s+/);
+    else delete data[key];
+  }
+  if (data.language?.trim()) data.language = data.language.trim();
+  else delete data.language;
+  if (data.all_tags) data.all_tags = true;
+}
+
+function fillFilters(form, filters) {
+  form.reset();
+  for (const [key, value] of Object.entries(filters)) {
+    const input = form.elements[key];
+    if (input.type === 'checkbox') input.checked = value;
+    else input.value = Array.isArray(value) ? value.join(' ') : value;
+  }
+}
+
 function card(item) {
   const node = document.createElement('button');
   node.className = 'panel card';
@@ -472,6 +497,7 @@ function card(item) {
       (label ? ` · ${label}` : '')),
     text('b', money(item.reward_g)));
   node.onclick = () => run(() => show(item.task_id));
+  if (item.tags || item.language) node.append(text('small', taskLabels(item)));
   return node;
 }
 
@@ -891,7 +917,9 @@ function showAlertCount({total}) {
 
 function opportunity(row, filters) {
   const node = workEntry(row);
-  const reason = {target: '指定给你', priority: `你优先至 ${row.priority_until}`, keyword: '订阅匹配'}[row.reason];
+  if (row.tags || row.language) node.append(text('small', taskLabels(row)));
+  const reason = {target: '指定给你', priority: `你优先至 ${row.priority_until}`,
+    preference: '偏好匹配', keyword: '订阅匹配'}[row.reason];
   const ref = {task_id: row.task_id, version: row.version};
   const actions = text('div', '', 'row');
   actions.append(currentTaskButton(row));
@@ -914,11 +942,13 @@ function opportunity(row, filters) {
 }
 
 function renderSubscriptions(page, selected = '') {
-  const {target, priority, keyword} = page.reason_counts;
-  const total = target + priority + keyword;
+  const {target, priority, preference, keyword} = page.reason_counts;
+  const total = target + priority + preference + keyword;
+  fillFilters($('preferences'), page.preferences);
+  $('preferenceOptions').hidden = false;
   showAlertCount({total: page.new_total});
   const filters = [['', '全部', total], ['new', '新提醒', page.new_total], ['saved', '收藏', page.saved_total],
-    ['priority', '限时优先', priority], ['target', '指定给你', target], ['keyword', '订阅匹配', keyword]];
+    ['priority', '限时优先', priority], ['target', '指定给你', target], ['preference', '偏好匹配', preference], ['keyword', '订阅匹配', keyword]];
   $('alertFilters').replaceChildren(...filters.map(([reason, label, count]) => {
     const button = text('button', `${label}（${count}）`, selected === reason ? '' : 'quiet');
     button.value = reason;
@@ -933,6 +963,19 @@ function renderSubscriptions(page, selected = '') {
     return remove;
   }));
 }
+function savePreferences(data) {
+  const action = data.clear ? '清除' : '整组替换';
+  if (!confirm(`确认${action}委托偏好？节点与备份可读偏好；收据保留请求摘要和设置或清除状态。`)) return;
+  run(() => write('set-preferences', {...data, ack_storage: true}, () => list('opportunities')));
+}
+$('preferences').onsubmit = event => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(event.target));
+  parseLabels(data);
+  if (!Object.keys(data).length) return notice('请填写偏好，或选择「清除偏好」。');
+  savePreferences(data);
+};
+$('clearPreferences').onclick = () => savePreferences({clear: true});
 $('subscribe').onsubmit = event => {
   event.preventDefault();
   run(() => write('subscribe', {keyword: $('watchWord').value.trim()}, async () => {
@@ -1718,8 +1761,10 @@ $('findTasks').onsubmit = event => {
   const filters = {};
   for (const input of event.currentTarget.elements) {
     if (!input.name || !input.value.trim()) continue;
+    if (input.type === 'checkbox' && !input.checked) continue;
     filters[input.name] = input.type === 'number' ? input.valueAsNumber : input.value;
   }
+  parseLabels(filters);
   if (filters.min_duration_seconds > filters.max_duration_seconds) return notice('最短工期不能超过最长工期。');
   run(() => list('list', 0, filters));
 };
@@ -1781,6 +1826,7 @@ function renderList(action, before, page, filters = {}, stale = false) {
   if (!stale) view('listing');
   if (action === 'opportunities') {
     if (stale) {
+      $('preferenceOptions').hidden = true;
       $('keywords').replaceChildren();
       $('alertFilters').replaceChildren();
     } else renderSubscriptions(page, filters.new ? 'new' : filters.saved ? 'saved' : filters.reason);
@@ -1792,9 +1838,7 @@ function renderList(action, before, page, filters = {}, stale = false) {
   if (board) {
     const filtered = Object.keys(filters).length > 0;
     if (!before && (stale || !filtered)) {
-      const form = $('findTasks');
-      form.reset();
-      for (const [key, value] of Object.entries(filters)) form.elements[key].value = value;
+      fillFilters($('findTasks'), filters);
       $('boardOptions').open = filtered;
     }
     if (filtered) {
@@ -2686,6 +2730,7 @@ async function show(task_id, expectedAttempt, expectedVersion) {
   $('sponsorship').hidden = !row.sponsorship_open;
   $('sponsorship').open = false;
   $('sponsor').reset();
+  $('taskLabels').textContent = taskLabels(row.terms);
   $('criteria').textContent = row.criteria;
   $('delivery').hidden = !row.submission;
   const sealed = row.submission && looksSealed(row.submission.body);
@@ -2777,6 +2822,7 @@ function receiptMessage(action, receipt) {
 $('post').onsubmit = event => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(event.target));
+  parseLabels(data);
   data.reward_g = Number(data.reward_g);
   data.deposit_g = Number(data.deposit_g);
   let limits = '';

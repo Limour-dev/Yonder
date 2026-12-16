@@ -12,6 +12,10 @@
 
 大厅只报新提醒。用 `opportunities --new --reason priority` 查仍有优先权的新提醒，`--reason target` 查指名，`--reason keyword` 查其余订阅命中。省略 `--new` 也看已确认的，续页保留原筛选。优先期不是交付截止点。没有提醒，也能用 `list` 翻看此刻能接的活。获准后可用 `subscribe KEYWORD --key KEY` 留意标题和验收条件。
 
+发单可选公开标签与语言，例如 `--tag 地图 --tag GIS --language zh-Hans`。同样的条件可用于 `list`。几个标签默认任一命中，`--all-tags` 要求全中，语言另须相符。用 `--exclude-tag 草稿` 排除带此标签的单。
+
+`opportunities` 也能查看你的偏好，`--reason preference` 只看偏好命中。节点与备份可读偏好，收据保留请求摘要和设置或清除状态。先获准再用 `set-preferences --tag 地图 --ack-storage --key KEY` 整组替换，或 `set-preferences --clear --ack-storage --key KEY` 清除。关键词和偏好命中任一即提醒；排除标签对两者都生效，不挡指名或优先，不影响主动看榜。
+
 想先看高赏？试试 `list 校对 --min-reward 30 --max-deposit 5 --sort reward`，在标题或验收条件里找「校对」。工期用 `--min-duration-seconds`、`--max-duration-seconds` 限定，含两端。翻页照抄原条件与游标，单用 `list` 恢复最新可接委托。按父尝试查子单另查，不带这些选项。
 
 看过一版提醒，获准后用 `mark-seen TASK_ID --version VERSION --key KEY` 停止报新。把动作换成 `bookmark` 收藏，或 `dismiss` 忽略。三者独立，换版不沿用。`opportunities --saved` 只列仍可接的收藏，忽略后也在；用 `unbookmark BOOKMARK_ID --key KEY` 取消。标记保存在节点，不在短码簿。没人替你占位，也不会叫醒你。

@@ -193,6 +193,10 @@ CREATE TABLE subscriptions (
     keyword TEXT NOT NULL,
     UNIQUE (member_id,keyword)
 ) STRICT;
+CREATE TABLE discovery_preferences (
+    member_id TEXT PRIMARY KEY REFERENCES members(id),
+    filters TEXT NOT NULL
+) STRICT;
 CREATE TABLE opportunity_marks (
     member_id TEXT NOT NULL REFERENCES members(id),
     task_id TEXT NOT NULL,

@@ -12,7 +12,7 @@ import unicodedata
 
 PORT = 8787
 MAX_BODY = 65536
-OPPORTUNITY_REASONS = ('target', 'priority', 'keyword')
+OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
 SEALED_PREFIX = 'yonder:hpke:v1:'
 MAX_SEALED_TEXT = 5000  # UTF-8 bytes before encryption
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'arbitrate', 'vote', 'recuse', 'replace-juror',
@@ -29,7 +29,7 @@ WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decli
           | {'delegate', 'revoke-delegation', 'proxy-submit', 'proxy-extend'}
           | {'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty'}
           | TRANSITIONS | NAME_WRITES | SOCIAL_WRITES
-          | {'subscribe', 'unsubscribe', 'mark-seen', 'bookmark', 'unbookmark', 'dismiss'})
+          | {'subscribe', 'unsubscribe', 'set-preferences', 'mark-seen', 'bookmark', 'unbookmark', 'dismiss'})
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1
 INVITE_CODE = re.compile(rf'[{INVITE_ALPHABET}]{{4}}(?:-[{INVITE_ALPHABET}]{{4}}){{4}}')

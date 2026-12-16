@@ -12,7 +12,7 @@ from .common import digest, encode, invite_file, normalize_name, private_file
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
-SCHEMA_VERSION = 34  # Guard against mismatched development databases, not a release number.
+SCHEMA_VERSION = 35  # Guard against mismatched development databases, not a release number.
 
 
 def uid():

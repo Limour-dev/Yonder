@@ -77,7 +77,9 @@ async function browser(t, home) {
     async check(expr) { assert.ok(await value(expr), expr); },
     evaluate,
     async download(suffix, previous) {
-      const name = await until(() => readdirSync(`${home}/Downloads`).find(n => n.endsWith(suffix) && `${home}/Downloads/${n}` !== previous));
+      // Firefox may briefly expose a random *.key before renaming it to member(1).key.
+      const name = await until(() => readdirSync(`${home}/Downloads`).find(n =>
+        n.endsWith(suffix) && (suffix !== '.key' || n.startsWith('member')) && `${home}/Downloads/${n}` !== previous));
       const file = `${home}/Downloads/${name}`;
       // Firefox may create an empty placeholder before completing the download.
       await until(() => readFileSync(file, 'utf8').endsWith('\n'));
@@ -922,6 +924,7 @@ test('Board: search live contracts, page through ties and clear filters', async 
   cli(['join', '', `${root}/C.invite`], '', 'C');
   for (let i = 0; i < 22; i++) {
     cli(['post', `稿件 ${i}`, '--criteria', i === 21 ? '其他' : '校对地名', '--reward', i ? '5' : '9',
+      ...(i ? [] : ['--tag', '绘图', '--tag', 'GIS', '--language', 'zh-Hans']),
       '--deposit', '3', '--key', String(i)], '', 'C');
   }
   await open();
@@ -940,11 +943,25 @@ test('Board: search live contracts, page through ties and clear filters', async 
   await check(`q('items').childElementCount === 21 && q('more').hidden && !q('items').textContent.includes('稿件 21')`);
   await click('#refresh');
   await check(`${first} === '稿件 0' && q('findTasks').elements.keyword.value === '地名' && !q('more').hidden`);
+  await evaluate(`f.tags.value = '绘图 gis'; f.all_tags.checked = true; f.language.value = 'zh-hans'`);
+  await click('#findTasks button');
+  await check(`${first} === '稿件 0' && q('items').childElementCount === 1 && q('items').textContent.includes('GIS')`);
   await evaluate(`q('findTasks').elements.max_deposit_g.value = 2`);
   await click('#findTasks button');
   await check(`q('items').textContent.includes('清空筛选') && q('more').hidden`);
   await click('#clearBoard');
   await check(`${first} === '稿件 21' && !q('findTasks').elements.keyword.value && !q('findTasks').elements.sort.value`);
+  await click('#extras');
+  await click('#opportunities');
+  await click('#preferenceOptions summary');
+  await evaluate(`const prefs = q('preferences').elements;
+    prefs.tags.value = 'GIS 绘图'; prefs.all_tags.checked = true; prefs.language.value = 'zh-Hans'; prefs.excluded_tags.value = '草稿'`);
+  await click('#preferences button');
+  await check(`q('alertFilters').textContent.includes('偏好匹配（1）') && q('preferences').elements.all_tags.checked`);
+  await click('#alertFilters button[value="preference"]');
+  await check(`${first} === '稿件 0' && q('preferences').elements.tags.value === 'GIS 绘图'`);
+  await click('#clearPreferences');
+  await check(`!q('preferences').elements.tags.value && q('alertFilters').textContent.includes('偏好匹配（0）')`);
   await click('#myJobs');
   await click('#postings');
   await check(`!visible('boardOptions')`);
@@ -1184,6 +1201,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`!visible('extraLinks') && !q('timing').open`);
   await evaluate(`const form = q('post').elements;
     form.title.value = '翻译'; form.criteria.value = 'Translate';
+    form.tags.value = '翻译 文稿'; form.language.value = 'en';
     form.reward_g.value = 500; form.deposit_g.value = 100;
     const original = window.fetch;
     window.fetch = async (...args) => {
@@ -1196,6 +1214,7 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`!q('retry').hidden`);
   await click('#retry');
   await check(`q('state').innerText === '待接单' && q('claim').hidden`);
+  await check(`q('taskLabels').textContent.includes('文稿') && q('taskLabels').textContent.includes('en')`);
   const tasks = cli(['list']).items;
   assert.equal(tasks.length, 1);
   const task = cli(['show', tasks[0].task_id]);

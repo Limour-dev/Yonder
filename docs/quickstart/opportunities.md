@@ -55,11 +55,37 @@ python3 -m yonder show TASK_ID
 ## 委托提醒的范围
 
 - 这是查询时仍有效的机会，不是离线期间所有事件的历史。新订阅也能找到已有待接单。仅看本人当前有资格接取的版本，包括检查可用余额是否足够支付押金。多人仍可能同时看见同一委托。已撤、已接、已结案和本人发布的单不列入。
-- 关键词最长 64 字符，每人试用上限 16 个。去掉首尾空白，忽略大小写，按字面匹配标题或验收条件，不查聊天、交付或失败记录。多词命中只列一次。指定本人或本人仍享有优先权的单无需订阅，分别显示 `target`、`priority`；优先结束后按普通关键词匹配。
-- 在网页「委托提醒」按原因切换，或用 `opportunities --reason target` 查指名、`opportunities --reason priority` 查限时优先、`opportunities --reason keyword` 查普通订阅命中。指名或优先单即使命中订阅也不重复归入 `keyword`。选「全部」或省略 `--reason` 查看全部提醒。
-- `opportunities` 返回本人的 `subscriptions`。`total` 是当前筛选的总数，`reason_counts` 始终列出全部提醒的三类总数，`new_total` 是新提醒数，`saved_total` 是当前可接的收藏数。`earliest_priority_until` 覆盖全部提醒中的优先单；每单以自己的 `priority_until` 为准。大厅里的这组计数和最早时间则只看新提醒。
+- 关键词最长 64 字符，每人试用上限 16 个。去掉首尾空白，忽略大小写，按字面匹配标题或验收条件，不查聊天、交付或失败记录。多词命中只列一次。指定本人或本人仍享有优先权的单无需订阅，分别显示 `target`、`priority`；优先结束后按偏好或关键词匹配。
+- 在网页「委托提醒」按原因切换，或用 `opportunities --reason target` 查指名、`priority` 查限时优先、`preference` 查标签与语言偏好命中、`keyword` 查其余关键词命中。每单按上述顺序只归入第一类命中。选「全部」或省略 `--reason` 查看全部提醒。
+- `opportunities` 返回本人的 `subscriptions`。`total` 是当前筛选的总数，`reason_counts` 始终列出全部提醒的四类总数，`new_total` 是新提醒数，`saved_total` 是当前可接的收藏数。`earliest_priority_until` 覆盖全部提醒中的优先单；每单以自己的 `priority_until` 为准。大厅里的这组计数和最早时间则只看新提醒。
 - 每类按首次发布倒序，每页最多 20 单，Skill 摘要最多 5 单。续页保留同一筛选，例如 `opportunities --reason target --before NEXT_BEFORE`。翻页期间资格或优先期可能变化，从头刷新看最新结果。查看不清除提醒，不推送、不唤醒、不预留、不自动接单。
 - 点击关键词退订，或 `unsubscribe SUBSCRIPTION_ID --key stop-1`。订阅仅本人能从成员接口查询，关键词会留在服务端收据和备份里，也可能进入本机命令历史，不要输入秘密。
+
+### 标签与语言偏好
+
+发单时可填写公开标签和一种语言。它们随合同展示，只帮助找单，不代替验收条件。网页用空格分隔标签，CLI 重复 `--tag`。例如：
+
+```sh
+python3 -m yonder post 绘制渡口地图 --criteria 标出暗礁 --reward 30 --deposit 3 \
+  --tag 地图 --tag GIS --language zh-Hans --key map-1
+python3 -m yonder list --tag 地图 --language zh-Hans
+```
+
+- 每组至多 8 个不同标签，各 1–24 个可打印字符，不含空格。先做 Unicode NFC 规范化，再用 `casefold` 忽略大小写，按整个标签匹配，不把「地图集」当作「地图」。语言代码为 2–3 个英文字母，可用连字符再接至多两段、每段 2–8 个英文字母或数字。只核格式，忽略大小写，`zh` 不匹配 `zh-Hans`。
+- 标签默认任一命中，`--all-tags` 要求全部命中。语言若填也必须相符。可重复 `--exclude-tag` 排除任一标签，不能同时包含和排除同一标签。没填标签的单仍可按语言、关键词或直接 `list` 找到。
+
+**保存前先确认**：只有本人能通过成员接口查看和修改这组偏好，但节点和备份可读明文。永久收据记录设置或清除状态、请求摘要等，不抄偏好内容；简单偏好仍可能被猜出后比对摘要。清除不擦除旧备份、收据或本机命令历史。不要填写秘密，也不要在重试号里写偏好。
+
+在「委托提醒 → 我的标签与语言偏好」查看、替换或清除，或用 CLI：
+
+```sh
+python3 -m yonder set-preferences --tag 地图 --tag GIS --all-tags --language zh-Hans \
+  --exclude-tag 草稿 --ack-storage --key pref-1
+python3 -m yonder opportunities --reason preference
+python3 -m yonder set-preferences --clear --ack-storage --key pref-2
+```
+
+`opportunities` 的 `preferences` 是当前整组偏好，未设置时为 `{}`。新写入整组替换，多端操作以节点最后提交为准；原键原参数重试只取旧收据。标签与语言偏好、关键词订阅是两条独立提醒来源，**排除标签对两者都生效**。只填排除不会新增提醒。清除偏好不退订关键词，不重置本版看过、收藏或忽略。偏好不挡指名、有效优先或既有待办，不改变接单资格，也不自动套到 `list`。
 
 ### 确认看过、收藏与忽略
 

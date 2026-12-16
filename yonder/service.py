@@ -139,8 +139,8 @@ def validate(action, data, key):
     if action == 'opportunities':
         if 'reason' in data:
             if data['reason'] not in OPPORTUNITY_REASONS:
-                raise Problem('invalid_fields', 'choose target, priority or keyword')
-            fields['reason'] = 8
+                raise Problem('invalid_fields', 'choose target, priority, preference or keyword')
+            fields['reason'] = 10
         for flag in ('new', 'saved'):
             if flag in data:
                 fields[flag] = bool
@@ -167,6 +167,11 @@ def validate(action, data, key):
         fields['counterparty_id'] = 32
     if action in ('post', 'list', 'postings', 'reviews', 'outcomes') and 'parent_attempt_id' in data:
         fields['parent_attempt_id'] = 32
+    if action == 'set-preferences' or (action == 'list' and 'parent_attempt_id' not in data):
+        if action == 'set-preferences' and 'clear' in data:
+            fields['clear'] = bool
+        else:
+            fields.update({k: v for k, v in opportunities.FILTERS.items() if k in data})
     if action == 'list' and 'parent_attempt_id' not in data:
         if 'keyword' in data:
             fields['keyword'] = 64
@@ -184,6 +189,7 @@ def validate(action, data, key):
                 raise Problem('invalid_fields', 'use next_before from a reward-sorted page')
             fields['before'] = 33
     if action == 'post':
+        fields.update({k: v for k, v in opportunities.LABELS.items() if k in data})
         if 'budget_id' in data and 'parent_attempt_id' not in data:
             fields['budget_id'] = 32
         if 'target_member_id' in data:
@@ -224,10 +230,16 @@ def validate(action, data, key):
                     any(type(v) is not str or not re.fullmatch('[a-f0-9]{32}', v) for v in value) or
                     len(set(value)) != len(value)):
                 raise Problem('invalid_fields', f'{field}: expected 1..{MAX_EXCLUSIONS} distinct IDs')
+        elif callable(limit):
+            limit(value)
         elif (type(value) is not str or not value.strip() or '\x00' in value or len(value) > limit
               or (field.endswith(('_id', '_hash')) and
                   (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
             raise Problem('invalid_text', f'check {field} format and length (max {limit})')
+    if action == 'set-preferences' and not data.get('clear'):
+        if not opportunities.FILTERS.keys() & data.keys():
+            raise Problem('invalid_fields', 'choose a preference or explicitly clear')
+        opportunities.LabelFilter(data)  # Reject conflicting filters before storage.
     if action == 'list' and data.get('min_duration_seconds', 1) > data.get('max_duration_seconds', MAX_DURATION):
         raise Problem('invalid_fields', 'minimum duration exceeds maximum')
     if action in ('save-memory', 'forget-memory') and key != data['memory_id']:
@@ -638,6 +650,7 @@ def task_page(db, actor, action, data, now, funds):
     parent = data.get('parent_attempt_id')
     limit = opportunities.deposit_limit(db, actor, now, funds) if action == 'list' else 0
     keyword = data.get('keyword', '').casefold()
+    labels = opportunities.LabelFilter(data)
     min_duration = data.get('min_duration_seconds', 1)
     max_duration = data.get('max_duration_seconds', MAX_DURATION)
     by_reward = data.get('sort') == 'reward'
@@ -679,7 +692,7 @@ def task_page(db, actor, action, data, now, funds):
         item.update(eligibility_status(actor, item, terms, now, limit))
         # Apply live priority and member filters before counting even the lookahead row.
         if action == 'list' and not parent:
-            if not item['eligible_to_take']:
+            if not item['eligible_to_take'] or not labels.allows(terms):
                 continue
             if not min_duration <= terms['duration_seconds'] <= max_duration:
                 continue
@@ -691,6 +704,7 @@ def task_page(db, actor, action, data, now, funds):
             result['next_before'] = page_cursor(items[-1], data.get('sort'))
             break
         del item['cancellable']
+        item.update({k: terms[k] for k in opportunities.LABELS if k in terms})
         if 'official' in terms:
             item['official'] = terms['official']
         items.append(item | {key: terms.get(key) for key in
@@ -921,6 +935,7 @@ def mutate(db, actor, action, data, guild, event, now):
                                        fallback_refund_g=initial // 2 if official else 0,
                                        fallback_treasury_g=0 if official else initial)
         terms = TERMS | times | eligibility_terms(db, actor, data, now)
+        terms.update({k: data[k] for k in opportunities.LABELS if k in data})
         terms.update(extension=EXTEND_TERMS, abandon=ABANDON_TERMS, dispute=dispute)
         if data.get('allow_subcontract'):
             terms['subcontract'] = SUBCONTRACT_TERMS

@@ -1,6 +1,8 @@
 """Personal, live task alerts. No delivery queue, reservations or implicit reads."""
 
 import json
+import re
+import unicodedata
 
 from .arbitration import roster
 from .common import OPPORTUNITY_REASONS
@@ -10,10 +12,58 @@ from .store import Problem, balance
 MAX_SUBSCRIPTIONS = 16
 FIELDS = {
     'subscribe': {'keyword': 64}, 'unsubscribe': {'subscription_id': 32},
+    'set-preferences': {'ack_storage': bool},
     'opportunities': {'before': int}, 'unbookmark': {'bookmark_id': 32},
     **{action: {'task_id': 32, 'version': int} for action in ('mark-seen', 'bookmark', 'dismiss')},
     'work': {'before': int},
 }
+
+
+def tag_keys(tags):
+    return {unicodedata.normalize('NFC', tag).casefold() for tag in tags}
+
+
+def check_tags(tags):
+    if (type(tags) is not list or not 1 <= len(tags) <= 8 or
+            any(type(tag) is not str or not 1 <= len(tag) <= 24 or not tag.isprintable() or ' ' in tag
+                for tag in tags) or len(tag_keys(tags)) != len(tags)):
+        raise Problem('invalid_tags', 'use 1..8 distinct printable tags, 1..24 characters each, without spaces')
+
+
+def check_language(value):
+    if not isinstance(value, str) or not re.fullmatch('[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,2}', value):
+        raise Problem('invalid_language', 'use a short language code such as en or zh-Hans')
+
+
+LABELS = {'tags': check_tags, 'language': check_language}
+FILTERS = LABELS | {'all_tags': bool, 'excluded_tags': check_tags}
+
+
+class LabelFilter:
+    """Shared by explicit board queries and the member's saved alert rule."""
+    def __init__(self, data):
+        self.tags = tag_keys(data.get('tags', []))
+        self.excluded = tag_keys(data.get('excluded_tags', []))
+        self.all_tags = data.get('all_tags', False)
+        self.language = data.get('language', '').lower()
+        if self.tags & self.excluded or (self.all_tags and not self.tags):
+            raise Problem('invalid_tags', 'include tags for all_tags and do not also exclude them')
+
+    def allows(self, terms, *, keyword=False):
+        # An excluded tag vetoes both ordinary alert sources, not personal invitations.
+        tags = tag_keys(terms.get('tags', [])) if self.tags or self.excluded else set()
+        if tags & self.excluded:
+            return False
+        if keyword:
+            return True
+        if self.language and terms.get('language', '').lower() != self.language:
+            return False
+        return not self.tags or (self.tags <= tags if self.all_tags else bool(self.tags & tags))
+
+
+def preferences(db, actor):
+    row = db.execute('SELECT filters FROM discovery_preferences WHERE member_id=?', (actor,)).fetchone()
+    return json.loads(row[0]) if row else {}
 
 
 def priority_active(terms, now):
@@ -46,9 +96,10 @@ def subscriptions(db, actor):
                                                WHERE member_id=? ORDER BY rowid''', (actor,))]
 
 
-def matches(db, actor, now, rules, task_id=None, funds=None, *, include_saved=False):
+def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_saved=False):
     # Resolve eligibility at read time: a priority window can end without a write.
     keywords = [rule['keyword'].casefold() for rule in rules]
+    labels = LabelFilter(prefs)
     sql = '''SELECT t.seq,t.id task_id,t.version,t.publisher,c.title,c.criteria,c.terms,c.reward_g,c.deposit_g,
                     m.seen,m.dismissed,m.bookmark_id
              FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
@@ -69,7 +120,9 @@ def matches(db, actor, now, rules, task_id=None, funds=None, *, include_saved=Fa
             reason = 'target'
         elif priority_active(terms, now):
             reason = 'priority'
-        elif keywords:
+        elif (labels.tags or labels.language) and labels.allows(terms):
+            reason = 'preference'
+        elif keywords and labels.allows(terms, keyword=True):
             title, criteria = row['title'].casefold(), row['criteria'].casefold()
             if any(word in title or word in criteria for word in keywords):
                 reason = 'keyword'
@@ -80,12 +133,13 @@ def matches(db, actor, now, rules, task_id=None, funds=None, *, include_saved=Fa
 
 def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False, saved=False):
     rules = subscriptions(db, actor)
+    prefs = preferences(db, actor)
     items = []
     counts = dict.fromkeys(OPPORTUNITY_REASONS, 0)
     earliest = more = None
     total = new_total = saved_total = 0
     # Only the paged view needs saved versions that are no longer alerts.
-    for row, terms, match in matches(db, actor, now, rules, funds=funds, include_saved=bool(limit)):
+    for row, terms, match in matches(db, actor, now, rules, prefs, funds=funds, include_saved=bool(limit)):
         live = bool(match and not row['dismissed'])
         unseen = live and not row['seen']
         # The lobby reports only new alerts. List tabs cover all live alerts, across pages.
@@ -108,6 +162,7 @@ def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False,
             more = items[-1]['seq']
             continue
         item = {key: row[key] for key in ('seq', 'task_id', 'version', 'publisher', 'title', 'reward_g', 'deposit_g')}
+        item.update({k: terms[k] for k in LABELS if k in terms})
         if 'official' in terms:
             item['official'] = terms['official']
         items.append(item | {'reason': match, 'duration_seconds': terms['duration_seconds'],
@@ -120,7 +175,7 @@ def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False,
     if not limit:
         return summary | {'total': sum(counts.values())}
     return summary | {'total': total, 'new_total': new_total, 'saved_total': saved_total,
-                      'subscriptions': rules, 'items': items, 'next_before': more}
+                      'subscriptions': rules, 'preferences': prefs, 'items': items, 'next_before': more}
 
 
 # Same order for the lobby shortcut and the full list.
@@ -178,6 +233,16 @@ def work(db, actor, before, now, page):
 
 
 def mutate(db, actor, action, data, event, now):
+    if action == 'set-preferences':
+        filters = {k: data[k] for k in FILTERS if k in data}
+        if data.get('clear'):
+            db.execute('DELETE FROM discovery_preferences WHERE member_id=?', (actor,))
+        else:
+            db.execute('''INSERT INTO discovery_preferences VALUES (?,?)
+                          ON CONFLICT(member_id) DO UPDATE SET filters=excluded.filters''',
+                       (actor, json.dumps(filters, ensure_ascii=False)))
+        # Keep the rule itself out of the permanent event result.
+        return actor, {'preferences_set': bool(filters)}
     if action == 'subscribe':
         keyword = data['keyword'].strip()
         rules = subscriptions(db, actor)
@@ -202,7 +267,7 @@ def mutate(db, actor, action, data, event, now):
         return row['task_id'], dict(row) | {'bookmark_id': bookmark}
 
     task = data['task_id']
-    match = next(matches(db, actor, now, subscriptions(db, actor), task), None)
+    match = next(matches(db, actor, now, subscriptions(db, actor), preferences(db, actor), task), None)
     if not match or match[0]['version'] != data['version']:
         raise Problem('state_changed', 'refresh opportunities before marking this version', 409)
     column = {'mark-seen': 'seen', 'bookmark': 'bookmark_id', 'dismiss': 'dismissed'}[action]

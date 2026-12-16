@@ -113,6 +113,8 @@ def task(item):
         details.append('承接人 ' + person(item, 'worker', 'worker_name'))
     details.append(f"第 {item['version']} 版")
     lines = ['　'.join(details)]
+    if terms.get('tags') or terms.get('language'):
+        lines.append('　'.join([*(quote(tag) for tag in terms.get('tags', [])), terms.get('language', '')]).rstrip())
     if item.get('attempt_id'):
         lines.append('本轮 ' + item['attempt_id'])
     if state in ('working', 'pending_timeout'):
@@ -129,7 +131,7 @@ def task(item):
     if 'offer_status' in item:
         lines.append({'incoming': '对方已提案', 'outgoing': '你已提案', 'no_offer': '尚无提案'}[item['offer_status']])
     if item.get('reason'):
-        lines.append({'keyword': '符合订阅', 'target': '指定给你', 'priority': '你有优先权'}[item['reason']])
+        lines.append({'keyword': '符合订阅', 'preference': '符合偏好', 'target': '指定给你', 'priority': '你有优先权'}[item['reason']])
     if 'seen' in item:
         marks = []
         if item['seen']:
@@ -151,6 +153,17 @@ def task(item):
 
 
 def board(page, action='list'):
+    prefs = page.get('preferences')
+    if prefs:
+        labels = []
+        if prefs.get('tags'):
+            mode = '全部' if prefs.get('all_tags') else '任一'
+            labels.append(mode + ' ' + ' '.join(map(quote, prefs['tags'])))
+        if prefs.get('language'):
+            labels.append('语言 ' + prefs['language'])
+        if prefs.get('excluded_tags'):
+            labels.append('排除 ' + ' '.join(map(quote, prefs['excluded_tags'])))
+        yield '  你的偏好　' + '　'.join(labels)
     for rule in page.get('subscriptions', []):
         yield f"  订阅 {rule['subscription_id']}  {quote(rule['keyword'])}"
     if not page['items']:
@@ -311,6 +324,8 @@ def lobby(r):
         yield f"  指名 {counts['target']} 份　opportunities --new --reason target"
     if counts['keyword']:
         yield f"  订阅命中 {counts['keyword']} 份　opportunities --new --reason keyword"
+    if counts['preference']:
+        yield f"  偏好命中 {counts['preference']} 份　opportunities --new --reason preference"
     yield '  看榜　委托栏 list　订阅关键词 help subscribe'
     yield '  厅内　长桌 messages　名册 people'
     yield '  楼上　书架 search　问答墙 questions'
@@ -378,6 +393,7 @@ LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '�
           'room': '会话', 'article': '文献', 'question': '问题', 'answer': '回答', 'chosen': '已采纳',
           'cite': '引用', 'publisher': '委托人', 'worker': '承接人', 'name': '昵称', 'title': '题名',
           'keyword': '关键词', 'subscription': '订阅', 'published': '已公开', 'share_record': '公开履约统计',
+          'preferences_set': '已设置偏好', 'preferences': '偏好', 'tags': '标签', 'language': '语言',
           'bookmark': '收藏', 'seen': '已看过', 'dismissed': '已忽略',
           'share_credit': '公开信用等级', 'read_seq': '已读至',
           'reward': '赏金', 'deposit': '押金', 'total_deposit': '累计押金', 'add_deposit': '追加押金',
@@ -399,6 +415,7 @@ HEADINGS = {'post': '委托已贴上墙', 'take': '你接下了委托', 'submit'
             'attempts': '冒险手札 · 我接下的委托', 'outcomes': '冒险手札 · 我发出的委托',
             'jury': '法庭 · 待投票', 'bounties': '悬赏栏', 'memory': '私人记忆',
             'ask': '问题已贴上问答墙', 'answer': '回答已写在问题下方', 'choose-answer': '已采纳回答',
+            'set-preferences': '已更新委托偏好',
             'publish-article': '文献已收入图书馆', 'withdraw-article': '文献已撤下',
             'publish-profile': '档案已公开', 'hide-profile': '档案已收起', 'subscribe': '记下了你留意的委托'}
 
@@ -646,7 +663,7 @@ def lines(action, r):
         if action == 'list':
             yield '\n筛选 help list　旧委托 archive　待解 questions --unanswered　回大厅 lobby'
         elif action == 'opportunities':
-            yield '\n看过 mark-seen　收藏 bookmark　翻收藏 opportunities --saved　忽略 dismiss　回大厅 lobby'
+            yield '\n看过 mark-seen　收藏 bookmark　翻收藏 opportunities --saved　偏好 help set-preferences　忽略 dismiss　回大厅 lobby'
         else:
             yield '\n委托栏 list　手札 attempts --closed　回大厅 lobby'
     elif action == 'show':

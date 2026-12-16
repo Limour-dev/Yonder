@@ -19,6 +19,80 @@ class Opportunities(GuildTest):
         job = self.call(self.a, 'post', POST | {'reward_g': 5} | fields, key)
         return {'task_id': job['task_id'], 'version': 1}
 
+    def test_label_filter_precedes_pagination_and_matches_alerts(self):
+        query = dict(tags=['地图', 'CAFÉ'], language='zh-Hans', excluded_tags=['草稿'])
+        both = dict(tags=['Cafe\u0301', '地图'], language='ZH-hans')
+        ids = [self.post(str(i), **both)['task_id'] for i in range(21)]
+        partial = self.post('partial', tags=['地图'], language='zh-Hans')
+        untagged = self.post('bare', language='zh-Hans')
+        self.post('short', tags=['地图集'], language='zh-Hans')
+        self.post('other', tags=['地图', 'café'], language='zh')
+        self.post('draft', tags=['地图', 'café', '草稿'], language='zh-Hans')
+        self.post('excluded', **both, excluded_member_ids=[self.bid])
+        self.post('expensive', **both, deposit_g=1001)
+        self.call(self.a, 'cancel', self.post('withdraw', **both))
+        self.call(self.c, 'take', self.post('in-flight', **both))
+        for all_tags in (False, True):
+            filters = query | ({'all_tags': True} if all_tags else {})
+            self.call(self.b, 'set-preferences', filters | dict(ack_storage=True), str(all_tags))
+            expected = ids[::-1] if all_tags else [partial['task_id'], *ids[::-1]]
+            for action, data in [('list', filters | dict(sort='reward')), ('opportunities', dict(reason='preference'))]:
+                first = self.call(self.b, action, data | dict(before=0))
+                last = self.call(self.b, action, data | dict(before=first['next_before']))
+                self.assertIsNone(last['next_before'])
+                self.assertEqual([r['task_id'] for r in first['items'] + last['items']], expected)
+                self.assertEqual(last['items'][0]['tags'], both['tags'])
+        self.assertIn(untagged['task_id'], str(self.call(self.b, 'list', dict(before=0, language='zh-Hans'))))
+
+    def test_preferences_private_replay_clear_and_alert_precedence(self):
+        direct = self.post('target', tags=['草稿'], target_member_id=self.bid)
+        timed = self.post('priority', tags=['草稿'], target_member_id=self.bid, priority_seconds=10)
+        draft = self.post('draft', tags=['草稿', '图'])
+        hit = self.post('hit', tags=['图'])
+        plain = self.post('no-labels')
+        rule = dict(tags=['图', '个人线索'], excluded_tags=['草稿'])
+        data = rule | dict(ack_storage=True)
+        receipt = self.call(self.b, 'set-preferences', data)
+        self.assertNotIn('个人线索', str(receipt))
+        self.assertEqual(self.alerts(self.b)['preferences'], rule)
+        self.assertEqual(self.alerts(self.c)['preferences'], {})
+        self.assertNotIn('个人线索', str(self.call(self.b, 'lobby')))
+        self.reject('idempotency_conflict', self.b, 'set-preferences', data | dict(tags=['新']))
+        self.call(self.b, 'subscribe', dict(keyword='test'))
+        self.assertEqual(self.alerts(self.b)['reason_counts'], dict(target=1, priority=1, keyword=1, preference=1))
+        self.assertEqual(self.alerts(self.b, reason='keyword')['items'][0]['task_id'], plain['task_id'])
+        self.assertIn(draft['task_id'], str(self.call(self.b, 'list', dict(before=0))))
+        self.call(self.b, 'dismiss', direct)
+        self.call(self.b, 'mark-seen', hit)
+        self.now = at(10)
+        self.assertNotIn(timed['task_id'], str(self.alerts(self.b)))
+        self.call(self.b, 'set-preferences', dict(excluded_tags=['草稿'], ack_storage=True), 'exclude')
+        self.assertEqual(self.alerts(self.b)['reason_counts']['keyword'], 2)
+        self.assertEqual(self.alerts(self.b)['new_total'], 1)
+        clear = self.call(self.b, 'set-preferences', dict(clear=True, ack_storage=True), 'clear')
+        self.assertFalse(clear['preferences_set'])
+        self.assertEqual(self.call(self.b, 'set-preferences', data), receipt)
+        self.assertEqual(self.alerts(self.b)['preferences'], {})
+        self.assertEqual(self.alerts(self.b)['new_total'], 3)
+        self.call(self.b, 'set-preferences', data, 'again')
+        self.call(self.b, 'take', draft)
+        self.assertIn(draft['task_id'], str(self.call(self.b, 'work', dict(before=0))))
+
+    def test_reject_invalid_labels_and_ambiguous_preference_changes(self):
+        for fields in [dict(tags=['a']), dict(ack_storage=True), dict(ack_storage=False, clear=True),
+                       dict(ack_storage=True, tags=['a'], clear=True), dict(ack_storage=True, clear=True, member_id=self.cid)]:
+            self.reject('invalid_fields', self.b, 'set-preferences', fields)
+        for tags in ([], 'tag', [False], [['x']], [''], ['a b'], ['a\nb'], ['x' * 25],
+                     ['Straße', 'STRASSE'], list('123456789')):
+            self.reject('invalid_tags', self.a, 'post', POST | dict(tags=tags))
+            self.reject('invalid_tags', self.b, 'list', dict(before=0, excluded_tags=tags))
+        for fields in [dict(all_tags=True), dict(tags=['A'], excluded_tags=['a'])]:
+            self.reject('invalid_tags', self.b, 'set-preferences', fields | dict(ack_storage=True))
+        for language in ['a', 'zh_CN', 1, 'en-', 'zh-Hans-CN-extra']:
+            self.reject('invalid_language', self.a, 'post', POST | dict(language=language))
+        self.reject('invalid_fields', self.b, 'list', dict(before=0, tags=['a'], parent_attempt_id='b' * 32))
+        self.assertEqual(self.alerts(self.b)['preferences'], {})
+
     def test_board_filters_before_paging_and_tracks_available_deposit(self):
         # Both the default and explicit searches use the available balance, never the filter as authority.
         jobs = [self.post(str(i))['task_id'] for i in range(21)]
@@ -132,7 +206,7 @@ class Opportunities(GuildTest):
         self.assertEqual(page('priority')['total'], 2)
         self.call(self.b, 'subscribe', {'keyword': 'test'})
         self.call(self.b, 'subscribe', {'keyword': 'text'}, 'more')
-        counts = dict(target=21, priority=2, keyword=21)
+        counts = dict(target=21, priority=2, preference=0, keyword=21)
         self.assertEqual(self.call(self.b, 'lobby')['opportunities'], {
             'reason_counts': counts, 'total': 44, 'earliest_priority_until': at(10)})
         self.assertEqual({item['reason'] for item in self.alerts(self.b)['items']}, {'keyword'})
@@ -263,7 +337,7 @@ class Opportunities(GuildTest):
         self.assertEqual([i['reason'] for i in page['items']], ['target', 'priority'])
         self.assertNotIn(self.cid, str(page))
         self.assertEqual(self.call(self.b, 'lobby')['opportunities'], {
-            'total': 2, 'reason_counts': dict(target=1, priority=1, keyword=0), 'earliest_priority_until': at(10)})
+            'total': 2, 'reason_counts': dict(target=1, priority=1, preference=0, keyword=0), 'earliest_priority_until': at(10)})
         self.call(self.b, 'dismiss', priority)
         self.assertTrue(self.call(self.b, 'show', {'task_id': priority['task_id']})['can_decline_priority'])
         self.assertEqual(self.alerts(self.c)['total'], 0)
@@ -375,7 +449,8 @@ class Opportunities(GuildTest):
     def test_dismissal_cannot_hide_reopen_and_work_uses_effective_deadline(self):
         self.call(self.b, 'subscribe', {'keyword': 'test'})
         options = dict(duration_seconds=10, extension_seconds=10)
-        ref = self.post('timed', **options)
+        self.call(self.b, 'set-preferences', dict(ack_storage=True, language='ja'))
+        ref = self.post('timed', **options, language='ja', tags=['地図'])
         self.call(self.b, 'mark-seen', ref)
         self.call(self.b, 'bookmark', ref)
         hidden = self.call(self.b, 'dismiss', ref)
@@ -411,6 +486,7 @@ class Opportunities(GuildTest):
         self.reject('state_changed', self.b, 'dismiss', ref, 'late')
         reopened = self.alerts(self.b)['items'][0]
         self.assertEqual((reopened['version'], reopened['reward_g']), (2, 205))
+        self.assertEqual((reopened['reason'], reopened['tags']), ('preference', ['地図']))
         self.assertFalse(reopened['seen'])
         self.assertIsNone(reopened['bookmark_id'])
         self.assertEqual(self.call(self.b, 'lobby')['opportunities']['total'], 1)
