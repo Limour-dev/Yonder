@@ -1,7 +1,7 @@
 """One authored summary, one named recipient. References never confer access."""
 
 from .common import deadline_after
-from .social import attempt_peer, peer_queue, peer_updates
+from .social import attempt_peer, peer_activity, peer_queue
 from .store import Problem
 
 FIELDS = {
@@ -9,6 +9,7 @@ FIELDS = {
                       'goal': 500, 'progress': 1000, 'unverified': 1000, 'next_step': 1000, 'sources': 1000},
     'decide-handoff': {'handoff_id': 32, 'response': 8},
     'ack-handoff': {'handoff_id': 32},
+    'snooze-handoff': {'handoff_id': 32, 'snooze_seconds': int},
     'handoff': {'handoff_id': 32}, 'handoffs': {'before': int},
 }
 MISSING = ('not_found', 'check the handoff ID', 404)
@@ -23,6 +24,12 @@ SUMMARY = HISTORY + ' WHERE (h.author_id=? OR h.recipient_id=?)'
 UPDATES = f'''SELECT u.*,coalesce(u.decision,u.status) outcome FROM ({HISTORY} WHERE h.author_id=?) u
               WHERE u.status NOT IN ('pending','withdrawn') AND NOT EXISTS (
                   SELECT 1 FROM handoff_checks c WHERE c.handoff_id=u.handoff_id)'''
+# Only the recipient's unanswered, live offers participate in reminders, not all readable material.
+REMINDERS = f''' FROM ({HISTORY} WHERE h.recipient_id=?) i
+                 LEFT JOIN (SELECT * FROM handoff_snoozes WHERE snoozed_until>?) s USING(handoff_id)
+                 WHERE i.status='pending' '''
+DUE = REMINDERS + 'AND s.snoozed_until IS NULL'
+SNOOZED = REMINDERS + 'AND s.snoozed_until IS NOT NULL'
 
 
 def unchecked(db, actor, now, ref):
@@ -58,6 +65,18 @@ def mutate(db, actor, action, data, event, now):
         db.execute('INSERT INTO handoff_checks VALUES (?)', (ref,))
         return ref, dict(handoff_id=ref, outcome=row['outcome'])
 
+    if action == 'snooze-handoff':
+        ref = data['handoff_id']
+        row = db.execute('SELECT i.expires_at' + DUE + ' AND i.handoff_id=?', (now, actor, now, ref)).fetchone()
+        if not row:
+            raise Problem(*MISSING)
+        until = deadline_after(now, data['snooze_seconds'])
+        if until >= row['expires_at']:
+            raise Problem('invalid_duration', 'resume before reading access expires')
+        db.execute('''INSERT INTO handoff_snoozes VALUES (?,?)
+                      ON CONFLICT(handoff_id) DO UPDATE SET snoozed_until=excluded.snoozed_until''', (ref, until))
+        return ref, dict(handoff_id=ref, snoozed_until=until, expires_at=row['expires_at'])
+
     ref, response = data['handoff_id'], data['response']
     if response not in DECISIONS:
         raise Problem('invalid_fields', 'choose accept, decline or withdraw')
@@ -72,9 +91,7 @@ def mutate(db, actor, action, data, event, now):
 
 
 def pending_count(db, actor, now):
-    return db.execute('''SELECT count(*) FROM handoffs h WHERE recipient_id=? AND expires_at>?
-                         AND NOT EXISTS (SELECT 1 FROM handoff_decisions d WHERE d.handoff_id=h.handoff_id)''',
-                      (actor, now)).fetchone()[0]
+    return db.execute('SELECT count(*)' + DUE, (now, actor, now)).fetchone()[0]
 
 
 def query(db, actor, action, data, now, page):
@@ -83,6 +100,11 @@ def query(db, actor, action, data, now, page):
         item = lookup(db, actor, ref, now)
         if actor == item['author_id']:
             item['needs_ack'] = unchecked(db, actor, now, ref) is not None
+        elif item['status'] == 'pending':
+            delay = db.execute('SELECT s.snoozed_until' + SNOOZED + ' AND i.handoff_id=?',
+                               (now, actor, now, ref)).fetchone()
+            if delay:
+                item.update(delay)
         if item['status'] in ('pending', 'accepted'):
             fields = 'purpose,forwarding'
             if actor == item['author_id'] or item['status'] == 'accepted':
@@ -91,6 +113,11 @@ def query(db, actor, action, data, now, page):
         return item
 
     if data.get('updates'):
-        return peer_updates(db, actor, action, data, now, page, sql=UPDATES, table='handoffs',
-                            sender='author_id', missing=MISSING)
+        return peer_activity(db, actor, action, data, page, queue='updates', sql=UPDATES, params=(now, actor),
+                             table='handoffs', owner='author_id', missing=MISSING)
+    if data.get('pending') or data.get('snoozed'):
+        queue = 'snoozed' if data.get('snoozed') else 'pending'
+        sql = 'SELECT i.*,s.snoozed_until' + SNOOZED if queue == 'snoozed' else 'SELECT i.*' + DUE
+        return peer_activity(db, actor, action, data, page, queue=queue, sql=sql, params=(now, actor, now),
+                             table='handoffs', owner='recipient_id', missing=MISSING)
     return peer_queue(db, actor, action, data, now, page, summary=SUMMARY, sender='author_id', missing=MISSING)

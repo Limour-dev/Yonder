@@ -29,19 +29,18 @@ PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio,p
               FROM profiles p LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
 
 
-def peer_updates(db, actor, action, data, now, page, *, sql, table, sender, missing):
-    """Page outgoing responses by original send order, even after checking the anchor."""
+def peer_activity(db, actor, action, data, page, *, queue, sql, params, table, owner, missing):
+    """Page one side's reminders by original send order even after clearing the anchor."""
     cursor = ID_CURSORS[action]
-    params = (now, actor)
     if before := data['before']:
-        anchor = db.execute(f'SELECT opened_at FROM {table} WHERE {sender}=? AND {cursor}=?',
+        anchor = db.execute(f'SELECT opened_at FROM {table} WHERE {owner}=? AND {cursor}=?',
                             (actor, before)).fetchone()
         if not anchor:
             raise Problem(*missing)
         sql += f' AND (opened_at,{cursor})<(?,?)'
         params += (anchor[0], before)
     sql += f' ORDER BY opened_at DESC,{cursor} DESC LIMIT ?'
-    return page(db, sql, params, cursor=cursor) | {'queue': 'updates'}
+    return page(db, sql, params, cursor=cursor) | {'queue': queue}
 
 
 def peer_queue(db, actor, action, data, now, page, *, summary, sender, missing):

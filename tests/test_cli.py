@@ -280,6 +280,12 @@ class TwoClients(ClientCase):
         ref = self.cli('B', *args, body=json.dumps(note).encode())['handoff_id']
         self.assertEqual(self.cli('C', 'handoffs')['items'][0]['handoff_id'], ref)
         self.assertNotIn('goal', self.cli('C', 'handoff', ref))
+        snooze = ('snooze-handoff', ref, '--snooze-seconds', '30', '--key', 'later')
+        snoozed = self.cli('C', *snooze)
+        self.restore_snapshot('snoozed-backup')
+        self.assertFalse(self.cli('C', 'handoffs', '--pending')['items'])
+        item, = self.cli('C', 'handoffs', '--snoozed')['items']
+        self.assertEqual(item['snoozed_until'], snoozed['snoozed_until'])
         accept = ('decide-handoff', ref, 'accept', '--key', 'yes')
         receipt = self.cli('C', *accept)
         update, = self.cli('B', 'handoffs', '--updates')['items']
@@ -287,6 +293,8 @@ class TwoClients(ClientCase):
         check = ('ack-handoff', ref, '--key', 'seen')
         checked = self.cli('B', *check)
         self.restore_snapshot('handoff-backup')
+        self.assertEqual(self.cli('C', *snooze), snoozed)
+        self.assertFalse(self.cli('C', 'handoffs', '--snoozed')['items'])
         self.assertEqual(self.cli('C', *accept), receipt)
         self.assertEqual(self.cli('B', *check), checked)
         self.assertFalse(self.cli('B', 'handoffs', '--updates')['items'])

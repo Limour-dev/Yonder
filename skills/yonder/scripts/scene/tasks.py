@@ -43,7 +43,7 @@ def journal(r):
             (r.get('dispute_counts', {}).get('incoming'), '份和解提案等你查看', 'disputes --incoming'),
             (r.get('jury_count'), '宗案件等你投票', 'jury'),
             (r.get('pending_poll_count'), '份提案待我投票', 'my-polls'),
-            (r.get('pending_handoff_count'), '份交接待我回应', 'handoffs'),
+            (r.get('pending_handoff_count'), '份交接待我回应', 'handoffs --pending'),
             (r.get('pending_space_count'), '份空间邀请或提名待回应', 'space-offers'),
             (r.get('request_counts', {}).get('pending'), '份复核待我回应', 'requests'),
             (r.get('request_counts', {}).get('accepted'), '份复核已接手', 'requests'),

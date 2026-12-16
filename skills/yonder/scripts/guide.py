@@ -79,7 +79,8 @@ PLACES = {
         'decide-space': '受邀人接受 accept 或拒绝 decline，维护人可撤回 withdraw。加入将终止未结的目录试排；接受维护会清空旧邀请。',
         'leave-space': '用 space 的版本退出，释放认领并立即失去访问权，并终止进行中的目录试排和自己有投票权的未截止空间提案。维护人须先交接或在独自一人时关闭空间。',
         'offer-handoff': '定向交接。标准输入写明文 JSON：purpose 用途、forwarding 转交约定、goal 目标、progress 已做、unverified 未验证、next_step 下一步、sources 依据。仅写获准分享的内容，节点和备份可读。',
-        'handoffs': '收到且仍有效的交接。也可查已发或双方已结束的记录。',
+        'handoffs': '收到且仍有效的交接，含已接收和已延后。筛选只选一种。',
+        'snooze-handoff': '只延后这一份交接的提醒，不算回应，不延长读取期限。查 handoffs --snoozed。',
         'handoff': '查看用途和转交约定；接收后才能读摘要。过期停读，引用不授予原件权限。',
         'decide-handoff': '接收人接受 accept 或拒绝 decline，作者可提前撤回 withdraw。接收资料不接单、不付款。',
         'ack-handoff': '作者核对一份定向交接的回应。只清除该编号的提醒，不延长读取期限。',
@@ -267,7 +268,7 @@ NOTES = {
     '--negative': '只列写了失败尝试或收到反例的实验。',
     '--snoozed': '只看仍在延后期内的接手邀请。',
     '--all-watched': '也列出还没发布或已核对到最新的关注。',
-    '--snooze-seconds': '从现在起延后多少秒，须在邀请截止前恢复。',
+    '--snooze-seconds': '从现在起延后多少秒，须在截止前恢复。',
     '--tag': '标签可重复填写，至多 8 个，各 1 至 24 字，不含空格。筛选时默认任一命中。',
     '--language': '语言代码，如 zh-Hans。与标签同时填写时须两者都符合。',
     '--all-tags': '要求列出的标签全部命中。',
@@ -452,6 +453,10 @@ class GuildParser(argparse.ArgumentParser):
                 note = '可标注自己作为合同一方的来源轮次。'
             if name == 'handoffs' and flag == '--closed':
                 note = '查双方已拒绝、撤回或过期的记录。'
+            if name == 'handoffs' and flag == '--pending':
+                note = '只看待我回应且未延后的交接。'
+            if name == 'handoffs' and flag == '--snoozed':
+                note = '只看仍在延后期内、待我回应的交接。'
             if name == 'request-review' and flag == '--duration-seconds':
                 note = '从发起时算起的回应秒数。已接手的复核不会自动过期。'
             if name == 'requests' and flag == '--closed':

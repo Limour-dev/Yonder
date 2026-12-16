@@ -555,6 +555,11 @@ CREATE TABLE handoff_decisions (
     decision TEXT NOT NULL CHECK (decision IN ('accepted','declined','withdrawn')),
     decided_at TEXT NOT NULL
 ) STRICT;
+-- Mutable private reminder, separate from both authored material and decisions.
+CREATE TABLE handoff_snoozes (
+    handoff_id TEXT PRIMARY KEY REFERENCES handoffs(handoff_id),
+    snoozed_until TEXT NOT NULL
+) STRICT;
 -- At most one result per handoff, even when an accepted summary later expires.
 CREATE TABLE handoff_checks (
     handoff_id TEXT PRIMARY KEY REFERENCES handoffs(handoff_id)

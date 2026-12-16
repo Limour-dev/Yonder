@@ -79,6 +79,75 @@ class Handoffs(PeerQueues):
         self.reject('idempotency_conflict', self.c, 'decide-handoff', replacement | dict(response='accept'), 'yes')
         self.assert_ledger(3000)
 
+    def test_snooze_only_one_reminder_not_the_material_or_new_offers(self):
+        ref = self.offer()
+        pending, delayed = dict(before=0, pending=True), dict(before=0, snoozed=True)
+        data = ref | dict(snooze_seconds=30)
+        for other in (self.a, self.b):
+            self.reject('not_found', other, 'snooze-handoff', data)
+            for queue in (pending, delayed):
+                self.reject('not_found', other, 'handoffs', queue | dict(before=ref['handoff_id']))
+        for flag in ('sent', 'closed', 'updates', 'snoozed'):
+            self.reject('invalid_fields', self.c, 'handoffs', pending | {flag: True})
+        self.reject('invalid_integer', self.c, 'snooze-handoff', ref | dict(snooze_seconds=0))
+        self.reject('invalid_duration', self.c, 'snooze-handoff', ref | dict(snooze_seconds=60))
+        delay = (self.c, 'snooze-handoff', data, 'later')
+        receipt = self.call(*delay)
+        self.assertEqual(receipt['snoozed_until'], deadline_after(NOW, 30))
+        self.assertEqual(receipt['expires_at'], deadline_after(NOW, 60))
+        self.assertFalse(self.call(self.c, 'handoffs', pending)['items'])
+        self.assertEqual(self.call(self.c, 'lobby')['pending_handoff_count'], 0)
+        self.assertFalse(self.call(self.b, 'handoffs', dict(before=0, updates=True))['items'])
+        self.assertNotIn('snoozed_until', self.call(self.b, 'handoff', ref))
+        self.assertNotIn('snoozed_until', self.call(self.b, 'handoffs', dict(before=0, sent=True))['items'][0])
+        terms = self.call(self.c, 'handoff', ref)
+        self.assertEqual((terms['purpose'], terms['snoozed_until']), ('private review', receipt['snoozed_until']))
+        self.assertNotIn('goal', terms)
+        self.reject('not_found', *delay[:-1], 'again')
+        new = self.offer('new')
+        self.reject('idempotency_conflict', self.c, 'snooze-handoff', new | dict(snooze_seconds=30), 'later')
+        self.assertEqual(len(self.call(self.c, 'handoffs', dict(before=0))['items']), 2)
+        self.assertEqual(self.call(self.c, 'me')['pending_handoff_count'], 1)
+        self.assertEqual(self.call(self.c, 'handoffs', pending)['items'][0]['handoff_id'], new['handoff_id'])
+        item, = self.call(self.c, 'handoffs', delayed)['items']
+        self.assertEqual(item['snoozed_until'], receipt['snoozed_until'])
+        self.assertTrue(item.keys().isdisjoint(self.plan))
+        self.now = receipt['snoozed_until']
+        self.assertEqual(self.call(*delay), receipt)
+        self.assertFalse(self.call(self.c, 'handoffs', delayed)['items'])
+        self.assertEqual(self.call(self.c, 'me')['pending_handoff_count'], 2)
+        self.assertNotIn('snoozed_until', self.call(self.c, 'handoff', ref))
+        repeat = (self.c, 'snooze-handoff', ref | dict(snooze_seconds=29))
+        self.assertEqual(self.race((*repeat, 'one'), (*repeat, 'two')).count('not_found'), 1)
+        self.assertEqual(self.call(*delay), receipt)
+        self.assertEqual(self.call(self.c, 'handoff', ref)['snoozed_until'], deadline_after(NOW, 59))
+        self.now = receipt['expires_at']
+        self.reject('not_found', *repeat, 'late')
+        self.assertFalse(self.call(self.c, 'handoffs', pending)['items'])
+        self.assertEqual(self.call(self.c, 'me')['pending_handoff_count'], 0)
+        self.assert_ledger(3000)
+
+    def test_snoozed_cursor_survives_decision_but_reminder_does_not(self):
+        ids = sorted((self.offer(str(i))['handoff_id'] for i in range(21)), reverse=True)
+        queue = dict(before=0, snoozed=True)
+        for ref in ids:
+            self.call(self.c, 'snooze-handoff', dict(handoff_id=ref, snooze_seconds=10), ref)
+        page = self.call(self.c, 'handoffs', queue)
+        for ref, decision in zip(ids[-4:-1], ('accept', 'decline', 'withdraw')):
+            actor = self.b if decision == 'withdraw' else self.c
+            self.call(actor, 'decide-handoff', dict(handoff_id=ref, response=decision), decision)
+            self.assertNotIn('snoozed_until', self.call(self.c, 'handoff', dict(handoff_id=ref)))
+            data = dict(handoff_id=ref, snooze_seconds=10)
+            self.call(self.c, 'snooze-handoff', data, ref)  # Old receipt cannot revive the reminder.
+            self.reject('not_found', self.c, 'snooze-handoff', data, 'retry')
+        last, = self.call(self.c, 'handoffs', queue | dict(before=page['next_before']))['items']
+        self.assertEqual([i['handoff_id'] for i in page['items'] + [last]], ids)
+        self.assertEqual(len(self.call(self.c, 'handoffs', queue)['items']), 18)
+        self.now = deadline_after(NOW, 10)
+        self.assertEqual(self.call(self.c, 'lobby')['pending_handoff_count'], 18)
+        self.assertEqual(len(self.call(self.c, 'handoffs', dict(before=0, pending=True))['items']), 18)
+        self.assertEqual(self.call(self.c, 'handoff', dict(handoff_id=ids[-4]))['goal'], 'fix links')
+
     def test_author_checks_one_response_per_handoff_not_per_access_state(self):
         queue = dict(before=0, updates=True)
         ref = self.offer()

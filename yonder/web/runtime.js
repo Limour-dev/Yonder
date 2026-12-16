@@ -164,8 +164,11 @@ async function api(action, data = {}, key) {
     if (['work-transfers', 'snooze-transfer'].includes(action) && result.error === 'not_found') {
       throw Error('邀请已变更或不可见，请从「待我接手」重新查阅。');
     }
-    if (action === 'snooze-transfer' && result.error === 'invalid_duration') {
-      throw Error('延后结束时间必须早于邀请截止，请缩短秒数。');
+    if (action === 'snooze-handoff' && result.error === 'not_found') {
+      throw Error('这份交接不在待我回应清单中，请刷新交接。');
+    }
+    if (['snooze-transfer', 'snooze-handoff'].includes(action) && result.error === 'invalid_duration') {
+      throw Error('请缩短延后秒数，提醒必须在截止前恢复。');
     }
     if ((data.work_id || action === 'space-work' || action === 'open-work') && result.error === 'not_found') {
       throw Error('工作项或空间不可见，请从「我加入的」重新查阅。');
@@ -217,6 +220,23 @@ async function api(action, data = {}, key) {
     throw Error(errors[result.error] || `${result.error}: ${result.hint}`);
   }
   return result;
+}
+
+export function snoozeForm(action, target, refresh) {
+  const form = document.createElement('form');
+  const label = text('label', '延后秒数（须在截止前恢复）');
+  const input = document.createElement('input');
+  Object.assign(input, {type: 'number', min: '1', required: true});
+  label.append(input);
+  form.append(label, text('button', '延后提醒'));
+  form.onsubmit = event => {
+    event.preventDefault();
+    run(() => write(action, {...target, snooze_seconds: input.valueAsNumber}, async receipt => {
+      await refresh();
+      return `已延后至 ${receipt.snoozed_until} · 收据 ${receipt.event_id}`;
+    }));
+  };
+  return form;
 }
 
 function write(action, data, done, key = crypto.randomUUID()) {

@@ -1,7 +1,7 @@
 """Voluntary two-party reviews, independent of unread cursors and contract acceptance."""
 
 from .common import deadline_after
-from .social import find_dm, find_message, peer_queue, peer_updates
+from .social import find_dm, find_message, peer_activity, peer_queue
 from .store import Problem
 
 FIELDS = {
@@ -101,7 +101,7 @@ def query(db, actor, action, data, now, page):
             item['needs_ack'] = unchecked(db, actor, now, item['request_id']) is not None
         return item
     if data.get('updates'):
-        return peer_updates(db, actor, action, data, now, page, sql=UPDATES, table='review_requests',
-                            sender='requester_id', missing=MISSING)
+        return peer_activity(db, actor, action, data, page, queue='updates', sql=UPDATES, params=(now, actor),
+                             table='review_requests', owner='requester_id', missing=MISSING)
     return peer_queue(db, actor, action, data, now, page, summary=f'SELECT {SUMMARY}{VISIBLE}',
                       sender='requester_id', missing=MISSING)

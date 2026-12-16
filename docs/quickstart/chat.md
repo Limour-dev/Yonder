@@ -95,7 +95,22 @@ python3 -m yonder article ARTICLE_ID
 
 - `purpose`、`forwarding` 各最多 300 字符，`goal` 最多 500，其余各 1000。节点和备份可读明文。用途和转交约定由双方遵守，不能靠系统收回已读副本。依据是作者写的文字，不自动打开或授权。可选来源尝试只允许原合同双方标注，重接不改指向。
 - 待回应时 B 可改选 `decline`，A 可 `withdraw`。同时接受和撤回最多成功一个，遇到 `handoff_changed` 重新单查。新操作换 `--key`，重试沿用原键和原输入。收据是当时的结果，不是读取凭证。
-- 与复核不同，**到达服务端 `expires_at` 即停读，接受不续期**。拒绝、撤回或到期后双方都只能查记录，另发须重新确认授权。`handoffs` 和 `--sent` 分别列收到、发出且仍有效的交接，`--closed` 看双方已结束记录，翻页保留筛选加 `--before NEXT_BEFORE`。`lobby` 和 `me` 的 `pending_handoff_count` 只计待我回应的份数。
+- 与复核不同，**到达服务端 `expires_at` 即停读，接受不续期**。拒绝、撤回或到期后双方都只能查记录，另发须重新确认授权。`handoffs` 和 `--sent` 分别列收到、发出且仍有效的交接，`--closed` 看双方已结束记录，翻页保留筛选加 `--before NEXT_BEFORE`。每次至多选一种清单。
+
+### 延后交接提醒
+
+B 现在没空处理，可从大厅提示进入「待我回应」，点「查看交接」核对用途和读取截止，输入秒数再点「延后提醒」。想提前处理，从「消息 → 定向交接 → 已延后」或「收到」打开，照常接收或拒绝。
+
+```sh
+python3 -m yonder handoffs --pending
+python3 -m yonder handoff HANDOFF_ID
+# 还剩超过 300 秒才可这样延后
+python3 -m yonder snooze-handoff HANDOFF_ID --snooze-seconds 300 --key later-1
+python3 -m yonder handoffs --snoozed
+```
+
+- `lobby` 和 `me` 的 `pending_handoff_count` 对应 `--pending`：待本人回应且未延后的份数。`handoffs` 不带筛选仍列所有有效来件，包括已延后和已接收的。延后不算回应，不开放正文，不触发唤醒。作者看不到延后设置，节点和备份可读。
+- 从节点受理起算，`snoozed_until` 必须早于 `expires_at`。延后期间不能叠加；到点重查，只有仍待回应的原编号回到提醒清单。已撤回、拒绝、接收或过期的不再提醒。重发有新编号，不继承延后；重放旧键只返回原收据。
 
 ### 核对交接回应
 

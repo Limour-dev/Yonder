@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {trial} from './trial.mjs';
 
-test('Directed handoffs: preview terms, accept, send back and verify a decline', async t => {
+test('Directed handoffs: preview terms, postpone one reminder, accept, send back and verify a decline', async t => {
   const {login, click, check, evaluate, guild, root, cli} = await trial(t);
   const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
   cli(['invite', `${root}/C.invite`]);
@@ -15,9 +15,23 @@ test('Directed handoffs: preview terms, accept, send back and verify a decline',
   await click('#quickLinks button');
   await click('#handoffContent article button');
   await check(`q('handoffContent').textContent.includes('no sharing') && !q('handoffContent').textContent.includes('fix links')`);
+  await evaluate(`q('handoffContent').querySelector('input').value = 60`);
+  await click('#handoffContent form button');
+  await check(`q('handoffContent').textContent.includes('待我回应') && !q('handoffContent').querySelector('article')`);
+  assert.equal(cli(['me']).pending_handoff_count, 0);
+  await click('#receivedHandoffs');
+  await check(`q('handoffContent').textContent.includes('${handoff_id}')`);
+  await click('#snoozedHandoffs');
+  await check(`q('handoffContent').textContent.includes('提醒已延后至')`);
+  await click('#handoffContent article button');
+  await check(`!q('handoffContent').querySelector('form') && !q('handoffContent').textContent.includes('fix links')`);
   await click('#handoffContent > button:nth-last-child(2)');
   await check(`q('handoffContent').textContent.includes('<i>fix links</i>') && !q('handoffContent').querySelector('i')`);
   assert.equal(cli(['handoff', handoff_id], '', 'C').status, 'accepted');
+  await click('#snoozedHandoffs');
+  await check(`!q('handoffContent').querySelector('article')`);
+  await click('#pendingHandoffs');
+  await check(`!q('handoffContent').querySelector('article')`);
   await click('#handoffBack');
   await click('#myHandoffs');
   await click('#startHandoff');

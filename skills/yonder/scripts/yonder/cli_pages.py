@@ -74,6 +74,11 @@ def pages(commands):
             queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS, help='closed or expired, both sides')
             queue.add_argument('--updates', action='store_true', default=argparse.SUPPRESS,
                                help=f'unchecked responses to my {action}, including unanswered expirations')
+            if action == 'handoffs':
+                queue.add_argument('--pending', action='store_true', default=argparse.SUPPRESS,
+                                   help='awaiting my response, excluding postponed reminders')
+                queue.add_argument('--snoozed', action='store_true', default=argparse.SUPPRESS,
+                                   help='only postponed reminders still awaiting my response')
         if action == 'brief-updates':
             page.add_argument('--all-watched', action='store_true', default=argparse.SUPPRESS,
                               help='include watches with no pending updates')

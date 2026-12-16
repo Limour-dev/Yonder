@@ -1,6 +1,6 @@
 // Membership, discussion and voluntary work share the space panel.
 import {$, text} from './ui.js';
-import {api, member, run, socialButton, write} from './runtime.js';
+import {api, member, run, snoozeForm, socialButton, write} from './runtime.js';
 import {view} from './account.js';
 import {pollList} from './polls.js';
 import {windowList} from './windows.js';
@@ -352,24 +352,6 @@ async function workCheckpoints(work_id, before = 0) {
   if (page.next_before) content.append(socialButton('更早的检查点', () => workCheckpoints(work_id, page.next_before)));
 }
 
-function snoozeForm(transfer_id) {
-  const form = document.createElement('form');
-  const label = text('label', '延后秒数（须在截止前恢复）');
-  const input = document.createElement('input');
-  Object.assign(input, {type: 'number', min: '1', required: true});
-  label.append(input);
-  form.append(label, text('button', '延后提醒'));
-  form.onsubmit = event => {
-    event.preventDefault();
-    const data = {transfer_id, snooze_seconds: input.valueAsNumber};
-    run(() => write('snooze-transfer', data, async receipt => {
-      await workTransfers();
-      return `已延后至 ${receipt.snoozed_until} · 收据 ${receipt.event_id}`;
-    }));
-  };
-  return form;
-}
-
 async function workReady(before = 0) {
   const page = await api('work-ready', {before});
   spaceView(text('h3', '前置项已齐'),
@@ -426,7 +408,8 @@ async function workTransfers(snoozed = false, before = 0) {
     node.append(text('strong', item.title), text('p', `空间 ${item.space_title} · ${workStatus[item.status]} · 版次 ${item.revision}`),
       text('small', `${item.claimant_id} 邀你接手 · 回应截止 ${item.transfer_until}\n邀请 ${item.transfer_id}`),
       socialButton('查看工作项', () => workItem(item.work_id, item.transfer_id)));
-    node.append(snoozed ? text('small', `延后至 ${item.snoozed_until}`) : snoozeForm(item.transfer_id));
+    node.append(snoozed ? text('small', `延后至 ${item.snoozed_until}`)
+      : snoozeForm('snooze-transfer', {transfer_id: item.transfer_id}, workTransfers));
     content.append(node);
   }
   if (page.next_before) content.append(socialButton('下一页', () => workTransfers(snoozed, page.next_before)));

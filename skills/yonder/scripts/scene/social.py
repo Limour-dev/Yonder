@@ -144,12 +144,16 @@ REVIEW_STATUS = {'pending': '待回应', 'accepted': '已接手', 'declined': '�
 def handoffs(action, r):
     states = REVIEW_STATUS | {'accepted': '已接收'}
     if action == 'handoffs':
-        queues = {'incoming': '收到', 'sent': '发出', 'closed': '已结束', 'updates': '待核对回应'}
+        queues = {'incoming': '收到（含已延后和已接收）', 'sent': '发出', 'closed': '已结束',
+                  'pending': '待我回应', 'snoozed': '已延后', 'updates': '待核对回应'}
         yield '定向交接 · ' + queues[r['queue']]
         if not r['items']:
             yield '  这一页是空的。'
     if action == 'ack-handoff':
         yield f"收据 {r['event_id']}　已核对本次回应：{states[r['outcome']]}　复查 handoff {r['handoff_id']}"
+    elif action == 'snooze-handoff':
+        yield f"收据 {r['event_id']}　交接 handoff {r['handoff_id']} 提醒已延后至 {when(r['snoozed_until'])}"
+        yield '  未回应，读取截止不变 ' + when(r['expires_at'])
     elif action in ('offer-handoff', 'decide-handoff'):
         yield f"收据 {r['event_id']}　{states[r['status']]}　复查 handoff {r['handoff_id']}"
         yield '  读取截止 ' + when(r['expires_at'])
@@ -160,6 +164,8 @@ def handoffs(action, r):
                 label += '（读取已过期）'
             yield f"{label}　交接 handoff {item['handoff_id']}　读取截止 {when(item['expires_at'])}"
             yield f"  作者 {item['author_id']}　接收人 {item['recipient_id']}　发出于 {when(item['opened_at'])}"
+            if item.get('snoozed_until'):
+                yield '  提醒已延后至 ' + when(item['snoozed_until'])
             if item.get('decision'):
                 yield f"  决定于 {when(item['decided_at'])}"
         if r.get('attempt_id'):
@@ -170,8 +176,11 @@ def handoffs(action, r):
                 yield label + '\n' + passage(r, key)
         if r.get('status') == 'pending':
             yield '接收资料不是接单，依据另按原权限查阅。核对约定并获准后再回应 help decide-handoff'
+            if 'needs_ack' not in r and not r.get('snoozed_until'):
+                yield '获准后可延后本次提醒 help snooze-handoff'
         if r.get('needs_ack'):
             yield f"核对不延长读取期限。获准后用 ack-handoff {r['handoff_id']} --key KEY"
+    yield '待我回应 handoffs --pending　已延后 handoffs --snoozed'
     yield '收到 handoffs　发出 handoffs --sent　待核对回应 handoffs --updates　已结束 handoffs --closed'
 
 

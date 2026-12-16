@@ -149,7 +149,7 @@ function quickLinks(snapshot) {
     links.append(socialButton(`协作空间（${snapshot.pending_space_count} 待回应）`, () => spaceList('space-offers')));
   }
   if (snapshot.pending_handoff_count) {
-    links.append(socialButton(`定向交接（${snapshot.pending_handoff_count} 待回应）`, () => handoffList()));
+    links.append(socialButton(`定向交接（${snapshot.pending_handoff_count} 待回应）`, () => handoffList('pending')));
   }
   const {pending, accepted} = snapshot.request_counts;
   if (pending || accepted) {

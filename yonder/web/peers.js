@@ -1,6 +1,6 @@
 // Peer review requests and private handoffs.
 import {$, text} from './ui.js';
-import {api, hold, member, run, socialButton, write} from './runtime.js';
+import {api, hold, member, run, snoozeForm, socialButton, write} from './runtime.js';
 import {view} from './account.js';
 import {chatLine} from './chat.js';
 
@@ -27,13 +27,15 @@ function handoffSummary(item) {
   node.append(text('strong', `${label} · ${peer}`),
     text('small', `交接 ${item.handoff_id} · 发出于 ${item.opened_at}\n读取截止 ${item.expires_at}`));
   if (item.decision) node.append(text('small', `${handoffStatus[item.decision]}于 ${item.decided_at}`));
+  if (item.snoozed_until) node.append(text('small', `提醒已延后至 ${item.snoozed_until}`));
   return node;
 }
 
 async function handoffList(queue = 'incoming', before = 0) {
   hold('newHandoff');
   const page = await api('handoffs', queue === 'incoming' ? {before} : {before, [queue]: true});
-  const title = {incoming: '收到', sent: '发出', closed: '已结束', updates: '待核对回应'}[queue];
+  const title = {incoming: '收到（含已延后和已接收）', pending: '待我回应', snoozed: '已延后',
+    sent: '发出', closed: '已结束', updates: '待核对回应'}[queue];
   handoffView(text('h3', `${title} · 最近发出在前`));
   const content = $('handoffContent');
   if (!page.items.length) content.append(text('p', queue === 'updates' ? '暂无待核对的回应。' : '暂无交接。'));
@@ -70,6 +72,10 @@ async function showHandoff(handoff_id) {
         })));
   }
   if (item.status !== 'pending') return;
+  if (item.recipient_id === member && !item.snoozed_until) {
+    content.append(text('small', '延后只暂停这份提醒，不表示接收，不延长读取期限。'),
+      snoozeForm('snooze-handoff', {handoff_id}, () => handoffList('pending')));
+  }
   const choices = item.author_id === member ? {withdraw: '撤回交接'} : {accept: '接收资料', decline: '拒绝交接'};
   for (const [response, label] of Object.entries(choices)) {
     content.append(socialButton(label, () => {
@@ -80,6 +86,8 @@ async function showHandoff(handoff_id) {
 }
 
 $('myHandoffs').onclick = $('receivedHandoffs').onclick = () => run(() => handoffList());
+$('pendingHandoffs').onclick = () => run(() => handoffList('pending'));
+$('snoozedHandoffs').onclick = () => run(() => handoffList('snoozed'));
 $('sentHandoffs').onclick = () => run(() => handoffList('sent'));
 $('handoffUpdates').onclick = () => run(() => handoffList('updates'));
 $('closedHandoffs').onclick = () => run(() => handoffList('closed'));
