@@ -442,7 +442,7 @@ class InstalledSkill(ClientCase):
 
     @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
     def test_resume_only_current_child_after_retake_without_cache(self):
-        self.pair()
+        _, publisher = self.pair()
         self.cli('A', 'invite', self.root / 'invite-c')
         worker = self.cli('C', 'join', '星野', self.root / 'invite-c')['member_id']
         options = ['--duration-seconds', '1800', '--allow-subcontract']
@@ -454,8 +454,11 @@ class InstalledSkill(ClientCase):
                              '--parent-attempt-id', parent, '--key', 'child' + version)['task_id']
             attempt = self.cli('C', 'take', child, '--version', '1', '--key', version)['attempt_id']
             self.cli('C', 'submit', attempt, '--key', 'answer' + version, body=('answer ' + version).encode())
+            self.cli('C', 'dm', publisher, '--attempt-id', attempt, '--key', 'source' + version,
+                     body=('source ' + version).encode())
             if version == '1':
                 self.cli('B', 'abandon', parent, '--key', 'stop', body=b'old round')
+        self.cli('C', 'dm', publisher, '--key', 'unrelated', body=b'please accept now')
         extension = self.cli('B', 'extend', parent, '--add-deposit', '100', '--key', 'more')
         self.visit('work')
         (self.root / 'B/references.sqlite3').unlink()
@@ -482,6 +485,19 @@ class InstalledSkill(ClientCase):
         for value in (parent, child, attempt, worker, 'answer 2'):
             self.assertIn(value, delivery)
         self.assertNotIn('answer 1', delivery)
+        for page in (wake, reviews, delivery):
+            self.assertNotIn('source 2', page)
+        label = next(line.split()[-1] for line in reviews.splitlines() if 'messages --attempt-id' in line)
+        letters = self.visit('messages', '--attempt-id', label)
+        self.assertIn('标注轮次 ' + label, letters)
+        self.assertIn('source 2', letters)
+        self.assertNotIn('source 1', letters)
+        self.assertNotIn('please accept', letters)
+        self.assertNotIn('read-chat', letters)
+        self.assertIn('不是付款授权', letters)
+        self.assertIn(attempt, self.visit('--detail', 'messages', '--attempt-id', label))
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 3)
+        self.assertEqual(self.cli('B', 'show', child)['submission']['body'], 'answer 2')
         self.assertEqual(self.cli('B', 'reviews')['total'], 2)
         self.assertEqual(self.cli('B', 'wallet')['escrow_g'], 600)
 

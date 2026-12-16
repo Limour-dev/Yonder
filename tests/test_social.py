@@ -1,6 +1,6 @@
 """Public discovery, conversation isolation and explicit read boundaries."""
 
-from tests.guild import GuildTest
+from tests.guild import GuildTest, POST
 
 
 class Social(GuildTest):
@@ -149,6 +149,61 @@ class Social(GuildTest):
         self.reject('invalid_text', self.a, 'messages', ref | {'member_id': 'public'})
         self.reject('invalid_fields', self.a, 'messages', ref | room)
         self.reject('invalid_fields', self.a, 'messages', ref | {'actor': self.bid})
+
+    def test_attempt_labels_bind_the_original_pair_not_the_current_worker(self):
+        task = self.call(self.b, 'post', POST)['task_id']
+        attempt = self.call(self.c, 'take', dict(task_id=task, version=1))['attempt_id']
+        label = dict(attempt_id=attempt)
+        query = label | dict(before=0)
+        self.assertIsNone(self.call(self.b, 'messages', query)['room'])
+        self.reject('invalid_fields', self.b, 'dm', label | dict(member_id=self.aid, body='wrong person'))
+        self.assertFalse(self.call(self.b, 'inbox', dict(before=0))['items'])
+        note = label | dict(member_id=self.bid, body='first attempt')
+        receipt = self.call(self.c, 'dm', note)
+        self.assertEqual(receipt['attempt_id'], attempt)
+        self.call(self.c, 'abandon', label | dict(body='stopped'))
+        second = self.call(self.a, 'take', dict(task_id=task, version=2))['attempt_id']
+        self.assertEqual(self.call(self.c, 'dm', note), receipt)
+        self.reject('idempotency_conflict', self.c, 'dm', dict(member_id=self.bid, body=note['body']))
+        # The founder, even as the new worker, cannot open the former pair's DM.
+        self.reject('not_found', self.a, 'messages', query)
+        self.reject('not_found', self.a, 'dm', note)
+        self.reject('not_found', self.c, 'messages', dict(before=0, attempt_id=second))
+        self.assertIsNone(self.call(self.b, 'messages', dict(before=0, attempt_id=second))['room'])
+        room = dict(room_id=receipt['room_id'])
+        group = self.call(self.b, 'group', dict(title='same pair', member_ids=[self.cid]))
+        self.reject('invalid_fields', self.b, 'send', label | dict(room_id=group['room_id'], body='group'))
+        self.reject('invalid_fields', self.b, 'send', room | dict(attempt_id=second, body='different worker'))
+        self.reject('invalid_fields', self.b, 'chat', label | dict(body='public'))
+        self.reject('invalid_fields', self.b, 'messages', query | room)
+        self.reject('invalid_fields', self.b, 'messages', query | dict(member_id=self.cid))
+        self.reject('invalid_fields', self.b, 'unread', room | label)
+        self.reject('invalid_text', self.b, 'messages', dict(before=0, attempt_id='public'))
+        self.assertEqual(self.call(self.b, 'messages', query)['items'][0]['body'], note['body'])
+        self.assert_ledger(3000)
+
+    def test_labeled_history_filters_before_paging_without_splitting_unread(self):
+        task = self.call(self.a, 'post', POST)['task_id']
+        attempt = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
+        query = dict(before=0, attempt_id=attempt)
+        plain = self.call(self.a, 'dm', dict(member_id=self.bid, body=attempt))
+        room = dict(room_id=plain['room_id'])
+        self.assertFalse(self.call(self.b, 'messages', query)['items'])
+        for i in range(21):
+            self.call(self.a, 'send', room | dict(attempt_id=attempt, body=str(i)), str(i))
+            self.call(self.b, 'send', room | dict(body='unrelated'), str(i))
+        first = self.call(self.b, 'messages', query)
+        self.assertEqual(first['attempt_id'], attempt)
+        self.assertEqual([m['body'] for m in first['items']], list(map(str, range(20, 0, -1))))
+        last = self.call(self.b, 'messages', query | dict(before=first['next_before']))
+        item, = last['items']
+        self.assertEqual((item['body'], item['attempt_id'], last['next_before']), ('0', attempt, None))
+        self.assertEqual(last['room']['unread'], 22)
+        self.reject('unread_changed', self.b, 'read-chat', room | dict(message_ids=[item['message_id']]))
+        unread = self.call(self.b, 'unread', room)['items']
+        self.assertNotIn('attempt_id', unread[0])
+        self.assertEqual(unread[1], item)
+        self.assertEqual(self.call(self.b, 'inbox', dict(before=0))['total_unread'], 22)
 
     def test_ack_exact_oldest_prefix_with_own_replies_and_late_arrivals(self):
         data = {'title': 'review', 'member_ids': [self.bid, self.cid]}

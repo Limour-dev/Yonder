@@ -1775,6 +1775,10 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#contactParty');
   const incomingC = () => cli(['unread', request.room_id], '', 'C').items.map(m => m.body);
   assert.deepEqual(incomingC(), ['查一个词，30 G？']);
+  await check(`!q('labelAttempt').hidden && !q('tagAttempt').checked`);
+  await click('#attemptMessages');
+  await check(`q('messages').textContent.includes('没有标注本轮') && q('ack').hidden`);
+  await click('#tagAttempt');
   await evaluate(`q('chatBody').value = '请补充出处';
     const sendQuestion = window.fetch;
     window.fetch = async (...args) => {
@@ -1787,7 +1791,15 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`!q('retry').hidden`);
   await click('#retry');
   assert.deepEqual(incomingC(), ['查一个词，30 G？', '请补充出处']);
-  cli(['send', request.room_id, '--key', 'explain'], '见术语表第二页', 'C');
+  assert.equal(cli(['messages', '--attempt-id', lookup.attempt_id], '', 'C').items.length, 1);
+  await check(`!q('tagAttempt').checked`);
+  cli(['send', request.room_id, '--attempt-id', lookup.attempt_id, '--key', 'explain'], '见术语表第二页', 'C');
+  await click('#attemptMessages');
+  await check(`q('messages').textContent.includes('标注尝试 ${lookup.attempt_id}') &&
+    q('messages').textContent.includes('见术语表第二页') && !q('messages').textContent.includes('已核对译名') && q('ack').hidden`);
+  assert.equal(cli(['messages', '--with', partner]).room.unread, 3);
+  await click('#latest');
+  await check(`q('messages').textContent.includes('已核对译名') && q('ack').hidden`);
   await click('#loadUnread');
   await check(`q('messages').textContent.includes('见术语表第二页') && q('ack').textContent.includes('3 条')`);
   await click('#contactContext button');

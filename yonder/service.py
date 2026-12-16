@@ -117,6 +117,8 @@ def validate(action, data, key):
         fields['room_id'] = 32
     elif action == 'messages' and 'member_id' in data:
         fields['member_id'] = 32
+    elif action in ('messages', 'dm', 'send') and 'attempt_id' in data:
+        fields['attempt_id'] = 32
     if action == 'publish-profile':
         for flag in ('share_record', 'share_credit'):
             if flag in data:

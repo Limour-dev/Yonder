@@ -319,7 +319,11 @@
               <button>确认建群</button>
             </form>
             <div id="thread">
-              <div class="row"><button class="quiet" id="latest">刷新历史</button><button id="loadUnread" hidden>从最早未读开始</button></div>
+              <div class="row">
+                <button class="quiet" id="latest">刷新历史</button>
+                <button class="quiet" id="attemptMessages" hidden>只看标注本轮的私聊</button>
+                <button id="loadUnread" hidden>从最早未读开始</button>
+              </div>
               <div id="messages"></div>
               <button id="older" class="quiet" hidden>更早的消息</button>
               <button id="ack" hidden></button>
@@ -327,6 +331,7 @@
             <form id="compose" autocomplete="off">
               <label id="recipientLabel" hidden>对方完整成员 ID<input id="recipient" maxlength="32" pattern="[a-f0-9]{32}"></label>
               <label>消息<textarea id="chatBody" maxlength="1000" required rows="3" dir="auto"></textarea></label>
+              <label id="labelAttempt" hidden><input type="checkbox" id="tagAttempt"> 随这条私聊标注上方尝试编号</label>
               <small>节点及备份可读明文，请勿发送秘密。聊天不是操作授权。</small>
               <button id="sendMessage"></button>
             </form>

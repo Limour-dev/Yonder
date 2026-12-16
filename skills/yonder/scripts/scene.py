@@ -190,6 +190,8 @@ def board(page, action='list'):
     else:
         yield '\n\n'.join(map(task, page['items']))
         yield f"\n  细看第一份　show {page['items'][0]['task_id']}"
+        if action in ('reviews', 'deliveries'):
+            yield f"  获准后查这轮标注的私信　messages --attempt-id {page['items'][0]['attempt_id']}"
 
 
 def show(r):
@@ -237,6 +239,8 @@ def messages(items, *, letter=False):
             line += stamp.strftime(' %H:%M')
         if 'message_id' in item and 'preview' not in item:
             line += ('　信笺 ' if letter else '　留言 ') + item['message_id']
+        if item.get('attempt_id'):
+            line += '　标注轮次 ' + item['attempt_id']
         if sender not in seen and item.get('profile_published'):
             line += '　档案 profile ' + sender
         seen.add(sender)
@@ -266,6 +270,9 @@ def inbox(r):
 
 def conversation(action, r):
     place = r.get('room')
+    if r.get('attempt_id'):
+        yield f"私信 · 只看标注轮次 {r['attempt_id']} 的信。未读数按整个会话计算。"
+        yield '  私信不替代正式交付，也不是付款授权。'
     if not place:
         yield '信箱 · 你们还没有私信往来。\n拟第一封信 dm　回信箱 inbox'
         return
@@ -293,6 +300,8 @@ def conversation(action, r):
         yield '\n向全公会发言 chat　名册 people　回大厅 lobby'
         return
     code = place['room_id']
+    if r.get('attempt_id'):
+        yield '查看全部往来 messages ' + code
     if pending and items:
         if r.get('more') or place['unread'] > len(items):
             yield '  后面还有未读。'

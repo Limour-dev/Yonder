@@ -40,7 +40,7 @@ IMPACT = {
     'yonder/memory_client.py': {'tests.test_memory', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
     'yonder/brief.py': {'tests.test_skill', 'tests.test_cli'},
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
-    'yonder/social.py': {'tests.test_social', 'tests.test_attempts', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
+    'yonder/social.py': {'tests.test_social', 'tests.test_skill', 'tests.test_attempts', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
     'yonder/opportunities.py': CONTRACTS | SERVER | {'tests.test_service'},
     'tests/discovery_load.py': {'tests.test_capacity.DiscoveryLoad', 'tests.test_opportunities'},
     'tests/backup.py': {'tests.test_backup', 'tests.test_capacity'},

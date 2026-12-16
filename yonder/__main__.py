@@ -119,6 +119,9 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     group.add_argument('member_ids', nargs='+')
     send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
     send.add_argument('room_id')
+    for command in (dm, send):
+        command.add_argument('--attempt-id', default=argparse.SUPPRESS,
+                             help='label this DM with a commission attempt between the two parties')
     unread = commands.add_parser('unread', help='oldest incoming unread messages; does not mark read')
     unread.add_argument('room_id')
     mark = commands.add_parser('read-chat', help='acknowledge consecutive message IDs from unread, oldest first')
@@ -263,6 +266,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
             target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
             target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,
                                 help='my existing DM with this member ID; does not mark read')
+            target.add_argument('--attempt-id', default=argparse.SUPPRESS,
+                                help='only DMs explicitly labeled with this attempt of mine; does not mark read')
         if action == 'question':
             page.add_argument('question_id')
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS,

@@ -13,7 +13,7 @@ FIELDS = {
 }
 
 # Sequence numbers are local to a room (or a member's inbox), not guild activity counters.
-MESSAGES = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.body,m.sent_at,
+MESSAGES = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.body,m.sent_at,m.attempt_id,
                      EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published
               FROM messages m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
               WHERE m.room_id=?'''
@@ -26,7 +26,11 @@ PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio,p
 
 
 def message(row):
-    return dict(row) | {'profile_published': bool(row['profile_published'])}
+    item = dict(row)
+    item['profile_published'] = bool(item['profile_published'])
+    if item['attempt_id'] is None:
+        del item['attempt_id']
+    return item
 
 
 def preview(db, actor, now, limit):
@@ -64,6 +68,15 @@ def find_dm(db, actor, peer):
     return pair, row[0] if row else None
 
 
+def attempt_peer(db, actor, attempt_id):
+    # Use the original pair even after a retake; neither a delegate nor a juror is a party.
+    row = db.execute('''SELECT t.publisher,a.worker FROM attempts a JOIN tasks t ON t.id=a.task_id
+                        WHERE a.id=? AND ? IN (t.publisher,a.worker)''', (attempt_id, actor)).fetchone()
+    if not row:
+        raise Problem('not_found', 'check your commission attempt ID', 404)
+    return row['worker'] if actor == row['publisher'] else row['publisher']
+
+
 def query(db, actor, action, data, now, page, page_size):
     if action == 'profile':
         row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
@@ -99,21 +112,30 @@ def query(db, actor, action, data, now, page, page_size):
         result['total_unread'] = db.execute(f'SELECT coalesce(sum(unread),0) FROM ({ROOMS})', (actor,)).fetchone()[0]
         return result
     room_id = data.get('room_id', 'public')
-    if action == 'messages' and 'member_id' in data:
-        _, room_id = find_dm(db, actor, data['member_id'])
+    attempt = data.get('attempt_id')
+    scope = {'attempt_id': attempt} if attempt else {}
+    if action == 'messages' and (attempt or 'member_id' in data):
+        peer = attempt_peer(db, actor, attempt) if attempt else data['member_id']
+        _, room_id = find_dm(db, actor, peer)
         if room_id is None:
             # No public fallback, membership probe or room creation on a history lookup.
-            return {'room': None, 'items': [], 'next_before': None}
+            return scope | {'room': None, 'items': [], 'next_before': None}
     room = {'kind': 'public'}
     if room_id != 'public':
         room = membership(db, actor, room_id)
         room['members'] = roster(db, room_id, now)
     if action == 'unread':
         return {'room': room, 'items': incoming(db, actor, room, now, page_size)}
-    result = page(db, MESSAGES + ' AND (?=0 OR m.seq<?) ORDER BY m.seq DESC LIMIT ?',
-                  (now, room_id, before, before))
+    sql, params = MESSAGES, [now, room_id]
+    if attempt:
+        sql += ' AND m.attempt_id=?'
+        params.append(attempt)
+    if before:
+        sql += ' AND m.seq<?'
+        params.append(before)
+    result = page(db, sql + ' ORDER BY m.seq DESC LIMIT ?', params)
     result['items'] = [message(item) for item in result['items']]
-    return {'room': room} | result
+    return scope | {'room': room} | result
 
 
 def create_room(db, actor, others, title=None):
@@ -149,6 +171,16 @@ def mutate(db, actor, action, data, event, now, page_size):
     if action == 'group':
         room_id = create_room(db, actor, data['member_ids'], data['title'])
         return room_id, {'room_id': room_id}
+    attempt = data.get('attempt_id')
+    if attempt:
+        peer = attempt_peer(db, actor, attempt)
+        if action == 'dm':
+            matches = data['member_id'] == peer
+        else:
+            _, expected_room = find_dm(db, actor, peer)
+            matches = data['room_id'] == expected_room
+        if not matches:
+            raise Problem('invalid_fields', 'only label a DM with the other party to this attempt')
     if action == 'chat':
         room_id = 'public'
     elif action == 'dm':
@@ -168,5 +200,8 @@ def mutate(db, actor, action, data, event, now, page_size):
                        (seq, room_id, actor))
             return room_id, {'room_id': room_id, 'read_seq': seq}
     seq = db.execute('SELECT coalesce(max(seq),0)+1 FROM messages WHERE room_id=?', (room_id,)).fetchone()[0]
-    db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?)', (room_id, seq, event, actor, data['body'], now))
-    return room_id, {'room_id': room_id, 'message_id': event, 'seq': seq}
+    db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?)', (room_id, seq, event, actor, data['body'], now, attempt))
+    receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
+    if attempt:
+        receipt['attempt_id'] = attempt
+    return room_id, receipt
