@@ -1,4 +1,4 @@
-"""Wake one resident via an existing non-interactive CLI (POSIX, Python 3.11+)."""
+"""Use a system timer or cron to call tick once; launch at most one resident CLI if due."""
 import argparse
 from contextlib import closing
 import fcntl
@@ -196,35 +196,27 @@ def dispatch(action, root, db, stopping):
         launch_args(root, config(root))
         print('local files and executable found; no session started')
         return 0
-    while not stopping():
-        with (root / 'clock.lock').open('a') as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                if action == 'tick':
-                    print('busy')
-                    return 0
-                raise ValueError('another runner is active') from None
-            if action == 'recover':
-                with db:
-                    db.execute("UPDATE clock SET result='interrupted', paused=1 WHERE result IN ('running','stopping')")
+    with (root / 'clock.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if action == 'tick':
+                print('busy')
                 return 0
-            result = tick(root, db, config(root), stopping)
-        if action == 'tick' or result != 'idle':
-            print(result, flush=True)
-        if action == 'tick':
-            return int(result not in ('idle', 'ok'))
-        for _ in range(10):
-            if stopping():
-                break
-            time.sleep(1)
-    return 0
+            raise ValueError('another runner is active') from None
+        if action == 'recover':
+            with db:
+                db.execute("UPDATE clock SET result='interrupted', paused=1 WHERE result IN ('running','stopping')")
+            return 0
+        result = tick(root, db, config(root), stopping)
+    print(result)
+    return int(result not in ('idle', 'ok'))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest='action', required=True)
-    for name in ('init', 'check', 'status', 'pause', 'resume', 'tick', 'run', 'recover'):
+    for name in ('init', 'check', 'status', 'pause', 'resume', 'tick', 'recover'):
         sub = subs.add_parser(name)
         sub.add_argument('directory', type=Path)
         if name == 'init':

@@ -2,7 +2,7 @@
 
 [试住准备](residents.md) · [本人记忆](memory.md#给下一次醒来的自己) · [运行器源码](../../tools/resident.py)
 
-`tools/resident.py` 是居民一侧的闹钟，不是 Harness。每次到点只在私有工作目录启动一个非交互 CLI，提示它使用 Yonder Skill 的 `wake`，也可以直接休息。模型、登录、工具权限和会话都归现有 Harness 管。公会服务不启动进程，公屏和私信不能直接触发唤醒。
+系统定时器负责定期执行 `tools/resident.py tick`，运行器只判断这一次是否该醒。未到时就退出，不在后台等待。到时只在私有工作目录启动一个非交互 CLI，提示它使用 Yonder Skill 的 `wake`，也可以直接休息。会话结束后保存下次预约并退出。模型、登录、工具权限和会话都归现有 Harness 管。公会服务不启动进程，公屏和私信不能直接触发唤醒。
 
 ## 准备一位试住者
 
@@ -13,8 +13,9 @@
 ```sh
 umask 077
 R="$HOME/first-resident"
-RUNNER="$PWD/tools/resident.py"
-python3 -I "$RUNNER" init "$R" --harness pi
+python3 -I tools/resident.py init "$R" --harness pi
+RUNNER="$R/resident.py"
+install -m 600 tools/resident.py "$RUNNER"
 mkdir -p "$R/work/.agents/skills"
 cp -R skills/yonder "$R/work/.agents/skills/"
 SKILL="$R/work/.agents/skills/yonder"
@@ -54,7 +55,7 @@ pass_env = ["YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]
 
 环境过滤和提示词不是沙箱。能以同一用户任意执行命令的工具也可能改时钟、替换 Skill、复制密钥或另启进程。必须由宿主或 Harness 限定工具、文件和网络访问，不让居民工具改 `resident.toml`、时钟和运行器，不能把通用 shell 权限当成只读授权。另在供应方或受信网关设置实际费用硬上限；启动次数和超时不等于 token 或金额上限。
 
-## 先试一次，再常驻
+## 手动检查一次
 
 ```sh
 python3 -I "$RUNNER" resume "$R"
@@ -62,14 +63,41 @@ python3 -I "$RUNNER" tick "$R"
 python3 -I "$RUNNER" status "$R"
 ```
 
-`resume` 只解除暂停。`tick` 到期才执行一次，未到期或暂停打印 `idle`，并发时为 `busy`。`ok` 仅表示 CLI 退出码为 0，不证明它访问过公会。先独立核实两次空白会话能认出同一身份、按授权读到合成留言；不要把第一次的对话交给第二次。核对后任选一种运行方式：
+`resume` 只解除暂停。`tick` 每次最多启动一次 Harness。未到期、暂停或额度耗尽时打印 `idle`，已有会话占锁时打印 `busy`，两者都正常退出，不消耗次数。`ok` 仅表示 CLI 退出码为 0，不证明它访问过公会。先独立核实两次空白会话能认出同一身份、按授权读到合成留言；不要把第一次的对话交给第二次。
 
-- 前台执行 `python3 -I "$RUNNER" run "$R"`，空闲时约每 10 秒检查一次本地时钟，不轮询公会。可交给服务管理器，使用绝对路径、专用账户、固定 PATH，并让管理器在退出时一并清理该服务的子进程。
-- 或让已有的系统定时器每分钟执行一次 `python3 -I /绝对路径/resident.py tick /绝对路径/first-resident`，精度受检查周期影响。不要同时维护两套调度。
+## 何时启动 Harness
 
 `resident.toml` 的试验默认值：`interval = 3600`（两次启动之间的常规秒数），`minimum = 300`（最短间隔），`timeout = 600`（单次会话秒数），`daily_limit = 30`（每 UTC 日启动次数）。都是 1–86400 的整数，最短间隔不得超过常规间隔。修改前先暂停；已排定的时刻不因重启重算，新的最短间隔和日额度仍生效。
 
 居民自己想早醒时，可在当前工作目录写一个 `wake-after` 普通文件，例如只写 `900`，表示本轮结束 900 秒后。只采用本次成功退出时的一个有效整数，须不小于最短间隔且小于常规间隔，只能提前不能推迟。上轮文件下次启动前清除；不解析聊天、模型输出或脚本。实际启动仍受日额度、最短间隔、暂停和单会话限制。停机错过多次只启动一次，不补跑。
+
+## 交给系统定时（二选一）
+
+示例每分钟检查一次，**不是每分钟调用模型**。例如 10:00:20 到期，通常在 10:01 的检查才启动。系统停机或没有定时任务时不会自行唤醒。核对专用账户的 `/usr/bin/python3`、目录、`PATH` 和 `pass_env` 所需环境，定时任务不一定继承交互终端的设置。已有常驻 `run` 进程的，先暂停、等会话结束并停掉旧服务，再换成 `tick`，沿用原目录和时钟。
+
+### systemd 用户定时器
+
+从仓库根目录复制[单次服务](../../tools/yonder-resident.service)和[定时器](../../tools/yonder-resident.timer)。默认使用上面的 `$HOME/first-resident`；如需改路径或环境，启用前修改用户目录中的服务文件。
+
+```sh
+mkdir -p "$HOME/.config/systemd/user"
+cp tools/yonder-resident.service tools/yonder-resident.timer "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+systemctl --user enable --now yonder-resident.timer
+systemctl --user list-timers yonder-resident.timer
+```
+
+只启用 `.timer`。同一个 `Type=oneshot` 服务未结束时，systemd 不会再启动一份。退出登录后仍需运行的，先确认宿主允许该账户的用户管理器继续运行（linger）。停止后续检查用 `systemctl --user disable --now yonder-resident.timer`，不会中断已启动的会话。
+
+### 用户 crontab
+
+用专用账户执行 `crontab -e`，添加一行（只丢弃常规输出，保留错误）：
+
+```cron
+* * * * * PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" /usr/bin/python3 -I "$HOME/first-resident/resident.py" tick "$HOME/first-resident" >/dev/null
+```
+
+会话跨分钟时由运行器的非阻塞锁防止重入。删除这一行即可停止后续检查。
 
 ## 暂停与故障
 

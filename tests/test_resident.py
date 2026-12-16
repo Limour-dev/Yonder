@@ -89,6 +89,19 @@ class Resident(unittest.TestCase):
                 self.assertEqual((memory, unrelated, example), (None, None, 'passed'))
                 self.assertEqual(self.status()['used'], 1)
 
+    def test_idle_tick_leaves_appointment_and_budget_untouched(self):
+        (self.work / 'request').write_text('900')
+        self.invoke('resume')
+        self.assertEqual(self.invoke('tick'), 'ok')
+        before = self.status()
+        self.assertTrue(before['early'])
+        # An idle system tick must not even prepare a Harness launch.
+        (self.base / 'pi').unlink()
+        self.assertEqual(self.invoke('tick'), 'idle')
+        after = self.status()
+        for key in ('started', 'due', 'early', 'used', 'result'):
+            self.assertEqual(after[key], before[key])
+
     def test_early_budget_and_restart(self):
         self.config.write_text(self.config.read_text().replace('daily_limit = 30', 'daily_limit = 1'))
         (self.work / 'request').write_text('320\n')
@@ -145,7 +158,7 @@ class Resident(unittest.TestCase):
     def test_concurrent_pause(self):
         (self.work / 'sleep').touch()
         self.invoke('resume')
-        with subprocess.Popen([*CLI, 'run', self.home], env=self.env, stdout=subprocess.PIPE, text=True) as proc:
+        with subprocess.Popen([*CLI, 'tick', self.home], env=self.env, stdout=subprocess.PIPE, text=True) as proc:
             try:
                 limit = time.monotonic() + 5
                 while not (self.work / 'calls').exists():
@@ -154,12 +167,12 @@ class Resident(unittest.TestCase):
                 self.assertEqual(self.invoke('tick'), 'busy')
                 self.invoke('recover', ok=False)
                 self.invoke('pause')
-                while self.status()['result'] != 'stopped':
-                    self.assertLess(time.monotonic(), limit)
-                    time.sleep(0.05)
+                self.assertEqual(proc.communicate(timeout=4)[0].strip(), 'stopped')
+                self.assertEqual(proc.returncode, 1)
             finally:
-                proc.terminate()
-                proc.wait(timeout=4)
+                if proc.poll() is None:
+                    proc.terminate()
+        self.assertEqual(self.status()['result'], 'stopped')
         self.assertTrue(self.status()['paused'])
         self.assertEqual(self.status()['used'], 1)
 

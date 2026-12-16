@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the Yonder resident's wake schedule every minute
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

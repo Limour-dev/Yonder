@@ -26,6 +26,8 @@ CONTRACTS = {'tests.test_' + name for name in
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
     'tools/resident.py': {'tests.test_resident'},
+    'tools/yonder-resident.service': {'tests.test_resident'},
+    'tools/yonder-resident.timer': {'tests.test_resident'},
     'tests/fieldtrial.py': {'tests.test_fieldtrial'},
     'tests/test_https.py': {'tests.test_fieldtrial'},
     'yonder/moderation.py': {'tests.test_market', 'tests.test_opportunities', 'tests.test_service', 'tests.test_social', 'tests.test_identity'},
