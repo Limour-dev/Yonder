@@ -374,6 +374,106 @@ class WorkTransfer(SpaceTest):
         self.call(self.b, 'offer-transfer', self.offer_to_c)
         return self.target(4)
 
+    def invitations(self, **filters):
+        return self.call(self.c, 'work-transfers', dict(before=0) | filters)['items']
+
+    def test_cross_space_queue_order_equal_deadlines_and_scoped_cursor(self):
+        self.pending()
+        initial, = self.invitations()
+        second = self.call(self.b, 'create-space', self.plan, 'other')['space_id']
+        offer = self.call(self.b, 'offer-space', dict(space_id=second, member_id=self.cid, version=1, kind='invite'), 'more')
+        self.call(self.c, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'), 'other')
+        expected = []
+        for i in range(21):
+            key = str(i)
+            work = self.call(self.b, 'open-work', self.plan_work | dict(space_id=second), key)
+            ref = dict(work_id=work['work_id'], version=2)
+            self.call(self.b, 'claim-work', ref | self.lease | dict(revision=1, duration_seconds=30), key)
+            self.call(self.b, 'checkpoint-work', ref | self.delta | dict(revision=2), key)
+            receipt = self.call(self.b, 'offer-transfer', ref | dict(revision=3, member_id=self.cid), key)
+            expected.append(receipt['event_id'])
+        first = self.call(self.c, 'work-transfers', dict(before=0))
+        self.assertEqual([r['transfer_id'] for r in first['items']], sorted(expected)[:20])
+        self.assertEqual({r['space_id'] for r in first['items']}, {second})
+        self.assertEqual(first['next_before'], sorted(expected)[19])
+        cursor = dict(before=first['next_before'])
+        last_tie, later = self.invitations(**cursor)
+        self.assertEqual(last_tie['transfer_id'], max(expected))
+        self.assertEqual(later, initial)
+        for actor in self.a, self.b:
+            self.assertFalse(self.call(actor, 'work-transfers', dict(before=0))['items'])
+            self.reject('not_found', actor, 'work-transfers', cursor)
+        self.reject('not_found', self.c, 'work-transfers', cursor | dict(snoozed=True))
+        self.call(self.c, 'leave-space', dict(space_id=second, version=2))
+        self.reject('not_found', self.c, 'work-transfers', cursor)
+        self.assertEqual(self.invitations(), [initial])
+
+    def test_private_snooze_replay_renewal_and_expiry(self):
+        target = self.pending()
+        self.call(self.a, 'decide-space', self.offer(self.aid, version=2, key='join') | dict(response='accept'))
+        item, = self.invitations()
+        self.assertFalse({'body', 'note', 'checkpoint_id', 'snoozed_until'} & item.keys())
+        self.assertIsNone(self.call(self.a, 'work-item', self.work)['transfer_id'])
+        request = dict(transfer_id=item['transfer_id'], snooze_seconds=10)
+        for actor in self.a, self.b:
+            self.reject('not_found', actor, 'snooze-transfer', request)
+        self.reject('invalid_integer', self.c, 'snooze-transfer', request | dict(snooze_seconds=0))
+        self.reject('invalid_duration', self.c, 'snooze-transfer', request | dict(snooze_seconds=60))
+        receipt = self.call(self.c, 'snooze-transfer', request)
+        self.reject('not_found', self.c, 'snooze-transfer', request, 'again')
+        self.reject('idempotency_conflict', self.c, 'snooze-transfer', request | dict(snooze_seconds=5))
+        self.assertFalse(self.invitations())
+        self.assertEqual(self.invitations(snoozed=True), [item | dict(snoozed_until=receipt['snoozed_until'])])
+        for actor in self.a, self.b:
+            self.assertNotIn('snoozed_until', self.call(actor, 'work-item', self.work))
+            self.assertFalse(self.call(actor, 'work-transfers', dict(before=0, snoozed=True))['items'])
+        self.call(self.b, 'renew-work', target | dict(version=3, duration_seconds=60))
+        self.assertFalse(self.invitations())
+        self.now = receipt['snoozed_until']
+        self.assertEqual(self.call(self.c, 'snooze-transfer', request), receipt)
+        self.assertEqual(self.invitations(), [item | dict(revision=5)])
+        self.assertFalse(self.invitations(snoozed=True))
+        self.now = self.until
+        self.assertFalse(self.invitations())
+        self.reject('not_found', self.c, 'snooze-transfer', request, 'expired')
+        self.assert_ledger(3000)
+
+    def test_replacement_does_not_inherit_snooze_or_cursor(self):
+        target = self.pending()
+        first, = self.invitations()
+        old = first['transfer_id']
+        request = dict(transfer_id=old, snooze_seconds=10)
+        self.call(self.c, 'snooze-transfer', request)
+        self.call(self.b, 'cancel-transfer', target)
+        self.assertFalse(self.invitations(snoozed=True))
+        second = self.call(self.b, 'offer-transfer', self.offer_to_c | dict(revision=5), 'new')
+        self.assertNotEqual(second['event_id'], old)
+        self.assertEqual(self.invitations(), [first | dict(transfer_id=second['event_id'], revision=6)])
+        self.reject('not_found', self.c, 'work-transfers', dict(before=old))
+        self.reject('not_found', self.c, 'snooze-transfer', request, 'late')
+        self.call(self.c, 'cancel-transfer', self.target(6))
+        self.assertFalse(self.invitations())
+        other = self.call(self.b, 'open-work', self.plan_work, 'other')['work_id']
+        self.call(self.b, 'claim-work', self.target(1) | self.lease | dict(work_id=other), 'other')
+        self.call(self.b, 'checkpoint-work', self.target(2) | self.delta | dict(work_id=other), 'other')
+        self.call(self.b, 'offer-transfer', self.offer_to_c | dict(work_id=other), 'other')
+        replacement, = self.invitations()
+        self.assertNotEqual(replacement['transfer_id'], old)
+        self.assertEqual(replacement['work_id'], other)
+        self.call(self.b, 'return-work', target | dict(work_id=other))
+        self.assertFalse(self.invitations())
+
+    def test_snooze_racing_acceptance_cannot_block_or_restore_an_invitation(self):
+        target = self.pending()
+        item, = self.invitations()
+        result, accepted = self.race((self.c, 'snooze-transfer', dict(transfer_id=item['transfer_id'], snooze_seconds=1)),
+                                     (self.c, 'accept-transfer', target | self.lease))
+        self.assertTrue(isinstance(result, dict) or result == 'not_found')
+        self.assertIsInstance(accepted, dict)
+        self.assertFalse(self.invitations())
+        self.assertFalse(self.invitations(snoozed=True))
+        self.assertEqual(self.call(self.c, 'work-item', self.work)['claimant_id'], self.cid)
+
     def test_checkpoint_history_pagination_scope_and_replay(self):
         self.reject('checkpoint_required', self.b, 'offer-transfer', self.offer_to_c | self.target(2))
         self.assertFalse(self.call(self.c, 'work-checkpoints', self.page)['items'])
@@ -497,9 +597,13 @@ class WorkTransfer(SpaceTest):
 
     def test_exit_cancels_pending_transfer_even_after_rejoin(self):
         self.pending()
+        item, = self.invitations()
+        self.call(self.c, 'snooze-transfer', dict(transfer_id=item['transfer_id'], snooze_seconds=10))
         self.call(self.c, 'leave-space', self.ref | dict(version=2))
         self.reject('not_found', self.c, 'work-checkpoints', self.page)
         self.call(self.c, 'decide-space', self.offer(self.cid, version=3, key='again') | dict(response='accept'), 'again')
+        self.assertFalse(self.invitations())
+        self.assertFalse(self.invitations(snoozed=True))
         item = self.call(self.c, 'work-item', self.work)
         self.assertEqual((item['claimant_id'], item['revision'], item['successor_id']), (self.bid, 5, None))
         self.reject('work_changed', self.c, 'accept-transfer', self.target(5) | self.lease | dict(version=4))
@@ -507,7 +611,9 @@ class WorkTransfer(SpaceTest):
         self.call(self.c, 'claim-work', self.target(6) | self.lease | dict(version=4))
         self.call(self.c, 'checkpoint-work', self.target(7) | self.delta | dict(version=4))
         self.call(self.c, 'offer-transfer', self.target(8) | dict(version=4, member_id=self.bid))
+        self.assertTrue(self.call(self.b, 'work-transfers', dict(before=0))['items'])
         self.call(self.c, 'leave-space', self.ref | dict(version=4), 'again')
+        self.assertFalse(self.call(self.b, 'work-transfers', dict(before=0))['items'])
         item = self.call(self.b, 'work-item', self.work)
         self.assertEqual((item['status'], item['successor_id'], item['checkpoint_id']), ('open', None, None))
         self.assertEqual(len(self.call(self.b, 'work-checkpoints', self.page)['items']), 2)

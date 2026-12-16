@@ -153,6 +153,12 @@ async function api(action, data = {}, key) {
       $('detailPreview').hidden = true;
       throw Error('委托不存在或当前不可见，执行和待验收期间仅双方可查看。', {cause: 'task_hidden'});
     }
+    if (['work-transfers', 'snooze-transfer'].includes(action) && result.error === 'not_found') {
+      throw Error('邀请已变更或不可见，请从「待我接手」重新查阅。');
+    }
+    if (action === 'snooze-transfer' && result.error === 'invalid_duration') {
+      throw Error('延后结束时间必须早于邀请截止，请缩短秒数。');
+    }
     if ((data.work_id || action === 'space-work' || action === 'open-work') && result.error === 'not_found') {
       throw Error('工作项或空间不可见，请从「我加入的」重新查阅。');
     }

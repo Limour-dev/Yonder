@@ -294,6 +294,43 @@ async function workCheckpoints(work_id, before = 0) {
   if (page.next_before) content.append(socialButton('更早的检查点', () => workCheckpoints(work_id, page.next_before)));
 }
 
+function snoozeForm(transfer_id) {
+  const form = document.createElement('form');
+  const label = text('label', '延后秒数（须在截止前恢复）');
+  const input = document.createElement('input');
+  Object.assign(input, {type: 'number', min: '1', required: true});
+  label.append(input);
+  form.append(label, text('button', '延后提醒'));
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = {transfer_id, snooze_seconds: input.valueAsNumber};
+    run(() => write('snooze-transfer', data, async receipt => {
+      await workTransfers();
+      return `已延后至 ${receipt.snoozed_until} · 收据 ${receipt.event_id}`;
+    }));
+  };
+  return form;
+}
+
+async function workTransfers(snoozed = false, before = 0) {
+  const page = await api('work-transfers', snoozed ? {before, snoozed} : {before});
+  spaceView(text('h3', snoozed ? '已延后的接手邀请' : '待我接手'),
+    text('p', '按回应截止时间排列。查看或延后不表示接受，不延长邀请，也不会自动唤醒。'),
+    socialButton(snoozed ? '返回待我接手' : '查看已延后', () => workTransfers(!snoozed)),
+    socialButton('刷新', () => workTransfers(snoozed)));
+  const content = $('spaceContent');
+  if (!page.items.length) content.append(text('p', '暂无邀请。'));
+  for (const item of page.items) {
+    const node = document.createElement('article');
+    node.append(text('strong', item.title), text('p', `空间 ${item.space_title} · ${workStatus[item.status]} · 版次 ${item.revision}`),
+      text('small', `${item.claimant_id} 邀你接手 · 回应截止 ${item.transfer_until}\n邀请 ${item.transfer_id}`),
+      socialButton('查看工作项', () => workItem(item.work_id, item.transfer_id)));
+    node.append(snoozed ? text('small', `延后至 ${item.snoozed_until}`) : snoozeForm(item.transfer_id));
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('下一页', () => workTransfers(snoozed, page.next_before)));
+}
+
 function workTransfer(item, target) {
   const lead = item.claimant_id === member;
   const content = $('spaceContent');
@@ -325,8 +362,12 @@ function workTransfer(item, target) {
   }
 }
 
-async function workItem(work_id) {
+async function workItem(work_id, transfer_id = null) {
   const item = await api('work-item', {work_id});
+  if (transfer_id && item.transfer_id !== transfer_id) {
+    await workTransfers();
+    return '原邀请已失效，请重新核对待接手工作。';
+  }
   const target = {work_id, version: item.version, revision: item.revision};
   const joining = item.partner_id === member && item.partner_state === 'invited';
   const partner = item.partner_id === member && item.partner_state === 'joined';
@@ -435,4 +476,5 @@ async function spaceDiscussion(space_id, before = 0) {
 
 $('mySpaces').onclick = $('joinedSpaces').onclick = () => run(() => spaceList());
 $('spaceOffers').onclick = () => run(() => spaceList('space-offers'));
+$('workTransfers').onclick = () => run(() => workTransfers());
 $('spaceBack').onclick = () => $('talk').click();

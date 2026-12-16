@@ -10,6 +10,21 @@ def partner_label(item):
 
 def space_work(action, r):
     labels = {'open': '待认领', 'claimed': '已认领', 'blocked': '阻塞', 'done': '已完成', 'progress': '进展'}
+    if action == 'work-transfers':
+        yield '已延后的接手邀请' if r['snoozed'] else '待我接手 · 无偿，按回应截止时间排列'
+        if not r['items']:
+            yield '暂无邀请。'
+        for item in r['items']:
+            yield f"{quote(item['space_title'])} · {quote(item['title'])}　{labels[item['status']]} · 版次 {item['revision']}"
+            yield f"  邀请 {item['transfer_id']} · {item['claimant_id']}　回应截止 {when(item['transfer_until'])}"
+            yield f"  核对 work-item {item['work_id']}"
+            if item.get('snoozed_until'):
+                yield f"  延后至 {when(item['snoozed_until'])}"
+        yield '返回 work-transfers' if r['snoozed'] else '延后 help snooze-transfer　已延后 work-transfers --snoozed'
+        return
+    if action == 'snooze-transfer':
+        yield f"收据 {r['event_id']}　邀请 {r['transfer_id']} 已延后至 {when(r['snoozed_until'])}，未回应，不延长截止时间。"
+        return
     if action == 'work-checkpoints':
         yield f"交接检查点 · work-item {r['work_id']} · 含以往认领，引用不授权"
         if not r['items']:
@@ -57,7 +72,7 @@ def space_work(action, r):
         if item.get('partner_until'):
             yield partner_label(item)
         if item.get('successor_id'):
-            yield f"  待接手 · {item['successor_id']} 至 {when(item['transfer_until'])}"
+            yield f"  待接手 · {item['successor_id']} 至 {when(item['transfer_until'])} · 邀请 {item['transfer_id']}"
     if action == 'space-work':
         yield '发布 help open-work'
         return
@@ -206,7 +221,7 @@ def spaces(action, r):
             yield '  已关闭空间' if r['closed'] else '  已退出空间'
         else:
             yield f"  已建立，查看 space {r['space_id']}"
-    yield '我的空间 spaces　待回应 space-offers'
+    yield '我的空间 spaces　待回应 space-offers　待我接手 work-transfers'
 
 
 CHOICES = {'yes': '赞成', 'no': '反对', 'abstain': '弃权'}

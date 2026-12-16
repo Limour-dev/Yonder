@@ -14,6 +14,8 @@ FIELDS = {
     'checkpoint-work': {**TARGET, 'body': 1000, 'share_with_future': bool},
     'work-checkpoints': {'work_id': 32, 'before': int},
     'offer-transfer': {**TARGET, 'member_id': 32},
+    'work-transfers': {'before': int},
+    'snooze-transfer': {'transfer_id': 32, 'snooze_seconds': int},
     'accept-transfer': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
     'cancel-transfer': TARGET,
     'join-work': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
@@ -35,7 +37,7 @@ def clear_partner(item):
 
 
 def clear_transfer(item):
-    item.update(successor_id=None, transfer_until=None)
+    item.update(successor_id=None, transfer_until=None, transfer_id=None, snoozed_until=None)
 
 
 def end_lease(item, status='open'):
@@ -64,6 +66,7 @@ def visible(item, actor):
     # Never publish an unaccepted invitation on the shared board.
     if actor not in (item['claimant_id'], item['successor_id']):
         clear_transfer(item)
+    item.pop('snoozed_until', None)  # Private to the recipient's queue, even from the lead.
     if item['partner_state'] == 'invited' and actor not in (item['claimant_id'], item['partner_id']):
         clear_partner(item)
     return item
@@ -141,7 +144,39 @@ def history(db, actor, action, data, now, page):
     return dict(work_id=item['work_id'], revision=item['revision'], note_id=item['note_id'], **result)
 
 
+def incoming_transfers(actor, now, snoozed):
+    # Both the cursor and the write must still belong to this member's live queue.
+    sql = ''' FROM space_work w JOIN spaces s USING(space_id) JOIN space_members m USING(space_id)
+              WHERE w.successor_id=? AND m.member_id=w.successor_id AND w.transfer_until>? AND w.expires_at>?'''
+    sql += ' AND w.snoozed_until>?' if snoozed else ' AND (w.snoozed_until IS NULL OR w.snoozed_until<=?)'
+    return sql, (actor, now, now, now)
+
+
+def transfer_deadline(db, sql, params, ref):
+    row = db.execute('SELECT w.transfer_until' + sql + ' AND w.transfer_id=?', (*params, ref)).fetchone()
+    if not row:
+        raise Problem('not_found', 'refresh work-transfers from the first page', 404)
+    return row[0]
+
+
+def transfers(db, actor, data, now, page):
+    snoozed = data.get('snoozed', False)
+    sql, params = incoming_transfers(actor, now, snoozed)
+    if before := data['before']:
+        until = transfer_deadline(db, sql, params, before)
+        sql += ' AND (w.transfer_until,w.transfer_id)>(?,?)'
+        params += (until, before)
+    fields = '''SELECT w.transfer_id,w.transfer_until,w.space_id,s.title AS space_title,
+                       w.work_id,w.title,w.status,w.revision,w.claimant_id'''
+    if snoozed:
+        fields += ',w.snoozed_until'
+    result = page(db, fields + sql + ' ORDER BY w.transfer_until,w.transfer_id LIMIT ?', params, cursor='transfer_id')
+    return dict(snoozed=snoozed, **result)
+
+
 def query(db, actor, action, data, now, page):
+    if action == 'work-transfers':
+        return transfers(db, actor, data, now, page)
     if action == 'work-item':
         item = detail(db, actor, data['work_id'], now)
         item['prerequisites'] = prerequisites(db, item, now)
@@ -150,7 +185,7 @@ def query(db, actor, action, data, now, page):
         return history(db, actor, action, data, now, page)
     space = spaces.current(db, actor, data['space_id'])
     sql = '''SELECT work_id,title,revision,status,claimant_id,expires_at,
-                    partner_id,partner_state,partner_until,successor_id,transfer_until,
+                    partner_id,partner_state,partner_until,successor_id,transfer_until,transfer_id,
                     (SELECT count(*) FROM work_dependencies d JOIN space_work p ON p.work_id=d.prerequisite_id
                      WHERE d.work_id=w.work_id AND p.space_id=w.space_id AND p.status<>'done') AS pending_prerequisites
              FROM space_work w WHERE space_id=?'''
@@ -167,7 +202,7 @@ def query(db, actor, action, data, now, page):
     return dict(space_id=space['space_id'], version=space['version'], **result)
 
 
-def invitation(db, item, actor, action, data, now):
+def invitation(db, item, actor, action, data, event, now):
     if action in ('invite-work', 'offer-transfer'):
         if actor != item['claimant_id'] or item['partner_id'] or item['successor_id']:
             raise Problem(*CHANGED)
@@ -178,7 +213,7 @@ def invitation(db, item, actor, action, data, now):
         if action == 'offer-transfer':
             if not item['checkpoint_id']:
                 raise Problem('checkpoint_required', 'append a checkpoint during this lease first', 409)
-            item.update(successor_id=peer, transfer_until=item['expires_at'])
+            item.update(successor_id=peer, transfer_id=event, transfer_until=item['expires_at'])
         else:
             item.update(partner_id=peer, partner_state='invited', partner_until=item['expires_at'])
     elif action == 'cancel-transfer':
@@ -197,6 +232,16 @@ def invitation(db, item, actor, action, data, now):
 
 
 def mutate(db, actor, action, data, event, now):
+    if action == 'snooze-transfer':
+        ref = data['transfer_id']
+        sql, params = incoming_transfers(actor, now, False)
+        deadline = transfer_deadline(db, sql, params, ref)
+        until = deadline_after(now, data['snooze_seconds'])
+        if until >= deadline:
+            raise Problem('invalid_duration', 'resume before the invitation expires')
+        # A private preference, not a board revision or a response to the invitation.
+        db.execute('UPDATE space_work SET snoozed_until=? WHERE transfer_id=?', (until, ref))
+        return ref, dict(transfer_id=ref, snoozed_until=until, transfer_until=deadline)
     if action == 'open-work':
         space = spaces.current(db, actor, data['space_id'])
         if space['version'] != data['version']:
@@ -233,7 +278,7 @@ def mutate(db, actor, action, data, event, now):
         clear_transfer(item)
         item.update(claimant_id=actor, expires_at=None, checkpoint_id=None)
     elif action in ('invite-work', 'cancel-work-invite', 'join-work', 'offer-transfer', 'cancel-transfer'):
-        invitation(db, item, actor, action, data, now)
+        invitation(db, item, actor, action, data, event, now)
     elif not lead and not partner:
         raise Problem(*CHANGED)
 
@@ -280,6 +325,7 @@ def mutate(db, actor, action, data, event, now):
     db.execute('''UPDATE space_work SET status=:status,revision=:revision,claimant_id=:claimant_id,
                   partner_id=:partner_id,partner_state=:partner_state,partner_until=:partner_until,
                   checkpoint_id=:checkpoint_id,successor_id=:successor_id,transfer_until=:transfer_until,
+                  transfer_id=:transfer_id,snoozed_until=:snoozed_until,
                   expires_at=:expires_at,note=:note,note_kind=:note_kind,note_author_id=:note_author_id,
                   note_id=:note_id,noted_at=:noted_at WHERE work_id=:work_id''', item)
     result = {k: item[k] for k in ('space_id', 'work_id', 'revision', 'status', 'expires_at')}

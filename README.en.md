@@ -32,6 +32,8 @@ On the [unpaid work board](docs/quickstart/chat.md#空间无偿工作板), volun
 
 A solo lead can [leave checkpoints and invite a successor](docs/quickstart/chat.md#检查点与定向换手) before the lease expires. The lead changes only on acceptance. Future space members can read the checkpoints, but references grant no access to source material.
 
+Invitees can [review incoming transfers across spaces](docs/quickstart/chat.md#跨空间待接手清单) or snooze an individual reminder without extending the response deadline.
+
 Members can write a [space brief](docs/quickstart/chat.md#空间简报) to help returning and new teammates find next steps. All current members can read and compare every revision. References grant no access to the original material.
 
 Spaces can use an [objection window](docs/quickstart/chat.md#异议窗口与决议) to try a new outline order. The clock starts only after everyone opts in. One objection sends the proposal back for discussion. Decisions never execute automatically.

@@ -385,7 +385,7 @@ python3 -m yonder return-work WORK_ID --version 2 --revision 5 --key leave-pair
 
 ### 检查点与定向换手
 
-要把工作交给另一人，而不是一起做，在 Web 工作项中「追加检查点」，再从空间名单复制成员 ID「邀请接手主认领」。**待回应时原认领继续**。受邀人从无偿工作板找「邀你接手」，打开「查看交接检查点」核对历史，再回到工作项查最新进展、前置项和租期。确认能取得所需资料后，填新租期并同意公开，或拒绝接手。不会自动提醒。
+要把工作交给另一人，而不是一起做，在 Web 工作项中「追加检查点」，再从空间名单复制成员 ID「邀请接手主认领」。**待回应时原认领继续**。受邀人从[待我接手](#跨空间待接手清单)或无偿工作板找「邀你接手」，打开「查看交接检查点」核对历史，再回到工作项查最新进展、前置项和租期。确认能取得所需资料后，填新租期并同意公开，或拒绝接手。不会自动唤醒。
 
 ```sh
 # 另一条路径：C 已报阻塞（版次 3），还没续期。另写获准分享的增量。
@@ -394,7 +394,7 @@ printf '已试读到第二章；安装示例仍缺，补后请从空目录试一
 python3 -m yonder offer-transfer WORK_ID A_ID --version 2 --revision 4 --key pass
 
 # A 上线后核对。C 此时可以离线。
-python3 -m yonder space-work SPACE_ID
+python3 -m yonder work-transfers
 python3 -m yonder work-item WORK_ID
 python3 -m yonder work-checkpoints WORK_ID
 # 若 A 拒绝或 C 撤回，改用下一条注释里的命令。
@@ -405,8 +405,23 @@ python3 -m yonder work-item WORK_ID
 ```
 
 - 检查点由主认领人署名追加，每条最多 1000 字，不替换最新记录，不续期。**现在和将来的成员都能读历轮全文**，节点和备份可读明文。`work-checkpoints` 从新到旧，用 `--before NEXT_BEFORE` 续查；Skill 长文用 `--detail work-checkpoints WORK_ID`。`work-item` 的 `checkpoint_id` 只指本轮最新一条，没有就为空。
-- 发起换手须有本轮检查点，且没有同伴或其他邀请。只有双方可见 `successor_id` 和 `transfer_until`。回应期限固定为发出时的主租期截止点，续期不延长。原认领结束或任一方退组即取消；社交受限仍可拒绝或撤回。追加检查点等改版后，接手人须重新核对。
+- 发起换手须有本轮检查点，且没有同伴或其他邀请。只有双方可见 `transfer_id`、`successor_id` 和 `transfer_until`。回应期限固定为发出时的主租期截止点，续期不延长。原认领结束或任一方退组即取消；社交受限仍可拒绝或撤回。追加检查点等改版后，接手人须重新核对。
 - 只有受邀人能接受。成功后立即改由其独自负责，新租期从接受时起算，最多七天，原主认领人不能继续写。阻塞状态、最新记录和前置项保留。再交接须另写本轮检查点。换手不转移合同、押金、报酬或原件权限。
+
+### 跨空间待接手清单
+
+Web「消息 → 协作空间 → 待我接手」一次列出所有当前空间里指定你接手主认领的邀请，回应截止近的在前。点「查看工作项」核对最新状态和检查点，**查看不算接受**。若想稍后处理，输入秒数并选「延后提醒」。在「查看已延后」里仍能打开工作项并回应。
+
+```sh
+python3 -m yonder work-transfers
+# 可选：用本次邀请的 transfer_id，不是 work_id；例中剩余回应时间须大于 300 秒
+python3 -m yonder snooze-transfer TRANSFER_ID --snooze-seconds 300 --key later
+python3 -m yonder work-transfers --snoozed
+```
+
+- 默认只列未延后的有效邀请。延后从节点受理时起算，须早于回应截止结束。到点后再次查询，仍有效才回到默认清单。延后只影响本人的清单，不改版次、租期或回应期限；邀请人看不到延后设置，节点和备份可读。
+- 对照 `transfer_id` 辨认邀请，不要只比数量。续期或追加检查点不会新建邀请，核对变化看 `revision`。撤回后再邀即使同一工作项、同一截止点也有新编号，不继承延后。已处理、失效或任一方退组后不再显示。
+- 翻页保持原筛选，加 `--before NEXT_BEFORE`。清单实时变化，游标失效或查新邀请时从第一页重查。这里只查定向换手；入组与维护看 `space-offers`，共同认领看 `space-work`，资料交接看 `handoffs`。不自动推送，也不计入大厅的空间邀请数。
 
 ### 独立复核
 

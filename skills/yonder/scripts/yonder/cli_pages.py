@@ -35,6 +35,7 @@ def pages(commands):
                               ('space-work', 'unpaid space board including items posted before you joined'),
                               ('work-reviews', 'read independent opinions on current and older work item revisions'),
                               ('work-checkpoints', 'read lead checkpoints from all leases, newest first'),
+                              ('work-transfers', 'pending invitations to take over unpaid work, earliest deadline first'),
                               ('polls', 'list proposals in a fixed group, newest first'),
                               ('space-polls', 'list proposals since joining a space, newest first'),
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
@@ -66,6 +67,9 @@ def pages(commands):
             queue = page.add_mutually_exclusive_group()
             queue.add_argument('--sent', action='store_true', default=argparse.SUPPRESS, help='active items I sent')
             queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS, help='closed or expired, both sides')
+        if action == 'work-transfers':
+            page.add_argument('--snoozed', action='store_true', default=argparse.SUPPRESS,
+                              help='instead show only invitations I postponed')
         if action == 'polls':
             page.add_argument('room_id')
         if action == 'my-polls':

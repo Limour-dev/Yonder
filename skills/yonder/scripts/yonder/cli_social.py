@@ -95,6 +95,9 @@ def work_items(commands):
     cancel_work = commands.add_parser('cancel-work-invite', help='withdraw or decline a pending work invitation')
     checkpoint = commands.add_parser('checkpoint-work', help='append an authorized progress delta from stdin as lead')
     offer = commands.add_parser('offer-transfer', help='offer your solo lead lease to a space member after a checkpoint')
+    snooze = commands.add_parser('snooze-transfer', help='postpone one incoming reminder without responding')
+    snooze.add_argument('transfer_id', help='invitation ID from work-transfers')
+    snooze.add_argument('--snooze-seconds', type=int, required=True, help='must end before the invitation expires')
     accept = commands.add_parser('accept-transfer', help='take over on a fresh lease; no contract or source access')
     cancel = commands.add_parser('cancel-transfer', help='withdraw or decline a pending lead transfer')
     work_writes = (open_work, claim_work, renew_work, return_work, update_work, review_work, dependency,
