@@ -80,30 +80,45 @@ function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, r
 
 // The directory stays on the contract. Never load a thread, reply source or composer here.
 function bindDirectory(peer, attempt) {
-  const button = $('dmHeaders');
   const panel = $('dmDirectory');
+  const recent = $('dmSince');
+  const all = $('dmHeaders');
+  let active, more;
   function close() {
     panel.replaceChildren();
     panel.hidden = true;
-    button.textContent = '查双方私信目录';
+    recent.textContent = '查接单以来的来信目录';
+    all.textContent = '查双方私信目录';
+    active = null;
   }
   close();
-  button.hidden = !peer || !attempt;
-  button.onclick = button.hidden ? null : () => run(() => panel.hidden ? load() : close());
+  for (const button of [recent, all]) {
+    button.hidden = !peer || !attempt;
+    button.onclick = button.hidden ? null : () => run(() => {
+      const closing = active === button;
+      close();
+      if (!closing) return load(button);
+    });
+  }
 
-  let more;
-  async function load(before = 0) {
-    const page = await api('messages', {member_id: peer, headers_only: true, before});
+  async function load(button, before = 0) {
+    const since = button === recent;
+    const target = since ? {since_attempt_id: attempt} : {member_id: peer};
+    const page = await api('messages', {...target, headers_only: true, before});
     if (!before) {
-      panel.replaceChildren(text('small', `与 ${peer} 的全部往来（含其他轮次和已读）。仅列目录，获准后再查单条正文。`),
-        socialButton('刷新目录', () => load()));
+      const scope = since ? `自本轮接单（${new Date(page.taken_at).toLocaleString()}）起，${peer} 的来信（不限标注，不一定与本轮有关）`
+        : `与 ${peer} 的全部往来（含其他轮次）`;
+      panel.replaceChildren(text('small', `${scope}。含已读，仅列目录，获准后再查单条正文。`),
+        socialButton('刷新目录', () => load(button)));
       panel.hidden = false;
+      active = button;
       button.textContent = '收起私信目录';
     } else more.remove();
     if (!page.room) panel.append(text('p', '暂无双方私聊。'));
+    else if (!page.items.length) panel.append(text('p', '这个范围内暂无消息。'));
     for (const item of page.items) panel.append(directoryLine(item, page.room.room_id, attempt));
     if (page.next_before) {
-      more = socialButton('更早的私信目录', () => load(page.next_before));
+      more = socialButton('更早的私信目录', () => load(button, page.next_before));
       panel.append(more);
     }
   }

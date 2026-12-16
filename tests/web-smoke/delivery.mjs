@@ -139,9 +139,10 @@ test('Worker profile: return to the same review despite a newer delivery, disput
       if (url === '/v1/message' || url === '/v1/messages' || url === '/v1/unread') mailReads.push([url, JSON.parse(init.body)]);
       return fetchMail(url, init);
     }`);
-  await click('#dmHeaders');
+  await click('#dmSince');
   await check(`mailReads.length === 1 && mailReads[0][0] === '/v1/messages' && mailReads[0][1].headers_only === true &&
-    mailReads[0][1].member_id === '${worker}' && q('dmDirectory').innerText.includes('其他轮次 ${third.attempt_id}') &&
+    mailReads[0][1].since_attempt_id === '${current.attempt_id}' && !mailReads[0][1].member_id &&
+    q('dmDirectory').innerText.includes('其他轮次 ${third.attempt_id}') &&
     !q('dmDirectory').textContent.includes('更正')`);
   await click('#dmDirectory .chatLine button');
   await check(`mailReads.length === 2 && mailReads[1][0] === '/v1/message' &&

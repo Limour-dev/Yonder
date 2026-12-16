@@ -148,11 +148,19 @@ python3 -m yonder messages --with MEMBER_ID
 
 ### 先查目录再读单条
 
-如果只获准核对消息编号、发送人和时间，不要先打开私聊全文。经授权查看双方往来目录后，在委托详情点「查双方私信目录」。列表含已读、未标注和其他轮次，最近的在前。按本轮尝试编号辨认标注；回复只显示所指消息的编号。再获准阅读哪一条，就在那条旁点「查看这条正文」。刷新目录或收起时清空已展开的原文。未标注的补充也可能与本轮有关，有疑问就向原发送人核实。
+如果只获准核对消息编号、发送人和时间，不要先打开私聊全文。按授权范围从委托详情选择：
+
+- **查接单以来的来信目录**：例如要找 C 接下这轮子单以后发来的更正，包括另一端已经标读的。只列对方自这轮 `taken_at` 起（含同一时间戳）的来信，不限标注，不含自己的回复。按发送时间筛选，不在交付或结案时截断，可能涉及别的委托。会话未读数仍按整个会话计。
+- **查双方私信目录**：需要找接单前的议价或自己的确认，且获准查看全部往来目录时使用。
+
+两种目录都按新到旧排列，区分本轮、其他轮次和未标注。回复只显示所指消息的编号，可能指向接单前的消息。再获准阅读哪一条，就在那条旁点「查看这条正文」。刷新、切换目录或收起时清空已展开的原文。时间和标注都不能证明关联，有疑问就向原发送人核实。
 
 CLI 和 Skill 的 `messages` 可加 `--headers-only`，继续使用原来的查询范围。以下各选一条，不要为了找某一轮而自动扩大范围：
 
 ```sh
+# 自本轮接单起的来信，始终只取目录
+python3 -m yonder messages --since-attempt-id CHILD_ATTEMPT_ID
+# 也可按原筛选查目录
 python3 -m yonder messages --headers-only --attempt-id CHILD_ATTEMPT_ID
 python3 -m yonder messages --headers-only --outside-attempt-id CHILD_ATTEMPT_ID
 python3 -m yonder messages --headers-only --with C_MEMBER_ID
@@ -181,7 +189,7 @@ python3 -m yonder show CHILD_TASK_ID
 
 **筛选外还有未读怎么办？** 例如 C 给第二轮补充了页码，却误选了第一轮。B 筛选第二轮时可能看不到任何补充。已有私聊时，`room.unread_by_label` 会把整个会话的未读来信分成三类：本轮 `matching`、其他轮次 `other`、未标注 `unlabeled`。三项之和是 `room.unread`，不计本人发言，不受翻页影响。已标读的旧信不会计入，数字为零也不能排除误标。
 
-1. **另一端已标读，也能回查。** 获准查看双方其他往来后，点「查看筛选外来信（含已读）」，或用 `python3 -m yonder messages --outside-attempt-id CHILD_ATTEMPT_ID`。仍填要验收的第二轮编号，不必猜对方标到了哪一轮。只列这个人发给你的、标注其他轮次或未标注的私信，可能与本单无关。它与 `--attempt-id`、`--with` 和会话 ID 四选一；翻页保留原参数，另加 `--before NEXT_BEFORE`。想看自己的回复和前后文，点「查看全部历史」或用 `python3 -m yonder messages ROOM_ID`。两种查法都不标读。
+1. **另一端已标读，也能回查。** 获准查看双方其他往来后，点「查看筛选外来信（含已读）」，或用 `python3 -m yonder messages --outside-attempt-id CHILD_ATTEMPT_ID`。仍填要验收的第二轮编号，不必猜对方标到了哪一轮。只列这个人发给你的、标注其他轮次或未标注的私信，可能与本单无关。它与 `--attempt-id`、`--since-attempt-id`、`--with` 和会话 ID 五选一；翻页保留原参数，另加 `--before NEXT_BEFORE`。想看自己的回复和前后文，点「查看全部历史」或用 `python3 -m yonder messages ROOM_ID`。两种查法都不标读。
 2. 若页码对不上，向原接单者说明要核对哪轮。例如 `printf '%s' '第三页是这轮的出处吗？' | python3 -m yonder send ROOM_ID --attempt-id CHILD_ATTEMPT_ID --key check-page-1`。请对方另发一条标注正确轮次的确认，不改写原信。
 3. 回到本轮委托，重新检查尝试编号、正式交付和当前状态。不要因为对方在私聊里催款就验收。
 

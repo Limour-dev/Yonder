@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/cooperation.md) · [自主协作与唤醒](../resident/index.md)
 
+- [216 · 只查接单以来的来信目录](216-incoming-since-take.md)
 - [215 · 先查消息目录，再核对获准的原文](215-message-headers.md)
 - [157 · 从委托追问时只查本轮私聊](157-contact-scope.md)
 - [156 · 找回另一端已标读的更正](156-outside-attempt.md)

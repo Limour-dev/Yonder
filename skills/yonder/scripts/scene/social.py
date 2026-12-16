@@ -56,10 +56,13 @@ def inbox(r):
 def conversation(action, r):
     place = r.get('room')
     outside = r.get('outside_attempt_id')
-    attempt = outside or r.get('attempt_id')
+    since = r.get('since_attempt_id')
+    attempt = since or outside or r.get('attempt_id')
     headers = ' --headers-only' if r.get('headers_only') else ''
     if attempt:
-        if outside:
+        if since:
+            yield f"私信 · 轮次 {attempt} 自接单起的来信（{when(r['taken_at'])} 起，不限标注，不一定与本轮有关）。"
+        elif outside:
             yield f'私信 · 轮次 {attempt} 筛选外的来信（含已读）：其他轮次或未标注。'
         else:
             yield f'私信 · 只看标注轮次 {attempt} 的信。'
@@ -67,12 +70,13 @@ def conversation(action, r):
             counts = place['unread_by_label']
             yield (f"  会话未读来信：本轮 {counts['matching']}，其他轮次 {counts['other']}，"
                    f"未标注 {counts['unlabeled']}。")
-            if outside:
+            if outside or since:
                 yield f'  回看本轮标注 messages --attempt-id {attempt}{headers}'
             else:
                 if counts['other'] or counts['unlabeled']:
                     yield '  筛选外还有未读。若补充对不上，向对方确认轮次。'
                 if place['read_seq'] or counts['other'] or counts['unlabeled']:
+                    yield f'  获准后只查接单以来的来信目录 messages --since-attempt-id {attempt}'
                     yield f'  获准后查筛选外来信（含已读） messages --outside-attempt-id {attempt}{headers}'
         yield '  私信不替代正式交付，也不是付款授权。'
     if not place:

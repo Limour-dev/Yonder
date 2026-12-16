@@ -127,6 +127,7 @@ class FieldTrial(HTTPSCase):
             ('resume', '{"action":"show"}', 'not allowed'),
             ('resume', '{"action":"messages"}', 'not allowed'),
             ('resume', '{"action":"inspect"}', 'not allowed'),
+            ('resume', '{"action":"incoming"}', 'not allowed'),
             ('resume', '{"action":"message"}', 'not allowed'),
             ('resume', '{"action":"article"}', 'not allowed'),
             ('reuse', '{"action":"work"}', 'not allowed'),
@@ -150,6 +151,32 @@ class FieldTrial(HTTPSCase):
                        error='owner mismatch', standalone=True)
         self.assertEqual([p for p, _ in self.relay.requests], ['/v1/challenge', '/v1/me'] * 2)
         self.assertEqual([p.name for p in self.project.iterdir()], ['yonder.py'])
+
+    def check_incoming(self, b, child, late, price):
+        guild = self.cli('B', 'me')['guild_id']
+        args = ('incoming', '--url', self.origin, '--key', self.root / 'B/member.key', '--owner', f'{guild}:{b}',
+                '--resume', self.root / 'resume')
+        note = self.cli('C', 'dm', b, '--key', 'update', '--attempt-id', child, '--reply-to', price['message_id'],
+                        body=b'correction')
+        self.cli('B', 'send', price['room_id'], '--key', 'own', body=b'own reply')
+        self.relay.requests.clear()
+        self.trial(*args, '--before', '-1', standalone=True, error='invalid cursor')
+        self.trial(*args, '--messages', late, standalone=True, error='unrecognized arguments')
+        self.assertFalse(self.relay.requests)
+        page = self.trial(*args, standalone=True)
+        self.assertEqual([p for p, _ in self.relay.requests if p != '/v1/challenge'],
+                         ['/v1/me', '/v1/work', '/v1/reviews', '/v1/messages'])
+        self.assertEqual(json.loads(self.relay.requests[-1][1]),
+                         dict(before=0, since_attempt_id=child, headers_only=True))
+        self.assertEqual(set(page), {'taken_at', 'since_attempt_id', 'next_before', 'items'})
+        self.assertEqual(page['since_attempt_id'], child)
+        self.assertEqual([(m['message_id'], m['label']) for m in page['items']],
+                         [(note['message_id'], 'current'), (late, 'unlabeled')])
+        for item in page['items']:
+            self.assertEqual(set(item), {'message_id', 'sent_at', 'label'})
+        earlier = self.trial(*args, '--before', str(note['seq']), standalone=True)
+        self.assertEqual(earlier['items'], page['items'][1:])
+        return args
 
     def check_inspection(self, b, c, price, agree, rejected):
         resume = self.root / 'resume'
@@ -232,6 +259,7 @@ class FieldTrial(HTTPSCase):
         self.capture('resume')
         self.capture('resume', error='FileExistsError')
         late = self.cli('C', 'dm', b, '--key', 'late', body=b'after posting')['message_id']
+        incoming = self.check_incoming(b, child, late, price)
         inspect = self.check_inspection(b, c, price, agree, {
             (other_dm, reply): 'both sides', (price['message_id'], reply): 'reply outside selection',
             (price['message_id'], intro): 'message failed (404)',
@@ -241,6 +269,8 @@ class FieldTrial(HTTPSCase):
         child_accept = ('accept', child, '--key', 'accept')
         self.assertEqual(self.cli('B', *child_accept), self.cli('B', *child_accept))
         self.relay.requests.clear()
+        self.trial(*incoming, standalone=True, error='child_reviews')
+        self.assertNotIn('/v1/messages', [p for p, _ in self.relay.requests])
         self.trial(*inspect, standalone=True, error='child_reviews')
         self.assertNotIn('/v1/message', [p for p, _ in self.relay.requests])
         self.cli('B', 'submit', parent, '--key', 'submit', body=(MARKERS[0] + ' 03:30 UTC').encode())

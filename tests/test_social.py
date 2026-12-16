@@ -283,6 +283,47 @@ class Social(GuildTest):
             self.reject('invalid_fields', self.a, 'messages', params | dict(headers_only=flag))
         self.reject('invalid_fields', self.a, 'unread', room | dict(headers_only=True))
 
+    def test_incoming_directory_uses_original_take_time_not_label_or_read_state(self):
+        task = self.call(self.a, 'post', POST)['task_id']
+        old = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
+        first = dict(before=0, since_attempt_id=old)
+        self.assertIsNone(self.call(self.a, 'messages', first)['room'])
+        self.assertFalse(self.call(self.a, 'inbox', dict(before=0))['items'])
+        early = self.call(self.b, 'dm', dict(member_id=self.aid, body='old note'))
+        room = dict(room_id=early['room_id'])
+        self.call(self.b, 'abandon', dict(attempt_id=old, body='stopped'))
+        self.now = '2030-01-02T03:04:06.000000+00:00'
+        current = self.call(self.b, 'take', dict(task_id=task, version=2), 'again')['attempt_id']
+        query = dict(before=0, since_attempt_id=current)
+        self.assertFalse(self.call(self.a, 'messages', query)['items'])
+        wrong = self.call(self.b, 'send', room | dict(body='correction', attempt_id=old))
+        self.call(self.a, 'read-chat', room | dict(message_ids=[early['message_id'], wrong['message_id']]))
+        own = self.call(self.a, 'send', room | dict(body='question'))
+        self.call(self.b, 'submit', dict(attempt_id=current, body='delivery'))
+        answer = self.call(self.b, 'send', room | dict(body='reply', attempt_id=current), 'answer')
+        for i in range(20):
+            self.call(self.b, 'send', room | dict(body=str(i)), str(i))
+        self.call(self.c, 'dm', dict(member_id=self.aid, body='different peer'))
+        page = self.call(self.a, 'messages', query)
+        self.assertEqual(page['taken_at'], self.now)
+        self.assertIs(page['headers_only'], True)
+        self.assertEqual(len(page['items']), 20)
+        self.assertTrue(all('attempt_id' not in m and 'body' not in m for m in page['items']))
+        tail = self.call(self.a, 'messages', query | dict(before=page['next_before'], headers_only=True))
+        self.assertIsNone(tail['next_before'])
+        self.assertEqual([(m['message_id'], m['attempt_id']) for m in tail['items']],
+                         [(answer['message_id'], current), (wrong['message_id'], old)])
+        self.assertNotIn('body', tail['items'][1])
+        self.assertEqual(tail['room']['unread'], 21)
+        self.assertEqual(self.call(self.a, 'messages', first | dict(before=wrong['seq']))['items'][0]['message_id'],
+                         early['message_id'])
+        reverse, = self.call(self.b, 'messages', query)['items']
+        self.assertEqual(reverse['message_id'], own['message_id'])
+        self.reject('not_found', self.c, 'messages', query)
+        for extra in (room, dict(member_id=self.bid), dict(attempt_id=current), dict(outside_attempt_id=current),
+                      dict(headers_only=False), dict(taken_at=self.now)):
+            self.reject('invalid_fields', self.a, 'messages', query | extra)
+
     def test_outside_attempt_pages_incoming_history_across_the_read_cursor(self):
         task = self.call(self.a, 'post', POST)['task_id']
         old = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']

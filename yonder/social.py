@@ -122,13 +122,18 @@ def find_dm(db, actor, peer):
     return pair, row[0] if row else None
 
 
-def attempt_peer(db, actor, attempt_id):
+def attempt_context(db, actor, attempt_id):
     # Use the original pair even after a retake; neither a delegate nor a juror is a party.
-    row = db.execute('''SELECT t.publisher,a.worker FROM attempts a JOIN tasks t ON t.id=a.task_id
+    row = db.execute('''SELECT t.publisher,a.worker,a.taken_at FROM attempts a JOIN tasks t ON t.id=a.task_id
                         WHERE a.id=? AND ? IN (t.publisher,a.worker)''', (attempt_id, actor)).fetchone()
     if not row:
         raise Problem('not_found', 'check your commission attempt ID', 404)
-    return row['worker'] if actor == row['publisher'] else row['publisher']
+    peer = row['worker'] if actor == row['publisher'] else row['publisher']
+    return peer, row['taken_at']
+
+
+def attempt_peer(db, actor, attempt_id):
+    return attempt_context(db, actor, attempt_id)[0]
 
 
 def query(db, actor, action, data, now, page, page_size):
@@ -170,11 +175,19 @@ def query(db, actor, action, data, now, page, page_size):
         if room_id != 'public':
             membership(db, actor, room_id)
         return {'room_id': room_id} | find_message(db, room_id, data['message_id'], now)
-    scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'headers_only') if key in data}
+    scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'since_attempt_id', 'headers_only')
+             if key in data}
     outside = scope.get('outside_attempt_id')
-    attempt = outside or scope.get('attempt_id')
+    since = scope.get('since_attempt_id')
+    attempt = since or outside or scope.get('attempt_id')
     if action == 'messages' and (attempt or 'member_id' in data):
-        peer = attempt_peer(db, actor, attempt) if attempt else data['member_id']
+        if attempt:
+            peer, taken_at = attempt_context(db, actor, attempt)
+            if since:
+                # A time window spans unrelated work. Never return bodies in this mode.
+                scope.update(headers_only=True, taken_at=taken_at)
+        else:
+            peer = data['member_id']
         _, room_id = find_dm(db, actor, peer)
         if room_id is None:
             # No public fallback, membership probe or room creation on a history lookup.
@@ -194,11 +207,14 @@ def query(db, actor, action, data, now, page, page_size):
         room['members'] = roster(db, room_id, now)
     if action == 'unread':
         return {'room': room, 'items': incoming(db, actor, room, now, page_size)}
-    if data.get('headers_only'):
+    if scope.get('headers_only'):
         sql, params = HEADERS, [room_id]
     else:
         sql, params = MESSAGES, [now, room_id]
-    if outside:
+    if since:
+        sql += ' AND m.sender=? AND m.sent_at>=?'
+        params.extend((peer, taken_at))
+    elif outside:
         # IS NOT includes unlabelled mail (NULL). Search both sides of the read cursor.
         sql += ' AND m.sender!=? AND m.attempt_id IS NOT ?'
         params.extend((actor, outside))

@@ -87,6 +87,8 @@ def validate(action, data, key):
         fields['attempt_id'] = 32
     elif action == 'messages' and 'outside_attempt_id' in data:
         fields['outside_attempt_id'] = 32
+    elif action == 'messages' and 'since_attempt_id' in data:
+        fields['since_attempt_id'] = 32
     if action == 'messages' and 'headers_only' in data:
         fields['headers_only'] = bool
     if action == 'offer-space' and data.get('kind') == 'backup':

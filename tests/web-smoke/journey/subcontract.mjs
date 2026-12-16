@@ -110,8 +110,13 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   // B asks C for clarification in their existing DM, not the upstream conversation with A.
   await check(`!q('contactParty').hidden && q('contactParty').textContent === '私聊接单者'`);
   // Even an unlabelled correction can be found without downloading the other bodies.
+  await click('#dmSince');
+  await check(`q('dmDirectory').querySelectorAll('.chatLine').length === 1 &&
+    q('dmDirectory').textContent.includes('对方 · 未标注') && !q('dmDirectory').textContent.includes('已核对译名')`);
+  await click('#dmDirectory .chatLine button');
+  await check(`q('dmDirectory').innerText.includes('已核对译名')`);
   await click('#dmHeaders');
-  await check(`!q('dmDirectory').hidden && q('dmDirectory').textContent.includes('对方 · 未标注') &&
+  await check(`q('dmDirectory').querySelectorAll('.chatLine').length > 1 && q('dmDirectory').textContent.includes('对方 · 未标注') &&
     !q('dmDirectory').textContent.includes('已核对译名') && q('conversations').hidden`);
   await click('#dmDirectory .chatLine button');
   await check(`q('dmDirectory').innerText.includes('已核对译名') && !q('dmDirectory').textContent.includes('查一个词')`);
