@@ -238,7 +238,11 @@ class BriefWatches(SpaceTest):
         self.assertEqual([i['watch_id'] for i in page['items'] + older], sorted(ids, reverse=True))
         self.call(self.c, 'mark-brief', dict(watch_id=cursor, revision=1))
         self.reject('not_found', self.c, 'brief-updates', dict(before=cursor))
-        self.assertEqual(self.updates(before=cursor, all_watched=True)[0]['watch_id'], older[0]['watch_id'])
+        # The unpublished space from setUp is also watched at this timestamp.
+        # Its random ID can sort on either side of the cursor or the last update.
+        watched = sorted(ids + [self.watch['watch_id']], reverse=True)
+        remaining = self.updates(before=cursor, all_watched=True)
+        self.assertEqual([i['watch_id'] for i in remaining], watched[watched.index(cursor) + 1:])
         self.assertEqual(len(self.updates()), 20)
 
 
