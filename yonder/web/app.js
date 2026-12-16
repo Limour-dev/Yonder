@@ -903,8 +903,19 @@ function opportunity(row) {
   return node;
 }
 
-function renderSubscriptions(page) {
-  showAlertCount(page);
+function renderSubscriptions(page, selected = '') {
+  const {target, priority, keyword} = page.reason_counts;
+  const total = target + priority + keyword;
+  showAlertCount({total});
+  const filters = [['', '全部', total], ['priority', '限时优先', priority],
+    ['target', '指定给你', target], ['keyword', '订阅匹配', keyword]];
+  $('alertFilters').replaceChildren(...filters.map(([reason, label, count]) => {
+    const button = text('button', `${label}（${count}）`, selected === reason ? '' : 'quiet');
+    button.value = reason;
+    button.setAttribute('aria-pressed', String(selected === reason));
+    button.onclick = () => run(() => list('opportunities', 0, reason ? {reason} : {}));
+    return button;
+  }));
   $('keywords').replaceChildren(...page.subscriptions.map(({keyword, subscription_id}) => {
     const remove = text('button', `退订「\u2068${keyword}\u2069」`, 'quiet');
     remove.onclick = () => run(() => write('unsubscribe', {subscription_id}, () => list('opportunities')));
@@ -1746,8 +1757,10 @@ function renderList(action, before, page, filters = {}, stale = false) {
   listing = action;
   if (!stale) view('listing');
   if (action === 'opportunities') {
-    if (stale) $('keywords').replaceChildren();
-    else renderSubscriptions(page);
+    if (stale) {
+      $('keywords').replaceChildren();
+      $('alertFilters').replaceChildren();
+    } else renderSubscriptions(page, filters.reason);
   }
   if (stale) $('leases').hidden = true;
   let [heading, render, empty] = listings[action];
@@ -1789,6 +1802,7 @@ function renderList(action, before, page, filters = {}, stale = false) {
     }
   } else if (!$('items').childElementCount) {
     let message = empty;
+    if (action === 'opportunities' && filters.reason) message = '此类暂无提醒。可切换到「全部」查看其他机会。';
     if (action === 'disputes' && incomingOnly) message = '暂无待回应的和解方案。';
     if (filters.event_id) message = '未查到本人流水。请核对事件 ID；此结果不能证明事件不存在。';
     if (filters.task_id) message = '未查到本人流水。请核对委托 ID；此结果不能证明委托不存在。';

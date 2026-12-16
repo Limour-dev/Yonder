@@ -80,6 +80,7 @@ class Market(GuildTest):
         self.call(self.a, 'restrict', data)
         self.assertFalse(self.call(self.b, 'list', PAGE)['items'])
         self.assertEqual(self.call(self.b, 'lobby')['opportunities']['total'], 0)
+        self.assertFalse(self.call(self.b, 'opportunities', PAGE | dict(reason='target'))['items'])
         self.assertFalse(self.call(self.b, 'show', dict(task_id=job['task_id']))['eligible_to_take'])
         self.reject('restricted', self.c, 'proxy-submit', grant | dict(body='proxy'))
         self.reject('restricted', self.b, 'post', POST)
@@ -87,6 +88,7 @@ class Market(GuildTest):
         self.call(self.a, 'accept', dict(attempt_id=attempt))
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
         self.now = deadline_after(NOW, 60)
+        self.assertEqual(self.call(self.b, 'opportunities', PAGE | dict(reason='target'))['total'], 1)
         self.call(self.b, 'post', POST)
         self.assert_ledger(3000)
 

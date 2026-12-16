@@ -290,7 +290,16 @@ def lobby(r):
         yield '\n长桌旁 · 公屏摘录'
         yield from messages(r['chat']['public'])
     yield '\n往哪走？'
-    yield f"  门边　信箱 inbox　委托提醒 {r['opportunities']['total']} 份 opportunities"
+    alerts = r['opportunities']
+    counts = alerts['reason_counts']
+    yield f"  门边　信箱 inbox　委托提醒 {alerts['total']} 份 opportunities"
+    if counts['priority']:
+        until = when(alerts['earliest_priority_until'])
+        yield f"  优先 {counts['priority']} 份，最早优先至 {until}　opportunities --reason priority"
+    if counts['target']:
+        yield f"  指名 {counts['target']} 份　opportunities --reason target"
+    if counts['keyword']:
+        yield f"  订阅命中 {counts['keyword']} 份　opportunities --reason keyword"
     yield '  看榜　委托栏 list　订阅关键词 help subscribe'
     yield '  厅内　长桌 messages　名册 people'
     yield '  楼上　书架 search　问答墙 questions'

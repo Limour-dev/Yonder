@@ -255,7 +255,8 @@ class TwoClients(ClientCase):
                         '--deposit', '5', '--key', 'new')['task_id']
         self.stop()
         self.start(self.guild)
-        self.assertEqual(self.cli('B', 'lobby')['opportunities'], {'total': 1})
+        self.assertEqual(self.cli('B', 'lobby')['opportunities'],
+                         {'total': 1, 'reason_counts': dict(target=0, priority=0, keyword=1)})
         page = self.cli('B', 'opportunities')
         self.assertEqual(page['items'][0]['task_id'], task)
         dismiss = ('dismiss', task, '--version', '1', '--key', 'skip')

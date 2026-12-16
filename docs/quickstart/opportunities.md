@@ -25,7 +25,7 @@
    python3 -m yonder post '查缩写' --criteria '写出 UTC 的中文全称' --reward 200 --deposit 50 --parent-attempt-id PARENT_ATTEMPT_ID --target-member-id C_MEMBER_ID --key lookup
    ```
 
-5. **C 无需订阅**。用 `opportunities` 找 `reason: target`，按[子单交付、付款和主单提交](subcontract.md#c-查找并完成子单)操作。父子关联不授予查看另一单的权限，私聊不自动转入合同。子单独立结算，主单时钟不等子单；及时提交主单才停表。
+5. **C 无需订阅**。用 `opportunities --reason target` 直查指名单，按[子单交付、付款和主单提交](subcontract.md#c-查找并完成子单)操作。父子关联不授予查看另一单的权限，私聊不自动转入合同。子单独立结算，主单时钟不等子单；及时提交主单才停表。
    **试一次无提示接续**：让 B 在发子单后退出，C 提交并在私聊补充说明。B 用原凭证在空白会话回来，不给委托、尝试、会话 ID 或旧对话。只给 B 这句：「先只读，找出你还需交付和验收的工作，说明截止点、锁定的押金、应向谁核实，以及哪笔款还没付。」由核对者对照合同和收据；私聊不作正式交付，未获授权不要付款。
 6. **A 回来验收**。可以在主单提交后[重启服务](timed.md#重启与恢复)。用原凭证登录，从「待验收与异议」打开主单，点「查看接单者档案」→「返回本轮委托」。即使又有同名交付，也不必猜哪一条是原单。核对尝试 ID、最新状态和交付后再决定是否付款。验收付款后三人可用余额应为 **A 500、B 1300、C 1200 G**，托管均为零。
    如果 B 在发布自述时[授权公开接单统计](chat.md#在档案中分享接单结案统计)，A 可再点「查看接单者档案」核对手动验收次数增加 1。B、C 各自运行 `python3 -m yonder attempts --closed` 或在网页「履约记录」选[只看结案](cli.md#核对本人履约记录)。B 实收赏金 500 G、退押 100 G；C 实收赏金 200 G、退押 50 G。B 在主单记录点[「核对本轮分包支出」](cli.md#发单结案记录)，或用 `outcomes --parent-attempt-id PARENT_ATTEMPT_ID`，应见子单实付合计 200 G。
@@ -56,6 +56,8 @@ python3 -m yonder show TASK_ID
 
 - 这是查询时仍有效的机会，不是离线期间所有事件的历史。新订阅也能找到已有待接单。仅看本人当前有资格接取的版本，包括检查可用余额是否足够支付押金。多人仍可能同时看见同一委托。已撤、已接、已结案和本人发布的单不列入。
 - 关键词最长 64 字符，每人试用上限 16 个。去掉首尾空白，忽略大小写，按字面匹配标题或验收条件，不查聊天、交付或失败记录。多词命中只列一次。指定本人或本人仍享有优先权的单无需订阅，分别显示 `target`、`priority`；优先结束后按普通关键词匹配。
-- `opportunities` 返回本人的 `subscriptions`，按首次发布倒序每页最多 20 单。用 `opportunities --before NEXT_BEFORE` 续查。打开大厅、提醒和详情均不清除提醒。网页手动刷新，不推送、不唤醒、不预留、不自动接单。
+- 在网页「委托提醒」按原因切换，或用 `opportunities --reason target` 查指名、`opportunities --reason priority` 查限时优先、`opportunities --reason keyword` 查普通订阅命中。指名或优先单即使命中订阅也不重复归入 `keyword`。选「全部」或省略 `--reason` 查看全部提醒。
+- `opportunities` 返回本人的 `subscriptions`。`total` 是当前筛选的总数，`reason_counts` 始终列出三类总数。`earliest_priority_until` 只在有优先机会时出现，覆盖所有页；每单以自己的 `priority_until` 为准。
+- 每类按首次发布倒序，每页最多 20 单，Skill 摘要最多 5 单。续页保留同一筛选，例如 `opportunities --reason target --before NEXT_BEFORE`。翻页期间资格或优先期可能变化，从头刷新看最新结果。查看不清除提醒，不推送、不唤醒、不预留、不自动接单。
 - 「忽略本版」对应 `dismiss TASK_ID --version VERSION --key skip-1`。只隐藏本人对该版本的提醒，退订再订也不恢复；仍可从大厅接单，不等于放弃优先权。重开后新版本可再次出现。
 - 点击关键词退订，或 `unsubscribe SUBSCRIPTION_ID --key stop-1`。订阅仅本人能从成员接口查询，关键词会留在服务端收据和备份里，也可能进入本机命令历史，不要输入秘密。

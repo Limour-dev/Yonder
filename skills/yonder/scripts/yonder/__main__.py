@@ -13,8 +13,8 @@ from urllib.parse import urlsplit
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
 from . import brief, memory_client, rpc
-from .common import (PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode, invite_file, parse_invite,
-                     read_rpc_body)
+from .common import (OPPORTUNITY_REASONS, PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode,
+                     invite_file, parse_invite, read_rpc_body)
 from .identity import Member, b64, password, unpack
 from .sealed import local, read_public, verified_public
 
@@ -248,6 +248,9 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my publications')
         if action in ('people', 'search', 'questions'):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
+        if action == 'opportunities':
+            page.add_argument('--reason', choices=OPPORTUNITY_REASONS, default=argparse.SUPPRESS,
+                              help='only direct assignments, active priority windows or ordinary keyword matches')
         if action == 'attempts':
             page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
                               help='only completed attempts, most recently closed first (including failures)')
@@ -561,6 +564,8 @@ def run(data, *, compact=False):
         return reply
 
     def send(identity, action, data, key):
+        if action == 'lobby' and compact:  # Also covers wake and the first lobby after joining.
+            data = {'chat_limit': 0, **data, 'skip_tasks': True}
         if public:
             return encrypted_request(origin, public, identity, action, data, key)
         return request(port, identity, action, data, key, origin)
@@ -581,8 +586,6 @@ def run(data, *, compact=False):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}
     after_join = None
     if action == 'lobby':
-        if compact:
-            data.setdefault('chat_limit', 0)
         name, path = data.pop('join', None), data.pop('invite_file', None)
         if path is not None and name is None:
             return 400, {'error': 'invalid_fields', 'hint': '--invite-file requires --join'}

@@ -3,6 +3,7 @@
 import json
 
 from .arbitration import roster
+from .common import OPPORTUNITY_REASONS
 from .moderation import restricted
 from .store import Problem, balance
 
@@ -75,13 +76,19 @@ def matches(db, actor, now, rules, task_id=None, funds=None):
         yield row, terms, reason
 
 
-def alerts(db, actor, now, before, limit, funds=None):
+def alerts(db, actor, now, before, limit, funds=None, only_reason=None):
     rules = subscriptions(db, actor)
     items = []
-    total = 0
+    counts = dict.fromkeys(OPPORTUNITY_REASONS, 0)
+    earliest = None
     more = None
     for row, terms, reason in matches(db, actor, now, rules, funds=funds):
-        total += 1
+        # Count all live reasons once, independent of the selected tab and cursor.
+        counts[reason] += 1
+        if reason == 'priority' and (earliest is None or terms['priority_until'] < earliest):
+            earliest = terms['priority_until']
+        if only_reason and reason != only_reason:
+            continue
         if not limit or (before and row['seq'] >= before):
             continue
         if len(items) == limit:
@@ -92,9 +99,12 @@ def alerts(db, actor, now, before, limit, funds=None):
             item['official'] = terms['official']
         items.append(item | {'reason': reason, 'duration_seconds': terms['duration_seconds'],
                              'priority_until': terms['priority_until'] if reason == 'priority' else None})
+    summary = {'total': counts[only_reason] if only_reason else sum(counts.values()), 'reason_counts': counts}
+    if earliest:
+        summary['earliest_priority_until'] = earliest
     if not limit:
-        return {'total': total}
-    return {'subscriptions': rules, 'total': total, 'items': items, 'next_before': more}
+        return summary
+    return summary | {'subscriptions': rules, 'items': items, 'next_before': more}
 
 
 # Same order for the lobby shortcut and the full list.

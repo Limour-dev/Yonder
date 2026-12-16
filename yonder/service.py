@@ -7,8 +7,8 @@ import re
 from . import (arbitration, attempts, bounties, delegation, fund, income, library, memory,
                moderation, names, opportunities, social)
 from .opportunities import eligible, priority_active
-from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, REQUEST_KEY, SOCIAL_WRITES, TRANSITIONS,
-                     WRITES, deadline_after, digest, encode)
+from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, OPPORTUNITY_REASONS, REQUEST_KEY,
+                     SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode)
 from .store import MAX_G, Problem, connect, transfer, uid, utc_now, wallet
 
 # Lengths in Unicode code points. IDs and stored invite digests are hex strings.
@@ -134,6 +134,12 @@ def validate(action, data, key):
         fields['cite_id'] = 32
     if action == 'lobby' and 'chat_limit' in data:
         fields['chat_limit'] = int
+    if action == 'lobby' and 'skip_tasks' in data:
+        fields['skip_tasks'] = bool
+    if action == 'opportunities' and 'reason' in data:
+        if data['reason'] not in OPPORTUNITY_REASONS:
+            raise Problem('invalid_fields', 'choose target, priority or keyword')
+        fields['reason'] = 8
     if action in ('bounties', 'bounty', 'reports', 'restrictions', 'delegations',
                   'fund', 'budget', 'ubi', 'show', 'list', 'archive', 'court', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
                   'work', 'deliveries', 'disputes', 'jury', 'attempts', 'invites', 'rare-names', 'name-notices'):
@@ -659,15 +665,16 @@ def query(db, actor, action, data, now, funds=None):
         # Keep the board, chat previews and account in the same read snapshot.
         identity = query(db, actor, 'me', {}, now)
         funds = wallet(db, actor)
-        tasks = task_page(db, actor, 'list', {'before': 0}, now, funds)
-        return identity | {'tasks': tasks, 'wallet': funds,
+        if not data.get('skip_tasks'):
+            identity['tasks'] = task_page(db, actor, 'list', {'before': 0}, now, funds)
+        return identity | {'wallet': funds,
                            'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0, funds=funds),
                            'work': opportunities.work_summary(db, actor, now),
                            'claim_windows': attempts.claim_windows(db, actor, now, identity),
                            'questions': library.question_counts(db, actor),
                            'chat': social.preview(db, actor, now, data.get('chat_limit', 10))}
     if action == 'opportunities':
-        return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE, funds)
+        return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE, funds, data.get('reason'))
     if action == 'work':
         return opportunities.work(db, actor, data['before'], now, page)
     if action in moderation.FIELDS:

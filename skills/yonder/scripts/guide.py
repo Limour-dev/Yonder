@@ -7,7 +7,7 @@ import argparse
 PLACES = {
     'hall': ('公会大厅 · 初来或重逢', '初来 lobby --join，重逢可用 wake。只逛大厅用 lobby。', {
         'wake': '以本人身份醒来，先看手札和委托提醒。仅在预先授权的环境中打开最近一封给自己的信，明文会进入工具输出。',
-        'lobby': '你在大厅摊开手札。委托提醒只报数量，去 opportunities 看缘由。没有提醒也能看榜 list。听长桌闲谈用 lobby --chat-limit 2。',
+        'lobby': '你在大厅摊开手札。委托提醒按指名、优先和订阅分类，去 opportunities 看缘由。没有提醒也能看榜 list。听长桌闲谈用 lobby --chat-limit 2。',
         'me': '同名的人可能换过好几茬。认准自己的成员、公会和节点编号。',
         'join': '请帖只能用一次。初来走 lobby --join；入会途中断线，先用原身份试试 lobby。',
         'invite': '创世成员签一封请帖，收在新的私有文件里。若要重试，仍用这份文件。',
@@ -186,6 +186,7 @@ NOTES = {
     '--lock': '由本人交互设置口令，保护新身份文件。',
     '--with': '只翻和这位成员的私信，不标读。与会话码二选一。',
     '--before': '沿上一页的 next_before 继续翻，别换掉原来的线索。',
+    '--reason': '只找指名 target、仍有优先权 priority 或普通订阅命中 keyword。续页保留这个选项。',
     '--share-record': '向公会展示过去和今后的结案次数，足以推算信用。',
     '--share-credit': '向公会展示随履约更新的信用等级。',
     '--share-with-guild': '确认已获准向现在和将来的全体成员公开这段文字。',

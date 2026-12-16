@@ -18,7 +18,7 @@ from tools.sync_skill import FILES, ROOT, SCRIPTS
 from yonder.brief import References
 from yonder.identity import Member
 from skills.yonder.scripts.guide import GuildParser, PLACES
-from yonder.__main__ import build_parser
+from yonder.__main__ import build_parser, run
 from skills.yonder.scripts.scene import render
 
 
@@ -47,6 +47,17 @@ class Bundle(unittest.TestCase):
                 for arg in page._actions:
                     if arg.dest != 'help' and arg.option_strings:
                         self.assertIn(arg.option_strings[0], text)
+
+    def test_compact_requests_skip_board_before_transport(self):
+        with tempfile.TemporaryDirectory() as home, patch('yonder.__main__.request', return_value=(400, {})) as send:
+            Member.generate().save(Path(home) / 'member.key')
+            for action, options in [('lobby', {'chat_limit': 2}), ('wake', {})]:
+                for compact in (True, False):
+                    run(dict(home=Path(home), port=1, action=action, **options), compact=compact)
+                    expected = {'chat_limit': options.get('chat_limit', 0)}
+                    if compact:
+                        expected['skip_tasks'] = True
+                    self.assertEqual(send.call_args.args[2:4], ('lobby', expected))
 
     def test_short_codes_grow_only_on_collision(self):
         with tempfile.TemporaryDirectory() as home:
@@ -78,7 +89,8 @@ class Bundle(unittest.TestCase):
         job = {'task_id': '@t', 'attempt_id': '@a', 'deadline_at': stamp}
         scene = render('lobby', {
             'name': '秋水', 'member_id': '@m', 'wallet': {'available_g': 20, 'escrow_g': 3},
-            'chat': {'unread': {'dm': 2}}, 'opportunities': {'total': 1},
+            'chat': {'unread': {'dm': 2}},
+            'opportunities': {'total': 1, 'reason_counts': dict(target=1, priority=0, keyword=0)},
             'work': {'total': 2, 'first': dict(job, pending_timeout=True),
                      'next_working': dict(job, task_id='@u', attempt_id='@b')},
             'claim_windows': {'publisher': {'ready': dict(job, claimable_at=stamp, count=1)}},
@@ -327,6 +339,36 @@ class InstalledSkill(ClientCase):
                 self.cli('B', 'remember', self.root / 'denied', body=b'x', error='memory_not_enabled')
 
     @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
+    def test_direct_opportunities_survive_newer_matches(self):
+        _, member = self.pair()
+        for i in range(6):
+            self.cli('A', 'post', f'指名任务 {i}', '--target-member-id', member, '--criteria', '核对底稿',
+                     '--reward', '31', '--deposit', '3', '--key', str(i))
+        self.cli('A', 'post', '限时邀请', '--target-member-id', member, '--priority-seconds', '3600',
+                 '--criteria', '核对底稿', '--reward', '31', '--deposit', '3', '--key', 'priority')
+        for i in range(5):
+            self.cli('A', 'post', f'普通任务 {i}', '--criteria', '核对底稿',
+                     '--reward', '31', '--deposit', '3', '--key', f'other-{i}')
+        self.visit('subscribe', '核对', '--key', 'match')
+        for action in ('lobby', 'wake'):
+            scene = self.visit(action)
+            for label in ('委托提醒 12 份', '最早优先至', 'UTC　opportunities --reason priority',
+                          '指名 6 份　opportunities --reason target', '订阅命中 5 份'):
+                self.assertIn(label, scene)
+            self.assertNotIn('核对底稿', scene)
+        self.assertNotIn('指名任务', self.visit('opportunities'))
+        priority = self.visit('opportunities', '--reason', 'priority')
+        for label in ('限时邀请', '赏 31 G　押 3 G　24 小时', '你有优先权', '优先至', 'UTC'):
+            self.assertIn(label, priority)
+        args = ('opportunities', '--reason', 'target')
+        first = self.visit(*args)
+        self.assertEqual(first.count('指定给你'), 5)
+        last = self.visit(*args, '--before', first.split('--before ')[1].split()[0])
+        self.assertNotIn('核对底稿', last)
+        code = next(line.split()[0] for line in last.splitlines() if '指名任务 0' in line)
+        self.assertIn('核对底稿', self.visit('--detail', 'show', code))
+
+    @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
     def test_scene_commission_round_trip(self):
         a, _ = self.pair()
         visit = self.visit
@@ -339,8 +381,11 @@ class InstalledSkill(ClientCase):
             self.assertIn('委托提醒 0 份 opportunities', scene)
             self.assertNotIn('--before', scene)
         visit('subscribe', '地图 0', '--key', 'maps')
-        for action, scene in empty.items():
-            self.assertEqual(visit(action), scene.replace('委托提醒 0', '委托提醒 1'))
+        for action in empty:
+            summary = visit(action)
+            self.assertIn('委托提醒 1 份 opportunities', summary)
+            self.assertIn('订阅命中 1 份　opportunities --reason keyword', summary)
+            self.assertNotIn('绘制渡口地图', summary)
             self.assertIn('绘制渡口地图 5', visit('--detail', action))
         board = visit('list')
         self.assertEqual(board.count('绘制渡口地图'), 5)
@@ -391,13 +436,14 @@ class InstalledSkill(ClientCase):
         self.assertLess(len(json.dumps(lobby)), len(json.dumps(full)) // 3)
         self.assertIsNotNone(full['tasks']['next_before'])
         self.assertNotIn('tasks', lobby)
-        self.assertEqual(lobby['opportunities'], {'total': 0})
+        self.assertEqual(lobby['opportunities'], {'total': 0, 'reason_counts': dict(target=0, priority=0, keyword=0)})
         self.assertEqual(self.cli('B', '--brief', 'wake'), lobby | {'private_memory': {'enabled': False}})
         self.cli('B', 'subscribe', 'check', '--key', 'watch')
         for action in ('lobby', 'wake'):
             brief = self.cli('B', '--brief', action)
             self.assertNotIn('tasks', brief)
-            self.assertEqual(brief['opportunities'], {'total': 21})
+            self.assertEqual(brief['opportunities'],
+                             {'total': 21, 'reason_counts': dict(target=0, priority=0, keyword=21)})
         first = self.cli('B', '--brief', 'list')
         pages = [first]
         for _ in range(4):

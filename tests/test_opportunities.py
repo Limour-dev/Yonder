@@ -1,5 +1,7 @@
 """Personal alerts follow live contract eligibility, not the public board cursor."""
 
+from unittest.mock import patch
+
 from tests.contracts import at
 from tests.guild import GuildTest, POST
 
@@ -35,6 +37,55 @@ class Opportunities(GuildTest):
         lobby = self.call(self.b, 'lobby')
         self.assertEqual(lobby['tasks']['items'][0]['task_id'], task['task_id'])
         self.assertEqual(lobby['opportunities']['total'], 1)
+
+    def test_compact_lobby_skips_board_independently_of_chat(self):
+        self.post('direct', target_member_id=self.bid)
+        self.call(self.a, 'chat', {'body': 'welcome'})
+        full = self.call(self.b, 'lobby', {'chat_limit': 0})
+        self.assertEqual(len(full.pop('tasks')['items']), 1)
+        with patch('yonder.service.task_page', side_effect=AssertionError('unexpected board query')):
+            compact = self.call(self.b, 'lobby', {'skip_tasks': True, 'chat_limit': 1})
+        self.assertEqual(compact['chat'].pop('public')[0]['preview'], 'welcome')
+        self.assertEqual(full['chat'].pop('public'), [])
+        self.assertEqual(compact, full)
+        self.reject('invalid_fields', self.b, 'lobby', {'skip_tasks': 1})
+        self.reject('invalid_fields', self.b, 'opportunities', {'reason': 'other', 'before': 0})
+
+    def test_filter_before_cursor_and_reclassify_at_priority_expiry(self):
+        def page(reason, before=0):
+            return self.call(self.b, 'opportunities', dict(reason=reason, before=before, with_account=True))
+
+        direct = [self.post(str(i), target_member_id=self.bid)['task_id'] for i in range(21)]
+        early = self.post('early', target_member_id=self.bid, priority_seconds=10)
+        late = self.post('late', target_member_id=self.bid, priority_seconds=20)
+        for i in range(21):
+            self.post('new-' + str(i))
+        self.assertEqual(page('target')['total'], 21)
+        self.assertEqual(page('priority')['total'], 2)
+        self.call(self.b, 'subscribe', {'keyword': 'test'})
+        self.call(self.b, 'subscribe', {'keyword': 'text'}, 'more')
+        counts = dict(target=21, priority=2, keyword=21)
+        self.assertEqual(self.call(self.b, 'lobby')['opportunities'], {
+            'reason_counts': counts, 'total': 44, 'earliest_priority_until': at(10)})
+        self.assertEqual({item['reason'] for item in self.alerts(self.b)['items']}, {'keyword'})
+        first = page('target')
+        self.assertEqual(first['reason_counts'], counts)
+        self.assertEqual(len(first['items']), 20)
+        last = page('target', first['next_before'])
+        self.assertEqual(last['total'], 21)
+        self.assertIsNone(last['next_before'])
+        self.assertEqual([r['task_id'] for r in first['items'] + last['items']], direct[::-1])
+        self.assertEqual([r['priority_until'] for r in page('priority')['items']], [at(20), at(10)])
+        self.now = at(10)
+        self.assertEqual(page('priority')['earliest_priority_until'], at(20))
+        self.assertEqual(page('priority')['total'], 1)
+        self.assertEqual(page('keyword')['total'], 22)
+        self.call(self.c, 'take', early)
+        self.assertEqual(page('keyword')['total'], 21)
+        self.call(self.b, 'decline-priority', late)
+        self.assertNotIn('earliest_priority_until', page('priority'))
+        self.assertEqual(page('priority')['items'], [])
+        self.assertEqual(page('keyword')['total'], 22)
 
     def test_private_keywords_replay_and_stale_unsubscribe(self):
         word = {'keyword': ' Straße '}
@@ -72,7 +123,8 @@ class Opportunities(GuildTest):
         page = self.alerts(self.b)
         self.assertEqual([i['reason'] for i in page['items']], ['target', 'priority'])
         self.assertNotIn(self.cid, str(page))
-        self.assertEqual(self.call(self.b, 'lobby')['opportunities'], {'total': 2})
+        self.assertEqual(self.call(self.b, 'lobby')['opportunities'], {
+            'total': 2, 'reason_counts': dict(target=1, priority=1, keyword=0), 'earliest_priority_until': at(10)})
         self.call(self.b, 'dismiss', priority)
         self.assertTrue(self.call(self.b, 'show', {'task_id': priority['task_id']})['can_decline_priority'])
         self.assertEqual(self.alerts(self.c)['total'], 0)

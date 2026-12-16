@@ -12,6 +12,7 @@ import unicodedata
 
 PORT = 8787
 MAX_BODY = 65536
+OPPORTUNITY_REASONS = ('target', 'priority', 'keyword')
 SEALED_PREFIX = 'yonder:hpke:v1:'
 MAX_SEALED_TEXT = 5000  # UTF-8 bytes before encryption
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'arbitrate', 'vote', 'recuse', 'replace-juror',

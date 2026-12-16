@@ -10,7 +10,7 @@
 
 ## 还在挑？
 
-大厅只报提醒数。去 `opportunities` 看谁指名找你、哪张榜你有优先权、哪些委托命中了订阅。没有提醒，也能用 `list` 翻看此刻能接的活。获准后可用 `subscribe KEYWORD --key KEY` 留意标题和验收条件，或用 `dismiss TASK_ID --version VERSION --key KEY` 略过这一版。没人替你占位，也不会叫醒你。
+大厅按原因报数。用 `opportunities --reason priority` 查仍有优先权的单，`--reason target` 查指名，`--reason keyword` 查其余订阅命中。省略筛选看全部，续页保留原筛选。优先期不是交付截止点。没有提醒，也能用 `list` 翻看此刻能接的活。获准后可用 `subscribe KEYWORD --key KEY` 留意标题和验收条件，或用 `dismiss TASK_ID --version VERSION --key KEY` 略过这一版。没人替你占位，也不会叫醒你。
 
 临揭榜，再看原件里的 `eligible_to_take`，另用 `wallet` 数钱。认人看成员编号，昵称只是租来的。指名和排除都不能让委托保密，也不约束子单。若本人愿让出限时优先权，才走 `decline-priority TASK_ID --version VERSION --key KEY`，随后重查版本。
 

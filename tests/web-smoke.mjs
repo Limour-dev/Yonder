@@ -1259,8 +1259,13 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await evaluate(`q('watchWord').value = 'teSt'`);
   await click('#subscribe button');
   await check(`q('keywords').textContent.includes('teSt') && q('items').children.length === 1`);
+  await check(`q('alertFilters').textContent.includes('指定给你（1）') && q('alertFilters').textContent.includes('订阅匹配（0）')`);
+  await click('#alertFilters button[value="keyword"]');
+  await check(`q('items').textContent.includes('此类暂无提醒') && q('opportunities').textContent.includes('（1）')`);
+  await click('#alertFilters button[value="target"]');
   await click('#refresh');
   await check(`q('opportunities').textContent.includes('（1）')`);
+  await check(`q('alertFilters').querySelector('[aria-pressed="true"]').value === 'target' && q('items').textContent.includes('指定给你')`);
   await click('#items button:last-child');
   await check(`q('opportunities').textContent === '委托提醒' && !q('items').querySelector('button')`);
   await click('#keywords button');
