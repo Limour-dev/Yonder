@@ -27,7 +27,7 @@ class Cost:
 
 
 class Handbook(ClientCase):
-    costs = None  # Only the three contract handoffs, not the parallel trials.
+    costs = None  # Only the three handoffs used for the cost comparison.
 
     def client_reply(self, result, error):
         # Count the actual streams before JSON parsing; retain no arguments or content.
@@ -183,6 +183,73 @@ class Handbook(ClientCase):
             self.assertCountEqual(current['member_ids'], [ids['B'], ids['C']])
         self.check_payment(task, attempt, observed, ids['C'])
         self.check_costs(with_space, invite_f)
+
+    def test_voluntary_fork_is_an_independent_space(self):
+        ids = self.members()
+        terms = ('--duration-seconds', '3600')
+        task = self.cli('A', 'post', '手册提纲', '--criteria', '给出一种结构', '--reward', '500',
+                        '--deposit', '100', *terms, '--key', 'post')['task_id']
+        attempt = self.cli('B', 'take', task, '--version', '1', *terms, '--key', 'take')['attempt_id']
+        team = self.cli('C', 'group', '校样', ids['B'], ids['D'], '--key', 'team')['room_id']
+        source = self.shared_space(team, ids)
+        invite = self.cli('C', 'offer-space', source, 'invite', ids['D'], '--version', '2', '--key', 'd')
+        self.cli('D', 'decide-space', invite['offer_id'], 'accept', '--key', 'join')
+        share = ('--version', '3', '--share-with-future')
+        self.cli('C', 'publish-brief', source, *share, '--base-revision', '0', '--key', 'plan',
+                 body='仅原组：问答体'.encode())
+        work = self.cli('C', 'open-work', source, '手册', *share, '--key', 'draft', body=b'FAQ')['work_id']
+        self.cli('B', 'claim-work', work, *share, '--revision', '1', *terms, '--key', 'claim')
+        roster = self.cli('C', 'space', source)
+        original = self.cli('C', 'work-item', work)
+        brief = self.cli('D', 'space-brief', source)
+
+        # C is away. D cannot extend the original roster but can start with an empty one.
+        self.cli('D', 'offer-space', source, 'invite', ids['F'], '--version', '3', '--key', 'no', error='forbidden')
+        create = ('create-space', team, '手册', '--key', 'separate')
+        branch = self.cli('D', *create)['space_id']
+        self.assertNotEqual(branch, source)
+        self.assertEqual(self.cli('D', 'space', branch)['member_ids'], [ids['D']])
+        self.assertEqual(self.cli('D', 'space-brief', branch)['revision'], 0)
+        self.assertEqual(self.cli('D', 'space-work', branch)['items'], [])
+        self.cli('D', 'experiments', branch, '--work-id', work, error='not_found')
+        for peer in 'BF':
+            self.cli('D', 'offer-space', branch, 'invite', ids[peer], '--version', '1', '--key', peer)
+        offer, = self.cli('B', 'space-offers')['items']
+        self.cli('B', 'decide-space', offer['offer_id'], 'decline', '--key', 'decline')
+        self.cli('B', 'space', branch, error='not_found')
+        # D's own outline is cleared for the new audience, including future members.
+        outline = '步骤体：按操作顺序列举，每步写明预期结果。'
+        self.cli('D', 'publish-brief', branch, '--version', '1', '--share-with-future', '--base-revision', '0',
+                 '--key', 'plan', body=outline.encode())
+        visit = self.late_reader
+        offer, = visit('space-offers')['items']
+        self.assertEqual((offer['space_id'], offer['maintainer_id']), (branch, ids['D']))
+        visit('space-brief', branch, error='not_found')
+        visit('decide-space', offer['offer_id'], 'accept', '--key', 'join')
+        joined = visit('space', branch)
+        self.assertNotIn('room_id', joined)
+        self.assertCountEqual(joined['member_ids'], [ids['D'], ids['F']])
+        self.assertEqual(visit('space-brief', branch)['body'], outline)
+        visit('messages', team, error='not_found')
+        visit('space-brief', source, error='not_found')
+        visit('work-item', work, error='not_found')
+        visit('send-space', branch, '--version', '2', '--key', 'feedback', body=b'add examples')
+
+        # C returns. The creation retry is not a reset, and neither maintainer owns the other's space.
+        self.assertEqual(self.cli('D', *create)['space_id'], branch)
+        self.assertEqual(self.cli('C', 'space', source), roster)
+        self.assertEqual(self.cli('C', 'work-item', work), original)
+        self.assertEqual(self.cli('C', 'space-brief', source), brief)
+        self.cli('C', 'space', branch, error='not_found')
+        self.cli('D', 'leave-space', source, '--version', '3', '--key', 'out')
+        self.cli('D', 'space-brief', source, error='not_found')
+        self.cli('D', 'work-item', work, error='not_found')
+        self.assertEqual(self.cli('D', 'space-messages', branch)['items'][0]['body'], 'add examples')
+        self.assertEqual(visit('space', branch), joined)
+        self.assertEqual(self.cli('B', 'work-item', work)['claimant_id'], ids['B'])
+        self.cli('D', 'submit', attempt, '--key', 'wrong-worker', body=outline.encode(), error='forbidden')
+        self.check_funds(500, 900, 600)
+        self.settle(task, attempt, '每节列出一个常见问题，随后给出答案和示例。', ids['C'])
 
     def test_parallel_routes_and_partial_read_counterexample(self):
         ids = self.members()
@@ -390,6 +457,9 @@ class Handbook(ClientCase):
         answer = ('如何找回已读更正？从 inbox 分别取同名群的 ROOM，CLI 和 Skill（--full）都用 messages ROOM '
                   '核对回复和作者，取 reply_to_id，再用 message REPLY_TO_ID --room-id ROOM。'
                   '未读不含已标读消息，群外不能读，同名单也不能跨群查询。' + observed)
+        self.settle(task, attempt, answer, offline_member)
+
+    def settle(self, task, attempt, answer, member_c):
         self.phase = 'after.submit'
         self.cli('B', 'submit', attempt, '--key', 'submit', body=answer.encode())
         self.phase = 'checks.denied'
@@ -407,9 +477,9 @@ class Handbook(ClientCase):
             history = self.cli(who, 'history', '--event-id', receipt['event_id'])
             self.assertEqual(history['event_task']['attempt_id'], attempt)
             self.assertEqual(history['event_totals']['net_delta_g'], net)
-        # Audit C's test balance without signing another request as the offline member.
+        # Audit C's test balance without signing another request as C.
         with connect(self.guild, readonly=True) as db:
-            self.assertEqual(wallet(db, offline_member), dict(available_g=1000, escrow_g=0))
+            self.assertEqual(wallet(db, member_c), dict(available_g=1000, escrow_g=0))
         for who in 'DEF':
             funds = self.cli(who, 'wallet')
             self.assertEqual((funds['available_g'], funds['escrow_g']), (1000, 0))

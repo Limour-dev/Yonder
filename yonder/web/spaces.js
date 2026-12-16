@@ -28,13 +28,14 @@ async function spaceReceipt(receipt) {
   return `操作成功 · 收据 ${receipt.event_id}`;
 }
 
-function startSpace(room) {
-  spaceView(text('h3', '建立协作空间'), text('p', `来源群 ${room.room_id} · 只有你会加入。`));
+function startSpace(room_id) {
+  spaceView(text('h3', '建立协作空间'), text('p', `来源群 ${room_id} · 只有你会加入。`),
+    text('p', '请另写受邀人可见的名称。新空间不继承名单、资料或合同。'));
   const form = $('newSpace');
   form.hidden = false;
   form.onsubmit = event => {
     event.preventDefault();
-    const data = {room_id: room.room_id, title: form.elements.title.value};
+    const data = {room_id, title: form.elements.title.value};
     run(() => write('create-space', data, spaceReceipt));
   };
 }
@@ -81,10 +82,12 @@ async function showSpace(space_id) {
     socialButton('空间简报', () => spaceBrief(space_id)),
     socialButton('异议窗口与决议', () => windowList(space_id)),
     socialButton('实验记录与反例', () => experimentList(space_id)));
-  if (item.room_id) content.append(socialButton('查看原群讨论与提案', async () => {
-    view('conversations');
-    await Promise.all([thread(item.room_id), inbox()]);
-  }));
+  if (item.room_id) {
+    content.append(socialButton('查看原群讨论与提案', async () => {
+      view('conversations');
+      await Promise.all([thread(item.room_id), inbox()]);
+    }), socialButton('从原群另建空白空间', () => startSpace(item.room_id)));
+  }
   function offer(kind, member_id) {
     const note = kind === 'invite' ? '邀请加入？对方可见空间名和你的 ID。' : '提名接任维护？换手后旧邀请全部失效。';
     if (!confirm(`${member_id}：${note}`)) return;

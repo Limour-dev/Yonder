@@ -284,7 +284,7 @@ function renderThread(page, {unread, before, origin}) {
     $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
     if (room.kind === 'group') {
       $('proposal').append(socialButton('本群提案与投票', () => pollList({room})),
-        socialButton('发起提案', () => proposePoll(room)), socialButton('建立协作空间', () => startSpace(room)));
+        socialButton('发起提案', () => proposePoll(room)), socialButton('建立协作空间', () => startSpace(room.room_id)));
     }
     if (room.kind === 'dm') {
       const peer = room.members.find(m => m.member_id !== member).member_id;

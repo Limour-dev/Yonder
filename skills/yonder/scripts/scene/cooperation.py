@@ -319,6 +319,7 @@ def spaces(action, r):
         yield f"  异议窗口与决议 space-windows {r['space_id']}"
         if 'room_id' in r:
             yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"
+            yield '  从原群另建空白空间 help create-space'
         if 'outgoing' in r:
             yield '  邀请或提名 help offer-space'
             for o in r['outgoing']:

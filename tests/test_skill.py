@@ -686,7 +686,10 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         code = last.split('decide-space ')[1].split()[0]
         self.assertIn('已接受入组邀请', self.visit('decide-space', code, 'accept', '--key', 'yes'))
         ref = self.visit('spaces').split('查看 space ')[1].split()[0]
-        self.assertIn('名单版本 2', self.visit('space', ref))
+        detail = self.visit('space', ref)
+        self.assertIn('名单版本 2', detail)
+        self.assertIn('从原群另建空白空间 help create-space', detail)
+        group = detail.split('messages ')[-1].split()[0]
         first = self.visit('send-space', ref, '--version', '2', '--key', 'first', body=b'begin')
         message = first.split('space-message ')[1].split()[1]
         for i in range(5):
@@ -725,7 +728,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertEqual(last.count('work-item '), 1)
         self.assertNotEqual(last.split('work-item ')[1].split()[0], work)
         self.assertIn('已退出空间', self.visit('leave-space', ref, '--version', '2', '--key', 'out'))
-        own = self.visit('create-space', room, 'team', '--key', 'new').split('查看 space ')[1].split()[0]
+        own = self.visit('create-space', group, 'team', '--key', 'new').split('查看 space ')[1].split()[0]
         self.assertIn('已发出入组邀请', self.visit('offer-space', own, 'invite', a, '--version', '1', '--key', 'ask'))
         self.assertIn('撤回 decide-space', self.visit('space', own))
 

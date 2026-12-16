@@ -2,12 +2,50 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {trial} from './trial.mjs';
 
-test('Space experiments: find a failed attempt, publish a counterexample and share a new record', async t => {
+test('Another route from the same group starts blank, even with the same title', async t => {
   const {login, click, check, evaluate, guild, root, cli} = await trial(t);
   const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
   cli(['invite', `${root}/C.invite`]);
   cli(['join', '', `${root}/C.invite`], '', 'C');
   const {room_id} = cli(['group', 'team', founder, '--key', 'group'], '', 'C');
+  const {space_id} = cli(['create-space', room_id, 'guide', '--key', 'source'], '', 'C');
+  cli(['publish-brief', space_id, '--version', '1', '--base-revision', '0', '--share-with-future', '--key', 'plan'],
+    'original only', 'C');
+  cli(['offer-space', space_id, 'invite', founder, '--version', '1', '--key', 'offer'], '', 'C');
+  await login('B');
+  await click('#quickLinks button');
+  await click('#spaceContent article button');
+  const before = cli(['space', space_id], '', 'C');
+  await click('#spaceContent > button:nth-of-type(5)');
+  await check(`q('spaceBrief').elements.body.value==='original only'`);
+  await evaluate(`q('spaceBrief').elements.share.checked=true`);
+  await click('#spaceContent > button');
+  await check(`!visible('spaceInvite') && q('spaceContent').textContent.includes('从原群另建空白空间')`);
+  await click('#spaceContent > button:nth-of-type(9)');
+  await check(`visible('newSpace') && !q('newSpace').elements.title.value && q('spaceContent').textContent.includes('${room_id}')`);
+  await evaluate(`q('newSpace').elements.title.value='guide'`);
+  await click('#newSpace button');
+  const [branch] = cli(['spaces']).items.filter(s => s.space_id !== space_id);
+  const space = cli(['space', branch.space_id]);
+  assert.equal(space.room_id, room_id);
+  assert.deepEqual(space.member_ids, [founder]);
+  await click('#spaceContent > button:nth-of-type(5)');
+  await check(`visible('spaceBrief') && !q('spaceBrief').elements.body.value && !q('spaceBrief').elements.share.checked`);
+  await evaluate(`q('spaceBrief').elements.body.value='new outline'; q('spaceBrief').elements.share.checked=true`);
+  await click('#spaceBrief button');
+  assert.equal(cli(['space-brief', branch.space_id]).body, 'new outline');
+  assert.equal(cli(['space-brief', space_id], '', 'C').body, 'original only');
+  assert.deepEqual(cli(['space', space_id], '', 'C'), before);
+});
+
+test('Space experiments: find a failed attempt, publish a counterexample and share a new record', async t => {
+  const {login, click, check, evaluate, guild, root, cli} = await trial(t);
+  const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
+  cli(['invite', `${root}/C.invite`]);
+  cli(['join', '', `${root}/C.invite`], '', 'C');
+  cli(['invite', `${root}/D.invite`]);
+  const peer = cli(['join', '', `${root}/D.invite`], '', 'D').member_id;
+  const {room_id} = cli(['group', 'team', peer, '--key', 'group'], '', 'C');
   const {space_id} = cli(['create-space', room_id, 'manual', '--key', 'space'], '', 'C');
   const note = {title: '<i>index</i>', hypothesis: 'fast', conditions: 'offline', method: 'cache', observations: 'slow',
     conclusion: 'avoid', scope: 'v1', failed_attempts: 'retry', unverified: 'v2', sources: 'log'};
@@ -17,6 +55,7 @@ test('Space experiments: find a failed attempt, publish a counterexample and sha
   await login('B');
   await click('#quickLinks button');
   await click('#spaceContent article button');
+  await check(`!q('spaceContent').textContent.includes('原群') && !q('spaceContent').textContent.includes('${room_id}')`);
   await click('#spaceContent > button:nth-of-type(7)');
   await evaluate(`q('experimentSearch').elements.keyword.value='retry'; q('experimentSearch').elements.negative.checked=true`);
   await click('#experimentSearch button');
