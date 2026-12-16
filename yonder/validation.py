@@ -87,6 +87,8 @@ def validate(action, data, key):
         fields['outside_attempt_id'] = 32
     if action in ('chat', 'dm', 'send', 'send-space') and 'reply_to_id' in data:
         fields['reply_to_id'] = 32
+    if action == 'space-brief':
+        fields.update({k: int for k in ('revision', 'compare_with') if k in data})
     if action in ('open-poll', 'open-space-poll'):
         if 'quorum' in data:
             fields['quorum'] = int
@@ -218,7 +220,7 @@ def validate(action, data, key):
             if value is not True:
                 raise Problem('invalid_fields', f'set {field} to true or omit it')
         elif limit is int:
-            lower = 0 if field in ('before', 'publisher_refund_g', 'price_g', 'min_reward_g', 'max_deposit_g') else 1
+            lower = 0 if field in ('before', 'base_revision', 'publisher_refund_g', 'price_g', 'min_reward_g', 'max_deposit_g') else 1
             upper = MAX_DURATION if field.endswith('_seconds') else MAX_G
             if field == 'chat_limit':
                 lower, upper = 0, PAGE_SIZE

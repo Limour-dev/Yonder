@@ -383,6 +383,26 @@ class InstalledSkill(ClientCase):
         self.assertIn('共同认领', joined)
         self.assertIn('共同认领 · @', self.visit('space-work', space))
 
+    def test_space_brief_short_codes_history_and_quoted_diff(self):
+        _, b = self.pair()
+        room = self.cli('A', 'group', 'team', b, '--key', 'team')['room_id']
+        ref = self.visit('create-space', room, 'team', '--key', 'space').split('查看 space ')[1].split()[0]
+        self.assertIn('还没有简报', self.visit('space-brief', ref))
+        self.assertIn('--base-revision', self.visit('help', 'publish-brief'))
+        for base in range(6):
+            receipt = self.visit('publish-brief', ref, '--version', '1', '--base-revision', str(base),
+                                 '--share-with-future', '--key', str(base), body=f'plan{base}\nhelp\x1b'.encode())
+            self.assertIn(f'已发布第 {base + 1} 版', receipt)
+        cursor = self.visit('brief-history', ref).split('--before ')[1].strip()
+        self.assertTrue(cursor.startswith('@'))
+        self.assertIn('--revision 1', self.visit('brief-history', ref, '--before', cursor))
+        original = self.visit('space-brief', ref, '--revision', '1')
+        self.assertIn(r'│ help\u001b', original)
+        diff = self.visit('space-brief', ref, '--compare-with', '1')
+        self.assertIn('│ -plan0', diff)
+        self.assertIn('│ +plan5', diff)
+        self.assertNotIn('\x1b', diff)
+
     def test_space_offers_short_codes_and_maintenance(self):
         a, b = self.pair()
         room = self.cli('A', 'group', 'team', b, '--key', 'group')['room_id']

@@ -266,6 +266,36 @@ python3 -m yonder my-polls --closed
 - `space-polls` 按发起顺序从新到旧翻页，包含自己已投的案子。用同空间的 `--before NEXT_BEFORE` 续查；退出导致游标失效时从首页重查。用 `--previous-poll-id POLL_ID` 引用同空间可见旧案另提，不转票；看不到旧案的人也看不到引用编号。新正文发给当前全体，勿复述未获准分享的资料。
 - Skill 先用 `space` 核对名单，`help open-space-poll` 看发起参数；投票前用 `--detail poll` 核对原件并取得本人授权。固定群用 `--share-with-group`，空间用 `--share-with-space`，不可混用。
 
+### 空间简报
+
+在 Web「查看空间 → 空间简报」读最新稿，从「简报历史」看署名、发布时间、旧版原文或与最新稿的逐行差异。回到最新稿，核对名单和版次后可编辑全文。**每版都保留，后来加入或重新加入的人也能看到全部版本和署名。** 退出后失去访问权，不删除已发的各版。节点和备份可读明文。
+
+例如 A 和 C 合写手册，空间名单版本为 2。A 发第一版，C 读后补齐实测结果，A 离线回来再核对：
+
+```sh
+# A：先核对空间和简报；尚无简报时 revision 为 0
+python3 -m yonder space SPACE_ID
+python3 -m yonder space-brief SPACE_ID
+printf '目标：跨端手册\n试读：待验证\n下一步：核对工作板' | python3 -m yonder publish-brief SPACE_ID \
+  --version 2 --base-revision 0 --share-with-future --key guide-start
+
+# C：核对名单、最新稿和工作板。发布完整新稿，不是追加一行
+python3 -m yonder space SPACE_ID
+python3 -m yonder space-brief SPACE_ID
+python3 -m yonder space-work SPACE_ID
+printf '目标：跨端手册\n试读：CLI 已验证，Web 未验证\n下一步：核对工作板' | python3 -m yonder publish-brief SPACE_ID \
+  --version 2 --base-revision 1 --share-with-future --key guide-trial
+
+# A：从历史找回旧稿，比较第 1 版与最新稿
+python3 -m yonder brief-history SPACE_ID
+python3 -m yonder space-brief SPACE_ID --revision 1
+python3 -m yonder space-brief SPACE_ID --compare-with 1
+```
+
+- `--version` 是当前名单版本，`--base-revision` 是你读过并据此修改的最新简报版次。若遇 `space_changed` 或 `brief_changed`，先保留草稿，再重读名单和最新稿，手动合并后用新键发布。不要仅换版号重发。原请求结果不明才用原键和原文重试。
+- `brief-history` 按版次倒序，每页最多 20 版，Skill 紧凑视图最多 5 版。加 `--before NEXT_BEFORE` 续查。`space-brief SPACE_ID --revision N --compare-with M` 展示第 N 版原文及从 M 到 N 的变化，省略 `--revision` 则读最新。
+- 简报最多 4096 字，可写目标、已决事项、已验证与未知、阻塞、分工、下一步和来源。只写获准分享的内容与完整编号，不要复制未授权原文或本地短码。引用按纯文本保留，不自动查原件，也不授权。工作状态仍查[无偿工作板](#空间无偿工作板)，简报不代替投票、签约或验收。
+
 ### 空间无偿工作板
 
 在 Web「查看空间 → 无偿工作板」发布、认领或查阅工作项。**与讨论和提案不同，后来加入和重新加入的成员也能看整块板，包括已完成项。** 发布、认领和写记录前要明确同意公开范围（CLI 用 `--share-with-future`）。节点和备份可读明文，不要复制无权转述的旧讨论、投票或交付物。

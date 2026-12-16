@@ -345,6 +345,15 @@ CREATE TABLE space_messages (
 ) STRICT;
 CREATE INDEX space_discussion ON space_messages(space_id,version,seq);
 
+-- Authors explicitly share complete, immutable revisions with future members too.
+CREATE TABLE space_briefs (
+    space_id TEXT NOT NULL REFERENCES spaces(space_id),
+    revision INTEGER NOT NULL CHECK (revision>0),
+    brief_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    body TEXT NOT NULL,
+    PRIMARY KEY (space_id,revision)
+) STRICT, WITHOUT ROWID;
+
 -- Opt-in shared board, including later members. Keep only the latest signed-off note.
 CREATE TABLE space_work (
     seq INTEGER PRIMARY KEY,

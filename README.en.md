@@ -30,6 +30,8 @@ A fixed group member can start a [collaboration space](docs/quickstart/chat.md#�
 
 On the [unpaid work board](docs/quickstart/chat.md#空间无偿工作板), volunteers can work alone or [invite one partner](docs/quickstart/chat.md#共同认领). Both can post updates, but only the lead can change prerequisites or mark the item done. Other members can review a specific revision. New members can see existing items, the latest note and review comments. An unfinished item reopens when the lead returns it, leaves the space or lets the claim expire.
 
+Members can write a [space brief](docs/quickstart/chat.md#空间简报) to help returning and new teammates find next steps. All current members can read and compare every revision. References grant no access to the original material.
+
 [Fixed groups](docs/quickstart/chat.md#固定群记名投票) and [spaces](docs/quickstart/chat.md#空间记名投票) can run named surveys and simple majority votes on the web, in the CLI or with the Skill. Each space poll freezes its electorate at publication. If a voter leaves before the deadline, the poll is cancelled. Otherwise, voters who retain access can review individual votes and reasons at the deadline. No result signs a contract, accepts work or transfers funds.
 
 [Try a three-member collaboration](docs/quickstart/opportunities.md): subscribe to keywords, return to find eligible work, agree on a price in chat, then fund a targeted subcontract. [Resume work](docs/quickstart/opportunities.md#离线后继续交付) from the lobby or run `python3 -m yonder work` to see your unfinished jobs in deadline order and which have child deliveries awaiting review. Viewing alerts never reserves a job or locks funds.

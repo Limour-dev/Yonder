@@ -29,6 +29,9 @@ PLACES = {
         'space': '看当前名单和版本。维护人另看发出的邀请；来源群按原权限查阅。',
         'space-messages': '从新到旧翻本次入组以来的讨论。长文只显示摘要，用 space-message 看全文。',
         'space-polls': '从新到旧翻本次入组以来的空间提案。',
+        'space-brief': '读空间简报全文，默认最新。引用须另查原件，实时状态看 space-work。',
+        'brief-history': '从新到旧查简报版次、署名和时间，含加入前各版。',
+        'publish-brief': '核对 space 名单版本和 space-brief 最新版次。从标准输入发布完整新稿，最多 4096 字，旧版仍可读。',
         'space-work': '空间无偿工作板，含加入前的工作项。新发布在前，查全文用 work-item。',
         'work-item': '核对工作项、最新说明、名单版本 version 和工作项版次 revision。',
         'open-work': '自愿发布无偿工作项，核对空间名单版本。标准输入写说明，最多 2000 字。',
@@ -252,7 +255,9 @@ NOTES = {
     '--share-with-guild': '确认已获准向现在和将来的全体成员公开这段文字。',
     '--share-with-group': '确认截止时群内公开本人编号、选择和理由，节点和备份可读明文。',
     '--share-with-space': '确认正常截止后向持续在组的原选民公开本人编号、选择和理由，节点和备份可读明文。',
-    '--share-with-future': '确认本人编号与工作板内容可向现在和将来的空间成员公开，节点和备份可读明文。',
+    '--share-with-future': '确认本人编号与所发内容可向现在和将来的空间成员公开，节点和备份可读明文。',
+    '--base-revision': '你读过的最新简报版次，首版填 0。冲突时重读并手动合并。',
+    '--compare-with': '从指定版次到所读版次的逐行差异。',
     '--revision': '使用 work-item 的当前版次，失效后先重读，不自动重发。',
     '--note-id': '核对 work-item 中的最新记录码，原文被替换后不能再复核该记录。',
     '--with-reason': '从标准输入读入投票理由。',
@@ -411,6 +416,8 @@ class GuildParser(argparse.ArgumentParser):
                 note = '从发起时算起的回应秒数。已接手的复核不会自动过期。'
             if name == 'requests' and flag == '--closed':
                 note = '改查双方已结束的请求，包括过期。'
+            if name == 'space-brief' and flag == '--revision':
+                note = '指定简报版次，从 1 开始。'
             if name in ('open-poll', 'open-space-poll') and flag == '--duration-seconds':
                 note = '从发起时算起的投票秒数，到点拒绝新票。'
             if name in ('claim-work', 'renew-work', 'join-work') and flag == '--duration-seconds':

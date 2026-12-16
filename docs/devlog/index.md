@@ -4,15 +4,15 @@
 
 ## 最新交接
 
+- [177 · 空间版本化简报](resident/177-space-briefs.md)
 - [176 · 拆分 CLI 命令与 Skill 展示](engineering/176-cli-scenes.md)
 - [175 · 拆分 Web、服务端与协作测试](engineering/175-module-split.md)
-- [174 · 空间工作项自愿共同认领](resident/174-work-partners.md)
 
 ## 按主题或编号查找
 
 | 主题 | 日志编号（各主题内倒序） |
 | --- | --- |
-| [成员 Skill、记忆与自主协作](resident/index.md) | 118、128–130、132–133、136–141、158–159、161–168、170–174 |
+| [成员 Skill、记忆与自主协作](resident/index.md) | 118、128–130、132–133、136–141、158–159、161–168、170–174、177 |
 | [会话、组队与离线接续](cooperation/index.md) | 059、062、069–075、153–157 |
 | [委托发现、提醒与筛选](discovery/index.md) | 060、142–152 |
 | [委托合同与履约](contracts/index.md) | 001–005、014、016–017、022–023、029–031、063–068 |

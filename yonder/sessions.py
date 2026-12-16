@@ -18,6 +18,7 @@ READ_ACTIONS = frozenset({
     'my-polls', 'polls', 'space-polls', 'poll', 'requests', 'request',
     'handoffs', 'handoff',
     'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
+    'space-brief', 'brief-history',
     'space-work', 'work-item', 'work-reviews',
 })
 TTL = 15 * 60

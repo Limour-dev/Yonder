@@ -1,5 +1,7 @@
 """Opt-in spaces. A source room is a link, never an access grant in either direction."""
 
+from difflib import unified_diff
+
 from .social import membership
 from .store import Problem
 
@@ -12,6 +14,8 @@ FIELDS = {
     'send-space': {'space_id': 32, 'version': int, 'body': 1000},
     'space-messages': {'space_id': 32, 'before': int},
     'space-message': {'space_id': 32, 'message_id': 32},
+    'space-brief': {'space_id': 32}, 'brief-history': {'space_id': 32, 'before': int},
+    'publish-brief': {'space_id': 32, 'version': int, 'base_revision': int, 'body': 4096, 'share_with_future': bool},
 }
 MAX_SEATS = 32  # Includes pending invitations; keeps the roster and outgoing list bounded.
 MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 404)
@@ -82,6 +86,13 @@ def mutate(db, actor, action, data, event, now):
     space = current(db, actor, ref)
     if data['version'] != space['version']:
         raise Problem(*CHANGED)
+    if action == 'publish-brief':
+        latest = latest_brief(db, ref)
+        if data['base_revision'] != latest:
+            raise Problem('brief_changed', 'read space-brief and merge changes before publishing', 409)
+        db.execute('INSERT INTO space_briefs(space_id,revision,brief_id,body) VALUES (?,?,?,?)',
+                   (ref, latest + 1, event, data['body']))
+        return ref, dict(space_id=ref, revision=latest + 1)
     if action == 'send-space':
         reply = data.get('reply_to_id')
         if reply:
@@ -160,7 +171,50 @@ def discussion(db, space, data, page):
     return page(db, sql + ' ORDER BY m.version DESC,m.seq DESC LIMIT ?', params, cursor='message_id')
 
 
+def latest_brief(db, ref):
+    return db.execute('SELECT coalesce(max(revision),0) FROM space_briefs WHERE space_id=?', (ref,)).fetchone()[0]
+
+
+def brief(db, space, data, page):
+    # References are plain text. Never resolve or embed the source on behalf of readers.
+    ref = space['space_id']
+    latest = latest_brief(db, ref)
+    result = dict(space_id=ref, version=space['version'], latest_revision=latest)
+    columns = 'b.revision,b.brief_id,e.actor AS author_id,e.created_at AS published_at'
+    source = 'FROM space_briefs b JOIN events e ON e.id=b.brief_id WHERE b.space_id=?'
+    missing = ('not_found', 'choose a revision from brief-history in this space', 404)
+    if 'before' in data:
+        bound = latest + 1
+        if before := data['before']:
+            anchor = db.execute('SELECT revision FROM space_briefs WHERE space_id=? AND brief_id=?',
+                                (ref, before)).fetchone()
+            if not anchor:
+                raise Problem(*missing)
+            bound = anchor[0]
+        sql = f'SELECT {columns} {source} AND b.revision<? ORDER BY b.revision DESC LIMIT ?'
+        return result | page(db, sql, (ref, bound), cursor='brief_id')
+
+    revision = data.get('revision', latest)
+    if not revision and 'compare_with' not in data:
+        return result | dict(revision=0)
+
+    def read(number):
+        row = db.execute(f'SELECT {columns},b.body {source} AND b.revision=?', (ref, number)).fetchone()
+        if not row:
+            raise Problem(*missing)
+        return dict(row)
+
+    result.update(read(revision))
+    if base := data.get('compare_with'):
+        old = read(base)['body']
+        diff = unified_diff(old.split('\n'), result['body'].split('\n'), f'r{base}', f'r{revision}', lineterm='')
+        result.update(compare_with=base, diff='\n'.join(diff))
+    return result
+
+
 def query(db, actor, action, data, page):
+    if action in ('space-brief', 'brief-history'):
+        return brief(db, current(db, actor, data['space_id']), data, page)
     if action in ('space-messages', 'space-message'):
         space = current(db, actor, data['space_id'])
         return {'space_id': data['space_id']} | discussion(db, space, data, page)

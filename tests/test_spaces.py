@@ -19,6 +19,71 @@ class SpaceTest(GuildTest):
 
 
 class Spaces(SpaceTest):
+    def test_brief_history_requires_membership_but_does_not_unlock_sources(self):
+        note = self.call(self.b, 'send-space', self.ref | dict(version=1, body='private notes'))
+        draft = self.ref | dict(version=1, base_revision=0, body='source ' + note['message_id'], share_with_future=True)
+        history = self.ref | dict(before=0)
+        self.assertEqual(self.call(self.b, 'space-brief', self.ref)['revision'], 0)
+        self.assertEqual(self.call(self.b, 'brief-history', history)['items'], [])
+        self.reject('invalid_fields', self.b, 'publish-brief', draft | dict(share_with_future=False))
+        self.reject('invalid_integer', self.b, 'publish-brief', draft | dict(base_revision=-1))
+        for body in (' ', 'x' * 4097):
+            self.reject('invalid_text', self.b, 'publish-brief', draft | dict(body=body))
+        first = self.call(self.b, 'publish-brief', draft)
+        offer = self.offer(self.aid)
+        for actor in (self.a, self.c):  # Founder with a pending invite; source group member.
+            self.reject('not_found', actor, 'space-brief', self.ref)
+            self.reject('not_found', actor, 'brief-history', history)
+            self.reject('not_found', actor, 'publish-brief', draft)
+        self.call(self.a, 'decide-space', offer | dict(response='accept'))
+        latest = self.call(self.a, 'space-brief', self.ref)
+        self.assertEqual((latest['body'], latest['author_id'], latest['brief_id']),
+                         (draft['body'], self.bid, first['event_id']))
+        self.assertNotIn('private notes', str(latest))
+        self.reject('not_found', self.a, 'space-message', self.ref | dict(message_id=note['message_id']))
+        update = draft | dict(base_revision=1, body='new text')
+        self.reject('space_changed', self.b, 'publish-brief', update, 'old-roster')
+        self.call(self.a, 'publish-brief', update | dict(version=2))
+        self.call(self.a, 'leave-space', self.ref | dict(version=2))
+        self.reject('not_found', self.a, 'space-brief', self.ref | dict(revision=2, compare_with=1))
+        self.reject('not_found', self.a, 'brief-history', history)
+        self.call(self.a, 'decide-space', self.offer(self.aid, version=3, key='again') | dict(response='accept'), 'again')
+        self.assertEqual(self.call(self.a, 'space-brief', self.ref | dict(revision=1))['body'], draft['body'])
+        self.assertEqual(self.call(self.a, 'brief-history', history)['items'][0]['author_id'], self.aid)
+        self.reject('not_found', self.a, 'space-message', self.ref | dict(message_id=note['message_id']))
+        self.assert_ledger(3000)
+
+    def test_brief_concurrent_edits_replay_and_paging(self):
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        plan = self.ref | dict(version=2, base_revision=0, body='start', share_with_future=True)
+        self.call(self.b, 'publish-brief', plan, 'start')
+        edits = [(actor, 'publish-brief', plan | dict(base_revision=1, body=text))
+                 for actor, text in ((self.b, 'left'), (self.c, 'right'))]
+        race = self.race(*edits)
+        self.assertEqual(race.count('brief_changed'), 1)
+        winner = 1 - race.index('brief_changed')
+        actor, action, submitted = edits[winner]
+        result = self.call(actor, 'space-brief', self.ref | dict(compare_with=1))
+        self.assertEqual(result['revision'], 2)
+        self.assertEqual(result['body'], submitted['body'])
+        self.assertIn('-start\n+' + submitted['body'], result['diff'])
+        for base in range(2, 21):
+            self.call(self.b, action, plan | dict(base_revision=base, body=str(base)), str(base))
+        self.assertEqual(self.call(*edits[winner]), race[winner])
+        self.reject('idempotency_conflict', actor, action, submitted | dict(body='other'))
+        page = self.call(self.b, 'brief-history', self.ref | dict(before=0))
+        self.assertEqual([i['revision'] for i in page['items']], list(range(21, 1, -1)))
+        self.assertNotIn('body', page['items'][0])
+        older = dict(before=page['next_before'])
+        self.assertEqual(self.call(self.c, 'brief-history', self.ref | older)['items'][0]['revision'], 1)
+        other = dict(space_id=self.call(self.b, 'create-space', self.plan, 'other')['space_id'])
+        self.reject('not_found', self.b, 'brief-history', other | older)
+        self.reject('not_found', self.b, 'space-brief', other | dict(revision=1))
+        self.reject('not_found', self.c, 'space-brief', self.ref | dict(compare_with=22))
+        report = self.call(self.b, 'report', dict(member_id=self.cid, body='report'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='test'))
+        self.reject('restricted', self.c, action, plan | dict(base_revision=21), 'restricted')
+
     def test_space_poll_snapshot_references_and_newcomer_exit(self):
         plan = self.ref | dict(version=1, title='trial', body='first', rule='majority', quorum=1, duration_seconds=60)
         first = self.call(self.b, 'open-space-poll', plan)

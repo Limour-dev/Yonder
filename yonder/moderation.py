@@ -17,7 +17,7 @@ REVIEW = {'restrict', 'dismiss-report', 'lift-restriction'}
 SCOPES = {
     'social': {'chat', 'dm', 'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond',
                'offer-handoff', 'decide-handoff',
-               'create-space', 'offer-space', 'decide-space', 'send-space',
+               'create-space', 'offer-space', 'decide-space', 'send-space', 'publish-brief',
                'open-work', 'claim-work', 'renew-work', 'update-work', 'review-work', 'work-dependency',
                'invite-work', 'join-work',
                'publish-profile', 'publish-article', 'ask', 'answer'},

@@ -359,6 +359,11 @@
           <label>空间发言<textarea name="body" maxlength="1000" required></textarea></label>
           <button>发送到空间</button>
         </form>
+        <form id="spaceBrief" hidden autocomplete="off">
+          <label>简报全文（不是增量）<textarea name="body" rows="10" maxlength="4096" required placeholder="目标、已决事项、已验证与未知、阻塞、分工、下一步和来源"></textarea></label>
+          <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和本版全文。换版或退出后仍保留。</label>
+          <button>发布新版简报</button>
+        </form>
         <form id="newWork" hidden autocomplete="off">
           <label>工作项标题<input name="title" maxlength="120" required></label>
           <label>目标和范围<textarea name="body" maxlength="2000" required></textarea></label>

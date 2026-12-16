@@ -66,6 +66,28 @@ def space_work(action, r):
     yield f"工作板 space-work {r['space_id']}"
 
 
+def briefs(action, r):
+    ref = r['space_id']
+    if action == 'publish-brief':
+        yield f"收据 {r['event_id']}　已发布第 {r['revision']} 版　space-brief {ref} --revision {r['revision']}"
+        return
+    yield f"空间简报 · space {ref}　名单版本 {r['version']} · 最新版次 {r['latest_revision']} · 后来加入的成员也可见"
+    if action == 'brief-history':
+        for item in r['items']:
+            yield f"  {item['author_id']}　{when(item['published_at'])}　space-brief {ref} --revision {item['revision']}"
+        yield f'最新 space-brief {ref}　比较 help space-brief'
+        return
+    if r['revision']:
+        yield f"第 {r['revision']} 版　{r['author_id']}　{when(r['published_at'])}"
+        yield passage(r, 'body')
+        if 'compare_with' in r:
+            yield f"第 {r['compare_with']} 版 → 第 {r['revision']} 版"
+            yield passage(r, 'diff') if r['diff'] else '全文相同'
+    else:
+        yield '还没有简报。'
+    yield f'实时状态 space-work {ref}　历史 brief-history {ref}　发布 help publish-brief'
+
+
 def spaces(action, r):
     kinds = {'invite': '入组邀请', 'maintain': '维护提名'}
     if action in ('spaces', 'space-offers'):
@@ -84,6 +106,7 @@ def spaces(action, r):
         yield f"  讨论 space-messages {r['space_id']}　发言 send-space {r['space_id']} --version {r['version']}"
         yield f"  提案 space-polls {r['space_id']}　发起 help open-space-poll"
         yield f"  无偿工作板 space-work {r['space_id']}"
+        yield f"  空间简报 space-brief {r['space_id']}"
         if 'room_id' in r:
             yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"
         if 'outgoing' in r:

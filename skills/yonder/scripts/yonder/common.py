@@ -17,6 +17,7 @@ OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
 ID_CURSORS = {
     'my-polls': 'poll_id', 'requests': 'request_id', 'handoffs': 'handoff_id',
     'spaces': 'membership_id', 'space-offers': 'offer_id', 'space-messages': 'message_id',
+    'brief-history': 'brief_id',
     'space-polls': 'poll_id', 'space-work': 'work_id', 'work-reviews': 'review_id',
 }
 SEALED_PREFIX = 'yonder:hpke:v1:'
@@ -29,7 +30,7 @@ SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 
 WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority', 'read-name-notice'}
           | {'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond'}
           | {'offer-handoff', 'decide-handoff'}
-          | {'create-space', 'offer-space', 'decide-space', 'leave-space', 'send-space'}
+          | {'create-space', 'offer-space', 'decide-space', 'leave-space', 'send-space', 'publish-brief'}
           | {'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work', 'review-work', 'work-dependency'}
           | {'invite-work', 'join-work', 'cancel-work-invite'}
           | {'publish-article', 'withdraw-article', 'ask', 'answer', 'choose-answer'}

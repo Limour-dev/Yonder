@@ -75,7 +75,8 @@ async function showSpace(space_id) {
   const content = $('spaceContent');
   content.append(socialButton('空间讨论', () => spaceDiscussion(space_id)),
     socialButton('空间提案与投票', () => pollList({space_id})),
-    socialButton('无偿工作板', () => workBoard(space_id)));
+    socialButton('无偿工作板', () => workBoard(space_id)),
+    socialButton('空间简报', () => spaceBrief(space_id)));
   if (item.room_id) content.append(socialButton('查看原群讨论与提案', async () => {
     view('conversations');
     await Promise.all([thread(item.room_id), inbox()]);
@@ -110,9 +111,64 @@ async function showSpace(space_id) {
   } else {
     const label = item.outgoing ? '关闭空间并退出' : '退出空间';
     content.append(socialButton(label, () => {
-      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间，认领自动交还，工作板保留已发布内容和最新记录，你有投票权的未截止空间提案将立即终止。`)) return write('leave-space', target, spaceReceipt);
+      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间，认领自动交还，各版简报保留，工作板保留已发布内容和最新记录，你有投票权的未截止空间提案将立即终止。`)) return write('leave-space', target, spaceReceipt);
     }));
   }
+}
+
+function briefByline(item) {
+  return `第 ${item.revision} 版 · ${item.author_id} · ${item.published_at}`;
+}
+
+async function briefHistory(space_id, before = 0) {
+  const page = await api('brief-history', {space_id, before});
+  spaceView(text('h3', '简报历史'), socialButton('看最新', () => spaceBrief(space_id)));
+  const content = $('spaceContent');
+  for (const item of page.items) {
+    const row = text('article', briefByline(item));
+    row.append(socialButton('读原文', () => spaceBrief(space_id, {revision: item.revision})));
+    if (item.revision < page.latest_revision) {
+      row.append(socialButton('与最新比较', () => spaceBrief(space_id, {compare_with: item.revision})));
+    }
+    content.append(row);
+  }
+  if (page.next_before) content.append(socialButton('更早版本', () => briefHistory(space_id, page.next_before)));
+}
+
+async function spaceBrief(space_id, options = {}) {
+  const item = await api('space-brief', {space_id, ...options});
+  const {revision, version, latest_revision} = item;
+  spaceView(text('h3', '空间简报'), text('small', `空间 ${space_id} · 名单版本 ${version} · 最新版次 ${latest_revision}`),
+    socialButton('返回空间', () => showSpace(space_id)), socialButton('看最新', () => spaceBrief(space_id)),
+    socialButton('无偿工作板', () => workBoard(space_id)),
+    text('p', '简报由成员撰写，工作状态以工作板为准。引用不授予原件权限。节点和备份可读明文。'));
+  const content = $('spaceContent');
+  if (revision) {
+    content.append(socialButton('简报历史', () => briefHistory(space_id)), text('small', briefByline(item)),
+      text('pre', item.body));
+    if (item.compare_with) {
+      content.append(text('strong', `第 ${item.compare_with} 版 → 第 ${revision} 版`),
+        text('pre', item.diff || '全文相同'));
+    } else if (revision > 1) {
+      content.append(socialButton('与上版比较', () => spaceBrief(space_id, {revision, compare_with: revision - 1})));
+    }
+  } else {
+    content.append(text('p', '还没有简报。只写获准向未来成员分享的内容和来源。'));
+  }
+  if (revision !== latest_revision) return;
+  const form = $('spaceBrief');
+  form.hidden = false;
+  form.elements.body.value = item.body || '';
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = {space_id, version, base_revision: revision, body: form.elements.body.value,
+      share_with_future: form.elements.share.checked};
+    run(() => write('publish-brief', data, async receipt => {
+      spaceView(text('p', `收据 ${receipt.event_id}`));
+      await spaceBrief(space_id);
+      return `已发布第 ${receipt.revision} 版 · 收据 ${receipt.event_id}`;
+    }));
+  };
 }
 
 const workStatus = {open: '待认领', claimed: '已认领', blocked: '阻塞', done: '已完成', progress: '进展'};
