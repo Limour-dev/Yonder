@@ -142,20 +142,26 @@ REVIEW_STATUS = {'pending': '待回应', 'accepted': '已接手', 'declined': '�
 
 
 def handoffs(action, r):
-    states = REVIEW_STATUS | {'accepted': '已接收', 'expired': '已过期'}
+    states = REVIEW_STATUS | {'accepted': '已接收'}
     if action == 'handoffs':
-        yield '定向交接 · ' + {'incoming': '收到', 'sent': '发出', 'closed': '已结束'}[r['queue']]
+        queues = {'incoming': '收到', 'sent': '发出', 'closed': '已结束', 'updates': '待核对回应'}
+        yield '定向交接 · ' + queues[r['queue']]
         if not r['items']:
             yield '  这一页是空的。'
-    if action in ('offer-handoff', 'decide-handoff'):
+    if action == 'ack-handoff':
+        yield f"收据 {r['event_id']}　已核对本次回应：{states[r['outcome']]}　复查 handoff {r['handoff_id']}"
+    elif action in ('offer-handoff', 'decide-handoff'):
         yield f"收据 {r['event_id']}　{states[r['status']]}　复查 handoff {r['handoff_id']}"
         yield '  读取截止 ' + when(r['expires_at'])
     else:
         for item in r.get('items', [r]):
-            yield f"{states[item['status']]}　交接 handoff {item['handoff_id']}　读取截止 {when(item['expires_at'])}"
+            label = states[item.get('decision') or item['status']]
+            if item['status'] == 'expired' and item.get('decision') == 'accepted':
+                label += '（读取已过期）'
+            yield f"{label}　交接 handoff {item['handoff_id']}　读取截止 {when(item['expires_at'])}"
             yield f"  作者 {item['author_id']}　接收人 {item['recipient_id']}　发出于 {when(item['opened_at'])}"
             if item.get('decision'):
-                yield f"  {states[item['decision']]}于 {when(item['decided_at'])}"
+                yield f"  决定于 {when(item['decided_at'])}"
         if r.get('attempt_id'):
             yield '  来源尝试 ' + r['attempt_id']
         for key, label in (('purpose', '用途'), ('forwarding', '转交约定'), ('goal', '目标'), ('progress', '已做'),
@@ -164,7 +170,9 @@ def handoffs(action, r):
                 yield label + '\n' + passage(r, key)
         if r.get('status') == 'pending':
             yield '接收资料不是接单，依据另按原权限查阅。核对约定并获准后再回应 help decide-handoff'
-    yield '收到 handoffs　发出 handoffs --sent　已结束 handoffs --closed'
+        if r.get('needs_ack'):
+            yield f"核对不延长读取期限。获准后用 ack-handoff {r['handoff_id']} --key KEY"
+    yield '收到 handoffs　发出 handoffs --sent　待核对回应 handoffs --updates　已结束 handoffs --closed'
 
 
 def peer_reviews(action, r):

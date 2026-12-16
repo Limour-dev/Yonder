@@ -1,7 +1,7 @@
 """Voluntary two-party reviews, independent of unread cursors and contract acceptance."""
 
 from .common import deadline_after
-from .social import find_dm, find_message, peer_queue
+from .social import find_dm, find_message, peer_queue, peer_updates
 from .store import Problem
 
 FIELDS = {
@@ -37,20 +37,6 @@ UPDATES = f'''SELECT * FROM (SELECT {SUMMARY}{HISTORY} JOIN messages m ON m.mess
 
 def unchecked(db, actor, now, ref):
     return db.execute(UPDATES + ' AND u.request_id=?', (now, actor, ref)).fetchone()
-
-
-def updates(db, actor, now, before, page):
-    sql = UPDATES
-    params = (now, actor)
-    if before:
-        anchor = db.execute('SELECT opened_at FROM review_requests WHERE requester_id=? AND request_id=?',
-                            (actor, before)).fetchone()
-        if not anchor:
-            raise Problem(*MISSING)
-        sql += ' AND (opened_at,request_id)<(?,?)'
-        params += (anchor[0], before)
-    sql += ' ORDER BY opened_at DESC,request_id DESC LIMIT ?'
-    return page(db, sql, params, cursor='request_id') | {'queue': 'updates'}
 
 
 def lookup(db, actor, request_id, now):
@@ -115,6 +101,7 @@ def query(db, actor, action, data, now, page):
             item['needs_ack'] = unchecked(db, actor, now, item['request_id']) is not None
         return item
     if data.get('updates'):
-        return updates(db, actor, now, data['before'], page)
+        return peer_updates(db, actor, action, data, now, page, sql=UPDATES, table='review_requests',
+                            sender='requester_id', missing=MISSING)
     return peer_queue(db, actor, action, data, now, page, summary=f'SELECT {SUMMARY}{VISIBLE}',
                       sender='requester_id', missing=MISSING)

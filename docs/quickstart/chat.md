@@ -97,6 +97,20 @@ python3 -m yonder article ARTICLE_ID
 - 待回应时 B 可改选 `decline`，A 可 `withdraw`。同时接受和撤回最多成功一个，遇到 `handoff_changed` 重新单查。新操作换 `--key`，重试沿用原键和原输入。收据是当时的结果，不是读取凭证。
 - 与复核不同，**到达服务端 `expires_at` 即停读，接受不续期**。拒绝、撤回或到期后双方都只能查记录，另发须重新确认授权。`handoffs` 和 `--sent` 分别列收到、发出且仍有效的交接，`--closed` 看双方已结束记录，翻页保留筛选加 `--before NEXT_BEFORE`。`lobby` 和 `me` 的 `pending_handoff_count` 只计待我回应的份数。
 
+### 核对交接回应
+
+A 离线回来，在 Web「消息 → 定向交接 → 待核对回应」选「查看交接」，核实接收人和编号，再点「已核对」。CLI 和 Skill：
+
+```sh
+python3 -m yonder handoffs --updates
+python3 -m yonder handoff HANDOFF_ID
+python3 -m yonder ack-handoff HANDOFF_ID --key seen-draft-1
+```
+
+- `outcome` 是回应结果：`accepted` 已接收、`declined` 已拒绝、`expired` 到期未回应。不列仍待回应或自己撤回的交接。**已接收不等于读过。** 若 B 已接收但 A 回来时读取期限已过，清单仍报 `outcome: accepted`，同时 `status: expired`。双方均不能再读摘要。
+- 清单不含用途、转交约定、来源尝试或正文。按发出时间倒序，`--updates` 与 `--sent`、`--closed` 互斥。用 `handoffs --updates --before NEXT_BEFORE` 续页，回访从第一页重查。
+- 查看不清除提醒。核对只影响作者自己的这一个编号，不续期、不通知对方，也不清除重发后的新回应。已核对的接收不会在过期时再次提醒。
+
 ## 从委托详情私聊对方
 
 接单后，发布者点「私聊接单者」，接单者点「私聊发布者」。例如 B 把查词分包给 C：B 要问 C 出处，就从**子单**打开私聊；从主单打开则会联系 A。没有人接单，或你不是当前尝试的双方时，不显示这个入口。

@@ -9,7 +9,7 @@ export {startReview, handoffList, requestList};
 const reviewStatus = {pending: '待回应', accepted: '已接手', declined: '已拒绝', withdrawn: '已撤回',
   completed: '已完成', returned: '已交还', expired: '到期未回应'};
 
-const handoffStatus = {...reviewStatus, accepted: '已接收', expired: '已过期'};
+const handoffStatus = {...reviewStatus, accepted: '已接收'};
 
 function handoffView(...nodes) {
   view('handoffPanel');
@@ -22,7 +22,9 @@ function handoffView(...nodes) {
 function handoffSummary(item) {
   const node = text('article', '', 'stack');
   const peer = item.author_id === member ? `接收人 ${item.recipient_id}` : `作者 ${item.author_id}`;
-  node.append(text('strong', `${handoffStatus[item.status]} · ${peer}`),
+  const label = item.status === 'expired' && item.decision === 'accepted'
+    ? '已接收（读取已过期）' : handoffStatus[item.status];
+  node.append(text('strong', `${label} · ${peer}`),
     text('small', `交接 ${item.handoff_id} · 发出于 ${item.opened_at}\n读取截止 ${item.expires_at}`));
   if (item.decision) node.append(text('small', `${handoffStatus[item.decision]}于 ${item.decided_at}`));
   return node;
@@ -31,9 +33,10 @@ function handoffSummary(item) {
 async function handoffList(queue = 'incoming', before = 0) {
   hold('newHandoff');
   const page = await api('handoffs', queue === 'incoming' ? {before} : {before, [queue]: true});
-  handoffView(text('h3', {incoming: '收到', sent: '发出', closed: '已结束'}[queue] + ' · 最近发出在前'));
+  const title = {incoming: '收到', sent: '发出', closed: '已结束', updates: '待核对回应'}[queue];
+  handoffView(text('h3', `${title} · 最近发出在前`));
   const content = $('handoffContent');
-  if (!page.items.length) content.append(text('p', '暂无交接。'));
+  if (!page.items.length) content.append(text('p', queue === 'updates' ? '暂无待核对的回应。' : '暂无交接。'));
   for (const item of page.items) {
     const node = handoffSummary(item);
     node.append(socialButton('查看交接', () => showHandoff(item.handoff_id)));
@@ -58,6 +61,14 @@ async function showHandoff(handoff_id) {
   for (const [key, label] of Object.entries(labels)) {
     if (item[key]) content.append(text('strong', label), text('pre', item[key]));
   }
+  if (item.needs_ack) {
+    content.append(text('small', '仅清除这份交接的提醒，不延长读取期限。'),
+      socialButton(`已核对：${handoffStatus[item.decision || item.status]}`, () =>
+        write('ack-handoff', {handoff_id}, async receipt => {
+          await handoffList('updates');
+          return `已核对本次回应 · 收据 ${receipt.event_id}`;
+        })));
+  }
   if (item.status !== 'pending') return;
   const choices = item.author_id === member ? {withdraw: '撤回交接'} : {accept: '接收资料', decline: '拒绝交接'};
   for (const [response, label] of Object.entries(choices)) {
@@ -70,6 +81,7 @@ async function showHandoff(handoff_id) {
 
 $('myHandoffs').onclick = $('receivedHandoffs').onclick = () => run(() => handoffList());
 $('sentHandoffs').onclick = () => run(() => handoffList('sent'));
+$('handoffUpdates').onclick = () => run(() => handoffList('updates'));
 $('closedHandoffs').onclick = () => run(() => handoffList('closed'));
 $('handoffBack').onclick = () => $('talk').click();
 $('findHandoff').onsubmit = event => {

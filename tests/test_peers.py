@@ -79,6 +79,63 @@ class Handoffs(PeerQueues):
         self.reject('idempotency_conflict', self.c, 'decide-handoff', replacement | dict(response='accept'), 'yes')
         self.assert_ledger(3000)
 
+    def test_author_checks_one_response_per_handoff_not_per_access_state(self):
+        queue = dict(before=0, updates=True)
+        ref = self.offer()
+        self.reject('not_found', self.b, 'ack-handoff', ref)
+        self.assertFalse(self.call(self.b, 'handoffs', queue)['items'])
+        self.call(self.c, 'decide-handoff', ref | dict(response='accept'), 'first')
+        item, = self.call(self.b, 'handoffs', queue)['items']
+        self.assertEqual((item['outcome'], item['status']), ('accepted', 'accepted'))
+        self.assertTrue(item.keys().isdisjoint(self.plan))
+        self.assertNotIn('needs_ack', self.call(self.c, 'handoff', ref))
+        for other in (self.a, self.c):
+            self.assertFalse(self.call(other, 'handoffs', queue)['items'])
+            self.reject('not_found', other, 'handoffs', queue | dict(before=ref['handoff_id']))
+            self.reject('not_found', other, 'ack-handoff', ref)
+        ack = (self.b, 'ack-handoff', ref, 'seen')
+        receipt = self.call(*ack)
+        self.assertTrue(receipt.keys().isdisjoint(self.plan))
+        self.assertFalse(self.call(self.b, 'handoff', ref)['needs_ack'])
+        self.assertEqual(self.call(self.c, 'handoff', ref)['goal'], 'fix links')
+
+        second, declined, unanswered, withdrawn = [self.offer(str(i)) for i in range(4)]
+        self.call(self.c, 'decide-handoff', second | dict(response='accept'), 'second')
+        self.call(self.c, 'decide-handoff', declined | dict(response='decline'), 'no')
+        self.call(self.b, 'decide-handoff', withdrawn | dict(response='withdraw'), 'stop')
+        self.now = deadline_after(NOW, 60)
+        self.assertEqual(self.call(*ack), receipt)
+        self.reject('idempotency_conflict', self.b, 'ack-handoff', second, 'seen')
+        self.reject('not_found', self.b, 'ack-handoff', withdrawn)
+        self.reject('not_found', self.b, 'ack-handoff', ref, 'again')
+        detail = self.call(self.b, 'handoff', second)
+        self.assertTrue(detail['needs_ack'])
+        self.assertTrue(detail.keys().isdisjoint(self.plan))
+        updates = self.call(self.b, 'handoffs', queue)
+        self.assertEqual(updates['queue'], 'updates')
+        self.assertTrue(all(i.keys().isdisjoint(self.plan) for i in updates['items']))
+        self.assertEqual({i['handoff_id']: (i['outcome'], i['status']) for i in updates['items']}, {
+            second['handoff_id']: ('accepted', 'expired'), declined['handoff_id']: ('declined', 'declined'),
+            unanswered['handoff_id']: ('expired', 'expired')})
+        results = self.race((self.b, 'ack-handoff', second, 'a'), (self.b, 'ack-handoff', second, 'b'))
+        self.assertEqual(results.count('not_found'), 1)
+        self.assertEqual(next(r for r in results if isinstance(r, dict))['outcome'], 'accepted')
+        self.assertNotIn('goal', self.call(self.c, 'handoff', second))
+        self.assertEqual(len(self.call(self.b, 'handoffs', queue)['items']), 2)
+        self.assert_ledger(3000)
+
+    def test_update_cursor_survives_check_at_tied_send_time(self):
+        ids = sorted((self.offer(str(i))['handoff_id'] for i in range(21)), reverse=True)
+        queue = dict(before=0, updates=True)
+        for flag in ('sent', 'closed'):
+            self.reject('invalid_fields', self.b, 'handoffs', queue | {flag: True})
+        self.now = deadline_after(NOW, 60)
+        page = self.call(self.b, 'handoffs', queue)
+        cursor = page['next_before']
+        self.call(self.b, 'ack-handoff', dict(handoff_id=cursor))
+        last, = self.call(self.b, 'handoffs', queue | dict(before=cursor))['items']
+        self.assertEqual([i['handoff_id'] for i in page['items'] + [last]], ids)
+
     def test_reading_a_source_still_requires_its_own_grant(self):
         article = self.call(self.a, 'publish-article', dict(title='manual', body='edition one', share_with_guild=True))
         self.plan.update(sources=article['article_id'])
@@ -260,7 +317,6 @@ class PeerReviews(PeerQueues):
         queue = dict(before=0, updates=True)
         for flag in ('sent', 'closed'):
             self.reject('invalid_fields', self.b, 'requests', queue | {flag: True})
-        self.reject('invalid_fields', self.b, 'handoffs', queue)
         first = self.call(self.b, 'requests', queue)
         cursor = first['next_before']
         self.call(self.b, 'ack-request', dict(request_id=cursor, status='expired'))

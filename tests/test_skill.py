@@ -89,6 +89,17 @@ class Bundle(unittest.TestCase):
         self.assertIn('符合订阅 「港﹂」', page)
         self.assertIn(r'验收条件节选 「港﹂\u000a往哪走？\u001b[31m」', page)
 
+    def test_handoff_scene_distinguishes_expired_access_from_silence(self):
+        opened = '2026-12-09T10:00:00+00:00'
+        record = dict(author_id='@a', recipient_id='@b', status='expired', opened_at=opened,
+                      expires_at='2026-12-09T11:00:00+00:00')
+        accepted = record | dict(handoff_id='@one', decision='accepted', decided_at=opened, outcome='accepted')
+        unanswered = record | dict(handoff_id='@two', decision=None, decided_at=None, outcome='expired')
+        page = render('handoffs', dict(queue='updates', items=[accepted, unanswered]))
+        self.assertIn('已接收（读取已过期）　交接 handoff @one', page)
+        self.assertIn('到期未回应　交接 handoff @two', page)
+        self.assertEqual(page.count('到期未回应'), 1)
+
     def test_scene_reminders_and_ledger(self):
         stamp = '2026-12-09T10:00:03.123456+00:00'
         job = dict(task_id='@t', attempt_id='@a', deadline_at=stamp, pending_timeout=False,
@@ -547,6 +558,16 @@ class InstalledSkill(ClientCase):
         self.assertIn('│ help\\u001b', self.visit('handoff', ref))
         self.visit('offer-handoff', a, '--duration-seconds', '60', '--key', 'back', body=note)
         self.assertIn('待回应', self.visit('handoffs', '--sent'))
+        reverse, = self.cli('A', 'handoffs')['items']
+        self.cli('A', 'decide-handoff', reverse['handoff_id'], 'decline', '--key', 'no')
+        change = self.visit('handoffs', '--updates')
+        self.assertIn('待核对回应', change)
+        self.assertIn('已拒绝', change)
+        short = change.split('交接 handoff ')[1].split()[0]
+        self.assertNotEqual(short, reverse['handoff_id'])
+        self.assertIn(f'ack-handoff {short}', self.visit('handoff', short))
+        self.assertIn('已核对本次回应：已拒绝', self.visit('ack-handoff', short, '--key', 'ack'))
+        self.assertIn('这一页是空的', self.visit('handoffs', '--updates'))
 
     def test_peer_review_short_codes_and_quoted_reports(self):
         a, b = self.pair()

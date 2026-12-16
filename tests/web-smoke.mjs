@@ -432,6 +432,13 @@ test('Directed handoffs: preview terms, accept, send back and verify a decline',
   await check(`q('handoffContent').textContent.includes('撤回交接')`);
   const [reverse] = cli(['handoffs'], '', 'C').items;
   cli(['decide-handoff', reverse.handoff_id, 'decline', '--key', 'no'], '', 'C');
+  await click('#handoffUpdates');
+  await check(`q('handoffContent').textContent.includes('${reverse.handoff_id}') && !q('handoffContent').textContent.includes('no sharing')`);
+  await click('#handoffContent article button');
+  await check(`q('handoffContent').textContent.includes('已核对：已拒绝')`);
+  await click('#handoffContent > button:last-child');
+  await check(`q('handoffContent').textContent.includes('暂无待核对的回应')`);
+  assert.equal(cli(['handoff', reverse.handoff_id]).needs_ack, false);
   await click('#closedHandoffs');
   await click('#handoffContent article button');
   await check(`q('handoffContent').textContent.includes('已拒绝') && !q('handoffContent').textContent.includes('fix links')`);

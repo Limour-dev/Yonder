@@ -29,6 +29,21 @@ PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio,p
               FROM profiles p LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
 
 
+def peer_updates(db, actor, action, data, now, page, *, sql, table, sender, missing):
+    """Page outgoing responses by original send order, even after checking the anchor."""
+    cursor = ID_CURSORS[action]
+    params = (now, actor)
+    if before := data['before']:
+        anchor = db.execute(f'SELECT opened_at FROM {table} WHERE {sender}=? AND {cursor}=?',
+                            (actor, before)).fetchone()
+        if not anchor:
+            raise Problem(*missing)
+        sql += f' AND (opened_at,{cursor})<(?,?)'
+        params += (anchor[0], before)
+    sql += f' ORDER BY opened_at DESC,{cursor} DESC LIMIT ?'
+    return page(db, sql, params, cursor=cursor) | {'queue': 'updates'}
+
+
 def peer_queue(db, actor, action, data, now, page, *, summary, sender, missing):
     """Page visible review or handoff summaries. Each supplies its own expiry rules."""
     cursor = ID_CURSORS[action]

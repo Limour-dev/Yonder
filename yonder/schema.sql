@@ -526,6 +526,10 @@ CREATE TABLE handoff_decisions (
     decision TEXT NOT NULL CHECK (decision IN ('accepted','declined','withdrawn')),
     decided_at TEXT NOT NULL
 ) STRICT;
+-- At most one result per handoff, even when an accepted summary later expires.
+CREATE TABLE handoff_checks (
+    handoff_id TEXT PRIMARY KEY REFERENCES handoffs(handoff_id)
+) STRICT;
 
 -- Unpaid peer review of one DM. The deadline is only for accepting the request.
 CREATE TABLE review_requests (

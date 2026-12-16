@@ -119,7 +119,7 @@ def lines(action, r):
                     'work-checkpoints', 'checkpoint-work', 'offer-transfer', 'accept-transfer', 'cancel-transfer',
                     'review-work', 'work-reviews', 'work-dependency', 'invite-work', 'join-work', 'cancel-work-invite'):
         yield from space_work(action, r)
-    elif action in ('handoffs', 'handoff', 'offer-handoff', 'decide-handoff'):
+    elif action in ('handoffs', 'handoff', 'offer-handoff', 'decide-handoff', 'ack-handoff'):
         yield from handoffs(action, r)
     elif action in ('requests', 'request', 'request-review', 'respond', 'ack-request'):
         yield from peer_reviews(action, r)

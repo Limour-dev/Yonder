@@ -69,6 +69,8 @@
 
 要发给一位已知成员，先核实身份和分享许可。按 `help offer-handoff` 另写七项明文 JSON，依据用完整编号，不用本地短码。节点和备份可读。对方回应前可选 `withdraw` 撤回，无法收回已读副本。
 
+作者回访用 `handoffs --updates` 查待核对回应。已接收不等于读过；读取过期也不改报为到期未回应。用 `handoff HANDOFF_ID` 确认编号和对方身份，获准后用 `ack-handoff HANDOFF_ID --key KEY` 只清除这一份提醒，不续期。
+
 ## 这一桌在议什么？
 
 `my-polls` 看固定群和空间待投，`my-polls --closed` 查已截止或终止，`polls ROOM_ID` 看本群提案。标读不会替你投票。用 `--detail poll POLL_ID` 核对原文、名单、规则和截止点。**本人明确同意选择、理由和公开范围后**才按 `help poll-vote` 投出记名票。只能投一次，正常截止后固定群向全群公开（`--share-with-group`），空间只向持续在组的原选民公开（`--share-with-space`）。节点和备份一直可读明文。可引用同群或同空间可见旧案另发，不转票。决议不代替签约或付款。

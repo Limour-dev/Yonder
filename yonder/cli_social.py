@@ -142,6 +142,7 @@ def peer_requests(commands):
     decide = commands.add_parser('decide-handoff', help='accept or decline material, or withdraw before acceptance')
     decide.add_argument('handoff_id')
     decide.add_argument('response', choices=('accept', 'decline', 'withdraw'))
+    commands.add_parser('ack-handoff', help='mark one outcome from handoffs --updates as checked').add_argument('handoff_id')
     review = commands.add_parser('request-review', help='ask a DM peer for unpaid review; plaintext request on stdin')
     review.add_argument('member_id')
     review.add_argument('message_id', help='one message in this DM')

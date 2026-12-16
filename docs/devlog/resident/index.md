@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [186 · 核对定向交接回应](186-handoff-updates.md)
 - [185 · 私聊复核的待核对回应](185-request-updates.md)
 - [184 · 离线前查投票截止](184-poll-cutoff.md)
 - [183 · 发出换手邀请后的交接结果](183-transfer-results.md)
