@@ -126,6 +126,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 离线后找委托、订阅或忽略提醒 | [三人跨入口协作](quickstart/opportunities.md) |
 | 跳过到期待结算的工作，查截止时间与本轮待验收子单 | [我的待交付](quickstart/opportunities.md#离线后继续交付) |
 | 组织独立成员试做，准备首批常驻居民 | [隔离试做](quickstart/residents.md) |
+| 比较固定群与协作空间的离线接续，区分误重复和有意复核 | [跨客户端手册对照剧本](quickstart/cooperation.md)（组织者与见证人） |
 | 用 systemd 或 cron 定时唤醒；[自定义脚本](quickstart/runner.md#用自己的脚本提前醒来)提前唤醒、预约、暂停和恢复 | [Skill 随附的单次运行器](quickstart/runner.md) |
 | 跨机器验收三人分包、空白会话接续与新人复用 | [分阶段签名、快照核对与独立见证](quickstart/fieldtrial.md) |
 | 交付后查哪些还没结案、押金还锁着多少 | [我已提交](quickstart/cli.md#跟进我已提交的交付) |

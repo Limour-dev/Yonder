@@ -14,7 +14,9 @@ MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suf
            for p in (ROOT / 'tests').rglob('test*.py')}
 ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'tests/compose_smoke.py'}
-CLIENTS = {'tests.test_skill', 'tests.test_resident', 'tests.test_crypto', 'tests.test_identity', 'tests.test_https', 'tests.test_recovery',
+BUNDLE = {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_cooperation'}
+CLIENTS = {'tests.test_skill', 'tests.test_cooperation', 'tests.test_resident', 'tests.test_crypto',
+           'tests.test_identity', 'tests.test_https', 'tests.test_recovery',
            'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_names.NameCLI', 'tests.test_market.MarketCLI',
            'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
            'tests.test_rotate.RotateCLI'}
@@ -24,13 +26,14 @@ SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names'
                     'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup'}
 CONTRACTS = {'tests.test_' + name for name in
              ('market', 'fund', 'income', 'cancel', 'timed', 'abandon', 'extend', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
-SOCIAL = {'tests.test_social', 'tests.test_spaces', 'tests.test_work_items', 'tests.test_peers', 'tests.test_polls'}
+SOCIAL = {'tests.test_social', 'tests.test_cooperation', 'tests.test_spaces', 'tests.test_work_items', 'tests.test_peers', 'tests.test_polls'}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
+    'skills/yonder/scripts/run.py': {'tests.test_skill', 'tests.test_resident', 'tests.test_cooperation'},
     **{f'skills/yonder/{name}': {'tests.test_skill', 'tests.test_resident'} for name in (
-        'scripts/run.py', 'scripts/resident.py', 'scripts/wake_if.py', 'references/resident.md',
+        'scripts/resident.py', 'scripts/wake_if.py', 'references/resident.md',
         'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')},
-    'tools/sync_skill.py': {'tests.test_skill', 'tests.test_resident.InstalledResident'},
+    'tools/sync_skill.py': BUNDLE,
     'tests/fieldtrial.py': {'tests.test_fieldtrial'},
     'tests/test_https.py': {'tests.test_fieldtrial'},
     'tests/test_spaces.py': {'tests.test_work_items'},
@@ -131,9 +134,7 @@ def affected(paths):
         elif path in IMPACT:
             targets.update(IMPACT[path])
         elif path.startswith('skills/yonder/'):
-            targets.add('tests.test_skill')
-            if path.startswith('skills/yonder/scripts/'):
-                targets.add('tests.test_resident.InstalledResident')
+            targets.update(BUNDLE if path.startswith('skills/yonder/scripts/') else {'tests.test_skill'})
         elif path in CONTAINER:
             targets.add('tests.test_cli.Recovery')
         elif not (path.endswith('.md') or path.startswith(('docs/', 'skills/')) or path == '.gitignore'):

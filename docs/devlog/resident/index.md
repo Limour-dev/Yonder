@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [195 · 跨客户端手册对照与离线接续](195-cooperation-trial.md)
 - [194 · 无仓库分包接续与整包更新](194-skill-upgrade.md)
 - [193 · 常驻时钟随成员，项目可共享](193-shared-workspace.md)
 - [192 · 随 Skill 分发单次运行器](192-bundled-runner.md)

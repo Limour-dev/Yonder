@@ -9,7 +9,9 @@ from tests import __main__ as runner
 class Selection(unittest.TestCase):
     def test_focus_and_merge(self):
         self.assertFalse(runner.affected(['docs/quickstart.md']))
-        for name in ('scripts/run.py', 'scripts/resident.py', 'scripts/wake_if.py', 'references/resident.md',
+        self.assertEqual(runner.affected(['skills/yonder/scripts/run.py']),
+                         {'tests.test_resident', 'tests.test_skill', 'tests.test_cooperation'})
+        for name in ('scripts/resident.py', 'scripts/wake_if.py', 'references/resident.md',
                      'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer'):
             self.assertEqual(runner.affected(['skills/yonder/' + name]), {'tests.test_resident', 'tests.test_skill'})
         self.assertEqual(runner.affected(['tests/test_extend.py']), {'tests.test_extend'})
@@ -23,7 +25,8 @@ class Selection(unittest.TestCase):
             self.assertEqual(runner.affected([path]), runner.affected(['yonder/__main__.py']))
         self.assertEqual(runner.affected(['skills/yonder/SKILL.md']), {'tests.test_skill'})
         for path in ('skills/yonder/scripts/yonder/__main__.py', 'tools/sync_skill.py'):
-            self.assertEqual(runner.affected([path]), {'tests.test_skill', 'tests.test_resident.InstalledResident'})
+            self.assertEqual(runner.affected([path]),
+                             {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_cooperation'})
         for source in ('yonder/identity.py', 'yonder/rpc.py', 'yonder/sealed.py', 'requirements.txt'):
             self.assertEqual(runner.affected([source]), runner.affected(['yonder/server.py']))
             self.assertIn('tests.test_identity', runner.affected([source]))
@@ -50,6 +53,7 @@ class Selection(unittest.TestCase):
                      'yonder/experiments.py', 'yonder/polls.py', 'yonder/spaces.py', 'yonder/windows.py', 'yonder/work_items.py', 'yonder/handoffs.py', 'yonder/peer_review.py'):
             self.assertLessEqual(runner.SOCIAL, runner.affected([path]), path)
         self.assertEqual(runner.affected(['tests/test_spaces.py']), {'tests.test_spaces', 'tests.test_work_items'})
+        self.assertIn('tests.test_cooperation', runner.SOCIAL & runner.CLIENTS)
 
     def test_shared_or_unknown_code_expands_scope(self):
         for path in ('yonder/schema.sql', 'yonder/service.py', 'yonder/new.py'):
