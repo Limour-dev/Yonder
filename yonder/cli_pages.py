@@ -79,8 +79,11 @@ def pages(commands):
         if action == 'polls':
             page.add_argument('room_id')
         if action == 'my-polls':
-            page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
-                              help='instead list closed and cancelled polls, most recently ended first')
+            queue = page.add_mutually_exclusive_group()
+            queue.add_argument('--closing-by', metavar='TIME', default=argparse.SUPPRESS,
+                               help='pending polls closing at or before this time, e.g. 2030-01-02T11:00:00+08:00')
+            queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
+                               help='instead list closed and cancelled polls, most recently ended first')
         if action in ('space-messages', 'space-polls', 'space-work', 'brief-history', 'space-windows'):
             page.add_argument('space_id')
         if action in ('work-reviews', 'work-checkpoints'):

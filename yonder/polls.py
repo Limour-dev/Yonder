@@ -1,5 +1,8 @@
 """Advisory, named votes in fixed groups and opt-in spaces. No settlement or close job."""
 
+from datetime import datetime, timezone
+import re
+
 from . import spaces
 from .common import deadline_after
 from .social import membership
@@ -108,12 +111,27 @@ def pending_count(db, actor, now):
     return db.execute('SELECT count(*)' + VISIBLE + PENDING, (actor, now)).fetchone()[0]
 
 
+def closing_time(value):
+    # Match the stored UTC precision; never infer a timezone or truncate a fractional second.
+    if re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:[0-5]\d)', value, re.ASCII):
+        try:
+            return datetime.fromisoformat(value).astimezone(timezone.utc).isoformat(timespec='microseconds')
+        except (ValueError, OverflowError):
+            pass
+    raise Problem('invalid_fields', 'closing_by: use a time with zone, e.g. 2030-01-02T11:00:00+08:00')
+
+
 def personal_page(db, actor, data, now, page):
     closed = data.get('closed', False)
     order, comparison = ('DESC', '<') if closed else ('ASC', '>')
     stamp = 'coalesce(c.cancelled_at,p.closes_at)' if closed else 'p.closes_at'
     sql = f'SELECT {SUMMARY}{VISIBLE}' + (f' AND {stamp}<=?' if closed else PENDING)
     params = (actor, now)
+    filters = {'closed': closed}
+    if 'closing_by' in data:
+        filters['closing_by'] = closing_time(data['closing_by'])
+        sql += ' AND p.closes_at<=?'
+        params += (filters['closing_by'],)
     if before := data['before']:
         # Pending anchors keep their original deadline even after a vote or cancellation.
         anchor = db.execute(f'SELECT {stamp}' + VISIBLE + ' AND p.poll_id=?', (actor, before)).fetchone()
@@ -123,7 +141,7 @@ def personal_page(db, actor, data, now, page):
         params += (anchor[0], before)
     sql += f' ORDER BY {stamp} {order},p.poll_id {order} LIMIT ?'
     result = page(db, sql, params, cursor='poll_id')
-    return summaries(result, now) | {'closed': closed}
+    return summaries(result, now) | filters
 
 
 def describe(item, now):

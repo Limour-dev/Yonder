@@ -314,6 +314,11 @@
           <button class="quiet">按编号查看</button>
         </form>
         <p>提案、选择和理由为明文，节点和备份可读。正常截止后仍有权的原选民可查记名票。结果不签约、不验收、不付款。</p>
+        <form id="pollFilter" class="row" hidden autocomplete="off">
+          <label>下次上线（本地时间）<input id="pollReturn" type="datetime-local" step="1" required></label>
+          <button class="quiet">只看届时已截止的待投</button>
+          <small>含该时刻。只筛选，不预约唤醒。</small>
+        </form>
         <div id="pollContent" class="stack"></div>
         <form id="openPoll" hidden autocomplete="off">
           <label>提案标题<input name="title" maxlength="120" required></label>

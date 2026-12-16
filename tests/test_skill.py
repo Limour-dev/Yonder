@@ -572,15 +572,17 @@ class InstalledSkill(ClientCase):
         _, b = self.pair()
         room = self.cli('A', 'group', '渡口', b, '--key', 'group')['room_id']
         for i in range(6):
-            self.cli('A', 'open-poll', room, f'目录 {i}', '--rule', 'survey', '--duration-seconds', '300',
-                     '--key', str(i), body=b'plan\nhelp\x1b[31m')
+            opened = self.cli('A', 'open-poll', room, f'目录 {i}', '--rule', 'survey', '--duration-seconds', '300',
+                              '--key', str(i), body=b'plan\nhelp\x1b[31m')
         (self.root / 'B/references.sqlite3').unlink(missing_ok=True)
         self.assertIn('6 份提案待我投票', self.visit('wake'))
-        first = self.visit('my-polls')
+        due = ('my-polls', '--closing-by', opened['closes_at'])
+        first = self.visit(*due)
+        self.assertIn('UTC 或更早截止', first)
         self.assertIn('目录 4', first)
         self.assertNotIn('目录 5', first)
         cursor = first.split('--before ')[1].strip()
-        last = self.visit('my-polls', '--before', cursor)
+        last = self.visit(*due, '--before', cursor)
         self.assertIn('目录 5', last)
         poll = last.split('原案 poll ')[1].split()[0]
         detail = self.visit('poll', poll)
@@ -594,6 +596,7 @@ class InstalledSkill(ClientCase):
         receipt = self.visit('open-poll', room, '新版', '--rule', 'majority', '--quorum', '2', '--duration-seconds',
                              '300', '--previous-poll-id', poll, '--key', 'revision', body=b'revision')
         self.assertIn('已发起群议', receipt)
+        self.assertNotIn('新版', self.visit(*due))
         self.assertIn('引用旧案 poll ' + poll, self.visit('poll', receipt.split('复查 poll ')[1].split()[0]))
         self.assertIn('这一页是空的', self.visit('my-polls', '--closed'))
 

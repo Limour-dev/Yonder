@@ -396,6 +396,13 @@ class Spaces(SpaceTest):
         first = self.call(self.c, 'space-polls', self.ref | dict(before=0))
         last = self.call(self.c, 'space-polls', self.ref | dict(before=first['next_before']))
         self.assertEqual([i['poll_id'] for i in first['items'] + last['items']], ids[::-1])
+        self.call(self.b, 'open-poll', content | dict(room_id=self.room, duration_seconds=61), 'later')
+        pending = dict(before=0, closing_by=group['closes_at'])
+        page = self.call(self.c, 'my-polls', pending)
+        rest = self.call(self.c, 'my-polls', pending | dict(before=page['next_before']))
+        self.assertEqual([i['poll_id'] for i in page['items'] + rest['items']], sorted(ids + [group['poll_id']]))
+        self.assertIsNone(rest['next_before'])
+        self.reject('not_found', self.a, 'my-polls', pending | dict(before=page['next_before']))
         ref = dict(poll_id=ids[0])
         race = self.race((self.b, 'poll-vote', ref | dict(choice='yes', share_with_space=True)),
                          (self.c, 'leave-space', self.ref | dict(version=2)))
@@ -403,8 +410,10 @@ class Spaces(SpaceTest):
         self.assertEqual(result['vote_count'] + race.count('poll_cancelled'), 1)
         self.assertEqual(result['outcome'], 'cancelled')
         for actor in (self.b, self.c):
-            self.assertEqual(self.call(actor, 'me')['pending_poll_count'], 1)
-            self.assertEqual(self.call(actor, 'my-polls', dict(before=0))['items'][0]['poll_id'], group['poll_id'])
+            self.assertEqual(self.call(actor, 'me')['pending_poll_count'], 2)
+            item, = self.call(actor, 'my-polls', pending)['items']
+            self.assertEqual(item['poll_id'], group['poll_id'])
+        self.reject('not_found', self.c, 'my-polls', pending | dict(before=ids[0]))
 
     def test_discussion_rejoin_resets_history_even_for_own_messages_and_replies(self):
         page = self.ref | dict(before=0)

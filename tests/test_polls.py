@@ -95,6 +95,34 @@ class GroupPolls(GuildTest):
             self.assertEqual([(i['closes_at'], i['poll_id']) for i in first['items'] + last['items']],
                              sorted(refs, reverse=closed))
 
+    def test_closing_by_includes_return_instant_but_not_votes_or_expired_polls(self):
+        ref = self.start()
+        self.call(self.b, 'open-poll', self.plan | dict(duration_seconds=61), 'later')
+        query = dict(before=0, closing_by='2030-01-02T11:05:05+08:00')
+        earlier = query | dict(closing_by='2030-01-02T03:05:04.999999Z')
+        self.assertFalse(self.call(self.c, 'my-polls', earlier)['items'])
+        page = self.call(self.c, 'my-polls', query)
+        self.assertEqual(page['closing_by'], deadline_after(NOW, 60))
+        self.assertEqual([p['poll_id'] for p in page['items']], [ref['poll_id']])
+        self.assertIsNone(page['next_before'])
+        self.assertEqual(self.call(self.c, 'lobby')['pending_poll_count'], 2)
+        self.assertNotIn('closing_by', self.call(self.c, 'my-polls', dict(before=0)))
+        self.call(self.c, 'poll-vote', ref | dict(choice='abstain', share_with_group=True))
+        self.assertFalse(self.call(self.c, 'my-polls', query)['items'])
+        self.now = earlier['closing_by'].replace('Z', '+00:00')
+        self.assertEqual(len(self.call(self.b, 'my-polls', query)['items']), 1)
+        self.now = page['closing_by']
+        self.assertFalse(self.call(self.b, 'my-polls', query)['items'])
+        self.assertEqual(self.call(self.b, 'me')['pending_poll_count'], 1)
+
+    def test_closing_by_requires_explicit_zone_and_pending_queue(self):
+        self.reject('invalid_fields', self.b, 'my-polls', dict(before=0, closed=True, closing_by=NOW))
+        for value in ('2030-01-02T03:05:05', '2030-02-29T12:00:00Z', '2030-01-02T03:05:05-01:60',
+                      '2030-01-02T03:05:05.0000001Z', '0001-01-01T00:00:00+01:00'):
+            with self.subTest(value=value):
+                self.reject('invalid_fields', self.b, 'my-polls', dict(before=0, closing_by=value))
+        self.reject('invalid_text', self.b, 'my-polls', dict(before=0, closing_by=True))
+
     def test_turnout_only_until_deadline_and_replay_afterwards(self):
         ref = self.start()
         self.now = '2030-01-02T03:05:04.999999+00:00'

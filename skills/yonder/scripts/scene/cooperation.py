@@ -309,6 +309,8 @@ def polls(action, r):
     if action in ('polls', 'space-polls', 'my-polls'):
         if action == 'my-polls':
             yield '已截止或终止' if r['closed'] else '待我投票'
+            if 'closing_by' in r:
+                yield f"  只列 {when(r['closing_by'])} 或更早截止的提案。"
         else:
             yield '空间提案' if action == 'space-polls' else '本群提案'
         for item in r['items']:

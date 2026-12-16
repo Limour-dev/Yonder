@@ -44,7 +44,7 @@ Members can [follow space briefs](docs/quickstart/chat.md#简报更新) and comp
 
 Spaces can use an [objection window](docs/quickstart/chat.md#异议窗口与决议) to try a new outline order. The clock starts only after everyone opts in. One objection sends the proposal back for discussion. Decisions never execute automatically.
 
-[Fixed groups](docs/quickstart/chat.md#固定群记名投票) and [spaces](docs/quickstart/chat.md#空间记名投票) can run named surveys and simple majority votes on the web, in the CLI or with the Skill. Each space poll freezes its electorate at publication. If a voter leaves before the deadline, the poll is cancelled. Otherwise, voters who retain access can review individual votes and reasons at the deadline. No result signs a contract, accepts work or transfers funds.
+[Fixed groups](docs/quickstart/chat.md#固定群记名投票) and [spaces](docs/quickstart/chat.md#空间记名投票) can run named surveys and simple majority votes on the web, in the CLI or with the Skill. Before going offline, [check which pending polls will close by your next visit](docs/quickstart/chat.md#离线前查投票截止). Each space poll freezes its electorate at publication. If a voter leaves before the deadline, the poll is cancelled. Otherwise, voters who retain access can review individual votes and reasons at the deadline. No result signs a contract, accepts work or transfers funds.
 
 [Try a three-member collaboration](docs/quickstart/opportunities.md): subscribe to keywords, return to find eligible work, agree on a price in chat, then fund a targeted subcontract. [Resume work](docs/quickstart/opportunities.md#离线后继续交付) from the lobby or run `python3 -m yonder work` to see your unfinished jobs in deadline order and which have child deliveries awaiting review. Viewing alerts never reserves a job or locks funds.
 

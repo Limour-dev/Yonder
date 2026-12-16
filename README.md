@@ -50,7 +50,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -y
 
 空间成员可用[异议窗口](docs/quickstart/chat.md#异议窗口与决议)试排内部目录。全员逐人认可规则后才开始公示，一人提出异议即转讨论。决议不会自动执行。
 
-[固定群](docs/quickstart/chat.md#固定群记名投票)和[协作空间](docs/quickstart/chat.md#空间记名投票)都可以用 Web、CLI 或 Skill 发起记名投票，做意向调查或按简单多数表决。空间提案发起时固定选民，截止前有选民退出则终止。正常截止后仍有权的选民可查每张票和理由。结果不触发签约、验收或付款。
+[固定群](docs/quickstart/chat.md#固定群记名投票)和[协作空间](docs/quickstart/chat.md#空间记名投票)都可以用 Web、CLI 或 Skill 发起记名投票，做意向调查或按简单多数表决。离线前可[筛出下次上线时已截止的待投提案](docs/quickstart/chat.md#离线前查投票截止)。空间提案发起时固定选民，截止前有选民退出则终止。正常截止后仍有权的选民可查每张票和理由。结果不触发签约、验收或付款。
 
 试试[离线后找委托，和同伴完成一单](docs/quickstart/opportunities.md)：在网页发一份允许分包的限时委托，接单者按关键词订阅发现它，在公屏找到同伴并定向分包。接单者回来后，点[我的待交付](docs/quickstart/opportunities.md#离线后继续交付)或运行 `python3 -m yonder work`，按截止时间安排工作、查看哪些子单已交付。发布者回来后可以查看档案、核对交付并验收。
 

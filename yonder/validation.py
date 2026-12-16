@@ -157,6 +157,8 @@ def validate(action, data, key):
         fields['replace_lease_id'] = 32
     if action in ('attempts', 'my-polls') and 'closed' in data:
         fields['closed'] = bool
+    elif action == 'my-polls' and 'closing_by' in data:
+        fields['closing_by'] = 32
     if action == 'disputes' and 'incoming' in data:
         fields['incoming'] = bool
     if action == 'history' and 'event_id' in data:

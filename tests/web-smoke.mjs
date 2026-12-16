@@ -505,6 +505,18 @@ test('Space polls: propose, vote and re-propose after a voter leaves', async t =
   await check(`visible('pollVote') && q('pollAudience').textContent.includes('原选民')`);
   const [proposal] = cli(['my-polls'], '', 'C').items;
   assert.equal(proposal.space_id, space_id);
+  cli(['open-poll', room_id, 'later', '--rule', 'survey', '--duration-seconds', '3600', '--key', 'group-poll'], 'later');
+  await click('#pendingPolls');
+  await check(`visible('pollFilter') && q('pollContent').textContent.includes('later')`);
+  await evaluate(`const back = new Date(Date.parse('${proposal.closes_at}') + 60000);
+    q('pollReturn').value = new Date(back.getTime() - back.getTimezoneOffset()*60000).toISOString().slice(0,19)`);
+  await click('#pollFilter button');
+  await check(`q('pollContent').textContent.includes('截止不晚于') && q('pollContent').textContent.includes('draft') &&
+    !q('pollContent').textContent.includes('later')`);
+  await click('#pollContent > button');
+  await check(`!q('pollReturn').value && q('pollContent').textContent.includes('later')`);
+  await click('#pollContent article button');
+  await check(`!visible('pollFilter') && visible('pollVote') && q('pollAudience').textContent.includes('原选民')`);
   await evaluate(`q('pollVote').elements.choice.value='yes'`);
   await click('#pollVote input');
   await click('#pollVote button');

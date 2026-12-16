@@ -20,6 +20,8 @@ function pollView(...nodes) {
     $(id).onsubmit = null;
   }
   $('findPoll').reset();
+  $('pollFilter').hidden = true;
+  $('pollFilter').reset();
 }
 
 function pollSummary(p) {
@@ -34,15 +36,23 @@ function pollSummary(p) {
   return node;
 }
 
-async function pollList({room, space_id, closed = false, before = 0} = {}) {
-  hold('openPoll', 'pollVote');
+async function pollList({room, space_id, closed = false, before = 0, cutoff} = {}) {
+  hold('openPoll', 'pollVote', 'pollFilter');
+  const filters = cutoff ? {closing_by: cutoff.utc} : closed ? {closed} : {};
   const page = space_id ? await api('space-polls', {space_id, before})
     : room ? await api('polls', {room_id: room.room_id, before})
-    : await api('my-polls', closed ? {closed, before} : {before});
+    : await api('my-polls', {before, ...filters});
   const title = space_id ? `空间提案 · ${space_id}` : room ? `群聊 · ${room.title} · ${room.room_id}`
     : closed ? '已截止或终止 · 最近在前' : '待我投票 · 最早截止在前';
   pollView(text('h3', title));
   const content = $('pollContent');
+  if (!room && !space_id && !closed) {
+    $('pollFilter').hidden = false;
+    if (cutoff) {
+      $('pollReturn').value = cutoff.local;
+      content.append(text('p', `截止不晚于 ${page.closing_by}`), socialButton('显示全部待投', () => pollList()));
+    }
+  }
   if (space_id) content.append(socialButton('返回空间', () => showSpace(space_id)));
   if (room || space_id) content.append(socialButton('发起提案', () => proposePoll(room, space_id)));
   if (!page.items.length) content.append(text('p', '本页暂无提案。'));
@@ -51,7 +61,8 @@ async function pollList({room, space_id, closed = false, before = 0} = {}) {
     node.append(socialButton(item.closed ? '核对结果' : '查看原案', () => showPoll(item.poll_id)));
     content.append(node);
   }
-  if (page.next_before) content.append(socialButton('下一页', () => pollList({room, space_id, closed, before: page.next_before})));
+  if (page.next_before) content.append(socialButton('下一页', () =>
+    pollList({room, space_id, closed, cutoff, before: page.next_before})));
 }
 
 async function proposePoll(room, space_id, previous = '') {
@@ -132,6 +143,18 @@ async function showPoll(poll_id) {
 $('myPolls').onclick = $('pendingPolls').onclick = () => run(() => pollList());
 $('closedPolls').onclick = () => run(() => pollList({closed: true}));
 $('backToChat').onclick = () => $('talk').click();
+$('pollFilter').onsubmit = event => {
+  event.preventDefault();
+  run(() => {
+    const input = $('pollReturn');
+    const date = new Date(input.value);
+    // Reject nonexistent local times instead of silently crossing a daylight-saving gap.
+    if (date.getTime() - date.getTimezoneOffset() * 60000 !== input.valueAsNumber) {
+      throw Error('请核对本地日期和时间，避开夏令时跳过的时段。');
+    }
+    return pollList({cutoff: {local: input.value, utc: date.toISOString()}});
+  });
+};
 $('findPoll').onsubmit = event => {
   event.preventDefault();
   run(() => showPoll($('pollId').value));
