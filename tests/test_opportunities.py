@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from tests.contracts import at
 from tests.guild import GuildTest, POST
+from yonder import opportunities, service, store
 
 
 class Opportunities(GuildTest):
@@ -18,6 +19,82 @@ class Opportunities(GuildTest):
     def post(self, key, **fields):
         job = self.call(self.a, 'post', POST | {'reward_g': 5} | fields, key)
         return {'task_id': job['task_id'], 'version': 1}
+
+    def test_index_and_full_scan_agree_in_one_snapshot(self):
+        both = dict(tags=['渡口', 'Straße'], language='zh-Hans')
+        filters = dict(tags=['STRASSE', '渡口'], all_tags=True, language='ZH-HANS', excluded_tags=['草稿'])
+        for i in range(22):
+            self.post(str(i), **both)
+        self.post('partial', tags=['渡口'], language='zh-Hans')
+        self.post('excluded', **both, excluded_member_ids=[self.bid])
+        self.post('wrong-language', tags=both['tags'], language='zh')
+        self.post('priority', **both, target_member_id=self.cid, priority_seconds=10)
+        self.post('direct', target_member_id=self.bid, tags=['草稿'])
+        self.post('keyword', criteria='100%_')
+        saved = self.post('saved', language='ja')
+        self.call(self.b, 'set-preferences', dict(language='JA', ack_storage=True))
+        self.call(self.b, 'bookmark', saved)
+        self.call(self.b, 'set-preferences', filters | dict(ack_storage=True), 'both')
+
+        def compare(now):
+            with store.connect(self.path, readonly=True) as db:
+                db.execute('BEGIN')
+                for action, data in [('list', filters | dict(sort='reward', before=0)),
+                                     ('opportunities', dict(before=0)), ('opportunities', dict(before=0, saved=True)),
+                                     ('lobby', dict(skip_tasks=True))]:
+                    while True:
+                        page = service.query(db, self.bid, action, data, now)
+                        # Bypass all candidate pruning, including the keyword fast rejection.
+                        with patch.object(opportunities, 'candidate_seqs', return_value=('SELECT seq FROM tasks', ())):
+                            self.assertEqual(page, service.query(db, self.bid, action, data, now))
+                        if not page.get('next_before'):
+                            break
+                        data = data | dict(before=page['next_before'])
+
+        compare(self.now)
+        self.call(self.b, 'subscribe', dict(keyword='%_'))
+        compare(at(10))
+        self.assertIsNone(self.alerts(self.b, saved=True)['items'][0]['reason'])
+
+    def test_compact_lobby_checks_only_candidates(self):
+        for i in range(25):
+            self.post(str(i), tags=['航道'], language='zh')
+        self.post('target', target_member_id=self.bid)
+        self.post('tag', tags=['暗礁'], language='zh')
+        self.post('keyword', title='校对')
+        for key, prefs, expected in [('none', {}, 1), ('exclude', dict(excluded_tags=['航道']), 1),
+                                     ('missing', dict(tags=['港口']), 1), ('tag', dict(tags=['暗礁'], language='zh'), 2),
+                                     ('keyword', {}, 3)]:
+            if prefs:
+                self.call(self.b, 'set-preferences', prefs | dict(ack_storage=True), key)
+            if key == 'keyword':
+                self.call(self.b, 'subscribe', dict(keyword='校'))
+            with patch.object(opportunities, 'eligible', wraps=opportunities.eligible) as check:
+                lobby = self.call(self.b, 'lobby', dict(skip_tasks=True))
+                self.assertEqual(lobby['opportunities']['total'], expected)
+                self.assertEqual(check.call_count, expected)
+
+    def test_open_keys_follow_versions_and_restore(self):
+        data = dict(tags=['潮汐'], language='JA', target_member_id=self.bid, priority_seconds=30)
+        job = self.post('first', **data)
+        self.call(self.a, 'cancel', self.post('withdrawn', **data))
+        self.call(self.c, 'set-preferences', dict(ack_storage=True, tags=['潮汐']))
+        self.assertEqual(self.alerts(self.c)['total'], 0)
+        self.call(self.b, 'decline-priority', job)
+        self.assertEqual(self.alerts(self.c)['items'][0]['version'], 2)
+        take = self.call(self.c, 'take', job | dict(version=2))
+        with store.connect(self.path) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM open_keys').fetchone()[0], 0)
+        self.call(self.c, 'abandon', dict(attempt_id=take['attempt_id'], body='private'))
+        restored = self.path.parent / 'restored'
+        store.backup(self.path, restored)
+        self.path = restored
+        with store.connect(self.path) as db:
+            self.assertEqual({r[0] for r in db.execute('SELECT key FROM open_keys')}, {'tag:潮汐', 'lang:ja'})
+        self.assertEqual(self.alerts(self.b)['total'], 0)
+        item, = self.alerts(self.c)['items']
+        self.assertEqual((item['task_id'], item['version'], item['reason']), (job['task_id'], 3, 'preference'))
+        self.assert_ledger(3000)
 
     def test_label_filter_precedes_pagination_and_matches_alerts(self):
         query = dict(tags=['地图', 'CAFÉ'], language='zh-Hans', excluded_tags=['草稿'])

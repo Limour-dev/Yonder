@@ -51,6 +51,19 @@ CREATE TABLE tasks (
     CHECK ((state = 'completed') = (completed_at IS NOT NULL)),
     FOREIGN KEY (id,version) REFERENCES contracts(task_id,version) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
+-- Candidate keys only. Replace in the same transaction on each open version.
+CREATE TABLE open_keys (
+    key TEXT NOT NULL,
+    seq INTEGER NOT NULL REFERENCES tasks(seq),
+    PRIMARY KEY (key,seq)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX open_keys_by_task ON open_keys(seq);
+CREATE TRIGGER clear_open_keys AFTER UPDATE OF state,version ON tasks
+WHEN OLD.state='open' AND (NEW.state!='open' OR NEW.version!=OLD.version)
+BEGIN
+    DELETE FROM open_keys WHERE seq=OLD.seq;
+END;
+CREATE INDEX open_tasks ON tasks(seq) WHERE state='open';
 CREATE TABLE contracts (
     task_id TEXT NOT NULL REFERENCES tasks(id),
     version INTEGER NOT NULL,
@@ -207,6 +220,7 @@ CREATE TABLE opportunity_marks (
     PRIMARY KEY (member_id,task_id,version),
     FOREIGN KEY (task_id,version) REFERENCES contracts(task_id,version)
 ) STRICT;
+CREATE INDEX saved_opportunities ON opportunity_marks(member_id,task_id,version) WHERE bookmark_id IS NOT NULL;
 
 -- Only actively shared articles. A citation keeps the publication ID, not a copy.
 CREATE TABLE articles (

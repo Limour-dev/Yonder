@@ -96,22 +96,68 @@ def subscriptions(db, actor):
                                                WHERE member_id=? ORDER BY rowid''', (actor,))]
 
 
+def index_open(db, seq, terms):
+    # clear_open_keys removes the previous version on take, cancellation or replacement.
+    keys = ['tag:' + tag for tag in tag_keys(terms.get('tags', []))]
+    if 'language' in terms:
+        keys.append('lang:' + terms['language'].lower())
+    target = terms.get('member_filter', {}).get('target_member_id')
+    if target and 'priority_declined_at' not in terms:
+        keys.append('target:' + target)
+    if keys:
+        db.executemany('INSERT INTO open_keys(key,seq) VALUES (?,?)', ((key, seq) for key in keys))
+
+
+def candidate_seqs(labels, actor=None, *, include_saved=False):
+    # Any requested tag is a necessary (not sufficient) condition even for all_tags.
+    # Don't union in a potentially common language when we can narrow by tag.
+    keys = ['tag:' + tag for tag in labels.tags]
+    if not keys and labels.language:
+        keys.append('lang:' + labels.language)
+    if actor:
+        keys.append('target:' + actor)
+    sql = 'SELECT seq FROM open_keys WHERE key IN (' + ','.join('?' for _ in keys) + ')'
+    if include_saved:
+        sql += ''' UNION ALL SELECT t.seq FROM opportunity_marks m JOIN tasks t ON t.id=m.task_id
+                  WHERE m.member_id=? AND m.bookmark_id IS NOT NULL AND m.version=t.version'''
+        keys.append(actor)
+    return sql, tuple(keys)
+
+
 def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_saved=False):
     # Resolve eligibility at read time: a priority window can end without a write.
     keywords = [rule['keyword'].casefold() for rule in rules]
     labels = LabelFilter(prefs)
-    sql = '''SELECT t.seq,t.id task_id,t.version,t.publisher,c.title,c.criteria,c.terms,c.reward_g,c.deposit_g,
-                    m.seen,m.dismissed,m.bookmark_id
-             FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
-             LEFT JOIN opportunity_marks m ON m.member_id=? AND m.task_id=t.id AND m.version=t.version
-             WHERE t.state='open' AND t.publisher!=?'''
-    params = (actor, actor)
+    limit = deposit_limit(db, actor, now, funds)
+    if not limit:
+        return
+    params = (actor, actor, limit)
+    where = ''
+    candidate = '1'
     if task_id is not None:
-        sql += ' AND t.id=?'
+        where = ' AND t.id=?'
         params += (task_id,)
-    sql += ' AND c.deposit_g<=?'
-    params += (deposit_limit(db, actor, now, funds),)
-    for row in db.execute(sql + ' ORDER BY t.seq DESC', params):
+    else:
+        seqs, keys = candidate_seqs(labels, actor, include_saved=include_saved)
+        if keywords:
+            # Literal Unicode substrings still need a scan. Skip parsing unrelated contracts.
+            candidate = f't.seq IN ({seqs})'
+            params = keys + params
+        else:
+            where = f' AND t.seq IN ({seqs})'
+            params += keys
+    sql = f'''SELECT t.seq,t.id task_id,t.version,t.publisher,c.title,c.criteria,c.terms,c.reward_g,c.deposit_g,
+                     m.seen,m.dismissed,m.bookmark_id,{candidate} AS candidate
+              FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
+              LEFT JOIN opportunity_marks m ON m.member_id=? AND m.task_id=t.id AND m.version=t.version
+              WHERE t.state='open' AND t.publisher!=? AND c.deposit_g<=?{where} ORDER BY t.seq DESC'''
+    for row in db.execute(sql, params):
+        keyword_hit = False
+        if keywords:
+            title, criteria = row['title'].casefold(), row['criteria'].casefold()
+            keyword_hit = any(word in title or word in criteria for word in keywords)
+            if not keyword_hit and not row['candidate']:
+                continue
         terms = json.loads(row['terms'])
         if not eligible(actor, row, terms, now):
             continue
@@ -122,10 +168,8 @@ def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_s
             reason = 'priority'
         elif (labels.tags or labels.language) and labels.allows(terms):
             reason = 'preference'
-        elif keywords and labels.allows(terms, keyword=True):
-            title, criteria = row['title'].casefold(), row['criteria'].casefold()
-            if any(word in title or word in criteria for word in keywords):
-                reason = 'keyword'
+        elif keyword_hit and labels.allows(terms, keyword=True):
+            reason = 'keyword'
         # A saved version remains retrievable even after dismissal or unsubscribing.
         if (reason and not row['dismissed']) or (include_saved and row['bookmark_id']):
             yield row, terms, reason

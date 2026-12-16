@@ -386,8 +386,9 @@ def next_open_version(db, row, terms, increase=0):
     db.execute('''INSERT INTO contracts
                   SELECT task_id,version+1,title,criteria,reward_g+?,deposit_g,?,parent_attempt_id
                   FROM contracts WHERE task_id=? AND version=?''', (increase, terms, task, row['version']))
-    db.execute("""UPDATE tasks SET state='open',version=version+1,current_attempt=NULL
-                  WHERE id=?""", (task,))
+    seq = db.execute("""UPDATE tasks SET state='open',version=version+1,current_attempt=NULL
+                        WHERE id=? RETURNING seq""", (task,)).fetchone()[0]
+    opportunities.index_open(db, seq, json.loads(terms))
     return {'task_id': task, 'state': 'open', 'version': row['version'] + 1,
             'reward_g': row['reward_g'] + increase}
 
@@ -675,6 +676,10 @@ def task_page(db, actor, action, data, now, funds):
     elif action == 'list':
         sql += " AND t.base_state='open' AND t.publisher!=? AND c.deposit_g<=?"
         params += (actor, min(limit, data.get('max_deposit_g', limit)))
+        if labels.tags or labels.language:
+            candidates, keys = opportunities.candidate_seqs(labels)
+            sql += f' AND t.seq IN ({candidates})'
+            params += keys
         if 'min_reward_g' in data:
             sql += ' AND c.reward_g>=?'
             params += (data['min_reward_g'],)
@@ -943,11 +948,12 @@ def mutate(db, actor, action, data, guild, event, now):
             terms['official'] = fund.authorize(db, actor, data)
         if 'juror_ids' in data:
             arbitration.configure(db, actor, data, terms)
-        db.execute('''INSERT INTO tasks(id,guild_id,publisher,version,state,created_at)
-                      VALUES (?,?,?,1,'open',?)''', (task, guild['guild_id'], actor, now))
+        seq = db.execute('''INSERT INTO tasks(id,guild_id,publisher,version,state,created_at)
+                            VALUES (?,?,?,1,'open',?)''', (task, guild['guild_id'], actor, now)).lastrowid
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',
                    (task, data['title'], data['criteria'], data['reward_g'], data['deposit_g'],
                     encode(terms).decode(), data.get('parent_attempt_id')))
+        opportunities.index_open(db, seq, terms)
         if 'official' in terms:
             source = 'budget:' + data['budget_id']
             db.execute("INSERT INTO accounts VALUES (?,'official_reward',NULL)", ('reward:' + task,))
