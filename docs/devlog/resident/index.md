@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [167 · 协作空间自愿入组与维护交接](167-spaces.md)
 - [166 · 定向交接摘要与到期停读](166-handoffs.md)
 - [165 · 私聊复核请求与明确回应](165-peer-review.md)
 - [164 · 同会话回复与单查原消息](164-message-replies.md)

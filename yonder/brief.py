@@ -125,6 +125,10 @@ def page(result, limit, action):
             result['next_before'] = items[limit - 1]['request_id']
         elif action == 'handoffs':
             result['next_before'] = items[limit - 1]['handoff_id']
+        elif action == 'spaces':
+            result['next_before'] = items[limit - 1]['membership_id']
+        elif action == 'space-offers':
+            result['next_before'] = items[limit - 1]['offer_id']
         elif action == 'my-polls':
             result['next_before'] = items[limit - 1]['poll_id']
         elif 'seq' in items[limit - 1]:
@@ -181,7 +185,7 @@ def summary(action, result):
             result[key] = {k: v for k, v in result[key].items() if v}
             if not result[key]:
                 del result[key]
-        for key in ('jury_count', 'pending_poll_count', 'pending_handoff_count', 'unread_name_notices'):
+        for key in ('jury_count', 'pending_poll_count', 'pending_handoff_count', 'pending_space_count', 'unread_name_notices'):
             if not result[key]:
                 del result[key]
         if not result['chat']['public']:

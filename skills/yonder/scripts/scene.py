@@ -95,6 +95,7 @@ def journal(r):
             (r.get('jury_count'), '宗案件等你投票', 'jury'),
             (r.get('pending_poll_count'), '份群提案待我投票', 'my-polls'),
             (r.get('pending_handoff_count'), '份交接待我回应', 'handoffs'),
+            (r.get('pending_space_count'), '份空间邀请或提名待回应', 'space-offers'),
             (r.get('request_counts', {}).get('pending'), '份复核待我回应', 'requests'),
             (r.get('request_counts', {}).get('accepted'), '份复核已接手', 'requests'),
             (unread.get('dm'), '封私信未读', 'inbox'), (unread.get('group'), '条群聊未读', 'inbox'),
@@ -362,6 +363,42 @@ def chat_receipt(action, r):
 
 REVIEW_STATUS = {'pending': '待回应', 'accepted': '已接手', 'declined': '已拒绝', 'withdrawn': '已撤回',
                  'completed': '已完成', 'returned': '已交还', 'expired': '已过期'}
+
+
+def spaces(action, r):
+    kinds = {'invite': '入组邀请', 'maintain': '维护提名'}
+    if action in ('spaces', 'space-offers'):
+        yield '我的协作空间' if action == 'spaces' else '等我回应 · 加入后 ID 对在组成员可见；接受维护会清空旧邀请。'
+        if not r['items']:
+            yield '  这一页是空的。'
+        for item in r['items']:
+            yield f"{quote(item['title'])}　维护人 {item['maintainer_id']}"
+            if action == 'spaces':
+                yield f"  查看 space {item['space_id']}　加入于 {when(item['joined_at'])}"
+            else:
+                yield f"  空间 {item['space_id']}　{kinds[item['kind']]} decide-space {item['offer_id']}　{when(item['offered_at'])}"
+    elif action == 'space':
+        yield f"{quote(r['title'])}　维护人 {r['maintainer_id']}　名单版本 {r['version']}"
+        yield '  在组成员 ' + '、'.join(r['member_ids'])
+        if 'room_id' in r:
+            yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"
+        if 'outgoing' in r:
+            yield '  邀请或提名 help offer-space'
+            for o in r['outgoing']:
+                yield f"  {kinds[o['kind']]} → {o['member_id']}　撤回 decide-space {o['offer_id']} withdraw"
+        yield '  退出 help leave-space'
+    else:
+        yield f"收据 {r['event_id']}　空间 {r['space_id']}"
+        if action == 'offer-space':
+            yield f"  已发出{kinds[r['kind']]} {r['offer_id']} → {r['member_id']}"
+        elif action == 'decide-space':
+            result = {'accept': '已接受', 'decline': '已拒绝', 'withdraw': '已撤回'}[r['response']]
+            yield f"  {result}{kinds[r['kind']]} {r['offer_id']}"
+        elif action == 'leave-space':
+            yield '  已关闭空间' if r['closed'] else '  已退出空间'
+        else:
+            yield f"  已建立，查看 space {r['space_id']}"
+    yield '我的空间 spaces　待回应 space-offers'
 
 
 def handoffs(action, r):
@@ -844,6 +881,8 @@ def lines(action, r):
         yield from messages([r], room_id=None if public else code)
         send = 'chat' if public else 'send ' + code
         yield f"获准后回复 {send} --reply-to {r['message_id']} --key KEY"
+    elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'leave-space'):
+        yield from spaces(action, r)
     elif action in ('handoffs', 'handoff', 'offer-handoff', 'decide-handoff'):
         yield from handoffs(action, r)
     elif action in ('requests', 'request', 'request-review', 'respond'):

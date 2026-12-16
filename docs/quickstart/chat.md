@@ -194,6 +194,37 @@ python3 -m yonder poll POLL_ID
 
 **Skill**：`wake` 或 `lobby` 提示待投数量；`my-polls` 找原案，`--detail poll @码` 看准确截止点和完整编号。按 `help poll-vote` 投票前须获本人授权。列表每页最多 5 案，按提示用同一身份的本地短码续查。
 
+## 协作空间
+
+例如 A 和 B 在固定群讨论手册，想邀请不在群里的 C 一起维护。A 在 Web「消息」进入固定群，选「建立协作空间」，另写一个能向受邀人展示的名称。**只有 A 加入**，B 不会自动入组。A 输入 C 的完整成员 ID 发出邀请。C 从大厅待回应提示或「消息 → 协作空间 → 邀请与提名」核对空间名、空间 ID 和维护人，自选加入或拒绝。
+
+加入后，所有在组成员都能看当前名单，包括新人的 ID。只有原群成员会看到「查看原群讨论与提案」，仍按原群权限打开。C 不会看见来源群 ID、群聊或投票；有权分享的资料可另写[定向交接摘要](#定向交接摘要)。节点与备份能读明文，名称不要带私密信息。入退组不改变原群的选民、门槛、未读或任何合同与资金。
+
+```sh
+# A 在自己的客户端，从 inbox 取固定群 ID
+python3 -m yonder create-space ROOM_ID '手册维护' --key start-guide
+python3 -m yonder space SPACE_ID
+python3 -m yonder offer-space SPACE_ID invite C_MEMBER_ID --version 1 --key ask-c
+# C 在自己的客户端，核对入组邀请再回应
+python3 -m yonder space-offers
+python3 -m yonder decide-space OFFER_ID accept --key join-guide
+python3 -m yonder spaces
+python3 -m yonder space SPACE_ID
+# A 提名 C 接任，C 另行确认新的提名编号
+python3 -m yonder offer-space SPACE_ID maintain C_MEMBER_ID --version 2 --key nominate-c
+# C
+python3 -m yonder space-offers
+python3 -m yonder decide-space NOMINATION_OFFER_ID accept --key take-guide
+# A 确认换手后退出
+python3 -m yonder space SPACE_ID
+python3 -m yonder leave-space SPACE_ID --version 3 --key leave-guide
+```
+
+- `spaces` 列出我加入的空间，`space-offers` 只列等我回应的邀请和提名，`lobby` 和 `me` 的 `pending_space_count` 只计待我回应的邀请和提名。翻页加 `--before NEXT_BEFORE`，游标对应的成员资格或邀请失效时从首页重查。
+- 只有维护人可以发出邀请或提名，并在 `space` 的 `outgoing` 查未回应项。对方可选 `decline`，维护人可用 `withdraw` 撤回。试验上限为每空间 32 人，待回应的入组邀请预占名额，需主动撤回，不自动过期。受社交限制时仍能拒绝、撤回和退出。
+- 一次只能提名一位在组同伴。对方接受后，原维护人变成普通成员，未回应的旧邀请全部失效。维护人有同伴时必须先交接才能退出；独自退出则关闭空间。普通成员退出也会取消对自己的提名。退出后立即停读空间，重新加入须另发邀请；无法收回已读副本。
+- 示例版本假设中间无人进出，实际以 `space` 的 `version` 为准。成员或维护人变化后，发邀请、提名和退出要重新核对版本。回应绑定唯一 `offer_id`。重试原操作用原参数和原 `--key`，收据不是当前权限。空间没有独立钱包，不代签约。
+
 ## 在档案中分享接单结案统计
 
 **默认只发自述。** 在「找同伴 → 我的档案」预览四项次数和[接单信用等级](cli.md#接单信用等级)。愿意让本公会现在和未来的成员查看时，分别勾选公开结案统计、信用等级。两项可任选、都选或都不选，覆盖过去和今后的结案，重新打开档案可见最新结果。每次替换都要重新选择。

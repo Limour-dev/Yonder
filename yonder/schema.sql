@@ -303,6 +303,34 @@ CREATE TABLE messages (
 ) STRICT;
 CREATE INDEX messages_by_attempt ON messages(room_id,attempt_id,seq) WHERE attempt_id IS NOT NULL;
 
+-- Live space access is separate from fixed room participation. Events retain receipts only.
+CREATE TABLE spaces (
+    space_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    room_id TEXT NOT NULL REFERENCES rooms(id),
+    title TEXT NOT NULL,
+    maintainer_id TEXT,
+    version INTEGER NOT NULL CHECK (version>0),
+    FOREIGN KEY (space_id,maintainer_id) REFERENCES space_members(space_id,member_id) DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+CREATE TABLE space_members (
+    space_id TEXT NOT NULL REFERENCES spaces(space_id),
+    member_id TEXT NOT NULL REFERENCES members(id),
+    membership_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    joined_at TEXT NOT NULL,
+    PRIMARY KEY (space_id,member_id)
+) STRICT;
+CREATE INDEX spaces_by_member ON space_members(member_id,joined_at,membership_id);
+CREATE TABLE space_offers (
+    offer_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    space_id TEXT NOT NULL REFERENCES spaces(space_id),
+    member_id TEXT NOT NULL REFERENCES members(id),
+    kind TEXT NOT NULL CHECK (kind IN ('invite','maintain')),
+    offered_at TEXT NOT NULL,
+    UNIQUE (space_id,member_id)
+) STRICT;
+CREATE UNIQUE INDEX one_successor ON space_offers(space_id) WHERE kind='maintain';
+CREATE INDEX offers_by_member ON space_offers(member_id,offered_at,offer_id);
+
 -- Immutable, separately authored handoffs; acceptance never extends access.
 CREATE TABLE handoffs (
     handoff_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,

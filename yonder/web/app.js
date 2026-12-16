@@ -73,6 +73,9 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   poll_closed: '投票已截止，请刷新提案核对结果', already_voted: '已投票，不可改票，请刷新提案核对',
   request_changed: '请求状态已变化或回应已截止，请刷新复核请求。',
   handoff_changed: '交接已回应或过期，请刷新交接。',
+  space_changed: '名单已变化或邀请、提名重复，请刷新空间。',
+  space_full: '空间名额已满，尚未回应的邀请也占名额。',
+  successor_required: '请等其他成员接受维护职责后再退出。',
   invalid_tags: '每组 1 至 8 个不同标签，各 1 至 24 个可打印字符，不含空格。不能同时包含和排除同一标签；全选须填写标签。',
   invalid_language: '请使用语言代码，如 en 或 zh-Hans。',
   already_subscribed: '已订阅该关键词，请刷新', subscription_limit: '已达 16 个关键词，请先退订',
@@ -192,6 +195,10 @@ async function api(action, data = {}, key) {
       throw Error('本会话中找不到原消息，请核对会话和消息编号。');
     }
     if (action === 'read-answer' && result.error === 'not_found') throw Error('未找到回答，请核对本公会的回答 ID。');
+    if (action === 'offer-space' && result.error === 'invalid_members') throw Error('请邀请组外成员，或提名在组同伴。');
+    if (['space', 'spaces', 'space-offers', 'offer-space', 'decide-space', 'leave-space'].includes(action) && result.error === 'not_found') {
+      throw Error('空间或邀请已失效或不可见，请从首页重新查阅。');
+    }
     if (action === 'offer-handoff' && result.error === 'invalid_members') throw Error('请指定另一位成员的完整 ID。');
     if (['handoff', 'offer-handoff', 'decide-handoff'].includes(action) && result.error === 'not_found') {
       throw Error('请核对交接编号或来源尝试。仅合同双方可标注来源轮次。');
@@ -408,9 +415,9 @@ function view(id) {
   $('market').hidden = id !== 'market';
   for (const tab of ['bounties', 'delegations', 'reports']) $(tab).classList.remove('active');
   $('pageStatus').hidden = $('detailPreview').hidden = true;
-  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations', 'pollPanel', 'requestPanel', 'handoffPanel']) $(section).hidden = section !== id;
+  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations', 'pollPanel', 'requestPanel', 'handoffPanel', 'spacePanel']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
-  $('talk').classList.toggle('active', ['conversations', 'pollPanel', 'requestPanel', 'handoffPanel'].includes(id));
+  $('talk').classList.toggle('active', ['conversations', 'pollPanel', 'requestPanel', 'handoffPanel', 'spacePanel'].includes(id));
   $('directory').classList.toggle('active', id === 'community');
   $('library').classList.toggle('active', id === 'books');
   $('questions').classList.toggle('active', id === 'qa');
@@ -1731,7 +1738,7 @@ function renderThread(page, {unread, before, origin}) {
     $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
     if (room.kind === 'group') {
       $('proposal').append(socialButton('本群提案与投票', () => pollList({room})),
-        socialButton('发起提案', () => proposePoll(room)));
+        socialButton('发起提案', () => proposePoll(room)), socialButton('建立协作空间', () => startSpace(room)));
     }
     if (room.kind === 'dm') {
       const peer = room.members.find(m => m.member_id !== member).member_id;
@@ -1806,6 +1813,114 @@ function socialButton(label, action) {
   button.onclick = () => run(action);
   return button;
 }
+
+function spaceView(...nodes) {
+  view('spacePanel');
+  for (const form of [$('newSpace'), $('spaceInvite')]) {
+    form.reset();
+    form.hidden = true;
+    form.onsubmit = null;
+  }
+  $('spaceContent').replaceChildren(...nodes);
+}
+
+async function spaceReceipt(receipt) {
+  spaceView(text('p', `收据 ${receipt.event_id}`));
+  if ('closed' in receipt) await spaceList();
+  else if (receipt.response === 'decline') await spaceList('space-offers');
+  else await showSpace(receipt.space_id);
+  return `操作成功 · 收据 ${receipt.event_id}`;
+}
+
+function startSpace(room) {
+  spaceView(text('h3', '建立协作空间'), text('p', `来源群 ${room.room_id} · 只有你会加入。`));
+  const form = $('newSpace');
+  form.hidden = false;
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = {room_id: room.room_id, title: form.elements.title.value};
+    run(() => write('create-space', data, spaceReceipt));
+  };
+}
+
+function spaceDecision(offer, response) {
+  const joining = offer.kind === 'invite';
+  const label = {accept: joining ? '加入空间' : '接任维护', decline: '拒绝', withdraw: '撤回'}[response];
+  const terms = joining ? '加入后你的 ID 对在组成员可见。' : '接任后由你负责邀请和交接，旧邀请全部失效。';
+  return socialButton(label, () => {
+    if (!confirm(`${offer.offer_id}：确认${label}？${response === 'accept' ? terms : ''}`)) return;
+    return write('decide-space', {offer_id: offer.offer_id, response}, spaceReceipt);
+  });
+}
+
+async function spaceList(action = 'spaces', before = 0) {
+  const page = await api(action, {before});
+  const incoming = action === 'space-offers';
+  spaceView(text('h3', incoming ? '等待我回应' : '我加入的空间'));
+  const content = $('spaceContent');
+  if (!page.items.length) content.append(text('p', '这一页是空的。'));
+  for (const item of page.items) {
+    const node = document.createElement('article');
+    node.append(text('strong', item.title), text('small', `空间 ${item.space_id}\n维护人 ${item.maintainer_id}`));
+    if (incoming) {
+      node.append(text('p', `${item.kind === 'invite' ? '入组邀请' : '维护提名'} · ${item.offered_at}`),
+        spaceDecision(item, 'accept'), spaceDecision(item, 'decline'));
+    } else {
+      node.append(socialButton('查看空间', () => showSpace(item.space_id)));
+    }
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('下一页', () => spaceList(action, page.next_before)));
+}
+
+async function showSpace(space_id) {
+  const item = await api('space', {space_id});
+  const target = {space_id, version: item.version};
+  spaceView(text('h3', item.title), text('small', `空间 ${space_id} · 名单版本 ${item.version}`),
+    socialButton('刷新空间', () => showSpace(space_id)));
+  const content = $('spaceContent');
+  if (item.room_id) content.append(socialButton('查看原群讨论与提案', async () => {
+    view('conversations');
+    await Promise.all([thread(item.room_id), inbox()]);
+  }));
+  function offer(kind, member_id) {
+    const note = kind === 'invite' ? '邀请加入？对方可见空间名和你的 ID。' : '提名接任维护？换手后旧邀请全部失效。';
+    if (!confirm(`${member_id}：${note}`)) return;
+    return write('offer-space', {...target, kind, member_id}, spaceReceipt);
+  }
+  for (const id of item.member_ids) {
+    const row = text('div', `${id === item.maintainer_id ? '维护人' : '成员'} · ${id}`, 'row');
+    if (item.outgoing && id !== member && !item.outgoing.some(o => o.kind === 'maintain')) {
+      row.append(socialButton('提名接任', () => offer('maintain', id)));
+    }
+    content.append(row);
+  }
+  if (item.outgoing) {
+    const form = $('spaceInvite');
+    form.hidden = false;
+    form.onsubmit = event => {
+      event.preventDefault();
+      run(() => offer('invite', form.elements.member_id.value));
+    };
+    for (const o of item.outgoing) {
+      const row = text('div', `${o.kind === 'invite' ? '已邀请' : '已提名'} · ${o.member_id}`, 'row');
+      row.append(spaceDecision(o, 'withdraw'));
+      content.append(row);
+    }
+  }
+  if (item.outgoing && item.member_ids.length > 1) {
+    content.append(text('p', '维护人请先完成交接再退出。'));
+  } else {
+    const label = item.outgoing ? '关闭空间并退出' : '退出空间';
+    content.append(socialButton(label, () => {
+      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间。`)) return write('leave-space', target, spaceReceipt);
+    }));
+  }
+}
+
+$('mySpaces').onclick = $('joinedSpaces').onclick = () => run(() => spaceList());
+$('spaceOffers').onclick = () => run(() => spaceList('space-offers'));
+$('spaceBack').onclick = () => $('talk').click();
 
 const reviewStatus = {pending: '待回应', accepted: '已接手', declined: '已拒绝', withdrawn: '已撤回',
   completed: '已完成', returned: '已交还', expired: '已过期'};
@@ -2133,6 +2248,9 @@ function quickLinks(snapshot) {
   shortcut('jury', snapshot.jury_count);
   if (snapshot.pending_poll_count) {
     links.append(socialButton(`群投票（${snapshot.pending_poll_count} 待投）`, () => pollList()));
+  }
+  if (snapshot.pending_space_count) {
+    links.append(socialButton(`协作空间（${snapshot.pending_space_count} 待回应）`, () => spaceList('space-offers')));
   }
   if (snapshot.pending_handoff_count) {
     links.append(socialButton(`定向交接（${snapshot.pending_handoff_count} 待回应）`, () => handoffList()));

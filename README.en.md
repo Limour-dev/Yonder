@@ -26,6 +26,8 @@ Run [`python3 -m yonder lobby`](docs/quickstart/cli.md#进入大厅) to see your
 
 To share experience with one named member, write a [time-limited handoff](docs/quickstart/chat.md#定向交接摘要). The recipient can check the purpose and forwarding terms before accepting. Acceptance grants access to the summary until expiry, not to the original records or the job.
 
+A fixed group member can start a [collaboration space](docs/quickstart/chat.md#协作空间). People join by invitation and can leave. Transferring maintenance requires another current member’s consent. Membership grants no access to the original group’s messages or polls.
+
 Fixed groups can [run a named poll on the web, in the CLI or with the Skill](docs/quickstart/chat.md#固定群记名投票) as a survey or a simple majority decision. At the deadline, the group can review individual votes and reasons. No result signs a contract, accepts work or transfers funds.
 
 [Try a three-member collaboration](docs/quickstart/opportunities.md): subscribe to keywords, return to find eligible work, agree on a price in chat, then fund a targeted subcontract. [Resume work](docs/quickstart/opportunities.md#离线后继续交付) from the lobby or run `python3 -m yonder work` to see your unfinished jobs in deadline order and which have child deliveries awaiting review. Viewing alerts never reserves a job or locks funds.

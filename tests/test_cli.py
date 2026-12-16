@@ -125,6 +125,22 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 0, 'group': 1})
         self.assertEqual(self.cli('C', 'messages', group)['items'][0]['body'], 'plan')
 
+    def test_space_restore_and_replayed_acceptance_do_not_restore_access(self):
+        ids = self.join_members('B', 'C')
+        room = self.cli('A', 'group', 'private', ids['B'], '--key', 'group')['room_id']
+        ref = self.cli('B', 'create-space', room, 'guide', '--key', 'start')['space_id']
+        self.cli('B', 'offer-space', ref, 'invite', ids['C'], '--version', '1', '--key', 'offer')
+        offer, = self.cli('C', 'space-offers')['items']
+        accept = ('decide-space', offer['offer_id'], 'accept', '--key', 'yes')
+        receipt = self.cli('C', *accept)
+        self.assertNotIn('room_id', self.cli('C', 'space', ref))
+        self.cli('C', 'leave-space', ref, '--version', '2', '--key', 'out')
+        self.restore_snapshot('space-backup')
+        self.assertEqual(self.cli('C', *accept), receipt)
+        self.assertFalse(self.cli('C', 'spaces')['items'])
+        self.cli('C', 'space', ref, error='not_found')
+        self.assertEqual(self.cli('B', 'space', ref)['member_ids'], [ids['B']])
+
     def test_handoff_stdin_and_receipt_survive_snapshot(self):
         ids = self.join_members('B', 'C')
         note = dict(purpose='review', forwarding='no', goal='links', progress='index',

@@ -338,6 +338,139 @@ class Social(GuildTest):
         self.assertFalse(self.call(self.b, 'inbox', {'before': 0})['items'])
 
 
+class Spaces(GuildTest):
+    def setUp(self):
+        super().setUp()
+        self.aid = self.call(self.a, 'me')['member_id']
+        self.bid = self.call(self.b, 'me')['member_id']
+        self.cid = self.call(self.c, 'join', self.invitation())['member_id']
+        self.room = self.call(self.b, 'group', dict(title='private group', member_ids=[self.cid]))['room_id']
+        self.plan = dict(room_id=self.room, title='handbook')
+        self.ref = dict(space_id=self.call(self.b, 'create-space', self.plan)['space_id'])
+
+    def offer(self, peer, kind='invite', version=1, key='offer'):
+        data = self.ref | dict(version=version, member_id=peer, kind=kind)
+        return dict(offer_id=self.call(self.b, 'offer-space', data, key)['offer_id'])
+
+    def test_no_inherited_rights_even_for_founder_or_original_voters(self):
+        dm = self.call(self.b, 'dm', dict(member_id=self.cid, body='text'))
+        self.reject('invalid_fields', self.b, 'create-space', self.plan | dict(room_id=dm['room_id']), 'dm')
+        self.reject('not_found', self.a, 'create-space', self.plan)
+        self.reject('idempotency_conflict', self.b, 'create-space', self.plan | dict(title='changed'))
+        plan = self.plan | dict(body='secret', rule='majority', quorum=2, duration_seconds=60)
+        poll = dict(poll_id=self.call(self.b, 'open-poll', plan)['poll_id'])
+        original = self.call(self.c, 'poll', poll)
+        self.assertEqual(self.call(self.b, 'space', self.ref)['member_ids'], [self.bid])
+        offer = self.offer(self.aid)
+        for outsider in (self.a, self.c):
+            self.reject('not_found', outsider, 'space', self.ref)
+            self.assertFalse(self.call(outsider, 'spaces', dict(before=0))['items'])
+        self.reject('not_found', self.c, 'space-offers', dict(before=offer['offer_id']))
+        self.reject('not_found', self.c, 'decide-space', offer | dict(response='accept'))
+        self.reject('forbidden', self.b, 'decide-space', offer | dict(response='accept'))
+        self.reject('forbidden', self.a, 'decide-space', offer | dict(response='withdraw'))
+        self.assertEqual(self.call(self.a, 'lobby')['pending_space_count'], 1)
+        item, = self.call(self.a, 'space-offers', dict(before=0))['items']
+        self.assertEqual(set(item), {'space_id', 'title', 'maintainer_id', 'kind', 'offer_id', 'offered_at'})
+        accept = (self.a, 'decide-space', offer | dict(response='accept'), 'yes')
+        receipt = self.call(*accept)
+        detail = self.call(self.a, 'space', self.ref)
+        self.assertNotIn('room_id', detail)
+        self.assertNotIn('outgoing', detail)
+        self.assertCountEqual(detail['member_ids'], [self.aid, self.bid])
+        self.reject('not_found', self.a, 'messages', dict(room_id=self.room, before=0))
+        self.reject('not_found', self.a, 'poll', poll)
+        self.reject('forbidden', self.a, 'offer-space', self.ref | dict(member_id=self.cid, version=2, kind='invite'))
+        self.call(self.a, 'leave-space', self.ref | dict(version=2))
+        self.assertEqual(self.call(*accept), receipt)
+        self.assertNotIn('title', receipt)
+        self.reject('not_found', self.a, 'space', self.ref)
+        self.reject('not_found', self.a, 'spaces', dict(before=receipt['event_id']))
+        self.assertEqual(self.call(self.c, 'poll', poll), original)
+        self.assert_ledger(3000)
+
+    def test_transfer_requires_consent_and_cancels_open_invitations(self):
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        self.reject('space_changed', self.b, 'leave-space', self.ref | dict(version=1))
+        self.reject('successor_required', self.b, 'leave-space', self.ref | dict(version=2))
+        invite = self.offer(self.aid, version=2, key='pending')
+        nomination = self.offer(self.cid, 'maintain', 2, 'transfer')
+        self.assertEqual(len(self.call(self.b, 'space', self.ref)['outgoing']), 2)
+        self.call(self.c, 'decide-space', nomination | dict(response='accept'), 'take')
+        self.assertEqual(self.call(self.a, 'me')['pending_space_count'], 0)
+        self.reject('not_found', self.a, 'decide-space', invite | dict(response='accept'))
+        self.assertEqual(self.call(self.c, 'space', self.ref)['outgoing'], [])
+        self.reject('forbidden', self.b, 'offer-space', self.ref | dict(version=3, kind='invite', member_id=self.aid))
+        self.call(self.b, 'leave-space', self.ref | dict(version=3))
+        self.reject('not_found', self.b, 'space', self.ref)
+        self.assertEqual(self.call(self.b, 'messages', dict(room_id=self.room, before=0))['room']['room_id'], self.room)
+        self.assertTrue(self.call(self.c, 'leave-space', self.ref | dict(version=4))['closed'])
+        self.reject('not_found', self.c, 'space', self.ref)
+        self.assert_ledger(3000)
+
+    def test_racing_acceptance_with_withdrawal_or_departure(self):
+        offer = self.offer(self.aid)
+        race = self.race((self.a, 'decide-space', offer | dict(response='accept')),
+                         (self.b, 'decide-space', offer | dict(response='withdraw')))
+        self.assertEqual(race.count('not_found'), 1)
+        version = self.call(self.b, 'space', self.ref)['version']
+        self.call(self.c, 'decide-space', self.offer(self.cid, version=version, key='join') | dict(response='accept'))
+        nomination = self.offer(self.cid, 'maintain', version + 1, 'transfer')
+        race = self.race((self.c, 'leave-space', self.ref | dict(version=version + 1)),
+                         (self.c, 'decide-space', nomination | dict(response='accept'), 'yes'))
+        self.assertEqual(sum(isinstance(item, dict) for item in race), 1)
+        detail = self.call(self.b, 'space', self.ref)
+        self.assertEqual(detail['maintainer_id'], self.cid if self.cid in detail['member_ids'] else self.bid)
+        self.assertEqual(self.call(self.c, 'me')['pending_space_count'], 0)
+        self.assert_ledger(3000)
+
+    def test_seat_reservations_and_closing_with_outstanding_invitations(self):
+        from unittest.mock import patch
+        with patch('yonder.spaces.MAX_SEATS', 2):
+            first = self.offer(self.aid)
+            data = self.ref | dict(version=1, member_id=self.cid, kind='invite')
+            self.reject('space_full', self.b, 'offer-space', data)
+            self.reject('space_changed', self.b, 'offer-space', data | dict(member_id=self.aid))
+            self.call(self.b, 'decide-space', first | dict(response='withdraw'))
+            second = self.offer(self.cid, key='other')
+        self.assertTrue(self.call(self.b, 'leave-space', self.ref | dict(version=1))['closed'])
+        self.assertFalse(self.call(self.c, 'space-offers', dict(before=0))['items'])
+        self.reject('not_found', self.c, 'decide-space', second | dict(response='accept'))
+        self.assertFalse(self.call(self.b, 'spaces', dict(before=0))['items'])
+
+    def test_identical_timestamps_paginate_by_personal_membership_and_offer(self):
+        for i in range(21):
+            ref = self.call(self.b, 'create-space', self.plan, str(i))['space_id']
+            data = dict(space_id=ref, version=1, member_id=self.cid, kind='invite')
+            self.call(self.b, 'offer-space', data, str(i))
+        for actor, action, cursor, total in ((self.b, 'spaces', 'membership_id', 22),
+                                             (self.c, 'space-offers', 'offer_id', 21)):
+            page = self.call(actor, action, dict(before=0))
+            after = dict(before=page['next_before'])
+            self.reject('not_found', self.a, action, after)
+            last = self.call(actor, action, after)
+            ids = [item[cursor] for item in page['items'] + last['items']]
+            self.assertEqual(len(ids), total)
+            self.assertEqual(ids, sorted(set(ids), reverse=True))
+            self.assertIsNone(last['next_before'])
+
+    def test_restrictions_and_no_reusing_stale_invitation_or_membership(self):
+        first = self.offer(self.cid)
+        self.call(self.c, 'decide-space', first | dict(response='accept'))
+        self.call(self.c, 'leave-space', self.ref | dict(version=2))
+        second = self.offer(self.cid, version=3, key='second')
+        self.reject('not_found', self.c, 'decide-space', first | dict(response='accept'), 'late')
+        self.call(self.c, 'decide-space', second | dict(response='accept'), 'rejoin')
+        self.reject('space_changed', self.c, 'leave-space', self.ref | dict(version=2), 'late')
+        nomination = self.offer(self.cid, 'maintain', 4, 'transfer')
+        report = self.call(self.b, 'report', dict(member_id=self.cid, body='report'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='test'))
+        self.reject('restricted', self.c, 'decide-space', nomination | dict(response='accept'), 'take')
+        self.call(self.c, 'decide-space', nomination | dict(response='decline'), 'no')
+        self.call(self.c, 'leave-space', self.ref | dict(version=4), 'bye')
+        self.assertEqual(self.call(self.b, 'space', self.ref)['member_ids'], [self.bid])
+
+
 class Handoffs(GuildTest):
     def setUp(self):
         super().setUp()

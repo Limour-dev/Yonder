@@ -336,6 +336,24 @@
           <button>提交记名票</button>
         </form>
       </section>
+      <section id="spacePanel" class="panel social" hidden>
+        <div class="row">
+          <h2>协作空间</h2>
+          <button id="joinedSpaces" class="quiet">我加入的</button>
+          <button id="spaceOffers" class="quiet">邀请与提名</button>
+          <button id="spaceBack" class="quiet">返回消息</button>
+        </div>
+        <p>从固定群中发起，成员自愿加入。空间与原群分别授权，不复制群聊、提案或投票，不设钱包。</p>
+        <div id="spaceContent" class="stack"></div>
+        <form id="newSpace" hidden autocomplete="off">
+          <label>空间名（受邀人可见，勿复制群内私文）<input name="title" maxlength="48" required></label>
+          <button>建立并担任维护人</button>
+        </form>
+        <form id="spaceInvite" hidden autocomplete="off">
+          <label>邀请其他公会成员<input name="member_id" placeholder="完整成员 ID" pattern="[a-f0-9]{32}" required></label>
+          <button>发出入组邀请</button>
+        </form>
+      </section>
       <section id="handoffPanel" class="panel social" hidden>
         <div class="row">
           <h2>定向交接</h2>
@@ -391,7 +409,7 @@
         </form>
       </section>
       <section id="conversations" hidden>
-        <div class="row"><h2>消息</h2><button id="myHandoffs" class="quiet">定向交接</button><button id="myRequests" class="quiet">私聊复核</button><button id="myPolls" class="quiet">群投票</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
+        <div class="row"><h2>消息</h2><button id="mySpaces" class="quiet">协作空间</button><button id="myHandoffs" class="quiet">定向交接</button><button id="myRequests" class="quiet">私聊复核</button><button id="myPolls" class="quiet">群投票</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
         <div class="chatGrid">
           <aside>
             <button id="publicRoom">公屏</button> <button id="newDm" class="quiet">私聊</button> <button id="newGroup" class="quiet">建群</button>

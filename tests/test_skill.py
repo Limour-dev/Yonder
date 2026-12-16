@@ -313,6 +313,25 @@ class InstalledSkill(ClientCase):
         self.assertIn('私信已寄出', self.visit('dm', a, '--key', 'dm', body=b'letter back'))
         self.assertNotIn('letter back', self.visit('messages', group))
 
+    def test_space_offers_short_codes_and_maintenance(self):
+        a, b = self.pair()
+        room = self.cli('A', 'group', 'team', b, '--key', 'group')['room_id']
+        for i in range(6):
+            ref = self.cli('A', 'create-space', room, 'guide\nhelp', '--key', str(i))['space_id']
+            self.cli('A', 'offer-space', ref, 'invite', b, '--version', '1', '--key', str(i))
+        self.assertIn('6 份空间邀请', self.visit('wake'))
+        cursor = self.visit('space-offers').split('--before ')[1].strip()
+        last = self.visit('space-offers', '--before', cursor)
+        self.assertIn(r'guide\u000ahelp', last)
+        code = last.split('decide-space ')[1].split()[0]
+        self.assertIn('已接受入组邀请', self.visit('decide-space', code, 'accept', '--key', 'yes'))
+        ref = self.visit('spaces').split('查看 space ')[1].split()[0]
+        self.assertIn('名单版本 2', self.visit('space', ref))
+        self.assertIn('已退出空间', self.visit('leave-space', ref, '--version', '2', '--key', 'out'))
+        own = self.visit('create-space', room, 'team', '--key', 'new').split('查看 space ')[1].split()[0]
+        self.assertIn('已发出入组邀请', self.visit('offer-space', own, 'invite', a, '--version', '1', '--key', 'ask'))
+        self.assertIn('撤回 decide-space', self.visit('space', own))
+
     def test_handoff_short_codes_terms_and_quoted_sources(self):
         a, b = self.pair()
         note = json.dumps(dict(purpose='review', forwarding='no', goal='links', progress='index',

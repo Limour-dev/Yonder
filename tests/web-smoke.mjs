@@ -117,6 +117,47 @@ async function trial(t, policy = []) {
   return {...ui, open: () => ui.open(url), root, guild, cli, start, stop};
 }
 
+test('Opt-in spaces: join, establish, invite, transfer and leave across clients', async t => {
+  const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t);
+  const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
+  cli(['invite', `${root}/C.invite`]);
+  const peer = cli(['join', '', `${root}/C.invite`], '', 'C').member_id;
+  const {room_id} = cli(['group', 'team', founder, '--key', 'group'], '', 'C');
+  const {space_id} = cli(['create-space', room_id, '<i>guide</i>', '--key', 'create'], '', 'C');
+  cli(['offer-space', space_id, 'invite', founder, '--version', '1', '--key', 'invite'], '', 'C');
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  await check(`q('quickLinks').textContent.includes('协作空间（1 待回应）')`);
+  await click('#quickLinks button');
+  await check(`q('spaceContent').textContent.includes('<i>guide</i>') && !q('spaceContent').querySelector('i')`);
+  await click('#spaceContent article button');
+  await check(`q('spaceContent').textContent.includes('名单版本 2') && !visible('spaceInvite')`);
+  await click('#spaceContent > button:last-child');
+  assert.deepEqual(cli(['space', space_id], '', 'C').member_ids, [peer]);
+  await click('#spaceBack');
+  await click('#inbox button');
+  await click('#proposal button:last-child');
+  await evaluate(`q('newSpace').elements.title.value='new team'`);
+  await click('#newSpace button');
+  await check(`visible('spaceInvite')`);
+  await evaluate(`q('spaceInvite').elements.member_id.value='${peer}'`);
+  await click('#spaceInvite button');
+  const [invite] = cli(['space-offers'], '', 'C').items;
+  cli(['decide-space', invite.offer_id, 'accept', '--key', 'join'], '', 'C');
+  await click('#spaceContent > button');
+  await click('#spaceContent .row button');
+  const [transfer] = cli(['space-offers'], '', 'C').items;
+  assert.equal(transfer.kind, 'maintain');
+  cli(['decide-space', transfer.offer_id, 'accept', '--key', 'take'], '', 'C');
+  await click('#joinedSpaces');
+  await click('#spaceContent article button');
+  await check(`!visible('spaceInvite') && q('spaceContent').textContent.includes('退出空间')`);
+  await click('#spaceContent > button:last-child');
+  assert.deepEqual(cli(['space', transfer.space_id], '', 'C').member_ids, [peer]);
+});
+
 test('Directed handoffs: preview terms, accept, send back and verify a decline', async t => {
   const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t);
   const founder = cli(['join', '', `${guild}/root.invite`]).member_id;

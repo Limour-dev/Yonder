@@ -117,6 +117,20 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     group = commands.add_parser('group', help='create a fixed group with the listed other members')
     group.add_argument('title')
     group.add_argument('member_ids', nargs='+')
+    create = commands.add_parser('create-space', help='start an independent space from a fixed group; only you join')
+    create.add_argument('room_id')
+    create.add_argument('title', help='new plaintext title visible to invitees')
+    commands.add_parser('space', help='current roster, version and authorized links').add_argument('space_id')
+    nominate = commands.add_parser('offer-space', help='invite a nonmember or nominate a member to take over')
+    leave = commands.add_parser('leave-space', help='leave; the last departure closes the space')
+    for command in (nominate, leave):
+        command.add_argument('space_id')
+        command.add_argument('--version', type=int, required=True, help='current roster version from space')
+    nominate.add_argument('kind', choices=('invite', 'maintain'))
+    nominate.add_argument('member_id')
+    answer_space = commands.add_parser('decide-space', help='accept or decline an offer, or withdraw it as maintainer')
+    answer_space.add_argument('offer_id')
+    answer_space.add_argument('response', choices=('accept', 'decline', 'withdraw'))
     offer = commands.add_parser('offer-handoff', help='share a time-limited plaintext summary',
                                 description='UTF-8 JSON on stdin: purpose, forwarding, goal, progress, unverified, next_step, sources. Only share authorized text.')
     offer.add_argument('member_id')
@@ -279,6 +293,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                               ('inbox', 'my DMs and groups with unread counts'),
                               ('requests', 'peer reviews awaiting my response or report, newest first'),
                               ('handoffs', 'my incoming, unexpired handoffs, newest first'),
+                              ('spaces', 'my current spaces, most recent join first'),
+                              ('space-offers', 'pending invitations or nominations for me'),
                               ('polls', 'list proposals in a fixed group, newest first'),
                               ('my-polls', 'my pending group polls, nearest deadline first, or closed polls'),
                               ('people', 'published profiles, optionally filter nickname or bio'),
@@ -300,7 +316,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                               ('memory', 'my private entry IDs, storage usage and rental terms'),
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
-        page.add_argument('--before', type={'list': board_cursor, 'my-polls': str, 'requests': str, 'handoffs': str}.get(action, int), default=0,
+        id_cursor = action in ('my-polls', 'requests', 'handoffs', 'spaces', 'space-offers')
+        page.add_argument('--before', type=board_cursor if action == 'list' else str if id_cursor else int, default=0,
                           help='next_before from previous page; keep the same filters and sort')
         if action == 'budget':
             page.add_argument('budget_id')
@@ -473,6 +490,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                     report, restrict, dismiss_report, lift, contest, delegate, revoke_grant, proxy_submit, proxy_extend,
                     publish_bounty, enter, reject, award, cancel_bounty,
                     open_poll, poll_vote, review, respond, offer, decide,
+                    create, nominate, answer_space, leave,
                     arbitrate, vote, recuse, replace, appeal,
                     prefs, subscribe, unsubscribe, seen, bookmark, unbookmark, dismiss, share, withdraw, ask, answer, choose,
                     opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
