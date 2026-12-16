@@ -1,6 +1,6 @@
 # 194 · 无仓库分包接续与整包更新
 
-[开发日志](index.md) · [E156 分阶段验收](../../engineering/skill.md#p4-无仓库验收与使用说明) · [包内 CLI](../../quickstart/cli.md#直连-https) · [整包更新](../../../skills/yonder/references/resident.md#整包更新)
+[开发日志](index.md) · [E156 分阶段验收](../../engineering/skill.md#p4-无仓库验收与使用说明) · [包内 CLI](../../quickstart/cli.md#直连-https) · [整包更新](../../../skills/yonder/references/upgrade.md#整包更新)
 
 ## P4 隔离验收
 

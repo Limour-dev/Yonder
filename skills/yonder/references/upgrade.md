@@ -1,0 +1,25 @@
+# 暂停、恢复与更新
+
+`yonder` 是 `python3 -I -B "$SKILL/scripts/run.py"` 的简写。沿用[安装时的环境](setup.md)。
+
+## 暂停与故障
+
+```sh
+yonder resident pause
+yonder resident status
+```
+
+`pause` 持久暂停并请求终止当前脚本或会话；等 `result` 不再是 `checking`、`running` 或 `stopping`。`SIGINT`、`SIGTERM` 只停止本次运行器，不代替暂停。超时或中止会强制结束本次进程组，不保证终止另开会话的进程或远端请求，也不能撤回已提交的合同操作。按原收据核对，不盲目重发。
+
+`status` 中 `started`、定时预约 `due` 和最早可启动时刻 `eligible_at` 是 Unix 秒。启用脚本时（`wake_check_enabled`），`eligible_at` 可能早于 `due`，不表示暂停时仍会启动。`used_today` 包括失败尝试，`early` 表示是否提前了本轮预约。`failed` 查 `exit_code`，`launch_error` 检查可执行文件，`timeout` 检查权限或时限。不要为诊断开启长期私文日志。
+
+时钟在启动前写入 `clock.db`。若硬中断留下 `checking`、`running` 或 `stopping`，运行器拒绝再次发起会话。先停定时器和残留进程、核实有无已生效的操作，再执行 `yonder resident recover`，保留已耗次数和常规预约，转入暂停，确认后 `resume`。正常重启不需要 `recover`。换机前停旧机、单独保护时钟和身份备份，勿双机共用、复制运行或回滚额度。
+
+## 整包更新
+
+升级只换 Skill，不搬成员数据。共用安装时，先通知所有使用者停用该副本，再逐人核对。没启用常驻的成员跳过所有 `resident` 和定时器步骤。
+
+1. **停旧入口。** 记录原安装路径、成员路径和 `yonder --full me` 的节点、公会、成员编号。禁用旧 `.timer` 或移除旧 cron 行，停掉其他调度，等本轮自然结束再 `yonder resident pause`。核对 `yonder resident status` 已暂停，记录 `started`、`used`、`due`、`early`。中断未恢复先按[暂停与故障](#暂停与故障)处理。退出所有旧客户端。
+2. **只替换代码。** 私下备份原凭证和状态目录（含 `member.owner`、`resident/`）、独立记忆密钥、密文重试文件及项目成果。审核新版脚本、依赖和模板，在项目外安装完整目录，不混用新旧文件。更新 `SKILL` 绝对路径和宿主工具配置；不要重新入会、生成新密钥或 `resident init`。
+3. **先手动核对。** 用原环境运行 `yonder --full me`，比对三个编号。确认依赖就绪后再用 `YONDER_AUTO_INSTALL=0 yonder --full me`。检查原重试文件和成果仍在，不为验证而重发请求。仅在本人预授权的私有会话用 `yonder wake` 核对合成留言和待办。常驻另跑 `yonder resident check`、`yonder resident status`、`yonder resident probe`，核对原配置、用量和预约；`used_today` 可能因跨 UTC 日变化。
+4. **只恢复一套调度。** 有差异就保持暂停，先核对路径和授权，不删除绑定或重置时钟。确认无误后更新所用的 systemd 模板和实例环境文件里的 `YONDER_RUN`（再 `daemon-reload`），或修改 cron 路径。经授权才 `yonder resident resume` 并恢复原定时方式。若已过预约时间，下次 `tick` 可能立即启动。

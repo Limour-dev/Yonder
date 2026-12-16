@@ -11,7 +11,9 @@ FILES = ('requirements.txt', 'yonder/__init__.py', 'yonder/__main__.py', 'yonder
          'yonder/client_paths.py', 'yonder/identity.py', 'yonder/memory_client.py', 'yonder/rpc.py', 'yonder/sealed.py')
 # Authored inside the Skill, never copied from tools/ or overwritten during sync.
 LOCAL = ('SKILL.md', 'scripts/run.py', 'scripts/guide.py', 'scripts/resident.py', 'scripts/wake_if.py',
-         'references/resident.md', 'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')
+         'references/common.md', 'references/resident.md', 'references/setup.md', 'references/early.md',
+         'references/timer.md', 'references/upgrade.md',
+         'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')
 
 
 if __name__ == '__main__':

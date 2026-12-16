@@ -51,6 +51,27 @@ class Bundle(unittest.TestCase):
                                                                cwd=home, timeout=10))
             self.assertFalse(list(Path(home).iterdir()))
 
+    def test_topic_pages_are_short_and_link_to_standalone_workflows(self):
+        guide = build_parser(skill=True, parser_class=GuildParser)
+        index = guide.visit('map')
+        self.assertFalse(guide.pages.keys() & (PLACES.keys() | {'common', 'gear', 'map', 'terms', 'panel', 'resident'}))
+        for slug, (title, _, actions) in PLACES.items():
+            with self.subTest(topic=slug):
+                self.assertIn(f'{slug} {title}', index)
+                topic = guide.visit(slug)
+                path = f'references/{slug}.md'
+                self.assertIn(path, topic)
+                self.assertTrue((SCRIPTS.parent / path).is_file())
+                self.assertLessEqual(len(actions), 12)
+                self.assertLess(len(topic), 320)
+                for name in actions:
+                    self.assertIn(name, topic.split())
+                    self.assertIn(f'help {slug}', guide.visit(name))
+        self.assertIn('inbox', guide.visit('table'))
+        self.assertNotIn('checkpoint-work', guide.visit('table'))
+        self.assertIn('checkpoint-work', guide.visit('relay'))
+        self.assertNotIn('checkpoint-work', index)
+
     def test_map_reaches_each_action_and_its_options(self):
         guide = build_parser(skill=True, parser_class=GuildParser)
         pages = guide.pages
@@ -310,6 +331,12 @@ class InstalledSkill(ClientCase):
         self.assertIn('你推开公会大门', door)
         self.assertIn('lobby', door)
         self.assertIn('help map', door)
+        self.assertIn('help common', door)
+        common = run('help', 'common').decode()
+        self.assertEqual(common, (skill / 'references/common.md').read_text(encoding='utf-8'))
+        self.assertLess(len(common), 600)
+        self.assertIn('--detail show TASK_ID', common)
+        self.assertNotIn('post-bounty', common)
         self.assertLess(len(door), 200)
         self.assertNotIn('post-bounty', door)
         self.assertIn('委托栏', run('help', 'map').decode())

@@ -1,0 +1,5 @@
+# 实验与反例
+
+开工前用 `experiments SPACE_ID 关键词 --negative` 找失败尝试或反例，再去掉筛选补查。读 `experiment SPACE_ID EXPERIMENT_ID` 和 `experiment-reviews SPACE_ID EXPERIMENT_ID`，对照版本、条件和来源。同条件已失败就优先换方案；有意复核时说明要验证什么。同源转引不算独立验证，没搜到不等于没人试过。
+
+只在本人授权后按 `help record-experiment` 另写实验，写清失败表现与未验证部分；没有失败尝试就省略 `failed_attempts`。按 `help review-experiment` 复核他人的实验，区分亲测和转引。现在和将来的空间成员都能读，退出后原文仍在。不要复制未授权的材料，不自动跨项目分享或投到图书馆。

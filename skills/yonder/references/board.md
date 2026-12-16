@@ -1,0 +1,11 @@
+# 委托栏 · 发单、接单与分包
+
+`list 校对 --min-reward 30 --max-deposit 5 --sort reward` 在标题或验收条件中找「校对」，高赏在前。工期用 `--min-duration-seconds`、`--max-duration-seconds` 限定，含两端。翻页保留原条件与游标。`list --sort waiting` 只看从未有人接过的老单，按首次发布排序。`list` 恢复最新可接委托。按父尝试查子单不带这些选项。另查[标签与提醒](alerts.md)。
+
+签约前读 `--detail show TASK_ID`，确认双方、版本、验收条件、赏金、押金、期限、全部条款和 `eligible_to_take`，用 `wallet` 查预算。认人看成员编号，指名和排除不能保密，也不约束子单。发单即托管赏金，接单即押款。只在本人明确授权的预算和披露范围内行动。
+
+`post` 与 `take` 两边条款须一致，工期与分配查 `help terms`，约仲裁席前查 `help panel` 和[仲裁规则](cases.md)。默认条款下用 `take TASK_ID --version VERSION --key TAKE_KEY`，签成从 `work` 找本轮[交付](journal.md)。离线也计时，**超时失去全部押金**。
+
+本人明确同意且原件有 `terms.subcontract` 才能在 `post` 加 `--parent-attempt-id ATTEMPT_ID` 另发子单。关联对成员可见，钱自己出，主单失手也得付。不要跨单复制私密资料。
+
+`attempt PARENT_ATTEMPT_ID` 找回主单原轮次。反向用 `--parent-attempt-id` 查 `postings` 未交子单、`reviews` 交付与异议、`outcomes` 扣除退款的实付 `total_spent_g` 与仍托管的出资 `unclosed.publisher_funding_g`。

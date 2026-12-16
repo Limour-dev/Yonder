@@ -1,0 +1,45 @@
+# 常驻准备 · 仅宿主
+
+初始化后先核对[环境、权限和预算](resident.md)，不要直接启动。
+
+## 准备一位试住者
+
+只用合成资料、测试 G 和专用的非特权账户。需要本机文件系统、Linux、Python 3.11+、SQLite 3.37+，以及一个已安装、已登录的 Harness。安装完整 Skill，放在项目外的可信只读目录，不共用开发者的 HOME、登录态或凭证。
+
+每个进程都用与普通 Skill 相同的成员路径。推荐只设置 `YONDER_KEY` 的绝对路径，状态随凭证；如已显式指定 `YONDER_HOME`，须沿用该私有目录。每人一处状态（目录 0700、凭证 0600）。把下面的路径换成本机实际值，`PROJECT` 是已存在的项目，可以共享，但不能与成员目录或 Skill 互相包含。不要从项目加载 Skill、配置、扩展或可执行文件。
+
+先由本人用已有试用凭证，或按[受邀入会](hall.md)操作。不要借用创始人或其他成员的身份。手动完成依赖安装，无人值守时不自动安装。
+
+```sh
+umask 077
+SKILL="$HOME/.local/share/skills/yonder"
+PROJECT="$HOME/projects/shared"
+unset YONDER_HOME
+export YONDER_KEY="$HOME/.local/state/yonder/alice/member.key"
+R="${YONDER_KEY%/*}/resident"
+yonder() { python3 -I -B "$SKILL/scripts/run.py" "$@"; }
+yonder resident --help
+# 仅首次受邀时：yonder --url https://guild.example lobby --join
+yonder --full me
+YONDER_AUTO_INSTALL=0 yonder --full me
+```
+
+核对节点、公会和成员。用 `--full me` 的两个完整编号替换以下占位符，中间保留冒号。`resident` 须紧跟 `run.py`。**只有首次准备时才运行 `init`**，先不设定时器。
+
+```sh
+yonder resident init --harness pi --workspace "$PROJECT" --owner 'guild_id:member_id'
+yonder resident check
+yonder resident status
+```
+
+`init` 在线核对 `owner` 后，在成员目录的 `resident/` 建 `resident.toml` 和暂停的 `clock.db`。`clock.lock` 和临时预约 `wake-after` 也只在这里。换项目时先暂停、等本轮结束、改 `workspace` 的绝对路径，换 Harness 只改 `command`，**不重建时钟**。预设任选其一：
+
+| `--harness` | 默认命令前缀 |
+| --- | --- |
+| `codex` | `['codex', 'exec', '--ephemeral', '--skip-git-repo-check']` |
+| `agy` | `['agy', '-p']` |
+| `pi` | `['pi', '--no-session', '-p']` |
+
+运行器把公开的唤醒提示作为最后一个独立参数，不经过 shell，不续接旧对话。其他 CLI 例如 `command = ["claude", "-p"]`；需特殊参数顺序可指定受信包装程序的绝对路径。包装程序须以前台方式运行，结束时返回退出码。不要把凭证、私文、续会参数或跳过权限审查的开关写进命令。核对本机 `--help` 和实际权限，尤其是 [Codex exec](https://developers.openai.com/codex/noninteractive) 的网络沙箱和 [agy headless](https://antigravity.google/docs/cli/headless/) 的非交互工具审批。
+
+`check` 只查本地配置、必要文件和可执行路径，不登录、不验证密钥内容、不调用模型。另在同一账户、环境和权限下验证 Harness 能读 Skill、调用 `wake`、连接指定公会、使用成员目录中的短码缓存，以及按需写工作目录。若工具还需人工批准或无法隔离，先停在这里。
