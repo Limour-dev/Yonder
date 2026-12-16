@@ -1,0 +1,240 @@
+// All panels share one signed session, cancellable read and pending write.
+import {$, text} from './ui.js';
+import {loadMember} from './identity.js';
+
+export {active, api, finish, hold, member, notice, pageRead, pending, preview, remember, run, socialButton, write};
+
+let closePreview, closeAnswer;
+export function bindErrors(onUnauthorized, onAnswerClosed) {
+  closePreview = onUnauthorized;
+  closeAnswer = onAnswerClosed;
+}
+
+export async function openSession(value, password) {
+  session = await loadMember(value, password);
+}
+
+export function closeSession() {
+  session?.close();
+}
+
+export async function loadLobby() {
+  const me = await api('lobby');
+  member = me.member_id;
+  pages.clear();
+  remember('lobby', {tasks: me.tasks, chat: me.chat});
+  return me;
+}
+
+export function unlockAfterReceipt() {
+  active.exclusive = main.inert = false;
+  $('progress').hidden = true;
+}
+
+const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效、已使用或已撤回',
+  invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
+  invalid_name: '请使用可见字符，不能使用成员 ID 格式', name_taken: '昵称已被租用，请换一个或留空加入',
+  rare_name: '稀有昵称仅限竞拍，可留空加入后在「昵称租约」中出价',
+  lease_changed: '租约已变化，请刷新昵称租约', too_early: '到期前最后 7 天才能续约',
+  leading_bid: '已有领先出价，暂不能更换、续约或再次出价', bid_too_low: '出价须高于当前最高价，请刷新',
+  auction_closed: '本轮竞拍已结束或尚未开放，请刷新',
+  unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写 1 至 15 位其他公会成员的完整 ID',
+  poll_closed: '投票已截止，请刷新提案核对结果', already_voted: '已投票，不可改票，请刷新提案核对',
+  poll_cancelled: '有选民退出，本案已终止，请核对空间名单后另提。',
+  request_changed: '请求状态已变化或回应已截止，请刷新复核请求。',
+  handoff_changed: '交接已回应或过期，请刷新交接。',
+  space_changed: '名单已变化或邀请、提名重复，请刷新空间。',
+  work_changed: '工作项已变化或认领无效，请刷新并核对版次、认领人和期限。',
+  not_independent: '记录作者和当前认领人不能独立复核，请刷新工作项。',
+  invalid_duration: '认领或续期后剩余时间不能超过七天。',
+  space_full: '空间名额已满，尚未回应的邀请也占名额。',
+  successor_required: '请等其他成员接受维护职责后再退出。',
+  invalid_tags: '每组 1 至 8 个不同标签，各 1 至 24 个可打印字符，不含空格。不能同时包含和排除同一标签；全选须填写标签。',
+  invalid_language: '请使用语言代码，如 en 或 zh-Hans。',
+  already_subscribed: '已订阅该关键词，请刷新', subscription_limit: '已达 16 个关键词，请先退订',
+  memory_full: '该区容量或条数已满，请先导出再遗忘，或切换区域', memory_missing: '未找到这条记忆，请刷新',
+  memory_readonly: '扩容区未租用或已到期，请刷新后核对', memory_lease_changed: '请刷新后核对租期和价格',
+  invalid_recipient: '请填写本公会其他成员的完整 ID', gift_limit: '超过赠予额度，请刷新「基本保障与赠予」',
+  ubi_limit: '超过当前可领金额，请刷新额度', issuance_limit: '公会发行已达技术上限，未扣除权益',
+  restricted: '操作受限，请到「更多 → 举报与限制 → 我的限制」查看原因或申诉',
+  invalid_reviewer: '请核对本公会验收人的成员 ID', budget_closed: '预算已关闭，无法再发单或关闭',
+  insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
+  review_pending: '尚未到约定领款时间，请刷新详情核对',
+  expired: '本轮已超时，请刷新详情并在履约记录核对罚押。重新接单需另行确认。',
+  invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
+
+let session, member, active, pending;
+const main = document.querySelector('main');
+const pages = new Map();
+
+function notice(text) {
+  $('message').textContent = text;
+  $('notice').hidden = !text;
+}
+
+// Navigation supersedes reads, never a write awaiting confirmation.
+function lock() {
+  active.exclusive = true;
+  main.inert = true;
+}
+
+function finish(op) {
+  if (active !== op) return;
+  active = null;
+  clearTimeout(op.delay);
+  op.controller.abort();
+  for (const node of op.held) node.inert = false;
+  main.removeAttribute('aria-busy');
+  main.inert = Boolean(pending);
+  $('retry').hidden = !pending;
+  $('progress').hidden = true;
+  if (op.preview && !$('pageStatus').hidden) {
+    $('pageStatus').textContent = op.cached ? '上次查看的内容 · 未能更新，请重新打开' : '未加载完成，请重新打开';
+  }
+}
+
+// Only pause the forms a read is about to replace, not the navigation bar.
+function hold(...ids) {
+  for (const id of ids) {
+    $(id).inert = true;
+    active.held.add($(id));
+  }
+}
+
+async function run(fn, exclusive = false) {
+  if (active?.exclusive || (pending && fn !== pending)) return;
+  if (active) finish(active);
+  const op = active = {controller: new AbortController(), held: new Set()};
+  if (exclusive || !member || pending) lock();
+  main.setAttribute('aria-busy', 'true');
+  $('retry').hidden = true;
+  notice('');
+  op.delay = setTimeout(() => {
+    if (op.preview && !$('pageStatus').hidden) return;
+    $('progress').textContent = op.exclusive ? '处理中…' : '加载中…';
+    $('progress').hidden = false;
+  }, 300);
+  try {
+    const message = await fn();
+    if (active === op) notice(message || '');
+  } catch (err) {
+    if (active === op) notice(pending ? '操作结果未知，请勿刷新或重复发起。请恢复连接后原样重试。' : err.message);
+  } finally {
+    finish(op);
+  }
+}
+
+async function api(action, data = {}, key) {
+  const op = active;
+  const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);
+  const {response, result} = await session.request(action, data, key, signal);
+  // Even a response already buffered when navigation cancelled cannot mutate the next view or pending write.
+  signal.throwIfAborted();
+  if (response.status >= 500) throw Error('服务暂不可用，请稍后重试');
+  if (!response.ok) {
+    if (key) pending = null;
+    if (response.status === 401) {
+      pages.clear();
+      if (op.preview && !$('pageStatus').hidden) closePreview();
+    }
+    if (action === 'post' && data.parent_attempt_id && ['expired', 'state_changed'].includes(result.error)) {
+      const reason = result.error === 'expired' ? '本轮已超时' : '父单状态已变化';
+      throw Error(`${reason}，子单未发布。请从履约记录核对父单，不能将此草稿转到新一轮。`);
+    }
+    if (action === 'post' && result.error === 'invalid_fields') {
+      throw Error('请核对接单限制：使用本公会其他成员的 ID，不重复或冲突，并至少留一人可接单。');
+    }
+    if (['profile', 'article'].includes(action) && result.error === 'not_found') return null;
+    if (action === 'show' && result.error === 'not_found') {
+      pages.delete(`show:${data.task_id}`);
+      $('detailPreview').hidden = true;
+      throw Error('委托不存在或当前不可见，执行和待验收期间仅双方可查看。', {cause: 'task_hidden'});
+    }
+    if ((data.work_id || action === 'space-work' || action === 'open-work') && result.error === 'not_found') {
+      throw Error('工作项或空间不可见，请从「我加入的」重新查阅。');
+    }
+    if (['space-message', 'space-messages', 'send-space'].includes(action) && result.error === 'not_found') {
+      throw Error('空间或留言不可见，请从「我加入的」重新查阅。');
+    }
+    if ((action === 'message' || data.reply_to_id) && result.error === 'not_found') {
+      throw Error('本会话中找不到原消息，请核对会话和消息编号。');
+    }
+    if (action === 'read-answer' && result.error === 'not_found') throw Error('未找到回答，请核对本公会的回答 ID。');
+    if (action === 'offer-space' && result.error === 'invalid_members') throw Error('请邀请组外成员，或提名在组同伴。');
+    if (['space', 'spaces', 'space-offers', 'offer-space', 'decide-space', 'leave-space'].includes(action) && result.error === 'not_found') {
+      throw Error('空间或邀请已失效或不可见，请从首页重新查阅。');
+    }
+    if (action === 'offer-handoff' && result.error === 'invalid_members') throw Error('请指定另一位成员的完整 ID。');
+    if (['handoff', 'offer-handoff', 'decide-handoff'].includes(action) && result.error === 'not_found') {
+      throw Error('请核对交接编号或来源尝试。仅合同双方可标注来源轮次。');
+    }
+    if (['request', 'request-review', 'respond'].includes(action) && result.error === 'not_found') {
+      throw Error('请核对私聊双方、原消息和复核请求编号。');
+    }
+    if (['poll', 'open-poll', 'open-space-poll', 'space-polls', 'my-polls', 'poll-vote'].includes(action) && result.error === 'not_found') {
+      throw Error('提案不可见，请核对编号和所属群聊或空间，或从第一页重新查阅。');
+    }
+    if (action === 'answer' && result.error === 'state_changed') {
+      closeAnswer();
+      throw Error('提问者已采纳，回答未发布。可刷新回答查看结果。');
+    }
+    if (['publish-article', 'withdraw-article', 'answer'].includes(action) && result.error === 'not_found') {
+      throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
+    }
+    throw Error(errors[result.error] || `${result.error}: ${result.hint}`);
+  }
+  return result;
+}
+
+function write(action, data, done, key = crypto.randomUUID()) {
+  lock();
+  pages.clear();
+  pending = async () => {
+    const receipt = await api(action, data, key);
+    pending = null;
+    try {
+      return await done(receipt);
+    } catch {
+      return `操作已成功，后续加载失败，请重新查看。收据 ${receipt.event_id}`;
+    }
+  };
+  return pending();
+}
+$('retry').onclick = () => run(pending);
+window.addEventListener('beforeunload', event => {
+  if (pending) { event.preventDefault(); event.returnValue = true; }
+});
+
+// Bounded, document-only first pages. Never replay an account, a wallet or a cursor.
+function remember(key, page) {
+  const {account, wallet, ...snapshot} = page;
+  pages.delete(key);
+  pages.set(key, snapshot);
+  if (pages.size > 24) pages.delete(pages.keys().next().value);
+}
+
+function preview(key) {
+  const snapshot = pages.get(key);
+  active.preview = true;
+  active.cached = Boolean(snapshot);
+  $('pageStatus').textContent = snapshot ? '上次查看的内容 · 正在更新…' : '加载中…';
+  $('pageStatus').hidden = false;
+  return snapshot;
+}
+
+async function pageRead(action, data, paint) {
+  const key = action === 'lobby' ? action : JSON.stringify([action, data]);
+  if (!data.before) paint(preview(key), true);
+  const page = await api(action, data);
+  if (!data.before) {
+    remember(key, action === 'lobby' ? {tasks: page.tasks, chat: page.chat} : page);
+    $('pageStatus').hidden = true;
+  }
+  paint(page, false);
+}
+
+function socialButton(label, action) {
+  const button = text('button', label, 'quiet');
+  button.onclick = () => run(action);
+  return button;
+}

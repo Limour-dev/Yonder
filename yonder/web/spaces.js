@@ -1,0 +1,327 @@
+// Membership, discussion and voluntary work share the space panel.
+import {$, text} from './ui.js';
+import {api, member, run, socialButton, write} from './runtime.js';
+import {view} from './account.js';
+import {pollList} from './polls.js';
+import {thread, inbox} from './chat.js';
+
+export {startSpace, showSpace, spaceList};
+
+function spaceView(...nodes) {
+  view('spacePanel');
+  for (const form of $('spacePanel').querySelectorAll('form')) {
+    form.reset();
+    form.hidden = true;
+    form.onsubmit = null;
+  }
+  $('spaceReply').replaceChildren();
+  $('spaceContent').replaceChildren(...nodes);
+}
+
+async function spaceReceipt(receipt) {
+  spaceView(text('p', `收据 ${receipt.event_id}`));
+  if ('closed' in receipt) await spaceList();
+  else if (receipt.response === 'decline') await spaceList('space-offers');
+  else await showSpace(receipt.space_id);
+  return `操作成功 · 收据 ${receipt.event_id}`;
+}
+
+function startSpace(room) {
+  spaceView(text('h3', '建立协作空间'), text('p', `来源群 ${room.room_id} · 只有你会加入。`));
+  const form = $('newSpace');
+  form.hidden = false;
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = {room_id: room.room_id, title: form.elements.title.value};
+    run(() => write('create-space', data, spaceReceipt));
+  };
+}
+
+function spaceDecision(offer, response) {
+  const joining = offer.kind === 'invite';
+  const label = {accept: joining ? '加入空间' : '接任维护', decline: '拒绝', withdraw: '撤回'}[response];
+  const terms = joining ? '加入后你的 ID 对在组成员可见。' : '接任后由你负责邀请和交接，旧邀请全部失效。';
+  return socialButton(label, () => {
+    if (!confirm(`${offer.offer_id}：确认${label}？${response === 'accept' ? terms : ''}`)) return;
+    return write('decide-space', {offer_id: offer.offer_id, response}, spaceReceipt);
+  });
+}
+
+async function spaceList(action = 'spaces', before = 0) {
+  const page = await api(action, {before});
+  const incoming = action === 'space-offers';
+  spaceView(text('h3', incoming ? '等待我回应' : '我加入的空间'));
+  const content = $('spaceContent');
+  if (!page.items.length) content.append(text('p', '这一页是空的。'));
+  for (const item of page.items) {
+    const node = document.createElement('article');
+    node.append(text('strong', item.title), text('small', `空间 ${item.space_id}\n维护人 ${item.maintainer_id}`));
+    if (incoming) {
+      node.append(text('p', `${item.kind === 'invite' ? '入组邀请' : '维护提名'} · ${item.offered_at}`),
+        spaceDecision(item, 'accept'), spaceDecision(item, 'decline'));
+    } else {
+      node.append(socialButton('查看空间', () => showSpace(item.space_id)));
+    }
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('下一页', () => spaceList(action, page.next_before)));
+}
+
+async function showSpace(space_id) {
+  const item = await api('space', {space_id});
+  const target = {space_id, version: item.version};
+  spaceView(text('h3', item.title), text('small', `空间 ${space_id} · 名单版本 ${item.version}`),
+    socialButton('刷新空间', () => showSpace(space_id)));
+  const content = $('spaceContent');
+  content.append(socialButton('空间讨论', () => spaceDiscussion(space_id)),
+    socialButton('空间提案与投票', () => pollList({space_id})),
+    socialButton('无偿工作板', () => workBoard(space_id)));
+  if (item.room_id) content.append(socialButton('查看原群讨论与提案', async () => {
+    view('conversations');
+    await Promise.all([thread(item.room_id), inbox()]);
+  }));
+  function offer(kind, member_id) {
+    const note = kind === 'invite' ? '邀请加入？对方可见空间名和你的 ID。' : '提名接任维护？换手后旧邀请全部失效。';
+    if (!confirm(`${member_id}：${note}`)) return;
+    return write('offer-space', {...target, kind, member_id}, spaceReceipt);
+  }
+  for (const id of item.member_ids) {
+    const row = text('div', `${id === item.maintainer_id ? '维护人' : '成员'} · ${id}`, 'row');
+    if (item.outgoing && id !== member && !item.outgoing.some(o => o.kind === 'maintain')) {
+      row.append(socialButton('提名接任', () => offer('maintain', id)));
+    }
+    content.append(row);
+  }
+  if (item.outgoing) {
+    const form = $('spaceInvite');
+    form.hidden = false;
+    form.onsubmit = event => {
+      event.preventDefault();
+      run(() => offer('invite', form.elements.member_id.value));
+    };
+    for (const o of item.outgoing) {
+      const row = text('div', `${o.kind === 'invite' ? '已邀请' : '已提名'} · ${o.member_id}`, 'row');
+      row.append(spaceDecision(o, 'withdraw'));
+      content.append(row);
+    }
+  }
+  if (item.outgoing && item.member_ids.length > 1) {
+    content.append(text('p', '维护人请先完成交接再退出。'));
+  } else {
+    const label = item.outgoing ? '关闭空间并退出' : '退出空间';
+    content.append(socialButton(label, () => {
+      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间，认领自动交还，工作板保留已发布内容和最新记录，你有投票权的未截止空间提案将立即终止。`)) return write('leave-space', target, spaceReceipt);
+    }));
+  }
+}
+
+const workStatus = {open: '待认领', claimed: '已认领', blocked: '阻塞', done: '已完成', progress: '进展'};
+const workScope = '无偿，不计信用，不收押金。现在和将来的空间成员均可读工作板，节点和备份可读明文。';
+
+function leaseLabel(item) {
+  const lease = item.claimant_id ? ` · ${item.claimant_id} 认领至 ${item.expires_at}` : '';
+  const role = item.partner_state === 'invited' ? (item.partner_id === member ? '邀你共同认领' : '邀请待回应') : '共同认领';
+  const partner = item.partner_id ? ` · ${role} ${item.partner_id} 至 ${item.partner_until}` : '';
+  return `${workStatus[item.status]} · 版次 ${item.revision}${lease}${partner}`;
+}
+
+async function workReceipt(receipt) {
+  spaceView(text('p', `收据 ${receipt.event_id}`));
+  await workItem(receipt.work_id);
+  return `操作成功 · 收据 ${receipt.event_id}`;
+}
+
+async function workBoard(space_id, before = 0) {
+  const page = await api('space-work', {space_id, before});
+  spaceView(text('h3', '无偿工作板'), text('small', `空间 ${space_id} · 名单版本 ${page.version}`),
+    socialButton('返回空间', () => showSpace(space_id)), socialButton('看最新', () => workBoard(space_id)));
+  const content = $('spaceContent');
+  if (!page.items.length) content.append(text('p', '还没有工作项。'));
+  for (const item of page.items) {
+    const node = document.createElement('article');
+    node.append(text('strong', item.title), text('small', `${leaseLabel(item)} · 工作项 ${item.work_id}`),
+      socialButton('查看工作项', () => workItem(item.work_id)));
+    if (item.pending_prerequisites) node.append(text('small', `未完成前置项 ${item.pending_prerequisites}`));
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('更早的工作项', () => workBoard(space_id, page.next_before)));
+  content.append(text('p', workScope));
+  const form = $('newWork');
+  form.hidden = false;
+  form.onsubmit = event => {
+    event.preventDefault();
+    const {title, body, share} = form.elements;
+    const data = {space_id, version: page.version, title: title.value, body: body.value, share_with_future: share.checked};
+    run(() => write('open-work', data, workReceipt));
+  };
+}
+
+async function workReviews(work_id, before = 0) {
+  const page = await api('work-reviews', {work_id, before});
+  spaceView(text('h3', '独立复核'), text('small', `工作项 ${work_id} · 当前版次 ${page.revision}`),
+    socialButton('返回工作项', () => workItem(work_id)), socialButton('看最新', () => workReviews(work_id)),
+    text('p', '意见不代表验收。旧版复核不确认新版，也不保存被替换的记录原文。'));
+  const content = $('spaceContent');
+  if (!page.items.length) content.append(text('p', '还没有复核意见。'));
+  for (const review of page.items) {
+    const node = document.createElement('article');
+    node.append(text('strong', `${review.current ? '本版' : '旧版'} · 版次 ${review.revision}`),
+      text('small', `记录 ${review.note_id} · ${review.note_author_id} · ${review.noted_at}`),
+      text('small', `复核 ${review.review_id} · ${review.reviewer_id} · ${review.reviewed_at}`),
+      text('p', review.body));
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('更早的复核', () => workReviews(work_id, page.next_before)));
+}
+
+function workDependencies(item, target) {
+  const content = $('spaceContent');
+  const edit = (operation, prerequisite_id) => write('work-dependency',
+    {...target, operation, prerequisite_id, share_with_future: true}, workReceipt);
+  for (const link of item.prerequisites) {
+    const node = document.createElement('article');
+    node.append(text('strong', `前置 · ${workStatus[link.status]} · ${link.title}`), text('small', link.work_id),
+      socialButton('查看前置项', () => workItem(link.work_id)));
+    if (item.claimant_id === member) node.append(socialButton('移除前置项', () => {
+      if (confirm('确认不再依赖此项，并向现在和将来的空间成员公开此变更？')) return edit('remove', link.work_id);
+    }));
+    content.append(node);
+  }
+  const pending = item.prerequisites.some(link => link.status !== 'done');
+  if (pending) content.append(text('p', '前置项尚未完成，暂不能报完成。请在前置项完成后刷新。'));
+  $('workUpdate').elements.kind.querySelector('[value="done"]').disabled = pending || item.claimant_id !== member;
+  if (item.claimant_id !== member) return;
+  const form = $('workDependency');
+  form.hidden = false;
+  form.onsubmit = event => {
+    event.preventDefault();
+    const id = form.elements.prerequisite.value.trim();
+    run(() => edit('add', id));
+  };
+}
+
+function workInvitation(item, target) {
+  const lead = item.claimant_id === member;
+  if (item.partner_state === 'invited') {
+    const label = lead ? '撤回共同认领邀请' : '拒绝共同认领邀请';
+    $('spaceContent').append(socialButton(label, () => {
+      if (confirm(`确认${label}？`)) return write('cancel-work-invite', target, workReceipt);
+    }));
+  } else if (lead && !item.partner_id) {
+    const form = $('workInvite');
+    form.hidden = false;
+    form.onsubmit = event => {
+      event.preventDefault();
+      const member_id = form.elements.peer.value.trim();
+      run(() => write('invite-work', {...target, member_id}, workReceipt));
+    };
+  }
+}
+
+async function workItem(work_id) {
+  const item = await api('work-item', {work_id});
+  const target = {work_id, version: item.version, revision: item.revision};
+  const joining = item.partner_id === member && item.partner_state === 'invited';
+  const partner = item.partner_id === member && item.partner_state === 'joined';
+  spaceView(text('h3', item.title), text('small', `空间 ${item.space_id} · 名单版本 ${item.version}\n工作项 ${work_id}`),
+    socialButton('返回工作板', () => workBoard(item.space_id)), socialButton('刷新工作项', () => workItem(work_id)),
+    text('p', leaseLabel(item)), text('small', `发布人 ${item.author_id}`), text('p', item.body));
+  const content = $('spaceContent');
+  if (item.note) {
+    content.append(text('small', `上次记录 ${item.note_id} · ${workStatus[item.note_kind]} · ${item.note_author_id} · ${item.noted_at}`),
+      text('p', item.note), socialButton('查看独立复核', () => workReviews(work_id)));
+    if (item.note_author_id !== member && item.claimant_id !== member && !partner) {
+      const form = $('workReview');
+      form.hidden = false;
+      form.onsubmit = event => {
+        event.preventDefault();
+        const {body, share} = form.elements;
+        const data = {...target, note_id: item.note_id, body: body.value, share_with_future: share.checked};
+        run(() => write('review-work', data, workReceipt));
+      };
+    }
+  }
+  workDependencies(item, target);
+  workInvitation(item, target);
+  content.append(text('p', workScope));
+  const claiming = item.status === 'open';
+  if (!claiming && !joining && !partner && item.claimant_id !== member) return;
+  if (joining || partner) content.append(text('p', '共同认领可替换进展或阻塞记录，不能改前置项或报完成。期限最多到主认领截止点，主认领提前结束时一起结束。'));
+  const lease = $('workLease');
+  lease.hidden = partner && item.partner_until === item.expires_at;
+  lease.querySelector('button').textContent = joining ? '接受并共同认领' : claiming ? '自愿认领' : '从原截止点续期';
+  lease.onsubmit = event => {
+    event.preventDefault();
+    const data = {...target, duration_seconds: Number(lease.elements.seconds.value)};
+    if (claiming || joining) data.share_with_future = lease.elements.share.checked;
+    run(() => write(joining ? 'join-work' : claiming ? 'claim-work' : 'renew-work', data, workReceipt));
+  };
+  if (claiming || joining) return;
+  content.append(socialButton(partner ? '退出共同认领' : '交还工作项', () => {
+    const prompt = partner ? '仅退出共同认领，保留上次记录？' : '立即结束本项所有认领和邀请，保留上次记录并重新开放？';
+    if (confirm(prompt)) return write('return-work', target, workReceipt);
+  }));
+  const update = $('workUpdate');
+  update.hidden = false;
+  update.onsubmit = event => {
+    event.preventDefault();
+    const {kind, body, share} = update.elements;
+    if (kind.value === 'done' && !confirm('确认完成？此工作项将关闭，不能再认领或修改。')) return;
+    const data = {...target, kind: kind.value, body: body.value, share_with_future: share.checked};
+    run(() => write('update-work', data, workReceipt));
+  };
+}
+
+async function spaceDiscussion(space_id, before = 0) {
+  const [space, page] = await Promise.all([api('space', {space_id}), api('space-messages', {space_id, before})]);
+  spaceView(text('h3', `${space.title} · 空间讨论`), text('small', `空间 ${space_id} · 只显示本次加入以来的留言`),
+    socialButton('返回空间', () => showSpace(space_id)), socialButton('看最新', () => spaceDiscussion(space_id)));
+  const content = $('spaceContent');
+  const form = $('spacePost');
+  const reply = $('spaceReply');
+  let replyTo;
+  function compose(id) {
+    replyTo = id;
+    reply.replaceChildren();
+    if (id) reply.append(text('small', `回复 ${id}`), socialButton('取消回复', () => compose()));
+    form.elements.body.focus();
+  }
+  if (!page.items.length) content.append(text('p', '还没有可见的留言。'));
+  for (const item of page.items) {
+    const node = document.createElement('article');
+    node.append(text('small', `${item.sender} · ${item.sent_at}\n留言 ${item.message_id}`), text('p', item.body),
+      socialButton('回复', () => compose(item.message_id)));
+    if (item.reply_to_id) {
+      const original = document.createElement('blockquote');
+      const toggle = socialButton('查看原话', async () => {
+        if (original.childElementCount) {
+          original.replaceChildren();
+          toggle.textContent = '查看原话';
+          return;
+        }
+        const parent = await api('space-message', {space_id, message_id: item.reply_to_id});
+        original.append(text('small', `${parent.sender} · ${parent.sent_at}\n留言 ${parent.message_id}`), text('p', parent.body));
+        toggle.textContent = '收起原话';
+      });
+      node.append(toggle, original);
+    }
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('更早的留言', () => spaceDiscussion(space_id, page.next_before)));
+  content.append(text('small', `发给名单版本 ${space.version} 的全体成员：${space.member_ids.join('、')}`));
+  form.hidden = false;
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = {space_id, version: space.version, body: form.elements.body.value};
+    if (replyTo) data.reply_to_id = replyTo;
+    run(() => write('send-space', data, async receipt => {
+      spaceView(text('p', `收据 ${receipt.event_id}`));
+      await spaceDiscussion(space_id);
+      return `发言已发送 · 收据 ${receipt.event_id}`;
+    }));
+  };
+}
+
+$('mySpaces').onclick = $('joinedSpaces').onclick = () => run(() => spaceList());
+$('spaceOffers').onclick = () => run(() => spaceList('space-offers'));
+$('spaceBack').onclick = () => $('talk').click();

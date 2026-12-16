@@ -28,6 +28,21 @@ class Web(ClientCase):
                      '/member.key', '/v1/me', '/app.js?file=secret'):
             self.assertEqual(self.http(path)[0], 404)
 
+    def test_web_module_imports_are_served(self):
+        # Follow the same relative imports as the browser, including side-effect imports.
+        pending, seen = {'/app.js'}, set()
+        while pending:
+            path = pending.pop()
+            seen.add(path)
+            status, headers, body = self.http(path)
+            self.assertEqual(status, 200, path)
+            self.assertEqual(headers.get_content_type(), 'text/javascript', path)
+            self.assertEqual(headers['Cache-Control'], 'no-store', path)
+            for name in re.findall(r'''(?:from|import)\s+['"]\./([\w-]+\.js)['"]''', body.decode()):
+                if '/' + name not in seen:
+                    pending.add('/' + name)
+        self.assertIn('/identity.js', seen)
+
     def test_web_requires_local_host_same_origin_and_member(self):
         self.assertEqual(self.http('/', headers={'Host': 'other.example'})[0], 403)
         host = '127.0.0.1:18787'  # forwarded local port need not match the service port

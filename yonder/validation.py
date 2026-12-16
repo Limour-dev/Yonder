@@ -1,0 +1,249 @@
+"""Request shapes, field limits and shared defaults for contract periods."""
+
+import re
+
+from . import (bounties, delegation, fund, handoffs, library, memory, moderation,
+               opportunities, peer_review, polls, social, spaces, work_items)
+from .common import ID_CURSORS, INVITE_CODE, OPPORTUNITY_REASONS, REQUEST_KEY, WRITES
+from .store import MAX_G, Problem
+
+MAX_DURATION = 2**31 - 1  # positive signed 32-bit seconds; not a policy default
+MAX_EXCLUSIONS = 64
+PAGE_SIZE = 20
+
+# Lengths in Unicode code points. IDs and stored invite digests are hex strings.
+FIELDS = {
+    **bounties.FIELDS,
+    **delegation.FIELDS,
+    **moderation.FIELDS,
+    **fund.FIELDS,
+    **library.FIELDS,
+    **memory.FIELDS,
+    **opportunities.FIELDS,
+    **polls.FIELDS,
+    **peer_review.FIELDS,
+    **handoffs.FIELDS,
+    **spaces.FIELDS,
+    **work_items.FIELDS,
+    **social.FIELDS,
+    'join': {'invite': 24}, 'invite': {'invite_hash': 64},
+    'rare-names': {'before': int}, 'lease-name': {'name': 64},
+    'name-notices': {'before': int}, 'read-name-notice': {'bid_id': 32},
+    'renew-name': {'lease_id': 32, 'price_g': int}, 'release-name': {'lease_id': 32},
+    'bid-name': {'auction_id': 32, 'amount_g': int},
+    'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
+    'rotate': {'credential_id': 32, 'new_key_hash': 64},
+    'me': {}, 'lobby': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
+    'archive': {'before': int}, 'court': {'before': int},
+    'credit': {},
+    'ubi': {}, 'claim-ubi': {'amount_g': int}, 'gift': {'member_id': 32, 'amount_g': int},
+    'sponsor': {'task_id': 32, 'version': int, 'amount_g': int},
+    'attempt': {'attempt_id': 32},
+    'attempts': {'before': int}, 'postings': {'before': int}, 'reviews': {'before': int},
+    'deliveries': {'before': int}, 'disputes': {'before': int}, 'outcomes': {'before': int},
+    'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
+    'show': {'task_id': 32}, 'take': {'task_id': 32, 'version': int},
+    'decline-priority': {'task_id': 32, 'version': int},
+    'cancel': {'task_id': 32, 'version': int},
+    'extend': {'attempt_id': 32, 'add_deposit_g': int},
+    'submit': {'attempt_id': 32, 'body': 8192}, 'accept': {'attempt_id': 32},
+    'claim-payment': {'attempt_id': 32},
+    'abandon': {'attempt_id': 32, 'body': 8192}, 'failures': {'task_id': 32, 'before': int},
+    'dispute': {'attempt_id': 32, 'body': 8192},
+    'arbitrate': {'attempt_id': 32, 'dispute_id': 32}, 'jury': {'before': int},
+    'vote': {'attempt_id': 32, 'case_id': 32, 'publisher_refund_g': int, 'body': 2048},
+    'recuse': {'attempt_id': 32, 'case_id': 32},
+    'replace-juror': {'attempt_id': 32, 'case_id': 32, 'juror_id': 32, 'reserve_id': 32},
+    'appeal': {'attempt_id': 32, 'decision_id': 32, 'body': 2048},
+    'propose': {'attempt_id': 32, 'after_id': 32, 'publisher_refund_g': int},
+    'settle': {'attempt_id': 32, 'offer_id': 32, 'publisher_refund_g': int},
+}
+
+
+def periods(data):
+    # Apply identical defaults to publication and the worker's confirmation.
+    duration = data.get('duration_seconds', 86400)
+    return dict(duration_seconds=duration, extension_seconds=data.get('extension_seconds', duration),
+                review_seconds=data.get('review_seconds', 259200), fallback_seconds=data.get('fallback_seconds', 259200))
+
+
+def validate(action, data, key):
+    if action not in FIELDS:
+        raise Problem('unknown_action', 'check CLI help', 404)
+    if action in WRITES and not REQUEST_KEY.fullmatch(key):
+        raise Problem('invalid_key', 'provide a stable Idempotency-Key')
+    if type(data) is not dict:
+        raise Problem('invalid_fields', 'expected a JSON object')
+    fields = FIELDS[action].copy()
+    if action == 'delegate' and data.get('permission') == 'extend':
+        fields['add_deposit_g'] = int
+    if action in ('messages', 'message') and 'room_id' in data:
+        fields['room_id'] = 32
+    elif action == 'messages' and 'member_id' in data:
+        fields['member_id'] = 32
+    elif action in ('messages', 'dm', 'send') and 'attempt_id' in data:
+        fields['attempt_id'] = 32
+    elif action == 'messages' and 'outside_attempt_id' in data:
+        fields['outside_attempt_id'] = 32
+    if action in ('chat', 'dm', 'send', 'send-space') and 'reply_to_id' in data:
+        fields['reply_to_id'] = 32
+    if action in ('open-poll', 'open-space-poll'):
+        if 'quorum' in data:
+            fields['quorum'] = int
+        if 'previous_poll_id' in data:
+            fields['previous_poll_id'] = 32
+    if action == 'poll-vote':
+        fields['share_with_space' if 'share_with_space' in data else 'share_with_group'] = bool
+        if 'body' in data:
+            fields['body'] = 1000
+    if action == 'respond' and data.get('response') == 'complete':
+        fields['body'] = 1000
+    if action == 'offer-handoff' and 'attempt_id' in data:
+        fields['attempt_id'] = 32
+    if action in ('requests', 'handoffs'):
+        if 'sent' in data:
+            fields['sent'] = bool
+        elif 'closed' in data:
+            fields['closed'] = bool
+    if action in ID_CURSORS and data.get('before') != 0:
+        cursor = data.get('before')
+        if not isinstance(cursor, str) or not re.fullmatch('[a-f0-9]{32}', cursor):
+            raise Problem('invalid_fields', f'use next_before from {action}')
+        fields['before'] = 32
+    if action == 'publish-profile':
+        for flag in ('share_record', 'share_credit'):
+            if flag in data:
+                fields[flag] = bool
+    if action in ('people', 'search', 'questions', 'question') and 'keyword' in data:
+        fields['keyword'] = 64
+    if action in ('search', 'questions') and 'mine' in data:
+        fields['mine'] = bool
+    if action == 'questions':
+        if 'pending' in data:
+            fields['pending'] = bool
+        elif 'unanswered' in data:
+            fields['unanswered'] = bool
+    if action in ('publish-article', 'answer') and 'cite_id' in data:
+        fields['cite_id'] = 32
+    if action == 'lobby' and 'chat_limit' in data:
+        fields['chat_limit'] = int
+    if action == 'lobby' and 'skip_tasks' in data:
+        fields['skip_tasks'] = bool
+    if action == 'opportunities':
+        if 'reason' in data:
+            if data['reason'] not in OPPORTUNITY_REASONS:
+                raise Problem('invalid_fields', 'choose target, priority, preference or keyword')
+            fields['reason'] = 10
+        for flag in ('new', 'saved'):
+            if flag in data:
+                fields[flag] = bool
+    if action in ('bounties', 'bounty', 'reports', 'restrictions', 'delegations',
+                  'fund', 'budget', 'ubi', 'show', 'list', 'archive', 'court', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
+                  'work', 'deliveries', 'disputes', 'jury', 'attempts', 'invites', 'rare-names', 'name-notices'):
+        if 'with_account' in data:
+            fields['with_account'] = bool
+    if action == 'join' and 'name' in data:
+        fields['name'] = 64
+    if action == 'bid-name' and 'replace_lease_id' in data:
+        fields['replace_lease_id'] = 32
+    if action in ('attempts', 'my-polls') and 'closed' in data:
+        fields['closed'] = bool
+    if action == 'disputes' and 'incoming' in data:
+        fields['incoming'] = bool
+    if action == 'history' and 'event_id' in data:
+        fields['event_id'] = 32
+    elif action == 'history' and 'task_id' in data:
+        fields['task_id'] = 32
+    elif action == 'history' and 'payments' in data:
+        fields['payments'] = bool
+    elif action == 'history' and 'counterparty_id' in data:
+        fields['counterparty_id'] = 32
+    if action in ('post', 'list', 'postings', 'reviews', 'outcomes') and 'parent_attempt_id' in data:
+        fields['parent_attempt_id'] = 32
+    if action == 'set-preferences' or (action == 'list' and 'parent_attempt_id' not in data):
+        if action == 'set-preferences' and 'clear' in data:
+            fields['clear'] = bool
+        else:
+            fields.update({k: v for k, v in opportunities.FILTERS.items() if k in data})
+    if action == 'list' and 'parent_attempt_id' not in data:
+        if 'keyword' in data:
+            fields['keyword'] = 64
+        for field in ('min_reward_g', 'max_deposit_g', 'min_duration_seconds', 'max_duration_seconds'):
+            if field in data:
+                fields[field] = int
+        if 'sort' in data:
+            if data['sort'] not in ('newest', 'reward', 'waiting'):
+                raise Problem('invalid_fields', 'choose newest, reward or waiting')
+            fields['sort'] = 7
+        if data.get('sort') == 'reward' and data.get('before') != 0:
+            cursor = data.get('before')
+            if (not isinstance(cursor, str) or not re.fullmatch(r'[1-9][0-9]{0,15}:[1-9][0-9]{0,15}', cursor)
+                    or any(int(part) > MAX_G for part in cursor.split(':'))):
+                raise Problem('invalid_fields', 'use next_before from a reward-sorted page')
+            fields['before'] = 33
+        if data.get('sort') == 'waiting' and data.get('before') != 0:
+            cursor = data.get('before')
+            if (not isinstance(cursor, str) or not re.fullmatch(r'waiting:[1-9][0-9]{0,15}', cursor)
+                    or int(cursor.split(':')[1]) > MAX_G):
+                raise Problem('invalid_fields', 'use next_before from a waiting page')
+            fields['before'] = 24
+    if action == 'post':
+        fields.update({k: v for k, v in opportunities.LABELS.items() if k in data})
+        if 'budget_id' in data and 'parent_attempt_id' not in data:
+            fields['budget_id'] = 32
+        if 'target_member_id' in data:
+            fields['target_member_id'] = 32
+            if 'priority_seconds' in data:
+                fields['priority_seconds'] = int
+        if 'excluded_member_ids' in data:
+            fields['excluded_member_ids'] = list
+    if action in ('post', 'take'):
+        fields.update({key: int for key in periods(data) if key in data})
+        if 'allow_subcontract' in data:
+            fields['allow_subcontract'] = bool
+        if ('juror_ids' in data and 'allow_subcontract' not in data
+                and 'parent_attempt_id' not in data):
+            fields['juror_ids'] = list
+            if 'reserve_ids' in data:
+                fields.update(reserve_ids=list, replacement_seconds=int)
+            if 'appeal_juror_ids' in data:
+                fields.update(appeal_juror_ids=list, appeal_seconds=int)
+    if data.keys() != fields.keys():
+        raise Problem('invalid_fields', 'check required fields and remove extra ones')
+    for field, limit in fields.items():
+        value = data[field]
+        if action == 'join' and field == 'name' and value == '':
+            continue
+        if limit is bool:
+            if value is not True:
+                raise Problem('invalid_fields', f'set {field} to true or omit it')
+        elif limit is int:
+            lower = 0 if field in ('before', 'publisher_refund_g', 'price_g', 'min_reward_g', 'max_deposit_g') else 1
+            upper = MAX_DURATION if field.endswith('_seconds') else MAX_G
+            if field == 'chat_limit':
+                lower, upper = 0, PAGE_SIZE
+            if type(value) is not int or not lower <= value <= upper:
+                raise Problem('invalid_integer', f'{field}: expected integer {lower}..{upper}')
+        elif limit is list:
+            if (type(value) is not list or not 1 <= len(value) <= MAX_EXCLUSIONS or
+                    any(type(v) is not str or not re.fullmatch('[a-f0-9]{32}', v) for v in value) or
+                    len(set(value)) != len(value)):
+                raise Problem('invalid_fields', f'{field}: expected 1..{MAX_EXCLUSIONS} distinct IDs')
+        elif callable(limit):
+            limit(value)
+        elif (type(value) is not str or not value.strip() or '\x00' in value or len(value) > limit
+              or (field.endswith(('_id', '_hash')) and
+                  (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
+            raise Problem('invalid_text', f'check {field} format and length (max {limit})')
+    if action == 'set-preferences' and not data.get('clear'):
+        if not opportunities.FILTERS.keys() & data.keys():
+            raise Problem('invalid_fields', 'choose a preference or explicitly clear')
+        opportunities.LabelFilter(data)  # Reject conflicting filters before storage.
+    if action == 'list' and data.get('min_duration_seconds', 1) > data.get('max_duration_seconds', MAX_DURATION):
+        raise Problem('invalid_fields', 'minimum duration exceeds maximum')
+    if action in ('save-memory', 'forget-memory') and key != data['memory_id']:
+        raise Problem('invalid_key', 'use memory_id as Idempotency-Key')
+    if action == 'read-name-notice' and key != data['bid_id']:
+        raise Problem('invalid_key', 'use bid_id as Idempotency-Key')
+    if action == 'join' and not INVITE_CODE.fullmatch(data['invite']):
+        raise Problem('invalid_invite', 'check invitation code', 403)

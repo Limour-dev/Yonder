@@ -36,6 +36,12 @@ class Selection(unittest.TestCase):
                           'tests.test_server', 'tests.test_timed', 'tests.test_service', 'tests.test_attempts',
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'})
 
+    def test_cooperation_suites_follow_shared_dependencies(self):
+        for path in ('yonder/social.py', 'yonder/moderation.py', 'tests/guild.py', 'yonder/attempts.py',
+                     'yonder/polls.py', 'yonder/spaces.py', 'yonder/work_items.py', 'yonder/handoffs.py', 'yonder/peer_review.py'):
+            self.assertLessEqual(runner.SOCIAL, runner.affected([path]), path)
+        self.assertEqual(runner.affected(['tests/test_spaces.py']), {'tests.test_spaces', 'tests.test_work_items'})
+
     def test_shared_or_unknown_code_expands_scope(self):
         for path in ('yonder/schema.sql', 'yonder/service.py', 'yonder/new.py'):
             self.assertEqual(runner.affected([path, 'tests/client.py']), runner.ALL)

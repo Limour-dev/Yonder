@@ -25,9 +25,10 @@ from .writer import Writer
 WEB = Path(__file__).with_name('web')
 ASSETS = {
     '/': ('index.html', 'text/html; charset=utf-8'),
-    '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
-    '/identity.js': ('identity.js', 'text/javascript; charset=utf-8'),
-    '/mldsa.js': ('mldsa.js', 'text/javascript; charset=utf-8'),
+    **{f'/{name}.js': (f'{name}.js', 'text/javascript; charset=utf-8') for name in (
+        'app', 'identity', 'mldsa', 'library', 'spaces', 'peers', 'polls', 'chat', 'market',
+        'memory', 'tasks', 'listings', 'cards', 'account', 'ui', 'runtime',
+    )},
     '/style.css': ('style.css', 'text/css; charset=utf-8'),
     '/horizon.svg': ('horizon.svg', 'image/svg+xml'),
 }

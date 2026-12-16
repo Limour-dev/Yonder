@@ -24,6 +24,7 @@ SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names'
                     'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup'}
 CONTRACTS = {'tests.test_' + name for name in
              ('market', 'fund', 'income', 'cancel', 'timed', 'abandon', 'extend', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
+SOCIAL = {'tests.test_social', 'tests.test_spaces', 'tests.test_work_items', 'tests.test_peers', 'tests.test_polls'}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
     'tools/resident.py': {'tests.test_resident'},
@@ -32,7 +33,8 @@ IMPACT = {
     'tools/yonder-resident.timer': {'tests.test_resident'},
     'tests/fieldtrial.py': {'tests.test_fieldtrial'},
     'tests/test_https.py': {'tests.test_fieldtrial'},
-    'yonder/moderation.py': {'tests.test_market', 'tests.test_opportunities', 'tests.test_service', 'tests.test_social', 'tests.test_identity'},
+    'tests/test_spaces.py': {'tests.test_work_items'},
+    'yonder/moderation.py': {'tests.test_market', 'tests.test_opportunities', 'tests.test_service', *SOCIAL, 'tests.test_identity'},
     'yonder/delegation.py': {'tests.test_market', 'tests.test_extend', 'tests.test_identity'},
     'yonder/bounties.py': {'tests.test_market', 'tests.test_income', 'tests.test_identity'},
     'yonder/income.py': {'tests.test_market', 'tests.test_income', 'tests.test_fund', 'tests.test_service', 'tests.test_identity'},
@@ -41,9 +43,9 @@ IMPACT = {
     'yonder/memory_client.py': {'tests.test_memory', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
     'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_resident.InstalledResident'},
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
-    **{f'yonder/{name}.py': {'tests.test_social', 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'}
+    **{f'yonder/{name}.py': {*SOCIAL, 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'}
        for name in ('polls', 'peer_review', 'handoffs', 'spaces', 'work_items')},
-    'yonder/social.py': {'tests.test_social', 'tests.test_skill', 'tests.test_attempts', 'tests.test_service',
+    'yonder/social.py': {*SOCIAL, 'tests.test_skill', 'tests.test_attempts', 'tests.test_service',
                          'tests.test_cli', 'tests.test_identity', 'tests.test_fieldtrial', 'tests.test_resident.InstalledResident'},
     'yonder/opportunities.py': CONTRACTS | SERVER | {'tests.test_service'},
     'tests/discovery_load.py': {'tests.test_capacity.DiscoveryLoad', 'tests.test_opportunities'},
@@ -62,7 +64,7 @@ IMPACT = {
         'tests.test_wal',
         'tests.test_dispute',
         'tests.test_arbitration',
-        'tests.test_social',
+        *SOCIAL,
         'tests.test_backup.OutcomeRecovery',
         'tests.test_backup.AttemptRecovery',
         'tests.test_backup.SubcontractRecovery',
@@ -92,7 +94,7 @@ IMPACT = {
     'tests/contracts.py': CONTRACTS | {'tests.test_library', 'tests.test_capacity.WriterRecovery',
                                        'tests.test_wal_recovery',
                                        'tests.test_backup'},
-    'tests/guild.py': CONTRACTS | {'tests.test_wal', 'tests.test_social', 'tests.test_server', 'tests.test_memory.Memory', 'tests.test_service',
+    'tests/guild.py': CONTRACTS | {'tests.test_wal', *SOCIAL, 'tests.test_server', 'tests.test_memory.Memory', 'tests.test_service',
                                    'tests.test_names.Names', 'tests.test_rotate.Rotation', 'tests.test_capacity.WriteTiming',
                                    'tests.test_capacity.WriterRecovery', 'tests.test_wal_recovery', 'tests.test_backup'},
 }

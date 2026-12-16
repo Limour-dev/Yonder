@@ -1,0 +1,231 @@
+"""Private handoff and review queues."""
+
+from tests.guild import GuildTest, NOW, POST
+from yonder.common import deadline_after
+
+
+class PeerQueues(GuildTest):
+    def setUp(self):
+        super().setUp()
+        self.bid = self.call(self.b, 'me')['member_id']
+        self.cid = self.call(self.c, 'join', self.invitation())['member_id']
+
+    def check_queues(self, action, anchor):
+        # B sent one item to C. Even the founder cannot enumerate it or use its cursor.
+        self.reject('not_found', self.a, action, dict(before=anchor))
+        self.reject('invalid_fields', self.b, action, dict(before=0, sent=True, closed=True))
+        for flags in ({}, dict(sent=True), dict(closed=True)):
+            self.assertFalse(self.call(self.a, action, dict(before=0) | flags)['items'])
+        incoming = self.call(self.c, action, dict(before=0))
+        sent = self.call(self.b, action, dict(before=0, sent=True))
+        self.assertEqual((incoming['queue'], sent['queue']), ('incoming', 'sent'))
+        self.assertEqual(incoming['items'], sent['items'])
+        self.assertFalse(self.call(self.b, action, dict(before=0))['items'])
+        item, = incoming['items']
+        self.assertEqual(item['status'], 'pending')
+        return item
+
+
+class Handoffs(PeerQueues):
+    def setUp(self):
+        super().setUp()
+        self.plan = dict(member_id=self.cid, purpose='private review', forwarding='no', goal='fix links',
+                         progress='index', unverified='appendix', next_step='check', sources='v1', duration_seconds=60)
+
+    def offer(self, key='open'):
+        return dict(handoff_id=self.call(self.b, 'offer-handoff', self.plan, key)['handoff_id'])
+
+    def test_only_parties_see_terms_and_acceptance_does_not_extend_access(self):
+        for peer in (self.bid, '0' * 32):
+            self.reject('invalid_members', self.b, 'offer-handoff', self.plan | dict(member_id=peer))
+        self.reject('invalid_text', self.b, 'offer-handoff', self.plan | dict(forwarding=' '))
+        ref = self.offer()
+        self.assertEqual(self.offer(), ref)
+        self.reject('idempotency_conflict', self.b, 'offer-handoff', self.plan | dict(goal='new'), 'open')
+        self.reject('not_found', self.a, 'handoff', ref)
+        self.reject('not_found', self.a, 'decide-handoff', ref | dict(response='accept'))
+        item = self.check_queues('handoffs', ref['handoff_id'])
+        self.assertTrue(item.keys().isdisjoint(self.plan))
+        self.assertEqual(self.call(self.a, 'me')['pending_handoff_count'], 0)
+        self.assertEqual(self.call(self.c, 'lobby')['pending_handoff_count'], 1)
+        terms = self.call(self.c, 'handoff', ref)
+        self.assertEqual((terms['purpose'], terms['forwarding']), ('private review', 'no'))
+        self.assertNotIn('goal', terms)
+        self.assertNotIn('sources', terms)
+        self.reject('forbidden', self.b, 'decide-handoff', ref | dict(response='accept'))
+        self.reject('forbidden', self.c, 'decide-handoff', ref | dict(response='withdraw'))
+        self.now = deadline_after(NOW, 59)
+        accept = (self.c, 'decide-handoff', ref | dict(response='accept'), 'yes')
+        first, second = self.race(accept, accept)
+        self.assertEqual(first, second)
+        self.assertEqual(self.call(self.c, 'handoff', ref)['goal'], 'fix links')
+        self.assertEqual(self.call(self.c, 'me')['pending_handoff_count'], 0)
+        self.now = deadline_after(NOW, 60)
+        for actor in (self.b, self.c):
+            expired = self.call(actor, 'handoff', ref)
+            self.assertEqual((expired['status'], expired['decision']), ('expired', 'accepted'))
+            self.assertTrue(expired.keys().isdisjoint(self.plan))
+            self.assertEqual(self.call(actor, 'handoffs', dict(before=0, closed=True))['items'][0]['status'], 'expired')
+        self.assertEqual(self.call(*accept), first)
+        self.assertNotIn('goal', first)
+        self.assertEqual(self.offer(), ref)
+        self.assertNotIn('goal', self.call(self.c, 'handoff', ref))
+        # A replacement has its own ID and requires fresh consent even for the same pair.
+        self.plan.update(goal='new edition')
+        replacement = self.offer('new')
+        self.assertNotEqual(ref, replacement)
+        self.assertEqual(self.call(*accept), first)
+        self.assertNotIn('goal', self.call(self.c, 'handoff', replacement))
+        self.reject('idempotency_conflict', self.c, 'decide-handoff', replacement | dict(response='accept'), 'yes')
+        self.assert_ledger(3000)
+
+    def test_reading_a_source_still_requires_its_own_grant(self):
+        article = self.call(self.a, 'publish-article', dict(title='manual', body='edition one', share_with_guild=True))
+        self.plan.update(sources=article['article_id'])
+        ref = self.offer()
+        self.call(self.c, 'decide-handoff', ref | dict(response='accept'))
+        source = dict(article_id=self.call(self.c, 'handoff', ref)['sources'])
+        self.assertEqual(self.call(self.c, 'article', source)['body'], 'edition one')
+        self.call(self.a, 'withdraw-article', source)
+        self.reject('not_found', self.c, 'article', source)
+        self.assertNotIn('edition one', str(self.call(self.c, 'handoff', ref)))
+        self.assertFalse(self.call(self.a, 'search', dict(before=0, keyword='fix links'))['items'])
+
+    def test_source_round_is_not_access_to_failures_or_new_contract(self):
+        task = dict(task_id=self.call(self.a, 'post', POST)['task_id'])
+        old = self.call(self.b, 'take', task | dict(version=1))['attempt_id']
+        self.call(self.b, 'abandon', dict(attempt_id=old, body='private failure'))
+        self.plan.update(attempt_id=old)
+        ref = self.offer()
+        self.call(self.c, 'take', task | dict(version=2))
+        self.reject('not_found', self.c, 'offer-handoff', self.plan | dict(member_id=self.bid))
+        before = self.call(self.a, 'show', task)
+        self.call(self.c, 'decide-handoff', ref | dict(response='accept'))
+        detail = self.call(self.c, 'handoff', ref)
+        self.assertEqual(detail['attempt_id'], old)
+        self.assertNotIn('private failure', str(detail))
+        self.assertNotIn('private failure', str(self.call(self.c, 'failures', task | dict(before=0))))
+        self.reject('not_found', self.c, 'messages', dict(attempt_id=old, before=0))
+        self.assertEqual(self.call(self.a, 'show', task), before)
+        self.assert_ledger(3000)
+
+    def test_paging_race_restrictions_and_pending_expiry(self):
+        ids = {self.offer(str(i))['handoff_id'] for i in range(21)}
+        page = self.call(self.c, 'handoffs', dict(before=0))
+        ref = dict(handoff_id=page['next_before'])
+        race = self.race((self.b, 'decide-handoff', ref | dict(response='withdraw'), 'stop'),
+                         (self.c, 'decide-handoff', ref | dict(response='accept'), 'yes'))
+        self.assertEqual(race.count('handoff_changed'), 1)
+        last, = self.call(self.c, 'handoffs', dict(before=ref['handoff_id']))['items']
+        self.assertEqual([r['handoff_id'] for r in page['items'] + [last]], sorted(ids, reverse=True))
+        report = self.call(self.b, 'report', dict(member_id=self.cid, body='report'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='test'))
+        ref = dict(handoff_id=last['handoff_id'])
+        self.reject('restricted', self.c, 'decide-handoff', ref | dict(response='accept'))
+        self.reject('restricted', self.c, 'offer-handoff', self.plan | dict(member_id=self.bid))
+        self.call(self.c, 'decide-handoff', ref | dict(response='decline'))
+        self.assertNotIn('purpose', self.call(self.c, 'handoff', ref))
+        withdrawn = self.offer('withdraw')
+        self.call(self.b, 'decide-handoff', withdrawn | dict(response='withdraw'), 'withdraw')
+        self.assertNotIn('goal', self.call(self.b, 'handoff', withdrawn))
+        self.now = deadline_after(NOW, 60)
+        ref = dict(handoff_id=page['items'][0]['handoff_id'])
+        self.reject('handoff_changed', self.c, 'decide-handoff', ref | dict(response='accept'), 'late')
+        self.reject('handoff_changed', self.c, 'decide-handoff', withdrawn | dict(response='accept'), 'retry')
+        self.assertFalse(self.call(self.c, 'handoffs', dict(before=0))['items'])
+        self.assertEqual(self.call(self.c, 'me')['pending_handoff_count'], 0)
+
+
+class PeerReviews(PeerQueues):
+    def setUp(self):
+        super().setUp()
+        self.dm = self.call(self.b, 'dm', dict(member_id=self.cid, body='draft'))
+        self.plan = dict(member_id=self.cid, message_id=self.dm['message_id'], body='check links', duration_seconds=60)
+
+    def start(self, key='open'):
+        return dict(request_id=self.call(self.b, 'request-review', self.plan, key)['request_id'])
+
+    def test_access_is_bound_to_dm_not_founder_or_other_shared_room(self):
+        group = self.call(self.b, 'group', dict(title='same pair', member_ids=[self.cid]))
+        msg = self.call(self.c, 'send', dict(room_id=group['room_id'], body='other'))
+        public = self.call(self.b, 'chat', dict(body='public'))
+        for data in (dict(message_id=msg['message_id']), dict(message_id=public['message_id']),
+                     dict(member_id=self.bid), dict(member_id=self.call(self.a, 'me')['member_id'])):
+            self.reject('not_found', self.b, 'request-review', self.plan | data)
+        ref = self.start()
+        self.assertEqual(self.start(), ref)
+        self.reject('idempotency_conflict', self.b, 'request-review', self.plan | dict(body='other'), 'open')
+        self.reject('not_found', self.a, 'request', ref)
+        self.reject('not_found', self.a, 'respond', ref | dict(response='accept'))
+        item = self.check_queues('requests', ref['request_id'])
+        self.assertNotIn('body', item)
+        self.assertEqual(self.call(self.a, 'me')['request_counts'], dict(pending=0, accepted=0))
+        self.assertFalse(self.call(self.a, 'inbox', dict(before=0))['items'])
+        self.reject('forbidden', self.b, 'respond', ref | dict(response='accept'))
+        self.reject('forbidden', self.c, 'respond', ref | dict(response='withdraw'))
+        self.reject('request_changed', self.c, 'respond', ref | dict(response='return'))
+        self.reject('invalid_fields', self.c, 'respond', ref | dict(response='complete'))
+        self.reject('invalid_fields', self.c, 'respond', ref | dict(response='decline', body='no'))
+
+    def test_read_reply_accept_and_report_are_distinct(self):
+        ref = self.start()
+        self.call(self.c, 'read-chat', dict(room_id=self.dm['room_id'], message_ids=[self.dm['message_id']]))
+        self.call(self.c, 'dm', dict(member_id=self.bid, body='accept', reply_to_id=self.dm['message_id']))
+        snapshot = self.call(self.c, 'lobby')
+        self.assertEqual(snapshot['chat']['unread']['dm'], 0)
+        self.assertEqual(snapshot['request_counts'], dict(pending=1, accepted=0))
+        accept = (self.c, 'respond', ref | dict(response='accept'), 'yes')
+        first, second = self.race(accept, accept)
+        self.assertEqual(first, second)
+        self.assertEqual(first['status'], 'accepted')
+        self.now = deadline_after(NOW, 61)
+        self.assertEqual(self.call(self.c, 'me')['request_counts'], dict(pending=0, accepted=1))
+        self.reject('request_changed', self.b, 'respond', ref | dict(response='withdraw'))
+        self.reject('request_changed', self.c, 'respond', ref | dict(response='decline'))
+        report = ref | dict(response='complete', body='one broken link')
+        self.reject('forbidden', self.b, 'respond', report)
+        receipt = self.call(self.c, 'respond', report)
+        self.assertNotIn(report['body'], str(receipt))
+        self.assertEqual(self.call(*accept), first)
+        self.reject('request_changed', self.c, 'respond', ref | dict(response='return'), 'late')
+        self.assertFalse(self.call(self.c, 'requests', dict(before=0))['items'])
+        self.assertFalse(self.call(self.b, 'requests', dict(before=0, sent=True))['items'])
+        detail = self.call(self.b, 'request', ref)
+        self.assertEqual((detail['accepted_at'], detail['ended_at'], detail['report']), (NOW, self.now, report['body']))
+        self.reject('not_found', self.a, 'request', ref)
+        self.assert_ledger(3000)
+
+    def test_race_deadline_and_terminal_states(self):
+        ref = self.start()
+        race = self.race((self.b, 'respond', ref | dict(response='withdraw'), 'stop'),
+                         (self.c, 'respond', ref | dict(response='accept'), 'yes'))
+        self.assertEqual(race.count('request_changed'), 1)
+        winner, = [r for r in race if isinstance(r, dict)]
+        self.assertEqual(self.call(self.b, 'request', ref)['status'], winner['status'])
+        for response, actor in [('decline', self.c), ('withdraw', self.b)]:
+            other = self.start(response)
+            self.call(actor, 'respond', other | dict(response=response), response)
+            self.reject('request_changed', self.c, 'respond', other | dict(response='accept'), 'late')
+        expired = self.start('timeout')
+        self.now = deadline_after(NOW, 60)
+        for response, actor in [('accept', self.c), ('decline', self.c), ('withdraw', self.b)]:
+            self.reject('request_changed', actor, 'respond', expired | dict(response=response), 'late')
+        self.assertEqual(self.call(self.c, 'me')['request_counts']['pending'], 0)
+        closed = self.call(self.c, 'requests', dict(before=0, closed=True))['items']
+        self.assertEqual({item['status'] for item in closed}, {'expired', 'withdrawn', 'declined'})
+
+    def test_pagination_and_restricted_peer_can_still_disengage(self):
+        ids = {self.start(str(i))['request_id'] for i in range(21)}
+        page = self.call(self.c, 'requests', dict(before=0))
+        cursor = page['next_before']
+        self.call(self.c, 'respond', dict(request_id=cursor, response='accept'))
+        report = self.call(self.b, 'report', dict(member_id=self.cid, body='report'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='review'))
+        self.reject('restricted', self.c, 'respond', dict(request_id=cursor, response='complete', body='hi'), 'done')
+        self.reject('restricted', self.c, 'request-review', self.plan | dict(member_id=self.bid))
+        self.call(self.c, 'respond', dict(request_id=cursor, response='return'), 'back')
+        self.assertEqual(self.call(self.b, 'request', dict(request_id=cursor))['status'], 'returned')
+        last, = self.call(self.c, 'requests', dict(before=cursor))['items']
+        self.assertEqual([r['request_id'] for r in page['items'] + [last]], sorted(ids, reverse=True))
+        self.reject('restricted', self.c, 'respond', dict(request_id=last['request_id'], response='accept'), 'new')
+        self.call(self.c, 'respond', dict(request_id=last['request_id'], response='decline'), 'no')

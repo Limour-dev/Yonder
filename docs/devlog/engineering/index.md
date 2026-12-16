@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [175 · 拆分 Web、服务端与协作测试](175-module-split.md)
 - [169 · 清理委托模板与协作清单](169-current-interfaces.md)
 - [160 · 按主题整理开发日志、工程决策与工程说明](160-documentation.md)
 - [107 · 简易大厅与高级大厅](107-simple-lobby.md)

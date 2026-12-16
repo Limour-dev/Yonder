@@ -1,0 +1,309 @@
+"""Space membership, discussion and voting boundaries."""
+
+from tests.guild import GuildTest
+
+
+class SpaceTest(GuildTest):
+    def setUp(self):
+        super().setUp()
+        self.aid = self.call(self.a, 'me')['member_id']
+        self.bid = self.call(self.b, 'me')['member_id']
+        self.cid = self.call(self.c, 'join', self.invitation())['member_id']
+        self.room = self.call(self.b, 'group', dict(title='private group', member_ids=[self.cid]))['room_id']
+        self.plan = dict(room_id=self.room, title='handbook')
+        self.ref = dict(space_id=self.call(self.b, 'create-space', self.plan)['space_id'])
+
+    def offer(self, peer, kind='invite', version=1, key='offer'):
+        data = self.ref | dict(version=version, member_id=peer, kind=kind)
+        return dict(offer_id=self.call(self.b, 'offer-space', data, key)['offer_id'])
+
+
+class Spaces(SpaceTest):
+    def test_space_poll_snapshot_references_and_newcomer_exit(self):
+        plan = self.ref | dict(version=1, title='trial', body='first', rule='majority', quorum=1, duration_seconds=60)
+        first = self.call(self.b, 'open-space-poll', plan)
+        ref = dict(poll_id=first['poll_id'])
+        vote = ref | dict(choice='yes', share_with_space=True)
+        page = self.ref | dict(before=0)
+        self.reject('not_found', self.c, 'space-polls', page)
+        self.reject('not_found', self.c, 'poll', ref)
+        self.reject('not_found', self.c, 'poll-vote', vote)
+        self.reject('invalid_fields', self.b, 'poll-vote', ref | dict(choice='yes', share_with_group=True))
+        self.reject('invalid_fields', self.b, 'poll-vote', vote | dict(share_with_group=True))
+        self.call(self.a, 'decide-space', self.offer(self.aid) | dict(response='accept'))
+        self.reject('space_changed', self.b, 'open-space-poll', plan, 'stale')
+        self.reject('not_found', self.a, 'poll-vote', vote)
+        self.reject('not_found', self.a, 'space-polls', self.ref | dict(before=ref['poll_id']))
+        self.assertFalse(self.call(self.a, 'space-polls', page)['items'])
+        self.assertEqual(self.call(self.a, 'lobby')['pending_poll_count'], 0)
+        revision = plan | dict(version=2, previous_poll_id=ref['poll_id'], body='second', quorum=2)
+        self.reject('not_found', self.a, 'open-space-poll', revision)
+        self.reject('invalid_fields', self.b, 'open-space-poll', revision | dict(quorum=3), 'bad')
+        revised = self.call(self.b, 'open-space-poll', revision, 'revision')
+        new = dict(poll_id=revised['poll_id'])
+        for row in (self.call(self.a, 'space-polls', page)['items'][0], self.call(self.a, 'poll', new),
+                    self.call(self.a, 'my-polls', dict(before=0))['items'][0]):
+            self.assertIsNone(row['previous_poll_id'])
+            self.assertFalse({'seq', 'room_id', 'room_title'} & row.keys())
+        self.assertEqual(self.call(self.b, 'poll', new)['previous_poll_id'], ref['poll_id'])
+        self.call(self.a, 'leave-space', self.ref | dict(version=2))
+        self.assertEqual(self.call(self.b, 'poll', new)['outcome'], 'cancelled')
+        self.assertEqual(self.call(self.b, 'me')['pending_poll_count'], 1)
+        self.call(self.b, 'poll-vote', vote)
+        self.now = first['closes_at']
+        result = self.call(self.b, 'poll', ref)
+        self.assertEqual((result['outcome'], result['quorum'], result['voter_ids']), ('passed', 1, [self.bid]))
+        self.assert_ledger(3000)
+
+    def test_exit_at_deadline_preserves_result_but_cancels_later_poll_and_rejoin_never_restores(self):
+        self.call(self.a, 'decide-space', self.offer(self.aid) | dict(response='accept'))
+        plan = self.ref | dict(version=2, title='trial', body='text', rule='majority', quorum=2, duration_seconds=60)
+        first = self.call(self.a, 'open-space-poll', plan)
+        second = self.call(self.b, 'open-space-poll', plan | dict(duration_seconds=61))
+        vote = dict(choice='yes', share_with_space=True, body='private')
+        for poll in (first, second):
+            self.call(self.a, 'poll-vote', vote | dict(poll_id=poll['poll_id']), poll['poll_id'])
+        early, late = (dict(poll_id=p['poll_id']) for p in (first, second))
+        self.call(self.b, 'poll-vote', early | dict(choice='abstain', share_with_space=True))
+        self.assertNotIn('private', str(self.call(self.b, 'poll', early)))
+        self.now = first['closes_at']
+        original = self.call(self.b, 'poll', early)
+        self.assertEqual(original['outcome'], 'passed')
+        self.assertIn('private', str(original['votes']))
+        self.call(self.a, 'leave-space', self.ref | dict(version=2))
+        self.reject('poll_cancelled', self.b, 'poll-vote', late | vote, 'too-late')
+        self.assertEqual(self.call(self.b, 'me')['pending_poll_count'], 0)
+        closed = dict(before=0, closed=True)
+        self.assertEqual(len(self.call(self.b, 'my-polls', closed)['items']), 2)
+        self.assertEqual(self.call(self.b, 'poll', early), original)
+        self.call(self.a, 'decide-space', self.offer(self.aid, version=3, key='again') | dict(response='accept'), 'again')
+        self.assertEqual(self.call(self.a, 'my-polls', closed)['items'], [])
+        for ref in (early, late):
+            self.reject('not_found', self.a, 'poll', ref)
+            self.reject('not_found', self.a, 'poll-vote', ref | vote, 'again')
+            self.reject('not_found', self.a, 'my-polls', closed | dict(before=ref['poll_id']))
+        self.now = second['closes_at']
+        cancelled = self.call(self.b, 'poll', late)
+        self.assertEqual(cancelled['cancelled_at'], first['closes_at'])
+        self.assertEqual(cancelled['outcome'], 'cancelled')
+        self.assertFalse({'votes', 'counts'} & cancelled.keys())
+        self.assertNotIn('private', str(cancelled))
+
+    def test_space_poll_pagination_scope_and_exit_racing_vote(self):
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        content = dict(title='test', body='draft', rule='survey', duration_seconds=60)
+        group = self.call(self.b, 'open-poll', content | dict(room_id=self.room))
+        plan = self.ref | content | dict(version=2)
+        self.reject('not_found', self.b, 'open-space-poll', plan | dict(previous_poll_id=group['poll_id']))
+        ids = [self.call(self.b, 'open-space-poll', plan, str(i))['poll_id'] for i in range(21)]
+        other = self.call(self.b, 'create-space', self.plan, 'other')['space_id']
+        self.reject('not_found', self.b, 'open-space-poll', plan | dict(space_id=other, version=1, previous_poll_id=ids[0]))
+        self.reject('not_found', self.b, 'space-polls', dict(space_id=other, before=ids[0]))
+        self.reject('invalid_fields', self.b, 'poll-vote', dict(poll_id=group['poll_id'], choice='yes', share_with_space=True))
+        first = self.call(self.c, 'space-polls', self.ref | dict(before=0))
+        last = self.call(self.c, 'space-polls', self.ref | dict(before=first['next_before']))
+        self.assertEqual([i['poll_id'] for i in first['items'] + last['items']], ids[::-1])
+        ref = dict(poll_id=ids[0])
+        race = self.race((self.b, 'poll-vote', ref | dict(choice='yes', share_with_space=True)),
+                         (self.c, 'leave-space', self.ref | dict(version=2)))
+        result = self.call(self.b, 'poll', ref)
+        self.assertEqual(result['vote_count'] + race.count('poll_cancelled'), 1)
+        self.assertEqual(result['outcome'], 'cancelled')
+        for actor in (self.b, self.c):
+            self.assertEqual(self.call(actor, 'me')['pending_poll_count'], 1)
+            self.assertEqual(self.call(actor, 'my-polls', dict(before=0))['items'][0]['poll_id'], group['poll_id'])
+
+    def test_discussion_rejoin_resets_history_even_for_own_messages_and_replies(self):
+        page = self.ref | dict(before=0)
+        old = self.call(self.b, 'send-space', self.ref | dict(version=1, body='old'))['message_id']
+        offer = self.offer(self.aid)
+        for actor in (self.a, self.c):
+            self.reject('not_found', actor, 'space-messages', page)
+            self.reject('not_found', actor, 'space-message', self.ref | dict(message_id=old))
+            self.reject('not_found', actor, 'send-space', self.ref | dict(version=1, body='outside'))
+        self.call(self.a, 'decide-space', offer | dict(response='accept'))
+        self.reject('space_changed', self.b, 'send-space', self.ref | dict(version=1, body='draft'), 'stale')
+        note = self.ref | dict(version=2, body='new', reply_to_id=old)
+        reply = self.call(self.b, 'send-space', note, 'reply')['message_id']
+        item, = self.call(self.a, 'space-messages', page)['items']
+        self.assertEqual(item['body'], 'new')
+        self.assertIsNone(item['reply_to_id'])
+        self.assertNotIn('seq', item)
+        detail = self.ref | dict(message_id=reply)
+        self.assertIsNone(self.call(self.a, 'space-message', detail)['reply_to_id'])
+        self.assertEqual(self.call(self.b, 'space-message', detail)['reply_to_id'], old)
+        self.reject('not_found', self.a, 'send-space', note)
+        send = (self.a, 'send-space', note | dict(reply_to_id=reply, body='mine'), 'mine')
+        receipt = self.call(*send)
+        self.call(self.a, 'leave-space', self.ref | dict(version=2))
+        self.reject('not_found', self.a, 'space-messages', page)
+        self.assertEqual(self.call(*send), receipt)
+        self.assertNotIn('body', receipt)
+        self.assertNotIn('reply_to_id', receipt)
+        gap = self.call(self.b, 'send-space', self.ref | dict(version=3, body='gap'), 'gap')['message_id']
+        second = self.offer(self.aid, version=3, key='again')
+        self.call(self.a, 'decide-space', second | dict(response='accept'), 'again')
+        self.assertEqual(self.call(self.a, 'space-messages', page)['items'], [])
+        for hidden in (old, reply, receipt['message_id'], gap):
+            self.reject('not_found', self.a, 'space-message', self.ref | dict(message_id=hidden))
+            self.reject('not_found', self.a, 'space-messages', self.ref | dict(before=hidden))
+            self.reject('not_found', self.a, 'send-space', note | dict(version=4, reply_to_id=hidden))
+        self.assertEqual(len(self.call(self.b, 'space-messages', page)['items']), 4)
+        self.assert_ledger(3000)
+
+    def test_discussion_page_and_reference_scope_across_spaces_and_rooms(self):
+        group = self.call(self.b, 'send', dict(room_id=self.room, body='room'))
+        other = self.call(self.b, 'create-space', self.plan, 'second')['space_id']
+        foreign = self.call(self.b, 'send-space', dict(space_id=other, version=1, body='other'), 'other')
+        data = self.ref | dict(version=1, body='start')
+        for record in (group, foreign):
+            mid = record['message_id']
+            self.reject('not_found', self.b, 'space-message', self.ref | dict(message_id=mid))
+            self.reject('not_found', self.b, 'space-messages', self.ref | dict(before=mid))
+            self.reject('not_found', self.b, 'send-space', data | dict(reply_to_id=mid))
+        ids = [self.call(self.b, 'send-space', data, str(i))['message_id'] for i in range(20)]
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        ids.append(self.call(self.c, 'send-space', data | dict(version=2))['message_id'])
+        self.reject('not_found', self.b, 'message', dict(room_id=self.room, message_id=ids[0]))
+        first = self.call(self.b, 'space-messages', self.ref | dict(before=0))
+        self.assertEqual(first['next_before'], ids[1])
+        last = self.call(self.b, 'space-messages', self.ref | dict(before=first['next_before']))
+        self.assertIsNone(last['next_before'])
+        self.assertEqual([i['message_id'] for i in first['items'] + last['items']], ids[::-1])
+        self.assertEqual(len(self.call(self.c, 'space-messages', self.ref | dict(before=0))['items']), 1)
+
+    def test_send_racing_join_never_widens_audience(self):
+        offer = self.offer(self.aid)
+        results = self.race((self.a, 'decide-space', offer | dict(response='accept')),
+                            (self.b, 'send-space', self.ref | dict(version=1, body='draft')))
+        page = self.ref | dict(before=0)
+        self.assertFalse(self.call(self.a, 'space-messages', page)['items'])
+        count = len(self.call(self.b, 'space-messages', page)['items'])
+        self.assertEqual(count + results.count('space_changed'), 1)
+        self.assertEqual(self.call(self.b, 'space', self.ref)['version'], 2)
+
+    def test_no_inherited_rights_even_for_founder_or_original_voters(self):
+        dm = self.call(self.b, 'dm', dict(member_id=self.cid, body='text'))
+        self.reject('invalid_fields', self.b, 'create-space', self.plan | dict(room_id=dm['room_id']), 'dm')
+        self.reject('not_found', self.a, 'create-space', self.plan)
+        self.reject('idempotency_conflict', self.b, 'create-space', self.plan | dict(title='changed'))
+        plan = self.plan | dict(body='secret', rule='majority', quorum=2, duration_seconds=60)
+        poll = dict(poll_id=self.call(self.b, 'open-poll', plan)['poll_id'])
+        original = self.call(self.c, 'poll', poll)
+        self.assertEqual(self.call(self.b, 'space', self.ref)['member_ids'], [self.bid])
+        offer = self.offer(self.aid)
+        for outsider in (self.a, self.c):
+            self.reject('not_found', outsider, 'space', self.ref)
+            self.assertFalse(self.call(outsider, 'spaces', dict(before=0))['items'])
+        self.reject('not_found', self.c, 'space-offers', dict(before=offer['offer_id']))
+        self.reject('not_found', self.c, 'decide-space', offer | dict(response='accept'))
+        self.reject('forbidden', self.b, 'decide-space', offer | dict(response='accept'))
+        self.reject('forbidden', self.a, 'decide-space', offer | dict(response='withdraw'))
+        self.assertEqual(self.call(self.a, 'lobby')['pending_space_count'], 1)
+        item, = self.call(self.a, 'space-offers', dict(before=0))['items']
+        self.assertEqual(set(item), {'space_id', 'title', 'maintainer_id', 'kind', 'offer_id', 'offered_at'})
+        accept = (self.a, 'decide-space', offer | dict(response='accept'), 'yes')
+        receipt = self.call(*accept)
+        detail = self.call(self.a, 'space', self.ref)
+        self.assertNotIn('room_id', detail)
+        self.assertNotIn('outgoing', detail)
+        self.assertCountEqual(detail['member_ids'], [self.aid, self.bid])
+        self.reject('not_found', self.a, 'messages', dict(room_id=self.room, before=0))
+        self.reject('not_found', self.a, 'poll', poll)
+        self.reject('forbidden', self.a, 'offer-space', self.ref | dict(member_id=self.cid, version=2, kind='invite'))
+        self.call(self.a, 'leave-space', self.ref | dict(version=2))
+        self.assertEqual(self.call(*accept), receipt)
+        self.assertNotIn('title', receipt)
+        self.reject('not_found', self.a, 'space', self.ref)
+        self.reject('not_found', self.a, 'spaces', dict(before=receipt['event_id']))
+        self.assertEqual(self.call(self.c, 'poll', poll), original)
+        self.assert_ledger(3000)
+
+    def test_transfer_requires_consent_and_cancels_open_invitations(self):
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        plan = self.ref | dict(version=2, title='trial', body='draft', rule='survey', duration_seconds=60)
+        poll = dict(poll_id=self.call(self.b, 'open-space-poll', plan)['poll_id'])
+        original = self.call(self.c, 'poll', poll)
+        self.reject('space_changed', self.b, 'leave-space', self.ref | dict(version=1))
+        self.reject('successor_required', self.b, 'leave-space', self.ref | dict(version=2))
+        invite = self.offer(self.aid, version=2, key='pending')
+        nomination = self.offer(self.cid, 'maintain', 2, 'transfer')
+        self.assertEqual(len(self.call(self.b, 'space', self.ref)['outgoing']), 2)
+        self.call(self.c, 'decide-space', nomination | dict(response='accept'), 'take')
+        self.assertEqual(self.call(self.c, 'poll', poll), original)
+        self.assertEqual(self.call(self.a, 'me')['pending_space_count'], 0)
+        self.reject('not_found', self.a, 'decide-space', invite | dict(response='accept'))
+        self.assertEqual(self.call(self.c, 'space', self.ref)['outgoing'], [])
+        self.reject('forbidden', self.b, 'offer-space', self.ref | dict(version=3, kind='invite', member_id=self.aid))
+        self.call(self.b, 'leave-space', self.ref | dict(version=3))
+        self.assertEqual(self.call(self.c, 'poll', poll)['outcome'], 'cancelled')
+        self.reject('not_found', self.b, 'space', self.ref)
+        self.assertEqual(self.call(self.b, 'messages', dict(room_id=self.room, before=0))['room']['room_id'], self.room)
+        self.assertTrue(self.call(self.c, 'leave-space', self.ref | dict(version=4))['closed'])
+        self.reject('not_found', self.c, 'space', self.ref)
+        self.assert_ledger(3000)
+
+    def test_racing_acceptance_with_withdrawal_or_departure(self):
+        offer = self.offer(self.aid)
+        race = self.race((self.a, 'decide-space', offer | dict(response='accept')),
+                         (self.b, 'decide-space', offer | dict(response='withdraw')))
+        self.assertEqual(race.count('not_found'), 1)
+        version = self.call(self.b, 'space', self.ref)['version']
+        self.call(self.c, 'decide-space', self.offer(self.cid, version=version, key='join') | dict(response='accept'))
+        nomination = self.offer(self.cid, 'maintain', version + 1, 'transfer')
+        race = self.race((self.c, 'leave-space', self.ref | dict(version=version + 1)),
+                         (self.c, 'decide-space', nomination | dict(response='accept'), 'yes'))
+        self.assertEqual(sum(isinstance(item, dict) for item in race), 1)
+        detail = self.call(self.b, 'space', self.ref)
+        self.assertEqual(detail['maintainer_id'], self.cid if self.cid in detail['member_ids'] else self.bid)
+        self.assertEqual(self.call(self.c, 'me')['pending_space_count'], 0)
+        self.assert_ledger(3000)
+
+    def test_seat_reservations_and_closing_with_outstanding_invitations(self):
+        from unittest.mock import patch
+        with patch('yonder.spaces.MAX_SEATS', 2):
+            first = self.offer(self.aid)
+            data = self.ref | dict(version=1, member_id=self.cid, kind='invite')
+            self.reject('space_full', self.b, 'offer-space', data)
+            self.reject('space_changed', self.b, 'offer-space', data | dict(member_id=self.aid))
+            self.call(self.b, 'decide-space', first | dict(response='withdraw'))
+            second = self.offer(self.cid, key='other')
+        self.assertTrue(self.call(self.b, 'leave-space', self.ref | dict(version=1))['closed'])
+        self.assertFalse(self.call(self.c, 'space-offers', dict(before=0))['items'])
+        self.reject('not_found', self.c, 'decide-space', second | dict(response='accept'))
+        self.assertFalse(self.call(self.b, 'spaces', dict(before=0))['items'])
+
+    def test_identical_timestamps_paginate_by_personal_membership_and_offer(self):
+        for i in range(21):
+            ref = self.call(self.b, 'create-space', self.plan, str(i))['space_id']
+            data = dict(space_id=ref, version=1, member_id=self.cid, kind='invite')
+            self.call(self.b, 'offer-space', data, str(i))
+        for actor, action, cursor, total in ((self.b, 'spaces', 'membership_id', 22),
+                                             (self.c, 'space-offers', 'offer_id', 21)):
+            page = self.call(actor, action, dict(before=0))
+            after = dict(before=page['next_before'])
+            self.reject('not_found', self.a, action, after)
+            last = self.call(actor, action, after)
+            ids = [item[cursor] for item in page['items'] + last['items']]
+            self.assertEqual(len(ids), total)
+            self.assertEqual(ids, sorted(set(ids), reverse=True))
+            self.assertIsNone(last['next_before'])
+
+    def test_restrictions_and_no_reusing_stale_invitation_or_membership(self):
+        first = self.offer(self.cid)
+        self.call(self.c, 'decide-space', first | dict(response='accept'))
+        self.call(self.c, 'leave-space', self.ref | dict(version=2))
+        second = self.offer(self.cid, version=3, key='second')
+        self.reject('not_found', self.c, 'decide-space', first | dict(response='accept'), 'late')
+        self.call(self.c, 'decide-space', second | dict(response='accept'), 'rejoin')
+        self.reject('space_changed', self.c, 'leave-space', self.ref | dict(version=2), 'late')
+        nomination = self.offer(self.cid, 'maintain', 4, 'transfer')
+        report = self.call(self.b, 'report', dict(member_id=self.cid, body='report'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='test'))
+        self.reject('restricted', self.c, 'send-space', self.ref | dict(version=4, body='test'))
+        self.reject('restricted', self.c, 'open-space-poll', self.ref | dict(
+            version=4, title='draft', body='test', rule='survey', duration_seconds=60))
+        self.reject('restricted', self.c, 'decide-space', nomination | dict(response='accept'), 'take')
+        self.call(self.c, 'decide-space', nomination | dict(response='decline'), 'no')
+        self.call(self.c, 'leave-space', self.ref | dict(version=4), 'bye')
+        self.assertEqual(self.call(self.b, 'space', self.ref)['member_ids'], [self.bid])
