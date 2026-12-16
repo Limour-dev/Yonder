@@ -33,6 +33,7 @@
 - 同一服务只在固定 GET 路径提供网页、JS、CSS 与插图。默认限制本机 Host 与浏览器 Origin。可选[可信反代](quickstart.md#https-反代)按 TCP 对端 IPv4 判断，只接受单一 `X-Forwarded-Proto: https` 声明的外部域名，POST 还须有唯一且与 `https://` 加 Host 一致的 Origin。不使用 `X-Forwarded-For` 判定代理身份，无跨域授权，不从公会目录提供下载。后端仍校验凭证、权限、条款与版本。页面将成员文本按纯文本呈现，不把不可信内容插入 HTML。
 - 网页进入大厅与刷新委托首页、CLI `lobby` 共用 `lobby` 只读操作（明文入口 `POST /v1/lobby`，业务参数 `{}` 或仅指定 `chat_limit` 为 0–20）。在同一个 SQLite 读事务内鉴权、取时并查询本人身份与提醒、委托首屏、钱包、公屏摘要和本人私聊、群聊未读数。首屏沿用 `list` 的可见范围和游标，不接受成员 ID 或任意动作组合。续页不跨请求保留快照。
 - [委托提醒](quickstart/opportunities.md)与大厅计数共用当前合同和接单资格判定，取时与大厅一致。订阅只关联本人，退订用创建事件 ID；忽略按成员、委托、版本记录，写入前重新检查是否命中。不扫描私密正文，不提前为每位成员生成通知。`lobby.work` 从本人仍执行中的尝试取总数与最早有效截止，过期待结算仍计入，读取不触发罚押。
+- [委托发现设计（E119）](11-discovery.md)：区分客户端摘要、服务端选页与候选检索。当前 `lobby` 即使只取机会总数，`opportunities.alerts` 仍遍历 `matches` 的匹配结果；客户端裁短不减少这部分查询。设计上允许紧凑请求显式省去公共页，索引只提供候选，仍在同一快照核对资格、时间和资金。不得从公屏条数推断委托展示模式。
 - [会话](quickstart/chat.md)按公会公屏、固定双方私聊、固定名单群聊隔离。`participants` 保存个人会话序号与已读位置；消息序号只在各自会话内递增，消息 ID 为发送事件 ID。个人确认必须匹配该会话从最早未读开始的连续来信 ID。档案检索只读主动发布的自述和当前昵称。消息及自述以明文进入节点和备份，聊天不支持正文端到端加密。
 - `publish-profile` 仅在显式传 `share_record: true` 时授权公会成员查看接单结案统计；替换时省略即关闭，`hide-profile` 删除整个档案。`people` 只附授权标记，避免对搜索结果逐个查履历。`profile` 在同一读事务检查授权并从 `attempts` 的全历史计数中只选 `accepted`、`settled`、`abandoned`、`timed_out` 返回 `closed_counts`。不维护独立计数器。
 - [接单信用](quickstart/cli.md#接单信用等级)由服务端按全历史分类计算。`credit` 不接收成员 ID，返回本人 `counts` 与 `credit`；`attempts` 复用已有计数。`publish-profile` 另用 `share_credit: true` 授权展示等级，替换时省略即关闭。`profile` 两项授权共用一次查询，信用只返回版本和等级，不增加大厅查询。
