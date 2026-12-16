@@ -662,7 +662,7 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
 
 test('Worker profile: return to the same review despite a newer delivery, dispute or retake', async t => {
   const {open, upload, click, check, root, guild, cli} = await trial(t);
-  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  const publisher = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
   cli(['invite', `${root}/B.invite`], '', 'A');
   const worker = cli(['join', 'B', `${root}/B.invite`]).member_id;
   const terms = ['--duration-seconds', '600'];
@@ -697,7 +697,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await click('#items button');
   await click('#workerProfile');
   cli(['abandon', third.attempt_id, '--key', 'stop'], '本轮结束');
-  cli(['take', third.task_id, '--version', '2', ...terms, '--key', 'retake']);
+  const current = cli(['take', third.task_id, '--version', '2', ...terms, '--key', 'retake']);
   await click('#people .returnTask');
   await check(`!q('community').hidden && q('detail').hidden && q('message').textContent.includes('尝试已变化')`);
   await click('#people .row button');
@@ -708,6 +708,25 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await click('#directory');
   await check(`!q('people').querySelector('.returnTask') && !q('people').textContent.includes('${third.attempt_id}')`);
   assert.equal(cli(['inbox'], '', 'A').items.length, 0);
+  assert.equal(cli(['outcomes'], '', 'A').total, 0);
+
+  // B mislabels a correction after retaking the same job. Never switch A's review to the old attempt.
+  cli(['submit', current.attempt_id, '--key', 'revised'], '第二轮交付');
+  cli(['dm', publisher, '--attempt-id', third.attempt_id, '--key', 'wrong'], '更正：第三页');
+  await click('#reviews');
+  await click('#items button');
+  await click('#contactParty');
+  await click('#attemptMessages');
+  await check(`q('labelCounts').innerText.includes('本轮 0，其他轮次 1，未标注 0') &&
+    !q('messages').textContent.includes('更正') && q('ack').hidden`);
+  await click('#latest');
+  await check(`q('messages').innerText.includes('标注的是其他轮次') && q('messages').innerText.includes('更正：第三页') &&
+    q('messages').textContent.includes('${third.attempt_id}') && q('contactContext').textContent.includes('${current.attempt_id}')`);
+  await click('#loadUnread');
+  await check(`q('messages').innerText.includes('标注的是其他轮次') && !q('ack').hidden`);
+  await click('#contactContext button');
+  await check(`q('body').textContent === '第二轮交付' && q('taskId').textContent.includes('${current.attempt_id}')`);
+  assert.equal(cli(['inbox'], '', 'A').total_unread, 1);
   assert.equal(cli(['outcomes'], '', 'A').total, 0);
 });
 
@@ -1778,6 +1797,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`!q('labelAttempt').hidden && !q('tagAttempt').checked`);
   await click('#attemptMessages');
   await check(`q('messages').textContent.includes('没有标注本轮') && q('ack').hidden`);
+  await check(`!q('labelCounts').hidden && q('labelCounts').textContent.includes('本轮 0，其他轮次 0，未标注 2') &&
+    q('labelCounts').textContent.includes('筛选外还有未读')`);
   await click('#tagAttempt');
   await evaluate(`q('chatBody').value = '请补充出处';
     const sendQuestion = window.fetch;
@@ -1797,9 +1818,10 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#attemptMessages');
   await check(`q('messages').textContent.includes('标注尝试 ${lookup.attempt_id}') &&
     q('messages').textContent.includes('见术语表第二页') && !q('messages').textContent.includes('已核对译名') && q('ack').hidden`);
+  await check(`q('labelCounts').textContent.includes('本轮 1，其他轮次 0，未标注 2')`);
   assert.equal(cli(['messages', '--with', partner]).room.unread, 3);
   await click('#latest');
-  await check(`q('messages').textContent.includes('已核对译名') && q('ack').hidden`);
+  await check(`q('messages').textContent.includes('已核对译名') && q('ack').hidden && q('labelCounts').hidden`);
   await click('#loadUnread');
   await check(`q('messages').textContent.includes('见术语表第二页') && q('ack').textContent.includes('3 条')`);
   await click('#contactContext button');

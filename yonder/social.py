@@ -17,10 +17,12 @@ MESSAGES = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,
                      EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published
               FROM messages m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
               WHERE m.room_id=?'''
-ROOMS = '''SELECT p.seq,p.room_id,r.kind,r.title,p.read_seq,
-                  (SELECT count(*) FROM messages m WHERE m.room_id=p.room_id
-                   AND m.seq>p.read_seq AND m.sender!=p.member_id) unread
-           FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.member_id=?'''
+ROOM_FIELDS = 'p.seq,p.room_id,r.kind,r.title,p.read_seq'
+ROOM_FROM = 'FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.member_id=?'
+ROOMS = f'''SELECT {ROOM_FIELDS},
+                   (SELECT count(*) FROM messages m WHERE m.room_id=p.room_id
+                    AND m.seq>p.read_seq AND m.sender!=p.member_id) unread
+            {ROOM_FROM}'''
 PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio,p.share_record,p.share_credit
               FROM profiles p LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
 
@@ -50,8 +52,9 @@ def roster(db, room, now):
              WHERE p.room_id=? ORDER BY p.member_id''', (now, room))]
 
 
-def membership(db, actor, room):
-    row = db.execute(ROOMS + ' AND p.room_id=?', (actor, room)).fetchone()
+def membership(db, actor, room, *, count_unread=False):
+    sql = ROOMS if count_unread else f'SELECT {ROOM_FIELDS} {ROOM_FROM}'
+    row = db.execute(sql + ' AND p.room_id=?', (actor, room)).fetchone()
     if not row:
         raise Problem('not_found', 'check room ID in your inbox', 404)
     return dict(row)
@@ -122,7 +125,16 @@ def query(db, actor, action, data, now, page, page_size):
             return scope | {'room': None, 'items': [], 'next_before': None}
     room = {'kind': 'public'}
     if room_id != 'public':
-        room = membership(db, actor, room_id)
+        room = membership(db, actor, room_id, count_unread=not attempt)
+        if attempt:
+            # Count incoming mail once across the whole unread suffix, not just this history page.
+            counts = db.execute('''SELECT count(*) FILTER (WHERE attempt_id=?) matching,
+                                          count(*) FILTER (WHERE attempt_id!=?) other,
+                                          count(*) FILTER (WHERE attempt_id IS NULL) unlabeled
+                                   FROM messages WHERE room_id=? AND seq>? AND sender!=?''',
+                                (attempt, attempt, room_id, room['read_seq'], actor)).fetchone()
+            room['unread_by_label'] = dict(counts)
+            room['unread'] = sum(counts)
         room['members'] = roster(db, room_id, now)
     if action == 'unread':
         return {'room': room, 'items': incoming(db, actor, room, now, page_size)}

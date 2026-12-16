@@ -188,7 +188,9 @@ class Social(GuildTest):
         query = dict(before=0, attempt_id=attempt)
         plain = self.call(self.a, 'dm', dict(member_id=self.bid, body=attempt))
         room = dict(room_id=plain['room_id'])
-        self.assertFalse(self.call(self.b, 'messages', query)['items'])
+        empty = self.call(self.b, 'messages', query)
+        self.assertFalse(empty['items'])
+        self.assertEqual(empty['room']['unread_by_label'], dict(matching=0, other=0, unlabeled=1))
         for i in range(21):
             self.call(self.a, 'send', room | dict(attempt_id=attempt, body=str(i)), str(i))
             self.call(self.b, 'send', room | dict(body='unrelated'), str(i))
@@ -199,11 +201,20 @@ class Social(GuildTest):
         item, = last['items']
         self.assertEqual((item['body'], item['attempt_id'], last['next_before']), ('0', attempt, None))
         self.assertEqual(last['room']['unread'], 22)
+        for page in (first, last):
+            self.assertEqual(page['room']['unread_by_label'], dict(matching=21, other=0, unlabeled=1))
         self.reject('unread_changed', self.b, 'read-chat', room | dict(message_ids=[item['message_id']]))
         unread = self.call(self.b, 'unread', room)['items']
         self.assertNotIn('attempt_id', unread[0])
         self.assertEqual(unread[1], item)
         self.assertEqual(self.call(self.b, 'inbox', dict(before=0))['total_unread'], 22)
+        self.assertNotIn('unread_by_label', self.call(self.b, 'messages', room | dict(before=0))['room'])
+        self.call(self.b, 'read-chat', room | dict(message_ids=[m['message_id'] for m in unread]))
+        updated = self.call(self.b, 'messages', query)['room']
+        self.assertEqual(updated['unread'], 2)
+        self.assertEqual(updated['unread_by_label'], dict(matching=2, other=0, unlabeled=0))
+        self.assertEqual(self.call(self.a, 'messages', query)['room']['unread_by_label'],
+                         dict(matching=0, other=0, unlabeled=21))
 
     def test_ack_exact_oldest_prefix_with_own_replies_and_late_arrivals(self):
         data = {'title': 'review', 'member_ids': [self.bid, self.cid]}

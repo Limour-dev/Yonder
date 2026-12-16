@@ -271,7 +271,13 @@ def inbox(r):
 def conversation(action, r):
     place = r.get('room')
     if r.get('attempt_id'):
-        yield f"私信 · 只看标注轮次 {r['attempt_id']} 的信。未读数按整个会话计算。"
+        yield f"私信 · 只看标注轮次 {r['attempt_id']} 的信。"
+        if place:
+            counts = place['unread_by_label']
+            yield (f"  会话未读来信：本轮 {counts['matching']}，其他轮次 {counts['other']}，"
+                   f"未标注 {counts['unlabeled']}。")
+            if counts['other'] or counts['unlabeled']:
+                yield '  筛选外还有未读。若补充对不上，获准后查看全部往来，向对方确认轮次。'
         yield '  私信不替代正式交付，也不是付款授权。'
     if not place:
         yield '信箱 · 你们还没有私信往来。\n拟第一封信 dm　回信箱 inbox'

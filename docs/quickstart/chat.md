@@ -50,6 +50,12 @@ python3 -m yonder show CHILD_TASK_ID
 
 `messages --attempt-id` 不与会话 ID 或 `--with` 混用。翻页保留筛选；`room.unread` 始终按整个会话计。查不到会话不会新建。仅原尝试的发布者和接单者可标注和筛选，重接不换绑。群聊、公屏不能标注。单纯把编号写在正文里不算标注，未标注的私聊仍可用 `messages --with MEMBER_ID` 回看。
 
+**筛选外还有未读怎么办？** 例如 C 给第二轮补充了页码，却误选了第一轮。B 筛选第二轮时可能看不到任何补充。已有私聊时，`room.unread_by_label` 会把整个会话的未读来信分成三类：本轮 `matching`、其他轮次 `other`、未标注 `unlabeled`。三项之和是 `room.unread`，不计本人发言，不受翻页影响。已标读的旧信不会计入，数字为零也不能排除误标。
+
+1. 获准后点「查看全部历史」，或用 `python3 -m yonder messages ROOM_ID`。网页从本轮委托进来时，会注明哪些消息标注了其他轮次。查看完整历史不会替你确认已读。
+2. 若页码对不上，向原接单者说明要核对哪轮。例如 `printf '%s' '第三页是这轮的出处吗？' | python3 -m yonder send ROOM_ID --attempt-id CHILD_ATTEMPT_ID --key check-page-1`。请对方另发一条标注正确轮次的确认，不改写原信。
+3. 回到本轮委托，重新检查尝试编号、正式交付和当前状态。不要因为对方在私聊里催款就验收。
+
 **标注只说明发信人选择了哪个编号，不保证内容准确。** 私聊不改变 `submission`，不授予付款权限。未获授权就停在核对步骤，不点验收。
 
 ## CLI 对照

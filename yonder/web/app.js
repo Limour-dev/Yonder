@@ -1018,7 +1018,7 @@ function showUnread(count) {
   $('talk').textContent = count ? `消息（${count} 未读）` : '消息';
 }
 
-function chatLine({sender, name, profile_published, sent_at, body, preview, truncated, attempt_id}) {
+function chatLine({sender, name, profile_published, sent_at, body, preview, truncated, attempt_id}, origin) {
   const line = text('div', '', 'chatLine');
   const author = text('button', name, 'quiet');
   author.dir = 'auto';
@@ -1026,7 +1026,10 @@ function chatLine({sender, name, profile_published, sent_at, body, preview, trun
   author.onclick = () => run(() => showProfile(sender, name));
   line.append(author);
   if (!profile_published && sender !== member) line.append(text('small', '暂无公开档案 · 可按成员 ID 联系'));
-  if (attempt_id) line.append(text('small', `标注尝试 ${attempt_id}`));
+  if (attempt_id) {
+    const other = origin && attempt_id !== origin.attempt_id;
+    line.append(text(other ? 'strong' : 'small', `${other ? '标注的是其他轮次' : '标注尝试'} ${attempt_id}`));
+  }
   line.append(text('small', new Date(sent_at).toLocaleString()),
     text('p', body ?? (preview + (truncated ? '…' : ''))));
   return line;
@@ -1664,8 +1667,16 @@ function renderThread(page, {unread, before, origin}) {
       $('proposal').append(targetButton(peer), payments);
     }
   }
-  $('messages').append(...items.map(chatLine));
+  $('messages').append(...items.map(item => chatLine(item, origin)));
   const labeled = Boolean(page.attempt_id);
+  const counts = room.unread_by_label;
+  const summary = $('labelCounts');
+  summary.hidden = !counts;
+  summary.textContent = '';
+  if (counts) {
+    summary.textContent = `会话未读来信：本轮 ${counts.matching}，其他轮次 ${counts.other}，未标注 ${counts.unlabeled}。`;
+    if (counts.other || counts.unlabeled) summary.append('筛选外还有未读。若补充对不上，请查看全部历史，向对方确认轮次。');
+  }
   if (!items.length && !before) $('messages').append(text('p', labeled ? '没有标注本轮的私聊。' :
     unread ? '未读已清空。可刷新历史查看完整对话。' : '还没有消息。'));
   $('latest').hidden = false;
@@ -1693,9 +1704,9 @@ $('talk').onclick = $('openChat').onclick = () => run(async () => {
   $('roomName').textContent = '公屏';
   $('audience').textContent = '';
   for (const id of ['proposal', 'contactContext', 'inbox']) $(id).replaceChildren();
-  for (const id of ['moreRooms', 'groupForm', 'compose', 'older', 'loadUnread', 'ack', 'latest', 'attemptMessages']) $(id).hidden = true;
+  for (const id of ['moreRooms', 'groupForm', 'compose', 'older', 'loadUnread', 'ack', 'latest', 'attemptMessages', 'labelCounts']) $(id).hidden = true;
   $('thread').hidden = false;
-  $('messages').replaceChildren(...(old?.items ?? []).map(chatLine));
+  $('messages').replaceChildren(...(old?.items ?? []).map(item => chatLine(item)));
   await Promise.all([inbox(), thread(null)]);
 });
 $('publicRoom').onclick = () => run(() => thread(null));
@@ -1773,7 +1784,7 @@ function renderLobby(snapshot) {
   }
   const {public: lines, unread} = snapshot.chat;
   showUnread(unread.dm + unread.group);
-  $('chatter').replaceChildren(...lines.map(chatLine));
+  $('chatter').replaceChildren(...lines.map(item => chatLine(item)));
   if (!lines.length) $('chatter').append(text('p', '还没有人发言。来打个招呼，或找一位一起做事的同伴。'));
 }
 
@@ -1804,7 +1815,7 @@ async function list(action, before = 0, filters = {}) {
     if (lobby) {
       $('quickLinks').replaceChildren();
       for (const id of ['claimReminders', 'workReminder', 'questionReminder']) $(id).hidden = true;
-      $('chatter').replaceChildren(...(page?.chat.public ?? []).map(chatLine));
+      $('chatter').replaceChildren(...(page?.chat.public ?? []).map(item => chatLine(item)));
     }
     renderList(action, before, (lobby ? page?.tasks : page) ?? {items: []}, filters, stale);
     if (!stale) renderAccount(page.account, page.wallet);
