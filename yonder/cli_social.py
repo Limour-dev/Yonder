@@ -2,6 +2,8 @@
 
 import argparse
 
+from .common import BASES, EVIDENCE, EXPERIMENT, FINDINGS
+
 
 def conversations(commands):
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
@@ -46,6 +48,7 @@ def conversations(commands):
     publish.add_argument('--base-revision', type=int, required=True, help='latest brief revision you read; 0 for first')
     publish.add_argument('--share-with-future', action='store_true', required=True,
                          help='share your ID and this full revision with current and future members, even after edits')
+    experiments(commands)
     windows(commands)
     work_items(commands)
     peer_requests(commands)
@@ -66,6 +69,24 @@ def conversations(commands):
     mark = commands.add_parser('read-chat', help='acknowledge consecutive message IDs from unread, oldest first')
     mark.add_argument('room_id')
     mark.add_argument('message_ids', nargs='+')
+
+
+def experiments(commands):
+    read = commands.add_parser('experiment', help='read one space experiment and check for counterexamples')
+    record = commands.add_parser('record-experiment', help='share a space experiment',
+                                 description='Plaintext JSON on stdin: ' + ', '.join(EXPERIMENT) + '; optional failed_attempts')
+    review = commands.add_parser('review-experiment', help='append evidence to another member’s experiment',
+                                 description='Plaintext JSON on stdin: ' + ', '.join(EVIDENCE))
+    for command in (read, record, review):
+        command.add_argument('space_id')
+        if command != record:
+            command.add_argument('experiment_id')
+        if command != read:
+            command.add_argument('--version', type=int, required=True, help='current roster version from space')
+            command.add_argument('--share-with-future', action='store_true', required=True,
+                                 help='share ID and full text with current and future members, even after leaving')
+    review.add_argument('finding', choices=FINDINGS)
+    review.add_argument('basis', choices=BASES)
 
 
 def windows(commands):

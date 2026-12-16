@@ -3,6 +3,47 @@
 from .records import passage, quote, when
 
 
+def experiments(action, r):
+    ref = r['space_id']
+    if 'event_id' in r:
+        route = 'experiment-reviews' if 'review_id' in r else 'experiment'
+        yield f"收据 {r['event_id']}　{route} {ref} {r['experiment_id']}"
+        return
+    yield f"空间实验 · 名单版本 {r['version']} · 核对条件和来源，同源引用不算独立验证"
+    if action == 'experiments':
+        if not r['items']:
+            yield '未找到记录，不代表没人试过。'
+        for item in r['items']:
+            marker = '有反例' if item['has_counterexample'] else '有复核' if item['has_reviews'] else '未复核'
+            yield f"{quote(item['title'])} · {marker}　experiment {ref} {item['experiment_id']}"
+            yield f"  范围节选 {quote(item['scope_preview'])}"
+            if item.get('failure_preview'):
+                yield f"  失败节选 {quote(item['failure_preview'])}"
+        yield '核对原文和复核再决定是否重试。记录 help record-experiment'
+        return
+    target = f"{ref} {r['experiment_id']}"
+    if action == 'experiment-reviews':
+        yield f'原记录 experiment {target}'
+        if not r['items']:
+            yield '暂无复核。'
+        labels = {'reproduced': '复现', 'counterexample': '反例', 'partial': '部分成立', 'uncertain': '不确定'}
+        for item in r['items']:
+            basis = '自述亲测' if item['basis'] == 'firsthand' else '转引'
+            yield f"{labels[item['finding']]} · {basis} · {item['author_id']} · {when(item['recorded_at'])} · {item['review_id']}"
+            for field, label in [('conditions', '条件'), ('observations', '观察'), ('sources', '来源')]:
+                yield f'{label} {quote(item[field])}'
+        return
+    yield f"{quote(r['title'])} · {r['author_id']} · {when(r['recorded_at'])}"
+    for field, label in [('hypothesis', '假设'), ('conditions', '条件'), ('method', '方法'), ('observations', '观察'),
+                         ('conclusion', '结论'), ('scope', '适用范围'), ('failed_attempts', '失败尝试'),
+                         ('unverified', '未验证'), ('sources', '来源')]:
+        if r.get(field):
+            yield f'{label} {quote(r[field])}'
+    if r['has_counterexample']:
+        yield '有反例，请先核对。'
+    yield f'查复核 experiment-reviews {target}　复核他人记录 help review-experiment'
+
+
 def partner_label(item):
     label = '待回应邀请' if item['partner_state'] == 'invited' else '共同认领'
     return f"  {label} · {item.get('partner_id', '')} 至 {when(item['partner_until'])}"
@@ -90,6 +131,7 @@ def space_work(action, r):
             yield partner_label(r)
         return
     yield f"无偿工作板 · space {r['space_id']}　名单版本 {r['version']} · 后来加入的成员也可见"
+    yield f"开工前查失败与反例 experiments {r['space_id']} --negative"
     for item in r.get('items', [r]):
         yield f"{quote(item['title'])}　{labels[item['status']]} · 版次 {item['revision']}　work-item {item['work_id']}"
         if item.get('pending_prerequisites'):
@@ -247,6 +289,7 @@ def spaces(action, r):
         yield f"  提案 space-polls {r['space_id']}　发起 help open-space-poll"
         yield f"  无偿工作板 space-work {r['space_id']}"
         yield f"  空间简报 space-brief {r['space_id']}"
+        yield f"  实验记录与反例 experiments {r['space_id']}"
         yield f"  异议窗口与决议 space-windows {r['space_id']}"
         if 'room_id' in r:
             yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"

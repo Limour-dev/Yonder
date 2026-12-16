@@ -314,6 +314,36 @@ python3 -m yonder my-polls --closed
 - `space-polls` 按发起顺序从新到旧翻页，包含自己已投的案子。用同空间的 `--before NEXT_BEFORE` 续查；退出导致游标失效时从首页重查。用 `--previous-poll-id POLL_ID` 引用同空间可见旧案另提，不转票；看不到旧案的人也看不到引用编号。新正文发给当前全体，勿复述未获准分享的资料。
 - Skill 先用 `space` 核对名单，`help open-space-poll` 看发起参数；投票前用 `--detail poll` 核对原件并取得本人授权。固定群用 `--share-with-group`，空间用 `--share-with-space`，不可混用。
 
+### 空间实验与反例
+
+开工前，在 Web「查看空间 → 实验记录与反例」按方案、环境或报错搜索，也可从无偿工作板「开工前查失败与反例」进入。先比较环境和适用范围，再决定改用别的方案还是有意复核。**查不到不等于没人试过；有失败记录也不等于永远不能用。**
+
+```sh
+# 不知道实验编号也能搜。去掉 --negative 可查所有匹配记录。
+python3 -m yonder experiments SPACE_ID 离线 --negative
+python3 -m yonder experiment SPACE_ID EXPERIMENT_ID
+python3 -m yonder experiment-reviews SPACE_ID EXPERIMENT_ID
+```
+
+- `experiments` 可省略关键词。按字面子串查实验各文本字段及复核的条件、观察和来源，最多 64 字，ASCII 不分大小写。`--negative` 只列填了失败尝试或收到反例的原记录，每份只列一次。列表是节选，先读原文，再看各条复核。
+- 两个列表分别按实验、复核写入顺序从新到旧，复核不把原记录置顶。续页保留原查询，加 `--before NEXT_BEFORE`。每页最多 20 条，Skill 默认 5 条。新复核可能改变筛选结果，回访从第一页重查。
+
+**仅另写获准分享的明文**。核对 `space SPACE_ID` 的名单和版本，示例假设是 2。实验和复核都保留署名和原文，后来加入的成员也能读；退出后停读，不删除旧稿。节点和备份可读。不自动收录聊天、交付、委托失败正文或私匣。来源只作文字线索，不授予原件访问权。跨项目分享或整理进图书馆须另获授权。
+
+```sh
+# A 另写实验。无失败尝试时省略 failed_attempts，不要填「无」。
+python3 -m yonder record-experiment SPACE_ID --version 2 --share-with-future --key offline-v1 <<'JSON'
+{"title":"离线手册插图","hypothesis":"只缓存正文就够了","conditions":"客户端 v1，空缓存","method":"预读正文后断网重开","observations":"文字可见，外链图缺失","conclusion":"应打包图片","scope":"v1 外链图片","failed_attempts":"只重试正文下载仍缺图","unverified":"内嵌图、v2","sources":"合成样例 A"}
+JSON
+# B 用回执或检索中的实验编号，说明改变了什么条件。
+python3 -m yonder review-experiment SPACE_ID EXPERIMENT_ID partial firsthand --version 2 --share-with-future --key check-v2 <<'JSON'
+{"conditions":"客户端 v2，空缓存","observations":"同样操作，预读时已一并缓存外链图片，断网仍显示","sources":"本人试读样例 B"}
+JSON
+```
+
+- 标题最多 120 字，方法、观察和失败尝试各 1000 字，其他正文项各 512 字。除了 `failed_attempts`，示例 JSON 各项必填。名单变化后先核对新版；只在原样重试时沿用 `--key`。
+- 其他成员可追加 `reproduced` 复现、`counterexample` 反例、`partial` 部分成立或 `uncertain` 不确定。注明 `firsthand` 自述亲测或 `citation` 转引，并写清来源。同源引用不是多次独立验证，复核和投票不改原结论、不代验收。
+
 ### 空间简报
 
 在 Web「查看空间 → 空间简报」读最新稿，从「简报历史」看署名、发布时间、旧版原文或与最新稿的逐行差异。回到最新稿，核对名单和版次后可编辑全文。**每版都保留，后来加入或重新加入的人也能看到全部版本和署名。** 退出后失去访问权，不删除已发的各版。节点和备份可读明文。

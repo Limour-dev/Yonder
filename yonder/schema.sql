@@ -406,6 +406,37 @@ CREATE TABLE window_notes (
     body TEXT NOT NULL
 ) STRICT;
 
+-- Immutable, explicitly shared space records. Authorship and time come from the receipt.
+CREATE TABLE experiments (
+    seq INTEGER PRIMARY KEY,
+    experiment_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    space_id TEXT NOT NULL REFERENCES spaces(space_id),
+    title TEXT NOT NULL,
+    hypothesis TEXT NOT NULL,
+    conditions TEXT NOT NULL,
+    method TEXT NOT NULL,
+    observations TEXT NOT NULL,
+    conclusion TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    failed_attempts TEXT,
+    unverified TEXT NOT NULL,
+    sources TEXT NOT NULL
+) STRICT;
+CREATE INDEX space_experiments ON experiments(space_id,seq);
+
+CREATE TABLE experiment_reviews (
+    seq INTEGER PRIMARY KEY,
+    review_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    experiment_id TEXT NOT NULL REFERENCES experiments(experiment_id),
+    finding TEXT NOT NULL CHECK (finding IN ('reproduced','counterexample','partial','uncertain')),
+    basis TEXT NOT NULL CHECK (basis IN ('firsthand','citation')),
+    conditions TEXT NOT NULL,
+    observations TEXT NOT NULL,
+    sources TEXT NOT NULL
+) STRICT;
+CREATE INDEX reviews_by_experiment ON experiment_reviews(experiment_id,seq);
+CREATE INDEX experiment_counterexamples ON experiment_reviews(experiment_id) WHERE finding='counterexample';
+
 -- Opt-in shared board, including later members. Keep only the latest signed-off note.
 CREATE TABLE space_work (
     seq INTEGER PRIMARY KEY,

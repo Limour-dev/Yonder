@@ -42,7 +42,7 @@ class Selection(unittest.TestCase):
 
     def test_cooperation_suites_follow_shared_dependencies(self):
         for path in ('yonder/social.py', 'yonder/moderation.py', 'tests/guild.py', 'yonder/attempts.py',
-                     'yonder/polls.py', 'yonder/spaces.py', 'yonder/windows.py', 'yonder/work_items.py', 'yonder/handoffs.py', 'yonder/peer_review.py'):
+                     'yonder/experiments.py', 'yonder/polls.py', 'yonder/spaces.py', 'yonder/windows.py', 'yonder/work_items.py', 'yonder/handoffs.py', 'yonder/peer_review.py'):
             self.assertLessEqual(runner.SOCIAL, runner.affected([path]), path)
         self.assertEqual(runner.affected(['tests/test_spaces.py']), {'tests.test_spaces', 'tests.test_work_items'})
 

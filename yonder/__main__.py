@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
 from . import brief, cli_member, cli_pages, cli_social, cli_tasks, memory_client, rpc
-from .common import (PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode,
+from .common import (EVIDENCE, EXPERIMENT, PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode,
                      invite_file, parse_invite, read_rpc_body, unique_fields)
 from .identity import Member, b64, password, unpack
 from .sealed import local, read_public, verified_public
@@ -316,19 +316,22 @@ def run(data, *, compact=False):
     if action == 'invite':
         code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
-    if action == 'offer-handoff':
-        # Never let stdin replace the explicitly selected recipient, source round or lifetime.
+    if action in ('offer-handoff', 'record-experiment', 'review-experiment'):
+        # Stdin must never replace the target, sharing consent or other CLI arguments.
+        required = {'offer-handoff': {'purpose', 'forwarding', 'goal', 'progress', 'unverified', 'next_step', 'sources'},
+                    'record-experiment': EXPERIMENT.keys(), 'review-experiment': EVIDENCE.keys()}[action]
+        optional = {'failed_attempts'} if action == 'record-experiment' else set()
         try:
             raw = sys.stdin.buffer.read(32769)
             if len(raw) > 32768:
                 raise ValueError
             summary = json.loads(raw.decode(), object_pairs_hook=unique_fields)
-            if not isinstance(summary, dict) or summary.keys() != {
-                    'purpose', 'forwarding', 'goal', 'progress', 'unverified', 'next_step', 'sources'}:
+            if not isinstance(summary, dict) or not required <= summary.keys() <= required | optional:
                 raise ValueError
             data.update(summary)
         except (ValueError, RecursionError):
-            return 400, {'error': 'invalid_handoff', 'hint': 'check JSON fields in offer-handoff --help; nothing sent'}
+            error = 'invalid_handoff' if action == 'offer-handoff' else 'invalid_experiment'
+            return 400, {'error': error, 'hint': f'check JSON fields in {action} --help; nothing sent'}
     if action in ('submit', 'abandon', 'dispute', 'vote', 'appeal', 'chat', 'dm', 'send', 'publish-profile', 'publish-article',
                   'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
                   'proxy-submit', 'enter-bounty', 'reject-entry', 'open-work', 'update-work', 'review-work',

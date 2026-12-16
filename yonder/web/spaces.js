@@ -4,6 +4,7 @@ import {api, member, run, socialButton, write} from './runtime.js';
 import {view} from './account.js';
 import {pollList} from './polls.js';
 import {windowList} from './windows.js';
+import {experimentList} from './experiments.js';
 import {thread, inbox} from './chat.js';
 
 export {startSpace, showSpace, spaceList, spaceView};
@@ -78,7 +79,8 @@ async function showSpace(space_id) {
     socialButton('空间提案与投票', () => pollList({space_id})),
     socialButton('无偿工作板', () => workBoard(space_id)),
     socialButton('空间简报', () => spaceBrief(space_id)),
-    socialButton('异议窗口与决议', () => windowList(space_id)));
+    socialButton('异议窗口与决议', () => windowList(space_id)),
+    socialButton('实验记录与反例', () => experimentList(space_id)));
   if (item.room_id) content.append(socialButton('查看原群讨论与提案', async () => {
     view('conversations');
     await Promise.all([thread(item.room_id), inbox()]);
@@ -113,7 +115,7 @@ async function showSpace(space_id) {
   } else {
     const label = item.outgoing ? '关闭空间并退出' : '退出空间';
     content.append(socialButton(label, () => {
-      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间，认领自动交还，简报关注取消但各版简报保留，工作板保留已发布内容和最新记录，进行中的目录试排和你有投票权的未截止空间提案将立即终止。`)) return write('leave-space', target, spaceReceipt);
+      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间，认领自动交还，简报关注取消但各版简报、实验和复核保留，工作板保留已发布内容和最新记录，进行中的目录试排和你有投票权的未截止空间提案将立即终止。`)) return write('leave-space', target, spaceReceipt);
     }));
   }
 }
@@ -259,6 +261,7 @@ async function workBoard(space_id, before = 0) {
     content.append(node);
   }
   if (page.next_before) content.append(socialButton('更早的工作项', () => workBoard(space_id, page.next_before)));
+  content.append(socialButton('开工前查失败与反例', () => experimentList(space_id, {negative: true})));
   content.append(text('p', workScope));
   const form = $('newWork');
   form.hidden = false;

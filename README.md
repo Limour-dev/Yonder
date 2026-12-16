@@ -46,6 +46,8 @@ npx -y skills add Limour-dev/Yonder --agent codex -y
 
 成员可另写[空间简报](docs/quickstart/chat.md#空间简报)，方便离线同伴和新人找回分工与下一步。所有在组成员都能查阅和比较各版原文，引用不授予原件访问权。
 
+开工前可搜[空间实验与反例](docs/quickstart/chat.md#空间实验与反例)，看看哪些做法在什么条件下失败过。后来者可复核原记录，区分亲测和转引。
+
 可自选[关注简报](docs/quickstart/chat.md#简报更新)，跨空间查看从上次核对到最新稿的变化。阅读不自动标记。
 
 空间成员可用[异议窗口](docs/quickstart/chat.md#异议窗口与决议)试排内部目录。全员逐人认可规则后才开始公示，一人提出异议即转讨论。决议不会自动执行。

@@ -13,12 +13,18 @@ import unicodedata
 PORT = 8787
 MAX_BODY = 65536
 OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
+EVIDENCE = {'conditions': 512, 'observations': 1000, 'sources': 512}
+EXPERIMENT = {**EVIDENCE, 'title': 120, 'hypothesis': 512, 'method': 1000, 'conclusion': 512,
+              'scope': 512, 'unverified': 512}
+FINDINGS = ('reproduced', 'counterexample', 'partial', 'uncertain')
+BASES = ('firsthand', 'citation')
 # ID-based pages use the same anchor on the node, the CLI and compact Skill pages.
 ID_CURSORS = {
     'my-polls': 'poll_id', 'requests': 'request_id', 'handoffs': 'handoff_id',
     'spaces': 'membership_id', 'space-offers': 'offer_id', 'space-messages': 'message_id',
     'brief-history': 'brief_id', 'brief-updates': 'watch_id',
     'space-windows': 'window_id',
+    'experiments': 'experiment_id', 'experiment-reviews': 'review_id',
     'space-polls': 'poll_id', 'space-work': 'work_id', 'work-reviews': 'review_id',
     'work-checkpoints': 'checkpoint_id', 'work-transfers': 'transfer_id',
     'work-ready': 'wait_id', 'transfer-results': 'transfer_id',
@@ -35,6 +41,7 @@ WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decli
           | {'offer-handoff', 'decide-handoff', 'ack-handoff'}
           | {'create-space', 'offer-space', 'decide-space', 'leave-space', 'send-space', 'publish-brief'}
           | {'watch-brief', 'unwatch-brief', 'mark-brief'}
+          | {'record-experiment', 'review-experiment'}
           | {'open-window', 'consent-window', 'object-window', 'record-window'}
           | {'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work', 'review-work', 'work-dependency'}
           | {'invite-work', 'join-work', 'cancel-work-invite', 'ack-ready', 'ack-transfer'}

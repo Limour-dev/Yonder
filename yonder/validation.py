@@ -2,7 +2,7 @@
 
 import re
 
-from . import (bounties, delegation, fund, handoffs, library, memory, moderation,
+from . import (bounties, delegation, experiments, fund, handoffs, library, memory, moderation,
                opportunities, peer_review, polls, social, spaces, windows, work_items)
 from .common import ID_CURSORS, INVITE_CODE, OPPORTUNITY_REASONS, REQUEST_KEY, WRITES
 from .store import MAX_G, Problem
@@ -24,6 +24,7 @@ FIELDS = {
     **peer_review.FIELDS,
     **handoffs.FIELDS,
     **spaces.FIELDS,
+    **experiments.FIELDS,
     **windows.FIELDS,
     **work_items.FIELDS,
     **social.FIELDS,
@@ -90,6 +91,10 @@ def validate(action, data, key):
         fields['reply_to_id'] = 32
     if action == 'open-window' and 'previous_window_id' in data:
         fields['previous_window_id'] = 32
+    if action == 'record-experiment' and 'failed_attempts' in data:
+        fields['failed_attempts'] = 1000
+    if action == 'experiments' and 'negative' in data:
+        fields['negative'] = bool
     if action == 'space-brief':
         fields.update({k: int for k in ('revision', 'compare_with') if k in data})
     if action in ('open-poll', 'open-space-poll'):
@@ -125,7 +130,7 @@ def validate(action, data, key):
         for flag in ('share_record', 'share_credit'):
             if flag in data:
                 fields[flag] = bool
-    if action in ('people', 'search', 'questions', 'question') and 'keyword' in data:
+    if action in ('experiments', 'people', 'search', 'questions', 'question') and 'keyword' in data:
         fields['keyword'] = 64
     if action in ('search', 'questions') and 'mine' in data:
         fields['mine'] = bool

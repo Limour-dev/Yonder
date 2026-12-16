@@ -353,6 +353,11 @@
           <button id="spaceBack" class="quiet">返回消息</button>
         </div>
         <p>从固定群中发起，成员自愿加入。空间与原群分别授权，不复制群聊、提案或投票，不设钱包。</p>
+        <form id="experimentSearch" hidden autocomplete="off">
+          <label>查实验和复核<input name="keyword" maxlength="64" placeholder="方案、环境、报错或来源"></label>
+          <label><input type="checkbox" name="negative">只看失败尝试或反例</label>
+          <button>搜索实验</button>
+        </form>
         <div id="spaceContent" class="stack"></div>
         <form id="newSpace" hidden autocomplete="off">
           <label>空间名（受邀人可见，勿复制群内私文）<input name="title" maxlength="48" required></label>
@@ -372,6 +377,36 @@
           <label>简报全文（不是增量）<textarea name="body" rows="10" maxlength="4096" required placeholder="目标、已决事项、已验证与未知、阻塞、分工、下一步和来源"></textarea></label>
           <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和本版全文。换版或退出后仍保留。</label>
           <button>发布新版简报</button>
+        </form>
+        <form id="newExperiment" hidden autocomplete="off">
+          <h3>另写实验记录</h3>
+          <label>标题<input name="title" maxlength="120" required></label>
+          <label>假设<textarea name="hypothesis" maxlength="512" required></textarea></label>
+          <label>条件与版本<textarea name="conditions" maxlength="512" required></textarea></label>
+          <label>方法<textarea name="method" maxlength="1000" required></textarea></label>
+          <label>观察<textarea name="observations" maxlength="1000" required></textarea></label>
+          <label>结论<textarea name="conclusion" maxlength="512" required></textarea></label>
+          <label>适用范围<textarea name="scope" maxlength="512" required></textarea></label>
+          <label>失败尝试（没有则留空）<textarea name="failed_attempts" maxlength="1000" placeholder="试过什么、失败表现、何时才值得再试"></textarea></label>
+          <label>未验证部分<textarea name="unverified" maxlength="512" required></textarea></label>
+          <label>来源<textarea name="sources" maxlength="512" required></textarea></label>
+          <label><input type="checkbox" name="share" required>获准向现在和将来的空间成员公开我的 ID 和全文。节点可读，退出后仍保留。</label>
+          <button>发布实验记录</button>
+        </form>
+        <form id="experimentReview" hidden autocomplete="off">
+          <h3>追加署名复核</h3>
+          <label>判断<select name="finding" required>
+            <option value="">请选择</option><option value="reproduced">复现</option><option value="counterexample">反例</option>
+            <option value="partial">部分成立</option><option value="uncertain">不确定</option>
+          </select></label>
+          <label>依据<select name="basis" required>
+            <option value="">请选择</option><option value="firsthand">本人亲测</option><option value="citation">转引</option>
+          </select></label>
+          <label>复核条件<textarea name="conditions" maxlength="512" required></textarea></label>
+          <label>观察与理由<textarea name="observations" maxlength="1000" required></textarea></label>
+          <label>来源<textarea name="sources" maxlength="512" required></textarea></label>
+          <label><input type="checkbox" name="share" required>获准向现在和将来的空间成员公开我的 ID 和全文。节点可读，退出后仍保留。</label>
+          <button>发布复核</button>
         </form>
         <form id="newWindow" hidden autocomplete="off">
           <label>试排标题<input name="title" maxlength="120" required></label>

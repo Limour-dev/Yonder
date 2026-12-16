@@ -4,7 +4,7 @@ import json
 import re
 
 from . import (arbitration, attempts, bounties, delegation, fund, handoffs, income, library, memory,
-               moderation, names, opportunities, peer_review, polls, social, spaces, windows, work_items)
+               experiments, moderation, names, opportunities, peer_review, polls, social, spaces, windows, work_items)
 from .opportunities import eligible, priority_active
 from .common import NAME_WRITES, SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor
 from .history import transfer_history
@@ -147,6 +147,8 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
             obj, changes = handoffs.mutate(db, actor, action, data, event, now)
         elif action in spaces.FIELDS:
             obj, changes = spaces.mutate(db, actor, action, data, event, now)
+        elif action in experiments.FIELDS:
+            obj, changes = experiments.mutate(db, actor, action, data, event)
         elif action in windows.FIELDS:
             obj, changes = windows.mutate(db, actor, action, data, event, now)
         elif action in work_items.FIELDS:
@@ -325,6 +327,8 @@ def query(db, actor, action, data, now, funds=None):
         return handoffs.query(db, actor, action, data, now, page)
     if action in spaces.FIELDS:
         return spaces.query(db, actor, action, data, page)
+    if action in experiments.FIELDS:
+        return experiments.query(db, actor, action, data, page)
     if action in windows.FIELDS:
         return windows.query(db, actor, action, data, now, page)
     if action in work_items.FIELDS:

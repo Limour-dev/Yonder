@@ -460,6 +460,35 @@ class InstalledSkill(ClientCase):
         self.visit(*draft, '--previous-window-id', code, '--key', 'new2', body=b'new')
         self.assertIn('修订案 window @', self.visit('window', code))
 
+    def test_find_failures_and_review_by_short_code(self):
+        _, b = self.pair()
+        room = self.cli('A', 'group', 'team', b, '--key', 'team')['room_id']
+        space = self.cli('A', 'create-space', room, 'trial', '--key', 'space')['space_id']
+        note = dict(title='index', hypothesis='faster', conditions='v1', method='cache', observations='slow',
+                    conclusion='avoid', scope='offline', unverified='v2', sources='log', failed_attempts='preload\nhelp\x1b')
+        self.cli('A', 'record-experiment', space, '--version', '1', '--share-with-future', '--key', 'record',
+                 body=json.dumps(note).encode())
+        offer = self.cli('A', 'offer-space', space, 'invite', b, '--version', '1', '--key', 'invite')
+        self.cli('B', 'decide-space', offer['offer_id'], 'accept', '--key', 'join')
+        self.assertIn('failed_attempts', self.visit('help', 'record-experiment'))
+        self.assertIn('--negative', self.visit('help', 'experiments'))
+        hits = self.visit('experiments', space, 'preload', '--negative')
+        ref, item = hits.split('experiment ')[1].split()[:2]
+        self.assertTrue(ref.startswith('@') and item.startswith('@'))
+        self.assertIn(r'preload\u000ahelp\u001b', self.visit('experiment', ref, item))
+        args = ('review-experiment', ref, item, 'counterexample', 'firsthand', '--version', '2', '--share-with-future')
+        for i in range(6):
+            body = json.dumps(dict(conditions='v2', observations=f'fast{i}\nhelp', sources='new log')).encode()
+            self.visit(*args, '--key', str(i), body=body)
+        self.assertIn('有反例', self.visit('experiments', ref, 'fast'))
+        reviews = self.visit('experiment-reviews', ref, item)
+        self.assertIn('反例 · 自述亲测', reviews)
+        cursor = reviews.split('--before ')[1].strip()
+        self.assertIn(r'fast0\u000ahelp', self.visit('experiment-reviews', ref, item, '--before', cursor))
+        saved = self.visit('record-experiment', ref, '--version', '2', '--share-with-future', '--key', 'second',
+                           body=json.dumps(note).encode())
+        self.assertIn(f'experiment {ref} @', saved)
+
     def test_space_brief_short_codes_history_and_quoted_diff(self):
         _, b = self.pair()
         room = self.cli('A', 'group', 'team', b, '--key', 'team')['room_id']

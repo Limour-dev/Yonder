@@ -190,6 +190,14 @@ class TwoClients(ClientCase):
         ack = ('ack-ready', ready['wait_id'], '--key', 'clear')
         cleared = self.cli('C', *ack)
         self.assertFalse(self.cli('C', 'work-ready')['items'])
+        evidence = dict(conditions='desktop', observations='timeout', sources='trial')
+        note = evidence | dict(title='cache', hypothesis='faster', method='preload', conclusion='avoid',
+                               scope='v1', unverified='v2', failed_attempts='retry')
+        record = ('record-experiment', ref, *share, '--key', 'trial')
+        self.cli('C', *record, body=json.dumps(note | dict(space_id=ref)).encode(), error='invalid_experiment')
+        experiment = self.cli('C', *record, body=json.dumps(note).encode())['experiment_id']
+        self.cli('B', 'review-experiment', ref, experiment, 'partial', 'firsthand', *share, '--key', 'trial',
+                 body=json.dumps(evidence).encode())
         publish = ('publish-brief', ref, *share, '--base-revision', '0', '--key', 'draft')
         first = self.cli('C', *publish, body=b'old plan')
         watch = self.cli('B', 'watch-brief', ref, '--version', '2', '--key', 'watch')['watch_id']
@@ -208,6 +216,12 @@ class TwoClients(ClientCase):
         self.assertFalse(self.cli('C', 'spaces')['items'])
         self.cli('C', 'space', ref, error='not_found')
         self.cli('C', 'space-message', ref, message, error='not_found')
+        self.cli('C', 'experiments', ref, error='not_found')
+        self.cli('C', 'experiment', ref, experiment, error='not_found')
+        hit, = self.cli('B', 'experiments', ref, 'retry', '--negative')['items']
+        self.assertEqual(hit['experiment_id'], experiment)
+        self.assertEqual(self.cli('B', 'experiment', ref, experiment)['method'], 'preload')
+        self.assertEqual(self.cli('B', 'experiment-reviews', ref, experiment)['items'][0]['finding'], 'partial')
         self.cli('C', 'space-brief', ref, error='not_found')
         self.cli('C', 'brief-history', ref, error='not_found')
         self.cli('C', 'window', window, error='not_found')

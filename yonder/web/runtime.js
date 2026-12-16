@@ -177,6 +177,9 @@ async function api(action, data = {}, key) {
     if (['brief-updates', 'mark-brief', 'unwatch-brief'].includes(action) && result.error === 'not_found') {
       throw Error('关注或待核对清单已变化，请从「简报更新」重新查阅。');
     }
+    if (action.includes('experiment') && result.error === 'not_found') {
+      throw Error('实验或空间不可见，请从「我加入的」重新查阅。');
+    }
     if (['space-brief', 'brief-history', 'publish-brief', 'watch-brief'].includes(action) && result.error === 'not_found') {
       throw Error('空间或简报版次不可见，请从「我加入的」重新查阅。');
     }

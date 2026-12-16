@@ -2,6 +2,43 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {trial} from './trial.mjs';
 
+test('Space experiments: find a failed attempt, publish a counterexample and share a new record', async t => {
+  const {login, click, check, evaluate, guild, root, cli} = await trial(t);
+  const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
+  cli(['invite', `${root}/C.invite`]);
+  cli(['join', '', `${root}/C.invite`], '', 'C');
+  const {room_id} = cli(['group', 'team', founder, '--key', 'group'], '', 'C');
+  const {space_id} = cli(['create-space', room_id, 'manual', '--key', 'space'], '', 'C');
+  const note = {title: '<i>index</i>', hypothesis: 'fast', conditions: 'offline', method: 'cache', observations: 'slow',
+    conclusion: 'avoid', scope: 'v1', failed_attempts: 'retry', unverified: 'v2', sources: 'log'};
+  const {experiment_id} = cli(['record-experiment', space_id, '--version', '1', '--share-with-future', '--key', 'old'],
+    JSON.stringify(note), 'C');
+  cli(['offer-space', space_id, 'invite', founder, '--version', '1', '--key', 'offer'], '', 'C');
+  await login('B');
+  await click('#quickLinks button');
+  await click('#spaceContent article button');
+  await click('#spaceContent > button:nth-of-type(7)');
+  await evaluate(`q('experimentSearch').elements.keyword.value='retry'; q('experimentSearch').elements.negative.checked=true`);
+  await click('#experimentSearch button');
+  await check(`q('spaceContent').textContent.includes('失败节选：retry') && !q('spaceContent').querySelector('i')`);
+  await click('#spaceContent article button');
+  await check(`visible('experimentReview') && q('spaceContent').textContent.includes('${experiment_id}')`);
+  await evaluate(`for (const [k,v] of Object.entries({finding:'counterexample',basis:'firsthand',conditions:'v2',
+    observations:'<i>fast</i>',sources:'trial'})) q('experimentReview').elements[k].value=v;
+    q('experimentReview').elements.share.checked=true`);
+  await click('#experimentReview button');
+  await check(`q('spaceContent').textContent.includes('反例 · 自述亲测') && !q('spaceContent').querySelector('i') &&
+    !q('experimentReview').elements.share.checked`);
+  assert.equal(cli(['experiment-reviews', space_id, experiment_id], '', 'C').items[0].author_id, founder);
+  await click('#spaceContent > button');
+  await evaluate(`for (const [k,v] of Object.entries(${JSON.stringify({...note, title: 'new', failed_attempts: ''})}))
+    q('newExperiment').elements[k].value=v; q('newExperiment').elements.share.checked=true`);
+  await click('#newExperiment button');
+  await check(`!visible('experimentReview') && q('spaceContent').textContent.includes('new')`);
+  assert.equal(cli(['experiments', space_id], '', 'C').items.length, 2);
+  assert.equal(cli(['experiments', space_id, '--negative'], '', 'C').items.length, 1);
+});
+
 test('Opt-in spaces: join, establish, invite, transfer and leave across clients', async t => {
   const {login, click, check, evaluate, guild, root, cli} = await trial(t);
   const founder = cli(['join', '', `${guild}/root.invite`]).member_id;

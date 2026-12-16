@@ -1,0 +1,100 @@
+"""Space-local experiment journal. A review adds evidence, never a verdict."""
+
+from . import spaces
+from .common import BASES, EVIDENCE, EXPERIMENT, FINDINGS
+from .store import Problem
+
+TARGET = {'space_id': 32, 'experiment_id': 32}
+SHARE = {'version': int, 'share_with_future': bool}
+FIELDS = {
+    'experiments': {'space_id': 32, 'before': int},
+    'experiment': TARGET,
+    'experiment-reviews': {**TARGET, 'before': int},
+    'record-experiment': {'space_id': 32, **SHARE, **EXPERIMENT},
+    'review-experiment': {**TARGET, **SHARE, 'finding': 16, 'basis': 10, **EVIDENCE},
+}
+MISSING = ('not_found', 'refresh experiments in this space', 404)
+BYLINE = 'e.actor AS author_id,e.created_at AS recorded_at'
+FLAGS = '''EXISTS (SELECT 1 FROM experiment_reviews r WHERE r.experiment_id=x.experiment_id) AS has_reviews,
+           EXISTS (SELECT 1 FROM experiment_reviews r WHERE r.experiment_id=x.experiment_id
+                   AND r.finding='counterexample') AS has_counterexample'''
+
+
+def original(db, data):
+    row = db.execute(f'''SELECT x.experiment_id,{BYLINE},{FLAGS},x.title,x.hypothesis,x.conditions,x.method,
+                                x.observations,x.conclusion,x.scope,x.failed_attempts,x.unverified,x.sources
+                         FROM experiments x JOIN events e ON e.id=x.experiment_id
+                         WHERE x.space_id=? AND x.experiment_id=?''',
+                     (data['space_id'], data['experiment_id'])).fetchone()
+    if not row:
+        raise Problem(*MISSING)
+    return dict(row)
+
+
+def mutate(db, actor, action, data, event):
+    ref = data['space_id']
+    if spaces.current(db, actor, ref)['version'] != data['version']:
+        raise Problem(*spaces.CHANGED)
+    if action == 'record-experiment':
+        db.execute('''INSERT INTO experiments(experiment_id,space_id,title,hypothesis,conditions,method,
+                          observations,conclusion,scope,failed_attempts,unverified,sources)
+                      VALUES (:event,:space_id,:title,:hypothesis,:conditions,:method,:observations,
+                              :conclusion,:scope,:failed_attempts,:unverified,:sources)''',
+                   {'failed_attempts': None, **data, 'event': event})
+        return ref, dict(space_id=ref, experiment_id=event)
+
+    if actor == original(db, data)['author_id']:
+        raise Problem('forbidden', 'another member must review this experiment', 403)
+    if data['finding'] not in FINDINGS or data['basis'] not in BASES:
+        raise Problem('invalid_fields', 'check finding and basis in review-experiment')
+    db.execute('''INSERT INTO experiment_reviews(review_id,experiment_id,finding,basis,conditions,observations,sources)
+                  VALUES (:event,:experiment_id,:finding,:basis,:conditions,:observations,:sources)''',
+               data | {'event': event})
+    return ref, dict(space_id=ref, experiment_id=data['experiment_id'], review_id=event)
+
+
+def matches(alias, fields):
+    # Only fixed column names. Treat %, _ and other punctuation literally.
+    return ' OR '.join(f'instr(lower({alias}.{field}),lower(?2))' for field in fields)
+
+
+def query(db, actor, action, data, page):
+    ref = data['space_id']
+    result = dict(space_id=ref, version=spaces.current(db, actor, ref)['version'])
+    if action == 'experiment':
+        return result | original(db, data)
+    before = data['before']
+    if action == 'experiment-reviews':
+        original(db, data)  # Check the parent in this space even for an empty page.
+        parent = data['experiment_id']
+        sql = f'''SELECT r.review_id,{BYLINE},r.finding,r.basis,r.conditions,r.observations,r.sources
+                  FROM experiment_reviews r JOIN events e ON e.id=r.review_id WHERE r.experiment_id=?'''
+        params = (parent,)
+        if before:
+            anchor = db.execute('SELECT seq FROM experiment_reviews WHERE experiment_id=? AND review_id=?',
+                                (parent, before)).fetchone()
+            if not anchor:
+                raise Problem(*MISSING)
+            sql += ' AND r.seq<?'
+            params += (anchor[0],)
+        result['experiment_id'] = parent
+        return result | page(db, sql + ' ORDER BY r.seq DESC LIMIT ?', params, cursor='review_id')
+
+    sql = f'''SELECT x.experiment_id,{BYLINE},{FLAGS},x.title,substr(x.scope,1,160) AS scope_preview,
+                     substr(x.failed_attempts,1,160) AS failure_preview
+              FROM experiments x JOIN events e ON e.id=x.experiment_id WHERE x.space_id=?'''
+    params = (ref,)
+    if keyword := data.get('keyword'):
+        sql += f''' AND ({matches('x', [*EXPERIMENT, 'failed_attempts'])} OR EXISTS (
+                        SELECT 1 FROM experiment_reviews r WHERE r.experiment_id=x.experiment_id
+                        AND ({matches('r', EVIDENCE)})))'''
+        params += (keyword,)
+    if data.get('negative'):
+        sql += ' AND (x.failed_attempts IS NOT NULL OR has_counterexample)'
+    if before:
+        anchor = db.execute('SELECT seq FROM experiments WHERE space_id=? AND experiment_id=?', (ref, before)).fetchone()
+        if not anchor:
+            raise Problem(*MISSING)
+        sql += ' AND x.seq<?'
+        params += (anchor[0],)
+    return result | page(db, sql + ' ORDER BY x.seq DESC LIMIT ?', params, cursor='experiment_id')

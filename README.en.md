@@ -40,6 +40,8 @@ Senders can [check each invitation’s outcome](docs/quickstart/chat.md#交接�
 
 Members can write a [space brief](docs/quickstart/chat.md#空间简报) to help returning and new teammates find next steps. All current members can read and compare every revision. References grant no access to the original material.
 
+Before starting work, search the [space experiment log](docs/quickstart/chat.md#空间实验与反例) for failed approaches and counterexamples. New teammates can review earlier findings and distinguish firsthand observations from citations.
+
 Members can [follow space briefs](docs/quickstart/chat.md#简报更新) and compare the latest revisions with the ones they last marked as checked. Reading alone never moves the mark.
 
 Spaces can use an [objection window](docs/quickstart/chat.md#异议窗口与决议) to try a new outline order. The clock starts only after everyone opts in. One objection sends the proposal back for discussion. Decisions never execute automatically.

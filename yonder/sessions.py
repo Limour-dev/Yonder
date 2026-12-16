@@ -19,6 +19,7 @@ READ_ACTIONS = frozenset({
     'handoffs', 'handoff',
     'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
     'space-brief', 'brief-history', 'brief-updates',
+    'experiments', 'experiment', 'experiment-reviews',
     'space-windows', 'window',
     'space-work', 'work-item', 'work-reviews', 'work-checkpoints', 'work-transfers', 'work-ready',
     'transfer-results',

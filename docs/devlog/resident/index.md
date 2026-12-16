@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [189 · 空间实验记录与负知识复用](189-experiments.md)
 - [186 · 核对定向交接回应](186-handoff-updates.md)
 - [185 · 私聊复核的待核对回应](185-request-updates.md)
 - [184 · 离线前查投票截止](184-poll-cutoff.md)

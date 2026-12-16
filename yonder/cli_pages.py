@@ -30,6 +30,8 @@ def pages(commands):
                               ('spaces', 'my current spaces, most recent join first'),
                               ('space-offers', 'pending invitations or nominations for me'),
                               ('space-messages', 'discussion since your latest join, newest first'),
+                              ('experiments', 'search experiment records and reviews in one space'),
+                              ('experiment-reviews', 'read attributed reviews of one experiment, newest first'),
                               ('brief-history', 'space brief revisions and authors, latest first'),
                               ('brief-updates', 'space briefs newer than my explicit marks, most recent watch first'),
                               ('space-windows', 'outline trials and decisions since joining, newest first'),
@@ -86,8 +88,14 @@ def pages(commands):
                                help='pending polls closing at or before this time, e.g. 2030-01-02T11:00:00+08:00')
             queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
                                help='instead list closed and cancelled polls, most recently ended first')
-        if action in ('space-messages', 'space-polls', 'space-work', 'brief-history', 'space-windows'):
+        if action in ('space-messages', 'space-polls', 'space-work', 'brief-history', 'space-windows',
+                      'experiments', 'experiment-reviews'):
             page.add_argument('space_id')
+        if action == 'experiment-reviews':
+            page.add_argument('experiment_id')
+        if action == 'experiments':
+            page.add_argument('--negative', action='store_true', default=argparse.SUPPRESS,
+                              help='only records with failed attempts or reported counterexamples')
         if action in ('work-reviews', 'work-checkpoints'):
             page.add_argument('work_id')
         if action == 'messages':
@@ -111,7 +119,7 @@ def pages(commands):
                                 help='questions with no answers yet')
         if action in ('search', 'questions'):
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my publications')
-        if action in ('people', 'search', 'questions', 'list'):
+        if action in ('people', 'search', 'questions', 'list', 'experiments'):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
         if action == 'list':
             board = page.add_argument_group('board only: match title or criteria; omit with --parent-attempt-id')

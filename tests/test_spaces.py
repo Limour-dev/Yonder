@@ -18,6 +18,96 @@ class SpaceTest(GuildTest):
         return dict(offer_id=self.call(self.b, 'offer-space', data, key)['offer_id'])
 
 
+class Experiments(SpaceTest):
+    def setUp(self):
+        super().setUp()
+        self.draft = self.ref | dict(version=1, share_with_future=True, title='manual', hypothesis='faster',
+                                     conditions='offline', method='preload', observations='2s', conclusion='works',
+                                     scope='desktop', unverified='mobile', sources='trial 1')
+        self.first = self.call(self.b, 'record-experiment', self.draft)
+        self.target = self.ref | dict(experiment_id=self.first['experiment_id'])
+        self.review = self.target | dict(version=2, share_with_future=True, finding='reproduced', basis='citation',
+                                         conditions='offline', observations='2s', sources='trial 1')
+        self.search = self.ref | dict(before=0, negative=True)
+
+    def test_same_source_does_not_outvote_counterexample(self):
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        self.reject('forbidden', self.b, 'review-experiment', self.review)
+        for key in ('one', 'two'):
+            self.call(self.c, 'review-experiment', self.review, key)
+        self.assertFalse(self.call(self.c, 'experiments', self.search)['items'])
+        self.call(self.a, 'decide-space', self.offer(self.aid, version=2, key='a') | dict(response='accept'))
+        counter = self.review | dict(version=3, basis='firsthand', finding='counterexample',
+                                     sources='trial 2', observations='Cache disabled: 10s')
+        args = self.a, 'review-experiment', counter
+        left, right = self.race(args, args)
+        self.assertEqual(left, right)
+        self.reject('idempotency_conflict', self.a, 'review-experiment', counter | dict(finding='partial'))
+        for finding in ('partial', 'uncertain'):
+            self.call(self.c, 'review-experiment', self.review | dict(finding=finding, version=3), finding)
+        hit, = self.call(self.b, 'experiments', self.search | dict(keyword='cache'))['items']
+        self.assertTrue(hit['has_counterexample'])
+        self.assertNotIn('observations', hit)
+        item = self.call(self.a, 'experiment', self.target)
+        self.assertEqual((item['author_id'], item['conclusion']), (self.bid, 'works'))
+        self.assertTrue(item['has_counterexample'])
+        reviews = self.call(self.a, 'experiment-reviews', self.target | dict(before=0))['items']
+        self.assertEqual([r['finding'] for r in reviews], ['uncertain', 'partial', 'counterexample', 'reproduced', 'reproduced'])
+        self.assertEqual((reviews[2]['basis'], reviews[2]['author_id']), ('firsthand', self.aid))
+        self.assertEqual([r['sources'] for r in reviews[-2:]], ['trial 1', 'trial 1'])
+        self.assertFalse(self.call(self.b, 'search', dict(keyword='Cache disabled', before=0))['items'])
+        self.assert_ledger(3000)
+
+    def test_permission_validation_and_receipts(self):
+        for actor in (self.a, self.c):  # Founder and source group member, neither in the space.
+            self.reject('not_found', actor, 'experiments', self.search)
+            self.reject('not_found', actor, 'experiment', self.target)
+            self.reject('not_found', actor, 'experiment-reviews', self.target | dict(before=0))
+            self.reject('not_found', actor, 'record-experiment', self.draft)
+            self.reject('not_found', actor, 'review-experiment', self.review)
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        self.reject('space_changed', self.c, 'record-experiment', self.draft)
+        self.reject('space_changed', self.c, 'review-experiment', self.review | dict(version=1))
+        for change in (dict(finding='passed'), dict(basis='vote'), dict(share_with_future=False)):
+            self.reject('invalid_fields', self.c, 'review-experiment', self.review | change)
+        draft = self.draft | dict(version=2)
+        self.reject('invalid_fields', self.c, 'record-experiment', draft | dict(share_with_future=False))
+        for change in (dict(failed_attempts=' '), dict(scope='x'*513), dict(sources='')):
+            self.reject('invalid_text', self.c, 'record-experiment', draft | change)
+        receipt = self.call(self.c, 'review-experiment', self.review)
+        report = self.call(self.b, 'report', dict(member_id=self.cid, body='test'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=60, body='test'))
+        self.reject('restricted', self.c, 'review-experiment', self.review, 'again')
+        self.reject('restricted', self.c, 'record-experiment', draft)
+        self.call(self.c, 'leave-space', self.ref | dict(version=2))
+        self.reject('not_found', self.c, 'experiment-reviews', self.target | dict(before=0))
+        self.assertEqual(receipt, self.call(self.c, 'review-experiment', self.review))
+        self.assertNotIn('trial 1', str(receipt))
+
+    def test_negative_search_and_scoped_cursors(self):
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        other = dict(space_id=self.call(self.b, 'create-space', self.plan, 'other')['space_id'])
+        draft = self.draft | dict(version=2, failed_attempts='重试 100%_ 仍超时')
+        for i in range(21):
+            self.call(self.b, 'record-experiment', draft, str(i))
+            self.call(self.c, 'review-experiment', self.review, str(i))
+        query = self.search | dict(keyword='100%_')
+        page = self.call(self.b, 'experiments', query)
+        self.assertEqual(len(page['items']), 20)
+        after = dict(before=page['next_before'])
+        last, = self.call(self.c, 'experiments', query | after)['items']
+        self.assertEqual(last['failure_preview'], draft['failed_attempts'])
+        self.assertFalse(self.call(self.c, 'experiments', query | dict(keyword='100%超'))['items'])
+        self.reject('not_found', self.b, 'experiments', query | other | after)
+        self.reject('not_found', self.b, 'experiment', self.target | other)
+        self.reject('not_found', self.b, 'review-experiment', self.review | other | dict(version=1))
+        page = self.call(self.b, 'experiment-reviews', self.target | dict(before=0))
+        after = dict(before=page['next_before'])
+        self.assertEqual(len(self.call(self.b, 'experiment-reviews', self.target | after)['items']), 1)
+        self.reject('not_found', self.b, 'experiment-reviews', self.target | other | after)
+        self.reject('not_found', self.b, 'experiment-reviews', self.ref | after | dict(experiment_id=last['experiment_id']))
+
+
 class Windows(SpaceTest):
     def setUp(self):
         super().setUp()
