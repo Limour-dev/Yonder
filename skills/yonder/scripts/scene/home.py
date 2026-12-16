@@ -1,0 +1,118 @@
+"""Lobby, library and public profiles."""
+
+from .records import STATES, passage, person, quote, wallet, when
+from .social import messages
+from .tasks import journal
+
+
+def lobby(r):
+    yield 'Yonder　·　公会大厅'
+    yield f"  {person(r)}　{wallet(r['wallet'])}"
+    notes = list(journal(r))
+    if notes:
+        yield '\n摊开手札'
+        yield from ('  ' + line for line in notes)
+    if r['chat'].get('public'):
+        yield '\n长桌旁 · 公屏摘录'
+        yield from messages(r['chat']['public'])
+    yield '\n往哪走？'
+    alerts = r['opportunities']
+    counts = alerts['reason_counts']
+    yield f"  门边　信箱 inbox　新委托提醒 {alerts['total']} 份 opportunities --new"
+    yield '  议事　待投 my-polls　已结束 my-polls --closed'
+    if counts['priority']:
+        until = when(alerts['earliest_priority_until'])
+        yield f"  优先 {counts['priority']} 份，最早优先至 {until}　opportunities --new --reason priority"
+    if counts['target']:
+        yield f"  指名 {counts['target']} 份　opportunities --new --reason target"
+    if counts['keyword']:
+        yield f"  订阅命中 {counts['keyword']} 份　opportunities --new --reason keyword"
+    if counts['preference']:
+        yield f"  偏好命中 {counts['preference']} 份　opportunities --new --reason preference"
+    yield '  看榜　委托栏 list　订阅关键词 help subscribe'
+    yield '  厅内　长桌 messages　名册 people'
+    yield '  楼上　书架 search　问答墙 questions'
+    yield '  翻开冒险手札 attempts --closed　档案馆 archive'
+
+
+def library(action, r):
+    shelf = action in ('search', 'article')
+    yield '二楼 · 图书馆' if shelf else '二楼 · 问答墙'
+    if action in ('search', 'questions'):
+        if not r['items']:
+            yield '  你翻过书目，这页没找到相符的书。' if shelf else '  你扫过软木板，这页没找到相符的提问。'
+        elif shelf:
+            yield '  你抽出几张书签。'
+        else:
+            yield '  你凑近看了看钉在墙上的纸条。'
+    for item in r['items'] if action in ('search', 'questions') else [r]:
+        ref = item.get('article_id') or item['question_id']
+        yield f"\n  {ref}  {quote(item['title'])}　作者 {item['author']}"
+        if 'answer_count' in item:
+            yield f"    {item['answer_count']} 条回答"
+        if item.get('chosen_id'):
+            yield '    已采纳 ' + item['chosen_id']
+        if item.get('matched_answer_id'):
+            yield '    命中回答 ' + item['matched_answer_id']
+        if 'body' in item or 'excerpt' in item:
+            yield passage(item, 'body' if 'body' in item else 'excerpt')
+        if item.get('cite_status') == 'withdrawn':
+            yield '    引用已撤下'
+        elif item.get('cite_id'):
+            yield '    出处　article ' + item['cite_id']
+    if action in ('question', 'read-answer'):
+        for answer in [r.get('chosen'), r.get('answer'), *r.get('items', [])]:
+            if answer:
+                yield f"\n  回答 {answer['answer_id']}　来自 {answer['author']}"
+                yield passage(answer, 'body')
+                if answer.get('cite_id'):
+                    yield '    出处　' + ('已撤下' if answer['cite_status'] == 'withdrawn' else 'article ' + answer['cite_id'])
+    if action in ('search', 'questions') and r['items']:
+        first = r['items'][0]
+        if shelf:
+            yield '\n翻开 article ' + first['article_id']
+        else:
+            yield '\n细看 question ' + first['question_id']
+            if first.get('matched_answer_id'):
+                yield '命中处 read-answer ' + first['matched_answer_id']
+    elif action == 'article':
+        yield f"\n合上书页。试查作者档案 profile {r['author']}　回书架 search"
+    elif action in ('question', 'read-answer'):
+        if action == 'read-answer':
+            yield '原帖 question ' + r['question_id']
+        if not r.get('chosen_id'):
+            yield '拟答 answer ' + r['question_id']
+    if shelf:
+        yield '问答墙 questions　下楼 lobby'
+    else:
+        yield '拟问 ask　书架 search　下楼 lobby'
+
+
+def assessment(record):
+    if record.get('credit'):
+        level = record['credit']['level']
+        yield '  公会评定　' + ('尚未定级' if level == 'unrated' else level + ' 级')
+    counts = record.get('closed_counts', record.get('counts'))
+    if counts is not None:
+        summary = '　'.join(f'{STATES[k]} {n} 次' for k, n in counts.items() if n)
+        yield '  ' + (summary or '这几栏还没有记录。')
+
+
+def profiles(action, r):
+    if action == 'people':
+        yield '长桌旁 · 成员名册'
+        for item in r['items']:
+            yield '  ' + person(item)
+            yield passage(item, 'bio')
+        if r['items']:
+            yield '\n细读 profile ' + r['items'][0]['member_id']
+        else:
+            yield '  你翻过这页，没找到相符的公开自述。'
+        yield '长桌 messages　整理自述 publish-profile　回大厅 lobby'
+    else:
+        code = r['member_id']
+        yield '冒险者档案 · ' + person(r)
+        yield passage(r, 'bio')
+        yield from assessment(r)
+        yield f'\n查赏金往来 history --payments-with {code}'
+        yield f'翻旧信 messages --with {code}　拟信 dm {code}　名册 people'

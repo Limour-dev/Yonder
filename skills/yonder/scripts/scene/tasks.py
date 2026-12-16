@@ -1,0 +1,207 @@
+"""Commission boards, work journal, task details and outcomes."""
+
+from .records import HEADINGS, STATES, duration, entries, passage, person, quote, row, when
+
+
+def note(item):
+    return f"委托 {item['task_id']} · 本轮 {item['attempt_id']}"
+
+
+def child_reviews(item):
+    return f"本轮有 {item['child_reviews']} 份子单待处理　reviews --parent-attempt-id {item['attempt_id']}"
+
+
+def journal(r):
+    work = r.get('work', {})
+    if work.get('total'):
+        yield f"手上有 {work['total']} 份未交付的委托　work　查询于 {when(work['as_of'])}"
+        for item in (work['first'], work.get('next_working')):
+            if not item:
+                continue
+            status = '已到期，等待结算' if item['pending_timeout'] else '最早截止'
+            yield f"  {note(item)}　{status} {when(item['deadline_at'])}"
+            funds = f"本轮锁押 {item['total_deposit_g']} G"
+            if not item['pending_timeout']:
+                remaining = duration(item['remaining_seconds']) if item['remaining_seconds'] else '不足 1 秒'
+                funds += f'　查询时还剩 {remaining}'
+            yield '    ' + funds
+            if item['child_reviews']:
+                yield '    ' + child_reviews(item)
+    for field, role, title, command in [('review_counts', 'publisher', '你发的委托', 'reviews'),
+                                        ('delivery_counts', 'worker', '你的交付', 'deliveries')]:
+        counts = r.get(field, {})
+        summary = '，'.join(f'{n} 份{STATES[k]}' for k, n in counts.items() if n)
+        if summary:
+            yield f'{title}：{summary}　{command}'
+        for phase, item in r.get('claim_windows', {}).get(role, {}).items():
+            who = '对方' if role == 'publisher' else '你'
+            status = '已可领款' if phase == 'ready' else '无异议可领款'
+            yield f"  {who}{status} {item['count']} 份　最早 {when(item['claimable_at'])}　{note(item)}"
+    unread = r.get('chat', {}).get('unread', {})
+    questions = r.get('questions', {})
+    for count, label, command in (
+            (r.get('dispute_counts', {}).get('incoming'), '份和解提案等你查看', 'disputes --incoming'),
+            (r.get('jury_count'), '宗案件等你投票', 'jury'),
+            (r.get('pending_poll_count'), '份提案待我投票', 'my-polls'),
+            (r.get('pending_handoff_count'), '份交接待我回应', 'handoffs'),
+            (r.get('pending_space_count'), '份空间邀请或提名待回应', 'space-offers'),
+            (r.get('request_counts', {}).get('pending'), '份复核待我回应', 'requests'),
+            (r.get('request_counts', {}).get('accepted'), '份复核已接手', 'requests'),
+            (unread.get('dm'), '封私信未读', 'inbox'), (unread.get('group'), '条群聊未读', 'inbox'),
+            (r.get('unread_name_notices'), '条昵称通知', 'name-notices'),
+            (questions.get('pending'), '个提问有了答复', 'questions --pending'),
+            (questions.get('unanswered'), '个问题还没人回答', 'questions --unanswered')):
+        if count:
+            yield f'{count} {label}　{command}'
+    if (r.get('name_lease') or {}).get('reminder'):
+        yield f"昵称将于 {when(r['name_lease']['expires_at'])} 到期　me"
+
+
+def task(item):
+    terms = item.get('terms', item)
+    state = 'pending_timeout' if item.get('pending_timeout') else item.get('state', 'open')
+    heading = f"  {item['task_id']}  {quote(item['title'])}"
+    if terms.get('official'):
+        heading += '　公会委托'
+    details = []
+    if state != 'open' or not item.get('eligible_to_take', True):
+        details.append(STATES[state])
+    if 'reward_g' in item:
+        details.append(f"赏 {item['reward_g']} G")
+    deposit = item.get('total_deposit_g', item.get('deposit_g'))
+    if deposit is not None:
+        details.append(f'押 {deposit} G')
+    if state == 'open' and 'duration_seconds' in terms:
+        details.append(duration(terms['duration_seconds']))
+    if 'publisher' in item:
+        details.append('委托人 ' + person(item, 'publisher', 'publisher_name'))
+    if item.get('worker'):
+        details.append('承接人 ' + person(item, 'worker', 'worker_name'))
+    details.append(f"第 {item['version']} 版")
+    lines = ['　'.join(details)]
+    if item.get('first_posted_at'):
+        lines.append('从未被接过　首次发布 ' + when(item['first_posted_at']))
+    if terms.get('tags') or terms.get('language'):
+        lines.append('　'.join([*(quote(tag) for tag in terms.get('tags', [])), terms.get('language', '')]).rstrip())
+    if item.get('attempt_id'):
+        lines.append('本轮 ' + item['attempt_id'])
+    if state in ('working', 'pending_timeout'):
+        lines.append('截止 ' + when(item['deadline_at']))
+    if item.get('claimable_at'):
+        label = '已到领款期' if item['claim_ready'] else '无异议领款起点'
+        lines.append(label + ' ' + when(item['claimable_at']))
+    if item.get('parent_attempt_id'):
+        lines.append('父单轮次 ' + item['parent_attempt_id'])
+    if item.get('child_reviews'):
+        lines.append(child_reviews(item))
+    if item.get('latest_offer_actor'):
+        lines.append('最新和解提案来自 ' + item['latest_offer_actor'])
+    if 'offer_status' in item:
+        lines.append({'incoming': '对方已提案', 'outgoing': '你已提案', 'no_offer': '尚无提案'}[item['offer_status']])
+    if hit := item.get('keyword_match'):
+        source = '（标题）' if hit['field'] == 'title' else ''
+        lines.append('符合订阅 ' + quote(hit['keyword']) + source)
+        if 'excerpt' in hit:
+            lines.append('验收条件节选 ' + quote(hit['excerpt']))
+    elif item.get('reason'):
+        lines.append({'keyword': '符合订阅', 'preference': '符合偏好', 'target': '指定给你', 'priority': '你有优先权'}[item['reason']])
+    if 'seen' in item:
+        marks = []
+        if item['seen']:
+            marks.append('已看过')
+        elif item.get('reason') and not item['dismissed']:
+            marks.append('新提醒')
+        if item['dismissed']:
+            marks.append('已忽略')
+        if item.get('bookmark_id'):
+            marks.append('收藏 ' + item['bookmark_id'])
+        lines.append('　'.join(marks))
+    if item.get('priority_until') or (item.get('can_decline_priority') and terms.get('priority_until')):
+        lines.append('优先至 ' + when(terms['priority_until']))
+    if item.get('closing_event_id'):
+        lines.append('结案凭据 ' + item['closing_event_id'])
+    if item.get('has_children'):
+        lines.append('有子单')
+    return heading + '\n      ' + '\n      '.join(lines)
+
+
+def board(page, action='list'):
+    prefs = page.get('preferences')
+    if prefs:
+        labels = []
+        if prefs.get('tags'):
+            mode = '全部' if prefs.get('all_tags') else '任一'
+            labels.append(mode + ' ' + ' '.join(map(quote, prefs['tags'])))
+        if prefs.get('language'):
+            labels.append('语言 ' + prefs['language'])
+        if prefs.get('excluded_tags'):
+            labels.append('排除 ' + ' '.join(map(quote, prefs['excluded_tags'])))
+        yield '  你的偏好　' + '　'.join(labels)
+    for rule in page.get('subscriptions', []):
+        yield f"  订阅 {rule['subscription_id']}  {quote(rule['keyword'])}"
+    if not page['items']:
+        yield '  你沿墙看了一圈，这页没有可接的委托。' if action == 'list' else '  翻到这里，这页没有相符的委托。'
+    else:
+        yield '\n\n'.join(map(task, page['items']))
+        yield f"\n  细看第一份　show {page['items'][0]['task_id']}"
+        if action in ('reviews', 'deliveries'):
+            yield f"  获准后查这轮标注的私信　messages --attempt-id {page['items'][0]['attempt_id']}"
+
+
+def show(r):
+    yield '委托书 · 预览'
+    yield task(r)
+    yield '\n验收条件\n' + passage(r, 'criteria')
+    if r['state'] == 'open':
+        yield '  目前可接，超时会失去押金。' if r['eligible_to_take'] else '  目前不可接。'
+    if r.get('next_extension'):
+        extension = r['next_extension']
+        yield f"  若延期，须再押 {extension['add_deposit_g']} G，截止改为 {when(extension['deadline_at'])}。"
+    if r.get('auto_release'):
+        yield '  异议到期分配　' + when(r['auto_release']['release_at'])
+    if r.get('arbitration'):
+        case = r['arbitration']
+        if case.get('release_at'):
+            yield '  仲裁到期　' + when(case['release_at'])
+        if case.get('status') == 'appealable':
+            yield '  申诉截止　' + when(case['initial']['appeal_until'])
+    if r.get('closing'):
+        closing = r['closing']
+        yield '\n  ' + row(closing, 'state', 'worker_reward_g', 'deposit_returned_g', 'publisher_spent_g',
+                           'publisher_refund_g', 'treasury_g', 'closing_event_id')
+        peer = r.get('worker') if 'publisher_spent_g' in closing else r.get('publisher')
+        if peer:
+            yield f'  查往来 history --payments-with {peer}　翻旧信 messages --with {peer}'
+    if r.get('parent_task_id'):
+        yield f"  主委托 show {r['parent_task_id']}（核对第 {r['parent_version']} 版与父单轮次，可能暂不可见）"
+    yield f"\n条款与正文未列全，签约或验收前读原件：--detail show {r['task_id']}"
+    yield '找搭档 people　委托栏 list　回大厅 lobby' if r['state'] == 'open' else '手札 attempts　回大厅 lobby'
+
+
+def adventures(action, r):
+    yield HEADINGS.get(action, '冒险手札 · 这一程')
+    yield from entries({k: r[k] for k in ('total', 'total_spent_g', 'unclosed') if k in r})
+    items = r.get('items', [r])
+    if not items:
+        yield '  这一页尚未落笔。'
+    for item in items:
+        yield '\n' + task(item)
+        if item.get('closing_event_id'):
+            if action == 'outcomes':
+                yield '      ' + row(item, 'worker_reward_g', 'publisher_spent_g', 'publisher_refund_g',
+                                     'treasury_g', 'budget_id')
+            else:
+                if item['state'] == 'accepted':
+                    yield '      你的交付通过了验收。'
+                yield f"      实得赏金 {item['worker_reward_g']} G　收回押金 {item['deposit_returned_g']} G"
+                if item['forfeit_g']:
+                    yield f"      罚押 {item['forfeit_g']} G"
+    if items:
+        first = items[0]
+        if first.get('closing_event_id'):
+            yield '\n对账 history --event-id ' + first['closing_event_id']
+        if first.get('has_children'):
+            yield '子单结局 outcomes --parent-attempt-id ' + first['attempt_id']
+        if first['state'] not in ('timed_out', 'abandoned'):
+            yield '重读委托 show ' + first['task_id']
+    yield '合作足迹 history --payments　评定 credit　回大厅 lobby'

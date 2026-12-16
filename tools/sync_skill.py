@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / 'skills/yonder/scripts'
 # Only ship the CLI and its imports, never a working tree or a member home.
 FILES = ('requirements.txt', 'yonder/__init__.py', 'yonder/__main__.py', 'yonder/brief.py', 'yonder/common.py',
+         'yonder/cli_member.py', 'yonder/cli_pages.py', 'yonder/cli_social.py', 'yonder/cli_tasks.py',
          'yonder/identity.py', 'yonder/memory_client.py', 'yonder/rpc.py', 'yonder/sealed.py')
 
 

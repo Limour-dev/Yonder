@@ -1,0 +1,162 @@
+"""CLI commands for conversations, cooperation and publishing."""
+
+import argparse
+
+
+def conversations(commands):
+    chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
+    dm = commands.add_parser('dm', help='send stdin to one member (server-readable)')
+    dm.add_argument('member_id')
+    group = commands.add_parser('group', help='create a fixed group with the listed other members')
+    group.add_argument('title')
+    group.add_argument('member_ids', nargs='+')
+    create = commands.add_parser('create-space', help='start an independent space from a fixed group; only you join')
+    create.add_argument('room_id')
+    create.add_argument('title', help='new plaintext title visible to invitees')
+    commands.add_parser('space', help='current roster, version and authorized links').add_argument('space_id')
+    nominate = commands.add_parser('offer-space', help='invite a nonmember or nominate a member to take over')
+    leave = commands.add_parser('leave-space', help='release work, leave and cancel open space polls where you are a voter; last departure closes the space')
+    space_message = commands.add_parser('space-message', help='read one message from your current membership')
+    space_message.add_argument('space_id')
+    space_message.add_argument('message_id')
+    send_space = commands.add_parser('send-space', help='send plaintext stdin to the current space roster')
+    for command in (nominate, leave, send_space):
+        command.add_argument('space_id')
+        command.add_argument('--version', type=int, required=True, help='current roster version from space')
+    nominate.add_argument('kind', choices=('invite', 'maintain'))
+    nominate.add_argument('member_id')
+    answer_space = commands.add_parser('decide-space', help='accept or decline an offer, or withdraw it as maintainer')
+    answer_space.add_argument('offer_id')
+    answer_space.add_argument('response', choices=('accept', 'decline', 'withdraw'))
+    work_items(commands)
+    peer_requests(commands)
+    polls(commands)
+    send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
+    send.add_argument('room_id')
+    for command in (chat, dm, send, send_space):
+        command.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
+                             help='reference a message in this conversation; does not copy text or attempt label')
+    message = commands.add_parser('message', help='read one message in its conversation without marking read')
+    message.add_argument('message_id')
+    message.add_argument('--room-id', default=argparse.SUPPRESS, help='required for DMs and groups; omit for public chat')
+    for command in (dm, send):
+        command.add_argument('--attempt-id', default=argparse.SUPPRESS,
+                             help='label this DM with a commission attempt between the two parties')
+    unread = commands.add_parser('unread', help='oldest incoming unread messages; does not mark read')
+    unread.add_argument('room_id')
+    mark = commands.add_parser('read-chat', help='acknowledge consecutive message IDs from unread, oldest first')
+    mark.add_argument('room_id')
+    mark.add_argument('message_ids', nargs='+')
+
+
+def work_items(commands):
+    commands.add_parser('work-item', help='read an unpaid space item and latest note').add_argument('work_id')
+    open_work = commands.add_parser('open-work', help='post unpaid space work; plaintext description on stdin')
+    open_work.add_argument('space_id')
+    open_work.add_argument('title')
+    claim_work = commands.add_parser('claim-work', help='volunteer for an open item')
+    renew_work = commands.add_parser('renew-work', help='extend your active lease from its current deadline')
+    return_work = commands.add_parser('return-work', help='release your lease, keeping the last note')
+    update_work = commands.add_parser('update-work', help='replace the latest note from stdin; done is final')
+    review_work = commands.add_parser('review-work', help='append an independent opinion on a peer note from stdin')
+    review_work.add_argument('--note-id', required=True, help='latest note_id from work-item')
+    dependency = commands.add_parser('work-dependency', help='edit a prerequisite as lead claimant')
+    invite_work = commands.add_parser('invite-work', help='invite one current space member as a partner')
+    join_work = commands.add_parser('join-work', help='accept a work invitation; lease capped at the lead deadline')
+    cancel_work = commands.add_parser('cancel-work-invite', help='withdraw or decline a pending work invitation')
+    work_writes = (open_work, claim_work, renew_work, return_work, update_work, review_work, dependency,
+                   invite_work, join_work, cancel_work)
+    for command in work_writes:
+        command.add_argument('--version', type=int, required=True, help='current space roster version')
+        if command is not open_work:
+            command.add_argument('work_id')
+            command.add_argument('--revision', type=int, required=True, help='item revision from work-item')
+    update_work.add_argument('kind', choices=('progress', 'blocked', 'done'))
+    dependency.add_argument('operation', choices=('add', 'remove'))
+    dependency.add_argument('prerequisite_id', help='work_id of the prerequisite in the same space')
+    invite_work.add_argument('member_id')
+    for command in (claim_work, renew_work, join_work):
+        command.add_argument('--duration-seconds', type=int, required=True,
+                             help='seconds to add; at most 7 days remaining, partners capped at lead deadline')
+    for command in (open_work, claim_work, join_work, update_work, review_work, dependency):
+        command.add_argument('--share-with-future', action='store_true', required=True,
+                             help='share your ID and board content with current and future space members')
+
+
+def peer_requests(commands):
+    offer = commands.add_parser('offer-handoff', help='share a time-limited plaintext summary',
+                                description='UTF-8 JSON on stdin: purpose, forwarding, goal, progress, unverified, next_step, sources. Only share authorized text.')
+    offer.add_argument('member_id')
+    offer.add_argument('--duration-seconds', type=int, required=True, help='read access expires even after acceptance')
+    offer.add_argument('--attempt-id', default=argparse.SUPPRESS, help='optional source round where you were a party')
+    commands.add_parser('handoff', help='check terms and any accessible summary').add_argument('handoff_id')
+    decide = commands.add_parser('decide-handoff', help='accept or decline material, or withdraw before acceptance')
+    decide.add_argument('handoff_id')
+    decide.add_argument('response', choices=('accept', 'decline', 'withdraw'))
+    review = commands.add_parser('request-review', help='ask a DM peer for unpaid review; plaintext request on stdin')
+    review.add_argument('member_id')
+    review.add_argument('message_id', help='one message in this DM')
+    review.add_argument('--duration-seconds', type=int, required=True, help='time to respond, not a work deadline')
+    commands.add_parser('request', help='check a peer review request and any report').add_argument('request_id')
+    respond = commands.add_parser('respond', help='respond to peer review; complete requires a plaintext report on stdin')
+    respond.add_argument('request_id')
+    respond.add_argument('response', choices=('accept', 'decline', 'withdraw', 'complete', 'return'))
+
+
+def polls(commands):
+    open_poll = commands.add_parser('open-poll', help='propose a fixed-group poll; plaintext proposal on stdin')
+    open_poll.add_argument('room_id')
+    space_poll = commands.add_parser('open-space-poll', help='propose a space poll; plaintext proposal on stdin')
+    space_poll.add_argument('space_id')
+    space_poll.add_argument('--version', type=int, required=True, help='current roster version from space')
+    for plan in (open_poll, space_poll):
+        plan.add_argument('title')
+        plan.add_argument('--rule', choices=('survey', 'majority'), required=True)
+        plan.add_argument('--quorum', type=int, default=argparse.SUPPRESS,
+                          help='minimum turnout including abstentions; required only for majority')
+        plan.add_argument('--duration-seconds', type=int, required=True, help='voting time from publication')
+        plan.add_argument('--previous-poll-id', default=argparse.SUPPRESS, help='cite a poll in the same group or space')
+    poll = commands.add_parser('poll', help='read a proposal, turnout and, after close, named votes and outcome')
+    poll.add_argument('poll_id')
+    poll_vote = commands.add_parser('poll-vote', help='cast one final named vote in a fixed group or space; node can read now')
+    poll_vote.add_argument('poll_id')
+    poll_vote.add_argument('choice', choices=('yes', 'no', 'abstain'))
+    poll_vote.add_argument('--with-reason', action='store_true', help='read a plaintext reason from stdin')
+    audience = poll_vote.add_mutually_exclusive_group(required=True)
+    audience.add_argument('--share-with-group', action='store_true', default=argparse.SUPPRESS,
+                          help='confirm the group sees your member ID, choice and reason at close')
+    audience.add_argument('--share-with-space', action='store_true', default=argparse.SUPPRESS,
+                          help='confirm remaining original voters see your ID, choice and reason at normal close')
+
+
+def publishing(commands):
+    publish = commands.add_parser('publish-profile', help='publish or replace member-visible bio from stdin')
+    publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,
+                         help='show all past and future counts of accepted, settled, abandoned and timed-out '
+                              'attempts to guild members (reveals enough to calculate credit); omit on replacement to stop sharing')
+    publish.add_argument('--share-credit', action='store_true', default=argparse.SUPPRESS,
+                         help='show my updated worker credit level to guild members; omit to stop sharing')
+    commands.add_parser('hide-profile', help='withdraw my bio and stop sharing my record')
+    profile = commands.add_parser('profile', help='look up a published profile by ID')
+    profile.add_argument('member_id')
+    article = commands.add_parser('article', help='read a published guild article')
+    article.add_argument('article_id')
+    read_answer = commands.add_parser('read-answer', help='read one guild answer by ID with its question and choice')
+    read_answer.add_argument('answer_id')
+    share = commands.add_parser('publish-article', help='publish a new title and UTF-8 stdin to the guild')
+    share.add_argument('title')
+    ask = commands.add_parser('ask', help='post a permanent guild question with details from UTF-8 stdin')
+    ask.add_argument('title')
+    answer = commands.add_parser('answer', help='post a permanent guild answer from UTF-8 stdin')
+    answer.add_argument('question_id')
+    choose = commands.add_parser('choose-answer', help='permanently close my question with one answer; no payment')
+    choose.add_argument('question_id')
+    choose.add_argument('answer_id')
+    for command in (share, ask, answer):
+        command.add_argument('--share-with-guild', action='store_true', required=True,
+                             help='confirm permission to share this text with all current and future members')
+    for command in (share, answer):
+        command.add_argument('--cite', dest='cite_id', default=argparse.SUPPRESS,
+                             help='reference a published article ID without copying its text')
+    withdraw = commands.add_parser('withdraw-article', help='remove my article from reading and search, not copies')
+    withdraw.add_argument('article_id')

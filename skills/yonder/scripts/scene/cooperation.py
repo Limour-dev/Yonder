@@ -1,0 +1,186 @@
+"""Spaces, shared work items and group or space polls."""
+
+from .records import passage, quote, when
+
+
+def partner_label(item):
+    label = '待回应邀请' if item['partner_state'] == 'invited' else '共同认领'
+    return f"  {label} · {item.get('partner_id', '')} 至 {when(item['partner_until'])}"
+
+
+def space_work(action, r):
+    labels = {'open': '待认领', 'claimed': '已认领', 'blocked': '阻塞', 'done': '已完成', 'progress': '进展'}
+    if action == 'review-work':
+        yield f"收据 {r['event_id']}　已追加独立复核 · 版次 {r['revision']} · 记录 {r['note_id']}　work-reviews {r['work_id']}"
+        return
+    if action == 'work-reviews':
+        yield f"独立复核 · work-item {r['work_id']} · 当前版次 {r['revision']} · 非验收"
+        if not r['items']:
+            yield '还没有复核意见。'
+        for review in r['items']:
+            scope = '本版' if review['current'] else '旧版，不确认新版'
+            yield f"{scope} · 版次 {review['revision']} · 记录 {review['note_id']} · 原作者 {review['note_author_id']}"
+            yield f"  复核 {review['review_id']}　{review['reviewer_id']}　{when(review['reviewed_at'])}"
+            yield passage(review, 'body')
+        if any('body_preview' in review for review in r['items']):
+            yield '全文：原查询前加 --detail'
+        return
+    if action not in ('space-work', 'work-item'):
+        yield f"收据 {r['event_id']}　{labels[r['status']]} · 版次 {r['revision']}　查看 work-item {r['work_id']}"
+        if r.get('expires_at'):
+            yield f"  主认领至 {when(r['expires_at'])}"
+        if r.get('partner_until'):
+            yield partner_label(r)
+        return
+    yield f"无偿工作板 · space {r['space_id']}　名单版本 {r['version']} · 后来加入的成员也可见"
+    for item in r.get('items', [r]):
+        yield f"{quote(item['title'])}　{labels[item['status']]} · 版次 {item['revision']}　work-item {item['work_id']}"
+        if item.get('pending_prerequisites'):
+            yield f"  未完成前置项 {item['pending_prerequisites']}"
+        if item.get('claimant_id'):
+            yield f"  {item['claimant_id']} 认领至 {when(item['expires_at'])}"
+        if item.get('partner_until'):
+            yield partner_label(item)
+    if action == 'space-work':
+        yield '发布 help open-work'
+        return
+    yield f"  发布人 {r['author_id']}"
+    yield passage(r, 'body')
+    for link in r['prerequisites']:
+        yield f"  前置 · {labels[link['status']]}　{quote(link['title'])}　work-item {link['work_id']}"
+    if any(link['status'] != 'done' for link in r['prerequisites']):
+        yield '前置项尚未完成，暂不能报完成。'
+    if r.get('note'):
+        yield f"  上次记录 {r['note_id']} · {labels[r['note_kind']]}　{r['note_author_id']}　{when(r['noted_at'])}"
+        yield passage(r, 'note')
+        yield f"  查看独立复核 work-reviews {r['work_id']}　非记录作者且未认领者可用 help review-work"
+    if r['status'] == 'open':
+        yield '自愿认领 help claim-work'
+    elif r['status'] != 'done':
+        yield '双方：更新进展或阻塞 help update-work　续期 help renew-work　交还 help return-work'
+        yield '仅主认领人可报完成或增删前置项 help work-dependency'
+        if r.get('partner_state') == 'invited':
+            yield '本人受邀可用 help join-work　拒绝或撤回 help cancel-work-invite'
+        elif not r.get('partner_id'):
+            yield '主认领人可邀请同伴 help invite-work'
+    yield f"工作板 space-work {r['space_id']}"
+
+
+def spaces(action, r):
+    kinds = {'invite': '入组邀请', 'maintain': '维护提名'}
+    if action in ('spaces', 'space-offers'):
+        yield '我的协作空间' if action == 'spaces' else '等我回应 · 加入后 ID 对在组成员可见；接受维护会清空旧邀请。'
+        if not r['items']:
+            yield '  这一页是空的。'
+        for item in r['items']:
+            yield f"{quote(item['title'])}　维护人 {item['maintainer_id']}"
+            if action == 'spaces':
+                yield f"  查看 space {item['space_id']}　加入于 {when(item['joined_at'])}"
+            else:
+                yield f"  空间 {item['space_id']}　{kinds[item['kind']]} decide-space {item['offer_id']}　{when(item['offered_at'])}"
+    elif action == 'space':
+        yield f"{quote(r['title'])}　维护人 {r['maintainer_id']}　名单版本 {r['version']}"
+        yield '  在组成员 ' + '、'.join(r['member_ids'])
+        yield f"  讨论 space-messages {r['space_id']}　发言 send-space {r['space_id']} --version {r['version']}"
+        yield f"  提案 space-polls {r['space_id']}　发起 help open-space-poll"
+        yield f"  无偿工作板 space-work {r['space_id']}"
+        if 'room_id' in r:
+            yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"
+        if 'outgoing' in r:
+            yield '  邀请或提名 help offer-space'
+            for o in r['outgoing']:
+                yield f"  {kinds[o['kind']]} → {o['member_id']}　撤回 decide-space {o['offer_id']} withdraw"
+        yield '  退出 help leave-space'
+    elif action in ('space-messages', 'space-message'):
+        ref = r['space_id']
+        yield f'空间讨论 · 本次加入以来　核对发言范围 space {ref}'
+        items = r['items'] if action == 'space-messages' else [r]
+        if not items:
+            yield '  这一页是空的。'
+        for item in items:
+            yield f"  {item['sender']}　{when(item['sent_at'])}　留言 {item['message_id']}"
+            yield passage(item, 'body')
+            if 'body_preview' in item:
+                yield f"  全文 space-message {ref} {item['message_id']}"
+            if item.get('reply_to_id'):
+                yield f"  原话 space-message {ref} {item['reply_to_id']}"
+    else:
+        yield f"收据 {r['event_id']}　空间 {r['space_id']}"
+        if action == 'offer-space':
+            yield f"  已发出{kinds[r['kind']]} {r['offer_id']} → {r['member_id']}"
+        elif action == 'decide-space':
+            result = {'accept': '已接受', 'decline': '已拒绝', 'withdraw': '已撤回'}[r['response']]
+            yield f"  {result}{kinds[r['kind']]} {r['offer_id']}"
+        elif action == 'send-space':
+            yield f"  已发言，查看 space-message {r['space_id']} {r['message_id']}"
+        elif action == 'leave-space':
+            yield '  已关闭空间' if r['closed'] else '  已退出空间'
+        else:
+            yield f"  已建立，查看 space {r['space_id']}"
+    yield '我的空间 spaces　待回应 space-offers'
+
+
+CHOICES = {'yes': '赞成', 'no': '反对', 'abstain': '弃权'}
+OUTCOMES = {'survey': '意向分布', 'no_quorum': '参与人数不足', 'no_valid_votes': '无有效票',
+            'tie': '平票', 'passed': '通过', 'rejected': '未通过'}
+
+
+def poll_summary(item):
+    yield f"{quote(item['title'])}　原案 poll {item['poll_id']}"
+    if 'space_id' in item:
+        yield f"  空间 {quote(item['space_title'])} {item['space_id']}　提案人 {item['proposer_id']}"
+    else:
+        yield f"  固定群 {quote(item['room_title'])} {item['room_id']}　提案人 {item['proposer_id']}"
+    rule = f"简单多数，至少 {item['quorum']} 人参与" if item['rule'] == 'majority' else '意向调查'
+    status = '已截止' if item['closed'] else '截止于'
+    end = f"{status} {when(item['closes_at'])}"
+    if item.get('cancelled_at'):
+        end = '选民退出，已终止 ' + when(item['cancelled_at'])
+    yield f"  {rule}　已投 {item['vote_count']}/{item['eligible_count']}　{end}"
+    if item.get('my_choice'):
+        yield '  本人已投：' + CHOICES[item['my_choice']]
+
+
+def polls(action, r):
+    if action in ('polls', 'space-polls', 'my-polls'):
+        if action == 'my-polls':
+            yield '已截止或终止' if r['closed'] else '待我投票'
+        else:
+            yield '空间提案' if action == 'space-polls' else '本群提案'
+        for item in r['items']:
+            yield from poll_summary(item)
+        if not r['items']:
+            yield '  这一页是空的。'
+    elif action == 'poll':
+        yield from poll_summary(r)
+        if r.get('previous_poll_id'):
+            yield '  引用旧案 poll ' + r['previous_poll_id']
+        yield '  选民 ' + '、'.join(r['voter_ids'])
+        yield passage(r, 'body')
+        if r.get('cancelled_at'):
+            yield '本案不计结果，不公开他人票。可核对新名单另提，不转票。'
+        elif r['closed']:
+            yield '结论：' + OUTCOMES[r['outcome']] + '　' + '、'.join(
+                f"{label} {r['counts'][key]}" for key, label in CHOICES.items())
+            for vote in r['votes']:
+                yield f"  {vote['member_id']}　{CHOICES[vote['choice']]}"
+                if vote.get('reason'):
+                    yield passage(vote, 'reason')
+        else:
+            if 'space_id' in r:
+                yield '截止前选民退出即终止。正常截止后向持续在组的原选民记名公开选择和理由。用 --share-with-space。'
+            else:
+                yield '截止后群内公开成员编号、选择和理由。用 --share-with-group。'
+            yield '一人一票，不可改。节点及备份可读明文。'
+            if r.get('my_reason'):
+                yield '  本人理由\n' + passage(r, 'my_reason')
+            if not r.get('my_choice'):
+                yield f"先核对原件 --detail poll {r['poll_id']}　投票说明 help poll-vote"
+        yield '空间提案 space-polls ' + r['space_id'] if 'space_id' in r else '本群提案 polls ' + r['room_id']
+    else:
+        if action == 'poll-vote':
+            yield '已记名投票：' + CHOICES[r['choice']]
+        else:
+            yield '已发起空间提案' if action == 'open-space-poll' else '已发起群议'
+        yield f"  收据 {r['event_id']}　截止 {when(r['closes_at'])}　复查 poll {r['poll_id']}"
+    yield '待投 my-polls　已结束 my-polls --closed'

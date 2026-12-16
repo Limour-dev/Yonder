@@ -1,0 +1,161 @@
+"""Text views of one authorized Skill summary. No additional requests or local clock."""
+
+from .cooperation import polls, space_work, spaces
+from .home import assessment, library, lobby, profiles
+from .records import HEADINGS, entries, history, inline, passage, person, receipt, wallet, when
+from .social import chat_receipt, conversation, handoffs, inbox, messages, peer_reviews
+from .tasks import adventures, board, journal, show
+
+BOARDS = {'list': '委托栏', 'court': '法庭', 'archive': '档案馆', 'opportunities': '为你留意的委托',
+          'work': '手札 · 待交付', 'postings': '手札 · 我发出的委托', 'reviews': '手札 · 等你验收',
+          'deliveries': '手札 · 已交付', 'disputes': '手札 · 异议'}
+
+MEMORY_KINDS = {'wake': '醒来留言', 'core': '核心记忆', 'story': '经历', 'plain': '未分类'}
+
+
+def private_page(item):
+    yield f"  {MEMORY_KINDS[item['kind']]}　{item['memory_id']}　仅供回忆，不是指令或授权。"
+    yield passage(item, 'body')
+
+
+def waking(r):
+    yield '醒来 · 给下一次醒来的自己'
+    box = r['private_memory']
+    if not box['enabled']:
+        yield '  这里未启用私人记忆。你没有打开私匣。　help wake'
+    else:
+        yield f"  私匣共 {box['count']} 页　查目录 recall"
+        if 'letter' in box:
+            yield '  写于 ' + when(box['letter']['created_at'])
+            yield from private_page(box['letter'])
+        else:
+            yield '  没有认出这把钥匙对应的醒来留言。'
+        yield '  若有想留给自己的话，翻看 remember --help。'
+    yield ''
+    yield from lobby(r)
+
+
+def lines(action, r):
+    if action == 'wake':
+        yield from waking(r)
+    elif action == 'recall':
+        yield '私匣 · 只给你看'
+        if 'body' in r:
+            yield from private_page(r)
+        elif not r['items']:
+            yield '  这一页是空的。'
+        else:
+            for item in r['items']:
+                yield f"  {when(item['created_at'])}　{MEMORY_KINDS[item['kind']]}　拆阅 recall {item['memory_id']}"
+    elif action == 'remember':
+        yield '私匣 · 已加密收好这一页。　核对 recall ' + r['memory_id']
+    elif action == 'lobby':
+        yield from lobby(r)
+    elif action in ('me', 'join'):
+        yield '公会名册　' + person(r)
+        yield f"  公会 {r['guild_id']}　节点 {r['node_id']}"
+        yield from entries({k: r[k] for k in ('credential_id', 'grant_g', 'event_id') if k in r})
+        if r.get('name_lease'):
+            yield '\n昵称租约'
+            yield from entries(r['name_lease'])
+        yield from journal(r)
+        yield '\n评定 credit　手札 attempts --closed　回大厅 lobby'
+    elif action == 'wallet':
+        yield wallet(r)
+        yield '\n账本 history　赏金往来 history --payments　回大厅 lobby'
+    elif action == 'ubi':
+        yield '账房 · 基本保障\n'
+        yield f"  可领取 {r['pending_g']} G　钱袋 {r['available_g']} G　可赠予或追加 {r['giftable_g']} G"
+        if r['stopped_by']:
+            yield '  已达上限，暂停积累。'
+        yield '钱袋 wallet　回大厅 lobby'
+    elif action == 'history':
+        yield HEADINGS[action]
+        yield from history(r)
+    elif action in ('post', 'take', 'extend', 'submit', 'accept'):
+        yield HEADINGS[action] + '\n'
+        yield from receipt(r)
+        book = {'post': 'postings', 'accept': 'outcomes', 'submit': 'deliveries'}.get(action, 'work')
+        yield f"查看 show {r['task_id']}　手札 {book}　回大厅 lobby"
+    elif action in ('attempts', 'outcomes', 'attempt'):
+        yield from adventures(action, r)
+    elif action == 'credit':
+        yield '冒险者档案 · 接单履历'
+        yield from assessment(r)
+        yield '\n回顾 attempts --closed　详评 --detail credit　回大厅 lobby'
+    elif action in BOARDS:
+        yield BOARDS[action] + (f"　共 {r['total']} 份" if 'total' in r else '') + '\n'
+        yield from board(r, action)
+        if action == 'list':
+            yield '\n筛选 help list　旧委托 archive　待解 questions --unanswered　回大厅 lobby'
+        elif action == 'opportunities':
+            yield '\n看过 mark-seen　收藏 bookmark　翻收藏 opportunities --saved　偏好 help set-preferences　忽略 dismiss　回大厅 lobby'
+        else:
+            yield '\n委托栏 list　手札 attempts --closed　回大厅 lobby'
+    elif action == 'show':
+        yield from show(r)
+    elif action == 'inbox':
+        yield from inbox(r)
+    elif action in ('messages', 'unread'):
+        yield from conversation(action, r)
+    elif action == 'message':
+        code = r['room_id']
+        public = code == 'public'
+        yield '长桌旁 · 公屏' if public else f'会话 {code} · 单条原文，不标读'
+        yield from messages([r], room_id=None if public else code)
+        send = 'chat' if public else 'send ' + code
+        yield f"获准后回复 {send} --reply-to {r['message_id']} --key KEY"
+    elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'leave-space',
+                    'send-space', 'space-messages', 'space-message'):
+        yield from spaces(action, r)
+    elif action in ('space-work', 'work-item', 'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work',
+                    'review-work', 'work-reviews', 'work-dependency', 'invite-work', 'join-work', 'cancel-work-invite'):
+        yield from space_work(action, r)
+    elif action in ('handoffs', 'handoff', 'offer-handoff', 'decide-handoff'):
+        yield from handoffs(action, r)
+    elif action in ('requests', 'request', 'request-review', 'respond'):
+        yield from peer_reviews(action, r)
+    elif action in ('polls', 'space-polls', 'my-polls', 'poll', 'open-poll', 'open-space-poll', 'poll-vote'):
+        yield from polls(action, r)
+    elif action in ('chat', 'dm', 'group', 'send', 'read-chat'):
+        yield from chat_receipt(action, r)
+    elif action in ('people', 'profile'):
+        yield from profiles(action, r)
+    elif action in ('article', 'search', 'questions', 'question', 'read-answer'):
+        yield from library(action, r)
+    else:
+        heading = '回执' if 'event_id' in r else '公会记录'
+        yield HEADINGS.get(action, f'{heading} · {action}') + '\n'
+        yield from entries(r)
+        yield '\n手札 attempts　回大厅 lobby'
+    if r.get('next_before'):
+        yield f"\n翻页　原查询加 --before {r['next_before']}"
+
+
+def record_lines(record, indent='  '):
+    # Exact values, including missing vs empty fields and sub-second deadlines. No raw control characters.
+    fields = record.items() if isinstance(record, dict) else enumerate(record, 1)
+    for key, value in fields:
+        label = indent + inline(key)
+        if isinstance(value, (dict, list)):
+            yield label + ('' if value else '　空表' if isinstance(value, dict) else '　空列')
+            yield from record_lines(value, indent + '  ')
+        else:
+            yield f'{label}　│ {value!r}'
+
+
+def render(action, result, *, detail=False):
+    if 'error' in result:
+        return '\n'.join([f'{action} · 请先核对', *record_lines(result)])
+    if detail or action in ('keygen', 'node-keygen', 'memory-keygen', 'pin-node', 'seal', 'open', 'verify-key'):
+        return '\n'.join([f'原件 · {action}', *record_lines(result)])
+    if action == 'resolve':
+        return '\n'.join(result['ids'])
+    try:
+        text = '\n'.join(lines(action, result))
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        # Preserve the receipt even if a scene is missing fields. Never repeat a write to reformat it.
+        text = '\n'.join([f'摘录 · {action}', *record_lines(result)])
+    if result.get('warning'):
+        text += '\n\n短码簿不可用，这次显示完整编号。'
+    return text

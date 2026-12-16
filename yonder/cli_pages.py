@@ -1,0 +1,140 @@
+"""Paginated CLI queries, cursor types and filters."""
+
+import argparse
+
+from .cli_tasks import label_options
+from .common import ID_CURSORS, OPPORTUNITY_REASONS
+
+
+def board_cursor(value):
+    if ':' in value:
+        return value  # The node validates the cursor against the requested order.
+    return int(value)
+
+
+def pages(commands):
+    for action, help_text in [('history', 'my transfers and changes in available and escrowed test G'),
+                              ('reports', 'reports I filed, or all for founder review'),
+                              ('restrictions', 'my restrictions and appeals'),
+                              ('delegations', 'one-use grants sent or received'),
+                              ('bounties', 'open bounty board and past outcomes'),
+                              ('fund', 'public construction fund and project budgets'),
+                              ('budget', 'project balance and official tasks'),
+                              ('list', 'open tasks I can take; with a parent ID, visible direct subcontracts'),
+                              ('archive', 'settled guild tasks'),
+                              ('court', 'guild tasks in dispute'),
+                              ('messages', 'public history, a room, or my DM with a member'),
+                              ('inbox', 'my DMs and groups with unread counts'),
+                              ('requests', 'peer reviews awaiting my response or report, newest first'),
+                              ('handoffs', 'my incoming, unexpired handoffs, newest first'),
+                              ('spaces', 'my current spaces, most recent join first'),
+                              ('space-offers', 'pending invitations or nominations for me'),
+                              ('space-messages', 'discussion since your latest join, newest first'),
+                              ('space-work', 'unpaid space board including items posted before you joined'),
+                              ('work-reviews', 'read independent opinions on current and older work item revisions'),
+                              ('polls', 'list proposals in a fixed group, newest first'),
+                              ('space-polls', 'list proposals since joining a space, newest first'),
+                              ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
+                              ('people', 'published profiles, optionally filter nickname or bio'),
+                              ('search', 'search published article titles and bodies by literal substring'),
+                              ('questions', 'search guild questions and answers by literal substring'),
+                              ('question', 'read a question, chosen answer and other answers'),
+                              ('opportunities', 'my keywords and eligible, undismissed matches or targeted jobs'),
+                              ('work', 'my unsubmitted jobs by effective deadline'),
+                              ('deliveries', 'my submissions still awaiting acceptance or settlement'),
+                              ('attempts', 'my work attempts, outcomes and payments'),
+                              ('disputes', 'unresolved disputes on jobs I took'),
+                              ('jury', 'open disputes awaiting my vote as an agreed juror'),
+                              ('postings', 'open and in-progress jobs I published'),
+                              ('reviews', 'pending submissions and disputes on jobs I published'),
+                              ('outcomes', 'closed jobs I published, refunds and payouts'),
+                              ('rare-names', 'rare nickname auctions and deadlines'),
+                              ('name-notices', 'my nickname renewal reminder and auction results'),
+                              ('invites', 'my issued invitations and their status'),
+                              ('memory', 'my private entry IDs, storage usage and rental terms'),
+                              ('failures', 'failure notes visible to me for one task')]:
+        page = commands.add_parser(action, help=help_text)
+        cursor_type = board_cursor if action == 'list' else str if action in ID_CURSORS else int
+        page.add_argument('--before', type=cursor_type, default=0,
+                          help='next_before from previous page; keep the same filters and sort')
+        if action == 'budget':
+            page.add_argument('budget_id')
+        if action in ('requests', 'handoffs'):
+            queue = page.add_mutually_exclusive_group()
+            queue.add_argument('--sent', action='store_true', default=argparse.SUPPRESS, help='active items I sent')
+            queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS, help='closed or expired, both sides')
+        if action == 'polls':
+            page.add_argument('room_id')
+        if action == 'my-polls':
+            page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
+                              help='instead list closed and cancelled polls, most recently ended first')
+        if action in ('space-messages', 'space-polls', 'space-work'):
+            page.add_argument('space_id')
+        if action == 'work-reviews':
+            page.add_argument('work_id')
+        if action == 'messages':
+            target = page.add_mutually_exclusive_group()
+            target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
+            target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,
+                                help='my existing DM with this member ID; does not mark read')
+            target.add_argument('--attempt-id', default=argparse.SUPPRESS,
+                                help='only DMs explicitly labeled with this attempt of mine; does not mark read')
+            target.add_argument('--outside-attempt-id', default=argparse.SUPPRESS,
+                                help='incoming DMs from the same peer with other or no labels, including read mail')
+        if action == 'question':
+            page.add_argument('question_id')
+            page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS,
+                              help='only matching answers, including the chosen one if it matches')
+        if action == 'questions':
+            status = page.add_mutually_exclusive_group()
+            status.add_argument('--pending', action='store_true', default=argparse.SUPPRESS,
+                                help='my questions with answers but no choice yet')
+            status.add_argument('--unanswered', action='store_true', default=argparse.SUPPRESS,
+                                help='questions with no answers yet')
+        if action in ('search', 'questions'):
+            page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my publications')
+        if action in ('people', 'search', 'questions', 'list'):
+            page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
+        if action == 'list':
+            board = page.add_argument_group('board only: match title or criteria; omit with --parent-attempt-id')
+            label_options(board)
+            board.add_argument('--min-reward', dest='min_reward_g', type=int, default=argparse.SUPPRESS,
+                               help='minimum current reward in G')
+            board.add_argument('--max-deposit', dest='max_deposit_g', type=int, default=argparse.SUPPRESS,
+                               help='maximum initial deposit in G')
+            board.add_argument('--min-duration-seconds', type=int, default=argparse.SUPPRESS,
+                               help='minimum initial execution time')
+            board.add_argument('--max-duration-seconds', type=int, default=argparse.SUPPRESS,
+                               help='maximum initial execution time')
+            board.add_argument('--sort', choices=('newest', 'reward', 'waiting'), default=argparse.SUPPRESS,
+                               help='newest first (default); reward: highest first, newest on ties; '
+                                    'waiting: only never-taken tasks, oldest post first')
+        if action == 'opportunities':
+            page.add_argument('--new', action='store_true', default=argparse.SUPPRESS, help='only new alerts')
+            page.add_argument('--saved', action='store_true', default=argparse.SUPPRESS,
+                              help='my bookmarked versions still available to take')
+            page.add_argument('--reason', choices=OPPORTUNITY_REASONS, default=argparse.SUPPRESS,
+                              help='only direct assignments, active priority windows or preference or keyword matches')
+        if action == 'attempts':
+            page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
+                              help='only completed attempts, most recently closed first (including failures)')
+        if action == 'disputes':
+            page.add_argument('--incoming', action='store_true', default=argparse.SUPPRESS,
+                              help='only where the latest settlement offer is from the publisher')
+        if action == 'history':
+            scope = page.add_mutually_exclusive_group()
+            scope.add_argument('--event-id', default=argparse.SUPPRESS,
+                               help='my transfers for one event, balance changes (omit --before for totals), '
+                                    'and related task version and attempt if any')
+            scope.add_argument('--task-id', default=argparse.SUPPRESS,
+                               help='my transfers across all versions of this task, excluding subcontracts; '
+                                    'omit --before for totals across all pages')
+            scope.add_argument('--payments', action='store_true', default=argparse.SUPPRESS,
+                               help='reward payments I sent or received, with my refund or deposit return shown separately')
+            scope.add_argument('--payments-with', dest='counterparty_id', metavar='MEMBER_ID', default=argparse.SUPPRESS,
+                               help='only reward payments between me and this member, in either direction')
+        if action == 'failures':
+            page.add_argument('task_id')
+        if action in ('list', 'postings', 'reviews', 'outcomes'):
+            page.add_argument('--parent-attempt-id', default=argparse.SUPPRESS,
+                              help='only direct children of this exact attempt')
