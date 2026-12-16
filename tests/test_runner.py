@@ -28,6 +28,8 @@ class Selection(unittest.TestCase):
         self.assertIn('tests.test_backup.PriorityRecovery', runner.affected(['yonder/attempts.py']))
         for path in ('yonder/attempts.py', 'yonder/server.py', 'yonder/__main__.py', 'tests/client.py'):
             self.assertIn('tests.test_recovery', runner.affected([path]))
+        self.assertEqual(runner.affected(['tests/discovery_load.py']),
+                         {'tests.test_capacity.DiscoveryLoad', 'tests.test_opportunities'})
         self.assertEqual(runner.affected(['tests/capacity.py']),
                          {'tests.test_backup', 'tests.test_wal', 'tests.test_capacity',
                           'tests.test_server', 'tests.test_timed', 'tests.test_service', 'tests.test_attempts',

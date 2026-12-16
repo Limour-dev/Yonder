@@ -19,6 +19,7 @@ CLIENTS = {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.t
            'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
            'tests.test_rotate.RotateCLI'}
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
+                    'tests.test_capacity.DiscoveryLoad',
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
                     'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup'}
 CONTRACTS = {'tests.test_' + name for name in
@@ -41,6 +42,7 @@ IMPACT = {
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
     'yonder/social.py': {'tests.test_social', 'tests.test_attempts', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
     'yonder/opportunities.py': CONTRACTS | SERVER | {'tests.test_service'},
+    'tests/discovery_load.py': {'tests.test_capacity.DiscoveryLoad', 'tests.test_opportunities'},
     'tests/backup.py': {'tests.test_backup', 'tests.test_capacity'},
     'tests/wal.py': {'tests.test_wal', 'tests.test_capacity'},
     'tests/capacity.py': {'tests.test_backup', 'tests.test_wal', 'tests.test_capacity',
@@ -174,7 +176,7 @@ def main():
         print('Optional browser check (not run): node --test tests/web-smoke.mjs', file=sys.stderr)
     if paths.intersection(CONTAINER):
         print('Optional container drill (not run): python3 -m tests.compose_smoke', file=sys.stderr)
-    if paths.intersection({'tests/capacity.py', 'tests/wal.py', 'tests/backup.py',
+    if paths.intersection({'tests/capacity.py', 'tests/discovery_load.py', 'tests/wal.py', 'tests/backup.py',
                            'yonder/server.py', 'yonder/httpd.py', 'yonder/store.py'}):
         print('Optional capacity drill (not run): see docs/quickstart/docker.md', file=sys.stderr)
     targets = ALL if args.all else affected(paths)

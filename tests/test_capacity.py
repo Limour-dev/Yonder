@@ -6,17 +6,68 @@ from contextlib import redirect_stderr
 from functools import partial
 from io import StringIO
 import json
+from pathlib import Path
 import sqlite3
+import tempfile
 from threading import Event
 import unittest
 from unittest.mock import patch
 
+from tests import discovery_load
 from tests.capacity import ScanWait, TimedLock, current_post, write_durations, write_report, writer_session
 from tests.contracts import ContractCase, DUE, DURATION
 from tests.guild import GuildTest, POST
 from yonder import server, service, store
 from yonder.server import GuildServer
 from yonder.store import connect
+
+
+class DiscoveryLoad(unittest.TestCase):
+    def test_fixture_and_receipts(self):
+        for keywords in ('0', '16'):
+            with self.subTest(keywords=keywords), tempfile.TemporaryDirectory() as tmp:
+                args = discovery_load.options(['--members', '6', '--visitors', '2', '--keywords', keywords,
+                                               '--unrelated', '21'])
+                path = Path(tmp) / 'guild'
+                handles = [discovery_load.Participant() for _ in range(3)]
+                visitors, receipts = discovery_load.seed(path, args, *handles)
+                self.assertEqual((len(visitors), len(receipts)), (2, 23))
+                for i, (handle, member) in enumerate(visitors):
+                    reply = service.execute(path, handle, 'lobby', {'skip_tasks': True})
+                    discovery_load.check_lobby(reply, member, i == 0, args.keywords)
+                    with self.assertRaisesRegex(RuntimeError, 'incorrect compact lobby'):
+                        discovery_load.check_lobby(reply, member, i != 0, args.keywords)
+                discovery_load.audit_tasks(path, [], receipts)
+                receipts.pop('match')
+                with self.assertRaisesRegex(RuntimeError, 'one funded commission'):
+                    discovery_load.audit_tasks(path, [], receipts)
+
+    def test_traffic_includes_failure_and_scheduling_delay(self):
+        traffic = discovery_load.Traffic()
+        self.assertIsNone(traffic.report([])['requests_per_second'])
+
+        async def exercise():
+            with (patch.object(discovery_load, 'monotonic', side_effect=[1, 1.1, 1.2, 1.5, 1.6, 2.1]),
+                  patch.object(discovery_load, 'request', side_effect=[{}, ConnectionError()])):
+                self.assertEqual(await traffic.send(1), {})
+                with self.assertRaisesRegex(RuntimeError, 'queue samples'):
+                    traffic.report([])
+                self.assertIsNone(await traffic.send(1.5))
+
+        asyncio.run(exercise())
+        report = traffic.report([0.01])
+        self.assertEqual((report['requests'], report['peak_in_flight'], report['errors']), (2, 1, 1))
+        self.assertEqual((report['requests_per_second'], report['error_rate']), (2, 0.5))
+        self.assertEqual(report['http_ms'], dict(count=2, median=300, p95=500, max=500))
+        self.assertEqual(report['start_delay_ms']['median'], 100)
+        self.assertEqual(report['wait_ms']['count'], 1)
+
+    def test_bounded_load(self):
+        with redirect_stderr(StringIO()):
+            for argv in (['--members', '4', '--visitors', '2'], ['--visitors', '97'],
+                         ['--unrelated', '10001'], ['--keywords', '17']):
+                with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                    discovery_load.options(argv)
 
 
 class WriteTiming(GuildTest):

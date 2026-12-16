@@ -797,13 +797,12 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
     return report, receipts
 
 
-def audit(directory, publisher, worker, tasks, receipts, history, active, pending, *, peers, load_pair, writer_handle):
-    peer_tasks = sum(map(len, peers.values()))
+def audit_tasks(directory, tasks, receipts, history=0, active=0, pending=0):
     with connect(directory, readonly=True) as db:
         check_database(db)
         if db.execute("SELECT count(*) FROM tasks WHERE state='completed'").fetchone()[0] != history:
             raise RuntimeError('missing completed history')
-        if db.execute("SELECT count(*) FROM tasks WHERE state='working'").fetchone()[0] != active + peer_tasks:
+        if db.execute("SELECT count(*) FROM tasks WHERE state='working'").fetchone()[0] != active:
             raise RuntimeError('unexpected number of active commissions')
         if db.execute("SELECT count(*) FROM tasks WHERE state='submitted'").fetchone()[0] != pending:
             raise RuntimeError('unexpected number of pending reviews')
@@ -824,6 +823,11 @@ def audit(directory, publisher, worker, tasks, receipts, history, active, pendin
                            (POST['reward_g'],))
         if sorted(map(tuple, posts)) != sorted((k, r['task_id'], r['event_id']) for k, r in receipts.items()):
             raise RuntimeError('expected one funded commission per post receipt')
+
+
+def audit(directory, publisher, worker, tasks, receipts, history, active, pending, *, peers, load_pair, writer_handle):
+    peer_tasks = sum(map(len, peers.values()))
+    audit_tasks(directory, tasks, receipts, history, active + peer_tasks, pending)
 
     def check(handle, available, escrow):
         extra = len(receipts) * POST['reward_g'] if handle == writer_handle else 0
