@@ -135,6 +135,12 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                            help='confirm the group sees your member ID, choice and reason at close; node can read now')
     send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
     send.add_argument('room_id')
+    for command in (chat, dm, send):
+        command.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
+                             help='reference a message in this conversation; does not copy text or attempt label')
+    message = commands.add_parser('message', help='read one message in its conversation without marking read')
+    message.add_argument('message_id')
+    message.add_argument('--room-id', default=argparse.SUPPRESS, help='required for DMs and groups; omit for public chat')
     for command in (dm, send):
         command.add_argument('--attempt-id', default=argparse.SUPPRESS,
                              help='label this DM with a commission attempt between the two parties')

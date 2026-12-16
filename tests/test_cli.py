@@ -103,12 +103,20 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('A', 'profile', peer)['bio'], 'proofreading')
         self.assertIsNone(self.cli('A', 'messages', '--with', peer)['room'])
         first = self.cli('A', 'dm', peer, '--key', 'ask', body=b'interested?')
+        room = first['room_id']
+        args = ('send', room, '--reply-to', first['message_id'], '--key', 'answer')
+        answer = self.cli('B', *args, body=b'yes')
         group = self.cli('A', 'group', 'team', peer, ids['C'], '--key', 'team')['room_id']
         self.cli('A', 'send', group, '--key', 'plan', body=b'plan')
         self.stop()
         self.start(self.guild)
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
-        room = first['room_id']
+        self.assertEqual(self.cli('B', *args, body=b'yes'), answer)
+        reply, = self.cli('A', 'unread', room)['items']
+        self.assertEqual(reply['reply_to_id'], first['message_id'])
+        read = ('message', reply['reply_to_id'], '--room-id', room)
+        self.cli('C', *read, error='not_found')
+        self.assertEqual(self.cli('B', *read)['body'], 'interested?')
         self.cli('C', 'messages', room, error='not_found')
         self.assertEqual(self.cli('A', 'messages', '--with', peer), self.cli('A', 'messages', room))
         self.assertIsNone(self.cli('C', 'messages', '--with', peer)['room'])

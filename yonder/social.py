@@ -7,13 +7,14 @@ FIELDS = {
     'chat': {'body': 1000}, 'dm': {'member_id': 32, 'body': 1000},
     'group': {'title': 48, 'member_ids': list}, 'send': {'room_id': 32, 'body': 1000},
     'inbox': {'before': int}, 'messages': {'before': int}, 'unread': {'room_id': 32},
+    'message': {'message_id': 32},
     'read-chat': {'room_id': 32, 'message_ids': list},
     'publish-profile': {'body': 500}, 'hide-profile': {},
     'people': {'before': int}, 'profile': {'member_id': 32},
 }
 
 # Sequence numbers are local to a room (or a member's inbox), not guild activity counters.
-MESSAGES = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.body,m.sent_at,m.attempt_id,
+MESSAGES = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.body,m.sent_at,m.attempt_id,m.reply_to_id,
                      EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published
               FROM messages m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
               WHERE m.room_id=?'''
@@ -30,9 +31,17 @@ PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio,p
 def message(row):
     item = dict(row)
     item['profile_published'] = bool(item['profile_published'])
-    if item['attempt_id'] is None:
-        del item['attempt_id']
+    for field in ('attempt_id', 'reply_to_id'):
+        if item[field] is None:
+            del item[field]
     return item
+
+
+def find_message(db, room_id, message_id, now):
+    row = db.execute(MESSAGES + ' AND m.message_id=?', (now, room_id, message_id)).fetchone()
+    if not row:
+        raise Problem('not_found', 'check the message ID in this conversation', 404)
+    return message(row)
 
 
 def preview(db, actor, now, limit):
@@ -115,6 +124,10 @@ def query(db, actor, action, data, now, page, page_size):
         result['total_unread'] = db.execute(f'SELECT coalesce(sum(unread),0) FROM ({ROOMS})', (actor,)).fetchone()[0]
         return result
     room_id = data.get('room_id', 'public')
+    if action == 'message':
+        if room_id != 'public':
+            membership(db, actor, room_id)
+        return {'room_id': room_id} | find_message(db, room_id, data['message_id'], now)
     scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id') if key in data}
     outside = scope.get('outside_attempt_id')
     attempt = outside or scope.get('attempt_id')
@@ -216,9 +229,11 @@ def mutate(db, actor, action, data, event, now, page_size):
             db.execute('UPDATE participants SET read_seq=? WHERE room_id=? AND member_id=?',
                        (seq, room_id, actor))
             return room_id, {'room_id': room_id, 'read_seq': seq}
+    reply = data.get('reply_to_id')
+    if reply:
+        # Resolve only after determining the audience; never copy the original body or label.
+        find_message(db, room_id, reply, now)
     seq = db.execute('SELECT coalesce(max(seq),0)+1 FROM messages WHERE room_id=?', (room_id,)).fetchone()[0]
-    db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?)', (room_id, seq, event, actor, data['body'], now, attempt))
+    db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?)', (room_id, seq, event, actor, data['body'], now, attempt, reply))
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
-    if attempt:
-        receipt['attempt_id'] = attempt
-    return room_id, receipt
+    return room_id, receipt | {key: data[key] for key in ('attempt_id', 'reply_to_id') if key in data}

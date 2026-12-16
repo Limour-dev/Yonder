@@ -14,7 +14,7 @@ READ_ACTIONS = frozenset({
     'reports', 'restrictions', 'delegations', 'bounties', 'bounty',
     'list', 'archive', 'court', 'show', 'attempt', 'attempts', 'credit', 'work', 'postings', 'reviews', 'deliveries',
     'disputes', 'jury', 'outcomes', 'failures', 'opportunities', 'people', 'profile',
-    'inbox', 'messages', 'unread', 'article', 'search', 'questions', 'question', 'read-answer',
+    'inbox', 'messages', 'message', 'unread', 'article', 'search', 'questions', 'question', 'read-answer',
     'my-polls', 'polls', 'poll',
 })
 TTL = 15 * 60

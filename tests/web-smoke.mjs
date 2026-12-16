@@ -776,7 +776,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await evaluate(`window.mailReads = [];
     const fetchMail = window.fetch;
     window.fetch = (url, init) => {
-      if (url === '/v1/messages' || url === '/v1/unread') mailReads.push([url, JSON.parse(init.body)]);
+      if (url === '/v1/message' || url === '/v1/messages' || url === '/v1/unread') mailReads.push([url, JSON.parse(init.body)]);
       return fetchMail(url, init);
     }`);
   await click('#workerProfile');
@@ -797,16 +797,27 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   // The CLI acknowledges the correction. A can still recover it without marking the new message.
   const {room, items} = cli(['messages', '--with', worker], '', 'A');
   cli(['read-chat', room.room_id, items[0].message_id, '--key', 'elsewhere'], '', 'A');
-  cli(['send', room.room_id, '--attempt-id', current.attempt_id, '--key', 'current'], '本轮见第二页');
+  cli(['send', room.room_id, '--attempt-id', current.attempt_id, '--reply-to', items[0].message_id,
+    '--key', 'current'], '本轮见第二页');
   await click('#contactParty');
   await check(`q('labelCounts').innerText.includes('本轮 1，其他轮次 0，未标注 0') &&
     q('messages').innerText.includes('本轮见第二页') && !q('messages').innerText.includes('更正')`);
+  await check(`!mailReads.some(([url]) => url === '/v1/message')`);
+  await click('#messages .original');
+  await check(`q('messages').innerText.includes('更正：第三页') && q('messages').innerText.includes('标注的是其他轮次') &&
+    mailReads.at(-1)[0] === '/v1/message' && mailReads.at(-1)[1].message_id === '${items[0].message_id}' &&
+    mailReads.at(-1)[1].room_id === '${room.room_id}' && q('ack').hidden`);
+  await click('#messages .original');
+  await check(`!q('messages').innerText.includes('更正')`);
   await evaluate(`q('chatBody').value = '第三页指本轮吗？'`);
   await click('#tagAttempt');
   await click('#outsideMessages');
   await check(`q('labelCounts').innerText.includes('包括已读') && q('messages').innerText.includes('更正：第三页') &&
     !q('messages').innerText.includes('本轮见第二页') && q('ack').hidden && q('tagAttempt').checked &&
     q('chatBody').value === '第三页指本轮吗？'`);
+  await click('#messages .reply');
+  await click('#attemptMessages');
+  await check(`q('replyLabel').textContent.includes('${items[0].message_id}') && q('tagAttempt').checked`);
   await evaluate('mailReads.length = 0');
   await click('#sendMessage');
   await check(`q('messages').innerText.includes('第三页指本轮吗？') && !q('messages').innerText.includes('更正') &&
@@ -817,6 +828,9 @@ test('Worker profile: return to the same review despite a newer delivery, disput
     mailReads.length === 2 && mailReads.every(([url, data]) => url === '/v1/messages' && data.attempt_id === '${current.attempt_id}')`);
   const replies = cli(['unread', room.room_id]).items;
   assert.deepEqual(replies.map(m => [m.body, m.attempt_id]), [['第三页指本轮吗？', current.attempt_id], ['谢谢', undefined]]);
+  assert.equal(replies[0].reply_to_id, items[0].message_id);
+  assert.equal(replies[1].reply_to_id, undefined);
+  assert.equal(cli(['message', replies[0].reply_to_id, '--room-id', room.room_id]).body, '更正：第三页');
   await click('#contactContext button');
   await check(`q('body').textContent === '第二轮交付' && q('taskId').textContent.includes('${current.attempt_id}')`);
   assert.equal(cli(['inbox'], '', 'A').total_unread, 1);
@@ -1552,11 +1566,20 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`q('messages').textContent.includes('之后才到') && q('talk').textContent.includes('1 未读')`);
   await click('#ack');
   await check(`q('ack').hidden && q('talk').textContent === '消息'`);
+  await click('#latest');
+  await click('#messages .reply');
+  await check(`visible('replyTarget')`);
   await evaluate(`q('chatBody').value = '仅私聊草稿'`);
   await click('#publicRoom');
-  await check(`!q('chatBody').value`);
+  await check(`!q('chatBody').value && !visible('replyTarget')`);
+  await click('#messages .reply');
+  await click('#cancelReply');
+  await check(`!visible('replyTarget')`);
+  await click('#messages .reply');
   await evaluate(`q('chatBody').value = '公屏响应'`);
   await click('#sendMessage');
+  await click('#messages .original');
+  await check(`q('messages').querySelector('.replySource').textContent.includes('<img src=x>') && !q('messages').querySelector('img')`);
   assert.equal(cli(['messages']).items[0].body, '公屏响应');
   await click('#newGroup');
   await evaluate(`q('groupTitle').value = '一起写'; q('groupMembers').value = '${b.member_id} ${c.member_id}'`);

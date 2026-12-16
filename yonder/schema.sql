@@ -298,6 +298,7 @@ CREATE TABLE messages (
     body TEXT NOT NULL,
     sent_at TEXT NOT NULL,
     attempt_id TEXT REFERENCES attempts(id), -- optional DM label, not a submission
+    reply_to_id TEXT REFERENCES messages(message_id), -- same room, no inherited attempt label
     PRIMARY KEY (room_id,seq)
 ) STRICT;
 CREATE INDEX messages_by_attempt ON messages(room_id,attempt_id,seq) WHERE attempt_id IS NOT NULL;

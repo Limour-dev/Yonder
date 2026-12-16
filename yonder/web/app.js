@@ -186,6 +186,9 @@ async function api(action, data = {}, key) {
       $('detailPreview').hidden = true;
       throw Error('委托不存在或当前不可见，执行和待验收期间仅双方可查看。', {cause: 'task_hidden'});
     }
+    if ((action === 'message' || data.reply_to_id) && result.error === 'not_found') {
+      throw Error('本会话中找不到原消息，请核对会话和消息编号。');
+    }
     if (action === 'read-answer' && result.error === 'not_found') throw Error('未找到回答，请核对本公会的回答 ID。');
     if (['poll', 'open-poll', 'poll-vote'].includes(action) && result.error === 'not_found') {
       throw Error('提案不存在或不可见，请核对编号和所属群聊。');
@@ -1022,7 +1025,8 @@ function showUnread(count) {
   $('talk').textContent = count ? `消息（${count} 未读）` : '消息';
 }
 
-function chatLine({sender, name, profile_published, sent_at, body, preview, truncated, attempt_id}, origin) {
+function chatLine(item, origin, room) {
+  const {sender, name, profile_published, sent_at, body, preview, truncated, attempt_id, message_id, reply_to_id} = item;
   const line = text('div', '', 'chatLine');
   const author = text('button', name, 'quiet');
   author.dir = 'auto';
@@ -1036,6 +1040,33 @@ function chatLine({sender, name, profile_published, sent_at, body, preview, trun
   }
   line.append(text('small', new Date(sent_at).toLocaleString()),
     text('p', body ?? (preview + (truncated ? '…' : ''))));
+  // Only live conversation rows have a bound audience, never lobby or cached previews.
+  if (room) {
+    const reply = text('button', '回复', 'quiet reply');
+    reply.title = `回复消息 ${message_id}`;
+    reply.onclick = () => {
+      selectReply(item);
+      $('chatBody').focus();
+    };
+    line.append(reply);
+    if (reply_to_id) {
+      const label = origin ? '查看原消息（可能不属本轮）' : '查看原消息';
+      const toggle = text('button', label, 'quiet original');
+      const source = text('div', '', 'replySource');
+      toggle.title = `引用消息 ${reply_to_id}`;
+      toggle.onclick = () => run(async () => {
+        if (source.hasChildNodes()) {
+          source.replaceChildren();
+          toggle.textContent = label;
+          return;
+        }
+        const parent = await api('message', {room_id: room.room_id, message_id: reply_to_id});
+        source.append(text('small', `原消息 #${parent.seq} · 不计入本页`), chatLine(parent, origin, room));
+        toggle.textContent = '收起原消息';
+      });
+      line.append(toggle, source);
+    }
+  }
   return line;
 }
 
@@ -1593,12 +1624,23 @@ async function inbox(before = 0) {
   $('moreRooms').onclick = () => run(() => inbox(page.next_before));
 }
 
+function selectReply(item) {
+  const target = $('replyTarget');
+  target.hidden = !item;
+  target.dataset.id = item?.message_id ?? '';
+  $('replyLabel').textContent = item ? `回复 #${item.seq} · ${item.name} · 消息 ${item.message_id}` : '';
+}
+$('cancelReply').onclick = () => selectReply(null);
+
 // Bind each draft to its audience. Never carry private text into a public composer.
 function composer(action, {room_id, recipient = '', origin} = {}) {
   const form = $('compose');
   // Keep an unfinished clarification only while changing views of the same open task DM.
   const contact = origin && room_id ? `${room_id}:${origin.attempt_id}` : '';
-  if (!contact || form.dataset.contact !== contact || $('conversations').hidden) form.reset();
+  if (!contact || form.dataset.contact !== contact || $('conversations').hidden) {
+    form.reset();
+    selectReply(null);
+  }
   form.dataset.contact = contact;
   view('conversations');
   $('groupForm').reset();
@@ -1626,9 +1668,11 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
     if (action === 'dm') data.member_id = origin ? recipient : $('recipient').value;
     if (action === 'send') data.room_id = room_id;
     if (origin && $('tagAttempt').checked) data.attempt_id = origin.attempt_id;
+    if ($('replyTarget').dataset.id) data.reply_to_id = $('replyTarget').dataset.id;
     run(() => write(action, data, async receipt => {
       $('chatBody').value = '';
       $('tagAttempt').checked = false;
+      selectReply(null);
       // A send (including a receipt retry) isn't a request to read unrelated correspondence.
       const filter = origin ? 'attempt_id' : null;
       await Promise.all([thread(action === 'chat' ? null : receipt.room_id, {origin, filter}), inbox()]);
@@ -1683,7 +1727,7 @@ function renderThread(page, {unread, before, origin}) {
       $('proposal').append(targetButton(peer), payments);
     }
   }
-  $('messages').append(...items.map(item => chatLine(item, origin)));
+  $('messages').append(...items.map(item => chatLine(item, origin, room)));
   const outside = Boolean(page.outside_attempt_id);
   const filter = outside ? 'outside_attempt_id' : page.attempt_id ? 'attempt_id' : null;
   const counts = room.unread_by_label;

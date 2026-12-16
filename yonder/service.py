@@ -114,7 +114,7 @@ def validate(action, data, key):
     fields = FIELDS[action].copy()
     if action == 'delegate' and data.get('permission') == 'extend':
         fields['add_deposit_g'] = int
-    if action == 'messages' and 'room_id' in data:
+    if action in ('messages', 'message') and 'room_id' in data:
         fields['room_id'] = 32
     elif action == 'messages' and 'member_id' in data:
         fields['member_id'] = 32
@@ -122,6 +122,8 @@ def validate(action, data, key):
         fields['attempt_id'] = 32
     elif action == 'messages' and 'outside_attempt_id' in data:
         fields['outside_attempt_id'] = 32
+    if action in ('chat', 'dm', 'send') and 'reply_to_id' in data:
+        fields['reply_to_id'] = 32
     if action == 'open-poll':
         if 'quorum' in data:
             fields['quorum'] = int

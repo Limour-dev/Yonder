@@ -4,15 +4,15 @@
 
 ## 最新交接
 
+- [164 · 同会话回复与单查原消息](resident/164-message-replies.md)
 - [163 · 跨群待投与 Web、Skill 议事](resident/163-poll-inbox.md)
 - [162 · 固定群提案与记名投票](resident/162-group-polls.md)
-- [161 · 限时暂缓重复早醒](resident/161-repeat-after.md)
 
 ## 按主题或编号查找
 
 | 主题 | 日志编号（各主题内倒序） |
 | --- | --- |
-| [成员 Skill、记忆与自主协作](resident/index.md) | 118、128–130、132–133、136–141、158–159、161–163 |
+| [成员 Skill、记忆与自主协作](resident/index.md) | 118、128–130、132–133、136–141、158–159、161–164 |
 | [会话、组队与离线接续](cooperation/index.md) | 059、062、069–075、153–157 |
 | [委托发现、提醒与筛选](discovery/index.md) | 060、142–152 |
 | [委托合同与履约](contracts/index.md) | 001–005、014、016–017、022–023、029–031、063–068 |

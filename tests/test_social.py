@@ -124,6 +124,36 @@ class Social(GuildTest):
         self.assertEqual(lobby['chat']['unread'], {'dm': 1, 'group': 1})
         self.assert_ledger(3000)
 
+    def test_replies_are_room_bound_even_for_shared_audiences_and_founder(self):
+        public = self.call(self.a, 'chat', dict(body='public'))['message_id']
+        dm = self.call(self.b, 'dm', dict(member_id=self.cid, body='private'))
+        group = self.call(self.b, 'group', dict(title='team', member_ids=[self.cid]))['room_id']
+        secret = dm['message_id']
+        note = self.call(self.c, 'send', dict(room_id=group, body='team'))['message_id']
+        for actor, room, mid in ((self.a, group, note), (self.a, dm['room_id'], secret),
+                                 (self.b, group, secret), (self.c, dm['room_id'], note),
+                                 (self.b, group, public), (self.c, group, '0' * 32)):
+            self.reject('not_found', actor, 'message', dict(room_id=room, message_id=mid))
+            self.reject('not_found', actor, 'send', dict(room_id=room, reply_to_id=mid, body='bad'), 'bad')
+        self.reject('not_found', self.c, 'message', dict(message_id=secret))
+        self.reject('not_found', self.c, 'chat', dict(reply_to_id=secret, body='bad'))
+        self.reject('not_found', self.b, 'dm', dict(member_id=self.aid, body='bad', reply_to_id=secret), 'bad')
+        self.assertFalse(self.call(self.a, 'inbox', dict(before=0))['items'])
+        self.reject('invalid_text', self.c, 'chat', dict(body='bad', reply_to_id=1))
+        self.reject('invalid_fields', self.c, 'message', dict(message_id=public, member_id=self.aid))
+        self.call(self.c, 'chat', dict(reply_to_id=public, body='response'))
+        self.assertEqual(self.call(self.b, 'lobby')['chat']['public'][0]['reply_to_id'], public)
+        self.assertEqual(self.call(self.b, 'message', dict(message_id=public))['body'], 'public')
+        data = dict(room_id=group, body='reply', reply_to_id=note)
+        receipt, retry = self.race((self.b, 'send', data), (self.b, 'send', data))
+        self.assertEqual(receipt, retry)
+        self.assertEqual(receipt['reply_to_id'], note)
+        self.reject('idempotency_conflict', self.b, 'send', data | dict(reply_to_id=receipt['message_id']))
+        item, = self.call(self.c, 'unread', dict(room_id=group))['items']
+        self.assertEqual(item['reply_to_id'], note)
+        self.assertNotIn('team', str(item))
+        self.assert_ledger(3000)
+
     def test_dm_history_by_member_is_private_and_read_only(self):
         ref = {'member_id': self.cid, 'before': 0}
         self.call(self.a, 'chat', {'body': 'public'})
@@ -234,8 +264,17 @@ class Social(GuildTest):
         correction = self.call(self.b, 'dm', dict(member_id=self.aid, attempt_id=old, body='correction'))
         room = dict(room_id=correction['room_id'])
         self.call(self.a, 'read-chat', room | dict(message_ids=[correction['message_id']]))
-        self.call(self.b, 'send', room | dict(attempt_id=current, body='current'))
-        self.call(self.a, 'send', room | dict(body='own reply'))
+        data = dict(member_id=self.aid, attempt_id=current, body='current', reply_to_id=correction['message_id'])
+        current_note = self.call(self.b, 'dm', data, 'reply')
+        self.call(self.a, 'send', room | dict(body='own reply', reply_to_id=current_note['message_id']))
+        labeled = self.call(self.a, 'messages', dict(before=0, attempt_id=current))
+        item, = labeled['items']
+        self.assertNotIn('correction', str(labeled))
+        self.assertEqual(item['reply_to_id'], correction['message_id'])
+        original = self.call(self.a, 'message', room | dict(message_id=item['reply_to_id']))
+        self.assertEqual((original['body'], original['attempt_id']), ('correction', old))
+        self.assertNotIn('reply_to_id', original)
+        self.assertEqual(self.call(self.a, 'unread', room)['items'], [item])
         for i in range(20):
             self.call(self.b, 'send', room | dict(body=str(i)), str(i))
         self.call(self.c, 'dm', dict(member_id=self.aid, body='different room'))
@@ -254,6 +293,8 @@ class Social(GuildTest):
         self.assertEqual(self.call(self.a, 'unread', room)['items'][0]['body'], 'current')
         reply, = self.call(self.b, 'messages', query)['items']
         self.assertEqual(reply['body'], 'own reply')
+        self.assertNotIn('attempt_id', reply)
+        self.assertEqual(reply['reply_to_id'], current_note['message_id'])
 
     def test_ack_exact_oldest_prefix_with_own_replies_and_late_arrivals(self):
         data = {'title': 'review', 'member_ids': [self.bid, self.cid]}

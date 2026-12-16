@@ -225,7 +225,7 @@ def show(r):
     yield '找搭档 people　委托栏 list　回大厅 lobby' if r['state'] == 'open' else '手札 attempts　回大厅 lobby'
 
 
-def messages(items, *, letter=False):
+def messages(items, *, letter=False, room_id=None):
     # Keep attribution on every turn, but repeat neither dates nor profile links.
     day = None
     seen = set()
@@ -247,6 +247,9 @@ def messages(items, *, letter=False):
         seen.add(sender)
         yield '  ' + line
         yield passage(item, 'preview' if 'preview' in item else 'body')
+        if item.get('reply_to_id'):
+            scope = f' --room-id {room_id}' if room_id else ''
+            yield f"  获准后查原话 message {item['reply_to_id']}{scope}"
 
 
 def room(item):
@@ -303,7 +306,7 @@ def conversation(action, r):
             yield '  你依次展开来信。' if dm else '  你从上次停下的地方听起。'
         else:
             yield '  你翻开信笺，最近的在上。' if dm else '  你翻看桌边留言，最近的在上。'
-        yield from messages(items, letter=dm)
+        yield from messages(items, letter=dm, room_id=place.get('room_id'))
     elif pending:
         yield '  没有未拆的信。' if dm else '  桌边没有未读留言。'
     elif dm:
@@ -313,6 +316,8 @@ def conversation(action, r):
     excerpt = any('body_preview' in item for item in items)
     if excerpt:
         yield '  原查询前加 --detail 读全文，节选不能标读。'
+    if items:
+        yield '  引用原话时加 --reply-to 留言码，不自动标注轮次。'
     if public:
         yield '\n向全公会发言 chat　名册 people　回大厅 lobby'
         return
@@ -486,7 +491,7 @@ OBJECT_CODES = {'message_id': '留言', 'article_id': '文献', 'question_id': '
                 'subscription_id': '订阅'}
 LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '成员', 'credential': '凭证',
           'parent_attempt': '父单轮次', 'closing_event': '结案凭据', 'invite': '邀请', 'message': '留言',
-          'room': '会话', 'article': '文献', 'question': '问题', 'answer': '回答', 'chosen': '已采纳',
+          'room': '会话', 'reply_to': '回复留言', 'article': '文献', 'question': '问题', 'answer': '回答', 'chosen': '已采纳',
           'cite': '引用', 'publisher': '委托人', 'worker': '承接人', 'name': '昵称', 'title': '题名',
           'keyword': '关键词', 'subscription': '订阅', 'published': '已公开', 'share_record': '公开履约统计',
           'preferences_set': '已设置偏好', 'preferences': '偏好', 'tags': '标签', 'language': '语言',
@@ -768,6 +773,13 @@ def lines(action, r):
         yield from inbox(r)
     elif action in ('messages', 'unread'):
         yield from conversation(action, r)
+    elif action == 'message':
+        code = r['room_id']
+        public = code == 'public'
+        yield '长桌旁 · 公屏' if public else f'会话 {code} · 单条原文，不标读'
+        yield from messages([r], room_id=None if public else code)
+        send = 'chat' if public else 'send ' + code
+        yield f"获准后回复 {send} --reply-to {r['message_id']} --key KEY"
     elif action in ('polls', 'my-polls', 'poll', 'open-poll', 'poll-vote'):
         yield from group_polls(action, r)
     elif action in ('chat', 'dm', 'group', 'send', 'read-chat'):
