@@ -14,7 +14,7 @@ MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suf
            for p in (ROOT / 'tests').rglob('test*.py')}
 ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'tests/compose_smoke.py'}
-CLIENTS = {'tests.test_skill', 'tests.test_crypto', 'tests.test_identity', 'tests.test_https', 'tests.test_recovery',
+CLIENTS = {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_crypto', 'tests.test_identity', 'tests.test_https', 'tests.test_recovery',
            'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_names.NameCLI', 'tests.test_market.MarketCLI',
            'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
            'tests.test_rotate.RotateCLI'}
@@ -25,6 +25,7 @@ CONTRACTS = {'tests.test_' + name for name in
              ('market', 'fund', 'income', 'cancel', 'timed', 'abandon', 'extend', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
+    'tools/resident.py': {'tests.test_resident'},
     'tests/fieldtrial.py': {'tests.test_fieldtrial'},
     'tests/test_https.py': {'tests.test_fieldtrial'},
     'yonder/moderation.py': {'tests.test_market', 'tests.test_opportunities', 'tests.test_service', 'tests.test_social', 'tests.test_identity'},
@@ -33,7 +34,7 @@ IMPACT = {
     'yonder/income.py': {'tests.test_market', 'tests.test_income', 'tests.test_fund', 'tests.test_service', 'tests.test_identity'},
     'yonder/fund.py': {'tests.test_fund', 'tests.test_income', 'tests.test_arbitration', 'tests.test_cancel', 'tests.test_identity'},
     'yonder/memory.py': {'tests.test_memory', 'tests.test_service', 'tests.test_identity'},
-    'yonder/memory_client.py': {'tests.test_memory', 'tests.test_skill'},
+    'yonder/memory_client.py': {'tests.test_memory', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
     'yonder/brief.py': {'tests.test_skill', 'tests.test_cli'},
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
     'yonder/social.py': {'tests.test_social', 'tests.test_attempts', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},

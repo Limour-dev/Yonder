@@ -9,6 +9,7 @@ from tests import __main__ as runner
 class Selection(unittest.TestCase):
     def test_focus_and_merge(self):
         self.assertFalse(runner.affected(['docs/quickstart.md']))
+        self.assertEqual(runner.affected(['tools/resident.py']), {'tests.test_resident'})
         self.assertEqual(runner.affected(['tests/test_extend.py']), {'tests.test_extend'})
         self.assertEqual(runner.affected(['yonder/names.py', 'tests.test_names.Names']),
                          {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery',

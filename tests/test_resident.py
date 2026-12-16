@@ -1,0 +1,234 @@
+"""Real runner processes with a local fake CLI; no credentials or model calls."""
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+from tests.client import ClientCase
+
+if os.name == 'posix':
+    from tools import resident
+
+
+CLI = [sys.executable, '-I', str(Path(__file__).resolve().parents[1] / 'tools/resident.py')]
+FAKE = '''import json, os, sys, time
+from pathlib import Path
+with open('calls', 'a') as f:
+    print(json.dumps([sys.argv[1:], os.getenv('YONDER_KEY'), os.getenv('YONDER_MEMORY_KEY'),
+                      os.getenv('UNRELATED'), os.getenv('EXAMPLE')]), file=f)
+print('private output', flush=True)
+print('private error', file=sys.stderr)
+if Path('request').exists():
+    Path('wake-after').write_bytes(Path('request').read_bytes())
+if Path('sleep').exists():
+    time.sleep(20)
+if Path('fail').exists():
+    sys.exit(7)
+'''
+
+
+@unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
+class Resident(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name).resolve()
+        self.env = dict(os.environ, PATH=str(self.base) + os.pathsep + os.defpath,
+                        UNRELATED='private', YONDER_MEMORY_KEY='private', EXAMPLE='passed')
+        for name in ('pi', 'codex', 'agy'):
+            path = self.base / name
+            path.write_text(f'#!{sys.executable}\n' + FAKE)
+            path.chmod(0o700)
+        self.setup_home('pi')
+
+    def setup_home(self, harness):
+        self.home = self.base / ('resident ' + harness)
+        self.work = self.home / 'work'
+        self.config = self.home / 'resident.toml'
+        self.invoke('init', '--harness', harness)
+        skill = self.work / '.agents/skills/yonder'
+        (skill / 'scripts').mkdir(parents=True)
+        (skill / 'scripts/run.py').touch()
+        (skill / 'SKILL.md').touch()
+        (self.home / 'identity/member.key').touch(mode=0o600)
+
+    def invoke(self, action, *args, ok=True):
+        result = subprocess.run([*CLI, action, self.home, *args], text=True, env=self.env,
+                                capture_output=True, timeout=6)
+        self.assertNotIn('private output', result.stdout)
+        self.assertNotIn('private error', result.stderr)
+        self.assertEqual(result.returncode == 0, ok, result)
+        return result.stdout.strip()
+
+    def status(self):
+        return json.loads(self.invoke('status'))
+
+    def test_presets_and_environment(self):
+        for harness, flags in [('pi', ['--no-session', '-p']), ('agy', ['-p']),
+                               ('codex', ['exec', '--ephemeral', '--skip-git-repo-check'])]:
+            with self.subTest(harness=harness):
+                if harness != 'pi':
+                    self.setup_home(harness)
+                self.invoke('check')
+                self.assertEqual(self.invoke('tick'), 'idle')
+                self.assertFalse((self.work / 'calls').exists())
+                self.config.write_text(self.config.read_text().replace('pass_env = []', 'pass_env = ["EXAMPLE"]'))
+                self.invoke('resume')
+                self.assertEqual(self.invoke('tick'), 'ok')
+                self.assertEqual(self.invoke('tick'), 'idle')
+                args, key, memory, unrelated, example = json.loads((self.work / 'calls').read_text())
+                self.assertEqual(args[:-1], flags)
+                self.assertIn('wake', args[-1])
+                self.assertEqual(key, str(self.home / 'identity/member.key'))
+                self.assertEqual((memory, unrelated, example), (None, None, 'passed'))
+                self.assertEqual(self.status()['used'], 1)
+
+    def test_early_budget_and_restart(self):
+        self.config.write_text(self.config.read_text().replace('daily_limit = 30', 'daily_limit = 1'))
+        (self.work / 'request').write_text('320\n')
+        self.invoke('resume')
+        self.invoke('tick')
+        row = self.status()
+        self.assertTrue(row['early'])
+        self.assertGreaterEqual(row['due'], row['started'] + 320)
+        self.assertGreaterEqual(row['eligible_at'], (row['day'] + 1) * 86400)
+        cfg = resident.config(self.home)
+        self.assertEqual(resident.eligible(row, cfg, row['started'] - 86400), (row['eligible_at'], 1))
+        self.assertEqual(resident.eligible(row, cfg, row['eligible_at']), (row['due'], 0))
+        self.invoke('pause')
+        self.invoke('resume')
+        self.assertEqual(self.invoke('tick'), 'idle')
+        self.assertEqual(self.status()['due'], row['due'])
+
+    def test_invalid_or_stale_request(self):
+        cfg = resident.config(self.home)
+        path = self.work / 'wake-after'
+        for data in ('', '0', '-5', '299', '3600', '1' * 5000, '300; echo', '300\n301'):
+            path.write_text(data)
+            self.assertIsNone(resident.appointment(path, cfg))
+        path.write_text('300')
+        other = self.work / 'link'
+        other.symlink_to(path)
+        self.assertIsNone(resident.appointment(other, cfg))
+        self.invoke('resume')
+        self.invoke('tick')
+        self.assertFalse(self.status()['early'])
+        self.assertFalse(path.exists())
+
+    def test_failure_no_retry_or_early(self):
+        (self.work / 'fail').touch()
+        (self.work / 'request').write_text('300')
+        self.invoke('resume')
+        self.assertEqual(self.invoke('tick', ok=False), 'failed')
+        row = self.status()
+        self.assertEqual(row['exit_code'], 7)
+        self.assertEqual(row['due'], row['started'] + 3600)
+        self.assertEqual(self.invoke('tick'), 'idle')
+
+    def test_custom_argv_timeout(self):
+        command = json.dumps([str(self.base / 'pi'), 'one; $(touch injected)'])
+        text = self.config.read_text().replace('["pi", "--no-session", "-p"]', command)
+        self.config.write_text(text.replace('timeout = 600', 'timeout = 1'))
+        (self.work / 'sleep').touch()
+        self.invoke('resume')
+        self.assertEqual(self.invoke('tick', ok=False), 'timeout')
+        self.assertFalse((self.work / 'injected').exists())
+        self.assertEqual(json.loads((self.work / 'calls').read_text())[0][0], 'one; $(touch injected)')
+        self.assertEqual(self.status()['used'], 1)
+
+    def test_concurrent_pause(self):
+        (self.work / 'sleep').touch()
+        self.invoke('resume')
+        with subprocess.Popen([*CLI, 'run', self.home], env=self.env, stdout=subprocess.PIPE, text=True) as proc:
+            try:
+                limit = time.monotonic() + 5
+                while not (self.work / 'calls').exists():
+                    self.assertLess(time.monotonic(), limit)
+                    time.sleep(0.05)
+                self.assertEqual(self.invoke('tick'), 'busy')
+                self.invoke('recover', ok=False)
+                self.invoke('pause')
+                while self.status()['result'] != 'stopped':
+                    self.assertLess(time.monotonic(), limit)
+                    time.sleep(0.05)
+            finally:
+                proc.terminate()
+                proc.wait(timeout=4)
+        self.assertTrue(self.status()['paused'])
+        self.assertEqual(self.status()['used'], 1)
+
+    def test_interrupted_start_requires_confirmation(self):
+        db = sqlite3.connect(self.home / 'clock.db')
+        with db:
+            db.execute("UPDATE clock SET result='running', paused=0, used=1")
+        db.close()
+        self.invoke('tick', ok=False)
+        self.invoke('recover')
+        self.assertEqual(self.invoke('tick'), 'idle')
+        row = self.status()
+        self.assertEqual((row['result'], row['used'], row['paused']), ('interrupted', 1, 1))
+        self.assertFalse((self.work / 'calls').exists())
+
+    def test_invalid_configuration_and_identity(self):
+        self.invoke('init', '--harness', 'pi', ok=False)
+        text = self.config.read_text()
+        for bad in ('0', 'true', '3601', '-1'):
+            self.config.write_text(text.replace('minimum = 300', 'minimum = ' + bad))
+            self.invoke('check', ok=False)
+        self.config.write_text(text)
+        (self.home / 'identity/member.key').chmod(0o644)
+        self.invoke('check', ok=False)
+        self.invoke('resume')
+        self.invoke('tick', ok=False)
+        self.assertEqual(self.status()['used'], 0)
+
+
+@unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
+class InstalledResident(ClientCase):
+    def test_fresh_process_reopens_synthetic_letter(self):
+        home = self.root / 'resident'
+        env = dict(os.environ, HOME=str(self.root), YONDER_PORT=self.port)
+
+        def run(action, *args):
+            return subprocess.check_output([*CLI, action, home, *args], env=env, text=True, timeout=15).strip()
+
+        run('init', '--harness', 'pi')
+        shutil.copytree(Path(CLI[-1]).parents[1] / 'skills/yonder', home / 'work' / resident.SKILL)
+        self.cli('A', 'join', 'publisher', self.guild / 'root.invite')
+        self.cli('A', 'invite', self.root / 'invite')
+        who = 'resident/identity'
+        self.cli(who, 'join', 'traveler', self.root / 'invite')
+        me = self.cli(who, 'me')
+        key = self.root / 'memory.key'
+        self.cli(who, 'memory-keygen', key)
+        env.update(YONDER_MEMORY_OWNER=f"{me['guild_id']}:{me['member_id']}", YONDER_MEMORY_KEY=str(key))
+        # Only the Harness is a stand-in. Each invocation uses the installed Skill.
+        probe = self.root / 'probe.py'
+        probe.write_text('''import json, subprocess, sys
+from pathlib import Path
+skill = [sys.executable, '-I', '-B', '.agents/skills/yonder/scripts/run.py', '--full']
+wake = json.loads(subprocess.check_output([*skill, 'wake']))
+letter = wake['private_memory'].get('letter')
+if not letter:
+    subprocess.run([*skill, 'remember', 'retry.sealed', '--kind', 'wake'], input=b'synthetic', check=True)
+    Path('wake-after').write_text('1')
+elif letter['body'] == 'synthetic':
+    Path('seen').write_text(wake['member_id'])
+''')
+        command = json.dumps([sys.executable, '-I', str(probe)])
+        cfg = resident.CONFIG.format(command=command).replace('minimum = 300', 'minimum = 1')
+        cfg = cfg.replace('pass_env = []', 'pass_env = ["YONDER_PORT", "YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]')
+        (home / 'resident.toml').write_text(cfg)
+        run('resume')
+        self.assertEqual(run('tick'), 'ok')
+        self.assertTrue(json.loads(run('status'))['early'])
+        time.sleep(1)
+        self.assertEqual(run('tick'), 'ok')
+        self.assertEqual((home / 'work/seen').read_text(), me['member_id'])
+        self.assertFalse(json.loads(run('status'))['early'])
