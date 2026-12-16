@@ -1,4 +1,5 @@
 """Real runner processes, isolated loopback guild and fake Harness; no model calls."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from unittest.mock import patch
@@ -452,6 +454,135 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
 
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
 class InstalledResident(ClientCase):
+    @contextmanager
+    def install_skill(self):
+        with tempfile.TemporaryDirectory(dir=self.root) as stage:
+            skill = Path(stage) / 'installed skill'
+            shutil.copytree(resident.SKILL, skill, ignore=shutil.ignore_patterns('__pycache__'))
+            for path in [skill, *skill.rglob('*')]:
+                path.chmod(0o500 if path.is_dir() else 0o400)
+            try:
+                yield skill
+            finally:
+                for directory in [skill, *skill.rglob('*')]:
+                    if directory.is_dir():
+                        directory.chmod(0o700)
+
+    def test_subcontract_across_skill_replacement(self):
+        # Only the server runs from source. Every member starts in the same empty project.
+        home, work = self.root / 'home', self.root / 'project'
+        home.mkdir(mode=0o700)
+        work.mkdir()
+        env = {who: dict(HOME=str(home), PATH=os.defpath, YONDER_AUTO_INSTALL='0',
+                         YONDER_KEY=str(home / who / 'member.key')) for who in 'ABC'}
+
+        def call(who, *args, body=b''):
+            return subprocess.check_output([sys.executable, '-I', '-B', skill / 'scripts/run.py', *args],
+                                           env=env[who], cwd=work, input=body, timeout=20).decode().strip()
+
+        def member(who, *args, body=b''):
+            return json.loads(call(who, '--full', *args, body=body))
+
+        def clock(action, *args):
+            return call('B', 'resident', action, *args)
+
+        with self.install_skill() as skill:
+            for who in 'ABC':
+                invite = self.guild / 'root.invite' if who == 'A' else home / 'A' / f'{who}.invite'
+                if who != 'A':
+                    member('A', 'invite', invite)
+                member(who, '--port', self.port, 'lobby', '--join', who, '--invite-file', invite)
+            identities = {who: member(who, 'me') for who in 'ABC'}
+            terms = ['--duration-seconds', '1800', '--allow-subcontract']
+            task = member('A', 'post', 'UTC', '--criteria', 'Expand UTC and explain its use',
+                          '--reward', '500', '--deposit', '100', *terms, '--key', 'post')['task_id']
+            offer, = member('B', 'list')['items']
+            self.assertEqual(offer['task_id'], task)
+            self.assertIn('Expand UTC', call('B', '--detail', 'show', task))
+            parent = member('B', 'take', task, '--version', '1', *terms, '--key', 'take')
+            child = member('B', 'post', 'Expansion', '--criteria', 'Expand UTC', '--reward', '200',
+                           '--deposit', '50', '--parent-attempt-id', parent['attempt_id'],
+                           '--target-member-id', identities['C']['member_id'], '--key', 'child')
+            self.assertFalse(list(work.iterdir()))
+            self.assertFalse(member('B', 'wake')['private_memory']['enabled'])
+            self.assertFalse((home / 'B/resident').exists())
+
+            # Opt in only B. The fake Harness gets no task IDs or conversation history.
+            me = identities['B']
+            owner = f"{me['guild_id']}:{me['member_id']}"
+            key, retry = home / 'memory.key', home / 'B/letter.sealed'
+            member('B', 'memory-keygen', key)
+            env['B'].update(YONDER_MEMORY_KEY=str(key), YONDER_MEMORY_OWNER=owner)
+            receipt = member('B', 'remember', retry, '--kind', 'wake', body=b'synthetic note')
+            harness = home / 'harness.py'
+            harness.write_text('''import json, os, subprocess, sys
+from pathlib import Path
+cmd = [sys.executable, '-I', '-B', Path(os.environ['SKILL']) / 'scripts/run.py']
+wake = json.loads(subprocess.check_output([*cmd, '--full', 'wake']))
+assert wake['private_memory']['letter']['body'] == 'synthetic note'
+Path('draft.txt').write_text('used to coordinate clocks')
+subprocess.run([*cmd, 'resident', 'schedule', '900'], check=True)
+''')
+            clock('init', '--harness', 'pi', '--owner', owner, '--workspace', work)
+            config = home / 'B/resident/resident.toml'
+            command = json.dumps([sys.executable, '-I', '-B', str(harness)])
+            text = config.read_text().replace('["pi", "--no-session", "-p"]', command)
+            config.write_text(text.replace('pass_env = []', 'pass_env = ["YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]'))
+            clock('check')
+            clock('resume')
+            self.assertEqual(clock('tick'), 'ok')
+            clock('pause')
+            before = json.loads(clock('status'))
+            self.assertEqual((before['paused'], before['early'], before['used']), (1, 1, 1))
+            draft = work / 'draft.txt'
+            files = [key, retry, draft, config, home / 'B/resident/clock.db',
+                     *(Path(e['YONDER_KEY']) for e in env.values())]
+            original = {p: p.read_bytes() for p in files}
+
+        self.assertFalse(skill.exists())
+        skill = self.enterContext(self.install_skill())
+        self.assertEqual({who: member(who, 'me') for who in 'ABC'}, identities)
+        clock('check')
+        self.assertEqual(clock('tick'), 'idle')
+        after = json.loads(clock('status'))
+        for field in ('paused', 'early', 'started', 'due', 'used', 'result'):
+            self.assertEqual(after[field], before[field], field)
+        for path, content in original.items():
+            self.assertTrue(path.read_bytes() == content, path.name)
+        alert, = member('C', 'opportunities', '--reason', 'target')['items']
+        self.assertEqual(alert['task_id'], child['task_id'])
+        self.assertIn(parent['attempt_id'], call('C', '--detail', 'show', alert['task_id']))
+        taken = member('C', 'take', alert['task_id'], '--version', '1', '--key', 'take')
+        member('C', 'submit', taken['attempt_id'], '--key', 'submit', body=b'Coordinated Universal Time')
+        self.assertIn('submitted:1', json.loads(clock('probe'))['reasons'])
+
+        # Resume from live data alone; old receipts are only the test oracle.
+        wake = member('B', 'wake')
+        self.assertEqual(wake['private_memory']['letter']['body'], 'synthetic note')
+        current = wake['work']['first']
+        for field in ('attempt_id', 'deadline_at'):
+            self.assertEqual(current[field], parent[field])
+        self.assertEqual((current['task_id'], current['child_reviews'], current['total_deposit_g']), (task, 1, 100))
+        review, = member('B', 'reviews', '--parent-attempt-id', current['attempt_id'])['items']
+        self.assertEqual(review['attempt_id'], taken['attempt_id'])
+        delivery = member('B', 'show', review['task_id'])['submission']['body']
+        self.assertEqual(delivery, 'Coordinated Universal Time')
+        self.assertIn(delivery, call('B', '--detail', 'show', review['task_id']))
+        self.assertEqual(member('B', 'retry-memory', key, retry), receipt)
+        pay = ['accept', review['attempt_id'], '--key', 'pay']
+        paid = member('B', *pay)
+        self.assertEqual(member('B', *pay), paid)
+        answer = delivery + ': ' + draft.read_text()
+        member('B', 'submit', current['attempt_id'], '--key', 'submit', body=answer.encode())
+        final, = member('A', 'reviews')['items']
+        self.assertIn(answer, call('A', '--detail', 'show', final['task_id']))
+        member('A', 'accept', final['attempt_id'], '--key', 'pay')
+        for who, expected in [('A', 500), ('B', 1300), ('C', 1200)]:
+            wallet = member(who, 'wallet')
+            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (expected, 0))
+        self.assertEqual(list(work.iterdir()), [draft])
+        self.assertFalse((home / '.yonder').exists())
+
     def test_shared_project_sessions_and_rotation(self):
         work = self.root / 'shared project'
         work.mkdir()
@@ -533,11 +664,7 @@ while not (Path('A.out').exists() and Path('B.out').exists()):
     def test_fresh_process_reopens_synthetic_letter(self):
         home = self.root / 'traveler/resident'
         work = self.root / 'project'
-        skill = self.root / 'installed skill'
-        shutil.copytree(resident.SKILL, skill, ignore=shutil.ignore_patterns('__pycache__'))
-        for path in [skill, *skill.rglob('*')]:
-            path.chmod(0o500 if path.is_dir() else 0o400)
-            self.addCleanup(path.chmod, 0o700)
+        skill = self.enterContext(self.install_skill())
         env = dict(os.environ, HOME=str(self.root), YONDER_PORT=self.port, YONDER_AUTO_INSTALL='0')
         env.pop('PYTHONPATH', None)
         env.pop('YONDER_HOME', None)

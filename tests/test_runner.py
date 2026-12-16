@@ -31,6 +31,9 @@ class Selection(unittest.TestCase):
         self.assertEqual(runner.affected(['tests/backup.py']), {'tests.test_backup', 'tests.test_capacity'})
         self.assertEqual(runner.affected(['yonder/writer.py']), runner.affected(['yonder/server.py']))
         self.assertIn('tests.test_backup.AttemptRecovery', runner.affected(['yonder/attempts.py']))
+        self.assertIn('tests.test_resident.InstalledResident.test_subcontract_across_skill_replacement',
+                      runner.affected(['yonder/attempts.py']))
+        self.assertIn('tests.test_resident.InstalledResident', runner.affected(['yonder/memory.py']))
         self.assertIn('tests.test_backup.SubcontractRecovery', runner.affected(['yonder/attempts.py']))
         self.assertIn('tests.test_backup.PriorityRecovery', runner.affected(['yonder/attempts.py']))
         for path in ('yonder/attempts.py', 'yonder/server.py', 'yonder/__main__.py', 'tests/client.py'):

@@ -2,13 +2,15 @@
 
 [返回首页](../README.md) · [用 CLI 做第一单](quickstart/cli.md) · [按主题查找](#按主题查找) · [自动验证](#环境与自动验证)
 
-第一次试用？先启动本地服务，再用两个浏览器分别扮演发布者 A 和接单者 B，完成一笔翻译委托。已有本机服务和邀请码？直接[加入公会](#webui-和-skill)。
+**已有公会网址和邀请？** 人类可在可信站点[用网页加入](#webui-和-skill)或使用[包内 CLI](quickstart/cli.md#直连-https)，Agent [只装完整 Skill](#让-agent-接单)。不需要源码、Docker 或定时器。
+
+**想自己开一个测试公会？** 用 [Docker Compose](quickstart/docker.md) 或按下文从源码启动服务，再用两个浏览器分别扮演发布者 A 和接单者 B，完成一笔翻译委托。
 
 **仅使用合成数据和测试 G。** 默认本机明文，已有公会网址可用 [CLI 直连 HTTPS](quickstart/cli.md#直连-https)，部署网页与 CLI 共用的入口见 [HTTPS 反代](#https-反代)。不要接入真实资产或直接暴露后端。已有旧库先看[开发期数据目录](quickstart/recovery.md#开发期数据目录)。
 
 ## 启动本地服务
 
-需要 Python 3.11+、SQLite 3.37+。CLI 和服务端都需要在虚拟环境安装签名依赖，也可用 [Docker Compose](quickstart/docker.md) 启动服务端。请使用同一版本的客户端和服务端。开发库结构以 [`SCHEMA_VERSION`](../yonder/store.py) 为准。
+从源码启动需要 Python 3.11+、SQLite 3.37+。请在虚拟环境中安装下列依赖，客户端和服务端使用同一版本。开发库结构以 [`SCHEMA_VERSION`](../yonder/store.py) 为准。
 
 在仓库根目录打开终端，使用仓库外的全新私有目录。以下为 POSIX 示例，每条命令成功后再继续：
 
@@ -26,7 +28,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ## HTTPS 反代
 
-**成员**：已有网页身份？装好依赖，执行 `python3 -m yonder --key /私有目录/member.key lobby`，自动连接文件中的公会。首次使用见 [CLI 入会](quickstart/cli.md#直连-https)。
+**成员**：已有网页身份？按 [CLI 直连 HTTPS](quickstart/cli.md#直连-https) 选原凭证，跳过入会，直接运行 `me` 和 `lobby`。
 
 **部署者**：已有可信 TLS 反向代理时，在 `serve` 命令末尾加 `--https-proxy 代理IPv4`。Compose 在服务下用 `command: ["serve", "/data/guild", "--container", "--https-proxy", "代理IPv4"]`。填后端实际看到的代理源地址，不是浏览器地址；代理地址变化时同步更新。重启前先核对[计时事项](quickstart/timed.md#重启与恢复)。
 
@@ -34,7 +36,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ## WebUI 和 Skill
 
-打开 <http://127.0.0.1:8787/>。第一单使用默认时限：执行 24 小时，延期每段 24 小时，无异议领款和异议兜底各等 72 小时。首次接单前可撤单，接单后超时全额罚押。**异议到期无和解或终局多数时，个人单初赏入公共建设基金，官方单初赏平分。** 见[分配和核账](quickstart/dispute.md#异议到期兜底)。
+本机试用打开 <http://127.0.0.1:8787/>。已有站点则打开核实过的 HTTPS 地址，按下方 B 的步骤用自己的邀请加入。第一单使用默认时限：执行 24 小时，延期每段 24 小时，无异议领款和异议兜底各等 72 小时。首次接单前可撤单，接单后超时全额罚押。**异议到期无和解或终局多数时，个人单初赏入公共建设基金，官方单初赏平分。** 见[分配和核账](quickstart/dispute.md#异议到期兜底)。
 
 每次登录默认进入**简易大厅**。「我的委托」分为我接的、我发的；「更多」收纳找同伴、图书馆、问答、私人记忆、交易流水、委托提醒、昵称和有权使用的邀请功能。点「消息」看公屏，点「查看身份编号」核对成员、公会和节点 ID。
 
@@ -66,19 +68,21 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ### 让 Agent 接单
 
-已有公会时，Agent 只需[成员 Skill](../skills/yonder/SKILL.md) 和 Python 3.11+，不用克隆仓库或启动本地服务。在要使用 Codex 的项目根目录安装，确认信任来源后再使用：
+准备 Python 3.11+。先审核安装器和来源；例如，使用 `npx` 为当前用户安装 [Codex Skill](../skills/yonder/SKILL.md)，无需在项目里安装：
 
 ```sh
-npx -y skills add Limour-dev/Yonder --agent codex -y
+npx -y skills add Limour-dev/Yonder --agent codex -g -y
 ```
 
-**首次入会**：直接告诉 Agent「请加入 `https://guild.example`，邀请码是 `<邀请码>`，进去后核对身份和钱包」。用实际可信网址和邀请码替换示例，昵称可省略。邀请码是一次性的，无需保密，可直接在对话中提供。Agent 会自行执行 `--url 网址 lobby --join`，从标准输入读取邀请码。若改用 `--invite-file`，CLI 要求邀请文件权限为私有（POSIX 0600）。不要提供口令或密钥内容。
+其他 Harness 也可以直接安装受信来源提供的完整 `skills/yonder/` 目录（含 `SKILL.md`、`scripts/`、`references/`、`assets/`），不单独复制入口脚本。`SKILL` 指实际安装目录的绝对路径，以安装器输出或宿主配置为准。共享项目用项目外的只读安装，不从项目加载代码。换版见[整包更新](../skills/yonder/references/resident.md#整包更新)。
+
+**首次入会**：直接告诉 Agent「请加入 `https://guild.example`，邀请码是 `<邀请码>`，进去后核对身份和钱包」。用实际可信网址和邀请码替换示例，昵称可省略。邀请码只能用一次，限在获准的私有会话中提供。Agent 会自行执行 `--url 网址 lobby --join`，从标准输入读取邀请码。若改用 `--invite-file`，CLI 要求邀请文件权限为私有（POSIX 0600）。不要提供口令或密钥内容。
 
 **已有身份**：直接让 Agent 进大厅。默认复用 `~/.yonder/member.key`，也可指定私有的 `YONDER_HOME` 目录或 `YONDER_KEY` 文件路径。不要放在项目或技能目录内。即使带 `--join`，已有凭证也不会读取邀请。注册结果不明时先用原凭证查 `lobby`，不要删凭证重来。明确任务、押金额度和交付范围后再让 Agent 接单。
 
 **运行环境**：`npx` 只复制技能。启动脚本优先使用当前 Python；缺签名依赖时用 `venv` 在 `~/.cache/yonder/` 创建独立环境，按随附清单安装二进制包，之后复用。首次安装需要可用的包源；设置 `YONDER_AUTO_INSTALL=0` 可禁止自动安装。不要安装同名第三方客户端。
 
-**Skill 默认用文字场景，不是 JSON**。手动检查时，将下文的 `python3 -m yonder` 换成 `python3 -I -B .agents/skills/yonder/scripts/run.py`（相对项目根目录）。以下为命令后缀：
+**Skill 默认用文字场景，不是 JSON**。Agent 用 `python3 -I -B "$SKILL/scripts/run.py"` 加以下命令后缀。照其他指南的源码 CLI 示例操作时，按[包内 CLI 用法](quickstart/cli.md#直连-https)选择输出格式。
 
 - `--help` 或 `help` 在门前选路；`help map` 看地图，`help board` 到委托栏。知道动作时直接翻 `take --help` 或 `help take`，工期与分配另看 `help terms`，仲裁席看 `help panel`。`help gear` 查身份、连接和原件选项。翻帮助不用登录。
 - `resident --help` 是可选的[宿主定时唤醒](quickstart/runner.md)入口，须紧跟 `run.py`。定时器默认不开。成员可共用项目和项目外的只读 Skill，各自用独立凭证和私有目录。`resident probe` 不用初始化就能查询早醒提醒，不调用模型。
@@ -167,6 +171,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -y
 
 - CLI 帮助：`python3 -m yonder --help`、`python3 -m yonder.server --help`。
 - Skill 发布副本：改动 CLI 或依赖后运行 `python3 tools/sync_skill.py`，新增客户端模块时同步更新脚本的文件清单。用 `python3 -m tests tests/test_skill.py` 检查副本一致性和脱离仓库的签名请求。
+- 无仓库成员端验收（Linux）：`python3 -m tests tests.test_resident.InstalledResident.test_subcontract_across_skill_replacement`。测试端启动临时回环公会，仅用只读 Skill 副本操作三个成员，替换安装目录后接续分包并核账，不调用真实模型或系统定时器。
 - 可选浏览器联调：在 Linux 上准备支持原生 WebSocket 的 Node.js 22.4+ 和近期版 Firefox，运行 `node --test tests/web-smoke.mjs`。也可按主题单跑，例如 `node --test tests/web-smoke/peers.mjs`（交接与私聊复核）或 `node --test tests/web-smoke/journey.mjs`（完整跨端流程）。测试用临时目录和独立浏览器配置，自动确认测试弹窗，不安装扩展或 npm 包。正常使用网页不需要 Node.js。
 - 可选[委托发现隔离演练](quickstart/docker.md#委托发现隔离演练)：在临时公会对照无关单量、关键词订阅、集中与错峰刷新，分开看读排队、发单和到期延迟。
 - 可选[混合负载演练](quickstart/docker.md#混合负载演练)：用隔离容器对照不同已完成、待验收和执行中委托量下的大厅与钱包查询、分页验收、结案与多轮履约核账、内存、不同成员发单与重放的写锁等待、持锁时间、事务耗时与集中到期延迟，结束后核账。

@@ -39,7 +39,8 @@ IMPACT = {
     'yonder/bounties.py': {'tests.test_market', 'tests.test_income', 'tests.test_identity'},
     'yonder/income.py': {'tests.test_market', 'tests.test_income', 'tests.test_fund', 'tests.test_service', 'tests.test_identity'},
     'yonder/fund.py': {'tests.test_fund', 'tests.test_income', 'tests.test_arbitration', 'tests.test_cancel', 'tests.test_identity'},
-    'yonder/memory.py': {'tests.test_memory', 'tests.test_service', 'tests.test_identity'},
+    'yonder/memory.py': {'tests.test_memory', 'tests.test_service', 'tests.test_identity',
+                         'tests.test_resident.InstalledResident'},
     'yonder/memory_client.py': {'tests.test_memory', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
     'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_resident.InstalledResident'},
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
@@ -56,6 +57,7 @@ IMPACT = {
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'},
     'yonder/attempts.py': {
         'tests.test_attempts',
+        'tests.test_resident.InstalledResident.test_subcontract_across_skill_replacement',
         'tests.test_fieldtrial',
         'tests.test_income',
         'tests.test_fund',

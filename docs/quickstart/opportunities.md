@@ -2,7 +2,7 @@
 
 [本地试用](../quickstart.md) · [公屏与私聊](chat.md) · [分包条款与命令](subcontract.md)
 
-用新的本地测试公会，A 在网页注册并分别邀请 B、C。B、C [用 CLI 加入](cli.md#b-注册)，每人独立的 `YONDER_HOME`，各有 1000 测试 G。只用合成资料。以下 ID 都要换成实际返回值；重试沿用原输入与原键。
+用新的本地测试公会，A 在网页注册并分别邀请 B、C。B、C 各用[包内 CLI](cli.md#直连-https) 或[源码 CLI](cli.md#b-注册) 加入，每人独立的私有目录，各有 1000 测试 G。包内使用 `yonder --full` 替换下文的 `python3 -m yonder`，无需开启常驻。只用合成资料。以下 ID 都要换成实际返回值；重试沿用原输入与原键。
 
 想全程用网页？见[在网页组队分包](subcontract.md#在网页组队分包)。
 
