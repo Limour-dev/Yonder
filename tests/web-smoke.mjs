@@ -923,7 +923,7 @@ test('Board: search live contracts, page through ties and clear filters', async 
   cli(['invite', `${root}/C.invite`]);
   cli(['join', '', `${root}/C.invite`], '', 'C');
   for (let i = 0; i < 22; i++) {
-    cli(['post', `稿件 ${i}`, '--criteria', i === 21 ? '其他' : '校对地名', '--reward', i ? '5' : '9',
+    cli(['post', `稿件 ${i}`, '--criteria', i === 21 ? '其他' : '校对地名 <b>港口</b>', '--reward', i ? '5' : '9',
       ...(i ? [] : ['--tag', '绘图', '--tag', 'GIS', '--language', 'zh-Hans']),
       '--deposit', '3', '--key', String(i)], '', 'C');
   }
@@ -970,6 +970,9 @@ test('Board: search live contracts, page through ties and clear filters', async 
   await check(`${first} === '稿件 0' && q('preferences').elements.tags.value === 'GIS 绘图'`);
   await click('#clearPreferences');
   await check(`!q('preferences').elements.tags.value && q('alertFilters').textContent.includes('偏好匹配（0）')`);
+  await evaluate(`q('watchWord').value = '地名'`);
+  await click('#subscribe button');
+  await check(`q('items').textContent.includes('「地名」匹配验收条件节选：校对地名 <b>港口</b>') && !q('items').querySelector('b')`);
   await click('#myJobs');
   await click('#postings');
   await check(`!visible('boardOptions')`);

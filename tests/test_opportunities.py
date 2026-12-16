@@ -56,6 +56,36 @@ class Opportunities(GuildTest):
         compare(at(10))
         self.assertIsNone(self.alerts(self.b, saved=True)['items'][0]['reason'])
 
+    def test_keyword_context_only_for_live_keyword_rows_on_the_requested_page(self):
+        for i, word in enumerate(['STRASSE', '港']):
+            self.call(self.b, 'subscribe', dict(keyword=word), str(i))
+        criteria = 'ß' * 200 + '北港 Straße' + '🌊' * 200
+        job = self.post('original', criteria=criteria)
+        self.post('title', title='Straße', criteria=criteria)
+        self.post('target', target_member_id=self.bid, criteria=criteria)
+        self.post('excluded', excluded_member_ids=[self.bid], criteria=criteria)
+        with patch.object(opportunities, 'keyword_match', wraps=opportunities.keyword_match) as explain:
+            self.assertEqual(self.call(self.b, 'lobby', dict(skip_tasks=True))['opportunities']['total'], 3)
+            self.assertEqual(self.alerts(self.b, reason='target')['total'], 1)
+            explain.assert_not_called()
+            direct, title, body = self.alerts(self.b)['items']
+            self.assertEqual(explain.call_count, 2)
+        self.assertNotIn('keyword_match', direct)
+        self.assertEqual(title['keyword_match'], dict(keyword='STRASSE', field='title'))
+        self.assertEqual(body['keyword_match'], dict(keyword='STRASSE', field='criteria',
+                                                     excerpt='ß' * 21 + '北港 Straße' + '🌊' * 24))
+        self.assertNotIn('criteria', body)
+        self.call(self.b, 'bookmark', job)
+        self.call(self.b, 'dismiss', job)
+        self.assertNotIn('keyword_match', self.alerts(self.b, saved=True)['items'][0])
+        self.call(self.c, 'take', job)
+        self.assertEqual(self.alerts(self.b, saved=True)['items'], [])
+
+    def test_keyword_excerpt_covers_matches_inside_casefold_expansions(self):
+        text = '前' * 40 + 'ß海ß' + '後' * 40
+        hit = opportunities.keyword_match(dict(title='港', criteria=text), 's海s')
+        self.assertEqual(hit['excerpt'], '前' * 24 + 'ß海ß' + '後' * 24)
+
     def test_keyword_signatures_are_only_a_prefilter(self):
         # '}' and '¼' hit the same high bit. 'abc' has both pairs in 'ab bc'.
         words = ['}', 'ABC', 'SS', '漁', 'i\u0307', '🌊', '%_']

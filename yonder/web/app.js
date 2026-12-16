@@ -922,6 +922,11 @@ function opportunity(row, filters) {
   if (row.tags || row.language) node.append(text('small', taskLabels(row)));
   const reason = {target: '指定给你', priority: `你优先至 ${row.priority_until}`,
     preference: '偏好匹配', keyword: '订阅匹配'}[row.reason];
+  if (row.keyword_match) {
+    const {keyword, field, excerpt} = row.keyword_match;
+    const source = field === 'title' ? '标题' : `验收条件节选：${excerpt}`;
+    node.append(text('small', `「${keyword}」匹配${source}`));
+  }
   const ref = {task_id: row.task_id, version: row.version};
   const actions = text('div', '', 'row');
   actions.append(currentTaskButton(row));

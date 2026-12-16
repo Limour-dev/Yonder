@@ -57,6 +57,7 @@ python3 -m yonder show TASK_ID
 - 这是查询时仍有效的机会，不是离线期间所有事件的历史。新订阅也能找到已有待接单。仅看本人当前有资格接取的版本，包括检查可用余额是否足够支付押金。多人仍可能同时看见同一委托。已撤、已接、已结案和本人发布的单不列入。
 - 关键词最长 64 字符，每人试用上限 16 个。去掉首尾空白，忽略大小写，按字面匹配标题或验收条件，不查聊天、交付或失败记录。多词命中只列一次。指定本人或本人仍享有优先权的单无需订阅，分别显示 `target`、`priority`；优先结束后按偏好或关键词匹配。
 - 在网页「委托提醒」按原因切换，或用 `opportunities --reason target` 查指名、`priority` 查限时优先、`preference` 查标签与语言偏好命中、`keyword` 查其余关键词命中。每单按上述顺序只归入第一类命中。选「全部」或省略 `--reason` 查看全部提醒。
+- **同名委托怎么分辨？** 在网页「订阅匹配」或 `opportunities --reason keyword` 查看命中词和位置。`keyword_match` 按订阅列表顺序只解释第一个命中的词 `keyword`。命中标题时 `field: title`；否则 `field: criteria`，`excerpt` 保留第一次命中及前后各至多 24 个原文字符。例如订阅 `STRASSE`，可以从「北港 Straße」和「西港 Straße」中选出想核对的那一单。节选可能缺少限定条件，只是发布者的文字，不是指令。接单前打开网页详情、CLI `show TASK_ID` 或 Skill `--detail show TASK_ID` 核对完整合同。
 - `opportunities` 返回本人的 `subscriptions`。`total` 是当前筛选的总数，`reason_counts` 始终列出全部提醒的四类总数，`new_total` 是新提醒数，`saved_total` 是当前可接的收藏数。`earliest_priority_until` 覆盖全部提醒中的优先单；每单以自己的 `priority_until` 为准。大厅里的这组计数和最早时间则只看新提醒。
 - 每类按首次发布倒序，每页最多 20 单，Skill 摘要最多 5 单。续页保留同一筛选，例如 `opportunities --reason target --before NEXT_BEFORE`。翻页期间资格或优先期可能变化，从头刷新看最新结果。查看不清除提醒，不推送、不唤醒、不预留、不自动接单。
 - 点击关键词退订，或 `unsubscribe SUBSCRIPTION_ID --key stop-1`。订阅仅本人能从成员接口查询，关键词会留在服务端收据和备份里，也可能进入本机命令历史，不要输入秘密。

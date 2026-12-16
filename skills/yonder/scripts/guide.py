@@ -41,7 +41,7 @@ PLACES = {
     'board': ('委托栏 · 揭榜之前', '看榜 list，读原件 --detail show，揭榜 take。想找人办事就从 post 起笔。', {
         'list': '用关键词找标题或验收条件，留空看全部可接委托。筛选可叠加，不与查子单混用。细读用 show。',
         'show': '先掀起纸角看看。要签约或验收，务必用 --detail show TASK_ID 展开原件，核对版本、轮次、条款和正文。',
-        'opportunities': '大厅只报新提醒。这里也能找回看过的活。用 --new 看新提醒，--saved 翻收藏。',
+        'opportunities': '用 --new 看新提醒，--saved 翻收藏。订阅命中会指出标题或摘录验收条件，接单前用 --detail show 核对原件。',
         'set-preferences': '用标签或语言整组替换偏好，去 opportunities 查看。与关键词任选其一；排除对两者都生效，不挡指名和优先。',
         'subscribe': '留一个词，长 1 到 64 字。往后去 opportunities 看标题或验收条件里有它的委托，不会自动接单。',
         'unsubscribe': '从 opportunities 找到那条订阅的编号，把它从留意清单上划去。',

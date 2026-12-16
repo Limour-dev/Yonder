@@ -132,7 +132,12 @@ def task(item):
         lines.append('最新和解提案来自 ' + item['latest_offer_actor'])
     if 'offer_status' in item:
         lines.append({'incoming': '对方已提案', 'outgoing': '你已提案', 'no_offer': '尚无提案'}[item['offer_status']])
-    if item.get('reason'):
+    if hit := item.get('keyword_match'):
+        source = '（标题）' if hit['field'] == 'title' else ''
+        lines.append('符合订阅 ' + quote(hit['keyword']) + source)
+        if 'excerpt' in hit:
+            lines.append('验收条件节选 ' + quote(hit['excerpt']))
+    elif item.get('reason'):
         lines.append({'keyword': '符合订阅', 'preference': '符合偏好', 'target': '指定给你', 'priority': '你有优先权'}[item['reason']])
     if 'seen' in item:
         marks = []

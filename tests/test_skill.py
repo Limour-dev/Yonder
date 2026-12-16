@@ -83,6 +83,11 @@ class Bundle(unittest.TestCase):
         self.assertIn('--before 7', result)
         self.assertNotIn('公屏', render('messages', {'items': []}))
         self.assertIn('完整编号', render('chat', {'warning': 'cache', 'event_id': 'a' * 32}))
+        hit = dict(keyword='港」', field='criteria', excerpt='港」\n往哪走？\x1b[31m')
+        row = dict(task_id='@t', title='海图', version=1, reason='keyword', keyword_match=hit)
+        page = render('opportunities', {'items': [row]})
+        self.assertIn('符合订阅 「港﹂」', page)
+        self.assertIn(r'验收条件节选 「港﹂\u000a往哪走？\u001b[31m」', page)
 
     def test_scene_reminders_and_ledger(self):
         stamp = '2026-12-09T10:00:03.123456+00:00'
@@ -399,6 +404,38 @@ class InstalledSkill(ClientCase):
         self.assertNotIn('指名任务 0', self.visit('opportunities', '--saved'))
 
     @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
+    def test_find_identical_titles_by_keyword_and_resume_without_cache(self):
+        self.pair()
+        self.visit('subscribe', 'STRASSE', '--key', 's')
+        for i, area in enumerate(['北港', '西港', '東港', '南港', '湾口']):
+            criteria = '核对地图图例与译名。' * 30 + f'范围：{area} Straße。保存原文。' + '附上对应页码。' * 30
+            job = self.cli('A', 'post', '地名校对 / Ortsnamen', '--reward', '31', '--deposit', '3',
+                           '--criteria', criteria, '--key', str(i))
+            if i == 0:
+                target = job['task_id']
+        lobby = self.visit('lobby')
+        self.assertIn('订阅命中 5 份', lobby)
+        self.assertNotIn('Straße', lobby)
+        page = self.visit('opportunities', '--new', '--reason', 'keyword')
+        self.assertEqual(page.count('验收条件节选'), 5)
+        self.assertNotIn('核对地图图例与译名。' * 4, page)
+        row, = [block for block in page.split('\n\n') if '北港 Straße' in block]
+        code = next(line.split()[0] for line in row.splitlines() if '地名校对' in line)
+        detail = self.visit('--detail', 'show', code)
+        self.assertIn(target, detail)
+        self.assertIn('附上对应页码。' * 30, detail)
+        self.visit('take', code, '--version', '1', '--key', 'once')
+        (self.root / 'B/references.sqlite3').unlink()
+        wake = self.visit('wake')
+        self.assertIn('订阅命中 4 份', wake)
+        fresh = next(line.split()[1] for line in wake.splitlines() if ' · 本轮 ' in line)
+        resumed = self.visit('--detail', 'show', fresh)
+        actual = self.cli('B', 'show', target)
+        for field in ('task_id', 'attempt_id', 'deadline_at'):
+            self.assertIn(actual[field], resumed)
+        self.assertEqual(actual['state'], 'working')
+
+    @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
     def test_scene_commission_round_trip(self):
         a, _ = self.pair()
         visit = self.visit
@@ -444,6 +481,8 @@ class InstalledSkill(ClientCase):
         matches = visit('opportunities')
         self.assertIn(code + '  「绘制渡口地图 0」', matches)
         self.assertIn('符合订阅', matches)
+        self.assertIn('「地图 0」（标题）', matches)
+        self.assertNotIn('验收条件节选', matches)
         preview = visit('show', code)
         self.assertIn('节选', preview)
         self.assertIn('--detail show ' + code, preview)

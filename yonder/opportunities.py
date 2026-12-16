@@ -153,7 +153,7 @@ def keyword_seqs(keywords):
 
 def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_saved=False):
     # Resolve eligibility at read time: a priority window can end without a write.
-    keywords = [rule['keyword'].casefold() for rule in rules]
+    keywords = {rule['keyword'].casefold(): rule['keyword'] for rule in rules}
     labels = LabelFilter(prefs)
     limit = deposit_limit(db, actor, now, funds)
     if not limit:
@@ -183,10 +183,11 @@ def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_s
               LEFT JOIN opportunity_marks m ON m.member_id=? AND m.task_id=t.id AND m.version=t.version
               WHERE t.state='open' AND t.publisher!=? AND c.deposit_g<=? AND {where} ORDER BY t.seq DESC'''
     for row in db.execute(sql, params):
-        keyword_hit = False
+        keyword_hit = None
         if keywords:
             title, criteria = row['title'].casefold(), row['criteria'].casefold()
-            keyword_hit = any(word in title or word in criteria for word in keywords)
+            keyword_hit = next((original for word, original in keywords.items()
+                                if word in title or word in criteria), None)
             if not keyword_hit and not row['candidate']:
                 continue
         terms = json.loads(row['terms'])
@@ -203,7 +204,29 @@ def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_s
             reason = 'keyword'
         # A saved version remains retrievable even after dismissal or unsubscribing.
         if (reason and not row['dismissed']) or (include_saved and row['bookmark_id']):
-            yield row, terms, reason
+            yield row, terms, reason, keyword_hit
+
+
+def keyword_match(row, keyword):
+    """Explain only the selected page, quoting the original text rather than its casefold."""
+    word = keyword.casefold()
+    if word in row['title'].casefold():
+        return {'keyword': keyword, 'field': 'title'}
+    text = row['criteria']
+    folded = text.casefold()
+    start = folded.index(word)
+    end = start + len(word)
+    if len(text) != len(folded):
+        # A match can even begin or end inside an expansion such as ß → ss.
+        offset = 0
+        for i, char in enumerate(text):
+            if offset <= start:
+                first = i
+            offset += len(char.casefold())
+            if offset >= end:
+                start, end = first, i + 1
+                break
+    return {'keyword': keyword, 'field': 'criteria', 'excerpt': text[max(0, start - 24):end + 24]}
 
 
 def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False, saved=False):
@@ -214,7 +237,8 @@ def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False,
     earliest = more = None
     total = new_total = saved_total = 0
     # Only the paged view needs saved versions that are no longer alerts.
-    for row, terms, match in matches(db, actor, now, rules, prefs, funds=funds, include_saved=bool(limit)):
+    candidates = matches(db, actor, now, rules, prefs, funds=funds, include_saved=bool(limit))
+    for row, terms, match, keyword in candidates:
         live = bool(match and not row['dismissed'])
         unseen = live and not row['seen']
         # The lobby reports only new alerts. List tabs cover all live alerts, across pages.
@@ -240,6 +264,8 @@ def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False,
         item.update({k: terms[k] for k in LABELS if k in terms})
         if 'official' in terms:
             item['official'] = terms['official']
+        if live and match == 'keyword':
+            item['keyword_match'] = keyword_match(row, keyword)
         items.append(item | {'reason': match, 'duration_seconds': terms['duration_seconds'],
                              'seen': bool(row['seen']), 'dismissed': bool(row['dismissed']),
                              'bookmark_id': row['bookmark_id'],
