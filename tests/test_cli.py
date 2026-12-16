@@ -140,12 +140,15 @@ class TwoClients(ClientCase):
                         '--duration-seconds', '300', '--key', 'start', body=b'chapter one')['poll_id']
         self.cli('C', 'poll-vote', poll, 'yes', '--share-with-space', '--with-reason', '--key', 'yes', body=b'why')
         share = ('--version', '2', '--share-with-future')
+        intro = self.cli('B', 'open-work', ref, 'intro', *share, '--key', 'intro', body=b'intro')['work_id']
         work = self.cli('B', 'open-work', ref, 'trial', *share, '--key', 'post', body=b'read')['work_id']
         self.cli('C', 'claim-work', work, *share, '--revision', '1', '--duration-seconds', '300', '--key', 'take')
         update = ('update-work', work, 'blocked', *share, '--revision', '2', '--key', 'stop')
         saved = self.cli('C', *update, body=b'missing intro')
         review = ('review-work', work, *share, '--revision', '3', '--note-id', saved['event_id'], '--key', 'check')
         checked = self.cli('B', *review, body=b'confirmed')
+        depend = ('work-dependency', work, 'add', intro, *share, '--revision', '3', '--key', 'link')
+        linked = self.cli('C', *depend)
         self.cli('C', 'leave-space', ref, '--version', '2', '--key', 'out')
         self.restore_snapshot('space-backup')
         self.assertEqual(self.cli('C', *accept), receipt)
@@ -155,13 +158,15 @@ class TwoClients(ClientCase):
         self.cli('C', 'poll', poll, error='not_found')
         self.cli('C', 'work-item', work, error='not_found')
         self.cli('C', 'work-reviews', work, error='not_found')
+        self.assertEqual(self.cli('C', *depend), linked)
+        self.assertEqual(self.cli('B', 'work-item', work)['prerequisites'][0]['work_id'], intro)
         self.assertEqual(self.cli('B', *review, body=b'confirmed'), checked)
         opinion, = self.cli('B', 'work-reviews', work)['items']
         self.assertEqual((opinion['body'], opinion['current'], opinion['note_id']), ('confirmed', False, saved['event_id']))
         self.assertEqual(self.cli('C', *update, body=b'missing intro'), saved)
         self.assertNotIn('missing intro', str(saved))
         board = self.cli('B', 'space-work', ref)['items'][0]
-        self.assertEqual((board['status'], board['revision']), ('open', 4))
+        self.assertEqual((board['status'], board['revision']), ('open', 5))
         self.assertEqual(self.cli('B', 'work-item', work)['note'], 'missing intro')
         self.assertEqual(self.cli('B', 'space-polls', ref)['items'][0]['poll_id'], poll)
         result = self.cli('B', 'poll', poll)

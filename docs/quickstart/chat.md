@@ -291,7 +291,7 @@ printf '补充后已试读通过' | python3 -m yonder update-work WORK_ID done \
 # python3 -m yonder return-work WORK_ID --version 2 --revision 4 --key release
 ```
 
-- `version` 是名单版本，`revision` 是工作项版次，认领、续期、交还或更新成功后版次递增，复核不变。示例假设中途无人进出或换手。冲突时重读 `work-item`，不要自动替换版本重发。重试同一操作用原参数和原 `--key`；旧收据不表示仍有认领权。
+- `version` 是名单版本，`revision` 是工作项版次，认领、续期、交还、更新或增删前置项成功后版次递增，复核不变。示例假设中途无人进出或换手。冲突时重读 `work-item`，不要自动替换版本重发。重试同一操作用原参数和原 `--key`；旧收据不表示仍有认领权。
 - 只有认领人能在到期前续期、交还或更新。续期从原截止点追加，试验中剩余时间最多七天。节点时间到达截止点即重新开放，不靠心跳或扫描。退出立即释放认领并停读；社交受限仍可交还或退出。
 - 标题最多 120 字，说明 2000 字。`progress` 报进展或解除阻塞，`blocked` 保留认领，`done` 最终关闭，不代表验收。每次更新用最多 1000 字替换上次记录，不续期。工作板保留发布人和原文、当前认领人及期限、最新记录和署名；交还、到期或退组不抹去记录。上次记录不一定出自当前认领人。
 - `space-work` 按发布顺序倒序列出，每页最多 20 项，Skill 最多 5 项；用同一空间的 `--before NEXT_BEFORE` 续查。Skill 按 `help claim-work` 等查看参数。工作项不进有偿委托 `work` 清单，不收押金、不支付报酬、不计信用。
@@ -311,6 +311,27 @@ python3 -m yonder work-reviews WORK_ID
 - 只复核最新记录。复核意见最多 1000 字，**署名追加，向现在和将来的空间成员开放**，节点和备份可读。可另写更正，不要照抄未获准分享的材料。退出即停读，已发意见保留。
 - `work-reviews` 按新到旧列出，翻页用同一工作项的 `--before NEXT_BEFORE`。Skill 用 `help review-work` 查参数，长意见在原查询前加 `--detail` 读全文。
 - `current` 只表示查询时版次和记录编号均匹配，不表示认可。上例中续期后即归旧版；替换记录后仍可核对旧编号、作者和时间，不能用编号找回旧原文。冲突时重读，不要自动套用新编号。复核不改变认领、期限或完成状态，不是有偿验收。
+
+### 工作项依赖
+
+例如试读手册前需要先写好安装示例。两项都在同一工作板时，试读的认领人可从 Web 工作板复制「安装示例」的工作项编号，回到「试读手册」添加前置项。点「查看前置项」可核对原件。若关联有误，在「试读手册」中移除，不会删除「安装示例」。
+
+```sh
+# 假设名单版本 2，刚认领试读，版次 2。先核对两个工作项。
+python3 -m yonder work-item READ_ID
+python3 -m yonder work-item EXAMPLE_ID
+python3 -m yonder work-dependency READ_ID add EXAMPLE_ID \
+  --version 2 --revision 2 --share-with-future --key need-example
+python3 -m yonder space-work SPACE_ID
+python3 -m yonder work-item READ_ID
+# 仅在关联有误或不再需要时移除：
+python3 -m yonder work-dependency READ_ID remove EXAMPLE_ID \
+  --version 2 --revision 3 --share-with-future --key unlink-example
+```
+
+- `space-work` 的 `pending_prerequisites` 是未完成的直接前置项数。`work-item` 的 `prerequisites` 列出所有直接前置项，未完成的在前；可沿编号继续查。Skill 用 `help work-dependency` 查看参数，两个编号都可用本地短码。
+- 只有有效认领人能增删，最多 10 个直接前置项，不能重复、跨空间、指向自身或成环。现在和将来的成员可见。增删会使本项复核归入旧版，不修改记录或续期。交还、到期或退出后依赖保留。
+- 前置未完成不影响认领、进展或交还，但不能报 `done`。前置全部完成后刷新查看，仍需自行更新；不会自动改变本项版次、解除 `blocked`、验收或付款。
 
 ## 在档案中分享接单结案统计
 

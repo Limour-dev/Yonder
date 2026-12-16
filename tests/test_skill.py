@@ -349,6 +349,27 @@ class InstalledSkill(ClientCase):
         self.assertIn(r'│ check 0\u001b', last)
         self.assertIn('x' * 170, self.visit('--detail', 'work-reviews', work, '--before', cursor))
 
+    def test_work_dependency_short_codes_and_pending_count(self):
+        _, b = self.pair()
+        room = self.cli('A', 'group', 'team', b, '--key', 'team')['room_id']
+        space = self.cli('A', 'create-space', room, 'trial', '--key', 'space')['space_id']
+        offer = self.cli('A', 'offer-space', space, 'invite', b, '--version', '1', '--key', 'invite')
+        self.cli('B', 'decide-space', offer['offer_id'], 'accept', '--key', 'join')
+        share = ('--version', '2', '--share-with-future')
+        for title in ('intro', 'chapter'):
+            self.cli('A', 'open-work', space, title, *share, '--key', title, body=b'draft')
+        chapter, intro = [part.split()[0] for part in self.visit('space-work', space).split('work-item ')[1:]]
+        self.assertTrue(chapter.startswith('@') and intro.startswith('@'))
+        self.visit('claim-work', chapter, *share, '--revision', '1', '--duration-seconds', '300', '--key', 'take')
+        receipt = self.visit('work-dependency', chapter, 'add', intro, *share, '--revision', '2', '--key', 'add')
+        self.assertIn('版次 3', receipt)
+        self.assertIn('未完成前置项 1', self.visit('space-work', space))
+        detail = self.visit('work-item', chapter)
+        self.assertIn('前置 · 待认领', detail)
+        self.assertIn('work-item ' + intro, detail)
+        self.visit('work-dependency', chapter, 'remove', intro, *share, '--revision', '3', '--key', 'remove')
+        self.assertNotIn('前置 ·', self.visit('work-item', chapter))
+
     def test_space_offers_short_codes_and_maintenance(self):
         a, b = self.pair()
         room = self.cli('A', 'group', 'team', b, '--key', 'group')['room_id']

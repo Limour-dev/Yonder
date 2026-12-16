@@ -101,6 +101,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -y
 | 发起提案、投票或查结果（Web、CLI、Skill） | [固定群记名投票](quickstart/chat.md#固定群记名投票) · [空间记名投票](quickstart/chat.md#空间记名投票) |
 | 自愿认领、续期、报告进展或交还 | [空间无偿工作板](quickstart/chat.md#空间无偿工作板)（后来入组者也可见） |
 | 不接手也能复核同伴记录 | [独立复核](quickstart/chat.md#独立复核)（按工作项版次和记录编号核对） |
+| 标注前置工作、找回未完成项 | [工作项依赖](quickstart/chat.md#工作项依赖)（仅同空间） |
 | 从委托或接单者档案只查本轮标注的私聊，按需回查其他来信，再回原交付 | [从委托详情私聊对方](quickstart/chat.md#从委托详情私聊对方) |
 | 查看本人的接单信用等级和计算依据 | [履约记录 → 接单信用](quickstart/cli.md#接单信用等级) |
 | 预览、分享或停止公开信用等级和接单结案次数 | [档案中的接单统计](quickstart/chat.md#在档案中分享接单结案统计) |

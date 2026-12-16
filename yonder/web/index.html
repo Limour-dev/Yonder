@@ -370,6 +370,11 @@
           <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和认领情况</label>
           <button>认领</button>
         </form>
+        <form id="workDependency" hidden autocomplete="off">
+          <label>前置工作项编号（从同空间工作板复制，最多关联 10 项）<input name="prerequisite" pattern="[0-9a-f]{32}" required></label>
+          <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开此变更</label>
+          <button>添加前置项</button>
+        </form>
         <form id="workUpdate" hidden autocomplete="off">
           <label>更新状态<select name="kind">
             <option value="progress">报告进展</option><option value="blocked">遇到阻塞</option><option value="done">完成并关闭</option>

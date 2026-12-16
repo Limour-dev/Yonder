@@ -36,6 +36,7 @@ PLACES = {
         'renew-work': '期限内本人主动续期。先核对 work-item，到期不能续。',
         'return-work': '本人交还未到期的认领，工作项重开，保留最新说明。',
         'update-work': '本人报进展 progress、阻塞 blocked 或最终完成 done。标准输入最多 1000 字，替换最新说明，不续期。',
+        'work-dependency': '在本人认领期内给工作项添加 add 或移除 remove 同空间前置项，最多 10 项，不得成环。前置未完成时不能报完成。',
         'review-work': '独立复核同伴最新记录。记录作者和当前认领人不能写。标准输入最多 1000 字，署名追加，不算认领或验收。',
         'work-reviews': '按新到旧查看独立复核。旧版意见不确认新版。长文用 --detail work-reviews 核对。',
         'open-space-poll': '先用 space 核对名单和版本，向全体提案。标准输入写全文。截止前选民退出即终止，不转票。',

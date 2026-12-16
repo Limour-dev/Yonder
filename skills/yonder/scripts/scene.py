@@ -390,6 +390,8 @@ def space_work(action, r):
     yield f"无偿工作板 · space {r['space_id']}　名单版本 {r['version']} · 后来加入的成员也可见"
     for item in r.get('items', [r]):
         yield f"{quote(item['title'])}　{labels[item['status']]} · 版次 {item['revision']}　work-item {item['work_id']}"
+        if item.get('pending_prerequisites'):
+            yield f"  未完成前置项 {item['pending_prerequisites']}"
         if item.get('claimant_id'):
             yield f"  {item['claimant_id']} 认领至 {when(item['expires_at'])}"
     if action == 'space-work':
@@ -397,6 +399,10 @@ def space_work(action, r):
         return
     yield f"  发布人 {r['author_id']}"
     yield passage(r, 'body')
+    for link in r['prerequisites']:
+        yield f"  前置 · {labels[link['status']]}　{quote(link['title'])}　work-item {link['work_id']}"
+    if any(link['status'] != 'done' for link in r['prerequisites']):
+        yield '前置项尚未完成，暂不能报完成。'
     if r.get('note'):
         yield f"  上次记录 {r['note_id']} · {labels[r['note_kind']]}　{r['note_author_id']}　{when(r['noted_at'])}"
         yield passage(r, 'note')
@@ -405,6 +411,7 @@ def space_work(action, r):
         yield '自愿认领 help claim-work'
     elif r['status'] != 'done':
         yield '仅认领人：更新 help update-work　续期 help renew-work　交还 help return-work'
+        yield '增删前置项 help work-dependency'
     yield f"工作板 space-work {r['space_id']}"
 
 
@@ -964,7 +971,7 @@ def lines(action, r):
                     'send-space', 'space-messages', 'space-message'):
         yield from spaces(action, r)
     elif action in ('space-work', 'work-item', 'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work',
-                    'review-work', 'work-reviews'):
+                    'review-work', 'work-reviews', 'work-dependency'):
         yield from space_work(action, r)
     elif action in ('handoffs', 'handoff', 'offer-handoff', 'decide-handoff'):
         yield from handoffs(action, r)

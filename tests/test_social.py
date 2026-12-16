@@ -352,9 +352,9 @@ class Spaces(GuildTest):
         data = self.ref | dict(version=version, member_id=peer, kind=kind)
         return dict(offer_id=self.call(self.b, 'offer-space', data, key)['offer_id'])
 
-    def board_item(self, version=1):
+    def board_item(self, version=1, key='test'):
         plan = self.ref | dict(version=version, title='chapter one', body='read the draft', share_with_future=True)
-        return dict(work_id=self.call(self.b, 'open-work', plan)['work_id'])
+        return dict(work_id=self.call(self.b, 'open-work', plan, key)['work_id'])
 
     def test_work_lease_race_renew_expire_and_same_holder_reclaim(self):
         self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
@@ -433,6 +433,71 @@ class Spaces(GuildTest):
         self.call(self.a, 'decide-space', self.offer(self.aid, version=3, key='again') | dict(response='accept'), 'again')
         self.reject('space_changed', self.a, 'claim-work', lease, 'stale')
         self.assertIsNone(self.call(self.a, 'work-item', ref)['claimant_id'])
+
+    def test_dependencies_follow_live_work_across_expiry_and_handoff(self):
+        ref, other = self.board_item(), self.board_item(key='other')
+        claim = dict(version=1, revision=1, duration_seconds=60, share_with_future=True)
+        link = ref | dict(version=1, revision=2, operation='add', prerequisite_id=other['work_id'], share_with_future=True)
+        self.reject('work_changed', self.b, 'work-dependency', link | dict(revision=1))
+        lease = self.call(self.b, 'claim-work', ref | claim)
+        self.reject('invalid_fields', self.b, 'work-dependency', link | dict(share_with_future=False))
+        self.reject('invalid_fields', self.b, 'work-dependency', link | dict(operation='swap'))
+        receipt = self.call(self.b, 'work-dependency', link)
+        self.assertEqual((receipt['revision'], receipt['expires_at']), (3, lease['expires_at']))
+        self.reject('work_changed', self.b, 'work-dependency', link, 'stale')
+        self.reject('duplicate_dependency', self.b, 'work-dependency', link | dict(revision=3), 'dup')
+        done = dict(version=1, revision=3, kind='done', body='checked', share_with_future=True)
+        self.reject('unfinished_prerequisites', self.b, 'update-work', ref | done)
+        self.call(self.b, 'update-work', ref | done | dict(kind='blocked'), 'blocked')
+        self.call(self.b, 'claim-work', other | claim, 'other')
+        self.now = lease['expires_at']
+        self.reject('work_changed', self.b, 'work-dependency', link | dict(revision=4, operation='remove'), 'late')
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        item = self.call(self.c, 'work-item', ref)
+        first, = item['prerequisites']
+        self.assertEqual((first['status'], first['claimant_id'], first['work_id']), ('open', None, other['work_id']))
+        self.assertNotIn('body', first)
+        page = self.ref | dict(before=0)
+        self.assertEqual(self.call(self.c, 'space-work', page)['items'][1]['pending_prerequisites'], 1)
+        self.call(self.c, 'claim-work', ref | claim | dict(version=2, revision=4))
+        self.reject('space_changed', self.c, 'work-dependency', link | dict(revision=5))
+        self.reject('work_changed', self.b, 'work-dependency', link | dict(version=2, revision=5), 'wrong')
+        self.call(self.b, 'claim-work', other | claim | dict(version=2, revision=2), 'again')
+        self.call(self.b, 'update-work', other | done | dict(version=2))
+        self.assertEqual(self.call(self.c, 'space-work', page)['items'][1]['pending_prerequisites'], 0)
+        item = self.call(self.c, 'work-item', ref)
+        self.assertEqual((item['status'], item['revision'], item['note_kind']), ('claimed', 5, 'blocked'))
+        self.assertEqual(item['prerequisites'][0]['status'], 'done')
+        self.call(self.c, 'update-work', ref | done | dict(version=2, revision=5))
+        self.assertEqual(self.call(self.b, 'work-dependency', link), receipt)
+        self.reject('idempotency_conflict', self.b, 'work-dependency', link | dict(operation='remove'))
+        self.assert_ledger(3000)
+
+    def test_dependency_scope_bound_and_concurrent_cycles(self):
+        a, b, c = [self.board_item(key=k)['work_id'] for k in 'abc']
+        claim = dict(version=1, revision=1, duration_seconds=60, share_with_future=True)
+        for ref in (a, b, c):
+            self.call(self.b, 'claim-work', claim | dict(work_id=ref), ref)
+        data = dict(version=1, revision=2, operation='add', share_with_future=True)
+        link = data | dict(work_id=a, prerequisite_id=b)
+        self.reject('not_found', self.a, 'work-dependency', link)
+        self.reject('dependency_cycle', self.b, 'work-dependency', link | dict(prerequisite_id=a))
+        space = self.call(self.b, 'create-space', self.plan, 'other')['space_id']
+        plan = dict(space_id=space, version=1, title='secret', body='text', share_with_future=True)
+        outside = self.call(self.b, 'open-work', plan, 'outside')['work_id']
+        self.reject('not_found', self.b, 'work-dependency', link | dict(prerequisite_id=outside))
+        self.call(self.b, 'work-dependency', link)
+        race = self.race((self.b, 'work-dependency', data | dict(work_id=b, prerequisite_id=c), 'bc'),
+                         (self.b, 'work-dependency', data | dict(work_id=c, prerequisite_id=a), 'ca'))
+        self.assertEqual(race.count('dependency_cycle'), 1)
+        self.assertEqual(sum(isinstance(result, dict) for result in race), 1)
+        self.call(self.b, 'work-dependency', link | dict(revision=3, operation='remove'), 'remove')
+        self.assertFalse(self.call(self.b, 'work-item', dict(work_id=a))['prerequisites'])
+        for i in range(10):
+            extra = self.board_item(key=str(i))['work_id']
+            self.call(self.b, 'work-dependency', link | dict(revision=4+i, prerequisite_id=extra), str(i))
+        self.reject('dependency_limit', self.b, 'work-dependency', link | dict(revision=14), 'limit')
+        self.assertEqual(len(self.call(self.b, 'work-item', dict(work_id=a))['prerequisites']), 10)
 
     def test_reviews_bind_exact_note_and_revision_without_taking_or_extending_work(self):
         self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
@@ -516,6 +581,8 @@ class Spaces(GuildTest):
         self.reject('restricted', self.c, 'renew-work', target | dict(duration_seconds=10))
         self.reject('restricted', self.c, 'update-work', target | dict(kind='done', body='text', share_with_future=True))
         self.reject('restricted', self.c, 'review-work', target | dict(note_id=ref['work_id'], body='text', share_with_future=True))
+        self.reject('restricted', self.c, 'work-dependency', target | dict(operation='add', prerequisite_id=ref['work_id'],
+                                                                          share_with_future=True))
         self.assertEqual(self.call(self.c, 'return-work', target)['status'], 'open')
 
     def test_space_poll_snapshot_references_and_newcomer_exit(self):

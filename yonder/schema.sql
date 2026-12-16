@@ -371,6 +371,13 @@ CREATE TABLE space_work (
 CREATE INDEX work_board ON space_work(space_id,seq);
 CREATE INDEX work_by_claimant ON space_work(space_id,claimant_id);
 
+CREATE TABLE work_dependencies (
+    work_id TEXT NOT NULL REFERENCES space_work(work_id),
+    prerequisite_id TEXT NOT NULL REFERENCES space_work(work_id),
+    PRIMARY KEY (work_id,prerequisite_id),
+    CHECK (work_id<>prerequisite_id)
+) STRICT, WITHOUT ROWID;
+
 -- Reviews refer to an update event without retaining replaced note text.
 CREATE TABLE work_reviews (
     seq INTEGER PRIMARY KEY,

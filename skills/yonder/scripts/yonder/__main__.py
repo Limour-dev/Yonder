@@ -145,15 +145,18 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     update_work = commands.add_parser('update-work', help='replace the latest note from stdin; done is final')
     review_work = commands.add_parser('review-work', help='append an independent opinion on a peer note from stdin')
     review_work.add_argument('--note-id', required=True, help='latest note_id from work-item')
-    for command in (open_work, claim_work, renew_work, return_work, update_work, review_work):
+    dependency = commands.add_parser('work-dependency', help='edit a prerequisite during your active claim')
+    for command in (open_work, claim_work, renew_work, return_work, update_work, review_work, dependency):
         command.add_argument('--version', type=int, required=True, help='current space roster version')
         if command is not open_work:
             command.add_argument('work_id')
             command.add_argument('--revision', type=int, required=True, help='item revision from work-item')
     update_work.add_argument('kind', choices=('progress', 'blocked', 'done'))
+    dependency.add_argument('operation', choices=('add', 'remove'))
+    dependency.add_argument('prerequisite_id', help='work_id of the prerequisite in the same space')
     for command in (claim_work, renew_work):
         command.add_argument('--duration-seconds', type=int, required=True, help='seconds to add; at most 7 days remaining')
-    for command in (open_work, claim_work, update_work, review_work):
+    for command in (open_work, claim_work, update_work, review_work, dependency):
         command.add_argument('--share-with-future', action='store_true', required=True,
                              help='share your ID and board content with current and future space members')
     offer = commands.add_parser('offer-handoff', help='share a time-limited plaintext summary',
@@ -528,7 +531,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                     publish_bounty, enter, reject, award, cancel_bounty,
                     open_poll, space_poll, poll_vote, review, respond, offer, decide,
                     create, nominate, answer_space, leave, send_space,
-                    open_work, claim_work, renew_work, return_work, update_work, review_work,
+                    open_work, claim_work, renew_work, return_work, update_work, review_work, dependency,
                     arbitrate, vote, recuse, replace, appeal,
                     prefs, subscribe, unsubscribe, seen, bookmark, unbookmark, dismiss, share, withdraw, ask, answer, choose,
                     opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):

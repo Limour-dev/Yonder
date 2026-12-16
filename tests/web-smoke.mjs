@@ -200,6 +200,27 @@ test('Opt-in spaces: join, establish, invite, transfer and leave across clients'
     q('spaceContent').textContent.includes('<i>check</i>') && !q('spaceContent').querySelector('i')`);
   await click('#spaceContent > button');
   await check(`visible('workReview') && q('spaceContent').textContent.includes('已完成')`);
+  const third = cli(['open-work', space_id, 'links', ...share, '--key', 'links'], 'links', 'C').work_id;
+  const prerequisite = cli(['open-work', space_id, '<i>intro</i>', ...share, '--key', 'intro'], 'intro', 'C').work_id;
+  await click('#spaceContent > button');
+  await check(`q('spaceContent').textContent.includes('${prerequisite}')`);
+  await click('#spaceContent article:nth-of-type(2) button');
+  await click('#workLease input[type=checkbox]');
+  await click('#workLease button');
+  await check(`visible('workDependency')`);
+  await evaluate(`q('workDependency').elements.prerequisite.value='${prerequisite}'; q('workDependency').elements.share.checked=true`);
+  await click('#workDependency button');
+  await check(`q('spaceContent').textContent.includes('前置 · 待认领 · <i>intro</i>') && !q('spaceContent').querySelector('i') &&
+    q('workUpdate').querySelector('[value=done]').disabled && !q('workDependency').elements.share.checked`);
+  assert.equal(cli(['work-item', third], '', 'C').prerequisites[0].work_id, prerequisite);
+  await click('#spaceContent article button');
+  await check(`!visible('workDependency') && q('spaceContent').textContent.includes('${prerequisite}')`);
+  await click('#spaceContent > button');
+  await check(`q('spaceContent').textContent.includes('未完成前置项 1')`);
+  await click('#spaceContent article:nth-of-type(2) button');
+  await click('#spaceContent article button:nth-of-type(2)');
+  await check(`!q('workUpdate').querySelector('[value=done]').disabled`);
+  assert.deepEqual(cli(['work-item', third], '', 'C').prerequisites, []);
   await click('#spaceContent > button');
   await click('#spaceContent > button');
   await click('#spaceContent > button:last-child');

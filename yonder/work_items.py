@@ -14,8 +14,10 @@ FIELDS = {
     'update-work': {**TARGET, 'kind': 8, 'body': 1000, 'share_with_future': bool},
     'review-work': {**TARGET, 'note_id': 32, 'body': 1000, 'share_with_future': bool},
     'work-reviews': {'work_id': 32, 'before': int},
+    'work-dependency': {**TARGET, 'operation': 6, 'prerequisite_id': 32, 'share_with_future': bool},
 }
 MAX_LEASE = 7 * 86400  # Trial bound on remaining time, not a limit on voluntary renewals.
+MAX_PREREQUISITES = 10  # Bound the direct links returned with one work-item.
 MISSING = ('not_found', 'choose a work item in a current space', 404)
 CHANGED = ('work_changed', 'refresh work-item and check the revision and lease', 409)
 
@@ -36,6 +38,39 @@ def detail(db, actor, ref, now):
     item = dict(row)
     del item['seq']
     return effective(item, now)
+
+
+def prerequisites(db, item, now):
+    rows = db.execute('''SELECT p.work_id,p.title,p.status,p.claimant_id,p.expires_at
+                         FROM work_dependencies d JOIN space_work p ON p.work_id=d.prerequisite_id
+                         WHERE d.work_id=? AND p.space_id=? ORDER BY p.status='done',p.seq''',
+                      (item['work_id'], item['space_id']))
+    return [effective(dict(row), now) for row in rows]
+
+
+def change_dependency(db, item, data):
+    ref, target = item['work_id'], data['prerequisite_id']
+    if data['operation'] == 'remove':
+        if not db.execute('DELETE FROM work_dependencies WHERE work_id=? AND prerequisite_id=?', (ref, target)).rowcount:
+            raise Problem(*MISSING)
+        return
+    if data['operation'] != 'add':
+        raise Problem('invalid_fields', 'choose add or remove')
+    if not db.execute('SELECT 1 FROM space_work WHERE work_id=? AND space_id=?', (target, item['space_id'])).fetchone():
+        raise Problem(*MISSING)
+    links = db.execute('SELECT prerequisite_id FROM work_dependencies WHERE work_id=?', (ref,)).fetchall()
+    if any(row[0] == target for row in links):
+        raise Problem('duplicate_dependency', 'already a direct prerequisite', 409)
+    if len(links) >= MAX_PREREQUISITES:
+        raise Problem('dependency_limit', f'at most {MAX_PREREQUISITES} direct prerequisites')
+    # Include the target itself; UNION visits each reachable item once even on converging paths.
+    cycle = db.execute('''WITH RECURSIVE reachable(id) AS (
+                              SELECT ? UNION SELECT d.prerequisite_id FROM work_dependencies d
+                              JOIN reachable r ON d.work_id=r.id
+                          ) SELECT 1 FROM reachable WHERE id=?''', (target, ref)).fetchone()
+    if cycle:
+        raise Problem('dependency_cycle', 'cannot depend on this work item directly or indirectly', 409)
+    db.execute('INSERT INTO work_dependencies(work_id,prerequisite_id) VALUES (?,?)', (ref, target))
 
 
 def reviews(db, actor, data, now, page):
@@ -60,11 +95,16 @@ def reviews(db, actor, data, now, page):
 
 def query(db, actor, action, data, now, page):
     if action == 'work-item':
-        return detail(db, actor, data['work_id'], now)
+        item = detail(db, actor, data['work_id'], now)
+        item['prerequisites'] = prerequisites(db, item, now)
+        return item
     if action == 'work-reviews':
         return reviews(db, actor, data, now, page)
     space = spaces.current(db, actor, data['space_id'])
-    sql = '''SELECT work_id,title,revision,status,claimant_id,expires_at FROM space_work WHERE space_id=?'''
+    sql = '''SELECT work_id,title,revision,status,claimant_id,expires_at,
+                    (SELECT count(*) FROM work_dependencies d JOIN space_work p ON p.work_id=d.prerequisite_id
+                     WHERE d.work_id=w.work_id AND p.space_id=w.space_id AND p.status<>'done') AS pending_prerequisites
+             FROM space_work w WHERE space_id=?'''
     params = (space['space_id'],)
     if before := data['before']:
         anchor = db.execute('SELECT seq FROM space_work WHERE space_id=? AND work_id=?', (*params, before)).fetchone()
@@ -116,6 +156,8 @@ def mutate(db, actor, action, data, event, now):
         item['expires_at'] = expires
     elif action == 'return-work':
         item.update(status='open', claimant_id=None, expires_at=None)
+    elif action == 'work-dependency':
+        change_dependency(db, item, data)
     else:
         kind = data['kind']
         if kind not in ('progress', 'blocked', 'done'):
@@ -123,6 +165,8 @@ def mutate(db, actor, action, data, event, now):
         item.update(note_id=event, note=data['body'], note_kind=kind, noted_at=now, note_author_id=actor,
                     status='claimed' if kind == 'progress' else kind)
         if kind == 'done':
+            if any(p['status'] != 'done' for p in prerequisites(db, item, now)):
+                raise Problem('unfinished_prerequisites', 'check work-item for unfinished prerequisites', 409)
             item.update(claimant_id=None, expires_at=None)
 
     item['revision'] += 1

@@ -1826,7 +1826,7 @@ function socialButton(label, action) {
 
 function spaceView(...nodes) {
   view('spacePanel');
-  for (const form of [$('newSpace'), $('spaceInvite'), $('spacePost'), $('newWork'), $('workLease'), $('workUpdate'), $('workReview')]) {
+  for (const form of [$('newSpace'), $('spaceInvite'), $('spacePost'), $('newWork'), $('workLease'), $('workUpdate'), $('workReview'), $('workDependency')]) {
     form.reset();
     form.hidden = true;
     form.onsubmit = null;
@@ -1954,8 +1954,9 @@ async function workBoard(space_id, before = 0) {
   if (!page.items.length) content.append(text('p', '还没有工作项。'));
   for (const item of page.items) {
     const node = document.createElement('article');
-    node.append(text('strong', item.title), text('small', leaseLabel(item)),
+    node.append(text('strong', item.title), text('small', `${leaseLabel(item)} · 工作项 ${item.work_id}`),
       socialButton('查看工作项', () => workItem(item.work_id)));
+    if (item.pending_prerequisites) node.append(text('small', `未完成前置项 ${item.pending_prerequisites}`));
     content.append(node);
   }
   if (page.next_before) content.append(socialButton('更早的工作项', () => workBoard(space_id, page.next_before)));
@@ -1988,6 +1989,32 @@ async function workReviews(work_id, before = 0) {
   if (page.next_before) content.append(socialButton('更早的复核', () => workReviews(work_id, page.next_before)));
 }
 
+function workDependencies(item, target) {
+  const content = $('spaceContent');
+  const edit = (operation, prerequisite_id) => write('work-dependency',
+    {...target, operation, prerequisite_id, share_with_future: true}, workReceipt);
+  for (const link of item.prerequisites) {
+    const node = document.createElement('article');
+    node.append(text('strong', `前置 · ${workStatus[link.status]} · ${link.title}`), text('small', link.work_id),
+      socialButton('查看前置项', () => workItem(link.work_id)));
+    if (item.claimant_id === member) node.append(socialButton('移除前置项', () => {
+      if (confirm('确认不再依赖此项，并向现在和将来的空间成员公开此变更？')) return edit('remove', link.work_id);
+    }));
+    content.append(node);
+  }
+  const pending = item.prerequisites.some(link => link.status !== 'done');
+  if (pending) content.append(text('p', '前置项尚未完成，暂不能报完成。请在前置项完成后刷新。'));
+  if (item.claimant_id !== member) return;
+  $('workUpdate').elements.kind.querySelector('[value="done"]').disabled = pending;
+  const form = $('workDependency');
+  form.hidden = false;
+  form.onsubmit = event => {
+    event.preventDefault();
+    const id = form.elements.prerequisite.value.trim();
+    run(() => edit('add', id));
+  };
+}
+
 async function workItem(work_id) {
   const item = await api('work-item', {work_id});
   const target = {work_id, version: item.version, revision: item.revision};
@@ -2009,6 +2036,7 @@ async function workItem(work_id) {
       };
     }
   }
+  workDependencies(item, target);
   content.append(text('p', workScope));
   const claiming = item.status === 'open';
   if (!claiming && item.claimant_id !== member) return;
