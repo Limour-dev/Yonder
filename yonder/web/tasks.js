@@ -4,7 +4,7 @@ import {advanced, view, renderAccount} from './account.js';
 import {list} from './listings.js';
 import {renderClosing, attemptCard, card, review, reviewTime} from './cards.js';
 import {budgetButton} from './market.js';
-import {newConversation, showProfile} from './chat.js';
+import {newConversation, showProfile, bindDirectory} from './chat.js';
 
 export {childJobs, show, openEditor};
 
@@ -362,6 +362,7 @@ function renderContact({task_id, attempt_id, publisher, worker, worker_name}) {
   const profile = $('workerProfile');
   const recipient = member === publisher ? worker : member === worker ? publisher : null;
   button.hidden = !attempt_id || !recipient;
+  bindDirectory(recipient, attempt_id);
   profile.hidden = button.hidden || member !== publisher;
   button.onclick = profile.onclick = null;
   if (button.hidden) return;
@@ -514,6 +515,7 @@ function commit(action, data, prompt) {
       $('submit').reset();
       $('abandon').reset();
     }
+    bindDirectory(null);
     for (const id of ['workerProfile', 'contactParty', 'claim', 'decline', 'cancel', 'sponsorship', 'subcontract', 'extension', 'submit', 'withdrawal', 'accept', 'claimPayment', 'negotiation']) $(id).hidden = true;
     // The receipt is final. The following detail lookup is just another cancellable read.
     unlockAfterReceipt();

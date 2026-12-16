@@ -112,6 +112,8 @@ def pages(commands):
         if action in ('work-reviews', 'work-checkpoints'):
             page.add_argument('work_id')
         if action == 'messages':
+            page.add_argument('--headers-only', action='store_true', default=argparse.SUPPRESS,
+                              help='list IDs, senders, times, labels and reply links without reading message bodies')
             target = page.add_mutually_exclusive_group()
             target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
             target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,

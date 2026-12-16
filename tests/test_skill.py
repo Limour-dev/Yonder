@@ -1121,6 +1121,16 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn('会话未读来信：本轮 0，其他轮次 0，未标注 0', checked)
         self.assertNotIn('revised', checked)
         self.assertIn('messages --outside-attempt-id ' + label, checked)
+        headers = self.visit('messages', '--headers-only', '--outside-attempt-id', label)
+        self.assertIn('消息目录', headers)
+        self.assertIn('--room-id', headers)
+        for text in ('revised', 'please accept', 'correction', 'source 2', 'read-chat'):
+            self.assertNotIn(text, headers)
+        code = next(line.split('信笺 ')[1].split()[0] for line in headers.splitlines() if '信笺 ' in line)
+        room = headers.split('--room-id ')[-1].split()[0]
+        selected = self.visit('--detail', 'message', code, '--room-id', room)
+        self.assertIn('answer 2 should be revised', selected)
+        self.assertNotIn('please accept', selected)
         outside = self.visit('messages', '--outside-attempt-id', label)
         self.assertIn('answer 2 should be revised', outside)
         self.assertIn('please accept now', outside)

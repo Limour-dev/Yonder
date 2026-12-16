@@ -26,7 +26,8 @@ def messages(items, *, letter=False, room_id=None):
             line += '　档案 profile ' + sender
         seen.add(sender)
         yield '  ' + line
-        yield passage(item, 'preview' if 'preview' in item else 'body')
+        if 'preview' in item or 'body' in item or 'body_preview' in item:
+            yield passage(item, 'preview' if 'preview' in item else 'body')
         if item.get('reply_to_id'):
             scope = f' --room-id {room_id}' if room_id else ''
             yield f"  获准后查原话 message {item['reply_to_id']}{scope}"
@@ -56,6 +57,7 @@ def conversation(action, r):
     place = r.get('room')
     outside = r.get('outside_attempt_id')
     attempt = outside or r.get('attempt_id')
+    headers = ' --headers-only' if r.get('headers_only') else ''
     if attempt:
         if outside:
             yield f'私信 · 轮次 {attempt} 筛选外的来信（含已读）：其他轮次或未标注。'
@@ -66,12 +68,12 @@ def conversation(action, r):
             yield (f"  会话未读来信：本轮 {counts['matching']}，其他轮次 {counts['other']}，"
                    f"未标注 {counts['unlabeled']}。")
             if outside:
-                yield f'  回看本轮标注 messages --attempt-id {attempt}'
+                yield f'  回看本轮标注 messages --attempt-id {attempt}{headers}'
             else:
                 if counts['other'] or counts['unlabeled']:
                     yield '  筛选外还有未读。若补充对不上，向对方确认轮次。'
                 if place['read_seq'] or counts['other'] or counts['unlabeled']:
-                    yield f'  获准后查筛选外来信（含已读） messages --outside-attempt-id {attempt}'
+                    yield f'  获准后查筛选外来信（含已读） messages --outside-attempt-id {attempt}{headers}'
         yield '  私信不替代正式交付，也不是付款授权。'
     if not place:
         yield '信箱 · 你们还没有私信往来。\n拟第一封信 dm　回信箱 inbox'
@@ -81,6 +83,15 @@ def conversation(action, r):
     pending = action == 'unread'
     items = r['items']
     yield '长桌旁 · 公屏' if public else room(place)
+    if headers:
+        yield '  消息目录（含已读）· 未取正文，不标读。'
+        yield from messages(items, letter=dm, room_id=place.get('room_id'))
+        if items:
+            scope = '' if public else f" --room-id {place['room_id']}"
+            yield f'  获准后单查 --detail message 留言码{scope}'
+        else:
+            yield '  这页没有消息。'
+        return
     if items:
         if pending:
             yield '  你依次展开来信。' if dm else '  你从上次停下的地方听起。'

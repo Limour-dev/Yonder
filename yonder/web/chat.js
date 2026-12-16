@@ -7,7 +7,7 @@ import {startReview} from './peers.js';
 import {pollList, proposePoll} from './polls.js';
 import {openEditor, show} from './tasks.js';
 
-export {creditSummary, showUnread, chatLine, showProfile, thread, newConversation, inbox};
+export {creditSummary, showUnread, chatLine, showProfile, thread, newConversation, inbox, bindDirectory};
 
 function showUnread(count) {
   $('talk').textContent = count ? `消息（${count} 未读）` : '消息';
@@ -60,6 +60,53 @@ function chatLine(item, origin, room) {
     }
   }
   return line;
+}
+
+function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, room_id, attempt) {
+  const label = !attempt_id ? '未标注' : attempt_id === attempt ? '本轮' : `其他轮次 ${attempt_id}`;
+  const row = text('div', '', 'chatLine');
+  const body = text('pre', '');
+  body.hidden = true;
+  const open = socialButton('查看这条正文', async () => {
+    body.textContent = body.hidden ? (await api('message', {room_id, message_id})).body : '';
+    body.hidden = !body.hidden;
+    open.textContent = body.hidden ? '查看这条正文' : '收起正文';
+  });
+  row.append(text('strong', `${sender === member ? '我' : '对方'} · ${label}`),
+    text('small', `${new Date(sent_at).toLocaleString()} · ${message_id}` + (reply_to_id ? ` · 回复 ${reply_to_id}` : '')),
+    open, body);
+  return row;
+}
+
+// The directory stays on the contract. Never load a thread, reply source or composer here.
+function bindDirectory(peer, attempt) {
+  const button = $('dmHeaders');
+  const panel = $('dmDirectory');
+  function close() {
+    panel.replaceChildren();
+    panel.hidden = true;
+    button.textContent = '查双方私信目录';
+  }
+  close();
+  button.hidden = !peer || !attempt;
+  button.onclick = button.hidden ? null : () => run(() => panel.hidden ? load() : close());
+
+  let more;
+  async function load(before = 0) {
+    const page = await api('messages', {member_id: peer, headers_only: true, before});
+    if (!before) {
+      panel.replaceChildren(text('small', `与 ${peer} 的全部往来（含其他轮次和已读）。仅列目录，获准后再查单条正文。`),
+        socialButton('刷新目录', () => load()));
+      panel.hidden = false;
+      button.textContent = '收起私信目录';
+    } else more.remove();
+    if (!page.room) panel.append(text('p', '暂无双方私聊。'));
+    for (const item of page.items) panel.append(directoryLine(item, page.room.room_id, attempt));
+    if (page.next_before) {
+      more = socialButton('更早的私信目录', () => load(page.next_before));
+      panel.append(more);
+    }
+  }
 }
 
 function targetButton(memberId) {

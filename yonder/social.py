@@ -15,6 +15,8 @@ FIELDS = {
 }
 
 # Sequence numbers are local to a room (or a member's inbox), not guild activity counters.
+HEADERS = '''SELECT m.seq,m.message_id,m.sender,m.sent_at,m.attempt_id,m.reply_to_id
+             FROM messages m WHERE m.room_id=?'''
 MESSAGES = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.body,m.sent_at,m.attempt_id,m.reply_to_id,
                      EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published
               FROM messages m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
@@ -69,7 +71,8 @@ def peer_queue(db, actor, action, data, now, page, *, summary, sender, missing):
 
 def message(row):
     item = dict(row)
-    item['profile_published'] = bool(item['profile_published'])
+    if 'profile_published' in item:
+        item['profile_published'] = bool(item['profile_published'])
     for field in ('attempt_id', 'reply_to_id'):
         if item[field] is None:
             del item[field]
@@ -167,7 +170,7 @@ def query(db, actor, action, data, now, page, page_size):
         if room_id != 'public':
             membership(db, actor, room_id)
         return {'room_id': room_id} | find_message(db, room_id, data['message_id'], now)
-    scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id') if key in data}
+    scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'headers_only') if key in data}
     outside = scope.get('outside_attempt_id')
     attempt = outside or scope.get('attempt_id')
     if action == 'messages' and (attempt or 'member_id' in data):
@@ -191,7 +194,10 @@ def query(db, actor, action, data, now, page, page_size):
         room['members'] = roster(db, room_id, now)
     if action == 'unread':
         return {'room': room, 'items': incoming(db, actor, room, now, page_size)}
-    sql, params = MESSAGES, [now, room_id]
+    if data.get('headers_only'):
+        sql, params = HEADERS, [room_id]
+    else:
+        sql, params = MESSAGES, [now, room_id]
     if outside:
         # IS NOT includes unlabelled mail (NULL). Search both sides of the read cursor.
         sql += ' AND m.sender!=? AND m.attempt_id IS NOT ?'

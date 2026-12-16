@@ -210,6 +210,8 @@ class FieldTrial(HTTPSCase):
         sub = self.cli('B', 'post', '核对', '--criteria', '核对边界', '--reward', '200', '--deposit', '50',
                        '--parent-attempt-id', parent, '--target-member-id', c, '--key', 'post')['task_id']
         self.capture('offer')
+        self.assertEqual([json.loads(data) for path, data in self.relay.requests if path == '/v1/messages'],
+                         [dict(before=0, headers_only=True), dict(before=0, headers_only=True, member_id=b)])
         source = self.root / 'offer-from-source'
         self.trial('capture', 'offer', source, '--url', self.origin, '--key', self.root / 'C/member.key')
         self.assertEqual(json.loads(source.read_text())['record'],

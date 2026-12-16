@@ -129,7 +129,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
 
   // B mislabels a correction after retaking the same job. Never switch A's review to the old attempt.
   cli(['submit', current.attempt_id, '--key', 'revised'], '第二轮交付');
-  cli(['dm', publisher, '--attempt-id', third.attempt_id, '--key', 'wrong'], '更正：第三页');
+  const correction = cli(['dm', publisher, '--attempt-id', third.attempt_id, '--key', 'wrong'], '更正：第三页');
   await click('#reviews');
   await click('#items button');
   // Inspect the requests, not just the DOM: never preload other messages and hide them locally.
@@ -139,6 +139,17 @@ test('Worker profile: return to the same review despite a newer delivery, disput
       if (url === '/v1/message' || url === '/v1/messages' || url === '/v1/unread') mailReads.push([url, JSON.parse(init.body)]);
       return fetchMail(url, init);
     }`);
+  await click('#dmHeaders');
+  await check(`mailReads.length === 1 && mailReads[0][0] === '/v1/messages' && mailReads[0][1].headers_only === true &&
+    mailReads[0][1].member_id === '${worker}' && q('dmDirectory').innerText.includes('其他轮次 ${third.attempt_id}') &&
+    !q('dmDirectory').textContent.includes('更正')`);
+  await click('#dmDirectory .chatLine button');
+  await check(`mailReads.length === 2 && mailReads[1][0] === '/v1/message' &&
+    mailReads[1][1].room_id === '${correction.room_id}' && mailReads[1][1].message_id === '${correction.message_id}' &&
+    q('dmDirectory').innerText.includes('更正：第三页') && q('body').textContent === '第二轮交付'`);
+  await click('#reload');
+  await check(`q('dmDirectory').hidden && !q('dmDirectory').childElementCount && mailReads.length === 2`);
+  await evaluate(`mailReads.length = 0`);
   await click('#workerProfile');
   await click('#people .row button');
   await check(`mailReads.length === 1 && mailReads[0][0] === '/v1/messages' &&

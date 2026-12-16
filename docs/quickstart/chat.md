@@ -146,6 +146,22 @@ python3 -m yonder messages --with MEMBER_ID
 
 想核账时，在双方私聊点「核对双方赏金收付」，或用 `python3 -m yonder history --payments-with MEMBER_ID`。[按同伴查赏金](cli.md#按同伴核对双方赏金)只用成员 ID，不会把消息带入查询，也不会标读。
 
+### 先查目录再读单条
+
+如果只获准核对消息编号、发送人和时间，不要先打开私聊全文。经授权查看双方往来目录后，在委托详情点「查双方私信目录」。列表含已读、未标注和其他轮次，最近的在前。按本轮尝试编号辨认标注；回复只显示所指消息的编号。再获准阅读哪一条，就在那条旁点「查看这条正文」。刷新目录或收起时清空已展开的原文。未标注的补充也可能与本轮有关，有疑问就向原发送人核实。
+
+CLI 和 Skill 的 `messages` 可加 `--headers-only`，继续使用原来的查询范围。以下各选一条，不要为了找某一轮而自动扩大范围：
+
+```sh
+python3 -m yonder messages --headers-only --attempt-id CHILD_ATTEMPT_ID
+python3 -m yonder messages --headers-only --outside-attempt-id CHILD_ATTEMPT_ID
+python3 -m yonder messages --headers-only --with C_MEMBER_ID
+# 另获准后，用返回的 room.room_id 和选中的 message_id 查一条
+python3 -m yonder message MESSAGE_ID --room-id ROOM_ID
+```
+
+目录也适用于指定会话及公屏。翻页保留 `--headers-only` 和原筛选，追加 `--before NEXT_BEFORE`。服务端不返回消息正文或节选；会话名单、未读数和消息间的引用仍可能暴露联系，不能公开转发。目录和单查都不标读，不替代正式交付或付款授权。**目录不是受限凭证**，宿主应限制可执行的命令和参数。
+
 ## 按尝试标注和筛选私聊
 
 B 重接主单后再次请 C 查同名缩写。两轮子单的补充都在同一个私聊里；最近一条不一定在说最近一单。

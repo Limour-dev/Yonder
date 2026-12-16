@@ -117,7 +117,7 @@ def pending(read, phase, member_id):
         require(task['parent_attempt_id'], 'not a subcontract')
         # Only the participant checks the conversation. No message IDs or contents in reports.
         def senders(**filters):
-            chat = read('messages', before=0, **filters)
+            chat = read('messages', before=0, headers_only=True, **filters)
             return {m['sender'] for m in chat['items'] if m['sent_at'] <= task['created_at']}
 
         peer = task['publisher']

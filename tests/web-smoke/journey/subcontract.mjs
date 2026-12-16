@@ -109,6 +109,16 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   assert.equal(balance('C'), before[2] - 5);
   // B asks C for clarification in their existing DM, not the upstream conversation with A.
   await check(`!q('contactParty').hidden && q('contactParty').textContent === '私聊接单者'`);
+  // Even an unlabelled correction can be found without downloading the other bodies.
+  await click('#dmHeaders');
+  await check(`!q('dmDirectory').hidden && q('dmDirectory').textContent.includes('对方 · 未标注') &&
+    !q('dmDirectory').textContent.includes('已核对译名') && q('conversations').hidden`);
+  await click('#dmDirectory .chatLine button');
+  await check(`q('dmDirectory').innerText.includes('已核对译名') && !q('dmDirectory').textContent.includes('查一个词')`);
+  await click('#dmDirectory button');
+  await check(`!q('dmDirectory').textContent.includes('已核对译名')`);
+  await click('#dmHeaders');
+  await check(`q('dmDirectory').hidden && !q('dmDirectory').childElementCount`);
   await click('#contactParty');
   await check(`!q('conversations').hidden && !q('thread').hidden && q('audience').textContent.includes('${partner}')`);
   await check(`q('audience').textContent.includes('${request.room_id}') && !q('messages').textContent.includes('已核对译名') &&

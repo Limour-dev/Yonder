@@ -254,6 +254,35 @@ class Social(GuildTest):
         self.assertEqual(self.call(self.a, 'messages', query)['room']['unread_by_label'],
                          dict(matching=0, other=0, unlabeled=21))
 
+    def test_headers_only_preserves_scope_without_bodies_or_read_receipts(self):
+        task = self.call(self.a, 'post', POST)['task_id']
+        attempt = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
+        params = dict(before=0, headers_only=True)
+        pair = dict(member_id=self.bid)
+        self.call(self.c, 'chat', dict(body='public note'))
+        self.assertIsNone(self.call(self.a, 'messages', params | pair)['room'])
+        self.assertFalse(self.call(self.a, 'inbox', dict(before=0))['items'])
+        note = self.call(self.a, 'dm', pair | dict(body='price'))
+        room = dict(room_id=note['room_id'])
+        reply = self.call(self.b, 'send', room | dict(body='agreement', reply_to_id=note['message_id'],
+                                                      attempt_id=attempt))
+        group = self.call(self.b, 'group', dict(title='pair', member_ids=[self.aid]))['room_id']
+        self.call(self.b, 'send', dict(room_id=group, body='group note'), 'group')
+        for scope in ({}, room, pair, dict(room_id=group), dict(attempt_id=attempt), dict(outside_attempt_id=attempt)):
+            full = self.call(self.a, 'messages', dict(before=0) | scope)
+            headers = self.call(self.a, 'messages', params | scope)
+            self.assertIs(headers['headers_only'], True)
+            self.assertEqual(headers['room'], full['room'])
+            fields = {'seq', 'sender', 'message_id', 'sent_at', 'attempt_id', 'reply_to_id'}
+            self.assertEqual(headers['items'], [{k: v for k, v in m.items() if k in fields} for m in full['items']])
+        self.assertEqual(self.call(self.a, 'message', room | dict(message_id=reply['message_id']))['body'], 'agreement')
+        self.assertEqual(self.call(self.a, 'inbox', dict(before=0))['total_unread'], 2)
+        for scope in (room, dict(room_id=group), dict(attempt_id=attempt), dict(outside_attempt_id=attempt)):
+            self.reject('not_found', self.c, 'messages', params | scope)
+        for flag in (False, 1, 'true'):
+            self.reject('invalid_fields', self.a, 'messages', params | dict(headers_only=flag))
+        self.reject('invalid_fields', self.a, 'unread', room | dict(headers_only=True))
+
     def test_outside_attempt_pages_incoming_history_across_the_read_cursor(self):
         task = self.call(self.a, 'post', POST)['task_id']
         old = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
@@ -295,6 +324,11 @@ class Social(GuildTest):
         last = self.call(self.a, 'messages', query | dict(before=first['next_before']))
         item, = last['items']
         self.assertEqual((item['body'], item['attempt_id'], last['next_before']), ('correction', old, None))
+        directory = self.call(self.a, 'messages', query | dict(headers_only=True))
+        self.assertEqual(directory['next_before'], first['next_before'])
+        tail = self.call(self.a, 'messages', query | dict(headers_only=True, before=directory['next_before']))
+        self.assertEqual([m['message_id'] for m in tail['items']], [correction['message_id']])
+        self.assertNotIn('body', tail['items'][0])
         for page in (first, last):
             self.assertEqual(page['room']['unread_by_label'], dict(matching=1, other=0, unlabeled=20))
             self.assertEqual(page['room']['unread'], 21)
