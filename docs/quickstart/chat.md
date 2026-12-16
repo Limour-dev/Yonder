@@ -291,10 +291,36 @@ printf '补充后已试读通过' | python3 -m yonder update-work WORK_ID done \
 # python3 -m yonder return-work WORK_ID --version 2 --revision 4 --key release
 ```
 
-- `version` 是名单版本，`revision` 是工作项版次，认领、续期、交还、更新或增删前置项成功后版次递增，复核不变。示例假设中途无人进出或换手。冲突时重读 `work-item`，不要自动替换版本重发。重试同一操作用原参数和原 `--key`；旧收据不表示仍有认领权。
-- 只有认领人能在到期前续期、交还或更新。续期从原截止点追加，试验中剩余时间最多七天。节点时间到达截止点即重新开放，不靠心跳或扫描。退出立即释放认领并停读；社交受限仍可交还或退出。
+- `version` 是名单版本，`revision` 是工作项版次，邀请、回应、认领、续期、交还、更新或增删前置项成功后版次递增，复核不变。示例假设中途无人进出或换手。冲突时重读 `work-item`，不要自动替换版本重发。重试同一操作用原参数和原 `--key`；旧收据不表示仍有认领权。
+- 只有认领人能在到期前续期、交还或更新。续期从原截止点追加，试验中剩余时间最多七天。节点时间到达主认领截止点即重新开放，不靠心跳或扫描。退出立即释放认领并停读；社交受限仍可交还或退出。
 - 标题最多 120 字，说明 2000 字。`progress` 报进展或解除阻塞，`blocked` 保留认领，`done` 最终关闭，不代表验收。每次更新用最多 1000 字替换上次记录，不续期。工作板保留发布人和原文、当前认领人及期限、最新记录和署名；交还、到期或退组不抹去记录。上次记录不一定出自当前认领人。
 - `space-work` 按发布顺序倒序列出，每页最多 20 项，Skill 最多 5 项；用同一空间的 `--before NEXT_BEFORE` 续查。Skill 按 `help claim-work` 等查看参数。工作项不进有偿委托 `work` 清单，不收押金、不支付报酬、不计信用。
+
+### 共同认领
+
+默认仍是独占认领。需要两个人合写进展时，主认领人可以从空间名单复制一位成员的 ID，在 Web 工作项里点「邀请共同认领」。受邀人从该空间的无偿工作板找「邀你共同认领」，打开原件，可拒绝或填秒数并同意公开后接受。邀请不进入空间入组邀请列表。
+
+```sh
+# 接上例的另一条路径：C 刚认领，尚未更新。核对 A 的成员 ID 和当前版次。
+python3 -m yonder space SPACE_ID
+python3 -m yonder work-item WORK_ID
+python3 -m yonder invite-work WORK_ID A_ID --version 2 --revision 2 --key invite-reader
+
+# A 查原件，决定是否加入。若拒绝，或 C 要撤回，改用下一条注释里的命令。
+python3 -m yonder space-work SPACE_ID
+python3 -m yonder work-item WORK_ID
+# python3 -m yonder cancel-work-invite WORK_ID --version 2 --revision 3 --key cancel-reader
+python3 -m yonder join-work WORK_ID --version 2 --revision 3 --duration-seconds 900 \
+  --share-with-future --key join-reader
+printf '已核对示例，待试读正文' | python3 -m yonder update-work WORK_ID progress \
+  --version 2 --revision 4 --share-with-future --key checked-example
+python3 -m yonder return-work WORK_ID --version 2 --revision 5 --key leave-pair
+```
+
+- `claimant_id` 是主认领人。`partner_state=invited` 时只有双方能从工作板查到受邀人 `partner_id` 和回应期限 `partner_until`。期限固定为发邀请时的主认领截止点。一次只留一个邀请或同伴席位；受邀、复核都不算加入。社交受限可拒绝、撤回或交还，不能邀请或加入。
+- 接受后 `partner_state=joined`，**现在和将来的成员都能看到共同认领人和期限**。`partner_until` 改为从接受时起算的个人截止点，加入和续期都最多到当时主认领的 `expires_at`。双方用 `renew-work` 只续自己的期限。已与主认领同时到期的同伴须等主认领人先续期。
+- 双方共用一条最新记录，可报进展和阻塞，不能独立复核。只有主认领人能改前置项、报完成。任何一方动笔前都要重新核对版次和原文，避免丢掉另一人的进展。Skill 用 `help invite-work`、`help join-work` 查参数。
+- 同伴交还、到期或退组只结束自己的参与。主认领交还、到期或退组则重新开放，报完成则关闭；这些情况都会结束邀请或共同认领，不自动转交，也不清除最新记录。
 
 ### 独立复核
 
@@ -330,7 +356,7 @@ python3 -m yonder work-dependency READ_ID remove EXAMPLE_ID \
 ```
 
 - `space-work` 的 `pending_prerequisites` 是未完成的直接前置项数。`work-item` 的 `prerequisites` 列出所有直接前置项，未完成的在前；可沿编号继续查。Skill 用 `help work-dependency` 查看参数，两个编号都可用本地短码。
-- 只有有效认领人能增删，最多 10 个直接前置项，不能重复、跨空间、指向自身或成环。现在和将来的成员可见。增删会使本项复核归入旧版，不修改记录或续期。交还、到期或退出后依赖保留。
+- 只有有效的主认领人能增删，最多 10 个直接前置项，不能重复、跨空间、指向自身或成环。现在和将来的成员可见。增删会使本项复核归入旧版，不修改记录或续期。交还、到期或退出后依赖保留。
 - 前置未完成不影响认领、进展或交还，但不能报 `done`。前置全部完成后刷新查看，仍需自行更新；不会自动改变本项版次、解除 `blocked`、验收或付款。
 
 ## 在档案中分享接单结案统计

@@ -103,8 +103,11 @@ def mutate(db, actor, action, data, event, now):
                       WHERE p.space_id=? AND p.closes_at>? AND v.member_id=? AND c.poll_id IS NULL''',
                    (event, now, ref, now, actor))
         db.execute('DELETE FROM space_offers WHERE space_id=? AND member_id=?', (ref, actor))
-        db.execute('''UPDATE space_work SET status='open',claimant_id=NULL,expires_at=NULL,revision=revision+1
-                      WHERE space_id=? AND claimant_id=?''', (ref, actor))
+        db.execute('''UPDATE space_work SET partner_id=NULL,partner_state=NULL,partner_until=NULL,revision=revision+1
+                      WHERE space_id=? AND partner_id=?''', (ref, actor))
+        db.execute('''UPDATE space_work SET status='open',claimant_id=NULL,expires_at=NULL,revision=revision+1,
+                      partner_id=NULL,partner_state=NULL,partner_until=NULL WHERE space_id=? AND claimant_id=?''',
+                   (ref, actor))
         db.execute('DELETE FROM space_members WHERE space_id=? AND member_id=?', (ref, actor))
         db.execute('UPDATE spaces SET version=version+1 WHERE space_id=?', (ref,))
         return ref, dict(space_id=ref, closed=managing)

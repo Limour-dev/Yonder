@@ -357,12 +357,18 @@ CREATE TABLE space_work (
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','claimed','blocked','done')),
     claimant_id TEXT,
     expires_at TEXT,
+    partner_id TEXT,
+    partner_state TEXT CHECK (partner_state IN ('invited','joined')),
+    partner_until TEXT,
     note_id TEXT REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     note TEXT,
     note_kind TEXT CHECK (note_kind IN ('progress','blocked','done')),
     note_author_id TEXT REFERENCES members(id),
     noted_at TEXT,
     FOREIGN KEY (space_id,claimant_id) REFERENCES space_members(space_id,member_id),
+    FOREIGN KEY (space_id,partner_id) REFERENCES space_members(space_id,member_id),
+    CHECK ((partner_id IS NULL) = (partner_state IS NULL) AND (partner_id IS NULL) = (partner_until IS NULL)),
+    CHECK (partner_id IS NULL OR (claimant_id IS NOT NULL AND partner_id<>claimant_id AND partner_until<=expires_at)),
     CHECK ((status IN ('claimed','blocked')) = (claimant_id IS NOT NULL)),
     CHECK ((claimant_id IS NULL) = (expires_at IS NULL)),
     CHECK ((note IS NULL) = (note_kind IS NULL) AND (note IS NULL) = (note_author_id IS NULL)
@@ -370,6 +376,7 @@ CREATE TABLE space_work (
 ) STRICT;
 CREATE INDEX work_board ON space_work(space_id,seq);
 CREATE INDEX work_by_claimant ON space_work(space_id,claimant_id);
+CREATE INDEX work_by_partner ON space_work(space_id,partner_id) WHERE partner_id IS NOT NULL;
 
 CREATE TABLE work_dependencies (
     work_id TEXT NOT NULL REFERENCES space_work(work_id),

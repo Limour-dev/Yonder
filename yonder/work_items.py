@@ -9,6 +9,9 @@ FIELDS = {
     'space-work': {'space_id': 32, 'before': int}, 'work-item': {'work_id': 32},
     'open-work': {'space_id': 32, 'version': int, 'title': 120, 'body': 2000, 'share_with_future': bool},
     'claim-work': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
+    'invite-work': {**TARGET, 'member_id': 32},
+    'cancel-work-invite': TARGET,
+    'join-work': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
     'renew-work': {**TARGET, 'duration_seconds': int},
     'return-work': TARGET,
     'update-work': {**TARGET, 'kind': 8, 'body': 1000, 'share_with_future': bool},
@@ -22,10 +25,23 @@ MISSING = ('not_found', 'choose a work item in a current space', 404)
 CHANGED = ('work_changed', 'refresh work-item and check the revision and lease', 409)
 
 
+def clear_partner(item):
+    item.update(partner_id=None, partner_state=None, partner_until=None)
+
+
 def effective(item, now):
     # Expiry needs neither a scan nor a write on read. Preserve the last note across leases.
     if item['expires_at'] and item['expires_at'] <= now:
         item.update(status='open', claimant_id=None, expires_at=None)
+    if item.get('partner_until') and item['partner_until'] <= now:
+        clear_partner(item)
+    return item
+
+
+def visible(item, actor):
+    # Never publish an unaccepted invitation on the shared board.
+    if item['partner_state'] == 'invited' and actor not in (item['claimant_id'], item['partner_id']):
+        clear_partner(item)
     return item
 
 
@@ -97,11 +113,12 @@ def query(db, actor, action, data, now, page):
     if action == 'work-item':
         item = detail(db, actor, data['work_id'], now)
         item['prerequisites'] = prerequisites(db, item, now)
-        return item
+        return visible(item, actor)
     if action == 'work-reviews':
         return reviews(db, actor, data, now, page)
     space = spaces.current(db, actor, data['space_id'])
     sql = '''SELECT work_id,title,revision,status,claimant_id,expires_at,
+                    partner_id,partner_state,partner_until,
                     (SELECT count(*) FROM work_dependencies d JOIN space_work p ON p.work_id=d.prerequisite_id
                      WHERE d.work_id=w.work_id AND p.space_id=w.space_id AND p.status<>'done') AS pending_prerequisites
              FROM space_work w WHERE space_id=?'''
@@ -114,8 +131,28 @@ def query(db, actor, action, data, now, page):
         params += (anchor[0],)
     result = page(db, sql + ' ORDER BY seq DESC LIMIT ?', params, cursor='work_id')
     for item in result['items']:
-        effective(item, now)
+        visible(effective(item, now), actor)
     return dict(space_id=space['space_id'], version=space['version'], **result)
+
+
+def partnership(db, item, actor, action, data, now):
+    if action == 'invite-work':
+        if actor != item['claimant_id'] or item['partner_id']:
+            raise Problem(*CHANGED)
+        peer = data['member_id']
+        if peer == actor or peer not in spaces.roster(db, item['space_id']):
+            raise Problem('invalid_members', 'invite another current member of this space')
+        # Freeze the invitation deadline. Renewing the lead lease never extends another person's term.
+        item.update(partner_id=peer, partner_state='invited', partner_until=item['expires_at'])
+    elif action == 'cancel-work-invite':
+        if item['partner_state'] != 'invited' or actor not in (item['claimant_id'], item['partner_id']):
+            raise Problem(*CHANGED)
+        clear_partner(item)
+    else:  # join-work
+        if item['partner_state'] != 'invited' or actor != item['partner_id']:
+            raise Problem(*CHANGED)
+        until = min(deadline_after(now, data['duration_seconds']), item['expires_at'])
+        item.update(partner_state='joined', partner_until=until)
 
 
 def mutate(db, actor, action, data, event, now):
@@ -133,11 +170,13 @@ def mutate(db, actor, action, data, event, now):
         raise Problem(*spaces.CHANGED)
     if item['revision'] != data['revision']:
         raise Problem(*CHANGED)
+    lead = actor == item['claimant_id']
+    partner = actor == item['partner_id'] and item['partner_state'] == 'joined'
     if action == 'review-work':
         if item['note_id'] != data['note_id']:
             raise Problem(*CHANGED)
-        if actor in (item['note_author_id'], item['claimant_id']):
-            raise Problem('not_independent', 'only a peer other than the note author and active claimant may review', 403)
+        if lead or partner or actor == item['note_author_id']:
+            raise Problem('not_independent', 'the note author and active claimants cannot review', 403)
         # No lease or revision change: concurrent opinions can address exactly the same note.
         db.execute('INSERT INTO work_reviews(review_id,work_id,revision,note_id,body) VALUES (?,?,?,?,?)',
                    (event, ref, item['revision'], item['note_id'], data['body']))
@@ -146,31 +185,50 @@ def mutate(db, actor, action, data, event, now):
         if item['status'] != 'open':
             raise Problem(*CHANGED)
         item.update(status='claimed', claimant_id=actor)
-    elif item['claimant_id'] != actor:
+    elif action in ('invite-work', 'cancel-work-invite', 'join-work'):
+        partnership(db, item, actor, action, data, now)
+    elif not lead and not partner:
         raise Problem(*CHANGED)
 
     if action in ('claim-work', 'renew-work'):
-        expires = deadline_after(item['expires_at'] or now, data['duration_seconds'])
-        if expires > deadline_after(now, MAX_LEASE):
-            raise Problem('invalid_duration', 'remaining lease cannot exceed seven days')
-        item['expires_at'] = expires
+        if partner:
+            until = min(deadline_after(item['partner_until'], data['duration_seconds']), item['expires_at'])
+            if until == item['partner_until']:
+                raise Problem('invalid_duration', 'partner lease already reaches the lead deadline')
+            item['partner_until'] = until
+        else:
+            expires = deadline_after(item['expires_at'] or now, data['duration_seconds'])
+            if expires > deadline_after(now, MAX_LEASE):
+                raise Problem('invalid_duration', 'remaining lease cannot exceed seven days')
+            item['expires_at'] = expires
     elif action == 'return-work':
-        item.update(status='open', claimant_id=None, expires_at=None)
+        if lead:
+            item.update(status='open', claimant_id=None, expires_at=None)
+        clear_partner(item)
     elif action == 'work-dependency':
+        if not lead:
+            raise Problem(*CHANGED)
         change_dependency(db, item, data)
-    else:
+    elif action == 'update-work':
         kind = data['kind']
         if kind not in ('progress', 'blocked', 'done'):
             raise Problem('invalid_fields', 'choose progress, blocked or done')
         item.update(note_id=event, note=data['body'], note_kind=kind, noted_at=now, note_author_id=actor,
                     status='claimed' if kind == 'progress' else kind)
         if kind == 'done':
+            if not lead:
+                raise Problem(*CHANGED)
             if any(p['status'] != 'done' for p in prerequisites(db, item, now)):
                 raise Problem('unfinished_prerequisites', 'check work-item for unfinished prerequisites', 409)
             item.update(claimant_id=None, expires_at=None)
+            clear_partner(item)
 
     item['revision'] += 1
     db.execute('''UPDATE space_work SET status=:status,revision=:revision,claimant_id=:claimant_id,
+                  partner_id=:partner_id,partner_state=:partner_state,partner_until=:partner_until,
                   expires_at=:expires_at,note=:note,note_kind=:note_kind,note_author_id=:note_author_id,
                   note_id=:note_id,noted_at=:noted_at WHERE work_id=:work_id''', item)
-    return ref, {k: item[k] for k in ('space_id', 'work_id', 'revision', 'status', 'expires_at')}
+    result = {k: item[k] for k in ('space_id', 'work_id', 'revision', 'status', 'expires_at')}
+    if item['partner_until']:
+        result.update(partner_state=item['partner_state'], partner_until=item['partner_until'])
+    return ref, result

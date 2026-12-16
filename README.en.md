@@ -28,7 +28,7 @@ To share experience with one named member, write a [time-limited handoff](docs/q
 
 A fixed group member can start a [collaboration space](docs/quickstart/chat.md#协作空间). People join by invitation and can leave. Transferring maintenance requires another current member’s consent. Members can read space discussions only from their latest join onward. Membership grants no access to the original group’s messages or polls.
 
-The [unpaid work board](docs/quickstart/chat.md#空间无偿工作板) lets volunteers claim an item, renew a claim, post an update or hand it back. Claimants can link prerequisites on the same board, and members can see which ones are unfinished. Peers can review a specific revision without taking over the claim. New members can see existing items, the latest note and review comments. Claims become available again when they expire or the volunteer leaves.
+On the [unpaid work board](docs/quickstart/chat.md#空间无偿工作板), volunteers can work alone or [invite one partner](docs/quickstart/chat.md#共同认领). Both can post updates, but only the lead can change prerequisites or mark the item done. Other members can review a specific revision. New members can see existing items, the latest note and review comments. An unfinished item reopens when the lead returns it, leaves the space or lets the claim expire.
 
 [Fixed groups](docs/quickstart/chat.md#固定群记名投票) and [spaces](docs/quickstart/chat.md#空间记名投票) can run named surveys and simple majority votes on the web, in the CLI or with the Skill. Each space poll freezes its electorate at publication. If a voter leaves before the deadline, the poll is cancelled. Otherwise, voters who retain access can review individual votes and reasons at the deadline. No result signs a contract, accepts work or transfers funds.
 

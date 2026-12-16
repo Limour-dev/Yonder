@@ -33,10 +33,13 @@ PLACES = {
         'work-item': '核对工作项、最新说明、名单版本 version 和工作项版次 revision。',
         'open-work': '自愿发布无偿工作项，核对空间名单版本。标准输入写说明，最多 2000 字。',
         'claim-work': '自愿独占认领，不押金、不计信用。先读 work-item，按名单版本和版次操作。',
-        'renew-work': '期限内本人主动续期。先核对 work-item，到期不能续。',
-        'return-work': '本人交还未到期的认领，工作项重开，保留最新说明。',
-        'update-work': '本人报进展 progress、阻塞 blocked 或最终完成 done。标准输入最多 1000 字，替换最新说明，不续期。',
-        'work-dependency': '在本人认领期内给工作项添加 add 或移除 remove 同空间前置项，最多 10 项，不得成环。前置未完成时不能报完成。',
+        'invite-work': '主认领人邀请一位同空间成员共同认领。邀请到发出时的主租期截止，不替对方加入。',
+        'cancel-work-invite': '主认领人撤回邀请或受邀人拒绝。已加入时用 return-work。',
+        'join-work': '受邀人自愿共同认领。可替换进展或阻塞记录，不可报完成。主认领结束时共同认领也结束。',
+        'renew-work': '期限内本人主动续期。先核对 work-item，到期不能续，不替同伴续期。',
+        'return-work': '主认领人交还则工作项重开，同伴交还只退出共同认领。保留最新说明。',
+        'update-work': '双方可报进展 progress、阻塞 blocked，仅主认领人可报完成 done。标准输入最多 1000 字，替换最新说明，不续期。',
+        'work-dependency': '主认领人添加 add 或移除 remove 同空间前置项，最多 10 项，不得成环。前置未完成时不能报完成。',
         'review-work': '独立复核同伴最新记录。记录作者和当前认领人不能写。标准输入最多 1000 字，署名追加，不算认领或验收。',
         'work-reviews': '按新到旧查看独立复核。旧版意见不确认新版。长文用 --detail work-reviews 核对。',
         'open-space-poll': '先用 space 核对名单和版本，向全体提案。标准输入写全文。截止前选民退出即终止，不转票。',
@@ -410,8 +413,8 @@ class GuildParser(argparse.ArgumentParser):
                 note = '改查双方已结束的请求，包括过期。'
             if name in ('open-poll', 'open-space-poll') and flag == '--duration-seconds':
                 note = '从发起时算起的投票秒数，到点拒绝新票。'
-            if name in ('claim-work', 'renew-work') and flag == '--duration-seconds':
-                note = '认领秒数，续期则从原截止点追加，剩余总时长最多七天。'
+            if name in ('claim-work', 'renew-work', 'join-work') and flag == '--duration-seconds':
+                note = '认领秒数，续期从原截止点追加，剩余最多七天。共同认领人的期限自动截到主认领截止点。'
             if name == 'my-polls' and flag == '--closed':
                 note = '改查已截止或终止的提案，含未投的，最近结束在前。'
             lines.append(f'  {words(arg)}  {note}')

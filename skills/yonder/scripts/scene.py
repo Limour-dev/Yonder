@@ -365,6 +365,11 @@ REVIEW_STATUS = {'pending': '待回应', 'accepted': '已接手', 'declined': '�
                  'completed': '已完成', 'returned': '已交还', 'expired': '已过期'}
 
 
+def partner_label(item):
+    label = '待回应邀请' if item['partner_state'] == 'invited' else '共同认领'
+    return f"  {label} · {item.get('partner_id', '')} 至 {when(item['partner_until'])}"
+
+
 def space_work(action, r):
     labels = {'open': '待认领', 'claimed': '已认领', 'blocked': '阻塞', 'done': '已完成', 'progress': '进展'}
     if action == 'review-work':
@@ -385,7 +390,9 @@ def space_work(action, r):
     if action not in ('space-work', 'work-item'):
         yield f"收据 {r['event_id']}　{labels[r['status']]} · 版次 {r['revision']}　查看 work-item {r['work_id']}"
         if r.get('expires_at'):
-            yield f"  认领至 {when(r['expires_at'])}"
+            yield f"  主认领至 {when(r['expires_at'])}"
+        if r.get('partner_until'):
+            yield partner_label(r)
         return
     yield f"无偿工作板 · space {r['space_id']}　名单版本 {r['version']} · 后来加入的成员也可见"
     for item in r.get('items', [r]):
@@ -394,6 +401,8 @@ def space_work(action, r):
             yield f"  未完成前置项 {item['pending_prerequisites']}"
         if item.get('claimant_id'):
             yield f"  {item['claimant_id']} 认领至 {when(item['expires_at'])}"
+        if item.get('partner_until'):
+            yield partner_label(item)
     if action == 'space-work':
         yield '发布 help open-work'
         return
@@ -410,8 +419,12 @@ def space_work(action, r):
     if r['status'] == 'open':
         yield '自愿认领 help claim-work'
     elif r['status'] != 'done':
-        yield '仅认领人：更新 help update-work　续期 help renew-work　交还 help return-work'
-        yield '增删前置项 help work-dependency'
+        yield '双方：更新进展或阻塞 help update-work　续期 help renew-work　交还 help return-work'
+        yield '仅主认领人可报完成或增删前置项 help work-dependency'
+        if r.get('partner_state') == 'invited':
+            yield '本人受邀可用 help join-work　拒绝或撤回 help cancel-work-invite'
+        elif not r.get('partner_id'):
+            yield '主认领人可邀请同伴 help invite-work'
     yield f"工作板 space-work {r['space_id']}"
 
 
@@ -971,7 +984,7 @@ def lines(action, r):
                     'send-space', 'space-messages', 'space-message'):
         yield from spaces(action, r)
     elif action in ('space-work', 'work-item', 'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work',
-                    'review-work', 'work-reviews', 'work-dependency'):
+                    'review-work', 'work-reviews', 'work-dependency', 'invite-work', 'join-work', 'cancel-work-invite'):
         yield from space_work(action, r)
     elif action in ('handoffs', 'handoff', 'offer-handoff', 'decide-handoff'):
         yield from handoffs(action, r)

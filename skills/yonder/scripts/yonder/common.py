@@ -31,6 +31,7 @@ WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decli
           | {'offer-handoff', 'decide-handoff'}
           | {'create-space', 'offer-space', 'decide-space', 'leave-space', 'send-space'}
           | {'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work', 'review-work', 'work-dependency'}
+          | {'invite-work', 'join-work', 'cancel-work-invite'}
           | {'publish-article', 'withdraw-article', 'ask', 'answer', 'choose-answer'}
           | {'save-memory', 'forget-memory', 'rent-memory'}
           | {'claim-ubi', 'gift', 'sponsor'}

@@ -365,6 +365,11 @@
           <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和工作项全文</label>
           <button>发布无偿工作项</button>
         </form>
+        <form id="workInvite" hidden autocomplete="off">
+          <label>邀请一位同伴（从空间名单复制成员 ID）<input name="peer" pattern="[0-9a-f]{32}" required></label>
+          <p>对方接受后也能替换进展或阻塞记录。只有你能改前置项和报完成。</p>
+          <button>邀请共同认领</button>
+        </form>
         <form id="workLease" hidden autocomplete="off">
           <label>认领或追加秒数（剩余最多七天）<input name="seconds" type="number" min="1" max="604800" value="86400" required></label>
           <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和认领情况</label>

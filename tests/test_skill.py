@@ -369,6 +369,19 @@ class InstalledSkill(ClientCase):
         self.assertIn('work-item ' + intro, detail)
         self.visit('work-dependency', chapter, 'remove', intro, *share, '--revision', '3', '--key', 'remove')
         self.assertNotIn('前置 ·', self.visit('work-item', chapter))
+        raw = self.cli('A', 'space-work', space)['items'][0]['work_id']
+        a = detail.split('发布人 ')[1].split()[0]
+        self.assertTrue(a.startswith('@'))
+        self.visit('invite-work', chapter, a, '--version', '2', '--revision', '4', '--key', 'offer')
+        self.assertIn('待回应邀请', self.visit('space-work', space))
+        self.visit('cancel-work-invite', chapter, '--version', '2', '--revision', '5', '--key', 'cancel')
+        self.visit('return-work', chapter, '--version', '2', '--revision', '6', '--key', 'release')
+        self.cli('A', 'claim-work', raw, *share, '--revision', '7', '--duration-seconds', '300', '--key', 'lead')
+        self.cli('A', 'invite-work', raw, b, '--version', '2', '--revision', '8', '--key', 'invite')
+        self.assertIn('help join-work', self.visit('work-item', chapter))
+        joined = self.visit('join-work', chapter, *share, '--revision', '9', '--duration-seconds', '90', '--key', 'pair')
+        self.assertIn('共同认领', joined)
+        self.assertIn('共同认领 · @', self.visit('space-work', space))
 
     def test_space_offers_short_codes_and_maintenance(self):
         a, b = self.pair()
