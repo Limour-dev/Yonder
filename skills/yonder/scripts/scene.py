@@ -93,6 +93,7 @@ def journal(r):
     for count, label, command in (
             (r.get('dispute_counts', {}).get('incoming'), '份和解提案等你查看', 'disputes --incoming'),
             (r.get('jury_count'), '宗案件等你投票', 'jury'),
+            (r.get('pending_poll_count'), '份群提案待我投票', 'my-polls'),
             (unread.get('dm'), '封私信未读', 'inbox'), (unread.get('group'), '条群聊未读', 'inbox'),
             (r.get('unread_name_notices'), '条昵称通知', 'name-notices'),
             (questions.get('pending'), '个提问有了答复', 'questions --pending'),
@@ -330,6 +331,8 @@ def conversation(action, r):
         yield '从未读开始 unread ' + code
     reply = '回信' if dm else '向全组接话'
     yield f'{reply} send {code}　回信箱 inbox'
+    if not dm:
+        yield f'看本群提案 polls {code}　发起议事 help open-poll'
 
 
 def chat_receipt(action, r):
@@ -347,6 +350,54 @@ def chat_receipt(action, r):
             yield f'回看 messages {code}　回信箱 inbox'
 
 
+CHOICES = {'yes': '赞成', 'no': '反对', 'abstain': '弃权'}
+OUTCOMES = {'survey': '意向分布', 'no_quorum': '参与人数不足', 'no_valid_votes': '无有效票',
+            'tie': '平票', 'passed': '通过', 'rejected': '未通过'}
+
+
+def poll_summary(item):
+    yield f"{quote(item['title'])}　原案 poll {item['poll_id']}"
+    yield f"  {quote(item['room_title'])} {item['room_id']}　提案人 {item['proposer_id']}"
+    rule = f"简单多数，至少 {item['quorum']} 人参与" if item['rule'] == 'majority' else '意向调查'
+    status = '已截止' if item['closed'] else '截止于'
+    yield f"  {rule}　已投 {item['vote_count']}/{item['eligible_count']}　{status} {when(item['closes_at'])}"
+    if item.get('my_choice'):
+        yield '  本人已投：' + CHOICES[item['my_choice']]
+
+
+def group_polls(action, r):
+    if action in ('polls', 'my-polls'):
+        yield '本群提案' if action == 'polls' else ('群议 · 已截止' if r['closed'] else '群议 · 待我投票')
+        for item in r['items']:
+            yield from poll_summary(item)
+        if not r['items']:
+            yield '  这一页是空的。'
+    elif action == 'poll':
+        yield from poll_summary(r)
+        if r.get('previous_poll_id'):
+            yield '  引用旧案 poll ' + r['previous_poll_id']
+        yield '  选民 ' + '、'.join(r['voter_ids'])
+        yield passage(r, 'body')
+        if r['closed']:
+            yield '结论：' + OUTCOMES[r['outcome']] + '　' + '、'.join(
+                f"{label} {r['counts'][key]}" for key, label in CHOICES.items())
+            for vote in r['votes']:
+                yield f"  {vote['member_id']}　{CHOICES[vote['choice']]}"
+                if vote.get('reason'):
+                    yield passage(vote, 'reason')
+        else:
+            yield '一人一票，不可改。截止后群内公开成员编号、选择和理由，节点及备份可读明文。'
+            if r.get('my_reason'):
+                yield '  本人理由\n' + passage(r, 'my_reason')
+            if not r.get('my_choice'):
+                yield f"先核对原件 --detail poll {r['poll_id']}　投票说明 help poll-vote"
+        yield '本群提案 polls ' + r['room_id']
+    else:
+        yield '已发起群议' if action == 'open-poll' else '已记名投票：' + CHOICES[r['choice']]
+        yield f"  收据 {r['event_id']}　截止 {when(r['closes_at'])}　复查 poll {r['poll_id']}"
+    yield '待投 my-polls　已截止 my-polls --closed'
+
+
 def lobby(r):
     yield 'Yonder　·　公会大厅'
     yield f"  {person(r)}　{wallet(r['wallet'])}"
@@ -361,6 +412,7 @@ def lobby(r):
     alerts = r['opportunities']
     counts = alerts['reason_counts']
     yield f"  门边　信箱 inbox　新委托提醒 {alerts['total']} 份 opportunities --new"
+    yield '  群议　待投 my-polls　已截止 my-polls --closed'
     if counts['priority']:
         until = when(alerts['earliest_priority_until'])
         yield f"  优先 {counts['priority']} 份，最早优先至 {until}　opportunities --new --reason priority"
@@ -716,6 +768,8 @@ def lines(action, r):
         yield from inbox(r)
     elif action in ('messages', 'unread'):
         yield from conversation(action, r)
+    elif action in ('polls', 'my-polls', 'poll', 'open-poll', 'poll-vote'):
+        yield from group_polls(action, r)
     elif action in ('chat', 'dm', 'group', 'send', 'read-chat'):
         yield from chat_receipt(action, r)
     elif action in ('people', 'profile'):

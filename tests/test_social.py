@@ -327,6 +327,56 @@ class GroupPolls(GuildTest):
             self.reject('not_found', self.a, 'poll-vote', vote)
             self.assertEqual(self.call(self.a, 'polls', dict(room_id=other, before=0))['items'], [])
 
+    def test_pending_is_not_chat_and_closed_includes_nonvoters(self):
+        ref = self.start()
+        msg = self.call(self.b, 'send', dict(room_id=self.room, body='please review'))
+        self.call(self.c, 'read-chat', dict(room_id=self.room, message_ids=[msg['message_id']]))
+        summary = self.call(self.c, 'lobby', dict(skip_tasks=True, chat_limit=0))
+        self.assertEqual(summary['chat']['unread']['group'], 0)
+        self.assertEqual(summary['pending_poll_count'], 1)
+        self.assertNotIn(self.plan['title'], str(summary))
+        self.assertEqual(self.call(self.a, 'me')['pending_poll_count'], 0)
+        self.call(self.c, 'poll-vote', ref | dict(choice='yes', share_with_group=True, body='private reason'))
+        self.assertEqual(self.call(self.c, 'me')['pending_poll_count'], 0)
+        self.assertFalse(self.call(self.c, 'my-polls', dict(before=0))['items'])
+        item, = self.call(self.b, 'my-polls', dict(before=0))['items']
+        self.assertEqual((item['room_title'], item['vote_count'], item['my_choice']), ('team', 1, None))
+        self.assertNotIn('private', str(item))
+        closed = dict(before=0, closed=True)
+        self.assertFalse(self.call(self.b, 'my-polls', closed)['items'])
+        self.now = deadline_after(NOW, 60)
+        for actor in (self.b, self.c):
+            self.assertEqual(self.call(actor, 'lobby')['pending_poll_count'], 0)
+            self.assertFalse(self.call(actor, 'my-polls', dict(before=0))['items'])
+            result, = self.call(actor, 'my-polls', closed)['items']
+            self.assertEqual(result['poll_id'], ref['poll_id'])
+            self.assertTrue(result['closed'])
+        self.assertFalse(self.call(self.a, 'my-polls', closed)['items'])
+
+    def test_personal_deadline_cursor_across_groups_and_after_voting(self):
+        other = self.call(self.b, 'group', dict(title='team', member_ids=self.ids[1:]), 'second')['room_id']
+        refs = []
+        for i in range(24):
+            plan = self.plan | dict(room_id=other if i % 2 else self.room, duration_seconds=10 + i % 3)
+            receipt = self.call(self.b, 'open-poll', plan, str(i))
+            refs.append((receipt['closes_at'], receipt['poll_id']))
+        self.reject('invalid_fields', self.c, 'my-polls', dict(before=1))
+        for closed in (False, True):
+            query = dict(before=0)
+            if closed:
+                self.now = deadline_after(NOW, 12)
+                query['closed'] = True
+            first = self.call(self.c, 'my-polls', query)
+            cursor = first['next_before']
+            self.assertEqual(cursor, first['items'][-1]['poll_id'])
+            self.reject('not_found', self.a, 'my-polls', query | dict(before=cursor))
+            if not closed:
+                self.call(self.c, 'poll-vote', dict(poll_id=cursor, choice='no', share_with_group=True))
+            last = self.call(self.c, 'my-polls', query | dict(before=cursor))
+            self.assertIsNone(last['next_before'])
+            self.assertEqual([(i['closes_at'], i['poll_id']) for i in first['items'] + last['items']],
+                             sorted(refs, reverse=closed))
+
     def test_turnout_only_until_deadline_and_replay_afterwards(self):
         ref = self.start()
         self.now = '2030-01-02T03:05:04.999999+00:00'

@@ -129,6 +129,11 @@ def validate(action, data, key):
             fields['previous_poll_id'] = 32
     if action == 'poll-vote' and 'body' in data:
         fields['body'] = 1000
+    if action == 'my-polls' and data.get('before') != 0:
+        cursor = data.get('before')
+        if not isinstance(cursor, str) or not re.fullmatch('[a-f0-9]{32}', cursor):
+            raise Problem('invalid_fields', 'use next_before from my-polls')
+        fields['before'] = 32
     if action == 'publish-profile':
         for flag in ('share_record', 'share_credit'):
             if flag in data:
@@ -165,7 +170,7 @@ def validate(action, data, key):
         fields['name'] = 64
     if action == 'bid-name' and 'replace_lease_id' in data:
         fields['replace_lease_id'] = 32
-    if action == 'attempts' and 'closed' in data:
+    if action in ('attempts', 'my-polls') and 'closed' in data:
         fields['closed'] = bool
     if action == 'disputes' and 'incoming' in data:
         fields['incoming'] = bool
@@ -514,9 +519,9 @@ def delegated_action(db, actor, action, data, event, now):
     return obj, result
 
 
-def page(db, sql, params):
+def page(db, sql, params, *, cursor='seq'):
     rows = [dict(row) for row in db.execute(sql, (*params, PAGE_SIZE + 1))]
-    more = rows[PAGE_SIZE - 1]['seq'] if len(rows) > PAGE_SIZE else None
+    more = rows[PAGE_SIZE - 1][cursor] if len(rows) > PAGE_SIZE else None
     return {'items': rows[:PAGE_SIZE], 'next_before': more}
 
 
@@ -793,6 +798,7 @@ def query(db, actor, action, data, now, funds=None):
         return dict(row) | names.identity(db, actor, now) | {
             'has_accepted_task': attempts.has_accepted_task(db, actor),
             'jury_count': arbitration.pending_count(db, actor, now),
+            'pending_poll_count': polls.pending_count(db, actor, now),
             'review_counts': attempts.review_counts(db, actor),
             **attempts.worker_counts(db, actor),
         }

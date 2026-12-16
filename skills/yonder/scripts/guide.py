@@ -25,6 +25,7 @@ PLACES = {
         'send': '照 inbox 核准会话。标准输入里的话会送到整桌人或私信对方手里，服务端可读。只有私信可用 --attempt-id 标注轮次。',
         'open-poll': '在固定群发起记名议事，标准输入写全文。survey 只看分布；majority 须写最低参与人数，弃权计参与。',
         'polls': '按群聊会话码翻提案，最新在前。不标读。',
+        'my-polls': '跨群找待我投票的提案，最近截止在前。已投未到期的提案仍可从 polls 找回。',
         'poll': '核对提案、名单、截止点和本人选择。到期后全群可看记名票和理由。',
         'poll-vote': '先用 --detail poll 核对原件。赞成 yes、反对 no、弃权 abstain，只投一次，不能改票。',
     }),
@@ -361,6 +362,8 @@ class GuildParser(argparse.ArgumentParser):
                 note = '自筹子单，关联对成员可见。主单失手也要独自担账。'
             if name == 'open-poll' and flag == '--duration-seconds':
                 note = '从发起时算起的投票秒数，到点拒绝新票。'
+            if name == 'my-polls' and flag == '--closed':
+                note = '改查已截止的提案，含未投的，最近截止在前。'
             lines.append(f'  {words(arg)}  {note}')
         if name in ('post', 'take'):
             lines.append('\n签约前翻看  help terms  工期与分配    help panel  仲裁席')

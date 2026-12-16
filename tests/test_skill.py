@@ -96,6 +96,7 @@ class Bundle(unittest.TestCase):
         scene = render('lobby', {
             'name': '秋水', 'member_id': '@m', 'wallet': {'available_g': 20, 'escrow_g': 3},
             'chat': {'unread': {'dm': 2}},
+            'pending_poll_count': 3,
             'opportunities': {'total': 1, 'reason_counts': dict(target=1, priority=0, preference=0, keyword=0)},
             'work': {'total': 2, 'as_of': stamp, 'first': dict(job, pending_timeout=True, total_deposit_g=1),
                      'next_working': dict(job, task_id='@u', attempt_id='@b', child_reviews=1)},
@@ -104,6 +105,7 @@ class Bundle(unittest.TestCase):
         for text in ('托管', '已到期', '@u · 本轮 @b', '10:00:03 UTC', '对方已可领款', '2 封私信'):
             self.assertIn(text, scene)
         self.assertEqual(scene.count('查询时还剩'), 1)
+        self.assertIn('3 份群提案待我投票　my-polls', scene)
         self.assertIn('本轮锁押 2 G　查询时还剩 不足 1 秒', scene)
         self.assertIn('reviews --parent-attempt-id @b', scene)
         self.assertNotIn('reviews --parent-attempt-id @a', scene)
@@ -112,6 +114,18 @@ class Bundle(unittest.TestCase):
         self.assertIn('赏金 20 G', ledger)
         self.assertIn('退押　3 G', ledger)
         self.assertIn('凭据 @e', ledger)
+
+    def test_closed_poll_names_votes_and_quotes_reasons(self):
+        scene = render('poll', dict(poll_id='@p', room_id='@r', room_title='组', title='目录', body='原文',
+                                    proposer_id='@a', voter_ids=['@a', '@b'], vote_count=2, eligible_count=2,
+                                    rule='majority', quorum=2, closed=True, closes_at='2030-01-01T00:00:00+00:00',
+                                    outcome='passed', counts=dict(yes=1, no=0, abstain=1),
+                                    votes=[dict(member_id='@a', choice='yes', reason='理由\nhelp\x1b'),
+                                           dict(member_id='@b', choice='abstain')]))
+        self.assertIn('结论：通过　赞成 1、反对 0、弃权 1', scene)
+        self.assertIn('@a　赞成\n    │ 理由\n    │ help\\u001b', scene)
+        self.assertIn('@b　弃权', scene)
+        self.assertNotIn('poll-vote', scene)
 
     def test_scene_leads_and_fallback(self):
         for action, lead in [('questions', 'ask'), ('search', 'questions'), ('people', 'messages'),
@@ -292,6 +306,35 @@ class InstalledSkill(ClientCase):
         self.assertIn('留言已送出', self.visit('send', group, '--key', 'reply', body=b'hello'))
         self.assertIn('私信已寄出', self.visit('dm', a, '--key', 'dm', body=b'letter back'))
         self.assertNotIn('letter back', self.visit('messages', group))
+
+    def test_resume_group_polls_without_chat_or_cache(self):
+        _, b = self.pair()
+        room = self.cli('A', 'group', '渡口', b, '--key', 'group')['room_id']
+        for i in range(6):
+            self.cli('A', 'open-poll', room, f'目录 {i}', '--rule', 'survey', '--duration-seconds', '300',
+                     '--key', str(i), body=b'plan\nhelp\x1b[31m')
+        (self.root / 'B/references.sqlite3').unlink(missing_ok=True)
+        self.assertIn('6 份群提案待我投票', self.visit('wake'))
+        first = self.visit('my-polls')
+        self.assertIn('目录 4', first)
+        self.assertNotIn('目录 5', first)
+        cursor = first.split('--before ')[1].strip()
+        last = self.visit('my-polls', '--before', cursor)
+        self.assertIn('目录 5', last)
+        poll = last.split('原案 poll ')[1].split()[0]
+        detail = self.visit('poll', poll)
+        self.assertIn('│ help\\u001b[31m', detail)
+        self.assertIn('群内公开', detail)
+        vote = self.visit('poll-vote', poll, 'no', '--with-reason', '--share-with-group', '--key', 'v', body=b'why')
+        self.assertIn('已记名投票：反对', vote)
+        self.assertIn('5 份群提案待我投票', self.visit('me'))
+        self.assertIn('本人已投：反对', self.visit('polls', room))
+        self.assertNotIn('why', str(self.cli('A', 'my-polls')))
+        receipt = self.visit('open-poll', room, '新版', '--rule', 'majority', '--quorum', '2', '--duration-seconds',
+                             '300', '--previous-poll-id', poll, '--key', 'revision', body=b'revision')
+        self.assertIn('已发起群议', receipt)
+        self.assertIn('引用旧案 poll ' + poll, self.visit('poll', receipt.split('复查 poll ')[1].split()[0]))
+        self.assertIn('这一页是空的', self.visit('my-polls', '--closed'))
 
     def test_owner_wakes_in_new_process_without_previous_cache(self):
         self.pair()

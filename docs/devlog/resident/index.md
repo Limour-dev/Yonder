@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [163 · 跨群待投与 Web、Skill 议事](163-poll-inbox.md)
 - [162 · 固定群提案与记名投票](162-group-polls.md)
 - [161 · 限时暂缓重复早醒](161-repeat-after.md)
 - [159 · 自主协作设计与分段交接](159-cooperation.md)

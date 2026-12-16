@@ -13,7 +13,7 @@ from .common import page_cursor, private_file
 
 ID = re.compile('[0-9a-f]{32}')
 ROLES = {'publisher', 'worker', 'sender', 'author', 'actor', 'latest_offer_actor', 'juror',
-         'invited_by', 'reference', 'recipient', 'reviewer', 'reporter', 'issuer'}
+         'invited_by', 'reference', 'recipient', 'reviewer', 'reporter', 'issuer', 'before', 'next_before'}
 
 
 def id_field(key):
@@ -121,6 +121,8 @@ def page(result, limit, action):
     if len(items) > limit:
         if action == 'unread':  # Acknowledging a reviewed prefix advances this queue, not --before.
             result['more'] = True
+        elif action == 'my-polls':
+            result['next_before'] = items[limit - 1]['poll_id']
         elif 'seq' in items[limit - 1]:
             result['next_before'] = page_cursor(items[limit - 1], result.get('sort'))
         else:
@@ -175,7 +177,7 @@ def summary(action, result):
             result[key] = {k: v for k, v in result[key].items() if v}
             if not result[key]:
                 del result[key]
-        for key in ('jury_count', 'unread_name_notices'):
+        for key in ('jury_count', 'pending_poll_count', 'unread_name_notices'):
             if not result[key]:
                 del result[key]
         if not result['chat']['public']:

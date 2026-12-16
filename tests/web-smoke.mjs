@@ -117,6 +117,63 @@ async function trial(t, policy = []) {
   return {...ui, open: () => ui.open(url), root, guild, cli, start, stop};
 }
 
+test('Fixed-group polls: resume from lobby, vote across clients and recheck named results', async t => {
+  const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t);
+  const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
+  cli(['invite', `${root}/C.invite`]);
+  cli(['join', '', `${root}/C.invite`], '', 'C');
+  const {room_id} = cli(['group', '校稿组', founder, '--key', 'group'], '', 'C');
+  const {poll_id} = cli(['open-poll', room_id, '目录', '--rule', 'survey', '--duration-seconds', '300', '--key', 'open'], '<b>draft</b>', 'C');
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  await check(`q('quickLinks').textContent.includes('群投票（1 待投）') && !q('talk').textContent.includes('未读')`);
+  await click('#quickLinks button');
+  await check(`visible('pollPanel') && q('pollContent').textContent.includes('校稿组')`);
+  await click('#pollContent article button');
+  await check(`q('pollContent').textContent.includes('<b>draft</b>') && !q('pollContent').querySelector('b')`);
+  await evaluate(`const ballot = q('pollVote').elements; ballot.choice.value='yes'; ballot.body.value='browser reason'`);
+  await click('#pollVote button');
+  await check(`!q('pollVote').checkValidity()`);
+  await click('#pollVote input');
+  await click('#pollVote button');
+  await check(`!visible('pollVote') && q('pollContent').textContent.includes('我已投赞成')`);
+  const hidden = cli(['poll', poll_id], '', 'C');
+  assert.equal(hidden.vote_count, 1);
+  assert.ok(!JSON.stringify(hidden).includes('browser reason'));
+  await click('#board');
+  await check(`!q('quickLinks').textContent.includes('群投票')`);
+  await click('#talk');
+  await click('#inbox button');
+  await click('#proposal button');
+  await click('#pollContent article button');
+  await click('#pollContent .row button:nth-child(3)');
+  await check(`visible('openPoll') && q('openPoll').elements.previous_poll_id.value === '${poll_id}'`);
+  await evaluate(`const plan = q('openPoll').elements; plan.title.value='新版'; plan.body.value='chapter two';
+    plan.rule.value='majority'; plan.rule.onchange(); plan.quorum.value=1; plan.duration_seconds.value=5`);
+  await click('#openPoll button');
+  await check(`visible('pollVote') && !ballot.choice.value && !ballot.body.value && !ballot.share_with_group.checked`);
+  const [revision] = cli(['my-polls'], '', 'C').items;
+  assert.equal(revision.previous_poll_id, poll_id);
+  cli(['poll-vote', revision.poll_id, 'no', '--share-with-group', '--with-reason', '--key', 'v'], '<i>feedback</i>', 'C');
+  await click('#pollContent .row button');
+  await check(`q('pollContent').textContent.includes('已投 1/2') && !q('pollContent').textContent.includes('feedback')`);
+  await wait(Math.max(0, Date.parse(revision.closes_at) - Date.now() + 50));
+  await click('#board');
+  await check(`!q('quickLinks').textContent.includes('群投票')`);
+  await click('#talk');
+  await click('#myPolls');
+  await check(`q('pollContent').textContent.includes('暂无提案')`);
+  await click('#closedPolls');
+  await click('#pollContent article button');
+  await check(`!visible('pollVote') && q('pollContent').textContent.includes('未通过 · 赞成 0 · 反对 1') &&
+    q('pollContent').textContent.includes('<i>feedback</i>') && !q('pollContent').querySelector('i')`);
+  await evaluate(`q('pollId').value='${poll_id}'`);
+  await click('#findPoll button');
+  await check(`q('pollContent').textContent.includes('browser reason')`);
+});
+
 test('Open bounty, delegation and private moderation on Web and CLI', async t => {
   const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t);
   const founder = cli(['join', '', `${guild}/root.invite`]).member_id;

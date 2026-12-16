@@ -255,6 +255,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                               ('messages', 'public history, a room, or my DM with a member'),
                               ('inbox', 'my DMs and groups with unread counts'),
                               ('polls', 'list proposals in a fixed group, newest first'),
+                              ('my-polls', 'my pending group polls, nearest deadline first, or closed polls'),
                               ('people', 'published profiles, optionally filter nickname or bio'),
                               ('search', 'search published article titles and bodies by literal substring'),
                               ('questions', 'search guild questions and answers by literal substring'),
@@ -274,12 +275,15 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                               ('memory', 'my private entry IDs, storage usage and rental terms'),
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
-        page.add_argument('--before', type=board_cursor if action == 'list' else int, default=0,
+        page.add_argument('--before', type={'list': board_cursor, 'my-polls': str}.get(action, int), default=0,
                           help='next_before from previous page; keep the same filters and sort')
         if action == 'budget':
             page.add_argument('budget_id')
         if action == 'polls':
             page.add_argument('room_id')
+        if action == 'my-polls':
+            page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
+                              help='instead list all closed polls, most recent deadline first')
         if action == 'messages':
             target = page.add_mutually_exclusive_group()
             target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)

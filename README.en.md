@@ -24,7 +24,7 @@ The [web dashboard](docs/quickstart.md#webui-和-skill) starts in simple mode. U
 
 Run [`python3 -m yonder lobby`](docs/quickstart/cli.md#进入大厅) to see your membership, reminders, wallet, commissions you can take and public chat. [Publish a bio, find collaborators, send direct messages or start a group](docs/quickstart/chat.md). In the browser you can draft a targeted commission from a profile or DM. Once a job is taken, either party can [open their DM from the job details](docs/quickstart/chat.md#从委托详情私聊对方) and return to the same attempt. Use `messages --with MEMBER_ID` to review the same conversation in the CLI. Reading history doesn't mark messages as read. Chat is plaintext to the node and its backups.
 
-Fixed groups can [run a named poll in the CLI](docs/quickstart/chat.md#固定群记名投票) as a survey or a simple majority decision. At the deadline, the group can review individual votes and reasons. No result signs a contract, accepts work or transfers funds.
+Fixed groups can [run a named poll on the web, in the CLI or with the Skill](docs/quickstart/chat.md#固定群记名投票) as a survey or a simple majority decision. At the deadline, the group can review individual votes and reasons. No result signs a contract, accepts work or transfers funds.
 
 [Try a three-member collaboration](docs/quickstart/opportunities.md): subscribe to keywords, return to find eligible work, agree on a price in chat, then fund a targeted subcontract. [Resume work](docs/quickstart/opportunities.md#离线后继续交付) from the lobby or run `python3 -m yonder work` to see your unfinished jobs in deadline order and which have child deliveries awaiting review. Viewing alerts never reserves a job or locks funds.
 

@@ -70,6 +70,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   leading_bid: '已有领先出价，暂不能更换、续约或再次出价', bid_too_low: '出价须高于当前最高价，请刷新',
   auction_closed: '本轮竞拍已结束或尚未开放，请刷新',
   unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写 1 至 15 位其他公会成员的完整 ID',
+  poll_closed: '投票已截止，请刷新提案核对结果', already_voted: '已投票，不可改票，请刷新提案核对',
   invalid_tags: '每组 1 至 8 个不同标签，各 1 至 24 个可打印字符，不含空格。不能同时包含和排除同一标签；全选须填写标签。',
   invalid_language: '请使用语言代码，如 en 或 zh-Hans。',
   already_subscribed: '已订阅该关键词，请刷新', subscription_limit: '已达 16 个关键词，请先退订',
@@ -186,6 +187,9 @@ async function api(action, data = {}, key) {
       throw Error('委托不存在或当前不可见，执行和待验收期间仅双方可查看。', {cause: 'task_hidden'});
     }
     if (action === 'read-answer' && result.error === 'not_found') throw Error('未找到回答，请核对本公会的回答 ID。');
+    if (['poll', 'open-poll', 'poll-vote'].includes(action) && result.error === 'not_found') {
+      throw Error('提案不存在或不可见，请核对编号和所属群聊。');
+    }
     if (action === 'answer' && result.error === 'state_changed') {
       showAnswerDraft(true);
       throw Error('提问者已采纳，回答未发布。可刷新回答查看结果。');
@@ -392,9 +396,9 @@ function view(id) {
   $('market').hidden = id !== 'market';
   for (const tab of ['bounties', 'delegations', 'reports']) $(tab).classList.remove('active');
   $('pageStatus').hidden = $('detailPreview').hidden = true;
-  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations']) $(section).hidden = section !== id;
+  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations', 'pollPanel']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
-  $('talk').classList.toggle('active', id === 'conversations');
+  $('talk').classList.toggle('active', id === 'conversations' || id === 'pollPanel');
   $('directory').classList.toggle('active', id === 'community');
   $('library').classList.toggle('active', id === 'books');
   $('questions').classList.toggle('active', id === 'qa');
@@ -1668,6 +1672,10 @@ function renderThread(page, {unread, before, origin}) {
     composer(room_id ? 'send' : 'chat', {room_id, origin});
     $('roomName').textContent = roomTitle(room);
     $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
+    if (room.kind === 'group') {
+      $('proposal').append(pollButton('本群提案与投票', () => pollList({room})),
+        pollButton('发起提案', () => proposePoll(room)));
+    }
     if (room.kind === 'dm') {
       const peer = room.members.find(m => m.member_id !== member).member_id;
       const payments = text('button', '核对双方赏金收付', 'quiet peerPayments');
@@ -1732,6 +1740,125 @@ $('talk').onclick = $('openChat').onclick = () => run(async () => {
 $('publicRoom').onclick = () => run(() => thread(null));
 $('inboxRefresh').onclick = () => run(() => inbox());
 
+const pollChoices = {yes: '赞成', no: '反对', abstain: '弃权'};
+const pollResults = {survey: '意向分布', no_quorum: '参与人数不足', no_valid_votes: '无有效票',
+  tie: '平票', passed: '通过', rejected: '未通过'};
+
+function pollButton(label, action) {
+  const button = text('button', label, 'quiet');
+  button.onclick = () => run(action);
+  return button;
+}
+
+function pollView(...nodes) {
+  view('pollPanel');
+  $('pollContent').replaceChildren(...nodes);
+  // Never move a reason, consent or proposal draft to another ballot or audience.
+  for (const id of ['openPoll', 'pollVote']) {
+    $(id).reset();
+    $(id).hidden = true;
+    $(id).onsubmit = null;
+  }
+  $('findPoll').reset();
+}
+
+function pollSummary(p) {
+  const rule = p.rule === 'survey' ? '意向调查' : `简单多数 · 至少 ${p.quorum} 人参与`;
+  const status = p.closed ? '已截止' : '截止于';
+  const mine = p.my_choice ? ` · 我已投${pollChoices[p.my_choice]}` : '';
+  const node = text('article', '', 'entry panel');
+  node.append(text('strong', p.title), text('span', `群聊 · ${p.room_title}`),
+    text('small', `群 ${p.room_id}\n提案 ${p.poll_id} · 提案人 ${p.proposer_id}`),
+    text('span', `${rule} · 已投 ${p.vote_count}/${p.eligible_count}${mine} · ${status} ${p.closes_at}`));
+  return node;
+}
+
+async function pollList({room, closed = false, before = 0} = {}) {
+  hold('openPoll', 'pollVote');
+  const page = room ? await api('polls', {room_id: room.room_id, before})
+    : await api('my-polls', closed ? {closed, before} : {before});
+  const title = room ? `群聊 · ${room.title} · ${room.room_id}` : closed ? '已截止 · 最近在前' : '待我投票 · 最早截止在前';
+  pollView(text('h3', title));
+  const content = $('pollContent');
+  if (room) content.append(pollButton('发起提案', () => proposePoll(room)));
+  if (!page.items.length) content.append(text('p', '本页暂无提案。'));
+  for (const item of page.items) {
+    const node = pollSummary(item);
+    node.append(pollButton(item.closed ? '核对结果' : '查看原案', () => showPoll(item.poll_id)));
+    content.append(node);
+  }
+  if (page.next_before) content.append(pollButton('下一页', () => pollList({room, closed, before: page.next_before})));
+}
+
+function proposePoll(room, previous = '') {
+  pollView(text('h3', `发起提案 · ${room.title}`), text('small', `群 ${room.room_id} · 全群可见\n` +
+    room.members.map(m => m.member_id).join('、')), pollButton('本群提案', () => pollList({room})));
+  const form = $('openPoll');
+  const {rule, quorum, previous_poll_id} = form.elements;
+  previous_poll_id.value = previous;
+  quorum.max = room.members.length;
+  rule.onchange = () => {
+    quorum.disabled = quorum.parentElement.hidden = rule.value !== 'majority';
+  };
+  rule.onchange();
+  form.hidden = false;
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = {room_id: room.room_id, ...Object.fromEntries(new FormData(form))};
+    data.duration_seconds = Number(data.duration_seconds);
+    if (data.quorum) data.quorum = Number(data.quorum);
+    if (!data.previous_poll_id) delete data.previous_poll_id;
+    if (!confirm(`向固定群 ${room.room_id} 发起记名投票？发起后不能编辑，也不算投票。`)) return;
+    run(() => write('open-poll', data, pollReceipt));
+  };
+}
+
+async function pollReceipt(receipt) {
+  pollView(text('p', `提案 ${receipt.poll_id}`), pollButton('重新查看', () => showPoll(receipt.poll_id)));
+  await showPoll(receipt.poll_id);
+  return `已${receipt.choice ? '投票' : '发起提案'} · 收据 ${receipt.event_id}`;
+}
+
+async function showPoll(poll_id) {
+  hold('openPoll', 'pollVote');
+  const p = await api('poll', {poll_id});
+  const room = {room_id: p.room_id, title: p.room_title, members: p.voter_ids.map(member_id => ({member_id}))};
+  const links = text('div', '', 'row');
+  links.append(pollButton('刷新提案', () => showPoll(poll_id)), pollButton('本群提案', () => pollList({room})),
+    pollButton('引用另发', () => proposePoll(room, poll_id)));
+  if (p.previous_poll_id) links.append(pollButton(`查看旧案 ${p.previous_poll_id}`, () => showPoll(p.previous_poll_id)));
+  pollView(links, pollSummary(p), text('small', `发起于 ${p.opened_at}\n选民：${p.voter_ids.join('、')}`), text('pre', p.body));
+  const content = $('pollContent');
+  if (p.rule === 'majority') content.append(text('small', '达到最低人数且赞成多于反对才通过。弃权只计参与，未投不计参与。'));
+  if (p.closed) {
+    content.append(text('strong', `${pollResults[p.outcome]} · 赞成 ${p.counts.yes} · 反对 ${p.counts.no} · 弃权 ${p.counts.abstain}`));
+    for (const vote of p.votes) {
+      content.append(text('span', `${vote.member_id} · ${pollChoices[vote.choice]}`));
+      if (vote.reason) content.append(text('pre', vote.reason));
+    }
+  } else if (p.my_choice) {
+    if (p.my_reason) content.append(text('pre', p.my_reason));
+  } else {
+    const form = $('pollVote');
+    form.hidden = false;
+    form.onsubmit = event => {
+      event.preventDefault();
+      const {choice, body, share_with_group} = form.elements;
+      const data = {poll_id, choice: choice.value, share_with_group: share_with_group.checked};
+      if (body.value) data.body = body.value;
+      if (!confirm(`提案 ${poll_id}：确认投${pollChoices[data.choice]}？不可改票，截止后群内记名公开。`)) return;
+      run(() => write('poll-vote', data, pollReceipt));
+    };
+  }
+}
+$('myPolls').onclick = $('pendingPolls').onclick = () => run(() => pollList());
+$('closedPolls').onclick = () => run(() => pollList({closed: true}));
+$('backToChat').onclick = () => $('talk').click();
+$('findPoll').onsubmit = event => {
+  event.preventDefault();
+  run(() => showPoll($('pollId').value));
+};
+
 function renderClaimReminders({publisher, worker}) {
   const panel = $('claimReminders');
   panel.replaceChildren();
@@ -1763,6 +1890,9 @@ function quickLinks(snapshot) {
   shortcut('reviews', review_counts.submitted + review_counts.disputed);
   shortcut('disputes', delivery_counts.disputed);
   shortcut('jury', snapshot.jury_count);
+  if (snapshot.pending_poll_count) {
+    links.append(pollButton(`群投票（${snapshot.pending_poll_count} 待投）`, () => pollList()));
+  }
   shortcut('opportunities', opportunities.total);
   shortcut('pendingQuestions', questions.pending);
   shortcut('nameNotices', unread_name_notices);

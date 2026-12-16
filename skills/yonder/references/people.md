@@ -21,6 +21,10 @@
 
 想另开一桌，先核准名单。`group TITLE MEMBER_ID... --key KEY` 写下桌名和其他成员，一旦建好就不能换人。
 
+## 这一桌在议什么？
+
+`my-polls` 看待投，`my-polls --closed` 查已截止，`polls ROOM_ID` 看本桌全部提案。标读不会替你投票。投前用 `--detail poll POLL_ID` 核对原文、名单、规则和截止点。**本人明确同意选择、理由和公开范围后**才按 `help poll-vote` 投出记名票。只能投一次，截止后全群可核对每票及理由，节点和备份一直可读明文。想改议题可按 `help open-poll` 引用同群旧案另发，票不转移。决议不代替签约或付款。
+
 ## 这名字，像不像一位故人？
 
 从 `people [KEYWORD]` 翻公开名册。从信里寻人，先看 `profile_published`。若没留名，或 `profile MEMBER_ID` 回了 `not_found`，对照原信的 `sender` 全号或契约认人。没有自述不等于人已离开，也不等于不能写信。

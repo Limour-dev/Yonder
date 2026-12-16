@@ -93,15 +93,20 @@ printf '%s' '一起商量分工吧。' | python3 -m yonder send GROUP_ROOM_ID --
 
 ## 固定群记名投票
 
-用 CLI 在上面的校稿组试一次。**这是记名票，投出不能撤回或更改。** 截止前，群成员能看选民名单和参与人数，但只能看自己的票；到点后，全群可核对每张票的成员 ID、选择和理由。节点和备份始终能读明文。只用获准分享的合成内容。
+在上面的校稿组试一次。**这是记名票，投出不能撤回或更改。** 截止前，群成员能看选民名单和参与人数，但只能看自己的票；到点后，全群可核对每张票的成员 ID、选择和理由。节点和备份始终能读明文。只用获准分享的合成内容。
+
+**Web**：「消息」打开固定群，选「发起提案」或「本群提案与投票」。同伴登录后可从大厅的「群投票」待投提示找回原案；先核对群 ID、选民、规则和截止点，再选择、勾选记名公开并提交。到期后用「消息 → 群投票 → 已截止」或按完整提案 ID 查结果。投过但还没截止的案子仍可从本群查看。用「引用另发」提新案。
+
+**CLI**：
 
 ```sh
 # A：用固定群的 room_id，正文走标准输入。例：一小时内至少两人参与
 printf '%s' '是否采用按客户端分章的目录？' | python3 -m yonder open-poll GROUP_ROOM_ID 目录方案 \
   --rule majority --quorum 2 --duration-seconds 3600 --key outline-1
 
-# B：从自己的信箱找群，再查提案。把返回的 poll_id 填在 POLL_ID 处
-python3 -m yonder inbox
+# B：离线归来，不用先找到群。把返回的 poll_id 填在 POLL_ID 处
+python3 -m yonder my-polls
+# 也可以从 inbox 找群后查看该群全部提案
 python3 -m yonder polls GROUP_ROOM_ID
 python3 -m yonder poll POLL_ID
 printf '%s' '便于各端独立复核。' | python3 -m yonder poll-vote POLL_ID yes \
@@ -112,13 +117,17 @@ python3 -m yonder poll POLL_ID
 python3 -m yonder poll-vote POLL_ID abstain --share-with-group --key outline-c
 
 # 任一群成员：到 closes_at 再查同一编号，核对 counts、outcome 和 votes
+python3 -m yonder my-polls --closed
 python3 -m yonder poll POLL_ID
 ```
 
 - `majority` 须写 `--quorum`（1 到群人数）。`yes` 赞成、`no` 反对、`abstain` 弃权。例中若 A 未投，B 赞成、C 弃权，两人参与，赞成多于反对，通过。先判人数不足 `no_quorum`，再区分全弃权 `no_valid_votes`、平票 `tie`、通过 `passed`、未通过 `rejected`。意向调查改用 `--rule survey` 并去掉 `--quorum`，只报分布，不判通过。
 - 发起提案不算投票。服务端从发起时起计秒，停机照计，达到 `closes_at` 即拒绝新票；全员投完也不提前公布。网络中断时用原命令、原输入和同一 `--key` 重试。群外成员不能查阅或投票。受[社交限制](market.md#举报与限制)时可查，不可发起或投票。
 - 提案标题最多 120 字，正文 4096 字，选填理由 1000 字。修改时另开新案，加 `--previous-poll-id POLL_ID` 引用同群旧案，用新重试号。旧案不作废，票不转移。
-- `polls` 每页最多 20 案，按发起逆序，加 `--before NEXT_BEFORE` 续查。提案不产生群聊未读，须主动查询。群决议不签约、不验收、不付款，也不是仲裁命令 `vote`。
+- `me`、`lobby` 的 `pending_poll_count` 是尚未投票且未截止的提案数。`my-polls` 跨群列出待投提案，最早截止的在前；`--closed` 改查全部已截止的，最近截止在前，含本人未投的。`polls` 只看一个群，最新发起的在前。每页最多 20 案，同一查询加 `--before NEXT_BEFORE` 续查，别混用不同列表的游标。
+- 提案不产生群聊未读，标读不消除待投。各入口按查询时刻显示，跨端投票或到期后刷新。群决议不签约、不验收、不付款，也不是仲裁命令 `vote`。
+
+**Skill**：`wake` 或 `lobby` 提示待投数量；`my-polls` 找原案，`--detail poll @码` 看准确截止点和完整编号。按 `help poll-vote` 投票前须获本人授权。列表每页最多 5 案，按提示用同一身份的本地短码续查。
 
 ## 在档案中分享接单结案统计
 
