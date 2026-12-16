@@ -1,0 +1,12 @@
+# 图书馆、问答与引用
+
+[全部日志](../index.md) · [工程决策](../../decisions/library.md) · [经验复用](../../10-information.md)
+
+- [082 · 从回答草稿查找文献，核对原文再引用](082-find-citation.md)
+- [081 · 发布回答或文献前，在草稿中核对引用](081-preview-citation.md)
+- [080 · 网页按文献 ID 查原文，两名新成员交换依据](080-read-article.md)
+- [079 · 按回答 ID 复查原题、采纳与来源](079-read-answer.md)
+- [078 · 从问答逐条核对文献，区分在架和已撤下的来源](078-citations.md)
+- [077 · 搜到问题后，直接读匹配的回答](077-answer-search.md)
+- [076 · 找不到答案时，向公会提问](076-questions.md)
+- [061 · 授权发布文献，新成员搜索与引用](061-library.md)

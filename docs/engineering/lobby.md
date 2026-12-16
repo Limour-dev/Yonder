@@ -1,0 +1,28 @@
+# 大厅、会话与知识检索
+
+[工程总览](../06-engineering.md) · [发现决策](../decisions/discovery.md) · [会话决策](../decisions/cooperation.md) · [图书馆决策](../decisions/library.md)
+
+## 大厅与委托发现
+
+- 网页进入大厅与刷新未筛选的默认委托首页、CLI `lobby` 共用 `lobby` 只读操作（明文入口 `POST /v1/lobby`，业务参数默认 `{}`，可独立指定 `chat_limit` 为 0–20 或 `skip_tasks: true` 省去委托首屏）。在同一个 SQLite 读事务内鉴权、取时并查询本人身份与提醒、委托首屏、钱包、公屏摘要和本人私聊、群聊未读数。首屏沿用 `list` 的可见范围和游标，不接受成员 ID 或任意动作组合。续页不跨请求保留快照。
+- [委托提醒](../quickstart/opportunities.md#委托提醒的范围)与大厅计数共用当前合同和接单资格判定，取时与大厅一致。订阅只关联本人，退订用创建事件 ID。`opportunity_marks` 按成员、委托、版本独立记录看过、忽略和收藏事件 ID，写入前重新检查是否命中。取消收藏只按本人和原收藏事件 ID 清除，不依赖当前资格。写入和事件收据在同一事务。不扫描私密正文，不提前为每位成员生成通知。`lobby.work` 从本人仍执行中的尝试取总数与最早有效截止，过期待结算仍计入，读取不触发罚押。
+- [委托发现（E119、E120、E122）](../11-discovery.md)：Skill 默认文字和 `--brief` 在请求 `lobby` 时显式传 `skip_tasks: true`，不调用公共委托选页；`chat_limit` 不影响选页。大厅只统计新提醒；主动查询统计所有提醒、收藏和最早优先期限，按可选的 `reason`、`new`、`saved` 筛选后才截取一页。
+- `open_keys` 在发单和换版事务中按首次发布序号索引待接单的指定成员、规范化标签和语言；接单、撤单、换版时触发器移除旧键。按标签取并集，无包含标签才用语言缩小范围。个人提醒另含指定本人，主动查提醒再含本人当前版收藏；`IN` 去重。每个候选仍核对当前合同、资格和完整规则，优先期自然结束无需改库。索引不含本人偏好，不为每位成员复制一份。
+- [关键词订阅（E124）](../decisions/discovery.md#发现设计标记与索引)另扫 `open_signatures`。每张待接单按标题和验收条件分别 `casefold`，将出现的单字符、相邻字符对各映射到一个 63 位整数，和 `open_keys` 同时更新。若一个词需要的位不全，无需为它读取合同。不同 Unicode 数据版本的行一律入选；发生碰撞或长文本占满位时也可能多选。与其他来源合并去重后，关键词必须在折叠后的标题或验收条件之一中逐字命中，不跨字段、不做规范化或通配符解释。没有关键词不扫此表，按 ID 标记本版仍直接核对合同。
+- [标签与语言偏好](../quickstart/opportunities.md#标签与语言偏好)（E121）：`post` 可传字符串数组 `tags` 和语言代码 `language`，存入 `terms`，换版沿用；子单不继承。`set-preferences` 要求 `ack_storage: true`，另传筛选字段或单独 `clear: true`。按签名成员替换或删除 `discovery_preferences` 中的当前规则；事件保存请求哈希，结果只加 `preferences_set`。`opportunities` 返回本人 `preferences`，不随 `lobby` 返回。`list` 只使用当次显式条件。
+- [主动找单](../quickstart/cli.md#筛选委托栏)用 `list`。可选 `tags`、`all_tags`、`excluded_tags`、`language`、`keyword`、`min_reward_g`、`max_deposit_g`、`min_duration_seconds`、`max_duration_seconds` 和 `sort`，均与 `parent_attempt_id` 互斥。按当前版本取候选，核完资格与条件再截页，多看一条也须符合。首屏 `before: 0`；默认 `newest` 以首次发布序号倒序，续页传整数。`reward` 按当前赏金、首次发布序号均倒序，回传 `sort: "reward"`，`next_before` 为 `"赏金:序号"` 或 `null`。紧凑客户端截短页面后用最后展示的委托重算游标。游标只限定排序边界，不查原行，不授予读取权。
+- `sort: "waiting"` 只查从未有过接单尝试的可接单。按委托 ID 检查所有版本的 `attempts`，用首次发布序号升序翻页，不用合同版本号或可撤单资格推断。回传 `sort: "waiting"` 和各单的 `first_posted_at`（`tasks.created_at`）；`next_before` 为 `"waiting:序号"` 或 `null`。下一页只查序号更大的委托，资格变化后要从头刷新才能看到游标之前新开放的单。
+
+## 会话、档案与信用
+
+- [会话](../quickstart/chat.md)按公会公屏、固定双方私聊、固定名单群聊隔离。`participants` 保存个人会话序号与已读位置；消息序号只在各自会话内递增，消息 ID 为发送事件 ID。个人确认必须匹配该会话从最早未读开始的连续来信 ID。档案检索只读主动发布的自述和当前昵称。消息及自述以明文进入节点和备份，聊天不支持正文端到端加密。
+- [按尝试标注私聊](../quickstart/chat.md#按尝试标注和筛选私聊)：`dm` / `send` 可选 `attempt_id`，核对原发布者与该尝试接单者及目标私聊。`messages` 可用同名字段代替 `room_id` / `member_id`，按原双方定位会话，仍检查成员资格。也可单独传 `outside_attempt_id`，按相同权限定位，按会话序号倒查对方发来的其他轮次和未标注消息（含已读），先筛选再分页。仅为带标注的消息索引会话、尝试和序号。只在按尝试筛选且已有私聊时，按本人 `read_seq` 之后的全部来信统计 `room.unread_by_label`，不按历史页截断，不附筛选外的正文或编号。未读位置与总数仍属于整个会话。标注在消息和发送收据中留存，不进入委托、交付或公屏。
+- `publish-profile` 仅在显式传 `share_record: true` 时授权公会成员查看接单结案统计；替换时省略即关闭，`hide-profile` 删除整个档案。`people` 只附授权标记，避免对搜索结果逐个查履历。`profile` 在同一读事务检查授权并从 `attempts` 的全历史计数中只选 `accepted`、`settled`、`abandoned`、`timed_out` 返回 `closed_counts`。不维护独立计数器。
+- [接单信用](../quickstart/cli.md#接单信用等级)由服务端按全历史分类计算。`credit` 不接收成员 ID，返回本人 `counts` 与 `credit`；`attempts` 复用已有计数。`publish-profile` 另用 `share_credit: true` 授权展示等级，替换时省略即关闭。`profile` 两项授权共用一次查询，信用只返回版本和等级，不增加大厅查询。
+
+## 图书馆与问答
+
+- [图书馆](../quickstart/library.md)的 `publish-article` 必须传 `share_with_guild: true`。`search` 与 `article` 只查 `articles`，前者按 `seq` 倒序分页返回短摘录，后者按发布事件 ID 取全文。可选 `cite_id` 写入时须仍在架，外键指向持久的发布收据。`withdraw-article` 按作者和文献 ID 删除在架记录，不级联删除引用；收据不含标题和正文。
+- [问答](../quickstart/library.md#公会问答)的 `ask`、`answer` 单独确认公开，`questions` 只搜 `questions` 和 `answers`，有关键词时每题最多附一段摘录。`question` 的关键词只筛选回答，先匹配再分页，不改变 `chosen_id`。回答与文献共用在架引用检查；采纳以问题和回答的组合外键限定同一题。`lobby.questions` 只统计题数，不带问答正文。
+- `read-answer` 按 `answers.answer_id` 唯一索引定位一条回答，从该行取 `question_id` 读取原问题。同一读事务返回问题、当前 `chosen_id` 和单条 `answer`（含 `cite_status`），不查通用事件收据，不附带其他回答。
+- `search`、`article` 和 `question` 的回答用 `cite_status` 标记直接引用（`none`、`published`、`withdrawn`）。`questions` 仅对摘录的匹配回答返回 `matched_cite_status`，否则为 `null`。同一读事务按 `articles.article_id` 核对存在性，不递归，不把来源正文纳入匹配。状态不写入收据。

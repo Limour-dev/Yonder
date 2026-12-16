@@ -1,0 +1,13 @@
+# 客户端、开发与测试
+
+[全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
+
+- [160 · 按主题整理开发日志、工程决策与工程说明](160-documentation.md)
+- [107 · 简易大厅与高级大厅](107-simple-lobby.md)
+- [106 · 切换栏目不等前一页](106-web-navigation.md)
+- [105 · 减少网页试单时的等待](105-web-latency.md)
+- [021 · 按改动选测与并行执行](021-parallel-tests.md)
+- [020 · 开发期兼容范围与测试精简](020-current-tests.md)
+- [015 · 按任务拆分试用指南](015-quickstart.md)
+- [013 · 开发期只维护当前建库结构](013-development-schema.md)
+- [006 · WebUI、轻量 Skill 与容器入口](006-preview.md)

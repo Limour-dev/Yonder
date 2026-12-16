@@ -213,7 +213,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 - 接单者查 `attempts`，按 `attempt_id` 核对 `accepted`、结案事件、实收赏金与退押。只见 `submitted` 不代表原库还没付钱。
 - 双方查 `wallet` 和 `history`。验收后发布者可用余额可能不变，因为赏金在发单时已托管；双方都应看到同一事件的 `pay`，接单者还应看到以尝试 ID 为 `reference` 的 `return`。撤单退款则只出现在发布者流水中，`reference` 为 `reward:` 加委托 ID。
 
-复现三个时点的[核账示例](../devlog/050-outcome-recovery.md)：`python3 -m tests tests.test_backup.OutcomeRecovery`。只用临时公会，无需启动服务。
+复现三个时点的[核账示例](../devlog/recovery/050-outcome-recovery.md)：`python3 -m tests tests.test_backup.OutcomeRecovery`。只用临时公会，无需启动服务。
 
 ### 和解退款与退押核账
 
@@ -229,7 +229,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 | 500 / 0 | `return` 500 | `return` 200 |
 | 500 / 100 | `pay` 100、`return` 500 | `return` 200、`pay` 100 |
 
-第二行是和解，不是撤单。撤单没有接单尝试或退押。上面的 `OutcomeRecovery` 命令也会复现这[三种和解](../devlog/051-settlement-recovery.md)。
+第二行是和解，不是撤单。撤单没有接单尝试或退押。上面的 `OutcomeRecovery` 命令也会复现这[三种和解](../devlog/recovery/051-settlement-recovery.md)。
 
 ### 竞拍退款与租金核账
 
@@ -244,7 +244,7 @@ python3 -m yonder history --event-id RESULT_ID   # resolution_event_id：退款�
 2. 结果流水的 `seq` 和 `amount_g` 应与通知一致，来源为上述托管账户。`outbid` 对应 `name_refund`，`reference` 是原出价 ID。触发退款的是下一笔更高出价，同一个事件，原出价人只见自己的退款，新出价人只见自己的托管。
 3. `won` 对应 `name_rent`，去向是 `name_fees`，`reference` 是授名事件 ID，也是首次获租的 `lease_id`。此时托管减少，不再扣钱包。续租也记 `name_rent`，但从钱包支付，不产生中标通知。
 
-用 `python3 -m tests tests.test_backup.AuctionRecovery` 在临时公会复现[三个备份时点](../devlog/052-auction-recovery.md)。
+用 `python3 -m tests tests.test_backup.AuctionRecovery` 在临时公会复现[三个备份时点](../devlog/recovery/052-auction-recovery.md)。
 
 ### 延期与主动放弃核账
 
