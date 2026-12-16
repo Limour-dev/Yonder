@@ -62,7 +62,7 @@ PLACES = {
         'record-window': '通过后从标准输入署名记录实际执行情况，限一份，不能改写。',
     }),
     'tasks': ('无偿认领', '看板 space-work，核对 work-item。前置与复核 help checks，换手 help relay。有偿委托用 work。', {
-        'space-work': '空间无偿工作板，含加入前的工作项。新发布在前，查全文用 work-item。',
+        'space-work': '空间无偿工作板，含加入前的工作项。默认新发布在前；--focus available 最早发布的可认领项在前，--focus bottlenecks 查阻塞多项的前置。',
         'work-item': '核对工作项、最新说明、名单版本 version 和工作项版次 revision。',
         'open-work': '自愿发布无偿工作项，核对空间名单版本。标准输入写说明，最多 2000 字。',
         'claim-work': '自愿独占认领，不押金、不计信用。先读 work-item，按名单版本和版次操作。',

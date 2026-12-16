@@ -3,7 +3,7 @@
 import argparse
 
 from .cli_tasks import label_options
-from .common import EXPERIMENT_FOCUS, ID_CURSORS, OPPORTUNITY_REASONS
+from .common import EXPERIMENT_FOCUS, ID_CURSORS, OPPORTUNITY_REASONS, WORK_FOCUS
 
 
 def board_cursor(value):
@@ -96,6 +96,10 @@ def pages(commands):
         if action in ('space-messages', 'space-polls', 'space-work', 'brief-history', 'space-windows',
                       'experiments', 'experiment-reviews'):
             page.add_argument('space_id')
+        if action == 'space-work':
+            page.add_argument('--focus', choices=WORK_FOCUS, default=argparse.SUPPRESS,
+                              help='available: open now, oldest posting first (not longest unclaimed); '
+                                   'bottlenecks: unfinished prerequisites of multiple unfinished items, newest first')
         if action == 'experiment-reviews':
             page.add_argument('experiment_id')
         if action == 'experiments':

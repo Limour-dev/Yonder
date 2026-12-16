@@ -164,6 +164,9 @@ class TwoClients(ClientCase):
         checked = self.cli('B', *review, body=b'confirmed')
         depend = ('work-dependency', work, 'add', intro, *share, '--revision', '3', '--key', 'link')
         linked = self.cli('C', *depend)
+        available, = self.cli('B', 'space-work', ref, '--focus', 'available')['items']
+        self.assertEqual((available['work_id'], available['available_since']), (intro, available['created_at']))
+        self.assertFalse(self.cli('B', 'space-work', ref, '--focus', 'bottlenecks')['items'])
         self.cli('C', 'invite-work', work, ids['B'], '--version', '2', '--revision', '4', '--key', 'pair')
         pair = ('join-work', work, *share, '--revision', '5', '--duration-seconds', '90', '--key', 'partner')
         joined = self.cli('B', *pair)

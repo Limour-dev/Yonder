@@ -551,6 +551,13 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertNotIn('待接手', self.visit('space-work', space))
         self.visit('work-dependency', chapter, 'add', intro, *share, '--revision', '19', '--key', 'again')
         raw_intro = self.cli('A', 'space-work', space)['items'][1]['work_id']
+        extra = self.visit('open-work', space, 'extra', *share, '--key', 'extra', body=b'x').split('work-item ')[1].split()[0]
+        self.visit('claim-work', extra, *share, '--revision', '1', '--duration-seconds', '300', '--key', 'extra')
+        self.visit('work-dependency', extra, 'add', intro, *share, '--revision', '2', '--key', 'extra')
+        focus = self.visit('space-work', space, '--focus', 'bottlenecks')
+        self.assertIn('直接阻塞 2 项', focus)
+        self.assertCountEqual([part.split()[0] for part in focus.split('work-item ')[1:]], [intro, extra, chapter])
+        self.visit('return-work', extra, '--version', '2', '--revision', '3', '--key', 'extra')
         self.cli('A', 'claim-work', raw_intro, *share, '--revision', '1', '--duration-seconds', '60', '--key', 'intro')
         self.cli('A', 'update-work', raw_intro, 'done', *share, '--revision', '2', '--key', 'intro', body=b'checked')
         ready = self.visit('work-ready')
@@ -701,6 +708,13 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
             self.visit('open-work', ref, 'more', *share, '--key', f'item{i}', body=b'new')
         cursor = self.visit('space-work', ref).split('--before ')[1].strip()
         self.assertIn('work-item ' + work, self.visit('space-work', ref, '--before', cursor))
+        available = self.visit('space-work', ref, '--focus', 'available')
+        self.assertIn('连续空缺起点不详', available)
+        self.assertEqual(available.split('work-item ')[1].split()[0], work)
+        after = available.split('--before ')[1].strip()
+        last = self.visit('space-work', ref, '--focus', 'available', '--before', after)
+        self.assertEqual(last.count('work-item '), 1)
+        self.assertNotEqual(last.split('work-item ')[1].split()[0], work)
         self.assertIn('已退出空间', self.visit('leave-space', ref, '--version', '2', '--key', 'out'))
         own = self.visit('create-space', room, 'team', '--key', 'new').split('查看 space ')[1].split()[0]
         self.assertIn('已发出入组邀请', self.visit('offer-space', own, 'invite', a, '--version', '1', '--key', 'ask'))

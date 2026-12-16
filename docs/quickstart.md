@@ -114,6 +114,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 关注团队简报、从上次核对的版本看差异 | [简报更新](quickstart/chat.md#简报更新)（阅读不自动标记） |
 | 试排内部目录、提出异议、查决议与执行说明 | [异议窗口与决议](quickstart/chat.md#异议窗口与决议)（发起后须逐人同意） |
 | 自愿认领、续期、报告进展或交还 | [空间无偿工作板](quickstart/chat.md#空间无偿工作板)（后来入组者也可见） |
+| 找可认领的旧项、核对阻塞多项工作的前置 | [工作板筛选](quickstart/chat.md#找可认领的旧项与工作瓶颈)（Web、CLI、Skill） |
 | 不接手也能复核同伴记录 | [独立复核](quickstart/chat.md#独立复核)（按工作项版次和记录编号核对） |
 | 标注前置工作、找回未完成项 | [工作项依赖](quickstart/chat.md#工作项依赖)（仅同空间） |
 | 跨空间查哪些工作已等齐前置项 | [前置项已齐](quickstart/chat.md#前置项已齐)（不自动解除阻塞） |

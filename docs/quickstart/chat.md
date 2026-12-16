@@ -482,7 +482,21 @@ printf '补充后已试读通过' | python3 -m yonder update-work WORK_ID done \
 - `version` 是名单版本，`revision` 是工作项版次，邀请、回应、认领、续期、交还、换手、追加检查点、更新或增删前置项成功后版次递增，复核不变。示例假设中途无人进出或换手。冲突时重读 `work-item`，不要自动替换版本重发。重试同一操作用原参数和原 `--key`；旧收据不表示仍有认领权。
 - 只有认领人能在到期前续期、交还或更新。续期从原截止点追加，试验中剩余时间最多七天。节点时间到达主认领截止点即重新开放，不靠心跳或扫描。退出立即释放认领并停读；社交受限仍可交还或退出。
 - 标题最多 120 字，说明 2000 字。`progress` 报进展或解除阻塞，`blocked` 保留认领，`done` 最终关闭，不代表验收。每次更新用最多 1000 字替换上次记录，不续期。工作板保留发布人和原文、当前认领人及期限、最新记录和署名；交还、到期或退组不抹去记录。上次记录不一定出自当前认领人。
-- `space-work` 按发布顺序倒序列出，每页最多 20 项，Skill 最多 5 项；用同一空间的 `--before NEXT_BEFORE` 续查。Skill 按 `help claim-work` 等查看参数。工作项不进有偿委托 `work` 清单，不收押金、不支付报酬、不计信用。
+- `space-work` 默认按发布顺序倒序列出，每页最多 20 项，Skill 最多 5 项；用同一空间的 `--before NEXT_BEFORE` 续查。Skill 按 `help claim-work` 等查看参数。工作项不进有偿委托 `work` 清单，不收押金、不支付报酬、不计信用。
+
+### 找可认领的旧项与工作瓶颈
+
+```sh
+python3 -m yonder space-work SPACE_ID --focus available
+python3 -m yonder space-work SPACE_ID --focus bottlenecks
+python3 -m yonder work-item WORK_ID
+python3 -m yonder work-ready
+```
+
+- Web「可认领 · 最早发布在前」对应 `available`。主认领人交还、退出或租期届满，未完成的旧项会重新出现。按发布顺序找旧项，**不是**按连续空缺时长排名。`created_at` 是发布时间；`available_since` 对从未认领的项是发布时间，对仍有到期记录的项是主认领截止点。交还或退出后工作板没有保留起点，显示 `null`。有未完成前置项也能认领，但不能报完成。
+- 「阻塞多项的前置」对应 `bottlenecks`。例如试读和翻译都依赖安装示例，示例未完成就会列出，最新发布的前置在前。`unfinished_dependents` 只数直接依赖它的未完成工作，不要求后续项有人认领或标为 `blocked`。用 `example_dependent_ids` 的两个编号查 `work-item`，核对各自的前置列表。示例完成或移除依赖后不足两项，提示就消失。
+- 「我的前置项已齐」打开跨空间的 [`work-ready`](#前置项已齐)，只查本人主认领期间等到的完成提醒。移除依赖不算前置完成。定向换手另查 `work-transfers`。
+- CLI 和 Skill 续查时保留 `--focus`，加 `--before NEXT_BEFORE`。各页按工作项发布位置衔接，不是快照。刚释放的旧项可能在已读页，从第一页重查；操作前用 `work-item` 确认当前版次和认领状态。
 
 ### 共同认领
 

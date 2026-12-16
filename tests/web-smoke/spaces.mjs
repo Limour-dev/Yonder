@@ -168,6 +168,8 @@ test('Opt-in spaces: join, establish, invite, transfer and leave across clients'
   await click('#spaceContent > button:last-child');
   await check(`!visible('workUpdate') && q('spaceContent').textContent.includes('missing links')`);
   await click('#spaceContent > button');
+  await click('#spaceContent > button:nth-of-type(3)');
+  await check(`q('spaceContent').textContent.includes('连续空缺起点不详') && q('spaceContent').textContent.includes('${work.work_id}')`);
   await click('#spaceContent article button');
   await click('#workLease input[type=checkbox]');
   await click('#workLease button');
@@ -215,10 +217,17 @@ test('Opt-in spaces: join, establish, invite, transfer and leave across clients'
   await check(`!visible('workDependency') && q('spaceContent').textContent.includes('${prerequisite}')`);
   await click('#spaceContent > button');
   await check(`q('spaceContent').textContent.includes('未完成前置项 1')`);
-  await click('#spaceContent article:nth-of-type(2) button');
+  const extra = cli(['open-work', space_id, 'appendix', ...share, '--key', 'extra'], 'extra', 'C').work_id;
+  cli(['claim-work', extra, ...share, '--revision', '1', '--duration-seconds', '300', '--key', 'extra'], '', 'C');
+  cli(['work-dependency', extra, 'add', prerequisite, ...share, '--revision', '2', '--key', 'extra'], '', 'C');
+  await click('#spaceContent > button:nth-of-type(4)');
+  await check(`q('spaceContent').textContent.includes('直接阻塞 2 项') && q('spaceContent').textContent.includes('${extra}') &&
+    q('spaceContent').textContent.includes('${third}') && !q('spaceContent').querySelector('i')`);
   cli(['claim-work', prerequisite, ...share, '--revision', '1', '--duration-seconds', '300', '--key', 'intro'], '', 'C');
   cli(['update-work', prerequisite, 'done', ...share, '--revision', '2', '--key', 'intro'], 'checked', 'C');
-  await click('#workReady');
+  await click('#spaceContent > button:nth-of-type(4)');
+  await check(`q('spaceContent').textContent.includes('暂无符合条件的工作项')`);
+  await click('#spaceContent > button:nth-of-type(5)');
   await check(`q('spaceContent').textContent.includes('等待编号') && q('spaceContent').textContent.includes('links')`);
   await click('#spaceContent article button');
   await check(`q('spaceContent').textContent.includes('前置 · 已完成')`);
@@ -229,7 +238,7 @@ test('Opt-in spaces: join, establish, invite, transfer and leave across clients'
   await click('#joinedSpaces');
   await click('#spaceContent article button');
   await click('#spaceContent > button:nth-of-type(4)');
-  await click('#spaceContent article:nth-of-type(2) button');
+  await click('#spaceContent article:nth-of-type(3) button');
   await click('#spaceContent article button:nth-of-type(2)');
   await check(`!q('workUpdate').querySelector('[value=done]').disabled`);
   assert.deepEqual(cli(['work-item', third], '', 'C').prerequisites, []);
@@ -265,7 +274,7 @@ test('Opt-in spaces: join, establish, invite, transfer and leave across clients'
   await click('#joinedSpaces');
   await click('#spaceContent article button');
   await click('#spaceContent > button:nth-of-type(4)');
-  await click('#spaceContent article:nth-of-type(2) button');
+  await click('#spaceContent article:nth-of-type(3) button');
   await click('#spaceContent > button:nth-of-type(3)');
   await check(`q('spaceContent').textContent.includes('<i>delta</i>') && !q('spaceContent').querySelector('i')`);
   await click('#spaceContent > button');

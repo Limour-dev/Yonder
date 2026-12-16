@@ -71,6 +71,10 @@ class WorkItems(SpaceTest):
             self.reject('not_found', actor, 'work-item', ref)
             self.reject('not_found', actor, 'claim-work', lease)
         self.call(self.a, 'decide-space', offer | dict(response='accept'))
+        for focus in ('available', 'bottlenecks'):
+            query = page | dict(focus=focus, before=ids[0])
+            self.reject('not_found', self.c, 'space-work', query)
+            self.reject('not_found', self.b, 'space-work', query | dict(space_id=other))
         first = self.call(self.a, 'space-work', page)
         last = self.call(self.a, 'space-work', page | dict(before=first['next_before']))
         self.assertEqual([r['work_id'] for r in first['items'] + last['items']], ids[::-1])
@@ -82,9 +86,42 @@ class WorkItems(SpaceTest):
         self.assertTrue(isinstance(race[0], dict) or race[0] == 'not_found')
         self.assertEqual(self.call(self.b, 'work-item', ref)['status'], 'open')
         self.reject('not_found', self.a, 'work-item', ref)
+        for focus in ('available', 'bottlenecks'):
+            self.reject('not_found', self.a, 'space-work', page | dict(focus=focus))
         self.call(self.a, 'decide-space', self.offer(self.aid, version=3, key='again') | dict(response='accept'), 'again')
         self.reject('space_changed', self.a, 'claim-work', lease, 'stale')
         self.assertIsNone(self.call(self.a, 'work-item', ref)['claimant_id'])
+        item = self.call(self.a, 'space-work', page | dict(focus='available'))['items'][0]
+        self.assertEqual(item['work_id'], ref['work_id'])
+
+    def test_available_oldest_posting_not_longest_vacancy(self):
+        expired, returned, done = [self.board_item(key=k) for k in ('expired', 'returned', 'done')]
+        lease = dict(version=1, revision=1, duration_seconds=60, share_with_future=True)
+        for ref in expired, returned, done:
+            until = self.call(self.b, 'claim-work', ref | lease, ref['work_id'])['expires_at']
+        current = dict(version=1, revision=2)
+        self.call(self.b, 'update-work', done | current | dict(kind='done', body='ok', share_with_future=True))
+        newer = [self.board_item(key=str(i))['work_id'] for i in range(21)]
+        page = self.ref | dict(before=0, focus='available')
+        self.reject('invalid_fields', self.b, 'space-work', page | dict(focus='reviews'))
+        self.assertEqual(self.call(self.b, 'space-work', page)['items'][0]['work_id'], newer[0])
+        posted = self.now
+        self.now = '2030-01-02T03:05:04.999999+00:00'
+        self.call(self.b, 'return-work', returned | current)
+        first = self.call(self.b, 'space-work', page)['items'][0]
+        self.assertEqual((first['work_id'], first['created_at'], first['available_since']), (returned['work_id'], posted, None))
+        self.now = until
+        first = self.call(self.b, 'space-work', page)
+        item = first['items'][0]
+        self.assertEqual((item['work_id'], item['status'], item['available_since']), (expired['work_id'], 'open', until))
+        self.assertEqual(first['items'][2]['available_since'], posted)
+        # Claiming the cursor item doesn't move the posting or skip the next entry.
+        self.call(self.b, 'claim-work', lease | dict(work_id=first['next_before']), 'anchor')
+        last = self.call(self.b, 'space-work', page | dict(before=first['next_before']))
+        self.assertEqual([r['work_id'] for r in first['items'] + last['items']],
+                         [expired['work_id'], returned['work_id'], *newer])
+        self.assertIsNone(last['next_before'])
+        self.assertNotIn('seq', item)
 
     def test_partner_invitation_consent_visibility_and_withdrawal_race(self):
         self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
@@ -384,6 +421,66 @@ class WorkReady(LeadLease):
 
     def ready(self, actor):
         return self.call(actor, 'work-ready', dict(before=0))['items']
+
+    def test_bottlenecks_follow_direct_links_without_revealing_transfers(self):
+        first = self.prerequisite('first')
+        second = self.prerequisite('second')
+        page = self.ref | dict(before=0, focus='bottlenecks')
+        self.link(2, first)
+        self.link(3, second)
+        edge = dict(work_id=second['work_id'], prerequisite_id=first['work_id'], version=2, revision=2,
+                    operation='add', share_with_future=True)
+        self.call(self.c, 'work-dependency', edge)
+        self.call(self.c, 'work-dependency', edge)  # Replay does not count twice.
+        checkpoint = self.delta | dict(work_id=first['work_id'], version=2, revision=2)
+        self.call(self.c, 'checkpoint-work', checkpoint)
+        offer = dict(work_id=first['work_id'], version=2, revision=3, member_id=self.bid)
+        transfer = self.call(self.c, 'offer-transfer', offer)['event_id']
+        self.assertEqual(self.call(self.b, 'space-work', page)['items'][0]['transfer_id'], transfer)
+        self.reject('not_found', self.a, 'space-work', page)
+        self.call(self.a, 'decide-space', self.offer(self.aid, version=2, key='watch') | dict(response='accept'))
+        item, = self.call(self.a, 'space-work', page)['items']
+        self.assertEqual((item['work_id'], item['unfinished_dependents'], item['revision']), (first['work_id'], 2, 4))
+        self.assertCountEqual(item['example_dependent_ids'], [self.work['work_id'], second['work_id']])
+        for field in 'successor_id', 'transfer_id', 'transfer_until':
+            self.assertIsNone(item[field])
+        self.assertNotIn('wait_id', item)
+        self.assertFalse(self.call(self.a, 'space-work', page | dict(focus='available'))['items'])
+        self.call(self.c, 'work-dependency', edge | dict(operation='remove', version=3, revision=3), 'remove')
+        self.assertFalse(self.call(self.a, 'space-work', page)['items'])
+        self.assertFalse(self.ready(self.c))
+        self.call(self.c, 'work-dependency', edge | dict(version=3, revision=4), 'restore')
+        self.call(self.b, 'return-work', self.target(4) | dict(version=3))
+        self.assertEqual(self.call(self.a, 'space-work', page)['items'], [item])
+        self.call(self.c, 'update-work', first | dict(version=3, revision=4))
+        self.assertFalse(self.call(self.a, 'space-work', page)['items'])
+        self.assertEqual([r['work_id'] for r in self.ready(self.c)], [second['work_id']])
+        self.assertFalse(self.ready(self.b))
+        self.assert_ledger(3000)
+
+    def test_bottleneck_page_survives_link_replacement_and_expiry(self):
+        from unittest.mock import patch
+
+        first, last, extra = [self.prerequisite(k) for k in ('first', 'last', 'extra')]
+        for revision, prerequisite in enumerate((first, last), 2):
+            self.link(revision, prerequisite)
+            edge = dict(version=2, revision=revision, operation='add', share_with_future=True,
+                        work_id=extra['work_id'], prerequisite_id=prerequisite['work_id'])
+            self.call(self.c, 'work-dependency', edge, str(revision))
+        page = self.ref | dict(before=0, focus='bottlenecks')
+        with patch('yonder.service.PAGE_SIZE', 1):
+            cursor = self.call(self.c, 'space-work', page)['next_before']
+        self.assertEqual(cursor, last['work_id'])
+        self.call(self.c, 'work-dependency', edge | dict(operation='remove', revision=4), 'remove')
+        self.link(4, extra)
+        self.call(self.c, 'work-dependency', edge | dict(work_id=last['work_id'], prerequisite_id=extra['work_id'],
+                                                      revision=2), 'replace')
+        self.now = self.until
+        # Reversing one edge replaces a bottleneck without changing the total count.
+        current = self.call(self.b, 'space-work', page)['items']
+        self.assertEqual([r['work_id'] for r in current], [extra['work_id'], first['work_id']])
+        self.assertTrue(all(r['status'] == 'open' and r['unfinished_dependents'] == 2 for r in current))
+        self.assertEqual(self.call(self.b, 'space-work', page | dict(before=cursor))['items'], current[1:])
 
     def test_last_completion_not_removal_and_private_ack(self):
         first, last = self.prerequisite('one'), self.prerequisite('two')

@@ -240,21 +240,50 @@ def query(db, actor, action, data, now, page):
         return visible(item, actor)
     if action in ('work-reviews', 'work-checkpoints'):
         return history(db, actor, action, data, now, page)
+    return board(db, actor, data, now, page)
+
+
+def board(db, actor, data, now, page):
     space = spaces.current(db, actor, data['space_id'])
-    sql = '''SELECT work_id,title,revision,status,claimant_id,expires_at,
-                    partner_id,partner_state,partner_until,successor_id,transfer_until,transfer_id,
-                    (SELECT count(*) FROM work_dependencies d JOIN space_work p ON p.work_id=d.prerequisite_id
-                     WHERE d.work_id=w.work_id AND p.space_id=w.space_id AND p.status<>'done') AS pending_prerequisites
-             FROM space_work w WHERE space_id=?'''
-    params = (space['space_id'],)
+    ref = space['space_id']
+    focus = data.get('focus')
+    fields = '''SELECT w.work_id,w.title,w.revision,w.status,w.claimant_id,w.expires_at,
+                       w.partner_id,w.partner_state,w.partner_until,w.successor_id,w.transfer_until,w.transfer_id,
+                       (SELECT count(*) FROM work_dependencies d JOIN space_work p ON p.work_id=d.prerequisite_id
+                        WHERE d.work_id=w.work_id AND p.space_id=w.space_id AND p.status<>'done') AS pending_prerequisites'''
+    sql = ' FROM space_work w WHERE w.space_id=?'
+    params = (ref,)
+    if focus == 'available':
+        # A return or departure clears expires_at without recording when the new vacancy began on the board.
+        fields += ''',e.created_at,CASE WHEN w.revision=1 THEN e.created_at ELSE w.expires_at END AS available_since'''
+        sql = ''' FROM space_work w JOIN events e ON e.id=w.work_id
+                  WHERE w.space_id=? AND (w.status='open' OR w.expires_at<=?)'''
+        params = (ref, now)
+    elif focus == 'bottlenecks':
+        # Group only this board's direct links. Two distinct examples suffice to verify the threshold.
+        fields += ',b.unfinished_dependents,b.low_id,b.high_id'
+        sql = ''' FROM space_work w JOIN (
+                      SELECT d.prerequisite_id,count(*) AS unfinished_dependents,
+                             min(d.work_id) AS low_id,max(d.work_id) AS high_id
+                      FROM space_work child JOIN work_dependencies d ON d.work_id=child.work_id
+                      WHERE child.space_id=? AND child.status<>'done'
+                      GROUP BY d.prerequisite_id HAVING count(*)>=2
+                  ) b ON b.prerequisite_id=w.work_id WHERE w.space_id=? AND w.status<>'done' '''
+        params = (ref, ref)
+    oldest = focus == 'available'
     if before := data['before']:
-        anchor = db.execute('SELECT seq FROM space_work WHERE space_id=? AND work_id=?', (*params, before)).fetchone()
+        anchor = db.execute('SELECT seq FROM space_work WHERE space_id=? AND work_id=?', (ref, before)).fetchone()
         if not anchor:
             raise Problem(*MISSING)
-        sql += ' AND seq<?'
+        sql += ' AND w.seq>?' if oldest else ' AND w.seq<?'
         params += (anchor[0],)
-    result = page(db, sql + ' ORDER BY seq DESC LIMIT ?', params, cursor='work_id')
+    sql += ' ORDER BY w.seq ASC LIMIT ?' if oldest else ' ORDER BY w.seq DESC LIMIT ?'
+    result = page(db, fields + sql, params, cursor='work_id')
+    if focus:
+        result['focus'] = focus
     for item in result['items']:
+        if focus == 'bottlenecks':
+            item['example_dependent_ids'] = [item.pop('low_id'), item.pop('high_id')]
         visible(effective(item, now), actor)
     return dict(space_id=space['space_id'], version=space['version'], **result)
 

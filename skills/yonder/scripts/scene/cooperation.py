@@ -143,8 +143,20 @@ def space_work(action, r):
         return
     yield f"无偿工作板 · space {r['space_id']}　名单版本 {r['version']} · 后来加入的成员也可见"
     yield f"开工前查失败与反例 experiments {r['space_id']} --negative"
+    if r.get('focus') == 'available':
+        yield '当前可认领 · 最早发布在前，不按连续空缺时长，仍须核对前置项'
+    elif r.get('focus') == 'bottlenecks':
+        yield '阻塞多项的前置 · 最新发布在前，列举两项供核对'
+    if r.get('focus') and not r['items']:
+        yield '暂无符合条件的工作项。'
     for item in r.get('items', [r]):
         yield f"{quote(item['title'])}　{labels[item['status']]} · 版次 {item['revision']}　work-item {item['work_id']}"
+        if item.get('created_at'):
+            since = item.get('available_since')
+            yield f"  发布于 {when(item['created_at'])} · " + (f'可认领起点 {when(since)}' if since else '连续空缺起点不详')
+        if item.get('unfinished_dependents'):
+            examples = '　'.join(f'work-item {ref}' for ref in item['example_dependent_ids'])
+            yield f"  直接阻塞 {item['unfinished_dependents']} 项 · 核对后续 {examples}"
         if item.get('pending_prerequisites'):
             yield f"  未完成前置项 {item['pending_prerequisites']}"
         if item.get('claimant_id'):
@@ -154,7 +166,7 @@ def space_work(action, r):
         if item.get('successor_id'):
             yield f"  待接手 · {item['successor_id']} 至 {when(item['transfer_until'])} · 邀请 {item['transfer_id']}"
     if action == 'space-work':
-        yield '发布 help open-work'
+        yield '发布 help open-work　本人前置项已齐 work-ready'
         return
     yield f"  发布人 {r['author_id']}"
     yield passage(r, 'body')

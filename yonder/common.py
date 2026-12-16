@@ -19,6 +19,7 @@ EXPERIMENT = {**EVIDENCE, 'title': 120, 'hypothesis': 512, 'method': 1000, 'conc
 FINDINGS = ('reproduced', 'counterexample', 'partial', 'uncertain')
 BASES = ('firsthand', 'citation')
 EXPERIMENT_FOCUS = ('reviews', 'counterexamples', 'needs-firsthand')
+WORK_FOCUS = ('available', 'bottlenecks')
 # ID-based pages use the same anchor on the node, the CLI and compact Skill pages.
 ID_CURSORS = {
     'my-polls': 'poll_id', 'requests': 'request_id', 'handoffs': 'handoff_id',

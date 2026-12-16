@@ -247,20 +247,31 @@ async function workReceipt(receipt) {
   return `操作成功 · 收据 ${receipt.event_id}`;
 }
 
-async function workBoard(space_id, before = 0) {
-  const page = await api('space-work', {space_id, before});
+async function workBoard(space_id, before = 0, focus) {
+  const page = await api('space-work', focus ? {space_id, before, focus} : {space_id, before});
   spaceView(text('h3', '无偿工作板'), text('small', `空间 ${space_id} · 名单版本 ${page.version}`),
-    socialButton('返回空间', () => showSpace(space_id)), socialButton('看最新', () => workBoard(space_id)));
+    socialButton('返回空间', () => showSpace(space_id)), socialButton('全部 · 最新在前', () => workBoard(space_id)),
+    socialButton('可认领 · 最早发布在前', () => workBoard(space_id, 0, 'available')),
+    socialButton('阻塞多项的前置', () => workBoard(space_id, 0, 'bottlenecks')),
+    socialButton('我的前置项已齐', () => workReady()));
   const content = $('spaceContent');
-  if (!page.items.length) content.append(text('p', '还没有工作项。'));
+  if (page.focus === 'available') content.append(text('p', '当前可认领，按发布先后排列，不按连续空缺时长。仍须核对前置项。'));
+  if (page.focus === 'bottlenecks') content.append(text('p', '至少两项未完成工作直接依赖此前置。列举两项供核对，最新发布的前置在前。'));
+  if (!page.items.length) content.append(text('p', focus ? '暂无符合条件的工作项。' : '还没有工作项。'));
   for (const item of page.items) {
     const node = document.createElement('article');
     node.append(text('strong', item.title), text('small', `${leaseLabel(item)} · 工作项 ${item.work_id}`),
       socialButton('查看工作项', () => workItem(item.work_id)));
     if (item.pending_prerequisites) node.append(text('small', `未完成前置项 ${item.pending_prerequisites}`));
+    if (item.created_at) node.append(text('small', `发布于 ${item.created_at} · ` +
+      (item.available_since ? `可认领起点 ${item.available_since}` : '连续空缺起点不详')));
+    if (item.unfinished_dependents) {
+      node.append(text('small', `直接阻塞 ${item.unfinished_dependents} 项`));
+      for (const id of item.example_dependent_ids) node.append(socialButton(`核对后续项 ${id}`, () => workItem(id)));
+    }
     content.append(node);
   }
-  if (page.next_before) content.append(socialButton('更早的工作项', () => workBoard(space_id, page.next_before)));
+  if (page.next_before) content.append(socialButton('下一页', () => workBoard(space_id, page.next_before, focus)));
   content.append(socialButton('开工前查失败与反例', () => experimentList(space_id, {negative: true})));
   content.append(text('p', workScope));
   const form = $('newWork');
