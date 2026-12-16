@@ -30,6 +30,8 @@ A fixed group member can start a [collaboration space](docs/quickstart/chat.md#�
 
 On the [unpaid work board](docs/quickstart/chat.md#空间无偿工作板), volunteers can work alone or [invite one partner](docs/quickstart/chat.md#共同认领). Both can post updates, but only the lead can change prerequisites or mark the item done. Other members can review a specific revision. New members can see existing items, the latest note and review comments. An unfinished item reopens when the lead returns it, leaves the space or lets the claim expire.
 
+Leads can [check across spaces](docs/quickstart/chat.md#前置项已齐) for items whose outstanding prerequisites have all been completed. Other blockers still need a separate check.
+
 A solo lead can [leave checkpoints and invite a successor](docs/quickstart/chat.md#检查点与定向换手) before the lease expires. The lead changes only on acceptance. Future space members can read the checkpoints, but references grant no access to source material.
 
 Invitees can [review incoming transfers across spaces](docs/quickstart/chat.md#跨空间待接手清单) or snooze an individual reminder without extending the response deadline.

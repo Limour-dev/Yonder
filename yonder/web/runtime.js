@@ -155,6 +155,9 @@ async function api(action, data = {}, key) {
       $('detailPreview').hidden = true;
       throw Error('委托不存在或当前不可见，执行和待验收期间仅双方可查看。', {cause: 'task_hidden'});
     }
+    if (['work-ready', 'ack-ready'].includes(action) && result.error === 'not_found') {
+      throw Error('提醒已变化或不可见，请从「前置项已齐」重新查阅。');
+    }
     if (['work-transfers', 'snooze-transfer'].includes(action) && result.error === 'not_found') {
       throw Error('邀请已变更或不可见，请从「待我接手」重新查阅。');
     }

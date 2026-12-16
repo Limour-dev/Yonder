@@ -15,6 +15,8 @@ FIELDS = {
     'work-checkpoints': {'work_id': 32, 'before': int},
     'offer-transfer': {**TARGET, 'member_id': 32},
     'work-transfers': {'before': int},
+    'work-ready': {'before': int},
+    'ack-ready': {'wait_id': 32},
     'snooze-transfer': {'transfer_id': 32, 'snooze_seconds': int},
     'accept-transfer': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
     'cancel-transfer': TARGET,
@@ -45,6 +47,7 @@ def end_lease(item, status='open'):
     # Prerequisites only project the lead lease; the board omits checkpoint IDs.
     if 'checkpoint_id' in item:
         item['checkpoint_id'] = None
+        item['wait_id'] = None
     if item.get('partner_id'):
         clear_partner(item)
     if item.get('successor_id'):
@@ -67,6 +70,7 @@ def visible(item, actor):
     if actor not in (item['claimant_id'], item['successor_id']):
         clear_transfer(item)
     item.pop('snoozed_until', None)  # Private to the recipient's queue, even from the lead.
+    item.pop('wait_id', None)
     if item['partner_state'] == 'invited' and actor not in (item['claimant_id'], item['partner_id']):
         clear_partner(item)
     return item
@@ -174,7 +178,33 @@ def transfers(db, actor, data, now, page):
     return dict(snoozed=snoozed, **result)
 
 
+# Only a lead who started this lease or edited this dependency set with unfinished
+# prerequisites can have a wait_id. Resolve it on read, without fan-out on completion.
+READY = ''' FROM space_work w JOIN spaces s USING(space_id) JOIN space_members m USING(space_id)
+            WHERE w.claimant_id=? AND m.member_id=w.claimant_id AND w.expires_at>? AND w.wait_id IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM work_dependencies d JOIN space_work p ON p.work_id=d.prerequisite_id
+                              WHERE d.work_id=w.work_id AND p.status<>'done')'''
+
+
+def ready_anchor(db, actor, now, wait_id):
+    row = db.execute('SELECT w.seq' + READY + ' AND w.wait_id=?', (actor, now, wait_id)).fetchone()
+    if not row:
+        raise Problem('not_found', 'refresh work-ready from the first page', 404)
+    return row[0]
+
+
+def ready(db, actor, data, now, page):
+    sql = '''SELECT w.wait_id,w.space_id,s.title AS space_title,w.work_id,w.title,w.status,w.revision,w.expires_at''' + READY
+    params = (actor, now)
+    if before := data['before']:
+        sql += ' AND w.seq<?'
+        params += (ready_anchor(db, actor, now, before),)
+    return page(db, sql + ' ORDER BY w.seq DESC LIMIT ?', params, cursor='wait_id')
+
+
 def query(db, actor, action, data, now, page):
+    if action == 'work-ready':
+        return ready(db, actor, data, now, page)
     if action == 'work-transfers':
         return transfers(db, actor, data, now, page)
     if action == 'work-item':
@@ -232,6 +262,11 @@ def invitation(db, item, actor, action, data, event, now):
 
 
 def mutate(db, actor, action, data, event, now):
+    if action == 'ack-ready':
+        ref = data['wait_id']
+        seq = ready_anchor(db, actor, now, ref)
+        db.execute('UPDATE space_work SET wait_id=NULL WHERE seq=?', (seq,))
+        return ref, dict(wait_id=ref)
     if action == 'snooze-transfer':
         ref = data['transfer_id']
         sql, params = incoming_transfers(actor, now, False)
@@ -321,11 +356,15 @@ def mutate(db, actor, action, data, event, now):
                 raise Problem('unfinished_prerequisites', 'check work-item for unfinished prerequisites', 409)
             end_lease(item, 'done')
 
+    if action in ('claim-work', 'accept-transfer', 'work-dependency'):
+        pending = any(p['status'] != 'done' for p in prerequisites(db, item, now))
+        item['wait_id'] = event if pending else None
+
     item['revision'] += 1
     db.execute('''UPDATE space_work SET status=:status,revision=:revision,claimant_id=:claimant_id,
                   partner_id=:partner_id,partner_state=:partner_state,partner_until=:partner_until,
                   checkpoint_id=:checkpoint_id,successor_id=:successor_id,transfer_until=:transfer_until,
-                  transfer_id=:transfer_id,snoozed_until=:snoozed_until,
+                  wait_id=:wait_id,transfer_id=:transfer_id,snoozed_until=:snoozed_until,
                   expires_at=:expires_at,note=:note,note_kind=:note_kind,note_author_id=:note_author_id,
                   note_id=:note_id,noted_at=:noted_at WHERE work_id=:work_id''', item)
     result = {k: item[k] for k in ('space_id', 'work_id', 'revision', 'status', 'expires_at')}

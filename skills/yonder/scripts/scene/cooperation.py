@@ -10,6 +10,19 @@ def partner_label(item):
 
 def space_work(action, r):
     labels = {'open': '待认领', 'claimed': '已认领', 'blocked': '阻塞', 'done': '已完成', 'progress': '进展'}
+    if action == 'work-ready':
+        yield '前置项已齐 · 仅本人主认领，仍须核对其他阻塞'
+        if not r['items']:
+            yield '暂无提醒。'
+        for item in r['items']:
+            yield f"{quote(item['space_title'])} · {quote(item['title'])}　{labels[item['status']]} · 版次 {item['revision']}"
+            yield f"  等待编号 {item['wait_id']} · 主认领至 {when(item['expires_at'])}　核对 work-item {item['work_id']}"
+        if r['items']:
+            yield '清除本次提醒 help ack-ready，不改工作状态。'
+        return
+    if action == 'ack-ready':
+        yield f"收据 {r['event_id']}　已清除提醒 {r['wait_id']}，未改变工作状态。"
+        return
     if action == 'work-transfers':
         yield '已延后的接手邀请' if r['snoozed'] else '待我接手 · 无偿，按回应截止时间排列'
         if not r['items']:
@@ -254,7 +267,7 @@ def spaces(action, r):
             yield '  已关闭空间' if r['closed'] else '  已退出空间'
         else:
             yield f"  已建立，查看 space {r['space_id']}"
-    yield '我的空间 spaces　待回应 space-offers　待我接手 work-transfers　简报更新 brief-updates'
+    yield '我的空间 spaces　待回应 space-offers　待我接手 work-transfers　前置项已齐 work-ready　简报更新 brief-updates'
 
 
 CHOICES = {'yes': '赞成', 'no': '反对', 'abstain': '弃权'}

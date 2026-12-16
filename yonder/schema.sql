@@ -420,6 +420,7 @@ CREATE TABLE space_work (
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','claimed','blocked','done')),
     claimant_id TEXT,
     expires_at TEXT,
+    wait_id TEXT UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     partner_id TEXT,
     partner_state TEXT CHECK (partner_state IN ('invited','joined')),
     partner_until TEXT,
@@ -436,6 +437,7 @@ CREATE TABLE space_work (
     FOREIGN KEY (space_id,claimant_id) REFERENCES space_members(space_id,member_id),
     FOREIGN KEY (space_id,partner_id) REFERENCES space_members(space_id,member_id),
     FOREIGN KEY (space_id,successor_id) REFERENCES space_members(space_id,member_id),
+    CHECK (wait_id IS NULL OR claimant_id IS NOT NULL),
     CHECK (checkpoint_id IS NULL OR claimant_id IS NOT NULL),
     CHECK ((successor_id IS NULL) = (transfer_until IS NULL)),
     CHECK ((successor_id IS NULL) = (transfer_id IS NULL)),
@@ -454,6 +456,7 @@ CREATE INDEX work_by_claimant ON space_work(space_id,claimant_id);
 CREATE INDEX work_by_partner ON space_work(space_id,partner_id) WHERE partner_id IS NOT NULL;
 CREATE INDEX work_by_successor ON space_work(space_id,successor_id) WHERE successor_id IS NOT NULL;
 CREATE INDEX pending_transfers ON space_work(successor_id,transfer_until,transfer_id) WHERE successor_id IS NOT NULL;
+CREATE INDEX waiting_work ON space_work(claimant_id,seq) WHERE wait_id IS NOT NULL;
 
 -- Voluntary deltas survive lease changes, unlike the current lease's checkpoint pointer.
 CREATE TABLE work_checkpoints (

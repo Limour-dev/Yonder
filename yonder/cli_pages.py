@@ -37,6 +37,7 @@ def pages(commands):
                               ('work-reviews', 'read independent opinions on current and older work item revisions'),
                               ('work-checkpoints', 'read lead checkpoints from all leases, newest first'),
                               ('work-transfers', 'pending invitations to take over unpaid work, earliest deadline first'),
+                              ('work-ready', 'my lead leases whose outstanding prerequisites have all finished'),
                               ('polls', 'list proposals in a fixed group, newest first'),
                               ('space-polls', 'list proposals since joining a space, newest first'),
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),

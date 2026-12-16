@@ -367,6 +367,27 @@ function snoozeForm(transfer_id) {
   return form;
 }
 
+async function workReady(before = 0) {
+  const page = await api('work-ready', {before});
+  spaceView(text('h3', '前置项已齐'),
+    text('p', '仅列本人主认领期间前置项全部完成的工作。请另查其他阻塞。清除提醒不改工作状态或租期。'),
+    socialButton('刷新', () => workReady()));
+  const content = $('spaceContent');
+  if (!page.items.length) content.append(text('p', '暂无提醒。'));
+  for (const item of page.items) {
+    const node = document.createElement('article');
+    node.append(text('strong', item.title), text('p', `空间 ${item.space_title} · ${workStatus[item.status]} · 版次 ${item.revision}`),
+      text('small', `主认领至 ${item.expires_at}\n等待编号 ${item.wait_id}`),
+      socialButton('查看工作项', () => workItem(item.work_id)),
+      socialButton('清除本次提醒', () => write('ack-ready', {wait_id: item.wait_id}, async receipt => {
+        await workReady();
+        return `已清除本次提醒 · 收据 ${receipt.event_id}`;
+      })));
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('下一页', () => workReady(page.next_before)));
+}
+
 async function workTransfers(snoozed = false, before = 0) {
   const page = await api('work-transfers', snoozed ? {before, snoozed} : {before});
   spaceView(text('h3', snoozed ? '已延后的接手邀请' : '待我接手'),
@@ -532,5 +553,6 @@ async function spaceDiscussion(space_id, before = 0) {
 $('mySpaces').onclick = $('joinedSpaces').onclick = () => run(() => spaceList());
 $('spaceOffers').onclick = () => run(() => spaceList('space-offers'));
 $('workTransfers').onclick = () => run(() => workTransfers());
+$('workReady').onclick = () => run(() => workReady());
 $('briefUpdates').onclick = () => run(() => briefUpdates());
 $('spaceBack').onclick = () => $('talk').click();

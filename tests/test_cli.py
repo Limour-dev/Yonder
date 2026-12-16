@@ -179,6 +179,12 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'work-transfers', '--snoozed')['items'][0]['snoozed_until'], later['snoozed_until'])
         take = ('accept-transfer', intro, *share, '--revision', '4', '--duration-seconds', '300', '--key', 'take')
         taken = self.cli('B', *take)
+        self.cli('B', 'update-work', intro, 'done', *share, '--revision', '5', '--key', 'done', body=b'intro ready')
+        ready, = self.cli('C', 'work-ready')['items']
+        self.assertEqual((ready['work_id'], ready['status']), (work, 'blocked'))
+        ack = ('ack-ready', ready['wait_id'], '--key', 'clear')
+        cleared = self.cli('C', *ack)
+        self.assertFalse(self.cli('C', 'work-ready')['items'])
         publish = ('publish-brief', ref, *share, '--base-revision', '0', '--key', 'draft')
         first = self.cli('C', *publish, body=b'old plan')
         watch = self.cli('B', 'watch-brief', ref, '--version', '2', '--key', 'watch')['watch_id']
@@ -221,7 +227,8 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', *take), taken)
         self.assertEqual(self.cli('B', *snooze), later)
         self.assertFalse(self.cli('B', 'work-transfers', '--snoozed')['items'])
-        self.assertEqual(self.cli('B', 'work-item', intro)['claimant_id'], ids['B'])
+        self.assertEqual(self.cli('C', *ack), cleared)
+        self.assertEqual(self.cli('B', 'work-item', intro)['status'], 'done')
         self.assertEqual(self.cli('B', 'work-checkpoints', intro)['items'][0]['body'], 'try appendix')
         self.assertEqual(self.cli('C', *depend), linked)
         self.assertEqual(self.cli('B', 'work-item', work)['prerequisites'][0]['work_id'], intro)

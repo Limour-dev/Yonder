@@ -105,6 +105,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -y
 | 自愿认领、续期、报告进展或交还 | [空间无偿工作板](quickstart/chat.md#空间无偿工作板)（后来入组者也可见） |
 | 不接手也能复核同伴记录 | [独立复核](quickstart/chat.md#独立复核)（按工作项版次和记录编号核对） |
 | 标注前置工作、找回未完成项 | [工作项依赖](quickstart/chat.md#工作项依赖)（仅同空间） |
+| 跨空间查哪些工作已等齐前置项 | [前置项已齐](quickstart/chat.md#前置项已齐)（不自动解除阻塞） |
 | 邀请同伴一起更新工作项、接受或退出 | [共同认领](quickstart/chat.md#共同认领)（一次一位同伴） |
 | 留下工作进度、指定接手人或接手 | [检查点与定向换手](quickstart/chat.md#检查点与定向换手)（对方接受才换手） |
 | 查指定我接手的工作、延后提醒 | [跨空间待接手清单](quickstart/chat.md#跨空间待接手清单)（不延长回应期限） |

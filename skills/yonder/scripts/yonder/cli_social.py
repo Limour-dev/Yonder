@@ -103,6 +103,8 @@ def work_items(commands):
     cancel_work = commands.add_parser('cancel-work-invite', help='withdraw or decline a pending work invitation')
     checkpoint = commands.add_parser('checkpoint-work', help='append an authorized progress delta from stdin as lead')
     offer = commands.add_parser('offer-transfer', help='offer your solo lead lease to a space member after a checkpoint')
+    ack = commands.add_parser('ack-ready', help='clear one prerequisite reminder without changing the work item')
+    ack.add_argument('wait_id', help='waiting round ID from work-ready')
     snooze = commands.add_parser('snooze-transfer', help='postpone one incoming reminder without responding')
     snooze.add_argument('transfer_id', help='invitation ID from work-transfers')
     snooze.add_argument('--snooze-seconds', type=int, required=True, help='must end before the invitation expires')

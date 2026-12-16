@@ -408,6 +408,16 @@ class InstalledSkill(ClientCase):
         self.visit('offer-transfer', chapter, a, '--version', '2', '--revision', '15', '--key', 'back')
         self.visit('cancel-transfer', chapter, '--version', '2', '--revision', '16', '--key', 'stop')
         self.assertNotIn('待接手', self.visit('space-work', space))
+        self.visit('work-dependency', chapter, 'add', intro, *share, '--revision', '17', '--key', 'again')
+        raw_intro = self.cli('A', 'space-work', space)['items'][1]['work_id']
+        self.cli('A', 'claim-work', raw_intro, *share, '--revision', '1', '--duration-seconds', '60', '--key', 'intro')
+        self.cli('A', 'update-work', raw_intro, 'done', *share, '--revision', '2', '--key', 'intro', body=b'checked')
+        ready = self.visit('work-ready')
+        self.assertIn('核对 work-item ' + chapter, ready)
+        wait = ready.split('等待编号 ')[1].split()[0]
+        self.assertTrue(wait.startswith('@'))
+        self.assertIn('已清除提醒', self.visit('ack-ready', wait, '--key', 'clear'))
+        self.assertIn('暂无提醒', self.visit('work-ready'))
 
     def test_window_short_codes_and_explicit_consent(self):
         _, b = self.pair()

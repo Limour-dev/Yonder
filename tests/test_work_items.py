@@ -354,7 +354,7 @@ class WorkItems(SpaceTest):
         self.call(self.c, 'cancel-work-invite', ref | dict(revision=5))
 
 
-class WorkTransfer(SpaceTest):
+class LeadLease(SpaceTest):
     def setUp(self):
         super().setUp()
         self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
@@ -369,6 +369,130 @@ class WorkTransfer(SpaceTest):
     def target(self, revision):
         return self.work | dict(version=2, revision=revision)
 
+
+class WorkReady(LeadLease):
+    def prerequisite(self, key):
+        work = self.call(self.c, 'open-work', self.plan_work, key)
+        ref = dict(work_id=work['work_id'], version=2)
+        self.call(self.c, 'claim-work', ref | self.lease | dict(revision=1), key)
+        return ref | self.delta | dict(revision=2, kind='done')
+
+    def link(self, revision, prerequisite, operation='add'):
+        data = self.target(revision) | dict(prerequisite_id=prerequisite['work_id'], operation=operation,
+                                            share_with_future=True)
+        return self.call(self.b, 'work-dependency', data, str(revision))['event_id']
+
+    def ready(self, actor):
+        return self.call(actor, 'work-ready', dict(before=0))['items']
+
+    def test_last_completion_not_removal_and_private_ack(self):
+        first, last = self.prerequisite('one'), self.prerequisite('two')
+        self.link(2, first)
+        wait = self.link(3, last)
+        self.call(self.b, 'update-work', self.target(4) | self.delta | dict(kind='blocked'))
+        self.call(self.c, 'update-work', first, 'one')
+        self.assertFalse(self.ready(self.b))
+        self.reject('not_found', self.b, 'ack-ready', dict(wait_id=wait))
+        self.link(5, last, 'remove')
+        self.assertFalse(self.ready(self.b))  # Only completed links remain, but no completion triggered it.
+        wait = self.link(6, last)
+        self.call(self.c, 'update-work', last, 'two')
+        item, = self.ready(self.b)
+        self.assertEqual((item['wait_id'], item['status'], item['revision']), (wait, 'blocked', 7))
+        self.assertNotIn('body', item)
+        self.assertNotIn('note', item)
+        request = dict(wait_id=wait)
+        for actor in self.a, self.c:
+            self.assertFalse(self.ready(actor))
+            self.reject('not_found', actor, 'ack-ready', request)
+            self.reject('not_found', actor, 'work-ready', dict(before=wait))
+        detail = self.call(self.c, 'work-item', self.work)
+        self.assertNotIn('wait_id', detail)
+        self.assertEqual(self.ready(self.b), [item])
+        receipt = self.call(self.b, 'ack-ready', request)
+        self.assertFalse(self.ready(self.b))
+        self.assertEqual(self.call(self.c, 'work-item', self.work), detail)
+        self.reject('not_found', self.b, 'work-ready', dict(before=wait))
+        another = self.prerequisite('three')
+        new = self.link(7, another)
+        self.call(self.c, 'update-work', another, 'three')
+        self.assertEqual(self.call(self.b, 'ack-ready', request), receipt)
+        self.reject('not_found', self.b, 'ack-ready', request, 'late')
+        self.reject('idempotency_conflict', self.b, 'ack-ready', dict(wait_id=new))
+        self.assertEqual([r['wait_id'] for r in self.ready(self.b)], [new])
+        self.call(self.b, 'update-work', self.target(8) | self.delta | dict(kind='done'), 'finish')
+        self.assertFalse(self.ready(self.b))
+        self.assert_ledger(3000)
+
+    def test_new_lead_waits_only_for_outstanding_links(self):
+        first = self.prerequisite('one')
+        old = self.link(2, first)
+        self.call(self.c, 'update-work', first)
+        self.assertTrue(self.ready(self.b))
+        self.call(self.b, 'checkpoint-work', self.target(3) | self.delta)
+        self.call(self.b, 'offer-transfer', self.target(4) | dict(member_id=self.cid))
+        self.call(self.c, 'accept-transfer', self.target(5) | self.lease)
+        self.assertFalse(self.ready(self.b))
+        self.assertFalse(self.ready(self.c))
+        self.reject('not_found', self.b, 'ack-ready', dict(wait_id=old))
+        self.call(self.c, 'return-work', self.target(6))
+        self.call(self.b, 'claim-work', self.target(7) | self.lease, 'again')
+        self.assertFalse(self.ready(self.b))
+        other = self.prerequisite('other')
+        self.link(8, other)
+        self.call(self.b, 'checkpoint-work', self.target(9) | self.delta, 'again')
+        self.call(self.b, 'offer-transfer', self.target(10) | dict(member_id=self.cid), 'again')
+        taken = self.call(self.c, 'accept-transfer', self.target(11) | self.lease, 'again')
+        self.call(self.c, 'update-work', other, 'other')
+        self.assertFalse(self.ready(self.b))
+        self.assertEqual(self.ready(self.c)[0]['wait_id'], taken['event_id'])
+        self.call(self.c, 'leave-space', self.ref | dict(version=2))
+        self.assertFalse(self.ready(self.c))
+
+    def test_cross_space_paging_and_replacement_racing_ack(self):
+        first = self.prerequisite('one')
+        old = self.link(2, first)
+        self.call(self.c, 'update-work', first)
+        second = self.call(self.b, 'create-space', self.plan, 'other')['space_id']
+        plan = self.plan_work | dict(space_id=second, version=1)
+        ref = dict(version=1, work_id=self.call(self.b, 'open-work', plan, 'source')['work_id'])
+        self.call(self.b, 'claim-work', ref | self.lease | dict(revision=1), 'source')
+        expected = []
+        for i in range(20):
+            key = str(i + 10)
+            work = dict(version=1, work_id=self.call(self.b, 'open-work', plan, key)['work_id'])
+            self.call(self.b, 'claim-work', work | self.lease | dict(revision=1), key)
+            link = dict(revision=2, operation='add', prerequisite_id=ref['work_id'], share_with_future=True)
+            expected.append(self.call(self.b, 'work-dependency', work | link, key)['event_id'])
+        self.call(self.b, 'update-work', ref | self.delta | dict(revision=2, kind='done'))
+        page = self.call(self.b, 'work-ready', dict(before=0))
+        self.assertEqual([r['wait_id'] for r in page['items']], expected[::-1])
+        cursor = dict(before=page['next_before'])
+        self.assertEqual(self.call(self.b, 'work-ready', cursor)['items'][0]['wait_id'], old)
+        new = self.prerequisite('new')
+        link = self.target(3) | dict(operation='add', prerequisite_id=new['work_id'], share_with_future=True)
+        ack, changed = self.race((self.b, 'ack-ready', dict(wait_id=old)), (self.b, 'work-dependency', link))
+        self.assertTrue(isinstance(ack, dict) or ack == 'not_found')
+        self.call(self.c, 'update-work', new, 'new')
+        replacement, = self.call(self.b, 'work-ready', cursor)['items']
+        self.assertEqual(replacement['wait_id'], changed['event_id'])
+        self.reject('not_found', self.b, 'work-ready', dict(before=old))
+
+    def test_renewal_preserves_wait_until_exact_expiry(self):
+        first = self.prerequisite('one')
+        wait = self.link(2, first)
+        self.call(self.c, 'update-work', first)
+        renewed = self.call(self.b, 'renew-work', self.target(3) | dict(duration_seconds=30))
+        self.now = self.until
+        self.assertEqual(self.ready(self.b)[0]['wait_id'], wait)
+        self.now = renewed['expires_at']
+        self.assertFalse(self.ready(self.b))
+        self.reject('not_found', self.b, 'ack-ready', dict(wait_id=wait))
+        self.call(self.b, 'claim-work', self.target(4) | self.lease, 'again')
+        self.assertFalse(self.ready(self.b))
+
+
+class WorkTransfer(LeadLease):
     def pending(self):
         self.call(self.b, 'checkpoint-work', self.target(2) | self.delta)
         self.call(self.b, 'offer-transfer', self.offer_to_c)
