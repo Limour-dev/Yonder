@@ -44,6 +44,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   request_changed: '请求状态已变化或回应已截止，请刷新复核请求。',
   handoff_changed: '交接已回应或过期，请刷新交接。',
   space_changed: '名单已变化或邀请、提名重复，请刷新空间。',
+  window_changed: '本案状态或记录已变，请刷新核对截止、同意和修订情况。',
   brief_changed: '简报已有新版，未发布。请先复制草稿，再看最新并手动合并。',
   work_changed: '工作项已变化或认领无效，请刷新并核对版次、认领人和期限。',
   not_independent: '记录作者和当前认领人不能独立复核，请刷新工作项。',
@@ -153,6 +154,10 @@ async function api(action, data = {}, key) {
     }
     if ((data.work_id || action === 'space-work' || action === 'open-work') && result.error === 'not_found') {
       throw Error('工作项或空间不可见，请从「我加入的」重新查阅。');
+    }
+    if (action === 'open-window' && result.error === 'invalid_members') throw Error('请先邀请至少一位同伴加入。');
+    if ((data.window_id || action === 'space-windows' || action === 'open-window') && result.error === 'not_found') {
+      throw Error('请从本次入组后的可见目录试排中选择。');
     }
     if (['space-brief', 'brief-history', 'publish-brief'].includes(action) && result.error === 'not_found') {
       throw Error('空间或简报版次不可见，请从「我加入的」重新查阅。');

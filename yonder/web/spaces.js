@@ -3,9 +3,10 @@ import {$, text} from './ui.js';
 import {api, member, run, socialButton, write} from './runtime.js';
 import {view} from './account.js';
 import {pollList} from './polls.js';
+import {windowList} from './windows.js';
 import {thread, inbox} from './chat.js';
 
-export {startSpace, showSpace, spaceList};
+export {startSpace, showSpace, spaceList, spaceView};
 
 function spaceView(...nodes) {
   view('spacePanel');
@@ -40,7 +41,7 @@ function startSpace(room) {
 function spaceDecision(offer, response) {
   const joining = offer.kind === 'invite';
   const label = {accept: joining ? '加入空间' : '接任维护', decline: '拒绝', withdraw: '撤回'}[response];
-  const terms = joining ? '加入后你的 ID 对在组成员可见。' : '接任后由你负责邀请和交接，旧邀请全部失效。';
+  const terms = joining ? '加入后你的 ID 对在组成员可见，并终止进行中的目录试排。' : '接任后由你负责邀请和交接，旧邀请全部失效。';
   return socialButton(label, () => {
     if (!confirm(`${offer.offer_id}：确认${label}？${response === 'accept' ? terms : ''}`)) return;
     return write('decide-space', {offer_id: offer.offer_id, response}, spaceReceipt);
@@ -76,7 +77,8 @@ async function showSpace(space_id) {
   content.append(socialButton('空间讨论', () => spaceDiscussion(space_id)),
     socialButton('空间提案与投票', () => pollList({space_id})),
     socialButton('无偿工作板', () => workBoard(space_id)),
-    socialButton('空间简报', () => spaceBrief(space_id)));
+    socialButton('空间简报', () => spaceBrief(space_id)),
+    socialButton('异议窗口与决议', () => windowList(space_id)));
   if (item.room_id) content.append(socialButton('查看原群讨论与提案', async () => {
     view('conversations');
     await Promise.all([thread(item.room_id), inbox()]);
@@ -111,7 +113,7 @@ async function showSpace(space_id) {
   } else {
     const label = item.outgoing ? '关闭空间并退出' : '退出空间';
     content.append(socialButton(label, () => {
-      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间，认领自动交还，各版简报保留，工作板保留已发布内容和最新记录，你有投票权的未截止空间提案将立即终止。`)) return write('leave-space', target, spaceReceipt);
+      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间，认领自动交还，各版简报保留，工作板保留已发布内容和最新记录，进行中的目录试排和你有投票权的未截止空间提案将立即终止。`)) return write('leave-space', target, spaceReceipt);
     }));
   }
 }

@@ -19,6 +19,7 @@ READ_ACTIONS = frozenset({
     'handoffs', 'handoff',
     'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
     'space-brief', 'brief-history',
+    'space-windows', 'window',
     'space-work', 'work-item', 'work-reviews',
 })
 TTL = 15 * 60

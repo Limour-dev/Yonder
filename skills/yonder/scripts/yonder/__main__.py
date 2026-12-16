@@ -332,6 +332,7 @@ def run(data, *, compact=False):
     if action in ('submit', 'abandon', 'dispute', 'vote', 'appeal', 'chat', 'dm', 'send', 'publish-profile', 'publish-article',
                   'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
                   'proxy-submit', 'enter-bounty', 'reject-entry', 'open-work', 'update-work', 'review-work',
+                  'open-window', 'record-window',
                   'ask', 'answer', 'open-poll', 'open-space-poll', 'request-review', 'send-space', 'publish-brief') or (
             action == 'poll-vote' and data.pop('with_reason')) or (action == 'respond' and data['response'] == 'complete'):
         expected = data.pop('ciphertext_sha256', None)

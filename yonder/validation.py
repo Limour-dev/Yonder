@@ -3,7 +3,7 @@
 import re
 
 from . import (bounties, delegation, fund, handoffs, library, memory, moderation,
-               opportunities, peer_review, polls, social, spaces, work_items)
+               opportunities, peer_review, polls, social, spaces, windows, work_items)
 from .common import ID_CURSORS, INVITE_CODE, OPPORTUNITY_REASONS, REQUEST_KEY, WRITES
 from .store import MAX_G, Problem
 
@@ -24,6 +24,7 @@ FIELDS = {
     **peer_review.FIELDS,
     **handoffs.FIELDS,
     **spaces.FIELDS,
+    **windows.FIELDS,
     **work_items.FIELDS,
     **social.FIELDS,
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
@@ -87,6 +88,8 @@ def validate(action, data, key):
         fields['outside_attempt_id'] = 32
     if action in ('chat', 'dm', 'send', 'send-space') and 'reply_to_id' in data:
         fields['reply_to_id'] = 32
+    if action == 'open-window' and 'previous_window_id' in data:
+        fields['previous_window_id'] = 32
     if action == 'space-brief':
         fields.update({k: int for k in ('revision', 'compare_with') if k in data})
     if action in ('open-poll', 'open-space-poll'):

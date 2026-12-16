@@ -354,6 +354,48 @@ CREATE TABLE space_briefs (
     PRIMARY KEY (space_id,revision)
 ) STRICT, WITHOUT ROWID;
 
+-- Advisory outline trials. No change to a contract, asset or the outline itself.
+CREATE TABLE space_windows (
+    seq INTEGER PRIMARY KEY,
+    window_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    space_id TEXT NOT NULL REFERENCES spaces(space_id),
+    version INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    consent_until TEXT NOT NULL,
+    window_seconds INTEGER NOT NULL CHECK (window_seconds>0),
+    previous_window_id TEXT UNIQUE REFERENCES space_windows(window_id)
+) STRICT;
+CREATE INDEX window_archive ON space_windows(space_id,seq);
+CREATE TABLE window_members (
+    window_id TEXT NOT NULL REFERENCES space_windows(window_id),
+    member_id TEXT NOT NULL REFERENCES members(id),
+    PRIMARY KEY (window_id,member_id)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE window_consents (
+    window_id TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    consent_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    PRIMARY KEY (window_id,member_id),
+    FOREIGN KEY (window_id,member_id) REFERENCES window_members(window_id,member_id)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE window_starts (
+    window_id TEXT PRIMARY KEY REFERENCES space_windows(window_id),
+    opened_at TEXT NOT NULL,
+    closes_at TEXT NOT NULL
+) STRICT;
+CREATE TABLE window_stops (
+    window_id TEXT PRIMARY KEY REFERENCES space_windows(window_id),
+    stop_id TEXT NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    reason TEXT NOT NULL CHECK (reason IN ('discussion','cancelled')),
+    stopped_at TEXT NOT NULL
+) STRICT;
+CREATE TABLE window_notes (
+    window_id TEXT PRIMARY KEY REFERENCES space_windows(window_id),
+    note_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    body TEXT NOT NULL
+) STRICT;
+
 -- Opt-in shared board, including later members. Keep only the latest signed-off note.
 CREATE TABLE space_work (
     seq INTEGER PRIMARY KEY,

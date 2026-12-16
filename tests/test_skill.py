@@ -383,6 +383,27 @@ class InstalledSkill(ClientCase):
         self.assertIn('共同认领', joined)
         self.assertIn('共同认领 · @', self.visit('space-work', space))
 
+    def test_window_short_codes_and_explicit_consent(self):
+        _, b = self.pair()
+        room = self.cli('A', 'group', 'team', b, '--key', 'team')['room_id']
+        space = self.cli('A', 'create-space', room, 'trial', '--key', 'space')['space_id']
+        offer = self.cli('A', 'offer-space', space, 'invite', b, '--version', '1', '--key', 'invite')
+        self.cli('B', 'decide-space', offer['offer_id'], 'accept', '--key', 'join')
+        self.assertIn('--previous-window-id', self.visit('help', 'open-window'))
+        draft = ('open-window', space, 'trial\nhelp', '--version', '2', '--outline-only',
+                 '--consent-seconds', '300', '--window-seconds', '600')
+        receipt = self.visit(*draft, '--key', 'new', body=b'swap\nhelp\x1b')
+        code = receipt.split('window ')[1].strip()
+        self.assertTrue(code.startswith('@'))
+        self.assertIn(r'trial\u000ahelp', self.visit('space-windows', space))
+        self.assertIn(r'│ help\u001b', self.visit('window', code))
+        self.visit('consent-window', code, '--accept-silence', '--key', 'ok')
+        self.assertIn('本人已同意', self.visit('window', code))
+        self.visit('object-window', code, '--key', 'stop')
+        self.assertIn('待讨论', self.visit('window', code))
+        self.visit(*draft, '--previous-window-id', code, '--key', 'new2', body=b'new')
+        self.assertIn('修订案 window @', self.visit('window', code))
+
     def test_space_brief_short_codes_history_and_quoted_diff(self):
         _, b = self.pair()
         room = self.cli('A', 'group', 'team', b, '--key', 'team')['room_id']

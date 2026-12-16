@@ -166,6 +166,37 @@ test('Opt-in spaces: join, establish, invite, transfer and leave across clients'
   await click('#spaceContent article:nth-of-type(2) button:nth-of-type(2)');
   await check(`q('spaceContent').textContent.includes('-<i>plan</i>') && !q('spaceContent').querySelector('i')`);
   await click('#spaceContent > button');
+  await click('#spaceContent > button:nth-of-type(6)');
+  await check(`visible('newWindow') && q('spaceContent').textContent.includes('异议窗口与决议')`);
+  const propose = async seconds => {
+    await evaluate(`q('newWindow').elements.title.value='outline';
+      q('newWindow').elements.body.value='<i>swap</i>'; q('newWindow').elements.consent.value=300;
+      q('newWindow').elements.period.value=${seconds}; q('newWindow').elements.outline.checked=true`);
+    await click('#newWindow button');
+    await check(`q('spaceContent').textContent.includes('<i>swap</i>') && !q('spaceContent').querySelector('i') &&
+      q('spaceContent').textContent.includes('本人未同意')`);
+    const [item] = cli(['space-windows', space_id], '', 'C').items;
+    cli(['consent-window', item.window_id, '--accept-silence', '--key', item.window_id], '', 'C');
+    assert.equal(item.consent_count, 0);
+    await click('#spaceContent > button:nth-last-of-type(2)');
+    await check(`q('spaceContent').textContent.includes('公示中')`);
+    return item.window_id;
+  };
+  const proposal = await propose(300);
+  await click('#spaceContent > button:last-child');
+  await check(`q('spaceContent').textContent.includes('待讨论') && !visible('windowNote')`);
+  assert.equal(cli(['window', proposal], '', 'C').objector_id, founder);
+  await click('#spaceContent > button:last-child');
+  const revised = await propose(1);
+  assert.equal(cli(['window', revised], '', 'C').previous_window_id, proposal);
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  await click('#spaceContent > button:nth-of-type(2)');
+  await check(`visible('windowNote') && q('spaceContent').textContent.includes('无异议通过')`);
+  await evaluate(`q('windowNote').elements.body.value='swapped'`);
+  await click('#windowNote button');
+  assert.equal(cli(['window', revised], '', 'C').execution.body, 'swapped');
+  await click('#spaceContent > button');
+  await click('#spaceContent > button');
   await click('#spaceContent > button:nth-of-type(4)');
   await check(`visible('newWork') && q('spaceContent').textContent.includes('将来的空间成员')`);
   await evaluate(`q('newWork').elements.title.value='trial'; q('newWork').elements.body.value='<i>work</i>';

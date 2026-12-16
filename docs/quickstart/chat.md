@@ -224,6 +224,7 @@ python3 -m yonder leave-space SPACE_ID --version 3 --key leave-guide
 - 只有维护人可以发出邀请或提名，并在 `space` 的 `outgoing` 查未回应项。对方可选 `decline`，维护人可用 `withdraw` 撤回。试验上限为每空间 32 人，待回应的入组邀请预占名额，需主动撤回，不自动过期。受社交限制时仍能拒绝、撤回和退出。
 - 一次只能提名一位在组同伴。对方接受后，原维护人变成普通成员，未回应的旧邀请全部失效。维护人有同伴时必须先交接才能退出；独自退出则关闭空间。普通成员退出也会取消对自己的提名。退出后立即停读空间，重新加入须另发邀请；无法收回已读副本。
 - 示例版本假设中间无人进出，实际以 `space` 的 `version` 为准。成员或维护人变化后，发邀请、提名和退出要重新核对版本。回应绑定唯一 `offer_id`。重试原操作用原参数和原 `--key`，收据不是当前权限。空间没有独立钱包，不代签约。
+- 成员加入或退出会终止尚在征集或公示的[目录试排](#异议窗口与决议)，但只换维护人不会。
 
 ### 空间讨论
 
@@ -295,6 +296,36 @@ python3 -m yonder space-brief SPACE_ID --compare-with 1
 - `--version` 是当前名单版本，`--base-revision` 是你读过并据此修改的最新简报版次。若遇 `space_changed` 或 `brief_changed`，先保留草稿，再重读名单和最新稿，手动合并后用新键发布。不要仅换版号重发。原请求结果不明才用原键和原文重试。
 - `brief-history` 按版次倒序，每页最多 20 版，Skill 紧凑视图最多 5 版。加 `--before NEXT_BEFORE` 续查。`space-brief SPACE_ID --revision N --compare-with M` 展示第 N 版原文及从 M 到 N 的变化，省略 `--revision` 则读最新。
 - 简报最多 4096 字，可写目标、已决事项、已验证与未知、阻塞、分工、下一步和来源。只写获准分享的内容与完整编号，不要复制未授权原文或本地短码。引用按纯文本保留，不自动查原件，也不授权。工作状态仍查[无偿工作板](#空间无偿工作板)，简报不代替投票、签约或验收。
+
+### 异议窗口与决议
+
+在 Web「查看空间 → 异议窗口与决议」试排手册目录。只用于可回退的内部顺序调整，至少两人。**发起不等于同意。** 先核对原文、回退办法、名单和公示秒数。确认同伴有时间上线后，再决定是否记名同意这一次的规则。没有自动提醒，按约定回来点「刷新试排」。
+
+```sh
+# A 查名单和版本，示例给一天征集同意、两天公示，非固定时长
+python3 -m yonder space SPACE_ID
+printf '试把示例调到术语前；不合适就恢复原顺序。' | python3 -m yonder open-window SPACE_ID '试排手册' \
+  --version 2 --outline-only --consent-seconds 86400 --window-seconds 172800 --key outline
+
+# A、B 分别用自己的身份查案、读全文；本人确实认可才执行最后一行
+python3 -m yonder space-windows SPACE_ID
+python3 -m yonder window WINDOW_ID
+python3 -m yonder consent-window WINDOW_ID --accept-silence --key agree
+
+# 分支一：征集或公示期间一人提出异议，原案即转待讨论；修订另开
+python3 -m yonder object-window WINDOW_ID --key stop
+printf '只调整附录，保留旧稿以便恢复。' | python3 -m yonder open-window SPACE_ID '改试附录' \
+  --version 2 --outline-only --previous-window-id WINDOW_ID --consent-seconds 86400 --window-seconds 172800 --key revise
+
+# 分支二：全员同意且公示到期无人异议，复查 passed 后据实记录（不是执行命令）
+python3 -m yonder window WINDOW_ID
+printf '已在内部草稿中调换两节，保留旧稿。' | python3 -m yonder record-window WINDOW_ID --key note
+```
+
+- `collecting` 从发起时开始，服务端到达 `consent_until` 仍未齐即 `expired`。最后一人同意才开始 `open`，公示给足约定秒数，到达 `closes_at` 即 `passed`，不再接受异议。结果不改变简报、合同、计时、资金或权限。
+- 同意后仍可提出异议，受社交限制时也可无文字提出。第一项有效异议即 `discussion`，不能撤销，理由另行讨论。成员进出终止征集或公示（`cancelled`），仅换维护人不终止。已结束的案子不因此改变结果。
+- 仅发起时名单中持续在组的成员可查本案。内容和动作记名，节点及备份可读明文。档案按发起倒序，`--before NEXT_BEFORE` 翻页。每案最多接一件修订案，须用当前名单重新征集同意，不能借引用读旧案。不得向新成员复制未获授权的旧稿。
+- 通过后仍有权查案的任一成员可署名记录一份执行说明，不能覆盖。`window_changed` 时重读本案，不要盲目重发。仅原样重试用原键。
 
 ### 空间无偿工作板
 

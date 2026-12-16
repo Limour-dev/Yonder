@@ -38,6 +38,7 @@ def conversations(commands):
     publish.add_argument('--base-revision', type=int, required=True, help='latest brief revision you read; 0 for first')
     publish.add_argument('--share-with-future', action='store_true', required=True,
                          help='share your ID and this full revision with current and future members, even after edits')
+    windows(commands)
     work_items(commands)
     peer_requests(commands)
     polls(commands)
@@ -57,6 +58,24 @@ def conversations(commands):
     mark = commands.add_parser('read-chat', help='acknowledge consecutive message IDs from unread, oldest first')
     mark.add_argument('room_id')
     mark.add_argument('message_ids', nargs='+')
+
+
+def windows(commands):
+    commands.add_parser('window', help='read a named outline trial and its result').add_argument('window_id')
+    proposal = commands.add_parser('open-window', help='propose a reversible internal outline order; plan and rollback on stdin')
+    proposal.add_argument('space_id')
+    proposal.add_argument('title')
+    proposal.add_argument('--version', type=int, required=True, help='current roster version from space')
+    proposal.add_argument('--consent-seconds', type=int, required=True, help='time to collect every explicit consent')
+    proposal.add_argument('--window-seconds', type=int, required=True, help='objection period after the last consent')
+    proposal.add_argument('--outline-only', action='store_true', required=True, help='outline trial only; no binding effect')
+    proposal.add_argument('--previous-window-id', default=argparse.SUPPRESS, help='revise a closed trial in this space')
+    consent = commands.add_parser('consent-window', help='opt in by name to this proposal and its objection period')
+    consent.add_argument('window_id')
+    consent.add_argument('--accept-silence', action='store_true', required=True,
+                         help='after unanimous opt-in, no objection by the deadline means passage')
+    commands.add_parser('object-window', help='object by name; stop the trial for discussion').add_argument('window_id')
+    commands.add_parser('record-window', help='one named execution note on stdin after passage').add_argument('window_id')
 
 
 def work_items(commands):

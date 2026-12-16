@@ -47,6 +47,15 @@ def change_maintainer(db, ref, successor):
     db.execute('UPDATE spaces SET maintainer_id=? WHERE space_id=?', (successor, ref))
 
 
+def cancel_windows(db, ref, event, now):
+    # Only a change in who participates (not a maintenance handover) ends a live trial.
+    db.execute('''INSERT INTO window_stops(window_id,stop_id,reason,stopped_at)
+                  SELECT w.window_id,?,'cancelled',? FROM space_windows w
+                  LEFT JOIN window_starts USING(window_id) LEFT JOIN window_stops USING(window_id)
+                  WHERE w.space_id=? AND stop_id IS NULL AND coalesce(closes_at,consent_until)>?''',
+               (event, now, ref, now))
+
+
 def decide(db, actor, data, event, now):
     offer, response = data['offer_id'], data['response']
     if response not in ('accept', 'decline', 'withdraw'):
@@ -61,6 +70,7 @@ def decide(db, actor, data, event, now):
     db.execute('DELETE FROM space_offers WHERE offer_id=?', (offer,))
     if response == 'accept':
         if kind == 'invite':
+            cancel_windows(db, ref, event, now)
             db.execute('INSERT INTO space_members VALUES (?,?,?,?,?)',
                        (ref, actor, event, now, row['version'] + 1))
         else:
@@ -107,6 +117,7 @@ def mutate(db, actor, action, data, event, now):
             if len(members) > 1:
                 raise Problem('successor_required', 'transfer maintenance before leaving', 409)
             change_maintainer(db, ref, None)
+        cancel_windows(db, ref, event, now)
         # Only an original voter leaving before the deadline invalidates a decision.
         db.execute('''INSERT INTO poll_cancellations(poll_id,leave_event_id,cancelled_at)
                       SELECT p.poll_id,?,? FROM polls p JOIN poll_voters v USING(poll_id)

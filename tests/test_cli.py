@@ -170,6 +170,12 @@ class TwoClients(ClientCase):
         publish = ('publish-brief', ref, *share, '--base-revision', '0', '--key', 'draft')
         first = self.cli('C', *publish, body=b'old plan')
         self.cli('B', 'publish-brief', ref, *share, '--base-revision', '1', '--key', 'edit', body=b'new plan')
+        trial = self.cli('B', 'open-window', ref, 'outline', '--version', '2', '--outline-only',
+                         '--consent-seconds', '300', '--window-seconds', '300', '--key', 'trial', body=b'swap')
+        window = trial['window_id']
+        self.cli('B', 'consent-window', window, '--accept-silence', '--key', 'consent')
+        self.cli('C', 'consent-window', window, '--accept-silence', '--key', 'consent')
+        objection = self.cli('C', 'object-window', window, '--key', 'stop')
         self.cli('C', 'leave-space', ref, '--version', '2', '--key', 'out')
         self.restore_snapshot('space-backup')
         self.assertEqual(self.cli('C', *accept), receipt)
@@ -178,6 +184,10 @@ class TwoClients(ClientCase):
         self.cli('C', 'space-message', ref, message, error='not_found')
         self.cli('C', 'space-brief', ref, error='not_found')
         self.cli('C', 'brief-history', ref, error='not_found')
+        self.cli('C', 'window', window, error='not_found')
+        self.assertEqual(self.cli('C', 'object-window', window, '--key', 'stop'), objection)
+        self.assertEqual(self.cli('B', 'space-windows', ref)['items'][0]['status'], 'discussion')
+        self.assertEqual(self.cli('B', 'window', window)['objector_id'], ids['C'])
         self.assertEqual(self.cli('C', *publish, body=b'old plan'), first)
         self.assertNotIn('old plan', str(first))
         self.assertEqual(self.cli('B', 'space-brief', ref, '--revision', '1')['body'], 'old plan')

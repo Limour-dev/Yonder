@@ -18,6 +18,123 @@ class SpaceTest(GuildTest):
         return dict(offer_id=self.call(self.b, 'offer-space', data, key)['offer_id'])
 
 
+class Windows(SpaceTest):
+    def setUp(self):
+        super().setUp()
+        self.draft = self.ref | dict(version=2, title='outline', body='swap chapters; restore if needed',
+                                     consent_seconds=10, window_seconds=30, outline_only=True)
+        self.reject('invalid_members', self.b, 'open-window', self.draft | dict(version=1))
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        self.trial = self.call(self.b, 'open-window', self.draft)
+        self.window = dict(window_id=self.trial['window_id'])
+        self.consent = self.window | dict(accept_silence=True)
+        self.archive = self.ref | dict(before=0)
+
+    def test_explicit_consent_required_and_expiry(self):
+        self.reject('invalid_fields', self.b, 'open-window', self.draft | dict(outline_only=False))
+        self.reject('invalid_integer', self.b, 'open-window', self.draft | dict(window_seconds=0))
+        self.reject('invalid_fields', self.c, 'consent-window', self.window)
+        self.reject('invalid_fields', self.c, 'consent-window', self.window | dict(accept_silence=False))
+        self.call(self.c, 'consent-window', self.consent)
+        self.reject('window_changed', self.c, 'consent-window', self.consent, 'again')
+        item = self.call(self.b, 'window', self.window)
+        self.assertEqual((item['status'], item['consent_count'], item['consented']), ('collecting', 1, False))
+        self.now = self.trial['consent_until']
+        self.reject('window_changed', self.b, 'consent-window', self.consent)
+        self.assertEqual(self.call(self.c, 'space-windows', self.archive)['items'][0]['status'], 'expired')
+        self.assertIsNone(self.call(self.b, 'window', self.window)['closes_at'])
+        self.reject('window_changed', self.b, 'record-window', self.window | dict(body='not passed'))
+
+    def test_full_period_from_last_consent_exact_deadline_and_execution(self):
+        self.call(self.b, 'consent-window', self.consent)
+        self.now = '2030-01-02T03:04:14.999999+00:00'
+        last = self.call(self.c, 'consent-window', self.consent)
+        self.assertEqual(last['closes_at'], '2030-01-02T03:04:44.999999+00:00')
+        self.now = self.trial['consent_until']
+        item = self.call(self.c, 'window', self.window)
+        self.assertEqual((item['status'], item['opened_at']), ('open', last['at']))
+        self.assertEqual({m['member_id'] for m in item['members'] if m['consented_at']}, {self.bid, self.cid})
+        self.reject('window_changed', self.c, 'record-window', self.window | dict(body='early'))
+        self.now = last['closes_at']
+        self.reject('window_changed', self.b, 'object-window', self.window)
+        self.call(self.a, 'decide-space', self.offer(self.aid, version=2, key='a') | dict(response='accept'))
+        self.reject('not_found', self.a, 'record-window', self.window | dict(body='late arrival'))
+        race = self.race(*[(who, 'record-window', self.window | dict(body=text))
+                           for who, text in ((self.b, 'swap'), (self.c, 'hold'))])
+        self.assertEqual(race.count('window_changed'), 1)
+        result = self.call(self.b, 'window', self.window)
+        self.assertEqual(result['status'], 'passed')
+        self.assertEqual(result['execution']['body'], 'hold' if race[0] == 'window_changed' else 'swap')
+        self.assertEqual(self.call(self.c, 'consent-window', self.consent), last)
+        self.assert_ledger(3000)
+
+    def test_objection_stops_one_trial_and_revision_starts_over(self):
+        revision = self.draft | dict(previous_window_id=self.window['window_id'])
+        self.reject('window_changed', self.b, 'open-window', revision, 'revise')
+        self.call(self.c, 'consent-window', self.consent)
+        last = self.call(self.b, 'consent-window', self.consent)
+        report = self.call(self.b, 'report', dict(member_id=self.cid, body='test'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=60, body='test'))
+        self.reject('restricted', self.c, 'open-window', self.draft)
+        objection = self.call(self.c, 'object-window', self.window)
+        self.now = last['closes_at']
+        result = self.call(self.b, 'window', self.window)
+        self.assertEqual((result['status'], result['objector_id']), ('discussion', self.cid))
+        self.assertEqual(self.call(self.c, 'object-window', self.window), objection)
+        self.reject('window_changed', self.b, 'record-window', self.window | dict(body='not passed'))
+        race = self.race(*[(self.b, 'open-window', revision | dict(body=k), k) for k in ('rev1', 'rev2')])
+        self.assertEqual(race.count('window_changed'), 1)
+        fresh = self.call(self.b, 'window', self.window)['next_window_id']
+        new = self.call(self.c, 'window', dict(window_id=fresh))
+        self.assertEqual((new['consent_count'], new['previous_window_id']), (0, self.window['window_id']))
+        self.reject('restricted', self.c, 'consent-window', dict(window_id=fresh, accept_silence=True), 'new')
+        self.call(self.b, 'object-window', dict(window_id=fresh))
+
+    def test_handover_does_not_cancel_and_other_space_cannot_link(self):
+        nomination = self.offer(self.cid, kind='maintain', version=2, key='nominate')
+        self.call(self.c, 'decide-space', nomination | dict(response='accept'), 'transfer')
+        race = self.race((self.b, 'consent-window', self.consent), (self.c, 'consent-window', self.consent))
+        self.assertEqual(sum('closes_at' in result for result in race), 1)
+        self.assertEqual(self.call(self.b, 'window', self.window)['status'], 'open')
+        self.call(self.c, 'object-window', self.window)
+        other = self.call(self.b, 'create-space', self.plan, 'other')['space_id']
+        offer = self.call(self.b, 'offer-space', dict(space_id=other, member_id=self.cid, kind='invite', version=1), 'two')
+        self.call(self.c, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'), 'two')
+        foreign = self.draft | dict(space_id=other, previous_window_id=self.window['window_id'])
+        self.reject('not_found', self.b, 'open-window', foreign, 'foreign')
+        self.reject('not_found', self.b, 'space-windows', dict(space_id=other, before=self.window['window_id']))
+
+    def test_membership_and_archive_boundaries(self):
+        before = dict(before=self.window['window_id'])
+        for action, data in [('window', self.window), ('space-windows', self.archive),
+                             ('consent-window', self.consent), ('object-window', self.window)]:
+            self.reject('not_found', self.a, action, data)
+        self.call(self.b, 'consent-window', self.consent)
+        self.call(self.c, 'consent-window', self.consent)
+        self.call(self.a, 'decide-space', self.offer(self.aid, version=2, key='new') | dict(response='accept'))
+        self.reject('not_found', self.a, 'space-windows', self.ref | before)
+        self.assertEqual(self.call(self.a, 'space-windows', self.archive)['items'], [])
+        self.reject('space_changed', self.c, 'open-window', self.draft)
+        revision = self.draft | dict(version=3, previous_window_id=self.window['window_id'])
+        self.reject('not_found', self.a, 'open-window', revision)
+        new = dict(window_id=self.call(self.c, 'open-window', revision)['window_id'])
+        self.assertIsNone(self.call(self.a, 'window', new)['previous_window_id'])
+        self.call(self.c, 'leave-space', self.ref | dict(version=3))
+        self.reject('not_found', self.c, 'window', new)
+        self.call(self.c, 'decide-space', self.offer(self.cid, version=4, key='back') | dict(response='accept'), 'back')
+        self.reject('not_found', self.c, 'window', new)
+        self.assertFalse(self.call(self.c, 'space-windows', self.archive)['items'])
+        for trial in (new, self.window):
+            self.assertEqual(self.call(self.b, 'window', trial)['status'], 'cancelled')
+        for i in range(19):
+            self.call(self.b, 'open-window', self.draft | dict(version=5), str(i))
+        page = self.call(self.b, 'space-windows', self.archive)
+        self.assertEqual(page['next_before'], new['window_id'])
+        self.assertNotIn('body', page['items'][0])
+        older = self.ref | dict(before=page['next_before'])
+        self.assertEqual(self.call(self.b, 'space-windows', older)['items'][0]['window_id'], before['before'])
+
+
 class Spaces(SpaceTest):
     def test_brief_history_requires_membership_but_does_not_unlock_sources(self):
         note = self.call(self.b, 'send-space', self.ref | dict(version=1, body='private notes'))

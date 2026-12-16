@@ -31,6 +31,7 @@ def pages(commands):
                               ('space-offers', 'pending invitations or nominations for me'),
                               ('space-messages', 'discussion since your latest join, newest first'),
                               ('brief-history', 'space brief revisions and authors, latest first'),
+                              ('space-windows', 'outline trials and decisions since joining, newest first'),
                               ('space-work', 'unpaid space board including items posted before you joined'),
                               ('work-reviews', 'read independent opinions on current and older work item revisions'),
                               ('polls', 'list proposals in a fixed group, newest first'),
@@ -69,7 +70,7 @@ def pages(commands):
         if action == 'my-polls':
             page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
                               help='instead list closed and cancelled polls, most recently ended first')
-        if action in ('space-messages', 'space-polls', 'space-work', 'brief-history'):
+        if action in ('space-messages', 'space-polls', 'space-work', 'brief-history', 'space-windows'):
             page.add_argument('space_id')
         if action == 'work-reviews':
             page.add_argument('work_id')

@@ -66,6 +66,48 @@ def space_work(action, r):
     yield f"工作板 space-work {r['space_id']}"
 
 
+def windows(action, r):
+    states = {'collecting': '征集同意', 'open': '公示中', 'expired': '未齐失效', 'discussion': '待讨论',
+              'passed': '无异议通过', 'cancelled': '成员变动终止'}
+    if 'event_id' in r:
+        label = {'open-window': '已发起，仍需本人同意', 'consent-window': '已记名同意',
+                 'object-window': '已提出异议，转待讨论', 'record-window': '已记录执行说明'}[action]
+        yield f"收据 {r['event_id']}　{label}　window {r['window_id']}"
+        if r.get('closes_at'):
+            yield f"公示截止 {when(r['closes_at'])}"
+        return
+    yield f"目录试排 · 空间 {r['space_id']} · 名单版本 {r['version']} · 不自动执行"
+    for item in r.get('items', [r]):
+        end = item.get('stopped_at') or item.get('closes_at') or item['consent_until']
+        yield f"  {states[item['status']]}　{quote(item['title'])}　window {item['window_id']}"
+        yield f"  同意 {item['consent_count']}/{item['member_count']}　本人{'已' if item['consented'] else '未'}同意　截止或终止 {when(end)}"
+    if action == 'space-windows':
+        yield '发起 help open-window　无自动提醒，请自行复查。'
+        return
+    yield f"发起 {r['proposer_id']}　{when(r['proposed_at'])}　征集截止 {when(r['consent_until'])}"
+    yield f"全员同意后公示 {r['window_seconds']} 秒，无异议即通过。记名，仅本案持续在组者可见。"
+    yield passage(r, 'body')
+    for seat in r['members']:
+        yield f"  {seat['member_id']}　{when(seat['consented_at']) if seat['consented_at'] else '未同意'}"
+    if r.get('objector_id'):
+        yield f"异议 {r['objector_id']}"
+    if r.get('previous_window_id'):
+        yield f"前案 window {r['previous_window_id']}"
+    if r.get('next_window_id'):
+        yield f"修订案 window {r['next_window_id']}"
+    elif r['status'] in ('collecting', 'open'):
+        if not r['consented']:
+            yield '先核对全文和时间，再决定是否同意 · help consent-window'
+        yield '提出异议 help object-window'
+    else:
+        yield '另开修订案 help open-window'
+    if note := r.get('execution'):
+        yield f"执行说明 {note['author_id']}　{when(note['recorded_at'])}"
+        yield passage(note, 'body')
+    elif r['status'] == 'passed':
+        yield '尚无执行说明 · help record-window'
+
+
 def briefs(action, r):
     ref = r['space_id']
     if action == 'publish-brief':
@@ -107,6 +149,7 @@ def spaces(action, r):
         yield f"  提案 space-polls {r['space_id']}　发起 help open-space-poll"
         yield f"  无偿工作板 space-work {r['space_id']}"
         yield f"  空间简报 space-brief {r['space_id']}"
+        yield f"  异议窗口与决议 space-windows {r['space_id']}"
         if 'room_id' in r:
             yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"
         if 'outgoing' in r:

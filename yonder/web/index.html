@@ -364,6 +364,18 @@
           <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和本版全文。换版或退出后仍保留。</label>
           <button>发布新版简报</button>
         </form>
+        <form id="newWindow" hidden autocomplete="off">
+          <label>试排标题<input name="title" maxlength="120" required></label>
+          <label>新目录顺序和回退方法<textarea name="body" maxlength="4096" required></textarea></label>
+          <label>征集同意时长（秒）<input name="consent" type="number" min="1" max="2147483647" required></label>
+          <label>全员同意后公示时长（秒）<input name="period" type="number" min="1" max="2147483647" required></label>
+          <label><input type="checkbox" name="outline" required>仅试排内部目录，可回退。发起后我仍需单独同意。</label>
+          <button>发起试排</button>
+        </form>
+        <form id="windowNote" hidden autocomplete="off">
+          <label>执行说明（署名，仅一份，不能修改）<textarea name="body" maxlength="1000" required></textarea></label>
+          <button>记录执行情况</button>
+        </form>
         <form id="newWork" hidden autocomplete="off">
           <label>工作项标题<input name="title" maxlength="120" required></label>
           <label>目标和范围<textarea name="body" maxlength="2000" required></textarea></label>
