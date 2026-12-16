@@ -1,41 +1,16 @@
 """Scripted handbook handoffs and parallel trials test feasibility, not human/Agent behavior."""
 
-from collections import defaultdict
-from dataclasses import asdict, dataclass
 import json
 import os
 import subprocess
 import sys
 
-from tests.client import ClientCase
+from tests.client import MeteredClientCase
 from tools.sync_skill import SCRIPTS
 from yonder.store import connect, wallet
 
 
-@dataclass
-class Cost:
-    calls: int = 0
-    failures: int = 0
-    stdout_bytes: int = 0
-    stderr_bytes: int = 0
-
-    def add(self, result):
-        self.calls += 1
-        self.failures += result.returncode != 0
-        self.stdout_bytes += len(result.stdout)
-        self.stderr_bytes += len(result.stderr)
-
-
-class Handbook(ClientCase):
-    costs = None  # Only the four handoffs used for the cost comparison.
-
-    def client_reply(self, result, error):
-        # Count the actual streams before JSON parsing; retain no arguments or content.
-        if self.costs is not None:
-            for label in (self.phase, self.phase.partition('.')[0], 'total'):
-                self.costs[label].add(result)
-        return super().client_reply(result, error)
-
+class Handbook(MeteredClientCase):
     def check_costs(self, with_space, invited):
         reader = self.costs['reader']
         expected = {'reader.rooms': 3, 'reader.trial': 5, 'reader.report': 1}
@@ -55,9 +30,7 @@ class Handbook(ClientCase):
         self.assertEqual(self.costs['total'].failures, probes.calls + int(interrupted))
         if interrupted:
             self.assertEqual(self.costs['fallback.invite'].failures, 1)
-        if os.getenv('YONDER_TEST_COSTS') == '1':
-            print(json.dumps(dict(case=self._testMethodName, complete=not interrupted,
-                                  costs={k: asdict(v) for k, v in self.costs.items()})))
+        self.report_costs(complete=not interrupted)
 
     def test_group_only(self):
         self.rehearse(with_space=False)
@@ -119,8 +92,7 @@ class Handbook(ClientCase):
 
     def rehearse(self, *, with_space, invitation=None):
         invite_f = invitation is not None
-        self.costs = defaultdict(Cost)
-        self.phase = 'setup.members'
+        self.start_meter('setup.members')
         ids = self.members()
         self.phase = 'setup.contract'
         terms = ('--duration-seconds', '3600')

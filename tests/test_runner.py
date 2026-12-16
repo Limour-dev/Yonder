@@ -54,6 +54,8 @@ class Selection(unittest.TestCase):
             self.assertLessEqual(runner.SOCIAL, runner.affected([path]), path)
         self.assertEqual(runner.affected(['tests/test_spaces.py']), {'tests.test_spaces', 'tests.test_work_items'})
         self.assertIn('tests.test_cooperation', runner.SOCIAL & runner.CLIENTS)
+        self.assertIn('tests.test_collective', runner.SOCIAL & runner.CLIENTS)
+        self.assertEqual(runner.affected(['tests/reading_pack.py']), {'tests.test_collective'})
         self.assertLessEqual({'tests.test_cooperation', 'tests.test_spaces.Experiments'},
                              runner.affected(['yonder/library.py']))
 

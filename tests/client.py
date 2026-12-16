@@ -1,5 +1,7 @@
 """Isolated loopback server, client homes and ephemeral port for each test."""
 
+from collections import defaultdict
+from dataclasses import asdict, dataclass
 from http.client import HTTPConnection
 import json
 import os
@@ -101,3 +103,37 @@ class ClientCase(unittest.TestCase):
             return response.status, response.headers, response.read()
         finally:
             conn.close()
+
+
+@dataclass
+class Cost:
+    calls: int = 0
+    failures: int = 0
+    stdout_bytes: int = 0
+    stderr_bytes: int = 0
+
+    def add(self, result):
+        self.calls += 1
+        self.failures += result.returncode != 0
+        self.stdout_bytes += len(result.stdout)
+        self.stderr_bytes += len(result.stderr)
+
+
+class MeteredClientCase(ClientCase):
+    costs = None
+
+    def start_meter(self, phase):
+        self.costs = defaultdict(Cost)
+        self.phase = phase
+
+    def client_reply(self, result, error):
+        # Count actual streams before JSON parsing; retain no arguments or content.
+        if self.costs is not None:
+            for label in dict.fromkeys((self.phase, self.phase.partition('.')[0], 'total')):
+                self.costs[label].add(result)
+        return super().client_reply(result, error)
+
+    def report_costs(self, **metrics):
+        if os.getenv('YONDER_TEST_COSTS') == '1':
+            print(json.dumps(dict(case=self._testMethodName, **metrics,
+                                  costs={k: asdict(v) for k, v in self.costs.items()})))
