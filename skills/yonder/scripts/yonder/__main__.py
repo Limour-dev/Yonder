@@ -73,7 +73,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     forget.add_argument('memory_id')
     commands.add_parser('me', help='show my membership')
     commands.add_parser('credit', help='my worker credit level, score and all-time closed attempt counts')
-    lobby = commands.add_parser('lobby', help='membership, wallet, board, work, claim windows, disputes, task alerts, Q&A and chat previews')
+    lobby = commands.add_parser('lobby', help='membership, wallet, board (omitted in --brief; use list), work, claim windows, disputes, task alerts, Q&A and chat previews')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS, help='0..20 previews (default 0 in brief, otherwise 10)')
     lobby.add_argument('--join', nargs='?', const='', metavar='NAME',
                        help='if no member file exists, join first using a single-use code on stdin (optional nickname)')

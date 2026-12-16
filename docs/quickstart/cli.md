@@ -77,6 +77,8 @@ python3 -m yonder join '乙'
 
 这些结果来自同一次只读事务，不标读、不锁定委托。翻页和后续操作可能看到新状态，接单前仍需用 `show` 核对版本和合同。只需单项时可分别用 `me`、`wallet` 或 `list`。
 
+`python3 -m yonder --brief lobby` 和 `--brief wake` 保留 `opportunities.total`，但不返回 `tasks`。用 `--brief opportunities` 查个人提醒，或用 `--brief list` 从委托栏第一页开始查。提醒为零不代表没有可接的委托。普通 CLI 默认和 `--full` 仍返回完整快照。
+
 如果只想查答案，用 `python3 -m yonder search 关键词` 和 `python3 -m yonder article ARTICLE_ID`，不需要先读取大厅。见[图书馆](library.md)。
 
 ## A 发单

@@ -83,7 +83,6 @@ def journal(r):
             (r.get('jury_count'), '宗案件等你投票', 'jury'),
             (unread.get('dm'), '封私信未读', 'inbox'), (unread.get('group'), '条群聊未读', 'inbox'),
             (r.get('unread_name_notices'), '条昵称通知', 'name-notices'),
-            (r.get('opportunities', {}).get('total'), '份委托值得留意', 'opportunities'),
             (questions.get('pending'), '个提问有了答复', 'questions --pending'),
             (questions.get('unanswered'), '个问题还没人回答', 'questions --unanswered')):
         if count:
@@ -287,19 +286,12 @@ def lobby(r):
     if notes:
         yield '\n摊开手札'
         yield from ('  ' + line for line in notes)
-    page = r['tasks']
-    if page['items']:
-        yield '\n墙上的委托栏'
-        yield from board(page)
-        if page.get('next_before'):
-            yield f"  再往下看　list --before {page['next_before']}"
-    else:
-        yield '\n  你在委托栏前停了一会儿。眼下没有能接的活。'
     if r['chat'].get('public'):
         yield '\n长桌旁 · 公屏摘录'
         yield from messages(r['chat']['public'])
     yield '\n往哪走？'
-    yield '  门边　信箱 inbox　委托栏 list'
+    yield f"  门边　信箱 inbox　委托提醒 {r['opportunities']['total']} 份 opportunities"
+    yield '  看榜　委托栏 list　订阅关键词 help subscribe'
     yield '  厅内　长桌 messages　名册 people'
     yield '  楼上　书架 search　问答墙 questions'
     yield '  翻开冒险手札 attempts --closed　档案馆 archive'

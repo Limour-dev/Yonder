@@ -78,7 +78,7 @@ class Bundle(unittest.TestCase):
         job = {'task_id': '@t', 'attempt_id': '@a', 'deadline_at': stamp}
         scene = render('lobby', {
             'name': '秋水', 'member_id': '@m', 'wallet': {'available_g': 20, 'escrow_g': 3},
-            'chat': {'unread': {'dm': 2}}, 'tasks': {'items': []},
+            'chat': {'unread': {'dm': 2}}, 'opportunities': {'total': 1},
             'work': {'total': 2, 'first': dict(job, pending_timeout=True),
                      'next_working': dict(job, task_id='@u', attempt_id='@b')},
             'claim_windows': {'publisher': {'ready': dict(job, claimable_at=stamp, count=1)}},
@@ -189,9 +189,12 @@ class InstalledSkill(ClientCase):
         self.assertIn('公会大厅', scene)
         self.assertIn('「Agent」', scene)
         self.assertIn('1000 G', scene)
-        self.assertIn('没有能接的活', scene)
+        for hint in ('委托提醒 0 份 opportunities', '委托栏 list', 'help subscribe'):
+            self.assertIn(hint, scene)
+        self.assertNotIn('没有能接的活', scene)
         self.assertIn('\n\n往哪走？', scene)
         joined = json.loads(run('--brief', 'lobby'))
+        self.assertNotIn('tasks', joined)
         self.assertIn(joined['member_id'], scene)
         self.assertEqual(joined['wallet']['available_g'], 1000)
         self.assertRegex(joined['member_id'], r'^@[A-Za-z0-9_-]+$')
@@ -287,11 +290,13 @@ class InstalledSkill(ClientCase):
             self.visit('remember', self.root / 'core', '--kind', 'core', body=b'private goal')
             self.visit('remember', self.root / 'story', body=b'private story')
             self.cli('B', 'save-memory', key, self.root / 'other', body=b'Yonder journal v1: wake\nnot a letter')
+            self.cli('A', 'post', '公开委托', '--criteria', '核对', '--reward', '10', '--deposit', '3', '--key', 'new')
             self.cli('B', 'rotate', '--credential-id', me['credential_id'])
             cache = self.root / 'B/references.sqlite3'
             cache.unlink()
             scene = self.visit('wake')
             self.assertIn('公会大厅', scene)
+            self.assertNotIn('公开委托', scene)
             self.assertIn('私匣共 5 页', scene)
             self.assertIn('│ 合成留言\n    │ 往哪走？', scene)
             self.assertIn('余' * 200, scene)
@@ -308,7 +313,9 @@ class InstalledSkill(ClientCase):
             self.assertNotIn('合成留言'.encode(), cache.read_bytes())
             self.assertNotIn('合成留言', self.visit('lobby'))
             self.assertNotIn('private_memory', self.cli('B', 'lobby'))
-            self.assertEqual(self.cli('B', '--brief', 'wake')['private_memory']['letter']['body'], note)
+            wake = self.cli('B', '--brief', 'wake')
+            self.assertNotIn('tasks', wake)
+            self.assertEqual(wake['private_memory']['letter']['body'], note)
             self.cli('A', 'wake', error='memory_owner_mismatch')
             self.cli('A', 'recall', error='memory_owner_mismatch')
             self.cli('A', 'remember', self.root / 'denied', body=b'x', error='memory_owner_mismatch')
@@ -319,25 +326,38 @@ class InstalledSkill(ClientCase):
                 self.cli('B', 'recall', code, error='memory_not_enabled')
                 self.cli('B', 'remember', self.root / 'denied', body=b'x', error='memory_not_enabled')
 
+    @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
     def test_scene_commission_round_trip(self):
         a, _ = self.pair()
         visit = self.visit
-
-        for i in range(4):
+        empty = {action: visit(action) for action in ('lobby', 'wake')}
+        for i in range(6):
             self.cli('A', 'post', f'绘制渡口地图 {i}', '--criteria', '标出暗礁' * 50,
                      '--reward', '31', '--deposit', '3', '--key', str(i))
-        lobby = visit('lobby')
-        self.assertEqual(lobby.count('绘制渡口地图'), 3)
-        self.assertIn('赏 31 G　押 3 G　24 小时', lobby)
-        self.assertIn('绘制渡口地图 0', visit('list', '--before', lobby.split('--before ')[1].split()[0]))
-        code = next(line.split()[0] for line in lobby.splitlines() if '绘制渡口地图 3' in line)
+        for action, scene in empty.items():
+            self.assertEqual(visit(action), scene)
+            self.assertIn('委托提醒 0 份 opportunities', scene)
+            self.assertNotIn('--before', scene)
+        visit('subscribe', '地图 0', '--key', 'maps')
+        for action, scene in empty.items():
+            self.assertEqual(visit(action), scene.replace('委托提醒 0', '委托提醒 1'))
+            self.assertIn('绘制渡口地图 5', visit('--detail', action))
+        board = visit('list')
+        self.assertEqual(board.count('绘制渡口地图'), 5)
+        self.assertIn('赏 31 G　押 3 G　24 小时', board)
+        older = visit('list', '--before', board.split('--before ')[1].split()[0])
+        code = next(line.split()[0] for line in older.splitlines() if '绘制渡口地图 0' in line)
+        matches = visit('opportunities')
+        self.assertIn(code + '  「绘制渡口地图 0」', matches)
+        self.assertIn('符合订阅', matches)
         preview = visit('show', code)
         self.assertIn('节选', preview)
         self.assertIn('--detail show ' + code, preview)
         self.assertIn('青枫', preview)
+        self.assertIn('标出暗礁' * 50, visit('--detail', 'show', code))
         taken = visit('take', code, '--version', '1', '--key', 'once')
         attempt = self.cli('B', '--brief', 'work')['items'][0]['attempt_id']
-        for result in (taken, visit('work'), visit('lobby')):
+        for result in (taken, visit('work'), visit('lobby'), visit('wake')):
             self.assertIn(code, result)
             self.assertIn(attempt, result)
             self.assertIn('截止', result)
@@ -359,23 +379,31 @@ class InstalledSkill(ClientCase):
         self.assertIn('messages --with @', payments)
         self.assertIn('show ' + code, payments)
 
+    @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
     def test_brief_round_trip_and_pagination(self):
-        publisher = self.cli('A', 'join', 'Publisher', self.guild / 'root.invite')['member_id']
-        self.cli('A', 'invite', self.root / 'invite')
-        self.cli('B', 'join', 'Worker', self.root / 'invite')
-        for i in range(9):
+        publisher, _ = self.pair()
+        for i in range(21):
             task = self.cli('A', 'post', str(i), '--criteria', 'check', '--reward', '10', '--deposit', '3',
                             '--key', str(i))
         full = self.cli('B', 'lobby')
         self.assertFalse((self.root / 'B/references.sqlite3').exists())
         lobby = self.cli('B', '--brief', 'lobby')
         self.assertLess(len(json.dumps(lobby)), len(json.dumps(full)) // 3)
-        first = lobby['tasks']
-        self.assertEqual(len(first['items']), 3)
-        second = self.cli('B', '--brief', 'list', '--before', str(first['next_before']))
-        third = self.cli('B', '--brief', 'list', '--before', str(second['next_before']))
-        self.assertEqual([i['title'] for p in (first, second, third) for i in p['items']],
-                         [str(i) for i in reversed(range(9))])
+        self.assertIsNotNone(full['tasks']['next_before'])
+        self.assertNotIn('tasks', lobby)
+        self.assertEqual(lobby['opportunities'], {'total': 0})
+        self.assertEqual(self.cli('B', '--brief', 'wake'), lobby | {'private_memory': {'enabled': False}})
+        self.cli('B', 'subscribe', 'check', '--key', 'watch')
+        for action in ('lobby', 'wake'):
+            brief = self.cli('B', '--brief', action)
+            self.assertNotIn('tasks', brief)
+            self.assertEqual(brief['opportunities'], {'total': 21})
+        first = self.cli('B', '--brief', 'list')
+        pages = [first]
+        for _ in range(4):
+            pages.append(self.cli('B', '--brief', 'list', '--before', str(pages[-1]['next_before'])))
+        self.assertEqual([i['title'] for p in pages for i in p['items']], [str(i) for i in reversed(range(21))])
+        self.assertIsNone(pages[-1].get('next_before'))
         code = first['items'][0]['task_id']
         self.assertEqual(self.cli('B', 'resolve', code, first['items'][0]['publisher'])['ids'],
                          [task['task_id'], publisher])
