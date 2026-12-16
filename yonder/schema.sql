@@ -345,6 +345,31 @@ CREATE TABLE space_messages (
 ) STRICT;
 CREATE INDEX space_discussion ON space_messages(space_id,version,seq);
 
+-- Opt-in shared board, including later members. Keep only the latest signed-off note.
+CREATE TABLE space_work (
+    seq INTEGER PRIMARY KEY,
+    work_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    space_id TEXT NOT NULL REFERENCES spaces(space_id),
+    author_id TEXT NOT NULL REFERENCES members(id),
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision>0),
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','claimed','blocked','done')),
+    claimant_id TEXT,
+    expires_at TEXT,
+    note TEXT,
+    note_kind TEXT CHECK (note_kind IN ('progress','blocked','done')),
+    note_author_id TEXT REFERENCES members(id),
+    noted_at TEXT,
+    FOREIGN KEY (space_id,claimant_id) REFERENCES space_members(space_id,member_id),
+    CHECK ((status IN ('claimed','blocked')) = (claimant_id IS NOT NULL)),
+    CHECK ((claimant_id IS NULL) = (expires_at IS NULL)),
+    CHECK ((note IS NULL) = (note_kind IS NULL) AND (note IS NULL) = (note_author_id IS NULL)
+           AND (note IS NULL) = (noted_at IS NULL))
+) STRICT;
+CREATE INDEX work_board ON space_work(space_id,seq);
+CREATE INDEX work_by_claimant ON space_work(space_id,claimant_id);
+
 -- Immutable, separately authored handoffs; acceptance never extends access.
 CREATE TABLE handoffs (
     handoff_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,

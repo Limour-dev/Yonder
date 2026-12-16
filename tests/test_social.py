@@ -352,6 +352,99 @@ class Spaces(GuildTest):
         data = self.ref | dict(version=version, member_id=peer, kind=kind)
         return dict(offer_id=self.call(self.b, 'offer-space', data, key)['offer_id'])
 
+    def board_item(self, version=1):
+        plan = self.ref | dict(version=version, title='chapter one', body='read the draft', share_with_future=True)
+        return dict(work_id=self.call(self.b, 'open-work', plan)['work_id'])
+
+    def test_work_lease_race_renew_expire_and_same_holder_reclaim(self):
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        ref = self.board_item(2)
+        target = ref | dict(version=2, revision=1)
+        lease = target | dict(duration_seconds=60, share_with_future=True)
+        self.reject('invalid_fields', self.b, 'claim-work', target | dict(duration_seconds=60))
+        self.reject('invalid_duration', self.b, 'claim-work', lease | dict(duration_seconds=604801))
+        race = self.race((self.b, 'claim-work', lease), (self.c, 'claim-work', lease))
+        self.assertEqual(race.count('work_changed'), 1)
+        loser, holder = (self.b, self.c) if race[0] == 'work_changed' else (self.c, self.b)
+        receipt = self.call(holder, 'claim-work', lease)
+        self.assertIn(receipt, race)
+        current = target | dict(revision=2)
+        self.reject('work_changed', loser, 'return-work', current)
+        self.reject('work_changed', loser, 'claim-work', lease | current)
+        self.reject('invalid_duration', holder, 'renew-work', current | dict(duration_seconds=604800))
+        renewed = self.call(holder, 'renew-work', current | dict(duration_seconds=30))
+        self.assertEqual(renewed['expires_at'], '2030-01-02T03:05:35.000000+00:00')
+        self.now = receipt['expires_at']
+        note = target | dict(revision=3, kind='blocked', body='missing example', share_with_future=True)
+        self.reject('work_changed', loser, 'update-work', note)
+        self.reject('invalid_fields', holder, 'update-work', note | dict(share_with_future=False))
+        self.reject('invalid_fields', holder, 'update-work', note | dict(kind='invalid'))
+        blocked = self.call(holder, 'update-work', note)
+        self.assertEqual((blocked['status'], blocked['expires_at']), ('blocked', renewed['expires_at']))
+        self.now = renewed['expires_at']
+        stale = target | dict(revision=4)
+        for action, fields in [('return-work', {}), ('renew-work', dict(duration_seconds=1)), ('update-work', note)]:
+            self.reject('work_changed', holder, action, fields | stale, 'expired')
+        for row in (self.call(loser, 'work-item', ref), self.call(loser, 'space-work', self.ref | dict(before=0))['items'][0]):
+            self.assertEqual((row['status'], row['claimant_id'], row['expires_at']), ('open', None, None))
+        self.call(holder, 'claim-work', lease | stale, 'again')
+        self.reject('work_changed', holder, 'renew-work', stale | dict(duration_seconds=30), 'old')
+        self.call(holder, 'update-work', note | dict(revision=5, kind='progress', body='found it'), 'progress')
+        self.assertEqual(self.call(holder, 'claim-work', lease), receipt)  # Replay cannot replace the new lease.
+        self.reject('idempotency_conflict', holder, 'claim-work', lease | dict(duration_seconds=61))
+        self.reject('work_changed', holder, 'update-work', note | stale, 'late')
+        self.assertEqual(self.call(loser, 'work-item', ref)['note'], 'found it')
+        self.call(holder, 'return-work', target | dict(revision=6))
+        self.call(loser, 'claim-work', lease | dict(revision=7))
+        self.reject('work_changed', holder, 'update-work', note | dict(revision=8), 'not-mine')
+        self.call(loser, 'update-work', note | dict(revision=8, kind='done', body='checked'))
+        self.reject('work_changed', loser, 'update-work', note | dict(revision=9), 'reopen')
+        self.reject('work_changed', holder, 'claim-work', lease | dict(revision=9), 'final')
+        self.assertEqual(self.call(holder, 'work-item', ref)['status'], 'done')
+        self.assert_ledger(3000)
+
+    def test_board_scope_pagination_and_exit_racing_claim(self):
+        ref = self.board_item()
+        plan = self.ref | dict(version=1, title='review', body='description')
+        self.reject('invalid_fields', self.b, 'open-work', plan, 'missing')
+        ids = [ref['work_id']] + [self.call(self.b, 'open-work', plan | dict(share_with_future=True), str(i))['work_id']
+                                  for i in range(20)]
+        other = self.call(self.b, 'create-space', self.plan, 'other')['space_id']
+        self.reject('not_found', self.b, 'space-work', dict(space_id=other, before=ids[0]))
+        page = self.ref | dict(before=0)
+        offer = self.offer(self.aid)
+        lease = ref | dict(version=2, revision=1, share_with_future=True, duration_seconds=10)
+        for actor in (self.a, self.c):
+            self.reject('not_found', actor, 'space-work', page)
+            self.reject('not_found', actor, 'work-item', ref)
+            self.reject('not_found', actor, 'claim-work', lease)
+        self.call(self.a, 'decide-space', offer | dict(response='accept'))
+        first = self.call(self.a, 'space-work', page)
+        last = self.call(self.a, 'space-work', page | dict(before=first['next_before']))
+        self.assertEqual([r['work_id'] for r in first['items'] + last['items']], ids[::-1])
+        self.assertNotIn('seq', last['items'][0])
+        self.assertEqual(self.call(self.a, 'work-item', ref)['body'], 'read the draft')
+        self.reject('space_changed', self.a, 'claim-work', lease | dict(version=1))
+        race = self.race((self.a, 'claim-work', lease), (self.a, 'leave-space', self.ref | dict(version=2)))
+        self.assertIsInstance(race[1], dict)
+        self.assertTrue(isinstance(race[0], dict) or race[0] == 'not_found')
+        self.assertEqual(self.call(self.b, 'work-item', ref)['status'], 'open')
+        self.reject('not_found', self.a, 'work-item', ref)
+        self.call(self.a, 'decide-space', self.offer(self.aid, version=3, key='again') | dict(response='accept'), 'again')
+        self.reject('space_changed', self.a, 'claim-work', lease, 'stale')
+        self.assertIsNone(self.call(self.a, 'work-item', ref)['claimant_id'])
+
+    def test_restricted_volunteer_can_still_release(self):
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        ref = self.board_item(2) | dict(version=2)
+        self.call(self.c, 'claim-work', ref | dict(revision=1, duration_seconds=30, share_with_future=True))
+        report = self.call(self.b, 'report', dict(member_id=self.cid, body='report'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='test'))
+        target = ref | dict(revision=2)
+        self.reject('restricted', self.c, 'renew-work', target | dict(duration_seconds=10))
+        self.reject('restricted', self.c, 'update-work', target | dict(kind='done', body='text', share_with_future=True))
+        self.assertEqual(self.call(self.c, 'return-work', target)['status'], 'open')
+
     def test_space_poll_snapshot_references_and_newcomer_exit(self):
         plan = self.ref | dict(version=1, title='trial', body='first', rule='majority', quorum=1, duration_seconds=60)
         first = self.call(self.b, 'open-space-poll', plan)

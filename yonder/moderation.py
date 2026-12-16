@@ -18,6 +18,7 @@ SCOPES = {
     'social': {'chat', 'dm', 'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond',
                'offer-handoff', 'decide-handoff',
                'create-space', 'offer-space', 'decide-space', 'send-space',
+               'open-work', 'claim-work', 'renew-work', 'update-work',
                'publish-profile', 'publish-article', 'ask', 'answer'},
     'trade': {'post', 'take', 'sponsor', 'gift', 'bid-name', 'post-bounty', 'enter-bounty',
               'delegate', 'proxy-submit', 'proxy-extend'},

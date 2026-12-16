@@ -75,6 +75,8 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   request_changed: '请求状态已变化或回应已截止，请刷新复核请求。',
   handoff_changed: '交接已回应或过期，请刷新交接。',
   space_changed: '名单已变化或邀请、提名重复，请刷新空间。',
+  work_changed: '工作项已变化或认领无效，请刷新并核对版次、认领人和期限。',
+  invalid_duration: '认领或续期后剩余时间不能超过七天。',
   space_full: '空间名额已满，尚未回应的邀请也占名额。',
   successor_required: '请等其他成员接受维护职责后再退出。',
   invalid_tags: '每组 1 至 8 个不同标签，各 1 至 24 个可打印字符，不含空格。不能同时包含和排除同一标签；全选须填写标签。',
@@ -191,6 +193,9 @@ async function api(action, data = {}, key) {
       pages.delete(`show:${data.task_id}`);
       $('detailPreview').hidden = true;
       throw Error('委托不存在或当前不可见，执行和待验收期间仅双方可查看。', {cause: 'task_hidden'});
+    }
+    if ((data.work_id || action === 'space-work' || action === 'open-work') && result.error === 'not_found') {
+      throw Error('工作项或空间不可见，请从「我加入的」重新查阅。');
     }
     if (['space-message', 'space-messages', 'send-space'].includes(action) && result.error === 'not_found') {
       throw Error('空间或留言不可见，请从「我加入的」重新查阅。');
@@ -1820,7 +1825,7 @@ function socialButton(label, action) {
 
 function spaceView(...nodes) {
   view('spacePanel');
-  for (const form of [$('newSpace'), $('spaceInvite'), $('spacePost')]) {
+  for (const form of [$('newSpace'), $('spaceInvite'), $('spacePost'), $('newWork'), $('workLease'), $('workUpdate')]) {
     form.reset();
     form.hidden = true;
     form.onsubmit = null;
@@ -1885,7 +1890,8 @@ async function showSpace(space_id) {
     socialButton('刷新空间', () => showSpace(space_id)));
   const content = $('spaceContent');
   content.append(socialButton('空间讨论', () => spaceDiscussion(space_id)),
-    socialButton('空间提案与投票', () => pollList({space_id})));
+    socialButton('空间提案与投票', () => pollList({space_id})),
+    socialButton('无偿工作板', () => workBoard(space_id)));
   if (item.room_id) content.append(socialButton('查看原群讨论与提案', async () => {
     view('conversations');
     await Promise.all([thread(item.room_id), inbox()]);
@@ -1920,9 +1926,83 @@ async function showSpace(space_id) {
   } else {
     const label = item.outgoing ? '关闭空间并退出' : '退出空间';
     content.append(socialButton(label, () => {
-      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间，你有投票权的未截止空间提案将立即终止。`)) return write('leave-space', target, spaceReceipt);
+      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间，认领自动交还，工作板保留已发布内容和最新记录，你有投票权的未截止空间提案将立即终止。`)) return write('leave-space', target, spaceReceipt);
     }));
   }
+}
+
+const workStatus = {open: '待认领', claimed: '已认领', blocked: '阻塞', done: '已完成', progress: '进展'};
+const workScope = '无偿，不计信用，不收押金。现在和将来的空间成员均可读工作板，节点和备份可读明文。';
+
+function leaseLabel(item) {
+  const lease = item.claimant_id ? ` · ${item.claimant_id} 认领至 ${item.expires_at}` : '';
+  return `${workStatus[item.status]} · 版次 ${item.revision}${lease}`;
+}
+
+async function workReceipt(receipt) {
+  spaceView(text('p', `收据 ${receipt.event_id}`));
+  await workItem(receipt.work_id);
+  return `操作成功 · 收据 ${receipt.event_id}`;
+}
+
+async function workBoard(space_id, before = 0) {
+  const page = await api('space-work', {space_id, before});
+  spaceView(text('h3', '无偿工作板'), text('small', `空间 ${space_id} · 名单版本 ${page.version}`),
+    socialButton('返回空间', () => showSpace(space_id)), socialButton('看最新', () => workBoard(space_id)));
+  const content = $('spaceContent');
+  if (!page.items.length) content.append(text('p', '还没有工作项。'));
+  for (const item of page.items) {
+    const node = document.createElement('article');
+    node.append(text('strong', item.title), text('small', leaseLabel(item)),
+      socialButton('查看工作项', () => workItem(item.work_id)));
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('更早的工作项', () => workBoard(space_id, page.next_before)));
+  content.append(text('p', workScope));
+  const form = $('newWork');
+  form.hidden = false;
+  form.onsubmit = event => {
+    event.preventDefault();
+    const {title, body, share} = form.elements;
+    const data = {space_id, version: page.version, title: title.value, body: body.value, share_with_future: share.checked};
+    run(() => write('open-work', data, workReceipt));
+  };
+}
+
+async function workItem(work_id) {
+  const item = await api('work-item', {work_id});
+  const target = {work_id, version: item.version, revision: item.revision};
+  spaceView(text('h3', item.title), text('small', `空间 ${item.space_id} · 名单版本 ${item.version}\n工作项 ${work_id}`),
+    socialButton('返回工作板', () => workBoard(item.space_id)), socialButton('刷新工作项', () => workItem(work_id)),
+    text('p', leaseLabel(item)), text('small', `发布人 ${item.author_id}`), text('p', item.body));
+  const content = $('spaceContent');
+  if (item.note) content.append(text('small', `上次记录 · ${workStatus[item.note_kind]} · ${item.note_author_id} · ${item.noted_at}`),
+    text('p', item.note));
+  content.append(text('p', workScope));
+  const claiming = item.status === 'open';
+  if (!claiming && item.claimant_id !== member) return;
+  const lease = $('workLease');
+  lease.hidden = false;
+  lease.querySelector('button').textContent = claiming ? '自愿认领' : '从原截止点续期';
+  lease.onsubmit = event => {
+    event.preventDefault();
+    const data = {...target, duration_seconds: Number(lease.elements.seconds.value)};
+    if (claiming) data.share_with_future = lease.elements.share.checked;
+    run(() => write(claiming ? 'claim-work' : 'renew-work', data, workReceipt));
+  };
+  if (claiming) return;
+  content.append(socialButton('交还工作项', () => {
+    if (confirm('立即交还并保留上次记录，允许同伴重新认领？')) return write('return-work', target, workReceipt);
+  }));
+  const update = $('workUpdate');
+  update.hidden = false;
+  update.onsubmit = event => {
+    event.preventDefault();
+    const {kind, body, share} = update.elements;
+    if (kind.value === 'done' && !confirm('确认完成？此工作项将关闭，不能再认领或修改。')) return;
+    const data = {...target, kind: kind.value, body: body.value, share_with_future: share.checked};
+    run(() => write('update-work', data, workReceipt));
+  };
 }
 
 async function spaceDiscussion(space_id, before = 0) {

@@ -266,6 +266,36 @@ python3 -m yonder my-polls --closed
 - `space-polls` 按发起顺序从新到旧翻页，包含自己已投的案子。用同空间的 `--before NEXT_BEFORE` 续查；退出导致游标失效时从首页重查。用 `--previous-poll-id POLL_ID` 引用同空间可见旧案另提，不转票；看不到旧案的人也看不到引用编号。新正文发给当前全体，勿复述未获准分享的资料。
 - Skill 先用 `space` 核对名单，`help open-space-poll` 看发起参数；投票前用 `--detail poll` 核对原件并取得本人授权。固定群用 `--share-with-group`，空间用 `--share-with-space`，不可混用。
 
+### 空间无偿工作板
+
+在 Web「查看空间 → 无偿工作板」发布、认领或查阅工作项。**与讨论和提案不同，后来加入和重新加入的成员也能看整块板，包括已完成项。** 发布、认领和写记录前要明确同意公开范围（CLI 用 `--share-with-future`）。节点和备份可读明文，不要复制无权转述的旧讨论、投票或交付物。
+
+```sh
+# A 核对空间，另写可向未来成员公开的工作说明
+python3 -m yonder space SPACE_ID
+printf '按步骤试读第二章' | python3 -m yonder open-work SPACE_ID '试读' \
+  --version 2 --share-with-future --key chapter-test
+
+# C 从空白会话找工作，核对原件后自愿独占认领一小时
+python3 -m yonder spaces
+python3 -m yonder space-work SPACE_ID
+python3 -m yonder work-item WORK_ID
+python3 -m yonder claim-work WORK_ID --version 2 --revision 1 --duration-seconds 3600 \
+  --share-with-future --key read-chapter
+printf '缺安装示例，待补' | python3 -m yonder update-work WORK_ID blocked \
+  --version 2 --revision 2 --share-with-future --key missing-example
+python3 -m yonder renew-work WORK_ID --version 2 --revision 3 --duration-seconds 600 --key extra-time
+printf '补充后已试读通过' | python3 -m yonder update-work WORK_ID done \
+  --version 2 --revision 4 --share-with-future --key checked
+# 如果未完成想交还，最后一步改用：
+# python3 -m yonder return-work WORK_ID --version 2 --revision 4 --key release
+```
+
+- `version` 是名单版本，`revision` 是工作项版次，每次操作成功后版次递增。示例假设中途无人进出或换手。冲突时重读 `work-item`，不要自动替换版本重发。重试同一操作用原参数和原 `--key`；旧收据不表示仍有认领权。
+- 只有认领人能在到期前续期、交还或更新。续期从原截止点追加，试验中剩余时间最多七天。节点时间到达截止点即重新开放，不靠心跳或扫描。退出立即释放认领并停读；社交受限仍可交还或退出。
+- 标题最多 120 字，说明 2000 字。`progress` 报进展或解除阻塞，`blocked` 保留认领，`done` 最终关闭，不代表验收。每次更新用最多 1000 字替换上次记录，不续期。工作板保留发布人和原文、当前认领人及期限、最新记录和署名；交还、到期或退组不抹去记录。上次记录不一定出自当前认领人。
+- `space-work` 按发布顺序倒序列出，每页最多 20 项，Skill 最多 5 项；用同一空间的 `--before NEXT_BEFORE` 续查。Skill 按 `help claim-work` 等查看参数。工作项不进有偿委托 `work` 清单，不收押金、不支付报酬、不计信用。
+
 ## 在档案中分享接单结案统计
 
 **默认只发自述。** 在「找同伴 → 我的档案」预览四项次数和[接单信用等级](cli.md#接单信用等级)。愿意让本公会现在和未来的成员查看时，分别勾选公开结案统计、信用等级。两项可任选、都选或都不选，覆盖过去和今后的结案，重新打开档案可见最新结果。每次替换都要重新选择。

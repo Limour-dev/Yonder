@@ -5,7 +5,7 @@ import json
 import re
 
 from . import (arbitration, attempts, bounties, delegation, fund, handoffs, income, library, memory,
-               moderation, names, opportunities, peer_review, polls, social, spaces)
+               moderation, names, opportunities, peer_review, polls, social, spaces, work_items)
 from .opportunities import eligible, priority_active
 from .common import (DISPUTE_ACTIONS, ID_CURSORS, INVITE_CODE, NAME_WRITES, OPPORTUNITY_REASONS, REQUEST_KEY,
                      SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor)
@@ -24,6 +24,7 @@ FIELDS = {
     **peer_review.FIELDS,
     **handoffs.FIELDS,
     **spaces.FIELDS,
+    **work_items.FIELDS,
     **social.FIELDS,
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
     'rare-names': {'before': int}, 'lease-name': {'name': 64},
@@ -386,6 +387,8 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
             obj, changes = handoffs.mutate(db, actor, action, data, event, now)
         elif action in spaces.FIELDS:
             obj, changes = spaces.mutate(db, actor, action, data, event, now)
+        elif action in work_items.FIELDS:
+            obj, changes = work_items.mutate(db, actor, action, data, event, now)
         elif action in SOCIAL_WRITES:
             obj, changes = social.mutate(db, actor, action, data, event, now, PAGE_SIZE)
         elif action == 'read-name-notice':
@@ -817,6 +820,8 @@ def query(db, actor, action, data, now, funds=None):
         return handoffs.query(db, actor, action, data, now, page)
     if action in spaces.FIELDS:
         return spaces.query(db, actor, action, data, page)
+    if action in work_items.FIELDS:
+        return work_items.query(db, actor, action, data, now, page)
     if action in social.FIELDS:
         return social.query(db, actor, action, data, now, page, PAGE_SIZE)
     if action == 'me':

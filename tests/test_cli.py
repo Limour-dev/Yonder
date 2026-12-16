@@ -139,6 +139,11 @@ class TwoClients(ClientCase):
         poll = self.cli('C', 'open-space-poll', ref, 'chapter', '--version', '2', '--rule', 'survey',
                         '--duration-seconds', '300', '--key', 'start', body=b'chapter one')['poll_id']
         self.cli('C', 'poll-vote', poll, 'yes', '--share-with-space', '--with-reason', '--key', 'yes', body=b'why')
+        share = ('--version', '2', '--share-with-future')
+        work = self.cli('B', 'open-work', ref, 'trial', *share, '--key', 'post', body=b'read')['work_id']
+        self.cli('C', 'claim-work', work, *share, '--revision', '1', '--duration-seconds', '300', '--key', 'take')
+        update = ('update-work', work, 'blocked', *share, '--revision', '2', '--key', 'stop')
+        saved = self.cli('C', *update, body=b'missing intro')
         self.cli('C', 'leave-space', ref, '--version', '2', '--key', 'out')
         self.restore_snapshot('space-backup')
         self.assertEqual(self.cli('C', *accept), receipt)
@@ -146,6 +151,12 @@ class TwoClients(ClientCase):
         self.cli('C', 'space', ref, error='not_found')
         self.cli('C', 'space-message', ref, message, error='not_found')
         self.cli('C', 'poll', poll, error='not_found')
+        self.cli('C', 'work-item', work, error='not_found')
+        self.assertEqual(self.cli('C', *update, body=b'missing intro'), saved)
+        self.assertNotIn('missing intro', str(saved))
+        board = self.cli('B', 'space-work', ref)['items'][0]
+        self.assertEqual((board['status'], board['revision']), ('open', 4))
+        self.assertEqual(self.cli('B', 'work-item', work)['note'], 'missing intro')
         self.assertEqual(self.cli('B', 'space-polls', ref)['items'][0]['poll_id'], poll)
         result = self.cli('B', 'poll', poll)
         self.assertEqual(result['outcome'], 'cancelled')

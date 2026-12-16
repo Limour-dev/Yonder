@@ -365,6 +365,33 @@ REVIEW_STATUS = {'pending': '待回应', 'accepted': '已接手', 'declined': '�
                  'completed': '已完成', 'returned': '已交还', 'expired': '已过期'}
 
 
+def space_work(action, r):
+    labels = {'open': '待认领', 'claimed': '已认领', 'blocked': '阻塞', 'done': '已完成', 'progress': '进展'}
+    if action not in ('space-work', 'work-item'):
+        yield f"收据 {r['event_id']}　{labels[r['status']]} · 版次 {r['revision']}　查看 work-item {r['work_id']}"
+        if r.get('expires_at'):
+            yield f"  认领至 {when(r['expires_at'])}"
+        return
+    yield f"无偿工作板 · space {r['space_id']}　名单版本 {r['version']} · 后来加入的成员也可见"
+    for item in r.get('items', [r]):
+        yield f"{quote(item['title'])}　{labels[item['status']]} · 版次 {item['revision']}　work-item {item['work_id']}"
+        if item.get('claimant_id'):
+            yield f"  {item['claimant_id']} 认领至 {when(item['expires_at'])}"
+    if action == 'space-work':
+        yield '发布 help open-work'
+        return
+    yield f"  发布人 {r['author_id']}"
+    yield passage(r, 'body')
+    if r.get('note'):
+        yield f"  上次记录 · {labels[r['note_kind']]}　{r['note_author_id']}　{when(r['noted_at'])}"
+        yield passage(r, 'note')
+    if r['status'] == 'open':
+        yield '自愿认领 help claim-work'
+    elif r['status'] != 'done':
+        yield '仅认领人：更新 help update-work　续期 help renew-work　交还 help return-work'
+    yield f"工作板 space-work {r['space_id']}"
+
+
 def spaces(action, r):
     kinds = {'invite': '入组邀请', 'maintain': '维护提名'}
     if action in ('spaces', 'space-offers'):
@@ -382,6 +409,7 @@ def spaces(action, r):
         yield '  在组成员 ' + '、'.join(r['member_ids'])
         yield f"  讨论 space-messages {r['space_id']}　发言 send-space {r['space_id']} --version {r['version']}"
         yield f"  提案 space-polls {r['space_id']}　发起 help open-space-poll"
+        yield f"  无偿工作板 space-work {r['space_id']}"
         if 'room_id' in r:
             yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"
         if 'outgoing' in r:
@@ -919,6 +947,8 @@ def lines(action, r):
     elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'leave-space',
                     'send-space', 'space-messages', 'space-message'):
         yield from spaces(action, r)
+    elif action in ('space-work', 'work-item', 'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work'):
+        yield from space_work(action, r)
     elif action in ('handoffs', 'handoff', 'offer-handoff', 'decide-handoff'):
         yield from handoffs(action, r)
     elif action in ('requests', 'request', 'request-review', 'respond'):

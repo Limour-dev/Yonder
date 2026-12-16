@@ -18,6 +18,7 @@ READ_ACTIONS = frozenset({
     'my-polls', 'polls', 'space-polls', 'poll', 'requests', 'request',
     'handoffs', 'handoff',
     'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
+    'space-work', 'work-item',
 })
 TTL = 15 * 60
 MAX_SESSIONS = 4096

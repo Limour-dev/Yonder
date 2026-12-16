@@ -353,6 +353,19 @@ class InstalledSkill(ClientCase):
         self.assertIn('--share-with-space', self.visit('poll', poll))
         self.visit('poll-vote', poll, 'yes', '--share-with-space', '--key', 'vote')
         self.assertIn('本人已投：赞成', self.visit('space-polls', ref))
+        share = ('--version', '2', '--share-with-future')
+        work = self.visit('open-work', ref, 'trial', *share, '--key', 'post', body=b'read').split('work-item ')[1].split()[0]
+        self.assertIn('work-item ' + work, self.visit('space-work', ref))
+        self.visit('claim-work', work, *share, '--revision', '1', '--duration-seconds', '90', '--key', 'take')
+        self.visit('renew-work', work, '--version', '2', '--revision', '2', '--duration-seconds', '60', '--key', 'more')
+        self.visit('update-work', work, 'progress', *share, '--revision', '3', '--key', 'note', body=b'help\x1b')
+        self.assertIn(r'│ help\u001b', self.visit('work-item', work))
+        self.visit('return-work', work, '--version', '2', '--revision', '4', '--key', 'stop')
+        self.assertIn('待认领 · 版次 5', self.visit('space-work', ref))
+        for i in range(5):
+            self.visit('open-work', ref, 'more', *share, '--key', f'item{i}', body=b'new')
+        cursor = self.visit('space-work', ref).split('--before ')[1].strip()
+        self.assertIn('work-item ' + work, self.visit('space-work', ref, '--before', cursor))
         self.assertIn('已退出空间', self.visit('leave-space', ref, '--version', '2', '--key', 'out'))
         own = self.visit('create-space', room, 'team', '--key', 'new').split('查看 space ')[1].split()[0]
         self.assertIn('已发出入组邀请', self.visit('offer-space', own, 'invite', a, '--version', '1', '--key', 'ask'))

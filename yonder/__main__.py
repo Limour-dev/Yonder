@@ -122,7 +122,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     create.add_argument('title', help='new plaintext title visible to invitees')
     commands.add_parser('space', help='current roster, version and authorized links').add_argument('space_id')
     nominate = commands.add_parser('offer-space', help='invite a nonmember or nominate a member to take over')
-    leave = commands.add_parser('leave-space', help='leave and cancel open space polls where you are a voter; last departure closes the space')
+    leave = commands.add_parser('leave-space', help='release work, leave and cancel open space polls where you are a voter; last departure closes the space')
     space_message = commands.add_parser('space-message', help='read one message from your current membership')
     space_message.add_argument('space_id')
     space_message.add_argument('message_id')
@@ -135,6 +135,25 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     answer_space = commands.add_parser('decide-space', help='accept or decline an offer, or withdraw it as maintainer')
     answer_space.add_argument('offer_id')
     answer_space.add_argument('response', choices=('accept', 'decline', 'withdraw'))
+    commands.add_parser('work-item', help='read an unpaid space item and latest note').add_argument('work_id')
+    open_work = commands.add_parser('open-work', help='post unpaid space work; plaintext description on stdin')
+    open_work.add_argument('space_id')
+    open_work.add_argument('title')
+    claim_work = commands.add_parser('claim-work', help='volunteer for an open item')
+    renew_work = commands.add_parser('renew-work', help='extend your active lease from its current deadline')
+    return_work = commands.add_parser('return-work', help='release your lease, keeping the last note')
+    update_work = commands.add_parser('update-work', help='replace the latest note from stdin; done is final')
+    for command in (open_work, claim_work, renew_work, return_work, update_work):
+        command.add_argument('--version', type=int, required=True, help='current space roster version')
+        if command is not open_work:
+            command.add_argument('work_id')
+            command.add_argument('--revision', type=int, required=True, help='item revision from work-item')
+    update_work.add_argument('kind', choices=('progress', 'blocked', 'done'))
+    for command in (claim_work, renew_work):
+        command.add_argument('--duration-seconds', type=int, required=True, help='seconds to add; at most 7 days remaining')
+    for command in (open_work, claim_work, update_work):
+        command.add_argument('--share-with-future', action='store_true', required=True,
+                             help='share your ID and board content with current and future space members')
     offer = commands.add_parser('offer-handoff', help='share a time-limited plaintext summary',
                                 description='UTF-8 JSON on stdin: purpose, forwarding, goal, progress, unverified, next_step, sources. Only share authorized text.')
     offer.add_argument('member_id')
@@ -307,6 +326,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                               ('spaces', 'my current spaces, most recent join first'),
                               ('space-offers', 'pending invitations or nominations for me'),
                               ('space-messages', 'discussion since your latest join, newest first'),
+                              ('space-work', 'unpaid space board including items posted before you joined'),
                               ('polls', 'list proposals in a fixed group, newest first'),
                               ('space-polls', 'list proposals since joining a space, newest first'),
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
@@ -343,7 +363,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         if action == 'my-polls':
             page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
                               help='instead list closed and cancelled polls, most recently ended first')
-        if action in ('space-messages', 'space-polls'):
+        if action in ('space-messages', 'space-polls', 'space-work'):
             page.add_argument('space_id')
         if action == 'messages':
             target = page.add_mutually_exclusive_group()
@@ -503,6 +523,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                     publish_bounty, enter, reject, award, cancel_bounty,
                     open_poll, space_poll, poll_vote, review, respond, offer, decide,
                     create, nominate, answer_space, leave, send_space,
+                    open_work, claim_work, renew_work, return_work, update_work,
                     arbitrate, vote, recuse, replace, appeal,
                     prefs, subscribe, unsubscribe, seen, bookmark, unbookmark, dismiss, share, withdraw, ask, answer, choose,
                     opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
@@ -789,7 +810,7 @@ def run(data, *, compact=False):
             return 400, {'error': 'invalid_handoff', 'hint': 'check JSON fields in offer-handoff --help; nothing sent'}
     if action in ('submit', 'abandon', 'dispute', 'vote', 'appeal', 'chat', 'dm', 'send', 'publish-profile', 'publish-article',
                   'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
-                  'proxy-submit', 'enter-bounty', 'reject-entry',
+                  'proxy-submit', 'enter-bounty', 'reject-entry', 'open-work', 'update-work',
                   'ask', 'answer', 'open-poll', 'open-space-poll', 'request-review', 'send-space') or (
             action == 'poll-vote' and data.pop('with_reason')) or (action == 'respond' and data['response'] == 'complete'):
         expected = data.pop('ciphertext_sha256', None)

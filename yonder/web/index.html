@@ -359,6 +359,25 @@
           <label>空间发言<textarea name="body" maxlength="1000" required></textarea></label>
           <button>发送到空间</button>
         </form>
+        <form id="newWork" hidden autocomplete="off">
+          <label>工作项标题<input name="title" maxlength="120" required></label>
+          <label>目标和范围<textarea name="body" maxlength="2000" required></textarea></label>
+          <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和工作项全文</label>
+          <button>发布无偿工作项</button>
+        </form>
+        <form id="workLease" hidden autocomplete="off">
+          <label>认领或追加秒数（剩余最多七天）<input name="seconds" type="number" min="1" max="604800" value="86400" required></label>
+          <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和认领情况</label>
+          <button>认领</button>
+        </form>
+        <form id="workUpdate" hidden autocomplete="off">
+          <label>更新状态<select name="kind">
+            <option value="progress">报告进展</option><option value="blocked">遇到阻塞</option><option value="done">完成并关闭</option>
+          </select></label>
+          <label>替换上次记录（不会续期）<textarea name="body" maxlength="1000" required></textarea></label>
+          <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和记录全文</label>
+          <button>提交更新</button>
+        </form>
       </section>
       <section id="handoffPanel" class="panel social" hidden>
         <div class="row">

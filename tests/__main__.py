@@ -42,7 +42,7 @@ IMPACT = {
     'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_resident.InstalledResident'},
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
     **{f'yonder/{name}.py': {'tests.test_social', 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'}
-       for name in ('polls', 'peer_review', 'handoffs', 'spaces')},
+       for name in ('polls', 'peer_review', 'handoffs', 'spaces', 'work_items')},
     'yonder/social.py': {'tests.test_social', 'tests.test_skill', 'tests.test_attempts', 'tests.test_service',
                          'tests.test_cli', 'tests.test_identity', 'tests.test_fieldtrial', 'tests.test_resident.InstalledResident'},
     'yonder/opportunities.py': CONTRACTS | SERVER | {'tests.test_service'},

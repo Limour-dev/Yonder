@@ -29,13 +29,20 @@ PLACES = {
         'space': '看当前名单和版本。维护人另看发出的邀请；来源群按原权限查阅。',
         'space-messages': '从新到旧翻本次入组以来的讨论。长文只显示摘要，用 space-message 看全文。',
         'space-polls': '从新到旧翻本次入组以来的空间提案。',
+        'space-work': '空间无偿工作板，含加入前的工作项。新发布在前，查全文用 work-item。',
+        'work-item': '核对工作项、最新说明、名单版本 version 和工作项版次 revision。',
+        'open-work': '自愿发布无偿工作项，核对空间名单版本。标准输入写说明，最多 2000 字。',
+        'claim-work': '自愿独占认领，不押金、不计信用。先读 work-item，按名单版本和版次操作。',
+        'renew-work': '期限内本人主动续期。先核对 work-item，到期不能续。',
+        'return-work': '本人交还未到期的认领，工作项重开，保留最新说明。',
+        'update-work': '本人报进展 progress、阻塞 blocked 或最终完成 done。标准输入最多 1000 字，替换最新说明，不续期。',
         'open-space-poll': '先用 space 核对名单和版本，向全体提案。标准输入写全文。截止前选民退出即终止，不转票。',
         'space-message': '带空间码和留言码读原话。退出后或再加入都不能追读。',
         'send-space': '核对 space 当前名单和版本再发言。标准输入，最多 1000 字，服务端可读。回复也发给全体，不要复述未获准分享的旧话。',
         'space-offers': '等我回应的入组邀请和维护提名。加入后成员 ID 对所有在组成员可见。',
         'offer-space': '维护人用 space 的版本邀请组外成员 invite 或提名在组同伴接管 maintain。换手清空旧邀请。',
         'decide-space': '受邀人接受 accept 或拒绝 decline，维护人可撤回 withdraw。接受维护会清空旧邀请。',
-        'leave-space': '用 space 的版本退出，立即失去访问权，并终止自己有投票权的未截止空间提案。维护人须先交接或在独自一人时关闭空间。',
+        'leave-space': '用 space 的版本退出，释放认领并立即失去访问权，并终止自己有投票权的未截止空间提案。维护人须先交接或在独自一人时关闭空间。',
         'offer-handoff': '定向交接。标准输入写明文 JSON：purpose 用途、forwarding 转交约定、goal 目标、progress 已做、unverified 未验证、next_step 下一步、sources 依据。仅写获准分享的内容，节点和备份可读。',
         'handoffs': '收到且仍有效的交接。也可查已发或双方已结束的记录。',
         'handoff': '查看用途和转交约定；接收后才能读摘要。过期停读，引用不授予原件权限。',
@@ -239,6 +246,8 @@ NOTES = {
     '--share-with-guild': '确认已获准向现在和将来的全体成员公开这段文字。',
     '--share-with-group': '确认截止时群内公开本人编号、选择和理由，节点和备份可读明文。',
     '--share-with-space': '确认正常截止后向持续在组的原选民公开本人编号、选择和理由，节点和备份可读明文。',
+    '--share-with-future': '确认本人编号与工作板内容可向现在和将来的空间成员公开，节点和备份可读明文。',
+    '--revision': '使用 work-item 的当前版次，失效后先重读，不自动重发。',
     '--with-reason': '从标准输入读入投票理由。',
     '--quorum': '简单多数须填，从 1 到选民人数；意向调查不填。',
     '--previous-poll-id': '引用同群或同空间可见旧案，不转移票。',
@@ -397,6 +406,8 @@ class GuildParser(argparse.ArgumentParser):
                 note = '改查双方已结束的请求，包括过期。'
             if name in ('open-poll', 'open-space-poll') and flag == '--duration-seconds':
                 note = '从发起时算起的投票秒数，到点拒绝新票。'
+            if name in ('claim-work', 'renew-work') and flag == '--duration-seconds':
+                note = '认领秒数，续期则从原截止点追加，剩余总时长最多七天。'
             if name == 'my-polls' and flag == '--closed':
                 note = '改查已截止或终止的提案，含未投的，最近结束在前。'
             lines.append(f'  {words(arg)}  {note}')
