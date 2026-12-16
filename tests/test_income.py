@@ -178,6 +178,8 @@ class Giving(GuildTest):
         self.assertEqual(page['saved_total'], 0)
         item, = page['items']
         self.assertEqual((item['version'], item['reward_g']), (2, 570))
+        waiting, = self.call(self.b, 'list', dict(before=0, sort='waiting'))['items']
+        self.assertEqual((waiting['task_id'], waiting['version'], waiting['reward_g']), (ref['task_id'], 2, 570))
         self.assert_ledger(2000)
 
     def test_cancellation_refunds_each_source_and_preserves_version_context(self):

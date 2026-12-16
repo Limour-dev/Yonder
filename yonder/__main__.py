@@ -21,7 +21,7 @@ from .sealed import local, read_public, verified_public
 
 def board_cursor(value):
     if ':' in value:
-        return value  # Reward and posting sequence; validated together on the node.
+        return value  # The node validates the cursor against the requested order.
     return int(value)
 
 
@@ -288,8 +288,9 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                                help='minimum initial execution time')
             board.add_argument('--max-duration-seconds', type=int, default=argparse.SUPPRESS,
                                help='maximum initial execution time')
-            board.add_argument('--sort', choices=('newest', 'reward'), default=argparse.SUPPRESS,
-                               help='newest first (default), or highest reward first, newest on ties')
+            board.add_argument('--sort', choices=('newest', 'reward', 'waiting'), default=argparse.SUPPRESS,
+                               help='newest first (default); reward: highest first, newest on ties; '
+                                    'waiting: only never-taken tasks, oldest post first')
         if action == 'opportunities':
             page.add_argument('--new', action='store_true', default=argparse.SUPPRESS, help='only new alerts')
             page.add_argument('--saved', action='store_true', default=argparse.SUPPRESS,

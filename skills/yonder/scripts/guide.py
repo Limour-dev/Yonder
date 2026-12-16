@@ -200,7 +200,7 @@ NOTES = {
     '--max-deposit': '首次押金至多这么多 G。',
     '--min-duration-seconds': '初始工期至少这么多秒。',
     '--max-duration-seconds': '初始工期至多这么多秒。',
-    '--sort': '默认新单在前。reward 先看高赏，同赏看新单。',
+    '--sort': '默认新单在前。reward 先看高赏，同赏看新单。waiting 只看从未被接过的委托，最早发布的在前。',
     '--new': '只看还没确认看过的新提醒。',
     '--saved': '只看仍可接取的本版收藏，包括已忽略的。',
     '--reason': '只找指名 target、仍有优先权 priority、偏好 preference 或普通订阅命中 keyword。续页保留这个选项。',

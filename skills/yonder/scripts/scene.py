@@ -113,6 +113,8 @@ def task(item):
         details.append('承接人 ' + person(item, 'worker', 'worker_name'))
     details.append(f"第 {item['version']} 版")
     lines = ['　'.join(details)]
+    if item.get('first_posted_at'):
+        lines.append('从未被接过　首次发布 ' + when(item['first_posted_at']))
     if terms.get('tags') or terms.get('language'):
         lines.append('　'.join([*(quote(tag) for tag in terms.get('tags', [])), terms.get('language', '')]).rstrip())
     if item.get('attempt_id'):

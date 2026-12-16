@@ -179,15 +179,21 @@ def validate(action, data, key):
             if field in data:
                 fields[field] = int
         if 'sort' in data:
-            if data['sort'] not in ('newest', 'reward'):
-                raise Problem('invalid_fields', 'choose newest or reward')
-            fields['sort'] = 6
+            if data['sort'] not in ('newest', 'reward', 'waiting'):
+                raise Problem('invalid_fields', 'choose newest, reward or waiting')
+            fields['sort'] = 7
         if data.get('sort') == 'reward' and data.get('before') != 0:
             cursor = data.get('before')
             if (not isinstance(cursor, str) or not re.fullmatch(r'[1-9][0-9]{0,15}:[1-9][0-9]{0,15}', cursor)
                     or any(int(part) > MAX_G for part in cursor.split(':'))):
                 raise Problem('invalid_fields', 'use next_before from a reward-sorted page')
             fields['before'] = 33
+        if data.get('sort') == 'waiting' and data.get('before') != 0:
+            cursor = data.get('before')
+            if (not isinstance(cursor, str) or not re.fullmatch(r'waiting:[1-9][0-9]{0,15}', cursor)
+                    or int(cursor.split(':')[1]) > MAX_G):
+                raise Problem('invalid_fields', 'use next_before from a waiting page')
+            fields['before'] = 24
     if action == 'post':
         fields.update({k: v for k, v in opportunities.LABELS.items() if k in data})
         if 'budget_id' in data and 'parent_attempt_id' not in data:
@@ -654,17 +660,21 @@ def task_page(db, actor, action, data, now, funds):
     labels = opportunities.LabelFilter(data)
     min_duration = data.get('min_duration_seconds', 1)
     max_duration = data.get('max_duration_seconds', MAX_DURATION)
-    by_reward = data.get('sort') == 'reward'
-    order = 'c.reward_g DESC, t.seq DESC' if by_reward else 't.seq DESC'
-    sql = f'''SELECT t.seq,t.id task_id,t.publisher,t.state,t.version,t.cancellable,c.title,c.reward_g,
+    sort = data.get('sort', 'newest')
+    order = {'newest': 't.seq DESC', 'reward': 'c.reward_g DESC, t.seq DESC', 'waiting': 't.seq ASC'}[sort]
+    extra = ',t.created_at first_posted_at' if sort == 'waiting' else ''
+    sql = f'''SELECT t.seq,t.id task_id,t.publisher,t.state,t.version,t.cancellable,c.title,c.reward_g{extra},
                     c.deposit_g,c.terms,c.parent_attempt_id,a.deadline_at{',c.criteria' if keyword else ''}
              FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
              LEFT JOIN effective_attempts a ON a.id=t.current_attempt WHERE 1=1'''
     params = ()
     if data['before']:
-        if by_reward:
+        if sort == 'reward':
             sql += ' AND (c.reward_g,t.seq)<(?,?)'
             params += tuple(map(int, data['before'].split(':')))
+        elif sort == 'waiting':
+            sql += ' AND t.seq>?'
+            params += (int(data['before'].split(':')[1]),)
         else:
             sql += ' AND t.seq<?'
             params += (data['before'],)
@@ -676,6 +686,9 @@ def task_page(db, actor, action, data, now, funds):
     elif action == 'list':
         sql += " AND t.base_state='open' AND t.publisher!=? AND c.deposit_g<=?"
         params += (actor, min(limit, data.get('max_deposit_g', limit)))
+        if sort == 'waiting':
+            # Sponsorship and declining priority also change version, without a take.
+            sql += ' AND NOT EXISTS (SELECT 1 FROM attempts prior WHERE prior.task_id=t.id)'
         if labels.tags or labels.language:
             candidates, keys = opportunities.candidate_seqs(labels)
             sql += f' AND t.seq IN ({candidates})'
@@ -689,8 +702,8 @@ def task_page(db, actor, action, data, now, funds):
 
     items = []
     result = {'items': items, 'next_before': None}
-    if by_reward:
-        result['sort'] = 'reward'
+    if sort != 'newest':
+        result['sort'] = sort
     for row in db.execute(sql + ' ORDER BY ' + order, params):
         item = dict(row)
         terms = json.loads(item.pop('terms'))
@@ -706,7 +719,7 @@ def task_page(db, actor, action, data, now, funds):
                 if keyword not in item['title'].casefold() and keyword not in criteria.casefold():
                     continue
         if len(items) == PAGE_SIZE:
-            result['next_before'] = page_cursor(items[-1], data.get('sort'))
+            result['next_before'] = page_cursor(items[-1], sort)
             break
         del item['cancellable']
         item.update({k: terms[k] for k in opportunities.LABELS if k in terms})

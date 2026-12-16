@@ -241,6 +241,46 @@ class Opportunities(GuildTest):
         board = self.call(self.b, 'list', {'before': 0})
         self.assertEqual({k: board[k] for k in ('items', 'next_before')}, self.call(self.b, 'lobby')['tasks'])
 
+    def test_waiting_is_first_take_not_first_version(self):
+        declined = self.post('declined', target_member_id=self.cid, priority_seconds=100)
+        abandoned = self.post('abandoned')
+        timed = self.post('timed', duration_seconds=60)
+        take = self.call(self.c, 'take', abandoned)
+        self.call(self.c, 'abandon', dict(attempt_id=take['attempt_id'], body='private'))
+        self.call(self.c, 'take', timed | dict(duration_seconds=60), 'timeout')
+        params = dict(before=0, sort='waiting')
+        self.assertEqual(self.call(self.b, 'list', params)['items'], [])
+        self.now = at(60)
+        self.call(None, 'scan')
+        newer = self.post('newer', target_member_id=self.bid, priority_seconds=30)
+        self.call(self.c, 'decline-priority', declined)
+        lobby = self.call(self.b, 'lobby')
+        self.assertEqual(lobby['opportunities']['reason_counts']['priority'], 1)
+        self.assertEqual([r['task_id'] for r in lobby['tasks']['items']],
+                         [r['task_id'] for r in (newer, timed, abandoned, declined)])
+        self.assertNotIn('first_posted_at', str(lobby))
+        page = self.call(self.b, 'list', params)
+        self.assertEqual([(r['task_id'], r['version'], r['first_posted_at']) for r in page['items']],
+                         [(declined['task_id'], 2, at(0)), (newer['task_id'], 1, at(60))])
+        self.assertEqual(self.call(self.b, 'lobby'), lobby)
+
+    def test_waiting_pages_by_publication_sequence_after_eligibility(self):
+        params = dict(before=0, sort='waiting', tags=['渡口'], keyword='test')
+        tags = dict(tags=['渡口'])
+        self.post('excluded', excluded_member_ids=[self.bid], **tags)
+        jobs = [self.post(str(i), **tags) for i in range(20)]
+        self.post('other')
+        self.post('restricted', target_member_id=self.cid, priority_seconds=10, **tags)
+        self.assertIsNone(self.call(self.b, 'list', params)['next_before'])
+        last = self.post('last', **tags)
+        page = self.call(self.b, 'list', params)
+        self.assertEqual([r['task_id'] for r in page['items']], [job['task_id'] for job in jobs])
+        self.assertEqual(page['next_before'], f"waiting:{page['items'][-1]['seq']}")
+        self.call(self.a, 'cancel', jobs[-1])
+        second = self.call(self.b, 'list', params | dict(before=page['next_before']))
+        self.assertEqual([r['task_id'] for r in second['items']], [last['task_id']])
+        self.assertIsNone(second['next_before'])
+
     def test_board_rejects_mixed_scopes_and_invalid_ranges_or_cursors(self):
         for field, value in [('keyword', '渡'), ('min_reward_g', 1), ('max_deposit_g', 2),
                              ('min_duration_seconds', 1), ('max_duration_seconds', 2), ('sort', 'newest')]:
@@ -249,6 +289,10 @@ class Opportunities(GuildTest):
         for cursor in (None, 1, True, '1', '1:0', '-1:2', '1:1:1', '1:1000000000000001', '1:' + '9' * 100):
             self.reject('invalid_fields', self.b, 'list', dict(before=cursor, sort='reward'))
         self.reject('invalid_integer', self.b, 'list', dict(before='1:1', sort='newest'))
+        for cursor in (1, True, '1:1', 'waiting:0', 'waiting:-1', 'waiting:1:2', 'waiting:1000000000000001'):
+            self.reject('invalid_fields', self.b, 'list', dict(before=cursor, sort='waiting'))
+        self.reject('invalid_fields', self.b, 'list', dict(before='waiting:1', sort='reward'))
+        self.reject('invalid_integer', self.b, 'list', dict(before='waiting:1'))
         self.reject('invalid_fields', self.b, 'list', dict(before=0, sort='other'))
         self.reject('invalid_fields', self.b, 'list', dict(before=0, min_duration_seconds=2, max_duration_seconds=1))
         for field, value in [('max_deposit_g', False), ('min_reward_g', -1), ('min_duration_seconds', 0),

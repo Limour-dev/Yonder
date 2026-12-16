@@ -497,6 +497,8 @@ function card(item) {
       (label ? ` · ${label}` : '')),
     text('b', money(item.reward_g)));
   node.onclick = () => run(() => show(item.task_id));
+  if (item.first_posted_at) node.append(text('small',
+    `从未被接过 · 首次发布 ${new Date(item.first_posted_at).toLocaleString()} · v${item.version}`));
   if (item.tags || item.language) node.append(text('small', taskLabels(item)));
   return node;
 }
