@@ -96,6 +96,12 @@ def mutate(db, actor, action, data, event, now):
             if len(members) > 1:
                 raise Problem('successor_required', 'transfer maintenance before leaving', 409)
             change_maintainer(db, ref, None)
+        # Only an original voter leaving before the deadline invalidates a decision.
+        db.execute('''INSERT INTO poll_cancellations(poll_id,leave_event_id,cancelled_at)
+                      SELECT p.poll_id,?,? FROM polls p JOIN poll_voters v USING(poll_id)
+                      LEFT JOIN poll_cancellations c USING(poll_id)
+                      WHERE p.space_id=? AND p.closes_at>? AND v.member_id=? AND c.poll_id IS NULL''',
+                   (event, now, ref, now, actor))
         db.execute('DELETE FROM space_offers WHERE space_id=? AND member_id=?', (ref, actor))
         db.execute('DELETE FROM space_members WHERE space_id=? AND member_id=?', (ref, actor))
         db.execute('UPDATE spaces SET version=version+1 WHERE space_id=?', (ref,))

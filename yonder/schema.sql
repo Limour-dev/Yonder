@@ -398,10 +398,12 @@ CREATE TABLE review_endings (
     CHECK ((outcome='completed') = (report IS NOT NULL))
 ) STRICT;
 
--- Fixed-group decisions are independent of chat cursors and contract arbitration.
+-- One electorate per proposal, independent of chat cursors and contract arbitration.
 CREATE TABLE polls (
     poll_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    room_id TEXT NOT NULL REFERENCES rooms(id),
+    room_id TEXT REFERENCES rooms(id),
+    space_id TEXT REFERENCES spaces(space_id),
+    space_version INTEGER,
     seq INTEGER NOT NULL,
     proposer_id TEXT NOT NULL REFERENCES members(id),
     title TEXT NOT NULL,
@@ -412,12 +414,22 @@ CREATE TABLE polls (
     closes_at TEXT NOT NULL CHECK (closes_at > opened_at),
     previous_poll_id TEXT REFERENCES polls(poll_id),
     CHECK ((rule='majority') = (quorum IS NOT NULL)),
+    CHECK ((room_id IS NULL) != (space_id IS NULL)),
+    CHECK ((space_version IS NULL) = (space_id IS NULL)),
+    UNIQUE (space_id,seq),
     UNIQUE (room_id,seq)
 ) STRICT;
 CREATE TABLE poll_voters (
     poll_id TEXT NOT NULL REFERENCES polls(poll_id),
     member_id TEXT NOT NULL REFERENCES members(id),
     PRIMARY KEY (poll_id,member_id)
+) STRICT;
+CREATE INDEX member_polls ON poll_voters(member_id,poll_id);
+CREATE INDEX space_poll_deadlines ON polls(space_id,closes_at);
+CREATE TABLE poll_cancellations (
+    poll_id TEXT PRIMARY KEY REFERENCES polls(poll_id),
+    leave_event_id TEXT NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    cancelled_at TEXT NOT NULL
 ) STRICT;
 CREATE TABLE poll_votes (
     poll_id TEXT NOT NULL,

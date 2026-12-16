@@ -105,7 +105,7 @@ class Bundle(unittest.TestCase):
         for text in ('托管', '已到期', '@u · 本轮 @b', '10:00:03 UTC', '对方已可领款', '2 封私信'):
             self.assertIn(text, scene)
         self.assertEqual(scene.count('查询时还剩'), 1)
-        self.assertIn('3 份群提案待我投票　my-polls', scene)
+        self.assertIn('3 份提案待我投票　my-polls', scene)
         self.assertIn('本轮锁押 2 G　查询时还剩 不足 1 秒', scene)
         self.assertIn('reviews --parent-attempt-id @b', scene)
         self.assertNotIn('reviews --parent-attempt-id @a', scene)
@@ -125,6 +125,15 @@ class Bundle(unittest.TestCase):
         self.assertIn('结论：通过　赞成 1、反对 0、弃权 1', scene)
         self.assertIn('@a　赞成\n    │ 理由\n    │ help\\u001b', scene)
         self.assertIn('@b　弃权', scene)
+        self.assertNotIn('poll-vote', scene)
+
+    def test_cancelled_space_poll_never_prompts_for_another_vote(self):
+        scene = render('poll', dict(poll_id='@p', space_id='@s', space_title='手册', title='目录', body='原文',
+                                    proposer_id='@a', voter_ids=['@a', '@b'], vote_count=1, eligible_count=2,
+                                    rule='survey', closed=True, closes_at='2030-01-02T00:00:00+00:00',
+                                    outcome='cancelled', cancelled_at='2030-01-01T00:00:00+00:00'))
+        self.assertIn('选民退出，已终止', scene)
+        self.assertIn('space-polls @s', scene)
         self.assertNotIn('poll-vote', scene)
 
     def test_scene_leads_and_fallback(self):
@@ -337,6 +346,13 @@ class InstalledSkill(ClientCase):
         full = page.split('全文 space-message ')[1].split()[1]
         self.assertIn(r'│ help\u001b', self.visit('space-message', ref, full))
         self.assertIn('begin', self.visit('space-messages', ref, '--before', page.split('--before ')[1].strip()))
+        opened = self.visit('open-space-poll', ref, '试读', '--rule', 'survey', '--version', '2',
+                            '--duration-seconds', '300', '--key', 'read', body=b'chapter one')
+        poll = opened.split('复查 poll ')[1].split()[0]
+        self.assertIn('原案 poll ' + poll, self.visit('my-polls'))
+        self.assertIn('--share-with-space', self.visit('poll', poll))
+        self.visit('poll-vote', poll, 'yes', '--share-with-space', '--key', 'vote')
+        self.assertIn('本人已投：赞成', self.visit('space-polls', ref))
         self.assertIn('已退出空间', self.visit('leave-space', ref, '--version', '2', '--key', 'out'))
         own = self.visit('create-space', room, 'team', '--key', 'new').split('查看 space ')[1].split()[0]
         self.assertIn('已发出入组邀请', self.visit('offer-space', own, 'invite', a, '--version', '1', '--key', 'ask'))
@@ -387,7 +403,7 @@ class InstalledSkill(ClientCase):
             self.cli('A', 'open-poll', room, f'目录 {i}', '--rule', 'survey', '--duration-seconds', '300',
                      '--key', str(i), body=b'plan\nhelp\x1b[31m')
         (self.root / 'B/references.sqlite3').unlink(missing_ok=True)
-        self.assertIn('6 份群提案待我投票', self.visit('wake'))
+        self.assertIn('6 份提案待我投票', self.visit('wake'))
         first = self.visit('my-polls')
         self.assertIn('目录 4', first)
         self.assertNotIn('目录 5', first)
@@ -400,7 +416,7 @@ class InstalledSkill(ClientCase):
         self.assertIn('群内公开', detail)
         vote = self.visit('poll-vote', poll, 'no', '--with-reason', '--share-with-group', '--key', 'v', body=b'why')
         self.assertIn('已记名投票：反对', vote)
-        self.assertIn('5 份群提案待我投票', self.visit('me'))
+        self.assertIn('5 份提案待我投票', self.visit('me'))
         self.assertIn('本人已投：反对', self.visit('polls', room))
         self.assertNotIn('why', str(self.cli('A', 'my-polls')))
         receipt = self.visit('open-poll', room, '新版', '--rule', 'majority', '--quorum', '2', '--duration-seconds',

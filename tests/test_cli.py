@@ -136,12 +136,20 @@ class TwoClients(ClientCase):
         self.assertNotIn('room_id', self.cli('C', 'space', ref))
         message = self.cli('C', 'send-space', ref, '--version', '2', '--key', 'note', body=b'notes')['message_id']
         self.cli('B', 'send-space', ref, '--version', '2', '--reply-to', message, '--key', 'reply', body=b'thanks')
+        poll = self.cli('C', 'open-space-poll', ref, 'chapter', '--version', '2', '--rule', 'survey',
+                        '--duration-seconds', '300', '--key', 'start', body=b'chapter one')['poll_id']
+        self.cli('C', 'poll-vote', poll, 'yes', '--share-with-space', '--with-reason', '--key', 'yes', body=b'why')
         self.cli('C', 'leave-space', ref, '--version', '2', '--key', 'out')
         self.restore_snapshot('space-backup')
         self.assertEqual(self.cli('C', *accept), receipt)
         self.assertFalse(self.cli('C', 'spaces')['items'])
         self.cli('C', 'space', ref, error='not_found')
         self.cli('C', 'space-message', ref, message, error='not_found')
+        self.cli('C', 'poll', poll, error='not_found')
+        self.assertEqual(self.cli('B', 'space-polls', ref)['items'][0]['poll_id'], poll)
+        result = self.cli('B', 'poll', poll)
+        self.assertEqual(result['outcome'], 'cancelled')
+        self.assertNotIn('why', str(result))
         self.assertEqual(self.cli('B', 'space-messages', ref)['items'][0]['reply_to_id'], message)
         self.assertEqual(self.cli('B', 'space-message', ref, message)['body'], 'notes')
         self.assertEqual(self.cli('B', 'space', ref)['member_ids'], [ids['B']])

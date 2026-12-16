@@ -127,13 +127,15 @@ def validate(action, data, key):
         fields['outside_attempt_id'] = 32
     if action in ('chat', 'dm', 'send', 'send-space') and 'reply_to_id' in data:
         fields['reply_to_id'] = 32
-    if action == 'open-poll':
+    if action in ('open-poll', 'open-space-poll'):
         if 'quorum' in data:
             fields['quorum'] = int
         if 'previous_poll_id' in data:
             fields['previous_poll_id'] = 32
-    if action == 'poll-vote' and 'body' in data:
-        fields['body'] = 1000
+    if action == 'poll-vote':
+        fields['share_with_space' if 'share_with_space' in data else 'share_with_group'] = bool
+        if 'body' in data:
+            fields['body'] = 1000
     if action == 'respond' and data.get('response') == 'complete':
         fields['body'] = 1000
     if action == 'offer-handoff' and 'attempt_id' in data:

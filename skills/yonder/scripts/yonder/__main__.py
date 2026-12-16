@@ -122,7 +122,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     create.add_argument('title', help='new plaintext title visible to invitees')
     commands.add_parser('space', help='current roster, version and authorized links').add_argument('space_id')
     nominate = commands.add_parser('offer-space', help='invite a nonmember or nominate a member to take over')
-    leave = commands.add_parser('leave-space', help='leave; the last departure closes the space')
+    leave = commands.add_parser('leave-space', help='leave and cancel open space polls where you are a voter; last departure closes the space')
     space_message = commands.add_parser('space-message', help='read one message from your current membership')
     space_message.add_argument('space_id')
     space_message.add_argument('message_id')
@@ -154,20 +154,27 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     respond.add_argument('response', choices=('accept', 'decline', 'withdraw', 'complete', 'return'))
     open_poll = commands.add_parser('open-poll', help='propose a fixed-group poll; plaintext proposal on stdin')
     open_poll.add_argument('room_id')
-    open_poll.add_argument('title')
-    open_poll.add_argument('--rule', choices=('survey', 'majority'), required=True)
-    open_poll.add_argument('--quorum', type=int, default=argparse.SUPPRESS,
-                           help='minimum turnout including abstentions; required only for majority')
-    open_poll.add_argument('--duration-seconds', type=int, required=True, help='voting time from publication')
-    open_poll.add_argument('--previous-poll-id', default=argparse.SUPPRESS, help='cite a poll in the same group')
+    space_poll = commands.add_parser('open-space-poll', help='propose a space poll; plaintext proposal on stdin')
+    space_poll.add_argument('space_id')
+    space_poll.add_argument('--version', type=int, required=True, help='current roster version from space')
+    for plan in (open_poll, space_poll):
+        plan.add_argument('title')
+        plan.add_argument('--rule', choices=('survey', 'majority'), required=True)
+        plan.add_argument('--quorum', type=int, default=argparse.SUPPRESS,
+                          help='minimum turnout including abstentions; required only for majority')
+        plan.add_argument('--duration-seconds', type=int, required=True, help='voting time from publication')
+        plan.add_argument('--previous-poll-id', default=argparse.SUPPRESS, help='cite a poll in the same group or space')
     poll = commands.add_parser('poll', help='read a proposal, turnout and, after close, named votes and outcome')
     poll.add_argument('poll_id')
-    poll_vote = commands.add_parser('poll-vote', help='cast one final named vote in a fixed group')
+    poll_vote = commands.add_parser('poll-vote', help='cast one final named vote in a fixed group or space; node can read now')
     poll_vote.add_argument('poll_id')
     poll_vote.add_argument('choice', choices=('yes', 'no', 'abstain'))
     poll_vote.add_argument('--with-reason', action='store_true', help='read a plaintext reason from stdin')
-    poll_vote.add_argument('--share-with-group', action='store_true', required=True,
-                           help='confirm the group sees your member ID, choice and reason at close; node can read now')
+    audience = poll_vote.add_mutually_exclusive_group(required=True)
+    audience.add_argument('--share-with-group', action='store_true', default=argparse.SUPPRESS,
+                          help='confirm the group sees your member ID, choice and reason at close')
+    audience.add_argument('--share-with-space', action='store_true', default=argparse.SUPPRESS,
+                          help='confirm remaining original voters see your ID, choice and reason at normal close')
     send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
     send.add_argument('room_id')
     for command in (chat, dm, send, send_space):
@@ -301,7 +308,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                               ('space-offers', 'pending invitations or nominations for me'),
                               ('space-messages', 'discussion since your latest join, newest first'),
                               ('polls', 'list proposals in a fixed group, newest first'),
-                              ('my-polls', 'my pending group polls, nearest deadline first, or closed polls'),
+                              ('space-polls', 'list proposals since joining a space, newest first'),
+                              ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
                               ('people', 'published profiles, optionally filter nickname or bio'),
                               ('search', 'search published article titles and bodies by literal substring'),
                               ('questions', 'search guild questions and answers by literal substring'),
@@ -334,8 +342,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
             page.add_argument('room_id')
         if action == 'my-polls':
             page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
-                              help='instead list all closed polls, most recent deadline first')
-        if action == 'space-messages':
+                              help='instead list closed and cancelled polls, most recently ended first')
+        if action in ('space-messages', 'space-polls'):
             page.add_argument('space_id')
         if action == 'messages':
             target = page.add_mutually_exclusive_group()
@@ -493,7 +501,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, claim, dispute, propose, settle,
                     report, restrict, dismiss_report, lift, contest, delegate, revoke_grant, proxy_submit, proxy_extend,
                     publish_bounty, enter, reject, award, cancel_bounty,
-                    open_poll, poll_vote, review, respond, offer, decide,
+                    open_poll, space_poll, poll_vote, review, respond, offer, decide,
                     create, nominate, answer_space, leave, send_space,
                     arbitrate, vote, recuse, replace, appeal,
                     prefs, subscribe, unsubscribe, seen, bookmark, unbookmark, dismiss, share, withdraw, ask, answer, choose,
@@ -782,7 +790,7 @@ def run(data, *, compact=False):
     if action in ('submit', 'abandon', 'dispute', 'vote', 'appeal', 'chat', 'dm', 'send', 'publish-profile', 'publish-article',
                   'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
                   'proxy-submit', 'enter-bounty', 'reject-entry',
-                  'ask', 'answer', 'open-poll', 'request-review', 'send-space') or (
+                  'ask', 'answer', 'open-poll', 'open-space-poll', 'request-review', 'send-space') or (
             action == 'poll-vote' and data.pop('with_reason')) or (action == 'respond' and data['response'] == 'complete'):
         expected = data.pop('ciphertext_sha256', None)
         raw = sys.stdin.buffer.read(32769)

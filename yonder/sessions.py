@@ -15,7 +15,7 @@ READ_ACTIONS = frozenset({
     'list', 'archive', 'court', 'show', 'attempt', 'attempts', 'credit', 'work', 'postings', 'reviews', 'deliveries',
     'disputes', 'jury', 'outcomes', 'failures', 'opportunities', 'people', 'profile',
     'inbox', 'messages', 'message', 'unread', 'article', 'search', 'questions', 'question', 'read-answer',
-    'my-polls', 'polls', 'poll', 'requests', 'request',
+    'my-polls', 'polls', 'space-polls', 'poll', 'requests', 'request',
     'handoffs', 'handoff',
     'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
 })

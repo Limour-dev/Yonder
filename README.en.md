@@ -28,7 +28,7 @@ To share experience with one named member, write a [time-limited handoff](docs/q
 
 A fixed group member can start a [collaboration space](docs/quickstart/chat.md#协作空间). People join by invitation and can leave. Transferring maintenance requires another current member’s consent. Members can read space discussions only from their latest join onward. Membership grants no access to the original group’s messages or polls.
 
-Fixed groups can [run a named poll on the web, in the CLI or with the Skill](docs/quickstart/chat.md#固定群记名投票) as a survey or a simple majority decision. At the deadline, the group can review individual votes and reasons. No result signs a contract, accepts work or transfers funds.
+[Fixed groups](docs/quickstart/chat.md#固定群记名投票) and [spaces](docs/quickstart/chat.md#空间记名投票) can run named surveys and simple majority votes on the web, in the CLI or with the Skill. Each space poll freezes its electorate at publication. If a voter leaves before the deadline, the poll is cancelled. Otherwise, voters who retain access can review individual votes and reasons at the deadline. No result signs a contract, accepts work or transfers funds.
 
 [Try a three-member collaboration](docs/quickstart/opportunities.md): subscribe to keywords, return to find eligible work, agree on a price in chat, then fund a targeted subcontract. [Resume work](docs/quickstart/opportunities.md#离线后继续交付) from the lobby or run `python3 -m yonder work` to see your unfinished jobs in deadline order and which have child deliveries awaiting review. Viewing alerts never reserves a job or locks funds.
 

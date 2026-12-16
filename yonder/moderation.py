@@ -15,7 +15,7 @@ FIELDS = {
 REVIEW = {'restrict', 'dismiss-report', 'lift-restriction'}
 # Do not bar fulfilment, closing, withdrawal, data access or personal redress.
 SCOPES = {
-    'social': {'chat', 'dm', 'group', 'send', 'open-poll', 'poll-vote', 'request-review', 'respond',
+    'social': {'chat', 'dm', 'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond',
                'offer-handoff', 'decide-handoff',
                'create-space', 'offer-space', 'decide-space', 'send-space',
                'publish-profile', 'publish-article', 'ask', 'answer'},

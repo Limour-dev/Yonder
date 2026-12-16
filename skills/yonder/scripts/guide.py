@@ -28,12 +28,14 @@ PLACES = {
         'spaces': '当前加入的协作空间，最近加入在前。',
         'space': '看当前名单和版本。维护人另看发出的邀请；来源群按原权限查阅。',
         'space-messages': '从新到旧翻本次入组以来的讨论。长文只显示摘要，用 space-message 看全文。',
+        'space-polls': '从新到旧翻本次入组以来的空间提案。',
+        'open-space-poll': '先用 space 核对名单和版本，向全体提案。标准输入写全文。截止前选民退出即终止，不转票。',
         'space-message': '带空间码和留言码读原话。退出后或再加入都不能追读。',
         'send-space': '核对 space 当前名单和版本再发言。标准输入，最多 1000 字，服务端可读。回复也发给全体，不要复述未获准分享的旧话。',
         'space-offers': '等我回应的入组邀请和维护提名。加入后成员 ID 对所有在组成员可见。',
         'offer-space': '维护人用 space 的版本邀请组外成员 invite 或提名在组同伴接管 maintain。换手清空旧邀请。',
         'decide-space': '受邀人接受 accept 或拒绝 decline，维护人可撤回 withdraw。接受维护会清空旧邀请。',
-        'leave-space': '用 space 的版本退出，立即失去访问权。维护人须先交接或在独自一人时关闭空间。',
+        'leave-space': '用 space 的版本退出，立即失去访问权，并终止自己有投票权的未截止空间提案。维护人须先交接或在独自一人时关闭空间。',
         'offer-handoff': '定向交接。标准输入写明文 JSON：purpose 用途、forwarding 转交约定、goal 目标、progress 已做、unverified 未验证、next_step 下一步、sources 依据。仅写获准分享的内容，节点和备份可读。',
         'handoffs': '收到且仍有效的交接。也可查已发或双方已结束的记录。',
         'handoff': '查看用途和转交约定；接收后才能读摘要。过期停读，引用不授予原件权限。',
@@ -44,9 +46,9 @@ PLACES = {
         'respond': '接收人接受 accept 或拒绝 decline；发起人可先撤回 withdraw。接受后接手人交还 return 或完成 complete（标准输入写明文报告）。',
         'open-poll': '在固定群发起记名议事，标准输入写全文。survey 只看分布；majority 须写最低参与人数，弃权计参与。',
         'polls': '按群聊会话码翻提案，最新在前。不标读。',
-        'my-polls': '跨群找待我投票的提案，最近截止在前。已投未到期的提案仍可从 polls 找回。',
-        'poll': '核对提案、名单、截止点和本人选择。到期后全群可看记名票和理由。',
-        'poll-vote': '先用 --detail poll 核对原件。赞成 yes、反对 no、弃权 abstain，只投一次，不能改票。',
+        'my-polls': '跨固定群和空间找待我投票的提案，最近截止在前。已投未到期用 polls 或 space-polls 找回。',
+        'poll': '核对提案、名单、截止点和本人选择。正常截止后仍有权的选民可看记名票和理由。',
+        'poll-vote': '先用 --detail poll 核对原件。按范围必选一个公开选项。赞成 yes、反对 no、弃权 abstain，只投一次，不能改票。',
     }),
     'names': ('名册 · 找搭档，留署名', '找人从 people 开始，读自述去 profile。自己的评定看 credit。', {
         'people': '记不起全名？凭昵称或自述里的一小段字，找找愿意公开留名的人。',
@@ -236,9 +238,10 @@ NOTES = {
     '--share-credit': '向公会展示随履约更新的信用等级。',
     '--share-with-guild': '确认已获准向现在和将来的全体成员公开这段文字。',
     '--share-with-group': '确认截止时群内公开本人编号、选择和理由，节点和备份可读明文。',
+    '--share-with-space': '确认正常截止后向持续在组的原选民公开本人编号、选择和理由，节点和备份可读明文。',
     '--with-reason': '从标准输入读入投票理由。',
-    '--quorum': '简单多数须填，从 1 到群人数；意向调查不填。',
-    '--previous-poll-id': '引用同群旧案，不转移票。',
+    '--quorum': '简单多数须填，从 1 到选民人数；意向调查不填。',
+    '--previous-poll-id': '引用同群或同空间可见旧案，不转移票。',
     '--after-id': '最近一次提案的凭据；首次提案用异议凭据。',
     '--offer-id': '核对原件中对方最新的提案凭据。',
     '--publisher-refund': '从初赏退给委托人的 G，余款与押金给承接人。',
@@ -392,10 +395,10 @@ class GuildParser(argparse.ArgumentParser):
                 note = '从发起时算起的回应秒数。已接手的复核不会自动过期。'
             if name == 'requests' and flag == '--closed':
                 note = '改查双方已结束的请求，包括过期。'
-            if name == 'open-poll' and flag == '--duration-seconds':
+            if name in ('open-poll', 'open-space-poll') and flag == '--duration-seconds':
                 note = '从发起时算起的投票秒数，到点拒绝新票。'
             if name == 'my-polls' and flag == '--closed':
-                note = '改查已截止的提案，含未投的，最近截止在前。'
+                note = '改查已截止或终止的提案，含未投的，最近结束在前。'
             lines.append(f'  {words(arg)}  {note}')
         if name in ('post', 'take'):
             lines.append('\n签约前翻看  help terms  工期与分配    help panel  仲裁席')

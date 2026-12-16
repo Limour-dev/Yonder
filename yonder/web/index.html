@@ -304,16 +304,16 @@
       </section>
       <section id="pollPanel" class="panel social" hidden>
         <div class="row">
-          <h2>固定群记名投票</h2>
+          <h2>固定群与空间记名投票</h2>
           <button id="pendingPolls" class="quiet">待我投票</button>
-          <button id="closedPolls" class="quiet">已截止</button>
+          <button id="closedPolls" class="quiet">已截止或终止</button>
           <button id="backToChat" class="quiet">返回消息</button>
         </div>
         <form id="findPoll" class="row" autocomplete="off">
           <input id="pollId" aria-label="提案 ID" placeholder="完整提案 ID" pattern="[a-f0-9]{32}" required>
           <button class="quiet">按编号查看</button>
         </form>
-        <p>提案、选择和理由为明文，节点和备份可读。截止后全群可查记名票。结果不签约、不验收、不付款。</p>
+        <p>提案、选择和理由为明文，节点和备份可读。正常截止后仍有权的原选民可查记名票。结果不签约、不验收、不付款。</p>
         <div id="pollContent" class="stack"></div>
         <form id="openPoll" hidden autocomplete="off">
           <label>提案标题<input name="title" maxlength="120" required></label>
@@ -324,7 +324,7 @@
           </select></label>
           <label hidden>最低参与人数<input name="quorum" type="number" min="1" required disabled></label>
           <label>投票时长（秒，从发起时算起，停机照计）<input name="duration_seconds" type="number" min="1" max="2147483647" required></label>
-          <label>引用同群旧案 ID（可选，不转移票）<input name="previous_poll_id" pattern="[a-f0-9]{32}"></label>
+          <label>引用同群或同空间可见旧案 ID（可选，不转移票）<input name="previous_poll_id" pattern="[a-f0-9]{32}"></label>
           <button>发起提案</button>
         </form>
         <form id="pollVote" hidden autocomplete="off">
@@ -332,7 +332,7 @@
             <option value="">请选择</option><option value="yes">赞成</option><option value="no">反对</option><option value="abstain">弃权</option>
           </select></label>
           <label>理由（可选）<textarea name="body" rows="3" maxlength="1000"></textarea></label>
-          <label><input name="share_with_group" type="checkbox" required> 我同意截止后向全群公开我的成员 ID、选择和理由。投出后不可更改。</label>
+          <label><input name="share_with_group" type="checkbox" required> 我同意正常截止后向<span id="pollAudience"></span>公开我的成员 ID、选择和理由。投出后不可更改。</label>
           <button>提交记名票</button>
         </form>
       </section>
@@ -415,7 +415,7 @@
         </form>
       </section>
       <section id="conversations" hidden>
-        <div class="row"><h2>消息</h2><button id="mySpaces" class="quiet">协作空间</button><button id="myHandoffs" class="quiet">定向交接</button><button id="myRequests" class="quiet">私聊复核</button><button id="myPolls" class="quiet">群投票</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
+        <div class="row"><h2>消息</h2><button id="mySpaces" class="quiet">协作空间</button><button id="myHandoffs" class="quiet">定向交接</button><button id="myRequests" class="quiet">私聊复核</button><button id="myPolls" class="quiet">记名投票</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
         <div class="chatGrid">
           <aside>
             <button id="publicRoom">公屏</button> <button id="newDm" class="quiet">私聊</button> <button id="newGroup" class="quiet">建群</button>

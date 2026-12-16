@@ -93,7 +93,7 @@ def journal(r):
     for count, label, command in (
             (r.get('dispute_counts', {}).get('incoming'), '份和解提案等你查看', 'disputes --incoming'),
             (r.get('jury_count'), '宗案件等你投票', 'jury'),
-            (r.get('pending_poll_count'), '份群提案待我投票', 'my-polls'),
+            (r.get('pending_poll_count'), '份提案待我投票', 'my-polls'),
             (r.get('pending_handoff_count'), '份交接待我回应', 'handoffs'),
             (r.get('pending_space_count'), '份空间邀请或提名待回应', 'space-offers'),
             (r.get('request_counts', {}).get('pending'), '份复核待我回应', 'requests'),
@@ -381,6 +381,7 @@ def spaces(action, r):
         yield f"{quote(r['title'])}　维护人 {r['maintainer_id']}　名单版本 {r['version']}"
         yield '  在组成员 ' + '、'.join(r['member_ids'])
         yield f"  讨论 space-messages {r['space_id']}　发言 send-space {r['space_id']} --version {r['version']}"
+        yield f"  提案 space-polls {r['space_id']}　发起 help open-space-poll"
         if 'room_id' in r:
             yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"
         if 'outgoing' in r:
@@ -479,17 +480,26 @@ OUTCOMES = {'survey': '意向分布', 'no_quorum': '参与人数不足', 'no_val
 
 def poll_summary(item):
     yield f"{quote(item['title'])}　原案 poll {item['poll_id']}"
-    yield f"  {quote(item['room_title'])} {item['room_id']}　提案人 {item['proposer_id']}"
+    if 'space_id' in item:
+        yield f"  空间 {quote(item['space_title'])} {item['space_id']}　提案人 {item['proposer_id']}"
+    else:
+        yield f"  固定群 {quote(item['room_title'])} {item['room_id']}　提案人 {item['proposer_id']}"
     rule = f"简单多数，至少 {item['quorum']} 人参与" if item['rule'] == 'majority' else '意向调查'
     status = '已截止' if item['closed'] else '截止于'
-    yield f"  {rule}　已投 {item['vote_count']}/{item['eligible_count']}　{status} {when(item['closes_at'])}"
+    end = f"{status} {when(item['closes_at'])}"
+    if item.get('cancelled_at'):
+        end = '选民退出，已终止 ' + when(item['cancelled_at'])
+    yield f"  {rule}　已投 {item['vote_count']}/{item['eligible_count']}　{end}"
     if item.get('my_choice'):
         yield '  本人已投：' + CHOICES[item['my_choice']]
 
 
-def group_polls(action, r):
-    if action in ('polls', 'my-polls'):
-        yield '本群提案' if action == 'polls' else ('群议 · 已截止' if r['closed'] else '群议 · 待我投票')
+def polls(action, r):
+    if action in ('polls', 'space-polls', 'my-polls'):
+        if action == 'my-polls':
+            yield '已截止或终止' if r['closed'] else '待我投票'
+        else:
+            yield '空间提案' if action == 'space-polls' else '本群提案'
         for item in r['items']:
             yield from poll_summary(item)
         if not r['items']:
@@ -500,7 +510,9 @@ def group_polls(action, r):
             yield '  引用旧案 poll ' + r['previous_poll_id']
         yield '  选民 ' + '、'.join(r['voter_ids'])
         yield passage(r, 'body')
-        if r['closed']:
+        if r.get('cancelled_at'):
+            yield '本案不计结果，不公开他人票。可核对新名单另提，不转票。'
+        elif r['closed']:
             yield '结论：' + OUTCOMES[r['outcome']] + '　' + '、'.join(
                 f"{label} {r['counts'][key]}" for key, label in CHOICES.items())
             for vote in r['votes']:
@@ -508,16 +520,23 @@ def group_polls(action, r):
                 if vote.get('reason'):
                     yield passage(vote, 'reason')
         else:
-            yield '一人一票，不可改。截止后群内公开成员编号、选择和理由，节点及备份可读明文。'
+            if 'space_id' in r:
+                yield '截止前选民退出即终止。正常截止后向持续在组的原选民记名公开选择和理由。用 --share-with-space。'
+            else:
+                yield '截止后群内公开成员编号、选择和理由。用 --share-with-group。'
+            yield '一人一票，不可改。节点及备份可读明文。'
             if r.get('my_reason'):
                 yield '  本人理由\n' + passage(r, 'my_reason')
             if not r.get('my_choice'):
                 yield f"先核对原件 --detail poll {r['poll_id']}　投票说明 help poll-vote"
-        yield '本群提案 polls ' + r['room_id']
+        yield '空间提案 space-polls ' + r['space_id'] if 'space_id' in r else '本群提案 polls ' + r['room_id']
     else:
-        yield '已发起群议' if action == 'open-poll' else '已记名投票：' + CHOICES[r['choice']]
+        if action == 'poll-vote':
+            yield '已记名投票：' + CHOICES[r['choice']]
+        else:
+            yield '已发起空间提案' if action == 'open-space-poll' else '已发起群议'
         yield f"  收据 {r['event_id']}　截止 {when(r['closes_at'])}　复查 poll {r['poll_id']}"
-    yield '待投 my-polls　已截止 my-polls --closed'
+    yield '待投 my-polls　已结束 my-polls --closed'
 
 
 def lobby(r):
@@ -534,7 +553,7 @@ def lobby(r):
     alerts = r['opportunities']
     counts = alerts['reason_counts']
     yield f"  门边　信箱 inbox　新委托提醒 {alerts['total']} 份 opportunities --new"
-    yield '  群议　待投 my-polls　已截止 my-polls --closed'
+    yield '  议事　待投 my-polls　已结束 my-polls --closed'
     if counts['priority']:
         until = when(alerts['earliest_priority_until'])
         yield f"  优先 {counts['priority']} 份，最早优先至 {until}　opportunities --new --reason priority"
@@ -904,8 +923,8 @@ def lines(action, r):
         yield from handoffs(action, r)
     elif action in ('requests', 'request', 'request-review', 'respond'):
         yield from peer_reviews(action, r)
-    elif action in ('polls', 'my-polls', 'poll', 'open-poll', 'poll-vote'):
-        yield from group_polls(action, r)
+    elif action in ('polls', 'space-polls', 'my-polls', 'poll', 'open-poll', 'open-space-poll', 'poll-vote'):
+        yield from polls(action, r)
     elif action in ('chat', 'dm', 'group', 'send', 'read-chat'):
         yield from chat_receipt(action, r)
     elif action in ('people', 'profile'):

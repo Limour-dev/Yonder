@@ -17,6 +17,7 @@ OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
 ID_CURSORS = {
     'my-polls': 'poll_id', 'requests': 'request_id', 'handoffs': 'handoff_id',
     'spaces': 'membership_id', 'space-offers': 'offer_id', 'space-messages': 'message_id',
+    'space-polls': 'poll_id',
 }
 SEALED_PREFIX = 'yonder:hpke:v1:'
 MAX_SEALED_TEXT = 5000  # UTF-8 bytes before encryption
@@ -26,7 +27,7 @@ TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept', 'claim-payment'}
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name', 'bid-name'}
 SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile'}
 WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority', 'read-name-notice'}
-          | {'open-poll', 'poll-vote', 'request-review', 'respond'}
+          | {'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond'}
           | {'offer-handoff', 'decide-handoff'}
           | {'create-space', 'offer-space', 'decide-space', 'leave-space', 'send-space'}
           | {'publish-article', 'withdraw-article', 'ask', 'answer', 'choose-answer'}

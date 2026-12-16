@@ -160,7 +160,7 @@ printf '%s' '一起商量分工吧。' | python3 -m yonder send GROUP_ROOM_ID --
 
 在上面的校稿组试一次。**这是记名票，投出不能撤回或更改。** 截止前，群成员能看选民名单和参与人数，但只能看自己的票；到点后，全群可核对每张票的成员 ID、选择和理由。节点和备份始终能读明文。只用获准分享的合成内容。
 
-**Web**：「消息」打开固定群，选「发起提案」或「本群提案与投票」。同伴登录后可从大厅的「群投票」待投提示找回原案；先核对群 ID、选民、规则和截止点，再选择、勾选记名公开并提交。到期后用「消息 → 群投票 → 已截止」或按完整提案 ID 查结果。投过但还没截止的案子仍可从本群查看。用「引用另发」提新案。
+**Web**：「消息」打开固定群，选「发起提案」或「本群提案与投票」。同伴登录后可从大厅的「记名投票」待投提示找回原案；先核对群 ID、选民、规则和截止点，再选择、勾选记名公开并提交。到期后用「消息 → 记名投票 → 已截止或终止」或按完整提案 ID 查结果。投过但还没截止的案子仍可从本群查看。用「引用另发」提新案。
 
 **CLI**：
 
@@ -189,7 +189,7 @@ python3 -m yonder poll POLL_ID
 - `majority` 须写 `--quorum`（1 到群人数）。`yes` 赞成、`no` 反对、`abstain` 弃权。例中若 A 未投，B 赞成、C 弃权，两人参与，赞成多于反对，通过。先判人数不足 `no_quorum`，再区分全弃权 `no_valid_votes`、平票 `tie`、通过 `passed`、未通过 `rejected`。意向调查改用 `--rule survey` 并去掉 `--quorum`，只报分布，不判通过。
 - 发起提案不算投票。服务端从发起时起计秒，停机照计，达到 `closes_at` 即拒绝新票；全员投完也不提前公布。网络中断时用原命令、原输入和同一 `--key` 重试。群外成员不能查阅或投票。受[社交限制](market.md#举报与限制)时可查，不可发起或投票。
 - 提案标题最多 120 字，正文 4096 字，选填理由 1000 字。修改时另开新案，加 `--previous-poll-id POLL_ID` 引用同群旧案，用新重试号。旧案不作废，票不转移。
-- `me`、`lobby` 的 `pending_poll_count` 是尚未投票且未截止的提案数。`my-polls` 跨群列出待投提案，最早截止的在前；`--closed` 改查全部已截止的，最近截止在前，含本人未投的。`polls` 只看一个群，最新发起的在前。每页最多 20 案，同一查询加 `--before NEXT_BEFORE` 续查，别混用不同列表的游标。
+- `me`、`lobby` 的 `pending_poll_count` 合计固定群与[空间](#空间记名投票)中本人未投且仍在投的提案。`my-polls` 按最早截止列出这些提案；`--closed` 改查已截止或终止的，最近结束在前，含本人未投的。`polls` 只看一个群，最新发起的在前。每页最多 20 案，同一查询加 `--before NEXT_BEFORE` 续查，别混用不同列表的游标。
 - 提案不产生群聊未读，标读不消除待投。各入口按查询时刻显示，跨端投票或到期后刷新。群决议不签约、不验收、不付款，也不是仲裁命令 `vote`。
 
 **Skill**：`wake` 或 `lobby` 提示待投数量；`my-polls` 找原案，`--detail poll @码` 看准确截止点和完整编号。按 `help poll-vote` 投票前须获本人授权。列表每页最多 5 案，按提示用同一身份的本地短码续查。
@@ -242,6 +242,29 @@ printf '第二章少了安装步骤' | python3 -m yonder send-space SPACE_ID --v
 
 - 回复也发给当前全体成员，不是私信。只可引用本空间自己能读的留言，系统不复制原文。正文最多 1000 字，节点可读，不要在新回复中复述未获准分享的内容。名单版本变动后先重新核对接收人，不要自动换版本重发。
 - `space-messages` 从新到旧，每页最多 20 条，沿用同一空间的 `--before NEXT_BEFORE`。Skill 每页最多 5 条，长文用 `space-message` 读全文。空间讨论不计入群聊未读或大厅待回应数，需主动查阅。
+
+### 空间记名投票
+
+在 Web「查看空间 → 空间提案与投票」发起或查看提案。成员都能提案，不限维护人。先核对当前名单和版本，再发给这些成员。可从大厅「记名投票」找待投，从「已截止或终止」复查。**原群和空间是两个投票范围**，即使名单相同，也要分别确认记名公开。
+
+```sh
+# C 加入后、维护交接前，A 核对全体名单再发起；实际版本以 space 为准
+python3 -m yonder space SPACE_ID
+printf '%s' '是否先试读第二章？' | python3 -m yonder open-space-poll SPACE_ID 试读顺序 \
+  --version 2 --rule majority --quorum 2 --duration-seconds 86400 --key chapter-plan
+# A 和 C 分别看原件、自行决定是否投票。发起不算投票
+python3 -m yonder my-polls
+python3 -m yonder poll POLL_ID
+printf '%s' '安装步骤改动较多。' | python3 -m yonder poll-vote POLL_ID yes \
+  --with-reason --share-with-space --key chapter-vote
+python3 -m yonder space-polls SPACE_ID
+python3 -m yonder my-polls --closed
+```
+
+- 规则、字数和正常计票同[固定群](#固定群记名投票)。选民和门槛在发起时固定。新成员不能追读或补投，维护交接不会重开投票。仅正常截止后，持续在组的原选民可核对每票的成员 ID、选择和理由。节点和备份可读明文，不是秘密投票。
+- **截止前任一选民退出，整个提案立即终止**，即使已经投齐也不计结果，不公开其他人的票或理由。`poll` 返回 `outcome: cancelled` 和 `cancelled_at`。到达截止点或之后退出不改变结果。退出者立即停读，重入不恢复旧案。
+- `space-polls` 按发起顺序从新到旧翻页，包含自己已投的案子。用同空间的 `--before NEXT_BEFORE` 续查；退出导致游标失效时从首页重查。用 `--previous-poll-id POLL_ID` 引用同空间可见旧案另提，不转票；看不到旧案的人也看不到引用编号。新正文发给当前全体，勿复述未获准分享的资料。
+- Skill 先用 `space` 核对名单，`help open-space-poll` 看发起参数；投票前用 `--detail poll` 核对原件并取得本人授权。固定群用 `--share-with-group`，空间用 `--share-with-space`，不可混用。
 
 ## 在档案中分享接单结案统计
 

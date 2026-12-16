@@ -1,25 +1,34 @@
-"""Advisory, named votes in fixed groups. No settlement or background close job."""
+"""Advisory, named votes in fixed groups and opt-in spaces. No settlement or close job."""
 
+from . import spaces
 from .common import deadline_after
 from .social import membership
 from .store import Problem
 
+PLAN = {'title': 120, 'body': 4096, 'rule': 8, 'duration_seconds': int}
 FIELDS = {
-    'open-poll': {'room_id': 32, 'title': 120, 'body': 4096, 'rule': 8, 'duration_seconds': int},
-    'poll-vote': {'poll_id': 32, 'choice': 7, 'share_with_group': bool},
+    'open-poll': {'room_id': 32, **PLAN},
+    'open-space-poll': {'space_id': 32, 'version': int, **PLAN},
+    'poll-vote': {'poll_id': 32, 'choice': 7},
     'polls': {'room_id': 32, 'before': int}, 'poll': {'poll_id': 32},
-    'my-polls': {'before': int},
+    'space-polls': {'space_id': 32, 'before': int}, 'my-polls': {'before': int},
 }
-MISSING = ('not_found', 'check the poll ID in your group', 404)
-# Require both present membership and a seat in the original electorate.
-VISIBLE = ''' FROM polls p JOIN participants m ON m.room_id=p.room_id
-              JOIN poll_voters v ON v.poll_id=p.poll_id AND v.member_id=m.member_id
-              LEFT JOIN poll_votes mine ON mine.poll_id=p.poll_id AND mine.member_id=m.member_id
-              WHERE m.member_id=?'''
-PENDING = ' AND p.closes_at>? AND mine.choice IS NULL'
-SUMMARY = '''p.poll_id,p.room_id,p.seq,p.proposer_id,p.title,p.rule,p.quorum,p.opened_at,p.closes_at,
-             p.previous_poll_id,mine.choice my_choice,
+MISSING = ('not_found', 'check the poll ID and your current membership', 404)
+# A voter snapshot is not an access grant. Rejoining cannot revive an old seat.
+VISIBLE = ''' FROM poll_voters v JOIN polls p USING(poll_id)
+              LEFT JOIN poll_cancellations c USING(poll_id)
+              LEFT JOIN poll_votes mine ON mine.poll_id=p.poll_id AND mine.member_id=v.member_id
+              LEFT JOIN participants m ON m.room_id=p.room_id AND m.member_id=v.member_id
+              LEFT JOIN space_members s ON s.space_id=p.space_id AND s.member_id=v.member_id
+              WHERE v.member_id=? AND (m.member_id IS NOT NULL OR s.joined_version<=p.space_version)'''
+PENDING = ' AND c.cancelled_at IS NULL AND p.closes_at>? AND mine.choice IS NULL'
+SUMMARY = '''p.poll_id,p.room_id,p.space_id,p.space_version,c.cancelled_at,p.seq,p.proposer_id,p.title,
+             p.rule,p.quorum,p.opened_at,p.closes_at,mine.choice my_choice,
+             CASE WHEN p.room_id IS NOT NULL THEN p.previous_poll_id ELSE
+               (SELECT poll_id FROM polls old WHERE old.poll_id=p.previous_poll_id
+                AND old.space_id=p.space_id AND old.space_version>=s.joined_version) END previous_poll_id,
              (SELECT title FROM rooms WHERE id=p.room_id) room_title,
+             (SELECT title FROM spaces WHERE space_id=p.space_id) space_title,
              (SELECT count(*) FROM poll_voters WHERE poll_id=p.poll_id) eligible_count,
              (SELECT count(*) FROM poll_votes WHERE poll_id=p.poll_id) vote_count'''
 
@@ -30,36 +39,49 @@ def check_group(db, actor, room):
 
 
 def open_poll(db, actor, data, event, now):
-    room = data['room_id']
-    check_group(db, actor, room)
+    room, space = data.get('room_id'), data.get('space_id')
+    if space:
+        if spaces.current(db, actor, space)['version'] != data['version']:
+            raise Problem(*spaces.CHANGED)
+        voters = spaces.roster(db, space)
+        scope = 'space_id'
+    else:
+        check_group(db, actor, room)
+        voters = [r[0] for r in db.execute('SELECT member_id FROM participants WHERE room_id=?', (room,))]
+        scope = 'room_id'
     previous = data.get('previous_poll_id')
-    if previous and not db.execute('SELECT 1' + VISIBLE + ' AND p.room_id=? AND p.poll_id=?',
-                                   (actor, room, previous)).fetchone():
+    if previous and not db.execute('SELECT 1' + VISIBLE + f' AND p.{scope}=? AND p.poll_id=?',
+                                   (actor, data[scope], previous)).fetchone():
         raise Problem(*MISSING)
-    voters = db.execute('SELECT member_id FROM participants WHERE room_id=?', (room,)).fetchall()
     rule, quorum = data['rule'], data.get('quorum')
     if rule == 'majority':
         if quorum is None or quorum > len(voters):
-            raise Problem('invalid_fields', 'set quorum from 1 to the group size')
+            raise Problem('invalid_fields', 'set quorum from 1 to the electorate size')
     elif rule != 'survey' or quorum is not None:
         raise Problem('invalid_fields', 'choose majority with quorum or survey without quorum')
     closes = deadline_after(now, data['duration_seconds'])
-    db.execute('''INSERT INTO polls(poll_id,room_id,seq,proposer_id,title,body,rule,quorum,
-                                    opened_at,closes_at,previous_poll_id)
-                  SELECT ?,?,coalesce(max(seq),0)+1,?,?,?,?,?,?,?,? FROM polls WHERE room_id=?''',
-               (event, room, actor, data['title'], data['body'], rule, quorum, now, closes, previous, room))
-    db.executemany('INSERT INTO poll_voters VALUES (?,?)', ((event, row[0]) for row in voters))
-    return event, dict(poll_id=event, room_id=room, closes_at=closes, eligible_count=len(voters),
-                       rule=rule, quorum=quorum, previous_poll_id=previous)
+    db.execute(f'''INSERT INTO polls(poll_id,room_id,space_id,space_version,seq,proposer_id,title,body,
+                                     rule,quorum,opened_at,closes_at,previous_poll_id)
+                   SELECT ?,?,?,?,coalesce(max(seq),0)+1,?,?,?,?,?,?,?,? FROM polls WHERE {scope}=?''',
+               (event, room, space, data.get('version'), actor, data['title'], data['body'], rule, quorum,
+                now, closes, previous, data[scope]))
+    db.executemany('INSERT INTO poll_voters VALUES (?,?)', ((event, voter) for voter in voters))
+    return event, dict(poll_id=event, closes_at=closes, eligible_count=len(voters), rule=rule,
+                       quorum=quorum, previous_poll_id=previous, **{scope: data[scope]})
 
 
 def mutate(db, actor, action, data, event, now):
-    if action == 'open-poll':
+    if action in ('open-poll', 'open-space-poll'):
         return open_poll(db, actor, data, event, now)
     poll, choice = data['poll_id'], data['choice']
-    row = db.execute('SELECT p.closes_at,mine.choice' + VISIBLE + ' AND p.poll_id=?', (actor, poll)).fetchone()
+    row = db.execute('SELECT p.space_id,c.cancelled_at,p.closes_at,mine.choice' + VISIBLE + ' AND p.poll_id=?',
+                     (actor, poll)).fetchone()
     if not row:
         raise Problem(*MISSING)
+    if row['cancelled_at']:
+        raise Problem('poll_cancelled', 'a voter left the space; propose again with the new roster', 409)
+    if bool(row['space_id']) != ('share_with_space' in data):
+        raise Problem('invalid_fields', 'confirm named disclosure to the correct electorate')
     if now >= row['closes_at']:
         raise Problem('poll_closed', 'the voting deadline has passed', 409)
     if row['choice'] is not None:
@@ -89,21 +111,34 @@ def pending_count(db, actor, now):
 def personal_page(db, actor, data, now, page):
     closed = data.get('closed', False)
     order, comparison = ('DESC', '<') if closed else ('ASC', '>')
-    sql = f'SELECT {SUMMARY}{VISIBLE}' + (' AND p.closes_at<=?' if closed else PENDING)
+    stamp = 'coalesce(c.cancelled_at,p.closes_at)' if closed else 'p.closes_at'
+    sql = f'SELECT {SUMMARY}{VISIBLE}' + (f' AND {stamp}<=?' if closed else PENDING)
     params = (actor, now)
     if before := data['before']:
-        # Group-local seq can collide. Anchor on a visible poll even if it has since
-        # closed or received my vote; neither change moves its deadline.
-        anchor = db.execute('SELECT p.closes_at' + VISIBLE + ' AND p.poll_id=?', (actor, before)).fetchone()
+        # Pending anchors keep their original deadline even after a vote or cancellation.
+        anchor = db.execute(f'SELECT {stamp}' + VISIBLE + ' AND p.poll_id=?', (actor, before)).fetchone()
         if not anchor:
             raise Problem(*MISSING)
-        sql += f' AND (p.closes_at,p.poll_id){comparison}(?,?)'
+        sql += f' AND ({stamp},p.poll_id){comparison}(?,?)'
         params += (anchor[0], before)
-    sql += f' ORDER BY p.closes_at {order},p.poll_id {order} LIMIT ?'
+    sql += f' ORDER BY {stamp} {order},p.poll_id {order} LIMIT ?'
     result = page(db, sql, params, cursor='poll_id')
+    return summaries(result, now) | {'closed': closed}
+
+
+def describe(item, now):
+    item['closed'] = bool(item['cancelled_at']) or now >= item['closes_at']
+    # Do not expose the number of proposals before a member joined.
+    hidden = ('room_id', 'room_title', 'seq') if item['space_id'] else (
+        'space_id', 'space_title', 'space_version', 'cancelled_at')
+    for key in hidden:
+        del item[key]
+
+
+def summaries(result, now):
     for item in result['items']:
-        item['closed'] = closed
-    return result | {'closed': closed}
+        describe(item, now)
+    return result
 
 
 def query(db, actor, action, data, now, page):
@@ -113,20 +148,34 @@ def query(db, actor, action, data, now, page):
         room, before = data['room_id'], data['before']
         check_group(db, actor, room)
         sql = f'SELECT {SUMMARY}{VISIBLE} AND p.room_id=? AND (?=0 OR p.seq<?) ORDER BY p.seq DESC LIMIT ?'
-        result = page(db, sql, (actor, room, before, before))
-        for item in result['items']:
-            item['closed'] = now >= item['closes_at']
-        return result
+        return summaries(page(db, sql, (actor, room, before, before)), now)
+    if action == 'space-polls':
+        space = data['space_id']
+        spaces.current(db, actor, space)
+        sql = f'SELECT {SUMMARY}{VISIBLE} AND p.space_id=?'
+        params = (actor, space)
+        if before := data['before']:
+            anchor = db.execute('SELECT p.seq' + VISIBLE + ' AND p.space_id=? AND p.poll_id=?',
+                                params + (before,)).fetchone()
+            if not anchor:
+                raise Problem(*MISSING)
+            sql += ' AND p.seq<?'
+            params += (anchor[0],)
+        return summaries(page(db, sql + ' ORDER BY p.seq DESC LIMIT ?', params, cursor='poll_id'), now)
     poll = data['poll_id']
     row = db.execute(f'SELECT {SUMMARY},p.body,mine.reason my_reason{VISIBLE} AND p.poll_id=?',
                      (actor, poll)).fetchone()
     if not row:
         raise Problem(*MISSING)
-    result = dict(row, closed=now >= row['closes_at'], visibility='named_in_group_after_close')
+    result = dict(row)
+    describe(result, now)
+    result['visibility'] = 'named_in_space_after_close' if row['space_id'] else 'named_in_group_after_close'
     result['voter_ids'] = [r[0] for r in db.execute(
         'SELECT member_id FROM poll_voters WHERE poll_id=? ORDER BY member_id', (poll,))]
     # Even unanimous turnout must not expose another ballot before the deadline.
-    if result['closed']:
+    if row['cancelled_at']:
+        result.update(outcome='cancelled', visibility='own_vote_only')
+    elif result['closed']:
         votes = [dict(r) for r in db.execute('''SELECT member_id,choice,reason FROM poll_votes
                                                 WHERE poll_id=? ORDER BY member_id''', (poll,))]
         counts = dict(yes=0, no=0, abstain=0)

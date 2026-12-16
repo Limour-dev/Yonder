@@ -245,6 +245,47 @@ test('DM peer reviews: find requests without marking read, report, request and w
   await check(`q('requestContent').textContent.includes('已完成') && q('requestContent').textContent.includes('已撤回')`);
 });
 
+test('Space polls: propose, vote and re-propose after a voter leaves', async t => {
+  const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t);
+  cli(['join', '', `${guild}/root.invite`]);
+  cli(['invite', `${root}/C.invite`]);
+  const peer = cli(['join', '', `${root}/C.invite`], '', 'C').member_id;
+  const {room_id} = cli(['group', 'team', peer, '--key', 'group']);
+  const {space_id} = cli(['create-space', room_id, 'handbook', '--key', 'start']);
+  const {offer_id} = cli(['offer-space', space_id, 'invite', peer, '--version', '1', '--key', 'invite']);
+  cli(['decide-space', offer_id, 'accept', '--key', 'join'], '', 'C');
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  await click('#talk');
+  await click('#mySpaces');
+  await click('#joinedSpaces');
+  await click('#spaceContent article button');
+  await click('#spaceContent > button:nth-of-type(3)');
+  await click('#pollContent > button:nth-of-type(2)');
+  await check(`visible('openPoll') && q('pollContent').textContent.includes('名单版本 2')`);
+  await evaluate(`const plan = q('openPoll').elements; plan.title.value='draft'; plan.body.value='chapter';
+    plan.rule.value='survey'; plan.rule.onchange(); plan.duration_seconds.value='300'`);
+  await click('#openPoll button');
+  await check(`visible('pollVote') && q('pollAudience').textContent.includes('原选民')`);
+  const [proposal] = cli(['my-polls'], '', 'C').items;
+  assert.equal(proposal.space_id, space_id);
+  await evaluate(`q('pollVote').elements.choice.value='yes'`);
+  await click('#pollVote input');
+  await click('#pollVote button');
+  await check(`q('pollContent').textContent.includes('我已投赞成')`);
+  cli(['poll-vote', proposal.poll_id, 'no', '--with-reason', '--share-with-space', '--key', 'v'], 'hidden', 'C');
+  cli(['leave-space', space_id, '--version', '2', '--key', 'exit'], '', 'C');
+  await click('#closedPolls');
+  await click('#pollContent article button');
+  await check(`!visible('pollVote') && q('pollContent').textContent.includes('已终止') &&
+    !q('pollContent').textContent.includes('hidden')`);
+  await click('#pollContent .row button:nth-child(3)');
+  await check(`visible('openPoll') && plan.previous_poll_id.value === '${proposal.poll_id}' &&
+    q('pollContent').textContent.includes('名单版本 3') && !q('pollContent').textContent.includes('${peer}')`);
+});
+
 test('Fixed-group polls: resume from lobby, vote across clients and recheck named results', async t => {
   const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t);
   const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
@@ -256,7 +297,7 @@ test('Fixed-group polls: resume from lobby, vote across clients and recheck name
   await click('#returning summary');
   await upload('key', `${root}/B/member.key`);
   await click('#enter');
-  await check(`q('quickLinks').textContent.includes('群投票（1 待投）') && !q('talk').textContent.includes('未读')`);
+  await check(`q('quickLinks').textContent.includes('记名投票（1 待投）') && !q('talk').textContent.includes('未读')`);
   await click('#quickLinks button');
   await check(`visible('pollPanel') && q('pollContent').textContent.includes('校稿组')`);
   await click('#pollContent article button');
@@ -271,7 +312,7 @@ test('Fixed-group polls: resume from lobby, vote across clients and recheck name
   assert.equal(hidden.vote_count, 1);
   assert.ok(!JSON.stringify(hidden).includes('browser reason'));
   await click('#board');
-  await check(`!q('quickLinks').textContent.includes('群投票')`);
+  await check(`!q('quickLinks').textContent.includes('记名投票')`);
   await click('#talk');
   await click('#inbox button');
   await click('#proposal button');
@@ -289,7 +330,7 @@ test('Fixed-group polls: resume from lobby, vote across clients and recheck name
   await check(`q('pollContent').textContent.includes('已投 1/2') && !q('pollContent').textContent.includes('feedback')`);
   await wait(Math.max(0, Date.parse(revision.closes_at) - Date.now() + 50));
   await click('#board');
-  await check(`!q('quickLinks').textContent.includes('群投票')`);
+  await check(`!q('quickLinks').textContent.includes('记名投票')`);
   await click('#talk');
   await click('#myPolls');
   await check(`q('pollContent').textContent.includes('暂无提案')`);
