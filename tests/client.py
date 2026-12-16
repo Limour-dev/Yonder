@@ -73,6 +73,9 @@ class ClientCase(unittest.TestCase):
         result = subprocess.run(
             [python, '-m', 'yonder', '--port', self.port, '--home', self.root / who, *args],
             input=body, capture_output=True, timeout=20)
+        return self.client_reply(result, error)
+
+    def client_reply(self, result, error):
         self.assertEqual(result.returncode, int(error is not None), result.stderr)
         if error:
             self.assertEqual(json.loads(result.stderr)['error'], error)
