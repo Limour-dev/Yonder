@@ -17,7 +17,7 @@ OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
 ID_CURSORS = {
     'my-polls': 'poll_id', 'requests': 'request_id', 'handoffs': 'handoff_id',
     'spaces': 'membership_id', 'space-offers': 'offer_id', 'space-messages': 'message_id',
-    'brief-history': 'brief_id',
+    'brief-history': 'brief_id', 'brief-updates': 'watch_id',
     'space-windows': 'window_id',
     'space-polls': 'poll_id', 'space-work': 'work_id', 'work-reviews': 'review_id',
     'work-checkpoints': 'checkpoint_id', 'work-transfers': 'transfer_id',
@@ -33,6 +33,7 @@ WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decli
           | {'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond'}
           | {'offer-handoff', 'decide-handoff'}
           | {'create-space', 'offer-space', 'decide-space', 'leave-space', 'send-space', 'publish-brief'}
+          | {'watch-brief', 'unwatch-brief', 'mark-brief'}
           | {'open-window', 'consent-window', 'object-window', 'record-window'}
           | {'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work', 'review-work', 'work-dependency'}
           | {'invite-work', 'join-work', 'cancel-work-invite'}

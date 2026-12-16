@@ -105,6 +105,8 @@ def validate(action, data, key):
         fields['body'] = 1000
     if action == 'offer-handoff' and 'attempt_id' in data:
         fields['attempt_id'] = 32
+    if action == 'brief-updates' and 'all_watched' in data:
+        fields['all_watched'] = bool
     if action == 'work-transfers' and 'snoozed' in data:
         fields['snoozed'] = bool
     if action in ('requests', 'handoffs'):

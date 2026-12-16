@@ -31,6 +31,10 @@ PLACES = {
         'space-polls': '从新到旧翻本次入组以来的空间提案。',
         'space-brief': '读空间简报全文，默认最新。引用须另查原件，实时状态看 space-work。',
         'brief-history': '从新到旧查简报版次、署名和时间，含加入前各版。',
+        'watch-brief': '关注一个空间的简报，从未核对开始。已有简报也会列入 brief-updates；不自动唤醒。',
+        'brief-updates': '跨空间查已关注且待核对的简报，每个空间一条。用 space-brief 看差异，阅读不会标记。',
+        'mark-brief': '按 space-brief 的 watch_id 标记本人核对到哪一版，不会连带标记后续版本。',
+        'unwatch-brief': '用本次关注的 watch_id 取消关注并清除标记；退出空间也会取消。',
         'publish-brief': '核对 space 名单版本和 space-brief 最新版次。从标准输入发布完整新稿，最多 4096 字，旧版仍可读。',
         'space-windows': '查本次入组以来的目录试排与决议。无自动提醒，按约定回来复查。',
         'window': '核对全文、逐人同意、公示截止、异议和执行说明。只限发起时名单中持续在组的成员。',
@@ -250,6 +254,7 @@ NOTES = {
     '--outside-attempt-id': '查同一对方未标注或标了其他轮次的来信，含已读。不与会话码、--with 或 --attempt-id 同用。',
     '--before': '沿上一页的 next_before 继续翻，别换掉原来的线索。',
     '--snoozed': '只看仍在延后期内的接手邀请。',
+    '--all-watched': '也列出还没发布或已核对到最新的关注。',
     '--snooze-seconds': '从现在起延后多少秒，须在邀请截止前恢复。',
     '--tag': '标签可重复填写，至多 8 个，各 1 至 24 字，不含空格。筛选时默认任一命中。',
     '--language': '语言代码，如 zh-Hans。与标签同时填写时须两者都符合。',
@@ -438,6 +443,8 @@ class GuildParser(argparse.ArgumentParser):
                 note = '改查双方已结束的请求，包括过期。'
             if name == 'space-brief' and flag == '--revision':
                 note = '指定简报版次，从 1 开始。'
+            if name == 'mark-brief' and flag == '--revision':
+                note = '核对到的简报版次，从 1 开始，只能向前。'
             if name in ('open-poll', 'open-space-poll') and flag == '--duration-seconds':
                 note = '从发起时算起的投票秒数，到点拒绝新票。'
             if name in ('claim-work', 'renew-work', 'join-work', 'accept-transfer') and flag == '--duration-seconds':

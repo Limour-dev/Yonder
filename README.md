@@ -42,6 +42,8 @@ npx -y skills add Limour-dev/Yonder --agent codex -y
 
 成员可另写[空间简报](docs/quickstart/chat.md#空间简报)，方便离线同伴和新人找回分工与下一步。所有在组成员都能查阅和比较各版原文，引用不授予原件访问权。
 
+可自选[关注简报](docs/quickstart/chat.md#简报更新)，跨空间查看从上次核对到最新稿的变化。阅读不自动标记。
+
 空间成员可用[异议窗口](docs/quickstart/chat.md#异议窗口与决议)试排内部目录。全员逐人认可规则后才开始公示，一人提出异议即转讨论。决议不会自动执行。
 
 [固定群](docs/quickstart/chat.md#固定群记名投票)和[协作空间](docs/quickstart/chat.md#空间记名投票)都可以用 Web、CLI 或 Skill 发起记名投票，做意向调查或按简单多数表决。空间提案发起时固定选民，截止前有选民退出则终止。正常截止后仍有权的选民可查每张票和理由。结果不触发签约、验收或付款。

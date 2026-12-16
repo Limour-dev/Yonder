@@ -354,6 +354,18 @@ CREATE TABLE space_briefs (
     PRIMARY KEY (space_id,revision)
 ) STRICT, WITHOUT ROWID;
 
+-- A new watch has its own ID, even if the same member immediately watches again.
+CREATE TABLE brief_watches (
+    watch_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    space_id TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    watched_at TEXT NOT NULL,
+    checked_revision INTEGER NOT NULL DEFAULT 0 CHECK (checked_revision>=0),
+    UNIQUE (space_id,member_id),
+    FOREIGN KEY (space_id,member_id) REFERENCES space_members(space_id,member_id) ON DELETE CASCADE
+) STRICT;
+CREATE INDEX watches_by_member ON brief_watches(member_id,watched_at,watch_id);
+
 -- Advisory outline trials. No change to a contract, asset or the outline itself.
 CREATE TABLE space_windows (
     seq INTEGER PRIMARY KEY,

@@ -110,7 +110,8 @@ def lines(action, r):
         yield from spaces(action, r)
     elif action in ('space-windows', 'window', 'open-window', 'consent-window', 'object-window', 'record-window'):
         yield from windows(action, r)
-    elif action in ('space-brief', 'brief-history', 'publish-brief'):
+    elif action in ('space-brief', 'brief-history', 'publish-brief', 'brief-updates',
+                    'watch-brief', 'unwatch-brief', 'mark-brief'):
         yield from briefs(action, r)
     elif action in ('space-work', 'work-item', 'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work',
                     'work-transfers', 'snooze-transfer',

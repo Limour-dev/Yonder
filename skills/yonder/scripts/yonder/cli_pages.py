@@ -31,6 +31,7 @@ def pages(commands):
                               ('space-offers', 'pending invitations or nominations for me'),
                               ('space-messages', 'discussion since your latest join, newest first'),
                               ('brief-history', 'space brief revisions and authors, latest first'),
+                              ('brief-updates', 'space briefs newer than my explicit marks, most recent watch first'),
                               ('space-windows', 'outline trials and decisions since joining, newest first'),
                               ('space-work', 'unpaid space board including items posted before you joined'),
                               ('work-reviews', 'read independent opinions on current and older work item revisions'),
@@ -67,6 +68,9 @@ def pages(commands):
             queue = page.add_mutually_exclusive_group()
             queue.add_argument('--sent', action='store_true', default=argparse.SUPPRESS, help='active items I sent')
             queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS, help='closed or expired, both sides')
+        if action == 'brief-updates':
+            page.add_argument('--all-watched', action='store_true', default=argparse.SUPPRESS,
+                              help='include watches with no pending updates')
         if action == 'work-transfers':
             page.add_argument('--snoozed', action='store_true', default=argparse.SUPPRESS,
                               help='instead show only invitations I postponed')

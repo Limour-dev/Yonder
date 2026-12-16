@@ -449,6 +449,18 @@ class InstalledSkill(ClientCase):
         self.assertIn('│ -plan0', diff)
         self.assertIn('│ +plan5', diff)
         self.assertNotIn('\x1b', diff)
+        followed = self.visit('watch-brief', ref, '--version', '1', '--key', 'follow')
+        watch = followed.split('关注编号 ')[1].split()[0]
+        self.assertTrue(watch.startswith('@'))
+        self.assertIn(f'mark-brief {watch} --revision 1', self.visit('space-brief', ref, '--revision', '1'))
+        self.visit('mark-brief', watch, '--revision', '1', '--key', 'first')
+        updates = self.visit('brief-updates')
+        self.assertIn(f'space-brief {ref} --revision 6 --compare-with 1', updates)
+        self.assertNotIn('plan5', updates)
+        self.assertIn('已核对至第 6 版', self.visit('mark-brief', watch, '--revision', '6', '--key', 'latest'))
+        self.assertIn('暂无待核对', self.visit('brief-updates'))
+        self.assertIn(watch, self.visit('brief-updates', '--all-watched'))
+        self.assertIn('已取消关注', self.visit('unwatch-brief', watch, '--key', 'stop'))
 
     def test_space_offers_short_codes_and_maintenance(self):
         a, b = self.pair()

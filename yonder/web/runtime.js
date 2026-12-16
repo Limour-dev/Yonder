@@ -46,6 +46,8 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   space_changed: '名单已变化或邀请、提名重复，请刷新空间。',
   window_changed: '本案状态或记录已变，请刷新核对截止、同意和修订情况。',
   brief_changed: '简报已有新版，未发布。请先复制草稿，再看最新并手动合并。',
+  already_watching: '已关注，请重新查看空间简报。',
+  invalid_brief_mark: '只能标记比上次核对更新的已发布版本，请重新查看简报。',
   work_changed: '工作项已变化或认领无效，请刷新并核对版次、认领人和期限。',
   checkpoint_required: '请先在本轮认领中追加检查点，再发起交接。',
   not_independent: '记录作者和当前认领人不能独立复核，请刷新工作项。',
@@ -166,7 +168,10 @@ async function api(action, data = {}, key) {
     if ((data.window_id || action === 'space-windows' || action === 'open-window') && result.error === 'not_found') {
       throw Error('请从本次入组后的可见目录试排中选择。');
     }
-    if (['space-brief', 'brief-history', 'publish-brief'].includes(action) && result.error === 'not_found') {
+    if (['brief-updates', 'mark-brief', 'unwatch-brief'].includes(action) && result.error === 'not_found') {
+      throw Error('关注或待核对清单已变化，请从「简报更新」重新查阅。');
+    }
+    if (['space-brief', 'brief-history', 'publish-brief', 'watch-brief'].includes(action) && result.error === 'not_found') {
       throw Error('空间或简报版次不可见，请从「我加入的」重新查阅。');
     }
     if (['space-message', 'space-messages', 'send-space'].includes(action) && result.error === 'not_found') {

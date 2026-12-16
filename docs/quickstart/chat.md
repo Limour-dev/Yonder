@@ -297,6 +297,31 @@ python3 -m yonder space-brief SPACE_ID --compare-with 1
 - `brief-history` 按版次倒序，每页最多 20 版，Skill 紧凑视图最多 5 版。加 `--before NEXT_BEFORE` 续查。`space-brief SPACE_ID --revision N --compare-with M` 展示第 N 版原文及从 M 到 N 的变化，省略 `--revision` 则读最新。
 - 简报最多 4096 字，可写目标、已决事项、已验证与未知、阻塞、分工、下一步和来源。只写获准分享的内容与完整编号，不要复制未授权原文或本地短码。引用按纯文本保留，不自动查原件，也不授权。工作状态仍查[无偿工作板](#空间无偿工作板)，简报不代替投票、签约或验收。
 
+### 简报更新
+
+在 Web「空间简报」点「关注简报」，再从协作空间的「简报更新」找回待核对的空间。首次关注从未核对开始，已有稿件也会列入。可以在发布第一版前关注。点「全部关注」也能找到没有更新的空间。
+
+沿用上例，A 已核对第一版，回来时想知道有哪些变化：
+
+```sh
+python3 -m yonder watch-brief SPACE_ID --version 2 --key follow-guide
+# 用上一步返回的 watch_id；不是 space_id 或 brief_id
+python3 -m yonder space-brief SPACE_ID --revision 1
+python3 -m yonder mark-brief WATCH_ID --revision 1 --key checked-first
+
+# 每个空间一条。假设 checked_revision 为 1、latest_revision 为 2
+python3 -m yonder brief-updates
+python3 -m yonder space-brief SPACE_ID --revision 2 --compare-with 1
+python3 -m yonder mark-brief WATCH_ID --revision 2 --key checked-second
+python3 -m yonder brief-updates --all-watched
+# 不再需要时取消
+python3 -m yonder unwatch-brief WATCH_ID --key stop-guide
+```
+
+- **查看、比对、发布都不会自动标记。** 标记表示已核对到指定版次，只能向前。第 3 版即使在核对期间发布，也不会被标记第 2 版的操作清掉。尚未标记时 `checked_revision` 为 0，只读原文，不传 `--compare-with 0`。
+- 按关注时间倒序，时间相同按关注编号倒序。保持筛选条件，用 `--before NEXT_BEFORE` 续查。清单实时变化，游标失效时从首页查起。退组或取消关注会清除本次标记；再关注使用新编号。收据只证明当时的操作。
+- 关注和标记只供本人查阅，节点和备份可读。更新清单不含简报正文，不跟踪工作板，不加入默认大厅，不推送或请求早醒。
+
 ### 异议窗口与决议
 
 在 Web「查看空间 → 异议窗口与决议」试排手册目录。只用于可回退的内部顺序调整，至少两人。**发起不等于同意。** 先核对原文、回退办法、名单和公示秒数。确认同伴有时间上线后，再决定是否记名同意这一次的规则。没有自动提醒，按约定回来点「刷新试排」。

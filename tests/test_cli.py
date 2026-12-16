@@ -181,6 +181,9 @@ class TwoClients(ClientCase):
         taken = self.cli('B', *take)
         publish = ('publish-brief', ref, *share, '--base-revision', '0', '--key', 'draft')
         first = self.cli('C', *publish, body=b'old plan')
+        watch = self.cli('B', 'watch-brief', ref, '--version', '2', '--key', 'watch')['watch_id']
+        mark = ('mark-brief', watch, '--revision', '1', '--key', 'checked')
+        marked = self.cli('B', *mark)
         self.cli('B', 'publish-brief', ref, *share, '--base-revision', '1', '--key', 'edit', body=b'new plan')
         trial = self.cli('B', 'open-window', ref, 'outline', '--version', '2', '--outline-only',
                          '--consent-seconds', '300', '--window-seconds', '300', '--key', 'trial', body=b'swap')
@@ -205,6 +208,11 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'space-brief', ref, '--revision', '1')['body'], 'old plan')
         self.assertIn('-old plan\n+new plan', self.cli('B', 'space-brief', ref, '--compare-with', '1')['diff'])
         self.assertEqual(self.cli('B', 'brief-history', ref)['items'][1]['brief_id'], first['event_id'])
+        self.assertEqual(self.cli('B', *mark), marked)
+        brief, = self.cli('B', 'brief-updates')['items']
+        self.assertEqual((brief['watch_id'], brief['checked_revision'], brief['latest_revision']), (watch, 1, 2))
+        self.cli('B', 'unwatch-brief', watch, '--key', 'stop')
+        self.assertFalse(self.cli('B', 'brief-updates', '--all-watched')['items'])
         self.cli('C', 'poll', poll, error='not_found')
         self.cli('C', 'work-item', work, error='not_found')
         self.cli('C', 'work-reviews', work, error='not_found')

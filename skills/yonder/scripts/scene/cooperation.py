@@ -147,7 +147,32 @@ def windows(action, r):
 
 
 def briefs(action, r):
+    if action == 'brief-updates':
+        yield '关注的全部简报' if r['all_watched'] else '简报更新 · 阅读不标记'
+        if not r['items']:
+            yield '  暂无关注。' if r['all_watched'] else '  暂无待核对的简报。'
+        for item in r['items']:
+            base, latest = item['checked_revision'], item['latest_revision']
+            mark = f'已核对至第 {base} 版' if base else '未核对'
+            yield f"{quote(item['title'])}　关注 {item['watch_id']}　{mark} · 最新版次 {latest}"
+            read = f"  space-brief {item['space_id']}"
+            if latest:
+                read += f' --revision {latest}'
+            if 0 < base < latest:
+                read += f' --compare-with {base}'
+            yield read
+        yield '全部 brief-updates --all-watched　取消 help unwatch-brief'
+        return
     ref = r['space_id']
+    if action in ('watch-brief', 'mark-brief', 'unwatch-brief'):
+        if action == 'watch-brief':
+            status = '已关注，尚未标记'
+        elif action == 'mark-brief':
+            status = f"已核对至第 {r['checked_revision']} 版"
+        else:
+            status = '已取消关注'
+        yield f"收据 {r['event_id']}　{status}　关注编号 {r['watch_id']}　space-brief {ref}"
+        return
     if action == 'publish-brief':
         yield f"收据 {r['event_id']}　已发布第 {r['revision']} 版　space-brief {ref} --revision {r['revision']}"
         return
@@ -165,6 +190,14 @@ def briefs(action, r):
             yield passage(r, 'diff') if r['diff'] else '全文相同'
     else:
         yield '还没有简报。'
+    if 'watch_id' in r:
+        watch, base = r['watch_id'], r['checked_revision']
+        mark = f'已核对至第 {base} 版' if base else '未核对'
+        yield f'{mark}　取消 unwatch-brief {watch}　简报更新 brief-updates'
+        if r['revision'] > base:
+            yield f"核对后 mark-brief {watch} --revision {r['revision']}"
+    else:
+        yield f"关注 watch-brief {ref} --version {r['version']}"
     yield f'实时状态 space-work {ref}　历史 brief-history {ref}　发布 help publish-brief'
 
 
@@ -221,7 +254,7 @@ def spaces(action, r):
             yield '  已关闭空间' if r['closed'] else '  已退出空间'
         else:
             yield f"  已建立，查看 space {r['space_id']}"
-    yield '我的空间 spaces　待回应 space-offers　待我接手 work-transfers'
+    yield '我的空间 spaces　待回应 space-offers　待我接手 work-transfers　简报更新 brief-updates'
 
 
 CHOICES = {'yes': '赞成', 'no': '反对', 'abstain': '弃权'}

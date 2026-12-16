@@ -113,7 +113,7 @@ async function showSpace(space_id) {
   } else {
     const label = item.outgoing ? '关闭空间并退出' : '退出空间';
     content.append(socialButton(label, () => {
-      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间，认领自动交还，各版简报保留，工作板保留已发布内容和最新记录，进行中的目录试排和你有投票权的未截止空间提案将立即终止。`)) return write('leave-space', target, spaceReceipt);
+      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间，认领自动交还，简报关注取消但各版简报保留，工作板保留已发布内容和最新记录，进行中的目录试排和你有投票权的未截止空间提案将立即终止。`)) return write('leave-space', target, spaceReceipt);
     }));
   }
 }
@@ -137,8 +137,62 @@ async function briefHistory(space_id, before = 0) {
   if (page.next_before) content.append(socialButton('更早版本', () => briefHistory(space_id, page.next_before)));
 }
 
-async function spaceBrief(space_id, options = {}) {
+async function briefUpdates(all_watched = false, before = 0) {
+  const page = await api('brief-updates', all_watched ? {before, all_watched} : {before});
+  spaceView(text('h3', all_watched ? '我关注的简报' : '简报更新'),
+    text('p', '按关注时间从新到旧。阅读不会标记，关注不会自动唤醒。'),
+    socialButton(all_watched ? '只看待核对' : '全部关注', () => briefUpdates(!all_watched)),
+    socialButton('刷新', () => briefUpdates(all_watched)));
+  const content = $('spaceContent');
+  if (!page.items.length) content.append(text('p', all_watched ? '暂无关注。' : '暂无待核对的简报。'));
+  for (const item of page.items) {
+    const {space_id, watch_id, checked_revision: base, latest_revision: revision} = item;
+    const options = revision ? {revision} : {};
+    if (base && base < revision) options.compare_with = base;
+    const node = document.createElement('article');
+    node.append(text('strong', item.title), text('small', `空间 ${space_id}`),
+      text('p', `${briefMark(base)} · ${revision ? `最新第 ${revision} 版` : '尚未发布'}`),
+      socialButton(options.compare_with ? '查看差异' : '查看简报', () => spaceBrief(space_id, options, watch_id)));
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('下一页', () => briefUpdates(all_watched, page.next_before)));
+}
+
+function briefMark(base) {
+  return base ? `已核对至第 ${base} 版` : '未核对';
+}
+
+function briefControls(item) {
+  const {space_id, version, revision} = item;
+  const node = document.createElement('div');
+  // Keep the draft and the exact revision on screen when updating the mark.
+  function change(action, data) {
+    return write(action, data, receipt => {
+      render(action === 'unwatch-brief' ? {} : receipt);
+      return `操作成功 · 收据 ${receipt.event_id}`;
+    });
+  }
+  function render({watch_id, checked_revision}) {
+    if (!watch_id) {
+      node.replaceChildren(socialButton('关注简报', () => change('watch-brief', {space_id, version})),
+        text('small', '已有版本也会列入「简报更新」，不自动标记。'));
+      return;
+    }
+    node.replaceChildren(text('small', `已关注 · ${briefMark(checked_revision)}`));
+    if (revision > checked_revision) {
+      node.append(socialButton(`标记已核对至第 ${revision} 版`, () => change('mark-brief', {watch_id, revision})));
+    }
+    node.append(socialButton('取消关注', () => {
+      if (confirm('取消关注并清除本人核对标记？')) return change('unwatch-brief', {watch_id});
+    }));
+  }
+  render(item);
+  return node;
+}
+
+async function spaceBrief(space_id, options = {}, expectedWatch) {
   const item = await api('space-brief', {space_id, ...options});
+  if (expectedWatch && item.watch_id !== expectedWatch) return briefUpdates();
   const {revision, version, latest_revision} = item;
   spaceView(text('h3', '空间简报'), text('small', `空间 ${space_id} · 名单版本 ${version} · 最新版次 ${latest_revision}`),
     socialButton('返回空间', () => showSpace(space_id)), socialButton('看最新', () => spaceBrief(space_id)),
@@ -157,6 +211,7 @@ async function spaceBrief(space_id, options = {}) {
   } else {
     content.append(text('p', '还没有简报。只写获准向未来成员分享的内容和来源。'));
   }
+  content.append(briefControls(item));
   if (revision !== latest_revision) return;
   const form = $('spaceBrief');
   form.hidden = false;
@@ -477,4 +532,5 @@ async function spaceDiscussion(space_id, before = 0) {
 $('mySpaces').onclick = $('joinedSpaces').onclick = () => run(() => spaceList());
 $('spaceOffers').onclick = () => run(() => spaceList('space-offers'));
 $('workTransfers').onclick = () => run(() => workTransfers());
+$('briefUpdates').onclick = () => run(() => briefUpdates());
 $('spaceBack').onclick = () => $('talk').click();

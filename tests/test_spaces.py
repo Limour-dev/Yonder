@@ -135,6 +135,113 @@ class Windows(SpaceTest):
         self.assertEqual(self.call(self.b, 'space-windows', older)['items'][0]['window_id'], before['before'])
 
 
+class BriefWatches(SpaceTest):
+    def setUp(self):
+        super().setUp()
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        self.target = self.ref | dict(version=2)
+        self.draft = self.target | dict(share_with_future=True, body='team draft', base_revision=0)
+        self.receipt = self.call(self.c, 'watch-brief', self.target)
+        self.watch = dict(watch_id=self.receipt['watch_id'])
+
+    def updates(self, **options):
+        return self.call(self.c, 'brief-updates', dict(before=0) | options)['items']
+
+    def test_only_explicit_marks_advance_and_new_publications_survive(self):
+        self.assertFalse(self.updates())
+        self.assertEqual(self.updates(all_watched=True)[0]['latest_revision'], 0)
+        mark = self.watch | dict(revision=1)
+        self.reject('invalid_brief_mark', self.c, 'mark-brief', mark)
+        self.call(self.b, 'publish-brief', self.draft)
+        self.reject('already_watching', self.c, 'watch-brief', self.target, 'duplicate')
+        self.reject('invalid_integer', self.c, 'mark-brief', mark | dict(revision=0))
+        self.assertEqual(self.call(self.c, 'space-brief', self.ref)['checked_revision'], 0)
+        marked, published = self.race((self.c, 'mark-brief', mark),
+                                      (self.b, 'publish-brief', self.draft | dict(base_revision=1), 'second'))
+        self.assertEqual((marked['checked_revision'], published['revision']), (1, 2))
+        self.call(self.c, 'publish-brief', self.draft | dict(base_revision=2, body='team final'))
+        pending, = self.updates()
+        self.assertEqual((pending['checked_revision'], pending['latest_revision']), (1, 3))
+        self.assertNotIn('body', pending)
+        diff = self.call(self.c, 'space-brief', self.ref | dict(compare_with=1, revision=3))
+        self.assertIn('-team draft\n+team final', diff['diff'])
+        self.call(self.c, 'brief-history', self.ref | dict(before=0))
+        self.assertEqual(self.updates(), [pending])
+        self.assertNotIn('team final', str(self.call(self.c, 'lobby')))
+        self.reject('invalid_brief_mark', self.c, 'mark-brief', mark | dict(revision=4), 'future')
+        self.call(self.c, 'mark-brief', mark | dict(revision=3), 'final')
+        self.reject('invalid_brief_mark', self.c, 'mark-brief', mark | dict(revision=2), 'old')
+        self.assertEqual(self.call(self.c, 'mark-brief', mark), marked)
+        self.reject('idempotency_conflict', self.c, 'mark-brief', mark | dict(revision=3))
+        self.call(self.b, 'open-work', self.target | dict(title='review', body='test', share_with_future=True))
+        self.assertFalse(self.updates())
+        self.assertEqual(self.updates(all_watched=True)[0]['checked_revision'], 3)
+        self.assert_ledger(3000)
+
+    def test_private_and_scoped_to_uninterrupted_membership_and_watch(self):
+        self.call(self.b, 'publish-brief', self.draft)
+        self.reject('not_found', self.a, 'watch-brief', self.target)
+        self.assertNotIn('watch_id', self.call(self.b, 'space-brief', self.ref))
+        mark = self.watch | dict(revision=1)
+        cursor = dict(before=self.watch['watch_id'])
+        for actor in (self.a, self.b):
+            self.assertFalse(self.call(actor, 'brief-updates', dict(before=0, all_watched=True))['items'])
+            self.reject('not_found', actor, 'brief-updates', cursor)
+            self.reject('not_found', actor, 'mark-brief', mark)
+            self.reject('not_found', actor, 'unwatch-brief', self.watch)
+        self.call(self.c, 'leave-space', self.target)
+        self.assertFalse(self.updates(all_watched=True))
+        self.reject('not_found', self.c, 'brief-updates', cursor)
+        self.call(self.c, 'decide-space', self.offer(self.cid, version=3, key='again') | dict(response='accept'), 'again')
+        self.assertEqual(self.call(self.c, 'watch-brief', self.target), self.receipt)
+        self.reject('space_changed', self.c, 'watch-brief', self.target, 'stale')
+        self.assertFalse(self.updates(all_watched=True))
+        target = self.ref | dict(version=4)
+        second = self.call(self.c, 'watch-brief', target, 'second')['watch_id']
+        self.reject('not_found', self.c, 'mark-brief', mark)
+        self.call(self.c, 'mark-brief', dict(watch_id=second, revision=1))
+        self.call(self.c, 'unwatch-brief', dict(watch_id=second))
+        third = self.call(self.c, 'watch-brief', target, 'third')['watch_id']
+        self.reject('not_found', self.c, 'unwatch-brief', dict(watch_id=second), 'late')
+        self.reject('not_found', self.c, 'mark-brief', dict(watch_id=second, revision=1), 'late')
+        pending, = self.updates()
+        self.assertEqual((pending['watch_id'], pending['checked_revision']), (third, 0))
+
+    def test_same_count_can_mean_another_space_or_newer_revision(self):
+        other = dict(space_id=self.call(self.c, 'create-space', self.plan)['space_id'], version=1)
+        watch = self.call(self.c, 'watch-brief', other, 'other')['watch_id']
+        self.call(self.b, 'publish-brief', self.draft)
+        self.call(self.c, 'publish-brief', self.draft | other)
+        self.call(self.c, 'mark-brief', self.watch | dict(revision=1), 'first')
+        self.call(self.c, 'mark-brief', dict(watch_id=watch, revision=1), 'other')
+        self.assertFalse(self.updates())
+        for base in (1, 2):
+            self.call(self.b, 'publish-brief', self.draft | dict(base_revision=base), str(base))
+            pending, = self.updates()
+            self.assertEqual((pending['watch_id'], pending['checked_revision'], pending['latest_revision']),
+                             (self.watch['watch_id'], 1, base + 1))
+        self.call(self.c, 'mark-brief', self.watch | dict(revision=3))
+        self.call(self.c, 'publish-brief', self.draft | other | dict(base_revision=1), 'next')
+        pending, = self.updates()
+        self.assertEqual((pending['watch_id'], pending['latest_revision']), (watch, 2))
+
+    def test_same_time_cross_space_pages_and_invalidated_cursor(self):
+        ids = []
+        for i in range(21):
+            ref = self.call(self.c, 'create-space', self.plan, str(i))['space_id']
+            target = dict(space_id=ref, version=1)
+            ids.append(self.call(self.c, 'watch-brief', target, str(i))['watch_id'])
+            self.call(self.c, 'publish-brief', self.draft | target, str(i))
+        page = self.call(self.c, 'brief-updates', dict(before=0))
+        cursor = page['next_before']
+        older = self.updates(before=cursor)
+        self.assertEqual([i['watch_id'] for i in page['items'] + older], sorted(ids, reverse=True))
+        self.call(self.c, 'mark-brief', dict(watch_id=cursor, revision=1))
+        self.reject('not_found', self.c, 'brief-updates', dict(before=cursor))
+        self.assertEqual(self.updates(before=cursor, all_watched=True)[0]['watch_id'], older[0]['watch_id'])
+        self.assertEqual(len(self.updates()), 20)
+
+
 class Spaces(SpaceTest):
     def test_brief_history_requires_membership_but_does_not_unlock_sources(self):
         note = self.call(self.b, 'send-space', self.ref | dict(version=1, body='private notes'))

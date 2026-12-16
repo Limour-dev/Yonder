@@ -18,7 +18,7 @@ READ_ACTIONS = frozenset({
     'my-polls', 'polls', 'space-polls', 'poll', 'requests', 'request',
     'handoffs', 'handoff',
     'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
-    'space-brief', 'brief-history',
+    'space-brief', 'brief-history', 'brief-updates',
     'space-windows', 'window',
     'space-work', 'work-item', 'work-reviews', 'work-checkpoints', 'work-transfers',
 })

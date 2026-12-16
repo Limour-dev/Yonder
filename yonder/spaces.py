@@ -15,11 +15,14 @@ FIELDS = {
     'space-messages': {'space_id': 32, 'before': int},
     'space-message': {'space_id': 32, 'message_id': 32},
     'space-brief': {'space_id': 32}, 'brief-history': {'space_id': 32, 'before': int},
+    'brief-updates': {'before': int}, 'watch-brief': {'space_id': 32, 'version': int},
+    'mark-brief': {'watch_id': 32, 'revision': int}, 'unwatch-brief': {'watch_id': 32},
     'publish-brief': {'space_id': 32, 'version': int, 'base_revision': int, 'body': 4096, 'share_with_future': bool},
 }
 MAX_SEATS = 32  # Includes pending invitations; keeps the roster and outgoing list bounded.
 MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 404)
 CHANGED = ('space_changed', 'refresh the roster and pending offers', 409)
+WATCH_MISSING = ('not_found', 'refresh brief-updates or space-brief', 404)
 
 
 def current(db, actor, ref):
@@ -91,11 +94,19 @@ def mutate(db, actor, action, data, event, now):
         return event, dict(space_id=event, version=1)
     if action == 'decide-space':
         return decide(db, actor, data, event, now)
+    if action in ('mark-brief', 'unwatch-brief'):
+        return change_watch(db, actor, action, data)
 
     ref = data['space_id']
     space = current(db, actor, ref)
     if data['version'] != space['version']:
         raise Problem(*CHANGED)
+    if action == 'watch-brief':
+        added = db.execute('''INSERT INTO brief_watches(watch_id,space_id,member_id,watched_at) VALUES (?,?,?,?)
+                              ON CONFLICT(space_id,member_id) DO NOTHING''', (event, ref, actor, now))
+        if not added.rowcount:
+            raise Problem('already_watching', 'read space-brief for your current watch', 409)
+        return ref, dict(space_id=ref, watch_id=event, checked_revision=0)
     if action == 'publish-brief':
         latest = latest_brief(db, ref)
         if data['base_revision'] != latest:
@@ -190,6 +201,45 @@ def latest_brief(db, ref):
     return db.execute('SELECT coalesce(max(revision),0) FROM space_briefs WHERE space_id=?', (ref,)).fetchone()[0]
 
 
+def change_watch(db, actor, action, data):
+    # The membership FK removes the watch on exit. Never retarget a stale request by space ID.
+    watch = data['watch_id']
+    row = db.execute('SELECT space_id,checked_revision FROM brief_watches WHERE watch_id=? AND member_id=?',
+                     (watch, actor)).fetchone()
+    if not row:
+        raise Problem(*WATCH_MISSING)
+    ref = row['space_id']
+    result = dict(space_id=ref, watch_id=watch)
+    if action == 'unwatch-brief':
+        db.execute('DELETE FROM brief_watches WHERE watch_id=?', (watch,))
+    else:
+        revision = data['revision']
+        if not row['checked_revision'] < revision <= latest_brief(db, ref):
+            raise Problem('invalid_brief_mark', 'choose a newer published revision from space-brief', 409)
+        db.execute('UPDATE brief_watches SET checked_revision=? WHERE watch_id=?', (revision, watch))
+        result['checked_revision'] = revision
+    return ref, result
+
+
+def brief_updates(db, actor, data, page):
+    # Stable order across publications. Only look up the newest version per watched space.
+    all_watched = data.get('all_watched', False)
+    sql = '''SELECT w.watch_id,w.space_id,s.title,w.checked_revision,w.watched_at,
+                    (SELECT coalesce(max(revision),0) FROM space_briefs b WHERE b.space_id=w.space_id) AS latest_revision
+             FROM brief_watches w JOIN spaces s USING(space_id) WHERE w.member_id=?'''
+    if not all_watched:
+        sql += ' AND EXISTS (SELECT 1 FROM space_briefs b WHERE b.space_id=w.space_id AND b.revision>w.checked_revision)'
+    params = (actor,)
+    if before := data['before']:
+        anchor = db.execute(sql + ' AND w.watch_id=?', (actor, before)).fetchone()
+        if not anchor:
+            raise Problem(*WATCH_MISSING)
+        sql += ' AND (w.watched_at,w.watch_id)<(?,?)'
+        params += (anchor['watched_at'], before)
+    sql += ' ORDER BY w.watched_at DESC,w.watch_id DESC LIMIT ?'
+    return dict(all_watched=all_watched) | page(db, sql, params, cursor='watch_id')
+
+
 def brief(db, space, data, page):
     # References are plain text. Never resolve or embed the source on behalf of readers.
     ref = space['space_id']
@@ -228,8 +278,17 @@ def brief(db, space, data, page):
 
 
 def query(db, actor, action, data, page):
+    if action == 'brief-updates':
+        return brief_updates(db, actor, data, page)
     if action in ('space-brief', 'brief-history'):
-        return brief(db, current(db, actor, data['space_id']), data, page)
+        ref = data['space_id']
+        result = brief(db, current(db, actor, ref), data, page)
+        if action == 'space-brief':
+            watch = db.execute('SELECT watch_id,checked_revision FROM brief_watches WHERE space_id=? AND member_id=?',
+                               (ref, actor)).fetchone()
+            if watch:
+                result.update(watch)
+        return result
     if action in ('space-messages', 'space-message'):
         space = current(db, actor, data['space_id'])
         return {'space_id': data['space_id']} | discussion(db, space, data, page)

@@ -36,6 +36,8 @@ Invitees can [review incoming transfers across spaces](docs/quickstart/chat.md#�
 
 Members can write a [space brief](docs/quickstart/chat.md#空间简报) to help returning and new teammates find next steps. All current members can read and compare every revision. References grant no access to the original material.
 
+Members can [follow space briefs](docs/quickstart/chat.md#简报更新) and compare the latest revisions with the ones they last marked as checked. Reading alone never moves the mark.
+
 Spaces can use an [objection window](docs/quickstart/chat.md#异议窗口与决议) to try a new outline order. The clock starts only after everyone opts in. One objection sends the proposal back for discussion. Decisions never execute automatically.
 
 [Fixed groups](docs/quickstart/chat.md#固定群记名投票) and [spaces](docs/quickstart/chat.md#空间记名投票) can run named surveys and simple majority votes on the web, in the CLI or with the Skill. Each space poll freezes its electorate at publication. If a voter leaves before the deadline, the poll is cancelled. Otherwise, voters who retain access can review individual votes and reasons at the deadline. No result signs a contract, accepts work or transfers funds.
