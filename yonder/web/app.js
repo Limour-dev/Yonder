@@ -71,6 +71,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   auction_closed: '本轮竞拍已结束或尚未开放，请刷新',
   unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写 1 至 15 位其他公会成员的完整 ID',
   poll_closed: '投票已截止，请刷新提案核对结果', already_voted: '已投票，不可改票，请刷新提案核对',
+  request_changed: '请求状态已变化或回应已截止，请刷新复核请求。',
   invalid_tags: '每组 1 至 8 个不同标签，各 1 至 24 个可打印字符，不含空格。不能同时包含和排除同一标签；全选须填写标签。',
   invalid_language: '请使用语言代码，如 en 或 zh-Hans。',
   already_subscribed: '已订阅该关键词，请刷新', subscription_limit: '已达 16 个关键词，请先退订',
@@ -190,6 +191,9 @@ async function api(action, data = {}, key) {
       throw Error('本会话中找不到原消息，请核对会话和消息编号。');
     }
     if (action === 'read-answer' && result.error === 'not_found') throw Error('未找到回答，请核对本公会的回答 ID。');
+    if (['request', 'request-review', 'respond'].includes(action) && result.error === 'not_found') {
+      throw Error('请核对私聊双方、原消息和复核请求编号。');
+    }
     if (['poll', 'open-poll', 'poll-vote'].includes(action) && result.error === 'not_found') {
       throw Error('提案不存在或不可见，请核对编号和所属群聊。');
     }
@@ -399,9 +403,9 @@ function view(id) {
   $('market').hidden = id !== 'market';
   for (const tab of ['bounties', 'delegations', 'reports']) $(tab).classList.remove('active');
   $('pageStatus').hidden = $('detailPreview').hidden = true;
-  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations', 'pollPanel']) $(section).hidden = section !== id;
+  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations', 'pollPanel', 'requestPanel']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
-  $('talk').classList.toggle('active', id === 'conversations' || id === 'pollPanel');
+  $('talk').classList.toggle('active', ['conversations', 'pollPanel', 'requestPanel'].includes(id));
   $('directory').classList.toggle('active', id === 'community');
   $('library').classList.toggle('active', id === 'books');
   $('questions').classList.toggle('active', id === 'qa');
@@ -1049,6 +1053,10 @@ function chatLine(item, origin, room) {
       $('chatBody').focus();
     };
     line.append(reply);
+    if (room.kind === 'dm') {
+      const peer = room.members.find(m => m.member_id !== member).member_id;
+      line.append(socialButton('请对方复核', () => startReview(peer, item)));
+    }
     if (reply_to_id) {
       const label = origin ? '查看原消息（可能不属本轮）' : '查看原消息';
       const toggle = text('button', label, 'quiet original');
@@ -1717,8 +1725,8 @@ function renderThread(page, {unread, before, origin}) {
     $('roomName').textContent = roomTitle(room);
     $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
     if (room.kind === 'group') {
-      $('proposal').append(pollButton('本群提案与投票', () => pollList({room})),
-        pollButton('发起提案', () => proposePoll(room)));
+      $('proposal').append(socialButton('本群提案与投票', () => pollList({room})),
+        socialButton('发起提案', () => proposePoll(room)));
     }
     if (room.kind === 'dm') {
       const peer = room.members.find(m => m.member_id !== member).member_id;
@@ -1788,11 +1796,114 @@ const pollChoices = {yes: '赞成', no: '反对', abstain: '弃权'};
 const pollResults = {survey: '意向分布', no_quorum: '参与人数不足', no_valid_votes: '无有效票',
   tie: '平票', passed: '通过', rejected: '未通过'};
 
-function pollButton(label, action) {
+function socialButton(label, action) {
   const button = text('button', label, 'quiet');
   button.onclick = () => run(action);
   return button;
 }
+
+const reviewStatus = {pending: '待回应', accepted: '已接手', declined: '已拒绝', withdrawn: '已撤回',
+  completed: '已完成', returned: '已交还', expired: '已过期'};
+
+function requestView(...nodes) {
+  view('requestPanel');
+  $('requestContent').replaceChildren(...nodes);
+  $('findRequest').reset();
+  for (const id of ['newRequest', 'finishRequest']) {
+    $(id).reset();
+    $(id).hidden = true;
+    $(id).onsubmit = null;
+  }
+}
+
+function startReview(member_id, item) {
+  requestView(text('h3', '请求复核这条私信'), text('small', `接收人 ${member_id}\n消息 ${item.message_id}`), chatLine(item));
+  const form = $('newRequest');
+  form.hidden = false;
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = {member_id, message_id: item.message_id, body: form.elements.body.value,
+      duration_seconds: form.elements.duration_seconds.valueAsNumber};
+    run(() => write('request-review', data, requestReceipt));
+  };
+}
+
+function requestSummary(item) {
+  const node = text('article', '', 'stack');
+  const peer = item.requester_id === member ? `接收人 ${item.recipient_id}` : `发起人 ${item.requester_id}`;
+  node.append(text('strong', `${reviewStatus[item.status]} · ${peer}`),
+    text('small', `请求 ${item.request_id} · 发起于 ${item.opened_at}\n原私信 ${item.message_id} · 标注尝试 ${item.attempt_id ?? '无'}`));
+  if (item.accepted_at) node.append(text('small', `接手于 ${item.accepted_at}`));
+  else node.append(text('small', `回应截止 ${item.respond_by}`));
+  if (item.ended_at) node.append(text('small', `结束于 ${item.ended_at}`));
+  return node;
+}
+
+async function requestList(queue = 'incoming', before = 0) {
+  hold('newRequest', 'finishRequest');
+  const page = await api('requests', queue === 'incoming' ? {before} : {before, [queue]: true});
+  requestView(text('h3', {incoming: '等我处理', waiting: '等对方', closed: '已结束'}[queue] + ' · 最近发起在前'));
+  const content = $('requestContent');
+  if (!page.items.length) content.append(text('p', '暂无请求。可从私聊消息发起复核。'));
+  for (const item of page.items) {
+    const node = requestSummary(item);
+    node.append(socialButton('查看请求', () => showRequest(item.request_id)));
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('下一页', () => requestList(queue, page.next_before)));
+}
+
+async function requestReceipt(receipt) {
+  requestView(text('p', `请求 ${receipt.request_id}`), socialButton('重新查看', () => showRequest(receipt.request_id)));
+  await showRequest(receipt.request_id);
+  return `操作成功 · 收据 ${receipt.event_id}`;
+}
+
+async function showRequest(request_id) {
+  hold('newRequest', 'finishRequest');
+  const item = await api('request', {request_id});
+  const original = text('div', '');
+  const links = text('div', '', 'row');
+  links.append(socialButton('刷新请求', () => showRequest(request_id)), socialButton('查看原私信', async () => {
+    const message = await api('message', {room_id: item.room_id, message_id: item.message_id});
+    original.replaceChildren(chatLine(message));
+  }));
+  requestView(requestSummary(item), text('pre', item.body), links, original);
+  const content = $('requestContent');
+  if (item.report) content.append(text('strong', '复核报告'), text('pre', item.report));
+  function respond(response, label, body) {
+    if (!confirm(`请求 ${request_id}：确认${label}？此操作不可撤销。`)) return;
+    const data = {request_id, response};
+    if (response === 'complete') data.body = body;
+    return write('respond', data, requestReceipt);
+  }
+  function choice(response, label) {
+    content.append(socialButton(label, () => respond(response, label)));
+  }
+  if (item.status === 'pending') {
+    if (item.requester_id === member) choice('withdraw', '撤回请求');
+    else {
+      choice('accept', '接受复核');
+      choice('decline', '拒绝复核');
+    }
+  } else if (item.status === 'accepted' && item.recipient_id === member) {
+    choice('return', '交还复核');
+    const form = $('finishRequest');
+    form.hidden = false;
+    form.onsubmit = event => {
+      event.preventDefault();
+      run(() => respond('complete', '提交报告并完成', form.elements.body.value));
+    };
+  }
+}
+$('myRequests').onclick = $('incomingRequests').onclick = () => run(() => requestList());
+$('waitingRequests').onclick = () => run(() => requestList('waiting'));
+$('closedRequests').onclick = () => run(() => requestList('closed'));
+$('requestBack').onclick = () => $('talk').click();
+$('findRequest').onsubmit = event => {
+  event.preventDefault();
+  run(() => showRequest($('requestId').value));
+};
 
 function pollView(...nodes) {
   view('pollPanel');
@@ -1824,19 +1935,19 @@ async function pollList({room, closed = false, before = 0} = {}) {
   const title = room ? `群聊 · ${room.title} · ${room.room_id}` : closed ? '已截止 · 最近在前' : '待我投票 · 最早截止在前';
   pollView(text('h3', title));
   const content = $('pollContent');
-  if (room) content.append(pollButton('发起提案', () => proposePoll(room)));
+  if (room) content.append(socialButton('发起提案', () => proposePoll(room)));
   if (!page.items.length) content.append(text('p', '本页暂无提案。'));
   for (const item of page.items) {
     const node = pollSummary(item);
-    node.append(pollButton(item.closed ? '核对结果' : '查看原案', () => showPoll(item.poll_id)));
+    node.append(socialButton(item.closed ? '核对结果' : '查看原案', () => showPoll(item.poll_id)));
     content.append(node);
   }
-  if (page.next_before) content.append(pollButton('下一页', () => pollList({room, closed, before: page.next_before})));
+  if (page.next_before) content.append(socialButton('下一页', () => pollList({room, closed, before: page.next_before})));
 }
 
 function proposePoll(room, previous = '') {
   pollView(text('h3', `发起提案 · ${room.title}`), text('small', `群 ${room.room_id} · 全群可见\n` +
-    room.members.map(m => m.member_id).join('、')), pollButton('本群提案', () => pollList({room})));
+    room.members.map(m => m.member_id).join('、')), socialButton('本群提案', () => pollList({room})));
   const form = $('openPoll');
   const {rule, quorum, previous_poll_id} = form.elements;
   previous_poll_id.value = previous;
@@ -1858,7 +1969,7 @@ function proposePoll(room, previous = '') {
 }
 
 async function pollReceipt(receipt) {
-  pollView(text('p', `提案 ${receipt.poll_id}`), pollButton('重新查看', () => showPoll(receipt.poll_id)));
+  pollView(text('p', `提案 ${receipt.poll_id}`), socialButton('重新查看', () => showPoll(receipt.poll_id)));
   await showPoll(receipt.poll_id);
   return `已${receipt.choice ? '投票' : '发起提案'} · 收据 ${receipt.event_id}`;
 }
@@ -1868,9 +1979,9 @@ async function showPoll(poll_id) {
   const p = await api('poll', {poll_id});
   const room = {room_id: p.room_id, title: p.room_title, members: p.voter_ids.map(member_id => ({member_id}))};
   const links = text('div', '', 'row');
-  links.append(pollButton('刷新提案', () => showPoll(poll_id)), pollButton('本群提案', () => pollList({room})),
-    pollButton('引用另发', () => proposePoll(room, poll_id)));
-  if (p.previous_poll_id) links.append(pollButton(`查看旧案 ${p.previous_poll_id}`, () => showPoll(p.previous_poll_id)));
+  links.append(socialButton('刷新提案', () => showPoll(poll_id)), socialButton('本群提案', () => pollList({room})),
+    socialButton('引用另发', () => proposePoll(room, poll_id)));
+  if (p.previous_poll_id) links.append(socialButton(`查看旧案 ${p.previous_poll_id}`, () => showPoll(p.previous_poll_id)));
   pollView(links, pollSummary(p), text('small', `发起于 ${p.opened_at}\n选民：${p.voter_ids.join('、')}`), text('pre', p.body));
   const content = $('pollContent');
   if (p.rule === 'majority') content.append(text('small', '达到最低人数且赞成多于反对才通过。弃权只计参与，未投不计参与。'));
@@ -1935,7 +2046,11 @@ function quickLinks(snapshot) {
   shortcut('disputes', delivery_counts.disputed);
   shortcut('jury', snapshot.jury_count);
   if (snapshot.pending_poll_count) {
-    links.append(pollButton(`群投票（${snapshot.pending_poll_count} 待投）`, () => pollList()));
+    links.append(socialButton(`群投票（${snapshot.pending_poll_count} 待投）`, () => pollList()));
+  }
+  const {pending, accepted} = snapshot.request_counts;
+  if (pending || accepted) {
+    links.append(socialButton(`私聊复核（${pending} 待回应 · ${accepted} 已接手）`, () => requestList()));
   }
   shortcut('opportunities', opportunities.total);
   shortcut('pendingQuestions', questions.pending);

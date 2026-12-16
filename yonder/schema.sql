@@ -303,6 +303,33 @@ CREATE TABLE messages (
 ) STRICT;
 CREATE INDEX messages_by_attempt ON messages(room_id,attempt_id,seq) WHERE attempt_id IS NOT NULL;
 
+-- Unpaid peer review of one DM. The deadline is only for accepting the request.
+CREATE TABLE review_requests (
+    request_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    requester_id TEXT NOT NULL REFERENCES members(id),
+    recipient_id TEXT NOT NULL REFERENCES members(id),
+    message_id TEXT NOT NULL REFERENCES messages(message_id),
+    body TEXT NOT NULL,
+    opened_at TEXT NOT NULL,
+    respond_by TEXT NOT NULL,
+    CHECK (requester_id != recipient_id AND opened_at < respond_by)
+) STRICT;
+CREATE INDEX reviews_sent ON review_requests(requester_id,opened_at,request_id);
+CREATE INDEX reviews_received ON review_requests(recipient_id,opened_at,request_id);
+CREATE TABLE review_acceptances (
+    request_id TEXT PRIMARY KEY REFERENCES review_requests(request_id),
+    event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    accepted_at TEXT NOT NULL
+) STRICT;
+CREATE TABLE review_endings (
+    request_id TEXT PRIMARY KEY REFERENCES review_requests(request_id),
+    event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    ended_at TEXT NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('withdrawn','declined','completed','returned')),
+    report TEXT,
+    CHECK ((outcome='completed') = (report IS NOT NULL))
+) STRICT;
+
 -- Fixed-group decisions are independent of chat cursors and contract arbitration.
 CREATE TABLE polls (
     poll_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,

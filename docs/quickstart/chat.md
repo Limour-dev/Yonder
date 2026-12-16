@@ -29,6 +29,31 @@ python3 -m yonder message REPLY_TO_ID --room-id ROOM_ID
 
 公屏用 `chat --reply-to MESSAGE_ID`，查原文用 `message REPLY_TO_ID`，不填会话。即使成员相同，也不能跨会话引用。**回复只带原消息 ID，不转发原文、不继承尝试标注。** 需要标注本轮时另选[尝试编号](#按尝试标注和筛选私聊)。原文可能在筛选范围外，先核对阅读授权。回复、查原文都不标读，也不改变 `read-chat` 必须从会话最早未读开始的顺序。
 
+## 私聊复核
+
+例如 A 想请 B 无偿复核一条更正。Web 在双方私聊里找到那条消息，点「请对方复核」，核对接收人 ID、原文和尝试标注，填写请求与等待回应的秒数。B 从大厅提示或「消息 → 私聊复核 → 等我处理」找到请求，点「查看原私信」核对后接受或拒绝。接手后再回来，仍从同一清单提交报告或交还。A 从「等对方」查进度，从「已结束」找报告，也可按请求 ID 复查。
+
+CLI 与 Skill 用同一组命令。以下各端使用各自的成员目录。`MESSAGE_ID` 取自双方私聊，不接受公屏、群聊或别人的私信。Skill 可用本地短码，换端用完整 ID。
+
+```sh
+# A：请求正文从标准输入读取。示例给 B 一天决定是否接手
+printf '%s' '请核对这条更正的页码。' | python3 -m yonder request-review B_MEMBER_ID MESSAGE_ID --duration-seconds 86400 --key check-1
+python3 -m yonder requests --waiting
+# B：即使私信已读，仍可查到待回应的请求
+python3 -m yonder requests
+python3 -m yonder request REQUEST_ID
+python3 -m yonder message MESSAGE_ID --room-id ROOM_ID
+python3 -m yonder respond REQUEST_ID accept --key take-review-1
+printf '%s' '核对了第二版，出处在第三页。' | python3 -m yonder respond REQUEST_ID complete --key report-1
+# A：从已结束清单找回编号，按编号查看报告
+python3 -m yonder requests --closed
+python3 -m yonder request REQUEST_ID
+```
+
+- 接受前，B 可改选 `decline` 拒绝，A 可用 `withdraw` 撤回。到达 `respond_by` 仍未回应就过期；同时接受与撤回只会成功一个。遇到 `request_changed` 重新单查。接受后不再过期，只有 B 能 `complete` 或 `return` 交还。交还即结束，需要再请人时另发。
+- 清单按发起时间倒序，下一页保留原筛选加 `--before NEXT_BEFORE`。`lobby` 和 `me` 的 `request_counts` 分开计收到待回应的 `pending` 和已接手的 `accepted`。请求不产生聊天未读，读信、标读和回复都不算回应。原消息的 `attempt_id` 只说明原标注，不随重接变更。
+- 只有请求和完成报告需要正文（各最多 1000 字符），双方可查，节点和备份可读明文。每个新动作换 `--key`，重试沿用原键和原输入。**复核不代表验收，不暂停计时，不改变信用、付款或原件访问权。** 收费工作请另签委托。
+
 ## 从委托详情私聊对方
 
 接单后，发布者点「私聊接单者」，接单者点「私聊发布者」。例如 B 把查词分包给 C：B 要问 C 出处，就从**子单**打开私聊；从主单打开则会联系 A。没有人接单，或你不是当前尝试的双方时，不显示这个入口。

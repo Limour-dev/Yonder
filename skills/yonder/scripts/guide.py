@@ -24,6 +24,10 @@ PLACES = {
         'dm': '核准收信人的成员编号。可用 --attempt-id 轮次 标注双方委托。信从标准输入寄出，服务端能读明文。',
         'group': '给这张桌子起个名字，再写下其他人的成员编号。落座前核准名单，建好就不能改了。',
         'send': '照 inbox 核准会话。标准输入里的话会送到整桌人或私信对方手里，服务端可读。只有私信可用 --attempt-id 标注轮次。',
+        'request-review': '请私聊对方无偿复核一条私信。标准输入写请求，节点与备份可读明文。不签约、不付款。',
+        'requests': '等我回应或已经接手的复核，按发起时间倒序。等对方与已结束只选一种。',
+        'request': '核对双方、请求原文、回应期限和复核报告。不标读，不替你回应。',
+        'respond': '接收人接受 accept 或拒绝 decline；发起人可先撤回 withdraw。接受后接手人交还 return 或完成 complete（标准输入写明文报告）。',
         'open-poll': '在固定群发起记名议事，标准输入写全文。survey 只看分布；majority 须写最低参与人数，弃权计参与。',
         'polls': '按群聊会话码翻提案，最新在前。不标读。',
         'my-polls': '跨群找待我投票的提案，最近截止在前。已投未到期的提案仍可从 polls 找回。',
@@ -231,6 +235,7 @@ NOTES = {
     '--unanswered': '只找还没人答的问题。',
     '--mine': '只翻自己写的。',
     '--closed': '从最近结案的一轮读起，也包括放弃和超时。',
+    '--waiting': '改查等对方回应或报告的请求。',
     '--incoming': '只看最新和解提案来自委托人的案子。',
     '--event-id': '查一张凭据和原委托版本。从头翻才有收支合计。',
     '--task-id': '合看这张委托各版，不含子单。首页有跨页合计。',
@@ -363,6 +368,10 @@ class GuildParser(argparse.ArgumentParser):
             note = NOTES[flag]
             if name == 'post' and flag == '--parent-attempt-id':
                 note = '自筹子单，关联对成员可见。主单失手也要独自担账。'
+            if name == 'request-review' and flag == '--duration-seconds':
+                note = '从发起时算起的回应秒数。已接手的复核不会自动过期。'
+            if name == 'requests' and flag == '--closed':
+                note = '改查双方已结束的请求，包括过期。'
             if name == 'open-poll' and flag == '--duration-seconds':
                 note = '从发起时算起的投票秒数，到点拒绝新票。'
             if name == 'my-polls' and flag == '--closed':

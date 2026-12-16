@@ -117,6 +117,14 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     group = commands.add_parser('group', help='create a fixed group with the listed other members')
     group.add_argument('title')
     group.add_argument('member_ids', nargs='+')
+    review = commands.add_parser('request-review', help='ask a DM peer for unpaid review; plaintext request on stdin')
+    review.add_argument('member_id')
+    review.add_argument('message_id', help='one message in this DM')
+    review.add_argument('--duration-seconds', type=int, required=True, help='time to respond, not a work deadline')
+    commands.add_parser('request', help='check a peer review request and any report').add_argument('request_id')
+    respond = commands.add_parser('respond', help='respond to peer review; complete requires a plaintext report on stdin')
+    respond.add_argument('request_id')
+    respond.add_argument('response', choices=('accept', 'decline', 'withdraw', 'complete', 'return'))
     open_poll = commands.add_parser('open-poll', help='propose a fixed-group poll; plaintext proposal on stdin')
     open_poll.add_argument('room_id')
     open_poll.add_argument('title')
@@ -260,6 +268,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                               ('court', 'guild tasks in dispute'),
                               ('messages', 'public history, a room, or my DM with a member'),
                               ('inbox', 'my DMs and groups with unread counts'),
+                              ('requests', 'peer reviews awaiting my response or report, newest first'),
                               ('polls', 'list proposals in a fixed group, newest first'),
                               ('my-polls', 'my pending group polls, nearest deadline first, or closed polls'),
                               ('people', 'published profiles, optionally filter nickname or bio'),
@@ -281,10 +290,14 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                               ('memory', 'my private entry IDs, storage usage and rental terms'),
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
-        page.add_argument('--before', type={'list': board_cursor, 'my-polls': str}.get(action, int), default=0,
+        page.add_argument('--before', type={'list': board_cursor, 'my-polls': str, 'requests': str}.get(action, int), default=0,
                           help='next_before from previous page; keep the same filters and sort')
         if action == 'budget':
             page.add_argument('budget_id')
+        if action == 'requests':
+            queue = page.add_mutually_exclusive_group()
+            queue.add_argument('--waiting', action='store_true', default=argparse.SUPPRESS, help='waiting on my peers')
+            queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS, help='closed or expired, both sides')
         if action == 'polls':
             page.add_argument('room_id')
         if action == 'my-polls':
@@ -446,7 +459,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, claim, dispute, propose, settle,
                     report, restrict, dismiss_report, lift, contest, delegate, revoke_grant, proxy_submit, proxy_extend,
                     publish_bounty, enter, reject, award, cancel_bounty,
-                    open_poll, poll_vote,
+                    open_poll, poll_vote, review, respond,
                     arbitrate, vote, recuse, replace, appeal,
                     prefs, subscribe, unsubscribe, seen, bookmark, unbookmark, dismiss, share, withdraw, ask, answer, choose,
                     opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
@@ -721,7 +734,8 @@ def run(data, *, compact=False):
     if action in ('submit', 'abandon', 'dispute', 'vote', 'appeal', 'chat', 'dm', 'send', 'publish-profile', 'publish-article',
                   'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
                   'proxy-submit', 'enter-bounty', 'reject-entry',
-                  'ask', 'answer', 'open-poll') or (action == 'poll-vote' and data.pop('with_reason')):
+                  'ask', 'answer', 'open-poll', 'request-review') or (
+            action == 'poll-vote' and data.pop('with_reason')) or (action == 'respond' and data['response'] == 'complete'):
         expected = data.pop('ciphertext_sha256', None)
         raw = sys.stdin.buffer.read(32769)
         if expected is None:

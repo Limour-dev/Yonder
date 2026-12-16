@@ -275,6 +275,16 @@ class Social(GuildTest):
         self.assertEqual((original['body'], original['attempt_id']), ('correction', old))
         self.assertNotIn('reply_to_id', original)
         self.assertEqual(self.call(self.a, 'unread', room)['items'], [item])
+        # A review cites the already-read correction, not the latest attempt or the reply to it.
+        plan = dict(member_id=self.bid, message_id=correction['message_id'], body='which page?', duration_seconds=60)
+        opened = self.call(self.a, 'request-review', plan)
+        ref = dict(request_id=opened['request_id'])
+        pending, = self.call(self.b, 'requests', dict(before=0))['items']
+        self.assertEqual((pending['message_id'], pending['attempt_id']), (correction['message_id'], old))
+        before = self.call(self.a, 'show', dict(task_id=task))
+        self.call(self.b, 'respond', ref | dict(response='accept'), 'yes')
+        self.call(self.b, 'respond', ref | dict(response='complete', body='page 3'), 'report')
+        self.assertEqual(self.call(self.a, 'show', dict(task_id=task)), before)
         for i in range(20):
             self.call(self.b, 'send', room | dict(body=str(i)), str(i))
         self.call(self.c, 'dm', dict(member_id=self.aid, body='different room'))
@@ -326,6 +336,110 @@ class Social(GuildTest):
         self.reject('invalid_fields', self.a, 'group', {'title': 'x', 'member_ids': [self.bid, self.bid]})
         self.reject('invalid_text', self.a, 'send', {'body': 'private', 'room_id': 'public'})
         self.assertFalse(self.call(self.b, 'inbox', {'before': 0})['items'])
+
+
+class PeerReviews(GuildTest):
+    def setUp(self):
+        super().setUp()
+        self.bid = self.call(self.b, 'me')['member_id']
+        self.cid = self.call(self.c, 'join', self.invitation())['member_id']
+        self.dm = self.call(self.b, 'dm', dict(member_id=self.cid, body='draft'))
+        self.plan = dict(member_id=self.cid, message_id=self.dm['message_id'], body='check links', duration_seconds=60)
+
+    def start(self, key='open'):
+        return dict(request_id=self.call(self.b, 'request-review', self.plan, key)['request_id'])
+
+    def test_access_is_bound_to_dm_not_founder_or_other_shared_room(self):
+        group = self.call(self.b, 'group', dict(title='same pair', member_ids=[self.cid]))
+        msg = self.call(self.c, 'send', dict(room_id=group['room_id'], body='other'))
+        public = self.call(self.b, 'chat', dict(body='public'))
+        for data in (dict(message_id=msg['message_id']), dict(message_id=public['message_id']),
+                     dict(member_id=self.bid), dict(member_id=self.call(self.a, 'me')['member_id'])):
+            self.reject('not_found', self.b, 'request-review', self.plan | data)
+        ref = self.start()
+        self.assertEqual(self.start(), ref)
+        self.reject('idempotency_conflict', self.b, 'request-review', self.plan | dict(body='other'), 'open')
+        self.reject('not_found', self.a, 'request', ref)
+        self.reject('not_found', self.a, 'respond', ref | dict(response='accept'))
+        self.reject('not_found', self.a, 'requests', dict(before=ref['request_id']))
+        for flags in ({}, dict(waiting=True), dict(closed=True)):
+            self.assertFalse(self.call(self.a, 'requests', dict(before=0) | flags)['items'])
+        self.assertEqual(self.call(self.a, 'me')['request_counts'], dict(pending=0, accepted=0))
+        self.assertFalse(self.call(self.a, 'inbox', dict(before=0))['items'])
+        self.reject('forbidden', self.b, 'respond', ref | dict(response='accept'))
+        self.reject('forbidden', self.c, 'respond', ref | dict(response='withdraw'))
+        self.reject('request_changed', self.c, 'respond', ref | dict(response='return'))
+        self.reject('invalid_fields', self.c, 'respond', ref | dict(response='complete'))
+        self.reject('invalid_fields', self.c, 'respond', ref | dict(response='decline', body='no'))
+        self.reject('invalid_fields', self.b, 'requests', dict(before=0, waiting=True, closed=True))
+
+    def test_read_reply_accept_and_report_are_distinct(self):
+        ref = self.start()
+        self.call(self.c, 'read-chat', dict(room_id=self.dm['room_id'], message_ids=[self.dm['message_id']]))
+        self.call(self.c, 'dm', dict(member_id=self.bid, body='accept', reply_to_id=self.dm['message_id']))
+        snapshot = self.call(self.c, 'lobby')
+        self.assertEqual(snapshot['chat']['unread']['dm'], 0)
+        self.assertEqual(snapshot['request_counts'], dict(pending=1, accepted=0))
+        item, = self.call(self.c, 'requests', dict(before=0))['items']
+        self.assertEqual(item['status'], 'pending')
+        self.assertNotIn('body', item)
+        self.assertEqual(self.call(self.b, 'requests', dict(before=0, waiting=True))['items'], [item])
+        self.assertFalse(self.call(self.b, 'requests', dict(before=0))['items'])
+        accept = (self.c, 'respond', ref | dict(response='accept'), 'yes')
+        first, second = self.race(accept, accept)
+        self.assertEqual(first, second)
+        self.assertEqual(first['status'], 'accepted')
+        self.now = deadline_after(NOW, 61)
+        self.assertEqual(self.call(self.c, 'me')['request_counts'], dict(pending=0, accepted=1))
+        self.reject('request_changed', self.b, 'respond', ref | dict(response='withdraw'))
+        self.reject('request_changed', self.c, 'respond', ref | dict(response='decline'))
+        report = ref | dict(response='complete', body='one broken link')
+        self.reject('forbidden', self.b, 'respond', report)
+        receipt = self.call(self.c, 'respond', report)
+        self.assertNotIn(report['body'], str(receipt))
+        self.assertEqual(self.call(*accept), first)
+        self.reject('request_changed', self.c, 'respond', ref | dict(response='return'), 'late')
+        self.assertFalse(self.call(self.c, 'requests', dict(before=0))['items'])
+        self.assertFalse(self.call(self.b, 'requests', dict(before=0, waiting=True))['items'])
+        detail = self.call(self.b, 'request', ref)
+        self.assertEqual((detail['accepted_at'], detail['ended_at'], detail['report']), (NOW, self.now, report['body']))
+        self.reject('not_found', self.a, 'request', ref)
+        self.assert_ledger(3000)
+
+    def test_race_deadline_and_terminal_states(self):
+        ref = self.start()
+        race = self.race((self.b, 'respond', ref | dict(response='withdraw'), 'stop'),
+                         (self.c, 'respond', ref | dict(response='accept'), 'yes'))
+        self.assertEqual(race.count('request_changed'), 1)
+        winner, = [r for r in race if isinstance(r, dict)]
+        self.assertEqual(self.call(self.b, 'request', ref)['status'], winner['status'])
+        for response, actor in [('decline', self.c), ('withdraw', self.b)]:
+            other = self.start(response)
+            self.call(actor, 'respond', other | dict(response=response), response)
+            self.reject('request_changed', self.c, 'respond', other | dict(response='accept'), 'late')
+        expired = self.start('timeout')
+        self.now = deadline_after(NOW, 60)
+        for response, actor in [('accept', self.c), ('decline', self.c), ('withdraw', self.b)]:
+            self.reject('request_changed', actor, 'respond', expired | dict(response=response), 'late')
+        self.assertEqual(self.call(self.c, 'me')['request_counts']['pending'], 0)
+        closed = self.call(self.c, 'requests', dict(before=0, closed=True))['items']
+        self.assertEqual({item['status'] for item in closed}, {'expired', 'withdrawn', 'declined'})
+
+    def test_pagination_and_restricted_peer_can_still_disengage(self):
+        ids = {self.start(str(i))['request_id'] for i in range(21)}
+        page = self.call(self.c, 'requests', dict(before=0))
+        cursor = page['next_before']
+        self.call(self.c, 'respond', dict(request_id=cursor, response='accept'))
+        report = self.call(self.b, 'report', dict(member_id=self.cid, body='report'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='review'))
+        self.reject('restricted', self.c, 'respond', dict(request_id=cursor, response='complete', body='hi'), 'done')
+        self.reject('restricted', self.c, 'request-review', self.plan | dict(member_id=self.bid))
+        self.call(self.c, 'respond', dict(request_id=cursor, response='return'), 'back')
+        self.assertEqual(self.call(self.b, 'request', dict(request_id=cursor))['status'], 'returned')
+        last, = self.call(self.c, 'requests', dict(before=cursor))['items']
+        self.assertEqual([r['request_id'] for r in page['items'] + [last]], sorted(ids, reverse=True))
+        self.reject('restricted', self.c, 'respond', dict(request_id=last['request_id'], response='accept'), 'new')
+        self.call(self.c, 'respond', dict(request_id=last['request_id'], response='decline'), 'no')
 
 
 class GroupPolls(GuildTest):

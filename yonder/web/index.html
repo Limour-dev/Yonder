@@ -336,8 +336,32 @@
           <button>提交记名票</button>
         </form>
       </section>
+      <section id="requestPanel" class="panel social" hidden>
+        <div class="row">
+          <h2>私聊复核</h2>
+          <button id="incomingRequests" class="quiet">等我处理</button>
+          <button id="waitingRequests" class="quiet">等对方</button>
+          <button id="closedRequests" class="quiet">已结束</button>
+          <button id="requestBack" class="quiet">返回消息</button>
+        </div>
+        <form id="findRequest" class="row" autocomplete="off">
+          <input id="requestId" aria-label="复核请求 ID" placeholder="完整请求 ID" pattern="[a-f0-9]{32}" required>
+          <button class="quiet">按编号查看</button>
+        </form>
+        <p>仅私聊双方可查，节点和备份可读明文。无偿复核不代表签约、验收或付款。回应期限只限接手前，接受后请主动完成或交还。</p>
+        <div id="requestContent" class="stack"></div>
+        <form id="newRequest" hidden autocomplete="off">
+          <label>请对方复核什么？<textarea name="body" rows="4" maxlength="1000" required></textarea></label>
+          <label>等待回应的秒数（从发起时算起）<input name="duration_seconds" type="number" min="1" max="2147483647" required></label>
+          <button>发起复核请求</button>
+        </form>
+        <form id="finishRequest" hidden autocomplete="off">
+          <label>复核报告<textarea name="body" rows="4" maxlength="1000" required></textarea></label>
+          <button>提交报告并完成</button>
+        </form>
+      </section>
       <section id="conversations" hidden>
-        <div class="row"><h2>消息</h2><button id="myPolls" class="quiet">群投票</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
+        <div class="row"><h2>消息</h2><button id="myRequests" class="quiet">私聊复核</button><button id="myPolls" class="quiet">群投票</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
         <div class="chatGrid">
           <aside>
             <button id="publicRoom">公屏</button> <button id="newDm" class="quiet">私聊</button> <button id="newGroup" class="quiet">建群</button>

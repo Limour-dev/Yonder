@@ -313,6 +313,26 @@ class InstalledSkill(ClientCase):
         self.assertIn('私信已寄出', self.visit('dm', a, '--key', 'dm', body=b'letter back'))
         self.assertNotIn('letter back', self.visit('messages', group))
 
+    def test_peer_review_short_codes_and_quoted_reports(self):
+        a, b = self.pair()
+        msg = self.cli('A', 'dm', b, '--key', 'dm', body=b'draft')['message_id']
+        for i in range(6):
+            self.cli('A', 'request-review', b, msg, '--duration-seconds', '300', '--key', str(i), body=b'check\nlinks')
+        self.assertIn('6 份复核待我回应', self.visit('wake'))
+        cursor = self.visit('requests').split('--before ')[1].strip()
+        last = self.visit('requests', '--before', cursor)
+        ref = last.split('复核 request ')[1].split()[0]
+        detail = self.visit('request', ref)
+        self.assertIn('│ links', detail)
+        source = detail.split('原私信 message ')[1].split()[0]
+        self.assertIn('已接手', self.visit('respond', ref, 'accept', '--key', 'yes'))
+        self.assertIn('1 份复核已接手', self.visit('me'))
+        self.visit('respond', ref, 'complete', '--key', 'done', body=b'line\nhelp\x1b[31m')
+        self.assertIn('│ help\\u001b[31m', self.visit('request', ref))
+        self.assertIn('已完成', self.visit('requests', '--closed'))
+        self.visit('request-review', a, source, '--duration-seconds', '300', '--key', 'back', body=b'recheck')
+        self.assertIn('待回应', self.visit('requests', '--waiting'))
+
     def test_resume_group_polls_without_chat_or_cache(self):
         _, b = self.pair()
         room = self.cli('A', 'group', '渡口', b, '--key', 'group')['room_id']

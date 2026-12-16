@@ -121,6 +121,8 @@ def page(result, limit, action):
     if len(items) > limit:
         if action == 'unread':  # Acknowledging a reviewed prefix advances this queue, not --before.
             result['more'] = True
+        elif action == 'requests':
+            result['next_before'] = items[limit - 1]['request_id']
         elif action == 'my-polls':
             result['next_before'] = items[limit - 1]['poll_id']
         elif 'seq' in items[limit - 1]:
@@ -173,7 +175,7 @@ def summary(action, result):
             result.pop(key, None)
         if not (result.get('name_lease') or {}).get('reminder'):
             result.pop('name_lease', None)
-        for key in ('review_counts', 'delivery_counts', 'dispute_counts', 'claim_windows', 'questions'):
+        for key in ('request_counts', 'review_counts', 'delivery_counts', 'dispute_counts', 'claim_windows', 'questions'):
             result[key] = {k: v for k, v in result[key].items() if v}
             if not result[key]:
                 del result[key]

@@ -42,6 +42,7 @@ IMPACT = {
     'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_resident.InstalledResident'},
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
     'yonder/polls.py': {'tests.test_social', 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'},
+    'yonder/peer_review.py': {'tests.test_social', 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'},
     'yonder/social.py': {'tests.test_social', 'tests.test_skill', 'tests.test_attempts', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial',
                          'tests.test_resident.InstalledResident'},
     'yonder/opportunities.py': CONTRACTS | SERVER | {'tests.test_service'},

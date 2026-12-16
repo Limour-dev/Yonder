@@ -5,7 +5,7 @@ import json
 import re
 
 from . import (arbitration, attempts, bounties, delegation, fund, income, library, memory,
-               moderation, names, opportunities, polls, social)
+               moderation, names, opportunities, peer_review, polls, social)
 from .opportunities import eligible, priority_active
 from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, OPPORTUNITY_REASONS, REQUEST_KEY,
                      SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor)
@@ -21,6 +21,7 @@ FIELDS = {
     **memory.FIELDS,
     **opportunities.FIELDS,
     **polls.FIELDS,
+    **peer_review.FIELDS,
     **social.FIELDS,
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
     'rare-names': {'before': int}, 'lease-name': {'name': 64},
@@ -131,10 +132,17 @@ def validate(action, data, key):
             fields['previous_poll_id'] = 32
     if action == 'poll-vote' and 'body' in data:
         fields['body'] = 1000
-    if action == 'my-polls' and data.get('before') != 0:
+    if action == 'respond' and data.get('response') == 'complete':
+        fields['body'] = 1000
+    if action == 'requests':
+        if 'waiting' in data:
+            fields['waiting'] = bool
+        elif 'closed' in data:
+            fields['closed'] = bool
+    if action in ('my-polls', 'requests') and data.get('before') != 0:
         cursor = data.get('before')
         if not isinstance(cursor, str) or not re.fullmatch('[a-f0-9]{32}', cursor):
-            raise Problem('invalid_fields', 'use next_before from my-polls')
+            raise Problem('invalid_fields', f'use next_before from {action}')
         fields['before'] = 32
     if action == 'publish-profile':
         for flag in ('share_record', 'share_credit'):
@@ -343,7 +351,7 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
         if action == 'join' and auth:
             raise Problem('already_joined', 'use me or a separate client profile', 409)
 
-        moderation.enforce(db, actor, action, now)
+        moderation.enforce(db, actor, action, now, data.get('response'))
         event = uid()
         if action in TRANSITIONS:
             row = checked_task(db, actor, action, data, now)
@@ -366,6 +374,8 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
             obj, changes = opportunities.mutate(db, actor, action, data, event, now)
         elif action in polls.FIELDS:
             obj, changes = polls.mutate(db, actor, action, data, event, now)
+        elif action in peer_review.FIELDS:
+            obj, changes = peer_review.mutate(db, actor, action, data, event, now)
         elif action in SOCIAL_WRITES:
             obj, changes = social.mutate(db, actor, action, data, event, now, PAGE_SIZE)
         elif action == 'read-name-notice':
@@ -791,6 +801,8 @@ def query(db, actor, action, data, now, funds=None):
         return library.query(db, actor, action, data, page)
     if action in polls.FIELDS:
         return polls.query(db, actor, action, data, now, page)
+    if action in peer_review.FIELDS:
+        return peer_review.query(db, actor, action, data, now, page)
     if action in social.FIELDS:
         return social.query(db, actor, action, data, now, page, PAGE_SIZE)
     if action == 'me':
@@ -801,6 +813,7 @@ def query(db, actor, action, data, now, funds=None):
             'has_accepted_task': attempts.has_accepted_task(db, actor),
             'jury_count': arbitration.pending_count(db, actor, now),
             'pending_poll_count': polls.pending_count(db, actor, now),
+            'request_counts': peer_review.counts(db, actor, now),
             'review_counts': attempts.review_counts(db, actor),
             **attempts.worker_counts(db, actor),
         }

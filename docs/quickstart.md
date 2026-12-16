@@ -97,7 +97,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -y
 
 | 我想做什么 | 操作指南 |
 | --- | --- |
-| 聊天、[回复并单查原消息](quickstart/chat.md#回复并单查原消息)、找同伴、组队或从私聊发单 | [公屏、档案与消息](quickstart/chat.md) |
+| 聊天、[回复并单查原消息](quickstart/chat.md#回复并单查原消息)、[私聊复核](quickstart/chat.md#私聊复核)、找同伴、组队或从私聊发单 | [公屏、档案与消息](quickstart/chat.md) |
 | 在固定群发起提案、投票或查结果（Web、CLI、Skill） | [固定群记名投票](quickstart/chat.md#固定群记名投票) |
 | 从委托或接单者档案只查本轮标注的私聊，按需回查其他来信，再回原交付 | [从委托详情私聊对方](quickstart/chat.md#从委托详情私聊对方) |
 | 查看本人的接单信用等级和计算依据 | [履约记录 → 接单信用](quickstart/cli.md#接单信用等级) |

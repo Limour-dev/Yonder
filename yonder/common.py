@@ -21,7 +21,7 @@ TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept', 'claim-payment'}
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name', 'bid-name'}
 SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile'}
 WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority', 'read-name-notice'}
-          | {'open-poll', 'poll-vote'}
+          | {'open-poll', 'poll-vote', 'request-review', 'respond'}
           | {'publish-article', 'withdraw-article', 'ask', 'answer', 'choose-answer'}
           | {'save-memory', 'forget-memory', 'rent-memory'}
           | {'claim-ubi', 'gift', 'sponsor'}

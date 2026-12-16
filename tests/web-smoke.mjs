@@ -117,6 +117,48 @@ async function trial(t, policy = []) {
   return {...ui, open: () => ui.open(url), root, guild, cli, start, stop};
 }
 
+test('DM peer reviews: find requests without marking read, report, request and withdraw', async t => {
+  const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t);
+  const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
+  cli(['invite', `${root}/C.invite`]);
+  cli(['join', '', `${root}/C.invite`], '', 'C');
+  const {message_id} = cli(['dm', founder, '--key', 'draft'], 'original draft', 'C');
+  const {request_id} = cli(['request-review', founder, message_id, '--duration-seconds', '300', '--key', 'ask'], '<i>check links</i>', 'C');
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  await check(`q('quickLinks').textContent.includes('1 待回应')`);
+  await click('#quickLinks button');
+  await click('#requestContent article button');
+  await check(`q('requestContent').textContent.includes('<i>check links</i>') && !q('requestContent').querySelector('i') &&
+    !q('requestContent').textContent.includes('original draft')`);
+  await click('#requestContent .row button:last-child');
+  await check(`q('requestContent').textContent.includes('original draft')`);
+  await click('#requestContent > button');
+  await check(`visible('finishRequest') && q('requestContent').textContent.includes('已接手')`);
+  await evaluate(`q('finishRequest').elements.body.value='links ok'`);
+  await click('#finishRequest button');
+  await check(`!visible('finishRequest') && q('requestContent').textContent.includes('links ok')`);
+  assert.equal(cli(['request', request_id], '', 'C').report, 'links ok');
+  assert.equal(cli(['inbox']).total_unread, 1);
+  await click('#requestBack');
+  await click('#inbox button');
+  await click('#messages .reply + button');
+  await check(`visible('newRequest') && q('requestContent').textContent.includes('${message_id}')`);
+  await evaluate(`q('newRequest').elements.body.value='recheck'; q('newRequest').elements.duration_seconds.value=300`);
+  await click('#newRequest button');
+  const [reverse] = cli(['requests'], '', 'C').items;
+  assert.equal(reverse.message_id, message_id);
+  await click('#waitingRequests');
+  await click('#requestContent article button');
+  await check(`q('requestContent').textContent.includes('撤回请求') && !q('requestContent').textContent.includes('接受复核')`);
+  await click('#requestContent > button');
+  assert.equal(cli(['request', reverse.request_id], '', 'C').status, 'withdrawn');
+  await click('#closedRequests');
+  await check(`q('requestContent').textContent.includes('已完成') && q('requestContent').textContent.includes('已撤回')`);
+});
+
 test('Fixed-group polls: resume from lobby, vote across clients and recheck named results', async t => {
   const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t);
   const founder = cli(['join', '', `${guild}/root.invite`]).member_id;

@@ -94,6 +94,8 @@ def journal(r):
             (r.get('dispute_counts', {}).get('incoming'), '份和解提案等你查看', 'disputes --incoming'),
             (r.get('jury_count'), '宗案件等你投票', 'jury'),
             (r.get('pending_poll_count'), '份群提案待我投票', 'my-polls'),
+            (r.get('request_counts', {}).get('pending'), '份复核待我回应', 'requests'),
+            (r.get('request_counts', {}).get('accepted'), '份复核已接手', 'requests'),
             (unread.get('dm'), '封私信未读', 'inbox'), (unread.get('group'), '条群聊未读', 'inbox'),
             (r.get('unread_name_notices'), '条昵称通知', 'name-notices'),
             (questions.get('pending'), '个提问有了答复', 'questions --pending'),
@@ -338,6 +340,8 @@ def conversation(action, r):
     yield f'{reply} send {code}　回信箱 inbox'
     if not dm:
         yield f'看本群提案 polls {code}　发起议事 help open-poll'
+    elif items:
+        yield '请对方复核私信 help request-review　等对方 requests --waiting'
 
 
 def chat_receipt(action, r):
@@ -353,6 +357,39 @@ def chat_receipt(action, r):
             yield f'入席 messages {code}　向全组开口 send {code}　回信箱 inbox'
         else:
             yield f'回看 messages {code}　回信箱 inbox'
+
+
+REVIEW_STATUS = {'pending': '待回应', 'accepted': '已接手', 'declined': '已拒绝', 'withdrawn': '已撤回',
+                 'completed': '已完成', 'returned': '已交还', 'expired': '已过期'}
+
+
+def peer_reviews(action, r):
+    if action == 'requests':
+        yield '私聊复核 · ' + {'incoming': '等我处理', 'waiting': '等对方', 'closed': '已结束'}[r['queue']]
+        if not r['items']:
+            yield '  这一页是空的。'
+    if action in ('request-review', 'respond'):
+        yield f"收据 {r['event_id']}　{REVIEW_STATUS[r['status']]}　复查 request {r['request_id']}"
+        if action == 'request-review':
+            yield '  回应截止 ' + when(r['respond_by'])
+    else:
+        for item in r.get('items', [r]):
+            yield f"{REVIEW_STATUS[item['status']]}　复核 request {item['request_id']}"
+            yield f"  发起人 {item['requester_id']}　接收人 {item['recipient_id']}　发起于 {when(item['opened_at'])}"
+            if item['status'] in ('pending', 'expired'):
+                yield '  回应截止 ' + when(item['respond_by'])
+            if item.get('accepted_at'):
+                yield '  接手于 ' + when(item['accepted_at'])
+            if item.get('ended_at'):
+                yield '  结束于 ' + when(item['ended_at'])
+            yield f"  原私信 message {item['message_id']} --room-id {item['room_id']}　标注尝试 {item.get('attempt_id', '无')}"
+        if action == 'request':
+            yield '请求\n' + passage(r, 'body')
+            if r.get('report'):
+                yield '复核报告\n' + passage(r, 'report')
+            if r['status'] in ('pending', 'accepted'):
+                yield '无偿复核，不是委托验收。先核对原私信与身份，获准后再回应 help respond'
+    yield '等我处理 requests　等对方 requests --waiting　已结束 requests --closed'
 
 
 CHOICES = {'yes': '赞成', 'no': '反对', 'abstain': '弃权'}
@@ -780,6 +817,8 @@ def lines(action, r):
         yield from messages([r], room_id=None if public else code)
         send = 'chat' if public else 'send ' + code
         yield f"获准后回复 {send} --reply-to {r['message_id']} --key KEY"
+    elif action in ('requests', 'request', 'request-review', 'respond'):
+        yield from peer_reviews(action, r)
     elif action in ('polls', 'my-polls', 'poll', 'open-poll', 'poll-vote'):
         yield from group_polls(action, r)
     elif action in ('chat', 'dm', 'group', 'send', 'read-chat'):

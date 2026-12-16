@@ -125,6 +125,21 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 0, 'group': 1})
         self.assertEqual(self.cli('C', 'messages', group)['items'][0]['body'], 'plan')
 
+    def test_resume_peer_review_and_replay_report_after_snapshot(self):
+        ids = self.join_members('B', 'C')
+        message = self.cli('B', 'dm', ids['C'], '--key', 'dm', body=b'draft')['message_id']
+        ref = self.cli('B', 'request-review', ids['C'], message, '--duration-seconds', '300', '--key', 'ask',
+                       body=b'check links')['request_id']
+        self.cli('C', 'respond', ref, 'accept', '--key', 'yes')
+        self.assertEqual(self.cli('B', 'requests', '--waiting')['items'][0]['status'], 'accepted')
+        args = ('respond', ref, 'complete', '--key', 'report')
+        receipt = self.cli('C', *args, body=b'broken link')
+        self.restore_snapshot('review-backup')
+        self.assertEqual(self.cli('C', *args, body=b'broken link'), receipt)
+        self.assertEqual(self.cli('B', 'requests', '--closed')['items'][0]['request_id'], ref)
+        self.assertEqual(self.cli('B', 'request', ref)['report'], 'broken link')
+        self.cli('A', 'request', ref, error='not_found')
+
     def test_group_proposal_and_named_votes_survive_snapshot(self):
         ids = self.join_members('B', 'C')
         room = self.cli('B', 'group', '校稿组', ids['C'], '--key', 'team')['room_id']
