@@ -4,5 +4,7 @@ Description=Check whether Yonder resident %i is due to wake
 [Service]
 Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Missing per-instance key must fail, not select the service account's default.
+Environment=YONDER_KEY=
 EnvironmentFile=%h/.config/yonder/resident/%i.env
-ExecStart=/usr/bin/python3 -I -B ${YONDER_RUN} resident tick ${YONDER_RESIDENT}
+ExecStart=/usr/bin/python3 -I -B ${YONDER_RUN} resident tick

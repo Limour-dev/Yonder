@@ -5,8 +5,6 @@ from pathlib import Path
 import stat
 from tempfile import NamedTemporaryFile
 
-from .identity import Member, fingerprint, read_file
-
 
 class StateConflict(ValueError):
     pass
@@ -42,6 +40,7 @@ class MemberPaths:
         return self.home / 'member.owner'
 
     def load(self):
+        from .identity import Member
         for directory in {self.home, self.key.parent}:
             mode = mode_of(directory)
             if mode is not None and (not stat.S_ISDIR(mode) or (os.name == 'posix' and mode & 0o077)):
@@ -59,6 +58,7 @@ class MemberPaths:
         return member
 
     def bind(self, member):
+        from .identity import fingerprint, read_file
         # Local mix-up guard only, NOT a guild/member ID. The recipient survives
         # signing rotation and pin updates. Never overwrite an existing binding.
         tag = (fingerprint(member.recipient.public_key()) + '\n').encode()

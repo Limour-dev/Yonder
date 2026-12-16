@@ -40,7 +40,8 @@ class Bundle(unittest.TestCase):
         self.assertFalse(list(skill.rglob('mldsa-entry.js')))
         service = (skill / 'assets/systemd/yonder-resident@.service').read_text()
         self.assertIn('EnvironmentFile=%h/.config/yonder/resident/%i.env', service)
-        self.assertIn('-I -B ${YONDER_RUN} resident tick ${YONDER_RESIDENT}', service)
+        self.assertIn('Environment=YONDER_KEY=\n', service)
+        self.assertTrue(service.rstrip().endswith('-I -B ${YONDER_RUN} resident tick'))
         with tempfile.TemporaryDirectory() as home:
             env = dict(os.environ, HOME=home, USERPROFILE=home, YONDER_AUTO_INSTALL='0')
             cmd = [sys.executable, '-I', '-B', '-S', SCRIPTS / 'run.py']

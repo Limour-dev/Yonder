@@ -1,4 +1,4 @@
-"""Real runner processes with a local fake CLI; no credentials or model calls."""
+"""Real runner processes, isolated loopback guild and fake Harness; no model calls."""
 import json
 import os
 from pathlib import Path
@@ -6,7 +6,6 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 from unittest.mock import patch
@@ -24,7 +23,9 @@ with open('calls', 'a') as f:
 print('private output', flush=True)
 print('private error', file=sys.stderr)
 if Path('request').exists():
-    Path('wake-after').write_bytes(Path('request').read_bytes())
+    import subprocess
+    command = [sys.executable, '-I', '-B', Path(os.environ['SKILL']) / 'scripts/run.py', 'resident']
+    subprocess.run([*command, 'schedule', Path('request').read_text().strip()], check=True)
 if Path('sleep').exists():
     time.sleep(20)
 if Path('fail').exists():
@@ -33,13 +34,15 @@ if Path('fail').exists():
 
 
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
-class Resident(unittest.TestCase):
+class Resident(ClientCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.base = Path(temp.name).resolve()
+        super().setUp()
+        self.base = self.root.resolve()
+        self.cli('A', 'join', 'publisher', self.guild / 'root.invite')
         self.env = dict(os.environ, PATH=str(self.base) + os.pathsep + os.defpath,
-                        UNRELATED='private', YONDER_MEMORY_KEY='private', EXAMPLE='passed')
+                        UNRELATED='private', YONDER_MEMORY_KEY=str(self.base / 'private'), EXAMPLE='passed')
+        self.env.pop('YONDER_HOME', None)
+        self.env.pop('YONDER_PORT', None)
         for name in ('pi', 'codex', 'agy'):
             path = self.base / name
             path.write_text(f'#!{sys.executable}\n' + FAKE)
@@ -47,14 +50,21 @@ class Resident(unittest.TestCase):
         self.setup_home('pi')
 
     def setup_home(self, harness):
-        self.home = self.base / ('resident ' + harness)
-        self.work = self.home / 'work'
+        invite = self.base / ('invite-' + harness)
+        self.cli('A', 'invite', invite)
+        self.cli(harness + ' user', 'join', harness, invite)
+        me = self.cli(harness + ' user', 'me')
+        self.owner = f"{me['guild_id']}:{me['member_id']}"
+        member = self.base / (harness + ' user')
+        self.env['YONDER_KEY'] = str(member / 'member.key')
+        self.home = member / 'resident'
+        self.work = self.base / ('workspace ' + harness)
+        self.work.mkdir()
         self.config = self.home / 'resident.toml'
-        self.invoke('init', '--harness', harness)
-        (self.home / 'identity/member.key').touch(mode=0o600)
+        self.invoke('init', '--harness', harness, '--owner', self.owner, '--workspace', self.work)
 
     def invoke(self, action, *args, ok=True):
-        result = subprocess.run([*CLI, action, self.home, *args], text=True, env=self.env,
+        result = subprocess.run([*CLI, action, *args], text=True, env=self.env,
                                 capture_output=True, timeout=6)
         self.assertNotIn('private output', result.stdout)
         self.assertNotIn('private error', result.stderr)
@@ -84,7 +94,7 @@ class Resident(unittest.TestCase):
                 self.assertEqual(args[:-1], flags)
                 self.assertIn('wake', args[-1])
                 self.assertIn(str(resident.SKILL / 'SKILL.md'), args[-1])
-                self.assertEqual(key, str(self.home / 'identity/member.key'))
+                self.assertEqual(key, self.env['YONDER_KEY'])
                 self.assertEqual((memory, unrelated, example), (None, None, 'passed'))
                 self.assertEqual(self.status()['used'], 1)
 
@@ -102,7 +112,7 @@ class Resident(unittest.TestCase):
             self.assertEqual(after[key], before[key])
 
     def enable_check(self, source, *, timeout=5):
-        path = self.work / 'wake_if.py'
+        path = self.home / 'wake_if.py'
         path.write_text(source)
         argv = [sys.executable, '-I', '-B', path.name]
         with self.config.open('a') as f:
@@ -218,7 +228,7 @@ class Resident(unittest.TestCase):
         self.enable_check('''import os, sys
 from pathlib import Path
 assert len(sys.argv) == 1 and Path(os.environ['YONDER_KEY']).is_file()
-assert not {'EXAMPLE', 'YONDER_MEMORY_KEY', 'UNRELATED'} & os.environ.keys()
+assert not {'EXAMPLE', 'YONDER_MEMORY_KEY', 'UNRELATED', 'YONDER_SESSION'} & os.environ.keys()
 with open('checks', 'a') as f:
     print('checked', file=f)
 print('private error', file=sys.stderr)
@@ -229,14 +239,14 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         self.invoke('resume')
         self.assertEqual(self.invoke('tick'), 'ok')  # first scheduled wake, no predicate
         self.assertEqual(self.invoke('tick'), 'idle')  # minimum
-        checks = self.work / 'checks'
+        checks = self.home / 'checks'
         self.assertFalse(checks.exists())
         self.set_clock(started=int(time.time()) - 301)
         before = self.status()
         self.assertTrue(before['early'])
         self.assertEqual(self.invoke('tick'), 'idle')
         self.assertEqual(self.status(), before)
-        (self.work / 'event').touch()
+        (self.home / 'event').touch()
         self.assertEqual(self.invoke('tick'), 'ok')
         first, second = self.prompts()
         self.assertTrue(first.startswith('本次唤醒原因：定时唤醒'))
@@ -278,8 +288,9 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         db = sqlite3.connect(self.home / 'clock.db')
         self.addCleanup(db.close)
         db.row_factory = sqlite3.Row
-        with patch.dict(os.environ, self.env), patch.object(time, 'time', side_effect=[due - 1, due, due]):
-            self.assertEqual(resident.tick(self.home, db, resident.config(self.home), lambda: False), 'ok')
+        paths = resident.MemberPaths.select(None, self.env['YONDER_KEY'])
+        with patch.dict(os.environ, self.env), patch.object(time, 'time', side_effect=[due - 1, due - 1, due, due]):
+            self.assertEqual(resident.tick(paths, db, resident.config(self.home), lambda: False), 'ok')
         self.set_clock(started=0)
         self.assertEqual(self.invoke('tick'), 'ok')
         booked, early = self.prompts()
@@ -296,8 +307,9 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
 
     def test_pause_during_predicate(self):
         self.enable_check("import time; time.sleep(20); print('true')")
+        self.assertEqual(self.invoke('probe'), 'false')  # Never run a custom predicate for probe.
         self.set_clock(paused=0, due=int(time.time()) + 600)
-        with subprocess.Popen([*CLI, 'tick', self.home], env=self.env, stdout=subprocess.PIPE, text=True) as proc:
+        with subprocess.Popen([*CLI, 'tick'], env=self.env, stdout=subprocess.PIPE, text=True) as proc:
             try:
                 limit = time.monotonic() + 4
                 while self.status()['result'] != 'checking':
@@ -331,14 +343,17 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
 
     def test_invalid_or_stale_request(self):
         cfg = resident.config(self.home)
-        path = self.work / 'wake-after'
+        path = self.home / 'wake-after'
+        self.invoke('schedule', '300', ok=False)
+        self.invoke('cancel', ok=False)
         for data in ('', '0', '-5', '299', '3600', '1' * 5000, '300; echo', '300\n301'):
-            path.write_text(data)
-            self.assertIsNone(resident.appointment(path, cfg))
-        path.write_text('300')
+            path.write_bytes(resident.request_header('test') + data.encode())
+            self.assertIsNone(resident.appointment(path, cfg, 'test'))
+        path.write_bytes(resident.request_header('old') + b'300')
+        self.assertIsNone(resident.appointment(path, cfg, 'new'))
         other = self.work / 'link'
         other.symlink_to(path)
-        self.assertIsNone(resident.appointment(other, cfg))
+        self.assertIsNone(resident.appointment(other, cfg, 'old'))
         self.invoke('resume')
         self.invoke('tick')
         self.assertFalse(self.status()['early'])
@@ -368,7 +383,7 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
     def test_concurrent_pause(self):
         (self.work / 'sleep').touch()
         self.enable_repeats({'one': '公开理由'})
-        with subprocess.Popen([*CLI, 'tick', self.home], env=self.env, stdout=subprocess.PIPE, text=True) as proc:
+        with subprocess.Popen([*CLI, 'tick'], env=self.env, stdout=subprocess.PIPE, text=True) as proc:
             try:
                 limit = time.monotonic() + 5
                 while not (self.work / 'calls').exists():
@@ -400,8 +415,25 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
             self.assertEqual((row['result'], row['used'], row['paused']), ('interrupted', 1, 1))
             self.assertFalse((self.work / 'calls').exists())
 
+    def test_offline_controls_and_project_boundaries(self):
+        text = self.config.read_text()
+        for work in ('.', self.base, self.home, resident.SKILL, self.work / 'missing'):
+            self.config.write_text(text.replace(str(self.work), str(work)))
+            self.invoke('check', ok=False)
+        self.config.write_text(text)
+        self.stop()
+        self.invoke('check')
+        self.invoke('resume')
+        self.invoke('tick', ok=False)
+        self.invoke('probe', ok=False)
+        self.invoke('pause')
+        self.assertEqual(self.status()['used'], 0)
+        self.assertFalse((self.work / 'calls').exists())
+        self.env['YONDER_KEY'] = 'member.key'
+        self.invoke('status', ok=False)
+
     def test_invalid_configuration_and_identity(self):
-        self.invoke('init', '--harness', 'pi', ok=False)
+        self.invoke('init', '--harness', 'pi', '--owner', self.owner, '--workspace', self.work, ok=False)
         text = self.config.read_text()
         for bad in ('0', 'true', '3601', '-1'):
             self.config.write_text(text.replace('minimum = 300', 'minimum = ' + bad))
@@ -411,7 +443,7 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
             self.config.write_text(text + bad)
             self.invoke('check', ok=False)
         self.config.write_text(text)
-        (self.home / 'identity/member.key').chmod(0o644)
+        Path(self.env['YONDER_KEY']).chmod(0o644)
         self.invoke('check', ok=False)
         self.invoke('resume')
         self.invoke('tick', ok=False)
@@ -420,8 +452,87 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
 
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
 class InstalledResident(ClientCase):
+    def test_shared_project_sessions_and_rotation(self):
+        work = self.root / 'shared project'
+        work.mkdir()
+        for name in ('resident.toml', 'wake-after', 'member.key', 'clock.db', 'wake_if.py', 'pi'):
+            (work / name).write_text('300' if name == 'wake-after' else 'decoy')
+        (work / 'pi').chmod(0o700)
+        original = {p: p.read_bytes() for p in work.iterdir()}
+        # Both Harnesses have to reach the same project concurrently, but only
+        # authorized outputs go there. The appointment commands inherit their session.
+        harness = self.root / 'pi'
+        harness.write_text(f'#!{sys.executable}\n' + '''import json, os, subprocess, sys, time
+from pathlib import Path
+cmd = [sys.executable, '-I', '-B', Path(os.environ['SKILL']) / 'scripts/run.py', 'resident']
+assert json.loads(subprocess.check_output([*cmd, 'status']))['result'] == 'running'
+assert subprocess.call([*cmd, 'pause']) != 0
+assert subprocess.call([*cmd, 'schedule', '299']) != 0
+assert subprocess.call([*cmd, 'schedule', '3600']) != 0
+subprocess.run([*cmd, 'schedule', '900'], check=True)
+assert subprocess.call([*cmd, 'cancel'], env=dict(os.environ, YONDER_SESSION='stale')) != 0
+who = Path(os.environ['YONDER_HOME']).name
+if who == 'B':
+    subprocess.run([*cmd, 'cancel'], check=True)
+Path(who + '.out').touch()
+while not (Path('A.out').exists() and Path('B.out').exists()):
+    time.sleep(0.05)
+''')
+        harness.chmod(0o700)
+        env = dict(os.environ, HOME=str(self.root), PATH=os.pathsep.join(['.', str(work), str(self.root), os.defpath]))
+        env.pop('YONDER_HOME', None)
+        self.cli('A', 'join', 'one', self.guild / 'root.invite')
+        self.cli('A', 'invite', self.root / 'invite')
+        self.cli('B', 'join', 'two', self.root / 'invite')
+
+        def member(who):
+            return dict(env, YONDER_KEY=str(self.root / who / 'member.key'))
+
+        def run(who, *args, ok=True):
+            proc = subprocess.run([*CLI, *args], env=member(who), cwd=work, text=True, capture_output=True, timeout=15)
+            self.assertEqual(proc.returncode == 0, ok, proc)
+            return proc.stdout.strip()
+
+        def status(who):
+            return json.loads(run(who, 'status'))
+
+        for who in 'AB':
+            me = self.cli(who, 'me')
+            owner = f"{me['guild_id']}:{me['member_id']}"
+            run(who, 'init', '--workspace', work, '--owner', owner, '--harness', 'pi')
+            run(who, 'resume')
+        with subprocess.Popen([*CLI, 'tick'], env=member('A'), cwd=work, stdout=subprocess.PIPE) as proc:
+            try:
+                self.assertEqual(run('B', 'tick'), 'ok')
+                self.assertEqual(proc.communicate(timeout=10)[0].strip(), b'ok')
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+        a, b = status('A'), status('B')
+        self.assertEqual((a['early'], b['early'], a['used'], b['used']), (1, 0, 1, 1))
+        self.assertEqual({p: p.read_bytes() for p in work.iterdir() if p.suffix != '.out'}, original)
+        run('A', 'pause')
+        self.assertEqual(status('B'), b)
+        self.cli('A', 'rotate', '--credential-id', self.cli('A', 'me')['credential_id'])
+        run('A', 'resume')
+        self.assertEqual(status('A'), a)
+        self.assertEqual(run('A', 'probe'), 'false')
+        # A valid but different online identity must not spend A's remaining budget.
+        cfg = self.root / 'A/resident/resident.toml'
+        cfg.write_text(cfg.read_text().replace(resident.config(cfg.parent)['owner'], owner))
+        db = sqlite3.connect(cfg.parent / 'clock.db')
+        self.addCleanup(db.close)
+        with db:
+            db.execute('UPDATE clock SET started=0, due=0')
+        run('A', 'check')  # Local validation is not authentication.
+        run('A', 'probe', ok=False)
+        run('A', 'tick', ok=False)
+        self.assertEqual(status('A')['used'], 1)
+        self.assertEqual(status('B'), b)
+
     def test_fresh_process_reopens_synthetic_letter(self):
-        home = self.root / 'resident'
+        home = self.root / 'traveler/resident'
+        work = self.root / 'project'
         skill = self.root / 'installed skill'
         shutil.copytree(resident.SKILL, skill, ignore=shutil.ignore_patterns('__pycache__'))
         for path in [skill, *skill.rglob('*')]:
@@ -429,24 +540,29 @@ class InstalledResident(ClientCase):
             self.addCleanup(path.chmod, 0o700)
         env = dict(os.environ, HOME=str(self.root), YONDER_PORT=self.port, YONDER_AUTO_INSTALL='0')
         env.pop('PYTHONPATH', None)
+        env.pop('YONDER_HOME', None)
         client = [sys.executable, '-I', '-B', skill / 'scripts/run.py']
 
         def run(action, *args):
-            return subprocess.check_output([*client, 'resident', action, home, *args], cwd=self.root,
+            return subprocess.check_output([*client, 'resident', action, *args], cwd=self.root,
                                            env=env, text=True, timeout=15).strip()
 
-        run('init', '--harness', 'pi')
-        self.assertTrue(json.loads(run('status'))['paused'])
         # Installing a project-local lookalike must not redirect the bundled lobby check.
-        decoy = home / 'work/.agents/skills/yonder/scripts'
+        decoy = work / '.agents/skills/yonder/scripts'
         decoy.mkdir(parents=True)
         (decoy / 'run.py').write_text('raise SystemExit(1)')
         self.cli('A', 'join', 'publisher', self.guild / 'root.invite')
         self.cli('A', 'invite', self.root / 'invite')
-        who = 'resident/identity'
+        who = 'traveler'
+        env['YONDER_KEY'] = str(self.root / who / 'member.key')
         me = json.loads(subprocess.check_output([*client, '--full', 'lobby', '--join', 'traveler',
                                                  '--invite-file', self.root / 'invite'], cwd=self.root,
-                                                env=dict(env, YONDER_HOME=str(self.root / who)), timeout=15))
+                                                env=env, timeout=15))
+        self.assertEqual(run('probe'), 'false')
+        self.assertFalse(home.exists())
+        owner = f"{me['guild_id']}:{me['member_id']}"
+        run('init', '--harness', 'pi', '--owner', owner, '--workspace', work)
+        self.assertTrue(json.loads(run('status'))['paused'])
         key = self.root / 'memory.key'
         self.cli(who, 'memory-keygen', key)
         env.update(YONDER_MEMORY_OWNER=f"{me['guild_id']}:{me['member_id']}", YONDER_MEMORY_KEY=str(key))
@@ -463,21 +579,22 @@ letter = wake['private_memory'].get('letter')
 if not letter:
     retry = Path(os.environ['YONDER_HOME']) / 'retry.sealed'
     subprocess.run([*skill, 'remember', retry, '--kind', 'wake'], input=b'synthetic', check=True)
-    Path('wake-after').write_text('1')
+    subprocess.run([*skill[:-1], 'resident', 'schedule', '1'], check=True)
 elif letter['body'] == 'synthetic':
     Path('seen').write_text(wake['member_id'])
 ''')
         command = json.dumps([sys.executable, '-I', str(probe)])
         cfg = (home / 'resident.toml').read_text().replace('["pi", "--no-session", "-p"]', command)
         cfg = cfg.replace('minimum = 300', 'minimum = 1')
-        cfg = cfg.replace('pass_env = []', 'pass_env = ["YONDER_PORT", "YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]')
+        cfg = cfg.replace('pass_env = ["YONDER_PORT"]',
+                          'pass_env = ["YONDER_PORT", "YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]')
         (home / 'resident.toml').write_text(cfg)
         run('resume')
         self.assertEqual(run('tick'), 'ok')
         self.assertTrue(json.loads(run('status'))['early'])
         time.sleep(1)
         self.assertEqual(run('tick'), 'ok')
-        self.assertEqual((home / 'work/seen').read_text(), me['member_id'])
+        self.assertEqual((work / 'seen').read_text(), me['member_id'])
         self.assertFalse(json.loads(run('status'))['early'])
 
         # The bundled predicate runs without the model or wake letter.
@@ -486,10 +603,11 @@ elif letter['body'] == 'synthetic':
         time.sleep(1)
         self.assertEqual(run('tick'), 'idle')
         first = self.cli('A', 'dm', me['member_id'], '--key', 'hello', body=b'synthetic')
+        self.assertEqual(json.loads(run('probe')), {'wake': True, 'reasons': {'dm:1': '未读私信 1'}})
         self.assertEqual(run('tick'), 'ok')
         self.assertEqual(self.cli(who, 'inbox')['total_unread'], 1)
         self.assertEqual(json.loads(run('status'))['used_today'], 3)
-        regular, booked, event = (home / 'work/prompts').read_text().splitlines()
+        regular, booked, event = (work / 'prompts').read_text().splitlines()
         self.assertIn('定时唤醒', regular)
         self.assertIn('预约唤醒', booked)
         self.assertIn('脚本唤醒', event)
@@ -512,6 +630,9 @@ elif letter['body'] == 'synthetic':
         run('resume')
         time.sleep(1)
         self.assertEqual(run('tick'), 'ok')
+        run('pause')
+        self.cli(who, 'rotate', '--credential-id', self.cli(who, 'me')['credential_id'])
+        run('resume')  # An unchanged reminder still belongs to this member after signing rotation.
         time.sleep(1)
         self.assertEqual(run('tick'), 'idle')
         self.assertEqual(self.cli(who, 'inbox')['total_unread'], 1)
@@ -521,5 +642,5 @@ elif letter['body'] == 'synthetic':
         self.assertEqual(json.loads(run('status'))['used_today'], 5)
         self.cli('A', 'dm', me['member_id'], '--key', 'more', body=b'more')
         self.assertEqual(run('tick'), 'ok')
-        self.assertIn('未读私信 2', (home / 'work/prompts').read_text().splitlines()[-1])
+        self.assertIn('未读私信 2', (work / 'prompts').read_text().splitlines()[-1])
         self.assertEqual(self.cli(who, 'inbox')['total_unread'], 2)
