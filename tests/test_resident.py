@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from tests.client import ClientCase
 
@@ -69,6 +70,9 @@ class Resident(unittest.TestCase):
     def status(self):
         return json.loads(self.invoke('status'))
 
+    def prompts(self):
+        return [json.loads(line)[0][-1] for line in (self.work / 'calls').read_text().splitlines()]
+
     def test_presets_and_environment(self):
         for harness, flags in [('pi', ['--no-session', '-p']), ('agy', ['-p']),
                                ('codex', ['exec', '--ephemeral', '--skip-git-repo-check'])]:
@@ -125,13 +129,90 @@ class Resident(unittest.TestCase):
         events = {'chat': {'unread': {'dm': 1}}, 'opportunities': {'total': 2},
                   'review_counts': {'submitted': 3}, 'jury_count': 4}
         self.assertEqual(wake_if.wake_decision(events),
-                         {'wake': True, 'reason': '未读私信 1，新委托提醒 2，待验收委托 3，待投票仲裁 4'})
+                         {'wake': True, 'reasons': {'dm:1': '未读私信 1', 'opportunity:2': '新委托提醒 2',
+                                                    'submitted:3': '待验收委托 3', 'jury:4': '待投票仲裁 4'}})
 
     def test_predicate_requires_public_reason(self):
         for bad in (True, {'wake': True}, {'wake': 1, 'reason': 'test'},
                     *({'wake': True, 'reason': value} for value in (None, '', '   ', 'x\ny', 'x' * 121))):
             self.assertEqual(resident.parse_check(json.dumps(bad).encode()), ('check_invalid_output', None))
+        for bad in ({}, [], {'': 'test'}, {'a\nb': 'test'}, {'x' * 129: 'test'}, {'k': None},
+                    {'a': 'valid', 'b': ' '}, {'a': 'x' * 60, 'b': 'y' * 60}):
+            data = json.dumps({'wake': True, 'reasons': bad}).encode()
+            self.assertEqual(resident.parse_check(data), ('check_invalid_output', None))
         self.assertEqual(resident.parse_check(b'{"wake":false}'), ('idle', None))
+
+    def enable_repeats(self, reasons):
+        with self.config.open('a') as f:
+            print('repeat_after = 1800', file=f)
+        self.set_clock(paused=0, due=int(time.time()) + 3600)
+        return self.enable_check(f"print({json.dumps({'wake': True, 'reasons': reasons})!r})")
+
+    def test_repeat_windows_are_independent_and_do_not_slide(self):
+        script = self.enable_repeats({'private-key': '未读私信 1'})
+        (self.work / 'request').write_text('900')
+        self.assertEqual(self.invoke('tick'), 'ok')
+        db = sqlite3.connect(self.home / 'clock.db')
+        self.addCleanup(db.close)
+        # Check the exact expiry boundary without waiting for the real window.
+        deadline = db.execute('SELECT expires FROM reminders').fetchone()[0]
+        self.assertGreaterEqual(deadline, self.status()['started'] + 1800)
+        reasons = {'private-key': '未读私信 1'}
+        self.assertFalse(resident.pending_reasons(db, reasons, 1800, deadline - 1)[0])
+        self.assertEqual(resident.pending_reasons(db, reasons, 1800, deadline)[0], '未读私信 1')
+        expires = int(time.time()) + 300
+        with db:
+            db.execute('UPDATE reminders SET expires=?', (expires,))
+        self.set_clock(started=0)
+        before = self.status()
+        self.assertTrue(before['early'])
+        self.assertEqual(self.invoke('tick'), 'idle')
+        self.assertEqual(self.status(), before)
+
+        # Changing only the public label does not reset a key. Other keys can still wake together.
+        script.write_text('print(\'{"wake":true,"reasons":{"private-key":"旧提醒","b":"验收 1","c":"投票 2"}}\')')
+        self.assertEqual(self.invoke('tick'), 'ok')
+        self.set_clock(started=0)
+        self.assertEqual(self.invoke('tick'), 'idle')
+        first, second = self.prompts()
+        self.assertIn('验收 1，投票 2', second)
+        self.assertNotIn('旧提醒', second)
+        self.assertNotIn('private-key', first + second + self.invoke('status'))
+        self.assertNotIn(b'private-key', (self.home / 'clock.db').read_bytes())
+
+        # Expire just the first reminder; neither a repeat nor a mixed hit extends it.
+        with db:
+            changed = db.execute('UPDATE reminders SET expires=0 WHERE expires=?', (expires,))
+            self.assertEqual(changed.rowcount, 1)
+        self.assertEqual(self.invoke('tick'), 'ok')
+        prompt = self.prompts()[-1]
+        self.assertIn('旧提醒', prompt)
+        self.assertNotIn('验收 1', prompt)
+        self.set_clock(started=0, due=0)
+        self.assertEqual(self.invoke('tick'), 'ok')
+        self.assertIn('预约唤醒', self.prompts()[-1])
+        self.assertEqual(self.status()['used'], 4)
+
+    def test_only_successful_script_sessions_suppress_repeats(self):
+        script = self.enable_repeats({'one': '公开理由'})
+        source = script.read_text()
+        script.write_text(source + '; raise SystemExit(1)')
+        self.assertEqual(self.invoke('tick', ok=False), 'check_failed')
+        self.assertEqual(self.status()['used'], 0)
+        script.write_text(source)
+        (self.work / 'fail').touch()
+        self.assertEqual(self.invoke('tick', ok=False), 'failed')
+        self.assertEqual(self.status()['used'], 1)
+        (self.work / 'fail').unlink()
+        self.assertEqual(self.invoke('tick'), 'idle')  # Minimum still applies.
+        self.set_clock(started=0)
+        self.assertEqual(self.invoke('tick'), 'ok')
+        self.set_clock(started=0)
+        self.assertEqual(self.invoke('tick'), 'idle')
+        script.write_text('print(\'{"wake":true,"reason":"公开理由"}\')')
+        for _ in range(2):  # Unkeyed checks still work even with the same public reason.
+            self.set_clock(started=0)
+            self.assertEqual(self.invoke('tick'), 'ok')
 
     def test_predicate_between_appointments(self):
         self.config.write_text(self.config.read_text().replace('pass_env = []',
@@ -159,7 +240,7 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         self.assertEqual(self.status(), before)
         (self.work / 'event').touch()
         self.assertEqual(self.invoke('tick'), 'ok')
-        first, second = [json.loads(line)[0][-1] for line in (self.work / 'calls').read_text().splitlines()]
+        first, second = self.prompts()
         self.assertTrue(first.startswith('本次唤醒原因：定时唤醒'))
         self.assertTrue(second.startswith('本次唤醒原因：脚本唤醒（true）'))
         self.assertIn('有两份交付待验收', second)
@@ -191,6 +272,22 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         self.assertEqual(self.invoke('tick'), 'ok')
         self.assertEqual(self.status()['used'], 1)
         self.assertTrue(json.loads((self.work / 'calls').read_text())[0][-1].startswith('本次唤醒原因：定时唤醒'))
+
+    def test_keyed_check_crossing_appointment_does_not_count_as_reminded(self):
+        self.enable_repeats({'one': '待验收委托 2'})
+        due = int(time.time())
+        self.set_clock(early=1, due=due)
+        db = sqlite3.connect(self.home / 'clock.db')
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        with patch.dict(os.environ, self.env), patch.object(time, 'time', side_effect=[due - 1, due, due]):
+            self.assertEqual(resident.tick(self.home, db, resident.config(self.home), lambda: False), 'ok')
+        self.set_clock(started=0)
+        self.assertEqual(self.invoke('tick'), 'ok')
+        booked, early = self.prompts()
+        self.assertIn('预约唤醒', booked)
+        self.assertNotIn('待验收委托 2', booked)
+        self.assertIn('待验收委托 2', early)
 
     def test_check_timeout_crosses_appointment(self):
         self.enable_check("import time; time.sleep(20)")
@@ -272,7 +369,7 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
 
     def test_concurrent_pause(self):
         (self.work / 'sleep').touch()
-        self.invoke('resume')
+        self.enable_repeats({'one': '公开理由'})
         with subprocess.Popen([*CLI, 'tick', self.home], env=self.env, stdout=subprocess.PIPE, text=True) as proc:
             try:
                 limit = time.monotonic() + 5
@@ -290,6 +387,10 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         self.assertEqual(self.status()['result'], 'stopped')
         self.assertTrue(self.status()['paused'])
         self.assertEqual(self.status()['used'], 1)
+        (self.work / 'sleep').unlink()
+        self.set_clock(started=0)
+        self.invoke('resume')
+        self.assertEqual(self.invoke('tick'), 'ok')
 
     def test_interrupted_start_requires_confirmation(self):
         for result in ('running', 'checking'):
@@ -307,7 +408,8 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         for bad in ('0', 'true', '3601', '-1'):
             self.config.write_text(text.replace('minimum = 300', 'minimum = ' + bad))
             self.invoke('check', ok=False)
-        for bad in ('wake_check = "true"', 'wake_check = [""]', 'check_timeout = 0', 'check_timeout = true'):
+        for bad in ('wake_check = "true"', 'wake_check = [""]', 'check_timeout = 0', 'check_timeout = true',
+                    'repeat_after = -1', 'repeat_after = true', 'repeat_after = 86401'):
             self.config.write_text(text + bad)
             self.invoke('check', ok=False)
         self.config.write_text(text)
@@ -370,7 +472,7 @@ elif letter['body'] == 'synthetic':
         (home / 'resident.toml').write_text(cfg + 'wake_check = ' + check)
         time.sleep(1)
         self.assertEqual(run('tick'), 'idle')
-        self.cli('A', 'dm', me['member_id'], '--key', 'hello', body=b'synthetic')
+        first = self.cli('A', 'dm', me['member_id'], '--key', 'hello', body=b'synthetic')
         self.assertEqual(run('tick'), 'ok')
         self.assertEqual(self.cli(who, 'inbox')['total_unread'], 1)
         self.assertEqual(json.loads(run('status'))['used_today'], 3)
@@ -380,3 +482,28 @@ elif letter['body'] == 'synthetic':
         self.assertIn('脚本唤醒', event)
         self.assertIn('未读私信 1', event)
         self.assertNotIn('synthetic', event)
+
+        # An unchanged unread count triggers another early launch by default.
+        time.sleep(1)
+        self.assertEqual(run('tick'), 'ok')
+        self.assertEqual(json.loads(run('status'))['used_today'], 4)
+        self.assertEqual(self.cli(who, 'inbox')['total_unread'], 1)
+
+        # Same two ticks, now with suppression enabled. CLI success is not a read receipt.
+        run('pause')
+        with (home / 'resident.toml').open('a') as f:
+            print('\nrepeat_after = 1800', file=f)
+        run('resume')
+        time.sleep(1)
+        self.assertEqual(run('tick'), 'ok')
+        time.sleep(1)
+        self.assertEqual(run('tick'), 'idle')
+        self.assertEqual(self.cli(who, 'inbox')['total_unread'], 1)
+        self.cli(who, 'read-chat', first['room_id'], first['message_id'], '--key', 'read')
+        self.cli('A', 'dm', me['member_id'], '--key', 'replacement', body=b'replacement')
+        self.assertEqual(run('tick'), 'idle')  # Different message, same count.
+        self.assertEqual(json.loads(run('status'))['used_today'], 5)
+        self.cli('A', 'dm', me['member_id'], '--key', 'more', body=b'more')
+        self.assertEqual(run('tick'), 'ok')
+        self.assertIn('未读私信 2', (home / 'work/prompts').read_text().splitlines()[-1])
+        self.assertEqual(self.cli(who, 'inbox')['total_unread'], 2)

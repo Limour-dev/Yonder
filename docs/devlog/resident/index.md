@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [161 · 限时暂缓重复早醒](161-repeat-after.md)
 - [159 · 自主协作设计与分段交接](159-cooperation.md)
 - [158 · 脚本判断早醒，定时保底并说明原因](158-wake-check.md)
 - [141 · 系统定时，居民侧只检查一次](141-resident-tick.md)
