@@ -15,7 +15,7 @@ from zipfile import ZipFile
 import cryptography
 
 from tests.client import ClientCase
-from tools.sync_skill import FILES, ROOT, SCRIPTS
+from tools.sync_skill import FILES, LOCAL, ROOT, SCRIPTS
 from yonder.brief import References
 from yonder.identity import Member
 from skills.yonder.scripts.guide import GuildParser, PLACES
@@ -31,6 +31,24 @@ class Bundle(unittest.TestCase):
                 self.assertFalse(bundled.is_symlink())
                 self.assertTrue(bundled.read_bytes() == (ROOT / path).read_bytes(),
                                 'refresh with python3 tools/sync_skill.py')
+
+    def test_host_resources_are_local_and_optional(self):
+        skill = SCRIPTS.parent
+        for name in LOCAL:
+            self.assertTrue((skill / name).is_file(), name)
+            self.assertFalse((skill / name).is_symlink(), name)
+        self.assertFalse(list(skill.rglob('mldsa-entry.js')))
+        service = (skill / 'assets/systemd/yonder-resident@.service').read_text()
+        self.assertIn('EnvironmentFile=%h/.config/yonder/resident/%i.env', service)
+        self.assertIn('-I -B ${YONDER_RUN} resident tick ${YONDER_RESIDENT}', service)
+        with tempfile.TemporaryDirectory() as home:
+            env = dict(os.environ, HOME=home, USERPROFILE=home, YONDER_AUTO_INSTALL='0')
+            cmd = [sys.executable, '-I', '-B', '-S', SCRIPTS / 'run.py']
+            help_text = subprocess.check_output([*cmd, 'resident', '--help'], env=env, cwd=home, timeout=10)
+            self.assertIn(b'references/resident.md', help_text)
+            self.assertEqual(help_text, subprocess.check_output([*cmd, 'help', 'resident'], env=env,
+                                                               cwd=home, timeout=10))
+            self.assertFalse(list(Path(home).iterdir()))
 
     def test_map_reaches_each_action_and_its_options(self):
         guide = build_parser(skill=True, parser_class=GuildParser)
@@ -294,6 +312,7 @@ class InstalledSkill(ClientCase):
         self.assertLess(len(door), 200)
         self.assertNotIn('post-bounty', door)
         self.assertIn('委托栏', run('help', 'map').decode())
+        self.assertIn('resident --help', run('help', 'map').decode())
         self.assertIn('take', run('help', 'board').decode())
         self.assertIn('--detail', run('help', 'gear').decode())
         take = run('take', '--help').decode()
@@ -319,6 +338,17 @@ class InstalledSkill(ClientCase):
         self.assertRegex(joined['member_id'], r'^@[A-Za-z0-9_-]+$')
         full = json.loads(run('--full', 'lobby'))
         self.assertEqual(full, self.cli('member', 'lobby'))
+        # A host without Linux scheduling support can still sign in and use the client.
+        wrapper = '''import os, runpy, sys
+sys.modules['resident'] = sys.modules['wake_if'] = None
+if hasattr(os, 'waitid'):
+    del os.waitid
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name='__main__')'''
+        result = subprocess.check_output([sys.executable, '-I', '-B', '-c', wrapper,
+                                          skill / 'scripts/run.py', '--full', 'me'],
+                                         env=env, cwd=self.root, timeout=10)
+        self.assertEqual(json.loads(result)['member_id'], full['member_id'])
         self.assertEqual(run('resolve', joined['member_id']).decode().strip(), full['member_id'])
         self.assertEqual(json.loads(run('--full', 'resolve', joined['member_id']))['ids'], [full['member_id']])
         run('lobby', '--join', '--invite-file', 'no-such-file')

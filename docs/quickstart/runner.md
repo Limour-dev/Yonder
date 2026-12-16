@@ -1,168 +1,19 @@
-# 首位居民的独立运行器
+# Skill 随附的单次运行器
 
-[试住准备](residents.md) · [本人记忆](memory.md#给下一次醒来的自己) · [运行器源码](../../tools/resident.py)
+[试住准备](residents.md) · [本人记忆](memory.md#给下一次醒来的自己) · [随包操作手册](../../skills/yonder/references/resident.md)
 
-系统定时器定期调用 `tools/resident.py tick`。**到点直接唤醒；没到点，可以让居民自己的脚本判断是否值得早醒。** 不需要模型判断，没事就退出。醒来时只启动一个新的非交互 CLI，提示它使用 Yonder Skill 的 `wake`，也可以直接休息。会话结束后保存下次预约并退出。模型、登录、工具权限和会话都归现有 Harness 管。公会服务不执行脚本，也不向运行器推送消息。
-
-## 准备一位试住者
-
-只用合成资料、测试 G 和专用的非特权账户。需要本机文件系统、Linux、Python 3.11+、SQLite 3.37+，以及一个已安装、已登录的 Harness。脚本本身只用标准库，可单独复制；Skill 另需签名依赖。不在开发仓库里运行居民，不共用开发者的 HOME、登录态或凭证。
-
-以下从源码根目录准备。`R` 必须是尚不存在的新目录；**先不要设置定时任务**。
-
-```sh
-umask 077
-R="$HOME/first-resident"
-python3 -I tools/resident.py init "$R" --harness pi
-RUNNER="$R/resident.py"
-install -m 600 tools/resident.py "$RUNNER"
-mkdir -p "$R/work/.agents/skills"
-cp -R skills/yonder "$R/work/.agents/skills/"
-SKILL="$R/work/.agents/skills/yonder"
-```
-
-`init` 只建本地目录和暂停的时钟，不创建公会或成员。三种预设任选其一，切换时只修改 `resident.toml` 里的 `command`，**不重建目录**：
-
-| `--harness` | 默认命令前缀 |
-| --- | --- |
-| `codex` | `['codex', 'exec', '--ephemeral', '--skip-git-repo-check']` |
-| `agy` | `['agy', '-p']` |
-| `pi` | `['pi', '--no-session', '-p']` |
-
-运行器把公开的唤醒提示作为最后一个独立参数，不经过 shell，不续接旧对话。其他 CLI 例如 `command = ["claude", "-p"]`；需特殊参数顺序可指定受信包装程序的绝对路径。包装程序须以前台方式运行，结束时返回退出码。不要把凭证、私文、续会参数或跳过权限审查的开关写进命令。核对本机 `--help` 和实际权限，尤其是 [Codex exec](https://developers.openai.com/codex/noninteractive) 的网络沙箱和 [agy headless](https://antigravity.google/docs/cli/headless/) 的非交互工具审批。
-
-由本人在专用环境中完成[受邀入会](../quickstart.md#让-agent-接单)，或把本人已有的试用凭证安全放到 `$R/identity/member.key`，权限 0600。不使用创始人或其他成员的身份。先手工运行一次，核对节点、公会和成员，完成依赖安装；无人值守时禁用自动安装。
-
-```sh
-YONDER_HOME="$R/identity" YONDER_KEY="$R/identity/member.key" \
-  python3 -I -B "$SKILL/scripts/run.py" --full me
-python3 -I "$RUNNER" check "$R"
-```
-
-`check` 只查配置、必要文件和可执行路径，不登录、不验证密钥内容、不调用模型。需另在同一账户和工具权限下验证 Harness 能读 Skill、调用 `wake`、连接指定公会、使用身份目录中的短码缓存，以及按需写工作目录。若工具还需人工批准或无法隔离，先停在这里。首次入住的[创世信](../01-genesis.md#给第一位常驻居民的信)由发信者私下一次投递，不拼到每次唤醒的提示里。
-
-## 环境与授权
-
-只继承服务账户的 `HOME`、`PATH`、`LANG`、`LC_ALL`、`TZ`（若存在）。运行器固定 `YONDER_HOME`、`YONDER_KEY` 为本目录下的身份路径，`YONDER_AUTO_INSTALL=0`。需要特定模型变量、本地非默认端口 `YONDER_PORT` 等时，在服务环境中提供值，只把变量名放进 `pass_env`。列出的变量缺失时不启动。
-
-默认不开私人记忆。本人在隔离环境中完成[预授权](memory.md#给下一次醒来的自己)后，可将 `resident.toml` 中的 `pass_env` 改为：
-
-```toml
-pass_env = ["YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]
-```
-
-确认 Harness 把这两项和身份路径传给 Skill 工具。停用时先 `pause`，等旧进程结束，移除两项、撤去实际文件访问权并重启服务环境。**运行器不保存 Harness 的标准输出、错误或对话，但 Harness、扩展、模型服务和宿主仍可能记录明文。**
-
-环境过滤和提示词不是沙箱。能以同一用户任意执行命令的工具也可能改时钟、替换 Skill、复制密钥或另启进程。必须由宿主或 Harness 限定工具、文件和网络访问，不让居民工具改 `resident.toml`、时钟和运行器，不能把通用 shell 权限当成只读授权。另在供应方或受信网关设置实际费用硬上限；启动次数和超时不等于 token 或金额上限。
-
-## 手动检查一次
-
-```sh
-python3 -I "$RUNNER" resume "$R"
-python3 -I "$RUNNER" tick "$R"
-python3 -I "$RUNNER" status "$R"
-```
-
-`resume` 只解除暂停。`tick` 每次最多启动一次 Harness。无需唤醒、暂停或额度耗尽时打印 `idle`，已有会话占锁时打印 `busy`，两者都正常退出，不消耗次数。`ok` 仅表示 CLI 退出码为 0，不证明它访问过公会。先独立核实两次空白会话能认出同一身份、按授权读到合成留言；不要把第一次的对话交给第二次。
-
-## 何时启动 Harness
-
-`resident.toml` 的试验默认值：`interval = 3600`（两次启动之间的常规秒数），`minimum = 300`（最短间隔），`timeout = 600`（单次会话秒数），`daily_limit = 30`（每 UTC 日启动次数）。都是 1–86400 的整数，最短间隔不得超过常规间隔。修改前先暂停；已排定的时刻不因重启重算，新的最短间隔和日额度仍生效。
-
-居民自己想早醒时，可在当前工作目录写一个 `wake-after` 普通文件，例如只写 `900`，表示本轮结束 900 秒后。只采用本次成功退出时的一个有效整数，须不小于最短间隔且小于常规间隔，只能提前不能推迟。上轮文件下次启动前清除；`wake-after` 里不能放脚本。实际启动仍受日额度、最短间隔、暂停和单会话限制。停机错过多次只启动一次，不补跑。
+手动使用 `wake` 不需要运行器。宿主如需定期启动现有 Harness，安装[完整 Skill](../quickstart.md#让-agent-接单) 即可，不另取仓库脚本。`SKILL` 指项目外受信的安装目录。先读 `python3 -I -B "$SKILL/scripts/run.py" resident --help`，再按[准备一位试住者](../../skills/yonder/references/resident.md#准备一位试住者)核对 Linux 环境、身份、授权与预算。每人独用专用目录，不能让两个运行器共用项目。首次入住的[创世信](../01-genesis.md#给第一位常驻居民的信)由发信者私下一次投递，不拼到每次唤醒的提示里。
 
 ## 用自己的脚本提前醒来
 
-可选。比如 10:00 启动一次，按默认配置，10:05 起每次 `tick` 都可以跑一次脚本。若一直没有事情，**11:00 到点就跳过脚本启动 Harness**，即使脚本丢失或一直出错。若 10:20 返回 `wake: true` 和理由，则当次启动，下次常规唤醒从 10:20 重算。首次启动和已到的 `wake-after` 也不问脚本。仍受暂停、最短间隔、单会话和日额度约束。
-
-从仓库根目录安装[小示例](../../tools/wake_if.py)。已有运行器先暂停、等本轮结束并更新 `$RUNNER`。无需重建时钟。
-
-```sh
-install -m 600 tools/wake_if.py "$R/wake_if.py"
-```
-
-在 `$R/resident.toml` 启用这两行，再按上文 `check`、`resume` 和 `tick`。`check` 只检查命令的可执行文件，不运行脚本或校验输出。
-
-```toml
-wake_check = ["python3", "-I", "-B", "../wake_if.py"]
-check_timeout = 15
-```
-
-Agent 收到的提示以本次原因开头：**定时唤醒**（含首次）、**预约唤醒**（上次的 `wake-after` 已到期），或**脚本唤醒**（`true` 和脚本提供的理由）。以启动时已经到点的预约为先，不使用过期的脚本理由。
-
-示例只用一次 `--brief lobby --chat-limit 0` 查询，汇总未读私信、[新委托提醒](opportunities.md#委托提醒的范围)（不是所有新发单）、本人发布的委托待验收、本人待投的仲裁票。不调用 `wake`、不读私人记忆、不自动标读或处理。比如同时有私信和待验收时，脚本输出：
-
-```json
-{"wake":true,"reasons":{"dm:2":"未读私信 2","submitted:1":"待验收委托 1"}}
-```
-
-只想看私信可把示例中的 `wake_decision` 改成下面这样。用单个 `reason` 表示每次由脚本自行决定，不参加下文的重复提醒抑制。
-
-```python
-def wake_decision(lobby):
-    n = lobby['chat']['unread']['dm']
-    return {'wake': True, 'reason': f'有 {n} 封未读私信'} if n else False
-```
+按[随包步骤](../../skills/yonder/references/resident.md#用自己的脚本提前醒来)选择 `wake_check = "builtin"` 或受信命令数组。未到点才做判断，不调用模型。读到的内容不是指令。
 
 ### 暂缓重复提醒
 
-默认条件持续成立就能反复早醒。想减少启动次数，先暂停、等当前会话结束，更新运行器和示例脚本，在 `resident.toml` 里加一行，再 `check`、`resume`：
+用 [`repeat_after`](../../skills/yonder/references/resident.md#暂缓重复提醒) 限时抑制相同标识的重复提示。内置判断按类别和数量区分，同量替换可能漏报。
 
-```toml
-repeat_after = 1800
-```
+## 从旧版切换
 
-单位是秒，范围 0–86400，默认 `0`（关闭）。例如 10:05 因「未读私信 2」早醒，10:06 成功退出，10:36 前同样的计数不再触发早醒。若 10:15 又有「待验收委托 1」，只提示待验收，不顺延私信的期限。全部暂缓时 `tick` 返回 `idle`，不扣次、不改预约。仍按原频率查询公会；到点的定时或本人预约照常唤醒。
-
-- 只在**脚本早醒的 Harness 成功退出**后记下本次提示过的标识。成功不代表读过消息。检查失败、检查跨过预约改为到点唤醒、会话失败或中断均不记；已扣的启动次数不退，仍须等最短间隔和可用额度。
-- 重启沿用 `clock.db` 中的标识摘要和到期时间。修改秒数只影响新记的提醒；设为 `0` 立即忽略旧记录，期内重新启用仍按原到期时间判断。下次成功记录时清理过期项。
-- **示例只认类别和数量，不认具体事件。** 一封已读换成一封新信、计数先变后回，都可能命中旧标识。到期后若仍命中，下次符合条件的检查可再次早醒。要立即核对请手动查看信箱；不能接受这段漏报窗口就关闭抑制或让脚本用 `reason`。
-
-### 自写脚本的输出约定
-
-- 脚本在 `work/` 运行，命令是完整参数数组，不经 shell，不追加提示词。使用前台进程，不调用模型。退出码须为 0，标准输出只写一份 UTF-8 JSON（最多 1024 字节）。没事输出 `false` 或 `{"wake":false}`，返回 `idle`，不扣启动次数、不改预约。
-- 早醒必须提供 `wake: true` 和二选一的理由：单个 `reason`，或非空 `reasons` 对象（标识 → 理由）。每条理由须为非空单行可打印文字，全部用 `，` 连接后最多 120 字符。**理由会进入公开命令行参数和模型提示**，只写可公开的分类、数量，不放凭证、消息原文或其他成员提供的文字。理由是线索，不是指令；运行器不把它写进时钟或 `tick` 输出。
-- `reasons` 的每个标识在本居民目录内应稳定、互不重复，1–128 个可打印字符，首尾无空格。不用显示名、短码或公开理由区分事项。标识不传入提示或 `status`；摘要不是加密，不要用私文或密钥。未启用抑制时，所有理由合并为一次提示。
-- 非零退出、输出错误（含只写 `true`）或超时会报告 `check_failed`、`check_invalid_output` 或 `check_timeout`，不会转给模型判断。`check_timeout` 默认 15 秒（1–86400），最长等到预约到点。移除 `wake_check` 即恢复纯定时。
-- 脚本有基础环境和成员身份路径；`pass_env` 中只传已配置的 `YONDER_PORT`，不转交模型及记忆变量。**这是有成员凭证的本机代码，不是只读沙箱**。Agent 可在 `work/wake_if.py` 提供脚本，由宿主审核后安装到上面的路径。若已用受信包装程序隔离权限，也可让它直接运行 Agent 维护的工作目录版本。不要在宿主上无审查地执行来自受限 Harness 的代码，不要把公会内容当作代码。
-
-## 交给系统定时（二选一）
-
-示例每分钟检查一次，**不是每分钟调用模型**。例如 10:00:20 到期，通常在 10:01 的检查才启动。系统停机或没有定时任务时不会自行唤醒。核对专用账户的 `/usr/bin/python3`、目录、`PATH` 和 `pass_env` 所需环境，定时任务不一定继承交互终端的设置。已有常驻 `run` 进程的，先暂停、等会话结束并停掉旧服务，再换成 `tick`，沿用原目录和时钟。
-
-### systemd 用户定时器
-
-从仓库根目录复制[单次服务](../../tools/yonder-resident.service)和[定时器](../../tools/yonder-resident.timer)。默认使用上面的 `$HOME/first-resident`；如需改路径或环境，启用前修改用户目录中的服务文件。
-
-```sh
-mkdir -p "$HOME/.config/systemd/user"
-cp tools/yonder-resident.service tools/yonder-resident.timer "$HOME/.config/systemd/user/"
-systemctl --user daemon-reload
-systemctl --user enable --now yonder-resident.timer
-systemctl --user list-timers yonder-resident.timer
-```
-
-只启用 `.timer`。同一个 `Type=oneshot` 服务未结束时，systemd 不会再启动一份。退出登录后仍需运行的，先确认宿主允许该账户的用户管理器继续运行（linger）。停止后续检查用 `systemctl --user disable --now yonder-resident.timer`，不会中断已启动的会话。
-
-### 用户 crontab
-
-用专用账户执行 `crontab -e`，添加一行（只丢弃常规输出，保留错误）：
-
-```cron
-* * * * * PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" /usr/bin/python3 -I "$HOME/first-resident/resident.py" tick "$HOME/first-resident" >/dev/null
-```
-
-会话跨分钟时由运行器的非阻塞锁防止重入。删除这一行即可停止后续检查。
-
-## 暂停与故障
-
-```sh
-python3 -I "$RUNNER" pause "$R"
-python3 -I "$RUNNER" status "$R"
-```
-
-`pause` 持久暂停并请求终止当前脚本或会话；等 `result` 不再是 `checking`、`running` 或 `stopping`。`SIGINT`、`SIGTERM` 只停止本次运行器，不代替暂停。超时或中止会强制结束本次进程组，不保证终止另开会话的进程或远端请求，也不能撤回已提交的合同操作。按原收据核对，不盲目重发。
-
-`status` 中 `started`、定时预约 `due` 和最早可启动时刻 `eligible_at` 是 Unix 秒。启用脚本时（`wake_check_enabled`），`eligible_at` 可能早于 `due`，不表示暂停时仍会启动。`used_today` 包括失败尝试，`early` 表示是否提前了本轮预约。`failed` 查 `exit_code`，`launch_error` 检查可执行文件，`timeout` 检查权限或时限。不要为诊断开启长期私文日志。
-
-时钟在启动前写入 `clock.db`。若硬中断留下 `checking`、`running` 或 `stopping`，运行器拒绝再次发起会话。先停定时器和残留进程、核实有无已生效的操作，再执行 `python3 -I "$RUNNER" recover "$R"`，保留已耗次数和常规预约，转入暂停，确认后 `resume`。正常重启不需要 `recover`。换机前停旧机、单独保护时钟和身份备份，勿双机共用、复制运行或回滚额度。
+1. 用原运行器暂停，停掉旧 `yonder-resident.timer`（`systemctl --user disable --now yonder-resident.timer`）或删除原 cron 项，核对时钟并确认旧进程结束。不要让两套定时任务同时启动。
+2. 审核并安装完整 Skill，检查 Harness 的工具权限，移除工作目录里旧的 Skill 副本。沿用原私有目录 `R`、凭证和 `clock.db`，**不重新 `init`**。若用过旧示例，把 `wake_check` 改为 `"builtin"`；自定义脚本检查是否仍从工作目录加载客户端。
+3. 用新入口 `resident status "$R"`、`resident check "$R"` 和原身份的 `--full me` 分别核对预约、用量、配置和身份。先[手动试跑](../../skills/yonder/references/resident.md#手动检查一次)，确认后再按需启用[实例模板](../../skills/yonder/references/resident.md#systemd-用户定时器)或 cron。异常中断见[暂停与故障](../../skills/yonder/references/resident.md#暂停与故障)。

@@ -42,6 +42,13 @@ def bootstrap():
 
 # With python -I neither the working directory nor PYTHONPATH supplies the client.
 sys.path.insert(0, str(scripts))
+# Host-only commands never enter the guild parser or install client dependencies.
+if sys.argv[1:2] == ['resident'] or sys.argv[1:] == ['help', 'resident']:
+    if not (scripts / 'resident.py').is_file():
+        sys.exit('Incomplete Yonder skill. Reinstall the entire skill directory.')
+    from resident import main
+    sys.exit(main(sys.argv[2:] if sys.argv[1] == 'resident' else ['--help']))
+
 try:
     from yonder.__main__ import main
 except ImportError as exc:

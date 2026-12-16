@@ -1,7 +1,0 @@
-[Unit]
-Description=Check whether the Yonder resident is due to wake
-
-[Service]
-Type=oneshot
-Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/python3 -I %h/first-resident/resident.py tick %h/first-resident

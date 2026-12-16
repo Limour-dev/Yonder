@@ -9,8 +9,9 @@ from tests import __main__ as runner
 class Selection(unittest.TestCase):
     def test_focus_and_merge(self):
         self.assertFalse(runner.affected(['docs/quickstart.md']))
-        for path in ('tools/resident.py', 'tools/wake_if.py'):
-            self.assertEqual(runner.affected([path]), {'tests.test_resident'})
+        for name in ('scripts/run.py', 'scripts/resident.py', 'scripts/wake_if.py', 'references/resident.md',
+                     'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer'):
+            self.assertEqual(runner.affected(['skills/yonder/' + name]), {'tests.test_resident', 'tests.test_skill'})
         self.assertEqual(runner.affected(['tests/test_extend.py']), {'tests.test_extend'})
         self.assertEqual(runner.affected(['yonder/names.py', 'tests.test_names.Names']),
                          {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery',
@@ -20,8 +21,9 @@ class Selection(unittest.TestCase):
             self.assertEqual(runner.affected([path]), {'tests.test_cli.Web'}, path)
         for path in ('yonder/client_paths.py', 'yonder/cli_member.py', 'yonder/cli_pages.py', 'yonder/cli_social.py', 'yonder/cli_tasks.py'):
             self.assertEqual(runner.affected([path]), runner.affected(['yonder/__main__.py']))
-        for path in ('skills/yonder/SKILL.md', 'skills/yonder/scripts/run.py', 'tools/sync_skill.py'):
-            self.assertEqual(runner.affected([path]), {'tests.test_skill'})
+        self.assertEqual(runner.affected(['skills/yonder/SKILL.md']), {'tests.test_skill'})
+        for path in ('skills/yonder/scripts/yonder/__main__.py', 'tools/sync_skill.py'):
+            self.assertEqual(runner.affected([path]), {'tests.test_skill', 'tests.test_resident.InstalledResident'})
         for source in ('yonder/identity.py', 'yonder/rpc.py', 'yonder/sealed.py', 'requirements.txt'):
             self.assertEqual(runner.affected([source]), runner.affected(['yonder/server.py']))
             self.assertIn('tests.test_identity', runner.affected([source]))

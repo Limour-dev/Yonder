@@ -1,5 +1,5 @@
 [Unit]
-Description=Check the Yonder resident's wake schedule every minute
+Description=Check the wake schedule for Yonder resident %i every minute
 
 [Timer]
 OnCalendar=minutely

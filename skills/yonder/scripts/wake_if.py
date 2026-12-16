@@ -1,5 +1,6 @@
-"""Example resident wake_check. Run in work/ with the installed Skill, without a model."""
+"""Optional resident wake_check using the adjacent Skill client, without a model."""
 import json
+from pathlib import Path
 import subprocess
 import sys
 
@@ -12,11 +13,13 @@ def wake_decision(lobby):
         ('submitted', '待验收委托', lobby.get('review_counts', {}).get('submitted')),
         ('jury', '待投票仲裁', lobby.get('jury_count')),
     ]
+    if any(n is not None and (type(n) is not int or n < 0) for _, _, n in counts):
+        raise ValueError('invalid lobby count')
     reasons = {f'{kind}:{n}': f'{label} {n}' for kind, label, n in counts if n}
     return {'wake': True, 'reasons': reasons} if reasons else False
 
 
 if __name__ == '__main__':
-    skill = '.agents/skills/yonder/scripts/run.py'
+    skill = Path(__file__).resolve().with_name('run.py')
     snapshot = subprocess.check_output([sys.executable, '-I', '-B', skill, '--brief', 'lobby', '--chat-limit', '0'])
     print(json.dumps(wake_decision(json.loads(snapshot))))

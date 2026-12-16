@@ -27,10 +27,10 @@ CONTRACTS = {'tests.test_' + name for name in
 SOCIAL = {'tests.test_social', 'tests.test_spaces', 'tests.test_work_items', 'tests.test_peers', 'tests.test_polls'}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
-    'tools/resident.py': {'tests.test_resident'},
-    'tools/wake_if.py': {'tests.test_resident'},
-    'tools/yonder-resident.service': {'tests.test_resident'},
-    'tools/yonder-resident.timer': {'tests.test_resident'},
+    **{f'skills/yonder/{name}': {'tests.test_skill', 'tests.test_resident'} for name in (
+        'scripts/run.py', 'scripts/resident.py', 'scripts/wake_if.py', 'references/resident.md',
+        'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')},
+    'tools/sync_skill.py': {'tests.test_skill', 'tests.test_resident.InstalledResident'},
     'tests/fieldtrial.py': {'tests.test_fieldtrial'},
     'tests/test_https.py': {'tests.test_fieldtrial'},
     'tests/test_spaces.py': {'tests.test_work_items'},
@@ -128,8 +128,10 @@ def affected(paths):
             targets.add('tests.test_cli.Web')
         elif path in IMPACT:
             targets.update(IMPACT[path])
-        elif path.startswith('skills/yonder/') or path == 'tools/sync_skill.py':
+        elif path.startswith('skills/yonder/'):
             targets.add('tests.test_skill')
+            if path.startswith('skills/yonder/scripts/'):
+                targets.add('tests.test_resident.InstalledResident')
         elif path in CONTAINER:
             targets.add('tests.test_cli.Recovery')
         elif not (path.endswith('.md') or path.startswith(('docs/', 'skills/')) or path == '.gitignore'):

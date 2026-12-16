@@ -391,6 +391,7 @@ class GuildParser(argparse.ArgumentParser):
         if topic == 'map':
             lines = ['Yonder · 公会地图', '挑一处翻开，例如 help board。', '']
             lines.extend(f'  {slug:9} {place}' for slug, (place, _, _) in PLACES.items())
+            lines.append('  resident  宿主可选的本机定时唤醒 · resident --help')
             return '\n'.join(lines)
         if topic in PLACES:
             place, trail, pages = PLACES[topic]

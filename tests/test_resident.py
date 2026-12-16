@@ -12,12 +12,10 @@ import unittest
 from unittest.mock import patch
 
 from tests.client import ClientCase
-
-if os.name == 'posix':
-    from tools import resident, wake_if
+from skills.yonder.scripts import resident, wake_if
 
 
-CLI = [sys.executable, '-I', str(Path(__file__).resolve().parents[1] / 'tools/resident.py')]
+CLI = [sys.executable, '-I', '-B', resident.SKILL / 'scripts/run.py', 'resident']
 FAKE = '''import json, os, sys, time
 from pathlib import Path
 with open('calls', 'a') as f:
@@ -53,10 +51,6 @@ class Resident(unittest.TestCase):
         self.work = self.home / 'work'
         self.config = self.home / 'resident.toml'
         self.invoke('init', '--harness', harness)
-        skill = self.work / '.agents/skills/yonder'
-        (skill / 'scripts').mkdir(parents=True)
-        (skill / 'scripts/run.py').touch()
-        (skill / 'SKILL.md').touch()
         (self.home / 'identity/member.key').touch(mode=0o600)
 
     def invoke(self, action, *args, ok=True):
@@ -89,6 +83,7 @@ class Resident(unittest.TestCase):
                 args, key, memory, unrelated, example = json.loads((self.work / 'calls').read_text())
                 self.assertEqual(args[:-1], flags)
                 self.assertIn('wake', args[-1])
+                self.assertIn(str(resident.SKILL / 'SKILL.md'), args[-1])
                 self.assertEqual(key, str(self.home / 'identity/member.key'))
                 self.assertEqual((memory, unrelated, example), (None, None, 'passed'))
                 self.assertEqual(self.status()['used'], 1)
@@ -131,6 +126,9 @@ class Resident(unittest.TestCase):
         self.assertEqual(wake_if.wake_decision(events),
                          {'wake': True, 'reasons': {'dm:1': '未读私信 1', 'opportunity:2': '新委托提醒 2',
                                                     'submitted:3': '待验收委托 3', 'jury:4': '待投票仲裁 4'}})
+        for bad in ('private message', -1, True):
+            with self.assertRaises(ValueError):
+                wake_if.wake_decision(events | {'jury_count': bad})
 
     def test_predicate_requires_public_reason(self):
         for bad in (True, {'wake': True}, {'wake': 1, 'reason': 'test'},
@@ -424,38 +422,54 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
 class InstalledResident(ClientCase):
     def test_fresh_process_reopens_synthetic_letter(self):
         home = self.root / 'resident'
-        env = dict(os.environ, HOME=str(self.root), YONDER_PORT=self.port)
+        skill = self.root / 'installed skill'
+        shutil.copytree(resident.SKILL, skill, ignore=shutil.ignore_patterns('__pycache__'))
+        for path in [skill, *skill.rglob('*')]:
+            path.chmod(0o500 if path.is_dir() else 0o400)
+            self.addCleanup(path.chmod, 0o700)
+        env = dict(os.environ, HOME=str(self.root), YONDER_PORT=self.port, YONDER_AUTO_INSTALL='0')
+        env.pop('PYTHONPATH', None)
+        client = [sys.executable, '-I', '-B', skill / 'scripts/run.py']
 
         def run(action, *args):
-            return subprocess.check_output([*CLI, action, home, *args], env=env, text=True, timeout=15).strip()
+            return subprocess.check_output([*client, 'resident', action, home, *args], cwd=self.root,
+                                           env=env, text=True, timeout=15).strip()
 
         run('init', '--harness', 'pi')
-        shutil.copytree(Path(CLI[-1]).parents[1] / 'skills/yonder', home / 'work' / resident.SKILL)
+        self.assertTrue(json.loads(run('status'))['paused'])
+        # Installing a project-local lookalike must not redirect the bundled lobby check.
+        decoy = home / 'work/.agents/skills/yonder/scripts'
+        decoy.mkdir(parents=True)
+        (decoy / 'run.py').write_text('raise SystemExit(1)')
         self.cli('A', 'join', 'publisher', self.guild / 'root.invite')
         self.cli('A', 'invite', self.root / 'invite')
         who = 'resident/identity'
-        self.cli(who, 'join', 'traveler', self.root / 'invite')
-        me = self.cli(who, 'me')
+        me = json.loads(subprocess.check_output([*client, '--full', 'lobby', '--join', 'traveler',
+                                                 '--invite-file', self.root / 'invite'], cwd=self.root,
+                                                env=dict(env, YONDER_HOME=str(self.root / who)), timeout=15))
         key = self.root / 'memory.key'
         self.cli(who, 'memory-keygen', key)
         env.update(YONDER_MEMORY_OWNER=f"{me['guild_id']}:{me['member_id']}", YONDER_MEMORY_KEY=str(key))
         # Only the Harness is a stand-in. Each invocation uses the installed Skill.
         probe = self.root / 'probe.py'
-        probe.write_text('''import json, subprocess, sys
+        probe.write_text('''import json, os, subprocess, sys
 from pathlib import Path
-skill = [sys.executable, '-I', '-B', '.agents/skills/yonder/scripts/run.py', '--full']
+skill = [sys.executable, '-I', '-B', Path(os.environ['SKILL']) / 'scripts/run.py', '--full']
+assert os.environ['YONDER_AUTO_INSTALL'] == '0'
 with open('prompts', 'a') as f:
     print(sys.argv[-1], file=f)
 wake = json.loads(subprocess.check_output([*skill, 'wake']))
 letter = wake['private_memory'].get('letter')
 if not letter:
-    subprocess.run([*skill, 'remember', 'retry.sealed', '--kind', 'wake'], input=b'synthetic', check=True)
+    retry = Path(os.environ['YONDER_HOME']) / 'retry.sealed'
+    subprocess.run([*skill, 'remember', retry, '--kind', 'wake'], input=b'synthetic', check=True)
     Path('wake-after').write_text('1')
 elif letter['body'] == 'synthetic':
     Path('seen').write_text(wake['member_id'])
 ''')
         command = json.dumps([sys.executable, '-I', str(probe)])
-        cfg = resident.CONFIG.format(command=command).replace('minimum = 300', 'minimum = 1')
+        cfg = (home / 'resident.toml').read_text().replace('["pi", "--no-session", "-p"]', command)
+        cfg = cfg.replace('minimum = 300', 'minimum = 1')
         cfg = cfg.replace('pass_env = []', 'pass_env = ["YONDER_PORT", "YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]')
         (home / 'resident.toml').write_text(cfg)
         run('resume')
@@ -466,10 +480,9 @@ elif letter['body'] == 'synthetic':
         self.assertEqual((home / 'work/seen').read_text(), me['member_id'])
         self.assertFalse(json.loads(run('status'))['early'])
 
-        # The example checks the installed Skill without needing the model or wake letter.
-        shutil.copy(Path(CLI[-1]).with_name('wake_if.py'), home)
-        check = json.dumps([sys.executable, '-I', '-B', '../wake_if.py'])
-        (home / 'resident.toml').write_text(cfg + 'wake_check = ' + check)
+        # The bundled predicate runs without the model or wake letter.
+        (home / 'resident.toml').write_text(cfg.replace('# wake_check = ', 'wake_check = '))
+        run('check')
         time.sleep(1)
         self.assertEqual(run('tick'), 'idle')
         first = self.cli('A', 'dm', me['member_id'], '--key', 'hello', body=b'synthetic')
@@ -482,6 +495,9 @@ elif letter['body'] == 'synthetic':
         self.assertIn('脚本唤醒', event)
         self.assertIn('未读私信 1', event)
         self.assertNotIn('synthetic', event)
+        self.assertIn(str(skill / 'SKILL.md'), event)
+        self.assertFalse(list(skill.rglob('__pycache__')))
+        self.assertFalse((self.root / '.config').exists())
 
         # An unchanged unread count triggers another early launch by default.
         time.sleep(1)
