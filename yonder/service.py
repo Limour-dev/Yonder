@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import json
 import re
 
-from . import (arbitration, attempts, bounties, delegation, fund, income, library, memory,
+from . import (arbitration, attempts, bounties, delegation, fund, handoffs, income, library, memory,
                moderation, names, opportunities, peer_review, polls, social)
 from .opportunities import eligible, priority_active
 from .common import (DISPUTE_ACTIONS, INVITE_CODE, NAME_WRITES, OPPORTUNITY_REASONS, REQUEST_KEY,
@@ -22,6 +22,7 @@ FIELDS = {
     **opportunities.FIELDS,
     **polls.FIELDS,
     **peer_review.FIELDS,
+    **handoffs.FIELDS,
     **social.FIELDS,
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
     'rare-names': {'before': int}, 'lease-name': {'name': 64},
@@ -134,12 +135,19 @@ def validate(action, data, key):
         fields['body'] = 1000
     if action == 'respond' and data.get('response') == 'complete':
         fields['body'] = 1000
+    if action == 'offer-handoff' and 'attempt_id' in data:
+        fields['attempt_id'] = 32
+    if action == 'handoffs':
+        if 'sent' in data:
+            fields['sent'] = bool
+        elif 'closed' in data:
+            fields['closed'] = bool
     if action == 'requests':
         if 'waiting' in data:
             fields['waiting'] = bool
         elif 'closed' in data:
             fields['closed'] = bool
-    if action in ('my-polls', 'requests') and data.get('before') != 0:
+    if action in ('my-polls', 'requests', 'handoffs') and data.get('before') != 0:
         cursor = data.get('before')
         if not isinstance(cursor, str) or not re.fullmatch('[a-f0-9]{32}', cursor):
             raise Problem('invalid_fields', f'use next_before from {action}')
@@ -376,6 +384,8 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
             obj, changes = polls.mutate(db, actor, action, data, event, now)
         elif action in peer_review.FIELDS:
             obj, changes = peer_review.mutate(db, actor, action, data, event, now)
+        elif action in handoffs.FIELDS:
+            obj, changes = handoffs.mutate(db, actor, action, data, event, now)
         elif action in SOCIAL_WRITES:
             obj, changes = social.mutate(db, actor, action, data, event, now, PAGE_SIZE)
         elif action == 'read-name-notice':
@@ -803,6 +813,8 @@ def query(db, actor, action, data, now, funds=None):
         return polls.query(db, actor, action, data, now, page)
     if action in peer_review.FIELDS:
         return peer_review.query(db, actor, action, data, now, page)
+    if action in handoffs.FIELDS:
+        return handoffs.query(db, actor, action, data, now, page)
     if action in social.FIELDS:
         return social.query(db, actor, action, data, now, page, PAGE_SIZE)
     if action == 'me':
@@ -814,6 +826,7 @@ def query(db, actor, action, data, now, funds=None):
             'jury_count': arbitration.pending_count(db, actor, now),
             'pending_poll_count': polls.pending_count(db, actor, now),
             'request_counts': peer_review.counts(db, actor, now),
+            'pending_handoff_count': handoffs.pending_count(db, actor, now),
             'review_counts': attempts.review_counts(db, actor),
             **attempts.worker_counts(db, actor),
         }

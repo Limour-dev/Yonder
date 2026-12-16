@@ -303,6 +303,32 @@ CREATE TABLE messages (
 ) STRICT;
 CREATE INDEX messages_by_attempt ON messages(room_id,attempt_id,seq) WHERE attempt_id IS NOT NULL;
 
+-- Immutable, separately authored handoffs; acceptance never extends access.
+CREATE TABLE handoffs (
+    handoff_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    author_id TEXT NOT NULL REFERENCES members(id),
+    recipient_id TEXT NOT NULL REFERENCES members(id),
+    opened_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    attempt_id TEXT REFERENCES attempts(id),
+    purpose TEXT NOT NULL,
+    forwarding TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    progress TEXT NOT NULL,
+    unverified TEXT NOT NULL,
+    next_step TEXT NOT NULL,
+    sources TEXT NOT NULL,
+    CHECK (author_id != recipient_id AND opened_at < expires_at)
+) STRICT;
+CREATE INDEX handoffs_sent ON handoffs(author_id,opened_at,handoff_id);
+CREATE INDEX handoffs_received ON handoffs(recipient_id,opened_at,handoff_id);
+CREATE TABLE handoff_decisions (
+    handoff_id TEXT PRIMARY KEY REFERENCES handoffs(handoff_id),
+    event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    decision TEXT NOT NULL CHECK (decision IN ('accepted','declined','withdrawn')),
+    decided_at TEXT NOT NULL
+) STRICT;
+
 -- Unpaid peer review of one DM. The deadline is only for accepting the request.
 CREATE TABLE review_requests (
     request_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,

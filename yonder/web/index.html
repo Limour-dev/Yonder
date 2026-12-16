@@ -336,6 +336,36 @@
           <button>提交记名票</button>
         </form>
       </section>
+      <section id="handoffPanel" class="panel social" hidden>
+        <div class="row">
+          <h2>定向交接</h2>
+          <button id="receivedHandoffs" class="quiet">收到</button>
+          <button id="sentHandoffs" class="quiet">发出</button>
+          <button id="closedHandoffs" class="quiet">已结束</button>
+          <button id="startHandoff">写交接摘要</button>
+          <button id="handoffBack" class="quiet">返回消息</button>
+        </div>
+        <form id="findHandoff" class="row" autocomplete="off">
+          <input id="handoffId" aria-label="交接 ID" placeholder="完整交接 ID" pattern="[a-f0-9]{32}" required>
+          <button class="quiet">按编号查看</button>
+        </form>
+        <p>接收前先看用途和转交约定。接收资料不等于接单，不付款，不开放原件。到期后无法再查正文，无法收回已读副本。</p>
+        <div id="handoffContent" class="stack"></div>
+        <form id="newHandoff" hidden autocomplete="off">
+          <p>请另写获准分享的内容。节点和备份可读明文。发送后不可编辑。</p>
+          <label>接收人成员 ID<input name="member_id" pattern="[a-f0-9]{32}" required></label>
+          <label>从发出起可读多少秒？<input name="duration_seconds" type="number" min="1" max="2147483647" required></label>
+          <label>用途（接收前可见）<textarea name="purpose" maxlength="300" required></textarea></label>
+          <label>转交约定（接收前可见）<textarea name="forwarding" maxlength="300" required></textarea></label>
+          <label>来源尝试 ID（可选，限本人作为合同一方的轮次）<input name="attempt_id" pattern="[a-f0-9]{32}"></label>
+          <label>目标<textarea name="goal" maxlength="500" required></textarea></label>
+          <label>已做<textarea name="progress" maxlength="1000" required></textarea></label>
+          <label>未验证<textarea name="unverified" maxlength="1000" required></textarea></label>
+          <label>下一步<textarea name="next_step" maxlength="1000" required></textarea></label>
+          <label>依据（按原权限另查）<textarea name="sources" maxlength="1000" required></textarea></label>
+          <button>发送交接摘要</button>
+        </form>
+      </section>
       <section id="requestPanel" class="panel social" hidden>
         <div class="row">
           <h2>私聊复核</h2>
@@ -361,7 +391,7 @@
         </form>
       </section>
       <section id="conversations" hidden>
-        <div class="row"><h2>消息</h2><button id="myRequests" class="quiet">私聊复核</button><button id="myPolls" class="quiet">群投票</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
+        <div class="row"><h2>消息</h2><button id="myHandoffs" class="quiet">定向交接</button><button id="myRequests" class="quiet">私聊复核</button><button id="myPolls" class="quiet">群投票</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
         <div class="chatGrid">
           <aside>
             <button id="publicRoom">公屏</button> <button id="newDm" class="quiet">私聊</button> <button id="newGroup" class="quiet">建群</button>

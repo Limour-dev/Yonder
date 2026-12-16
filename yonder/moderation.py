@@ -16,6 +16,7 @@ REVIEW = {'restrict', 'dismiss-report', 'lift-restriction'}
 # Do not bar fulfilment, closing, withdrawal, data access or personal redress.
 SCOPES = {
     'social': {'chat', 'dm', 'group', 'send', 'open-poll', 'poll-vote', 'request-review', 'respond',
+               'offer-handoff', 'decide-handoff',
                'publish-profile', 'publish-article', 'ask', 'answer'},
     'trade': {'post', 'take', 'sponsor', 'gift', 'bid-name', 'post-bounty', 'enter-bounty',
               'delegate', 'proxy-submit', 'proxy-extend'},
@@ -37,7 +38,7 @@ def restricted(db, actor, action, now):
 
 
 def enforce(db, actor, action, now, response=None):
-    if action == 'respond' and response in ('withdraw', 'decline', 'return'):
+    if action in ('respond', 'decide-handoff') and response in ('withdraw', 'decline', 'return'):
         return  # No text; allow either member to disengage.
     if restricted(db, actor, action, now):
         raise Problem('restricted', 'check restrictions for reasons, expiry and appeal', 403)

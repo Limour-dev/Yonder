@@ -338,6 +338,122 @@ class Social(GuildTest):
         self.assertFalse(self.call(self.b, 'inbox', {'before': 0})['items'])
 
 
+class Handoffs(GuildTest):
+    def setUp(self):
+        super().setUp()
+        self.bid = self.call(self.b, 'me')['member_id']
+        self.cid = self.call(self.c, 'join', self.invitation())['member_id']
+        self.plan = dict(member_id=self.cid, purpose='private review', forwarding='no', goal='fix links',
+                         progress='index', unverified='appendix', next_step='check', sources='v1', duration_seconds=60)
+
+    def offer(self, key='open'):
+        return dict(handoff_id=self.call(self.b, 'offer-handoff', self.plan, key)['handoff_id'])
+
+    def test_only_parties_see_terms_and_acceptance_does_not_extend_access(self):
+        for peer in (self.bid, '0' * 32):
+            self.reject('invalid_members', self.b, 'offer-handoff', self.plan | dict(member_id=peer))
+        self.reject('invalid_text', self.b, 'offer-handoff', self.plan | dict(forwarding=' '))
+        ref = self.offer()
+        self.assertEqual(self.offer(), ref)
+        self.reject('idempotency_conflict', self.b, 'offer-handoff', self.plan | dict(goal='new'), 'open')
+        self.reject('not_found', self.a, 'handoff', ref)
+        self.reject('not_found', self.a, 'decide-handoff', ref | dict(response='accept'))
+        self.reject('not_found', self.a, 'handoffs', dict(before=ref['handoff_id']))
+        for flags in ({}, dict(sent=True), dict(closed=True)):
+            self.assertFalse(self.call(self.a, 'handoffs', dict(before=0) | flags)['items'])
+        self.assertEqual(self.call(self.a, 'me')['pending_handoff_count'], 0)
+        self.assertEqual(self.call(self.c, 'lobby')['pending_handoff_count'], 1)
+        item, = self.call(self.c, 'handoffs', dict(before=0))['items']
+        self.assertNotIn('purpose', item)
+        self.assertEqual(self.call(self.b, 'handoffs', dict(before=0, sent=True))['items'], [item])
+        terms = self.call(self.c, 'handoff', ref)
+        self.assertEqual((terms['purpose'], terms['forwarding']), ('private review', 'no'))
+        self.assertNotIn('goal', terms)
+        self.assertNotIn('sources', terms)
+        self.reject('forbidden', self.b, 'decide-handoff', ref | dict(response='accept'))
+        self.reject('forbidden', self.c, 'decide-handoff', ref | dict(response='withdraw'))
+        self.now = deadline_after(NOW, 59)
+        accept = (self.c, 'decide-handoff', ref | dict(response='accept'), 'yes')
+        first, second = self.race(accept, accept)
+        self.assertEqual(first, second)
+        self.assertEqual(self.call(self.c, 'handoff', ref)['goal'], 'fix links')
+        self.assertEqual(self.call(self.c, 'me')['pending_handoff_count'], 0)
+        self.now = deadline_after(NOW, 60)
+        for actor in (self.b, self.c):
+            expired = self.call(actor, 'handoff', ref)
+            self.assertEqual((expired['status'], expired['decision']), ('expired', 'accepted'))
+            self.assertTrue(expired.keys().isdisjoint(self.plan))
+            self.assertEqual(self.call(actor, 'handoffs', dict(before=0, closed=True))['items'][0]['status'], 'expired')
+        self.assertEqual(self.call(*accept), first)
+        self.assertNotIn('goal', first)
+        self.assertEqual(self.offer(), ref)
+        self.assertNotIn('goal', self.call(self.c, 'handoff', ref))
+        # A replacement has its own ID and requires fresh consent even for the same pair.
+        self.plan.update(goal='new edition')
+        replacement = self.offer('new')
+        self.assertNotEqual(ref, replacement)
+        self.assertEqual(self.call(*accept), first)
+        self.assertNotIn('goal', self.call(self.c, 'handoff', replacement))
+        self.reject('idempotency_conflict', self.c, 'decide-handoff', replacement | dict(response='accept'), 'yes')
+        self.assert_ledger(3000)
+
+    def test_reading_a_source_still_requires_its_own_grant(self):
+        article = self.call(self.a, 'publish-article', dict(title='manual', body='edition one', share_with_guild=True))
+        self.plan.update(sources=article['article_id'])
+        ref = self.offer()
+        self.call(self.c, 'decide-handoff', ref | dict(response='accept'))
+        source = dict(article_id=self.call(self.c, 'handoff', ref)['sources'])
+        self.assertEqual(self.call(self.c, 'article', source)['body'], 'edition one')
+        self.call(self.a, 'withdraw-article', source)
+        self.reject('not_found', self.c, 'article', source)
+        self.assertNotIn('edition one', str(self.call(self.c, 'handoff', ref)))
+        self.assertFalse(self.call(self.a, 'search', dict(before=0, keyword='fix links'))['items'])
+
+    def test_source_round_is_not_access_to_failures_or_new_contract(self):
+        task = dict(task_id=self.call(self.a, 'post', POST)['task_id'])
+        old = self.call(self.b, 'take', task | dict(version=1))['attempt_id']
+        self.call(self.b, 'abandon', dict(attempt_id=old, body='private failure'))
+        self.plan.update(attempt_id=old)
+        ref = self.offer()
+        self.call(self.c, 'take', task | dict(version=2))
+        self.reject('not_found', self.c, 'offer-handoff', self.plan | dict(member_id=self.bid))
+        before = self.call(self.a, 'show', task)
+        self.call(self.c, 'decide-handoff', ref | dict(response='accept'))
+        detail = self.call(self.c, 'handoff', ref)
+        self.assertEqual(detail['attempt_id'], old)
+        self.assertNotIn('private failure', str(detail))
+        self.assertNotIn('private failure', str(self.call(self.c, 'failures', task | dict(before=0))))
+        self.reject('not_found', self.c, 'messages', dict(attempt_id=old, before=0))
+        self.assertEqual(self.call(self.a, 'show', task), before)
+        self.assert_ledger(3000)
+
+    def test_paging_race_restrictions_and_pending_expiry(self):
+        ids = {self.offer(str(i))['handoff_id'] for i in range(21)}
+        page = self.call(self.c, 'handoffs', dict(before=0))
+        ref = dict(handoff_id=page['next_before'])
+        race = self.race((self.b, 'decide-handoff', ref | dict(response='withdraw'), 'stop'),
+                         (self.c, 'decide-handoff', ref | dict(response='accept'), 'yes'))
+        self.assertEqual(race.count('handoff_changed'), 1)
+        last, = self.call(self.c, 'handoffs', dict(before=ref['handoff_id']))['items']
+        self.assertEqual([r['handoff_id'] for r in page['items'] + [last]], sorted(ids, reverse=True))
+        report = self.call(self.b, 'report', dict(member_id=self.cid, body='report'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='test'))
+        ref = dict(handoff_id=last['handoff_id'])
+        self.reject('restricted', self.c, 'decide-handoff', ref | dict(response='accept'))
+        self.reject('restricted', self.c, 'offer-handoff', self.plan | dict(member_id=self.bid))
+        self.call(self.c, 'decide-handoff', ref | dict(response='decline'))
+        self.assertNotIn('purpose', self.call(self.c, 'handoff', ref))
+        withdrawn = self.offer('withdraw')
+        self.call(self.b, 'decide-handoff', withdrawn | dict(response='withdraw'), 'withdraw')
+        self.assertNotIn('goal', self.call(self.b, 'handoff', withdrawn))
+        self.now = deadline_after(NOW, 60)
+        ref = dict(handoff_id=page['items'][0]['handoff_id'])
+        self.reject('handoff_changed', self.c, 'decide-handoff', ref | dict(response='accept'), 'late')
+        self.reject('handoff_changed', self.c, 'decide-handoff', withdrawn | dict(response='accept'), 'retry')
+        self.assertFalse(self.call(self.c, 'handoffs', dict(before=0))['items'])
+        self.assertEqual(self.call(self.c, 'me')['pending_handoff_count'], 0)
+
+
 class PeerReviews(GuildTest):
     def setUp(self):
         super().setUp()

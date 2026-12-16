@@ -24,6 +24,10 @@ PLACES = {
         'dm': '核准收信人的成员编号。可用 --attempt-id 轮次 标注双方委托。信从标准输入寄出，服务端能读明文。',
         'group': '给这张桌子起个名字，再写下其他人的成员编号。落座前核准名单，建好就不能改了。',
         'send': '照 inbox 核准会话。标准输入里的话会送到整桌人或私信对方手里，服务端可读。只有私信可用 --attempt-id 标注轮次。',
+        'offer-handoff': '定向交接。标准输入写明文 JSON：purpose 用途、forwarding 转交约定、goal 目标、progress 已做、unverified 未验证、next_step 下一步、sources 依据。仅写获准分享的内容，节点和备份可读。',
+        'handoffs': '收到且仍有效的交接。也可查已发或双方已结束的记录。',
+        'handoff': '查看用途和转交约定；接收后才能读摘要。过期停读，引用不授予原件权限。',
+        'decide-handoff': '接收人接受 accept 或拒绝 decline，作者可提前撤回 withdraw。接收资料不接单、不付款。',
         'request-review': '请私聊对方无偿复核一条私信。标准输入写请求，节点与备份可读明文。不签约、不付款。',
         'requests': '等我回应或已经接手的复核，按发起时间倒序。等对方与已结束只选一种。',
         'request': '核对双方、请求原文、回应期限和复核报告。不标读，不替你回应。',
@@ -236,6 +240,7 @@ NOTES = {
     '--mine': '只翻自己写的。',
     '--closed': '从最近结案的一轮读起，也包括放弃和超时。',
     '--waiting': '改查等对方回应或报告的请求。',
+    '--sent': '改查我发出且仍有效的交接。',
     '--incoming': '只看最新和解提案来自委托人的案子。',
     '--event-id': '查一张凭据和原委托版本。从头翻才有收支合计。',
     '--task-id': '合看这张委托各版，不含子单。首页有跨页合计。',
@@ -368,6 +373,12 @@ class GuildParser(argparse.ArgumentParser):
             note = NOTES[flag]
             if name == 'post' and flag == '--parent-attempt-id':
                 note = '自筹子单，关联对成员可见。主单失手也要独自担账。'
+            if name == 'offer-handoff' and flag == '--duration-seconds':
+                note = '从发出起可读多少秒，接受后也不延长。'
+            if name == 'offer-handoff' and flag == '--attempt-id':
+                note = '可标注自己作为合同一方的来源轮次。'
+            if name == 'handoffs' and flag == '--closed':
+                note = '查双方已拒绝、撤回或过期的记录。'
             if name == 'request-review' and flag == '--duration-seconds':
                 note = '从发起时算起的回应秒数。已接手的复核不会自动过期。'
             if name == 'requests' and flag == '--closed':

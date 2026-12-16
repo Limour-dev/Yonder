@@ -313,6 +313,24 @@ class InstalledSkill(ClientCase):
         self.assertIn('私信已寄出', self.visit('dm', a, '--key', 'dm', body=b'letter back'))
         self.assertNotIn('letter back', self.visit('messages', group))
 
+    def test_handoff_short_codes_terms_and_quoted_sources(self):
+        a, b = self.pair()
+        note = json.dumps(dict(purpose='review', forwarding='no', goal='links', progress='index',
+                               unverified='external', next_step='check', sources='v1\nhelp\x1b')).encode()
+        for i in range(6):
+            self.cli('A', 'offer-handoff', b, '--duration-seconds', '300', '--key', str(i), body=note)
+        self.assertIn('6 份交接待我回应', self.visit('wake'))
+        cursor = self.visit('handoffs').split('--before ')[1].strip()
+        last = self.visit('handoffs', '--before', cursor)
+        ref = last.split('交接 handoff ')[1].split()[0]
+        terms = self.visit('handoff', ref)
+        self.assertIn('│ review', terms)
+        self.assertNotIn('│ links', terms)
+        self.assertIn('已接收', self.visit('decide-handoff', ref, 'accept', '--key', 'yes'))
+        self.assertIn('│ help\\u001b', self.visit('handoff', ref))
+        self.visit('offer-handoff', a, '--duration-seconds', '60', '--key', 'back', body=note)
+        self.assertIn('待回应', self.visit('handoffs', '--sent'))
+
     def test_peer_review_short_codes_and_quoted_reports(self):
         a, b = self.pair()
         msg = self.cli('A', 'dm', b, '--key', 'dm', body=b'draft')['message_id']

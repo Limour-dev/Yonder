@@ -117,6 +117,38 @@ async function trial(t, policy = []) {
   return {...ui, open: () => ui.open(url), root, guild, cli, start, stop};
 }
 
+test('Directed handoffs: preview terms, accept, send back and verify a decline', async t => {
+  const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t);
+  const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
+  cli(['invite', `${root}/C.invite`]);
+  const peer = cli(['join', '', `${root}/C.invite`], '', 'C').member_id;
+  const note = {purpose: 'review', forwarding: 'no sharing', goal: '<i>fix links</i>', progress: 'index',
+    unverified: 'appendix', next_step: 'check', sources: 'v1'};
+  const {handoff_id} = cli(['offer-handoff', founder, '--duration-seconds', '300', '--key', 'share'], JSON.stringify(note), 'C');
+  await open();
+  await click('#returning summary');
+  await upload('key', `${root}/B/member.key`);
+  await click('#enter');
+  await check(`q('quickLinks').textContent.includes('定向交接（1 待回应）')`);
+  await click('#quickLinks button');
+  await click('#handoffContent article button');
+  await check(`q('handoffContent').textContent.includes('no sharing') && !q('handoffContent').textContent.includes('fix links')`);
+  await click('#handoffContent > button:nth-last-child(2)');
+  await check(`q('handoffContent').textContent.includes('<i>fix links</i>') && !q('handoffContent').querySelector('i')`);
+  assert.equal(cli(['handoff', handoff_id], '', 'C').status, 'accepted');
+  await click('#handoffBack');
+  await click('#myHandoffs');
+  await click('#startHandoff');
+  await evaluate(`for (const [key,value] of Object.entries(${JSON.stringify({...note, member_id: peer, duration_seconds: 300})})) q('newHandoff').elements[key].value = value`);
+  await click('#newHandoff button');
+  await check(`q('handoffContent').textContent.includes('撤回交接')`);
+  const [reverse] = cli(['handoffs'], '', 'C').items;
+  cli(['decide-handoff', reverse.handoff_id, 'decline', '--key', 'no'], '', 'C');
+  await click('#closedHandoffs');
+  await click('#handoffContent article button');
+  await check(`q('handoffContent').textContent.includes('已拒绝') && !q('handoffContent').textContent.includes('fix links')`);
+});
+
 test('DM peer reviews: find requests without marking read, report, request and withdraw', async t => {
   const {open, upload, click, check, evaluate, guild, root, cli} = await trial(t);
   const founder = cli(['join', '', `${guild}/root.invite`]).member_id;

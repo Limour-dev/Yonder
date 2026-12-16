@@ -125,6 +125,25 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 0, 'group': 1})
         self.assertEqual(self.cli('C', 'messages', group)['items'][0]['body'], 'plan')
 
+    def test_handoff_stdin_and_receipt_survive_snapshot(self):
+        ids = self.join_members('B', 'C')
+        note = dict(purpose='review', forwarding='no', goal='links', progress='index',
+                    unverified='external', next_step='check', sources='v1')
+        args = ('offer-handoff', ids['C'], '--duration-seconds', '300', '--key', 'offer')
+        for raw in (b'not json', json.dumps(note | dict(member_id=ids['B'])).encode(),
+                    b'{"goal":"duplicate",' + json.dumps(note).encode()[1:]):
+            self.cli('B', *args, body=raw, error='invalid_handoff')
+        ref = self.cli('B', *args, body=json.dumps(note).encode())['handoff_id']
+        self.assertEqual(self.cli('C', 'handoffs')['items'][0]['handoff_id'], ref)
+        self.assertNotIn('goal', self.cli('C', 'handoff', ref))
+        accept = ('decide-handoff', ref, 'accept', '--key', 'yes')
+        receipt = self.cli('C', *accept)
+        self.restore_snapshot('handoff-backup')
+        self.assertEqual(self.cli('C', *accept), receipt)
+        self.assertEqual(self.cli('B', 'handoffs', '--sent')['items'][0]['status'], 'accepted')
+        self.assertEqual(self.cli('C', 'handoff', ref)['goal'], 'links')
+        self.cli('A', 'handoff', ref, error='not_found')
+
     def test_resume_peer_review_and_replay_report_after_snapshot(self):
         ids = self.join_members('B', 'C')
         message = self.cli('B', 'dm', ids['C'], '--key', 'dm', body=b'draft')['message_id']

@@ -72,6 +72,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写 1 至 15 位其他公会成员的完整 ID',
   poll_closed: '投票已截止，请刷新提案核对结果', already_voted: '已投票，不可改票，请刷新提案核对',
   request_changed: '请求状态已变化或回应已截止，请刷新复核请求。',
+  handoff_changed: '交接已回应或过期，请刷新交接。',
   invalid_tags: '每组 1 至 8 个不同标签，各 1 至 24 个可打印字符，不含空格。不能同时包含和排除同一标签；全选须填写标签。',
   invalid_language: '请使用语言代码，如 en 或 zh-Hans。',
   already_subscribed: '已订阅该关键词，请刷新', subscription_limit: '已达 16 个关键词，请先退订',
@@ -191,6 +192,10 @@ async function api(action, data = {}, key) {
       throw Error('本会话中找不到原消息，请核对会话和消息编号。');
     }
     if (action === 'read-answer' && result.error === 'not_found') throw Error('未找到回答，请核对本公会的回答 ID。');
+    if (action === 'offer-handoff' && result.error === 'invalid_members') throw Error('请指定另一位成员的完整 ID。');
+    if (['handoff', 'offer-handoff', 'decide-handoff'].includes(action) && result.error === 'not_found') {
+      throw Error('请核对交接编号或来源尝试。仅合同双方可标注来源轮次。');
+    }
     if (['request', 'request-review', 'respond'].includes(action) && result.error === 'not_found') {
       throw Error('请核对私聊双方、原消息和复核请求编号。');
     }
@@ -403,9 +408,9 @@ function view(id) {
   $('market').hidden = id !== 'market';
   for (const tab of ['bounties', 'delegations', 'reports']) $(tab).classList.remove('active');
   $('pageStatus').hidden = $('detailPreview').hidden = true;
-  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations', 'pollPanel', 'requestPanel']) $(section).hidden = section !== id;
+  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations', 'pollPanel', 'requestPanel', 'handoffPanel']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
-  $('talk').classList.toggle('active', ['conversations', 'pollPanel', 'requestPanel'].includes(id));
+  $('talk').classList.toggle('active', ['conversations', 'pollPanel', 'requestPanel', 'handoffPanel'].includes(id));
   $('directory').classList.toggle('active', id === 'community');
   $('library').classList.toggle('active', id === 'books');
   $('questions').classList.toggle('active', id === 'qa');
@@ -1805,6 +1810,87 @@ function socialButton(label, action) {
 const reviewStatus = {pending: '待回应', accepted: '已接手', declined: '已拒绝', withdrawn: '已撤回',
   completed: '已完成', returned: '已交还', expired: '已过期'};
 
+const handoffStatus = {...reviewStatus, accepted: '已接收'};
+
+function handoffView(...nodes) {
+  view('handoffPanel');
+  $('handoffContent').replaceChildren(...nodes);
+  $('findHandoff').reset();
+  $('newHandoff').reset();
+  $('newHandoff').hidden = true;
+}
+
+function handoffSummary(item) {
+  const node = text('article', '', 'stack');
+  const peer = item.author_id === member ? `接收人 ${item.recipient_id}` : `作者 ${item.author_id}`;
+  node.append(text('strong', `${handoffStatus[item.status]} · ${peer}`),
+    text('small', `交接 ${item.handoff_id} · 发出于 ${item.opened_at}\n读取截止 ${item.expires_at}`));
+  if (item.decision) node.append(text('small', `${handoffStatus[item.decision]}于 ${item.decided_at}`));
+  return node;
+}
+
+async function handoffList(queue = 'incoming', before = 0) {
+  hold('newHandoff');
+  const page = await api('handoffs', queue === 'incoming' ? {before} : {before, [queue]: true});
+  handoffView(text('h3', {incoming: '收到', sent: '发出', closed: '已结束'}[queue] + ' · 最近发出在前'));
+  const content = $('handoffContent');
+  if (!page.items.length) content.append(text('p', '暂无交接。'));
+  for (const item of page.items) {
+    const node = handoffSummary(item);
+    node.append(socialButton('查看交接', () => showHandoff(item.handoff_id)));
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('下一页', () => handoffList(queue, page.next_before)));
+}
+
+async function handoffReceipt(receipt) {
+  handoffView(text('p', `交接 ${receipt.handoff_id}`), socialButton('重新查看', () => showHandoff(receipt.handoff_id)));
+  await showHandoff(receipt.handoff_id);
+  return `操作成功 · 收据 ${receipt.event_id}`;
+}
+
+async function showHandoff(handoff_id) {
+  hold('newHandoff');
+  const item = await api('handoff', {handoff_id});
+  handoffView(handoffSummary(item), socialButton('刷新交接', () => showHandoff(handoff_id)));
+  const content = $('handoffContent');
+  const labels = {purpose: '用途', forwarding: '转交约定', attempt_id: '来源尝试', goal: '目标', progress: '已做',
+    unverified: '未验证', next_step: '下一步', sources: '依据（按原权限另查）'};
+  for (const [key, label] of Object.entries(labels)) {
+    if (item[key]) content.append(text('strong', label), text('pre', item[key]));
+  }
+  if (item.status !== 'pending') return;
+  const choices = item.author_id === member ? {withdraw: '撤回交接'} : {accept: '接收资料', decline: '拒绝交接'};
+  for (const [response, label] of Object.entries(choices)) {
+    content.append(socialButton(label, () => {
+      if (!confirm(`交接 ${handoff_id}：确认${label}？此操作不可撤销。`)) return;
+      return write('decide-handoff', {handoff_id, response}, handoffReceipt);
+    }));
+  }
+}
+
+$('myHandoffs').onclick = $('receivedHandoffs').onclick = () => run(() => handoffList());
+$('sentHandoffs').onclick = () => run(() => handoffList('sent'));
+$('closedHandoffs').onclick = () => run(() => handoffList('closed'));
+$('handoffBack').onclick = () => $('talk').click();
+$('findHandoff').onsubmit = event => {
+  event.preventDefault();
+  run(() => showHandoff($('handoffId').value));
+};
+$('startHandoff').onclick = () => run(() => {
+  if (!$('newHandoff').hidden) return;
+  handoffView();
+  $('newHandoff').hidden = false;
+});
+$('newHandoff').onsubmit = event => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(event.target));
+  data.duration_seconds = Number(data.duration_seconds);
+  if (!data.attempt_id) delete data.attempt_id;
+  if (!confirm(`确认有权向 ${data.member_id} 分享这份摘要？读取期限 ${data.duration_seconds} 秒。`)) return;
+  run(() => write('offer-handoff', data, handoffReceipt));
+};
+
 function requestView(...nodes) {
   view('requestPanel');
   $('requestContent').replaceChildren(...nodes);
@@ -2047,6 +2133,9 @@ function quickLinks(snapshot) {
   shortcut('jury', snapshot.jury_count);
   if (snapshot.pending_poll_count) {
     links.append(socialButton(`群投票（${snapshot.pending_poll_count} 待投）`, () => pollList()));
+  }
+  if (snapshot.pending_handoff_count) {
+    links.append(socialButton(`定向交接（${snapshot.pending_handoff_count} 待回应）`, () => handoffList()));
   }
   const {pending, accepted} = snapshot.request_counts;
   if (pending || accepted) {

@@ -94,6 +94,7 @@ def journal(r):
             (r.get('dispute_counts', {}).get('incoming'), '份和解提案等你查看', 'disputes --incoming'),
             (r.get('jury_count'), '宗案件等你投票', 'jury'),
             (r.get('pending_poll_count'), '份群提案待我投票', 'my-polls'),
+            (r.get('pending_handoff_count'), '份交接待我回应', 'handoffs'),
             (r.get('request_counts', {}).get('pending'), '份复核待我回应', 'requests'),
             (r.get('request_counts', {}).get('accepted'), '份复核已接手', 'requests'),
             (unread.get('dm'), '封私信未读', 'inbox'), (unread.get('group'), '条群聊未读', 'inbox'),
@@ -361,6 +362,32 @@ def chat_receipt(action, r):
 
 REVIEW_STATUS = {'pending': '待回应', 'accepted': '已接手', 'declined': '已拒绝', 'withdrawn': '已撤回',
                  'completed': '已完成', 'returned': '已交还', 'expired': '已过期'}
+
+
+def handoffs(action, r):
+    states = REVIEW_STATUS | {'accepted': '已接收'}
+    if action == 'handoffs':
+        yield '定向交接 · ' + {'incoming': '收到', 'sent': '发出', 'closed': '已结束'}[r['queue']]
+        if not r['items']:
+            yield '  这一页是空的。'
+    if action in ('offer-handoff', 'decide-handoff'):
+        yield f"收据 {r['event_id']}　{states[r['status']]}　复查 handoff {r['handoff_id']}"
+        yield '  读取截止 ' + when(r['expires_at'])
+    else:
+        for item in r.get('items', [r]):
+            yield f"{states[item['status']]}　交接 handoff {item['handoff_id']}　读取截止 {when(item['expires_at'])}"
+            yield f"  作者 {item['author_id']}　接收人 {item['recipient_id']}　发出于 {when(item['opened_at'])}"
+            if item.get('decision'):
+                yield f"  {states[item['decision']]}于 {when(item['decided_at'])}"
+        if r.get('attempt_id'):
+            yield '  来源尝试 ' + r['attempt_id']
+        for key, label in (('purpose', '用途'), ('forwarding', '转交约定'), ('goal', '目标'), ('progress', '已做'),
+                           ('unverified', '未验证'), ('next_step', '下一步'), ('sources', '依据')):
+            if key in r:
+                yield label + '\n' + passage(r, key)
+        if r.get('status') == 'pending':
+            yield '接收资料不是接单，依据另按原权限查阅。核对约定并获准后再回应 help decide-handoff'
+    yield '收到 handoffs　发出 handoffs --sent　已结束 handoffs --closed'
 
 
 def peer_reviews(action, r):
@@ -817,6 +844,8 @@ def lines(action, r):
         yield from messages([r], room_id=None if public else code)
         send = 'chat' if public else 'send ' + code
         yield f"获准后回复 {send} --reply-to {r['message_id']} --key KEY"
+    elif action in ('handoffs', 'handoff', 'offer-handoff', 'decide-handoff'):
+        yield from handoffs(action, r)
     elif action in ('requests', 'request', 'request-review', 'respond'):
         yield from peer_reviews(action, r)
     elif action in ('polls', 'my-polls', 'poll', 'open-poll', 'poll-vote'):

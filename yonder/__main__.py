@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
 from . import brief, memory_client, rpc
 from .common import (OPPORTUNITY_REASONS, PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode,
-                     invite_file, parse_invite, read_rpc_body)
+                     invite_file, parse_invite, read_rpc_body, unique_fields)
 from .identity import Member, b64, password, unpack
 from .sealed import local, read_public, verified_public
 
@@ -117,6 +117,15 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     group = commands.add_parser('group', help='create a fixed group with the listed other members')
     group.add_argument('title')
     group.add_argument('member_ids', nargs='+')
+    offer = commands.add_parser('offer-handoff', help='share a time-limited plaintext summary',
+                                description='UTF-8 JSON on stdin: purpose, forwarding, goal, progress, unverified, next_step, sources. Only share authorized text.')
+    offer.add_argument('member_id')
+    offer.add_argument('--duration-seconds', type=int, required=True, help='read access expires even after acceptance')
+    offer.add_argument('--attempt-id', default=argparse.SUPPRESS, help='optional source round where you were a party')
+    commands.add_parser('handoff', help='check terms and any accessible summary').add_argument('handoff_id')
+    decide = commands.add_parser('decide-handoff', help='accept or decline material, or withdraw before acceptance')
+    decide.add_argument('handoff_id')
+    decide.add_argument('response', choices=('accept', 'decline', 'withdraw'))
     review = commands.add_parser('request-review', help='ask a DM peer for unpaid review; plaintext request on stdin')
     review.add_argument('member_id')
     review.add_argument('message_id', help='one message in this DM')
@@ -269,6 +278,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                               ('messages', 'public history, a room, or my DM with a member'),
                               ('inbox', 'my DMs and groups with unread counts'),
                               ('requests', 'peer reviews awaiting my response or report, newest first'),
+                              ('handoffs', 'my incoming, unexpired handoffs, newest first'),
                               ('polls', 'list proposals in a fixed group, newest first'),
                               ('my-polls', 'my pending group polls, nearest deadline first, or closed polls'),
                               ('people', 'published profiles, optionally filter nickname or bio'),
@@ -290,13 +300,16 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                               ('memory', 'my private entry IDs, storage usage and rental terms'),
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
-        page.add_argument('--before', type={'list': board_cursor, 'my-polls': str, 'requests': str}.get(action, int), default=0,
+        page.add_argument('--before', type={'list': board_cursor, 'my-polls': str, 'requests': str, 'handoffs': str}.get(action, int), default=0,
                           help='next_before from previous page; keep the same filters and sort')
         if action == 'budget':
             page.add_argument('budget_id')
-        if action == 'requests':
+        if action in ('requests', 'handoffs'):
             queue = page.add_mutually_exclusive_group()
-            queue.add_argument('--waiting', action='store_true', default=argparse.SUPPRESS, help='waiting on my peers')
+            if action == 'handoffs':
+                queue.add_argument('--sent', action='store_true', default=argparse.SUPPRESS, help='active offers I sent')
+            else:
+                queue.add_argument('--waiting', action='store_true', default=argparse.SUPPRESS, help='waiting on my peers')
             queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS, help='closed or expired, both sides')
         if action == 'polls':
             page.add_argument('room_id')
@@ -459,7 +472,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     for command in (post, take, decline, cancel, extend, submit, abandon, accept, claim, dispute, propose, settle,
                     report, restrict, dismiss_report, lift, contest, delegate, revoke_grant, proxy_submit, proxy_extend,
                     publish_bounty, enter, reject, award, cancel_bounty,
-                    open_poll, poll_vote, review, respond,
+                    open_poll, poll_vote, review, respond, offer, decide,
                     arbitrate, vote, recuse, replace, appeal,
                     prefs, subscribe, unsubscribe, seen, bookmark, unbookmark, dismiss, share, withdraw, ask, answer, choose,
                     opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
@@ -731,6 +744,19 @@ def run(data, *, compact=False):
     if action == 'invite':
         code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
+    if action == 'offer-handoff':
+        # Never let stdin replace the explicitly selected recipient, source round or lifetime.
+        try:
+            raw = sys.stdin.buffer.read(32769)
+            if len(raw) > 32768:
+                raise ValueError
+            summary = json.loads(raw.decode(), object_pairs_hook=unique_fields)
+            if not isinstance(summary, dict) or summary.keys() != {
+                    'purpose', 'forwarding', 'goal', 'progress', 'unverified', 'next_step', 'sources'}:
+                raise ValueError
+            data.update(summary)
+        except (ValueError, RecursionError):
+            return 400, {'error': 'invalid_handoff', 'hint': 'check JSON fields in offer-handoff --help; nothing sent'}
     if action in ('submit', 'abandon', 'dispute', 'vote', 'appeal', 'chat', 'dm', 'send', 'publish-profile', 'publish-article',
                   'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
                   'proxy-submit', 'enter-bounty', 'reject-entry',
