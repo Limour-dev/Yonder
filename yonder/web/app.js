@@ -1645,9 +1645,9 @@ $('groupForm').onsubmit = event => {
   }));
 };
 
-async function thread(room_id, {unread = false, before = 0, origin, labeled = false} = {}) {
+async function thread(room_id, {unread = false, before = 0, origin, filter} = {}) {
   if (!before) hold('compose', 'groupForm');
-  const target = labeled ? {attempt_id: origin.attempt_id} : room_id ? {room_id} : {};
+  const target = filter ? {[filter]: origin.attempt_id} : room_id ? {room_id} : {};
   const page = unread ? await api('unread', target) : await api('messages', {...target, before});
   renderThread(page, {unread, before, origin});
 }
@@ -1668,25 +1668,33 @@ function renderThread(page, {unread, before, origin}) {
     }
   }
   $('messages').append(...items.map(item => chatLine(item, origin)));
-  const labeled = Boolean(page.attempt_id);
+  const outside = Boolean(page.outside_attempt_id);
+  const filter = outside ? 'outside_attempt_id' : page.attempt_id ? 'attempt_id' : null;
   const counts = room.unread_by_label;
   const summary = $('labelCounts');
   summary.hidden = !counts;
   summary.textContent = '';
   if (counts) {
     summary.textContent = `会话未读来信：本轮 ${counts.matching}，其他轮次 ${counts.other}，未标注 ${counts.unlabeled}。`;
-    if (counts.other || counts.unlabeled) summary.append('筛选外还有未读。若补充对不上，请查看全部历史，向对方确认轮次。');
+    if (outside) summary.append('这里只列对方标注其他轮次或未标注的来信，包括已读。');
+    else if (counts.other || counts.unlabeled) summary.append('筛选外还有未读。若补充对不上，请向对方确认轮次。');
   }
-  if (!items.length && !before) $('messages').append(text('p', labeled ? '没有标注本轮的私聊。' :
+  if (!items.length && !before) $('messages').append(text('p', outside ? '没有筛选外来信。' :
+    filter ? '没有标注本轮的私聊。' :
     unread ? '未读已清空。可刷新历史查看完整对话。' : '还没有消息。'));
   $('latest').hidden = false;
-  $('latest').textContent = labeled ? '查看全部历史' : '刷新历史';
+  $('latest').textContent = filter ? '查看全部历史' : '刷新历史';
   $('latest').onclick = () => run(() => thread(room_id, {origin}));
-  $('attemptMessages').hidden = !origin;
-  $('attemptMessages').textContent = labeled ? '刷新本轮标注' : '只看标注本轮的私聊';
-  $('attemptMessages').onclick = origin ? () => run(() => thread(room_id, {origin, labeled: true})) : null;
+  function filterButton(id, key, label, refresh) {
+    const button = $(id);
+    button.hidden = !origin;
+    button.textContent = filter === key ? refresh : label;
+    button.onclick = origin ? () => run(() => thread(room_id, {origin, filter: key})) : null;
+  }
+  filterButton('attemptMessages', 'attempt_id', '只看标注本轮的私聊', '刷新本轮标注');
+  filterButton('outsideMessages', 'outside_attempt_id', '查看筛选外来信（含已读）', '刷新筛选外来信');
   $('older').hidden = !page.next_before;
-  $('older').onclick = () => run(() => thread(room_id, {before: page.next_before, origin, labeled}));
+  $('older').onclick = () => run(() => thread(room_id, {before: page.next_before, origin, filter}));
   $('loadUnread').hidden = !room_id;
   $('loadUnread').textContent = `会话最早未读（共 ${room.unread ?? 0} 条）`;
   $('loadUnread').onclick = () => run(() => thread(room_id, {unread: true, origin}));
@@ -1704,7 +1712,7 @@ $('talk').onclick = $('openChat').onclick = () => run(async () => {
   $('roomName').textContent = '公屏';
   $('audience').textContent = '';
   for (const id of ['proposal', 'contactContext', 'inbox']) $(id).replaceChildren();
-  for (const id of ['moreRooms', 'groupForm', 'compose', 'older', 'loadUnread', 'ack', 'latest', 'attemptMessages', 'labelCounts']) $(id).hidden = true;
+  for (const id of ['moreRooms', 'groupForm', 'compose', 'older', 'loadUnread', 'ack', 'latest', 'attemptMessages', 'outsideMessages', 'labelCounts']) $(id).hidden = true;
   $('thread').hidden = false;
   $('messages').replaceChildren(...(old?.items ?? []).map(item => chatLine(item)));
   await Promise.all([inbox(), thread(null)]);

@@ -115,8 +115,9 @@ def query(db, actor, action, data, now, page, page_size):
         result['total_unread'] = db.execute(f'SELECT coalesce(sum(unread),0) FROM ({ROOMS})', (actor,)).fetchone()[0]
         return result
     room_id = data.get('room_id', 'public')
-    attempt = data.get('attempt_id')
-    scope = {'attempt_id': attempt} if attempt else {}
+    scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id') if key in data}
+    outside = scope.get('outside_attempt_id')
+    attempt = outside or scope.get('attempt_id')
     if action == 'messages' and (attempt or 'member_id' in data):
         peer = attempt_peer(db, actor, attempt) if attempt else data['member_id']
         _, room_id = find_dm(db, actor, peer)
@@ -139,7 +140,11 @@ def query(db, actor, action, data, now, page, page_size):
     if action == 'unread':
         return {'room': room, 'items': incoming(db, actor, room, now, page_size)}
     sql, params = MESSAGES, [now, room_id]
-    if attempt:
+    if outside:
+        # IS NOT includes unlabelled mail (NULL). Search both sides of the read cursor.
+        sql += ' AND m.sender!=? AND m.attempt_id IS NOT ?'
+        params.extend((actor, outside))
+    elif attempt:
         sql += ' AND m.attempt_id=?'
         params.append(attempt)
     if before:

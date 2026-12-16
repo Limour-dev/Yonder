@@ -270,14 +270,24 @@ def inbox(r):
 
 def conversation(action, r):
     place = r.get('room')
-    if r.get('attempt_id'):
-        yield f"私信 · 只看标注轮次 {r['attempt_id']} 的信。"
+    outside = r.get('outside_attempt_id')
+    attempt = outside or r.get('attempt_id')
+    if attempt:
+        if outside:
+            yield f'私信 · 轮次 {attempt} 筛选外的来信（含已读）：其他轮次或未标注。'
+        else:
+            yield f'私信 · 只看标注轮次 {attempt} 的信。'
         if place:
             counts = place['unread_by_label']
             yield (f"  会话未读来信：本轮 {counts['matching']}，其他轮次 {counts['other']}，"
                    f"未标注 {counts['unlabeled']}。")
-            if counts['other'] or counts['unlabeled']:
-                yield '  筛选外还有未读。若补充对不上，获准后查看全部往来，向对方确认轮次。'
+            if outside:
+                yield f'  回看本轮标注 messages --attempt-id {attempt}'
+            else:
+                if counts['other'] or counts['unlabeled']:
+                    yield '  筛选外还有未读。若补充对不上，向对方确认轮次。'
+                if place['read_seq'] or counts['other'] or counts['unlabeled']:
+                    yield f'  获准后查筛选外来信（含已读） messages --outside-attempt-id {attempt}'
         yield '  私信不替代正式交付，也不是付款授权。'
     if not place:
         yield '信箱 · 你们还没有私信往来。\n拟第一封信 dm　回信箱 inbox'
@@ -306,7 +316,7 @@ def conversation(action, r):
         yield '\n向全公会发言 chat　名册 people　回大厅 lobby'
         return
     code = place['room_id']
-    if r.get('attempt_id'):
+    if attempt:
         yield '查看全部往来 messages ' + code
     if pending and items:
         if r.get('more') or place['unread'] > len(items):

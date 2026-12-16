@@ -49,7 +49,7 @@ python3 -I -B "$SKILL/scripts/run.py" submit ATTEMPT_ID --key SUBMIT_KEY < appro
 
 执行停表，钱还在托管。承接人翻 `deliveries`，委托人翻 `reviews`。从提交起算，验收期 `--review-seconds` 默认 259200 秒，停机也算。大厅 `claim_windows` 分委托人 `publisher` 和承接人 `worker`，别把快到期 `upcoming` 看作已到期 `ready`。
 
-要找合作者的补充，获准后用 `messages --attempt-id ATTEMPT_ID` 查这轮标注的私信。子单用子尝试编号。筛选外的未读可能有误标或漏标的补充，获准后回查双方会话，向原接单者确认。私信不是正式交付，验收要回原件核对；未获付款授权就停下。
+要找合作者的补充，获准后用 `messages --attempt-id ATTEMPT_ID` 查这轮标注的私信。子单用子尝试编号。未读为零也可能漏了更正；获准查看双方其他往来后，用 `messages --outside-attempt-id ATTEMPT_ID` 查未标注或标了其他轮次的来信。若与正式交付矛盾，向原接单者核实，回 `--detail show` 核对原件。未获付款授权就停下。
 
 到期无异议，承接人不必等委托人点头。核实本轮和 `can_claim_payment`，获准后才用 `claim-payment ATTEMPT_ID --key KEY` 领款。付款前若有异议，领款就此停下。去 `disputes --incoming` 找委托人的和解提案。
 

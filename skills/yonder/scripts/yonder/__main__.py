@@ -268,6 +268,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                                 help='my existing DM with this member ID; does not mark read')
             target.add_argument('--attempt-id', default=argparse.SUPPRESS,
                                 help='only DMs explicitly labeled with this attempt of mine; does not mark read')
+            target.add_argument('--outside-attempt-id', default=argparse.SUPPRESS,
+                                help='incoming DMs from the same peer with other or no labels, including read mail')
         if action == 'question':
             page.add_argument('question_id')
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS,

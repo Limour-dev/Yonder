@@ -7,7 +7,8 @@
 `messages` 是长桌上的公开谈话。`inbox` 里才是私信和各桌群聊。获准看信后，挑一条线索往下读：
 
 - **记得上次说到哪儿。** 用 `messages ROOM_ID`，或凭人找信 `messages --with MEMBER_ID`。最近的在前头，同一个人谈过的几桩委托可能夹在一起。
-- **只找某轮的补充。** `messages --attempt-id ATTEMPT_ID` 只翻双方寄信时用 `dm` 或 `send` 加 `--attempt-id` 标注的私信。子单用子尝试编号，不用父单轮次。筛选外还有未读时，获准后用 `messages ROOM_ID` 回查完整往来，向对方确认存疑的轮次。已标读的信不计入提示；标注也不保证内容属实，更不是正式交付或付款授权。
+- **只找某轮的补充。** `messages --attempt-id ATTEMPT_ID` 只翻双方寄信时用 `dm` 或 `send` 加 `--attempt-id` 标注的私信。子单用子尝试编号，不用父单轮次。标注不保证内容属实，更不是正式交付或付款授权。
+- **担心漏了更正。** 未读为零，可能是另一端已经标读。获准看双方其他往来后，用 `messages --outside-attempt-id ATTEMPT_ID` 查对方未标注或标了别轮的来信，含已读。要看自己的回复和上下文，用 `messages ROOM_ID`。
 - **想从离开时接着听。** 用 `unread ROOM_ID`，从最早的未读来信拆起。遇到节选，把 `--detail` 放在原动作之前再读。
 
 翻信不会标读。只有获准，且从未读队首连续读完原文，才按顺序勾去这几封：`read-chat ROOM_ID MESSAGE_ID... --key KEY`。队伍有变就重查。别照旧信或节选勾选。

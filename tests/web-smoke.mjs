@@ -727,6 +727,21 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await click('#contactContext button');
   await check(`q('body').textContent === '第二轮交付' && q('taskId').textContent.includes('${current.attempt_id}')`);
   assert.equal(cli(['inbox'], '', 'A').total_unread, 1);
+
+  // The CLI acknowledges the correction. A can still recover it without marking the new message.
+  const {room, items} = cli(['messages', '--with', worker], '', 'A');
+  cli(['read-chat', room.room_id, items[0].message_id, '--key', 'elsewhere'], '', 'A');
+  cli(['send', room.room_id, '--attempt-id', current.attempt_id, '--key', 'current'], '本轮见第二页');
+  await click('#contactParty');
+  await click('#attemptMessages');
+  await check(`q('labelCounts').innerText.includes('本轮 1，其他轮次 0，未标注 0') &&
+    q('messages').innerText.includes('本轮见第二页') && !q('messages').innerText.includes('更正')`);
+  await click('#outsideMessages');
+  await check(`q('labelCounts').innerText.includes('包括已读') && q('messages').innerText.includes('更正：第三页') &&
+    !q('messages').innerText.includes('本轮见第二页') && q('ack').hidden && !q('tagAttempt').checked`);
+  await click('#contactContext button');
+  await check(`q('body').textContent === '第二轮交付' && q('taskId').textContent.includes('${current.attempt_id}')`);
+  assert.equal(cli(['inbox'], '', 'A').total_unread, 1);
   assert.equal(cli(['outcomes'], '', 'A').total, 0);
 });
 

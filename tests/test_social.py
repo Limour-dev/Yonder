@@ -170,6 +170,14 @@ class Social(GuildTest):
         self.reject('not_found', self.a, 'dm', note)
         self.reject('not_found', self.c, 'messages', dict(before=0, attempt_id=second))
         self.assertIsNone(self.call(self.b, 'messages', dict(before=0, attempt_id=second))['room'])
+        outside = dict(before=0, outside_attempt_id=attempt)
+        self.reject('not_found', self.a, 'messages', outside)
+        self.assertIsNone(self.call(self.b, 'messages', dict(before=0, outside_attempt_id=second))['room'])
+        self.assertEqual(self.call(self.b, 'messages', outside)['items'], [])
+        self.reject('invalid_text', self.b, 'messages', dict(before=0, outside_attempt_id='public'))
+        for extra in (label, dict(member_id=self.cid), dict(room_id=receipt['room_id'])):
+            self.reject('invalid_fields', self.b, 'messages', outside | extra)
+        self.reject('invalid_fields', self.b, 'dm', dict(member_id=self.cid, body='x', outside_attempt_id=attempt))
         room = dict(room_id=receipt['room_id'])
         group = self.call(self.b, 'group', dict(title='same pair', member_ids=[self.cid]))
         self.reject('invalid_fields', self.b, 'send', label | dict(room_id=group['room_id'], body='group'))
@@ -215,6 +223,35 @@ class Social(GuildTest):
         self.assertEqual(updated['unread_by_label'], dict(matching=2, other=0, unlabeled=0))
         self.assertEqual(self.call(self.a, 'messages', query)['room']['unread_by_label'],
                          dict(matching=0, other=0, unlabeled=21))
+
+    def test_outside_attempt_pages_incoming_history_across_the_read_cursor(self):
+        task = self.call(self.a, 'post', POST)['task_id']
+        old = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
+        self.call(self.b, 'abandon', dict(attempt_id=old, body='stopped'))
+        current = self.call(self.b, 'take', dict(task_id=task, version=2), 'again')['attempt_id']
+        correction = self.call(self.b, 'dm', dict(member_id=self.aid, attempt_id=old, body='correction'))
+        room = dict(room_id=correction['room_id'])
+        self.call(self.a, 'read-chat', room | dict(message_ids=[correction['message_id']]))
+        self.call(self.b, 'send', room | dict(attempt_id=current, body='current'))
+        self.call(self.a, 'send', room | dict(body='own reply'))
+        for i in range(20):
+            self.call(self.b, 'send', room | dict(body=str(i)), str(i))
+        self.call(self.c, 'dm', dict(member_id=self.aid, body='different room'))
+
+        query = dict(before=0, outside_attempt_id=current)
+        first = self.call(self.a, 'messages', query)
+        self.assertEqual(first['outside_attempt_id'], current)
+        self.assertNotIn('attempt_id', first)
+        self.assertEqual([m['body'] for m in first['items']], list(map(str, range(19, -1, -1))))
+        last = self.call(self.a, 'messages', query | dict(before=first['next_before']))
+        item, = last['items']
+        self.assertEqual((item['body'], item['attempt_id'], last['next_before']), ('correction', old, None))
+        for page in (first, last):
+            self.assertEqual(page['room']['unread_by_label'], dict(matching=1, other=0, unlabeled=20))
+            self.assertEqual(page['room']['unread'], 21)
+        self.assertEqual(self.call(self.a, 'unread', room)['items'][0]['body'], 'current')
+        reply, = self.call(self.b, 'messages', query)['items']
+        self.assertEqual(reply['body'], 'own reply')
 
     def test_ack_exact_oldest_prefix_with_own_replies_and_late_arrivals(self):
         data = {'title': 'review', 'member_ids': [self.bid, self.cid]}

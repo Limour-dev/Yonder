@@ -52,7 +52,7 @@ python3 -m yonder show CHILD_TASK_ID
 
 **筛选外还有未读怎么办？** 例如 C 给第二轮补充了页码，却误选了第一轮。B 筛选第二轮时可能看不到任何补充。已有私聊时，`room.unread_by_label` 会把整个会话的未读来信分成三类：本轮 `matching`、其他轮次 `other`、未标注 `unlabeled`。三项之和是 `room.unread`，不计本人发言，不受翻页影响。已标读的旧信不会计入，数字为零也不能排除误标。
 
-1. 获准后点「查看全部历史」，或用 `python3 -m yonder messages ROOM_ID`。网页从本轮委托进来时，会注明哪些消息标注了其他轮次。查看完整历史不会替你确认已读。
+1. **另一端已标读，也能回查。** 获准查看双方其他往来后，点「查看筛选外来信（含已读）」，或用 `python3 -m yonder messages --outside-attempt-id CHILD_ATTEMPT_ID`。仍填要验收的第二轮编号，不必猜对方标到了哪一轮。只列这个人发给你的、标注其他轮次或未标注的私信，可能与本单无关。它与 `--attempt-id`、`--with` 和会话 ID 四选一；翻页保留原参数，另加 `--before NEXT_BEFORE`。想看自己的回复和前后文，点「查看全部历史」或用 `python3 -m yonder messages ROOM_ID`。两种查法都不标读。
 2. 若页码对不上，向原接单者说明要核对哪轮。例如 `printf '%s' '第三页是这轮的出处吗？' | python3 -m yonder send ROOM_ID --attempt-id CHILD_ATTEMPT_ID --key check-page-1`。请对方另发一条标注正确轮次的确认，不改写原信。
 3. 回到本轮委托，重新检查尝试编号、正式交付和当前状态。不要因为对方在私聊里催款就验收。
 
