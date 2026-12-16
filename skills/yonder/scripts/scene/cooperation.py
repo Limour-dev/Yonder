@@ -10,6 +10,17 @@ def partner_label(item):
 
 def space_work(action, r):
     labels = {'open': '待认领', 'claimed': '已认领', 'blocked': '阻塞', 'done': '已完成', 'progress': '进展'}
+    if action == 'work-checkpoints':
+        yield f"交接检查点 · work-item {r['work_id']} · 含以往认领，引用不授权"
+        if not r['items']:
+            yield '还没有检查点。'
+        for entry in r['items']:
+            current = '本轮最新 · ' if entry['checkpoint_id'] == r['checkpoint_id'] else ''
+            yield f"{current}版次 {entry['revision']} · {entry['checkpoint_id']}　{entry['author_id']}　{when(entry['created_at'])}"
+            yield passage(entry, 'body')
+        if any('body_preview' in entry for entry in r['items']):
+            yield '全文：原查询前加 --detail'
+        return
     if action == 'review-work':
         yield f"收据 {r['event_id']}　已追加独立复核 · 版次 {r['revision']} · 记录 {r['note_id']}　work-reviews {r['work_id']}"
         return
@@ -27,6 +38,10 @@ def space_work(action, r):
         return
     if action not in ('space-work', 'work-item'):
         yield f"收据 {r['event_id']}　{labels[r['status']]} · 版次 {r['revision']}　查看 work-item {r['work_id']}"
+        if action == 'offer-transfer':
+            yield '待对方明确接受，仍由原认领人负责。'
+        elif action == 'accept-transfer':
+            yield '已接手主认领，不转移合同或原件权限。'
         if r.get('expires_at'):
             yield f"  主认领至 {when(r['expires_at'])}"
         if r.get('partner_until'):
@@ -41,6 +56,8 @@ def space_work(action, r):
             yield f"  {item['claimant_id']} 认领至 {when(item['expires_at'])}"
         if item.get('partner_until'):
             yield partner_label(item)
+        if item.get('successor_id'):
+            yield f"  待接手 · {item['successor_id']} 至 {when(item['transfer_until'])}"
     if action == 'space-work':
         yield '发布 help open-work'
         return
@@ -54,15 +71,21 @@ def space_work(action, r):
         yield f"  上次记录 {r['note_id']} · {labels[r['note_kind']]}　{r['note_author_id']}　{when(r['noted_at'])}"
         yield passage(r, 'note')
         yield f"  查看独立复核 work-reviews {r['work_id']}　非记录作者且未认领者可用 help review-work"
+    yield f"  交接检查点 work-checkpoints {r['work_id']}"
     if r['status'] == 'open':
         yield '自愿认领 help claim-work'
     elif r['status'] != 'done':
         yield '双方：更新进展或阻塞 help update-work　续期 help renew-work　交还 help return-work'
         yield '仅主认领人可报完成或增删前置项 help work-dependency'
-        if r.get('partner_state') == 'invited':
+        yield '主认领人可追加检查点 help checkpoint-work'
+        if r.get('successor_id'):
+            yield '受邀人核对后可用 help accept-transfer　拒绝或撤回 help cancel-transfer'
+        elif r.get('partner_state') == 'invited':
             yield '本人受邀可用 help join-work　拒绝或撤回 help cancel-work-invite'
         elif not r.get('partner_id'):
             yield '主认领人可邀请同伴 help invite-work'
+            if r.get('checkpoint_id'):
+                yield '或指定接手人 help offer-transfer'
     yield f"工作板 space-work {r['space_id']}"
 
 

@@ -180,7 +180,8 @@ function leaseLabel(item) {
   const lease = item.claimant_id ? ` · ${item.claimant_id} 认领至 ${item.expires_at}` : '';
   const role = item.partner_state === 'invited' ? (item.partner_id === member ? '邀你共同认领' : '邀请待回应') : '共同认领';
   const partner = item.partner_id ? ` · ${role} ${item.partner_id} 至 ${item.partner_until}` : '';
-  return `${workStatus[item.status]} · 版次 ${item.revision}${lease}${partner}`;
+  const transfer = item.successor_id ? ` · ${item.successor_id === member ? '邀你接手' : '邀请接手 ' + item.successor_id} 至 ${item.transfer_until}` : '';
+  return `${workStatus[item.status]} · 版次 ${item.revision}${lease}${partner}${transfer}`;
 }
 
 async function workReceipt(receipt) {
@@ -265,13 +266,61 @@ function workInvitation(item, target) {
     $('spaceContent').append(socialButton(label, () => {
       if (confirm(`确认${label}？`)) return write('cancel-work-invite', target, workReceipt);
     }));
-  } else if (lead && !item.partner_id) {
+  } else if (lead && !item.partner_id && !item.successor_id) {
     const form = $('workInvite');
     form.hidden = false;
     form.onsubmit = event => {
       event.preventDefault();
       const member_id = form.elements.peer.value.trim();
       run(() => write('invite-work', {...target, member_id}, workReceipt));
+    };
+  }
+}
+
+async function workCheckpoints(work_id, before = 0) {
+  const page = await api('work-checkpoints', {work_id, before});
+  spaceView(text('h3', '交接检查点'), text('small', `工作项 ${work_id} · 含以往认领`),
+    socialButton('返回工作项', () => workItem(work_id)), socialButton('看最新', () => workCheckpoints(work_id)),
+    text('p', '成员自行记录，引用不授予原件权限。' + workScope));
+  const content = $('spaceContent');
+  if (!page.items.length) content.append(text('p', '还没有检查点。'));
+  for (const entry of page.items) {
+    const node = document.createElement('article');
+    const current = entry.checkpoint_id === page.checkpoint_id ? '本轮最新 · ' : '';
+    node.append(text('strong', `${current}版次 ${entry.revision} · ${entry.author_id}`),
+      text('small', `${entry.checkpoint_id} · ${entry.created_at}`), text('p', entry.body));
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('更早的检查点', () => workCheckpoints(work_id, page.next_before)));
+}
+
+function workTransfer(item, target) {
+  const lead = item.claimant_id === member;
+  const content = $('spaceContent');
+  content.append(socialButton('查看交接检查点', () => workCheckpoints(item.work_id)));
+  if (item.successor_id) {
+    const label = lead ? '撤回交接' : '拒绝接手';
+    content.append(socialButton(label, () => {
+      if (confirm(`确认${label}？原认领继续。`)) return write('cancel-transfer', target, workReceipt);
+    }));
+  }
+  if (!lead) return;
+  const form = $('workCheckpoint');
+  form.hidden = false;
+  form.onsubmit = event => {
+    event.preventDefault();
+    const {body, share} = form.elements;
+    run(() => write('checkpoint-work', {...target, body: body.value, share_with_future: share.checked}, workReceipt));
+  };
+  if (!item.checkpoint_id || item.partner_id) {
+    content.append(text('p', '定向交接需要本轮检查点，且不能有共同认领或待回应的同伴邀请。'));
+  } else if (!item.successor_id) {
+    const offer = $('workTransfer');
+    offer.hidden = false;
+    offer.onsubmit = event => {
+      event.preventDefault();
+      const member_id = offer.elements.peer.value.trim();
+      run(() => write('offer-transfer', {...target, member_id}, workReceipt));
     };
   }
 }
@@ -301,20 +350,24 @@ async function workItem(work_id) {
   }
   workDependencies(item, target);
   workInvitation(item, target);
+  workTransfer(item, target);
   content.append(text('p', workScope));
   const claiming = item.status === 'open';
-  if (!claiming && !joining && !partner && item.claimant_id !== member) return;
+  const taking = item.successor_id === member;
+  if (!claiming && !joining && !taking && !partner && item.claimant_id !== member) return;
+  if (taking) content.append(text('p', '请先核对检查点和资料权限。接受后立即替换主认领人，租期从现在算，不转移合同或原件权限。'));
   if (joining || partner) content.append(text('p', '共同认领可替换进展或阻塞记录，不能改前置项或报完成。期限最多到主认领截止点，主认领提前结束时一起结束。'));
   const lease = $('workLease');
   lease.hidden = partner && item.partner_until === item.expires_at;
-  lease.querySelector('button').textContent = joining ? '接受并共同认领' : claiming ? '自愿认领' : '从原截止点续期';
+  const action = taking ? 'accept-transfer' : joining ? 'join-work' : claiming ? 'claim-work' : 'renew-work';
+  lease.querySelector('button').textContent = taking ? '接受并接手主认领' : joining ? '接受并共同认领' : claiming ? '自愿认领' : '从原截止点续期';
   lease.onsubmit = event => {
     event.preventDefault();
     const data = {...target, duration_seconds: Number(lease.elements.seconds.value)};
-    if (claiming || joining) data.share_with_future = lease.elements.share.checked;
-    run(() => write(joining ? 'join-work' : claiming ? 'claim-work' : 'renew-work', data, workReceipt));
+    if (action !== 'renew-work') data.share_with_future = lease.elements.share.checked;
+    run(() => write(action, data, workReceipt));
   };
-  if (claiming || joining) return;
+  if (action !== 'renew-work') return;
   content.append(socialButton(partner ? '退出共同认领' : '交还工作项', () => {
     const prompt = partner ? '仅退出共同认领，保留上次记录？' : '立即结束本项所有认领和邀请，保留上次记录并重新开放？';
     if (confirm(prompt)) return write('return-work', target, workReceipt);

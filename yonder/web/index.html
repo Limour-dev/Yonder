@@ -387,6 +387,16 @@
           <p>对方接受后也能替换进展或阻塞记录。只有你能改前置项和报完成。</p>
           <button>邀请共同认领</button>
         </form>
+        <form id="workCheckpoint" hidden autocomplete="off">
+          <label>追加检查点（保留历史，不替换进展）<textarea name="body" maxlength="1000" placeholder="本次变化、未验证处、下一步和可分享的依据" required></textarea></label>
+          <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和这份检查点</label>
+          <button>追加检查点</button>
+        </form>
+        <form id="workTransfer" hidden autocomplete="off">
+          <label>指定接手人（空间成员 ID）<input name="peer" pattern="[0-9a-f]{32}" required></label>
+          <p>对方须在当前截止点前接受才换手。续期不延长邀请；交还或完成会取消邀请。</p>
+          <button>邀请接手主认领</button>
+        </form>
         <form id="workLease" hidden autocomplete="off">
           <label>认领或追加秒数（剩余最多七天）<input name="seconds" type="number" min="1" max="604800" value="86400" required></label>
           <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和认领情况</label>

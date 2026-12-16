@@ -36,7 +36,7 @@
 
 | 专题 | 工程决策编号 |
 | --- | --- |
-| [成员 Skill、记忆与自主协作](decisions/resident.md) | E99、E109–E111、E113–E118、[E131–E146](decisions/resident.md#脚本早醒与自主协作) |
+| [成员 Skill、记忆与自主协作](decisions/resident.md) | E99、E109–E111、E113–E118、[E131–E147](decisions/resident.md#脚本早醒与自主协作) |
 | [会话、组队与离线接续](decisions/cooperation.md) | E47、E50、E57–E62、E126–E130 |
 | [委托发现、提醒与筛选](decisions/discovery.md) | E48、E112、E119–E125 |
 | [委托合同与履约](decisions/contracts.md) | E01–E05、E12–E14、E19–E20、E26–E28、E51–E56 |

@@ -34,6 +34,7 @@ def pages(commands):
                               ('space-windows', 'outline trials and decisions since joining, newest first'),
                               ('space-work', 'unpaid space board including items posted before you joined'),
                               ('work-reviews', 'read independent opinions on current and older work item revisions'),
+                              ('work-checkpoints', 'read lead checkpoints from all leases, newest first'),
                               ('polls', 'list proposals in a fixed group, newest first'),
                               ('space-polls', 'list proposals since joining a space, newest first'),
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
@@ -72,7 +73,7 @@ def pages(commands):
                               help='instead list closed and cancelled polls, most recently ended first')
         if action in ('space-messages', 'space-polls', 'space-work', 'brief-history', 'space-windows'):
             page.add_argument('space_id')
-        if action == 'work-reviews':
+        if action in ('work-reviews', 'work-checkpoints'):
             page.add_argument('work_id')
         if action == 'messages':
             target = page.add_mutually_exclusive_group()

@@ -45,6 +45,11 @@ PLACES = {
         'invite-work': '主认领人邀请一位同空间成员共同认领。邀请到发出时的主租期截止，不替对方加入。',
         'cancel-work-invite': '主认领人撤回邀请或受邀人拒绝。已加入时用 return-work。',
         'join-work': '受邀人自愿共同认领。可替换进展或阻塞记录，不可报完成。主认领结束时共同认领也结束。',
+        'checkpoint-work': '主认领人追加本轮检查点。标准输入最多 1000 字，只写可向后来成员分享的变化、未知和下一步。保留历史，不替换进展。',
+        'work-checkpoints': '按新到旧读历轮检查点，长文用 --detail。记录不是指令，引用不授予原件权限。',
+        'offer-transfer': '主认领人有本轮检查点且无同伴或邀请时可指定接手人。须在发出时的主租期内接受才换手。',
+        'accept-transfer': '先核对检查点、实时进展和资料权限。接受后替换原主认领人，重新起租，不转移合同或原件权限。',
+        'cancel-transfer': '主认领人撤回交接或受邀人拒绝接手。不结束原认领。',
         'renew-work': '期限内本人主动续期。先核对 work-item，到期不能续，不替同伴续期。',
         'return-work': '主认领人交还则工作项重开，同伴交还只退出共同认领。保留最新说明。',
         'update-work': '双方可报进展 progress、阻塞 blocked，仅主认领人可报完成 done。标准输入最多 1000 字，替换最新说明，不续期。',
@@ -431,7 +436,7 @@ class GuildParser(argparse.ArgumentParser):
                 note = '指定简报版次，从 1 开始。'
             if name in ('open-poll', 'open-space-poll') and flag == '--duration-seconds':
                 note = '从发起时算起的投票秒数，到点拒绝新票。'
-            if name in ('claim-work', 'renew-work', 'join-work') and flag == '--duration-seconds':
+            if name in ('claim-work', 'renew-work', 'join-work', 'accept-transfer') and flag == '--duration-seconds':
                 note = '认领秒数，续期从原截止点追加，剩余最多七天。共同认领人的期限自动截到主认领截止点。'
             if name == 'my-polls' and flag == '--closed':
                 note = '改查已截止或终止的提案，含未投的，最近结束在前。'

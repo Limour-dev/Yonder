@@ -20,7 +20,7 @@ SCOPES = {
                'create-space', 'offer-space', 'decide-space', 'send-space', 'publish-brief',
                'open-window', 'consent-window', 'record-window',  # Text-free objections remain available.
                'open-work', 'claim-work', 'renew-work', 'update-work', 'review-work', 'work-dependency',
-               'invite-work', 'join-work',
+               'invite-work', 'join-work', 'checkpoint-work', 'offer-transfer', 'accept-transfer',
                'publish-profile', 'publish-article', 'ask', 'answer'},
     'trade': {'post', 'take', 'sponsor', 'gift', 'bid-name', 'post-bounty', 'enter-bounty',
               'delegate', 'proxy-submit', 'proxy-extend'},

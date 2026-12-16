@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [179 · 检查点与定向换手](179-work-transfer.md)
 - [178 · 空间异议窗口与决议档案](178-space-windows.md)
 - [177 · 空间版本化简报](177-space-briefs.md)
 - [174 · 空间工作项自愿共同认领](174-work-partners.md)

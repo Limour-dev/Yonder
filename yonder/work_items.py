@@ -11,6 +11,11 @@ FIELDS = {
     'claim-work': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
     'invite-work': {**TARGET, 'member_id': 32},
     'cancel-work-invite': TARGET,
+    'checkpoint-work': {**TARGET, 'body': 1000, 'share_with_future': bool},
+    'work-checkpoints': {'work_id': 32, 'before': int},
+    'offer-transfer': {**TARGET, 'member_id': 32},
+    'accept-transfer': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
+    'cancel-transfer': TARGET,
     'join-work': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
     'renew-work': {**TARGET, 'duration_seconds': int},
     'return-work': TARGET,
@@ -29,10 +34,27 @@ def clear_partner(item):
     item.update(partner_id=None, partner_state=None, partner_until=None)
 
 
+def clear_transfer(item):
+    item.update(successor_id=None, transfer_until=None)
+
+
+def end_lease(item, status='open'):
+    item.update(status=status, claimant_id=None, expires_at=None)
+    # Prerequisites only project the lead lease; the board omits checkpoint IDs.
+    if 'checkpoint_id' in item:
+        item['checkpoint_id'] = None
+    if item.get('partner_id'):
+        clear_partner(item)
+    if item.get('successor_id'):
+        clear_transfer(item)
+
+
 def effective(item, now):
     # Expiry needs neither a scan nor a write on read. Preserve the last note across leases.
     if item['expires_at'] and item['expires_at'] <= now:
-        item.update(status='open', claimant_id=None, expires_at=None)
+        end_lease(item)
+    if item.get('transfer_until') and item['transfer_until'] <= now:
+        clear_transfer(item)
     if item.get('partner_until') and item['partner_until'] <= now:
         clear_partner(item)
     return item
@@ -40,6 +62,8 @@ def effective(item, now):
 
 def visible(item, actor):
     # Never publish an unaccepted invitation on the shared board.
+    if actor not in (item['claimant_id'], item['successor_id']):
+        clear_transfer(item)
     if item['partner_state'] == 'invited' and actor not in (item['claimant_id'], item['partner_id']):
         clear_partner(item)
     return item
@@ -89,21 +113,29 @@ def change_dependency(db, item, data):
     db.execute('INSERT INTO work_dependencies(work_id,prerequisite_id) VALUES (?,?)', (ref, target))
 
 
-def reviews(db, actor, data, now, page):
+def history(db, actor, action, data, now, page):
     item = detail(db, actor, data['work_id'], now)
     params = (item['work_id'],)
-    sql = '''SELECT r.review_id,r.revision,r.note_id,r.body,
-                    e.actor AS reviewer_id,e.created_at AS reviewed_at,
-                    n.actor AS note_author_id,n.created_at AS noted_at
-             FROM work_reviews r JOIN events e ON e.id=r.review_id JOIN events n ON n.id=r.note_id
-             WHERE r.work_id=?'''
+    if action == 'work-checkpoints':
+        table, cursor = 'work_checkpoints', 'checkpoint_id'
+        sql = '''SELECT r.checkpoint_id,r.revision,r.body,e.actor AS author_id,e.created_at
+                 FROM work_checkpoints r JOIN events e ON e.id=r.checkpoint_id WHERE r.work_id=?'''
+    else:
+        table, cursor = 'work_reviews', 'review_id'
+        sql = '''SELECT r.review_id,r.revision,r.note_id,r.body,
+                        e.actor AS reviewer_id,e.created_at AS reviewed_at,
+                        n.actor AS note_author_id,n.created_at AS noted_at
+                 FROM work_reviews r JOIN events e ON e.id=r.review_id JOIN events n ON n.id=r.note_id
+                 WHERE r.work_id=?'''
     if before := data['before']:
-        anchor = db.execute('SELECT seq FROM work_reviews WHERE work_id=? AND review_id=?', (*params, before)).fetchone()
+        anchor = db.execute(f'SELECT seq FROM {table} WHERE work_id=? AND {cursor}=?', (*params, before)).fetchone()
         if not anchor:
             raise Problem(*MISSING)
         sql += ' AND r.seq<?'
         params += (anchor[0],)
-    result = page(db, sql + ' ORDER BY r.seq DESC LIMIT ?', params, cursor='review_id')
+    result = page(db, sql + ' ORDER BY r.seq DESC LIMIT ?', params, cursor=cursor)
+    if action == 'work-checkpoints':
+        return dict(work_id=item['work_id'], checkpoint_id=item['checkpoint_id'], **result)
     for review in result['items']:
         review['current'] = review['revision'] == item['revision'] and review['note_id'] == item['note_id']
     return dict(work_id=item['work_id'], revision=item['revision'], note_id=item['note_id'], **result)
@@ -114,11 +146,11 @@ def query(db, actor, action, data, now, page):
         item = detail(db, actor, data['work_id'], now)
         item['prerequisites'] = prerequisites(db, item, now)
         return visible(item, actor)
-    if action == 'work-reviews':
-        return reviews(db, actor, data, now, page)
+    if action in ('work-reviews', 'work-checkpoints'):
+        return history(db, actor, action, data, now, page)
     space = spaces.current(db, actor, data['space_id'])
     sql = '''SELECT work_id,title,revision,status,claimant_id,expires_at,
-                    partner_id,partner_state,partner_until,
+                    partner_id,partner_state,partner_until,successor_id,transfer_until,
                     (SELECT count(*) FROM work_dependencies d JOIN space_work p ON p.work_id=d.prerequisite_id
                      WHERE d.work_id=w.work_id AND p.space_id=w.space_id AND p.status<>'done') AS pending_prerequisites
              FROM space_work w WHERE space_id=?'''
@@ -135,15 +167,24 @@ def query(db, actor, action, data, now, page):
     return dict(space_id=space['space_id'], version=space['version'], **result)
 
 
-def partnership(db, item, actor, action, data, now):
-    if action == 'invite-work':
-        if actor != item['claimant_id'] or item['partner_id']:
+def invitation(db, item, actor, action, data, now):
+    if action in ('invite-work', 'offer-transfer'):
+        if actor != item['claimant_id'] or item['partner_id'] or item['successor_id']:
             raise Problem(*CHANGED)
         peer = data['member_id']
         if peer == actor or peer not in spaces.roster(db, item['space_id']):
             raise Problem('invalid_members', 'invite another current member of this space')
-        # Freeze the invitation deadline. Renewing the lead lease never extends another person's term.
-        item.update(partner_id=peer, partner_state='invited', partner_until=item['expires_at'])
+        # Freeze both types of offer at the original deadline, even if the lead renews.
+        if action == 'offer-transfer':
+            if not item['checkpoint_id']:
+                raise Problem('checkpoint_required', 'append a checkpoint during this lease first', 409)
+            item.update(successor_id=peer, transfer_until=item['expires_at'])
+        else:
+            item.update(partner_id=peer, partner_state='invited', partner_until=item['expires_at'])
+    elif action == 'cancel-transfer':
+        if not item['successor_id'] or actor not in (item['claimant_id'], item['successor_id']):
+            raise Problem(*CHANGED)
+        clear_transfer(item)
     elif action == 'cancel-work-invite':
         if item['partner_state'] != 'invited' or actor not in (item['claimant_id'], item['partner_id']):
             raise Problem(*CHANGED)
@@ -185,12 +226,18 @@ def mutate(db, actor, action, data, event, now):
         if item['status'] != 'open':
             raise Problem(*CHANGED)
         item.update(status='claimed', claimant_id=actor)
-    elif action in ('invite-work', 'cancel-work-invite', 'join-work'):
-        partnership(db, item, actor, action, data, now)
+    elif action == 'accept-transfer':
+        if actor != item['successor_id']:
+            raise Problem(*CHANGED)
+        # Preserve the current status (including blocked) but start an independent lead lease.
+        clear_transfer(item)
+        item.update(claimant_id=actor, expires_at=None, checkpoint_id=None)
+    elif action in ('invite-work', 'cancel-work-invite', 'join-work', 'offer-transfer', 'cancel-transfer'):
+        invitation(db, item, actor, action, data, now)
     elif not lead and not partner:
         raise Problem(*CHANGED)
 
-    if action in ('claim-work', 'renew-work'):
+    if action in ('claim-work', 'renew-work', 'accept-transfer'):
         if partner:
             until = min(deadline_after(item['partner_until'], data['duration_seconds']), item['expires_at'])
             if until == item['partner_until']:
@@ -203,8 +250,15 @@ def mutate(db, actor, action, data, event, now):
             item['expires_at'] = expires
     elif action == 'return-work':
         if lead:
-            item.update(status='open', claimant_id=None, expires_at=None)
-        clear_partner(item)
+            end_lease(item)
+        else:
+            clear_partner(item)
+    elif action == 'checkpoint-work':
+        if not lead:
+            raise Problem(*CHANGED)
+        db.execute('INSERT INTO work_checkpoints(checkpoint_id,work_id,revision,body) VALUES (?,?,?,?)',
+                   (event, ref, item['revision'] + 1, data['body']))
+        item['checkpoint_id'] = event
     elif action == 'work-dependency':
         if not lead:
             raise Problem(*CHANGED)
@@ -220,15 +274,19 @@ def mutate(db, actor, action, data, event, now):
                 raise Problem(*CHANGED)
             if any(p['status'] != 'done' for p in prerequisites(db, item, now)):
                 raise Problem('unfinished_prerequisites', 'check work-item for unfinished prerequisites', 409)
-            item.update(claimant_id=None, expires_at=None)
-            clear_partner(item)
+            end_lease(item, 'done')
 
     item['revision'] += 1
     db.execute('''UPDATE space_work SET status=:status,revision=:revision,claimant_id=:claimant_id,
                   partner_id=:partner_id,partner_state=:partner_state,partner_until=:partner_until,
+                  checkpoint_id=:checkpoint_id,successor_id=:successor_id,transfer_until=:transfer_until,
                   expires_at=:expires_at,note=:note,note_kind=:note_kind,note_author_id=:note_author_id,
                   note_id=:note_id,noted_at=:noted_at WHERE work_id=:work_id''', item)
     result = {k: item[k] for k in ('space_id', 'work_id', 'revision', 'status', 'expires_at')}
+    if action == 'checkpoint-work':
+        result['checkpoint_id'] = event
+    if action == 'offer-transfer':
+        result['transfer_until'] = item['transfer_until']
     if item['partner_until']:
         result.update(partner_state=item['partner_state'], partner_until=item['partner_until'])
     return ref, result

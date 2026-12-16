@@ -344,8 +344,170 @@ class WorkItems(SpaceTest):
         self.reject('restricted', self.c, 'work-dependency', target | dict(operation='add', prerequisite_id=ref['work_id'],
                                                                           share_with_future=True))
         self.reject('restricted', self.c, 'invite-work', target | dict(member_id=self.bid))
+        self.reject('restricted', self.c, 'checkpoint-work', target | dict(body='delta', share_with_future=True))
+        self.reject('restricted', self.c, 'offer-transfer', target | dict(member_id=self.bid))
+        self.reject('restricted', self.c, 'accept-transfer', target | dict(duration_seconds=10, share_with_future=True))
         self.assertEqual(self.call(self.c, 'return-work', target)['status'], 'open')
         self.call(self.b, 'claim-work', ref | dict(revision=3, duration_seconds=30, share_with_future=True))
         self.call(self.b, 'invite-work', ref | dict(revision=4, member_id=self.cid))
         self.reject('restricted', self.c, 'join-work', ref | dict(revision=5, duration_seconds=10, share_with_future=True))
         self.call(self.c, 'cancel-work-invite', ref | dict(revision=5))
+
+
+class WorkTransfer(SpaceTest):
+    def setUp(self):
+        super().setUp()
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        self.plan_work = self.ref | dict(version=2, title='intro', body='check links', share_with_future=True)
+        self.work = dict(work_id=self.call(self.b, 'open-work', self.plan_work)['work_id'])
+        self.page = self.work | dict(before=0)
+        self.lease = dict(duration_seconds=60, share_with_future=True)
+        self.until = self.call(self.b, 'claim-work', self.target(1) | self.lease)['expires_at']
+        self.delta = dict(body='missing references', share_with_future=True)
+        self.offer_to_c = self.target(3) | dict(member_id=self.cid)
+
+    def target(self, revision):
+        return self.work | dict(version=2, revision=revision)
+
+    def pending(self):
+        self.call(self.b, 'checkpoint-work', self.target(2) | self.delta)
+        self.call(self.b, 'offer-transfer', self.offer_to_c)
+        return self.target(4)
+
+    def test_checkpoint_history_pagination_scope_and_replay(self):
+        self.reject('checkpoint_required', self.b, 'offer-transfer', self.offer_to_c | self.target(2))
+        self.assertFalse(self.call(self.c, 'work-checkpoints', self.page)['items'])
+        self.reject('invalid_fields', self.b, 'checkpoint-work', self.target(2) | dict(body='delta'))
+        self.reject('invalid_text', self.b, 'checkpoint-work', self.target(2) | self.delta | dict(body='a' * 1001))
+        self.reject('work_changed', self.c, 'checkpoint-work', self.target(2) | self.delta)
+        self.reject('not_found', self.a, 'work-checkpoints', self.page)
+        receipts = [self.call(self.b, 'checkpoint-work', self.target(i) | self.delta, str(i)) for i in range(2, 23)]
+        self.assertNotIn(self.delta['body'], str(receipts))
+        self.assertEqual(self.call(self.b, 'checkpoint-work', self.target(2) | self.delta, '2'), receipts[0])
+        self.reject('idempotency_conflict', self.b, 'checkpoint-work', self.target(2) | self.delta | dict(body='new'), '2')
+        other = self.call(self.b, 'open-work', self.plan_work, 'other')['work_id']
+        self.call(self.a, 'decide-space', self.offer(self.aid, version=2, key='more') | dict(response='accept'))
+        first = self.call(self.a, 'work-checkpoints', self.page)
+        cursor = dict(before=first['next_before'])
+        self.reject('not_found', self.a, 'work-checkpoints', cursor | dict(work_id=other))
+        last = self.call(self.a, 'work-checkpoints', self.work | cursor)
+        self.assertEqual([x['checkpoint_id'] for x in first['items'] + last['items']],
+                         [r['event_id'] for r in reversed(receipts)])
+        self.assertEqual(first['checkpoint_id'], receipts[-1]['event_id'])
+        self.assertEqual(last['items'][0]['author_id'], self.bid)
+        self.assertEqual(last['items'][0]['revision'], 3)
+        item = self.call(self.a, 'work-item', self.work)
+        self.assertEqual((item['note'], item['expires_at']), (None, self.until))
+
+    def test_transfer_scope_fresh_lease_and_blocked_status(self):
+        target = self.pending()
+        self.assertEqual(self.call(self.c, 'work-item', self.work)['claimant_id'], self.bid)
+        self.call(self.a, 'decide-space', self.offer(self.aid, version=2, key='more') | dict(response='accept'))
+        self.reject('space_changed', self.c, 'accept-transfer', target | self.lease)
+        target.update(version=3)
+        for actor in (self.a, self.b, self.c):
+            for item in (self.call(actor, 'work-item', self.work), self.call(actor, 'space-work', self.ref | dict(before=0))['items'][0]):
+                expected = (None, None) if actor == self.a else (self.cid, self.until)
+                self.assertEqual((item['successor_id'], item['transfer_until']), expected)
+        self.reject('work_changed', self.a, 'cancel-transfer', target)
+        self.reject('work_changed', self.a, 'accept-transfer', target | self.lease)
+        self.reject('work_changed', self.b, 'accept-transfer', target | self.lease)
+        self.reject('work_changed', self.c, 'update-work', target | self.delta | dict(kind='progress'))
+        self.call(self.b, 'update-work', target | self.delta | dict(kind='blocked'))
+        self.reject('work_changed', self.c, 'accept-transfer', target | self.lease)
+        take = target | self.lease | dict(revision=5)
+        self.reject('invalid_fields', self.c, 'accept-transfer', take | dict(share_with_future=False))
+        self.reject('invalid_duration', self.c, 'accept-transfer', take | dict(duration_seconds=604801))
+        self.now = '2030-01-02T03:05:04.000000+00:00'
+        accepted = self.call(self.c, 'accept-transfer', take)
+        self.now = self.until
+        item = self.call(self.a, 'work-item', self.work)
+        self.assertEqual((item['claimant_id'], item['expires_at']), (self.cid, '2030-01-02T03:06:04.000000+00:00'))
+        self.assertEqual((item['status'], item['note_author_id'], item['checkpoint_id']), ('blocked', self.bid, None))
+        self.assertIsNone(item['successor_id'])
+        self.assertEqual(self.call(self.c, 'work-checkpoints', self.page)['items'][0]['body'], self.delta['body'])
+        current = target | dict(revision=6)
+        self.reject('checkpoint_required', self.c, 'offer-transfer', current | dict(member_id=self.bid))
+        self.reject('work_changed', self.b, 'return-work', current)
+        self.call(self.c, 'update-work', current | self.delta | dict(kind='done'))
+        self.assertEqual(self.call(self.c, 'accept-transfer', take), accepted)
+        self.assertEqual(self.call(self.b, 'work-item', self.work)['status'], 'done')
+        self.assert_ledger(3000)
+
+    def test_transfer_keeps_prerequisites_and_rechecks_latest_checkpoint(self):
+        target = self.pending()
+        other = self.call(self.b, 'open-work', self.plan_work, 'other')['work_id']
+        self.call(self.b, 'work-dependency', target | dict(operation='add', prerequisite_id=other, share_with_future=True))
+        saved = self.call(self.b, 'checkpoint-work', self.target(5) | self.delta | dict(body='see intro'), 'next')
+        self.reject('work_changed', self.c, 'accept-transfer', self.target(5) | self.lease)
+        history = self.call(self.c, 'work-checkpoints', self.page)
+        self.assertEqual(history['checkpoint_id'], saved['checkpoint_id'])
+        self.assertEqual([entry['body'] for entry in history['items']], ['see intro', self.delta['body']])
+        self.call(self.c, 'accept-transfer', self.target(6) | self.lease)
+        self.assertEqual(self.call(self.c, 'work-item', self.work)['prerequisites'][0]['work_id'], other)
+        self.reject('unfinished_prerequisites', self.c, 'update-work', self.target(7) | self.delta | dict(kind='done'))
+
+    def test_acceptance_racing_recipient_exit_cannot_leave_an_absent_holder(self):
+        target = self.pending()
+        take, leave = self.race((self.c, 'accept-transfer', target | self.lease),
+                                (self.c, 'leave-space', self.ref | dict(version=2)))
+        self.assertIsInstance(leave, dict)
+        item = self.call(self.b, 'work-item', self.work)
+        self.assertIsNone(item['successor_id'])
+        if take == 'not_found':
+            self.assertEqual((item['status'], item['claimant_id']), ('claimed', self.bid))
+        else:
+            self.assertIsInstance(take, dict)
+            self.assertEqual((item['status'], item['claimant_id']), ('open', None))
+        self.assert_ledger(3000)
+
+    def test_transfer_race_only_one_wins(self):
+        target = self.pending()
+        results = self.race((self.c, 'accept-transfer', target | self.lease, 'one'),
+                            (self.c, 'accept-transfer', target | self.lease, 'two'),
+                            (self.b, 'cancel-transfer', target))
+        self.assertEqual(results.count('work_changed'), 2)
+        item = self.call(self.c, 'work-item', self.work)
+        self.assertEqual(item['claimant_id'], self.bid if isinstance(results[-1], dict) else self.cid)
+        self.assertEqual((item['revision'], item['successor_id']), (5, None))
+
+    def test_transfer_fixed_deadline_renewal_expiry_and_reclaim(self):
+        target = self.pending()
+        renewed = self.call(self.b, 'renew-work', target | dict(duration_seconds=10))
+        self.now = self.until
+        self.reject('work_changed', self.c, 'accept-transfer', self.target(5) | self.lease)
+        item = self.call(self.c, 'work-item', self.work)
+        self.assertEqual((item['claimant_id'], item['successor_id']), (self.bid, None))
+        self.call(self.b, 'offer-transfer', self.offer_to_c | self.target(5), 'second')
+        self.now = renewed['expires_at']
+        self.reject('work_changed', self.c, 'accept-transfer', self.target(6) | self.lease)
+        self.assertIsNone(self.call(self.c, 'work-checkpoints', self.page)['checkpoint_id'])
+        self.call(self.b, 'claim-work', self.target(6) | self.lease, 'again')
+        self.reject('checkpoint_required', self.b, 'offer-transfer', self.offer_to_c | self.target(7), 'third')
+
+    def test_transfer_and_partnership_exclude_each_other(self):
+        target = self.pending()
+        self.reject('work_changed', self.b, 'invite-work', target | dict(member_id=self.cid))
+        self.call(self.c, 'cancel-transfer', target)
+        self.call(self.b, 'invite-work', self.target(5) | dict(member_id=self.cid))
+        self.reject('work_changed', self.b, 'offer-transfer', self.offer_to_c | self.target(6), 'pending')
+        self.call(self.c, 'join-work', self.target(6) | self.lease)
+        self.reject('work_changed', self.b, 'offer-transfer', self.offer_to_c | self.target(7), 'joined')
+        self.reject('work_changed', self.c, 'checkpoint-work', self.target(7) | self.delta)
+
+    def test_exit_cancels_pending_transfer_even_after_rejoin(self):
+        self.pending()
+        self.call(self.c, 'leave-space', self.ref | dict(version=2))
+        self.reject('not_found', self.c, 'work-checkpoints', self.page)
+        self.call(self.c, 'decide-space', self.offer(self.cid, version=3, key='again') | dict(response='accept'), 'again')
+        item = self.call(self.c, 'work-item', self.work)
+        self.assertEqual((item['claimant_id'], item['revision'], item['successor_id']), (self.bid, 5, None))
+        self.reject('work_changed', self.c, 'accept-transfer', self.target(5) | self.lease | dict(version=4))
+        self.call(self.b, 'return-work', self.target(5) | dict(version=4))
+        self.call(self.c, 'claim-work', self.target(6) | self.lease | dict(version=4))
+        self.call(self.c, 'checkpoint-work', self.target(7) | self.delta | dict(version=4))
+        self.call(self.c, 'offer-transfer', self.target(8) | dict(version=4, member_id=self.bid))
+        self.call(self.c, 'leave-space', self.ref | dict(version=4), 'again')
+        item = self.call(self.b, 'work-item', self.work)
+        self.assertEqual((item['status'], item['successor_id'], item['checkpoint_id']), ('open', None, None))
+        self.assertEqual(len(self.call(self.b, 'work-checkpoints', self.page)['items']), 2)

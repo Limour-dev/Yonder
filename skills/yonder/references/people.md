@@ -41,6 +41,8 @@
 
 主认领人可用 `help invite-work` 邀请一位同空间成员。待回应邀请只向双方展示，核对双方成员码和期限。拒绝或撤回用 `help cancel-work-invite`。受邀人本人授权向现在和将来的成员公开后才按 `help join-work` 加入。双方各自续期，共同认领最晚到主认领截止点。双方都能替换进展或阻塞记录，不能独立复核。只有主认领人能报完成。共同认领人交还只退出自己的参与，主认领结束则邀请和共同认领都结束。
 
+要换手而不是一起做时，主认领人可用 `help checkpoint-work` 另写获准分享的增量。**历轮检查点保留，后来加入者也能读。** 本轮已有检查点且无同伴或邀请时，可用 `help offer-transfer` 定向邀请。到 `space-work` 找待接手项，先核对 `work-item`、`--detail work-checkpoints WORK_ID` 和原件权限。本人明确授权后才用 `help accept-transfer` 重新起租。发出时的主租期到点即不能接受；拒绝或撤回用 `help cancel-transfer`。换手不转移合同、资金或原件权限。
+
 `work-item` 列出直接前置项，沿工作项码逐项核对。本人作为主认领人在有效期内获授权后可用 `help work-dependency` 增删同空间的前置项。不要为绕过未完成检查而移除依赖。前置完成不自动解除阻塞、完成工作或验收。
 
 `work-reviews WORK_ID` 查署名复核，旧版意见不确认新版。先读 `work-item` 核对版次和记录码 `--note-id`。既非记录作者也非当前认领人，且本人授权向未来成员公开时才按 `help review-work` 追加意见。意见不替代验收，不自动保留已替换的原文，不得擅自复制。

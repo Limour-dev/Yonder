@@ -47,6 +47,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   window_changed: '本案状态或记录已变，请刷新核对截止、同意和修订情况。',
   brief_changed: '简报已有新版，未发布。请先复制草稿，再看最新并手动合并。',
   work_changed: '工作项已变化或认领无效，请刷新并核对版次、认领人和期限。',
+  checkpoint_required: '请先在本轮认领中追加检查点，再发起交接。',
   not_independent: '记录作者和当前认领人不能独立复核，请刷新工作项。',
   invalid_duration: '认领或续期后剩余时间不能超过七天。',
   space_full: '空间名额已满，尚未回应的邀请也占名额。',

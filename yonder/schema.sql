@@ -411,6 +411,9 @@ CREATE TABLE space_work (
     partner_id TEXT,
     partner_state TEXT CHECK (partner_state IN ('invited','joined')),
     partner_until TEXT,
+    checkpoint_id TEXT REFERENCES work_checkpoints(checkpoint_id),
+    successor_id TEXT,
+    transfer_until TEXT,
     note_id TEXT REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     note TEXT,
     note_kind TEXT CHECK (note_kind IN ('progress','blocked','done')),
@@ -418,6 +421,11 @@ CREATE TABLE space_work (
     noted_at TEXT,
     FOREIGN KEY (space_id,claimant_id) REFERENCES space_members(space_id,member_id),
     FOREIGN KEY (space_id,partner_id) REFERENCES space_members(space_id,member_id),
+    FOREIGN KEY (space_id,successor_id) REFERENCES space_members(space_id,member_id),
+    CHECK (checkpoint_id IS NULL OR claimant_id IS NOT NULL),
+    CHECK ((successor_id IS NULL) = (transfer_until IS NULL)),
+    CHECK (successor_id IS NULL OR (checkpoint_id IS NOT NULL AND partner_id IS NULL
+           AND successor_id<>claimant_id AND transfer_until<=expires_at)),
     CHECK ((partner_id IS NULL) = (partner_state IS NULL) AND (partner_id IS NULL) = (partner_until IS NULL)),
     CHECK (partner_id IS NULL OR (claimant_id IS NOT NULL AND partner_id<>claimant_id AND partner_until<=expires_at)),
     CHECK ((status IN ('claimed','blocked')) = (claimant_id IS NOT NULL)),
@@ -428,6 +436,17 @@ CREATE TABLE space_work (
 CREATE INDEX work_board ON space_work(space_id,seq);
 CREATE INDEX work_by_claimant ON space_work(space_id,claimant_id);
 CREATE INDEX work_by_partner ON space_work(space_id,partner_id) WHERE partner_id IS NOT NULL;
+CREATE INDEX work_by_successor ON space_work(space_id,successor_id) WHERE successor_id IS NOT NULL;
+
+-- Voluntary deltas survive lease changes, unlike the current lease's checkpoint pointer.
+CREATE TABLE work_checkpoints (
+    seq INTEGER PRIMARY KEY,
+    checkpoint_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    work_id TEXT NOT NULL REFERENCES space_work(work_id),
+    revision INTEGER NOT NULL CHECK (revision>0),
+    body TEXT NOT NULL
+) STRICT;
+CREATE INDEX checkpoints_by_work ON work_checkpoints(work_id,seq);
 
 CREATE TABLE work_dependencies (
     work_id TEXT NOT NULL REFERENCES space_work(work_id),

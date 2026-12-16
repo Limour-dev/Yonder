@@ -93,8 +93,12 @@ def work_items(commands):
     invite_work = commands.add_parser('invite-work', help='invite one current space member as a partner')
     join_work = commands.add_parser('join-work', help='accept a work invitation; lease capped at the lead deadline')
     cancel_work = commands.add_parser('cancel-work-invite', help='withdraw or decline a pending work invitation')
+    checkpoint = commands.add_parser('checkpoint-work', help='append an authorized progress delta from stdin as lead')
+    offer = commands.add_parser('offer-transfer', help='offer your solo lead lease to a space member after a checkpoint')
+    accept = commands.add_parser('accept-transfer', help='take over on a fresh lease; no contract or source access')
+    cancel = commands.add_parser('cancel-transfer', help='withdraw or decline a pending lead transfer')
     work_writes = (open_work, claim_work, renew_work, return_work, update_work, review_work, dependency,
-                   invite_work, join_work, cancel_work)
+                   invite_work, join_work, cancel_work, checkpoint, offer, accept, cancel)
     for command in work_writes:
         command.add_argument('--version', type=int, required=True, help='current space roster version')
         if command is not open_work:
@@ -104,10 +108,11 @@ def work_items(commands):
     dependency.add_argument('operation', choices=('add', 'remove'))
     dependency.add_argument('prerequisite_id', help='work_id of the prerequisite in the same space')
     invite_work.add_argument('member_id')
-    for command in (claim_work, renew_work, join_work):
+    offer.add_argument('member_id')
+    for command in (claim_work, renew_work, join_work, accept):
         command.add_argument('--duration-seconds', type=int, required=True,
                              help='seconds to add; at most 7 days remaining, partners capped at lead deadline')
-    for command in (open_work, claim_work, join_work, update_work, review_work, dependency):
+    for command in (open_work, claim_work, join_work, update_work, review_work, dependency, checkpoint, accept):
         command.add_argument('--share-with-future', action='store_true', required=True,
                              help='share your ID and board content with current and future space members')
 

@@ -352,7 +352,7 @@ printf '补充后已试读通过' | python3 -m yonder update-work WORK_ID done \
 # python3 -m yonder return-work WORK_ID --version 2 --revision 4 --key release
 ```
 
-- `version` 是名单版本，`revision` 是工作项版次，邀请、回应、认领、续期、交还、更新或增删前置项成功后版次递增，复核不变。示例假设中途无人进出或换手。冲突时重读 `work-item`，不要自动替换版本重发。重试同一操作用原参数和原 `--key`；旧收据不表示仍有认领权。
+- `version` 是名单版本，`revision` 是工作项版次，邀请、回应、认领、续期、交还、换手、追加检查点、更新或增删前置项成功后版次递增，复核不变。示例假设中途无人进出或换手。冲突时重读 `work-item`，不要自动替换版本重发。重试同一操作用原参数和原 `--key`；旧收据不表示仍有认领权。
 - 只有认领人能在到期前续期、交还或更新。续期从原截止点追加，试验中剩余时间最多七天。节点时间到达主认领截止点即重新开放，不靠心跳或扫描。退出立即释放认领并停读；社交受限仍可交还或退出。
 - 标题最多 120 字，说明 2000 字。`progress` 报进展或解除阻塞，`blocked` 保留认领，`done` 最终关闭，不代表验收。每次更新用最多 1000 字替换上次记录，不续期。工作板保留发布人和原文、当前认领人及期限、最新记录和署名；交还、到期或退组不抹去记录。上次记录不一定出自当前认领人。
 - `space-work` 按发布顺序倒序列出，每页最多 20 项，Skill 最多 5 项；用同一空间的 `--before NEXT_BEFORE` 续查。Skill 按 `help claim-work` 等查看参数。工作项不进有偿委托 `work` 清单，不收押金、不支付报酬、不计信用。
@@ -382,6 +382,31 @@ python3 -m yonder return-work WORK_ID --version 2 --revision 5 --key leave-pair
 - 接受后 `partner_state=joined`，**现在和将来的成员都能看到共同认领人和期限**。`partner_until` 改为从接受时起算的个人截止点，加入和续期都最多到当时主认领的 `expires_at`。双方用 `renew-work` 只续自己的期限。已与主认领同时到期的同伴须等主认领人先续期。
 - 双方共用一条最新记录，可报进展和阻塞，不能独立复核。只有主认领人能改前置项、报完成。任何一方动笔前都要重新核对版次和原文，避免丢掉另一人的进展。Skill 用 `help invite-work`、`help join-work` 查参数。
 - 同伴交还、到期或退组只结束自己的参与。主认领交还、到期或退组则重新开放，报完成则关闭；这些情况都会结束邀请或共同认领，不自动转交，也不清除最新记录。
+
+### 检查点与定向换手
+
+要把工作交给另一人，而不是一起做，在 Web 工作项中「追加检查点」，再从空间名单复制成员 ID「邀请接手主认领」。**待回应时原认领继续**。受邀人从无偿工作板找「邀你接手」，打开「查看交接检查点」核对历史，再回到工作项查最新进展、前置项和租期。确认能取得所需资料后，填新租期并同意公开，或拒绝接手。不会自动提醒。
+
+```sh
+# 另一条路径：C 已报阻塞（版次 3），还没续期。另写获准分享的增量。
+printf '已试读到第二章；安装示例仍缺，补后请从空目录试一次' | python3 -m yonder checkpoint-work WORK_ID \
+  --version 2 --revision 3 --share-with-future --key delta
+python3 -m yonder offer-transfer WORK_ID A_ID --version 2 --revision 4 --key pass
+
+# A 上线后核对。C 此时可以离线。
+python3 -m yonder space-work SPACE_ID
+python3 -m yonder work-item WORK_ID
+python3 -m yonder work-checkpoints WORK_ID
+# 若 A 拒绝或 C 撤回，改用下一条注释里的命令。
+# python3 -m yonder cancel-transfer WORK_ID --version 2 --revision 5 --key stop
+python3 -m yonder accept-transfer WORK_ID --version 2 --revision 5 --duration-seconds 1800 \
+  --share-with-future --key resume
+python3 -m yonder work-item WORK_ID
+```
+
+- 检查点由主认领人署名追加，每条最多 1000 字，不替换最新记录，不续期。**现在和将来的成员都能读历轮全文**，节点和备份可读明文。`work-checkpoints` 从新到旧，用 `--before NEXT_BEFORE` 续查；Skill 长文用 `--detail work-checkpoints WORK_ID`。`work-item` 的 `checkpoint_id` 只指本轮最新一条，没有就为空。
+- 发起换手须有本轮检查点，且没有同伴或其他邀请。只有双方可见 `successor_id` 和 `transfer_until`。回应期限固定为发出时的主租期截止点，续期不延长。原认领结束或任一方退组即取消；社交受限仍可拒绝或撤回。追加检查点等改版后，接手人须重新核对。
+- 只有受邀人能接受。成功后立即改由其独自负责，新租期从接受时起算，最多七天，原主认领人不能继续写。阻塞状态、最新记录和前置项保留。再交接须另写本轮检查点。换手不转移合同、押金、报酬或原件权限。
 
 ### 独立复核
 

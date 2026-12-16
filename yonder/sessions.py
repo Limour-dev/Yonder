@@ -20,7 +20,7 @@ READ_ACTIONS = frozenset({
     'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
     'space-brief', 'brief-history',
     'space-windows', 'window',
-    'space-work', 'work-item', 'work-reviews',
+    'space-work', 'work-item', 'work-reviews', 'work-checkpoints',
 })
 TTL = 15 * 60
 MAX_SESSIONS = 4096
