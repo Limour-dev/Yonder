@@ -374,6 +374,14 @@
           <label>邀请其他公会成员<input name="member_id" placeholder="完整成员 ID" pattern="[a-f0-9]{32}" required></label>
           <button>发出入组邀请</button>
         </form>
+        <form id="spaceBackup" hidden autocomplete="off">
+          <h3>备用授权 · 仅代邀一人</h3>
+          <p>预留一个名额。备用人需先接受，再决定是否发出邀请。受邀人也须在原期限内加入。</p>
+          <label>在组备用人<select name="member_id" required></select></label>
+          <label>指定组外成员<input name="invitee_id" placeholder="完整成员 ID" pattern="[a-f0-9]{32}" required></label>
+          <label>从授权发起算起（秒，最多 24 小时）<input name="seconds" type="number" min="1" max="86400" required></label>
+          <button>发出备用授权</button>
+        </form>
         <form id="spacePost" hidden autocomplete="off">
           <p>发言及回复对当前名单全体可见，节点可读。引用不复制原话，请勿复述未获准分享的内容。</p>
           <div id="spaceReply" class="row"></div>

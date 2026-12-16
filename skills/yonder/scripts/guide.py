@@ -32,9 +32,10 @@ PLACES = {
         'space-messages': '从新到旧翻本次入组以来的讨论。长文只显示摘要，用 space-message 看全文。',
         'space-message': '带空间码和留言码读原话。退出后或再加入都不能追读。',
         'send-space': '核对 space 当前名单和版本再发言。标准输入，最多 1000 字，服务端可读。回复也发给全体，不要复述未获准分享的旧话。',
-        'space-offers': '等我回应的入组邀请和维护提名。加入后成员 ID 对所有在组成员可见。',
-        'offer-space': '维护人用 space 的版本邀请组外成员 invite 或提名在组同伴接管 maintain。换手清空旧邀请。',
-        'decide-space': '受邀人接受 accept 或拒绝 decline，维护人可撤回 withdraw。加入将终止未结的目录试排；接受维护会清空旧邀请。',
+        'space-offers': '等我回应的入组邀请、维护提名或备用授权。加入后成员 ID 对所有在组成员可见。',
+        'offer-space': '维护人用 space 版本邀请组外成员 invite、提名接任 maintain 或授予在组同伴一次代邀 backup（须 --invitee-id 指定组外人、--duration-seconds 1–86400）。换手清空旧邀请和授权。',
+        'decide-space': '接受 accept 或拒绝 decline；维护人撤回 withdraw，已接受的备用人可交还 return。撤权取消未接受的代邀。加入终止目录试排；接任清空旧邀请和授权。',
+        'use-backup': '本人接受备用授权后，用 space 中的授权码和名单版本代邀指定一人。受邀人也须在原截止前接受。不能转授。',
         'leave-space': '用 space 的版本退出，释放认领并立即失去访问权，并终止进行中的目录试排和自己有投票权的未截止空间提案。维护人须先交接或在独自一人时关闭空间。',
     }),
     'briefs': ('空间简报', '读最新 space-brief，查变更 brief-updates，发布 publish-brief。', {
@@ -273,6 +274,7 @@ LEGEND = '''地图背面 · 随身物件
 
 
 NOTES = {
+    '--invitee-id': '仅备用授权必填，唯一可代邀的组外成员。',
     '--join': '受邀初来？没有身份时才读一行邀请码入会。昵称可省。',
     '--invite-file': '与 --join 同用，改从私有文件取请帖。',
     '--chat-limit': '顺道听几句长桌闲谈，0 到 20 条。手札默认不带，原件默认 10 条。',
@@ -471,6 +473,8 @@ class GuildParser(argparse.ArgumentParser):
             note = NOTES[flag]
             if name == 'post' and flag == '--parent-attempt-id':
                 note = '自筹子单，关联对成员可见。主单失手也要独自担账。'
+            if name == 'offer-space' and flag == '--duration-seconds':
+                note = '仅备用授权必填，含接受、代邀和入组，最多 86400 秒。'
             if name == 'offer-handoff' and flag == '--duration-seconds':
                 note = '从发出起可读多少秒，接受后也不延长。'
             if name == 'offer-handoff' and flag == '--attempt-id':

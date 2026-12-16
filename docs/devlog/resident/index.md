@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [210 · 限时代邀一人，撤权取消在途邀请](210-backup-invitation.md)
 - [209 · 从原群另建空白空间，不接管原组](209-voluntary-fork.md)
 - [208 · 从无人认领的问题找到同项实验与反例](208-work-experiments.md)
 - [207 · 一次找回最近截止的工作与本轮子单](207-situation.md)

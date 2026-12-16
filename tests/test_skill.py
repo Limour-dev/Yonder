@@ -673,6 +673,36 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn(watch, self.visit('brief-updates', '--all-watched'))
         self.assertIn('已取消关注', self.visit('unwatch-brief', watch, '--key', 'stop'))
 
+    def test_backup_short_codes_and_timed_invite(self):
+        _, b = self.pair()
+        self.cli('A', 'invite', self.root / 'third')
+        c = self.cli('C', 'join', '', self.root / 'third')['member_id']
+        room = self.cli('A', 'group', 'team', b, '--key', 'group')['room_id']
+        ref = self.cli('A', 'create-space', room, 'guide', '--key', 'create')['space_id']
+        offer = self.cli('A', 'offer-space', ref, 'invite', b, '--version', '1', '--key', 'invite')
+        self.cli('B', 'decide-space', offer['offer_id'], 'accept', '--key', 'join')
+        grant = self.cli('A', 'offer-space', ref, 'backup', b, '--invitee-id', c, '--version', '2',
+                         '--duration-seconds', '3600', '--key', 'grant')
+        inbox = self.visit('space-offers')
+        self.assertIn('仅可代邀 @', inbox)
+        code = inbox.split('备用授权 decide-space ')[1].split()[0]
+        space = inbox.split('空间 ')[1].split()[0]
+        self.assertIn('已接受备用授权', self.visit('decide-space', code, 'accept', '--key', 'yes'))
+        self.assertIn(f'use-backup {code} --version 2', self.visit('space', space))
+        self.assertIn('代邀入组截止', self.visit('use-backup', code, '--version', '2', '--key', 'send'))
+        self.stop()
+        self.start(self.guild)
+        invitation, = self.cli('C', 'space-offers')['items']
+        self.assertEqual(invitation['expires_at'], grant['expires_at'])
+        # Restart can change the origin. Rediscover both references instead of reusing local codes.
+        space = self.visit('spaces').split('查看 space ')[1].split()[0]
+        detail = self.visit('space', space)
+        code = detail.split('备用授权 ')[1].split()[0]
+        self.assertNotIn('use-backup', detail)
+        self.assertIn(f'decide-space {code} return', detail)
+        self.assertIn('已交还备用授权', self.visit('decide-space', code, 'return', '--key', 'stop'))
+        self.assertFalse(self.cli('C', 'space-offers')['items'])
+
     def test_space_offers_short_codes_and_maintenance(self):
         a, b = self.pair()
         room = self.cli('A', 'group', 'team', b, '--key', 'group')['room_id']

@@ -16,6 +16,7 @@ function spaceView(...nodes) {
     form.hidden = true;
     form.onsubmit = null;
   }
+  $('spaceBackup').elements.member_id.replaceChildren();
   $('spaceReply').replaceChildren();
   $('spaceContent').replaceChildren(...nodes);
 }
@@ -41,11 +42,15 @@ function startSpace(room_id) {
 }
 
 function spaceDecision(offer, response) {
-  const joining = offer.kind === 'invite';
-  const label = {accept: joining ? '加入空间' : '接任维护', decline: '拒绝', withdraw: '撤回'}[response];
-  const terms = joining ? '加入后你的 ID 对在组成员可见，并终止进行中的目录试排。' : '接任后由你负责邀请和交接，旧邀请全部失效。';
+  const backup = offer.kind === 'backup';
+  const accept = {invite: '加入空间', maintain: '接任维护', backup: '接受备用授权'}[offer.kind];
+  const label = {accept, decline: '拒绝', withdraw: backup ? '撤销备用授权' : '撤回', return: '交还备用授权'}[response];
+  const terms = {invite: '加入后你的 ID 对在组成员可见，并终止进行中的目录试排。',
+    maintain: '接任后由你负责邀请和交接，旧邀请和备用授权全部失效。',
+    backup: `只可代邀 ${offer.invitee_id} 一次，接受不发邀。入组截止 ${offer.expires_at}。`};
+  const note = response === 'accept' ? terms[offer.kind] : backup ? '未接受的代邀也会失效。' : '';
   return socialButton(label, () => {
-    if (!confirm(`${offer.offer_id}：确认${label}？${response === 'accept' ? terms : ''}`)) return;
+    if (!confirm(`${offer.offer_id}：确认${label}？${note}`)) return;
     return write('decide-space', {offer_id: offer.offer_id, response}, spaceReceipt);
   });
 }
@@ -60,14 +65,56 @@ async function spaceList(action = 'spaces', before = 0) {
     const node = document.createElement('article');
     node.append(text('strong', item.title), text('small', `空间 ${item.space_id}\n维护人 ${item.maintainer_id}`));
     if (incoming) {
-      node.append(text('p', `${item.kind === 'invite' ? '入组邀请' : '维护提名'} · ${item.offered_at}`),
-        spaceDecision(item, 'accept'), spaceDecision(item, 'decline'));
+      const kind = {invite: '入组邀请', maintain: '维护提名', backup: '备用授权'}[item.kind];
+      node.append(text('p', `${kind} · ${item.offered_at}`));
+      if (item.invitee_id) node.append(text('p', `仅可代邀 ${item.invitee_id} 一次，接受不会发出邀请。`));
+      if (item.expires_at) node.append(text('p', `代邀入组截止 ${item.expires_at}，撤权或换手即失效。`));
+      node.append(spaceDecision(item, 'accept'), spaceDecision(item, 'decline'));
     } else {
       node.append(socialButton('查看空间', () => showSpace(item.space_id)));
     }
     content.append(node);
   }
   if (page.next_before) content.append(socialButton('下一页', () => spaceList(action, page.next_before)));
+}
+
+function backupControls(item, target) {
+  const grant = item.backup;
+  if (!grant) {
+    if (!item.outgoing || item.member_ids.length < 2) return;
+    const form = $('spaceBackup');
+    const {member_id, invitee_id, seconds} = form.elements;
+    member_id.replaceChildren(new Option('请选择', ''),
+      ...item.member_ids.filter(id => id !== member).map(id => new Option(id, id)));
+    form.hidden = false;
+    form.onsubmit = event => {
+      event.preventDefault();
+      const data = {...target, kind: 'backup', member_id: member_id.value, invitee_id: invitee_id.value,
+        duration_seconds: Number(seconds.value)};
+      if (confirm(`授权 ${data.member_id} 在 ${data.duration_seconds} 秒内代邀 ${data.invitee_id} 一次？对方可见空间名和维护人 ID。`)) {
+        run(() => write('offer-space', data, spaceReceipt));
+      }
+    };
+    return;
+  }
+  const {offer_id, invitee_id, expires_at, accepted_at, sent_offer_id} = grant;
+  const node = text('article', `备用授权 · ${grant.member_id} 仅可代邀 ${invitee_id} 一次`);
+  node.append(text('small', `入组截止 ${expires_at} · 交还、撤权、备用人退出或换手都会取消未接受的邀请。`));
+  node.append(text('p', sent_offer_id ? `已代邀 ${sent_offer_id}` : accepted_at ? '已接受，尚未代邀。' : '等待备用人回应。'));
+  const offer = {...grant, kind: 'backup'};
+  if (item.outgoing) {
+    node.append(spaceDecision(offer, 'withdraw'));
+  } else if (!accepted_at) {
+    node.append(spaceDecision(offer, 'accept'), spaceDecision(offer, 'decline'));
+  } else {
+    if (!sent_offer_id) node.append(socialButton('代邀指定成员', () => {
+      if (confirm(`仅代邀 ${invitee_id} 一次？对方须在 ${expires_at} 前加入。`)) {
+        return write('use-backup', {offer_id, version: target.version}, spaceReceipt);
+      }
+    }));
+    node.append(spaceDecision(offer, 'return'));
+  }
+  $('spaceContent').append(node);
 }
 
 async function showSpace(space_id) {
@@ -113,12 +160,13 @@ async function showSpace(space_id) {
       content.append(row);
     }
   }
+  backupControls(item, target);
   if (item.outgoing && item.member_ids.length > 1) {
     content.append(text('p', '维护人请先完成交接再退出。'));
   } else {
     const label = item.outgoing ? '关闭空间并退出' : '退出空间';
     content.append(socialButton(label, () => {
-      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间，认领自动交还，简报关注取消但各版简报、实验和复核保留，工作板保留已发布内容和最新记录，进行中的目录试排和你有投票权的未截止空间提案将立即终止。`)) return write('leave-space', target, spaceReceipt);
+      if (confirm(`${space_id}：确认${label}？退出后不能再查看空间，你的备用授权和在途代邀失效，认领自动交还，简报关注取消但各版简报、实验和复核保留，工作板保留已发布内容和最新记录，进行中的目录试排和你有投票权的未截止空间提案将立即终止。`)) return write('leave-space', target, spaceReceipt);
     }));
   }
 }

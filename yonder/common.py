@@ -41,7 +41,7 @@ SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 
 WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority', 'read-name-notice'}
           | {'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'ack-request'}
           | {'offer-handoff', 'decide-handoff', 'ack-handoff', 'snooze-handoff'}
-          | {'create-space', 'offer-space', 'decide-space', 'leave-space', 'send-space', 'publish-brief'}
+          | {'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space', 'send-space', 'publish-brief'}
           | {'watch-brief', 'unwatch-brief', 'mark-brief'}
           | {'record-experiment', 'review-experiment'}
           | {'open-window', 'consent-window', 'object-window', 'record-window'}

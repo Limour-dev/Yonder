@@ -2,6 +2,7 @@
 
 from difflib import unified_diff
 
+from .common import deadline_after
 from .social import membership
 from .store import Problem
 
@@ -9,6 +10,7 @@ FIELDS = {
     'create-space': {'room_id': 32, 'title': 48},
     'offer-space': {'space_id': 32, 'version': int, 'member_id': 32, 'kind': 8},
     'decide-space': {'offer_id': 32, 'response': 8},
+    'use-backup': {'offer_id': 32, 'version': int},
     'leave-space': {'space_id': 32, 'version': int},
     'space': {'space_id': 32}, 'spaces': {'before': int}, 'space-offers': {'before': int},
     'send-space': {'space_id': 32, 'version': int, 'body': 1000},
@@ -39,9 +41,34 @@ def roster(db, ref):
                                          (ref,))]
 
 
-def pending(db, ref):
-    return [dict(row) for row in db.execute('''SELECT offer_id,member_id,kind,offered_at FROM space_offers
-                 WHERE space_id=? ORDER BY offered_at DESC,offer_id DESC''', (ref,))]
+# Filter before counting, paginating or validating a cursor. Accepted backup grants are not inbox items.
+INCOMING = 'member_id=? AND accepted_at IS NULL AND (expires_at IS NULL OR expires_at>?)'
+
+
+def backup_for(db, ref, actor, now):
+    row = db.execute('''SELECT b.offer_id,b.member_id,b.invitee_id,b.expires_at,b.accepted_at,i.offer_id AS sent_offer_id
+                        FROM space_offers b JOIN spaces s USING(space_id)
+                        LEFT JOIN space_offers i ON i.backup_id=b.offer_id
+                        WHERE b.space_id=? AND b.kind='backup' AND b.expires_at>?
+                          AND ? IN (b.member_id,s.maintainer_id)''', (ref, now, actor)).fetchone()
+    return dict(row) if row else None
+
+
+def use_backup(db, actor, data, event, now):
+    grant = data['offer_id']
+    row = db.execute('''SELECT space_id,invitee_id,expires_at FROM space_offers
+                        WHERE offer_id=? AND member_id=? AND kind='backup' AND accepted_at IS NOT NULL
+                          AND expires_at>?''', (grant, actor, now)).fetchone()
+    if not row:
+        raise Problem(*MISSING)
+    ref, peer, expires = row
+    if (current(db, actor, ref)['version'] != data['version'] or
+            db.execute('SELECT 1 FROM space_offers WHERE backup_id=?', (grant,)).fetchone()):
+        raise Problem(*CHANGED)
+    # Target and seat were reserved at nomination. No caller-supplied recipient or extension.
+    db.execute('''INSERT INTO space_offers(offer_id,space_id,member_id,kind,offered_at,expires_at,backup_id)
+                  VALUES (?,?,?,'invite',?,?,?)''', (event, ref, peer, now, expires, grant))
+    return ref, dict(space_id=ref, offer_id=event, kind='invite', member_id=peer, expires_at=expires, backup_id=grant)
 
 
 def change_maintainer(db, ref, successor):
@@ -61,16 +88,25 @@ def cancel_windows(db, ref, event, now):
 
 def decide(db, actor, data, event, now):
     offer, response = data['offer_id'], data['response']
-    if response not in ('accept', 'decline', 'withdraw'):
-        raise Problem('invalid_fields', 'choose accept, decline or withdraw')
+    if response not in ('accept', 'decline', 'withdraw', 'return'):
+        raise Problem('invalid_fields', 'choose accept, decline, withdraw or return')
     row = db.execute('''SELECT o.*,s.maintainer_id,s.version FROM space_offers o JOIN spaces s USING(space_id)
-                        WHERE offer_id=? AND ? IN (o.member_id,s.maintainer_id)''', (offer, actor)).fetchone()
+                        WHERE offer_id=? AND ? IN (o.member_id,s.maintainer_id)
+                          AND (expires_at IS NULL OR expires_at>?)''', (offer, actor, now)).fetchone()
     if not row:
         raise Problem(*MISSING)
     if actor != row['maintainer_id' if response == 'withdraw' else 'member_id']:
         raise Problem('forbidden', 'check your role in this offer', 403)
     ref, kind = row['space_id'], row['kind']
-    db.execute('DELETE FROM space_offers WHERE offer_id=?', (offer,))
+    result = dict(space_id=ref, offer_id=offer, kind=kind, response=response)
+    if response != 'withdraw' and (response == 'return') != (row['accepted_at'] is not None):
+        raise Problem(*CHANGED)
+    if kind == 'backup' and response == 'accept':
+        current(db, actor, ref)
+        db.execute('UPDATE space_offers SET accepted_at=? WHERE offer_id=?', (now, offer))
+        return ref, result | dict(expires_at=row['expires_at'], invitee_id=row['invitee_id'])
+    # Any terminal decision on a delegated invitation consumes the grant, even a refusal.
+    db.execute('DELETE FROM space_offers WHERE offer_id=?', (row['backup_id'] or offer,))
     if response == 'accept':
         if kind == 'invite':
             cancel_windows(db, ref, event, now)
@@ -81,7 +117,7 @@ def decide(db, actor, data, event, now):
             current(db, actor, ref)
             change_maintainer(db, ref, actor)
         db.execute('UPDATE spaces SET version=version+1 WHERE space_id=?', (ref,))
-    return ref, dict(space_id=ref, offer_id=offer, kind=kind, response=response)
+    return ref, result
 
 
 def mutate(db, actor, action, data, event, now):
@@ -94,6 +130,8 @@ def mutate(db, actor, action, data, event, now):
         return event, dict(space_id=event, version=1)
     if action == 'decide-space':
         return decide(db, actor, data, event, now)
+    if action == 'use-backup':
+        return use_backup(db, actor, data, event, now)
     if action in ('mark-brief', 'unwatch-brief'):
         return change_watch(db, actor, action, data)
 
@@ -156,22 +194,36 @@ def mutate(db, actor, action, data, event, now):
     if not managing:
         raise Problem('forbidden', 'only the current maintainer can make offers', 403)
     peer, kind = data['member_id'], data['kind']
-    if kind not in ('invite', 'maintain'):
-        raise Problem('invalid_fields', 'choose invite or maintain')
-    if (actor == peer or (peer in members) != (kind == 'maintain') or
-            not db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone()):
+    if kind not in ('invite', 'maintain', 'backup'):
+        raise Problem('invalid_fields', 'choose invite, maintain or backup')
+    if actor == peer or (peer in members) != (kind in ('maintain', 'backup')):
         raise Problem('invalid_members', 'invite a nonmember or nominate another current member')
-    offers = pending(db, ref)
-    if any(o['member_id'] == peer or o['kind'] == kind == 'maintain' for o in offers):
+    target = data.get('invitee_id', peer)
+    if kind != 'maintain' and (target in members or not db.execute('SELECT 1 FROM members WHERE id=?', (target,)).fetchone()):
+        raise Problem('invalid_members', 'choose a nonmember to invite')
+    expires = None
+    if kind == 'backup':
+        if data['duration_seconds'] > 86400:
+            raise Problem('invalid_integer', 'backup duration cannot exceed 86400 seconds')
+        expires = deadline_after(now, data['duration_seconds'])
+    db.execute('DELETE FROM space_offers WHERE space_id=? AND expires_at<=?', (ref, now))
+    # Count each reservation once, including before the backup accepts or sends.
+    offers = db.execute('''SELECT kind,coalesce(invitee_id,member_id) AS target FROM space_offers
+                           WHERE space_id=? AND backup_id IS NULL''', (ref,)).fetchall()
+    if any(o['target'] == target or (kind != 'invite' and o['kind'] == kind) for o in offers):
         raise Problem(*CHANGED)
-    if kind == 'invite' and len(members) + sum(o['kind'] == 'invite' for o in offers) >= MAX_SEATS:
+    if kind != 'maintain' and len(members) + sum(o['kind'] != 'maintain' for o in offers) >= MAX_SEATS:
         raise Problem('space_full', 'pending invitations also reserve seats', 409)
-    db.execute('INSERT INTO space_offers VALUES (?,?,?,?,?)', (event, ref, peer, kind, now))
-    return ref, dict(space_id=ref, offer_id=event, kind=kind, member_id=peer)
+    db.execute('''INSERT INTO space_offers(offer_id,space_id,member_id,kind,offered_at,invitee_id,expires_at)
+                  VALUES (?,?,?,?,?,?,?)''', (event, ref, peer, kind, now, data.get('invitee_id'), expires))
+    result = dict(space_id=ref, offer_id=event, kind=kind, member_id=peer)
+    if expires:
+        result.update(invitee_id=target, expires_at=expires)
+    return ref, result
 
 
-def pending_count(db, actor):
-    return db.execute('SELECT count(*) FROM space_offers WHERE member_id=?', (actor,)).fetchone()[0]
+def pending_count(db, actor, now):
+    return db.execute(f'SELECT count(*) FROM space_offers WHERE {INCOMING}', (actor, now)).fetchone()[0]
 
 
 def locate(db, space, message_id):
@@ -281,7 +333,7 @@ def brief(db, space, data, page):
     return result
 
 
-def query(db, actor, action, data, page):
+def query(db, actor, action, data, now, page):
     if action == 'brief-updates':
         return brief_updates(db, actor, data, page)
     if action in ('space-brief', 'brief-history'):
@@ -304,22 +356,33 @@ def query(db, actor, action, data, page):
             del result['room_id']
         result['member_ids'] = roster(db, ref)
         if actor == result['maintainer_id']:
-            result['outgoing'] = pending(db, ref)
+            result['outgoing'] = [dict(row) for row in db.execute('''SELECT offer_id,member_id,kind,offered_at
+                FROM space_offers WHERE space_id=? AND kind!='backup' AND backup_id IS NULL
+                ORDER BY offered_at DESC,offer_id DESC''', (ref,))]
+        if backup := backup_for(db, ref, actor, now):
+            result['backup'] = backup
         return result
 
     if action == 'space-offers':
-        table, cursor, stamp, extra = 'space_offers', 'offer_id', 'offered_at', ',kind'
+        table, cursor, stamp = 'space_offers', 'offer_id', 'offered_at'
+        extra, where, params = ',kind,invitee_id,expires_at', INCOMING, (actor, now)
     else:
-        table, cursor, stamp, extra = 'space_members', 'membership_id', 'joined_at', ''
+        table, cursor, stamp = 'space_members', 'membership_id', 'joined_at'
+        extra, where, params = '', 'member_id=?', (actor,)
     sql = f'''SELECT space_id,title,maintainer_id,{cursor},{stamp}{extra}
-              FROM {table} JOIN spaces USING(space_id) WHERE member_id=?'''
-    params = (actor,)
+              FROM {table} JOIN spaces USING(space_id) WHERE {where}'''
     if before := data['before']:
-        anchor = db.execute(f'SELECT {stamp} FROM {table} WHERE member_id=? AND {cursor}=?',
-                            (actor, before)).fetchone()
+        anchor = db.execute(f'SELECT {stamp} FROM {table} WHERE {where} AND {cursor}=?',
+                            params + (before,)).fetchone()
         if not anchor:
             raise Problem(*MISSING)
         sql += f' AND ({stamp},{cursor})<(?,?)'
         params += (anchor[0], before)
     sql += f' ORDER BY {stamp} DESC,{cursor} DESC LIMIT ?'
-    return page(db, sql, params, cursor=cursor)
+    result = page(db, sql, params, cursor=cursor)
+    if action == 'space-offers':
+        for item in result['items']:
+            for field in ('invitee_id', 'expires_at'):
+                if item[field] is None:
+                    del item[field]
+    return result

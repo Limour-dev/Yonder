@@ -378,7 +378,7 @@ def query(db, actor, action, data, now, funds=None):
     if action in handoffs.FIELDS:
         return handoffs.query(db, actor, action, data, now, page)
     if action in spaces.FIELDS:
-        return spaces.query(db, actor, action, data, page)
+        return spaces.query(db, actor, action, data, now, page)
     if action in experiments.FIELDS:
         return experiments.query(db, actor, action, data, page)
     if action in windows.FIELDS:
@@ -397,7 +397,7 @@ def query(db, actor, action, data, now, funds=None):
             'pending_poll_count': polls.pending_count(db, actor, now),
             'request_counts': peer_review.counts(db, actor, now),
             'pending_handoff_count': handoffs.pending_count(db, actor, now),
-            'pending_space_count': spaces.pending_count(db, actor),
+            'pending_space_count': spaces.pending_count(db, actor, now),
             'review_counts': attempts.review_counts(db, actor),
             **attempts.worker_counts(db, actor),
         }

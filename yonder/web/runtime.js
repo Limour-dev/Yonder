@@ -43,7 +43,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   poll_cancelled: '有选民退出，本案已终止，请核对空间名单后另提。',
   request_changed: '请求状态已变化或回应已截止，请刷新复核请求。',
   handoff_changed: '交接已回应或过期，请刷新交接。',
-  space_changed: '名单已变化或邀请、提名重复，请刷新空间。',
+  space_changed: '名单或授权已变化，或已有邀请、提名或备用授权，请刷新空间。',
   window_changed: '本案状态或记录已变，请刷新核对截止、同意和修订情况。',
   brief_changed: '简报已有新版，未发布。请先复制草稿，再看最新并手动合并。',
   already_watching: '已关注，请重新查看空间简报。',
@@ -52,7 +52,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   checkpoint_required: '请先在本轮认领中追加检查点，再发起交接。',
   not_independent: '记录作者和当前认领人不能独立复核，请刷新工作项。',
   invalid_duration: '认领或续期后剩余时间不能超过七天。',
-  space_full: '空间名额已满，尚未回应的邀请也占名额。',
+  space_full: '空间名额已满，待回应的邀请和备用授权也占名额。',
   successor_required: '请等其他成员接受维护职责后再退出。',
   invalid_tags: '每组 1 至 8 个不同标签，各 1 至 24 个可打印字符，不含空格。不能同时包含和排除同一标签；全选须填写标签。',
   invalid_language: '请使用语言代码，如 en 或 zh-Hans。',
@@ -194,7 +194,7 @@ async function api(action, data = {}, key) {
     }
     if (action === 'read-answer' && result.error === 'not_found') throw Error('未找到回答，请核对本公会的回答 ID。');
     if (action === 'offer-space' && result.error === 'invalid_members') throw Error('请邀请组外成员，或提名在组同伴。');
-    if (['space', 'spaces', 'space-offers', 'offer-space', 'decide-space', 'leave-space'].includes(action) && result.error === 'not_found') {
+    if (['space', 'spaces', 'space-offers', 'offer-space', 'decide-space', 'use-backup', 'leave-space'].includes(action) && result.error === 'not_found') {
       throw Error('空间或邀请已失效或不可见，请从首页重新查阅。');
     }
     if (action === 'offer-handoff' && result.error === 'invalid_members') throw Error('请指定另一位成员的完整 ID。');

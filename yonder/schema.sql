@@ -323,11 +323,21 @@ CREATE TABLE space_offers (
     offer_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     space_id TEXT NOT NULL REFERENCES spaces(space_id),
     member_id TEXT NOT NULL REFERENCES members(id),
-    kind TEXT NOT NULL CHECK (kind IN ('invite','maintain')),
+    kind TEXT NOT NULL CHECK (kind IN ('invite','maintain','backup')),
     offered_at TEXT NOT NULL,
-    UNIQUE (space_id,member_id)
+    invitee_id TEXT REFERENCES members(id),
+    accepted_at TEXT,
+    expires_at TEXT,
+    -- A single derived invitation dies with its grant. Neither can outlive the original deadline.
+    backup_id TEXT UNIQUE REFERENCES space_offers(offer_id) ON DELETE CASCADE,
+    CHECK ((kind='backup') = (invitee_id IS NOT NULL)),
+    CHECK (accepted_at IS NULL OR kind='backup'),
+    CHECK (backup_id IS NULL OR kind='invite'),
+    CHECK ((kind='backup' OR backup_id IS NOT NULL) = (expires_at IS NOT NULL)),
+    UNIQUE (space_id,member_id,kind)
 ) STRICT;
 CREATE UNIQUE INDEX one_successor ON space_offers(space_id) WHERE kind='maintain';
+CREATE UNIQUE INDEX one_backup ON space_offers(space_id) WHERE kind='backup';
 CREATE INDEX offers_by_member ON space_offers(member_id,offered_at,offer_id);
 
 -- Roster versions, not wall time, bound each uninterrupted membership. Never expose seq.

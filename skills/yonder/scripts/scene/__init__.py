@@ -107,7 +107,7 @@ def lines(action, r):
         yield from messages([r], room_id=None if public else code)
         send = 'chat' if public else 'send ' + code
         yield f"获准后回复 {send} --reply-to {r['message_id']} --key KEY"
-    elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'leave-space',
+    elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',
                     'send-space', 'space-messages', 'space-message'):
         yield from spaces(action, r)
     elif action in ('experiments', 'experiment', 'experiment-reviews', 'record-experiment', 'review-experiment'):

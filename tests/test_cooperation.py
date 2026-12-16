@@ -27,7 +27,7 @@ class Cost:
 
 
 class Handbook(ClientCase):
-    costs = None  # Only the three handoffs used for the cost comparison.
+    costs = None  # Only the four handoffs used for the cost comparison.
 
     def client_reply(self, result, error):
         # Count the actual streams before JSON parsing; retain no arguments or content.
@@ -63,10 +63,13 @@ class Handbook(ClientCase):
         self.rehearse(with_space=False)
 
     def test_with_space(self):
-        self.rehearse(with_space=True, invite_f=True)
+        self.rehearse(with_space=True, invitation='direct')
+
+    def test_backup_after_maintainer_goes_offline(self):
+        self.rehearse(with_space=True, invitation='backup')
 
     def test_maintainer_offline_before_inviting_late_reader(self):
-        self.rehearse(with_space=True, invite_f=False)
+        self.rehearse(with_space=True)
 
     def late_reader(self, *args, body=b'', error=None):
         # F starts a new Skill process for each command, with no project or other member's cache.
@@ -114,7 +117,8 @@ class Handbook(ClientCase):
         self.cli('B', 'decide-space', invitation['offer_id'], 'accept', '--key', 'join')
         return space
 
-    def rehearse(self, *, with_space, invite_f=False):
+    def rehearse(self, *, with_space, invitation=None):
+        invite_f = invitation is not None
         self.costs = defaultdict(Cost)
         self.phase = 'setup.members'
         ids = self.members()
@@ -141,9 +145,13 @@ class Handbook(ClientCase):
             self.cli('C', 'publish-brief', space, *share, '--base-revision', '0', '--key', 'plan', body=plan.encode())
             self.phase = 'prepare.note'
             self.cli('C', 'record-experiment', space, *share, '--key', 'trial', body=json.dumps(note).encode())
-            if invite_f:
+            if invitation == 'direct':
                 self.phase = 'prepare.invite'
                 self.cli('C', 'offer-space', space, 'invite', ids['F'], '--version', '2', '--key', 'f')
+            elif invitation == 'backup':
+                self.phase = 'prepare.grant'
+                self.cli('C', 'offer-space', space, 'backup', ids['B'], '--invitee-id', ids['F'],
+                         '--duration-seconds', '3600', '--version', '2', '--key', 'grant')
             self.phase = 'checks.denied'
             self.cli('D', 'space-brief', space, error='not_found')
             self.cli('A', 'experiments', space, '--negative', error='not_found')
@@ -158,6 +166,14 @@ class Handbook(ClientCase):
         # C stays offline. F gets no IDs from setup, even for the source messages.
         if with_space and not invite_f:
             self.continue_without_maintainer(space, ids['F'])
+        elif invitation == 'backup':
+            self.phase = 'fallback.consent'
+            grant, = self.cli('B', 'space-offers')['items']
+            self.assertEqual((grant['kind'], grant['invitee_id']), ('backup', ids['F']))
+            self.cli('B', 'decide-space', grant['offer_id'], 'accept', '--key', 'agree')
+            self.phase = 'fallback.invite'
+            current = self.cli('B', 'space', grant['space_id'])
+            self.cli('B', 'use-backup', current['backup']['offer_id'], '--version', str(current['version']), '--key', 'f')
         report = self.resume(with_space=with_space, invited=invite_f)
         self.phase = 'after.confirm'
         if invite_f:
@@ -181,6 +197,14 @@ class Handbook(ClientCase):
             current = self.cli('B', 'space', space)
             self.assertEqual(current['maintainer_id'], ids['C'])
             self.assertCountEqual(current['member_ids'], [ids['B'], ids['C']])
+        if invitation == 'backup':
+            self.phase = 'checks.roster'
+            current = self.cli('B', 'space', space)
+            self.assertEqual(current['maintainer_id'], ids['C'])
+            self.assertCountEqual(current['member_ids'], [ids['B'], ids['C'], ids['F']])
+            self.assertNotIn('backup', current)
+            self.phase = 'checks.denied'
+            self.late_reader('submit', attempt, '--key', 'wrong-worker', body=report.encode(), error='forbidden')
         self.check_payment(task, attempt, observed, ids['C'])
         self.check_costs(with_space, invite_f)
 

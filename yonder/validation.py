@@ -87,6 +87,8 @@ def validate(action, data, key):
         fields['attempt_id'] = 32
     elif action == 'messages' and 'outside_attempt_id' in data:
         fields['outside_attempt_id'] = 32
+    if action == 'offer-space' and data.get('kind') == 'backup':
+        fields.update(invitee_id=32, duration_seconds=int)
     if action in ('chat', 'dm', 'send', 'send-space') and 'reply_to_id' in data:
         fields['reply_to_id'] = 32
     if action == 'open-window' and 'previous_window_id' in data:

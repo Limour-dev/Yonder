@@ -18,6 +18,157 @@ class SpaceTest(GuildTest):
         return dict(offer_id=self.call(self.b, 'offer-space', data, key)['offer_id'])
 
 
+class BackupInvitations(SpaceTest):
+    def setUp(self):
+        super().setUp()
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        self.plan = self.ref | dict(version=2, kind='backup', member_id=self.cid, invitee_id=self.aid, duration_seconds=60)
+
+    def grant(self, key='backup'):
+        offer = self.call(self.b, 'offer-space', self.plan, key)
+        return dict(offer_id=offer['offer_id'])
+
+    def send(self, key='backup'):
+        grant = self.grant(key)
+        self.call(self.c, 'decide-space', grant | dict(response='accept'), key)
+        sent = self.call(self.c, 'use-backup', grant | dict(version=2), key)
+        return grant, dict(offer_id=sent['offer_id'])
+
+    def test_consent_exact_target_once_and_no_extra_access(self):
+        self.call(self.b, 'send-space', self.ref | dict(version=2, body='old'))
+        for fields in (dict(member_id=self.bid), dict(member_id=self.aid), dict(invitee_id=self.cid),
+                       dict(invitee_id='0'*32)):
+            self.reject('invalid_members', self.b, 'offer-space', self.plan | fields)
+        for seconds in (0, 86401):
+            self.reject('invalid_integer', self.b, 'offer-space', self.plan | dict(duration_seconds=seconds))
+        self.reject('forbidden', self.c, 'offer-space', self.plan | dict(member_id=self.bid))
+        grant = self.grant()
+        self.assertEqual(self.call(self.c, 'me')['pending_space_count'], 1)
+        self.assertEqual(self.call(self.a, 'me')['pending_space_count'], 0)
+        self.reject('not_found', self.a, 'decide-space', grant | dict(response='accept'))
+        use = grant | dict(version=2)
+        self.reject('not_found', self.c, 'use-backup', use)
+        self.reject('space_changed', self.b, 'offer-space', self.plan, 'second')
+        direct = self.ref | dict(version=2, kind='invite', member_id=self.aid)
+        self.reject('space_changed', self.b, 'offer-space', direct)
+        self.call(self.c, 'decide-space', grant | dict(response='accept'), 'yes')
+        self.assertEqual(self.call(self.c, 'me')['pending_space_count'], 0)
+        self.reject('not_found', self.c, 'space-offers', dict(before=grant['offer_id']))
+        self.reject('space_changed', self.c, 'decide-space', grant | dict(response='decline'), 'late')
+        self.reject('not_found', self.b, 'use-backup', use)
+        self.reject('invalid_fields', self.c, 'use-backup', use | dict(member_id=self.bid))
+        self.reject('space_changed', self.c, 'use-backup', use | dict(version=1))
+        self.reject('forbidden', self.c, 'offer-space', direct)
+        args = self.c, 'use-backup', use
+        sent, replay = self.race(args, args)
+        self.assertEqual(sent, replay)
+        self.reject('space_changed', *args, 'again')
+        self.assertEqual(self.call(self.b, 'space', self.ref)['backup']['sent_offer_id'], sent['offer_id'])
+        incoming, = self.call(self.a, 'space-offers', dict(before=0))['items']
+        self.assertEqual(incoming['expires_at'], sent['expires_at'])
+        self.assertNotIn(self.cid, str(incoming))
+        self.assertNotIn(grant['offer_id'], str(incoming))
+        self.reject('not_found', self.a, 'space', self.ref)
+        self.call(self.a, 'decide-space', dict(offer_id=sent['offer_id'], response='accept'))
+        self.assertFalse(self.call(self.a, 'space-messages', self.ref | dict(before=0))['items'])
+        detail = self.call(self.a, 'space', self.ref)
+        self.assertNotIn('room_id', detail)
+        self.assertEqual((detail['version'], detail['maintainer_id']), (3, self.bid))
+        self.assertNotIn('backup', self.call(self.b, 'space', self.ref))
+        self.assertEqual(sent, self.call(*args))
+        self.reject('not_found', self.b, 'decide-space', grant | dict(response='withdraw'))
+        self.assert_ledger(3000)
+
+    def test_expiry_before_acceptance_and_at_join_deadline(self):
+        from yonder.common import deadline_after
+        grant = self.grant()
+        self.now = deadline_after(self.now, 60)
+        self.assertEqual(self.call(self.c, 'lobby')['pending_space_count'], 0)
+        self.reject('not_found', self.c, 'decide-space', grant | dict(response='accept'), 'late')
+        grant, invite = self.send('new')
+        self.now = deadline_after(self.now, 59)
+        self.assertEqual(self.call(self.a, 'me')['pending_space_count'], 1)
+        self.now = deadline_after(self.now, 1)
+        self.assertFalse(self.call(self.a, 'space-offers', dict(before=0))['items'])
+        self.assertEqual(self.call(self.a, 'me')['pending_space_count'], 0)
+        self.reject('not_found', self.a, 'space-offers', dict(before=invite['offer_id']))
+        self.reject('not_found', self.a, 'decide-space', invite | dict(response='accept'))
+        self.assertNotIn('backup', self.call(self.c, 'space', self.ref))
+        self.offer(self.aid, version=2, key='direct')
+        self.reject('not_found', self.c, 'use-backup', grant | dict(version=2))
+        self.assert_ledger(3000)
+
+    def test_withdrawal_return_refusal_departure_and_reentry(self):
+        for actor, response in [(self.b, 'withdraw'), (self.c, 'return'), (self.a, 'decline')]:
+            grant, invite = self.send(response)
+            target = invite if actor == self.a else grant
+            self.call(actor, 'decide-space', target | dict(response=response), response + '-stop')
+            self.assertEqual(self.call(self.a, 'me')['pending_space_count'], 0)
+            self.reject('not_found', self.a, 'decide-space', invite | dict(response='accept'))
+            self.reject('not_found', self.c, 'use-backup', grant | dict(version=2))
+        grant, invite = self.send()
+        self.call(self.c, 'leave-space', self.ref | dict(version=2))
+        self.call(self.c, 'decide-space', self.offer(self.cid, version=3, key='back') | dict(response='accept'), 'back')
+        self.reject('not_found', self.a, 'decide-space', invite | dict(response='accept'))
+        self.assertNotIn('backup', self.call(self.c, 'space', self.ref))
+        self.reject('not_found', self.c, 'use-backup', grant | dict(version=4))
+        self.assert_ledger(3000)
+
+    def test_reservation_visibility_and_restricted_backup_can_disengage(self):
+        from unittest.mock import patch
+        from tests.guild import key_hash
+        d = key_hash()
+        did = self.call(d, 'join', self.invitation())['member_id']
+        grant = self.grant()
+        with patch('yonder.spaces.MAX_SEATS', 3):
+            self.reject('space_full', self.b, 'offer-space', self.ref | dict(version=2, kind='invite', member_id=did))
+        self.call(d, 'decide-space', self.offer(did, version=2, key='other') | dict(response='accept'))
+        self.assertNotIn('backup', self.call(d, 'space', self.ref))
+        self.reject('not_found', d, 'decide-space', grant | dict(response='accept'), 'peek')
+        self.call(self.c, 'decide-space', grant | dict(response='accept'), 'yes')
+        self.reject('space_changed', self.c, 'use-backup', grant | dict(version=2))
+        self.reject('not_found', d, 'use-backup', grant | dict(version=3))
+        report = self.call(self.b, 'report', dict(member_id=self.cid, body='test'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=60, body='test'))
+        self.reject('restricted', self.c, 'use-backup', grant | dict(version=3))
+        self.call(self.c, 'decide-space', grant | dict(response='return'), 'stop')
+        self.assertNotIn('backup', self.call(self.b, 'space', self.ref))
+        self.assert_ledger(4000)
+
+    def test_handover_cancels_in_flight_invitation(self):
+        grant, invite = self.send()
+        nomination = self.offer(self.cid, 'maintain', 2, 'successor')
+        self.call(self.c, 'decide-space', nomination | dict(response='accept'), 'take')
+        self.assertNotIn('backup', self.call(self.c, 'space', self.ref))
+        self.reject('not_found', self.a, 'decide-space', invite | dict(response='accept'))
+        self.reject('not_found', self.c, 'use-backup', grant | dict(version=3))
+        self.assert_ledger(3000)
+
+    def test_revoke_races_send_then_join_and_replays_do_not_reopen(self):
+        grant = self.grant()
+        self.call(self.c, 'decide-space', grant | dict(response='accept'), 'yes')
+        revoke = self.b, 'decide-space', grant | dict(response='withdraw')
+        send = self.c, 'use-backup', grant | dict(version=2)
+        stopped, sent = self.race(revoke, send)
+        self.assertEqual(self.call(*revoke), stopped)
+        if isinstance(sent, dict):
+            self.assertEqual(self.call(*send), sent)
+        else:
+            self.assertEqual(sent, 'not_found')
+        self.assertEqual(self.call(self.a, 'me')['pending_space_count'], 0)
+        new, invite = self.send('new')
+        self.assertEqual(self.call(*revoke), stopped)
+        self.reject('not_found', *send, 'stale')
+        join = self.a, 'decide-space', invite | dict(response='accept')
+        race = self.race(join, (self.b, 'decide-space', new | dict(response='withdraw'), 'stop'))
+        self.assertEqual(race.count('not_found'), 1)
+        detail = self.call(self.b, 'space', self.ref)
+        self.assertEqual(self.aid in detail['member_ids'], isinstance(race[0], dict))
+        self.assertNotIn('backup', detail)
+        self.assertEqual(self.call(self.a, 'me')['pending_space_count'], 0)
+        self.assert_ledger(3000)
+
+
 class Experiments(SpaceTest):
     def setUp(self):
         super().setUp()

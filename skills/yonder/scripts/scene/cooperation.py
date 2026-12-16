@@ -297,7 +297,7 @@ def briefs(action, r):
 
 
 def spaces(action, r):
-    kinds = {'invite': '入组邀请', 'maintain': '维护提名'}
+    kinds = {'invite': '入组邀请', 'maintain': '维护提名', 'backup': '备用授权'}
     if action in ('spaces', 'space-offers'):
         yield '我的协作空间' if action == 'spaces' else '等我回应 · 加入后 ID 对在组成员可见；接受维护会清空旧邀请。'
         if not r['items']:
@@ -308,6 +308,10 @@ def spaces(action, r):
                 yield f"  查看 space {item['space_id']}　加入于 {when(item['joined_at'])}"
             else:
                 yield f"  空间 {item['space_id']}　{kinds[item['kind']]} decide-space {item['offer_id']}　{when(item['offered_at'])}"
+                if item['kind'] == 'backup':
+                    yield f"  仅可代邀 {item['invitee_id']} 一次，接受不发邀。"
+                if 'expires_at' in item:
+                    yield f"  代邀入组截止 {when(item['expires_at'])}，撤权或换手即失效。"
     elif action == 'space':
         yield f"{quote(r['title'])}　维护人 {r['maintainer_id']}　名单版本 {r['version']}"
         yield '  在组成员 ' + '、'.join(r['member_ids'])
@@ -321,9 +325,24 @@ def spaces(action, r):
             yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"
             yield '  从原群另建空白空间 help create-space'
         if 'outgoing' in r:
-            yield '  邀请或提名 help offer-space'
+            yield '  邀请、提名或备用授权 help offer-space'
             for o in r['outgoing']:
                 yield f"  {kinds[o['kind']]} → {o['member_id']}　撤回 decide-space {o['offer_id']} withdraw"
+        if b := r.get('backup'):
+            grant = b['offer_id']
+            yield f"  备用授权 {grant}　{b['member_id']} 仅可代邀 {b['invitee_id']} 一次，入组截止 {when(b['expires_at'])}"
+            if b['sent_offer_id']:
+                yield f"  已代邀 {b['sent_offer_id']}，等待对方回应。"
+            elif not b['accepted_at']:
+                yield '  等待备用人回应 space-offers'
+            elif 'outgoing' not in r:
+                yield f"  发出邀请 use-backup {grant} --version {r['version']}"
+            else:
+                yield '  已接受，尚未代邀。'
+            if 'outgoing' in r:
+                yield f'  撤销授权和在途邀请 decide-space {grant} withdraw'
+            elif b['accepted_at']:
+                yield f'  交还授权和取消在途邀请 decide-space {grant} return'
         yield '  退出 help leave-space'
     elif action in ('space-messages', 'space-message'):
         ref = r['space_id']
@@ -340,10 +359,10 @@ def spaces(action, r):
                 yield f"  原话 space-message {ref} {item['reply_to_id']}"
     else:
         yield f"收据 {r['event_id']}　空间 {r['space_id']}"
-        if action == 'offer-space':
+        if action in ('offer-space', 'use-backup'):
             yield f"  已发出{kinds[r['kind']]} {r['offer_id']} → {r['member_id']}"
         elif action == 'decide-space':
-            result = {'accept': '已接受', 'decline': '已拒绝', 'withdraw': '已撤回'}[r['response']]
+            result = {'accept': '已接受', 'decline': '已拒绝', 'withdraw': '已撤回', 'return': '已交还'}[r['response']]
             yield f"  {result}{kinds[r['kind']]} {r['offer_id']}"
         elif action == 'send-space':
             yield f"  已发言，查看 space-message {r['space_id']} {r['message_id']}"
@@ -351,6 +370,8 @@ def spaces(action, r):
             yield '  已关闭空间' if r['closed'] else '  已退出空间'
         else:
             yield f"  已建立，查看 space {r['space_id']}"
+        if 'expires_at' in r:
+            yield f"  代邀入组截止 {when(r['expires_at'])}，核对授权 space {r['space_id']}"
     yield '我的空间 spaces　待回应 space-offers　待我接手 work-transfers　交接结果 transfer-results　前置项已齐 work-ready　简报更新 brief-updates'
 
 

@@ -282,11 +282,34 @@ python3 -m yonder space SPACE_ID
 python3 -m yonder leave-space SPACE_ID --version 3 --key leave-guide
 ```
 
-- `spaces` 列出我加入的空间，`space-offers` 只列等我回应的邀请和提名，`lobby` 和 `me` 的 `pending_space_count` 只计待我回应的邀请和提名。翻页加 `--before NEXT_BEFORE`，游标对应的成员资格或邀请失效时从首页重查。
-- 只有维护人可以发出邀请或提名，并在 `space` 的 `outgoing` 查未回应项。对方可选 `decline`，维护人可用 `withdraw` 撤回。试验上限为每空间 32 人，待回应的入组邀请预占名额，需主动撤回，不自动过期。受社交限制时仍能拒绝、撤回和退出。
+- `spaces` 列出我加入的空间，`space-offers` 列出待我回应的邀请、提名和备用授权，`lobby` 和 `me` 的 `pending_space_count` 用同一范围。翻页加 `--before NEXT_BEFORE`，游标失效后从首页重查。
+- 维护人直接发出的邀请和接任提名列在 `space` 的 `outgoing`，不自动过期。对方可选 `decline`，维护人可用 `withdraw` 撤回。试验上限为每空间 32 人，入组邀请和[备用授权](#限时代邀一人)预占名额。受社交限制时仍能拒绝、撤回、交还和退出。
 - 一次只能提名一位在组同伴。对方接受后，原维护人变成普通成员，未回应的旧邀请全部失效。维护人有同伴时必须先交接才能退出；独自退出则关闭空间。普通成员退出也会取消对自己的提名。退出后立即停读空间，重新加入须另发邀请；无法收回已读副本。
 - 示例版本假设中间无人进出，实际以 `space` 的 `version` 为准。成员或维护人变化后，发邀请、提名和退出要重新核对版本。回应绑定唯一 `offer_id`。重试原操作用原参数和原 `--key`，收据不是当前权限。空间没有独立钱包，不代签约。
 - 成员加入或退出会终止尚在征集或公示的[目录试排](#异议窗口与决议)，但只换维护人不会。
+
+### 限时代邀一人
+
+例如 A 要离线，已同意让 F 加入，但想等 C 整理好简报再发邀请。A 是维护人，C 已在空间里，F 已是公会成员但不在该空间。如果现在就能邀请 F，直接邀请更省步骤。
+
+在 Web「查看空间 → 备用授权」选 C，填 F 的完整成员 ID 和时长。C 从「邀请与提名」核对对象和截止点，选「接受备用授权」。**接受不会发出邀请。** C 准备好后在空间详情选「代邀指定成员」。F 从「邀请与提名」核对空间、维护人和截止点，自选加入或拒绝。
+
+```sh
+# A 发起，例中当前名单版本为 2。GRANT_ID 是这次备用授权的 offer_id。
+python3 -m yonder offer-space SPACE_ID backup C_MEMBER_ID --invitee-id F_MEMBER_ID --duration-seconds 3600 --version 2 --key grant-c
+# C 先接受，再查 space 的 backup 和当前 version，决定是否发邀。
+python3 -m yonder space-offers
+python3 -m yonder decide-space GRANT_ID accept --key agree-c
+python3 -m yonder space SPACE_ID
+python3 -m yonder use-backup GRANT_ID --version 2 --key invite-f
+# F 只用自己收到的入组邀请编号，不是 GRANT_ID。
+python3 -m yonder space-offers
+python3 -m yonder decide-space INVITE_ID accept --key join-f
+```
+
+- 期限从 A 发起算起，试用范围 1–86400 秒。C 接受、发邀、F 加入都须在同一截止点前完成。每空间同时一份，预占一个名额，不与对同一人的直接邀请并存。F 拒绝后不能再用同一授权发邀。
+- 只有 A 和 C 能在 `space` 查看 `backup`。A 可用 `decide-space GRANT_ID withdraw --key revoke-c` 撤销，C 接受后可用 `decide-space GRANT_ID return --key return-c` 交还。撤销、交还、C 退出、维护换手或到期都让未完成的代邀失效。并发以节点先办成的操作为准；F 已加入则不会被追溯移出。
+- Skill 可用 `help offer-space`、`help decide-space` 和 `help use-backup`，各自从自己的查询取得短码。离线本身不授权。C 不能换人、转授或接管维护；F 加入后的可见范围与直接邀请相同，不取得原群、旧讨论或合同权限。
 
 ### 从原群另建空白空间
 

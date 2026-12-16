@@ -2,6 +2,47 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {trial} from './trial.mjs';
 
+test('Backup grant: consent is separate from sending, withdrawal cancels the pending invitation', async t => {
+  const {login, click, check, evaluate, guild, root, cli} = await trial(t);
+  const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
+  for (const who of ['C', 'D']) cli(['invite', `${root}/${who}.invite`]);
+  const peer = cli(['join', '', `${root}/C.invite`], '', 'C').member_id;
+  const late = cli(['join', '', `${root}/D.invite`], '', 'D').member_id;
+  const {room_id} = cli(['group', 'team', peer, '--key', 'group']);
+  const {space_id} = cli(['create-space', room_id, 'guide', '--key', 'create']);
+  const invite = cli(['offer-space', space_id, 'invite', peer, '--version', '1', '--key', 'invite']);
+  cli(['decide-space', invite.offer_id, 'accept', '--key', 'join'], '', 'C');
+  const manage = async () => {
+    await login('B');
+    await click('#talk');
+    await click('#mySpaces');
+    await click('#spaceContent article button');
+  };
+  await manage();
+  await check(`visible('spaceBackup') && q('spaceBackup').elements.member_id.options.length===2`);
+  await evaluate(`q('spaceBackup').elements.member_id.value='${peer}';
+    q('spaceBackup').elements.invitee_id.value='${late}'; q('spaceBackup').elements.seconds.value=3600`);
+  await click('#spaceBackup button');
+  await check(`!visible('spaceBackup') && q('spaceContent').textContent.includes('等待备用人回应')`);
+  await login('C');
+  await click('#quickLinks button');
+  await check(`q('spaceContent').textContent.includes('仅可代邀 ${late}')`);
+  await click('#spaceContent article button');
+  await check(`!visible('spaceBackup') && !visible('spaceInvite') && q('spaceContent').textContent.includes('代邀指定成员')`);
+  assert.deepEqual(cli(['space-offers'], '', 'D').items, []);
+  await click('#spaceContent article button');
+  await check(`q('spaceContent').textContent.includes('已代邀') && !q('spaceContent').textContent.includes('代邀指定成员')`);
+  await login('D');
+  await click('#quickLinks button');
+  await check(`q('spaceContent').textContent.includes('代邀入组截止') && q('spaceContent').textContent.includes('${founder}') &&
+    !q('spaceContent').textContent.includes('${peer}')`);
+  await manage();
+  await click('#spaceContent article button');
+  await check(`visible('spaceBackup') && !q('spaceBackup').elements.invitee_id.value`);
+  assert.deepEqual(cli(['space-offers'], '', 'D').items, []);
+  assert.equal(cli(['space', space_id]).version, 2);
+});
+
 test('Another route from the same group starts blank, even with the same title', async t => {
   const {login, click, check, evaluate, guild, root, cli} = await trial(t);
   const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
