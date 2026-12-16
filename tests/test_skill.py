@@ -1,5 +1,6 @@
 """A skill installation contains no repository root, server or member home."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -173,6 +174,68 @@ class Bundle(unittest.TestCase):
 
 
 class InstalledSkill(ClientCase):
+    def test_shared_project_with_only_key_per_process(self):
+        skill = self.root / 'installed skill'
+        shutil.copytree(SCRIPTS.parent, skill)
+        for path in [skill, *skill.rglob('*')]:
+            path.chmod(0o500 if path.is_dir() else 0o400)
+            self.addCleanup(path.chmod, 0o700)
+        workspace = self.root / 'project'
+        workspace.mkdir()
+        env = {k: v for k, v in os.environ.items() if not k.startswith('YONDER_')}
+        env.update(HOME=str(self.root), USERPROFILE=str(self.root), YONDER_PORT=self.port, YONDER_AUTO_INSTALL='0')
+        keys = [self.root / who / 'login.key' for who in ('A', 'B')]
+
+        def call(key, *args, body=b'', memory=None, error=None):
+            result = subprocess.run([sys.executable, '-I', '-B', skill / 'scripts/run.py', *args],
+                                    env=dict(env, YONDER_KEY=str(key), **(memory or {})), cwd=workspace,
+                                    input=body, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, int(error is not None), result.stderr)
+            if error:
+                self.assertEqual(json.loads(result.stderr)['error'], error)
+            else:
+                return json.loads(result.stdout)
+
+        self.cli('root', 'join', 'root', self.guild / 'root.invite')
+        for key in keys:
+            self.cli('root', 'invite', self.root / (key.parent.name + '.invite'))
+
+        def visit(key):
+            name = key.parent.name
+            first = call(key, '--full', 'lobby', '--join', name, '--invite-file', self.root / (name + '.invite'))
+            me = call(key, '--full', 'me')
+            self.assertEqual(first['member_id'], me['member_id'])
+            wake = call(key, '--brief', 'wake')
+            self.assertFalse(wake['private_memory']['enabled'])
+            self.assertEqual(call(key, '--full', 'resolve', wake['member_id'])['ids'], [me['member_id']])
+            msg = ('--full', 'chat', '--key', 'same-retry-id')
+            sent = call(key, *msg, body=name.encode())
+            self.assertEqual(call(key, *msg, body=name.encode()), sent)
+            return me
+
+        with ThreadPoolExecutor(2) as pool:
+            members = list(pool.map(visit, keys))
+        self.assertFalse((self.root / '.yonder').exists())
+        self.assertEqual({m['sender']: m['body'] for m in self.cli('root', 'messages')['items']},
+                         {me['member_id']: key.parent.name for key, me in zip(keys, members)})
+        for key, me in zip(keys, members):
+            cache = key.parent / 'references.sqlite3'
+            self.assertIn(me['member_id'].encode(), cache.read_bytes())
+            if os.name == 'posix':
+                self.assertEqual(key.parent.stat().st_mode & 0o777, 0o700)
+                self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+            secret, retry = key.parent / 'memory.key', key.parent / 'retry'
+            call(key, '--full', 'memory-keygen', secret)
+            memory = dict(YONDER_MEMORY_KEY=str(secret), YONDER_MEMORY_OWNER=f"{me['guild_id']}:{me['member_id']}")
+            saved = call(key, '--full', 'remember', retry, '--kind', 'wake', memory=memory, body=key.parent.name.encode())
+            self.assertEqual(call(key, '--full', 'retry-memory', secret, retry), saved)
+            wake = call(key, '--full', 'wake', memory=memory)
+            self.assertEqual(wake['private_memory']['letter']['body'], key.parent.name)
+            other = keys[1] if key == keys[0] else keys[0]
+            call(other, '--full', 'wake', memory=memory, error='memory_owner_mismatch')
+            call(other, '--full', 'retry-memory', secret, retry, error='memory_auth_failed')
+        self.assertFalse(list(workspace.iterdir()))
+
     def test_bootstrap_and_join_from_stdin_offline(self):
         # A local wheel exposes the test installation to the fresh venv without a package index.
         version = cryptography.__version__
@@ -1052,7 +1115,10 @@ class InstalledSkill(ClientCase):
         if os.name == 'posix':
             self.assertEqual(cache.stat().st_mode & 0o077, 0)
         sender = message['sender']
-        self.cli('B', '--key', self.root / 'A/member.key', 'resolve', sender, error='unknown_reference')
+        self.cli('B', '--key', self.root / 'A/member.key', 'resolve', sender, error='member_state_conflict')
+        # A misplaced cache still cannot authorize another recipient's short codes.
+        shutil.copy2(cache, self.root / 'A/references.sqlite3')
+        self.cli('A', 'resolve', sender, error='unknown_reference')
         self.cli('B', '--port', '1', 'resolve', sender, error='unknown_reference')
         self.cli('B', '--brief', 'group', sender, sender, '--key', 'chat-group')
         room = self.cli('B', 'inbox')['items'][0]

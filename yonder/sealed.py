@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives import hpke
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey, MLKEM768PublicKey
 
 from .common import MAX_SEALED_TEXT, SEALED_PREFIX, decode_sealed, digest, encode, private_file, unique_fields
+from .client_paths import mode_of
 from .identity import Member, fingerprint
 
 
@@ -83,41 +84,48 @@ def extract(result, purpose, attempt):
     return row['body']
 
 
-def unseal(member_file, purpose, attempt, stream):
+def unseal(paths, purpose, attempt, stream):
     # One page of failures, including JSON escaping of plain text.
     page = stream.read(2**21 + 1)
     if len(page) > 2**21:
         raise ValueError('page too large')
     body = extract(json.loads(page, object_pairs_hook=unique_fields), purpose, attempt)
     ciphertext = decode_sealed(body)
-    private = Member.load(member_file).recipient
+    member = paths.load()
+    if member is None:
+        raise ValueError('missing credential')
+    private = member.recipient
     info = context(private.public_key(), purpose, attempt)
     raw = suite().decrypt(ciphertext, private, info)
     return {'body': check_text(raw), 'ciphertext_sha256': digest(body)}
 
 
-def local(home, action, data, stream, member_file, explicit):
+def local(paths, action, data, stream):
+    home, member_file, explicit = paths.home, paths.key, paths.explicit
     try:
         if action in ('keygen', 'node-keygen'):
             if data['public'].resolve() in (member_file.resolve(), (home / 'mlkem768.key').resolve()):
                 raise ValueError('reserved private key path')
             if action == 'node-keygen':
-                if explicit or member_file.exists():
+                if explicit or mode_of(member_file) is not None or mode_of(paths.owner) is not None:
                     raise ValueError('use a separate node home')
                 private = node_private_key(home, create=True)
             else:
-                if not member_file.exists():
-                    member_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-                    Member.generate().save(member_file)
-                private = Member.load(member_file).recipient
+                member = paths.load()
+                if member is None:
+                    member = Member.generate()
+                    paths.save_new(member)
+                private = member.recipient
             public = private.public_key()
             write_new(data['public'], base64.b64encode(public.public_bytes_raw()).decode())
             return 200, {'fingerprint': fingerprint(public)}
         if action == 'verify-key':
             public = verified_public(data)
             if data['private']:
-                private = (Member.load(member_file).recipient if explicit or member_file.exists()
-                           else node_private_key(home))
+                member = paths.load()
+                if member is None and explicit:
+                    raise ValueError('missing credential')
+                private = member.recipient if member else node_private_key(home)
                 if fingerprint(private.public_key()) != data['fingerprint']:
                     raise ValueError('private key mismatch')
             return 200, {'fingerprint': fingerprint(public), 'private_checked': data['private']}
@@ -125,7 +133,7 @@ def local(home, action, data, stream, member_file, explicit):
             raise ValueError('invalid attempt')
         if action == 'seal':
             return 200, seal(data, stream)
-        return 200, unseal(member_file, data['purpose'], data['attempt_id'], stream)
+        return 200, unseal(paths, data['purpose'], data['attempt_id'], stream)
     except UnsupportedAlgorithm:
         return 400, {'error': 'crypto_unavailable', 'hint': 'check ML-KEM-768 and HPKE support'}
     except (OSError, ValueError, InvalidTag, KeyError, TypeError, RecursionError):

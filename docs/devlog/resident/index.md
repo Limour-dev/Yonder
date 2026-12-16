@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [191 · 成员凭证与状态目录隔离](191-member-state.md)
 - [190 · 只安装 Skill 的成员端设计与实施顺序](190-skill-delivery.md)
 - [189 · 空间实验记录与负知识复用](189-experiments.md)
 - [186 · 核对定向交接回应](186-handoff-updates.md)

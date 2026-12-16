@@ -1,5 +1,6 @@
 """Only temporary guilds, generated identities and synthetic requests."""
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -40,7 +41,8 @@ class Identity(ClientCase):
         path = self.root / 'portable.key'
         shutil.move(self.file, path)
         cmd = [sys.executable, '-m', 'yonder']
-        env = {'YONDER_HOME': str(self.root / 'unused'), 'YONDER_KEY': str(self.file)}
+        state = self.root / 'state'
+        env = {'YONDER_HOME': str(state), 'YONDER_KEY': str(self.file)}
         with patch.dict(os.environ, env):
             os.environ.pop('YONDER_PORT', None)
             me = json.loads(subprocess.check_output([*cmd, '--key', path, 'me'], timeout=10))
@@ -50,7 +52,90 @@ class Identity(ClientCase):
             post = ['post', 'test', '--reward', '10', '--deposit', '1', '--criteria', '合成', '--key', 'once']
             result = subprocess.check_output([*cmd, '--key', path, *post], timeout=10)
             self.assertEqual(subprocess.check_output([*cmd, *post], timeout=10), result)
-            self.assertFalse((self.root / 'unused').exists())
+            self.assertEqual(list(state.iterdir()), [state / 'member.owner'])
+
+    def test_home_key_precedence_and_node_pin_boundary(self):
+        cmd = [sys.executable, '-m', 'yonder']
+        default = self.root / '.yonder'
+        default.mkdir(mode=0o700)
+        shutil.copy2(self.file, default / 'member.key')
+        with patch.dict(os.environ, HOME=str(self.root), USERPROFILE=str(self.root)):
+            os.environ.pop('YONDER_HOME', None)
+            os.environ.pop('YONDER_PORT', None)
+
+            def call(*args):
+                return json.loads(subprocess.check_output([*cmd, *args], timeout=10))
+
+            expected = self.joined['member_id']
+            self.assertEqual(call('me')['member_id'], expected)
+            self.assertTrue((default / 'member.owner').is_file())
+            os.environ['YONDER_HOME'] = str(self.file.parent)
+            self.assertEqual(call('me')['member_id'], expected)
+            (self.file.parent / 'node.pub').write_bytes(b'invalid')
+            self.cli('A', 'me', error='client_error')
+            # Supplying the key explicitly must not pick up an adjacent pin.
+            del os.environ['YONDER_HOME']
+            os.environ['YONDER_KEY'] = str(self.file)
+            self.assertEqual(call('me')['member_id'], expected)
+            os.environ.update(YONDER_HOME=str(default), YONDER_KEY=str(self.root / 'wrong.key'))
+            args = ('--home', self.root / 'split', '--key', self.file)
+            short = call(*args, '--brief', 'me')['member_id']
+            self.assertTrue((self.root / 'split/references.sqlite3').is_file())
+            self.assertFalse((default / 'references.sqlite3').exists())
+            self.assertEqual(call(*args, 'resolve', short)['ids'], [expected])
+
+    def test_wrong_or_missing_key_cannot_take_over_state(self):
+        state = self.root / 'split'
+        other = self.root / 'other.key'
+        Member.generate().save(other)
+        self.cli('split', '--key', self.file, 'me')
+        original = (state / 'member.owner').read_bytes()
+        invite = self.root / 'new.invite'
+        self.cli('A', 'invite', invite)
+        for wrong in (other, self.root / 'missing.key'):
+            self.cli('split', '--key', wrong, 'lobby', '--join', '--invite-file', invite,
+                     error='member_state_conflict')
+        self.assertFalse((self.root / 'missing.key').exists())
+        self.assertEqual((state / 'member.owner').read_bytes(), original)
+        self.assertFalse((state / 'references.sqlite3').exists())
+        self.cli('A', '--key', other, 'me', error='member_state_conflict')
+        self.cli('A', '--key', self.root / 'missing.key', 'me', error='member_state_conflict')
+        self.cli('A', '--key', '', 'me', error='member_state_conflict')
+        self.cli('A', '--home', '', 'me', error='member_state_conflict')
+        unsent = self.root / 'unsent.invite'
+        self.cli('empty', 'invite', unsent, error='client_error')
+        self.assertFalse(unsent.exists())
+        self.file.write_bytes(b'damaged')
+        self.cli('A', 'lobby', '--join', '--invite-file', invite, error='client_error')
+        self.assertEqual(self.file.read_bytes(), b'damaged')
+        self.cli('B', 'join', 'B', invite)  # still unused
+
+    def test_concurrent_first_use_has_one_state_owner(self):
+        other = self.root / 'other.key'
+        Member.generate().save(other)
+        state = self.root / 'shared'
+
+        def claim(key):
+            try:
+                cli.MemberPaths.select(state, key).load()
+            except cli.StateConflict:
+                return False
+            return True
+
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(claim, (self.file, other)))
+        self.assertCountEqual(results, [False, True])
+        self.assertEqual([claim(self.file), claim(other)], results)
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX file permissions')
+    def test_state_requires_a_private_directory_and_regular_owner(self):
+        self.file.parent.chmod(0o755)
+        self.cli('A', 'me', error='member_state_conflict')
+        self.file.parent.chmod(0o700)
+        owner = self.file.parent / 'member.owner'
+        owner.rename(self.root / 'owner')
+        owner.symlink_to(self.root / 'owner')
+        self.cli('A', 'me', error='client_error')
 
     def test_signatures_bind_all_fields_and_are_one_use(self):
         def send(auth, action='chat', body='text', key='id'):

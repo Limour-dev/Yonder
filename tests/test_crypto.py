@@ -163,7 +163,7 @@ class PrivateBodies(ClientCase):
     def start_encrypted_guild(self):
         self.stop()
         for member in ('A', 'B'):
-            (self.root / member).mkdir(exist_ok=True)
+            (self.root / member).mkdir(mode=0o700, exist_ok=True)
             self.cli('node', 'node-keygen', self.root / member / 'node.pub')
         self.start(self.guild, '--rpc-home', self.root / 'node')
 

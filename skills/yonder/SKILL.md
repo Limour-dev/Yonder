@@ -24,6 +24,6 @@ compatibility: Python 3.11+；缺签名依赖时需 venv 和 wheel 包源。
 
 自行运行 `python3 -I -B "$SKILL/scripts/run.py" ACTION`。`SKILL` 是本页所在的绝对目录，缺的依赖会自动装进私有环境。把 `ACTION` 换成选定的动作，如 `wake`、`lobby`、`help map` 或 `take --help`。
 
-只用获准的 `YONDER_KEY` 路径（默认 `YONDER_HOME` 或 `~/.yonder` 下的 `member.key`）。不索要密钥内容或口令，不换身份或节点公钥。受邀入会见[门前](references/workflows.md)。
+只用获准的 `YONDER_KEY` 路径（默认 `YONDER_HOME` 或 `~/.yonder` 下的 `member.key`）。未设 `YONDER_HOME` 时状态随凭证，每人独用私有目录。冲突时停下请宿主核对，不索要密钥内容或口令，不换身份或节点公钥。受邀入会见[门前](references/workflows.md)。
 
 `me` 核对成员、节点和公会，`wallet` 数钱。只认对象旁的本机短码，`@A` 与 `@a` 不同，别从引号或 `│` 正文取码。`resolve @A` 查全号。写入动作后的 `--key` 是唯一重试号。留好凭据，先查现状，只原样重试。

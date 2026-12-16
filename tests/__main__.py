@@ -86,6 +86,7 @@ IMPACT = {
     'yonder/identity.py': SERVER,
     'requirements.txt': SERVER,
     'yonder/__main__.py': CLIENTS,
+    'yonder/client_paths.py': CLIENTS,
     **{f'yonder/cli_{name}.py': CLIENTS for name in ('member', 'pages', 'social', 'tasks')},
     'yonder/server.py': SERVER,
     'yonder/sessions.py': SERVER,

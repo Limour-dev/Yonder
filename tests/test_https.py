@@ -195,8 +195,11 @@ class EncryptedHTTPS(HTTPSCase):
         self.remote('join', 'A', self.guild / 'root.invite')
         me = self.remote('me')
         old = me['credential_id']
-        args = ('rotate', '--credential-id', old)
         current = self.pin.parent / 'member.key'
+        state = self.root / 'separate state'
+        options = ('--home', state, '--key', current)
+        short = self.remote(*options, '--brief', 'me')['member_id']
+        args = (*options, 'rotate', '--credential-id', old)
         pending = self.pin.parent / f'member.{old}.next'
         original = current.read_bytes()
         self.relay.fault = 'drop_second'  # allow preflight me, discard the committed rotation
@@ -213,6 +216,8 @@ class EncryptedHTTPS(HTTPSCase):
         self.assertFalse(pending.exists())
         self.assertEqual(self.remote(*args), receipt)
         self.assertEqual(self.remote('me'), me | {'credential_id': receipt['credential_id']})
+        self.assertEqual(self.remote(*options, 'resolve', short)['ids'], [me['member_id']])
+        self.assertFalse(list(state.glob('*.next')))
         for _, frame in self.relay.requests:
             self.assertNotIn(candidate.strip(), frame)
             self.assertNotIn(original.strip(), frame)

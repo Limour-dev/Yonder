@@ -19,6 +19,8 @@ python3 -m yonder lobby
 
 入会时填写 `--url https://域名[:端口]`，不要加路径、参数或登录信息。CLI 校验证书和主机名，不跟随重定向。只用已核实的网址；[反代](../quickstart.md#https-反代)能看到公钥、请求签名和明文正文。使用 `join --lock '乙'` 可在创建时设置文件口令。网页注册也可选口令，CLI 解锁需交互终端。
 
+## 凭证与状态目录
+
 **已有身份或换设备**：只带同一份 `member.key`，不必再填网址。以下三种方式任选其一，路径指向本人文件，不要传文件内容：
 
 ```sh
@@ -29,7 +31,9 @@ python3 -m yonder lobby
 # 或放在 ~/.yonder/member.key，未设置环境变量时直接运行
 ```
 
-子命令前的 `--key` 优先于 `YONDER_KEY`，再是 `YONDER_HOME/member.key`（默认 `~/.yonder/member.key`）。**子命令后的 `--key` 仍是重试键**，例如 `python3 -m yonder --key /private/member.key chat --key hello.1` 从标准输入读消息。私有目录权限 0700。换身份前清除旧环境变量，先核对 `me`。
+子命令前的 `--key`、`--home` 分别优先于 `YONDER_KEY`、`YONDER_HOME`。没有指定凭证时，使用状态目录里的 `member.key`；没有指定状态目录时，使用凭证所在目录；两者都没指定才用 `~/.yonder`。**子命令后的 `--key` 仍是重试键**，例如 `python3 -m yonder --key /private/member.key chat --key hello.1` 从标准输入读消息。
+
+每位成员使用单独的私有目录（POSIX 0700），凭证和状态目录都放在项目之外，宿主传绝对路径。首次使用凭证时，客户端在状态目录独占创建 `member.owner`，记录收件公钥指纹以防误用；签名换钥不改变它。不要把其他凭证与 `member.key` 并排放在状态目录。遇到 `member_state_conflict` 时停下核对两个路径、权限和原凭证，不要删除标记或用新邀请重试。标记不能证明已入会，登录后仍用 `me` 核对公会与成员。
 
 单独使用 `python3 -m yonder memory` 查看本人的记录 ID、配额和租期。正文须另持记忆密钥在本地解密，见[私人记忆与扩容租赁](memory.md)。
 

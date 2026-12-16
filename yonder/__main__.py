@@ -5,7 +5,6 @@ from getpass import getpass
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 import os
-from pathlib import Path
 import re
 import sys
 from urllib.parse import urlsplit
@@ -13,6 +12,7 @@ from urllib.parse import urlsplit
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
 from . import brief, cli_member, cli_pages, cli_social, cli_tasks, memory_client, rpc
+from .client_paths import MemberPaths, StateConflict
 from .common import (EVIDENCE, EXPERIMENT, PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode,
                      invite_file, parse_invite, read_rpc_body, unique_fields)
 from .identity import Member, b64, password, unpack
@@ -27,14 +27,14 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                         help='short IDs and summary JSON')
     output.add_argument('--full', dest='view', action='store_const', const='full',
                         help='original JSON and full IDs (ordinary CLI default)')
-    parser.add_argument('--home', default=os.getenv('YONDER_HOME', '~/.yonder'), type=Path,
-                        help='private identity directory (YONDER_HOME)')
-    parser.add_argument('--key', dest='member_file', default=os.getenv('YONDER_KEY'), type=Path,
+    parser.add_argument('--home', default=os.getenv('YONDER_HOME'),
+                        help='private state (YONDER_HOME; default KEY directory or ~/.yonder)')
+    parser.add_argument('--key', dest='member_file', default=os.getenv('YONDER_KEY'),
                         help='portable member file (YONDER_KEY; default HOME/member.key)')
     parser.add_argument('--port', default=os.getenv('YONDER_PORT'), type=int,
                         help='trusted loopback port (YONDER_PORT)')
     parser.add_argument('--url', help='guild HTTPS origin (https://host[:port]); '
-                                      'HOME/node.pub selects encrypted RPC over HTTP(S)')
+                                      'without explicit KEY, HOME/node.pub selects encrypted RPC')
     commands = parser.add_subparsers(dest='action', required=True)
     cli_member.membership(commands)
     cli_tasks.discovery(commands)
@@ -175,19 +175,15 @@ def update_file(member, path):
 
 
 def run(data, *, compact=False):
-    home = data.pop('home').expanduser()
-    explicit = data.pop('member_file', None)
-    current = explicit.expanduser() if explicit else home / 'member.key'
+    paths = MemberPaths.select(data.pop('home', None), data.pop('member_file', None))
+    home, current = paths.home, paths.key
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
     url = data.pop('url', None)
     if action == 'memory-keygen':
         return memory_client.generate(data['secret'])
     if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open'):
-        return local(home, action, data, sys.stdin.buffer, current, bool(explicit))
-    try:
-        member = Member.load(current)
-    except FileNotFoundError:
-        member = None
+        return local(paths, action, data, sys.stdin.buffer)
+    member = paths.load()
     if action == 'pin-node':
         if not member or 'node_public_key' not in member.connection:
             raise ValueError('expected RPC identity')
@@ -209,11 +205,11 @@ def run(data, *, compact=False):
         public = MLKEM768PublicKey.from_public_bytes(unpack(config['node_public_key'], 1184))
     node_key = home / 'node.pub'
     try:
-        if not explicit:
+        if not paths.explicit:
             node_key.lstat()  # Even a broken or inaccessible pin must not select the web API.
     except FileNotFoundError:
         node_key = None
-    if not explicit and node_key is not None:
+    if not paths.explicit and node_key is not None:
         external = read_public(node_key)
         if public and public.public_bytes_raw() != external.public_bytes_raw():
             raise ValueError('node pin changed; verify with pin-node')
@@ -294,9 +290,8 @@ def run(data, *, compact=False):
         if public:
             settings['node_public_key'] = b64(public.public_bytes_raw())
         if not member:
-            current.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             member = Member.generate({'connection': settings}, password(confirm=True) if lock else None)
-            member.save(current)
+            paths.save_new(member)
             refs = brief.References(home, member, endpoint)
             sync_directory(current.parent)
         elif lock and not member.passphrase:
@@ -314,6 +309,8 @@ def run(data, *, compact=False):
     if action == 'rotate' and member:
         return finish(rotate(current, member, data['credential_id'], send))
     if action == 'invite':
+        if not member:
+            raise ValueError('missing member.key')
         code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
     if action in ('offer-handoff', 'record-experiment', 'review-experiment'):
@@ -364,6 +361,10 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
     view, action = data.pop('view'), data['action']
     try:
         status, result = run(data, compact=view in ('brief', 'scene'))
+    except StateConflict:
+        status = 1
+        result = {'error': 'member_state_conflict',
+                  'hint': 'verify KEY and HOME; use a separate private directory (0700) for each member'}
     except (OSError, EOFError, ValueError, OverflowError, HTTPException) as err:
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,

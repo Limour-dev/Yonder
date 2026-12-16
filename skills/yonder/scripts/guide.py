@@ -242,10 +242,10 @@ PANEL = ('--jurors', '--reserves', '--replacement-seconds', '--appeal-jurors', '
 
 LEGEND = '''地图背面 · 随身物件
   run.py [行装] 行动 ...    方括号里的可省略；行装写在行动之前。
-  --url URL      可信公会的 HTTPS 地址；有 HOME/node.pub 时走加密 RPC
+  --url URL      可信公会的 HTTPS 地址；未指定身份文件时才检查 HOME/node.pub
   --port PORT    可信本机端口 YONDER_PORT
-  --home HOME    私人目录 YONDER_HOME，默认 ~/.yonder
-  --key FILE     成员身份 YONDER_KEY，默认 HOME/member.key
+  --home HOME    私人状态目录 YONDER_HOME，默认随身份文件，否则 ~/.yonder
+  --key FILE     成员身份 YONDER_KEY，默认 HOME/member.key；每人独用一个私有目录
                  写在行动之后的 --key KEY 是重试号，不是身份文件。
 
   平日读手札，签约或验收前读原件  --detail show TASK_ID
