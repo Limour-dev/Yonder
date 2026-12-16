@@ -1,13 +1,16 @@
 """Single-host HTTPS regression, NOT evidence of independent operators or machines."""
 
+import hashlib
 import json
 import os
 import subprocess
 import sys
 from unittest.mock import patch
+from zipfile import ZipFile
 
-from tests.fieldtrial import MARKERS, ROLES
+from tests.field_capture import MARKERS, ROLES
 from tests.test_https import HTTPSCase
+from yonder.common import WRITES
 
 
 class FieldTrial(HTTPSCase):
@@ -18,6 +21,11 @@ class FieldTrial(HTTPSCase):
         env = patch.dict(os.environ, SSL_CERT_FILE=str(self.cert))
         env.start()
         self.addCleanup(env.stop)
+        self.app = self.root / 'collector.pyz'
+        self.digest = self.trial('pack', self.app)['sha256']
+        self.project = self.root / 'project'
+        self.project.mkdir()
+        (self.project / 'yonder.py').write_text('raise RuntimeError("unexpected project import")')
 
     def join(self, who):
         invite = self.guild / 'root.invite'
@@ -26,8 +34,12 @@ class FieldTrial(HTTPSCase):
             self.cli('A', 'invite', invite)
         return self.cli(who, '--url', self.origin, 'join', who, invite)['member_id']
 
-    def trial(self, *args, error=None):
-        run = subprocess.run([sys.executable, '-m', 'tests.fieldtrial', *args],
+    def trial(self, *args, error=None, standalone=False):
+        if standalone:
+            command = [sys.executable, '-I', '-B', self.app]
+        else:
+            command = [sys.executable, '-m', 'tests.fieldtrial']
+        run = subprocess.run([*command, *args], cwd=self.project if standalone else None,
                              capture_output=True, text=True, timeout=20)
         if error:
             self.assertEqual(run.returncode, 2, run.stderr)
@@ -40,12 +52,52 @@ class FieldTrial(HTTPSCase):
     def capture(self, phase, *args, error=None):
         key = self.root / ROLES[phase] / 'member.key'
         path = self.root / phase
-        self.trial('capture', phase, path, '--url', self.origin, '--key', key, *args, error=error)
+        self.relay.requests.clear()
+        result = self.trial('capture', phase, path, '--url', self.origin, '--key', key, *args,
+                            standalone=True, error=error)
+        for endpoint, _ in self.relay.requests:
+            self.assertTrue(endpoint.startswith('/v1/'))
+            self.assertNotIn(endpoint.removeprefix('/v1/'), WRITES)
         if not error:
+            self.assertEqual(result, dict(captured=phase))
             self.assertEqual(path.stat().st_mode & 0o077, 0)
-            report = path.read_text()
+            report = json.dumps(json.loads(path.read_text()), ensure_ascii=False)
             for text in (*MARKERS, 'private_key', '议价', self.origin, 'credential_id', '"body"'):
                 self.assertNotIn(text, report)
+
+    def test_pack_and_preflight(self):
+        self.assertEqual(hashlib.sha256(self.app.read_bytes()).hexdigest(), self.digest)
+        self.trial('pack', self.app, error='FileExistsError')
+        copy = self.root / 'second.pyz'
+        self.trial('pack', copy)
+        self.assertEqual(self.app.read_bytes(), copy.read_bytes())
+        with ZipFile(self.app) as archive:
+            modules = ('__init__', 'client_paths', 'common', 'identity', 'rpc', 'sealed', 'transport')
+            self.assertEqual(archive.namelist(), ['__main__.py', *(f'yonder/{name}.py' for name in modules)])
+        for command in ('verify', 'pack', 'accept'):
+            self.trial(command, standalone=True, error='invalid choice')
+        member = self.join('A')
+        me = self.cli('A', 'me')
+        self.relay.requests.clear()
+        args = ('check', '--url', self.origin, '--key', self.root / 'A/member.key')
+        checked = self.trial(*args, standalone=True)
+        self.assertEqual(checked, dict(member_id=member, guild_id=me['guild_id']))
+        self.assertEqual([p for p, _ in self.relay.requests], ['/v1/challenge', '/v1/me'])
+        self.assertEqual(checked, self.trial(*args))
+        self.assertEqual([p.name for p in self.project.iterdir()], ['yonder.py'])
+
+    def test_preflight_uses_only_the_member_rpc_pin(self):
+        self.stop()
+        pin = self.root / 'A/node.pub'
+        pin.parent.mkdir(mode=0o700)
+        self.cli('node', 'node-keygen', pin)
+        self.start(self.guild, '--rpc-home', self.root / 'node')
+        member = self.join('A')
+        pin.write_bytes(b'invalid')
+        self.relay.requests.clear()
+        result = self.trial('check', '--url', self.origin, '--key', self.root / 'A/member.key', standalone=True)
+        self.assertEqual(result['member_id'], member)
+        self.assertEqual([p for p, _ in self.relay.requests], ['/rpc/challenge', '/rpc'])
 
     def test_https_trial(self):
         _, b, c = map(self.join, 'ABC')
@@ -60,6 +112,10 @@ class FieldTrial(HTTPSCase):
         sub = self.cli('B', 'post', '核对', '--criteria', '核对边界', '--reward', '200', '--deposit', '50',
                        '--parent-attempt-id', parent, '--target-member-id', c, '--key', 'post')['task_id']
         self.capture('offer')
+        source = self.root / 'offer-from-source'
+        self.trial('capture', 'offer', source, '--url', self.origin, '--key', self.root / 'C/member.key')
+        self.assertEqual(json.loads(source.read_text())['record'],
+                         json.loads((self.root / 'offer').read_text())['record'])
         child = self.cli('C', 'take', sub, '--version', '1', '--key', 'take')['attempt_id']
         self.capture('resume', error='child_reviews')
         self.cli('C', 'submit', child, '--key', 'submit', body=(MARKERS[1] + ' 03:30 UTC').encode())
@@ -126,6 +182,6 @@ class FieldTrial(HTTPSCase):
         self.relay.requests.clear()
         for url in (self.origin.replace('https:', 'http:'), self.origin.replace('127.0.0.1', 'localhost')):
             self.trial('capture', 'review', self.root / 'out', '--key', self.root / 'A/member.key',
-                       '--url', url, error='HTTPS origin')
+                       '--url', url, standalone=True, error='HTTPS origin')
         self.assertFalse(self.relay.requests)
         self.assertFalse((self.root / 'out').exists())

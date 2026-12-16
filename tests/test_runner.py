@@ -14,6 +14,8 @@ class Selection(unittest.TestCase):
         for name in ('scripts/resident.py', 'scripts/wake_if.py', 'references/resident.md',
                      'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer'):
             self.assertEqual(runner.affected(['skills/yonder/' + name]), {'tests.test_resident', 'tests.test_skill'})
+        for path in ('tests/field_capture.py', 'tests/fieldtrial.py'):
+            self.assertEqual(runner.affected([path]), {'tests.test_fieldtrial'})
         self.assertEqual(runner.affected(['tests/test_extend.py']), {'tests.test_extend'})
         self.assertEqual(runner.affected(['yonder/names.py', 'tests.test_names.Names']),
                          {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery',
@@ -21,7 +23,8 @@ class Selection(unittest.TestCase):
         for path in ('yonder/web/app.js', 'tests/web-smoke.mjs', 'tests/web-smoke/trial.mjs',
                      'tests/web-smoke/journey/subcontract.mjs'):
             self.assertEqual(runner.affected([path]), {'tests.test_cli.Web'}, path)
-        for path in ('yonder/client_paths.py', 'yonder/cli_member.py', 'yonder/cli_pages.py', 'yonder/cli_social.py', 'yonder/cli_tasks.py'):
+        for path in ('yonder/transport.py', 'yonder/client_paths.py', 'yonder/cli_member.py',
+                     'yonder/cli_pages.py', 'yonder/cli_social.py', 'yonder/cli_tasks.py'):
             self.assertEqual(runner.affected([path]), runner.affected(['yonder/__main__.py']))
         self.assertEqual(runner.affected(['skills/yonder/SKILL.md']), {'tests.test_skill'})
         for path in ('skills/yonder/scripts/yonder/__main__.py', 'tools/sync_skill.py'):

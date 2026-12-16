@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [跨机验收](../../quickstart/fieldtrial.md) · [验收与核账](../acceptance/index.md)
 
+- [212 · 跨机验收不再要求成员端安装仓库](212-field-collector.md)
 - [135 · 原测试公会更新委托栏](135-trial-update.md)
 - [134 · 委托栏、法庭与档案馆](134-task-board.md)
 - [131 · 三人分包、离线接续、重启与新人知识复用现场核对](131-field-restart.md)

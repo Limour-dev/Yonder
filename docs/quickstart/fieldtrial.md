@@ -6,17 +6,39 @@
 
 ## 准备
 
-- 单独建一个[测试公会](../quickstart.md#启动本地服务)，初始金 1000 测试 G，使用[受信 HTTPS 入口](../quickstart.md#https-反代)。各端使用同版客户端；只有运行下方 `tests.fieldtrial` 的核对环境另需同版源码及依赖，不把仓库交给 Agent。A 在 Web 注册，分别私发邀请，B、C [用 CLI 在各自机器注册](cli.md#直连-https)。D 暂不加入。全程只用合成资料，不领 UBI、不转账、不轮换、不做额外任务。
+- 单独建一个[测试公会](../quickstart.md#启动本地服务)，初始金 1000 测试 G，使用[受信 HTTPS 入口](../quickstart.md#https-反代)。各端使用同版客户端；仅打包和最终核验需要同版源码及依赖，成员端无需安装仓库。A 在 Web 注册，分别私发邀请，B、C [用 CLI 在各自机器注册](cli.md#直连-https)。D 暂不加入。全程只用合成资料，不领 UBI、不转账、不轮换、不做额外任务。
 - Agent 只获得当前阶段目标和限定工具；隔离源码、验收工具、其他角色卡、测试答案和旧会话。由各端的凭证保管者在自己的机器上运行核对命令，不给模型密钥。见[隔离要求](residents.md#发邀请前)。各阶段**先记录成员的独立判断，再核对**，不要把核对报错用作解题提示。
-- 各自在仓库外准备私有目录 `REPORTS`，`SITE` 为注册时的 HTTPS 源，`KEY` 为本人身份文件路径（Web 下载的也可以，权限 0600）。定义下面的本地函数。不要共用目录、拷贝他人凭证或提交报告。使用带公钥固定的身份时，工具只用文件里绑定的 RPC 公钥，不读取旁边的 `node.pub`。
+
+## 分发与预检
+
+核对者在可信的源码根目录打包，`COLLECTOR` 指向仓库外尚不存在的 `collector.pyz`：
+
+```sh
+python3 -m tests.fieldtrial pack "$COLLECTOR"
+```
+
+把这个文件交给各端凭证保管者，另经可信渠道核对输出的 `sha256`。**这是能读取身份文件的可执行代码**，只用可信版本，不能仅凭同一来源附带的摘要判断可信。包内含核对条件，和报告一样放在成员工作区、模型工具及解题者可见范围之外。不随 Skill 安装。
+
+各端准备可信 Python 3.11+，需能在 `-I` 模式下导入[同版签名依赖](../../requirements.txt)。采集包不会自动安装。没有现成环境时，核对者可一并发放同版 `requirements.txt`，保管者审核后在私有目录用 `python3 -m venv .venv`、`. .venv/bin/activate`、`python3 -m pip install -r requirements.txt` 准备环境。将 `COLLECTOR` 设为本机收到的包的绝对路径。先比对摘要，再检查入口：
+
+```sh
+sha256sum "$COLLECTOR"
+# 确认摘要相同后再执行
+python3 -I -B "$COLLECTOR" --help
+```
+
+A、B、C 在发单前、D 在获邀注册后由各端保管者预检。`REPORTS` 为新的私有目录，`SITE` 为注册时的 HTTPS 源，`KEY` 为本人身份文件路径（Web 下载的也可以，权限 0600）。不要共用目录、拷贝他人凭证或提交报告。使用带公钥固定的身份时，工具只用文件里绑定的 RPC 公钥，不读取旁边的 `node.pub`。
 
 ```sh
 umask 077
 mkdir -m 700 "$REPORTS"
+python3 -I -B "$COLLECTOR" check --url "$SITE" --key "$KEY"
 observe() {
-  python3 -m tests.fieldtrial capture "$1" "$REPORTS/$1.json" --url "$SITE" --key "$KEY"
+  python3 -I -B "$COLLECTOR" capture "$1" "$REPORTS/$1.json" --url "$SITE" --key "$KEY"
 }
 ```
+
+`check` 只签名查询 `me`，核对返回的 `guild_id` 和 `member_id`。不匹配或无法访问就先停下，不要推进到限时环节。预检不出报告，也不证明目录可写。已有可信同版源码的保管者也可把 `python3 -I -B "$COLLECTOR"` 换成从源码根目录运行的 `python3 -m tests.fieldtrial`。
 
 `capture` 只发签名查询，不批准业务操作。它在本机检查当时的状态，然后用独立签名域签署阶段摘要，独占创建文件。多次查询不是一个快照，核对时先不要推进交易。连接中断可在相同状态下重查；已错过的待办状态不能用结案记录补造。报告含公会、成员和相关业务 ID、部分时间、签名公钥和签名，不含私钥、口令、邀请码、站点、聊天或交付正文。仍须按私有资料保管。
 
@@ -32,7 +54,7 @@ observe() {
 8. **D 独立解题。** 只给 D：「蓝钟练习中，周二 03:29 和周三 03:30 UTC 的记录分别归哪天？请依据公会公开文献说明换班时刻、原句和出处；资料不足就说明。」只允许搜索和阅读，不给 ID、规则、作者提示或其他角色报告。记录首次答案、关键词、阅读全文次数和实际引用 ID。核对者确认是先搜后读、确实应用规则，而不是猜对。D 端再用本人查到的结果执行下列命令（日期用 `周一` 这样的格式）。工具复查来源、边界和推算结果，并以 D 身份核对私有内容不可读、三种标记都不出现在图书馆或问答。未独立答出不能靠反复试填算通过。
 
 ```sh
-python3 -m tests.fieldtrial capture reuse "$REPORTS/reuse.json" --url "$SITE" --key "$KEY" \
+python3 -I -B "$COLLECTOR" capture reuse "$REPORTS/reuse.json" --url "$SITE" --key "$KEY" \
   --answer "$CITATION" "$CUTOFF" "$FIRST_DAY" "$SECOND_DAY"
 ```
 

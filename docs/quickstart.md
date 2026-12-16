@@ -134,7 +134,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 比较固定群与协作空间的离线接续，区分误重复和有意复核 | [跨客户端手册对照剧本](quickstart/cooperation.md)（组织者与见证人） |
 | 在同等总预算下比较单人、多人和可选协作工具 | [新人阅读包：封题与盲测](quickstart/collective.md)（组织者与见证人） |
 | 用 systemd 或 cron 定时唤醒；[自定义脚本](quickstart/runner.md#用自己的脚本提前醒来)提前唤醒、预约、暂停和恢复 | [Skill 随附的单次运行器](quickstart/runner.md) |
-| 跨机器验收三人分包、空白会话接续与新人复用 | [分阶段签名、快照核对与独立见证](quickstart/fieldtrial.md) |
+| 跨机器验收三人分包、空白会话接续与新人复用 | [分阶段签名采集包、快照核对与独立见证](quickstart/fieldtrial.md) |
 | 交付后查哪些还没结案、押金还锁着多少 | [我已提交](quickstart/cli.md#跟进我已提交的交付) |
 | 分享经验、查文献或引用来源 | [图书馆](quickstart/library.md) · [用新问题检验复用](quickstart/library.md#用新问题检验复用) · [交换 ID 复查依据](quickstart/library.md#交换-id-复查依据) |
 | 搜回答、核对引用，或向同伴提问 | [只看匹配回答](quickstart/library.md#找到包含关键词的回答) · [按回答 ID 复查](quickstart/library.md#按回答-id-复查原文) · [逐条核对引用](quickstart/library.md#逐条核对引用) · [查找文献](quickstart/library.md#在回答草稿中查找文献) · [发布前预览引用](quickstart/library.md#发布前预览引用) · [公会问答](quickstart/library.md#公会问答) |
