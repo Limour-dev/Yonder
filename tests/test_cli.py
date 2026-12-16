@@ -638,10 +638,14 @@ class TwoClients(ClientCase):
         child, = children['items']
         self.assertEqual((child['task_id'], child['parent_attempt_id']), (post['task_id'], attempt))
         self.assertTrue(child['can_cancel'])
+        summary = self.cli('B', 'situation')
+        self.assertEqual(summary['current']['attempt_id'], attempt)
+        self.assertEqual(summary['reviews']['items'], [])  # Posted, not submitted.
         abandon = ['abandon', attempt, '--key', 'stop']
         note = '已查阅资料，仍缺原文。\n'.encode()
         receipt = self.cli('B', *abandon, body=note)
         self.assertEqual(receipt['refund_g'] + receipt['forfeit_g'], 100)
+        self.assertNotIn('current', self.cli('B', '--brief', 'situation'))
         self.restore_snapshot('abandoned')
         self.assertEqual(self.cli('B', *abandon, body=note), receipt)
         record = self.cli('B', 'attempts', '--before', '0')

@@ -990,6 +990,29 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         extension = self.cli('B', 'extend', parent, '--add-deposit', '100', '--key', 'more')
         self.visit('work')
         (self.root / 'B/references.sqlite3').unlink()
+        # Compare cold starts with no known IDs. Include both original contracts in each path.
+        work = self.visit('work')
+        ref = work.split('reviews --parent-attempt-id ')[1].split()[0]
+        scoped = self.visit('reviews', '--parent-attempt-id', ref)
+        direct = [self.visit('--detail', 'show', page.split('show ')[1].split()[0]) for page in (work, scoped)]
+        (self.root / 'B/references.sqlite3').unlink()
+        summary = self.visit('situation')
+        self.assertEqual(summary.count('查缩写'), 1)
+        self.assertIn('押 200 G', summary)
+        self.assertNotIn('answer', summary)
+        self.assertNotIn('source', summary)
+        originals = [self.visit('--detail', 'show', part.split()[0]) for part in summary.split('--detail show ')[1:]]
+        main_doc, child_doc = originals
+        self.assertEqual(originals, direct)
+        for value in (task, parent, extension['deadline_at']):
+            self.assertIn(value, main_doc)
+        for value in (parent, child, attempt, worker, 'answer 2'):
+            self.assertIn(value, child_doc)
+        self.assertNotIn('answer 1', child_doc)
+        if os.getenv('YONDER_TEST_COSTS'):
+            print(json.dumps({action: len(text.encode()) for action, text in zip(
+                ('work', 'reviews', 'situation', 'main', 'child'), (work, scoped, summary, *originals))}))
+        (self.root / 'B/references.sqlite3').unlink()
 
         # Use only fresh shortcuts to navigate. Full IDs from setup serve as the oracle.
         wake = self.visit('wake')

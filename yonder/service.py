@@ -2,6 +2,7 @@
 
 import json
 import re
+from functools import partial
 from random import randrange
 
 from . import (arbitration, attempts, bounties, delegation, fund, handoffs, income, library, memory,
@@ -170,10 +171,12 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
         return result
 
 
-def page(db, sql, params, *, cursor='seq'):
-    rows = [dict(row) for row in db.execute(sql, (*params, PAGE_SIZE + 1))]
-    more = rows[PAGE_SIZE - 1][cursor] if len(rows) > PAGE_SIZE else None
-    return {'items': rows[:PAGE_SIZE], 'next_before': more}
+def page(db, sql, params, *, cursor='seq', limit=None):
+    if limit is None:
+        limit = PAGE_SIZE
+    rows = [dict(row) for row in db.execute(sql, (*params, limit + 1))]
+    more = rows[limit - 1][cursor] if len(rows) > limit else None
+    return {'items': rows[:limit], 'next_before': more}
 
 
 def eligibility_terms(db, publisher, data, now):
@@ -348,6 +351,14 @@ def query(db, actor, action, data, now, funds=None):
                                     reason=data.get('reason'), new=data.get('new'), saved=data.get('saved'))
     if action == 'work':
         return opportunities.work(db, actor, data['before'], now, page)
+    if action == 'situation':
+        counts = opportunities.work_counts(db, actor, now)
+        current = opportunities.current_work(db, actor, now) if counts['working'] else None
+        result = {'as_of': now, 'work_counts': counts, 'current': current}
+        if current:
+            result['reviews'] = attempts.reviews(db, actor, 0, now, partial(page, limit=5),
+                                                 parent_attempt_id=current['attempt_id'])
+        return result
     if action in moderation.FIELDS:
         return moderation.query(db, actor, action, data, now, page)
     if action in bounties.FIELDS:

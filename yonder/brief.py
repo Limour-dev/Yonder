@@ -196,4 +196,6 @@ def summary(action, result):
         omit_evidence(result)
     if isinstance(result.get('items'), list):
         page(result, 5, action)
+    elif action == 'situation' and 'reviews' in result:
+        page(result['reviews'], 5, 'reviews')
     return {k: v for k, v in result.items() if v is not None}

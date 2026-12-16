@@ -164,7 +164,7 @@ def validate(action, data, key):
                 fields[flag] = bool
     if action in ('bounties', 'bounty', 'reports', 'restrictions', 'delegations',
                   'fund', 'budget', 'ubi', 'show', 'list', 'archive', 'court', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
-                  'work', 'deliveries', 'disputes', 'jury', 'attempts', 'invites', 'rare-names', 'name-notices'):
+                  'work', 'situation', 'deliveries', 'disputes', 'jury', 'attempts', 'invites', 'rare-names', 'name-notices'):
         if 'with_account' in data:
             fields['with_account'] = bool
     if action == 'join' and 'name' in data:

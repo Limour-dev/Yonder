@@ -11,6 +11,25 @@ def child_reviews(item):
     return f"本轮有 {item['child_reviews']} 份子单待处理　reviews --parent-attempt-id {item['attempt_id']}"
 
 
+def situation(r):
+    counts = r['work_counts']
+    yield (f"可交付 {counts['working']} · 已到期待结算 {counts['pending_timeout']}　全部 work / reviews"
+           f"　查询于 {when(r['as_of'])}")
+    current = r.get('current')
+    if not current:
+        return
+    yield f"最早截止 · 核对 --detail show {current['task_id']}"
+    yield task(current)
+    reviews = r['reviews']
+    if not reviews['total']:
+        yield '本轮暂无待验收或有异议的直接子单。'
+    for item in reviews['items']:
+        yield task(item)
+        yield f"      核对 --detail show {item['task_id']}　获准后查 messages --attempt-id {item['attempt_id']}"
+    if reviews.get('next_before'):
+        yield f"更多 reviews --parent-attempt-id {current['attempt_id']} --before {reviews['next_before']}"
+
+
 def journal(r):
     work = r.get('work', {})
     if work.get('total'):

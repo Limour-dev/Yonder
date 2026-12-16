@@ -16,7 +16,7 @@ FIELDS = {
     'set-preferences': {'ack_storage': bool},
     'opportunities': {'before': int}, 'unbookmark': {'bookmark_id': 32},
     **{action: {'task_id': 32, 'version': int} for action in ('mark-seen', 'bookmark', 'dismiss')},
-    'work': {'before': int},
+    'situation': {}, 'work': {'before': int},
 }
 
 
@@ -323,12 +323,39 @@ def work_summary(db, actor, now):
     return summary
 
 
-def work(db, actor, before, now, page):
+def work_counts(db, actor, now):
     counts = {'working': 0, 'pending_timeout': 0}
     counts.update(db.execute(WORK + 'SELECT state,count(*) FROM work GROUP BY state', (now, actor)))
+    return counts
+
+
+WORK_ROWS = f'''
+    SELECT b.task_id,b.attempt_id,b.version,b.publisher,b.state,b.deadline_at,
+           c.title,c.reward_g,c.parent_attempt_id,
+           (SELECT max(seq) FROM transfers WHERE destination='deposit:' || b.attempt_id) seq,
+           {WORK_DETAILS}
+    FROM batch b JOIN contracts c ON c.task_id=b.task_id AND c.version=b.version
+    ORDER BY b.deadline_at,b.posted'''
+
+
+def current_work(db, actor, now):
+    # Filter before limiting: even a full page of expired attempts must not hide this one.
+    sql = ''', batch AS (
+                 SELECT * FROM work WHERE state='working' ORDER BY deadline_at,posted LIMIT 1
+             ) '''
+    row = db.execute(WORK + sql + WORK_ROWS, (now, actor)).fetchone()
+    if row is None:
+        return None
+    item = dict(row)
+    del item['seq']
+    return item
+
+
+def work(db, actor, before, now, page):
+    counts = work_counts(db, actor, now)
     # The last lock identifies the exact deadline seen on the previous page,
     # even if that attempt was since extended, submitted or replaced.
-    sql = f''', cursor AS (
+    sql = ''', cursor AS (
                  SELECT coalesce(x.deadline_at,a.deadline_at),t.seq
                  FROM transfers l LEFT JOIN extensions x ON x.lock_seq=l.seq
                  JOIN attempts a ON a.id=coalesce(x.attempt_id,l.reference)
@@ -337,14 +364,8 @@ def work(db, actor, before, now, page):
              ), batch AS (
                  SELECT * FROM work WHERE ?=0 OR (deadline_at,posted)>(SELECT * FROM cursor)
                  ORDER BY deadline_at,posted LIMIT ?
-             )
-             SELECT b.task_id,b.attempt_id,b.version,b.publisher,b.state,b.deadline_at,
-                    c.title,c.reward_g,c.parent_attempt_id,
-                    (SELECT max(seq) FROM transfers WHERE destination='deposit:' || b.attempt_id) seq,
-                    {WORK_DETAILS}
-             FROM batch b JOIN contracts c ON c.task_id=b.task_id AND c.version=b.version
-             ORDER BY b.deadline_at,b.posted'''
-    result = page(db, WORK + sql, (now, actor, before, actor, before))
+             ) '''
+    result = page(db, WORK + sql + WORK_ROWS, (now, actor, before, actor, before))
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 

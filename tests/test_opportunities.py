@@ -777,6 +777,10 @@ class Opportunities(GuildTest):
         self.now = at(120)
         expired = self.call(self.b, 'lobby')
         self.assertIsNone(expired['work']['next_working'])
+        summary = self.call(self.b, 'situation')
+        self.assertEqual(summary['work_counts'], {'working': 0, 'pending_timeout': 2})
+        self.assertIsNone(summary['current'])
+        self.assertNotIn('reviews', summary)
         self.assertEqual(expired['wallet'], lobby['wallet'])
         self.assertEqual(expired['wallet']['escrow_g'], 200)
         self.assert_ledger(3000)
@@ -817,6 +821,11 @@ class Opportunities(GuildTest):
         current = self.call(self.b, 'lobby')['work']['next_working']
         self.assertEqual((current['attempt_id'], current['deadline_at']), (early[19], at(90)))
         self.assertEqual((current['total_deposit_g'], current['remaining_seconds']), (2, 30))
+        summary = self.call(self.b, 'situation')
+        self.assertEqual(summary['as_of'], self.now)
+        self.assertEqual(summary['work_counts'], {'working': 21, 'pending_timeout': 20})
+        for key in ('attempt_id', 'deadline_at', 'total_deposit_g'):
+            self.assertEqual(summary['current'][key], current[key])
         self.assert_ledger(3000)
 
     def test_dismissal_cannot_hide_reopen_and_work_uses_effective_deadline(self):

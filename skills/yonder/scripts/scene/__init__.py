@@ -4,7 +4,7 @@ from .cooperation import briefs, experiments, polls, space_work, spaces, windows
 from .home import assessment, library, lobby, profiles
 from .records import HEADINGS, entries, history, inline, passage, person, receipt, wallet, when
 from .social import chat_receipt, conversation, handoffs, inbox, messages, peer_reviews
-from .tasks import adventures, board, journal, show
+from .tasks import adventures, board, journal, show, situation
 
 BOARDS = {'list': '委托栏', 'court': '法庭', 'archive': '档案馆', 'opportunities': '为你留意的委托',
           'work': '手札 · 待交付', 'postings': '手札 · 我发出的委托', 'reviews': '手札 · 等你验收',
@@ -49,6 +49,8 @@ def lines(action, r):
                 yield f"  {when(item['created_at'])}　{MEMORY_KINDS[item['kind']]}　拆阅 recall {item['memory_id']}"
     elif action == 'remember':
         yield '私匣 · 已加密收好这一页。　核对 recall ' + r['memory_id']
+    elif action == 'situation':
+        yield from situation(r)
     elif action == 'lobby':
         yield from lobby(r)
     elif action in ('me', 'join'):

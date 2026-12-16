@@ -57,6 +57,9 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   await click('#workReminder button:nth-of-type(2)');
   await check(`q('taskId').textContent.includes('${parent.attempt_id}') && q('childJobs').textContent.includes('${take.attempt_id}')`);
   await check(`!q('childJobs').textContent.includes('private delivery')`);
+  await click('#situation');
+  await check(`q('listSummary').textContent.includes('可交付 1') && q('items').firstChild.textContent.includes('${parent.attempt_id}') &&
+    q('items').lastChild.textContent.includes('${take.attempt_id}') && !q('items').textContent.includes('private delivery') && q('more').hidden`);
   await click('#work');
   await check(`q('items').textContent.includes('待验收与异议 1')`);
   await click('#items button:last-child');
@@ -82,6 +85,8 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   await click('#childReviews');
   await check(`q('childJobs').textContent.includes('暂无') && !q('childJobs').querySelector('button')`);
   assert.equal(cli(['work']).items[0].child_reviews, 0);
+  await click('#situation');
+  await check(`q('items').textContent.includes('待验收与异议 0') && !q('items').textContent.includes('${take.attempt_id}')`);
   await click('#board');
   await check(`!q('workReminder').textContent.includes('查看子单')`);
 
@@ -90,6 +95,8 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   const late = post('late');
   cli(['submit', parent.attempt_id, '--key', 'main'], 'main delivery');
   cli(['accept', parent.attempt_id, '--key', 'main'], '', 'A');
+  await click('#situation');
+  await check(`q('items').textContent.includes('没有仍可交付') && !q('items').textContent.includes('${parent.attempt_id}')`);
   await click('#attempts');
   await click('#closedFilter');
   await click('#items .childOutcomes');

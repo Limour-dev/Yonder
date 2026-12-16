@@ -101,6 +101,7 @@ const listings = {
   reviews: ['我发布的委托 · 待验收与异议', review, '暂无待验收或有异议的交付。'],
   outcomes: ['我发布的委托 · 结案记录', outcome, '暂无已验收、和解或撤单的委托。'],
   work: ['我的待交付 · 按截止时间排列', unfinished, '没有待交付的委托。提交后可在「我已提交」跟进验收。'],
+  situation: ['接续最近截止的一单 · 仅本轮直接子单', review, '没有仍可交付的委托。其他待处理交付请查「待验收与异议」。'],
   deliveries: ['我已提交 · 尚未结案', review, '没有尚未结案的交付。可在「履约记录 → 只看结案」核对实收与退押。'],
   disputes: ['我接的委托 · 未解决的异议', workerDispute, '暂无未解决的接单异议。'],
   jury: ['待我仲裁 · 有利益冲突请回避', juryCase, '暂无需要你投票的案件。'],
@@ -219,6 +220,7 @@ async function list(action, before = 0, filters = {}) {
   const lobby = action === 'list' && !before && !Object.keys(filters).length;
   const query = action === 'closed' ? 'attempts' : action;
   const data = action === 'closed' ? {before, closed: true} : {before, ...filters};
+  if (action === 'situation') delete data.before;
   if (!before) {
     listing = action;
     view('listing');
@@ -318,6 +320,15 @@ function renderList(action, before, page, filters = {}, stale = false) {
   // transfers must not replace it with a subtotal or a newer snapshot.
   if (!before || !filters.task_id) renderListSummary(action, page, incomingOnly);
   if (!before) $('items').replaceChildren();
+  if (action === 'situation' && page.work_counts) {
+    const {current, reviews, work_counts: counts} = page;
+    $('listSummary').hidden = false;
+    $('listSummary').textContent = `可交付 ${counts.working} · 已到期待结算 ${counts.pending_timeout} · 查询于 ${page.as_of}`;
+    if (current) {
+      $('items').append(unfinished(current), text('strong',
+        `本轮子单 · 待验收与异议 ${reviews.total} 份，按提交时间显示最近 ${reviews.items.length} 份`));
+    }
+  }
   // Extension or retake on another device can move a job past our cursor.
   if (action === 'work' && before) {
     const moved = new Set(page.items.map(row => row.task_id));
@@ -325,7 +336,8 @@ function renderList(action, before, page, filters = {}, stale = false) {
       if (moved.has(node.dataset.work)) node.remove();
     }
   }
-  $('items').append(...page.items.map(render));
+  const rows = action === 'situation' ? page.reviews?.items ?? [] : page.items;
+  $('items').append(...rows.map(render));
   if (stale) {
     // A preview can link to a new read, never to a write or an old pagination cursor.
     if (['rare-names', 'name-notices', 'invites', 'opportunities'].includes(action)) {
@@ -343,7 +355,7 @@ function renderList(action, before, page, filters = {}, stale = false) {
     if (filters.counterparty_id) message = '未查到双方赏金收付。请核对成员 ID；没有赏金转账不代表尚未结案。';
     $('items').append(text('p', message));
   }
-  $('more').hidden = stale || page.next_before === null;
+  $('more').hidden = stale || !page.next_before;
   $('more').onclick = () => run(() => list(action, page.next_before, filters));
   $('refresh').onclick = () => run(() => list(action, 0, filters));
 }
@@ -362,6 +374,7 @@ $('postings').onclick = () => run(() => list('postings'));
 $('reviews').onclick = () => run(() => list('reviews'));
 $('outcomes').onclick = () => run(() => list('outcomes'));
 $('work').onclick = () => run(() => list('work'));
+$('situation').onclick = () => run(() => list('situation'));
 $('deliveries').onclick = () => run(() => list('deliveries'));
 $('jury').onclick = () => run(() => list('jury'));
 $('disputes').onclick = () => run(() => list('disputes'));

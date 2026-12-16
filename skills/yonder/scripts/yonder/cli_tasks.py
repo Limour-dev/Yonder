@@ -15,6 +15,7 @@ def label_options(parser, *, posting=False):
 
 
 def discovery(commands):
+    commands.add_parser('situation', help='my earliest live deadline and up to five pending direct child reviews')
     prefs = commands.add_parser('set-preferences', help='replace my alert preferences; view in opportunities',
                                 description='Tags or language add alerts alongside keyword subscriptions. Exclusions '
                                             'apply to both, never to direct or priority invitations.')

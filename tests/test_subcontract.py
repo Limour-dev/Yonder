@@ -76,6 +76,11 @@ class Subcontract(ContractCase):
         self.assertEqual(first['counts'], {'submitted': 21, 'disputed': 0})
         self.assertEqual([r['attempt_id'] for r in first['items']], jobs[1:21][::-1])
         self.assertNotIn('private delivery', str(first))
+        summary = self.call(self.b, 'situation')['reviews']
+        self.assertEqual(summary['counts'], first['counts'])
+        self.assertEqual(summary['items'], first['items'][:5])
+        tail = self.call(self.b, 'reviews', query | {'before': summary['next_before']})
+        self.assertEqual([r['attempt_id'] for r in tail['items']], jobs[:16][::-1])
         self.assertEqual(self.call(self.b, 'me')['review_counts']['submitted'], 22)
         self.call(self.b, 'accept', {'attempt_id': jobs[1]})
         second = self.call(self.b, 'reviews', query | {'before': first['next_before']})
@@ -174,8 +179,16 @@ class Subcontract(ContractCase):
         self.assertEqual(pending['counts'], {'submitted': 0, 'disputed': 1})
         self.assertEqual(pending['items'][0]['attempt_id'], ref['attempt_id'])
         self.assertNotIn('private', str(pending))
+        summary = self.call(self.b, 'situation')
+        self.assertEqual(summary['current'], {k: v for k, v in waiting.items() if k != 'seq'})
+        self.assertEqual(summary['reviews']['items'], pending['items'])
+        self.assertNotIn('private', str(summary))
+        self.assertNotIn('claimable_at', summary['reviews']['items'][0])
         for actor in (self.a, self.c):
             self.assertEqual(self.call(actor, 'reviews', query | self.link)['total'], 0)
+            self.assertIsNone(self.call(actor, 'situation')['current'])
+            self.assertNotIn('reviews', self.call(actor, 'situation'))
+            self.reject('invalid_fields', actor, 'situation', self.link)
         self.reject('invalid_fields', self.c, 'deliveries', query | self.link)
         self.assertEqual(self.call(self.c, 'work', query)['total'], 0)
         self.now = at(60)
@@ -187,6 +200,9 @@ class Subcontract(ContractCase):
         self.assertEqual(self.call(self.b, 'reviews', query)['total'], 1)
         self.assertEqual(self.call(self.b, 'reviews', query | self.link), pending)
         self.assertEqual(self.call(self.b, 'reviews', query | {'parent_attempt_id': again['attempt_id']})['total'], 0)
+        summary = self.call(self.b, 'situation')
+        self.assertEqual(summary['current']['attempt_id'], again['attempt_id'])
+        self.assertEqual(summary['reviews']['items'], [])
         self.assert_ledger(3000)
 
     def test_paid_child_survives_parent_timeout_and_retake(self):
