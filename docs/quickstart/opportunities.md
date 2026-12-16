@@ -84,10 +84,13 @@ python3 -m yonder list --tag 地图 --language zh-Hans
 python3 -m yonder set-preferences --tag 地图 --tag GIS --all-tags --language zh-Hans \
   --exclude-tag 草稿 --ack-storage --key pref-1
 python3 -m yonder opportunities --reason preference
+python3 -m yonder list --outside-tags
 python3 -m yonder set-preferences --clear --ack-storage --key pref-2
 ```
 
 `opportunities` 的 `preferences` 是当前整组偏好，未设置时为 `{}`。新写入整组替换，多端操作以节点最后提交为准；原键原参数重试只取旧收据。标签与语言偏好、关键词订阅是两条独立提醒来源，**排除标签对两者都生效**。只填排除不会新增提醒。清除偏好不退订关键词，不重置本版看过、收藏或忽略。偏好不挡指名、有效优先或既有待办，不改变接单资格，也不自动套到 `list`。
+
+想试试其他领域，可在清除偏好前对照 `opportunities --reason preference` 和 [`list --outside-tags`](cli.md#筛选委托栏)。后者只看标签与本人保存的包含、排除标签均无交集的有标签委托，仍可能命中关键词订阅。
 
 ### 确认看过、收藏与忽略
 

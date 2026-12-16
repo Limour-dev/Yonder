@@ -205,8 +205,9 @@ $('findTasks').onsubmit = event => {
   const filters = {};
   for (const input of event.currentTarget.elements) {
     if (!input.name || !input.value.trim()) continue;
-    if (input.type === 'checkbox' && !input.checked) continue;
-    filters[input.name] = input.type === 'number' ? input.valueAsNumber : input.value;
+    if (input.type === 'checkbox') {
+      if (input.checked) filters[input.name] = true;
+    } else filters[input.name] = input.type === 'number' ? input.valueAsNumber : input.value;
   }
   parseLabels(filters);
   if (filters.min_duration_seconds > filters.max_duration_seconds) return notice('最短工期不能超过最长工期。');
@@ -286,8 +287,10 @@ function renderList(action, before, page, filters = {}, stale = false) {
       $('boardOptions').open = filtered;
     }
     if (filtered) {
-      heading += ' · 查询结果';
-      empty = '没有符合条件的可接委托。可调整条件或清空筛选。';
+      heading += filters.outside_tags ? ' · 偏好标签之外' : ' · 查询结果';
+      empty = page.tag_scope === 'no_preferred_tags'
+        ? '尚未设置偏好标签，无法比较。可在「委托提醒」设置，或清空筛选查看全部可接委托。'
+        : '没有符合条件的可接委托。可调整条件或清空筛选。';
     }
   }
   if (action === 'opportunities') render = row => opportunity(row, filters);

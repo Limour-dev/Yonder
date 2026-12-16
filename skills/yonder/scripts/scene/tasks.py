@@ -127,6 +127,11 @@ def task(item):
 
 
 def board(page, action='list'):
+    if page.get('tag_scope') == 'no_preferred_tags':
+        yield '  尚未设置偏好标签，无法比较。用 opportunities 查看偏好，或用 list 看全部可接委托。'
+        return
+    if page.get('tag_scope') == 'outside_preferences':
+        yield '  偏好标签之外　只看有标签且不含本人偏好或排除标签的委托。'
     prefs = page.get('preferences')
     if prefs:
         labels = []

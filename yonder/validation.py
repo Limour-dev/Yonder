@@ -193,6 +193,8 @@ def validate(action, data, key):
         else:
             fields.update({k: v for k, v in opportunities.FILTERS.items() if k in data})
     if action == 'list' and 'parent_attempt_id' not in data:
+        if 'outside_tags' in data:
+            fields['outside_tags'] = bool
         if 'keyword' in data:
             fields['keyword'] = 64
         for field in ('min_reward_g', 'max_deposit_g', 'min_duration_seconds', 'max_duration_seconds'):

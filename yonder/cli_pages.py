@@ -136,6 +136,9 @@ def pages(commands):
         if action == 'list':
             board = page.add_argument_group('board only: match title or criteria; omit with --parent-attempt-id')
             label_options(board)
+            board.add_argument('--outside-tags', action='store_true', default=argparse.SUPPRESS,
+                               help='only tagged tasks sharing no saved preferred or excluded tags; '
+                               'requires at least one saved preferred tag')
             board.add_argument('--min-reward', dest='min_reward_g', type=int, default=argparse.SUPPRESS,
                                help='minimum current reward in G')
             board.add_argument('--max-deposit', dest='max_deposit_g', type=int, default=argparse.SUPPRESS,

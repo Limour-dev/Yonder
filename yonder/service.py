@@ -260,6 +260,14 @@ def task_page(db, actor, action, data, now, funds):
     result = {'items': items, 'next_before': None}
     if sort != 'newest':
         result['sort'] = sort
+    outside = data.get('outside_tags')
+    if outside:
+        prefs = opportunities.LabelFilter(opportunities.preferences(db, actor))
+        if not prefs.tags:
+            return result | {'tag_scope': 'no_preferred_tags'}
+        # Even partial overlap is familiar, regardless of saved language or all_tags.
+        labels.excluded.update(prefs.tags, prefs.excluded)
+        result['tag_scope'] = 'outside_preferences'
     for row in db.execute(sql + ' ORDER BY ' + order, params):
         item = dict(row)
         terms = json.loads(item.pop('terms'))
@@ -267,6 +275,8 @@ def task_page(db, actor, action, data, now, funds):
         # Apply live priority and member filters before counting even the lookahead row.
         if action == 'list' and not parent:
             if not item['eligible_to_take'] or not labels.allows(terms):
+                continue
+            if outside and not terms.get('tags'):
                 continue
             if not min_duration <= terms['duration_seconds'] <= max_duration:
                 continue

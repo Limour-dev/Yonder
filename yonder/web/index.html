@@ -617,6 +617,8 @@
               <label>排除任一标签 · 空格分隔<input name="excluded_tags" dir="auto"></label>
               <label><input name="all_tags" type="checkbox"> 标签须全部命中（默认任一）</label>
             </div>
+            <label><input name="outside_tags" type="checkbox"> 探索偏好标签之外的委托</label>
+            <small>只看有标签且不含我的偏好或排除标签的委托。须先在「委托提醒」设置偏好标签。</small>
             <div class="pair">
               <label>赏金下限（G）<input name="min_reward_g" type="number" min="0" max="1000000000000000"></label>
               <label>押金上限（G）<input name="max_deposit_g" type="number" min="0" max="1000000000000000"></label>

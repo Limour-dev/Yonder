@@ -33,6 +33,15 @@ test('Board: search live contracts, page through ties and clear filters', async 
   await click('#clearBoard');
   await check(`${first} === '稿件 21' && !q('findTasks').elements.keyword.value && !q('findTasks').elements.sort.value`);
   await click('#boardOptions summary');
+  await evaluate(`f.outside_tags.checked = true`);
+  await click('#findTasks button');
+  await check(`q('items').textContent.includes('尚未设置偏好标签') && q('more').hidden`);
+  cli(['set-preferences', '--tag', '音频', '--ack-storage', '--key', 'audio']);
+  await click('#refresh');
+  await check(`${first} === '稿件 0' && q('items').childElementCount === 1 && q('heading').textContent.includes('偏好标签之外')`);
+  await click('#clearBoard');
+  await check(`${first} === '稿件 21' && !f.outside_tags.checked`);
+  await click('#boardOptions summary');
   await evaluate(`q('findTasks').elements.sort.value = 'waiting'`);
   await click('#findTasks button');
   await check(`${first} === '稿件 0' && q('items').textContent.includes('从未被接过 · 首次发布')`);

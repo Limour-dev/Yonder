@@ -343,6 +343,71 @@ class Opportunities(GuildTest):
         self.assertEqual([r['task_id'] for r in second['items']], [last['task_id']])
         self.assertIsNone(second['next_before'])
 
+    def test_outside_tags_requires_positive_preferences_and_keeps_explicit_filters(self):
+        query = dict(before=0, outside_tags=True)
+        fresh = self.post('fresh', tags=['地图集', '港口'], language='ja')
+        self.post('plain')
+        self.post('partial', tags=['地图', '港口'])
+        self.post('folded', tags=['港口', 'STRASSE'])
+        self.post('normalized', tags=['港口', 'Cafe\u0301'])
+        self.post('excluded', tags=['港口', '草稿'])
+        self.call(self.b, 'subscribe', dict(keyword='test'))
+        for mode, fields in [('none', {}), ('language', dict(language='ja')),
+                             ('exclude', dict(excluded_tags=['草稿'])), ('clear', dict(clear=True))]:
+            if fields:
+                self.call(self.b, 'set-preferences', dict(ack_storage=True, **fields), mode)
+            page = self.call(self.b, 'list', query)
+            self.assertEqual((page['tag_scope'], page['items'], page['next_before']), ('no_preferred_tags', [], None))
+
+        before = self.call(self.b, 'list', dict(before=0))
+        self.call(self.b, 'set-preferences', dict(ack_storage=True, tags=['地图', 'Straße', 'Café'],
+                                                 all_tags=True, language='zh', excluded_tags=['草稿']))
+        self.assertEqual(self.call(self.b, 'list', dict(before=0)), before)
+        self.assertEqual(len(self.call(self.b, 'list', dict(before=0, tags=['港口']))['items']), 5)
+        self.call(self.b, 'dismiss', fresh)
+        page = self.call(self.b, 'list', query)
+        self.assertEqual(page['tag_scope'], 'outside_preferences')
+        self.assertNotIn('preferences', page)
+        row, = page['items']
+        self.assertEqual(row['task_id'], fresh['task_id'])
+        self.assertEqual(self.call(self.b, 'list', query | dict(tags=['港口'], language='JA'))['items'], [row])
+        for extra in (dict(tags=['地图']), dict(excluded_tags=['港口']), dict(language='zh'),
+                      dict(tags=['地图', '港口'], all_tags=True), dict(keyword='private')):
+            self.assertFalse(self.call(self.b, 'list', query | extra)['items'])
+        self.assertEqual(self.call(self.c, 'list', query)['tag_scope'], 'no_preferred_tags')
+        self.reject('invalid_fields', self.b, 'list', dict(before=0, outside_tags=1))
+        self.reject('invalid_fields', self.b, 'set-preferences', dict(ack_storage=True, outside_tags=True))
+
+    def test_outside_tags_pages_recheck_eligibility_and_preferences(self):
+        query = dict(before=0, outside_tags=True, sort='waiting')
+        for actor in (self.b, self.c):
+            self.call(actor, 'set-preferences', dict(ack_storage=True, tags=['地图']))
+        jobs = [self.post(str(i), tags=['港口']) for i in range(20)]
+        self.post('direct', tags=['地图'], target_member_id=self.bid)
+        self.post('hidden', tags=['港口'], excluded_member_ids=[self.cid])
+        early = self.post('early', tags=['港口'], target_member_id=self.bid, priority_seconds=10)
+        for i in range(21):
+            self.post(f'map-{i}', tags=['地图'])
+        self.now = at(10, -1)
+        alerts = self.alerts(self.b, new=True)
+        self.assertEqual(alerts['reason_counts'], dict(target=1, priority=1, preference=21, keyword=0))
+        self.assertIsNone(self.call(self.c, 'list', query)['next_before'])
+        self.assertEqual(self.call(self.b, 'list', dict(before=0, outside_tags=True))['items'][0]['task_id'],
+                         early['task_id'])
+        self.assertEqual(self.alerts(self.b, new=True), alerts)
+        self.now = at(10)
+        first = self.call(self.c, 'list', query)
+        self.assertEqual([r['task_id'] for r in first['items']], [job['task_id'] for job in jobs])
+        next_page = query | dict(before=first['next_before'])
+        row, = self.call(self.c, 'list', next_page)['items']
+        self.assertEqual(row['task_id'], early['task_id'])
+        self.call(self.b, 'take', early)
+        self.assertFalse(self.call(self.c, 'list', next_page)['items'])
+        self.call(self.c, 'set-preferences', dict(ack_storage=True, tags=['港口']), 'change')
+        self.assertEqual(len(self.call(self.c, 'list', next_page)['items']), 20)
+        self.call(self.c, 'set-preferences', dict(ack_storage=True, clear=True), 'clear')
+        self.assertEqual(self.call(self.c, 'list', next_page)['tag_scope'], 'no_preferred_tags')
+
     def test_reopened_is_live_and_independent_of_alerts(self):
         for actor in (self.b, self.c):
             self.call(actor, 'subscribe', dict(keyword='test'))
@@ -393,7 +458,8 @@ class Opportunities(GuildTest):
 
     def test_board_rejects_mixed_scopes_and_invalid_ranges_or_cursors(self):
         for field, value in [('keyword', '渡'), ('min_reward_g', 1), ('max_deposit_g', 2),
-                             ('min_duration_seconds', 1), ('max_duration_seconds', 2), ('sort', 'newest')]:
+                             ('min_duration_seconds', 1), ('max_duration_seconds', 2), ('sort', 'newest'),
+                             ('outside_tags', True)]:
             self.reject('invalid_fields', self.b, 'list', {'before': 0, 'parent_attempt_id': 'a' * 32, field: value})
             self.reject('invalid_fields', self.b, 'archive', {'before': 0, field: value})
         for cursor in (None, 1, True, '1', '1:0', '-1:2', '1:1:1', '1:1000000000000001', '1:' + '9' * 100):

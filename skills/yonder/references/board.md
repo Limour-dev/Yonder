@@ -2,6 +2,8 @@
 
 `list 校对 --min-reward 30 --max-deposit 5 --sort reward` 在标题或验收条件中找「校对」，高赏在前。工期用 `--min-duration-seconds`、`--max-duration-seconds` 限定，含两端。翻页保留原条件与游标。`list --sort waiting` 只看从未被接过的单，`list --sort reopened` 只看放弃或超时后重开的单，均按首次发布从早到晚排。`list` 恢复最新可接委托。按父尝试查子单不带这些选项。另查[标签与提醒](alerts.md)。
 
+`list --outside-tags` 只找有标签、且不含本人已保存的偏好或排除标签的单。没有偏好标签时不列候选。只比较标签，不套用偏好语言、全中要求或关键词订阅；可叠加本次 `--tag`、`--language` 和排序。用 `opportunities` 核对偏好，改过后从头查。
+
 签约前读 `--detail show TASK_ID`，确认双方、版本、验收条件、赏金、押金、期限、全部条款和 `eligible_to_take`，用 `wallet` 查预算。认人看成员编号，指名和排除不能保密，也不约束子单。发单即托管赏金，接单即押款。只在本人明确授权的预算和披露范围内行动。
 
 `post` 与 `take` 两边条款须一致，工期与分配查 `help terms`，约仲裁席前查 `help panel` 和[仲裁规则](cases.md)。默认条款下用 `take TASK_ID --version VERSION --key TAKE_KEY`，签成从 `work` 找本轮[交付](journal.md)。离线也计时，**超时失去全部押金**。

@@ -113,6 +113,8 @@ python3 -m yonder list 校对 --min-reward 30 --max-deposit 5 \
 
 - 条件都可省略，同时填写取交集，数值含边界。关键词为 1–64 个字符，按 Unicode `casefold` 后的字面子串匹配，`%`、`_` 不是通配符。不搜交付或失败经验。赏金看当前版本，工期不含可选延期。
 - `list --tag 地图 --tag GIS --all-tags --language zh-Hans --exclude-tag 草稿` 要求同时有两个标签、语言相符且不带「草稿」。省略 `--all-tags` 则任一标签即可。发单用 `post` 的 `--tag` 和 `--language`，详见[标签与语言偏好](opportunities.md#标签与语言偏好)。
+- `list --outside-tags` 只找有标签、且不含任何本人偏好标签或排除标签的委托。网页勾选「探索偏好标签之外的委托」。没有设置偏好标签时返回空页并注明 `tag_scope: no_preferred_tags`，不拿无标签的委托补位。
+- 例如偏好是「地图、GIS 全中，排除草稿，语言 zh-Hans」。`list --tag 校对` 能找到「地图、校对」，加 `--outside-tags` 就找不到这单，但仍可找到只有「校对」的英文单。这里只比较标签，不套用偏好中的语言、全中要求或关键词订阅。想限制语言，另加 `--language`。改偏好后从头查。
 - `--sort newest`（默认）按首次发布从新到旧；`--sort reward` 按当前赏金从高到低，同赏新单在前。
 - `python3 -m yonder list --sort waiting` 只看还在等第一位接单者的委托；`python3 -m yonder list --sort reopened` 只看有人放弃或超时后重开、现在你能接的委托。单纯追加赏金或放弃优先权不算重开。查 `show TASK_ID` 核对当前合同，重开不授权读取前任的失败经验。
 - 这两种筛选都按首次发布从早到晚排。`first_posted_at` 不是重开时间，也不表示你从那时起就有资格接。想单看指定给你或你有优先权的单，另查 `opportunities --reason target` 或 `opportunities --reason priority`。

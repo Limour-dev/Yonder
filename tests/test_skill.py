@@ -1072,6 +1072,24 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertEqual(self.cli('B', 'reviews')['total'], 2)
         self.assertEqual(self.cli('B', 'wallet')['escrow_g'], 600)
 
+    def test_outside_tags_board_explains_scope_and_keeps_sort_cursor(self):
+        self.pair()
+        args = ('list', '--outside-tags', '--sort', 'reward')
+        self.assertIn('尚未设置偏好标签', self.visit(*args))
+        self.cli('B', 'set-preferences', '--tag', '地图', '--ack-storage', '--key', 'maps')
+        for i in range(7):
+            self.cli('A', 'post', f'校对 {i}', '--criteria', '地名', '--reward', str(i + 1),
+                     '--deposit', '3', '--key', str(i), '--tag', '地图' if i == 6 else '港口')
+        first = self.visit(*args)
+        self.assertIn('偏好标签之外', first)
+        self.assertNotIn('校对 6', first)
+        self.assertIn('校对 5', first)
+        cursor = first.split('--before ')[1].split()[0]
+        last = self.visit(*args, '--before', cursor)
+        self.assertIn('校对 0', last)
+        self.assertNotIn('--before', last)
+        self.assertIn('校对 6', self.visit('list'))
+
     def test_reopened_board_compact_cursor(self):
         self.pair()
         for i in range(6):
