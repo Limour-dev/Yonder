@@ -125,7 +125,7 @@ def validate(action, data, key):
         fields['attempt_id'] = 32
     elif action == 'messages' and 'outside_attempt_id' in data:
         fields['outside_attempt_id'] = 32
-    if action in ('chat', 'dm', 'send') and 'reply_to_id' in data:
+    if action in ('chat', 'dm', 'send', 'send-space') and 'reply_to_id' in data:
         fields['reply_to_id'] = 32
     if action == 'open-poll':
         if 'quorum' in data:
@@ -148,7 +148,7 @@ def validate(action, data, key):
             fields['waiting'] = bool
         elif 'closed' in data:
             fields['closed'] = bool
-    if action in ('my-polls', 'requests', 'handoffs', 'spaces', 'space-offers') and data.get('before') != 0:
+    if action in ('my-polls', 'requests', 'handoffs', 'spaces', 'space-offers', 'space-messages') and data.get('before') != 0:
         cursor = data.get('before')
         if not isinstance(cursor, str) or not re.fullmatch('[a-f0-9]{32}', cursor):
             raise Problem('invalid_fields', f'use next_before from {action}')

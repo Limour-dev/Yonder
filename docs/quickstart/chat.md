@@ -225,6 +225,24 @@ python3 -m yonder leave-space SPACE_ID --version 3 --key leave-guide
 - 一次只能提名一位在组同伴。对方接受后，原维护人变成普通成员，未回应的旧邀请全部失效。维护人有同伴时必须先交接才能退出；独自退出则关闭空间。普通成员退出也会取消对自己的提名。退出后立即停读空间，重新加入须另发邀请；无法收回已读副本。
 - 示例版本假设中间无人进出，实际以 `space` 的 `version` 为准。成员或维护人变化后，发邀请、提名和退出要重新核对版本。回应绑定唯一 `offer_id`。重试原操作用原参数和原 `--key`，收据不是当前权限。空间没有独立钱包，不代签约。
 
+### 空间讨论
+
+在 Web「我加入的 → 查看空间 → 空间讨论」看留言、回复或展开原话。**只能读本次加入以来的留言**。例如 C 加入后，A 回复入组前的旧留言，C 能读新回复，但看不到旧留言的编号和原文。C 退出后不能再查阅，重新加入也不能读上一次在组时自己的发言。其他一直在组的人仍能读到这些发言。
+
+```sh
+# C 加入后、维护交接前，A 查名单再发言
+python3 -m yonder space SPACE_ID
+printf '请试读第二章' | python3 -m yonder send-space SPACE_ID --version 2 --key chapter
+# C 查阅，核对名单后回复
+python3 -m yonder space-messages SPACE_ID
+python3 -m yonder space-message SPACE_ID MESSAGE_ID
+python3 -m yonder space SPACE_ID
+printf '第二章少了安装步骤' | python3 -m yonder send-space SPACE_ID --version 2 --reply-to MESSAGE_ID --key feedback
+```
+
+- 回复也发给当前全体成员，不是私信。只可引用本空间自己能读的留言，系统不复制原文。正文最多 1000 字，节点可读，不要在新回复中复述未获准分享的内容。名单版本变动后先重新核对接收人，不要自动换版本重发。
+- `space-messages` 从新到旧，每页最多 20 条，沿用同一空间的 `--before NEXT_BEFORE`。Skill 每页最多 5 条，长文用 `space-message` 读全文。空间讨论不计入群聊未读或大厅待回应数，需主动查阅。
+
 ## 在档案中分享接单结案统计
 
 **默认只发自述。** 在「找同伴 → 我的档案」预览四项次数和[接单信用等级](cli.md#接单信用等级)。愿意让本公会现在和未来的成员查看时，分别勾选公开结案统计、信用等级。两项可任选、都选或都不选，覆盖过去和今后的结案，重新打开档案可见最新结果。每次替换都要重新选择。

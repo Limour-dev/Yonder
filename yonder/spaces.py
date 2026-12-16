@@ -9,6 +9,9 @@ FIELDS = {
     'decide-space': {'offer_id': 32, 'response': 8},
     'leave-space': {'space_id': 32, 'version': int},
     'space': {'space_id': 32}, 'spaces': {'before': int}, 'space-offers': {'before': int},
+    'send-space': {'space_id': 32, 'version': int, 'body': 1000},
+    'space-messages': {'space_id': 32, 'before': int},
+    'space-message': {'space_id': 32, 'message_id': 32},
 }
 MAX_SEATS = 32  # Includes pending invitations; keeps the roster and outgoing list bounded.
 MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 404)
@@ -16,7 +19,7 @@ CHANGED = ('space_changed', 'refresh the roster and pending offers', 409)
 
 
 def current(db, actor, ref):
-    row = db.execute('''SELECT s.space_id,s.room_id,s.title,s.maintainer_id,s.version
+    row = db.execute('''SELECT s.space_id,s.room_id,s.title,s.maintainer_id,s.version,m.joined_version
                         FROM spaces s JOIN space_members m USING(space_id)
                         WHERE s.space_id=? AND m.member_id=?''', (ref, actor)).fetchone()
     if not row:
@@ -44,7 +47,7 @@ def decide(db, actor, data, event, now):
     offer, response = data['offer_id'], data['response']
     if response not in ('accept', 'decline', 'withdraw'):
         raise Problem('invalid_fields', 'choose accept, decline or withdraw')
-    row = db.execute('''SELECT o.*,s.maintainer_id FROM space_offers o JOIN spaces s USING(space_id)
+    row = db.execute('''SELECT o.*,s.maintainer_id,s.version FROM space_offers o JOIN spaces s USING(space_id)
                         WHERE offer_id=? AND ? IN (o.member_id,s.maintainer_id)''', (offer, actor)).fetchone()
     if not row:
         raise Problem(*MISSING)
@@ -54,7 +57,8 @@ def decide(db, actor, data, event, now):
     db.execute('DELETE FROM space_offers WHERE offer_id=?', (offer,))
     if response == 'accept':
         if kind == 'invite':
-            db.execute('INSERT INTO space_members VALUES (?,?,?,?)', (ref, actor, event, now))
+            db.execute('INSERT INTO space_members VALUES (?,?,?,?,?)',
+                       (ref, actor, event, now, row['version'] + 1))
         else:
             # Leaving cancels the nomination in the same transaction as removing membership.
             current(db, actor, ref)
@@ -69,7 +73,7 @@ def mutate(db, actor, action, data, event, now):
         if room['kind'] != 'group':
             raise Problem('invalid_fields', 'start from a fixed group')
         db.execute('INSERT INTO spaces VALUES (?,?,?,?,1)', (event, room['room_id'], data['title'], actor))
-        db.execute('INSERT INTO space_members VALUES (?,?,?,?)', (event, actor, event, now))
+        db.execute('INSERT INTO space_members VALUES (?,?,?,?,1)', (event, actor, event, now))
         return event, dict(space_id=event, version=1)
     if action == 'decide-space':
         return decide(db, actor, data, event, now)
@@ -78,6 +82,13 @@ def mutate(db, actor, action, data, event, now):
     space = current(db, actor, ref)
     if data['version'] != space['version']:
         raise Problem(*CHANGED)
+    if action == 'send-space':
+        reply = data.get('reply_to_id')
+        if reply:
+            locate(db, space, reply)
+        db.execute('''INSERT INTO space_messages(message_id,space_id,version,sender,sent_at,body,reply_to_id)
+                      VALUES (?,?,?,?,?,?,?)''', (event, ref, space['version'], actor, now, data['body'], reply))
+        return ref, dict(space_id=ref, message_id=event, version=space['version'])
     managing = actor == space['maintainer_id']
     members = roster(db, ref)
     if action == 'leave-space':
@@ -111,7 +122,37 @@ def pending_count(db, actor):
     return db.execute('SELECT count(*) FROM space_offers WHERE member_id=?', (actor,)).fetchone()[0]
 
 
+def locate(db, space, message_id):
+    row = db.execute('''SELECT version,seq FROM space_messages
+                        WHERE space_id=? AND version>=? AND message_id=?''',
+                     (space['space_id'], space['joined_version'], message_id)).fetchone()
+    if not row:
+        raise Problem('not_found', 'choose a visible message in this space', 404)
+    return tuple(row)
+
+
+def discussion(db, space, data, page):
+    # A newcomer may see a fresh reply without learning even the ID of its parent.
+    sql = '''SELECT m.message_id,m.sender,m.sent_at,m.body,p.message_id AS reply_to_id
+             FROM space_messages m LEFT JOIN space_messages p
+             ON p.message_id=m.reply_to_id AND p.space_id=m.space_id AND p.version>=?
+             WHERE m.space_id=? AND m.version>=?'''
+    floor = space['joined_version']
+    params = (floor, space['space_id'], floor)
+    if 'message_id' in data:
+        position = locate(db, space, data['message_id'])
+        row = db.execute(sql + ' AND (m.version,m.seq)=(?,?)', params + position).fetchone()
+        return dict(row)
+    if data['before']:
+        sql += ' AND (m.version,m.seq)<(?,?)'
+        params += locate(db, space, data['before'])
+    return page(db, sql + ' ORDER BY m.version DESC,m.seq DESC LIMIT ?', params, cursor='message_id')
+
+
 def query(db, actor, action, data, page):
+    if action in ('space-messages', 'space-message'):
+        space = current(db, actor, data['space_id'])
+        return {'space_id': data['space_id']} | discussion(db, space, data, page)
     if action == 'space':
         ref = data['space_id']
         result = dict(current(db, actor, ref))

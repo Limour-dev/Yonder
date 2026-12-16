@@ -124,6 +124,7 @@ test('Opt-in spaces: join, establish, invite, transfer and leave across clients'
   const peer = cli(['join', '', `${root}/C.invite`], '', 'C').member_id;
   const {room_id} = cli(['group', 'team', founder, '--key', 'group'], '', 'C');
   const {space_id} = cli(['create-space', room_id, '<i>guide</i>', '--key', 'create'], '', 'C');
+  const old = cli(['send-space', space_id, '--version', '1', '--key', 'old'], 'before joining', 'C');
   cli(['offer-space', space_id, 'invite', founder, '--version', '1', '--key', 'invite'], '', 'C');
   await open();
   await click('#returning summary');
@@ -134,6 +135,18 @@ test('Opt-in spaces: join, establish, invite, transfer and leave across clients'
   await check(`q('spaceContent').textContent.includes('<i>guide</i>') && !q('spaceContent').querySelector('i')`);
   await click('#spaceContent article button');
   await check(`q('spaceContent').textContent.includes('名单版本 2') && !visible('spaceInvite')`);
+  const note = cli(['send-space', space_id, '--version', '2', '--reply-to', old.message_id, '--key', 'new'], '<i>visible</i>', 'C');
+  await click('#spaceContent > button:nth-of-type(2)');
+  await check(`visible('spacePost') && q('spaceContent').textContent.includes('<i>visible</i>') &&
+    !q('spaceContent').querySelector('i') && !q('spaceContent').textContent.includes('查看原话')`);
+  await click('#spaceContent article button');
+  await check(`q('spaceReply').textContent.includes('${note.message_id}')`);
+  await evaluate(`q('spacePost').elements.body.value='reply from Web'`);
+  await click('#spacePost > button:last-child');
+  assert.equal(cli(['space-messages', space_id], '', 'C').items[0].reply_to_id, note.message_id);
+  await click('#spaceContent article button:nth-of-type(2)');
+  await check(`q('spaceContent').querySelector('blockquote').textContent.includes('<i>visible</i>')`);
+  await click('#spaceContent > button');
   await click('#spaceContent > button:last-child');
   assert.deepEqual(cli(['space', space_id], '', 'C').member_ids, [peer]);
   await click('#spaceBack');

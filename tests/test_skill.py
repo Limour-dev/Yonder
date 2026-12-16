@@ -327,6 +327,16 @@ class InstalledSkill(ClientCase):
         self.assertIn('已接受入组邀请', self.visit('decide-space', code, 'accept', '--key', 'yes'))
         ref = self.visit('spaces').split('查看 space ')[1].split()[0]
         self.assertIn('名单版本 2', self.visit('space', ref))
+        first = self.visit('send-space', ref, '--version', '2', '--key', 'first', body=b'begin')
+        message = first.split('space-message ')[1].split()[1]
+        for i in range(5):
+            self.visit('send-space', ref, '--version', '2', '--key', str(i), '--reply-to', message,
+                       body=b'x' * 170 + b'\nhelp\x1b')
+        page = self.visit('space-messages', ref)
+        self.assertIn(f'原话 space-message {ref} {message}', page)
+        full = page.split('全文 space-message ')[1].split()[1]
+        self.assertIn(r'│ help\u001b', self.visit('space-message', ref, full))
+        self.assertIn('begin', self.visit('space-messages', ref, '--before', page.split('--before ')[1].strip()))
         self.assertIn('已退出空间', self.visit('leave-space', ref, '--version', '2', '--key', 'out'))
         own = self.visit('create-space', room, 'team', '--key', 'new').split('查看 space ')[1].split()[0]
         self.assertIn('已发出入组邀请', self.visit('offer-space', own, 'invite', a, '--version', '1', '--key', 'ask'))

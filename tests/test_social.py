@@ -352,6 +352,75 @@ class Spaces(GuildTest):
         data = self.ref | dict(version=version, member_id=peer, kind=kind)
         return dict(offer_id=self.call(self.b, 'offer-space', data, key)['offer_id'])
 
+    def test_discussion_rejoin_resets_history_even_for_own_messages_and_replies(self):
+        page = self.ref | dict(before=0)
+        old = self.call(self.b, 'send-space', self.ref | dict(version=1, body='old'))['message_id']
+        offer = self.offer(self.aid)
+        for actor in (self.a, self.c):
+            self.reject('not_found', actor, 'space-messages', page)
+            self.reject('not_found', actor, 'space-message', self.ref | dict(message_id=old))
+            self.reject('not_found', actor, 'send-space', self.ref | dict(version=1, body='outside'))
+        self.call(self.a, 'decide-space', offer | dict(response='accept'))
+        self.reject('space_changed', self.b, 'send-space', self.ref | dict(version=1, body='draft'), 'stale')
+        note = self.ref | dict(version=2, body='new', reply_to_id=old)
+        reply = self.call(self.b, 'send-space', note, 'reply')['message_id']
+        item, = self.call(self.a, 'space-messages', page)['items']
+        self.assertEqual(item['body'], 'new')
+        self.assertIsNone(item['reply_to_id'])
+        self.assertNotIn('seq', item)
+        detail = self.ref | dict(message_id=reply)
+        self.assertIsNone(self.call(self.a, 'space-message', detail)['reply_to_id'])
+        self.assertEqual(self.call(self.b, 'space-message', detail)['reply_to_id'], old)
+        self.reject('not_found', self.a, 'send-space', note)
+        send = (self.a, 'send-space', note | dict(reply_to_id=reply, body='mine'), 'mine')
+        receipt = self.call(*send)
+        self.call(self.a, 'leave-space', self.ref | dict(version=2))
+        self.reject('not_found', self.a, 'space-messages', page)
+        self.assertEqual(self.call(*send), receipt)
+        self.assertNotIn('body', receipt)
+        self.assertNotIn('reply_to_id', receipt)
+        gap = self.call(self.b, 'send-space', self.ref | dict(version=3, body='gap'), 'gap')['message_id']
+        second = self.offer(self.aid, version=3, key='again')
+        self.call(self.a, 'decide-space', second | dict(response='accept'), 'again')
+        self.assertEqual(self.call(self.a, 'space-messages', page)['items'], [])
+        for hidden in (old, reply, receipt['message_id'], gap):
+            self.reject('not_found', self.a, 'space-message', self.ref | dict(message_id=hidden))
+            self.reject('not_found', self.a, 'space-messages', self.ref | dict(before=hidden))
+            self.reject('not_found', self.a, 'send-space', note | dict(version=4, reply_to_id=hidden))
+        self.assertEqual(len(self.call(self.b, 'space-messages', page)['items']), 4)
+        self.assert_ledger(3000)
+
+    def test_discussion_page_and_reference_scope_across_spaces_and_rooms(self):
+        group = self.call(self.b, 'send', dict(room_id=self.room, body='room'))
+        other = self.call(self.b, 'create-space', self.plan, 'second')['space_id']
+        foreign = self.call(self.b, 'send-space', dict(space_id=other, version=1, body='other'), 'other')
+        data = self.ref | dict(version=1, body='start')
+        for record in (group, foreign):
+            mid = record['message_id']
+            self.reject('not_found', self.b, 'space-message', self.ref | dict(message_id=mid))
+            self.reject('not_found', self.b, 'space-messages', self.ref | dict(before=mid))
+            self.reject('not_found', self.b, 'send-space', data | dict(reply_to_id=mid))
+        ids = [self.call(self.b, 'send-space', data, str(i))['message_id'] for i in range(20)]
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        ids.append(self.call(self.c, 'send-space', data | dict(version=2))['message_id'])
+        self.reject('not_found', self.b, 'message', dict(room_id=self.room, message_id=ids[0]))
+        first = self.call(self.b, 'space-messages', self.ref | dict(before=0))
+        self.assertEqual(first['next_before'], ids[1])
+        last = self.call(self.b, 'space-messages', self.ref | dict(before=first['next_before']))
+        self.assertIsNone(last['next_before'])
+        self.assertEqual([i['message_id'] for i in first['items'] + last['items']], ids[::-1])
+        self.assertEqual(len(self.call(self.c, 'space-messages', self.ref | dict(before=0))['items']), 1)
+
+    def test_send_racing_join_never_widens_audience(self):
+        offer = self.offer(self.aid)
+        results = self.race((self.a, 'decide-space', offer | dict(response='accept')),
+                            (self.b, 'send-space', self.ref | dict(version=1, body='draft')))
+        page = self.ref | dict(before=0)
+        self.assertFalse(self.call(self.a, 'space-messages', page)['items'])
+        count = len(self.call(self.b, 'space-messages', page)['items'])
+        self.assertEqual(count + results.count('space_changed'), 1)
+        self.assertEqual(self.call(self.b, 'space', self.ref)['version'], 2)
+
     def test_no_inherited_rights_even_for_founder_or_original_voters(self):
         dm = self.call(self.b, 'dm', dict(member_id=self.cid, body='text'))
         self.reject('invalid_fields', self.b, 'create-space', self.plan | dict(room_id=dm['room_id']), 'dm')
@@ -465,6 +534,7 @@ class Spaces(GuildTest):
         nomination = self.offer(self.cid, 'maintain', 4, 'transfer')
         report = self.call(self.b, 'report', dict(member_id=self.cid, body='report'))
         self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='test'))
+        self.reject('restricted', self.c, 'send-space', self.ref | dict(version=4, body='test'))
         self.reject('restricted', self.c, 'decide-space', nomination | dict(response='accept'), 'take')
         self.call(self.c, 'decide-space', nomination | dict(response='decline'), 'no')
         self.call(self.c, 'leave-space', self.ref | dict(version=4), 'bye')

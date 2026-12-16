@@ -191,6 +191,9 @@ async function api(action, data = {}, key) {
       $('detailPreview').hidden = true;
       throw Error('委托不存在或当前不可见，执行和待验收期间仅双方可查看。', {cause: 'task_hidden'});
     }
+    if (['space-message', 'space-messages', 'send-space'].includes(action) && result.error === 'not_found') {
+      throw Error('空间或留言不可见，请从「我加入的」重新查阅。');
+    }
     if ((action === 'message' || data.reply_to_id) && result.error === 'not_found') {
       throw Error('本会话中找不到原消息，请核对会话和消息编号。');
     }
@@ -1816,11 +1819,12 @@ function socialButton(label, action) {
 
 function spaceView(...nodes) {
   view('spacePanel');
-  for (const form of [$('newSpace'), $('spaceInvite')]) {
+  for (const form of [$('newSpace'), $('spaceInvite'), $('spacePost')]) {
     form.reset();
     form.hidden = true;
     form.onsubmit = null;
   }
+  $('spaceReply').replaceChildren();
   $('spaceContent').replaceChildren(...nodes);
 }
 
@@ -1879,6 +1883,7 @@ async function showSpace(space_id) {
   spaceView(text('h3', item.title), text('small', `空间 ${space_id} · 名单版本 ${item.version}`),
     socialButton('刷新空间', () => showSpace(space_id)));
   const content = $('spaceContent');
+  content.append(socialButton('空间讨论', () => spaceDiscussion(space_id)));
   if (item.room_id) content.append(socialButton('查看原群讨论与提案', async () => {
     view('conversations');
     await Promise.all([thread(item.room_id), inbox()]);
@@ -1916,6 +1921,56 @@ async function showSpace(space_id) {
       if (confirm(`${space_id}：确认${label}？退出后不能再查看空间。`)) return write('leave-space', target, spaceReceipt);
     }));
   }
+}
+
+async function spaceDiscussion(space_id, before = 0) {
+  const [space, page] = await Promise.all([api('space', {space_id}), api('space-messages', {space_id, before})]);
+  spaceView(text('h3', `${space.title} · 空间讨论`), text('small', `空间 ${space_id} · 只显示本次加入以来的留言`),
+    socialButton('返回空间', () => showSpace(space_id)), socialButton('看最新', () => spaceDiscussion(space_id)));
+  const content = $('spaceContent');
+  const form = $('spacePost');
+  const reply = $('spaceReply');
+  let replyTo;
+  function compose(id) {
+    replyTo = id;
+    reply.replaceChildren();
+    if (id) reply.append(text('small', `回复 ${id}`), socialButton('取消回复', () => compose()));
+    form.elements.body.focus();
+  }
+  if (!page.items.length) content.append(text('p', '还没有可见的留言。'));
+  for (const item of page.items) {
+    const node = document.createElement('article');
+    node.append(text('small', `${item.sender} · ${item.sent_at}\n留言 ${item.message_id}`), text('p', item.body),
+      socialButton('回复', () => compose(item.message_id)));
+    if (item.reply_to_id) {
+      const original = document.createElement('blockquote');
+      const toggle = socialButton('查看原话', async () => {
+        if (original.childElementCount) {
+          original.replaceChildren();
+          toggle.textContent = '查看原话';
+          return;
+        }
+        const parent = await api('space-message', {space_id, message_id: item.reply_to_id});
+        original.append(text('small', `${parent.sender} · ${parent.sent_at}\n留言 ${parent.message_id}`), text('p', parent.body));
+        toggle.textContent = '收起原话';
+      });
+      node.append(toggle, original);
+    }
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('更早的留言', () => spaceDiscussion(space_id, page.next_before)));
+  content.append(text('small', `发给名单版本 ${space.version} 的全体成员：${space.member_ids.join('、')}`));
+  form.hidden = false;
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = {space_id, version: space.version, body: form.elements.body.value};
+    if (replyTo) data.reply_to_id = replyTo;
+    run(() => write('send-space', data, async receipt => {
+      spaceView(text('p', `收据 ${receipt.event_id}`));
+      await spaceDiscussion(space_id);
+      return `发言已发送 · 收据 ${receipt.event_id}`;
+    }));
+  };
 }
 
 $('mySpaces').onclick = $('joinedSpaces').onclick = () => run(() => spaceList());

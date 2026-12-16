@@ -134,11 +134,16 @@ class TwoClients(ClientCase):
         accept = ('decide-space', offer['offer_id'], 'accept', '--key', 'yes')
         receipt = self.cli('C', *accept)
         self.assertNotIn('room_id', self.cli('C', 'space', ref))
+        message = self.cli('C', 'send-space', ref, '--version', '2', '--key', 'note', body=b'notes')['message_id']
+        self.cli('B', 'send-space', ref, '--version', '2', '--reply-to', message, '--key', 'reply', body=b'thanks')
         self.cli('C', 'leave-space', ref, '--version', '2', '--key', 'out')
         self.restore_snapshot('space-backup')
         self.assertEqual(self.cli('C', *accept), receipt)
         self.assertFalse(self.cli('C', 'spaces')['items'])
         self.cli('C', 'space', ref, error='not_found')
+        self.cli('C', 'space-message', ref, message, error='not_found')
+        self.assertEqual(self.cli('B', 'space-messages', ref)['items'][0]['reply_to_id'], message)
+        self.assertEqual(self.cli('B', 'space-message', ref, message)['body'], 'notes')
         self.assertEqual(self.cli('B', 'space', ref)['member_ids'], [ids['B']])
 
     def test_handoff_stdin_and_receipt_survive_snapshot(self):

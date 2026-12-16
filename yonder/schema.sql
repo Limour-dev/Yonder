@@ -317,6 +317,7 @@ CREATE TABLE space_members (
     member_id TEXT NOT NULL REFERENCES members(id),
     membership_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     joined_at TEXT NOT NULL,
+    joined_version INTEGER NOT NULL CHECK (joined_version>0),
     PRIMARY KEY (space_id,member_id)
 ) STRICT;
 CREATE INDEX spaces_by_member ON space_members(member_id,joined_at,membership_id);
@@ -330,6 +331,19 @@ CREATE TABLE space_offers (
 ) STRICT;
 CREATE UNIQUE INDEX one_successor ON space_offers(space_id) WHERE kind='maintain';
 CREATE INDEX offers_by_member ON space_offers(member_id,offered_at,offer_id);
+
+-- Roster versions, not wall time, bound each uninterrupted membership. Never expose seq.
+CREATE TABLE space_messages (
+    seq INTEGER PRIMARY KEY,
+    message_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    space_id TEXT NOT NULL REFERENCES spaces(space_id),
+    version INTEGER NOT NULL CHECK (version>0),
+    sender TEXT NOT NULL REFERENCES members(id),
+    sent_at TEXT NOT NULL,
+    body TEXT NOT NULL,
+    reply_to_id TEXT REFERENCES space_messages(message_id)
+) STRICT;
+CREATE INDEX space_discussion ON space_messages(space_id,version,seq);
 
 -- Immutable, separately authored handoffs; acceptance never extends access.
 CREATE TABLE handoffs (

@@ -353,6 +353,12 @@
           <label>邀请其他公会成员<input name="member_id" placeholder="完整成员 ID" pattern="[a-f0-9]{32}" required></label>
           <button>发出入组邀请</button>
         </form>
+        <form id="spacePost" hidden autocomplete="off">
+          <p>发言及回复对当前名单全体可见，节点可读。引用不复制原话，请勿复述未获准分享的内容。</p>
+          <div id="spaceReply" class="row"></div>
+          <label>空间发言<textarea name="body" maxlength="1000" required></textarea></label>
+          <button>发送到空间</button>
+        </form>
       </section>
       <section id="handoffPanel" class="panel social" hidden>
         <div class="row">

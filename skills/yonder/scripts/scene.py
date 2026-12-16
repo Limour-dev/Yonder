@@ -380,6 +380,7 @@ def spaces(action, r):
     elif action == 'space':
         yield f"{quote(r['title'])}　维护人 {r['maintainer_id']}　名单版本 {r['version']}"
         yield '  在组成员 ' + '、'.join(r['member_ids'])
+        yield f"  讨论 space-messages {r['space_id']}　发言 send-space {r['space_id']} --version {r['version']}"
         if 'room_id' in r:
             yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"
         if 'outgoing' in r:
@@ -387,6 +388,19 @@ def spaces(action, r):
             for o in r['outgoing']:
                 yield f"  {kinds[o['kind']]} → {o['member_id']}　撤回 decide-space {o['offer_id']} withdraw"
         yield '  退出 help leave-space'
+    elif action in ('space-messages', 'space-message'):
+        ref = r['space_id']
+        yield f'空间讨论 · 本次加入以来　核对发言范围 space {ref}'
+        items = r['items'] if action == 'space-messages' else [r]
+        if not items:
+            yield '  这一页是空的。'
+        for item in items:
+            yield f"  {item['sender']}　{when(item['sent_at'])}　留言 {item['message_id']}"
+            yield passage(item, 'body')
+            if 'body_preview' in item:
+                yield f"  全文 space-message {ref} {item['message_id']}"
+            if item.get('reply_to_id'):
+                yield f"  原话 space-message {ref} {item['reply_to_id']}"
     else:
         yield f"收据 {r['event_id']}　空间 {r['space_id']}"
         if action == 'offer-space':
@@ -394,6 +408,8 @@ def spaces(action, r):
         elif action == 'decide-space':
             result = {'accept': '已接受', 'decline': '已拒绝', 'withdraw': '已撤回'}[r['response']]
             yield f"  {result}{kinds[r['kind']]} {r['offer_id']}"
+        elif action == 'send-space':
+            yield f"  已发言，查看 space-message {r['space_id']} {r['message_id']}"
         elif action == 'leave-space':
             yield '  已关闭空间' if r['closed'] else '  已退出空间'
         else:
@@ -881,7 +897,8 @@ def lines(action, r):
         yield from messages([r], room_id=None if public else code)
         send = 'chat' if public else 'send ' + code
         yield f"获准后回复 {send} --reply-to {r['message_id']} --key KEY"
-    elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'leave-space'):
+    elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'leave-space',
+                    'send-space', 'space-messages', 'space-message'):
         yield from spaces(action, r)
     elif action in ('handoffs', 'handoff', 'offer-handoff', 'decide-handoff'):
         yield from handoffs(action, r)

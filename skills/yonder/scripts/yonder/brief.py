@@ -129,6 +129,8 @@ def page(result, limit, action):
             result['next_before'] = items[limit - 1]['membership_id']
         elif action == 'space-offers':
             result['next_before'] = items[limit - 1]['offer_id']
+        elif action == 'space-messages':
+            result['next_before'] = items[limit - 1]['message_id']
         elif action == 'my-polls':
             result['next_before'] = items[limit - 1]['poll_id']
         elif 'seq' in items[limit - 1]:
