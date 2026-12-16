@@ -84,6 +84,38 @@ class Experiments(SpaceTest):
         self.assertEqual(receipt, self.call(self.c, 'review-experiment', self.review))
         self.assertNotIn('trial 1', str(receipt))
 
+    def test_work_link_requires_same_space_and_never_infers_a_link_from_text(self):
+        question = self.ref | dict(version=1, title='why?', body='what changed?', share_with_future=True)
+        work = self.call(self.b, 'open-work', question)['work_id']
+        query = self.ref | dict(work_id=work, before=0)
+        draft = self.draft | dict(work_id=work)
+        other = self.call(self.b, 'create-space', self.plan, 'other')['space_id']
+        for actor, change in [(self.b, dict(space_id=other)), (self.b, dict(work_id='0'*32)),
+                              (self.a, {}), (self.c, {})]:
+            self.reject('not_found', actor, 'experiments', query | change)
+            self.reject('not_found', actor, 'record-experiment', draft | change, 'bad')
+        self.reject('invalid_text', self.b, 'experiments', query | dict(work_id='bad'))
+        self.reject('invalid_fields', self.b, 'ask', dict(title='why?', body='?', share_with_guild=True, work_id=work))
+        self.assertFalse(self.call(self.b, 'experiments', query)['items'])
+        linked = self.call(self.b, 'record-experiment', draft, 'link')
+        self.assertEqual(self.call(self.b, 'record-experiment', draft, 'link'), linked)
+        self.reject('idempotency_conflict', self.b, 'record-experiment', self.draft, 'link')
+        self.call(self.b, 'record-experiment', self.draft | dict(sources=work), 'mention')
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        self.reject('space_changed', self.c, 'record-experiment', draft)
+        review = self.review | dict(experiment_id=linked['experiment_id'], finding='counterexample', observations='slow')
+        self.reject('invalid_fields', self.c, 'review-experiment', review | dict(work_id=work))
+        self.call(self.c, 'review-experiment', review)
+        hits = query | dict(focus='counterexamples', keyword='slow', negative=True)
+        hit, = self.call(self.c, 'experiments', hits)['items']
+        self.assertEqual(hit['experiment_id'], linked['experiment_id'])
+        self.assertFalse(self.call(self.c, 'experiments', query | dict(keyword=work))['items'])
+        public = self.call(self.a, 'ask', dict(title='why?', body='?', share_with_guild=True))
+        for cite in (work, linked['experiment_id']):
+            self.reject('not_found', self.b, 'answer', dict(question_id=public['question_id'], cite_id=cite,
+                                                            body='see source', share_with_guild=True))
+        self.assert_ledger(3000)
+
     def test_old_experiment_resurfaces_by_latest_relevant_review(self):
         self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
         draft = self.draft | dict(version=2, failed_attempts='retry')
@@ -125,12 +157,15 @@ class Experiments(SpaceTest):
         self.reject('invalid_fields', self.b, 'experiments', self.search | dict(focus='popular'))
 
     def test_review_focus_pages_use_visible_events_even_if_anchor_is_reviewed_again(self):
-        query = self.ref | dict(before=0, focus='reviews')
+        question = self.ref | dict(version=1, title='why?', body='what changed?', share_with_future=True)
+        work, other_work = [self.call(self.b, 'open-work', question, k)['work_id'] for k in ('a', 'b')]
+        query = self.ref | dict(before=0, focus='reviews', work_id=work)
         for focus in ('reviews', 'counterexamples', 'needs-firsthand'):
             self.reject('not_found', self.c, 'experiments', query | dict(focus=focus))
         self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
         self.assertFalse(self.call(self.c, 'experiments', query)['items'])
-        drafts = [self.call(self.b, 'record-experiment', self.draft | dict(version=2), str(i)) for i in range(21)]
+        draft = self.draft | dict(version=2, work_id=work)
+        drafts = [self.call(self.b, 'record-experiment', draft, str(i)) for i in range(21)]
         reviews = [self.call(self.c, 'review-experiment', self.review | dict(experiment_id=x['experiment_id']), str(i))
                    for i, x in enumerate(drafts)]
         page = self.call(self.c, 'experiments', query)
@@ -138,6 +173,9 @@ class Experiments(SpaceTest):
         self.assertEqual(page['next_before'], reviews[1]['review_id'])
         after = query | dict(before=page['next_before'])
         self.reject('not_found', self.b, 'experiments', after | dict(focus='counterexamples'))
+        self.reject('not_found', self.b, 'experiments', after | dict(work_id=other_work))
+        self.reject('not_found', self.b, 'experiments', query | dict(work_id=other_work, focus='needs-firsthand',
+                                                                    before=drafts[1]['experiment_id']))
         other = self.call(self.b, 'create-space', self.plan, 'other')['space_id']
         self.reject('not_found', self.b, 'experiments', after | dict(space_id=other))
         self.reject('not_found', self.a, 'experiments', after)
@@ -149,8 +187,11 @@ class Experiments(SpaceTest):
         self.assertEqual(last['review_id'], reviews[0]['review_id'])
         pending = self.call(self.c, 'experiments', query | dict(focus='needs-firsthand'))
         self.assertEqual(pending['next_before'], drafts[1]['experiment_id'])
-        tail = self.call(self.c, 'experiments', query | dict(focus='needs-firsthand', before=pending['next_before']))
-        self.assertEqual([x['has_reviews'] for x in tail['items']], [True, False])
+        cursor = dict(focus='needs-firsthand', before=pending['next_before'])
+        tail = self.call(self.c, 'experiments', query | cursor)
+        self.assertEqual([x['experiment_id'] for x in tail['items']], [drafts[0]['experiment_id']])
+        all_work = self.call(self.c, 'experiments', self.ref | cursor)
+        self.assertEqual([x['has_reviews'] for x in all_work['items']], [True, False])
 
     def test_negative_search_and_scoped_cursors(self):
         self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))

@@ -75,6 +75,7 @@ def experiments(commands):
     read = commands.add_parser('experiment', help='read one space experiment and check for counterexamples')
     record = commands.add_parser('record-experiment', help='share a space experiment',
                                  description='Plaintext JSON on stdin: ' + ', '.join(EXPERIMENT) + '; optional failed_attempts')
+    record.add_argument('--work-id', default=argparse.SUPPRESS, help='link to one work item in this space, no claim needed')
     review = commands.add_parser('review-experiment', help='append evidence to another member’s experiment',
                                  description='Plaintext JSON on stdin: ' + ', '.join(EVIDENCE))
     for command in (read, record, review):

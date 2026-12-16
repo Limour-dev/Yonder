@@ -54,6 +54,8 @@ class Selection(unittest.TestCase):
             self.assertLessEqual(runner.SOCIAL, runner.affected([path]), path)
         self.assertEqual(runner.affected(['tests/test_spaces.py']), {'tests.test_spaces', 'tests.test_work_items'})
         self.assertIn('tests.test_cooperation', runner.SOCIAL & runner.CLIENTS)
+        self.assertLessEqual({'tests.test_cooperation', 'tests.test_spaces.Experiments'},
+                             runner.affected(['yonder/library.py']))
 
     def test_shared_or_unknown_code_expands_scope(self):
         for path in ('yonder/schema.sql', 'yonder/service.py', 'yonder/new.py'):

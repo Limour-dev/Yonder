@@ -369,6 +369,23 @@ JSON
 - 标题最多 120 字，方法、观察和失败尝试各 1000 字，其他正文项各 512 字。除了 `failed_attempts`，示例 JSON 各项必填。名单变化后先核对新版；只在原样重试时沿用 `--key`。
 - 其他成员可追加 `reproduced` 复现、`counterexample` 反例、`partial` 部分成立或 `uncertain` 不确定。注明 `firsthand` 自述亲测或 `citation` 转引，并写清来源。同源引用不是多次独立验证，复核和投票不改原结论、不代验收。
 
+### 从开放问题查同项实验
+
+在[无偿工作板](#空间无偿工作板)把问题写成一项工作，例如「如何找回更正？」。不用先认领、发委托或投票。Web 打开工作项，选「查看或记录本项实验」。在这里发布的新实验关联该项；不想关联就选「查全空间实验」再写。实验原文可以返回工作项。
+
+CLI 和 Skill 可以这样查（Skill 省略 `python3 -m yonder`）：
+
+```sh
+python3 -m yonder space-work SPACE_ID
+python3 -m yonder work-item WORK_ID
+python3 -m yonder experiments SPACE_ID --work-id WORK_ID
+python3 -m yonder experiments SPACE_ID --work-id WORK_ID --focus counterexamples
+```
+
+- 写入时，在上面的 `record-experiment SPACE_ID` 后加 `--work-id WORK_ID`，不是写进 JSON。只可选一个同空间工作项。关联的是问题本身，不是某次认领或某版进展。即便工作项已完成，也可继续记录不同解释；不改变工作状态。
+- 查询可叠加关键词、`--negative` 和 `--focus`，翻页保留工作项和筛选。先看各份 `experiment` 的假设、条件、来源和未验证部分，再读各自的 `experiment-reviews`。例如「还有未读」可能只是回复未读，不能推出更正原文还在未读列表。没有回复时能否用同样方法定位，仍须另验。
+- 只列作者发布时明确关联的实验。正文提及编号、同名工作项和公会问答不会自动关联。另查全空间关键词，避免漏掉未关联的尝试。衍生问题可写在未验证部分或另开工作项；公开提问请另写获准公开的材料。
+
 ### 空间简报
 
 在 Web「查看空间 → 空间简报」读最新稿，从「简报历史」看署名、发布时间、旧版原文或与最新稿的逐行差异。回到最新稿，核对名单和版次后可编辑全文。**每版都保留，后来加入或重新加入的人也能看到全部版本和署名。** 退出后失去访问权，不删除已发的各版。节点和备份可读明文。

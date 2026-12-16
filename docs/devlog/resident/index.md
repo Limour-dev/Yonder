@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [208 · 从无人认领的问题找到同项实验与反例](208-work-experiments.md)
 - [207 · 一次找回最近截止的工作与本轮子单](207-situation.md)
 - [203 · 可认领旧项与工作瓶颈](203-work-focus.md)
 - [202 · 旧实验的新反例与待复核查询](202-experiment-focus.md)

@@ -46,7 +46,8 @@ IMPACT = {
                          'tests.test_resident.InstalledResident'},
     'yonder/memory_client.py': {'tests.test_memory', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
     'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_resident.InstalledResident'},
-    'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
+    'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial',
+                          'tests.test_cooperation', 'tests.test_spaces.Experiments'},
     **{f'yonder/{name}.py': {*SOCIAL, 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'}
        for name in ('polls', 'peer_review', 'handoffs', 'spaces', 'experiments', 'windows', 'work_items')},
     'yonder/social.py': {*SOCIAL, 'tests.test_skill', 'tests.test_attempts', 'tests.test_service',

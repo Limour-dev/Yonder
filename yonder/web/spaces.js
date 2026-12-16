@@ -457,7 +457,7 @@ function workTransfer(item, target) {
   }
 }
 
-async function workItem(work_id, transfer_id = null) {
+export async function workItem(work_id, transfer_id = null) {
   const item = await api('work-item', {work_id});
   if (transfer_id && item.transfer_id !== transfer_id) {
     await workTransfers();
@@ -484,6 +484,9 @@ async function workItem(work_id, transfer_id = null) {
       };
     }
   }
+  const lab = document.createElement('div');
+  lab.append(socialButton('查看或记录本项实验', () => experimentList(item.space_id, {work_id})));
+  content.append(lab);
   workDependencies(item, target);
   workInvitation(item, target);
   workTransfer(item, target);

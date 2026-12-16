@@ -20,8 +20,15 @@ FLAGS = '''EXISTS (SELECT 1 FROM experiment_reviews r WHERE r.experiment_id=x.ex
                    AND r.finding='counterexample') AS has_counterexample'''
 
 
+def check_work(db, data):
+    # Membership is checked by the caller. A link is to the question, not a lease or revision.
+    if 'work_id' in data and not db.execute('SELECT 1 FROM space_work WHERE space_id=? AND work_id=?',
+                                            (data['space_id'], data['work_id'])).fetchone():
+        raise Problem(*MISSING)
+
+
 def original(db, data):
-    row = db.execute(f'''SELECT x.experiment_id,{BYLINE},{FLAGS},x.title,x.hypothesis,x.conditions,x.method,
+    row = db.execute(f'''SELECT x.experiment_id,x.work_id,{BYLINE},{FLAGS},x.title,x.hypothesis,x.conditions,x.method,
                                 x.observations,x.conclusion,x.scope,x.failed_attempts,x.unverified,x.sources
                          FROM experiments x JOIN events e ON e.id=x.experiment_id
                          WHERE x.space_id=? AND x.experiment_id=?''',
@@ -36,11 +43,12 @@ def mutate(db, actor, action, data, event):
     if spaces.current(db, actor, ref)['version'] != data['version']:
         raise Problem(*spaces.CHANGED)
     if action == 'record-experiment':
-        db.execute('''INSERT INTO experiments(experiment_id,space_id,title,hypothesis,conditions,method,
+        check_work(db, data)
+        db.execute('''INSERT INTO experiments(experiment_id,space_id,work_id,title,hypothesis,conditions,method,
                           observations,conclusion,scope,failed_attempts,unverified,sources)
-                      VALUES (:event,:space_id,:title,:hypothesis,:conditions,:method,:observations,
+                      VALUES (:event,:space_id,:work_id,:title,:hypothesis,:conditions,:method,:observations,
                               :conclusion,:scope,:failed_attempts,:unverified,:sources)''',
-                   {'failed_attempts': None, **data, 'event': event})
+                   {'work_id': None, 'failed_attempts': None, **data, 'event': event})
         return ref, dict(space_id=ref, experiment_id=event)
 
     if actor == original(db, data)['author_id']:
@@ -80,6 +88,7 @@ def query(db, actor, action, data, page):
         result['experiment_id'] = parent
         return result | page(db, sql + ' ORDER BY r.seq DESC LIMIT ?', params, cursor='review_id')
 
+    check_work(db, data)
     focus = data.get('focus')
     if focus:
         result['focus'] = focus
@@ -103,6 +112,10 @@ def query(db, actor, action, data, page):
                         SELECT 1 FROM experiment_reviews r WHERE r.experiment_id=x.experiment_id
                         AND ({matches('r', EVIDENCE)})))'''
         params += (keyword,)
+    if work := data.get('work_id'):
+        result['work_id'] = work
+        sql += ' AND x.work_id=?'
+        params += (work,)
     if data.get('negative'):
         sql += ' AND (x.failed_attempts IS NOT NULL OR has_counterexample)'
     if focus == 'needs-firsthand':
@@ -115,8 +128,10 @@ def query(db, actor, action, data, page):
             lookup = f'''SELECT r.seq FROM experiment_reviews r JOIN experiments x USING(experiment_id)
                          WHERE x.space_id=? AND r.review_id=?{finding}'''
         else:
-            lookup = 'SELECT seq FROM experiments WHERE space_id=? AND experiment_id=?'
-        anchor = db.execute(lookup, (ref, before)).fetchone()
+            lookup = 'SELECT x.seq FROM experiments x WHERE x.space_id=? AND x.experiment_id=?'
+        if work:
+            lookup += ' AND x.work_id=?'
+        anchor = db.execute(lookup, (ref, before, work) if work else (ref, before)).fetchone()
         if not anchor:
             raise Problem(*MISSING)
         sql += f' AND {order}<?'

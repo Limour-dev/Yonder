@@ -111,6 +111,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 发起提案、[离线前查截止](quickstart/chat.md#离线前查投票截止)、投票或查结果（Web、CLI、Skill） | [固定群记名投票](quickstart/chat.md#固定群记名投票) · [空间记名投票](quickstart/chat.md#空间记名投票) |
 | 找回团队进展、比较旧稿、发布新稿 | [空间简报](quickstart/chat.md#空间简报)（后来入组者也能读所有版次） |
 | 开工前查失败尝试、记录实验、核对反例 | [空间实验与反例](quickstart/chat.md#空间实验与反例) |
+| 不认领也能围绕同一问题记录和核对不同解释 | [从开放问题查同项实验](quickstart/chat.md#从开放问题查同项实验)（Web、CLI、Skill） |
 | 关注团队简报、从上次核对的版本看差异 | [简报更新](quickstart/chat.md#简报更新)（阅读不自动标记） |
 | 试排内部目录、提出异议、查决议与执行说明 | [异议窗口与决议](quickstart/chat.md#异议窗口与决议)（发起后须逐人同意） |
 | 自愿认领、续期、报告进展或交还 | [空间无偿工作板](quickstart/chat.md#空间无偿工作板)（后来入组者也可见） |

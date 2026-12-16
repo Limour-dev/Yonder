@@ -49,6 +49,26 @@ test('Space experiments: find a failed attempt, publish a counterexample and sha
   await evaluate(`q('experimentSearch').elements.focus.value='needs-firsthand'`);
   await click('#experimentSearch button');
   await check(`q('spaceContent').textContent.includes('new') && !q('spaceContent').textContent.includes('${hit.review_id}')`);
+
+  const {work_id} = cli(['open-work', space_id, 'why?', '--version', '2', '--share-with-future', '--key', 'why'],
+    'what changed?', 'C');
+  await click('#spaceContent > button');
+  await click('#spaceContent > button:nth-of-type(4)');
+  await click('#spaceContent article button');
+  await click('#spaceContent > div button');
+  await check(`q('newExperiment').textContent.includes('${work_id}') && !q('spaceContent').querySelector('article')`);
+  await evaluate(`for (const [k,v] of Object.entries(${JSON.stringify({...note, title: 'linked'})}))
+    q('newExperiment').elements[k].value=v; q('newExperiment').elements.share.checked=true`);
+  await click('#newExperiment button');
+  await check(`q('spaceContent').textContent.includes('查看关联工作项 ${work_id}')`);
+  await click('#spaceContent > button');
+  await evaluate(`q('experimentSearch').elements.keyword.value='retry'`);
+  await click('#experimentSearch button');
+  await check(`q('spaceContent').querySelectorAll('article').length===1 && q('spaceContent').textContent.includes('linked')`);
+  await click('#spaceContent article button');
+  await click('#spaceContent > button:nth-of-type(2)');
+  await check(`visible('workLease') && q('spaceContent').textContent.includes('what changed?')`);
+  assert.equal(cli(['work-item', work_id], '', 'C').revision, 1);
 });
 
 test('Opt-in spaces: join, establish, invite, transfer and leave across clients', async t => {

@@ -628,9 +628,18 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         last = self.visit(*focused, '--before', after)
         self.assertIn(f'experiment-reviews {ref} {item}', last)
         self.assertIn('反例 · 自述亲测', last)
-        saved = self.visit('record-experiment', ref, '--version', '2', '--share-with-future', '--key', 'second',
+        share = ('--version', '2', '--share-with-future')
+        posted = self.visit('open-work', ref, 'why?', *share, '--key', 'question', body=b'what changed?')
+        work = posted.split('work-item ')[1].split()[0]
+        self.assertIn(f'experiments {ref} --work-id {work}', self.visit('work-item', work))
+        saved = self.visit('record-experiment', ref, '--work-id', work, *share, '--key', 'second',
                            body=json.dumps(note).encode())
-        self.assertIn(f'experiment {ref} @', saved)
+        linked = saved.split('experiment ')[1].split()[1]
+        self.assertTrue(linked.startswith('@'))
+        hits = self.visit('experiments', ref, 'preload', '--work-id', work)
+        self.assertEqual(hits.count(f'experiment {ref} '), 1)
+        self.assertIn(f'experiment {ref} {linked}', hits)
+        self.assertIn('work-item ' + work, self.visit('experiment', ref, linked))
 
     def test_space_brief_short_codes_history_and_quoted_diff(self):
         _, b = self.pair()

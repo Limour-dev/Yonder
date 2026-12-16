@@ -283,6 +283,7 @@ NOTES = {
     '--attempt-id': '双方寄信时标注或翻信时筛选的轮次。子单用子单轮次，不填父单轮次。',
     '--outside-attempt-id': '查同一对方未标注或标了其他轮次的来信，含已读。不与会话码、--with 或 --attempt-id 同用。',
     '--before': '沿上一页的 next_before 继续翻，别换掉原来的线索。',
+    '--work-id': '只查或关联同空间的这一工作项，无需认领。',
     '--negative': '只列写了失败尝试或收到反例的实验。',
     '--focus': '按最近反例 counterexamples 或最近复核 reviews 排列；needs-firsthand 按实验时间列尚无自述亲测复核的实验。',
     '--snoozed': '只看仍在延后期内的接手邀请。',

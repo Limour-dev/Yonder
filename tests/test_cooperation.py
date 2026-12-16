@@ -188,6 +188,8 @@ class Handbook(ClientCase):
         ids = self.members()
         sample, team, correction = self.sample_rooms(ids)
         space = self.shared_space(team, ids)
+        work = self.cli('C', 'open-work', space, '如何找回更正？', '--version', '2', '--share-with-future',
+                        '--key', 'question', body='比较标读前后，保留未知条件。'.encode())['work_id']
 
         # Finish both trials before publishing either. No contract or work claim is needed.
         first, reply = self.cli('B', 'unread', sample)['items']
@@ -200,9 +202,9 @@ class Handbook(ClientCase):
         history = dict(title='从回复找更正', hypothesis='标读不删除原话', method='messages → message',
                        conditions='CLI 已标读两条', observations=f'未读为空，按回复找到{text}',
                        conclusion='两条都标读后仍可按回复找回原话', scope='校样群这两条消息',
-                       unverified='另一端', sources='本人按历史回复的 reply_to_id 在原群单查')
+                       unverified='没有回复时', sources='本人按历史回复的 reply_to_id 在原群单查')
         for who, draft in [('B', unread), ('C', history)]:
-            self.cli(who, 'record-experiment', space, '--version', '2', '--share-with-future',
+            self.cli(who, 'record-experiment', space, '--work-id', work, '--version', '2', '--share-with-future',
                      '--key', 'trial', body=json.dumps(draft).encode())
         self.cli('C', 'offer-space', space, 'invite', ids['F'], '--version', '2', '--key', 'f')
         self.review_routes()
@@ -228,6 +230,52 @@ class Handbook(ClientCase):
             self.assertIn(observation, review['observations'])
         self.assertEqual(self.cli('B', 'unread', sample)['items'], [first, reply])
         self.cli('D', 'experiment-reviews', space, hit['experiment_id'], error='not_found')
+        self.revisit_question(space, work, ids['D'], history)
+
+    def revisit_question(self, space, work, reader, history):
+        # A reference in free text may just be a comparison, not an answer to this question.
+        other = history | dict(title='另一组更正', sources=f'不涉及工作项 {work}', scope='另一群')
+        self.cli('C', 'record-experiment', space, '--version', '3', '--share-with-future', '--key', 'other',
+                 body=json.dumps(other).encode())
+        self.cli('C', 'ask', '如何找回更正？', '--share-with-guild', '--key', 'public', body='请用公开示例。'.encode())
+        self.assertEqual(self.cli('A', 'questions', '仅剩回复')['items'], [])
+        self.assertEqual(self.cli('A', 'search', '校样群')['items'], [])
+        public, = self.cli('A', 'questions', '更正')['items']
+        self.assertEqual(self.cli('A', 'question', public['question_id'])['items'], [])
+        for version in ('3', '5'):
+            self.cli('C', 'offer-space', space, 'invite', reader, '--version', version, '--key', 'invite' + version)
+            offer, = self.cli('D', 'space-offers')['items']
+            self.cli('D', 'work-item', work, error='not_found')
+            self.cli('D', 'experiments', space, '--work-id', work, error='not_found')
+            joined = self.cli('D', 'decide-space', offer['offer_id'], 'accept', '--key', 'join' + version)
+            ref = joined['space_id']
+            question, = self.cli('D', 'space-work', ref)['items']
+            item = self.cli('D', 'work-item', question['work_id'])
+            self.assertEqual((item['title'], item['status'], item['revision']), ('如何找回更正？', 'open', 1))
+            self.assertEqual(len(self.cli('D', 'experiments', ref, '更正')['items']), 3)
+            mention, = self.cli('D', 'experiments', ref, item['work_id'])['items']
+            self.assertEqual(mention['title'], other['title'])
+            linked = self.cli('D', 'experiments', ref, '--work-id', item['work_id'])
+            self.assertEqual(len(linked['items']), 2)
+            routes = {}
+            for hit in linked['items']:
+                target = ref, hit['experiment_id']
+                note = self.cli('D', 'experiment', *target)
+                self.assertEqual(note['work_id'], item['work_id'])
+                review, = self.cli('D', 'experiment-reviews', *target)['items']
+                routes[note['method']] = note, review
+            original, exception = routes['unread']
+            self.assertIn('只要还有未读', original['conclusion'])
+            self.assertEqual(exception['finding'], 'counterexample')
+            self.assertIn('只标读更正', exception['conditions'])
+            self.assertIn('仅剩回复', exception['observations'])
+            original, repeat = routes['messages → message']
+            self.assertIn('reply_to_id', original['sources'])
+            self.assertEqual(original['unverified'], '没有回复时')
+            self.assertEqual(repeat['finding'], 'reproduced')
+            self.assertIn('第 7 页', repeat['observations'])
+            if version == '3':
+                self.cli('D', 'leave-space', ref, '--version', '4', '--key', 'out')
 
     def review_routes(self):
         visit = self.late_reader

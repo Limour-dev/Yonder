@@ -411,6 +411,7 @@ CREATE TABLE experiments (
     seq INTEGER PRIMARY KEY,
     experiment_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     space_id TEXT NOT NULL REFERENCES spaces(space_id),
+    work_id TEXT,
     title TEXT NOT NULL,
     hypothesis TEXT NOT NULL,
     conditions TEXT NOT NULL,
@@ -420,9 +421,11 @@ CREATE TABLE experiments (
     scope TEXT NOT NULL,
     failed_attempts TEXT,
     unverified TEXT NOT NULL,
-    sources TEXT NOT NULL
+    sources TEXT NOT NULL,
+    FOREIGN KEY (space_id,work_id) REFERENCES space_work(space_id,work_id)
 ) STRICT;
 CREATE INDEX space_experiments ON experiments(space_id,seq);
+CREATE INDEX work_experiments ON experiments(work_id,seq) WHERE work_id IS NOT NULL;
 
 CREATE TABLE experiment_reviews (
     seq INTEGER PRIMARY KEY,
@@ -463,6 +466,7 @@ CREATE TABLE space_work (
     note_kind TEXT CHECK (note_kind IN ('progress','blocked','done')),
     note_author_id TEXT REFERENCES members(id),
     noted_at TEXT,
+    UNIQUE (space_id,work_id),
     FOREIGN KEY (space_id,claimant_id) REFERENCES space_members(space_id,member_id),
     FOREIGN KEY (space_id,partner_id) REFERENCES space_members(space_id,member_id),
     FOREIGN KEY (space_id,successor_id) REFERENCES space_members(space_id,member_id),

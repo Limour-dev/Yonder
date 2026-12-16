@@ -103,6 +103,7 @@ def pages(commands):
         if action == 'experiment-reviews':
             page.add_argument('experiment_id')
         if action == 'experiments':
+            page.add_argument('--work-id', default=argparse.SUPPRESS, help='only experiments linked to this space work item')
             page.add_argument('--negative', action='store_true', default=argparse.SUPPRESS,
                               help='only records with failed attempts or reported counterexamples')
             page.add_argument('--focus', choices=EXPERIMENT_FOCUS, default=argparse.SUPPRESS,

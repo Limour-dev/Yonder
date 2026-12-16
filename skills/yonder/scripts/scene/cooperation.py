@@ -16,6 +16,8 @@ def experiments(action, r):
         yield f"收据 {r['event_id']}　{route} {ref} {r['experiment_id']}"
         return
     yield f"空间实验 · 名单版本 {r['version']} · 核对条件和来源，同源引用不算独立验证"
+    if r.get('work_id'):
+        yield f"关联 work-item {r['work_id']}　同项实验 experiments {ref} --work-id {r['work_id']}"
     if action == 'experiments':
         if r.get('focus') == 'needs-firsthand':
             yield '尚无自述亲测复核 · 自述亲测不证明独立验证'
@@ -170,6 +172,7 @@ def space_work(action, r):
         return
     yield f"  发布人 {r['author_id']}"
     yield passage(r, 'body')
+    yield f"本项实验 experiments {r['space_id']} --work-id {r['work_id']}　无需认领即可记录"
     for link in r['prerequisites']:
         yield f"  前置 · {labels[link['status']]}　{quote(link['title'])}　work-item {link['work_id']}"
     if any(link['status'] != 'done' for link in r['prerequisites']):

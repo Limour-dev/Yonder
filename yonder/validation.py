@@ -91,6 +91,8 @@ def validate(action, data, key):
         fields['reply_to_id'] = 32
     if action == 'open-window' and 'previous_window_id' in data:
         fields['previous_window_id'] = 32
+    if action in ('experiments', 'record-experiment') and 'work_id' in data:
+        fields['work_id'] = 32
     if action == 'record-experiment' and 'failed_attempts' in data:
         fields['failed_attempts'] = 1000
     if action == 'experiments' and 'negative' in data:
