@@ -15,6 +15,8 @@ FIELDS = {
     'work-checkpoints': {'work_id': 32, 'before': int},
     'offer-transfer': {**TARGET, 'member_id': 32},
     'work-transfers': {'before': int},
+    'transfer-results': {'before': int},
+    'ack-transfer': {'transfer_id': 32},
     'work-ready': {'before': int},
     'ack-ready': {'wait_id': 32},
     'snooze-transfer': {'transfer_id': 32, 'snooze_seconds': int},
@@ -178,6 +180,29 @@ def transfers(db, actor, data, now, page):
     return dict(snoozed=snoozed, **result)
 
 
+# A reply replaces the scheduled expiry. The sender's membership owns the row,
+# not the current holder of the work item, which may have changed many times.
+RESULTS = ''' FROM transfer_results r JOIN space_work w USING(work_id,space_id) JOIN spaces s USING(space_id)
+              WHERE r.sender_id=? AND r.result_at<=?'''
+
+
+def result_anchor(db, actor, now, ref):
+    row = db.execute('SELECT r.result_at' + RESULTS + ' AND r.transfer_id=?', (actor, now, ref)).fetchone()
+    if not row:
+        raise Problem('not_found', 'refresh transfer-results from the first page', 404)
+    return row[0]
+
+
+def transfer_results(db, actor, data, now, page):
+    sql = '''SELECT r.transfer_id,r.space_id,s.title AS space_title,r.work_id,w.title,r.recipient_id,
+                    coalesce(r.outcome,'expired') AS outcome,r.result_at''' + RESULTS
+    params = (actor, now)
+    if before := data['before']:
+        sql += ' AND (r.result_at,r.transfer_id)<(?,?)'
+        params += (result_anchor(db, actor, now, before), before)
+    return page(db, sql + ' ORDER BY r.result_at DESC,r.transfer_id DESC LIMIT ?', params, cursor='transfer_id')
+
+
 # Only a lead who started this lease or edited this dependency set with unfinished
 # prerequisites can have a wait_id. Resolve it on read, without fan-out on completion.
 READY = ''' FROM space_work w JOIN spaces s USING(space_id) JOIN space_members m USING(space_id)
@@ -205,6 +230,8 @@ def ready(db, actor, data, now, page):
 def query(db, actor, action, data, now, page):
     if action == 'work-ready':
         return ready(db, actor, data, now, page)
+    if action == 'transfer-results':
+        return transfer_results(db, actor, data, now, page)
     if action == 'work-transfers':
         return transfers(db, actor, data, now, page)
     if action == 'work-item':
@@ -244,6 +271,8 @@ def invitation(db, item, actor, action, data, event, now):
             if not item['checkpoint_id']:
                 raise Problem('checkpoint_required', 'append a checkpoint during this lease first', 409)
             item.update(successor_id=peer, transfer_id=event, transfer_until=item['expires_at'])
+            db.execute('''INSERT INTO transfer_results(transfer_id,work_id,space_id,sender_id,recipient_id,result_at)
+                          VALUES (?,?,?,?,?,?)''', (event, item['work_id'], item['space_id'], actor, peer, item['expires_at']))
         else:
             item.update(partner_id=peer, partner_state='invited', partner_until=item['expires_at'])
     elif action == 'cancel-transfer':
@@ -262,6 +291,11 @@ def invitation(db, item, actor, action, data, event, now):
 
 
 def mutate(db, actor, action, data, event, now):
+    if action == 'ack-transfer':
+        ref = data['transfer_id']
+        result_anchor(db, actor, now, ref)
+        db.execute('DELETE FROM transfer_results WHERE transfer_id=?', (ref,))
+        return ref, dict(transfer_id=ref)
     if action == 'ack-ready':
         ref = data['wait_id']
         seq = ready_anchor(db, actor, now, ref)
@@ -292,6 +326,7 @@ def mutate(db, actor, action, data, event, now):
     if item['revision'] != data['revision']:
         raise Problem(*CHANGED)
     lead = actor == item['claimant_id']
+    pending_transfer = item['transfer_id']  # Already excludes expired offers.
     partner = actor == item['partner_id'] and item['partner_state'] == 'joined'
     if action == 'review-work':
         if item['note_id'] != data['note_id']:
@@ -359,6 +394,14 @@ def mutate(db, actor, action, data, event, now):
     if action in ('claim-work', 'accept-transfer', 'work-dependency'):
         pending = any(p['status'] != 'done' for p in prerequisites(db, item, now))
         item['wait_id'] = event if pending else None
+
+    if pending_transfer and not item['transfer_id']:
+        if lead:  # Withdrawn, returned or completed by the sender, not a reply.
+            db.execute('DELETE FROM transfer_results WHERE transfer_id=?', (pending_transfer,))
+        else:
+            outcome = 'accepted' if action == 'accept-transfer' else 'declined'
+            db.execute('UPDATE transfer_results SET outcome=?,result_at=? WHERE transfer_id=?',
+                       (outcome, now, pending_transfer))
 
     item['revision'] += 1
     db.execute('''UPDATE space_work SET status=:status,revision=:revision,claimant_id=:claimant_id,

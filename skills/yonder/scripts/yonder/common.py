@@ -21,7 +21,7 @@ ID_CURSORS = {
     'space-windows': 'window_id',
     'space-polls': 'poll_id', 'space-work': 'work_id', 'work-reviews': 'review_id',
     'work-checkpoints': 'checkpoint_id', 'work-transfers': 'transfer_id',
-    'work-ready': 'wait_id',
+    'work-ready': 'wait_id', 'transfer-results': 'transfer_id',
 }
 SEALED_PREFIX = 'yonder:hpke:v1:'
 MAX_SEALED_TEXT = 5000  # UTF-8 bytes before encryption
@@ -37,7 +37,7 @@ WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decli
           | {'watch-brief', 'unwatch-brief', 'mark-brief'}
           | {'open-window', 'consent-window', 'object-window', 'record-window'}
           | {'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work', 'review-work', 'work-dependency'}
-          | {'invite-work', 'join-work', 'cancel-work-invite', 'ack-ready'}
+          | {'invite-work', 'join-work', 'cancel-work-invite', 'ack-ready', 'ack-transfer'}
           | {'checkpoint-work', 'offer-transfer', 'snooze-transfer', 'accept-transfer', 'cancel-transfer'}
           | {'publish-article', 'withdraw-article', 'ask', 'answer', 'choose-answer'}
           | {'save-memory', 'forget-memory', 'rent-memory'}

@@ -158,6 +158,9 @@ async function api(action, data = {}, key) {
     if (['work-ready', 'ack-ready'].includes(action) && result.error === 'not_found') {
       throw Error('提醒已变化或不可见，请从「前置项已齐」重新查阅。');
     }
+    if (['transfer-results', 'ack-transfer'].includes(action) && result.error === 'not_found') {
+      throw Error('结果已清除或不可见，请从「交接结果」重新查阅。');
+    }
     if (['work-transfers', 'snooze-transfer'].includes(action) && result.error === 'not_found') {
       throw Error('邀请已变更或不可见，请从「待我接手」重新查阅。');
     }

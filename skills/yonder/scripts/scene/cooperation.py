@@ -23,6 +23,20 @@ def space_work(action, r):
     if action == 'ack-ready':
         yield f"收据 {r['event_id']}　已清除提醒 {r['wait_id']}，未改变工作状态。"
         return
+    if action == 'transfer-results':
+        outcomes = {'accepted': '已接受', 'declined': '已拒绝', 'expired': '到期未回应'}
+        yield '交接结果 · 我发出的换手邀请，不代表当前认领'
+        if not r['items']:
+            yield '暂无结果。'
+        for item in r['items']:
+            yield f"{quote(item['space_title'])} · {quote(item['title'])}　{outcomes[item['outcome']]} · {when(item['result_at'])}"
+            yield f"  邀请 {item['transfer_id']} · 受邀人 {item['recipient_id']}　核对 work-item {item['work_id']}"
+        if r['items']:
+            yield '清除本次结果 help ack-transfer，不改工作状态。'
+        return
+    if action == 'ack-transfer':
+        yield f"收据 {r['event_id']}　已清除交接结果 {r['transfer_id']}。"
+        return
     if action == 'work-transfers':
         yield '已延后的接手邀请' if r['snoozed'] else '待我接手 · 无偿，按回应截止时间排列'
         if not r['items']:
@@ -67,7 +81,7 @@ def space_work(action, r):
     if action not in ('space-work', 'work-item'):
         yield f"收据 {r['event_id']}　{labels[r['status']]} · 版次 {r['revision']}　查看 work-item {r['work_id']}"
         if action == 'offer-transfer':
-            yield '待对方明确接受，仍由原认领人负责。'
+            yield '待对方明确接受，仍由原认领人负责。查询交接结果 transfer-results'
         elif action == 'accept-transfer':
             yield '已接手主认领，不转移合同或原件权限。'
         if r.get('expires_at'):
@@ -267,7 +281,7 @@ def spaces(action, r):
             yield '  已关闭空间' if r['closed'] else '  已退出空间'
         else:
             yield f"  已建立，查看 space {r['space_id']}"
-    yield '我的空间 spaces　待回应 space-offers　待我接手 work-transfers　前置项已齐 work-ready　简报更新 brief-updates'
+    yield '我的空间 spaces　待回应 space-offers　待我接手 work-transfers　交接结果 transfer-results　前置项已齐 work-ready　简报更新 brief-updates'
 
 
 CHOICES = {'yes': '赞成', 'no': '反对', 'abstain': '弃权'}

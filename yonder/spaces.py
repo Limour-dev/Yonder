@@ -138,6 +138,10 @@ def mutate(db, actor, action, data, event, now):
         db.execute('DELETE FROM space_offers WHERE space_id=? AND member_id=?', (ref, actor))
         db.execute('''UPDATE space_work SET partner_id=NULL,partner_state=NULL,partner_until=NULL,revision=revision+1
                       WHERE space_id=? AND partner_id=?''', (ref, actor))
+        # Leaving before the deadline is not a refusal. Keep already settled results.
+        db.execute('''DELETE FROM transfer_results WHERE transfer_id IN (
+                          SELECT transfer_id FROM space_work WHERE space_id=? AND successor_id=? AND transfer_until>?)''',
+                   (ref, actor, now))
         db.execute('''UPDATE space_work SET successor_id=NULL,transfer_until=NULL,transfer_id=NULL,
                       snoozed_until=NULL,revision=revision+1
                       WHERE space_id=? AND successor_id=?''', (ref, actor))

@@ -407,8 +407,17 @@ class InstalledSkill(ClientCase):
         self.assertIn('help offer-transfer', self.visit('work-item', chapter))
         self.visit('offer-transfer', chapter, a, '--version', '2', '--revision', '15', '--key', 'back')
         self.visit('cancel-transfer', chapter, '--version', '2', '--revision', '16', '--key', 'stop')
+        self.visit('offer-transfer', chapter, a, '--version', '2', '--revision', '17', '--key', 'retry')
+        self.cli('A', 'cancel-transfer', raw, '--version', '2', '--revision', '18', '--key', 'no')
+        declined = self.visit('transfer-results')
+        self.assertIn('已拒绝', declined)
+        self.assertIn('核对 work-item ' + chapter, declined)
+        result = declined.split('邀请 ')[1].split()[0]
+        self.assertTrue(result.startswith('@'))
+        self.assertIn('已清除交接结果', self.visit('ack-transfer', result, '--key', 'seen'))
+        self.assertIn('暂无结果', self.visit('transfer-results'))
         self.assertNotIn('待接手', self.visit('space-work', space))
-        self.visit('work-dependency', chapter, 'add', intro, *share, '--revision', '17', '--key', 'again')
+        self.visit('work-dependency', chapter, 'add', intro, *share, '--revision', '19', '--key', 'again')
         raw_intro = self.cli('A', 'space-work', space)['items'][1]['work_id']
         self.cli('A', 'claim-work', raw_intro, *share, '--revision', '1', '--duration-seconds', '60', '--key', 'intro')
         self.cli('A', 'update-work', raw_intro, 'done', *share, '--revision', '2', '--key', 'intro', body=b'checked')

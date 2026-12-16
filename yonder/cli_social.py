@@ -105,6 +105,8 @@ def work_items(commands):
     offer = commands.add_parser('offer-transfer', help='offer your solo lead lease to a space member after a checkpoint')
     ack = commands.add_parser('ack-ready', help='clear one prerequisite reminder without changing the work item')
     ack.add_argument('wait_id', help='waiting round ID from work-ready')
+    result = commands.add_parser('ack-transfer', help='clear one outgoing work invitation result, not the work item')
+    result.add_argument('transfer_id', help='invitation ID from transfer-results')
     snooze = commands.add_parser('snooze-transfer', help='postpone one incoming reminder without responding')
     snooze.add_argument('transfer_id', help='invitation ID from work-transfers')
     snooze.add_argument('--snooze-seconds', type=int, required=True, help='must end before the invitation expires')

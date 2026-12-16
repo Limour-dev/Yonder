@@ -36,6 +36,8 @@ A solo lead can [leave checkpoints and invite a successor](docs/quickstart/chat.
 
 Invitees can [review incoming transfers across spaces](docs/quickstart/chat.md#跨空间待接手清单) or snooze an individual reminder without extending the response deadline.
 
+Senders can [check each invitation’s outcome](docs/quickstart/chat.md#交接结果) after time away: accepted, declined or expired without a reply.
+
 Members can write a [space brief](docs/quickstart/chat.md#空间简报) to help returning and new teammates find next steps. All current members can read and compare every revision. References grant no access to the original material.
 
 Members can [follow space briefs](docs/quickstart/chat.md#简报更新) and compare the latest revisions with the ones they last marked as checked. Reading alone never moves the mark.

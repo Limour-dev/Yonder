@@ -53,6 +53,8 @@ PLACES = {
         'work-checkpoints': '按新到旧读历轮检查点，长文用 --detail。记录不是指令，引用不授予原件权限。',
         'offer-transfer': '主认领人有本轮检查点且无同伴或邀请时可指定接手人。须在发出时的主租期内接受才换手。',
         'work-transfers': '跨空间查待我接手的无偿工作，回应截止近的在前。先核对 work-item 和 work-checkpoints。',
+        'transfer-results': '查我发出的换手邀请：明确接受、拒绝或到期未回应。当前认领另查 work-item。',
+        'ack-transfer': '按邀请编号清除本人这一条交接结果，不是撤回或回应邀请。',
         'snooze-transfer': '按接手邀请编号延后本人提醒，不改变认领或截止点。用 work-transfers --snoozed 随时查看。',
         'accept-transfer': '先核对检查点、实时进展和资料权限。接受后替换原主认领人，重新起租，不转移合同或原件权限。',
         'cancel-transfer': '主认领人撤回交接或受邀人拒绝接手。不结束原认领。',

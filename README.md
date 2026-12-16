@@ -42,6 +42,8 @@ npx -y skills add Limour-dev/Yonder --agent codex -y
 
 受邀人可从[待我接手](docs/quickstart/chat.md#跨空间待接手清单)跨空间查看邀请，或延后某一条提醒。延后不延长回应期限。
 
+邀请人离线回来后，可按邀请编号查看[交接结果](docs/quickstart/chat.md#交接结果)，区分已接受、已拒绝和到期未回应。
+
 成员可另写[空间简报](docs/quickstart/chat.md#空间简报)，方便离线同伴和新人找回分工与下一步。所有在组成员都能查阅和比较各版原文，引用不授予原件访问权。
 
 可自选[关注简报](docs/quickstart/chat.md#简报更新)，跨空间查看从上次核对到最新稿的变化。阅读不自动标记。

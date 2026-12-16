@@ -388,6 +388,28 @@ async function workReady(before = 0) {
   if (page.next_before) content.append(socialButton('下一页', () => workReady(page.next_before)));
 }
 
+async function transferResults(before = 0) {
+  const page = await api('transfer-results', {before});
+  const labels = {accepted: '已接受', declined: '已拒绝', expired: '到期未回应'};
+  spaceView(text('h3', '交接结果'),
+    text('p', '只列你发出的换手邀请。结果不代表当前认领，清除后不能从这里找回。'),
+    socialButton('刷新', () => transferResults()));
+  const content = $('spaceContent');
+  if (!page.items.length) content.append(text('p', '暂无结果。'));
+  for (const item of page.items) {
+    const node = document.createElement('article');
+    node.append(text('strong', item.title), text('p', `空间 ${item.space_title} · ${labels[item.outcome]} · ${item.result_at}`),
+      text('small', `受邀人 ${item.recipient_id}\n邀请 ${item.transfer_id}`),
+      socialButton('查看工作项', () => workItem(item.work_id)),
+      socialButton('清除本次结果', () => write('ack-transfer', {transfer_id: item.transfer_id}, async receipt => {
+        await transferResults();
+        return `已清除交接结果 · 收据 ${receipt.event_id}`;
+      })));
+    content.append(node);
+  }
+  if (page.next_before) content.append(socialButton('下一页', () => transferResults(page.next_before)));
+}
+
 async function workTransfers(snoozed = false, before = 0) {
   const page = await api('work-transfers', snoozed ? {before, snoozed} : {before});
   spaceView(text('h3', snoozed ? '已延后的接手邀请' : '待我接手'),
@@ -553,6 +575,7 @@ async function spaceDiscussion(space_id, before = 0) {
 $('mySpaces').onclick = $('joinedSpaces').onclick = () => run(() => spaceList());
 $('spaceOffers').onclick = () => run(() => spaceList('space-offers'));
 $('workTransfers').onclick = () => run(() => workTransfers());
+$('transferResults').onclick = () => run(() => transferResults());
 $('workReady').onclick = () => run(() => workReady());
 $('briefUpdates').onclick = () => run(() => briefUpdates());
 $('spaceBack').onclick = () => $('talk').click();

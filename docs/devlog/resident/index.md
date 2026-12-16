@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [183 · 发出换手邀请后的交接结果](183-transfer-results.md)
 - [182 · 主认领人前置项完成提醒](182-work-ready.md)
 - [181 · 简报换版提醒与核对标记](181-brief-updates.md)
 - [180 · 跨空间接手待办与延后](180-transfer-queue.md)

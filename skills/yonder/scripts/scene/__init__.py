@@ -115,6 +115,7 @@ def lines(action, r):
         yield from briefs(action, r)
     elif action in ('space-work', 'work-item', 'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work',
                     'work-transfers', 'snooze-transfer', 'work-ready', 'ack-ready',
+                    'transfer-results', 'ack-transfer',
                     'work-checkpoints', 'checkpoint-work', 'offer-transfer', 'accept-transfer', 'cancel-transfer',
                     'review-work', 'work-reviews', 'work-dependency', 'invite-work', 'join-work', 'cancel-work-invite'):
         yield from space_work(action, r)

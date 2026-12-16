@@ -501,6 +501,56 @@ class WorkTransfer(LeadLease):
     def invitations(self, **filters):
         return self.call(self.c, 'work-transfers', dict(before=0) | filters)['items']
 
+    def results(self, before=0):
+        return self.call(self.b, 'transfer-results', dict(before=before))['items']
+
+    def test_decline_reinvite_and_ack_are_private_and_per_offer(self):
+        target = self.pending()
+        first = self.invitations()[0]['transfer_id']
+        request = dict(transfer_id=first)
+        self.call(self.c, 'snooze-transfer', request | dict(snooze_seconds=5))
+        self.assertFalse(self.results())
+        self.reject('not_found', self.b, 'ack-transfer', request)
+        self.reject('not_found', self.b, 'transfer-results', dict(before=first))
+        reply = self.call(self.c, 'cancel-transfer', target)
+        row, = self.results()
+        expected = dict(space_title='handbook', title='intro', recipient_id=self.cid,
+                        outcome='declined', result_at=reply['at'])
+        self.assertEqual(row, self.work | self.ref | request | expected)
+        self.call(self.a, 'decide-space', self.offer(self.aid, version=2, key='join') | dict(response='accept'))
+        for actor in self.c, self.a:
+            self.assertFalse(self.call(actor, 'transfer-results', dict(before=0))['items'])
+            self.reject('not_found', actor, 'transfer-results', dict(before=first))
+            self.reject('not_found', actor, 'ack-transfer', request)
+        second = self.call(self.b, 'offer-transfer', self.offer_to_c | dict(version=3, revision=5), 'again')
+        self.assertEqual(self.results(), [row])
+        self.assertIsNone(self.call(self.a, 'work-item', self.work)['transfer_id'])
+        receipt = self.call(self.b, 'ack-transfer', request)
+        self.assertEqual(self.invitations()[0]['transfer_id'], second['event_id'])
+        self.call(self.c, 'accept-transfer', self.target(6) | self.lease | dict(version=3))
+        self.call(self.c, 'return-work', self.target(7) | dict(version=3))
+        self.call(self.b, 'claim-work', self.target(8) | self.lease | dict(version=3), 'again')
+        self.assertEqual(self.call(self.b, 'ack-transfer', request), receipt)
+        self.reject('not_found', self.b, 'ack-transfer', request, 'late')
+        self.reject('idempotency_conflict', self.b, 'ack-transfer', dict(transfer_id=second['event_id']))
+        accepted, = self.results()
+        self.assertEqual((accepted['transfer_id'], accepted['outcome']), (second['event_id'], 'accepted'))
+        self.assertEqual(self.call(self.b, 'work-item', self.work)['claimant_id'], self.bid)
+        self.assert_ledger(3000)
+
+    def test_sender_leaving_discards_past_results_even_after_rejoin(self):
+        self.call(self.b, 'return-work', self.target(2))
+        self.call(self.c, 'claim-work', self.target(3) | self.lease)
+        self.call(self.c, 'checkpoint-work', self.target(4) | self.delta)
+        offer = self.call(self.c, 'offer-transfer', self.target(5) | dict(member_id=self.bid))
+        self.call(self.b, 'cancel-transfer', self.target(6))
+        self.assertTrue(self.call(self.c, 'transfer-results', dict(before=0))['items'])
+        self.call(self.c, 'leave-space', self.ref | dict(version=2))
+        self.assertFalse(self.call(self.c, 'transfer-results', dict(before=0))['items'])
+        self.call(self.c, 'decide-space', self.offer(self.cid, version=3, key='again') | dict(response='accept'), 'again')
+        self.assertFalse(self.call(self.c, 'transfer-results', dict(before=0))['items'])
+        self.reject('not_found', self.c, 'ack-transfer', dict(transfer_id=offer['event_id']))
+
     def test_cross_space_queue_order_equal_deadlines_and_scoped_cursor(self):
         self.pending()
         initial, = self.invitations()
@@ -528,9 +578,20 @@ class WorkTransfer(LeadLease):
             self.assertFalse(self.call(actor, 'work-transfers', dict(before=0))['items'])
             self.reject('not_found', actor, 'work-transfers', cursor)
         self.reject('not_found', self.c, 'work-transfers', cursor | dict(snoozed=True))
+        self.now = '2030-01-02T03:04:35.000000+00:00'
+        self.assertEqual([r['transfer_id'] for r in self.results()], sorted(expected, reverse=True)[:20])
+        self.assertEqual(self.results(sorted(expected)[1])[0]['transfer_id'], min(expected))
         self.call(self.c, 'leave-space', dict(space_id=second, version=2))
         self.reject('not_found', self.c, 'work-transfers', cursor)
         self.assertEqual(self.invitations(), [initial])
+
+        # Already expired results survive recipient exit. Later expiry in another
+        # space sorts first, even if that invitation was sent earlier.
+        self.now = self.until
+        page = self.call(self.b, 'transfer-results', dict(before=0))
+        self.assertEqual(page['items'][0]['transfer_id'], initial['transfer_id'])
+        all_results = page['items'] + self.results(page['next_before'])
+        self.assertEqual([r['transfer_id'] for r in all_results[1:]], sorted(expected, reverse=True))
 
     def test_private_snooze_replay_renewal_and_expiry(self):
         target = self.pending()
@@ -586,6 +647,8 @@ class WorkTransfer(LeadLease):
         self.assertEqual(replacement['work_id'], other)
         self.call(self.b, 'return-work', target | dict(work_id=other))
         self.assertFalse(self.invitations())
+        self.now = self.until
+        self.assertEqual([(r['transfer_id'], r['outcome']) for r in self.results()], [(second['event_id'], 'declined')])
 
     def test_snooze_racing_acceptance_cannot_block_or_restore_an_invitation(self):
         target = self.pending()
@@ -683,6 +746,8 @@ class WorkTransfer(LeadLease):
         else:
             self.assertIsInstance(take, dict)
             self.assertEqual((item['status'], item['claimant_id']), ('open', None))
+        self.now = self.until
+        self.assertEqual([r['outcome'] for r in self.results()], [] if take == 'not_found' else ['accepted'])
         self.assert_ledger(3000)
 
     def test_transfer_race_only_one_wins(self):
@@ -694,6 +759,8 @@ class WorkTransfer(LeadLease):
         item = self.call(self.c, 'work-item', self.work)
         self.assertEqual(item['claimant_id'], self.bid if isinstance(results[-1], dict) else self.cid)
         self.assertEqual((item['revision'], item['successor_id']), (5, None))
+        self.now = self.until
+        self.assertEqual([r['outcome'] for r in self.results()], [] if isinstance(results[-1], dict) else ['accepted'])
 
     def test_transfer_fixed_deadline_renewal_expiry_and_reclaim(self):
         target = self.pending()
@@ -702,11 +769,21 @@ class WorkTransfer(LeadLease):
         self.reject('work_changed', self.c, 'accept-transfer', self.target(5) | self.lease)
         item = self.call(self.c, 'work-item', self.work)
         self.assertEqual((item['claimant_id'], item['successor_id']), (self.bid, None))
+        expired, = self.results()
+        self.assertEqual((expired['outcome'], expired['result_at']), ('expired', self.until))
         self.call(self.b, 'offer-transfer', self.offer_to_c | self.target(5), 'second')
         self.now = renewed['expires_at']
         self.reject('work_changed', self.c, 'accept-transfer', self.target(6) | self.lease)
         self.assertIsNone(self.call(self.c, 'work-checkpoints', self.page)['checkpoint_id'])
         self.call(self.b, 'claim-work', self.target(6) | self.lease, 'again')
+        latest, previous = self.results()
+        self.assertEqual(previous, expired)
+        self.assertEqual((latest['outcome'], latest['result_at']), ('expired', renewed['expires_at']))
+        ack = dict(transfer_id=latest['transfer_id'])
+        results = self.race((self.b, 'ack-transfer', ack, 'a'), (self.b, 'ack-transfer', ack, 'b'))
+        self.assertEqual(results.count('not_found'), 1)
+        self.reject('not_found', self.b, 'transfer-results', dict(before=latest['transfer_id']))
+        self.assertEqual(self.results(), [expired])
         self.reject('checkpoint_required', self.b, 'offer-transfer', self.offer_to_c | self.target(7), 'third')
 
     def test_transfer_and_partnership_exclude_each_other(self):
@@ -741,3 +818,6 @@ class WorkTransfer(LeadLease):
         item = self.call(self.b, 'work-item', self.work)
         self.assertEqual((item['status'], item['successor_id'], item['checkpoint_id']), ('open', None, None))
         self.assertEqual(len(self.call(self.b, 'work-checkpoints', self.page)['items']), 2)
+        self.now = self.until
+        self.assertFalse(self.results())
+        self.assertFalse(self.call(self.c, 'transfer-results', dict(before=0))['items'])

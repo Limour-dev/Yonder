@@ -458,6 +458,21 @@ CREATE INDEX work_by_successor ON space_work(space_id,successor_id) WHERE succes
 CREATE INDEX pending_transfers ON space_work(successor_id,transfer_until,transfer_id) WHERE successor_id IS NOT NULL;
 CREATE INDEX waiting_work ON space_work(claimant_id,seq) WHERE wait_id IS NOT NULL;
 
+-- Private sender queue. Until an explicit reply, the frozen deadline is the
+-- earliest instant this row can appear, as an unanswered invitation.
+CREATE TABLE transfer_results (
+    transfer_id TEXT PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    work_id TEXT NOT NULL REFERENCES space_work(work_id),
+    space_id TEXT NOT NULL,
+    sender_id TEXT NOT NULL,
+    recipient_id TEXT NOT NULL REFERENCES members(id),
+    outcome TEXT CHECK (outcome IN ('accepted','declined')),
+    result_at TEXT NOT NULL,
+    FOREIGN KEY (space_id,sender_id) REFERENCES space_members(space_id,member_id) ON DELETE CASCADE
+) STRICT;
+CREATE INDEX results_by_sender ON transfer_results(sender_id,result_at,transfer_id);
+CREATE INDEX results_by_membership ON transfer_results(space_id,sender_id);
+
 -- Voluntary deltas survive lease changes, unlike the current lease's checkpoint pointer.
 CREATE TABLE work_checkpoints (
     seq INTEGER PRIMARY KEY,
