@@ -120,7 +120,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     add_commands(commands)
-    build = commands.add_parser('pack', help='build a standalone check/capture zipapp for credential holders')
+    build = commands.add_parser('pack', help='build a standalone check/query/capture zipapp for credential holders')
     build.add_argument('output', type=Path, help='new .pyz file')
     audit = commands.add_parser('verify', help='check all signed reports against a local test snapshot')
     audit.add_argument('snapshot', type=Path)

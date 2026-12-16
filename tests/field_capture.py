@@ -5,10 +5,11 @@ from http.client import HTTPException
 import json
 from pathlib import Path
 import re
+import sys
 
 from cryptography.hazmat.primitives.asymmetric import mlkem
 
-from yonder.common import WRITES, encode, private_file
+from yonder.common import WRITES, encode, private_file, unique_fields
 from yonder.identity import Member, b64, unpack
 from yonder.transport import encrypted_request, parse_origin, request
 
@@ -190,12 +191,51 @@ def knowledge(read, phase, answer):
     return dict(failure=failure, article=citation)
 
 
+def query_input(scope, stream):
+    # Only stdin comes from the participant. Never parse it as CLI options or forward extra fields.
+    raw = stream.read(2049)
+    require(len(raw) <= 2048, 'oversized query')
+    try:
+        data = json.loads(raw.decode(), object_pairs_hook=unique_fields)
+    except (ValueError, RecursionError):
+        raise Mismatch('expected one UTF-8 JSON query') from None
+    require(isinstance(data, dict), 'expected a query object')
+    action = data.pop('action', None)
+    allowed = {'resume': ('situation', 'work', 'reviews'), 'reuse': ('search', 'article')}
+    require(action in allowed[scope], 'query not allowed in this scope')
+    params = {}
+    if action in ('work', 'reviews', 'search'):
+        before = data.pop('before', 0)
+        require(type(before) is int and 0 <= before <= 10**15, 'invalid cursor')
+        params['before'] = before
+    if action == 'search':
+        keyword = data.pop('keyword', None)
+        require(isinstance(keyword, str) and keyword.strip() and len(keyword) <= 64 and keyword.isprintable(),
+                'expected a nonblank search keyword (up to 64 printable characters)')
+        params['keyword'] = keyword
+    if action == 'article' or (action == 'reviews' and 'parent_attempt_id' in data):
+        field = 'article_id' if action == 'article' else 'parent_attempt_id'
+        ref = data.pop(field, None)
+        require(isinstance(ref, str) and re.fullmatch('[0-9a-f]{32}', ref), f'expected full {field}')
+        params[field] = ref
+    require(not data, 'unexpected query field')
+    return action, params
+
+
 def collect(args):
     if args.command == 'capture':
         require(bool(args.answer) == (args.phase == 'reuse'), 'only reuse requires --answer')
+    if args.command == 'query':
+        action, params = query_input(args.scope, sys.stdin.buffer)
     member = Member.load(args.key.expanduser())
     read = reader(member, args.url)
     me = read('me')
+    if args.command == 'query':
+        require(args.owner == f"{me['guild_id']}:{me['member_id']}", 'query owner mismatch')
+        result = read(action, **params)
+        expect(result, guild_id=me['guild_id'])
+        # The participant needs the page, not the node and guild configuration.
+        return {k: v for k, v in result.items() if k not in ('guild_id', 'node_id', 'currency', 'policy')}
     if args.command == 'check':
         return dict(guild_id=me['guild_id'], member_id=me['member_id'])
     phase = args.phase
@@ -215,7 +255,10 @@ def collect(args):
 def add_commands(commands):
     check = commands.add_parser('check', help='check HTTPS and confirm guild and member IDs without a report')
     capture = commands.add_parser('capture', help='run signed reads locally with your own HTTPS member file')
-    for command in (check, capture):
+    query = commands.add_parser('query', help='run one scoped JSON query from stdin without a report')
+    query.add_argument('scope', choices=('resume', 'reuse'), help='work summaries or published articles')
+    query.add_argument('--owner', required=True, help='verified guild_id:member_id from check')
+    for command in (check, capture, query):
         command.add_argument('--url', required=True)
         command.add_argument('--key', type=Path, required=True)
     capture.add_argument('phase', choices=ROLES)

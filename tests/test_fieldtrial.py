@@ -34,13 +34,13 @@ class FieldTrial(HTTPSCase):
             self.cli('A', 'invite', invite)
         return self.cli(who, '--url', self.origin, 'join', who, invite)['member_id']
 
-    def trial(self, *args, error=None, standalone=False):
+    def trial(self, *args, error=None, standalone=False, stdin=''):
         if standalone:
             command = [sys.executable, '-I', '-B', self.app]
         else:
             command = [sys.executable, '-m', 'tests.fieldtrial']
         run = subprocess.run([*command, *args], cwd=self.project if standalone else None,
-                             capture_output=True, text=True, timeout=20)
+                             input=stdin, capture_output=True, text=True, timeout=20)
         if error:
             self.assertEqual(run.returncode, 2, run.stderr)
             self.assertFalse(run.stdout)
@@ -48,6 +48,17 @@ class FieldTrial(HTTPSCase):
         else:
             self.assertEqual(run.returncode, 0, run.stderr)
             return json.loads(run.stdout)
+
+    def query(self, scope, **data):
+        who = ROLES[scope]
+        me = self.cli(who, 'me')
+        self.relay.requests.clear()
+        result = self.trial('query', scope, '--url', self.origin, '--key', self.root / who / 'member.key',
+                            '--owner', f"{me['guild_id']}:{me['member_id']}", stdin=json.dumps(data), standalone=True)
+        self.assertEqual([p for p, _ in self.relay.requests],
+                         ['/v1/challenge', '/v1/me', '/v1/challenge', '/v1/' + data['action']])
+        self.assertFalse({'account', 'credential_id', 'node_id', 'guild_id', 'currency', 'policy'} & result.keys())
+        return result
 
     def capture(self, phase, *args, error=None):
         key = self.root / ROLES[phase] / 'member.key'
@@ -99,6 +110,45 @@ class FieldTrial(HTTPSCase):
         self.assertEqual(result['member_id'], member)
         self.assertEqual([p for p, _ in self.relay.requests], ['/rpc/challenge', '/rpc'])
 
+        self.relay.requests.clear()
+        self.trial('query', 'reuse', '--url', self.origin, '--key', self.root / 'A/member.key',
+                   '--owner', f"{result['guild_id']}:{member}", stdin='{"action":"search","keyword":"test"}',
+                   standalone=True)
+        self.assertEqual([p for p, _ in self.relay.requests], ['/rpc/challenge', '/rpc'] * 2)
+
+    def test_query_rejects_scope_escape_before_contact_and_checks_owner_before_lookup(self):
+        member = self.join('A')
+        guild = self.cli('A', 'me')['guild_id']
+        args = ('--url', self.origin, '--key', self.root / 'A/member.key', '--owner')
+        owner = f'{guild}:{member}'
+        self.relay.requests.clear()
+        for scope, body, error in (
+            ('resume', '{"action":"accept"}', 'not allowed'),
+            ('resume', '{"action":"show"}', 'not allowed'),
+            ('resume', '{"action":"messages"}', 'not allowed'),
+            ('resume', '{"action":"article"}', 'not allowed'),
+            ('reuse', '{"action":"work"}', 'not allowed'),
+            ('reuse', '{"action":"me"}', 'not allowed'),
+            ('resume', '{"action":"reviews","with_account":true}', 'unexpected query field'),
+            ('resume', '{"action":"situation","scope":"reuse"}', 'unexpected query field'),
+            ('resume', '{"action":"work","before":true}', 'invalid cursor'),
+            ('resume', '{"action":"reviews","parent_attempt_id":"short"}', 'full parent_attempt_id'),
+            ('reuse', '{"action":"article","article_id":"short"}', 'full article_id'),
+            ('reuse', '{"action":"search","keyword":"  "}', 'nonblank'),
+            ('reuse', '{"action":"search","keyword":"test","read_session":true}', 'unexpected query field'),
+            ('reuse', '{"action":"search","action":"article"}', 'one UTF-8 JSON query'),
+            ('reuse', '{} {}', 'one UTF-8 JSON query'),
+            ('resume', ' ' * 2049, 'oversized query'),
+        ):
+            with self.subTest(body=body[:64]):
+                self.trial('query', scope, *args, owner, stdin=body, error=error, standalone=True)
+        self.assertFalse(self.relay.requests)
+        for wrong in (f'{guild}:{guild}', f'{member}:{member}'):
+            self.trial('query', 'resume', *args, wrong, stdin='{"action":"work"}',
+                       error='owner mismatch', standalone=True)
+        self.assertEqual([p for p, _ in self.relay.requests], ['/v1/challenge', '/v1/me'] * 2)
+        self.assertEqual([p.name for p in self.project.iterdir()], ['yonder.py'])
+
     def test_https_trial(self):
         _, b, c = map(self.join, 'ABC')
         main_terms = ('--duration-seconds', '1800', '--allow-subcontract')
@@ -119,6 +169,16 @@ class FieldTrial(HTTPSCase):
         child = self.cli('C', 'take', sub, '--version', '1', '--key', 'take')['attempt_id']
         self.capture('resume', error='child_reviews')
         self.cli('C', 'submit', child, '--key', 'submit', body=(MARKERS[1] + ' 03:30 UTC').encode())
+        work = self.query('resume', action='work')['items'][0]
+        self.assertEqual((work['attempt_id'], work['total_deposit_g']), (parent, 100))
+        review = self.query('resume', action='reviews', parent_attempt_id=parent)['items'][0]
+        self.assertEqual((review['attempt_id'], review['worker'], review['reward_g'], review['total_deposit_g']),
+                         (child, c, 200, 50))
+        summary = self.query('resume', action='situation')
+        self.assertEqual(summary['current']['deadline_at'], work['deadline_at'])
+        self.assertEqual(summary['reviews']['items'], [review])
+        for private in (MARKERS[1], '03:30 UTC', '议价'):
+            self.assertNotIn(private, json.dumps([work, summary], ensure_ascii=False))
         self.capture('resume')
         self.capture('resume', error='FileExistsError')
         self.cli('C', 'accept', child, '--key', 'invalid', error='forbidden')
@@ -144,6 +204,12 @@ class FieldTrial(HTTPSCase):
                            body=('独立练习。' * 30 + rule).encode())['article_id']
         self.capture('privacy')
         self.join('D')
+        hit = self.query('reuse', action='search', keyword='蓝钟')['items'][0]
+        self.assertEqual(hit['article_id'], article)
+        self.assertEqual(self.query('reuse', action='search', keyword='蓝钟', before=hit['seq'])['items'], [])
+        self.assertNotIn(rule, hit['excerpt'])
+        source = self.query('reuse', action='article', article_id=hit['article_id'])
+        self.assertIn(rule, source['body'])
         answer = ('--answer', article, '03:30', '周一', '周三')
         self.capture('reuse', '--answer', parent, *answer[2:], error='article_id')
         self.capture('reuse', '--answer', article, '03:29', *answer[3:], error='unsupported boundary')
