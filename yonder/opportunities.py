@@ -1,5 +1,6 @@
 """Personal, live task alerts. No delivery queue, reservations or implicit reads."""
 
+from datetime import datetime, timedelta
 import json
 import re
 import unicodedata
@@ -288,21 +289,37 @@ WORK = '''WITH work AS (
 ) '''
 
 
+# Look up deposits and direct child deliveries only after selecting the shortcut or page.
+WORK_DETAILS = '''
+    (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || b.attempt_id) total_deposit_g,
+    (SELECT count(*) FROM contracts child JOIN tasks t ON t.id=child.task_id AND t.version=child.version
+     WHERE child.parent_attempt_id=b.attempt_id AND t.state='submitted') child_reviews'''
+
+
 def work_summary(db, actor, now):
-    first = db.execute(WORK + '''SELECT task_id,attempt_id,deadline_at,state,count(*) OVER () total
-                                 FROM work ORDER BY deadline_at,posted LIMIT 1''', (now, actor)).fetchone()
+    def shortcut(active_only=False):
+        scope = "WHERE state='working'" if active_only else ''
+        count = '' if active_only else ',count(*) OVER () total'
+        sql = f'''SELECT b.*, {WORK_DETAILS} FROM (
+                      SELECT task_id,attempt_id,deadline_at,state{count} FROM work {scope}
+                      ORDER BY deadline_at,posted LIMIT 1
+                  ) b'''
+        row = db.execute(WORK + sql, (now, actor)).fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        item['pending_timeout'] = item.pop('state') == 'pending_timeout'
+        left = datetime.fromisoformat(item['deadline_at']) - datetime.fromisoformat(now)
+        item['remaining_seconds'] = max(0, left // timedelta(seconds=1))
+        return item
+
+    first = shortcut()
     if not first:
         return {'total': 0, 'first': None}
-    item = dict(first)
-    total = item.pop('total')
-    item['pending_timeout'] = item.pop('state') == 'pending_timeout'
-    summary = {'total': total, 'first': item}
-    if item['pending_timeout']:
+    summary = {'total': first.pop('total'), 'first': first, 'as_of': now}
+    if first['pending_timeout']:
         # The entire first work page may be overdue. Look past it in this same snapshot.
-        active = db.execute(WORK + '''SELECT task_id,attempt_id,deadline_at FROM work
-                                      WHERE state='working' ORDER BY deadline_at,posted LIMIT 1''',
-                            (now, actor)).fetchone()
-        summary['next_working'] = dict(active) if active else None
+        summary['next_working'] = shortcut(active_only=True)
     return summary
 
 
@@ -311,7 +328,7 @@ def work(db, actor, before, now, page):
     counts.update(db.execute(WORK + 'SELECT state,count(*) FROM work GROUP BY state', (now, actor)))
     # The last lock identifies the exact deadline seen on the previous page,
     # even if that attempt was since extended, submitted or replaced.
-    sql = ''', cursor AS (
+    sql = f''', cursor AS (
                  SELECT coalesce(x.deadline_at,a.deadline_at),t.seq
                  FROM transfers l LEFT JOIN extensions x ON x.lock_seq=l.seq
                  JOIN attempts a ON a.id=coalesce(x.attempt_id,l.reference)
@@ -324,9 +341,7 @@ def work(db, actor, before, now, page):
              SELECT b.task_id,b.attempt_id,b.version,b.publisher,b.state,b.deadline_at,
                     c.title,c.reward_g,c.parent_attempt_id,
                     (SELECT max(seq) FROM transfers WHERE destination='deposit:' || b.attempt_id) seq,
-                    (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || b.attempt_id) total_deposit_g,
-                    (SELECT count(*) FROM contracts child JOIN tasks t ON t.id=child.task_id AND t.version=child.version
-                     WHERE child.parent_attempt_id=b.attempt_id AND t.state='submitted') child_reviews
+                    {WORK_DETAILS}
              FROM batch b JOIN contracts c ON c.task_id=b.task_id AND c.version=b.version
              ORDER BY b.deadline_at,b.posted'''
     result = page(db, WORK + sql, (now, actor, before, actor, before))

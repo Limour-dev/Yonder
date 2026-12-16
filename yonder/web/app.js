@@ -579,16 +579,19 @@ function unfinished(row) {
   if (row.parent_attempt_id) node.append(text('small', `子单 · 父尝试 ${row.parent_attempt_id}（独立结算）`));
   const actions = text('div', '', 'row');
   actions.append(open);
-  if (row.child_reviews) {
-    const children = text('button', `查看子单 · 待验收与异议 ${row.child_reviews}`, 'quiet');
-    children.onclick = () => run(async () => {
-      await show(row.task_id, row.attempt_id);
-      await childJobs(row.attempt_id, 'reviews');
-    });
-    actions.append(children);
-  }
+  appendChildReviews(actions, row);
   node.append(actions);
   return node;
+}
+
+function appendChildReviews(actions, row) {
+  if (!row.child_reviews) return;
+  const children = text('button', `查看子单 · 待验收与异议 ${row.child_reviews}`, 'quiet');
+  children.onclick = () => run(async () => {
+    await show(row.task_id, row.attempt_id);
+    await childJobs(row.attempt_id, 'reviews');
+  });
+  actions.append(children);
 }
 
 function juryCase(row) {
@@ -1747,10 +1750,12 @@ function renderLobby(snapshot) {
     if (first.pending_timeout) status.push(current ? '有工作已到期，待结算' : '全部已到期，待结算');
     reminder.replaceChildren();
     if (current) {
-      status.push(`最近截止 ${current.deadline_at}`);
+      const remaining = current.remaining_seconds ? `${current.remaining_seconds} 秒` : '不足 1 秒';
+      status.push(`最近截止 ${current.deadline_at}`, `查询时还剩 ${remaining}`, `本轮锁押 ${money(current.total_deposit_g)}`);
       const open = text('button', '核对当前工作', 'quiet');
       open.onclick = () => run(() => show(current.task_id, current.attempt_id));
       reminder.append(open);
+      appendChildReviews(reminder, current);
     }
     reminder.prepend(text('strong', status.join(' · ')));
     const all = text('button', '查看全部待交付', 'quiet');

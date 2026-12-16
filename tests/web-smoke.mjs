@@ -1034,6 +1034,11 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   await click('#returning summary');
   await upload('key', `${root}/B/member.key`);
   await click('#enter');
+  await check(`q('workReminder').textContent.includes('本轮锁押 1 G') && q('workReminder').textContent.includes('查询时还剩')`);
+  await check(`q('workReminder').textContent.includes('查看子单 · 待验收与异议 1')`);
+  await click('#workReminder button:nth-of-type(2)');
+  await check(`q('taskId').textContent.includes('${parent.attempt_id}') && q('childJobs').textContent.includes('${take.attempt_id}')`);
+  await check(`!q('childJobs').textContent.includes('private delivery')`);
   await click('#work');
   await check(`q('items').textContent.includes('待验收与异议 1')`);
   await click('#items button:last-child');
@@ -1059,6 +1064,8 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   await click('#childReviews');
   await check(`q('childJobs').textContent.includes('暂无') && !q('childJobs').querySelector('button')`);
   assert.equal(cli(['work']).items[0].child_reviews, 0);
+  await click('#board');
+  await check(`!q('workReminder').textContent.includes('查看子单')`);
 
   // A separate refund with the same title must not appear under this attempt.
   const other = cli(['post', '查词', ...price, '--key', 'other']);

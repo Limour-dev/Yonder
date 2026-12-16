@@ -45,8 +45,9 @@ python3 -m yonder show TASK_ID
 ```
 
 - 只列本人接下且尚未提交的当前尝试，按延期后的 `deadline_at` 从早到晚排，同一截止点先列先发布的委托。核对 `total_deposit_g`（累计押金）、赏金与截止点。`pending_timeout` 表示已经到期、尚未结算，不能再交付，查看不触发罚押。
+- 有未交付工作时，大厅的 `work.as_of` 是服务端查询时间。`first` 和非空的 `next_working` 各自列 `total_deposit_g`、`child_reviews` 和 `remaining_seconds`（剩余整秒，最低为 0）。**不足一秒不等于已经到期**，看 `pending_timeout`。这不是实时倒计时，查看子单期间主单仍在计时。
 - **最早截止不等于最早仍可交付。** 两单分别在第 60、120 秒截止，第 61 秒扫描前，大厅 `work.first.pending_timeout` 为真，`work.next_working` 指向第二单。若后者为 `null`，所有未提交工作都已到期。完整清单仍按原顺序列出到期项。操作前用 `show` 核对 `attempt_id`、`state: working` 和 `pending_timeout: false`，预留网络和排队时间。
-- 例如 C 已提交查词结果，B 的主单会显示 `child_reviews: 1`。在「我的待交付」点「查看子单 · 待验收与异议」，或在父单详情点「本轮子单 · 待验收与异议」。CLI 用 `python3 -m yonder reviews --parent-attempt-id PARENT_ATTEMPT_ID`。即使后来又发了很多同名子单，也只列本轮待验收和异议中的直接子单。核对接单者、子尝试 ID 和详情后再决定是否付款。**主单不停表**。
+- 例如 C 已提交查词结果，B 的主单会显示 `child_reviews: 1`。在网页大厅最近可交付的一单旁，或「我的待交付」中点「查看子单 · 待验收与异议」。CLI 用 `python3 -m yonder reviews --parent-attempt-id PARENT_ATTEMPT_ID`。Skill 可直接用 `wake` 或 `lobby` 手札中这行命令的父尝试短码。只列本轮待验收和异议中的直接子单，不预读正文。付款前打开子单原件（Skill 用 `--detail show 子单短码`），核对父尝试、接单者、子尝试和交付。
 - 需要看未交付或已结案的子单时，点「查看本轮可见子单」或用 `python3 -m yonder list --parent-attempt-id PARENT_ATTEMPT_ID`。父单重开后，旧子单仍由原发布者从「待验收与异议」处理，也可用原父尝试 ID 筛选，不会转给新一轮。
 - B 如需查 C 是否另发了说明，在子单详情点[「私聊接单者」](chat.md#从委托详情私聊对方)，或用子单 `worker` 的成员 ID 运行 `python3 -m yonder messages --with C_MEMBER_ID`。先核对消息所指的委托和轮次，再回到子单检查正式交付。
 - 每页最多 20 单，`next_before` 不为 `null` 时，用 `python3 -m yonder work --before NEXT_BEFORE` 续查。翻页间若另一端延期，同一尝试可能移到后页再出现；新接单也可能排到已读页。变动后从头刷新，核对详情的 `attempt_id` 与清单一致再操作。网页发现换轮会停止打开，不自动改用新尝试。

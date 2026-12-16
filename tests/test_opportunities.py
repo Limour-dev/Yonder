@@ -574,6 +574,9 @@ class Opportunities(GuildTest):
         self.assertEqual(lobby['work']['first']['attempt_id'], first['attempt_id'])
         self.assertTrue(lobby['work']['first']['pending_timeout'])
         current = lobby['work']['next_working']
+        self.assertEqual(lobby['work']['as_of'], self.now)
+        self.assertEqual(lobby['work']['first']['remaining_seconds'], 0)
+        self.assertEqual(current['remaining_seconds'], 59)
         detail = self.call(self.b, 'show', {'task_id': current['task_id']})
         self.assertEqual(detail['attempt_id'], current['attempt_id'])
         self.assertEqual((detail['attempt_id'], detail['deadline_at']), (second['attempt_id'], at(120)))
@@ -581,6 +584,10 @@ class Opportunities(GuildTest):
         self.assertEqual(self.call(self.b, 'work', {'before': 0})['items'][1]['attempt_id'], current['attempt_id'])
         self.assertEqual(self.call(self.c, 'lobby')['work'], {'total': 0, 'first': None})
 
+        self.now = at(119, 999999)
+        last_instant = self.call(self.b, 'lobby', {'skip_tasks': True})['work']['next_working']
+        self.assertEqual(last_instant['remaining_seconds'], 0)
+        self.assertFalse(last_instant['pending_timeout'])
         self.now = at(120)
         expired = self.call(self.b, 'lobby')
         self.assertIsNone(expired['work']['next_working'])
@@ -623,6 +630,7 @@ class Opportunities(GuildTest):
         self.now = at(60)  # All 20 earlier deadlines are pending; the extended job is on page two.
         current = self.call(self.b, 'lobby')['work']['next_working']
         self.assertEqual((current['attempt_id'], current['deadline_at']), (early[19], at(90)))
+        self.assertEqual((current['total_deposit_g'], current['remaining_seconds']), (2, 30))
         self.assert_ledger(3000)
 
     def test_dismissal_cannot_hide_reopen_and_work_uses_effective_deadline(self):
@@ -644,6 +652,7 @@ class Opportunities(GuildTest):
         self.assertEqual(work['first']['deadline_at'], extension['deadline_at'])
         self.assertFalse(work['first']['pending_timeout'])
         query = {'before': 0}
+        self.assertEqual((work['first']['total_deposit_g'], work['first']['remaining_seconds']), (200, 10))
         first, second = self.call(self.b, 'work', query)['items']
         self.assertEqual((first['attempt_id'], first['deadline_at'], first['total_deposit_g']),
                          (taken['attempt_id'], extension['deadline_at'], 200))

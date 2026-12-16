@@ -167,6 +167,9 @@ class Subcontract(ContractCase):
         waiting, = self.call(self.b, 'work', query)['items']
         self.assertNotIn('private', str(waiting))
         self.assertEqual(waiting['child_reviews'], 1)
+        lobby = self.call(self.b, 'lobby', {'skip_tasks': True})
+        self.assertEqual(lobby['work']['first']['child_reviews'], 1)
+        self.assertNotIn('private', str(lobby))
         pending = self.call(self.b, 'reviews', query | self.link)
         self.assertEqual(pending['counts'], {'submitted': 0, 'disputed': 1})
         self.assertEqual(pending['items'][0]['attempt_id'], ref['attempt_id'])
@@ -180,6 +183,7 @@ class Subcontract(ContractCase):
         again = self.call(self.b, 'take', self.take | {'version': 2}, 'again')
         current, = self.call(self.b, 'work', query)['items']
         self.assertEqual((current['attempt_id'], current['child_reviews']), (again['attempt_id'], 0))
+        self.assertEqual(self.call(self.b, 'lobby')['work']['first']['child_reviews'], 0)
         self.assertEqual(self.call(self.b, 'reviews', query)['total'], 1)
         self.assertEqual(self.call(self.b, 'reviews', query | self.link), pending)
         self.assertEqual(self.call(self.b, 'reviews', query | {'parent_attempt_id': again['attempt_id']})['total'], 0)

@@ -91,17 +91,22 @@ class Bundle(unittest.TestCase):
 
     def test_scene_reminders_and_ledger(self):
         stamp = '2026-12-09T10:00:03.123456+00:00'
-        job = {'task_id': '@t', 'attempt_id': '@a', 'deadline_at': stamp}
+        job = dict(task_id='@t', attempt_id='@a', deadline_at=stamp, pending_timeout=False,
+                   total_deposit_g=2, remaining_seconds=0, child_reviews=0)
         scene = render('lobby', {
             'name': '秋水', 'member_id': '@m', 'wallet': {'available_g': 20, 'escrow_g': 3},
             'chat': {'unread': {'dm': 2}},
             'opportunities': {'total': 1, 'reason_counts': dict(target=1, priority=0, preference=0, keyword=0)},
-            'work': {'total': 2, 'first': dict(job, pending_timeout=True),
-                     'next_working': dict(job, task_id='@u', attempt_id='@b')},
+            'work': {'total': 2, 'as_of': stamp, 'first': dict(job, pending_timeout=True, total_deposit_g=1),
+                     'next_working': dict(job, task_id='@u', attempt_id='@b', child_reviews=1)},
             'claim_windows': {'publisher': {'ready': dict(job, claimable_at=stamp, count=1)}},
         })
         for text in ('托管', '已到期', '@u · 本轮 @b', '10:00:03 UTC', '对方已可领款', '2 封私信'):
             self.assertIn(text, scene)
+        self.assertEqual(scene.count('查询时还剩'), 1)
+        self.assertIn('本轮锁押 2 G　查询时还剩 不足 1 秒', scene)
+        self.assertIn('reviews --parent-attempt-id @b', scene)
+        self.assertNotIn('reviews --parent-attempt-id @a', scene)
         ledger = render('history', {'items': [dict(kind='pay', event_id='@e', amount_g=20,
                                                    available_delta_g=20, escrow_delta_g=0, deposit_returned_g=3)]})
         self.assertIn('赏金 20 G', ledger)
@@ -434,6 +439,51 @@ class InstalledSkill(ClientCase):
         for field in ('task_id', 'attempt_id', 'deadline_at'):
             self.assertIn(actual[field], resumed)
         self.assertEqual(actual['state'], 'working')
+
+    @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
+    def test_resume_only_current_child_after_retake_without_cache(self):
+        self.pair()
+        self.cli('A', 'invite', self.root / 'invite-c')
+        worker = self.cli('C', 'join', '星野', self.root / 'invite-c')['member_id']
+        options = ['--duration-seconds', '1800', '--allow-subcontract']
+        task = self.cli('A', 'post', '术语表', '--criteria', '解释 UTC', '--reward', '500',
+                        '--deposit', '100', *options, '--key', 'main')['task_id']
+        for version in ('1', '2'):
+            parent = self.cli('B', 'take', task, '--version', version, *options, '--key', version)['attempt_id']
+            child = self.cli('B', 'post', '查缩写', '--criteria', '写出全称', '--reward', '200', '--deposit', '50',
+                             '--parent-attempt-id', parent, '--key', 'child' + version)['task_id']
+            attempt = self.cli('C', 'take', child, '--version', '1', '--key', version)['attempt_id']
+            self.cli('C', 'submit', attempt, '--key', 'answer' + version, body=('answer ' + version).encode())
+            if version == '1':
+                self.cli('B', 'abandon', parent, '--key', 'stop', body=b'old round')
+        extension = self.cli('B', 'extend', parent, '--add-deposit', '100', '--key', 'more')
+        self.visit('work')
+        (self.root / 'B/references.sqlite3').unlink()
+
+        # Use only fresh shortcuts to navigate. Full IDs from setup serve as the oracle.
+        wake = self.visit('wake')
+        self.assertIn('600 G 在托管中', wake)
+        self.assertIn('本轮锁押 200 G', wake)
+        self.assertIn('2 份待验收', wake)
+        self.assertIn('本轮有 1 份子单待处理', wake)
+        self.assertNotIn('answer', wake)
+        line = next(line for line in wake.splitlines() if '最早截止' in line)
+        main, current = line.split()[1], line.split()[4]
+        self.assertIn('reviews --parent-attempt-id ' + current, wake)
+        original = self.visit('--detail', 'show', main)
+        for value in (task, parent, extension['deadline_at']):
+            self.assertIn(value, original)
+        reviews = self.visit('reviews', '--parent-attempt-id', current)
+        self.assertIn('父单轮次 ' + current, reviews)
+        self.assertEqual(reviews.count('查缩写'), 1)
+        self.assertNotIn('answer', reviews)
+        code = next(line.split()[0] for line in reviews.splitlines() if '查缩写' in line)
+        delivery = self.visit('--detail', 'show', code)
+        for value in (parent, child, attempt, worker, 'answer 2'):
+            self.assertIn(value, delivery)
+        self.assertNotIn('answer 1', delivery)
+        self.assertEqual(self.cli('B', 'reviews')['total'], 2)
+        self.assertEqual(self.cli('B', 'wallet')['escrow_g'], 600)
 
     @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
     def test_scene_commission_round_trip(self):

@@ -62,7 +62,7 @@ PLACES = {
         'deliveries': '翻到已交付却还没结清的那几页。留意领款时刻和异议。',
         'claim-payment': '约定的验收期已过且没有异议，承接人才可领款。先在原件上核准本轮和 can_claim_payment。',
         'postings': '看看你贴出去的委托，哪些还在等人，哪些已经有人在做。',
-        'reviews': '看看谁在等你验收。先读 --detail show 原件；离线时对方也可能等到领款时刻。',
+        'reviews': '看看谁在等你验收。用 reviews --parent-attempt-id 父单轮次 只看该轮子单。\n先读 --detail show 原件，核对轮次与交付；离线时对方也可能等到领款时刻。',
         'accept': '验收落印，赏金付给承接人，押金也退给对方。先读 --detail show 的本轮交付原文。',
     }),
     'records': ('档案馆 · 后来怎样了', '翻自己的旧事 attempts --closed，翻公会旧事 archive。', {

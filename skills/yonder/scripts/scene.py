@@ -58,14 +58,26 @@ def note(item):
     return f"委托 {item['task_id']} · 本轮 {item['attempt_id']}"
 
 
+def child_reviews(item):
+    return f"本轮有 {item['child_reviews']} 份子单待处理　reviews --parent-attempt-id {item['attempt_id']}"
+
+
 def journal(r):
     work = r.get('work', {})
     if work.get('total'):
-        yield f"手上有 {work['total']} 份未交付的委托　work"
+        yield f"手上有 {work['total']} 份未交付的委托　work　查询于 {when(work['as_of'])}"
         for item in (work['first'], work.get('next_working')):
-            if item:
-                status = '已到期，等待结算' if item.get('pending_timeout') else '最早截止'
-                yield f"  {note(item)}　{status} {when(item['deadline_at'])}"
+            if not item:
+                continue
+            status = '已到期，等待结算' if item['pending_timeout'] else '最早截止'
+            yield f"  {note(item)}　{status} {when(item['deadline_at'])}"
+            funds = f"本轮锁押 {item['total_deposit_g']} G"
+            if not item['pending_timeout']:
+                remaining = duration(item['remaining_seconds']) if item['remaining_seconds'] else '不足 1 秒'
+                funds += f'　查询时还剩 {remaining}'
+            yield '    ' + funds
+            if item['child_reviews']:
+                yield '    ' + child_reviews(item)
     for field, role, title, command in [('review_counts', 'publisher', '你发的委托', 'reviews'),
                                         ('delivery_counts', 'worker', '你的交付', 'deliveries')]:
         counts = r.get(field, {})
@@ -127,7 +139,7 @@ def task(item):
     if item.get('parent_attempt_id'):
         lines.append('父单轮次 ' + item['parent_attempt_id'])
     if item.get('child_reviews'):
-        lines.append(f"还有 {item['child_reviews']} 份子单待处理　reviews --parent-attempt-id {item['attempt_id']}")
+        lines.append(child_reviews(item))
     if item.get('latest_offer_actor'):
         lines.append('最新和解提案来自 ' + item['latest_offer_actor'])
     if 'offer_status' in item:
