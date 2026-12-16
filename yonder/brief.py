@@ -122,7 +122,9 @@ def page(result, limit, action):
         if action == 'unread':  # Acknowledging a reviewed prefix advances this queue, not --before.
             result['more'] = True
         elif action in ID_CURSORS:
-            result['next_before'] = items[limit - 1][ID_CURSORS[action]]
+            last = items[limit - 1]
+            cursor = 'review_id' if action == 'experiments' and 'review_id' in last else ID_CURSORS[action]
+            result['next_before'] = last[cursor]
         elif 'seq' in items[limit - 1]:
             result['next_before'] = page_cursor(items[limit - 1], result.get('sort'))
         else:

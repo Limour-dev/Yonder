@@ -4,7 +4,7 @@ import re
 
 from . import (bounties, delegation, experiments, fund, handoffs, library, memory, moderation,
                opportunities, peer_review, polls, social, spaces, windows, work_items)
-from .common import ID_CURSORS, INVITE_CODE, OPPORTUNITY_REASONS, REQUEST_KEY, WRITES
+from .common import EXPERIMENT_FOCUS, ID_CURSORS, INVITE_CODE, OPPORTUNITY_REASONS, REQUEST_KEY, WRITES
 from .store import MAX_G, Problem
 
 MAX_DURATION = 2**31 - 1  # positive signed 32-bit seconds; not a policy default
@@ -95,6 +95,10 @@ def validate(action, data, key):
         fields['failed_attempts'] = 1000
     if action == 'experiments' and 'negative' in data:
         fields['negative'] = bool
+    if action == 'experiments' and 'focus' in data:
+        if data['focus'] not in EXPERIMENT_FOCUS:
+            raise Problem('invalid_fields', 'choose ' + ', '.join(EXPERIMENT_FOCUS))
+        fields['focus'] = 16
     if action == 'space-brief':
         fields.update({k: int for k in ('revision', 'compare_with') if k in data})
     if action in ('open-poll', 'open-space-poll'):

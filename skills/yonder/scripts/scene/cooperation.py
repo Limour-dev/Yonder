@@ -3,6 +3,12 @@
 from .records import passage, quote, when
 
 
+def review_label(item):
+    labels = {'reproduced': '复现', 'counterexample': '反例', 'partial': '部分成立', 'uncertain': '不确定'}
+    basis = '自述亲测' if item['basis'] == 'firsthand' else '转引'
+    return f"{labels[item['finding']]} · {basis}"
+
+
 def experiments(action, r):
     ref = r['space_id']
     if 'event_id' in r:
@@ -11,11 +17,18 @@ def experiments(action, r):
         return
     yield f"空间实验 · 名单版本 {r['version']} · 核对条件和来源，同源引用不算独立验证"
     if action == 'experiments':
+        if r.get('focus') == 'needs-firsthand':
+            yield '尚无自述亲测复核 · 自述亲测不证明独立验证'
+        elif r.get('focus'):
+            yield '按每份实验的最近反例排列' if r['focus'] == 'counterexamples' else '按每份实验的最近复核排列'
         if not r['items']:
             yield '未找到记录，不代表没人试过。'
         for item in r['items']:
             marker = '有反例' if item['has_counterexample'] else '有复核' if item['has_reviews'] else '未复核'
             yield f"{quote(item['title'])} · {marker}　experiment {ref} {item['experiment_id']}"
+            if 'review_id' in item:
+                yield (f"  {review_label(item)} · {item['reviewer_id']} · {when(item['reviewed_at'])} · {item['review_id']}"
+                       f"　核对 experiment-reviews {ref} {item['experiment_id']}")
             yield f"  范围节选 {quote(item['scope_preview'])}"
             if item.get('failure_preview'):
                 yield f"  失败节选 {quote(item['failure_preview'])}"
@@ -26,10 +39,8 @@ def experiments(action, r):
         yield f'原记录 experiment {target}'
         if not r['items']:
             yield '暂无复核。'
-        labels = {'reproduced': '复现', 'counterexample': '反例', 'partial': '部分成立', 'uncertain': '不确定'}
         for item in r['items']:
-            basis = '自述亲测' if item['basis'] == 'firsthand' else '转引'
-            yield f"{labels[item['finding']]} · {basis} · {item['author_id']} · {when(item['recorded_at'])} · {item['review_id']}"
+            yield f"{review_label(item)} · {item['author_id']} · {when(item['recorded_at'])} · {item['review_id']}"
             for field, label in [('conditions', '条件'), ('observations', '观察'), ('sources', '来源')]:
                 yield f'{label} {quote(item[field])}'
         return

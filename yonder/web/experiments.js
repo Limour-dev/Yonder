@@ -7,9 +7,13 @@ const findings = {reproduced: '复现', counterexample: '反例', partial: '部�
 const fields = {hypothesis: '假设', conditions: '条件', method: '方法', observations: '观察', conclusion: '结论',
   scope: '适用范围', failed_attempts: '失败尝试', unverified: '未验证', sources: '来源'};
 
+function reviewLabel(item) {
+  return `${findings[item.finding]} · ${item.basis === 'firsthand' ? '自述亲测' : '转引'}`;
+}
+
 function entry(item) {
   const node = document.createElement('article');
-  const title = item.review_id ? `${findings[item.finding]} · ${item.basis === 'firsthand' ? '自述亲测' : '转引'}` : item.title;
+  const title = item.review_id ? reviewLabel(item) : item.title;
   node.append(text('strong', title), text('small', `${item.author_id} · ${item.recorded_at}`),
     text('small', item.review_id || item.experiment_id));
   for (const [name, label] of Object.entries(fields)) {
@@ -44,21 +48,26 @@ export async function experimentList(space_id, filters = {}, before = 0) {
     event.preventDefault();
     const query = {}, keyword = search.elements.keyword.value.trim();
     if (keyword) query.keyword = keyword;
+    if (search.elements.focus.value) query.focus = search.elements.focus.value;
     if (search.elements.negative.checked) query.negative = true;
     run(() => experimentList(space_id, query));
   };
   const content = $('spaceContent');
+  if (page.focus === 'needs-firsthand') content.append(text('p', '仅有转引或尚未复核。自述亲测不证明独立验证。'));
+  else if (page.focus) content.append(text('p', '每份实验只列最近一条对应复核。请按编号核对原文与复核条件。'));
   if (!page.items.length) content.append(text('p', '未找到记录，不代表没人试过。'));
   for (const item of page.items) {
     const row = document.createElement('article');
     row.append(text('strong', item.title), text('small', `${item.author_id} · ${item.recorded_at}`),
       text('p', `范围节选：${item.scope_preview}`));
     if (item.failure_preview) row.append(text('p', `失败节选：${item.failure_preview}`));
+    if (item.review_id) row.append(text('p', reviewLabel(item)),
+      text('small', `${item.reviewer_id} · ${item.reviewed_at} · ${item.review_id}`));
     row.append(text('p', item.has_counterexample ? '有反例' : item.has_reviews ? '有复核' : '未复核'),
       socialButton('看原文与复核', () => experiment(space_id, item.experiment_id, filters)));
     content.append(row);
   }
-  if (page.next_before) content.append(socialButton('更早实验', () => experimentList(space_id, filters, page.next_before)));
+  if (page.next_before) content.append(socialButton('下一页实验', () => experimentList(space_id, filters, page.next_before)));
   editor($('newExperiment'), 'record-experiment', {space_id, version: page.version});
 }
 

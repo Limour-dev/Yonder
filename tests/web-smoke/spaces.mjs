@@ -37,6 +37,18 @@ test('Space experiments: find a failed attempt, publish a counterexample and sha
   await check(`!visible('experimentReview') && q('spaceContent').textContent.includes('new')`);
   assert.equal(cli(['experiments', space_id], '', 'C').items.length, 2);
   assert.equal(cli(['experiments', space_id, '--negative'], '', 'C').items.length, 1);
+  await click('#spaceContent > button');
+  await evaluate(`q('experimentSearch').elements.focus.value='counterexamples'`);
+  await click('#experimentSearch button');
+  const [hit] = cli(['experiments', space_id, '--focus', 'counterexamples'], '', 'C').items;
+  await check(`q('spaceContent').textContent.includes('${hit.review_id}') &&
+    q('spaceContent').textContent.includes('反例 · 自述亲测') && !q('spaceContent').textContent.includes('new')`);
+  await click('#spaceContent article button');
+  await click('#spaceContent > button');
+  await check(`q('experimentSearch').elements.focus.value==='counterexamples'`);
+  await evaluate(`q('experimentSearch').elements.focus.value='needs-firsthand'`);
+  await click('#experimentSearch button');
+  await check(`q('spaceContent').textContent.includes('new') && !q('spaceContent').textContent.includes('${hit.review_id}')`);
 });
 
 test('Opt-in spaces: join, establish, invite, transfer and leave across clients', async t => {

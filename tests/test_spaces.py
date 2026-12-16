@@ -84,6 +84,74 @@ class Experiments(SpaceTest):
         self.assertEqual(receipt, self.call(self.c, 'review-experiment', self.review))
         self.assertNotIn('trial 1', str(receipt))
 
+    def test_old_experiment_resurfaces_by_latest_relevant_review(self):
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        draft = self.draft | dict(version=2, failed_attempts='retry')
+        newer = [self.call(self.b, 'record-experiment', draft, str(i))['experiment_id'] for i in range(40)]
+        counter = self.review | dict(finding='counterexample', observations='cold cache')
+        other = counter | dict(experiment_id=newer[0])
+        self.call(self.c, 'review-experiment', other, 'other')
+        recent = self.call(self.c, 'review-experiment', counter, 'late')
+        self.assertEqual(recent, self.call(self.c, 'review-experiment', counter, 'late'))
+        for key in ('one', 'two'):
+            latest = self.call(self.c, 'review-experiment', other | dict(finding='reproduced'), key)
+
+        # Even the negative-only history leaves the new counterexample on page three.
+        history = self.search
+        for start in (40, 20):
+            page = self.call(self.b, 'experiments', history)
+            self.assertEqual([x['experiment_id'] for x in page['items']], newer[start-20:start][::-1])
+            history = history | dict(before=page['next_before'])
+        old, = self.call(self.b, 'experiments', history)['items']
+        self.assertEqual(old['experiment_id'], self.target['experiment_id'])
+
+        def find(focus, **filters):
+            return self.call(self.b, 'experiments', self.search | dict(focus=focus, **filters))['items']
+
+        first, second = find('counterexamples', keyword='COLD')
+        self.assertEqual((first['review_id'], first['reviewer_id'], first['reviewed_at']),
+                         (recent['review_id'], self.cid, recent['at']))
+        self.assertEqual((first['finding'], first['basis']), ('counterexample', 'citation'))
+        self.assertEqual(second['experiment_id'], newer[0])
+        last, earlier = find('reviews')
+        self.assertEqual((last['review_id'], last['finding']), (latest['review_id'], 'reproduced'))
+        self.assertTrue(last['has_counterexample'])
+        self.assertEqual(earlier, first)
+        self.assertEqual(len(find('needs-firsthand', keyword='cold')), 2)
+        self.call(self.c, 'review-experiment', self.review | dict(basis='firsthand', finding='uncertain'))
+        pending, = find('needs-firsthand', keyword='cold')
+        self.assertEqual(pending['experiment_id'], newer[0])
+        self.assertEqual(find('counterexamples'), [first, second])
+        self.reject('invalid_fields', self.b, 'experiments', self.search | dict(focus='popular'))
+
+    def test_review_focus_pages_use_visible_events_even_if_anchor_is_reviewed_again(self):
+        query = self.ref | dict(before=0, focus='reviews')
+        for focus in ('reviews', 'counterexamples', 'needs-firsthand'):
+            self.reject('not_found', self.c, 'experiments', query | dict(focus=focus))
+        self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
+        self.assertFalse(self.call(self.c, 'experiments', query)['items'])
+        drafts = [self.call(self.b, 'record-experiment', self.draft | dict(version=2), str(i)) for i in range(21)]
+        reviews = [self.call(self.c, 'review-experiment', self.review | dict(experiment_id=x['experiment_id']), str(i))
+                   for i, x in enumerate(drafts)]
+        page = self.call(self.c, 'experiments', query)
+        self.assertEqual([x['review_id'] for x in page['items']], [x['review_id'] for x in reviews[:0:-1]])
+        self.assertEqual(page['next_before'], reviews[1]['review_id'])
+        after = query | dict(before=page['next_before'])
+        self.reject('not_found', self.b, 'experiments', after | dict(focus='counterexamples'))
+        other = self.call(self.b, 'create-space', self.plan, 'other')['space_id']
+        self.reject('not_found', self.b, 'experiments', after | dict(space_id=other))
+        self.reject('not_found', self.a, 'experiments', after)
+        self.call(self.c, 'review-experiment', self.review | dict(experiment_id=drafts[1]['experiment_id']), 'again')
+        self.call(self.c, 'leave-space', self.ref | dict(version=2))
+        self.reject('not_found', self.c, 'experiments', after)
+        self.call(self.c, 'decide-space', self.offer(self.cid, version=3, key='back') | dict(response='accept'), 'back')
+        last, = self.call(self.c, 'experiments', after)['items']
+        self.assertEqual(last['review_id'], reviews[0]['review_id'])
+        pending = self.call(self.c, 'experiments', query | dict(focus='needs-firsthand'))
+        self.assertEqual(pending['next_before'], drafts[1]['experiment_id'])
+        tail = self.call(self.c, 'experiments', query | dict(focus='needs-firsthand', before=pending['next_before']))
+        self.assertEqual([x['has_reviews'] for x in tail['items']], [True, False])
+
     def test_negative_search_and_scoped_cursors(self):
         self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
         other = dict(space_id=self.call(self.b, 'create-space', self.plan, 'other')['space_id'])

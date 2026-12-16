@@ -593,6 +593,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.cli('B', 'decide-space', offer['offer_id'], 'accept', '--key', 'join')
         self.assertIn('failed_attempts', self.visit('help', 'record-experiment'))
         self.assertIn('--negative', self.visit('help', 'experiments'))
+        self.assertIn('needs-firsthand', self.visit('help', 'experiments'))
         hits = self.visit('experiments', space, 'preload', '--negative')
         ref, item = hits.split('experiment ')[1].split()[:2]
         self.assertTrue(ref.startswith('@') and item.startswith('@'))
@@ -606,6 +607,20 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn('反例 · 自述亲测', reviews)
         cursor = reviews.split('--before ')[1].strip()
         self.assertIn(r'fast0\u000ahelp', self.visit('experiment-reviews', ref, item, '--before', cursor))
+        self.assertIn('未找到记录', self.visit('experiments', ref, '--focus', 'needs-firsthand'))
+        for i in range(5):
+            new = self.cli('A', 'record-experiment', space, '--version', '2', '--share-with-future',
+                           '--key', str(i), body=json.dumps(note).encode())['experiment_id']
+            self.visit('review-experiment', ref, new, 'counterexample', 'citation', '--version', '2',
+                       '--share-with-future', '--key', f'cite{i}', body=body)
+        focused = ('experiments', ref, 'preload', '--negative', '--focus', 'counterexamples')
+        recent = self.visit(*focused)
+        self.assertEqual(recent.count('反例 · 转引'), 5)
+        after = recent.split('--before ')[1].strip()
+        self.assertTrue(after.startswith('@'))
+        last = self.visit(*focused, '--before', after)
+        self.assertIn(f'experiment-reviews {ref} {item}', last)
+        self.assertIn('反例 · 自述亲测', last)
         saved = self.visit('record-experiment', ref, '--version', '2', '--share-with-future', '--key', 'second',
                            body=json.dumps(note).encode())
         self.assertIn(f'experiment {ref} @', saved)

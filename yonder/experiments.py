@@ -80,9 +80,23 @@ def query(db, actor, action, data, page):
         result['experiment_id'] = parent
         return result | page(db, sql + ' ORDER BY r.seq DESC LIMIT ?', params, cursor='review_id')
 
+    focus = data.get('focus')
+    if focus:
+        result['focus'] = focus
+    changes = focus in ('reviews', 'counterexamples')
+    columns = joins = ''
+    if changes:
+        # Pick one event per visible experiment before paging. A later reproduction
+        # must not move an older counterexample up the counterexamples list.
+        finding = " AND r.finding='counterexample'" if focus == 'counterexamples' else ''
+        columns = ',latest.review_id,latest.finding,latest.basis,v.actor AS reviewer_id,v.created_at AS reviewed_at'
+        joins = f'''JOIN experiment_reviews latest ON latest.seq=(
+                        SELECT r.seq FROM experiment_reviews r WHERE r.experiment_id=x.experiment_id{finding}
+                        ORDER BY r.seq DESC LIMIT 1)
+                    JOIN events v ON v.id=latest.review_id'''
     sql = f'''SELECT x.experiment_id,{BYLINE},{FLAGS},x.title,substr(x.scope,1,160) AS scope_preview,
-                     substr(x.failed_attempts,1,160) AS failure_preview
-              FROM experiments x JOIN events e ON e.id=x.experiment_id WHERE x.space_id=?'''
+                     substr(x.failed_attempts,1,160) AS failure_preview{columns}
+              FROM experiments x JOIN events e ON e.id=x.experiment_id {joins} WHERE x.space_id=?'''
     params = (ref,)
     if keyword := data.get('keyword'):
         sql += f''' AND ({matches('x', [*EXPERIMENT, 'failed_attempts'])} OR EXISTS (
@@ -91,10 +105,20 @@ def query(db, actor, action, data, page):
         params += (keyword,)
     if data.get('negative'):
         sql += ' AND (x.failed_attempts IS NOT NULL OR has_counterexample)'
+    if focus == 'needs-firsthand':
+        sql += """ AND NOT EXISTS (SELECT 1 FROM experiment_reviews r
+                                   WHERE r.experiment_id=x.experiment_id AND r.basis='firsthand')"""
+    order, cursor = ('latest.seq', 'review_id') if changes else ('x.seq', 'experiment_id')
     if before:
-        anchor = db.execute('SELECT seq FROM experiments WHERE space_id=? AND experiment_id=?', (ref, before)).fetchone()
+        # Resolve the immutable event, even if this experiment was reviewed again.
+        if changes:
+            lookup = f'''SELECT r.seq FROM experiment_reviews r JOIN experiments x USING(experiment_id)
+                         WHERE x.space_id=? AND r.review_id=?{finding}'''
+        else:
+            lookup = 'SELECT seq FROM experiments WHERE space_id=? AND experiment_id=?'
+        anchor = db.execute(lookup, (ref, before)).fetchone()
         if not anchor:
             raise Problem(*MISSING)
-        sql += ' AND x.seq<?'
+        sql += f' AND {order}<?'
         params += (anchor[0],)
-    return result | page(db, sql + ' ORDER BY x.seq DESC LIMIT ?', params, cursor='experiment_id')
+    return result | page(db, sql + f' ORDER BY {order} DESC LIMIT ?', params, cursor=cursor)

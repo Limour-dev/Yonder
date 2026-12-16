@@ -220,6 +220,10 @@ class TwoClients(ClientCase):
         self.cli('C', 'experiment', ref, experiment, error='not_found')
         hit, = self.cli('B', 'experiments', ref, 'retry', '--negative')['items']
         self.assertEqual(hit['experiment_id'], experiment)
+        latest, = self.cli('B', 'experiments', ref, 'retry', '--negative', '--focus', 'reviews')['items']
+        self.assertEqual((latest['experiment_id'], latest['basis']), (experiment, 'firsthand'))
+        for focus in ('needs-firsthand', 'counterexamples'):
+            self.assertFalse(self.cli('B', 'experiments', ref, '--focus', focus)['items'])
         self.assertEqual(self.cli('B', 'experiment', ref, experiment)['method'], 'preload')
         self.assertEqual(self.cli('B', 'experiment-reviews', ref, experiment)['items'][0]['finding'], 'partial')
         self.cli('C', 'space-brief', ref, error='not_found')

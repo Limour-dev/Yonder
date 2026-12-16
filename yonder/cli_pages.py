@@ -3,7 +3,7 @@
 import argparse
 
 from .cli_tasks import label_options
-from .common import ID_CURSORS, OPPORTUNITY_REASONS
+from .common import EXPERIMENT_FOCUS, ID_CURSORS, OPPORTUNITY_REASONS
 
 
 def board_cursor(value):
@@ -101,6 +101,9 @@ def pages(commands):
         if action == 'experiments':
             page.add_argument('--negative', action='store_true', default=argparse.SUPPRESS,
                               help='only records with failed attempts or reported counterexamples')
+            page.add_argument('--focus', choices=EXPERIMENT_FOCUS, default=argparse.SUPPRESS,
+                              help='order by latest review or latest counterexample per record; needs-firsthand '
+                                   'keeps experiment order and excludes records with a self-reported firsthand review')
         if action in ('work-reviews', 'work-checkpoints'):
             page.add_argument('work_id')
         if action == 'messages':

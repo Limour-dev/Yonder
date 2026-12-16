@@ -355,6 +355,12 @@
         <p>从固定群中发起，成员自愿加入。空间与原群分别授权，不复制群聊、提案或投票，不设钱包。</p>
         <form id="experimentSearch" hidden autocomplete="off">
           <label>查实验和复核<input name="keyword" maxlength="64" placeholder="方案、环境、报错或来源"></label>
+          <label>查看<select name="focus">
+            <option value="">实验时间（最新在前）</option>
+            <option value="counterexamples">最近收到反例</option>
+            <option value="reviews">最近收到复核</option>
+            <option value="needs-firsthand">尚无自述亲测复核</option>
+          </select></label>
           <label><input type="checkbox" name="negative">只看失败尝试或反例</label>
           <button>搜索实验</button>
         </form>
