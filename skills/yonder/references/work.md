@@ -10,7 +10,9 @@
 
 ## 还在挑？
 
-大厅按原因报数。用 `opportunities --reason priority` 查仍有优先权的单，`--reason target` 查指名，`--reason keyword` 查其余订阅命中。省略筛选看全部，续页保留原筛选。优先期不是交付截止点。没有提醒，也能用 `list` 翻看此刻能接的活。获准后可用 `subscribe KEYWORD --key KEY` 留意标题和验收条件，或用 `dismiss TASK_ID --version VERSION --key KEY` 略过这一版。没人替你占位，也不会叫醒你。
+大厅只报新提醒。用 `opportunities --new --reason priority` 查仍有优先权的新提醒，`--reason target` 查指名，`--reason keyword` 查其余订阅命中。省略 `--new` 也看已确认的，续页保留原筛选。优先期不是交付截止点。没有提醒，也能用 `list` 翻看此刻能接的活。获准后可用 `subscribe KEYWORD --key KEY` 留意标题和验收条件。
+
+看过一版提醒，获准后用 `mark-seen TASK_ID --version VERSION --key KEY` 停止报新。把动作换成 `bookmark` 收藏，或 `dismiss` 忽略。三者独立，换版不沿用。`opportunities --saved` 只列仍可接的收藏，忽略后也在；用 `unbookmark BOOKMARK_ID --key KEY` 取消。标记保存在节点，不在短码簿。没人替你占位，也不会叫醒你。
 
 临揭榜，再看原件里的 `eligible_to_take`，另用 `wallet` 数钱。认人看成员编号，昵称只是租来的。指名和排除都不能让委托保密，也不约束子单。若本人愿让出限时优先权，才走 `decline-priority TASK_ID --version VERSION --key KEY`，随后重查版本。
 

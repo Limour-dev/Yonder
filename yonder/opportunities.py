@@ -10,7 +10,8 @@ from .store import Problem, balance
 MAX_SUBSCRIPTIONS = 16
 FIELDS = {
     'subscribe': {'keyword': 64}, 'unsubscribe': {'subscription_id': 32},
-    'opportunities': {'before': int}, 'dismiss': {'task_id': 32, 'version': int},
+    'opportunities': {'before': int}, 'unbookmark': {'bookmark_id': 32},
+    **{action: {'task_id': 32, 'version': int} for action in ('mark-seen', 'bookmark', 'dismiss')},
     'work': {'before': int},
 }
 
@@ -45,13 +46,14 @@ def subscriptions(db, actor):
                                                WHERE member_id=? ORDER BY rowid''', (actor,))]
 
 
-def matches(db, actor, now, rules, task_id=None, funds=None):
+def matches(db, actor, now, rules, task_id=None, funds=None, *, include_saved=False):
     # Resolve eligibility at read time: a priority window can end without a write.
     keywords = [rule['keyword'].casefold() for rule in rules]
-    sql = '''SELECT t.seq,t.id task_id,t.version,t.publisher,c.title,c.criteria,c.terms,c.reward_g,c.deposit_g
+    sql = '''SELECT t.seq,t.id task_id,t.version,t.publisher,c.title,c.criteria,c.terms,c.reward_g,c.deposit_g,
+                    m.seen,m.dismissed,m.bookmark_id
              FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
-             WHERE t.state='open' AND t.publisher!=? AND NOT EXISTS (
-                 SELECT 1 FROM dismissed_tasks d WHERE d.member_id=? AND d.task_id=t.id AND d.version=t.version)'''
+             LEFT JOIN opportunity_marks m ON m.member_id=? AND m.task_id=t.id AND m.version=t.version
+             WHERE t.state='open' AND t.publisher!=?'''
     params = (actor, actor)
     if task_id is not None:
         sql += ' AND t.id=?'
@@ -62,34 +64,45 @@ def matches(db, actor, now, rules, task_id=None, funds=None):
         terms = json.loads(row['terms'])
         if not eligible(actor, row, terms, now):
             continue
+        reason = None
         if terms['eligible'] == 'target_only':
             reason = 'target'
         elif priority_active(terms, now):
             reason = 'priority'
-        else:
-            if not keywords:
-                continue
+        elif keywords:
             title, criteria = row['title'].casefold(), row['criteria'].casefold()
-            if not any(word in title or word in criteria for word in keywords):
-                continue
-            reason = 'keyword'
-        yield row, terms, reason
+            if any(word in title or word in criteria for word in keywords):
+                reason = 'keyword'
+        # A saved version remains retrievable even after dismissal or unsubscribing.
+        if (reason and not row['dismissed']) or (include_saved and row['bookmark_id']):
+            yield row, terms, reason
 
 
-def alerts(db, actor, now, before, limit, funds=None, only_reason=None):
+def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False, saved=False):
     rules = subscriptions(db, actor)
     items = []
     counts = dict.fromkeys(OPPORTUNITY_REASONS, 0)
-    earliest = None
-    more = None
-    for row, terms, reason in matches(db, actor, now, rules, funds=funds):
-        # Count all live reasons once, independent of the selected tab and cursor.
-        counts[reason] += 1
-        if reason == 'priority' and (earliest is None or terms['priority_until'] < earliest):
-            earliest = terms['priority_until']
-        if only_reason and reason != only_reason:
+    earliest = more = None
+    total = new_total = saved_total = 0
+    # Only the paged view needs saved versions that are no longer alerts.
+    for row, terms, match in matches(db, actor, now, rules, funds=funds, include_saved=bool(limit)):
+        live = bool(match and not row['dismissed'])
+        unseen = live and not row['seen']
+        # The lobby reports only new alerts. List tabs cover all live alerts, across pages.
+        if live and (limit or unseen):
+            counts[match] += 1
+            if match == 'priority' and (earliest is None or terms['priority_until'] < earliest):
+                earliest = terms['priority_until']
+        if not limit:
             continue
-        if not limit or (before and row['seq'] >= before):
+        new_total += unseen
+        saved_total += bool(row['bookmark_id'])
+        if (saved and not row['bookmark_id']) or (not saved and not live):
+            continue
+        if (new and not unseen) or (reason and reason != match):
+            continue
+        total += 1
+        if before and row['seq'] >= before:
             continue
         if len(items) == limit:
             more = items[-1]['seq']
@@ -97,14 +110,17 @@ def alerts(db, actor, now, before, limit, funds=None, only_reason=None):
         item = {key: row[key] for key in ('seq', 'task_id', 'version', 'publisher', 'title', 'reward_g', 'deposit_g')}
         if 'official' in terms:
             item['official'] = terms['official']
-        items.append(item | {'reason': reason, 'duration_seconds': terms['duration_seconds'],
-                             'priority_until': terms['priority_until'] if reason == 'priority' else None})
-    summary = {'total': counts[only_reason] if only_reason else sum(counts.values()), 'reason_counts': counts}
+        items.append(item | {'reason': match, 'duration_seconds': terms['duration_seconds'],
+                             'seen': bool(row['seen']), 'dismissed': bool(row['dismissed']),
+                             'bookmark_id': row['bookmark_id'],
+                             'priority_until': terms['priority_until'] if match == 'priority' else None})
+    summary = {'reason_counts': counts}
     if earliest:
         summary['earliest_priority_until'] = earliest
     if not limit:
-        return summary
-    return summary | {'subscriptions': rules, 'items': items, 'next_before': more}
+        return summary | {'total': sum(counts.values())}
+    return summary | {'total': total, 'new_total': new_total, 'saved_total': saved_total,
+                      'subscriptions': rules, 'items': items, 'next_before': more}
 
 
 # Same order for the lobby shortcut and the full list.
@@ -177,9 +193,23 @@ def mutate(db, actor, action, data, event, now):
                           (actor, rule)).rowcount:
             raise Problem('not_found', 'check subscription_id in opportunities', 404)
         return rule, {'subscription_id': rule}
+    if action == 'unbookmark':
+        bookmark = data['bookmark_id']
+        row = db.execute('''UPDATE opportunity_marks SET bookmark_id=NULL WHERE member_id=? AND bookmark_id=?
+                            RETURNING task_id,version''', (actor, bookmark)).fetchone()
+        if not row:
+            raise Problem('not_found', 'check bookmark_id in opportunities --saved', 404)
+        return row['task_id'], dict(row) | {'bookmark_id': bookmark}
+
     task = data['task_id']
     match = next(matches(db, actor, now, subscriptions(db, actor), task), None)
     if not match or match[0]['version'] != data['version']:
-        raise Problem('state_changed', 'refresh opportunities before dismissing', 409)
-    db.execute('INSERT INTO dismissed_tasks VALUES (?,?,?)', (actor, task, data['version']))
-    return task, {'task_id': task, 'version': data['version']}
+        raise Problem('state_changed', 'refresh opportunities before marking this version', 409)
+    column = {'mark-seen': 'seen', 'bookmark': 'bookmark_id', 'dismiss': 'dismissed'}[action]
+    if match[0][column]:
+        raise Problem('state_changed', 'already marked; refresh opportunities', 409)
+    value = event if action == 'bookmark' else True
+    db.execute(f'''INSERT INTO opportunity_marks(member_id,task_id,version,{column}) VALUES (?,?,?,?)
+                   ON CONFLICT(member_id,task_id,version) DO UPDATE SET {column}=excluded.{column}''',
+               (actor, task, data['version'], value))
+    return task, data | {column: value}

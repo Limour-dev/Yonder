@@ -889,16 +889,26 @@ function showAlertCount({total}) {
   $('opportunities').textContent = total ? `委托提醒（${total}）` : '委托提醒';
 }
 
-function opportunity(row) {
+function opportunity(row, filters) {
   const node = workEntry(row);
   const reason = {target: '指定给你', priority: `你优先至 ${row.priority_until}`, keyword: '订阅匹配'}[row.reason];
-  const duration = `限时 ${row.duration_seconds} 秒`;
-  const dismiss = text('button', '忽略本版', 'quiet');
-  dismiss.onclick = () => run(() => write('dismiss', {task_id: row.task_id, version: row.version},
-    () => list('opportunities')));
+  const ref = {task_id: row.task_id, version: row.version};
   const actions = text('div', '', 'row');
-  actions.append(currentTaskButton(row), dismiss);
-  node.append(text('span', `${reason} · v${row.version} · ${duration}`),
+  actions.append(currentTaskButton(row));
+  function mark(label, action, data = ref) {
+    const button = text('button', label, 'quiet');
+    button.value = action;
+    button.onclick = () => run(() => write(action, data, () => list('opportunities', 0, filters)));
+    actions.append(button);
+  }
+  const live = reason && !row.dismissed;
+  if (live && !row.seen) mark('确认看过', 'mark-seen');
+  if (row.bookmark_id) mark('取消收藏', 'unbookmark', {bookmark_id: row.bookmark_id});
+  else mark('收藏本版', 'bookmark');
+  if (live) mark('忽略本版', 'dismiss');
+  const status = [reason, row.seen ? '已看过' : live && '新提醒', row.dismissed && '已忽略',
+    row.bookmark_id && '已收藏', `v${row.version}`, `限时 ${row.duration_seconds} 秒`];
+  node.append(text('span', status.filter(Boolean).join(' · ')),
     text('small', `赏金 ${money(row.reward_g)} · 押金 ${money(row.deposit_g)} · 发布者 ${row.publisher}`), actions);
   return node;
 }
@@ -906,14 +916,15 @@ function opportunity(row) {
 function renderSubscriptions(page, selected = '') {
   const {target, priority, keyword} = page.reason_counts;
   const total = target + priority + keyword;
-  showAlertCount({total});
-  const filters = [['', '全部', total], ['priority', '限时优先', priority],
-    ['target', '指定给你', target], ['keyword', '订阅匹配', keyword]];
+  showAlertCount({total: page.new_total});
+  const filters = [['', '全部', total], ['new', '新提醒', page.new_total], ['saved', '收藏', page.saved_total],
+    ['priority', '限时优先', priority], ['target', '指定给你', target], ['keyword', '订阅匹配', keyword]];
   $('alertFilters').replaceChildren(...filters.map(([reason, label, count]) => {
     const button = text('button', `${label}（${count}）`, selected === reason ? '' : 'quiet');
     button.value = reason;
     button.setAttribute('aria-pressed', String(selected === reason));
-    button.onclick = () => run(() => list('opportunities', 0, reason ? {reason} : {}));
+    const query = reason === 'new' || reason === 'saved' ? {[reason]: true} : reason ? {reason} : {};
+    button.onclick = () => run(() => list('opportunities', 0, query));
     return button;
   }));
   $('keywords').replaceChildren(...page.subscriptions.map(({keyword, subscription_id}) => {
@@ -1760,10 +1771,11 @@ function renderList(action, before, page, filters = {}, stale = false) {
     if (stale) {
       $('keywords').replaceChildren();
       $('alertFilters').replaceChildren();
-    } else renderSubscriptions(page, filters.reason);
+    } else renderSubscriptions(page, filters.new ? 'new' : filters.saved ? 'saved' : filters.reason);
   }
   if (stale) $('leases').hidden = true;
   let [heading, render, empty] = listings[action];
+  if (action === 'opportunities') render = row => opportunity(row, filters);
   $('heading').textContent = parent_attempt_id ? `${heading} · 仅父尝试 ${parent_attempt_id} 的直接子单` : heading;
   $('findTransfers').hidden = action !== 'history';
   renderEventTask(page.event_task);
@@ -1803,6 +1815,8 @@ function renderList(action, before, page, filters = {}, stale = false) {
   } else if (!$('items').childElementCount) {
     let message = empty;
     if (action === 'opportunities' && filters.reason) message = '此类暂无提醒。可切换到「全部」查看其他机会。';
+    if (action === 'opportunities' && filters.new) message = '暂无新提醒。可切换到「全部」查看已看过的机会。';
+    if (action === 'opportunities' && filters.saved) message = '暂无仍可接取的本版收藏。';
     if (action === 'disputes' && incomingOnly) message = '暂无待回应的和解方案。';
     if (filters.event_id) message = '未查到本人流水。请核对事件 ID；此结果不能证明事件不存在。';
     if (filters.task_id) message = '未查到本人流水。请核对委托 ID；此结果不能证明委托不存在。';

@@ -258,14 +258,23 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'lobby')['opportunities'],
                          {'total': 1, 'reason_counts': dict(target=0, priority=0, keyword=1)})
         page = self.cli('B', 'opportunities')
+        self.cli('B', 'bookmark', task, '--version', '1', '--key', 'saved')
+        seen = ('mark-seen', task, '--version', '1', '--key', 'read')
+        confirmed = self.cli('B', *seen)
         self.assertEqual(page['items'][0]['task_id'], task)
         dismiss = ('dismiss', task, '--version', '1', '--key', 'skip')
         receipt = self.cli('B', *dismiss)
         self.stop()
         self.start(self.guild)
         self.assertEqual(receipt, self.cli('B', *dismiss))
+        self.assertEqual(confirmed, self.cli('B', *seen))
+        self.assertEqual(self.cli('B', 'opportunities', '--new')['total'], 0)
+        saved, = self.cli('B', 'opportunities', '--saved')['items']
+        self.assertTrue(saved['seen'] and saved['dismissed'])
         self.assertEqual(self.cli('B', 'opportunities')['total'], 0)
         self.cli('B', 'unsubscribe', rule['subscription_id'], '--key', 'stop')
+        self.assertIsNone(self.cli('B', 'opportunities', '--saved')['items'][0]['reason'])
+        self.cli('B', 'unbookmark', saved['bookmark_id'], '--key', 'remove')
         self.assertEqual(self.cli('B', 'opportunities')['subscriptions'], [])
         self.check_funds(980, 1000, 20)
 

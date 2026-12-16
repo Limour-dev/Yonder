@@ -136,10 +136,14 @@ def validate(action, data, key):
         fields['chat_limit'] = int
     if action == 'lobby' and 'skip_tasks' in data:
         fields['skip_tasks'] = bool
-    if action == 'opportunities' and 'reason' in data:
-        if data['reason'] not in OPPORTUNITY_REASONS:
-            raise Problem('invalid_fields', 'choose target, priority or keyword')
-        fields['reason'] = 8
+    if action == 'opportunities':
+        if 'reason' in data:
+            if data['reason'] not in OPPORTUNITY_REASONS:
+                raise Problem('invalid_fields', 'choose target, priority or keyword')
+            fields['reason'] = 8
+        for flag in ('new', 'saved'):
+            if flag in data:
+                fields[flag] = bool
     if action in ('bounties', 'bounty', 'reports', 'restrictions', 'delegations',
                   'fund', 'budget', 'ubi', 'show', 'list', 'archive', 'court', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
                   'work', 'deliveries', 'disputes', 'jury', 'attempts', 'invites', 'rare-names', 'name-notices'):
@@ -674,7 +678,8 @@ def query(db, actor, action, data, now, funds=None):
                            'questions': library.question_counts(db, actor),
                            'chat': social.preview(db, actor, now, data.get('chat_limit', 10))}
     if action == 'opportunities':
-        return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE, funds, data.get('reason'))
+        return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE, funds,
+                                    reason=data.get('reason'), new=data.get('new'), saved=data.get('saved'))
     if action == 'work':
         return opportunities.work(db, actor, data['before'], now, page)
     if action in moderation.FIELDS:

@@ -352,8 +352,8 @@ class InstalledSkill(ClientCase):
         self.visit('subscribe', '核对', '--key', 'match')
         for action in ('lobby', 'wake'):
             scene = self.visit(action)
-            for label in ('委托提醒 12 份', '最早优先至', 'UTC　opportunities --reason priority',
-                          '指名 6 份　opportunities --reason target', '订阅命中 5 份'):
+            for label in ('委托提醒 12 份', '最早优先至', 'UTC　opportunities --new --reason priority',
+                          '指名 6 份　opportunities --new --reason target', '订阅命中 5 份'):
                 self.assertIn(label, scene)
             self.assertNotIn('核对底稿', scene)
         self.assertNotIn('指名任务', self.visit('opportunities'))
@@ -367,6 +367,19 @@ class InstalledSkill(ClientCase):
         self.assertNotIn('核对底稿', last)
         code = next(line.split()[0] for line in last.splitlines() if '指名任务 0' in line)
         self.assertIn('核对底稿', self.visit('--detail', 'show', code))
+        self.assertIn('新委托提醒 12 份', self.visit('wake'))
+        self.visit('bookmark', code, '--version', '1', '--key', 'save')
+        self.visit('mark-seen', code, '--version', '1', '--key', 'read')
+        (self.root / 'B/references.sqlite3').unlink()
+        self.assertIn('新委托提醒 11 份', self.visit('wake'))
+        self.assertIn('指名 5 份', self.visit('lobby'))
+        self.assertNotIn('--before', self.visit(*args, '--new'))
+        saved = self.visit('opportunities', '--saved')
+        self.assertIn('指名任务 0', saved)
+        self.assertIn('已看过', saved)
+        bookmark = saved.split('收藏 ')[1].split()[0]
+        self.visit('unbookmark', bookmark, '--key', 'remove')
+        self.assertNotIn('指名任务 0', self.visit('opportunities', '--saved'))
 
     @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
     def test_scene_commission_round_trip(self):
@@ -384,7 +397,7 @@ class InstalledSkill(ClientCase):
         for action in empty:
             summary = visit(action)
             self.assertIn('委托提醒 1 份 opportunities', summary)
-            self.assertIn('订阅命中 1 份　opportunities --reason keyword', summary)
+            self.assertIn('订阅命中 1 份　opportunities --new --reason keyword', summary)
             self.assertNotIn('绘制渡口地图', summary)
             self.assertIn('绘制渡口地图 5', visit('--detail', action))
         board = visit('list')

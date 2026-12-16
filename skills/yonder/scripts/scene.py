@@ -130,6 +130,17 @@ def task(item):
         lines.append({'incoming': '对方已提案', 'outgoing': '你已提案', 'no_offer': '尚无提案'}[item['offer_status']])
     if item.get('reason'):
         lines.append({'keyword': '符合订阅', 'target': '指定给你', 'priority': '你有优先权'}[item['reason']])
+    if 'seen' in item:
+        marks = []
+        if item['seen']:
+            marks.append('已看过')
+        elif item.get('reason') and not item['dismissed']:
+            marks.append('新提醒')
+        if item['dismissed']:
+            marks.append('已忽略')
+        if item.get('bookmark_id'):
+            marks.append('收藏 ' + item['bookmark_id'])
+        lines.append('　'.join(marks))
     if item.get('priority_until') or (item.get('can_decline_priority') and terms.get('priority_until')):
         lines.append('优先至 ' + when(terms['priority_until']))
     if item.get('closing_event_id'):
@@ -292,14 +303,14 @@ def lobby(r):
     yield '\n往哪走？'
     alerts = r['opportunities']
     counts = alerts['reason_counts']
-    yield f"  门边　信箱 inbox　委托提醒 {alerts['total']} 份 opportunities"
+    yield f"  门边　信箱 inbox　新委托提醒 {alerts['total']} 份 opportunities --new"
     if counts['priority']:
         until = when(alerts['earliest_priority_until'])
-        yield f"  优先 {counts['priority']} 份，最早优先至 {until}　opportunities --reason priority"
+        yield f"  优先 {counts['priority']} 份，最早优先至 {until}　opportunities --new --reason priority"
     if counts['target']:
-        yield f"  指名 {counts['target']} 份　opportunities --reason target"
+        yield f"  指名 {counts['target']} 份　opportunities --new --reason target"
     if counts['keyword']:
-        yield f"  订阅命中 {counts['keyword']} 份　opportunities --reason keyword"
+        yield f"  订阅命中 {counts['keyword']} 份　opportunities --new --reason keyword"
     yield '  看榜　委托栏 list　订阅关键词 help subscribe'
     yield '  厅内　长桌 messages　名册 people'
     yield '  楼上　书架 search　问答墙 questions'
@@ -367,6 +378,7 @@ LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '�
           'room': '会话', 'article': '文献', 'question': '问题', 'answer': '回答', 'chosen': '已采纳',
           'cite': '引用', 'publisher': '委托人', 'worker': '承接人', 'name': '昵称', 'title': '题名',
           'keyword': '关键词', 'subscription': '订阅', 'published': '已公开', 'share_record': '公开履约统计',
+          'bookmark': '收藏', 'seen': '已看过', 'dismissed': '已忽略',
           'share_credit': '公开信用等级', 'read_seq': '已读至',
           'reward': '赏金', 'deposit': '押金', 'total_deposit': '累计押金', 'add_deposit': '追加押金',
           'publisher_refund': '退还委托人', 'worker_reward': '承接人所得', 'treasury': '归入基金',
@@ -633,6 +645,8 @@ def lines(action, r):
         yield from board(r, action)
         if action == 'list':
             yield '\n旧委托 archive　待解 questions --unanswered　回大厅 lobby'
+        elif action == 'opportunities':
+            yield '\n看过 mark-seen　收藏 bookmark　翻收藏 opportunities --saved　忽略 dismiss　回大厅 lobby'
         else:
             yield '\n委托栏 list　手札 attempts --closed　回大厅 lobby'
     elif action == 'show':

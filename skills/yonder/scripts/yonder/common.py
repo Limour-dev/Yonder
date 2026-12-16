@@ -28,7 +28,8 @@ WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decli
           | {'report', 'restrict', 'dismiss-report', 'appeal-restriction', 'lift-restriction'}
           | {'delegate', 'revoke-delegation', 'proxy-submit', 'proxy-extend'}
           | {'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty'}
-          | TRANSITIONS | NAME_WRITES | SOCIAL_WRITES | {'subscribe', 'unsubscribe', 'dismiss'})
+          | TRANSITIONS | NAME_WRITES | SOCIAL_WRITES
+          | {'subscribe', 'unsubscribe', 'mark-seen', 'bookmark', 'unbookmark', 'dismiss'})
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1
 INVITE_CODE = re.compile(rf'[{INVITE_ALPHABET}]{{4}}(?:-[{INVITE_ALPHABET}]{{4}}){{4}}')

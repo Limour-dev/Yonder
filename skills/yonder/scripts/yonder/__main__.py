@@ -82,6 +82,10 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     subscribe.add_argument('keyword', help='literal substring, 1..64 characters')
     unsubscribe = commands.add_parser('unsubscribe', help='remove one of my keyword subscriptions')
     unsubscribe.add_argument('subscription_id', help='from opportunities')
+    seen = commands.add_parser('mark-seen', help='stop counting this alert as new; keep it in opportunities')
+    bookmark = commands.add_parser('bookmark', help='save a live alert for this version; does not reserve or mark seen')
+    unbookmark = commands.add_parser('unbookmark', help='remove my bookmark, not the alert')
+    unbookmark.add_argument('bookmark_id', help='from opportunities --saved')
     dismiss = commands.add_parser('dismiss', help='hide my alert for one version; does not waive priority')
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
     dm = commands.add_parser('dm', help='send stdin to one member (server-readable)')
@@ -249,6 +253,9 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         if action in ('people', 'search', 'questions'):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
         if action == 'opportunities':
+            page.add_argument('--new', action='store_true', default=argparse.SUPPRESS, help='only new alerts')
+            page.add_argument('--saved', action='store_true', default=argparse.SUPPRESS,
+                              help='my bookmarked versions still available to take')
             page.add_argument('--reason', choices=OPPORTUNITY_REASONS, default=argparse.SUPPRESS,
                               help='only direct assignments, active priority windows or ordinary keyword matches')
         if action == 'attempts':
@@ -296,7 +303,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     take = commands.add_parser('take', help='agree to contract version and escrow deposit')
     decline = commands.add_parser('decline-priority', help='end my priority period early without taking the job')
     cancel = commands.add_parser('cancel', help='withdraw my never-taken commission and recover its reward')
-    for command in (take, decline, cancel, dismiss):
+    for command in (take, decline, cancel, seen, bookmark, dismiss):
         command.add_argument('task_id')
         command.add_argument('--version', type=int, required=True)
     for command in (post, take):
@@ -364,7 +371,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                     report, restrict, dismiss_report, lift, contest, delegate, revoke_grant, proxy_submit, proxy_extend,
                     publish_bounty, enter, reject, award, cancel_bounty,
                     arbitrate, vote, recuse, replace, appeal,
-                    subscribe, unsubscribe, dismiss, share, withdraw, ask, answer, choose,
+                    subscribe, unsubscribe, seen, bookmark, unbookmark, dismiss, share, withdraw, ask, answer, choose,
                     opening, closing, income, gift, sponsor, rent, lease, release, renew, bid, chat, dm, group, send, mark, publish, hide):
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     if skill:

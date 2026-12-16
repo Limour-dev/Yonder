@@ -166,6 +166,20 @@ class Giving(GuildTest):
         self.assertEqual(self.call(self.b, 'ubi')['giftable_g'], 30)
         self.assert_ledger(2000)
 
+    def test_sponsorship_resets_alerts_and_stale_writes_cannot_mark_the_new_version(self):
+        self.call(self.b, 'subscribe', dict(keyword='test'))
+        ref = self.task | dict(version=1)
+        marks = {op: self.call(self.b, op, ref) for op in ('mark-seen', 'bookmark', 'dismiss')}
+        self.call(self.b, 'sponsor', self.first)
+        for op, receipt in marks.items():
+            self.assertEqual(self.call(self.b, op, ref), receipt)
+            self.reject('state_changed', self.b, op, ref, 'late')
+        page = self.call(self.b, 'opportunities', dict(before=0, new=True))
+        self.assertEqual(page['saved_total'], 0)
+        item, = page['items']
+        self.assertEqual((item['version'], item['reward_g']), (2, 570))
+        self.assert_ledger(2000)
+
     def test_cancellation_refunds_each_source_and_preserves_version_context(self):
         receipt = self.call(self.b, 'sponsor', self.first)
         self.assertEqual(receipt, self.call(self.b, 'sponsor', self.first))

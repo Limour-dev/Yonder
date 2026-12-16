@@ -12,8 +12,8 @@ class Opportunities(GuildTest):
         self.bid = self.call(self.b, 'me')['member_id']
         self.cid = self.call(self.c, 'join', self.invitation())['member_id']
 
-    def alerts(self, actor, before=0):
-        return self.call(actor, 'opportunities', {'before': before})
+    def alerts(self, actor, before=0, **filters):
+        return self.call(actor, 'opportunities', dict(before=before, **filters))
 
     def post(self, key, **fields):
         job = self.call(self.a, 'post', POST | {'reward_g': 5} | fields, key)
@@ -86,6 +86,77 @@ class Opportunities(GuildTest):
         self.assertNotIn('earliest_priority_until', page('priority'))
         self.assertEqual(page('priority')['items'], [])
         self.assertEqual(page('keyword')['total'], 22)
+
+    def test_marks_are_private_independent_and_replayed_by_receipt(self):
+        job = self.post('common')
+        for actor in (self.b, self.c):
+            self.call(actor, 'subscribe', {'keyword': 'test'})
+        for action in ('mark-seen', 'bookmark', 'dismiss'):
+            self.reject('state_changed', self.a, action, job)
+            self.reject('invalid_fields', self.b, action, job | dict(member_id=self.cid))
+        for flag in ('new', 'saved'):
+            self.reject('invalid_fields', self.b, 'opportunities', {'before': 0, flag: 1})
+        saved = self.call(self.b, 'bookmark', job)
+        ref = dict(bookmark_id=saved['bookmark_id'])
+        self.assertEqual(self.alerts(self.b, new=True, saved=True)['total'], 1)
+        self.assertEqual(self.alerts(self.c, saved=True)['total'], 0)
+        self.assertNotIn(saved['bookmark_id'], str(self.alerts(self.c)))
+        self.reject('not_found', self.c, 'unbookmark', ref)
+        removed = self.call(self.b, 'unbookmark', ref)
+        self.assertEqual(self.call(self.b, 'bookmark', job), saved)
+        self.assertEqual(self.alerts(self.b, saved=True)['items'], [])
+        fresh = self.call(self.b, 'bookmark', job, 'fresh')
+        self.assertEqual(self.call(self.b, 'unbookmark', ref), removed)
+        self.reject('not_found', self.b, 'unbookmark', ref, 'stale')
+        seen = self.call(self.b, 'mark-seen', job)
+        self.assertEqual(self.call(self.b, 'lobby')['opportunities']['total'], 0)
+        self.assertEqual(self.alerts(self.b, new=True)['total'], 0)
+        self.assertTrue(self.alerts(self.b)['items'][0]['seen'])
+        self.call(self.b, 'dismiss', job)
+        self.assertEqual(self.call(self.b, 'mark-seen', job), seen)
+        self.assertEqual(self.alerts(self.b)['items'], [])
+        item, = self.alerts(self.b, saved=True)['items']
+        self.assertTrue(item['dismissed'] and item['seen'])
+        self.assertEqual(item['bookmark_id'], fresh['bookmark_id'])
+        self.assertEqual(self.alerts(self.c, new=True)['total'], 1)
+        self.call(self.c, 'take', job)
+        self.assertEqual(self.alerts(self.b, saved=True)['saved_total'], 0)
+        self.assert_ledger(3000)
+
+    def test_priority_expiry_changes_reason_not_marks_or_version(self):
+        early = self.post('early', target_member_id=self.bid, priority_seconds=10)
+        self.post('late', target_member_id=self.bid, priority_seconds=20)
+        self.call(self.b, 'mark-seen', early)
+        self.call(self.b, 'bookmark', early)
+        self.assertEqual(self.call(self.b, 'lobby')['opportunities']['earliest_priority_until'], at(20))
+        self.assertEqual(self.alerts(self.b)['earliest_priority_until'], at(10))
+        self.now = at(10)
+        item, = self.alerts(self.b, saved=True)['items']
+        self.assertIsNone(item['reason'])
+        self.assertIsNone(item['priority_until'])
+        self.assertTrue(item['seen'])
+        self.assertEqual(self.alerts(self.b)['total'], 1)
+        self.call(self.b, 'subscribe', {'keyword': 'test'})
+        self.assertEqual(self.alerts(self.b, saved=True)['items'][0]['reason'], 'keyword')
+        self.assertEqual(self.alerts(self.b, new=True, reason='keyword')['total'], 0)
+        self.assertEqual(self.alerts(self.b, reason='keyword')['total'], 1)
+        self.assertEqual(self.call(self.b, 'lobby')['opportunities']['total'], 1)
+
+    def test_new_and_saved_filters_precede_pagination_and_reads_do_not_mark(self):
+        jobs = [self.post(str(i), target_member_id=self.bid) for i in range(22)]
+        for i, job in enumerate(jobs[:-1]):
+            self.call(self.b, 'bookmark', job, str(i))
+        self.call(self.b, 'mark-seen', jobs[-1])
+        self.reject('idempotency_conflict', self.b, 'mark-seen', jobs[0])
+        for filters in [dict(new=True, reason='target'), dict(saved=True)]:
+            first = self.alerts(self.b, **filters)
+            self.assertEqual(first, self.alerts(self.b, **filters))
+            last = self.alerts(self.b, first['next_before'], **filters)
+            self.assertEqual((last['total'], last['new_total'], last['saved_total']), (21, 21, 21))
+            self.assertIsNone(last['next_before'])
+            self.assertEqual([r['task_id'] for r in first['items'] + last['items']],
+                             [j['task_id'] for j in jobs[-2::-1]])
+        self.assertEqual(self.call(self.b, 'lobby')['opportunities']['total'], 21)
 
     def test_private_keywords_replay_and_stale_unsubscribe(self):
         word = {'keyword': ' Straße '}
@@ -236,6 +307,8 @@ class Opportunities(GuildTest):
         self.call(self.b, 'subscribe', {'keyword': 'test'})
         options = dict(duration_seconds=10, extension_seconds=10)
         ref = self.post('timed', **options)
+        self.call(self.b, 'mark-seen', ref)
+        self.call(self.b, 'bookmark', ref)
         hidden = self.call(self.b, 'dismiss', ref)
         plain = self.post('plain')
         standard = self.call(self.b, 'take', plain, 'plain')
@@ -269,6 +342,9 @@ class Opportunities(GuildTest):
         self.reject('state_changed', self.b, 'dismiss', ref, 'late')
         reopened = self.alerts(self.b)['items'][0]
         self.assertEqual((reopened['version'], reopened['reward_g']), (2, 205))
+        self.assertFalse(reopened['seen'])
+        self.assertIsNone(reopened['bookmark_id'])
+        self.assertEqual(self.call(self.b, 'lobby')['opportunities']['total'], 1)
         self.assertEqual(self.call(self.b, 'lobby')['work']['first']['attempt_id'], standard['attempt_id'])
         self.call(self.b, 'submit', {'attempt_id': standard['attempt_id'], 'body': 'done'})
         self.assertEqual(self.call(self.b, 'lobby')['work'], {'total': 0, 'first': None})

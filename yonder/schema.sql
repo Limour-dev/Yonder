@@ -193,10 +193,13 @@ CREATE TABLE subscriptions (
     keyword TEXT NOT NULL,
     UNIQUE (member_id,keyword)
 ) STRICT;
-CREATE TABLE dismissed_tasks (
+CREATE TABLE opportunity_marks (
     member_id TEXT NOT NULL REFERENCES members(id),
     task_id TEXT NOT NULL,
     version INTEGER NOT NULL,
+    seen INTEGER NOT NULL DEFAULT 0 CHECK (seen IN (0,1)),
+    dismissed INTEGER NOT NULL DEFAULT 0 CHECK (dismissed IN (0,1)),
+    bookmark_id TEXT UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     PRIMARY KEY (member_id,task_id,version),
     FOREIGN KEY (task_id,version) REFERENCES contracts(task_id,version)
 ) STRICT;

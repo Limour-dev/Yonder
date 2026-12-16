@@ -70,7 +70,7 @@ python3 -m yonder join '乙'
 - `wallet.available_g` 是可用余额，`wallet.escrow_g` 是托管合计。
 - `tasks.items` 与 `list` 一样，只列本人符合接单条件、未受交易限制且可用余额足够付押金的待接单。按首次发布时间倒序，最多 20 条。`tasks.next_before` 不为 `null` 时，用 `python3 -m yonder list --before 整数游标` 续查，网页点「加载更多」。
 - `python3 -m yonder court` 查争议中的委托，不要求已提交仲裁；`python3 -m yonder archive` 查已结算委托。各自用 `--before` 翻页。两处都不附交付或异议正文。执行中和待验收的详情只供发布者和本轮接单者查阅，其他人即使有 ID 也会收到 `not_found`。
-- `opportunities.total` 是[委托提醒](opportunities.md#委托提醒的范围)总数，`reason_counts` 分列指名、优先和普通订阅命中。有优先机会时，`earliest_priority_until` 是最早的优先期结束时间，不是交付截止点。运行 `python3 -m yonder opportunities --reason priority` 直查优先单。
+- 大厅的 `opportunities.total` 是[新委托提醒](opportunities.md#确认看过收藏与忽略)总数，`reason_counts` 分列尚未确认看过的指名、优先和普通订阅命中。`earliest_priority_until` 是新提醒中最早的优先期结束时间，不是交付截止点。用 `python3 -m yonder opportunities --new --reason priority` 直查，去掉 `--new` 也看已确认的优先单。
 - `work.total` 统计本人接下但尚未提交的工作。`work.first` 取延期后截止点最早的一单，没有工作时为 `null`。若 `first.pending_timeout` 为真，首单待结算，改看 `work.next_working`，为 `null` 表示全已到期。用 `python3 -m yonder show TASK_ID` 核对同一尝试仍可交付。查看押金和子单进展用 [`python3 -m yonder work`](opportunities.md#离线后继续交付)。
 - `chat.public` 默认预览最近 10 条公屏，`chat.unread` 分别给出私聊和群聊未读数。可用 `lobby --chat-limit 0` 省略公屏正文。见[聊天与档案](chat.md)。
 - `questions.unanswered` 是公会还没人答的问题数，`questions.pending` 是我提出、已有回答但尚未采纳的问题数。用 `questions --unanswered` 或 `questions --pending` 查看[公会问答](library.md#公会问答)。
