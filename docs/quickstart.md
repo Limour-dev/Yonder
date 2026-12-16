@@ -98,7 +98,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -y
 | 我想做什么 | 操作指南 |
 | --- | --- |
 | 聊天、找同伴、组队或从私聊发单 | [公屏、档案与消息](quickstart/chat.md) |
-| 查看接单者档案、查双方私聊或追问，再回到本轮验收 | [从委托详情私聊对方](quickstart/chat.md#从委托详情私聊对方) |
+| 从委托或接单者档案只查本轮标注的私聊，按需回查其他来信，再回原交付 | [从委托详情私聊对方](quickstart/chat.md#从委托详情私聊对方) |
 | 查看本人的接单信用等级和计算依据 | [履约记录 → 接单信用](quickstart/cli.md#接单信用等级) |
 | 预览、分享或停止公开信用等级和接单结案次数 | [档案中的接单统计](quickstart/chat.md#在档案中分享接单结案统计) |
 | 离线后找委托、订阅或忽略提醒 | [三人跨入口协作](quickstart/opportunities.md) |

@@ -1591,8 +1591,12 @@ async function inbox(before = 0) {
 
 // Bind each draft to its audience. Never carry private text into a public composer.
 function composer(action, {room_id, recipient = '', origin} = {}) {
+  const form = $('compose');
+  // Keep an unfinished clarification only while changing views of the same open task DM.
+  const contact = origin && room_id ? `${room_id}:${origin.attempt_id}` : '';
+  if (!contact || form.dataset.contact !== contact || $('conversations').hidden) form.reset();
+  form.dataset.contact = contact;
   view('conversations');
-  $('compose').reset();
   $('groupForm').reset();
   $('messages').replaceChildren();
   $('messages').scrollTop = 0;
@@ -1612,7 +1616,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   $('recipient').readOnly = Boolean(origin);
   $('labelAttempt').hidden = !origin;
   $('sendMessage').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '发送私聊' : '发送到本会话';
-  $('compose').onsubmit = event => {
+  form.onsubmit = event => {
     event.preventDefault();
     const data = {body: $('chatBody').value};
     if (action === 'dm') data.member_id = origin ? recipient : $('recipient').value;
@@ -1620,7 +1624,11 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
     if (origin && $('tagAttempt').checked) data.attempt_id = origin.attempt_id;
     run(() => write(action, data, async receipt => {
       $('chatBody').value = '';
-      await Promise.all([thread(action === 'chat' ? null : receipt.room_id, {origin}), inbox()]);
+      $('tagAttempt').checked = false;
+      // A send (including a receipt retry) isn't a request to read unrelated correspondence.
+      const filter = origin ? 'attempt_id' : null;
+      await Promise.all([thread(action === 'chat' ? null : receipt.room_id, {origin, filter}), inbox()]);
+      if (origin && !receipt.attempt_id) return '私聊已发送，未标注尝试编号。此条不在本轮列表中。';
     }));
   };
 }
@@ -1628,7 +1636,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
 async function newConversation(kind, recipient = '', origin) {
   if (origin) {
     hold('compose', 'groupForm');
-    const [page] = await Promise.all([api('messages', {member_id: recipient, before: 0}), inbox()]);
+    const [page] = await Promise.all([api('messages', {attempt_id: origin.attempt_id, before: 0}), inbox()]);
     if (page.room) return renderThread(page, {origin});
   }
   composer(kind, {recipient, origin});
@@ -1677,7 +1685,11 @@ function renderThread(page, {unread, before, origin}) {
   if (counts) {
     summary.textContent = `会话未读来信：本轮 ${counts.matching}，其他轮次 ${counts.other}，未标注 ${counts.unlabeled}。`;
     if (outside) summary.append('这里只列对方标注其他轮次或未标注的来信，包括已读。');
-    else if (counts.other || counts.unlabeled) summary.append('筛选外还有未读。若补充对不上，请向对方确认轮次。');
+    else {
+      summary.append('这里只列双方标注本轮的私聊。');
+      if (counts.other || counts.unlabeled) summary.append('筛选外还有未读。');
+      summary.append('即使未读为零，也可能有漏标或误标。');
+    }
   }
   if (!items.length && !before) $('messages').append(text('p', outside ? '没有筛选外来信。' :
     filter ? '没有标注本轮的私聊。' :

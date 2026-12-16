@@ -661,7 +661,7 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
 });
 
 test('Worker profile: return to the same review despite a newer delivery, dispute or retake', async t => {
-  const {open, upload, click, check, root, guild, cli} = await trial(t);
+  const {open, upload, click, check, evaluate, root, guild, cli} = await trial(t);
   const publisher = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
   cli(['invite', `${root}/B.invite`], '', 'A');
   const worker = cli(['join', 'B', `${root}/B.invite`]).member_id;
@@ -715,8 +715,17 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   cli(['dm', publisher, '--attempt-id', third.attempt_id, '--key', 'wrong'], '更正：第三页');
   await click('#reviews');
   await click('#items button');
-  await click('#contactParty');
-  await click('#attemptMessages');
+  // Inspect the requests, not just the DOM: never preload other messages and hide them locally.
+  await evaluate(`window.mailReads = [];
+    const fetchMail = window.fetch;
+    window.fetch = (url, init) => {
+      if (url === '/v1/messages' || url === '/v1/unread') mailReads.push([url, JSON.parse(init.body)]);
+      return fetchMail(url, init);
+    }`);
+  await click('#workerProfile');
+  await click('#people .row button');
+  await check(`mailReads.length === 1 && mailReads[0][0] === '/v1/messages' &&
+    mailReads[0][1].attempt_id === '${current.attempt_id}' && q('latest').innerText === '查看全部历史'`);
   await check(`q('labelCounts').innerText.includes('本轮 0，其他轮次 1，未标注 0') &&
     !q('messages').textContent.includes('更正') && q('ack').hidden`);
   await click('#latest');
@@ -733,12 +742,24 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   cli(['read-chat', room.room_id, items[0].message_id, '--key', 'elsewhere'], '', 'A');
   cli(['send', room.room_id, '--attempt-id', current.attempt_id, '--key', 'current'], '本轮见第二页');
   await click('#contactParty');
-  await click('#attemptMessages');
   await check(`q('labelCounts').innerText.includes('本轮 1，其他轮次 0，未标注 0') &&
     q('messages').innerText.includes('本轮见第二页') && !q('messages').innerText.includes('更正')`);
+  await evaluate(`q('chatBody').value = '第三页指本轮吗？'`);
+  await click('#tagAttempt');
   await click('#outsideMessages');
   await check(`q('labelCounts').innerText.includes('包括已读') && q('messages').innerText.includes('更正：第三页') &&
-    !q('messages').innerText.includes('本轮见第二页') && q('ack').hidden && !q('tagAttempt').checked`);
+    !q('messages').innerText.includes('本轮见第二页') && q('ack').hidden && q('tagAttempt').checked &&
+    q('chatBody').value === '第三页指本轮吗？'`);
+  await evaluate('mailReads.length = 0');
+  await click('#sendMessage');
+  await check(`q('messages').innerText.includes('第三页指本轮吗？') && !q('messages').innerText.includes('更正') &&
+    !q('chatBody').value && !q('tagAttempt').checked`);
+  await evaluate(`q('chatBody').value = '谢谢'`);
+  await click('#sendMessage');
+  await check(`q('message').textContent.includes('未标注尝试编号') && !q('messages').textContent.includes('谢谢') &&
+    mailReads.length === 2 && mailReads.every(([url, data]) => url === '/v1/messages' && data.attempt_id === '${current.attempt_id}')`);
+  const replies = cli(['unread', room.room_id]).items;
+  assert.deepEqual(replies.map(m => [m.body, m.attempt_id]), [['第三页指本轮吗？', current.attempt_id], ['谢谢', undefined]]);
   await click('#contactContext button');
   await check(`q('body').textContent === '第二轮交付' && q('taskId').textContent.includes('${current.attempt_id}')`);
   assert.equal(cli(['inbox'], '', 'A').total_unread, 1);
@@ -1798,7 +1819,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`!q('contactParty').hidden && q('contactParty').textContent === '私聊接单者'`);
   await click('#contactParty');
   await check(`!q('conversations').hidden && !q('thread').hidden && q('audience').textContent.includes('${partner}')`);
-  await check(`q('audience').textContent.includes('${request.room_id}') && q('messages').textContent.includes('已核对译名')`);
+  await check(`q('audience').textContent.includes('${request.room_id}') && !q('messages').textContent.includes('已核对译名') &&
+    q('attemptMessages').innerText === '刷新本轮标注'`);
   await check(`q('loadUnread').textContent.includes('2 条') && q('ack').hidden`);
   await check(`q('contactContext').textContent.includes('${lookup.attempt_id}') && !q('chatBody').value`);
   await check(`!q('conversations').innerText.includes('协调世界时') && !q('messages').textContent.includes('私聊回复')`);
@@ -1828,7 +1850,8 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await click('#retry');
   assert.deepEqual(incomingC(), ['查一个词，30 G？', '请补充出处']);
   assert.equal(cli(['messages', '--attempt-id', lookup.attempt_id], '', 'C').items.length, 1);
-  await check(`!q('tagAttempt').checked`);
+  await check(`!q('tagAttempt').checked && !q('chatBody').value && q('messages').innerText.includes('请补充出处') &&
+    !q('messages').textContent.includes('已核对译名')`);
   cli(['send', request.room_id, '--attempt-id', lookup.attempt_id, '--key', 'explain'], '见术语表第二页', 'C');
   await click('#attemptMessages');
   await check(`q('messages').textContent.includes('标注尝试 ${lookup.attempt_id}') &&
@@ -2163,11 +2186,16 @@ test('Web ↔ CLI: both roles, lost response, private text, subscriptions, timed
   await check(`!q('contactParty').hidden && q('contactParty').textContent === '私聊发布者'`);
   await click('#contactParty');
   await check(`q('audience').textContent.includes('${b.member_id}') && !q('chatBody').value`);
+  await check(`q('messages').innerText.includes('没有标注本轮') && !q('messages').textContent.includes('私聊回复')`);
+  await click('#latest');
   await check(`q('messages').textContent.includes('私聊回复') && !q('messages').textContent.includes('已核对译名')`);
   await check(`!['private delivery', 'missing sources'].some(s => q('conversations').innerText.includes(s))`);
   await evaluate(`q('chatBody').value = '仅给发布者'`);
+  await click('#tagAttempt');
+  await click('#attemptMessages');
+  await check(`q('chatBody').value === '仅给发布者' && q('tagAttempt').checked`);
   await click('#publicRoom');
-  await check(`!q('contactContext').textContent && !q('chatBody').value && !q('recipient').value`);
+  await check(`!q('contactContext').textContent && !q('chatBody').value && !q('recipient').value && !q('tagAttempt').checked`);
   await click('#newDm');
   await check(`!q('recipient').readOnly && !q('recipient').value && !q('chatBody').value`);
   await check(`q('disputes').textContent === '接单异议（1 · 待回应 0）'`);

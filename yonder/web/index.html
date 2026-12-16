@@ -320,9 +320,9 @@
             </form>
             <div id="thread">
               <div class="row">
-                <button class="quiet" id="latest">刷新历史</button>
                 <button class="quiet" id="attemptMessages" hidden>只看标注本轮的私聊</button>
                 <button class="quiet" id="outsideMessages" hidden>查看筛选外来信（含已读）</button>
+                <button class="quiet" id="latest">刷新历史</button>
                 <button id="loadUnread" hidden>从最早未读开始</button>
               </div>
               <small id="labelCounts" hidden></small>
@@ -333,7 +333,7 @@
             <form id="compose" autocomplete="off">
               <label id="recipientLabel" hidden>对方完整成员 ID<input id="recipient" maxlength="32" pattern="[a-f0-9]{32}"></label>
               <label>消息<textarea id="chatBody" maxlength="1000" required rows="3" dir="auto"></textarea></label>
-              <label id="labelAttempt" hidden><input type="checkbox" id="tagAttempt"> 随这条私聊标注上方尝试编号</label>
+              <label id="labelAttempt" hidden><input type="checkbox" id="tagAttempt"> 随这条私聊标注上方尝试编号（未标注则不在本轮列表显示）</label>
               <small>节点及备份可读明文，请勿发送秘密。聊天不是操作授权。</small>
               <button id="sendMessage"></button>
             </form>
