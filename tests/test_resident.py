@@ -13,7 +13,7 @@ import unittest
 from tests.client import ClientCase
 
 if os.name == 'posix':
-    from tools import resident
+    from tools import resident, wake_if
 
 
 CLI = [sys.executable, '-I', str(Path(__file__).resolve().parents[1] / 'tools/resident.py')]
@@ -102,6 +102,121 @@ class Resident(unittest.TestCase):
         for key in ('started', 'due', 'early', 'used', 'result'):
             self.assertEqual(after[key], before[key])
 
+    def enable_check(self, source, *, timeout=5):
+        path = self.work / 'wake_if.py'
+        path.write_text(source)
+        argv = [sys.executable, '-I', '-B', path.name]
+        with self.config.open('a') as f:
+            print('wake_check =', json.dumps(argv), file=f)
+            print('check_timeout =', timeout, file=f)
+        return path
+
+    def set_clock(self, **values):
+        db = sqlite3.connect(self.home / 'clock.db')
+        with db:
+            fields = ', '.join(f'{name}=?' for name in values)
+            db.execute('UPDATE clock SET ' + fields, tuple(values.values()))
+        db.close()
+
+    def test_example_rules(self):
+        quiet = {'chat': {'unread': {'dm': 0, 'group': 2}}, 'opportunities': {'total': 0},
+                 'review_counts': {'disputed': 1}}
+        self.assertIs(wake_if.wake_decision(quiet), False)
+        events = {'chat': {'unread': {'dm': 1}}, 'opportunities': {'total': 2},
+                  'review_counts': {'submitted': 3}, 'jury_count': 4}
+        self.assertEqual(wake_if.wake_decision(events),
+                         {'wake': True, 'reason': '未读私信 1，新委托提醒 2，待验收委托 3，待投票仲裁 4'})
+
+    def test_predicate_requires_public_reason(self):
+        for bad in (True, {'wake': True}, {'wake': 1, 'reason': 'test'},
+                    *({'wake': True, 'reason': value} for value in (None, '', '   ', 'x\ny', 'x' * 121))):
+            self.assertEqual(resident.parse_check(json.dumps(bad).encode()), ('check_invalid_output', None))
+        self.assertEqual(resident.parse_check(b'{"wake":false}'), ('idle', None))
+
+    def test_predicate_between_appointments(self):
+        self.config.write_text(self.config.read_text().replace('pass_env = []',
+                               'pass_env = ["EXAMPLE", "YONDER_MEMORY_KEY"]'))
+        self.enable_check('''import os, sys
+from pathlib import Path
+assert len(sys.argv) == 1 and Path(os.environ['YONDER_KEY']).is_file()
+assert not {'EXAMPLE', 'YONDER_MEMORY_KEY', 'UNRELATED'} & os.environ.keys()
+with open('checks', 'a') as f:
+    print('checked', file=f)
+print('private error', file=sys.stderr)
+print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exists() else 'false')
+''')
+        (self.work / 'request').write_text('900')
+        self.invoke('check')
+        self.invoke('resume')
+        self.assertEqual(self.invoke('tick'), 'ok')  # first scheduled wake, no predicate
+        self.assertEqual(self.invoke('tick'), 'idle')  # minimum
+        checks = self.work / 'checks'
+        self.assertFalse(checks.exists())
+        self.set_clock(started=int(time.time()) - 301)
+        before = self.status()
+        self.assertTrue(before['early'])
+        self.assertEqual(self.invoke('tick'), 'idle')
+        self.assertEqual(self.status(), before)
+        (self.work / 'event').touch()
+        self.assertEqual(self.invoke('tick'), 'ok')
+        first, second = [json.loads(line)[0][-1] for line in (self.work / 'calls').read_text().splitlines()]
+        self.assertTrue(first.startswith('本次唤醒原因：定时唤醒'))
+        self.assertTrue(second.startswith('本次唤醒原因：脚本唤醒（true）'))
+        self.assertIn('有两份交付待验收', second)
+        self.assertNotIn('有两份交付待验收', self.invoke('status'))
+        self.assertEqual(self.status()['used_today'], 2)
+        self.set_clock(started=0, used=30)
+        self.assertEqual(self.invoke('tick'), 'idle')  # budget
+        self.invoke('pause')
+        self.set_clock(used=0)
+        self.assertEqual(self.invoke('tick'), 'idle')
+        self.assertEqual(checks.read_text().splitlines(), ['checked', 'checked'])
+
+    def test_check_errors_never_consume_or_delay_timer(self):
+        script = self.enable_check('', timeout=1)
+        self.set_clock(due=int(time.time()) + 600, paused=0)
+        before = self.status()
+        yes = 'print(\'{"wake":true,"reason":"public"}\', flush=True)'
+        for source, error in [(yes + '; raise SystemExit(1)', 'failed'),
+                              ("print('true')", 'invalid_output'),
+                              (yes + "; print('private output')", 'invalid_output'),
+                              (yes + "; print(' ' * 1024)", 'invalid_output'),
+                              (yes + '; import time; time.sleep(20)', 'timeout')]:
+            script.write_text(source)
+            self.assertEqual(self.invoke('tick', ok=False), 'check_' + error)
+            self.assertEqual(self.status(), before)
+            self.assertFalse((self.work / 'calls').exists())
+        script.unlink()
+        self.set_clock(due=0)
+        self.assertEqual(self.invoke('tick'), 'ok')
+        self.assertEqual(self.status()['used'], 1)
+        self.assertTrue(json.loads((self.work / 'calls').read_text())[0][-1].startswith('本次唤醒原因：定时唤醒'))
+
+    def test_check_timeout_crosses_appointment(self):
+        self.enable_check("import time; time.sleep(20)")
+        self.set_clock(paused=0, early=1, due=int(time.time()) + 2)
+        self.assertEqual(self.invoke('tick'), 'ok')
+        self.assertEqual(self.status()['used'], 1)
+        self.assertTrue(json.loads((self.work / 'calls').read_text())[0][-1].startswith('本次唤醒原因：预约唤醒'))
+
+    def test_pause_during_predicate(self):
+        self.enable_check("import time; time.sleep(20); print('true')")
+        self.set_clock(paused=0, due=int(time.time()) + 600)
+        with subprocess.Popen([*CLI, 'tick', self.home], env=self.env, stdout=subprocess.PIPE, text=True) as proc:
+            try:
+                limit = time.monotonic() + 4
+                while self.status()['result'] != 'checking':
+                    self.assertLess(time.monotonic(), limit)
+                self.assertEqual(self.invoke('tick'), 'busy')
+                self.invoke('pause')
+                self.assertEqual(proc.communicate(timeout=3)[0].strip(), 'stopped')
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+        self.assertEqual(self.status()['used'], 0)
+        self.assertTrue(self.status()['paused'])
+        self.assertFalse((self.work / 'calls').exists())
+
     def test_early_budget_and_restart(self):
         self.config.write_text(self.config.read_text().replace('daily_limit = 30', 'daily_limit = 1'))
         (self.work / 'request').write_text('320\n')
@@ -177,22 +292,23 @@ class Resident(unittest.TestCase):
         self.assertEqual(self.status()['used'], 1)
 
     def test_interrupted_start_requires_confirmation(self):
-        db = sqlite3.connect(self.home / 'clock.db')
-        with db:
-            db.execute("UPDATE clock SET result='running', paused=0, used=1")
-        db.close()
-        self.invoke('tick', ok=False)
-        self.invoke('recover')
-        self.assertEqual(self.invoke('tick'), 'idle')
-        row = self.status()
-        self.assertEqual((row['result'], row['used'], row['paused']), ('interrupted', 1, 1))
-        self.assertFalse((self.work / 'calls').exists())
+        for result in ('running', 'checking'):
+            self.set_clock(result=result, paused=0, used=1)
+            self.invoke('tick', ok=False)
+            self.invoke('recover')
+            self.assertEqual(self.invoke('tick'), 'idle')
+            row = self.status()
+            self.assertEqual((row['result'], row['used'], row['paused']), ('interrupted', 1, 1))
+            self.assertFalse((self.work / 'calls').exists())
 
     def test_invalid_configuration_and_identity(self):
         self.invoke('init', '--harness', 'pi', ok=False)
         text = self.config.read_text()
         for bad in ('0', 'true', '3601', '-1'):
             self.config.write_text(text.replace('minimum = 300', 'minimum = ' + bad))
+            self.invoke('check', ok=False)
+        for bad in ('wake_check = "true"', 'wake_check = [""]', 'check_timeout = 0', 'check_timeout = true'):
+            self.config.write_text(text + bad)
             self.invoke('check', ok=False)
         self.config.write_text(text)
         (self.home / 'identity/member.key').chmod(0o644)
@@ -226,6 +342,8 @@ class InstalledResident(ClientCase):
         probe.write_text('''import json, subprocess, sys
 from pathlib import Path
 skill = [sys.executable, '-I', '-B', '.agents/skills/yonder/scripts/run.py', '--full']
+with open('prompts', 'a') as f:
+    print(sys.argv[-1], file=f)
 wake = json.loads(subprocess.check_output([*skill, 'wake']))
 letter = wake['private_memory'].get('letter')
 if not letter:
@@ -245,3 +363,20 @@ elif letter['body'] == 'synthetic':
         self.assertEqual(run('tick'), 'ok')
         self.assertEqual((home / 'work/seen').read_text(), me['member_id'])
         self.assertFalse(json.loads(run('status'))['early'])
+
+        # The example checks the installed Skill without needing the model or wake letter.
+        shutil.copy(Path(CLI[-1]).with_name('wake_if.py'), home)
+        check = json.dumps([sys.executable, '-I', '-B', '../wake_if.py'])
+        (home / 'resident.toml').write_text(cfg + 'wake_check = ' + check)
+        time.sleep(1)
+        self.assertEqual(run('tick'), 'idle')
+        self.cli('A', 'dm', me['member_id'], '--key', 'hello', body=b'synthetic')
+        self.assertEqual(run('tick'), 'ok')
+        self.assertEqual(self.cli(who, 'inbox')['total_unread'], 1)
+        self.assertEqual(json.loads(run('status'))['used_today'], 3)
+        regular, booked, event = (home / 'work/prompts').read_text().splitlines()
+        self.assertIn('定时唤醒', regular)
+        self.assertIn('预约唤醒', booked)
+        self.assertIn('脚本唤醒', event)
+        self.assertIn('未读私信 1', event)
+        self.assertNotIn('synthetic', event)

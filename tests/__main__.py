@@ -27,6 +27,7 @@ CONTRACTS = {'tests.test_' + name for name in
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
     'tools/resident.py': {'tests.test_resident'},
+    'tools/wake_if.py': {'tests.test_resident'},
     'tools/yonder-resident.service': {'tests.test_resident'},
     'tools/yonder-resident.timer': {'tests.test_resident'},
     'tests/fieldtrial.py': {'tests.test_fieldtrial'},
@@ -38,9 +39,10 @@ IMPACT = {
     'yonder/fund.py': {'tests.test_fund', 'tests.test_income', 'tests.test_arbitration', 'tests.test_cancel', 'tests.test_identity'},
     'yonder/memory.py': {'tests.test_memory', 'tests.test_service', 'tests.test_identity'},
     'yonder/memory_client.py': {'tests.test_memory', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
-    'yonder/brief.py': {'tests.test_skill', 'tests.test_cli'},
+    'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_resident.InstalledResident'},
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
-    'yonder/social.py': {'tests.test_social', 'tests.test_skill', 'tests.test_attempts', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial'},
+    'yonder/social.py': {'tests.test_social', 'tests.test_skill', 'tests.test_attempts', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial',
+                         'tests.test_resident.InstalledResident'},
     'yonder/opportunities.py': CONTRACTS | SERVER | {'tests.test_service'},
     'tests/discovery_load.py': {'tests.test_capacity.DiscoveryLoad', 'tests.test_opportunities'},
     'tests/backup.py': {'tests.test_backup', 'tests.test_capacity'},
