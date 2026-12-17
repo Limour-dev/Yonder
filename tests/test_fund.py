@@ -117,7 +117,7 @@ class Fund(GuildTest):
 
         self.now = at(60)
         self.assertEqual(self.call(None, 'scan'), 1)
-        self.assert_assets(self.c, 250, frozen=650, escrow=650, giftable=250)
+        self.assert_assets(self.c, 250, frozen=750, escrow=650, giftable=250)
         self.reject('gift_limit', self.c, 'gift', dict(member_id=self.reviewer, amount_g=251))
         again = self.call(successor, 'take', take | dict(version=2), 'parent')
         self.assert_assets(successor, 850, frozen=150, escrow=150, giftable=400)
@@ -196,7 +196,7 @@ class Fund(GuildTest):
         snapshot = self.path.parent / 'stalled'
         backup(self.path, snapshot)
         self.path = snapshot
-        self.now = at(60 + 365 * 86400)
+        self.now = at(60 + 4 * 86400)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.assertEqual(self.call(*close), closed)
 
@@ -213,14 +213,14 @@ class Fund(GuildTest):
         self.reject('forbidden', self.a, 'claim-payment', ref)
         self.reject('forbidden', self.a, 'dispute', ref | dict(body='objection'))
         self.assertTrue(self.read(self.c, 'show', **submitted)['can_claim_payment'])
-        self.assert_assets(self.a, 910, frozen=20, reserved=20, giftable=310)
+        self.assert_assets(self.a, 910, frozen=90, reserved=90, giftable=310)
         self.assert_assets(self.c, 890, frozen=110, reserved=10, escrow=100, giftable=390)
-        self.assert_assets(previous, 800, giftable=200)
+        self.assert_assets(previous, 800, frozen=200, giftable=400)
         self.check_fund(250, 0, 650, 0, supply=4900)
 
         # Once B and C return, two separate cancellations race, as do acceptance and collection.
         cancel = self.b, 'cancel', waiting | dict(version=3)
-        self.reject('state_changed', self.b, 'cancel', reopened | dict(version=3))
+        self.assertTrue(self.read(self.b, 'show', **reopened)['can_cancel'])
         exits = [(*cancel, 'one'), (*cancel, 'two'), (self.b, 'accept', ref), (self.c, 'claim-payment', ref)]
         results = self.race(*exits)
         for pair in (results[:2], results[2:]):
@@ -249,11 +249,23 @@ class Fund(GuildTest):
             self.assertEqual(lock['kind'], 'lock')
         payment, = self.read(self.c, 'history', before=0, payments=True)['items']
         self.assertEqual((payment['amount_g'], payment['deposit_returned_g']), (440, 100))
-        self.assert_assets(self.a, 930, giftable=330)
+        self.assert_assets(self.a, 930, frozen=30, reserved=30, giftable=330)
         self.assert_assets(self.b, 1000, giftable=400)
         self.assert_assets(self.c, 1440, giftable=840)
-        self.assert_assets(previous, 800, giftable=200)
+        self.assert_assets(previous, 800, frozen=100, giftable=300)
         self.check_fund(400, 0, 200, 300, supply=4900)
+
+        # The reviewer need not return to refund the reopened pool.
+        self.now = at(60 + 365 * 86400)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        report = self.report()
+        self.assertEqual(report['budget']['released_g'], 400)
+        task = report['items'][1]
+        self.assertEqual((task['state'], task['refund_to'], task['refund_g']), ('cancelled', 'public_fund', 200))
+        self.assert_assets(self.a, 960, giftable=360)
+        self.assert_assets(previous, 900, giftable=300)
+        self.check_fund(600, 0, 0, 300, supply=4900)
 
     def test_official_default_fallback_splits_odd_initial_reward_into_open_budget(self):
         self.allocate()
@@ -397,9 +409,9 @@ class Fund(GuildTest):
         self.assertEqual(self.report()['items'][0]['state'], 'disputed')
         proposal = ref | dict(publisher_refund_g=300)
         offer = self.call(self.b, 'propose', proposal | dict(after_id=dispute['event_id']))
-        self.assert_assets(self.a, 950, giftable=350)
+        self.assert_assets(self.a, 950, frozen=50, reserved=50, giftable=350)
         self.assert_assets(self.b, 1000, giftable=400)
-        self.assert_assets(self.c, 800, frozen=100, escrow=100, giftable=300)
+        self.assert_assets(self.c, 800, frozen=200, escrow=100, giftable=400)
         settle = self.c, 'settle', proposal | dict(offer_id=offer['event_id'])
         receipt = self.call(*settle)
         self.check_fund(200, 500, 0, 200)
@@ -520,7 +532,7 @@ class FundCLI(ClientCase):
                 '--deposit', '10', '--duration-seconds', '60', '--key', 'p')
         task = self.cli(*post)
         self.stop()
-        self.start(self.guild)
+        self.start(self.guild, '--resume-timers')
         self.assertEqual(task, self.cli(*post))
         self.assertEqual(self.cli('A', 'close-budget', budget, '--key', 'c')['released_g'], 0)
         self.cli('A', 'cancel', task['task_id'], '--version', '1', '--key', 'x')

@@ -13,7 +13,7 @@ from .history import transfer_history
 from .store import Problem, connect, transfer, uid, utc_now, wallet
 from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_execution_time, check_open_time, checked_task,
                           delegated_action, dispute_details, execution_clock_ok, next_extension,
-                          next_open_version, refund_reward, task_by_id)
+                          cancel_task, next_open_version, task_by_id, waiting_terms)
 from .validation import MAX_DURATION, PAGE_SIZE, periods, validate
 
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
@@ -27,12 +27,13 @@ def contract_details(encoded):
         contract_visibility='members', delivery_visibility='parties',
         acceptance='manual_or_worker_claim_from_submission_plus_review_seconds',
         release='pay_reward_and_return_deposit_on_accept_or_undisputed_claim',
-        deadline='exclusive_from_take_utc', timeout='deposit_to_reward_reopen',
+        deadline='exclusive_from_take_utc', timeout='deposit_to_reward_if_reopened_else_refund',
         downtime='counts', timer_stops='on_submit',
-        cancellation=dict(who='publisher', when='before_first_take', refund='full_by_source'),
+        cancellation=dict(who='publisher', when='open_before_open_until', expiry='automatic',
+                          no_reopen='refund_all_including_deposit', refund='full_by_source'),
         abandon=dict(when='working_before_deadline', requires='nonblank_text_max_8192',
                      visibility='publisher_and_attempt_worker', refund='sum_floor_per_segment_unused_full_elapsed_zero',
-                     remainder='add_to_reward_and_reopen'),
+                     remainder='add_to_reward_if_reopened_else_refund'),
         extension=dict(when='working_before_deadline', period='append_extension_seconds_to_deadline',
                        additional_deposit='equal_to_total_deposit_g'),
         subcontract=False)
@@ -474,8 +475,8 @@ def query(db, actor, action, data, now, funds=None):
             # Historical link only: never inherit access to either contract's private data.
             result.update(db.execute('''SELECT task_id parent_task_id,version parent_version
                                         FROM attempts WHERE id=?''', (row['parent_attempt_id'],)).fetchone())
-        if executing:
-            result['next_extension'] = next_extension(row, result['terms'])
+        if executing and (extension := next_extension(row, result['terms'])):
+            result['next_extension'] = extension
         if actor in (row['publisher'], row['worker']):
             if row['state'] in ('completed', 'cancelled'):
                 result['closing'] = attempts.closing(db, actor, result, now)
@@ -544,16 +545,7 @@ def mutate(db, actor, action, data, guild, event, now):
         if not row['cancellable'] or row['version'] != data['version']:
             raise Problem(*CONFLICT)
         check_open_time(db, row, json.loads(row['terms']), now)
-        pool = 'reward:' + task
-        contributions = db.execute('''SELECT event_id,source,amount_g FROM transfers
-                                      WHERE destination=? AND kind='sponsor' ORDER BY seq''', (pool,)).fetchall()
-        refund = row['reward_g'] - sum(t['amount_g'] for t in contributions)
-        refund_reward(db, row, event, refund)
-        for contribution, source, amount in contributions:
-            transfer(db, event, 'sponsor_refund', contribution, pool, source, amount)
-        db.execute("UPDATE tasks SET state='cancelled',cancelled_at=? WHERE id=?", (now, task))
-        return task, {'task_id': task, 'version': row['version'], 'state': 'cancelled',
-                      'publisher_refund_g': refund}
+        return task, cancel_task(db, row, event, now)
     if action == 'decline-priority':
         row = task_by_id(db, data['task_id'])
         terms = json.loads(row['terms'])
@@ -578,6 +570,7 @@ def mutate(db, actor, action, data, guild, event, now):
         initial = data['reward_g']
         official = 'budget_id' in data
         terms = times | eligibility_terms(db, actor, data, now)
+        terms.update(waiting_terms(times, now))
         terms.update({k: data[k] for k in opportunities.LABELS if k in data})
         terms['allow_subcontract'] = data.get('allow_subcontract', False)
         terms['dispute'] = dict(max_publisher_refund_g=initial,
@@ -587,8 +580,8 @@ def mutate(db, actor, action, data, guild, event, now):
             terms['official'] = fund.authorize(db, actor, data)
         if 'juror_ids' in data:
             terms['arbitration'] = arbitration.options(db, actor, data)
-        seq = db.execute('''INSERT INTO tasks(id,publisher,version,state,created_at)
-                            VALUES (?,?,1,'open',?)''', (task, actor, now)).lastrowid
+        seq = db.execute('''INSERT INTO tasks(id,publisher,version,state,created_at,open_until)
+                            VALUES (?,?,1,'open',?,?)''', (task, actor, now, terms['open_until'])).lastrowid
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',
                    (task, data['title'], data['criteria'], data['reward_g'], data['deposit_g'],
                     encode(terms).decode(), data.get('parent_attempt_id')))

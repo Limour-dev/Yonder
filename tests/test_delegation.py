@@ -122,7 +122,7 @@ class Delegation(ContractCase):
                         self.assert_assets(self.b, 1500)
                     else:
                         loss = self.check_reopen(boundary, delta, leave, scan, used)
-                        self.assert_assets(self.b, 1000 - loss)
+                        self.assert_assets(self.b, 1000 - loss, frozen=loss)
                         self.assert_assets(self.a, 500, frozen=500, escrow=500 + loss)
                         self.check_retake(grants, self.b if boundary == 30 else self.d)
                     self.assert_assets(self.c, 1000)

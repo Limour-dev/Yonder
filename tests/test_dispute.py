@@ -498,7 +498,7 @@ class ReviewWindow(ContractCase):
         # payment changed neither the frozen amounts nor anyone's accrual.
         remainder = 390_000_001 * 10
         self.assert_assets(self.a, 500, frozen=500, escrow=600, remainder=remainder)
-        self.assert_assets(self.b, 900, remainder=remainder)
+        self.assert_assets(self.b, 900, frozen=100, remainder=remainder)
         self.assert_assets(self.c, 800, frozen=200, escrow=200, remainder=remainder)
         self.assert_ledger(3000)
         receipt = self.call(*op)

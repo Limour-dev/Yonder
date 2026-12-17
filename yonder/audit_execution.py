@@ -92,32 +92,50 @@ class Execution(Records):
     def take(self, data, actor, funding):
         at, obj = data['at'], data['attempt_id']
         deadline = deadline_after(at, funding.duration_seconds)
+        require(deadline <= funding.execution_until, 'take limit')
         self.record('attempts', obj, data['task_id'], funding.version, actor, at, deadline)
         return Attempt(obj, actor, funding.deposit, at, [(at, deadline, funding.deposit)])
 
-    def extend(self, attempt, data, seconds, seq):
+    def check_extension(self, attempt, funding):
+        end = deadline_after(attempt.deadline, funding.extension_seconds)
+        require(end <= funding.execution_until and end <= deadline_after(attempt.segments[0][0], 604800),
+                'extension limit')
+        return end
+
+    def extend(self, attempt, data, funding, seq):
         start = attempt.deadline
-        end = deadline_after(start, seconds)
+        end = self.check_extension(attempt, funding)
         require(data['add_deposit_g'] == attempt.locked and data['deadline_at'] == end, 'extension terms')
         self.record('extensions', attempt.id, start, end, seq)
         attempt.segments.append((start, end, attempt.locked))
         attempt.locked *= 2
 
-    def reopen(self, attempt, action, actor, data, at):
-        require(data['state'] == 'open' and data['deadline_at'] == attempt.deadline, 'reopen deadline')
+    def reopen(self, attempt, action, actor, data, at, funding):
+        require(data['deadline_at'] == attempt.deadline, 'reopen deadline')
         if action == 'timeout':
-            require(actor is None and at >= attempt.deadline and 'refund_g' not in data, 'premature timeout')
-            refund = 0
+            require(actor is None and at >= attempt.deadline, 'premature timeout')
+            ended, refund = attempt.deadline, 0
         else:
             require(actor == attempt.worker, 'abandon actor')
-            refund = attempt.refund(at)
-            require(data['refund_g'] == refund, 'deposit split')
+            ended, refund = at, attempt.refund(at)
+        until = deadline_after(ended, 604800)
+        if at >= until or deadline_after(at, funding.duration_seconds) > funding.execution_until:
+            require(data['state'] == 'cancelled', 'late reopen')
+            refund = attempt.locked
+        else:
+            require(data['state'] == 'open', 'missing reopen')
+            last = datetime.fromisoformat(funding.execution_until) - timedelta(seconds=funding.duration_seconds)
+            cutoff = (last + timedelta(microseconds=1)).isoformat(timespec='microseconds')
+            funding.open_until = min(until, cutoff)
+        require(data['refund_g'] == refund, 'deposit split')
         require(data['forfeit_g'] == attempt.locked - refund, 'deposit split')
         return refund
 
     def grant(self, obj, actor, data, attempt, funding, accounts):
         agent, permission = data['agent_id'], data['permission']
         amount = attempt.locked if permission == 'extend' else 0
+        if permission == 'extend':
+            self.check_extension(attempt, funding)
         duration = data['duration_seconds']
         require(type(duration) is int and 0 < duration <= MAX_DURATION, 'delegation duration')
         expires = deadline_after(data['at'], duration)

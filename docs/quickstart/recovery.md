@@ -63,6 +63,7 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 - `active_count`、`active_deposit_g`：在途限时尝试总数与累计押金，含延期追加；`earliest_deadline_at` 是最早的有效截止点，无在途计时则为 `null`。
 - `due_count`、`due_deposit_g`：其中在取样时已到期的笔数和押金。即使为零，只要仍有在途限时单，就要遵守[重启保护](timed.md#重启与恢复)。检查不会暂停计时或预测实际启动时的罚押。
 - 另看 `auctions`：未结算竞拍数 `active_count`、托管总额 `escrow_g`、最早截拍时间 `earliest_close_at`、已截拍数 `due_count`。有未结算竞拍也需要 `--resume-timers`。已有昵称的租期照常流逝，恢复后核对 `me` 和 `rare-names`。
+- `waiting_timers`：待接委托数 `active_count`、赏金池合计 `escrow_g`、最早待接截止 `earliest_open_until`、应退数 `due_count` 与金额 `due_refund_g`。首发和重开均须确认 `--resume-timers`。先排除漏接单、漏追加或漏撤单；停机计时，迟扫不延长待接窗口。
 - `bounty_timers`：在途开放悬赏数 `active_count`、托管 `escrow_g`、最早截稿和评审截止 `earliest_entry_until`、`earliest_review_until`，已截稿数 `entries_closed_count` 包含待退款数 `due_count`，应退 `due_refund_g`。有在途悬赏须确认 `--resume-timers`；先核对是否遗漏拒稿、授奖或撤回事件，扫描会全退已过评审期的未结赏金。
 - `reviews`：统计[无异议领款](dispute.md#约定无异议领款)等待期。已提交但尚未结算且无异议的笔数 `active_count`、最早可领取时间 `earliest_claimable_at`、已可领取笔数 `due_count`。有此类交付须确认 `--resume-timers`。恢复的快照可能早于异议或付款，先按尝试和事件 ID 核对；遗漏时不要启动。
 - `arbitration_timers`：按[补选与申诉](dispute.md#补选与申诉)的待投席位、未结未申诉初裁及[异议到期兜底](dispute.md#异议到期兜底)的自动结算点统计 `active_count`、`earliest_deadline_at`、`due_count`，不是案件数。没有仲裁员也可能有计时；同一时间的申诉截止和自动结算分别计数。保守计入候补耗尽的等待席位和已过期的申诉窗口。**启动扫描会对已到自动结算点的异议单划款**，不会代接单者领取无异议的赏金。先核对停机时间、异议、补选、投票、申诉、和解与结案收据，确认快照未遗漏变更后再用 `--resume-timers`。
@@ -187,7 +188,7 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 
 **前两份看起来都能接单，但第一份仍可能接受第 1 版请求并锁押金。** 若与留存收据不符，保持隔离，另找更新的成功备份。不要通过接单或撤单来试探。
 
-`reward_g` 是当前合同赏金，不是托管余额。和解也能产生退款，只有 `cancelled` 表示撤单。重开后 `attempt_id` 也可为 `null`，但 `can_cancel` 为 `false`。有当前尝试时可加 `--attempt-id` [核对该轮](#启动前只读核对限时尝试)；`pending_timeout` 表示已到执行截止点、尚未结算。
+`reward_g` 是当前合同赏金，不是托管余额。和解也能产生退款，只有 `cancelled` 表示撤单或到期退出。重开后 `attempt_id` 为 `null`，在待接期内也可撤单。有当前尝试时可加 `--attempt-id` [核对该轮](#启动前只读核对限时尝试)；`pending_timeout` 表示已到执行截止点、尚未结算。
 
 恢复后，按[撤单退款步骤](#验收付款与撤单退款核账)核对 A 的流水；若是 D 接单，D 用 `history --event-id NEXT_ID` 核对 `lock` 的金额与尝试 ID。用 `python3 -m tests tests.test_backup.PriorityRecovery` 在临时公会复现。
 

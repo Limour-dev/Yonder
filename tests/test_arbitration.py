@@ -87,7 +87,7 @@ class Arbitration(ContractCase):
         snapshot = self.path.parent / 'copy'
         backup(self.path, snapshot)
         self.path = snapshot
-        self.assertEqual(self.show()['terms'], agreed)
+        self.assertEqual(self.show()['terms'], agreed | dict(open_until=at(60 + 7 * 86400)))
         self.now = at(90)
         timers = inspect_guild(snapshot, clock=lambda: self.now)['arbitration_timers']
         self.assertEqual(timers, dict(active_count=1, due_count=1, earliest_deadline_at=at(90)))
@@ -98,7 +98,7 @@ class Arbitration(ContractCase):
                 self.call(None, 'scan')
             db.execute('DROP TRIGGER interrupt')
         self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
-        self.assert_assets(self.b, 700, frozen=200, escrow=200)
+        self.assert_assets(self.b, 700, frozen=300, escrow=200, giftable=100)
         self.reject('state_changed', self.a, 'arbitrate', self.request)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.assertEqual(self.show()['closing']['worker_reward_g'], 100)
@@ -294,7 +294,7 @@ class Arbitration(ContractCase):
             db.execute('DROP TRIGGER interrupt')
         self.assertEqual(self.show()['arbitration']['vote_count'], 2)
         self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
-        self.assert_assets(self.b, 700, frozen=200, escrow=200)
+        self.assert_assets(self.b, 700, frozen=300, escrow=200, giftable=100)
         receipt = self.call(last, 'vote', vote)
         self.assertEqual((receipt['worker_reward_g'], receipt['total_deposit_g']), (100, 200))
         self.assertEqual(self.show()['closing']['prior_forfeit_g'], 100)

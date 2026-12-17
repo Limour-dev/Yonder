@@ -27,7 +27,7 @@ ACTIVE = '''SELECT a.task_id,a.version,a.id attempt_id,a.deadline_at,
                    (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || a.id) total_deposit_g
             FROM tasks t JOIN effective_attempts a ON a.id=t.current_attempt
             WHERE t.state='working' '''
-DUE = f'''SELECT d.*,c.reward_g,c.terms
+DUE = f'''SELECT d.*,c.reward_g,c.terms,(SELECT worker FROM attempts WHERE id=d.attempt_id) worker
           FROM ({ACTIVE} AND a.deadline_at<=? ORDER BY a.deadline_at LIMIT ?) d
           JOIN contracts c ON c.task_id=d.task_id AND c.version=d.version
           ORDER BY d.deadline_at'''
@@ -41,6 +41,8 @@ def task_by_id(db, task):
 
 
 def check_open_time(db, row, terms, now):
+    if now >= terms['open_until']:
+        raise Problem('expired', 'the waiting period ended; refund pending', 409)
     if not open_clock_ok(db, row, terms, now):
         raise Problem('clock_error', 'server time precedes current contract version', 409)
 
@@ -51,28 +53,68 @@ def next_open_version(db, row, terms, increase=0):
                                     SELECT task_id,version+1,title,criteria,reward_g+?,deposit_g,?,parent_attempt_id
                                     FROM contracts WHERE task_id=? AND version=? RETURNING title,criteria''',
                                  (increase, terms, task, row['version'])).fetchone()
-    seq = db.execute("""UPDATE tasks SET state='open',version=version+1,current_attempt=NULL
-                        WHERE id=? RETURNING seq""", (task,)).fetchone()[0]
-    opportunities.index_open(db, seq, json.loads(terms), title, criteria)
+    rules = json.loads(terms)
+    seq = db.execute("""UPDATE tasks SET state='open',version=version+1,current_attempt=NULL,open_until=?
+                        WHERE id=? RETURNING seq""", (rules['open_until'], task)).fetchone()[0]
+    opportunities.index_open(db, seq, rules, title, criteria)
     return {'task_id': task, 'state': 'open', 'version': row['version'] + 1,
             'reward_g': row['reward_g'] + increase}
 
 
-def reopen(db, row, event, refund):
+WEEK = 7 * 86400
+
+
+def waiting_terms(times, now):
+    if max(times['duration_seconds'], times['extension_seconds']) > WEEK:
+        raise Problem('invalid_duration', 'execution and extension periods cannot exceed seven days')
+    return dict(window_rule='exclusive-window-v1', open_until=deadline_after(now, 2 * WEEK),
+                execution_until=deadline_after(now, 30 * 86400), attempt_limit_seconds=WEEK)
+
+
+def cancel_task(db, row, event, now):
+    task = row['task_id']
+    pool = 'reward:' + task
+    initial = db.execute("SELECT amount_g FROM transfers WHERE kind='fund' AND reference=?", (task,)).fetchone()[0]
+    refund_reward(db, row, event, initial)
+    # References are the original sponsorship event or the forfeiting attempt.
+    # Never return penalties to the now-closed deposit account.
+    extras = db.execute('''SELECT t.kind,t.reference,t.source,t.amount_g,a.worker FROM transfers t
+                           LEFT JOIN attempts a ON a.id=t.reference AND t.kind='forfeit'
+                           WHERE t.destination=? AND +t.kind IN ('sponsor','forfeit') ORDER BY t.seq''', (pool,)).fetchall()
+    for kind, ref, source, amount, worker in extras:
+        destination = source if kind == 'sponsor' else 'wallet:' + worker
+        transfer(db, event, kind + '_refund', ref, pool, destination, amount)
+    db.execute("UPDATE tasks SET state='cancelled',current_attempt=NULL,cancelled_at=? WHERE id=?", (now, task))
+    return dict(task_id=task, version=row['version'], state='cancelled', publisher_refund_g=initial)
+
+
+def reopen(db, row, event, now, refund):
     task, attempt = row['task_id'], row['attempt_id']
+    terms = json.loads(row['terms'])
+    # Timeout starts the next window at the contractual deadline, not scan time.
+    # A take ending exactly on day 30 fits. Use an exclusive microsecond cutoff.
+    latest = datetime.fromisoformat(terms['execution_until']) - timedelta(seconds=terms['duration_seconds'])
+    terms['open_until'] = min(deadline_after(min(now, row['deadline_at']), WEEK),
+                              (latest + timedelta(microseconds=1)).isoformat(timespec='microseconds'))
+    terminal = now >= terms['open_until']
+    if terminal:
+        refund = row['total_deposit_g']
     deposit = 'deposit:' + attempt
     forfeit = row['total_deposit_g'] - refund
     if refund:
         transfer(db, event, 'return', attempt, deposit, 'wallet:' + row['worker'], refund)
     if forfeit:
         transfer(db, event, 'forfeit', attempt, deposit, 'reward:' + task, forfeit)
-    return next_open_version(db, row, row['terms'], forfeit) | {
-        'attempt_id': attempt, 'deadline_at': row['deadline_at'], 'forfeit_g': forfeit}
+    if terminal:
+        result = cancel_task(db, row, event, now)
+    else:
+        result = next_open_version(db, row, encode(terms).decode(), forfeit)
+    return result | dict(attempt_id=attempt, deadline_at=row['deadline_at'], forfeit_g=forfeit, refund_g=refund)
 
 
 def timeout(db, row, now):
     event = uid()
-    result = reopen(db, row, event, refund=0)
+    result = reopen(db, row, event, now, refund=0)
     db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
                   VALUES (?,'timeout',?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
 
@@ -84,6 +126,14 @@ def expire_due(directory, *, clock=utc_now, connection=None):
         rows = db.execute(DUE, (now, PAGE_SIZE)).fetchall()
         for row in rows:
             timeout(db, row, now)
+        waiting = db.execute('''SELECT id task_id,version,open_until FROM tasks
+                                WHERE state='open' AND open_until<=? ORDER BY open_until,seq LIMIT ?''',
+                             (now, PAGE_SIZE)).fetchall()
+        for row in waiting:
+            event = uid()
+            result = cancel_task(db, row, event, now) | dict(open_until=row['open_until'])
+            db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
+                          VALUES (?,'expire-task',?,?,?)''', (event, row['task_id'], now, encode(result).decode()))
         awards = names.sweep(db, now, PAGE_SIZE)
         refunds = bounties.sweep(db, now, PAGE_SIZE)
         releases = db.execute('''SELECT * FROM pending_releases WHERE release_at<=?
@@ -91,7 +141,7 @@ def expire_due(directory, *, clock=utc_now, connection=None):
         for timer in releases:
             release_due(db, task_by_id(db, timer['task_id']), timer, now)
         db.commit()
-        return len(rows) + awards + refunds + len(releases)
+        return len(rows) + len(waiting) + awards + refunds + len(releases)
 
 
 def checked_task(db, actor, action, data, now):
@@ -144,6 +194,8 @@ def delegated_action(db, actor, action, data, event, now):
         row = checked_task(db, actor, 'submit', data, now)
         if row['state'] == 'working':
             check_execution_time(db, row, now)
+            if data['permission'] == 'extend' and not next_extension(row, json.loads(row['terms'])):
+                raise Problem(*CONFLICT)
         return delegation.grant(db, actor, data, event, now, row)
     grant = delegation.authorize(db, actor, action, data, now)
     principal, obj = grant['principal_id'], grant['delegation_id']
@@ -163,8 +215,10 @@ def delegated_action(db, actor, action, data, event, now):
 
 def next_extension(row, terms):
     total = row['total_deposit_g']
-    return {'add_deposit_g': total, 'total_deposit_g': total * 2,
-            'deadline_at': deadline_after(row['deadline_at'], terms['extension_seconds'])}
+    end = deadline_after(row['deadline_at'], terms['extension_seconds'])
+    if end > min(terms['execution_until'], deadline_after(row['taken_at'], terms['attempt_limit_seconds'])):
+        return None
+    return {'add_deposit_g': total, 'total_deposit_g': total * 2, 'deadline_at': end}
 
 
 def execution_clock_ok(db, row, now):
@@ -394,6 +448,8 @@ def advance(db, row, actor, action, data, event, now):
             raise Problem(*CONFLICT)
         check_execution_time(db, row, now)
         extension = next_extension(row, terms)
+        if not extension:
+            raise Problem(*CONFLICT)
         start, deadline = deadline, extension['deadline_at']
         lock = transfer(db, event, 'lock', attempt + ':' + start,
                         'wallet:' + actor, 'deposit:' + attempt, total)
@@ -406,7 +462,7 @@ def advance(db, row, actor, action, data, event, now):
         check_execution_time(db, row, now)
         refund = abandonment_refund(db, row, now)
         db.execute('INSERT INTO failure_notes VALUES (?,?,?)', (attempt, event, data['body']))
-        return attempt, reopen(db, row, event, refund) | {'refund_g': refund}
+        return attempt, reopen(db, row, event, now, refund)
     elif action == 'submit':
         if row['state'] != 'working':
             raise Problem(*CONFLICT)

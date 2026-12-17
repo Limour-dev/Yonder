@@ -497,7 +497,7 @@ class TwoClients(ClientCase):
         self.cli('B', 'set-preferences', '--tag', '地理', '--exclude-tag', '草稿', '--language', 'en',
                  '--key', 'prefs', '--ack-storage')
         self.stop()
-        self.start(self.guild)
+        self.start(self.guild, '--resume-timers')
         self.assertEqual(self.cli('B', 'lobby')['opportunities'],
                          {'total': 1, 'reason_counts': dict(target=0, priority=0, preference=0, keyword=1)})
         page = self.cli('B', 'opportunities')
@@ -513,7 +513,7 @@ class TwoClients(ClientCase):
         dismiss = ('dismiss', task, '--version', '1', '--key', 'skip')
         receipt = self.cli('B', *dismiss)
         self.stop()
-        self.start(self.guild)
+        self.start(self.guild, '--resume-timers')
         self.assertEqual(receipt, self.cli('B', *dismiss))
         self.assertEqual(confirmed, self.cli('B', *seen))
         self.assertEqual(self.cli('B', 'opportunities', '--new')['total'], 0)
@@ -646,7 +646,7 @@ class TwoClients(ClientCase):
         receipt = self.cli('B', *abandon, body=note)
         self.assertEqual(receipt['refund_g'] + receipt['forfeit_g'], 100)
         self.assertNotIn('current', self.cli('B', '--brief', 'situation'))
-        self.restore_snapshot('abandoned')
+        self.restore_snapshot('abandoned', '--resume-timers')
         self.assertEqual(self.cli('B', *abandon, body=note), receipt)
         record = self.cli('B', 'attempts', '--before', '0')
         self.assertEqual(record['counts']['abandoned'], 1)
@@ -664,11 +664,11 @@ class TwoClients(ClientCase):
                          dict(postings=1, reviews=0, publisher_funding_g=200, prior_forfeit_g=0))
         parent, = self.cli('A', 'postings')['items']
         self.assertEqual((parent['task_id'], parent['state'], parent['version']), (task, 'open', 2))
-        self.assertFalse(parent['can_cancel'])
+        self.assertTrue(parent['can_cancel'])
         self.assertEqual(self.cli('A', 'failures', task)['items'][0]['body'], note.decode())
         self.check_funds(500, 700 + receipt['refund_g'], receipt['reward_g'] + 200)
         self.assertEqual(self.cli('A', 'ubi')['owned_g'], 1000)
-        self.assertEqual(self.cli('B', 'ubi')['owned_g'], 1000 - receipt['forfeit_g'])
+        self.assertEqual(self.cli('B', 'ubi')['owned_g'], 1000)
         self.assertEqual(self.cli('B', *args), post)
         self.assertEqual([t['task_id'] for t in self.cli('C', 'list', *link)['items']], [post['task_id']])
         claim = self.cli('C', 'take', post['task_id'], '--version', '1', '--key', 'take')['attempt_id']
@@ -712,9 +712,9 @@ class TwoClients(ClientCase):
             closing = self.cli(actor, 'show', post['task_id'])['closing']
             self.assertEqual((closing['closing_event_id'], closing[amount]), (latest['closing_event_id'], expected))
         self.assertEqual(latest['deposit_returned_g'], child['total_deposit_g'])
-        self.restore_snapshot('child-paid')
+        self.restore_snapshot('child-paid', '--resume-timers')
         self.assertEqual(self.cli('B', 'accept', claim, '--key', 'pay'), paid)
-        for actor, owned in (('A', 1000), ('B', 800 - receipt['forfeit_g']), ('C', 1200)):
+        for actor, owned in (('A', 1000), ('B', 800), ('C', 1200)):
             self.assertEqual(self.cli(actor, 'ubi')['owned_g'], owned)
         self.assertEqual(self.cli('C', 'credit')['credit'], dict(version=1, level='unrated', samples=1, score=100))
         self.assertEqual(self.cli('B', 'credit')['credit'], dict(version=1, level='unrated', samples=1, score=0))

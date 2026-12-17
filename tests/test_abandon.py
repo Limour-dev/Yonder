@@ -47,7 +47,7 @@ class Abandon(ContractCase):
         self.assertEqual(receipt, retry)
         self.assertEqual((receipt['refund_g'], receipt['forfeit_g'], receipt['reward_g']), (70, 30, 530))
         self.assert_assets(self.a, 500, frozen=500, escrow=530, remainder=remainder)
-        self.assert_assets(self.b, 970, remainder=remainder)
+        self.assert_assets(self.b, 970, frozen=30, remainder=remainder)
         history = self.call(self.b, 'history', {'before': 0})
         self.assertEqual([(r['kind'], r['amount_g'], r['available_delta_g'], r['escrow_delta_g'])
                           for r in history['items'] if r['event_id'] == receipt['event_id']],

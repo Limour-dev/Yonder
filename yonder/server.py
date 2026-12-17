@@ -14,7 +14,7 @@ from .attempts import inspect_attempt
 from .common import MAX_BODY, PORT, WRITES, encode, rpc_body_size, unique_fields
 from .httpd import Connections, read_body
 from .identity import fingerprint, verify
-from .opportunities import priority_active
+from .opportunities import open_clock_ok, priority_active
 from . import rpc
 from .sealed import node_private_key
 from .service import execute
@@ -195,9 +195,9 @@ class GuildServer:
     async def serve(self, bind, port, *, resume_timers=False):
         # Check the actual recovery directory before binding or running any settlement.
         report = await asyncio.to_thread(inspect_guild, self.directory)
-        timers = ('timers', 'reviews', 'arbitration_timers', 'auctions', 'bounty_timers')
+        timers = ('timers', 'waiting_timers', 'reviews', 'arbitration_timers', 'auctions', 'bounty_timers')
         if not resume_timers and any(report[key]['active_count'] for key in timers):
-            raise ValueError('timed attempts, review windows, arbitration timers, bounties or auctions pending; run inspect and check '
+            raise ValueError('timed attempts, review windows, arbitration timers, waiting tasks, bounties or auctions pending; run inspect and check '
                              'clock and outage before --resume-timers (downtime counts, funds at risk)')
         clients = Connections(self.dispatch)
         listener = await asyncio.start_server(clients, bind, port, start_serving=False)
@@ -233,7 +233,7 @@ def inspect_states(db, query, ids, *params):
 
 
 def inspect_task(db, task_id, now):
-    row = db.execute('''SELECT t.state,t.version,t.cancellable,t.current_attempt attempt_id,a.deadline_at,
+    row = db.execute('''SELECT t.id task_id,t.created_at,t.state,t.version,t.cancellable,t.current_attempt attempt_id,a.deadline_at,
                                c.reward_g,c.terms,coalesce(r.amount_g,0) publisher_refund_g
                         FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
                         LEFT JOIN effective_attempts a ON a.id=t.current_attempt
@@ -252,7 +252,7 @@ def inspect_task(db, task_id, now):
         priority = 'active' if priority_active(terms, now) else 'expired'
     else:
         priority = 'none'
-    return dict(state=state, version=row['version'], can_cancel=bool(row['cancellable']),
+    return dict(state=state, version=row['version'], can_cancel=bool(row['cancellable']) and open_clock_ok(db, row, terms, now),
                 attempt_id=row['attempt_id'], reward_g=row['reward_g'], publisher_refund_g=row['publisher_refund_g'],
                 priority_state=priority, priority_until=terms.get('priority_until'),
                 priority_declined_at=terms.get('priority_declined_at'))
@@ -291,6 +291,12 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
                                         count(*) FILTER (WHERE closes_at<=?) due_count
                                  FROM name_bids''', (now,)).fetchone()
         report = dict(identity) | {'as_of': now, 'issued_g': issued, 'timers': dict(timers), 'auctions': dict(auctions)}
+        report['waiting_timers'] = dict(db.execute('''
+            SELECT count(*) active_count,min(t.open_until) earliest_open_until,coalesce(sum(c.reward_g),0) escrow_g,
+                   count(*) FILTER (WHERE t.open_until<=:now) due_count,
+                   coalesce(sum(c.reward_g) FILTER (WHERE t.open_until<=:now),0) due_refund_g
+            FROM tasks t JOIN contracts c ON t.id=c.task_id AND t.version=c.version WHERE t.state='open' ''',
+            {'now': now}).fetchone())
         report['bounty_timers'] = dict(db.execute('''
             SELECT count(*) active_count,coalesce(sum(reward_g),0) escrow_g,
                    min(entry_until) earliest_entry_until,min(review_until) earliest_review_until,
@@ -371,7 +377,7 @@ def main():
     serve.add_argument('--container', action='store_true',
                        help='bind all IPv4 inside an isolated container only; publish to loopback')
     serve.add_argument('--resume-timers', action='store_true',
-                       help='confirm downtime counts for outstanding timed attempts, review windows, arbitration timers, bounties and auctions')
+                       help='confirm downtime counts for outstanding timed attempts, review windows, arbitration timers, waiting tasks, bounties and auctions')
     save = commands.add_parser('backup', help='snapshot database into a NEW directory')
     save.add_argument('directory', type=Path)
     save.add_argument('target', type=Path)

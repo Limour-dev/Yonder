@@ -5,12 +5,12 @@ from datetime import datetime, timedelta
 from .store import Problem, balance, transfer
 
 DAY_US = 86_400_000_000
-MAX_SPONSORSHIPS = 16  # Keep a cancellation, including every refund, within one history page.
+MAX_SPONSORSHIPS = 16
 
 # Funding, deposits and bids move between the member's own accounts. Only actual
 # spending changes ownership. The publisher never owns penalties or top-ups.
-# A sponsor's contribution is reserved until the first take; thereafter it is
-# spent, even across reopens. A cancelled contribution never leaves ownership.
+# Refundable contributions and prior deposits remain their owners' frozen
+# assets until paid. Each outstanding voluntary contribution reserves surplus.
 CHANGES = '''
     WITH changes(seq,delta,claimed,reserved) AS (
         SELECT seq,amount_g,kind='ubi',0 FROM transfers
@@ -18,7 +18,7 @@ CHANGES = '''
         UNION ALL
         SELECT t.seq,-t.amount_g,0,0 FROM transfers t
         WHERE t.source IN (SELECT id FROM accounts WHERE owner=?1)
-          AND +t.kind IN ('gift','bounty_pay','forfeit','name_rent','memory_rent')
+          AND +t.kind IN ('gift','bounty_pay','name_rent','memory_rent')
         UNION ALL
         -- Both pay and treasury can occur in one closing event. Charge the
         -- personal stake net of its refund once, not the whole reward pool.
@@ -30,13 +30,13 @@ CHANGES = '''
         WHERE f.source='wallet:' || ?1 AND +f.kind='fund'
           AND (p.seq IS NOT NULL OR t.seq IS NOT NULL)
         UNION ALL
-        SELECT max(s.seq,coalesce(l.seq,0)),iif(l.seq IS NULL,0,-s.amount_g),0,
-               iif(l.seq IS NULL,s.amount_g,0)
-        FROM transfers s JOIN events e ON e.id=s.event_id
-        JOIN tasks t ON t.id=e.object_id AND t.state!='cancelled'
-        LEFT JOIN transfers l ON l.kind='lock' AND l.reference=(
-            SELECT id FROM attempts WHERE task_id=t.id ORDER BY version LIMIT 1)
-        WHERE s.source='wallet:' || ?1 AND +s.kind='sponsor'
+        SELECT coalesce(p.seq,s.seq),iif(p.seq IS NULL,0,-s.amount_g),0,
+               iif(p.seq IS NULL AND s.kind='sponsor',s.amount_g,0)
+        FROM transfers s JOIN tasks t ON t.id=substr(s.destination,8)
+        LEFT JOIN transfers p ON p.kind='pay' AND p.reference=t.id
+        LEFT JOIN transfers r ON r.kind=s.kind || '_refund' AND r.reference=s.reference
+        WHERE s.source IN (SELECT id FROM accounts WHERE owner=?1)
+          AND +s.kind IN ('sponsor','forfeit') AND r.seq IS NULL
     )
     SELECT e.created_at,c.delta,c.claimed,c.reserved FROM changes c
     JOIN transfers t ON t.seq=c.seq JOIN events e ON e.id=t.event_id ORDER BY c.seq

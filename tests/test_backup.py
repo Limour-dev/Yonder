@@ -298,6 +298,8 @@ class PriorityRecovery(BackupWindow):
                          ('pending_timeout', 'active', take['attempt_id']))
         self.assertEqual(self.call(None, 'scan'), 1)
         self.call(self.b, 'decline-priority', dict(task_id=task, version=2))
+        live = server.inspect_guild(self.path, clock=lambda: self.now, task_ids=[task])
+        self.assertTrue(live['task_states'][task]['can_cancel'])
         report = json.loads(subprocess.check_output([
             sys.executable, '-m', 'yonder.server', 'inspect', self.path,
             '--task-id', task, '--task-id', take['attempt_id'], '--attempt-id', take['attempt_id'],
@@ -305,7 +307,7 @@ class PriorityRecovery(BackupWindow):
         self.assertEqual(report['attempt_states'][take['attempt_id']]['reopened_version'], 2)
         self.assertEqual(report['task_states'], {
             take['attempt_id']: {'state': 'missing'},
-            task: dict(state='open', version=3, can_cancel=False, reward_g=600, publisher_refund_g=0,
+            task: dict(state='open', version=3, can_cancel=at(60) <= report['as_of'] < at(60 + 7 * 86400), reward_g=600, publisher_refund_g=0,
                        attempt_id=None, priority_state='declined', priority_until=at(120), priority_declined_at=at(60)),
         })
 
@@ -609,7 +611,7 @@ class SubcontractRecovery(BackupWindow, ContractCase):
                 self.assertEqual(report['timers']['due_deposit_g'], 0 if failed else 100)
                 self.assert_assets(self.a, 500, frozen=500, escrow=500 + lost, giftable=100)
                 available, frozen = contractor_balance
-                self.assert_assets(self.b, available, frozen=frozen, escrow=frozen, giftable=0 if accepted else 100)
+                self.assert_assets(self.b, available, frozen=frozen + lost, escrow=frozen, giftable=0 if accepted else 100)
                 if accepted:
                     self.assert_assets(self.c, 1200, giftable=300)
                 else:

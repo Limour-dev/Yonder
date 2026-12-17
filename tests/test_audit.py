@@ -40,6 +40,21 @@ class LedgerAudit(ContractCase):
             self.assertNotIn('private-marker', str(failure.exception))
             self.assertEqual(db.total_changes, 0)
 
+    def test_waiting_timers_and_refunds_replayed_from_original_events(self):
+        self.start_contract(DURATION)
+        self.now = at(60)
+        self.call(None, 'scan')
+        self.call(self.a, 'sponsor', self.task | dict(version=2, amount_g=50))
+        self.damaged('waiting timer', 'UPDATE tasks SET open_until=?', (at(60),))
+        self.damaged('execution windows', "UPDATE contracts SET terms=json_set(terms,'$.execution_until',?) "
+                     'WHERE version=2', (at(31 * 86400),))
+        self.now = at(60 + 7 * 86400)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.damaged('task expiry', "UPDATE events SET created_at=? WHERE action='expire-task'", (at(61),))
+        self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='forfeit_refund'",
+                     ('wallet:' + self.read(self.a, 'me')['member_id'],))
+        self.assert_ledger(2000)
+
     def test_same_read_snapshot_during_commit(self):
         with store.connect(self.path, readonly=True) as db:
             with self.assertRaisesRegex(audit.AuditError, 'snapshot'):

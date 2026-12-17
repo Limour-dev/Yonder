@@ -136,7 +136,7 @@ python3 -m yonder post '翻译' --criteria '把 Hello, world! 译成中文，保
 
 在 A 的终端运行 `python3 -m yonder postings`，或在网页点「待接与执行中」。只列本人发布、尚未交付也未撤单的委托，包括自己出资的子单。点「查看当前委托」或运行 `python3 -m yonder show TASK_ID` 核对最新版本和条款。
 
-- `open`：等待接单。`can_cancel` 为 `true` 时可[撤单并取回赏金](#撤单并取回赏金)。重开单仍是 `open`，但不能撤单。
+- `open`：等待接单。`can_cancel` 为 `true` 时可[撤单并取回赏金](#撤单并取回赏金)。重开也可撤，待接到期但尚未扫描时仍显示 `open`，不能再操作。
 - `working`：`worker` 是当前接单者的成员 ID，`attempt_id` 是本轮尝试。`deadline_at` 为含延期的执行截止时间。
 - `pending_timeout`：已到截止点，服务端尚未结算。查询不会触发罚押或重开。稍后刷新，重开后看新版本和赏金，不再显示上一轮接单者。
 
@@ -219,7 +219,7 @@ python3 -m yonder history --payments-with MEMBER_ID
 
 **知道委托 ID 时**，双方各自运行 `python3 -m yonder show "$TASK"`，核对 `attempt_id` 和 `closing.closing_event_id` 是否一致。网页在委托详情里点「核对本次结案流水」。两人看到的是同一结案事件，但流水不必相同：
 
-- 发布者看 `publisher_spent_g`（本人实付）、`publisher_refund_g`（退款）和 `prior_forfeit_g`（历史罚押）。首次接单前撤单时只有发布者能查结案明细。
+- 发布者看 `publisher_spent_g`（本人实付）、`publisher_refund_g`（退款）和 `prior_forfeit_g`（历史罚押）。撤单或到期退款时只有发布者能查结案明细。
 - 最终接单者看 `worker_reward_g`（实收赏金）和 `deposit_returned_g`（退押）。全额退款的和解也会退押；历史罚押可能让实收赏金高于发布者实付。
 
 `show` 只查当前版本。放弃或超时后原委托重开，要用 `attempt 原尝试ID` 查[旧轮退罚](#核对本人履约记录)。
@@ -269,7 +269,7 @@ python3 -m yonder history --task-id "$TASK"
 
 ## 撤单并取回赏金
 
-如果发错了单，发布者可以在**首次接单前**撤单。在网页详情点「撤单并取回赏金」，或使用以下命令。撤单不可恢复，合同仍对成员可见。
+如果发错了单，发布者可以在**首发和重开的待接期内**撤单。在网页详情点「撤单并取回赏金」，或使用以下命令。撤单不可恢复，合同仍对成员可见。
 
 ```sh
 TASK='替换为发单返回的 task_id'
@@ -282,13 +282,13 @@ python3 -m yonder history
 
 成功后状态为 `cancelled`，`show` 可查 `cancelled_at`。按收据的 `event_id` 用 `history --event-id` 查 `return`，流水的 `amount_g` 和收据的 `publisher_refund_g` 都应等于原赏金。[公众追加](income.md)另记 `sponsor_refund`，各笔原路退还。重新发布须用新的发单键。
 
-不要只看 `open` 或版本号。指定成员放弃优先权会换版本，不算接单；超时或主动放弃重开则已经有人接过，不能撤单。收到 `state_changed` 先刷新 `show`，不要自动换版本重发。
+核对 `terms.open_until` 和 `can_cancel`。指定成员放弃优先权、公众追加只换版本，不重新计时。超时或主动放弃重开后，历史罚押随撤单逐笔退回原接单者（`forfeit_refund`），不归发布者。收到 `state_changed` 或 `expired` 先刷新 `show`，不要自动换版本重发。
 
 ## 发单结案记录
 
 [官方委托](fund.md)的发单结案记录及发布者的 `show.closing` 带 `budget_id`。此时 `publisher_*` 金额归项目，不是个人收支；验收人要查 `budget BUDGET_ID`，不是个人 `history`。接单者的 `history --payments` 中，公款支付的 `counterparty_id` 为 `null`，不归到与某位成员之间的赏金往来。
 
-运行 `python3 -m yonder outcomes`，或在网页点「发单结案记录」。只列自己发布的已结案委托，包括自筹子单。`accepted` 是手动验收，`claimed` 是约定等待期满后无异议领款，`settled` 是双方和解，`arbitrated` 是[仲裁结案](dispute.md#正式仲裁)，`fallback` 是[异议到期兜底](dispute.md#异议到期兜底)，`cancelled` 是首次接单前撤单。即使全额退款，和解也不会记作撤单。
+运行 `python3 -m yonder outcomes`，或在网页点「发单结案记录」。只列自己发布的已结案委托，包括自筹子单。`accepted` 是手动验收，`claimed` 是约定等待期满后无异议领款，`settled` 是双方和解，`arbitrated` 是[仲裁结案](dispute.md#正式仲裁)，`fallback` 是[异议到期兜底](dispute.md#异议到期兜底)，`cancelled` 是撤单或到期退款。即使全额退款，和解也不会记作撤单。
 
 - **我花了多少？** 原出资 `publisher_funding_g` 减退款 `publisher_refund_g` 等于实付 `publisher_spent_g`。撤单实付为零，没有接单者或尝试 ID。
 - **对方拿到多少？** 实收赏金 `worker_reward_g` 在非撤单时等于初赏实付减去入库额 `treasury_g`，再加历史罚押 `prior_forfeit_g` 及公众追加 `sponsored_g`（即使发布者本人追加也另计），不含退押。例如出资 500 G，前一轮超时罚押 100 G，最终和解退回 125 G，本人实付 375 G，接单者实收赏金 475 G。

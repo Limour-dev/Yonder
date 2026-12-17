@@ -109,7 +109,7 @@ def receipt(r):
 
 
 TRANSFERS = {'grant': '入会金', 'fund': '托管赏金', 'lock': '锁押', 'pay': '赏金', 'return': '退回',
-             'forfeit': '罚押', 'ubi': '基本保障', 'gift': '赠予', 'sponsor': '追加赏金', 'sponsor_refund': '退还追加',
+             'forfeit_refund': '退回历史罚押', 'forfeit': '罚押', 'ubi': '基本保障', 'gift': '赠予', 'sponsor': '追加赏金', 'sponsor_refund': '退还追加',
              'treasury': '入公会基金', 'bounty_fund': '悬赏托管', 'bounty_pay': '悬赏支付', 'bounty_refund': '悬赏退款',
              'name_bid': '昵称竞价', 'name_refund': '竞价退款', 'name_rent': '昵称租金', 'memory_rent': '记忆租金'}
 

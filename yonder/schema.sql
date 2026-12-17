@@ -44,6 +44,7 @@ CREATE TABLE tasks (
     created_at TEXT NOT NULL,
     completed_at TEXT,
     cancelled_at TEXT,
+    open_until TEXT NOT NULL,
     CHECK ((state IN ('open','cancelled')) = (current_attempt IS NULL)),
     CHECK ((state = 'cancelled') = (cancelled_at IS NOT NULL)),
     CHECK ((state = 'completed') = (completed_at IS NOT NULL)),
@@ -70,6 +71,7 @@ BEGIN
     DELETE FROM open_signatures WHERE seq=OLD.seq;
 END;
 CREATE INDEX open_tasks ON tasks(seq) WHERE state='open';
+CREATE INDEX open_deadlines ON tasks(open_until,seq) WHERE state='open';
 CREATE TABLE contracts (
     task_id TEXT NOT NULL REFERENCES tasks(id),
     version INTEGER NOT NULL,
@@ -116,7 +118,7 @@ CREATE TABLE events (
     object_id TEXT NOT NULL,
     created_at TEXT NOT NULL,
     result TEXT NOT NULL,
-    CHECK ((action IN ('seed-fund','timeout','award-name','expire-bounty','award-dispute','fallback-dispute')) = (actor IS NULL)),
+    CHECK ((action IN ('seed-fund','timeout','expire-task','award-name','expire-bounty','award-dispute','fallback-dispute')) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (request_key IS NULL)),
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
@@ -707,12 +709,7 @@ CREATE TABLE disputes (
 CREATE VIEW effective_tasks AS
     SELECT t.seq,t.id,t.publisher,t.version,t.current_attempt,t.created_at,t.completed_at,
            t.cancelled_at,
-           -- A post always funds the pool once. Neither a new version nor an
-           -- unchanged reward proves that nobody has ever taken the task.
-           CASE WHEN t.state='open' AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.task_id=t.id)
-                THEN NOT EXISTS (SELECT 1 FROM transfers WHERE destination='reward:' || t.id
-                                 AND kind NOT IN ('fund','sponsor'))
-                ELSE 0 END cancellable,
+           t.state='open' cancellable,
            t.state base_state,
            CASE WHEN t.state='submitted' AND d.attempt_id IS NOT NULL THEN 'disputed'
                 ELSE t.state END state
@@ -827,7 +824,7 @@ CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);
 CREATE TABLE transfers (
     seq INTEGER PRIMARY KEY,
     event_id TEXT NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    kind TEXT NOT NULL CHECK (kind IN ('grant','fund','lock','pay','return','forfeit',
+    kind TEXT NOT NULL CHECK (kind IN ('grant','fund','lock','pay','return','forfeit','forfeit_refund',
                                       'ubi','gift','sponsor','sponsor_refund','treasury',
                                       'bounty_fund','bounty_pay','bounty_refund',
                                       'seed_fund','allocate','release_budget',

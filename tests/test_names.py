@@ -163,6 +163,7 @@ class Names(GuildTest):
     def test_expiry_without_scan_unique_reassignment_does_not_move_contract(self):
         me = self.call(self.a, 'me')
         self.call(self.c, 'join', self.invitation())
+        self.now = day(29)  # The open commission spans the nickname change.
         task = self.call(self.a, 'post', POST)['task_id']
         self.now = day(30, -1)
         self.reject('name_taken', self.b, 'lease-name', {'name': 'same'})

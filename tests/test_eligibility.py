@@ -46,19 +46,22 @@ class Eligibility(GuildTest):
         self.path = snapshot
         self.assertEqual(self.call(self.b, 'take', take), results[1])
         self.assertEqual(self.call(self.a, 'post', data), post)
-        # No willing target: neither another member nor the publisher can release the pool.
+        # A late timeout scan does not give the target a fresh week.
+        retry = take | {'version': 2}
+        self.now = at(60 + 7 * 86400, -1)
+        self.assertTrue(self.call(self.b, 'show', task)['eligible_to_take'])
+        self.reject('forbidden', self.c, 'take', retry)
+        self.now = at(60 + 7 * 86400)
+        self.assertFalse(self.read(self.b, 'opportunities', before=0)['items'])
+        self.reject('expired', self.b, 'take', retry, 'again')
+        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 600)
         self.now = at(365 * 86400)
-        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertEqual(self.call(None, 'scan'), 1)
         self.reject('state_changed', self.a, 'cancel', task | {'version': 2})
         self.reject('state_changed', self.c, 'sponsor', task | dict(version=2, amount_g=1))
-        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 600)
-        self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 1000)
-        self.assert_ledger(3000)
-        retry = take | {'version': 2}
-        self.reject('forbidden', self.c, 'take', retry)
-        self.assertEqual(self.call(self.c, 'wallet')['available_g'], 1000)
-        self.assertEqual(self.call(self.b, 'take', retry, 'again')['reward_g'], 600)
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 800)
+        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 0)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
+        self.assertEqual(self.call(self.a, 'show', task)['state'], 'cancelled')
         self.assert_ledger(3000)
 
     def test_publication_and_priority_decline_bound_the_next_request(self):

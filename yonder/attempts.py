@@ -183,6 +183,8 @@ def postings(db, actor, before, now, page, *, parent_attempt_id=None):
     for item in result['items']:
         terms = json.loads(item.pop('terms'))
         item['can_cancel'] = bool(item['can_cancel']) and open_clock_ok(db, item, terms, now)
+        if item['state'] == 'open':
+            item['open_until'] = terms['open_until']
         item['duration_seconds'] = terms['duration_seconds']
         if 'official' in terms:
             item['official'] = terms['official']
@@ -372,7 +374,7 @@ OUTCOME_ROWS = ''', batch AS (
                                   WHEN 'claim-payment' THEN 'claimed'
                                   WHEN 'award-dispute' THEN 'arbitrated'
                                   WHEN 'fallback-dispute' THEN 'fallback'
-                                  WHEN 'cancel' THEN 'cancelled' END state,
+                                  ELSE 'cancelled' END state,
                     c.title,c.reward_g,c.parent_attempt_id,a.worker,
                     f.amount_g-coalesce(r.amount_g,0) publisher_spent_g,
                     c.reward_g-f.amount_g extra_g

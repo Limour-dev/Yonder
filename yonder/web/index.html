@@ -701,8 +701,8 @@
           </details>
           <details id="timing">
             <summary>调整时限、分包与仲裁</summary>
-            <label>执行时限（秒）<input name="duration_seconds" type="number" min="1" max="2147483647" placeholder="默认 86400（24 小时）"></label>
-            <label>每次延期（秒）<input name="extension_seconds" type="number" min="1" max="2147483647" placeholder="默认与执行时限相同"></label>
+            <label>执行时限（秒）<input name="duration_seconds" type="number" min="1" max="604800" placeholder="默认 86400（24 小时）"></label>
+            <label>每次延期（秒）<input name="extension_seconds" type="number" min="1" max="604800" placeholder="默认与执行时限相同"></label>
             <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包</label>
             <label>仲裁员（可选）· 不能分包或用于子单<input name="juror_ids" placeholder="三名独立成员 ID，用空格分隔；留空不启用"></label>
             <label>候补顺序（可选）<input name="reserve_ids" placeholder="一至三名成员 ID，用空格分隔，两轮共用"></label>
@@ -754,7 +754,7 @@
         <button id="cancel" class="quiet" hidden>撤单并取回赏金</button>
         <details id="sponsorship" hidden>
           <summary>追加赏金（按赠予额度）</summary>
-          <p class="terms">可在「基本保障与赠予」核对额度。不能自行撤回，不增加验收权。发布者首次接单前撤单原路退回，接单后若长期不结案可能永久锁款。非官方委托的发布者可从流水看到出资人 ID。</p>
+          <p class="terms">可在「基本保障与赠予」核对额度。不能自行撤回，不增加验收权。待接撤单或到期逐笔退源；实付前仍占用赠予额度，提交后若长期不结案可能永久锁款。非官方委托的发布者可从流水看到出资人 ID。</p>
           <form id="sponsor" class="row" autocomplete="off">
             <label>追加金额（整 G）<input id="sponsorAmount" type="number" min="1" max="1000000000000000" required></label>
             <button>追加赏金</button>

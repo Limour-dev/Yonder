@@ -4,7 +4,7 @@
 
 ## 合同与时限
 
-- 所有独占委托的 `post` 和 `take` 按同一规则补全并核对 `duration_seconds`（86400）、`extension_seconds`（等于执行期）、`review_seconds` 和 `fallback_seconds`（各 259200），范围 1..2147483647。只有 `working` 计算执行时限。任务换版不改变原始出资和兜底规则。
+- 所有独占委托的 `post` 和 `take` 按同一规则补全并核对 `duration_seconds`（86400）、`extension_seconds`（等于执行期）、`review_seconds` 和 `fallback_seconds`（各 259200），执行及延期各 1..604800 秒，其余 1..2147483647 秒。只有 `working` 计算执行时限。任务换版不改变原始出资和兜底规则。
 - `contracts.terms` 只存本版的参数和计算结果：四个时限、分包授权、接单限制、初赏退款上限与兜底金额，以及适用的标签、仲裁名单、预算和追加记录。`show` 返回完整合同，统一规则的说明由当前库版本确定；改变规则含义必须换库版本，不能用新规则解释旧合同。
 
 ## 分包、名单与撤单
@@ -12,7 +12,7 @@
 - 限时单 `post` 和 `take` 都传 `allow_subcontract: true` 才允许分包。子单 `post` 另传 `parent_attempt_id`，写锁内先核对接单者、当前尝试、执行状态、条款和含延期的截止点，再创建新任务与独立托管。不可变的 `contracts.parent_attempt_id` 引用 `attempts.id`，重开照抄，无改绑接口。`list` 可按父尝试筛选直接子单，`show` 只从该历史尝试补充 `parent_task_id` 和 `parent_version`。
 - `post` 可传 `target_member_id`、搭配目标的 `priority_seconds`（1..2147483647）和 `excluded_member_ids`（1..64 个不同 ID）。发布时在写锁内验证成员，把接取模式、可选绝对截止 `priority_until` 与 `member_filter` 写入不可变的 `contracts.terms`，仅发布者的 `show` 返回名单。`list`、`show` 的 `eligible_to_take` 按当前待接状态、成员限制、交易权限和可用押金判定，不预留资金。`take` 不接受名单或客户端时间，写锁内重新鉴权。开发库标识随条款语义变化，防止旧服务忽略限制。
 - `decline-priority` 传 `task_id` 和 `version`。写锁内核对指定成员、待接状态、当前版本和未结束的有限优先期。新版本在原条款上增加 `priority_declined_at`，保留 `priority_until`、名单、父尝试和金额。按任务唯一的事件保存收据，不创建尝试或转账。自然到期不增版。`list`、`show` 返回本人的 `can_decline_priority`；提前结束时间在列表项和详情的 `terms` 中可见，不附带操作人 ID。
-- `cancel` 传 `task_id` 和 `version`。`effective_tasks` 只对 `open`、无历史尝试且赏金池只有初赏与可原路退回的公众追加的任务开放撤单。`list`、`show` 的 `can_cancel` 另核对本人是发布者。写锁内重查资格和合同版本，原额退款、写入 `cancelled` 和 `cancelled_at`、保存收据同事务完成。`show` 保留合同金额，`completed_at` 仍为空。
+- `cancel` 传 `task_id` 和 `version`。首发和重开均须仍在待接期、签名人是发布者。`terms.open_until` 是排他截止，重开取尝试结束后 7 天与最后可完整接单时刻加 1 微秒的较早者。`terms.execution_until` 固定为首发后 30 天，延期后还须不晚于接单后 7 天。审计逐版重算这两个时刻，核对 `tasks.open_until` 扫描索引。撤单、待接到期或不能重开均在写锁内原路退款并写入 `cancelled` 和 `cancelled_at`，`completed_at` 仍为空。
 
 ## 放弃、延期与交付草稿
 

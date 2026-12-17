@@ -64,11 +64,11 @@ def contracts(commands):
                       help='bar this member from taking this task, not its children (repeatable)')
     take = commands.add_parser('take', help='agree to contract version and escrow deposit')
     decline = commands.add_parser('decline-priority', help='end my priority period early without taking the job')
-    cancel = commands.add_parser('cancel', help='withdraw my never-taken commission and recover its reward')
+    cancel = commands.add_parser('cancel', help='withdraw my open commission before expiry; refund each source')
     versioned(take, decline, cancel)
     for command in (post, take):
         command.add_argument('--duration-seconds', type=int, default=argparse.SUPPRESS,
-                             help='execution limit (default 86400); timeout forfeits deposit; may abandon with note')
+                             help='execution seconds (default 86400); max 7 days including extensions, 30 days from post')
         command.add_argument('--extension-seconds', type=int, default=argparse.SUPPRESS,
                              help='period per extension (default execution limit); doubles deposit')
         command.add_argument('--jurors', nargs=3, dest='juror_ids', default=argparse.SUPPRESS, metavar='ID',

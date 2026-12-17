@@ -405,6 +405,7 @@ class Postings(ContractCase):
         self.assertEqual(self.call(None, 'scan'), 1)
         reopened, = self.postings(self.a)['items']
         self.assertEqual(reopened, row | {'version': 2, 'state': 'open', 'reward_g': 700,
+                                          'can_cancel': True, 'open_until': at(90 + 7 * 86400),
                                          'worker': None, 'attempt_id': None, 'taken_at': None, 'deadline_at': None})
         claim = self.call(self.c, 'take', self.take | {'version': 2})
         ref = {'attempt_id': claim['attempt_id']}

@@ -108,10 +108,10 @@ def transfer_contexts(db, event_ids):
               LEFT JOIN attempts a ON a.id=e.object_id AND e.action IN
                   ('take','extend','proxy-extend','accept','claim-payment','settle','award-dispute','fallback-dispute','abandon','timeout')
               LEFT JOIN sponsorships s ON s.event_id=e.id
-              JOIN tasks t ON t.id=CASE WHEN e.action IN ('post','cancel','sponsor') THEN e.object_id
+              JOIN tasks t ON t.id=CASE WHEN e.action IN ('post','cancel','expire-task','sponsor') THEN e.object_id
                                        ELSE a.task_id END
               JOIN contracts c ON c.task_id=t.id AND c.version=CASE e.action
-                  WHEN 'post' THEN 1 WHEN 'cancel' THEN t.version WHEN 'sponsor' THEN s.version ELSE a.version END
+                  WHEN 'post' THEN 1 WHEN 'cancel' THEN t.version WHEN 'expire-task' THEN t.version WHEN 'sponsor' THEN s.version ELSE a.version END
               WHERE e.id IN ({marks})'''
     contexts = {}
     for row in db.execute(sql, tuple(event_ids)):

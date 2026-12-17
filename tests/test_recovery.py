@@ -175,23 +175,25 @@ class NodeRecovery(RecoveryCase):
         self.assertEqual((after['timers']['active_count'], after['auctions']['active_count']), (0, 0))
         self.assertEqual(after['bid_states'], {low: 'outbid', high: 'won'})
         self.assertEqual(after['attempt_states'][attempt]['state'], 'timed_out')
-        self.assertEqual(after['task_states'][task]['version'], 2)
+        self.assertEqual(after['task_states'][task]['version'], 1)
+        self.assertEqual(after['task_states'][task]['state'], 'cancelled')
         self.start(restored)
         self.assertEqual(self.records(), records)
         check_unsettled(latest)  # the archived copy was never served
 
     def check_results(self, a, b, task, attempt, low, high):
-        for who, member, available, escrow, owned in [('A', a, 500, 700, 1000), ('B', b, 730, 0, 730)]:
+        for who, member, available, escrow, owned in [('A', a, 1000, 0, 1000), ('B', b, 930, 0, 930)]:
             me = self.cli(who, 'me')
             for key in ('node_id', 'guild_id', 'member_id'):
                 self.assertEqual(me[key], member[key])
             wallet = self.cli(who, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (available, escrow))
             self.assertEqual(self.cli(who, 'ubi')['owned_g'], owned)
-        job, = self.cli('A', 'postings')['items']
-        self.assertEqual((job['task_id'], job['version'], job['state'], job['reward_g']), (task, 2, 'open', 700))
+        job, = self.cli('A', 'outcomes')['items']
+        self.assertEqual((job['task_id'], job['version'], job['state'], job['publisher_refund_g']),
+                         (task, 1, 'cancelled', 500))
         work, = self.cli('B', 'attempts')['items']
-        self.assertEqual((work['attempt_id'], work['state'], work['forfeit_g']), (attempt, 'timed_out', 200))
+        self.assertEqual((work['attempt_id'], work['state'], work['forfeit_g']), (attempt, 'timed_out', 0))
         timeout = work['closing_event_id']
         refund, = self.cli('A', 'name-notices')['items']
         notices = self.cli('B', 'name-notices')
@@ -205,8 +207,8 @@ class NodeRecovery(RecoveryCase):
             rows = self.cli(who, 'history', '--event-id', event)['items']
             return [(r['kind'], r['amount_g'], r['reference']) for r in rows]
 
-        for who in ('A', 'B'):
-            self.assertEqual(transfers(who, timeout), [('forfeit', 200, attempt)])
+        self.assertEqual(transfers('A', timeout), [('return', 500, 'reward:' + task)])
+        self.assertEqual(transfers('B', timeout), [('return', 200, attempt)])
         self.assertEqual(transfers('A', high), [('name_refund', 40, low)])
         self.assertEqual(transfers('B', high), [('name_bid', 70, high)])
         self.assertEqual(transfers('A', award), [])

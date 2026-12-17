@@ -191,7 +191,11 @@ def show(r):
     yield task(r)
     yield '\n验收条件\n' + passage(r, 'criteria')
     if r['state'] == 'open':
-        yield '  目前可接，超时会失去押金。' if r['eligible_to_take'] else '  目前不可接。'
+        yield '  目前可接，超时重开会失去押金。' if r['eligible_to_take'] else '  目前不可接。'
+        if r.get('terms', {}).get('open_until'):
+            yield f"  待接截止 {when(r['terms']['open_until'])}，待接可撤，到期按来源退回。"
+    if r.get('terms', {}).get('execution_until'):
+        yield f"  每轮含延期最多 7 天，执行总窗截止 {when(r['terms']['execution_until'])}。"
     if r.get('next_extension'):
         extension = r['next_extension']
         yield f"  若延期，须再押 {extension['add_deposit_g']} G，截止改为 {when(extension['deadline_at'])}。"

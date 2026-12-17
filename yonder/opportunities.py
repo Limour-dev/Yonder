@@ -68,6 +68,8 @@ def preferences(db, actor):
 
 
 def open_clock_ok(db, row, terms, now):
+    if now >= terms['open_until']:
+        return False
     # Each new version comes from exactly one decline, sponsorship or failed
     # attempt. The former two need not have any attempt at all.
     if row['version'] == 1:

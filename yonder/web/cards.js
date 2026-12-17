@@ -50,7 +50,7 @@ function posting(row) {
     node.append(text('small', `接单者 ${row.worker} · 尝试 ${row.attempt_id}`),
       text('small', row.deadline_at ? `执行截止 ${row.deadline_at}` : limit));
   } else {
-    const cancel = row.can_cancel ? '可在详情撤单' : '重开后不可撤单';
+    const cancel = row.can_cancel ? '可在详情撤单' : '当前不可撤单';
     node.append(text('small', `${limit} · ${cancel}`));
   }
   node.append(currentTaskButton(row));
@@ -337,9 +337,9 @@ function transfer(row) {
 }
 
 const kinds = {treasury: '初赏入库', grant: '初始金', fund: '托管赏金', lock: '锁定押金', forfeit: '押金转赏金',
-  ubi: '领取基本保障', sponsor: '追加赏金', sponsor_refund: '退回追加赏金',
+  forfeit_refund: '退回历史罚押', ubi: '领取基本保障', sponsor: '追加赏金', sponsor_refund: '退回追加赏金',
   bounty_fund: '托管开放悬赏', bounty_pay: '开放悬赏付款', bounty_refund: '开放悬赏退款',
   name_bid: '竞拍托管', name_refund: '竞拍退款', memory_rent: '记忆扩容租金', name_rent: '昵称租金'};
 const transferActions = {post: '发单出资', sponsor: '追加赏金', cancel: '撤单退款', take: '接单锁押', extend: '延期追加押金',
   'proxy-extend': '代理延期追加押金',
-  accept: '手动验收', 'claim-payment': '无异议领款', settle: '双方和解', 'award-dispute': '仲裁结案', 'fallback-dispute': '到期兜底', abandon: '主动放弃', timeout: '超时'};
+  accept: '手动验收', 'claim-payment': '无异议领款', settle: '双方和解', 'award-dispute': '仲裁结案', 'fallback-dispute': '到期兜底', abandon: '主动放弃', 'expire-task': '待接到期', timeout: '超时'};

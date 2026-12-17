@@ -6,7 +6,7 @@
 
 **当前实现**：隔离测试按 1 G 整数记账。`init --grant` 显式设置该测试公会每个新成员的一次性初始金，发单时分别指定赏金和押金，无默认比例。创世仅按 `--public-fund` 一次发行[公共建设基金](quickstart/fund.md)（默认 0）；UBI 从入会起累计，[本人领取才发行](quickstart/income.md)。超时或主动放弃的 `forfeit` 从本次押金转入同一任务赏金池，不增发、不属于赠予。`escrow_g` 汇总关联托管，不能据此认定发布者拥有整个赏金池。见 [E01–E05](09-decisions.md) 和 [核账示例](06-engineering.md#核账示例)。
 
-[首次接单前撤单](quickstart/cli.md#撤单并取回赏金)按来源全额退款。初赏 `fund` 另记一笔等额 `return`，从 `reward:任务ID` 退回发布者钱包；官方委托则退回项目预算，预算已关闭时退回基金。公众追加 `sponsor` 则按原事件逐笔记 `sponsor_refund`，退回各自出资人。没有接单尝试，不产生押金流水。
+[待接撤单或到期](quickstart/cli.md#撤单并取回赏金)按来源全额退款。初赏 `fund` 另记一笔等额 `return`，从 `reward:任务ID` 退回发布者钱包；官方委托退回项目预算，预算已关闭则退回基金。公众追加 `sponsor` 按原事件逐笔记 `sponsor_refund`，历史罚押按原尝试逐笔记 `forfeit_refund`，退回各自钱包。可退追加与罚押在实付前仍计入原主资产，追加预留赠予额度。
 
 [开放悬赏](quickstart/market.md#开放悬赏)从发布者钱包以 `bounty_fund` 转入 `bounty:悬赏ID`，记本人托管，仍计入 UBI 资产。`bounty_refund` 原路退回不改变所有权；`bounty_pay` 一次转给获奖者，双方自此增减自有资产。无押金或追加，单独按事件核账，不计入独占委托的 `history --payments`。
 

@@ -66,7 +66,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   invalid_reviewer: '请核对本公会验收人的成员 ID', budget_closed: '预算已关闭，无法再发单或关闭',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
   review_pending: '尚未到约定领款时间，请刷新详情核对',
-  expired: '本轮已超时，请刷新详情并在履约记录核对罚押。重新接单需另行确认。',
+  expired: '本轮已超时或待接期已结束，请刷新详情并核对退款或罚押。重新接单需另行确认。',
   invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
 
 let session, member, active, pending;

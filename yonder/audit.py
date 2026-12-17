@@ -15,7 +15,7 @@ from .common import DISPUTE_ACTIONS, deadline_after, digest, encode
 
 # Financial events, including those that can have zero postings. Don't load
 # unrelated receipts (e.g. messages or memory writes) into the auditor.
-TASK_ACTIONS = ('post', 'sponsor', 'decline-priority', 'cancel', 'take', 'extend', 'proxy-extend',
+TASK_ACTIONS = ('post', 'sponsor', 'decline-priority', 'cancel', 'expire-task', 'take', 'extend', 'proxy-extend',
                 'abandon', 'timeout', 'submit', 'proxy-submit', 'accept', 'claim-payment',
                 'award-dispute', 'fallback-dispute', 'delegate', 'revoke-delegation', *DISPUTE_ACTIONS)
 ACTIONS = TASK_ACTIONS + DECISIONS + (
@@ -36,6 +36,8 @@ class Funding:
     deposit: int
     duration_seconds: int
     extension_seconds: int
+    open_until: str
+    execution_until: str
     delegable: bool = False
     subcontract: bool = False
     panel: dict | None = None
@@ -102,7 +104,7 @@ class Replay:
         self.closed_budgets = set()
         self.stakes = {}
         self.sponsors = defaultdict(list)
-        self.taken = set()
+        self.extras = defaultdict(list)  # every contribution and penalty in posting order
         self.active = {}  # task -> unclosed attempt
         self.execution = Execution(db)
         self.disputes = Disputes(db)
@@ -345,6 +347,10 @@ class Replay:
                 all(type(terms[k]) is int and type(value) is int and terms[k] == value > 0 for k, value in
                     [('duration_seconds', funding.duration_seconds), ('extension_seconds', funding.extension_seconds)]),
                 'execution terms', self.seq)
+        require(terms['window_rule'] == 'exclusive-window-v1' and terms['attempt_limit_seconds'] == 604800 and
+                max(funding.duration_seconds, funding.extension_seconds) <= 604800 and
+                terms['open_until'] == funding.open_until and terms['execution_until'] == funding.execution_until,
+                'execution windows')
         require(terms['review_seconds'] == funding.review_seconds, 'review period', self.seq)
         dispute = terms['dispute']
         require(type(funding.fallback_seconds) is int and terms['fallback_seconds'] == funding.fallback_seconds > 0 and
@@ -370,6 +376,17 @@ class Replay:
         require(task in self.active and self.active[task].id == obj and self.stakes[task].claimable_at is None,
                 'inactive attempt')
         return self.active[task], self.stakes[task]
+
+    def cancel(self, task, data, at, refund_to):
+        funding = self.stakes[task]
+        require(data['state'] == 'cancelled' and data['version'] == funding.version and
+                data['publisher_refund_g'] == funding.amount and self.db.execute(
+                    'SELECT 1 FROM tasks WHERE id=? AND cancelled_at=?', (task, at)).fetchone(), 'cancellation')
+        pool = 'reward:' + task
+        self.move('return', pool, pool, refund_to, funding.amount)
+        for kind, ref, owner, amount in self.extras[task]:
+            self.move(kind, ref, pool, 'wallet:' + owner, amount)
+        self.ends[task] = 'cancelled', None, None
 
     def task(self, action, actor, obj, data, at, immediate):
         if action == 'delegate':
@@ -400,7 +417,8 @@ class Replay:
                 self.open(pool, 'reward', publisher)
             self.stakes[task] = Funding(publisher, source, reward, parent, official,
                                         data['review_seconds'], data['fallback_seconds'], data['deposit_g'],
-                                        data['duration_seconds'], data['extension_seconds'])
+                                        data['duration_seconds'], data['extension_seconds'],
+                                        deadline_after(at, 14 * 86400), deadline_after(at, 30 * 86400))
             self.move('fund', task, source, pool, reward)
             self.open_version(task, data, at)
             return
@@ -408,6 +426,8 @@ class Replay:
         funding = self.stakes[task]
         publisher, source, stake = funding.publisher, funding.source, funding.amount
         require(task not in self.ends, 'closed task')
+        if action in ('take', 'sponsor', 'decline-priority', 'cancel'):
+            require(at < funding.open_until, 'closed waiting window')
         if action == 'decline-priority':
             require(obj == task and task not in self.active, 'priority reference')
             funding.eligibility.decline(actor, at, data)
@@ -423,20 +443,19 @@ class Replay:
                     'sponsorship reference')
             self.move('sponsor', self.event, 'wallet:' + actor, pool, amount)
             self.sponsors[task].append((self.event, actor, amount))
+            self.extras[task].append(('sponsor_refund', self.event, actor, amount))
             self.open_version(task, data, at)
             return
         if action not in ('abandon', 'timeout'):
             require(data['version'] == funding.version, 'contract version', self.seq)
         refund_to = 'public_fund' if source in self.closed_budgets else source
-        if action == 'cancel':
-            require(obj == task and actor == publisher and task not in self.taken and
-                    data['state'] == 'cancelled' and stake == data['publisher_refund_g'] and
-                    at >= funding.eligibility.opened_at and self.db.execute(
-                        'SELECT 1 FROM tasks WHERE id=? AND cancelled_at=?', (task, at)).fetchone(), 'cancellation')
-            self.move('return', pool, pool, refund_to, stake)
-            for ref, sponsor, amount in self.sponsors[task]:
-                self.move('sponsor_refund', ref, pool, 'wallet:' + sponsor, amount)
-            self.ends[task] = 'cancelled', None, None
+        if action in ('cancel', 'expire-task'):
+            if action == 'expire-task':
+                require(actor is None and data['open_until'] == funding.open_until <= at, 'task expiry')
+            else:
+                require(actor == publisher, 'cancellation')
+            require(obj == task and task not in self.active and at >= funding.eligibility.opened_at, 'cancellation')
+            self.cancel(task, data, at, refund_to)
             return
 
         require(obj == data['attempt_id'], 'attempt reference')
@@ -452,7 +471,6 @@ class Replay:
             attempt = self.execution.take(data, actor, funding)
             attempt.receipt(data, 'working', self.balances[pool], funding.review_seconds)
             self.active[task] = attempt
-            self.taken.add(task)
             self.open(deposit, 'deposit', actor)
             self.move('lock', obj, 'wallet:' + actor, deposit, attempt.locked)
             return
@@ -483,7 +501,7 @@ class Replay:
             return
         if action in ('extend', 'proxy-extend'):
             self.move('lock', obj + ':' + attempt.deadline, wallet, deposit, locked)
-            self.execution.extend(attempt, data, funding.extension_seconds, self.seq)
+            self.execution.extend(attempt, data, funding, self.seq)
             attempt.receipt(data, 'working', self.balances[pool], funding.review_seconds)
             return
         if action in DISPUTE_ACTIONS:
@@ -504,11 +522,15 @@ class Replay:
                 attempt.receipt(data, 'completed', self.balances[pool], funding.review_seconds)
         del self.active[task]
         if action in ('timeout', 'abandon'):
-            refund = self.execution.reopen(attempt, action, actor, data, at)
+            refund = self.execution.reopen(attempt, action, actor, data, at, funding)
             if refund:
                 self.move('return', obj, deposit, wallet, refund)
             if data['forfeit_g']:
                 self.move('forfeit', obj, deposit, pool, data['forfeit_g'])
+                self.extras[task].append(('forfeit_refund', obj, worker, data['forfeit_g']))
+            if data['state'] == 'cancelled':
+                self.cancel(task, data, at, refund_to)
+                return
             self.open_version(task, data, at)
             return
 
@@ -552,11 +574,12 @@ class Replay:
             'SELECT auction_id,bid_id,member_id,amount_g FROM name_bids')}
         require(bids == self.bids, 'outstanding bids')
         held = {'bid:' + b: n for b, _, n in bids.values()}
-        sql = '''SELECT t.id,t.state,t.current_attempt,t.completed_at,t.version,c.reward_g
+        sql = '''SELECT t.id,t.state,t.current_attempt,t.completed_at,t.version,c.reward_g,t.open_until
                  FROM tasks t JOIN contracts c ON t.id=c.task_id AND t.version=c.version'''
-        for task, state, current, completed, version, reward in self.db.execute(sql):
+        for task, state, current, completed, version, reward, open_until in self.db.execute(sql):
             funding = self.stakes[task]
             require(version == funding.version, 'current contract version')
+            require(open_until == funding.open_until, 'waiting timer')
             if task in self.ends:
                 require((state, current, completed) == self.ends[task], 'terminal task')
                 continue
@@ -570,10 +593,10 @@ class Replay:
                 self.commitments[funding.source.removeprefix('budget:')]['escrow_g'] += funding.amount
             else:
                 self.owned[funding.publisher] += funding.amount
-            if task not in self.taken:
-                for _, sponsor, amount in self.sponsors[task]:
-                    self.reserved[sponsor] += amount
-                    self.owned[sponsor] += amount
+            for kind, _, owner, amount in self.extras[task]:
+                if kind == 'sponsor_refund':
+                    self.reserved[owner] += amount
+                self.owned[owner] += amount
         public = self.balances['public_fund']
         for budget in self.budgets:
             public += self.balances['budget:' + budget] + sum(self.commitments[budget].values())
