@@ -41,7 +41,7 @@ SUBCONTRACT = {
 }
 # The projections observed by audit.verify also gate snapshot publication and restart.
 AUDIT = {'tests.test_audit', 'tests.test_backup.BackupPublication', 'tests.test_recovery.NodeRecovery'}
-# Narrow only known boundaries. Shared code (service, schema, store, common), dispute transitions
+# Narrow only known boundaries. Shared code (service, schema, store, common), execution/dispute transitions
 # and audit modules gate recovery across domains and default to all.
 IMPACT = {
     'skills/yonder/scripts/run.py': {'tests.test_skill', 'tests.test_resident', 'tests.test_cooperation'},

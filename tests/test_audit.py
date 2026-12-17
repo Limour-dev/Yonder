@@ -3,16 +3,16 @@
 import json
 from unittest.mock import patch
 
-from tests.contracts import ContractCase, DURATION, POST, at
+from tests.contracts import ContractCase, DURATION, OPTIONS, POST, at
 from tests.guild import key_hash
-from yonder import audit, income, store
+from yonder import audit, income, store, transitions
 from yonder.common import invite_file
 
 
 class LedgerAudit(ContractCase):
     policy = dict(asset_limit_g=500, gift_threshold_g=600)
 
-    def damaged(self, problem, sql, params=(), *, rows=1):
+    def damaged(self, problem, sql, params=(), *, rows=1, also=()):
         target = self.path.parent / ('copy-' + store.uid())
         store.backup(self.path, target)
         with store.connect(target) as db:
@@ -20,11 +20,14 @@ class LedgerAudit(ContractCase):
             guards = db.execute("""SELECT name,sql FROM sqlite_master WHERE type='trigger'
                                    AND tbl_name IN ('accounts','events','transfers','contracts',
                                                     'submissions','budgets','bounty_entries','disputes','offers',
+                                                    'attempts','extensions','failure_notes','delegations','delegation_ends',
                                                     'arbitration_seats','seat_departures','ballots',
                                                     'initial_decisions','appeals')""").fetchall()
             for name, _ in guards:
                 db.execute('DROP TRIGGER ' + name)
             self.assertEqual(db.execute(sql, params).rowcount, rows)
+            for statement, args in also:
+                self.assertEqual(db.execute(statement, args).rowcount, 1)
             for _, guard in guards:
                 db.execute(guard)
             db.commit()
@@ -121,6 +124,100 @@ class LedgerAudit(ContractCase):
                 self.damaged('contract origin', 'UPDATE contracts SET parent_attempt_id=? WHERE task_id=? AND version=?',
                              (retake['attempt_id'], child, version))
         self.assert_ledger(2000)
+
+    def test_execution_clocks_and_deposit_splits_survive_reopen(self):
+        self.start_contract(OPTIONS)
+        self.now = at(45)
+        self.call(self.b, 'extend', self.ref | dict(add_deposit_g=100))
+        self.now = at(60)
+        self.call(self.b, 'extend', self.ref | dict(add_deposit_g=200), 'second')
+        self.now = at(75)
+        result = self.call(self.b, 'abandon', self.ref | dict(body='private-marker'))
+        self.assertEqual((result['refund_g'], result['forfeit_g']), (250, 150))
+        self.assert_ledger(2000)
+        for problem, change, params in [
+                ('execution terms', 'UPDATE contracts SET deposit_g=400 WHERE version=2', ()),
+                ('execution terms', '''UPDATE contracts SET terms=replace(terms,'"extension_seconds":30',
+                                      '"extension_seconds":60') WHERE version=2''', ()),
+                ('execution terms', '''UPDATE contracts SET terms=replace(terms,'"duration_seconds":60',
+                                      '"duration_seconds":30') WHERE version=1''', ()),
+                ('attempts record', 'UPDATE attempts SET taken_at=?', (at(1),)),
+                ('attempts record', 'UPDATE attempts SET deadline_at=?', (at(59),)),
+                ('execution receipt', "UPDATE events SET result=replace(result,?,?) WHERE action='take'",
+                 (at(60), at(59))),
+                ('execution window', '''UPDATE events SET created_at=?,result=replace(result,?,?)
+                                        WHERE action='extend' AND created_at=?''', (at(44), at(60), at(44), at(60))),
+                ('execution window', '''UPDATE events SET created_at=?,result=replace(result,?,?)
+                                        WHERE action='extend' AND created_at=?''', (at(60), at(45), at(60), at(45))),
+                ('failure_notes record', 'DELETE FROM failure_notes', ()),
+                ('failure_notes record', 'UPDATE failure_notes SET event_id=?', (self.claim['event_id'],)),
+                ('deposit split', "UPDATE events SET created_at=?,result=replace(result,?,?) WHERE action='abandon'",
+                 (at(75, 1), at(75), at(75, 1))),
+                ('reopen', "UPDATE events SET result=replace(result,?,?) WHERE action='abandon'", (at(120), at(60)))]:
+            with self.subTest(change=change, params=params):
+                self.damaged(problem, change, params)
+        # The extension and receipt agree, but leave a gap before the next segment.
+        with self.subTest(change='shortened segment'):
+            self.damaged('extension', 'UPDATE extensions SET deadline_at=? WHERE starts_at=?', (at(89), at(60)),
+                         also=[("UPDATE events SET result=replace(result,?,?) WHERE action='extend' AND created_at=?",
+                                (at(90), at(89), at(45)))])
+
+    def test_execution_expiry_uses_the_effective_deadline(self):
+        self.start_contract(OPTIONS)
+        self.call(self.b, 'extend', self.ref | dict(add_deposit_g=100))
+        # A scanner reading the original deadline would prematurely forfeit both deposits.
+        with patch.object(transitions, 'ACTIVE', transitions.ACTIVE.replace('a.deadline_at', 'a.initial_deadline_at')):
+            with self.assertRaisesRegex(audit.AuditError, 'active task timer'):
+                self.assert_ledger(2000)
+        copy = self.path.parent / 'extended'
+        store.backup(self.path, copy)
+        self.now = at(90)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        for when in (at(60), at(89, 999999), 'private-marker'):
+            with self.subTest(when=when):
+                self.damaged('timeout|timestamp', "UPDATE events SET created_at=? WHERE action='timeout'", (when,))
+        with self.subTest(change='false deadline'):
+            self.damaged('reopen', "UPDATE events SET result=replace(result,?,?) WHERE action='timeout'",
+                         (at(90), at(60)))
+        self.path = copy
+        self.now = at(80)
+        self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
+        with self.subTest(change='late submit'):
+            # Move both the submission and the start of the claim window by ten seconds.
+            self.damaged('execution window', '''UPDATE events SET created_at=?,
+                         result=replace(replace(result,?,?),?,?) WHERE action='submit' ''',
+                         (at(90), at(80), at(90), at(259280), at(259290)),
+                         also=[('UPDATE submissions SET submitted_at=?,claimable_at=?', (at(90), at(259290)))])
+        with self.subTest(change='original deadline on submission'):
+            self.damaged('execution receipt', "UPDATE events SET result=replace(result,?,?) WHERE action='submit'",
+                         (at(90), at(60)))
+
+    def test_delegation_must_be_granted_before_use_and_closed_exactly_once(self):
+        agent = self.call(self.c, 'join', self.invitation())['member_id']
+        self.start_contract(OPTIONS)
+        grant = self.ref | dict(permission='extend', add_deposit_g=100, agent_id=agent, duration_seconds=10)
+        issued = self.call(self.b, 'delegate', grant)
+        ref = dict(delegation_id=issued['delegation_id'])
+        copy = self.path.parent / 'grant'
+        store.backup(self.path, copy)
+        self.now = at(9)
+        self.call(self.c, 'proxy-extend', ref | dict(add_deposit_g=100))
+        with self.subTest(change='proxy at expiry'):
+            self.damaged('delegation', '''UPDATE events SET created_at=?,result=replace(result,?,?)
+                         WHERE action='proxy-extend' ''', (at(10), at(9), at(10)))
+        for change, params in [
+                ("UPDATE events SET action='chat' WHERE action='delegate'", ()),
+                ("UPDATE events SET result=replace(result,?,?) WHERE action='delegate'", (at(10), at(11))),
+                ("UPDATE delegations SET expires_at=?", (at(11),)),
+                ('''UPDATE events SET (actor,credential_id)=(SELECT actor,credential_id FROM events
+                    WHERE action='post') WHERE action='delegate' ''', ())]:
+            with self.subTest(change=change):
+                self.damaged('delegation', change, params)
+        self.path = copy
+        self.call(self.b, 'revoke-delegation', ref)
+        self.assert_ledger(3000)
+        with self.subTest(change='missing revocation'):
+            self.damaged('delegation', 'DELETE FROM delegation_ends')
 
     def test_proxy_receipts_must_use_the_matching_grant(self):
         agent = self.call(self.c, 'join', self.invitation())['member_id']

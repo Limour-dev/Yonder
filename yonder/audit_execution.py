@@ -1,0 +1,125 @@
+"""Replay execution time, segmented deposits and single-use grants without the write handlers."""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from . import transitions
+from .audit_checks import Records, require
+from .common import deadline_after
+
+
+RECORDS = {
+    'attempts': 'id,task_id,version,worker,taken_at,deadline_at',
+    'extensions': 'attempt_id,starts_at,deadline_at,lock_seq',
+    'failure_notes': 'attempt_id,event_id',
+    'delegations': 'delegation_id,principal_id,agent_id,attempt_id,permission,amount_g,expires_at',
+    'delegation_ends': 'delegation_id,event_id',
+}
+
+
+@dataclass
+class Attempt:
+    id: str
+    worker: str
+    locked: int
+    last_lock: str
+    segments: list  # contiguous (start, deadline, amount) intervals, not lock times
+
+    @property
+    def deadline(self):
+        return self.segments[-1][1]
+
+    def executing(self, at):
+        require(self.last_lock <= at < self.deadline, 'execution window')
+
+    def receipt(self, data, state, reward, review):
+        require(data['state'] == state and data['deadline_at'] == self.deadline and
+                data['deposit_g'] == self.segments[0][2] and data['total_deposit_g'] == self.locked and
+                data['reward_g'] == reward and data['review_seconds'] == review, 'execution receipt')
+
+    def refund(self, at):
+        # Exactly one interval is current. Future deposits are entirely unused;
+        # the current segment loses ceil(amount * elapsed / duration).
+        unit = timedelta(microseconds=1)
+        remaining = self.locked
+        for start, end, amount in self.segments:
+            if at < end:
+                begin = datetime.fromisoformat(start)
+                elapsed = (datetime.fromisoformat(at) - begin) // unit
+                duration = (datetime.fromisoformat(end) - begin) // unit
+                return remaining - (amount * elapsed + duration - 1) // duration
+            remaining -= amount
+        return 0
+
+
+class Execution(Records):
+    def __init__(self, db):
+        super().__init__(db, RECORDS)
+        self.grants = {}
+
+    def take(self, data, actor, funding):
+        at, obj = data['at'], data['attempt_id']
+        deadline = deadline_after(at, funding.duration_seconds)
+        self.record('attempts', obj, data['task_id'], funding.version, actor, at, deadline)
+        return Attempt(obj, actor, funding.deposit, at, [(at, deadline, funding.deposit)])
+
+    def extend(self, attempt, data, seconds, seq):
+        start = attempt.deadline
+        end = deadline_after(start, seconds)
+        require(data['add_deposit_g'] == attempt.locked and data['deadline_at'] == end, 'extension terms')
+        self.record('extensions', attempt.id, start, end, seq)
+        attempt.segments.append((start, end, attempt.locked))
+        attempt.last_lock = data['at']
+        attempt.locked *= 2
+
+    def reopen(self, attempt, action, actor, data, at):
+        require(data['state'] == 'open' and data['deadline_at'] == attempt.deadline, 'reopen deadline')
+        if action == 'timeout':
+            require(actor is None and at >= attempt.deadline and 'refund_g' not in data, 'premature timeout')
+            refund = 0
+        else:
+            require(actor == attempt.worker, 'abandon actor')
+            self.record('failure_notes', attempt.id, data['event_id'])
+            refund = attempt.refund(at)
+            require(data['refund_g'] == refund, 'deposit split')
+        require(data['forfeit_g'] == attempt.locked - refund, 'deposit split')
+        return refund
+
+    def grant(self, obj, actor, data, attempt, funding, accounts):
+        agent, permission = data['agent_id'], data['permission']
+        amount = attempt.locked if permission == 'extend' else 0
+        duration = data['duration_seconds']
+        require(type(duration) is int and duration > 0, 'delegation duration')
+        expires = deadline_after(data['at'], duration)
+        require(obj == data['delegation_id'] == data['event_id'] and data['principal_id'] == actor == attempt.worker
+                and agent not in (actor, funding.publisher) and 'wallet:' + agent in accounts and funding.delegable
+                and data['at'] < attempt.deadline
+                and data.get('add_deposit_g', 0) == amount and data['expires_at'] == expires, 'task delegation')
+        grant = actor, agent, attempt.id, permission, amount, expires
+        self.record('delegations', obj, *grant)
+        self.grants[obj] = grant
+
+    def close_grant(self, action, obj, actor, data, worker=None):
+        # Revocation can happen even after expiry, submission or a new attempt.
+        key = data['delegation_id']
+        require(key in self.grants, 'task delegation')
+        principal, agent, attempt, permission, amount, expires = self.grants.pop(key)
+        require(data['principal_id'] == principal and data['agent_id'] == agent, 'task delegation')
+        if action == 'revoke-delegation':
+            require(obj == key and actor == principal, 'delegation revocation')
+        else:
+            require(obj == attempt and actor == agent and worker == principal and action == 'proxy-' + permission
+                    and data.get('add_deposit_g', 0) == amount and data['at'] < expires, 'task delegation')
+        self.record('delegation_ends', key, data['event_id'])
+
+    def finish(self, db, active, stakes):
+        self.check_exhausted()
+        # Only now compare the scan inputs. Submitted attempts still hold their deposits,
+        # but must not be timed out, even if the execution deadline has passed.
+        expected = {(task, stakes[task].version, a.id, a.deadline, a.locked)
+                    for task, a in active.items() if stakes[task].claimable_at is None}
+        for row in db.execute(transitions.ACTIVE):
+            timer = tuple(row)
+            require(timer in expected, 'active task timer')
+            expected.remove(timer)
+        require(not expected, 'missing active task timer')

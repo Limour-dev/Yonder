@@ -3,7 +3,7 @@
 from collections import deque
 from dataclasses import dataclass, field
 
-from .audit_checks import require
+from .audit_checks import Records, require
 from .common import deadline_after
 
 
@@ -52,15 +52,10 @@ class Dispute:
     appealed: bool = False
 
 
-class Disputes:
+class Disputes(Records):
     def __init__(self, db):
-        self.rows = {table: db.execute(f'SELECT {columns} FROM {table} ORDER BY rowid')
-                     for table, columns in RECORDS.items()}
+        super().__init__(db, RECORDS)
         self.active = {}
-
-    def record(self, table, *expected):
-        row = next(self.rows[table], None)
-        require(row is not None and tuple(row) == expected, table + ' record')
 
     def seat(self, d, attempt, juror, rules, at):
         wait = rules.get('replacement_seconds')
@@ -166,8 +161,7 @@ class Disputes:
                     (data['publisher_refund_g'], data['treasury_g']) == funding.fallback, 'release fallback')
 
     def finish(self, db):
-        for table, rows in self.rows.items():
-            require(next(rows, None) is None, 'unexpected ' + table)
+        self.check_exhausted()
         # Observe the scanner and evidence projections only after reconstructing their inputs.
         timers = {(d.task, attempt, d.dispute, d.release_at, d.award) for attempt, d in self.active.items()}
         seats = {(attempt, juror, d.case, replaceable, d.release_at) for attempt, d in self.active.items()
