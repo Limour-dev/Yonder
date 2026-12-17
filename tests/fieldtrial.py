@@ -11,7 +11,7 @@ from zipfile import ZipFile, ZipInfo
 from cryptography.exceptions import InvalidSignature
 
 from tests.field_capture import ROLES, Mismatch, add_commands, expect, load, require, run_collector, signed_report
-from yonder.common import encode, private_file
+from yonder.common import encode, hex_id, valid_id, private_file
 from yonder.identity import fingerprint
 from yonder.store import connect
 
@@ -45,15 +45,15 @@ def verify(db, files):
         record, public, signature = signed_report(path)
         phase, member = record['phase'], record['member']
         require(phase in ROLES and phase not in reports, 'unknown or duplicate phase')
-        require(record['guild'] == guild and db.execute('''SELECT 1 FROM credentials
-            WHERE member_id=? AND key_hash=? AND revoked_at IS NULL''', (member, fingerprint(public))).fetchone(),
+        require(record['guild'] == hex_id(guild) and valid_id(member) and db.execute('''SELECT 1 FROM credentials
+            WHERE member_id=? AND key_hash=? AND revoked_at IS NULL''', (int(member, 16), fingerprint(public))).fetchone(),
             'wrong guild or inactive signing key')
         require(actors.setdefault(ROLES[phase], member) == member, 'role changed identity')
         reports[phase] = record['facts']
         signatures[phase] = signature
     require(reports.keys() == ROLES.keys(), 'missing checkpoint')
     require(len(set(actors.values())) == 4, 'roles require four different members')
-    a, b, c, d = (actors[role] for role in 'ABCD')
+    a, b, c, d = (int(actors[role], 16) for role in 'ABCD')
     # Match committed metadata only. No credential secrets, private text or server-side impersonation.
     paid = db.execute('''SELECT t.id task,t.publisher,w.worker,w.id attempt,w.deadline_at,
             s.submitted_at,e.id event,e.created_at paid_at,k.parent_attempt_id,k.reward_g,k.deposit_g
@@ -86,6 +86,7 @@ def verify(db, files):
                     privacy=dict(failure=failure, abandoned=abandoned, article=source[0][0]),
                     reuse=dict(failure=failure, article=source[0][0]))
     for phase in ROLES:
+        expected[phase] = {k: hex_id(v) if type(v) is int else v for k, v in expected[phase].items()}
         require(reports[phase] == expected[phase], f'{phase} does not match the snapshot')
     return hashlib.sha256(encode(signatures)).hexdigest()
 

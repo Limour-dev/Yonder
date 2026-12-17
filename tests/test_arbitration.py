@@ -213,7 +213,7 @@ class Arbitration(ContractCase):
             self.reject('forbidden', actor, 'vote', self.vote)
         self.reject('invalid_text', first, 'vote', self.vote | dict(body=' yonder:hpke:bad'))
         self.reject('invalid_amount', first, 'vote', self.vote | dict(publisher_refund_g=501))
-        self.reject('state_changed', first, 'vote', self.vote | dict(case_id='0' * 32))
+        self.reject('state_changed', first, 'vote', self.vote | dict(case_id='7' * 16))
         first_vote = self.call(first, 'vote', self.vote)
         self.hidden(first)
         self.reject('state_changed', first, 'vote', self.vote, 'again')

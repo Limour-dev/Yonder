@@ -62,7 +62,7 @@ CLASSIFIED = ''', mine AS (
 # an earlier worker (even the same member) never earned a later round's pay.
 DETAILS = '''SELECT m.*,c.title,c.reward_g,c.parent_attempt_id,
                     EXISTS(SELECT 1 FROM contracts WHERE parent_attempt_id=m.attempt_id) has_children,
-                    (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || m.attempt_id) total_deposit_g,
+                    (SELECT sum(amount_g) FROM transfers WHERE destination=m.attempt_id) total_deposit_g,
                     coalesce(p.amount_g,0) worker_reward_g,coalesce(b.amount_g,0) deposit_returned_g,
                     coalesce(x.amount_g,0) forfeit_g
              FROM mine m JOIN contracts c ON c.task_id=m.task_id AND c.version=m.version
@@ -140,7 +140,7 @@ def worker_credit(db, actor, counts):
 def lookup(db, actor, attempt_id, now):
     # A public parent link is not permission to read another worker's record.
     sql = LOCKS + CLASSIFIED + DETAILS + ' WHERE m.attempt_id=?'
-    row = db.execute(sql, ('wallet:' + actor, actor, tick(db, now), attempt_id)).fetchone()
+    row = db.execute(sql, (actor, actor, tick(db, now), attempt_id)).fetchone()
     if row is None:
         return None
     result = dict(row) | {'has_children': bool(row['has_children'])}
@@ -162,7 +162,7 @@ def history(db, actor, before, now, page, closed=False):
     else:
         counts = attempt_counts(db, actor, now)
         sql = LOCKS + CLASSIFIED + DETAILS
-        params = ('wallet:' + actor, actor, tick(db, now))
+        params = (actor, actor, tick(db, now))
     if before:  # Let by_source seek directly to the cursor for take order.
         sql += ' WHERE m.seq<?'
         params += (before,)
@@ -275,7 +275,7 @@ def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=
              )
              SELECT p.*,
                     a.worker,c.title,c.reward_g,c.parent_attempt_id,c.terms,
-                    (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || a.id) total_deposit_g,
+                    (SELECT sum(amount_g) FROM transfers WHERE destination=a.id) total_deposit_g,
                     e.actor latest_offer_actor
              FROM batch p
              JOIN attempts a ON a.id=p.attempt_id
@@ -365,7 +365,7 @@ def child_escrow(db, actor, parent_attempt_id):
                     coalesce(sum(f.amount_g),0) publisher_funding_g,
                     coalesce(sum(c.reward_g-f.amount_g),0) prior_forfeit_g
              FROM contracts c JOIN tasks t ON t.id=c.task_id AND t.version=c.version
-             JOIN transfers f ON f.kind='fund' AND f.reference=t.id AND f.source='wallet:' || ?1
+             JOIN transfers f ON f.kind='fund' AND f.reference=t.id AND f.source=?1
              WHERE t.publisher=?1 AND c.parent_attempt_id=?2 AND t.state IN ('open','working','submitted')'''
     return dict(db.execute(sql, (actor, parent_attempt_id)).fetchone())
 
@@ -376,12 +376,12 @@ OUTCOME_ROWS = ''', batch AS (
                         p.seq payment,r.seq refund,k.seq treasury
                  FROM closed o
                  LEFT JOIN transfers p ON p.kind='pay' AND p.reference=o.task_id
-                 LEFT JOIN transfers r ON r.kind='return' AND r.reference='reward:' || o.task_id
+                 LEFT JOIN transfers r ON r.kind='return' AND r.reference=o.task_id
                  LEFT JOIN transfers k ON k.kind='treasury' AND k.reference=o.task_id
                  WHERE (?=0 OR coalesce(p.seq,r.seq,k.seq)<?) ORDER BY seq DESC LIMIT ?
              )
              SELECT o.seq,o.task_id,o.version,o.attempt_id,f.event_id funding_event_id,e.id closing_event_id,
-                    CASE WHEN f.source LIKE 'budget:%' THEN substr(f.source,8) END budget_id,
+                    (SELECT budget_id FROM budgets WHERE budget_id=f.source) budget_id,
                     f.amount_g publisher_funding_g,coalesce(r.amount_g,0) publisher_refund_g,
                     coalesce(p.amount_g,0) worker_reward_g,e.created_at closed_at,
                     coalesce(k.amount_g,0) treasury_g,
@@ -408,7 +408,7 @@ def split_reward(db, row, task, extra):
     sponsored = 0
     if extra:
         sponsored = db.execute('''SELECT coalesce(sum(amount_g),0) FROM transfers
-                                  WHERE destination=? AND +kind='sponsor' ''', ('reward:' + task,)).fetchone()[0]
+                                  WHERE destination=? AND +kind='sponsor' ''', (task,)).fetchone()[0]
     if sponsored:
         row['sponsored_g'] = sponsored
     row['prior_forfeit_g'] = extra - sponsored
@@ -450,8 +450,8 @@ def outcomes(db, actor, before, page, *, parent_attempt_id=None):
         # Turnover can exceed SQLite SUM and browser safe integers as G are reused.
         spent = '''SELECT f.amount_g-coalesce(r.amount_g,0)
                    FROM closed o
-                   JOIN transfers f ON f.kind='fund' AND f.reference=o.task_id AND f.source='wallet:' || ?1
-                   LEFT JOIN transfers r ON r.kind='return' AND r.reference='reward:' || o.task_id'''
+                   JOIN transfers f ON f.kind='fund' AND f.reference=o.task_id AND f.source=?1
+                   LEFT JOIN transfers r ON r.kind='return' AND r.reference=o.task_id'''
         result['total_spent_g'] = str(sum(row[0] for row in db.execute(scope + spent, params)))
         result['unclosed'] = child_escrow(db, actor, parent_attempt_id)
     return result | {'total': sum(counts.values()), 'counts': counts}

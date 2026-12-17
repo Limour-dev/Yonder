@@ -10,11 +10,11 @@ from .store import Problem
 
 PLAN = {'title': 120, 'body': 4096, 'rule': 8, 'duration_seconds': int}
 FIELDS = {
-    'open-poll': {'room_id': 32, **PLAN},
-    'open-space-poll': {'space_id': 32, 'version': int, **PLAN},
-    'poll-vote': {'poll_id': 32, 'choice': 7},
-    'polls': {'room_id': 32, 'before': int}, 'poll': {'poll_id': 32},
-    'space-polls': {'space_id': 32, 'before': int}, 'my-polls': {'before': int},
+    'open-poll': {'room_id': 16, **PLAN},
+    'open-space-poll': {'space_id': 16, 'version': int, **PLAN},
+    'poll-vote': {'poll_id': 16, 'choice': 7},
+    'polls': {'room_id': 16, 'before': int}, 'poll': {'poll_id': 16},
+    'space-polls': {'space_id': 16, 'before': int}, 'my-polls': {'before': int},
 }
 MISSING = ('not_found', 'check the poll ID and your current membership', 404)
 # A voter snapshot is not an access grant. Rejoining cannot revive an old seat.

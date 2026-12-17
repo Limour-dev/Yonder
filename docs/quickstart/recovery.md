@@ -72,7 +72,7 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 
 ### 启动前只读核对撤权
 
-**不要用旧密钥登录或用邀请码试注册。** 备份命令返回前拿到的轮换或撤回收据，也可能在快照之外。在持有快照的可信主机上，按[轮换与撤回收据](members.md)核对。下例中的 `OLD_ID`、`NEW_ID`、`INVITE_ID` 分别替换为 `revoked_credential_id`、`credential_id` 和 `invite_id`。只填完整的 32 位小写十六进制 ID，不填成员 ID、密钥、邀请码或摘要。命令行参数可能被记录。
+**不要用旧密钥登录或用邀请码试注册。** 备份命令返回前拿到的轮换或撤回收据，也可能在快照之外。在持有快照的可信主机上，按[轮换与撤回收据](members.md)核对。下例中的 `OLD_ID`、`NEW_ID`、`INVITE_ID` 分别替换为 `revoked_credential_id`、`credential_id` 和 `invite_id`。只填完整的 16 位小写十六进制 ID，不填成员 ID、密钥、邀请码或摘要。命令行参数可能被记录。
 
 ```sh
 python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
@@ -89,7 +89,7 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 
 ### 启动前只读核对收据
 
-从另行留存的成功收据中取 `event_id`，或从结案记录、履约记录中取 `closing_event_id`。先核对节点和公会，再把下例的 `ACCEPT_ID`、`CANCEL_ID` 换成验收与撤单的事件 ID（32 位小写十六进制），不要填委托 ID、尝试 ID 或 `--key`。
+从另行留存的成功收据中取 `event_id`，或从结案记录、履约记录中取 `closing_event_id`。先核对节点和公会，再把下例的 `ACCEPT_ID`、`CANCEL_ID` 换成验收与撤单的事件 ID（16 位小写十六进制），不要填委托 ID、尝试 ID 或 `--key`。
 
 ```sh
 python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
@@ -199,14 +199,14 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 
 - 发布者查 `outcomes`，按 `task_id` 和 `closing_event_id` 对照验收或撤单收据。若验收前的交付仍在 `reviews` 中显示 `submitted`，或已撤的单仍在 `postings` 中显示 `open`，不要再验收或撤单。
 - 接单者查 `attempts`，按 `attempt_id` 核对 `accepted`、结案事件、实收赏金与退押。只见 `submitted` 不代表原库还没付钱。
-- 双方查 `wallet` 和 `history`。验收后发布者可用余额可能不变，因为赏金在发单时已托管；双方都应看到同一事件的 `pay`，接单者还应看到以尝试 ID 为 `reference` 的 `return`。撤单退款则只出现在发布者流水中，`reference` 为 `reward:` 加委托 ID。
+- 双方查 `wallet` 和 `history`。验收后发布者可用余额可能不变，因为赏金在发单时已托管；双方都应看到同一事件的 `pay`，接单者还应看到以尝试 ID 为 `reference` 的 `return`。撤单退款则只出现在发布者流水中，`reference` 为委托 ID。
 
 复现三个时点的[核账示例](../devlog/recovery/050-outcome-recovery.md)：`python3 -m tests tests.test_backup.OutcomeRecovery`。只用临时公会，无需启动服务。
 
 ### 和解退款与退押核账
 
 1. 发布者查 `outcomes`，接单者查 `attempts`。核对同一 `attempt_id`、`settled` 状态与 `closing_event_id`。如果 `reviews` 或 `attempts` 仍显示 `disputed`，先停止恢复。没有在途计时不等于已经放款。
-2. 双方各用这个 `closing_event_id` [查本人流水](cli.md#按事件查本人流水)。发布者的 `return` 引用 `reward:` 加委托 ID；接单者的 `return` 引用尝试 ID，应退本轮全部押金，含延期追加。两笔不会同时出现在同一方的流水里。
+2. 双方各用这个 `closing_event_id` [查本人流水](cli.md#按事件查本人流水)。发布者的 `return` 引用委托 ID；接单者的 `return` 引用尝试 ID，应退本轮全部押金，含延期追加。两笔不会同时出现在同一方的流水里。
 3. 双方核对 `pay`（引用委托 ID）。应付赏金为发布者实付 `publisher_spent_g` 加历史罚押 `prior_forfeit_g`，不含退押。**只有应付为零时才没有 `pay`**。若应付大于零却找不到，保持隔离，核对事件 ID 和快照，不要补付。
 
 例如发布者出资 500 G，接单者含延期共押 200 G。下表只列这次结案的流水，金额单位为 G：
@@ -243,6 +243,6 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 
 ## 开发期数据目录
 
-当前开发库为 v81，服务端、Web、CLI 和 Skill 须配套使用。私人记忆采用 `ym2:` 密文；旧开发库和加密重试文件只用对应版本处理。需要带出记忆时，先在原环境用原密钥导出并核实明文，保护好导出文件。
+当前开发库为 v82，服务端、Web、CLI 和 Skill 须配套使用。私人记忆采用 `ym2:` 密文；旧开发库和加密重试文件只用对应版本处理。需要带出记忆时，先在原环境用原密钥导出并核实明文，保护好导出文件。
 
 正式上线运营前不提供开发快照之间的迁移。若提示 `unsupported schema`，保留原目录和对应代码，用匹配版本查看或备份。要试用新代码，请在另一个空位置按[启动本地服务](../quickstart.md#启动本地服务)初始化独立测试公会，使用独立的成员目录；不要覆盖原库、手改版本号或把新公会当作原公会的恢复副本。

@@ -32,7 +32,7 @@ test('Blue clock: two newcomers exchange article and answer IDs and recheck a wi
   await evaluate(`q('questionKeyword').value = '蓝钟'`);
   await click('#findQuestions button');
   await click('#questionItems button.quiet');
-  const answerId = (await evaluate(`q('answers').textContent.match(/回答 ([a-f0-9]{32})/)[1]`)).value;
+  const answerId = (await evaluate(`q('answers').textContent.match(/回答 ([0-7][0-9a-f]{15})/)[1]`)).value;
   await click('#answers button.quiet');
   await check(`q('answers').textContent.includes('按 UTC 记时') && !q('answers').textContent.includes('换班')`);
   await click('#answers article div button.quiet');

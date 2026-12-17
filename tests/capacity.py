@@ -49,13 +49,15 @@ def measure(fn, *args, check):
 
 
 def measure_wallet(db, member, available, escrow):
+    member = int(member, 16)
     expected = {'available_g': available, 'escrow_g': escrow}
-    return {'balance_ms': measure(balance, db, 'wallet:' + member, check=lambda r: r == available),
+    return {'balance_ms': measure(balance, db, member, check=lambda r: r == available),
             'escrow_ms': measure(escrow_balance, db, member, check=lambda r: r == escrow),
             'wallet_ms': measure(wallet, db, member, check=lambda r: r == expected)}
 
 
 def measure_lobby(directory, db, handle, member, pending):
+    member = int(member, 16)
     counts = {'submitted': pending, 'disputed': 0}
 
     def identity_ok(result):
@@ -69,7 +71,7 @@ def measure_lobby(directory, db, handle, member, pending):
     return {'reviews_ms': measure(attempts.review_counts, db, member, check=lambda r: r == counts),
             'identity_ms': measure(names.identity, db, member, utc_now(), check=identity_ok),
             'me_ms': measure(execute, directory, handle, 'me', {},
-                             check=lambda r: identity_ok(r) and r['review_counts'] == counts),
+                             check=lambda r: r['name'] == f'{member:016x}' and r['name_lease'] is None and r['review_counts'] == counts),
             'list_ms': measure(execute, directory, handle, 'list', {'before': 0}, check=first_page)}
 
 
@@ -824,17 +826,17 @@ def audit_tasks(directory, tasks, receipts, history=0, active=0, pending=0):
                                  JOIN events e ON e.object_id=a.id AND e.action='timeout'
                                  JOIN transfers f ON f.event_id=e.id AND f.kind='return'
                                  WHERE t.version=2 AND t.state='open' AND c.reward_g=2 AND f.amount_g=1
-                                   AND f.source='deposit:' || a.id AND f.destination='wallet:' || a.worker''')
-        if sorted(r[0] for r in reopened) != sorted(tasks):
+                                   AND f.source=a.id AND f.destination=a.worker''')
+        if sorted(r[0] for r in reopened) != sorted(int(t, 16) for t in tasks):
             raise RuntimeError('expected one timeout and refund per timed attempt')
         # All other tasks have been taken. Match each untaken task to its receipt and funding.
         posts = db.execute('''SELECT e.request_key,t.id,e.id FROM tasks t
                               JOIN events e ON e.object_id=t.id AND e.action='post' AND e.actor=t.publisher
                               JOIN transfers f ON f.event_id=e.id AND f.kind='fund' AND f.reference=t.id
                               WHERE t.state='open' AND t.version=1 AND f.amount_g=?
-                                AND f.source='wallet:' || t.publisher AND f.destination='reward:' || t.id''',
+                                AND f.source=t.publisher AND f.destination=t.id''',
                            (POST['reward_g'],))
-        if sorted(map(tuple, posts)) != sorted((k, r['task_id'], r['event_id']) for k, r in receipts.items()):
+        if sorted(map(tuple, posts)) != sorted((k, int(r['task_id'], 16), int(r['event_id'], 16)) for k, r in receipts.items()):
             raise RuntimeError('expected one funded commission per post receipt')
 
 

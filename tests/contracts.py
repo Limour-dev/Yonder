@@ -43,7 +43,7 @@ class ContractCase(GuildTest):
                 self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0], len(receipts), table)
             funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind='fund' ORDER BY seq")
             self.assertEqual(list(map(tuple, funds)), [
-                (r['event_id'], r['task_id'], POST['reward_g']) for r in receipts])
+                (int(r['event_id'], 16), int(r['task_id'], 16), POST['reward_g']) for r in receipts])
         wallet = self.call(self.a, 'wallet')
         escrow = len(receipts) * POST['reward_g']
         self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000 - escrow, escrow))

@@ -132,7 +132,7 @@ class Subcontract(ContractCase):
         receipts = self.race(*[(self.b, 'post', self.child)] * 4)
         self.assertEqual(receipts, [receipts[0]] * 4)
         self.assertEqual(receipts[0]['parent_attempt_id'], self.ref['attempt_id'])
-        self.reject('idempotency_conflict', self.b, 'post', self.child | {'parent_attempt_id': '0' * 32})
+        self.reject('idempotency_conflict', self.b, 'post', self.child | {'parent_attempt_id': '7' * 16})
         row = self.call(self.a, 'show', self.task)
         self.assertEqual((row['reward_g'], row['deadline_at']), (500, at(60)))
         self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
@@ -470,7 +470,7 @@ class Subcontract(ContractCase):
         self.reject('forbidden', self.a, 'accept', second)
         rows = self.read(self.b, 'history', **reopened, before=0)['items']
         self.assertEqual([(r['kind'], r['reference'], r['amount_g']) for r in rows],
-                         [('return', 'reward:' + reopened['task_id'], 200), ('fund', reopened['task_id'], 200)])
+                         [('return', reopened['task_id'], 200), ('fund', reopened['task_id'], 200)])
         query = self.link | dict(before=0)
         outcomes = self.read(self.b, 'outcomes', **query)
         self.assertEqual(outcomes['total_spent_g'], '200')

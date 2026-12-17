@@ -9,10 +9,10 @@ from .store import Problem
 
 FIELDS = {
     'delegations': {'before': int},
-    'delegate': {'attempt_id': 32, 'agent_id': 32, 'permission': 6, 'duration_seconds': int},
-    'revoke-delegation': {'delegation_id': 32},
-    'proxy-submit': {'delegation_id': 32, 'body': 8192},
-    'proxy-extend': {'delegation_id': 32, 'add_deposit_g': int},
+    'delegate': {'attempt_id': 16, 'agent_id': 16, 'permission': 6, 'duration_seconds': int},
+    'revoke-delegation': {'delegation_id': 16},
+    'proxy-submit': {'delegation_id': 16, 'body': 8192},
+    'proxy-extend': {'delegation_id': 16, 'add_deposit_g': int},
 }
 GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.deadline_at,e.id closing_event_id,
                    CASE WHEN e.action='revoke-delegation' THEN 'revoked'
@@ -20,7 +20,7 @@ GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.dea
                         WHEN g.expires_at<=?1 THEN 'expired'
                         WHEN t.current_attempt IS NOT g.attempt_id OR t.state!='working' OR a.deadline_at<=?2
                              OR (g.permission='extend' AND g.amount_g!=(SELECT sum(amount_g) FROM transfers
-                                  WHERE destination='deposit:' || g.attempt_id)) THEN 'stale'
+                                  WHERE destination=g.attempt_id)) THEN 'stale'
                         ELSE 'active' END state
             FROM delegations g JOIN effective_attempts a ON a.id=g.attempt_id
             JOIN events i ON i.id=g.delegation_id

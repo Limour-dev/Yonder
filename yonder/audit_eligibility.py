@@ -57,7 +57,7 @@ def check_contract_request(action, funding, request, fingerprint):
 
 @dataclass
 class Eligibility:
-    target: str | None
+    target: int | None
     excluded: list
     until: str | None
     rules: dict

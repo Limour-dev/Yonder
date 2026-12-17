@@ -22,8 +22,8 @@ RECORDS = {
 
 @dataclass
 class Attempt:
-    id: str
-    worker: str
+    id: int
+    worker: int
     locked: int
     last_execution_at: str
     segments: list  # contiguous (start, deadline, amount) intervals, not lock times
@@ -140,7 +140,7 @@ class Execution(Records):
         require(type(duration) is int and 0 < duration <= MAX_DURATION, 'delegation duration')
         expires = deadline_after(data['at'], duration)
         require(obj == data['delegation_id'] == data['event_id'] and data['principal_id'] == actor == attempt.worker
-                and agent not in (actor, funding.publisher) and 'wallet:' + agent in accounts and funding.delegable
+                and agent not in (actor, funding.publisher) and agent in accounts and funding.delegable
                 and permission in ('submit', 'extend')
                 and data.get('add_deposit_g', 0) == amount and data['expires_at'] == expires, 'task delegation')
         attempt.record_execution(tick(self.db, data['at']))

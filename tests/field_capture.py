@@ -253,7 +253,7 @@ def query_input(scope, stream):
     if action == 'article' or (action == 'reviews' and 'parent_attempt_id' in data):
         field = 'article_id' if action == 'article' else 'parent_attempt_id'
         ref = data.pop(field, None)
-        require(isinstance(ref, str) and re.fullmatch('[0-9a-f]{32}', ref), f'expected full {field}')
+        require(isinstance(ref, str) and re.fullmatch('[0-7][0-9a-f]{15}', ref), f'expected full {field}')
         params[field] = ref
     require(not data, 'unexpected query field')
     return action, params
@@ -323,12 +323,12 @@ def collect(args):
     if args.command == 'inspect':
         ids = args.messages
         require(2 <= len(ids) <= 20 and len(set(ids)) == len(ids)
-                and all(re.fullmatch('[0-9a-f]{32}', ref) for ref in ids),
+                and all(re.fullmatch('[0-7][0-9a-f]{15}', ref) for ref in ids),
                 'provide 2 to 20 distinct full message IDs')
     if args.command == 'incoming':
         require(0 <= args.before <= 10**15, 'invalid cursor')
     if args.command == 'read-incoming':
-        require(re.fullmatch('[0-9a-f]{32}', args.message_id), 'expected full message ID')
+        require(re.fullmatch('[0-7][0-9a-f]{15}', args.message_id), 'expected full message ID')
     after_resume = args.command in ('incoming', 'read-incoming', 'inspect')
     if after_resume:
         checkpoint, public, _ = signed_report(args.resume)

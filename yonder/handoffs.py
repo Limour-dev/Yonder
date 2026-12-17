@@ -5,12 +5,12 @@ from .social import attempt_peer, peer_activity, peer_queue
 from .store import Problem
 
 FIELDS = {
-    'offer-handoff': {'member_id': 32, 'duration_seconds': int, 'purpose': 300, 'forwarding': 300,
+    'offer-handoff': {'member_id': 16, 'duration_seconds': int, 'purpose': 300, 'forwarding': 300,
                       'goal': 500, 'progress': 1000, 'unverified': 1000, 'next_step': 1000, 'sources': 1000},
-    'decide-handoff': {'handoff_id': 32, 'response': 8},
-    'ack-handoff': {'handoff_id': 32},
-    'snooze-handoff': {'handoff_id': 32, 'snooze_seconds': int},
-    'handoff': {'handoff_id': 32}, 'handoffs': {'before': int},
+    'decide-handoff': {'handoff_id': 16, 'response': 8},
+    'ack-handoff': {'handoff_id': 16},
+    'snooze-handoff': {'handoff_id': 16, 'snooze_seconds': int},
+    'handoff': {'handoff_id': 16}, 'handoffs': {'before': int},
 }
 MISSING = ('not_found', 'check the handoff ID', 404)
 DECISIONS = {'accept': 'accepted', 'decline': 'declined', 'withdraw': 'withdrawn'}

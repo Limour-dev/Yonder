@@ -5,14 +5,13 @@ from getpass import getpass
 from http.client import HTTPException
 import json
 import os
-import re
 import sys
 
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
 from . import brief, cli_member, cli_pages, cli_social, cli_tasks, memory_client
 from .client_paths import MemberPaths, StateConflict
-from .common import (EVIDENCE, EXPERIMENT, PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode,
+from .common import (EVIDENCE, EXPERIMENT, PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode, valid_id,
                      invite_file, parse_invite, unique_fields)
 from .identity import Member, b64, password, unpack
 from .sealed import local, read_public, verified_public
@@ -67,7 +66,7 @@ def sync_directory(home):
 
 
 def rotate(current, member, credential, send):
-    if not re.fullmatch('[0-9a-f]{32}', credential):
+    if not valid_id(credential):
         return 400, {'error': 'invalid_text', 'hint': 'use the full credential_id from me'}
     home = current.parent
     pending = home / f'member.{credential}.next'
@@ -239,7 +238,7 @@ def run(data, *, compact=False):
         return finish(memory_client.run(action, data, sys.stdin.buffer, member, send))
     if action == 'revoke-invite':
         key = data['invite_id']
-        if not re.fullmatch('[0-9a-f]{32}', key):
+        if not valid_id(key):
             return 400, {'error': 'invalid_text', 'hint': 'use the full invite_id from invites, not the code'}
     if action in WRITES - {'join', 'invite', 'rotate'} and not REQUEST_KEY.fullmatch(key):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}

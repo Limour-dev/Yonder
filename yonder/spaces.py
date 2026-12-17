@@ -7,19 +7,19 @@ from .social import membership
 from .store import Problem
 
 FIELDS = {
-    'create-space': {'room_id': 32, 'title': 48},
-    'offer-space': {'space_id': 32, 'version': int, 'member_id': 32, 'kind': 8},
-    'decide-space': {'offer_id': 32, 'response': 8},
-    'use-backup': {'offer_id': 32, 'version': int},
-    'leave-space': {'space_id': 32, 'version': int},
-    'space': {'space_id': 32}, 'spaces': {'before': int}, 'space-offers': {'before': int},
-    'send-space': {'space_id': 32, 'version': int, 'body': 1000},
-    'space-messages': {'space_id': 32, 'before': int},
-    'space-message': {'space_id': 32, 'message_id': 32},
-    'space-brief': {'space_id': 32}, 'brief-history': {'space_id': 32, 'before': int},
-    'brief-updates': {'before': int}, 'watch-brief': {'space_id': 32, 'version': int},
-    'mark-brief': {'watch_id': 32, 'revision': int}, 'unwatch-brief': {'watch_id': 32},
-    'publish-brief': {'space_id': 32, 'version': int, 'base_revision': int, 'body': 4096, 'share_with_future': bool},
+    'create-space': {'room_id': 16, 'title': 48},
+    'offer-space': {'space_id': 16, 'version': int, 'member_id': 16, 'kind': 8},
+    'decide-space': {'offer_id': 16, 'response': 8},
+    'use-backup': {'offer_id': 16, 'version': int},
+    'leave-space': {'space_id': 16, 'version': int},
+    'space': {'space_id': 16}, 'spaces': {'before': int}, 'space-offers': {'before': int},
+    'send-space': {'space_id': 16, 'version': int, 'body': 1000},
+    'space-messages': {'space_id': 16, 'before': int},
+    'space-message': {'space_id': 16, 'message_id': 16},
+    'space-brief': {'space_id': 16}, 'brief-history': {'space_id': 16, 'before': int},
+    'brief-updates': {'before': int}, 'watch-brief': {'space_id': 16, 'version': int},
+    'mark-brief': {'watch_id': 16, 'revision': int}, 'unwatch-brief': {'watch_id': 16},
+    'publish-brief': {'space_id': 16, 'version': int, 'base_revision': int, 'body': 4096, 'share_with_future': bool},
 }
 MAX_SEATS = 32  # Includes pending invitations; keeps the roster and outgoing list bounded.
 MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 404)

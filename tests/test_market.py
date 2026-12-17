@@ -249,8 +249,8 @@ class Market(GuildTest):
         self.assertEqual(history['event_task']['attempt_id'], attempt)
         self.assertEqual(self.call(self.a, 'delegations', PAGE)['items'], [])
         with connect(self.path) as db:
-            row = db.execute('SELECT actor,credential_id FROM events WHERE id=?', (receipt['event_id'],)).fetchone()
-            self.assertEqual(tuple(row), (self.agent, self.call(self.c, 'me')['credential_id']))
+            row = db.execute('SELECT actor,credential_id FROM events WHERE id=?', (int(receipt['event_id'], 16),)).fetchone()
+            self.assertEqual(tuple(f'{i:016x}' for i in row), (self.agent, self.call(self.c, 'me')['credential_id']))
         self.restore('backup')
         self.assertEqual(self.call(self.c, 'proxy-extend', extend), receipt)
         self.reject('state_changed', self.c, 'proxy-extend', extend, 'again')

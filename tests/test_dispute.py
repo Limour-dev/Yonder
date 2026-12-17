@@ -226,7 +226,7 @@ class Dispute(ContractCase):
             receipt = self.call(self.b, 'settle', confirm)
             self.assertEqual(receipt['worker_reward_g'], 0)
             self.assertEqual(db.execute('SELECT count(*) FROM transfers WHERE event_id=?',
-                                        (receipt['event_id'],)).fetchone()[0], 2)
+                                        (int(receipt['event_id'], 16),)).fetchone()[0], 2)
             for table in ('disputes', 'offers'):
                 with self.assertRaisesRegex(sqlite3.IntegrityError, 'immutable'):
                     db.execute(f'DELETE FROM {table}')
@@ -370,7 +370,7 @@ class SettlementCompetition(ContractCase):
         personal = closures.get('personal', (501,))[0]
         public = closures.get('official', (501,))[0]
         item, = self.read(self.a, 'budget', **self.project, before=0)['items']
-        self.assertEqual((item['refund_to'], item['refund_g']), ('public_fund', public))
+        self.assertEqual((item['refund_to'], item['refund_g']), ('0000000000000002', public))
         fund = self.read(self.a, 'fund', before=0)
         self.assertEqual((fund['available_g'], fund['spent_g'], fund['budgeted_g'], fund['escrow_g']),
                          (399 + public, 501 - public, 0, 0))

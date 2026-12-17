@@ -18,7 +18,7 @@ from tests import backup
 from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import GuildTest, POST, key_hash
 from yonder import audit, server, service, store, transitions
-from yonder.common import digest, invite_code
+from yonder.common import digest, invite_code, wire_ids
 
 
 class OnlineBackup(unittest.TestCase):
@@ -138,10 +138,10 @@ class AccessRecovery(BackupWindow):
 
     def test_inspect_issuance_and_receipt_share_read_snapshot(self):
         invite = self.invitation()
-        event = 'b' * 32
+        event = '6' * 16
 
         def join():
-            with patch.object(service, 'uid', return_value=event):
+            with patch.object(service, 'uid', return_value=int(event, 16)):
                 self.call(self.c, 'join', invite)
             return self.now
 
@@ -153,10 +153,10 @@ class AccessRecovery(BackupWindow):
     def test_inspect_uses_one_read_snapshot_and_only_requested_ids(self):
         old = self.call(self.a, 'me')['credential_id']
         invite = self.call(self.a, 'invite', {'invite_hash': digest(invite_code())})['invite_id']
-        revocation = 'a' * 32
+        revocation = '7' * 16
 
         def change_access():
-            with patch.object(service, 'uid', return_value=revocation):
+            with patch.object(service, 'uid', return_value=int(revocation, 16)):
                 self.call(self.a, 'revoke-invite', {'invite_id': invite})
             self.call(self.a, 'rotate', dict(credential_id=old, new_key_hash=self.c))
             return self.now
@@ -246,7 +246,7 @@ class PriorityRecovery(BackupWindow):
                 self.assertEqual([(r['closing_event_id'], r['publisher_refund_g'])
                                   for r in self.items(self.a, 'outcomes')], [(event, 500)] if refund else [])
                 for actor, escrow, transfers in (
-                    (self.a, 500 - refund, [('return', 'reward:' + task, 500)] if refund else []),
+                    (self.a, 500 - refund, [('return', task, 500)] if refund else []),
                     (self.b, 0, []), (self.c, 0, []), (d, locked, [('lock', attempt, 100)] if locked else []),
                 ):
                     wallet = self.read(actor, 'wallet')
@@ -328,7 +328,7 @@ class OutcomeRecovery(BackupWindow):
         # Each successive snapshot includes one more closure, in commit order.
         closures = [(task, payment, 'accepted', 500, 0), (other, refund, 'cancelled', 0, 200)]
         pay = (payment, 'pay', task, 500)
-        reward_return = (refund, 'return', 'reward:' + other, 200)
+        reward_return = (refund, 'return', other, 200)
         deposit_return = (payment, 'return', attempt, 100)
         for path, closed, publisher_wallet, worker_wallet in (
             (before, 0, (300, 700), (900, 100)),
@@ -349,7 +349,7 @@ class OutcomeRecovery(BackupWindow):
                 self.assertNotIn(attempt, str(report))
                 with store.connect(path, readonly=True) as db:
                     rows = db.execute("SELECT result FROM events WHERE action IN ('accept','cancel')")
-                    self.assertCountEqual([json.loads(row[0]) for row in rows], [accepted, cancelled][:closed])
+                    self.assertCountEqual([wire_ids(json.loads(row[0])) for row in rows], [accepted, cancelled][:closed])
 
                 reviews = self.items(self.a, 'reviews')
                 self.assertEqual([(r['task_id'], r['attempt_id'], r['state']) for r in reviews],
@@ -441,7 +441,7 @@ class OutcomeRecovery(BackupWindow):
 
                 for actor, balances, transfers in (
                     (self.a, (500 + refund, 0) if settled else (500, 500),
-                     pay + [('return', 'reward:' + task, refund)]),
+                     pay + [('return', task, refund)]),
                     (self.b, (1000 + payout, 0) if settled else (800, 200), [('return', attempt, 200)] + pay),
                     (self.c, (1000, 0), []),
                 ):
@@ -496,7 +496,7 @@ class AttemptRecovery(BackupWindow, ContractCase):
                                  ('open', 2, 500) if done else (state, 1, 500))
                 for index, amount in enumerate((100, 200)):
                     locks = self.items(self.b, 'history', event_id=events[index])
-                    reference = attempt + ':' + at(60 + 30 * index)
+                    reference = events[index]
                     self.assertEqual([(r['kind'], r['reference'], r['amount_g']) for r in locks],
                                      [('lock', reference, amount)] if index < saved else [])
                 for actor, balances, changes in (
@@ -749,7 +749,7 @@ class BackupPublication(ContractCase):
         self.check_retry()
 
     def test_invalid_copy_fails_real_foreign_key_check(self):
-        self.reject_copy("PRAGMA foreign_keys=OFF; INSERT INTO invites VALUES ('bad','bad','missing','bad');",
+        self.reject_copy("PRAGMA foreign_keys=OFF; INSERT INTO invites VALUES (-1,'bad',-2,'bad');",
                          'database check')
 
     def test_balanced_copy_with_wrong_owner_is_never_published(self):

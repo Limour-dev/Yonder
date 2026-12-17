@@ -58,7 +58,7 @@ function bindCitationPreview(input, consent) {
   form.querySelector('.previewCitation').onclick = () => run(async () => {
     clear();
     consent.checked = false;
-    if (!input.value || !input.validity.valid) return '请先填写完整的 32 位文献 ID。';
+    if (!input.value || !input.validity.valid) return '请先填写完整的 16 位文献 ID。';
     const article_id = input.value;
     const article = await api('article', {article_id});
     if (input.value !== article_id) return;

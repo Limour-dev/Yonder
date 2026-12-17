@@ -78,7 +78,7 @@ class Timed(ContractCase):
         with connect(self.path) as db:
             event, = db.execute("SELECT * FROM events WHERE action='timeout'").fetchall()
             self.assertIsNone(event['actor'])
-            self.assertEqual(event['object_id'], self.ref['attempt_id'])
+            self.assertEqual(event['object_id'], int(self.ref['attempt_id'], 16))
             self.assertEqual(db.execute('SELECT count(*) FROM submissions').fetchone()[0], 1)
         self.assert_ledger(2000)
 

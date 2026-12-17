@@ -47,7 +47,7 @@ class Income(ContractCase):
         receipt = next(r for r in results if isinstance(r, dict))
         lookup = dict(before=0, event_id=receipt['event_id'])
         self.assertEqual(self.call(self.b, 'history', lookup)['items'], [])
-        self.assertEqual(self.call(self.a, 'history', lookup)['items'][0]['source'], 'issuance')
+        self.assertEqual(self.call(self.a, 'history', lookup)['items'][0]['source'], '0000000000000001')
         self.reject('invalid_fields', self.a, 'ubi', dict(member_id=self.call(self.b, 'me')['member_id']))
         self.assert_ledger(2010)
 
@@ -59,7 +59,7 @@ class Income(ContractCase):
         peer = self.call(self.b, 'me')['member_id']
         for n in (0, -1, 1.5, True, MAX_G+1):
             for action, data in [('claim-ubi', {}), ('gift', dict(member_id=peer)),
-                                 ('sponsor', dict(task_id='1'*32, version=1))]:
+                                 ('sponsor', dict(task_id='1'*16, version=1))]:
                 self.reject('invalid_integer', self.a, action, data | dict(amount_g=n))
         self.reject('invalid_key', self.a, 'claim-ubi', dict(amount_g=1), '')
         self.reject('unauthorized', self.c, 'gift', dict(member_id=peer, amount_g=1))
@@ -246,7 +246,7 @@ class Giving(GuildTest):
         self.assert_ledger(6000)
 
     def test_gift_guard_and_shared_limit_under_race(self):
-        for target in (self.call(self.a, 'me')['member_id'], '0'*32):
+        for target in (self.call(self.a, 'me')['member_id'], '7'*16):
             self.reject('invalid_recipient', self.a, 'gift', dict(member_id=target, amount_g=1))
         gift = dict(member_id=self.peer, amount_g=70)
         self.call(self.a, 'post', POST | dict(reward_g=450), 'more')
@@ -443,7 +443,7 @@ class Giving(GuildTest):
         self.assertEqual(results[3:], ['forbidden', 'forbidden', fifth])
         for actor in (self.a, self.b, self.c):
             self.assert_assets(actor, 1000, giftable=100)
-        self.assertEqual(trace(self.a)[-6:], [('return', 8, 'reward:' + self.task['task_id'], 500)] +
+        self.assertEqual(trace(self.a)[-6:], [('return', 8, self.task['task_id'], 500)] +
                          [('sponsor_refund', 8, ref, amount) for _, _, ref, amount in sponsors])
         self.restore('expired')
         self.assertEqual(self.call(None, 'scan'), 0)

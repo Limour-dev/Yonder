@@ -110,7 +110,7 @@ def restore(directory, target, publisher, worker, tasks, receipts, history, cloc
         refunds = live.execute('''SELECT a.task_id FROM transfers f JOIN attempts a ON a.id=f.reference
                                   JOIN events e ON e.id=f.event_id WHERE f.kind='return' AND e.action='timeout'
                                   ORDER BY f.seq LIMIT ?''', (TIMERS - due,))
-        settled = [r[0] for r in refunds]
+        settled = [f'{r[0]:016x}' for r in refunds]
     verify(target, settled, saved)
     # Only replay receipts present in the snapshot. A missing key would create a NEW order.
     with store.connect(target):

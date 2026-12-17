@@ -11,7 +11,7 @@ def transfer_history(db, actor, page, before, event_id=None, task_id=None, payme
     extra = f'{peer} counterparty_id,' if payments else ''
     # An internal move affects both balances. System accounts have NULL owners;
     # use IS so issuance and rent never turn a delta into NULL.
-    sql = f'''SELECT t.*,e.created_at,{extra}
+    sql = f'''SELECT t.*,s.kind source_kind,d.kind destination_kind,e.created_at,{extra}
                     t.amount_g * ((d.owner IS ?1 AND d.kind='wallet') -
                                   (s.owner IS ?1 AND s.kind='wallet')) available_delta_g,
                     t.amount_g * ((d.owner IS ?1 AND d.kind!='wallet') -
@@ -28,9 +28,9 @@ def transfer_history(db, actor, page, before, event_id=None, task_id=None, payme
         # A payment touches the task pool, not the deposit. A forfeiture touches
         # both; match either endpoint once and still enforce account ownership.
         sql = '''WITH escrows(id) AS (
-                     SELECT 'reward:' || ?3
+                     SELECT id FROM tasks WHERE id=?3
                      UNION ALL
-                     SELECT 'deposit:' || id FROM attempts WHERE task_id=?3 AND worker=?1
+                     SELECT id FROM attempts WHERE task_id=?3 AND worker=?1
                  ) ''' + sql + '''(t.source IN escrows OR t.destination IN escrows)
                                  AND (s.owner=?1 OR d.owner=?1)'''
         params += (task_id,)
@@ -86,7 +86,7 @@ def payment_breakdown(db, actor, rows):
                   AND r.reference=CASE WHEN p.destination=?1 THEN e.object_id ELSE p.source END
               LEFT JOIN transfers k ON k.kind='treasury' AND k.reference=p.reference
               WHERE p.seq IN ({marks})'''
-    for seq, funding, returned, treasury in db.execute(sql, ('wallet:' + actor, *payments)):
+    for seq, funding, returned, treasury in db.execute(sql, (actor, *payments)):
         row = payments[seq]
         if row['available_delta_g'] > 0:
             row['deposit_returned_g'] = returned

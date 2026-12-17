@@ -4,16 +4,13 @@ import base64
 from contextlib import closing, contextmanager
 import hashlib
 import os
-import re
 import sqlite3
 import stat
 
-from .common import ID_CURSORS, page_cursor, private_file
+from .common import ID, ID_CURSORS, ID_ROLES, hex_id, page_cursor, private_file
 
 
-ID = re.compile('[0-9a-f]{32}')
-ROLES = {'publisher', 'worker', 'sender', 'author', 'actor', 'latest_offer_actor', 'juror',
-         'invited_by', 'reference', 'recipient', 'reviewer', 'reporter', 'issuer', 'before', 'next_before'}
+ROLES = ID_ROLES | {'before', 'next_before'}
 
 
 def id_field(key):
@@ -48,7 +45,7 @@ class References:
                 raise OSError('expected private reference cache')
         try:
             with closing(sqlite3.connect(self.path)) as db, db:
-                db.execute('CREATE TABLE IF NOT EXISTS refs (code TEXT PRIMARY KEY, scope BLOB, id TEXT)')
+                db.execute('CREATE TABLE IF NOT EXISTS refs_v2 (code TEXT PRIMARY KEY, scope BLOB, id INTEGER)')
                 yield db
         except sqlite3.Error as exc:
             raise OSError('reference cache unavailable') from exc
@@ -69,10 +66,10 @@ class References:
         with self.database() as db:
             resolved = {}
             for code in refs:
-                row = db.execute('SELECT id FROM refs WHERE code=? AND scope=?', (code, self.scope)).fetchone()
-                if not row or not isinstance(row[0], str) or not ID.fullmatch(row[0]) or code not in self.codes(row[0]):
+                row = db.execute('SELECT id FROM refs_v2 WHERE code=? AND scope=?', (code, self.scope)).fetchone()
+                if not row or type(row[0]) is not int or row[0] <= 0 or code not in self.codes(hex_id(row[0])):
                     raise UnknownReference
-                resolved[code] = row[0]
+                resolved[code] = hex_id(row[0])
         for key, arg in data.items():
             if id_field(key):
                 data[key] = ([resolved.get(v, v) for v in arg] if isinstance(arg, list) else resolved.get(arg, arg))
@@ -91,11 +88,11 @@ class References:
 
             def short(value):
                 for code in self.codes(value):
-                    row = db.execute('SELECT scope,id FROM refs WHERE code=?', (code,)).fetchone()
+                    row = db.execute('SELECT scope,id FROM refs_v2 WHERE code=?', (code,)).fetchone()
                     if row is None:
-                        db.execute('INSERT INTO refs VALUES (?,?,?)', (code, self.scope, value))
+                        db.execute('INSERT INTO refs_v2 VALUES (?,?,?)', (code, self.scope, int(value, 16)))
                         return code
-                    if row == (self.scope, value):
+                    if row == (self.scope, int(value, 16)):
                         return code
                 raise ValueError('reference collision')
 
@@ -105,10 +102,6 @@ class References:
                 if isinstance(value, list):
                     return [visit(key, v) for v in value]
                 if isinstance(value, str):
-                    if key in ('source', 'destination'):
-                        kind, _, account = value.partition(':')
-                        if ID.fullmatch(account):
-                            return kind + ':' + short(account)
                     if (id_field(key) or key in ('name', 'publisher_name', 'worker_name')) and ID.fullmatch(value):
                         return short(value)
                 return value

@@ -12,7 +12,7 @@ from .guild import GuildTest, NOW
 
 
 def save(actor, size=128):
-    mid = secrets.token_hex(16)
+    mid = f'{secrets.randbits(63):016x}'
     body = 'ym2:' + base64.b64encode(secrets.token_bytes(size)).decode()
     return actor, 'save-memory', dict(memory_id=mid, ciphertext=body), mid
 
@@ -79,7 +79,8 @@ class MemoryCLI(ClientCase):
                 self.assertFalse(retry.exists())
             mid = self.cli('A', 'remember', retry, '--kind', 'wake', body=b'letter')['memory_id']
             note = json.loads(retry.read_bytes())
-            others = [dict(memory_id=secrets.token_hex(16)) for _ in range(20)]
+            iv = base64.b64decode(note['ciphertext'][4:])[:12].hex()
+            others = [dict(iv=secrets.token_hex(12), memory_id=f'{secrets.randbits(63):016x}') for _ in range(20)]
             calls = []
 
             def send(member, action, data, request_key):
@@ -89,7 +90,7 @@ class MemoryCLI(ClientCase):
                 if action == 'memory':
                     if data['before'] == 0:
                         return 200, dict(items=others, next_before=2, usage={'items': 21})
-                    return 200, dict(items=[dict(memory_id=mid, created_at=NOW)], next_before=None)
+                    return 200, dict(items=[dict(memory_id=mid, iv=iv, created_at=NOW)], next_before=None)
                 self.assertEqual((action, data), ('read-memory', {'memory_id': mid}))
                 return 200, note
 
@@ -149,7 +150,7 @@ class MemoryCLI(ClientCase):
             for path in (key, output, envelope, snapshot, snapshot / DB_NAME):
                 self.assertEqual(path.stat().st_mode & 0o077, 0)
         self.cli('A', 'read-memory', mid, key, output, error='client_error')
-        tampered = json.loads(envelope.read_bytes()) | {'memory_id': secrets.token_hex(16)}
+        tampered = json.loads(envelope.read_bytes()) | {'memory_id': f'{secrets.randbits(63):016x}'}
         envelope.write_text(json.dumps(tampered))
         self.cli('A', 'retry-memory', key, envelope, error='memory_auth_failed')
         self.cli('A', 'forget-memory', mid)

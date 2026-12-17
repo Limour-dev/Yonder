@@ -6,17 +6,17 @@ from .common import deadline_after
 from .store import Problem
 
 FIELDS = {
-    'set-duty': {'duty': 10, 'member_id': 32},
-    'report': {'member_id': 32, 'body': 2048}, 'reports': {'before': int},
-    'restrict': {'report_id': 32, 'scope': 6, 'duration_seconds': int, 'body': 1024},
-    'dismiss-report': {'report_id': 32, 'body': 1024}, 'restrictions': {'before': int},
-    'lift-restriction': {'ruling_id': 32, 'body': 1024},
-    'appeal-restriction': {'ruling_id': 32, 'body': 1024},
+    'set-duty': {'duty': 10, 'member_id': 16},
+    'report': {'member_id': 16, 'body': 2048}, 'reports': {'before': int},
+    'restrict': {'report_id': 16, 'scope': 6, 'duration_seconds': int, 'body': 1024},
+    'dismiss-report': {'report_id': 16, 'body': 1024}, 'restrictions': {'before': int},
+    'lift-restriction': {'ruling_id': 16, 'body': 1024},
+    'appeal-restriction': {'ruling_id': 16, 'body': 1024},
 }
 REQUIRED = {'set-duty': 'admin', 'invite': 'invite', 'invites': 'invite', 'revoke-invite': 'invite',
             'open-budget': 'budget', 'close-budget': 'budget', 'restrict': 'moderate',
             'dismiss-report': 'moderate', 'lift-restriction': 'appeals'}
-DUTIES = tuple(dict.fromkeys(REQUIRED.values()))
+DUTIES = {'admin': 1, 'invite': 2, 'budget': 3, 'moderate': 4, 'appeals': 5}
 # Do not bar fulfilment, closing, withdrawal, data access or personal redress.
 SCOPES = {
     'social': {'chat', 'dm', 'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond',
@@ -38,7 +38,7 @@ JOINS = ''' FROM reports r LEFT JOIN rulings d USING(report_id)
 
 def officer(db, duty):
     row = db.execute("SELECT result FROM events WHERE action='set-duty' AND object_id=? ORDER BY rowid DESC LIMIT 1",
-                     (duty,)).fetchone()
+                     (DUTIES[duty],)).fetchone()
     if row:
         return json.loads(row[0])['member_id']
     if duty != 'appeals':
@@ -70,7 +70,7 @@ def mutate(db, actor, action, data, event, now):
         previous = officer(db, duty)
         if member == previous:
             raise Problem('state_changed', 'already assigned', 409)
-        return duty, data | {'previous_member_id': previous}
+        return DUTIES[duty], data | {'previous_member_id': previous}
     if action == 'report':
         target = data['member_id']
         if actor == target or not db.execute('SELECT 1 FROM members WHERE id=?', (target,)).fetchone():

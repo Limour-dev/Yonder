@@ -11,7 +11,7 @@ from tests.guild import NOW, key_hash
 from yonder import store
 from yonder.server import inspect_guild
 
-BASE = 81
+BASE = 82
 TRIAL = 0x47320001  # outside the sequence of server layouts
 DAY = 86400
 
@@ -22,8 +22,8 @@ def rebuild(db):
     guards = db.execute("SELECT sql FROM sqlite_schema WHERE type='trigger' AND tbl_name='delegation_ends'").fetchall()
     db.execute('''CREATE TABLE new_ends (
         seq INTEGER PRIMARY KEY,
-        delegation_id TEXT NOT NULL UNIQUE REFERENCES delegations(delegation_id),
-        event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
+        delegation_id INTEGER NOT NULL UNIQUE REFERENCES delegations(delegation_id),
+        event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
     ) STRICT''')
     db.execute('INSERT INTO new_ends SELECT rowid,delegation_id,event_id FROM delegation_ends')
     db.execute('DROP TABLE delegation_ends')
@@ -132,7 +132,7 @@ upgrade(Path(sys.argv[1]), transform=interrupt)'''
                 with self.assertRaisesRegex(sqlite3.IntegrityError, 'immutable'):
                     db.execute('DELETE FROM delegation_ends')
                 with self.assertRaisesRegex(sqlite3.IntegrityError, 'FOREIGN KEY'):
-                    db.execute("INSERT INTO delegation_ends(delegation_id,event_id) VALUES ('absent','absent')")
+                    db.execute("INSERT INTO delegation_ends(delegation_id,event_id) VALUES (-1,-1)")
             grant = self.call(self.worker, 'delegate', self.delegation, 'fresh')
             self.call(self.c, 'proxy-submit', dict(delegation_id=grant['event_id'], body='delivery'))
             receipt = self.call(self.a, 'accept', self.ref)

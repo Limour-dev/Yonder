@@ -187,7 +187,7 @@ class Fund(GuildTest):
                 initialize(self.path.parent / 'invalid', 1, public_fund_g=n)
         self.check_fund(900, 0, 0, 0)
         self.reject('forbidden', self.b, 'open-budget', self.opening)
-        self.reject('invalid_reviewer', self.a, 'open-budget', self.opening | dict(reviewer_id='0'*32))
+        self.reject('invalid_reviewer', self.a, 'open-budget', self.opening | dict(reviewer_id='7'*16))
         for n in (0, -1, 1.5, True, MAX_G+1):
             self.reject('invalid_integer', self.a, 'open-budget', self.opening | dict(amount_g=n))
         args = self.a, 'open-budget', self.opening
@@ -213,7 +213,7 @@ class Fund(GuildTest):
         self.allocate()
         self.reject('forbidden', self.a, 'post', self.post)
         self.reject('forbidden', self.c, 'post', self.post)
-        self.reject('invalid_fields', self.b, 'post', self.post | dict(parent_attempt_id='1'*32))
+        self.reject('invalid_fields', self.b, 'post', self.post | dict(parent_attempt_id='1'*16))
         posted = self.call(self.b, 'post', self.post)
         task = dict(task_id=posted['task_id'])
         self.check_fund(200, 200, 500, 0)
@@ -314,7 +314,7 @@ class Fund(GuildTest):
         self.assert_assets(self.c, 970, frozen=30, reserved=30, giftable=370)
         self.call(self.b, 'cancel', task | dict(version=2))
         self.assertEqual(self.report()['budget']['released_g'], 700)
-        self.assertEqual(self.report()['items'][0]['refund_to'], 'public_fund')
+        self.assertEqual(self.report()['items'][0]['refund_to'], '0000000000000002')
         for actor in (self.a, self.b, self.c):
             self.assert_assets(actor, 1000, giftable=400)
         self.check_fund(900, 0, 0, 0)
@@ -386,7 +386,7 @@ class Fund(GuildTest):
                          [paid['event_id'], None, cancelled['event_id']])
         self.assertEqual([(r['state'], r['escrow_g'], r['spent_g'], r['refund_g'], r['refund_to'])
                           for r in report['items']], [('completed', 0, 300, 0, None), ('open', 200, 0, 0, None),
-                                                     ('cancelled', 0, 0, 150, 'public_fund')])
+                                                     ('cancelled', 0, 0, 150, '0000000000000002')])
         for actor, receipt in ((self.a, first), (self.c, second)):
             refund, original = self.read(actor, 'history', **waiting, before=0)['items']
             self.assertEqual((refund['kind'], refund['reference'], refund['amount_g']),
@@ -412,7 +412,7 @@ class Fund(GuildTest):
         report = self.report()
         self.assertEqual(report['budget']['released_g'], 400)
         task = report['items'][1]
-        self.assertEqual((task['state'], task['refund_to'], task['refund_g']), ('cancelled', 'public_fund', 200))
+        self.assertEqual((task['state'], task['refund_to'], task['refund_g']), ('cancelled', '0000000000000002', 200))
         self.assert_assets(self.a, 960, giftable=360)
         self.assert_assets(previous, 1000, giftable=400)
         self.check_fund(600, 0, 0, 300, supply=4900)
@@ -428,7 +428,7 @@ class Fund(GuildTest):
         self.assertEqual((preview['publisher_refund_g'], preview['worker_reward_g'], preview['treasury_g']), (501, 0, 0))
         self.now = at(259200 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
-        self.assertEqual(self.report()['items'][0]['refund_to'], 'budget:' + self.project['budget_id'])
+        self.assertEqual(self.report()['items'][0]['refund_to'], self.project['budget_id'])
         self.assert_assets(self.a, 1000, giftable=400)
         self.assert_assets(self.b, 1000, giftable=400)
         self.assert_assets(self.c, 1000, giftable=400)
@@ -507,7 +507,7 @@ class Fund(GuildTest):
         self.check_fund(400, 0, 500, 0, supply=4900)
         self.now = at(170 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
-        self.assertEqual(self.report()['items'][0]['refund_to'], 'public_fund')
+        self.assertEqual(self.report()['items'][0]['refund_to'], '0000000000000002')
         for actor in (self.a, self.b, previous, self.c):
             self.assert_assets(actor, 1000, giftable=400)
         self.check_fund(900, 0, 0, 0, supply=4900)
@@ -527,7 +527,7 @@ class Fund(GuildTest):
                          ('fallback', 500, 0))
         self.assertEqual((closed['prior_forfeit_g'], closed['sponsored_g']), (0, 50))
         self.assertEqual(self.call(self.c, 'show', task)['closing']['deposit_returned_g'], 100)
-        self.assertEqual(self.report()['items'][0]['refund_to'], 'public_fund')
+        self.assertEqual(self.report()['items'][0]['refund_to'], '0000000000000002')
         self.assertNotIn('private', str(self.report()))
         self.assertEqual(self.report()['budget']['released_g'], 700)
         for actor in (self.a, self.b, previous, self.c):
@@ -557,7 +557,7 @@ class Fund(GuildTest):
         settle = self.c, 'settle', proposal | dict(offer_id=offer['event_id'])
         receipt = self.call(*settle)
         self.check_fund(200, 500, 0, 200)
-        self.assertEqual(self.report()['items'][0]['refund_to'], 'budget:' + self.project['budget_id'])
+        self.assertEqual(self.report()['items'][0]['refund_to'], self.project['budget_id'])
         self.call(self.a, 'close-budget', self.project)
         self.assertEqual(self.call(*settle), receipt)
         self.assertEqual(receipt['extras_refund_g'], 50)
@@ -660,7 +660,7 @@ class Fund(GuildTest):
         item = self.report()['items'][0]
         self.assertEqual(item['closing_event_id'], self.call(self.b, 'show', dict(task_id=task))['closing']['closing_event_id'])
         self.assertEqual((item['refund_g'], item['spent_g']), (refund, spent))
-        self.assertEqual(item['refund_to'], 'public_fund' if refund else None)
+        self.assertEqual(item['refund_to'], '0000000000000002' if refund else None)
         self.assertEqual(self.call(jurors[1], 'vote', vote), award)
         self.assert_assets(self.a, 1000, giftable=400)
         self.assert_assets(self.b, 1000, giftable=400)

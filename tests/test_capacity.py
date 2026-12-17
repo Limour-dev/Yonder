@@ -18,6 +18,7 @@ from tests.capacity import ScanWait, TimedLock, current_post, write_durations, w
 from tests.contracts import ContractCase, DUE, DURATION
 from tests.guild import GuildTest, POST
 from yonder import server, service, store, transitions
+from yonder.common import wire_ids
 from yonder.server import GuildServer
 from yonder.store import connect
 
@@ -197,7 +198,7 @@ class WriterRecovery(ContractCase):
             def commit(db):
                 # The receipt and funding are already in this transaction.
                 result, = db.execute("SELECT result FROM events WHERE action='post'").fetchone()
-                attempted.append(json.loads(result))
+                attempted.append(wire_ids(json.loads(result)))
                 fail_commit(db, committed=committed)
 
             def close(db):

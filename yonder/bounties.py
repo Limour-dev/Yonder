@@ -7,11 +7,11 @@ from .outages import tick
 from .store import Problem, transfer, uid
 
 FIELDS = {
-    'bounties': {'before': int}, 'bounty': {'bounty_id': 32},
+    'bounties': {'before': int}, 'bounty': {'bounty_id': 16},
     'post-bounty': {'title': 120, 'criteria': 4096, 'reward_g': int},
-    'cancel-bounty': {'bounty_id': 32}, 'enter-bounty': {'bounty_id': 32, 'body': 8192},
-    'reject-entry': {'bounty_id': 32, 'entry_id': 32, 'body': 1024},
-    'award-bounty': {'bounty_id': 32, 'entry_id': 32},
+    'cancel-bounty': {'bounty_id': 16}, 'enter-bounty': {'bounty_id': 16, 'body': 8192},
+    'reject-entry': {'bounty_id': 16, 'entry_id': 16, 'body': 1024},
+    'award-bounty': {'bounty_id': 16, 'entry_id': 16},
 }
 BOARD = '''SELECT b.*,e.created_at,e.result publication,t.last_at,
                   c.id closing_event_id,c.created_at closed_at,c.result closing_receipt
@@ -80,7 +80,7 @@ def query(db, actor, action, data, now, page):
 
 def refund(db, event, row, state):
     bounty, reward = row['bounty_id'], row['reward_g']
-    transfer(db, event, 'bounty_refund', bounty, 'bounty:' + bounty, 'wallet:' + row['publisher'], reward)
+    transfer(db, event, 'bounty_refund', bounty, bounty, row['publisher'], reward)
     db.execute('DELETE FROM bounty_timers WHERE bounty_id=?', (bounty,))
     return dict(bounty_id=bounty, refund_g=reward, state=state)
 
@@ -92,7 +92,7 @@ def sweep(db, now, limit):
                          WHERE t.review_until<=? ORDER BY t.review_until,t.bounty_id LIMIT ?''',
                       (tick(db, now), limit)).fetchall()
     for row in rows:
-        event = uid()
+        event = uid(db)
         result = refund(db, event, row, 'expired') | dict(review_until=row['review_until'])
         db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
                       VALUES (?,'expire-bounty',?,?,?)''', (event, row['bounty_id'], now, encode(result).decode()))
@@ -104,8 +104,8 @@ def mutate(db, actor, action, data, event, now):
         reward = data['reward_g']
         db.execute('INSERT INTO bounties(bounty_id,publisher,title,criteria,reward_g) VALUES (?,?,?,?,?)',
                    (event, actor, data['title'], data['criteria'], reward))
-        db.execute("INSERT INTO accounts VALUES (?,'reward',?)", ('bounty:' + event, actor))
-        transfer(db, event, 'bounty_fund', event, 'wallet:' + actor, 'bounty:' + event, reward)
+        db.execute("INSERT INTO accounts VALUES (?,'bounty',?)", (event, actor))
+        transfer(db, event, 'bounty_fund', event, actor, event, reward)
         cutoff = deadline_after(tick(db, now), 14 * 86400)
         end = deadline_after(cutoff, 72 * 3600)
         terms = dict(rules='bounty-v1', entry_until=cutoff, review_until=end, review='fifo_single_award',
@@ -140,7 +140,7 @@ def mutate(db, actor, action, data, event, now):
     if action == 'reject-entry':
         return head['entry_id'], data
     winner, reward = head['author'], row['reward_g']
-    transfer(db, event, 'bounty_pay', bounty, 'bounty:' + bounty, 'wallet:' + winner, reward)
+    transfer(db, event, 'bounty_pay', bounty, bounty, winner, reward)
     db.execute('DELETE FROM bounty_timers WHERE bounty_id=?', (bounty,))
     grant = dict(beneficiary_id=actor, entry_id=head['entry_id'], rights='nonexclusive_use',
                  basis='bounty_pay', event_id=event, effective_at=now)

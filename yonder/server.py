@@ -11,7 +11,7 @@ import sqlite3
 import sys
 
 from .attempts import inspect_attempt
-from .common import MAX_BODY, PORT, WRITES, encode, rpc_body_size, unique_fields
+from .common import MAX_BODY, PORT, WRITES, encode, rpc_body_size, unique_fields, valid_id, wire_ids
 from .httpd import Connections, read_body
 from .identity import fingerprint, verify_request
 from .limits import Buckets, client_address
@@ -246,15 +246,15 @@ class GuildServer:
 
 def checked_ids(ids):
     for identifier in ids:
-        if not re.fullmatch('[0-9a-f]{32}', identifier):
-            raise ValueError('expected a 32-character lowercase hex ID, not a member key or invitation code')
+        if not valid_id(identifier):
+            raise ValueError('expected a 16-character lowercase hex ID, not a member key or invitation code')
         yield identifier
 
 
 def inspect_states(db, query, ids):
     states = {}
     for identifier in checked_ids(ids):
-        row = db.execute(query, (identifier,)).fetchone()
+        row = db.execute(query, (int(identifier, 16),)).fetchone()
         states[identifier] = row[0] if row else 'missing'
     return states
 
@@ -264,7 +264,7 @@ def inspect_task(db, task_id, now):
                                c.reward_g,c.terms,coalesce(r.amount_g,0) publisher_refund_g
                         FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
                         LEFT JOIN effective_attempts a ON a.id=t.current_attempt
-                        LEFT JOIN transfers r ON r.kind='return' AND r.reference='reward:' || t.id
+                        LEFT JOIN transfers r ON r.kind='return' AND r.reference=t.id
                         WHERE t.id=?''', (task_id,)).fetchone()
     if not row:
         return {'state': 'missing'}
@@ -344,14 +344,14 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
         if event_ids:
             report['event_states'] = inspect_states(db, "SELECT 'present' FROM events WHERE id=?", event_ids)
         if attempt_ids:
-            report['attempt_states'] = {i: inspect_attempt(db, i, now) for i in checked_ids(attempt_ids)}
+            report['attempt_states'] = {i: inspect_attempt(db, int(i, 16), now) for i in checked_ids(attempt_ids)}
         if task_ids:
-            report['task_states'] = {i: inspect_task(db, i, now) for i in checked_ids(task_ids)}
+            report['task_states'] = {i: inspect_task(db, int(i, 16), now) for i in checked_ids(task_ids)}
         report['outages'] = dict(db.execute('''SELECT count(*) intervals, max(resumed_at) last_resumed_at,
             coalesce(max(cumulative_us),0) compensated_us,
             max(coalesce(max(resumed_at),''),coalesce((SELECT max(created_at) FROM events),''),
                 (SELECT created_at FROM genesis)) clock_floor FROM outages''').fetchone())
-        return project(db, report, now)
+        return wire_ids(project(db, report, now))
 
 
 def main():

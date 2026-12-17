@@ -4,13 +4,13 @@ from .store import Problem
 
 FIELDS = {
     'publish-article': {'title': 120, 'body': 8192, 'share_with_guild': bool},
-    'withdraw-article': {'article_id': 32}, 'article': {'article_id': 32},
+    'withdraw-article': {'article_id': 16}, 'article': {'article_id': 16},
     'search': {'before': int},
     'ask': {'title': 120, 'body': 4096, 'share_with_guild': bool},
-    'answer': {'question_id': 32, 'body': 4096, 'share_with_guild': bool},
-    'choose-answer': {'question_id': 32, 'answer_id': 32},
-    'questions': {'before': int}, 'question': {'question_id': 32, 'before': int},
-    'read-answer': {'answer_id': 32},
+    'answer': {'question_id': 16, 'body': 4096, 'share_with_guild': bool},
+    'choose-answer': {'question_id': 16, 'answer_id': 16},
+    'questions': {'before': int}, 'question': {'question_id': 16, 'before': int},
+    'read-answer': {'answer_id': 16},
 }
 MISSING = ('not_found', 'check the published article ID in search', 404)
 MISSING_QUESTION = ('not_found', 'check the question ID in questions', 404)

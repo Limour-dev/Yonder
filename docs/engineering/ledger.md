@@ -8,11 +8,12 @@
 - 每个数据目录对应一个节点上的一个公会。`genesis` 只有一行，分别保存 `node_id` 和 `guild_id`；委托归属由所在库确定。对外核对收据和恢复快照时仍须同时核对这两个 ID。
 - SQLite `BEGIN IMMEDIATE` 串行化写入；`events` 同时保存成功收据。每条 `transfers` 记录一笔等额借贷，按来源账户核余额，业务种类与引用唯一。追加式记录防止应用误改，不防宿主改库。`genesis.public_fund_g` 单独记录初始基金承诺，零额不发行；正额须在建库时以首笔 `seed_fund` 足额发行，审计同时核对承诺、收据和流水。注册绑定邀请、凭证、钱包、一次发行与事件同事务完成。
 - [基本保障与赠予](../quickstart/income.md)：`genesis` 固定 `income-test-v1` 的参数与生效时间。`ubi` 按 `transfers.seq` 回放本人所有权变化，以 `events.created_at` 的 UTC 微秒结清旧区间。每 G 用 86400000000 个整数单位，保留余量，不另存余额或定时发钱。追加款预留赠予额度，追加和历史罚押在实际支付时才转移所有权；`sponsor_refund` 引用原追加事件，`forfeit_refund` 引用原尝试，均只解冻。`claim-ubi`、`gift`、`sponsor` 与其它签名写入共用写锁、额度复核、收据与事务。领取和赠予以事件为流水引用，`sponsorships` 关联追加事件与其新合同版本。
-- 个人初赏 `fund` 仍是发布者的自有冻结款。结案时按委托 ID 分别匹配 `pay` 和 `treasury`，任一存在即用该结案事件的时刻扣除一次初赏净支出。初赏退款取引用为 `reward:委托ID` 的 `return`，不混入退押。不能直接扣赏金池流出额，其中可能有公众追加或历史罚押。撤单或全退不减少资产，预算出资不计入个人初赏。
-- [公共建设基金](../quickstart/fund.md)：`public_fund`、`budget:预算ID` 与官方 `reward:委托ID` 均无个人账户所有人。开户事件 ID 即预算 ID；`allocate` 实拨，`fund` 转入托管，`release_budget` 收回未用款。关闭事件唯一，即使余额为零也阻止新发单。`official_tasks` 按初赏来源与实际退款分列在途及实付，不累加可反复周转的历史拨款总额。
+- 个人初赏 `fund` 仍是发布者的自有冻结款。结案时按委托 ID 分别匹配 `pay` 和 `treasury`，任一存在即用该结案事件的时刻扣除一次初赏净支出。初赏退款取引用为委托 ID 的 `return`，不混入退押。不能直接扣赏金池流出额，其中可能有公众追加或历史罚押。撤单或全退不减少资产，预算出资不计入个人初赏。
+- [公共建设基金](../quickstart/fund.md)：`public_fund`、预算账户与官方赏金池均无个人账户所有人。开户事件 ID 即预算 ID；`allocate` 实拨，`fund` 转入托管，`release_budget` 收回未用款。关闭事件唯一，即使余额为零也阻止新发单。`official_tasks` 按初赏来源与实际退款分列在途及实付，不累加可反复周转的历史拨款总额。
 
 ## 余额与托管
 
+- 钱包、赏金池、押金、预算、悬赏账户分别复用成员、委托、尝试、预算、悬赏的整数 ID，发行与公共基金账户分别为 1、2。流水 `source`、`destination`、`reference` 在接口上均为 16 位小写十六进制，账户类别看 `source_kind`、`destination_kind`。初次 `lock` 引用尝试，追加 `lock` 引用延期事件。
 - `balance` 从 `transfers` 的 `source`、`destination` 两个索引读取单个账户的负、正分录，按唯一的 `seq` 合并后由 SQLite 做整数求和。账户余额受总发行量限制，累计借方、贷方各自的总量则没有这个界限；不可先分两边求和再相减，也不使用浮点 `total()`。
 - `wallet` 在同一只读事务内查询可用余额和托管合计。`escrow_balance` 用一条 SQL 按 `accounts.owner` 选取本人的非钱包账户，对每个赏金、押金和开放悬赏托管按上述顺序求净余额，再合计。没有托管时返回 0。已清零账户仍参与计算，不依赖任务状态推断余额。
 - 钱包查询使用覆盖索引：`accounts_by_owner(owner,id,kind)` 可按本人取出托管账户 ID 和类别；`by_source(source,seq,amount_g)` 和 `by_destination(destination,seq,amount_g)` 直接提供流水序号和金额。`seq` 位于金额前，便于按流水顺序合并和按游标查历史。不缓存余额；索引也占用磁盘并在开户和记账时维护。

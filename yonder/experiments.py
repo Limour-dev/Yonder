@@ -4,13 +4,13 @@ from . import spaces
 from .common import BASES, EVIDENCE, EXPERIMENT, FINDINGS
 from .store import Problem
 
-TARGET = {'space_id': 32, 'experiment_id': 32}
+TARGET = {'space_id': 16, 'experiment_id': 16}
 SHARE = {'version': int, 'share_with_future': bool}
 FIELDS = {
-    'experiments': {'space_id': 32, 'before': int},
+    'experiments': {'space_id': 16, 'before': int},
     'experiment': TARGET,
     'experiment-reviews': {**TARGET, 'before': int},
-    'record-experiment': {'space_id': 32, **SHARE, **EXPERIMENT},
+    'record-experiment': {'space_id': 16, **SHARE, **EXPERIMENT},
     'review-experiment': {**TARGET, **SHARE, 'finding': 16, 'basis': 10, **EVIDENCE},
 }
 MISSING = ('not_found', 'refresh experiments in this space', 404)

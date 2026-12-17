@@ -13,6 +13,7 @@ from unittest.mock import patch
 from tests.contracts import ContractCase, DUE, DURATION
 from tests.guild import NOW, POST
 from yonder import server, service, store, transitions
+from yonder.common import wire_ids
 
 
 BEFORE, AFTER = 70, 71
@@ -73,6 +74,7 @@ class WalRecovery(ContractCase):
             text=True, capture_output=True, timeout=10)
         self.assertEqual(child.returncode, AFTER if committed else BEFORE, child.stderr)
         previous, (size, event, attempted) = map(json.loads, child.stdout.splitlines())
+        attempted = wire_ids(attempted)
         self.assertGreater(size, 32)
         self.assertGreater((self.path / (store.DB_NAME + '-wal')).stat().st_size, size)
         self.assertEqual(main.read_bytes(), original)
@@ -82,9 +84,9 @@ class WalRecovery(ContractCase):
         for field in ('node_id', 'guild_id'):
             self.assertEqual(report[field], previous[field])
         with store.connect(self.path, readonly=True) as db:
-            for ident, expected in [(previous['event_id'], previous), (event, attempted if committed else None)]:
+            for ident, expected in [(int(previous['event_id'], 16), previous), (event, attempted if committed else None)]:
                 row = db.execute('SELECT result FROM events WHERE id=?', (ident,)).fetchone()
-                self.assertEqual(json.loads(row[0]) if row else None, expected)
+                self.assertEqual(wire_ids(json.loads(row[0])) if row else None, expected)
         self.assert_ledger(2000)
         self.assertEqual(self.call(*first), previous)
         return report['timers'], previous, event, attempted
@@ -92,7 +94,7 @@ class WalRecovery(ContractCase):
     def check_posts(self, committed):
         retry = (self.a, 'post', POST, 'retry')
         _, first, event, attempted = self.recover(committed, (self.a, 'post', POST, 'first'), retry)
-        self.assertEqual(event, attempted['event_id'])
+        self.assertEqual(event, int(attempted['event_id'], 16))
         if committed:
             self.assert_funded_posts(first, attempted)
         else:
@@ -122,7 +124,7 @@ class WalRecovery(ContractCase):
             if committed:
                 self.assertEqual(timeout, event)
             funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind='return'")
-            self.assertEqual(list(map(tuple, funds)), [(timeout, attempted['attempt_id'], 100)])
+            self.assertEqual(list(map(tuple, funds)), [(timeout, int(attempted['attempt_id'], 16), 100)])
         self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
         self.assert_ledger(2000)

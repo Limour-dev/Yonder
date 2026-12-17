@@ -9,9 +9,9 @@ from . import (arbitration, attempts, bounties, delegation, fund, handoffs, inco
                experiments, moderation, names, opportunities, peer_review, polls, social, spaces, windows, work_items)
 from .outages import project, tick
 from .opportunities import eligible, open_clock_ok, priority_active
-from .common import NAME_WRITES, SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor
+from .common import NAME_WRITES, SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor, wire_ids
 from .history import transfer_history
-from .store import Problem, connect, transfer, uid, utc_now, wallet
+from .store import ISSUANCE, Problem, connect, transfer, uid, utc_now, wallet
 from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_execution_time, check_open_time, checked_task,
                           delegated_action, dispute_details, execution_clock_ok, next_extension,
                           cancel_task, own_forfeits, next_open_version, task_by_id, waiting_terms)
@@ -63,10 +63,10 @@ def register(db, key_hash, data, now):
                             (digest(data['invite']),)).fetchone()
     if not invitation:
         raise Problem('invalid_invite', 'request a fresh unused invitation', 403)
-    actor, credential = uid(), uid()
+    actor, credential = uid(db), uid(db)
     db.execute('INSERT INTO members VALUES (?,?,?)', (actor, invitation[0], now))
     db.execute("INSERT INTO credentials VALUES (?,?,?,'login',NULL)", (credential, actor, key_hash))
-    db.execute("INSERT INTO accounts VALUES (?,'wallet',?)", ('wallet:' + actor, actor))
+    db.execute("INSERT INTO accounts VALUES (?,'wallet',?)", (actor, actor))
     return actor, credential
 
 
@@ -92,7 +92,7 @@ def change_key(db, actor, credential, action, data, now):
         elif data['credential_id'] != credential:
             raise Problem(*FORBIDDEN)
         db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, credential))
-    replacement = uid()
+    replacement = uid(db)
     inserted = db.execute('''INSERT INTO credentials VALUES (?,?,?,?,NULL)
                              ON CONFLICT(key_hash) DO NOTHING''',
                           (replacement, actor, data['new_key_hash'], 'recovery' if enrolling else 'login'))
@@ -105,7 +105,11 @@ def change_key(db, actor, credential, action, data, now):
 
 def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None):
     """Internal API. Pass a verified fingerprint, directly or via a scoped read session."""
-    validate(action, data, key)
+    parsed = validate(action, data, key)
+    return wire_ids(_execute(directory, key_hash, action, parsed, key, clock, connection), action)
+
+
+def _execute(directory, key_hash, action, data, key, clock, connection):
     if not isinstance(key_hash, str) or not re.fullmatch('[0-9a-f]{64}', key_hash):
         raise Problem(*UNAUTHORIZED)
     writing = action in WRITES
@@ -157,7 +161,7 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
             raise Problem('already_joined', 'use me or a separate client profile', 409)
 
         moderation.enforce(db, actor, action, now, data.get('response'))
-        event = uid()
+        event = uid(db)
         if action in TRANSITIONS:
             row = checked_task(db, actor, action, data, now)
             obj, changes = advance(db, row, actor, action, data, event, now)
@@ -549,12 +553,12 @@ def sponsorship_open(db, actor, row, terms):
 
 def mutate(db, actor, action, data, guild, event, now):
     if action == 'join':
-        transfer(db, event, 'grant', actor, 'issuance', 'wallet:' + actor, guild['grant_g'])
+        transfer(db, event, 'grant', actor, ISSUANCE, actor, guild['grant_g'])
         identity = (names.acquire(db, actor, data['name'], event, now) if data.get('name')
                     else {'name': actor, 'name_lease': None})
         return actor, {'member_id': actor, 'grant_g': guild['grant_g']} | identity
     if action == 'invite':
-        invitation = uid()
+        invitation = uid(db)
         if not db.execute('INSERT OR IGNORE INTO invites VALUES (?,?,?,?)',
                           (invitation, data['invite_hash'], actor, now)).rowcount:
             raise Problem('duplicate_invite', 'use a new invitation file', 409)
@@ -585,7 +589,7 @@ def mutate(db, actor, action, data, guild, event, now):
         check_open_time(db, row, terms, now)
         jury_pool.commit_rules(db, task, row['publisher'], terms, actor)
         income.check_surplus(db, actor, amount, now)
-        transfer(db, event, 'sponsor', event, 'wallet:' + actor, 'reward:' + task, amount)
+        transfer(db, event, 'sponsor', event, actor, task, amount)
         terms['sponsorship_count'] = terms.get('sponsorship_count', 0) + 1
         terms['sponsored_g'] = terms.get('sponsored_g', 0) + amount
         result = next_open_version(db, row, encode(terms).decode(), amount)
@@ -613,7 +617,7 @@ def mutate(db, actor, action, data, guild, event, now):
         result = next_open_version(db, row, encode(terms).decode())
         return row['task_id'], result | {'priority_declined_at': now}
     if action == 'post':
-        task = root = uid()
+        task = root = uid(db)
         if 'parent_attempt_id' in data:
             parent = checked_task(db, actor, action, data, now)
             if parent['state'] != 'working' or not json.loads(parent['terms'])['allow_subcontract']:
@@ -655,12 +659,12 @@ def mutate(db, actor, action, data, guild, event, now):
                     encode(terms).decode(), data.get('parent_attempt_id')))
         opportunities.index_open(db, seq, terms, data['title'], data['criteria'])
         if 'official' in terms:
-            source = 'budget:' + data['budget_id']
-            db.execute("INSERT INTO accounts VALUES (?,'official_reward',NULL)", ('reward:' + task,))
+            source = data['budget_id']
+            db.execute("INSERT INTO accounts VALUES (?,'official_reward',NULL)", (task,))
         else:
-            source = 'wallet:' + actor
-            db.execute("INSERT INTO accounts VALUES (?,'reward',?)", ('reward:' + task, actor))
-        transfer(db, event, 'fund', task, source, 'reward:' + task, data['reward_g'])
+            source = actor
+            db.execute("INSERT INTO accounts VALUES (?,'reward',?)", (task, actor))
+        transfer(db, event, 'fund', task, source, task, data['reward_g'])
         return task, {'task_id': task, 'state': 'open', 'version': 1,
                       **({'official': terms['official']} if 'official' in terms else {}),
                       'reward_g': data['reward_g'], 'deposit_g': data['deposit_g'],

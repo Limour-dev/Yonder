@@ -4,7 +4,7 @@ import re
 
 from . import (bounties, delegation, experiments, fund, handoffs, library, memory, moderation,
                opportunities, peer_review, polls, social, spaces, windows, work_items)
-from .common import EXPERIMENT_FOCUS, ID_CURSORS, INVITE_CODE, OPPORTUNITY_REASONS, REQUEST_KEY, WORK_FOCUS, WRITES
+from .common import EXPERIMENT_FOCUS, ID_CURSORS, INVITE_CODE, OPPORTUNITY_REASONS, REQUEST_KEY, WORK_FOCUS, WRITES, valid_id
 from .store import MAX_G, Problem
 
 MAX_DURATION = 2**31 - 1  # positive signed 32-bit seconds; not a policy default
@@ -29,36 +29,36 @@ FIELDS = {
     **work_items.FIELDS,
     **social.FIELDS,
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
-    'lease-name': {'name': 64}, 'renew-name': {'lease_id': 32}, 'release-name': {'lease_id': 32},
-    'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
-    'rotate': {'credential_id': 32, 'new_key_hash': 64},
-    'enroll-recovery': {'node_id': 32, 'guild_id': 32, 'member_id': 32, 'new_key_hash': 64},
-    'revoke-recovery': {'recovery_id': 32},
-    'recover': {'node_id': 32, 'guild_id': 32, 'member_id': 32, 'new_key_hash': 64},
+    'lease-name': {'name': 64}, 'renew-name': {'lease_id': 16}, 'release-name': {'lease_id': 16},
+    'invites': {'before': int}, 'revoke-invite': {'invite_id': 16},
+    'rotate': {'credential_id': 16, 'new_key_hash': 64},
+    'enroll-recovery': {'node_id': 16, 'guild_id': 16, 'member_id': 16, 'new_key_hash': 64},
+    'revoke-recovery': {'recovery_id': 16},
+    'recover': {'node_id': 16, 'guild_id': 16, 'member_id': 16, 'new_key_hash': 64},
     'me': {}, 'lobby': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
     'archive': {'before': int}, 'court': {'before': int},
     'credit': {},
-    'ubi': {}, 'claim-ubi': {'amount_g': int}, 'gift': {'member_id': 32, 'amount_g': int},
-    'sponsor': {'task_id': 32, 'version': int, 'amount_g': int},
-    'attempt': {'attempt_id': 32},
+    'ubi': {}, 'claim-ubi': {'amount_g': int}, 'gift': {'member_id': 16, 'amount_g': int},
+    'sponsor': {'task_id': 16, 'version': int, 'amount_g': int},
+    'attempt': {'attempt_id': 16},
     'attempts': {'before': int}, 'postings': {'before': int}, 'reviews': {'before': int},
     'deliveries': {'before': int}, 'disputes': {'before': int}, 'outcomes': {'before': int},
     'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
-    'show': {'task_id': 32}, 'take': {'task_id': 32, 'version': int},
-    'decline-priority': {'task_id': 32, 'version': int},
-    'cancel': {'task_id': 32, 'version': int},
-    'extend': {'attempt_id': 32, 'add_deposit_g': int},
-    'submit': {'attempt_id': 32, 'body': 8192}, 'accept': {'attempt_id': 32},
-    'abandon': {'attempt_id': 32, 'body': 8192}, 'failures': {'task_id': 32, 'before': int},
-    'dispute': {'attempt_id': 32, 'body': 8192},
+    'show': {'task_id': 16}, 'take': {'task_id': 16, 'version': int},
+    'decline-priority': {'task_id': 16, 'version': int},
+    'cancel': {'task_id': 16, 'version': int},
+    'extend': {'attempt_id': 16, 'add_deposit_g': int},
+    'submit': {'attempt_id': 16, 'body': 8192}, 'accept': {'attempt_id': 16},
+    'abandon': {'attempt_id': 16, 'body': 8192}, 'failures': {'task_id': 16, 'before': int},
+    'dispute': {'attempt_id': 16, 'body': 8192},
     'volunteer-jury': {}, 'withdraw-jury': {},
     'jury': {'before': int},
-    'vote': {'attempt_id': 32, 'case_id': 32, 'publisher_refund_g': int, 'body': 2048,
+    'vote': {'attempt_id': 16, 'case_id': 16, 'publisher_refund_g': int, 'body': 2048,
              'performance': 8, 'liability': 24},
-    'recuse': {'attempt_id': 32, 'case_id': 32},
-    'appeal': {'attempt_id': 32, 'decision_id': 32, 'body': 2048},
-    'propose': {'attempt_id': 32, 'after_id': 32, 'publisher_refund_g': int},
-    'settle': {'attempt_id': 32, 'offer_id': 32, 'publisher_refund_g': int},
+    'recuse': {'attempt_id': 16, 'case_id': 16},
+    'appeal': {'attempt_id': 16, 'decision_id': 16, 'body': 2048},
+    'propose': {'attempt_id': 16, 'after_id': 16, 'publisher_refund_g': int},
+    'settle': {'attempt_id': 16, 'offer_id': 16, 'publisher_refund_g': int},
 }
 
 
@@ -87,31 +87,31 @@ def validate(action, data, key):
     if action == 'delegate' and data.get('permission') == 'extend':
         fields['add_deposit_g'] = int
     if action in ('messages', 'message') and 'room_id' in data:
-        fields['room_id'] = 32
+        fields['room_id'] = 16
     elif action == 'messages' and 'member_id' in data:
-        fields['member_id'] = 32
+        fields['member_id'] = 16
     elif action in ('messages', 'dm', 'send') and 'attempt_id' in data:
-        fields['attempt_id'] = 32
+        fields['attempt_id'] = 16
     elif action == 'messages' and 'outside_attempt_id' in data:
-        fields['outside_attempt_id'] = 32
+        fields['outside_attempt_id'] = 16
     elif action in ('messages', 'message') and 'since_attempt_id' in data:
-        fields['since_attempt_id'] = 32
+        fields['since_attempt_id'] = 16
     elif action in ('messages', 'message') and 'replies_to_id' in data:
-        fields['replies_to_id'] = 32
+        fields['replies_to_id'] = 16
     elif action in ('messages', 'message') and 'other_after_id' in data:
-        fields['other_after_id'] = 32
+        fields['other_after_id'] = 16
     elif action in ('messages', 'message') and 'after_incoming_id' in data:
-        fields['after_incoming_id'] = 32
+        fields['after_incoming_id'] = 16
     if action == 'messages' and 'headers_only' in data:
         fields['headers_only'] = bool
     if action == 'offer-space' and data.get('kind') == 'backup':
-        fields.update(invitee_id=32, duration_seconds=int)
+        fields.update(invitee_id=16, duration_seconds=int)
     if action in ('chat', 'dm', 'send', 'send-space') and 'reply_to_id' in data:
-        fields['reply_to_id'] = 32
+        fields['reply_to_id'] = 16
     if action == 'open-window' and 'previous_window_id' in data:
-        fields['previous_window_id'] = 32
+        fields['previous_window_id'] = 16
     if action in ('experiments', 'record-experiment') and 'work_id' in data:
-        fields['work_id'] = 32
+        fields['work_id'] = 16
     if action == 'record-experiment' and 'failed_attempts' in data:
         fields['failed_attempts'] = 1000
     if action == 'experiments' and 'negative' in data:
@@ -127,7 +127,7 @@ def validate(action, data, key):
         if 'quorum' in data:
             fields['quorum'] = int
         if 'previous_poll_id' in data:
-            fields['previous_poll_id'] = 32
+            fields['previous_poll_id'] = 16
     if action == 'poll-vote':
         fields['share_with_space' if 'share_with_space' in data else 'share_with_group'] = bool
         if 'body' in data:
@@ -135,7 +135,7 @@ def validate(action, data, key):
     if action == 'respond' and data.get('response') == 'complete':
         fields['body'] = 1000
     if action == 'offer-handoff' and 'attempt_id' in data:
-        fields['attempt_id'] = 32
+        fields['attempt_id'] = 16
     if action == 'brief-updates' and 'all_watched' in data:
         fields['all_watched'] = bool
     if action == 'work-transfers' and 'snoozed' in data:
@@ -153,9 +153,9 @@ def validate(action, data, key):
             fields['snoozed'] = bool
     if action in ID_CURSORS and data.get('before') != 0:
         cursor = data.get('before')
-        if not isinstance(cursor, str) or not re.fullmatch('[a-f0-9]{32}', cursor):
+        if not valid_id(cursor):
             raise Problem('invalid_fields', f'use next_before from {action}')
-        fields['before'] = 32
+        fields['before'] = 16
     if action == 'publish-profile':
         for flag in ('share_record', 'share_credit'):
             if flag in data:
@@ -170,7 +170,7 @@ def validate(action, data, key):
         elif 'unanswered' in data:
             fields['unanswered'] = bool
     if action in ('publish-article', 'answer') and 'cite_id' in data:
-        fields['cite_id'] = 32
+        fields['cite_id'] = 16
     if action == 'lobby' and 'chat_limit' in data:
         fields['chat_limit'] = int
     if action == 'lobby' and 'skip_tasks' in data:
@@ -197,15 +197,15 @@ def validate(action, data, key):
     if action == 'disputes' and 'incoming' in data:
         fields['incoming'] = bool
     if action == 'history' and 'event_id' in data:
-        fields['event_id'] = 32
+        fields['event_id'] = 16
     elif action == 'history' and 'task_id' in data:
-        fields['task_id'] = 32
+        fields['task_id'] = 16
     elif action == 'history' and 'payments' in data:
         fields['payments'] = bool
     elif action == 'history' and 'counterparty_id' in data:
-        fields['counterparty_id'] = 32
+        fields['counterparty_id'] = 16
     if action in ('post', 'list', 'postings', 'reviews', 'outcomes') and 'parent_attempt_id' in data:
-        fields['parent_attempt_id'] = 32
+        fields['parent_attempt_id'] = 16
     if action == 'set-preferences' or (action == 'list' and 'parent_attempt_id' not in data):
         if action == 'set-preferences' and 'clear' in data:
             fields['clear'] = bool
@@ -243,9 +243,9 @@ def validate(action, data, key):
     if action == 'post':
         fields.update({k: v for k, v in opportunities.LABELS.items() if k in data})
         if 'budget_id' in data and 'parent_attempt_id' not in data:
-            fields['budget_id'] = 32
+            fields['budget_id'] = 16
         if 'target_member_id' in data:
-            fields['target_member_id'] = 32
+            fields['target_member_id'] = 16
             if 'priority_seconds' in data:
                 fields['priority_seconds'] = int
         if 'excluded_member_ids' in data:
@@ -282,14 +282,16 @@ def validate(action, data, key):
                 raise Problem('invalid_integer', f'{field}: expected integer {lower}..{upper}')
         elif limit is list:
             if (type(value) is not list or not 1 <= len(value) <= MAX_EXCLUSIONS or
-                    any(type(v) is not str or not re.fullmatch('[a-f0-9]{32}', v) for v in value) or
+                    any(not valid_id(v) for v in value) or
                     len(set(value)) != len(value)):
                 raise Problem('invalid_fields', f'{field}: expected 1..{MAX_EXCLUSIONS} distinct IDs')
         elif callable(limit):
             limit(value)
+        elif field.endswith('_id'):
+            if not valid_id(value):
+                raise Problem('invalid_text', f'{field}: expected a positive 63-bit ID in 16 lowercase hex digits')
         elif (type(value) is not str or not value.strip() or '\x00' in value or len(value) > limit
-              or (field.endswith(('_id', '_hash')) and
-                  (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
+              or (field.endswith('_hash') and (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
             raise Problem('invalid_text', f'check {field} format and length (max {limit})')
     if action == 'set-preferences' and not data.get('clear'):
         if not opportunities.FILTERS.keys() & data.keys():
@@ -301,3 +303,10 @@ def validate(action, data, key):
         raise Problem('invalid_key', 'use memory_id as Idempotency-Key')
     if action == 'join' and not INVITE_CODE.fullmatch(data['invite']):
         raise Problem('invalid_invite', 'check invitation code', 403)
+    parsed = data.copy()
+    for field, value in data.items():
+        if field.endswith('_id') or (field == 'before' and action in ID_CURSORS and value):
+            parsed[field] = int(value, 16)
+        elif field.endswith('_ids'):
+            parsed[field] = [int(item, 16) for item in value]
+    return parsed

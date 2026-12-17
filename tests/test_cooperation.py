@@ -475,7 +475,7 @@ class Handbook(MeteredClientCase):
             self.assertEqual(history['event_totals']['net_delta_g'], net)
         # Audit C's test balance without signing another request as C.
         with connect(self.guild, readonly=True) as db:
-            self.assertEqual(wallet(db, member_c), dict(available_g=1000, escrow_g=0))
+            self.assertEqual(wallet(db, int(member_c, 16)), dict(available_g=1000, escrow_g=0))
         for who in 'DEF':
             funds = self.cli(who, 'wallet')
             self.assertEqual((funds['available_g'], funds['escrow_g']), (1000, 0))

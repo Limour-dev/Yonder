@@ -37,7 +37,7 @@ class BackupInvitations(SpaceTest):
     def test_consent_exact_target_once_and_no_extra_access(self):
         self.call(self.b, 'send-space', self.ref | dict(version=2, body='old'))
         for fields in (dict(member_id=self.bid), dict(member_id=self.aid), dict(invitee_id=self.cid),
-                       dict(invitee_id='0'*32)):
+                       dict(invitee_id='7'*16)):
             self.reject('invalid_members', self.b, 'offer-space', self.plan | fields)
         for seconds in (0, 86401):
             self.reject('invalid_integer', self.b, 'offer-space', self.plan | dict(duration_seconds=seconds))
@@ -243,7 +243,7 @@ class Experiments(SpaceTest):
         query = self.ref | dict(work_id=work, before=0)
         draft = self.draft | dict(work_id=work)
         other = self.call(self.b, 'create-space', self.plan, 'other')['space_id']
-        for actor, change in [(self.b, dict(space_id=other)), (self.b, dict(work_id='0'*32)),
+        for actor, change in [(self.b, dict(space_id=other)), (self.b, dict(work_id='7'*16)),
                               (self.a, {}), (self.c, {})]:
             self.reject('not_found', actor, 'experiments', query | change)
             self.reject('not_found', actor, 'record-experiment', draft | change, 'bad')

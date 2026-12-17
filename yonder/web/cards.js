@@ -341,11 +341,11 @@ function transfer(row) {
   let label = kinds[row.kind];
   if (row.kind === 'gift') label = row.available_delta_g > 0 ? '收到赠予' : '赠予成员';
   if (row.kind === 'pay') label = row.available_delta_g > 0 ? '收到赏金' : '支付赏金';
-  if (row.kind === 'return') label = row.source.startsWith('deposit:') ? '退还押金' : '退回出资';
+  if (row.kind === 'return') label = row.source_kind === 'deposit' ? '退还押金' : '退回出资';
   node.append(text('strong', `${label || row.kind} · ${money(row.amount_g)}`),
     text('span', `可用变动 ${change(row.available_delta_g)} · 托管变动 ${change(row.escrow_delta_g)}`),
     text('small', new Date(row.created_at).toLocaleString()),
-    text('small', `${row.source} → ${row.destination}`), text('small', `事件 ${row.event_id}`));
+    text('small', `${row.source_kind} ${row.source} → ${row.destination_kind} ${row.destination}`), text('small', `事件 ${row.event_id}`));
   return node;
 }
 

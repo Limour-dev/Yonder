@@ -241,7 +241,7 @@ async function loadFund(budget_id, before = 0) {
       node.append(text('span', `${states[row.state]} · 初赏 ${money(row.funding_g)} · 托管 ${money(row.escrow_g)} · 实付 ${money(row.spent_g)} · 退款 ${money(row.refund_g)}`),
         text('small', `委托 ${row.task_id} · 出资事件 ${row.funding_event_id}`));
       if (row.closing_event_id) node.append(text('small', `结案事件 ${row.closing_event_id}` +
-        (row.refund_to ? ` · 退至${row.refund_to === 'public_fund' ? '基金' : '预算'}` : '')));
+        (row.refund_to ? ` · 退至${row.refund_to === '0000000000000002' ? '基金' : '预算'}` : '')));
       node.append(currentTaskButton(row));
     } else {
       node.append(text('span', budgetSummary(row)), text('small', `预算 ${row.budget_id} · 验收 ${row.reviewer_id}`), budgetButton(row.budget_id));

@@ -5,12 +5,12 @@ from .common import deadline_after
 from .store import Problem
 
 FIELDS = {
-    'open-window': {'space_id': 32, 'version': int, 'title': 120, 'body': 4096, 'outline_only': bool,
+    'open-window': {'space_id': 16, 'version': int, 'title': 120, 'body': 4096, 'outline_only': bool,
                     'consent_seconds': int, 'window_seconds': int},
-    'consent-window': {'window_id': 32, 'accept_silence': bool},
-    'object-window': {'window_id': 32},
-    'record-window': {'window_id': 32, 'body': 1000},
-    'space-windows': {'space_id': 32, 'before': int}, 'window': {'window_id': 32},
+    'consent-window': {'window_id': 16, 'accept_silence': bool},
+    'object-window': {'window_id': 16},
+    'record-window': {'window_id': 16, 'body': 1000},
+    'space-windows': {'space_id': 16, 'before': int}, 'window': {'window_id': 16},
 }
 MISSING = ('not_found', 'choose a visible window in this space', 404)
 CHANGED = ('window_changed', 'read window again to check status, consents and revisions', 409)

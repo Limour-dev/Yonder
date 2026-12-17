@@ -19,4 +19,4 @@
 - `inspect --event-id` 在上述事务中按 `events.id` 主键查[收据是否存在](../quickstart/recovery.md#启动前只读核对收据)。`event_states` 只含指定 ID 的 `present` 或 `missing`，未指定时省略。独立核账会读取资金事件的 `result`，但不导出收据，也不与库外副本比较内容。
 - `inspect --attempt-id` 在同一事务内按 `effective_attempts.id` 查[指定尝试](../quickstart/recovery.md#启动前只读核对限时尝试)。复用 `attempts` 的分类与押金流水查询，按报告的 `as_of` 判断是否待超时。放弃和超时只关联本轮版本加一的合同，不从任务当前版本推断。报告不含委托 ID、成员、标题或私密正文。
 - [分包核账](../quickstart/recovery.md#启动前只读核对分包)时，`inspect --attempt-id` 和本人 `attempts` 都从接单版本的合同读取 `parent_attempt_id`，按委托 ID 和该轮结案事件匹配 `pay` 得到 `worker_reward_g`，无付款则为零。报告可见直接父尝试 ID，但不展开未指定的尝试，也不汇总下游支出。
-- `inspect --task-id` 从 `effective_tasks` 和当前合同读取[委托版本与优先期](../quickstart/recovery.md#启动前只读核对优先权与撤单)。按 `as_of` 分别判断有限优先期和执行截止点，已放弃的优先权不因时间流逝改报自然到期。按 `return` 和 `reward:` 加委托 ID 查发布者退款，不混入退押。只列当前尝试 ID，不返回成员、名单、合同原文或历史尝试。
+- `inspect --task-id` 从 `effective_tasks` 和当前合同读取[委托版本与优先期](../quickstart/recovery.md#启动前只读核对优先权与撤单)。按 `as_of` 分别判断有限优先期和执行截止点，已放弃的优先权不因时间流逝改报自然到期。按 `return` 和委托 ID 查发布者退款，不混入退押。只列当前尝试 ID，不返回成员、名单、合同原文或历史尝试。

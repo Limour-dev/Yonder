@@ -8,6 +8,23 @@ from yonder.store import MAX_G, backup, balance, connect, escrow_balance, initia
 
 
 class Operations(GuildTest):
+    def test_ids_are_integers_in_storage_and_lossless_hex_on_wire(self):
+        with connect(self.path) as db:
+            for table, in db.execute("SELECT name FROM sqlite_schema WHERE type='table'"):
+                for _, name, kind, *_ in db.execute('SELECT * FROM pragma_table_info(?)', (table,)):
+                    if name == 'id' or name.endswith('_id'):
+                        self.assertEqual(kind, 'INTEGER', (table, name))
+            db.execute('UPDATE id_sequence SET last_id=?', (2**63 - 3,))
+        post = self.call(self.a, 'post', POST)
+        self.assertEqual(post['event_id'], '7ffffffffffffffe')
+        self.assertEqual(post['task_id'], '7fffffffffffffff')
+        self.assertEqual(self.call(self.a, 'post', POST), post)
+        ref = dict(task_id=post['task_id'])
+        self.assertEqual(self.call(self.b, 'show', ref)['task_id'], ref['task_id'])
+        for bad in ('8000000000000000', '0000000000000000', '7FFFFFFFFFFFFFFF', '1', 1, True):
+            self.reject('invalid_text', self.b, 'show', dict(task_id=bad))
+        self.assert_ledger(2000)
+
     def test_genesis_racing_join_and_immutable_records(self):
         with self.assertRaises(FileExistsError):
             initialize(self.path, 999)
@@ -60,7 +77,7 @@ class Operations(GuildTest):
         self.reject('invalid_text', self.a, 'revoke-invite', {'invite_id': code})
         with connect(self.path) as db:
             bootstrap = db.execute('SELECT id FROM invites WHERE issuer IS NULL').fetchone()[0]
-        self.reject('not_found', self.a, 'revoke-invite', {'invite_id': bootstrap})
+        self.reject('not_found', self.a, 'revoke-invite', {'invite_id': f'{bootstrap:016x}'})
         unused, used = self.call(self.a, 'invites', {'before': 0})['items']
         self.assertEqual(unused, ref | {'state': 'unused', 'created_at': NOW, 'seq': unused['seq']})
         self.assertEqual(used['state'], 'used')
@@ -260,7 +277,7 @@ class Operations(GuildTest):
         self.assertNotIn('event_totals', empty)
         self.assertIsNone(empty['next_before'])
         self.assertEqual(self.call(self.b, 'history', query), empty)
-        self.assertEqual(self.call(self.a, 'history', query | {'event_id': '0' * 32}), empty)
+        self.assertEqual(self.call(self.a, 'history', query | {'event_id': '7' * 16}), empty)
         self.reject('invalid_text', self.a, 'history', query | {'event_id': 'not-an-event-id'})
         self.assertEqual(self.call(self.a, 'post', POST | {'reward_g': 1}, '0'), post)
         self.assert_ledger(2000)
@@ -295,19 +312,19 @@ class Operations(GuildTest):
         code = invite_file(self.path / 'root.invite')
         member = self.call(self.a, 'join', {'invite': code})['member_id']
         post = self.call(self.a, 'post', POST | {'reward_g': MAX_G - 1})
-        wallet, pool = 'wallet:' + member, 'reward:' + post['task_id']
+        wallet, pool = int(member, 16), int(post['task_id'], 16)
         # Synthetic round trips in a rolled-back transaction; each side's
         # lifetime turnover exceeds 2**63, but the wallet ends with exactly 1 G.
         with connect(self.path) as db:
             db.execute('BEGIN')
             db.executemany('''INSERT INTO transfers(event_id,kind,reference,source,destination,amount_g)
                               VALUES (?,?,?,?,?,?)''',
-                           ((post['event_id'], kind, str(i), src, dst, MAX_G - 1)
+                           ((int(post['event_id'], 16), kind, i + 100, src, dst, MAX_G - 1)
                             for i in range(10_000)
                             for kind, src, dst in [('return', pool, wallet), ('fund', wallet, pool)]))
             self.assertEqual(balance(db, wallet), 1)
             self.assertEqual(balance(db, pool), MAX_G - 1)
-            self.assertEqual(escrow_balance(db, member), MAX_G - 1)
+            self.assertEqual(escrow_balance(db, wallet), MAX_G - 1)
 
     def test_issuance_limit_and_schema_guard(self):
         self.path = self.path.parent / 'limited'

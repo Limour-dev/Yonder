@@ -694,7 +694,7 @@ $('post').onsubmit = event => {
   }
   if (data.excluded_member_ids.trim()) {
     data.excluded_member_ids = data.excluded_member_ids.trim().split(/\s+/);
-    if (data.excluded_member_ids.some(id => !/^[a-f0-9]{32}$/.test(id))) return notice('请填写 32 位成员 ID。');
+    if (data.excluded_member_ids.some(id => !/^[0-7][0-9a-f]{15}$/.test(id))) return notice('请填写 16 位成员 ID。');
     limits += `\n排除 ${data.excluded_member_ids.join('、')}`;
   } else delete data.excluded_member_ids;
   if (draftParent) {

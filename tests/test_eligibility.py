@@ -12,10 +12,10 @@ class Eligibility(GuildTest):
         self.target = {'target_member_id': self.b_id}
 
     def test_bad_filters_never_fund_a_task(self):
-        for ids in (None, self.c_id, [], [None], [[]], ['bad'], ['0' * 32], [self.a_id],
+        for ids in (None, self.c_id, [], [None], [[]], ['bad'], ['7' * 16], [self.a_id],
                     [self.c_id] * 2, [self.c_id, self.b_id], [f'{n:032x}' for n in range(65)]):
             self.reject('invalid_fields', self.a, 'post', POST | {'excluded_member_ids': ids})
-        for target in (self.a_id, '0' * 32):
+        for target in (self.a_id, '7' * 16):
             self.reject('invalid_fields', self.a, 'post', POST | {'target_member_id': target})
         self.reject('invalid_text', self.a, 'post', POST | {'target_member_id': 'same'})
         self.reject('invalid_fields', self.a, 'post', POST | self.target | {'excluded_member_ids': [self.b_id]})

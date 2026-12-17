@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta
 
-from .store import Problem, balance, transfer
+from .store import ISSUANCE, Problem, balance, transfer
 
 DAY_US = 86_400_000_000
 MAX_SPONSORSHIPS = 16
@@ -14,7 +14,7 @@ MAX_SPONSORSHIPS = 16
 CHANGES = '''
     WITH changes(seq,delta,claimed,reserved) AS (
         SELECT seq,amount_g,kind='ubi',0 FROM transfers
-        WHERE destination='wallet:' || ?1 AND +kind IN ('grant','ubi','gift','pay','bounty_pay')
+        WHERE destination=?1 AND +kind IN ('grant','ubi','gift','pay','bounty_pay')
         UNION ALL
         SELECT t.seq,-t.amount_g,0,0 FROM transfers t
         WHERE t.source IN (SELECT id FROM accounts WHERE owner=?1)
@@ -27,12 +27,12 @@ CHANGES = '''
         LEFT JOIN transfers p ON p.kind='pay' AND p.reference=f.reference
         LEFT JOIN transfers t ON t.kind='treasury' AND t.reference=f.reference
         LEFT JOIN transfers r ON r.kind='return' AND r.reference=f.destination
-        WHERE f.source='wallet:' || ?1 AND +f.kind='fund'
+        WHERE f.source=?1 AND +f.kind='fund'
           AND (p.seq IS NOT NULL OR t.seq IS NOT NULL)
         UNION ALL
         SELECT coalesce(p.seq,s.seq),iif(p.seq IS NULL,0,-s.amount_g),0,
                iif(p.seq IS NULL AND s.kind='sponsor',s.amount_g,0)
-        FROM transfers s JOIN tasks t ON t.id=substr(s.destination,8)
+        FROM transfers s JOIN tasks t ON t.id=s.destination
         LEFT JOIN transfers p ON p.kind='pay' AND p.reference=t.id
         LEFT JOIN transfers r ON r.kind=s.kind || '_refund' AND r.reference=s.reference
         WHERE s.source IN (SELECT id FROM accounts WHERE owner=?1)
@@ -72,7 +72,7 @@ def status(db, actor, now):
     accrue(now)
     whole, remainder = divmod(pending, DAY_US)
     total = owned + whole
-    available = balance(db, 'wallet:' + actor)
+    available = balance(db, actor)
     surplus = max(0, total - reserved - policy['gift_threshold_g'])
     stopped = []
     if whole >= cap:
@@ -94,11 +94,11 @@ def mutate(db, actor, action, data, event, now):
     if action == 'claim-ubi':
         if amount > status(db, actor, now)['pending_g']:
             raise Problem('ubi_limit', 'refresh ubi and check pending_g', 409)
-        transfer(db, event, 'ubi', event, 'issuance', 'wallet:' + actor, amount)
+        transfer(db, event, 'ubi', event, ISSUANCE, actor, amount)
         return actor, {'amount_g': amount}
     recipient = data['member_id']
     if actor == recipient or not db.execute('SELECT 1 FROM members WHERE id=?', (recipient,)).fetchone():
         raise Problem('invalid_recipient', 'choose another member of this guild')
     check_surplus(db, actor, amount, now)
-    transfer(db, event, 'gift', event, 'wallet:' + actor, 'wallet:' + recipient, amount)
+    transfer(db, event, 'gift', event, actor, recipient, amount)
     return recipient, data

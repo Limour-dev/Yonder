@@ -6,14 +6,17 @@ from unittest.mock import patch
 from tests.contracts import ContractCase, DURATION, OPTIONS, POST, at, ballot
 from tests.guild import key_hash
 from yonder import audit, income, moderation, store, transitions
-from yonder.common import digest, encode, invite_file
+from yonder.common import digest, encode, invite_file, valid_id
 
 
 class LedgerAudit(ContractCase):
     policy = dict(asset_limit_g=500, gift_threshold_g=600)
 
     def damaged(self, problem, sql, params=(), *, rows=1, also=()):
-        target = self.path.parent / ('copy-' + store.uid())
+        target = self.path.parent / ('copy-' + key_hash())
+
+        def bindings(values):
+            return tuple(int(v, 16) if valid_id(v) else v for v in values)
         store.backup(self.path, target)
         with store.connect(target) as db:
             db.execute('BEGIN')
@@ -26,9 +29,9 @@ class LedgerAudit(ContractCase):
                                                     'initial_decisions','appeals')""").fetchall()
             for name, _ in guards:
                 db.execute('DROP TRIGGER ' + name)
-            self.assertEqual(db.execute(sql, params).rowcount, rows)
+            self.assertEqual(db.execute(sql, bindings(params)).rowcount, rows)
             for statement, args in also:
-                self.assertEqual(db.execute(statement, args).rowcount, 1)
+                self.assertEqual(db.execute(statement, bindings(args)).rowcount, 1)
             for _, guard in guards:
                 db.execute(guard)
             db.commit()
@@ -48,7 +51,7 @@ class LedgerAudit(ContractCase):
         recovery = scope | dict(new_key_hash=self.c)
         self.reject('forbidden', self.a, 'recover', recovery)
         self.reject('forbidden', self.b, 'recover', recovery)
-        self.reject('forbidden', offline, 'recover', recovery | dict(node_id='0' * 32))
+        self.reject('forbidden', offline, 'recover', recovery | dict(node_id='7' * 16))
         self.reject('credential_used', offline, 'recover', scope | dict(new_key_hash=self.a))
         self.call(offline, 'recover', recovery)
         self.assert_ledger(2000)
@@ -136,8 +139,8 @@ class LedgerAudit(ContractCase):
         self.now = at(60 + 7 * 86400)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.damaged('task expiry', "UPDATE events SET created_at=? WHERE action='expire-task'", (at(61),))
-        self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='return' AND source LIKE 'deposit:%'",
-                     ('wallet:' + self.read(self.a, 'me')['member_id'],))
+        self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='return' AND source IN (SELECT id FROM attempts)",
+                     (self.read(self.a, 'me')['member_id'],))
         self.assert_ledger(5000)
 
     def test_same_read_snapshot_during_commit(self):
@@ -166,7 +169,7 @@ class LedgerAudit(ContractCase):
         self.call(self.a, 'accept', self.ref)
         a = self.read(self.a, 'me')['member_id']
         self.damaged('account kind or owner', "UPDATE accounts SET owner=? WHERE kind='deposit'", (a,))
-        for change, params in [('destination=?', ('wallet:' + a,)), ('reference=?', ('private-marker',)),
+        for change, params in [('destination=?', (a,)), ('reference=?', (999999,)),
                                ('event_id=?', (self.claim['event_id'],))]:
             with self.subTest(change=change):
                 self.damaged('receipt mismatch', f"UPDATE transfers SET {change} WHERE kind='pay'", params)
@@ -221,7 +224,7 @@ class LedgerAudit(ContractCase):
         take = self.call(self.b, 'take', task | DURATION | dict(version=3), 'again')
         self.call(self.b, 'abandon', dict(attempt_id=take['attempt_id'], body='private-marker'))
         self.assert_ledger(3000)
-        for version, old, new in [(1, at(90), at(91)), (2, at(90), at(150)), (2, excluded, 'private-marker'),
+        for version, old, new in [(1, at(90), at(91)), (2, at(90), at(150)), (2, excluded, 999999),
                                   (3, at(89), at(88)), (4, target, excluded), (4, 'priority_then_open', 'target_only'),
                                   (4, 'priority_declined_at', 'removed'), (4, 'task_only', 'all_children')]:
             with self.subTest(version=version, old=old):
@@ -590,7 +593,7 @@ class LedgerAudit(ContractCase):
                 args = dict(delegation_id=delegated['delegation_id']) | (amount or dict(body='private-marker'))
                 self.call(self.c, action, args)
                 self.damaged('task delegation', 'UPDATE events SET result=replace(result,?,?) WHERE action=?',
-                             (delegated['delegation_id'], '0' * 32, action))
+                             (delegated['delegation_id'], '7' * 16, action))
         self.assert_ledger(3000)
 
     def closed_budget_task(self):
@@ -688,7 +691,7 @@ class LedgerAudit(ContractCase):
         self.call(self.b, 'cancel', dict(task_id=task, version=1))
         self.assert_ledger(5500)
         self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='return'",
-                     ('budget:' + budget,))
+                     (budget,))
 
     def test_same_refund_cannot_disguise_a_changed_fault_after_appeal_expiry(self):
         jurors = list(self.add_jury().values())
@@ -868,7 +871,7 @@ class LedgerAudit(ContractCase):
         self.damaged('settlement split', "UPDATE events SET result=json_set(result,'$.extras_refund_g',150) "
                      "WHERE action='fallback-dispute'")
         self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='sponsor_refund'",
-                     ('wallet:' + self.read(self.b, 'me')['member_id'],))
+                     (self.read(self.b, 'me')['member_id'],))
 
     def test_fallback_and_settlement_require_distinct_authority(self):
         self.start_contract(DURATION | dict(fallback_seconds=30))
@@ -999,7 +1002,7 @@ class LedgerAudit(ContractCase):
             return status
 
         def off_by_one(db, key):
-            return real_balance(db, key) + (key == 'public_fund')
+            return real_balance(db, key) + (key == store.PUBLIC_FUND)
 
         with patch.object(store, 'balance', off_by_one), self.assertRaisesRegex(audit.AuditError, 'account projection'):
             self.assert_ledger(2000)

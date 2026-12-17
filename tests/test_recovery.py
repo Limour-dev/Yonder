@@ -52,7 +52,7 @@ class NodeRecovery(RecoveryCase):
         with store.connect(restored) as db:
             guard = db.execute("SELECT sql FROM sqlite_master WHERE name='immutable_transfers_UPDATE'").fetchone()[0]
             db.execute('DROP TRIGGER immutable_transfers_UPDATE')
-            db.execute("UPDATE transfers SET reference='private-marker' WHERE kind='bounty_fund'")
+            db.execute("UPDATE transfers SET reference=999999 WHERE kind='bounty_fund'")
             db.execute(guard)
             store.check_database(db)
         before = (restored / DB_NAME).read_bytes()
@@ -67,7 +67,7 @@ class NodeRecovery(RecoveryCase):
                 self.assertFalse(target.exists())
                 self.assertEqual((restored / DB_NAME).read_bytes(), before)
         with store.connect(restored, readonly=True) as db:
-            self.assertEqual(store.balance(db, 'bounty:' + post['bounty_id']), 40)
+            self.assertEqual(store.balance(db, int(post['bounty_id'], 16)), 40)
         # Retry from a new copy of the last good backup, never by editing the failed one.
         restored.rename(self.root / 'quarantine')
         retry = self.restore(good)
@@ -190,7 +190,7 @@ class NodeRecovery(RecoveryCase):
             rows = self.cli(who, 'history', '--event-id', event)['items']
             return [(r['kind'], r['amount_g'], r['reference']) for r in rows]
 
-        self.assertEqual(transfers('A', timeout), [('return', 500, 'reward:' + task)])
+        self.assertEqual(transfers('A', timeout), [('return', 500, task)])
         self.assertEqual(transfers('B', timeout), [('return', 200, attempt)])
 
 

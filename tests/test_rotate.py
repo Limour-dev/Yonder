@@ -38,7 +38,7 @@ class Rotation(GuildTest):
         with connect(self.path) as db:
             row = db.execute('''SELECT e.credential_id,e.object_id,c.revoked_at FROM events e
                                 JOIN credentials c ON c.id=e.credential_id WHERE e.action='rotate' ''').fetchone()
-            self.assertEqual(tuple(row), (me['credential_id'], receipt['credential_id'], NOW))
+            self.assertEqual(tuple(row), (int(me['credential_id'], 16), int(receipt['credential_id'], 16), NOW))
             for handle in (self.b, self.c):
                 self.assertNotIn(handle, str(receipt))
         self.assert_ledger(3000)
@@ -138,7 +138,7 @@ class RotateCLI(ClientCase):
         me = self.cli('A', 'me')
         old = me['credential_id']
         self.cli('A', 'rotate', '--credential-id', '../invalid', error='invalid_text')
-        self.cli('A', 'rotate', '--credential-id', '0' * 32, error='forbidden')
+        self.cli('A', 'rotate', '--credential-id', '7' * 16, error='forbidden')
         pending = self.root / 'A' / f'member.{old}.next'
         pending.touch(mode=0o600)
         self.cli('A', 'rotate', '--credential-id', old, error='client_error')

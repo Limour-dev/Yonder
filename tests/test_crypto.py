@@ -24,7 +24,7 @@ class Transport(unittest.TestCase):
                       patch.object(cli.sys, 'stdin') as stdin):
                     stdin.buffer = BytesIO(body.encode())
                     status, result = cli.run(dict(home=Path('unused'), port=8787, action=action, key='retry',
-                                                 attempt_id='a' * 32, ciphertext_sha256=digest(body)))
+                                                 attempt_id='6' * 16, ciphertext_sha256=digest(body)))
                     self.assertEqual((status, result['error']), (400, 'invalid_ciphertext'))
                     send.assert_not_called()
 
@@ -261,14 +261,14 @@ class PrivateBodies(ClientCase):
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (available, 0))
 
     def test_wrong_context_key_or_corrupt_ciphertext(self):
-        attempt = 'a' * 32
+        attempt = '6' * 16
         self.cli('B', 'keygen', self.root / 'wrong.pub')
         self.cli('B', 'seal', 'submit', attempt, self.public, self.file,
                  '--fingerprint', self.fp, body=self.secret)
         body = self.file.read_text()
         view = {'attempt_id': attempt, 'submission': {'body': body}}
         self.cli('B', 'open', 'submit', attempt, body=encode(view), error='crypto_error')
-        self.cli('A', 'open', 'submit', 'b' * 32, body=encode(view | {'attempt_id': 'b' * 32}),
+        self.cli('A', 'open', 'submit', '7' * 16, body=encode(view | {'attempt_id': '7' * 16}),
                  error='crypto_error')
         self.cli('A', 'open', 'dispute', attempt, body=encode(view | {'dispute': view['submission']}),
                  error='crypto_error')
@@ -295,7 +295,7 @@ class PrivateBodies(ClientCase):
             self.assertEqual(key.stat().st_mode & 0o777, 0o600)
             key.chmod(0o644)
             self.cli('A', 'keygen', self.root / 'unsafe.pub', error='crypto_error')
-        args = ['seal', 'submit', 'a' * 32, self.public, self.file, '--fingerprint']
+        args = ['seal', 'submit', '6' * 16, self.public, self.file, '--fingerprint']
         self.cli('B', *args, '0' * 64, body=self.secret, error='crypto_error')
         for invalid in (b' ', b'\xff', b'a\x00', b'x' * 5001):
             self.cli('B', *args, self.fp, body=invalid, error='crypto_error')

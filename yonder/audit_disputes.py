@@ -29,6 +29,7 @@ def check_vote_request(db, event, data, fingerprint):
 
 # Replay append-only records in event order, independently of request fingerprints.
 RECORDS = {
+    'jury_draws': 'event_id,nonce',
     'disputes': 'attempt_id,event_id,initial_until,unresolved_until',
     'offers': 'attempt_id,event_id,after_id,publisher_refund_g',
     'arbitration_seats': 'attempt_id,juror,case_id',
@@ -41,26 +42,26 @@ RECORDS = {
 
 @dataclass
 class Offer:
-    event: str
-    actor: str
+    event: int
+    actor: int
     refund: int
     items: list
 
 
 @dataclass
 class Dispute:
-    task: str
-    dispute: str
+    task: int
+    dispute: int
     last_at: str
     release_at: str
     initial_until: str
     used: set = field(default_factory=set)
     offer: Offer | None = None
-    case: str | None = None
+    case: int | None = None
     pending: set = field(default_factory=set)
     votes: list = field(default_factory=list)
-    initial_case: str | None = None
-    decision: str | None = None
+    initial_case: int | None = None
+    decision: int | None = None
     appeal_until: str | None = None
     award: int | None = None
     verdict: str | None = None
@@ -92,10 +93,13 @@ class Disputes(Records):
         return volunteers - self.related[self.roots[task]]
 
     def draw(self, d, event, volunteers, size=3):
+        draw = next(self.rows['jury_draws'], None)
+        require(draw is not None and draw[0] == event, 'jury draw')
+        nonce = draw[1].hex()
         pool = self.eligible(d.task, volunteers) - d.used
         if len(pool) < size:
             return []
-        return sorted(pool, key=lambda member: (digest(event + ':' + member), member))[:size]
+        return sorted(pool, key=lambda member: (digest(f'{nonce}:{member:016x}'), member))[:size]
 
     def seat(self, d, attempt, juror):
         self.record('arbitration_seats', attempt, juror, d.case)

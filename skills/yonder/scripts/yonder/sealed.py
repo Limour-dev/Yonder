@@ -9,7 +9,7 @@ from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hpke
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey, MLKEM768PublicKey
 
-from .common import MAX_SEALED_TEXT, SEALED_PREFIX, decode_sealed, digest, encode, private_file, unique_fields
+from .common import MAX_SEALED_TEXT, SEALED_PREFIX, decode_sealed, digest, encode, private_file, unique_fields, valid_id
 from .client_paths import mode_of
 from .identity import Member, fingerprint
 
@@ -129,7 +129,7 @@ def local(paths, action, data, stream):
                 if fingerprint(private.public_key()) != data['fingerprint']:
                     raise ValueError('private key mismatch')
             return 200, {'fingerprint': fingerprint(public), 'private_checked': data['private']}
-        if not re.fullmatch('[0-9a-f]{32}', data['attempt_id']):
+        if not valid_id(data['attempt_id']):
             raise ValueError('invalid attempt')
         if action == 'seal':
             return 200, seal(data, stream)

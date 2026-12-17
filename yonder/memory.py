@@ -5,9 +5,9 @@ from .common import unpack_memory
 from .store import Problem
 
 FIELDS = {
-    'memory': {'before': int}, 'read-memory': {'memory_id': 32},
-    'save-memory': {'memory_id': 32, 'ciphertext': 43700},
-    'forget-memory': {'memory_id': 32},
+    'memory': {'before': int}, 'read-memory': {'memory_id': 16},
+    'save-memory': {'memory_id': 16, 'ciphertext': 43700},
+    'forget-memory': {'memory_id': 16},
 }
 MAX_BYTES = 1 << 20
 MAX_ITEMS = 1024  # bound metadata even for one-byte notes
@@ -29,7 +29,7 @@ def query(db, actor, action, data, page):
         return dict(member_id=actor, memory_id=data['memory_id'],
                     ciphertext='ym2:' + base64.b64encode(row['payload']).decode())
     before = data['before']
-    listing = page(db, '''SELECT seq,memory_id,created_at,length(payload) AS size_bytes
+    listing = page(db, '''SELECT seq,memory_id,created_at,lower(hex(substr(payload,1,12))) iv,length(payload) AS size_bytes
                           FROM memories WHERE owner=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
                    (actor, before, before))
     return listing | dict(member_id=actor, usage=usage(db, actor))

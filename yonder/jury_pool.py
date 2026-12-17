@@ -1,6 +1,7 @@
 """Conflict screening and case-local draws for task trees."""
 
 from heapq import nsmallest
+import secrets
 
 from .common import digest
 from .store import Problem
@@ -47,13 +48,14 @@ def commit_rules(db, task, publisher, terms, participant):
 
 
 def draw(db, attempt, event, size=3):
-    # The server generates the event UUID inside the transaction. Never use a
-    # party's retry key, clock or suggested names as the seed. No partial panels.
+    # The event number is predictable. Commit independent entropy even for an empty draw.
+    nonce = secrets.token_bytes(16)
+    db.execute('INSERT INTO jury_draws VALUES (?,?)', (event, nonce))
     task, publisher, authorizer = db.execute('''SELECT a.task_id,t.publisher,json_extract(c.terms,'$.official.authorizer_id')
         FROM attempts a JOIN tasks t ON t.id=a.task_id JOIN contracts c ON c.task_id=t.id AND c.version=a.version
         WHERE a.id=?''', (attempt,)).fetchone()
     pool = candidates(db, task, publisher, authorizer, attempt=attempt)
-    chosen = nsmallest(size, pool, key=lambda j: (digest(event + ':' + j), j))
+    chosen = nsmallest(size, pool, key=lambda j: (digest(f'{nonce.hex()}:{j:016x}'), j))
     return chosen if len(chosen) == size else []
 
 

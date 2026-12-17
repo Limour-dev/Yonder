@@ -4,31 +4,31 @@ from . import spaces
 from .common import deadline_after
 from .store import Problem
 
-TARGET = {'work_id': 32, 'revision': int, 'version': int}
+TARGET = {'work_id': 16, 'revision': int, 'version': int}
 FIELDS = {
-    'space-work': {'space_id': 32, 'before': int}, 'work-item': {'work_id': 32},
-    'open-work': {'space_id': 32, 'version': int, 'title': 120, 'body': 2000, 'share_with_future': bool},
+    'space-work': {'space_id': 16, 'before': int}, 'work-item': {'work_id': 16},
+    'open-work': {'space_id': 16, 'version': int, 'title': 120, 'body': 2000, 'share_with_future': bool},
     'claim-work': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
-    'invite-work': {**TARGET, 'member_id': 32},
+    'invite-work': {**TARGET, 'member_id': 16},
     'cancel-work-invite': TARGET,
     'checkpoint-work': {**TARGET, 'body': 1000, 'share_with_future': bool},
-    'work-checkpoints': {'work_id': 32, 'before': int},
-    'offer-transfer': {**TARGET, 'member_id': 32},
+    'work-checkpoints': {'work_id': 16, 'before': int},
+    'offer-transfer': {**TARGET, 'member_id': 16},
     'work-transfers': {'before': int},
     'transfer-results': {'before': int},
-    'ack-transfer': {'transfer_id': 32},
+    'ack-transfer': {'transfer_id': 16},
     'work-ready': {'before': int},
-    'ack-ready': {'wait_id': 32},
-    'snooze-transfer': {'transfer_id': 32, 'snooze_seconds': int},
+    'ack-ready': {'wait_id': 16},
+    'snooze-transfer': {'transfer_id': 16, 'snooze_seconds': int},
     'accept-transfer': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
     'cancel-transfer': TARGET,
     'join-work': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
     'renew-work': {**TARGET, 'duration_seconds': int},
     'return-work': TARGET,
     'update-work': {**TARGET, 'kind': 8, 'body': 1000, 'share_with_future': bool},
-    'review-work': {**TARGET, 'note_id': 32, 'body': 1000, 'share_with_future': bool},
-    'work-reviews': {'work_id': 32, 'before': int},
-    'work-dependency': {**TARGET, 'operation': 6, 'prerequisite_id': 32, 'share_with_future': bool},
+    'review-work': {**TARGET, 'note_id': 16, 'body': 1000, 'share_with_future': bool},
+    'work-reviews': {'work_id': 16, 'before': int},
+    'work-dependency': {**TARGET, 'operation': 6, 'prerequisite_id': 16, 'share_with_future': bool},
 }
 MAX_LEASE = 7 * 86400  # Trial bound on remaining time, not a limit on voluntary renewals.
 MAX_PREREQUISITES = 10  # Bound the direct links returned with one work-item.

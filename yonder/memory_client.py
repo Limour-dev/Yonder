@@ -9,7 +9,7 @@ import secrets
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from .common import encode, private_file, unique_fields, unpack_memory
+from .common import encode, hex_id, valid_id, private_file, unique_fields, unpack_memory
 from .identity import b64
 
 
@@ -64,20 +64,20 @@ def binding(me, note):
     return encode(['yonder:memory:v2', me['guild_id'], me['member_id'], note['memory_id']])
 
 
-def save(raw, mid, retry_file, cipher, me, member, send):
+def save(raw, retry_file, cipher, me, member, send, *, index_key=None, kind=None):
     if not 1 <= len(raw) <= 32740:
         return 400, {'error': 'invalid_memory_size', 'hint': 'use 1..32740 UTF-8 bytes'}
     raw.decode('utf8')
-    note = dict(memory_id=mid)
     iv = secrets.token_bytes(12)
+    mid = tagged_id(index_key, kind, iv) if kind else hex_id(secrets.randbelow(2**63 - 1) + 1)
+    note = dict(memory_id=mid)
     note['ciphertext'] = 'ym2:' + b64(iv + cipher.encrypt(iv, raw, binding(me, note)))
     persist(retry_file, encode(note))
     return send(member, 'save-memory', note, mid)
 
 
 def decrypt(cipher, me, note, expected=None):
-    if (not isinstance(note, dict) or not isinstance(note.get('memory_id'), str) or
-            not re.fullmatch('[a-f0-9]{32}', note['memory_id']) or
+    if (not isinstance(note, dict) or not valid_id(note.get('memory_id')) or
             (expected is not None and note['memory_id'] != expected)):
         raise ValueError('invalid memory')
     raw = unpack_memory(note.get('ciphertext'))
@@ -93,8 +93,7 @@ def run(action, data, stdin, member, send):
         if status != 200:
             return status, me
         if action == 'save-memory':
-            return save(stdin.read(32741), secrets.token_hex(16), data['retry_file'],
-                        cipher, me, member, send)
+            return save(stdin.read(32741), data['retry_file'], cipher, me, member, send)
         if action == 'retry-memory':
             with data['retry_file'].open('rb') as f:
                 note = json.loads(f.read(65536), object_pairs_hook=unique_fields)
@@ -115,14 +114,14 @@ def run(action, data, stdin, member, send):
 # A private routing hint in the existing ID. Never trust it in place of
 # GCM authentication and a matching encrypted header. Ordinary notes have neither.
 def tagged_id(index_key, kind, nonce):
-    tag = hmac.digest(index_key, kind.encode() + nonce, 'sha256')[:8]
-    return (nonce + tag).hex()
+    # Use the public GCM IV as the nonce so all 63 bits remain available to the tag.
+    tag = hmac.digest(index_key, kind.encode() + nonce, 'sha256')
+    return hex_id(int.from_bytes(tag[:8], 'big') % (2**63 - 1) + 1)
 
 
-def kind_of(index_key, mid):
-    if not re.fullmatch('[a-f0-9]{32}', mid):
-        raise ValueError('invalid memory ID')
-    nonce = bytes.fromhex(mid[:16])
+def kind_of(index_key, mid, nonce):
+    if not valid_id(mid) or len(nonce) != 12:
+        raise ValueError('invalid memory metadata')
     for kind in KINDS:
         if hmac.compare_digest(mid, tagged_id(index_key, kind, nonce)):
             return kind
@@ -133,11 +132,12 @@ def header(kind):
     return f'Yonder journal v1: {kind}\n'.encode()
 
 
-def read_entry(member, send, me, cipher, mid, kind):
+def read_entry(member, send, me, cipher, mid, index_key):
     status, note = send(member, 'read-memory', {'memory_id': mid}, '')
     if status != 200:
         return status, note
     raw = decrypt(cipher, me, note, mid)
+    kind = kind_of(index_key, mid, unpack_memory(note['ciphertext'])[:12])
     if kind != 'plain':
         prefix = header(kind)
         if not raw.startswith(prefix):
@@ -175,18 +175,17 @@ def journal(action, data, stdin, member, send):
         raw = stdin.read(limit + 1)
         if len(raw) > limit or not raw.decode('utf8').strip():
             return 400, {'error': 'invalid_memory_size', 'hint': f'use nonblank text up to {limit} UTF-8 bytes'}
-        mid = tagged_id(index_key, kind, secrets.token_bytes(8))
-        return save(header(kind) + raw, mid, data['retry_file'], cipher, me, member, send)
+        return save(header(kind) + raw, data['retry_file'], cipher, me, member, send, index_key=index_key, kind=kind)
     if data.get('memory_id') is not None:
         if data['before'] is not None:
             return 400, {'error': 'invalid_fields', 'hint': 'use --before only with the directory'}
         mid = data['memory_id']
-        return read_entry(member, send, me, cipher, mid, kind_of(index_key, mid))
+        return read_entry(member, send, me, cipher, mid, index_key)
     if not waking:
         status, page = send(member, 'memory', {'before': data['before'] or 0}, '')
         if status == 200:
             for item in page['items']:
-                item['kind'] = kind_of(index_key, item['memory_id'])
+                item['kind'] = kind_of(index_key, item['memory_id'], bytes.fromhex(item.pop('iv')))
         return status, page
 
     return wake(me, member, send, cipher, index_key)
@@ -204,8 +203,10 @@ def wake(me, member, send, cipher, index_key):
             summary['count'] = page['usage']['items']
         for item in page['items']:
             mid = item['memory_id']
-            if kind_of(index_key, mid) == 'wake':
-                status, entry = read_entry(member, send, me, cipher, mid, 'wake')
+            if kind_of(index_key, mid, bytes.fromhex(item['iv'])) == 'wake':
+                status, entry = read_entry(member, send, me, cipher, mid, index_key)
+                if status == 200 and entry['kind'] != 'wake':
+                    raise InvalidTag
                 if status != 200:
                     return status, entry
                 summary['letter'] = entry | {'created_at': item['created_at']}

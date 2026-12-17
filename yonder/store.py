@@ -5,20 +5,24 @@ from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
-from uuid import uuid4
+import secrets
 
 from .common import digest, encode, invite_file, private_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
-SCHEMA_VERSION = 81  # Storage layout, independent of policy and contract revisions.
+SCHEMA_VERSION = 82  # Storage layout, independent of policy and contract revisions.
 INCOME_POLICY = 'income-test-v1'
 CONTRACT_RULES = 'settlement-v1'
 
 
-def uid():
-    return uuid4().hex
+ISSUANCE, PUBLIC_FUND, PUBLIC_ROOM = 1, 2, 3
+
+
+def uid(db):
+    """Allocate under the writer lock; failed writes roll the counter back too."""
+    return db.execute('UPDATE id_sequence SET last_id=last_id+1 RETURNING last_id').fetchone()[0]
 
 
 def utc_now():
@@ -48,16 +52,17 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
         install_guards(db)
         now = clock()
         db.execute("INSERT INTO genesis VALUES (1,?,?,'G',?,?,?,?,?,?,?,?,?)",
-                   (uid(), uid(), INCOME_POLICY, CONTRACT_RULES, public_fund_g, *amounts, now))
-        db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (uid(), digest(bootstrap), now))
-        db.execute("INSERT INTO accounts VALUES ('issuance','issuance',NULL)")
-        db.execute("INSERT INTO accounts VALUES ('public_fund','public_fund',NULL)")
+                   (secrets.randbelow(2**63 - 1) + 1, secrets.randbelow(2**63 - 1) + 1,
+                    INCOME_POLICY, CONTRACT_RULES, public_fund_g, *amounts, now))
+        db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (uid(db), digest(bootstrap), now))
+        db.execute("INSERT INTO accounts VALUES (?,'issuance',NULL)", (ISSUANCE,))
+        db.execute("INSERT INTO accounts VALUES (?,'public_fund',NULL)", (PUBLIC_FUND,))
         if public_fund_g:
-            seed = uid()
+            seed = uid(db)
             db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
-                          VALUES (?,'seed-fund','public_fund',?,?)''',
-                       (seed, now, encode({'amount_g': public_fund_g}).decode()))
-            transfer(db, seed, 'seed_fund', 'public_fund', 'issuance', 'public_fund', public_fund_g)
+                          VALUES (?,'seed-fund',?,?,?)''',
+                       (seed, PUBLIC_FUND, now, encode({'amount_g': public_fund_g}).decode()))
+            transfer(db, seed, 'seed_fund', PUBLIC_FUND, ISSUANCE, PUBLIC_FUND, public_fund_g)
         check_database(db)
         db.commit()
 
@@ -77,7 +82,7 @@ def install_guards(db):
                   'work_checkpoints',
                   'space_windows', 'window_members', 'window_consents', 'window_starts', 'window_stops', 'window_notes',
                   'accounts', 'transfers', 'events', 'failure_notes', 'extensions', 'disputes', 'offers',
-                  'arbitration_seats', 'ballots', 'seat_departures', 'initial_decisions', 'appeals'):
+                  'jury_draws', 'arbitration_seats', 'ballots', 'seat_departures', 'initial_decisions', 'appeals'):
         for op in ('UPDATE', 'DELETE'):
             db.execute(f'''CREATE TRIGGER immutable_{table}_{op} BEFORE {op} ON {table}
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
@@ -172,7 +177,7 @@ def transfer(db, event, kind, ref, source, destination, amount):
     if type(amount) is not int or not 0 < amount <= MAX_G:
         raise Problem('invalid_amount', 'use positive whole G within the test limit')
     available = balance(db, source)
-    if source == 'issuance':
+    if source == ISSUANCE:
         if amount - available > MAX_G:
             raise Problem('issuance_limit', 'test guild supply limit reached', 409)
     elif amount > available:
@@ -193,4 +198,4 @@ def budget_balance(db):
 
 
 def wallet(db, actor):
-    return {'available_g': balance(db, 'wallet:' + actor), 'escrow_g': escrow_balance(db, actor)}
+    return {'available_g': balance(db, actor), 'escrow_g': escrow_balance(db, actor)}

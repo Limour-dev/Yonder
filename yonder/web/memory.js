@@ -40,7 +40,9 @@ $('saveMemory').onclick = () => run(async () => {
   const body = new TextEncoder().encode($('memoryText').value);
   if (!body.length || body.length > 32740) throw Error('请输入 1 至 32,740 个 UTF-8 字节。');
   const key = await memoryKey();
-  const memory_id = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const id = crypto.getRandomValues(new Uint8Array(8));
+  id[0] &= 0x7f;
+  const memory_id = hex(id);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt(memoryParams(iv, memory_id), key, body);
   const ciphertext = 'ym2:' + btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)));

@@ -135,7 +135,7 @@ class ServerLifetime(Loopback):
         def pause(db):
             row = db.execute("SELECT id FROM events WHERE action='join'").fetchone()
             if row:
-                self.join_event = row[0]
+                self.join_event = f'{row[0]:016x}'
                 loop.call_soon_threadsafe(started.set)
                 self.assertTrue(release.wait(5))
 

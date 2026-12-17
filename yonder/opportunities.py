@@ -13,10 +13,10 @@ from .store import Problem, balance
 
 MAX_SUBSCRIPTIONS = 16
 FIELDS = {
-    'subscribe': {'keyword': 64}, 'unsubscribe': {'subscription_id': 32},
+    'subscribe': {'keyword': 64}, 'unsubscribe': {'subscription_id': 16},
     'set-preferences': {'ack_storage': bool},
-    'opportunities': {'before': int}, 'unbookmark': {'bookmark_id': 32},
-    **{action: {'task_id': 32, 'version': int} for action in ('mark-seen', 'bookmark', 'dismiss')},
+    'opportunities': {'before': int}, 'unbookmark': {'bookmark_id': 16},
+    **{action: {'task_id': 16, 'version': int} for action in ('mark-seen', 'bookmark', 'dismiss')},
     'situation': {}, 'work': {'before': int},
 }
 
@@ -98,7 +98,7 @@ def priority_active(db, terms, now):
 def deposit_limit(db, actor, now, funds=None):
     if restricted(db, actor, 'take', now):
         return 0
-    return funds['available_g'] if funds is not None else balance(db, 'wallet:' + actor)
+    return funds['available_g'] if funds is not None else balance(db, actor)
 
 
 def eligible(db, actor, row, terms, now):
@@ -142,13 +142,11 @@ def text_signature(*folded_fields):
 def index_open(db, seq, terms, title, criteria):
     # clear_open_keys removes the previous version on take, cancellation or replacement.
     masks = text_signature(title.casefold(), criteria.casefold())
-    db.execute('INSERT INTO open_signatures VALUES (?,?,?,?)', (seq, unicodedata.unidata_version, *masks))
+    target = terms.get('member_filter', {}).get('target_member_id') if 'priority_declined_at' not in terms else None
+    db.execute('INSERT INTO open_signatures VALUES (?,?,?,?,?)', (seq, unicodedata.unidata_version, *masks, target))
     keys = ['tag:' + tag for tag in tag_keys(terms.get('tags', []))]
     if 'language' in terms:
         keys.append('lang:' + terms['language'].lower())
-    target = terms.get('member_filter', {}).get('target_member_id')
-    if target and 'priority_declined_at' not in terms:
-        keys.append('target:' + target)
     if keys:
         db.executemany('INSERT INTO open_keys(key,seq) VALUES (?,?)', ((key, seq) for key in keys))
 
@@ -159,9 +157,10 @@ def candidate_seqs(labels, actor=None, *, include_saved=False):
     keys = ['tag:' + tag for tag in labels.tags]
     if not keys and labels.language:
         keys.append('lang:' + labels.language)
-    if actor:
-        keys.append('target:' + actor)
     sql = 'SELECT seq FROM open_keys WHERE key IN (' + ','.join('?' for _ in keys) + ')'
+    if actor:
+        sql += ' UNION ALL SELECT seq FROM open_signatures WHERE target_member_id=?'
+        keys.append(actor)
     if include_saved:
         sql += ''' UNION ALL SELECT t.seq FROM opportunity_marks m JOIN tasks t ON t.id=m.task_id
                   WHERE m.member_id=? AND m.bookmark_id IS NOT NULL AND m.version=t.version'''
@@ -319,7 +318,7 @@ WORK = '''WITH work AS (
 
 # Look up deposits and direct child deliveries only after selecting the shortcut or page.
 WORK_DETAILS = '''
-    (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || b.attempt_id) total_deposit_g,
+    (SELECT sum(amount_g) FROM transfers WHERE destination=b.attempt_id) total_deposit_g,
     (SELECT count(*) FROM contracts child JOIN tasks t ON t.id=child.task_id AND t.version=child.version
      WHERE child.parent_attempt_id=b.attempt_id AND t.state='submitted') child_reviews'''
 
@@ -360,7 +359,7 @@ def work_counts(db, actor, now):
 WORK_ROWS = f'''
     SELECT b.task_id,b.attempt_id,b.version,b.publisher,b.state,b.deadline_at,
            c.title,c.reward_g,c.parent_attempt_id,
-           (SELECT max(seq) FROM transfers WHERE destination='deposit:' || b.attempt_id) seq,
+           (SELECT max(seq) FROM transfers WHERE destination=b.attempt_id) seq,
            {WORK_DETAILS}
     FROM batch b JOIN contracts c ON c.task_id=b.task_id AND c.version=b.version
     ORDER BY b.deadline_at,b.posted'''

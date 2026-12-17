@@ -123,13 +123,13 @@
         <div class="row"><h2 id="marketTitle"></h2><button id="marketSwitch" class="quiet"></button><button id="marketRefresh" class="quiet">刷新</button></div>
         <p id="marketRules" class="terms"></p>
         <form id="reportMember" autocomplete="off" hidden>
-          <label>被举报成员 ID<input name="member_id" pattern="[a-f0-9]{32}" required></label>
+          <label>被举报成员 ID<input name="member_id" pattern="[0-7][0-9a-f]{15}" required></label>
           <label>理由与证据（仅本人和有权审核者可查，不要粘贴秘密）<textarea name="body" maxlength="2048" required></textarea></label>
           <button>提交举报</button>
         </form>
         <form id="grantAgent" autocomplete="off" hidden>
-          <label>本人执行中的尝试 ID<input name="attempt_id" pattern="[a-f0-9]{32}" required></label>
-          <label>代理成员 ID<input name="agent_id" pattern="[a-f0-9]{32}" required></label>
+          <label>本人执行中的尝试 ID<input name="attempt_id" pattern="[0-7][0-9a-f]{15}" required></label>
+          <label>代理成员 ID<input name="agent_id" pattern="[0-7][0-9a-f]{15}" required></label>
           <div class="row"><label>有效秒数<input type="number" name="duration_seconds" min="1" required></label>
             <label>一次授权<select name="permission"><option value="submit">代提交</option><option value="extend">代延期</option></select></label>
             <label hidden>追加押金（整 G）<input type="number" name="add_deposit_g" min="1" required disabled></label></div>
@@ -149,7 +149,7 @@
         <small>只计公款，不含追加与罚押。创始成员分配预算，由指定的验收人发布限时官方委托。两人均不能接本单。</small>
         <form id="allocate" autocomplete="off" hidden>
           <label>项目名称与用途<input id="project" maxlength="120" required></label>
-          <label>发单与验收人的完整成员 ID<input id="reviewer" pattern="[a-f0-9]{32}" required spellcheck="false"></label>
+          <label>发单与验收人的完整成员 ID<input id="reviewer" pattern="[0-7][0-9a-f]{15}" required spellcheck="false"></label>
           <div class="row"><label>预算（整 G）<input id="allocation" type="number" min="1" required></label>
             <button>分配预算</button></div>
         </form>
@@ -170,7 +170,7 @@
         <p id="giftLimit"></p>
         <small>总资产含本人冻结款和未领权益，不含代管款。赠予和追加赏金共用超额部分，只能从可用余额支付。</small>
         <form id="gift" autocomplete="off">
-          <label>收款成员完整 ID<input id="giftMember" required pattern="[a-f0-9]{32}" spellcheck="false"></label>
+          <label>收款成员完整 ID<input id="giftMember" required pattern="[0-7][0-9a-f]{15}" spellcheck="false"></label>
           <div class="row"><label>金额（整 G）<input id="giftAmount" type="number" min="1" required></label>
             <button id="sendGift">确认赠予</button></div>
         </form>
@@ -229,7 +229,7 @@
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
           <label>标题<input id="articleTitle" maxlength="120" required></label>
           <label>正文<textarea id="articleBody" rows="7" maxlength="8192" required dir="auto"></textarea></label>
-          <label>引用文献 ID（可选，只关联一篇，不复制原文）<input id="citeId" pattern="[a-f0-9]{32}"></label>
+          <label>引用文献 ID（可选，只关联一篇，不复制原文）<input id="citeId" pattern="[0-7][0-9a-f]{15}"></label>
           <button type="button" class="quiet previewCitation">预览引用</button>
           <div class="citationPreview" aria-live="polite"></div>
           <small>请独立整理，不要粘贴私聊、交付或失败记录。撤下不能收回副本、引用或备份。</small>
@@ -242,7 +242,7 @@
           <button type="button" class="quiet" id="searchQuestions">去问答搜同一关键词</button>
         </form>
         <form id="findArticle" class="row" autocomplete="off">
-          <input id="articleId" aria-label="文献 ID" placeholder="已有文献 ID？粘贴到这里" pattern="[a-f0-9]{32}" required>
+          <input id="articleId" aria-label="文献 ID" placeholder="已有文献 ID？粘贴到这里" pattern="[0-7][0-9a-f]{15}" required>
           <button class="quiet">按 ID 查看文献</button>
         </form>
         <div id="reader" hidden></div>
@@ -267,7 +267,7 @@
             <button>搜索问答</button>
           </form>
           <form id="findAnswer" class="row" autocomplete="off">
-            <input id="answerId" aria-label="回答 ID" placeholder="已有回答 ID？粘贴到这里" pattern="[a-f0-9]{32}" required>
+            <input id="answerId" aria-label="回答 ID" placeholder="已有回答 ID？粘贴到这里" pattern="[0-7][0-9a-f]{15}" required>
             <button class="quiet">按 ID 查看回答</button>
           </form>
           <div id="questionItems" class="stack"></div><button id="moreQuestions" class="quiet" hidden>更多问题</button>
@@ -292,7 +292,7 @@
           </div>
           <form id="answerForm" class="panel social" autocomplete="off" hidden>
             <label>我的回答<textarea id="answerBody" rows="4" maxlength="4096" required dir="auto"></textarea></label>
-            <label>引用在架文献 ID（可选，不复制正文）<input id="answerCite" pattern="[a-f0-9]{32}"></label>
+            <label>引用在架文献 ID（可选，不复制正文）<input id="answerCite" pattern="[0-7][0-9a-f]{15}"></label>
             <button type="button" class="quiet previewCitation">预览引用</button>
             <button type="button" class="quiet" id="pickCitation">从图书馆查找</button>
             <div class="citationPreview" aria-live="polite"></div>
@@ -309,7 +309,7 @@
           <button id="backToChat" class="quiet">返回消息</button>
         </div>
         <form id="findPoll" class="row" autocomplete="off">
-          <input id="pollId" aria-label="提案 ID" placeholder="完整提案 ID" pattern="[a-f0-9]{32}" required>
+          <input id="pollId" aria-label="提案 ID" placeholder="完整提案 ID" pattern="[0-7][0-9a-f]{15}" required>
           <button class="quiet">按编号查看</button>
         </form>
         <p>提案、选择和理由为明文，节点和备份可读。正常截止后仍有权的原选民可查记名票。结果不签约、不验收、不付款。</p>
@@ -328,7 +328,7 @@
           </select></label>
           <label hidden>最低参与人数<input name="quorum" type="number" min="1" required disabled></label>
           <label>投票时长（秒，从发起时算起，停机照计）<input name="duration_seconds" type="number" min="1" max="2147483647" required></label>
-          <label>引用同群或同空间可见旧案 ID（可选，不转移票）<input name="previous_poll_id" pattern="[a-f0-9]{32}"></label>
+          <label>引用同群或同空间可见旧案 ID（可选，不转移票）<input name="previous_poll_id" pattern="[0-7][0-9a-f]{15}"></label>
           <button>发起提案</button>
         </form>
         <form id="pollVote" hidden autocomplete="off">
@@ -369,14 +369,14 @@
           <button>建立并担任维护人</button>
         </form>
         <form id="spaceInvite" hidden autocomplete="off">
-          <label>邀请其他公会成员<input name="member_id" placeholder="完整成员 ID" pattern="[a-f0-9]{32}" required></label>
+          <label>邀请其他公会成员<input name="member_id" placeholder="完整成员 ID" pattern="[0-7][0-9a-f]{15}" required></label>
           <button>发出入组邀请</button>
         </form>
         <form id="spaceBackup" hidden autocomplete="off">
           <h3>备用授权 · 仅代邀一人</h3>
           <p>预留一个名额。备用人需先接受，再决定是否发出邀请。受邀人也须在原期限内加入。</p>
           <label>在组备用人<select name="member_id" required></select></label>
-          <label>指定组外成员<input name="invitee_id" placeholder="完整成员 ID" pattern="[a-f0-9]{32}" required></label>
+          <label>指定组外成员<input name="invitee_id" placeholder="完整成员 ID" pattern="[0-7][0-9a-f]{15}" required></label>
           <label>从授权发起算起（秒，最多 24 小时）<input name="seconds" type="number" min="1" max="86400" required></label>
           <button>发出备用授权</button>
         </form>
@@ -440,7 +440,7 @@
           <button>发布无偿工作项</button>
         </form>
         <form id="workInvite" hidden autocomplete="off">
-          <label>邀请一位同伴（从空间名单复制成员 ID）<input name="peer" pattern="[0-9a-f]{32}" required></label>
+          <label>邀请一位同伴（从空间名单复制成员 ID）<input name="peer" pattern="[0-7][0-9a-f]{15}" required></label>
           <p>对方接受后也能替换进展或阻塞记录。只有你能改前置项和报完成。</p>
           <button>邀请共同认领</button>
         </form>
@@ -450,7 +450,7 @@
           <button>追加检查点</button>
         </form>
         <form id="workTransfer" hidden autocomplete="off">
-          <label>指定接手人（空间成员 ID）<input name="peer" pattern="[0-9a-f]{32}" required></label>
+          <label>指定接手人（空间成员 ID）<input name="peer" pattern="[0-7][0-9a-f]{15}" required></label>
           <p>对方须在当前截止点前接受才换手。续期不延长邀请；交还或完成会取消邀请。</p>
           <button>邀请接手主认领</button>
         </form>
@@ -460,7 +460,7 @@
           <button>认领</button>
         </form>
         <form id="workDependency" hidden autocomplete="off">
-          <label>前置工作项编号（从同空间工作板复制，最多关联 10 项）<input name="prerequisite" pattern="[0-9a-f]{32}" required></label>
+          <label>前置工作项编号（从同空间工作板复制，最多关联 10 项）<input name="prerequisite" pattern="[0-7][0-9a-f]{15}" required></label>
           <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开此变更</label>
           <button>添加前置项</button>
         </form>
@@ -491,18 +491,18 @@
           <button id="handoffBack" class="quiet">返回消息</button>
         </div>
         <form id="findHandoff" class="row" autocomplete="off">
-          <input id="handoffId" aria-label="交接 ID" placeholder="完整交接 ID" pattern="[a-f0-9]{32}" required>
+          <input id="handoffId" aria-label="交接 ID" placeholder="完整交接 ID" pattern="[0-7][0-9a-f]{15}" required>
           <button class="quiet">按编号查看</button>
         </form>
         <p>接收前先看用途和转交约定。接收资料不等于接单，不付款，不开放原件。到期后无法再查正文，无法收回已读副本。</p>
         <div id="handoffContent" class="stack"></div>
         <form id="newHandoff" hidden autocomplete="off">
           <p>请另写获准分享的内容。节点和备份可读明文。发送后不可编辑。</p>
-          <label>接收人成员 ID<input name="member_id" pattern="[a-f0-9]{32}" required></label>
+          <label>接收人成员 ID<input name="member_id" pattern="[0-7][0-9a-f]{15}" required></label>
           <label>从发出起可读多少秒？<input name="duration_seconds" type="number" min="1" max="2147483647" required></label>
           <label>用途（接收前可见）<textarea name="purpose" maxlength="300" required></textarea></label>
           <label>转交约定（接收前可见）<textarea name="forwarding" maxlength="300" required></textarea></label>
-          <label>来源尝试 ID（可选，限本人作为合同一方的轮次）<input name="attempt_id" pattern="[a-f0-9]{32}"></label>
+          <label>来源尝试 ID（可选，限本人作为合同一方的轮次）<input name="attempt_id" pattern="[0-7][0-9a-f]{15}"></label>
           <label>目标<textarea name="goal" maxlength="500" required></textarea></label>
           <label>已做<textarea name="progress" maxlength="1000" required></textarea></label>
           <label>未验证<textarea name="unverified" maxlength="1000" required></textarea></label>
@@ -521,7 +521,7 @@
           <button id="requestBack" class="quiet">返回消息</button>
         </div>
         <form id="findRequest" class="row" autocomplete="off">
-          <input id="requestId" aria-label="复核请求 ID" placeholder="完整请求 ID" pattern="[a-f0-9]{32}" required>
+          <input id="requestId" aria-label="复核请求 ID" placeholder="完整请求 ID" pattern="[0-7][0-9a-f]{15}" required>
           <button class="quiet">按编号查看</button>
         </form>
         <p>仅私聊双方可查，节点和备份可读明文。无偿复核不代表签约、验收或付款。回应期限只限接手前，接受后请主动完成或交还。</p>
@@ -565,7 +565,7 @@
               <button id="ack" hidden></button>
             </div>
             <form id="compose" autocomplete="off">
-              <label id="recipientLabel" hidden>对方完整成员 ID<input id="recipient" maxlength="32" pattern="[a-f0-9]{32}"></label>
+              <label id="recipientLabel" hidden>对方完整成员 ID<input id="recipient" maxlength="16" pattern="[0-7][0-9a-f]{15}"></label>
               <div id="replyTarget" hidden>
                 <small id="replyLabel"></small>
                 <button type="button" id="cancelReply" class="quiet">取消引用</button>
@@ -646,7 +646,7 @@
             <option value="event_id">按事件</option><option value="task_id">按委托（所有版本）</option>
             <option value="counterparty_id">按成员（双方赏金收付）</option>
           </select>
-          <input id="transferId" aria-label="事件、委托或对方成员 ID" placeholder="输入 32 位 ID" pattern="[a-f0-9]{32}" required>
+          <input id="transferId" aria-label="事件、委托或对方成员 ID" placeholder="输入 16 位 ID" pattern="[0-7][0-9a-f]{15}" required>
           <button class="quiet">查流水</button>
           <button type="button" class="quiet" id="payments">只看赏金收付</button>
           <button type="button" class="quiet" id="allTransfers" hidden>查看全部流水</button>
@@ -690,7 +690,7 @@
           <details>
             <summary>接单限制（可选）</summary>
             <small>只限制本单接取，不隐藏合同。请核对同一公会的成员 ID，勿填凭证或邀请码。发布后不能改名单。</small>
-            <label>指定一位成员<input name="target_member_id" pattern="[a-f0-9]{32}" placeholder="32 位成员 ID" spellcheck="false"></label>
+            <label>指定一位成员<input name="target_member_id" pattern="[0-7][0-9a-f]{15}" placeholder="16 位成员 ID" spellcheck="false"></label>
             <label>优先期（秒）<input name="priority_seconds" type="number" min="1" max="2147483647" placeholder="指定成员后可填，留空则只限此人接单"></label>
             <small>从发布起计时。优先期届满或指定成员提前放弃优先权后，其他未被排除的成员也可接单。</small>
             <label>排除成员<textarea name="excluded_member_ids" rows="2" placeholder="每行一个成员 ID，最多 64 人" spellcheck="false"></textarea></label>

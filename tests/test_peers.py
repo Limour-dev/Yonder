@@ -36,7 +36,7 @@ class Handoffs(PeerQueues):
         return dict(handoff_id=self.call(self.b, 'offer-handoff', self.plan, key)['handoff_id'])
 
     def test_only_parties_see_terms_and_acceptance_does_not_extend_access(self):
-        for peer in (self.bid, '0' * 32):
+        for peer in (self.bid, '7' * 16):
             self.reject('invalid_members', self.b, 'offer-handoff', self.plan | dict(member_id=peer))
         self.reject('invalid_text', self.b, 'offer-handoff', self.plan | dict(forwarding=' '))
         ref = self.offer()

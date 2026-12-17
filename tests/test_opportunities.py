@@ -43,10 +43,10 @@ class Opportunities(GuildTest):
                                      ('opportunities', dict(before=0)), ('opportunities', dict(before=0, saved=True)),
                                      ('lobby', dict(skip_tasks=True))]:
                     while True:
-                        page = service.query(db, self.bid, action, data, now)
+                        page = service.query(db, int(self.bid, 16), action, data, now)
                         # Bypass all candidate pruning, including the keyword fast rejection.
                         with patch.object(opportunities, 'candidate_seqs', return_value=('SELECT seq FROM tasks', ())):
-                            self.assertEqual(page, service.query(db, self.bid, action, data, now))
+                            self.assertEqual(page, service.query(db, int(self.bid, 16), action, data, now))
                         if not page.get('next_before'):
                             break
                         data = data | dict(before=page['next_before'])
@@ -101,7 +101,7 @@ class Opportunities(GuildTest):
         self.assertEqual([r['task_id'] for r in self.alerts(self.b)['items']], hits[::-1])
         sql, params = opportunities.keyword_seqs([w.casefold() for w in words])
         with store.connect(self.path) as db:
-            candidates = {r[0] for r in db.execute(f'SELECT id FROM tasks WHERE seq IN ({sql})', params)}
+            candidates = {f'{r[0]:016x}' for r in db.execute(f'SELECT id FROM tasks WHERE seq IN ({sql})', params)}
             self.assertIn(collision['task_id'], candidates)
             self.assertNotIn(miss['task_id'], candidates)
             # A different Unicode database could have folded the same title differently.

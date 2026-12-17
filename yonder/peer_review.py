@@ -5,10 +5,10 @@ from .social import find_dm, find_message, peer_activity, peer_queue
 from .store import Problem
 
 FIELDS = {
-    'request-review': {'member_id': 32, 'message_id': 32, 'duration_seconds': int, 'body': 1000},
-    'respond': {'request_id': 32, 'response': 8},
-    'request': {'request_id': 32}, 'requests': {'before': int},
-    'ack-request': {'request_id': 32, 'status': 9},
+    'request-review': {'member_id': 16, 'message_id': 16, 'duration_seconds': int, 'body': 1000},
+    'respond': {'request_id': 16, 'response': 8},
+    'request': {'request_id': 16}, 'requests': {'before': int},
+    'ack-request': {'request_id': 16, 'status': 9},
 }
 TRANSITIONS = {
     'accept': ('pending', 'accepted'), 'decline': ('pending', 'declined'),

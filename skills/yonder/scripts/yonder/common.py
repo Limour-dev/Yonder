@@ -63,6 +63,35 @@ INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1
 INVITE_CODE = re.compile(rf'[{INVITE_ALPHABET}]{{4}}(?:-[{INVITE_ALPHABET}]{{4}}){{4}}')
 
 
+# JSON numbers cannot transport a full SQLite INTEGER through a browser.
+ID = re.compile('[0-7][0-9a-f]{15}')
+ID_ROLES = {'publisher', 'worker', 'sender', 'author', 'actor', 'latest_offer_actor', 'juror',
+            'invited_by', 'reference', 'recipient', 'reviewer', 'reporter', 'issuer', 'id',
+            'source', 'destination', 'refund_to', 'successor', 'current_attempt'}
+
+
+def valid_id(value):
+    return type(value) is str and ID.fullmatch(value) is not None and int(value, 16) > 0
+
+
+def hex_id(value):
+    return f'{value:016x}'
+
+
+def wire_ids(result, action=None):
+    """Render ID fields only, including lists, anonymous display names and ID cursors."""
+    def visit(key, value):
+        if isinstance(value, dict):
+            return {k: visit('member_id' if key == 'duties' else k, v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [visit(key, v) for v in value]
+        if type(value) is int and (key.endswith(('_id', '_ids', '_name')) or key == 'name'
+                                   or key in ID_ROLES or (key == 'next_before' and action in ID_CURSORS)):
+            return hex_id(value)
+        return value
+
+    return visit('', result)
+
 def page_cursor(item, sort=None):
     # The server and compact client may cut the same result at different rows.
     if sort == 'reward':
@@ -83,7 +112,7 @@ def normalize_name(raw):
         raise ValueError('use up to 64 printable characters')
     name = ' '.join(unicodedata.normalize('NFKC', raw).split())
     key = name.casefold()
-    if (not 1 <= len(name) <= 64 or re.fullmatch('[0-9a-f]{32}', key) or
+    if (not 1 <= len(name) <= 64 or ID.fullmatch(key) or
             any('\ufe00' <= c <= '\ufe0f' or '\U000e0100' <= c <= '\U000e01ef' or c == '\u034f' for c in name)):
         raise ValueError('use a nonblank nickname, not a member ID or invisible variant')
     return key, name

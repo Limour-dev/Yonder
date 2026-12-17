@@ -99,7 +99,7 @@ def config(root):
     if cfg.keys() != {'owner', 'workspace', 'command', 'interval', 'minimum', 'timeout', 'daily_limit', 'pass_env',
                       'wake_check', 'check_timeout', 'repeat_after'}:
         raise ValueError('check resident.toml fields')
-    if not isinstance(cfg['owner'], str) or not re.fullmatch('[0-9a-f]{32}:[0-9a-f]{32}', cfg['owner']):
+    if not isinstance(cfg['owner'], str) or not re.fullmatch('[0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}', cfg['owner']):
         raise ValueError('expected owner = "guild_id:member_id" from --full me')
     for key in ('interval', 'minimum', 'timeout', 'daily_limit', 'check_timeout'):
         if type(cfg[key]) is not int or not 1 <= cfg[key] <= DAY:

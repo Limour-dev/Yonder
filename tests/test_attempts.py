@@ -143,7 +143,7 @@ class Attempts(ContractCase):
         empty = self.call(self.c, 'history', query)
         self.assertEqual(empty['items'], [])
         self.assertNotIn('task_totals', empty)
-        self.assertEqual(self.call(self.c, 'history', query | {'task_id': '0' * 32}), empty)
+        self.assertEqual(self.call(self.c, 'history', query | {'task_id': '7' * 16}), empty)
         self.reject('invalid_text', self.c, 'history', query | {'task_id': 'bad'})
         self.reject('invalid_fields', self.c, 'history', query | {'event_id': self.claim['event_id']})
         # Another task has the same title and parties. Interleave its first lock.
@@ -295,7 +295,7 @@ class Attempts(ContractCase):
                 else:
                     self.assertEqual(row['publisher_refund_g'], 0)
                     self.assertNotIn('deposit_returned_g', row)
-        for peer in (a, '0' * 32):
+        for peer in (a, '7' * 16):
             page = self.call(self.a, 'history', dict(before=0, counterparty_id=peer))
             self.assertEqual((page['items'], page['next_before']), ([], None))
         self.reject('invalid_text', self.a, 'history', dict(before=0, counterparty_id='nickname'))

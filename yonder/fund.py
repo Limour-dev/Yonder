@@ -1,11 +1,11 @@
 """Single-guild construction fund. Budgets are funded accounts, not spending limits on a wallet."""
 
-from .store import Problem, balance, budget_balance, transfer
+from .store import PUBLIC_FUND, Problem, balance, budget_balance, transfer
 
 FIELDS = {
-    'fund': {'before': int}, 'budget': {'budget_id': 32, 'before': int},
-    'open-budget': {'title': 120, 'reviewer_id': 32, 'amount_g': int},
-    'close-budget': {'budget_id': 32},
+    'fund': {'before': int}, 'budget': {'budget_id': 16, 'before': int},
+    'open-budget': {'title': 120, 'reviewer_id': 16, 'amount_g': int},
+    'close-budget': {'budget_id': 16},
 }
 
 BUDGETS = '''SELECT b.*,a.amount_g allocated_g,e.actor authorizer_id,e.created_at,
@@ -38,15 +38,15 @@ def mutate(db, actor, action, data, event):
             raise Problem('invalid_reviewer', 'choose a member of this guild')
         db.execute('INSERT INTO budgets(budget_id,title,reviewer_id) VALUES (?,?,?)',
                    (event, data['title'], reviewer))
-        db.execute("INSERT INTO accounts VALUES (?,'budget',NULL)", ('budget:' + event,))
-        transfer(db, event, 'allocate', event, 'public_fund', 'budget:' + event, data['amount_g'])
+        db.execute("INSERT INTO accounts VALUES (?,'budget',NULL)", (event,))
+        transfer(db, event, 'allocate', event, PUBLIC_FUND, event, data['amount_g'])
         return event, data | {'budget_id': event}
     budget_id = data['budget_id']
     active(db, budget_id)
-    account = 'budget:' + budget_id
+    account = budget_id
     unused = balance(db, account)
     if unused:
-        transfer(db, event, 'release_budget', budget_id, account, 'public_fund', unused)
+        transfer(db, event, 'release_budget', budget_id, account, PUBLIC_FUND, unused)
     return budget_id, data | {'released_g': unused}
 
 
@@ -61,9 +61,10 @@ def authorize(db, actor, data):
 
 def refund_destination(db, task_id):
     # Never infer the payee from the accepting member or the current reward.
-    source = db.execute("SELECT source FROM transfers WHERE kind='fund' AND reference=?", (task_id,)).fetchone()[0]
-    if source.startswith('budget:') and lookup(db, source.removeprefix('budget:'))['closing_event_id']:
-        return 'public_fund'
+    source, kind = db.execute('''SELECT a.id,a.kind FROM transfers f JOIN accounts a ON a.id=f.source
+                                 WHERE f.kind='fund' AND f.reference=?''', (task_id,)).fetchone()
+    if kind == 'budget' and lookup(db, source)['closing_event_id']:
+        return PUBLIC_FUND
     return source
 
 
@@ -79,7 +80,7 @@ def commitments(db, budget_id=None):
 
 def describe(db, row):
     row.update(commitments(db, row['budget_id']))
-    row['available_g'] = balance(db, 'budget:' + row['budget_id'])
+    row['available_g'] = balance(db, row['budget_id'])
     row['released_g'] = row['allocated_g'] - row['available_g'] - row['escrow_g'] - row['spent_g']
     return row
 
@@ -100,7 +101,7 @@ def query(db, actor, action, data, page):
     seed = db.execute("SELECT event_id,amount_g FROM transfers WHERE kind='seed_fund'").fetchone()
     event, initial = seed or (None, 0)
     funds = commitments(db)
-    available = balance(db, 'public_fund')
+    available = balance(db, PUBLIC_FUND)
     reserved = budget_balance(db)
     result = page(db, BUDGETS + ' WHERE (?=0 OR b.seq<?) ORDER BY b.seq DESC LIMIT ?', (before, before))
     for row in result['items']:

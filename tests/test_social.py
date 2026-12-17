@@ -130,7 +130,7 @@ class Social(GuildTest):
         note = self.call(self.c, 'send', dict(room_id=group, body='team'))['message_id']
         for actor, room, mid in ((self.a, group, note), (self.a, dm['room_id'], secret),
                                  (self.b, group, secret), (self.c, dm['room_id'], note),
-                                 (self.b, group, public), (self.c, group, '0' * 32)):
+                                 (self.b, group, public), (self.c, group, '7' * 16)):
             self.reject('not_found', actor, 'message', dict(room_id=room, message_id=mid))
             self.reject('not_found', actor, 'send', dict(room_id=room, reply_to_id=mid, body='bad'), 'bad')
         self.reject('not_found', self.c, 'message', dict(message_id=secret))
@@ -174,7 +174,7 @@ class Social(GuildTest):
         self.assertEqual(self.call(self.b, 'unread', room)['items'][0]['body'], 'first')
         self.assertEqual(self.call(self.b, 'inbox', {'before': 0}), inbox)
         self.assertEqual(self.call(self.c, 'messages', ref | {'member_id': self.bid})['room']['unread'], 0)
-        for peer in (self.bid, self.cid, '0' * 32):
+        for peer in (self.bid, self.cid, '7' * 16):
             self.assertEqual(self.call(self.a, 'messages', ref | {'member_id': peer}), empty)
         self.reject('invalid_text', self.a, 'messages', ref | {'member_id': 'public'})
         self.reject('invalid_fields', self.a, 'messages', ref | room)
@@ -525,7 +525,7 @@ class Social(GuildTest):
         self.assertEqual(self.call(self.a, 'inbox', {'before': 0})['total_unread'], 1)
 
     def test_invalid_recipients_cannot_leave_partial_rooms(self):
-        for other in (self.aid, '0' * 32):
+        for other in (self.aid, '7' * 16):
             self.reject('invalid_members', self.a, 'dm', {'member_id': other, 'body': 'test'})
             self.reject('invalid_members', self.a, 'group', {'title': 'test', 'member_ids': [self.bid, other]})
         self.reject('invalid_fields', self.a, 'group', {'title': 'x', 'member_ids': [self.bid, self.bid]})

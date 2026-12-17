@@ -20,13 +20,13 @@ TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.compl
                  t.cancelled_at,t.cancellable,
                  c.title,c.criteria,c.reward_g,c.deposit_g,c.terms,c.parent_attempt_id,
                  a.id attempt_id,a.worker,a.taken_at,a.deadline_at,a.initial_deadline_at,
-                 (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || a.id) total_deposit_g
+                 (SELECT sum(amount_g) FROM transfers WHERE destination=a.id) total_deposit_g
           FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
           LEFT JOIN effective_attempts a ON a.id=t.current_attempt'''
 
 # Fetch contracts only for a due batch.
 ACTIVE = '''SELECT a.task_id,a.version,a.id attempt_id,a.deadline_at,
-                   (SELECT sum(amount_g) FROM transfers WHERE destination='deposit:' || a.id) total_deposit_g
+                   (SELECT sum(amount_g) FROM transfers WHERE destination=a.id) total_deposit_g
             FROM tasks t JOIN effective_attempts a ON a.id=t.current_attempt
             WHERE t.state='working' '''
 DUE = f'''SELECT d.*,c.reward_g,c.terms,(SELECT worker FROM attempts WHERE id=d.attempt_id) worker
@@ -83,14 +83,14 @@ def cancel_task(db, row, event, now):
 
 
 def refund_extras(db, task, event):
-    pool = 'reward:' + task
+    pool = task
     # References are the original sponsorship event or the forfeiting attempt.
     # Never return penalties to the now-closed deposit account.
     extras = db.execute('''SELECT t.kind,t.reference,t.source,t.amount_g,a.worker FROM transfers t
                            LEFT JOIN attempts a ON a.id=t.reference AND t.kind='forfeit'
                            WHERE t.destination=? AND +t.kind IN ('sponsor','forfeit') ORDER BY t.seq''', (pool,)).fetchall()
     for kind, ref, source, amount, worker in extras:
-        destination = source if kind == 'sponsor' else 'wallet:' + worker
+        destination = source if kind == 'sponsor' else worker
         transfer(db, event, kind + '_refund', ref, pool, destination, amount)
 
 
@@ -131,9 +131,9 @@ def reopen(db, row, event, now, start, deduction=0):
         deduction = 0  # no successor can earn this penalty
     refund = row['total_deposit_g'] - deduction
     if refund:
-        transfer(db, event, 'return', attempt, 'deposit:' + attempt, 'wallet:' + row['worker'], refund)
+        transfer(db, event, 'return', attempt, attempt, row['worker'], refund)
     if deduction:
-        transfer(db, event, 'forfeit', attempt, 'deposit:' + attempt, 'reward:' + row['task_id'], deduction)
+        transfer(db, event, 'forfeit', attempt, attempt, row['task_id'], deduction)
     if tick(db, now) >= terms['open_until']:
         result = cancel_task(db, row, event, now)
     else:
@@ -142,7 +142,7 @@ def reopen(db, row, event, now, start, deduction=0):
 
 
 def timeout(db, row, now):
-    event = uid()
+    event = uid(db)
     result = end_execution(db, row, event, now, 'timeout')
     db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
                   VALUES (?,'timeout',?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
@@ -162,7 +162,7 @@ def expire_due(directory, *, clock=utc_now, connection=None, outage_start=None):
                                 WHERE state='open' AND open_until<=? ORDER BY open_until,seq LIMIT ?''',
                              (due, PAGE_SIZE)).fetchall()
         for row in waiting:
-            event = uid()
+            event = uid(db)
             result = cancel_task(db, row, event, now) | dict(open_until=row['open_until'])
             db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
                           VALUES (?,'expire-task',?,?,?)''', (event, row['task_id'], now, encode(result).decode()))
@@ -333,7 +333,7 @@ def own_forfeits(db, row):
     # A returning worker recovers their own previous stake, not income.
     return db.execute('''SELECT t.reference,t.amount_g FROM transfers t JOIN attempts a ON a.id=t.reference
                          WHERE t.destination=? AND +t.kind='forfeit' AND a.worker=? ORDER BY t.seq''',
-                      ('reward:' + row['task_id'], row['worker'])).fetchall()
+                      (row['task_id'], row['worker'])).fetchall()
 
 
 def allocation(row, refund, *, full=False, own=()):
@@ -351,7 +351,7 @@ def allocation(row, refund, *, full=False, own=()):
 
 def refund_reward(db, row, event, amount):
     # Namespace reward returns separately from deposit returns (bare attempt IDs).
-    pool = 'reward:' + row['task_id']
+    pool = row['task_id']
     transfer(db, event, 'return', pool, pool, fund.refund_destination(db, row['task_id']), amount)
 
 
@@ -360,8 +360,8 @@ def complete(db, row, event, now, basis, refund=0, *, full, items=()):
     own = own_forfeits(db, row) if full and terms.get('penalty') else ()
     split = allocation(row, refund, full=full, own=own)
     task, attempt = row['task_id'], row['attempt_id']
-    worker = 'wallet:' + row['worker']
-    pool = 'reward:' + task
+    worker = row['worker']
+    pool = task
     if refund:
         refund_reward(db, row, event, refund)
     if split.get('extras_refund_g'):
@@ -376,14 +376,14 @@ def complete(db, row, event, now, basis, refund=0, *, full, items=()):
                                 task_id=task, version=row['version'], attempt_id=attempt, rights=rule['rights'],
                                 scope='whole_delivery' if full else 'listed_items_only', license_items=list(items),
                                 basis=basis, event_id=event, effective_at=now)
-    transfer(db, event, 'return', attempt, 'deposit:' + attempt, worker, row['total_deposit_g'])
+    transfer(db, event, 'return', attempt, attempt, worker, row['total_deposit_g'])
     db.execute("UPDATE tasks SET state='completed',completed_at=? WHERE id=?", (now, task))
     return split
 
 
 def release_dispute(db, row, result, now, refund, action):
     # The system event, never an individual vote, owns the unique escrow release.
-    event = uid()
+    event = uid(db)
     if arbitration.penalty_claim(db, row['attempt_id']):
         start = result.get('release_at', tick(db, now))
         deduction = result.get('verdict', {}).get('deduction_g', 0)
@@ -433,7 +433,7 @@ def open_case(db, row, event, start, body):
 
 def expire_review(db, row, until, now):
     # Record actual processing time, but never give a late scan a fresh arbitration window.
-    event = uid()
+    event = uid(db)
     result = open_case(db, row, event, until, '核验期满未验收，系统自动立案。')
     result.update(event_id=event, at=now, review_until=until)
     db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
@@ -531,11 +531,11 @@ def advance(db, row, actor, action, data, event, now):
             screening['jury_ready'] = jury_pool.sufficient(db, task, row['publisher'], terms, actor)
         deadline = deadline_after(tick(db, now), terms['duration_seconds'])
         total = row['deposit_g']
-        attempt = uid()
+        attempt = uid(db)
         db.execute('INSERT INTO attempts VALUES (?,?,?,?,?,?)',
                    (attempt, task, row['version'], actor, now, deadline))
-        db.execute("INSERT INTO accounts VALUES (?,'deposit',?)", ('deposit:' + attempt, actor))
-        transfer(db, event, 'lock', attempt, 'wallet:' + actor, 'deposit:' + attempt, row['deposit_g'])
+        db.execute("INSERT INTO accounts VALUES (?,'deposit',?)", (attempt, actor))
+        transfer(db, event, 'lock', attempt, actor, attempt, row['deposit_g'])
         db.execute("UPDATE tasks SET state='working',current_attempt=? WHERE id=?", (attempt, task))
         state = 'working'
     elif action == 'extend':
@@ -546,8 +546,7 @@ def advance(db, row, actor, action, data, event, now):
         if not extension:
             raise Problem(*CONFLICT)
         start, deadline = deadline, extension['deadline_at']
-        lock = transfer(db, event, 'lock', attempt + ':' + start,
-                        'wallet:' + actor, 'deposit:' + attempt, total)
+        lock = transfer(db, event, 'lock', event, actor, attempt, total)
         db.execute('INSERT INTO extensions VALUES (?,?,?,?)', (attempt, start, deadline, lock))
         total = extension['total_deposit_g']
         state = 'working'

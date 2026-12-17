@@ -2,16 +2,16 @@
 
 from .attempts import closed_counts, worker_credit
 from .common import ID_CURSORS
-from .store import Problem, uid
+from .store import PUBLIC_ROOM, Problem, uid
 
 FIELDS = {
-    'chat': {'body': 1000}, 'dm': {'member_id': 32, 'body': 1000},
-    'group': {'title': 48, 'member_ids': list}, 'send': {'room_id': 32, 'body': 1000},
-    'inbox': {'before': int}, 'messages': {'before': int}, 'unread': {'room_id': 32},
-    'message': {'message_id': 32},
-    'read-chat': {'room_id': 32, 'message_ids': list},
+    'chat': {'body': 1000}, 'dm': {'member_id': 16, 'body': 1000},
+    'group': {'title': 48, 'member_ids': list}, 'send': {'room_id': 16, 'body': 1000},
+    'inbox': {'before': int}, 'messages': {'before': int}, 'unread': {'room_id': 16},
+    'message': {'message_id': 16},
+    'read-chat': {'room_id': 16, 'message_ids': list},
     'publish-profile': {'body': 500}, 'hide-profile': {},
-    'people': {'before': int}, 'profile': {'member_id': 32},
+    'people': {'before': int}, 'profile': {'member_id': 16},
 }
 
 # Sequence numbers are local to a room (or a member's inbox), not guild activity counters.
@@ -90,7 +90,7 @@ def find_message(db, room_id, message_id, now, *, where='', args=()):
 
 def preview(db, actor, now, limit):
     public = []
-    for row in db.execute(MESSAGES + ' ORDER BY m.seq DESC LIMIT ?', (now, 'public', limit)):
+    for row in db.execute(MESSAGES + ' ORDER BY m.seq DESC LIMIT ?', (now, PUBLIC_ROOM, limit)):
         item = message(row)
         body = item.pop('body')
         public.append(item | {'preview': body[:100], 'truncated': len(body) > 100})
@@ -119,8 +119,8 @@ def incoming(db, actor, room, now, limit):
 
 
 def find_dm(db, actor, peer):
-    pair = ':'.join(sorted((actor, peer)))
-    row = db.execute('SELECT id FROM rooms WHERE pair=?', (pair,)).fetchone()
+    pair = sorted((actor, peer))
+    row = db.execute('SELECT id FROM rooms WHERE dm_low_id=? AND dm_high_id=?', pair).fetchone()
     return pair, row[0] if row else None
 
 
@@ -172,7 +172,7 @@ def query(db, actor, action, data, now, page, page_size):
             room['members'] = roster(db, room['room_id'], now)
         result['total_unread'] = db.execute(f'SELECT coalesce(sum(unread),0) FROM ({ROOMS})', (actor,)).fetchone()[0]
         return result
-    room_id = data.get('room_id', 'public')
+    room_id = data.get('room_id', PUBLIC_ROOM)
     scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'since_attempt_id',
                                         'replies_to_id', 'other_after_id', 'after_incoming_id', 'headers_only') if key in data}
     outside = scope.get('outside_attempt_id')
@@ -214,12 +214,12 @@ def query(db, actor, action, data, now, page, page_size):
                 raise Problem('not_found', 'check the message ID in this conversation', 404)
             return scope | {'room': None, 'items': [], 'next_before': None}
     if action == 'message':
-        if room_id != 'public':
+        if room_id != PUBLIC_ROOM:
             membership(db, actor, room_id)
         item = find_message(db, room_id, data['message_id'], now, where=where, args=args)
         return scope | {'room_id': room_id} | item
     room = {'kind': 'public'}
-    if room_id != 'public':
+    if room_id != PUBLIC_ROOM:
         room = membership(db, actor, room_id, count_unread=not attempt)
         if attempt:
             # Count incoming mail once across the whole unread suffix, not just this history page.
@@ -265,8 +265,9 @@ def create_room(db, actor, others, title=None):
         pair, existing = find_dm(db, actor, others[0])
         if existing:
             return existing
-    room = uid()
-    db.execute('INSERT INTO rooms VALUES (?,?,?,?)', (room, 'dm' if pair else 'group', pair, title))
+    room = uid(db)
+    db.execute('INSERT INTO rooms VALUES (?,?,?,?,?)',
+               (room, 'dm' if pair else 'group', *(pair or (None, None)), title))
     db.executemany('''INSERT INTO participants(room_id,member_id,seq)
                       SELECT ?,?,coalesce(max(seq),0)+1 FROM participants WHERE member_id=?''',
                    ((room, member, member) for member in members))
@@ -299,7 +300,7 @@ def mutate(db, actor, action, data, event, now, page_size):
         if not matches:
             raise Problem('invalid_fields', 'only label a DM with the other party to this attempt')
     if action == 'chat':
-        room_id = 'public'
+        room_id = PUBLIC_ROOM
     elif action == 'dm':
         room_id = create_room(db, actor, [data['member_id']])
     else:

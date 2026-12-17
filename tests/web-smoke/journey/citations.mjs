@@ -48,7 +48,7 @@ export async function shareLessons({click, check, evaluate, cli}) {
   await check(`q('citeId').value === '${lesson.article_id}' && !q('articleForm').querySelector('details')`);
   await click('#closeArticle');
   await click('#reader button:last-child');
-  await check(`/撤下收据 [a-f0-9]{32}/.test(q('message').textContent)`);
+  await check(`/撤下收据 [0-7][0-9a-f]{15}/.test(q('message').textContent)`);
   assert.deepEqual(cli(['search', '快8小时'], '', 'D').items, []);
   await click('#articles button');
   await check(`q('articles').textContent.includes('来源已撤下') && q('reader').textContent.includes('无法核对原文')`);

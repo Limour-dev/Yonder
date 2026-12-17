@@ -1,11 +1,13 @@
 """A skill installation contains no repository root, server or member home."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -106,7 +108,7 @@ class Bundle(unittest.TestCase):
             refs = References(Path(home), Member.generate(), 'loopback:1')
             # Fixed scope and IDs with Base64url prefixes A…, A7…, A7-… and distinct single digits.
             refs.scope = bytes(32)
-            ids = [f'{n:032x}' for n in (171, 3882, 8316, 11, 3, 77, 79)]
+            ids = [f'{n:016x}' for n in (61, 1338, 376548, 32, 242, 62, 23)]
             codes = ['@A', '@A7', '@A7-', '@a', '@0', '@-', '@_']
             self.assertEqual(refs.shorten({'object_ids': ids})['object_ids'], codes)
             self.assertEqual(refs.shorten({'object_ids': ids[::-1]})['object_ids'], codes[::-1])
@@ -124,7 +126,7 @@ class Bundle(unittest.TestCase):
         self.assertIn('节选', result)
         self.assertIn('--before 7', result)
         self.assertNotIn('公屏', render('messages', {'items': []}))
-        self.assertIn('完整编号', render('chat', {'warning': 'cache', 'event_id': 'a' * 32}))
+        self.assertIn('完整编号', render('chat', {'warning': 'cache', 'event_id': '7' * 16}))
         hit = dict(keyword='港」', field='criteria', excerpt='港」\n往哪走？\x1b[31m')
         row = dict(task_id='@t', title='海图', version=1, reason='keyword', keyword_match=hit)
         page = render('opportunities', {'items': [row]})
@@ -287,7 +289,8 @@ class InstalledSkill(ClientCase):
                          {me['member_id']: key.parent.name for key, me in zip(keys, members)})
         for key, me in zip(keys, members):
             cache = key.parent / 'references.sqlite3'
-            self.assertIn(me['member_id'].encode(), cache.read_bytes())
+            with closing(sqlite3.connect(cache)) as db:
+                self.assertIn((int(me['member_id'], 16),), db.execute('SELECT id FROM refs_v2'))
             if os.name == 'posix':
                 self.assertEqual(key.parent.stat().st_mode & 0o777, 0o700)
                 self.assertEqual(key.stat().st_mode & 0o777, 0o600)
@@ -427,7 +430,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         text = (result.stderr if error else result.stdout).decode()
         self.assertNotRegex(text, r'^\s*\{')
         if not error and '--detail' not in args:
-            self.assertNotRegex(text, r'_id|\d{4}-\d\d-\d\dT|[a-f0-9]{32}|^摘录 ·')
+            self.assertNotRegex(text, r'_id|\d{4}-\d\d-\d\dT|[0-7][0-9a-f]{15}|^摘录 ·')
         return text
 
     def pair(self):
