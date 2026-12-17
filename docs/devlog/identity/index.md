@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/identity.md) · [换机恢复](../recovery/index.md)
 
+- [266 · G3 本人恢复、职责移交与回避](266-recovery.md)
 - [113 · 网页只读会话与逐次写入签名](113-read-sessions.md)
 - [112 · 注册与轮换直接绑定签名公钥指纹](112-signing-cleanup.md)
 - [111 · 一个成员，一个身份文件](111-portable-identity.md)

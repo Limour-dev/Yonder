@@ -33,8 +33,10 @@ CREATE TABLE credentials (
     id TEXT PRIMARY KEY,
     member_id TEXT NOT NULL REFERENCES members(id),
     key_hash TEXT NOT NULL UNIQUE CHECK (length(key_hash) = 64), -- SHA-256 of the ML-DSA public key
+    purpose TEXT NOT NULL CHECK (purpose IN ('login','recovery')),
     revoked_at TEXT
 ) STRICT;
+CREATE UNIQUE INDEX live_credential ON credentials(member_id,purpose) WHERE revoked_at IS NULL;
 
 CREATE TABLE tasks (
     seq INTEGER PRIMARY KEY,
@@ -128,6 +130,8 @@ CREATE TABLE events (
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
     UNIQUE (actor,action,request_key)
 ) STRICT;
+CREATE INDEX duty_changes ON events(object_id) WHERE action='set-duty';
+CREATE UNIQUE INDEX invitation_events ON events(object_id) WHERE action='invite';
 CREATE INDEX jury_choices ON events(actor) WHERE action IN ('volunteer-jury','withdraw-jury');
 CREATE UNIQUE INDEX failure_once ON events(object_id) WHERE action IN ('timeout','abandon');
 CREATE UNIQUE INDEX execution_end ON events(object_id) WHERE action IN ('submit','proxy-submit','timeout','abandon');
@@ -887,7 +891,11 @@ CREATE UNIQUE INDEX revoke_invite_once ON events(object_id) WHERE action='revoke
 CREATE VIEW invite_status AS
     SELECT i.rowid seq,i.id invite_id,i.issuer,i.digest,i.created_at,
            CASE WHEN e.id IS NOT NULL THEN 'revoked'
-                WHEN m.id IS NOT NULL THEN 'used' ELSE 'unused' END state
+                WHEN m.id IS NOT NULL THEN 'used'
+                WHEN i.issuer IS NOT NULL AND issued.rowid < (SELECT max(rowid) FROM events
+                     WHERE action='set-duty' AND object_id='invite') THEN 'revoked'
+                ELSE 'unused' END state
     FROM invites i
+    LEFT JOIN events issued ON issued.object_id=i.id AND issued.action='invite'
     LEFT JOIN members m ON m.invite_id=i.id
     LEFT JOIN events e ON e.object_id=i.id AND e.action='revoke-invite';

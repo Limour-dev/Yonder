@@ -52,6 +52,11 @@ class GuildTest(unittest.TestCase):
         self.call(self.a, 'invite', {'invite_hash': digest(code)}, key=secrets.token_hex(8))
         return dict(invite=code)
 
+    def appoint_appeals(self):
+        self.appeals = key_hash()
+        member = self.call(self.appeals, 'join', self.invitation())['member_id']
+        self.call(self.a, 'set-duty', dict(duty='appeals', member_id=member), 'appeals')
+
     def add_jury(self, count=3):
         jurors = {}
         for _ in range(count):

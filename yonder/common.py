@@ -38,6 +38,7 @@ TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTION
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name', 'bid-name'}
 SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile'}
 WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority', 'read-name-notice'}
+          | {'set-duty', 'enroll-recovery', 'revoke-recovery', 'recover'}
           | {'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'ack-request'}
           | {'offer-handoff', 'decide-handoff', 'ack-handoff', 'snooze-handoff'}
           | {'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space', 'send-space', 'publish-brief'}

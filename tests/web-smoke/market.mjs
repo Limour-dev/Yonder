@@ -39,6 +39,9 @@ test('Open bounty, delegation and private moderation on Web and CLI', async t =>
   assert.equal(cli(['show', task.task_id], '', 'D').submission.body, 'signed delivery');
 
   const target = cli(['me'], '', 'D').member_id;
+  cli(['invite', `${root}/E.invite`]);
+  const appeals = cli(['join', '', `${root}/E.invite`], '', 'E').member_id;
+  cli(['set-duty', 'appeals', appeals, '--key', 'appoint']);
   cli(['report', target, '--key', 'r'], '证据', 'C');
   await click('#reports');
   await check(`q('marketRows').textContent.includes('证据')`);
@@ -50,8 +53,9 @@ test('Open bounty, delegation and private moderation on Web and CLI', async t =>
   cli(['appeal-restriction', restriction.ruling_id, '--key', 'a'], '异议', 'D');
   await click('#marketRefresh');
   await check(`q('marketRows').textContent.includes('申诉：异议')`);
-  await evaluate(`q('marketRows').querySelector('textarea').value='解除理由'`);
-  await click('#marketRows form button');
+  await check(`!q('marketRows').querySelector('textarea')`);
+  cli(['lift-restriction', restriction.ruling_id, '--key', 'lift'], '解除理由', 'E');
+  await click('#marketRefresh');
   await check(`q('marketRows').textContent.includes('已解除')`);
 });
 
@@ -65,7 +69,9 @@ function volunteers(cli, root) {
 
 test('Public budget, official commission and closure across Web and CLI', async t => {
   const {login, click, check, evaluate, guild, root, cli} = await trial(t, ['--public-fund', '700']);
-  const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
+  cli(['join', '', `${guild}/root.invite`]);
+  cli(['invite', `${root}/reviewer.invite`]);
+  const reviewer = cli(['join', '', `${root}/reviewer.invite`], '', 'R').member_id;
   volunteers(cli, root);
   cli(['invite', `${root}/invite`]);
   cli(['join', '', `${root}/invite`], '', 'C');
@@ -73,9 +79,15 @@ test('Public budget, official commission and closure across Web and CLI', async 
   await click('#extras');
   await click('#fund');
   await check(`visible('allocate') && q('fundTotals').textContent.includes('可分配 700 G')`);
-  await evaluate(`q('project').value = '新人手册'; q('reviewer').value = '${founder}'; q('allocation').value = '600'`);
+  await evaluate(`q('project').value = '新人手册'; q('reviewer').value = '${reviewer}'; q('allocation').value = '600'`);
   await click('#allocate button');
   await check(`q('fundTotals').textContent.includes('拨款 600 G')`);
+  const budget = cli(['fund']).items[0].budget_id;
+  await login('R');
+  await click('#extras');
+  await click('#fund');
+  await click('#fundRows button');
+  await check(`q('fundTitle').textContent.includes('新人手册')`);
   await click('#budgetActions button:nth-child(2)');
   await check(`visible('projectContext') && q('timing').open`);
   await evaluate(`Object.entries({title:'手册',criteria:'例子',reward_g:500,deposit_g:10,duration_seconds:600})
@@ -91,7 +103,8 @@ test('Public budget, official commission and closure across Web and CLI', async 
   await check(`q('closing').textContent.includes('预算实付 500 G')`);
   await click('#official button');
   await check(`q('fundRows').textContent.includes('已结算')`);
-  await click('#budgetActions button:last-child');
+  cli(['close-budget', budget, '--key', 'close']);
+  await click('#refreshFund');
   await check(`q('fundTotals').textContent.includes('已归还基金 100 G')`);
   assert.equal(cli(['fund']).available_g, 200);
   assert.equal(cli(['wallet'], '', 'C').available_g, 1500);

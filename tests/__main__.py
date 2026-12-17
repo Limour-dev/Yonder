@@ -54,7 +54,8 @@ IMPACT = {
     'tests/reading_pack.py': {'tests.test_collective'},
     'tests/test_https.py': {'tests.test_fieldtrial'},
     'tests/test_spaces.py': {'tests.test_work_items'},
-    'yonder/moderation.py': {*AUDIT, 'tests.test_market', 'tests.test_opportunities', 'tests.test_service', *SOCIAL, 'tests.test_identity'},
+    'yonder/moderation.py': {*AUDIT, 'tests.test_market', 'tests.test_fund', 'tests.test_opportunities', 'tests.test_service',
+                             *SOCIAL, 'tests.test_identity'},
     'yonder/jury_pool.py': CONTRACTS | AUDIT | DISPUTE_CLI | {
         'tests.test_skill.InstalledSkill.test_find_identical_titles_by_keyword_and_resume_without_cache',
         'tests.test_crypto.PrivateBodies.test_sealed_evidence_rejected_even_inside_encrypted_rpc',

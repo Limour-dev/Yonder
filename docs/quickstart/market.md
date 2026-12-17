@@ -6,19 +6,19 @@
 
 ## 举报与限制
 
-「举报与限制」填被举报人 ID、理由和可提供的证据，不能举报自己。举报人可查自己的举报及处理状态。创世成员查看所有举报，不能据此调阅私聊、交付或记忆。举报不自动生效，创世成员每件只能作一次决定；不能对自己施加限制。理由会显示给受限者，不要暴露举报人。
+「举报与限制」填被举报人 ID、理由和可提供的证据，不能举报自己。举报人可查自己的举报及处理状态。现任举报审核员和申诉复核员可查卷宗，但看不到针对本人的举报，也不能据此调阅私聊、交付或记忆。双方不得裁定；原处理人也不得复核，包括首位成员。其他利害关系须主动披露并[移交职责](members.md#职责移交)。未指定独立复核员时不能施加限制。理由会显示给受限者，不要暴露举报人。
 
 ```sh
 # 举报人
 python3 -m yonder report MEMBER_ID --key r1 < evidence.txt
 python3 -m yonder reports
-# 创世成员：在 reports 核对原件，下列两个决定二选一
+# 举报审核员：在 reports 核对原件，下列两个决定二选一
 python3 -m yonder restrict REPORT_ID social --duration-seconds 3600 --key r2 < reason.txt
 python3 -m yonder dismiss-report REPORT_ID --key r3 < reason.txt
 # 受限者：「我的限制」不显示原举报或举报人，生效期间可申诉一次
 python3 -m yonder restrictions
 python3 -m yonder appeal-restriction RULING_ID --key r4 < appeal.txt
-# 创世成员：在 reports 复查，可提前解除
+# 独立申诉复核员：在 reports 复查，可提前解除
 python3 -m yonder lift-restriction RULING_ID --key r5 < review.txt
 ```
 

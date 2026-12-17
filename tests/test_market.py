@@ -26,8 +26,36 @@ class Market(GuildTest):
         return self.call(self.b, 'take', dict(task_id=task, version=1) | terms)['attempt_id']
 
     def report(self, scope='social'):
+        self.appoint_appeals()
         report = self.call(self.c, 'report', dict(member_id=self.worker, body='private evidence'), scope)
         return dict(report_id=report['report_id'], scope=scope, duration_seconds=60, body='reviewed')
+
+    def test_recusal_and_private_views_follow_current_duties(self):
+        ref = dict(report_id=self.call(self.c, 'report', dict(member_id=self.worker, body='allegation'))['report_id'],
+                   body='decision')
+        decision = ref | dict(scope='trade', duration_seconds=60)
+        self.reject('no_reviewer', self.a, 'restrict', decision)
+        self.appoint_appeals()
+        founder = self.call(self.a, 'me')['member_id']
+        def transfer(duty, member):
+            self.call(self.a, 'set-duty', dict(duty=duty, member_id=member), duty + member)
+        for conflict, member in ((self.b, self.worker), (self.c, self.agent)):
+            transfer('moderate', member)
+            self.reject('forbidden', conflict, 'dismiss-report', ref)
+            self.reject('forbidden', conflict, 'restrict', decision)
+            self.assertNotIn('allegation', str(self.call(self.b, 'reports', PAGE)))
+            self.assertNotIn('allegation', str(self.call(self.a, 'reports', PAGE)))
+        transfer('moderate', founder)
+        ruling = self.call(self.a, 'restrict', decision)
+        appeal = dict(ruling_id=ruling['ruling_id'], body='appeal text')
+        self.call(self.b, 'appeal-restriction', appeal)
+        for conflict, member in ((self.a, founder), (self.c, self.agent), (self.b, self.worker)):
+            transfer('appeals', member)
+            self.reject('forbidden', conflict, 'lift-restriction', appeal)
+            self.assertNotIn('appeal text', str(self.call(self.c, 'reports', PAGE)))
+        transfer('appeals', self.call(self.appeals, 'me')['member_id'])
+        self.call(self.appeals, 'lift-restriction', appeal)
+        self.assert_ledger(4000)
 
     def test_report_privacy_scope_appeal_and_lift(self):
         data = self.report()
@@ -54,11 +82,12 @@ class Market(GuildTest):
         self.assertNotIn('private appeal', str(self.call(self.c, 'reports', PAGE)))
         self.assertEqual(self.call(self.a, 'reports', PAGE)['items'][0]['appeal'], 'private appeal')
         self.reject('forbidden', self.b, 'lift-restriction', appeal)
-        self.call(self.a, 'lift-restriction', appeal | dict(body='resolved'))
+        self.call(self.appeals, 'lift-restriction', appeal | dict(body='resolved'))
         self.assertFalse(self.call(self.b, 'restrictions', PAGE)['items'][0]['active'])
         self.call(self.b, 'chat', chat, 'new')
 
     def test_overlapping_restrictions_and_dismissal(self):
+        self.appoint_appeals()
         self.reject('invalid_recipient', self.b, 'report', dict(member_id=self.worker, body='self'))
         for key in ('one', 'two', 'three'):
             report = self.call(self.c, 'report', dict(member_id=self.worker, body=key), key)
@@ -70,7 +99,7 @@ class Market(GuildTest):
                 self.call(self.a, 'restrict', ref | dict(scope='trade', duration_seconds=60), key)
         active = self.call(self.b, 'restrictions', PAGE)['items']
         self.assertEqual(len(active), 2)
-        self.call(self.a, 'lift-restriction', dict(ruling_id=active[0]['ruling_id'], body='reviewed'))
+        self.call(self.appeals, 'lift-restriction', dict(ruling_id=active[0]['ruling_id'], body='reviewed'))
         self.reject('restricted', self.b, 'post-bounty', dict(title='x', criteria='y', reward_g=1))
         self.reject('restricted', self.b, 'enter-bounty', self.bounty() | dict(body='not allowed'))
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
@@ -98,7 +127,7 @@ class Market(GuildTest):
         self.assertEqual(self.call(self.b, 'opportunities', PAGE | dict(reason='target'))['total'], 1)
         self.assertEqual(self.call(self.b, 'opportunities', PAGE | dict(saved=True))['total'], 1)
         self.call(self.b, 'post', POST)
-        self.assert_ledger(3000)
+        self.assert_ledger(4000)
 
     def authorize(self, attempt, permission='submit', **extra):
         data = dict(attempt_id=attempt, permission=permission, agent_id=self.agent, duration_seconds=60, **extra)
@@ -111,7 +140,10 @@ class Market(GuildTest):
         self.path = snapshot
 
     def restrict_trade(self, member, seconds, key):
-        report = self.call(self.a, 'report', dict(member_id=member, body='evidence'), key)
+        if not hasattr(self, 'appeals'):
+            self.appoint_appeals()
+        reporter = self.b if member == self.agent else self.c
+        report = self.call(reporter, 'report', dict(member_id=member, body='evidence'), key)
         ruling = self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='trade',
                                                    duration_seconds=seconds, body='reviewed'), key)
         return dict(ruling_id=ruling['ruling_id'], body='review')
@@ -130,7 +162,7 @@ class Market(GuildTest):
         self.reject('restricted', self.b, 'delegate', request, 'new')
         self.reject('restricted', self.c, 'proxy-extend', extend)
         self.restrict_trade(self.agent, 30, 'agent')
-        self.call(self.a, 'lift-restriction', principal)
+        self.call(self.appeals, 'lift-restriction', principal)
         self.now = at(30, -1)
         self.restore('lifted')
         self.reject('restricted', self.c, 'proxy-extend', extend)
@@ -153,7 +185,7 @@ class Market(GuildTest):
         self.assertEqual(self.call(self.a, 'accept', ref), payment)
         self.assert_assets(self.b, 1500, giftable=600)
         self.assert_assets(self.c, 1000, giftable=100)
-        self.assert_ledger(3000)
+        self.assert_ledger(4000)
 
     def test_target_timeout_during_overlapping_restrictions_and_retake_at_expiry(self):
         post = self.call(self.a, 'post', POST | TIMED | dict(target_member_id=self.worker))
@@ -162,7 +194,7 @@ class Market(GuildTest):
         receipt = self.call(self.b, 'take', first)
         self.restrict_trade(self.worker, 100, 'short')
         long = self.restrict_trade(self.worker, 120, 'long')
-        self.call(self.a, 'lift-restriction', long)
+        self.call(self.appeals, 'lift-restriction', long)
         self.restore('working')
         self.now = at(90)
         self.assertEqual(self.call(None, 'scan'), 1)
@@ -182,7 +214,7 @@ class Market(GuildTest):
         second = self.call(self.b, 'take', retry, 'again')
         self.assertEqual(second['reward_g'], 500)
         self.assert_assets(self.b, 900, frozen=100, escrow=100, giftable=100)
-        self.assert_ledger(3000)
+        self.assert_ledger(4000)
 
     def test_restricted_publisher_can_refund_or_accept_but_not_repost(self):
         published = self.call(self.c, 'post', POST)
@@ -200,7 +232,7 @@ class Market(GuildTest):
         self.assertEqual(self.call(self.c, 'accept', ref), paid)
         self.assert_assets(self.c, 500)
         self.assert_assets(self.b, 1500, giftable=600)
-        self.assert_ledger(3000)
+        self.assert_ledger(4000)
 
     def test_grant_spends_once_as_worker_and_survives_backup(self):
         attempt = self.take(TIMED)
@@ -617,7 +649,11 @@ class MarketCLI(ClientCase):
         post = self.cli('A', 'post-bounty', 'task', '--criteria', 'test', '--reward', '50', '--key', 'post')
         ref = post['bounty_id']
         entry = self.cli('B', 'enter-bounty', ref, '--key', 'e', body=b'test')
-        report = self.cli('A', 'report', worker, '--key', 'r', body=b'evidence')
+        for name in ('C', 'D'):
+            self.cli('A', 'invite', self.root / name.lower())
+            reviewer = self.cli(name, 'join', '', self.root / name.lower())['member_id']
+        self.cli('A', 'set-duty', 'appeals', reviewer, '--key', 'd')
+        report = self.cli('C', 'report', worker, '--key', 'r', body=b'evidence')
         self.cli('A', 'restrict', report['report_id'], 'trade', '--duration-seconds', '3600', '--key', 'x', body=b'reason')
         self.stop()
         self.assert_resume_required(self.guild)

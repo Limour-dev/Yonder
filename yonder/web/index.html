@@ -34,7 +34,7 @@
             <input type="file" id="invitation" aria-label="选择邀请文件">
           </details>
           <label>文件口令 · 可选，遗忘无法恢复<input id="newPassword" type="password" autocomplete="new-password"></label>
-          <p>先保存 member.key，再选回同一文件核对。核对前不使用邀请码。凭证丢失无法找回，请勿分享。</p>
+          <p>先保存 member.key，再选回同一文件核对。核对前不使用邀请码。请离线备份，丢失后仅可凭预登记的恢复文件换钥，请勿分享。</p>
           <label id="verifyKey" hidden>选择刚保存的登录凭证 · 只在本页核对<input id="savedKey" type="file"></label>
           <button id="register">下载凭证，准备加入</button>
           <button type="button" id="redownload" class="quiet" hidden>重新下载同一凭证</button>
@@ -125,7 +125,7 @@
         <p id="marketRules" class="terms"></p>
         <form id="reportMember" autocomplete="off" hidden>
           <label>被举报成员 ID<input name="member_id" pattern="[a-f0-9]{32}" required></label>
-          <label>理由与证据（仅本人和创世成员可查，不要粘贴秘密）<textarea name="body" maxlength="2048" required></textarea></label>
+          <label>理由与证据（仅本人和有权审核者可查，不要粘贴秘密）<textarea name="body" maxlength="2048" required></textarea></label>
           <button>提交举报</button>
         </form>
         <form id="grantAgent" autocomplete="off" hidden>

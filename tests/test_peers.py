@@ -244,6 +244,7 @@ class Handoffs(PeerQueues):
         self.assertEqual(race.count('handoff_changed'), 1)
         last, = self.call(self.c, 'handoffs', dict(before=ref['handoff_id']))['items']
         self.assertEqual([r['handoff_id'] for r in page['items'] + [last]], sorted(ids, reverse=True))
+        self.appoint_appeals()
         report = self.call(self.b, 'report', dict(member_id=self.cid, body='report'))
         self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='test'))
         ref = dict(handoff_id=last['handoff_id'])
@@ -416,6 +417,7 @@ class PeerReviews(PeerQueues):
         page = self.call(self.c, 'requests', dict(before=0))
         cursor = page['next_before']
         self.call(self.c, 'respond', dict(request_id=cursor, response='accept'))
+        self.appoint_appeals()
         report = self.call(self.b, 'report', dict(member_id=self.cid, body='report'))
         self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='review'))
         self.reject('restricted', self.c, 'respond', dict(request_id=cursor, response='complete', body='hi'), 'done')

@@ -189,6 +189,68 @@ class Identity(ClientCase):
         self.assertEqual(self.request(auth, 'end-session'), (200, {}))
         self.assertEqual(self.request(auth, 'me')[1]['error'], 'invalid_token')
 
+    def test_recovery_is_one_use_and_does_not_copy_decryption_keys(self):
+        offline = self.root / 'offline'
+        before = self.cli('A', 'me')
+        registered = self.cli('A', 'enroll-recovery', offline)
+        self.assertEqual(registered, self.cli('A', 'enroll-recovery', offline))
+        self.assertEqual(self.cli('A', 'me')['recovery_id'], registered['recovery_id'])
+        self.cli('offline-home', '--key', offline, 'me', error='unauthorized')
+        self.cli('A', 'rotate', '--credential-id', before['credential_id'])
+        old = self.cli('A', 'me')['credential_id']
+        bearer = self.bearer()
+        secret, out = self.root / 'mem', self.root / 'out'
+        self.cli('A', 'memory-keygen', secret)
+        mid = self.cli('A', 'save-memory', secret, self.root / 'sealed', body=b'private')['memory_id']
+        receipt = self.cli('new', 'recover', offline)
+        self.assertEqual(receipt['revoked_credential_id'], old)
+        self.assertEqual(self.request(bearer, 'me')[0], 401)
+        self.cli('A', 'me', error='unauthorized')
+        self.cli('other', 'recover', offline, error='unauthorized')
+        self.assertEqual(self.cli('new', 'me'), before | dict(credential_id=receipt['credential_id']))
+        self.assertEqual(self.cli('new', 'wallet')['available_g'], 1000)
+        recipients = {m.recipient.private_bytes_raw() for m in
+                      (self.member, Member.load(offline), Member.load(self.root / 'new' / 'member.key'))}
+        self.assertEqual(len(recipients), 3)
+        self.cli('new', 'memory-keygen', self.root / 'wrong')
+        self.cli('new', 'read-memory', mid, self.root / 'wrong', out, error='memory_auth_failed')
+        self.cli('new', 'read-memory', mid, secret, out)
+        self.assertEqual(out.read_bytes(), b'private')
+        self.stop()
+        self.start(self.guild)
+        self.assertEqual(receipt, self.cli('new', 'recover', offline))
+        self.cli('A', 'me', error='unauthorized')
+        second = self.cli('new', 'enroll-recovery', self.root / 'second')
+        self.cli('new', 'revoke-recovery', second['recovery_id'], '--key', 'withdraw')
+        self.cli('lost', 'recover', self.root / 'second', error='unauthorized')
+        self.cli('new', 'enroll-recovery', self.root / 'second', error='credential_used')
+        self.inspect(self.guild)
+
+    def test_signed_fingerprint_without_matching_candidate_is_not_enough(self):
+        me = self.cli('A', 'me')
+        fields = dict(credential_id=me['credential_id'], new_key_hash=Member.generate().handle)
+        for wrong in ({}, {'candidate_proof': self.proof('A', 'rotate', fields, 'k')}):
+            data = fields | wrong
+            proof = self.proof('A', 'rotate', data, 'k')
+            self.assertEqual(self.request(proof, 'rotate', data, **{'Idempotency-Key': 'k'})[0], 401)
+        self.assertEqual(self.cli('A', 'me'), me)
+
+    def test_existing_sessions_observe_duty_transfer_and_outstanding_invites_die(self):
+        self.cli('A', 'invite', self.root / 'join')
+        b = self.cli('B', 'join', '', self.root / 'join')['member_id']
+        self.cli('A', 'invite', self.root / 'stale')
+        a_session, b_session = self.bearer(), self.bearer('B')
+        self.cli('A', 'set-duty', 'invite', b, '--key', 'transfer')
+        self.assertEqual(self.request(a_session, 'invites', {'before': 0})[0], 403)
+        self.assertEqual(self.request(b_session, 'invites', {'before': 0})[0], 200)
+        self.cli('B', 'set-duty', 'budget', b, '--key', 'denied', error='forbidden')
+        self.cli('A', 'set-duty', 'admin', b, '--key', 'leave')
+        self.cli('A', 'set-duty', 'invite', self.joined['member_id'], '--key', 'takeback', error='forbidden')
+        self.cli('B', 'set-duty', 'invite', self.joined['member_id'], '--key', 'return')
+        self.cli('C', 'join', '', self.root / 'stale', error='invalid_invite')
+        self.assertIsNone(self.cli('A', 'me')['invited_by'])
+        self.inspect(self.guild)
+
     def test_sessions_recheck_role_rotation_and_restart(self):
         invitation = self.root / 'B.invite'
         self.cli('A', 'invite', invitation)

@@ -9,8 +9,8 @@ export {budgetButton};
 const marketTitles = {reports: '举报记录', restrictions: '我的限制', delegations: '授权代理', bounties: '开放悬赏', bounty: '悬赏详情'};
 const bountyRules = '无押金，每人一份明文。发布起 14 天截稿，再给 72 小时评审，停机计时。按入队顺序审稿，首份通过者独得赏金，仅中选稿授发布者非独占使用权。无待审可撤，到期无人中选全退。已读内容无法收回。';
 const marketRules = {
-  reports: '举报不会自动处罚。创世成员审核全部举报，可限制社交发布或新交易，已有合同仍须履行。节点和备份可读明文。',
-  restrictions: '限制期内可申诉一次，由创世成员复核。申诉不暂停限制；多项限制分别解除。',
+  reports: '举报不会自动处罚。举报审核员须回避本人案件，可限制社交发布或新交易，已有合同仍须履行。节点和备份可读明文。',
+  restrictions: '限制期内可申诉一次，由独立复核员复核。申诉不暂停限制；多项限制分别解除。',
   delegations: '仅限本人接取的无名单、非官方、无预约仲裁委托。代理用自己的身份代提交或从你的钱包追加指定押金一次，不获得私聊、记忆或账户读取权。履约责任与收益不变。异议时待投席位可读明文交付。',
   bounties: bountyRules, bounty: bountyRules,
 };
@@ -78,7 +78,7 @@ function marketNote(node, label, submit, limit = 1024) {
 $('reportMember').onsubmit = event => {
   event.preventDefault();
   const form = event.currentTarget, data = Object.fromEntries(new FormData(form));
-  marketWrite('report', data, `确认向创世成员举报 ${data.member_id}？`, 'reports', form);
+  marketWrite('report', data, `确认向审核员举报 ${data.member_id}？`, 'reports', form);
 };
 function reportCard(node, row, reviewer, personal) {
   const {report_id, ruling_id, scope} = row;
@@ -86,7 +86,7 @@ function reportCard(node, row, reviewer, personal) {
     text('small', `举报 ${report_id} · ${row.created_at} · 举报人 ${row.reporter_id}`));
   if (!scope) {
     node.append(text('span', '待审核'));
-    if (!reviewer) return;
+    if (!row.can_rule) return;
     const select = document.createElement('select'), duration = document.createElement('input');
     select.append(new Option('不予限制', 'dismiss'), new Option('限制社交', 'social'), new Option('限制新交易', 'trade'));
     select.setAttribute('aria-label', '处理决定');
@@ -112,7 +112,7 @@ function reportCard(node, row, reviewer, personal) {
   if (ruling_id) node.append(text('small', `决定 ${ruling_id} · ${row.decided_at}`), text('pre', row.reason));
   if (row.appeal) node.append(text('pre', `申诉：${row.appeal}`));
   if (row.lift_reason) node.append(text('pre', `解除理由：${row.lift_reason}`));
-  if (row.active && (reviewer || (personal && !row.appeal))) {
+  if (row.active && (row.can_lift || (personal && !row.appeal))) {
     const label = reviewer ? '解除限制' : '提交申诉';
     marketNote(node, `${label}并说明理由`, body => marketWrite(reviewer ? 'lift-restriction' : 'appeal-restriction',
       {ruling_id, body}, `确认${label}？决定 ${ruling_id}`, reviewer ? 'reports' : 'restrictions'));
@@ -207,11 +207,11 @@ async function loadFund(budget_id, before = 0) {
   const info = budget_id ? await api('budget', {...params, budget_id}) : await api('fund', params);
   view('finance');
   renderAccount(info.account, info.wallet);
-  const project = info.budget, founder = info.account.invited_by === null;
+  const project = info.budget, allocator = info.account.duties.budget === info.account.member_id;
   const actions = $('budgetActions'), rows = $('fundRows'), totals = $('fundTotals');
   actions.replaceChildren();
   rows.replaceChildren();
-  $('allocate').hidden = !!project || !founder || !info.available_g;
+  $('allocate').hidden = !!project || !allocator || !info.available_g;
   $('fundTitle').textContent = project ? `项目预算 · ${project.title}` : '公共建设基金';
   if (project) {
     totals.textContent = budgetSummary(project);
@@ -223,7 +223,7 @@ async function loadFund(budget_id, before = 0) {
       post.onclick = () => openEditor(null, '', project);
       actions.append(post);
     }
-    if (!project.closed_at && founder) {
+    if (!project.closed_at && allocator) {
       const close = text('button', '关闭预算', 'quiet');
       close.onclick = () => changeBudget('close-budget', {budget_id},
         `确认永久关闭预算 ${budget_id}？未用余额及后续退款归基金，已发委托不变。`);

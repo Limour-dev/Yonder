@@ -54,6 +54,31 @@ def verify(proof, challenge, action, data, key):
         raise ValueError('invalid member proof') from None
 
 
+KEY_CHANGES = {'rotate', 'enroll-recovery', 'recover'}
+
+
+def signed_data(member, challenge, action, data, key):
+    if action not in KEY_CHANGES:
+        return data
+    # The candidate signs a distinct domain, not a reusable login request.
+    candidate = data['candidate']
+    fields = {k: v for k, v in data.items() if k != 'candidate'}
+    proof = candidate.authorize(challenge, 'accept:' + action, [member.handle, fields], key)
+    return fields | {'candidate_proof': proof}
+
+
+def verify_request(proof, challenge, action, data, key):
+    handle = verify(proof, challenge, action, data, key)
+    if action in KEY_CHANGES:
+        if not isinstance(data, dict) or not isinstance(data.get('candidate_proof'), str):
+            raise ValueError('missing candidate proof')
+        # Discard randomized signatures before idempotency hashing or persistence.
+        candidate = data.pop('candidate_proof')
+        if verify(candidate, challenge, 'accept:' + action, [handle, data], key) != data.get('new_key_hash'):
+            raise ValueError('wrong candidate proof')
+    return handle
+
+
 def password(confirm=False):
     # getpass uses the controlling terminal even if a delivery is piped on stdin.
     # Never fall back to echoing a password or reading the delivery as a password.

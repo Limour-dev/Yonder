@@ -16,6 +16,17 @@ class Fund(GuildTest):
         self.reviewer = self.call(self.b, 'me')['member_id']
         self.opening = dict(title='建设', reviewer_id=self.reviewer, amount_g=700)
 
+    def test_budget_handover_never_grants_self_allocation_or_changes_reviewer(self):
+        founder = self.call(self.a, 'me')['member_id']
+        self.reject('invalid_reviewer', self.a, 'open-budget', self.opening | dict(reviewer_id=founder))
+        self.allocate()
+        self.call(self.a, 'set-duty', dict(duty='budget', member_id=self.call(self.c, 'me')['member_id']))
+        self.reject('forbidden', self.a, 'close-budget', self.project)
+        self.reject('forbidden', self.c, 'post', self.post)
+        self.call(self.b, 'post', self.post)
+        self.assertEqual(self.call(self.c, 'close-budget', self.project)['released_g'], 200)
+        self.assert_ledger(6900)
+
     def allocate(self):
         self.receipt = self.call(self.a, 'open-budget', self.opening)
         self.project = {'budget_id': self.receipt['budget_id']}
@@ -678,16 +689,18 @@ class FundCLI(ClientCase):
         self.start(self.guild)
 
     def test_signed_budget_lifecycle_and_restart(self):
-        founder = self.cli('A', 'join', 'A', self.guild / 'root.invite')['member_id']
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        self.cli('A', 'invite', self.root / 'review.invite')
+        reviewer = self.cli('B', 'join', 'B', self.root / 'review.invite')['member_id']
         self.add_jury()
-        budget = self.cli('A', 'open-budget', '手册', '--amount', '50', '--reviewer-id', founder, '--key', 'o')['budget_id']
-        post = ('A', 'post', '初稿', '--budget-id', budget, '--criteria', '文字', '--reward', '50',
+        budget = self.cli('A', 'open-budget', '手册', '--amount', '50', '--reviewer-id', reviewer, '--key', 'o')['budget_id']
+        post = ('B', 'post', '初稿', '--budget-id', budget, '--criteria', '文字', '--reward', '50',
                 '--deposit', '10', '--duration-seconds', '60', '--key', 'p')
         task = self.cli(*post)
         self.stop()
         self.start(self.guild, '--resume-timers')
         self.assertEqual(task, self.cli(*post))
         self.assertEqual(self.cli('A', 'close-budget', budget, '--key', 'c')['released_g'], 0)
-        self.cli('A', 'cancel', task['task_id'], '--version', '1', '--key', 'x')
+        self.cli('B', 'cancel', task['task_id'], '--version', '1', '--key', 'x')
         self.assertEqual(self.cli('A', 'budget', budget)['budget']['released_g'], 50)
         self.assertEqual(self.cli('A', 'fund')['available_g'], 50)

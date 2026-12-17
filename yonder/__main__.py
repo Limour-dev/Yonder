@@ -45,7 +45,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_tasks.contracts(commands)
 
     # These writes derive their retry key from the request or a local file.
-    automatic = {'join', 'invite', 'revoke-invite', 'rotate', 'read-name-notice', 'save-memory', 'forget-memory'}
+    automatic = {'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'read-name-notice', 'save-memory', 'forget-memory'}
     for action in WRITES - automatic:
         command = commands.choices[action]
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
@@ -92,7 +92,7 @@ def rotate(current, member, credential, send):
         if (candidate.binding() != member.binding() or candidate.extensions != member.extensions
                 or candidate.handle == member.handle or candidate.passphrase != member.passphrase):
             raise ValueError('mismatched rotation candidate')
-    data = {'credential_id': credential, 'new_key_hash': candidate.handle}
+    data = {'credential_id': credential, 'new_key_hash': candidate.handle, 'candidate': candidate}
     status, result = send(auth, 'rotate', data, credential)
     if status == 200 and candidate is not member:
         if (result.get('revoked_credential_id') != credential or not member.unchanged(current)
@@ -114,6 +114,44 @@ def update_file(member, path):
     sync_directory(path.parent)
 
 
+def recovery(paths, member, action, data, send, offline):
+    path, lock = data['file'], data['lock']
+    if action == 'enroll-recovery':
+        if not member:
+            raise ValueError('missing member.key')
+        status, me = send(member, 'me', {}, '')
+        if status != 200:
+            return status, me
+        scope = {k: me[k] for k in ('node_id', 'guild_id', 'member_id')}
+        connection = member.connection | {'recovery_for': scope}
+        if not path.exists():
+            if me.get('recovery_id'):
+                raise ValueError('already enrolled')
+            Member.generate({'connection': connection}, password(True) if lock else None).save(path)
+        sync_directory(path.parent)
+        candidate = Member.load(path)
+        signer = member
+    else:
+        signer = offline
+        connection = signer.connection.copy()
+        scope = connection.pop('recovery_for', None)
+        if not isinstance(scope, dict) or set(scope) != {'member_id', 'node_id', 'guild_id'}:
+            raise ValueError('not a recovery file')
+        connection['restored_from'] = signer.handle
+        if not member:
+            paths.save_new(Member.generate({'connection': connection}, password(True) if lock else None))
+        sync_directory(paths.key.parent)
+        candidate = paths.load()
+    if candidate.connection != connection or (lock and not candidate.passphrase):
+        raise ValueError('wrong recovery file or destination')
+    payload = scope | dict(new_key_hash=candidate.handle, candidate=candidate)
+    reply = send(signer, action, payload, candidate.handle)
+    if action == 'recover' and reply[0] == 401:
+        # A consumed key cannot authenticate. Retry the exact receipt as the new login.
+        return send(candidate, action, payload, candidate.handle)
+    return reply
+
+
 def run(data, *, compact=False):
     paths = MemberPaths.select(data.pop('home', None), data.pop('member_file', None))
     home, current = paths.home, paths.key
@@ -132,6 +170,9 @@ def run(data, *, compact=False):
         update_file(member, current)
         return 200, {'fingerprint': data['fingerprint']}
     config = member.connection if member else {}
+    offline = Member.load(data['file']) if action == 'recover' else None
+    if offline:
+        config = offline.connection
     saved = config.get('origin')
     try:
         target = url if url is not None else saved
@@ -188,6 +229,8 @@ def run(data, *, compact=False):
             return encrypted_request(origin, public, identity, action, data, key)
         return request(port, identity, action, data, key, origin)
 
+    if action in ('enroll-recovery', 'recover'):
+        return recovery(paths, member, action, data, send, offline)
     if action == 'forget-memory':
         key = data['memory_id']
     if action in ('save-memory', 'retry-memory', 'read-memory', *memory_client.JOURNAL):

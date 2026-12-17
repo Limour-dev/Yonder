@@ -129,6 +129,11 @@ class PrivateBodies(ClientCase):
         receipt = self.cli('A', *args)
         self.assertEqual(self.cli('A', *args), receipt)
         self.cli('A', *args[:3], 'changed', *args[4:], error='idempotency_conflict')
+        offline = self.root / 'offline'
+        self.cli('A', 'enroll-recovery', offline)
+        self.cli('new', 'recover', offline)
+        self.cli('A', 'me', error='unauthorized')
+        self.assertEqual(self.cli('new', *args), receipt)
         (self.root / 'A' / 'node.pub').write_bytes(self.public.read_bytes())
         self.cli('A', '--url', origin, 'me', error='client_error')
 

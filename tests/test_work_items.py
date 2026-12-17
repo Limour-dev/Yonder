@@ -372,6 +372,7 @@ class WorkItems(SpaceTest):
         self.call(self.c, 'decide-space', self.offer(self.cid) | dict(response='accept'))
         ref = self.board_item(2) | dict(version=2)
         self.call(self.c, 'claim-work', ref | dict(revision=1, duration_seconds=30, share_with_future=True))
+        self.appoint_appeals()
         report = self.call(self.b, 'report', dict(member_id=self.cid, body='report'))
         self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='test'))
         target = ref | dict(revision=2)

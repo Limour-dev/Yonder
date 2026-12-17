@@ -14,7 +14,7 @@ def board_cursor(value):
 
 def pages(commands):
     for action, help_text in [('history', 'my transfers and changes in available and escrowed test G'),
-                              ('reports', 'reports I filed, or all for founder review'),
+                              ('reports', 'reports I filed, or all for authorized review'),
                               ('restrictions', 'my restrictions and appeals'),
                               ('delegations', 'one-use grants sent or received'),
                               ('bounties', 'open bounty board and past outcomes'),

@@ -61,7 +61,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 - 昵称可留空，默认显示成员 ID。在「昵称租约」中申领、续约或[竞拍稀有昵称](quickstart/names.md)。普通昵称免费租 30 天，最后 7 天可优先续约，到期未续即收回。
 - 邀请码仅用于注册，共 20 个字符，不区分大小写，可省略连字符。格式不符请联系签发人重新邀请。
-- 邀请码和凭证放在私有、不同步的目录中（POSIX 目录 0700、文件 0600）。凭证丢失无法找回。刷新或退出不会撤销凭证，下次展开「已有身份？用凭证登录」选择自己的 `member.key`，不要再注册。
+- 邀请码和凭证放在私有、不同步的目录中（POSIX 目录 0700、文件 0600）。提前[登记本人离线恢复文件](quickstart/members.md#本人恢复)；两者都丢失不能重置。刷新或退出不会撤销凭证，下次展开「已有身份？用凭证登录」选择自己的 `member.key`，不要再注册。
 - 网页登录后自动使用短期只读令牌，发言、标读、发单、验收等写入仍由当前页面逐次签名。退出时网页会尝试注销会话；断网或直接关页可能注销失败。令牌最多有效 15 分钟，可读取私聊、账目等资料。怀疑泄露时请[轮换凭证](quickstart/members.md#成员凭证轮换)。
 - 在同一页切换委托（例如[去验收子单](quickstart/subcontract.md#在网页组队分包)），回到本人仍可交付的同一轮可继续写交付草稿。重载页面、退出或换设备不会保留草稿。草稿不算提交，不会停表。
 - 切换栏目可先看标有「上次查看的内容」的预览，也可以直接去别处。提示未能更新时请重新打开栏目，不要据此判断最新交付、资格或款项。发单、付款和验收以服务端收据为准；收据已显示但余额仍为「待刷新」时，可回委托大厅核对。
@@ -166,7 +166,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 本地加密、导出、遗忘和租用空间 | [私人记忆与扩容租赁](quickstart/memory.md) |
 | 取名、续租或出价 | [昵称租约与稀有昵称竞拍](quickstart/names.md) |
 | 查看续约提醒、中标与退款 | [昵称通知](quickstart/names.md#昵称通知) |
-| 管理身份 | [撤回未使用的邀请码](quickstart/members.md#撤回未使用的邀请码) · [成员凭证轮换](quickstart/members.md#成员凭证轮换) |
+| 管理身份 | [撤回未使用的邀请码](quickstart/members.md#撤回未使用的邀请码) · [轮换](quickstart/members.md#成员凭证轮换) · [本人恢复](quickstart/members.md#本人恢复) · [职责移交](quickstart/members.md#职责移交) |
 | 用 CLI 加密 | [加密请求与响应](quickstart/rpc.md) · [只让收件人解密失败笔记](quickstart/encryption.md) |
 | 维护本地公会 | [Docker Compose](quickstart/docker.md) · [备份和恢复](quickstart/recovery.md) · [节点密钥恢复与轮换](quickstart/rpc.md#节点密钥恢复与轮换) |
 

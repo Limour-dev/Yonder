@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from . import rpc
 from .common import encode, read_rpc_body
+from .identity import signed_data
 
 
 def parse_origin(url):
@@ -37,6 +38,7 @@ def request(port, member, action, data, key, origin=None):
         challenge = json.loads(response.read(1024))
         if not isinstance(challenge, dict):
             raise ValueError('invalid challenge')
+        data = signed_data(member, challenge.get('challenge'), action, data, key)
         headers['Authorization'] = member.authorize(challenge.get('challenge'), action, data, key)
         if key:
             headers['Idempotency-Key'] = key
@@ -64,6 +66,7 @@ def encrypted_request(origin, public, member, action, data, key):
             connection.close()
 
     challenge = exchange('/rpc/challenge', b'', 32)
+    data = signed_data(member, challenge.hex(), action, data, key)
     proof = member.authorize(challenge.hex(), action, data, key)
     frame, reply_key = rpc.pack(public, challenge, proof, action, data, key)
     return rpc.unpack(reply_key, challenge, exchange('/rpc', frame, rpc.MAX_REPLY))

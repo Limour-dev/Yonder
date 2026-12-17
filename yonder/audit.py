@@ -20,6 +20,7 @@ TASK_ACTIONS = ('post', 'sponsor', 'decline-priority', 'cancel', 'expire-task', 
                 'award-dispute', 'fallback-dispute', 'delegate', 'revoke-delegation', *DISPUTE_ACTIONS)
 ACTIONS = TASK_ACTIONS + DECISIONS + (
     'seed-fund', 'join', 'claim-ubi', 'gift', 'open-budget', 'close-budget',
+    'set-duty', 'invite', 'revoke-invite',
     'volunteer-jury', 'withdraw-jury',
     'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty', 'expire-bounty',
     'rent-memory', 'bid-name', 'award-name', 'renew-name')
@@ -92,9 +93,10 @@ class Replay:
         self.seq = 0
         self.accounts = {key: (key, None) for key in ('issuance', 'public_fund', 'name_fees', 'memory_fees')}
         self.members = set()
-        self.founders = {row[0] for row in db.execute('''SELECT m.id FROM members m JOIN invites i ON i.id=m.invite_id
-                                                        WHERE i.issuer IS NULL''')}
-        self.restrictions = Restrictions(db, self.members, self.founders)
+        founder = db.execute('SELECT m.id FROM members m JOIN invites i ON i.id=m.invite_id WHERE i.issuer IS NULL').fetchone()
+        self.duties = dict.fromkeys(('admin', 'invite', 'budget', 'moderate'), founder[0] if founder else None)
+        self.duties['appeals'] = None
+        self.restrictions = Restrictions(db, self.members, self.duties)
         self.balances = Counter()
         self.issued = 0
         self.public_in = 0
@@ -199,6 +201,15 @@ class Replay:
                     self.volunteers.add(actor)
                 else:
                     self.volunteers.remove(actor)
+            elif action == 'set-duty':
+                request = dict(duty=obj, member_id=data['member_id'])
+                require(actor == self.duties['admin'] and obj in self.duties and data['duty'] == obj and
+                        data['member_id'] in self.members and data['previous_member_id'] == self.duties[obj] and
+                        data['member_id'] != self.duties[obj] and fingerprint == digest(encode(request).decode()),
+                        'duty transfer')
+                self.duties[obj] = data['member_id']
+            elif action in ('invite', 'revoke-invite'):
+                require(actor == self.duties['invite'] and obj == data['invite_id'], 'invitation authority')
             elif action in DECISIONS:
                 self.restrictions.review(event, action, actor, obj, at, data, fingerprint)
             elif action == 'award-dispute' and 'release_at' not in data:
@@ -255,14 +266,15 @@ class Replay:
             self.move('gift', event, 'wallet:' + actor, 'wallet:' + obj, data['amount_g'])
         elif action == 'open-budget':
             require(event == obj == data['budget_id'], 'budget reference')
-            require(actor in self.founders, 'budget authorizer')
+            require(actor == self.duties['budget'] and actor != data['reviewer_id'] and
+                    data['reviewer_id'] in self.members, 'budget authorizer')
             self.budgets[obj] = dict(budget_id=obj, authorizer_id=actor, reviewer_id=data['reviewer_id'],
                                      title=data['title'])
             self.open('budget:' + obj, 'budget')
             self.move('allocate', obj, 'public_fund', 'budget:' + obj, data['amount_g'])
         elif action == 'close-budget':
             account = 'budget:' + obj
-            require(obj in self.budgets and self.budgets[obj]['authorizer_id'] == actor, 'budget authorizer')
+            require(obj in self.budgets and actor == self.duties['budget'], 'budget authorizer')
             require(obj == data['budget_id'] and
                     self.balances[account] == data['released_g'], 'budget release')
             self.closed_budgets.add(account)
@@ -712,12 +724,59 @@ class Replay:
                 self.owned[owner] += amount
 
 
+def check_credentials(db):
+    """Reconstruct key purpose and revocations, including consumed recovery keys."""
+    node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
+    keys = {key: (owner, purpose, revoked, handle) for key, owner, purpose, revoked, handle in db.execute(
+        'SELECT id,member_id,purpose,revoked_at,key_hash FROM credentials')}
+    expected = {}
+    current = {}
+    for actor, signer, action, obj, at, fingerprint, receipt in db.execute('''
+            SELECT actor,credential_id,action,object_id,created_at,request_hash,result FROM events
+            WHERE actor IS NOT NULL ORDER BY rowid'''):
+        login, offline = (actor, 'login'), (actor, 'recovery')
+        if action == 'join':
+            require(login not in current, 'duplicate login')
+            current[login] = signer
+            expected[signer] = (*login, None)
+            continue
+        require(current.get(offline if action == 'recover' else login) == signer, 'credential authority')
+        if action not in ('rotate', 'recover', 'enroll-recovery', 'revoke-recovery'):
+            continue
+        data = json.loads(receipt)
+        if action == 'revoke-recovery':
+            require(obj == data['recovery_id'] == current.pop(offline), 'recovery revocation')
+            expected[obj] = (*offline, at)
+            request = dict(recovery_id=obj)
+        else:
+            require(obj not in expected and actor == data['member_id'], 'new credential')
+            request = dict(new_key_hash=keys[obj][3])
+            if action == 'rotate':
+                request['credential_id'] = signer
+            else:
+                request.update(node_id=node, guild_id=guild, member_id=actor)
+            if action == 'enroll-recovery':
+                require(offline not in current and data['recovery_id'] == obj, 'recovery registration')
+                current[offline] = obj
+                expected[obj] = (*offline, None)
+            else:
+                if action == 'recover':
+                    expected[current.pop(offline)] = (*offline, at)
+                require(data['revoked_credential_id'] == current[login] and data['credential_id'] == obj, 'login replacement')
+                expected[current[login]] = (*login, at)
+                current[login] = obj
+                expected[obj] = (*login, None)
+        require(fingerprint == digest(encode(request).decode()), 'credential request')
+    require(expected == {key: value[:3] for key, value in keys.items()}, 'credential state')
+
+
 def verify(db):
     """Caller holds one read snapshot (sqlite3.Row). Return only net issuance."""
     require(db.in_transaction, 'audit needs a snapshot')
     replay = Replay(db)
     try:
         replay.run()
+        check_credentials(db)
     except AuditError:
         raise
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):

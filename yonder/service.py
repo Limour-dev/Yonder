@@ -64,24 +64,42 @@ def register(db, key_hash, data, now):
         raise Problem('invalid_invite', 'request a fresh unused invitation', 403)
     actor, credential = uid(), uid()
     db.execute('INSERT INTO members VALUES (?,?,?)', (actor, invitation[0], now))
-    db.execute('INSERT INTO credentials VALUES (?,?,?,NULL)', (credential, actor, key_hash))
+    db.execute("INSERT INTO credentials VALUES (?,?,?,'login',NULL)", (credential, actor, key_hash))
     db.execute("INSERT INTO accounts VALUES (?,'wallet',?)", ('wallet:' + actor, actor))
     return actor, credential
 
 
-def rotate_credential(db, actor, credential, data, now):
-    if data['credential_id'] != credential:
-        raise Problem(*FORBIDDEN)
+def change_key(db, actor, credential, action, data, now):
+    recovery = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose='recovery' AND revoked_at IS NULL",
+                          (actor,)).fetchone()
+    if action == 'revoke-recovery':
+        if not recovery or recovery[0] != data['recovery_id']:
+            raise Problem(*FORBIDDEN)
+        db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, recovery[0]))
+        return recovery[0], data
+    enrolling = action == 'enroll-recovery'
+    if enrolling:
+        if recovery:
+            raise Problem('already_enrolled', 'revoke current recovery_id before replacing it', 409)
+    else:
+        if action == 'recover':
+            if not recovery or recovery[0] != credential:
+                raise Problem(*FORBIDDEN)
+            db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, credential))
+            credential = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose='login' AND revoked_at IS NULL",
+                                    (actor,)).fetchone()[0]
+        elif data['credential_id'] != credential:
+            raise Problem(*FORBIDDEN)
+        db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, credential))
     replacement = uid()
-    # Keep old digests reserved, including against a fresh join.
-    inserted = db.execute('''INSERT INTO credentials VALUES (?,?,?,NULL)
+    inserted = db.execute('''INSERT INTO credentials VALUES (?,?,?,?,NULL)
                              ON CONFLICT(key_hash) DO NOTHING''',
-                          (replacement, actor, data['new_key_hash']))
+                          (replacement, actor, data['new_key_hash'], 'recovery' if enrolling else 'login'))
     if not inserted.rowcount:
         raise Problem('credential_used', 'replacement must be a fresh member key', 409)
-    db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, credential))
-    return replacement, {'member_id': actor, 'revoked_credential_id': credential,
-                         'credential_id': replacement}
+    if enrolling:
+        return replacement, dict(member_id=actor, recovery_id=replacement)
+    return replacement, dict(member_id=actor, revoked_credential_id=credential, credential_id=replacement)
 
 
 def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None):
@@ -93,9 +111,11 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
     with (connection if connection is not None else connect(directory)) as db:
         db.execute('BEGIN IMMEDIATE' if writing else 'BEGIN')
         now = clock()
-        auth = db.execute('SELECT member_id,id,revoked_at FROM credentials WHERE key_hash=?',
+        auth = db.execute('SELECT member_id,id,purpose,revoked_at FROM credentials WHERE key_hash=?',
                           (key_hash,)).fetchone()
         if auth and auth['revoked_at'] is None:
+            if auth['purpose'] == 'recovery' and action != 'recover':
+                raise Problem(*UNAUTHORIZED)
             actor, credential = auth['member_id'], auth['id']
         elif not auth and action == 'join':
             actor, credential = register(db, key_hash, data, now)
@@ -104,14 +124,19 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
 
         guild = dict(db.execute('SELECT * FROM genesis').fetchone())
         origin = {name: guild[name] for name in ('node_id', 'guild_id', 'currency', 'policy')}
-        if action in moderation.REVIEW or action in ('invite', 'invites', 'revoke-invite', 'open-budget', 'close-budget'):
-            root = db.execute('''SELECT 1 FROM members m JOIN invites i ON m.invite_id=i.id
-                                 WHERE m.id=? AND i.issuer IS NULL''', (actor,)).fetchone()
-            if not root:
-                raise Problem(*FORBIDDEN)
+        if action in ('enroll-recovery', 'recover') and any(data[k] != v for k, v in (
+                ('node_id', guild['node_id']), ('guild_id', guild['guild_id']), ('member_id', actor))):
+            raise Problem(*FORBIDDEN)
+        duty = moderation.REQUIRED.get(action)
+        if duty and moderation.officer(db, duty) != actor:
+            raise Problem(*FORBIDDEN)
         if not writing:
             if action == 'me':
                 origin['credential_id'] = credential
+                recovery = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose='recovery' AND revoked_at IS NULL",
+                                      (actor,)).fetchone()
+                if recovery:
+                    origin['recovery_id'] = recovery[0]
             return origin | query(db, actor, action, data, now)
 
         request_hash = digest(encode(data).decode())
@@ -121,6 +146,10 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
         if prior:
             if prior['request_hash'] != request_hash:
                 raise Problem('idempotency_conflict', 'restore original input or use a new key', 409)
+            if action == 'enroll-recovery' and not db.execute('''SELECT 1 FROM credentials
+                    WHERE member_id=? AND purpose='recovery' AND key_hash=? AND revoked_at IS NULL''',
+                    (actor, data['new_key_hash'])).fetchone():
+                raise Problem('credential_used', 'this recovery key is no longer active; use a fresh file', 409)
             return json.loads(prior['result'])
         if action == 'join' and auth:
             raise Problem('already_joined', 'use me or a separate client profile', 409)
@@ -137,7 +166,7 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
         elif action in delegation.FIELDS:
             obj, changes = delegated_action(db, actor, action, data, event, now)
         elif action in fund.FIELDS:
-            obj, changes = fund.mutate(db, action, data, event)
+            obj, changes = fund.mutate(db, actor, action, data, event)
         elif action in NAME_WRITES:
             obj, changes = names.mutate(db, actor, action, data, event, now)
         elif action in memory.FIELDS:
@@ -164,8 +193,8 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
             obj, changes = social.mutate(db, actor, action, data, event, now, PAGE_SIZE)
         elif action == 'read-name-notice':
             obj, changes = names.mark_read(db, actor, data['bid_id'])
-        elif action == 'rotate':
-            obj, changes = rotate_credential(db, actor, credential, data, now)
+        elif action in ('rotate', 'enroll-recovery', 'recover', 'revoke-recovery'):
+            obj, changes = change_key(db, actor, credential, action, data, now)
         else:
             obj, changes = mutate(db, actor, action, data, guild, event, now)
         result = origin | changes | {'event_id': event, 'at': now}
@@ -399,6 +428,7 @@ def query(db, actor, action, data, now, funds=None):
                             FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',
                          (actor,)).fetchone()
         return dict(row) | names.identity(db, actor, now) | {
+            'duties': {role: moderation.officer(db, role) for role in moderation.DUTIES},
             'has_accepted_task': attempts.has_accepted_task(db, actor),
             'jury_count': arbitration.pending_count(db, actor, now),
             'pending_poll_count': polls.pending_count(db, actor, now),

@@ -40,6 +40,21 @@ class LedgerAudit(ContractCase):
             self.assertNotIn('private-marker', str(failure.exception))
             self.assertEqual(db.total_changes, 0)
 
+    def test_recovery_authority_and_revocations_are_replayed(self):
+        me = self.call(self.b, 'me')
+        scope = {k: me[k] for k in ('member_id', 'guild_id', 'node_id')}
+        offline = key_hash()
+        self.call(self.b, 'enroll-recovery', scope | dict(new_key_hash=offline))
+        recovery = scope | dict(new_key_hash=self.c)
+        self.reject('forbidden', self.a, 'recover', recovery)
+        self.reject('forbidden', self.b, 'recover', recovery)
+        self.reject('forbidden', offline, 'recover', recovery | dict(node_id='0' * 32))
+        self.reject('credential_used', offline, 'recover', scope | dict(new_key_hash=self.a))
+        self.call(offline, 'recover', recovery)
+        self.assert_ledger(2000)
+        self.damaged('credential state', "UPDATE credentials SET revoked_at=NULL WHERE purpose='recovery'")
+        self.damaged('credential request', 'UPDATE credentials SET key_hash=? WHERE key_hash=?', (key_hash(), self.c))
+
     def test_seed_receipt_and_transfer_must_match_the_founding_commitment(self):
         self.path = self.path.parent / 'funded'
         store.initialize(self.path, 1000, public_fund_g=100000)
@@ -395,7 +410,11 @@ class LedgerAudit(ContractCase):
         self.assertLessEqual(audit.TRADES, set(audit.ACTIONS))
 
     def restrict_trade(self, member, key='test'):
-        report = self.call(self.a, 'report', dict(member_id=member, body='private-marker'), key)
+        if not hasattr(self, 'appeals'):
+            self.appoint_appeals()
+            self.reporter = key_hash()
+            self.call(self.reporter, 'join', self.invitation())
+        report = self.call(self.reporter, 'report', dict(member_id=member, body='private-marker'), key)
         ruling = self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='trade',
                                                    duration_seconds=10, body='private-marker'), key)
         return dict(ruling_id=ruling['ruling_id'], body='private-marker')
@@ -405,8 +424,8 @@ class LedgerAudit(ContractCase):
         other = self.call(self.c, 'join', self.invitation())['member_id']
         ref = self.restrict_trade(worker)
         self.call(self.b, 'appeal-restriction', ref)
-        self.call(self.a, 'lift-restriction', ref)
-        self.assert_ledger(3000)
+        self.call(self.appeals, 'lift-restriction', ref)
+        self.assert_ledger(5000)
         for table, column in [('reports', 'body'), ('rulings', 'reason')]:
             with self.subTest(table=table):
                 self.damaged('moderation request', f"UPDATE {table} SET {column}='changed'")
@@ -438,7 +457,7 @@ class LedgerAudit(ContractCase):
         task = self.call(self.a, 'post', POST | dict(target_member_id=worker))
         refs = [self.restrict_trade(worker, key) for key in ('first', 'second')]
         for ref in refs:
-            self.call(self.a, 'lift-restriction', ref, ref['ruling_id'])
+            self.call(self.appeals, 'lift-restriction', ref, ref['ruling_id'])
         self.call(self.b, 'take', dict(task_id=task['task_id'], version=1))
         for ref in refs:
             with self.subTest(ruling=ref['ruling_id']):
@@ -452,13 +471,13 @@ class LedgerAudit(ContractCase):
         extend = self.call(self.b, 'delegate', grant | dict(permission='extend', add_deposit_g=100))
         submit = self.call(self.b, 'delegate', grant | dict(permission='submit'), 'submit')
         principal = self.restrict_trade(self.read(self.b, 'me')['member_id'])
-        self.call(self.a, 'lift-restriction', principal)
+        self.call(self.appeals, 'lift-restriction', principal)
         self.call(self.c, 'proxy-extend', dict(delegation_id=extend['delegation_id'], add_deposit_g=100))
         self.restrict_trade(agent, 'agent')
         self.now = at(10)
         self.call(self.c, 'proxy-submit', dict(delegation_id=submit['delegation_id'], body='private-marker'))
         self.call(self.a, 'accept', self.ref)
-        self.assert_ledger(3000)
+        self.assert_ledger(5000)
         with self.subTest(party='principal'):
             self.damaged('trade restriction', '''UPDATE events SET rowid=(SELECT max(rowid)+1 FROM events)
                          WHERE action='lift-restriction' ''')

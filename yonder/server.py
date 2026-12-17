@@ -13,7 +13,7 @@ import sys
 from .attempts import inspect_attempt
 from .common import MAX_BODY, PORT, WRITES, encode, rpc_body_size, unique_fields
 from .httpd import Connections, read_body
-from .identity import fingerprint, verify
+from .identity import fingerprint, verify_request
 from .opportunities import open_clock_ok, priority_active
 from . import rpc
 from .sealed import node_private_key
@@ -103,7 +103,7 @@ class GuildServer:
                 return 200, BINARY, challenge
             frame = await read_body(reader, rpc_body_size(headers, rpc.MAX_FRAME))
             reply_key, challenge, proof, action, data, key = await asyncio.to_thread(self.receiver.receive, frame)
-            handle = await asyncio.to_thread(verify, proof, challenge.hex(), action, data, key)
+            handle = await asyncio.to_thread(verify_request, proof, challenge.hex(), action, data, key)
         except (ValueError, RecursionError, TypeError, OSError, asyncio.IncompleteReadError):
             return 400, BINARY, b''
         status, result = await self.outcome(handle, action, data, key)
@@ -149,7 +149,7 @@ class GuildServer:
                 return await self.outcome(handle, action, data, key)
             _, nonce, _, _ = auth.split(' ')
             self.challenges.consume(bytes.fromhex(nonce))
-            handle = await asyncio.to_thread(verify, auth, nonce, action, data, key)
+            handle = await asyncio.to_thread(verify_request, auth, nonce, action, data, key)
         except ValueError:
             raise Problem('unauthorized', 'expected signed member request', 401) from None
         # Opt-in must be part of the signed input, never an unsigned request header.

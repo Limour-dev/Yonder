@@ -201,6 +201,7 @@ class GroupPolls(GuildTest):
         vote['share_with_group'] = True
         self.reject('invalid_fields', self.c, 'poll-vote', vote | dict(choice='maybe'))
         self.reject('invalid_text', self.c, 'poll-vote', vote | dict(body=' '))
+        self.appoint_appeals()
         report = self.call(self.b, 'report', dict(member_id=self.ids[1], body='report'))
         self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=10, body='review'))
         self.reject('restricted', self.c, 'open-poll', self.plan)

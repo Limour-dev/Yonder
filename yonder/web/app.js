@@ -80,7 +80,7 @@ async function enter(joined = false) {
   const me = await loadLobby();
   $('guildId').textContent = me.guild_id;
   $('memberId').textContent = `成员 ${member} · 节点 ${me.node_id}`;
-  $('invite').hidden = $('invites').hidden = me.invited_by !== null;
+  $('invite').hidden = $('invites').hidden = me.duties.invite !== me.member_id;
   $('login').reset();
   $('join').reset();
   if (!joined) {

@@ -29,10 +29,11 @@ def active(db, budget_id):
     return row
 
 
-def mutate(db, action, data, event):
-    # Both actions are restricted to the bootstrap member by service.execute.
+def mutate(db, actor, action, data, event):
     if action == 'open-budget':
         reviewer = data['reviewer_id']
+        if reviewer == actor:
+            raise Problem('invalid_reviewer', 'choose a reviewer other than the budget authorizer')
         if not db.execute('SELECT 1 FROM members WHERE id=?', (reviewer,)).fetchone():
             raise Problem('invalid_reviewer', 'choose a member of this guild')
         db.execute('INSERT INTO budgets(budget_id,title,reviewer_id) VALUES (?,?,?)',

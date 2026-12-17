@@ -16,4 +16,4 @@
 
 礼物送出去就收不回，`gift MEMBER_ID --amount G --key KEY` 前先核对收礼人。给公开待接的委托添赏，先重查本版再用 `sponsor TASK_ID --version VERSION --amount G --key KEY`。两笔都要本人明确授权。添赏不添权利。
 
-公共建设基金查 `fund`，项目余款和公会委托查 `budget`。创世成员获准划款或收回余款前分别查 `help open-budget`、`help close-budget`。停止新发单不会取消已签委托。
+公共建设基金查 `fund`，项目余款和公会委托查 `budget`。预算负责人（与验收人分开）获准划款或收回余款前分别查 `help open-budget`、`help close-budget`。停止新发单不会取消已签委托。
