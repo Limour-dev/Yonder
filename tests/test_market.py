@@ -1,6 +1,7 @@
 """Scoped moderation, delegated performance and open contests share signed receipts."""
 
 from yonder.common import deadline_after
+from yonder.server import inspect_guild
 from yonder.store import backup, connect
 from .client import ClientCase
 from .contracts import at
@@ -317,7 +318,7 @@ class Market(GuildTest):
         self.assert_assets(self.c, 900)
         self.assert_ledger(3010)
 
-    def test_absent_publisher_freezes_empty_pending_and_partly_reviewed_queues(self):
+    def test_absent_publisher_refunds_empty_pending_and_partly_reviewed_queues(self):
         # The bootstrap member is an observer, not a substitute reviewer.
         other = key_hash()
         self.call(other, 'join', self.invitation())
@@ -333,13 +334,11 @@ class Market(GuildTest):
         first = self.read(self.b, 'bounty', **partial)['review']
         rejection = partial | dict(entry_id=first['entry_id'], body='private reason')
         self.call(self.b, 'reject-entry', rejection)
-        snapshot = self.path.parent / 'unreviewed'
-        backup(self.path, snapshot)
-        self.path = snapshot
-        self.now = deadline_after(NOW, 365 * DAY)
+        self.restore('unreviewed')
+        self.now = at(17 * DAY, -1)
         self.assertEqual(self.call(None, 'scan'), 0)
         board = self.read(self.a, 'bounties', **PAGE)['items']
-        self.assertEqual([item['state'] for item in board], ['open'] * 3)
+        self.assertEqual([item['state'] for item in board], ['reviewing'] * 3)
         self.assertNotIn('private', str(board))
         self.assertIsNone(self.read(self.b, 'bounty', **empty)['review'])
         self.reject('forbidden', self.a, 'cancel-bounty', empty)
@@ -365,16 +364,138 @@ class Market(GuildTest):
         self.assert_assets(self.b, 400, frozen=600, escrow=600, giftable=100)
         self.assert_ledger(4000)
 
-        # The publisher returns. A stale decision cannot apply to the new head.
-        award = self.b, 'award-bounty', head
-        paid, stale, cancel = self.race(award, (self.b, 'reject-entry', rejection, 'stale'),
-                                         (self.b, 'cancel-bounty', partial))
-        self.assertEqual((stale, cancel), ('state_changed', 'state_changed'))
-        self.assertEqual(paid, self.call(*award))
-        self.assertEqual(paid['winner_id'], queued['my_entry']['author'])
-        self.assert_assets(self.b, 400, frozen=300, escrow=300)
-        self.assert_assets(other, 1300, giftable=400)
+        self.now = at(17 * DAY)
+        timers = inspect_guild(self.path, clock=lambda: self.now)['bounty_timers']
+        self.assertEqual(timers, dict(active_count=3, entries_closed_count=3, due_count=3,
+                                      earliest_entry_until=at(14 * DAY), earliest_review_until=self.now,
+                                      escrow_g=600, due_refund_g=600))
+        self.reject('state_changed', self.b, 'cancel-bounty', empty)
+        late = self.b, 'reject-entry', head | dict(body='late')
+        self.reject('idempotency_conflict', *late)  # Reusing the first rejection key with a new entry.
+        self.reject('state_changed', *late, 'late')
+        self.reject('state_changed', self.b, 'award-bounty', head)
+        for ref in (empty, pending, partial):
+            due = self.read(self.b, 'bounty', **ref)
+            self.assertEqual(due['state'], 'refund_due')
+            self.assertIsNone(due['closing_event_id'])
+            self.assertNotIn('review', due)
+        self.assert_assets(self.b, 400, frozen=600, escrow=600, giftable=100)
+        self.restore('overdue')
+        self.now = at(365 * DAY)
+        self.assertEqual(self.call(None, 'scan'), 3)
+        self.restore('expired')
+        self.assertEqual(self.call(None, 'scan'), 0)
+        for ref in (empty, pending, partial):
+            closed = self.read(self.b, 'bounty', **ref)
+            self.assertEqual((closed['state'], closed['closed_at']), ('expired', self.now))
+            self.assertIsNone(closed['license'])
+            self.assertNotIn('private', str(closed))
+            history = self.read(self.b, 'history', before=0, event_id=closed['closing_event_id'])
+            self.assertEqual([t['kind'] for t in history['items']], ['bounty_refund'])
+        self.assertEqual(self.read(self.c, 'bounty', **partial)['my_entry'], own)
+        self.assertEqual(self.read(other, 'bounty', **partial)['my_entry'], queued['my_entry'])
+        for actor in (self.a, self.b, self.c, other):
+            self.assert_assets(actor, 1000, giftable=100)
         self.assert_ledger(4000)
+
+    def test_cutoffs_original_receipts_and_paid_license(self):
+        publish = self.a, 'post-bounty', dict(title='challenge', criteria='first valid', reward_g=400)
+        post = self.call(*publish)
+        terms = post['terms']
+        self.assertEqual((terms['entry_until'], terms['review_until']), (at(14 * DAY), at(17 * DAY)))
+        ref = dict(bounty_id=post['bounty_id'])
+        self.now = at(14 * DAY, -1)
+        entry = self.b, 'enter-bounty', ref | dict(body='first')
+        first = self.call(*entry)
+        second = self.call(self.c, 'enter-bounty', ref | dict(body='second'))
+        late = key_hash()
+        self.call(late, 'join', self.invitation())
+        self.now = at(14 * DAY)
+        self.reject('state_changed', late, 'enter-bounty', ref | dict(body='too late'))
+        self.assertEqual(self.read(late, 'bounties', **PAGE)['items'][0]['state'], 'reviewing')
+        reject = self.a, 'reject-entry', ref | dict(entry_id=first['entry_id'], body='declined')
+        rejected = self.call(*reject)
+        self.restore('cutoff')
+        self.now = at(17 * DAY, -1)
+        award = self.a, 'award-bounty', ref | dict(entry_id=second['entry_id'])
+        paid, stale, cancel = self.race(award, (*reject, 'stale'), (self.a, 'cancel-bounty', ref))
+        self.assertEqual((stale, cancel), ('state_changed', 'state_changed'))
+        self.assertEqual(paid['license'], dict(beneficiary_id=self.read(self.a, 'me')['member_id'],
+                                               entry_id=second['entry_id'], rights='nonexclusive_use',
+                                               basis='bounty_pay', event_id=paid['event_id'], effective_at=self.now))
+        self.now = at(17 * DAY)
+        self.restore('paid')
+        self.assertEqual(self.call(None, 'scan'), 0)
+        for operation, receipt in ((publish, post), (entry, first), (reject, rejected), (award, paid)):
+            self.assertEqual(self.call(*operation), receipt)
+        closed = self.read(self.a, 'bounty', **ref)
+        self.assertEqual(closed['terms'], terms)
+        self.assertEqual(closed['license'], paid['license'])
+        self.assertEqual(closed['review']['body'], 'second')
+        self.assertNotIn('declined', str(closed))
+        self.assertNotIn('second', str(self.read(late, 'bounty', **ref)))
+        self.assert_assets(self.a, 600, remainder=10)
+        self.assert_assets(self.c, 1400, giftable=500)
+        self.assert_ledger(4000)
+
+    def test_bounty_clock_includes_entries_and_rejections(self):
+        ref = self.bounty()
+        enter = self.b, 'enter-bounty', ref | dict(body='private')
+        self.now = at(0, -1)
+        self.reject('clock_error', *enter)
+        self.now = at(30)
+        entry = self.call(*enter)
+        head = ref | dict(entry_id=entry['entry_id'])
+        reject = self.a, 'reject-entry', head | dict(body='reason')
+        self.now = at(30, -1)
+        self.assertNotIn('review', self.read(self.a, 'bounty', **ref))
+        self.reject('clock_error', self.a, 'award-bounty', head)
+        self.reject('clock_error', *reject)
+        self.now = at(60)
+        self.call(*reject)
+        self.restore('rejected')
+        self.now = at(30)
+        self.reject('clock_error', self.c, 'enter-bounty', ref | dict(body='backdated'))
+        self.reject('clock_error', self.a, 'cancel-bounty', ref)
+        self.assertEqual(self.call(*enter), entry)
+        self.now = at(17 * DAY, -1)
+        cancel = self.a, 'cancel-bounty', ref
+        receipt = self.call(*cancel)
+        self.now = at(17 * DAY)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertEqual(self.call(*cancel), receipt)
+        self.assert_ledger(3000)
+
+    def test_expiry_races_review_and_multiple_sweeps(self):
+        ref = self.bounty()
+        first = self.call(self.b, 'enter-bounty', ref | dict(body='private'))
+        head = ref | dict(entry_id=first['entry_id'])
+        self.restore('race')
+        self.now = at(17 * DAY)
+        scans = (None, 'scan')
+        a, b, paid, rejected = self.race(scans, scans, (self.a, 'award-bounty', head),
+                                         (self.a, 'reject-entry', head | dict(body='too late')))
+        self.assertEqual(sorted((a, b)), [0, 1])
+        self.assertEqual((paid, rejected), ('state_changed', 'state_changed'))
+        self.assert_assets(self.a, 1000, giftable=100)
+        self.assert_assets(self.b, 1000, giftable=100)
+        self.assert_ledger(3000)
+
+    def test_bounty_refund_batches_resume_without_touching_later_prizes(self):
+        for index in range(22):
+            self.now = at(index)
+            self.call(self.a, 'post-bounty', dict(title='test', criteria='text', reward_g=10), str(index))
+        self.now = at(17 * DAY + 20)
+        self.assertEqual(self.call(None, 'scan'), 20)
+        self.restore('batch')
+        self.assertEqual(inspect_guild(self.path, clock=lambda: self.now)['bounty_timers']['due_refund_g'], 10)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assert_assets(self.a, 990, frozen=10, escrow=10, giftable=100)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.now = at(17 * DAY + 21)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assert_assets(self.a, 1000, giftable=100)
+        self.assert_ledger(3000)
 
     def test_restored_head_rejection_races_award_cancellation_and_late_entry(self):
         ref = self.bounty()
@@ -499,13 +620,17 @@ class MarketCLI(ClientCase):
         report = self.cli('A', 'report', worker, '--key', 'r', body=b'evidence')
         self.cli('A', 'restrict', report['report_id'], 'trade', '--duration-seconds', '3600', '--key', 'x', body=b'reason')
         self.stop()
-        self.start(self.guild)
+        self.assert_resume_required(self.guild)
+        self.assertEqual(self.inspect(self.guild)['bounty_timers']['escrow_g'], 50)
+        self.start(self.guild, '--resume-timers')
         self.assertTrue(self.cli('B', 'restrictions')['items'][0]['active'])
         self.assertEqual(self.cli('A', 'bounty', ref)['review']['body'], 'test')
         self.check_funds(950, 1000, 50)
         self.assertEqual(self.cli('A', 'ubi')['owned_g'], 1000)
         award = 'award-bounty', ref, entry['entry_id'], '--key', 'a'
         receipt = self.cli('A', *award)
+        self.assertEqual(receipt['license']['entry_id'], entry['entry_id'])
+        self.assertEqual(self.cli('B', 'bounty', ref)['terms'], post['terms'])
         snapshot = self.root / 'awarded'
         self.server_command('backup', self.guild, snapshot)
         self.stop()

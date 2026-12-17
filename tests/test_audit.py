@@ -19,7 +19,7 @@ class LedgerAudit(ContractCase):
             db.execute('BEGIN')
             guards = db.execute("""SELECT name,sql FROM sqlite_master WHERE type='trigger'
                                    AND tbl_name IN ('accounts','events','transfers','contracts',
-                                                    'submissions','budgets','bounty_entries','disputes','offers',
+                                                    'submissions','budgets','bounties','bounty_entries','disputes','offers',
                                                     'reports','rulings',
                                                     'attempts','extensions','failure_notes','delegations','delegation_ends',
                                                     'arbitration_seats','seat_departures','ballots',
@@ -722,6 +722,48 @@ class LedgerAudit(ContractCase):
         with self.subTest(change='fallback relabeled as award'):
             self.damaged('release', "UPDATE events SET action='award-dispute' WHERE action='fallback-dispute'")
 
+    def test_bounty_deadlines_queue_clock_requests_and_paid_license(self):
+        post = self.call(self.a, 'post-bounty', dict(title='test', criteria='text', reward_g=200))
+        ref = dict(bounty_id=post['bounty_id'])
+        self.now = at(10)
+        first = self.call(self.b, 'enter-bounty', ref | dict(body='private-marker'))
+        self.damaged('bounty terms', "UPDATE events SET result=replace(result,'bounty-v1','other') "
+                                     "WHERE action='post-bounty'")
+        self.damaged('bounty request', "UPDATE bounties SET criteria='changed'")
+        self.damaged('bounty request', "UPDATE bounty_entries SET body='changed'")
+        self.damaged('bounty timers', 'DELETE FROM bounty_timers')
+        self.damaged('bounty timers', 'UPDATE bounty_timers SET review_until=?', (at(18 * 86400),))
+        self.damaged('bounty timers', 'UPDATE bounty_timers SET last_at=?', (at(0),))
+        stamp = "UPDATE events SET created_at=?1,result=replace(result,created_at,?1) WHERE action=?2"
+        self.damaged('bounty entry window', stamp, (post['terms']['entry_until'], 'enter-bounty'))
+        self.now = at(20)
+        self.call(self.a, 'award-bounty', ref | dict(entry_id=first['entry_id']))
+        for instant in (at(10, -1), post['terms']['review_until']):
+            self.damaged('bounty review window', stamp, (instant, 'award-bounty'))
+        self.damaged('bounty license', "UPDATE events SET result=replace(result,'nonexclusive_use','exclusive') "
+                                       "WHERE action='award-bounty'")
+        for action in ('post-bounty', 'enter-bounty', 'award-bounty'):
+            self.damaged('bounty request', "UPDATE events SET request_hash='changed' WHERE action=?", (action,))
+        self.assert_ledger(2000)
+
+    def test_bounty_expiry_cannot_replace_rejection_or_create_rights(self):
+        ref = dict(bounty_id=self.call(self.a, 'post-bounty', dict(title='t', criteria='c', reward_g=1))['bounty_id'])
+        self.now = at(10)
+        entry = self.call(self.b, 'enter-bounty', ref | dict(body='private-marker'))
+        self.now = at(20)
+        self.call(self.a, 'reject-entry', ref | dict(entry_id=entry['entry_id'], body='private-marker'))
+        self.damaged('bounty request', "UPDATE events SET result=replace(result,'private-marker','edited') "
+                                       "WHERE action='reject-entry'")
+        stamp = "UPDATE events SET created_at=?1,result=replace(result,created_at,?1) WHERE action=?2"
+        self.damaged('bounty review window', stamp, (at(9), 'reject-entry'))
+        self.now = at(17 * 86400)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.damaged('bounty expiry', "UPDATE events SET created_at=? WHERE action='expire-bounty'",
+                     (at(17 * 86400, -1),))
+        self.damaged('unearned bounty license', '''UPDATE events SET result='{"license":{},'||substr(result,2)
+                                                   WHERE action='expire-bounty' ''')
+        self.assert_ledger(2000)
+
     def test_bounty_queue_must_match_entries_and_publisher_decisions(self):
         self.call(self.c, 'join', self.invitation())
         post = self.call(self.a, 'post-bounty', dict(title='test', criteria='text', reward_g=200))
@@ -757,6 +799,7 @@ class LedgerAudit(ContractCase):
         entry = self.call(self.b, 'enter-bounty', ref | dict(body='private-marker'))
         self.call(self.a, 'reject-entry', ref | dict(entry_id=entry['entry_id'], body='private-marker'))
         self.call(self.a, 'cancel-bounty', ref)
+        self.damaged('bounty request', "UPDATE events SET request_hash='changed' WHERE action='cancel-bounty'")
         for change in ('DELETE FROM events', 'UPDATE events SET rowid=rowid+100'):
             with self.subTest(change=change):
                 self.damaged('bounty refund', change + " WHERE action='reject-entry'")

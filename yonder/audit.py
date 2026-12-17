@@ -20,7 +20,7 @@ TASK_ACTIONS = ('post', 'sponsor', 'decline-priority', 'cancel', 'take', 'extend
                 'award-dispute', 'fallback-dispute', 'delegate', 'revoke-delegation', *DISPUTE_ACTIONS)
 ACTIONS = TASK_ACTIONS + DECISIONS + (
     'seed-fund', 'join', 'claim-ubi', 'gift', 'open-budget', 'close-budget',
-    'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty',
+    'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty', 'expire-bounty',
     'rent-memory', 'bid-name', 'award-name', 'renew-name')
 
 
@@ -49,6 +49,35 @@ class Funding:
         return (self.amount // 2, 0) if self.official else (0, self.amount)
 
 
+@dataclass
+class Bounty:
+    publisher: str
+    reward: int
+    entry_until: str
+    review_until: str
+    last_at: str
+    pending: deque
+
+
+def check_bounty_request(db, action, data, fingerprint):
+    # Reconstruct the signed input locally, never retain private bodies in the queue.
+    bounty = data['bounty_id']
+    request = dict(bounty_id=bounty)
+    if action == 'post-bounty':
+        request = dict(db.execute('SELECT title,criteria,reward_g FROM bounties WHERE bounty_id=?',
+                                  (bounty,)).fetchone())
+    elif action == 'enter-bounty':
+        row = db.execute('SELECT body FROM bounty_entries WHERE entry_id=?', (data['entry_id'],)).fetchone()
+        require(row is not None, 'bounty entry')
+        request['body'] = row[0]
+    elif action in ('reject-entry', 'award-bounty'):
+        request['entry_id'] = data['entry_id']
+        if action == 'reject-entry':
+            request['body'] = data['body']
+            require(isinstance(data['body'], str) and data['body'].strip(), 'bounty rejection')
+    require(fingerprint == digest(encode(request).decode()), 'bounty request')
+
+
 class Replay:
     """Consume raw postings in seq order, in lockstep with independent receipt expectations."""
 
@@ -67,7 +96,7 @@ class Replay:
         self.public_in = 0
         self.grant, self.as_of = db.execute('SELECT grant_g,created_at FROM genesis').fetchone()
         self.bids = {}
-        self.open_bounties = {}  # bounty -> (publisher, reward, pending entries in receipt order)
+        self.open_bounties = {}  # bounty -> Bounty reconstructed from receipts
         self.entries = db.execute('SELECT seq,entry_id,bounty_id,author FROM bounty_entries ORDER BY seq')
         self.budgets = {}
         self.closed_budgets = set()
@@ -133,7 +162,10 @@ class Replay:
                 link = 'after_id' if action == 'propose' else 'offer_id'
                 request = {'attempt_id': obj, link: data[link], 'publisher_refund_g': data['publisher_refund_g']}
                 require(fingerprint == digest(encode(request).decode()), 'negotiation request')
-            if action in TASK_ACTIONS or action in DECISIONS or action in TRADES:
+            bounty_action = action.endswith('-bounty') or action == 'reject-entry'
+            if bounty_action and action != 'expire-bounty':
+                check_bounty_request(self.db, action, data, fingerprint)
+            if action in TASK_ACTIONS or action in DECISIONS or action in TRADES or bounty_action:
                 require(at.endswith('+00:00') and deadline_after(at, 0) == at, 'event timestamp')
             # Immediate release inserts the system award just before the decisive
             # signed vote, within one transaction. Check both before moving money.
@@ -161,10 +193,14 @@ class Replay:
             if action in TASK_ACTIONS:
                 self.task(action, actor, obj, data, at, immediate)
             else:
-                self.other(action, actor, obj, data)
+                self.other(action, actor, obj, data, at)
         self.restrictions.check_exhausted()
         self.disputes.finish(self.db)
         require(next(self.entries, None) is None, 'unexpected bounty entry')
+        timers = {row[0]: tuple(row)[1:] for row in self.db.execute(
+            'SELECT bounty_id,entry_until,review_until,last_at FROM bounty_timers')}
+        require(timers == {key: (b.entry_until, b.review_until, b.last_at)
+                           for key, b in self.open_bounties.items()}, 'bounty timers')
         extra = next(self.rows, None)
         if extra is not None:
             raise AuditError(f'unexpected transfer {extra[0]}')
@@ -175,7 +211,7 @@ class Replay:
         self.execution.finish(self.db, self.active, self.stakes)
         self.check_escrows()
 
-    def other(self, action, actor, obj, data):
+    def other(self, action, actor, obj, data, at):
         event = self.event
         if action == 'seed-fund':
             require(obj == 'public_fund', 'seed account')
@@ -230,11 +266,13 @@ class Replay:
             if lease['price_g']:
                 self.move('name_rent', event, 'wallet:' + actor, 'name_fees', lease['price_g'])
         else:
-            self.bounty(action, actor, obj, data)
+            self.bounty(action, actor, obj, data, at)
 
-    def bounty(self, action, actor, obj, data):
+    def bounty(self, action, actor, obj, data, at):
         bounty = data['bounty_id']
         pool = 'bounty:' + bounty
+        if action != 'award-bounty':
+            require('license' not in data and 'winner_id' not in data, 'unearned bounty license')
         if action == 'post-bounty':
             publisher, reward = self.db.execute('SELECT publisher,reward_g FROM bounties WHERE bounty_id=?',
                                                 (bounty,)).fetchone()
@@ -242,12 +280,28 @@ class Replay:
                     reward == data['reward_g'], 'bounty funding')
             self.open(pool, 'reward', actor)
             self.move('bounty_fund', bounty, 'wallet:' + actor, pool, reward)
-            self.open_bounties[bounty] = publisher, reward, deque()
+            cutoff = deadline_after(at, 14 * 86400)
+            end = deadline_after(at, 17 * 86400)
+            require(data.get('terms') == dict(rules='bounty-v1', entry_until=cutoff, review_until=end,
+                                              review='fifo_single_award', unawarded='refund_publisher',
+                                              rights='nonexclusive_use_of_paid_entry_by_publisher'), 'bounty terms')
+            self.open_bounties[bounty] = Bounty(publisher, reward, cutoff, end, at, deque())
             return
 
         require(bounty in self.open_bounties, 'inactive bounty')
-        publisher, reward, pending = self.open_bounties[bounty]
+        current = self.open_bounties[bounty]
+        publisher, reward, pending = current.publisher, current.reward, current.pending
+        if action == 'expire-bounty':
+            require(actor is None and obj == bounty and at >= current.review_until and
+                    data == dict(bounty_id=bounty, refund_g=reward, state='expired',
+                                 review_until=current.review_until), 'bounty expiry')
+            self.move('bounty_refund', bounty, pool, 'wallet:' + publisher, reward)
+            del self.open_bounties[bounty]
+            return
+        require(current.last_at <= at < current.review_until, 'bounty review window')
+        current.last_at = at
         if action == 'enter-bounty':
+            require(at < current.entry_until, 'bounty entry window')
             # Match the global sequence to append order, including entries never reviewed.
             row = next(self.entries, None)
             require(obj == bounty and actor != publisher and 'wallet:' + actor in self.accounts and
@@ -265,10 +319,13 @@ class Replay:
             require(pending and pending[0][0] == data['entry_id'], 'bounty head')
             entry, author = pending.popleft()
             if action == 'reject-entry':
-                require(obj == entry and isinstance(data.get('body'), str) and data['body'].strip(), 'bounty rejection')
+                require(obj == entry, 'bounty rejection')
                 return
             require(obj == bounty and data['state'] == 'awarded' and author == data['winner_id'] and
                     reward == data['reward_g'], 'bounty award')
+            require(data.get('license') == dict(beneficiary_id=publisher, entry_id=entry,
+                                                rights='nonexclusive_use', basis='bounty_pay',
+                                                event_id=self.event, effective_at=at), 'bounty license')
             self.move('bounty_pay', bounty, pool, 'wallet:' + author, reward)
         del self.open_bounties[bounty]
 
@@ -523,8 +580,8 @@ class Replay:
         require(public == self.public_in, 'public funds')
         for attempt in self.active.values():
             held['deposit:' + attempt.id] = attempt.locked
-        for bounty, (_, reward, _) in self.open_bounties.items():
-            held['bounty:' + bounty] = reward
+        for bounty, current in self.open_bounties.items():
+            held['bounty:' + bounty] = current.reward
         for key, (kind, owner) in self.accounts.items():
             amount = self.balances[key]
             if kind in ('reward', 'official_reward', 'deposit', 'bid'):

@@ -7,6 +7,8 @@ STATES = {'open': '待接', 'working': '进行中', 'pending_timeout': '已到�
           'disputed': '异议中', 'completed': '已结案', 'cancelled': '已撤单', 'accepted': '已验收',
           'claimed': '已领款', 'settled': '和解', 'arbitrated': '仲裁', 'fallback': '到期分配',
           'abandoned': '已放弃', 'timed_out': '超时'}
+BOUNTY_STATES = {'open': '可投稿', 'reviewing': '已截稿，评审中', 'refund_due': '评审结束，待退款',
+                 'expired': '到期已退款', 'awarded': '已发奖', 'cancelled': '已撤回', 'clock_error': '时钟异常'}
 
 
 def inline(value):
@@ -67,6 +69,8 @@ LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '�
           'amount': '金额', 'grant': '入会金', 'available': '可用', 'escrow': '托管', 'version': '版本',
           'duration': '工期', 'review': '验收期', 'fallback': '异议等待', 'extension': '每次延期',
           'deadline_at': '截止', 'claimable_at': '无异议领款起点', 'release_at': '到期分配', 'expires_at': '到期',
+          'entry_until': '截稿', 'review_until': '评审截止', 'beneficiary': '获许可人', 'license': '使用许可',
+          'bounty': '悬赏', 'entry': '投稿', 'winning_entry': '中选稿', 'effective_at': '生效时间',
           'lease': '租约', 'can_renew': '可续租', 'renew_from': '可续租起点', 'price': '租金',
           'deposit_returned': '退押', 'forfeit': '罚押', 'publisher_spent': '实付', 'prior_forfeit': '往期罚押',
           'publisher_funding': '发单出资', 'sponsored': '公众追加', 'budget': '预算', 'refund': '退款',
@@ -161,6 +165,8 @@ def entries(record, indent='  '):
             continue
         label = key.removesuffix('_id').removesuffix('_ids').removesuffix('_g').removesuffix('_seconds')
         label = STATES.get(key, LABELS.get(label, label.replace('_', ' ')))
+        if key == 'review' and 'bounty_id' in record:
+            label = '中选稿' if record.get('license') else '队首稿'
         if isinstance(value, dict):
             yield indent + label
             yield from entries(value, indent + '  ')
@@ -185,7 +191,8 @@ def entries(record, indent='  '):
             elif isinstance(value, bool):
                 text = '是' if value else '否'
             elif key == 'state':
-                text = STATES.get(value, inline(value))
+                states = BOUNTY_STATES if 'bounty_id' in record else STATES
+                text = states.get(value, inline(value))
             else:
                 text = inline(value)
             yield indent + label + '　' + text

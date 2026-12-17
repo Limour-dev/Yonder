@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 import json
 
-from . import arbitration, delegation, fund, moderation, names, opportunities
+from . import arbitration, bounties, delegation, fund, moderation, names, opportunities
 from .common import DISPUTE_ACTIONS, deadline_after, encode
 from .opportunities import eligible, open_clock_ok
 from .store import Problem, connect, transfer, uid, utc_now
@@ -85,12 +85,13 @@ def expire_due(directory, *, clock=utc_now, connection=None):
         for row in rows:
             timeout(db, row, now)
         awards = names.sweep(db, now, PAGE_SIZE)
+        refunds = bounties.sweep(db, now, PAGE_SIZE)
         releases = db.execute('''SELECT * FROM pending_releases WHERE release_at<=?
                                  ORDER BY release_at,attempt_id LIMIT ?''', (now, PAGE_SIZE)).fetchall()
         for timer in releases:
             release_due(db, task_by_id(db, timer['task_id']), timer, now)
         db.commit()
-        return len(rows) + awards + len(releases)
+        return len(rows) + awards + refunds + len(releases)
 
 
 def checked_task(db, actor, action, data, now):

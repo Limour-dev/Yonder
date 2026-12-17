@@ -94,14 +94,14 @@ def economy(commands):
     proxy_extend.add_argument('--add-deposit', dest='add_deposit_g', type=int, required=True)
     for command in (revoke_grant, proxy_submit, proxy_extend):
         command.add_argument('delegation_id')
-    publish_bounty = commands.add_parser('post-bounty', help='escrow a deposit-free bounty, reviewed in entry order')
+    publish_bounty = commands.add_parser('post-bounty', help='escrow one prize; 14 days to enter, 72 more hours to review in order, then refund if unawarded')
     publish_bounty.add_argument('title')
     publish_bounty.add_argument('--criteria', required=True)
     publish_bounty.add_argument('--reward', dest='reward_g', type=int, required=True)
     bounty = commands.add_parser('bounty', help='show terms, my entry or next review')
-    enter = commands.add_parser('enter-bounty', help='submit once; delivery on stdin')
+    enter = commands.add_parser('enter-bounty', help='submit once before entry_until; stdin; only payment grants publisher nonexclusive use')
     reject = commands.add_parser('reject-entry', help='reject first pending entry; reason on stdin')
-    award = commands.add_parser('award-bounty', help='pay first pending entry and close')
+    award = commands.add_parser('award-bounty', help='pay the queue head before review_until for nonexclusive use and close')
     cancel_bounty = commands.add_parser('cancel-bounty', help='refund bounty without pending entries')
     for command in (bounty, enter, reject, award, cancel_bounty):
         command.add_argument('bounty_id')

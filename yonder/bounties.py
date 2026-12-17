@@ -2,7 +2,8 @@
 
 import json
 
-from .store import Problem, transfer
+from .common import deadline_after, encode
+from .store import Problem, transfer, uid
 
 FIELDS = {
     'bounties': {'before': int}, 'bounty': {'bounty_id': 32},
@@ -11,11 +12,12 @@ FIELDS = {
     'reject-entry': {'bounty_id': 32, 'entry_id': 32, 'body': 1024},
     'award-bounty': {'bounty_id': 32, 'entry_id': 32},
 }
-BOARD = '''SELECT b.*,e.created_at,c.id closing_event_id,c.created_at closed_at,
-                  CASE c.action WHEN 'award-bounty' THEN 'awarded' WHEN 'cancel-bounty' THEN 'cancelled'
-                       ELSE 'open' END state,c.result closing_receipt
+BOARD = '''SELECT b.*,e.created_at,e.result publication,t.last_at,
+                  c.id closing_event_id,c.created_at closed_at,c.result closing_receipt
            FROM bounties b JOIN events e ON e.id=b.bounty_id
-           LEFT JOIN events c ON c.object_id=b.bounty_id AND c.action IN ('award-bounty','cancel-bounty')'''
+           LEFT JOIN bounty_timers t USING(bounty_id)
+           LEFT JOIN events c ON c.object_id=b.bounty_id
+                AND c.action IN ('award-bounty','cancel-bounty','expire-bounty')'''
 ENTRIES = '''SELECT i.seq,i.entry_id,i.author,i.body,e.created_at,r.id rejection_id,
                     r.result rejection_receipt
              FROM bounty_entries i JOIN events e ON e.id=i.entry_id
@@ -23,16 +25,29 @@ ENTRIES = '''SELECT i.seq,i.entry_id,i.author,i.body,e.created_at,r.id rejection
              WHERE i.bounty_id=? '''
 
 
-def describe(row):
+def describe(row, now):
+    terms = json.loads(row.pop('publication'))['terms']
     receipt = json.loads(row.pop('closing_receipt') or '{}')
-    return row | dict(winner_id=receipt.get('winner_id'), winning_entry_id=receipt.get('entry_id'))
+    last = row.pop('last_at')
+    if receipt:
+        state = receipt['state']
+    elif not last or now < last:
+        state = 'clock_error'
+    elif now >= terms['review_until']:
+        state = 'refund_due'  # Do not claim a refund before the transfer commits.
+    elif now >= terms['entry_until']:
+        state = 'reviewing'
+    else:
+        state = 'open'
+    return row | dict(terms=terms, state=state, license=receipt.get('license'),
+                      winner_id=receipt.get('winner_id'), winning_entry_id=receipt.get('entry_id'))
 
 
-def lookup(db, bounty):
+def lookup(db, bounty, now):
     row = db.execute(BOARD + ' WHERE b.bounty_id=?', (bounty,)).fetchone()
     if not row:
         raise Problem('not_found', 'check bounty ID', 404)
-    return describe(dict(row))
+    return describe(dict(row), now)
 
 
 def entry(db, bounty, author=None):
@@ -46,36 +61,68 @@ def entry(db, bounty, author=None):
         return result
 
 
-def query(db, actor, action, data, page):
+def query(db, actor, action, data, now, page):
     if action == 'bounties':
         before = data['before']
         board = page(db, BOARD + ' WHERE (?=0 OR b.seq<?) ORDER BY b.seq DESC LIMIT ?', (before, before))
-        board['items'] = [describe(row) for row in board['items']]
+        board['items'] = [describe(row, now) for row in board['items']]
         return board
     bounty = data['bounty_id']
-    row = lookup(db, bounty)
+    row = lookup(db, bounty, now)
     if actor == row['publisher']:
-        if row['state'] != 'cancelled':
+        if row['state'] in ('open', 'reviewing', 'awarded'):
             row['review'] = entry(db, bounty)  # After award the winner remains at the head.
     else:
         row['my_entry'] = entry(db, bounty, actor)
     return row
 
 
-def mutate(db, actor, action, data, event):
+def refund(db, event, row, state):
+    bounty, reward = row['bounty_id'], row['reward_g']
+    transfer(db, event, 'bounty_refund', bounty, 'bounty:' + bounty, 'wallet:' + row['publisher'], reward)
+    db.execute('DELETE FROM bounty_timers WHERE bounty_id=?', (bounty,))
+    return dict(bounty_id=bounty, refund_g=reward, state=state)
+
+
+def sweep(db, now, limit):
+    # Never read entries to settle an expired bounty, even with a full queue.
+    rows = db.execute('''SELECT t.bounty_id,t.review_until,b.publisher,b.reward_g
+                         FROM bounty_timers t JOIN bounties b USING(bounty_id)
+                         WHERE t.review_until<=? ORDER BY t.review_until,t.bounty_id LIMIT ?''',
+                      (now, limit)).fetchall()
+    for row in rows:
+        event = uid()
+        result = refund(db, event, row, 'expired') | dict(review_until=row['review_until'])
+        db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
+                      VALUES (?,'expire-bounty',?,?,?)''', (event, row['bounty_id'], now, encode(result).decode()))
+    return len(rows)
+
+
+def mutate(db, actor, action, data, event, now):
     if action == 'post-bounty':
         reward = data['reward_g']
         db.execute('INSERT INTO bounties(bounty_id,publisher,title,criteria,reward_g) VALUES (?,?,?,?,?)',
                    (event, actor, data['title'], data['criteria'], reward))
         db.execute("INSERT INTO accounts VALUES (?,'reward',?)", ('bounty:' + event, actor))
         transfer(db, event, 'bounty_fund', event, 'wallet:' + actor, 'bounty:' + event, reward)
-        return event, dict(bounty_id=event, reward_g=reward, state='open')
+        cutoff = deadline_after(now, 14 * 86400)
+        end = deadline_after(cutoff, 72 * 3600)
+        terms = dict(rules='bounty-v1', entry_until=cutoff, review_until=end, review='fifo_single_award',
+                     unawarded='refund_publisher', rights='nonexclusive_use_of_paid_entry_by_publisher')
+        db.execute('INSERT INTO bounty_timers VALUES (?,?,?,?)', (event, cutoff, end, now))
+        return event, dict(bounty_id=event, reward_g=reward, state='open', terms=terms)
     bounty = data['bounty_id']
-    row = lookup(db, bounty)
+    row = lookup(db, bounty, now)
     if (actor == row['publisher']) == (action == 'enter-bounty'):
         raise Problem('forbidden', 'check your role in this bounty', 403)
-    if row['state'] != 'open':
+    if row['state'] == 'clock_error':
+        raise Problem('clock_error', 'check server time against the latest bounty event', 409)
+    if row['state'] not in ('open', 'reviewing'):
         raise Problem('state_changed', 'bounty closed', 409)
+    if action == 'enter-bounty' and row['state'] != 'open':
+        raise Problem('state_changed', 'entry window closed', 409)
+    if action in ('enter-bounty', 'reject-entry'):
+        db.execute('UPDATE bounty_timers SET last_at=? WHERE bounty_id=?', (now, bounty))
     if action == 'enter-bounty':
         if entry(db, bounty, actor):
             raise Problem('state_changed', 'one entry per member', 409)
@@ -83,16 +130,17 @@ def mutate(db, actor, action, data, event):
                          (event, bounty, actor, data['body'])).lastrowid
         return bounty, dict(bounty_id=bounty, entry_id=event, seq=seq)
     head = entry(db, bounty)
-    reward = row['reward_g']
     if action == 'cancel-bounty':
         if head:
             raise Problem('state_changed', 'cannot cancel with pending entries', 409)
-        transfer(db, event, 'bounty_refund', bounty, 'bounty:' + bounty, 'wallet:' + actor, reward)
-        return bounty, dict(bounty_id=bounty, refund_g=reward, state='cancelled')
+        return bounty, refund(db, event, row, 'cancelled')
     if not head or head['entry_id'] != data['entry_id']:
         raise Problem('state_changed', 'review the first pending entry', 409)
     if action == 'reject-entry':
         return head['entry_id'], data
-    winner = head['author']
+    winner, reward = head['author'], row['reward_g']
     transfer(db, event, 'bounty_pay', bounty, 'bounty:' + bounty, 'wallet:' + winner, reward)
-    return bounty, dict(data, winner_id=winner, reward_g=reward, state='awarded')
+    db.execute('DELETE FROM bounty_timers WHERE bounty_id=?', (bounty,))
+    grant = dict(beneficiary_id=actor, entry_id=head['entry_id'], rights='nonexclusive_use',
+                 basis='bounty_pay', event_id=event, effective_at=now)
+    return bounty, dict(data, winner_id=winner, reward_g=reward, state='awarded', license=grant)

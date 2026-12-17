@@ -116,7 +116,7 @@ CREATE TABLE events (
     object_id TEXT NOT NULL,
     created_at TEXT NOT NULL,
     result TEXT NOT NULL,
-    CHECK ((action IN ('seed-fund','timeout','award-name','award-dispute','fallback-dispute')) = (actor IS NULL)),
+    CHECK ((action IN ('seed-fund','timeout','award-name','expire-bounty','award-dispute','fallback-dispute')) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (request_key IS NULL)),
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
@@ -185,7 +185,16 @@ CREATE TABLE bounty_entries (
     UNIQUE (bounty_id,author)
 ) STRICT;
 CREATE INDEX bounty_queue ON bounty_entries(bounty_id,seq);
-CREATE UNIQUE INDEX end_bounty_once ON events(object_id) WHERE action IN ('award-bounty','cancel-bounty');
+CREATE UNIQUE INDEX end_bounty_once ON events(object_id) WHERE action IN ('award-bounty','cancel-bounty','expire-bounty');
+-- Live projection only. The publication receipt fixes both deadlines; the queue clock
+-- includes rejections, whose object_id is an entry rather than the bounty itself.
+CREATE TABLE bounty_timers (
+    bounty_id TEXT PRIMARY KEY REFERENCES bounties(bounty_id),
+    entry_until TEXT NOT NULL,
+    review_until TEXT NOT NULL CHECK (review_until > entry_until),
+    last_at TEXT NOT NULL CHECK (last_at < review_until)
+) STRICT;
+CREATE INDEX bounty_due ON bounty_timers(review_until,bounty_id);
 CREATE UNIQUE INDEX reject_entry_once ON events(object_id) WHERE action='reject-entry';
 
 -- The opening event is the mandate. Closing stops new posts, not existing contracts.

@@ -7,7 +7,7 @@ import {currentTaskButton} from './cards.js';
 export {budgetButton};
 
 const marketTitles = {reports: '举报记录', restrictions: '我的限制', delegations: '授权代理', bounties: '开放悬赏', bounty: '悬赏详情'};
-const bountyRules = '无期限、无押金，每人一份明文。发布者按服务器入队顺序审阅，首份通过者独得赏金；无待审时可撤回全额退款。未通过无报酬，失联可能长期锁款。';
+const bountyRules = '无押金，每人一份明文。发布起 14 天截稿，再给 72 小时评审，停机计时。按入队顺序审稿，首份通过者独得赏金，仅中选稿授发布者非独占使用权。无待审可撤，到期无人中选全退。已读内容无法收回。';
 const marketRules = {
   reports: '举报不会自动处罚。创世成员审核全部举报，可限制社交发布或新交易，已有合同仍须履行。节点和备份可读明文。',
   restrictions: '限制期内可申诉一次，由创世成员复核。申诉不暂停限制；多项限制分别解除。',
@@ -156,23 +156,29 @@ $('newBounty').onsubmit = event => {
 };
 function bountyCard(node, row, detail) {
   const {bounty_id, state, publisher, reward_g, review, my_entry} = row;
-  const status = {open: '开放中', awarded: '已发奖', cancelled: '已撤回'};
+  const status = {open: '开放中', reviewing: '已截稿，评审中', refund_due: '评审结束，待退款',
+    expired: '到期已退款', clock_error: '时钟异常，暂停操作', awarded: '已发奖', cancelled: '已撤回'};
+  const active = state === 'open' || state === 'reviewing';
   node.append(text('strong', row.title), text('span', `${status[state]} · ${money(reward_g)}`),
-    text('small', `悬赏 ${bounty_id} · 发布者 ${publisher}`));
+    text('small', `悬赏 ${bounty_id} · 发布者 ${publisher}`),
+    text('small', `截稿 ${row.terms.entry_until} · 评审截止 ${row.terms.review_until}`));
   if (!detail) {
     node.append(marketButton('查看悬赏', () => run(() => loadMarket('bounty', 0, bounty_id))));
     return;
   }
   node.append(text('pre', row.criteria));
   if (row.winner_id) node.append(text('strong', `获奖成员 ${row.winner_id}`));
+  if (row.license) node.append(text('small', `非独占使用权 · 仅限中选稿 ${row.license.entry_id} · 获许可人 ${row.license.beneficiary_id} · 生效 ${row.license.effective_at}`));
   if (row.closing_event_id) node.append(text('small', `结案事件 ${row.closing_event_id}`));
   const entry = review || my_entry;
   if (entry) {
     node.append(text('small', `序号 ${entry.seq} · 提交 ${entry.entry_id} · 作者 ${entry.author}`), text('pre', entry.body));
     if (entry.rejection_reason) node.append(text('pre', `未通过：${entry.rejection_reason}`));
-    else if (my_entry && state === 'open') node.append(text('span', '等待按序验收'));
+    else if (my_entry && active) node.append(text('span', '等待按序验收'));
+    else if (my_entry && state !== 'clock_error' && entry.entry_id !== row.winning_entry_id)
+      node.append(text('span', '未中选，不付款、不授权'));
   }
-  if (state !== 'open') return;
+  if (!active) return;
   if (review) {
     const ref = {bounty_id, entry_id: review.entry_id};
     node.append(marketButton('通过并发奖', () => marketWrite('award-bounty', ref,
@@ -181,7 +187,7 @@ function bountyCard(node, row, detail) {
       `确认拒绝 ${review.entry_id} 并继续审核？不能改选。`, 'bounty'));
   } else if (publisher === member) node.append(marketButton('撤回并退款', () => marketWrite('cancel-bounty', {bounty_id},
     `无待审提交，确认撤回 ${bounty_id} 并退回 ${money(reward_g)}？`, 'bounty')));
-  else if (!my_entry) marketNote(node, '提交明文挑战', body => marketWrite('enter-bounty', {bounty_id, body},
+  else if (state === 'open' && !my_entry) marketNote(node, '提交明文挑战', body => marketWrite('enter-bounty', {bounty_id, body},
     `向 ${publisher} 提交一次？${bountyRules}`, 'bounty'), 8192);
 }
 

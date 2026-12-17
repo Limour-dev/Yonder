@@ -127,7 +127,7 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
         elif action in moderation.FIELDS:
             obj, changes = moderation.mutate(db, actor, action, data, event, now)
         elif action in bounties.FIELDS:
-            obj, changes = bounties.mutate(db, actor, action, data, event)
+            obj, changes = bounties.mutate(db, actor, action, data, event, now)
         elif action in delegation.FIELDS:
             obj, changes = delegated_action(db, actor, action, data, event, now)
         elif action in fund.FIELDS:
@@ -363,7 +363,7 @@ def query(db, actor, action, data, now, funds=None):
     if action in moderation.FIELDS:
         return moderation.query(db, actor, action, data, now, page)
     if action in bounties.FIELDS:
-        return bounties.query(db, actor, action, data, page)
+        return bounties.query(db, actor, action, data, now, page)
     if action == 'delegations':
         return delegation.query(db, actor, data['before'], now, page, execution_clock_ok)
     if action in fund.FIELDS:

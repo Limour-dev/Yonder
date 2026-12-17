@@ -15,6 +15,7 @@ test('Open bounty, delegation and private moderation on Web and CLI', async t =>
   await evaluate(`const bountyForm = q('newBounty').elements; bountyForm.title.value='悬赏'; bountyForm.criteria.value='标准'; bountyForm.reward_g.value=50`);
   await click('#newBounty button');
   await check(`q('marketTitle').textContent === '悬赏详情'`);
+  await check(`q('marketRules').textContent.includes('14 天') && q('marketRows').textContent.includes('评审截止')`);
   const {bounty_id} = cli(['bounties']).items[0];
   cli(['enter-bounty', bounty_id, '--key', 'first'], '<b>first</b>', 'C');
   cli(['enter-bounty', bounty_id, '--key', 'second'], 'second', 'D');
@@ -25,6 +26,7 @@ test('Open bounty, delegation and private moderation on Web and CLI', async t =>
   await check(`q('marketRows').textContent.includes('second')`);
   await click('#marketRows article > button');
   await check(`q('marketRows').textContent.includes('已发奖')`);
+  await check(`q('marketRows').textContent.includes('非独占使用权') && !q('marketRows').textContent.includes('<b>first</b>')`);
   assert.equal(cli(['bounty', bounty_id], '', 'C').my_entry.rejection_reason, '不符合');
 
   const task = cli(['post', 'job', '--criteria', 'text', '--reward', '30', '--deposit', '10', '--key', 'p'], '', 'D');
