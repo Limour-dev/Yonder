@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [228 · 区分项目仓库、创世公会与本地演练](228-guild-links.md)
 - [227 · 精简合同存储、核账与常驻时钟](227-current-storage.md)
 - [188 · 清理单公会库、内部接口与合同回归](188-current-schema.md)
 - [187 · 按主题拆分 Web 冒烟测试](187-web-smoke.md)

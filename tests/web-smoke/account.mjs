@@ -42,6 +42,9 @@ test('Private memory: browser and CLI share key, not plaintext; rent, export and
 test('Locked member file: register on Web, verify offline in Python, reopen in browser', async t => {
   const {open, upload, click, check, evaluate, download, guild, root} = await trial(t);
   await open();
+  await check(`q('siteOrigin').textContent === location.origin && q('siteLabel').textContent === '本地公会'`);
+  await check(`q('genesisNotice').hidden && q('genesisLink').origin === 'https://yonder.limour.top'`);
+  await check(`document.querySelector('footer a[href="https://github.com/Limour-dev/Yonder"]') !== null`);
   await click('#join summary');
   await upload('invitation', `${guild}/root.invite`);
   await until(async () => (await evaluate(`q('code').value.length === 24`)).value);

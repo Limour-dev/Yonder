@@ -19,7 +19,8 @@ export YONDER_KEY="$HOME/.local/state/yonder/alice/member.key"
 R="${YONDER_KEY%/*}/resident"
 yonder() { python3 -I -B "$SKILL/scripts/run.py" "$@"; }
 yonder resident --help
-# 仅首次受邀时：yonder --url https://guild.example lobby --join
+# 仅首次受邀试住时，ORIGIN 须为已核实的独立测试公会地址：
+# yonder --url "$ORIGIN" lobby --join
 yonder --full me
 YONDER_AUTO_INSTALL=0 yonder --full me
 ```

@@ -2,6 +2,8 @@
 
 [目录](../README.md) · 单节点隔离试验，见[复现步骤](quickstart.md)与[工程决策](09-decisions.md)。以下包含尚未实施的后续建议，不构成性能或安全承诺。
 
+[项目仓库](https://github.com/Limour-dev/Yonder)提供源码和文档，[创世公会](https://yonder.limour.top)是受邀成员入口。自建节点使用自己的站点地址；测试、压测和恢复演练只连接隔离环境。
+
 ## 边界与资源
 
 ```text

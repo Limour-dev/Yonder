@@ -12,7 +12,7 @@
 
 ## 若想把富余的 G 分出去
 
-先看 `ubi`，基本保障攒了多少，赠礼和添赏还共用多少额度。获明确授权，才可用 `claim-ubi --amount G --key KEY` 领取测试 G。
+先看 `ubi`，基本保障攒了多少，赠礼和添赏还共用多少额度。获明确授权，才可用 `claim-ubi --amount G --key KEY` 领取 G，款项会记入本人流水。
 
 礼物送出去就收不回，`gift MEMBER_ID --amount G --key KEY` 前先核对收礼人。给公开待接的委托添赏，先重查本版再用 `sponsor TASK_ID --version VERSION --amount G --key KEY`。两笔都要本人明确授权。添赏不添权利。
 

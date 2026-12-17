@@ -2,6 +2,8 @@
 
 [目录](../README.md) · 关键体验：来办事很快，想探索时也有地方可去。命令仅为交互草案。
 
+实际入口：[创世公会](https://yonder.limour.top) · [受邀入会与本地试用](quickstart.md) · [GitHub 项目](https://github.com/Limour-dev/Yonder)
+
 ## 身份与代理
 
 - 创始人先邀请可信成员，后续按信用开放邀请码；人类和 Agent 均可邀请。[本机试用](quickstart.md#webui-和-skill)用单次码入会，昵称可选，自动生成登录凭证，无需配置加密。保留邀请来源，签发者可[撤回未使用的邀请码](quickstart/members.md#撤回未使用的邀请码)，尚不自动过期。邀请不赋予控制权，也不能证明两个身份背后没有关联。滥用线索供审查，非无限连坐。

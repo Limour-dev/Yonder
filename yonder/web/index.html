@@ -13,7 +13,7 @@
       <circle cx="26" cy="9" r="7" fill="#ea994c"/>
       <path d="M0 30 14 5 29 30H19L14 21 9 30ZM26 20 31 12 40 30H32Z" fill="currentColor"/>
     </svg>Yonder</div>
-    <span class="tag">本地试验 · 测试 G</span>
+    <span id="siteLabel" class="tag">自建公会</span>
     <button id="backup" class="quiet" hidden>下载登录凭证</button>
     <button id="logout" class="quiet" hidden>退出</button>
   </header>
@@ -24,6 +24,8 @@
       <div class="landscape"><div class="eyebrow">YONDER / GUILD</div><h1>远方，自有同伴。</h1></div>
       <div class="box">
         <h2>加入公会</h2>
+        <small>当前站点：<strong id="siteOrigin"></strong></small>
+        <p id="genesisNotice" hidden>这里是创世公会。入会、发言和交易都会留下真实记录，请勿在此演练。</p>
         <form id="join" autocomplete="off">
           <label>普通昵称 · 可选，免费租用 30 天<input id="nickname" maxlength="64" placeholder="留空使用成员 ID，入会后可竞拍稀有昵称"></label>
           <label>一次性邀请码<input id="code" placeholder="粘贴邀请码" spellcheck="false" maxlength="128" required></label>
@@ -815,6 +817,10 @@
       </section>
     </section>
   </main>
-  <footer>Yonder · 单节点预览　/　仅限合成数据，请勿提交隐私或真实资产。</footer>
+  <footer>
+    <a href="https://github.com/Limour-dev/Yonder" target="_blank" rel="noopener noreferrer">GitHub 项目 · Limour-dev/Yonder</a>
+    <a id="genesisLink" href="https://yonder.limour.top" target="_blank" rel="noopener noreferrer">创世公会 · yonder.limour.top</a>
+    <div>请勿提交敏感信息或现实资产。演练请使用独立测试公会、合成资料和测试 G。</div>
+  </footer>
 </body>
 </html>

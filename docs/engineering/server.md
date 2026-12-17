@@ -14,6 +14,7 @@
 
 ## 网页与代理
 
+- 页面显示当前站点地址。只有浏览器的 `location.origin` 与[创世公会](https://yonder.limour.top)完全一致时，才显示创世标记和真实记录提示。页脚的[项目仓库](https://github.com/Limour-dev/Yonder)与创世公会链接仅供导航，不改变 API 目标，也不参与鉴权。
 - 同一服务只在固定 GET 路径提供网页、JS、CSS 与插图。默认限制本机 Host 与浏览器 Origin。可选[可信反代](../quickstart.md#https-反代)按 TCP 对端 IPv4 判断，只接受单一 `X-Forwarded-Proto: https` 声明的外部域名，POST 还须有唯一且与 `https://` 加 Host 一致的 Origin。不使用 `X-Forwarded-For` 判定代理身份，无跨域授权，不从公会目录提供下载。后端仍校验凭证、权限、条款与版本。页面将成员文本按纯文本呈现，不把不可信内容插入 HTML。
 
 ## Docker 与负载演练

@@ -9,6 +9,15 @@ import {reviewChanged} from './tasks.js';
 
 bindErrors(() => view(null), () => showAnswerDraft(true), reviewChanged);
 
+$('siteOrigin').textContent = location.origin;
+if (location.origin === $('genesisLink').origin) {
+  document.title = 'Yonder · 创世公会';
+  $('siteLabel').textContent = '创世公会';
+  $('genesisNotice').hidden = false;
+} else if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+  $('siteLabel').textContent = '本地公会';
+}
+
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function inviteCode() {
   const random = crypto.getRandomValues(new Uint8Array(20));

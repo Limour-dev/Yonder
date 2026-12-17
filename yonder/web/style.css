@@ -7,6 +7,7 @@ header { min-height: 96px; }
 .brand { font: bold 32px Georgia, serif; gap: 10px; letter-spacing: -1px; margin-right: auto; }
 small, footer, .tag { font-size: 13px; color: #546a67; }
 footer { margin: 32px 0; text-align: center; }
+footer a { display: inline-block; margin: 4px 10px; color: var(--teal); text-underline-offset: 3px; }
 .tag, .badge { font-size: 13px; padding: 4px 12px; border-radius: 18px; background: #e2eee5; color: #1a6052; }
 .panel { background: #fffefa; border-radius: 18px; border: 1px solid var(--line); box-shadow: 0 4px 12px #123b3807; }
 .gate { display: grid; grid-template-columns: 1fr 1fr; min-height: 540px; overflow: hidden; margin: 4vh 0; box-shadow: 0 24px 70px #21423e12; }
