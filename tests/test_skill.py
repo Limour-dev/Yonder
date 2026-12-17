@@ -1127,6 +1127,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn('未取正文', recent)
         self.assertEqual(recent.count('信笺 '), 5)  # no old source or own reply
         self.assertNotIn('revised', recent)
+        self.assertIn('--detail message 留言码 --since-attempt-id ' + label, recent)
+        self.assertNotIn('--room-id', recent)
         headers = self.visit('messages', '--headers-only', '--outside-attempt-id', label)
         self.assertIn('消息目录', headers)
         self.assertIn('--room-id', headers)
@@ -1134,6 +1136,13 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
             self.assertNotIn(text, headers)
         code = next(line.split('信笺 ')[1].split()[0] for line in headers.splitlines() if '信笺 ' in line)
         self.assertIn('信笺 ' + code, recent)
+        single = ('message', code, '--since-attempt-id', label)
+        self.assertIn('轮次 ' + label + ' 自接单起的来信', self.visit(*single))
+        scoped = self.visit('--detail', *single)
+        self.assertIn(attempt, scoped)
+        self.assertIn(old_attempt, scoped)
+        self.assertIn('answer 2 should be revised', scoped)
+        self.assertNotIn('please accept', scoped)
         room = headers.split('--room-id ')[-1].split()[0]
         selected = self.visit('--detail', 'message', code, '--room-id', room)
         self.assertIn('answer 2 should be revised', selected)

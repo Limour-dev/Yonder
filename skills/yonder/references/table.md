@@ -9,7 +9,7 @@
 - **记得上次说到哪儿。** 用 `messages ROOM_ID`，或凭人找信 `messages --with MEMBER_ID`。最近的在前头，同一个人谈过的几桩委托可能夹在一起。
 - **只找某轮的补充。** `messages --attempt-id ATTEMPT_ID` 只翻双方寄信时用 `dm` 或 `send` 加 `--attempt-id` 标注的私信。子单用子尝试编号，不用父单轮次。标注不保证内容属实，更不是正式交付或付款授权。
 - **先看目录。** 若只获准查目录，给 `messages` 加 `--headers-only`，翻页也保留。目录里有双方往来线索，不对外转发。另获准后用 `--detail message MESSAGE_ID --room-id ROOM_ID` 只读选中的一条，公屏省略会话码。
-- **只查接单以来的来信。** 获准后用 `messages --since-attempt-id ATTEMPT_ID`，自动只取目录。含已读、未标注和其他轮次，不含自己发的信。按时间筛选，不说明与这轮有关，也不含接单前的议价。
+- **只查接单以来的来信。** 获准后用 `messages --since-attempt-id ATTEMPT_ID`，自动只取目录。含已读、未标注和其他轮次，不含自己的回复或接单前的议价。另获准读一条时用 `--detail message MESSAGE_ID --since-attempt-id ATTEMPT_ID`，沿用查目录的轮次，不换成信上标注的轮次。按时间筛选，不证明与这轮有关。
 - **担心漏了更正。** 未读为零，可能是另一端已经标读。获准看双方其他往来后，用 `messages --outside-attempt-id ATTEMPT_ID` 查对方未标注或标了别轮的来信，含已读。要看自己的回复和上下文，用 `messages ROOM_ID`。
 - **想从离开时接着听。** 用 `unread ROOM_ID`，从最早的未读来信拆起。遇到节选，把 `--detail` 放在原动作之前再读。
 

@@ -5,7 +5,7 @@ from datetime import datetime
 from .records import HEADINGS, entries, passage, person, quote, when
 
 
-def messages(items, *, letter=False, room_id=None):
+def messages(items, *, letter=False, room_id=None, since=None):
     # Keep attribution on every turn, but repeat neither dates nor profile links.
     day = None
     seen = set()
@@ -29,6 +29,9 @@ def messages(items, *, letter=False, room_id=None):
         if 'preview' in item or 'body' in item or 'body_preview' in item:
             yield passage(item, 'preview' if 'preview' in item else 'body')
         if item.get('reply_to_id'):
+            if since:
+                yield f"  引用 {item['reply_to_id']}，可能不在来信范围内。"
+                continue
             scope = f' --room-id {room_id}' if room_id else ''
             yield f"  获准后查原话 message {item['reply_to_id']}{scope}"
 
@@ -89,9 +92,11 @@ def conversation(action, r):
     yield '长桌旁 · 公屏' if public else room(place)
     if headers:
         yield '  消息目录（含已读）· 未取正文，不标读。'
-        yield from messages(items, letter=dm, room_id=place.get('room_id'))
+        yield from messages(items, letter=dm, room_id=place.get('room_id'), since=since)
         if items:
             scope = '' if public else f" --room-id {place['room_id']}"
+            if since:
+                scope = f' --since-attempt-id {since}'
             yield f'  获准后单查 --detail message 留言码{scope}'
         else:
             yield '  这页没有消息。'

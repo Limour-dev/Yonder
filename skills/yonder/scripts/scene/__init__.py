@@ -104,7 +104,10 @@ def lines(action, r):
         code = r['room_id']
         public = code == 'public'
         yield '长桌旁 · 公屏' if public else f'会话 {code} · 单条原文，不标读'
-        yield from messages([r], room_id=None if public else code)
+        since = r.get('since_attempt_id')
+        if since:
+            yield f'轮次 {since} 自接单起的来信，不一定与本轮有关。'
+        yield from messages([r], room_id=None if public else code, since=since)
         send = 'chat' if public else 'send ' + code
         yield f"获准后回复 {send} --reply-to {r['message_id']} --key KEY"
     elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',

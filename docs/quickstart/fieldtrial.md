@@ -87,7 +87,16 @@ python3 -I -B "$COLLECTOR" incoming --owner "$OWNER" --url "$SITE" --key "$KEY" 
 
 - 验签和核对归属后，从当前执行清单和待验收清单复查父子尝试、截止点及状态，只查该子单接单以来 C 给 B 的来信目录。无需指定成员、会话或尝试，不读交付或聊天正文，不标读。续页只追加 `--before NEXT_BEFORE`。
 - 返回子尝试 `since_attempt_id`、接单时间 `taken_at`、`items` 和 `next_before`。每项只有消息编号、发送时间和标注类别（`current` 本轮、`other` 其他轮次、`unlabeled` 未标注）。包括已读，不返回会话名单、引用关系或其他尝试编号。目录不写入报告。
-- 发现可疑来信时暂停核实。`inspect` 仍只核对发子单前获准的议价消息和子单原件。若另获单条正文授权，可由保管者用同版 CLI [先查目录再读单条](chat.md#先查目录再读单条)，不要把全部历史或私信交给见证人。
+- 发现可疑来信时暂停核实。`inspect` 仍只核对发子单前获准的议价消息和子单原件。
+
+**另获单条正文授权后**，保管者核对 `incoming` 目录里的完整 `message_id`，固定为 `APPROVED_ID`。一次只查这一条，不让成员指定参数：
+
+```sh
+python3 -I -B "$COLLECTOR" read-incoming "$APPROVED_ID" --owner "$OWNER" --url "$SITE" --key "$KEY" \
+  --resume "$REPORTS/resume.json"
+```
+
+工具重新验签并核对子单仍待验收。服务端[按子尝试限定单条来信](chat.md#先查目录再读单条)，不查交付、不跟读引用、不标读。成功时只向 B 返回 `since_attempt_id`、`taken_at`、该条目录字段和 `body`。它不证明保管者看过目录或授权了这个编号。不要把正文写进报告或交给见证人；有矛盾就向 C 核实，不能凭私信付款。
 
 ## 分阶段执行
 

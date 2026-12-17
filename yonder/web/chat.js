@@ -62,13 +62,13 @@ function chatLine(item, origin, room) {
   return line;
 }
 
-function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, room_id, attempt) {
+function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, source, attempt) {
   const label = !attempt_id ? '未标注' : attempt_id === attempt ? '本轮' : `其他轮次 ${attempt_id}`;
   const row = text('div', '', 'chatLine');
   const body = text('pre', '');
   body.hidden = true;
   const open = socialButton('查看这条正文', async () => {
-    body.textContent = body.hidden ? (await api('message', {room_id, message_id})).body : '';
+    body.textContent = body.hidden ? (await api('message', {...source, message_id})).body : '';
     body.hidden = !body.hidden;
     open.textContent = body.hidden ? '查看这条正文' : '收起正文';
   });
@@ -116,7 +116,9 @@ function bindDirectory(peer, attempt) {
     } else more.remove();
     if (!page.room) panel.append(text('p', '暂无双方私聊。'));
     else if (!page.items.length) panel.append(text('p', '这个范围内暂无消息。'));
-    for (const item of page.items) panel.append(directoryLine(item, page.room.room_id, attempt));
+    for (const item of page.items) {
+      panel.append(directoryLine(item, since ? target : {room_id: page.room.room_id}, attempt));
+    }
     if (page.next_before) {
       more = socialButton('更早的私信目录', () => load(button, page.next_before));
       panel.append(more);

@@ -66,7 +66,10 @@ def conversations(commands):
                              help='reference a message in this conversation; does not copy text or attempt label')
     message = commands.add_parser('message', help='read one message in its conversation without marking read')
     message.add_argument('message_id')
-    message.add_argument('--room-id', default=argparse.SUPPRESS, help='required for DMs and groups; omit for public chat')
+    source = message.add_mutually_exclusive_group()
+    source.add_argument('--room-id', default=argparse.SUPPRESS, help='DM or group room; omit both options for public chat')
+    source.add_argument('--since-attempt-id', default=argparse.SUPPRESS,
+                        help='only an incoming DM since this attempt was taken, regardless of label or read state')
     for command in (dm, send):
         command.add_argument('--attempt-id', default=argparse.SUPPRESS,
                              help='label this DM with a commission attempt between the two parties')

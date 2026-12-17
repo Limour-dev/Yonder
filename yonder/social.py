@@ -21,6 +21,7 @@ MESSAGES = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,
                      EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published
               FROM messages m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
               WHERE m.room_id=?'''
+SINCE_TAKE = ' AND m.sender=? AND m.sent_at>=?'
 ROOM_FIELDS = 'p.seq,p.room_id,r.kind,r.title,p.read_seq'
 ROOM_FROM = 'FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.member_id=?'
 ROOMS = f'''SELECT {ROOM_FIELDS},
@@ -79,8 +80,13 @@ def message(row):
     return item
 
 
-def find_message(db, room_id, message_id, now):
-    row = db.execute(MESSAGES + ' AND m.message_id=?', (now, room_id, message_id)).fetchone()
+def find_message(db, room_id, message_id, now, *, incoming_since=None):
+    sql = MESSAGES + ' AND m.message_id=?'
+    params = (now, room_id, message_id)
+    if incoming_since is not None:
+        sql += SINCE_TAKE
+        params += incoming_since
+    row = db.execute(sql, params).fetchone()
     if not row:
         raise Problem('not_found', 'check the message ID in this conversation', 404)
     return message(row)
@@ -171,27 +177,34 @@ def query(db, actor, action, data, now, page, page_size):
         result['total_unread'] = db.execute(f'SELECT coalesce(sum(unread),0) FROM ({ROOMS})', (actor,)).fetchone()[0]
         return result
     room_id = data.get('room_id', 'public')
-    if action == 'message':
-        if room_id != 'public':
-            membership(db, actor, room_id)
-        return {'room_id': room_id} | find_message(db, room_id, data['message_id'], now)
     scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'since_attempt_id', 'headers_only')
              if key in data}
     outside = scope.get('outside_attempt_id')
     since = scope.get('since_attempt_id')
     attempt = since or outside or scope.get('attempt_id')
-    if action == 'messages' and (attempt or 'member_id' in data):
+    incoming_since = None
+    if attempt or 'member_id' in data:
         if attempt:
             peer, taken_at = attempt_context(db, actor, attempt)
             if since:
-                # A time window spans unrelated work. Never return bodies in this mode.
-                scope.update(headers_only=True, taken_at=taken_at)
+                incoming_since = (peer, taken_at)
+                scope['taken_at'] = taken_at
+                if action == 'messages':
+                    # The directory spans unrelated work. Only a separate single read may return a body.
+                    scope['headers_only'] = True
         else:
             peer = data['member_id']
         _, room_id = find_dm(db, actor, peer)
         if room_id is None:
             # No public fallback, membership probe or room creation on a history lookup.
+            if action == 'message':
+                raise Problem('not_found', 'check the message ID in this conversation', 404)
             return scope | {'room': None, 'items': [], 'next_before': None}
+    if action == 'message':
+        if room_id != 'public':
+            membership(db, actor, room_id)
+        item = find_message(db, room_id, data['message_id'], now, incoming_since=incoming_since)
+        return scope | {'room_id': room_id} | item
     room = {'kind': 'public'}
     if room_id != 'public':
         room = membership(db, actor, room_id, count_unread=not attempt)
@@ -211,9 +224,9 @@ def query(db, actor, action, data, now, page, page_size):
         sql, params = HEADERS, [room_id]
     else:
         sql, params = MESSAGES, [now, room_id]
-    if since:
-        sql += ' AND m.sender=? AND m.sent_at>=?'
-        params.extend((peer, taken_at))
+    if incoming_since is not None:
+        sql += SINCE_TAKE
+        params.extend(incoming_since)
     elif outside:
         # IS NOT includes unlabelled mail (NULL). Search both sides of the read cursor.
         sql += ' AND m.sender!=? AND m.attempt_id IS NOT ?'

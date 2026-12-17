@@ -128,6 +128,7 @@ class FieldTrial(HTTPSCase):
             ('resume', '{"action":"messages"}', 'not allowed'),
             ('resume', '{"action":"inspect"}', 'not allowed'),
             ('resume', '{"action":"incoming"}', 'not allowed'),
+            ('resume', '{"action":"read-incoming"}', 'not allowed'),
             ('resume', '{"action":"message"}', 'not allowed'),
             ('resume', '{"action":"article"}', 'not allowed'),
             ('reuse', '{"action":"work"}', 'not allowed'),
@@ -158,10 +159,13 @@ class FieldTrial(HTTPSCase):
                 '--resume', self.root / 'resume')
         note = self.cli('C', 'dm', b, '--key', 'update', '--attempt-id', child, '--reply-to', price['message_id'],
                         body=b'correction')
-        self.cli('B', 'send', price['room_id'], '--key', 'own', body=b'own reply')
+        own = self.cli('B', 'send', price['room_id'], '--key', 'own', body=b'own reply')
+        single = ('read-incoming', *args[1:])
         self.relay.requests.clear()
         self.trial(*args, '--before', '-1', standalone=True, error='invalid cursor')
         self.trial(*args, '--messages', late, standalone=True, error='unrecognized arguments')
+        self.trial(*single, 'short', standalone=True, error='expected full message ID')
+        self.trial(*single, late, note['message_id'], standalone=True, error='unrecognized arguments')
         self.assertFalse(self.relay.requests)
         page = self.trial(*args, standalone=True)
         self.assertEqual([p for p, _ in self.relay.requests if p != '/v1/challenge'],
@@ -176,7 +180,20 @@ class FieldTrial(HTTPSCase):
             self.assertEqual(set(item), {'message_id', 'sent_at', 'label'})
         earlier = self.trial(*args, '--before', str(note['seq']), standalone=True)
         self.assertEqual(earlier['items'], page['items'][1:])
-        return args
+        for excluded in (price, own):
+            self.trial(*single, excluded['message_id'], standalone=True, error='message failed (404)')
+        before = self.cli('B', 'inbox')
+        self.relay.requests.clear()
+        selected = (*single, note['message_id'])
+        result = self.trial(*selected, standalone=True, stdin='{"action":"accept"}')
+        self.assertEqual([p for p, _ in self.relay.requests if p != '/v1/challenge'],
+                         ['/v1/me', '/v1/work', '/v1/reviews', '/v1/message'])
+        self.assertEqual(json.loads(self.relay.requests[-1][1]),
+                         dict(since_attempt_id=child, message_id=note['message_id']))
+        self.assertEqual(result, page['items'][0] | dict(since_attempt_id=child, taken_at=page['taken_at'],
+                                                        body='correction'))
+        self.assertEqual(self.cli('B', 'inbox'), before)
+        return args, selected
 
     def check_inspection(self, b, c, price, agree, rejected):
         resume = self.root / 'resume'
@@ -259,7 +276,7 @@ class FieldTrial(HTTPSCase):
         self.capture('resume')
         self.capture('resume', error='FileExistsError')
         late = self.cli('C', 'dm', b, '--key', 'late', body=b'after posting')['message_id']
-        incoming = self.check_incoming(b, child, late, price)
+        incoming, selected = self.check_incoming(b, child, late, price)
         inspect = self.check_inspection(b, c, price, agree, {
             (other_dm, reply): 'both sides', (price['message_id'], reply): 'reply outside selection',
             (price['message_id'], intro): 'message failed (404)',
@@ -270,6 +287,7 @@ class FieldTrial(HTTPSCase):
         self.assertEqual(self.cli('B', *child_accept), self.cli('B', *child_accept))
         self.relay.requests.clear()
         self.trial(*incoming, standalone=True, error='child_reviews')
+        self.trial(*selected, standalone=True, error='child_reviews')
         self.assertNotIn('/v1/messages', [p for p, _ in self.relay.requests])
         self.trial(*inspect, standalone=True, error='child_reviews')
         self.assertNotIn('/v1/message', [p for p, _ in self.relay.requests])

@@ -146,7 +146,8 @@ test('Worker profile: return to the same review despite a newer delivery, disput
     !q('dmDirectory').textContent.includes('更正')`);
   await click('#dmDirectory .chatLine button');
   await check(`mailReads.length === 2 && mailReads[1][0] === '/v1/message' &&
-    mailReads[1][1].room_id === '${correction.room_id}' && mailReads[1][1].message_id === '${correction.message_id}' &&
+    mailReads[1][1].since_attempt_id === '${current.attempt_id}' && !mailReads[1][1].room_id &&
+    mailReads[1][1].message_id === '${correction.message_id}' &&
     q('dmDirectory').innerText.includes('更正：第三页') && q('body').textContent === '第二轮交付'`);
   await click('#reload');
   await check(`q('dmDirectory').hidden && !q('dmDirectory').childElementCount && mailReads.length === 2`);

@@ -288,6 +288,8 @@ class Social(GuildTest):
         old = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
         first = dict(before=0, since_attempt_id=old)
         self.assertIsNone(self.call(self.a, 'messages', first)['room'])
+        public = self.call(self.b, 'chat', dict(body='public'))
+        self.reject('not_found', self.a, 'message', dict(since_attempt_id=old, message_id=public['message_id']))
         self.assertFalse(self.call(self.a, 'inbox', dict(before=0))['items'])
         early = self.call(self.b, 'dm', dict(member_id=self.aid, body='old note'))
         room = dict(room_id=early['room_id'])
@@ -303,7 +305,7 @@ class Social(GuildTest):
         answer = self.call(self.b, 'send', room | dict(body='reply', attempt_id=current), 'answer')
         for i in range(20):
             self.call(self.b, 'send', room | dict(body=str(i)), str(i))
-        self.call(self.c, 'dm', dict(member_id=self.aid, body='different peer'))
+        other = self.call(self.c, 'dm', dict(member_id=self.aid, body='different peer'))
         page = self.call(self.a, 'messages', query)
         self.assertEqual(page['taken_at'], self.now)
         self.assertIs(page['headers_only'], True)
@@ -320,9 +322,20 @@ class Social(GuildTest):
         reverse, = self.call(self.b, 'messages', query)['items']
         self.assertEqual(reverse['message_id'], own['message_id'])
         self.reject('not_found', self.c, 'messages', query)
+        selected = dict(since_attempt_id=current, message_id=wrong['message_id'])
+        item = self.call(self.a, 'message', selected)
+        self.assertEqual((item['body'], item['attempt_id'], item['since_attempt_id'], item['taken_at']),
+                         ('correction', old, current, self.now))
+        reverse = selected | dict(message_id=own['message_id'])
+        self.assertEqual(self.call(self.b, 'message', reverse)['body'], 'question')
+        for excluded in (early, own, public, other):
+            self.reject('not_found', self.a, 'message', selected | dict(message_id=excluded['message_id']))
+        self.reject('not_found', self.c, 'message', selected)
+        self.assertEqual(self.call(self.a, 'messages', query), page)
         for extra in (room, dict(member_id=self.bid), dict(attempt_id=current), dict(outside_attempt_id=current),
                       dict(headers_only=False), dict(taken_at=self.now)):
             self.reject('invalid_fields', self.a, 'messages', query | extra)
+            self.reject('invalid_fields', self.a, 'message', selected | extra)
 
     def test_outside_attempt_pages_incoming_history_across_the_read_cursor(self):
         task = self.call(self.a, 'post', POST)['task_id']

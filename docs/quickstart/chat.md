@@ -160,13 +160,17 @@ CLI 和 Skill 的 `messages` 可加 `--headers-only`，继续使用原来的查�
 ```sh
 # 自本轮接单起的来信，始终只取目录
 python3 -m yonder messages --since-attempt-id CHILD_ATTEMPT_ID
+# 另获准阅读其中一条：保留查目录的子尝试编号，不换成信上标注的编号
+python3 -m yonder message MESSAGE_ID --since-attempt-id CHILD_ATTEMPT_ID
 # 也可按原筛选查目录
 python3 -m yonder messages --headers-only --attempt-id CHILD_ATTEMPT_ID
 python3 -m yonder messages --headers-only --outside-attempt-id CHILD_ATTEMPT_ID
 python3 -m yonder messages --headers-only --with C_MEMBER_ID
-# 另获准后，用返回的 room.room_id 和选中的 message_id 查一条
+# 其他目录：另获准后，用返回的 room.room_id 和选中的 message_id 查一条
 python3 -m yonder message MESSAGE_ID --room-id ROOM_ID
 ```
+
+从接单以来的来信目录展开正文时，网页也用 `message --since-attempt-id` 对应的查询。服务端按原尝试复查双方、发信人和接单时间，编号不在范围内就返回 `not_found`，不会改查整段会话或公屏。`since_attempt_id` 是查询范围，`attempt_id` 是发信人选填的标注。不要和 `--room-id` 混用，也不要在单查失败后改用更宽的范围。引用不自动展开。
 
 目录也适用于指定会话及公屏。翻页保留 `--headers-only` 和原筛选，追加 `--before NEXT_BEFORE`。服务端不返回消息正文或节选；会话名单、未读数和消息间的引用仍可能暴露联系，不能公开转发。目录和单查都不标读，不替代正式交付或付款授权。**目录不是受限凭证**，宿主应限制可执行的命令和参数。
 

@@ -259,20 +259,30 @@ def query_input(scope, stream):
     return action, params
 
 
-def incoming_headers(read, checkpoint, before):
-    # Recheck only the pending summaries. Directory access does not authorize reading the delivery.
+def incoming_mail(read, checkpoint, *, before=0, message_id=None):
+    # Neither directory nor single-message access authorizes reading the delivery.
     facts, _, child = resume_summary(read, checkpoint)
     attempt = facts['child']
-    page = read('messages', before=before, since_attempt_id=attempt, headers_only=True)
-    expect(page, since_attempt_id=attempt, headers_only=True)
-    items = []
-    for item in page['items']:
+    if message_id is None:
+        result = read('messages', before=before, since_attempt_id=attempt, headers_only=True)
+        expect(result, headers_only=True)
+    else:
+        result = read('message', message_id=message_id, since_attempt_id=attempt)
+        expect(result, message_id=message_id)
+    expect(result, since_attempt_id=attempt)
+    taken = result['taken_at']
+
+    def header(item):
         expect(item, sender=child['worker'])
-        require(item['sent_at'] >= page['taken_at'], 'unexpected earlier message')
+        require(item['sent_at'] >= taken, 'unexpected earlier message')
         label = item.get('attempt_id')
-        items.append(dict(message_id=item['message_id'], sent_at=item['sent_at'],
-                          label='current' if label == attempt else 'other' if label else 'unlabeled'))
-    return dict(since_attempt_id=attempt, taken_at=page['taken_at'], items=items, next_before=page['next_before'])
+        return dict(message_id=item['message_id'], sent_at=item['sent_at'],
+                    label='current' if label == attempt else 'other' if label else 'unlabeled')
+
+    scope = dict(since_attempt_id=attempt, taken_at=taken)
+    if message_id is not None:
+        return scope | header(result) | {'body': result['body']}
+    return scope | dict(items=[header(m) for m in result['items']], next_before=result['next_before'])
 
 
 def inspect_child(read, checkpoint, message_ids):
@@ -317,18 +327,23 @@ def collect(args):
                 'provide 2 to 20 distinct full message IDs')
     if args.command == 'incoming':
         require(0 <= args.before <= 10**15, 'invalid cursor')
-    if args.command in ('incoming', 'inspect'):
+    if args.command == 'read-incoming':
+        require(re.fullmatch('[0-9a-f]{32}', args.message_id), 'expected full message ID')
+    after_resume = args.command in ('incoming', 'read-incoming', 'inspect')
+    if after_resume:
         checkpoint, public, _ = signed_report(args.resume)
         expect(checkpoint, phase='resume')
         require(public.public_bytes_raw() == member.public, 'resume signing key mismatch')
     me, read = reader(member, args.url)
-    if args.command in ('query', 'incoming', 'inspect'):
+    if args.command == 'query' or after_resume:
         require(args.owner == f"{me['guild_id']}:{me['member_id']}", 'owner mismatch')
 
-    if args.command in ('incoming', 'inspect'):
+    if after_resume:
         expect(checkpoint, guild=me['guild_id'], member=me['member_id'])
         if args.command == 'incoming':
-            return incoming_headers(read, checkpoint, args.before)
+            return incoming_mail(read, checkpoint, before=args.before)
+        if args.command == 'read-incoming':
+            return incoming_mail(read, checkpoint, message_id=args.message_id)
         return inspect_child(read, checkpoint, ids)
     if args.command == 'query':
         result = read(action, **params)
@@ -359,11 +374,14 @@ def add_commands(commands):
     inspect.add_argument('--messages', nargs='+', required=True, metavar='ID', help='approved negotiation message IDs')
     incoming = commands.add_parser('incoming', help='after resume, list incoming headers since the child was taken')
     incoming.add_argument('--before', type=int, default=0, help='next_before from the previous page')
-    for command in (incoming, inspect):
+    single = commands.add_parser('read-incoming', help='after resume, read one approved incoming DM since child take')
+    single.add_argument('message_id', help='approved full message ID from incoming')
+    after_resume = (incoming, single, inspect)
+    for command in after_resume:
         command.add_argument('--resume', type=Path, required=True, help='your signed resume report')
-    for command in (query, incoming, inspect):
+    for command in (query, *after_resume):
         command.add_argument('--owner', required=True, help='verified guild_id:member_id from check')
-    for command in (check, capture, query, incoming, inspect):
+    for command in (check, capture, query, *after_resume):
         command.add_argument('--url', required=True)
         command.add_argument('--key', type=Path, required=True)
     capture.add_argument('phase', choices=ROLES)
