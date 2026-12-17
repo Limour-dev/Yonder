@@ -7,6 +7,8 @@ from yonder.store import backup, connect
 
 
 class Arbitration(ContractCase):
+    policy = dict(asset_limit_g=700, gift_threshold_g=900)
+
     def setUp(self):
         super().setUp()
         self.jurors = [key_hash() for _ in range(3)]
@@ -94,16 +96,14 @@ class Arbitration(ContractCase):
             with self.assertRaises(sqlite3.IntegrityError):
                 self.call(None, 'scan')
             db.execute('DROP TRIGGER interrupt')
-        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 600)
-        self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 1000)
-        self.assertEqual(self.call(self.b, 'ubi')['owned_g'], 900)
-        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 200)
+        self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
+        self.assert_assets(self.b, 700, frozen=200, escrow=200)
         self.reject('state_changed', self.a, 'arbitrate', self.request)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.assertEqual(self.show()['closing']['worker_reward_g'], 100)
         self.assertEqual(self.call(self.b, 'show', self.task)['closing']['deposit_returned_g'], 200)
-        self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 500)
-        self.assertEqual(self.call(self.b, 'ubi')['owned_g'], 1000)
+        self.assert_assets(self.a, 500)
+        self.assert_assets(self.b, 1000, giftable=100)
         self.assertEqual(inspect_guild(snapshot)['arbitration_timers']['active_count'], 0)
         self.assert_ledger(6000)
 
@@ -292,10 +292,14 @@ class Arbitration(ContractCase):
                 self.call(last, 'vote', vote)
             db.execute('DROP TRIGGER interrupt')
         self.assertEqual(self.show()['arbitration']['vote_count'], 2)
-        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 600)
+        self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
+        self.assert_assets(self.b, 700, frozen=200, escrow=200)
         receipt = self.call(last, 'vote', vote)
         self.assertEqual((receipt['worker_reward_g'], receipt['total_deposit_g']), (100, 200))
         self.assertEqual(self.show()['closing']['prior_forfeit_g'], 100)
+        self.assertEqual(self.call(last, 'vote', vote), receipt)
+        self.assert_assets(self.a, 1000, giftable=100)
+        self.assert_assets(self.b, 1000, giftable=100)
         self.assert_ledger(6000)
 
     def extended_rules(self):
@@ -321,8 +325,8 @@ class Arbitration(ContractCase):
         self.assertEqual(info['status'], 'appealable')
         self.assertEqual(info['initial']['appeal_until'], at(20))
         self.assertEqual(info['initial']['decision_id'], receipt['event_id'])
-        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
-        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
+        self.assert_assets(self.b, 900, frozen=100, escrow=100, giftable=100)
         decision = self.ref | dict(decision_id=receipt['event_id'])
         self.appeal = decision | dict(body='private request for review')
 
@@ -424,7 +428,8 @@ class Arbitration(ContractCase):
         award = self.call(last, 'vote', new_vote)
         self.assertEqual(self.call(last, 'vote', new_vote), award)
         self.assertEqual(self.show()['closing']['closing_event_id'], award['closing_event_id'])
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
+        self.assert_assets(self.a, 500)
+        self.assert_assets(self.b, 1500, giftable=600)
         self.assertEqual(len(self.show()['arbitration']['ballots']), 3)
         self.assert_ledger(11000)
 
@@ -440,11 +445,21 @@ class Arbitration(ContractCase):
                 self.call(None, 'scan')
             db.execute('DROP TRIGGER interrupt')
         self.assertEqual(self.show()['arbitration']['status'], 'pending_release')
-        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
+        self.assert_assets(self.b, 900, frozen=100, escrow=100, giftable=100)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.reject('state_changed', self.b, 'appeal', self.appeal)
-        self.assertEqual(self.call(self.a, 'wallet')['available_g'], 625)
+        self.assert_assets(self.a, 625)
+        self.assert_assets(self.b, 1375, giftable=475)
+        self.now = at(20 + 86400)
+        self.assert_assets(self.a, 625, pending=10)
+        recipient = self.call(self.c, 'me')['member_id']
+        self.reject('gift_limit', self.a, 'gift', dict(member_id=recipient, amount_g=1))
+        self.reject('gift_limit', self.b, 'gift', dict(member_id=recipient, amount_g=476))
+        self.call(self.b, 'gift', dict(member_id=recipient, amount_g=475))
+        self.assert_assets(self.b, 900)
+        self.assert_assets(self.c, 1475, giftable=575)
         self.assert_ledger(11000)
 
     def test_parties_can_settle_after_two_split_votes(self):

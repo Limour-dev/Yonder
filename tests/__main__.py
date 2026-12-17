@@ -28,6 +28,12 @@ CONTRACTS = {'tests.test_' + name for name in
              ('market', 'fund', 'income', 'cancel', 'timed', 'abandon', 'extend', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
 SOCIAL = {'tests.test_social', 'tests.test_cooperation', 'tests.test_collective', 'tests.test_spaces',
           'tests.test_work_items', 'tests.test_peers', 'tests.test_polls'}
+DISPUTE_CLI = {
+    'tests.test_cli.TwoClients.test_extend_then_dispute_and_settle_across_snapshots',
+    'tests.test_cli.TwoClients.test_arbitration_full_refund_and_replay_after_restore',
+    'tests.test_cli.TwoClients.test_arbitration_replacement_and_appeal_restore',
+    'tests.test_cli.TwoClients.test_fallback_cli_duration_and_restart_guard_without_panel',
+}
 # Narrow only known boundaries. Shared code (service, schema, store, common) defaults to all.
 IMPACT = {
     'skills/yonder/scripts/run.py': {'tests.test_skill', 'tests.test_resident', 'tests.test_cooperation'},
@@ -45,6 +51,7 @@ IMPACT = {
     'yonder/bounties.py': {'tests.test_market', 'tests.test_income', 'tests.test_identity'},
     'yonder/income.py': {'tests.test_market', 'tests.test_income', 'tests.test_fund', 'tests.test_dispute', 'tests.test_arbitration',
                          'tests.test_abandon', 'tests.test_service', 'tests.test_identity',
+                         *DISPUTE_CLI,
                          'tests.test_cli.TwoClients.test_worker_claim_after_snapshot_and_replay'},
     'yonder/fund.py': {'tests.test_fund', 'tests.test_income', 'tests.test_arbitration', 'tests.test_cancel', 'tests.test_identity'},
     'yonder/memory.py': {'tests.test_memory', 'tests.test_service', 'tests.test_identity',
@@ -87,10 +94,7 @@ IMPACT = {
         'tests.test_service',
         'tests.test_rotate.RotateCLI',
         'tests.test_cli.TwoClients.test_subcontract_after_snapshot_and_parent_abandonment',
-        'tests.test_cli.TwoClients.test_extend_then_dispute_and_settle_across_snapshots',
-        'tests.test_cli.TwoClients.test_arbitration_full_refund_and_replay_after_restore',
-        'tests.test_cli.TwoClients.test_arbitration_replacement_and_appeal_restore',
-        'tests.test_cli.TwoClients.test_fallback_cli_duration_and_restart_guard_without_panel',
+        *DISPUTE_CLI,
         'tests.test_cli.TwoClients.test_worker_claim_after_snapshot_and_replay',
     },
     'yonder/names.py': {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery',

@@ -716,6 +716,10 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('A', 'profile', ids['C'])['closed_counts'],
                          dict(accepted=1, settled=0, abandoned=0, timed_out=0))
 
+    def check_dispute_assets(self, publisher, worker):
+        for actor, owned in (('A', publisher), ('B', worker)):
+            self.assertEqual(self.cli(actor, 'ubi')['owned_g'], owned)
+
     def test_fallback_cli_duration_and_restart_guard_without_panel(self):
         self.join_members('B')
         options = ['--duration-seconds', '600', '--fallback-seconds', '300']
@@ -732,6 +736,7 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', *args, body=b'no reply'), receipt)
         timer = self.cli('A', 'show', task)['auto_release']
         self.assertEqual((timer['release_at'], timer['publisher_refund_g']), (receipt['release_at'], 0))
+        self.check_dispute_assets(1000, 1000)
 
     def test_arbitration_replacement_and_appeal_restore(self):
         ids = self.join_members('B', 'C', 'D', 'E', 'F', 'G', 'H', 'I')
@@ -762,6 +767,7 @@ class TwoClients(ClientCase):
                      '--key', 'v', body=b'yes')
         self.restore_snapshot('reviewed')
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1500)
+        self.check_dispute_assets(500, 1500)
         self.assertEqual(self.cli('A', 'show', task)['arbitration']['status'], 'awarded')
 
     def test_arbitration_full_refund_and_replay_after_restore(self):
@@ -787,6 +793,7 @@ class TwoClients(ClientCase):
             closing = self.cli(actor, 'show', task)['closing']
             self.assertEqual(closing['closing_event_id'], receipt['closing_event_id'])
             self.assertEqual(self.cli(actor, 'wallet')['available_g'], 1000)
+        self.check_dispute_assets(1000, 1000)
 
     def test_worker_claim_after_snapshot_and_replay(self):
         self.join_members('B')
@@ -863,6 +870,7 @@ class TwoClients(ClientCase):
         for hidden in (body, 'done', offer['event_id'], 'publisher_refund_g'):
             self.assertNotIn(hidden, str(incoming))
         self.restore_snapshot('pending', '--resume-timers')
+        self.check_dispute_assets(1000, 1000)
         self.assertEqual(self.cli('A', 'reviews'), pending)
         self.assertEqual(self.cli('B', 'deliveries'), pending)
         self.assertEqual(self.cli('B', 'disputes'), incoming)
@@ -884,6 +892,8 @@ class TwoClients(ClientCase):
         self.assertEqual((outcome['closing_event_id'], outcome['publisher_refund_g'], outcome['worker_reward_g']),
                          (receipt['event_id'], 125, 375))
         self.restore_snapshot('settled')
+        self.assertEqual(self.cli('B', *confirm), receipt)
+        self.check_dispute_assets(625, 1375)
         self.assertEqual(self.cli('A', 'outcomes'), closed)
         for who, expected in [('A', [('pay', 375, 0, -375), ('return', 125, 125, -125)]),
                               ('B', [('return', 200, 200, -200), ('pay', 375, 375, 0)])]:

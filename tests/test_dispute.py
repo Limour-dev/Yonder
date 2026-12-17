@@ -68,14 +68,18 @@ class Dispute(ContractCase):
         listing, = self.call(self.c, 'court', {'before': 0})['items']
         self.assertEqual(listing['state'], 'disputed')
         self.assertNotIn('private', str(listing))
-        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
-        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
-        self.call(self.a, 'settle', confirm)
+        # One microsecond short of 73 h at 10 G/day, still no release.
+        remainder = 36_000_000_000 - 10
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, pending=30, remainder=remainder)
+        self.assert_assets(self.b, 900, frozen=100, escrow=100, pending=30, remainder=remainder)
+        receipt = self.call(self.a, 'settle', confirm)
+        self.assertEqual(self.call(self.a, 'settle', confirm), receipt)
         self.assertFalse(self.call(self.c, 'court', {'before': 0})['items'])
         archived, = self.call(self.c, 'archive', {'before': 0})['items']
         self.assertEqual((archived['state'], archived['task_id']), ('completed', listing['task_id']))
         self.assertNotIn('private', str(archived))
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
+        self.assert_assets(self.a, 500, pending=30, remainder=remainder)
+        self.assert_assets(self.b, 1500, pending=30, remainder=remainder)
         self.assert_ledger(3000)
 
     def test_forfeits_cannot_be_refunded_and_all_extensions_return(self):
@@ -176,8 +180,8 @@ class Dispute(ContractCase):
                 self.call(self.b, 'settle', confirm)
             db.execute('DROP TRIGGER interrupt')
             self.assertEqual(self.call(self.a, 'show', self.task)['state'], 'disputed')
-            self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
-            self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
+            self.assert_assets(self.a, 500, frozen=500, escrow=500)
+            self.assert_assets(self.b, 900, frozen=100, escrow=100)
             receipt = self.call(self.b, 'settle', confirm)
             self.assertEqual(receipt['worker_reward_g'], 0)
             self.assertEqual(db.execute('SELECT count(*) FROM transfers WHERE event_id=?',
@@ -186,7 +190,7 @@ class Dispute(ContractCase):
                 with self.assertRaisesRegex(sqlite3.IntegrityError, 'immutable'):
                     db.execute(f'DELETE FROM {table}')
         for actor in (self.a, self.b):
-            self.assertEqual(self.call(actor, 'ubi')['owned_g'], 1000)
+            self.assert_assets(actor, 1000)
         self.assert_ledger(2000)
 
     def test_dispute_races_accept(self):

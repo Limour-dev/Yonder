@@ -301,20 +301,27 @@ class Giving(GuildTest):
         self.reject('state_changed', self.a, 'cancel', self.task | dict(version=4))
         self.assert_ledger(3000)
 
-    def check_reopened_payment(self, actor, action, *, wait_days):
+    def submit_reopened(self):
         self.reopen_with_top_ups()
         take = self.call(self.b, 'take', self.task | DURATION | dict(version=4), 'retry')
         ref = dict(attempt_id=take['attempt_id'])
         self.call(self.b, 'submit', ref | dict(body='ok'))
+        return ref
+
+    def check_reopened_escrow(self):
+        self.assert_assets(self.a, 500, frozen=500, escrow=700, giftable=100)
+        self.assert_assets(self.b, 800, frozen=100, escrow=100)
+        self.assert_assets(self.c, 900)
+        self.assert_ledger(3000)
+
+    def check_reopened_payment(self, actor, action, *, wait_days):
+        ref = self.submit_reopened()
         self.reject('forbidden', self.c, 'accept', ref)
         self.reject('review_pending', self.b, 'claim-payment', ref)
         # Acceptance before the 72 h window ends vs collection a day after it ends.
         closing = 60 + wait_days * DAY
         self.now = at(closing)
-        self.assert_assets(self.a, 500, frozen=500, escrow=700, giftable=100)
-        self.assert_assets(self.b, 800, frozen=100, escrow=100)
-        self.assert_assets(self.c, 900)
-        self.assert_ledger(3000)
+        self.check_reopened_escrow()
         self.reject('gift_limit', self.a, 'gift', dict(member_id=self.peer, amount_g=101))
         self.reject('gift_limit', self.c, 'gift', dict(member_id=self.peer, amount_g=1))
         recipient = self.call(self.c, 'me')['member_id']
@@ -335,21 +342,66 @@ class Giving(GuildTest):
             self.assertEqual((item['sponsored_g'], item['prior_forfeit_g'], item['publisher_spent_g']), (100, 100, 500))
         self.assert_ledger(3000)
         self.now = at(closing + DAY)
-        self.check_next_day_limits(recipient)
+        self.check_next_day_limits(publisher=500, reward=700)
 
-    def check_next_day_limits(self, recipient):
-        self.assert_assets(self.a, 500, pending=10)
-        self.assert_assets(self.b, 1600, giftable=700)
+    def disputed_offer(self):
+        ref = self.submit_reopened()
+        case = self.call(self.a, 'dispute', ref | dict(body='incomplete'))
+        proposal = ref | dict(publisher_refund_g=125)
+        offer = self.call(self.a, 'propose', proposal | dict(after_id=case['event_id']))
+        self.restore('disputed')
+        return self.b, 'settle', proposal | dict(offer_id=offer['event_id'])
+
+    def test_partial_settlement_only_spends_net_personal_stake(self):
+        settle = self.disputed_offer()
+        self.now = at(60 + DAY)
+        self.check_reopened_escrow()
+        receipt = self.call(*settle)
+        self.restore('settled')
+        self.assertEqual(self.call(*settle), receipt)
+        self.reject('state_changed', *settle, 'again')
+        self.check_disputed_payment(spent=375, treasury=0, reward=575)
+        self.now = at(60 + 2 * DAY)
+        self.check_next_day_limits(publisher=625, reward=575)
+
+    def test_late_scan_spends_stake_at_release_not_at_deadline(self):
+        settle = self.disputed_offer()
+        self.now = at(60 + 4 * DAY)  # One day overdue; no closing event yet.
+        self.assertTrue(self.call(self.a, 'show', self.task)['auto_release']['due'])
+        self.check_reopened_escrow()
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.restore('released')
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.reject('state_changed', *settle)
+        self.check_disputed_payment(spent=500, treasury=500, reward=200)
+        self.now = at(60 + 5 * DAY)
+        self.check_next_day_limits(publisher=500, reward=200)
+
+    def check_disputed_payment(self, *, spent, treasury, reward):
+        closing, = self.call(self.a, 'outcomes', dict(before=0))['items']
+        self.assertEqual((closing['sponsored_g'], closing['prior_forfeit_g']), (100, 100))
+        self.assertEqual((closing['publisher_spent_g'], closing['treasury_g'], closing['worker_reward_g']),
+                         (spent, treasury, reward))
+        self.assertEqual(self.call(self.c, 'fund', dict(before=0))['available_g'], treasury)
+        self.assert_assets(self.a, 1000 - spent)
+        self.assert_assets(self.b, 900 + reward, giftable=reward)
+        self.assert_assets(self.c, 900)
+        self.assert_ledger(3000)
+
+    def check_next_day_limits(self, *, publisher, reward):
+        self.assert_assets(self.a, publisher, pending=10)
+        self.assert_assets(self.b, 900 + reward, giftable=reward)
         self.assert_assets(self.c, 900)
         self.reject('ubi_limit', self.a, 'claim-ubi', dict(amount_g=11))
         self.call(self.a, 'claim-ubi', dict(amount_g=10))
-        self.assert_assets(self.a, 510)
-        gift = dict(member_id=recipient, amount_g=700)
-        self.reject('gift_limit', self.b, 'gift', gift | dict(amount_g=701))
+        self.assert_assets(self.a, publisher + 10)
+        recipient = self.call(self.c, 'me')['member_id']
+        gift = dict(member_id=recipient, amount_g=reward)
+        self.reject('gift_limit', self.b, 'gift', gift | dict(amount_g=reward + 1))
         sent = self.call(self.b, 'gift', gift)
         self.assertEqual(self.call(self.b, 'gift', gift), sent)
         self.assert_assets(self.b, 900)
-        self.assert_assets(self.c, 1600, giftable=700)
+        self.assert_assets(self.c, 900 + reward, giftable=reward)
         self.assert_ledger(3010)
 
     def test_settlement_cannot_refund_sponsorship_to_publisher(self):
@@ -365,8 +417,10 @@ class Giving(GuildTest):
         self.reject('invalid_amount', self.a, 'propose', proposal | dict(publisher_refund_g=501))
         offer = self.call(self.a, 'propose', proposal)
         self.call(self.b, 'settle', ref | dict(offer_id=offer['event_id'], publisher_refund_g=500))
-        for actor, expected in [(self.a, 1000), (self.b, 1070), (self.c, 930)]:
-            self.assertEqual(self.call(actor, 'ubi')['owned_g'], expected)
+        # A's first task is still open; the second refunded its entire stake.
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
+        self.assert_assets(self.b, 1070, giftable=170)
+        self.assert_assets(self.c, 930, giftable=30)
         self.assert_ledger(3000)
 
     def test_targeted_and_over_capacity_contributions_rejected(self):
