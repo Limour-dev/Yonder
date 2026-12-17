@@ -1,5 +1,5 @@
 from tests.contracts import ContractCase, DURATION, OPTIONS, at
-from tests.guild import POST
+from tests.guild import POST, key_hash
 from yonder.store import backup
 
 
@@ -49,6 +49,133 @@ class Subcontract(ContractCase):
         self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
         self.assert_assets(self.b, 700, frozen=300, escrow=300, giftable=100)
         self.assert_ledger(3000)
+
+    def test_execution_clock_includes_child_publication_not_later_child_activity(self):
+        self.start(OPTIONS)
+        self.check_backdated_child(at(0, -1))
+        self.now = at(10)
+        older = self.call(self.b, 'post', self.child | DURATION)
+        self.now = at(20)
+        self.call(self.b, 'extend', self.ref | dict(add_deposit_g=100))
+        self.check_backdated_child(at(20, -1))
+        self.now = at(30)
+        posted = self.call(self.b, 'post', self.child, 'second')
+        # Reopening an older child writes another contract row, not a new publication.
+        self.now = at(31)
+        take = self.call(self.c, 'take', DURATION | dict(task_id=older['task_id'], version=1))
+        self.call(self.c, 'abandon', dict(attempt_id=take['attempt_id'], body='child note'))
+        self.check_backdated_child(at(30, -1))
+        self.assertEqual(self.call(self.b, 'post', self.child, 'second'), posted)
+        for action, data in [('extend', self.ref | dict(add_deposit_g=200)),
+                             ('submit', self.ref | dict(body='work')), ('abandon', self.ref | dict(body='note'))]:
+            with self.subTest(action=action):
+                self.reject('clock_error', self.b, action, data, 'backdated')
+        self.now = at(30)
+        self.assertTrue(self.read(self.b, 'show', **self.task)['can_subcontract'])
+        self.call(self.b, 'post', self.child, 'backdated')
+        self.call(self.b, 'submit', self.ref | dict(body='work'), 'backdated')
+        self.assert_ledger(3000)
+
+    def check_backdated_child(self, when):
+        self.now = when
+        show = self.read(self.b, 'show', **self.task)
+        self.assertFalse(show['can_subcontract'] or show['can_abandon'])
+        self.assertNotIn('next_extension', show)
+        self.reject('clock_error', self.b, 'post', self.child, 'backdated')
+
+    def test_restored_child_post_competes_with_submission_abandonment_and_timeout(self):
+        self.start()
+        self.replacement = key_hash()
+        self.call(self.replacement, 'join', self.invitation())
+        self.now = at(30)
+        self.original_child = self.call(self.b, 'post', self.child, 'original')
+        operations = ((self.b, 'post', self.child), (self.b, 'submit', self.ref | dict(body='work')),
+                      (self.b, 'abandon', self.ref | dict(body='note')), (None, 'scan'))
+        original = self.path
+        for delta in (-1, 0, 1):
+            for first in (None, *operations):
+                name = first[1] if first else 'race'
+                with self.subTest(delta=delta, first=name):
+                    self.path = original.parent / f'{delta}-{name}'
+                    backup(original, self.path)
+                    self.now = at(60, delta)
+                    self.compete_for_parent(operations, first, delta >= 0)
+
+    def compete_for_parent(self, operations, first, due):
+        self.assertEqual(self.read(self.b, 'show', **self.task)['can_subcontract'], not due)
+        if first:
+            if first[1] == 'scan':
+                self.assertEqual(self.call(*first), int(due))
+            elif due:
+                self.reject('expired', *first)  # even a rejected child can trigger timeout
+            else:
+                receipt = self.call(*first)
+        post, submit, abandon, scan = results = self.race(*operations)
+        if due:
+            self.assertEqual(results[:3], ['expired'] * 3)
+            self.assertIn(scan, (0,) if first else (0, 1))
+        else:
+            self.assertEqual(scan, 0)
+            self.assertEqual([submit, abandon].count('state_changed'), 1)
+            if first and first[1] != 'scan':
+                self.assertEqual(results[operations.index(first)], receipt)
+                if first[1] != 'post':
+                    self.assertEqual(post, 'state_changed')
+        children = [self.original_child]
+        if isinstance(post, dict):
+            self.assertEqual(post['parent_attempt_id'], self.ref['attempt_id'])
+            children.insert(0, post)
+        else:
+            self.assertEqual(post, 'expired' if due else 'state_changed')
+        query = self.link | dict(before=0)
+        postings = self.read(self.b, 'postings', **query)
+        self.assertEqual([p['task_id'] for p in postings['items']], [p['task_id'] for p in children])
+        funded = 200 * len(children)
+        submitted = isinstance(submit, dict)
+        parent = self.show()
+        self.assertEqual((parent['state'], parent['version'], parent['reward_g']),
+                         ('submitted', 1, 500) if submitted else ('open', 2, 600))
+        # One microsecond left rounds the unused part of the deposit down to zero.
+        record = self.read(self.b, 'attempt', **self.ref)
+        self.assertEqual(record['state'], 'submitted' if submitted else 'timed_out' if due else 'abandoned')
+        frozen = funded + (100 if submitted else 0)
+        self.assert_assets(self.b, 900 - funded, frozen=frozen, escrow=frozen, giftable=100 if submitted else 0)
+        self.assert_assets(self.a, 500, frozen=500, escrow=parent['reward_g'], giftable=100)
+        self.assert_ledger(4000)
+
+        restored = self.path.with_name(self.path.name + '-restored')
+        backup(self.path, restored)
+        self.path = restored
+        self.now = at(61)
+        if submitted:
+            self.call(self.a, 'accept', self.ref)
+        else:
+            self.check_replacement(children[0], query)
+        self.assertEqual(self.race(*operations), results[:3] + [0])
+        self.assertEqual(self.call(self.b, 'post', self.child, 'original'), self.original_child)
+        if submitted:
+            self.assert_assets(self.b, 1500 - funded, frozen=funded, escrow=funded, giftable=600)
+        else:
+            self.assert_assets(self.b, 900 - funded, frozen=funded - 200, escrow=funded - 200)
+        self.assert_ledger(4000)
+
+    def check_replacement(self, child, query):
+        new = self.call(self.replacement, 'take', self.take | dict(version=2))
+        current = dict(parent_attempt_id=new['attempt_id'], before=0)
+        self.reject('forbidden', self.replacement, 'post', self.child)
+        self.assertEqual(self.read(self.replacement, 'list', **current)['items'], [])
+        task = dict(task_id=child['task_id'])
+        taken = self.call(self.c, 'take', task | dict(version=1))
+        ref = dict(attempt_id=taken['attempt_id'])
+        self.call(self.c, 'submit', ref | dict(body='private child work'))
+        self.reject('not_found', self.replacement, 'show', task)
+        self.reject('forbidden', self.replacement, 'accept', ref)
+        self.call(self.b, 'accept', ref)
+        self.assertNotIn('submission', self.read(self.replacement, 'show', **task))
+        self.assertEqual(self.read(self.b, 'outcomes', **query)['total_spent_g'], '200')
+        self.assertEqual(self.read(self.b, 'outcomes', **current)['total_spent_g'], '0')
+        self.assert_assets(self.c, 1200, giftable=300)
+        self.assert_assets(self.replacement, 900, frozen=100, escrow=100, giftable=100)
 
     def test_filter_before_paging_and_never_include_unrelated_jobs(self):
         self.start()

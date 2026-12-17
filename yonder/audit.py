@@ -7,7 +7,7 @@ import json
 from . import fund, income, store
 from .audit_checks import AuditError, require
 from .audit_disputes import Disputes, check_panel
-from .audit_eligibility import Eligibility
+from .audit_eligibility import Eligibility, check_contract_request
 from .audit_execution import Execution
 from .audit_restrictions import DECISIONS, TRADES, Restrictions
 from .common import DISPUTE_ACTIONS, deadline_after, digest, encode
@@ -116,7 +116,11 @@ class Replay:
             data = json.loads(receipt)
             if actor is not None:
                 require(signer == actor and data['event_id'] == event and data['at'] == at, 'receipt identity')
-            if action in ('accept', 'claim-payment'):
+            if action == 'take':
+                funding = self.stakes[data['task_id']]
+                request = dict(task_id=data['task_id'], version=funding.version)
+                check_contract_request(action, funding, request, fingerprint)
+            elif action in ('accept', 'claim-payment'):
                 require(fingerprint == digest(encode({'attempt_id': obj}).decode()), 'payment request')
             elif action in ('propose', 'settle'):
                 link = 'after_id' if action == 'propose' else 'offer_id'
@@ -320,7 +324,7 @@ class Replay:
             if parent is not None:
                 attempt, origin = self.working_attempt(parent)
                 require(official is None and origin.subcontract and attempt.worker == publisher, 'subcontract funding')
-                attempt.executing(at)
+                attempt.record_execution(at)
             if official:
                 budget = official['budget_id']
                 source = 'budget:' + budget
@@ -396,7 +400,7 @@ class Replay:
         if action in ('submit', 'proxy-submit', 'extend', 'proxy-extend', 'timeout', 'abandon'):
             require(funding.claimable_at is None, 'execution after submission')
             if action != 'timeout':
-                attempt.executing(at)
+                attempt.record_execution(at)
         else:
             require(funding.claimable_at is not None, 'missing submission')
             require(at >= funding.submitted_at, 'review before submission')

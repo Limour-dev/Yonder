@@ -22,15 +22,17 @@ class Attempt:
     id: str
     worker: str
     locked: int
-    last_lock: str
+    last_execution_at: str
     segments: list  # contiguous (start, deadline, amount) intervals, not lock times
 
     @property
     def deadline(self):
         return self.segments[-1][1]
 
-    def executing(self, at):
-        require(self.last_lock <= at < self.deadline, 'execution window')
+    def record_execution(self, at):
+        # A child publication also advances the parent's clock, not its deadline.
+        require(self.last_execution_at <= at < self.deadline, 'execution window')
+        self.last_execution_at = at
 
     def receipt(self, data, state, reward, review):
         require(data['state'] == state and data['deadline_at'] == self.deadline and
@@ -69,7 +71,6 @@ class Execution(Records):
         require(data['add_deposit_g'] == attempt.locked and data['deadline_at'] == end, 'extension terms')
         self.record('extensions', attempt.id, start, end, seq)
         attempt.segments.append((start, end, attempt.locked))
-        attempt.last_lock = data['at']
         attempt.locked *= 2
 
     def reopen(self, attempt, action, actor, data, at):

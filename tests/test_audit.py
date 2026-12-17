@@ -6,7 +6,7 @@ from unittest.mock import patch
 from tests.contracts import ContractCase, DURATION, OPTIONS, POST, at
 from tests.guild import key_hash
 from yonder import audit, income, moderation, store, transitions
-from yonder.common import invite_file
+from yonder.common import digest, encode, invite_file
 
 
 class LedgerAudit(ContractCase):
@@ -192,6 +192,33 @@ class LedgerAudit(ContractCase):
         self.damaged('worker eligibility', '''UPDATE events SET created_at=?,result=replace(replace(result,?,?),?,?)
                      WHERE action='take' AND request_key='again' ''', (at(-1), at(1), at(-1), at(61), at(59)),
                      also=[('UPDATE attempts SET taken_at=?,deadline_at=? WHERE version=2', (at(-1), at(59)))])
+
+    def test_subcontract_requires_matching_take_and_ordered_parent_execution(self):
+        self.start_contract(DURATION | dict(allow_subcontract=True))
+        child = POST | dict(parent_attempt_id=self.ref['attempt_id'], reward_g=100)
+        self.now = at(10)
+        first = self.call(self.b, 'post', child)
+        self.now = at(20)
+        second = self.call(self.b, 'post', child, 'second')
+        self.call(self.b, 'extend', self.ref | dict(add_deposit_g=100))
+        self.now = at(70)
+        last = self.call(self.b, 'post', child, 'last')
+        self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
+        self.assert_ledger(2000)
+        # The stored retry input would let the worker omit consent, change the
+        # confirmed period or sign for another version of the same parent.
+        for request in (self.task | DURATION | dict(version=1), self.take | dict(review_seconds=1),
+                        self.take | dict(version=2)):
+            with self.subTest(request=request):
+                self.damaged('take request', "UPDATE events SET request_hash=? WHERE action='take'",
+                             (digest(encode(request).decode()),))
+        # Change both publication clocks, leaving receipts and balances consistent.
+        for post, when in ((first, at(0, -1)), (first, at(20, 1)), (second, at(20, 1)),
+                           (last, at(70, 1)), (last, at(120))):
+            with self.subTest(child=post['task_id'], when=when):
+                self.damaged('execution window', 'UPDATE tasks SET created_at=? WHERE id=?', (when, post['task_id']),
+                             also=[('UPDATE events SET created_at=?,result=replace(result,?,?) WHERE id=?',
+                                    (when, post['at'], when, post['event_id']))])
 
     def test_reopened_child_cannot_move_to_another_attempt(self):
         self.start_contract(DURATION | dict(allow_subcontract=True))

@@ -11,9 +11,9 @@ from .opportunities import eligible, priority_active
 from .common import NAME_WRITES, SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor
 from .history import transfer_history
 from .store import Problem, connect, transfer, uid, utc_now, wallet
-from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_lock_time, checked_task,
-                          delegated_action, dispute_details, next_extension, next_open_version,
-                          refund_reward, task_by_id)
+from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_execution_time, checked_task,
+                          delegated_action, dispute_details, execution_clock_ok, next_extension,
+                          next_open_version, refund_reward, task_by_id)
 from .validation import MAX_DURATION, PAGE_SIZE, periods, validate
 
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
@@ -460,7 +460,8 @@ def query(db, actor, action, data, now, funds=None):
         result.update(eligibility_status(actor, row, result['terms'], now, limit))
         result['sponsorship_open'] = sponsorship_open(row, result['terms'])
         result['pending_timeout'] = row['state'] == 'working' and now >= row['deadline_at']
-        executing = actor == row['worker'] and row['state'] == 'working' and not result['pending_timeout']
+        executing = (actor == row['worker'] and row['state'] == 'working' and not result['pending_timeout']
+                     and execution_clock_ok(db, row, now))
         result['can_subcontract'] = executing and bool(result['terms']['subcontract'])
         result['can_abandon'] = executing
         if actor != row['publisher']:
@@ -563,7 +564,7 @@ def mutate(db, actor, action, data, guild, event, now):
             parent = checked_task(db, actor, action, data, now)
             if parent['state'] != 'working' or not json.loads(parent['terms'])['allow_subcontract']:
                 raise Problem(*CONFLICT)
-            check_lock_time(db, parent, now)
+            check_execution_time(db, parent, now)
         # A child always gets a fresh task ID, so links can only point backwards.
         task = uid()
         times = periods(data)

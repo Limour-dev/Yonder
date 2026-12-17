@@ -12,7 +12,7 @@ from .validation import MAX_DURATION, MAX_EXCLUSIONS
 FIELDS = {'eligible', 'member_filter', 'eligibility_scope', 'has_exclusions', 'priority_until', 'priority_declined_at'}
 
 
-def check_request(db, funding, data, terms, options):
+def check_post_request(db, funding, data, terms, options):
     # The post receipt omits the private filter, but the idempotency fingerprint
     # covers it. Reconstruct only this request; never report its contents.
     title, criteria, created, fingerprint = db.execute('''SELECT c.title,c.criteria,t.created_at,e.request_hash
@@ -25,6 +25,11 @@ def check_request(db, funding, data, terms, options):
         request['budget_id'] = funding.official['budget_id']
     if funding.parent:
         request['parent_attempt_id'] = funding.parent
+    check_contract_request('post', funding, request, fingerprint)
+
+
+def check_contract_request(action, funding, request, fingerprint):
+    # Both parties must confirm the same periods and subcontract or jury terms.
     if funding.subcontract:
         request['allow_subcontract'] = True
     if funding.panel:
@@ -36,16 +41,17 @@ def check_request(db, funding, data, terms, options):
                     review_seconds=259200, fallback_seconds=259200)
     optional = []
     for key, default in defaults.items():
-        if terms[key] == default:
+        value = getattr(funding, key)
+        if value == default:
             optional.append(key)
         else:
-            request[key] = terms[key]
+            request[key] = value
     for count in range(len(optional) + 1):
         for keys in combinations(optional, count):
-            candidate = request | {key: terms[key] for key in keys}
+            candidate = request | {key: defaults[key] for key in keys}
             if digest(encode(candidate).decode()) == fingerprint:
                 return
-    raise AuditError('post request')
+    raise AuditError(action + ' request')
 
 
 @dataclass
@@ -84,7 +90,7 @@ class Eligibility:
             require(target and 0 < seconds <= MAX_DURATION and deadline_after(at, seconds) == until, 'priority period')
             rules.update(eligible='priority_then_open', priority_until=until)
             options['priority_seconds'] = seconds
-        check_request(db, funding, data, terms, options)
+        check_post_request(db, funding, data, terms, options)
         return cls(target, excluded, until, rules, at)
 
     @property

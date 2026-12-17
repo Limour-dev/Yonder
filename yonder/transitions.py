@@ -159,12 +159,24 @@ def next_extension(row, terms):
             'deadline_at': deadline_after(row['deadline_at'], terms['extension_seconds'])}
 
 
-def check_lock_time(db, row, now):
+def execution_clock_ok(db, row, now):
+    attempt = row['attempt_id']
     latest = db.execute('''SELECT e.created_at FROM extensions x JOIN transfers t ON t.seq=x.lock_seq
                            JOIN events e ON e.id=t.event_id WHERE x.attempt_id=?
-                           ORDER BY x.starts_at DESC LIMIT 1''', (row['attempt_id'],)).fetchone()
+                           ORDER BY x.starts_at DESC LIMIT 1''', (attempt,)).fetchone()
     if now < (latest[0] if latest else row['taken_at']):
-        raise Problem('clock_error', 'server time precedes last deposit; check clock before retrying', 409)
+        return False
+    # Walk children_by_attempt backwards in append order. Only the original
+    # publication is a parent action, never a later reopening of that child.
+    child = db.execute('''SELECT t.created_at FROM contracts c JOIN tasks t ON t.id=c.task_id
+                          WHERE c.parent_attempt_id=? AND c.version=1
+                          ORDER BY c.rowid DESC LIMIT 1''', (attempt,)).fetchone()
+    return not child or now >= child[0]
+
+
+def check_execution_time(db, row, now):
+    if not execution_clock_ok(db, row, now):
+        raise Problem('clock_error', 'server time precedes last deposit or child post; check clock before retrying', 409)
 
 
 def abandonment_refund(db, row, now):
@@ -366,7 +378,7 @@ def advance(db, row, actor, action, data, event, now):
     elif action == 'extend':
         if row['state'] != 'working' or data['add_deposit_g'] != total:
             raise Problem(*CONFLICT)
-        check_lock_time(db, row, now)
+        check_execution_time(db, row, now)
         extension = next_extension(row, terms)
         start, deadline = deadline, extension['deadline_at']
         lock = transfer(db, event, 'lock', attempt + ':' + start,
@@ -377,14 +389,14 @@ def advance(db, row, actor, action, data, event, now):
     elif action == 'abandon':
         if row['state'] != 'working':
             raise Problem(*CONFLICT)
-        check_lock_time(db, row, now)
+        check_execution_time(db, row, now)
         refund = abandonment_refund(db, row, now)
         db.execute('INSERT INTO failure_notes VALUES (?,?,?)', (attempt, event, data['body']))
         return attempt, reopen(db, row, event, refund) | {'refund_g': refund}
     elif action == 'submit':
         if row['state'] != 'working':
             raise Problem(*CONFLICT)
-        check_lock_time(db, row, now)
+        check_execution_time(db, row, now)
         claimable = deadline_after(now, terms['review_seconds'])
         db.execute('INSERT INTO submissions VALUES (?,?,?,?)', (attempt, data['body'], now, claimable))
         db.execute("UPDATE tasks SET state='submitted' WHERE id=?", (task,))
