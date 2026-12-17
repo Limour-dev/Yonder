@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import json
 
 from . import fund, income, store
+from .common import deadline_after
 
 
 class AuditError(ValueError):
@@ -19,7 +20,8 @@ def require(ok, problem, seq=None):
 # Financial events, including those that can have zero postings. Don't load
 # unrelated receipts (e.g. messages or memory writes) into the auditor.
 TASK_ACTIONS = ('post', 'sponsor', 'decline-priority', 'cancel', 'take', 'extend', 'proxy-extend',
-                'abandon', 'timeout', 'accept', 'claim-payment', 'settle', 'award-dispute', 'fallback-dispute')
+                'abandon', 'timeout', 'submit', 'proxy-submit', 'accept', 'claim-payment', 'settle',
+                'award-dispute', 'fallback-dispute')
 ACTIONS = TASK_ACTIONS + ('seed-fund', 'join', 'claim-ubi', 'gift', 'open-budget', 'close-budget',
                           'post-bounty', 'award-bounty', 'cancel-bounty', 'rent-memory',
                           'bid-name', 'award-name', 'renew-name')
@@ -32,6 +34,8 @@ class Funding:
     amount: int
     parent: str | None
     official: dict | None
+    review_seconds: int
+    claimable_at: str | None = None
     version: int = 0
 
 
@@ -126,12 +130,16 @@ class Replay:
             self.move('gift', event, 'wallet:' + actor, 'wallet:' + obj, data['amount_g'])
         elif action == 'open-budget':
             require(event == obj == data['budget_id'], 'budget reference')
-            self.budgets[obj] = data['reviewer_id']
+            require(self.db.execute('''SELECT 1 FROM members m JOIN invites i ON i.id=m.invite_id
+                                       WHERE m.id=? AND i.issuer IS NULL''', (actor,)).fetchone(), 'budget authorizer')
+            self.budgets[obj] = dict(budget_id=obj, authorizer_id=actor, reviewer_id=data['reviewer_id'],
+                                     title=data['title'])
             self.open('budget:' + obj, 'budget')
             self.move('allocate', obj, 'public_fund', 'budget:' + obj, data['amount_g'])
         elif action == 'close-budget':
             account = 'budget:' + obj
-            require(obj in self.budgets and obj == data['budget_id'] and
+            require(obj in self.budgets and self.budgets[obj]['authorizer_id'] == actor, 'budget authorizer')
+            require(obj == data['budget_id'] and
                     self.balances[account] == data['released_g'], 'budget release')
             self.closed_budgets.add(account)
             if data['released_g']:
@@ -192,9 +200,19 @@ class Replay:
         require(reward == data['reward_g'] == self.balances['reward:' + task], 'escrow balance', self.seq)
         require(parent == funding.parent and terms.get('official') == funding.official and
                 terms['dispute']['max_publisher_refund_g'] == funding.amount, 'contract origin', self.seq)
+        require(terms['review_seconds'] == funding.review_seconds, 'review period', self.seq)
         sponsors = self.sponsors.get(task, ())
         require(terms.get('sponsorship_count', 0) == len(sponsors) and
                 terms.get('sponsored_g', 0) == sum(g for _, _, g in sponsors), 'sponsorship terms', self.seq)
+
+    def check_proxy(self, action, actor, worker, data):
+        permission = action.removeprefix('proxy-')
+        amount = data['add_deposit_g'] if permission == 'extend' else 0
+        grant = self.db.execute('''SELECT 1 FROM delegations JOIN delegation_ends USING(delegation_id)
+            WHERE delegation_id=? AND event_id=? AND attempt_id=? AND principal_id=? AND agent_id=?
+              AND permission=? AND amount_g=? AND expires_at>?''',
+            (data['delegation_id'], self.event, data['attempt_id'], worker, actor, permission, amount, data['at']))
+        require(data['principal_id'] == worker and data['agent_id'] == actor and grant.fetchone(), 'task delegation')
 
     def task(self, action, actor, obj, data):
         task = data['task_id']
@@ -206,16 +224,18 @@ class Replay:
             if parent is not None:
                 parent_task, = self.db.execute('SELECT task_id FROM attempts WHERE id=?', (parent,)).fetchone()
                 require(official is None and parent_task in self.active and
+                        self.stakes[parent_task].claimable_at is None and
                         self.active[parent_task][:2] == (parent, publisher), 'subcontract funding')
             if official:
                 budget = official['budget_id']
                 source = 'budget:' + budget
-                require(self.budgets[budget] == actor and source not in self.closed_budgets, 'budget mandate')
+                require(official == self.budgets[budget] and official['reviewer_id'] == actor and
+                        source not in self.closed_budgets, 'budget mandate')
                 self.open(pool, 'official_reward')
             else:
                 source = 'wallet:' + publisher
                 self.open(pool, 'reward', publisher)
-            self.stakes[task] = Funding(publisher, source, reward, parent, official)
+            self.stakes[task] = Funding(publisher, source, reward, parent, official, data['review_seconds'])
             self.move('fund', task, source, pool, reward)
             self.open_version(task, data)
             return
@@ -256,6 +276,8 @@ class Replay:
                 (obj, task, data['version'])).fetchone()
             require(task not in self.active and worker == actor and reward == self.balances[pool] and
                     amount == data['deposit_g'], 'attempt contract')
+            if funding.official:
+                require(worker not in (publisher, funding.official['authorizer_id']), 'official worker')
             self.active[task] = obj, worker, amount
             self.taken.add(task)
             self.open(deposit, 'deposit', actor)
@@ -265,11 +287,28 @@ class Replay:
         attempt, worker, locked = self.active[task]
         require(obj == attempt and locked == self.balances[deposit], 'inactive or underfunded attempt')
         wallet = 'wallet:' + worker
+        if action in ('submit', 'proxy-submit', 'extend', 'proxy-extend', 'timeout', 'abandon'):
+            require(funding.claimable_at is None, 'execution after submission')
+        else:
+            require(funding.claimable_at is not None, 'missing submission')
+        if action in ('proxy-submit', 'proxy-extend'):
+            require(not funding.official, 'official delegation')
+            self.check_proxy(action, actor, worker, data)
+        elif action in ('submit', 'extend'):
+            require(actor == worker, 'execution actor')
+        if action in ('submit', 'proxy-submit'):
+            # A submission stops forfeiture but makes no posting. Never load the delivery body.
+            claimable = deadline_after(data['at'], funding.review_seconds)
+            require(data['review_seconds'] == funding.review_seconds and data['claimable_at'] == claimable and
+                    data['total_deposit_g'] == locked and self.db.execute('''SELECT 1 FROM submissions
+                        WHERE attempt_id=? AND submitted_at=? AND claimable_at=?''',
+                        (obj, data['at'], claimable)).fetchone(), 'submission record')
+            funding.claimable_at = claimable
+            return
         if action in ('extend', 'proxy-extend'):
             start, lock = self.db.execute('''SELECT starts_at,lock_seq FROM extensions
                 WHERE attempt_id=? AND deadline_at=?''', (obj, data['deadline_at'])).fetchone()
-            principal = actor if action == 'extend' else data['principal_id']
-            require(principal == worker and locked == data['add_deposit_g'] and
+            require(locked == data['add_deposit_g'] and
                     locked * 2 == data['total_deposit_g'], 'extension amount')
             self.active[task] = obj, worker, locked * 2
             self.extension_count += 1
@@ -294,6 +333,7 @@ class Replay:
             refund, treasury, payment = data['publisher_refund_g'], data['treasury_g'], data['worker_reward_g']
             if action == 'claim-payment':
                 require(actor == worker and refund == treasury == 0, 'worker claim')
+                require(data['claimable_at'] == funding.claimable_at <= data['at'], 'premature claim')
             elif action == 'settle':
                 require(actor in (publisher, worker) and treasury == 0, 'settlement actor')
             else:
@@ -321,11 +361,14 @@ class Replay:
         self.members = members
         for table, expected in [('extensions', self.extension_count),
                                 ('contracts', sum(f.version for f in self.stakes.values())),
+                                ('submissions', sum(f.claimable_at is not None for f in self.stakes.values())),
                                 ('attempts', sum(kind == 'deposit' for kind, _ in self.accounts.values())),
                                 ('sponsorships', sum(map(len, self.sponsors.values()))),
                                 ('bounties', sum(key.startswith('bounty:') for key in self.accounts))]:
             require(self.db.execute(f'SELECT count(*) FROM {table}').fetchone()[0] == expected, table + ' count')
-        require(self.budgets == dict(self.db.execute('SELECT budget_id,reviewer_id FROM budgets')), 'budgets')
+        budgets = self.db.execute('SELECT budget_id,reviewer_id,title FROM budgets')
+        require({k: (v['reviewer_id'], v['title']) for k, v in self.budgets.items()} ==
+                {k: (reviewer, title) for k, reviewer, title in budgets}, 'budget mandate')
         require(all(not self.balances[b] for b in self.closed_budgets), 'closed budget')
         bids = {a: (b, m, n) for a, b, m, n in self.db.execute(
             'SELECT auction_id,bid_id,member_id,amount_g FROM name_bids')}
@@ -340,7 +383,8 @@ class Replay:
                 require((state, current) == self.ends[task], 'terminal task')
                 continue
             if task in self.active:
-                require(state in ('working', 'submitted') and current == self.active[task][0], 'active task')
+                expected = 'submitted' if funding.claimable_at else 'working'
+                require(state == expected and current == self.active[task][0], 'active task')
             else:
                 require(state == 'open', 'open task')
             held['reward:' + task] = reward
@@ -379,7 +423,7 @@ def verify(db):
         replay.run()
     except AuditError:
         raise
-    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         raise AuditError(f'invalid financial record after transfer {replay.seq}') from None
 
     # Production projections are observations only. Never feed them into replay.

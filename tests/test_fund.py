@@ -169,6 +169,92 @@ class Fund(GuildTest):
             self.assert_assets(actor, 1000, giftable=400)
         self.check_fund(900, 0, 0, 0)
 
+    def test_closed_budget_stalled_tasks_and_concurrent_exits_after_restore(self):
+        self.allocate()
+        previous = key_hash()
+        self.call(previous, 'join', self.invitation())
+
+        def post(amount):
+            receipt = self.call(self.b, 'post', self.post | dict(reward_g=amount), str(amount))
+            return dict(task_id=receipt['task_id'])
+
+        waiting, reopened, submitted = post(150), post(200), post(300)
+        first = self.call(self.a, 'sponsor', waiting | dict(version=1, amount_g=20))
+        second = self.call(self.c, 'sponsor', waiting | dict(version=2, amount_g=10))
+        self.call(self.a, 'sponsor', submitted | dict(version=1, amount_g=40), 'before')
+        lost = self.call(previous, 'take', reopened | DURATION | dict(version=1))
+        prior = self.call(previous, 'take', submitted | DURATION | dict(version=2), 'second')
+        close = self.a, 'close-budget', self.project
+        closed = self.call(*close)
+        self.assertEqual(closed['released_g'], 50)
+        self.now = at(60)
+        self.assertEqual(self.call(None, 'scan'), 2)
+        self.call(self.a, 'sponsor', reopened | dict(version=2, amount_g=30), 'after')
+        work = self.call(self.c, 'take', submitted | DURATION | dict(version=3))
+        ref = dict(attempt_id=work['attempt_id'])
+        self.call(self.c, 'submit', ref | dict(body='private-marker'))
+        snapshot = self.path.parent / 'stalled'
+        backup(self.path, snapshot)
+        self.path = snapshot
+        self.now = at(60 + 365 * 86400)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertEqual(self.call(*close), closed)
+
+        # A can see public commitments, but cannot replace the missing reviewer or worker.
+        report = self.read(self.a, 'budget', **self.project, before=0)
+        self.assertNotIn('private-marker', str(report))
+        self.assertEqual([(r['state'], r['escrow_g'], r['reward_g']) for r in report['items']],
+                         [('submitted', 300, 440), ('open', 200, 330), ('open', 150, 180)])
+        for task in (waiting, reopened):
+            self.reject('forbidden', self.a, 'cancel', task | dict(version=3))
+            self.reject('forbidden', self.a, 'take', task | DURATION | dict(version=3))
+        self.reject('not_found', self.a, 'show', submitted)
+        self.reject('forbidden', self.a, 'accept', ref)
+        self.reject('forbidden', self.a, 'claim-payment', ref)
+        self.reject('forbidden', self.a, 'dispute', ref | dict(body='objection'))
+        self.assertTrue(self.read(self.c, 'show', **submitted)['can_claim_payment'])
+        self.assert_assets(self.a, 910, frozen=20, reserved=20, giftable=310)
+        self.assert_assets(self.c, 890, frozen=110, reserved=10, escrow=100, giftable=390)
+        self.assert_assets(previous, 800, giftable=200)
+        self.check_fund(250, 0, 650, 0, supply=4900)
+
+        # Once B and C return, two separate cancellations race, as do acceptance and collection.
+        cancel = self.b, 'cancel', waiting | dict(version=3)
+        self.reject('state_changed', self.b, 'cancel', reopened | dict(version=3))
+        exits = [(*cancel, 'one'), (*cancel, 'two'), (self.b, 'accept', ref), (self.c, 'claim-payment', ref)]
+        results = self.race(*exits)
+        for pair in (results[:2], results[2:]):
+            self.assertEqual(pair.count('state_changed'), 1)
+        cancelled, paid = [r for r in results if isinstance(r, dict)]
+        for args, result in zip(exits, results):
+            if isinstance(result, dict):
+                self.assertEqual(self.call(*args), result)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        report = self.report()
+        self.assertEqual(report['budget']['released_g'], 200)
+        self.assertEqual([r['closing_event_id'] for r in report['items']],
+                         [paid['event_id'], None, cancelled['event_id']])
+        self.assertEqual([(r['state'], r['escrow_g'], r['spent_g'], r['refund_g'], r['refund_to'])
+                          for r in report['items']], [('completed', 0, 300, 0, None), ('open', 200, 0, 0, None),
+                                                     ('cancelled', 0, 0, 150, 'public_fund')])
+        for actor, receipt in ((self.a, first), (self.c, second)):
+            refund, original = self.read(actor, 'history', **waiting, before=0)['items']
+            self.assertEqual((refund['kind'], refund['reference'], refund['amount_g']),
+                             ('sponsor_refund', original['event_id'], receipt['amount_g']))
+            self.assertEqual(original['event_id'], receipt['event_id'])
+        for task, attempt in ((reopened, lost), (submitted, prior)):
+            penalty, lock = self.read(previous, 'history', **task, before=0)['items']
+            self.assertEqual((penalty['kind'], penalty['reference'], penalty['amount_g']),
+                             ('forfeit', attempt['attempt_id'], 100))
+            self.assertEqual(lock['kind'], 'lock')
+        payment, = self.read(self.c, 'history', before=0, payments=True)['items']
+        self.assertEqual((payment['amount_g'], payment['deposit_returned_g']), (440, 100))
+        self.assert_assets(self.a, 930, giftable=330)
+        self.assert_assets(self.b, 1000, giftable=400)
+        self.assert_assets(self.c, 1440, giftable=840)
+        self.assert_assets(previous, 800, giftable=200)
+        self.check_fund(400, 0, 200, 300, supply=4900)
+
     def test_official_default_fallback_splits_odd_initial_reward_into_open_budget(self):
         self.allocate()
         posted = self.call(self.b, 'post', POST | self.project | dict(reward_g=501))

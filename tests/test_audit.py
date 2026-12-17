@@ -17,7 +17,8 @@ class LedgerAudit(ContractCase):
         with store.connect(target) as db:
             db.execute('BEGIN')
             guards = db.execute("""SELECT name,sql FROM sqlite_master WHERE type='trigger'
-                                   AND tbl_name IN ('accounts','events','transfers','contracts')""").fetchall()
+                                   AND tbl_name IN ('accounts','events','transfers','contracts',
+                                                    'submissions','budgets')""").fetchall()
             for name, _ in guards:
                 db.execute('DROP TRIGGER ' + name)
             self.assertEqual(db.execute(sql, params).rowcount, 1)
@@ -118,8 +119,21 @@ class LedgerAudit(ContractCase):
                              (retake['attempt_id'], child, version))
         self.assert_ledger(2000)
 
-    def test_zero_release_still_changes_refund_destination(self):
-        # All receipts share a timestamp; closing the empty budget has no transfer.
+    def test_proxy_receipts_must_use_the_matching_grant(self):
+        agent = self.call(self.c, 'join', self.invitation())['member_id']
+        self.start_contract(DURATION)
+        grant = self.ref | dict(agent_id=agent, duration_seconds=30)
+        for permission, amount in [('extend', dict(add_deposit_g=100)), ('submit', {})]:
+            with self.subTest(permission=permission):
+                delegated = self.call(self.b, 'delegate', grant | amount | dict(permission=permission), permission)
+                action = 'proxy-' + permission
+                args = dict(delegation_id=delegated['delegation_id']) | (amount or dict(body='private-marker'))
+                self.call(self.c, action, args)
+                self.damaged('task delegation', 'UPDATE events SET result=replace(result,?,?) WHERE action=?',
+                             (delegated['delegation_id'], '0' * 32, action))
+        self.assert_ledger(3000)
+
+    def closed_budget_task(self):
         self.path = self.path.parent / 'funded'
         store.initialize(self.path, 1000, clock=lambda: self.now, public_fund_g=500)
         self.assert_ledger(500)
@@ -130,6 +144,40 @@ class LedgerAudit(ContractCase):
         close = self.call(self.a, 'close-budget', dict(budget_id=budget))
         self.assertEqual(close['released_g'], 0)
         self.assert_ledger(2500)
+        return budget, task
+
+    def test_budget_actions_require_the_bootstrap_member_even_without_a_release(self):
+        self.closed_budget_task()
+        # A valid credential belonging to the reviewer does not authorize either action.
+        for action in ('open-budget', 'close-budget'):
+            with self.subTest(action=action):
+                self.damaged('budget authorizer', '''UPDATE events SET (actor,credential_id)=(
+                    SELECT actor,credential_id FROM events WHERE action='post') WHERE action=?''', (action,))
+        self.damaged('budget mandate', "UPDATE budgets SET title='private-marker'")
+
+    def test_restored_submission_must_not_resume_execution_or_change_claim_time(self):
+        _, task = self.closed_budget_task()
+        self.call(self.c, 'join', self.invitation())
+        take = self.call(self.c, 'take', dict(task_id=task, version=1))
+        ref = dict(attempt_id=take['attempt_id'])
+        with self.subTest(change='premature stop'):
+            self.damaged('active task', "UPDATE tasks SET state='submitted'")
+        self.call(self.c, 'submit', ref | dict(body='private-marker'))
+        with self.subTest(change='resume execution'):
+            self.damaged('active task', "UPDATE tasks SET state='working'")
+        with self.subTest(change='missing delivery'):
+            self.damaged('submission', 'DELETE FROM submissions')
+        with self.subTest(change='early claim'):
+            self.damaged('submission', 'UPDATE submissions SET claimable_at=?', (at(1),))
+        with self.subTest(change='missing receipt'):
+            self.damaged('submission', "DELETE FROM events WHERE action='submit'")
+        self.call(self.b, 'accept', ref)
+        self.damaged('submission', 'DELETE FROM submissions')
+        self.assert_ledger(3500)
+
+    def test_zero_release_still_changes_refund_destination(self):
+        # All receipts share a timestamp; closing the empty budget has no transfer.
+        budget, task = self.closed_budget_task()
         self.call(self.b, 'cancel', dict(task_id=task, version=1))
         self.assert_ledger(2500)
         self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='return'",
