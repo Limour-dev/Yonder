@@ -2,13 +2,13 @@
 
 [项目首页](../../README.md) · [试用指南](../quickstart.md) · [路线图](../02-roadmap.md) · [决策记录](../09-decisions.md)
 
-收到「继续开发」时，先看最新交接，再按[创世阻塞清单](genesis.md)接续。[G0–G6 验收标准](../14-genesis-readiness.md)不等于完成记录。
+收到「继续开发」时，先查[聚落接续清单与预算](genesis.md)和最新交接，按 [D26 必验项 A](../14-genesis-readiness.md#聚落验收范围) 接续。未验收不等于已通过。
 
 ## 最新交接
 
+- [258 · D26 可信聚落交付范围与预算](engineering/258-settlement-scope.md)
 - [257 · G1.2 独立个人单默认抽席与密文证据边界](contracts/257-personal-jury.md)
 - [256 · G1.2 分包树独立抽席、双向回避与人手不足提示](contracts/256-tree-jury.md)
-- [255 · G1.2 公款与公众追加的抽席、回避和资金门槛](contracts/255-public-jury.md)
 
 ## 按主题或编号查找
 
@@ -25,7 +25,7 @@
 | [身份、昵称与加密](identity/index.md) | 008–012、018–019、108、110–113 |
 | [并发、索引与写入性能](performance/index.md) | 024–028、032–046 |
 | [备份、换机与恢复核账](recovery/index.md) | 007、047–058、236 |
-| [客户端、开发与测试](engineering/index.md) | 006、013、015、020–021、105–107、160、169、175–176、187–188、227–229 |
+| [客户端、开发与测试](engineering/index.md) | 006、013、015、020–021、105–107、160、169、175–176、187–188、227–229、258 |
 
 102、103 已按 [125](market/125-cleanup.md) 移除，不复用编号。
 
