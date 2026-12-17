@@ -46,6 +46,13 @@ class Eligibility(GuildTest):
         self.path = snapshot
         self.assertEqual(self.call(self.b, 'take', take), results[1])
         self.assertEqual(self.call(self.a, 'post', data), post)
+        # No willing target: neither another member nor the publisher can release the pool.
+        self.now = at(365 * 86400)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.reject('state_changed', self.a, 'cancel', task | {'version': 2})
+        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 600)
+        self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 1000)
+        self.assert_ledger(3000)
         retry = take | {'version': 2}
         self.reject('forbidden', self.c, 'take', retry)
         self.assertEqual(self.call(self.c, 'wallet')['available_g'], 1000)

@@ -239,32 +239,61 @@ class Fund(GuildTest):
         self.assert_assets(self.c, 1950, giftable=1350)
         self.check_fund(400, 0, 0, 1000, treasury=500)
 
-    def test_dispute_fallback_after_budget_closed_preserves_sponsorship(self):
+    def test_unreviewed_official_submission_claim_vs_worker_dispute(self):
+        # Characterize the trial contract, not an approved entitlement to either payout.
         self.allocate()
-        terms = dict(fallback_seconds=10)
-        task = dict(task_id=self.call(self.b, 'post', self.post | terms)['task_id'])
+        previous = key_hash()
+        self.call(previous, 'join', self.invitation())
+        terms = DURATION | dict(review_seconds=100, fallback_seconds=10)
+        post = self.call(self.b, 'post', self.post | terms | dict(criteria='Give two examples'))
+        task = dict(task_id=post['task_id'])
         self.call(self.a, 'sponsor', task | dict(version=1, amount_g=50))
         self.assert_assets(self.a, 950, frozen=50, reserved=50, giftable=350)
-        take = task | DURATION | terms | dict(version=2)
-        ref = dict(attempt_id=self.call(self.c, 'take', take)['attempt_id'])
-        self.call(self.c, 'submit', ref | dict(body='private'))
-        self.now = at(100)
-        self.assertEqual(self.call(None, 'scan'), 0)
-        self.call(self.c, 'dispute', ref | dict(body='private'))
-        self.call(self.a, 'close-budget', self.project)
-        self.check_fund(400, 0, 500, 0)
-        self.assert_assets(self.a, 950, giftable=350)
-        self.assert_assets(self.b, 1000, giftable=400)
-        self.assert_assets(self.c, 900, frozen=100, escrow=100, giftable=400)
-        self.now = at(110)
+        self.call(previous, 'take', task | terms | dict(version=2))
+        self.now = at(60)
         self.assertEqual(self.call(None, 'scan'), 1)
+        ref = dict(attempt_id=self.call(self.c, 'take', task | terms | dict(version=3))['attempt_id'])
+        self.call(self.c, 'submit', ref | dict(body='?'))
+        self.reject('review_pending', self.c, 'claim-payment', ref)
+        snapshot = self.path.parent / 'submitted'
+        backup(self.path, snapshot)
+
+        # Closing the budget and waiting past the claim start do not settle the task.
+        self.call(self.a, 'close-budget', self.project)
+        self.now = at(86400)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertTrue(self.call(self.c, 'show', task)['can_claim_payment'])
+        self.assert_assets(self.c, 900, frozen=100, escrow=100, giftable=400)
+        self.check_fund(400, 0, 500, 0, supply=4900)
+        claim = self.call(self.c, 'claim-payment', ref)
+        self.assertEqual((claim['worker_reward_g'], claim['total_deposit_g']), (650, 100))
+        self.assert_assets(self.c, 1650, giftable=1050)
+        self.check_fund(400, 0, 0, 500, supply=4900)
+
+        # Same submission, but the worker objects immediately. No agreement or ruling.
+        self.path = snapshot
+        self.now = at(60)
+        self.call(self.c, 'dispute', ref | dict(body='private objection'))
+        self.call(self.a, 'close-budget', self.project)
+        self.check_fund(400, 0, 500, 0, supply=4900)
+        self.now = at(70)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.reject('state_changed', self.c, 'claim-payment', ref)
+        closed = self.call(self.b, 'show', task)['closing']
+        self.assertEqual((closed['state'], closed['publisher_refund_g'], closed['worker_reward_g']),
+                         ('fallback', 250, 400))
+        self.assertEqual((closed['prior_forfeit_g'], closed['sponsored_g']), (100, 50))
+        self.assertEqual(self.call(self.c, 'show', task)['closing']['deposit_returned_g'], 100)
         self.assertEqual(self.report()['items'][0]['refund_to'], 'public_fund')
         self.assertNotIn('private', str(self.report()))
         self.assertEqual(self.report()['budget']['released_g'], 450)
         self.assert_assets(self.a, 950, giftable=350)
         self.assert_assets(self.b, 1000, giftable=400)
-        self.assert_assets(self.c, 1300, giftable=700)
-        self.check_fund(650, 0, 0, 250)
+        self.assert_assets(previous, 900, giftable=300)
+        self.assert_assets(self.c, 1400, giftable=800)
+        self.assertEqual(self.call(self.c, 'credit')['credit']['samples'], 0)
+        self.check_fund(650, 0, 0, 250, supply=4900)
 
     def test_reopen_and_settlement_separate_penalty_and_sponsorship(self):
         self.allocate()
@@ -295,6 +324,50 @@ class Fund(GuildTest):
         self.assert_assets(self.b, 1000, giftable=400)
         self.assert_assets(self.c, 1250, giftable=650)
         self.check_fund(700, 0, 0, 200)
+
+    def test_official_full_refund_vs_unanswered_worker_appeal(self):
+        self.allocate()
+        jurors = [key_hash() for _ in range(6)]
+        members = [self.call(j, 'join', self.invitation())['member_id'] for j in jurors]
+        terms = dict(juror_ids=members[:3], appeal_juror_ids=members[3:], appeal_seconds=20, fallback_seconds=30)
+        post = self.call(self.b, 'post', POST | self.project | terms | dict(reward_g=501))
+        task = dict(task_id=post['task_id'])
+        ref = dict(attempt_id=self.call(self.c, 'take', task | terms | dict(version=1))['attempt_id'])
+        self.call(self.c, 'submit', ref | dict(body='?'))
+        dispute = self.call(self.b, 'dispute', ref | dict(body='incomplete'))
+        case = self.call(self.b, 'arbitrate', ref | dict(dispute_id=dispute['event_id']))
+        vote = ref | dict(case_id=case['case_id'], publisher_refund_g=501, body='refund in full')
+        self.call(jurors[0], 'vote', vote)
+        decision = self.call(jurors[1], 'vote', vote)
+        snapshot = self.path.parent / 'appealable'
+        backup(self.path, snapshot)
+
+        self.now = at(20)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        unappealed = self.call(self.b, 'show', task)
+        self.assertEqual((unappealed['closing']['state'], unappealed['closing']['worker_reward_g']), ('arbitrated', 0))
+        self.assert_assets(self.c, 1000, giftable=400)
+        self.check_fund(200, 700, 0, 0, supply=9900)
+
+        # An appeal displaces the majority even if no review juror votes.
+        self.path = snapshot
+        self.now = at(19)
+        appeal = ref | dict(decision_id=decision['event_id'], body='reconsider')
+        self.assertEqual(self.call(self.c, 'appeal', appeal)['release_at'], at(49))
+        self.now = at(30)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.check_fund(200, 199, 501, 0, supply=9900)
+        self.now = at(49)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        fallback = self.call(self.b, 'show', task)
+        self.assertEqual(fallback['arbitration']['vote_count'], 0)
+        self.assertEqual((fallback['closing']['state'], fallback['closing']['worker_reward_g']), ('fallback', 251))
+        for result in (unappealed, fallback):
+            self.assertEqual(result['submission']['body'], '?')
+            self.assertEqual(result['terms']['rights'], 'nonexclusive_use')
+        self.assertNotIn('submission', self.call(jurors[3], 'show', task))
+        self.assert_assets(self.c, 1251, giftable=651)
+        self.check_fund(200, 449, 0, 251, supply=9900)
 
     def test_full_award_after_closure_returns_to_fund(self):
         self.check_closed_budget_award(refund=500, spent=0)

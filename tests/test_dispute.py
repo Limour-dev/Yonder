@@ -30,6 +30,31 @@ class Dispute(ContractCase):
         self.reject('state_changed', self.b, 'dispute', self.reason)
         self.assert_ledger(2000)
 
+    def test_publisher_objection_blocks_payment_but_not_access(self):
+        # Reading the text is observable; whether it may be used is not enforced by show.
+        self.call(self.c, 'join', self.invitation())
+        terms = dict(review_seconds=10, fallback_seconds=30)
+        post = self.call(self.a, 'post', POST | terms | dict(criteria='Return the text ABC'))
+        task = dict(task_id=post['task_id'])
+        ref = dict(attempt_id=self.call(self.b, 'take', task | terms | dict(version=1))['attempt_id'])
+        self.call(self.b, 'submit', ref | dict(body='ABC'))
+        before = self.call(self.a, 'show', task)
+        self.assertEqual(before['submission']['body'], 'ABC')
+        self.now = at(10)
+        self.call(self.a, 'dispute', ref | dict(body='rejected'))
+        self.reject('state_changed', self.b, 'claim-payment', ref)
+        self.now = at(40)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        after = self.call(self.a, 'show', task)
+        self.assertEqual(after['submission'], before['submission'])
+        self.assertEqual(after['terms']['rights'], before['terms']['rights'])
+        self.assertNotIn('submission', self.call(self.c, 'show', task))
+        closing = after['closing']
+        self.assertEqual((closing['state'], closing['worker_reward_g'], closing['treasury_g']), ('fallback', 0, 500))
+        self.assertEqual(self.call(self.a, 'wallet')['available_g'], 500)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
+        self.assert_ledger(3000)
+
     def test_private_evidence_no_unilateral_release_before_deadline(self):
         self.call(self.c, 'join', self.invitation())
         self.start()

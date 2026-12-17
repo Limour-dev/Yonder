@@ -2,12 +2,12 @@
 
 [最新交接](index.md) · [各项验收标准](../14-genesis-readiness.md) · [已定方向与待决事项](../09-decisions.md)
 
-**暂停创世。接续：G1.1，先列合同终局下各方的资金与成果权利归属表。** 对照[现行试验合同](../04-contracts.md)与[验收标准](../14-genesis-readiness.md#g1-合同安全与资金退出)，标明冲突、失联路径和待创始人确认的具体比例、权利、期限及裁决方式。确认前不改分配或追溯改约。
+**暂停创世。G1.1 等创始人确认[支付、许可、退罚、裁决和期限](contracts/237-terminal-rights.md#待创始人确认)。** 未确认前不改分配或追溯改约。接续 G1.2 的独立验证：多出资人重开前后追加、父单重开时子单已付或仍在途，逐笔追溯无人再接时的资金来源与退出障碍，不预设退款规则。
 
 | 阶段 | 尚未验收的项 | 已验收的项及证据 |
 | --- | --- | --- |
 | G0 核账 | — | [G0.1 资产归属](market/230-treasury-ownership.md)、G0.2 路径对照：[个人单](market/231-personal-payment.md)、[争议及公款](market/232-dispute-assets.md)、[分包](market/233-subcontract-assets.md)、[悬赏与租金](market/234-bounty-rent-assets.md)；[G0.3 独立审计](market/235-ledger-audit.md)；[G0.4 备份与恢复](recovery/236-audited-recovery.md) |
-| G1 合同 | G1.1 制度确认、G1.2 有限退出、G1.3 对抗验收 | — |
+| G1 合同 | G1.1 制度确认（[终局表与反例，未验收](contracts/237-terminal-rights.md)）、G1.2 有限退出、G1.3 对抗验收 | — |
 | G2 演进 | G2.1 迁移、G2.2 合同和政策版本 | — |
 | G3 身份 | G3.1 身份连续性、G3.2 权限连续性 | — |
 | G4 安全 | G4.1 可用性、G4.2 隐私与留存 | — |
