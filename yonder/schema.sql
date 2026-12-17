@@ -4,7 +4,9 @@ CREATE TABLE genesis (
     node_id TEXT NOT NULL,
     guild_id TEXT NOT NULL CHECK (guild_id <> node_id),
     currency TEXT NOT NULL CHECK (currency = 'G'),
-    policy TEXT NOT NULL,
+    policy TEXT NOT NULL CHECK (policy = 'income-test-v1'),
+    contract_rules TEXT NOT NULL CHECK (contract_rules = 'settlement-v1'),
+    public_fund_g INTEGER NOT NULL CHECK (public_fund_g >= 0),
     grant_g INTEGER NOT NULL CHECK (grant_g > 0),
     daily_g INTEGER NOT NULL CHECK (daily_g > 0),
     unclaimed_cap_g INTEGER NOT NULL CHECK (unclaimed_cap_g > 0),
@@ -81,7 +83,7 @@ CREATE TABLE contracts (
     criteria TEXT NOT NULL,
     reward_g INTEGER NOT NULL CHECK (reward_g > 0),
     deposit_g INTEGER NOT NULL CHECK (deposit_g > 0),
-    -- Per-version parameters only. Fixed contract rules belong to this schema version.
+    -- Per-version parameters. All versions share genesis.contract_rules.
     terms TEXT NOT NULL,
     parent_attempt_id TEXT REFERENCES attempts(id), -- same historical attempt across reopens
     PRIMARY KEY (task_id,version)

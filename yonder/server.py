@@ -272,7 +272,9 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
     """Report restart exposure without running the expiry scanner or opening a listener."""
     with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
-        identity = db.execute('SELECT node_id, guild_id FROM genesis').fetchone()
+        identity = db.execute('SELECT node_id,guild_id,contract_rules FROM genesis').fetchone()
+        economy = db.execute('''SELECT policy,created_at AS effective_at,public_fund_g,grant_g,daily_g,
+                                unclaimed_cap_g,asset_limit_g,gift_threshold_g FROM genesis''').fetchone()
         now = clock()
         issued = check_snapshot(db)
         timers = db.execute(f'''
@@ -286,6 +288,8 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
                                         count(*) FILTER (WHERE closes_at<=?) due_count
                                  FROM name_bids''', (now,)).fetchone()
         report = dict(identity) | {'as_of': now, 'issued_g': issued, 'timers': dict(timers), 'auctions': dict(auctions)}
+        report['schema_version'] = db.execute('PRAGMA user_version').fetchone()[0]
+        report['economy'] = dict(economy)
         report['waiting_timers'] = dict(db.execute('''
             SELECT count(*) active_count,min(t.open_until) earliest_open_until,coalesce(sum(c.reward_g),0) escrow_g,
                    count(*) FILTER (WHERE t.open_until<=:now) due_count,

@@ -190,6 +190,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 - [复用写连接的故障演练](quickstart/docker.md#复用写连接的故障演练)：在临时公会核对服务启停、请求取消、提交前后报错、重试出资、到期退押与重连时的库版本检查。
 - [写进程异常退出后的 WAL 恢复](quickstart/docker.md#写进程异常退出后的-wal-恢复)：让子进程在提交前后直接退出，重开原目录核对完整性、收据、赏金和押金。
 - [在线备份与到期续扫](quickstart/docker.md#在线备份与到期续扫)：边发单、重放和扫描边备份，核对快照的收据、流水和恢复后仍需结算的押金；另测[备份失败或中断](quickstart/recovery.md#备份失败或中断)后的重试与核账。
+- [隔离升级演练](quickstart/recovery.md#隔离升级演练)：核对 `inspect` 的库结构、合同规则与经济参数；在临时副本重建撤权记录表，检验失败回退和重试。
 - [单节点换机演练](quickstart/recovery.md#单节点换机演练)：在临时目录对照两份备份、核对净发行量、撤权和到期资金，验证账目异常时拒绝发布和开服，再用空目录恢复，验证原键重试与再次重启。
 - [加密入口换机演练](quickstart/recovery.md#加密入口换机演练)：用 `--rpc-fingerprint` 在启动结算前核对恢复的节点密钥，再用原公钥核对身份和收据。
 - [成员换机演练](quickstart/encryption.md#成员换机演练)：恢复 `member.key` 与原密文，用 `--ciphertext-sha256` 核对重试输入，再核账。

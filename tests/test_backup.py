@@ -203,8 +203,9 @@ class PriorityRecovery(BackupWindow):
         excluded = self.call(self.c, 'join', self.invitation())['member_id']
         d = key_hash()
         self.call(d, 'join', self.invitation())
-        post = self.call(self.a, 'post', POST | dict(target_member_id=target, priority_seconds=60,
-                                                    excluded_member_ids=[excluded]))
+        terms = POST | dict(title='private priority title', criteria='private priority criteria',
+                            target_member_id=target, priority_seconds=60, excluded_member_ids=[excluded])
+        post = self.call(self.a, 'post', terms)
         task = post['task_id']
         first, second = (dict(task_id=task, version=v) for v in (1, 2))
         self.now = at(10)
@@ -234,7 +235,7 @@ class PriorityRecovery(BackupWindow):
                     reward_g=500, publisher_refund_g=refund, priority_until=at(60),
                     priority_state='expired' if path == before else 'declined',
                     priority_declined_at=None if path == before else at(10))})
-                for private in (target, excluded, 'member_filter', POST['title'], POST['criteria']):
+                for private in (target, excluded, 'member_filter', terms['title'], terms['criteria']):
                     self.assertNotIn(private, str(report))
                 if locked:
                     self.reject('not_found', self.c, 'show', {'task_id': task})

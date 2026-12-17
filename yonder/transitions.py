@@ -247,7 +247,7 @@ def delegated_action(db, actor, action, data, event, now):
         row = checked_task(db, principal, permission, inputs, now)
         obj, changes = advance(db, row, principal, permission, inputs, event, now)
         result.update(changes)
-    db.execute('INSERT INTO delegation_ends VALUES (?,?)', (grant['delegation_id'], event))
+    db.execute('INSERT INTO delegation_ends(delegation_id,event_id) VALUES (?,?)', (grant['delegation_id'], event))
     return obj, result
 
 

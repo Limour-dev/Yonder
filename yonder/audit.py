@@ -98,7 +98,9 @@ class Replay:
         self.balances = Counter()
         self.issued = 0
         self.public_in = 0
-        self.grant, self.as_of, self.guild = db.execute('SELECT grant_g,created_at,guild_id FROM genesis').fetchone()
+        self.grant, self.created_at, self.guild, self.seed_due = db.execute(
+            'SELECT grant_g,created_at,guild_id,public_fund_g FROM genesis').fetchone()
+        self.as_of = self.created_at
         self.bids = {}
         self.open_bounties = {}  # bounty -> Bounty reconstructed from receipts
         self.entries = db.execute('SELECT seq,entry_id,bounty_id,author FROM bounty_entries ORDER BY seq')
@@ -215,6 +217,7 @@ class Replay:
                 self.task(action, actor, obj, data, at, immediate)
             else:
                 self.other(action, actor, obj, data, at)
+        require(not self.seed_due, 'missing seed fund')
         self.restrictions.check_exhausted()
         self.disputes.finish(self.db)
         require(next(self.entries, None) is None, 'unexpected bounty entry')
@@ -235,8 +238,10 @@ class Replay:
     def other(self, action, actor, obj, data, at):
         event = self.event
         if action == 'seed-fund':
-            require(obj == 'public_fund', 'seed account')
+            require(obj == 'public_fund' and self.seq == 0 and at == self.created_at and
+                    data['amount_g'] == self.seed_due > 0, 'seed fund commitment')
             self.move('seed_fund', obj, 'issuance', obj, data['amount_g'])
+            self.seed_due = 0
         elif action == 'join':
             require(actor == obj == data['member_id'] and self.grant == data['grant_g'], 'member grant')
             self.open('wallet:' + actor, 'wallet', actor)

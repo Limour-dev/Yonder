@@ -40,6 +40,15 @@ class LedgerAudit(ContractCase):
             self.assertNotIn('private-marker', str(failure.exception))
             self.assertEqual(db.total_changes, 0)
 
+    def test_seed_receipt_and_transfer_must_match_the_founding_commitment(self):
+        self.path = self.path.parent / 'funded'
+        store.initialize(self.path, 1000, public_fund_g=100000)
+        self.assert_ledger(100000)
+        self.damaged('seed fund', "UPDATE events SET result=json_object('amount_g',99999) WHERE action='seed-fund'",
+                     also=[("UPDATE transfers SET amount_g=99999 WHERE kind='seed_fund'", ())])
+        self.damaged('seed fund', "DELETE FROM transfers WHERE kind='seed_fund'",
+                     also=[("DELETE FROM events WHERE action='seed-fund'", ())])
+
     def test_penalty_claim_and_actual_reopening_checked_separately(self):
         jury = list(self.add_jury().values())
         self.start_contract(DURATION | dict(penalty=True))

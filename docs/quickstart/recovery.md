@@ -58,7 +58,7 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
 python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 ```
 
-`inspect` 在同一个只读快照中检查当前版本库的完整性和外键、重放资金流水并逐户对账，不启动 HTTP 或执行结算。失败时不输出部分报告，停止恢复，保留原件。成功时先核对 `node_id`、`guild_id` 和净发行量 `issued_g`（不含未领权益）。核账通过不代表快照足够新，仍须对照库外收据。再看 UTC 取样时间 `as_of` 和 `timers`：
+`inspect` 在同一个只读快照中检查当前版本库的完整性和外键、重放资金流水并逐户对账，不启动 HTTP 或执行结算。失败时不输出部分报告，停止恢复，保留原件。成功时先核对 `node_id`、`guild_id` 和净发行量 `issued_g`（不含未领权益）。比对 `schema_version`、`contract_rules`，以及 `economy` 中的政策、生效时间、初始基金、初始金与福利参数。按建库记录核对，`public_fund_g` 不是基金可用余额。核账通过不代表快照足够新，仍须对照库外收据。再看 UTC 取样时间 `as_of` 和 `timers`：
 
 - `active_count`、`active_deposit_g`：在途限时尝试总数与累计押金，含延期追加；`earliest_deadline_at` 是最早的有效截止点，无在途计时则为 `null`。
 - `due_count`、`due_deposit_g`：其中在取样时已到期的笔数和押金。即使为零，只要仍有在途限时单，就要遵守[重启保护](timed.md#重启与恢复)。检查不会暂停计时或预测实际启动时的结算。
@@ -264,6 +264,12 @@ python3 -m yonder history --event-id RESULT_ID   # resolution_event_id：退款�
 - 重接后用 `list --parent-attempt-id PARENT` 查询原来的子单，换成新尝试 ID 不应再列出它。若 B 重接并通过验收，新一轮才有父单实收赏金；旧尝试的 `worker_reward_g` 仍为零。
 
 运行 `python3 -m tests tests.test_backup.SubcontractRecovery` 在临时公会复现两种重开及重接后的核账。
+
+## 隔离升级演练
+
+运行 `python3 -m tests tests.test_upgrade`。脚本只在临时目录建库和备份，不接收已有公会目录。以当前结构为起点，在副本中重建撤权记录表并检验失败回退与重试。目标结构仅供演练，不能用当前服务打开。这不是开发快照转换命令。
+
+升级须停写并保留原目录、匹配程序和独立备份。在隔离副本核对身份、规则、收据、撤权、余额、托管和计时；只在新副本尚未接受新写入且确认原库仍是最新时，才可放弃副本、回到原库。新库已写入或无法确认时保持隔离，不得拿旧备份覆盖或让两份库同时对外结算。
 
 ## 开发期数据目录
 

@@ -23,7 +23,7 @@ CLIENTS = {'tests.test_skill', 'tests.test_cooperation', 'tests.test_collective'
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
                     'tests.test_capacity.DiscoveryLoad',
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
-                    'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup'}
+                    'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup', 'tests.test_upgrade'}
 CONTRACTS = {'tests.test_' + name for name in
              ('market', 'fund', 'income', 'cancel', 'timed', 'abandon', 'penalty', 'extend', 'delegation', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
 SOCIAL = {'tests.test_social', 'tests.test_cooperation', 'tests.test_collective', 'tests.test_spaces',
@@ -40,7 +40,7 @@ SUBCONTRACT = {
     'tests.test_cli.TwoClients.test_subcontract_after_snapshot_and_parent_abandonment',
 }
 # The projections observed by audit.verify also gate snapshot publication and restart.
-AUDIT = {'tests.test_audit', 'tests.test_backup.BackupPublication', 'tests.test_recovery.NodeRecovery'}
+AUDIT = {'tests.test_audit', 'tests.test_upgrade', 'tests.test_backup.BackupPublication', 'tests.test_recovery.NodeRecovery'}
 # Narrow only known boundaries. Shared code (service, schema, store, common), execution/dispute transitions
 # and audit modules gate recovery across domains and default to all.
 IMPACT = {

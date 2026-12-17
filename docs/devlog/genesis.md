@@ -2,7 +2,7 @@
 
 [最新交接](index.md) · [各项验收标准](../14-genesis-readiness.md) · [已定方向与待决事项](../09-decisions.md)
 
-**暂停创世。D26 聚落预算：已用 7/15，最多剩 8 次；下一批 #8，G2 支持基线、升级回退与经济参数。** 见[代码交接 264](contracts/264-paid-license.md)和[范围交接 258](engineering/258-settlement-scope.md)。只做[必验项 A](../14-genesis-readiness.md#聚落验收范围)，不重复评估或扩展对抗研究。
+**暂停创世。D26 聚落预算：已用 8/15，最多剩 7 次；下一批 #9，G3 身份、本人恢复与撤权。** 见[代码交接 265](engineering/265-upgrade.md)和[范围交接 258](engineering/258-settlement-scope.md)。只做[必验项 A](../14-genesis-readiness.md#聚落验收范围)，不重复评估或扩展对抗研究。
 
 ## 「继续开发」提交计划
 
@@ -17,7 +17,7 @@
 | #5 | [交付争议整票裁决与终裁信用](contracts/262-whole-verdict.md)，部分履约不分追加，拒付不自动记责。扣额仍固定为零。 |
 | #6 | [明示扣罚与未交付立案](contracts/263-penalty-claims.md)，逐段上限、终裁违约、重开退源与本人重接。 |
 | #7 | [实付许可与和解范围](contracts/264-paid-license.md)，跨入口回归、各来源结算与 G0 复核。 |
-| #8 | G2 基线、升级与回退，核对经济参数和历史不变。 |
+| #8 | [G2 支持基线、升级回退与经济核对](engineering/265-upgrade.md)，固定初始基金承诺，核验历史不变。 |
 | #9–10 | G3 身份、恢复与撤权；G4 权限隔离、隐私和基本资源边界。 |
 | #11–12 | G5 停机补时与冻结；自动备份和实际恢复核账。 |
 | #13–14 | G6 全量验证、跨环境协作与候选复核；列出实测证据、必验缺口和需创始人决定的事项。 |
@@ -33,7 +33,7 @@
 | --- | --- | --- |
 | G0 核账 | — | [G0.1 资产归属](market/230-treasury-ownership.md)、G0.2 路径对照：[个人单](market/231-personal-payment.md)、[争议及公款](market/232-dispute-assets.md)、[分包](market/233-subcontract-assets.md)、[悬赏与租金](market/234-bounty-rent-assets.md)；[G0.3 独立审计](market/235-ledger-audit.md)；[G0.4 备份与恢复](recovery/236-audited-recovery.md)；[实付许可与资金复核](contracts/264-paid-license.md) |
 | G1 合同 | G1.3 复杂对抗后置 C | [G1.1 制度确认](contracts/250-genesis-decisions.md) · [旧反例](contracts/237-terminal-rights.md) · [新终局表](../decisions/genesis.md#d19-支付与许可)；G1.2（A）：[悬赏退出](contracts/251-bounty-exit.md)、[独占单窗口](contracts/252-exclusive-windows.md)、[争议退源](contracts/253-dispute-sources.md)、[抽席回避](contracts/256-tree-jury.md)、[核验自动立案](contracts/259-review-referral.md)、[退押与信用](contracts/260-no-fault-refund.md)、[缺席与申诉](contracts/261-jury-clocks.md)、[整票终裁](contracts/262-whole-verdict.md)、[明示扣罚](contracts/263-penalty-claims.md)、[实付许可、和解与资金复核](contracts/264-paid-license.md)；[其他路径与历史反例](contracts/index.md) |
-| G2 演进 | G2.1 迁移、G2.2 合同和政策版本 | — |
+| G2 演进 | 通用政策演进后置 B | G2.1、G2.2（A）：[v78 基线、隔离升级与失败回退、D22 核账](engineering/265-upgrade.md)；后续改表须重验 |
 | G3 身份 | G3.1 身份连续性、G3.2 权限连续性 | — |
 | G4 安全 | G4.1 可用性、G4.2 隐私与留存 | — |
 | G5 运维 | G5.1 停机公平、G5.2 持久化与运行、G5.3 空机恢复 | — |
