@@ -1,5 +1,5 @@
 import {$, text, workStates} from './ui.js';
-import {api, hold, member, notice, pageRead, preview, remember, run, socialButton, write} from './runtime.js';
+import {active, api, hold, member, notice, pageRead, preview, remember, run, socialButton, write} from './runtime.js';
 import {view} from './account.js';
 import {list} from './listings.js';
 import {startSpace} from './spaces.js';
@@ -112,7 +112,7 @@ function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, s
     if (item.sender === peer) {
       detail.append(directoryReply(item, attempt, repliesButton));
       if (compare) {
-        const button = socialButton('刷新本轮交付并对照这条来信', () => compare(item, label));
+        const button = socialButton('刷新本轮交付并对照这条来信', () => compare({item, label}));
         button.classList.add('compareDelivery');
         detail.append(button);
       }
@@ -131,13 +131,13 @@ function bindDirectory(peer, attempt, compare) {
   const panel = $('dmDirectory');
   const recent = $('dmSince');
   const all = $('dmHeaders');
-  let active, more;
+  let activeButton, more;
   function clearPanel() {
     panel.replaceChildren();
     panel.hidden = true;
     recent.textContent = '查接单以来的来信目录';
     all.textContent = '查双方私信目录';
-    active = null;
+    activeButton = null;
   }
   function close() {
     $('dmComparison')?.remove();
@@ -147,7 +147,7 @@ function bindDirectory(peer, attempt, compare) {
   for (const button of [recent, all]) {
     button.hidden = !peer || !attempt;
     button.onclick = button.hidden ? null : () => run(() => {
-      const closing = active === button;
+      const closing = activeButton === button;
       close();
       if (!closing) return load(button === recent ? {since_attempt_id: attempt} : {member_id: peer});
     });
@@ -159,14 +159,25 @@ function bindDirectory(peer, attempt, compare) {
     return button;
   }
 
-  async function load(target, before = 0) {
+  async function load(target, before = 0, reportLater) {
     const {since_attempt_id, replies_to_id, other_after_id, after_incoming_id} = target;
     if (after_incoming_id && !before) {
       if ([...panel.querySelectorAll('textarea')].some(field => field.value) &&
           !confirm('重新查询会清空后续来信的追问草稿，继续？')) return;
       hold('detail');
     }
-    const page = await api('messages', {...target, headers_only: true, before});
+    const op = active;
+    let page;
+    try {
+      page = await api('messages', {...target, headers_only: true, before});
+    } catch (error) {
+      if (active === op && reportLater) {
+        reportLater('后续来信目录查询失败，请重新查询。');
+        const previous = panel.querySelector('.laterCheck');
+        if (previous) previous.textContent = '刷新失败，以下仍是上次的目录。';
+      }
+      throw error;
+    }
     if (!before) {
       if (after_incoming_id) clearPanel();
       else close();
@@ -178,19 +189,24 @@ function bindDirectory(peer, attempt, compare) {
       } else if (after_incoming_id) {
         scope = `收到私信 ${after_incoming_id} 后，${peer} 的后续来信（不限引用或标注，不一定与本轮有关，未刷新委托）`;
       } else {
-        active = since_attempt_id ? recent : all;
-        active.textContent = '收起私信目录';
+        activeButton = since_attempt_id ? recent : all;
+        activeButton.textContent = '收起私信目录';
         scope = since_attempt_id ? `自本轮接单（${new Date(page.taken_at).toLocaleString()}）起，${peer} 的来信（不限标注，不一定与本轮有关）`
           : `与 ${peer} 的全部往来（含其他轮次）`;
       }
       panel.append(text('small', `${scope}。含已读，仅列目录，获准后再查单条正文。`),
-        socialButton('刷新目录', () => load(target)));
+        socialButton('刷新目录', () => load(target, 0, reportLater)));
       if (replies_to_id) {
         panel.append(socialButton('收起答复目录', close),
           socialButton('查发信后的其他来信目录', () => load({other_after_id: replies_to_id})));
       } else if (other_after_id) {
         panel.append(socialButton('收起其他来信目录', close), repliesButton(other_after_id));
       } else if (after_incoming_id) {
+        // Paging back never updates the time we last checked for new mail.
+        const time = `后续目录查询时间（本机）：${new Date().toLocaleString()}。`;
+        const result = page.items.length ? '有后续来信，不一定与本轮有关。' : '当时未查到后续来信。';
+        reportLater(time + result);
+        panel.append(text('small', time, 'laterCheck'));
         panel.append(socialButton('收起后续来信目录', () => {
           clearPanel();
           $('dmComparison')?.focus();
@@ -218,7 +234,7 @@ function bindDirectory(peer, attempt, compare) {
     }
   }
 
-  return after_incoming_id => socialButton('查这条之后的来信目录', () => load({after_incoming_id}));
+  return (after_incoming_id, reportLater) => socialButton('查这条之后的来信目录', () => load({after_incoming_id}, 0, reportLater));
 }
 
 function targetButton(memberId) {

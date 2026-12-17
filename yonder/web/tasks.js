@@ -361,27 +361,44 @@ function canCompare({publisher, submission}) {
   return member === publisher && submission && !looksSealed(submission.body);
 }
 
-async function compareDelivery(task_id, attempt_id, item, label) {
+async function compareDelivery(task_id, attempt_id, comparison) {
   const drafts = $('detail').querySelectorAll('#dmDirectory textarea, #negotiation textarea, #negotiation input');
   if ([...drafts].some(field => field.value) && !confirm('刷新会丢弃未提交的追问和异议协商草稿，继续对照？')) return;
   // Only refresh the contract. Reuse the one message the publisher already opened.
-  await show(task_id, attempt_id, undefined, {item, label});
+  const op = active;
+  try {
+    await show(task_id, attempt_id, undefined, comparison);
+  } catch (error) {
+    // A cancelled read must not disable acceptance on the next detail page.
+    if (active === op && !$('accept').hidden) {
+      $('accept').disabled = true;
+      $('staleReview').hidden = false;
+    }
+    throw error;
+  }
 }
 
-function renderComparison({item, label}, laterButton, compare) {
+function renderComparison(comparison, laterButton, compare) {
+  const {item, label} = comparison;
   const note = text('aside', '');
   note.id = 'dmComparison';
   note.tabIndex = -1;
   const refresh = text('button', '保留这条来信，刷新本轮交付和状态', 'quiet');
   refresh.id = 'refreshComparison';
-  refresh.onclick = () => run(() => compare(item, label));
+  refresh.onclick = () => run(() => compare(comparison));
+  const status = text('small', comparison.laterStatus ?? '尚未查询这条之后的来信目录。');
+  status.id = 'laterStatus';
+  const later = laterButton(item.message_id, summary => {
+    comparison.laterStatus = summary;
+    status.textContent = summary;
+  });
   const close = text('button', '收起对照', 'quiet');
   close.onclick = () => note.remove();
   note.append(text('h3', `私信 · ${label}（不是交付）`),
     text('small', `接单者 ${item.sender} · ${item.sent_at} · 消息 ${item.message_id}`),
     text('pre', item.body),
     text('small', `委托查询时间（本机）：${new Date().toLocaleString()}。查来信不刷新委托，刷新委托不查新信。`),
-    laterButton(item.message_id), refresh, close);
+    status, later, refresh, close);
   $('delivery').append(note);
   // The guarded read keeps detail inert until run() returns.
   requestAnimationFrame(() => {
@@ -397,7 +414,7 @@ function renderContact(row, comparison) {
   const profile = $('workerProfile');
   const recipient = member === publisher ? worker : member === worker ? publisher : null;
   button.hidden = !attempt_id || !recipient;
-  const compare = canCompare(row) ? (item, label) => compareDelivery(task_id, attempt_id, item, label) : null;
+  const compare = canCompare(row) ? selected => compareDelivery(task_id, attempt_id, selected) : null;
   const laterButton = bindDirectory(recipient, attempt_id, compare);
   if (compare && comparison?.item.sender === worker) renderComparison(comparison, laterButton, compare);
   profile.hidden = button.hidden || member !== publisher;
@@ -537,6 +554,8 @@ async function show(task_id, expectedAttempt, expectedVersion, comparison) {
   $('failures').onclick = () => run(() => failureNotes(task_id));
   $('failureNotes').replaceChildren();
   $('moreFailures').hidden = true;
+  $('staleReview').hidden = true;
+  $('accept').disabled = false;
   $('accept').hidden = sealed || row.state !== 'submitted' || member !== row.publisher || !row.submission;
   $('claimPayment').hidden = sealed || !row.can_claim_payment;
   renderNegotiation(row);

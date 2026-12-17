@@ -193,20 +193,37 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   // While B compares the correction, C sends a further change as a direct reply to the original question.
   await click('#dmComparison button');
   await check(`q('dmDirectory').innerText.includes('暂无消息') && q('dmComparison').innerText.includes('更正：第三页')`);
+  await check(`q('laterStatus').innerText.includes('当时未查到后续来信')`);
+  // A failed refresh must not make the old empty result look current.
+  await evaluate(`const fetchDirectory = window.fetch;
+    window.fetch = (url, init) => {
+      if (url !== '/v1/messages') return fetchDirectory(url, init);
+      window.fetch = fetchDirectory;
+      throw Error('failed to refresh directory');
+    }`);
+  await click('#dmDirectory > button');
+  await check(`q('dmDirectory').innerText.includes('仍是上次的目录') && q('laterStatus').innerText.includes('查询失败') &&
+    !q('laterStatus').innerText.includes('未查到') && !q('accept').disabled`);
   const final = cli(['send', request.room_id, '--reply-to', question.message_id, '--key', 'final'], '最终出处：第三页脚注', 'C');
   await click('#dmDirectory > button');
   await check(`q('dmDirectory').innerText.includes('${final.message_id}') && !q('detail').textContent.includes('最终出处') &&
     q('dmComparison').innerText.includes('更正：第三页') && q('body').innerText === '协调世界时'`);
+  await check(`q('laterStatus').innerText.includes('有后续来信') && !q('dmDirectory').innerText.includes('刷新失败')`);
   await click(`#dmDirectory [data-message="${final.message_id}"] button`);
   await click('#dmDirectory .compareDelivery');
   await check(`q('dmComparison').innerText.includes('最终出处：第三页脚注') && !q('detail').textContent.includes('更正：第三页') &&
     q('dmDirectory').hidden && q('submittedAt').innerText.includes('${lookup.attempt_id}') && visible('accept')`);
+  await check(`q('laterStatus').innerText.includes('尚未查询')`);
   // An empty follow-up directory is not a contract check. Keep the final source while rechecking the delivery.
   await click('#dmComparison button');
   await check(`q('dmDirectory').innerText.includes('暂无消息')`);
+  await check(`q('laterStatus').innerText.includes('后续目录查询时间（本机）') && q('laterStatus').innerText.includes('当时未查到后续来信')`);
+  await evaluate(`window.lastCheck = q('laterStatus').textContent`);
   await click('#refreshComparison');
   await check(`q('dmComparison').innerText.includes('${final.message_id}') && q('dmComparison').innerText.includes('最终出处：第三页脚注') &&
     q('dmDirectory').hidden && q('body').innerText === '协调世界时' && visible('accept')`);
+  await check(`q('laterStatus').textContent === lastCheck && q('dmComparison').innerText.includes('委托查询时间（本机）') &&
+    q('submittedAt').innerText.includes('提交于') && !q('accept').disabled`);
   assert.equal(cli(['messages', '--with', partner]).room.unread, 6);
   assert.equal(balance('C'), before[2] - 5);
   assert.equal(cli(['show', job.task_id]).deadline_at, main.deadline_at);

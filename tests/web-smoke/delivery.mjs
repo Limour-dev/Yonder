@@ -314,11 +314,12 @@ test('Worker profile: return to the same review despite a newer delivery, disput
     }`);
   await click(`${direct} .compareDelivery`);
   await check(`!compareRequests.length && !q('dmComparison') && q('dmDirectory').querySelector('textarea').value === '暂不发'`);
+  await check(`!q('accept').disabled && q('staleReview').hidden`);
   await evaluate(`window.confirm = () => true`);
-  const failRefresh = () => evaluate(`{
+  const failRefresh = (action = 'show') => evaluate(`{
     const normalFetch = window.fetch;
     window.fetch = (url, init) => {
-      if (url !== '/v1/show') return normalFetch(url, init);
+      if (url !== '/v1/${action}') return normalFetch(url, init);
       window.fetch = normalFetch;
       throw Error('failed to refresh');
     };
@@ -326,18 +327,28 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await failRefresh();
   await click(`${direct} .compareDelivery`);
   await check(`!q('dmComparison') && !q('notice').hidden && q('dmDirectory').querySelector('textarea').value === '暂不发'`);
+  await check(`visible('staleReview') && q('accept').disabled`);
+  await click('#accept');
+  await check(`!compareRequests.length && visible('staleReview')`);
   await click(`${direct} .compareDelivery`);
   await check(`compareRequests.length === 1 && compareRequests[0][0] === '/v1/show' &&
     JSON.parse(compareRequests[0][1]).task_id === '${current.task_id}' && !compareRequests[0][1].includes('日期无误')`);
   await check(`q('dmComparison').innerText.includes('日期无误') && !q('dmComparison').textContent.includes('另一单') &&
     q('dmDirectory').hidden && !q('dmDirectory').childElementCount && q('body').textContent === '第二轮交付' &&
-    visible('accept') && !q('dispute').elements.body.value`);
+    visible('accept') && !q('accept').disabled && q('staleReview').hidden && !q('dispute').elements.body.value`);
   // Later mail includes the unrelated aside but never implicitly fetches its body or refreshes the task.
+  await check(`q('laterStatus').innerText.includes('尚未查询')`);
+  await failRefresh('messages');
+  await click('#dmComparison button');
+  await check(`q('laterStatus').innerText.includes('查询失败') && q('dmDirectory').hidden && !q('accept').disabled`);
   await click('#dmComparison button');
   await check(`compareRequests.length === 2 && compareRequests[1][0] === '/v1/messages' &&
     JSON.parse(compareRequests[1][1]).headers_only && JSON.parse(compareRequests[1][1]).after_incoming_id === '${answer.message_id}' &&
     !compareRequests[1][1].includes('日期无误') && q('dmDirectory').innerText.includes('${aside.message_id}') &&
     !q('dmDirectory').querySelector('pre') && !q('detail').textContent.includes('另一单') && visible('dmComparison')`);
+  await check(`q('laterStatus').innerText.includes('有后续来信') && q('laterStatus').innerText.includes('不一定与本轮有关')`);
+  await evaluate(`window.lastCheck = q('laterStatus').textContent`);
+  await check(`lastCheck.startsWith(q('dmDirectory').querySelector('.laterCheck').textContent)`);
   await click(`#dmDirectory [data-message="${aside.message_id}"] button`);
   await check(`compareRequests.length === 3 && compareRequests[2][0] === '/v1/message' &&
     JSON.parse(compareRequests[2][1]).after_incoming_id === '${answer.message_id}' &&
@@ -348,6 +359,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await click('#dmDirectory > button');
   await check(`compareRequests.length === 3 && q('dmDirectory').querySelector('textarea').value === '不要丢弃' &&
     q('dmComparison').innerText.includes('日期无误')`);
+  await check(`q('laterStatus').textContent === lastCheck`);
   // The later message is for another task. Refresh the contract against the original answer only.
   await click('#refreshComparison');
   await check(`compareRequests.length === 3 && q('dmDirectory').querySelector('textarea').value === '不要丢弃'`);
@@ -357,6 +369,9 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await click('#refreshComparison');
   await check(`!q('notice').hidden && q('dmComparison').innerText.includes('${answer.message_id}') &&
     q('dmDirectory').querySelector('textarea').value === '不要丢弃' && q('dmDirectory').innerText.includes('另一单')`);
+  await check(`q('accept').disabled && visible('staleReview') && q('laterStatus').textContent === lastCheck`);
+  await click('#dmDirectory > button:nth-of-type(2)');
+  await check(`q('notice').hidden && q('accept').disabled && visible('staleReview') && q('laterStatus').textContent === lastCheck`);
   await click('#refreshComparison');
   await check(`compareRequests.length === 4 && compareRequests[3][0] === '/v1/show' &&
     JSON.parse(compareRequests[3][1]).task_id === '${current.task_id}' &&
@@ -364,7 +379,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await check(`q('dmComparison').innerText.includes('${answer.message_id}') && q('dmComparison').innerText.includes('日期无误') &&
     q('dmDirectory').hidden && !q('dmDirectory').childElementCount && !q('detail').textContent.includes('另一单') &&
     q('submittedAt').innerText.includes('${current.attempt_id}') && q('body').textContent === '第二轮交付' &&
-    q('state').innerText === '异议中' && q('accept').hidden`);
+    q('state').innerText === '异议中' && q('accept').hidden && q('staleReview').hidden && q('laterStatus').textContent === lastCheck`);
   await click('#dmComparison button');
   await check(`compareRequests.length === 5 && JSON.parse(compareRequests[4][1]).after_incoming_id === '${answer.message_id}'`);
   await click('#dmDirectory > button:nth-of-type(2)');
