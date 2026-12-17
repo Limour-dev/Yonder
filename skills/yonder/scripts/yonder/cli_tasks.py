@@ -75,9 +75,9 @@ def contracts(commands):
         command.add_argument('--extension-seconds', type=int, default=argparse.SUPPRESS,
                              help='period per extension (default execution limit); doubles deposit')
         command.add_argument('--fallback-seconds', type=int, default=argparse.SUPPRESS,
-                             help='unresolved dispute '
-                                  'timeout (default 259200); uphold initial majority if review '
-                                  'has none, otherwise refund by source if no award or agreement')
+                             help='seconds per jury round (default and maximum 259200); appeal once within '
+                                  '48 hours of the first result or expiry, even without a panel; '
+                                  'uphold initial majority if review has none, else refund if no award or agreement')
         command.add_argument('--review-seconds', type=int, default=argparse.SUPPRESS,
                              help='manual review from submission (default and maximum 259200 seconds); '
                                   'expiry opens arbitration, never pays automatically')

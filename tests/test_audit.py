@@ -605,17 +605,17 @@ class LedgerAudit(ContractCase):
         with self.subTest(change='matching early objection and timer'):
             self.damaged('before submission', '''UPDATE events SET created_at=?,result=replace(replace(result,?,?),?,?)
                          WHERE action='dispute' ''', (at(4), at(10), at(4), at(40), at(34)),
-                         also=[('UPDATE disputes SET fallback_at=?', (at(34),))])
+                         also=[('UPDATE disputes SET initial_until=?', (at(34),))])
         self.now = at(12)
         self.call(self.b, 'propose', self.ref | dict(after_id=dispute['event_id'], publisher_refund_g=100))
         with self.subTest(change='offer before objection'):
             self.damaged('propose dispute clock', '''UPDATE events SET created_at=?,result=replace(result,?,?)
                          WHERE action='propose' ''', (at(9), at(12), at(9)))
-        self.now = at(42)
+        self.now = at(42 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assert_ledger(2000)
         with self.subTest(change='deadline instead of actual release'):
-            self.damaged('terminal task', 'UPDATE tasks SET completed_at=?', (at(40),))
+            self.damaged('terminal task', 'UPDATE tasks SET completed_at=?', (at(40 + 172800),))
 
     def test_restored_submission_must_not_resume_execution_or_change_claim_time(self):
         _, task = self.closed_budget_task()
@@ -645,6 +645,22 @@ class LedgerAudit(ContractCase):
         self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='return'",
                      ('budget:' + budget,))
 
+    def test_unresolved_initial_has_separate_voting_and_appeal_cutoffs(self):
+        juror = next(iter(self.add_jury().values()))
+        self.start_contract(DURATION | dict(fallback_seconds=30))
+        body = self.ref | dict(body='private-marker')
+        self.call(self.b, 'submit', body)
+        case = self.call(self.a, 'dispute', body)['case_id']
+        self.now = at(10)
+        self.call(juror, 'vote', body | dict(case_id=case, publisher_refund_g=0))
+        self.damaged('initial voting deadline', '''UPDATE events SET created_at=?,result=replace(result,?,?)
+                     WHERE action='vote' ''', (at(30), at(10), at(30)))
+        self.now = at(30)
+        self.call(self.b, 'appeal', body | dict(decision_id=case))
+        self.damaged('appeal decision', '''UPDATE events SET created_at=?,result=replace(result,?,?)
+                     WHERE action='appeal' ''', (at(30, -1), at(30), at(30, -1)))
+        self.assert_ledger(5000)
+
     def test_appeal_requires_a_real_decision_and_new_panel_before_releasing_escrow(self):
         actors = [key_hash() for _ in range(7)]
         ids = [self.call(j, 'join', self.invitation())['member_id'] for j in actors]
@@ -666,13 +682,14 @@ class LedgerAudit(ContractCase):
         for problem, change in [
                 ('fallback terms', '''UPDATE contracts SET terms=replace(terms,'"fallback_treasury_g":0',
                                       '"fallback_treasury_g":500')'''),
-                ('disputes', "UPDATE disputes SET fallback_at='private-marker'"),
+                ('disputes', "UPDATE disputes SET initial_until='0000'"),
+                ('disputes', "UPDATE disputes SET unresolved_until='private-marker'"),
                 ('seat_departures', 'UPDATE seat_departures SET successor=NULL'),
                 ('arbitration_seats', """UPDATE arbitration_seats SET case_id=(SELECT id FROM events
                                         WHERE action='recuse') WHERE seq=4"""),
                 ('ballots', 'UPDATE ballots SET publisher_refund_g=1 WHERE rowid=1'),
                 ('initial_decisions', 'UPDATE initial_decisions SET publisher_refund_g=NULL'),
-                ('initial_decisions', 'UPDATE initial_decisions SET appeal_until=(SELECT fallback_at FROM disputes)'),
+                ('initial_decisions', 'UPDATE initial_decisions SET appeal_until=(SELECT initial_until FROM disputes)'),
                 ('initial_decisions', 'DELETE FROM initial_decisions')]:
             with self.subTest(change=change):
                 self.damaged(problem, change)
@@ -682,7 +699,7 @@ class LedgerAudit(ContractCase):
         self.call(actors[4], 'vote', vote)
         self.assert_ledger(9000)
         for problem, change, params in [
-                ('appeals', 'UPDATE appeals SET fallback_at=(SELECT fallback_at FROM disputes)', ()),
+                ('appeals', 'UPDATE appeals SET fallback_at=(SELECT initial_until FROM disputes)', ()),
                 ('arbitration_seats', 'UPDATE arbitration_seats SET case_id=? WHERE seq=6', (first['case_id'],)),
                 ('arbitration_seats', 'UPDATE arbitration_seats SET juror=? WHERE seq=(SELECT seq FROM arbitration_seats WHERE case_id=? AND juror!=? LIMIT 1)',
                  (self.read(self.b, 'me')['member_id'], appeal['case_id'], ids[4])),
@@ -779,7 +796,7 @@ class LedgerAudit(ContractCase):
         ref = dict(attempt_id=self.call(self.b, 'take', self.take | dict(version=3), 'again')['attempt_id'])
         self.call(self.b, 'submit', ref | dict(body='private-marker'))
         self.call(self.a, 'dispute', ref | dict(body='private-marker'))
-        self.now = at(60 + 259200)
+        self.now = at(60 + 259200 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assert_ledger(5000)
         self.damaged('settlement split', "UPDATE events SET result=json_set(result,'$.extras_refund_g',150) "
@@ -802,11 +819,11 @@ class LedgerAudit(ContractCase):
             self.damaged('settlement', '''UPDATE events SET (actor,credential_id)=(SELECT actor,credential_id
                          FROM events WHERE action='post') WHERE action='propose' ''')
         self.path = copy
-        self.now = at(30)
+        self.now = at(30 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assert_ledger(2000)
         with self.subTest(change='premature fallback'):
-            self.damaged('release', "UPDATE events SET created_at=? WHERE action='fallback-dispute'", (at(29),))
+            self.damaged('release', "UPDATE events SET created_at=? WHERE action='fallback-dispute'", (at(29 + 172800),))
         with self.subTest(change='invalid clock'):
             self.damaged('timestamp', "UPDATE events SET created_at='private-marker' WHERE action='fallback-dispute'")
         with self.subTest(change='fallback relabeled as award'):

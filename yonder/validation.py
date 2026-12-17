@@ -264,7 +264,7 @@ def validate(action, data, key):
                 lower, upper = 0, PAGE_SIZE
             elif field == 'sample':
                 upper = PAGE_SIZE
-            elif field == 'review_seconds':
+            elif field in ('review_seconds', 'fallback_seconds'):
                 upper = 259200
             if type(value) is not int or not lower <= value <= upper:
                 raise Problem('invalid_integer', f'{field}: expected integer {lower}..{upper}')

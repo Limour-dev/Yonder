@@ -66,7 +66,7 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 - `waiting_timers`：待接委托数 `active_count`、赏金池合计 `escrow_g`、最早待接截止 `earliest_open_until`、应退数 `due_count` 与金额 `due_refund_g`。首发和重开均须确认 `--resume-timers`。先排除漏接单、漏追加或漏撤单；停机计时，迟扫不延长待接窗口。
 - `bounty_timers`：在途开放悬赏数 `active_count`、托管 `escrow_g`、最早截稿和评审截止 `earliest_entry_until`、`earliest_review_until`，已截稿数 `entries_closed_count` 包含待退款数 `due_count`，应退 `due_refund_g`。有在途悬赏须确认 `--resume-timers`；先核对是否遗漏拒稿、授奖或撤回事件，扫描会全退已过评审期的未结赏金。
 - `reviews`：统计[核验期](dispute.md#核验截止与自动立案)内及待自动立案的笔数 `active_count`、最早截止 `earliest_review_until`、已到期笔数 `due_count`。有此类交付须确认 `--resume-timers`。恢复的快照可能早于立案或付款，先按尝试和事件 ID 核对；遗漏时不要启动。
-- `arbitration_timers`：统计[申诉截止](dispute.md#补选与申诉)及[自动结算点](dispute.md#异议到期兜底)的 `active_count`、`earliest_deadline_at`、`due_count`，不是案件数。没有仲裁员也可能有计时；同一时间的申诉截止和自动结算分别计数。**启动扫描会对已到自动结算点的案件划款**。先核对停机时间、立案、补选、投票、申诉、和解与结案收据，确认快照未遗漏变更后再用 `--resume-timers`。
+- `arbitration_timers`：统计[初审截止](dispute.md#补选与申诉)及[自动结算点](dispute.md#异议到期兜底)的 `active_count`、`earliest_deadline_at`、`due_count`，不是案件数。未出初审结果时同时列初审截止与未决申诉截止，即使无人入席或初审已到期。已有决定票或已申诉则只计当前结算点。**启动扫描会对已到自动结算点的案件划款**。先核对停机时间、立案、补选、投票、申诉、和解与结案收据，确认快照未遗漏变更后再用 `--resume-timers`。
 
 ### 启动前只读核对撤权
 

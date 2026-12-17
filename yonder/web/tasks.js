@@ -21,9 +21,9 @@ function timedOptions(terms) {
 }
 function fallbackTerms({fallback_seconds}, official) {
   const source = official ? '初赏退回预算，预算关闭则回基金' : '初赏退回发布者';
-  return `立案后 ${fallback_seconds || 259200} 秒到期。无和解或有效裁决时，${source}。` +
-    '所有和解、无裁及非完整履约裁决均将追加与历史罚押退回原主。本轮全退押。' +
-    '初审分歧至少等到申诉期满；申诉后重新计时，复审无多数维持有效初裁。';
+  return `立案后 ${fallback_seconds || 259200} 秒初审截止，复审从申诉起等长。` +
+    '初审多数、三票分歧或期满未决（含缺席）后 48 小时内可申诉一次；复审无多数维持有效初裁。' +
+    `无和解和有效裁决时，${source}。所有和解、无裁及非完整履约裁决均将追加与历史罚押退回原主。本轮全退押。`;
 }
 function signedTerms(row) {
   const {terms, jury_ready} = row;
@@ -32,7 +32,7 @@ function signedTerms(row) {
 }
 function timedTerms(data, official, sponsored = false) {
   const gate = official || sponsored ? '公款或含公众追加：须有三名独立志愿者。' : '个人出资且无追加：独立志愿者不足三人仍可签约。';
-  const arbitration = gate + '异议立即抽三席，核验到期未验收也自动立案抽席，向待投席位开放明文交付和异议；同一任务树相关方回避，另抽补位。两票退款同额或三票分歧后可在 48 小时内申诉一次，复审另抽三人，可读申诉理由。复审两票同额立即结算，无多数维持有效初裁。零退款裁决为完整履约。人手不足，做完也可能无裁、无报酬。';
+  const arbitration = gate + '异议立即抽三席，核验到期未验收也自动立案抽席，向待投席位开放明文交付和异议；同一任务树相关方回避，另抽补位。两票退款同额形成初裁；复审另抽三人，可读申诉理由。复审两票同额立即结算，无多数维持有效初裁。零退款裁决为完整履约。人手不足，做完也可能无裁、无报酬。';
   const seconds = data.duration_seconds || 86400;
   return `限时 ${seconds} 秒 · 单人独占，接单起计，停机计时。截止前提交即停表，超时无裁全退押。` +
     `接单者可在提交和截止前多次延期，每次从原截止点延长 ${data.extension_seconds || seconds} 秒，须追加与累计押金等额的 G，押金翻倍。累计工期不超过 7 天，执行不超过首发后 30 天。` +
@@ -182,14 +182,18 @@ function renderArbitration(row, details) {
     fallback: '未形成终局多数，已按约兜底', pending_release: '已到期，等待结算',
     appealable: '申诉期内，继续托管'};
   details.append(text('p', `${status[info.status]} · 已投 ${info.vote_count} / 3`));
+  if (info.status === 'pending' && !info.initial) {
+    details.append(text('small', `初审截止 ${row.dispute.initial_until}（不含） · 期满未决也可申诉`));
+  }
   if (info.panel_formed === false) details.append(text('p', '独立志愿者不足三人，本轮未组成裁判席。'));
   for (const d of info.departures ?? []) {
     details.append(text('small', `${d.case_id === case_id ? '本轮' : '初审'} · ${d.juror} ${d.action === 'recuse' ? '回避' : '被补选替换'} → ${d.successor ?? '空缺'} · 收据 ${d.event_id}`));
   }
   if (info.initial) {
     const {decision_id, publisher_refund_g, appeal_until} = info.initial;
-    const result = publisher_refund_g === null ? '三票分歧' : `${terms.official ? '公款' : '发布者'}退款 ${money(publisher_refund_g)}`;
-    details.append(text('h3', `初裁：${result}`), text('small', `初裁编号 ${decision_id} · 申诉截止 ${appeal_until}（不含）`));
+    const result = info.initial.expired ? '期满未决' : publisher_refund_g === null ? '三票分歧' :
+      `${terms.official ? '公款' : '发布者'}退款 ${money(publisher_refund_g)}`;
+    details.append(text('h3', `初审：${result}`), text('small', `结果编号 ${decision_id} · 申诉截止 ${appeal_until}（不含）`));
     if (info.status === 'appealable') {
       const form = $('appeal');
       form.hidden = false;
@@ -198,7 +202,7 @@ function renderArbitration(row, details) {
         const body = form.elements.body.value;
         if (!body.trim() || looksSealed(body)) return notice('请填写明文申诉理由。');
         commit('appeal', {attempt_id, decision_id, body},
-          `确认申诉初裁 ${decision_id}？仅一次，不可撤回。交付、异议及申诉理由向待投票复审员开放。\n自愿池另抽三人，缺席或分歧维持有效初裁。\n复审两票同额即结算。${fallbackTerms(timedOptions(terms), terms.official)}`);
+          `确认申诉初审结果 ${decision_id}？仅一次，不可撤回。交付、异议及申诉理由向待投票复审员开放。\n自愿池另抽三人，缺席或分歧维持有效初裁。\n复审两票同额即结算。${fallbackTerms(timedOptions(terms), terms.official)}`);
       };
     }
     renderBallots(details, info.initial.ballots);

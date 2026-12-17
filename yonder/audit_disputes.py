@@ -8,7 +8,7 @@ from .common import deadline_after, digest
 
 # Read each append-only record once, in event order, without any evidence or reasons.
 RECORDS = {
-    'disputes': 'attempt_id,event_id,fallback_at',
+    'disputes': 'attempt_id,event_id,initial_until,unresolved_until',
     'offers': 'attempt_id,event_id,after_id,publisher_refund_g',
     'arbitration_seats': 'attempt_id,juror,case_id',
     'seat_departures': 'attempt_id,juror,event_id,successor',
@@ -31,6 +31,7 @@ class Dispute:
     dispute: str
     last_at: str
     release_at: str
+    initial_until: str
     used: set = field(default_factory=set)
     offer: Offer | None = None
     case: str | None = None
@@ -95,7 +96,7 @@ class Disputes(Records):
             d.decision = event
             d.appeal_until = deadline_after(data['at'], rules['appeal_seconds'])
             self.record('initial_decisions', attempt, d.case, event, d.award, d.appeal_until)
-            d.release_at = d.appeal_until if majority else max(d.release_at, d.appeal_until)
+            d.release_at = d.appeal_until
 
     def member(self, action, actor, data, funding, worker, immediate, volunteers):
         attempt, event, at = data['attempt_id'], data['event_id'], data['at']
@@ -109,11 +110,13 @@ class Disputes(Records):
         require(data['state'] == ('completed' if completed else 'disputed'), 'dispute state')
         if action in ('dispute', 'review-expired'):
             start = funding.review_until if action == 'review-expired' else at
-            deadline = deadline_after(start, funding.fallback_seconds)
-            require(attempt not in self.active and data['release_at'] == deadline, 'dispute opening')
-            self.record('disputes', attempt, event, deadline)
+            initial = deadline_after(start, funding.fallback_seconds)
+            deadline = deadline_after(initial, rules['appeal_seconds'])
+            require(attempt not in self.active and data['initial_until'] == initial and
+                    data['release_at'] == deadline, 'dispute opening')
+            self.record('disputes', attempt, event, initial, deadline)
             require(data['case_id'] == event, 'automatic case')
-            d = self.active[attempt] = Dispute(data['task_id'], event, at, deadline, case=event)
+            d = self.active[attempt] = Dispute(data['task_id'], event, at, deadline, initial, case=event)
             for juror in self.draw(d, event, volunteers):
                 self.seat(d, attempt, juror)
             return
@@ -122,6 +125,12 @@ class Disputes(Records):
         require(at >= d.last_at, action + ' dispute clock')
         require(at < d.release_at, action + ' after release deadline')
         d.last_at = at
+        if not d.decision and at >= d.initial_until:
+            require(action not in ('vote', 'recuse'), 'initial voting deadline')
+            if action == 'appeal':
+                d.decision = d.dispute
+                d.appeal_until = d.release_at
+                d.pending.clear()
         if action == 'propose':
             head = d.offer.event if d.offer else d.dispute
             require(data['after_id'] == head, 'offer head')
@@ -177,9 +186,13 @@ class Disputes(Records):
     def finish(self, db):
         self.check_exhausted()
         # Observe the scanner and evidence projections only after reconstructing their inputs.
-        timers = {(d.task, attempt, d.dispute, d.release_at, d.award) for attempt, d in self.active.items()}
-        seats = {(attempt, juror, d.case, d.release_at) for attempt, d in self.active.items() for juror in d.pending}
-        releases = db.execute('SELECT task_id,attempt_id,dispute_id,release_at,award_g FROM pending_releases')
+        timers = set()
+        seats = set()
+        for attempt, d in self.active.items():
+            initial = None if d.decision else d.initial_until
+            timers.add((d.task, attempt, d.dispute, d.release_at, d.award, initial))
+            seats.update((attempt, juror, d.case, initial or d.release_at) for juror in d.pending)
+        releases = db.execute('SELECT task_id,attempt_id,dispute_id,release_at,award_g,initial_until FROM pending_releases')
         pending = db.execute('SELECT attempt_id,juror,case_id,release_at FROM pending_seats')
         require(timers == set(map(tuple, releases)), 'release projection')
         require(seats == set(map(tuple, pending)), 'seat projection')

@@ -209,7 +209,11 @@ def show(r):
         case = r['arbitration']
         if case.get('release_at'):
             yield '  仲裁到期　' + when(case['release_at'])
+        if case.get('status') == 'pending' and not case.get('initial') and r.get('dispute', {}).get('initial_until'):
+            yield '  初审截止　' + when(r['dispute']['initial_until'])
         if case.get('status') == 'appealable':
+            if case['initial'].get('expired'):
+                yield '  初审期满未决，双方合计可申诉一次。'
             yield '  申诉截止　' + when(case['initial']['appeal_until'])
     if r.get('closing'):
         closing = r['closing']

@@ -707,7 +707,7 @@
             <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包</label>
             <label>核验期（秒）<input name="review_seconds" type="number" min="1" max="259200" placeholder="默认 259200（72 小时）"></label>
             <small>核验期满未验收或提出异议，自动立案抽席，不凭沉默付款。</small>
-            <label>立案兜底等待（秒）<input name="fallback_seconds" type="number" min="1" max="2147483647" placeholder="默认 259200（72 小时）"></label>
+            <label>初审和复审每轮时限（秒）<input name="fallback_seconds" type="number" min="1" max="259200" placeholder="默认且最多 259200（72 小时）"></label>
           </details>
           <p class="terms"></p><button>托管赏金并发布</button>
         </form>

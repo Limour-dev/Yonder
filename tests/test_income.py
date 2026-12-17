@@ -78,7 +78,7 @@ class NoAward(ContractCase):
         self.start_contract({})
         self.call(self.b, 'submit', self.ref | dict(body='work'))
         self.call(self.a, 'dispute', self.ref | dict(body='objection'))
-        self.now = at(3 * DAY)
+        self.now = at(5 * DAY)
         before = self.call(self.a, 'ubi')
         self.assertEqual((before['owned_g'], before['pending_g']), (self.grant_g, 0))
         self.assertEqual(self.call(None, 'scan'), 1)
@@ -90,7 +90,7 @@ class NoAward(ContractCase):
         self.assertEqual(self.call(self.b, 'ubi')['owned_g'], self.grant_g)
         self.assert_ledger(2 * self.grant_g)
         self.reject('ubi_limit', self.a, 'claim-ubi', dict(amount_g=1))
-        self.now = at(4 * DAY)
+        self.now = at(6 * DAY)
         info = self.call(self.a, 'ubi')
         return info['owned_g'], info['pending_g'], info['giftable_g']
 
@@ -442,6 +442,9 @@ class Giving(GuildTest):
         self.restore('silent')
         self.reject('unknown_action', self.b, 'claim-payment', ref)
         self.now = at(60 + 6 * DAY)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.check_reopened_escrow()
+        self.now = at(60 + 8 * DAY)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.call(None, 'scan'), 0)
         for member in (self.a, self.b, self.c):
@@ -543,7 +546,7 @@ class Giving(GuildTest):
 
     def test_late_scan_returns_all_sources_without_spending(self):
         settle = self.disputed_offer()
-        self.now = at(60 + 4 * DAY)  # One day overdue; no closing event yet.
+        self.now = at(60 + 6 * DAY)  # One day overdue; no closing event yet.
         self.assertTrue(self.call(self.a, 'show', self.task)['auto_release']['due'])
         self.check_reopened_escrow()
         self.assertEqual(self.call(None, 'scan'), 1)
@@ -551,7 +554,7 @@ class Giving(GuildTest):
         self.assertEqual(self.call(None, 'scan'), 0)
         self.reject('state_changed', *settle)
         self.check_disputed_payment(spent=0)
-        self.now = at(60 + 5 * DAY)
+        self.now = at(60 + 7 * DAY)
         self.assert_assets(self.a, 1000, giftable=100)
 
     def check_disputed_payment(self, *, spent):

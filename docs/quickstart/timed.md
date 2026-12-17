@@ -31,7 +31,7 @@
 
 先[准备测试公会](cli.md#准备测试公会)，再选一个示例。各示例独立，建议每次用新目录和新公会，避免余额不足。按注释切换 A、B 终端，填入实际返回的 ID。
 
-**发布和接单的时限必须一致**。`--duration-seconds` 默认 86400，`--extension-seconds` 默认等于本单执行时限，`--review-seconds` 和 `--fallback-seconds` 默认各 259200。均可改为正整数秒，不能关闭。见[异议与和解](dispute.md)和[自筹分包](subcontract.md)。
+**发布和接单的时限必须一致**。`--duration-seconds` 默认 86400，`--extension-seconds` 默认等于本单执行时限，`--review-seconds` 和 `--fallback-seconds` 分别约定核验和每轮仲裁的时限，默认且最多各 259200 秒。以上均可改为正整数秒，不能关闭。初审结果或期满未决后固定留 48 小时申诉。见[异议与和解](dispute.md)和[自筹分包](subcontract.md)。
 
 ## 超时重开
 

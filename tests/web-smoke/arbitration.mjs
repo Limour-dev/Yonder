@@ -80,7 +80,7 @@ test('Review deadline: automatic referral without a worker claim or a named pane
   assert.equal(cli(['wallet'], '', 'B').escrow_g, 100);
 });
 
-test('Dispute fallback: personal funding returns to the publisher without a vote', async t => {
+test('Dispute fallback: an empty panel still allows one appeal before refund', async t => {
   const {login, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
@@ -103,6 +103,13 @@ test('Dispute fallback: personal funding returns to the publisher without a vote
   await evaluate(`q('dispute').elements.body.value = '发布者失联'`);
   await click('#dispute button');
   await check(`q('caseDetails').textContent.includes('当前自动结算时间') && !q('arbitrate')`);
+  const [{task_id}] = cli(['disputes'], '', 'B').items;
+  await until(() => cli(['show', task_id], '', 'B').arbitration.status === 'appealable');
+  await click('#reload');
+  await check(`visible('appeal') && q('caseDetails').textContent.includes('期满未决')`);
+  assert.equal(cli(['wallet'], '', 'B').escrow_g, 100);
+  await evaluate(`q('appeal').elements.body.value = '请复审'`);
+  await click('#appeal button');
   await until(() => cli(['outcomes'], '', 'A').counts.fallback === 1);
   await login('A');
   await click('#archive');

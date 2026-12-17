@@ -364,7 +364,7 @@ class Replay:
                 'execution windows')
         require(0 < terms['review_seconds'] == funding.review_seconds <= 259200, 'review period', self.seq)
         dispute = terms['dispute']
-        require(type(funding.fallback_seconds) is int and terms['fallback_seconds'] == funding.fallback_seconds > 0 and
+        require(type(funding.fallback_seconds) is int and 0 < terms['fallback_seconds'] == funding.fallback_seconds <= 259200 and
                 dispute['allocation_rule'] == 'dispute-sources-v1' and
                 (dispute['fallback_refund_g'], dispute['fallback_treasury_g']) == funding.fallback,
                 'fallback terms', self.seq)

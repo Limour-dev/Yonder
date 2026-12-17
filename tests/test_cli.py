@@ -743,7 +743,7 @@ class TwoClients(ClientCase):
         receipt = self.cli('B', *args, body=b'no reply')
         self.stop()
         self.assert_resume_required(self.guild)
-        self.assertEqual(self.inspect(self.guild)['arbitration_timers']['earliest_deadline_at'], receipt['release_at'])
+        self.assertEqual(self.inspect(self.guild)['arbitration_timers']['earliest_deadline_at'], receipt['initial_until'])
         self.restore_snapshot('waiting', '--resume-timers')
         self.assertEqual(self.cli('B', *args, body=b'no reply'), receipt)
         restored = self.cli('A', 'show', task)
@@ -772,7 +772,7 @@ class TwoClients(ClientCase):
         self.stop()
         self.assert_resume_required(self.guild)
         timers = self.inspect(self.guild)['arbitration_timers']
-        self.assertEqual((timers['active_count'], timers['earliest_deadline_at']), (2, first['appeal_until']))
+        self.assertEqual((timers['active_count'], timers['earliest_deadline_at']), (1, first['appeal_until']))
         self.restore_snapshot('provisional', '--resume-timers')
         for who in 'GHI':
             self.cli(who, 'volunteer-jury', '--key', 'volunteer')

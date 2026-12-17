@@ -41,7 +41,7 @@ class Dispute(ContractCase):
         self.now = at(10, -1)
         self.call(self.a, 'dispute', ref | dict(body='rejected'))
         self.reject('unknown_action', self.b, 'claim-payment', ref)
-        self.now = at(40)
+        self.now = at(40 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
         after = self.call(self.a, 'show', task)
         self.assertEqual(after['submission'], before['submission'])
@@ -276,7 +276,7 @@ class SettlementCompetition(ContractCase):
     def compete(self, delta, first):
         self.path = self.snapshot.parent / f'{first}-{delta}'
         backup(self.snapshot, self.path)
-        self.now = at(30, delta)
+        self.now = at(30 + 172800, delta)
         self.assert_assets(self.b, 499, frozen=501, escrow=550, giftable=400)
         self.assert_assets(self.c, 800, frozen=200, escrow=200, giftable=400)
         pairs = self.race_offers(delta, first)
@@ -287,7 +287,7 @@ class SettlementCompetition(ContractCase):
             if isinstance(new, dict):
                 self.assertEqual(new['at'], self.now)
                 row = self.read(self.c, 'show', **task)
-                self.assertEqual((row['state'], row['auto_release']['release_at']), ('disputed', at(30)))
+                self.assertEqual((row['state'], row['auto_release']['release_at']), ('disputed', at(30 + 172800)))
                 self.assertEqual(row['offer']['event_id'], new['event_id'])
                 self.reject('state_changed', *confirm)
                 if first == 'reconfirm':
@@ -304,12 +304,12 @@ class SettlementCompetition(ContractCase):
                                  (offer['event_id'], refund, self.now))
                 closures[key] = refund, settled['event_id']
         if delta < 0:
-            self.now = at(30)
+            self.now = at(30 + 172800)
             self.assertEqual(self.call(None, 'scan'), 2 - len(closures))
         closed = self.path.parent / ('closed-' + self.path.name)
         backup(self.path, closed)
         self.path = closed
-        self.now = at(40)
+        self.now = at(40 + 172800)
         self.assertEqual(self.race(*(op for op, _ in retries)), [result for _, result in retries])
         self.assertEqual(self.call(None, 'scan'), 0)
         self.check_closures(closures, delta)
@@ -322,7 +322,7 @@ class SettlementCompetition(ContractCase):
             rewards += reward
             row = self.read(self.b, 'show', **task)
             closing = row['closing']
-            closed = at(30, delta if event else max(0, delta))
+            closed = at(30 + 172800, delta if event else max(0, delta))
             self.assertEqual((row['completed_at'], closing['closed_at']), (closed, closed))
             self.assertEqual(closing['state'], 'settled' if event else 'fallback')
             if event:
@@ -385,13 +385,13 @@ class ReviewWindow(ContractCase):
         case = self.show()
         self.assertIsNone(case['dispute']['actor'])
         self.assertFalse(case['arbitration']['panel_formed'])
-        self.assertEqual(case['auto_release']['release_at'], at(518400))
+        self.assertEqual(case['auto_release']['release_at'], at(518400 + 172800))
         self.assertEqual(self.call(None, 'scan'), 0)
-        self.now = at(518400)
+        self.now = at(518400 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.show()['closing']['state'], 'fallback')
         for actor in (self.a, self.b):
-            self.assert_assets(actor, 1000, pending=60)
+            self.assert_assets(actor, 1000, pending=80)
         self.assert_ledger(2000)
 
     def test_lobby_separates_ready_and_upcoming_even_beyond_first_page(self):
@@ -482,7 +482,7 @@ class ReviewCompetition(ContractCase):
         self.assert_ledger(8000)
 
     def test_late_scan_rolls_back_both_events_then_refunds_every_source(self):
-        self.now = at(500)
+        self.now = at(500 + 172800)
         with connect(self.path) as db:
             db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='fallback-dispute'
                           BEGIN SELECT RAISE(ABORT,'after transfers'); END""")
@@ -515,7 +515,7 @@ class ReviewCompetition(ContractCase):
                     if not paid:
                         self.check_escrow('disputed')
                         self.assertTrue(self.show()['arbitration']['panel_formed'])
-                        self.now = at(395, min(0, delta))
+                        self.now = at(395 + 172800, min(0, delta))
                         self.assertEqual(self.show()['auto_release']['release_at'], self.now)
                         self.assertEqual(self.call(None, 'scan'), 1)
                     self.restore(self.path, f'closed-{first}-{delta}')

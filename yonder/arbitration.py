@@ -23,11 +23,12 @@ def describe(terms):
         when='automatic_on_dispute_or_review_expiry', consent='volunteers_at_draw',
         evidence='plaintext_submission_objection_and_on_appeal_appeal_reason', recusal='any_pending_seat',
         vote='one_final_refund_amount_and_reason_per_juror', zero_refund_vote='full_performance_including_extras',
-        appeal='either_party_once_after_first_majority_or_split_before_deadline',
+        appeal='either_party_once_after_first_majority_split_or_expiry_before_deadline',
         disclosure='ballots_to_parties_after_each_decision_or_split',
         release='auto_unappealed_majority_at_appeal_until_or_immediate_new_panel_majority',
-        no_majority='fallback_at_deadline_not_before_appeal_until',
-        on_appeal='restart_fallback_seconds_uphold_initial_unless_new_majority',
+        initial='fallback_seconds_from_dispute_or_review_until',
+        no_majority='refund_at_appeal_until_unless_appealed_or_settled',
+        on_appeal='fallback_seconds_from_appeal_uphold_initial_unless_new_majority',
         replacement='redraw_on_recusal', shortage='no_partial_panel', conflicts='entire_task_tree',
         signing=('requires_three_volunteers' if 'official' in terms or terms.get('sponsorship_count')
                  else 'shortage_allowed_completed_work_may_go_unpaid'))
@@ -94,20 +95,23 @@ def vote(db, actor, data, event, rules, now):
     return matches == 2
 
 
-def decision(db, data):
-    row = db.execute('''SELECT i.* FROM initial_decisions i LEFT JOIN appeals a USING(attempt_id)
-                        WHERE i.attempt_id=? AND i.decision_id=? AND a.event_id IS NULL''',
-                     (data['attempt_id'], data['decision_id'])).fetchone()
-    if not row:
-        raise Problem(*CONFLICT)
-    return row
+def initial_result(db, attempt, at):
+    # No scan or synthetic ballot required. Bind a timed-out decision to the
+    # opening receipt, which fixes both deadlines even if the panel is empty.
+    return db.execute('''SELECT d.event_id case_id,coalesce(i.decision_id,d.event_id) decision_id,
+                         i.publisher_refund_g,coalesce(i.appeal_until,d.unresolved_until) appeal_until,
+                         i.decision_id IS NULL expired
+                         FROM disputes d LEFT JOIN initial_decisions i USING(attempt_id)
+                         WHERE d.attempt_id=? AND (i.decision_id IS NOT NULL OR d.initial_until<=?)''',
+                      (attempt, at)).fetchone()
 
 
 def appeal(db, data, event, now, deadline):
-    first = decision(db, data)
-    if now >= first['appeal_until']:
-        raise Problem(*CONFLICT)
     attempt = data['attempt_id']
+    first = initial_result(db, attempt, now)
+    if (not first or data['decision_id'] != first['decision_id'] or now >= first['appeal_until'] or
+            db.execute('SELECT 1 FROM appeals WHERE attempt_id=?', (attempt,)).fetchone()):
+        raise Problem(*CONFLICT)
     db.execute('INSERT INTO appeals VALUES (?,?,?,?)', (attempt, event, deadline, data['body']))
     reviewers = jury_pool.draw(db, attempt, event)
     seat(db, attempt, event, reviewers)
@@ -146,12 +150,12 @@ def details(db, row, actor, now):
     votes = ballots(db, attempt, case['case_id'])
     status = 'split' if len(votes) == 3 else 'pending'
     closed = row['state'] == 'completed'
-    first = db.execute('''SELECT case_id,decision_id,publisher_refund_g,appeal_until FROM initial_decisions
-                          WHERE attempt_id=?''', (attempt,)).fetchone()
+    first = initial_result(db, attempt, row['completed_at'] or now)
     if first:
-        info['initial'] = dict(first)
+        info['initial'] = dict(first) | {'expired': bool(first['expired'])}
         if first['case_id'] != case['case_id']:
-            info['initial']['ballots'] = ballots(db, attempt, first['case_id'])
+            if not first['expired']:
+                info['initial']['ballots'] = ballots(db, attempt, first['case_id'])
             info['appeal_body'] = db.execute('SELECT body FROM appeals WHERE attempt_id=?', (attempt,)).fetchone()[0]
         elif not closed and now < first['appeal_until']:
             status = 'appealable'
@@ -164,7 +168,7 @@ def details(db, row, actor, now):
         winner = db.execute('SELECT result FROM events WHERE id=?', (row['closing']['closing_event_id'],)).fetchone()
         info['upheld_initial'] = json.loads(winner[0])['case_id'] == first['case_id']
     current_award = status == 'awarded' and not info.get('upheld_initial')
-    if current_award or len(votes) == 3 or (first and first['case_id'] == case['case_id']):
+    if current_award or len(votes) == 3 or (first and not first['expired'] and first['case_id'] == case['case_id']):
         info['ballots'] = votes
     info['panel_formed'] = bool(db.execute('SELECT 1 FROM arbitration_seats WHERE attempt_id=? AND case_id=?',
                                            (attempt, case['case_id'])).fetchone())

@@ -259,7 +259,7 @@ def check_execution_time(db, row, now):
 
 def dispute_details(db, row, dispute, now):
     """Only for the publisher and this attempt's worker, including after settlement."""
-    case = db.execute('''SELECT d.event_id,d.body,e.actor,e.created_at FROM disputes d
+    case = db.execute('''SELECT d.event_id,d.body,d.initial_until,e.actor,e.created_at FROM disputes d
                          JOIN events e ON e.id=d.event_id WHERE d.attempt_id=?''',
                       (row['attempt_id'],)).fetchone()
     if not case:
@@ -351,11 +351,12 @@ def review_window(db, attempt, now):
 def open_case(db, row, event, start, body):
     terms = json.loads(row['terms'])
     attempt = row['attempt_id']
-    deadline = deadline_after(start, terms['fallback_seconds'])
-    db.execute('INSERT INTO disputes VALUES (?,?,?,?)', (attempt, event, deadline, body))
+    initial = deadline_after(start, terms['fallback_seconds'])
+    deadline = deadline_after(initial, terms['arbitration']['appeal_seconds'])
+    db.execute('INSERT INTO disputes VALUES (?,?,?,?,?)', (attempt, event, initial, deadline, body))
     arbitration.seat(db, attempt, event, jury_pool.draw(db, attempt, event))
     return dict(task_id=row['task_id'], attempt_id=attempt, version=row['version'], state='disputed',
-                case_id=event, release_at=deadline)
+                case_id=event, initial_until=initial, release_at=deadline)
 
 
 def expire_review(db, row, until, now):

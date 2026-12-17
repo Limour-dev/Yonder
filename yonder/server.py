@@ -263,10 +263,7 @@ def inspect_task(db, task_id, now):
 REVIEW_WINDOWS = '''SELECT s.review_until FROM effective_tasks t
                     JOIN submissions s ON s.attempt_id=t.current_attempt
                     WHERE t.base_state='submitted' AND t.state='submitted' '''
-ARBITRATION_TIMERS = '''SELECT i.appeal_until AS deadline FROM initial_decisions i
-                        JOIN tasks t ON t.current_attempt=i.attempt_id
-                        WHERE t.state='submitted' AND NOT EXISTS (
-                            SELECT 1 FROM appeals a WHERE a.attempt_id=i.attempt_id)
+ARBITRATION_TIMERS = '''SELECT initial_until AS deadline FROM pending_releases WHERE initial_until IS NOT NULL
                         UNION ALL SELECT release_at FROM pending_releases'''
 
 

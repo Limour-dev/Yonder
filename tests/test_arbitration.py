@@ -23,7 +23,8 @@ class Arbitration(ContractCase):
             self.now = at(14)
             self.assertEqual(self.call(None, 'scan'), 1)
             case = self.show()['dispute']['event_id']
-            self.assertEqual(self.show()['auto_release']['release_at'], at(40))
+            self.assertEqual(self.show()['dispute']['initial_until'], at(40))
+            self.assertEqual(self.show()['auto_release']['release_at'], at(40 + 172800))
         else:
             request = self.b, 'dispute', self.ref | dict(body='private objection')
             receipt = self.call(*request)
@@ -113,6 +114,7 @@ class Arbitration(ContractCase):
         for key in ('juror_ids', 'reserve_ids', 'appeal_juror_ids'):
             self.reject('invalid_fields', self.a, 'post', POST | {key: list(self.pool)})
         self.reject('invalid_integer', self.a, 'post', POST | dict(review_seconds=259201))
+        self.reject('invalid_integer', self.a, 'post', POST | dict(fallback_seconds=259201))
         posted = self.call(self.a, 'post', POST)
         take = dict(task_id=posted['task_id'], version=1)
         self.reject('invalid_fields', self.b, 'take', take | dict(juror_ids=list(self.pool)))
@@ -133,6 +135,10 @@ class Arbitration(ContractCase):
             self.hidden(actor)
             self.reject('forbidden', actor, 'vote', self.vote)
         self.now = at(40)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertEqual(self.show()['arbitration']['status'], 'appealable')
+        self.assert_escrow()
+        self.now = at(40 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.closed('fallback', 500)
 
@@ -172,6 +178,75 @@ class Arbitration(ContractCase):
         self.hidden(self.c)
         self.assertEqual(self.call(first, 'vote', self.vote), first_vote)
         self.reject('state_changed', self.c, 'vote', self.vote)
+        self.assert_escrow()
+        self.now = at(40 + 172800)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.closed('fallback', 500)
+
+    def test_missing_votes_appealable_without_scan_and_only_fresh_seats_can_finish(self):
+        self.open()
+        vote, pending, idle = self.jurors
+        self.call(vote, 'vote', self.vote)
+        reviewers = list(self.add_jury().values())
+        appeal = self.ref | dict(decision_id=self.case['case_id'], body='private appeal')
+        self.now = at(30, -1)
+        self.assertNotIn('initial', self.show()['arbitration'])
+        self.reject('state_changed', self.a, 'appeal', appeal)
+        self.now = at(30)
+        self.hidden(idle)
+        self.reject('state_changed', pending, 'vote', self.vote)
+        self.reject('state_changed', idle, 'recuse', self.case)
+        info = self.show()['arbitration']
+        self.assertTrue(info['initial']['expired'])
+        self.assertEqual(info['initial']['appeal_until'], at(172830))
+        self.assertNotIn('ballots', info)
+        self.assert_ledger(9000)
+        snapshot = self.path.parent / 'unresolved'
+        backup(self.path, snapshot)
+        self.path = snapshot
+        self.now = at(172830, -1)
+        results = self.race((self.a, 'appeal', appeal), (self.b, 'appeal', appeal), (None, 'scan'))
+        self.assertEqual(results.count('state_changed'), 1)
+        self.assertEqual(results[-1], 0)
+        receipt = next(r for r in results if isinstance(r, dict))
+        self.assertEqual(receipt['release_at'], at(172860, -1))
+        for actor in self.jurors:
+            self.hidden(actor)
+        self.assert_ledger(9000)
+        for reviewer in reviewers[:2]:
+            self.assertNotIn('private rationale', str(self.call(reviewer, 'show', self.task)))
+            self.call(reviewer, 'vote', self.vote | dict(case_id=receipt['case_id']))
+        self.closed('arbitrated', 125, 9000)
+
+    def test_late_automatic_opening_empty_panel_can_appeal_but_not_extend_past_11_days(self):
+        self.call(self.jurors[0], 'withdraw-jury')
+        self.start_contract(DURATION)
+        self.call(self.b, 'submit', self.ref | dict(body='private delivery'))
+        self.now = at(8 * 86400, -1)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        info = self.show()['arbitration']
+        self.assertEqual(info['status'], 'appealable')
+        self.assertFalse(info['panel_formed'])
+        self.assertEqual(info['initial']['appeal_until'], at(8 * 86400))
+        self.call(self.jurors[0], 'volunteer-jury', key='again')
+        appeal = self.ref | dict(decision_id=info['initial']['decision_id'], body='private appeal')
+        receipt = self.call(self.b, 'appeal', appeal)
+        self.assertEqual(receipt['release_at'], at(11 * 86400, -1))
+        self.assertTrue(self.show()['arbitration']['panel_formed'])
+        self.now = at(11 * 86400, -2)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assert_escrow()
+        self.now = at(11 * 86400, -1)
+        self.hidden(self.jurors[0])
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.closed('fallback', 500)
+
+    def test_early_split_starts_48_hours_not_an_extra_wait_until_initial_deadline(self):
+        self.options = DURATION
+        self.initial((0, 1, 2))
+        self.assertEqual(self.show()['auto_release']['release_at'], at(172800))
+        self.now = at(172800)
+        self.reject('state_changed', self.a, 'appeal', self.appeal)
         self.closed('fallback', 500)
 
     def test_recusal_races_vote_only_one_wins(self):

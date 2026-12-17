@@ -65,6 +65,9 @@ class Fund(GuildTest):
         for j in self.jury.values():
             self.assertNotIn('submission', self.read(j, 'show', **task))
         self.now = at(259200)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertEqual(self.read(self.b, 'show', **task)['arbitration']['status'], 'appealable')
+        self.now = at(259200 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.check_fund(200, 700, 0, 0)
 
@@ -412,7 +415,7 @@ class Fund(GuildTest):
         self.call(self.b, 'dispute', ref | dict(body='objection'))
         preview = self.call(self.c, 'show', task)['auto_release']
         self.assertEqual((preview['publisher_refund_g'], preview['worker_reward_g'], preview['treasury_g']), (501, 0, 0))
-        self.now = at(259200)
+        self.now = at(259200 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.report()['items'][0]['refund_to'], 'budget:' + self.project['budget_id'])
         self.assert_assets(self.a, 1000, giftable=400)
@@ -426,7 +429,7 @@ class Fund(GuildTest):
         ref = dict(attempt_id=self.call(self.b, 'take', task | dict(version=2))['attempt_id'])
         self.call(self.b, 'submit', ref | dict(body='delivery'))
         self.call(self.a, 'dispute', ref | dict(body='objection'))
-        self.now = at(259200)
+        self.now = at(259200 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.assertFalse(self.call(self.a, 'history', dict(before=0, payments=True))['items'])
@@ -445,7 +448,7 @@ class Fund(GuildTest):
         close = self.a, 'close-budget', self.project
         closed = self.call(*close)
         self.assertEqual(closed['released_g'], 400)
-        self.now = at(2 * 259200, -1)
+        self.now = at(2 * 259200 + 172800, -1)
         self.check_fund(400, 0, 500, 0)
         self.assert_assets(self.a, 1000, giftable=400)
         self.assert_assets(self.b, 1000, giftable=400)
@@ -491,7 +494,7 @@ class Fund(GuildTest):
         self.assertIsNone(self.call(self.c, 'show', task)['dispute']['actor'])
         self.assert_assets(self.c, 900, frozen=100, escrow=100, giftable=400)
         self.check_fund(400, 0, 500, 0, supply=4900)
-        self.now = at(170)
+        self.now = at(170 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.report()['items'][0]['refund_to'], 'public_fund')
         for actor in (self.a, self.b, previous, self.c):
@@ -504,7 +507,7 @@ class Fund(GuildTest):
         self.call(self.c, 'dispute', ref | dict(body='private objection'))
         self.call(self.a, 'close-budget', self.project)
         self.check_fund(400, 0, 500, 0, supply=4900)
-        self.now = at(70)
+        self.now = at(70 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.reject('unknown_action', self.c, 'claim-payment', ref)

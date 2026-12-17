@@ -707,7 +707,8 @@ CREATE TABLE failure_notes (
 CREATE TABLE disputes (
     attempt_id TEXT PRIMARY KEY REFERENCES submissions(attempt_id),
     event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    fallback_at TEXT NOT NULL,
+    initial_until TEXT NOT NULL,
+    unresolved_until TEXT NOT NULL CHECK (unresolved_until > initial_until),
     body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 8192)
 ) STRICT;
 CREATE VIEW effective_tasks AS
@@ -758,7 +759,8 @@ CREATE TABLE seat_departures (
     FOREIGN KEY (attempt_id,juror) REFERENCES arbitration_seats(attempt_id,juror),
     FOREIGN KEY (attempt_id,successor) REFERENCES arbitration_seats(attempt_id,juror)
 ) STRICT;
--- Only appealable first rounds have a provisional decision. NULL refund means a split.
+-- Early initial results only. Without one, the dispute itself establishes
+-- an unresolved result at initial_until, independent of scanner uptime.
 CREATE TABLE initial_decisions (
     attempt_id TEXT PRIMARY KEY REFERENCES disputes(attempt_id),
     case_id TEXT NOT NULL UNIQUE REFERENCES events(id),
@@ -767,7 +769,7 @@ CREATE TABLE initial_decisions (
     appeal_until TEXT NOT NULL
 ) STRICT;
 CREATE TABLE appeals (
-    attempt_id TEXT PRIMARY KEY REFERENCES initial_decisions(attempt_id),
+    attempt_id TEXT PRIMARY KEY REFERENCES disputes(attempt_id),
     event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     fallback_at TEXT NOT NULL,
     body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 2048)
@@ -776,10 +778,8 @@ CREATE TABLE appeals (
 -- majority (immediate release) can supersede it at adjudication.
 CREATE VIEW dispute_deadlines AS
     SELECT d.attempt_id,d.event_id dispute_id,
-           CASE WHEN a.event_id IS NOT NULL THEN a.fallback_at
-                WHEN i.publisher_refund_g IS NOT NULL THEN i.appeal_until
-                WHEN i.appeal_until > d.fallback_at THEN i.appeal_until
-                ELSE d.fallback_at END release_at,
+           coalesce(a.fallback_at,i.appeal_until,d.unresolved_until) release_at,
+           CASE WHEN a.event_id IS NULL AND i.attempt_id IS NULL THEN d.initial_until END initial_until,
            i.publisher_refund_g award_g
     FROM disputes d LEFT JOIN initial_decisions i USING(attempt_id)
     LEFT JOIN appeals a USING(attempt_id);
@@ -788,13 +788,15 @@ CREATE VIEW pending_releases AS
     WHERE t.state='submitted';
 CREATE VIEW pending_seats AS
     SELECT s.*,a.task_id,a.version,t.publisher,a.worker,
-           (SELECT release_at FROM dispute_deadlines WHERE attempt_id=s.attempt_id) release_at
+           (SELECT coalesce(initial_until,release_at) FROM dispute_deadlines
+            WHERE attempt_id=s.attempt_id) release_at
     FROM arbitration_seats s JOIN attempts a ON a.id=s.attempt_id
     JOIN tasks t ON t.current_attempt=s.attempt_id AND t.id=a.task_id
     WHERE t.state='submitted'
       AND NOT EXISTS (SELECT 1 FROM ballots b WHERE b.attempt_id=s.attempt_id AND b.juror=s.juror)
       AND NOT EXISTS (SELECT 1 FROM seat_departures d WHERE d.attempt_id=s.attempt_id AND d.juror=s.juror)
-      AND NOT EXISTS (SELECT 1 FROM initial_decisions i WHERE i.case_id=s.case_id);
+      AND NOT EXISTS (SELECT 1 FROM initial_decisions i WHERE i.case_id=s.case_id)
+      AND NOT EXISTS (SELECT 1 FROM appeals p WHERE p.attempt_id=s.attempt_id AND p.event_id<>s.case_id);
 
 -- Only active ciphertext lives here. Receipts never retain the payload.
 CREATE TABLE memories (
