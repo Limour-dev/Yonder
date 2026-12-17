@@ -372,7 +372,7 @@ class InstalledSkill(ClientCase):
         self.assertIn('--detail', run('help', 'gear').decode())
         take = run('take', '--help').decode()
         self.assertEqual(run('help', 'take').decode(), take)
-        for hint in ('全部押金', '--detail show', '--version', '--key', 'help terms', 'help cases'):
+        for hint in ('默认退还全部押金', '--penalty', '终裁违约', '--detail show', '--version', '--key', 'help terms', 'help cases'):
             self.assertIn(hint, take)
         self.assertNotIn('--jurors', take)
         self.assertIn('核验到期未验收也自动立案', take)

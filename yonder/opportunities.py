@@ -83,7 +83,8 @@ def open_clock_ok(db, row, terms, now):
         if sponsor:
             return now >= sponsor[0]
     failure = db.execute('''SELECT e.created_at FROM attempts a JOIN events e ON e.object_id=a.id
-                            WHERE a.task_id=? AND a.version=? AND e.action IN ('timeout','abandon')''',
+                            WHERE a.task_id=? AND a.version=? AND e.action IN
+                            ('timeout','abandon','award-dispute','fallback-dispute') ORDER BY e.rowid DESC LIMIT 1''',
                          (task, version - 1)).fetchone()
     return now >= (failure[0] if failure else row['created_at'])
 
@@ -104,7 +105,7 @@ def eligible(db, actor, row, terms, now):
         return False
     if actor == row['publisher']:
         return False
-    if 'official' in terms or terms.get('sponsorship_count'):
+    if terms.get('penalty') or 'official' in terms or terms.get('sponsorship_count'):
         if not jury_pool.sufficient(db, row['task_id'], row['publisher'], terms, actor):
             return False
     if 'draw' in terms.get('arbitration', {}) and jury_pool.judging_tree(db, row['task_id'], actor):

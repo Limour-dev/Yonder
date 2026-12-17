@@ -70,14 +70,15 @@ function reviewTime(row) {
 function review(row) {
   const node = workEntry(row);
   let status = states[row.state];
-  if (row.state === 'disputed') {
+  if (row.state === 'disputed' && row.submitted_at) {
     status += !row.latest_offer_actor ? ' · 暂无和解方案' :
       row.latest_offer_actor === member ? ' · 已提案，等待对方确认' : ' · 对方已提案，请核对';
   }
   const mine = row.worker === member;
   const party = mine ? `发布者 ${row.publisher}` : `接单者 ${row.worker}`;
   const deposit = mine ? '仍锁定押金' : '累计押金';
-  node.append(text('span', `${status} · ${new Date(row.submitted_at).toLocaleString()} 提交`),
+  const stage = row.submitted_at ? `${new Date(row.submitted_at).toLocaleString()} 提交` : '未交付判责';
+  node.append(text('span', `${status} · ${stage}`),
     text('small', `约定赏金 ${money(row.reward_g)} · ${deposit} ${money(row.total_deposit_g)}`),
     text('small', `${party} · v${row.version} · 尝试 ${row.attempt_id}`));
   if (row.parent_attempt_id) node.append(text('small', `子单 · 父尝试 ${row.parent_attempt_id}（独立结算）`));
@@ -162,8 +163,9 @@ function publisherAmounts(node, row) {
   node.append(text('strong', `${row.budget_id ? '预算' : '本人'}实付 ${money(row.publisher_spent_g)} · 出资 ${money(row.publisher_funding_g)} · 退款 ${money(row.publisher_refund_g)}`));
   const extra = (row.sponsored_g || 0) + row.prior_forfeit_g;
   if (extra) {
-    const returned = row.worker_reward_g === row.publisher_spent_g;
-    node.append(text('span', `公众追加 ${money(row.sponsored_g || 0)} · 历史罚押 ${money(row.prior_forfeit_g)} · ${returned ? '已退回原主' : '已计入实收'}`));
+    const paid = row.worker_reward_g - row.publisher_spent_g;
+    const disposition = paid === extra ? '已计入实收' : paid ? `计入实收 ${money(paid)}，其余退回原主` : '已退回原主';
+    node.append(text('span', `公众追加 ${money(row.sponsored_g || 0)} · 历史罚押 ${money(row.prior_forfeit_g)} · ${disposition}`));
   }
   if (row.state !== 'cancelled') {
     node.append(text('small', `接单者实收赏金 ${money(row.worker_reward_g)}`));
@@ -197,6 +199,8 @@ function attemptCard(row, currentLink) {
   if (row.closed_at) {
     node.append(text('span', `结案 ${when(row.closed_at)}`));
     node.append(text('strong', `实收赏金 ${money(row.worker_reward_g)} · 退押 ${money(row.deposit_returned_g)} · 罚押 ${money(row.forfeit_g)}`));
+  } else if (row.state === 'disputed' && !row.submitted_at) {
+    node.append(text('span', '未交付判责中，押金继续托管'));
   } else if (row.deadline_at && !row.submitted_at) {
     node.append(text('small', `执行截止 ${row.deadline_at}`));
   }

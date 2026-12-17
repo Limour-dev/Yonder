@@ -13,6 +13,8 @@ def check_vote_request(db, event, data, fingerprint):
     v = data['verdict']
     request = dict(attempt_id=data['attempt_id'], case_id=data['case_id'], body=ballot[0],
                    publisher_refund_g=data['publisher_refund_g'], performance=v['performance'], liability=v['liability'])
+    if v['performance'] == 'missing':
+        request['deduction_g'] = v['deduction_g']
     if v['license_items']:
         request['license_items'] = v['license_items']
     require(digest(encode(request).decode()) == fingerprint, 'ballots request')
@@ -55,6 +57,7 @@ class Dispute:
     award: int | None = None
     verdict: str | None = None
     appealed: bool = False
+    claim: dict | None = None
 
 
 class Disputes(Records):
@@ -101,13 +104,21 @@ class Disputes(Records):
                 all(type(i) is str and 1 <= len(i) <= 128 and i.isprintable() and i.strip() == i and
                     not i.startswith('yonder:hpke:') for i in items) and len(items) == len(set(items)), 'license items')
         performance = v['performance']
-        require((performance == 'full' and refund == 0 and not items) or
-                (performance == 'partial' and items and paid > 0) or
-                (performance == 'rejected' and paid == 0 and not items), 'delivery performance')
-        require(v['liability'] == 'none' or (performance == 'rejected' and v['liability'] == 'intentional_false'),
-                'delivery liability')
+        deduction = v['deduction_g']
+        if d.claim:
+            require(performance == 'missing' and refund == 0 and not items, 'non-delivery vote')
+            require(type(deduction) is int and 0 <= deduction <= d.claim['cap_g'] and
+                    (v['liability'] == 'breach' or (not deduction and v['liability'] == 'none')), 'penalty vote')
+            paid = 0
+        else:
+            require((performance == 'full' and refund == 0 and not items) or
+                    (performance == 'partial' and items and paid > 0) or
+                    (performance == 'rejected' and paid == 0 and not items), 'delivery performance')
+            require(v['liability'] == 'none' or (performance == 'rejected' and v['liability'] == 'intentional_false'),
+                    'delivery liability')
+            deduction = 0
         verdict = encode(dict(performance=performance, initial_paid_g=paid, license_items=items,
-                              liability=v['liability'], deduction_g=0)).decode()
+                              liability=v['liability'], deduction_g=deduction)).decode()
         require(encode(v).decode() == verdict, 'delivery award')
         self.record('ballots', attempt, actor, event, refund, verdict)
         majority = verdict in d.votes
@@ -127,30 +138,34 @@ class Disputes(Records):
             self.record('initial_decisions', attempt, d.case, event, d.award, d.appeal_until)
             d.release_at = d.appeal_until
 
-    def member(self, action, actor, data, funding, worker, immediate, volunteers):
+    def member(self, action, actor, data, funding, worker, immediate, volunteers, claim=None):
         attempt, event, at = data['attempt_id'], data['event_id'], data['at']
         rules = funding.panel or {}
-        if action not in ('recuse', 'vote', 'review-expired'):
+        if action not in ('recuse', 'vote', 'review-expired', 'timeout'):
             require(actor in (funding.publisher, worker), action + ' party')
         if action in ('vote', 'propose', 'settle'):
             refund = data['publisher_refund_g']
             require(type(refund) is int and 0 <= refund <= funding.amount, 'dispute refund')
         completed = immediate or action == 'settle'
-        require(data['state'] == ('completed' if completed else 'disputed'), 'dispute state')
-        if action in ('dispute', 'review-expired'):
-            start = funding.review_until if action == 'review-expired' else at
+        if immediate and self.active[attempt].claim:
+            require(data['state'] in ('open', 'cancelled'), 'penalty closure')
+        else:
+            require(data['state'] == ('completed' if completed else 'disputed'), 'dispute state')
+        if claim or action in ('dispute', 'review-expired'):
+            start = claim['ended_at'] if claim else funding.review_until if action == 'review-expired' else at
             initial = deadline_after(start, funding.fallback_seconds)
             deadline = deadline_after(initial, rules['appeal_seconds'])
             require(attempt not in self.active and data['initial_until'] == initial and
                     data['release_at'] == deadline, 'dispute opening')
             self.record('disputes', attempt, event, initial, deadline)
             require(data['case_id'] == event, 'automatic case')
-            d = self.active[attempt] = Dispute(data['task_id'], event, at, deadline, initial, case=event)
+            d = self.active[attempt] = Dispute(data['task_id'], event, at, deadline, initial, case=event, claim=claim)
             for juror in self.draw(d, event, volunteers):
                 self.seat(d, attempt, juror)
             return
 
         d = self.active[attempt]
+        require(not d.claim or action not in ('propose', 'settle'), 'no delivery to settle')
         require(at >= d.last_at, action + ' dispute clock')
         require(at < d.release_at, action + ' after release deadline')
         d.last_at = at
@@ -205,6 +220,13 @@ class Disputes(Records):
                 d.case = d.initial_case
         else:
             require(d.award is not None and at < d.release_at, 'immediate award')
+        if d.claim:
+            if d.award is None:
+                require(action == 'fallback-dispute' and 'verdict' not in data, 'penalty fallback')
+            else:
+                require(action == 'award-dispute' and data['case_id'] == d.case and
+                        encode(data['verdict']).decode() == d.verdict, 'penalty award')
+            return
         if d.award is not None:
             require(action == 'award-dispute' and data['case_id'] == d.case and
                     encode(data['verdict']).decode() == d.verdict and

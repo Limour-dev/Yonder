@@ -70,6 +70,10 @@ def contracts(commands):
     cancel = commands.add_parser('cancel', help='withdraw my open commission before expiry; refund each source')
     versioned(take, decline, cancel)
     for command in (post, take):
+        command.add_argument('--penalty', action='store_true', default=argparse.SUPPRESS,
+                             help='requires three volunteers; automatically arbitrate non-delivery. Only final breach '
+                                  'can move a deduction to a reopened reward: timeout up to all deposits, abandonment '
+                                  'up to each lock less its unused share rounded down')
         command.add_argument('--duration-seconds', type=int, default=argparse.SUPPRESS,
                              help='execution seconds (default 86400); max 7 days including extensions, 30 days from post')
         command.add_argument('--extension-seconds', type=int, default=argparse.SUPPRESS,
@@ -87,7 +91,7 @@ def contracts(commands):
     extend.add_argument('attempt_id')
     extend.add_argument('--add-deposit', dest='add_deposit_g', type=int, required=True,
                         help='confirm additional G equal to total_deposit_g from show')
-    abandon = commands.add_parser('abandon', help='give up before deadline; full deposit refund, no fault; UTF-8 failure note on stdin')
+    abandon = commands.add_parser('abandon', help='give up before deadline; refund or automatic case under --penalty; UTF-8 failure note on stdin')
     abandon.add_argument('attempt_id')
     submit = commands.add_parser('submit', help='deliver plaintext on stdin; parties and pending jurors can read it')
     submit.add_argument('attempt_id')
@@ -103,10 +107,12 @@ def contracts(commands):
     commands.add_parser('volunteer-jury', help='join the independent volunteer pool')
     commands.add_parser('withdraw-jury', help='stop future draws; recuse separately for existing seats')
     vote = commands.add_parser('vote', help='juror: cast one binding vote with a UTF-8 reason on stdin')
-    vote.add_argument('--performance', choices=['full', 'partial', 'rejected'], required=True,
+    vote.add_argument('--performance', choices=['full', 'partial', 'rejected', 'missing'], required=True,
                       help='only full performance pays extras; rejected requires a full refund')
-    vote.add_argument('--liability', choices=['none', 'intentional_false'], required=True,
-                      help='intentional false delivery only on rejection; final finding affects credit, no deduction')
+    vote.add_argument('--liability', choices=['none', 'intentional_false', 'breach'], required=True,
+                      help='intentional_false only on rejection; breach only on missing; only final findings count')
+    vote.add_argument('--deduction', dest='deduction_g', type=int, default=argparse.SUPPRESS,
+                      help='missing only: 0..penalty_claim.cap_g; 0 unless breach; use --publisher-refund 0')
     vote.add_argument('--license-item', dest='license_items', action='append', default=argparse.SUPPRESS,
                       help='partial only: list each paid item in order, up to 16; two whole votes must match')
     recuse = commands.add_parser('recuse', help='leave a pending seat; draw another volunteer if available')
@@ -119,4 +125,4 @@ def contracts(commands):
     for command in (propose, settle, vote):
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
                              help='G to refund from original reward; extras return by source except on a '
-                                  'full performance verdict; return all deposits')
+                                  'full performance verdict; use 0 for missing (no reward distributed)')

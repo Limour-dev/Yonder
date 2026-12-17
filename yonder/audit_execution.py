@@ -26,6 +26,7 @@ class Attempt:
     locked: int
     last_execution_at: str
     segments: list  # contiguous (start, deadline, amount) intervals, not lock times
+    claim: dict | None = None
 
     @property
     def deadline(self):
@@ -96,23 +97,36 @@ class Execution(Records):
         attempt.segments.append((start, end, attempt.locked))
         attempt.locked *= 2
 
-    def reopen(self, attempt, action, actor, data, at, funding):
-        require(data['deadline_at'] == attempt.deadline, 'reopen deadline')
+    def end(self, attempt, action, actor, data, at, funding):
         if action == 'timeout':
             require(actor is None and at >= attempt.deadline, 'premature timeout')
             ended = attempt.deadline
         else:
             require(actor == attempt.worker, 'abandon actor')
             ended = at
+        if funding.penalty:
+            segments = []
+            for start, stop, amount in attempt.segments:
+                length = (datetime.fromisoformat(stop) - datetime.fromisoformat(start)) // timedelta.resolution
+                used = (datetime.fromisoformat(ended) - datetime.fromisoformat(start)) // timedelta.resolution
+                cap = (amount * min(length, max(0, used)) + length - 1) // length
+                segments.append(dict(start=start, deadline=stop, lock_g=amount, cap_g=cap))
+            attempt.claim = dict(reason=action, ended_at=ended, segments=segments, cap_g=sum(s['cap_g'] for s in segments))
+            require(encode(data['penalty_claim']) == encode(attempt.claim), 'penalty claim')
+        return ended
+
+    def reopen(self, attempt, data, at, funding, ended, deduction):
+        require(data['deadline_at'] == attempt.deadline and data['attempt_id'] == attempt.id, 'reopen deadline')
         until = deadline_after(ended, 604800)
         if at >= until or deadline_after(at, funding.duration_seconds) > funding.execution_until:
             require(data['state'] == 'cancelled', 'late reopen')
+            deduction = 0
         else:
             require(data['state'] == 'open', 'missing reopen')
             last = datetime.fromisoformat(funding.execution_until) - timedelta(seconds=funding.duration_seconds)
             cutoff = (last + timedelta(microseconds=1)).isoformat(timespec='microseconds')
             funding.open_until = min(until, cutoff)
-        require(data['refund_g'] == attempt.locked and data['forfeit_g'] == 0, 'deposit split')
+        require(data['refund_g'] == attempt.locked - deduction and data['forfeit_g'] == deduction, 'deposit split')
 
     def grant(self, obj, actor, data, attempt, funding, accounts):
         agent, permission = data['agent_id'], data['permission']
@@ -151,7 +165,7 @@ class Execution(Records):
         # Only now compare the scan inputs. Submitted attempts still hold their deposits,
         # but must not be timed out, even if the execution deadline has passed.
         expected = {(task, stakes[task].version, a.id, a.deadline, a.locked)
-                    for task, a in active.items() if stakes[task].review_until is None}
+                    for task, a in active.items() if not a.claim and stakes[task].review_until is None}
         for row in db.execute(transitions.ACTIVE):
             timer = tuple(row)
             require(timer in expected, 'active task timer')

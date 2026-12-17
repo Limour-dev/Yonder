@@ -31,8 +31,13 @@ def describe(terms):
         no_majority='refund_at_appeal_until_unless_appealed_or_settled',
         on_appeal='fallback_seconds_from_appeal_uphold_initial_unless_new_majority',
         replacement='redraw_on_recusal', shortage='no_partial_panel', conflicts='entire_task_tree',
-        signing=('requires_three_volunteers' if 'official' in terms or terms.get('sponsorship_count')
+        signing=('requires_three_volunteers' if terms.get('penalty') or 'official' in terms or terms.get('sponsorship_count')
                  else 'shortage_allowed_completed_work_may_go_unpaid'))
+    if terms.get('penalty'):
+        terms['arbitration'].update(when='automatic_on_non_delivery_dispute_or_review_expiry',
+                                    liability='non_delivery_breach_or_intentional_false_on_rejection',
+                                    initial='fallback_seconds_from_execution_end_dispute_or_review_until',
+                                    no_majority='on_non_delivery_refund_deposit_then_reopen_if_possible_else_refund_all')
     terms['delivery_visibility'] = terms['dispute']['visibility'] = 'parties_and_pending_jurors_on_escalation'
 
 
@@ -75,6 +80,20 @@ def recuse(db, actor, data, event, now):
         seat(db, attempt, case, [successor])
     db.execute('INSERT INTO seat_departures VALUES (?,?,?,?)', (attempt, actor, event, successor))
     return {'case_id': case, 'juror_id': actor, 'reserve_id': successor}
+
+
+def penalty_claim(db, attempt):
+    row = db.execute('''SELECT e.result FROM disputes d JOIN events e ON e.id=d.event_id
+                        WHERE d.attempt_id=? AND e.action IN ('timeout','abandon')''', (attempt,)).fetchone()
+    return json.loads(row[0])['penalty_claim'] if row else None
+
+
+def missing_verdict(data, claim):
+    fault, amount = data['liability'], data.get('deduction_g')
+    if (data['performance'] != 'missing' or data['publisher_refund_g'] or 'license_items' in data or
+            fault not in ('none', 'breach') or amount > claim['cap_g'] or (fault == 'none' and amount)):
+        raise Problem('invalid_fields', 'vote only on non-delivery liability and a deduction within the cap')
+    return dict(performance='missing', initial_paid_g=0, license_items=[], liability=fault, deduction_g=amount)
 
 
 def delivery_verdict(data, initial):
@@ -161,7 +180,12 @@ def details(db, row, actor, now):
         submission = db.execute('SELECT body,submitted_at FROM submissions WHERE attempt_id=?', (attempt,))
         objection = db.execute('''SELECT d.event_id,d.body,e.actor,e.created_at FROM disputes d
                                   JOIN events e ON e.id=d.event_id WHERE d.attempt_id=?''', (attempt,))
-        return {'arbitration': info, 'submission': dict(submission.fetchone()), 'dispute': dict(objection.fetchone())}
+        result = {'arbitration': info, 'dispute': dict(objection.fetchone())}
+        if delivery := submission.fetchone():
+            result['submission'] = dict(delivery)
+        else:
+            result['penalty_claim'] = penalty_claim(db, attempt)
+        return result
 
     # An empty draw is still a case, including an appeal without reviewers.
     case = db.execute('''SELECT e.id case_id,e.actor,e.created_at FROM events e WHERE e.id=coalesce(

@@ -40,6 +40,23 @@ class LedgerAudit(ContractCase):
             self.assertNotIn('private-marker', str(failure.exception))
             self.assertEqual(db.total_changes, 0)
 
+    def test_penalty_claim_and_actual_reopening_checked_separately(self):
+        jury = list(self.add_jury().values())
+        self.start_contract(DURATION | dict(penalty=True))
+        self.now = at(30)
+        first = self.call(self.b, 'abandon', self.ref | dict(body='private-marker'))
+        self.damaged('penalty claim', "UPDATE events SET result=json_set(result,'$.penalty_claim.cap_g',51) "
+                     "WHERE action='abandon'")
+        for juror in jury[:2]:
+            self.call(juror, 'vote', self.ref | dict(case_id=first['case_id'], performance='missing',
+                                                      publisher_refund_g=0, deduction_g=50, liability='breach',
+                                                      body='private-marker'))
+        self.now = at(30 + 172800)
+        self.call(None, 'scan')
+        self.damaged('deposit split', "UPDATE events SET result=json_set(result,'$.reopening.forfeit_g',49,"
+                     "'$.reopening.refund_g',51) WHERE action='award-dispute'")
+        self.damaged('non-delivery terms', "UPDATE contracts SET terms=json_remove(terms,'$.penalty') WHERE version=2")
+
     def test_default_personal_draw_required_even_when_no_one_volunteers(self):
         self.start_contract(DURATION)
         self.assertFalse(self.claim['jury_ready'])

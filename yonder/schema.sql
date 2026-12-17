@@ -128,6 +128,7 @@ CREATE TABLE events (
 ) STRICT;
 CREATE INDEX jury_choices ON events(actor) WHERE action IN ('volunteer-jury','withdraw-jury');
 CREATE UNIQUE INDEX failure_once ON events(object_id) WHERE action IN ('timeout','abandon');
+CREATE UNIQUE INDEX execution_end ON events(object_id) WHERE action IN ('submit','proxy-submit','timeout','abandon');
 CREATE UNIQUE INDEX decline_priority_once ON events(object_id) WHERE action='decline-priority';
 CREATE UNIQUE INDEX award_once ON events(object_id) WHERE action='award-name';
 
@@ -703,9 +704,10 @@ CREATE TABLE failure_notes (
     body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 8192)
 ) STRICT;
 
--- A dispute is a substate of submitted, not another execution interval.
+-- The submitted base state stops execution for either review or a pending
+-- dispute. A penalty case references the attempt without inventing a delivery.
 CREATE TABLE disputes (
-    attempt_id TEXT PRIMARY KEY REFERENCES submissions(attempt_id),
+    attempt_id TEXT PRIMARY KEY REFERENCES attempts(id),
     event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     initial_until TEXT NOT NULL,
     unresolved_until TEXT NOT NULL CHECK (unresolved_until > initial_until),

@@ -2,6 +2,47 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {trial, until} from './trial.mjs';
 
+test('Penalty: Web signatures and abandonment, private note, Web and CLI whole votes', async t => {
+  const {login, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  for (const who of 'BCDE') {
+    cli(['invite', `${root}/${who}.invite`], '', 'A');
+    cli(['join', who, `${root}/${who}.invite`], '', who);
+    if (who !== 'B') cli(['volunteer-jury', '--key', 'yes'], '', who);
+  }
+  await login('A');
+  await click('#create');
+  await click('#timing summary');
+  await evaluate(`const f = q('post').elements;
+    f.title.value = '核验'; f.criteria.value = '出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
+    f.penalty.checked = true`);
+  await click('#post button:last-child');
+  await check(`q('terms').textContent.includes('明示未交付扣罚')`);
+  await login('B');
+  await click('.card');
+  await check(`q('terms').textContent.includes('超时最多全扣')`);
+  await click('#agreeTerms');
+  await click('#take');
+  await click('#withdrawal summary');
+  await evaluate(`q('abandon').elements.body.value = '私人笔记'`);
+  await click('#abandon button');
+  await check(`!visible('propose') && q('caseDetails').textContent.includes('扣额上限')`);
+  await login('C');
+  await click('#jury');
+  await click('#items button');
+  await check(`visible('penaltyVote') && !visible('vote') && !visible('delivery') && !document.body.textContent.includes('私人笔记')`);
+  await evaluate(`const f = q('penaltyVote').elements;
+    f.body.value = '已核对'; f.liability.value = 'breach'; f.deduction.value = 1`);
+  await click('#penaltyVote button');
+  await check(`q('message').textContent.includes('已投票') && !visible('penaltyVote')`);
+  const [job] = cli(['jury'], '', 'D').items;
+  cli(['vote', job.attempt_id, '--case-id', job.case_id, '--publisher-refund', '0', '--performance', 'missing',
+    '--liability', 'breach', '--deduction', '1', '--key', 'v'], '独立复核', 'D');
+  const row = cli(['show', job.task_id], '', 'A');
+  assert.equal(row.arbitration.initial.verdict.deduction_g, 1);
+  assert.equal(row.state, 'disputed');
+});
+
 test('Arbitration: Web consent, scoped evidence, independent Web and CLI votes and initial decision', async t => {
   const {login, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

@@ -13,7 +13,7 @@ from .history import transfer_history
 from .store import Problem, connect, transfer, uid, utc_now, wallet
 from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_execution_time, check_open_time, checked_task,
                           delegated_action, dispute_details, execution_clock_ok, next_extension,
-                          cancel_task, next_open_version, task_by_id, waiting_terms)
+                          cancel_task, own_forfeits, next_open_version, task_by_id, waiting_terms)
 from .validation import MAX_DURATION, PAGE_SIZE, periods, validate
 
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
@@ -47,6 +47,11 @@ def contract_details(encoded):
         extras='pay_only_on_full_performance_award_else_return_by_source',
         no_agreement='return_by_source_unless_awarded',
         fallback_seconds=terms.pop('fallback_seconds'))
+    if terms.get('penalty'):
+        terms['timeout'] = 'automatic_case_at_deadline_cap_total_deposit'
+        terms['abandon']['refund'] = 'automatic_case_cap_each_lock_less_floor_unused_share'
+        terms['arbitration'].update(non_delivery='final_breach_only_transfer_to_reopened_pool_else_refund',
+                                    failure_note='never_disclosed_to_jury')
     if 'arbitration' in terms:
         arbitration.describe(terms)
     return terms
@@ -492,9 +497,14 @@ def query(db, actor, action, data, now, funds=None):
                 result['submission'] = {k: submission[k] for k in ('body', 'submitted_at')}
                 if row['state'] == 'submitted':
                     result.update(attempts.review_status(submission['review_until'], now))
-                result.update(dispute_details(db, row, result['terms']['dispute'], now))
+            result.update(dispute_details(db, row, result['terms']['dispute'], now))
         if 'arbitration' in result['terms'] and row['state'] in ('disputed', 'completed'):
             result.update(arbitration.details(db, result, actor, now))
+        if (result['terms'].get('penalty') and row['worker'] and
+                (actor in (row['publisher'], row['worker']) or result.get('arbitration', {}).get('can_vote'))):
+            own = own_forfeits(db, row)
+            if own:
+                result['own_prior_forfeit_g'] = sum(amount for _, amount in own)
         return result
     raise AssertionError('missing query handler')
 
@@ -586,14 +596,18 @@ def mutate(db, actor, action, data, guild, event, now):
         terms.update(waiting_terms(times, now))
         terms.update({k: data[k] for k in opportunities.LABELS if k in data})
         terms['allow_subcontract'] = data.get('allow_subcontract', False)
-        terms['non_delivery'] = 'refund_without_fault_v1'
+        if data.get('penalty'):
+            terms.update(penalty=True, non_delivery='adjudicated_v1')
+        else:
+            terms['non_delivery'] = 'refund_without_fault_v1'
         terms['dispute'] = dict(max_publisher_refund_g=initial,
                                 allocation_rule='dispute-sources-v1',
                                 fallback_refund_g=initial, fallback_treasury_g=0)
         screening = {}
         if official:
             terms['official'] = fund.authorize(db, actor, data)
-            jury_pool.commit_rules(db, None, actor, terms, data.get('target_member_id'))
+        if official or terms.get('penalty'):
+            jury_pool.commit_rules(db, root, actor, terms, data.get('target_member_id'))
         else:
             terms['arbitration'] = jury_pool.RULES.copy()
             screening['jury_ready'] = jury_pool.sufficient(db, root, actor, terms, data.get('target_member_id'))

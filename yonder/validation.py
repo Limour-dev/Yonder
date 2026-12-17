@@ -256,6 +256,10 @@ def validate(action, data, key):
         fields.update({key: int for key in periods(data) if key in data})
         if 'allow_subcontract' in data:
             fields['allow_subcontract'] = bool
+        if 'penalty' in data:
+            fields['penalty'] = bool
+    if action == 'vote' and data.get('performance') == 'missing':
+        fields['deduction_g'] = int
     if action == 'vote' and 'license_items' in data:
         fields['license_items'] = license_items
     if data.keys() != fields.keys():
@@ -268,7 +272,7 @@ def validate(action, data, key):
             if value is not True:
                 raise Problem('invalid_fields', f'set {field} to true or omit it')
         elif limit is int:
-            lower = 0 if field in ('before', 'base_revision', 'publisher_refund_g', 'price_g', 'min_reward_g', 'max_deposit_g') else 1
+            lower = 0 if field in ('before', 'base_revision', 'publisher_refund_g', 'deduction_g', 'price_g', 'min_reward_g', 'max_deposit_g') else 1
             upper = MAX_DURATION if field.endswith('_seconds') else MAX_G
             if field == 'chat_limit':
                 lower, upper = 0, PAGE_SIZE

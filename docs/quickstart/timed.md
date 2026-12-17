@@ -33,6 +33,15 @@
 
 **发布和接单的时限必须一致**。`--duration-seconds` 默认 86400，`--extension-seconds` 默认等于本单执行时限，`--review-seconds` 和 `--fallback-seconds` 分别约定核验和每轮仲裁的时限，默认且最多各 259200 秒。以上均可改为正整数秒，不能关闭。初审结果或期满未决后固定留 48 小时申诉。见[异议与和解](dispute.md)和[自筹分包](subcontract.md)。
 
+## 未交付扣罚
+
+默认没有扣罚。若双方愿意承担此风险，网页发布时勾选「明示未交付扣罚条款」，接单人核对后勾选同意；CLI 的 `post` 和 `take` 均加 `--penalty`。检查 `show TASK_ID` 的 `terms.penalty` 为 `true`。发布及每次接单均须有三名回避后的独立志愿者，不保证届时到席。
+
+1. 放弃按受理时刻、超时按执行截止立案，押金和赏金仍托管。双方从 `reviews` / `deliveries` 进入详情，待投席位从 `jury` 进入。无交付，不走验收或和解，不开放失败笔记给裁判。
+2. 核对 `penalty_claim.segments`。放弃时每段上限为实押减去按未用时长比例向下取整的退款；未开始段全退。超时上限为累计押金。独立判断，不因超时自动认定违约。例如认定违约并拟扣 20 G 时，确认不超过 `cap_g` 后用 `python3 -m yonder vote ATTEMPT_ID --case-id CASE_ID --performance missing --publisher-refund 0 --liability breach --deduction 20 --key VOTE_KEY < reason.txt`。不判违约用 `--liability none --deduction 0`。初赏退款填零表示此票不处分赏金，不付赏、不授权。
+3. 沿用[整票多数与申诉](dispute.md#正式仲裁)。无有效裁决不记责，全退押。终裁违约只记一次，能重开才将裁定扣额转入赏金，余额退押。重开窗口从裁决生效或无裁到期时算，迟扫不顺延。不能重开则本轮全退押，赏金按来源退清，保留已裁责任。
+4. 接单人用 `attempt ATTEMPT_ID` 核对退押与实扣。重开后撤单、无人接到期或后任未获完整履约付款时，历史罚押按原尝试退回。本人重接成功，自己的罚押用 `forfeit_refund` 单独退回，不计入 `pay` 报酬。
+
 ## 超时重开
 
 本例故意让第一次尝试超时，观察退押和重开，再由 B 重接。
@@ -103,4 +112,4 @@ python3 -m yonder wallet
 
 此时 `deposit_g` 仍是初押 100 G，`total_deposit_g` 是该次尝试累计锁入的 400 G，`deadline_at` 比 `initial_deadline_at` 晚 600 秒。若余额不足，既不扣钱也不延时。断连重试须使用原金额和原键；旧金额换新键会报 `state_changed`。
 
-沿用原 `attempt_id` 提交、验收可退全部押金。当前 `terms.non_delivery = refund_without_fault_v1`，无扣罚条款；放弃或超时也退清全部 400 G，包含所有延期段。
+沿用原 `attempt_id` 提交、验收可退全部押金。本例 `terms.non_delivery = refund_without_fault_v1`，无扣罚条款；放弃或超时也退清全部 400 G，包含所有延期段。

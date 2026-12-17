@@ -38,14 +38,15 @@ CLOSURES = '''WITH taken AS (
 # Keep the deadline last: counts need it only for unsubmitted, open attempts.
 CLASSIFIED = ''', mine AS (
     SELECT a.*,s.submitted_at,
-           coalesce(f.id,r.id) closing_event_id,coalesce(f.created_at,r.created_at) closed_at,
-           CASE WHEN f.action='timeout' THEN 'timed_out'
+           CASE WHEN d.attempt_id IS NULL AND f.id IS NOT NULL THEN f.id ELSE r.id END closing_event_id,
+           CASE WHEN d.attempt_id IS NULL AND f.id IS NOT NULL THEN f.created_at ELSE r.created_at END closed_at,
+           CASE WHEN d.attempt_id IS NOT NULL AND r.id IS NULL THEN 'disputed'
+                WHEN f.action='timeout' THEN 'timed_out'
                 WHEN f.action='abandon' THEN 'abandoned'
                 WHEN r.action='accept' THEN 'accepted'
                 WHEN r.action='settle' THEN 'settled'
                 WHEN r.action='award-dispute' THEN 'arbitrated'
                 WHEN r.action='fallback-dispute' THEN 'fallback'
-                WHEN d.attempt_id IS NOT NULL THEN 'disputed'
                 WHEN s.attempt_id IS NOT NULL THEN 'submitted'
                 WHEN a.deadline_at<=? THEN 'pending_timeout'
                 ELSE 'working' END state
@@ -129,7 +130,7 @@ def credit(counts):
 def worker_credit(db, actor, counts):
     # Count only the final system award, not ballots, initial decisions or settlements.
     full, breached = db.execute('''SELECT count(*) FILTER (WHERE json_extract(r.result,'$.verdict.performance')='full'),
-        count(*) FILTER (WHERE json_extract(r.result,'$.verdict.liability')='intentional_false')
+        count(*) FILTER (WHERE json_extract(r.result,'$.verdict.liability') IN ('intentional_false','breach'))
         FROM events t JOIN events r ON r.object_id=t.object_id
         WHERE t.actor=? AND t.action='take' AND r.action='award-dispute' ''', (actor,)).fetchone()
     return credit(dict(accepted=counts['accepted'], awarded_full=full, breached=breached))
@@ -141,7 +142,15 @@ def lookup(db, actor, attempt_id, now):
     row = db.execute(sql, ('wallet:' + actor, actor, now, attempt_id)).fetchone()
     if row is None:
         return None
-    return dict(row) | {'has_children': bool(row['has_children'])}
+    result = dict(row) | {'has_children': bool(row['has_children'])}
+    if row['state'] in ('timed_out', 'abandoned'):
+        # A final finding survives a retake or cancellation, including when the
+        # worker's actual forfeiture is zero because there can be no successor.
+        award = db.execute("SELECT result FROM events WHERE id=? AND action='award-dispute'",
+                           (row['closing_event_id'],)).fetchone()
+        if award:
+            result['verdict'] = json.loads(award[0])['verdict']
+    return result
 
 
 def history(db, actor, before, now, page, closed=False):
@@ -254,12 +263,14 @@ def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=
     filters = ()
     if parent_attempt_id is not None:
         scope, filters = CHILD_REVIEWS, (parent_attempt_id,)
-    # Submissions are append-only. Neither a new offer nor a dispute changes the cursor.
-    # Select the page before looking up deposits, contracts and the latest proposal.
+    # The execution-end event orders both deliveries and penalty cases, even
+    # without a submission. Neither an offer nor an objection moves the cursor.
     sql = ''', batch AS (
-                 SELECT s.rowid seq,p.*,s.submitted_at,s.review_until
-                 FROM pending p JOIN submissions s ON s.attempt_id=p.attempt_id
-                 WHERE (?=0 OR s.rowid<?) ORDER BY s.rowid DESC LIMIT ?
+                 SELECT x.rowid seq,p.*,s.submitted_at,s.review_until
+                 FROM pending p JOIN events x ON x.object_id=p.attempt_id
+                 LEFT JOIN submissions s ON s.attempt_id=p.attempt_id
+                 WHERE x.action IN ('submit','proxy-submit','timeout','abandon')
+                   AND (?=0 OR x.rowid<?) ORDER BY x.rowid DESC LIMIT ?
              )
              SELECT p.*,
                     a.worker,c.title,c.reward_g,c.parent_attempt_id,c.terms,
@@ -360,7 +371,7 @@ def child_escrow(db, actor, parent_attempt_id):
 
 # A treasury-only settlement has neither payment nor refund. Pick one cursor per closing.
 OUTCOME_ROWS = ''', batch AS (
-                 SELECT coalesce(p.seq,r.seq,k.seq) seq,o.task_id,o.version,o.attempt_id,
+                 SELECT coalesce(p.seq,r.seq,k.seq) seq,o.task_id,o.version,o.attempt_id,o.state,
                         p.seq payment,r.seq refund,k.seq treasury
                  FROM closed o
                  LEFT JOIN transfers p ON p.kind='pay' AND p.reference=o.task_id
@@ -373,10 +384,10 @@ OUTCOME_ROWS = ''', batch AS (
                     f.amount_g publisher_funding_g,coalesce(r.amount_g,0) publisher_refund_g,
                     coalesce(p.amount_g,0) worker_reward_g,e.created_at closed_at,
                     coalesce(k.amount_g,0) treasury_g,
-                    CASE e.action WHEN 'accept' THEN 'accepted' WHEN 'settle' THEN 'settled'
+                    CASE WHEN o.state='cancelled' THEN 'cancelled' ELSE CASE e.action WHEN 'accept' THEN 'accepted' WHEN 'settle' THEN 'settled'
                                   WHEN 'award-dispute' THEN 'arbitrated'
                                   WHEN 'fallback-dispute' THEN 'fallback'
-                                  ELSE 'cancelled' END state,
+                                  END END state,
                     c.title,c.reward_g,c.parent_attempt_id,a.worker,
                     f.amount_g-coalesce(r.amount_g,0) publisher_spent_g,
                     c.reward_g-f.amount_g extra_g

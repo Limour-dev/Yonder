@@ -135,7 +135,7 @@ printf '%s' '交付给出了释义，但缺少约定出处。' | python3 -m yond
 
 - **两票整票一致形成初裁，申诉期内不放款**。`whole-delivery-v1` 比对履约范围、初赏实付、许可项目及顺序、责任和扣额，理由各自独立。上例若形成终裁，A 退 125 G，B 实收 375 G 并退押 100 G。决定票与结案事件有不同 ID；结果未知按原键原文重试。
 - `--performance full` 完整履约必须退 0 G，含追加和历史罚押一起支付。`partial` 部分履约必须实付正数初赏；即使退 0 G，也只付初赏。仅部分履约须逐项重复 `--license-item`，按交付顺序列出 1～16 个不同的明文项目，每项 1～128 个可打印字符，不留首尾空白。Web 每行一项。`rejected` 拒付全退初赏。非完整履约时追加、历史罚押各退原主。
-- `--liability none` 不认定违约。仅拒付且有故意虚假交付证据时选 `intentional_false`，不能从质量争议推定故意。只有终裁才记违约。当前合同没有扣罚条款，扣额固定 0 G，本轮全退押。
+- `--liability none` 不认定违约。仅拒付且有故意虚假交付证据时选 `intentional_false`，不能从质量争议推定故意。只有终裁才记违约。已交付不重开，即使约定[未交付扣罚](timed.md#未交付扣罚)，扣额固定 0 G，本轮全退押。
 - 双方 `show` 查 `arbitration.status` 和票数。投票中 `pending` 不展示票面；裁决 `awarded` 或三票分歧 `split` 后，双方可核对各票整套结果、理由和票据。初裁看 `arbitration.initial.verdict`，终裁看 `arbitration.verdict`，不要把初裁或票面列项当成已生效的许可。`outcomes`、`attempts --closed` 中裁决记作 `arbitrated`，用 `closing_event_id` 核账，不计入公开履约统计。
 - 未形成多数时，到期前仍可和解。和解后仲裁停止，状态为 `settled`。没有仲裁报酬；服务无法识别同一控制人或隐性关联。缺票或三票分歧且谈不拢时按下方规则兜底。
 

@@ -282,7 +282,7 @@ python3 -m yonder history
 
 成功后状态为 `cancelled`，`show` 可查 `cancelled_at`。按收据的 `event_id` 用 `history --event-id` 查 `return`，流水的 `amount_g` 和收据的 `publisher_refund_g` 都应等于原赏金。[公众追加](income.md)另记 `sponsor_refund`，各笔原路退还。重新发布须用新的发单键。
 
-核对 `terms.open_until` 和 `can_cancel`。指定成员放弃优先权、公众追加只换版本，不重新计时。超时或主动放弃时已全额退押，不等发布者撤单。收到 `state_changed` 或 `expired` 先刷新 `show`，不要自动换版本重发。
+核对 `terms.open_until` 和 `can_cancel`。指定成员放弃优先权、公众追加只换版本，不重新计时。未约定[扣罚](timed.md#未交付扣罚)时，超时或主动放弃全额退押，不等发布者撤单。收到 `state_changed` 或 `expired` 先刷新 `show`，不要自动换版本重发。
 
 ## 发单结案记录
 

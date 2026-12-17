@@ -189,7 +189,7 @@ def show(r):
     yield task(r)
     yield '\n验收条件\n' + passage(r, 'criteria')
     if r['state'] == 'open':
-        yield '  目前可接，超时全退押，不自动记违约。' if r['eligible_to_take'] else '  目前不可接。'
+        yield '  目前可接，超时无裁全退押，不自动记违约。' if r['eligible_to_take'] else '  目前不可接。'
         if r.get('terms') and 'arbitration' not in r['terms']:
             yield '  无仲裁，做完也可能因异议未解而无报酬。'
         if r.get('terms', {}).get('open_until'):
@@ -200,6 +200,10 @@ def show(r):
         yield '  异议即抽席，待投者可读明文交付和异议；人手不足，做完也可能无裁、无报酬。'
         if r['terms']['arbitration'].get('vote') == 'whole-delivery-v1':
             yield '  两票整票一致才裁决，部分履约须列项。终裁认定故意虚假交付记违约，不扣押。'
+    if r.get('terms', {}).get('penalty'):
+        yield '  明示扣罚 --penalty，签约须三名独立志愿者。放弃或超时自动立案；仅终裁违约且可重开才扣。放弃逐段退未用部分向下取整，超时最多全扣。'
+    if claim := r.get('penalty_claim'):
+        yield f"  未交付判责，扣额上限 {claim['cap_g']} G，不付赏。核对原件 penalty_claim。"
     if r.get('terms', {}).get('execution_until'):
         yield f"  每轮含延期最多 7 天，执行总窗截止 {when(r['terms']['execution_until'])}。"
     if r.get('next_extension'):

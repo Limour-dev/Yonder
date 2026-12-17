@@ -705,6 +705,7 @@
             <label>执行时限（秒）<input name="duration_seconds" type="number" min="1" max="604800" placeholder="默认 86400（24 小时）"></label>
             <label>每次延期（秒）<input name="extension_seconds" type="number" min="1" max="604800" placeholder="默认与执行时限相同"></label>
             <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包</label>
+            <label><input name="penalty" type="checkbox"> 明示未交付扣罚条款（签约须三名独立志愿者；放弃或超时送裁，终裁违约且能重开才扣）</label>
             <label>核验期（秒）<input name="review_seconds" type="number" min="1" max="259200" placeholder="默认 259200（72 小时）"></label>
             <small>核验期满未验收或提出异议，自动立案抽席，不凭沉默付款。</small>
             <label>初审和复审每轮时限（秒）<input name="fallback_seconds" type="number" min="1" max="259200" placeholder="默认且最多 259200（72 小时）"></label>
@@ -786,6 +787,14 @@
           <form id="appeal" autocomplete="off" hidden>
             <label>申诉理由 · 明文，双方和待投票复审员可读<textarea name="body" rows="4" maxlength="2048" required></textarea></label>
             <button>提交申诉</button>
+          </form>
+          <form id="penaltyVote" autocomplete="off" hidden>
+            <label>未交付责任<select name="liability" required>
+              <option value="">请选择</option><option value="none">不认定违约（扣零）</option><option value="breach">违约</option>
+            </select></label>
+            <label>裁定扣额（G）<input name="deduction" type="number" min="0" required></label>
+            <label>裁判理由 · 裁决或三票分歧后向双方展示<textarea name="body" rows="4" maxlength="2048" required></textarea></label>
+            <button>核对并投票</button>
           </form>
           <form id="vote" autocomplete="off" hidden>
             <p>如有关联或利益冲突，请回避，不要投票。独立判断，投票后不能修改或再次读取证据。约定申诉时初裁不放款。</p>
