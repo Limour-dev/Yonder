@@ -191,7 +191,10 @@ function bindDirectory(peer, attempt, compare) {
       } else if (other_after_id) {
         panel.append(socialButton('收起其他来信目录', close), repliesButton(other_after_id));
       } else if (after_incoming_id) {
-        panel.append(socialButton('收起后续来信目录', clearPanel));
+        panel.append(socialButton('收起后续来信目录', () => {
+          clearPanel();
+          $('dmComparison')?.focus();
+        }));
       }
       panel.hidden = false;
     } else more.remove();

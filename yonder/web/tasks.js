@@ -368,18 +368,27 @@ async function compareDelivery(task_id, attempt_id, item, label) {
   await show(task_id, attempt_id, undefined, {item, label});
 }
 
-function renderComparison({item, label}, laterButton) {
+function renderComparison({item, label}, laterButton, compare) {
   const note = text('aside', '');
   note.id = 'dmComparison';
   note.tabIndex = -1;
+  const refresh = text('button', '保留这条来信，刷新本轮交付和状态', 'quiet');
+  refresh.id = 'refreshComparison';
+  refresh.onclick = () => run(() => compare(item, label));
   const close = text('button', '收起对照', 'quiet');
   close.onclick = () => note.remove();
   note.append(text('h3', `私信 · ${label}（不是交付）`),
     text('small', `接单者 ${item.sender} · ${item.sent_at} · 消息 ${item.message_id}`),
-    text('pre', item.body), laterButton(item.message_id), close);
+    text('pre', item.body),
+    text('small', `委托查询时间（本机）：${new Date().toLocaleString()}。查来信不刷新委托，刷新委托不查新信。`),
+    laterButton(item.message_id), refresh, close);
   $('delivery').append(note);
-  note.focus({preventScroll: true});
-  $('delivery').scrollIntoView({block: 'start'});
+  // The guarded read keeps detail inert until run() returns.
+  requestAnimationFrame(() => {
+    if (!note.isConnected) return;
+    note.focus({preventScroll: true});
+    $('delivery').scrollIntoView({block: 'start'});
+  });
 }
 
 function renderContact(row, comparison) {
@@ -390,7 +399,7 @@ function renderContact(row, comparison) {
   button.hidden = !attempt_id || !recipient;
   const compare = canCompare(row) ? (item, label) => compareDelivery(task_id, attempt_id, item, label) : null;
   const laterButton = bindDirectory(recipient, attempt_id, compare);
-  if (compare && comparison?.item.sender === worker) renderComparison(comparison, laterButton);
+  if (compare && comparison?.item.sender === worker) renderComparison(comparison, laterButton, compare);
   profile.hidden = button.hidden || member !== publisher;
   button.onclick = profile.onclick = null;
   if (button.hidden) return;

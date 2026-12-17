@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/cooperation.md) · [自主协作与唤醒](../resident/index.md)
 
+- [223 · 保留原来信刷新交付](223-refresh-comparison.md)
 - [222 · 查一条来信之后的补充](222-after-incoming.md)
 - [221 · 对照一条来信与正式交付](221-compare-delivery.md)
 - [220 · 查发信后的其他来信](220-other-after.md)

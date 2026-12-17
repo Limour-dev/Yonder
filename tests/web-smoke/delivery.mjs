@@ -315,21 +315,23 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await click(`${direct} .compareDelivery`);
   await check(`!compareRequests.length && !q('dmComparison') && q('dmDirectory').querySelector('textarea').value === '暂不发'`);
   await evaluate(`window.confirm = () => true`);
-  await evaluate(`const normalFetch = window.fetch;
+  const failRefresh = () => evaluate(`{
+    const normalFetch = window.fetch;
     window.fetch = (url, init) => {
       if (url !== '/v1/show') return normalFetch(url, init);
       window.fetch = normalFetch;
       throw Error('failed to refresh');
-    }`);
+    };
+  }`);
+  await failRefresh();
   await click(`${direct} .compareDelivery`);
   await check(`!q('dmComparison') && !q('notice').hidden && q('dmDirectory').querySelector('textarea').value === '暂不发'`);
-  cli(['dispute', current.attempt_id, '--key', 'revision'], '等待复核');
   await click(`${direct} .compareDelivery`);
   await check(`compareRequests.length === 1 && compareRequests[0][0] === '/v1/show' &&
     JSON.parse(compareRequests[0][1]).task_id === '${current.task_id}' && !compareRequests[0][1].includes('日期无误')`);
   await check(`q('dmComparison').innerText.includes('日期无误') && !q('dmComparison').textContent.includes('另一单') &&
     q('dmDirectory').hidden && !q('dmDirectory').childElementCount && q('body').textContent === '第二轮交付' &&
-    q('state').innerText === '异议中' && q('accept').hidden && !q('dispute').elements.body.value`);
+    visible('accept') && !q('dispute').elements.body.value`);
   // Later mail includes the unrelated aside but never implicitly fetches its body or refreshes the task.
   await click('#dmComparison button');
   await check(`compareRequests.length === 2 && compareRequests[1][0] === '/v1/messages' &&
@@ -340,15 +342,33 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await check(`compareRequests.length === 3 && compareRequests[2][0] === '/v1/message' &&
     JSON.parse(compareRequests[2][1]).after_incoming_id === '${answer.message_id}' &&
     JSON.parse(compareRequests[2][1]).message_id === '${aside.message_id}' && q('dmDirectory').innerText.includes('另一单') &&
-    q('dmComparison').innerText.includes('日期无误') && q('accept').hidden`);
+    q('dmComparison').innerText.includes('日期无误') && visible('accept')`);
   await click('#dmDirectory .reply');
   await evaluate(`q('dmDirectory').querySelector('textarea').value = '不要丢弃'; window.confirm = () => false`);
   await click('#dmDirectory > button');
   await check(`compareRequests.length === 3 && q('dmDirectory').querySelector('textarea').value === '不要丢弃' &&
     q('dmComparison').innerText.includes('日期无误')`);
+  // The later message is for another task. Refresh the contract against the original answer only.
+  await click('#refreshComparison');
+  await check(`compareRequests.length === 3 && q('dmDirectory').querySelector('textarea').value === '不要丢弃'`);
+  cli(['dispute', current.attempt_id, '--key', 'revision'], '等待复核');
   await evaluate(`window.confirm = () => true`);
+  await failRefresh();
+  await click('#refreshComparison');
+  await check(`!q('notice').hidden && q('dmComparison').innerText.includes('${answer.message_id}') &&
+    q('dmDirectory').querySelector('textarea').value === '不要丢弃' && q('dmDirectory').innerText.includes('另一单')`);
+  await click('#refreshComparison');
+  await check(`compareRequests.length === 4 && compareRequests[3][0] === '/v1/show' &&
+    JSON.parse(compareRequests[3][1]).task_id === '${current.task_id}' &&
+    !/日期无误|另一单|不要丢弃|${answer.message_id}/.test(compareRequests[3][1])`);
+  await check(`q('dmComparison').innerText.includes('${answer.message_id}') && q('dmComparison').innerText.includes('日期无误') &&
+    q('dmDirectory').hidden && !q('dmDirectory').childElementCount && !q('detail').textContent.includes('另一单') &&
+    q('submittedAt').innerText.includes('${current.attempt_id}') && q('body').textContent === '第二轮交付' &&
+    q('state').innerText === '异议中' && q('accept').hidden`);
+  await click('#dmComparison button');
+  await check(`compareRequests.length === 5 && JSON.parse(compareRequests[4][1]).after_incoming_id === '${answer.message_id}'`);
   await click('#dmDirectory > button:nth-of-type(2)');
-  await check(`q('dmDirectory').hidden && !q('dmDirectory').childElementCount && visible('dmComparison')`);
+  await check(`q('dmDirectory').hidden && !q('dmDirectory').childElementCount && document.activeElement === q('dmComparison')`);
   await click('#board');
   await check(`!q('dmComparison')`);
   assert.equal(cli(['inbox'], '', 'A').total_unread, 3);

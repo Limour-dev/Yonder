@@ -201,6 +201,12 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await click('#dmDirectory .compareDelivery');
   await check(`q('dmComparison').innerText.includes('最终出处：第三页脚注') && !q('detail').textContent.includes('更正：第三页') &&
     q('dmDirectory').hidden && q('submittedAt').innerText.includes('${lookup.attempt_id}') && visible('accept')`);
+  // An empty follow-up directory is not a contract check. Keep the final source while rechecking the delivery.
+  await click('#dmComparison button');
+  await check(`q('dmDirectory').innerText.includes('暂无消息')`);
+  await click('#refreshComparison');
+  await check(`q('dmComparison').innerText.includes('${final.message_id}') && q('dmComparison').innerText.includes('最终出处：第三页脚注') &&
+    q('dmDirectory').hidden && q('body').innerText === '协调世界时' && visible('accept')`);
   assert.equal(cli(['messages', '--with', partner]).room.unread, 6);
   assert.equal(balance('C'), before[2] - 5);
   assert.equal(cli(['show', job.task_id]).deadline_at, main.deadline_at);
