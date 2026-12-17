@@ -66,7 +66,9 @@ class Selection(unittest.TestCase):
                              runner.affected(['yonder/library.py']))
 
     def test_shared_or_unknown_code_expands_scope(self):
-        for path in ('yonder/schema.sql', 'yonder/service.py', 'yonder/new.py'):
+        for path in ('tests/contracts.py', 'tests/guild.py', 'yonder/income.py', 'yonder/fund.py'):
+            self.assertIn('tests.test_audit', runner.affected([path]), path)
+        for path in ('yonder/schema.sql', 'yonder/service.py', 'yonder/audit.py', 'yonder/new.py'):
             self.assertEqual(runner.affected([path, 'tests/client.py']), runner.ALL)
 
     def test_tracked_and_untracked_paths(self):

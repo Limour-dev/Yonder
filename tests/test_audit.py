@@ -1,0 +1,117 @@
+"""Ledger defects on disposable copies that still pass SQLite's structural checks."""
+
+from unittest.mock import patch
+
+from tests.contracts import ContractCase, DURATION, POST, at
+from yonder import audit, income, store
+from yonder.common import invite_file
+
+
+class LedgerAudit(ContractCase):
+    policy = dict(asset_limit_g=500, gift_threshold_g=600)
+
+    def damaged(self, problem, sql, params=()):
+        target = self.path.parent / ('copy-' + store.uid())
+        store.backup(self.path, target)
+        with store.connect(target) as db:
+            db.execute('BEGIN')
+            guards = db.execute("""SELECT name,sql FROM sqlite_master WHERE type='trigger'
+                                   AND tbl_name IN ('accounts','events','transfers','contracts')""").fetchall()
+            for name, _ in guards:
+                db.execute('DROP TRIGGER ' + name)
+            self.assertEqual(db.execute(sql, params).rowcount, 1)
+            for _, guard in guards:
+                db.execute(guard)
+            db.commit()
+        with store.connect(target, readonly=True) as db:
+            db.execute('BEGIN')
+            store.check_database(db)
+            with self.assertRaisesRegex(audit.AuditError, problem) as failure:
+                audit.verify(db)
+            self.assertNotIn('private-marker', str(failure.exception))
+            self.assertEqual(db.total_changes, 0)
+
+    def test_same_read_snapshot_during_commit(self):
+        with store.connect(self.path, readonly=True) as db:
+            with self.assertRaisesRegex(audit.AuditError, 'snapshot'):
+                audit.verify(db)
+            db.execute('BEGIN')
+            self.assertEqual(db.execute('SELECT count(*) FROM members').fetchone()[0], 2)
+            self.call(self.c, 'join', self.invitation())
+            self.assertEqual(audit.verify(db), 2000)
+            self.assertEqual(db.total_changes, 0)
+        self.assert_ledger(3000)
+
+    def test_overdraft_even_when_later_receipts_cover_it(self):
+        a, b = [self.read(key, 'me')['member_id'] for key in (self.a, self.b)]
+        first = self.call(self.a, 'gift', dict(member_id=b, amount_g=1))
+        self.call(self.b, 'gift', dict(member_id=a, amount_g=2))
+        # Final balances would be +1 and +1999; the first debit still fails.
+        self.damaged('overdraft at transfer 3', 'UPDATE transfers SET amount_g=1001 WHERE event_id=?',
+                     (first['event_id'],))
+        self.assert_ledger(2000)
+
+    def test_balanced_wrong_owner_recipient_event_and_reference(self):
+        self.start_contract(DURATION)
+        self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
+        self.call(self.a, 'accept', self.ref)
+        a = self.read(self.a, 'me')['member_id']
+        self.damaged('account kind or owner', "UPDATE accounts SET owner=? WHERE kind='deposit'", (a,))
+        for change, params in [('destination=?', ('wallet:' + a,)), ('reference=?', ('private-marker',)),
+                               ('event_id=?', (self.claim['event_id'],))]:
+            with self.subTest(change=change):
+                self.damaged('receipt mismatch', f"UPDATE transfers SET {change} WHERE kind='pay'", params)
+        self.damaged('missing transfer', "DELETE FROM transfers WHERE kind='return'")
+        self.damaged('invalid financial record', "UPDATE events SET result='private-marker' WHERE action='take'")
+        self.damaged('terminal task', "UPDATE tasks SET state='submitted',completed_at=NULL")
+        self.assert_ledger(2000)
+
+    def test_reservations_reopen_and_active_deposit_are_distinct(self):
+        task = dict(task_id=self.call(self.a, 'post', POST | DURATION)['task_id'])
+        self.call(self.b, 'sponsor', task | dict(version=1, amount_g=75))
+        self.assert_ledger(2000)
+        self.call(self.b, 'take', task | DURATION | dict(version=2))
+        self.assert_ledger(2000)
+        self.now = at(60)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assert_ledger(2000)  # 675 held, only 500 still belongs to the publisher
+        self.damaged('escrow balance', 'UPDATE contracts SET reward_g=500 WHERE version=3')
+        self.damaged('open task', "UPDATE tasks SET state='cancelled',cancelled_at=?", (self.now,))
+        self.call(self.b, 'take', task | DURATION | dict(version=3), 'again')
+        self.assert_ledger(2000)
+
+    def test_zero_release_still_changes_refund_destination(self):
+        # All receipts share a timestamp; closing the empty budget has no transfer.
+        self.path = self.path.parent / 'funded'
+        store.initialize(self.path, 1000, clock=lambda: self.now, public_fund_g=500)
+        self.assert_ledger(500)
+        self.call(self.a, 'join', dict(invite=invite_file(self.path / 'root.invite')))
+        reviewer = self.call(self.b, 'join', self.invitation())['member_id']
+        budget = self.call(self.a, 'open-budget', dict(title='test', reviewer_id=reviewer, amount_g=500))['budget_id']
+        task = self.call(self.b, 'post', POST | dict(budget_id=budget))['task_id']
+        close = self.call(self.a, 'close-budget', dict(budget_id=budget))
+        self.assertEqual(close['released_g'], 0)
+        self.assert_ledger(2500)
+        self.call(self.b, 'cancel', dict(task_id=task, version=1))
+        self.assert_ledger(2500)
+        self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='return'",
+                     ('budget:' + budget,))
+
+    def test_projections_cannot_supply_their_own_expectations(self):
+        self.start_contract(DURATION)
+        real_balance, real_status = store.balance, income.status
+        publisher = self.read(self.a, 'me')['member_id']
+
+        def swapped(db, actor, now):
+            status = real_status(db, actor, now)
+            status['owned_g'] += 1 if actor == publisher else -1
+            return status
+
+        def off_by_one(db, key):
+            return real_balance(db, key) + (key == 'name_fees')
+
+        with patch.object(store, 'balance', off_by_one), self.assertRaisesRegex(audit.AuditError, 'account projection'):
+            self.assert_ledger(2000)
+        with patch.object(income, 'status', swapped), self.assertRaisesRegex(audit.AuditError, 'ownership projection'):
+            self.assert_ledger(2000)
+        self.assert_ledger(2000)

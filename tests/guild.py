@@ -9,7 +9,8 @@ import unittest
 
 from yonder.common import digest, invite_code, invite_file
 from yonder.service import execute
-from yonder.store import Problem, balance, connect, initialize
+from yonder import audit
+from yonder.store import Problem, connect, initialize
 from yonder.transitions import expire_due
 
 NOW = '2030-01-02T03:04:05.000000+00:00'
@@ -82,15 +83,6 @@ class GuildTest(unittest.TestCase):
 
     def assert_ledger(self, supply):
         with connect(self.path, readonly=True) as db:
+            db.execute('BEGIN')
             self.assertIsNone(db.execute('PRAGMA foreign_key_check').fetchone())
-            balances = {account: 0 for account, in db.execute('SELECT id FROM accounts')}
-            for source, destination, amount in db.execute(
-                    'SELECT source,destination,amount_g FROM transfers ORDER BY seq'):
-                balances[source] -= amount
-                balances[destination] += amount
-                if source != 'issuance':
-                    self.assertGreaterEqual(balances[source], 0, source)
-            for account, expected in balances.items():
-                self.assertEqual(balance(db, account), expected, account)
-            self.assertEqual(balances.pop('issuance'), -supply)
-            self.assertEqual(sum(balances.values()), supply)
+            self.assertEqual(audit.verify(db), supply)
