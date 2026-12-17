@@ -4,6 +4,7 @@
 
 以下是阶段性试验记录，不是当前操作步骤。独占委托按[统一合同](../../04-contracts.md)签订，开发库使用[独立新目录](../../quickstart/recovery.md#开发期数据目录)。
 
+- [250 · G1.1 创始人确认合同终局及创世内测制度](250-genesis-decisions.md)
 - [249 · G1.2 代理授权、合同换版与恢复核账](249-delegation-and-versions.md)
 - [248 · G1.2 发子单与父单提交、放弃、超时竞争核账](248-subcontract-competition.md)
 - [247 · G1.2 初裁后申诉、和解与扫描竞争核账](247-appeal-competition.md)
