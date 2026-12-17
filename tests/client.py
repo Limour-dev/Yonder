@@ -89,6 +89,13 @@ class ClientCase(unittest.TestCase):
     def records(self):
         return [self.cli(who, action) for who in ('A', 'B') for action in ('me', 'wallet', 'history')]
 
+    def assert_same_review(self, before, after):
+        # A second live read can spend part of the wait without changing the contract.
+        wait = after['claim_wait_seconds']
+        self.assertGreaterEqual(wait, 0)
+        self.assertLessEqual(wait, before['claim_wait_seconds'])
+        self.assertEqual(after, before | {'claim_wait_seconds': wait})
+
     def check_funds(self, a, b, locked):
         wa, wb = self.cli('A', 'wallet'), self.cli('B', 'wallet')
         self.assertEqual((wa['available_g'], wb['available_g'], wa['escrow_g'] + wb['escrow_g']),

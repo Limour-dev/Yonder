@@ -593,7 +593,7 @@ class Reviews(ContractCase):
         self.assertEqual(disputed['counts'], {'submitted': 0, 'disputed': 1})
         self.assertEqual(disputed['counts'], self.call(self.a, 'me')['review_counts'])
         updated, = disputed['items']
-        for key in ('claimable_at', 'claim_ready', 'can_claim_payment'):
+        for key in ('claimable_at', 'claim_wait_seconds', 'claim_ready', 'can_claim_payment'):
             row.pop(key)
         self.assertEqual(updated, row | {'state': 'disputed', 'latest_offer_actor': row['worker']})
         self.assertEqual(self.deliveries(self.c), disputed)

@@ -30,6 +30,10 @@ def situation(r):
         yield f"更多 reviews --parent-attempt-id {current['attempt_id']} --before {reviews['next_before']}"
 
 
+def remaining(seconds):
+    return '查询时还剩 ' + (duration(seconds) if seconds else '不足 1 秒')
+
+
 def journal(r):
     work = r.get('work', {})
     if work.get('total'):
@@ -41,8 +45,7 @@ def journal(r):
             yield f"  {note(item)}　{status} {when(item['deadline_at'])}"
             funds = f"本轮锁押 {item['total_deposit_g']} G"
             if not item['pending_timeout']:
-                remaining = duration(item['remaining_seconds']) if item['remaining_seconds'] else '不足 1 秒'
-                funds += f'　查询时还剩 {remaining}'
+                funds += '　' + remaining(item['remaining_seconds'])
             yield '    ' + funds
             if item['child_reviews']:
                 yield '    ' + child_reviews(item)
@@ -108,8 +111,10 @@ def task(item):
     if state in ('working', 'pending_timeout'):
         lines.append('截止 ' + when(item['deadline_at']))
     if item.get('claimable_at'):
-        label = '已到领款期' if item['claim_ready'] else '无异议领款起点'
-        lines.append(label + ' ' + when(item['claimable_at']))
+        if item['claim_ready']:
+            lines.append('查询时已到领款期 ' + when(item['claimable_at']))
+        else:
+            lines.append(f"无异议领款起点 {when(item['claimable_at'])}　{remaining(item['claim_wait_seconds'])}")
     if item.get('parent_attempt_id'):
         lines.append('父单轮次 ' + item['parent_attempt_id'])
     if item.get('child_reviews'):

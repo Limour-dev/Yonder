@@ -1,6 +1,7 @@
 """Read-only worker history, unresolved disputes and publisher queues."""
 
 import json
+from datetime import datetime, timedelta
 
 PROFILE_STATES = ('accepted', 'settled', 'abandoned', 'timed_out')
 CLOSED_STATES = PROFILE_STATES + ('claimed', 'arbitrated', 'fallback')
@@ -233,8 +234,11 @@ def claim_windows(db, actor, now, identity):
 
 
 def claim_status(claimable_at, now, as_worker):
-    ready = now >= claimable_at
-    return {'claimable_at': claimable_at, 'claim_ready': ready, 'can_claim_payment': as_worker and ready}
+    left = datetime.fromisoformat(claimable_at) - datetime.fromisoformat(now)
+    # As with execution time, round down. Zero whole seconds may still be too early.
+    ready = left <= timedelta(0)
+    return {'claimable_at': claimable_at, 'claim_wait_seconds': max(0, left // timedelta(seconds=1)),
+            'claim_ready': ready, 'can_claim_payment': as_worker and ready}
 
 
 def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=None):

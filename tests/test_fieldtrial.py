@@ -270,7 +270,8 @@ class FieldTrial(HTTPSCase):
                          (child, c, 200, 50))
         summary = self.query('resume', action='situation')
         self.assertEqual(summary['current']['deadline_at'], work['deadline_at'])
-        self.assertEqual(summary['reviews']['items'], [review])
+        current, = summary['reviews']['items']
+        self.assert_same_review(review, current)
         for private in (MARKERS[1], '03:30 UTC', '议价'):
             self.assertNotIn(private, json.dumps([work, summary], ensure_ascii=False))
         self.capture('resume')

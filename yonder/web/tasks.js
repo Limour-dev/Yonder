@@ -372,6 +372,7 @@ async function compareDelivery(task_id, attempt_id, comparison) {
     // A cancelled read must not disable acceptance on the next detail page.
     if (active === op && !$('accept').hidden) {
       $('accept').disabled = true;
+      $('reviewWindow').hidden = true;
       $('staleReview').hidden = false;
     }
     throw error;
@@ -521,7 +522,8 @@ async function show(task_id, expectedAttempt, expectedVersion, comparison) {
   $('body').textContent = sealed ? '疑似加密交付。请用 CLI 解密、核对并验收，不要向网页提供解密私钥。' : row.submission?.body || '';
   const deadline = row.deadline_at ? (row.state === 'working' ? ` · 执行截止 ${row.deadline_at}` : ' · 执行已停表') : '';
   $('terms').textContent = timedTerms(timedOptions(row.terms), row.terms.official) + deadline;
-  if (row.claimable_at) $('terms').textContent += ' · ' + reviewTime(row);
+  $('reviewWindow').hidden = !row.claimable_at;
+  $('reviewWindow').textContent = row.claimable_at ? reviewTime(row) : '';
   const {eligible, priority_until, priority_declined_at, has_exclusions, member_filter} = row.terms;
   const label = accessLabel(eligible, priority_declined_at);
   if (label) {

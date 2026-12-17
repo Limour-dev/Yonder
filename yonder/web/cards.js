@@ -58,11 +58,16 @@ function posting(row) {
 }
 
 function reviewTime(row) {
-  const start = `无异议领款起点 ${row.claimable_at} · `;
-  if (row.publisher === member) {
-    return start + (row.claim_ready ? '接单者现在可自行领款。' : '届时接单者可自行领款。') + '如有异议请在付款前提出。';
+  const start = `无异议领款起点 ${row.claimable_at} · 查询时`;
+  const publisher = row.publisher === member;
+  if (row.claim_ready) {
+    return start + (publisher ? '接单者已可自行领款。如有异议请在付款前提出。' : '已可领款，请核对后主动领取。');
   }
-  return start + (row.can_claim_payment ? '现在可领款' : '到时请刷新详情，未结算前仍可提出异议。');
+  const seconds = row.claim_wait_seconds;
+  const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60;
+  const left = [hours && `${hours} 小时`, minutes && `${minutes} 分`, seconds % 60 && `${seconds % 60} 秒`]
+    .filter(Boolean).join(' ') || '不足 1 秒';
+  return start + `还剩 ${left}。` + (publisher ? '届时接单者可自行领款。如有异议请在付款前提出。' : '到时请刷新详情，未结算前仍可提出异议。');
 }
 
 function review(row) {

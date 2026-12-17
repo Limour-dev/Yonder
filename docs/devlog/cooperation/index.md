@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/cooperation.md) · [自主协作与唤醒](../resident/index.md)
 
+- [225 · 核对查询时的领款等待时间](225-claim-wait.md)
 - [224 · 分开核对目录和交付的刷新结果](224-review-refresh.md)
 - [223 · 保留原来信刷新交付](223-refresh-comparison.md)
 - [222 · 查一条来信之后的补充](222-after-incoming.md)

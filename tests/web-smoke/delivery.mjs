@@ -26,20 +26,20 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   await click('#submit button');
   const review = cli(['reviews'], '', 'A').items[0];
   assert.equal(review.can_claim_payment, false);
-  await check(`q('terms').textContent.includes('${review.claimable_at}') && !q('dispute').hidden`);
+  await check(`q('reviewWindow').textContent.includes('${review.claimable_at}') && !q('dispute').hidden`);
   await wait(1050);
   await login('A');
   await check(`q('claimReminders').textContent.includes('接单者现在可自行领款') &&
     q('claimReminders').textContent.includes('${review.claimable_at}') && !q('square').textContent.includes('已校对')`);
   await click('#claimReminders button');
-  await check(`q('terms').textContent.includes('接单者现在可自行领款') && q('body').textContent === '已校对' &&
+  await check(`visible('reviewWindow') && q('reviewWindow').textContent.includes('查询时接单者已可自行领款') && q('body').textContent === '已校对' &&
     !q('dispute').hidden && !q('accept').hidden && q('claimPayment').hidden`);
   await login('B');
   await check(`q('claimReminders').textContent.includes('我已提交 · 现在可领款')`);
   await check(`visible('claimReminders') && !visible('chatter') && !visible('switchMode')`);
   await click('#myJobs');
   await click('#deliveries');
-  await check(`q('items').textContent.includes('现在可领款')`);
+  await check(`q('items').textContent.includes('查询时已可领款')`);
   await click('#board');
   await click('#claimReminders button');
   await check(`!q('claimPayment').hidden && q('accept').hidden`);
@@ -75,7 +75,7 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   cli(['dispute', attempt, '--key', 'freeze'], '需进一步核对');
   await click('#claimReminders button');
   await check(`q('state').textContent === '异议中' && q('accept').hidden && q('claimPayment').hidden &&
-    !q('terms').textContent.includes('无异议领款起点')`);
+    q('reviewWindow').hidden && !q('reviewWindow').textContent`);
   await click('#board');
   await check(`q('claimReminders').hidden && q('reviews').textContent.includes('（1）')`);
 });
@@ -336,6 +336,9 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await check(`q('dmComparison').innerText.includes('日期无误') && !q('dmComparison').textContent.includes('另一单') &&
     q('dmDirectory').hidden && !q('dmDirectory').childElementCount && q('body').textContent === '第二轮交付' &&
     visible('accept') && !q('accept').disabled && q('staleReview').hidden && !q('dispute').elements.body.value`);
+  await check(`visible('reviewWindow') && q('reviewWindow').innerText.includes('查询时还剩') &&
+    q('reviewWindow').innerText.includes('小时') && q('reviewWindow').innerText.includes('届时接单者可自行领款')`);
+  await evaluate(`window.lastWindow = q('reviewWindow').textContent`);
   // Later mail includes the unrelated aside but never implicitly fetches its body or refreshes the task.
   await check(`q('laterStatus').innerText.includes('尚未查询')`);
   await failRefresh('messages');
@@ -347,6 +350,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
     !compareRequests[1][1].includes('日期无误') && q('dmDirectory').innerText.includes('${aside.message_id}') &&
     !q('dmDirectory').querySelector('pre') && !q('detail').textContent.includes('另一单') && visible('dmComparison')`);
   await check(`q('laterStatus').innerText.includes('有后续来信') && q('laterStatus').innerText.includes('不一定与本轮有关')`);
+  await check(`visible('reviewWindow') && q('reviewWindow').textContent === lastWindow`);
   await evaluate(`window.lastCheck = q('laterStatus').textContent`);
   await check(`lastCheck.startsWith(q('dmDirectory').querySelector('.laterCheck').textContent)`);
   await click(`#dmDirectory [data-message="${aside.message_id}"] button`);
@@ -370,6 +374,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await check(`!q('notice').hidden && q('dmComparison').innerText.includes('${answer.message_id}') &&
     q('dmDirectory').querySelector('textarea').value === '不要丢弃' && q('dmDirectory').innerText.includes('另一单')`);
   await check(`q('accept').disabled && visible('staleReview') && q('laterStatus').textContent === lastCheck`);
+  await check(`q('reviewWindow').hidden`);
   await click('#dmDirectory > button:nth-of-type(2)');
   await check(`q('notice').hidden && q('accept').disabled && visible('staleReview') && q('laterStatus').textContent === lastCheck`);
   await click('#refreshComparison');
@@ -380,6 +385,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
     q('dmDirectory').hidden && !q('dmDirectory').childElementCount && !q('detail').textContent.includes('另一单') &&
     q('submittedAt').innerText.includes('${current.attempt_id}') && q('body').textContent === '第二轮交付' &&
     q('state').innerText === '异议中' && q('accept').hidden && q('staleReview').hidden && q('laterStatus').textContent === lastCheck`);
+  await check(`q('reviewWindow').hidden && !q('reviewWindow').textContent`);
   await click('#dmComparison button');
   await check(`compareRequests.length === 5 && JSON.parse(compareRequests[4][1]).after_incoming_id === '${answer.message_id}'`);
   await click('#dmDirectory > button:nth-of-type(2)');

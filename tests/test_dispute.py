@@ -243,6 +243,7 @@ class ReviewWindow(ContractCase):
             self.assertTrue(all(row['claimable_at'] == at(259200) for row in page['items']))
             rows = self.call(actor, action, {'before': page['next_before']})['items']
             self.assertEqual([row['claim_ready'] for row in rows], [True, True, False])
+            self.assertEqual([row['claim_wait_seconds'] for row in rows], [0, 0, 240])
             self.assertEqual(rows[0]['can_claim_payment'], actor == self.b)
         self.call(self.a, 'dispute', {'attempt_id': first['attempt_id'], 'body': 'private reason'})
         self.assertEqual(windows(self.b)['worker']['ready'], tied | {'count': 1})
@@ -275,6 +276,7 @@ class ReviewWindow(ContractCase):
         self.reject('review_pending', self.c, 'claim-payment', ref)
         self.assertFalse(self.call(self.c, 'show', self.task)['can_claim_payment'])
         self.assertFalse(self.show()['claim_ready'])
+        self.assertEqual(self.show()['claim_wait_seconds'], 0)  # one microsecond left
         self.now = at(390, 1)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.reject('expired', self.b, 'claim-payment', self.ref)
@@ -287,6 +289,7 @@ class ReviewWindow(ContractCase):
         for actor, action in ((self.a, 'reviews'), (self.c, 'deliveries')):
             item, = self.call(actor, action, {'before': 0})['items']
             self.assertEqual(item['claimable_at'], at(390, 1))
+            self.assertEqual(item['claim_wait_seconds'], 0)
             self.assertEqual(item['can_claim_payment'], actor == self.c)
         self.call(self.c, 'publish-profile', {'body': 'test', 'share_record': True})
         op = (self.c, 'claim-payment', ref)
@@ -333,9 +336,11 @@ class ReviewWindow(ContractCase):
         self.call(self.b, 'submit', self.ref | {'body': 'text'})
         self.now = at(301)
         self.assertTrue(self.call(self.b, 'show', self.task)['can_claim_payment'])
+        self.assertEqual(self.show()['claim_wait_seconds'], 0)
         case = self.call(self.a, 'dispute', self.ref | {'body': 'reason'})
         self.reject('state_changed', self.b, 'claim-payment', self.ref)
         self.assertNotIn('claimable_at', self.call(self.b, 'deliveries', {'before': 0})['items'][0])
+        self.assertNotIn('claim_wait_seconds', self.show())
         offer = self.call(self.b, 'propose', self.ref | {'after_id': case['event_id'], 'publisher_refund_g': 50})
         self.call(self.a, 'settle', self.ref | {'offer_id': offer['event_id'], 'publisher_refund_g': 50})
         self.reject('state_changed', self.b, 'claim-payment', self.ref)

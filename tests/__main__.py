@@ -64,6 +64,9 @@ IMPACT = {
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'},
     'yonder/attempts.py': {
         'tests.test_attempts',
+        'tests.test_crypto.PrivateBodies.test_member_recovery_and_sealed_retry',
+        'tests.test_skill.InstalledSkill.test_resume_only_current_child_after_retake_without_cache',
+        'tests.test_skill.Bundle.test_claim_window_uses_readiness_not_rounded_seconds',
         'tests.test_resident.InstalledResident.test_subcontract_across_skill_replacement',
         'tests.test_fieldtrial',
         'tests.test_income',

@@ -229,6 +229,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   assert.equal(cli(['show', job.task_id]).deadline_at, main.deadline_at);
   await click('#accept');
   await check(`!q('dmComparison') && !q('detail').textContent.includes('最终出处')`);
+  await check(`q('reviewWindow').hidden && !q('reviewWindow').textContent`);
   assert.ok(!cli(['show', sub.task_id], '', 'A').submission);
   assert.equal(cli(['work']).items[0].child_reviews, 0);
   assert.equal(balance('C'), before[2] + 30);

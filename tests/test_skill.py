@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -166,6 +167,16 @@ class Bundle(unittest.TestCase):
         self.assertIn('赏金 20 G', ledger)
         self.assertIn('退押　3 G', ledger)
         self.assertIn('凭据 @e', ledger)
+
+    def test_claim_window_uses_readiness_not_rounded_seconds(self):
+        job = dict(task_id='@t', title='校对', criteria='核对', state='submitted', version=1,
+                   claimable_at='2026-12-09T10:00:03.123456+00:00', claim_wait_seconds=0)
+        waiting = render('show', dict(job, claim_ready=False))
+        self.assertIn('查询时还剩 不足 1 秒', waiting)
+        self.assertNotIn('已到领款期', waiting)
+        ready = render('show', dict(job, claim_ready=True))
+        self.assertIn('查询时已到领款期', ready)
+        self.assertNotIn('查询时还剩', ready)
 
     def test_closed_poll_names_votes_and_quotes_reasons(self):
         scene = render('poll', dict(poll_id='@p', room_id='@r', room_title='组', title='目录', body='原文',
@@ -1093,7 +1104,11 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertNotIn('source', summary)
         originals = [self.visit('--detail', 'show', part.split()[0]) for part in summary.split('--detail show ')[1:]]
         main_doc, child_doc = originals
-        self.assertEqual(originals, direct)
+        self.assertEqual(main_doc, direct[0])
+        # The second lookup may have fewer whole seconds left before the worker can claim.
+        wait = re.compile(r'^  claim_wait_seconds　│ (\d+)$', re.MULTILINE)
+        self.assertLessEqual(int(wait.search(child_doc)[1]), int(wait.search(direct[1])[1]))
+        self.assertEqual(wait.sub('', child_doc), wait.sub('', direct[1]))
         for value in (task, parent, extension['deadline_at']):
             self.assertIn(value, main_doc)
         for value in (parent, child, attempt, worker, 'answer 2'):
@@ -1119,6 +1134,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
             self.assertIn(value, original)
         reviews = self.visit('reviews', '--parent-attempt-id', current)
         self.assertIn('父单轮次 ' + current, reviews)
+        self.assertIn('无异议领款起点', reviews)
+        self.assertIn('查询时还剩', reviews)
         self.assertEqual(reviews.count('查缩写'), 1)
         self.assertNotIn('answer', reviews)
         code = next(line.split()[0] for line in reviews.splitlines() if '查缩写' in line)

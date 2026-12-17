@@ -122,7 +122,7 @@ class RotateCLI(ClientCase):
         self.assertEqual(self.cli('A', *rotate), rotation)
         self.assertEqual(self.cli('A', *join), registration)
         self.assertEqual(self.cli('A', *post), receipt)
-        self.assertEqual(self.cli('A', 'show', task), show)
+        self.assert_same_review(show, self.cli('A', 'show', task))
         self.check_funds(500, 900, 600)
         self.assertEqual(self.cli('A', *accept), self.cli('A', *accept))
         self.assertEqual(self.cli('A', 'me')['review_counts'], {'submitted': 0, 'disputed': 0})

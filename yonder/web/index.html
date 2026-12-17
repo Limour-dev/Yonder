@@ -727,7 +727,12 @@
         <h3 id="amounts"></h3><h3>验收条件</h3><pre id="criteria"></pre>
         <section id="closing" class="stack" hidden></section>
         <div id="delivery">
-          <section><h3>本轮交付</h3><small id="submittedAt"></small><pre id="body"></pre></section>
+          <section>
+            <h3>本轮交付</h3><small id="submittedAt"></small>
+            <p id="reviewWindow" class="terms" hidden></p>
+            <p id="staleReview" role="alert" hidden>本轮交付和领款状态未能更新，暂不能验收。请重新对照或刷新详情，再核对正式交付。</p>
+            <pre id="body"></pre>
+          </section>
         </div>
         <p id="terms" class="terms"></p>
         <button id="parentJob" class="quiet" hidden>查看原父单</button>
@@ -771,7 +776,6 @@
             <button class="quiet">留存经验并放弃本轮</button>
           </form>
         </details>
-        <p id="staleReview" role="alert" hidden>本轮交付和状态未能更新，暂不能验收。请重新对照或刷新详情，再核对正式交付。</p>
         <button id="accept" hidden>验收并付款</button>
         <button id="claimPayment" hidden>无异议领款并退押</button>
         <section id="negotiation" hidden>

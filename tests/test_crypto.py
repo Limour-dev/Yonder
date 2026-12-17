@@ -231,7 +231,8 @@ class PrivateBodies(ClientCase):
             for field in ('node_id', 'guild_id', 'member_id', 'credential_id'):
                 self.assertEqual(restored[field], member[field])
 
-        view = encode(remote('A', 'show', task))
+        original = remote('A', 'show', task)
+        view = encode(original)
         for who in ('B', 'node'):
             self.cli(who, 'open', 'submit', attempt, body=view, error='crypto_error')
         self.assertFalse((a / 'mlkem768.key').exists())
@@ -246,7 +247,7 @@ class PrivateBodies(ClientCase):
         remote('B', *submit, body=replacement.read_bytes(), error='idempotency_conflict')
         shutil.copy2(retry_backup, delivery)
         self.assertEqual(remote('B', *submit, *guard, body=delivery.read_bytes()), receipt)
-        self.assertEqual(encode(remote('A', 'show', task)), view)
+        self.assert_same_review(original, remote('A', 'show', task))
         remote('A', 'accept', attempt, '--key', 'accept')
         self.assertEqual(remote('B', *submit, *guard, body=delivery.read_bytes()), receipt)
         for who, available in [('A', 500), ('B', 1500)]:
