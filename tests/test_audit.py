@@ -453,8 +453,8 @@ class LedgerAudit(ContractCase):
         self.now = at(12)
         self.call(self.b, 'propose', self.ref | dict(after_id=dispute['event_id'], publisher_refund_g=100))
         with self.subTest(change='offer before objection'):
-            self.damaged('before dispute', "UPDATE events SET created_at=?,result=replace(result,?,?) WHERE action='propose'",
-                         (at(9), at(12), at(9)))
+            self.damaged('propose dispute clock', '''UPDATE events SET created_at=?,result=replace(result,?,?)
+                         WHERE action='propose' ''', (at(9), at(12), at(9)))
         self.now = at(42)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assert_ledger(2000)
@@ -543,6 +543,45 @@ class LedgerAudit(ContractCase):
             self.damaged('award|ballots', '''UPDATE events SET result=replace(result,'"publisher_refund_g":200',
                          '"publisher_refund_g":201') WHERE action='vote' AND actor=?''', (ids[5],))
 
+    def test_replay_rejects_backdating_across_offers_decisions_and_appeals(self):
+        jurors = [key_hash() for _ in range(6)]
+        ids = [self.call(j, 'join', self.invitation())['member_id'] for j in jurors]
+        self.start_contract(DURATION | dict(juror_ids=ids[:3], appeal_juror_ids=ids[3:],
+                                            appeal_seconds=10, fallback_seconds=30))
+        body = dict(body='private-marker')
+        self.call(self.b, 'submit', self.ref | body)
+        dispute = self.call(self.a, 'dispute', self.ref | body)
+        self.now = at(1)
+        case = self.call(self.a, 'arbitrate', self.ref | dict(dispute_id=dispute['event_id']))
+        vote = self.ref | body | dict(case_id=case['case_id'], publisher_refund_g=125)
+        self.now = at(2)
+        first = self.call(jurors[0], 'vote', vote)
+        self.now = at(3)
+        offer = self.call(self.a, 'propose', self.ref | dict(after_id=dispute['event_id'], publisher_refund_g=100))
+        self.now = at(4)
+        decision = self.call(jurors[1], 'vote', vote)
+        self.now = at(5)
+        appeal = self.call(self.a, 'appeal', self.ref | body | dict(decision_id=decision['event_id']))
+        self.now = at(6)
+        review = self.call(jurors[3], 'vote', vote | dict(case_id=appeal['case_id']))
+        self.now = at(7)
+        settled = self.call(self.b, 'settle', self.ref | dict(offer_id=offer['event_id'], publisher_refund_g=100))
+        self.assert_ledger(8000)
+        # Keep derived deadlines, receipts and the task completion time consistent with the damaged event.
+        for second, receipt in enumerate((first, offer, decision, appeal, review, settled), 2):
+            early = at(second - 1, -1)
+            also = []
+            if receipt is decision:
+                also.append(('UPDATE initial_decisions SET appeal_until=?', (at(13, -1),)))
+            elif receipt is appeal:
+                also.append(('UPDATE appeals SET fallback_at=?', (at(34, -1),)))
+            elif receipt is settled:
+                also.append(('UPDATE tasks SET completed_at=?', (early,)))
+            with self.subTest(second=second):
+                self.damaged('dispute clock', '''UPDATE events SET created_at=?,
+                             result=replace(replace(result,?,?),?,?) WHERE id=?''',
+                             (early, receipt['at'], early, at(35), at(34, -1), receipt['event_id']), also=also)
+
     def test_offer_chain_binds_clocks_amounts_and_retry_inputs(self):
         self.start_contract(DURATION | dict(fallback_seconds=30))
         self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
@@ -565,7 +604,7 @@ class LedgerAudit(ContractCase):
             with self.subTest(change='backdate', state=receipt['state']):
                 early = at(earliest, -1)
                 also = [('UPDATE tasks SET completed_at=?', (early,))] if receipt is settled else []
-                self.damaged('before offer', 'UPDATE events SET created_at=?,result=replace(result,?,?) WHERE id=?',
+                self.damaged('dispute clock', 'UPDATE events SET created_at=?,result=replace(result,?,?) WHERE id=?',
                              (early, receipt['at'], early, event), also=also)
 
     def test_fallback_and_settlement_require_distinct_authority(self):

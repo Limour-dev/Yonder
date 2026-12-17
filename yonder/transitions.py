@@ -271,6 +271,20 @@ def review_window(db, attempt, now):
     return claimable
 
 
+def check_dispute_clock(db, attempt, now):
+    # Settlement and arbitration share a timeline. Both panels are bounded;
+    # for the unbounded offer chain only the indexed head is needed.
+    latest, = db.execute('''SELECT max(created_at) FROM events WHERE id IN (
+        SELECT event_id FROM disputes WHERE attempt_id=?1
+        UNION ALL SELECT (SELECT event_id FROM offers WHERE attempt_id=?1 ORDER BY seq DESC LIMIT 1)
+        UNION ALL SELECT case_id FROM arbitration_seats WHERE attempt_id=?1
+        UNION ALL SELECT event_id FROM seat_departures WHERE attempt_id=?1
+        UNION ALL SELECT event_id FROM ballots WHERE attempt_id=?1
+    )''', (attempt,)).fetchone()
+    if now < latest:
+        raise Problem('clock_error', 'server time precedes last dispute event; check clock before retrying', 409)
+
+
 def negotiate(db, row, actor, action, data, event, now, terms):
     attempt = row['attempt_id']
     result = {'task_id': row['task_id'], 'attempt_id': attempt, 'version': row['version'],
@@ -285,10 +299,7 @@ def negotiate(db, row, actor, action, data, event, now, terms):
         return result
     if row['state'] != 'disputed':
         raise Problem(*CONFLICT)
-    opened, = db.execute('''SELECT e.created_at FROM disputes d JOIN events e ON e.id=d.event_id
-                            WHERE d.attempt_id=?''', (attempt,)).fetchone()
-    if now < opened:
-        raise Problem('clock_error', 'server time precedes dispute; check clock before retrying', 409)
+    check_dispute_clock(db, attempt, now)
     rules = terms.get('arbitration')
     if action == 'arbitrate':
         arbitration.open_case(db, data, event, rules, now)
@@ -309,8 +320,6 @@ def negotiate(db, row, actor, action, data, event, now, terms):
             return result
         return release_dispute(db, row, result, now, refund, 'award-dispute')
     offer = latest_offer(db, attempt)
-    if offer and now < offer['created_at']:
-        raise Problem('clock_error', 'server time precedes latest offer; check clock before retrying', 409)
     if action == 'propose':
         head = offer or db.execute('SELECT event_id FROM disputes WHERE attempt_id=?', (attempt,)).fetchone()
         if data['after_id'] != head['event_id']:

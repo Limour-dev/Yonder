@@ -43,14 +43,13 @@ class Offer:
     event: str
     actor: str
     refund: int
-    at: str
 
 
 @dataclass
 class Dispute:
     task: str
     dispute: str
-    opened_at: str
+    last_at: str
     release_at: str
     reserves: deque
     offer: Offer | None = None
@@ -111,15 +110,14 @@ class Disputes(Records):
             return
 
         d = self.active[attempt]
-        require(at >= d.opened_at, action + ' before dispute')
+        require(at >= d.last_at, action + ' dispute clock')
         require(at < d.release_at, action + ' after release deadline')
-        if action in ('propose', 'settle') and d.offer:
-            require(at >= d.offer.at, action + ' before offer')
+        d.last_at = at
         if action == 'propose':
             head = d.offer.event if d.offer else d.dispute
             require(data['after_id'] == head, 'offer head')
             self.record('offers', attempt, event, head, refund)
-            d.offer = Offer(event, actor, refund, at)
+            d.offer = Offer(event, actor, refund)
         elif action == 'settle':
             require(d.offer and d.offer.event == data['offer_id'] and d.offer.actor != actor and
                     d.offer.refund == refund, 'settlement confirmation')

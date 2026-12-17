@@ -60,8 +60,11 @@ def open_case(db, data, event, rules, now):
     seat(db, attempt, event, rules['juror_ids'], rules, now)
 
 
-# A delayed scanner must not prolong evidence access.
-PENDING = 'juror=? AND release_at>?'
+# A reserve joins at the departure that appointed them, not at case opening.
+# Check the same half-open window for evidence, lists and counts, even before a scan.
+PENDING = '''juror=?1 AND release_at>?2 AND (SELECT created_at FROM events WHERE id=coalesce(
+    (SELECT event_id FROM seat_departures d WHERE d.attempt_id=pending_seats.attempt_id
+     AND d.successor=pending_seats.juror), pending_seats.case_id))<=?2'''
 
 
 def pending_count(db, actor, now):

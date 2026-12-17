@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import datetime, timedelta
 
 from tests.contracts import ContractCase, DURATION, OPTIONS, at
 from tests.guild import POST, key_hash
@@ -341,7 +342,7 @@ class Arbitration(ContractCase):
         self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
         self.assert_assets(self.b, 900, frozen=100, escrow=100, giftable=100)
 
-    def assert_released(self, state, refund, treasury):
+    def assert_released(self, state, refund, treasury, *, pending=0):
         self.assertEqual(self.call(None, 'scan'), 0)
         closing = self.show()['closing']
         worker = self.read(self.b, 'show', **self.task)['closing']
@@ -350,7 +351,7 @@ class Arbitration(ContractCase):
                           closing['worker_reward_g'], worker['deposit_returned_g']),
                          (state, refund, treasury, 500 - refund - treasury, 100))
         self.assertEqual(self.read(self.a, 'fund', before=0)['available_g'], treasury)
-        self.assert_assets(self.a, 500 + refund, giftable=max(0, refund - 400))
+        self.assert_assets(self.a, 500 + refund, pending=pending, giftable=max(0, refund - 400))
         self.assert_assets(self.b, 1500 - refund - treasury, giftable=600 - refund - treasury)
         self.assertEqual(self.read(self.b, 'credit')['credit']['samples'], 0)
         self.assertEqual(inspect_guild(self.path)['arbitration_timers']['active_count'], 0)
@@ -541,6 +542,58 @@ class Arbitration(ContractCase):
         self.assertEqual(len(self.show()['arbitration']['ballots']), 3)
         self.assert_ledger(11000)
 
+    def assert_evidence_hidden(self, actor):
+        self.assertNotIn('private', str(self.read(actor, 'show', **self.task)))
+        self.assertFalse(self.read(actor, 'jury', before=0)['items'])
+        self.assertEqual(self.read(actor, 'me')['jury_count'], 0)
+
+    def test_dispute_clock_covers_both_panels_and_outstanding_offer(self):
+        self.start_contract(self.extended_rules())
+        self.dispute()
+        self.now = at(2)
+        settle = self.b, 'settle', self.propose()
+        self.now = at(2, -1)
+        self.reject('clock_error', self.a, 'arbitrate', self.request)
+        self.now = at(3)
+        self.escalate()
+        j, k, _ = self.jurors
+        self.now = at(3, -1)
+        self.assert_evidence_hidden(j)
+        self.reject('clock_error', j, 'vote', self.vote)
+        self.now = at(4)
+        self.call(j, 'vote', self.vote)
+        self.now = at(4, -1)
+        self.reject('clock_error', k, 'vote', self.vote)
+        self.now = at(5)
+        decision = self.call(k, 'vote', self.vote)
+        appeal = self.a, 'appeal', self.ref | dict(decision_id=decision['event_id'], body='private review')
+        self.now = at(5, -1)
+        self.reject('clock_error', *appeal)
+        self.reject('clock_error', *settle)
+        self.now = at(6)
+        receipt = self.call(*appeal)
+        case = self.ref | dict(case_id=receipt['case_id'])
+        r, s, _ = self.reviewers
+        self.now = at(6, -1)
+        self.assertEqual(self.call(*appeal), receipt)
+        self.assert_evidence_hidden(r)
+        self.reject('clock_error', r, 'recuse', case)
+        self.reject('clock_error', *settle)
+        self.now = at(7)
+        self.call(r, 'recuse', case)
+        reserve = self.reserves[0]
+        self.now = at(7, -1)
+        self.assert_evidence_hidden(reserve)
+        self.reject('clock_error', reserve, 'vote', self.vote | case)
+        self.now = at(8)
+        self.call(reserve, 'vote', self.vote | case)
+        self.now = at(8, -1)
+        self.reject('clock_error', s, 'vote', self.vote | case)
+        self.reject('clock_error', *settle)
+        self.now = at(8)
+        self.call(*settle)
+        self.assert_released('settled', 100, 0)
+
     def test_appeal_cutoff_automatic_finalization_and_atomic_rollback(self):
         self.initial_decision()
         self.now = at(19, 999999)
@@ -581,12 +634,109 @@ class Arbitration(ContractCase):
         self.assertEqual(self.show()['arbitration']['status'], 'settled')
         self.assert_ledger(11000)
 
-    def test_settlement_and_expired_award_race(self):
-        self.initial_decision()
-        settle = self.propose()
-        self.now = at(20)
-        results = self.race((self.b, 'settle', settle), (None, 'scan'))
-        self.assertEqual(results[0], 'state_changed')
-        self.assertEqual(self.show()['closing']['state'], 'arbitrated')
-        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
-        self.assert_ledger(11000)
+    def test_restored_appeal_settlement_and_scan_compete_at_cutoff(self):
+        self.options.update(fallback_seconds=30)
+        self.open_extended()
+        self.confirm = self.propose()
+        self.call(self.jurors[0], 'vote', self.vote)
+        self.now = at(5)
+        decision = self.call(self.jurors[1], 'vote', self.vote)
+        appeal = self.ref | dict(decision_id=decision['event_id'], body='private review')
+        self.operations = (self.a, 'appeal', appeal), (self.b, 'settle', self.confirm), (None, 'scan')
+        original = self.path
+        for delta in (-1, 0, 1):
+            for first in ('race', 'appeal', 'settle', 'scan'):
+                with self.subTest(delta=delta, first=first):
+                    self.path = original.parent / f'{delta}-{first}'
+                    backup(original, self.path)
+                    self.compete_at_cutoff(delta, first)
+        # If only the appeal committed, the same offer can survive both old deadlines.
+        self.path = original.parent / 'appealed'
+        backup(original, self.path)
+        self.now = at(25, -1)
+        self.check_review_window(self.call(*self.operations[0]))
+
+    def compete_at_cutoff(self, delta, first):
+        self.now = at(25, delta)
+        due = delta >= 0
+        self.assert_release('arbitrated', at(25), 125, 0, timers=2, earliest=at(25), due=2 if due else 0)
+        self.assert_evidence_hidden(self.jurors[2])
+        self.assert_evidence_hidden(self.reviewers[0])
+        # Force each possible first writer as well as racing all three freely.
+        if first == 'scan':
+            self.assertEqual(self.call(None, 'scan'), int(due))
+        elif first != 'race':
+            op = self.operations[0 if first == 'appeal' else 1]
+            if due:
+                self.reject('state_changed', *op)
+            else:
+                receipt = self.call(*op)
+        appealed, settled, scanned = self.race(*self.operations)
+        if due:
+            self.assertEqual((appealed, settled), ('state_changed', 'state_changed'))
+            self.assertIn(scanned, (0, 1) if first == 'race' else (0,))
+            outcome = 'arbitrated', 125, 0
+        else:
+            self.assertEqual(scanned, 0)
+            if first in ('appeal', 'settle'):
+                self.assertEqual(appealed if first == 'appeal' else settled, receipt)
+            if first == 'settle':
+                self.assertEqual(appealed, 'state_changed')
+            if appealed != 'state_changed':
+                self.assertEqual(appealed['release_at'], at(55, -1))
+            outcome = 'settled', 100, 0
+        self.check_restored_closure(appealed, settled, outcome)
+
+    def check_review_window(self, appealed):
+        # An appeal replaces the clock but does not withdraw either party's offer.
+        original = self.path
+        for delta in (-1, 0):
+            self.path = original.parent / f'review-{delta}'
+            backup(original, self.path)
+            self.now = at(30)
+            self.assertEqual(self.call(None, 'scan'), 0)
+            self.assert_release('fallback', at(55, -1), 0, 500, timers=4, earliest=at(35, -1))
+            self.assertEqual(self.show()['offer']['event_id'], self.confirm['offer_id'])
+            self.now = at(55, delta - 1)
+            for actor in self.reviewers:
+                if delta == 0:
+                    self.assert_evidence_hidden(actor)
+                else:
+                    evidence = self.read(actor, 'show', **self.task)
+                    self.assertEqual(evidence['arbitration']['case_id'], appealed['case_id'])
+                    self.assertEqual(evidence['arbitration']['appeal_body'], 'private review')
+                    self.assertNotIn('offer', evidence)
+                    self.assertNotIn('rationale', str(evidence))
+            retried, settled, scanned = self.race(*self.operations)
+            self.assertEqual(retried, appealed)
+            if delta == 0:
+                self.assertEqual(settled, 'state_changed')
+                self.assertIn(scanned, (0, 1))
+                outcome = 'fallback', 0, 500
+            else:
+                self.assertEqual(scanned, 0)
+                outcome = 'settled', 100, 0
+            self.check_restored_closure(appealed, settled, outcome)
+
+    def check_restored_closure(self, appealed, settled, outcome):
+        closed = self.now
+        snapshot = self.path.parent / ('closed-' + self.path.name)
+        backup(self.path, snapshot)
+        self.path = snapshot
+        # One day after release the publisher is again below the UBI ceiling.
+        self.now = (datetime.fromisoformat(closed) + timedelta(days=1)).isoformat(timespec='microseconds')
+        self.assertEqual(self.race(*self.operations), [appealed, settled, 0])
+        row = self.show()
+        self.assertEqual((row['completed_at'], row['closing']['closed_at']), (closed, closed))
+        event = row['closing']['closing_event_id']
+        if outcome[0] == 'settled':
+            self.assertEqual(event, settled['event_id'])
+            self.assertEqual(settled['offer_id'], self.confirm['offer_id'])
+        with connect(self.path, readonly=True) as db:
+            releases = db.execute("""SELECT id FROM events WHERE object_id=?
+                                   AND action IN ('settle','award-dispute','fallback-dispute')""",
+                                  (self.ref['attempt_id'],))
+            self.assertEqual([r[0] for r in releases], [event])
+        for actor in self.reviewers:
+            self.assert_evidence_hidden(actor)
+        self.assert_released(*outcome, pending=10)
