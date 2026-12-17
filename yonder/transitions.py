@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import json
 
 from . import arbitration, bounties, delegation, fund, moderation, names, opportunities
+from . import jury_pool
 from .common import DISPUTE_ACTIONS, deadline_after, encode
 from .opportunities import eligible, open_clock_ok
 from .store import Problem, connect, transfer, uid, utc_now
@@ -179,7 +180,8 @@ def current_task(db, actor, action, data, now):
     row = db.execute(TASK + ' WHERE t.id=?', (requested['task_id'],)).fetchone()
     if action in ('vote', 'recuse'):
         panel = arbitration.roster(json.loads(row['terms']).get('arbitration', {}))
-        if actor not in panel or actor in (row['publisher'], requested['worker']):
+        seated = db.execute('SELECT 1 FROM arbitration_seats WHERE attempt_id=? AND juror=?', (attempt, actor)).fetchone()
+        if (not seated and actor not in panel) or actor in (row['publisher'], requested['worker']):
             raise Problem(*FORBIDDEN)
     elif action in DISPUTE_ACTIONS:
         if actor not in (row['publisher'], requested['worker']):
@@ -366,6 +368,7 @@ def check_dispute_clock(db, attempt, now):
         SELECT event_id FROM disputes WHERE attempt_id=?1
         UNION ALL SELECT (SELECT event_id FROM offers WHERE attempt_id=?1 ORDER BY seq DESC LIMIT 1)
         UNION ALL SELECT case_id FROM arbitration_seats WHERE attempt_id=?1
+        UNION ALL SELECT event_id FROM appeals WHERE attempt_id=?1
         UNION ALL SELECT event_id FROM seat_departures WHERE attempt_id=?1
         UNION ALL SELECT event_id FROM ballots WHERE attempt_id=?1
     )''', (attempt,)).fetchone()
@@ -384,6 +387,9 @@ def negotiate(db, row, actor, action, data, event, now, terms):
         deadline = deadline_after(now, terms['fallback_seconds'])
         db.execute('INSERT INTO disputes VALUES (?,?,?,?)', (attempt, event, deadline, data['body']))
         result['release_at'] = deadline
+        if 'draw' in terms.get('arbitration', {}):
+            arbitration.seat(db, attempt, event, jury_pool.draw(db, attempt, event), terms['arbitration'], now)
+            result['case_id'] = event
         return result
     if row['state'] != 'disputed':
         raise Problem(*CONFLICT)
@@ -437,9 +443,12 @@ def advance(db, row, actor, action, data, event, now):
     if action in DISPUTE_ACTIONS:
         return attempt, negotiate(db, row, actor, action, data, event, now, terms)
     if action == 'take':
+        named = terms.get('arbitration', {})
+        if 'draw' in named:
+            named = {}
         if (row['state'] != 'open' or data['version'] != row['version'] or
                 any(value != terms[key] for key, value in periods(data).items()) or
-                any(data.get(k) != terms.get('arbitration', {}).get(k) for k in arbitration.OPTIONS) or
+                any(data.get(k) != named.get(k) for k in arbitration.OPTIONS) or
                 data.get('allow_subcontract', False) != terms['allow_subcontract']):
             raise Problem(*CONFLICT)
         check_open_time(db, row, terms, now)

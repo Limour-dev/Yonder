@@ -55,9 +55,18 @@ test('Open bounty, delegation and private moderation on Web and CLI', async t =>
   await check(`q('marketRows').textContent.includes('已解除')`);
 });
 
+function volunteers(cli, root) {
+  for (const name of ['J1', 'J2', 'J3']) {
+    cli(['invite', `${root}/${name}.invite`]);
+    cli(['join', name, `${root}/${name}.invite`], '', name);
+    cli(['volunteer-jury', '--key', 'yes'], '', name);
+  }
+}
+
 test('Public budget, official commission and closure across Web and CLI', async t => {
   const {login, click, check, evaluate, guild, root, cli} = await trial(t, ['--public-fund', '700']);
   const founder = cli(['join', '', `${guild}/root.invite`]).member_id;
+  volunteers(cli, root);
   cli(['invite', `${root}/invite`]);
   cli(['join', '', `${root}/invite`], '', 'C');
   await login('B');
@@ -111,6 +120,7 @@ test('Basic income, a gift and a sponsored public reward across Web and CLI', as
   await evaluate(`q('giftMember').value = '${peer}'; q('giftAmount').value = '50'`);
   await click('#sendGift');
   assert.equal(other(['wallet']).available_g, 750);
+  volunteers(cli, root);
   const {task_id} = post('second');
   await click('#board');
   await click('#items button');

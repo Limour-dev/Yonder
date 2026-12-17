@@ -40,10 +40,26 @@ class LedgerAudit(ContractCase):
             self.assertNotIn('private-marker', str(failure.exception))
             self.assertEqual(db.total_changes, 0)
 
+    def test_draw_is_replayed_from_prior_volunteers_not_present_membership(self):
+        volunteers = self.add_jury()
+        task = dict(task_id=self.call(self.a, 'post', POST)['task_id'])
+        self.call(self.a, 'sponsor', task | dict(version=1, amount_g=25))
+        taken = self.call(self.b, 'take', task | dict(version=2))
+        ref = dict(attempt_id=taken['attempt_id'])
+        self.call(self.b, 'submit', ref | dict(body='private-marker'))
+        self.call(self.a, 'dispute', ref | dict(body='private-marker'))
+        juror, key = next(iter(volunteers.items()))
+        self.call(key, 'withdraw-jury')
+        late = next(iter(self.add_jury(1)))
+        self.assert_ledger(6000)
+        self.damaged('arbitration_seats record', 'UPDATE arbitration_seats SET juror=? WHERE juror=?', (late, juror))
+        self.damaged('public jury at sponsorship', "DELETE FROM events WHERE action='volunteer-jury' AND actor=?", (juror,))
+
     def test_waiting_timers_and_refunds_replayed_from_original_events(self):
         self.start_contract(DURATION)
         self.now = at(60)
         self.call(None, 'scan')
+        self.add_jury()
         self.call(self.a, 'sponsor', self.task | dict(version=2, amount_g=50))
         self.damaged('waiting timer', 'UPDATE tasks SET open_until=?', (at(60),))
         self.damaged('execution windows', "UPDATE contracts SET terms=json_set(terms,'$.execution_until',?) "
@@ -53,7 +69,7 @@ class LedgerAudit(ContractCase):
         self.damaged('task expiry', "UPDATE events SET created_at=? WHERE action='expire-task'", (at(61),))
         self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='forfeit_refund'",
                      ('wallet:' + self.read(self.a, 'me')['member_id'],))
-        self.assert_ledger(2000)
+        self.assert_ledger(5000)
 
     def test_same_read_snapshot_during_commit(self):
         with store.connect(self.path, readonly=True) as db:
@@ -92,25 +108,27 @@ class LedgerAudit(ContractCase):
 
     def test_reservations_reopen_and_active_deposit_are_distinct(self):
         task = dict(task_id=self.call(self.a, 'post', POST | DURATION)['task_id'])
+        self.add_jury()
         self.call(self.b, 'sponsor', task | dict(version=1, amount_g=75))
-        self.assert_ledger(2000)
+        self.assert_ledger(5000)
         self.call(self.b, 'take', task | DURATION | dict(version=2))
-        self.assert_ledger(2000)
+        self.assert_ledger(5000)
         self.now = at(60)
         self.assertEqual(self.call(None, 'scan'), 1)
-        self.assert_ledger(2000)  # 675 held, only 500 still belongs to the publisher
+        self.assert_ledger(5000)  # 675 held, only 500 still belongs to the publisher
         self.damaged('escrow balance', 'UPDATE contracts SET reward_g=500 WHERE version=3')
         self.damaged('open task', "UPDATE tasks SET state='cancelled',cancelled_at=?", (self.now,))
         self.call(self.b, 'take', task | DURATION | dict(version=3), 'again')
-        self.assert_ledger(2000)
+        self.assert_ledger(5000)
 
     def test_reopened_funding_must_match_even_skipped_versions(self):
         self.start_contract(DURATION)
         self.now = at(60)
         self.call(None, 'scan')
+        self.add_jury()
         self.call(self.b, 'sponsor', self.task | dict(version=2, amount_g=50))
         self.call(self.a, 'sponsor', self.task | dict(version=3, amount_g=25))
-        self.assert_ledger(2000)
+        self.assert_ledger(5000)
         # The final pool still holds 675. No one took the intervening versions.
         self.damaged('escrow balance', 'UPDATE contracts SET reward_g=650 WHERE version=2')
         self.damaged('sponsorship terms', '''UPDATE contracts SET terms=(SELECT terms FROM contracts
@@ -174,9 +192,10 @@ class LedgerAudit(ContractCase):
     def test_sponsorship_cannot_add_or_bypass_a_filter(self):
         worker = self.read(self.b, 'me')['member_id']
         post = self.call(self.a, 'post', POST | DURATION)
+        self.add_jury()
         self.call(self.b, 'sponsor', dict(task_id=post['task_id'], version=1, amount_g=25))
         other = self.call(self.a, 'post', POST | DURATION | dict(target_member_id=worker), 'direct')
-        self.assert_ledger(2000)
+        self.assert_ledger(5000)
         with self.subTest(change='add filter'):
             self.damaged('eligibility terms', '''UPDATE contracts SET terms=replace(terms,'one_other_member','target_only')
                          WHERE version=2''')
@@ -404,8 +423,9 @@ class LedgerAudit(ContractCase):
         self.call(self.a, 'cancel', first | dict(version=2))
         other = self.call(self.a, 'post', POST, 'other')
         more = dict(task_id=other['task_id'], version=1, amount_g=25)
+        self.add_jury()
         self.call(self.b, 'sponsor', more)
-        self.assert_ledger(2000)
+        self.assert_ledger(5000)
         for action, wrong in [('decline-priority', first | dict(version=2)), ('cancel', first),
                               ('sponsor', more | dict(version=2)), ('sponsor', more | dict(amount_g=26))]:
             with self.subTest(action=action, wrong=wrong):
@@ -507,10 +527,11 @@ class LedgerAudit(ContractCase):
         self.call(self.a, 'join', dict(invite=invite_file(self.path / 'root.invite')))
         reviewer = self.call(self.b, 'join', self.invitation())['member_id']
         budget = self.call(self.a, 'open-budget', dict(title='test', reviewer_id=reviewer, amount_g=500))['budget_id']
+        self.add_jury()
         task = self.call(self.b, 'post', POST | dict(budget_id=budget))['task_id']
         close = self.call(self.a, 'close-budget', dict(budget_id=budget))
         self.assertEqual(close['released_g'], 0)
-        self.assert_ledger(2500)
+        self.assert_ledger(5500)
         return budget, task
 
     def test_budget_actions_require_the_bootstrap_member_even_without_a_release(self):
@@ -584,13 +605,13 @@ class LedgerAudit(ContractCase):
             self.damaged('submission', "DELETE FROM events WHERE action='submit'")
         self.call(self.b, 'accept', ref)
         self.damaged('submission', 'DELETE FROM submissions')
-        self.assert_ledger(3500)
+        self.assert_ledger(6500)
 
     def test_zero_release_still_changes_refund_destination(self):
         # All receipts share a timestamp; closing the empty budget has no transfer.
         budget, task = self.closed_budget_task()
         self.call(self.b, 'cancel', dict(task_id=task, version=1))
-        self.assert_ledger(2500)
+        self.assert_ledger(5500)
         self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='return'",
                      ('budget:' + budget,))
 
@@ -721,13 +742,14 @@ class LedgerAudit(ContractCase):
         self.start_contract(DURATION)
         self.now = at(60)
         self.call(None, 'scan')
+        self.add_jury()
         self.call(self.a, 'sponsor', self.task | dict(version=2, amount_g=50))
         ref = dict(attempt_id=self.call(self.b, 'take', self.take | dict(version=3), 'again')['attempt_id'])
         self.call(self.b, 'submit', ref | dict(body='private-marker'))
         self.call(self.a, 'dispute', ref | dict(body='private-marker'))
         self.now = at(60 + 259200)
         self.assertEqual(self.call(None, 'scan'), 1)
-        self.assert_ledger(2000)
+        self.assert_ledger(5000)
         self.damaged('settlement split', "UPDATE events SET result=json_set(result,'$.extras_refund_g',50) "
                      "WHERE action='fallback-dispute'")
         self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='sponsor_refund'",

@@ -2,6 +2,7 @@
 
 import json
 
+from . import jury_pool
 from .common import deadline_after
 from .store import Problem
 
@@ -44,8 +45,9 @@ def grant(db, actor, data, event, now, row):
     if row['state'] != 'working':
         raise Problem('state_changed', 'select a working attempt', 409)
     if (agent in (actor, row['publisher']) or 'member_filter' in terms or 'official' in terms
-            or 'arbitration' in terms or not db.execute('SELECT 1 FROM members WHERE id=?', (agent,)).fetchone()):
-        raise Problem('forbidden', 'choose a third member on an unrestricted, non-official task without a jury', 403)
+            or 'juror_ids' in terms.get('arbitration', {}) or jury_pool.judging_upstream(db, row['task_id'], agent)
+            or not db.execute('SELECT 1 FROM members WHERE id=?', (agent,)).fetchone()):
+        raise Problem('forbidden', 'choose an independent agent on an unrestricted, non-official task without named jurors', 403)
     amount = data.get('add_deposit_g', 0)
     if permission == 'extend':
         if amount != row['total_deposit_g']:

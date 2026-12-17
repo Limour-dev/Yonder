@@ -1,8 +1,9 @@
-"""Jointly agreed panels. All seat changes, ballots and decisions are append-only."""
+"""Independent draws and named panels. All seat changes, ballots and decisions are append-only."""
 
 import json
 
 from .common import deadline_after
+from . import jury_pool
 from .store import Problem
 
 
@@ -16,7 +17,7 @@ def roster(options):
 
 
 def volunteering(db, actor):
-    # Commit order, not wall time. Withdrawing affects future signatures only.
+    # Commit order, not wall time. Withdrawing affects future draws and signatures only.
     choice = db.execute('''SELECT action FROM events WHERE actor=?
                            AND action IN ('volunteer-jury','withdraw-jury') ORDER BY rowid DESC LIMIT 1''',
                         (actor,)).fetchone()
@@ -57,12 +58,15 @@ def describe(terms):
                  no_majority='fallback_at_deadline_not_before_appeal_until')
     if 'reserve_ids' in rules:
         rules.update(replacement='next_unused_reserve_on_recusal_or_party_request_after_seat_wait')
-    if 'appeal_juror_ids' in rules:
+    if 'appeal_seconds' in rules:
         rules.update(appeal='either_party_once_after_first_majority_or_split_before_deadline',
                      disclosure='ballots_to_parties_after_each_decision_or_split',
                      evidence='plaintext_submission_objection_and_on_appeal_appeal_reason',
                      release='auto_unappealed_majority_at_appeal_until_or_immediate_new_panel_majority',
                      on_appeal='restart_fallback_seconds_uphold_initial_unless_new_majority')
+    if 'draw' in rules:
+        rules.update(when='automatic_on_dispute', consent='volunteers_at_draw',
+                     replacement='redraw_on_recusal', shortage='no_partial_panel')
     terms['delivery_visibility'] = terms['dispute']['visibility'] = visibility
 
 
@@ -76,7 +80,7 @@ def seat(db, attempt, case, members, rules, now):
 def open_case(db, data, event, rules, now):
     attempt = data['attempt_id']
     dispute = db.execute('SELECT event_id FROM disputes WHERE attempt_id=?', (attempt,)).fetchone()
-    if (not rules or dispute['event_id'] != data['dispute_id'] or
+    if (not rules or 'draw' in rules or dispute['event_id'] != data['dispute_id'] or
             db.execute('SELECT 1 FROM arbitration_seats WHERE attempt_id=?', (attempt,)).fetchone()):
         raise Problem(*CONFLICT)
     seat(db, attempt, event, rules['juror_ids'], rules, now)
@@ -118,7 +122,12 @@ def replace(db, actor, data, event, rules, now):
     current = pending_seat(db, juror, attempt, now)
     if not current or current['case_id'] != case:
         raise Problem(*CONFLICT)
-    successor = next_reserve(db, rules, attempt)
+    if 'draw' in rules:
+        if 'juror_id' in data:
+            raise Problem(*CONFLICT)
+        successor = next(iter(jury_pool.draw(db, attempt, event, 1)), None)
+    else:
+        successor = next_reserve(db, rules, attempt)
     if 'juror_id' in data and (not successor or not current['replaceable_at'] or
                                now < current['replaceable_at'] or data['reserve_id'] != successor):
         raise Problem(*CONFLICT)
@@ -162,7 +171,8 @@ def appeal(db, data, event, rules, now, deadline):
         raise Problem(*CONFLICT)
     attempt = data['attempt_id']
     db.execute('INSERT INTO appeals VALUES (?,?,?,?)', (attempt, event, deadline, data['body']))
-    seat(db, attempt, event, rules['appeal_juror_ids'], rules, now)
+    reviewers = jury_pool.draw(db, attempt, event) if 'draw' in rules else rules['appeal_juror_ids']
+    seat(db, attempt, event, reviewers, rules, now)
 
 
 def ballots(db, attempt, case):
@@ -188,9 +198,12 @@ def details(db, row, actor, now):
                                   JOIN events e ON e.id=d.event_id WHERE d.attempt_id=?''', (attempt,))
         return {'arbitration': info, 'submission': dict(submission.fetchone()), 'dispute': dict(objection.fetchone())}
 
-    case = db.execute('''SELECT s.case_id,e.actor,e.created_at FROM arbitration_seats s
-                         JOIN events e ON e.id=s.case_id WHERE s.attempt_id=? ORDER BY s.seq DESC LIMIT 1''',
-                      (attempt,)).fetchone()
+    # An empty draw is still a case, including an appeal without reviewers.
+    case = db.execute('''SELECT e.id case_id,e.actor,e.created_at FROM events e WHERE e.id=coalesce(
+        (SELECT event_id FROM appeals WHERE attempt_id=?1),
+        (SELECT case_id FROM arbitration_seats WHERE attempt_id=?1 ORDER BY seq LIMIT 1),
+        (SELECT event_id FROM disputes WHERE attempt_id=?1 AND ?2))''',
+        (attempt, 'draw' in row['terms']['arbitration'])).fetchone()
     if not case:
         return {}
     info = dict(case)
@@ -218,6 +231,9 @@ def details(db, row, actor, now):
     if current_award or len(votes) == 3 or (first and first['case_id'] == case['case_id']):
         info['ballots'] = votes
     rules = row['terms']['arbitration']
+    if 'draw' in rules:
+        info['panel_formed'] = bool(db.execute('SELECT 1 FROM arbitration_seats WHERE attempt_id=? AND case_id=?',
+                                               (attempt, case['case_id'])).fetchone())
     info['departures'] = [dict(r) for r in db.execute('''SELECT d.*,e.action,e.actor,e.created_at,s.case_id
         FROM seat_departures d JOIN events e ON e.id=d.event_id JOIN arbitration_seats s USING(attempt_id,juror)
         WHERE d.attempt_id=? ORDER BY d.rowid''', (attempt,))]

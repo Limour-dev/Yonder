@@ -12,6 +12,7 @@ class Fund(GuildTest):
     def setUp(self):
         super().setUp()
         self.call(self.c, 'join', self.invitation())
+        self.jury = self.add_jury()
         self.reviewer = self.call(self.b, 'me')['member_id']
         self.opening = dict(title='建设', reviewer_id=self.reviewer, amount_g=700)
 
@@ -29,7 +30,111 @@ class Fund(GuildTest):
         self.assertEqual([info[key] for key in ('available_g', 'budgeted_g', 'escrow_g', 'spent_g')],
                          [available, budgeted, escrow, spent])
         self.assertEqual(available + budgeted + escrow + spent, 900 + treasury)
-        self.assert_ledger(supply)
+        self.assert_ledger(supply + 3000)
+
+    def test_pool_gate_rechecks_actual_worker_sponsor_and_authorizer_under_lock(self):
+        self.allocate()
+        self.call(self.a, 'volunteer-jury')
+        self.call(self.b, 'volunteer-jury')
+        member, volunteer = next(iter(self.jury.items()))
+        self.call(volunteer, 'withdraw-jury')
+        self.reject('jury_unavailable', self.b, 'post', self.post)
+        self.check_fund(200, 700, 0, 0)
+        self.call(volunteer, 'volunteer-jury', key='back')
+        self.reject('jury_unavailable', self.b, 'post', self.post | dict(target_member_id=member))
+        task = dict(task_id=self.call(self.b, 'post', self.post)['task_id'])
+        take = task | DURATION | dict(version=1)
+        view = self.read(volunteer, 'show', **task)
+        self.assertFalse(view['eligible_to_take'] or view['sponsorship_open'])
+        self.reject('forbidden', volunteer, 'take', take)
+        self.reject('jury_unavailable', volunteer, 'sponsor', task | dict(version=1, amount_g=10))
+        self.assert_assets(volunteer, 1000, giftable=400)
+        leave, result = self.race((volunteer, 'withdraw-jury', {}, 'again'), (self.c, 'take', take))
+        self.assertFalse(leave['volunteering'])
+        if result == 'forbidden':
+            self.assertFalse(self.read(self.c, 'show', **task)['eligible_to_take'])
+            self.call(volunteer, 'volunteer-jury', key='retry')
+            result = self.call(self.c, 'take', take)
+            self.call(volunteer, 'withdraw-jury', key='final')
+        ref = dict(attempt_id=result['attempt_id'])
+        self.call(self.c, 'submit', ref | dict(body='private'))
+        dispute = self.call(self.b, 'dispute', ref | dict(body='missing'))
+        self.assertFalse(self.read(self.b, 'show', **task)['arbitration']['panel_formed'])
+        self.call(volunteer, 'volunteer-jury', key='late')
+        self.reject('state_changed', self.b, 'arbitrate', ref | dict(dispute_id=dispute['event_id']))
+        for j in self.jury.values():
+            self.assertNotIn('submission', self.read(j, 'show', **task))
+        self.now = at(259200)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.check_fund(200, 700, 0, 0)
+
+    def test_empty_review_still_closes_on_appeal_clock_with_original_award(self):
+        self.allocate()
+        task = dict(task_id=self.call(self.b, 'post', self.post)['task_id'])
+        ref = dict(attempt_id=self.call(self.c, 'take', task | DURATION | dict(version=1))['attempt_id'])
+        self.call(self.c, 'submit', ref | dict(body='private'))
+        case = self.call(self.b, 'dispute', ref | dict(body='missing'))
+        vote = ref | dict(case_id=case['case_id'], publisher_refund_g=200, body='incomplete')
+        for juror in list(self.jury.values())[:2]:
+            decision = self.call(juror, 'vote', vote)
+        self.now = at(10)
+        appeal = self.call(self.b, 'appeal', ref | dict(decision_id=decision['event_id'], body='review'))
+        info = self.read(self.b, 'show', **task)['arbitration']
+        self.assertEqual(info['case_id'], appeal['case_id'])
+        self.assertFalse(info['panel_formed'])
+        self.now = at(9)
+        proposal = ref | dict(after_id=case['event_id'], publisher_refund_g=100)
+        self.reject('clock_error', self.b, 'propose', proposal)
+        self.now = at(259209)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.now = at(259210)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertTrue(self.read(self.c, 'show', **task)['arbitration']['upheld_initial'])
+        self.check_fund(200, 400, 0, 300)
+
+    def test_sponsored_draw_filters_grants_and_children_then_redraws_without_repeats(self):
+        agents = self.add_jury(2)
+        agent, child_worker = agents
+        for key in (self.a, self.b, self.c):
+            self.call(key, 'volunteer-jury')
+        options = dict(allow_subcontract=True)
+        task = dict(task_id=self.call(self.a, 'post', POST | options)['task_id'])
+        self.call(self.c, 'sponsor', task | dict(version=1, amount_g=20))
+        ref = dict(attempt_id=self.call(self.b, 'take', task | options | dict(version=2))['attempt_id'])
+        grant = self.call(self.b, 'delegate', ref | dict(agent_id=agent, permission='submit', duration_seconds=30))
+        self.call(self.b, 'revoke-delegation', dict(delegation_id=grant['delegation_id']))
+        child = POST | dict(parent_attempt_id=ref['attempt_id'], reward_g=100)
+        sub = self.call(self.b, 'post', child)
+        self.call(agents[child_worker], 'take', dict(task_id=sub['task_id'], version=1))
+        other = self.call(self.b, 'post', child, 'other')
+        self.call(self.b, 'submit', ref | dict(body='private'))
+        request = ref | dict(body='incomplete')
+        dispute = self.call(self.a, 'dispute', request)
+        self.assertEqual(dispute, self.call(self.a, 'dispute', request))
+        case = ref | dict(case_id=dispute['event_id'])
+        for j in [self.c, *agents.values()]:
+            self.assertNotIn('submission', self.read(j, 'show', **task))
+            self.assertFalse(self.read(j, 'jury', before=0)['items'])
+        first, second, third = self.jury.values()
+        for j in self.jury.values():
+            self.assertTrue(self.read(j, 'show', **task)['arbitration']['can_vote'])
+        self.reject('forbidden', first, 'take', dict(task_id=other['task_id'], version=1))
+        reserve, = self.add_jury(1).items()
+        left = self.call(first, 'recuse', case)
+        self.assertEqual(left['reserve_id'], reserve[0])
+        self.assertNotIn('submission', self.read(first, 'show', **task))
+        vote = case | dict(publisher_refund_g=500, body='refund')
+        self.call(reserve[1], 'vote', vote)
+        decision = self.call(second, 'vote', vote)
+        reviewers = self.add_jury()
+        appeal = self.call(self.b, 'appeal', ref | dict(decision_id=decision['event_id'], body='complete'))
+        for j in [first, second, third, reserve[1]]:
+            self.assertNotIn('submission', self.read(j, 'show', **task))
+        review = vote | dict(case_id=appeal['case_id'], publisher_refund_g=0, body='accept')
+        for j in list(reviewers.values())[:2]:
+            result = self.call(j, 'vote', review)
+        self.assertEqual(result['worker_reward_g'], 520)
+        self.assert_ledger(12900)
 
     def test_genesis_and_allocation_limits(self):
         for n in (-1, 1.5, True, MAX_G):
@@ -431,39 +536,37 @@ class Fund(GuildTest):
 
     def test_official_full_refund_vs_unanswered_worker_appeal(self):
         self.allocate()
-        jurors = [key_hash() for _ in range(6)]
-        members = [self.call(j, 'join', self.invitation())['member_id'] for j in jurors]
-        for j in jurors:
-            self.call(j, 'volunteer-jury')
-        terms = dict(juror_ids=members[:3], appeal_juror_ids=members[3:], appeal_seconds=20, fallback_seconds=30)
+        candidates = self.jury | self.add_jury()
+        terms = dict(fallback_seconds=30)
         post = self.call(self.b, 'post', POST | self.project | terms | dict(reward_g=501))
         task = dict(task_id=post['task_id'])
         ref = dict(attempt_id=self.call(self.c, 'take', task | terms | dict(version=1))['attempt_id'])
         self.call(self.c, 'submit', ref | dict(body='?'))
         dispute = self.call(self.b, 'dispute', ref | dict(body='incomplete'))
-        case = self.call(self.b, 'arbitrate', ref | dict(dispute_id=dispute['event_id']))
-        vote = ref | dict(case_id=case['case_id'], publisher_refund_g=501, body='refund in full')
+        jurors = [j for j in candidates.values() if self.call(j, 'jury', dict(before=0))['items']]
+        self.assertEqual(len(jurors), 3)
+        vote = ref | dict(case_id=dispute['case_id'], publisher_refund_g=501, body='refund in full')
         self.call(jurors[0], 'vote', vote)
         decision = self.call(jurors[1], 'vote', vote)
         snapshot = self.path.parent / 'appealable'
         backup(self.path, snapshot)
 
-        self.now = at(20)
+        self.now = at(172800)
         self.assertEqual(self.call(None, 'scan'), 1)
         unappealed = self.call(self.b, 'show', task)
         self.assertEqual((unappealed['closing']['state'], unappealed['closing']['worker_reward_g']), ('arbitrated', 0))
         self.assert_assets(self.c, 1000, giftable=400)
-        self.check_fund(200, 700, 0, 0, supply=9900)
+        self.check_fund(200, 700, 0, 0, supply=6900)
 
         # An unanswered appeal cannot turn a refund into a public payout.
         self.path = snapshot
-        self.now = at(19)
+        self.now = at(172799)
         appeal = ref | dict(decision_id=decision['event_id'], body='reconsider')
-        self.assertEqual(self.call(self.c, 'appeal', appeal)['release_at'], at(49))
-        self.now = at(30)
+        self.assertEqual(self.call(self.c, 'appeal', appeal)['release_at'], at(172829))
+        self.now = at(172800)
         self.assertEqual(self.call(None, 'scan'), 0)
-        self.check_fund(200, 199, 501, 0, supply=9900)
-        self.now = at(49)
+        self.check_fund(200, 199, 501, 0, supply=6900)
+        self.now = at(172829)
         self.assertEqual(self.call(None, 'scan'), 1)
         upheld = self.call(self.b, 'show', task)
         self.assertEqual(upheld['arbitration']['vote_count'], 0)
@@ -472,9 +575,9 @@ class Fund(GuildTest):
         for result in (unappealed, upheld):
             self.assertEqual(result['submission']['body'], '?')
             self.assertEqual(result['terms']['rights'], 'nonexclusive_use')
-        self.assertNotIn('submission', self.call(jurors[3], 'show', task))
+        self.assertNotIn('submission', self.call(jurors[0], 'show', task))
         self.assert_assets(self.c, 1000, giftable=400)
-        self.check_fund(200, 700, 0, 0, supply=9900)
+        self.check_fund(200, 700, 0, 0, supply=6900)
 
     def test_full_award_after_closure_returns_to_fund(self):
         self.check_closed_budget_award(refund=500, spent=0)
@@ -487,33 +590,32 @@ class Fund(GuildTest):
 
     def check_closed_budget_award(self, *, refund, spent):
         self.allocate()
-        jurors = [key_hash() for _ in range(3)]
-        panel = [self.call(j, 'join', self.invitation())['member_id'] for j in jurors]
-        for j in jurors:
-            self.call(j, 'volunteer-jury')
-        terms = DURATION | dict(juror_ids=panel)
+        jurors = list(self.jury.values())
+        terms = DURATION
         task = self.call(self.b, 'post', self.post | terms)['task_id']
         ref = dict(attempt_id=self.call(self.c, 'take', terms | dict(task_id=task, version=1))['attempt_id'])
         self.call(self.c, 'submit', ref | dict(body='work'))
         dispute = self.call(self.b, 'dispute', ref | dict(body='missing part'))
-        case = self.call(self.b, 'arbitrate', ref | dict(dispute_id=dispute['event_id']))
+        case = dispute
         self.call(self.a, 'close-budget', self.project)
         vote = ref | dict(case_id=case['case_id'], publisher_refund_g=refund, body='incomplete')
         self.call(jurors[0], 'vote', vote)
-        self.check_fund(400, 0, 500, 0, supply=6900)
+        self.check_fund(400, 0, 500, 0, supply=3900)
         self.assert_assets(self.a, 1000, giftable=400)
         self.assert_assets(self.b, 1000, giftable=400)
         self.assert_assets(self.c, 900, frozen=100, escrow=100, giftable=400)
         award = self.call(jurors[1], 'vote', vote)
+        self.now = at(172800)
+        self.assertEqual(self.call(None, 'scan'), 1)
         item = self.report()['items'][0]
-        self.assertEqual(item['closing_event_id'], award['closing_event_id'])
+        self.assertEqual(item['closing_event_id'], self.call(self.b, 'show', dict(task_id=task))['closing']['closing_event_id'])
         self.assertEqual((item['refund_g'], item['spent_g']), (refund, spent))
         self.assertEqual(item['refund_to'], 'public_fund' if refund else None)
         self.assertEqual(self.call(jurors[1], 'vote', vote), award)
         self.assert_assets(self.a, 1000, giftable=400)
         self.assert_assets(self.b, 1000, giftable=400)
         self.assert_assets(self.c, 1000 + spent, giftable=400 + spent)
-        self.check_fund(400 + refund, 0, 0, spent, supply=6900)
+        self.check_fund(400 + refund, 0, 0, spent, supply=3900)
 
     def test_paging_does_not_change_totals(self):
         self.allocate()
@@ -538,6 +640,7 @@ class FundCLI(ClientCase):
 
     def test_signed_budget_lifecycle_and_restart(self):
         founder = self.cli('A', 'join', 'A', self.guild / 'root.invite')['member_id']
+        self.add_jury()
         budget = self.cli('A', 'open-budget', '手册', '--amount', '50', '--reviewer-id', founder, '--key', 'o')['budget_id']
         post = ('A', 'post', '初稿', '--budget-id', budget, '--criteria', '文字', '--reward', '50',
                 '--deposit', '10', '--duration-seconds', '60', '--key', 'p')

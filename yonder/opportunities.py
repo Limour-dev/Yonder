@@ -6,6 +6,7 @@ import re
 import unicodedata
 
 from .arbitration import available, roster
+from . import jury_pool
 from .common import OPPORTUNITY_REASONS
 from .moderation import restricted
 from .store import Problem, balance
@@ -106,6 +107,11 @@ def eligible(db, actor, row, terms, now):
         return False
     if 'arbitration' in terms and not available(db, terms['arbitration']):
         return False
+    if 'draw' in terms.get('arbitration', {}):
+        if not jury_pool.sufficient(db, row['task_id'], row['publisher'], terms, actor):
+            return False
+    if row['parent_attempt_id'] and jury_pool.judging_upstream(db, row['task_id'], actor):
+        return False
     if terms['eligible'] == 'one_other_member':
         return True
     members = terms['member_filter']
@@ -201,7 +207,7 @@ def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_s
             where = f't.seq IN ({seqs})'
             params += keys
     sql = f'''{prefix}
-              SELECT t.seq,t.id task_id,t.version,t.publisher,t.created_at,c.title,c.criteria,c.terms,c.reward_g,c.deposit_g,
+              SELECT t.seq,t.id task_id,t.version,t.publisher,t.created_at,c.title,c.criteria,c.terms,c.parent_attempt_id,c.reward_g,c.deposit_g,
                      m.seen,m.dismissed,m.bookmark_id,{candidate} AS candidate
               FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
               LEFT JOIN opportunity_marks m ON m.member_id=? AND m.task_id=t.id AND m.version=t.version

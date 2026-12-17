@@ -116,7 +116,7 @@ def economy(commands):
     income = commands.add_parser('claim-ubi', help='issue accrued basic income to my wallet')
     gift = commands.add_parser('gift', help='irreversibly give available surplus to another member')
     gift.add_argument('member_id', help='full recipient ID')
-    sponsor = commands.add_parser('sponsor', help='add surplus to an open public reward, no extra rights')
+    sponsor = commands.add_parser('sponsor', help='add surplus; requires three volunteers; disputes draw a panel with plaintext access')
     sponsor.add_argument('task_id')
     sponsor.add_argument('--version', type=int, required=True)
     for command in (income, gift, sponsor, opening):

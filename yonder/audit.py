@@ -370,17 +370,22 @@ class Replay:
         if funding.version == 1:
             funding.panel = terms.get('arbitration')
             funding.subcontract = terms['allow_subcontract']
-            if funding.panel is not None:
+            if funding.official:
+                target = terms.get('member_filter', {}).get('target_member_id')
+                require(len(self.disputes.eligible(task, self.volunteers) - {target}) >= 3, 'public jury at post')
+            elif funding.panel is not None:
                 check_panel(funding, terms, self.volunteers)
             funding.eligibility = Eligibility.published(self.db, funding, data, terms, self.members)
             funding.delegable = not funding.official and not funding.panel and funding.eligibility.unfiltered
         funding.eligibility.check_version(terms, at)
-        require(terms.get('arbitration') == funding.panel, 'arbitration terms', self.seq)
         require(terms['allow_subcontract'] is funding.subcontract and type(funding.subcontract) is bool,
                 'subcontract terms', self.seq)
         sponsors = self.sponsors.get(task, ())
         require(terms.get('sponsorship_count', 0) == len(sponsors) and
                 terms.get('sponsored_g', 0) == sum(g for _, _, g in sponsors), 'sponsorship terms', self.seq)
+        if funding.official or sponsors:
+            funding.panel = dict(draw='volunteer-pool-v1', appeal_seconds=172800)
+        require(terms.get('arbitration') == funding.panel, 'arbitration terms', self.seq)
 
     def working_attempt(self, obj):
         task, = self.db.execute('SELECT task_id FROM attempts WHERE id=?', (obj,)).fetchone()
@@ -406,6 +411,8 @@ class Replay:
         if action == 'delegate':
             attempt, funding = self.working_attempt(data['attempt_id'])
             self.execution.grant(obj, actor, data, attempt, funding, self.accounts)
+            task = self.db.execute('SELECT task_id FROM attempts WHERE id=?', (attempt.id,)).fetchone()[0]
+            self.disputes.participate(task, data['agent_id'])
             return
         if action == 'revoke-delegation':
             self.execution.close_grant(action, obj, actor, data)
@@ -419,6 +426,7 @@ class Replay:
             if parent is not None:
                 attempt, origin = self.working_attempt(parent)
                 require(official is None and origin.subcontract and attempt.worker == publisher, 'subcontract funding')
+                origin_task = self.db.execute('SELECT task_id FROM attempts WHERE id=?', (parent,)).fetchone()[0]
                 attempt.record_execution(at)
             if official:
                 budget = official['budget_id']
@@ -433,6 +441,7 @@ class Replay:
                                         data['review_seconds'], data['fallback_seconds'], data['deposit_g'],
                                         data['duration_seconds'], data['extension_seconds'],
                                         deadline_after(at, 14 * 86400), deadline_after(at, 30 * 86400))
+            self.disputes.register(task, publisher, origin_task if parent else None, official)
             self.move('fund', task, source, pool, reward)
             self.open_version(task, data, at)
             return
@@ -449,12 +458,14 @@ class Replay:
             return
         if action == 'sponsor':
             amount = data['amount_g']
-            require(not funding.parent and not funding.panel and funding.eligibility.unfiltered and
+            require(not funding.parent and 'juror_ids' not in (funding.panel or {}) and funding.eligibility.unfiltered and
                     len(self.sponsors[task]) < income.MAX_SPONSORSHIPS,
                     'sponsorship eligibility')
             require(obj == task and task not in self.active and self.db.execute('''SELECT 1 FROM sponsorships
                 WHERE task_id=? AND version=? AND event_id=?''', (task, data['version'], self.event)).fetchone(),
                     'sponsorship reference')
+            self.disputes.participate(task, actor)
+            require(len(self.disputes.eligible(task, self.volunteers)) >= 3, 'public jury at sponsorship')
             self.move('sponsor', self.event, 'wallet:' + actor, pool, amount)
             self.sponsors[task].append((self.event, actor, amount))
             self.extras[task].append(('sponsor_refund', self.event, actor, amount))
@@ -479,7 +490,10 @@ class Replay:
             funding.eligibility.check_worker(actor, at)
             if funding.official:
                 require(actor != funding.official['authorizer_id'], 'official worker')
-            if funding.panel:
+            self.disputes.participate(task, actor)
+            if 'draw' in (funding.panel or {}):
+                require(len(self.disputes.eligible(task, self.volunteers)) >= 3, 'public jury at take')
+            elif funding.panel:
                 roster = {j for key in ('juror_ids', 'reserve_ids', 'appeal_juror_ids')
                           for j in funding.panel.get(key, ())}
                 require(actor not in roster, 'juror as worker')
@@ -521,7 +535,7 @@ class Replay:
             attempt.receipt(data, 'working', self.balances[pool], funding.review_seconds)
             return
         if action in DISPUTE_ACTIONS:
-            self.disputes.member(action, actor, data, funding, worker, immediate)
+            self.disputes.member(action, actor, data, funding, worker, immediate, self.volunteers)
             if action in ('propose', 'settle'):
                 # Even a superseded proposal is returned verbatim on a retry.
                 split = data['worker_reward_g'], data['treasury_g'], data['total_deposit_g']

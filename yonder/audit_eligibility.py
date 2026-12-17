@@ -32,7 +32,7 @@ def check_contract_request(action, funding, request, fingerprint):
     # Both parties must confirm the same periods and subcontract or jury terms.
     if funding.subcontract:
         request['allow_subcontract'] = True
-    if funding.panel:
+    if funding.panel and 'draw' not in funding.panel:
         request.update(funding.panel)
 
     # Only the four periods can be supplied explicitly at their default

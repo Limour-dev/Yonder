@@ -5,7 +5,7 @@ import re
 from functools import partial
 from random import randrange
 
-from . import (arbitration, attempts, bounties, delegation, fund, handoffs, income, library, memory,
+from . import (arbitration, attempts, bounties, delegation, fund, handoffs, income, jury_pool, library, memory,
                experiments, moderation, names, opportunities, peer_review, polls, social, spaces, windows, work_items)
 from .opportunities import eligible, open_clock_ok, priority_active
 from .common import NAME_WRITES, SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor
@@ -462,7 +462,8 @@ def query(db, actor, action, data, now, funds=None):
         result['terms'] = contract_details(row['terms'])
         limit = opportunities.deposit_limit(db, actor, now, funds) if row['state'] == 'open' else 0
         result.update(eligibility_status(db, actor, row, result['terms'], now, limit))
-        result['sponsorship_open'] = sponsorship_open(row, result['terms'])
+        result['sponsorship_open'] = (sponsorship_open(row, result['terms']) and
+                                      jury_pool.sufficient(db, row['task_id'], row['publisher'], result['terms'], actor))
         if row['state'] == 'open' and not open_clock_ok(db, row, result['terms'], now):
             result.update(eligible_to_take=False, can_cancel=False, can_decline_priority=False, sponsorship_open=False)
         result['pending_timeout'] = row['state'] == 'working' and now >= row['deadline_at']
@@ -496,7 +497,7 @@ def query(db, actor, action, data, now, funds=None):
 
 def sponsorship_open(row, terms):
     return (row['state'] == 'open' and terms['eligible'] == 'one_other_member'
-            and not row['parent_attempt_id'] and 'arbitration' not in terms
+            and not row['parent_attempt_id'] and 'juror_ids' not in terms.get('arbitration', {})
             and terms.get('sponsorship_count', 0) < income.MAX_SPONSORSHIPS)
 
 
@@ -536,6 +537,7 @@ def mutate(db, actor, action, data, guild, event, now):
         if data['version'] != row['version'] or not sponsorship_open(row, terms):
             raise Problem(*CONFLICT)
         check_open_time(db, row, terms, now)
+        jury_pool.commit_rules(db, task, row['publisher'], terms, actor)
         income.check_surplus(db, actor, amount, now)
         transfer(db, event, 'sponsor', event, 'wallet:' + actor, 'reward:' + task, amount)
         terms['sponsorship_count'] = terms.get('sponsorship_count', 0) + 1
@@ -584,7 +586,10 @@ def mutate(db, actor, action, data, guild, event, now):
                                 fallback_refund_g=initial, fallback_treasury_g=0)
         if official:
             terms['official'] = fund.authorize(db, actor, data)
-        if 'juror_ids' in data:
+            if 'juror_ids' in data:
+                raise Problem('invalid_fields', 'official tasks draw independent volunteers; omit named panels')
+            jury_pool.commit_rules(db, None, actor, terms, data.get('target_member_id'))
+        elif 'juror_ids' in data:
             terms['arbitration'] = arbitration.options(db, actor, data, terms.get('official', {}))
         seq = db.execute('''INSERT INTO tasks(id,publisher,version,state,created_at,open_until)
                             VALUES (?,?,1,'open',?,?)''', (task, actor, now, terms['open_until'])).lastrowid

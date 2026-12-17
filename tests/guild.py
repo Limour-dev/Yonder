@@ -52,6 +52,14 @@ class GuildTest(unittest.TestCase):
         self.call(self.a, 'invite', {'invite_hash': digest(code)}, key=secrets.token_hex(8))
         return dict(invite=code)
 
+    def add_jury(self, count=3):
+        jurors = {}
+        for _ in range(count):
+            key = key_hash()
+            jurors[self.call(key, 'join', self.invitation())['member_id']] = key
+            self.call(key, 'volunteer-jury')
+        return jurors
+
     def reject(self, code, *args):
         with self.assertRaises(Problem) as failure:
             self.call(*args)

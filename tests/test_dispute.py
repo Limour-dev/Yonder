@@ -219,6 +219,7 @@ class SettlementCompetition(ContractCase):
         reviewer = self.read(self.b, 'me')['member_id']
         budget = self.call(self.a, 'open-budget', dict(title='test', reviewer_id=reviewer, amount_g=700))
         self.project = dict(budget_id=budget['budget_id'])
+        self.add_jury()
         self.cases = {}
         terms = DURATION | dict(fallback_seconds=30)
         for key, source in [('personal', {}), ('official', self.project)]:
@@ -339,7 +340,7 @@ class SettlementCompetition(ContractCase):
                          (399 + public, 501 - public, 0, 0))
         for actor, amount in [(self.a, 1000), (self.b, 499 + personal), (self.c, 1000 + rewards)]:
             self.assert_assets(actor, amount, giftable=max(0, amount - 600))
-        self.assert_ledger(3900)
+        self.assert_ledger(6900)
 
 
 class ReviewWindow(ContractCase):
@@ -541,6 +542,7 @@ class ReviewCompetition(ContractCase):
             self.call(member, 'join', self.invitation())
         terms = DURATION | dict(review_seconds=300, fallback_seconds=30)
         self.task = dict(task_id=self.call(self.a, 'post', POST | terms)['task_id'])
+        self.add_jury()
         self.call(self.first, 'sponsor', self.task | dict(version=1, amount_g=70))
         self.call(self.b, 'take', self.task | terms | dict(version=2))
         self.now = at(60)
@@ -566,7 +568,7 @@ class ReviewCompetition(ContractCase):
         self.assertEqual((row['state'], row['completed_at']), (state, None))
         self.assert_assets(self.a, 500, frozen=500, escrow=700, giftable=100)
         self.assert_assets(self.c, 800, frozen=200, escrow=200, giftable=100)
-        self.assert_ledger(5000)
+        self.assert_ledger(8000)
 
     def test_waiting_is_not_an_exit_timer(self):
         self.restore(self.snapshot, 'idle')
@@ -577,7 +579,7 @@ class ReviewCompetition(ContractCase):
         self.assertTrue(self.show()['claim_ready'])
         self.check_escrow('submitted')
         self.assertEqual(self.call(*self.operations[1])['at'], self.now)
-        self.assert_ledger(5000)
+        self.assert_ledger(8000)
 
     def test_dispute_accept_and_claim_are_mutually_exclusive(self):
         # Free scheduling plus every possible lost response. Replaying a successful
@@ -645,4 +647,4 @@ class ReviewCompetition(ContractCase):
         self.assert_assets(self.c, 1000 + 700 * paid, giftable=100 + 700 * paid)
         self.assert_assets(self.first, 1000 - 70 * paid, giftable=100 - 70 * paid)
         self.assert_assets(self.second, 1000 - 30 * paid, giftable=100 - 30 * paid)
-        self.assert_ledger(5000)
+        self.assert_ledger(8000)

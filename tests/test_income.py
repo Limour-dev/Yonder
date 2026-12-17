@@ -113,10 +113,11 @@ class NoAwardGiving(NoAward):
         gift = dict(member_id=self.call(self.b, 'me')['member_id'], amount_g=1)
         top_up = dict(task_id=task['task_id'], version=1, amount_g=1)
         self.call(self.a, 'gift', gift | dict(amount_g=100), 'allowed-gift')
+        self.add_jury()
         self.call(self.a, 'sponsor', top_up | dict(amount_g=100), 'allowed-sponsor')
         self.reject('gift_limit', self.a, 'gift', gift)
         self.reject('gift_limit', self.a, 'sponsor', top_up | dict(version=2))
-        self.assert_ledger(10400)
+        self.assert_ledger(26000)
 
 
 class CoincidentLimits(GuildTest):
@@ -193,6 +194,7 @@ class Giving(GuildTest):
 
     def setUp(self):
         super().setUp()
+        self.add_jury()
         self.peer = self.call(self.b, 'me')['member_id']
         self.task = dict(task_id=self.call(self.a, 'post', POST | DURATION)['task_id'])
         self.first = self.task | dict(version=1, amount_g=70)
@@ -223,7 +225,7 @@ class Giving(GuildTest):
         self.now = at(4 * DAY)
         self.assert_assets(self.b, 600, pending=10)
         self.assert_assets(self.c, 1900, giftable=1000)
-        self.assert_ledger(3000)
+        self.assert_ledger(6000)
 
     def test_gift_guard_and_shared_limit_under_race(self):
         for target in (self.call(self.a, 'me')['member_id'], '0'*32):
@@ -238,7 +240,7 @@ class Giving(GuildTest):
                             (self.b, 'sponsor', self.first))
         self.assertEqual(results.count('gift_limit'), 1)
         self.assertEqual(self.call(self.b, 'ubi')['giftable_g'], 30)
-        self.assert_ledger(2000)
+        self.assert_ledger(5000)
 
     def test_sponsorship_resets_alerts_and_stale_writes_cannot_mark_the_new_version(self):
         self.call(self.b, 'subscribe', dict(keyword='test'))
@@ -255,7 +257,7 @@ class Giving(GuildTest):
         waiting, = self.call(self.b, 'list', dict(before=0, sort='waiting'))['items']
         self.assertEqual((waiting['task_id'], waiting['version'], waiting['reward_g']), (ref['task_id'], 2, 570))
         self.assertFalse(self.call(self.b, 'list', dict(before=0, sort='reopened'))['items'])
-        self.assert_ledger(2000)
+        self.assert_ledger(5000)
 
     def test_cancellation_refunds_each_source_and_preserves_version_context(self):
         receipt = self.call(self.b, 'sponsor', self.first)
@@ -284,7 +286,7 @@ class Giving(GuildTest):
         self.call(self.a, 'gift', gift | dict(amount_g=100))
         self.assert_assets(self.a, 900)
         self.assert_assets(self.b, 1100, giftable=200)
-        self.assert_ledger(2000)
+        self.assert_ledger(5000)
 
     def test_open_writes_never_predate_their_version_even_after_recovery(self):
         self.call(self.c, 'join', self.invitation())
@@ -317,7 +319,7 @@ class Giving(GuildTest):
                 self.call(self.c, 'abandon', dict(attempt_id=attempt, body='private'))
             else:
                 self.call(*take)
-            self.assert_ledger(3000)
+            self.assert_ledger(6000)
         self.assertEqual(self.read(self.a, 'show', **self.task)['reward_g'], 700)
 
     def test_restored_cancel_take_and_sponsor_have_one_effect(self):
@@ -371,7 +373,7 @@ class Giving(GuildTest):
                     self.assertEqual([(r['reference'], r['amount_g']) for r in reversed(rows)
                                       if r['kind'] == 'sponsor_refund'],
                                      [(r['event_id'], r['amount_g']) for r in contributions])
-                self.assert_ledger(3000)
+                self.assert_ledger(6000)
 
     def test_unclaimed_reopens_preserve_each_contribution_and_attempt(self):
         self.call(self.c, 'join', self.invitation())
@@ -415,7 +417,7 @@ class Giving(GuildTest):
         self.assertEqual(trace(self.b), [sponsors[1], ('lock', 3, b['attempt_id'], 100),
                                          ('return', 3, b['attempt_id'], 50), loss_b, sponsors[2]])
         self.assertEqual(trace(self.c), [sponsors[0], sponsors[3], ('lock', 6, c['attempt_id'], 100), loss_c])
-        self.assert_ledger(3000)
+        self.assert_ledger(6000)
         self.now = at(90 + 365 * DAY)
         cancel = self.task | dict(version=8)
         results = self.race((None, 'scan'), (None, 'scan'), (self.a, 'cancel', cancel), (self.b, 'cancel', cancel),
@@ -430,7 +432,7 @@ class Giving(GuildTest):
                           [*sponsors[:2], loss_b, *sponsors[2:4], loss_c, sponsors[4]]])
         self.restore('expired')
         self.assertEqual(self.call(None, 'scan'), 0)
-        self.assert_ledger(3000)
+        self.assert_ledger(6000)
 
     def test_reopen_and_payment_keep_sponsors_separate_from_penalties(self):
         self.check_reopened_payment(self.a, 'accept', wait_days=1)
@@ -465,7 +467,7 @@ class Giving(GuildTest):
         self.assertEqual((reopened['version'], reopened['reward_g']), (4, 700))
         self.assert_assets(self.c, 900, frozen=100, reserved=100)
         self.assertTrue(self.read(self.a, 'show', **self.task)['can_cancel'])
-        self.assert_ledger(3000)
+        self.assert_ledger(6000)
 
     def submit_reopened(self):
         self.reopen_with_top_ups()
@@ -478,7 +480,7 @@ class Giving(GuildTest):
         self.assert_assets(self.a, 500, frozen=500, escrow=700, giftable=100)
         self.assert_assets(self.b, 800, frozen=200, escrow=100, giftable=100)
         self.assert_assets(self.c, 900, frozen=100, reserved=100)
-        self.assert_ledger(3000)
+        self.assert_ledger(6000)
 
     def check_reopened_payment(self, actor, action, *, wait_days):
         ref = self.submit_reopened()
@@ -506,7 +508,7 @@ class Giving(GuildTest):
                      self.call(self.a, 'outcomes', dict(before=0))['items'][0],
                      self.call(self.a, 'history', dict(before=0, payments=True))['items'][0]):
             self.assertEqual((item['sponsored_g'], item['prior_forfeit_g'], item['publisher_spent_g']), (100, 100, 500))
-        self.assert_ledger(3000)
+        self.assert_ledger(6000)
         self.now = at(closing + DAY)
         self.check_next_day_limits(publisher=500, reward=700)
 
@@ -554,7 +556,7 @@ class Giving(GuildTest):
         self.assert_assets(self.a, 1000 - spent, giftable=max(0, 100 - spent))
         self.assert_assets(self.b, 1000 + spent, giftable=100 + spent)
         self.assert_assets(self.c, 1000, giftable=100)
-        self.assert_ledger(3000)
+        self.assert_ledger(6000)
 
     def check_next_day_limits(self, *, publisher, reward):
         self.assert_assets(self.a, publisher, pending=10)
@@ -570,7 +572,7 @@ class Giving(GuildTest):
         self.assertEqual(self.call(self.b, 'gift', gift), sent)
         self.assert_assets(self.b, 900)
         self.assert_assets(self.c, 900 + reward, giftable=reward)
-        self.assert_ledger(3010)
+        self.assert_ledger(6010)
 
     def test_settlement_cannot_refund_sponsorship_to_publisher(self):
         self.call(self.c, 'join', self.invitation())
@@ -589,7 +591,7 @@ class Giving(GuildTest):
         self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
         self.assert_assets(self.b, 1000, giftable=100)
         self.assert_assets(self.c, 1000, giftable=100)
-        self.assert_ledger(3000)
+        self.assert_ledger(6000)
 
     def test_targeted_and_over_capacity_contributions_rejected(self):
         target = self.call(self.a, 'post', POST | dict(target_member_id=self.peer), 'private')
@@ -599,7 +601,7 @@ class Giving(GuildTest):
         self.reject('state_changed', self.b, 'sponsor', self.first | dict(version=17, amount_g=1))
         self.call(self.a, 'cancel', self.task | dict(version=17))
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
-        self.assert_ledger(2000)
+        self.assert_ledger(5000)
 
 
 class IncomeCLI(ClientCase):
@@ -623,6 +625,7 @@ class IncomeCLI(ClientCase):
         gift = ('B', 'gift', a, '--amount', '100', '--key', 'gift')
         sent = self.cli(*gift)
         job = self.cli('A', 'post', 'next', '--reward', '10', '--deposit', '1', '--criteria', 'text', '--key', 'p2')
+        self.add_jury()
         self.cli('B', 'sponsor', job['task_id'], '--version', '1', '--amount', '100', '--key', 'top')
         self.stop()
         self.assert_resume_required(self.guild)

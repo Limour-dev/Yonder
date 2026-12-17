@@ -4,7 +4,7 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from .audit_checks import Records, require
-from .common import deadline_after
+from .common import deadline_after, digest
 
 
 # Read each append-only record once, in event order, without any evidence or reasons.
@@ -53,6 +53,7 @@ class Dispute:
     last_at: str
     release_at: str
     reserves: deque
+    used: set = field(default_factory=set)
     offer: Offer | None = None
     case: str | None = None
     pending: dict = field(default_factory=dict)
@@ -68,12 +69,37 @@ class Disputes(Records):
     def __init__(self, db):
         super().__init__(db, RECORDS)
         self.active = {}
+        self.roots = {}
+        self.related = {}
+
+    def register(self, task, publisher, parent, official):
+        root = self.roots[parent] if parent else task
+        self.roots[task] = root
+        self.related.setdefault(root, set()).add(publisher)
+        if official:
+            self.related[root].add(official['authorizer_id'])
+
+    def participate(self, task, member):
+        root = self.roots[task]
+        if task != root:
+            require(all(d.task != root or member not in d.used for d in self.active.values()), 'upstream juror')
+        self.related[root].add(member)
+
+    def eligible(self, task, volunteers):
+        return volunteers - self.related[self.roots[task]]
+
+    def draw(self, d, event, volunteers, size=3):
+        pool = self.eligible(d.task, volunteers) - d.used
+        if len(pool) < size:
+            return []
+        return sorted(pool, key=lambda member: (digest(event + ':' + member), member))[:size]
 
     def seat(self, d, attempt, juror, rules, at):
         wait = rules.get('replacement_seconds')
         replaceable = deadline_after(at, wait) if wait else None
         self.record('arbitration_seats', attempt, juror, d.case, replaceable)
         d.pending[juror] = replaceable
+        d.used.add(juror)
 
     def vote(self, d, actor, data, rules, immediate):
         attempt, event, refund = data['attempt_id'], data['event_id'], data['publisher_refund_g']
@@ -96,7 +122,7 @@ class Disputes(Records):
             self.record('initial_decisions', attempt, d.case, event, d.award, d.appeal_until)
             d.release_at = d.appeal_until if majority else max(d.release_at, d.appeal_until)
 
-    def member(self, action, actor, data, funding, worker, immediate):
+    def member(self, action, actor, data, funding, worker, immediate, volunteers):
         attempt, event, at = data['attempt_id'], data['event_id'], data['at']
         rules = funding.panel or {}
         if action not in ('recuse', 'vote'):
@@ -111,6 +137,12 @@ class Disputes(Records):
             require(attempt not in self.active and data['release_at'] == deadline, 'dispute opening')
             self.record('disputes', attempt, event, deadline)
             self.active[attempt] = Dispute(data['task_id'], event, at, deadline, deque(rules.get('reserve_ids', ())))
+            if 'draw' in rules:
+                require(data['case_id'] == event, 'automatic case')
+                d = self.active[attempt]
+                d.case = event
+                for juror in self.draw(d, event, volunteers):
+                    self.seat(d, attempt, juror, rules, at)
             return
 
         d = self.active[attempt]
@@ -139,7 +171,7 @@ class Disputes(Records):
                 d.release_at = deadline_after(at, funding.fallback_seconds)
                 require(data['release_at'] == d.release_at, 'appeal deadline')
                 self.record('appeals', attempt, event, d.release_at)
-                panel = rules['appeal_juror_ids']
+                panel = self.draw(d, event, volunteers) if 'draw' in rules else rules['appeal_juror_ids']
             d.case = event
             for juror in panel:
                 self.seat(d, attempt, juror, rules, at)
@@ -147,7 +179,11 @@ class Disputes(Records):
             juror = data['juror_id']
             require(data['case_id'] == d.case and juror in d.pending, 'departure seat')
             replaceable = d.pending.pop(juror)
-            successor = d.reserves.popleft() if d.reserves else None
+            if 'draw' in rules:
+                reserve = self.draw(d, event, volunteers, 1)
+                successor = reserve[0] if reserve else None
+            else:
+                successor = d.reserves.popleft() if d.reserves else None
             if action == 'recuse':
                 require(actor == juror, 'recusal actor')
             else:

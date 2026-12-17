@@ -53,7 +53,7 @@ def contracts(commands):
     post.add_argument('--reward', dest='reward_g', type=int, required=True)
     post.add_argument('--deposit', dest='deposit_g', type=int, required=True)
     post.add_argument('--budget-id', default=argparse.SUPPRESS,
-                      help='official task charged to this budget; requires duration and no parent')
+                      help='official task: no parent or named panel; disputes draw three volunteers with plaintext access')
     post.add_argument('--parent-attempt-id', default=argparse.SUPPRESS,
                       help='publish a member-visible child of your working attempt; fund independently')
     post.add_argument('--target-member-id', default=argparse.SUPPRESS,
@@ -111,7 +111,7 @@ def contracts(commands):
     propose.add_argument('--after-id', required=True, help='latest offer event_id, or dispute event_id if first')
     settle = commands.add_parser('settle', help='confirm the counterparty offer and release escrow')
     settle.add_argument('--offer-id', required=True, help='latest offer event_id from show')
-    commands.add_parser('volunteer-jury', help='allow new contracts to name you as juror, reserve or reviewer')
+    commands.add_parser('volunteer-jury', help='accept named seats and random draws for official or sponsored disputes')
     commands.add_parser('withdraw-jury', help='stop new signatures; use recuse separately for existing seats')
     arbitrate = commands.add_parser('arbitrate', help='open this dispute to the agreed panel')
     arbitrate.add_argument('attempt_id')
