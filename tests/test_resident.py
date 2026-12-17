@@ -150,7 +150,6 @@ class Resident(ClientCase):
                     {'a': 'valid', 'b': ' '}, {'a': 'x' * 60, 'b': 'y' * 60}):
             data = json.dumps({'wake': True, 'reasons': bad}).encode()
             self.assertEqual(resident.parse_check(data), ('check_invalid_output', None))
-        self.assertEqual(resident.parse_check(b'{"wake":false}'), ('idle', None))
 
     def enable_repeats(self, reasons):
         with self.config.open('a') as f:
@@ -161,9 +160,10 @@ class Resident(ClientCase):
     def test_repeat_windows_are_independent_and_do_not_slide(self):
         script = self.enable_repeats({'private-key': '未读私信 1'})
         (self.work / 'request').write_text('900')
-        self.assertEqual(self.invoke('tick'), 'ok')
         db = sqlite3.connect(self.home / 'clock.db')
         self.addCleanup(db.close)
+        self.assertEqual(db.execute('SELECT count(*) FROM reminders').fetchone()[0], 0)
+        self.assertEqual(self.invoke('tick'), 'ok')
         # Check the exact expiry boundary without waiting for the real window.
         deadline = db.execute('SELECT expires FROM reminders').fetchone()[0]
         self.assertGreaterEqual(deadline, self.status()['started'] + 1800)

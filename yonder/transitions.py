@@ -270,7 +270,7 @@ def negotiate(db, row, actor, action, data, event, now, terms):
     if action == 'dispute':
         if row['state'] != 'submitted':
             raise Problem(*CONFLICT)
-        deadline = deadline_after(now, terms['dispute']['fallback_seconds'])
+        deadline = deadline_after(now, terms['fallback_seconds'])
         db.execute('INSERT INTO disputes VALUES (?,?,?,?)', (attempt, event, deadline, data['body']))
         result['release_at'] = deadline
         return result
@@ -283,7 +283,7 @@ def negotiate(db, row, actor, action, data, event, now, terms):
     if action in ('recuse', 'replace-juror'):
         return result | arbitration.replace(db, actor, data, event, rules, now)
     if action == 'appeal':
-        deadline = deadline_after(now, terms['dispute']['fallback_seconds'])
+        deadline = deadline_after(now, terms['fallback_seconds'])
         arbitration.appeal(db, data, event, rules, now, deadline)
         result['release_at'] = deadline
         return result | {'case_id': event, 'decision_id': data['decision_id']}
@@ -325,13 +325,10 @@ def advance(db, row, actor, action, data, event, now):
     if action in DISPUTE_ACTIONS:
         return attempt, negotiate(db, row, actor, action, data, event, now, terms)
     if action == 'take':
-        confirmed = periods(data)
-        fallback_seconds = confirmed.pop('fallback_seconds')
         if (row['state'] != 'open' or data['version'] != row['version'] or
-                fallback_seconds != terms['dispute']['fallback_seconds'] or
-                any(value != terms[key] for key, value in confirmed.items()) or
+                any(value != terms[key] for key, value in periods(data).items()) or
                 any(data.get(k) != terms.get('arbitration', {}).get(k) for k in arbitration.OPTIONS) or
-                data.get('allow_subcontract', False) != bool(terms['subcontract'])):
+                data.get('allow_subcontract', False) != terms['allow_subcontract']):
             raise Problem(*CONFLICT)
         deadline = deadline_after(now, terms['duration_seconds'])
         total = row['deposit_g']

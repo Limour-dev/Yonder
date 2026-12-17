@@ -77,6 +77,7 @@ CREATE TABLE contracts (
     criteria TEXT NOT NULL,
     reward_g INTEGER NOT NULL CHECK (reward_g > 0),
     deposit_g INTEGER NOT NULL CHECK (deposit_g > 0),
+    -- Per-version parameters only. Fixed contract rules belong to this schema version.
     terms TEXT NOT NULL,
     parent_attempt_id TEXT REFERENCES attempts(id), -- same historical attempt across reopens
     PRIMARY KEY (task_id,version)
@@ -848,9 +849,6 @@ CREATE VIEW official_tasks AS
     JOIN effective_tasks t ON t.id=f.reference
     LEFT JOIN transfers r ON r.kind='return' AND r.reference=f.destination
     LEFT JOIN transfers p ON p.kind='pay' AND p.reference=t.id;
-CREATE VIEW entries AS
-    SELECT seq,source AS account,-amount_g AS delta_g FROM transfers
-    UNION ALL SELECT seq,destination,amount_g FROM transfers;
 
 -- Append a new interval without modifying the original attempt or its locks.
 CREATE TABLE extensions (

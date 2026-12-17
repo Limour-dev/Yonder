@@ -16,40 +16,39 @@ from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_lock_time
                           refund_reward, task_by_id)
 from .validation import MAX_DURATION, PAGE_SIZE, periods, validate
 
-TERMS = {
-    'currency': 'G', 'delivery': 'text',
-    'eligible': 'one_other_member', 'subcontract': False,
-    'acceptance': 'manual_or_worker_claim_from_submission_plus_review_seconds',
-    'release': 'pay_reward_and_return_deposit_on_accept_or_undisputed_claim',
-    'deadline': 'exclusive_from_take_utc', 'timeout': 'deposit_to_reward_reopen',
-    'downtime': 'counts', 'timer_stops': 'on_submit',
-    'cancellation': {'who': 'publisher', 'when': 'before_first_take', 'refund': 'full_by_source'},
-    'rights': 'nonexclusive_use', 'contract_visibility': 'members',
-    'delivery_visibility': 'parties',
-}
-ABANDON_TERMS = {
-    'when': 'working_before_deadline', 'requires': 'nonblank_text_max_8192',
-    'visibility': 'publisher_and_attempt_worker',
-    'refund': 'sum_floor_per_segment_unused_full_elapsed_zero',
-    'remainder': 'add_to_reward_and_reopen',
-}
-EXTEND_TERMS = {
-    'when': 'working_before_deadline', 'period': 'append_extension_seconds_to_deadline',
-    'additional_deposit': 'equal_to_total_deposit_g',
-}
-DISPUTE_TERMS = {
-    'when': 'submitted_before_accept_or_claim', 'who': 'either_party',
-    'requires': 'nonblank_text_max_8192', 'visibility': 'publisher_and_attempt_worker',
-    'release': 'other_party_confirms_latest_offer_id_and_publisher_refund_g',
-    'worker': 'remaining_reward_and_all_attempt_deposits',
-    'no_agreement': 'auto_release_from_dispute_unless_settled_or_awarded',
-}
-SUBCONTRACT_TERMS = {
-    'when': 'working_before_deadline', 'who': 'attempt_worker',
-    'funding': 'worker_wallet', 'link_visibility': 'members',
-    'settlement': 'independent', 'parent_responsibility': 'unchanged',
-}
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
+
+
+def contract_details(encoded):
+    """Expand fixed rules only for show. Changes to their meaning require a new schema."""
+    terms = json.loads(encoded)
+    terms.update(
+        currency='G', delivery='text', rights='nonexclusive_use',
+        contract_visibility='members', delivery_visibility='parties',
+        acceptance='manual_or_worker_claim_from_submission_plus_review_seconds',
+        release='pay_reward_and_return_deposit_on_accept_or_undisputed_claim',
+        deadline='exclusive_from_take_utc', timeout='deposit_to_reward_reopen',
+        downtime='counts', timer_stops='on_submit',
+        cancellation=dict(who='publisher', when='before_first_take', refund='full_by_source'),
+        abandon=dict(when='working_before_deadline', requires='nonblank_text_max_8192',
+                     visibility='publisher_and_attempt_worker', refund='sum_floor_per_segment_unused_full_elapsed_zero',
+                     remainder='add_to_reward_and_reopen'),
+        extension=dict(when='working_before_deadline', period='append_extension_seconds_to_deadline',
+                       additional_deposit='equal_to_total_deposit_g'),
+        subcontract=False)
+    if terms.pop('allow_subcontract'):
+        terms['subcontract'] = dict(when='working_before_deadline', who='attempt_worker',
+                                    funding='worker_wallet', link_visibility='members',
+                                    settlement='independent', parent_responsibility='unchanged')
+    terms['dispute'].update(
+        when='submitted_before_accept_or_claim', who='either_party', requires='nonblank_text_max_8192',
+        visibility='publisher_and_attempt_worker', release='other_party_confirms_latest_offer_id_and_publisher_refund_g',
+        worker='remaining_reward_and_all_attempt_deposits',
+        no_agreement='auto_release_from_dispute_unless_settled_or_awarded',
+        fallback_seconds=terms.pop('fallback_seconds'))
+    if 'arbitration' in terms:
+        arbitration.describe(terms)
+    return terms
 
 
 def register(db, key_hash, data, now):
@@ -183,7 +182,7 @@ def eligibility_terms(db, publisher, data, now):
     target = data.get('target_member_id')
     excluded = data.get('excluded_member_ids', [])
     if not target and not excluded:
-        return {}
+        return {'eligible': 'one_other_member'}
     ids = excluded + ([target] if target else [])
     if publisher in ids or target in excluded:
         raise Problem('invalid_fields', 'omit the publisher and never exclude the target')
@@ -456,7 +455,7 @@ def query(db, actor, action, data, now, funds=None):
         for role in ('publisher', 'worker'):
             if row[role]:
                 result[role + '_name'] = names.display(db, row[role], now)
-        result['terms'] = json.loads(row['terms'])
+        result['terms'] = contract_details(row['terms'])
         limit = opportunities.deposit_limit(db, actor, now, funds) if row['state'] == 'open' else 0
         result.update(eligibility_status(actor, row, result['terms'], now, limit))
         result['sponsorship_open'] = sponsorship_open(row, result['terms'])
@@ -562,7 +561,7 @@ def mutate(db, actor, action, data, guild, event, now):
     if action == 'post':
         if 'parent_attempt_id' in data:
             parent = checked_task(db, actor, action, data, now)
-            if parent['state'] != 'working' or not json.loads(parent['terms'])['subcontract']:
+            if parent['state'] != 'working' or not json.loads(parent['terms'])['allow_subcontract']:
                 raise Problem(*CONFLICT)
             check_lock_time(db, parent, now)
         # A child always gets a fresh task ID, so links can only point backwards.
@@ -570,19 +569,16 @@ def mutate(db, actor, action, data, guild, event, now):
         times = periods(data)
         initial = data['reward_g']
         official = 'budget_id' in data
-        dispute = DISPUTE_TERMS | dict(max_publisher_refund_g=initial,
-                                       fallback_seconds=times.pop('fallback_seconds'),
-                                       fallback_refund_g=initial // 2 if official else 0,
-                                       fallback_treasury_g=0 if official else initial)
-        terms = TERMS | times | eligibility_terms(db, actor, data, now)
+        terms = times | eligibility_terms(db, actor, data, now)
         terms.update({k: data[k] for k in opportunities.LABELS if k in data})
-        terms.update(extension=EXTEND_TERMS, abandon=ABANDON_TERMS, dispute=dispute)
-        if data.get('allow_subcontract'):
-            terms['subcontract'] = SUBCONTRACT_TERMS
+        terms['allow_subcontract'] = data.get('allow_subcontract', False)
+        terms['dispute'] = dict(max_publisher_refund_g=initial,
+                                fallback_refund_g=initial // 2 if official else 0,
+                                fallback_treasury_g=0 if official else initial)
         if official:
             terms['official'] = fund.authorize(db, actor, data)
         if 'juror_ids' in data:
-            arbitration.configure(db, actor, data, terms)
+            terms['arbitration'] = arbitration.options(db, actor, data)
         seq = db.execute('''INSERT INTO tasks(id,publisher,version,state,created_at)
                             VALUES (?,?,1,'open',?)''', (task, actor, now)).lastrowid
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',
@@ -599,8 +595,6 @@ def mutate(db, actor, action, data, guild, event, now):
         return task, {'task_id': task, 'state': 'open', 'version': 1,
                       **({'official': terms['official']} if 'official' in terms else {}),
                       'reward_g': data['reward_g'], 'deposit_g': data['deposit_g'],
-                      'duration_seconds': terms['duration_seconds'],
-                      'review_seconds': terms['review_seconds'], 'extension_seconds': terms['extension_seconds'],
-                      'fallback_seconds': dispute['fallback_seconds'],
+                      **times,
                       'parent_attempt_id': data.get('parent_attempt_id')}
     raise AssertionError('missing mutation handler')

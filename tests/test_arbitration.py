@@ -73,6 +73,9 @@ class Arbitration(ContractCase):
 
     def test_unreferred_expiry_restore_atomic_rollback_and_reopened_deposits(self):
         self.start_contract(self.options | OPTIONS | dict(fallback_seconds=30))
+        agreed = self.show()['terms']
+        self.assertEqual(agreed['arbitration']['juror_ids'], self.panel)
+        self.assertEqual(agreed['dispute']['visibility'], 'parties_and_pending_jurors_on_escalation')
         self.now = at(60)
         self.call(None, 'scan')
         self.ref = dict(attempt_id=self.call(self.b, 'take', self.take | dict(version=2), 'again')['attempt_id'])
@@ -81,6 +84,7 @@ class Arbitration(ContractCase):
         snapshot = self.path.parent / 'copy'
         backup(self.path, snapshot)
         self.path = snapshot
+        self.assertEqual(self.show()['terms'], agreed)
         self.now = at(90)
         timers = inspect_guild(snapshot, clock=lambda: self.now)['arbitration_timers']
         self.assertEqual(timers, dict(active_count=1, due_count=1, earliest_deadline_at=at(90)))

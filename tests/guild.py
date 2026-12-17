@@ -9,7 +9,7 @@ import unittest
 
 from yonder.common import digest, invite_code, invite_file
 from yonder.service import execute
-from yonder.store import Problem, connect, initialize
+from yonder.store import Problem, balance, connect, initialize
 from yonder.transitions import expire_due
 
 NOW = '2030-01-02T03:04:05.000000+00:00'
@@ -65,11 +65,16 @@ class GuildTest(unittest.TestCase):
             return list(pool.map(compete, operations))
 
     def assert_ledger(self, supply):
-        with connect(self.path) as db:
+        with connect(self.path, readonly=True) as db:
             self.assertIsNone(db.execute('PRAGMA foreign_key_check').fetchone())
-            balances = dict(db.execute('SELECT account,sum(delta_g) FROM entries GROUP BY account'))
+            balances = {account: 0 for account, in db.execute('SELECT id FROM accounts')}
+            for source, destination, amount in db.execute(
+                    'SELECT source,destination,amount_g FROM transfers ORDER BY seq'):
+                balances[source] -= amount
+                balances[destination] += amount
+                if source != 'issuance':
+                    self.assertGreaterEqual(balances[source], 0, source)
+            for account, expected in balances.items():
+                self.assertEqual(balance(db, account), expected, account)
             self.assertEqual(balances.pop('issuance'), -supply)
-            self.assertTrue(all(value >= 0 for value in balances.values()))
             self.assertEqual(sum(balances.values()), supply)
-            self.assertFalse(db.execute('''SELECT seq FROM entries GROUP BY seq
-                                           HAVING sum(delta_g)!=0 OR count(*)!=2''').fetchall())

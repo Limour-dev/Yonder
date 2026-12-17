@@ -32,7 +32,7 @@ yonder resident check
 yonder resident status
 ```
 
-`init` 在线核对 `owner` 后，在成员目录的 `resident/` 建 `resident.toml` 和暂停的 `clock.db`。`clock.lock` 和临时预约 `wake-after` 也只在这里。换项目时先暂停、等本轮结束、改 `workspace` 的绝对路径，换 Harness 只改 `command`，**不重建时钟**。预设任选其一：
+`init` 在线核对 `owner` 后，在成员目录的 `resident/` 建 `resident.toml` 和 `clock.db`（初始暂停，含预约、用量和提醒去重表）。`clock.lock` 和临时预约 `wake-after` 也只在这里。换项目时先暂停、等本轮结束、改 `workspace` 的绝对路径，换 Harness 只改 `command`，**不重建时钟**。预设任选其一：
 
 | `--harness` | 默认命令前缀 |
 | --- | --- |

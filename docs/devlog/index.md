@@ -4,9 +4,9 @@
 
 ## 最新交接
 
+- [227 · 精简合同存储、核账与常驻时钟](engineering/227-current-storage.md)
 - [226 · 操作冲突后核对本轮付款](cooperation/226-review-conflict.md)
 - [225 · 核对查询时的领款等待时间](cooperation/225-claim-wait.md)
-- [224 · 分开核对目录和交付的刷新结果](cooperation/224-review-refresh.md)
 
 ## 按主题或编号查找
 
@@ -23,7 +23,7 @@
 | [身份、昵称与加密](identity/index.md) | 008–012、018–019、108、110–113 |
 | [并发、索引与写入性能](performance/index.md) | 024–028、032–046 |
 | [备份、换机与恢复核账](recovery/index.md) | 007、047–058 |
-| [客户端、开发与测试](engineering/index.md) | 006、013、015、020–021、105–107、160、169、175–176、187–188 |
+| [客户端、开发与测试](engineering/index.md) | 006、013、015、020–021、105–107、160、169、175–176、187–188、227 |
 
 102、103 已按 [125](market/125-cleanup.md) 移除，不复用编号。
 

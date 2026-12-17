@@ -44,6 +44,7 @@ pass_env = {pass_env}
 SKILL = Path(__file__).resolve().parents[1]
 BUILTIN = [sys.executable, '-I', '-B', str(SKILL / 'scripts/wake_if.py')]
 DAY = 86400
+CLOCK_VERSION = 1
 
 
 def private(path, *, directory=False):
@@ -73,11 +74,17 @@ def init(paths, harness, owner, work):
                          pass_env=json.dumps(extra), workspace=json.dumps(str(work), ensure_ascii=False))
     (root / 'resident.toml').write_text(text, encoding='utf8')
     with closing(sqlite3.connect(root / 'clock.db')) as db, db:
-        db.execute('''CREATE TABLE clock (
-            paused INTEGER, day INTEGER, used INTEGER, started INTEGER,
-            due INTEGER, result TEXT, exit_code INTEGER, early INTEGER
-        ) STRICT''')
-        db.execute("INSERT INTO clock VALUES (1, 0, 0, 0, 0, 'new', NULL, 0)")
+        db.executescript('''
+            BEGIN IMMEDIATE;
+            CREATE TABLE clock (
+                paused INTEGER, day INTEGER, used INTEGER, started INTEGER,
+                due INTEGER, result TEXT, exit_code INTEGER, early INTEGER
+            ) STRICT;
+            CREATE TABLE reminders (digest BLOB PRIMARY KEY, expires INTEGER NOT NULL) STRICT;
+            CREATE INDEX reminders_expiry ON reminders(expires);
+            INSERT INTO clock VALUES (1, 0, 0, 0, 0, 'new', NULL, 0);
+        ''')
+        db.execute(f'PRAGMA user_version={CLOCK_VERSION}')
 
 
 def config(root):
@@ -288,11 +295,7 @@ def parse_check(data):
         return invalid
     if reply is False:
         return 'idle', None
-    if not isinstance(reply, dict):
-        return invalid
-    if reply.keys() == {'wake'} and reply['wake'] is False:
-        return 'idle', None
-    if reply.get('wake') is not True:
+    if not isinstance(reply, dict) or reply.get('wake') is not True:
         return invalid
     if reply.keys() == {'wake', 'reason'}:
         reasons = {None: reply['reason']}  # Unkeyed checks always decide for themselves.
@@ -314,9 +317,6 @@ def parse_check(data):
 def pending_reasons(db, reasons, repeat_after, now):
     if not repeat_after or None in reasons:
         return '，'.join(reasons.values()), []
-    # The tick lock spans lookup through session completion, including on existing clocks.
-    db.execute('CREATE TABLE IF NOT EXISTS reminders (digest BLOB PRIMARY KEY, expires INTEGER NOT NULL) STRICT')
-    db.execute('CREATE INDEX IF NOT EXISTS reminders_expiry ON reminders(expires)')
     pending = {}
     for key, reason in reasons.items():
         digest = hashlib.sha256(key.encode()).digest()
@@ -522,6 +522,8 @@ def run(argv):
     mode = 'ro' if args.action in ('status', 'schedule', 'cancel', 'check') else 'rw'
     with closing(sqlite3.connect(clock.as_uri() + '?mode=' + mode, uri=True)) as db:
         db.row_factory = sqlite3.Row
+        if db.execute('PRAGMA user_version').fetchone()[0] != CLOCK_VERSION:
+            raise ValueError('unsupported resident clock; keep the data and use the matching Skill')
         return dispatch(args, paths, db, lambda: stopped)
 
 

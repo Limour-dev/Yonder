@@ -199,12 +199,18 @@ class Dispute(ContractCase):
 class ReviewWindow(ContractCase):
     options = DURATION | {'review_seconds': 300}
 
-    def test_claim_by_default_requires_worker_action(self):
+    def test_default_periods_and_worker_claim(self):
         self.start_contract({})
+        terms = self.show()['terms']
+        self.assertEqual(terms['duration_seconds'], 86400)
+        self.assertEqual(terms['extension_seconds'], 86400)
+        self.assertEqual(terms['review_seconds'], 259200)
+        self.assertEqual(terms['dispute']['fallback_seconds'], 259200)
         self.call(self.b, 'submit', self.ref | {'body': 'text'})
         self.now = at(259200)
         self.assertEqual(self.show()['state'], 'submitted')
         self.assertEqual(self.call(self.b, 'claim-payment', self.ref)['worker_reward_g'], 500)
+        self.assert_ledger(2000)
 
     def test_lobby_separates_ready_and_upcoming_even_beyond_first_page(self):
         self.call(self.c, 'join', self.invitation())

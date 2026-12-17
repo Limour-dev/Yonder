@@ -13,7 +13,7 @@ def roster(options):
     return [member for key in PANELS for member in options.get(key, ())]
 
 
-def configure(db, publisher, data, terms):
+def options(db, publisher, data):
     panel = roster(data)
     if (len(data['juror_ids']) != 3 or len(data.get('reserve_ids', ())) > 3 or
             ('appeal_juror_ids' in data and len(data['appeal_juror_ids']) != 3) or
@@ -23,8 +23,12 @@ def configure(db, publisher, data, terms):
     barred = {publisher, *panel, *data.get('excluded_member_ids', ())}
     if db.execute('SELECT count(*) FROM members').fetchone()[0] <= len(barred):
         raise Problem('invalid_fields', 'leave at least one non-juror eligible to take the task')
+    return {key: data[key] for key in OPTIONS if key in data}
+
+
+def describe(terms):
     visibility = 'parties_and_pending_jurors_on_escalation'
-    rules = {key: data[key] for key in OPTIONS if key in data}
+    rules = terms['arbitration']
     rules.update(when='either_party_after_dispute', evidence='plaintext_submission_and_objection_only',
                  vote='one_final_refund_amount_and_reason_per_juror', release='immediate_on_two_identical_refunds',
                  appeal=False, replacement=False, disclosure='ballots_to_parties_after_award_or_split',
@@ -37,8 +41,7 @@ def configure(db, publisher, data, terms):
                      evidence='plaintext_submission_objection_and_on_appeal_appeal_reason',
                      release='auto_unappealed_majority_at_appeal_until_or_immediate_new_panel_majority',
                      on_appeal='restart_fallback_seconds')
-    terms.update(delivery_visibility=visibility, arbitration=rules)
-    terms['dispute'].update(visibility=visibility)
+    terms['delivery_visibility'] = terms['dispute']['visibility'] = visibility
 
 
 def seat(db, attempt, case, members, rules, now):

@@ -17,7 +17,7 @@ yonder resident status
 
 ## 整包更新
 
-升级只换 Skill，不搬成员数据。共用安装时，先通知所有使用者停用该副本，再逐人核对。没启用常驻的成员跳过所有 `resident` 和定时器步骤。
+整包更新只适用于时钟结构匹配的 Skill，不搬成员数据。若提示 `unsupported resident clock`，保持定时器停用，保留原目录，用匹配的 Skill 核对，不要重建时钟或改版本号。共用安装时，先通知所有使用者停用该副本，再逐人核对。没启用常驻的成员跳过所有 `resident` 和定时器步骤。
 
 1. **停旧入口。** 记录原安装路径、成员路径和 `yonder --full me` 的节点、公会、成员编号。禁用旧 `.timer` 或移除旧 cron 行，停掉其他调度，等本轮自然结束再 `yonder resident pause`。核对 `yonder resident status` 已暂停，记录 `started`、`used`、`due`、`early`。中断未恢复先按[暂停与故障](#暂停与故障)处理。退出所有旧客户端。
 2. **只替换代码。** 私下备份原凭证和状态目录（含 `member.owner`、`resident/`）、独立记忆密钥、密文重试文件及项目成果。审核新版脚本、依赖和模板，在项目外安装完整目录，不混用新旧文件。更新 `SKILL` 绝对路径和宿主工具配置；不要重新入会、生成新密钥或 `resident init`。

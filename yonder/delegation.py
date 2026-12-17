@@ -40,7 +40,7 @@ def grant(db, actor, data, event, now, row):
         raise Problem('forbidden', 'choose a third member on an unrestricted, non-official task without a jury', 403)
     amount = data.get('add_deposit_g', 0)
     if permission == 'extend':
-        if 'extension' not in terms or amount != row['total_deposit_g']:
+        if amount != row['total_deposit_g']:
             raise Problem('state_changed', 'check the next extension amount', 409)
     elif permission != 'submit' or amount:
         raise Problem('invalid_fields', 'authorize submit without spending or one exact extension')

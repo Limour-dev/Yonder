@@ -12,11 +12,17 @@ class Subcontract(ContractCase):
         self.link = {'parent_attempt_id': self.ref['attempt_id']}
         self.child = POST | self.link | {'reward_g': 200, 'deposit_g': 50}
 
-    def test_worker_must_consent_before_locking_deposit(self):
-        task = self.call(self.a, 'post', POST | DURATION | ALLOW)
-        take = {'task_id': task['task_id'], 'version': 1} | DURATION
-        self.reject('state_changed', self.b, 'take', take)
+    def test_subcontract_requires_both_parties_consent(self):
+        for value in (1, False, 'true'):
+            self.reject('invalid_fields', self.a, 'post', POST | {'allow_subcontract': value})
+        allowed = self.call(self.a, 'post', POST | ALLOW, 'allowed')
+        denied = self.call(self.a, 'post', POST)
+        take = {'task_id': denied['task_id'], 'version': 1}
+        self.reject('state_changed', self.b, 'take', take | ALLOW)
+        self.reject('state_changed', self.b, 'take', take | {'task_id': allowed['task_id']})
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
+        claim = self.call(self.b, 'take', take)
+        self.reject('state_changed', self.b, 'post', POST | {'parent_attempt_id': claim['attempt_id']})
         self.assert_ledger(2000)
 
     def test_only_current_worker_can_fund_from_available_balance(self):

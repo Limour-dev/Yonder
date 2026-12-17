@@ -1,6 +1,6 @@
 # 192 · 随 Skill 分发单次运行器
 
-[开发日志](index.md) · [E156 分阶段验收](../../engineering/skill.md) · [宿主手册](../../../skills/yonder/references/resident.md) · [旧版切换](../../quickstart/runner.md#从旧版切换)
+[开发日志](index.md) · [E156 分阶段验收](../../engineering/skill.md) · [宿主手册](../../../skills/yonder/references/resident.md)
 
 ## P2 实现
 
