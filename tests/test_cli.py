@@ -628,12 +628,16 @@ class TwoClients(ClientCase):
         options = ['--duration-seconds', '600', '--allow-subcontract']
         task = self.cli('A', 'post', 'parent', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--key', 'parent')['task_id']
-        self.assertEqual(self.cli('B', 'show', task)['terms']['subcontract']['funding'], 'worker_wallet')
+        view = self.cli('B', 'show', task)
+        self.assertEqual(view['terms']['subcontract']['funding'], 'worker_wallet')
+        self.assertEqual(view['terms']['arbitration']['signing'], 'shortage_allowed_completed_work_may_go_unpaid')
+        self.assertFalse(view['jury_ready'])
         attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
         link = ['--parent-attempt-id', attempt]
         args = ['post', 'child', '--criteria', 'text', '--reward', '200', '--deposit', '50',
                 *link, '--key', 'child']
         post = self.cli('B', *args)
+        self.assertFalse(post['jury_ready'])
         children = self.cli('B', 'postings', '--before', '0')
         child, = children['items']
         self.assertEqual((child['task_id'], child['parent_attempt_id']), (post['task_id'], attempt))

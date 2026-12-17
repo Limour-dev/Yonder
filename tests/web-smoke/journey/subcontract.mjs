@@ -20,6 +20,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await click('#post button');
   await check(`!q('cancel').hidden && q('terms').textContent.includes('允许接单者自筹分包')`);
   await check(`promptText.includes('异议不可撤回') && promptText.includes('允许接单者自筹分包')`);
+  await check(`promptText.includes('异议立即抽三席') && promptText.includes('做完也可能无裁、无报酬')`);
   await open();
   assert.equal(cli(['lobby']).opportunities.total, 1);
   const job = cli(['opportunities']).items[0];
@@ -70,8 +71,10 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await click('#post button');
   await check(`!q('retry').hidden && promptText.includes('${main.attempt_id}') && promptText.includes('${partner}')`);
   await check(`promptText.includes('父单不停表') && promptText.includes('30 G') && promptText.includes('限时 86400 秒')`);
+  await check(`promptText.includes('异议立即抽三席') && promptText.includes('不足三人仍可签约')`);
   await click('#retry');
   await check(`!q('parentJob').hidden && q('subcontract').hidden && q('taskId').textContent.includes('${main.attempt_id}')`);
+  await check(`q('terms').textContent.includes('目前独立志愿者不足三人')`);
   await check(`q('contactParty').hidden && !q('contactParty').onclick`);
   const children = cli(['list', '--parent-attempt-id', main.attempt_id]).items;
   assert.equal(children.length, 1);
@@ -85,6 +88,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   assert.equal(offerToC.task_id, sub.task_id);
   assert.equal(offerToC.reason, 'target');
   const lookup = cli(['take', sub.task_id, '--version', '1', '--key', 'lookup'], '', 'C');
+  assert.equal(lookup.jury_ready, false);
   cli(['submit', lookup.attempt_id, '--key', 'answer'], '协调世界时', 'C');
   assert.equal(cli(['show', sub.task_id]).submission.body, '协调世界时');
   // B resumes without a task ID, room ID or any prior browser state.

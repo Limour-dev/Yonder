@@ -40,6 +40,20 @@ class LedgerAudit(ContractCase):
             self.assertNotIn('private-marker', str(failure.exception))
             self.assertEqual(db.total_changes, 0)
 
+    def test_subcontract_tree_and_private_jury_snapshots_are_reconstructed(self):
+        self.start_contract(DURATION | dict(allow_subcontract=True))
+        jury = self.add_jury()
+        child = self.call(self.b, 'post', POST | dict(parent_attempt_id=self.ref['attempt_id']))
+        member, key = next(iter(jury.items()))
+        self.assertTrue(child['jury_ready'])
+        take = self.call(key, 'take', dict(task_id=child['task_id'], version=1))
+        self.assertFalse(take['jury_ready'])
+        self.assert_ledger(5000)
+        self.damaged('task tree root', 'UPDATE tasks SET root_task_id=id WHERE id=?', (child['task_id'],))
+        self.damaged('tree jury at post', "DELETE FROM events WHERE actor=? AND action='volunteer-jury'", (member,))
+        self.damaged('tree jury at take', '''UPDATE events SET result=replace(result,'"jury_ready":false',
+                     '"jury_ready":true') WHERE id=?''', (take['event_id'],))
+
     def test_draw_is_replayed_from_prior_volunteers_not_present_membership(self):
         volunteers = self.add_jury()
         task = dict(task_id=self.call(self.a, 'post', POST)['task_id'])

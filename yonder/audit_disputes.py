@@ -81,8 +81,7 @@ class Disputes(Records):
 
     def participate(self, task, member):
         root = self.roots[task]
-        if task != root:
-            require(all(d.task != root or member not in d.used for d in self.active.values()), 'upstream juror')
+        require(all(self.roots[d.task] != root or member not in d.used for d in self.active.values()), 'tree juror')
         self.related[root].add(member)
 
     def eligible(self, task, volunteers):

@@ -46,7 +46,10 @@ def contracts(commands):
     show.add_argument('task_id')
     attempt = commands.add_parser('attempt', help='read one of my work attempts, even after a retake')
     attempt.add_argument('attempt_id', help='full attempt ID, e.g. parent_attempt_id from a child I posted')
-    post = commands.add_parser('post', help='escrow reward for a commission')
+    jury_notice = ('Disputes on subcontractable tasks and all children automatically draw volunteers. Pending jurors '
+                   'can read plaintext delivery and objection. Check jury_ready in show: with fewer than three independent '
+                   'volunteers, even completed work may go unpaid.')
+    post = commands.add_parser('post', help='escrow reward for a commission', description=jury_notice)
     post.add_argument('title')
     post.add_argument('--criteria', required=True)
     label_options(post, posting=True)
@@ -62,7 +65,7 @@ def contracts(commands):
                       help='seconds from publication before others may take; the target can end priority early')
     post.add_argument('--exclude-member-id', dest='excluded_member_ids', action='append', default=argparse.SUPPRESS,
                       help='bar this member from taking this task, not its children (repeatable)')
-    take = commands.add_parser('take', help='agree to contract version and escrow deposit')
+    take = commands.add_parser('take', help='agree to contract version and escrow deposit', description=jury_notice)
     decline = commands.add_parser('decline-priority', help='end my priority period early without taking the job')
     cancel = commands.add_parser('cancel', help='withdraw my open commission before expiry; refund each source')
     versioned(take, decline, cancel)
@@ -111,7 +114,7 @@ def contracts(commands):
     propose.add_argument('--after-id', required=True, help='latest offer event_id, or dispute event_id if first')
     settle = commands.add_parser('settle', help='confirm the counterparty offer and release escrow')
     settle.add_argument('--offer-id', required=True, help='latest offer event_id from show')
-    commands.add_parser('volunteer-jury', help='accept named seats and random draws for official or sponsored disputes')
+    commands.add_parser('volunteer-jury', help='accept named seats and random draws for public funding and subcontract trees')
     commands.add_parser('withdraw-jury', help='stop new signatures; use recuse separately for existing seats')
     arbitrate = commands.add_parser('arbitrate', help='open this dispute to the agreed panel')
     arbitrate.add_argument('attempt_id')

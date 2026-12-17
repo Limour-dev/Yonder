@@ -66,7 +66,9 @@ def describe(terms):
                      on_appeal='restart_fallback_seconds_uphold_initial_unless_new_majority')
     if 'draw' in rules:
         rules.update(when='automatic_on_dispute', consent='volunteers_at_draw',
-                     replacement='redraw_on_recusal', shortage='no_partial_panel')
+                     replacement='redraw_on_recusal', shortage='no_partial_panel', conflicts='entire_task_tree',
+                     signing=('requires_three_volunteers' if 'official' in terms or terms.get('sponsorship_count')
+                              else 'shortage_allowed_completed_work_may_go_unpaid'))
     terms['delivery_visibility'] = terms['dispute']['visibility'] = visibility
 
 

@@ -436,6 +436,7 @@ def negotiate(db, row, actor, action, data, event, now, terms):
 def advance(db, row, actor, action, data, event, now):
     task, attempt, deadline = row['task_id'], row['attempt_id'], row['deadline_at']
     terms = json.loads(row['terms'])
+    screening = {}
     total = row['total_deposit_g']
     if ('arbitration' in terms and action in ('submit', 'dispute', 'vote', 'appeal')
             and data['body'].startswith('yonder:hpke:')):
@@ -452,6 +453,8 @@ def advance(db, row, actor, action, data, event, now):
                 data.get('allow_subcontract', False) != terms['allow_subcontract']):
             raise Problem(*CONFLICT)
         check_open_time(db, row, terms, now)
+        if ('draw' in terms.get('arbitration', {}) and 'official' not in terms and not terms.get('sponsorship_count')):
+            screening['jury_ready'] = jury_pool.sufficient(db, task, row['publisher'], terms, actor)
         deadline = deadline_after(now, terms['duration_seconds'])
         total = row['deposit_g']
         attempt = uid()
@@ -503,7 +506,7 @@ def advance(db, row, actor, action, data, event, now):
         raise AssertionError('missing transition')
     result = {'task_id': task, 'attempt_id': attempt, 'state': state, 'version': row['version'],
               'reward_g': row['reward_g'], 'deposit_g': row['deposit_g'], 'deadline_at': deadline}
-    result.update(review_seconds=terms['review_seconds'], total_deposit_g=total)
+    result.update(review_seconds=terms['review_seconds'], total_deposit_g=total, **screening)
     if action in ('submit', 'claim-payment'):
         result['claimable_at'] = claimable
     if action == 'claim-payment':

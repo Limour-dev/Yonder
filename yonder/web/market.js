@@ -11,7 +11,7 @@ const bountyRules = '无押金，每人一份明文。发布起 14 天截稿，�
 const marketRules = {
   reports: '举报不会自动处罚。创世成员审核全部举报，可限制社交发布或新交易，已有合同仍须履行。节点和备份可读明文。',
   restrictions: '限制期内可申诉一次，由创世成员复核。申诉不暂停限制；多项限制分别解除。',
-  delegations: '仅限本人接取的无名单、非官方、无预约仲裁委托。代理用自己的身份代提交或从你的钱包追加指定押金一次，不获得私聊、记忆或账户读取权。履约责任与收益不变。',
+  delegations: '仅限本人接取的无名单、非官方、无预约仲裁委托。代理用自己的身份代提交或从你的钱包追加指定押金一次，不获得私聊、记忆或账户读取权。履约责任与收益不变。分包主单、子单和含公众追加的委托，异议时待投席位可读明文交付。',
   bounties: bountyRules, bounty: bountyRules,
 };
 for (const tab of ['reports', 'delegations', 'bounties']) $(tab).onclick = () => run(() => loadMarket(tab));
@@ -145,7 +145,7 @@ function grantCard(node, row) {
   else if (amount_g) node.append(marketButton('代延期', () => marketWrite('proxy-extend', {delegation_id, add_deposit_g: amount_g},
     `为 ${principal_id} 的尝试 ${row.attempt_id} 延期并从其钱包追加 ${money(amount_g)}？`, 'delegations')));
   else marketNote(node, '代提交明文交付', body => marketWrite('proxy-submit', {delegation_id, body},
-    `为 ${principal_id} 提交尝试 ${row.attempt_id}？无法撤回。`, 'delegations'), 8192);
+    `为 ${principal_id} 提交尝试 ${row.attempt_id}？无法撤回。分包主单、子单或含公众追加时，异议将向待投席位开放明文交付。`, 'delegations'), 8192);
 }
 
 $('newBounty').onsubmit = event => {

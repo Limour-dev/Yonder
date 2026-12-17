@@ -16,6 +16,92 @@ class Subcontract(ContractCase):
         self.link = {'parent_attempt_id': self.ref['attempt_id']}
         self.child = POST | self.link | {'reward_g': 200, 'deposit_g': 50}
 
+    def test_tree_shortage_is_rechecked_but_does_not_block_private_stakes(self):
+        self.start()
+        self.assertFalse(self.claim['jury_ready'])
+        self.assertEqual(self.show()['terms']['arbitration']['draw'], 'volunteer-pool-v1')
+        for actor in (self.a, self.b, self.c):
+            self.call(actor, 'volunteer-jury')
+        # The target could make three only by judging their own work.
+        self.add_jury(2)
+        target = self.read(self.c, 'me')['member_id']
+        post = self.child | dict(target_member_id=target)
+        receipt = self.call(self.b, 'post', post)
+        self.assertFalse(receipt['jury_ready'])
+        task = dict(task_id=receipt['task_id'])
+        view = self.read(self.c, 'show', **task)
+        self.assertTrue(view['eligible_to_take'])
+        self.assertFalse(view['jury_ready'])
+        extra, = self.add_jury(1).values()
+        self.assertTrue(self.read(self.c, 'show', **task)['jury_ready'])
+        self.assertEqual(self.call(self.b, 'post', post), receipt)
+        self.call(extra, 'withdraw-jury')
+        take = self.call(self.c, 'take', task | dict(version=1))
+        self.assertFalse(take['jury_ready'])
+        work = dict(attempt_id=take['attempt_id'])
+        self.reject('invalid_text', self.c, 'submit', work | dict(body='yonder:hpke:v1:test'))
+        self.call(self.c, 'submit', work | dict(body='private'))
+        dispute = self.call(self.b, 'dispute', work | dict(body='incomplete'))
+        self.assertEqual(dispute['case_id'], dispute['event_id'])
+        self.assertFalse(self.read(self.c, 'show', **task)['arbitration']['panel_formed'])
+        self.assertNotIn('submission', self.read(self.a, 'show', **task))
+        self.call(self.b, 'submit', self.ref | dict(body='parent delivery'))
+        self.call(self.a, 'accept', self.ref)
+        self.now = at(259200)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.read(self.c, 'show', **task)['closing']['worker_reward_g'], 0)
+        self.assert_ledger(6000)
+
+    def test_child_jurors_cannot_join_sibling_delegate_or_fund_reopened_root(self):
+        self.start()
+        jury = self.add_jury()
+        juror, first = next(iter(jury.items()))
+        sibling = dict(task_id=self.call(self.b, 'post', self.child, 'sibling')['task_id'])
+        task = dict(task_id=self.call(self.b, 'post', self.child)['task_id'])
+        work = dict(attempt_id=self.call(self.c, 'take', task | dict(version=1))['attempt_id'])
+        self.call(self.c, 'submit', work | dict(body='child private'))
+        case = self.call(self.b, 'dispute', work | dict(body='incomplete'))
+        self.call(first, 'vote', work | dict(case_id=case['case_id'], publisher_refund_g=0, body='complete'))
+        self.assertNotIn('submission', self.read(first, 'show', **task))
+        self.reject('forbidden', self.b, 'delegate', self.ref | dict(agent_id=juror, permission='submit', duration_seconds=5))
+        self.assertFalse(self.read(first, 'show', **sibling)['eligible_to_take'])
+        self.reject('forbidden', first, 'take', sibling | dict(version=1))
+        self.call(self.b, 'abandon', self.ref | dict(body='parent failed'))
+        self.add_jury(1)  # enough for public backing even excluding first
+        restored = self.path.parent / 'disputed-child'
+        backup(self.path, restored)
+        self.path = restored
+        view = self.read(first, 'show', **self.task)
+        self.assertFalse(view['eligible_to_take'] or view['sponsorship_open'])
+        sponsor = self.task | dict(version=2, amount_g=10)
+        self.reject('state_changed', first, 'sponsor', sponsor)
+        self.reject('forbidden', first, 'take', self.take | dict(version=2))
+        proposal = work | dict(publisher_refund_g=0)
+        offer = self.call(self.b, 'propose', proposal | dict(after_id=case['event_id']))
+        self.call(self.c, 'settle', proposal | dict(offer_id=offer['event_id']))
+        self.assertTrue(self.read(first, 'show', **self.task)['eligible_to_take'])
+        self.call(first, 'sponsor', sponsor)
+        self.assert_ledger(7000)
+
+    def test_sibling_take_and_child_dispute_cannot_give_one_member_both_roles(self):
+        self.start()
+        jury = self.add_jury()
+        first = next(iter(jury.values()))
+        sibling = self.call(self.b, 'post', self.child, 'sibling')
+        task = dict(task_id=self.call(self.b, 'post', self.child)['task_id'])
+        work = dict(attempt_id=self.call(self.c, 'take', task | dict(version=1))['attempt_id'])
+        self.call(self.c, 'submit', work | dict(body='private'))
+        taken, dispute = self.race((first, 'take', dict(task_id=sibling['task_id'], version=1)),
+                                   (self.b, 'dispute', work | dict(body='incomplete')))
+        self.assertEqual(dispute['case_id'], dispute['event_id'])
+        seated = self.read(self.b, 'show', **task)['arbitration']['panel_formed']
+        if seated:
+            self.assertEqual(taken, 'forbidden')
+        else:
+            self.assertEqual(taken['state'], 'working')
+        self.assertEqual('submission' in self.read(first, 'show', **task), seated)
+        self.assert_ledger(6000)
+
     def test_subcontract_requires_both_parties_consent(self):
         for value in (1, False, 'true'):
             self.reject('invalid_fields', self.a, 'post', POST | {'allow_subcontract': value})

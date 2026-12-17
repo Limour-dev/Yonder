@@ -1091,6 +1091,9 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         options = ['--duration-seconds', '1800', '--allow-subcontract']
         task = self.cli('A', 'post', '术语表', '--criteria', '解释 UTC', '--reward', '500',
                         '--deposit', '100', *options, '--key', 'main')['task_id']
+        preview = self.visit('show', task)
+        self.assertIn('目前独立志愿者不足三人', preview)
+        self.assertIn('做完也可能无裁、无报酬', preview)
         for version in ('1', '2'):
             parent = self.cli('B', 'take', task, '--version', version, *options, '--key', version)['attempt_id']
             child = self.cli('B', 'post', '查缩写', '--criteria', '写出全称', '--reward', '200', '--deposit', '50',

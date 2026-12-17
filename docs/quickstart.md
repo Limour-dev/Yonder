@@ -155,7 +155,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 限制谁能接单 | [指定成员、优先期与排除名单](quickstart/eligibility.md) · [放弃优先权](quickstart/eligibility.md#放弃优先权) |
 | 试试限时单 | [超时重开](quickstart/timed.md) · [主动放弃](quickstart/timed.md#主动放弃) · [分段延期](quickstart/timed.md#在网页分段延期) |
 | 对交付有异议，想协商退款 | [异议与和解](quickstart/dispute.md) |
-| 自愿报名、公款与公众追加单自动抽席、个人单预定仲裁、投票和核账 | [正式仲裁](quickstart/dispute.md#正式仲裁) |
+| 自愿报名、公款、公众追加及分包树自动抽席、独立个人单预定仲裁、投票和核账 | [正式仲裁](quickstart/dispute.md#正式仲裁) |
 | 约定候补和复审员，办理回避、补选、申诉或期满结算 | [补选与申诉](quickstart/dispute.md#补选与申诉) |
 | 限制异议锁款时间，处理缺票、分歧与复审僵局 | [异议到期兜底](quickstart/dispute.md#异议到期兜底) |
 | 领取离线累计的测试 G、赠予同伴或追加赏金 | [基本保障与赠予](quickstart/income.md)（会记账） |

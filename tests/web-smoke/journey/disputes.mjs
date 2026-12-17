@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {post, disputeTerms, terms} from './terms.mjs';
+import {post, disputeTerms} from './terms.mjs';
 
 export async function resolveDisputes({open, upload, login, click, check, evaluate, cli}, {key, b}) {
   // Web worker submits; a CLI objection beats the publisher's stale acceptance page.
@@ -108,9 +108,10 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   await check(`q('deliveries').textContent === '我已提交' && q('listSummary').hidden && q('items').textContent.includes('只看结案')`);
 
   // Opening a third party's disputed job must clear the previous private details.
-  const privateCase = cli([...post, ...terms, '--key', 'private-case']);
-  const privateWork = cli(['take', privateCase.task_id, '--version', '1', ...terms, '--key', 'private'], '', 'C').attempt_id;
+  const privateCase = cli([...post, ...disputeTerms, '--key', 'private-case']);
+  const privateWork = cli(['take', privateCase.task_id, '--version', '1', ...disputeTerms, '--key', 'private'], '', 'C').attempt_id;
   cli(['submit', privateWork, '--key', 'private-submit'], 'hidden delivery', 'C');
+  // Only standalone contracts without arbitration accept a sealed objection.
   const privateReason = cli(['dispute', privateWork, '--key', 'private-dispute'], 'yonder:hpke:v1:invalid');
   const hidden = cli(['propose', privateWork, '--after-id', privateReason.event_id, '--publisher-refund', '0', '--key', 'private-offer']);
   await click('#court');

@@ -197,7 +197,9 @@ def show(r):
         if r.get('terms', {}).get('open_until'):
             yield f"  待接截止 {when(r['terms']['open_until'])}，待接可撤，到期按来源退回。"
     if r.get('terms', {}).get('arbitration', {}).get('draw'):
-        yield '  异议即抽席，待投者可读明文交付和异议；独立志愿者不足可能无裁。'
+        if r.get('jury_ready') is False:
+            yield '  按你接单复核，目前独立志愿者不足三人。'
+        yield '  异议即抽席，待投者可读明文交付和异议；人手不足，做完也可能无裁、无报酬。'
     if r.get('terms', {}).get('execution_until'):
         yield f"  每轮含延期最多 7 天，执行总窗截止 {when(r['terms']['execution_until'])}。"
     if r.get('next_extension'):

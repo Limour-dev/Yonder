@@ -462,8 +462,13 @@ def query(db, actor, action, data, now, funds=None):
         result['terms'] = contract_details(row['terms'])
         limit = opportunities.deposit_limit(db, actor, now, funds) if row['state'] == 'open' else 0
         result.update(eligibility_status(db, actor, row, result['terms'], now, limit))
-        result['sponsorship_open'] = (sponsorship_open(row, result['terms']) and
-                                      jury_pool.sufficient(db, row['task_id'], row['publisher'], result['terms'], actor))
+        can_sponsor = sponsorship_open(db, actor, row, result['terms'])
+        draw = 'draw' in result['terms'].get('arbitration', {})
+        ready = (row['state'] == 'open' and (draw or can_sponsor) and
+                 jury_pool.sufficient(db, row['task_id'], row['publisher'], result['terms'], actor))
+        if draw and row['state'] == 'open':
+            result['jury_ready'] = ready
+        result['sponsorship_open'] = can_sponsor and ready
         if row['state'] == 'open' and not open_clock_ok(db, row, result['terms'], now):
             result.update(eligible_to_take=False, can_cancel=False, can_decline_priority=False, sponsorship_open=False)
         result['pending_timeout'] = row['state'] == 'working' and now >= row['deadline_at']
@@ -495,9 +500,10 @@ def query(db, actor, action, data, now, funds=None):
     raise AssertionError('missing query handler')
 
 
-def sponsorship_open(row, terms):
+def sponsorship_open(db, actor, row, terms):
     return (row['state'] == 'open' and terms['eligible'] == 'one_other_member'
             and not row['parent_attempt_id'] and 'juror_ids' not in terms.get('arbitration', {})
+            and not jury_pool.judging_tree(db, row['task_id'], actor)
             and terms.get('sponsorship_count', 0) < income.MAX_SPONSORSHIPS)
 
 
@@ -534,7 +540,7 @@ def mutate(db, actor, action, data, guild, event, now):
         task, amount = data['task_id'], data['amount_g']
         row = task_by_id(db, task)
         terms = json.loads(row['terms'])
-        if data['version'] != row['version'] or not sponsorship_open(row, terms):
+        if data['version'] != row['version'] or not sponsorship_open(db, actor, row, terms):
             raise Problem(*CONFLICT)
         check_open_time(db, row, terms, now)
         jury_pool.commit_rules(db, task, row['publisher'], terms, actor)
@@ -567,13 +573,13 @@ def mutate(db, actor, action, data, guild, event, now):
         result = next_open_version(db, row, encode(terms).decode())
         return row['task_id'], result | {'priority_declined_at': now}
     if action == 'post':
+        task = root = uid()
         if 'parent_attempt_id' in data:
             parent = checked_task(db, actor, action, data, now)
             if parent['state'] != 'working' or not json.loads(parent['terms'])['allow_subcontract']:
                 raise Problem(*CONFLICT)
             check_execution_time(db, parent, now)
-        # A child always gets a fresh task ID, so links can only point backwards.
-        task = uid()
+            root, = db.execute('SELECT root_task_id FROM tasks WHERE id=?', (parent['task_id'],)).fetchone()
         times = periods(data)
         initial = data['reward_g']
         official = 'budget_id' in data
@@ -584,15 +590,19 @@ def mutate(db, actor, action, data, guild, event, now):
         terms['dispute'] = dict(max_publisher_refund_g=initial,
                                 allocation_rule='dispute-sources-v1',
                                 fallback_refund_g=initial, fallback_treasury_g=0)
+        screening = {}
         if official:
             terms['official'] = fund.authorize(db, actor, data)
             if 'juror_ids' in data:
                 raise Problem('invalid_fields', 'official tasks draw independent volunteers; omit named panels')
             jury_pool.commit_rules(db, None, actor, terms, data.get('target_member_id'))
+        elif terms['allow_subcontract'] or 'parent_attempt_id' in data:
+            terms['arbitration'] = jury_pool.RULES.copy()
+            screening['jury_ready'] = jury_pool.sufficient(db, root, actor, terms, data.get('target_member_id'))
         elif 'juror_ids' in data:
             terms['arbitration'] = arbitration.options(db, actor, data, terms.get('official', {}))
-        seq = db.execute('''INSERT INTO tasks(id,publisher,version,state,created_at,open_until)
-                            VALUES (?,?,1,'open',?,?)''', (task, actor, now, terms['open_until'])).lastrowid
+        seq = db.execute('''INSERT INTO tasks(id,root_task_id,publisher,version,state,created_at,open_until)
+                            VALUES (?,?,?,1,'open',?,?)''', (task, root, actor, now, terms['open_until'])).lastrowid
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',
                    (task, data['title'], data['criteria'], data['reward_g'], data['deposit_g'],
                     encode(terms).decode(), data.get('parent_attempt_id')))
@@ -607,6 +617,6 @@ def mutate(db, actor, action, data, guild, event, now):
         return task, {'task_id': task, 'state': 'open', 'version': 1,
                       **({'official': terms['official']} if 'official' in terms else {}),
                       'reward_g': data['reward_g'], 'deposit_g': data['deposit_g'],
-                      **times,
+                      **times, **screening,
                       'parent_attempt_id': data.get('parent_attempt_id')}
     raise AssertionError('missing mutation handler')

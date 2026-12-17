@@ -37,6 +37,7 @@ CREATE TABLE credentials (
 CREATE TABLE tasks (
     seq INTEGER PRIMARY KEY,
     id TEXT NOT NULL UNIQUE,
+    root_task_id TEXT NOT NULL REFERENCES tasks(id), -- original tree, independent of retakes
     publisher TEXT NOT NULL REFERENCES members(id),
     version INTEGER NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('open','working','submitted','completed','cancelled')),
@@ -70,6 +71,7 @@ BEGIN
     DELETE FROM open_keys WHERE seq=OLD.seq;
     DELETE FROM open_signatures WHERE seq=OLD.seq;
 END;
+CREATE INDEX tasks_by_root ON tasks(root_task_id,id);
 CREATE INDEX open_tasks ON tasks(seq) WHERE state='open';
 CREATE INDEX open_deadlines ON tasks(open_until,seq) WHERE state='open';
 CREATE TABLE contracts (
@@ -165,6 +167,7 @@ CREATE TABLE delegations (
 ) STRICT;
 CREATE INDEX grants_sent ON delegations(principal_id,seq);
 CREATE INDEX grants_received ON delegations(agent_id,seq);
+CREATE INDEX grants_by_attempt ON delegations(attempt_id,agent_id);
 CREATE TABLE delegation_ends (
     delegation_id TEXT PRIMARY KEY REFERENCES delegations(delegation_id),
     event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED

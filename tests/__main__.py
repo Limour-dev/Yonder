@@ -56,7 +56,7 @@ IMPACT = {
     'tests/test_spaces.py': {'tests.test_work_items'},
     'yonder/moderation.py': {*AUDIT, 'tests.test_market', 'tests.test_opportunities', 'tests.test_service', *SOCIAL, 'tests.test_identity'},
     'yonder/jury_pool.py': CONTRACTS | AUDIT | DISPUTE_CLI,
-    'yonder/delegation.py': {*AUDIT, 'tests.test_market', 'tests.test_fund', 'tests.test_extend', 'tests.test_delegation', 'tests.test_identity'},
+    'yonder/delegation.py': {*AUDIT, 'tests.test_market', 'tests.test_fund', 'tests.test_extend', 'tests.test_delegation', 'tests.test_subcontract', 'tests.test_identity'},
     'yonder/bounties.py': {*AUDIT, 'tests.test_market', 'tests.test_income', 'tests.test_identity'},
     'yonder/income.py': {*AUDIT, 'tests.test_market', 'tests.test_income', 'tests.test_fund', 'tests.test_dispute', 'tests.test_arbitration',
                          'tests.test_abandon', 'tests.test_service', 'tests.test_identity',

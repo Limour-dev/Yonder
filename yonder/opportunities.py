@@ -107,10 +107,10 @@ def eligible(db, actor, row, terms, now):
         return False
     if 'arbitration' in terms and not available(db, terms['arbitration']):
         return False
-    if 'draw' in terms.get('arbitration', {}):
+    if 'official' in terms or terms.get('sponsorship_count'):
         if not jury_pool.sufficient(db, row['task_id'], row['publisher'], terms, actor):
             return False
-    if row['parent_attempt_id'] and jury_pool.judging_upstream(db, row['task_id'], actor):
+    if 'draw' in terms.get('arbitration', {}) and jury_pool.judging_tree(db, row['task_id'], actor):
         return False
     if terms['eligible'] == 'one_other_member':
         return True

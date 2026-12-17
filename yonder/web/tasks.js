@@ -18,7 +18,7 @@ function timingError(data) {
   const roster = [...panel, ...reserves, ...appeal];
   if (roster.length) {
     if (draftBudget) return '公款单从自愿池独立抽席，请清空预定名单。';
-    if (data.allow_subcontract || draftParent) return '仲裁仅适用于不能分包的独立委托。';
+    if (data.allow_subcontract || draftParent) return '分包主单与子单从自愿池独立抽席，请清空预定名单。';
     if (panel.length !== 3 || new Set(roster).size !== roster.length || roster.some(id => !/^[a-f0-9]{32}$/.test(id) || id === member || id === data.target_member_id)) {
       return '须有三名初审仲裁员。各名单 ID 须完整、不重复，不能包含本人或指定接单者。';
     }
@@ -51,8 +51,14 @@ function fallbackTerms({fallback_seconds, appeal_seconds}, official) {
     '所有和解、无裁及非完整履约裁决均将追加与历史罚押退回原主。本轮全退押。' +
     (appeal_seconds ? '申诉期不缩短，初审分歧至少等到申诉期满；申诉后重新计时，复审无多数维持有效初裁。' : '');
 }
-function timedTerms(data, official, draw = official) {
-  const arbitration = draw ? '公款或含公众追加：须有三名独立志愿者。异议立即抽三席，向待投席位开放明文交付和异议；回避另抽。两票退款同额或三票分歧后可在 48 小时内申诉一次，复审另抽三人，可读申诉理由。两票同额立即结算；复审无多数维持有效初裁。零退款裁决为完整履约。人手不足可能无裁、无报酬。' :
+function signedTerms(row) {
+  const {terms, jury_ready} = row;
+  const shortage = jury_ready === false ? '按你接单复核，目前独立志愿者不足三人。' : '';
+  return shortage + timedTerms(timedOptions(terms), terms.official, !!terms.arbitration?.draw, terms.sponsorship_count);
+}
+function timedTerms(data, official, draw = official || data.allow_subcontract || draftParent, sponsored = false) {
+  const gate = official || sponsored ? '公款或含公众追加：须有三名独立志愿者。' : '自筹分包主单与子单：独立志愿者不足三人仍可签约。';
+  const arbitration = draw ? gate + '异议立即抽三席，向待投席位开放明文交付和异议；同一任务树相关方回避，另抽补位。两票退款同额或三票分歧后可在 48 小时内申诉一次，复审另抽三人，可读申诉理由。复审两票同额立即结算，无多数维持有效初裁。零退款裁决为完整履约。人手不足，做完也可能无裁、无报酬。' :
     data.juror_ids ? arbitrationTerms(data) : '无仲裁，做完也可能因异议未解而无报酬。若待接时获公众追加，新版改为异议自动抽席，待投者可读明文交付与异议。';
   const seconds = data.duration_seconds || 86400;
   return `限时 ${seconds} 秒 · 单人独占，接单起计，停机计时。截止前提交即停表，超时能重开时押金全转赏金，否则全退。` +
@@ -546,7 +552,7 @@ async function show(task_id, expectedAttempt, expectedVersion, comparison) {
   const sealed = row.submission && looksSealed(row.submission.body);
   $('body').textContent = sealed ? '疑似加密交付。请用 CLI 解密、核对并验收，不要向网页提供解密私钥。' : row.submission?.body || '';
   const deadline = row.deadline_at ? (row.state === 'working' ? ` · 执行截止 ${row.deadline_at}` : ' · 执行已停表') : '';
-  $('terms').textContent = timedTerms(timedOptions(row.terms), row.terms.official, row.terms.arbitration?.draw) + deadline;
+  $('terms').textContent = signedTerms(row) + deadline;
   if (row.state === 'open') $('terms').textContent += ` · 待接截止 ${row.terms.open_until}`;
   $('terms').textContent += ` · 执行总窗截止 ${row.terms.execution_until}`;
   $('reviewWindow').hidden = !row.claimable_at;
@@ -687,7 +693,7 @@ $('claim').onsubmit = event => {
   event.preventDefault();
   const {task_id, version, terms, deposit_g} = task;
   const data = {task_id, version, ...timedOptions(terms)};
-  const warning = '\n' + timedTerms(data, terms.official, terms.arbitration?.draw);
+  const warning = '\n' + signedTerms(task);
   commit('take', data, `确认按 v${version} 接单并锁定 ${money(deposit_g)}？${warning}`);
 };
 $('decline').onclick = () => commit('decline-priority', {task_id: task.task_id, version: task.version},

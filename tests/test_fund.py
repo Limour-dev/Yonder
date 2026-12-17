@@ -92,6 +92,37 @@ class Fund(GuildTest):
         self.assertTrue(self.read(self.c, 'show', **task)['arbitration']['upheld_initial'])
         self.check_fund(200, 400, 0, 300)
 
+    def test_grandchild_excludes_root_funding_and_revoked_parent_proxy(self):
+        self.allocate()
+        tree = dict(allow_subcontract=True)
+        for key in (self.a, self.b, self.c):
+            self.call(key, 'volunteer-jury')
+        related = self.add_jury(4)
+        sponsor, worker, proxy, last = related.values()
+        root = dict(task_id=self.call(self.b, 'post', POST | self.project | tree)['task_id'])
+        self.call(sponsor, 'sponsor', root | dict(amount_g=10, version=1))
+        main = self.call(self.c, 'take', root | tree | dict(version=2))
+        child = self.call(self.c, 'post', POST | tree | dict(parent_attempt_id=main['attempt_id']))
+        middle = self.call(worker, 'take', tree | dict(task_id=child['task_id'], version=1))
+        grant = self.call(worker, 'delegate', dict(attempt_id=middle['attempt_id'], agent_id=self.read(proxy, 'me')['member_id'],
+                                                  permission='submit', duration_seconds=30))
+        self.call(worker, 'revoke-delegation', dict(delegation_id=grant['delegation_id']))
+        leaf = self.call(worker, 'post', POST | dict(parent_attempt_id=middle['attempt_id']))
+        task = dict(task_id=leaf['task_id'])
+        departed = next(iter(self.jury.values()))
+        self.call(departed, 'withdraw-jury')
+        # Only two remain. The leaf is self-funded, not a budget task.
+        self.assertFalse(self.read(last, 'show', **task)['jury_ready'])
+        work = dict(attempt_id=self.call(last, 'take', task | dict(version=1))['attempt_id'])
+        self.call(departed, 'volunteer-jury', key='back')
+        self.call(last, 'submit', work | dict(body='leaf only'))
+        self.call(worker, 'dispute', work | dict(body='incomplete'))
+        for key in (self.a, self.b, self.c, sponsor, proxy):
+            self.assertNotIn('submission', self.read(key, 'show', **task))
+        for key in self.jury.values():
+            self.assertEqual(self.read(key, 'show', **task)['submission']['body'], 'leaf only')
+        self.assert_ledger(10900)
+
     def test_sponsored_draw_filters_grants_and_children_then_redraws_without_repeats(self):
         agents = self.add_jury(2)
         agent, child_worker = agents
