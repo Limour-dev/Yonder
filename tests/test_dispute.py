@@ -108,7 +108,7 @@ class Dispute(ContractCase):
         self.reject('forbidden', self.c, 'settle', confirm)
         self.reject('forbidden', self.b, 'settle', confirm)
         self.reject('state_changed', self.a, 'settle', confirm | {'publisher_refund_g': 1})
-        self.now = at(3600 + 259199, 999999)
+        self.now = at(3600 + 259199, 999)
         self.assertEqual(self.call(None, 'scan'), 0)
         for actor in (self.a, self.b):
             row = self.call(actor, 'show', self.task)
@@ -124,8 +124,8 @@ class Dispute(ContractCase):
         listing, = self.call(self.c, 'court', {'before': 0})['items']
         self.assertEqual(listing['state'], 'disputed')
         self.assertNotIn('private', str(listing))
-        # One microsecond short of 73 h at 10 G/day, still no release.
-        remainder = 36_000_000_000 - 10
+        # One millisecond short of 73 h at 10 G/day, still no release.
+        remainder = 36_000_000 - 10
         self.assert_assets(self.a, 500, frozen=500, escrow=500, pending=30, remainder=remainder)
         self.assert_assets(self.b, 900, frozen=100, escrow=100, pending=30, remainder=remainder)
         receipt = self.call(self.a, 'settle', confirm)
@@ -215,7 +215,7 @@ class Dispute(ContractCase):
         offer = self.call(self.a, 'propose', proposal)
         confirm = self.confirmation(offer)
         with connect(self.path) as db:
-            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='settle'
+            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action=15
                           BEGIN SELECT RAISE(ABORT,'after transfers'); END''')
             with self.assertRaises(sqlite3.IntegrityError):
                 self.call(self.b, 'settle', confirm)
@@ -279,7 +279,7 @@ class SettlementCompetition(ContractCase):
         for delta in (-1, 0, 1):
             last = 'reconfirm' if delta < 0 else 'scan'
             for first in ('race', 'confirm', 'replace', last):
-                with self.subTest(microseconds=delta, first=first):
+                with self.subTest(milliseconds=delta, first=first):
                     self.compete(delta, first)
 
     def race_offers(self, delta, first):
@@ -454,7 +454,7 @@ class ReviewWindow(ContractCase):
         tied = deliver('tie', 60)
         reverse = deliver('reverse', 30, self.b, self.a)
         defaults = [deliver(str(i)) for i in range(20)]
-        self.now = at(59, 999999)
+        self.now = at(59, 999)
         self.assertEqual(windows(self.a), {'publisher': {'upcoming': first | {'count': 23}},
                                            'worker': {'ready': reverse | {'count': 1}}})
         self.now = at(60)
@@ -521,7 +521,7 @@ class ReviewCompetition(ContractCase):
     def test_late_scan_rolls_back_both_events_then_refunds_every_source(self):
         self.now = at(500 + 172800)
         with connect(self.path) as db:
-            db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='fallback-dispute'
+            db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action=6
                           BEGIN SELECT RAISE(ABORT,'after transfers'); END""")
             with self.assertRaises(sqlite3.IntegrityError):
                 self.call(None, 'scan')

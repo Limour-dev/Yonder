@@ -11,7 +11,7 @@ from zipfile import ZipFile, ZipInfo
 from cryptography.exceptions import InvalidSignature
 
 from tests.field_capture import ROLES, Mismatch, add_commands, expect, load, require, run_collector, signed_report
-from yonder.common import encode, hex_id, valid_id, private_file
+from yonder.common import encode, hex_id, iso_time, valid_id, private_file
 from yonder.identity import fingerprint
 from yonder.store import connect
 
@@ -46,7 +46,7 @@ def verify(db, files):
         phase, member = record['phase'], record['member']
         require(phase in ROLES and phase not in reports, 'unknown or duplicate phase')
         require(record['guild'] == hex_id(guild) and valid_id(member) and db.execute('''SELECT 1 FROM credentials
-            WHERE member_id=? AND key_hash=? AND revoked_at IS NULL''', (int(member, 16), fingerprint(public))).fetchone(),
+            WHERE member_id=? AND key_hash=? AND revoked_at IS NULL''', (int(member, 16), bytes.fromhex(fingerprint(public)))).fetchone(),
             'wrong guild or inactive signing key')
         require(actors.setdefault(ROLES[phase], member) == member, 'role changed identity')
         reports[phase] = record['facts']
@@ -60,8 +60,8 @@ def verify(db, files):
         FROM tasks t JOIN attempts w ON w.id=t.current_attempt
         JOIN contracts k ON k.task_id=t.id AND k.version=t.version
         JOIN submissions s ON s.attempt_id=w.id
-        JOIN events e ON e.action='accept' AND e.object_id=w.id AND e.actor=t.publisher
-        WHERE t.version=1 AND t.state='completed' ORDER BY t.seq''').fetchall()
+        JOIN events e ON e.action=9 AND e.object_id=w.id AND e.actor=t.publisher
+        WHERE t.version=1 AND t.state=3 ORDER BY t.seq''').fetchall()
     require(len(paid) == 2, 'expected two manual acceptances')
     main, child = paid
     expect(main, publisher=a, worker=b, reward_g=500, deposit_g=100, parent_attempt_id=None)
@@ -73,13 +73,15 @@ def verify(db, files):
                         (a, b, main['paid_at'])).fetchall()
     require(len(failed) == 1, 'missing or ambiguous private control')
     failure, abandoned = failed[0]
-    source = db.execute('''SELECT article_id FROM articles, members WHERE author=? AND members.id=?
-        AND published_at>=? AND published_at<joined_at''', (a, d, main['paid_at'])).fetchall()
+    # Use append order, not a rounded publication timestamp (or a same-ms tie).
+    source = db.execute('''SELECT article_id FROM articles JOIN events p ON p.id=article_id
+        JOIN events paid ON paid.id=? JOIN events joined ON joined.actor=? AND joined.action=31
+        WHERE author=? AND paid.rowid<p.rowid AND p.rowid<joined.rowid''', (main['event'], d, a)).fetchall()
     require(len(source) == 1, 'expected one post-acceptance source published before D joined')
     parent = main['attempt']
-    delivery = dict(parent=parent, submitted_at=main['submitted_at'])
+    delivery = dict(parent=parent, submitted_at=iso_time(main['submitted_at']))
     expected = dict(offer=dict(parent=parent, child_task=child['task']),
-                    resume=dict(parent=parent, child=child['attempt'], deadline=main['deadline_at']),
+                    resume=dict(parent=parent, child=child['attempt'], deadline=iso_time(main['deadline_at'])),
                     submitted=delivery, review=delivery, publisher=dict(main_event=main['event']),
                     contractor=dict(main_event=main['event'], child_event=child['event']),
                     helper=dict(child_event=child['event']),

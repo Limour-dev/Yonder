@@ -11,7 +11,7 @@ MAX_DURATION = 2**31 - 1  # positive signed 32-bit seconds; not a policy default
 MAX_EXCLUSIONS = 64
 PAGE_SIZE = 20
 
-# Lengths in Unicode code points. IDs and stored invite digests are hex strings.
+# Lengths in Unicode code points. IDs and digests are hex strings on the wire.
 FIELDS = {
     **bounties.FIELDS,
     **delegation.FIELDS,

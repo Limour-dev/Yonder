@@ -168,7 +168,7 @@ class Cancellation(ContractCase):
         self.now = DUE
         self.call(None, 'scan')
         self.assertTrue(self.show()['can_cancel'])
-        self.assert_assets(self.b, 1000, remainder=600_000_000)
+        self.assert_assets(self.b, 1000, remainder=600_000)
         self.assertEqual(self.read(self.b, 'credit')['credit']['samples'], 0)
         self.assertEqual(self.show()['terms']['non_delivery'], 'refund_without_fault_v1')
         request = self.a, 'cancel', self.task | {'version': 2}
@@ -177,7 +177,7 @@ class Cancellation(ContractCase):
         self.assertEqual(receipt['publisher_refund_g'], 500)
         self.assertEqual(self.show()['closing']['prior_forfeit_g'], 0)
         for actor in (self.a, self.b):
-            self.assert_assets(actor, 1000, remainder=600_000_000)
+            self.assert_assets(actor, 1000, remainder=600_000)
         self.assert_ledger(2000)
 
     def test_full_deposit_return_allows_reopened_cancellation(self):

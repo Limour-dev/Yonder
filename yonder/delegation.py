@@ -3,6 +3,7 @@
 import json
 
 from . import jury_pool
+from .codes import PERMISSION
 from .common import deadline_after
 from .outages import tick
 from .store import Problem
@@ -15,11 +16,11 @@ FIELDS = {
     'proxy-extend': {'delegation_id': 16, 'add_deposit_g': int},
 }
 GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.deadline_at,e.id closing_event_id,
-                   CASE WHEN e.action='revoke-delegation' THEN 'revoked'
+                   CASE WHEN e.action=30 THEN 'revoked'
                         WHEN e.id IS NOT NULL THEN 'used'
                         WHEN g.expires_at<=?1 THEN 'expired'
-                        WHEN t.current_attempt IS NOT g.attempt_id OR t.state!='working' OR a.deadline_at<=?2
-                             OR (g.permission='extend' AND g.amount_g!=(SELECT sum(amount_g) FROM transfers
+                        WHEN t.current_attempt IS NOT g.attempt_id OR t.state!=1 OR a.deadline_at<=?2
+                             OR (g.permission=1 AND g.amount_g!=(SELECT sum(amount_g) FROM transfers
                                   WHERE destination=g.attempt_id)) THEN 'stale'
                         ELSE 'active' END state
             FROM delegations g JOIN effective_attempts a ON a.id=g.attempt_id
@@ -32,6 +33,7 @@ def query(db, actor, before, now, page, execution_clock_ok):
     result = page(db, GRANTS + ''' WHERE (g.principal_id=?3 OR g.agent_id=?3) AND (?4=0 OR g.seq<?4)
                                    ORDER BY g.seq DESC LIMIT ?''', (now, tick(db, now), actor, before))
     for grant in result['items']:
+        grant['permission'] = PERMISSION[grant['permission']]
         grant['can_revoke'] = (actor == grant['principal_id'] and grant['closing_event_id'] is None
                                and now >= grant['issued_at'])
         attempt = dict(attempt_id=grant['attempt_id'], worker=grant['principal_id'], taken_at=grant.pop('taken_at'))
@@ -57,7 +59,7 @@ def grant(db, actor, data, event, now, row):
         raise Problem('invalid_fields', 'authorize submit without spending or one exact extension')
     expiry = deadline_after(now, data['duration_seconds'])
     db.execute('''INSERT INTO delegations(delegation_id,principal_id,agent_id,attempt_id,permission,amount_g,expires_at)
-                  VALUES (?,?,?,?,?,?,?)''', (event, actor, agent, row['attempt_id'], permission, amount, expiry))
+                  VALUES (?,?,?,?,?,?,?)''', (event, actor, agent, row['attempt_id'], PERMISSION.index(permission), amount, expiry))
     return event, dict(data, delegation_id=event, principal_id=actor, expires_at=expiry)
 
 
@@ -66,6 +68,7 @@ def authorize(db, actor, action, data, now):
     revoke = action == 'revoke-delegation'
     if not grant or grant['principal_id' if revoke else 'agent_id'] != actor:
         raise Problem('not_found', 'check delegation ID', 404)
+    grant = dict(grant, permission=PERMISSION[grant['permission']])
     if not revoke and (action != 'proxy-' + grant['permission'] or data.get('add_deposit_g', 0) != grant['amount_g']):
         raise Problem('forbidden', 'check permission and authorized amount', 403)
     if grant['closing_event_id'] or (not revoke and grant['state'] != 'active'):

@@ -125,7 +125,7 @@ class GroupPolls(GuildTest):
 
     def test_turnout_only_until_deadline_and_replay_afterwards(self):
         ref = self.start()
-        self.now = '2030-01-02T03:05:04.999999+00:00'
+        self.now = '2030-01-02T03:05:04.999+00:00'
         vote = ref | dict(choice='abstain', body='need more detail', share_with_group=True)
         receipt = self.call(self.c, 'poll-vote', vote)
         self.assertEqual(self.call(self.c, 'poll', ref)['my_reason'], vote['body'])

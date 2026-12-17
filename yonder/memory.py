@@ -29,7 +29,7 @@ def query(db, actor, action, data, page):
         return dict(member_id=actor, memory_id=data['memory_id'],
                     ciphertext='ym2:' + base64.b64encode(row['payload']).decode())
     before = data['before']
-    listing = page(db, '''SELECT seq,memory_id,created_at,lower(hex(substr(payload,1,12))) iv,length(payload) AS size_bytes
+    listing = page(db, '''SELECT seq,memory_id,created_at*1000 created_at,lower(hex(substr(payload,1,12))) iv,length(payload) AS size_bytes
                           FROM memories WHERE owner=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
                    (actor, before, before))
     return listing | dict(member_id=actor, usage=usage(db, actor))
@@ -50,5 +50,5 @@ def mutate(db, actor, action, data, now):
     if used['items'] >= MAX_ITEMS or used['used_bytes'] + len(payload) > MAX_BYTES:
         raise Problem('memory_full', 'check item and byte limits; export before forgetting', 409)
     db.execute('INSERT INTO memories(owner,memory_id,created_at,payload) VALUES (?,?,?,?)',
-               (actor, mid, now, payload))
+               (actor, mid, now // 1000, payload))
     return mid, dict(memory_id=mid, size_bytes=len(payload))

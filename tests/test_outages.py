@@ -37,7 +37,7 @@ class Outages(ContractCase):
         with self.assertRaises(ValueError):
             self.resume(at(9, 123), at(2 * DAY))
         report = self.resume(at(DAY + 61), at(2 * DAY + 61))
-        self.assertEqual(report['outages']['compensated_us'], 2 * DAY * 10**6 + 333)
+        self.assertEqual(report['outages']['compensated_ms'], 2 * DAY * 1000 + 333)
         self.assertEqual(self.call(*extension), receipt)
         self.assertEqual(self.show()['initial_deadline_at'], at(DAY + 60, 333))
         self.assertEqual(self.read(self.b, 'work', before=0)['items'][0]['deadline_at'], at(2 * DAY + 90, 333))

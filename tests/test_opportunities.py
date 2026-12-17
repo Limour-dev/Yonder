@@ -5,6 +5,7 @@ from unittest.mock import patch
 from tests.contracts import at
 from tests.guild import GuildTest, POST
 from yonder import opportunities, service, store
+from yonder.common import epoch_ms
 
 
 class Opportunities(GuildTest):
@@ -37,6 +38,7 @@ class Opportunities(GuildTest):
         self.call(self.b, 'set-preferences', filters | dict(ack_storage=True), 'both')
 
         def compare(now):
+            now = epoch_ms(now)
             with store.connect(self.path, readonly=True) as db:
                 db.execute('BEGIN')
                 for action, data in [('list', filters | dict(sort='reward', before=0)),
@@ -105,7 +107,7 @@ class Opportunities(GuildTest):
             self.assertIn(collision['task_id'], candidates)
             self.assertNotIn(miss['task_id'], candidates)
             # A different Unicode database could have folded the same title differently.
-            db.execute("UPDATE open_signatures SET unicode_version='different',chars=0,pairs=0")
+            db.execute("UPDATE open_signatures SET unicode_version=1,chars=0,pairs=0")
         self.assertEqual([r['task_id'] for r in self.alerts(self.b)['items']], hits[::-1])
         self.reject('state_changed', self.b, 'bookmark', collision)
         self.assertEqual(self.call(self.b, 'lobby', dict(skip_tasks=True))['opportunities']['total'], len(hits))
@@ -145,7 +147,7 @@ class Opportunities(GuildTest):
         store.backup(self.path, restored)
         self.path = restored
         with store.connect(self.path) as db:
-            self.assertEqual({r[0] for r in db.execute('SELECT key FROM open_keys')}, {'tag:潮汐', 'lang:ja'})
+            self.assertEqual(set(map(tuple, db.execute('SELECT kind,key FROM open_keys'))), {(0, '潮汐'), (1, 'ja')})
         self.assertEqual(self.alerts(self.b)['total'], 0)
         self.call(self.b, 'subscribe', dict(keyword='TEXT'))
         reopened, = self.alerts(self.b)['items']
@@ -770,7 +772,7 @@ class Opportunities(GuildTest):
         self.assertEqual(self.call(self.b, 'work', {'before': 0})['items'][1]['attempt_id'], current['attempt_id'])
         self.assertEqual(self.call(self.c, 'lobby')['work'], {'total': 0, 'first': None})
 
-        self.now = at(119, 999999)
+        self.now = at(119, 999)
         last_instant = self.call(self.b, 'lobby', {'skip_tasks': True})['work']['next_working']
         self.assertEqual(last_instant['remaining_seconds'], 0)
         self.assertFalse(last_instant['pending_timeout'])

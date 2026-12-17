@@ -1,6 +1,7 @@
 """Space-local experiment journal. A review adds evidence, never a verdict."""
 
 from . import spaces
+from .codes import label
 from .common import BASES, EVIDENCE, EXPERIMENT, FINDINGS
 from .store import Problem
 
@@ -17,7 +18,7 @@ MISSING = ('not_found', 'refresh experiments in this space', 404)
 BYLINE = 'e.actor AS author_id,e.created_at AS recorded_at'
 FLAGS = '''EXISTS (SELECT 1 FROM experiment_reviews r WHERE r.experiment_id=x.experiment_id) AS has_reviews,
            EXISTS (SELECT 1 FROM experiment_reviews r WHERE r.experiment_id=x.experiment_id
-                   AND r.finding='counterexample') AS has_counterexample'''
+                   AND r.finding=1) AS has_counterexample'''
 
 
 def check_work(db, data):
@@ -57,7 +58,7 @@ def mutate(db, actor, action, data, event):
         raise Problem('invalid_fields', 'check finding and basis in review-experiment')
     db.execute('''INSERT INTO experiment_reviews(review_id,experiment_id,finding,basis,conditions,observations,sources)
                   VALUES (:event,:experiment_id,:finding,:basis,:conditions,:observations,:sources)''',
-               data | {'event': event})
+               data | dict(event=event, finding=FINDINGS.index(data['finding']), basis=BASES.index(data['basis'])))
     return ref, dict(space_id=ref, experiment_id=data['experiment_id'], review_id=event)
 
 
@@ -75,7 +76,8 @@ def query(db, actor, action, data, page):
     if action == 'experiment-reviews':
         original(db, data)  # Check the parent in this space even for an empty page.
         parent = data['experiment_id']
-        sql = f'''SELECT r.review_id,{BYLINE},r.finding,r.basis,r.conditions,r.observations,r.sources
+        sql = f'''SELECT r.review_id,{BYLINE},{label('r.finding', FINDINGS)} finding,
+                         {label('r.basis', BASES)} basis,r.conditions,r.observations,r.sources
                   FROM experiment_reviews r JOIN events e ON e.id=r.review_id WHERE r.experiment_id=?'''
         params = (parent,)
         if before:
@@ -97,8 +99,9 @@ def query(db, actor, action, data, page):
     if changes:
         # Pick one event per visible experiment before paging. A later reproduction
         # must not move an older counterexample up the counterexamples list.
-        finding = " AND r.finding='counterexample'" if focus == 'counterexamples' else ''
-        columns = ',latest.review_id,latest.finding,latest.basis,v.actor AS reviewer_id,v.created_at AS reviewed_at'
+        finding = ' AND r.finding=1' if focus == 'counterexamples' else ''
+        columns = f''',latest.review_id,{label('latest.finding', FINDINGS)} finding,{label('latest.basis', BASES)} basis,
+                      v.actor AS reviewer_id,v.created_at AS reviewed_at'''
         joins = f'''JOIN experiment_reviews latest ON latest.seq=(
                         SELECT r.seq FROM experiment_reviews r WHERE r.experiment_id=x.experiment_id{finding}
                         ORDER BY r.seq DESC LIMIT 1)
@@ -120,7 +123,7 @@ def query(db, actor, action, data, page):
         sql += ' AND (x.failed_attempts IS NOT NULL OR has_counterexample)'
     if focus == 'needs-firsthand':
         sql += """ AND NOT EXISTS (SELECT 1 FROM experiment_reviews r
-                                   WHERE r.experiment_id=x.experiment_id AND r.basis='firsthand')"""
+                                   WHERE r.experiment_id=x.experiment_id AND r.basis=0)"""
     order, cursor = ('latest.seq', 'review_id') if changes else ('x.seq', 'experiment_id')
     if before:
         # Resolve the immutable event, even if this experiment was reviewed again.

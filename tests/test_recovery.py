@@ -11,7 +11,7 @@ from yonder.store import DB_NAME, initialize
 
 
 def source_time():
-    return '2020-01-01T00:00:00.000000+00:00'
+    return '2020-01-01T00:00:00.000+00:00'
 
 
 def serve_source():
@@ -52,7 +52,7 @@ class NodeRecovery(RecoveryCase):
         with store.connect(restored) as db:
             guard = db.execute("SELECT sql FROM sqlite_master WHERE name='immutable_transfers_UPDATE'").fetchone()[0]
             db.execute('DROP TRIGGER immutable_transfers_UPDATE')
-            db.execute("UPDATE transfers SET reference=999999 WHERE kind='bounty_fund'")
+            db.execute("UPDATE transfers SET reference=999999 WHERE kind=12")
             db.execute(guard)
             store.check_database(db)
         before = (restored / DB_NAME).read_bytes()

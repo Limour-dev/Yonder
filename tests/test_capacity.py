@@ -114,7 +114,7 @@ class WriteTiming(GuildTest):
         self.assertEqual(stats['wal_closed_bytes'], 0)
         self.assertEqual(len(self.call(self.c, 'postings', {'before': 0})['items']), 2)
         with connect(self.path, readonly=True) as db:
-            self.assertEqual(db.execute("SELECT count(*) FROM accounts WHERE kind='reward'").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT count(*) FROM accounts WHERE kind=1").fetchone()[0], 2)
         self.assert_ledger(2000)
 
     def test_fresh_connections_in_both_controls(self):
@@ -197,7 +197,7 @@ class WriterRecovery(ContractCase):
         class FaultyWriter(sqlite3.Connection):
             def commit(db):
                 # The receipt and funding are already in this transaction.
-                result, = db.execute("SELECT result FROM events WHERE action='post'").fetchone()
+                result, = db.execute("SELECT result FROM events WHERE action=7").fetchone()
                 attempted.append(wire_ids(json.loads(result)))
                 fail_commit(db, committed=committed)
 
@@ -265,8 +265,8 @@ class WriterRecovery(ContractCase):
         row = self.show()
         self.assertEqual((row['state'], row['version'], row['reward_g']), ('open', 2, 500))
         with connect(self.path, readonly=True) as db:
-            self.assertEqual(db.execute("SELECT count(*) FROM events WHERE action='timeout'").fetchone()[0], 1)
-            self.assertEqual(db.execute("SELECT count(*) FROM transfers WHERE kind='return'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM events WHERE action=1").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM transfers WHERE kind=1").fetchone()[0], 1)
         self.assert_ledger(2000)
 
     def test_failed_replay_rollback_and_schema_recheck(self):

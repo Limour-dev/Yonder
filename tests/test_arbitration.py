@@ -231,7 +231,7 @@ class Arbitration(ContractCase):
         self.now = at(15, -1)
         self.hidden(self.c)
         self.reject('clock_error', last, 'vote', self.vote)
-        self.now = at(39, 999999)
+        self.now = at(39, 999)
         view = self.call(self.c, 'show', self.task)
         self.assertEqual(view['arbitration']['release_at'], at(40))
         self.assertIsNone(view['dispute']['actor'])
@@ -376,7 +376,7 @@ class Arbitration(ContractCase):
         self.initial((0, 0))
         self.now = at(172800)
         with connect(self.path) as db:
-            db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='award-dispute'
+            db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action=5
                           BEGIN SELECT RAISE(ABORT,'after transfers'); END""")
             with self.assertRaises(sqlite3.IntegrityError):
                 self.call(None, 'scan')

@@ -27,7 +27,7 @@ class Identity(ClientCase):
         self.member = Member.load(self.file)
 
     def test_only_signing_key_fingerprint_is_bound(self):
-        expected = hashlib.sha256(self.member.public).hexdigest()
+        expected = hashlib.sha256(self.member.public).digest()
         with connect(self.guild) as db:
             row = db.execute('SELECT key_hash FROM credentials WHERE member_id=?',
                              (self.joined['member_id'],)).fetchone()

@@ -2,6 +2,7 @@
 
 from difflib import unified_diff
 
+from .codes import OFFER
 from .common import deadline_after
 from .social import membership
 from .store import Problem
@@ -49,7 +50,7 @@ def backup_for(db, ref, actor, now):
     row = db.execute('''SELECT b.offer_id,b.member_id,b.invitee_id,b.expires_at,b.accepted_at,i.offer_id AS sent_offer_id
                         FROM space_offers b JOIN spaces s USING(space_id)
                         LEFT JOIN space_offers i ON i.backup_id=b.offer_id
-                        WHERE b.space_id=? AND b.kind='backup' AND b.expires_at>?
+                        WHERE b.space_id=? AND b.kind=2 AND b.expires_at>?
                           AND ? IN (b.member_id,s.maintainer_id)''', (ref, now, actor)).fetchone()
     return dict(row) if row else None
 
@@ -57,7 +58,7 @@ def backup_for(db, ref, actor, now):
 def use_backup(db, actor, data, event, now):
     grant = data['offer_id']
     row = db.execute('''SELECT space_id,invitee_id,expires_at FROM space_offers
-                        WHERE offer_id=? AND member_id=? AND kind='backup' AND accepted_at IS NOT NULL
+                        WHERE offer_id=? AND member_id=? AND kind=2 AND accepted_at IS NOT NULL
                           AND expires_at>?''', (grant, actor, now)).fetchone()
     if not row:
         raise Problem(*MISSING)
@@ -67,7 +68,7 @@ def use_backup(db, actor, data, event, now):
         raise Problem(*CHANGED)
     # Target and seat were reserved at nomination. No caller-supplied recipient or extension.
     db.execute('''INSERT INTO space_offers(offer_id,space_id,member_id,kind,offered_at,expires_at,backup_id)
-                  VALUES (?,?,?,'invite',?,?,?)''', (event, ref, peer, now, expires, grant))
+                  VALUES (?,?,?,0,?,?,?)''', (event, ref, peer, now, expires, grant))
     return ref, dict(space_id=ref, offer_id=event, kind='invite', member_id=peer, expires_at=expires, backup_id=grant)
 
 
@@ -80,7 +81,7 @@ def change_maintainer(db, ref, successor):
 def cancel_windows(db, ref, event, now):
     # Only a change in who participates (not a maintenance handover) ends a live trial.
     db.execute('''INSERT INTO window_stops(window_id,stop_id,reason,stopped_at)
-                  SELECT w.window_id,?,'cancelled',? FROM space_windows w
+                  SELECT w.window_id,?,1,? FROM space_windows w
                   LEFT JOIN window_starts USING(window_id) LEFT JOIN window_stops USING(window_id)
                   WHERE w.space_id=? AND stop_id IS NULL AND coalesce(closes_at,consent_until)>?''',
                (event, now, ref, now))
@@ -97,7 +98,7 @@ def decide(db, actor, data, event, now):
         raise Problem(*MISSING)
     if actor != row['maintainer_id' if response == 'withdraw' else 'member_id']:
         raise Problem('forbidden', 'check your role in this offer', 403)
-    ref, kind = row['space_id'], row['kind']
+    ref, kind = row['space_id'], OFFER[row['kind']]
     result = dict(space_id=ref, offer_id=offer, kind=kind, response=response)
     if response != 'withdraw' and (response == 'return') != (row['accepted_at'] is not None):
         raise Problem(*CHANGED)
@@ -157,7 +158,7 @@ def mutate(db, actor, action, data, event, now):
         if reply:
             locate(db, space, reply)
         db.execute('''INSERT INTO space_messages(message_id,space_id,version,sender,sent_at,body,reply_to_id)
-                      VALUES (?,?,?,?,?,?,?)''', (event, ref, space['version'], actor, now, data['body'], reply))
+                      VALUES (?,?,?,?,?,?,?)''', (event, ref, space['version'], actor, now // 1000, data['body'], reply))
         return ref, dict(space_id=ref, message_id=event, version=space['version'])
     managing = actor == space['maintainer_id']
     members = roster(db, ref)
@@ -183,7 +184,7 @@ def mutate(db, actor, action, data, event, now):
         db.execute('''UPDATE space_work SET successor_id=NULL,transfer_until=NULL,transfer_id=NULL,
                       snoozed_until=NULL,revision=revision+1
                       WHERE space_id=? AND successor_id=?''', (ref, actor))
-        db.execute('''UPDATE space_work SET status='open',claimant_id=NULL,expires_at=NULL,wait_id=NULL,revision=revision+1,
+        db.execute('''UPDATE space_work SET status=0,claimant_id=NULL,expires_at=NULL,wait_id=NULL,revision=revision+1,
                       successor_id=NULL,transfer_until=NULL,transfer_id=NULL,snoozed_until=NULL,checkpoint_id=NULL,
                       partner_id=NULL,partner_state=NULL,partner_until=NULL WHERE space_id=? AND claimant_id=?''',
                    (ref, actor))
@@ -210,12 +211,12 @@ def mutate(db, actor, action, data, event, now):
     # Count each reservation once, including before the backup accepts or sends.
     offers = db.execute('''SELECT kind,coalesce(invitee_id,member_id) AS target FROM space_offers
                            WHERE space_id=? AND backup_id IS NULL''', (ref,)).fetchall()
-    if any(o['target'] == target or (kind != 'invite' and o['kind'] == kind) for o in offers):
+    if any(o['target'] == target or (kind != 'invite' and OFFER[o['kind']] == kind) for o in offers):
         raise Problem(*CHANGED)
-    if kind != 'maintain' and len(members) + sum(o['kind'] != 'maintain' for o in offers) >= MAX_SEATS:
+    if kind != 'maintain' and len(members) + sum(OFFER[o['kind']] != 'maintain' for o in offers) >= MAX_SEATS:
         raise Problem('space_full', 'pending invitations also reserve seats', 409)
     db.execute('''INSERT INTO space_offers(offer_id,space_id,member_id,kind,offered_at,invitee_id,expires_at)
-                  VALUES (?,?,?,?,?,?,?)''', (event, ref, peer, kind, now, data.get('invitee_id'), expires))
+                  VALUES (?,?,?,?,?,?,?)''', (event, ref, peer, OFFER.index(kind), now, data.get('invitee_id'), expires))
     result = dict(space_id=ref, offer_id=event, kind=kind, member_id=peer)
     if expires:
         result.update(invitee_id=target, expires_at=expires)
@@ -237,7 +238,7 @@ def locate(db, space, message_id):
 
 def discussion(db, space, data, page):
     # A newcomer may see a fresh reply without learning even the ID of its parent.
-    sql = '''SELECT m.message_id,m.sender,m.sent_at,m.body,p.message_id AS reply_to_id
+    sql = '''SELECT m.message_id,m.sender,m.sent_at*1000 sent_at,m.body,p.message_id AS reply_to_id
              FROM space_messages m LEFT JOIN space_messages p
              ON p.message_id=m.reply_to_id AND p.space_id=m.space_id AND p.version>=?
              WHERE m.space_id=? AND m.version>=?'''
@@ -356,8 +357,8 @@ def query(db, actor, action, data, now, page):
             del result['room_id']
         result['member_ids'] = roster(db, ref)
         if actor == result['maintainer_id']:
-            result['outgoing'] = [dict(row) for row in db.execute('''SELECT offer_id,member_id,kind,offered_at
-                FROM space_offers WHERE space_id=? AND kind!='backup' AND backup_id IS NULL
+            result['outgoing'] = [dict(row, kind=OFFER[row['kind']]) for row in db.execute('''SELECT offer_id,member_id,kind,offered_at
+                FROM space_offers WHERE space_id=? AND kind!=2 AND backup_id IS NULL
                 ORDER BY offered_at DESC,offer_id DESC''', (ref,))]
         if backup := backup_for(db, ref, actor, now):
             result['backup'] = backup
@@ -382,6 +383,7 @@ def query(db, actor, action, data, now, page):
     result = page(db, sql, params, cursor=cursor)
     if action == 'space-offers':
         for item in result['items']:
+            item['kind'] = OFFER[item['kind']]
             for field in ('invitee_id', 'expires_at'):
                 if item[field] is None:
                     del item[field]

@@ -1,6 +1,7 @@
 """Member-visible transfer history and payment details."""
 
 from . import attempts
+from .codes import ACCOUNT, ACTIONS, TRANSFER
 
 
 def transfer_history(db, actor, page, before, event_id=None, task_id=None, payments=False, counterparty_id=None):
@@ -12,10 +13,10 @@ def transfer_history(db, actor, page, before, event_id=None, task_id=None, payme
     # An internal move affects both balances. System accounts have NULL owners;
     # use IS so issuance and rent never turn a delta into NULL.
     sql = f'''SELECT t.*,s.kind source_kind,d.kind destination_kind,e.created_at,{extra}
-                    t.amount_g * ((d.owner IS ?1 AND d.kind='wallet') -
-                                  (s.owner IS ?1 AND s.kind='wallet')) available_delta_g,
-                    t.amount_g * ((d.owner IS ?1 AND d.kind!='wallet') -
-                                  (s.owner IS ?1 AND s.kind!='wallet')) escrow_delta_g
+                    t.amount_g * ((d.owner IS ?1 AND d.kind=0) -
+                                  (s.owner IS ?1 AND s.kind=0)) available_delta_g,
+                    t.amount_g * ((d.owner IS ?1 AND d.kind!=0) -
+                                  (s.owner IS ?1 AND s.kind!=0)) escrow_delta_g
              FROM transfers t JOIN events e ON e.id=t.event_id
              JOIN accounts s ON s.id=t.source JOIN accounts d ON d.id=t.destination
              WHERE (?2=0 OR t.seq<?2) AND '''
@@ -40,12 +41,16 @@ def transfer_history(db, actor, page, before, event_id=None, task_id=None, payme
         if payments:
             # Unary + keeps SQLite from scanning every guild payment via
             # (kind,reference) instead of using the member's two endpoint indexes.
-            sql += " AND +t.kind='pay'"
+            sql += " AND +t.kind=3"
             if counterparty_id is not None:
                 sql += f' AND {peer}=?'
                 params += (counterparty_id,)
     result = page(db, sql + ' ORDER BY t.seq DESC LIMIT ?', params)
     rows = result['items']
+    for row in rows:
+        row['kind'] = TRANSFER[row['kind']]
+        for field in ('source_kind', 'destination_kind'):
+            row[field] = ACCOUNT[row[field]]
     if rows and not before and (task_id or (event_id and result['next_before'] is None)):
         if result['next_before'] is None:
             count = len(rows)
@@ -81,10 +86,10 @@ def payment_breakdown(db, actor, rows):
     marks = ','.join('?' for _ in payments)
     sql = f'''SELECT p.seq,f.amount_g,coalesce(r.amount_g,0),coalesce(k.amount_g,0)
               FROM transfers p JOIN events e ON e.id=p.event_id
-              LEFT JOIN transfers f ON f.kind='fund' AND f.reference=p.reference AND f.source=?1
-              LEFT JOIN transfers r ON r.kind='return' AND r.event_id=p.event_id AND r.destination=?1
+              LEFT JOIN transfers f ON f.kind=0 AND f.reference=p.reference AND f.source=?1
+              LEFT JOIN transfers r ON r.kind=1 AND r.event_id=p.event_id AND r.destination=?1
                   AND r.reference=CASE WHEN p.destination=?1 THEN e.object_id ELSE p.source END
-              LEFT JOIN transfers k ON k.kind='treasury' AND k.reference=p.reference
+              LEFT JOIN transfers k ON k.kind=11 AND k.reference=p.reference
               WHERE p.seq IN ({marks})'''
     for seq, funding, returned, treasury in db.execute(sql, (actor, *payments)):
         row = payments[seq]
@@ -106,16 +111,17 @@ def transfer_contexts(db, event_ids):
                      a.id attempt_id,t.version current_version
               FROM events e
               LEFT JOIN attempts a ON a.id=e.object_id AND e.action IN
-                  ('take','extend','proxy-extend','accept','settle','award-dispute','fallback-dispute','abandon','timeout')
+                  (8,13,14,9,15,5,6,10,1)
               LEFT JOIN sponsorships s ON s.event_id=e.id
-              JOIN tasks t ON t.id=CASE WHEN e.action IN ('post','cancel','expire-task','sponsor') THEN e.object_id
+              JOIN tasks t ON t.id=CASE WHEN e.action IN (7,16,2,17) THEN e.object_id
                                        ELSE a.task_id END
               JOIN contracts c ON c.task_id=t.id AND c.version=CASE e.action
-                  WHEN 'post' THEN 1 WHEN 'cancel' THEN t.version WHEN 'expire-task' THEN t.version WHEN 'sponsor' THEN s.version ELSE a.version END
+                  WHEN 7 THEN 1 WHEN 16 THEN t.version WHEN 2 THEN t.version WHEN 17 THEN s.version ELSE a.version END
               WHERE e.id IN ({marks})'''
     contexts = {}
     for row in db.execute(sql, tuple(event_ids)):
         context = dict(row)
+        context['action'] = ACTIONS[row['action']]
         event_id = context.pop('id')
         contexts[event_id] = context
     return contexts

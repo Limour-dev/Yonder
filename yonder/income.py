@@ -1,10 +1,8 @@
 """Trial basic income: project unissued entitlements from immutable ledger events."""
 
-from datetime import datetime, timedelta
-
+from .common import DAY_MS
 from .store import ISSUANCE, Problem, balance, transfer
 
-DAY_US = 86_400_000_000
 MAX_SPONSORSHIPS = 16
 
 # Funding and deposits move between the member's own accounts. Only actual
@@ -13,30 +11,31 @@ MAX_SPONSORSHIPS = 16
 # assets until paid. Each outstanding voluntary contribution reserves surplus.
 CHANGES = '''
     WITH changes(seq,delta,claimed,reserved) AS (
-        SELECT seq,amount_g,kind='ubi',0 FROM transfers
-        WHERE destination=?1 AND +kind IN ('grant','ubi','gift','pay','bounty_pay')
+        SELECT seq,amount_g,kind=7,0 FROM transfers
+        WHERE destination=?1 AND +kind IN (4,7,8,3,13) -- grant, UBI, gift, task and bounty pay
         UNION ALL
         SELECT t.seq,-t.amount_g,0,0 FROM transfers t
         WHERE t.source IN (SELECT id FROM accounts WHERE owner=?1)
-          AND +t.kind IN ('gift','bounty_pay')
+          AND +t.kind IN (8,13)
         UNION ALL
         -- Both pay and treasury can occur in one closing event. Charge the
         -- personal stake net of its refund once, not the whole reward pool.
         SELECT coalesce(p.seq,t.seq),coalesce(r.amount_g,0)-f.amount_g,0,0
         FROM transfers f
-        LEFT JOIN transfers p ON p.kind='pay' AND p.reference=f.reference
-        LEFT JOIN transfers t ON t.kind='treasury' AND t.reference=f.reference
-        LEFT JOIN transfers r ON r.kind='return' AND r.reference=f.destination
-        WHERE f.source=?1 AND +f.kind='fund'
+        LEFT JOIN transfers p ON p.kind=3 AND p.reference=f.reference
+        LEFT JOIN transfers t ON t.kind=11 AND t.reference=f.reference
+        LEFT JOIN transfers r ON r.kind=1 AND r.reference=f.destination
+        WHERE f.source=?1 AND +f.kind=0
           AND (p.seq IS NOT NULL OR t.seq IS NOT NULL)
         UNION ALL
         SELECT coalesce(p.seq,s.seq),iif(p.seq IS NULL,0,-s.amount_g),0,
-               iif(p.seq IS NULL AND s.kind='sponsor',s.amount_g,0)
+               iif(p.seq IS NULL AND s.kind=9,s.amount_g,0)
         FROM transfers s JOIN tasks t ON t.id=s.destination
-        LEFT JOIN transfers p ON p.kind='pay' AND p.reference=t.id
-        LEFT JOIN transfers r ON r.kind=s.kind || '_refund' AND r.reference=s.reference
+        LEFT JOIN transfers p ON p.kind=3 AND p.reference=t.id
+        -- Sponsor and forfeit refunds immediately follow their respective codes.
+        LEFT JOIN transfers r ON r.kind=s.kind+1 AND r.reference=s.reference
         WHERE s.source IN (SELECT id FROM accounts WHERE owner=?1)
-          AND +s.kind IN ('sponsor','forfeit') AND r.seq IS NULL
+          AND +s.kind IN (9,5) AND r.seq IS NULL
     )
     SELECT e.created_at,c.delta,c.claimed,c.reserved FROM changes c
     JOIN transfers t ON t.seq=c.seq JOIN events e ON e.id=t.event_id ORDER BY c.seq
@@ -52,12 +51,10 @@ def status(db, actor, now):
 
     def accrue(end):
         nonlocal pending, previous
-        instant = datetime.fromisoformat(end)
+        instant = end if previous is None else max(previous, end)
         if previous is not None:
-            # Never move the accrual cursor backwards on a server clock correction.
-            instant = max(previous, instant)
-            elapsed = (instant - previous) // timedelta(microseconds=1)
-            room = min(cap, limit - owned) * DAY_US - pending
+            elapsed = instant - previous
+            room = min(cap, limit - owned) * DAY_MS - pending
             pending += max(0, min(room, elapsed * policy['daily_g']))
         previous = instant
 
@@ -66,11 +63,11 @@ def status(db, actor, now):
         owned += delta
         reserved += held
         if claimed:
-            pending -= delta * DAY_US
-    if previous and datetime.fromisoformat(now) < previous:
+            pending -= delta * DAY_MS
+    if previous is not None and now < previous:
         raise Problem('clock_error', 'server time precedes an asset event', 409)
     accrue(now)
-    whole, remainder = divmod(pending, DAY_US)
+    whole, remainder = divmod(pending, DAY_MS)
     total = owned + whole
     available = balance(db, actor)
     surplus = max(0, total - reserved - policy['gift_threshold_g'])
@@ -80,7 +77,7 @@ def status(db, actor, now):
     if total >= limit:
         stopped.append('asset_limit')
     return dict(policy, as_of=now, available_g=available, owned_g=owned, pending_g=whole,
-                pending_remainder=remainder, units_per_g=DAY_US, total_whole_g=total, stopped_by=stopped,
+                pending_remainder=remainder, units_per_g=DAY_MS, total_whole_g=total, stopped_by=stopped,
                 reserved_sponsorship_g=reserved, giftable_g=min(available, surplus))
 
 

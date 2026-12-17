@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from .audit_checks import Records, require
 from .common import deadline_after, digest, encode
+from .store import request_digest
 from .outages import tick
 
 
@@ -24,7 +25,7 @@ def check_vote_request(db, event, data, fingerprint):
         request['deduction_g'] = v['deduction_g']
     if v['license_items']:
         request['license_items'] = v['license_items']
-    require(digest(encode(request).decode()) == fingerprint, 'ballots request')
+    require(request_digest(request) == fingerprint, 'ballots request')
 
 
 # Replay append-only records in event order, independently of request fingerprints.

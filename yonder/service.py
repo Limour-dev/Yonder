@@ -3,15 +3,18 @@
 import json
 import re
 from functools import partial
+from hashlib import sha256
 from random import randrange
 
 from . import (arbitration, attempts, bounties, delegation, fund, handoffs, income, jury_pool, library, memory,
                experiments, moderation, names, opportunities, peer_review, polls, social, spaces, windows, work_items)
 from .outages import project, tick
 from .opportunities import eligible, open_clock_ok, priority_active
-from .common import NAME_WRITES, SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor, wire_ids
+from .codes import ACTION
+from .common import (NAME_WRITES, SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, encode,
+                     epoch_ms, page_cursor, wire_ids)
 from .history import transfer_history
-from .store import ISSUANCE, Problem, connect, transfer, uid, utc_now, wallet
+from .store import INCOME_POLICY, ISSUANCE, Problem, connect, request_digest, transfer, uid, utc_now, wallet
 from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_execution_time, check_open_time, checked_task,
                           delegated_action, dispute_details, execution_clock_ok, next_extension,
                           cancel_task, own_forfeits, next_open_version, task_by_id, waiting_terms)
@@ -60,18 +63,18 @@ def contract_details(encoded):
 
 def register(db, key_hash, data, now):
     invitation = db.execute("SELECT invite_id FROM invite_status WHERE digest=? AND state='unused'",
-                            (digest(data['invite']),)).fetchone()
+                            (sha256(data['invite'].encode()).digest(),)).fetchone()
     if not invitation:
         raise Problem('invalid_invite', 'request a fresh unused invitation', 403)
     actor, credential = uid(db), uid(db)
     db.execute('INSERT INTO members VALUES (?,?,?)', (actor, invitation[0], now))
-    db.execute("INSERT INTO credentials VALUES (?,?,?,'login',NULL)", (credential, actor, key_hash))
-    db.execute("INSERT INTO accounts VALUES (?,'wallet',?)", (actor, actor))
+    db.execute("INSERT INTO credentials VALUES (?,?,?,0,NULL)", (credential, actor, key_hash))
+    db.execute("INSERT INTO accounts VALUES (?,0,?)", (actor, actor))
     return actor, credential
 
 
 def change_key(db, actor, credential, action, data, now):
-    recovery = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose='recovery' AND revoked_at IS NULL",
+    recovery = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL",
                           (actor,)).fetchone()
     if action == 'revoke-recovery':
         if not recovery or recovery[0] != data['recovery_id']:
@@ -87,7 +90,7 @@ def change_key(db, actor, credential, action, data, now):
             if not recovery or recovery[0] != credential:
                 raise Problem(*FORBIDDEN)
             db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, credential))
-            credential = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose='login' AND revoked_at IS NULL",
+            credential = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose=0 AND revoked_at IS NULL",
                                     (actor,)).fetchone()[0]
         elif data['credential_id'] != credential:
             raise Problem(*FORBIDDEN)
@@ -95,7 +98,7 @@ def change_key(db, actor, credential, action, data, now):
     replacement = uid(db)
     inserted = db.execute('''INSERT INTO credentials VALUES (?,?,?,?,NULL)
                              ON CONFLICT(key_hash) DO NOTHING''',
-                          (replacement, actor, data['new_key_hash'], 'recovery' if enrolling else 'login'))
+                          (replacement, actor, bytes.fromhex(data['new_key_hash']), int(enrolling)))
     if not inserted.rowcount:
         raise Problem('credential_used', 'replacement must be a fresh member key', 409)
     if enrolling:
@@ -115,11 +118,12 @@ def _execute(directory, key_hash, action, data, key, clock, connection):
     writing = action in WRITES
     with (connection if connection is not None else connect(directory)) as db:
         db.execute('BEGIN IMMEDIATE' if writing else 'BEGIN')
-        now = clock()
+        now = epoch_ms(clock())
+        key_hash = bytes.fromhex(key_hash)
         auth = db.execute('SELECT member_id,id,purpose,revoked_at FROM credentials WHERE key_hash=?',
                           (key_hash,)).fetchone()
         if auth and auth['revoked_at'] is None:
-            if auth['purpose'] == 'recovery' and action != 'recover':
+            if auth['purpose'] == 1 and action != 'recover':
                 raise Problem(*UNAUTHORIZED)
             actor, credential = auth['member_id'], auth['id']
         elif not auth and action == 'join':
@@ -128,7 +132,7 @@ def _execute(directory, key_hash, action, data, key, clock, connection):
             raise Problem(*UNAUTHORIZED)
 
         guild = dict(db.execute('SELECT * FROM genesis').fetchone())
-        origin = {name: guild[name] for name in ('node_id', 'guild_id', 'currency', 'policy')}
+        origin = dict(node_id=guild['node_id'], guild_id=guild['guild_id'], currency='G', policy=f'income-test-v{INCOME_POLICY}')
         if action in ('enroll-recovery', 'recover') and any(data[k] != v for k, v in (
                 ('node_id', guild['node_id']), ('guild_id', guild['guild_id']), ('member_id', actor))):
             raise Problem(*FORBIDDEN)
@@ -138,22 +142,22 @@ def _execute(directory, key_hash, action, data, key, clock, connection):
         if not writing:
             if action == 'me':
                 origin['credential_id'] = credential
-                recovery = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose='recovery' AND revoked_at IS NULL",
+                recovery = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL",
                                       (actor,)).fetchone()
                 if recovery:
                     origin['recovery_id'] = recovery[0]
             return project(db, origin | query(db, actor, action, data, now), now)
 
-        request_hash = digest(encode(data).decode())
-        scope = (actor, action, key)
+        request_hash = request_digest(data)
+        scope = (actor, ACTION[action], key)
         prior = db.execute('''SELECT request_hash,result FROM events
                               WHERE actor=? AND action=? AND request_key=?''', scope).fetchone()
         if prior:
             if prior['request_hash'] != request_hash:
                 raise Problem('idempotency_conflict', 'restore original input or use a new key', 409)
             if action == 'enroll-recovery' and not db.execute('''SELECT 1 FROM credentials
-                    WHERE member_id=? AND purpose='recovery' AND key_hash=? AND revoked_at IS NULL''',
-                    (actor, data['new_key_hash'])).fetchone():
+                    WHERE member_id=? AND purpose=1 AND key_hash=? AND revoked_at IS NULL''',
+                    (actor, bytes.fromhex(data['new_key_hash']))).fetchone():
                 raise Problem('credential_used', 'this recovery key is no longer active; use a fresh file', 409)
             receipt = json.loads(prior['result'])
             return project(db, receipt, receipt['at'])
@@ -203,7 +207,7 @@ def _execute(directory, key_hash, action, data, key, clock, connection):
             obj, changes = mutate(db, actor, action, data, guild, event, now)
         result = origin | changes | {'event_id': event, 'at': now}
         db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
-                   (event, actor, credential, action, key, request_hash, obj, now,
+                   (event, actor, credential, ACTION[action], key, request_hash, obj, now,
                     encode(result).decode()))
         project(db, result, now)
         db.commit()
@@ -322,7 +326,7 @@ def task_items(db, actor, action, data, now, funds, labels):
                    (t.state NOT IN ('working','submitted') OR ? IN (t.publisher,a.worker))'''
         params += (parent, actor)
     elif action == 'list':
-        sql += " AND t.base_state='open' AND t.publisher!=? AND c.deposit_g<=?"
+        sql += " AND t.base_state=0 AND t.publisher!=? AND c.deposit_g<=?"
         params += (actor, min(limit, data.get('max_deposit_g', limit)))
         if by_take_history:
             # An open task with a past take was reopened; a version bump alone proves nothing.
@@ -444,7 +448,7 @@ def query(db, actor, action, data, now, funds=None):
             **attempts.worker_counts(db, actor),
         }
     if action == 'invites':
-        return page(db, '''SELECT seq,invite_id,created_at,state FROM invite_status
+        return page(db, '''SELECT seq,invite_id,created_at*1000 created_at,state FROM invite_status
                            WHERE issuer=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
                     (actor, data['before'], data['before']))
     if action == 'ubi':
@@ -560,7 +564,7 @@ def mutate(db, actor, action, data, guild, event, now):
     if action == 'invite':
         invitation = uid(db)
         if not db.execute('INSERT OR IGNORE INTO invites VALUES (?,?,?,?)',
-                          (invitation, data['invite_hash'], actor, now)).rowcount:
+                          (invitation, bytes.fromhex(data['invite_hash']), actor, now // 1000)).rowcount:
             raise Problem('duplicate_invite', 'use a new invitation file', 409)
         return invitation, {'invite_id': invitation}
     if action == 'revoke-invite':
@@ -653,17 +657,17 @@ def mutate(db, actor, action, data, guild, event, now):
             terms['arbitration'] = jury_pool.RULES.copy()
             screening['jury_ready'] = jury_pool.sufficient(db, root, actor, terms, data.get('target_member_id'))
         seq = db.execute('''INSERT INTO tasks(id,root_task_id,publisher,version,state,created_at,open_until)
-                            VALUES (?,?,?,1,'open',?,?)''', (task, root, actor, now, terms['open_until'])).lastrowid
+                            VALUES (?,?,?,1,0,?,?)''', (task, root, actor, now, terms['open_until'])).lastrowid
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',
                    (task, data['title'], data['criteria'], data['reward_g'], data['deposit_g'],
                     encode(terms).decode(), data.get('parent_attempt_id')))
         opportunities.index_open(db, seq, terms, data['title'], data['criteria'])
         if 'official' in terms:
             source = data['budget_id']
-            db.execute("INSERT INTO accounts VALUES (?,'official_reward',NULL)", (task,))
+            db.execute("INSERT INTO accounts VALUES (?,7,NULL)", (task,))
         else:
             source = actor
-            db.execute("INSERT INTO accounts VALUES (?,'reward',?)", (task, actor))
+            db.execute("INSERT INTO accounts VALUES (?,1,?)", (task, actor))
         transfer(db, event, 'fund', task, source, task, data['reward_g'])
         return task, {'task_id': task, 'state': 'open', 'version': 1,
                       **({'official': terms['official']} if 'official' in terms else {}),

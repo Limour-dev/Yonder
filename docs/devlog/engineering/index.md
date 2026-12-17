@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [271 · 整数枚举与时间精度](271-compact-storage.md)
 - [270 · 整数 ID 与十六进制接口](270-integer-ids.md)
 - [269 · 撤下竞拍与付费扩容试验](269-cleanup.md)
 - [265 · G2 支持基线、隔离升级与经济核对](265-upgrade.md)

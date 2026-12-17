@@ -39,7 +39,7 @@ class OnlineBackup(unittest.TestCase):
             with connection as db:
                 def commit():
                     self.assertTrue(db.in_transaction)
-                    self.assertEqual(db.execute("SELECT count(*) FROM events WHERE action='timeout'").fetchone()[0], 40)
+                    self.assertEqual(db.execute("SELECT count(*) FROM events WHERE action=1").fetchone()[0], 40)
                     if committed:
                         db.commit()
                     ready.set()
@@ -348,7 +348,7 @@ class OutcomeRecovery(BackupWindow):
                 self.assertNotIn('private delivery', str(report))
                 self.assertNotIn(attempt, str(report))
                 with store.connect(path, readonly=True) as db:
-                    rows = db.execute("SELECT result FROM events WHERE action IN ('accept','cancel')")
+                    rows = db.execute("SELECT result FROM events WHERE action IN (9,16)")
                     self.assertCountEqual([wire_ids(json.loads(row[0])) for row in rows], [accepted, cancelled][:closed])
 
                 reviews = self.items(self.a, 'reviews')
@@ -749,13 +749,13 @@ class BackupPublication(ContractCase):
         self.check_retry()
 
     def test_invalid_copy_fails_real_foreign_key_check(self):
-        self.reject_copy("PRAGMA foreign_keys=OFF; INSERT INTO invites VALUES (-1,'bad',-2,'bad');",
+        self.reject_copy("PRAGMA foreign_keys=OFF; INSERT INTO invites VALUES (-1,zeroblob(32),-2,1);",
                          'database check')
 
     def test_balanced_copy_with_wrong_owner_is_never_published(self):
         self.reject_copy('''DROP TRIGGER immutable_accounts_UPDATE;
             UPDATE accounts SET owner=(SELECT id FROM members WHERE id!=accounts.owner)
-            WHERE kind='reward';''', 'ledger audit failed: account kind or owner')
+            WHERE kind=1;''', 'ledger audit failed: account kind or owner')
 
     def test_exit_before_validation_leaves_no_loadable_snapshot(self):
         child = subprocess.run(

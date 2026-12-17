@@ -1,11 +1,12 @@
 """Replay moderation decisions before checking new trades, not existing obligations."""
 
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
 from heapq import heappop, heappush
 
 from .audit_checks import Records, require
-from .common import deadline_after, digest, encode
+from .codes import SCOPE
+from .common import deadline_after
+from .store import request_digest
 from .validation import MAX_DURATION
 
 
@@ -41,7 +42,7 @@ class Restrictions(Records):
             scope, end = data['scope'], data['expires_at']
             row = next(self.rows['rulings'], None)
             require(reported <= at and obj == data['report_id'] and event == data['ruling_id'] and
-                    target == data['member_id'] and row is not None and row[:4] == (obj, event, scope, end),
+                    target == data['member_id'] and row is not None and row[:4] == (obj, event, SCOPE.index(scope), end),
                     'ruling record')
             request = dict(report_id=obj, body=row['reason'])
             if action == 'dismiss-report':
@@ -49,15 +50,13 @@ class Restrictions(Records):
             else:
                 require(self.duties['appeals'] not in (None, target, reporter, actor) and
                         scope in ('trade', 'social'), 'restriction authority')
-                expiry = datetime.fromisoformat(end)
-                duration = (expiry - datetime.fromisoformat(at)) // timedelta(seconds=1)
+                duration = (end - at) // 1000
                 require(0 < duration <= MAX_DURATION and deadline_after(at, duration) == end, 'restriction duration')
                 request.update(scope=scope, duration_seconds=duration)
                 self.unlifted[event] = target, at, end, reporter, actor
                 if scope == 'trade':
                     # Latest expiry first; don't rescan every expired ruling on every trade.
-                    rank = datetime.max.replace(tzinfo=timezone.utc) - expiry
-                    heappush(self.trade[target], (rank, event))
+                    heappush(self.trade[target], (-end, event))
         else:
             require(obj == data['ruling_id'] and obj in self.unlifted, 'restriction window')
             target, start, end, reporter, original = self.unlifted[obj]
@@ -70,7 +69,7 @@ class Restrictions(Records):
                 del self.unlifted[obj]
             request = dict(ruling_id=obj, body=data['body'])
         # Check private inputs locally. Neither retain nor include them in diagnostics.
-        require(digest(encode(request).decode()) == fingerprint, 'moderation request')
+        require(request_digest(request) == fingerprint, 'moderation request')
 
     def check_trade(self, member, at):
         queue = self.trade.get(member)

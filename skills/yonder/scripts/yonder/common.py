@@ -1,7 +1,7 @@
 """Small shared wire and secret-file helpers. No database access here."""
 
 import base64
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -79,12 +79,14 @@ def hex_id(value):
 
 
 def wire_ids(result, action=None):
-    """Render ID fields only, including lists, anonymous display names and ID cursors."""
+    """Render internal IDs and integer timestamps at the JSON boundary."""
     def visit(key, value):
         if isinstance(value, dict):
             return {k: visit('member_id' if key == 'duties' else k, v) for k, v in value.items()}
         if isinstance(value, list):
             return [visit(key, v) for v in value]
+        if type(value) is int and (key.endswith(('_at', '_until')) or key in TIME_FIELDS):
+            return iso_time(value)
         if type(value) is int and (key.endswith(('_id', '_ids', '_name')) or key == 'name'
                                    or key in ID_ROLES or (key == 'next_before' and action in ID_CURSORS)):
             return hex_id(value)
@@ -101,9 +103,28 @@ def page_cursor(item, sort=None):
     return item['seq']
 
 
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+MILLISECOND = timedelta(milliseconds=1)
+DAY_MS = 86_400_000
+TIME_FIELDS = {'at', 'as_of', 'clock_floor', 'start', 'deadline', 'respond_by', 'renew_from',
+               'closing_by', 'available_since'}
+
+
+def epoch_ms(stamp):
+    """Accept the node clock or a zoned ISO timestamp at an input boundary."""
+    if type(stamp) is int:
+        return stamp
+    return (datetime.fromisoformat(stamp) - EPOCH) // MILLISECOND
+
+
+def iso_time(ms):
+    return (EPOCH + timedelta(milliseconds=ms)).isoformat(timespec='milliseconds')
+
+
 def deadline_after(start, seconds):
-    end = datetime.fromisoformat(start) + timedelta(seconds=seconds)
-    return end.isoformat(timespec='microseconds')
+    if isinstance(start, str):
+        return iso_time(epoch_ms(start) + seconds * 1000)
+    return start + seconds * 1000
 
 
 def normalize_name(raw):

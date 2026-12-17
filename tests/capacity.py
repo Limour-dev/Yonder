@@ -815,25 +815,25 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
 def audit_tasks(directory, tasks, receipts, history=0, active=0, pending=0):
     with connect(directory, readonly=True) as db:
         check_database(db)
-        if db.execute("SELECT count(*) FROM tasks WHERE state='completed'").fetchone()[0] != history:
+        if db.execute("SELECT count(*) FROM tasks WHERE state=3").fetchone()[0] != history:
             raise RuntimeError('missing completed history')
-        if db.execute("SELECT count(*) FROM tasks WHERE state='working'").fetchone()[0] != active:
+        if db.execute("SELECT count(*) FROM tasks WHERE state=1").fetchone()[0] != active:
             raise RuntimeError('unexpected number of active commissions')
-        if db.execute("SELECT count(*) FROM tasks WHERE state='submitted'").fetchone()[0] != pending:
+        if db.execute("SELECT count(*) FROM tasks WHERE state=2").fetchone()[0] != pending:
             raise RuntimeError('unexpected number of pending reviews')
         reopened = db.execute('''SELECT t.id FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
                                  JOIN attempts a ON a.task_id=t.id AND a.version=1
-                                 JOIN events e ON e.object_id=a.id AND e.action='timeout'
-                                 JOIN transfers f ON f.event_id=e.id AND f.kind='return'
-                                 WHERE t.version=2 AND t.state='open' AND c.reward_g=2 AND f.amount_g=1
+                                 JOIN events e ON e.object_id=a.id AND e.action=1
+                                 JOIN transfers f ON f.event_id=e.id AND f.kind=1
+                                 WHERE t.version=2 AND t.state=0 AND c.reward_g=2 AND f.amount_g=1
                                    AND f.source=a.id AND f.destination=a.worker''')
         if sorted(r[0] for r in reopened) != sorted(int(t, 16) for t in tasks):
             raise RuntimeError('expected one timeout and refund per timed attempt')
         # All other tasks have been taken. Match each untaken task to its receipt and funding.
         posts = db.execute('''SELECT e.request_key,t.id,e.id FROM tasks t
-                              JOIN events e ON e.object_id=t.id AND e.action='post' AND e.actor=t.publisher
-                              JOIN transfers f ON f.event_id=e.id AND f.kind='fund' AND f.reference=t.id
-                              WHERE t.state='open' AND t.version=1 AND f.amount_g=?
+                              JOIN events e ON e.object_id=t.id AND e.action=7 AND e.actor=t.publisher
+                              JOIN transfers f ON f.event_id=e.id AND f.kind=0 AND f.reference=t.id
+                              WHERE t.state=0 AND t.version=1 AND f.amount_g=?
                                 AND f.source=t.publisher AND f.destination=t.id''',
                            (POST['reward_g'],))
         if sorted(map(tuple, posts)) != sorted((k, int(r['task_id'], 16), int(r['event_id'], 16)) for k, r in receipts.items()):

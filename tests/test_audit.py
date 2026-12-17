@@ -1,12 +1,14 @@
 """Ledger defects on disposable copies that still pass SQLite's structural checks."""
 
 import json
+import re
 from unittest.mock import patch
 
 from tests.contracts import ContractCase, DURATION, OPTIONS, POST, at, ballot
 from tests.guild import key_hash
 from yonder import audit, income, moderation, store, transitions
-from yonder.common import digest, encode, invite_file, valid_id
+from yonder.codes import ACTION
+from yonder.common import digest, encode, epoch_ms, invite_file, valid_id
 
 
 class LedgerAudit(ContractCase):
@@ -15,8 +17,16 @@ class LedgerAudit(ContractCase):
     def damaged(self, problem, sql, params=(), *, rows=1, also=()):
         target = self.path.parent / ('copy-' + key_hash())
 
-        def bindings(values):
-            return tuple(int(v, 16) if valid_id(v) else v for v in values)
+        def damage(statement, values):
+            # Keep the corruption scenarios readable. Map only action literals in
+            # fixture SQL, never arbitrary strings in the receipt or contract.
+            statement = re.sub(r"action='([a-z-]+)'", lambda m: f'action={ACTION[m[1]]}', statement)
+            params = tuple(int(v, 16) if valid_id(v) else
+                           epoch_ms(v) if isinstance(v, str) and v.endswith('+00:00') else
+                           bytes.fromhex(v) if isinstance(v, str) and len(v) == 64 else v for v in values)
+            if 'action=?' in statement:
+                params = (*params[:-1], ACTION[params[-1]])
+            return db.execute(statement, params).rowcount
         store.backup(self.path, target)
         with store.connect(target) as db:
             db.execute('BEGIN')
@@ -29,9 +39,9 @@ class LedgerAudit(ContractCase):
                                                     'initial_decisions','appeals')""").fetchall()
             for name, _ in guards:
                 db.execute('DROP TRIGGER ' + name)
-            self.assertEqual(db.execute(sql, bindings(params)).rowcount, rows)
+            self.assertEqual(damage(sql, params), rows)
             for statement, args in also:
-                self.assertEqual(db.execute(statement, bindings(args)).rowcount, 1)
+                self.assertEqual(damage(statement, args), 1)
             for _, guard in guards:
                 db.execute(guard)
             db.commit()
@@ -55,7 +65,7 @@ class LedgerAudit(ContractCase):
         self.reject('credential_used', offline, 'recover', scope | dict(new_key_hash=self.a))
         self.call(offline, 'recover', recovery)
         self.assert_ledger(2000)
-        self.damaged('credential state', "UPDATE credentials SET revoked_at=NULL WHERE purpose='recovery'")
+        self.damaged('credential state', "UPDATE credentials SET revoked_at=NULL WHERE purpose=1")
         self.damaged('credential request', 'UPDATE credentials SET key_hash=? WHERE key_hash=?', (key_hash(), self.c))
 
     def test_seed_receipt_and_transfer_must_match_the_founding_commitment(self):
@@ -63,8 +73,8 @@ class LedgerAudit(ContractCase):
         store.initialize(self.path, 1000, public_fund_g=100000)
         self.assert_ledger(100000)
         self.damaged('seed fund', "UPDATE events SET result=json_object('amount_g',99999) WHERE action='seed-fund'",
-                     also=[("UPDATE transfers SET amount_g=99999 WHERE kind='seed_fund'", ())])
-        self.damaged('seed fund', "DELETE FROM transfers WHERE kind='seed_fund'",
+                     also=[("UPDATE transfers SET amount_g=99999 WHERE kind=15", ())])
+        self.damaged('seed fund', "DELETE FROM transfers WHERE kind=15",
                      also=[("DELETE FROM events WHERE action='seed-fund'", ())])
 
     def test_penalty_claim_and_actual_reopening_checked_separately(self):
@@ -139,7 +149,7 @@ class LedgerAudit(ContractCase):
         self.now = at(60 + 7 * 86400)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.damaged('task expiry', "UPDATE events SET created_at=? WHERE action='expire-task'", (at(61),))
-        self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='return' AND source IN (SELECT id FROM attempts)",
+        self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind=1 AND source IN (SELECT id FROM attempts)",
                      (self.read(self.a, 'me')['member_id'],))
         self.assert_ledger(5000)
 
@@ -168,14 +178,14 @@ class LedgerAudit(ContractCase):
         self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
         self.call(self.a, 'accept', self.ref)
         a = self.read(self.a, 'me')['member_id']
-        self.damaged('account kind or owner', "UPDATE accounts SET owner=? WHERE kind='deposit'", (a,))
+        self.damaged('account kind or owner', "UPDATE accounts SET owner=? WHERE kind=2", (a,))
         for change, params in [('destination=?', (a,)), ('reference=?', (999999,)),
                                ('event_id=?', (self.claim['event_id'],))]:
             with self.subTest(change=change):
-                self.damaged('receipt mismatch', f"UPDATE transfers SET {change} WHERE kind='pay'", params)
-        self.damaged('missing transfer', "DELETE FROM transfers WHERE kind='return'")
+                self.damaged('receipt mismatch', f"UPDATE transfers SET {change} WHERE kind=3", params)
+        self.damaged('missing transfer', "DELETE FROM transfers WHERE kind=1")
         self.damaged('invalid financial record', "UPDATE events SET result='private-marker' WHERE action='take'")
-        self.damaged('terminal task', "UPDATE tasks SET state='submitted',completed_at=NULL")
+        self.damaged('terminal task', "UPDATE tasks SET state=2,completed_at=NULL")
         self.assert_ledger(2000)
 
     def test_reservations_reopen_and_active_deposit_are_distinct(self):
@@ -189,7 +199,7 @@ class LedgerAudit(ContractCase):
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assert_ledger(5000)  # 675 held, only 500 still belongs to the publisher
         self.damaged('escrow balance', 'UPDATE contracts SET reward_g=500 WHERE version=3')
-        self.damaged('open task', "UPDATE tasks SET state='cancelled',cancelled_at=?", (self.now,))
+        self.damaged('open task', "UPDATE tasks SET state=4,cancelled_at=?", (self.now,))
         self.call(self.b, 'take', task | DURATION | dict(version=3), 'again')
         self.assert_ledger(5000)
 
@@ -206,7 +216,7 @@ class LedgerAudit(ContractCase):
         self.damaged('sponsorship terms', '''UPDATE contracts SET terms=(SELECT terms FROM contracts
                      WHERE version=4) WHERE version=3''')
         with store.connect(self.path, readonly=True) as db:
-            raw, = db.execute("SELECT result FROM events WHERE action='timeout'").fetchone()
+            raw, = db.execute("SELECT result FROM events WHERE action=1").fetchone()
         altered = json.loads(raw) | dict(version=4)
         self.damaged('contract version', "UPDATE events SET result=? WHERE action='timeout'", (json.dumps(altered),))
 
@@ -224,7 +234,7 @@ class LedgerAudit(ContractCase):
         take = self.call(self.b, 'take', task | DURATION | dict(version=3), 'again')
         self.call(self.b, 'abandon', dict(attempt_id=take['attempt_id'], body='private-marker'))
         self.assert_ledger(3000)
-        for version, old, new in [(1, at(90), at(91)), (2, at(90), at(150)), (2, excluded, 999999),
+        for version, old, new in [(1, at(90), at(91)), (2, at(90), at(150)), (2, f'[{int(excluded, 16)}]', '[999999]'),
                                   (3, at(89), at(88)), (4, target, excluded), (4, 'priority_then_open', 'target_only'),
                                   (4, 'priority_declined_at', 'removed'), (4, 'task_only', 'all_children')]:
             with self.subTest(version=version, old=old):
@@ -284,7 +294,7 @@ class LedgerAudit(ContractCase):
         self.call(self.a, 'cancel', dict(task_id=task['task_id'], version=1))
         self.assert_ledger(2000)
         self.damaged('publication time', 'UPDATE tasks SET created_at=?', (at(1),))
-        self.damaged('post request', "UPDATE events SET request_hash='private-marker' WHERE action='post'")
+        self.damaged('post request', "UPDATE events SET request_hash=zeroblob(32) WHERE action='post'")
         self.damaged('cancellation', 'UPDATE tasks SET cancelled_at=?', (at(2),))
 
     def test_zero_forfeit_does_not_allow_rolling_back_the_version(self):
@@ -389,7 +399,7 @@ class LedgerAudit(ContractCase):
         store.backup(self.path, copy)
         self.now = at(90)
         self.assertEqual(self.call(None, 'scan'), 1)
-        for when in (at(60), at(89, 999999), 'private-marker'):
+        for when in (at(60), at(89, 999), -1):
             with self.subTest(when=when):
                 self.damaged('timeout|timestamp', "UPDATE events SET created_at=? WHERE action='timeout'", (when,))
         with self.subTest(change='false deadline'):
@@ -441,7 +451,7 @@ class LedgerAudit(ContractCase):
         for column, old, new in [('scope', 'trade', 'social'), ('expires_at', at(10), at(11)),
                                  ('expires_at', at(10), at(10, 1))]:
             with self.subTest(change=new):
-                self.damaged('moderation request|restriction duration', f'UPDATE rulings SET {column}=?', (new,),
+                self.damaged('moderation request|restriction duration', f'UPDATE rulings SET {column}=?', (0 if column == 'scope' else new,),
                              also=[("UPDATE events SET result=replace(result,?,?) WHERE action='restrict'", (old, new))])
         for action in ('restrict', 'lift-restriction', 'appeal-restriction'):
             with self.subTest(wrong_actor=action):
@@ -526,7 +536,7 @@ class LedgerAudit(ContractCase):
         self.assert_ledger(3000)
         for action in ('delegate', 'revoke-delegation', 'proxy-submit', 'proxy-extend', 'extend', 'abandon'):
             with self.subTest(action=action):
-                self.damaged('request', "UPDATE events SET request_hash='private-marker' WHERE action=?",
+                self.damaged('request', "UPDATE events SET request_hash=zeroblob(32) WHERE action=?",
                              (action,), rows=3 if action == 'delegate' else 1)
         for table in ('submissions', 'failure_notes'):
             with self.subTest(table=table):
@@ -627,7 +637,7 @@ class LedgerAudit(ContractCase):
         self.call(self.a, 'accept', self.ref)
         self.assert_ledger(2000)
         self.damaged('terminal task', 'UPDATE tasks SET completed_at=?', (at(6, 1),))
-        self.damaged('payment request', "UPDATE events SET request_hash='private-marker' WHERE action='accept'")
+        self.damaged('payment request', "UPDATE events SET request_hash=zeroblob(32) WHERE action='accept'")
         for wrong in (at(5, -1), at(15)):
             self.damaged('before submission|review deadline',
                          "UPDATE events SET created_at=?,result=replace(result,?,?) WHERE action='accept'",
@@ -671,10 +681,10 @@ class LedgerAudit(ContractCase):
         take = self.call(self.c, 'take', dict(task_id=task, version=1))
         ref = dict(attempt_id=take['attempt_id'])
         with self.subTest(change='premature stop'):
-            self.damaged('active task', "UPDATE tasks SET state='submitted'")
+            self.damaged('active task', "UPDATE tasks SET state=2")
         self.call(self.c, 'submit', ref | dict(body='private-marker'))
         with self.subTest(change='resume execution'):
-            self.damaged('active task', "UPDATE tasks SET state='working'")
+            self.damaged('active task', "UPDATE tasks SET state=1")
         with self.subTest(change='missing delivery'):
             self.damaged('submission', 'DELETE FROM submissions')
         with self.subTest(change='early claim'):
@@ -690,7 +700,7 @@ class LedgerAudit(ContractCase):
         budget, task = self.closed_budget_task()
         self.call(self.b, 'cancel', dict(task_id=task, version=1))
         self.assert_ledger(5500)
-        self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='return'",
+        self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind=1",
                      (budget,))
 
     def test_same_refund_cannot_disguise_a_changed_fault_after_appeal_expiry(self):
@@ -746,7 +756,7 @@ class LedgerAudit(ContractCase):
                 ('fallback terms', '''UPDATE contracts SET terms=replace(terms,'"fallback_treasury_g":0',
                                       '"fallback_treasury_g":500')'''),
                 ('disputes', "UPDATE disputes SET initial_until='0000'"),
-                ('disputes', "UPDATE disputes SET unresolved_until='private-marker'"),
+                ('disputes', "UPDATE disputes SET unresolved_until=unresolved_until+1"),
                 ('seat_departures', 'UPDATE seat_departures SET successor=NULL'),
                 ('arbitration_seats', """UPDATE arbitration_seats SET case_id=(SELECT id FROM events
                                         WHERE action='recuse') WHERE seq=4"""),
@@ -849,7 +859,7 @@ class LedgerAudit(ContractCase):
             event = receipt['event_id']
             with self.subTest(change='retry', state=receipt['state']):
                 self.damaged('negotiation request', 'UPDATE events SET request_hash=? WHERE id=?',
-                             ('private-marker', event))
+                             (bytes(32), event))
             with self.subTest(change='backdate', state=receipt['state']):
                 early = at(earliest, -1)
                 also = [('UPDATE tasks SET completed_at=?', (early,))] if receipt is settled else []
@@ -870,7 +880,7 @@ class LedgerAudit(ContractCase):
         self.assert_ledger(5000)
         self.damaged('settlement split', "UPDATE events SET result=json_set(result,'$.extras_refund_g',150) "
                      "WHERE action='fallback-dispute'")
-        self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='sponsor_refund'",
+        self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind=10",
                      (self.read(self.b, 'me')['member_id'],))
 
     def test_fallback_and_settlement_require_distinct_authority(self):
@@ -901,7 +911,7 @@ class LedgerAudit(ContractCase):
         with self.subTest(change='premature fallback'):
             self.damaged('release', "UPDATE events SET created_at=? WHERE action='fallback-dispute'", (at(29 + 172800),))
         with self.subTest(change='invalid clock'):
-            self.damaged('timestamp', "UPDATE events SET created_at='private-marker' WHERE action='fallback-dispute'")
+            self.damaged('timestamp', "UPDATE events SET created_at=-1 WHERE action='fallback-dispute'")
         with self.subTest(change='fallback relabeled as award'):
             self.damaged('release', "UPDATE events SET action='award-dispute' WHERE action='fallback-dispute'")
 
@@ -926,7 +936,7 @@ class LedgerAudit(ContractCase):
         self.damaged('bounty license', "UPDATE events SET result=replace(result,'nonexclusive_use','exclusive') "
                                        "WHERE action='award-bounty'")
         for action in ('post-bounty', 'enter-bounty', 'award-bounty'):
-            self.damaged('bounty request', "UPDATE events SET request_hash='changed' WHERE action=?", (action,))
+            self.damaged('bounty request', "UPDATE events SET request_hash=zeroblob(32) WHERE action=?", (action,))
         self.assert_ledger(2000)
 
     def test_bounty_expiry_cannot_replace_rejection_or_create_rights(self):
@@ -982,13 +992,13 @@ class LedgerAudit(ContractCase):
         entry = self.call(self.b, 'enter-bounty', ref | dict(body='private-marker'))
         self.call(self.a, 'reject-entry', ref | dict(entry_id=entry['entry_id'], body='private-marker'))
         self.call(self.a, 'cancel-bounty', ref)
-        self.damaged('bounty request', "UPDATE events SET request_hash='changed' WHERE action='cancel-bounty'")
+        self.damaged('bounty request', "UPDATE events SET request_hash=zeroblob(32) WHERE action='cancel-bounty'")
         for change in ('DELETE FROM events', 'UPDATE events SET rowid=rowid+100'):
             with self.subTest(change=change):
                 self.damaged('bounty refund', change + " WHERE action='reject-entry'")
         # Replay both the submission and its rejection after closure, in the same relative order.
-        self.damaged('inactive bounty', "UPDATE events SET rowid=rowid+100 WHERE action IN "
-                     "('enter-bounty','reject-entry')", rows=2)
+        self.damaged('inactive bounty', 'UPDATE events SET rowid=rowid+100 WHERE action IN (?,?)',
+                     (ACTION['enter-bounty'], ACTION['reject-entry']), rows=2)
         self.assert_ledger(2000)
 
     def test_projections_cannot_supply_their_own_expectations(self):

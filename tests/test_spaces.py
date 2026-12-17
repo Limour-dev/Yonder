@@ -399,9 +399,9 @@ class Windows(SpaceTest):
 
     def test_full_period_from_last_consent_exact_deadline_and_execution(self):
         self.call(self.b, 'consent-window', self.consent)
-        self.now = '2030-01-02T03:04:14.999999+00:00'
+        self.now = '2030-01-02T03:04:14.999+00:00'
         last = self.call(self.c, 'consent-window', self.consent)
-        self.assertEqual(last['closes_at'], '2030-01-02T03:04:44.999999+00:00')
+        self.assertEqual(last['closes_at'], '2030-01-02T03:04:44.999+00:00')
         self.now = self.trial['consent_until']
         item = self.call(self.c, 'window', self.window)
         self.assertEqual((item['status'], item['opened_at']), ('open', last['at']))

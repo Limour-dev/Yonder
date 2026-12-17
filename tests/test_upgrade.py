@@ -11,7 +11,7 @@ from tests.guild import NOW, key_hash
 from yonder import store
 from yonder.server import inspect_guild
 
-BASE = 82
+BASE = 83
 TRIAL = 0x47320001  # outside the sequence of server layouts
 DAY = 86400
 
@@ -80,8 +80,9 @@ class Upgrade(ContractCase):
         with store.connect(self.path, readonly=True) as db:
             db.execute('BEGIN')
             tables = ('genesis', 'members', 'credentials', 'invites', 'events', 'transfers', 'accounts',
-                      'tasks', 'contracts', 'attempts', 'delegations')
+                      'tasks', 'attempts', 'delegations')
             rows = {t: list(map(tuple, db.execute(f'SELECT rowid,* FROM {t} ORDER BY rowid'))) for t in tables}
+            rows['contracts'] = list(map(tuple, db.execute('SELECT * FROM contracts ORDER BY task_id,version')))
             rows['ends'] = list(map(tuple, db.execute(
                 'SELECT rowid,delegation_id,event_id FROM delegation_ends ORDER BY rowid')))
             rows['guards'] = list(db.execute("SELECT name,sql FROM sqlite_schema WHERE type='trigger' ORDER BY name"))
@@ -92,8 +93,8 @@ class Upgrade(ContractCase):
         self.assertEqual(self.call(self.worker, *self.claim_ubi), self.claim_receipt)
         self.reject('unauthorized', self.b, 'me')
         self.reject('state_changed', self.c, 'proxy-submit', self.link | dict(body='not authorized'))
-        self.assert_assets(self.a, 500, frozen=500, escrow=500, pending=12, remainder=43_200_000_000)
-        self.assert_assets(self.worker, 910, frozen=100, escrow=100, pending=2, remainder=43_200_000_000)
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, pending=12, remainder=43_200_000)
+        self.assert_assets(self.worker, 910, frozen=100, escrow=100, pending=2, remainder=43_200_000)
         self.assert_ledger(103010)
 
     def test_failure_crash_retry_and_finish_old_contract(self):
@@ -140,7 +141,7 @@ upgrade(Path(sys.argv[1]), transform=interrupt)'''
             upgrade(self.path)  # a retry must not restore the old copy over later writes
             self.assertEqual(self.call(self.a, 'accept', self.ref), receipt)
             self.assertEqual(self.snapshot(), after)
-            self.assert_assets(self.worker, 1510, pending=2, remainder=43_200_000_000)
+            self.assert_assets(self.worker, 1510, pending=2, remainder=43_200_000)
             self.assert_ledger(103010)
         self.path = self.original
         self.assertEqual(self.snapshot(), before)
@@ -156,6 +157,6 @@ upgrade(Path(sys.argv[1]), transform=interrupt)'''
         self.assert_assets(self.c, 1000, pending=300)
         self.assert_ledger(103010)
         for name in ('CONTRACT_RULES', 'INCOME_POLICY'):
-            with self.subTest(name=name), patch.object(store, name, 'other'):
+            with self.subTest(name=name), patch.object(store, name, 2):
                 with self.assertRaisesRegex(ValueError, 'unsupported guild rules'):
                     self.call(self.a, 'accept', self.ref)

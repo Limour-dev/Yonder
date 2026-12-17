@@ -11,8 +11,8 @@ FIELDS = {
 BUDGETS = '''SELECT b.*,a.amount_g allocated_g,e.actor authorizer_id,e.created_at,
                     c.id closing_event_id,c.created_at closed_at
              FROM budgets b JOIN events e ON e.id=b.budget_id
-             JOIN transfers a ON a.kind='allocate' AND a.reference=b.budget_id
-             LEFT JOIN events c ON c.action='close-budget' AND c.object_id=b.budget_id'''
+             JOIN transfers a ON a.kind=16 AND a.reference=b.budget_id
+             LEFT JOIN events c ON c.action=29 AND c.object_id=b.budget_id'''
 
 
 def lookup(db, budget_id):
@@ -38,7 +38,7 @@ def mutate(db, actor, action, data, event):
             raise Problem('invalid_reviewer', 'choose a member of this guild')
         db.execute('INSERT INTO budgets(budget_id,title,reviewer_id) VALUES (?,?,?)',
                    (event, data['title'], reviewer))
-        db.execute("INSERT INTO accounts VALUES (?,'budget',NULL)", (event,))
+        db.execute("INSERT INTO accounts VALUES (?,6,NULL)", (event,))
         transfer(db, event, 'allocate', event, PUBLIC_FUND, event, data['amount_g'])
         return event, data | {'budget_id': event}
     budget_id = data['budget_id']
@@ -62,8 +62,8 @@ def authorize(db, actor, data):
 def refund_destination(db, task_id):
     # Never infer the payee from the accepting member or the current reward.
     source, kind = db.execute('''SELECT a.id,a.kind FROM transfers f JOIN accounts a ON a.id=f.source
-                                 WHERE f.kind='fund' AND f.reference=?''', (task_id,)).fetchone()
-    if kind == 'budget' and lookup(db, source)['closing_event_id']:
+                                 WHERE f.kind=0 AND f.reference=?''', (task_id,)).fetchone()
+    if kind == 6 and lookup(db, source)['closing_event_id']:
         return PUBLIC_FUND
     return source
 
@@ -98,7 +98,7 @@ def query(db, actor, action, data, page):
                             ORDER BY o.seq DESC LIMIT ?''',
                      (budget_id, before, before, actor, budget['authorizer_id']))
         return tasks | {'budget': budget}
-    seed = db.execute("SELECT event_id,amount_g FROM transfers WHERE kind='seed_fund'").fetchone()
+    seed = db.execute("SELECT event_id,amount_g FROM transfers WHERE kind=15").fetchone()
     event, initial = seed or (None, 0)
     funds = commitments(db)
     available = balance(db, PUBLIC_FUND)
@@ -106,6 +106,6 @@ def query(db, actor, action, data, page):
     result = page(db, BUDGETS + ' WHERE (?=0 OR b.seq<?) ORDER BY b.seq DESC LIMIT ?', (before, before))
     for row in result['items']:
         describe(db, row)
-    treasury = sum(row[0] for row in db.execute("SELECT amount_g FROM transfers WHERE kind='treasury'"))
+    treasury = sum(row[0] for row in db.execute("SELECT amount_g FROM transfers WHERE kind=11"))
     return result | funds | dict(seed_event_id=event, initial_g=initial, treasury_g=treasury,
                                  available_g=available, budgeted_g=reserved)

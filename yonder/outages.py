@@ -1,34 +1,23 @@
 """D25: a paused timeline for deadlines only. Never pause UTC event time or grants."""
 
-from datetime import datetime, timedelta
 from time import monotonic
 
+from .common import epoch_ms, iso_time
 from .store import Problem, utc_now
-
-
-def instant(stamp):
-    value = datetime.fromisoformat(stamp)
-    if not stamp.endswith('+00:00') or value.isoformat(timespec='microseconds') != stamp:
-        raise ValueError('expected UTC YYYY-MM-DDTHH:MM:SS.ffffff+00:00')
-    return value
-
-
-def shift(stamp, micros):
-    return (instant(stamp) + timedelta(microseconds=micros)).isoformat(timespec='microseconds')
 
 
 def tick(db, utc):
     """Map an event time to service time, including during historical replay."""
-    row = db.execute('''SELECT cumulative_us FROM outages WHERE resumed_at<=?
+    row = db.execute('''SELECT cumulative_ms FROM outages WHERE resumed_at<=?
                         ORDER BY resumed_at DESC LIMIT 1''', (utc,)).fetchone()
-    return shift(utc, -row[0]) if row else utc
+    return utc - row[0] if row else utc
 
 
 def validate(db):
     prior, = db.execute('SELECT created_at FROM genesis').fetchone()
     total = 0
     for start, end, cumulative in db.execute('SELECT * FROM outages ORDER BY started_at'):
-        total += (instant(end) - instant(start)) // timedelta.resolution
+        total += end - start
         if start < prior or end <= start or cumulative != total or db.execute(
                 'SELECT 1 FROM events WHERE created_at>? AND created_at<? LIMIT 1', (start, end)).fetchone():
             raise ValueError('inconsistent outage history')
@@ -37,8 +26,14 @@ def validate(db):
 
 def record(db, start, end):
     """Inside the first sweep transaction. Reject stale or overlapping confirmations."""
-    duration = (instant(end) - instant(start)) // timedelta.resolution
-    last = db.execute('SELECT resumed_at,cumulative_us FROM outages ORDER BY resumed_at DESC LIMIT 1').fetchone()
+    if isinstance(start, str) and start.endswith('+00:00'):
+        stamp = epoch_ms(start)
+        if iso_time(stamp) == start:
+            start = stamp
+    if type(start) is not int:
+        raise ValueError('expected UTC YYYY-MM-DDTHH:MM:SS.sss+00:00')
+    duration = end - start
+    last = db.execute('SELECT resumed_at,cumulative_ms FROM outages ORDER BY resumed_at DESC LIMIT 1').fetchone()
     if duration <= 0 or (last and start < last[0]) or db.execute(
             'SELECT 1 FROM genesis WHERE created_at>? UNION ALL SELECT 1 FROM events WHERE created_at>? LIMIT 1',
             (start, start)).fetchone():
@@ -55,7 +50,7 @@ DEADLINES = {'open_until', 'execution_until', 'priority_until', 'review_until', 
 
 
 def project(db, result, as_of):
-    intervals = db.execute('''SELECT started_at,cumulative_us FROM outages WHERE resumed_at<=?
+    intervals = db.execute('''SELECT started_at,cumulative_ms FROM outages WHERE resumed_at<=?
                               ORDER BY resumed_at''', (as_of,)).fetchall()
     if not intervals:
         return result
@@ -65,10 +60,10 @@ def project(db, result, as_of):
         for start, cumulative in intervals:
             # A deadline exactly at the beginning was already due. A later
             # interval may affect it only if the earlier one moved it past that start.
-            if start >= cutoff or shift(value, offset) <= start:
+            if start >= cutoff or value + offset <= start:
                 break
             offset = cumulative
-        return shift(value, offset)
+        return value + offset
 
     def visit(item, cutoff):
         if isinstance(item, list):
@@ -93,7 +88,7 @@ def project(db, result, as_of):
                 # same execution clock. Never use a later stop on receipt replay.
                 stopped, = db.execute('''SELECT coalesce(
                     (SELECT submitted_at FROM submissions WHERE attempt_id=?1),
-                    (SELECT created_at FROM events WHERE object_id=?1 AND action='abandon'))''',
+                    (SELECT created_at FROM events WHERE object_id=?1 AND action=10))''',
                     (item['attempt_id'],)).fetchone()
             if stopped and stopped > cutoff:
                 stopped = None
@@ -115,17 +110,16 @@ class Guard:
     """One serialized writer. A suspect sample latches the service closed until restart."""
 
     def __init__(self, floor):
-        self.last = instant(floor)
+        self.last = epoch_ms(floor)
         self.previous = monotonic()
         self.frozen = False
 
     def __call__(self):
-        stamp = utc_now()
-        wall, elapsed = instant(stamp), monotonic()
-        drift = (wall - self.last).total_seconds() - (elapsed - self.previous)
+        wall, elapsed = epoch_ms(utc_now()), monotonic()
+        drift = (wall - self.last) / 1000 - (elapsed - self.previous)
         if wall < self.last or abs(drift) > 0.5 or elapsed - self.previous > 10:
             self.frozen = True
         if self.frozen:
             raise Problem('clock_error', 'settlement frozen; verify clock and outage before restart', 503)
         self.last, self.previous = wall, elapsed
-        return stamp
+        return wall

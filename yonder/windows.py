@@ -1,6 +1,7 @@
 """Named opt-in to silence for one reversible outline trial. No automatic execution."""
 
 from . import spaces
+from .codes import STOP
 from .common import deadline_after
 from .store import Problem
 
@@ -28,8 +29,8 @@ VISIBLE = ''' FROM space_windows w JOIN space_members m USING(space_id)
 
 def classify(item, now):
     reason = item.pop('reason')
-    if reason:
-        item['status'] = reason
+    if reason is not None:
+        item['status'] = STOP[reason]
     elif item['closes_at']:
         item['status'] = 'open' if now < item['closes_at'] else 'passed'
     else:
@@ -84,7 +85,7 @@ def mutate(db, actor, action, data, event, now):
     elif action == 'object-window':
         if item['status'] not in LIVE:
             raise Problem(*CHANGED)
-        db.execute("INSERT INTO window_stops VALUES (?,?,'discussion',?)", (ref, event, now))
+        db.execute("INSERT INTO window_stops VALUES (?,?,0,?)", (ref, event, now))
     else:
         if item['status'] != 'collecting' or item['consented']:
             raise Problem(*CHANGED)

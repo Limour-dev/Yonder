@@ -1,13 +1,11 @@
 """Free single-guild nickname leases. All intervals are half-open in server UTC."""
 
-from datetime import datetime, timedelta
-
-from .common import normalize_name
+from .common import DAY_MS, normalize_name
 from .store import Problem
 
-TERM = timedelta(days=30)
-PRIORITY = timedelta(days=7)
-URGENT = timedelta(days=1)
+TERM = 30 * DAY_MS
+PRIORITY = 7 * DAY_MS
+URGENT = DAY_MS
 CHANGED = ('lease_changed', 'refresh me and confirm the current lease ID', 409)
 
 
@@ -28,16 +26,15 @@ def identity(db, member, now):
         details = {k: lease[k] for k in ('lease_id', 'renew_from', 'expires_at')}
         reminder = None
         if now >= lease['renew_from']:
-            remaining = datetime.fromisoformat(lease['expires_at']) - datetime.fromisoformat(now)
+            remaining = lease['expires_at'] - now
             reminder = 'expires_soon' if remaining <= URGENT else 'renewal_open'
         details.update(reminder=reminder, can_renew=reminder is not None)
     return {'name': lease['name'] if lease else member, 'name_lease': details}
 
 
 def install(db, actor, key, name, event, start):
-    end = datetime.fromisoformat(start) + TERM
-    lease = {'lease_id': event, 'renew_from': (end - PRIORITY).isoformat(timespec='microseconds'),
-             'expires_at': end.isoformat(timespec='microseconds')}
+    end = start + TERM
+    lease = {'lease_id': event, 'renew_from': end - PRIORITY, 'expires_at': end}
     db.execute('INSERT INTO name_leases VALUES (?,?,?,?,?,?)',
                (key, name, actor, event, lease['renew_from'], lease['expires_at']))
     return {'name': name, 'name_lease': lease}

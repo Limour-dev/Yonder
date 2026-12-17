@@ -1,10 +1,10 @@
 """Advisory, named votes in fixed groups and opt-in spaces. No settlement or close job."""
 
-from datetime import datetime, timezone
 import re
 
 from . import spaces
-from .common import deadline_after
+from .codes import CHOICE, RULE
+from .common import deadline_after, epoch_ms, iso_time
 from .social import membership
 from .store import Problem
 
@@ -66,7 +66,7 @@ def open_poll(db, actor, data, event, now):
     db.execute(f'''INSERT INTO polls(poll_id,room_id,space_id,space_version,seq,proposer_id,title,body,
                                      rule,quorum,opened_at,closes_at,previous_poll_id)
                    SELECT ?,?,?,?,coalesce(max(seq),0)+1,?,?,?,?,?,?,?,? FROM polls WHERE {scope}=?''',
-               (event, room, space, data.get('version'), actor, data['title'], data['body'], rule, quorum,
+               (event, room, space, data.get('version'), actor, data['title'], data['body'], RULE.index(rule), quorum,
                 now, closes, previous, data[scope]))
     db.executemany('INSERT INTO poll_voters VALUES (?,?)', ((event, voter) for voter in voters))
     return event, dict(poll_id=event, closes_at=closes, eligible_count=len(voters), rule=rule,
@@ -91,7 +91,7 @@ def mutate(db, actor, action, data, event, now):
         raise Problem('already_voted', 'your vote is final; check poll', 409)
     if choice not in ('yes', 'no', 'abstain'):
         raise Problem('invalid_fields', 'choose yes, no or abstain')
-    db.execute('INSERT INTO poll_votes VALUES (?,?,?,?,?)', (poll, actor, event, choice, data.get('body')))
+    db.execute('INSERT INTO poll_votes VALUES (?,?,?,?,?)', (poll, actor, event, CHOICE.index(choice), data.get('body')))
     return poll, dict(poll_id=poll, choice=choice, closes_at=row['closes_at'])
 
 
@@ -112,10 +112,12 @@ def pending_count(db, actor, now):
 
 
 def closing_time(value):
-    # Match the stored UTC precision; never infer a timezone or truncate a fractional second.
+    # The filter is inclusive, so flooring to a stored millisecond is exact.
     if re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:[0-5]\d)', value, re.ASCII):
         try:
-            return datetime.fromisoformat(value).astimezone(timezone.utc).isoformat(timespec='microseconds')
+            stamp = epoch_ms(value)
+            iso_time(stamp)  # Reject UTC dates outside the supported range.
+            return stamp
         except (ValueError, OverflowError):
             pass
     raise Problem('invalid_fields', 'closing_by: use a time with zone, e.g. 2030-01-02T11:00:00+08:00')
@@ -145,6 +147,9 @@ def personal_page(db, actor, data, now, page):
 
 
 def describe(item, now):
+    item['rule'] = RULE[item['rule']]
+    if item['my_choice'] is not None:
+        item['my_choice'] = CHOICE[item['my_choice']]
     item['closed'] = bool(item['cancelled_at']) or now >= item['closes_at']
     # Do not expose the number of proposals before a member joined.
     hidden = ('room_id', 'room_title', 'seq') if item['space_id'] else (
@@ -198,6 +203,7 @@ def query(db, actor, action, data, now, page):
                                                 WHERE poll_id=? ORDER BY member_id''', (poll,))]
         counts = dict(yes=0, no=0, abstain=0)
         for vote in votes:
+            vote['choice'] = CHOICE[vote['choice']]
             counts[vote['choice']] += 1
         result.update(votes=votes, counts=counts, outcome=outcome(result, **counts))
     return result

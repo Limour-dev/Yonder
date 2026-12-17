@@ -2,6 +2,7 @@
 
 import json
 
+from .codes import SCOPE, label
 from .common import deadline_after
 from .store import Problem
 
@@ -32,12 +33,12 @@ SCOPES = {
 }
 JOINS = ''' FROM reports r LEFT JOIN rulings d USING(report_id)
             LEFT JOIN events v ON v.id=d.ruling_id
-            LEFT JOIN events l ON l.object_id=d.ruling_id AND l.action='lift-restriction'
-            LEFT JOIN events a ON a.object_id=d.ruling_id AND a.action='appeal-restriction' '''
+            LEFT JOIN events l ON l.object_id=d.ruling_id AND l.action=24
+            LEFT JOIN events a ON a.object_id=d.ruling_id AND a.action=25 '''
 
 
 def officer(db, duty):
-    row = db.execute("SELECT result FROM events WHERE action='set-duty' AND object_id=? ORDER BY rowid DESC LIMIT 1",
+    row = db.execute("SELECT result FROM events WHERE action=21 AND object_id=? ORDER BY rowid DESC LIMIT 1",
                      (DUTIES[duty],)).fetchone()
     if row:
         return json.loads(row[0])['member_id']
@@ -49,8 +50,8 @@ def restricted(db, actor, action, now):
     for scope, actions in SCOPES.items():
         if action in actions and db.execute('''SELECT 1 FROM reports r JOIN rulings d USING(report_id)
                 WHERE r.member_id=? AND d.scope=? AND d.expires_at>?
-                AND NOT EXISTS (SELECT 1 FROM events WHERE object_id=d.ruling_id AND action='lift-restriction')''',
-                                             (actor, scope, now)).fetchone():
+                AND NOT EXISTS (SELECT 1 FROM events WHERE object_id=d.ruling_id AND action=24)''',
+                                             (actor, SCOPE.index(scope), now)).fetchone():
             return True
     return False
 
@@ -93,7 +94,7 @@ def mutate(db, actor, action, data, event, now):
             if officer(db, 'appeals') in (None, actor, row['member_id'], row['reporter_id']):
                 raise Problem('no_reviewer', 'assign an independent appeals officer first', 409)
             expiry = deadline_after(now, data['duration_seconds'])
-        db.execute('INSERT INTO rulings VALUES (?,?,?,?,?)', (report, event, scope, data['body'], expiry))
+        db.execute('INSERT INTO rulings VALUES (?,?,?,?,?)', (report, event, SCOPE.index(scope), data['body'], expiry))
         return report, dict(report_id=report, ruling_id=event, member_id=row['member_id'], scope=scope, expires_at=expiry)
     ruling = data['ruling_id']
     row = db.execute('SELECT r.member_id,r.reporter_id,v.actor,d.expires_at,l.id lifted,a.id appealed' + JOINS +
@@ -116,7 +117,8 @@ def query(db, actor, action, data, now, page):
     moderator = reports and officer(db, 'moderate') == actor
     appeals = reports and officer(db, 'appeals') == actor
     reviewer = moderator or appeals
-    fields = 'r.seq,r.member_id,d.scope,d.expires_at,v.created_at decided_at,l.created_at lifted_at'
+    fields = f'''r.seq,r.member_id,{label('d.scope', SCOPE)} scope,d.expires_at,
+                 v.created_at decided_at,l.created_at lifted_at'''
     if reports:
         fields += ',r.report_id,r.reporter_id,r.body,e.created_at'
     if reviewer or not reports:

@@ -100,7 +100,7 @@ def restore(directory, target, publisher, worker, tasks, receipts, history, cloc
             or timers['due_deposit_g'] != due * POST['deposit_g']):
         raise RuntimeError('snapshot split an expiry batch or lost a deposit')
     with store.connect(directory, readonly=True) as live, store.connect(target, readonly=True) as snapshot:
-        keys = snapshot.execute("SELECT request_key FROM events WHERE action='post'")
+        keys = snapshot.execute("SELECT request_key FROM events WHERE action=7")
         saved = {key: receipts[key] for key, in keys if key in receipts}
         if 'before' not in saved or 'after' in saved:
             raise RuntimeError('snapshot outside the expected commit interval')
@@ -108,7 +108,7 @@ def restore(directory, target, publisher, worker, tasks, receipts, history, cloc
         # Tied deadlines do not guarantee a particular task order. Use the actual
         # committed ledger, not the order in which the attempts were seeded.
         refunds = live.execute('''SELECT a.task_id FROM transfers f JOIN attempts a ON a.id=f.reference
-                                  JOIN events e ON e.id=f.event_id WHERE f.kind='return' AND e.action='timeout'
+                                  JOIN events e ON e.id=f.event_id WHERE f.kind=1 AND e.action=1
                                   ORDER BY f.seq LIMIT ?''', (TIMERS - due,))
         settled = [f'{r[0]:016x}' for r in refunds]
     verify(target, settled, saved)
@@ -130,7 +130,7 @@ def drill(root, posts, history):
     publisher, worker = key_hash(), key_hash()
     seed(directory, publisher, worker, history, 0, 0, reconcile_orders=False, reopen=None, records=None)
     tasks, timestamp = seed_timers(directory, publisher, worker)
-    deadline = datetime.fromtimestamp(timestamp, timezone.utc).isoformat(timespec='microseconds')
+    deadline = datetime.fromtimestamp(timestamp, timezone.utc).isoformat(timespec='milliseconds')
 
     def clock():
         return deadline

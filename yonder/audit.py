@@ -10,7 +10,8 @@ from .audit_disputes import Disputes, check_vote_request
 from .audit_eligibility import Eligibility, check_contract_request
 from .audit_execution import Execution
 from .audit_restrictions import DECISIONS, TRADES, Restrictions
-from .common import DISPUTE_ACTIONS, deadline_after, digest, encode
+from . import codes
+from .common import DISPUTE_ACTIONS, deadline_after, encode
 from .moderation import DUTIES
 from .outages import tick, validate
 
@@ -81,7 +82,7 @@ def check_bounty_request(db, action, data, fingerprint):
         if action == 'reject-entry':
             request['body'] = data['body']
             require(isinstance(data['body'], str) and data['body'].strip(), 'bounty rejection')
-    require(fingerprint == digest(encode(request).decode()), 'bounty request')
+    require(fingerprint == store.request_digest(request), 'bounty request')
 
 
 class Replay:
@@ -132,7 +133,7 @@ class Replay:
         require(source in self.accounts and destination in self.accounts and source != destination,
                 'invalid endpoint', seq)
         require(source == store.ISSUANCE or self.balances[source] >= value, 'overdraft', seq)
-        require((event, actual_kind, reference, source, destination, value) == (self.event, kind, ref, src, dst, amount),
+        require((event, codes.TRANSFER[actual_kind], reference, source, destination, value) == (self.event, kind, ref, src, dst, amount),
                 'receipt mismatch', seq)
         self.seq = seq
         self.balances[source] -= value
@@ -151,7 +152,9 @@ class Replay:
                   FROM events e LEFT JOIN credentials c ON c.id=e.credential_id
                   WHERE e.action IN ({','.join('?' for _ in ACTIONS)}) ORDER BY e.rowid'''
         award = None
-        for event, action, actor, obj, at, receipt, signer, fingerprint in self.db.execute(sql, ACTIONS):
+        params = tuple(codes.ACTION[name] for name in ACTIONS)
+        for event, code, actor, obj, at, receipt, signer, fingerprint in self.db.execute(sql, params):
+            action = codes.ACTIONS[code]
             data = json.loads(receipt)
             if actor is not None:
                 require(signer == actor and data['event_id'] == event and data['at'] == at, 'receipt identity')
@@ -163,11 +166,11 @@ class Replay:
                 request = dict(task_id=obj, version=self.stakes[obj].version)
                 if action == 'sponsor':
                     request['amount_g'] = data['amount_g']
-                require(fingerprint == digest(encode(request).decode()), 'open contract request')
+                require(fingerprint == store.request_digest(request), 'open contract request')
             elif action in ('delegate', 'revoke-delegation', 'proxy-extend', 'proxy-submit', 'extend', 'submit', 'abandon'):
                 self.execution.check_request(action, data, fingerprint)
             elif action == 'accept':
-                require(fingerprint == digest(encode({'attempt_id': obj}).decode()), 'payment request')
+                require(fingerprint == store.request_digest({'attempt_id': obj}), 'payment request')
             elif action == 'vote':
                 check_vote_request(self.db, event, data, fingerprint)
             elif action in ('propose', 'settle'):
@@ -175,12 +178,12 @@ class Replay:
                 request = {'attempt_id': obj, link: data[link], 'publisher_refund_g': data['publisher_refund_g']}
                 if data['license_items']:
                     request['license_items'] = data['license_items']
-                require(fingerprint == digest(encode(request).decode()), 'negotiation request')
+                require(fingerprint == store.request_digest(request), 'negotiation request')
             bounty_action = action.endswith('-bounty') or action == 'reject-entry'
             if bounty_action and action != 'expire-bounty':
                 check_bounty_request(self.db, action, data, fingerprint)
             if action in TASK_ACTIONS or action in DECISIONS or action in TRADES or bounty_action:
-                require(at.endswith('+00:00') and deadline_after(at, 0) == at, 'event timestamp')
+                require(0 < at < 253402300800000, 'event timestamp')
             if action in TASK_ACTIONS and action not in ('accept', 'settle', 'award-dispute'):
                 if action != 'vote' or award is None:
                     require('license' not in data, 'unearned license')
@@ -197,7 +200,7 @@ class Replay:
             elif action in ('volunteer-jury', 'withdraw-jury'):
                 willing = action == 'volunteer-jury'
                 require(obj == actor and actor in self.members and (actor in self.volunteers) != willing and
-                        data['volunteering'] is willing and fingerprint == digest('{}'), 'jury consent')
+                        data['volunteering'] is willing and fingerprint == store.request_digest({}), 'jury consent')
                 if willing:
                     self.volunteers.add(actor)
                 else:
@@ -208,7 +211,7 @@ class Replay:
                 request = dict(duty=obj, member_id=data['member_id'])
                 require(actor == self.duties['admin'] and obj in self.duties and data['duty'] == obj and
                         data['member_id'] in self.members and data['previous_member_id'] == self.duties[obj] and
-                        data['member_id'] != self.duties[obj] and fingerprint == digest(encode(request).decode()),
+                        data['member_id'] != self.duties[obj] and fingerprint == store.request_digest(request),
                         'duty transfer')
                 self.duties[obj] = data['member_id']
             elif action in ('invite', 'revoke-invite'):
@@ -242,7 +245,7 @@ class Replay:
         extra = next(self.rows, None)
         if extra is not None:
             raise AuditError(f'unexpected transfer {extra[0]}')
-        actual = {key: (kind, owner) for key, kind, owner in self.db.execute('SELECT id,kind,owner FROM accounts')}
+        actual = {key: (codes.ACCOUNT[kind], owner) for key, kind, owner in self.db.execute('SELECT id,kind,owner FROM accounts')}
         require(actual == self.accounts, 'account kind or owner')
         require(self.balances[store.ISSUANCE] == -self.issued and
                 sum(n for key, n in self.balances.items() if key != store.ISSUANCE) == self.issued, 'net issuance')
@@ -665,6 +668,7 @@ class Replay:
         sql = '''SELECT t.id,t.state,t.current_attempt,t.completed_at,t.version,c.reward_g,t.open_until
                  FROM tasks t JOIN contracts c ON t.id=c.task_id AND t.version=c.version'''
         for task, state, current, completed, version, reward, open_until in self.db.execute(sql):
+            state = codes.TASK[state]
             funding = self.stakes[task]
             require(version == funding.version, 'current contract version')
             require(open_until == funding.open_until, 'waiting timer')
@@ -706,13 +710,14 @@ class Replay:
 def check_credentials(db):
     """Reconstruct key purpose and revocations, including consumed recovery keys."""
     node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
-    keys = {key: (owner, purpose, revoked, handle) for key, owner, purpose, revoked, handle in db.execute(
+    keys = {key: (owner, codes.CREDENTIAL[purpose], revoked, handle) for key, owner, purpose, revoked, handle in db.execute(
         'SELECT id,member_id,purpose,revoked_at,key_hash FROM credentials')}
     expected = {}
     current = {}
     for actor, signer, action, obj, at, fingerprint, receipt in db.execute('''
             SELECT actor,credential_id,action,object_id,created_at,request_hash,result FROM events
             WHERE actor IS NOT NULL ORDER BY rowid'''):
+        action = codes.ACTIONS[action]
         login, offline = (actor, 'login'), (actor, 'recovery')
         if action == 'join':
             require(login not in current, 'duplicate login')
@@ -729,7 +734,7 @@ def check_credentials(db):
             request = dict(recovery_id=obj)
         else:
             require(obj not in expected and actor == data['member_id'], 'new credential')
-            request = dict(new_key_hash=keys[obj][3])
+            request = dict(new_key_hash=keys[obj][3].hex())
             if action == 'rotate':
                 request['credential_id'] = signer
             else:
@@ -745,7 +750,7 @@ def check_credentials(db):
                 expected[current[login]] = (*login, at)
                 current[login] = obj
                 expected[obj] = (*login, None)
-        require(fingerprint == digest(encode(request).decode()), 'credential request')
+        require(fingerprint == store.request_digest(request), 'credential request')
     require(expected == {key: value[:3] for key, value in keys.items()}, 'credential state')
 
 

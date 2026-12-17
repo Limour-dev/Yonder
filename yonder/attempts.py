@@ -1,7 +1,6 @@
 """Read-only worker history, unresolved disputes and publisher queues."""
 
 import json
-from datetime import datetime, timedelta
 
 from .opportunities import open_clock_ok
 from .outages import tick
@@ -15,7 +14,7 @@ STATES = ('working', 'pending_timeout', 'submitted', 'disputed') + CLOSED_STATES
 TAKES = '''WITH taken AS (
     SELECT e.object_id attempt_id,
            (SELECT deadline_at FROM effective_attempts WHERE id=e.object_id) deadline_at
-    FROM events e WHERE e.actor=? AND e.action='take'
+    FROM events e WHERE e.actor=? AND e.action=8
 ) '''
 
 # Only the initial lock references the bare attempt ID. Its immutable sequence
@@ -23,7 +22,7 @@ TAKES = '''WITH taken AS (
 LOCKS = '''WITH taken AS (
     SELECT l.seq,a.id attempt_id,a.task_id,a.version,a.taken_at,a.deadline_at
     FROM transfers l JOIN effective_attempts a ON a.id=l.reference
-    WHERE l.source=? AND l.kind='lock' AND a.worker=?
+    WHERE l.source=? AND l.kind=2 AND a.worker=?
 ) '''
 
 # Every closure moves the entire deposit out. Pick one sequence even when
@@ -31,9 +30,9 @@ LOCKS = '''WITH taken AS (
 CLOSURES = '''WITH taken AS (
     SELECT coalesce(b.seq,x.seq) seq,a.id attempt_id,a.task_id,a.version,a.taken_at,a.deadline_at
     FROM events e JOIN effective_attempts a ON a.id=e.object_id
-    LEFT JOIN transfers b ON b.kind='return' AND b.reference=a.id
-    LEFT JOIN transfers x ON x.kind='forfeit' AND x.reference=a.id
-    WHERE e.actor=? AND e.action='take' AND coalesce(b.seq,x.seq) IS NOT NULL
+    LEFT JOIN transfers b ON b.kind=1 AND b.reference=a.id
+    LEFT JOIN transfers x ON x.kind=5 AND x.reference=a.id
+    WHERE e.actor=? AND e.action=8 AND coalesce(b.seq,x.seq) IS NOT NULL
 ) '''
 
 # Keep the deadline last: counts need it only for unsubmitted, open attempts.
@@ -42,18 +41,18 @@ CLASSIFIED = ''', mine AS (
            CASE WHEN d.attempt_id IS NULL AND f.id IS NOT NULL THEN f.id ELSE r.id END closing_event_id,
            CASE WHEN d.attempt_id IS NULL AND f.id IS NOT NULL THEN f.created_at ELSE r.created_at END closed_at,
            CASE WHEN d.attempt_id IS NOT NULL AND r.id IS NULL THEN 'disputed'
-                WHEN f.action='timeout' THEN 'timed_out'
-                WHEN f.action='abandon' THEN 'abandoned'
-                WHEN r.action='accept' THEN 'accepted'
-                WHEN r.action='settle' THEN 'settled'
-                WHEN r.action='award-dispute' THEN 'arbitrated'
-                WHEN r.action='fallback-dispute' THEN 'fallback'
+                WHEN f.action=1 THEN 'timed_out'
+                WHEN f.action=10 THEN 'abandoned'
+                WHEN r.action=9 THEN 'accepted'
+                WHEN r.action=15 THEN 'settled'
+                WHEN r.action=5 THEN 'arbitrated'
+                WHEN r.action=6 THEN 'fallback'
                 WHEN s.attempt_id IS NOT NULL THEN 'submitted'
                 WHEN a.deadline_at<=? THEN 'pending_timeout'
                 ELSE 'working' END state
     FROM taken a
-    LEFT JOIN events f ON f.object_id=a.attempt_id AND f.action IN ('timeout','abandon')
-    LEFT JOIN events r ON r.object_id=a.attempt_id AND r.action IN ('accept','settle','award-dispute','fallback-dispute')
+    LEFT JOIN events f ON f.object_id=a.attempt_id AND f.action IN (1,10)
+    LEFT JOIN events r ON r.object_id=a.attempt_id AND r.action IN (9,15,5,6)
     LEFT JOIN submissions s ON s.attempt_id=a.attempt_id
     LEFT JOIN disputes d ON d.attempt_id=a.attempt_id
 ) '''
@@ -66,9 +65,9 @@ DETAILS = '''SELECT m.*,c.title,c.reward_g,c.parent_attempt_id,
                     coalesce(p.amount_g,0) worker_reward_g,coalesce(b.amount_g,0) deposit_returned_g,
                     coalesce(x.amount_g,0) forfeit_g
              FROM mine m JOIN contracts c ON c.task_id=m.task_id AND c.version=m.version
-             LEFT JOIN transfers p ON p.kind='pay' AND p.reference=m.task_id AND p.event_id=m.closing_event_id
-             LEFT JOIN transfers b ON b.kind='return' AND b.reference=m.attempt_id
-             LEFT JOIN transfers x ON x.kind='forfeit' AND x.reference=m.attempt_id'''
+             LEFT JOIN transfers p ON p.kind=3 AND p.reference=m.task_id AND p.event_id=m.closing_event_id
+             LEFT JOIN transfers b ON b.kind=1 AND b.reference=m.attempt_id
+             LEFT JOIN transfers x ON x.kind=5 AND x.reference=m.attempt_id'''
 
 
 # Local snapshot inspection only. A later take or another reopening must not
@@ -91,10 +90,10 @@ def inspect_attempt(db, attempt_id, now):
 def has_accepted_task(db, actor):
     # One acceptance suffices for either role. Match the worker's original
     # attempt, not a previous worker on a reopened task.
-    row = db.execute('''SELECT EXISTS(SELECT 1 FROM events WHERE actor=?1 AND action='accept')
-        OR EXISTS(SELECT 1 FROM events t WHERE t.actor=?1 AND t.action='take'
+    row = db.execute('''SELECT EXISTS(SELECT 1 FROM events WHERE actor=?1 AND action=9)
+        OR EXISTS(SELECT 1 FROM events t WHERE t.actor=?1 AND t.action=8
                   AND (SELECT action FROM events WHERE object_id=t.object_id
-                       AND action IN ('accept','settle','award-dispute','fallback-dispute'))='accept')''', (actor,)).fetchone()
+                       AND action IN (9,15,5,6))=9)''', (actor,)).fetchone()
     return bool(row[0])
 
 
@@ -133,7 +132,7 @@ def worker_credit(db, actor, counts):
     full, breached = db.execute('''SELECT count(*) FILTER (WHERE json_extract(r.result,'$.verdict.performance')='full'),
         count(*) FILTER (WHERE json_extract(r.result,'$.verdict.liability') IN ('intentional_false','breach'))
         FROM events t JOIN events r ON r.object_id=t.object_id
-        WHERE t.actor=? AND t.action='take' AND r.action='award-dispute' ''', (actor,)).fetchone()
+        WHERE t.actor=? AND t.action=8 AND r.action=5''', (actor,)).fetchone()
     return credit(dict(accepted=counts['accepted'], awarded_full=full, breached=breached))
 
 
@@ -147,7 +146,7 @@ def lookup(db, actor, attempt_id, now):
     if row['state'] in ('timed_out', 'abandoned'):
         # A final finding survives a retake or cancellation, including when the
         # worker's actual forfeiture is zero because there can be no successor.
-        award = db.execute("SELECT result FROM events WHERE id=? AND action='award-dispute'",
+        award = db.execute("SELECT result FROM events WHERE id=? AND action=5",
                            (row['closing_event_id'],)).fetchone()
         if award:
             result['verdict'] = json.loads(award[0])['verdict']
@@ -178,9 +177,9 @@ DIRECT_CHILDREN = ' AND (t.id,t.version) IN (SELECT task_id,version FROM contrac
 ACTIVE_BY_PUBLISHER = '''
     SELECT t.seq,t.id task_id,t.version,t.created_at,t.cancellable can_cancel,
            t.current_attempt attempt_id,a.worker,a.taken_at,a.deadline_at,
-           CASE WHEN a.deadline_at<=? THEN 'pending_timeout' ELSE t.base_state END state
+           CASE WHEN a.deadline_at<=? THEN 'pending_timeout' ELSE t.state END state
     FROM effective_tasks t LEFT JOIN effective_attempts a ON a.id=t.current_attempt
-    WHERE t.publisher=? AND t.base_state IN ('open','working')
+    WHERE t.publisher=? AND t.base_state IN (0,1)
 '''
 ACTIVE = f'WITH active AS ({ACTIVE_BY_PUBLISHER}) '
 CHILD_POSTINGS = f'WITH active AS ({ACTIVE_BY_PUBLISHER}{DIRECT_CHILDREN}) '
@@ -210,7 +209,7 @@ def postings(db, actor, before, now, page, *, parent_attempt_id=None):
 # Match the partial index on the base state. Disputes stay in it until settlement.
 PENDING_BY_PUBLISHER = '''
     SELECT id task_id,current_attempt attempt_id,version,state,publisher
-    FROM effective_tasks t WHERE publisher=? AND base_state='submitted'
+    FROM effective_tasks t WHERE publisher=? AND base_state=2
 '''
 PENDING = f'WITH pending AS ({PENDING_BY_PUBLISHER}) '
 CHILD_REVIEWS = f'WITH pending AS ({PENDING_BY_PUBLISHER}{DIRECT_CHILDREN}) '
@@ -218,7 +217,7 @@ CHILD_REVIEWS = f'WITH pending AS ({PENDING_BY_PUBLISHER}{DIRECT_CHILDREN}) '
 DELIVERIES = '''WITH pending AS (
     SELECT t.id task_id,t.current_attempt attempt_id,t.version,t.state,t.publisher
     FROM effective_tasks t JOIN attempts a ON a.id=t.current_attempt
-    WHERE t.base_state='submitted' AND a.worker=?
+    WHERE t.base_state=2 AND a.worker=?
 ) '''
 
 
@@ -254,9 +253,8 @@ def review_windows(db, actor, now, identity):
 
 
 def review_status(until, now):
-    left = datetime.fromisoformat(until) - datetime.fromisoformat(now)
-    return {'review_until': until, 'review_seconds_left': max(0, left // timedelta(seconds=1)),
-            'review_expired': left <= timedelta(0)}
+    left = until - now
+    return {'review_until': until, 'review_seconds_left': max(0, left // 1000), 'review_expired': left <= 0}
 
 
 def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=None):
@@ -270,7 +268,7 @@ def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=
                  SELECT x.rowid seq,p.*,s.submitted_at,s.review_until
                  FROM pending p JOIN events x ON x.object_id=p.attempt_id
                  LEFT JOIN submissions s ON s.attempt_id=p.attempt_id
-                 WHERE x.action IN ('submit','proxy-submit','timeout','abandon')
+                 WHERE x.action IN (11,12,1,10)
                    AND (?=0 OR x.rowid<?) ORDER BY x.rowid DESC LIMIT ?
              )
              SELECT p.*,
@@ -337,7 +335,7 @@ def disputes(db, actor, before, incoming, page):
 
 CLOSED_BY_PUBLISHER = '''
     SELECT id task_id,version,current_attempt attempt_id,state
-    FROM tasks t WHERE publisher=? AND state IN ('completed','cancelled')
+    FROM tasks t WHERE publisher=? AND state IN (3,4)
 '''
 CLOSED = f'WITH closed AS ({CLOSED_BY_PUBLISHER}) '
 CHILD_OUTCOMES = f'WITH closed AS ({CLOSED_BY_PUBLISHER}{DIRECT_CHILDREN}) '
@@ -346,12 +344,12 @@ CHILD_OUTCOMES = f'WITH closed AS ({CLOSED_BY_PUBLISHER}{DIRECT_CHILDREN}) '
 def outcome_counts(db, actor, scope=CLOSED, filters=()):
     counts = {'accepted': 0, 'settled': 0, 'arbitrated': 0, 'fallback': 0, 'cancelled': 0}
     # release_once identifies the closing action even when the worker confirmed a settlement.
-    sql = '''SELECT CASE WHEN o.state='cancelled' THEN 'cancelled'
-                         WHEN e.action='accept' THEN 'accepted' WHEN e.action='settle' THEN 'settled'
-                         WHEN e.action='award-dispute' THEN 'arbitrated'
-                         WHEN e.action='fallback-dispute' THEN 'fallback' END,
+    sql = '''SELECT CASE WHEN o.state=4 THEN 'cancelled'
+                         WHEN e.action=9 THEN 'accepted' WHEN e.action=15 THEN 'settled'
+                         WHEN e.action=5 THEN 'arbitrated'
+                         WHEN e.action=6 THEN 'fallback' END,
                     count(*)
-             FROM closed o LEFT JOIN events e ON e.object_id=o.attempt_id AND e.action IN ('accept','settle','award-dispute','fallback-dispute')
+             FROM closed o LEFT JOIN events e ON e.object_id=o.attempt_id AND e.action IN (9,15,5,6)
              GROUP BY 1'''
     counts.update(db.execute(scope + sql, (actor, *filters)))
     return counts
@@ -360,13 +358,13 @@ def outcome_counts(db, actor, scope=CLOSED, filters=()):
 def child_escrow(db, actor, parent_attempt_id):
     # Unlike cumulative spending, concurrent reward pools are bounded by issuance.
     # Match only the current version: a reopen carries the same original funding.
-    sql = '''SELECT count(*) FILTER (WHERE t.state IN ('open','working')) postings,
-                    count(*) FILTER (WHERE t.state='submitted') reviews,
+    sql = '''SELECT count(*) FILTER (WHERE t.state IN (0,1)) postings,
+                    count(*) FILTER (WHERE t.state=2) reviews,
                     coalesce(sum(f.amount_g),0) publisher_funding_g,
                     coalesce(sum(c.reward_g-f.amount_g),0) prior_forfeit_g
              FROM contracts c JOIN tasks t ON t.id=c.task_id AND t.version=c.version
-             JOIN transfers f ON f.kind='fund' AND f.reference=t.id AND f.source=?1
-             WHERE t.publisher=?1 AND c.parent_attempt_id=?2 AND t.state IN ('open','working','submitted')'''
+             JOIN transfers f ON f.kind=0 AND f.reference=t.id AND f.source=?1
+             WHERE t.publisher=?1 AND c.parent_attempt_id=?2 AND t.state IN (0,1,2)'''
     return dict(db.execute(sql, (actor, parent_attempt_id)).fetchone())
 
 
@@ -375,9 +373,9 @@ OUTCOME_ROWS = ''', batch AS (
                  SELECT coalesce(p.seq,r.seq,k.seq) seq,o.task_id,o.version,o.attempt_id,o.state,
                         p.seq payment,r.seq refund,k.seq treasury
                  FROM closed o
-                 LEFT JOIN transfers p ON p.kind='pay' AND p.reference=o.task_id
-                 LEFT JOIN transfers r ON r.kind='return' AND r.reference=o.task_id
-                 LEFT JOIN transfers k ON k.kind='treasury' AND k.reference=o.task_id
+                 LEFT JOIN transfers p ON p.kind=3 AND p.reference=o.task_id
+                 LEFT JOIN transfers r ON r.kind=1 AND r.reference=o.task_id
+                 LEFT JOIN transfers k ON k.kind=11 AND k.reference=o.task_id
                  WHERE (?=0 OR coalesce(p.seq,r.seq,k.seq)<?) ORDER BY seq DESC LIMIT ?
              )
              SELECT o.seq,o.task_id,o.version,o.attempt_id,f.event_id funding_event_id,e.id closing_event_id,
@@ -385,15 +383,15 @@ OUTCOME_ROWS = ''', batch AS (
                     f.amount_g publisher_funding_g,coalesce(r.amount_g,0) publisher_refund_g,
                     coalesce(p.amount_g,0) worker_reward_g,e.created_at closed_at,
                     coalesce(k.amount_g,0) treasury_g,
-                    CASE WHEN o.state='cancelled' THEN 'cancelled' ELSE CASE e.action WHEN 'accept' THEN 'accepted' WHEN 'settle' THEN 'settled'
-                                  WHEN 'award-dispute' THEN 'arbitrated'
-                                  WHEN 'fallback-dispute' THEN 'fallback'
+                    CASE WHEN o.state=4 THEN 'cancelled' ELSE CASE e.action WHEN 9 THEN 'accepted' WHEN 15 THEN 'settled'
+                                  WHEN 5 THEN 'arbitrated'
+                                  WHEN 6 THEN 'fallback'
                                   END END state,
                     c.title,c.reward_g,c.parent_attempt_id,a.worker,
                     f.amount_g-coalesce(r.amount_g,0) publisher_spent_g,
                     c.reward_g-f.amount_g extra_g
              FROM batch o
-             JOIN transfers f ON f.kind='fund' AND f.reference=o.task_id
+             JOIN transfers f ON f.kind=0 AND f.reference=o.task_id
              LEFT JOIN transfers p ON p.seq=o.payment
              LEFT JOIN transfers r ON r.seq=o.refund
              LEFT JOIN transfers k ON k.seq=o.treasury
@@ -408,7 +406,7 @@ def split_reward(db, row, task, extra):
     sponsored = 0
     if extra:
         sponsored = db.execute('''SELECT coalesce(sum(amount_g),0) FROM transfers
-                                  WHERE destination=? AND +kind='sponsor' ''', (task,)).fetchone()[0]
+                                  WHERE destination=? AND +kind=9 ''', (task,)).fetchone()[0]
     if sponsored:
         row['sponsored_g'] = sponsored
     row['prior_forfeit_g'] = extra - sponsored
@@ -450,8 +448,8 @@ def outcomes(db, actor, before, page, *, parent_attempt_id=None):
         # Turnover can exceed SQLite SUM and browser safe integers as G are reused.
         spent = '''SELECT f.amount_g-coalesce(r.amount_g,0)
                    FROM closed o
-                   JOIN transfers f ON f.kind='fund' AND f.reference=o.task_id AND f.source=?1
-                   LEFT JOIN transfers r ON r.kind='return' AND r.reference=o.task_id'''
+                   JOIN transfers f ON f.kind=0 AND f.reference=o.task_id AND f.source=?1
+                   LEFT JOIN transfers r ON r.kind=1 AND r.reference=o.task_id'''
         result['total_spent_g'] = str(sum(row[0] for row in db.execute(scope + spent, params)))
         result['unclosed'] = child_escrow(db, actor, parent_attempt_id)
     return result | {'total': sum(counts.values()), 'counts': counts}

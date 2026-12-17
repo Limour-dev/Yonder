@@ -1,6 +1,7 @@
 """Unpaid space board. A revision fences every write, including a new lease by the same member."""
 
 from . import spaces
+from .codes import DECISION, NOTE, PARTNER, WORK
 from .common import deadline_after
 from .store import Problem
 
@@ -57,6 +58,11 @@ def end_lease(item, status='open'):
 
 
 def effective(item, now):
+    item['status'] = WORK[item['status']]
+    if item.get('partner_state') is not None:
+        item['partner_state'] = PARTNER[item['partner_state']]
+    if item.get('note_kind') is not None:
+        item['note_kind'] = NOTE[item['note_kind']]
     # Expiry needs neither a scan nor a write on read. Preserve the last note across leases.
     if item['expires_at'] and item['expires_at'] <= now:
         end_lease(item)
@@ -92,7 +98,7 @@ def detail(db, actor, ref, now):
 def prerequisites(db, item, now):
     rows = db.execute('''SELECT p.work_id,p.title,p.status,p.claimant_id,p.expires_at
                          FROM work_dependencies d JOIN space_work p ON p.work_id=d.prerequisite_id
-                         WHERE d.work_id=? AND p.space_id=? ORDER BY p.status='done',p.seq''',
+                         WHERE d.work_id=? AND p.space_id=? ORDER BY p.status=3,p.seq''',
                       (item['work_id'], item['space_id']))
     return [effective(dict(row), now) for row in rows]
 
@@ -177,6 +183,8 @@ def transfers(db, actor, data, now, page):
     if snoozed:
         fields += ',w.snoozed_until'
     result = page(db, fields + sql + ' ORDER BY w.transfer_until,w.transfer_id LIMIT ?', params, cursor='transfer_id')
+    for item in result['items']:
+        item['status'] = WORK[item['status']]
     return dict(snoozed=snoozed, **result)
 
 
@@ -195,7 +203,7 @@ def result_anchor(db, actor, now, ref):
 
 def transfer_results(db, actor, data, now, page):
     sql = '''SELECT r.transfer_id,r.space_id,s.title AS space_title,r.work_id,w.title,r.recipient_id,
-                    coalesce(r.outcome,'expired') AS outcome,r.result_at''' + RESULTS
+                    CASE r.outcome WHEN 0 THEN 'accepted' WHEN 1 THEN 'declined' ELSE 'expired' END outcome,r.result_at''' + RESULTS
     params = (actor, now)
     if before := data['before']:
         sql += ' AND (r.result_at,r.transfer_id)<(?,?)'
@@ -208,7 +216,7 @@ def transfer_results(db, actor, data, now, page):
 READY = ''' FROM space_work w JOIN spaces s USING(space_id) JOIN space_members m USING(space_id)
             WHERE w.claimant_id=? AND m.member_id=w.claimant_id AND w.expires_at>? AND w.wait_id IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM work_dependencies d JOIN space_work p ON p.work_id=d.prerequisite_id
-                              WHERE d.work_id=w.work_id AND p.status<>'done')'''
+                              WHERE d.work_id=w.work_id AND p.status<>3)'''
 
 
 def ready_anchor(db, actor, now, wait_id):
@@ -224,7 +232,10 @@ def ready(db, actor, data, now, page):
     if before := data['before']:
         sql += ' AND w.seq<?'
         params += (ready_anchor(db, actor, now, before),)
-    return page(db, sql + ' ORDER BY w.seq DESC LIMIT ?', params, cursor='wait_id')
+    result = page(db, sql + ' ORDER BY w.seq DESC LIMIT ?', params, cursor='wait_id')
+    for item in result['items']:
+        item['status'] = WORK[item['status']]
+    return result
 
 
 def query(db, actor, action, data, now, page):
@@ -250,14 +261,14 @@ def board(db, actor, data, now, page):
     fields = '''SELECT w.work_id,w.title,w.revision,w.status,w.claimant_id,w.expires_at,
                        w.partner_id,w.partner_state,w.partner_until,w.successor_id,w.transfer_until,w.transfer_id,
                        (SELECT count(*) FROM work_dependencies d JOIN space_work p ON p.work_id=d.prerequisite_id
-                        WHERE d.work_id=w.work_id AND p.space_id=w.space_id AND p.status<>'done') AS pending_prerequisites'''
+                        WHERE d.work_id=w.work_id AND p.space_id=w.space_id AND p.status<>3) AS pending_prerequisites'''
     sql = ' FROM space_work w WHERE w.space_id=?'
     params = (ref,)
     if focus == 'available':
         # A return or departure clears expires_at without recording when the new vacancy began on the board.
         fields += ''',e.created_at,CASE WHEN w.revision=1 THEN e.created_at ELSE w.expires_at END AS available_since'''
         sql = ''' FROM space_work w JOIN events e ON e.id=w.work_id
-                  WHERE w.space_id=? AND (w.status='open' OR w.expires_at<=?)'''
+                  WHERE w.space_id=? AND (w.status=0 OR w.expires_at<=?)'''
         params = (ref, now)
     elif focus == 'bottlenecks':
         # Group only this board's direct links. Two distinct examples suffice to verify the threshold.
@@ -266,9 +277,9 @@ def board(db, actor, data, now, page):
                       SELECT d.prerequisite_id,count(*) AS unfinished_dependents,
                              min(d.work_id) AS low_id,max(d.work_id) AS high_id
                       FROM space_work child JOIN work_dependencies d ON d.work_id=child.work_id
-                      WHERE child.space_id=? AND child.status<>'done'
+                      WHERE child.space_id=? AND child.status<>3
                       GROUP BY d.prerequisite_id HAVING count(*)>=2
-                  ) b ON b.prerequisite_id=w.work_id WHERE w.space_id=? AND w.status<>'done' '''
+                  ) b ON b.prerequisite_id=w.work_id WHERE w.space_id=? AND w.status<>3 '''
         params = (ref, ref)
     oldest = focus == 'available'
     if before := data['before']:
@@ -430,7 +441,7 @@ def mutate(db, actor, action, data, event, now):
         else:
             outcome = 'accepted' if action == 'accept-transfer' else 'declined'
             db.execute('UPDATE transfer_results SET outcome=?,result_at=? WHERE transfer_id=?',
-                       (outcome, now, pending_transfer))
+                       (DECISION.index(outcome), now, pending_transfer))
 
     item['revision'] += 1
     db.execute('''UPDATE space_work SET status=:status,revision=:revision,claimant_id=:claimant_id,
@@ -438,7 +449,10 @@ def mutate(db, actor, action, data, event, now):
                   checkpoint_id=:checkpoint_id,successor_id=:successor_id,transfer_until=:transfer_until,
                   wait_id=:wait_id,transfer_id=:transfer_id,snoozed_until=:snoozed_until,
                   expires_at=:expires_at,note=:note,note_kind=:note_kind,note_author_id=:note_author_id,
-                  note_id=:note_id,noted_at=:noted_at WHERE work_id=:work_id''', item)
+                  note_id=:note_id,noted_at=:noted_at WHERE work_id=:work_id''',
+               item | dict(status=WORK.index(item['status']),
+                           partner_state=PARTNER.index(item['partner_state']) if item['partner_state'] else None,
+                           note_kind=NOTE.index(item['note_kind']) if item['note_kind'] else None))
     result = {k: item[k] for k in ('space_id', 'work_id', 'revision', 'status', 'expires_at')}
     if action == 'checkpoint-work':
         result['checkpoint_id'] = event

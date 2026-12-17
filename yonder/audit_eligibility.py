@@ -1,11 +1,11 @@
 """Bind the original member filter to publication and replay changes in take authority."""
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
 from itertools import combinations
 
 from .audit_checks import AuditError, require
-from .common import deadline_after, digest, encode
+from .common import deadline_after
+from .store import request_digest
 from .outages import tick
 from .validation import MAX_DURATION, MAX_EXCLUSIONS
 
@@ -50,7 +50,7 @@ def check_contract_request(action, funding, request, fingerprint):
     for count in range(len(optional) + 1):
         for keys in combinations(optional, count):
             candidate = request | {key: defaults[key] for key in keys}
-            if digest(encode(candidate).decode()) == fingerprint:
+            if request_digest(candidate) == fingerprint:
                 return
     raise AuditError(action + ' request')
 
@@ -87,7 +87,7 @@ class Eligibility:
                          has_exclusions=bool(excluded),
                          member_filter=dict(target_member_id=target, excluded_member_ids=excluded))
         if until is not None:
-            seconds = (datetime.fromisoformat(until) - datetime.fromisoformat(at)) // timedelta(seconds=1)
+            seconds = (until - at) // 1000
             require(target and 0 < seconds <= MAX_DURATION and deadline_after(at, seconds) == until, 'priority period')
             rules.update(eligible='priority_then_open', priority_until=until)
             options['priority_seconds'] = seconds

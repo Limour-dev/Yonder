@@ -105,9 +105,9 @@ class TwoClients(ClientCase):
         return ids
 
     def compensated(self, deadline):
-        delta = self.inspect(self.guild)['outages']['compensated_us']
+        delta = self.inspect(self.guild)['outages']['compensated_ms']
         self.assertGreater(delta, 0)
-        return (datetime.fromisoformat(deadline) + timedelta(microseconds=delta)).isoformat(timespec='microseconds')
+        return (datetime.fromisoformat(deadline) + timedelta(milliseconds=delta)).isoformat(timespec='milliseconds')
 
     def restore_snapshot(self, name, *options):
         snapshot = self.root / name

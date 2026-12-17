@@ -41,8 +41,8 @@ class Abandon(ContractCase):
     def test_refund_replay_and_visibility_across_workers(self):
         self.start()
         self.call(self.c, 'join', self.invitation())
-        self.now = '2030-01-02T03:04:23.000000+00:00'
-        remainder = 18_000_000 * 10  # 18 seconds at 10 G/day
+        self.now = '2030-01-02T03:04:23.000+00:00'
+        remainder = 18_000 * 10  # 18 seconds at 10 G/day
         self.assert_assets(self.a, 500, frozen=500, escrow=500, remainder=remainder)
         self.assert_assets(self.b, 900, frozen=100, escrow=100, remainder=remainder)
         op = (self.b, 'abandon', self.note)
@@ -89,7 +89,7 @@ class Abandon(ContractCase):
 
     def test_before_deadline_submit_and_abandon_are_exclusive(self):
         self.start()
-        self.now = '2030-01-02T03:04:05.000001+00:00'
+        self.now = '2030-01-02T03:04:05.001+00:00'
         submit, abandon = self.race((self.b, 'submit', self.note), (self.b, 'abandon', self.note))
         self.assertEqual([submit, abandon].count('state_changed'), 1)
         if isinstance(submit, dict):
@@ -118,9 +118,9 @@ class Abandon(ContractCase):
         self.start()
         self.now = '2029' + NOW[4:]
         self.reject('clock_error', self.b, 'abandon', self.note)
-        self.now = '2030-01-02T03:04:35.000001+00:00'
+        self.now = '2030-01-02T03:04:35.001+00:00'
         with connect(self.path) as db:
-            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='abandon'
+            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action=10
                           BEGIN SELECT RAISE(ABORT,'after split'); END''')
             with self.assertRaises(sqlite3.IntegrityError):
                 self.call(self.b, 'abandon', self.note)
@@ -136,14 +136,14 @@ class Abandon(ContractCase):
                 db.execute('DELETE FROM failure_notes')
         self.assert_ledger(2000)
 
-    def test_full_refund_even_at_last_microsecond_and_paginated_notes(self):
+    def test_full_refund_even_at_last_millisecond_and_paginated_notes(self):
         self.start()
         for version in range(1, 22):
             if version > 1:
                 claim = self.call(self.b, 'take', self.take | {'version': version}, str(version))
                 self.note['attempt_id'] = claim['attempt_id']
             if version == 21:
-                self.now = '2030-01-02T03:05:04.999999+00:00'
+                self.now = '2030-01-02T03:05:04.999+00:00'
             receipt = self.call(self.b, 'abandon', self.note, str(version))
             self.assertEqual(receipt['refund_g'], 100)
             self.assertEqual(receipt['refund_g'] + receipt['forfeit_g'], 100)

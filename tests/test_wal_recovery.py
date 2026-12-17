@@ -39,8 +39,8 @@ def crash_writer():
 
             if not db.in_transaction:
                 raise AssertionError('expected an uncommitted transaction')
-            event, result = db.execute('''SELECT id,result FROM events WHERE action='timeout'
-                                         OR (action='post' AND request_key='retry')''').fetchone()
+            event, result = db.execute('''SELECT id,result FROM events WHERE action=1
+                                         OR (action=7 AND request_key='retry')''').fetchone()
             print(json.dumps([db.first_size, event, json.loads(result)]), flush=True)
             if not committed:
                 os._exit(BEFORE)
@@ -120,10 +120,10 @@ class WalRecovery(ContractCase):
         row = self.call(self.a, 'show', {'task_id': task})
         self.assertEqual((row['state'], row['version'], row['reward_g']), ('open', 2, 500))
         with store.connect(self.path, readonly=True) as db:
-            (timeout,), = db.execute("SELECT id FROM events WHERE action='timeout'")
+            (timeout,), = db.execute("SELECT id FROM events WHERE action=1")
             if committed:
                 self.assertEqual(timeout, event)
-            funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind='return'")
+            funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind=1")
             self.assertEqual(list(map(tuple, funds)), [(timeout, int(attempted['attempt_id'], 16), 100)])
         self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)

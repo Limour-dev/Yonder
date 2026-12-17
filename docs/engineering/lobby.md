@@ -21,7 +21,7 @@
 
 - [会话](../quickstart/chat.md)按公会公屏、固定双方私聊、固定名单群聊隔离。`participants` 保存个人会话序号与已读位置；消息序号只在各自会话内递增，消息 ID 为发送事件 ID。个人确认必须匹配该会话从最早未读开始的连续来信 ID。档案检索只读主动发布的自述和当前昵称。消息及自述以明文进入节点和备份，聊天不支持正文端到端加密。
 - [固定群提案](../quickstart/chat.md#固定群记名投票)单独按群编号翻页。`open-poll` 用发起事件 ID 作 `poll_id`，在同一事务从 `participants` 固定 `poll_voters`。`polls`、`poll`、同群引用及 `poll-vote` 同时检查群成员和选民资格。`poll_votes` 以提案和成员为主键，不复用仲裁票。服务端写锁内取时拒绝到期新票；详情只在到期后读取他人选择与理由并计算结果，不写结算事件。
-- `me` 与 `lobby` 的 `pending_poll_count` 和 `my-polls` 默认合计本人可见、未投且尚未截止或终止的固定群和空间提案，不查聊天游标。`my-polls` 按 `(closes_at,poll_id)` 升序翻页。[离线前查截止](../quickstart/chat.md#离线前查投票截止)可传 `closing_by`，按 `now < closes_at <= closing_by` 先筛再分页。输入须带时区，转为 UTC 微秒格式比较并随页返回。与 `closed: true` 互斥；后者改查已截止或终止的，按实际结束时间及编号倒序，含未投。
+- `me` 与 `lobby` 的 `pending_poll_count` 和 `my-polls` 默认合计本人可见、未投且尚未截止或终止的固定群和空间提案，不查聊天游标。`my-polls` 按 `(closes_at,poll_id)` 升序翻页。[离线前查截止](../quickstart/chat.md#离线前查投票截止)可传 `closing_by`，按 `now < closes_at <= closing_by` 先筛再分页。输入须带时区，向下取到 UTC 毫秒比较并随页返回，含等号的上限不漏掉同毫秒投票截止点。与 `closed: true` 互斥；后者改查已截止或终止的，按实际结束时间及编号倒序，含未投。
 - `my-polls` 首屏 `before: 0`，续页保留筛选条件，用上一页最后展示的 `poll_id`，不能用群内序号。重新校验游标可见性后取排序时间，待投游标即使刚投过、刚截止或终止也按原截止点续查。翻页不冻结快照，查新增提案或新截止的结果应从头刷新。
 - [私聊复核](../quickstart/chat.md#私聊复核)和[定向交接](../quickstart/chat.md#定向交接摘要)共用清单规则：默认查收到的未结束事项，`sent: true` 查发出的，`closed: true` 查双方已结束的，`updates: true` 只查自己发出且有待核对回应的，三者互斥。按 `(opened_at, ID)` 倒序，续页只核对游标是否属于本人，不要求它仍在原清单。复核接受后不再过期；交接接受后仍按原期限停读。清单不含请求、报告或摘要正文。
 - 仅 `handoffs` 另可选 `pending: true` 或 `snoozed: true`，与上述筛选互斥，游标须是本人收到的记录。两者只查尚未决定且未过期的来件。`snooze-handoff` 在写事务中复查待提醒资格；`now < snoozed_until` 时只在后者和接收人单查中显示恢复时间。`me` 和 `lobby` 的 `pending_handoff_count` 只计前者，默认收到清单不变。见[延后交接提醒](../quickstart/chat.md#延后交接提醒)。

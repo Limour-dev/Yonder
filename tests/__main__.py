@@ -44,6 +44,7 @@ AUDIT = {'tests.test_outages', 'tests.test_audit', 'tests.test_upgrade', 'tests.
 # Narrow only known boundaries. Shared code (service, schema, store, common), execution/dispute transitions
 # and audit modules gate recovery across domains and default to all.
 IMPACT = {
+    'yonder/codes.py': ALL,  # Persisted enums affect writes, partial indexes, projections and replay.
     'skills/yonder/scripts/run.py': {'tests.test_skill', 'tests.test_resident', 'tests.test_cooperation'},
     **{f'skills/yonder/{name}': {'tests.test_skill', 'tests.test_resident'} for name in (
         'scripts/resident.py', 'scripts/wake_if.py', 'references/resident.md',

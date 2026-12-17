@@ -25,7 +25,7 @@ class WorkItems(SpaceTest):
         self.reject('work_changed', loser, 'claim-work', lease | current)
         self.reject('invalid_duration', holder, 'renew-work', current | dict(duration_seconds=604800))
         renewed = self.call(holder, 'renew-work', current | dict(duration_seconds=30))
-        self.assertEqual(renewed['expires_at'], '2030-01-02T03:05:35.000000+00:00')
+        self.assertEqual(renewed['expires_at'], '2030-01-02T03:05:35.000+00:00')
         self.now = receipt['expires_at']
         note = target | dict(revision=3, kind='blocked', body='missing example', share_with_future=True)
         self.reject('work_changed', loser, 'update-work', note)
@@ -106,7 +106,7 @@ class WorkItems(SpaceTest):
         self.reject('invalid_fields', self.b, 'space-work', page | dict(focus='reviews'))
         self.assertEqual(self.call(self.b, 'space-work', page)['items'][0]['work_id'], newer[0])
         posted = self.now
-        self.now = '2030-01-02T03:05:04.999999+00:00'
+        self.now = '2030-01-02T03:05:04.999+00:00'
         self.call(self.b, 'return-work', returned | current)
         first = self.call(self.b, 'space-work', page)['items'][0]
         self.assertEqual((first['work_id'], first['created_at'], first['available_since']), (returned['work_id'], posted, None))
@@ -676,7 +676,7 @@ class WorkTransfer(LeadLease):
             self.assertFalse(self.call(actor, 'work-transfers', dict(before=0))['items'])
             self.reject('not_found', actor, 'work-transfers', cursor)
         self.reject('not_found', self.c, 'work-transfers', cursor | dict(snoozed=True))
-        self.now = '2030-01-02T03:04:35.000000+00:00'
+        self.now = '2030-01-02T03:04:35.000+00:00'
         self.assertEqual([r['transfer_id'] for r in self.results()], sorted(expected, reverse=True)[:20])
         self.assertEqual(self.results(sorted(expected)[1])[0]['transfer_id'], min(expected))
         self.call(self.c, 'leave-space', dict(space_id=second, version=2))
@@ -803,11 +803,11 @@ class WorkTransfer(LeadLease):
         take = target | self.lease | dict(revision=5)
         self.reject('invalid_fields', self.c, 'accept-transfer', take | dict(share_with_future=False))
         self.reject('invalid_duration', self.c, 'accept-transfer', take | dict(duration_seconds=604801))
-        self.now = '2030-01-02T03:05:04.000000+00:00'
+        self.now = '2030-01-02T03:05:04.000+00:00'
         accepted = self.call(self.c, 'accept-transfer', take)
         self.now = self.until
         item = self.call(self.a, 'work-item', self.work)
-        self.assertEqual((item['claimant_id'], item['expires_at']), (self.cid, '2030-01-02T03:06:04.000000+00:00'))
+        self.assertEqual((item['claimant_id'], item['expires_at']), (self.cid, '2030-01-02T03:06:04.000+00:00'))
         self.assertEqual((item['status'], item['note_author_id'], item['checkpoint_id']), ('blocked', self.bid, None))
         self.assertIsNone(item['successor_id'])
         self.assertEqual(self.call(self.c, 'work-checkpoints', self.page)['items'][0]['body'], self.delta['body'])

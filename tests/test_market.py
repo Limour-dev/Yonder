@@ -610,7 +610,7 @@ class Market(GuildTest):
         self.assert_assets(self.a, 600, pending=10)
         self.assert_assets(self.b, 1400, giftable=500)
         # Six hours at 10 G/day leaves two whole G and half a G in fractional units.
-        self.assert_assets(self.c, 1000, pending=2, remainder=43_200_000_000, giftable=102)
+        self.assert_assets(self.c, 1000, pending=2, remainder=43_200_000, giftable=102)
         self.assert_ledger(3000)
 
     def test_cancel_refund_and_closed_state(self):

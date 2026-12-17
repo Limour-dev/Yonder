@@ -64,7 +64,7 @@ class Delegation(ContractCase):
         for permission in ('extend', 'submit'):
             proxy, revoke = self.issue(permission)
             with connect(self.path) as db:
-                db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action LIKE 'proxy-%'
+                db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action IN (12,14)
                               BEGIN SELECT RAISE(ABORT,'after delegation end'); END""")
                 with self.assertRaisesRegex(sqlite3.IntegrityError, 'after delegation end'):
                     self.call(*proxy)

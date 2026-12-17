@@ -98,7 +98,7 @@ class Social(GuildTest):
         self.assertIs(self.call(self.b, 'lobby')['chat']['public'][0]['profile_published'], False)
         self.call(self.b, 'dm', {'member_id': sender['sender'], 'body': 'available?'})
         self.assertEqual(self.call(self.a, 'inbox', {'before': 0})['total_unread'], 1)
-        self.now = '2030-03-01T00:00:00.000000+00:00'
+        self.now = '2030-03-01T00:00:00.000+00:00'
         self.assertEqual(self.call(self.b, 'lobby')['chat']['public'][0]['name'], self.aid)
 
     def test_private_rooms_exclude_even_founder_and_bind_both_directions(self):
@@ -403,7 +403,7 @@ class Social(GuildTest):
         early = self.call(self.b, 'dm', dict(member_id=self.aid, body='old note'))
         room = dict(room_id=early['room_id'])
         self.call(self.b, 'abandon', dict(attempt_id=old, body='stopped'))
-        self.now = '2030-01-02T03:04:06.000000+00:00'
+        self.now = '2030-01-02T03:04:06.000+00:00'
         current = self.call(self.b, 'take', dict(task_id=task, version=2), 'again')['attempt_id']
         query = dict(before=0, since_attempt_id=current)
         self.assertFalse(self.call(self.a, 'messages', query)['items'])

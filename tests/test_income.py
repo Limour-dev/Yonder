@@ -15,7 +15,7 @@ class Income(ContractCase):
         self.assertEqual(self.call(self.a, 'ubi')['pending_g'], 2)
         self.reject('ubi_limit', self.a, 'claim-ubi', dict(amount_g=3))
         self.call(self.a, 'claim-ubi', dict(amount_g=2))
-        self.now = at(DAY // 2 - 1, 999999)
+        self.now = at(DAY // 2 - 1, 999)
         self.assertEqual(self.call(self.a, 'ubi')['pending_g'], 2)
         self.now = at(DAY // 2)
         self.assertEqual(self.call(self.a, 'ubi')['pending_g'], 3)

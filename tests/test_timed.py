@@ -37,12 +37,12 @@ class Timed(ContractCase):
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
         self.now = DUE
         claim = self.call(self.b, 'take', take)
-        self.assertEqual(claim['deadline_at'], '2030-01-02T03:06:05.000000+00:00')
+        self.assertEqual(claim['deadline_at'], '2030-01-02T03:06:05.000+00:00')
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 900)
 
     def test_submission_stops_timer_even_while_waiting(self):
         deliver = self.start()
-        self.now = '2030-01-02T03:05:04.999999+00:00'
+        self.now = '2030-01-02T03:05:04.999+00:00'
         receipt, count = self.race((self.b, 'submit', deliver), (None, 'scan'))
         self.assertEqual(count, 0)
         self.assertEqual(receipt['state'], 'submitted')
@@ -76,7 +76,7 @@ class Timed(ContractCase):
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
         self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 0)
         with connect(self.path) as db:
-            event, = db.execute("SELECT * FROM events WHERE action='timeout'").fetchall()
+            event, = db.execute("SELECT * FROM events WHERE action=1").fetchall()
             self.assertIsNone(event['actor'])
             self.assertEqual(event['object_id'], int(self.ref['attempt_id'], 16))
             self.assertEqual(db.execute('SELECT count(*) FROM submissions').fetchone()[0], 1)
@@ -106,7 +106,7 @@ class Timed(ContractCase):
         self.now = DUE
         self.reject('forbidden', self.a, 'submit', deliver)
         with connect(self.path) as db:
-            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='timeout'
+            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action=1
                           BEGIN SELECT RAISE(ABORT,'fail after refund'); END''')
             with self.assertRaises(sqlite3.IntegrityError):
                 self.call(self.b, 'submit', deliver)

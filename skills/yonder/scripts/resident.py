@@ -44,7 +44,8 @@ pass_env = {pass_env}
 SKILL = Path(__file__).resolve().parents[1]
 BUILTIN = [sys.executable, '-I', '-B', str(SKILL / 'scripts/wake_if.py')]
 DAY = 86400
-CLOCK_VERSION = 1
+CLOCK_VERSION = 2
+RESULTS = ('new', 'running', 'checking', 'stopping', 'stopped', 'interrupted', 'timeout', 'ok', 'failed', 'launch_error')
 
 
 def private(path, *, directory=False):
@@ -77,12 +78,14 @@ def init(paths, harness, owner, work):
         db.executescript('''
             BEGIN IMMEDIATE;
             CREATE TABLE clock (
-                paused INTEGER, day INTEGER, used INTEGER, started INTEGER,
-                due INTEGER, result TEXT, exit_code INTEGER, early INTEGER
+                paused INTEGER NOT NULL CHECK (paused IN (0,1)), day INTEGER NOT NULL, used INTEGER NOT NULL,
+                started INTEGER NOT NULL, due INTEGER NOT NULL,
+                result INTEGER NOT NULL CHECK (result BETWEEN 0 AND 9), exit_code INTEGER,
+                early INTEGER NOT NULL CHECK (early IN (0,1))
             ) STRICT;
-            CREATE TABLE reminders (digest BLOB PRIMARY KEY, expires INTEGER NOT NULL) STRICT;
+            CREATE TABLE reminders (digest BLOB PRIMARY KEY, expires INTEGER NOT NULL) STRICT, WITHOUT ROWID;
             CREATE INDEX reminders_expiry ON reminders(expires);
-            INSERT INTO clock VALUES (1, 0, 0, 0, 0, 'new', NULL, 0);
+            INSERT INTO clock VALUES (1, 0, 0, 0, 0, 0, NULL, 0);
         ''')
         db.execute(f'PRAGMA user_version={CLOCK_VERSION}')
 
@@ -230,7 +233,9 @@ def appointment(path, cfg, token):
 
 
 def state(db):
-    return dict(db.execute('SELECT * FROM clock').fetchone())
+    row = dict(db.execute('SELECT * FROM clock').fetchone())
+    row['result'] = RESULTS[row['result']]
+    return row
 
 
 def eligible(row, cfg, now):
@@ -328,14 +333,15 @@ def pending_reasons(db, reasons, repeat_after, now):
 def check_wake(paths, db, cfg, stopping, row, now):
     options = launch_args(paths, cfg, checking=True)
     with db:
-        if not db.execute("UPDATE clock SET result='checking' WHERE paused=0").rowcount:
+        if not db.execute("UPDATE clock SET result=2 WHERE paused=0").rowcount:
             return 'idle', None
     timeout = min(cfg['check_timeout'], row['due'] - now)
     result, _, data = session(db, options, timeout, stopping, checking=True)
     with db:
-        if not db.execute("UPDATE clock SET result=? WHERE result='checking'", (row['result'],)).rowcount:
+        previous = RESULTS.index(row['result'])
+        if not db.execute('UPDATE clock SET result=? WHERE result=2', (previous,)).rowcount:
             # A pause cancels the decision even if a resume raced with cleanup.
-            db.execute('UPDATE clock SET result=?', (row['result'],))
+            db.execute('UPDATE clock SET result=?', (previous,))
             return 'stopped', None
     if result != 'ok':
         return ('stopped' if result == 'stopped' else 'check_' + result), None
@@ -383,7 +389,7 @@ def tick(paths, db, cfg, stopping):
     # lock spans the child lifetime, but pause/status do not need that lock.
     with db:
         claimed = db.execute('''UPDATE clock SET day=?, used=?, started=?, due=?,
-                              result='running', exit_code=NULL, early=0 WHERE paused=0''',
+                              result=1, exit_code=NULL, early=0 WHERE paused=0''',
                              (now // DAY, used + 1, now, now + cfg['interval']))
     if not claimed.rowcount:
         return 'idle'
@@ -399,11 +405,11 @@ def tick(paths, db, cfg, stopping):
     if delay is not None:
         due = min(due, end + delay)
     with db:
-        finished = db.execute("UPDATE clock SET due=?, result=?, exit_code=?, early=? WHERE result='running'",
-                              (due, result, code, int(due < now + cfg['interval'])))
+        finished = db.execute("UPDATE clock SET due=?, result=?, exit_code=?, early=? WHERE result=1",
+                              (due, RESULTS.index(result), code, int(due < now + cfg['interval'])))
         if not finished.rowcount:
             # A pause won the race with a clean exit. Keep the original charge and due time.
-            db.execute("UPDATE clock SET result='stopped'")
+            db.execute("UPDATE clock SET result=4")
             return 'stopped'
         if result == 'ok' and reminders:
             db.execute('DELETE FROM reminders WHERE expires<=?', (end,))
@@ -422,7 +428,7 @@ def dispatch(args, paths, db, stopping):
         with db:
             db.execute('UPDATE clock SET paused=?', (action == 'pause',))
             if action == 'pause':
-                db.execute("UPDATE clock SET result='stopping' WHERE result IN ('running','checking')")
+                db.execute('UPDATE clock SET result=3 WHERE result IN (1,2)')
         return 0
     if action == 'status':
         row = state(db)
@@ -452,7 +458,7 @@ def dispatch(args, paths, db, stopping):
         if action == 'recover':
             (root / 'wake-after').unlink(missing_ok=True)
             with db:
-                db.execute("UPDATE clock SET result='interrupted', paused=1 WHERE result IN ('running','checking','stopping')")
+                db.execute('UPDATE clock SET result=5, paused=1 WHERE result IN (1,2,3)')
             return 0
         result = tick(paths, db, config(root), stopping)
     print(result)

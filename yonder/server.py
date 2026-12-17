@@ -16,13 +16,14 @@ from .httpd import Connections, read_body
 from .identity import fingerprint, verify_request
 from .limits import Buckets, client_address
 from .opportunities import open_clock_ok, priority_active
+from .common import epoch_ms
 from .outages import Guard, project, tick
 from . import rpc
 from .sealed import node_private_key
 from .service import execute
 from .sessions import READ_ACTIONS, ReadSessions
 from .store import ASSET_LIMIT_G, DAILY_G, GIFT_THRESHOLD_G, UNCLAIMED_CAP_G
-from .store import Problem, backup, check_snapshot, connect, initialize, utc_now
+from .store import CONTRACT_RULES, INCOME_POLICY, Problem, backup, check_snapshot, connect, initialize, utc_now
 from .transitions import ACTIVE, expire_due
 from .validation import PAGE_SIZE
 from .writer import Writer
@@ -264,7 +265,7 @@ def inspect_task(db, task_id, now):
                                c.reward_g,c.terms,coalesce(r.amount_g,0) publisher_refund_g
                         FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
                         LEFT JOIN effective_attempts a ON a.id=t.current_attempt
-                        LEFT JOIN transfers r ON r.kind='return' AND r.reference=t.id
+                        LEFT JOIN transfers r ON r.kind=1 AND r.reference=t.id
                         WHERE t.id=?''', (task_id,)).fetchone()
     if not row:
         return {'state': 'missing'}
@@ -289,7 +290,7 @@ def inspect_task(db, task_id, now):
 # reviews before the startup scan can refer or settle them.
 REVIEW_WINDOWS = '''SELECT s.review_until FROM effective_tasks t
                     JOIN submissions s ON s.attempt_id=t.current_attempt
-                    WHERE t.base_state='submitted' AND t.state='submitted' '''
+                    WHERE t.base_state=2 AND t.state='submitted' '''
 ARBITRATION_TIMERS = '''SELECT initial_until AS deadline FROM pending_releases WHERE initial_until IS NOT NULL
                         UNION ALL SELECT release_at FROM pending_releases'''
 
@@ -302,7 +303,7 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
         identity = db.execute('SELECT node_id,guild_id,contract_rules FROM genesis').fetchone()
         economy = db.execute('''SELECT policy,created_at AS effective_at,public_fund_g,grant_g,daily_g,
                                 unclaimed_cap_g,asset_limit_g,gift_threshold_g FROM genesis''').fetchone()
-        now = clock()
+        now = epoch_ms(clock())
         issued = check_snapshot(db)
         due = tick(db, now)
         timers = db.execute(f'''
@@ -314,11 +315,13 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
         report = dict(identity) | {'as_of': now, 'issued_g': issued, 'timers': dict(timers)}
         report['schema_version'] = db.execute('PRAGMA user_version').fetchone()[0]
         report['economy'] = dict(economy)
+        report['contract_rules'] = f'settlement-v{CONTRACT_RULES}'
+        report['economy']['policy'] = f'income-test-v{INCOME_POLICY}'
         report['waiting_timers'] = dict(db.execute('''
             SELECT count(*) active_count,min(t.open_until) earliest_open_until,coalesce(sum(c.reward_g),0) escrow_g,
                    count(*) FILTER (WHERE t.open_until<=:now) due_count,
                    coalesce(sum(c.reward_g) FILTER (WHERE t.open_until<=:now),0) due_refund_g
-            FROM tasks t JOIN contracts c ON t.id=c.task_id AND t.version=c.version WHERE t.state='open' ''',
+            FROM tasks t JOIN contracts c ON t.id=c.task_id AND t.version=c.version WHERE t.state=0 ''',
             {'now': due}).fetchone())
         report['bounty_timers'] = dict(db.execute('''
             SELECT count(*) active_count,coalesce(sum(reward_g),0) escrow_g,
@@ -348,8 +351,8 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
         if task_ids:
             report['task_states'] = {i: inspect_task(db, int(i, 16), now) for i in checked_ids(task_ids)}
         report['outages'] = dict(db.execute('''SELECT count(*) intervals, max(resumed_at) last_resumed_at,
-            coalesce(max(cumulative_us),0) compensated_us,
-            max(coalesce(max(resumed_at),''),coalesce((SELECT max(created_at) FROM events),''),
+            coalesce(max(cumulative_ms),0) compensated_ms,
+            max(coalesce(max(resumed_at),0),coalesce((SELECT max(created_at) FROM events),0),
                 (SELECT created_at FROM genesis)) clock_floor FROM outages''').fetchone())
         return wire_ids(project(db, report, now))
 
@@ -389,7 +392,7 @@ def main():
                        help='bind all IPv4 inside an isolated container only; publish to loopback')
     serve.add_argument('--resume-timers', action='store_true',
                        help='confirm verified clock, outage and current ledger (requires --outage-start)')
-    serve.add_argument('--outage-start', metavar='UTC', help='verified interruption start YYYY-MM-DDTHH:MM:SS.ffffff+00:00')
+    serve.add_argument('--outage-start', metavar='UTC', help='verified interruption start YYYY-MM-DDTHH:MM:SS.sss+00:00')
     save = commands.add_parser('backup', help='snapshot database into a NEW directory')
     save.add_argument('directory', type=Path)
     save.add_argument('target', type=Path)

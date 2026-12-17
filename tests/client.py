@@ -57,8 +57,9 @@ class ClientCase(unittest.TestCase):
         if '--resume-timers' in options and '--outage-start' not in options:
             # Legacy restart drills simulate an interruption beginning now. Tests
             # for actual elapsed downtime supply their own verified boundary.
+            from yonder.common import iso_time
             from yonder.store import utc_now
-            options += ('--outage-start', utc_now())
+            options += ('--outage-start', iso_time(utc_now()))
         self.start_process('-m', 'yonder.server', 'serve', guild, *options)
 
     def start_process(self, *args):

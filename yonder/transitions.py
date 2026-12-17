@@ -1,11 +1,11 @@
 """Task transitions, delegated actions and expiry under the service transaction."""
 
-from datetime import datetime, timedelta
 import json
 
 from . import arbitration, bounties, delegation, fund, moderation, names, opportunities
 from . import jury_pool
-from .common import DISPUTE_ACTIONS, deadline_after, encode
+from .codes import ACTION, TRANSFER
+from .common import DISPUTE_ACTIONS, deadline_after, encode, epoch_ms
 from .outages import record, tick
 from .opportunities import eligible, open_clock_ok
 from .store import Problem, connect, transfer, uid, utc_now
@@ -28,7 +28,7 @@ TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.compl
 ACTIVE = '''SELECT a.task_id,a.version,a.id attempt_id,a.deadline_at,
                    (SELECT sum(amount_g) FROM transfers WHERE destination=a.id) total_deposit_g
             FROM tasks t JOIN effective_attempts a ON a.id=t.current_attempt
-            WHERE t.state='working' '''
+            WHERE t.state=1 '''
 DUE = f'''SELECT d.*,c.reward_g,c.terms,(SELECT worker FROM attempts WHERE id=d.attempt_id) worker
           FROM ({ACTIVE} AND a.deadline_at<=? ORDER BY a.deadline_at LIMIT ?) d
           JOIN contracts c ON c.task_id=d.task_id AND c.version=d.version
@@ -56,7 +56,7 @@ def next_open_version(db, row, terms, increase=0):
                                     FROM contracts WHERE task_id=? AND version=? RETURNING title,criteria''',
                                  (increase, terms, task, row['version'])).fetchone()
     rules = json.loads(terms)
-    seq = db.execute("""UPDATE tasks SET state='open',version=version+1,current_attempt=NULL,open_until=?
+    seq = db.execute("""UPDATE tasks SET state=0,version=version+1,current_attempt=NULL,open_until=?
                         WHERE id=? RETURNING seq""", (rules['open_until'], task)).fetchone()[0]
     opportunities.index_open(db, seq, rules, title, criteria)
     return {'task_id': task, 'state': 'open', 'version': row['version'] + 1,
@@ -75,10 +75,10 @@ def waiting_terms(times, now):
 
 def cancel_task(db, row, event, now):
     task = row['task_id']
-    initial = db.execute("SELECT amount_g FROM transfers WHERE kind='fund' AND reference=?", (task,)).fetchone()[0]
+    initial = db.execute("SELECT amount_g FROM transfers WHERE kind=0 AND reference=?", (task,)).fetchone()[0]
     refund_reward(db, row, event, initial)
     refund_extras(db, task, event)
-    db.execute("UPDATE tasks SET state='cancelled',current_attempt=NULL,cancelled_at=? WHERE id=?", (now, task))
+    db.execute("UPDATE tasks SET state=4,current_attempt=NULL,cancelled_at=? WHERE id=?", (now, task))
     return dict(task_id=task, version=row['version'], state='cancelled', publisher_refund_g=initial)
 
 
@@ -87,9 +87,10 @@ def refund_extras(db, task, event):
     # References are the original sponsorship event or the forfeiting attempt.
     # Never return penalties to the now-closed deposit account.
     extras = db.execute('''SELECT t.kind,t.reference,t.source,t.amount_g,a.worker FROM transfers t
-                           LEFT JOIN attempts a ON a.id=t.reference AND t.kind='forfeit'
-                           WHERE t.destination=? AND +t.kind IN ('sponsor','forfeit') ORDER BY t.seq''', (pool,)).fetchall()
+                           LEFT JOIN attempts a ON a.id=t.reference AND t.kind=5
+                           WHERE t.destination=? AND +t.kind IN (9,5) ORDER BY t.seq''', (pool,)).fetchall()
     for kind, ref, source, amount, worker in extras:
+        kind = TRANSFER[kind]
         destination = source if kind == 'sponsor' else worker
         transfer(db, event, kind + '_refund', ref, pool, destination, amount)
 
@@ -108,13 +109,12 @@ def end_execution(db, row, event, now, reason):
     for index, (start, deadline, amount) in enumerate(locks):
         if index == 0:
             start = tick(db, start)  # subsequent segments start at a service deadline
-        stop = datetime.fromisoformat(deadline)
-        duration = stop - datetime.fromisoformat(start)
-        unused = stop - datetime.fromisoformat(min(deadline, max(start, end)))
-        cap = amount - amount * (unused // timedelta.resolution) // (duration // timedelta.resolution)
+        duration = deadline - start
+        unused = deadline - min(deadline, max(start, end))
+        cap = amount - amount * unused // duration
         segments.append(dict(start=start, deadline=deadline, lock_g=amount, cap_g=cap))
     claim = dict(reason=reason, ended_at=end, segments=segments, cap_g=sum(s['cap_g'] for s in segments))
-    db.execute("UPDATE tasks SET state='submitted' WHERE id=?", (row['task_id'],))
+    db.execute("UPDATE tasks SET state=2 WHERE id=?", (row['task_id'],))
     body = '执行超时，按约送裁。' if reason == 'timeout' else '主动放弃，按约送裁。'
     return open_case(db, row, event, end, body) | dict(penalty_claim=claim, event_id=event, at=now)
 
@@ -123,10 +123,9 @@ def reopen(db, row, event, now, start, deduction=0):
     attempt = row['attempt_id']
     terms = json.loads(row['terms'])
     # Count from the execution end or final ruling deadline, not a late scan.
-    # A take ending exactly on day 30 fits. Use an exclusive microsecond cutoff.
-    latest = datetime.fromisoformat(terms['execution_until']) - timedelta(seconds=terms['duration_seconds'])
-    terms['open_until'] = min(deadline_after(start, WEEK),
-                              (latest + timedelta(microseconds=1)).isoformat(timespec='microseconds'))
+    # A take ending exactly on day 30 fits. Use an exclusive millisecond cutoff.
+    latest = terms['execution_until'] - terms['duration_seconds'] * 1000
+    terms['open_until'] = min(deadline_after(start, WEEK), latest + 1)
     if tick(db, now) >= terms['open_until']:
         deduction = 0  # no successor can earn this penalty
     refund = row['total_deposit_g'] - deduction
@@ -145,13 +144,13 @@ def timeout(db, row, now):
     event = uid(db)
     result = end_execution(db, row, event, now, 'timeout')
     db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
-                  VALUES (?,'timeout',?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
+                  VALUES (?,1,?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
 
 
 def expire_due(directory, *, clock=utc_now, connection=None, outage_start=None):
     with (connection if connection is not None else connect(directory)) as db:
         db.execute('BEGIN IMMEDIATE')
-        now = clock()
+        now = epoch_ms(clock())
         if outage_start is not None:
             record(db, outage_start, now)
         due = tick(db, now)
@@ -159,18 +158,18 @@ def expire_due(directory, *, clock=utc_now, connection=None, outage_start=None):
         for row in rows:
             timeout(db, row, now)
         waiting = db.execute('''SELECT id task_id,version,open_until FROM tasks
-                                WHERE state='open' AND open_until<=? ORDER BY open_until,seq LIMIT ?''',
+                                WHERE state=0 AND open_until<=? ORDER BY open_until,seq LIMIT ?''',
                              (due, PAGE_SIZE)).fetchall()
         for row in waiting:
             event = uid(db)
             result = cancel_task(db, row, event, now) | dict(open_until=row['open_until'])
             db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
-                          VALUES (?,'expire-task',?,?,?)''', (event, row['task_id'], now, encode(result).decode()))
+                          VALUES (?,2,?,?,?)''', (event, row['task_id'], now, encode(result).decode()))
         names.sweep(db, now, PAGE_SIZE)
         refunds = bounties.sweep(db, now, PAGE_SIZE)
         reviews = db.execute('''SELECT t.id,s.review_until FROM effective_tasks t
                                 JOIN submissions s ON s.attempt_id=t.current_attempt
-                                WHERE t.base_state='submitted' AND t.state='submitted' AND s.review_until<=?
+                                WHERE t.base_state=2 AND t.state='submitted' AND s.review_until<=?
                                 ORDER BY s.review_until,t.seq LIMIT ?''', (due, PAGE_SIZE)).fetchall()
         for review in reviews:
             expire_review(db, task_by_id(db, review['id']), review['review_until'], now)
@@ -281,7 +280,7 @@ def execution_clock_ok(db, row, now):
     # publication is a parent action, never a later reopening of that child.
     child = db.execute('''SELECT t.created_at FROM contracts c JOIN tasks t ON t.id=c.task_id
                           WHERE c.parent_attempt_id=? AND c.version=1
-                          ORDER BY c.rowid DESC LIMIT 1''', (attempt,)).fetchone()
+                          ORDER BY c.task_id DESC LIMIT 1''', (attempt,)).fetchone()
     return not child or now >= child[0]
 
 
@@ -332,7 +331,7 @@ def latest_offer(db, attempt):
 def own_forfeits(db, row):
     # A returning worker recovers their own previous stake, not income.
     return db.execute('''SELECT t.reference,t.amount_g FROM transfers t JOIN attempts a ON a.id=t.reference
-                         WHERE t.destination=? AND +t.kind='forfeit' AND a.worker=? ORDER BY t.seq''',
+                         WHERE t.destination=? AND +t.kind=5 AND a.worker=? ORDER BY t.seq''',
                       (row['task_id'], row['worker'])).fetchall()
 
 
@@ -377,7 +376,7 @@ def complete(db, row, event, now, basis, refund=0, *, full, items=()):
                                 scope='whole_delivery' if full else 'listed_items_only', license_items=list(items),
                                 basis=basis, event_id=event, effective_at=now)
     transfer(db, event, 'return', attempt, attempt, worker, row['total_deposit_g'])
-    db.execute("UPDATE tasks SET state='completed',completed_at=? WHERE id=?", (now, task))
+    db.execute("UPDATE tasks SET state=3,completed_at=? WHERE id=?", (now, task))
     return split
 
 
@@ -395,7 +394,7 @@ def release_dispute(db, row, result, now, refund, action):
                          items=verdict.get('license_items', []))
         result.update(split, state='completed', closing_event_id=event)
     db.execute('''INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,?)''',
-               (event, action, row['attempt_id'], now, encode(result).decode()))
+               (event, ACTION[action], row['attempt_id'], now, encode(result).decode()))
     return result
 
 
@@ -437,7 +436,7 @@ def expire_review(db, row, until, now):
     result = open_case(db, row, event, until, '核验期满未验收，系统自动立案。')
     result.update(event_id=event, at=now, review_until=until)
     db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
-                  VALUES (?,'review-expired',?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
+                  VALUES (?,3,?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
 
 
 def check_dispute_clock(db, attempt, now):
@@ -534,9 +533,9 @@ def advance(db, row, actor, action, data, event, now):
         attempt = uid(db)
         db.execute('INSERT INTO attempts VALUES (?,?,?,?,?,?)',
                    (attempt, task, row['version'], actor, now, deadline))
-        db.execute("INSERT INTO accounts VALUES (?,'deposit',?)", (attempt, actor))
+        db.execute("INSERT INTO accounts VALUES (?,2,?)", (attempt, actor))
         transfer(db, event, 'lock', attempt, actor, attempt, row['deposit_g'])
-        db.execute("UPDATE tasks SET state='working',current_attempt=? WHERE id=?", (attempt, task))
+        db.execute("UPDATE tasks SET state=1,current_attempt=? WHERE id=?", (attempt, task))
         state = 'working'
     elif action == 'extend':
         if row['state'] != 'working' or data['add_deposit_g'] != total:
@@ -562,7 +561,7 @@ def advance(db, row, actor, action, data, event, now):
         check_execution_time(db, row, now)
         until = deadline_after(tick(db, now), terms['review_seconds'])
         db.execute('INSERT INTO submissions VALUES (?,?,?,?)', (attempt, data['body'], now, until))
-        db.execute("UPDATE tasks SET state='submitted' WHERE id=?", (task,))
+        db.execute("UPDATE tasks SET state=2 WHERE id=?", (task,))
         state = 'submitted'
     elif action == 'accept':
         if row['state'] != 'submitted':

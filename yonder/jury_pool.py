@@ -30,8 +30,8 @@ def candidates(db, task, publisher, authorizer, *, participant=None, attempt=Non
     # The partial index groups choices by actor. MAX(rowid) is unique and
     # selects the accompanying action in SQLite, even for equal timestamps.
     rows = db.execute('''SELECT actor,max(rowid) FROM events
-                         WHERE action IN ('volunteer-jury','withdraw-jury')
-                         GROUP BY actor HAVING action='volunteer-jury' ''')
+                         WHERE action IN (22,23)
+                         GROUP BY actor HAVING action=22''')
     return (actor for actor, _ in rows if actor not in barred)
 
 
@@ -64,5 +64,5 @@ def judging_tree(db, task, actor):
     # task state remains submitted throughout the dispute and any appeal.
     return db.execute('''SELECT 1 FROM arbitration_seats s JOIN attempts a ON a.id=s.attempt_id
         JOIN tasks t ON t.id=a.task_id AND t.current_attempt=a.id
-        WHERE s.juror=? AND t.state='submitted' AND t.root_task_id=(SELECT root_task_id FROM tasks WHERE id=?)
+        WHERE s.juror=? AND t.state=2 AND t.root_task_id=(SELECT root_task_id FROM tasks WHERE id=?)
         LIMIT 1''', (actor, task)).fetchone() is not None

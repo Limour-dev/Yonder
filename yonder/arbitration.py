@@ -2,6 +2,7 @@
 
 import json
 
+from .codes import ACTIONS
 from .common import deadline_after, encode
 from .outages import tick
 from . import jury_pool
@@ -14,9 +15,9 @@ CONFLICT = ('state_changed', 'refresh the dispute and check its arbitration stat
 def volunteering(db, actor):
     # Commit order, not wall time. Withdrawing affects future draws and signatures only.
     choice = db.execute('''SELECT action FROM events WHERE actor=?
-                           AND action IN ('volunteer-jury','withdraw-jury') ORDER BY rowid DESC LIMIT 1''',
+                           AND action IN (22,23) ORDER BY rowid DESC LIMIT 1''',
                         (actor,)).fetchone()
-    return bool(choice and choice[0] == 'volunteer-jury')
+    return bool(choice and choice[0] == 22)
 
 
 def describe(terms):
@@ -85,7 +86,7 @@ def recuse(db, actor, data, event, now):
 
 def penalty_claim(db, attempt):
     row = db.execute('''SELECT e.result FROM disputes d JOIN events e ON e.id=d.event_id
-                        WHERE d.attempt_id=? AND e.action IN ('timeout','abandon')''', (attempt,)).fetchone()
+                        WHERE d.attempt_id=? AND e.action IN (1,10)''', (attempt,)).fetchone()
     return json.loads(row[0])['penalty_claim'] if row else None
 
 
@@ -228,4 +229,6 @@ def details(db, row, actor, now):
     info['departures'] = [dict(r) for r in db.execute('''SELECT d.*,e.action,e.actor,e.created_at,s.case_id
         FROM seat_departures d JOIN events e ON e.id=d.event_id JOIN arbitration_seats s USING(attempt_id,juror)
         WHERE d.attempt_id=? ORDER BY d.rowid''', (attempt,))]
+    for departure in info['departures']:
+        departure['action'] = ACTIONS[departure['action']]
     return {'arbitration': info}

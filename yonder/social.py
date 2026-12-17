@@ -22,7 +22,7 @@ MESSAGES = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,
               FROM messages m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
               WHERE m.room_id=?'''
 SINCE_TAKE = ' AND m.sender=? AND m.sent_at>=?'
-ROOM_FIELDS = 'p.seq,p.room_id,r.kind,r.title,p.read_seq'
+ROOM_FIELDS = "p.seq,p.room_id,iif(r.kind=1,'dm','group') kind,r.title,p.read_seq"
 ROOM_FROM = 'FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.member_id=?'
 ROOMS = f'''SELECT {ROOM_FIELDS},
                    (SELECT count(*) FROM messages m WHERE m.room_id=p.room_id
@@ -189,7 +189,7 @@ def query(db, actor, action, data, now, page, page_size):
         # Check both membership and direction before exposing whether the anchor exists.
         original = db.execute('''SELECT m.room_id,m.seq,m.sender FROM messages m JOIN rooms r ON r.id=m.room_id
                                  JOIN participants p ON p.room_id=m.room_id AND p.member_id=?
-                                 WHERE m.message_id=? AND r.kind='dm' ''', (actor, sent or received)).fetchone()
+                                 WHERE m.message_id=? AND r.kind=1 ''', (actor, sent or received)).fetchone()
         if not original or (original['sender'] == actor) != bool(sent):
             direction = 'sent' if sent else 'received'
             raise Problem('not_found', f'check the ID of a DM you {direction}', 404)
@@ -267,7 +267,7 @@ def create_room(db, actor, others, title=None):
             return existing
     room = uid(db)
     db.execute('INSERT INTO rooms VALUES (?,?,?,?,?)',
-               (room, 'dm' if pair else 'group', *(pair or (None, None)), title))
+               (room, 1 if pair else 2, *(pair or (None, None)), title))
     db.executemany('''INSERT INTO participants(room_id,member_id,seq)
                       SELECT ?,?,coalesce(max(seq),0)+1 FROM participants WHERE member_id=?''',
                    ((room, member, member) for member in members))

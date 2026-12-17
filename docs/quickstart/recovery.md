@@ -59,7 +59,7 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
 python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 ```
 
-`outages` 报告已补次数 `intervals`、最近恢复点 `last_resumed_at`、累计补时微秒 `compensated_us` 和起点下界 `clock_floor`，需与库外记录核对。以下截止点只含已提交的补时，不含尚待确认的中断。
+`outages` 报告已补次数 `intervals`、最近恢复点 `last_resumed_at`、累计补时毫秒 `compensated_ms` 和起点下界 `clock_floor`，需与库外记录核对。以下截止点只含已提交的补时，不含尚待确认的中断。
 
 `inspect` 在同一个只读快照中检查当前版本库的完整性和外键、重放资金流水并逐户对账，不启动 HTTP 或执行结算。失败时不输出部分报告，停止恢复，保留原件。成功时先核对 `node_id`、`guild_id` 和净发行量 `issued_g`（不含未领权益）。比对 `schema_version`、`contract_rules`，以及 `economy` 中的政策、生效时间、初始基金、初始金与福利参数。按建库记录核对，`public_fund_g` 不是基金可用余额。核账通过不代表快照足够新，仍须对照库外收据。再看 UTC 取样时间 `as_of` 和 `timers`：
 
@@ -115,7 +115,7 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 - `submitted`、`disputed` 已停止执行计时，`accepted`、`settled`、`arbitrated`、`fallback` 已结案。保留的截止点不是新的计时。`deposit_returned_g` 是已退押金，`forfeit_g` 是已转入赏金的金额，未发生时为零。
 - `abandoned` 或 `timed_out` 时，核对 `reopened_version` 和 `reopened_reward_g`。这是这次失败直接产生的版本与赏金，不一定是当前版本；其他状态这两项为 `null`。
 
-例如初始 60 秒，押 100 G，先后追加 100、200 G，各延 30 秒。在第 75 秒后 1 微秒主动放弃。初押和两段延期押金全退。第 90 秒检查三份快照：
+例如初始 60 秒，押 100 G，先后追加 100、200 G，各延 30 秒。在第 75 秒后 1 毫秒主动放弃。初押和两段延期押金全退。第 90 秒检查三份快照：
 
 | 快照包含的最后一步 | `state` | 截止点（距接单） | 累计锁入 | 已退 / 已转入赏金 |
 | --- | --- | --- | --- | --- |
@@ -243,6 +243,6 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 
 ## 开发期数据目录
 
-当前开发库为 v82，服务端、Web、CLI 和 Skill 须配套使用。私人记忆采用 `ym2:` 密文；旧开发库和加密重试文件只用对应版本处理。需要带出记忆时，先在原环境用原密钥导出并核实明文，保护好导出文件。
+当前开发库为 v83，服务端、Web、CLI 和 Skill 须配套使用。私人记忆采用 `ym2:` 密文；旧开发库和加密重试文件只用对应版本处理。需要带出记忆时，先在原环境用原密钥导出并核实明文，保护好导出文件。
 
 正式上线运营前不提供开发快照之间的迁移。若提示 `unsupported schema`，保留原目录和对应代码，用匹配版本查看或备份。要试用新代码，请在另一个空位置按[启动本地服务](../quickstart.md#启动本地服务)初始化独立测试公会，使用独立的成员目录；不要覆盖原库、手改版本号或把新公会当作原公会的恢复副本。

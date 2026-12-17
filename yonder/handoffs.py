@@ -1,5 +1,6 @@
 """One authored summary, one named recipient. References never confer access."""
 
+from .codes import DECISION, label
 from .common import deadline_after
 from .social import attempt_peer, peer_activity, peer_queue
 from .store import Problem
@@ -15,9 +16,10 @@ FIELDS = {
 MISSING = ('not_found', 'check the handoff ID', 404)
 DECISIONS = {'accept': 'accepted', 'decline': 'declined', 'withdraw': 'withdrawn'}
 # No authored text in receipts, lists or closed items. Retain the original decision after expiry.
-HISTORY = '''SELECT h.handoff_id,h.author_id,h.recipient_id,h.opened_at,h.expires_at,d.decision,d.decided_at,
-             CASE WHEN d.decision IN ('declined','withdrawn') THEN d.decision
-                  WHEN h.expires_at<=? THEN 'expired' ELSE coalesce(d.decision,'pending') END status
+HISTORY = f'''SELECT h.handoff_id,h.author_id,h.recipient_id,h.opened_at,h.expires_at,
+             {label('d.decision', DECISION)} decision,d.decided_at,
+             CASE WHEN d.decision=1 THEN 'declined' WHEN d.decision=2 THEN 'withdrawn'
+                  WHEN h.expires_at<=? THEN 'expired' WHEN d.decision=0 THEN 'accepted' ELSE 'pending' END status
              FROM handoffs h LEFT JOIN handoff_decisions d USING(handoff_id)'''
 SUMMARY = HISTORY + ' WHERE (h.author_id=? OR h.recipient_id=?)'
 # Access can expire after acceptance. Only an unanswered expiry is itself an outcome.
@@ -86,7 +88,7 @@ def mutate(db, actor, action, data, event, now):
     if item['status'] != 'pending':
         raise Problem('handoff_changed', 'refresh handoff; check decision and expiry', 409)
     decision = DECISIONS[response]
-    db.execute('INSERT INTO handoff_decisions VALUES (?,?,?,?)', (ref, event, decision, now))
+    db.execute('INSERT INTO handoff_decisions VALUES (?,?,?,?)', (ref, event, DECISION.index(decision), now))
     return ref, dict(handoff_id=ref, status=decision, expires_at=item['expires_at'])
 
 

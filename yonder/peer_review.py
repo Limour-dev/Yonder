@@ -1,5 +1,6 @@
 """Voluntary two-party reviews, independent of unread cursors and contract acceptance."""
 
+from .codes import REVIEW, label
 from .common import deadline_after
 from .social import find_dm, find_message, peer_activity, peer_queue
 from .store import Problem
@@ -17,7 +18,7 @@ TRANSITIONS = {
 }
 MISSING = ('not_found', 'check the review request ID with your DM peer', 404)
 # Only an unanswered request can expire. Acceptance survives the response deadline.
-STATUS = '''CASE WHEN e.outcome IS NOT NULL THEN e.outcome
+STATUS = f'''CASE WHEN e.outcome IS NOT NULL THEN {label('e.outcome', REVIEW)}
                  WHEN a.accepted_at IS NOT NULL THEN 'accepted'
                  WHEN r.respond_by<=? THEN 'expired' ELSE 'pending' END'''
 SUMMARY = f'''r.request_id,r.requester_id,r.recipient_id,r.opened_at,r.respond_by,
@@ -32,7 +33,7 @@ VISIBLE = HISTORY + ''' JOIN messages m ON m.message_id=r.message_id
 UPDATES = f'''SELECT * FROM (SELECT {SUMMARY}{HISTORY} JOIN messages m ON m.message_id=r.message_id
                              WHERE r.requester_id=?) u
               WHERE u.status NOT IN ('pending','withdrawn') AND NOT EXISTS (
-                  SELECT 1 FROM review_checks c WHERE c.request_id=u.request_id AND c.status=u.status)'''
+                  SELECT 1 FROM review_checks c WHERE c.request_id=u.request_id AND {label('c.status', REVIEW)}=u.status)'''
 
 
 def unchecked(db, actor, now, ref):
@@ -67,7 +68,7 @@ def mutate(db, actor, action, data, event, now):
             raise Problem(*MISSING)
         if row['status'] != status:
             raise Problem('request_changed', 'refresh request before acknowledging a newer response', 409)
-        db.execute('INSERT INTO review_checks VALUES (?,?)', (ref, status))
+        db.execute('INSERT INTO review_checks VALUES (?,?)', (ref, REVIEW.index(status)))
         return ref, dict(request_id=ref, status=status)
 
     request_id, response = data['request_id'], data['response']
@@ -84,7 +85,7 @@ def mutate(db, actor, action, data, event, now):
         db.execute('INSERT INTO review_acceptances VALUES (?,?,?)', (request_id, event, now))
     else:
         db.execute('INSERT INTO review_endings VALUES (?,?,?,?,?)',
-                   (request_id, event, now, status, data.get('body')))
+                   (request_id, event, now, REVIEW.index(status), data.get('body')))
     return request_id, dict(request_id=request_id, status=status)
 
 

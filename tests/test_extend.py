@@ -69,7 +69,7 @@ class Extend(ContractCase):
 
     def test_multiple_extensions_replay_stale_scan_and_accept(self):
         self.start()
-        self.now = at(59, 999999)
+        self.now = at(59, 999)
         op = (self.b, 'extend', self.add)
         self.assertEqual(self.call(self.b, 'show', self.task)['next_extension'],
                          dict(add_deposit_g=100, total_deposit_g=200, deadline_at=at(90)))
@@ -160,7 +160,7 @@ class Extend(ContractCase):
 
     def test_restored_proxy_and_worker_can_extend_then_submit_but_not_in_reverse(self):
         self.restore_extended()
-        self.now = at(119, 999999)
+        self.now = at(119, 999)
         more = (self.b, 'extend', self.ref | dict(add_deposit_g=400), 'third')
         delivered, extended, scan = self.race(self.delivery, more, (None, 'scan'))
         self.assertEqual(scan, 0)
@@ -238,7 +238,7 @@ class Extend(ContractCase):
     def test_unfunded_and_interrupted_extension_roll_back(self):
         self.start(300)
         with connect(self.path) as db:
-            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='extend'
+            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action=13
                           BEGIN SELECT RAISE(ABORT,'after lock'); END''')
             with self.assertRaises(sqlite3.IntegrityError):
                 self.call(self.b, 'extend', self.add)

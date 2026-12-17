@@ -190,7 +190,7 @@ class Eligibility(GuildTest):
         self.reject('state_changed', self.b, 'take', first | options)
         with connect(self.path) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM attempts').fetchone()[0], 0)
-            self.assertEqual(db.execute("SELECT count(*) FROM transfers WHERE kind!='grant'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM transfers WHERE kind!=4").fetchone()[0], 1)
         self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
         self.reject('forbidden', d, 'take', second | options)

@@ -1,11 +1,12 @@
 """Replay execution time, segmented deposits and single-use grants without the write handlers."""
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
 
 from . import transitions
 from .audit_checks import Records, require
-from .common import deadline_after, digest, encode
+from .codes import PERMISSION
+from .common import deadline_after, encode
+from .store import request_digest
 from .outages import tick
 from .validation import MAX_DURATION
 
@@ -76,7 +77,7 @@ class Execution(Records):
                 require(row is not None and row[:3] == (attempt, data['at'], data['review_until']), 'submission record')
                 request['body'] = row['body']
         problem = 'task delegation request' if 'delegation_id' in data else 'execution request'
-        require(digest(encode(request).decode()) == fingerprint, problem)
+        require(request_digest(request) == fingerprint, problem)
 
     def take(self, data, actor, funding):
         at, obj = data['at'], data['attempt_id']
@@ -110,8 +111,8 @@ class Execution(Records):
         if funding.penalty:
             segments = []
             for start, stop, amount in attempt.segments:
-                length = (datetime.fromisoformat(stop) - datetime.fromisoformat(start)) // timedelta.resolution
-                used = (datetime.fromisoformat(ended) - datetime.fromisoformat(start)) // timedelta.resolution
+                length = stop - start
+                used = ended - start
                 cap = (amount * min(length, max(0, used)) + length - 1) // length
                 segments.append(dict(start=start, deadline=stop, lock_g=amount, cap_g=cap))
             attempt.claim = dict(reason=action, ended_at=ended, segments=segments, cap_g=sum(s['cap_g'] for s in segments))
@@ -126,8 +127,7 @@ class Execution(Records):
             deduction = 0
         else:
             require(data['state'] == 'open', 'missing reopen')
-            last = datetime.fromisoformat(funding.execution_until) - timedelta(seconds=funding.duration_seconds)
-            cutoff = (last + timedelta(microseconds=1)).isoformat(timespec='microseconds')
+            cutoff = funding.execution_until - funding.duration_seconds * 1000 + 1
             funding.open_until = min(until, cutoff)
         require(data['refund_g'] == attempt.locked - deduction and data['forfeit_g'] == deduction, 'deposit split')
 
@@ -145,7 +145,7 @@ class Execution(Records):
                 and data.get('add_deposit_g', 0) == amount and data['expires_at'] == expires, 'task delegation')
         attempt.record_execution(tick(self.db, data['at']))
         grant = actor, agent, attempt.id, permission, amount, expires
-        self.record('delegations', obj, *grant)
+        self.record('delegations', obj, actor, agent, attempt.id, PERMISSION.index(permission), amount, expires)
         self.grants[obj] = grant, data['at']
 
     def close_grant(self, action, obj, actor, data, worker=None):

@@ -4,9 +4,9 @@ from tests.client import ClientCase
 from tests.guild import GuildTest, NOW, POST
 
 
-def day(n, micros=0):
-    stamp = datetime.fromisoformat(NOW) + timedelta(days=n, microseconds=micros)
-    return stamp.isoformat(timespec='microseconds')
+def day(n, millis=0):
+    stamp = datetime.fromisoformat(NOW) + timedelta(days=n, milliseconds=millis)
+    return stamp.isoformat(timespec='milliseconds')
 
 
 class Names(GuildTest):

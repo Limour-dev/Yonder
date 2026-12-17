@@ -6,6 +6,7 @@ import sqlite3
 
 from tests.client import ClientCase
 from tests.guild import GuildTest, NOW, POST, key_hash
+from yonder.common import epoch_ms
 from yonder.identity import Member
 from yonder.store import connect
 
@@ -37,8 +38,8 @@ class Rotation(GuildTest):
         self.call(key_hash(), 'join', invite)
         with connect(self.path) as db:
             row = db.execute('''SELECT e.credential_id,e.object_id,c.revoked_at FROM events e
-                                JOIN credentials c ON c.id=e.credential_id WHERE e.action='rotate' ''').fetchone()
-            self.assertEqual(tuple(row), (int(me['credential_id'], 16), int(receipt['credential_id'], 16), NOW))
+                                JOIN credentials c ON c.id=e.credential_id WHERE e.action=101 ''').fetchone()
+            self.assertEqual(tuple(row), (int(me['credential_id'], 16), int(receipt['credential_id'], 16), epoch_ms(NOW)))
             for handle in (self.b, self.c):
                 self.assertNotIn(handle, str(receipt))
         self.assert_ledger(3000)
@@ -48,7 +49,7 @@ class Rotation(GuildTest):
         candidates = [key_hash(), key_hash()]
         requests = [dict(credential_id=old, new_key_hash=handle) for handle in candidates]
         with connect(self.path) as db:
-            db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='rotate'
+            db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action=101
                           BEGIN SELECT RAISE(ABORT,'fail before receipt'); END""")
             with self.assertRaises(sqlite3.IntegrityError):
                 self.call(self.a, 'rotate', requests[0])
@@ -123,10 +124,10 @@ class RotateCLI(ClientCase):
         self.assertEqual(self.cli('A', *rotate), rotation)
         self.assertEqual(self.cli('A', *join), registration)
         self.assertEqual(self.cli('A', *post), receipt)
-        pause = self.inspect(snapshot)['outages']['compensated_us']
+        pause = self.inspect(snapshot)['outages']['compensated_ms']
         self.assertGreater(pause, 0)
-        end = datetime.fromisoformat(show['review_until']) + timedelta(microseconds=pause)
-        show['review_until'] = end.isoformat(timespec='microseconds')
+        end = datetime.fromisoformat(show['review_until']) + timedelta(milliseconds=pause)
+        show['review_until'] = end.isoformat(timespec='milliseconds')
         self.assert_same_review(show, self.cli('A', 'show', task))
         self.check_funds(500, 900, 600)
         self.assertEqual(self.cli('A', *accept), self.cli('A', *accept))

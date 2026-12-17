@@ -1,6 +1,5 @@
 """Personal, live task alerts. No delivery queue, reservations or implicit reads."""
 
-from datetime import datetime, timedelta
 import json
 import re
 import unicodedata
@@ -85,7 +84,7 @@ def open_clock_ok(db, row, terms, now):
             return now >= sponsor[0]
     failure = db.execute('''SELECT e.created_at FROM attempts a JOIN events e ON e.object_id=a.id
                             WHERE a.task_id=? AND a.version=? AND e.action IN
-                            ('timeout','abandon','award-dispute','fallback-dispute') ORDER BY e.rowid DESC LIMIT 1''',
+                            (1,10,5,6) ORDER BY e.rowid DESC LIMIT 1''',
                          (task, version - 1)).fetchone()
     return now >= (failure[0] if failure else row['created_at'])
 
@@ -139,25 +138,29 @@ def text_signature(*folded_fields):
     return chars, pairs
 
 
+UNICODE_VERSION = int.from_bytes(bytes(map(int, unicodedata.unidata_version.split('.'))), 'big')
+
 def index_open(db, seq, terms, title, criteria):
     # clear_open_keys removes the previous version on take, cancellation or replacement.
     masks = text_signature(title.casefold(), criteria.casefold())
     target = terms.get('member_filter', {}).get('target_member_id') if 'priority_declined_at' not in terms else None
-    db.execute('INSERT INTO open_signatures VALUES (?,?,?,?,?)', (seq, unicodedata.unidata_version, *masks, target))
-    keys = ['tag:' + tag for tag in tag_keys(terms.get('tags', []))]
+    db.execute('INSERT INTO open_signatures VALUES (?,?,?,?,?)', (seq, UNICODE_VERSION, *masks, target))
+    keys = [(0, tag, seq) for tag in tag_keys(terms.get('tags', []))]
     if 'language' in terms:
-        keys.append('lang:' + terms['language'].lower())
+        keys.append((1, terms['language'].lower(), seq))
     if keys:
-        db.executemany('INSERT INTO open_keys(key,seq) VALUES (?,?)', ((key, seq) for key in keys))
+        db.executemany('INSERT INTO open_keys VALUES (?,?,?)', keys)
 
 
 def candidate_seqs(labels, actor=None, *, include_saved=False):
     # Any requested tag is a necessary (not sufficient) condition even for all_tags.
     # Don't union in a potentially common language when we can narrow by tag.
-    keys = ['tag:' + tag for tag in labels.tags]
+    keys = list(labels.tags)
+    kind = 0
     if not keys and labels.language:
-        keys.append('lang:' + labels.language)
-    sql = 'SELECT seq FROM open_keys WHERE key IN (' + ','.join('?' for _ in keys) + ')'
+        kind = 1
+        keys.append(labels.language)
+    sql = f'SELECT seq FROM open_keys WHERE kind={kind} AND key IN (' + ','.join('?' for _ in keys) + ')'
     if actor:
         sql += ' UNION ALL SELECT seq FROM open_signatures WHERE target_member_id=?'
         keys.append(actor)
@@ -171,7 +174,7 @@ def candidate_seqs(labels, actor=None, *, include_saved=False):
 def keyword_seqs(keywords):
     # Case folding may change on a Python upgrade. Recheck such rows in full.
     sql = 'SELECT seq FROM open_signatures WHERE unicode_version!=?'
-    params = [unicodedata.unidata_version]
+    params = [UNICODE_VERSION]
     for word in keywords:
         chars, pairs = text_signature(word)
         sql += ' OR ((chars & ?)=? AND (pairs & ?)=?)'
@@ -209,7 +212,7 @@ def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_s
                      m.seen,m.dismissed,m.bookmark_id,{candidate} AS candidate
               FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
               LEFT JOIN opportunity_marks m ON m.member_id=? AND m.task_id=t.id AND m.version=t.version
-              WHERE t.state='open' AND t.publisher!=? AND c.deposit_g<=? AND {where} ORDER BY t.seq DESC'''
+              WHERE t.state=0 AND t.publisher!=? AND c.deposit_g<=? AND {where} ORDER BY t.seq DESC'''
     for row in db.execute(sql, params):
         keyword_hit = None
         if keywords:
@@ -312,7 +315,7 @@ WORK = '''WITH work AS (
     SELECT t.seq posted,t.id task_id,t.version,t.publisher,a.id attempt_id,a.deadline_at,
            CASE WHEN a.deadline_at<=? THEN 'pending_timeout' ELSE 'working' END state
     FROM tasks t JOIN effective_attempts a ON a.id=t.current_attempt
-    WHERE t.state='working' AND a.worker=?
+    WHERE t.state=1 AND a.worker=?
 ) '''
 
 
@@ -320,7 +323,7 @@ WORK = '''WITH work AS (
 WORK_DETAILS = '''
     (SELECT sum(amount_g) FROM transfers WHERE destination=b.attempt_id) total_deposit_g,
     (SELECT count(*) FROM contracts child JOIN tasks t ON t.id=child.task_id AND t.version=child.version
-     WHERE child.parent_attempt_id=b.attempt_id AND t.state='submitted') child_reviews'''
+     WHERE child.parent_attempt_id=b.attempt_id AND t.state=2) child_reviews'''
 
 
 def work_summary(db, actor, now):
@@ -336,8 +339,8 @@ def work_summary(db, actor, now):
             return None
         item = dict(row)
         item['pending_timeout'] = item.pop('state') == 'pending_timeout'
-        left = datetime.fromisoformat(item['deadline_at']) - datetime.fromisoformat(tick(db, now))
-        item['remaining_seconds'] = max(0, left // timedelta(seconds=1))
+        left = item['deadline_at'] - tick(db, now)
+        item['remaining_seconds'] = max(0, left // 1000)
         return item
 
     first = shortcut()
@@ -387,7 +390,7 @@ def work(db, actor, before, now, page):
                  FROM transfers l LEFT JOIN extensions x ON x.lock_seq=l.seq
                  JOIN attempts a ON a.id=coalesce(x.attempt_id,l.reference)
                  JOIN tasks t ON t.id=a.task_id
-                 WHERE l.seq=? AND l.kind='lock' AND a.worker=?
+                 WHERE l.seq=? AND l.kind=2 AND a.worker=?
              ), batch AS (
                  SELECT * FROM work WHERE ?=0 OR (deadline_at,posted)>(SELECT * FROM cursor)
                  ORDER BY deadline_at,posted LIMIT ?

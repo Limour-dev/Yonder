@@ -408,7 +408,7 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         self.assertEqual(self.invoke('tick'), 'ok')
 
     def test_interrupted_start_requires_confirmation(self):
-        for result in ('running', 'checking'):
+        for result in (1, 2):  # running, checking
             self.set_clock(result=result, paused=0, used=1)
             self.invoke('tick', ok=False)
             self.invoke('recover')

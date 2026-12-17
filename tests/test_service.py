@@ -2,12 +2,38 @@ import sqlite3
 from unittest.mock import patch
 
 from tests.guild import GuildTest, NOW, POST, key_hash
-from yonder import names
-from yonder.common import digest, invite_code, invite_file
+from yonder import codes, names
+from yonder.common import WRITES, digest, epoch_ms, invite_code, invite_file
 from yonder.store import MAX_G, backup, balance, connect, escrow_balance, initialize
 
 
 class Operations(GuildTest):
+    def test_compact_domains_and_timestamp_units(self):
+        self.assertEqual(set(codes.ACTIONS[7:]), WRITES)
+        self.assertEqual(len(codes.ACTIONS), len(codes.ACTION))
+        self.now = '2030-01-02T03:04:05.987+00:00'
+        post = self.call(self.a, 'post', POST)
+        self.call(self.a, 'cancel', dict(task_id=post['task_id'], version=1))
+        article = self.call(self.a, 'publish-article', dict(title='clock', body='body', share_with_guild=True))
+        with connect(self.path) as db:
+            for table, in db.execute("SELECT name FROM sqlite_schema WHERE type='table'"):
+                for _, name, kind, *_ in db.execute('SELECT * FROM pragma_table_info(?)', (table,)):
+                    if name.endswith(('_at', '_until')) or name in ('respond_by', 'renew_from', 'state', 'kind', 'action'):
+                        self.assertEqual(kind, 'INTEGER', (table, name))
+            now = epoch_ms(self.now)
+            row = db.execute('SELECT state,cancelled_at FROM tasks').fetchone()
+            self.assertEqual(tuple(row), (codes.TASK.index('cancelled'), now))
+            row = db.execute('SELECT action,created_at,request_hash,json_extract(result,\'$.at\') FROM events WHERE id=?',
+                             (int(article['event_id'], 16),)).fetchone()
+            self.assertEqual((row[0], row[1], row[3]), (codes.ACTION['publish-article'], now, now))
+            self.assertIsInstance(row[2], bytes)
+            self.assertEqual(len(row[2]), 32)
+            self.assertEqual(db.execute('SELECT published_at FROM articles').fetchone()[0], now // 1000)
+            for invalid in ('completed', -1, 5):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute('UPDATE tasks SET state=?', (invalid,))
+        self.assert_ledger(2000)
+
     def test_ids_are_integers_in_storage_and_lossless_hex_on_wire(self):
         with connect(self.path) as db:
             for table, in db.execute("SELECT name FROM sqlite_schema WHERE type='table'"):
@@ -123,7 +149,7 @@ class Operations(GuildTest):
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
         with connect(self.path) as db:
             self.assertIsNone(db.execute('SELECT id FROM attempts').fetchone())
-            self.assertIsNone(db.execute("SELECT id FROM accounts WHERE kind='deposit'").fetchone())
+            self.assertIsNone(db.execute("SELECT id FROM accounts WHERE kind=2").fetchone())
         self.assert_ledger(2000)
 
     def test_permissions_version_and_visibility(self):
@@ -163,12 +189,12 @@ class Operations(GuildTest):
         ref = {'attempt_id': results[1 - loser]['attempt_id']}
         self.call(winner, 'submit', ref | {'body': 'done'})
         with connect(self.path) as db:
-            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON transfers WHEN NEW.kind='return'
+            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON transfers WHEN NEW.kind=1
                           BEGIN SELECT RAISE(ABORT,'simulate failure after pay'); END''')
             with self.assertRaises(sqlite3.IntegrityError):
                 self.call(self.a, 'accept', ref)
             db.execute('DROP TRIGGER interrupt')
-            self.assertIsNone(db.execute("SELECT seq FROM transfers WHERE kind='pay'").fetchone())
+            self.assertIsNone(db.execute("SELECT seq FROM transfers WHERE kind=3").fetchone())
         self.assertEqual(self.call(winner, 'wallet')['available_g'], 900)
         self.assertEqual(self.call(self.a, 'show', {'task_id': task})['state'], 'submitted')
         results = self.race(*[(self.a, 'accept', ref, str(i)) for i in range(4)])
@@ -321,7 +347,7 @@ class Operations(GuildTest):
                               VALUES (?,?,?,?,?,?)''',
                            ((int(post['event_id'], 16), kind, i + 100, src, dst, MAX_G - 1)
                             for i in range(10_000)
-                            for kind, src, dst in [('return', pool, wallet), ('fund', wallet, pool)]))
+                            for kind, src, dst in [(1, pool, wallet), (0, wallet, pool)]))
             self.assertEqual(balance(db, wallet), 1)
             self.assertEqual(balance(db, pool), MAX_G - 1)
             self.assertEqual(escrow_balance(db, wallet), MAX_G - 1)

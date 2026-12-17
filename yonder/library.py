@@ -20,7 +20,7 @@ MISSING_QUESTION = ('not_found', 'check the question ID in questions', 404)
 CITE_STATUS = """CASE WHEN cite_id IS NULL THEN 'none'
                       WHEN cite_id IN (SELECT article_id FROM articles) THEN 'published'
                       ELSE 'withdrawn' END"""
-ANSWER_FIELDS = f'seq,answer_id,author,answered_at,body,cite_id,{CITE_STATUS} cite_status'
+ANSWER_FIELDS = f'seq,answer_id,author,answered_at*1000 answered_at,body,cite_id,{CITE_STATUS} cite_status'
 
 
 def question_counts(db, actor):
@@ -37,7 +37,7 @@ def questions(db, actor, data, page):
     author = actor if pending or data.get('mine') else None
     before = data['before']
     # One preview per question. Prefer the latest matching answer, not necessarily the chosen one.
-    return page(db, f'''SELECT q.seq,q.question_id,q.title,q.author,q.asked_at,q.chosen_id,
+    return page(db, f'''SELECT q.seq,q.question_id,q.title,q.author,q.asked_at*1000 asked_at,q.chosen_id,
                           (SELECT count(*) FROM answers a WHERE a.question_id=q.question_id) answer_count,
                           hit.answer_id matched_answer_id,
                           CASE WHEN hit.seq IS NOT NULL THEN {CITE_STATUS} END matched_cite_status,
@@ -56,7 +56,7 @@ def questions(db, actor, data, page):
 
 
 def question_post(db, ref):
-    row = db.execute('SELECT question_id,title,body,author,asked_at,chosen_id FROM questions WHERE question_id=?',
+    row = db.execute('SELECT question_id,title,body,author,asked_at*1000 asked_at,chosen_id FROM questions WHERE question_id=?',
                      (ref,)).fetchone()
     if not row:
         raise Problem(*MISSING_QUESTION)
@@ -93,7 +93,7 @@ def query(db, actor, action, data, page):
         post = question_post(db, answer.pop('question_id'))
         return post | {'answer': answer}
     if action == 'article':
-        row = db.execute(f'''SELECT article_id,author,published_at,title,body,cite_id,{CITE_STATUS} cite_status
+        row = db.execute(f'''SELECT article_id,author,published_at*1000 published_at,title,body,cite_id,{CITE_STATUS} cite_status
                              FROM articles WHERE article_id=?''', (data['article_id'],)).fetchone()
         if not row:
             raise Problem(*MISSING)
@@ -103,7 +103,7 @@ def query(db, actor, action, data, page):
     before = data['before']
     author = actor if data.get('mine') else None
     # SQLite lower() folds ASCII, leaving character offsets intact even in mixed text.
-    return page(db, f'''SELECT seq,article_id,author,published_at,title,{CITE_STATUS} cite_status,
+    return page(db, f'''SELECT seq,article_id,author,published_at*1000 published_at,title,{CITE_STATUS} cite_status,
                           substr(body,max(1,instr(lower(body),lower(?))-32),120) excerpt
                        FROM articles WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?)
                          AND (instr(lower(title),lower(?)) OR instr(lower(body),lower(?)))
@@ -122,7 +122,7 @@ def checked_citation(db, data):
 def mutate(db, actor, action, data, event, now):
     if action == 'ask':
         db.execute('INSERT INTO questions(question_id,author,asked_at,title,body) VALUES (?,?,?,?,?)',
-                   (event, actor, now, data['title'], data['body']))
+                   (event, actor, now // 1000, data['title'], data['body']))
         return event, {'question_id': event}
 
     if action in ('answer', 'choose-answer'):
@@ -144,7 +144,7 @@ def mutate(db, actor, action, data, event, now):
 
         cite = checked_citation(db, data)
         db.execute('''INSERT INTO answers(answer_id,question_id,author,answered_at,body,cite_id)
-                      VALUES (?,?,?,?,?,?)''', (event, ref, actor, now, data['body'], cite))
+                      VALUES (?,?,?,?,?,?)''', (event, ref, actor, now // 1000, data['body'], cite))
         return event, {'question_id': ref, 'answer_id': event, 'cite_id': cite}
 
     if action == 'withdraw-article':
@@ -156,5 +156,5 @@ def mutate(db, actor, action, data, event, now):
 
     cite = checked_citation(db, data)
     db.execute('''INSERT INTO articles(article_id,author,published_at,title,body,cite_id)
-                  VALUES (?,?,?,?,?,?)''', (event, actor, now, data['title'], data['body'], cite))
+                  VALUES (?,?,?,?,?,?)''', (event, actor, now // 1000, data['title'], data['body'], cite))
     return event, {'article_id': event, 'published': True, 'cite_id': cite}

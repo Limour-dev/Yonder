@@ -1,20 +1,22 @@
 """Single-node persistence. All business writes use the same SQLite writer lock."""
 
 from contextlib import closing, contextmanager
-from datetime import datetime, timezone
+from time import time_ns
+from hashlib import sha256
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import secrets
 
-from .common import digest, encode, invite_file, private_file
+from .codes import TRANSFER
+from .common import encode, epoch_ms, invite_file, private_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
-SCHEMA_VERSION = 82  # Storage layout, independent of policy and contract revisions.
-INCOME_POLICY = 'income-test-v1'
-CONTRACT_RULES = 'settlement-v1'
+SCHEMA_VERSION = 83  # Storage layout, independent of policy and contract revisions.
+INCOME_POLICY = 1
+CONTRACT_RULES = 1
 
 
 ISSUANCE, PUBLIC_FUND, PUBLIC_ROOM = 1, 2, 3
@@ -25,8 +27,12 @@ def uid(db):
     return db.execute('UPDATE id_sequence SET last_id=last_id+1 RETURNING last_id').fetchone()[0]
 
 
+def request_digest(data):
+    return sha256(encode(data)).digest()
+
+
 def utc_now():
-    return datetime.now(timezone.utc).isoformat(timespec='microseconds')
+    return time_ns() // 1_000_000
 
 
 def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
@@ -50,17 +56,17 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
         db.executescript('BEGIN IMMEDIATE;\n' + sql)
         db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
         install_guards(db)
-        now = clock()
-        db.execute("INSERT INTO genesis VALUES (1,?,?,'G',?,?,?,?,?,?,?,?,?)",
+        now = epoch_ms(clock())
+        db.execute("INSERT INTO genesis VALUES (1,?,?,0,?,?,?,?,?,?,?,?,?)",
                    (secrets.randbelow(2**63 - 1) + 1, secrets.randbelow(2**63 - 1) + 1,
                     INCOME_POLICY, CONTRACT_RULES, public_fund_g, *amounts, now))
-        db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (uid(db), digest(bootstrap), now))
-        db.execute("INSERT INTO accounts VALUES (?,'issuance',NULL)", (ISSUANCE,))
-        db.execute("INSERT INTO accounts VALUES (?,'public_fund',NULL)", (PUBLIC_FUND,))
+        db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (uid(db), sha256(bootstrap.encode()).digest(), now // 1000))
+        db.execute("INSERT INTO accounts VALUES (?,4,NULL)", (ISSUANCE,))
+        db.execute("INSERT INTO accounts VALUES (?,5,NULL)", (PUBLIC_FUND,))
         if public_fund_g:
             seed = uid(db)
             db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
-                          VALUES (?,'seed-fund',?,?,?)''',
+                          VALUES (?,0,?,?,?)''',
                        (seed, PUBLIC_FUND, now, encode({'amount_g': public_fund_g}).decode()))
             transfer(db, seed, 'seed_fund', PUBLIC_FUND, ISSUANCE, PUBLIC_FUND, public_fund_g)
         check_database(db)
@@ -166,7 +172,7 @@ _BALANCE = '''SELECT coalesce(sum(delta_g),0) FROM (
 _ACCOUNT_SQL = _BALANCE.format(account='?1')
 # Sum each escrow's net balance, not lifetime credits or debits across escrows.
 _ESCROW_SQL = f'''SELECT coalesce(sum(({_BALANCE.format(account='a.id')})),0)
-                  FROM accounts a WHERE a.owner=? AND a.kind!='wallet' '''
+                  FROM accounts a WHERE a.owner=? AND a.kind!=0 '''
 
 
 def balance(db, account):
@@ -183,7 +189,7 @@ def transfer(db, event, kind, ref, source, destination, amount):
     elif amount > available:
         raise Problem('insufficient_funds', 'check wallet and contract amounts', 409)
     cursor = db.execute('''INSERT INTO transfers(event_id,kind,reference,source,destination,amount_g)
-                           VALUES (?,?,?,?,?,?)''', (event, kind, ref, source, destination, amount))
+                           VALUES (?,?,?,?,?,?)''', (event, TRANSFER.index(kind), ref, source, destination, amount))
     return cursor.lastrowid
 
 
@@ -193,7 +199,7 @@ def escrow_balance(db, actor):
 
 def budget_balance(db):
     sql = f'''SELECT coalesce(sum(({_BALANCE.format(account='a.id')})),0)
-              FROM accounts a WHERE a.owner IS NULL AND a.kind='budget' '''
+              FROM accounts a WHERE a.owner IS NULL AND a.kind=6 '''
     return db.execute(sql).fetchone()[0]
 
 

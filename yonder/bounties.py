@@ -18,11 +18,11 @@ BOARD = '''SELECT b.*,e.created_at,e.result publication,t.last_at,
            FROM bounties b JOIN events e ON e.id=b.bounty_id
            LEFT JOIN bounty_timers t USING(bounty_id)
            LEFT JOIN events c ON c.object_id=b.bounty_id
-                AND c.action IN ('award-bounty','cancel-bounty','expire-bounty')'''
+                AND c.action IN (26,27,4)'''
 ENTRIES = '''SELECT i.seq,i.entry_id,i.author,i.body,e.created_at,r.id rejection_id,
                     r.result rejection_receipt
              FROM bounty_entries i JOIN events e ON e.id=i.entry_id
-             LEFT JOIN events r ON r.object_id=i.entry_id AND r.action='reject-entry'
+             LEFT JOIN events r ON r.object_id=i.entry_id AND r.action=28
              WHERE i.bounty_id=? '''
 
 
@@ -95,7 +95,7 @@ def sweep(db, now, limit):
         event = uid(db)
         result = refund(db, event, row, 'expired') | dict(review_until=row['review_until'])
         db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
-                      VALUES (?,'expire-bounty',?,?,?)''', (event, row['bounty_id'], now, encode(result).decode()))
+                      VALUES (?,4,?,?,?)''', (event, row['bounty_id'], now, encode(result).decode()))
     return len(rows)
 
 
@@ -104,7 +104,7 @@ def mutate(db, actor, action, data, event, now):
         reward = data['reward_g']
         db.execute('INSERT INTO bounties(bounty_id,publisher,title,criteria,reward_g) VALUES (?,?,?,?,?)',
                    (event, actor, data['title'], data['criteria'], reward))
-        db.execute("INSERT INTO accounts VALUES (?,'bounty',?)", (event, actor))
+        db.execute("INSERT INTO accounts VALUES (?,3,?)", (event, actor))
         transfer(db, event, 'bounty_fund', event, actor, event, reward)
         cutoff = deadline_after(tick(db, now), 14 * 86400)
         end = deadline_after(cutoff, 72 * 3600)
