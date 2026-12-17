@@ -171,24 +171,22 @@ class Dispute(ContractCase):
         self.assertEqual(self.call(self.b, 'ubi')['owned_g'], 1400)
         self.assert_ledger(2000)
 
-    def test_replacing_offer_races_confirmation(self):
+    def test_replacement_and_confirmation_cannot_predate_the_offer(self):
         self.start()
         self.open_case()
-        first = self.call(self.a, 'propose', self.proposal)
-        new = self.proposal | {'after_id': first['event_id'], 'publisher_refund_g': 150}
-        confirm = (self.b, 'settle', self.confirmation(first))
-        results = self.race((self.a, 'propose', new, 'replace'), confirm)
-        self.assertEqual(results.count('state_changed'), 1)
-        row = self.call(self.b, 'show', self.task)
-        if results[1] == 'state_changed':
-            self.assertEqual(row['state'], 'disputed')
-            self.assertEqual(row['offer']['event_id'], results[0]['event_id'])
-            self.reject('state_changed', *confirm)
-            self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
-        else:
-            self.assertEqual(row['state'], 'completed')
-            self.assertEqual(row['offer']['event_id'], first['event_id'])
-            self.assertEqual(self.call(self.a, 'wallet')['available_g'], 625)
+        self.now = at(10)
+        propose = self.a, 'propose', self.proposal
+        first = self.call(*propose)
+        replace = self.a, 'propose', self.proposal | dict(after_id=first['event_id']), 'replace'
+        self.now = at(10, -1)
+        self.assertEqual(self.call(*propose), first)
+        self.reject('clock_error', self.b, 'settle', self.confirmation(first))
+        self.reject('clock_error', *replace)
+        self.now = at(10)
+        second = self.call(*replace)
+        # Equal amounts and timestamps do not make the old ID valid again.
+        self.reject('state_changed', self.b, 'settle', self.confirmation(first))
+        self.call(self.b, 'settle', self.confirmation(second))
         self.assert_ledger(2000)
 
     def test_full_refund_no_zero_transfer_and_rollback(self):
@@ -225,6 +223,140 @@ class Dispute(ContractCase):
         self.assertEqual(state, 'disputed' if results[0] == 'state_changed' else 'completed')
         self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500 if state == 'disputed' else 0)
         self.assert_ledger(2000)
+
+
+class SettlementCompetition(ContractCase):
+    policy = dict(public_fund_g=900, asset_limit_g=400, gift_threshold_g=600)
+
+    def setUp(self):
+        super().setUp()
+        self.call(self.c, 'join', self.invitation())
+        reviewer = self.read(self.b, 'me')['member_id']
+        budget = self.call(self.a, 'open-budget', dict(title='test', reviewer_id=reviewer, amount_g=700))
+        self.project = dict(budget_id=budget['budget_id'])
+        self.cases = {}
+        terms = DURATION | dict(fallback_seconds=30)
+        for key, source in [('personal', {}), ('official', self.project)]:
+            post = self.call(self.b, 'post', POST | terms | source | dict(reward_g=501), key)
+            task = dict(task_id=post['task_id'])
+            self.call(self.a, 'sponsor', task | dict(version=1, amount_g=49), key)
+            taken = self.call(self.c, 'take', task | terms | dict(version=2), key)
+            ref = dict(attempt_id=taken['attempt_id'])
+            self.call(self.c, 'submit', ref | dict(body='private delivery'), key)
+            case = self.call(self.b, 'dispute', ref | dict(body='private objection'), key)
+            propose = self.b, 'propose', ref | dict(after_id=case['event_id'], publisher_refund_g=125), key
+            offer = self.call(*propose)
+            replace = self.b, 'propose', ref | dict(after_id=offer['event_id'], publisher_refund_g=300), key + '-new'
+            confirm = self.c, 'settle', ref | dict(offer_id=offer['event_id'], publisher_refund_g=125), key
+            self.cases[key] = task, propose, offer, replace, confirm
+        self.call(self.a, 'close-budget', self.project)
+        self.snapshot = self.path
+
+    def test_replacing_offer_races_confirmation_and_scan(self):
+        # Free scheduling, plus deterministic orders including lost replies.
+        for delta in (-1, 0, 1):
+            last = 'reconfirm' if delta < 0 else 'scan'
+            for first in ('race', 'confirm', 'replace', last):
+                with self.subTest(microseconds=delta, first=first):
+                    self.compete(delta, first)
+
+    def race_offers(self, delta, first):
+        operations, committed = [], {}
+        for key, (*_, replace, confirm) in self.cases.items():
+            operations.extend((replace, confirm))
+            if first in ('confirm', 'replace', 'reconfirm'):
+                op = confirm if first == 'confirm' else replace
+                if delta < 0:
+                    committed[key] = self.call(*op)
+                else:
+                    # The first late member request commits only the system release.
+                    self.reject('state_changed', *op)
+        if first == 'scan':
+            self.assertEqual(self.call(None, 'scan'), 2)
+        *results, scanned = self.race(*operations, (None, 'scan'))
+        if delta < 0 or first != 'race':
+            self.assertEqual(scanned, 0)
+        else:
+            self.assertIn(scanned, (0, 1, 2))
+        pairs = dict(zip(self.cases, zip(results[::2], results[1::2]), strict=True))
+        for key, (new, settled) in pairs.items():
+            self.assertEqual((new, settled).count('state_changed'), 1 if delta < 0 else 2)
+            if delta < 0:
+                winner = new if settled == 'state_changed' else settled
+                self.assertIsInstance(winner, dict)
+                if key in committed:
+                    self.assertEqual(winner, committed[key])
+        return pairs
+
+    def compete(self, delta, first):
+        self.path = self.snapshot.parent / f'{first}-{delta}'
+        backup(self.snapshot, self.path)
+        self.now = at(30, delta)
+        self.assert_assets(self.b, 499, frozen=501, escrow=550, giftable=400)
+        self.assert_assets(self.c, 800, frozen=200, escrow=200, giftable=400)
+        pairs = self.race_offers(delta, first)
+        retries, closures = [], {}
+        for key, (task, propose, offer, replace, confirm) in self.cases.items():
+            new, settled = pairs[key]
+            retries.extend([(propose, offer), (replace, new), (confirm, settled)])
+            if isinstance(new, dict):
+                self.assertEqual(new['at'], self.now)
+                row = self.read(self.c, 'show', **task)
+                self.assertEqual((row['state'], row['auto_release']['release_at']), ('disputed', at(30)))
+                self.assertEqual(row['offer']['event_id'], new['event_id'])
+                self.reject('state_changed', *confirm)
+                if first == 'reconfirm':
+                    mismatch = confirm[2] | dict(offer_id=new['event_id'])
+                    self.reject('state_changed', self.c, 'settle', mismatch, key + '-new')
+                    revised = confirm[2] | dict(offer_id=new['event_id'], publisher_refund_g=300)
+                    op = self.c, 'settle', revised, key + '-new'
+                    settled = self.call(*op)
+                    retries.append((op, settled))
+                offer = new
+            if isinstance(settled, dict):
+                refund = 300 if first == 'reconfirm' else 125
+                self.assertEqual((settled['offer_id'], settled['publisher_refund_g'], settled['at']),
+                                 (offer['event_id'], refund, self.now))
+                closures[key] = refund, settled['event_id']
+        if delta < 0:
+            self.now = at(30)
+            self.assertEqual(self.call(None, 'scan'), 2 - len(closures))
+        closed = self.path.parent / ('closed-' + self.path.name)
+        backup(self.path, closed)
+        self.path = closed
+        self.now = at(40)
+        self.assertEqual(self.race(*(op for op, _ in retries)), [result for _, result in retries])
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.check_closures(closures, delta)
+
+    def check_closures(self, closures, delta):
+        rewards = 0
+        for key, (task, *_) in self.cases.items():
+            refund, event = closures.get(key, (250 if key == 'official' else 0, None))
+            treasury = 501 if not event and key == 'personal' else 0
+            reward = 550 - refund - treasury
+            rewards += reward
+            row = self.read(self.b, 'show', **task)
+            closing = row['closing']
+            closed = at(30, delta if event else max(0, delta))
+            self.assertEqual((row['completed_at'], closing['closed_at']), (closed, closed))
+            self.assertEqual(closing['state'], 'settled' if event else 'fallback')
+            if event:
+                self.assertEqual(closing['closing_event_id'], event)
+            self.assertEqual((closing['publisher_refund_g'], closing['worker_reward_g'], closing.get('treasury_g', 0)),
+                             (refund, reward, treasury))
+            self.assertEqual(self.read(self.c, 'show', **task)['closing']['deposit_returned_g'], 100)
+        personal = closures.get('personal', (0,))[0]
+        public = closures.get('official', (250,))[0]
+        item, = self.read(self.a, 'budget', **self.project, before=0)['items']
+        self.assertEqual((item['refund_to'], item['refund_g']), ('public_fund', public))
+        fund = self.read(self.a, 'fund', before=0)
+        treasury = 0 if 'personal' in closures else 501
+        self.assertEqual((fund['available_g'], fund['spent_g'], fund['budgeted_g'], fund['escrow_g']),
+                         (399 + public + treasury, 501 - public, 0, 0))
+        for actor, amount in [(self.a, 902), (self.b, 499 + personal), (self.c, 1000 + rewards)]:
+            self.assert_assets(actor, amount, giftable=max(0, amount - 600))
+        self.assert_ledger(3900)
 
 
 class ReviewWindow(ContractCase):

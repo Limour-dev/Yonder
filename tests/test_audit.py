@@ -543,6 +543,31 @@ class LedgerAudit(ContractCase):
             self.damaged('award|ballots', '''UPDATE events SET result=replace(result,'"publisher_refund_g":200',
                          '"publisher_refund_g":201') WHERE action='vote' AND actor=?''', (ids[5],))
 
+    def test_offer_chain_binds_clocks_amounts_and_retry_inputs(self):
+        self.start_contract(DURATION | dict(fallback_seconds=30))
+        self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
+        dispute = self.call(self.a, 'dispute', self.ref | dict(body='private-marker'))
+        self.now = at(10)
+        first = self.call(self.a, 'propose', self.ref | dict(after_id=dispute['event_id'], publisher_refund_g=50))
+        self.now = at(15)
+        second = self.call(self.b, 'propose', self.ref | dict(after_id=first['event_id'], publisher_refund_g=100))
+        for field, value in [('worker_reward_g', 399), ('treasury_g', 1), ('total_deposit_g', 101)]:
+            with self.subTest(change=field):
+                self.damaged('offer split', 'UPDATE events SET result=json_set(result,?,?) WHERE id=?',
+                             ('$.' + field, value, second['event_id']))
+        self.now = at(20)
+        settled = self.call(self.a, 'settle', self.ref | dict(offer_id=second['event_id'], publisher_refund_g=100))
+        for receipt, earliest in [(second, 10), (settled, 15)]:
+            event = receipt['event_id']
+            with self.subTest(change='retry', state=receipt['state']):
+                self.damaged('negotiation request', 'UPDATE events SET request_hash=? WHERE id=?',
+                             ('private-marker', event))
+            with self.subTest(change='backdate', state=receipt['state']):
+                early = at(earliest, -1)
+                also = [('UPDATE tasks SET completed_at=?', (early,))] if receipt is settled else []
+                self.damaged('before offer', 'UPDATE events SET created_at=?,result=replace(result,?,?) WHERE id=?',
+                             (early, receipt['at'], early, event), also=also)
+
     def test_fallback_and_settlement_require_distinct_authority(self):
         self.start_contract(DURATION | dict(fallback_seconds=30))
         self.call(self.b, 'submit', self.ref | dict(body='private-marker'))

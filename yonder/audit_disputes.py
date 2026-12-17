@@ -39,13 +39,21 @@ def check_panel(funding, terms, accounts):
 
 
 @dataclass
+class Offer:
+    event: str
+    actor: str
+    refund: int
+    at: str
+
+
+@dataclass
 class Dispute:
     task: str
     dispute: str
     opened_at: str
     release_at: str
     reserves: deque
-    offer: tuple | None = None
+    offer: Offer | None = None
     case: str | None = None
     pending: dict = field(default_factory=dict)
     votes: list = field(default_factory=list)
@@ -105,14 +113,16 @@ class Disputes(Records):
         d = self.active[attempt]
         require(at >= d.opened_at, action + ' before dispute')
         require(at < d.release_at, action + ' after release deadline')
+        if action in ('propose', 'settle') and d.offer:
+            require(at >= d.offer.at, action + ' before offer')
         if action == 'propose':
-            head = d.offer[0] if d.offer else d.dispute
+            head = d.offer.event if d.offer else d.dispute
             require(data['after_id'] == head, 'offer head')
             self.record('offers', attempt, event, head, refund)
-            d.offer = event, actor, refund
+            d.offer = Offer(event, actor, refund, at)
         elif action == 'settle':
-            require(d.offer and d.offer[0] == data['offer_id'] and d.offer[1] != actor and
-                    d.offer[2] == refund and data['treasury_g'] == 0, 'settlement confirmation')
+            require(d.offer and d.offer.event == data['offer_id'] and d.offer.actor != actor and
+                    d.offer.refund == refund, 'settlement confirmation')
             del self.active[attempt]
         elif action in ('arbitrate', 'appeal'):
             require(data['case_id'] == event, 'case reference')

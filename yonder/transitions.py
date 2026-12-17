@@ -309,6 +309,8 @@ def negotiate(db, row, actor, action, data, event, now, terms):
             return result
         return release_dispute(db, row, result, now, refund, 'award-dispute')
     offer = latest_offer(db, attempt)
+    if offer and now < offer['created_at']:
+        raise Problem('clock_error', 'server time precedes latest offer; check clock before retrying', 409)
     if action == 'propose':
         head = offer or db.execute('SELECT event_id FROM disputes WHERE attempt_id=?', (attempt,)).fetchone()
         if data['after_id'] != head['event_id']:

@@ -118,6 +118,10 @@ class Replay:
                 require(signer == actor and data['event_id'] == event and data['at'] == at, 'receipt identity')
             if action in ('accept', 'claim-payment'):
                 require(fingerprint == digest(encode({'attempt_id': obj}).decode()), 'payment request')
+            elif action in ('propose', 'settle'):
+                link = 'after_id' if action == 'propose' else 'offer_id'
+                request = {'attempt_id': obj, link: data[link], 'publisher_refund_g': data['publisher_refund_g']}
+                require(fingerprint == digest(encode(request).decode()), 'negotiation request')
             if action in TASK_ACTIONS or action in DECISIONS or action in TRADES:
                 require(at.endswith('+00:00') and deadline_after(at, 0) == at, 'event timestamp')
             # Immediate release inserts the system award just before the decisive
@@ -418,6 +422,11 @@ class Replay:
             return
         if action in DISPUTE_ACTIONS:
             self.disputes.member(action, actor, data, funding, worker, immediate)
+            if action in ('propose', 'settle'):
+                # Even a superseded proposal is returned verbatim on a retry.
+                split = data['worker_reward_g'], data['treasury_g'], data['total_deposit_g']
+                require(all(type(n) is int for n in split) and
+                        split == (self.balances[pool] - data['publisher_refund_g'], 0, locked), 'offer split')
             if action != 'settle':
                 return
         elif action in ('award-dispute', 'fallback-dispute'):
