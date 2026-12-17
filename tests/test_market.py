@@ -3,7 +3,7 @@
 from yonder.common import deadline_after
 from yonder.store import backup, connect
 from .client import ClientCase
-from .guild import GuildTest, NOW, POST
+from .guild import GuildTest, NOW, POST, key_hash
 
 PAGE = {'before': 0}
 TIMED = dict(duration_seconds=90, extension_seconds=60)
@@ -220,6 +220,131 @@ class Market(GuildTest):
         self.assert_assets(self.b, 1500, giftable=600)
         self.assert_assets(self.c, 900)
         self.assert_ledger(3010)
+
+    def test_absent_publisher_freezes_empty_pending_and_partly_reviewed_queues(self):
+        # The bootstrap member is an observer, not a substitute reviewer.
+        other = key_hash()
+        self.call(other, 'join', self.invitation())
+
+        def post(amount):
+            terms = dict(title='challenge', criteria='first valid', reward_g=amount)
+            return dict(bounty_id=self.call(self.b, 'post-bounty', terms, str(amount))['bounty_id'])
+
+        empty, pending, partial = post(100), post(200), post(300)
+        for author, body in ((self.c, 'private first'), (other, 'private second')):
+            for ref in (pending, partial):
+                self.call(author, 'enter-bounty', ref | dict(body=body), ref['bounty_id'])
+        first = self.read(self.b, 'bounty', **partial)['review']
+        rejection = partial | dict(entry_id=first['entry_id'], body='private reason')
+        self.call(self.b, 'reject-entry', rejection)
+        snapshot = self.path.parent / 'unreviewed'
+        backup(self.path, snapshot)
+        self.path = snapshot
+        self.now = deadline_after(NOW, 365 * DAY)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        board = self.read(self.a, 'bounties', **PAGE)['items']
+        self.assertEqual([item['state'] for item in board], ['open'] * 3)
+        self.assertNotIn('private', str(board))
+        self.assertIsNone(self.read(self.b, 'bounty', **empty)['review'])
+        self.reject('forbidden', self.a, 'cancel-bounty', empty)
+        for ref, visible, hidden in ((pending, 'private first', 'private second'),
+                                     (partial, 'private second', 'private first')):
+            review = self.read(self.b, 'bounty', **ref)
+            self.assertEqual(review['review']['body'], visible)
+            self.assertNotIn(hidden, str(review))
+            self.assertNotIn('private', str(self.read(self.a, 'bounty', **ref)))
+            self.reject('state_changed', self.b, 'cancel-bounty', ref)
+        own = self.read(self.c, 'bounty', **partial)['my_entry']
+        self.assertEqual((own['body'], own['rejection_reason']), ('private first', 'private reason'))
+        self.reject('state_changed', self.c, 'enter-bounty', partial | dict(body='revision'))
+        queued = self.read(other, 'bounty', **partial)
+        self.assertNotIn('private reason', str(queued))
+        self.assertNotIn('private first', str(queued))
+        head = partial | dict(entry_id=queued['my_entry']['entry_id'])
+        for actor in (self.a, self.c, other):
+            self.reject('forbidden', actor, 'cancel-bounty', partial)
+            self.reject('forbidden', actor, 'reject-entry', head | dict(body='skip'))
+            self.reject('forbidden', actor, 'award-bounty', head)
+            self.assert_assets(actor, 1000, giftable=100)
+        self.assert_assets(self.b, 400, frozen=600, escrow=600, giftable=100)
+        self.assert_ledger(4000)
+
+        # The publisher returns. A stale decision cannot apply to the new head.
+        award = self.b, 'award-bounty', head
+        paid, stale, cancel = self.race(award, (self.b, 'reject-entry', rejection, 'stale'),
+                                         (self.b, 'cancel-bounty', partial))
+        self.assertEqual((stale, cancel), ('state_changed', 'state_changed'))
+        self.assertEqual(paid, self.call(*award))
+        self.assertEqual(paid['winner_id'], queued['my_entry']['author'])
+        self.assert_assets(self.b, 400, frozen=300, escrow=300)
+        self.assert_assets(other, 1300, giftable=400)
+        self.assert_ledger(4000)
+
+    def test_restored_head_rejection_races_award_cancellation_and_late_entry(self):
+        ref = self.bounty()
+        late = key_hash()
+        self.call(late, 'join', self.invitation())
+        first = self.call(self.b, 'enter-bounty', ref | dict(body='first draft'))
+        second = self.call(self.c, 'enter-bounty', ref | dict(body='second draft'))
+        snapshot = self.path.parent / 'queue'
+        backup(self.path, snapshot)
+        self.path = snapshot
+        head = ref | dict(entry_id=first['entry_id'])
+        reject = self.a, 'reject-entry', head | dict(body='not valid')
+        award = self.a, 'award-bounty', head
+        enter = late, 'enter-bounty', ref | dict(body='late draft')
+        rejected, paid, cancel, entered = self.race(reject, award, (self.a, 'cancel-bounty', ref), enter)
+        self.assertEqual(cancel, 'state_changed')
+        self.assertEqual([rejected, paid].count('state_changed'), 1)
+        if paid == 'state_changed':
+            self.assertEqual(rejected, self.call(*reject))
+            self.assertEqual(self.read(self.a, 'bounty', **ref)['review']['entry_id'], second['entry_id'])
+            self.assert_assets(self.a, 600, frozen=400, escrow=400, giftable=100)
+            award = self.a, 'award-bounty', ref | dict(entry_id=second['entry_id'])
+            paid = self.call(*award)
+            winner, loser, winning = self.c, self.b, second
+        else:
+            winner, loser, winning = self.b, self.c, first
+        if entered == 'state_changed':
+            self.assertEqual(winner, self.b)  # Only an award in the race could block entry.
+            self.assertIsNone(self.read(late, 'bounty', **ref)['my_entry'])
+        else:
+            self.assertGreater(entered['seq'], second['seq'])
+            self.assertEqual(entered, self.call(*enter))
+            self.assertEqual(self.read(late, 'bounty', **ref)['my_entry']['body'], 'late draft')
+        self.assertEqual(paid, self.call(*award))
+        self.assertEqual(paid['entry_id'], winning['entry_id'])
+        self.reject('state_changed', *award, 'again')
+        closed = self.read(self.a, 'bounty', **ref)
+        self.assertEqual(closed['review']['entry_id'], winning['entry_id'])
+        self.assertNotIn('late draft', str(closed))
+        self.assert_assets(self.a, 600)
+        self.assert_assets(winner, 1400, giftable=500)
+        for actor in (loser, late):
+            self.assert_assets(actor, 1000, giftable=100)
+        self.assert_ledger(4000)
+
+    def test_restored_empty_queue_cancellation_races_first_entry(self):
+        ref = self.bounty()
+        snapshot = self.path.parent / 'empty'
+        backup(self.path, snapshot)
+        self.path = snapshot
+        cancel = self.a, 'cancel-bounty', ref
+        enter = self.b, 'enter-bounty', ref | dict(body='first draft')
+        refund, entry = self.race(cancel, enter)
+        self.assertEqual([refund, entry].count('state_changed'), 1)
+        if refund == 'state_changed':
+            self.assertEqual(self.call(*enter), entry)
+            self.assert_assets(self.a, 600, frozen=400, escrow=400, giftable=100)
+            self.call(self.a, 'reject-entry', ref | dict(entry_id=entry['entry_id'], body='not valid'))
+            refund = self.call(*cancel)
+        else:
+            self.assertIsNone(self.read(self.b, 'bounty', **ref)['my_entry'])
+        self.assertEqual(self.call(*cancel), refund)
+        self.assertEqual(refund['refund_g'], 400)
+        self.reject('state_changed', *cancel, 'again')
+        self.assert_assets(self.a, 1000, giftable=100)
+        self.assert_ledger(3000)
 
     def test_winner_keeps_income_earned_between_two_awards(self):
         ref = self.bounty()

@@ -11,17 +11,17 @@ from yonder.common import invite_file
 class LedgerAudit(ContractCase):
     policy = dict(asset_limit_g=500, gift_threshold_g=600)
 
-    def damaged(self, problem, sql, params=()):
+    def damaged(self, problem, sql, params=(), *, rows=1):
         target = self.path.parent / ('copy-' + store.uid())
         store.backup(self.path, target)
         with store.connect(target) as db:
             db.execute('BEGIN')
             guards = db.execute("""SELECT name,sql FROM sqlite_master WHERE type='trigger'
                                    AND tbl_name IN ('accounts','events','transfers','contracts',
-                                                    'submissions','budgets')""").fetchall()
+                                                    'submissions','budgets','bounty_entries')""").fetchall()
             for name, _ in guards:
                 db.execute('DROP TRIGGER ' + name)
-            self.assertEqual(db.execute(sql, params).rowcount, 1)
+            self.assertEqual(db.execute(sql, params).rowcount, rows)
             for _, guard in guards:
                 db.execute(guard)
             db.commit()
@@ -182,6 +182,49 @@ class LedgerAudit(ContractCase):
         self.assert_ledger(2500)
         self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='return'",
                      ('budget:' + budget,))
+
+    def test_bounty_queue_must_match_entries_and_publisher_decisions(self):
+        self.call(self.c, 'join', self.invitation())
+        post = self.call(self.a, 'post-bounty', dict(title='test', criteria='text', reward_g=200))
+        ref = dict(bounty_id=post['bounty_id'])
+        first, second = [self.call(k, 'enter-bounty', ref | dict(body='private-marker')) for k in (self.b, self.c)]
+        for change in ('seq=3', "author=(SELECT publisher FROM bounties)"):
+            with self.subTest(change=change):
+                self.damaged('bounty entry', f'UPDATE bounty_entries SET {change} WHERE seq=1')
+        with self.subTest(change='missing pending entry'):
+            self.damaged('bounty entry', 'DELETE FROM bounty_entries WHERE seq=2')
+        with self.subTest(change='unreceipted entry'):
+            self.damaged('bounty entry', "UPDATE events SET action='chat' WHERE id=?", (second['entry_id'],))
+        reject = ref | dict(entry_id=first['entry_id'], body='private-marker')
+        self.call(self.a, 'reject-entry', reject)
+        with self.subTest(change='review by entrant'):
+            self.damaged('bounty publisher', '''UPDATE events SET (actor,credential_id)=(
+                SELECT actor,credential_id FROM events WHERE id=?) WHERE action=?''',
+                         (first['entry_id'], 'reject-entry'))
+        with self.subTest(change='reject a different entry'):
+            self.damaged('bounty rejection', "UPDATE events SET object_id=? WHERE action='reject-entry'",
+                         (second['entry_id'],))
+        with self.subTest(change='empty reason'):
+            self.damaged('bounty rejection', "UPDATE events SET result=replace(result,'private-marker','') "
+                         "WHERE action='reject-entry'")
+        self.call(self.a, 'award-bounty', ref | dict(entry_id=second['entry_id']))
+        # The payment still agrees with the award receipt, but not with the queue.
+        self.damaged('bounty head', "DELETE FROM events WHERE action='reject-entry'")
+        self.assert_ledger(3000)
+
+    def test_bounty_refund_requires_an_empty_queue_at_closure(self):
+        post = self.call(self.a, 'post-bounty', dict(title='test', criteria='text', reward_g=200))
+        ref = dict(bounty_id=post['bounty_id'])
+        entry = self.call(self.b, 'enter-bounty', ref | dict(body='private-marker'))
+        self.call(self.a, 'reject-entry', ref | dict(entry_id=entry['entry_id'], body='private-marker'))
+        self.call(self.a, 'cancel-bounty', ref)
+        for change in ('DELETE FROM events', 'UPDATE events SET rowid=rowid+100'):
+            with self.subTest(change=change):
+                self.damaged('bounty refund', change + " WHERE action='reject-entry'")
+        # Replay both the submission and its rejection after closure, in the same relative order.
+        self.damaged('inactive bounty', "UPDATE events SET rowid=rowid+100 WHERE action IN "
+                     "('enter-bounty','reject-entry')", rows=2)
+        self.assert_ledger(2000)
 
     def test_projections_cannot_supply_their_own_expectations(self):
         self.start_contract(DURATION)

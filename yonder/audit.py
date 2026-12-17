@@ -1,6 +1,6 @@
 """Read-only reconciliation of the current trial ledger, not a repair tool."""
 
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 import json
 
@@ -23,8 +23,8 @@ TASK_ACTIONS = ('post', 'sponsor', 'decline-priority', 'cancel', 'take', 'extend
                 'abandon', 'timeout', 'submit', 'proxy-submit', 'accept', 'claim-payment', 'settle',
                 'award-dispute', 'fallback-dispute')
 ACTIONS = TASK_ACTIONS + ('seed-fund', 'join', 'claim-ubi', 'gift', 'open-budget', 'close-budget',
-                          'post-bounty', 'award-bounty', 'cancel-bounty', 'rent-memory',
-                          'bid-name', 'award-name', 'renew-name')
+                          'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty',
+                          'rent-memory', 'bid-name', 'award-name', 'renew-name')
 
 
 @dataclass
@@ -53,6 +53,8 @@ class Replay:
         self.public_in = 0
         self.grant, self.as_of = db.execute('SELECT grant_g,created_at FROM genesis').fetchone()
         self.bids = {}
+        self.open_bounties = {}  # bounty -> (publisher, reward, pending entries in receipt order)
+        self.entries = db.execute('SELECT seq,entry_id,bounty_id,author FROM bounty_entries ORDER BY seq')
         self.budgets = {}
         self.closed_budgets = set()
         self.stakes = {}
@@ -104,6 +106,7 @@ class Replay:
                 self.task(action, actor, obj, data)
             else:
                 self.other(action, actor, obj, data)
+        require(next(self.entries, None) is None, 'unexpected bounty entry')
         extra = next(self.rows, None)
         if extra is not None:
             raise AuditError(f'unexpected transfer {extra[0]}')
@@ -171,22 +174,44 @@ class Replay:
             self.bounty(action, actor, obj, data)
 
     def bounty(self, action, actor, obj, data):
-        pool = 'bounty:' + obj
-        publisher, reward = self.db.execute('SELECT publisher,reward_g FROM bounties WHERE bounty_id=?',
-                                            (obj,)).fetchone()
-        require(actor == publisher and obj == data['bounty_id'], 'bounty reference')
+        bounty = data['bounty_id']
+        pool = 'bounty:' + bounty
         if action == 'post-bounty':
-            require(obj == self.event and reward == data['reward_g'], 'bounty funding')
+            publisher, reward = self.db.execute('SELECT publisher,reward_g FROM bounties WHERE bounty_id=?',
+                                                (bounty,)).fetchone()
+            require(obj == bounty == self.event and actor == publisher and data['state'] == 'open' and
+                    reward == data['reward_g'], 'bounty funding')
             self.open(pool, 'reward', actor)
-            self.move('bounty_fund', obj, 'wallet:' + actor, pool, reward)
-        elif action == 'cancel-bounty':
-            require(reward == data['refund_g'], 'bounty refund')
-            self.move('bounty_refund', obj, pool, 'wallet:' + actor, reward)
+            self.move('bounty_fund', bounty, 'wallet:' + actor, pool, reward)
+            self.open_bounties[bounty] = publisher, reward, deque()
+            return
+
+        require(bounty in self.open_bounties, 'inactive bounty')
+        publisher, reward, pending = self.open_bounties[bounty]
+        if action == 'enter-bounty':
+            # Match the global sequence to append order, including entries never reviewed.
+            row = next(self.entries, None)
+            require(obj == bounty and actor != publisher and 'wallet:' + actor in self.accounts and
+                    data['entry_id'] == self.event and type(data['seq']) is int and data['seq'] > 0 and
+                    row is not None and tuple(row) == (data['seq'], self.event, bounty, actor), 'bounty entry')
+            pending.append((self.event, actor))
+            return
+
+        require(actor == publisher, 'bounty publisher')
+        if action == 'cancel-bounty':
+            require(obj == bounty and not pending and data['state'] == 'cancelled' and
+                    reward == data['refund_g'], 'bounty refund')
+            self.move('bounty_refund', bounty, pool, 'wallet:' + publisher, reward)
         else:
-            winner, = self.db.execute('SELECT author FROM bounty_entries WHERE bounty_id=? AND entry_id=?',
-                                      (obj, data['entry_id'])).fetchone()
-            require(winner == data['winner_id'] and reward == data['reward_g'], 'bounty award')
-            self.move('bounty_pay', obj, pool, 'wallet:' + winner, reward)
+            require(pending and pending[0][0] == data['entry_id'], 'bounty head')
+            entry, author = pending.popleft()
+            if action == 'reject-entry':
+                require(obj == entry and isinstance(data.get('body'), str) and data['body'].strip(), 'bounty rejection')
+                return
+            require(obj == bounty and data['state'] == 'awarded' and author == data['winner_id'] and
+                    reward == data['reward_g'], 'bounty award')
+            self.move('bounty_pay', bounty, pool, 'wallet:' + author, reward)
+        del self.open_bounties[bounty]
 
     def open_version(self, task, data):
         # Check each version when created, including those skipped by the next
@@ -402,8 +427,7 @@ class Replay:
         require(public == self.public_in, 'public funds')
         for attempt, _, locked in self.active.values():
             held['deposit:' + attempt] = locked
-        for bounty, reward in self.db.execute('''SELECT bounty_id,reward_g FROM bounties b WHERE NOT EXISTS (
-                SELECT 1 FROM events WHERE object_id=b.bounty_id AND action IN ('award-bounty','cancel-bounty'))'''):
+        for bounty, (_, reward, _) in self.open_bounties.items():
             held['bounty:' + bounty] = reward
         for key, (kind, owner) in self.accounts.items():
             amount = self.balances[key]

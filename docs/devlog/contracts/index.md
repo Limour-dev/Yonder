@@ -4,6 +4,7 @@
 
 以下是阶段性试验记录，不是当前操作步骤。独占委托按[统一合同](../../04-contracts.md)签订，开发库使用[独立新目录](../../quickstart/recovery.md#开发期数据目录)。
 
+- [240 · G1.2 悬赏失联、队首与退款核账](240-bounty-queue.md)
 - [239 · G1.2 关预算后的三种滞留与提交停表核账](239-closed-budget.md)
 - [238 · G1.2 重开逐版核账与分包退出障碍](238-reopened-funding.md)
 - [237 · G1.1 合同终局、资金与成果权利对照](237-terminal-rights.md)
