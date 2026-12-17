@@ -417,6 +417,50 @@ class LedgerAudit(ContractCase):
                     SELECT actor,credential_id FROM events WHERE action='post') WHERE action=?''', (action,))
         self.damaged('budget mandate', "UPDATE budgets SET title='private-marker'")
 
+    def test_payment_binds_original_request_and_actual_completion_time(self):
+        self.start_contract(DURATION | dict(review_seconds=10))
+        self.now = at(5)
+        self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
+        submitted = self.path
+        for actor, action, second in [(self.a, 'accept', 6), (self.b, 'claim-payment', 15)]:
+            self.path = submitted.parent / action
+            store.backup(submitted, self.path)
+            self.now = at(second)
+            self.call(actor, action, self.ref)
+            self.assert_ledger(2000)
+            with self.subTest(action=action, change='completion only'):
+                self.damaged('terminal task', 'UPDATE tasks SET completed_at=?', (at(second, 1),))
+            with self.subTest(action=action, change='lost retry'):
+                self.damaged('payment request', 'UPDATE events SET request_hash=? WHERE action=?',
+                             ('private-marker', action))
+            with self.subTest(action=action, change='backdate both records'):
+                early = at(5 if action == 'accept' else 15, -1)
+                self.damaged('before submission|premature claim',
+                             'UPDATE events SET created_at=?,result=replace(result,?,?) WHERE action=?',
+                             (early, '"at":"' + self.now, '"at":"' + early, action),
+                             also=[('UPDATE tasks SET completed_at=?', (early,))])
+
+    def test_review_cannot_predate_delivery_or_dispute(self):
+        self.start_contract(DURATION | dict(fallback_seconds=30))
+        self.now = at(5)
+        self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
+        self.now = at(10)
+        dispute = self.call(self.a, 'dispute', self.ref | dict(body='private-marker'))
+        with self.subTest(change='matching early objection and timer'):
+            self.damaged('before submission', '''UPDATE events SET created_at=?,result=replace(replace(result,?,?),?,?)
+                         WHERE action='dispute' ''', (at(4), at(10), at(4), at(40), at(34)),
+                         also=[('UPDATE disputes SET fallback_at=?', (at(34),))])
+        self.now = at(12)
+        self.call(self.b, 'propose', self.ref | dict(after_id=dispute['event_id'], publisher_refund_g=100))
+        with self.subTest(change='offer before objection'):
+            self.damaged('before dispute', "UPDATE events SET created_at=?,result=replace(result,?,?) WHERE action='propose'",
+                         (at(9), at(12), at(9)))
+        self.now = at(42)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assert_ledger(2000)
+        with self.subTest(change='deadline instead of actual release'):
+            self.damaged('terminal task', 'UPDATE tasks SET completed_at=?', (at(40),))
+
     def test_restored_submission_must_not_resume_execution_or_change_claim_time(self):
         _, task = self.closed_budget_task()
         self.call(self.c, 'join', self.invitation())

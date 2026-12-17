@@ -42,6 +42,7 @@ def check_panel(funding, terms, accounts):
 class Dispute:
     task: str
     dispute: str
+    opened_at: str
     release_at: str
     reserves: deque
     offer: tuple | None = None
@@ -98,10 +99,11 @@ class Disputes(Records):
             deadline = deadline_after(at, funding.fallback_seconds)
             require(attempt not in self.active and data['release_at'] == deadline, 'dispute opening')
             self.record('disputes', attempt, event, deadline)
-            self.active[attempt] = Dispute(data['task_id'], event, deadline, deque(rules.get('reserve_ids', ())))
+            self.active[attempt] = Dispute(data['task_id'], event, at, deadline, deque(rules.get('reserve_ids', ())))
             return
 
         d = self.active[attempt]
+        require(at >= d.opened_at, action + ' before dispute')
         require(at < d.release_at, action + ' after release deadline')
         if action == 'propose':
             head = d.offer[0] if d.offer else d.dispute

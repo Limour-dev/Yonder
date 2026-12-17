@@ -263,6 +263,14 @@ def release_due(db, row, timer, now):
                         dispute['fallback_treasury_g'])
 
 
+def review_window(db, attempt, now):
+    submitted, claimable = db.execute('SELECT submitted_at,claimable_at FROM submissions WHERE attempt_id=?',
+                                     (attempt,)).fetchone()
+    if now < submitted:
+        raise Problem('clock_error', 'server time precedes submission; check clock before retrying', 409)
+    return claimable
+
+
 def negotiate(db, row, actor, action, data, event, now, terms):
     attempt = row['attempt_id']
     result = {'task_id': row['task_id'], 'attempt_id': attempt, 'version': row['version'],
@@ -270,12 +278,17 @@ def negotiate(db, row, actor, action, data, event, now, terms):
     if action == 'dispute':
         if row['state'] != 'submitted':
             raise Problem(*CONFLICT)
+        review_window(db, attempt, now)
         deadline = deadline_after(now, terms['fallback_seconds'])
         db.execute('INSERT INTO disputes VALUES (?,?,?,?)', (attempt, event, deadline, data['body']))
         result['release_at'] = deadline
         return result
     if row['state'] != 'disputed':
         raise Problem(*CONFLICT)
+    opened, = db.execute('''SELECT e.created_at FROM disputes d JOIN events e ON e.id=d.event_id
+                            WHERE d.attempt_id=?''', (attempt,)).fetchone()
+    if now < opened:
+        raise Problem('clock_error', 'server time precedes dispute; check clock before retrying', 409)
     rules = terms.get('arbitration')
     if action == 'arbitrate':
         arbitration.open_case(db, data, event, rules, now)
@@ -370,11 +383,9 @@ def advance(db, row, actor, action, data, event, now):
         # write lock as payment, even if a previous read showed the claim button.
         if row['state'] != 'submitted':
             raise Problem(*CONFLICT)
-        if action == 'claim-payment':
-            claimable = db.execute('SELECT claimable_at FROM submissions WHERE attempt_id=?',
-                                   (attempt,)).fetchone()[0]
-            if now < claimable:
-                raise Problem('review_pending', 'check claimable_at before claiming payment', 409)
+        claimable = review_window(db, attempt, now)
+        if action == 'claim-payment' and now < claimable:
+            raise Problem('review_pending', 'check claimable_at before claiming payment', 409)
         complete(db, row, event, now)
         state = 'completed'
     else:

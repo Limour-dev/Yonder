@@ -10,7 +10,7 @@ from .audit_disputes import Disputes, check_panel
 from .audit_eligibility import Eligibility
 from .audit_execution import Execution
 from .audit_restrictions import DECISIONS, TRADES, Restrictions
-from .common import DISPUTE_ACTIONS, deadline_after
+from .common import DISPUTE_ACTIONS, deadline_after, digest, encode
 
 
 # Financial events, including those that can have zero postings. Don't load
@@ -40,6 +40,7 @@ class Funding:
     subcontract: bool = False
     panel: dict | None = None
     eligibility: Eligibility | None = None
+    submitted_at: str | None = None
     claimable_at: str | None = None
     version: int = 0
 
@@ -115,6 +116,8 @@ class Replay:
             data = json.loads(receipt)
             if actor is not None:
                 require(signer == actor and data['event_id'] == event and data['at'] == at, 'receipt identity')
+            if action in ('accept', 'claim-payment'):
+                require(fingerprint == digest(encode({'attempt_id': obj}).decode()), 'payment request')
             if action in TASK_ACTIONS or action in DECISIONS or action in TRADES:
                 require(at.endswith('+00:00') and deadline_after(at, 0) == at, 'event timestamp')
             # Immediate release inserts the system award just before the decisive
@@ -361,7 +364,7 @@ class Replay:
             self.move('return', pool, pool, refund_to, stake)
             for ref, sponsor, amount in self.sponsors[task]:
                 self.move('sponsor_refund', ref, pool, 'wallet:' + sponsor, amount)
-            self.ends[task] = 'cancelled', None
+            self.ends[task] = 'cancelled', None, None
             return
 
         require(obj == data['attempt_id'], 'attempt reference')
@@ -392,6 +395,7 @@ class Replay:
                 attempt.executing(at)
         else:
             require(funding.claimable_at is not None, 'missing submission')
+            require(at >= funding.submitted_at, 'review before submission')
         if action in ('proxy-submit', 'proxy-extend'):
             self.restrictions.check_trade(worker, at)
             self.execution.close_grant(action, obj, actor, data, worker)
@@ -404,6 +408,7 @@ class Replay:
             require(data['claimable_at'] == claimable and self.db.execute('''SELECT 1 FROM submissions
                     WHERE attempt_id=? AND submitted_at=? AND claimable_at=?''',
                     (obj, at, claimable)).fetchone(), 'submission record')
+            funding.submitted_at = at
             funding.claimable_at = claimable
             return
         if action in ('extend', 'proxy-extend'):
@@ -449,7 +454,7 @@ class Replay:
         if payment:
             self.move('pay', task, pool, wallet, payment)
         self.move('return', obj, deposit, wallet, locked)
-        self.ends[task] = 'completed', obj
+        self.ends[task] = 'completed', obj, at
         if source.startswith('budget:'):
             self.commitments[source.removeprefix('budget:')]['spent_g'] += stake - refund
 
@@ -473,13 +478,13 @@ class Replay:
             'SELECT auction_id,bid_id,member_id,amount_g FROM name_bids')}
         require(bids == self.bids, 'outstanding bids')
         held = {'bid:' + b: n for b, _, n in bids.values()}
-        sql = '''SELECT t.id,t.state,t.current_attempt,t.version,c.reward_g
+        sql = '''SELECT t.id,t.state,t.current_attempt,t.completed_at,t.version,c.reward_g
                  FROM tasks t JOIN contracts c ON t.id=c.task_id AND t.version=c.version'''
-        for task, state, current, version, reward in self.db.execute(sql):
+        for task, state, current, completed, version, reward in self.db.execute(sql):
             funding = self.stakes[task]
             require(version == funding.version, 'current contract version')
             if task in self.ends:
-                require((state, current) == self.ends[task], 'terminal task')
+                require((state, current, completed) == self.ends[task], 'terminal task')
                 continue
             if task in self.active:
                 expected = 'submitted' if funding.claimable_at else 'working'
