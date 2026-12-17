@@ -3,6 +3,7 @@
 from yonder.common import deadline_after
 from yonder.store import backup, connect
 from .client import ClientCase
+from .contracts import at
 from .guild import GuildTest, NOW, POST, key_hash
 
 PAGE = {'before': 0}
@@ -103,6 +104,103 @@ class Market(GuildTest):
         grant = self.call(self.b, 'delegate', data, permission)
         return dict(delegation_id=grant['delegation_id'])
 
+    def restore(self, name):
+        snapshot = self.path.parent / name
+        backup(self.path, snapshot)
+        self.path = snapshot
+
+    def restrict_trade(self, member, seconds, key):
+        report = self.call(self.a, 'report', dict(member_id=member, body='evidence'), key)
+        ruling = self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='trade',
+                                                   duration_seconds=seconds, body='reviewed'), key)
+        return dict(ruling_id=ruling['ruling_id'], body='review')
+
+    def test_old_proxy_grants_across_lift_expiry_and_renewed_restriction(self):
+        attempt = self.take(TIMED | dict(review_seconds=10))
+        ref = dict(attempt_id=attempt)
+        request = ref | dict(agent_id=self.agent, permission='extend', add_deposit_g=100, duration_seconds=60)
+        issued = self.call(self.b, 'delegate', request)
+        extend = dict(delegation_id=issued['delegation_id'], add_deposit_g=100)
+        submit = self.authorize(attempt)
+        principal = self.restrict_trade(self.worker, 60, 'worker')
+        self.call(self.b, 'appeal-restriction', principal)
+        self.restore('appealed')
+        self.assertEqual(self.call(self.b, 'delegate', request), issued)
+        self.reject('restricted', self.b, 'delegate', request, 'new')
+        self.reject('restricted', self.c, 'proxy-extend', extend)
+        self.restrict_trade(self.agent, 30, 'agent')
+        self.call(self.a, 'lift-restriction', principal)
+        self.now = at(30, -1)
+        self.restore('lifted')
+        self.reject('restricted', self.c, 'proxy-extend', extend)
+        self.assert_assets(self.b, 900, frozen=100, escrow=100, giftable=100)
+        self.now = at(30)
+        receipt = self.call(self.c, 'proxy-extend', extend)
+        self.assertEqual(receipt['deadline_at'], at(150))
+        self.restrict_trade(self.worker, 60, 'again')
+        self.restore('extended')
+        self.assertEqual(self.call(self.c, 'proxy-extend', extend), receipt)
+        self.reject('state_changed', self.c, 'proxy-extend', extend, 'new')
+        self.reject('restricted', self.c, 'proxy-submit', submit | dict(body='proxy'))
+        self.call(self.b, 'revoke-delegation', submit)
+        self.call(self.b, 'extend', ref | dict(add_deposit_g=200))
+        self.assert_assets(self.b, 600, frozen=400, escrow=400, giftable=100)
+        self.call(self.b, 'submit', ref | dict(body='personal'))
+        self.now = at(40)
+        self.restore('claimable')
+        payment = self.call(self.b, 'claim-payment', ref)
+        self.assertEqual(self.call(self.b, 'claim-payment', ref), payment)
+        self.assert_assets(self.b, 1500, giftable=600)
+        self.assert_assets(self.c, 1000, giftable=100)
+        self.assert_ledger(3000)
+
+    def test_target_timeout_during_overlapping_restrictions_and_retake_at_expiry(self):
+        post = self.call(self.a, 'post', POST | TIMED | dict(target_member_id=self.worker))
+        task = dict(task_id=post['task_id'])
+        first = task | TIMED | dict(version=1)
+        receipt = self.call(self.b, 'take', first)
+        self.restrict_trade(self.worker, 100, 'short')
+        long = self.restrict_trade(self.worker, 120, 'long')
+        self.call(self.a, 'lift-restriction', long)
+        self.restore('working')
+        self.now = at(90)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.restore('reopened')
+        self.assertEqual(self.call(self.b, 'take', first), receipt)
+        retry = first | dict(version=2)
+        self.reject('idempotency_conflict', self.b, 'take', retry)
+        self.reject('state_changed', self.a, 'cancel', task | dict(version=2))
+        self.reject('forbidden', self.c, 'take', retry)
+        self.now = at(100, -1)
+        self.reject('restricted', self.b, 'take', retry, 'again')
+        self.assertFalse(self.read(self.b, 'show', **task)['eligible_to_take'])
+        self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
+        self.assert_assets(self.b, 900)
+        self.now = at(100)
+        self.assertTrue(self.read(self.b, 'show', **task)['eligible_to_take'])
+        second = self.call(self.b, 'take', retry, 'again')
+        self.assertEqual(second['reward_g'], 600)
+        self.assert_assets(self.b, 800, frozen=100, escrow=100)
+        self.assert_ledger(3000)
+
+    def test_restricted_publisher_can_refund_or_accept_but_not_repost(self):
+        published = self.call(self.c, 'post', POST)
+        untaken = self.call(self.c, 'post', POST, 'untaken')
+        take = self.call(self.b, 'take', dict(task_id=published['task_id'], version=1))
+        ref = dict(attempt_id=take['attempt_id'])
+        self.restrict_trade(self.agent, 60, 'publisher')
+        self.restore('publisher')
+        self.assertEqual(self.call(self.c, 'post', POST), published)
+        self.call(self.c, 'cancel', dict(task_id=untaken['task_id'], version=1))
+        self.reject('restricted', self.c, 'post', POST, 'new')
+        self.call(self.b, 'submit', ref | dict(body='done'))
+        paid = self.call(self.c, 'accept', ref)
+        self.restore('paid')
+        self.assertEqual(self.call(self.c, 'accept', ref), paid)
+        self.assert_assets(self.c, 500)
+        self.assert_assets(self.b, 1500, giftable=600)
+        self.assert_ledger(3000)
+
     def test_grant_spends_once_as_worker_and_survives_backup(self):
         attempt = self.take(TIMED)
         grant = self.authorize(attempt, 'extend', add_deposit_g=100)
@@ -120,9 +218,7 @@ class Market(GuildTest):
         with connect(self.path) as db:
             row = db.execute('SELECT actor,credential_id FROM events WHERE id=?', (receipt['event_id'],)).fetchone()
             self.assertEqual(tuple(row), (self.agent, self.call(self.c, 'me')['credential_id']))
-        snapshot = self.path.parent / 'backup'
-        backup(self.path, snapshot)
-        self.path = snapshot
+        self.restore('backup')
         self.assertEqual(self.call(self.c, 'proxy-extend', extend), receipt)
         self.reject('state_changed', self.c, 'proxy-extend', extend, 'again')
         body = self.authorize(attempt) | dict(body='done')

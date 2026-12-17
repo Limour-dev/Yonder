@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from tests.contracts import ContractCase, DURATION, OPTIONS, POST, at
 from tests.guild import key_hash
-from yonder import audit, income, store, transitions
+from yonder import audit, income, moderation, store, transitions
 from yonder.common import invite_file
 
 
@@ -20,6 +20,7 @@ class LedgerAudit(ContractCase):
             guards = db.execute("""SELECT name,sql FROM sqlite_master WHERE type='trigger'
                                    AND tbl_name IN ('accounts','events','transfers','contracts',
                                                     'submissions','budgets','bounty_entries','disputes','offers',
+                                                    'reports','rulings',
                                                     'attempts','extensions','failure_notes','delegations','delegation_ends',
                                                     'arbitration_seats','seat_departures','ballots',
                                                     'initial_decisions','appeals')""").fetchall()
@@ -273,6 +274,85 @@ class LedgerAudit(ContractCase):
         with self.subTest(change='original deadline on submission'):
             self.damaged('execution receipt', "UPDATE events SET result=replace(result,?,?) WHERE action='submit'",
                          (at(90), at(60)))
+
+    def test_all_trade_restrictions_have_audited_receipts(self):
+        self.assertEqual(audit.TRADES, moderation.SCOPES['trade'])
+        self.assertLessEqual(audit.TRADES, set(audit.ACTIONS))
+
+    def restrict_trade(self, member, key='test'):
+        report = self.call(self.a, 'report', dict(member_id=member, body='private-marker'), key)
+        ruling = self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='trade',
+                                                   duration_seconds=10, body='private-marker'), key)
+        return dict(ruling_id=ruling['ruling_id'], body='private-marker')
+
+    def test_restriction_decisions_bind_report_reviewer_scope_and_expiry(self):
+        worker = self.read(self.b, 'me')['member_id']
+        other = self.call(self.c, 'join', self.invitation())['member_id']
+        ref = self.restrict_trade(worker)
+        self.call(self.b, 'appeal-restriction', ref)
+        self.call(self.a, 'lift-restriction', ref)
+        self.assert_ledger(3000)
+        for table, column in [('reports', 'body'), ('rulings', 'reason')]:
+            with self.subTest(table=table):
+                self.damaged('moderation request', f"UPDATE {table} SET {column}='changed'")
+        with self.subTest(change='subject'):
+            self.damaged('report record', 'UPDATE reports SET member_id=?', (other,))
+        with self.subTest(change='decision hidden'):
+            self.damaged('unexpected rulings', "UPDATE events SET action='chat' WHERE action='restrict'",
+                         also=[("DELETE FROM events WHERE action='lift-restriction'", ()),
+                               ("DELETE FROM events WHERE action='appeal-restriction'", ())])
+        for column, old, new in [('scope', 'trade', 'social'), ('expires_at', at(10), at(11)),
+                                 ('expires_at', at(10), at(10, 1))]:
+            with self.subTest(change=new):
+                self.damaged('moderation request|restriction duration', f'UPDATE rulings SET {column}=?', (new,),
+                             also=[("UPDATE events SET result=replace(result,?,?) WHERE action='restrict'", (old, new))])
+        for action in ('restrict', 'lift-restriction', 'appeal-restriction'):
+            with self.subTest(wrong_actor=action):
+                self.damaged('restriction authority', '''UPDATE events SET actor=?,credential_id=(SELECT id
+                             FROM credentials WHERE member_id=?) WHERE action=?''', (other, other, action))
+        for action in ('lift-restriction', 'appeal-restriction'):
+            with self.subTest(at_expiry=action):
+                self.damaged('restriction window', 'UPDATE events SET created_at=?,result=replace(result,?,?) WHERE action=?',
+                             (at(10), at(0), at(10), action))
+        with self.subTest(change='appeal after lift'):
+            self.damaged('restriction window', '''UPDATE events SET rowid=(SELECT max(rowid)+1 FROM events)
+                         WHERE action='appeal-restriction' ''')
+
+    def test_same_tick_lift_must_precede_new_take_even_when_other_restriction_lifted(self):
+        worker = self.read(self.b, 'me')['member_id']
+        task = self.call(self.a, 'post', POST | dict(target_member_id=worker))
+        refs = [self.restrict_trade(worker, key) for key in ('first', 'second')]
+        for ref in refs:
+            self.call(self.a, 'lift-restriction', ref, ref['ruling_id'])
+        self.call(self.b, 'take', dict(task_id=task['task_id'], version=1))
+        for ref in refs:
+            with self.subTest(ruling=ref['ruling_id']):
+                self.damaged('trade restriction', '''UPDATE events SET rowid=(SELECT max(rowid)+1 FROM events)
+                             WHERE action='lift-restriction' AND object_id=?''', (ref['ruling_id'],))
+
+    def test_proxy_needs_both_parties_clear_at_execution_not_just_grant(self):
+        agent = self.call(self.c, 'join', self.invitation())['member_id']
+        self.start_contract(OPTIONS)
+        grant = self.ref | dict(agent_id=agent, duration_seconds=30)
+        extend = self.call(self.b, 'delegate', grant | dict(permission='extend', add_deposit_g=100))
+        submit = self.call(self.b, 'delegate', grant | dict(permission='submit'), 'submit')
+        principal = self.restrict_trade(self.read(self.b, 'me')['member_id'])
+        self.call(self.a, 'lift-restriction', principal)
+        self.call(self.c, 'proxy-extend', dict(delegation_id=extend['delegation_id'], add_deposit_g=100))
+        self.restrict_trade(agent, 'agent')
+        self.now = at(10)
+        self.call(self.c, 'proxy-submit', dict(delegation_id=submit['delegation_id'], body='private-marker'))
+        self.call(self.a, 'accept', self.ref)
+        self.assert_ledger(3000)
+        with self.subTest(party='principal'):
+            self.damaged('trade restriction', '''UPDATE events SET rowid=(SELECT max(rowid)+1 FROM events)
+                         WHERE action='lift-restriction' ''')
+        with self.subTest(party='agent'):
+            # Even the submission record agrees with the backdated receipt.
+            before, claimable = at(10, -1), at(10 + 259200, -1)
+            self.damaged('trade restriction', '''UPDATE events SET created_at=?,result=replace(replace(result,?,?),?,?)
+                         WHERE action='proxy-submit' ''', (before, at(10), before, at(10 + 259200), claimable),
+                         also=[('UPDATE submissions SET submitted_at=?,claimable_at=?', (before, claimable))])
 
     def test_delegation_must_be_granted_before_use_and_closed_exactly_once(self):
         agent = self.call(self.c, 'join', self.invitation())['member_id']

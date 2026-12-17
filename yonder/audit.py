@@ -9,6 +9,7 @@ from .audit_checks import AuditError, require
 from .audit_disputes import Disputes, check_panel
 from .audit_eligibility import Eligibility
 from .audit_execution import Execution
+from .audit_restrictions import DECISIONS, TRADES, Restrictions
 from .common import DISPUTE_ACTIONS, deadline_after
 
 
@@ -17,9 +18,10 @@ from .common import DISPUTE_ACTIONS, deadline_after
 TASK_ACTIONS = ('post', 'sponsor', 'decline-priority', 'cancel', 'take', 'extend', 'proxy-extend',
                 'abandon', 'timeout', 'submit', 'proxy-submit', 'accept', 'claim-payment',
                 'award-dispute', 'fallback-dispute', 'delegate', 'revoke-delegation', *DISPUTE_ACTIONS)
-ACTIONS = TASK_ACTIONS + ('seed-fund', 'join', 'claim-ubi', 'gift', 'open-budget', 'close-budget',
-                          'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty',
-                          'rent-memory', 'bid-name', 'award-name', 'renew-name')
+ACTIONS = TASK_ACTIONS + DECISIONS + (
+    'seed-fund', 'join', 'claim-ubi', 'gift', 'open-budget', 'close-budget',
+    'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty',
+    'rent-memory', 'bid-name', 'award-name', 'renew-name')
 
 
 @dataclass
@@ -56,6 +58,9 @@ class Replay:
         self.seq = 0
         self.accounts = {key: (key, None) for key in ('issuance', 'public_fund', 'name_fees', 'memory_fees')}
         self.members = set()
+        self.founders = {row[0] for row in db.execute('''SELECT m.id FROM members m JOIN invites i ON i.id=m.invite_id
+                                                        WHERE i.issuer IS NULL''')}
+        self.restrictions = Restrictions(db, self.members, self.founders)
         self.balances = Counter()
         self.issued = 0
         self.public_in = 0
@@ -102,16 +107,16 @@ class Replay:
         # In this schema successful writes append events under one writer lock.
         # Use append order even for zero-release budget closures and clock ties;
         # transfer order itself is always checked against the explicit seq.
-        sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,c.member_id
+        sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,c.member_id,e.request_hash
                   FROM events e LEFT JOIN credentials c ON c.id=e.credential_id
                   WHERE e.action IN ({','.join('?' for _ in ACTIONS)}) ORDER BY e.rowid'''
         award = None
-        for event, action, actor, obj, at, receipt, signer in self.db.execute(sql, ACTIONS):
+        for event, action, actor, obj, at, receipt, signer, fingerprint in self.db.execute(sql, ACTIONS):
             data = json.loads(receipt)
             if actor is not None:
                 require(signer == actor and data['event_id'] == event and data['at'] == at, 'receipt identity')
-            if action in TASK_ACTIONS:
-                require(at.endswith('+00:00') and deadline_after(at, 0) == at, 'task timestamp')
+            if action in TASK_ACTIONS or action in DECISIONS or action in TRADES:
+                require(at.endswith('+00:00') and deadline_after(at, 0) == at, 'event timestamp')
             # Immediate release inserts the system award just before the decisive
             # signed vote, within one transaction. Check both before moving money.
             if award is not None:
@@ -121,6 +126,8 @@ class Replay:
                 yield event, action, actor, obj, at, data, True
                 yield award
                 award = None
+            elif action in DECISIONS:
+                self.restrictions.review(event, action, actor, obj, at, data, fingerprint)
             elif action == 'award-dispute' and 'release_at' not in data:
                 award = event, action, actor, obj, at, data, False
             else:
@@ -131,10 +138,13 @@ class Replay:
         for event, action, actor, obj, at, data, immediate in self.receipts():
             self.event = event
             self.as_of = max(self.as_of, at)
+            if action in TRADES:
+                self.restrictions.check_trade(actor, at)
             if action in TASK_ACTIONS:
                 self.task(action, actor, obj, data, at, immediate)
             else:
                 self.other(action, actor, obj, data)
+        self.restrictions.check_exhausted()
         self.disputes.finish(self.db)
         require(next(self.entries, None) is None, 'unexpected bounty entry')
         extra = next(self.rows, None)
@@ -165,8 +175,7 @@ class Replay:
             self.move('gift', event, 'wallet:' + actor, 'wallet:' + obj, data['amount_g'])
         elif action == 'open-budget':
             require(event == obj == data['budget_id'], 'budget reference')
-            require(self.db.execute('''SELECT 1 FROM members m JOIN invites i ON i.id=m.invite_id
-                                       WHERE m.id=? AND i.issuer IS NULL''', (actor,)).fetchone(), 'budget authorizer')
+            require(actor in self.founders, 'budget authorizer')
             self.budgets[obj] = dict(budget_id=obj, authorizer_id=actor, reviewer_id=data['reviewer_id'],
                                      title=data['title'])
             self.open('budget:' + obj, 'budget')
@@ -384,6 +393,7 @@ class Replay:
         else:
             require(funding.claimable_at is not None, 'missing submission')
         if action in ('proxy-submit', 'proxy-extend'):
+            self.restrictions.check_trade(worker, at)
             self.execution.close_grant(action, obj, actor, data, worker)
         elif action in ('submit', 'extend'):
             require(actor == worker, 'execution actor')
