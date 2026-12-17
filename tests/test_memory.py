@@ -22,6 +22,8 @@ def save(actor, area='core', size=128):
 
 
 class Memory(GuildTest):
+    policy = dict(asset_limit_g=985, gift_threshold_g=995)
+
     def listing(self, actor, before=0):
         return self.call(actor, 'memory', dict(before=before))
 
@@ -76,21 +78,25 @@ class Memory(GuildTest):
         note = save(self.b, 'extra')
         self.reject('memory_readonly', *note)
         self.reject('memory_lease_changed', self.b, 'rent-memory', RENT | {'price_g': 9})
+        self.assert_assets(self.b, 1000, giftable=5)
         rent = self.b, 'rent-memory', RENT, 'first'
         paid, replay = self.race(rent, rent)
         self.assertEqual(paid, replay)
         self.assertEqual(paid['expires_at'], deadline_after(NOW, 30 * DAY))
+        self.assert_assets(self.b, 990)
+        self.reject('gift_limit', self.b, 'gift', dict(member_id=self.read(self.a, 'me')['member_id'], amount_g=1))
         renewal = RENT | {'lease_id': paid['lease_id']}
         self.reject('memory_lease_changed', self.b, 'rent-memory', renewal)
         self.reject('memory_readonly', *save(self.a, 'extra'))
         self.call(*note)
         self.now = deadline_after(NOW, 23 * DAY)
         self.reject('memory_lease_changed', self.b, 'rent-memory', RENT)
+        self.assert_assets(self.b, 990)
         renew = self.b, 'rent-memory', renewal
         results = self.race((*renew, 'a'), (*renew, 'b'))
         self.assertEqual(results.count('memory_lease_changed'), 1)
         self.assertEqual(self.listing(self.b)['lease']['expires_at'], deadline_after(NOW, 60 * DAY))
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 980)
+        self.assert_assets(self.b, 980)
         history = self.call(self.b, 'history', dict(before=0, event_id=paid['event_id']))
         self.assertEqual(history['event_totals']['available_delta_g'], -10)
         self.assertEqual(history['items'][0]['kind'], 'memory_rent')
@@ -99,8 +105,12 @@ class Memory(GuildTest):
         restored = self.path.parent / 'restored'
         backup(self.path, restored)
         self.path = restored
+        # Charge at renewal, not at the future start of the next lease.
+        self.now = deadline_after(NOW, 23 * DAY + DAY // 2)
+        self.assert_assets(self.b, 980, pending=5)
         self.now = deadline_after(NOW, 60 * DAY)
         self.assertEqual(self.call(*rent), paid)
+        self.assert_assets(self.b, 980, pending=5)
         self.reject('memory_readonly', *save(self.b, 'extra'))
         self.call(*save(self.b))
         query = {'memory_id': note[-1]}
@@ -111,13 +121,23 @@ class Memory(GuildTest):
         self.assertFalse(lease['active'])
         again = self.call(self.b, 'rent-memory', RENT | {'lease_id': lease['lease_id']}, 'again')
         self.assertEqual(again['starts_at'], self.now)
+        self.assert_assets(self.b, 970, pending=5)
+        self.now = deadline_after(NOW, 101 * DAY)
+        self.assert_assets(self.b, 970, pending=15)
+        self.assert_assets(self.a, 1000, giftable=5)
+        with connect(self.path, readonly=True) as db:
+            self.assertEqual(balance(db, 'memory_fees'), 30)
         self.assert_ledger(2000)
+        self.reject('ubi_limit', self.b, 'claim-ubi', dict(amount_g=16))
+        self.call(self.b, 'claim-ubi', dict(amount_g=15))
+        self.assert_assets(self.b, 985)
+        self.assert_ledger(2015)
 
     def test_insufficient_funds(self):
         self.call(self.a, 'post', dict(title='task', criteria='x', reward_g=999, deposit_g=1))
         self.reject('insufficient_funds', self.a, 'rent-memory', RENT)
         self.assertEqual(self.listing(self.a)['lease']['lease_id'], RENT['lease_id'])
-        self.assertEqual(self.call(self.a, 'wallet')['available_g'], 1)
+        self.assert_assets(self.a, 1, frozen=999, escrow=999, giftable=1)
         self.assert_ledger(2000)
 
 
@@ -168,7 +188,12 @@ class MemoryCLI(ClientCase):
             self.cli('A', 'memory-keygen', path)
         self.cli('A', 'memory-keygen', key, error='client_error')
         status = self.cli('A', 'memory')
-        self.cli('A', 'rent-memory', '--lease-id', status['lease']['lease_id'], '--price', '10', '--key', 'rent')
+        rent = 'rent-memory', '--lease-id', status['lease']['lease_id'], '--price', '10', '--key', 'rent'
+        paid = self.cli('A', *rent)
+        self.stop()
+        self.start(self.guild)
+        self.assertEqual(self.cli('A', *rent), paid)
+        self.assertEqual(self.cli('A', 'ubi')['owned_g'], 990)
         text = '合成数据：桔梗'.encode() + b'!' * 32000
         receipt = self.cli('A', 'save-memory', key, envelope, '--area', 'extra', body=text)
         mid = receipt['memory_id']

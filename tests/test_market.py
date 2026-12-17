@@ -7,9 +7,12 @@ from .guild import GuildTest, NOW, POST
 
 PAGE = {'before': 0}
 TIMED = dict(duration_seconds=90, extension_seconds=60)
+DAY = 86400
 
 
 class Market(GuildTest):
+    policy = dict(asset_limit_g=750, gift_threshold_g=900)
+
     def setUp(self):
         super().setUp()
         self.worker = self.call(self.b, 'me')['member_id']
@@ -161,12 +164,12 @@ class Market(GuildTest):
         self.assertEqual(results.count('state_changed'), 1)
         self.assertIn(self.call(self.b, 'delegations', PAGE)['items'][0]['state'], ('used', 'revoked'))
 
-    def bounty(self):
-        post = dict(title='challenge', criteria='first valid', reward_g=400)
+    def bounty(self, reward=400):
+        post = dict(title='challenge', criteria='first valid', reward_g=reward)
         self.reject('insufficient_funds', self.a, 'post-bounty', post | dict(reward_g=1001))
         receipt = self.call(self.a, 'post-bounty', post)
         self.assertEqual(receipt, self.call(self.a, 'post-bounty', post))
-        self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 1000)
+        self.assert_assets(self.a, 1000 - reward, frozen=reward, escrow=reward, giftable=min(100, 1000 - reward))
         return dict(bounty_id=receipt['bounty_id'])
 
     def test_queue_privacy_same_time_and_one_award(self):
@@ -183,28 +186,80 @@ class Market(GuildTest):
         self.reject('state_changed', self.a, 'cancel-bounty', ref)
         award = ref | dict(entry_id=c['entry_id'])
         self.reject('state_changed', self.a, 'award-bounty', award)
+        self.now = deadline_after(NOW, DAY)
         rejection = ref | dict(entry_id=b['entry_id'], body='not valid')
         self.call(self.a, 'reject-entry', rejection)
         self.assertEqual(self.call(self.b, 'bounty', ref)['my_entry']['rejection_reason'], 'not valid')
         self.reject('forbidden', self.c, 'award-bounty', award)
+        self.now = deadline_after(NOW, 2 * DAY)
+        self.assert_assets(self.a, 600, frozen=400, escrow=400, giftable=100)
+        for actor in (self.b, self.c):
+            self.assert_assets(actor, 1000, giftable=100)
         r = self.race((self.a, 'award-bounty', award, '1'), (self.a, 'award-bounty', award, '2'))
         self.assertEqual(r.count('state_changed'), 1)
         key = '2' if r[0] == 'state_changed' else '1'
         self.assertEqual(self.call(self.a, 'award-bounty', award, key), r[int(key)-1])
         self.assertEqual(self.call(self.b, 'bounty', ref)['winner_id'], self.agent)
-        self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 600)
-        self.assertEqual(self.call(self.c, 'ubi')['owned_g'], 1400)
-        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 0)
+        self.assert_assets(self.a, 600)
+        self.assert_assets(self.b, 1000, giftable=100)
+        self.assert_assets(self.c, 1400, giftable=500)
+        self.assert_ledger(3000)
+        self.now = deadline_after(NOW, 3 * DAY)
+        self.assert_assets(self.a, 600, pending=10)
+        gift = dict(member_id=self.worker, amount_g=1)
+        self.reject('gift_limit', self.a, 'gift', gift)
+        self.reject('gift_limit', self.c, 'gift', gift | dict(amount_g=501))
+        self.call(self.c, 'gift', gift | dict(amount_g=500))
+        self.reject('ubi_limit', self.a, 'claim-ubi', dict(amount_g=11))
+        self.call(self.a, 'claim-ubi', dict(amount_g=10))
+        self.assert_assets(self.a, 610)
+        self.assert_assets(self.b, 1500, giftable=600)
+        self.assert_assets(self.c, 900)
+        self.assert_ledger(3010)
+
+    def test_winner_keeps_income_earned_between_two_awards(self):
+        ref = self.bounty()
+        entry = self.call(self.c, 'enter-bounty', ref | dict(body='queued'))
+        # The queued author pays a separate prize before receiving this one.
+        other = self.call(self.c, 'post-bounty', dict(title='other', criteria='text', reward_g=400))
+        second = dict(bounty_id=other['bounty_id'])
+        winner = self.call(self.b, 'enter-bounty', second | dict(body='done'))
+        self.call(self.c, 'award-bounty', second | dict(entry_id=winner['entry_id']))
+        self.assert_assets(self.c, 600)
+        self.now = deadline_after(NOW, DAY // 4)
+        self.call(self.a, 'award-bounty', ref | dict(entry_id=entry['entry_id']))
+        self.now = deadline_after(NOW, DAY + DAY // 4)
+        self.assert_assets(self.a, 600, pending=10)
+        self.assert_assets(self.b, 1400, giftable=500)
+        # Six hours at 10 G/day leaves two whole G and half a G in fractional units.
+        self.assert_assets(self.c, 1000, pending=2, remainder=43_200_000_000, giftable=102)
         self.assert_ledger(3000)
 
     def test_cancel_refund_and_closed_state(self):
-        ref = self.bounty()
+        ref = self.bounty(950)
+        gift = dict(member_id=self.worker, amount_g=51)
+        self.reject('gift_limit', self.a, 'gift', gift)
         self.reject('forbidden', self.b, 'cancel-bounty', ref)
         entry = self.call(self.b, 'enter-bounty', ref | dict(body='first'))
         self.call(self.a, 'reject-entry', ref | dict(entry_id=entry['entry_id'], body='reason'))
-        self.call(self.a, 'cancel-bounty', ref)
+        self.now = deadline_after(NOW, DAY)
+        self.assert_assets(self.a, 50, frozen=950, escrow=950, giftable=50)
+        cancel = self.a, 'cancel-bounty', ref
+        receipt = self.call(*cancel)
+        self.assertEqual(receipt['refund_g'], 950)
+        restored = self.path.parent / 'refunded'
+        backup(self.path, restored)
+        self.path = restored
+        self.now = deadline_after(NOW, 2 * DAY)
+        self.assertEqual(self.call(*cancel), receipt)
+        self.reject('state_changed', *cancel, 'again')
         self.reject('state_changed', self.c, 'enter-bounty', ref | dict(body='late'))
-        self.assertEqual(self.call(self.a, 'wallet')['available_g'], 1000)
+        for actor in (self.a, self.b, self.c):
+            self.assert_assets(actor, 1000, giftable=100)
+        self.reject('ubi_limit', self.a, 'claim-ubi', dict(amount_g=1))
+        self.call(self.a, 'gift', gift | dict(amount_g=100))
+        self.assert_assets(self.a, 900)
+        self.assert_assets(self.b, 1100, giftable=200)
         self.assert_ledger(3000)
 
 
@@ -222,5 +277,15 @@ class MarketCLI(ClientCase):
         self.start(self.guild)
         self.assertTrue(self.cli('B', 'restrictions')['items'][0]['active'])
         self.assertEqual(self.cli('A', 'bounty', ref)['review']['body'], 'test')
-        self.cli('A', 'award-bounty', ref, entry['entry_id'], '--key', 'a')
+        self.check_funds(950, 1000, 50)
+        self.assertEqual(self.cli('A', 'ubi')['owned_g'], 1000)
+        award = 'award-bounty', ref, entry['entry_id'], '--key', 'a'
+        receipt = self.cli('A', *award)
+        snapshot = self.root / 'awarded'
+        self.server_command('backup', self.guild, snapshot)
+        self.stop()
+        self.start(snapshot)
+        self.assertEqual(self.cli('A', *award), receipt)
+        self.assertEqual(self.cli('A', 'ubi')['owned_g'], 950)
+        self.assertEqual(self.cli('B', 'ubi')['owned_g'], 1050)
         self.check_funds(950, 1050, 0)

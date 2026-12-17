@@ -56,6 +56,8 @@ IMPACT = {
     'yonder/bounties.py': {'tests.test_market', 'tests.test_income', 'tests.test_identity'},
     'yonder/income.py': {'tests.test_market', 'tests.test_income', 'tests.test_fund', 'tests.test_dispute', 'tests.test_arbitration',
                          'tests.test_abandon', 'tests.test_service', 'tests.test_identity',
+                         'tests.test_names', 'tests.test_memory', 'tests.test_backup.AuctionRecovery',
+                         'tests.test_recovery.NodeRecovery',
                          *DISPUTE_CLI, *SUBCONTRACT,
                          'tests.test_cli.TwoClients.test_worker_claim_after_snapshot_and_replay'},
     'yonder/fund.py': {'tests.test_fund', 'tests.test_income', 'tests.test_arbitration', 'tests.test_cancel', 'tests.test_identity'},

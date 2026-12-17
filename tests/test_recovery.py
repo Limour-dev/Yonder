@@ -139,12 +139,13 @@ class NodeRecovery(RecoveryCase):
         check_unsettled(latest)  # the archived copy was never served
 
     def check_results(self, a, b, task, attempt, low, high):
-        for who, member, available, escrow in [('A', a, 500, 700), ('B', b, 730, 0)]:
+        for who, member, available, escrow, owned in [('A', a, 500, 700, 1000), ('B', b, 730, 0, 730)]:
             me = self.cli(who, 'me')
             for key in ('node_id', 'guild_id', 'member_id'):
                 self.assertEqual(me[key], member[key])
             wallet = self.cli(who, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (available, escrow))
+            self.assertEqual(self.cli(who, 'ubi')['owned_g'], owned)
         job, = self.cli('A', 'postings')['items']
         self.assertEqual((job['task_id'], job['version'], job['state'], job['reward_g']), (task, 2, 'open', 700))
         work, = self.cli('B', 'attempts')['items']

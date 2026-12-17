@@ -635,6 +635,7 @@ class SubcontractRecovery(BackupWindow, ContractCase):
 
 class AuctionRecovery(BackupWindow):
     rare_names = ('远方',)
+    policy = dict(asset_limit_g=950, gift_threshold_g=970)
 
     def setUp(self):
         super().setUp()
@@ -696,9 +697,11 @@ class AuctionRecovery(BackupWindow):
         self.assertEqual(me['leading_bid']['amount_g'] if me['leading_bid'] else None, amount if pending else None)
         lot, = self.items(actor, 'rare-names')
         self.assertEqual(lot['leading'], pending)
-        wallet = self.read(actor, 'wallet')
-        self.assertEqual(wallet['available_g'], 1000 - amount if pending or state == 'won' else 1000)
-        self.assertEqual(wallet['escrow_g'], amount if pending else 0)
+        held = amount if pending else 0
+        if state == 'won':
+            self.assert_assets(actor, 1000 - amount)
+        else:
+            self.assert_assets(actor, 1000 - held, frozen=held, escrow=held, giftable=30)
         funding = self.items(actor, 'history', event_id=bid)
         self.assertEqual([(r['kind'], r['destination'], r['amount_g']) for r in funding],
                          [] if state == 'missing' else [('name_bid', 'bid:' + bid, amount)])

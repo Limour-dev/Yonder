@@ -14,6 +14,7 @@ def day(n, micros=0):
 
 class Names(GuildTest):
     rare_names = ('远方', 'Café')
+    policy = dict(asset_limit_g=950, gift_threshold_g=970)
 
     def lot(self, actor):
         return self.call(actor, 'rare-names', {'before': 0})['items'][0]
@@ -200,7 +201,7 @@ class Names(GuildTest):
         first = ref | {'amount_g': 40}
         bid = self.call(self.b, 'bid-name', first)
         self.assertEqual(bid['closes_at'], day(1))
-        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 40)
+        self.assert_assets(self.b, 960, frozen=40, escrow=40, giftable=30)
         self.reject('leading_bid', self.b, 'lease-name', {'name': 'occupied'})
         self.reject('leading_bid', self.b, 'bid-name', first, 'again')
         self.reject('lease_changed', self.a, 'bid-name', first)
@@ -214,7 +215,7 @@ class Names(GuildTest):
         receipt = self.call(self.a, 'bid-name', top)
         self.assertEqual(receipt['closes_at'], day(1))
         self.assertEqual(self.call(self.b, 'bid-name', first), bid)
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
+        self.assert_assets(self.b, 1000, giftable=30)
         self.assertEqual(self.call(self.a, 'me')['name'], 'same')
         self.reject('leading_bid', self.a, 'release-name', {'lease_id': lease})
         snapshot = self.path.parent / 'restored'
@@ -225,24 +226,28 @@ class Names(GuildTest):
         self.assertTrue(self.lot(self.b)['pending_award'])
         exposure = inspect_guild(self.path, clock=lambda: self.now)['auctions']
         self.assertEqual(exposure, dict(active_count=1, due_count=1, earliest_close_at=day(1), escrow_g=70))
-        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 70)
+        self.assert_assets(self.a, 930, frozen=70, escrow=70, giftable=30)
         self.assertEqual(sum(self.race((None, 'scan'), (None, 'scan'))), 1)
         self.assertEqual(self.call(self.a, 'bid-name', top), receipt)
         self.assertIsNone(self.lot(self.b)['auction_id'])
-        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 0)
+        self.assert_assets(self.a, 930)
+        self.reject('gift_limit', self.a, 'gift', dict(member_id=self.read(self.b, 'me')['member_id'], amount_g=1))
         self.assertEqual(self.call(self.a, 'me')['name'], 'Café')
         won = self.call(self.a, 'me')['name_lease']
         self.assertEqual(won['price_g'], 70)
         self.now = day(24)
+        self.assert_assets(self.a, 930, pending=20)
         renew = dict(lease_id=won['lease_id'], price_g=70)
         self.reject('lease_changed', self.a, 'renew-name', renew | {'price_g': 0})
         paid = self.call(self.a, 'renew-name', renew)
         self.assertEqual(self.call(self.a, 'renew-name', renew), paid)
-        self.assertEqual(self.call(self.a, 'wallet')['available_g'], 860)
+        self.assert_assets(self.a, 860, pending=20)
         self.assertEqual(self.lot(self.b)['expires_at'], day(61))
         with connect(self.path) as db:
             self.assertEqual(balance(db, 'name_fees'), 140)
         self.now = day(61)
+        self.assert_assets(self.a, 860, pending=90)
+        self.assert_assets(self.b, 1000, giftable=30)
         self.assertIsNone(self.call(self.a, 'me')['name_lease'])
         self.reject('auction_closed', self.b, 'bid-name', first, 'stale')
         new_id = self.lot(self.b)['auction_id']
@@ -251,6 +256,7 @@ class Names(GuildTest):
         # The same name has changed lease and auction IDs, but old bid outcomes stay put.
         bids = [bid['event_id'], receipt['event_id'], again['event_id']]
         states = inspect_guild(self.path, clock=lambda: self.now, bid_ids=bids)['bid_states']
+        self.assert_assets(self.b, 999, frozen=1, escrow=1, giftable=30)
         self.assertEqual(states, {bids[0]: 'outbid', bids[1]: 'won', bids[2]: 'leading'})
         self.assert_ledger(2000)
 
@@ -270,14 +276,19 @@ class Names(GuildTest):
                 self.call(None, 'scan')
             db.execute('DROP TRIGGER interrupt')
             self.assertEqual(balance(db, 'name_fees'), 0)
-        self.assertEqual(self.call(winner, 'wallet')['escrow_g'], 800)
+        self.assert_assets(winner, 200, frozen=800, escrow=800, giftable=30)
         self.assertIsNone(self.call(winner, 'me')['name_lease'])
         self.assertEqual(self.notices(winner)['items'], [])
-        self.call(None, 'scan')
-        self.now = day(24)
+        # A failed sweep cannot start the winner's income clock at the auction cutoff.
+        self.now = day(2)
+        self.assert_assets(winner, 200, frozen=800, escrow=800, giftable=30)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assert_assets(winner, 200)
+        self.now = day(25)
         won = self.call(winner, 'me')['name_lease']
         self.reject('insufficient_funds', winner, 'renew-name', dict(lease_id=won['lease_id'], price_g=800))
         self.assertEqual(self.call(winner, 'me')['name_lease'], won)
+        self.assert_assets(winner, 200, pending=230)
         self.assert_ledger(3000)
 
 

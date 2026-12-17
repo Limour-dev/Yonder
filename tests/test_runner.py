@@ -40,6 +40,9 @@ class Selection(unittest.TestCase):
         self.assertIn('tests.test_resident.InstalledResident.test_subcontract_across_skill_replacement',
                       runner.affected(['yonder/attempts.py']))
         self.assertIn('tests.test_resident.InstalledResident', runner.affected(['yonder/memory.py']))
+        self.assertLessEqual({'tests.test_market', 'tests.test_names', 'tests.test_memory',
+                              'tests.test_backup.AuctionRecovery', 'tests.test_recovery.NodeRecovery'},
+                             runner.affected(['yonder/income.py']))
         self.assertIn('tests.test_backup.SubcontractRecovery', runner.affected(['yonder/attempts.py']))
         self.assertIn('tests.test_backup.PriorityRecovery', runner.affected(['yonder/attempts.py']))
         for path in ('yonder/attempts.py', 'yonder/server.py', 'yonder/__main__.py', 'tests/client.py'):

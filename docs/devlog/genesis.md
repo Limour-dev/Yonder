@@ -2,11 +2,11 @@
 
 [最新交接](index.md) · [各项验收标准](../14-genesis-readiness.md) · [已定方向与待决事项](../09-decisions.md)
 
-**暂停创世。接续：G0.2，核对开放悬赏颁奖与退款，再对照昵称和记忆租金。** 分包与父单重开见 [233](market/233-subcontract-assets.md)，争议结案与公款见 [232](market/232-dispute-assets.md)，个人单验收、领款、追加与重开见 [231](market/231-personal-payment.md)。
+**暂停创世。接续：G0.3，先从同一只读快照按序独立重放原始流水，核对来源余额、事件与引用、净发行及逐户余额。** 不用被测余额或 UBI 查询生成预期值；托管终局、所有权与故意不一致副本也须验收。路径对照汇总见 [234](market/234-bounty-rent-assets.md)。
 
 | 阶段 | 尚未验收的项 | 已验收的项及证据 |
 | --- | --- | --- |
-| G0 核账 | G0.2 路径对照、G0.3 独立审计、G0.4 备份与恢复 | [G0.1 资产归属](market/230-treasury-ownership.md) |
+| G0 核账 | G0.3 独立审计、G0.4 备份与恢复 | [G0.1 资产归属](market/230-treasury-ownership.md)、G0.2 路径对照：[个人单](market/231-personal-payment.md)、[争议及公款](market/232-dispute-assets.md)、[分包](market/233-subcontract-assets.md)、[悬赏与租金](market/234-bounty-rent-assets.md) |
 | G1 合同 | G1.1 制度确认、G1.2 有限退出、G1.3 对抗验收 | — |
 | G2 演进 | G2.1 迁移、G2.2 合同和政策版本 | — |
 | G3 身份 | G3.1 身份连续性、G3.2 权限连续性 | — |
