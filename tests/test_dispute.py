@@ -16,10 +16,42 @@ class Dispute(ContractCase):
     def open_case(self):
         self.submit()
         case = self.call(self.a, 'dispute', self.reason)
-        self.proposal = self.ref | {'after_id': case['event_id'], 'publisher_refund_g': 125}
+        self.proposal = self.ref | {'after_id': case['event_id'], 'publisher_refund_g': 125, 'license_items': ['delivery']}
 
     def confirmation(self, offer):
-        return self.ref | {'offer_id': offer['event_id'], 'publisher_refund_g': offer['publisher_refund_g']}
+        terms = self.ref | dict(offer_id=offer['event_id'], publisher_refund_g=offer['publisher_refund_g'])
+        if offer['license_items']:
+            terms['license_items'] = offer['license_items']
+        return terms
+
+    def test_paid_offer_requires_exact_ordered_scope_and_grants_only_on_payment(self):
+        self.start()
+        self.open_case()
+        terms = self.proposal.copy()
+        terms.pop('license_items')
+        self.reject('invalid_fields', self.a, 'propose', terms)
+        items = ['section A', 'table B']
+        for bad in ([], ['A', 'A'], [' A'], ['yonder:hpke:secret'], ['x' * 129]):
+            self.reject('invalid_fields', self.a, 'propose', terms | dict(license_items=bad))
+        self.reject('invalid_fields', self.a, 'propose', self.proposal | dict(publisher_refund_g=500))
+        offer = self.call(self.a, 'propose', terms | dict(license_items=items))
+        self.assertNotIn('license', offer)
+        self.assertNotIn('license', self.show())
+        self.assertEqual(self.show()['offer']['license_items'], items)
+        confirm = self.ref | dict(offer_id=offer['event_id'], publisher_refund_g=125)
+        self.reject('invalid_fields', self.b, 'settle', confirm)
+        for other in (items[:1], items[::-1], items + ['extra']):
+            self.reject('state_changed', self.b, 'settle', confirm | dict(license_items=other))
+        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
+        receipt = self.call(self.b, 'settle', confirm | dict(license_items=items))
+        grant = dict(beneficiary_kind='member', beneficiary_id=self.show()['publisher'], rights='nonexclusive_use',
+                     scope='listed_items_only', license_items=items, basis='settle', event_id=receipt['event_id'],
+                     effective_at=self.now, version=1, **self.task, **self.ref)
+        self.assertEqual(receipt['license'], grant)
+        for actor in (self.a, self.b):
+            self.assertEqual(self.call(actor, 'show', self.task)['license'], grant)
+        self.reject('idempotency_conflict', self.b, 'settle', confirm | dict(license_items=items[::-1]))
+        self.assert_ledger(2000)
 
     def test_cannot_dispute_after_acceptance(self):
         self.start()
@@ -45,6 +77,7 @@ class Dispute(ContractCase):
         self.assertEqual(self.call(None, 'scan'), 1)
         after = self.call(self.a, 'show', task)
         self.assertEqual(after['submission'], before['submission'])
+        self.assertNotIn('license', after)
         self.assertEqual(after['terms']['rights'], before['terms']['rights'])
         self.assertNotIn('submission', self.call(self.c, 'show', task))
         closing = after['closing']
@@ -68,7 +101,7 @@ class Dispute(ContractCase):
         self.assertEqual(self.call(self.b, 'dispute', self.reason), case)
         self.reject('state_changed', self.a, 'accept', self.ref)
         self.reject('state_changed', self.a, 'dispute', self.reason)
-        proposal = self.ref | {'after_id': case['event_id'], 'publisher_refund_g': 0}
+        proposal = self.ref | {'after_id': case['event_id'], 'publisher_refund_g': 0, 'license_items': ['private delivery']}
         self.reject('forbidden', self.c, 'propose', proposal)
         offer = self.call(self.b, 'propose', proposal)
         confirm = self.confirmation(offer)
@@ -125,6 +158,8 @@ class Dispute(ContractCase):
         self.assertEqual((offer['worker_reward_g'], offer['total_deposit_g']), (0, 200))
         self.assertNotIn('extras_refund_g', offer)
         closed = self.call(self.c, 'settle', self.confirmation(offer))
+        self.assertNotIn('license', closed)
+        self.assertNotIn('license', self.show())
         self.assertEqual(self.call(self.b, 'history', dict(before=0, event_id=closed['event_id']))['items'], [])
         for actor, amount in ((self.a, 1000), (self.b, 1000), (self.c, 1000)):
             self.assertFalse(self.call(actor, 'history', dict(before=0, payments=True))['items'])
@@ -176,7 +211,8 @@ class Dispute(ContractCase):
     def test_full_refund_no_zero_transfer_and_rollback(self):
         self.start()
         self.open_case()
-        offer = self.call(self.a, 'propose', self.proposal | {'publisher_refund_g': 500})
+        proposal = self.ref | dict(after_id=self.proposal['after_id'], publisher_refund_g=500)
+        offer = self.call(self.a, 'propose', proposal)
         confirm = self.confirmation(offer)
         with connect(self.path) as db:
             db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='settle'
@@ -229,10 +265,11 @@ class SettlementCompetition(ContractCase):
             ref = dict(attempt_id=taken['attempt_id'])
             self.call(self.c, 'submit', ref | dict(body='private delivery'), key)
             case = self.call(self.b, 'dispute', ref | dict(body='private objection'), key)
-            propose = self.b, 'propose', ref | dict(after_id=case['event_id'], publisher_refund_g=125), key
+            scope = ref | dict(license_items=['private delivery'])
+            propose = self.b, 'propose', scope | dict(after_id=case['event_id'], publisher_refund_g=125), key
             offer = self.call(*propose)
-            replace = self.b, 'propose', ref | dict(after_id=offer['event_id'], publisher_refund_g=300), key + '-new'
-            confirm = self.c, 'settle', ref | dict(offer_id=offer['event_id'], publisher_refund_g=125), key
+            replace = self.b, 'propose', scope | dict(after_id=offer['event_id'], publisher_refund_g=300), key + '-new'
+            confirm = self.c, 'settle', scope | dict(offer_id=offer['event_id'], publisher_refund_g=125), key
             self.cases[key] = task, propose, offer, replace, confirm
         self.call(self.a, 'close-budget', self.project)
         self.snapshot = self.path
@@ -358,13 +395,13 @@ class ReviewWindow(ContractCase):
         self.reject('clock_error', *objection)
         self.now = at(10)
         case = self.call(*objection)
-        offer = self.b, 'propose', self.ref | dict(after_id=case['event_id'], publisher_refund_g=100)
+        offer = self.b, 'propose', self.ref | dict(after_id=case['event_id'], publisher_refund_g=100, license_items=['part'])
         self.now = at(10, -1)
         self.assertEqual(self.call(*objection), case)
         self.reject('clock_error', *offer)
         self.now = at(10)
         proposal = self.call(*offer)
-        self.call(self.a, 'settle', self.ref | dict(offer_id=proposal['event_id'], publisher_refund_g=100))
+        self.call(self.a, 'settle', self.ref | dict(offer_id=proposal['event_id'], publisher_refund_g=100, license_items=['part']))
         self.assert_ledger(2000)
 
     def test_default_periods_and_automatic_case_without_volunteers(self):

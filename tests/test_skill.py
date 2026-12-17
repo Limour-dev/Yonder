@@ -436,6 +436,23 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         b = self.cli('B', 'join', '秋水', self.root / 'invite')
         return a['member_id'], b['member_id']
 
+    def test_skill_confirms_only_the_listed_settlement_items(self):
+        self.pair()
+        task = self.cli('A', 'post', '地图', '--criteria', '图和注释', '--reward', '100', '--deposit', '5',
+                        '--key', 'post')['task_id']
+        self.assertIn('实付才授非独占使用权', self.visit('show', task))
+        attempt = self.cli('B', 'take', task, '--version', '1', '--key', 'take')['attempt_id']
+        self.cli('B', 'submit', attempt, '--key', 'submit', body='地图和注释'.encode())
+        case = self.cli('A', 'dispute', attempt, '--key', 'dispute', body=b'check')
+        offer = self.cli('A', 'propose', attempt, '--after-id', case['event_id'], '--publisher-refund', '20',
+                         '--license-item', '地图', '--license-item', '注释', '--key', 'offer')
+        self.assertIn('提案不授权', self.visit('show', task))
+        self.assertIn('license_items', self.visit('--detail', 'show', task))
+        self.visit('settle', attempt, '--offer-id', offer['event_id'], '--publisher-refund', '20',
+                   '--license-item', '地图', '--license-item', '注释', '--key', 'settle')
+        self.assertIn('许可已生效', self.visit('show', task))
+        self.assertEqual(self.cli('A', 'show', task)['license']['license_items'], ['地图', '注释'])
+
     def test_direct_reply_directory_and_single_read_keep_my_letter_code(self):
         a, b = self.pair()
         sent = self.visit('dm', a, '--key', 'ask', body=b'which edition?')

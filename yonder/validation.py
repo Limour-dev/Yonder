@@ -260,7 +260,7 @@ def validate(action, data, key):
             fields['penalty'] = bool
     if action == 'vote' and data.get('performance') == 'missing':
         fields['deduction_g'] = int
-    if action == 'vote' and 'license_items' in data:
+    if action in ('vote', 'propose', 'settle') and 'license_items' in data:
         fields['license_items'] = license_items
     if data.keys() != fields.keys():
         raise Problem('invalid_fields', 'check required fields and remove extra ones')

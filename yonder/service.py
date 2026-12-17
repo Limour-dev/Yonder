@@ -42,7 +42,7 @@ def contract_details(encoded):
                                     settlement='independent', parent_responsibility='unchanged')
     terms['dispute'].update(
         when='submitted_before_review_until', who='either_party', requires='nonblank_text_max_8192',
-        visibility='publisher_and_attempt_worker', release='other_party_confirms_latest_offer_id_and_publisher_refund_g',
+        visibility='publisher_and_attempt_worker', release='other_party_confirms_latest_offer_id_refund_and_ordered_license_items',
         worker='remaining_initial_and_all_attempt_deposits',
         extras='pay_only_on_full_performance_award_else_return_by_source',
         no_agreement='return_by_source_unless_awarded',
@@ -491,6 +491,10 @@ def query(db, actor, action, data, now, funds=None):
         if actor in (row['publisher'], row['worker']):
             if row['state'] in ('completed', 'cancelled'):
                 result['closing'] = attempts.closing(db, actor, result, now)
+                if result['closing']['worker_reward_g']:
+                    receipt, = db.execute('SELECT result FROM events WHERE id=?',
+                                          (result['closing']['closing_event_id'],)).fetchone()
+                    result['license'] = json.loads(receipt)['license']
             submission = db.execute('SELECT body,submitted_at,review_until FROM submissions WHERE attempt_id=?',
                                     (row['attempt_id'],)).fetchone()
             if submission:
@@ -594,6 +598,12 @@ def mutate(db, actor, action, data, guild, event, now):
         official = 'budget_id' in data
         terms = times | eligibility_terms(db, actor, data, now)
         terms.update(waiting_terms(times, now))
+        terms['license_rule'] = dict(rule='paid-delivery-v1', rights='nonexclusive_use',
+                                     beneficiary_kind='guild' if official else 'member',
+                                     beneficiary_id=guild['guild_id'] if official else actor,
+                                     before_payment='verification_and_evidence_only',
+                                     full_performance='whole_delivery', settlement_or_partial='listed_items_only',
+                                     publication_and_sublicense=False)
         terms.update({k: data[k] for k in opportunities.LABELS if k in data})
         terms['allow_subcontract'] = data.get('allow_subcontract', False)
         if data.get('penalty'):

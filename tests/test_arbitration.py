@@ -35,9 +35,9 @@ class Arbitration(ContractCase):
         self.vote = self.case | ballot(125) | dict(body='private rationale')
 
     def offer(self, amount=100):
-        offer = self.ref | dict(after_id=self.case['case_id'], publisher_refund_g=amount)
-        receipt = self.call(self.a, 'propose', offer)
-        return self.b, 'settle', self.ref | dict(offer_id=receipt['event_id'], publisher_refund_g=amount)
+        terms = self.ref | dict(publisher_refund_g=amount, license_items=['delivery'])
+        receipt = self.call(self.a, 'propose', terms | dict(after_id=self.case['case_id']))
+        return self.b, 'settle', terms | dict(offer_id=receipt['event_id'])
 
     def initial(self, amounts=(125, 125)):
         self.open()
@@ -50,6 +50,7 @@ class Arbitration(ContractCase):
         self.assertEqual(info['initial']['decision_id'], receipt['event_id'])
         self.assertEqual(len(info['ballots']), len(amounts))
         self.assert_escrow()
+        self.assertNotIn('license', self.show())
         self.appeal = self.ref | dict(decision_id=receipt['event_id'], body='private appeal')
 
     def assert_escrow(self):
@@ -65,6 +66,13 @@ class Arbitration(ContractCase):
         closing = self.show()['closing']
         worker = self.read(self.b, 'show', **self.task)['closing']
         self.assertEqual(worker['closing_event_id'], closing['closing_event_id'])
+        self.assertEqual('license' in self.show(), refund < 500)
+        if refund < 500:
+            grant = self.show()['license']
+            self.assertEqual(grant['event_id'], closing['closing_event_id'])
+            self.assertEqual(grant['scope'], 'whole_delivery' if not refund and state == 'arbitrated' else 'listed_items_only')
+            self.assertEqual(grant, self.read(self.b, 'show', **self.task)['license'])
+            self.assertNotIn('license', self.call(self.c, 'show', self.task))
         self.assertEqual((closing['state'], closing['publisher_refund_g'], closing['worker_reward_g'],
                           worker['deposit_returned_g']), (state, refund, 500 - refund, 100))
         for actor, amount in ((self.a, 500 + refund), (self.b, 1500 - refund)):

@@ -200,6 +200,14 @@ def show(r):
         yield '  异议即抽席，待投者可读明文交付和异议；人手不足，做完也可能无裁、无报酬。'
         if r['terms']['arbitration'].get('vote') == 'whole-delivery-v1':
             yield '  两票整票一致才裁决，部分履约须列项。终裁认定故意虚假交付记违约，不扣押。'
+    if rule := r.get('terms', {}).get('license_rule'):
+        who = '公会' if rule['beneficiary_kind'] == 'guild' else '成员'
+        yield f"  受益人 {who} {rule['beneficiary_id']}。实付才授非独占使用权，不含公开或转授。"
+        if grant := r.get('license'):
+            scope = '整份交付' if grant['scope'] == 'whole_delivery' else '仅限原件 license.license_items 列项'
+            yield f"  许可已生效 · {scope} · 事件 {grant['event_id']}"
+        elif r.get('offer'):
+            yield '  提案不授权。和解前逐项核对原件 offer.license_items，实付须列项，全退不授权。'
     if r.get('terms', {}).get('penalty'):
         yield '  明示扣罚 --penalty，签约须三名独立志愿者。放弃或超时自动立案；仅终裁违约且可重开才扣。放弃逐段退未用部分向下取整，超时最多全扣。'
     if claim := r.get('penalty_claim'):

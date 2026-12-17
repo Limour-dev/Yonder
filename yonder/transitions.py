@@ -314,9 +314,13 @@ def dispute_details(db, row, dispute, now):
 
 
 def latest_offer(db, attempt):
-    return db.execute('''SELECT o.event_id,o.after_id,o.publisher_refund_g,e.actor,e.created_at
-                         FROM offers o JOIN events e ON e.id=o.event_id
-                         WHERE o.attempt_id=? ORDER BY o.seq DESC LIMIT 1''', (attempt,)).fetchone()
+    row = db.execute('''SELECT o.event_id,o.after_id,o.publisher_refund_g,e.actor,e.created_at,e.result
+                        FROM offers o JOIN events e ON e.id=o.event_id
+                        WHERE o.attempt_id=? ORDER BY o.seq DESC LIMIT 1''', (attempt,)).fetchone()
+    if row:
+        offer = dict(row)
+        offer['license_items'] = json.loads(offer.pop('result'))['license_items']
+        return offer
 
 
 def own_forfeits(db, row):
@@ -345,8 +349,9 @@ def refund_reward(db, row, event, amount):
     transfer(db, event, 'return', pool, pool, fund.refund_destination(db, row['task_id']), amount)
 
 
-def complete(db, row, event, now, refund=0, *, full):
-    own = own_forfeits(db, row) if full and json.loads(row['terms']).get('penalty') else ()
+def complete(db, row, event, now, basis, refund=0, *, full, items=()):
+    terms = json.loads(row['terms'])
+    own = own_forfeits(db, row) if full and terms.get('penalty') else ()
     split = allocation(row, refund, full=full, own=own)
     task, attempt = row['task_id'], row['attempt_id']
     worker = 'wallet:' + row['worker']
@@ -360,6 +365,11 @@ def complete(db, row, event, now, refund=0, *, full):
     reward = split['worker_reward_g']
     if reward:
         transfer(db, event, 'pay', task, pool, worker, reward)
+        rule = terms['license_rule']
+        split['license'] = dict(beneficiary_kind=rule['beneficiary_kind'], beneficiary_id=rule['beneficiary_id'],
+                                task_id=task, version=row['version'], attempt_id=attempt, rights=rule['rights'],
+                                scope='whole_delivery' if full else 'listed_items_only', license_items=list(items),
+                                basis=basis, event_id=event, effective_at=now)
     transfer(db, event, 'return', attempt, 'deposit:' + attempt, worker, row['total_deposit_g'])
     db.execute("UPDATE tasks SET state='completed',completed_at=? WHERE id=?", (now, task))
     return split
@@ -374,8 +384,9 @@ def release_dispute(db, row, result, now, refund, action):
         outcome = reopen(db, row, event, now, start, deduction)
         result.update(state=outcome['state'], reopening=outcome, closing_event_id=event)
     else:
-        full = action == 'award-dispute' and result['verdict']['performance'] == 'full'
-        split = complete(db, row, event, now, refund, full=full)
+        verdict = result.get('verdict', {})
+        split = complete(db, row, event, now, action, refund, full=verdict.get('performance') == 'full',
+                         items=verdict.get('license_items', []))
         result.update(split, state='completed', closing_event_id=event)
     db.execute('''INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,?)''',
                (event, action, row['attempt_id'], now, encode(result).decode()))
@@ -470,6 +481,10 @@ def negotiate(db, row, actor, action, data, event, now, terms):
         if not arbitration.vote(db, actor, data, event, rules, now, verdict):
             return result
         return release_dispute(db, row, result, now, refund, 'award-dispute')
+    items = data.get('license_items', [])
+    if bool(items) != (refund < terms['dispute']['max_publisher_refund_g']):
+        raise Problem('invalid_fields', 'list licensed items for any paid settlement; omit on full refund')
+    result['license_items'] = items
     offer = latest_offer(db, attempt)
     if action == 'propose':
         head = offer or db.execute('SELECT event_id FROM disputes WHERE attempt_id=?', (attempt,)).fetchone()
@@ -479,11 +494,12 @@ def negotiate(db, row, actor, action, data, event, now, terms):
                       VALUES (?,?,?,?)''', (attempt, event, data['after_id'], refund))
         result['after_id'] = data['after_id']
     elif action == 'settle':
-        if not offer or offer['event_id'] != data['offer_id'] or offer['publisher_refund_g'] != refund:
+        if (not offer or offer['event_id'] != data['offer_id'] or offer['publisher_refund_g'] != refund or
+                offer['license_items'] != items):
             raise Problem(*CONFLICT)
         if offer['actor'] == actor:
             raise Problem(*FORBIDDEN)
-        split = complete(db, row, event, now, refund, full=False)
+        split = complete(db, row, event, now, action, refund, full=False, items=items)
         return result | split | dict(state='completed', offer_id=offer['event_id'])
     else:
         raise AssertionError('missing dispute handler')
@@ -546,7 +562,8 @@ def advance(db, row, actor, action, data, event, now):
     elif action == 'accept':
         if row['state'] != 'submitted':
             raise Problem(*CONFLICT)
-        paid = complete(db, row, event, now, full=True)
+        paid = complete(db, row, event, now, action, full=True)
+        screening['license'] = paid['license']
         if 'own_forfeit_refund_g' in paid:
             screening.update(worker_reward_g=paid['worker_reward_g'], own_forfeit_refund_g=paid['own_forfeit_refund_g'])
         state = 'completed'

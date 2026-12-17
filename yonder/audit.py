@@ -98,7 +98,7 @@ class Replay:
         self.balances = Counter()
         self.issued = 0
         self.public_in = 0
-        self.grant, self.as_of = db.execute('SELECT grant_g,created_at FROM genesis').fetchone()
+        self.grant, self.as_of, self.guild = db.execute('SELECT grant_g,created_at,guild_id FROM genesis').fetchone()
         self.bids = {}
         self.open_bounties = {}  # bounty -> Bounty reconstructed from receipts
         self.entries = db.execute('SELECT seq,entry_id,bounty_id,author FROM bounty_entries ORDER BY seq')
@@ -168,18 +168,24 @@ class Replay:
             elif action in ('propose', 'settle'):
                 link = 'after_id' if action == 'propose' else 'offer_id'
                 request = {'attempt_id': obj, link: data[link], 'publisher_refund_g': data['publisher_refund_g']}
+                if data['license_items']:
+                    request['license_items'] = data['license_items']
                 require(fingerprint == digest(encode(request).decode()), 'negotiation request')
             bounty_action = action.endswith('-bounty') or action == 'reject-entry'
             if bounty_action and action != 'expire-bounty':
                 check_bounty_request(self.db, action, data, fingerprint)
             if action in TASK_ACTIONS or action in DECISIONS or action in TRADES or bounty_action:
                 require(at.endswith('+00:00') and deadline_after(at, 0) == at, 'event timestamp')
+            if action in TASK_ACTIONS and action not in ('accept', 'settle', 'award-dispute'):
+                if action != 'vote' or award is None:
+                    require('license' not in data, 'unearned license')
             # Immediate release inserts the system award just before the decisive
             # signed vote, within one transaction. Check both before moving money.
             if award is not None:
                 _, _, _, attempt, awarded_at, result, _ = award
                 require(action == 'vote' and at == awarded_at and obj == attempt and
                         result.items() <= data.items(), 'award vote pair')
+                require(result.get('license') == data.get('license'), 'award vote license')
                 yield event, action, actor, obj, at, data, True
                 yield award
                 award = None
@@ -356,6 +362,12 @@ class Replay:
         require(reward == data['reward_g'] == self.balances['reward:' + task], 'escrow balance', self.seq)
         require(parent == funding.parent and terms.get('official') == funding.official and
                 terms['dispute']['max_publisher_refund_g'] == funding.amount, 'contract origin', self.seq)
+        expected = dict(rule='paid-delivery-v1', rights='nonexclusive_use',
+                        beneficiary_kind='guild' if funding.official else 'member',
+                        beneficiary_id=self.guild if funding.official else funding.publisher,
+                        before_payment='verification_and_evidence_only', full_performance='whole_delivery',
+                        settlement_or_partial='listed_items_only', publication_and_sublicense=False)
+        require(encode(terms.get('license_rule')) == encode(expected), 'license terms')
         require(type(funding.deposit) is int and deposit == funding.deposit and
                 all(type(terms[k]) is int and type(value) is int and terms[k] == value > 0 for k, value in
                     [('duration_seconds', funding.duration_seconds), ('extension_seconds', funding.extension_seconds)]),
@@ -573,6 +585,7 @@ class Replay:
         del self.active[task]
         if attempt.claim or action in ('timeout', 'abandon'):
             deduction = 0
+            require('license' not in data, 'unearned license')
             if attempt.claim:
                 ended = data.get('release_at', at)
                 deduction = data.get('verdict', {}).get('deduction_g', 0)
@@ -615,6 +628,20 @@ class Replay:
             self.return_extras(task, pool)
         if payment:
             self.move('pay', task, pool, wallet, payment)
+            if action == 'settle':
+                items = data['license_items']
+            elif action == 'award-dispute':
+                items = data['verdict']['license_items']
+            else:
+                items = []
+            grant = dict(beneficiary_kind='guild' if funding.official else 'member',
+                         beneficiary_id=self.guild if funding.official else publisher,
+                         task_id=task, version=funding.version, attempt_id=obj, rights='nonexclusive_use',
+                         scope='listed_items_only' if by_source else 'whole_delivery', license_items=items,
+                         basis=action, event_id=self.event, effective_at=at)
+            require(encode(data.get('license')) == encode(grant), 'delivery license')
+        else:
+            require('license' not in data, 'unearned license')
         self.move('return', obj, deposit, wallet, locked)
         self.ends[task] = 'completed', obj, at
         if source.startswith('budget:'):

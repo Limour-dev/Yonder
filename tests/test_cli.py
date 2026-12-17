@@ -876,7 +876,7 @@ class TwoClients(ClientCase):
         body = '缺少出处。'
         case = self.cli('A', 'dispute', attempt, '--key', 'dispute', body=body.encode())
         args = ['propose', attempt, '--after-id', case['event_id'], '--publisher-refund', '125',
-                '--key', 'offer']
+                '--license-item', '释义', '--key', 'offer']
         offer = self.cli('A', *args)
         self.check_funds(500, 800, 700)
         pending = self.cli('A', 'reviews', '--before', '0')
@@ -899,7 +899,7 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('A', *args), offer)
         self.cli('A', 'accept', attempt, '--key', 'accept', error='state_changed')
         confirm = ['settle', attempt, '--offer-id', row['offer']['event_id'],
-                   '--publisher-refund', '125', '--key', 'settle']
+                   '--publisher-refund', '125', '--license-item', '释义', '--key', 'settle']
         receipt = self.cli('B', *confirm)
         self.assertEqual(receipt['state'], 'completed')
         self.assertEqual(self.cli('B', *confirm), receipt)

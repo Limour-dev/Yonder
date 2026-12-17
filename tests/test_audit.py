@@ -624,7 +624,7 @@ class LedgerAudit(ContractCase):
                          WHERE action='dispute' ''', (at(4), at(10), at(4), at(40), at(34)),
                          also=[('UPDATE disputes SET initial_until=?', (at(34),))])
         self.now = at(12)
-        self.call(self.b, 'propose', self.ref | dict(after_id=dispute['event_id'], publisher_refund_g=100))
+        self.call(self.b, 'propose', self.ref | dict(after_id=dispute['event_id'], license_items=['part'], publisher_refund_g=100))
         with self.subTest(change='offer before objection'):
             self.damaged('propose dispute clock', '''UPDATE events SET created_at=?,result=replace(result,?,?)
                          WHERE action='propose' ''', (at(9), at(12), at(9)))
@@ -775,7 +775,7 @@ class LedgerAudit(ContractCase):
         self.now = at(2)
         first = self.call(jurors[0], 'vote', vote)
         self.now = at(3)
-        offer = self.call(self.a, 'propose', self.ref | dict(after_id=dispute['event_id'], publisher_refund_g=100))
+        offer = self.call(self.a, 'propose', self.ref | dict(after_id=dispute['event_id'], license_items=['part'], publisher_refund_g=100))
         self.now = at(4)
         decision = self.call(jurors[1], 'vote', vote)
         self.now = at(5)
@@ -783,7 +783,7 @@ class LedgerAudit(ContractCase):
         self.now = at(6)
         review = self.call(jurors[3], 'vote', vote | dict(case_id=appeal['case_id']))
         self.now = at(7)
-        settled = self.call(self.b, 'settle', self.ref | dict(offer_id=offer['event_id'], publisher_refund_g=100))
+        settled = self.call(self.b, 'settle', self.ref | dict(offer_id=offer['event_id'], license_items=['part'], publisher_refund_g=100))
         self.assert_ledger(8000)
         # Keep derived deadlines, receipts and the task completion time consistent with the damaged event.
         for second, receipt in enumerate((first, offer, decision, appeal, review, settled), 2):
@@ -805,15 +805,15 @@ class LedgerAudit(ContractCase):
         self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
         dispute = self.call(self.a, 'dispute', self.ref | dict(body='private-marker'))
         self.now = at(10)
-        first = self.call(self.a, 'propose', self.ref | dict(after_id=dispute['event_id'], publisher_refund_g=50))
+        first = self.call(self.a, 'propose', self.ref | dict(after_id=dispute['event_id'], license_items=['part'], publisher_refund_g=50))
         self.now = at(15)
-        second = self.call(self.b, 'propose', self.ref | dict(after_id=first['event_id'], publisher_refund_g=100))
+        second = self.call(self.b, 'propose', self.ref | dict(after_id=first['event_id'], license_items=['part'], publisher_refund_g=100))
         for field, value in [('worker_reward_g', 399), ('treasury_g', 1), ('total_deposit_g', 101)]:
             with self.subTest(change=field):
                 self.damaged('offer split', 'UPDATE events SET result=json_set(result,?,?) WHERE id=?',
                              ('$.' + field, value, second['event_id']))
         self.now = at(20)
-        settled = self.call(self.a, 'settle', self.ref | dict(offer_id=second['event_id'], publisher_refund_g=100))
+        settled = self.call(self.a, 'settle', self.ref | dict(offer_id=second['event_id'], license_items=['part'], publisher_refund_g=100))
         for receipt, earliest in [(second, 10), (settled, 15)]:
             event = receipt['event_id']
             with self.subTest(change='retry', state=receipt['state']):
@@ -846,10 +846,17 @@ class LedgerAudit(ContractCase):
         self.start_contract(DURATION | dict(fallback_seconds=30))
         self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
         dispute = self.call(self.a, 'dispute', self.ref | dict(body='private-marker'))
-        offer = self.call(self.b, 'propose', self.ref | dict(after_id=dispute['event_id'], publisher_refund_g=300))
+        offer = self.call(self.b, 'propose', self.ref | dict(after_id=dispute['event_id'], license_items=['part'], publisher_refund_g=300))
         copy = self.path.parent / 'unsettled'
         store.backup(self.path, copy)
-        self.call(self.a, 'settle', self.ref | dict(offer_id=offer['event_id'], publisher_refund_g=300))
+        self.call(self.a, 'settle', self.ref | dict(offer_id=offer['event_id'], license_items=['part'], publisher_refund_g=300))
+        self.damaged('license terms', "UPDATE contracts SET terms=json_set(terms,'$.license_rule.beneficiary_id','wrong')")
+        self.damaged('delivery license', "UPDATE events SET result=json_remove(result,'$.license') WHERE action='settle'")
+        self.damaged('delivery license', "UPDATE events SET result=json_set(result,'$.license.scope','whole_delivery') "
+                     "WHERE action='settle'")
+        self.damaged('negotiation request', "UPDATE events SET result=json_set(result,'$.license_items[0]','other') "
+                     "WHERE action='propose'")
+        self.damaged('unearned license', "UPDATE events SET result=json_set(result,'$.license','early') WHERE action='submit'")
         self.assert_ledger(2000)
         with self.subTest(change='wrong offer'):
             self.damaged('offers', 'UPDATE offers SET publisher_refund_g=301')

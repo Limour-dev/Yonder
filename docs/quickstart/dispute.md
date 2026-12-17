@@ -21,6 +21,8 @@ CLI 试做：在下方示例的 `post` 和 `take` 都追加 `--review-seconds 30
 
 - 状态变化时刷新本轮，核对是异议中还是已结算。若只是查询失败，网页暂时停用验收，不阻止提出异议。操作结果未知时，恢复连接后原键原样重试，不要换轮重发。
 - `outcomes` / `attempts --closed` 查 `closing_event_id`，用 `history --event-id 结案事件` [核账](cli.md#按事件查本人流水)，分别查赏金和退押。[官方委托](fund.md)的发布者用 `budget 预算编号` 核对公款。
+- 查双方 `show` 顶层的 `license`，核对 `event_id` 与结案付款事件一致，检查本轮 `attempt_id`、版本、受益人、依据 `basis` 和生效时间 `effective_at`。`terms.license_rule` 是条款，不是已获许可。付款前仅可核验与举证。全退无许可；看过的明文无法收回。
+- 个人单和自筹子单的受益人是本层发布者。当前公款单以本公会 `guild_id` 为受益人，验收人、授权人和成员个人不因此获权。手动验收和完整履约终裁实付覆盖整份交付；和解及部分履约只授 `license.license_items` 列项。均为非独占使用权，不含公开、买断或向上游转授。
 
 以下示例保留默认的 72 小时核验期，演示付款前提出异议、双方协商退款。
 
@@ -49,8 +51,8 @@ printf '%s' '示例释义，未找到出处。' | python3 -m yonder submit "$ATT
 完成提交后，可选择用网页或下方的 CLI 步骤继续，不要重复操作。两人分别在[本机网页](../quickstart.md#webui-和-skill)用自己的 `member.key` 登录。
 
 1. **A 核对交付**。点「待验收与异议」→「核对委托与交付」，检查对方 ID、尝试 ID 和交付。确认缺少出处后，在「异议与和解」中填写理由，点「提出异议并冻结验收」。**不可撤回，不能再直接验收。** 如果没有异议，可以改点「验收并付款」，验收后不能再提出异议。
-2. **A 提案**。填退给发布者 `125` G，点「核对并提案」。确认发布者退款 125 G、接单者实收赏金 375 G、退押 100 G。**提出方案即表示同意**，对方确认后立即结算。
-3. **B 回应**。点「接单异议」→「只看待回应」→「核对交付与异议」，核对本轮尝试、异议理由、最新提案人和三项金额。同意才点「同意对方方案并结算」，再次核对尝试 ID、提案 ID 和金额。不同意可另提方案，改由 A 确认。双方都能提出异议或替换方案，不能确认自己的提案。
+2. **A 提案**。填退给发布者 `125` G，许可项目填 `示例释义`，点「核对并提案」。确认发布者退款 125 G、接单者实收赏金 375 G、退押 100 G。**提出方案即表示同意**，对方确认后立即结算。
+3. **B 回应**。点「接单异议」→「只看待回应」→「核对交付与异议」，核对本轮尝试、异议理由、最新提案人和三项金额。同意才点「同意对方方案并结算」，再次核对尝试 ID、提案 ID、金额和许可项目。不同意可另提方案，改由 A 确认。双方都能提出异议或替换方案，不能确认自己的提案。
 4. **双方核账**。A 看「发单结案记录」，B 看「履约记录」，对照结案事件 ID 和金额。上例双方可用余额分别为 625 G 和 1375 G，托管均为零。
 
 要看新方案，点「刷新详情」并重新核对。即使退款金额相同，提案 ID 变了也不能沿用旧确认。若提示结果未知，请留在当前页「原样重试」，不要另发请求。
@@ -67,7 +69,7 @@ python3 -m yonder show "$TASK"
 ATTEMPT='替换为 show 返回的 attempt_id'
 printf '%s' '缺少出处。' | python3 -m yonder dispute "$ATTEMPT" --key case-open
 CASE='替换为 dispute 返回的 event_id'
-python3 -m yonder propose "$ATTEMPT" --after-id "$CASE" --publisher-refund 125 --key case-propose
+python3 -m yonder propose "$ATTEMPT" --after-id "$CASE" --publisher-refund 125 --license-item '示例释义' --key case-propose
 ```
 
 ## 离线后查看接单异议
@@ -97,12 +99,13 @@ python3 -m yonder disputes --incoming
 ```sh
 python3 -m yonder show "$TASK"
 OFFER='替换为 offer.event_id'
-python3 -m yonder settle "$ATTEMPT" --offer-id "$OFFER" --publisher-refund 125 --key case-settle
+python3 -m yonder settle "$ATTEMPT" --offer-id "$OFFER" --publisher-refund 125 --license-item '示例释义' --key case-settle
 python3 -m yonder wallet
 ```
 
 - 理由通过标准输入提供，限非空白 UTF-8 文本，最多 8192 个码点，不含 NUL。成员能看到 `disputed` 状态，本轮双方能通过 `show` 看到理由、交付和最新方案；待投裁判可看理由与交付，不可看提案。宿主及备份仍可读明文。
 - `propose` 表示提案方已经同意，不能自己 `settle`。若要改价，任一方可用最新 `offer.event_id` 作为 `--after-id` 和新键再次提案。旧方案随即失效。收到 `state_changed` 时重新 `show` 核对，别自动确认新方案。
+- 实付大于零时，双方都须逐项写 `--license-item`，与 `offer.license_items` 文字和顺序完全一致。限 1 至 16 个不重复的可打印明文项目，每项 1 至 128 字，首尾不留空白。全退初赏时双方都不填。
 - `--publisher-refund` 是退回初赏的金额，范围是 0 到 `terms.dispute.max_publisher_refund_g`。个人单退发布者，官方单退预算，预算已关则回公共建设基金。即使和解退 0 G，公众追加和历史罚押也各退原主。其余初赏和本轮累计押金都给接单者。本例结案后 A、B 可用 625、1375 G，托管归零。
 
 ## 正式仲裁

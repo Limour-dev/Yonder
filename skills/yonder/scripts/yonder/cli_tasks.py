@@ -95,7 +95,7 @@ def contracts(commands):
     abandon.add_argument('attempt_id')
     submit = commands.add_parser('submit', help='deliver plaintext on stdin; parties and pending jurors can read it')
     submit.add_argument('attempt_id')
-    accept = commands.add_parser('accept', help='release reward and return deposit')
+    accept = commands.add_parser('accept', help='pay for whole delivery, grant nonexclusive use to contract beneficiary and return deposit')
     accept.add_argument('attempt_id')
     dispute = commands.add_parser('dispute', help='freeze acceptance; plaintext reason on stdin, readable by pending jurors')
     dispute.add_argument('attempt_id')
@@ -104,6 +104,10 @@ def contracts(commands):
     propose.add_argument('--after-id', required=True, help='latest offer event_id, or dispute event_id if first')
     settle = commands.add_parser('settle', help='confirm the counterparty offer and release escrow')
     settle.add_argument('--offer-id', required=True, help='latest offer event_id from show')
+    for command in (propose, settle):
+        command.add_argument('--license-item', dest='license_items', action='append', default=argparse.SUPPRESS,
+                             help='required for any payment: repeat for each licensed item in order (max 16); '
+                                  'omit on full refund; both parties must match exactly')
     commands.add_parser('volunteer-jury', help='join the independent volunteer pool')
     commands.add_parser('withdraw-jury', help='stop future draws; recuse separately for existing seats')
     vote = commands.add_parser('vote', help='juror: cast one binding vote with a UTF-8 reason on stdin')

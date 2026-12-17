@@ -485,7 +485,7 @@ class Reviews(ContractCase):
         for n, ref in enumerate(reversed(refs)):
             case = self.call(self.a, 'dispute', ref | {'body': 'reason'}, str(n))
             if ref != refs[0]:
-                proposal = ref | {'after_id': case['event_id'], 'publisher_refund_g': 0}
+                proposal = ref | {'after_id': case['event_id'], 'publisher_refund_g': 0, 'license_items': ['done']}
                 offers[ref['attempt_id']] = self.call(self.a, 'propose', proposal, str(n))['event_id']
         query = {'before': 0, 'incoming': True}
         first = self.call(self.b, 'disputes', query)
@@ -494,7 +494,7 @@ class Reviews(ContractCase):
         # Replace the oldest proposal, settle one on the first page, then continue.
         oldest, recent = refs[-1], refs[1]
         self.call(self.a, 'propose', oldest | {'after_id': offers[oldest['attempt_id']], 'publisher_refund_g': 1})
-        self.call(self.b, 'settle', recent | {'offer_id': offers[recent['attempt_id']], 'publisher_refund_g': 0})
+        self.call(self.b, 'settle', recent | {'offer_id': offers[recent['attempt_id']], 'publisher_refund_g': 0, 'license_items': ['done']})
         # The dispute and offer order must not move the submission cursor.
         remaining = self.deliveries(self.b, deliveries['next_before'])
         self.assertEqual([r['attempt_id'] for r in remaining['items']], [refs[0]['attempt_id']])
@@ -566,7 +566,7 @@ class Reviews(ContractCase):
         alert, = no_offer['items']
         self.assertEqual(alert, self.task | ref | dict(seq=alert['seq'], version=2, title=POST['title'],
                                                       disputed_at=self.now, publisher=publisher, offer_status='no_offer'))
-        proposal = ref | {'after_id': case['event_id'], 'publisher_refund_g': 100}
+        proposal = ref | {'after_id': case['event_id'], 'publisher_refund_g': 100, 'license_items': ['delivery']}
         first = self.call(self.a, 'propose', proposal)
         offers = self.call(self.c, 'disputes', incoming)
         self.assertEqual(offers['items'], [alert | {'offer_status': 'incoming'}])
@@ -605,7 +605,7 @@ class Reviews(ContractCase):
         self.reject('state_changed', self.a, 'accept', ref)
         self.assertEqual(self.reviews(self.a), disputed)
         self.assertEqual(self.call(self.c, 'wallet')['escrow_g'], 200)
-        self.call(self.a, 'settle', ref | {'offer_id': last['event_id'], 'publisher_refund_g': 150})
+        self.call(self.a, 'settle', ref | {'offer_id': last['event_id'], 'publisher_refund_g': 150, 'license_items': ['delivery']})
         self.assertEqual(self.reviews(self.a)['total'], 0)
         self.assertEqual(self.call(self.a, 'me')['review_counts']['disputed'], 0)
         self.assertEqual(self.call(self.c, 'disputes', query)['total'], 0)
@@ -654,10 +654,10 @@ class Outcomes(ContractCase):
         self.call(self.c, 'extend', ref | {'add_deposit_g': 100})
         self.call(self.c, 'submit', ref | {'body': 'private delivery'})
         case = self.call(self.c, 'dispute', ref | {'body': 'private objection'})
-        offer = self.call(self.a, 'propose', ref | {'after_id': case['event_id'], 'publisher_refund_g': 125})
+        offer = self.call(self.a, 'propose', ref | {'after_id': case['event_id'], 'publisher_refund_g': 125, 'license_items': ['delivery']})
         self.assertEqual(self.outcomes(self.a)['total'], 0)
         self.now = at(120)
-        args = ref | {'offer_id': offer['event_id'], 'publisher_refund_g': 125}
+        args = ref | {'offer_id': offer['event_id'], 'publisher_refund_g': 125, 'license_items': ['delivery']}
         receipt = self.call(self.c, 'settle', args)
         self.assertEqual(self.call(self.c, 'settle', args), receipt)
         page = self.outcomes(self.a)
@@ -697,8 +697,8 @@ class Outcomes(ContractCase):
         self.start_contract(OPTIONS)
         self.call(self.b, 'submit', self.ref | {'body': 'done'})
         case = self.call(self.b, 'dispute', self.ref | {'body': 'check'})
-        offer = self.call(self.a, 'propose', self.ref | {'after_id': case['event_id'], 'publisher_refund_g': 1})
-        self.call(self.b, 'settle', self.ref | {'offer_id': offer['event_id'], 'publisher_refund_g': 1})
+        offer = self.call(self.a, 'propose', self.ref | {'after_id': case['event_id'], 'publisher_refund_g': 1, 'license_items': ['done']})
+        self.call(self.b, 'settle', self.ref | {'offer_id': offer['event_id'], 'publisher_refund_g': 1, 'license_items': ['done']})
 
         oldest = cancel(posts[-1])
         for post in reversed(posts[1:-1]):

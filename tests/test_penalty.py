@@ -125,7 +125,7 @@ class Penalty(ContractCase):
         self.assertEqual(self.call(self.b, 'credit')['credit']['samples'], 1)
         self.assert_ledger(8000)
 
-    def test_sponsorship_and_penalty_go_to_different_successor_on_full_performance(self):
+    def sponsored_successor(self):
         self.start_contract(TERMS)
         self.timeout()
         for juror in self.jury[:2]:
@@ -137,8 +137,31 @@ class Penalty(ContractCase):
         worker = self.call(self.c, 'take', self.take | dict(version=3))
         ref = dict(attempt_id=worker['attempt_id'])
         self.call(self.c, 'submit', ref | dict(body='done'))
+        return ref
+
+    def test_full_price_settlement_returns_sponsorship_and_penalty_separately(self):
+        ref = self.sponsored_successor()
+        dispute = self.call(self.c, 'dispute', ref | dict(body='verify'))
+        terms = ref | dict(publisher_refund_g=0, license_items=['part'])
+        offer = self.call(self.c, 'propose', terms | dict(after_id=dispute['event_id']))
+        confirm = terms | dict(offer_id=offer['event_id'])
+        paid = self.call(self.a, 'settle', confirm)
+        self.assertEqual(paid, self.call(self.a, 'settle', confirm))
+        self.assertEqual((paid['worker_reward_g'], paid['extras_refund_g']), (500, 170))
+        self.assertEqual(self.show()['license']['license_items'], ['part'])
+        for actor, expected in ((self.a, 500), (self.b, 1000), (self.c, 1500)):
+            self.assertEqual(self.call(actor, 'ubi')['owned_g'], expected)
+            self.assertEqual(self.call(actor, 'wallet')['available_g'], expected)
+        self.assert_ledger(6000)
+
+    def test_sponsorship_and_penalty_go_to_different_successor_on_full_performance(self):
+        ref = self.sponsored_successor()
         self.call(self.a, 'accept', ref)
         self.assertEqual(self.show()['closing']['worker_reward_g'], 670)
+        grant = self.show()['license']
+        self.assertEqual((grant['scope'], grant['basis'], grant['version']), ('whole_delivery', 'accept', 3))
+        self.assertEqual(grant['attempt_id'], ref['attempt_id'])
+        self.assertNotIn('license', self.call(self.b, 'show', self.task))
         for actor, expected in ((self.a, 430), (self.b, 900), (self.c, 1670)):
             self.assertEqual(self.call(actor, 'ubi')['owned_g'], expected)
             self.assertEqual(self.call(actor, 'wallet')['available_g'], expected)

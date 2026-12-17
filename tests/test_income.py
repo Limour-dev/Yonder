@@ -221,6 +221,10 @@ class Giving(GuildTest):
         self.assertEqual((preview['worker_reward_g'], preview['extras_refund_g']), (500, 70))
         self.now = at(172800)
         self.assertEqual(self.call(None, 'scan'), 1)
+        grant = self.call(self.a, 'show', self.task)['license']
+        self.assertEqual((grant['basis'], grant['scope'], grant['license_items']),
+                         ('award-dispute', 'listed_items_only', ['a']))
+        self.assertNotIn('license', self.call(self.c, 'show', self.task))
         self.assert_assets(self.b, 1500, giftable=600)
         self.assert_assets(self.c, 1000, giftable=100)
         self.assertEqual(self.read(self.b, 'credit')['credit']['samples'], 0)
@@ -547,7 +551,7 @@ class Giving(GuildTest):
     def disputed_offer(self):
         ref = self.submit_reopened()
         case = self.call(self.a, 'dispute', ref | dict(body='incomplete'))
-        proposal = ref | dict(publisher_refund_g=125)
+        proposal = ref | dict(publisher_refund_g=125, license_items=['part'])
         offer = self.call(self.a, 'propose', proposal | dict(after_id=case['event_id']))
         self.restore('disputed')
         return self.b, 'settle', proposal | dict(offer_id=offer['event_id'])

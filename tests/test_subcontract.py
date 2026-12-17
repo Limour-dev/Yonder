@@ -79,7 +79,7 @@ class Subcontract(ContractCase):
         sponsor = self.task | dict(version=2, amount_g=10)
         self.reject('state_changed', first, 'sponsor', sponsor)
         self.reject('forbidden', first, 'take', self.take | dict(version=2))
-        proposal = work | dict(publisher_refund_g=0)
+        proposal = work | dict(publisher_refund_g=0, license_items=['delivery'])
         offer = self.call(self.b, 'propose', proposal | dict(after_id=case['event_id']))
         self.call(self.c, 'settle', proposal | dict(offer_id=offer['event_id']))
         self.assertTrue(self.read(first, 'show', **self.task)['eligible_to_take'])
@@ -352,9 +352,11 @@ class Subcontract(ContractCase):
         disputed = self.call(self.b, 'outcomes', query)
         self.assertEqual(disputed['unclosed'], escrow)
         self.assertNotIn('private', str(disputed))
-        refund = ref | {'publisher_refund_g': 25}
+        refund = ref | {'publisher_refund_g': 25, 'license_items': ['part']}
         offer = self.call(self.c, 'propose', refund | {'after_id': case['event_id']})
         paid = self.call(self.b, 'settle', refund | {'offer_id': offer['event_id']})
+        self.assertEqual(paid['license']['beneficiary_id'], self.call(self.b, 'me')['member_id'])
+        self.assertNotIn('license', self.call(self.a, 'show', dict(task_id=paid['task_id'])))
         self.assert_assets(self.b, 705, frozen=120, escrow=120)
         self.assert_assets(self.c, 1175, giftable=275)
         # Only the newest cancellation belongs to the retake.

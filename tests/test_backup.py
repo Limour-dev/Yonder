@@ -404,6 +404,8 @@ class OutcomeRecovery(BackupWindow):
         self.call(self.b, 'submit', ref | {'body': 'private delivery'})
         case = self.call(self.a, 'dispute', ref | {'body': 'private objection'})
         terms = ref | {'publisher_refund_g': refund}
+        if payout:
+            terms['license_items'] = ['part']
         offer = self.call(self.a, 'propose', terms | {'after_id': case['event_id']})['event_id']
         receipt = self.backup_during(before, self.b, 'settle', terms | {'offer_id': offer})
         store.backup(self.path, after)

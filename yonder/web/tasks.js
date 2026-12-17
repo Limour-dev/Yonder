@@ -29,7 +29,7 @@ function fallbackTerms({fallback_seconds}, official) {
 function signedTerms(row) {
   const {terms, jury_ready} = row;
   const shortage = jury_ready === false ? '按你接单复核，目前独立志愿者不足三人。' : '';
-  return shortage + timedTerms(timedOptions(terms), terms.official, terms.sponsorship_count);
+  return shortage + `约定受益人 ${terms.license_rule.beneficiary_id}。` + timedTerms(timedOptions(terms), terms.official, terms.sponsorship_count);
 }
 function timedTerms(data, official, sponsored = false) {
   const gate = data.penalty ? '明示未交付扣罚：签约须三名独立志愿者。放弃或超时自动立案，终裁违约才记责。放弃按各段实押减去未用部分（向下取整）为上限，超时最多全扣。可重开才转入赏金，否则全退押。本人重接成功只返还本人罚押一次，不算报酬。' :
@@ -42,7 +42,8 @@ function timedTerms(data, official, sponsored = false) {
     (data.allow_subcontract ? '允许接单者自筹分包，关联公开、独立结算，主单责任不变，不授权转发资料。' : '不允许分包。') +
     `提交后 ${data.review_seconds || 259200} 秒内可验收或由任一方提出异议，离线和停机计时。沉默不付款。异议不可撤回，冻结验收。和解仅分配初赏。` +
     arbitration + fallbackTerms(data, official) +
-    '待接、争议和结算后合同对成员公开，执行与待验收期间仅双方可查，网页交付为明文，服务端可读，向双方展示，非独占使用权。首发待接 14 天，重开最多 7 天，待接可撤，到期或剩余时间不足一轮时按来源退款。手动验收付赏金、退全部押金。';
+    '待接、争议和结算后合同对成员公开，执行与待验收期间仅双方可查，网页交付为明文，服务端可读，向双方展示。付款前仅核验与举证，实付才授非独占使用权，验收和完整履约覆盖整份交付，和解及部分履约仅限列项，不含公开或向上游转授。' +
+    (official ? '受益人为本公会，不是验收人个人。' : '受益人为本单发布者。') + '首发待接 14 天，重开最多 7 天，待接可撤，到期或剩余时间不足一轮时按来源退款。手动验收付赏金、退全部押金。';
 }
 
 $('reload').onclick = () => run(() => task.state === 'submitted' ?
@@ -139,6 +140,13 @@ previewTerms();
 
 const looksSealed = body => body.trimStart().startsWith('yonder:hpke:');
 
+function validItems(items) {
+  return items.length > 0 && items.length <= 16 && new Set(items).size === items.length &&
+    items.every(i => i && i.trim() === i && !looksSealed(i) && [...i].length <= 128);
+}
+function settlementScope(terms, items) {
+  return items.length ? `非独占使用权仅授 ${terms.license_rule.beneficiary_id}，仅限：${JSON.stringify(items)}` : '全退初赏，不授权';
+}
 function distribution({publisher_refund_g, worker_reward_g, total_deposit_g, extras_refund_g, own_forfeit_refund_g}) {
   const source = `${task.terms.official ? '公款' : '发布者'}退款 ${money(publisher_refund_g)}`;
   const extras = extras_refund_g ? ` · 追加与历史罚押退源 ${money(extras_refund_g)}` : '';
@@ -202,8 +210,7 @@ function renderArbitration(row, details) {
       const license_items = items ? items.split('\n') : [];
       const initial_paid_g = terms.dispute.max_publisher_refund_g - publisher_refund_g;
       if (performance === 'partial') {
-        if (!initial_paid_g || !items || license_items.length > 16 || new Set(license_items).size !== license_items.length ||
-            license_items.some(i => !i || i.trim() !== i || looksSealed(i) || [...i].length > 128)) {
+        if (!initial_paid_g || !validItems(license_items)) {
           return notice('部分履约须实付，并逐行列出 1 至 16 个不重复的明文项目，每项最多 128 字，不留空白。');
         }
       } else if (items || (performance === 'full' ? publisher_refund_g : initial_paid_g)) {
@@ -302,7 +309,8 @@ function renderNegotiation(row) {
     if (row.arbitration?.can_vote) return;
     if (offer) {
       details.append(text('h3', ['arbitrated', 'fallback'].includes(row.closing?.state) ? '未生效的和解方案' : state === 'completed' ? '已按此方案和解' : '最新和解方案'),
-        text('small', `${actor(offer.actor)} · 提案 ${offer.event_id}`), text('p', distribution(offer)));
+        text('small', `${actor(offer.actor)} · 提案 ${offer.event_id}`), text('p', distribution(offer)),
+        text('pre', settlementScope(terms, offer.license_items)));
     } else details.append(text('p', '暂无和解方案。'));
   }
   if (state === 'completed' || row.auto_release?.due) return;
@@ -328,8 +336,10 @@ function renderNegotiation(row) {
     details.append(text('p', '你已提案，等待对方确认。'));
   } else if (offer) {
     $('settle').hidden = false;
-    $('settle').onclick = () => commit('settle', {attempt_id, offer_id: offer.event_id, publisher_refund_g: offer.publisher_refund_g},
-      `确认同意对方方案并立即结算？不可撤销。\n尝试 ${attempt_id}\n提案 ${offer.event_id}\n${distribution(offer)}`);
+    const confirmation = {attempt_id, offer_id: offer.event_id, publisher_refund_g: offer.publisher_refund_g};
+    if (offer.license_items.length) confirmation.license_items = offer.license_items;
+    $('settle').onclick = () => commit('settle', confirmation,
+      `确认同意对方方案并立即结算？不可撤销。\n尝试 ${attempt_id}\n提案 ${offer.event_id}\n${distribution(offer)}\n${settlementScope(terms, offer.license_items)}`);
   }
   const after_id = offer?.event_id ?? dispute.event_id;
   const input = $('propose').elements.refund;
@@ -340,8 +350,15 @@ function renderNegotiation(row) {
     event.preventDefault();
     const publisher_refund_g = input.valueAsNumber;
     const amounts = previewSplit(row, publisher_refund_g, false);
-    commit('propose', {attempt_id, after_id, publisher_refund_g},
-      `确认${offer ? '替换原方案' : '提出方案'}？提案即表示你同意，对方确认后立即结算。\n尝试 ${attempt_id}\n${offer ? '原提案' : '异议'} ${after_id}\n${amounts}`);
+    const proposal = {attempt_id, after_id, publisher_refund_g};
+    const value = event.target.elements.items.value;
+    const items = value ? value.split('\n') : [];
+    if (publisher_refund_g < terms.dispute.max_publisher_refund_g) {
+      if (!validItems(items)) return notice('和解付款须列出 1 至 16 个不重复的明文许可项目，每项最多 128 字，不留空白。');
+      proposal.license_items = items;
+    } else if (value) return notice('全退初赏不授权，请清空许可项目。');
+    commit('propose', proposal,
+      `确认${offer ? '替换原方案' : '提出方案'}？提案即表示你同意，对方确认后立即结算。\n尝试 ${attempt_id}\n${offer ? '原提案' : '异议'} ${after_id}\n${amounts}\n${settlementScope(terms, items)}`);
   };
 }
 
@@ -728,4 +745,5 @@ $('abandon').onsubmit = event => {
 $('accept').onclick = () => commit('accept', {attempt_id: task.attempt_id},
   `确认已核对尝试 ${task.attempt_id} 的交付，支付 ${money(task.reward_g)} 并退还押金 ${money(task.total_deposit_g)}？` +
   (task.own_prior_forfeit_g ? `\n其中 ${money(task.own_prior_forfeit_g)} 为本人历史罚押返还，不计报酬。` : '') +
+  `\n授 ${task.terms.license_rule.beneficiary_id} 整份交付的非独占使用权。` +
   '\n验收后立即结算，双方不能再提出异议。');

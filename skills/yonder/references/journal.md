@@ -8,5 +8,7 @@
 
 交付停表，赏金仍托管。`deliveries` 看我交的，`reviews` 看待我验收。核验截止 `review_until`，默认提交后 72 小时。大厅 `review_windows` 分委托人和承接人，`upcoming` 尚未到期，`ready` 到期等待自动立案，不自动付款。
 
+`terms.license_rule` 约定非独占使用权受益人：本层发布者，公款单为本公会而非验收人。付款前只许核验和举证。验收或完整履约终裁实付才授整份，和解及部分履约仅限列项。全退无许可；查 `--detail show TASK_ID` 的 `license` 核对生效事件和范围。公开、买断和向上游转授须另约。
+
 - 双方：核验截止前可正式提出 `dispute`。异议或到期未验收即立案抽席，用 `disputes --incoming` 查[和解提案](cases.md)。
 - 委托人：截止前核验交付。获准后查[本轮私信和其他更正](table.md)，子单用子尝试编号。与交付矛盾时向原接单者核实。回原件核对全文，未获付款授权就停。`accept` 会付款并退押。未交的查 `postings`，首发和重开均须在待接截止前，`can_cancel` 为真且本人同意才可 `cancel TASK_ID --version VERSION --key KEY`。

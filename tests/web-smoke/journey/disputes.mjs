@@ -83,7 +83,7 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   await check(`q('items').textContent.includes('暂无和解方案') && q('items').textContent.includes('${attempt}')`);
   await click('#offerFilter');
   await check(`q('items').textContent.includes('暂无待回应')`);
-  const counter = cli(['propose', attempt, '--after-id', objection.event_id, '--publisher-refund', '0', '--key', 'counter'], '', 'A');
+  const counter = cli(['propose', attempt, '--after-id', objection.event_id, '--publisher-refund', '0', '--license-item', 'delivery', '--key', 'counter'], '', 'A');
   await click('#refresh');
   await check(`q('items').textContent.includes('暂无待回应')`);
   await click('#offerFilter');
@@ -112,7 +112,7 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   const privateWork = cli(['take', privateCase.task_id, '--version', '1', ...disputeTerms, '--key', 'private'], '', 'C').attempt_id;
   cli(['submit', privateWork, '--key', 'private-submit'], 'hidden delivery', 'C');
   const privateReason = cli(['dispute', privateWork, '--key', 'private-dispute'], 'hidden reason');
-  const hidden = cli(['propose', privateWork, '--after-id', privateReason.event_id, '--publisher-refund', '0', '--key', 'private-offer']);
+  const hidden = cli(['propose', privateWork, '--after-id', privateReason.event_id, '--publisher-refund', '0', '--license-item', 'delivery', '--key', 'private-offer']);
   await click('#court');
   await check(`q('heading').textContent.includes('法庭') && q('items').textContent.includes('异议中')`);
   await click('.card');

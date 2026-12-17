@@ -172,7 +172,7 @@ function publisherAmounts(node, row) {
   }
 }
 
-function renderClosing({closing, publisher, task_id}) {
+function renderClosing({closing, publisher, task_id, license}) {
   const panel = $('closing');
   panel.replaceChildren();
   panel.hidden = !closing;
@@ -182,6 +182,10 @@ function renderClosing({closing, publisher, task_id}) {
   else panel.append(text('strong', `实收赏金 ${money(closing.worker_reward_g)} · 退押 ${money(closing.deposit_returned_g)}`));
   if (closing.treasury_g && !closing.publisher_funding_g) panel.append(text('small', `初赏入库 ${money(closing.treasury_g)}`));
   panel.append(text('small', `结案事件 ${closing.closing_event_id}`));
+  if (license) {
+    const scope = license.scope === 'whole_delivery' ? '整份交付' : `仅限 ${JSON.stringify(license.license_items)}`;
+    panel.append(text('p', `非独占使用权 · ${license.beneficiary_kind === 'guild' ? '公会' : '成员'} ${license.beneficiary_id} · 生效 ${license.effective_at}`), text('pre', scope));
+  } else panel.append(text('small', '未授予成果使用权。'));
   if (closing.budget_id) return;
   closingTransfers(panel, closing.closing_event_id);
   panel.append(taskTransfersButton(task_id));

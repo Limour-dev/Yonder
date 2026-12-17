@@ -6,6 +6,12 @@ from .audit_checks import Records, require
 from .common import deadline_after, digest, encode
 
 
+def check_items(items):
+    require(type(items) is list and len(items) <= 16 and
+            all(type(i) is str and 1 <= len(i) <= 128 and i.isprintable() and i.strip() == i and
+                not i.startswith('yonder:hpke:') for i in items) and len(items) == len(set(items)), 'license items')
+
+
 def check_vote_request(db, event, data, fingerprint):
     # Rebuild the signed request, not the derived payout or decision. Never print the rationale.
     ballot = db.execute('SELECT body FROM ballots WHERE event_id=?', (event,)).fetchone()
@@ -37,6 +43,7 @@ class Offer:
     event: str
     actor: str
     refund: int
+    items: list
 
 
 @dataclass
@@ -100,9 +107,7 @@ class Disputes(Records):
         v = data['verdict']
         paid = funding.amount - refund
         items = v['license_items']
-        require(type(items) is list and len(items) <= 16 and
-                all(type(i) is str and 1 <= len(i) <= 128 and i.isprintable() and i.strip() == i and
-                    not i.startswith('yonder:hpke:') for i in items) and len(items) == len(set(items)), 'license items')
+        check_items(items)
         performance = v['performance']
         deduction = v['deduction_g']
         if d.claim:
@@ -175,14 +180,18 @@ class Disputes(Records):
                 d.decision = d.dispute
                 d.appeal_until = d.release_at
                 d.pending.clear()
+        if action in ('propose', 'settle'):
+            items = data['license_items']
+            check_items(items)
+            require(bool(items) == (refund < funding.amount), 'settlement scope')
         if action == 'propose':
             head = d.offer.event if d.offer else d.dispute
             require(data['after_id'] == head, 'offer head')
             self.record('offers', attempt, event, head, refund)
-            d.offer = Offer(event, actor, refund)
+            d.offer = Offer(event, actor, refund, items)
         elif action == 'settle':
             require(d.offer and d.offer.event == data['offer_id'] and d.offer.actor != actor and
-                    d.offer.refund == refund, 'settlement confirmation')
+                    d.offer.refund == refund and d.offer.items == items, 'settlement confirmation')
             del self.active[attempt]
         elif action == 'appeal':
             require(data['case_id'] == event, 'case reference')
