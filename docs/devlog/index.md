@@ -2,11 +2,13 @@
 
 [项目首页](../../README.md) · [试用指南](../quickstart.md) · [路线图](../02-roadmap.md) · [决策记录](../09-decisions.md)
 
+收到「继续开发」时，先看最新交接，再按[创世阻塞清单](genesis.md)接续。[G0–G6 验收标准](../14-genesis-readiness.md)不等于完成记录。
+
 ## 最新交接
 
+- [229 · 暂停创世，按 G0–G6 加固](engineering/229-genesis-readiness.md)
 - [228 · 区分项目仓库、创世公会与本地演练](engineering/228-guild-links.md)
 - [227 · 精简合同存储、核账与常驻时钟](engineering/227-current-storage.md)
-- [226 · 操作冲突后核对本轮付款](cooperation/226-review-conflict.md)
 
 ## 按主题或编号查找
 
@@ -23,7 +25,7 @@
 | [身份、昵称与加密](identity/index.md) | 008–012、018–019、108、110–113 |
 | [并发、索引与写入性能](performance/index.md) | 024–028、032–046 |
 | [备份、换机与恢复核账](recovery/index.md) | 007、047–058 |
-| [客户端、开发与测试](engineering/index.md) | 006、013、015、020–021、105–107、160、169、175–176、187–188、227–228 |
+| [客户端、开发与测试](engineering/index.md) | 006、013、015、020–021、105–107、160、169、175–176、187–188、227–229 |
 
 102、103 已按 [125](market/125-cleanup.md) 移除，不复用编号。
 

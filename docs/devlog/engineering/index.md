@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [229 · 暂停创世，按 G0–G6 加固](229-genesis-readiness.md)
 - [228 · 区分项目仓库、创世公会与本地演练](228-guild-links.md)
 - [227 · 精简合同存储、核账与常驻时钟](227-current-storage.md)
 - [188 · 清理单公会库、内部接口与合同回归](188-current-schema.md)

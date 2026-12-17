@@ -4,6 +4,8 @@
 
 [项目仓库](https://github.com/Limour-dev/Yonder)提供源码和文档，[创世公会](https://yonder.limour.top)是受邀成员入口。自建节点使用自己的站点地址；测试、压测和恢复演练只连接隔离环境。
 
+**创世前验收**以 [G0–G6](14-genesis-readiness.md) 为准。完整性检查不代替业务审计，备份成功不代替空机恢复，代码回归不代替独立成员见证。
+
 ## 边界与资源
 
 ```text

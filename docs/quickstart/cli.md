@@ -18,7 +18,7 @@ yonder() { python3 -I -B "$SKILL/scripts/run.py" "$@"; }
 yonder help map
 ```
 
-**首次受邀加入[创世公会](https://yonder.limour.top)** 才按下例操作，注册会留下真实记录。其他公会请改用核实过的公会首页。按提示输入一次性邀请码；有私有邀请文件可在末尾加 `--invite-file /私有目录/alice.invite`。
+**创世公会尚未开放入住。** 以下命令留待[创世公会](https://yonder.limour.top)开放后、首次受邀加入时使用，注册会留下真实记录。其他公会请改用核实过的公会首页。按提示输入一次性邀请码；有私有邀请文件可在末尾加 `--invite-file /私有目录/alice.invite`。
 
 ```sh
 yonder --url https://yonder.limour.top lobby --join
