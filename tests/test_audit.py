@@ -104,11 +104,93 @@ class LedgerAudit(ContractCase):
         altered = json.loads(raw) | dict(version=4)
         self.damaged('contract version', "UPDATE events SET result=? WHERE action='timeout'", (json.dumps(altered),))
 
+    def test_priority_decline_is_authorized_timed_and_irreversible(self):
+        target = self.read(self.b, 'me')['member_id']
+        excluded = self.call(self.c, 'join', self.invitation())['member_id']
+        post = self.call(self.a, 'post', POST | DURATION | dict(target_member_id=target, priority_seconds=90,
+                                                               excluded_member_ids=[excluded]))
+        task = dict(task_id=post['task_id'])
+        self.call(self.b, 'take', task | DURATION | dict(version=1))
+        self.now = at(60)
+        self.call(None, 'scan')
+        self.now = at(89)
+        self.call(self.b, 'decline-priority', task | dict(version=2))
+        take = self.call(self.b, 'take', task | DURATION | dict(version=3), 'again')
+        self.call(self.b, 'abandon', dict(attempt_id=take['attempt_id'], body='private-marker'))
+        self.assert_ledger(3000)
+        for version, old, new in [(1, at(90), at(91)), (2, at(90), at(150)), (2, excluded, 'private-marker'),
+                                  (3, at(89), at(88)), (4, target, excluded), (4, 'priority_then_open', 'target_only'),
+                                  (4, 'priority_declined_at', 'removed'), (4, 'task_only', 'all_children')]:
+            with self.subTest(version=version, old=old):
+                self.damaged('post request|eligibility terms',
+                             'UPDATE contracts SET terms=replace(terms,?,?) WHERE version=?', (old, new, version))
+        with self.subTest(change='not the target'):
+            self.damaged('priority decline', '''UPDATE events SET actor=?,credential_id=(SELECT id FROM credentials
+                         WHERE member_id=?) WHERE action='decline-priority' ''', (excluded, excluded))
+        with self.subTest(change='missing receipt time'):
+            self.damaged('priority decline', '''UPDATE events SET result=replace(result,?,?)
+                         WHERE action='decline-priority' ''', ('priority_declined_at', 'removed'))
+        for stamp in (at(59), at(90)):
+            with self.subTest(stamp=stamp):
+                self.damaged('priority decline', '''UPDATE events SET created_at=?,result=replace(result,?,?)
+                             WHERE action='decline-priority' ''', (stamp, at(89), stamp),
+                             also=[('UPDATE contracts SET terms=replace(terms,?,?) WHERE version=3', (at(89), stamp))])
+
+    def test_original_filter_and_take_authority_are_independent_checks(self):
+        target = self.call(self.c, 'join', self.invitation())['member_id']
+        worker = self.read(self.b, 'me')['member_id']
+        post = self.call(self.a, 'post', POST | DURATION)
+        self.call(self.b, 'take', DURATION | dict(task_id=post['task_id'], version=1))
+        for key, options in [('permanent', dict(target_member_id=target)), ('excluded', dict(excluded_member_ids=[worker])),
+                             ('priority', dict(target_member_id=target, priority_seconds=1))]:
+            other = self.call(self.a, 'post', POST | DURATION | options, key)
+            change = 'UPDATE contracts SET terms=(SELECT terms FROM contracts WHERE task_id=?) WHERE task_id=?'
+            args = (other['task_id'], post['task_id'])
+            with self.subTest(key=key, matching_request=False):
+                self.damaged('post request', change, args)
+            with self.subTest(key=key, matching_request=True):
+                # Even matching the original request fingerprint cannot legitimize this worker.
+                swap = 'UPDATE events SET request_hash=(SELECT request_hash FROM events WHERE id=?) WHERE id=?'
+                self.damaged('worker eligibility', change, args, also=[(swap, (other['event_id'], post['event_id']))])
+            self.call(self.a, 'cancel', dict(task_id=other['task_id'], version=1), key)
+        self.assert_ledger(3000)
+
+    def test_sponsorship_cannot_add_or_bypass_a_filter(self):
+        worker = self.read(self.b, 'me')['member_id']
+        post = self.call(self.a, 'post', POST | DURATION)
+        self.call(self.b, 'sponsor', dict(task_id=post['task_id'], version=1, amount_g=25))
+        other = self.call(self.a, 'post', POST | DURATION | dict(target_member_id=worker), 'direct')
+        self.assert_ledger(2000)
+        with self.subTest(change='add filter'):
+            self.damaged('eligibility terms', '''UPDATE contracts SET terms=replace(terms,'one_other_member','target_only')
+                         WHERE version=2''')
+        self.damaged('sponsorship eligibility', '''UPDATE contracts SET terms=(SELECT terms FROM contracts
+                     WHERE task_id=?) WHERE task_id=? AND version=1''', (other['task_id'], post['task_id']),
+                     also=[('UPDATE events SET request_hash=(SELECT request_hash FROM events WHERE id=?) WHERE id=?',
+                            (other['event_id'], post['event_id']))])
+
+    def test_post_fingerprint_handles_explicit_defaults_and_cancellation_times(self):
+        data = POST | dict(duration_seconds=86400, extension_seconds=86400, review_seconds=259200,
+                           fallback_seconds=259200, tags=['trial'], language='zh', allow_subcontract=True)
+        task = self.call(self.a, 'post', data)
+        self.now = at(1)
+        self.call(self.a, 'cancel', dict(task_id=task['task_id'], version=1))
+        self.assert_ledger(2000)
+        self.damaged('publication time', 'UPDATE tasks SET created_at=?', (at(1),))
+        self.damaged('post request', "UPDATE events SET request_hash='private-marker' WHERE action='post'")
+        self.damaged('cancellation', 'UPDATE tasks SET cancelled_at=?', (at(2),))
+
     def test_zero_forfeit_does_not_allow_rolling_back_the_version(self):
         self.start_contract(DURATION)
         self.call(self.b, 'abandon', self.ref | dict(body='private-marker'))
         self.assert_ledger(2000)
         self.damaged('current contract version', 'UPDATE tasks SET version=1')
+        self.now = at(1)
+        self.call(self.b, 'take', self.take | dict(version=2), 'again')
+        # The lock and its receipt agree, but the version did not exist yet.
+        self.damaged('worker eligibility', '''UPDATE events SET created_at=?,result=replace(replace(result,?,?),?,?)
+                     WHERE action='take' AND request_key='again' ''', (at(-1), at(1), at(-1), at(61), at(59)),
+                     also=[('UPDATE attempts SET taken_at=?,deadline_at=? WHERE version=2', (at(-1), at(59)))])
 
     def test_reopened_child_cannot_move_to_another_attempt(self):
         self.start_contract(DURATION | dict(allow_subcontract=True))

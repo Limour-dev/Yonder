@@ -21,6 +21,8 @@ RECORDS = {
 
 def check_panel(funding, terms, accounts):
     rules = funding.panel
+    require(rules.keys() <= {'juror_ids', 'reserve_ids', 'appeal_juror_ids', 'replacement_seconds', 'appeal_seconds'},
+            'arbitration terms')
     jury = rules['juror_ids']
     reserves = rules.get('reserve_ids', [])
     appeal = rules.get('appeal_juror_ids', [])

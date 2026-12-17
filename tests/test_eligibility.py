@@ -50,6 +50,7 @@ class Eligibility(GuildTest):
         self.now = at(365 * 86400)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.reject('state_changed', self.a, 'cancel', task | {'version': 2})
+        self.reject('state_changed', self.c, 'sponsor', task | dict(version=2, amount_g=1))
         self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 600)
         self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 1000)
         self.assert_ledger(3000)
@@ -76,6 +77,9 @@ class Eligibility(GuildTest):
         self.now = at(90, -1)
         self.assertFalse(self.call(self.c, 'list', {'before': 0})['items'])
         self.reject('forbidden', self.c, 'take', take)
+        snapshot = self.path.parent / 'before-expiry'
+        backup(self.path, snapshot)
+        self.path = snapshot
         self.now = at(90)
         for actor, allowed in ((self.a, False), (self.b, True), (self.c, True), (d, False)):
             row = self.call(actor, 'show', task)
@@ -85,6 +89,7 @@ class Eligibility(GuildTest):
             items = self.call(actor, 'list', {'before': 0})['items']
             self.assertEqual([item['eligible_to_take'] for item in items], [True] if allowed else [])
             self.assertNotIn(d_id, str(items))
+        self.reject('state_changed', self.c, 'sponsor', task | dict(version=2, amount_g=1))
         self.reject('forbidden', d, 'take', take)
         self.reject('state_changed', self.c, 'take', take | {'version': 1})
         result = self.call(self.c, 'take', take)
@@ -182,6 +187,7 @@ class Eligibility(GuildTest):
         self.assertNotIn(self.b_id, str(row))
         self.assertNotIn(d_id, str(row))
         self.assertFalse(self.call(d, 'list', {'before': 0})['items'])
+        self.reject('state_changed', self.c, 'sponsor', task | dict(version=4, amount_g=1))
         self.reject('forbidden', d, 'take', task | options | {'version': 4})
         self.assert_ledger(4000)
 

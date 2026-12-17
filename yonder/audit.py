@@ -7,6 +7,7 @@ import json
 from . import fund, income, store
 from .audit_checks import AuditError, require
 from .audit_disputes import Disputes, check_panel
+from .audit_eligibility import Eligibility
 from .audit_execution import Execution
 from .common import DISPUTE_ACTIONS, deadline_after
 
@@ -36,6 +37,7 @@ class Funding:
     delegable: bool = False
     subcontract: bool = False
     panel: dict | None = None
+    eligibility: Eligibility | None = None
     claimable_at: str | None = None
     version: int = 0
 
@@ -53,6 +55,7 @@ class Replay:
                                   FROM transfers ORDER BY seq''')
         self.seq = 0
         self.accounts = {key: (key, None) for key in ('issuance', 'public_fund', 'name_fees', 'memory_fees')}
+        self.members = set()
         self.balances = Counter()
         self.issued = 0
         self.public_in = 0
@@ -152,6 +155,7 @@ class Replay:
         elif action == 'join':
             require(actor == obj == data['member_id'] and self.grant == data['grant_g'], 'member grant')
             self.open('wallet:' + actor, 'wallet', actor)
+            self.members.add(actor)
             self.move('grant', actor, 'issuance', 'wallet:' + actor, self.grant)
         elif action == 'claim-ubi':
             require(actor == obj, 'claim recipient')
@@ -241,12 +245,12 @@ class Replay:
             self.move('bounty_pay', bounty, pool, 'wallet:' + author, reward)
         del self.open_bounties[bounty]
 
-    def open_version(self, task, data):
+    def open_version(self, task, data, at):
         # Check each version when created, including those skipped by the next
         # taker. A priority decline or full deposit return adds no money.
         funding = self.stakes[task]
         funding.version += 1
-        require(data['version'] == funding.version, 'contract version', self.seq)
+        require(data['state'] == 'open' and data['version'] == funding.version, 'contract version', self.seq)
         reward, deposit, parent, raw = self.db.execute('''SELECT reward_g,deposit_g,parent_attempt_id,terms
             FROM contracts WHERE task_id=? AND version=?''', (task, funding.version)).fetchone()
         terms = json.loads(raw)
@@ -264,10 +268,12 @@ class Replay:
                 'fallback terms', self.seq)
         if funding.version == 1:
             funding.panel = terms.get('arbitration')
-            funding.delegable = not funding.official and not funding.panel and 'member_filter' not in terms
             funding.subcontract = terms['allow_subcontract']
             if funding.panel is not None:
                 check_panel(funding, terms, self.accounts)
+            funding.eligibility = Eligibility.published(self.db, funding, data, terms, self.members)
+            funding.delegable = not funding.official and not funding.panel and funding.eligibility.unfiltered
+        funding.eligibility.check_version(terms, at)
         require(terms.get('arbitration') == funding.panel, 'arbitration terms', self.seq)
         require(terms['allow_subcontract'] is funding.subcontract and type(funding.subcontract) is bool,
                 'subcontract terms', self.seq)
@@ -312,7 +318,7 @@ class Replay:
                                         data['review_seconds'], data['fallback_seconds'], data['deposit_g'],
                                         data['duration_seconds'], data['extension_seconds'])
             self.move('fund', task, source, pool, reward)
-            self.open_version(task, data)
+            self.open_version(task, data, at)
             return
 
         funding = self.stakes[task]
@@ -320,23 +326,29 @@ class Replay:
         require(task not in self.ends, 'closed task')
         if action == 'decline-priority':
             require(obj == task and task not in self.active, 'priority reference')
-            self.open_version(task, data)
+            funding.eligibility.decline(actor, at, data)
+            self.open_version(task, data, at)
             return
         if action == 'sponsor':
             amount = data['amount_g']
+            require(not funding.parent and not funding.panel and funding.eligibility.unfiltered and
+                    len(self.sponsors[task]) < income.MAX_SPONSORSHIPS,
+                    'sponsorship eligibility')
             require(obj == task and task not in self.active and self.db.execute('''SELECT 1 FROM sponsorships
                 WHERE task_id=? AND version=? AND event_id=?''', (task, data['version'], self.event)).fetchone(),
                     'sponsorship reference')
             self.move('sponsor', self.event, 'wallet:' + actor, pool, amount)
             self.sponsors[task].append((self.event, actor, amount))
-            self.open_version(task, data)
+            self.open_version(task, data, at)
             return
         if action not in ('abandon', 'timeout'):
             require(data['version'] == funding.version, 'contract version', self.seq)
         refund_to = 'public_fund' if source in self.closed_budgets else source
         if action == 'cancel':
             require(obj == task and actor == publisher and task not in self.taken and
-                    stake == data['publisher_refund_g'], 'cancellation')
+                    data['state'] == 'cancelled' and stake == data['publisher_refund_g'] and
+                    at >= funding.eligibility.opened_at and self.db.execute(
+                        'SELECT 1 FROM tasks WHERE id=? AND cancelled_at=?', (task, at)).fetchone(), 'cancellation')
             self.move('return', pool, pool, refund_to, stake)
             for ref, sponsor, amount in self.sponsors[task]:
                 self.move('sponsor_refund', ref, pool, 'wallet:' + sponsor, amount)
@@ -347,6 +359,7 @@ class Replay:
         deposit = 'deposit:' + obj
         if action == 'take':
             require(task not in self.active and actor != publisher, 'attempt contract')
+            funding.eligibility.check_worker(actor, at)
             if funding.official:
                 require(actor != funding.official['authorizer_id'], 'official worker')
             if funding.panel:
@@ -406,7 +419,7 @@ class Replay:
                 self.move('return', obj, deposit, wallet, refund)
             if data['forfeit_g']:
                 self.move('forfeit', obj, deposit, pool, data['forfeit_g'])
-            self.open_version(task, data)
+            self.open_version(task, data, at)
             return
 
         if action == 'accept':
@@ -436,8 +449,7 @@ class Replay:
         self.reserved = Counter()
         self.associated = Counter()
         members = {m for m, in self.db.execute('SELECT id FROM members')}
-        require(members == {owner for kind, owner in self.accounts.values() if kind == 'wallet'}, 'member wallets')
-        self.members = members
+        require(self.members == members, 'member wallets')
         for table, expected in [('contracts', sum(f.version for f in self.stakes.values())),
                                 ('submissions', sum(f.claimable_at is not None for f in self.stakes.values())),
                                 ('sponsorships', sum(map(len, self.sponsors.values()))),

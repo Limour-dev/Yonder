@@ -266,6 +266,60 @@ class Giving(GuildTest):
         self.assert_assets(self.b, 1100, giftable=200)
         self.assert_ledger(2000)
 
+    def test_restored_cancel_take_and_sponsor_have_one_effect(self):
+        self.call(self.c, 'join', self.invitation())
+        first = self.call(self.b, 'sponsor', self.first)
+        second = self.call(self.c, 'sponsor', self.task | dict(version=2, amount_g=20))
+        version = self.task | dict(version=3)
+        operations = [(self.a, 'cancel', version), (self.b, 'take', version | DURATION),
+                      (self.c, 'sponsor', version | dict(amount_g=30), 'more')]
+        self.restore('three-sources')
+        base = self.path
+        # Run a free race and also exercise each possible first commit followed
+        # by a lost-response retry racing the other two requests.
+        for initial in (None, 0, 1, 2):
+            with self.subTest(initial=initial):
+                self.path = base
+                self.now = at(1)
+                self.restore(f'start-{initial}')
+                if initial is not None:
+                    original = self.call(*operations[initial])
+                results = self.race(*operations)
+                self.assertEqual(results.count('state_changed'), 2)
+                winner, = [i for i, r in enumerate(results) if isinstance(r, dict)]
+                if initial is not None:
+                    self.assertEqual((winner, results[winner]), (initial, original))
+                self.restore(f'committed-{initial}')
+                self.assertEqual(self.race(*operations), results)
+                row = self.read(self.a, 'show', **self.task)
+                self.assertEqual((row['state'], row['version'], row['reward_g']),
+                                 [('cancelled', 3, 590), ('working', 3, 590), ('open', 4, 620)][winner])
+                if winner == 1:
+                    self.assert_assets(self.b, 830, frozen=100, escrow=100, giftable=30)
+                    self.assert_assets(self.c, 980, giftable=80)
+                    self.now = at(61)
+                    self.assertEqual(self.call(None, 'scan'), 1)
+                    self.restore(f'reopened-{initial}')
+                    self.now = at(61 + 365 * DAY)
+                    self.assertEqual(self.call(None, 'scan'), 0)
+                    self.reject('state_changed', self.a, 'cancel', self.task | dict(version=4))
+                    self.assert_assets(self.a, 500, frozen=500, escrow=690, giftable=100)
+                    self.assert_assets(self.b, 830)
+                    self.assert_assets(self.c, 980, giftable=80)
+                else:
+                    contributions = [first, second]
+                    if winner == 2:
+                        self.assert_assets(self.c, 950, frozen=50, reserved=50, giftable=50)
+                        contributions.append(results[2])
+                        self.call(self.a, 'cancel', self.task | dict(version=4))
+                    for actor in (self.a, self.b, self.c):
+                        self.assert_assets(actor, 1000, giftable=100)
+                    rows = self.read(self.a, 'history', before=0, **self.task)['items']
+                    self.assertEqual([(r['reference'], r['amount_g']) for r in reversed(rows)
+                                      if r['kind'] == 'sponsor_refund'],
+                                     [(r['event_id'], r['amount_g']) for r in contributions])
+                self.assert_ledger(3000)
+
     def test_unclaimed_reopens_preserve_each_contribution_and_attempt(self):
         self.call(self.c, 'join', self.invitation())
         first = self.call(self.c, 'sponsor', self.first)

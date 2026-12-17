@@ -947,10 +947,11 @@ class TwoClients(ClientCase):
         self.cli('B', 'submit', claim['attempt_id'], '--key', 'late', body=b'late', error='expired')
         self.check_funds(500, 900, 600)
         self.stop()
-        # Simulate a second attempt whose deadline passed while the server was down.
+        # Let the second attempt expire offline. Backdating it before the
+        # reopening would fail the ledger audit before the restart guard.
         handle = Member.load(self.root / 'B' / 'member.key').handle
-        execute(self.guild, handle, 'take', {'task_id': task, 'version': 2, 'duration_seconds': 1},
-                'retry', clock=lambda: '2020-01-01T00:00:00.000000+00:00')
+        execute(self.guild, handle, 'take', {'task_id': task, 'version': 2, 'duration_seconds': 1}, 'retry')
+        time.sleep(1)
         self.assert_resume_required(self.guild)
         self.start(self.guild, '--resume-timers')
         row = self.cli('B', 'list')['items'][0]

@@ -4,6 +4,7 @@
 
 以下是阶段性试验记录，不是当前操作步骤。独占委托按[统一合同](../../04-contracts.md)签订，开发库使用[独立新目录](../../quickstart/recovery.md#开发期数据目录)。
 
+- [243 · G1.2 定向、优先期与并发撤单核账](243-eligibility-replay.md)
 - [242 · G1.2 连续延期、分段退押与超时重开核账](242-execution-replay.md)
 - [241 · G1.2 申诉、复审缺票与结案核账](241-appeal-replay.md)
 - [240 · G1.2 悬赏失联、队首与退款核账](240-bounty-queue.md)

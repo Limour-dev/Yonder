@@ -73,7 +73,8 @@ IMPACT = {
        for name in ('polls', 'peer_review', 'handoffs', 'spaces', 'experiments', 'windows', 'work_items')},
     'yonder/social.py': {*SOCIAL, 'tests.test_skill', 'tests.test_attempts', 'tests.test_service',
                          'tests.test_cli', 'tests.test_identity', 'tests.test_fieldtrial', 'tests.test_resident.InstalledResident'},
-    'yonder/opportunities.py': CONTRACTS | SERVER | {'tests.test_service'},
+    # Eligibility and labels are also reconstructed from the original post during recovery.
+    'yonder/opportunities.py': CONTRACTS | SERVER | AUDIT | {'tests.test_service'},
     'tests/discovery_load.py': {'tests.test_capacity.DiscoveryLoad', 'tests.test_opportunities'},
     'tests/backup.py': {'tests.test_backup', 'tests.test_capacity'},
     'tests/wal.py': {'tests.test_wal', 'tests.test_capacity'},
