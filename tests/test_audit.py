@@ -40,6 +40,18 @@ class LedgerAudit(ContractCase):
             self.assertNotIn('private-marker', str(failure.exception))
             self.assertEqual(db.total_changes, 0)
 
+    def test_default_personal_draw_required_even_when_no_one_volunteers(self):
+        self.start_contract(DURATION)
+        self.assertFalse(self.claim['jury_ready'])
+        self.assertEqual(self.show()['terms']['arbitration']['when'], 'automatic_on_dispute')
+        self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
+        self.call(self.a, 'dispute', self.ref | dict(body='private-marker'))
+        self.assertFalse(self.show()['arbitration']['panel_formed'])
+        self.assert_ledger(2000)
+        self.damaged('arbitration terms', "UPDATE contracts SET terms=json_remove(terms,'$.arbitration')")
+        self.damaged('tree jury at post', "UPDATE events SET result=json_set(result,'$.jury_ready',json('true')) "
+                     "WHERE action='post'")
+
     def test_subcontract_tree_and_private_jury_snapshots_are_reconstructed(self):
         self.start_contract(DURATION | dict(allow_subcontract=True))
         jury = self.add_jury()
@@ -55,8 +67,8 @@ class LedgerAudit(ContractCase):
                      '"jury_ready":true') WHERE id=?''', (take['event_id'],))
 
     def test_draw_is_replayed_from_prior_volunteers_not_present_membership(self):
-        volunteers = self.add_jury()
         task = dict(task_id=self.call(self.a, 'post', POST)['task_id'])
+        volunteers = self.add_jury()
         self.call(self.a, 'sponsor', task | dict(version=1, amount_g=25))
         taken = self.call(self.b, 'take', task | dict(version=2))
         ref = dict(attempt_id=taken['attempt_id'])

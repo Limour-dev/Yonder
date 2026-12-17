@@ -46,7 +46,7 @@ def contracts(commands):
     show.add_argument('task_id')
     attempt = commands.add_parser('attempt', help='read one of my work attempts, even after a retake')
     attempt.add_argument('attempt_id', help='full attempt ID, e.g. parent_attempt_id from a child I posted')
-    jury_notice = ('Disputes on subcontractable tasks and all children automatically draw volunteers. Pending jurors '
+    jury_notice = ('Unless a named panel is agreed, disputes automatically draw volunteers. Pending jurors '
                    'can read plaintext delivery and objection. Check jury_ready in show: with fewer than three independent '
                    'volunteers, even completed work may go unpaid.')
     post = commands.add_parser('post', help='escrow reward for a commission', description=jury_notice)
@@ -86,7 +86,7 @@ def contracts(commands):
         command.add_argument('--appeal-seconds', type=int, default=argparse.SUPPRESS,
                              help='hold after first majority or split; downtime counts')
         command.add_argument('--fallback-seconds', type=int, default=argparse.SUPPRESS,
-                             help='without arbitration even completed work can go unpaid; unresolved dispute '
+                             help='unresolved dispute '
                                   'timeout (default 259200); uphold initial majority if review '
                                   'has none, otherwise refund by source if no award or agreement')
         command.add_argument('--review-seconds', type=int, default=argparse.SUPPRESS,
@@ -100,21 +100,20 @@ def contracts(commands):
                         help='confirm additional G equal to total_deposit_g from show')
     abandon = commands.add_parser('abandon', help='give up before deadline; UTF-8 failure note on stdin')
     abandon.add_argument('attempt_id')
-    submit = commands.add_parser('submit', help='deliver UTF-8 text on stdin, visible to parties')
+    submit = commands.add_parser('submit', help='deliver plaintext on stdin; parties and pending jurors can read it')
     submit.add_argument('attempt_id')
     accept = commands.add_parser('accept', help='release reward and return deposit')
     accept.add_argument('attempt_id')
     claim = commands.add_parser('claim-payment', help='worker: collect undisputed payment after agreed review time')
     claim.add_argument('attempt_id')
-    dispute = commands.add_parser('dispute', help='freeze acceptance; private UTF-8 reason on stdin')
+    dispute = commands.add_parser('dispute', help='freeze acceptance; plaintext reason on stdin, readable by pending jurors')
     dispute.add_argument('attempt_id')
-    for command in (submit, abandon, dispute):
-        command.add_argument('--ciphertext-sha256', help='require the exact sealed stdin matching the digest from seal')
+    abandon.add_argument('--ciphertext-sha256', help='require the exact sealed stdin matching the digest from seal')
     propose = commands.add_parser('propose', help='make or replace a binding settlement offer')
     propose.add_argument('--after-id', required=True, help='latest offer event_id, or dispute event_id if first')
     settle = commands.add_parser('settle', help='confirm the counterparty offer and release escrow')
     settle.add_argument('--offer-id', required=True, help='latest offer event_id from show')
-    commands.add_parser('volunteer-jury', help='accept named seats and random draws for public funding and subcontract trees')
+    commands.add_parser('volunteer-jury', help='accept named seats and random draws including personal contracts')
     commands.add_parser('withdraw-jury', help='stop new signatures; use recuse separately for existing seats')
     arbitrate = commands.add_parser('arbitrate', help='open this dispute to the agreed panel')
     arbitrate.add_argument('attempt_id')

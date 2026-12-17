@@ -175,29 +175,30 @@ class PrivateBodies(ClientCase):
         remote('B', 'join', 'B', self.root / 'b.invite')
         return remote
 
-    def test_private_http_bodies_and_replay(self):
+    def test_sealed_evidence_rejected_even_inside_encrypted_rpc(self):
         remote = self.start_encrypted_guild()
-        options = ['--duration-seconds', '600']
         task = remote('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
-                      '--deposit', '100', *options, '--key', 'post')['task_id']
-        for purpose in ('abandon', 'submit', 'dispute'):
-            if purpose != 'dispute':
-                version = remote('B', 'show', task)['version']
-                attempt = remote('B', 'take', task, '--version', str(version), *options,
-                                 '--key', f'take-{version}')['attempt_id']
+                      '--deposit', '100', '--key', 'post')['task_id']
+        attempt = remote('B', 'take', task, '--version', '1', '--key', 'take')['attempt_id']
+        for purpose, state in [('submit', 'working'), ('dispute', 'submitted')]:
+            if purpose == 'dispute':
+                # Deliberately unrelated fixture, not a plaintext retry.
+                remote('B', 'submit', attempt, '--key', 'fixture', body=b'public fixture')
             output = self.root / purpose
-            receipt = self.cli('B', 'seal', purpose, attempt, self.public, output,
-                               '--fingerprint', self.fp, body=self.secret)
+            proof = self.cli('B', 'seal', purpose, attempt, self.public, output, '--fingerprint', self.fp, body=self.secret)
             ciphertext = output.read_bytes()
             self.assertNotIn(self.secret, ciphertext)
-            args = [purpose, attempt, '--key', purpose]
-            first = remote('B', *args, '--ciphertext-sha256', receipt['ciphertext_sha256'], body=ciphertext)
-            self.assertEqual(first, remote('B', *args, body=ciphertext))
-            view = remote('A', 'failures' if purpose == 'abandon' else 'show', task)
-            self.assertIn(ciphertext, encode(view))
+            # Local reading of already-held evidence does not require online disclosure.
+            field = 'submission' if purpose == 'submit' else 'dispute'
+            archive = encode({'attempt_id': attempt, field: {'body': ciphertext.decode()}})
+            opened = self.cli('A', 'open', purpose, attempt, body=archive)
+            self.assertEqual(opened, proof | {'body': self.secret.decode()})
+            remote('B', purpose, attempt, '--key', purpose, body=ciphertext, error='invalid_text')
+            view = remote('A', 'show', task)
+            self.assertEqual(view['state'], state)
+            self.assertNotIn(ciphertext, encode(view))
             self.assertNotIn(self.secret, encode(view))
-            opened = self.cli('A', 'open', purpose, attempt, body=encode(view))
-            self.assertEqual(opened, receipt | {'body': self.secret.decode()})
+            self.assertNotIn('arbitration', view)
 
     def test_member_recovery_and_sealed_retry(self):
         remote = self.start_encrypted_guild()
@@ -205,11 +206,11 @@ class PrivateBodies(ClientCase):
                       '--deposit', '100', '--key', 'post')['task_id']
         attempt = remote('B', 'take', task, '--version', '1', '--key', 'take')['attempt_id']
         a, b = self.root / 'A', self.root / 'B'
-        delivery = b / 'delivery.sealed'
-        seal = ('seal', 'submit', attempt, self.public)
+        note = b / 'failure.sealed'
+        seal = ('seal', 'abandon', attempt, self.public)
         pin = ('--fingerprint', self.fp)
-        proof = self.cli('B', *seal, delivery, *pin, body=self.secret)
-        submit = ('submit', attempt, '--key', 'deliver')
+        proof = self.cli('B', *seal, note, *pin, body=self.secret)
+        abandon = ('abandon', attempt, '--key', 'give-up')
         guard = ('--ciphertext-sha256', proof['ciphertext_sha256'])
 
         # Only the member file travels. No pin or decryption sidecar is available.
@@ -219,11 +220,11 @@ class PrivateBodies(ClientCase):
             backup.mkdir(mode=0o700)
             shutil.copy2(home / 'member.key', backup)
         retry_backup = self.root / 'B-retry'
-        shutil.copy2(delivery, retry_backup)
+        shutil.copy2(note, retry_backup)
 
-        remote('B', *submit, '--ciphertext-sha256', '', body=delivery.read_bytes(), error='invalid_ciphertext')
+        remote('B', *abandon, '--ciphertext-sha256', '', body=note.read_bytes(), error='invalid_ciphertext')
         # Treat the response as lost; only the test retains it for comparison.
-        receipt = remote('B', *submit, *guard, body=delivery.read_bytes())
+        receipt = remote('B', *abandon, *guard, body=note.read_bytes())
         for home, member in members.items():
             shutil.rmtree(home)
             shutil.copytree(self.root / (home.name + '-login'), home)
@@ -231,26 +232,26 @@ class PrivateBodies(ClientCase):
             for field in ('node_id', 'guild_id', 'member_id', 'credential_id'):
                 self.assertEqual(restored[field], member[field])
 
-        original = remote('A', 'show', task)
-        view = encode(original)
+        view = encode(remote('A', 'failures', task))
+        self.assertIn(retry_backup.read_bytes(), view)
+        self.assertNotIn(self.secret, view)
         for who in ('B', 'node'):
-            self.cli(who, 'open', 'submit', attempt, body=view, error='crypto_error')
+            self.cli(who, 'open', 'abandon', attempt, body=view, error='crypto_error')
         self.assertFalse((a / 'mlkem768.key').exists())
         self.assertTrue(self.cli('A', 'verify-key', self.public, *pin, '--private')['private_checked'])
-        opened = self.cli('A', 'open', 'submit', attempt, body=view)
+        opened = self.cli('A', 'open', 'abandon', attempt, body=view)
         self.assertEqual(opened, proof | {'body': self.secret.decode()})
 
         # Re-encrypting the same text changes the request, even for the same recipient.
         replacement = b / 'replacement.sealed'
         self.assertNotEqual(self.cli('B', *seal, replacement, *pin, body=self.secret), proof)
-        remote('B', *submit, *guard, body=replacement.read_bytes(), error='invalid_ciphertext')
-        remote('B', *submit, body=replacement.read_bytes(), error='idempotency_conflict')
-        shutil.copy2(retry_backup, delivery)
-        self.assertEqual(remote('B', *submit, *guard, body=delivery.read_bytes()), receipt)
-        self.assert_same_review(original, remote('A', 'show', task))
-        remote('A', 'accept', attempt, '--key', 'accept')
-        self.assertEqual(remote('B', *submit, *guard, body=delivery.read_bytes()), receipt)
-        for who, available in [('A', 500), ('B', 1500)]:
+        remote('B', *abandon, *guard, body=replacement.read_bytes(), error='invalid_ciphertext')
+        remote('B', *abandon, body=replacement.read_bytes(), error='idempotency_conflict')
+        shutil.copy2(retry_backup, note)
+        self.assertEqual(remote('B', *abandon, *guard, body=note.read_bytes()), receipt)
+        remote('A', 'cancel', task, '--version', '2', '--key', 'cancel')
+        self.assertEqual(remote('B', *abandon, *guard, body=note.read_bytes()), receipt)
+        for who, available in [('A', 1000), ('B', 1000)]:
             wallet = remote(who, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (available, 0))
 

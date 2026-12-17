@@ -34,6 +34,37 @@ class Arbitration(ContractCase):
         offer = self.call(self.a, 'propose', self.proposal)
         return self.ref | dict(offer_id=offer['event_id'], publisher_refund_g=100)
 
+    def test_default_personal_draw_excludes_parties_and_proxy_and_closes_evidence(self):
+        for who in (self.a, self.b, self.c):
+            self.call(who, 'volunteer-jury')
+        self.start_contract(DURATION)
+        self.assertTrue(self.claim['jury_ready'])
+        agent = self.call(self.c, 'me')['member_id']
+        grant = self.call(self.b, 'delegate', self.ref | dict(agent_id=agent, permission='submit', duration_seconds=30))
+        proxy = dict(delegation_id=grant['event_id'])
+        self.reject('invalid_text', self.c, 'proxy-submit', proxy | dict(body=' \nyonder:hpke:v1:private'))
+        self.call(self.c, 'proxy-submit', proxy | dict(body='private delivery'))
+        self.reject('invalid_text', self.a, 'dispute', self.ref | dict(body='yonder:hpke:v1:private'))
+        for jury in self.jurors:
+            self.reject('not_found', jury, 'show', self.task)
+        objection = self.ref | dict(body='private objection')
+        receipt = self.call(self.a, 'dispute', objection)
+        self.assertEqual(receipt, self.call(self.a, 'dispute', objection))
+        self.assertEqual(self.show()['arbitration']['case_id'], receipt['event_id'])
+        self.assertNotIn('private', str(self.call(self.c, 'show', self.task)))
+        for jury in self.jurors:
+            view = self.call(jury, 'show', self.task)
+            self.assertEqual(view['submission']['body'], 'private delivery')
+            self.assertEqual(view['dispute']['body'], 'private objection')
+        first, second, last = self.jurors
+        vote = self.ref | dict(case_id=receipt['event_id'], body='reason', publisher_refund_g=0)
+        self.call(first, 'vote', vote)
+        self.assertNotIn('private', str(self.call(first, 'show', self.task)))
+        self.call(second, 'vote', vote)
+        self.assertNotIn('private', str(self.call(last, 'show', self.task)))
+        self.assertEqual(self.show()['arbitration']['status'], 'appealable')
+        self.assert_ledger(6000)
+
     def test_all_roles_must_volunteer_at_post_and_take_including_reopened_attempts(self):
         options = self.extended_rules()
         for j in (self.jurors[0], self.reserves[0], self.reviewers[-1]):
@@ -272,9 +303,15 @@ class Arbitration(ContractCase):
 
     def test_no_retroactive_access(self):
         self.start_contract(DURATION)
+        j = self.jurors[0]
+        self.call(j, 'withdraw-jury')
         self.dispute()
+        self.assertFalse(self.show()['arbitration']['panel_formed'])
+        self.call(j, 'volunteer-jury', key='resume')
         self.reject('state_changed', self.a, 'arbitrate', self.request)
-        self.assertNotIn('private', str(self.call(self.jurors[0], 'show', self.task)))
+        for member in self.jurors:
+            self.assertNotIn('private', str(self.call(member, 'show', self.task)))
+        self.assert_ledger(6000)
 
     def test_evidence_is_scoped_to_pending_seat_and_ballot_is_final(self):
         self.start_contract(self.options)

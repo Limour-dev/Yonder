@@ -370,7 +370,7 @@ class Replay:
         if funding.version == 1:
             funding.panel = terms.get('arbitration')
             funding.subcontract = terms['allow_subcontract']
-            if funding.official or funding.parent or funding.subcontract:
+            if funding.official or 'juror_ids' not in (funding.panel or {}):
                 target = terms.get('member_filter', {}).get('target_member_id')
                 ready = len(self.disputes.eligible(task, self.volunteers) - {target}) >= 3
                 if funding.official:
@@ -378,7 +378,7 @@ class Replay:
                 else:
                     require(data['jury_ready'] is ready, 'tree jury at post')
                 funding.panel = dict(draw='volunteer-pool-v1', appeal_seconds=172800)
-            elif funding.panel is not None:
+            else:
                 check_panel(funding, terms, self.volunteers)
             funding.eligibility = Eligibility.published(self.db, funding, data, terms, self.members)
             funding.delegable = not funding.official and 'juror_ids' not in (funding.panel or {}) and funding.eligibility.unfiltered
@@ -499,9 +499,9 @@ class Replay:
             self.disputes.participate(task, actor)
             if funding.official or self.sponsors.get(task):
                 require(len(self.disputes.eligible(task, self.volunteers)) >= 3, 'public jury at take')
-            elif funding.parent or funding.subcontract:
+            elif 'draw' in funding.panel:
                 require(data['jury_ready'] is (len(self.disputes.eligible(task, self.volunteers)) >= 3), 'tree jury at take')
-            elif funding.panel:
+            else:
                 roster = {j for key in ('juror_ids', 'reserve_ids', 'appeal_juror_ids')
                           for j in funding.panel.get(key, ())}
                 require(actor not in roster, 'juror as worker')

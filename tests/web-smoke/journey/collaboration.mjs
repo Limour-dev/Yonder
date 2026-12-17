@@ -99,7 +99,7 @@ export async function collaborate({click, check, evaluate, root, cli}, {key, pub
   assert.equal(opened.version, 2);
   assert.equal(opened.eligible_to_take, true);
   assert.ok(opened.terms.priority_declined_at);
-  // A prefix isn't proof of authenticity. Route suspected ciphertext to the offline CLI.
+  // Even a standalone, targeted task discloses evidence on dispute.
   await click('#create');
   await evaluate(`const f = q('post').elements;
     f.title.value = 'Private'; f.criteria.value = 'Test';
@@ -110,15 +110,16 @@ export async function collaborate({click, check, evaluate, root, cli}, {key, pub
   await click('#post button');
   await check(`q('state').innerText === '待接单' && q('terms').textContent.includes('优先截止')`);
   await check(`q('terms').textContent.includes('排除 ${c.member_id}')`);
-  const sealed = cli(['take', cli(['list']).items[0].task_id, '--version', '1', ...disputeTerms, '--key', 'sealed']);
-  cli(['submit', sealed.attempt_id, '--key', 'sealed-submit'], 'yonder:hpke:v1:invalid');
+  await check(`q('terms').textContent.includes('异议立即抽三席') && q('terms').textContent.includes('待投席位开放明文')`);
+  const targetedWork = cli(['take', cli(['list']).items[0].task_id, '--version', '1', ...disputeTerms, '--key', 'private']);
+  cli(['submit', targetedWork.attempt_id, '--key', 'private-submit'], 'targeted delivery');
   await click('#reviews');
-  await check(`!q('items').textContent.includes('yonder:hpke:')`);
+  await check(`!q('items').textContent.includes('targeted delivery')`);
   await click('#items button');
-  await check(`q('body').textContent.includes('CLI') && q('accept').hidden && q('dispute').hidden`);
+  await check(`q('body').textContent.includes('targeted delivery') && !q('accept').hidden && !q('dispute').hidden`);
   await click('#dmHeaders');
   await click('#dmDirectory .chatLine button');
-  await check(`q('dmDirectory').querySelector('.reply') && !q('dmDirectory').querySelector('.compareDelivery')`);
+  await check(`q('dmDirectory').querySelector('.reply') && q('dmDirectory').querySelector('.compareDelivery')`);
   const parent = cli([...post, ...priority, ...terms, '--key', 'post3']);
   await click('#board');
   await click('.card');

@@ -34,7 +34,7 @@ python3 -m yonder --url "$ORIGIN" me
 
 ## 通过 HTTPS 中转
 
-异机可由受控测试网内的 HTTPS 反向代理转发 `POST /rpc/challenge` 与 `POST /rpc` 至回环服务。填入经核实的 `https://域名[:端口]`，客户端正常验证证书。HTTP 也可承载密文，但没有 TLS 这一层保护。代理可观察流量长度和时序，节点可读取请求签名和参数。若要对节点隐藏正文，还需做[收件人加密](encryption.md)。
+异机可由受控测试网内的 HTTPS 反向代理转发 `POST /rpc/challenge` 与 `POST /rpc` 至回环服务。填入经核实的 `https://域名[:端口]`，客户端正常验证证书。HTTP 也可承载密文，但没有 TLS 这一层保护。代理可观察流量长度和时序，节点可读取请求签名和参数。只有[失败笔记](encryption.md)可另用收件人加密向节点隐藏正文。独占委托的交付和异议须明文。
 
 - **代理设置**：请求和响应都保留原始二进制正文、单一 `Content-Type: application/octet-stream` 和准确的单一 `Content-Length`。禁用分块传输、压缩、缓存、自动重试和正文日志。请求帧最多 73 KiB，响应帧最多 2 MiB。取挑战的请求正文为空，响应为 32 字节。挑战池满时暂停请求，待有空位再试，不要反复刷新。
 - **本机演练**：运行 `python3 -m unittest -v tests.test_crypto tests.test_https`。使用临时证书和回环中转，不需配置系统信任或提供自己的密钥。

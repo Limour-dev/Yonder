@@ -111,8 +111,7 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   const privateCase = cli([...post, ...disputeTerms, '--key', 'private-case']);
   const privateWork = cli(['take', privateCase.task_id, '--version', '1', ...disputeTerms, '--key', 'private'], '', 'C').attempt_id;
   cli(['submit', privateWork, '--key', 'private-submit'], 'hidden delivery', 'C');
-  // Only standalone contracts without arbitration accept a sealed objection.
-  const privateReason = cli(['dispute', privateWork, '--key', 'private-dispute'], 'yonder:hpke:v1:invalid');
+  const privateReason = cli(['dispute', privateWork, '--key', 'private-dispute'], 'hidden reason');
   const hidden = cli(['propose', privateWork, '--after-id', privateReason.event_id, '--publisher-refund', '0', '--key', 'private-offer']);
   await click('#court');
   await check(`q('heading').textContent.includes('法庭') && q('items').textContent.includes('异议中')`);
@@ -123,6 +122,6 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   await login('C');
   await click('#court');
   await click('.card');
-  await check(`q('caseDetails').textContent.includes('${hidden.event_id}') && q('caseDetails').textContent.includes('疑似加密')`);
-  await check(`!q('caseDetails').textContent.includes('yonder:hpke:') && q('settle').hidden && q('propose').hidden`);
+  await check(`q('caseDetails').textContent.includes('${hidden.event_id}') && q('caseDetails').textContent.includes('hidden reason')`);
+  await check(`q('caseDetails').textContent.includes('本轮未组成裁判席') && !q('settle').hidden && !q('propose').hidden`);
 }

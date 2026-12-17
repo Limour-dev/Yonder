@@ -285,7 +285,7 @@ function renderList(action, before, page, filters = {}, stale = false) {
     choice.textContent = page.volunteering ? '已报名仲裁 · 退出报名' : '自愿报名仲裁';
     choice.onclick = () => {
       if (!confirm(page.volunteering ? '退出后不接受新签约或新抽席。已入席或已签约的预定席位不变，请另行回避。' :
-        '允许新合同公开列名，也参加公款、公众追加、分包主单与子单的随机抽席？遇到利益冲突请回避。')) return;
+        '允许新合同公开列名，也参加包括个人单在内的独占委托的随机抽席？遇到利益冲突请回避。')) return;
       run(() => write(page.volunteering ? 'withdraw-jury' : 'volunteer-jury', {}, () => list('jury')));
     };
   }

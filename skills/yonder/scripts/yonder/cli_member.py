@@ -20,7 +20,7 @@ def membership(commands):
     verify.add_argument('public', type=Path, help='node or recipient public key file')
     verify.add_argument('--fingerprint', required=True, help='independently verified public key SHA-256')
     verify.add_argument('--private', action='store_true', help='require matching member or RPC node private key')
-    seal = commands.add_parser('seal', help='encrypt UTF-8 stdin locally before submission')
+    seal = commands.add_parser('seal', help='encrypt UTF-8 stdin locally (only abandon accepts ciphertext online)')
     unseal = commands.add_parser('open', help='decrypt one body locally from show or failures JSON on stdin')
     for command in (seal, unseal):
         command.add_argument('purpose', choices=('submit', 'abandon', 'dispute'))
@@ -89,7 +89,7 @@ def economy(commands):
     for command in (restrict, delegate):
         command.add_argument('--duration-seconds', type=int, required=True)
     revoke_grant = commands.add_parser('revoke-delegation', help='revoke my unused grant')
-    proxy_submit = commands.add_parser('proxy-submit', help='deliver stdin for the authorizing worker')
+    proxy_submit = commands.add_parser('proxy-submit', help='deliver plaintext for the worker; pending jurors may read it')
     proxy_extend = commands.add_parser('proxy-extend', help='lock additional deposit for the authorizing worker')
     proxy_extend.add_argument('--add-deposit', dest='add_deposit_g', type=int, required=True)
     for command in (revoke_grant, proxy_submit, proxy_extend):

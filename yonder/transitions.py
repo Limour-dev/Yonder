@@ -438,8 +438,7 @@ def advance(db, row, actor, action, data, event, now):
     terms = json.loads(row['terms'])
     screening = {}
     total = row['total_deposit_g']
-    if ('arbitration' in terms and action in ('submit', 'dispute', 'vote', 'appeal')
-            and data['body'].startswith('yonder:hpke:')):
+    if action in ('submit', 'dispute', 'vote', 'appeal') and data['body'].lstrip().startswith('yonder:hpke:'):
         raise Problem('invalid_text', 'arbitration requires plaintext evidence and reasons')
     if action in DISPUTE_ACTIONS:
         return attempt, negotiate(db, row, actor, action, data, event, now, terms)

@@ -705,7 +705,7 @@
             <label>执行时限（秒）<input name="duration_seconds" type="number" min="1" max="604800" placeholder="默认 86400（24 小时）"></label>
             <label>每次延期（秒）<input name="extension_seconds" type="number" min="1" max="604800" placeholder="默认与执行时限相同"></label>
             <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包</label>
-            <label>仲裁员（可选）· 全员须先在「待我仲裁」报名；不能分包或用于子单<input name="juror_ids" placeholder="三名独立成员 ID，用空格分隔；分包及公款单留空自动抽席"></label>
+            <label>仲裁员（可选）· 全员须先在「待我仲裁」报名；不能分包或用于子单<input name="juror_ids" placeholder="三名独立成员 ID，用空格分隔；留空则异议自动抽席"></label>
             <label>候补顺序（可选）<input name="reserve_ids" placeholder="一至三名成员 ID，用空格分隔，两轮共用"></label>
             <label>每席可补选前等待（秒）<input name="replacement_seconds" type="number" min="1" max="2147483647" placeholder="与候补名单一起填写"></label>
             <label>申诉复审员（可选）<input name="appeal_juror_ids" placeholder="另三名独立成员 ID，用空格分隔"></label>

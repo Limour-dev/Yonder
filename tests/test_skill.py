@@ -1069,6 +1069,9 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertNotIn('核对地图图例与译名。' * 4, page)
         row, = [block for block in page.split('\n\n') if '北港 Straße' in block]
         code = next(line.split()[0] for line in row.splitlines() if '地名校对' in line)
+        preview = self.visit('show', code)
+        self.assertIn('目前独立志愿者不足三人', preview)
+        self.assertIn('异议即抽席，待投者可读明文交付和异议', preview)
         detail = self.visit('--detail', 'show', code)
         self.assertIn(target, detail)
         self.assertIn('附上对应页码。' * 30, detail)

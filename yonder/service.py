@@ -596,11 +596,11 @@ def mutate(db, actor, action, data, guild, event, now):
             if 'juror_ids' in data:
                 raise Problem('invalid_fields', 'official tasks draw independent volunteers; omit named panels')
             jury_pool.commit_rules(db, None, actor, terms, data.get('target_member_id'))
-        elif terms['allow_subcontract'] or 'parent_attempt_id' in data:
+        elif 'juror_ids' in data:
+            terms['arbitration'] = arbitration.options(db, actor, data, {})
+        else:
             terms['arbitration'] = jury_pool.RULES.copy()
             screening['jury_ready'] = jury_pool.sufficient(db, root, actor, terms, data.get('target_member_id'))
-        elif 'juror_ids' in data:
-            terms['arbitration'] = arbitration.options(db, actor, data, terms.get('official', {}))
         seq = db.execute('''INSERT INTO tasks(id,root_task_id,publisher,version,state,created_at,open_until)
                             VALUES (?,?,?,1,'open',?,?)''', (task, root, actor, now, terms['open_until'])).lastrowid
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',

@@ -746,7 +746,10 @@ class TwoClients(ClientCase):
         self.assertEqual(self.inspect(self.guild)['arbitration_timers']['earliest_deadline_at'], receipt['release_at'])
         self.restore_snapshot('waiting', '--resume-timers')
         self.assertEqual(self.cli('B', *args, body=b'no reply'), receipt)
-        timer = self.cli('A', 'show', task)['auto_release']
+        restored = self.cli('A', 'show', task)
+        self.assertEqual(restored['arbitration']['case_id'], receipt['event_id'])
+        self.assertFalse(restored['arbitration']['panel_formed'])
+        timer = restored['auto_release']
         self.assertEqual((timer['release_at'], timer['publisher_refund_g']), (receipt['release_at'], 500))
         self.check_dispute_assets(1000, 1000)
 

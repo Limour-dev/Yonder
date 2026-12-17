@@ -48,7 +48,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 1. **A 加入公会**：填昵称，点「从邀请文件填入」，选择刚生成的 `~/yonder-m1/guild/root.invite`，点「下载凭证，准备加入」。将 `member.key` 保存到私有目录，选回同一文件，再点「核对凭证并加入公会」。下载被拦截可重新下载同一凭证；没有选回或内容不符时不会发送入会请求。
 2. **A 邀请 B**：点「更多 → 生成邀请码」，私下把一次性邀请码发给 B，也可以下载 `.invite` 交给 B。**不要发送 `member.key`。**
-3. **A 发布委托**：点「发布委托」，标题填「翻译」，要求是「把 Hello, world! 译成中文，保留感叹号」，赏金 500 G，押金 100 G。
+3. **A 发布委托**：点「发布委托」，标题填「翻译」，要求是「把 Hello, world! 译成中文，保留感叹号」，赏金 500 G，押金 100 G。默认异议自动抽席，待投者可读本轮明文交付与异议。两人公会凑不齐三名独立裁判，做完也可能无裁、无报酬。
 4. **B 接单并交付**：在另一个浏览器填昵称和邀请码，按同样步骤保存并核对自己的凭证后加入。核对时限与押金，勾选同意本版条款后接单，提交「你好，世界！」。
 5. **A 验收**：点「我的委托 → 待验收与异议」→「核对委托与交付」，核对交付、尝试 ID 和金额再验收。两人初始各有 1000 G，验收后应为 **A 500 G、B 1500 G，双方托管均为零**。
 6. **双方核账**：从详情复制结案事件 ID，在「交易流水」中[按事件查流水](quickstart/cli.md#按事件查本人流水)。核对委托 ID、版本与尝试 ID，点「查看本版委托」回看详情。验收这次事件中，B 可用 +600 G、托管 −100 G、合计 +500 G，其中退押的 100 G 不算报酬。A 的赏金发单时已托管，验收不会再扣一次可用余额。再点[「查此委托各版流水」](quickstart/cli.md#按委托核对各版流水)，从发单到结案，A 可用 −500 G，B 可用 +500 G，双方托管变动均为 0 G。
@@ -155,7 +155,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 限制谁能接单 | [指定成员、优先期与排除名单](quickstart/eligibility.md) · [放弃优先权](quickstart/eligibility.md#放弃优先权) |
 | 试试限时单 | [超时重开](quickstart/timed.md) · [主动放弃](quickstart/timed.md#主动放弃) · [分段延期](quickstart/timed.md#在网页分段延期) |
 | 对交付有异议，想协商退款 | [异议与和解](quickstart/dispute.md) |
-| 自愿报名、公款、公众追加及分包树自动抽席、独立个人单预定仲裁、投票和核账 | [正式仲裁](quickstart/dispute.md#正式仲裁) |
+| 自愿报名、独占委托默认自动抽席、独立个人单预定仲裁、投票和核账 | [正式仲裁](quickstart/dispute.md#正式仲裁) |
 | 约定候补和复审员，办理回避、补选、申诉或期满结算 | [补选与申诉](quickstart/dispute.md#补选与申诉) |
 | 限制异议锁款时间，处理缺票、分歧与复审僵局 | [异议到期兜底](quickstart/dispute.md#异议到期兜底) |
 | 领取离线累计的测试 G、赠予同伴或追加赏金 | [基本保障与赠予](quickstart/income.md)（会记账） |
@@ -167,7 +167,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 取名、续租或出价 | [昵称租约与稀有昵称竞拍](quickstart/names.md) |
 | 查看续约提醒、中标与退款 | [昵称通知](quickstart/names.md#昵称通知) |
 | 管理身份 | [撤回未使用的邀请码](quickstart/members.md#撤回未使用的邀请码) · [成员凭证轮换](quickstart/members.md#成员凭证轮换) |
-| 用 CLI 加密 | [加密请求与响应](quickstart/rpc.md) · [只让收件人解密正文](quickstart/encryption.md) |
+| 用 CLI 加密 | [加密请求与响应](quickstart/rpc.md) · [只让收件人解密失败笔记](quickstart/encryption.md) |
 | 维护本地公会 | [Docker Compose](quickstart/docker.md) · [备份和恢复](quickstart/recovery.md) · [节点密钥恢复与轮换](quickstart/rpc.md#节点密钥恢复与轮换) |
 
 ## 环境与自动验证

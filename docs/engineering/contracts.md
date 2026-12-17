@@ -24,9 +24,9 @@
 
 - `dispute` 传 `attempt_id` 和 `body`，按提交唯一写入 `disputes`。`effective_tasks` 视图把有异议的待验收单显示为 `disputed`，读写共用。`propose` 传 `attempt_id`、`publisher_refund_g` 和 `after_id`（最新方案或首提时的异议事件 ID），`offers` 每个前序事件最多一个后继。`settle` 指定同一尝试、金额和最新 `offer_id`，仅对方可确认。`accept` 与 `settle` 共用按尝试唯一的结算索引。
 - 网页[协商和解](../quickstart/dispute.md#在网页协商和解)用 `show` 返回的本轮交付和异议详情。确认只提交页面展示的尝试 ID、提案 ID 和退款额，不从改价输入框取值，也不在冲突后自动改用新提案。`submission.body` 或 `dispute.body` 有密文前缀时不提供网页协商操作；这只是入口提示，不验证密文。
-- `volunteer-pool-v1`：官方单、含公众追加的版本、允许分包的主单以及所有子单不接收预定名单。`dispute` 同时是初审案件，`appeal` 为复审案件，未凑齐三席也保留案件和到期时钟。以服务端随机事件 ID 和成员 ID 的 `SHA256(event_id + ':' + member_id)` 升序取前三，回避用新事件取一名。不能保证节点自身诚实生成随机数，也无法识别所有线下关联。
+- `volunteer-pool-v1` 是所有独占委托的默认条款。官方单、含公众追加的版本、允许分包的主单以及所有子单不接收预定名单。`dispute` 同时是初审案件，`appeal` 为复审案件，未凑齐三席也保留案件和到期时钟。以服务端随机事件 ID 和成员 ID 的 `SHA256(event_id + ':' + member_id)` 升序取前三，回避用新事件取一名。不能保证节点自身诚实生成随机数，也无法识别所有线下关联。
 - `tasks.root_task_id` 用于整树检索，审计按原父尝试独立回推校验。抽席排除本案已入席者，以及整树的发布者、授权人、追加者、历任接单者和代理。案件未结时，已入席者不得再接、代理同树任务或向主单追加。审计按事件序重建关系、报名和席位。
-- `show.jury_ready` 对待接抽席单按当前查看者接单估算。无公众追加的自筹分包树合同，`post`、`take` 也在同一写锁内复核并将该布尔值写入收据，前者排除指定对象，后者排除实际接单者。人手不足仍可签约，但公款或公众追加仍强制三人门槛。
+- `show.jury_ready` 对待接抽席单按当前查看者接单估算。个人出资且无追加的抽席合同，`post`、`take` 也在同一写锁内复核并将该布尔值写入收据，前者排除指定对象，后者排除实际接单者。人手不足仍可签约，但公款或公众追加仍强制三人门槛。
 - 初审、候补和复审员默认未报名。`volunteer-jury` / `withdraw-jury` 只接受本人空参数写入；按 `events.rowid` 最新一条确定意愿，不按时间戳排序。发单、每次接单在写锁内复核全名单，并排除本单公款授权人。退出不改变已签尝试，`recuse` 不依赖候补或替换等待期；只有当事人请求替换才要求有候补且已等满。
 - [正式仲裁](../quickstart/dispute.md#正式仲裁)的预定名单逐次签名。`arbitrate`、`appeal` 分别以事件 ID 立案，`arbitration_seats` 固定当轮三席。`recuse`、`replace-juror` 追加 `seat_departures` 与按序递补的席位，不改已有选票。`jury`、`show`、投票和退席共用 `pending_seats`，投过票、已退席、已初裁或已结案均不可再读证据。`ballots` 以尝试和仲裁员为唯一键，按案件分别计票。
 - 约定申诉时，初裁与决定票一同写 `initial_decisions`，退款为 NULL 表示三票分歧。`appeals` 每次尝试至多一条，复审只有产生新多数才能替代有效初裁。终局决定票或初审多数的到期执行与系统 `award-dispute` 事件、转账和任务完成同事务提交。`release_once` 与验收、无异议领款和和解共用，重放用原请求键，核账用 `closing_event_id`。见[补选与申诉](../quickstart/dispute.md#补选与申诉)。
