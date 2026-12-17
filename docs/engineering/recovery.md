@@ -15,6 +15,8 @@
 ## 发布快照与逐项核对
 
 - `backup` 在目标目录旁用私有临时目录复制数据库，暂存文件不使用 `inspect`、`serve` 识别的库名。关闭复制连接后，只读重开暂存文件，对同一快照检查完整性、外键与账本；通过并关闭连接后，独占创建目标目录，再在同一文件系统内改名发布 `guild.sqlite3`。文件改名与创建目录不是同一步，不能用目录存在代替命令成功退出。
+- [定时加密归档](../quickstart/recovery.md#定时加密归档)在公会目录中暂存同样的核账副本，向归档目录分块写密文。`backup`、归档与解包都先同步文件，改名后在 POSIX 同步目标目录和父目录。后两步失败时可能已能看到目标，不能据此判定成功。
+- `guild.yba` v1 的头依次为 `Yonder archive v1` 与一个零字节、12 字节随机 nonce、1136 字节 HPKE 包（ML-KEM-768 / HKDF-SHA256 / AES-256-GCM，info 为含零字节的格式标识，明文为本包随机 32 字节内容钥）。随后是以整个头为附加认证数据的 AES-256-GCM 数据库密文和 16 字节标签。解包只写私有暂存文件；通过标签和独立收据中的整包 SHA-256 校验后才交给 SQLite 核账。公钥加密不认证备份来源，也不判断新旧。
 - `inspect` 在同一个只读事务中检查数据库、计时和[指定凭证与邀请的状态](../quickstart/recovery.md#启动前只读核对撤权)。只按收据 ID 查 `credentials.revoked_at` 和注册时使用的 `invite_status`，不返回摘要，不通过 HTTP 开放。完整性检查无法判断备份是否包含最后一次撤权，须与库外留存的收据核对。
 - `inspect --event-id` 在上述事务中按 `events.id` 主键查[收据是否存在](../quickstart/recovery.md#启动前只读核对收据)。`event_states` 只含指定 ID 的 `present` 或 `missing`，未指定时省略。独立核账会读取资金事件的 `result`，但不导出收据，也不与库外副本比较内容。
 - `inspect --attempt-id` 在同一事务内按 `effective_attempts.id` 查[指定尝试](../quickstart/recovery.md#启动前只读核对限时尝试)。复用 `attempts` 的分类与押金流水查询，按报告的 `as_of` 判断是否待超时。放弃和超时只关联本轮版本加一的合同，不从任务当前版本推断。报告不含委托 ID、成员、标题或私密正文。

@@ -2,7 +2,7 @@
 
 [最新交接](index.md) · [各项验收标准](../14-genesis-readiness.md) · [已定方向与待决事项](../09-decisions.md)
 
-**暂停创世。D26 聚落预算已用 15/15，剩余 0 次，到此停止。** 见[最后交接 272](engineering/272-settlement-cleanup.md)和[范围交接 258](engineering/258-settlement-scope.md)。[必验项 A](../14-genesis-readiness.md#聚落验收范围)中 G5.2–3、G6 仍有缺口，须另行确认后续安排。
+**暂停创世。D26 聚落预算追加 5 次（15 → 20），已用 16/20，剩余 4 次。** 见[交接 273](recovery/273-archive.md)和[范围交接 258](engineering/258-settlement-scope.md)。继续按[必验项 A](../14-genesis-readiness.md#聚落验收范围)补 G5.2–3、G6。
 
 ## 「继续开发」提交计划
 
@@ -25,8 +25,9 @@
 | #13 | [按要求统一整数 ID 和 JSON 十六进制传输，v82 升级复验](engineering/270-integer-ids.md)。 |
 | #14 | [按要求压缩枚举、时间和摘要，v83 升级复验](engineering/271-compact-storage.md)。 |
 | #15 | [按要求清理旧结算、冗余存储和测试分支，v84 复核与缺口](engineering/272-settlement-cleanup.md)。预算用尽，未授权创世。 |
+| #16 | 追加 5 次后的首轮：[定时加密归档、落盘与隔离恢复](recovery/273-archive.md)。验证撤权、遗忘、计时、原键重试和失败拒绝。 |
 
-**预算已用尽，不补第 16 次。** 后续「继续开发」不自动续额，也不包含推送或创世授权。
+每轮默认一次本地提交，不另做规划提交。A 完成、无可独立推进项或到 #20 即停，报告未验项和阻塞。后续「继续开发」不自动续额，不包含推送或创世授权。
 
 ## 证据索引
 
@@ -39,7 +40,7 @@
 | G2 演进 | 通用政策演进后置 B | G2.1、G2.2（A）：[隔离升级与失败回退、D22 核账](engineering/265-upgrade.md)，[v79](identity/266-recovery.md)、[v80](recovery/268-outages.md)、[v81](engineering/269-cleanup.md)、[v82](engineering/270-integer-ids.md)、[v83](engineering/271-compact-storage.md)、[v84 重验](engineering/272-settlement-cleanup.md)；后续改表须重验 |
 | G3 身份 | D24 多方管理恢复后置 B；未演练跨域换址 | G3.1、G3.2（A）：[本人恢复与旧钥、会话撤销，管理职责和回避](identity/266-recovery.md) |
 | G4 安全 | 恶意负载及规模压力后置 C；自动加密备份见 G5 | G4.1、G4.2（A）：[入口限流、20 个合成身份结算、日志和快照边界](performance/267-admission.md)、[D23 免费配额与昵称](engineering/269-cleanup.md) |
-| G5 运维 | G5.2 持久化与运行、G5.3 空机恢复；跨故障域零丢失后置 B | G5.1（A）：[经核实的停机顺延一次、异常冻结与重启](recovery/268-outages.md) |
+| G5 运维 | G5.2–3 恢复点足够新、唯一写入者与运行故障处置仍待验；跨故障域零丢失后置 B | G5.1（A）：[经核实的停机顺延一次、异常冻结与重启](recovery/268-outages.md)；G5.2–3 部分：[定时加密归档、分钥和空目录恢复核对](recovery/273-archive.md) |
 | G6 复核 | G6.1 候选版验收、G6.2 提交创世决定 | — |
 
-下一步：不自动续额。若另行授权，先补 G5.2–3 的隔离灾备实测，再安排 G6 跨环境见证。未验收不算通过。
+下一步 #17：补 G5 恢复点与唯一写入者验证，覆盖备份后新增写入、旧服务误重启和证据不足时拒绝结算；再安排 G6 候选版本复核与跨环境见证。未验收不算通过。

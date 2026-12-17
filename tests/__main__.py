@@ -16,7 +16,7 @@ ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'tests/compose_smoke.py'}
 BUNDLE = {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_cooperation'}
 CLIENTS = {'tests.test_skill', 'tests.test_cooperation', 'tests.test_collective', 'tests.test_resident', 'tests.test_crypto',
-           'tests.test_identity', 'tests.test_https', 'tests.test_recovery',
+           'tests.test_identity', 'tests.test_https', 'tests.test_recovery', 'tests.test_archive',
            'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_names.NameCLI', 'tests.test_market.MarketCLI',
            'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
            'tests.test_rotate.RotateCLI'}
@@ -69,9 +69,9 @@ IMPACT = {
                          *DISPUTE_CLI, *SUBCONTRACT,
                          'tests.test_cli.TwoClients.test_worker_claim_after_snapshot_and_replay'},
     'yonder/fund.py': {*AUDIT, 'tests.test_fund', 'tests.test_income', 'tests.test_arbitration', 'tests.test_cancel', 'tests.test_identity'},
-    'yonder/memory.py': {'tests.test_memory', 'tests.test_service', 'tests.test_identity',
+    'yonder/memory.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_service', 'tests.test_identity',
                          'tests.test_resident.InstalledResident'},
-    'yonder/memory_client.py': {'tests.test_memory', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
+    'yonder/memory_client.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
     'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_resident.InstalledResident'},
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial',
                           'tests.test_cooperation', 'tests.test_spaces.Experiments'},
@@ -121,6 +121,7 @@ IMPACT = {
     'yonder/client_paths.py': CLIENTS,
     'yonder/transport.py': CLIENTS | {'tests.test_server'},
     **{f'yonder/cli_{name}.py': CLIENTS for name in ('member', 'pages', 'social', 'tasks')},
+    'yonder/archive.py': {'tests.test_archive', 'tests.test_backup.BackupPublication'},
     'yonder/server.py': SERVER,
     'yonder/sessions.py': SERVER,
     'yonder/writer.py': SERVER,

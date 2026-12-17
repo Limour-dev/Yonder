@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/recovery.md) · [恢复步骤](../../quickstart/recovery.md)
 
+- [273 · G5 定时加密归档与隔离恢复](273-archive.md)
 - [268 · G5.1 停机补时与异常冻结](268-outages.md)
 - [236 · G0.4 备份发布与恢复开服前独立核账](236-audited-recovery.md)
 - [058 · 成员换机与重试前核对密文](058-member-recovery.md)

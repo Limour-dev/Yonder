@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 from time import time_ns
 from hashlib import sha256
 from pathlib import Path
+import os
 import sqlite3
 from tempfile import TemporaryDirectory
 import secrets
@@ -131,29 +132,56 @@ def check_snapshot(db):
         raise ValueError('ledger audit could not complete') from None
 
 
-def backup(directory: Path, target: Path):
-    if target.exists() or target.is_symlink():
-        raise FileExistsError(f'backup target already exists: {target}')
-    # A killed process can leave the staging directory behind. Neither inspect
-    # nor serve should recognize even a complete but unchecked copy there.
-    with TemporaryDirectory(dir=target.parent, prefix='.yonder-backup-') as staging:
+def sync_directory(directory):
+    if os.name == 'posix':
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def audit_file(path):
+    with _connect(path, readonly=True) as snapshot:
+        snapshot.execute('BEGIN')
+        check_snapshot(snapshot)
+
+
+@contextmanager
+def audited_copy(directory, parent):
+    # Neither inspect nor serve should recognize an abandoned staging file.
+    with TemporaryDirectory(dir=parent, prefix='.yonder-backup-') as staging:
         path = Path(staging) / 'pending.sqlite3'
         with connect(directory, readonly=True) as db:
             private_file(path).close()
             with closing(sqlite3.connect(path)) as snapshot:
                 db.backup(snapshot)
         # Audit the completed file, not the live database, which may already be newer.
-        with _connect(path, readonly=True) as snapshot:
-            snapshot.execute('BEGIN')
-            check_snapshot(snapshot)
-        # Reserve the name exclusively even if another backup raced the copy.
-        # Renaming a directory directly could replace an existing empty one.
-        target.mkdir(mode=0o700)
-        try:
-            path.rename(target / DB_NAME)
-        except OSError:
-            target.rmdir()
-            raise
+        audit_file(path)
+        yield path
+
+
+def publish_copy(path, target, name=DB_NAME):
+    """Move an already synced file to a fresh directory on the same filesystem."""
+    # Reserve the name exclusively even if another backup raced the copy.
+    # Renaming a directory directly could replace an existing empty one.
+    target.mkdir(mode=0o700)
+    try:
+        path.rename(target / name)
+    except OSError:
+        target.rmdir()
+        raise
+    sync_directory(target)
+    sync_directory(target.parent)
+
+
+def backup(directory: Path, target: Path):
+    if target.exists() or target.is_symlink():
+        raise FileExistsError(f'backup target already exists: {target}')
+    with audited_copy(directory, target.parent) as path:
+        with path.open('rb+') as f:
+            os.fsync(f.fileno())
+        publish_copy(path, target)
 
 
 class Problem(Exception):
