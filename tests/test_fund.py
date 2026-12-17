@@ -129,6 +129,8 @@ class Fund(GuildTest):
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.report()['items'][0]['refund_to'], 'budget:' + self.project['budget_id'])
         self.assertEqual(self.call(self.c, 'wallet')['available_g'], 1251)
+        for actor, owned in ((self.a, 1000), (self.b, 1000), (self.c, 1251)):
+            self.assertEqual(self.call(actor, 'ubi')['owned_g'], owned)
         self.check_fund(200, 449, 0, 251)
 
     def test_personal_fallback_separates_sponsorship_and_replenishes_public_fund(self):
@@ -143,6 +145,8 @@ class Fund(GuildTest):
         row, = self.call(self.a, 'history', dict(before=0, payments=True))['items']
         self.assertEqual((row['amount_g'], row['treasury_g'], row['sponsored_g'], row['prior_forfeit_g']), (50, 500, 50, 0))
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1050)
+        for actor, owned in ((self.a, 500), (self.b, 1050), (self.c, 950)):
+            self.assertEqual(self.call(actor, 'ubi')['owned_g'], owned)
         info = self.call(self.c, 'fund', dict(before=0))
         self.assertEqual((info['initial_g'], info['treasury_g'], info['available_g']), (900, 500, 1400))
         self.assert_ledger(3900)

@@ -73,6 +73,55 @@ class Income(ContractCase):
         self.assert_ledger(2000)
 
 
+class TreasuryOnly(ContractCase):
+    def close_to_fund(self):
+        self.start_contract({})
+        self.call(self.b, 'submit', self.ref | dict(body='work'))
+        self.call(self.a, 'dispute', self.ref | dict(body='objection'))
+        self.now = at(3 * DAY)
+        before = self.call(self.a, 'ubi')
+        self.assertEqual((before['owned_g'], before['pending_g']), (self.grant_g, 0))
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        wallet = self.call(self.a, 'wallet')
+        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (self.grant_g - 500, 0))
+        self.assertEqual(self.call(self.a, 'fund', dict(before=0))['treasury_g'], 500)
+        self.assertFalse(self.call(self.a, 'history', dict(before=0, payments=True))['items'])
+        self.assertEqual(self.call(self.b, 'ubi')['owned_g'], self.grant_g)
+        self.assert_ledger(2 * self.grant_g)
+        self.reject('ubi_limit', self.a, 'claim-ubi', dict(amount_g=1))
+        self.now = at(4 * DAY)
+        info = self.call(self.a, 'ubi')
+        return info['owned_g'], info['pending_g'], info['giftable_g']
+
+
+class TreasuryIncome(TreasuryOnly):
+    grant_g = 3000
+
+    def test_accrual_resumes_at_close_not_post(self):
+        self.assertEqual(self.close_to_fund(), (2500, 10, 0))
+        self.reject('ubi_limit', self.a, 'claim-ubi', dict(amount_g=11))
+        claim = self.a, 'claim-ubi', dict(amount_g=10)
+        receipt = self.call(*claim)
+        self.assertEqual(self.call(*claim), receipt)
+        info = self.call(self.a, 'ubi')
+        self.assertEqual((info['owned_g'], info['pending_g']), (2510, 0))
+        self.assert_ledger(6010)
+
+
+class TreasuryGiving(TreasuryOnly):
+    grant_g = 5200
+
+    def test_spent_reward_no_longer_funds_gifts_or_sponsorships(self):
+        self.assertEqual(self.close_to_fund(), (4700, 0, 0))
+        task = self.call(self.b, 'post', POST)
+        gift = dict(member_id=self.call(self.b, 'me')['member_id'], amount_g=1)
+        top_up = dict(task_id=task['task_id'], version=1, amount_g=1)
+        self.reject('gift_limit', self.a, 'gift', gift)
+        self.reject('gift_limit', self.a, 'sponsor', top_up)
+        self.assert_ledger(10400)
+
+
 class CoincidentLimits(GuildTest):
     policy = dict(unclaimed_cap_g=5, asset_limit_g=1005)
 
@@ -197,6 +246,7 @@ class Giving(GuildTest):
         for actor in (self.a, self.b):
             self.assertEqual(self.call(actor, 'ubi')['giftable_g'], 100)
             self.assertEqual(self.call(actor, 'wallet')['available_g'], 1000)
+            self.assertEqual(self.call(actor, 'ubi')['owned_g'], 1000)
         rows = self.call(self.b, 'history', self.task | dict(before=0))['items']
         self.assertEqual([(t['kind'], t['event_task']['version']) for t in rows],
                          [('sponsor_refund', 3), ('sponsor', 2)])

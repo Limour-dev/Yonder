@@ -140,6 +140,8 @@ class Dispute(ContractCase):
         self.assertEqual(self.call(self.a, 'show', self.task)['state'], 'completed')
         self.assertEqual(self.call(self.a, 'wallet')['available_g'], 600)
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1400)
+        self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 600)
+        self.assertEqual(self.call(self.b, 'ubi')['owned_g'], 1400)
         self.assert_ledger(2000)
 
     def test_replacing_offer_races_confirmation(self):
@@ -183,6 +185,8 @@ class Dispute(ContractCase):
             for table in ('disputes', 'offers'):
                 with self.assertRaisesRegex(sqlite3.IntegrityError, 'immutable'):
                     db.execute(f'DELETE FROM {table}')
+        for actor in (self.a, self.b):
+            self.assertEqual(self.call(actor, 'ubi')['owned_g'], 1000)
         self.assert_ledger(2000)
 
     def test_dispute_races_accept(self):

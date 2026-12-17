@@ -20,10 +20,15 @@ CHANGES = '''
         WHERE t.source IN (SELECT id FROM accounts WHERE owner=?1)
           AND +t.kind IN ('gift','bounty_pay','forfeit','name_rent','memory_rent')
         UNION ALL
-        SELECT p.seq,coalesce(r.amount_g,0)-f.amount_g,0,0
-        FROM transfers f JOIN transfers p ON p.kind='pay' AND p.reference=f.reference
-        LEFT JOIN transfers r ON r.kind='return' AND r.reference=p.source
+        -- Both pay and treasury can occur in one closing event. Charge the
+        -- personal stake net of its refund once, not the whole reward pool.
+        SELECT coalesce(p.seq,t.seq),coalesce(r.amount_g,0)-f.amount_g,0,0
+        FROM transfers f
+        LEFT JOIN transfers p ON p.kind='pay' AND p.reference=f.reference
+        LEFT JOIN transfers t ON t.kind='treasury' AND t.reference=f.reference
+        LEFT JOIN transfers r ON r.kind='return' AND r.reference=f.destination
         WHERE f.source='wallet:' || ?1 AND +f.kind='fund'
+          AND (p.seq IS NOT NULL OR t.seq IS NOT NULL)
         UNION ALL
         SELECT max(s.seq,coalesce(l.seq,0)),iif(l.seq IS NULL,0,-s.amount_g),0,
                iif(l.seq IS NULL,s.amount_g,0)
