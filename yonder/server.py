@@ -14,6 +14,7 @@ from .attempts import inspect_attempt
 from .common import MAX_BODY, PORT, WRITES, encode, rpc_body_size, unique_fields
 from .httpd import Connections, read_body
 from .identity import fingerprint, verify_request
+from .limits import Buckets, client_address
 from .opportunities import open_clock_ok, priority_active
 from . import rpc
 from .sealed import node_private_key
@@ -37,6 +38,7 @@ ASSETS = {
 }
 BINARY = 'application/octet-stream'
 READ_SLOTS = 2
+RATE_LIMITED = {'error': 'rate_limited', 'hint': 'wait before retrying with the same key and input'}
 
 
 def web_request(headers, trusted_proxy, *, post=False):
@@ -71,9 +73,20 @@ class GuildServer:
         self.writer = asyncio.Lock()
         self.worker = Writer(directory)
         self.readers = asyncio.Semaphore(READ_SLOTS)
+        self.challenge_limits = Buckets(128, 32)
+        self.request_limits = Buckets(256, 64)
+        self.read_limits = Buckets(64, 16)
+        self.write_limits = Buckets(32, 4)
 
     async def dispatch(self, method, path, headers, reader, peer):
         trusted_proxy = peer == self.https_proxy
+        address = client_address(peer, headers, trusted_proxy)
+        challenge = '/rpc/challenge' if self.receiver is not None else '/v1/challenge'
+        budget = self.challenge_limits if method == 'POST' and path == challenge else self.request_limits
+        if not budget.allow(address):
+            if self.receiver is not None:
+                return 429, BINARY, b''
+            return 429, 'application/json; charset=utf-8', encode(RATE_LIMITED)
         if method == 'GET':
             if self.receiver is not None or not web_request(headers, trusted_proxy):
                 return 403, 'text/plain', b'Use a local address or a trusted HTTPS proxy'
@@ -106,7 +119,7 @@ class GuildServer:
             handle = await asyncio.to_thread(verify_request, proof, challenge.hex(), action, data, key)
         except (ValueError, RecursionError, TypeError, OSError, asyncio.IncompleteReadError):
             return 400, BINARY, b''
-        status, result = await self.outcome(handle, action, data, key)
+        status, result = await self.admit(handle, action, data, key)
         return 200, BINARY, await asyncio.to_thread(rpc.reply, reply_key, challenge, status, result)
 
     async def plain_post(self, path, headers, reader, trusted_proxy):
@@ -146,7 +159,7 @@ class GuildServer:
                 if discard:
                     return 200, {}
                 # execute rechecks this exact credential and all permissions in the read snapshot.
-                return await self.outcome(handle, action, data, key)
+                return await self.admit(handle, action, data, key)
             _, nonce, _, _ = auth.split(' ')
             self.challenges.consume(bytes.fromhex(nonce))
             handle = await asyncio.to_thread(verify_request, auth, nonce, action, data, key)
@@ -156,10 +169,18 @@ class GuildServer:
         issue = read and isinstance(data, dict) and data.get('read_session') is True
         if issue:
             del data['read_session']
-        status, result = await self.outcome(handle, action, data, key)
+        status, result = await self.admit(handle, action, data, key)
         if issue and status == 200:
             result = result | self.sessions.issue(handle)
         return status, result
+
+    async def admit(self, handle, action, data, key):
+        # Both transports and all read sessions for a signing key share these
+        # budgets. Do not queue rejected work, or throttle the settlement scan.
+        budget = self.write_limits if action in WRITES else self.read_limits
+        if not budget.allow(handle):
+            return 429, RATE_LIMITED
+        return await self.outcome(handle, action, data, key)
 
     async def outcome(self, handle, action, data, key):
         try:
@@ -350,7 +371,7 @@ def main():
     init.add_argument('--ubi-cap', type=int, default=UNCLAIMED_CAP_G, help='maximum unclaimed G')
     init.add_argument('--ubi-limit', type=int, default=ASSET_LIMIT_G, help='stop accruing at this total wealth in G')
     init.add_argument('--gift-threshold', type=int, default=GIFT_THRESHOLD_G, help='only wealth above this line can be given')
-    init.add_argument('--rare-name', action='append', default=[], help='reserve nickname for auction (repeatable)')
+    init.add_argument('--rare-name', action='append', default=[], help='reserve nickname without opening bidding (repeatable)')
     inspect = commands.add_parser('inspect', help='check database, ledger, timers and selected IDs without writing')
     inspect.add_argument('directory', type=Path)
     inspect.add_argument('--credential-id', action='append', default=[], metavar='ID',

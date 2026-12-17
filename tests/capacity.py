@@ -28,6 +28,7 @@ from yonder.transitions import expire_due
 from yonder.validation import PAGE_SIZE
 
 SLOW, READERS, WRITERS = 32, 8, 8
+PAUSE_MS = 500
 TIMERS = 45  # more than two scan batches
 GRANT = 100_000
 POST = dict(title='test', criteria='text', reward_g=2, deposit_g=1)
@@ -666,8 +667,18 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
             read_stages.append((action, TimedSlots.wait.get(), elapsed))
         return result
 
-    async def writer():
+    async def rounds():
+        # All clients share one loopback address, and all writers share a key.
+        # Pace between visits (outside the latency sample), never bypass admission.
         while not app.done.is_set():
+            yield
+            try:
+                await asyncio.wait_for(app.done.wait(), PAUSE_MS / 1000)
+            except TimeoutError:
+                pass
+
+    async def writer():
+        async for _ in rounds():
             start = time.monotonic()
             key = f'load-{next(keys) // 2}'  # send each key twice under contention
             result = await request(address, writer_handle, 'post', POST, key)
@@ -685,14 +696,14 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
         return result
 
     async def viewer():
-        while not app.done.is_set():
+        async for _ in rounds():
             await read(publisher, 'show', {'task_id': task})
 
     async def lobby(handle, visitor):
         # Finish each visit even if settlement completes during the identity check.
         samples = visits[visitor.role]
         counts = {'submitted': visitor.submitted, 'disputed': 0}
-        while not app.done.is_set():
+        async for _ in rounds():
             me, page, wallet, first, elapsed = await visit_lobby(read, handle, lobby_load)
             samples['first_page_ms'].append(first)
             samples['entrance_ms'].append(elapsed)
@@ -721,7 +732,7 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
             totals = attempt_totals(records)
         before = offset = 0
         pages = 0
-        while not app.done.is_set():
+        async for _ in rounds():
             page = await read(handle, action, {'before': before}, samples)
             before = check_page(page, action, expected, totals, offset) or 0
             if action == 'outcomes' and any(row['closing_event_id'] != records[row['task_id'], row['attempt_id']]
@@ -775,7 +786,7 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
                           'tx_ms': summary(tx for a, _, tx in read_stages if a == action)}
                  for action, samples in reads.items()}
     report = {'read_ms': summary(t for samples in reads.values() for t in samples), 'read_stages': by_action,
-              'write_ms': summary(writes), 'new_posts': len(receipts),
+              'write_ms': summary(writes), 'pause_ms': PAUSE_MS, 'new_posts': len(receipts),
               'write_wait_ms': summary(app.writer.writes)}
     write_metrics, holds = write_report(app.writer, write_stages, receipts, writes)
     report.update(write_metrics)

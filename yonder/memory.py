@@ -14,6 +14,7 @@ MAX_ITEMS = 1024  # bound per-area metadata even for one-byte notes
 PRICE = 10
 DAY = 86400
 MISSING = ('memory_missing', 'check your memory list', 404)
+NEW_RENTALS_OPEN = False  # D23: only a live lease retains its renewal window.
 
 
 def lease(db, actor, now):
@@ -21,7 +22,8 @@ def lease(db, actor, now):
     expiry = row['expires_at'] if row else None
     active = bool(expiry and now < expiry)
     return dict(lease_id=row['lease_id'] if row else '0' * 32, price_g=PRICE, days=30,
-                expires_at=expiry, active=active, can_rent=not active or deadline_after(now, 7 * DAY) >= expiry)
+                expires_at=expiry, active=active,
+                can_rent=deadline_after(now, 7 * DAY) >= expiry if active else NEW_RENTALS_OPEN)
 
 
 def usage(db, actor, area):
@@ -49,6 +51,8 @@ def query(db, actor, action, data, now, page):
 def mutate(db, actor, action, data, event, now):
     if action == 'rent-memory':
         current = lease(db, actor, now)
+        if not current['active'] and not NEW_RENTALS_OPEN:
+            raise Problem('rent_closed', 'new rentals are closed; use core storage', 403)
         if data['lease_id'] != current['lease_id'] or data['price_g'] != PRICE or not current['can_rent']:
             raise Problem('memory_lease_changed', 'check price and lease; renew in the final 7 days', 409)
         start = current['expires_at'] if current['active'] else now
@@ -73,7 +77,7 @@ def mutate(db, actor, action, data, event, now):
     except ValueError:
         raise Problem('invalid_ciphertext', 'expected a framed memory ciphertext') from None
     if area == 'extra' and not lease(db, actor, now)['active']:
-        raise Problem('memory_readonly', 'rent extra storage or save in core', 409)
+        raise Problem('memory_readonly', 'extra storage is read-only; save in core', 409)
     used = usage(db, actor, area)
     if used['items'] >= MAX_ITEMS or used['used_bytes'] + len(payload) > LIMITS[area]:
         raise Problem('memory_full', 'check item and byte limits; export before forgetting', 409)

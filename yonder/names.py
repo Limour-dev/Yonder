@@ -11,6 +11,7 @@ TERM = timedelta(days=30)
 PRIORITY = timedelta(days=7)
 URGENT = timedelta(days=1)
 AUCTION = timedelta(days=1)
+BIDDING_OPEN = False  # D23: no new bids, including raises on historical auctions.
 CHANGED = ('lease_changed', 'refresh me and confirm the current lease ID and rent', 409)
 CLOSED = ('auction_closed', 'refresh rare-names and check the auction ID and deadline', 409)
 
@@ -78,6 +79,10 @@ def catalog(db, actor, before, now, page):
                          WHERE (?=0 OR r.seq<?) ORDER BY r.seq DESC LIMIT ?''', (actor, now, before, before))
     for item in result['items']:
         item['leading'] = bool(item['leading'])
+        item['can_bid'] = BIDDING_OPEN and bool(item['auction_id']) and not item['leading'] and (
+            not item['closes_at'] or now < item['closes_at'])
+        if not BIDDING_OPEN and not item['closes_at']:
+            item['auction_id'] = None
         item['pending_award'] = bool(item['closes_at'] and now >= item['closes_at'])
     return result
 
@@ -97,7 +102,7 @@ def acquire(db, actor, raw, event, now):
     except ValueError as error:
         raise Problem('invalid_name', str(error)) from error
     if db.execute('SELECT 1 FROM rare_names WHERE name_key=?', (key,)).fetchone():
-        raise Problem('rare_name', 'join without a nickname and use rare-names to bid', 409)
+        raise Problem('rare_name', 'choose an ordinary nickname or join without one', 409)
     # Never depend on the timer sweep to enforce expiry or make a name available.
     db.execute('DELETE FROM name_leases WHERE (member_id=? OR name_key=?) AND expires_at<=?',
                (actor, key, now))
@@ -107,6 +112,8 @@ def acquire(db, actor, raw, event, now):
 
 
 def mutate(db, actor, action, data, event, now):
+    if action == 'bid-name' and not BIDDING_OPEN:
+        raise Problem('bidding_closed', 'new bids are closed; check existing receipts and leases', 403)
     if db.execute('SELECT 1 FROM name_bids WHERE member_id=?', (actor,)).fetchone():
         raise Problem('leading_bid', 'wait for award or a higher bid before changing names', 409)
     lease = current(db, actor, now)

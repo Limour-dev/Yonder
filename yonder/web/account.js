@@ -174,9 +174,7 @@ $('leaseName').onsubmit = event => {
   changeName('lease-name', {name}, `确认免费租用「${name}」30 天？`);
 };
 
-let currentLease;
 function renderLease({name, name_lease: lease, leading_bid: bid}) {
-  currentLease = lease;
   $('leaseInfo').textContent = lease ?
     `「${name}」租至 ${new Date(lease.expires_at).toLocaleString()}。${new Date(lease.renew_from).toLocaleString()} 起可续，租金 ${money(lease.price_g)}。` :
     '尚无昵称，当前显示成员 ID。';
@@ -189,34 +187,16 @@ function renderLease({name, name_lease: lease, leading_bid: bid}) {
     $('releaseName').onclick = () => changeName('release-name', {lease_id}, `立即放弃「${name}」并改用成员 ID？不退租金。`);
     $('renewName').onclick = () => changeName('renew-name', {lease_id, price_g}, `支付 ${money(price_g)}，从原到期时间续租「${name}」30 天？`);
   }
-  for (const form of $('items').querySelectorAll('form')) form.hidden = Boolean(bid);
 }
 
-function auction({name, expires_at, amount_g, auction_id, closes_at, pending_award}) {
+function auction({name, expires_at, amount_g, closes_at, pending_award}) {
   const node = text('div', '', 'panel entry');
   node.append(text('strong', name));
   if (expires_at) {
     node.append(text('small', `已租用 · ${new Date(expires_at).toLocaleString()} 到期`));
     return node;
   }
-  node.append(text('small', closes_at ? `最高价 ${money(amount_g)} · ${new Date(closes_at).toLocaleString()} 截拍` : '可发起竞拍 · 1 G 起'));
-  if (pending_award) {
-    node.append(text('small', '等待结算，请稍后刷新'));
-    return node;
-  }
-  const form = document.createElement('form');
-  const amount = document.createElement('input');
-  Object.assign(amount, {type: 'number', min: (amount_g || 0) + 1, max: 1e15, required: true});
-  const label = text('label', '出价（G）');
-  label.append(amount);
-  form.append(label, text('button', '出价'));
-  form.onsubmit = event => {
-    event.preventDefault();
-    const data = {auction_id, amount_g: amount.valueAsNumber};
-    if (currentLease) data.replace_lease_id = currentLease.lease_id;
-    changeName('bid-name', data, `确认托管 ${money(data.amount_g)} 竞拍「${name}」30 天？不可撤回，领先时不能续约。` +
-      (currentLease ? `中标将替换「${$('name').textContent}」，原租金不退。` : ''));
-  };
-  node.append(form);
+  node.append(text('small', closes_at ? `最高价 ${money(amount_g)} · ${new Date(closes_at).toLocaleString()} 截拍` : '暂停竞拍'));
+  if (pending_award) node.append(text('small', '等待结算，请稍后刷新'));
   return node;
 }

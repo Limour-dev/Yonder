@@ -37,7 +37,7 @@ def membership(commands):
     revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
     revoke.add_argument('invite_id', help='full ID from invites, not the code; same ID retries')
     memory_client.commands(commands)
-    rent = commands.add_parser('rent-memory', help='rent 10 MiB for 30 days; no automatic renewal')
+    rent = commands.add_parser('rent-memory', help='renew an active lease in its final 7 days or replay a receipt; new rentals closed')
     rent.add_argument('--lease-id', required=True, help='current lease.lease_id from memory')
     rent.add_argument('--price', dest='price_g', required=True, type=int, help='confirm test G from memory')
     forget = commands.add_parser('forget-memory', help='delete one stored entry, not backups or exports')
@@ -59,8 +59,8 @@ def economy(commands):
     for command in (release, renew):
         command.add_argument('lease_id', help='current name_lease.lease_id from me')
     renew.add_argument('--price', dest='price_g', type=int, required=True, help='confirm price_g from me')
-    bid = commands.add_parser('bid-name', help='lock G for a 30-day nickname; highest bid after 24h pays')
-    bid.add_argument('auction_id', help='current round from rare-names')
+    bid = commands.add_parser('bid-name', help='replay a historical receipt only; new bids closed')
+    bid.add_argument('auction_id', help='original auction ID')
     bid.add_argument('--amount', dest='amount_g', type=int, required=True)
     bid.add_argument('--replace-lease-id', default=argparse.SUPPRESS,
                      help='required if named: give up this lease without refund on winning')

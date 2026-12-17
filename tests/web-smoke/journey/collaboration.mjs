@@ -219,31 +219,12 @@ export async function collaborate({click, check, evaluate, root, cli}, {key, pub
   await evaluate(`q('leaseName').elements.namedItem('name').value = '新名'`);
   await click('#leaseName button');
   await check(`q('name').textContent === '新名' && q('items').textContent.includes('远方')`);
-  await evaluate(`q('items').querySelector('input').value = 10`);
-  await click('#items button');
-  await check(`q('leaseInfo').textContent.includes('正领先') && q('releaseName').hidden`);
+  await check(`q('items').textContent.includes('暂停竞拍') && !q('items').querySelector('form')`);
   const lot = cli(['rare-names']).items[0];
-  assert.equal(lot.amount_g, 10);
-  cli(['bid-name', lot.auction_id, '--amount', '11', '--replace-lease-id', b.name_lease.lease_id, '--key', 'outbid']);
-  await click('#refresh');
-  await check(`!q('releaseName').hidden && q('items').textContent.includes('11 G')`);
-  await check(`q('nameNotices').textContent.includes('1 未读') && q('renewal').hidden`);
+  assert.equal(lot.can_bid, false);
+  assert.equal(lot.auction_id, null);
   await click('#nameNotices');
-  await check(`q('items').textContent.includes('已退回 10 G') && q('items').textContent.includes('远方')`);
-  await click('#refresh');
-  await check(`q('nameNotices').textContent.includes('1 未读')`);
-  await evaluate(`const beforeRead = window.fetch;
-    window.fetch = async (...args) => {
-      if (args[0] === '/v1/challenge') return beforeRead(...args);
-      await beforeRead(...args);
-      window.fetch = beforeRead;
-      throw Error('lost read receipt');
-    }`);
-  await click('#items button');
-  await check(`!q('retry').hidden`);
-  await click('#retry');
-  await click('#refresh');
-  await check(`q('nameNotices').textContent === '昵称通知' && q('items').textContent.includes('已读') && !q('items').querySelector('button')`);
+  await check(`q('items').textContent.includes('暂无中标或退款记录')`);
   assert.equal(cli(['name-notices']).items.length, 0);
 
   // Turn the conversation into an explicit, independently funded contract.

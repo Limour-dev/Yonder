@@ -1,5 +1,7 @@
 """Single-node test G: ownership intervals, issuance, transfers and recovery."""
 
+from unittest.mock import patch
+
 from tests.client import ClientCase
 from tests.contracts import ContractCase, DURATION, POST, at
 from tests.guild import GuildTest
@@ -138,6 +140,7 @@ class Thresholds(ContractCase):
     policy = dict(asset_limit_g=1005, gift_threshold_g=1100)
     rare_names = ('rare',)
 
+    @patch('yonder.memory.NEW_RENTALS_OPEN', True)
     def test_cap_and_resumption_after_spending_not_escrow(self):
         self.start_contract(DURATION)
         self.now = at(DAY)
@@ -154,6 +157,7 @@ class Thresholds(ContractCase):
         self.assertEqual(self.call(self.a, 'ubi')['pending_g'], 5)
         self.assert_ledger(2005)
 
+    @patch('yonder.names.BIDDING_OPEN', True)
     def test_bid_stays_owned_until_rent(self):
         auction = self.call(self.b, 'rare-names', dict(before=0))['items'][0]['auction_id']
         self.call(self.b, 'bid-name', dict(auction_id=auction, amount_g=30))

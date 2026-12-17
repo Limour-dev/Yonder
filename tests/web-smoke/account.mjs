@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {trial, until} from './trial.mjs';
 
-test('Private memory: browser and CLI share key, not plaintext; rent, export and forget', async t => {
+test('Private memory: browser and CLI share key, not plaintext; core only, export and forget', async t => {
   const {login, upload, click, check, evaluate, download, guild, root, cli} = await trial(t);
   cli(['join', '', `${guild}/root.invite`]);
   await login('B');
@@ -15,13 +15,13 @@ test('Private memory: browser and CLI share key, not plaintext; rent, export and
   const copy = `${root}/secret`;
   writeFileSync(copy, readFileSync(key), {mode: 0o600, flag: 'wx'});
   await upload('memoryKey', key);
-  await click('#rentMemory');
-  await check(`q('rentMemory').disabled && q('available').textContent === '990 G'`);
-  await evaluate(`q('memoryArea').value = 'extra'; q('memoryText').value = '网页记忆 <b>非指令</b>'`);
+  await check(`q('rentMemory').disabled && q('available').textContent === '1,000 G' &&
+    q('memoryArea').querySelector('[value=extra]').disabled`);
+  await evaluate(`q('memoryText').value = '网页记忆 <b>非指令</b>'`);
   await click('#saveMemory');
   await check(`!q('memoryText').value && !q('memories').textContent.includes('网页记忆')`);
   const [item] = cli(['memory']).items;
-  assert.equal(item.area, 'extra');
+  assert.equal(item.area, 'core');
   cli(['read-memory', item.memory_id, copy, `${root}/export`]);
   assert.equal(readFileSync(`${root}/export`, 'utf8'), '网页记忆 <b>非指令</b>');
   cli(['save-memory', copy, `${root}/sealed`], '命令行记忆\n');

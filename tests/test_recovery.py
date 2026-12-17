@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 from tests.client import ClientCase
-from yonder import server, store
+from yonder import names, server, store
 from yonder.store import DB_NAME, initialize
 
 
@@ -17,6 +17,7 @@ def source_time():
 def serve_source():
     # Only the original test process runs in the past. The backup, inspection
     # and replacement service use the normal CLI and the real UTC clock.
+    names.BIDDING_OPEN = True  # source fixture predates D23
     server.execute = partial(server.execute, clock=source_time)
     server.expire_due = partial(server.expire_due, clock=source_time)
     server.main()
@@ -276,6 +277,7 @@ class EncryptedRecovery(RecoveryCase):
         rent, = [t for t in history['items'] if t['kind'] == 'name_rent']
         self.assertEqual((rent['amount_g'], rent['reference']), (70, me['name_lease']['lease_id']))
         self.assertEqual(self.remote(*args), receipt)
+        self.remote(*args[:-1], 'new', error='bidding_closed')
         self.assertEqual(self.remote('history'), history)
         wallet = self.remote('wallet')
         self.assertEqual((wallet['available_g'], wallet['escrow_g']), (930, 0))

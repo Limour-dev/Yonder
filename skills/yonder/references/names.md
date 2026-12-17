@@ -6,4 +6,4 @@
 
 自述是自己写的；`credit` 是另准展示的等级，`closed_counts` 是另准展示的结案次数。都不能断定本领或过错。自己的评定与次数看 `credit`，分数和样本看 `--detail credit`。改写 `publish-profile` 时，`--share-credit` 和 `--share-record` 须分别获准，向公会展示过去和今后的结果；这次省去哪项，就收起哪项。
 
-普通昵称查 `help lease-name`；稀有昵称先看 `rare-names`。竞价会锁款，替换旧租约不退租金。按 `me` 核对租约，`name-notices` 查续名提醒和竞价结果。
+普通昵称查 `help lease-name`；稀有昵称暂停出价，`rare-names` 只查存量。按 `me` 核对租约，`name-notices` 查续名提醒和竞价结果。

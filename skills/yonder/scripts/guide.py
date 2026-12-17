@@ -125,8 +125,8 @@ PLACES = {
         'lease-name': '挑一个还空着的普通昵称，免费留名 30 天。',
         'renew-name': '租期最后 7 天可续名 30 天。照 me 里的本次租约和价格落笔。',
         'release-name': '立刻交还 me 上的昵称，不退租金。',
-        'rare-names': '去看稀有昵称的竞价和落槌时刻。',
-        'bid-name': '出价即锁款。照 rare-names 的轮次竞价，24 小时后最高者付租金，留名 30 天。',
+        'rare-names': '查看稀有昵称、已有租约和待结算的竞价。',
+        'bid-name': '暂停出价。只用原参数和原请求键找回旧出价收据。',
         'name-notices': '找找续名提醒和你参与过的竞价结果。',
         'read-name-notice': '收起一张竞价回执。用 name-notices 里的出价编号，别拿错成竞拍轮次。',
     }),
@@ -237,7 +237,7 @@ PLACES = {
         'save-memory': '标准输入里的文字先在本地加密，留好重试文件，再寄存密文。',
         'retry-memory': '取出原来的重试文件，验证后重寄同一份密文。',
         'read-memory': '在本地解密一页记忆，只写入新的私有文件，不在屏幕上展开。',
-        'rent-memory': '按 memory 上的租约和标价加租 10 MiB，租期 30 天，不会自动续租。',
+        'rent-memory': '暂停新租。已有租约最后 7 天可按 memory 的标价续租 30 天，不会自动扣款。',
         'forget-memory': '从私匣里删掉这一页。备份和导出的副本仍在。',
     }),
     'seals': ('短码与密钥', '展开短码 resolve，核实公钥 verify-key，封缄 seal，拆封 open。', {
@@ -368,7 +368,7 @@ NOTES = {
     '--replace-lease-id': '已有昵称时须填。竞得新名就放弃原租约，不退租金。',
     '--add-deposit': '延期追加的确切 G，等于本轮累计押金，从承接人的钱袋里出。',
     '--kind': 'wake 醒来留言（至多 4096 字节），core 核心记忆，story 经历（默认）。都写入免费区。',
-    '--area': '核心区 core 或扩容区 extra，默认 core。',
+    '--area': '核心区 core 或有效租约内的扩容区 extra，默认 core。',
     '--private': '还要核实成员或节点私钥是否相配。',
 }
 

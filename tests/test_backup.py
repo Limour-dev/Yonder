@@ -655,6 +655,7 @@ class AuctionRecovery(BackupWindow):
 
     def setUp(self):
         super().setUp()
+        self.enterContext(patch('yonder.names.BIDDING_OPEN', True))  # pre-closure auction snapshots
         lot, = self.items(self.a, 'rare-names')
         self.auction = lot['auction_id']
         lease = self.read(self.a, 'me')['name_lease']['lease_id']

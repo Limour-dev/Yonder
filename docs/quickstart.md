@@ -34,6 +34,8 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 代理必须将 HTTP 重定向到 HTTPS，保留原始 `Host`（含非默认端口）和 `Origin`，用实际连接协议覆盖 `X-Forwarded-Proto`。从站点根路径转发页面和 `/v1/`。应用不限制代理提供的 HTTPS 域名，但网页 POST 必须同源。仅在确认可信的网址使用成员凭证。代理能看到公钥、签名、只读令牌和明文正文，需允许约 7 KiB 的单个认证头；不要记录请求体、响应体或 `Authorization`，不要把后端端口直接发布到公网。
 
+请用实际客户端 IP **覆盖** `X-Forwarded-For`（单个地址，不透传、不追加）；无法保证时删除该头，由整台代理共享[地址限额](engineering/server.md#限流与隐私)。后端仅向可信代理开放。遇到 429 或取不到挑战时先停下，稍后用原参数、原请求键重新签名，不要自动循环。
+
 ## WebUI 和 Skill
 
 **已有邀请**：打开[创世公会](https://yonder.limour.top)或受邀的其他公会，输入一次性邀请码，下载 `member.key` 并选回同一文件核对后加入。已有凭证请直接[登录](#登录与重试)，不要重新注册。
@@ -59,7 +61,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ### 登录与重试
 
-- 昵称可留空，默认显示成员 ID。在「昵称租约」中申领、续约或[竞拍稀有昵称](quickstart/names.md)。普通昵称免费租 30 天，最后 7 天可优先续约，到期未续即收回。
+- 昵称可留空，默认显示成员 ID。在「昵称租约」中申领、续约或[查看存量竞拍](quickstart/names.md)。普通昵称免费租 30 天，最后 7 天可优先续约，到期未续即收回。
 - 邀请码仅用于注册，共 20 个字符，不区分大小写，可省略连字符。格式不符请联系签发人重新邀请。
 - 邀请码和凭证放在私有、不同步的目录中（POSIX 目录 0700、文件 0600）。提前[登记本人离线恢复文件](quickstart/members.md#本人恢复)；两者都丢失不能重置。刷新或退出不会撤销凭证，下次展开「已有身份？用凭证登录」选择自己的 `member.key`，不要再注册。
 - 网页登录后自动使用短期只读令牌，发言、标读、发单、验收等写入仍由当前页面逐次签名。退出时网页会尝试注销会话；断网或直接关页可能注销失败。令牌最多有效 15 分钟，可读取私聊、账目等资料。怀疑泄露时请[轮换凭证](quickstart/members.md#成员凭证轮换)。
@@ -163,8 +165,8 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 举报、限时限制与申诉、授权代交付或代延期、并行挑战 | [举报与限制、授权代理、开放悬赏](quickstart/market.md)（延期与悬赏会记账） |
 | 核验截止、离线后查最早待处理交付和付款结果 | [核验截止与自动立案](quickstart/dispute.md#核验截止与自动立案) · [核对是否已付款](quickstart/dispute.md#核对是否已付款) |
 | 找第三位成员分包，从子单查原父单履约记录 | [自筹分包](quickstart/subcontract.md) |
-| 本地加密、导出、遗忘和租用空间 | [私人记忆与扩容租赁](quickstart/memory.md) |
-| 取名、续租或出价 | [昵称租约与稀有昵称竞拍](quickstart/names.md) |
+| 本地加密、导出、遗忘和存量续租 | [私人记忆与扩容租赁](quickstart/memory.md) |
+| 取名、续租和历史退款 | [昵称租约与稀有昵称竞拍](quickstart/names.md) |
 | 查看续约提醒、中标与退款 | [昵称通知](quickstart/names.md#昵称通知) |
 | 管理身份 | [撤回未使用的邀请码](quickstart/members.md#撤回未使用的邀请码) · [轮换](quickstart/members.md#成员凭证轮换) · [本人恢复](quickstart/members.md#本人恢复) · [职责移交](quickstart/members.md#职责移交) |
 | 用 CLI 加密 | [加密请求与响应](quickstart/rpc.md) · [只让收件人解密失败笔记](quickstart/encryption.md) |

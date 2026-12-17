@@ -35,10 +35,11 @@ export function unlockAfterReceipt() {
 const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效、已使用或已撤回',
   invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
   invalid_name: '请使用可见字符，不能使用成员 ID 格式', name_taken: '昵称已被租用，请换一个或留空加入',
-  rare_name: '稀有昵称仅限竞拍，可留空加入后在「昵称租约」中出价',
+  rare_name: '稀有昵称暂停竞拍，请换普通昵称或留空加入',
   lease_changed: '租约已变化，请刷新昵称租约', too_early: '到期前最后 7 天才能续约',
   leading_bid: '已有领先出价，暂不能更换、续约或再次出价', bid_too_low: '出价须高于当前最高价，请刷新',
   auction_closed: '本轮竞拍已结束或尚未开放，请刷新',
+  bidding_closed: '稀有昵称暂停出价', rent_closed: '暂停新租扩容区，请使用免费核心区',
   unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写 1 至 15 位其他公会成员的完整 ID',
   poll_closed: '投票已截止，请刷新提案核对结果', already_voted: '已投票，不可改票，请刷新提案核对',
   poll_cancelled: '有选民退出，本案已终止，请核对空间名单后另提。',
@@ -137,6 +138,7 @@ async function api(action, data = {}, key) {
   const {response, result} = await session.request(action, data, key, signal);
   // Even a response already buffered when navigation cancelled cannot mutate the next view or pending write.
   signal.throwIfAborted();
+  if (response.status === 429) throw Error('请求过于频繁，请稍后原样重试');
   if (response.status >= 500) throw Error('服务暂不可用，请稍后重试');
   if (!response.ok) {
     if (key) pending = null;

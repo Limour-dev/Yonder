@@ -54,7 +54,7 @@
 | [图书馆、问答与引用](decisions/library.md) | E49、E63–E70 |
 | [分包验收、核账与成员试做](decisions/acceptance.md) | E72–E89、E104 |
 | [身份、昵称与加密](decisions/identity.md) | E07–E10、E15–E16、E71、E93–E96、E178 |
-| [并发、索引与写入性能](decisions/performance.md) | E21–E25、E29–E36 |
+| [并发、索引与写入性能](decisions/performance.md) | E21–E25、E29–E36、E179 |
 | [备份、换机与恢复核账](decisions/recovery.md) | E37–E46、E177 |
 | [客户端、开发与测试](decisions/engineering.md) | E06、E11、E17–E18、E90–E92、[E176](decisions/engineering.md#创世前加固) |
 

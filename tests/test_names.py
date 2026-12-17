@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 import sqlite3
+from unittest.mock import patch
 
 from tests.client import ClientCase
 from tests.guild import GuildTest, NOW, POST
@@ -22,6 +23,31 @@ class Names(GuildTest):
     def notices(self, actor, before=0):
         return self.call(actor, 'name-notices', {'before': before})
 
+    def test_closed_to_new_bids_but_preserves_escrow_receipts_and_renewal(self):
+        lot = self.lot(self.b)
+        self.assertFalse(lot['can_bid'])
+        self.assertIsNone(lot['auction_id'])
+        with connect(self.path, readonly=True) as db:
+            auction = db.execute('SELECT auction_id FROM rare_names WHERE name=?', (lot['name'],)).fetchone()[0]
+        first = self.b, 'bid-name', dict(auction_id=auction, amount_g=40)
+        self.reject('bidding_closed', *first)
+        self.assert_assets(self.b, 1000, giftable=30)
+        with patch('yonder.names.BIDDING_OPEN', True):  # fixture: one pre-closure commitment
+            receipt = self.call(*first)
+        self.assertEqual(self.call(*first), receipt)
+        self.assertFalse(self.lot(self.a)['can_bid'])
+        lease = self.read(self.a, 'me')['name_lease']['lease_id']
+        self.reject('bidding_closed', self.a, 'bid-name', dict(auction_id=auction, amount_g=50, replace_lease_id=lease))
+        self.assert_assets(self.b, 960, escrow=40, frozen=40, giftable=30)
+        self.now = day(1)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.now = day(24)
+        won = self.read(self.b, 'me')['name_lease']
+        self.call(self.b, 'renew-name', dict(lease_id=won['lease_id'], price_g=40))
+        self.assert_assets(self.b, 920)
+        self.assert_ledger(2000)
+
+    @patch('yonder.names.BIDDING_OPEN', True)
     def test_renewal_reminder_tracks_current_lease_and_leading_bid(self):
         def reminder():
             lease = self.notices(self.a)['name_lease']
@@ -50,6 +76,7 @@ class Names(GuildTest):
         self.assertEqual(self.call(self.a, 'me')['unread_name_notices'], 1)
         self.assert_ledger(2000)
 
+    @patch('yonder.names.BIDDING_OPEN', True)
     def test_private_outcomes_retries_and_snapshot(self):
         auction = self.lot(self.b)['auction_id']
         bid = self.call(self.b, 'bid-name', dict(auction_id=auction, amount_g=12))['event_id']
@@ -101,6 +128,7 @@ class Names(GuildTest):
         self.assertEqual(self.notices(self.a)['items'], [won])
         self.assert_ledger(2000)
 
+    @patch('yonder.names.BIDDING_OPEN', True)
     def test_notices_page_and_read_individual_bids_while_leading(self):
         auction = self.lot(self.b)['auction_id']
         lease = self.call(self.a, 'me')['name_lease']['lease_id']
@@ -196,6 +224,7 @@ class Names(GuildTest):
         self.reject('name_taken', self.b, 'lease-name', {'name': 'new name'})
         self.assertEqual(self.call(self.a, 'me')['name'], 'New Name')
 
+    @patch('yonder.names.BIDDING_OPEN', True)
     def test_bids_refunds_snapshot_award_paid_renewal_and_reauction(self):
         lot = self.lot(self.b)
         ref = {'auction_id': lot['auction_id']}
@@ -261,6 +290,7 @@ class Names(GuildTest):
         self.assertEqual(states, {bids[0]: 'outbid', bids[1]: 'won', bids[2]: 'leading'})
         self.assert_ledger(2000)
 
+    @patch('yonder.names.BIDDING_OPEN', True)
     def test_racing_bids_and_interrupted_award(self):
         self.call(self.c, 'join', self.invitation())
         ref = dict(auction_id=self.lot(self.b)['auction_id'], amount_g=800)
@@ -296,7 +326,9 @@ class Names(GuildTest):
 class NameCLI(ClientCase):
     def boot(self):
         self.server_command('init', self.guild, '--grant', '1000', '--rare-name', '星')
-        self.start(self.guild)
+        # Produce historical receipts in the source process only. Restarts use stock policy.
+        self.start_process('-c', 'from yonder import names, server; names.BIDDING_OPEN=True; server.main()',
+                           'serve', self.guild)
 
     def test_read_refund_in_another_session(self):
         self.cli('A', 'join', body=(self.guild / 'root.invite').read_bytes())
@@ -335,4 +367,5 @@ class NameCLI(ClientCase):
         self.assert_resume_required(self.guild)
         self.start(self.guild, '--resume-timers')
         self.assertEqual(self.cli('A', *args), bid)
+        self.cli('A', *args[:-1], 'new', error='bidding_closed')
         self.assertEqual(self.cli('A', 'me')['leading_bid']['amount_g'], 10)

@@ -1,7 +1,10 @@
 """Real loopback streams, isolated database, no external client or server."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from http.client import HTTPMessage
+from io import StringIO
 import json
 from pathlib import Path
 import sqlite3
@@ -11,13 +14,49 @@ import unittest
 from unittest.mock import patch
 
 from tests.guild import POST
+from yonder import rpc, sealed
+from yonder.limits import Buckets, client_address
 from yonder.identity import Member
-from yonder.common import encode, invite_file
+from yonder.common import digest, encode, invite_code, invite_file
 from yonder.httpd import Connections
 from yonder.server import READ_SLOTS, GuildServer
 from yonder.service import execute
-from yonder.store import initialize
+from yonder.store import check_snapshot, connect, initialize
+from yonder.transport import request
 from yonder.validation import PAGE_SIZE
+
+
+class Admission(unittest.TestCase):
+    def test_refill_and_capacity_do_not_evict_a_live_budget(self):
+        limits = Buckets(2, 1, capacity=2)
+        with patch('yonder.limits.monotonic', return_value=0) as clock:
+            self.assertTrue(limits.allow('one'))
+            self.assertTrue(limits.allow('one'))
+            self.assertTrue(limits.allow('two'))
+            self.assertFalse(limits.allow('three'))
+            clock.return_value = 0.75
+            self.assertFalse(limits.allow('one'))
+            clock.return_value = 1
+            self.assertTrue(limits.allow('one'))
+            self.assertFalse(limits.allow('one'))
+            clock.return_value = 2
+            self.assertTrue(limits.allow('three'))
+            self.assertEqual(list(limits.entries), ['one', 'three'])
+
+    def test_address_requires_one_overwritten_ip_from_trusted_tls_proxy(self):
+        peer = '127.0.0.1'
+        headers = HTTPMessage()
+        headers['X-Forwarded-For'] = '::ffff:192.0.2.1'
+        self.assertEqual(client_address(peer, headers, True), peer)
+        headers['X-Forwarded-Proto'] = 'https'
+        self.assertEqual(client_address(peer, headers, False), peer)
+        self.assertEqual(client_address(peer, headers, True), '192.0.2.1')
+        headers['X-Forwarded-For'] = '192.0.2.2'
+        self.assertEqual(client_address(peer, headers, True), peer)
+        for value in ('192.0.2.1, 192.0.2.2', 'unknown', '::1%zone'):
+            del headers['X-Forwarded-For']
+            headers['X-Forwarded-For'] = value
+            self.assertEqual(client_address(peer, headers, True), peer)
 
 
 class Loopback(unittest.IsolatedAsyncioTestCase):
@@ -167,6 +206,104 @@ class AsyncServer(Loopback):
             if close:
                 self.assertEqual(await reader.read(), b'')
             return body
+
+    async def test_twenty_signed_members_settle_behind_one_address(self):
+        # Blocking clients must not compete with the server for its asyncio workers.
+        clients = ThreadPoolExecutor(max_workers=20)
+        self.addAsyncCleanup(asyncio.to_thread, clients.shutdown)
+        loop = asyncio.get_running_loop()
+
+        async def call(member, action, data, key='one'):
+            status, result = await loop.run_in_executor(clients, request, self.address[1], member, action, data, key)
+            self.assertEqual(status, 200, result.get('error'))
+            return result
+
+        async def join(member, index):
+            code = invite_code()
+            await call(self.member, 'invite', {'invite_hash': digest(code)}, f'invite-{index}')
+            await call(member, 'join', {'invite': code})
+
+        async def trade(publisher, worker):
+            job = await call(publisher, 'post', POST)
+            taken = await call(worker, 'take', dict(task_id=job['task_id'], version=1))
+            ref = dict(attempt_id=taken['attempt_id'])
+            await call(worker, 'submit', ref | {'body': 'synthetic'})
+            paid = await call(publisher, 'accept', ref)
+            self.assertEqual(await call(publisher, 'accept', ref), paid)
+
+        members = [self.member] + [Member.generate() for _ in range(19)]
+        await call(self.member, 'join', json.loads(self.join))
+        await asyncio.gather(*(join(m, i) for i, m in enumerate(members[1:])))
+        await asyncio.gather(*(trade(p, w) for p, w in zip(members[:10], members[10:], strict=True)))
+        pages = await asyncio.gather(*(call(m, 'lobby', {}, '') for m in members))
+        for page, available in zip(pages, [500] * 10 + [1500] * 10, strict=True):
+            self.assertEqual(page['wallet']['available_g'], available)
+            self.assertEqual(page['wallet']['escrow_g'], 0)
+        with connect(self.app.directory, readonly=True) as db:
+            db.execute('BEGIN')
+            self.assertEqual(check_snapshot(db), 20000)
+
+    async def test_challenge_and_request_budgets_are_separate(self):
+        self.app.challenge_limits = Buckets(1, 1)
+        self.app.request_limits = Buckets(1, 1)
+        raw = (b'POST /v1/challenge HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n'
+               b'X-Forwarded-For: 192.0.2.1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}')
+        with patch('yonder.limits.monotonic', return_value=0):
+            self.assertEqual((await self.request(raw))[0], 200)
+            status, reply = await self.request(raw.replace(b'192.0.2.1', b'192.0.2.2'))
+            self.assertEqual((status, json.loads(reply)['error']), (429, 'rate_limited'))
+            self.assertEqual(len(self.app.challenges.pending), 1)
+            self.assertEqual((await self.request(self.post('join', self.join)))[0], 200)
+            self.assertEqual((await self.request(self.post('me', b'{}')))[0], 429)
+
+    async def test_encrypted_challenge_and_signed_write_limits(self):
+        node = sealed.MLKEM768PrivateKey.generate()
+        self.app.receiver = rpc.Receiver(node)
+        self.app.challenge_limits = Buckets(1, 1)
+        self.app.write_limits = Buckets(1, 1)
+
+        def post(path, body):
+            return self.request((f'POST /rpc{path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\n'
+                                 f'Content-Length: {len(body)}\r\n\r\n').encode() + body)
+
+        with patch('yonder.limits.monotonic', return_value=0):
+            status, nonce = await post('/challenge', b'')
+            self.assertEqual(status, 200)
+            self.assertEqual(await post('/challenge', b''), (429, b''))
+            self.assertTrue(self.app.write_limits.allow(self.handle))
+            data = json.loads(self.join)
+            proof = self.member.authorize(nonce.hex(), 'join', data, 'one')
+            frame, key = rpc.pack(node.public_key(), nonce, proof, 'join', data, 'one')
+            status, reply = await post('', frame)
+            self.assertEqual(status, 200)
+            self.assertEqual(rpc.unpack(key, nonce, reply)[0], 429)
+            self.assertIsNone(self.app.worker.db)
+
+    async def test_reads_share_credential_limit_and_rejected_writes_can_retry(self):
+        self.app.write_limits = Buckets(1, 1)
+        self.app.read_limits = Buckets(1, 1)
+        with patch('yonder.limits.monotonic', return_value=0) as clock:
+            self.assertEqual((await self.request(self.post('join', self.join)))[0], 200)
+            self.assertEqual((await self.request(self.post('me', b'{}')))[0], 200)
+            token = self.app.sessions.issue(self.handle)['access_token']
+            read = (f'POST /v1/lobby HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\n'
+                    'Content-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}').encode()
+            self.assertEqual((await self.request(read))[0], 429)
+            self.assertEqual((await self.request(self.post('post', encode(POST))))[0], 429)
+            self.assertEqual(await self.app.scan(), 0)
+            clock.return_value = 1
+            status, wallet = await self.request(self.post('wallet', b'{}'))
+            self.assertEqual((status, json.loads(wallet)['available_g']), (200, 1000))
+            self.assertEqual((await self.request(self.post('post', encode(POST))))[0], 200)
+
+    async def test_log_omits_request_and_exception_material(self):
+        raw = self.post('join', self.join)
+        with (patch('yonder.server.execute', side_effect=RuntimeError(raw.decode())),
+              patch('sys.stderr', new_callable=StringIO) as log):
+            status, body = await self.request(raw)
+            self.assertEqual((status, json.loads(body)['error']), (500, 'internal_error'))
+            self.assertNotIn(json.loads(self.join)['invite'].encode(), body)
+            self.assertEqual(log.getvalue(), 'request error: RuntimeError\n')
 
     async def test_reuse_reauthenticates_and_replays_only_one_join(self):
         reader, writer = await asyncio.open_connection(*self.address)

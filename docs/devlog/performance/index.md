@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/performance.md) · [负载演练](../../quickstart/docker.md)
 
+- [267 · G4 入口限流、权限与隐私核对、D23 新业务限制](267-admission.md)
 - [046 · 单节点服务复用 SQLite 写连接](046-server-writer.md)
 - [045 · 写进程异常退出后的 WAL 恢复](045-wal-recovery.md)
 - [044 · 复用写连接故障后的重建与原键重试](044-writer-recovery.md)

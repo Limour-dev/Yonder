@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from yonder import memory_client
 from yonder.common import deadline_after
-from yonder.store import backup, balance, connect
+from yonder.store import DB_NAME, backup, balance, connect
 from .client import ClientCase
 from .guild import GuildTest, NOW
 
@@ -67,7 +67,8 @@ class Memory(GuildTest):
         self.assertEqual(first['usage']['core']['used_bytes'], 1 << 20)
         self.assertEqual(len(first['items']), 20)
         self.assertEqual(len(self.listing(self.b, first['next_before'])['items']), 12)
-        self.call(self.b, 'rent-memory', RENT)
+        with patch('yonder.memory.NEW_RENTALS_OPEN', True):
+            self.call(self.b, 'rent-memory', RENT)
         self.reject('memory_full', *save(self.b))
         self.call(*save(self.b, 'extra'))
         mid = first['items'][0]['memory_id']
@@ -77,10 +78,13 @@ class Memory(GuildTest):
     def test_rent_renew_expire_and_restore(self):
         note = save(self.b, 'extra')
         self.reject('memory_readonly', *note)
-        self.reject('memory_lease_changed', self.b, 'rent-memory', RENT | {'price_g': 9})
+        self.assertFalse(self.listing(self.b)['lease']['can_rent'])
+        self.reject('rent_closed', self.b, 'rent-memory', RENT)
         self.assert_assets(self.b, 1000, giftable=5)
         rent = self.b, 'rent-memory', RENT, 'first'
-        paid, replay = self.race(rent, rent)
+        with patch('yonder.memory.NEW_RENTALS_OPEN', True):  # existing contract
+            self.reject('memory_lease_changed', self.b, 'rent-memory', RENT | {'price_g': 9})
+            paid, replay = self.race(rent, rent)
         self.assertEqual(paid, replay)
         self.assertEqual(paid['expires_at'], deadline_after(NOW, 30 * DAY))
         self.assert_assets(self.b, 990)
@@ -119,8 +123,12 @@ class Memory(GuildTest):
         self.now = deadline_after(NOW, 100 * DAY)
         lease = self.listing(self.b)['lease']
         self.assertFalse(lease['active'])
-        again = self.call(self.b, 'rent-memory', RENT | {'lease_id': lease['lease_id']}, 'again')
-        self.assertEqual(again['starts_at'], self.now)
+        self.assertFalse(lease['can_rent'])
+        self.reject('rent_closed', self.b, 'rent-memory', RENT | {'lease_id': lease['lease_id']}, 'again')
+        self.assert_assets(self.b, 980, pending=5)
+        with patch('yonder.memory.NEW_RENTALS_OPEN', True):  # historical lapse and re-entry
+            again = self.call(self.b, 'rent-memory', RENT | {'lease_id': lease['lease_id']}, 'again')
+            self.assertEqual(again['starts_at'], self.now)
         self.assert_assets(self.b, 970, pending=5)
         self.now = deadline_after(NOW, 101 * DAY)
         self.assert_assets(self.b, 970, pending=15)
@@ -133,6 +141,7 @@ class Memory(GuildTest):
         self.assert_assets(self.b, 985)
         self.assert_ledger(2015)
 
+    @patch('yonder.memory.NEW_RENTALS_OPEN', True)
     def test_insufficient_funds(self):
         self.call(self.a, 'post', dict(title='task', criteria='x', reward_g=999, deposit_g=1))
         self.reject('insufficient_funds', self.a, 'rent-memory', RENT)
@@ -189,13 +198,12 @@ class MemoryCLI(ClientCase):
         self.cli('A', 'memory-keygen', key, error='client_error')
         status = self.cli('A', 'memory')
         rent = 'rent-memory', '--lease-id', status['lease']['lease_id'], '--price', '10', '--key', 'rent'
-        paid = self.cli('A', *rent)
+        self.cli('A', *rent, error='rent_closed')
+        self.assertEqual(self.cli('A', 'ubi')['owned_g'], 1000)
+        text = '合成数据：桔梗'.encode() + b'!' * 32000
+        receipt = self.cli('A', 'save-memory', key, envelope, body=text)
         self.stop()
         self.start(self.guild)
-        self.assertEqual(self.cli('A', *rent), paid)
-        self.assertEqual(self.cli('A', 'ubi')['owned_g'], 990)
-        text = '合成数据：桔梗'.encode() + b'!' * 32000
-        receipt = self.cli('A', 'save-memory', key, envelope, '--area', 'extra', body=text)
         mid = receipt['memory_id']
         self.assertNotIn(text, envelope.read_bytes())
         self.assertEqual(self.cli('A', 'retry-memory', key, envelope), receipt)
@@ -206,11 +214,26 @@ class MemoryCLI(ClientCase):
         result = self.cli('A', 'read-memory', mid, key, output)
         self.assertEqual(result, dict(memory_id=mid, exported=True))
         self.assertEqual(output.read_bytes(), text)
+        # A published snapshot is private, not encrypted as a whole. The note
+        # must be ciphertext even in that copy; inspect exports no note data.
+        snapshot = self.root / 'snapshot'
+        backup(self.guild, snapshot)
+        self.assertEqual(list(snapshot.iterdir()), [snapshot / DB_NAME])
+        raw = (snapshot / DB_NAME).read_bytes()
+        self.assertNotIn(text[:32], raw)
+        self.assertNotIn((self.guild / 'root.invite').read_bytes().strip(), raw)
+        secret = memory_client.load_key(key)
+        self.assertNotIn(secret, raw)
+        self.assertNotIn(secret.hex().encode(), raw)
+        payload = base64.b64decode(json.loads(envelope.read_bytes())['ciphertext'][4:])
+        with connect(snapshot, readonly=True) as db:
+            self.assertEqual(db.execute('SELECT payload FROM memories').fetchone()[0], payload)
+        self.assertNotIn(mid, json.dumps(self.inspect(snapshot)))
         if os.name == 'posix':
-            for path in (key, output, envelope):
+            for path in (key, output, envelope, snapshot, snapshot / DB_NAME):
                 self.assertEqual(path.stat().st_mode & 0o077, 0)
         self.cli('A', 'read-memory', mid, key, output, error='client_error')
-        tampered = json.loads(envelope.read_bytes()) | {'area': 'core'}
+        tampered = json.loads(envelope.read_bytes()) | {'area': 'extra'}
         envelope.write_text(json.dumps(tampered))
         self.cli('A', 'retry-memory', key, envelope, error='memory_auth_failed')
         self.cli('A', 'forget-memory', mid)

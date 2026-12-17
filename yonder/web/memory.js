@@ -101,8 +101,8 @@ async function loadMemories(before = 0) {
   $('memoryArea').querySelector('[value=extra]').disabled = !lease.active;
   if (!lease.active) $('memoryArea').value = 'core';
   const rent = $('rentMemory');
-  const label = `${lease.active ? '续租' : '租用'} 10 MiB · ${money(lease.price_g)} / ${lease.days} 天`;
-  rent.textContent = label;
+  const label = `续租 10 MiB · ${money(lease.price_g)} / ${lease.days} 天`;
+  rent.textContent = lease.active ? label : '暂停新租扩容区';
   rent.disabled = !lease.can_rent;
   rent.onclick = () => run(() => {
     if (!confirm(`${label}？立即从可用余额扣款，不自动续费，不退款。`)) return;

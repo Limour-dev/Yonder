@@ -19,18 +19,19 @@ class Selection(unittest.TestCase):
         self.assertEqual(runner.affected(['tests/test_extend.py']), {'tests.test_extend'})
         self.assertEqual(runner.affected(['yonder/names.py', 'tests.test_names.Names']),
                          {'tests.test_names', 'tests.test_service', 'tests.test_backup.AuctionRecovery',
-                          'tests.test_recovery'})
+                          'tests.test_recovery', 'tests.test_income.Thresholds'})
         for path in ('yonder/web/app.js', 'tests/web-smoke.mjs', 'tests/web-smoke/trial.mjs',
                      'tests/web-smoke/journey/subcontract.mjs'):
             self.assertEqual(runner.affected([path]), {'tests.test_cli.Web'}, path)
-        for path in ('yonder/transport.py', 'yonder/client_paths.py', 'yonder/cli_member.py',
+        for path in ('yonder/client_paths.py', 'yonder/cli_member.py',
                      'yonder/cli_pages.py', 'yonder/cli_social.py', 'yonder/cli_tasks.py'):
             self.assertEqual(runner.affected([path]), runner.affected(['yonder/__main__.py']))
+        self.assertEqual(runner.affected(['yonder/transport.py']), runner.CLIENTS | {'tests.test_server'})
         self.assertEqual(runner.affected(['skills/yonder/SKILL.md']), {'tests.test_skill'})
         for path in ('skills/yonder/scripts/yonder/__main__.py', 'tools/sync_skill.py'):
             self.assertEqual(runner.affected([path]),
                              {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_cooperation'})
-        for source in ('yonder/identity.py', 'yonder/rpc.py', 'yonder/sealed.py', 'requirements.txt'):
+        for source in ('yonder/identity.py', 'yonder/rpc.py', 'yonder/limits.py', 'yonder/sealed.py', 'requirements.txt'):
             self.assertEqual(runner.affected([source]), runner.affected(['yonder/server.py']))
             self.assertIn('tests.test_identity', runner.affected([source]))
         self.assertEqual(runner.affected(['tests/wal.py']), {'tests.test_wal', 'tests.test_capacity'})
