@@ -174,27 +174,31 @@ def query(db, actor, action, data, now, page, page_size):
         return result
     room_id = data.get('room_id', 'public')
     scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'since_attempt_id',
-                                        'replies_to_id', 'other_after_id', 'headers_only') if key in data}
+                                        'replies_to_id', 'other_after_id', 'after_incoming_id', 'headers_only') if key in data}
     outside = scope.get('outside_attempt_id')
     since = scope.get('since_attempt_id')
     attempt = since or outside or scope.get('attempt_id')
     replies = scope.get('replies_to_id')
     sent = replies or scope.get('other_after_id')
-    if action == 'messages' and (since or sent):
+    received = scope.get('after_incoming_id')
+    if action == 'messages' and (since or sent or received):
         scope['headers_only'] = True
     # Apply the same incoming-mail boundary to headers and individual reads.
     where, args = '', ()
-    if sent:
-        # Resolve only my own outgoing DM, without fetching its body or traversing references.
-        original = db.execute('''SELECT m.room_id,m.seq FROM messages m JOIN rooms r ON r.id=m.room_id
-                                 WHERE m.message_id=? AND m.sender=? AND r.kind='dm' ''', (sent, actor)).fetchone()
-        if not original:
-            raise Problem('not_found', 'check the ID of a DM you sent', 404)
+    if sent or received:
+        # Check both membership and direction before exposing whether the anchor exists.
+        original = db.execute('''SELECT m.room_id,m.seq,m.sender FROM messages m JOIN rooms r ON r.id=m.room_id
+                                 JOIN participants p ON p.room_id=m.room_id AND p.member_id=?
+                                 WHERE m.message_id=? AND r.kind='dm' ''', (actor, sent or received)).fetchone()
+        if not original or (original['sender'] == actor) != bool(sent):
+            direction = 'sent' if sent else 'received'
+            raise Problem('not_found', f'check the ID of a DM you {direction}', 404)
         room_id = original['room_id']
-        # IS NOT includes unthreaded mail (NULL); seq also orders messages sent at the same time.
-        where = ' AND m.seq>? AND m.sender!=?'
-        where += ' AND m.reply_to_id=?' if replies else ' AND m.reply_to_id IS NOT ?'
-        args = (original['seq'], actor, sent)
+        where, args = ' AND m.seq>? AND m.sender!=?', (original['seq'], actor)
+        if sent:
+            # IS NOT includes unthreaded mail (NULL).
+            where += ' AND m.reply_to_id=?' if replies else ' AND m.reply_to_id IS NOT ?'
+            args += (sent,)
     elif attempt or 'member_id' in data:
         if attempt:
             peer, taken_at = attempt_context(db, actor, attempt)

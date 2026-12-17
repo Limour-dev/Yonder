@@ -107,13 +107,19 @@ def lines(action, r):
         since = r.get('since_attempt_id')
         replies = r.get('replies_to_id')
         other = r.get('other_after_id')
+        after = r.get('after_incoming_id')
         if replies:
             yield f'对方直接引用 {replies} 的答复，不是付款授权。'
         elif other:
             yield f'发出 {other} 后的其他来信，不是直接答复，不一定与追问有关。'
+        elif after:
+            yield f'收到 {after} 后的来信，不一定与本轮有关。'
         if since:
             yield f'轮次 {since} 自接单起的来信，不一定与本轮有关。'
-        yield from messages([r], room_id=None if public else code, scoped=since or replies or other)
+        incoming = since or replies or other or after
+        yield from messages([r], room_id=None if public else code, scoped=incoming)
+        if incoming:
+            yield f"获准后查后续来信目录 messages --after-incoming {r['message_id']}"
         send = 'chat' if public else 'send ' + code
         yield f"获准后回复 {send} --reply-to {r['message_id']} --key KEY"
     elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',

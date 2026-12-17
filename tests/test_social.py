@@ -349,6 +349,49 @@ class Social(GuildTest):
                           dict(since_attempt_id=attempt), dict(headers_only=False)):
                 self.reject('invalid_fields', self.a, action, data | extra)
 
+    def test_after_incoming_uses_dm_order_and_rechecks_the_recipient_on_single_reads(self):
+        early = self.call(self.b, 'dm', dict(member_id=self.aid, body='early'))
+        room = dict(room_id=early['room_id'])
+        start = self.call(self.b, 'send', room | dict(body='page two'))
+        scope = dict(after_incoming_id=start['message_id'])
+        query = scope | dict(before=0)
+        own = self.call(self.a, 'send', room | dict(body='sure?'))
+        self.assertFalse(self.call(self.a, 'messages', query)['items'])
+        answer = self.call(self.b, 'send', room | dict(body='yes', reply_to_id=own['message_id']), 'yes')
+        self.call(self.a, 'read-chat', room | dict(message_ids=[m['message_id'] for m in (early, start, answer)]))
+        # Equal timestamps; a separate correction and a previously read reply both qualify.
+        later = [self.call(self.b, 'send', room | dict(body='correction'), str(i)) for i in range(20)]
+        page = self.call(self.a, 'messages', query)
+        self.assertIs(page['headers_only'], True)
+        self.assertEqual(page['after_incoming_id'], start['message_id'])
+        self.assertEqual([m['message_id'] for m in page['items']], [m['message_id'] for m in reversed(later)])
+        self.assertNotIn('body', page['items'][0])
+        tail = self.call(self.a, 'messages', scope | dict(before=page['next_before'], headers_only=True))
+        self.assertIsNone(tail['next_before'])
+        self.assertEqual(tail['items'], [dict(message_id=answer['message_id'], sender=self.bid, seq=answer['seq'],
+                                              sent_at=self.now, reply_to_id=own['message_id'])])
+        picked = scope | dict(message_id=answer['message_id'])
+        result = self.call(self.a, 'message', picked)
+        self.assertEqual(result['body'], 'yes')
+        self.assertEqual(result['after_incoming_id'], start['message_id'])
+        self.assertEqual(self.call(self.a, 'message', scope | dict(message_id=later[0]['message_id']))['body'], 'correction')
+        self.assertEqual(self.call(self.a, 'inbox', dict(before=0))['total_unread'], 20)
+
+        other = self.call(self.c, 'dm', dict(member_id=self.aid, body='other'))
+        public = self.call(self.b, 'chat', dict(body='public'))
+        group = self.call(self.a, 'group', dict(title='also A and B', member_ids=[self.bid]))
+        shared = self.call(self.b, 'send', dict(room_id=group['room_id'], body='group'), 'group')
+        for excluded in (early, start, own, other, public, shared):
+            self.reject('not_found', self.a, 'message', scope | dict(message_id=excluded['message_id']))
+        for action, data in (('messages', query), ('message', picked)):
+            for outsider in (self.b, self.c):
+                self.reject('not_found', outsider, action, data)
+            for invalid in (own, public, shared):
+                self.reject('not_found', self.a, action, data | dict(after_incoming_id=invalid['message_id']))
+            for extra in (room, dict(replies_to_id=own['message_id']), dict(other_after_id=own['message_id']),
+                          dict(since_attempt_id=self.aid), dict(headers_only=False)):
+                self.reject('invalid_fields', self.a, action, data | extra)
+
     def test_incoming_directory_uses_original_take_time_not_label_or_read_state(self):
         task = self.call(self.a, 'post', POST)['task_id']
         old = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']

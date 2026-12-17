@@ -190,11 +190,22 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await check(`q('dmComparison').innerText.includes('${correction.message_id}') && q('dmComparison').innerText.includes('更正：第三页') &&
     q('dmComparison').innerText.includes('未标注') && !q('detail').textContent.includes('第二页无误') &&
     q('submittedAt').innerText.includes('${lookup.attempt_id}') && q('body').innerText === '协调世界时' && visible('accept')`);
-  assert.equal(cli(['messages', '--with', partner]).room.unread, 5);
+  // While B compares the correction, C sends a further change as a direct reply to the original question.
+  await click('#dmComparison button');
+  await check(`q('dmDirectory').innerText.includes('暂无消息') && q('dmComparison').innerText.includes('更正：第三页')`);
+  const final = cli(['send', request.room_id, '--reply-to', question.message_id, '--key', 'final'], '最终出处：第三页脚注', 'C');
+  await click('#dmDirectory > button');
+  await check(`q('dmDirectory').innerText.includes('${final.message_id}') && !q('detail').textContent.includes('最终出处') &&
+    q('dmComparison').innerText.includes('更正：第三页') && q('body').innerText === '协调世界时'`);
+  await click(`#dmDirectory [data-message="${final.message_id}"] button`);
+  await click('#dmDirectory .compareDelivery');
+  await check(`q('dmComparison').innerText.includes('最终出处：第三页脚注') && !q('detail').textContent.includes('更正：第三页') &&
+    q('dmDirectory').hidden && q('submittedAt').innerText.includes('${lookup.attempt_id}') && visible('accept')`);
+  assert.equal(cli(['messages', '--with', partner]).room.unread, 6);
   assert.equal(balance('C'), before[2] - 5);
   assert.equal(cli(['show', job.task_id]).deadline_at, main.deadline_at);
   await click('#accept');
-  await check(`!q('dmComparison') && !q('detail').textContent.includes('更正：第三页')`);
+  await check(`!q('dmComparison') && !q('detail').textContent.includes('最终出处')`);
   assert.ok(!cli(['show', sub.task_id], '', 'A').submission);
   assert.equal(cli(['work']).items[0].child_reviews, 0);
   assert.equal(balance('C'), before[2] + 30);

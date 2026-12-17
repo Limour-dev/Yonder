@@ -365,8 +365,10 @@ async function compareDelivery(task_id, attempt_id, item, label) {
   const drafts = $('detail').querySelectorAll('#dmDirectory textarea, #negotiation textarea, #negotiation input');
   if ([...drafts].some(field => field.value) && !confirm('刷新会丢弃未提交的追问和异议协商草稿，继续对照？')) return;
   // Only refresh the contract. Reuse the one message the publisher already opened.
-  await show(task_id, attempt_id);
-  if (!canCompare(task) || task.worker !== item.sender) return;
+  await show(task_id, attempt_id, undefined, {item, label});
+}
+
+function renderComparison({item, label}, laterButton) {
   const note = text('aside', '');
   note.id = 'dmComparison';
   note.tabIndex = -1;
@@ -374,20 +376,21 @@ async function compareDelivery(task_id, attempt_id, item, label) {
   close.onclick = () => note.remove();
   note.append(text('h3', `私信 · ${label}（不是交付）`),
     text('small', `接单者 ${item.sender} · ${item.sent_at} · 消息 ${item.message_id}`),
-    text('pre', item.body), close);
+    text('pre', item.body), laterButton(item.message_id), close);
   $('delivery').append(note);
   note.focus({preventScroll: true});
   $('delivery').scrollIntoView({block: 'start'});
 }
 
-function renderContact(row) {
+function renderContact(row, comparison) {
   const {task_id, attempt_id, publisher, worker, worker_name} = row;
   const button = $('contactParty');
   const profile = $('workerProfile');
   const recipient = member === publisher ? worker : member === worker ? publisher : null;
   button.hidden = !attempt_id || !recipient;
   const compare = canCompare(row) ? (item, label) => compareDelivery(task_id, attempt_id, item, label) : null;
-  bindDirectory(recipient, attempt_id, compare);
+  const laterButton = bindDirectory(recipient, attempt_id, compare);
+  if (compare && comparison?.item.sender === worker) renderComparison(comparison, laterButton);
   profile.hidden = button.hidden || member !== publisher;
   button.onclick = profile.onclick = null;
   if (button.hidden) return;
@@ -436,7 +439,7 @@ function renderSubmission(row, previous) {
   if (!form.hidden && draft?.attempt_id === row.attempt_id) form.elements.body.value = draft.body;
 }
 
-async function show(task_id, expectedAttempt, expectedVersion) {
+async function show(task_id, expectedAttempt, expectedVersion, comparison) {
   // Guarded links stay at their origin until the attempt/version is verified.
   const key = `show:${task_id}`;
   if (!expectedAttempt && !expectedVersion) {
@@ -475,7 +478,6 @@ async function show(task_id, expectedAttempt, expectedVersion) {
       text('p', `预算 ${official.budget_id} · \u2068${official.title}\u2069 · 发布者负责验收。初赏退款归预算，预算关闭后归基金，不退给个人。`),
       budgetButton(official.budget_id));
   }
-  renderContact(row);
   renderClosing(row);
   $('amounts').textContent = row.state === 'cancelled' ?
     `已退还赏金 ${money(row.reward_g)} · 撤单时间 ${new Date(row.cancelled_at).toLocaleString()}` :
@@ -531,6 +533,7 @@ async function show(task_id, expectedAttempt, expectedVersion) {
   renderNegotiation(row);
   renderAccount(row.account, row.wallet);
   renderExtension(row, row.wallet);
+  renderContact(row, comparison);
 }
 
 function commit(action, data, prompt) {

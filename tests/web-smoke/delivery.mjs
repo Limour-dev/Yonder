@@ -330,6 +330,25 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await check(`q('dmComparison').innerText.includes('日期无误') && !q('dmComparison').textContent.includes('另一单') &&
     q('dmDirectory').hidden && !q('dmDirectory').childElementCount && q('body').textContent === '第二轮交付' &&
     q('state').innerText === '异议中' && q('accept').hidden && !q('dispute').elements.body.value`);
+  // Later mail includes the unrelated aside but never implicitly fetches its body or refreshes the task.
+  await click('#dmComparison button');
+  await check(`compareRequests.length === 2 && compareRequests[1][0] === '/v1/messages' &&
+    JSON.parse(compareRequests[1][1]).headers_only && JSON.parse(compareRequests[1][1]).after_incoming_id === '${answer.message_id}' &&
+    !compareRequests[1][1].includes('日期无误') && q('dmDirectory').innerText.includes('${aside.message_id}') &&
+    !q('dmDirectory').querySelector('pre') && !q('detail').textContent.includes('另一单') && visible('dmComparison')`);
+  await click(`#dmDirectory [data-message="${aside.message_id}"] button`);
+  await check(`compareRequests.length === 3 && compareRequests[2][0] === '/v1/message' &&
+    JSON.parse(compareRequests[2][1]).after_incoming_id === '${answer.message_id}' &&
+    JSON.parse(compareRequests[2][1]).message_id === '${aside.message_id}' && q('dmDirectory').innerText.includes('另一单') &&
+    q('dmComparison').innerText.includes('日期无误') && q('accept').hidden`);
+  await click('#dmDirectory .reply');
+  await evaluate(`q('dmDirectory').querySelector('textarea').value = '不要丢弃'; window.confirm = () => false`);
+  await click('#dmDirectory > button');
+  await check(`compareRequests.length === 3 && q('dmDirectory').querySelector('textarea').value === '不要丢弃' &&
+    q('dmComparison').innerText.includes('日期无误')`);
+  await evaluate(`window.confirm = () => true`);
+  await click('#dmDirectory > button:nth-of-type(2)');
+  await check(`q('dmDirectory').hidden && !q('dmDirectory').childElementCount && visible('dmComparison')`);
   await click('#board');
   await check(`!q('dmComparison')`);
   assert.equal(cli(['inbox'], '', 'A').total_unread, 3);

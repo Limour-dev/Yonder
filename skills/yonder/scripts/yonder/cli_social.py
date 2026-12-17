@@ -74,6 +74,8 @@ def conversations(commands):
                         help='only a direct reply from the other party to a DM I sent')
     source.add_argument('--other-after', dest='other_after_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                         help='only an incoming DM after one I sent, excluding direct replies to it')
+    source.add_argument('--after-incoming', dest='after_incoming_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
+                        help='only a later incoming message in the same DM conversation as one I received')
     for command in (dm, send):
         command.add_argument('--attempt-id', default=argparse.SUPPRESS,
                              help='label this DM with a commission attempt between the two parties')

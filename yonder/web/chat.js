@@ -132,13 +132,16 @@ function bindDirectory(peer, attempt, compare) {
   const recent = $('dmSince');
   const all = $('dmHeaders');
   let active, more;
-  function close() {
-    $('dmComparison')?.remove();
+  function clearPanel() {
     panel.replaceChildren();
     panel.hidden = true;
     recent.textContent = '查接单以来的来信目录';
     all.textContent = '查双方私信目录';
     active = null;
+  }
+  function close() {
+    $('dmComparison')?.remove();
+    clearPanel();
   }
   close();
   for (const button of [recent, all]) {
@@ -157,15 +160,23 @@ function bindDirectory(peer, attempt, compare) {
   }
 
   async function load(target, before = 0) {
-    const {since_attempt_id, replies_to_id, other_after_id} = target;
+    const {since_attempt_id, replies_to_id, other_after_id, after_incoming_id} = target;
+    if (after_incoming_id && !before) {
+      if ([...panel.querySelectorAll('textarea')].some(field => field.value) &&
+          !confirm('重新查询会清空后续来信的追问草稿，继续？')) return;
+      hold('detail');
+    }
     const page = await api('messages', {...target, headers_only: true, before});
     if (!before) {
-      close();
+      if (after_incoming_id) clearPanel();
+      else close();
       let scope;
       if (replies_to_id) {
         scope = `${peer} 直接引用私信 ${replies_to_id} 的答复（不含未引用的补充，不代表正式交付）`;
       } else if (other_after_id) {
         scope = `发出私信 ${other_after_id} 后，${peer} 的其他来信（不含直接答复，不一定与追问有关）`;
+      } else if (after_incoming_id) {
+        scope = `收到私信 ${after_incoming_id} 后，${peer} 的后续来信（不限引用或标注，不一定与本轮有关，未刷新委托）`;
       } else {
         active = since_attempt_id ? recent : all;
         active.textContent = '收起私信目录';
@@ -179,6 +190,8 @@ function bindDirectory(peer, attempt, compare) {
           socialButton('查发信后的其他来信目录', () => load({other_after_id: replies_to_id})));
       } else if (other_after_id) {
         panel.append(socialButton('收起其他来信目录', close), repliesButton(other_after_id));
+      } else if (after_incoming_id) {
+        panel.append(socialButton('收起后续来信目录', clearPanel));
       }
       panel.hidden = false;
     } else more.remove();
@@ -192,7 +205,17 @@ function bindDirectory(peer, attempt, compare) {
       more = socialButton('更早的私信目录', () => load(target, page.next_before));
       panel.append(more);
     }
+    if (after_incoming_id && !before) {
+      // Wait until run() releases the inert detail panel before moving keyboard focus.
+      requestAnimationFrame(() => {
+        if (panel.hidden) return;
+        panel.querySelector('button').focus({preventScroll: true});
+        panel.scrollIntoView({block: 'start'});
+      });
+    }
   }
+
+  return after_incoming_id => socialButton('查这条之后的来信目录', () => load({after_incoming_id}));
 }
 
 function targetButton(memberId) {

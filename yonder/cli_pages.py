@@ -128,6 +128,8 @@ def pages(commands):
                                 help='headers only: direct replies from the other party to a DM I sent')
             target.add_argument('--other-after', dest='other_after_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                                 help='headers only: other incoming mail after a DM I sent, excluding direct replies to it')
+            target.add_argument('--after-incoming', dest='after_incoming_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
+                                help='headers only: later incoming mail in the same DM conversation as a message I received')
         if action == 'question':
             page.add_argument('question_id')
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS,

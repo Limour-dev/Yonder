@@ -444,6 +444,17 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         single = ('message', aside, '--other-after', code)
         self.assertIn('发出 ' + code + ' 后的其他来信', self.visit(*single))
         self.assertIn('unrelated', self.visit('--detail', *single))
+        self.assertIn('messages --after-incoming ' + answer, self.visit('message', answer, '--replies-to', code))
+        followups = self.visit('messages', '--after-incoming', answer)
+        self.assertIn('收到 ' + answer + ' 后的来信', followups)
+        self.assertIn('--detail message 留言码 --after-incoming ' + answer, followups)
+        self.assertEqual(followups.count('信笺 '), 1)
+        self.assertIn('信笺 ' + aside, followups)
+        for excluded in ('second edition', 'unrelated', '--room-id', 'read-chat'):
+            self.assertNotIn(excluded, followups)
+        single = ('message', aside, '--after-incoming', answer)
+        self.assertIn('收到 ' + answer + ' 后的来信', self.visit(*single))
+        self.assertIn('unrelated', self.visit('--detail', *single))
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
 
     def test_letters_and_group_table(self):
