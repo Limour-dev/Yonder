@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timedelta
 
 from .opportunities import open_clock_ok
+from .outages import tick
 
 PROFILE_STATES = ('accepted', 'settled', 'abandoned', 'timed_out')
 CLOSED_STATES = PROFILE_STATES + ('arbitrated', 'fallback')
@@ -83,7 +84,7 @@ INSPECT = '''WITH taken AS (
 
 
 def inspect_attempt(db, attempt_id, now):
-    row = db.execute(INSPECT, (attempt_id, now)).fetchone()
+    row = db.execute(INSPECT, (attempt_id, tick(db, now))).fetchone()
     return dict(row) if row else {'state': 'missing'}
 
 
@@ -100,7 +101,7 @@ def has_accepted_task(db, actor):
 def attempt_counts(db, actor, now):
     counts = dict.fromkeys(STATES, 0)
     sql = TAKES + CLASSIFIED + 'SELECT state,count(*) FROM mine GROUP BY state'
-    counts.update(db.execute(sql, (actor, now)))
+    counts.update(db.execute(sql, (actor, tick(db, now))))
     return counts
 
 
@@ -139,7 +140,7 @@ def worker_credit(db, actor, counts):
 def lookup(db, actor, attempt_id, now):
     # A public parent link is not permission to read another worker's record.
     sql = LOCKS + CLASSIFIED + DETAILS + ' WHERE m.attempt_id=?'
-    row = db.execute(sql, ('wallet:' + actor, actor, now, attempt_id)).fetchone()
+    row = db.execute(sql, ('wallet:' + actor, actor, tick(db, now), attempt_id)).fetchone()
     if row is None:
         return None
     result = dict(row) | {'has_children': bool(row['has_children'])}
@@ -157,11 +158,11 @@ def history(db, actor, before, now, page, closed=False):
     if closed:
         counts = closed_counts(db, actor, now)
         sql = CLOSURES + CLASSIFIED + DETAILS
-        params = (actor, now)
+        params = (actor, tick(db, now))
     else:
         counts = attempt_counts(db, actor, now)
         sql = LOCKS + CLASSIFIED + DETAILS
-        params = ('wallet:' + actor, actor, now)
+        params = ('wallet:' + actor, actor, tick(db, now))
     if before:  # Let by_source seek directly to the cursor for take order.
         sql += ' WHERE m.seq<?'
         params += (before,)
@@ -186,9 +187,9 @@ CHILD_POSTINGS = f'WITH active AS ({ACTIVE_BY_PUBLISHER}{DIRECT_CHILDREN}) '
 
 
 def postings(db, actor, before, now, page, *, parent_attempt_id=None):
-    scope, params = ACTIVE, (now, actor)
+    scope, params = ACTIVE, (tick(db, now), actor)
     if parent_attempt_id is not None:
-        scope, params = CHILD_POSTINGS, (now, actor, parent_attempt_id)
+        scope, params = CHILD_POSTINGS, (tick(db, now), actor, parent_attempt_id)
     counts = {'open': 0, 'working': 0, 'pending_timeout': 0}
     counts.update(db.execute(scope + 'SELECT state,count(*) FROM active GROUP BY state', params))
     sql = '''SELECT p.*,c.title,c.reward_g,c.terms,c.parent_attempt_id
@@ -245,7 +246,7 @@ def review_windows(db, actor, now, identity):
     for role, scope, counts in (('publisher', PENDING, 'review_counts'),
                                 ('worker', DELIVERIES, 'delivery_counts')):
         if identity[counts]['submitted']:
-            for row in db.execute(scope + sql, (actor, now)):
+            for row in db.execute(scope + sql, (actor, tick(db, now))):
                 item = dict(row)
                 phase = item.pop('phase')
                 result[role][phase] = item
@@ -289,7 +290,7 @@ def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=
             item['official'] = terms['official']
         until = item.pop('review_until')
         if item['state'] == 'submitted':
-            item.update(review_status(until, now))
+            item.update(review_status(until, tick(db, now)))
     counts = review_counts(db, actor, scope, filters)
     return result | {'total': sum(counts.values()), 'counts': counts}
 

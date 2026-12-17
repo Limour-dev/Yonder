@@ -16,10 +16,13 @@ class Writer:
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='yonder-writer')
         self.stack = ExitStack()
         self.db = None
+        self.clock = None
 
-    async def run(self, fn, *args):
+    async def run(self, fn, *args, **options):
         # As with to_thread, don't carry request context over to the next call.
-        call = partial(fn, self.directory, *args, connection=self.checkout())
+        if self.clock is not None:
+            options['clock'] = self.clock
+        call = partial(fn, self.directory, *args, connection=self.checkout(), **options)
         return await asyncio.get_running_loop().run_in_executor(self.pool, copy_context().run, call)
 
     @contextmanager

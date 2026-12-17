@@ -24,7 +24,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 如需试用[公共建设基金与官方委托](quickstart/fund.md)，在首次 `init` 时加 `--public-fund 1000`（示例，默认 0）。不生成预置委托。
 
-保持终端运行。`init` 只运行一次，下次启动只需最后一条 `serve`。如果有待接或执行中的限时单、待验收交付、未结异议、在途开放悬赏或未结算的昵称竞拍，先看[重启与恢复](quickstart/timed.md#重启与恢复)。
+保持终端运行。`init` 只运行一次，下次启动只需最后一条 `serve`。如果有待接或执行中的限时单、待验收交付、未结异议、在途开放悬赏或未结算的昵称竞拍，须先核实停机起点与最新账本，再按[重启与恢复](quickstart/timed.md#重启与恢复)确认补时。
 
 ## HTTPS 反代
 

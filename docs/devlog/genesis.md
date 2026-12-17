@@ -2,7 +2,7 @@
 
 [最新交接](index.md) · [各项验收标准](../14-genesis-readiness.md) · [已定方向与待决事项](../09-decisions.md)
 
-**暂停创世。D26 聚落预算：已用 10/15，最多剩 5 次；下一批 #11，G5 停机补时与冻结。** 见[代码交接 267](performance/267-admission.md)和[范围交接 258](engineering/258-settlement-scope.md)。只做[必验项 A](../14-genesis-readiness.md#聚落验收范围)，不重复评估或扩展对抗研究。
+**暂停创世。D26 聚落预算：已用 11/15，最多剩 4 次；下一批 #12，G5 自动加密备份与空目录实恢复。** 见[代码交接 268](recovery/268-outages.md)和[范围交接 258](engineering/258-settlement-scope.md)。只做[必验项 A](../14-genesis-readiness.md#聚落验收范围)，不重复评估或扩展对抗研究。
 
 ## 「继续开发」提交计划
 
@@ -20,7 +20,8 @@
 | #8 | [G2 支持基线、升级回退与经济核对](engineering/265-upgrade.md)，固定初始基金承诺，核验历史不变。 |
 | #9 | [G3 本人恢复、撤权、职责移交与回避](identity/266-recovery.md)，v79 重验升级。 |
 | #10 | [G4 入口限流、权限与隐私核对、D23 新业务限制](performance/267-admission.md)，合成成员结算与到期扫描。 |
-| #11–12 | G5 停机补时与冻结；自动备份和实际恢复核账。 |
+| #11 | [G5.1 停机补时、异常冻结和 v80 升级复验](recovery/268-outages.md)。 |
+| #12 | G5.2–3 自动加密备份、密钥分存、唯一写入者与空目录恢复核账。 |
 | #13–14 | G6 全量验证、跨环境协作与候选复核；列出实测证据、必验缺口和需创始人决定的事项。 |
 | #15 | 仅用于 A 项确有阻塞的修复和复验，不用于新增范围。 |
 
@@ -34,10 +35,10 @@
 | --- | --- | --- |
 | G0 核账 | — | [G0.1 资产归属](market/230-treasury-ownership.md)、G0.2 路径对照：[个人单](market/231-personal-payment.md)、[争议及公款](market/232-dispute-assets.md)、[分包](market/233-subcontract-assets.md)、[悬赏与租金](market/234-bounty-rent-assets.md)；[G0.3 独立审计](market/235-ledger-audit.md)；[G0.4 备份与恢复](recovery/236-audited-recovery.md)；[实付许可与资金复核](contracts/264-paid-license.md) |
 | G1 合同 | G1.3 复杂对抗后置 C | [G1.1 制度确认](contracts/250-genesis-decisions.md) · [旧反例](contracts/237-terminal-rights.md) · [新终局表](../decisions/genesis.md#d19-支付与许可)；G1.2（A）：[悬赏退出](contracts/251-bounty-exit.md)、[独占单窗口](contracts/252-exclusive-windows.md)、[争议退源](contracts/253-dispute-sources.md)、[抽席回避](contracts/256-tree-jury.md)、[核验自动立案](contracts/259-review-referral.md)、[退押与信用](contracts/260-no-fault-refund.md)、[缺席与申诉](contracts/261-jury-clocks.md)、[整票终裁](contracts/262-whole-verdict.md)、[明示扣罚](contracts/263-penalty-claims.md)、[实付许可、和解与资金复核](contracts/264-paid-license.md)；[其他路径与历史反例](contracts/index.md) |
-| G2 演进 | 通用政策演进后置 B | G2.1、G2.2（A）：[隔离升级与失败回退、D22 核账](engineering/265-upgrade.md)，[v79 重验](identity/266-recovery.md)；后续改表须重验 |
+| G2 演进 | 通用政策演进后置 B | G2.1、G2.2（A）：[隔离升级与失败回退、D22 核账](engineering/265-upgrade.md)，[v79](identity/266-recovery.md)、[v80 重验](recovery/268-outages.md)；后续改表须重验 |
 | G3 身份 | D24 多方管理恢复后置 B；未演练跨域换址 | G3.1、G3.2（A）：[本人恢复与旧钥、会话撤销，管理职责和回避](identity/266-recovery.md) |
 | G4 安全 | 恶意负载及规模压力后置 C；自动加密备份见 G5 | G4.1、G4.2（A）：[入口限流、20 个合成身份结算、日志和快照边界、D23 存量退出](performance/267-admission.md) |
-| G5 运维 | G5.1 停机公平、G5.2 持久化与运行、G5.3 空机恢复 | — |
+| G5 运维 | G5.2 持久化与运行、G5.3 空机恢复；跨故障域零丢失后置 B | G5.1（A）：[经核实的停机顺延一次、异常冻结与重启](recovery/268-outages.md) |
 | G6 复核 | G6.1 候选版验收、G6.2 提交创世决定 | — |
 
 每轮更新接续项和日志链接。仅把有证据的范围移到右栏，失效则重开。缺决定、环境或见证时标明阻塞，可先做不依赖它的 A 项。未验不写通过。

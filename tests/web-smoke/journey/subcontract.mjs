@@ -254,7 +254,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   assert.equal(balance('B'), before[1] - 30 - 25);
   // Another earlier job and a name auction are still running on this test guild.
   await stop();
-  await start('--resume-timers');
+  await start('--resume-timers', '--outage-start', new Date().toISOString().replace('Z', '000+00:00'));
   await open();
   await click('#returning summary');
   await upload('key', key);

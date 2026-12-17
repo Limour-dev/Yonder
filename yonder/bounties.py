@@ -3,6 +3,7 @@
 import json
 
 from .common import deadline_after, encode
+from .outages import tick
 from .store import Problem, transfer, uid
 
 FIELDS = {
@@ -25,7 +26,7 @@ ENTRIES = '''SELECT i.seq,i.entry_id,i.author,i.body,e.created_at,r.id rejection
              WHERE i.bounty_id=? '''
 
 
-def describe(row, now):
+def describe(db, row, now):
     terms = json.loads(row.pop('publication'))['terms']
     receipt = json.loads(row.pop('closing_receipt') or '{}')
     last = row.pop('last_at')
@@ -33,9 +34,9 @@ def describe(row, now):
         state = receipt['state']
     elif not last or now < last:
         state = 'clock_error'
-    elif now >= terms['review_until']:
+    elif tick(db, now) >= terms['review_until']:
         state = 'refund_due'  # Do not claim a refund before the transfer commits.
-    elif now >= terms['entry_until']:
+    elif tick(db, now) >= terms['entry_until']:
         state = 'reviewing'
     else:
         state = 'open'
@@ -47,7 +48,7 @@ def lookup(db, bounty, now):
     row = db.execute(BOARD + ' WHERE b.bounty_id=?', (bounty,)).fetchone()
     if not row:
         raise Problem('not_found', 'check bounty ID', 404)
-    return describe(dict(row), now)
+    return describe(db, dict(row), now)
 
 
 def entry(db, bounty, author=None):
@@ -65,7 +66,7 @@ def query(db, actor, action, data, now, page):
     if action == 'bounties':
         before = data['before']
         board = page(db, BOARD + ' WHERE (?=0 OR b.seq<?) ORDER BY b.seq DESC LIMIT ?', (before, before))
-        board['items'] = [describe(row, now) for row in board['items']]
+        board['items'] = [describe(db, row, now) for row in board['items']]
         return board
     bounty = data['bounty_id']
     row = lookup(db, bounty, now)
@@ -89,7 +90,7 @@ def sweep(db, now, limit):
     rows = db.execute('''SELECT t.bounty_id,t.review_until,b.publisher,b.reward_g
                          FROM bounty_timers t JOIN bounties b USING(bounty_id)
                          WHERE t.review_until<=? ORDER BY t.review_until,t.bounty_id LIMIT ?''',
-                      (now, limit)).fetchall()
+                      (tick(db, now), limit)).fetchall()
     for row in rows:
         event = uid()
         result = refund(db, event, row, 'expired') | dict(review_until=row['review_until'])
@@ -105,7 +106,7 @@ def mutate(db, actor, action, data, event, now):
                    (event, actor, data['title'], data['criteria'], reward))
         db.execute("INSERT INTO accounts VALUES (?,'reward',?)", ('bounty:' + event, actor))
         transfer(db, event, 'bounty_fund', event, 'wallet:' + actor, 'bounty:' + event, reward)
-        cutoff = deadline_after(now, 14 * 86400)
+        cutoff = deadline_after(tick(db, now), 14 * 86400)
         end = deadline_after(cutoff, 72 * 3600)
         terms = dict(rules='bounty-v1', entry_until=cutoff, review_until=end, review='fifo_single_award',
                      unawarded='refund_publisher', rights='nonexclusive_use_of_paid_entry_by_publisher')

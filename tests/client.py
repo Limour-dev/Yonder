@@ -54,6 +54,11 @@ class ClientCase(unittest.TestCase):
         self.assert_serve_refused(directory, b'--resume-timers', *options)
 
     def start(self, guild, *options):
+        if '--resume-timers' in options and '--outage-start' not in options:
+            # Legacy restart drills simulate an interruption beginning now. Tests
+            # for actual elapsed downtime supply their own verified boundary.
+            from yonder.store import utc_now
+            options += ('--outage-start', utc_now())
         self.start_process('-m', 'yonder.server', 'serve', guild, *options)
 
     def start_process(self, *args):

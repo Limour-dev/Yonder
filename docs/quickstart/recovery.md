@@ -29,7 +29,7 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
 
 ## 单节点换机演练
 
-在源码目录运行 `python3 -m tests tests.test_recovery`。演练只使用临时公会、独立的成员目录和回环端口。原服务使用测试时钟，恢复端用真实 UTC，模拟停机跨过执行截止点和截拍时间，不必修改主机时钟。
+在源码目录运行 `python3 -m tests tests.test_recovery`。演练只使用临时公会、独立的成员目录和回环端口。原服务使用测试时钟，恢复端用真实 UTC，模拟中断前就已到期的执行与竞拍；跨停机顺延另跑 `python3 -m tests tests.test_outages`，不必修改主机时钟。
 
 1. **先排除旧备份。** A、B 各有 1,000 G。A 出价 40 G，再发一张 500 G 的委托，B 押 100 G 接单。第一份备份后，A 轮换凭证、撤回另一张未用邀请，B 加价到 70 G 并追加 100 G 延期。停原服务后，用相同的库外收据对两份备份分别运行 `inspect`。两份的节点和公会 ID 相同，限时单和竞拍的 `due_count` 也都为 1。
 
@@ -40,7 +40,7 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
    | 执行截止点（距接单） / 在押 | 60 秒 / 100 G | 90 秒 / 200 G |
    | 轮换、撤回、加价、延期的事件 | 均 `missing` | 均 `present` |
 
-2. **在新目录恢复。** 保留备份原件。仅将核对通过、已成功发布的第二份备份中的 `guild.sqlite3` 复制到空的私有目录，保持文件权限，不运行 `init`。在目标目录复查报告。默认启动应拒绝且不结算；只有确认时钟正确且允许停机计时后才用 `serve 目标目录 --resume-timers`。**不能用这个办法单拷在线主库。**
+2. **在新目录恢复。** 保留备份原件。仅将核对通过、已成功发布的第二份备份中的 `guild.sqlite3` 复制到空的私有目录，保持文件权限，不运行 `init`。在目标目录复查报告。默认启动应拒绝且不结算；只有按[重启保护](timed.md#重启与恢复)核实中断与时钟后才用 `serve 目标目录 --resume-timers --outage-start "$START"`。**不能用这个办法单拷在线主库。**
 3. **核对两笔结算。** A 的 40 G 在被超价时已退回。启动后，B 的 200 G 押金全退，A 查 `postings` 应见第 2 版、500 G；B 查 `attempts` 应见 `timed_out`。B 的出价托管支付 70 G 租金，`name-notices` 应见 `won`。B 按事件查 `history` 核对 `return` 和 `name_rent`。A 可用 500 G、托管 500 G，B 可用 930 G、托管 0 G，加上租金共 2,000 G。
 4. **验证重启。** 仅在这次隔离演练中，核账后按原键和原参数重试已确认存在的请求，逐份比对收据。再停服检查两类 `active_count` 均为零，普通启动后身份、余额和流水应保持不变。实际恢复时不要用重发请求来挑选备份。
 
@@ -60,15 +60,17 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
 python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 ```
 
+`outages` 报告已补次数 `intervals`、最近恢复点 `last_resumed_at`、累计补时微秒 `compensated_us` 和起点下界 `clock_floor`，需与库外记录核对。以下截止点只含已提交的补时，不含尚待确认的中断。
+
 `inspect` 在同一个只读快照中检查当前版本库的完整性和外键、重放资金流水并逐户对账，不启动 HTTP 或执行结算。失败时不输出部分报告，停止恢复，保留原件。成功时先核对 `node_id`、`guild_id` 和净发行量 `issued_g`（不含未领权益）。比对 `schema_version`、`contract_rules`，以及 `economy` 中的政策、生效时间、初始基金、初始金与福利参数。按建库记录核对，`public_fund_g` 不是基金可用余额。核账通过不代表快照足够新，仍须对照库外收据。再看 UTC 取样时间 `as_of` 和 `timers`：
 
 - `active_count`、`active_deposit_g`：在途限时尝试总数与累计押金，含延期追加；`earliest_deadline_at` 是最早的有效截止点，无在途计时则为 `null`。
 - `due_count`、`due_deposit_g`：其中在取样时已到期的笔数和押金。即使为零，只要仍有在途限时单，就要遵守[重启保护](timed.md#重启与恢复)。检查不会暂停计时或预测实际启动时的结算。
-- 另看 `auctions`：未结算竞拍数 `active_count`、托管总额 `escrow_g`、最早截拍时间 `earliest_close_at`、已截拍数 `due_count`。有未结算竞拍也需要 `--resume-timers`。已有昵称的租期照常流逝，恢复后核对 `me` 和 `rare-names`。
-- `waiting_timers`：待接委托数 `active_count`、赏金池合计 `escrow_g`、最早待接截止 `earliest_open_until`、应退数 `due_count` 与金额 `due_refund_g`。首发和重开均须确认 `--resume-timers`。先排除漏接单、漏追加或漏撤单；停机计时，迟扫不延长待接窗口。
-- `bounty_timers`：在途开放悬赏数 `active_count`、托管 `escrow_g`、最早截稿和评审截止 `earliest_entry_until`、`earliest_review_until`，已截稿数 `entries_closed_count` 包含待退款数 `due_count`，应退 `due_refund_g`。有在途悬赏须确认 `--resume-timers`；先核对是否遗漏拒稿、授奖或撤回事件，扫描会全退已过评审期的未结赏金。
-- `reviews`：统计[核验期](dispute.md#核验截止与自动立案)内及待自动立案的笔数 `active_count`、最早截止 `earliest_review_until`、已到期笔数 `due_count`。有此类交付须确认 `--resume-timers`。恢复的快照可能早于立案或付款，先按尝试和事件 ID 核对；遗漏时不要启动。
-- `arbitration_timers`：统计[初审截止](dispute.md#补选与申诉)及[自动结算点](dispute.md#异议到期兜底)的 `active_count`、`earliest_deadline_at`、`due_count`，不是案件数。未出初审结果时同时列初审截止与未决申诉截止，即使无人入席或初审已到期。已有决定票或已申诉则只计当前结算点。**启动扫描会对已到自动结算点的案件划款**。先核对停机时间、立案、补选、投票、申诉、和解与结案收据，确认快照未遗漏变更后再用 `--resume-timers`。
+- 另看 `auctions`：未结算竞拍数 `active_count`、托管总额 `escrow_g`、最早截拍时间 `earliest_close_at`、已截拍数 `due_count`。有未结算竞拍也需要 `--resume-timers --outage-start "$START"`。已有昵称的租期照常流逝，恢复后核对 `me` 和 `rare-names`。
+- `waiting_timers`：待接委托数 `active_count`、赏金池合计 `escrow_g`、最早待接截止 `earliest_open_until`、应退数 `due_count` 与金额 `due_refund_g`。首发和重开均须确认 `--resume-timers --outage-start "$START"`。先排除漏接单、漏追加或漏撤单；核实停机顺延，迟扫不延长待接窗口。
+- `bounty_timers`：在途开放悬赏数 `active_count`、托管 `escrow_g`、最早截稿和评审截止 `earliest_entry_until`、`earliest_review_until`，已截稿数 `entries_closed_count` 包含待退款数 `due_count`，应退 `due_refund_g`。有在途悬赏须确认 `--resume-timers --outage-start "$START"`；先核对是否遗漏拒稿、授奖或撤回事件，扫描会全退已过评审期的未结赏金。
+- `reviews`：统计[核验期](dispute.md#核验截止与自动立案)内及待自动立案的笔数 `active_count`、最早截止 `earliest_review_until`、已到期笔数 `due_count`。有此类交付须确认 `--resume-timers --outage-start "$START"`。恢复的快照可能早于立案或付款，先按尝试和事件 ID 核对；遗漏时不要启动。
+- `arbitration_timers`：统计[初审截止](dispute.md#补选与申诉)及[自动结算点](dispute.md#异议到期兜底)的 `active_count`、`earliest_deadline_at`、`due_count`，不是案件数。未出初审结果时同时列初审截止与未决申诉截止，即使无人入席或初审已到期。已有决定票或已申诉则只计当前结算点。**启动扫描会对已到自动结算点的案件划款**。先核对停机时间、立案、补选、投票、申诉、和解与结案收据，确认快照未遗漏变更后再用 `--resume-timers --outage-start "$START"`。
 
 ### 启动前只读核对撤权
 

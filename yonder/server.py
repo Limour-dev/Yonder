@@ -16,6 +16,7 @@ from .httpd import Connections, read_body
 from .identity import fingerprint, verify_request
 from .limits import Buckets, client_address
 from .opportunities import open_clock_ok, priority_active
+from .outages import Guard, project, tick
 from . import rpc
 from .sealed import node_private_key
 from .service import execute
@@ -198,9 +199,11 @@ class GuildServer:
             print('request error:', type(err).__name__, file=sys.stderr)
             return 500, {'error': 'internal_error', 'hint': 'check server; retry same key'}
 
-    async def scan(self):
+    async def scan(self, *, outage_start=None):
         async with self.writer:
-            return await self.worker.run(expire_due)
+            if outage_start is None:
+                return await self.worker.run(expire_due)
+            return await self.worker.run(expire_due, outage_start=outage_start)
 
     async def scan_periodically(self, settled):
         while True:
@@ -213,17 +216,20 @@ class GuildServer:
                 settled = 0
                 print('timer storage error:', getattr(err, 'sqlite_errorname', 'unknown'), file=sys.stderr)
 
-    async def serve(self, bind, port, *, resume_timers=False):
+    async def serve(self, bind, port, *, resume_timers=False, outage_start=None):
         # Check the actual recovery directory before binding or running any settlement.
+        self.worker.clock = Guard(utc_now())
         report = await asyncio.to_thread(inspect_guild, self.directory)
         timers = ('timers', 'waiting_timers', 'reviews', 'arbitration_timers', 'auctions', 'bounty_timers')
-        if not resume_timers and any(report[key]['active_count'] for key in timers):
-            raise ValueError('timed attempts, review windows, arbitration timers, waiting tasks, bounties or auctions pending; run inspect and check '
-                             'clock and outage before --resume-timers (downtime counts, funds at risk)')
+        if (any(report[key]['active_count'] for key in timers) or resume_timers or outage_start is not None) and not (
+                resume_timers and outage_start):
+            raise ValueError('verify clock and interruption before --resume-timers --outage-start UTC')
+        if report['as_of'] < report['outages']['clock_floor']:
+            raise ValueError('clock precedes last event or resumption')
         clients = Connections(self.dispatch)
         listener = await asyncio.start_server(clients, bind, port, start_serving=False)
         try:
-            settled = await self.scan()  # fail closed before accepting any requests
+            settled = await self.scan(outage_start=outage_start)  # fail closed before accepting any requests
             await listener.start_serving()
             port = listener.sockets[0].getsockname()[1]
             mode = 'encrypted RPC' if self.receiver else 'local plaintext'
@@ -263,14 +269,14 @@ def inspect_task(db, task_id, now):
     if not row:
         return {'state': 'missing'}
     state = row['state']
-    if state == 'working' and row['deadline_at'] <= now:
+    if state == 'working' and row['deadline_at'] <= tick(db, now):
         state = 'pending_timeout'
     # Report the window independently of task state. Never export the member filter.
     terms = json.loads(row['terms'])
     if 'priority_declined_at' in terms:
         priority = 'declined'
     elif 'priority_until' in terms:
-        priority = 'active' if priority_active(terms, now) else 'expired'
+        priority = 'active' if priority_active(db, terms, now) else 'expired'
     else:
         priority = 'none'
     return dict(state=state, version=row['version'], can_cancel=bool(row['cancellable']) and open_clock_ok(db, row, terms, now),
@@ -298,16 +304,17 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
                                 unclaimed_cap_g,asset_limit_g,gift_threshold_g FROM genesis''').fetchone()
         now = clock()
         issued = check_snapshot(db)
+        due = tick(db, now)
         timers = db.execute(f'''
             SELECT count(*) AS active_count, min(deadline_at) AS earliest_deadline_at,
                    coalesce(sum(total_deposit_g), 0) AS active_deposit_g,
                    count(*) FILTER (WHERE deadline_at <= :now) AS due_count,
                    coalesce(sum(total_deposit_g) FILTER (WHERE deadline_at <= :now), 0) AS due_deposit_g
-            FROM ({ACTIVE})''', {'now': now}).fetchone()
+            FROM ({ACTIVE})''', {'now': due}).fetchone()
         auctions = db.execute('''SELECT count(*) active_count,min(closes_at) earliest_close_at,
                                         coalesce(sum(amount_g),0) escrow_g,
                                         count(*) FILTER (WHERE closes_at<=?) due_count
-                                 FROM name_bids''', (now,)).fetchone()
+                                 FROM name_bids''', (due,)).fetchone()
         report = dict(identity) | {'as_of': now, 'issued_g': issued, 'timers': dict(timers), 'auctions': dict(auctions)}
         report['schema_version'] = db.execute('PRAGMA user_version').fetchone()[0]
         report['economy'] = dict(economy)
@@ -316,22 +323,22 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
                    count(*) FILTER (WHERE t.open_until<=:now) due_count,
                    coalesce(sum(c.reward_g) FILTER (WHERE t.open_until<=:now),0) due_refund_g
             FROM tasks t JOIN contracts c ON t.id=c.task_id AND t.version=c.version WHERE t.state='open' ''',
-            {'now': now}).fetchone())
+            {'now': due}).fetchone())
         report['bounty_timers'] = dict(db.execute('''
             SELECT count(*) active_count,coalesce(sum(reward_g),0) escrow_g,
                    min(entry_until) earliest_entry_until,min(review_until) earliest_review_until,
                    count(*) FILTER (WHERE entry_until<=:now) entries_closed_count,
                    count(*) FILTER (WHERE review_until<=:now) due_count,
                    coalesce(sum(reward_g) FILTER (WHERE review_until<=:now),0) due_refund_g
-            FROM bounty_timers JOIN bounties USING(bounty_id)''', {'now': now}).fetchone())
+            FROM bounty_timers JOIN bounties USING(bounty_id)''', {'now': due}).fetchone())
         report['reviews'] = dict(db.execute(f'''
             SELECT count(*) active_count,min(review_until) earliest_review_until,
                    count(*) FILTER (WHERE review_until<=?) due_count
-            FROM ({REVIEW_WINDOWS})''', (now,)).fetchone())
+            FROM ({REVIEW_WINDOWS})''', (due,)).fetchone())
         report['arbitration_timers'] = dict(db.execute(f'''
             SELECT count(*) active_count,min(deadline) earliest_deadline_at,
                    count(*) FILTER (WHERE deadline<=?) due_count
-            FROM ({ARBITRATION_TIMERS})''', (now,)).fetchone())
+            FROM ({ARBITRATION_TIMERS})''', (due,)).fetchone())
         if credential_ids:
             report['credential_states'] = inspect_states(db, '''
                 SELECT CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'revoked' END
@@ -352,12 +359,16 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
                 FROM events b LEFT JOIN name_bids n ON n.bid_id=b.id
                 LEFT JOIN transfers t ON t.source='bid:' || b.id
                 WHERE b.id=?1 AND b.action='bid-name'
-                GROUP BY b.id,n.bid_id,n.closes_at''', bid_ids, now)
+                GROUP BY b.id,n.bid_id,n.closes_at''', bid_ids, due)
         if attempt_ids:
             report['attempt_states'] = {i: inspect_attempt(db, i, now) for i in checked_ids(attempt_ids)}
         if task_ids:
             report['task_states'] = {i: inspect_task(db, i, now) for i in checked_ids(task_ids)}
-        return report
+        report['outages'] = dict(db.execute('''SELECT count(*) intervals, max(resumed_at) last_resumed_at,
+            coalesce(max(cumulative_us),0) compensated_us,
+            max(coalesce(max(resumed_at),''),coalesce((SELECT max(created_at) FROM events),''),
+                (SELECT created_at FROM genesis)) clock_floor FROM outages''').fetchone())
+        return project(db, report, now)
 
 
 def main():
@@ -397,7 +408,8 @@ def main():
     serve.add_argument('--container', action='store_true',
                        help='bind all IPv4 inside an isolated container only; publish to loopback')
     serve.add_argument('--resume-timers', action='store_true',
-                       help='confirm downtime counts for outstanding timed attempts, review windows, arbitration timers, waiting tasks, bounties and auctions')
+                       help='confirm verified clock, outage and current ledger (requires --outage-start)')
+    serve.add_argument('--outage-start', metavar='UTC', help='verified interruption start YYYY-MM-DDTHH:MM:SS.ffffff+00:00')
     save = commands.add_parser('backup', help='snapshot database into a NEW directory')
     save.add_argument('directory', type=Path)
     save.add_argument('target', type=Path)
@@ -427,7 +439,9 @@ def main():
                 receiver = rpc.Receiver(private)
             bind = '0.0.0.0' if args.container else '127.0.0.1'
             server = GuildServer(args.directory, receiver, https_proxy=args.https_proxy)
-            asyncio.run(server.serve(bind, args.port, resume_timers=args.resume_timers))
+            asyncio.run(server.serve(bind, args.port, resume_timers=args.resume_timers, outage_start=args.outage_start))
+    except Problem as err:
+        parser.exit(1, f'error: {err.hint}\n')
     except KeyboardInterrupt:
         parser.exit(130, f'{args.action} interrupted\n')
     except (OSError, sqlite3.Error, ValueError, OverflowError) as err:

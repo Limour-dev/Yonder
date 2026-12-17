@@ -6,6 +6,7 @@ import json
 from . import arbitration, bounties, delegation, fund, moderation, names, opportunities
 from . import jury_pool
 from .common import DISPUTE_ACTIONS, deadline_after, encode
+from .outages import record, tick
 from .opportunities import eligible, open_clock_ok
 from .store import Problem, connect, transfer, uid, utc_now
 from .validation import PAGE_SIZE, periods
@@ -42,7 +43,7 @@ def task_by_id(db, task):
 
 
 def check_open_time(db, row, terms, now):
-    if now >= terms['open_until']:
+    if tick(db, now) >= terms['open_until']:
         raise Problem('expired', 'the waiting period ended; refund pending', 409)
     if not open_clock_ok(db, row, terms, now):
         raise Problem('clock_error', 'server time precedes current contract version', 409)
@@ -94,7 +95,7 @@ def refund_extras(db, task, event):
 
 
 def end_execution(db, row, event, now, reason):
-    end = row['deadline_at'] if reason == 'timeout' else now
+    end = row['deadline_at'] if reason == 'timeout' else tick(db, now)
     if not json.loads(row['terms']).get('penalty'):
         return reopen(db, row, event, now, end)
     # Freeze both escrows. Use actual segment boundaries, not the earlier lock times.
@@ -102,9 +103,11 @@ def end_execution(db, row, event, now, reason):
     locks = db.execute('''SELECT a.taken_at,a.deadline_at,c.deposit_g FROM attempts a
                           JOIN contracts c USING(task_id,version) WHERE a.id=?1
                           UNION ALL SELECT x.starts_at,x.deadline_at,t.amount_g FROM extensions x
-                          JOIN transfers t ON t.seq=x.lock_seq WHERE x.attempt_id=?1 ORDER BY 1''', (attempt,))
+                          JOIN transfers t ON t.seq=x.lock_seq WHERE x.attempt_id=?1 ORDER BY 2''', (attempt,))
     segments = []
-    for start, deadline, amount in locks:
+    for index, (start, deadline, amount) in enumerate(locks):
+        if index == 0:
+            start = tick(db, start)  # subsequent segments start at a service deadline
         stop = datetime.fromisoformat(deadline)
         duration = stop - datetime.fromisoformat(start)
         unused = stop - datetime.fromisoformat(min(deadline, max(start, end)))
@@ -124,14 +127,14 @@ def reopen(db, row, event, now, start, deduction=0):
     latest = datetime.fromisoformat(terms['execution_until']) - timedelta(seconds=terms['duration_seconds'])
     terms['open_until'] = min(deadline_after(start, WEEK),
                               (latest + timedelta(microseconds=1)).isoformat(timespec='microseconds'))
-    if now >= terms['open_until']:
+    if tick(db, now) >= terms['open_until']:
         deduction = 0  # no successor can earn this penalty
     refund = row['total_deposit_g'] - deduction
     if refund:
         transfer(db, event, 'return', attempt, 'deposit:' + attempt, 'wallet:' + row['worker'], refund)
     if deduction:
         transfer(db, event, 'forfeit', attempt, 'deposit:' + attempt, 'reward:' + row['task_id'], deduction)
-    if now >= terms['open_until']:
+    if tick(db, now) >= terms['open_until']:
         result = cancel_task(db, row, event, now)
     else:
         result = next_open_version(db, row, encode(terms).decode(), deduction)
@@ -145,16 +148,19 @@ def timeout(db, row, now):
                   VALUES (?,'timeout',?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
 
 
-def expire_due(directory, *, clock=utc_now, connection=None):
+def expire_due(directory, *, clock=utc_now, connection=None, outage_start=None):
     with (connection if connection is not None else connect(directory)) as db:
         db.execute('BEGIN IMMEDIATE')
         now = clock()
-        rows = db.execute(DUE, (now, PAGE_SIZE)).fetchall()
+        if outage_start is not None:
+            record(db, outage_start, now)
+        due = tick(db, now)
+        rows = db.execute(DUE, (due, PAGE_SIZE)).fetchall()
         for row in rows:
             timeout(db, row, now)
         waiting = db.execute('''SELECT id task_id,version,open_until FROM tasks
                                 WHERE state='open' AND open_until<=? ORDER BY open_until,seq LIMIT ?''',
-                             (now, PAGE_SIZE)).fetchall()
+                             (due, PAGE_SIZE)).fetchall()
         for row in waiting:
             event = uid()
             result = cancel_task(db, row, event, now) | dict(open_until=row['open_until'])
@@ -165,11 +171,11 @@ def expire_due(directory, *, clock=utc_now, connection=None):
         reviews = db.execute('''SELECT t.id,s.review_until FROM effective_tasks t
                                 JOIN submissions s ON s.attempt_id=t.current_attempt
                                 WHERE t.base_state='submitted' AND t.state='submitted' AND s.review_until<=?
-                                ORDER BY s.review_until,t.seq LIMIT ?''', (now, PAGE_SIZE)).fetchall()
+                                ORDER BY s.review_until,t.seq LIMIT ?''', (due, PAGE_SIZE)).fetchall()
         for review in reviews:
             expire_review(db, task_by_id(db, review['id']), review['review_until'], now)
         releases = db.execute('''SELECT * FROM pending_releases WHERE release_at<=?
-                                 ORDER BY release_at,attempt_id LIMIT ?''', (now, PAGE_SIZE)).fetchall()
+                                 ORDER BY release_at,attempt_id LIMIT ?''', (due, PAGE_SIZE)).fetchall()
         for timer in releases:
             release_due(db, task_by_id(db, timer['task_id']), timer, now)
         db.commit()
@@ -178,20 +184,20 @@ def expire_due(directory, *, clock=utc_now, connection=None):
 
 def checked_task(db, actor, action, data, now):
     row = current_task(db, actor, action, data, now)
-    if row['state'] == 'working' and now >= row['deadline_at']:
+    if row['state'] == 'working' and tick(db, now) >= row['deadline_at']:
         # Commit only the independent system event, not the rejected member request.
         timeout(db, row, now)
         db.commit()
         raise Problem(*EXPIRED)
     if row['state'] == 'submitted':
         until = review_window(db, row['attempt_id'], now)
-        if now >= until:
+        if tick(db, now) >= until:
             expire_review(db, row, until, now)
             db.commit()
             raise Problem(*CONFLICT)
     if row['state'] == 'disputed':
         timer = db.execute('SELECT * FROM dispute_deadlines WHERE attempt_id=? AND release_at<=?',
-                           (row['attempt_id'], now)).fetchone()
+                           (row['attempt_id'], tick(db, now))).fetchone()
         if timer:
             release_due(db, row, timer, now)
             db.commit()
@@ -232,7 +238,7 @@ def delegated_action(db, actor, action, data, event, now):
         row = checked_task(db, actor, 'submit', data, now)
         if row['state'] == 'working':
             check_execution_time(db, row, now)
-            if data['permission'] == 'extend' and not next_extension(row, json.loads(row['terms'])):
+            if data['permission'] == 'extend' and not next_extension(db, row, json.loads(row['terms'])):
                 raise Problem(*CONFLICT)
         return delegation.grant(db, actor, data, event, now, row)
     grant = delegation.authorize(db, actor, action, data, now)
@@ -251,10 +257,10 @@ def delegated_action(db, actor, action, data, event, now):
     return obj, result
 
 
-def next_extension(row, terms):
+def next_extension(db, row, terms):
     total = row['total_deposit_g']
     end = deadline_after(row['deadline_at'], terms['extension_seconds'])
-    if end > min(terms['execution_until'], deadline_after(row['taken_at'], terms['attempt_limit_seconds'])):
+    if end > min(terms['execution_until'], deadline_after(tick(db, row['taken_at']), terms['attempt_limit_seconds'])):
         return None
     return {'add_deposit_g': total, 'total_deposit_g': total * 2, 'deadline_at': end}
 
@@ -299,7 +305,7 @@ def dispute_details(db, row, dispute, now):
         refund = dispute['fallback_refund_g'] if fallback else timer['award_g']
         award = None if fallback else arbitration.initial_award(db, row['attempt_id'])
         timer_info = dict(release_at=timer['release_at'], basis='fallback' if fallback else 'arbitrated',
-                          due=now >= timer['release_at'])
+                          due=tick(db, now) >= timer['release_at'])
         if claim := arbitration.penalty_claim(db, row['attempt_id']):
             result['penalty_claim'] = claim
             result['auto_release'] = timer_info | dict(deduction_g=award['deduction_g'] if award else 0)
@@ -379,7 +385,7 @@ def release_dispute(db, row, result, now, refund, action):
     # The system event, never an individual vote, owns the unique escrow release.
     event = uid()
     if arbitration.penalty_claim(db, row['attempt_id']):
-        start = result.get('release_at', now)
+        start = result.get('release_at', tick(db, now))
         deduction = result.get('verdict', {}).get('deduction_g', 0)
         outcome = reopen(db, row, event, now, start, deduction)
         result.update(state=outcome['state'], reopening=outcome, closing_event_id=event)
@@ -456,7 +462,7 @@ def negotiate(db, row, actor, action, data, event, now, terms):
     if action == 'dispute':
         if row['state'] != 'submitted':
             raise Problem(*CONFLICT)
-        return open_case(db, row, event, now, data['body'])
+        return open_case(db, row, event, tick(db, now), data['body'])
     if row['state'] != 'disputed':
         raise Problem(*CONFLICT)
     check_dispute_clock(db, attempt, now)
@@ -464,7 +470,7 @@ def negotiate(db, row, actor, action, data, event, now, terms):
     if action == 'recuse':
         return result | arbitration.recuse(db, actor, data, event, now)
     if action == 'appeal':
-        deadline = deadline_after(now, terms['fallback_seconds'])
+        deadline = deadline_after(tick(db, now), terms['fallback_seconds'])
         arbitration.appeal(db, data, event, now, deadline)
         result['release_at'] = deadline
         return result | {'case_id': event, 'decision_id': data['decision_id']}
@@ -523,7 +529,7 @@ def advance(db, row, actor, action, data, event, now):
         check_open_time(db, row, terms, now)
         if not (terms.get('penalty') or 'official' in terms or terms.get('sponsorship_count')):
             screening['jury_ready'] = jury_pool.sufficient(db, task, row['publisher'], terms, actor)
-        deadline = deadline_after(now, terms['duration_seconds'])
+        deadline = deadline_after(tick(db, now), terms['duration_seconds'])
         total = row['deposit_g']
         attempt = uid()
         db.execute('INSERT INTO attempts VALUES (?,?,?,?,?,?)',
@@ -536,7 +542,7 @@ def advance(db, row, actor, action, data, event, now):
         if row['state'] != 'working' or data['add_deposit_g'] != total:
             raise Problem(*CONFLICT)
         check_execution_time(db, row, now)
-        extension = next_extension(row, terms)
+        extension = next_extension(db, row, terms)
         if not extension:
             raise Problem(*CONFLICT)
         start, deadline = deadline, extension['deadline_at']
@@ -555,7 +561,7 @@ def advance(db, row, actor, action, data, event, now):
         if row['state'] != 'working':
             raise Problem(*CONFLICT)
         check_execution_time(db, row, now)
-        until = deadline_after(now, terms['review_seconds'])
+        until = deadline_after(tick(db, now), terms['review_seconds'])
         db.execute('INSERT INTO submissions VALUES (?,?,?,?)', (attempt, data['body'], now, until))
         db.execute("UPDATE tasks SET state='submitted' WHERE id=?", (task,))
         state = 'submitted'

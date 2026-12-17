@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from .audit_checks import Records, require
 from .common import deadline_after, digest, encode
+from .outages import tick
 
 
 def check_items(items):
@@ -70,6 +71,7 @@ class Dispute:
 class Disputes(Records):
     def __init__(self, db):
         super().__init__(db, RECORDS)
+        self.db = db
         self.active = {}
         self.roots = {}
         self.related = {}
@@ -139,12 +141,12 @@ class Disputes(Records):
         if provisional:
             d.initial_case = d.case
             d.decision = event
-            d.appeal_until = deadline_after(data['at'], funding.panel['appeal_seconds'])
+            d.appeal_until = deadline_after(tick(self.db, data['at']), funding.panel['appeal_seconds'])
             self.record('initial_decisions', attempt, d.case, event, d.award, d.appeal_until)
             d.release_at = d.appeal_until
 
     def member(self, action, actor, data, funding, worker, immediate, volunteers, claim=None):
-        attempt, event, at = data['attempt_id'], data['event_id'], data['at']
+        attempt, event, at = data['attempt_id'], data['event_id'], tick(self.db, data['at'])
         rules = funding.panel or {}
         if action not in ('recuse', 'vote', 'review-expired', 'timeout'):
             require(actor in (funding.publisher, worker), action + ' party')

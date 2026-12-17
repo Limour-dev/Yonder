@@ -4,6 +4,7 @@ import json
 
 from . import jury_pool
 from .common import deadline_after
+from .outages import tick
 from .store import Problem
 
 FIELDS = {
@@ -17,7 +18,7 @@ GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.dea
                    CASE WHEN e.action='revoke-delegation' THEN 'revoked'
                         WHEN e.id IS NOT NULL THEN 'used'
                         WHEN g.expires_at<=?1 THEN 'expired'
-                        WHEN t.current_attempt IS NOT g.attempt_id OR t.state!='working' OR a.deadline_at<=?1
+                        WHEN t.current_attempt IS NOT g.attempt_id OR t.state!='working' OR a.deadline_at<=?2
                              OR (g.permission='extend' AND g.amount_g!=(SELECT sum(amount_g) FROM transfers
                                   WHERE destination='deposit:' || g.attempt_id)) THEN 'stale'
                         ELSE 'active' END state
@@ -28,8 +29,8 @@ GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.dea
 
 
 def query(db, actor, before, now, page, execution_clock_ok):
-    result = page(db, GRANTS + ''' WHERE (g.principal_id=?2 OR g.agent_id=?2) AND (?3=0 OR g.seq<?3)
-                                   ORDER BY g.seq DESC LIMIT ?''', (now, actor, before))
+    result = page(db, GRANTS + ''' WHERE (g.principal_id=?3 OR g.agent_id=?3) AND (?4=0 OR g.seq<?4)
+                                   ORDER BY g.seq DESC LIMIT ?''', (now, tick(db, now), actor, before))
     for grant in result['items']:
         grant['can_revoke'] = (actor == grant['principal_id'] and grant['closing_event_id'] is None
                                and now >= grant['issued_at'])
@@ -61,7 +62,7 @@ def grant(db, actor, data, event, now, row):
 
 
 def authorize(db, actor, action, data, now):
-    grant = db.execute(GRANTS + ' WHERE g.delegation_id=?2', (now, data['delegation_id'])).fetchone()
+    grant = db.execute(GRANTS + ' WHERE g.delegation_id=?3', (now, tick(db, now), data['delegation_id'])).fetchone()
     revoke = action == 'revoke-delegation'
     if not grant or grant['principal_id' if revoke else 'agent_id'] != actor:
         raise Problem('not_found', 'check delegation ID', 404)

@@ -15,6 +15,14 @@ CREATE TABLE genesis (
     created_at TEXT NOT NULL
 ) STRICT;
 
+-- Only contract deadlines (including extension segment boundaries), bounty
+-- deadlines and auction closes use service time. Event timestamps remain UTC.
+CREATE TABLE outages (
+    started_at TEXT PRIMARY KEY,
+    resumed_at TEXT NOT NULL UNIQUE CHECK (resumed_at > started_at),
+    cumulative_us INTEGER NOT NULL CHECK (cumulative_us > 0)
+) STRICT;
+
 CREATE TABLE invites (
     id TEXT PRIMARY KEY,
     digest TEXT NOT NULL UNIQUE,
@@ -97,7 +105,7 @@ CREATE TABLE attempts (
     version INTEGER NOT NULL,
     worker TEXT NOT NULL REFERENCES members(id),
     taken_at TEXT NOT NULL,
-    deadline_at TEXT NOT NULL CHECK (deadline_at > taken_at),
+    deadline_at TEXT NOT NULL, -- service time; audit compares against converted taken_at
     UNIQUE (task_id,version),
     FOREIGN KEY (task_id,version) REFERENCES contracts(task_id,version)
 ) STRICT;
@@ -110,7 +118,7 @@ CREATE TABLE submissions (
     attempt_id TEXT PRIMARY KEY REFERENCES attempts(id),
     body TEXT NOT NULL,
     submitted_at TEXT NOT NULL,
-    review_until TEXT NOT NULL CHECK (review_until > submitted_at)
+    review_until TEXT NOT NULL -- service time, unlike submitted_at
 ) STRICT;
 
 -- Each committed mutation also serves as its idempotency receipt.
@@ -205,7 +213,7 @@ CREATE TABLE bounty_timers (
     bounty_id TEXT PRIMARY KEY REFERENCES bounties(bounty_id),
     entry_until TEXT NOT NULL,
     review_until TEXT NOT NULL CHECK (review_until > entry_until),
-    last_at TEXT NOT NULL CHECK (last_at < review_until)
+    last_at TEXT NOT NULL -- UTC of latest queue event
 ) STRICT;
 CREATE INDEX bounty_due ON bounty_timers(review_until,bounty_id);
 CREATE UNIQUE INDEX reject_entry_once ON events(object_id) WHERE action='reject-entry';

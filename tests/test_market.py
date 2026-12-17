@@ -666,7 +666,9 @@ class MarketCLI(ClientCase):
         award = 'award-bounty', ref, entry['entry_id'], '--key', 'a'
         receipt = self.cli('A', *award)
         self.assertEqual(receipt['license']['entry_id'], entry['entry_id'])
-        self.assertEqual(self.cli('B', 'bounty', ref)['terms'], post['terms'])
+        terms = self.cli('B', 'bounty', ref)['terms']
+        for deadline in ('entry_until', 'review_until'):
+            self.assertGreater(terms[deadline], post['terms'][deadline])
         snapshot = self.root / 'awarded'
         self.server_command('backup', self.guild, snapshot)
         self.stop()

@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from . import transitions
 from .audit_checks import Records, require
 from .common import deadline_after, digest, encode
+from .outages import tick
 from .validation import MAX_DURATION
 
 
@@ -46,6 +47,7 @@ class Attempt:
 class Execution(Records):
     def __init__(self, db):
         super().__init__(db, RECORDS)
+        self.db = db
         self.grants = {}
 
     def check_request(self, action, data, fingerprint):
@@ -78,10 +80,11 @@ class Execution(Records):
 
     def take(self, data, actor, funding):
         at, obj = data['at'], data['attempt_id']
-        deadline = deadline_after(at, funding.duration_seconds)
+        start = tick(self.db, at)
+        deadline = deadline_after(start, funding.duration_seconds)
         require(deadline <= funding.execution_until, 'take limit')
         self.record('attempts', obj, data['task_id'], funding.version, actor, at, deadline)
-        return Attempt(obj, actor, funding.deposit, at, [(at, deadline, funding.deposit)])
+        return Attempt(obj, actor, funding.deposit, start, [(start, deadline, funding.deposit)])
 
     def check_extension(self, attempt, funding):
         end = deadline_after(attempt.deadline, funding.extension_seconds)
@@ -140,7 +143,7 @@ class Execution(Records):
                 and agent not in (actor, funding.publisher) and 'wallet:' + agent in accounts and funding.delegable
                 and permission in ('submit', 'extend')
                 and data.get('add_deposit_g', 0) == amount and data['expires_at'] == expires, 'task delegation')
-        attempt.record_execution(data['at'])
+        attempt.record_execution(tick(self.db, data['at']))
         grant = actor, agent, attempt.id, permission, amount, expires
         self.record('delegations', obj, *grant)
         self.grants[obj] = grant, data['at']

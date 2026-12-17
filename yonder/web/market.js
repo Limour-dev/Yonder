@@ -7,7 +7,7 @@ import {currentTaskButton} from './cards.js';
 export {budgetButton};
 
 const marketTitles = {reports: '举报记录', restrictions: '我的限制', delegations: '授权代理', bounties: '开放悬赏', bounty: '悬赏详情'};
-const bountyRules = '无押金，每人一份明文。发布起 14 天截稿，再给 72 小时评审，停机计时。按入队顺序审稿，首份通过者独得赏金，仅中选稿授发布者非独占使用权。无待审可撤，到期无人中选全退。已读内容无法收回。';
+const bountyRules = '无押金，每人一份明文。发布起 14 天截稿，再给 72 小时评审，核实停机据实顺延。按入队顺序审稿，首份通过者独得赏金，仅中选稿授发布者非独占使用权。无待审可撤，到期无人中选全退。已读内容无法收回。';
 const marketRules = {
   reports: '举报不会自动处罚。举报审核员须回避本人案件，可限制社交发布或新交易，已有合同仍须履行。节点和备份可读明文。',
   restrictions: '限制期内可申诉一次，由独立复核员复核。申诉不暂停限制；多项限制分别解除。',

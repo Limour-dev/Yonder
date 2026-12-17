@@ -7,6 +7,7 @@ from random import randrange
 
 from . import (arbitration, attempts, bounties, delegation, fund, handoffs, income, jury_pool, library, memory,
                experiments, moderation, names, opportunities, peer_review, polls, social, spaces, windows, work_items)
+from .outages import project, tick
 from .opportunities import eligible, open_clock_ok, priority_active
 from .common import NAME_WRITES, SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor
 from .history import transfer_history
@@ -28,7 +29,7 @@ def contract_details(encoded):
         acceptance='manual_before_review_until_else_automatic_case',
         release='pay_reward_and_return_deposit_on_accept',
         deadline='exclusive_from_take_utc', timeout='return_all_deposits_without_fault',
-        downtime='counts', timer_stops='on_submit',
+        downtime='verified_outages_excluded', timer_stops='on_submit',
         cancellation=dict(who='publisher', when='open_before_open_until', expiry='automatic',
                           no_reopen='refund_all_including_deposit', refund='full_by_source'),
         abandon=dict(when='working_before_deadline', requires='nonblank_text_max_8192',
@@ -137,7 +138,7 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
                                       (actor,)).fetchone()
                 if recovery:
                     origin['recovery_id'] = recovery[0]
-            return origin | query(db, actor, action, data, now)
+            return project(db, origin | query(db, actor, action, data, now), now)
 
         request_hash = digest(encode(data).decode())
         scope = (actor, action, key)
@@ -150,7 +151,8 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
                     WHERE member_id=? AND purpose='recovery' AND key_hash=? AND revoked_at IS NULL''',
                     (actor, data['new_key_hash'])).fetchone():
                 raise Problem('credential_used', 'this recovery key is no longer active; use a fresh file', 409)
-            return json.loads(prior['result'])
+            receipt = json.loads(prior['result'])
+            return project(db, receipt, receipt['at'])
         if action == 'join' and auth:
             raise Problem('already_joined', 'use me or a separate client profile', 409)
 
@@ -201,6 +203,7 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
         db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
                    (event, actor, credential, action, key, request_hash, obj, now,
                     encode(result).decode()))
+        project(db, result, now)
         db.commit()
         return result
 
@@ -231,7 +234,7 @@ def eligibility_terms(db, publisher, data, now):
              'has_exclusions': bool(excluded),
              'member_filter': {'target_member_id': target, 'excluded_member_ids': excluded}}
     if 'priority_seconds' in data:
-        rules.update(eligible='priority_then_open', priority_until=deadline_after(now, data['priority_seconds']))
+        rules.update(eligible='priority_then_open', priority_until=deadline_after(tick(db, now), data['priority_seconds']))
     return rules
 
 
@@ -239,7 +242,7 @@ def eligibility_status(db, actor, row, terms, now, limit):
     pending = row['state'] == 'open'
     return {'eligible_to_take': pending and row['deposit_g'] <= limit and eligible(db, actor, row, terms, now),
             'can_cancel': actor == row['publisher'] and bool(row['cancellable']),
-            'can_decline_priority': (pending and priority_active(terms, now)
+            'can_decline_priority': (pending and priority_active(db, terms, now)
                                      and actor == terms['member_filter']['target_member_id'])}
 
 
@@ -505,7 +508,7 @@ def query(db, actor, action, data, now, funds=None):
         result['sponsorship_open'] = can_sponsor and ready
         if row['state'] == 'open' and not open_clock_ok(db, row, result['terms'], now):
             result.update(eligible_to_take=False, can_cancel=False, can_decline_priority=False, sponsorship_open=False)
-        result['pending_timeout'] = row['state'] == 'working' and now >= row['deadline_at']
+        result['pending_timeout'] = row['state'] == 'working' and tick(db, now) >= row['deadline_at']
         executing = (actor == row['worker'] and row['state'] == 'working' and not result['pending_timeout']
                      and execution_clock_ok(db, row, now))
         result['can_subcontract'] = executing and bool(result['terms']['subcontract'])
@@ -516,7 +519,7 @@ def query(db, actor, action, data, now, funds=None):
             # Historical link only: never inherit access to either contract's private data.
             result.update(db.execute('''SELECT task_id parent_task_id,version parent_version
                                         FROM attempts WHERE id=?''', (row['parent_attempt_id'],)).fetchone())
-        if executing and (extension := next_extension(row, result['terms'])):
+        if executing and (extension := next_extension(db, row, result['terms'])):
             result['next_extension'] = extension
         if actor in (row['publisher'], row['worker']):
             if row['state'] in ('completed', 'cancelled'):
@@ -530,7 +533,7 @@ def query(db, actor, action, data, now, funds=None):
             if submission:
                 result['submission'] = {k: submission[k] for k in ('body', 'submitted_at')}
                 if row['state'] == 'submitted':
-                    result.update(attempts.review_status(submission['review_until'], now))
+                    result.update(attempts.review_status(submission['review_until'], tick(db, now)))
             result.update(dispute_details(db, row, result['terms']['dispute'], now))
         if 'arbitration' in result['terms'] and row['state'] in ('disputed', 'completed'):
             result.update(arbitration.details(db, result, actor, now))
@@ -608,7 +611,7 @@ def mutate(db, actor, action, data, guild, event, now):
         terms = json.loads(row['terms'])
         if terms['eligible'] != 'priority_then_open' or actor != terms['member_filter']['target_member_id']:
             raise Problem(*FORBIDDEN)
-        if row['state'] != 'open' or row['version'] != data['version'] or not priority_active(terms, now):
+        if row['state'] != 'open' or row['version'] != data['version'] or not priority_active(db, terms, now):
             raise Problem(*CONFLICT)
         check_open_time(db, row, terms, now)
         # Invalidate a concurrent take of the same version without creating an attempt.
@@ -627,7 +630,7 @@ def mutate(db, actor, action, data, guild, event, now):
         initial = data['reward_g']
         official = 'budget_id' in data
         terms = times | eligibility_terms(db, actor, data, now)
-        terms.update(waiting_terms(times, now))
+        terms.update(waiting_terms(times, tick(db, now)))
         terms['license_rule'] = dict(rule='paid-delivery-v1', rights='nonexclusive_use',
                                      beneficiary_kind='guild' if official else 'member',
                                      beneficiary_id=guild['guild_id'] if official else actor,

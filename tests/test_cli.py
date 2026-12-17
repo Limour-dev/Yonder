@@ -1,5 +1,6 @@
 """Real loopback HTTP, separate clients and a restartable service process."""
 
+from datetime import datetime, timedelta
 from http.client import HTTPConnection
 import json
 import re
@@ -102,6 +103,11 @@ class TwoClients(ClientCase):
             self.cli('A', 'invite', path)
             ids[member] = self.cli(member, 'join', member, path)['member_id']
         return ids
+
+    def compensated(self, deadline):
+        delta = self.inspect(self.guild)['outages']['compensated_us']
+        self.assertGreater(delta, 0)
+        return (datetime.fromisoformat(deadline) + timedelta(microseconds=delta)).isoformat(timespec='microseconds')
 
     def restore_snapshot(self, name, *options):
         snapshot = self.root / name
@@ -662,6 +668,7 @@ class TwoClients(ClientCase):
         self.assertIs(original['has_children'], True)
         self.assertNotIn(note.decode().strip(), str(original))
         self.cli('C', 'attempt', child['parent_attempt_id'], error='not_found')
+        child['open_until'] = self.compensated(child['open_until'])
         self.assertEqual(self.cli('B', 'postings'), children)
         self.assertEqual(self.cli('B', 'postings', *link), children)
         self.assertEqual(self.cli('B', 'outcomes', *link)['unclosed'],
@@ -750,7 +757,7 @@ class TwoClients(ClientCase):
         self.assertEqual(restored['arbitration']['case_id'], receipt['event_id'])
         self.assertFalse(restored['arbitration']['panel_formed'])
         timer = restored['auto_release']
-        self.assertEqual((timer['release_at'], timer['publisher_refund_g']), (receipt['release_at'], 500))
+        self.assertEqual((timer['release_at'], timer['publisher_refund_g']), (self.compensated(receipt['release_at']), 500))
         self.check_dispute_assets(1000, 1000)
 
     def test_arbitration_replacement_and_appeal_restore(self):
@@ -866,10 +873,10 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', *extend), receipt)
         active, = self.cli('B', 'work')['items']
         self.assertEqual((active['attempt_id'], active['deadline_at'], active['total_deposit_g']),
-                         (attempt, receipt['deadline_at'], 200))
+                         (attempt, self.compensated(receipt['deadline_at']), 200))
         row = self.cli('A', 'show', task)
-        self.assertEqual(row['initial_deadline_at'], claim['deadline_at'])
-        self.assertEqual(row['deadline_at'], receipt['deadline_at'])
+        self.assertEqual(row['initial_deadline_at'], self.compensated(claim['deadline_at']))
+        self.assertEqual(row['deadline_at'], active['deadline_at'])
         self.check_funds(500, 800, 700)
 
         self.cli('B', 'submit', attempt, '--key', 'delivery', body=b'done')
@@ -967,6 +974,9 @@ class TwoClients(ClientCase):
         execute(self.guild, handle, 'take', {'task_id': task, 'version': 2, 'duration_seconds': 1}, 'retry')
         time.sleep(1)
         self.assert_resume_required(self.guild)
+        self.assert_serve_refused(self.guild, b'--outage-start', '--resume-timers')
+        self.assert_serve_refused(self.guild, b'unverified outage', '--resume-timers', '--outage-start', claim['at'])
+        self.assertEqual(self.inspect(self.guild)['timers']['due_count'], 1)
         self.start(self.guild, '--resume-timers')
         row = self.cli('B', 'list')['items'][0]
         self.assertEqual((row['version'], row['reward_g'], row['duration_seconds']), (3, 500, 1))

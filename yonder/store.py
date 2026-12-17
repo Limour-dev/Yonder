@@ -12,7 +12,7 @@ from .common import digest, encode, invite_file, normalize_name, private_file
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
-SCHEMA_VERSION = 79  # Storage layout, independent of policy and contract revisions.
+SCHEMA_VERSION = 80  # Storage layout, independent of policy and contract revisions.
 INCOME_POLICY = 'income-test-v1'
 CONTRACT_RULES = 'settlement-v1'
 
@@ -76,7 +76,7 @@ def check_database(db):
 
 
 def install_guards(db):
-    for table in ('genesis', 'budgets', 'invites', 'contracts', 'sponsorships', 'submissions', 'attempts',
+    for table in ('genesis', 'outages', 'budgets', 'invites', 'contracts', 'sponsorships', 'submissions', 'attempts',
                   'reports', 'rulings', 'delegations', 'delegation_ends', 'bounties', 'bounty_entries',
                   'polls', 'poll_voters', 'poll_votes', 'poll_cancellations',
                   'review_requests', 'review_acceptances', 'review_endings',

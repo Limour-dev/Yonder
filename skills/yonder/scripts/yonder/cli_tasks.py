@@ -75,7 +75,7 @@ def contracts(commands):
                                   'can move a deduction to a reopened reward: timeout up to all deposits, abandonment '
                                   'up to each lock less its unused share rounded down')
         command.add_argument('--duration-seconds', type=int, default=argparse.SUPPRESS,
-                             help='execution seconds (default 86400); max 7 days including extensions, 30 days from post')
+                             help='execution seconds (default 86400); max 7 days including extensions, 30 days from post; verified outages excluded')
         command.add_argument('--extension-seconds', type=int, default=argparse.SUPPRESS,
                              help='period per extension (default execution limit); doubles deposit')
         command.add_argument('--fallback-seconds', type=int, default=argparse.SUPPRESS,

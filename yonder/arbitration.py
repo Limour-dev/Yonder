@@ -3,6 +3,7 @@
 import json
 
 from .common import deadline_after, encode
+from .outages import tick
 from . import jury_pool
 from .store import Problem
 
@@ -48,13 +49,13 @@ def seat(db, attempt, case, members):
 
 # A replacement joins at the departure that appointed them, not at case opening.
 # Check the same half-open window for evidence, lists and counts, even before a scan.
-PENDING = '''juror=?1 AND release_at>?2 AND (SELECT created_at FROM events WHERE id=coalesce(
+PENDING = '''juror=?1 AND release_at>?3 AND (SELECT created_at FROM events WHERE id=coalesce(
     (SELECT event_id FROM seat_departures d WHERE d.attempt_id=pending_seats.attempt_id
      AND d.successor=pending_seats.juror), pending_seats.case_id))<=?2'''
 
 
 def pending_count(db, actor, now):
-    return db.execute('SELECT count(*) FROM pending_seats WHERE ' + PENDING, (actor, now)).fetchone()[0]
+    return db.execute('SELECT count(*) FROM pending_seats WHERE ' + PENDING, (actor, now, tick(db, now))).fetchone()[0]
 
 
 def jury(db, actor, now, before, page):
@@ -62,12 +63,12 @@ def jury(db, actor, now, before, page):
                  SELECT seq,attempt_id,case_id,task_id,version,publisher,worker,release_at FROM pending_seats
                  WHERE {PENDING} AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?)
              SELECT b.*,c.title FROM batch b JOIN contracts c USING(task_id,version) ORDER BY b.seq DESC'''
-    return page(db, sql, (actor, now, before, before)) | {'volunteering': volunteering(db, actor)}
+    return page(db, sql, (actor, now, tick(db, now), before, before)) | {'volunteering': volunteering(db, actor)}
 
 
 def pending_seat(db, actor, attempt, now):
     return db.execute(f'SELECT * FROM pending_seats WHERE {PENDING} AND attempt_id=?',
-                      (actor, now, attempt)).fetchone()
+                      (actor, now, tick(db, now), attempt)).fetchone()
 
 
 def recuse(db, actor, data, event, now):
@@ -124,7 +125,7 @@ def vote(db, actor, data, event, rules, now, verdict):
         return False
     if not db.execute('SELECT 1 FROM appeals WHERE attempt_id=?', (attempt,)).fetchone():
         db.execute('INSERT INTO initial_decisions VALUES (?,?,?,?,?)',
-                   (attempt, case, event, refund if matches == 2 else None, deadline_after(now, rules['appeal_seconds'])))
+                   (attempt, case, event, refund if matches == 2 else None, deadline_after(tick(db, now), rules['appeal_seconds'])))
         return False
     return matches == 2
 
@@ -144,13 +145,13 @@ def initial_result(db, attempt, at):
                          i.decision_id IS NULL expired
                          FROM disputes d LEFT JOIN initial_decisions i USING(attempt_id)
                          WHERE d.attempt_id=? AND (i.decision_id IS NOT NULL OR d.initial_until<=?)''',
-                      (attempt, at)).fetchone()
+                      (attempt, tick(db, at))).fetchone()
 
 
 def appeal(db, data, event, now, deadline):
     attempt = data['attempt_id']
     first = initial_result(db, attempt, now)
-    if (not first or data['decision_id'] != first['decision_id'] or now >= first['appeal_until'] or
+    if (not first or data['decision_id'] != first['decision_id'] or tick(db, now) >= first['appeal_until'] or
             db.execute('SELECT 1 FROM appeals WHERE attempt_id=?', (attempt,)).fetchone()):
         raise Problem(*CONFLICT)
     db.execute('INSERT INTO appeals VALUES (?,?,?,?)', (attempt, event, deadline, data['body']))
@@ -206,7 +207,7 @@ def details(db, row, actor, now):
             if not first['expired']:
                 info['initial']['ballots'] = ballots(db, attempt, first['case_id'])
             info['appeal_body'] = db.execute('SELECT body FROM appeals WHERE attempt_id=?', (attempt,)).fetchone()[0]
-        elif not closed and now < first['appeal_until']:
+        elif not closed and tick(db, now) < first['appeal_until']:
             status = 'appealable'
     if closed:
         status = {'arbitrated': 'awarded', 'fallback': 'fallback', 'settled': 'settled'}[row['closing']['state']]

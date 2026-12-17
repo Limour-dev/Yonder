@@ -18,6 +18,7 @@ def serve_source():
     # Only the original test process runs in the past. The backup, inspection
     # and replacement service use the normal CLI and the real UTC clock.
     names.BIDDING_OPEN = True  # source fixture predates D23
+    server.Guard = lambda floor: source_time
     server.execute = partial(server.execute, clock=source_time)
     server.expire_due = partial(server.expire_due, clock=source_time)
     server.main()

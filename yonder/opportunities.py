@@ -8,6 +8,7 @@ import unicodedata
 from . import jury_pool
 from .common import OPPORTUNITY_REASONS
 from .moderation import restricted
+from .outages import tick
 from .store import Problem, balance
 
 MAX_SUBSCRIPTIONS = 16
@@ -68,7 +69,7 @@ def preferences(db, actor):
 
 
 def open_clock_ok(db, row, terms, now):
-    if now >= terms['open_until']:
+    if tick(db, now) >= terms['open_until']:
         return False
     # Each new version comes from exactly one decline, sponsorship or failed
     # attempt. The former two need not have any attempt at all.
@@ -89,9 +90,9 @@ def open_clock_ok(db, row, terms, now):
     return now >= (failure[0] if failure else row['created_at'])
 
 
-def priority_active(terms, now):
+def priority_active(db, terms, now):
     return (terms['eligible'] == 'priority_then_open' and 'priority_declined_at' not in terms
-            and now < terms['priority_until'])
+            and tick(db, now) < terms['priority_until'])
 
 
 def deposit_limit(db, actor, now, funds=None):
@@ -116,7 +117,7 @@ def eligible(db, actor, row, terms, now):
     if actor in members['excluded_member_ids']:
         return False
     return (actor == members['target_member_id'] or terms['eligible'] == 'open_except' or
-            (terms['eligible'] == 'priority_then_open' and not priority_active(terms, now)))
+            (terms['eligible'] == 'priority_then_open' and not priority_active(db, terms, now)))
 
 
 def subscriptions(db, actor):
@@ -224,7 +225,7 @@ def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_s
         reason = None
         if terms['eligible'] == 'target_only':
             reason = 'target'
-        elif priority_active(terms, now):
+        elif priority_active(db, terms, now):
             reason = 'priority'
         elif (labels.tags or labels.language) and labels.allows(terms):
             reason = 'preference'
@@ -331,12 +332,12 @@ def work_summary(db, actor, now):
                       SELECT task_id,attempt_id,deadline_at,state{count} FROM work {scope}
                       ORDER BY deadline_at,posted LIMIT 1
                   ) b'''
-        row = db.execute(WORK + sql, (now, actor)).fetchone()
+        row = db.execute(WORK + sql, (tick(db, now), actor)).fetchone()
         if not row:
             return None
         item = dict(row)
         item['pending_timeout'] = item.pop('state') == 'pending_timeout'
-        left = datetime.fromisoformat(item['deadline_at']) - datetime.fromisoformat(now)
+        left = datetime.fromisoformat(item['deadline_at']) - datetime.fromisoformat(tick(db, now))
         item['remaining_seconds'] = max(0, left // timedelta(seconds=1))
         return item
 
@@ -352,7 +353,7 @@ def work_summary(db, actor, now):
 
 def work_counts(db, actor, now):
     counts = {'working': 0, 'pending_timeout': 0}
-    counts.update(db.execute(WORK + 'SELECT state,count(*) FROM work GROUP BY state', (now, actor)))
+    counts.update(db.execute(WORK + 'SELECT state,count(*) FROM work GROUP BY state', (tick(db, now), actor)))
     return counts
 
 
@@ -370,7 +371,7 @@ def current_work(db, actor, now):
     sql = ''', batch AS (
                  SELECT * FROM work WHERE state='working' ORDER BY deadline_at,posted LIMIT 1
              ) '''
-    row = db.execute(WORK + sql + WORK_ROWS, (now, actor)).fetchone()
+    row = db.execute(WORK + sql + WORK_ROWS, (tick(db, now), actor)).fetchone()
     if row is None:
         return None
     item = dict(row)
@@ -392,7 +393,7 @@ def work(db, actor, before, now, page):
                  SELECT * FROM work WHERE ?=0 OR (deadline_at,posted)>(SELECT * FROM cursor)
                  ORDER BY deadline_at,posted LIMIT ?
              ) '''
-    result = page(db, WORK + sql + WORK_ROWS, (now, actor, before, actor, before))
+    result = page(db, WORK + sql + WORK_ROWS, (tick(db, now), actor, before, actor, before))
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 

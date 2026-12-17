@@ -6,6 +6,7 @@ from itertools import combinations
 
 from .audit_checks import AuditError, require
 from .common import deadline_after, digest, encode
+from .outages import tick
 from .validation import MAX_DURATION, MAX_EXCLUSIONS
 
 
@@ -64,7 +65,7 @@ class Eligibility:
 
     @classmethod
     def published(cls, db, funding, data, terms, members):
-        at = data['at']
+        at = tick(db, data['at'])
         rules = dict(eligible='one_other_member')
         options = {}
         filters = terms.get('member_filter', {})
@@ -104,8 +105,8 @@ class Eligibility:
 
     def decline(self, actor, at, data):
         require(actor == self.target and self.until and self.opened_at <= at < self.until and
-                'priority_declined_at' not in self.rules and data.get('priority_declined_at') == at, 'priority decline')
-        self.rules['priority_declined_at'] = at
+                'priority_declined_at' not in self.rules and data.get('priority_declined_at') == data['at'], 'priority decline')
+        self.rules['priority_declined_at'] = data['at']
 
     def check_worker(self, worker, at):
         released = self.until and (at >= self.until or 'priority_declined_at' in self.rules)

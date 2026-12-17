@@ -3,6 +3,8 @@
 from datetime import datetime, timedelta
 import json
 
+from .outages import tick
+
 from .common import encode, normalize_name
 from .store import Problem, transfer, uid
 
@@ -80,10 +82,10 @@ def catalog(db, actor, before, now, page):
     for item in result['items']:
         item['leading'] = bool(item['leading'])
         item['can_bid'] = BIDDING_OPEN and bool(item['auction_id']) and not item['leading'] and (
-            not item['closes_at'] or now < item['closes_at'])
+            not item['closes_at'] or tick(db, now) < item['closes_at'])
         if not BIDDING_OPEN and not item['closes_at']:
             item['auction_id'] = None
-        item['pending_award'] = bool(item['closes_at'] and now >= item['closes_at'])
+        item['pending_award'] = bool(item['closes_at'] and tick(db, now) >= item['closes_at'])
     return result
 
 
@@ -147,14 +149,14 @@ def bid(db, actor, data, event, now):
     auction, amount = data['auction_id'], data['amount_g']
     row = db.execute('''SELECT r.name,r.name_key,b.* FROM rare_names r LEFT JOIN name_bids b USING(auction_id)
                         WHERE r.auction_id=?''', (auction,)).fetchone()
-    if not row or (row['closes_at'] and now >= row['closes_at']):
+    if not row or (row['closes_at'] and tick(db, now) >= row['closes_at']):
         raise Problem(*CLOSED)
     db.execute('DELETE FROM name_leases WHERE name_key=? AND expires_at<=?', (row['name_key'], now))
     if db.execute('SELECT 1 FROM name_leases WHERE name_key=?', (row['name_key'],)).fetchone():
         raise Problem(*CLOSED)
     if amount <= (row['amount_g'] or 0):
         raise Problem('bid_too_low', 'bid above the current highest whole G amount', 409)
-    closes = row['closes_at'] or (datetime.fromisoformat(now) + AUCTION).isoformat(timespec='microseconds')
+    closes = row['closes_at'] or (datetime.fromisoformat(tick(db, now)) + AUCTION).isoformat(timespec='microseconds')
     db.execute("INSERT INTO accounts VALUES (?,'bid',?)", ('bid:' + event, actor))
     transfer(db, event, 'name_bid', event, 'wallet:' + actor, 'bid:' + event, amount)
     if row['bid_id']:
@@ -170,7 +172,7 @@ def sweep(db, now, limit):
                   (SELECT name_key FROM name_leases WHERE expires_at<=? ORDER BY expires_at LIMIT ?)''',
                (now, limit))
     rows = db.execute('''SELECT b.*,r.name,r.name_key FROM name_bids b JOIN rare_names r USING(auction_id)
-                         WHERE closes_at<=? ORDER BY closes_at LIMIT ?''', (now, limit)).fetchall()
+                         WHERE closes_at<=? ORDER BY closes_at LIMIT ?''', (tick(db, now), limit)).fetchall()
     for row in rows:
         auction, actor, event = row['auction_id'], row['member_id'], uid()
         transfer(db, event, 'name_rent', event, 'bid:' + row['bid_id'], 'name_fees', row['amount_g'])

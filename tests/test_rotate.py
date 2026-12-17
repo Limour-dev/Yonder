@@ -1,5 +1,6 @@
 """Self-service credential replacement, including recovery of a lost receipt."""
 
+from datetime import datetime, timedelta
 import os
 import sqlite3
 
@@ -122,6 +123,10 @@ class RotateCLI(ClientCase):
         self.assertEqual(self.cli('A', *rotate), rotation)
         self.assertEqual(self.cli('A', *join), registration)
         self.assertEqual(self.cli('A', *post), receipt)
+        pause = self.inspect(snapshot)['outages']['compensated_us']
+        self.assertGreater(pause, 0)
+        end = datetime.fromisoformat(show['review_until']) + timedelta(microseconds=pause)
+        show['review_until'] = end.isoformat(timespec='microseconds')
         self.assert_same_review(show, self.cli('A', 'show', task))
         self.check_funds(500, 900, 600)
         self.assertEqual(self.cli('A', *accept), self.cli('A', *accept))
