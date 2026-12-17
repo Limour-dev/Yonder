@@ -96,6 +96,53 @@ class Fund(GuildTest):
         self.assertEqual(self.call(self.c, 'history', dict(before=0, payments=True))['items'][0]['deposit_returned_g'], 100)
         self.check_fund(200, 200, 0, 500)
 
+    def test_closed_budget_retake_does_not_cover_original_workers_child(self):
+        self.allocate()
+        successor = key_hash()
+        self.call(successor, 'join', self.invitation())
+        terms = DURATION | dict(allow_subcontract=True)
+        task = self.call(self.b, 'post', self.post | terms)
+        take = terms | dict(task_id=task['task_id'])
+        first = self.call(self.c, 'take', take | dict(version=1))
+        child = POST | dict(parent_attempt_id=first['attempt_id'], reward_g=650, deposit_g=50)
+        posted = self.call(self.c, 'post', child)
+        work = self.call(successor, 'take', dict(task_id=posted['task_id'], version=1))
+        ref = dict(attempt_id=work['attempt_id'])
+        self.call(successor, 'submit', ref | dict(body='child'))
+        self.call(self.a, 'close-budget', self.project)
+        # The child costs more than the entire parent reward, but is fully self-funded.
+        self.assert_assets(self.c, 250, frozen=750, escrow=750, giftable=250)
+        self.assert_assets(successor, 950, frozen=50, escrow=50, giftable=400)
+        self.check_fund(400, 0, 500, 0, supply=4900)
+
+        self.now = at(60)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assert_assets(self.c, 250, frozen=650, escrow=650, giftable=250)
+        self.reject('gift_limit', self.c, 'gift', dict(member_id=self.reviewer, amount_g=251))
+        again = self.call(successor, 'take', take | dict(version=2), 'parent')
+        self.assert_assets(successor, 850, frozen=150, escrow=150, giftable=400)
+        parent = dict(attempt_id=again['attempt_id'])
+        self.call(successor, 'submit', parent | dict(body='parent'), 'parent')
+        paid = self.call(self.b, 'accept', parent)
+        self.assert_assets(successor, 1550, frozen=50, escrow=50, giftable=1000)
+        self.check_fund(400, 0, 0, 500, supply=4900)
+
+        snapshot = self.path.parent / 'parent-paid'
+        backup(self.path, snapshot)
+        self.path = snapshot
+        self.now = at(3 * 86400)
+        self.assertEqual(self.call(self.b, 'accept', parent), paid)
+        self.assert_assets(self.c, 250, frozen=650, escrow=650, giftable=250)
+        claim = successor, 'claim-payment', ref
+        collected = self.call(*claim)
+        self.assertEqual(self.call(*claim), collected)
+        self.now = at(4 * 86400)
+        self.assert_assets(self.c, 250, pending=10)
+        self.assert_assets(successor, 2250, giftable=1650)
+        for actor in (self.a, self.b):
+            self.assert_assets(actor, 1000, giftable=400)
+        self.check_fund(400, 0, 0, 500, supply=4900)
+
     def test_racing_posts_close_and_refund_sponsored_stake(self):
         self.allocate()
         args = self.b, 'post', self.post

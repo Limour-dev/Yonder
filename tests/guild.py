@@ -42,6 +42,10 @@ class GuildTest(unittest.TestCase):
             return expire_due(self.path, clock=lambda: self.now)
         return execute(self.path, actor, op, data or {}, key, clock=lambda: self.now)
 
+    def read(self, actor, action, **data):
+        return execute(self.path, actor, action, data, clock=lambda: self.now,
+                       connection=connect(self.path, readonly=True))
+
     def invitation(self):
         code = invite_code()
         self.call(self.a, 'invite', {'invite_hash': digest(code)}, key=secrets.token_hex(8))
@@ -67,13 +71,13 @@ class GuildTest(unittest.TestCase):
 
     def assert_assets(self, actor, available, *, frozen=0, escrow=0, reserved=0, pending=0, remainder=0, giftable=0):
         """Frozen includes own reservations; associated escrow can belong to someone else."""
-        wallet = self.call(actor, 'wallet')
+        wallet = self.read(actor, 'wallet')
         self.assertEqual((wallet['available_g'], wallet['escrow_g']), (available, escrow))
         owned = available + frozen
         expected = dict(available_g=available, owned_g=owned, reserved_sponsorship_g=reserved,
                         pending_g=pending, pending_remainder=remainder, total_whole_g=owned + pending,
                         giftable_g=giftable)
-        info = self.call(actor, 'ubi')
+        info = self.read(actor, 'ubi')
         self.assertEqual({k: info[k] for k in expected}, expected)
 
     def assert_ledger(self, supply):

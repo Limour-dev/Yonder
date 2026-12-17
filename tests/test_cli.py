@@ -667,6 +667,8 @@ class TwoClients(ClientCase):
         self.assertFalse(parent['can_cancel'])
         self.assertEqual(self.cli('A', 'failures', task)['items'][0]['body'], note.decode())
         self.check_funds(500, 700 + receipt['refund_g'], receipt['reward_g'] + 200)
+        self.assertEqual(self.cli('A', 'ubi')['owned_g'], 1000)
+        self.assertEqual(self.cli('B', 'ubi')['owned_g'], 1000 - receipt['forfeit_g'])
         self.assertEqual(self.cli('B', *args), post)
         self.assertEqual([t['task_id'] for t in self.cli('C', 'list', *link)['items']], [post['task_id']])
         claim = self.cli('C', 'take', post['task_id'], '--version', '1', '--key', 'take')['attempt_id']
@@ -681,7 +683,7 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'reviews', *link)['items'], [delivery])
         self.assertEqual(self.cli('B', 'postings', *link)['total'], 0)
         self.assertEqual(self.cli('B', 'outcomes', *link)['unclosed']['reviews'], 1)
-        self.cli('B', 'accept', claim, '--key', 'pay')
+        paid = self.cli('B', 'accept', claim, '--key', 'pay')
         self.assertEqual(self.cli('B', 'reviews', *link)['total'], 0)
         row = self.cli('A', 'show', post['task_id'])
         self.assertEqual((row['parent_task_id'], row['parent_attempt_id']), (task, attempt))
@@ -707,7 +709,10 @@ class TwoClients(ClientCase):
             closing = self.cli(actor, 'show', post['task_id'])['closing']
             self.assertEqual((closing['closing_event_id'], closing[amount]), (latest['closing_event_id'], expected))
         self.assertEqual(latest['deposit_returned_g'], child['total_deposit_g'])
-        self.cli('B', 'accept', claim, '--key', 'pay')
+        self.restore_snapshot('child-paid')
+        self.assertEqual(self.cli('B', 'accept', claim, '--key', 'pay'), paid)
+        for actor, owned in (('A', 1000), ('B', 800 - receipt['forfeit_g']), ('C', 1200)):
+            self.assertEqual(self.cli(actor, 'ubi')['owned_g'], owned)
         self.assertEqual(self.cli('C', 'credit')['credit'], dict(version=1, level='unrated', samples=1, score=100))
         self.assertEqual(self.cli('B', 'credit')['credit'], dict(version=1, level='unrated', samples=1, score=0))
         self.assertEqual(self.cli('A', 'profile', ids['C'])['credit'], dict(version=1, level='unrated'))

@@ -87,10 +87,6 @@ class BackupWindow(GuildTest):
             store.backup(self.path, target)
         return receipt
 
-    def read(self, actor, action, **data):
-        return service.execute(self.path, actor, action, data, clock=lambda: self.now,
-                               connection=store.connect(self.path, readonly=True))
-
     def items(self, actor, action, **filters):
         page = self.read(actor, action, before=0, **filters)
         self.assertIsNone(page['next_before'])
@@ -541,6 +537,8 @@ class AttemptRecovery(BackupWindow, ContractCase):
 
 
 class SubcontractRecovery(BackupWindow, ContractCase):
+    policy = dict(asset_limit_g=750, gift_threshold_g=900)
+
     def test_paid_child_across_parent_abandonment(self):
         self.check_reopening('abandoned', refund=50)
 
@@ -595,10 +593,13 @@ class SubcontractRecovery(BackupWindow, ContractCase):
                 self.assertEqual((main['reopened_version'], main['reopened_reward_g']),
                                  (2, 500 + lost) if failed else (None, None))
                 self.assertEqual(report['timers']['due_deposit_g'], 0 if failed else 100)
-                for actor, balances in ((self.a, (500, 500 + lost)), (self.b, contractor_balance),
-                                        (self.c, (1200, 0) if accepted else (950, 50))):
-                    wallet = self.read(actor, 'wallet')
-                    self.assertEqual((wallet['available_g'], wallet['escrow_g']), balances)
+                self.assert_assets(self.a, 500, frozen=500, escrow=500 + lost, giftable=100)
+                available, frozen = contractor_balance
+                self.assert_assets(self.b, available, frozen=frozen, escrow=frozen, giftable=0 if accepted else 100)
+                if accepted:
+                    self.assert_assets(self.c, 1200, giftable=300)
+                else:
+                    self.assert_assets(self.c, 950, frozen=50, escrow=50, giftable=100)
                 pay = [('pay', task, 200)] if accepted else []
                 returned = [('return', work, 50)] if accepted else []
                 self.check_transfers(payment, [], pay, returned + pay)
@@ -621,8 +622,9 @@ class SubcontractRecovery(BackupWindow, ContractCase):
         self.assertEqual({i: attempts[i] for i in (parent, work)}, saved['attempt_states'])
         self.assertEqual(attempts[parent]['worker_reward_g'], 0)
         self.assertEqual(attempts[again]['worker_reward_g'], 600 - refund)
-        self.assertEqual([self.read(actor, 'wallet')['available_g'] for actor in (self.a, self.b, self.c)],
-                         [500, 1300, 1200])
+        self.assert_assets(self.a, 500)
+        self.assert_assets(self.b, 1300, giftable=400)
+        self.assert_assets(self.c, 1200, giftable=300)
         self.assert_ledger(3000)
 
     def check_transfers(self, event, publisher, contractor, subcontractor):

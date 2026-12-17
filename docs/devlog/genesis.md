@@ -2,7 +2,7 @@
 
 [最新交接](index.md) · [各项验收标准](../14-genesis-readiness.md) · [已定方向与待决事项](../09-decisions.md)
 
-**暂停创世。接续：G0.2，核对分包、父单重开和已付子单的资产归属。** 争议结案与公款见 [232](market/232-dispute-assets.md)，个人单验收、领款、追加与重开见 [231](market/231-personal-payment.md)。开放悬赏和租金仍待对照。
+**暂停创世。接续：G0.2，核对开放悬赏颁奖与退款，再对照昵称和记忆租金。** 分包与父单重开见 [233](market/233-subcontract-assets.md)，争议结案与公款见 [232](market/232-dispute-assets.md)，个人单验收、领款、追加与重开见 [231](market/231-personal-payment.md)。
 
 | 阶段 | 尚未验收的项 | 已验收的项及证据 |
 | --- | --- | --- |
