@@ -1,5 +1,6 @@
 from tests.contracts import ContractCase, DURATION, OPTIONS, at
 from tests.guild import POST
+from yonder.store import backup
 
 
 ALLOW = {'allow_subcontract': True}
@@ -219,6 +220,64 @@ class Subcontract(ContractCase):
         summary = self.call(self.b, 'situation')
         self.assertEqual(summary['current']['attempt_id'], again['attempt_id'])
         self.assertEqual(summary['reviews']['items'], [])
+        self.assert_ledger(3000)
+
+    def test_paid_pending_and_reopened_siblings_when_parent_never_retaken(self):
+        self.start()
+
+        def child(key):
+            post = self.call(self.b, 'post', self.child | DURATION, key)
+            task = dict(task_id=post['task_id'])
+            taken = self.call(self.c, 'take', task | DURATION | dict(version=1), key)
+            return task, dict(attempt_id=taken['attempt_id'])
+
+        paid, first = child('paid')
+        self.call(self.c, 'submit', first | dict(body='paid work'))
+        receipt = self.call(self.b, 'accept', first)
+        pending, second = child('pending')
+        self.call(self.c, 'submit', second | dict(body='unreviewed work'), 'second')
+        reopened, last = child('timeout')
+        self.now = at(60)
+        self.assertEqual(self.call(None, 'scan'), 2)  # parent and last child only
+        snapshot = self.path.parent / 'siblings'
+        backup(self.path, snapshot)
+        self.path = snapshot
+        self.now = at(60 + 365 * 86400)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertEqual(self.call(self.b, 'accept', first), receipt)
+        for task, state, reward in ((paid, 'completed', 200), (pending, 'submitted', 200), (reopened, 'open', 250)):
+            row = self.read(self.b, 'show', **task)
+            self.assertEqual((row['parent_attempt_id'], row['state'], row['reward_g']),
+                             (self.ref['attempt_id'], state, reward))
+        for owner, task in ((self.a, self.task), (self.b, reopened)):
+            self.reject('state_changed', owner, 'cancel', task | dict(version=2))
+        self.reject('forbidden', self.a, 'accept', second)
+        rows = self.read(self.b, 'history', **reopened, before=0)['items']
+        self.assertEqual([(r['kind'], r['reference'], r['amount_g']) for r in rows],
+                         [('forfeit', last['attempt_id'], 50), ('fund', reopened['task_id'], 200)])
+        query = self.link | dict(before=0)
+        outcomes = self.read(self.b, 'outcomes', **query)
+        self.assertEqual(outcomes['total_spent_g'], '200')
+        self.assertEqual(outcomes['unclosed'], dict(postings=1, reviews=1, publisher_funding_g=400, prior_forfeit_g=50))
+        self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
+        self.assert_assets(self.b, 300, frozen=400, escrow=450, pending=50)
+        self.assert_assets(self.c, 1100, frozen=50, escrow=50, giftable=250)
+        self.assert_ledger(3000)
+
+        # Either party can still finish the submitted child, never both.
+        accept = self.b, 'accept', second, 'second'
+        claim = self.c, 'claim-payment', second
+        results = self.race(accept, claim)
+        self.assertEqual(results.count('state_changed'), 1)
+        for operation, result in zip((accept, claim), results):
+            if result != 'state_changed':
+                self.assertEqual(self.call(*operation), result)
+        outcomes = self.read(self.b, 'outcomes', **query)
+        self.assertEqual(outcomes['total_spent_g'], '400')
+        self.assertEqual(outcomes['unclosed'], dict(postings=1, reviews=0, publisher_funding_g=200, prior_forfeit_g=50))
+        self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
+        self.assert_assets(self.b, 300, frozen=200, escrow=250, pending=50)
+        self.assert_assets(self.c, 1350, giftable=450)
         self.assert_ledger(3000)
 
     def test_paid_child_survives_parent_timeout_and_retake(self):

@@ -266,6 +266,55 @@ class Giving(GuildTest):
         self.assert_assets(self.b, 1100, giftable=200)
         self.assert_ledger(2000)
 
+    def test_unclaimed_reopens_preserve_each_contribution_and_attempt(self):
+        self.call(self.c, 'join', self.invitation())
+        first = self.call(self.c, 'sponsor', self.first)
+        second = self.call(self.b, 'sponsor', self.task | dict(version=2, amount_g=20))
+        self.assert_assets(self.c, 930, frozen=70, reserved=70, giftable=30)
+        self.assert_assets(self.b, 980, frozen=20, reserved=20, giftable=80)
+        b = self.call(self.b, 'take', self.task | DURATION | dict(version=3))
+        self.now = at(30)
+        self.call(self.b, 'abandon', dict(attempt_id=b['attempt_id'], body='private note'))
+        self.assert_assets(self.b, 930, giftable=30)  # 20 spent, 50 returned, 50 forfeited
+        self.assert_assets(self.c, 930, giftable=30)
+        third = self.call(self.b, 'sponsor', self.task | dict(version=4, amount_g=30), 'more')
+        fourth = self.call(self.c, 'sponsor', self.task | dict(version=5, amount_g=30), 'more')
+        self.assert_assets(self.b, 900)
+        self.assert_assets(self.c, 900)
+        c = self.call(self.c, 'take', self.task | DURATION | dict(version=6))
+        self.now = at(90)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        top_up = self.task | dict(version=7, amount_g=30)
+        fifth = self.call(self.a, 'sponsor', top_up)
+        self.restore('no-takers')
+        self.now = at(90 + 365 * DAY)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        cancel = self.task | dict(version=8)
+        self.assertEqual(self.race((self.a, 'cancel', cancel), (self.b, 'cancel', cancel),
+                                   (self.c, 'cancel', cancel), (self.a, 'sponsor', top_up)),
+                         ['state_changed', 'forbidden', 'forbidden', fifth])
+        row = self.read(self.a, 'show', **self.task)
+        self.assertEqual((row['state'], row['version'], row['reward_g'], row['can_cancel']), ('open', 8, 830, False))
+        self.assert_assets(self.a, 470, frozen=500, escrow=830, giftable=70)
+        self.assert_assets(self.b, 900)
+        self.assert_assets(self.c, 800)
+
+        # The publisher sees all pool inflows, not the workers' locks or B's partial return.
+        def trace(actor):
+            rows = self.read(actor, 'history', **self.task, before=0)['items']
+            return [(t['kind'], t['event_task']['version'], t['reference'], t['amount_g']) for t in reversed(rows)]
+
+        sponsors = [('sponsor', r['version'], r['event_id'], r['amount_g'])
+                    for r in (first, second, third, fourth, fifth)]
+        loss_b = ('forfeit', 3, b['attempt_id'], 50)
+        loss_c = ('forfeit', 6, c['attempt_id'], 100)
+        self.assertEqual(trace(self.a), [('fund', 1, self.task['task_id'], 500), *sponsors[:2], loss_b,
+                                         *sponsors[2:4], loss_c, sponsors[4]])
+        self.assertEqual(trace(self.b), [sponsors[1], ('lock', 3, b['attempt_id'], 100),
+                                         ('return', 3, b['attempt_id'], 50), loss_b, sponsors[2]])
+        self.assertEqual(trace(self.c), [sponsors[0], sponsors[3], ('lock', 6, c['attempt_id'], 100), loss_c])
+        self.assert_ledger(3000)
+
     def test_reopen_and_payment_keep_sponsors_separate_from_penalties(self):
         self.check_reopened_payment(self.a, 'accept', wait_days=1)
 

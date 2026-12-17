@@ -1,5 +1,6 @@
 """Ledger defects on disposable copies that still pass SQLite's structural checks."""
 
+import json
 from unittest.mock import patch
 
 from tests.contracts import ContractCase, DURATION, POST, at
@@ -78,6 +79,43 @@ class LedgerAudit(ContractCase):
         self.damaged('escrow balance', 'UPDATE contracts SET reward_g=500 WHERE version=3')
         self.damaged('open task', "UPDATE tasks SET state='cancelled',cancelled_at=?", (self.now,))
         self.call(self.b, 'take', task | DURATION | dict(version=3), 'again')
+        self.assert_ledger(2000)
+
+    def test_reopened_funding_must_match_even_skipped_versions(self):
+        self.start_contract(DURATION)
+        self.now = at(60)
+        self.call(None, 'scan')
+        self.call(self.b, 'sponsor', self.task | dict(version=2, amount_g=50))
+        self.call(self.a, 'sponsor', self.task | dict(version=3, amount_g=25))
+        self.assert_ledger(2000)
+        # The final pool still holds 675. No one took the intervening versions.
+        self.damaged('escrow balance', 'UPDATE contracts SET reward_g=650 WHERE version=2')
+        self.damaged('sponsorship terms', '''UPDATE contracts SET terms=(SELECT terms FROM contracts
+                     WHERE version=4) WHERE version=3''')
+        with store.connect(self.path, readonly=True) as db:
+            raw, = db.execute("SELECT result FROM events WHERE action='timeout'").fetchone()
+        altered = json.loads(raw) | dict(version=4)
+        self.damaged('contract version', "UPDATE events SET result=? WHERE action='timeout'", (json.dumps(altered),))
+
+    def test_zero_forfeit_does_not_allow_rolling_back_the_version(self):
+        self.start_contract(DURATION)
+        self.call(self.b, 'abandon', self.ref | dict(body='private-marker'))
+        self.assert_ledger(2000)
+        self.damaged('current contract version', 'UPDATE tasks SET version=1')
+
+    def test_reopened_child_cannot_move_to_another_attempt(self):
+        self.start_contract(DURATION | dict(allow_subcontract=True))
+        post = self.call(self.b, 'post', POST | DURATION | dict(parent_attempt_id=self.ref['attempt_id']))
+        child = post['task_id']
+        self.call(self.a, 'take', DURATION | dict(task_id=child, version=1))
+        self.now = at(60)
+        self.assertEqual(self.call(None, 'scan'), 2)
+        retake = self.call(self.b, 'take', self.take | dict(version=2), 'again')
+        # A real attempt by the same contractor, but not the one that funded this child.
+        for version in (1, 2):
+            with self.subTest(version=version):
+                self.damaged('contract origin', 'UPDATE contracts SET parent_attempt_id=? WHERE task_id=? AND version=?',
+                             (retake['attempt_id'], child, version))
         self.assert_ledger(2000)
 
     def test_zero_release_still_changes_refund_destination(self):

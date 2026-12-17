@@ -1,6 +1,7 @@
 """Read-only reconciliation of the current trial ledger, not a repair tool."""
 
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 import json
 
 from . import fund, income, store
@@ -17,11 +18,21 @@ def require(ok, problem, seq=None):
 
 # Financial events, including those that can have zero postings. Don't load
 # unrelated receipts (e.g. messages or memory writes) into the auditor.
-TASK_ACTIONS = ('post', 'sponsor', 'cancel', 'take', 'extend', 'proxy-extend', 'abandon', 'timeout',
-                'accept', 'claim-payment', 'settle', 'award-dispute', 'fallback-dispute')
+TASK_ACTIONS = ('post', 'sponsor', 'decline-priority', 'cancel', 'take', 'extend', 'proxy-extend',
+                'abandon', 'timeout', 'accept', 'claim-payment', 'settle', 'award-dispute', 'fallback-dispute')
 ACTIONS = TASK_ACTIONS + ('seed-fund', 'join', 'claim-ubi', 'gift', 'open-budget', 'close-budget',
                           'post-bounty', 'award-bounty', 'cancel-bounty', 'rent-memory',
                           'bid-name', 'award-name', 'renew-name')
+
+
+@dataclass
+class Funding:
+    publisher: str
+    source: str
+    amount: int
+    parent: str | None
+    official: dict | None
+    version: int = 0
 
 
 class Replay:
@@ -169,15 +180,33 @@ class Replay:
             require(winner == data['winner_id'] and reward == data['reward_g'], 'bounty award')
             self.move('bounty_pay', obj, pool, 'wallet:' + winner, reward)
 
+    def open_version(self, task, data):
+        # Check each version when created, including those skipped by the next
+        # taker. A priority decline or full deposit return adds no money.
+        funding = self.stakes[task]
+        funding.version += 1
+        require(data['version'] == funding.version, 'contract version', self.seq)
+        reward, parent, raw = self.db.execute('''SELECT reward_g,parent_attempt_id,terms FROM contracts
+            WHERE task_id=? AND version=?''', (task, funding.version)).fetchone()
+        terms = json.loads(raw)
+        require(reward == data['reward_g'] == self.balances['reward:' + task], 'escrow balance', self.seq)
+        require(parent == funding.parent and terms.get('official') == funding.official and
+                terms['dispute']['max_publisher_refund_g'] == funding.amount, 'contract origin', self.seq)
+        sponsors = self.sponsors.get(task, ())
+        require(terms.get('sponsorship_count', 0) == len(sponsors) and
+                terms.get('sponsored_g', 0) == sum(g for _, _, g in sponsors), 'sponsorship terms', self.seq)
+
     def task(self, action, actor, obj, data):
         task = data['task_id']
         pool = 'reward:' + task
         if action == 'post':
-            publisher, reward, terms = self.db.execute('''SELECT publisher,reward_g,terms FROM tasks t
-                JOIN contracts c ON c.task_id=t.id WHERE t.id=? AND c.version=1''', (task,)).fetchone()
-            official = json.loads(terms).get('official')
-            require(obj == task and actor == publisher and reward == data['reward_g'] and
-                    official == data.get('official'), 'task funding')
+            publisher, = self.db.execute('SELECT publisher FROM tasks WHERE id=?', (task,)).fetchone()
+            parent, official, reward = data['parent_attempt_id'], data.get('official'), data['reward_g']
+            require(obj == task and actor == publisher, 'task funding')
+            if parent is not None:
+                parent_task, = self.db.execute('SELECT task_id FROM attempts WHERE id=?', (parent,)).fetchone()
+                require(official is None and parent_task in self.active and
+                        self.active[parent_task][:2] == (parent, publisher), 'subcontract funding')
             if official:
                 budget = official['budget_id']
                 source = 'budget:' + budget
@@ -186,13 +215,18 @@ class Replay:
             else:
                 source = 'wallet:' + publisher
                 self.open(pool, 'reward', publisher)
-            self.stakes[task] = publisher, source, reward
+            self.stakes[task] = Funding(publisher, source, reward, parent, official)
             self.move('fund', task, source, pool, reward)
+            self.open_version(task, data)
             return
 
-        publisher, source, stake = self.stakes[task]
+        funding = self.stakes[task]
+        publisher, source, stake = funding.publisher, funding.source, funding.amount
         require(task not in self.ends, 'closed task')
-        refund_to = 'public_fund' if source in self.closed_budgets else source
+        if action == 'decline-priority':
+            require(obj == task and task not in self.active, 'priority reference')
+            self.open_version(task, data)
+            return
         if action == 'sponsor':
             amount = data['amount_g']
             require(obj == task and task not in self.active and self.db.execute('''SELECT 1 FROM sponsorships
@@ -200,7 +234,11 @@ class Replay:
                     'sponsorship reference')
             self.move('sponsor', self.event, 'wallet:' + actor, pool, amount)
             self.sponsors[task].append((self.event, actor, amount))
+            self.open_version(task, data)
             return
+        if action not in ('abandon', 'timeout'):
+            require(data['version'] == funding.version, 'contract version', self.seq)
+        refund_to = 'public_fund' if source in self.closed_budgets else source
         if action == 'cancel':
             require(obj == task and actor == publisher and task not in self.taken and
                     stake == data['publisher_refund_g'], 'cancellation')
@@ -246,6 +284,7 @@ class Replay:
                 self.move('return', obj, deposit, wallet, refund)
             if data['forfeit_g']:
                 self.move('forfeit', obj, deposit, pool, data['forfeit_g'])
+            self.open_version(task, data)
             return
 
         if action == 'accept':
@@ -281,6 +320,7 @@ class Replay:
         require(members == {owner for kind, owner in self.accounts.values() if kind == 'wallet'}, 'member wallets')
         self.members = members
         for table, expected in [('extensions', self.extension_count),
+                                ('contracts', sum(f.version for f in self.stakes.values())),
                                 ('attempts', sum(kind == 'deposit' for kind, _ in self.accounts.values())),
                                 ('sponsorships', sum(map(len, self.sponsors.values()))),
                                 ('bounties', sum(key.startswith('bounty:') for key in self.accounts))]:
@@ -291,9 +331,11 @@ class Replay:
             'SELECT auction_id,bid_id,member_id,amount_g FROM name_bids')}
         require(bids == self.bids, 'outstanding bids')
         held = {'bid:' + b: n for b, _, n in bids.values()}
-        for task, state, current, reward in self.db.execute('''SELECT t.id,t.state,t.current_attempt,c.reward_g
-                FROM tasks t JOIN contracts c ON t.id=c.task_id AND t.version=c.version'''):
-            publisher, source, stake = self.stakes[task]
+        sql = '''SELECT t.id,t.state,t.current_attempt,t.version,c.reward_g
+                 FROM tasks t JOIN contracts c ON t.id=c.task_id AND t.version=c.version'''
+        for task, state, current, version, reward in self.db.execute(sql):
+            funding = self.stakes[task]
+            require(version == funding.version, 'current contract version')
             if task in self.ends:
                 require((state, current) == self.ends[task], 'terminal task')
                 continue
@@ -302,10 +344,10 @@ class Replay:
             else:
                 require(state == 'open', 'open task')
             held['reward:' + task] = reward
-            if source.startswith('budget:'):
-                self.commitments[source.removeprefix('budget:')]['escrow_g'] += stake
+            if funding.source.startswith('budget:'):
+                self.commitments[funding.source.removeprefix('budget:')]['escrow_g'] += funding.amount
             else:
-                self.owned[publisher] += stake
+                self.owned[funding.publisher] += funding.amount
             if task not in self.taken:
                 for _, sponsor, amount in self.sponsors[task]:
                     self.reserved[sponsor] += amount
