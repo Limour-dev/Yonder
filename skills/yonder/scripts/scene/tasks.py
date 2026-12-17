@@ -57,7 +57,7 @@ def journal(r):
             yield f'{title}：{summary}　{command}'
         for phase, item in r.get('claim_windows', {}).get(role, {}).items():
             who = '对方' if role == 'publisher' else '你'
-            status = '已可领款' if phase == 'ready' else '无异议可领款'
+            status = '已可领款（查询时尚未付款）' if phase == 'ready' else '还在等待领款起点'
             yield f"  {who}{status} {item['count']} 份　最早 {when(item['claimable_at'])}　{note(item)}"
     unread = r.get('chat', {}).get('unread', {})
     questions = r.get('questions', {})
@@ -112,7 +112,7 @@ def task(item):
         lines.append('截止 ' + when(item['deadline_at']))
     if item.get('claimable_at'):
         if item['claim_ready']:
-            lines.append('查询时已到领款期 ' + when(item['claimable_at']))
+            lines.append('查询时已到领款期，尚未付款　起点 ' + when(item['claimable_at']))
         else:
             lines.append(f"无异议领款起点 {when(item['claimable_at'])}　{remaining(item['claim_wait_seconds'])}")
     if item.get('parent_attempt_id'):
@@ -180,6 +180,12 @@ def board(page, action='list'):
             yield f"  获准后查这轮标注的私信　messages --attempt-id {page['items'][0]['attempt_id']}"
 
 
+def reconcile(closing):
+    if closing.get('budget_id'):
+        return '核对公款 budget ' + closing['budget_id']
+    return '对账 history --event-id ' + closing['closing_event_id']
+
+
 def show(r):
     yield '委托书 · 预览'
     yield task(r)
@@ -201,6 +207,7 @@ def show(r):
         closing = r['closing']
         yield '\n  ' + row(closing, 'state', 'worker_reward_g', 'deposit_returned_g', 'publisher_spent_g',
                            'publisher_refund_g', 'treasury_g', 'closing_event_id')
+        yield '  ' + reconcile(closing)
         peer = r.get('worker') if 'publisher_spent_g' in closing else r.get('publisher')
         if peer:
             yield f'  查往来 history --payments-with {peer}　翻旧信 messages --with {peer}'
@@ -231,7 +238,7 @@ def adventures(action, r):
     if items:
         first = items[0]
         if first.get('closing_event_id'):
-            yield '\n对账 history --event-id ' + first['closing_event_id']
+            yield '\n' + reconcile(first)
         if first.get('has_children'):
             yield '子单结局 outcomes --parent-attempt-id ' + first['attempt_id']
         if first['state'] not in ('timed_out', 'abandoned'):

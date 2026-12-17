@@ -730,7 +730,7 @@
           <section>
             <h3>本轮交付</h3><small id="submittedAt"></small>
             <p id="reviewWindow" class="terms" hidden></p>
-            <p id="staleReview" role="alert" hidden>本轮交付和领款状态未能更新，暂不能验收。请重新对照或刷新详情，再核对正式交付。</p>
+            <p id="staleReview" role="alert" hidden></p>
             <pre id="body"></pre>
           </section>
         </div>
@@ -783,7 +783,7 @@
           <form id="dispute" autocomplete="off" hidden>
             <label>异议理由 · 明文，节点和备份可读；加密请用 CLI<textarea name="body" maxlength="8192" rows="4" required></textarea></label>
             <p>异议不能撤回。到期未和解且无终局裁决时，个人单初赏入库，官方单初赏平分。</p>
-            <button class="quiet">提出异议并冻结验收</button>
+            <button id="submitDispute" class="quiet">提出异议并冻结验收</button>
           </form>
           <div id="caseDetails"></div>
           <button id="arbitrate" class="quiet" hidden>提交仲裁</button>

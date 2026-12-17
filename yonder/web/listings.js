@@ -123,9 +123,9 @@ function renderClaimReminders({publisher, worker}) {
     line.append(text('strong', `${label}（${item.count} 单）`), text('small', `领款起点 ${item.claimable_at}`), open);
     panel.append(line);
   }
-  reminder(publisher.ready, '我发布的 · 接单者现在可自行领款，请尽快核验');
+  reminder(publisher.ready, '我发布的 · 接单者现在可自行领款，查询时尚未付款');
   reminder(publisher.upcoming, '我发布的 · 请在接单者可领款前核验');
-  reminder(worker.ready, '我已提交 · 现在可领款');
+  reminder(worker.ready, '我已提交 · 现在可领款，查询时尚未付款');
   reminder(worker.upcoming, '我已提交 · 等待领款起点');
   panel.hidden = !panel.childElementCount;
 }

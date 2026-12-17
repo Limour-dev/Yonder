@@ -9,7 +9,7 @@ const access = {target_only: '仅指定成员', priority_then_open: '优先期�
 const $ = id => document.getElementById(id);
 const states = {open: '待接单', working: '进行中', submitted: '待验收', disputed: '异议中', completed: '已结算', cancelled: '已撤单'};
 const workStates = {open: states.open, working: states.working, pending_timeout: '已到期，待结算', submitted: states.submitted,
-  disputed: states.disputed, accepted: '手动验收', claimed: '无异议领款', settled: '双方和解', arbitrated: '仲裁结案', fallback: '到期兜底', cancelled: states.cancelled,
+  disputed: states.disputed, accepted: '手动验收', claimed: '无异议领款 · 已付款', settled: '双方和解', arbitrated: '仲裁结案', fallback: '到期兜底', cancelled: states.cancelled,
   abandoned: '主动放弃', timed_out: '已超时'};
 const offerStates = {incoming: '对方已提案，待回应', outgoing: '我已提案，等待对方回应', no_offer: '暂无和解方案'};
 

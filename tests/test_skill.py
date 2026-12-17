@@ -155,7 +155,7 @@ class Bundle(unittest.TestCase):
                      'next_working': dict(job, task_id='@u', attempt_id='@b', child_reviews=1)},
             'claim_windows': {'publisher': {'ready': dict(job, claimable_at=stamp, count=1)}},
         })
-        for text in ('托管', '已到期', '@u · 本轮 @b', '10:00:03 UTC', '对方已可领款', '2 封私信'):
+        for text in ('托管', '已到期', '@u · 本轮 @b', '10:00:03 UTC', '对方已可领款（查询时尚未付款）', '2 封私信'):
             self.assertIn(text, scene)
         self.assertEqual(scene.count('查询时还剩'), 1)
         self.assertIn('3 份提案待我投票　my-polls', scene)
@@ -175,8 +175,24 @@ class Bundle(unittest.TestCase):
         self.assertIn('查询时还剩 不足 1 秒', waiting)
         self.assertNotIn('已到领款期', waiting)
         ready = render('show', dict(job, claim_ready=True))
-        self.assertIn('查询时已到领款期', ready)
+        self.assertIn('查询时已到领款期，尚未付款', ready)
         self.assertNotIn('查询时还剩', ready)
+        self.assertNotIn('history --event-id', ready)
+
+    def test_show_directs_each_party_to_the_closing_event_or_budget(self):
+        job = dict(task_id='@t', title='校对', criteria='核对', state='completed', version=1)
+        closing = dict(state='claimed', worker_reward_g=20, closing_event_id='@paid')
+        for amounts in [dict(deposit_returned_g=3), dict(publisher_spent_g=20)]:
+            page = render('show', dict(job, closing=closing | amounts))
+            self.assertIn('已领款', page)
+            self.assertIn('承接人所得　20 G', page)
+            self.assertIn('history --event-id @paid', page)
+            self.assertNotIn('尚未付款', page)
+        official = dict(closing, budget_id='@fund', publisher_spent_g=20)
+        for page in [render('show', dict(job, closing=official)),
+                     render('outcomes', {'items': [job | official]})]:
+            self.assertIn('budget @fund', page)
+            self.assertNotIn('history --event-id', page)
 
     def test_closed_poll_names_votes_and_quotes_reasons(self):
         scene = render('poll', dict(poll_id='@p', room_id='@r', room_title='组', title='目录', body='原文',

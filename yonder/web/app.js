@@ -5,8 +5,9 @@ import {list, listing, renderLobby} from './listings.js';
 import {clearVault} from './memory.js';
 import {showAnswerDraft} from './library.js';
 import {view} from './account.js';
+import {reviewChanged} from './tasks.js';
 
-bindErrors(() => view(null), () => showAnswerDraft(true));
+bindErrors(() => view(null), () => showAnswerDraft(true), reviewChanged);
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function inviteCode() {

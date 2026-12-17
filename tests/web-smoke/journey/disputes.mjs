@@ -28,6 +28,7 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   const held = cli(['wallet'], '', 'D');
   await click('#accept');
   await check(`q('message').textContent.includes('状态已变化') && q('retry').hidden`);
+  await check(`visible('staleReview') && q('accept').disabled && q('submitDispute').disabled && q('reviewWindow').hidden`);
   await click('#reload');
   await check(`q('accept').hidden && q('caseDetails').textContent.includes('需要确认出处')`);
   assert.equal(held.escrow_g, 5);

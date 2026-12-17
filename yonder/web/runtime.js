@@ -4,10 +4,11 @@ import {loadMember} from './identity.js';
 
 export {active, api, finish, hold, member, notice, pageRead, pending, preview, remember, run, socialButton, write};
 
-let closePreview, closeAnswer;
-export function bindErrors(onUnauthorized, onAnswerClosed) {
+let closePreview, closeAnswer, invalidateReview;
+export function bindErrors(onUnauthorized, onAnswerClosed, onReviewChanged) {
   closePreview = onUnauthorized;
   closeAnswer = onAnswerClosed;
+  invalidateReview = onReviewChanged;
 }
 
 export async function openSession(value, password) {
@@ -209,6 +210,10 @@ async function api(action, data = {}, key) {
     }
     if (['poll', 'open-poll', 'open-space-poll', 'space-polls', 'my-polls', 'poll-vote'].includes(action) && result.error === 'not_found') {
       throw Error('提案不可见，请核对编号和所属群聊或空间，或从第一页重新查阅。');
+    }
+    if (result.error === 'state_changed' && ['accept', 'claim-payment', 'dispute'].includes(action)) {
+      invalidateReview(data.attempt_id);
+      throw Error('本轮状态已变化，本次操作未生效。请刷新详情，核对异议或结案事件。');
     }
     if (action === 'answer' && result.error === 'state_changed') {
       closeAnswer();

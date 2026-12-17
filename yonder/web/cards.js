@@ -61,7 +61,7 @@ function reviewTime(row) {
   const start = `无异议领款起点 ${row.claimable_at} · 查询时`;
   const publisher = row.publisher === member;
   if (row.claim_ready) {
-    return start + (publisher ? '接单者已可自行领款。如有异议请在付款前提出。' : '已可领款，请核对后主动领取。');
+    return start + (publisher ? '接单者已可自行领款，尚未付款。如有异议请在付款前提出。' : '已可领款，尚未付款。请核对后主动领取。');
   }
   const seconds = row.claim_wait_seconds;
   const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60;

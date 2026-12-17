@@ -29,17 +29,17 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   await check(`q('reviewWindow').textContent.includes('${review.claimable_at}') && !q('dispute').hidden`);
   await wait(1050);
   await login('A');
-  await check(`q('claimReminders').textContent.includes('接单者现在可自行领款') &&
+  await check(`q('claimReminders').textContent.includes('接单者现在可自行领款，查询时尚未付款') &&
     q('claimReminders').textContent.includes('${review.claimable_at}') && !q('square').textContent.includes('已校对')`);
   await click('#claimReminders button');
-  await check(`visible('reviewWindow') && q('reviewWindow').textContent.includes('查询时接单者已可自行领款') && q('body').textContent === '已校对' &&
+  await check(`visible('reviewWindow') && q('reviewWindow').textContent.includes('查询时接单者已可自行领款，尚未付款') && q('body').textContent === '已校对' &&
     !q('dispute').hidden && !q('accept').hidden && q('claimPayment').hidden`);
   await login('B');
   await check(`q('claimReminders').textContent.includes('我已提交 · 现在可领款')`);
   await check(`visible('claimReminders') && !visible('chatter') && !visible('switchMode')`);
   await click('#myJobs');
   await click('#deliveries');
-  await check(`q('items').textContent.includes('查询时已可领款')`);
+  await check(`q('items').textContent.includes('查询时已可领款，尚未付款')`);
   await click('#board');
   await click('#claimReminders button');
   await check(`!q('claimPayment').hidden && q('accept').hidden`);
@@ -54,7 +54,7 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   await check(`!visible('switchMode')`);
   const event = cli(['outcomes'], '', 'A').items[0].closing_event_id;
   await check(`q('message').textContent.includes('${event}')`);
-  await check(`q('closing').innerText.includes('无异议领款') && q('closing').innerText.includes('结案事件 ${event}') &&
+  await check(`q('closing').innerText.includes('无异议领款 · 已付款') && q('closing').innerText.includes('结案事件 ${event}') &&
     q('closing').innerText.includes('实收赏金 500 G · 退押 100 G') && !q('closing').textContent.includes('本人实付')`);
   await click('#closing button');
   await check(`q('closing').innerText.includes('收到赏金 · 500 G') && q('closing').innerText.includes('退还押金 · 100 G')`);
@@ -78,6 +78,68 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
     q('reviewWindow').hidden && !q('reviewWindow').textContent`);
   await click('#board');
   await check(`q('claimReminders').hidden && q('reviews').textContent.includes('（1）')`);
+});
+
+test('Delivery conflicts: recheck the same attempt after a competing claim or objection', async t => {
+  const {login, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  const options = ['--duration-seconds', '600', '--review-seconds', '1'];
+  function deliver(key) {
+    const task = cli(['post', key, '--criteria', '校对', '--reward', '100', '--deposit', '10',
+      ...options, '--key', key], '', 'A').task_id;
+    const attempt = cli(['take', task, '--version', '1', ...options, '--key', key]).attempt_id;
+    cli(['submit', attempt, '--key', key], '校对结果');
+    return attempt;
+  }
+  const paid = deliver('first');
+  const frozen = deliver('second');
+  await wait(1050);
+  await login('A');
+  await click('#claimReminders button');
+  await check(`visible('accept') && q('submittedAt').textContent.includes('${paid}')`);
+  const event = cli(['claim-payment', paid, '--key', 'collect']).event_id;
+  await evaluate(`q('dispute').elements.body.value = '待核对'`);
+  await click('#submitDispute');
+  await check(`visible('staleReview') && q('staleReview').textContent.includes('状态已变化') &&
+    q('accept').disabled && q('submitDispute').disabled && q('reviewWindow').hidden && q('retry').hidden`);
+  await evaluate(`window.confirm = () => false`);
+  await click('#reload');
+  await check(`q('dispute').elements.body.value === '待核对' && visible('staleReview')`);
+  await evaluate(`window.confirm = () => true`);
+  await click('#reload');
+  await check(`q('staleReview').hidden && q('accept').hidden && q('dispute').hidden && q('reviewWindow').hidden &&
+    q('closing').innerText.includes('无异议领款 · 已付款') && q('closing').innerText.includes('结案事件 ${event}') &&
+    q('closing').innerText.includes('本人实付 100 G') && q('closing').innerText.includes('接单者实收赏金 100 G')`);
+  await click('#closing button');
+  await check(`q('closing').innerText.includes('支付赏金 · 100 G') && !q('closing').innerText.includes('退还押金')`);
+
+  await login('B');
+  await click('#claimReminders button');
+  await check(`visible('claimPayment') && q('submittedAt').textContent.includes('${frozen}')`);
+  await evaluate(`const normal = window.fetch; window.failShow = () => {
+    window.fetch = (url, init) => {
+      if (url !== '/v1/show') return normal(url, init);
+      window.fetch = normal;
+      throw Error('offline');
+    };
+  }; failShow()`);
+  await click('#reload');
+  await check(`visible('staleReview') && q('reviewWindow').hidden && q('claimPayment').disabled && !q('submitDispute').disabled`);
+  await click('#reload');
+  await check(`q('staleReview').hidden && !q('claimPayment').disabled && visible('reviewWindow')`);
+  cli(['dispute', frozen, '--key', 'freeze'], '请补充说明', 'A');
+  await click('#claimPayment');
+  await check(`q('claimPayment').disabled && q('submitDispute').disabled && q('retry').hidden`);
+  await evaluate(`failShow()`);
+  await click('#reload');
+  await check(`q('claimPayment').disabled && q('submitDispute').disabled && q('staleReview').innerText.includes('状态已变化')`);
+  await click('#reload');
+  await check(`q('state').innerText === '异议中' && q('staleReview').hidden && q('claimPayment').hidden &&
+    q('caseDetails').innerText.includes('请补充说明')`);
+  assert.equal(cli(['wallet']).escrow_g, 10);
+  assert.equal(cli(['outcomes'], '', 'A').total, 1);
 });
 
 test('Worker profile: return to the same review despite a newer delivery, dispute or retake', async t => {

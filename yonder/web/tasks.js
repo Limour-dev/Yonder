@@ -6,7 +6,7 @@ import {renderClosing, attemptCard, card, review, reviewTime} from './cards.js';
 import {budgetButton} from './market.js';
 import {newConversation, showProfile, bindDirectory} from './chat.js';
 
-export {childJobs, show, openEditor};
+export {childJobs, show, openEditor, reviewChanged};
 
 let task;
 
@@ -60,7 +60,8 @@ function timedTerms(data, official) {
     '待接、争议和结算后合同对成员公开，执行与待验收期间仅双方可查，网页交付为明文，服务端可读，向双方展示，非独占使用权。仅首次接单前可撤单。手动验收付赏金、退全部押金。无自动验收，未提出异议不启动兜底。';
 }
 
-$('reload').onclick = () => run(() => show(task.task_id));
+$('reload').onclick = () => run(() => task.state === 'submitted' ?
+  refreshDelivery(task.task_id, task.attempt_id) : show(task.task_id));
 // A child draft belongs to one attempt, not whichever detail was viewed last.
 let draftParent, draftBudget;
 function openEditor(parent = null, target = '', budget = null) {
@@ -283,6 +284,7 @@ function renderNegotiation(row) {
     $('dispute').hidden = false;
     $('dispute').onsubmit = event => {
       event.preventDefault();
+      if ($('submitDispute').disabled) return;
       const body = event.target.elements.body.value;
       if (looksSealed(body)) return notice('疑似密文，请用 CLI 核对并发送。');
       const warning = terms.arbitration ? '任一方可提交仲裁，届时交付与异议将向待投票仲裁员开放。' :
@@ -361,19 +363,32 @@ function canCompare({publisher, submission}) {
   return member === publisher && submission && !looksSealed(submission.body);
 }
 
-async function compareDelivery(task_id, attempt_id, comparison) {
+function staleReview(message) {
+  $('accept').disabled = $('claimPayment').disabled = true;
+  $('reviewWindow').hidden = true;
+  $('staleReview').textContent = message;
+  $('staleReview').hidden = false;
+}
+
+function reviewChanged(attempt) {
+  if (task?.attempt_id !== attempt || task.state !== 'submitted') return;
+  $('submitDispute').disabled = true;
+  $('state').textContent = '状态已变化';
+  $('submittedAt').textContent = `尝试 ${attempt} · 提交于 ${task.submission.submitted_at} · 状态已变化`;
+  staleReview('本轮状态已变化，不能再按旧详情操作。请刷新详情，核对异议或结案事件。');
+}
+
+async function refreshDelivery(task_id, attempt_id, comparison) {
   const drafts = $('detail').querySelectorAll('#dmDirectory textarea, #negotiation textarea, #negotiation input');
-  if ([...drafts].some(field => field.value) && !confirm('刷新会丢弃未提交的追问和异议协商草稿，继续对照？')) return;
-  // Only refresh the contract. Reuse the one message the publisher already opened.
+  if ([...drafts].some(field => field.value) && !confirm('刷新会丢弃未提交的追问和异议协商草稿，继续刷新？')) return;
+  // Only refresh the contract. If comparing, reuse the one message already opened.
   const op = active;
   try {
     await show(task_id, attempt_id, undefined, comparison);
   } catch (error) {
-    // A cancelled read must not disable acceptance on the next detail page.
-    if (active === op && !$('accept').hidden) {
-      $('accept').disabled = true;
-      $('reviewWindow').hidden = true;
-      $('staleReview').hidden = false;
+    // A failed read is not a confirmed conflict. Don't block an objection or undo a prior conflict.
+    if (active === op && task.state === 'submitted' && !$('submitDispute').disabled) {
+      staleReview('本轮交付和领款状态未能更新，暂不能验收或领款。请刷新详情，再核对正式交付。');
     }
     throw error;
   }
@@ -415,7 +430,7 @@ function renderContact(row, comparison) {
   const profile = $('workerProfile');
   const recipient = member === publisher ? worker : member === worker ? publisher : null;
   button.hidden = !attempt_id || !recipient;
-  const compare = canCompare(row) ? selected => compareDelivery(task_id, attempt_id, selected) : null;
+  const compare = canCompare(row) ? selected => refreshDelivery(task_id, attempt_id, selected) : null;
   const laterButton = bindDirectory(recipient, attempt_id, compare);
   if (compare && comparison?.item.sender === worker) renderComparison(comparison, laterButton, compare);
   profile.hidden = button.hidden || member !== publisher;
@@ -557,7 +572,7 @@ async function show(task_id, expectedAttempt, expectedVersion, comparison) {
   $('failureNotes').replaceChildren();
   $('moreFailures').hidden = true;
   $('staleReview').hidden = true;
-  $('accept').disabled = false;
+  $('accept').disabled = $('claimPayment').disabled = $('submitDispute').disabled = false;
   $('accept').hidden = sealed || row.state !== 'submitted' || member !== row.publisher || !row.submission;
   $('claimPayment').hidden = sealed || !row.can_claim_payment;
   renderNegotiation(row);
