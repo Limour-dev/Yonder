@@ -357,12 +357,37 @@ function renderExtension(row, funds) {
     `确认延期一次？尝试 ${row.attempt_id}\n${summary}\n须在原截止前由服务端受理。超时将失去全部累计押金，主动放弃按段退押。`);
 }
 
-function renderContact({task_id, attempt_id, publisher, worker, worker_name}) {
+function canCompare({publisher, submission}) {
+  return member === publisher && submission && !looksSealed(submission.body);
+}
+
+async function compareDelivery(task_id, attempt_id, item, label) {
+  const drafts = $('detail').querySelectorAll('#dmDirectory textarea, #negotiation textarea, #negotiation input');
+  if ([...drafts].some(field => field.value) && !confirm('刷新会丢弃未提交的追问和异议协商草稿，继续对照？')) return;
+  // Only refresh the contract. Reuse the one message the publisher already opened.
+  await show(task_id, attempt_id);
+  if (!canCompare(task) || task.worker !== item.sender) return;
+  const note = text('aside', '');
+  note.id = 'dmComparison';
+  note.tabIndex = -1;
+  const close = text('button', '收起对照', 'quiet');
+  close.onclick = () => note.remove();
+  note.append(text('h3', `私信 · ${label}（不是交付）`),
+    text('small', `接单者 ${item.sender} · ${item.sent_at} · 消息 ${item.message_id}`),
+    text('pre', item.body), close);
+  $('delivery').append(note);
+  note.focus({preventScroll: true});
+  $('delivery').scrollIntoView({block: 'start'});
+}
+
+function renderContact(row) {
+  const {task_id, attempt_id, publisher, worker, worker_name} = row;
   const button = $('contactParty');
   const profile = $('workerProfile');
   const recipient = member === publisher ? worker : member === worker ? publisher : null;
   button.hidden = !attempt_id || !recipient;
-  bindDirectory(recipient, attempt_id);
+  const compare = canCompare(row) ? (item, label) => compareDelivery(task_id, attempt_id, item, label) : null;
+  bindDirectory(recipient, attempt_id, compare);
   profile.hidden = button.hidden || member !== publisher;
   button.onclick = profile.onclick = null;
   if (button.hidden) return;
@@ -463,6 +488,7 @@ async function show(task_id, expectedAttempt, expectedVersion) {
   $('taskLabels').textContent = taskLabels(row.terms);
   $('criteria').textContent = row.criteria;
   $('delivery').hidden = !row.submission;
+  $('submittedAt').textContent = row.submission ? `尝试 ${row.attempt_id} · 提交于 ${row.submission.submitted_at} · ${states[row.state]}` : '';
   const sealed = row.submission && looksSealed(row.submission.body);
   $('body').textContent = sealed ? '疑似加密交付。请用 CLI 解密、核对并验收，不要向网页提供解密私钥。' : row.submission?.body || '';
   const deadline = row.deadline_at ? (row.state === 'working' ? ` · 执行截止 ${row.deadline_at}` : ' · 执行已停表') : '';

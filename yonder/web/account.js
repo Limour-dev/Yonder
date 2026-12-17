@@ -39,6 +39,7 @@ $('switchMode').onclick = () => {
 
 function view(id) {
   if (id !== 'vault' && !$('vault').hidden) clearVault();
+  $('dmComparison')?.remove();
   if (id !== 'detail' && !$('dmDirectory').hidden) {
     $('dmDirectory').replaceChildren();
     $('dmDirectory').hidden = true;

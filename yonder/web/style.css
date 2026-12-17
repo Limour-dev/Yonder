@@ -103,6 +103,10 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 .chatLine button { font-size: 14px; padding: 3px 9px; margin-right: 8px; }
 .replySource:not(:empty) { margin-top: 8px; border-left: 3px solid var(--line); padding-left: 12px; }
 #messages { max-height: 54vh; overflow-y: auto; margin-bottom: 12px; }
+#dmComparison pre { background: #fff3d7; }
+@media (min-width: 801px) {
+  #delivery:has(#dmComparison) { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 20px; }
+}
 @media (max-width: 800px) {
   body { padding: 0 16px; }
   .chatGrid { grid-template-columns: minmax(0,1fr); }

@@ -96,9 +96,10 @@ function directoryReply({room_id, message_id, sender}, attempt, repliesButton) {
   return reply;
 }
 
-function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, source, attempt, peer, repliesButton) {
+function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, source, {attempt, peer, repliesButton, compare}) {
   const label = !attempt_id ? '未标注' : attempt_id === attempt ? '本轮' : `其他轮次 ${attempt_id}`;
   const row = text('div', '', 'chatLine');
+  row.dataset.message = message_id;
   const detail = text('div', '');
   const open = socialButton('查看这条正文', async () => {
     if (detail.hasChildNodes()) {
@@ -108,7 +109,14 @@ function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, s
     }
     const item = await api('message', {...source, message_id});
     detail.append(text('pre', item.body));
-    if (item.sender === peer) detail.append(directoryReply(item, attempt, repliesButton));
+    if (item.sender === peer) {
+      detail.append(directoryReply(item, attempt, repliesButton));
+      if (compare) {
+        const button = socialButton('刷新本轮交付并对照这条来信', () => compare(item, label));
+        button.classList.add('compareDelivery');
+        detail.append(button);
+      }
+    }
     open.textContent = '收起正文';
   });
   row.append(text('strong', `${sender === member ? '我' : '对方'} · ${label}`),
@@ -119,12 +127,13 @@ function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, s
 }
 
 // Loading or replying here never requests the conversation or follows references.
-function bindDirectory(peer, attempt) {
+function bindDirectory(peer, attempt, compare) {
   const panel = $('dmDirectory');
   const recent = $('dmSince');
   const all = $('dmHeaders');
   let active, more;
   function close() {
+    $('dmComparison')?.remove();
     panel.replaceChildren();
     panel.hidden = true;
     recent.textContent = '查接单以来的来信目录';
@@ -177,7 +186,7 @@ function bindDirectory(peer, attempt) {
     else if (!page.items.length) panel.append(text('p', '这个范围内暂无消息。'));
     for (const item of page.items) {
       const source = target.member_id ? {room_id: page.room.room_id} : target;
-      panel.append(directoryLine(item, source, attempt, peer, repliesButton));
+      panel.append(directoryLine(item, source, {attempt, peer, repliesButton, compare}));
     }
     if (page.next_before) {
       more = socialButton('更早的私信目录', () => load(target, page.next_before));

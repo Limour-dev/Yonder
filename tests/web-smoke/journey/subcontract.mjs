@@ -178,8 +178,23 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await check(`q('messages').textContent.includes('见术语表第二页') && q('ack').textContent.includes('3 条')`);
   await click('#contactContext button');
   await check(`!q('detail').hidden && !q('accept').hidden && q('taskId').textContent.includes('${lookup.attempt_id}')`);
+  // C directly answers the question, then sends a separate correction before B pays.
+  const question = cli(['messages', '--attempt-id', lookup.attempt_id]).items.find(m => m.sender !== partner);
+  cli(['send', request.room_id, '--reply-to', question.message_id, '--key', 'confirm'], '第二页无误', 'C');
+  const correction = cli(['send', request.room_id, '--key', 'correct'], '更正：第三页，译名不变', 'C');
+  await click('#dmHeaders');
+  await click(`#dmDirectory button[title*="${question.message_id}"]`);
+  await click('#dmDirectory > button:nth-of-type(3)');
+  await click('#dmDirectory .chatLine button');
+  await click('#dmDirectory .compareDelivery');
+  await check(`q('dmComparison').innerText.includes('${correction.message_id}') && q('dmComparison').innerText.includes('更正：第三页') &&
+    q('dmComparison').innerText.includes('未标注') && !q('detail').textContent.includes('第二页无误') &&
+    q('submittedAt').innerText.includes('${lookup.attempt_id}') && q('body').innerText === '协调世界时' && visible('accept')`);
+  assert.equal(cli(['messages', '--with', partner]).room.unread, 5);
+  assert.equal(balance('C'), before[2] - 5);
   assert.equal(cli(['show', job.task_id]).deadline_at, main.deadline_at);
   await click('#accept');
+  await check(`!q('dmComparison') && !q('detail').textContent.includes('更正：第三页')`);
   assert.ok(!cli(['show', sub.task_id], '', 'A').submission);
   assert.equal(cli(['work']).items[0].child_reviews, 0);
   assert.equal(balance('C'), before[2] + 30);

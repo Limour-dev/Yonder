@@ -149,8 +149,13 @@ test('Worker profile: return to the same review despite a newer delivery, disput
     mailReads[1][1].since_attempt_id === '${current.attempt_id}' && !mailReads[1][1].room_id &&
     mailReads[1][1].message_id === '${correction.message_id}' &&
     q('dmDirectory').innerText.includes('更正：第三页') && q('body').textContent === '第二轮交付'`);
+  await click('#dmDirectory .compareDelivery');
+  await check(`visible('dmComparison') && q('dmComparison').innerText.includes('其他轮次 ${third.attempt_id}') &&
+    q('dmComparison').innerText.includes('${correction.message_id}') && q('dmComparison').innerText.includes('更正：第三页') &&
+    q('submittedAt').innerText.includes('${current.attempt_id}') && q('body').textContent === '第二轮交付' &&
+    q('dmDirectory').hidden && !q('dmDirectory').childElementCount && mailReads.length === 2`);
   await click('#reload');
-  await check(`q('dmDirectory').hidden && !q('dmDirectory').childElementCount && mailReads.length === 2`);
+  await check(`!q('dmComparison') && q('dmDirectory').hidden && !q('dmDirectory').childElementCount && mailReads.length === 2`);
   await evaluate(`mailReads.length = 0`);
   await click('#workerProfile');
   await click('#people .row button');
@@ -241,7 +246,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   // Both-party headers include my own reply. Only incoming mail offers a fresh, untagged draft.
   await click('#dmHeaders');
   await click('#dmDirectory .chatLine button');
-  await check(`q('dmDirectory').innerText.includes('请确认版本') && !q('dmDirectory').querySelector('.reply')`);
+  await check(`q('dmDirectory').innerText.includes('请确认版本') && !q('dmDirectory').querySelector('.reply, .compareDelivery')`);
   await click('#dmDirectory .chatLine:last-child button');
   await click('#dmDirectory .reply');
   await check(`!q('dmDirectory').querySelector('input').checked && !q('dmDirectory').querySelector('textarea').value`);
@@ -292,6 +297,41 @@ test('Worker profile: return to the same review despite a newer delivery, disput
     !q('dmDirectory').querySelector('pre') && q('dmDirectory').innerText.includes('${answer.message_id}')`);
   await click('#dmDirectory > button:nth-of-type(2)');
   await check(`q('dmDirectory').hidden && !q('dmDirectory').childElementCount`);
+
+  // While the publisher is checking another message, the worker freezes payment on the CLI.
+  await click('#dmSince');
+  await click('#dmDirectory .chatLine button');
+  const direct = `#dmDirectory [data-message="${answer.message_id}"]`;
+  await click(`${direct} button`);
+  await click('#dmDirectory .reply');
+  await evaluate(`q('dmDirectory').querySelector('textarea').value = '暂不发';
+    window.confirm = () => false;
+    window.compareRequests = [];
+    const compareFetch = window.fetch;
+    window.fetch = (url, init) => {
+      if (url !== '/v1/challenge') compareRequests.push([url, init.body]);
+      return compareFetch(url, init);
+    }`);
+  await click(`${direct} .compareDelivery`);
+  await check(`!compareRequests.length && !q('dmComparison') && q('dmDirectory').querySelector('textarea').value === '暂不发'`);
+  await evaluate(`window.confirm = () => true`);
+  await evaluate(`const normalFetch = window.fetch;
+    window.fetch = (url, init) => {
+      if (url !== '/v1/show') return normalFetch(url, init);
+      window.fetch = normalFetch;
+      throw Error('failed to refresh');
+    }`);
+  await click(`${direct} .compareDelivery`);
+  await check(`!q('dmComparison') && !q('notice').hidden && q('dmDirectory').querySelector('textarea').value === '暂不发'`);
+  cli(['dispute', current.attempt_id, '--key', 'revision'], '等待复核');
+  await click(`${direct} .compareDelivery`);
+  await check(`compareRequests.length === 1 && compareRequests[0][0] === '/v1/show' &&
+    JSON.parse(compareRequests[0][1]).task_id === '${current.task_id}' && !compareRequests[0][1].includes('日期无误')`);
+  await check(`q('dmComparison').innerText.includes('日期无误') && !q('dmComparison').textContent.includes('另一单') &&
+    q('dmDirectory').hidden && !q('dmDirectory').childElementCount && q('body').textContent === '第二轮交付' &&
+    q('state').innerText === '异议中' && q('accept').hidden && !q('dispute').elements.body.value`);
+  await click('#board');
+  await check(`!q('dmComparison')`);
   assert.equal(cli(['inbox'], '', 'A').total_unread, 3);
   assert.equal(cli(['outcomes'], '', 'A').total, 0);
 });

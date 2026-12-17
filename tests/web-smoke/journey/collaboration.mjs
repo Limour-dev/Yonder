@@ -116,6 +116,9 @@ export async function collaborate({click, check, evaluate, root, cli}, {key, pub
   await check(`!q('items').textContent.includes('yonder:hpke:')`);
   await click('#items button');
   await check(`q('body').textContent.includes('CLI') && q('accept').hidden && q('dispute').hidden`);
+  await click('#dmHeaders');
+  await click('#dmDirectory .chatLine button');
+  await check(`q('dmDirectory').querySelector('.reply') && !q('dmDirectory').querySelector('.compareDelivery')`);
   const parent = cli([...post, ...priority, ...terms, '--key', 'post3']);
   await click('#board');
   await click('.card');
