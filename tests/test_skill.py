@@ -432,6 +432,18 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn(reply['message_id'], detail)
         self.assertIn('second edition', detail)
         self.assertNotIn('which edition', detail)
+
+        self.assertIn('messages --other-after ' + code, headers)
+        later = self.visit('messages', '--other-after', code)
+        self.assertIn('发出 ' + code + ' 后的其他来信', later)
+        self.assertIn('--detail message 留言码 --other-after ' + code, later)
+        self.assertEqual(later.count('信笺 '), 1)
+        for excluded in ('which edition', 'second edition', 'unrelated', '--room-id', 'read-chat'):
+            self.assertNotIn(excluded, later)
+        aside = later.split('信笺 ')[1].split()[0]
+        single = ('message', aside, '--other-after', code)
+        self.assertIn('发出 ' + code + ' 后的其他来信', self.visit(*single))
+        self.assertIn('unrelated', self.visit('--detail', *single))
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
 
     def test_letters_and_group_table(self):

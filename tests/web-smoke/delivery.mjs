@@ -269,11 +269,26 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await check(`mailReads.length === 3 && mailReads[2][0] === '/v1/message' &&
     mailReads[2][1].replies_to_id === '${askDate}' && mailReads[2][1].message_id === '${answer.message_id}' &&
     !mailReads[2][1].room_id && q('dmDirectory').innerText.includes('日期无误') && q('conversations').hidden`);
+  // Switching to other incoming mail requires a separate request, even after opening a direct reply.
+  await click('#dmDirectory .reply');
+  await click('#dmDirectory > button:nth-of-type(3)');
+  await check(`mailReads.length === 4 && mailReads[3][0] === '/v1/messages' && mailReads[3][1].headers_only &&
+    mailReads[3][1].other_after_id === '${askDate}' && !mailReads[3][1].replies_to_id &&
+    q('dmDirectory').innerText.includes('${aside.message_id}') && !q('dmDirectory').textContent.includes('${answer.message_id}') &&
+    !q('dmDirectory').textContent.includes('${correction.message_id}') && !q('dmDirectory').querySelector('form, pre')`);
+  await click('#dmDirectory .chatLine button');
+  await check(`mailReads.length === 5 && mailReads[4][0] === '/v1/message' &&
+    mailReads[4][1].other_after_id === '${askDate}' && mailReads[4][1].message_id === '${aside.message_id}' &&
+    !mailReads[4][1].room_id && q('dmDirectory').innerText.includes('另一单') && q('conversations').hidden`);
+  await click(`#dmDirectory button[title*="${askDate}"]`);
+  await check(`mailReads.length === 6 && mailReads[5][1].replies_to_id === '${askDate}' &&
+    !q('dmDirectory').querySelector('pre') && q('dmDirectory').innerText.includes('${answer.message_id}')`);
+  await evaluate(`mailReads.length = 0`);
   await click('#reload');
   await check(`q('dmDirectory').hidden && q('body').textContent === '第二轮交付' && visible('accept')`);
   await click('#dmHeaders');
   await click(`#dmDirectory button[title*="${askDate}"]`);
-  await check(`mailReads.length === 5 && mailReads[4][1].replies_to_id === '${askDate}' &&
+  await check(`mailReads.length === 2 && mailReads[1][1].replies_to_id === '${askDate}' &&
     !q('dmDirectory').querySelector('pre') && q('dmDirectory').innerText.includes('${answer.message_id}')`);
   await click('#dmDirectory > button:nth-of-type(2)');
   await check(`q('dmDirectory').hidden && !q('dmDirectory').childElementCount`);

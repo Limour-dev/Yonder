@@ -283,20 +283,22 @@ class Social(GuildTest):
             self.reject('invalid_fields', self.a, 'messages', params | dict(headers_only=flag))
         self.reject('invalid_fields', self.a, 'unread', room | dict(headers_only=True))
 
-    def test_direct_replies_require_my_outgoing_dm_and_the_exact_reference(self):
+    def test_direct_replies_and_other_later_mail_partition_incoming_dms(self):
+        earlier = self.call(self.b, 'dm', dict(member_id=self.aid, body='before the question'))
         question = self.call(self.a, 'dm', dict(member_id=self.bid, body='which page?'))
         room = dict(room_id=question['room_id'])
         scope = dict(replies_to_id=question['message_id'])
+        others = dict(other_after_id=question['message_id'])
         query = scope | dict(before=0)
         self.assertFalse(self.call(self.a, 'messages', query)['items'])
         link = room | dict(reply_to_id=question['message_id'])
         task = self.call(self.a, 'post', POST)['task_id']
         attempt = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
         first = self.call(self.b, 'send', link | dict(body='page 3', attempt_id=attempt))
-        self.call(self.a, 'read-chat', room | dict(message_ids=[first['message_id']]))
         own = self.call(self.a, 'send', link | dict(body='self'))
         nested = self.call(self.b, 'send', room | dict(body='nested', reply_to_id=first['message_id']), 'nested')
         plain = self.call(self.b, 'send', room | dict(body='no reference'), 'plain')
+        self.call(self.a, 'read-chat', room | dict(message_ids=[m['message_id'] for m in (earlier, first, nested)]))
         replies = [self.call(self.b, 'send', link | dict(body='update'), str(i)) for i in range(20)]
         page = self.call(self.a, 'messages', query)
         self.assertIs(page['headers_only'], True)
@@ -311,18 +313,38 @@ class Social(GuildTest):
         result = self.call(self.a, 'message', selected)
         self.assertEqual(result, room | scope | self.call(self.a, 'message', room | dict(message_id=first['message_id'])))
         self.assertEqual(result['body'], 'page 3')
-        self.assertEqual(self.call(self.a, 'inbox', dict(before=0))['total_unread'], 22)
+
+        # All timestamps are identical. Only sequence within this DM distinguishes earlier mail.
+        followups = [self.call(self.b, 'send', room | dict(body='aside'), f'aside-{i}') for i in range(19)]
+        page = self.call(self.a, 'messages', others | dict(before=0))
+        self.assertIs(page['headers_only'], True)
+        self.assertEqual(page['other_after_id'], question['message_id'])
+        self.assertEqual([m['message_id'] for m in page['items']], [m['message_id'] for m in reversed([plain, *followups])])
+        self.assertNotIn('body', page['items'][0])
+        tail = self.call(self.a, 'messages', others | dict(before=page['next_before'], headers_only=True))
+        self.assertIsNone(tail['next_before'])
+        self.assertEqual(tail['items'], [dict(message_id=nested['message_id'], sender=self.bid, seq=nested['seq'],
+                                              sent_at=self.now, reply_to_id=first['message_id'])])
+        picked = others | dict(message_id=nested['message_id'])
+        self.assertEqual(self.call(self.a, 'message', picked)['body'], 'nested')
+        self.assertEqual(self.call(self.a, 'message', others | dict(message_id=plain['message_id']))['body'], 'no reference')
+        self.assertEqual(self.call(self.a, 'inbox', dict(before=0))['total_unread'], 40)
         other = self.call(self.c, 'dm', dict(member_id=self.aid, body='another conversation'))
         public = self.call(self.a, 'chat', dict(body='public'))
         group = self.call(self.a, 'group', dict(title='also A and B', member_ids=[self.bid]))
         shared = self.call(self.a, 'send', dict(room_id=group['room_id'], body='group'), 'group')
         for excluded in (question, own, nested, plain, other, public, shared):
             self.reject('not_found', self.a, 'message', scope | dict(message_id=excluded['message_id']))
-        for action, data in (('messages', query), ('message', selected)):
+        for excluded in (earlier, question, own, first, other, public, shared):
+            self.reject('not_found', self.a, 'message', others | dict(message_id=excluded['message_id']))
+        for action, data in (('messages', query), ('message', selected),
+                             ('messages', others | dict(before=0)), ('message', picked)):
             for outsider in (self.b, self.c):
                 self.reject('not_found', outsider, action, data)
+            field = 'replies_to_id' if 'replies_to_id' in data else 'other_after_id'
             for invalid in (first, other, public, shared):
-                self.reject('not_found', self.a, action, data | dict(replies_to_id=invalid['message_id']))
+                self.reject('not_found', self.a, action, data | {field: invalid['message_id']})
+            self.reject('invalid_fields', self.a, action, data | scope | others)
             for extra in (room, dict(member_id=self.bid), dict(attempt_id=attempt), dict(outside_attempt_id=attempt),
                           dict(since_attempt_id=attempt), dict(headers_only=False)):
                 self.reject('invalid_fields', self.a, action, data | extra)

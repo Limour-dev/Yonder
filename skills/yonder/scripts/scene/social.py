@@ -61,8 +61,13 @@ def conversation(action, r):
     outside = r.get('outside_attempt_id')
     since = r.get('since_attempt_id')
     replies = r.get('replies_to_id')
+    other = r.get('other_after_id')
     if replies:
         yield f'私信 · 对方直接引用 {replies} 的答复，不含未引用的补充，也不是付款授权。'
+        yield f'  另获准后查发信后的其他来信目录 messages --other-after {replies}'
+    elif other:
+        yield f'私信 · 发出 {other} 后的其他来信，不含直接答复，不一定与追问有关。'
+        yield f'  获准后查直接答复目录 messages --replies-to {other}'
     attempt = since or outside or r.get('attempt_id')
     headers = ' --headers-only' if r.get('headers_only') else ''
     if attempt:
@@ -95,13 +100,15 @@ def conversation(action, r):
     yield '长桌旁 · 公屏' if public else room(place)
     if headers:
         yield '  消息目录（含已读）· 未取正文，不标读。'
-        yield from messages(items, letter=dm, room_id=place.get('room_id'), scoped=since or replies)
+        yield from messages(items, letter=dm, room_id=place.get('room_id'), scoped=since or replies or other)
         if items:
             scope = '' if public else f" --room-id {place['room_id']}"
             if since:
                 scope = f' --since-attempt-id {since}'
             elif replies:
                 scope = f' --replies-to {replies}'
+            elif other:
+                scope = f' --other-after {other}'
             yield f'  获准后单查 --detail message 留言码{scope}'
         else:
             yield '  这页没有消息。'

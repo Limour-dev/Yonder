@@ -148,13 +148,15 @@ function bindDirectory(peer, attempt) {
   }
 
   async function load(target, before = 0) {
-    const {since_attempt_id, replies_to_id} = target;
+    const {since_attempt_id, replies_to_id, other_after_id} = target;
     const page = await api('messages', {...target, headers_only: true, before});
     if (!before) {
       close();
       let scope;
       if (replies_to_id) {
         scope = `${peer} 直接引用私信 ${replies_to_id} 的答复（不含未引用的补充，不代表正式交付）`;
+      } else if (other_after_id) {
+        scope = `发出私信 ${other_after_id} 后，${peer} 的其他来信（不含直接答复，不一定与追问有关）`;
       } else {
         active = since_attempt_id ? recent : all;
         active.textContent = '收起私信目录';
@@ -163,7 +165,12 @@ function bindDirectory(peer, attempt) {
       }
       panel.append(text('small', `${scope}。含已读，仅列目录，获准后再查单条正文。`),
         socialButton('刷新目录', () => load(target)));
-      if (replies_to_id) panel.append(socialButton('收起答复目录', close));
+      if (replies_to_id) {
+        panel.append(socialButton('收起答复目录', close),
+          socialButton('查发信后的其他来信目录', () => load({other_after_id: replies_to_id})));
+      } else if (other_after_id) {
+        panel.append(socialButton('收起其他来信目录', close), repliesButton(other_after_id));
+      }
       panel.hidden = false;
     } else more.remove();
     if (!page.room) panel.append(text('p', '暂无双方私聊。'));
