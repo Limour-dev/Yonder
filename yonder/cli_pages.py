@@ -124,6 +124,8 @@ def pages(commands):
                                 help='incoming DMs from the same peer with other or no labels, including read mail')
             target.add_argument('--since-attempt-id', default=argparse.SUPPRESS,
                                 help='headers only: incoming DMs since this attempt was taken, regardless of label or read state')
+            target.add_argument('--replies-to', dest='replies_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
+                                help='headers only: direct replies from the other party to a DM I sent')
         if action == 'question':
             page.add_argument('question_id')
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS,

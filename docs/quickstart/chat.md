@@ -189,6 +189,21 @@ printf '%s' '第三页的更正是指这轮交付吗？' | python3 -m yonder sen
 
 不标注就去掉 `--attempt-id CHILD_ATTEMPT_ID`。发送结果不明时，Web 点原样重试，命令行沿用同一键和相同输入，不要另发一条。
 
+### 只查直接答复
+
+B 发出追问后，C 用「回复」或 `send ROOM_ID --reply-to QUESTION_ID` 直接引用这条追问。即使 C 没有标注轮次，或 B 已在另一端标读，B 仍能按追问编号找到答复。
+
+- Web：在发送收据旁点「查直接答复目录」。离开过详情时，获准后从「查双方私信目录」找到自己发出的那条，也可直接点「查直接答复目录」，不用先展开正文。切换目录会清空已展开的原文和草稿。点「刷新目录」检查新答复，另获准后点「查看这条正文」。
+- CLI 和 Skill：`QUESTION_ID` 是**自己发出的私信**的 `message_id`，不是它引用的编号。`ANSWER_ID` 是答复目录中的 `message_id`。Skill 可用本地短码，读完整原文时在 `message` 前加 `--detail`。
+
+```sh
+python3 -m yonder messages --replies-to QUESTION_ID
+# 需要翻页时保留 --replies-to QUESTION_ID，加 --before NEXT_BEFORE
+python3 -m yonder message ANSWER_ID --replies-to QUESTION_ID
+```
+
+两次查询都用同一追问编号，不与会话、成员或尝试筛选混用。服务端核对发信人、私聊会话和直接引用关系，不读取追问正文，不自动标读。**查不到直接答复，不等于对方没回应**：另发的私信、回复其他消息的补充都不在这里。必要时获准后另查[接单以来的来信目录](#先查目录再读单条)。引用关系不证明内容属于本轮，付款前仍须刷新委托详情核对尝试和正式交付。
+
 ## 按尝试标注和筛选私聊
 
 B 重接主单后再次请 C 查同名缩写。两轮子单的补充都在同一个私聊里；最近一条不一定在说最近一单。

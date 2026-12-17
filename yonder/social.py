@@ -80,13 +80,9 @@ def message(row):
     return item
 
 
-def find_message(db, room_id, message_id, now, *, incoming_since=None):
-    sql = MESSAGES + ' AND m.message_id=?'
-    params = (now, room_id, message_id)
-    if incoming_since is not None:
-        sql += SINCE_TAKE
-        params += incoming_since
-    row = db.execute(sql, params).fetchone()
+def find_message(db, room_id, message_id, now, *, where='', args=()):
+    sql = MESSAGES + ' AND m.message_id=?' + where
+    row = db.execute(sql, (now, room_id, message_id, *args)).fetchone()
     if not row:
         raise Problem('not_found', 'check the message ID in this conversation', 404)
     return message(row)
@@ -177,21 +173,31 @@ def query(db, actor, action, data, now, page, page_size):
         result['total_unread'] = db.execute(f'SELECT coalesce(sum(unread),0) FROM ({ROOMS})', (actor,)).fetchone()[0]
         return result
     room_id = data.get('room_id', 'public')
-    scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'since_attempt_id', 'headers_only')
-             if key in data}
+    scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'since_attempt_id',
+                                        'replies_to_id', 'headers_only') if key in data}
     outside = scope.get('outside_attempt_id')
     since = scope.get('since_attempt_id')
     attempt = since or outside or scope.get('attempt_id')
-    incoming_since = None
-    if attempt or 'member_id' in data:
+    replies = scope.get('replies_to_id')
+    if action == 'messages' and (since or replies):
+        scope['headers_only'] = True
+    # Apply the same incoming-mail boundary to headers and individual reads.
+    where, args = '', ()
+    if replies:
+        # Resolve only my own outgoing DM, without fetching its body or traversing references.
+        original = db.execute('''SELECT m.room_id,m.seq FROM messages m JOIN rooms r ON r.id=m.room_id
+                                 WHERE m.message_id=? AND m.sender=? AND r.kind='dm' ''', (replies, actor)).fetchone()
+        if not original:
+            raise Problem('not_found', 'check the ID of a DM you sent', 404)
+        room_id = original['room_id']
+        where = ' AND m.seq>? AND m.reply_to_id=? AND m.sender!=?'
+        args = (original['seq'], replies, actor)
+    elif attempt or 'member_id' in data:
         if attempt:
             peer, taken_at = attempt_context(db, actor, attempt)
             if since:
-                incoming_since = (peer, taken_at)
+                where, args = SINCE_TAKE, (peer, taken_at)
                 scope['taken_at'] = taken_at
-                if action == 'messages':
-                    # The directory spans unrelated work. Only a separate single read may return a body.
-                    scope['headers_only'] = True
         else:
             peer = data['member_id']
         _, room_id = find_dm(db, actor, peer)
@@ -203,7 +209,7 @@ def query(db, actor, action, data, now, page, page_size):
     if action == 'message':
         if room_id != 'public':
             membership(db, actor, room_id)
-        item = find_message(db, room_id, data['message_id'], now, incoming_since=incoming_since)
+        item = find_message(db, room_id, data['message_id'], now, where=where, args=args)
         return scope | {'room_id': room_id} | item
     room = {'kind': 'public'}
     if room_id != 'public':
@@ -224,9 +230,9 @@ def query(db, actor, action, data, now, page, page_size):
         sql, params = HEADERS, [room_id]
     else:
         sql, params = MESSAGES, [now, room_id]
-    if incoming_since is not None:
-        sql += SINCE_TAKE
-        params.extend(incoming_since)
+    if where:
+        sql += where
+        params.extend(args)
     elif outside:
         # IS NOT includes unlabelled mail (NULL). Search both sides of the read cursor.
         sql += ' AND m.sender!=? AND m.attempt_id IS NOT ?'

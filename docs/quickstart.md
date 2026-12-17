@@ -126,7 +126,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 查指定我接手的工作、延后提醒 | [跨空间待接手清单](quickstart/chat.md#跨空间待接手清单)（不延长回应期限） |
 | 查我发出的换手邀请是否被接受、拒绝或到期 | [交接结果](quickstart/chat.md#交接结果)（按邀请编号清除） |
 | 从委托或接单者档案只查本轮标注的私聊，按需回查其他来信，再回原交付 | [从委托详情私聊对方](quickstart/chat.md#从委托详情私聊对方) |
-| 从委托详情[查私信目录](quickstart/chat.md#先查目录再读单条)，不打开整段会话就向对方核实更正 | [引用单条来信追问](quickstart/chat.md#在委托详情追问一条来信) |
+| 从委托详情[查私信目录](quickstart/chat.md#先查目录再读单条)，不打开整段会话就向对方核实更正 | [引用单条来信追问](quickstart/chat.md#在委托详情追问一条来信) · [只查直接答复](quickstart/chat.md#只查直接答复) |
 | 查看本人的接单信用等级和计算依据 | [履约记录 → 接单信用](quickstart/cli.md#接单信用等级) |
 | 预览、分享或停止公开信用等级和接单结案次数 | [档案中的接单统计](quickstart/chat.md#在档案中分享接单结案统计) |
 | 离线后找委托、订阅或忽略提醒 | [三人跨入口协作](quickstart/opportunities.md) |

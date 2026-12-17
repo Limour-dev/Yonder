@@ -409,6 +409,31 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         b = self.cli('B', 'join', '秋水', self.root / 'invite')
         return a['member_id'], b['member_id']
 
+    def test_direct_reply_directory_and_single_read_keep_my_letter_code(self):
+        a, b = self.pair()
+        sent = self.visit('dm', a, '--key', 'ask', body=b'which edition?')
+        code = sent.split('messages --replies-to ')[1].split()[0]
+        self.assertTrue(code.startswith('@'))
+        query = ('messages', '--replies-to', code)
+        self.assertIn('这页没有消息', self.visit(*query))
+        original, = self.cli('A', 'messages', '--with', b)['items']
+        reply = self.cli('A', 'dm', b, '--reply-to', original['message_id'], '--key', 'reply', body=b'second edition')
+        self.cli('A', 'dm', b, '--key', 'other', body=b'unrelated')
+        headers = self.visit(*query)
+        self.assertIn('直接引用 ' + code, headers)
+        self.assertIn('--detail message 留言码 --replies-to ' + code, headers)
+        self.assertEqual(headers.count('信笺 '), 1)
+        for excluded in ('which edition', 'second edition', 'unrelated', '--room-id', 'read-chat'):
+            self.assertNotIn(excluded, headers)
+        answer = headers.split('信笺 ')[1].split()[0]
+        single = ('message', answer, '--replies-to', code)
+        self.assertIn('直接引用 ' + code, self.visit(*single))
+        detail = self.visit('--detail', *single)
+        self.assertIn(reply['message_id'], detail)
+        self.assertIn('second edition', detail)
+        self.assertNotIn('which edition', detail)
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
+
     def test_letters_and_group_table(self):
         a, b = self.pair()
         self.assertIn('没有私信往来', self.visit('messages', '--with', a))

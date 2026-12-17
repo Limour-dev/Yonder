@@ -63,7 +63,7 @@ function chatLine(item, origin, room) {
 }
 
 // Each draft belongs to one opened incoming message. Never reuse the conversation or delivery forms.
-function directoryReply({room_id, message_id, sender}, attempt) {
+function directoryReply({room_id, message_id, sender}, attempt, repliesButton) {
   const reply = text('button', '引用这条来信追问', 'quiet reply');
   reply.onclick = () => {
     const form = document.createElement('form');
@@ -87,7 +87,7 @@ function directoryReply({room_id, message_id, sender}, attempt) {
       if (tag.checked) data.attempt_id = attempt;
       run(() => write('send', data, receipt => {
         const mark = receipt.attempt_id ? `标注尝试 ${receipt.attempt_id}` : '未标注尝试编号';
-        form.replaceWith(text('small', `已发送私信 ${receipt.message_id} · ${mark}`), reply);
+        form.replaceWith(text('small', `已发送私信 ${receipt.message_id} · ${mark}`), repliesButton(receipt.message_id), reply);
       }));
     };
     reply.replaceWith(form);
@@ -96,7 +96,7 @@ function directoryReply({room_id, message_id, sender}, attempt) {
   return reply;
 }
 
-function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, source, attempt, peer) {
+function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, source, attempt, peer, repliesButton) {
   const label = !attempt_id ? '未标注' : attempt_id === attempt ? '本轮' : `其他轮次 ${attempt_id}`;
   const row = text('div', '', 'chatLine');
   const detail = text('div', '');
@@ -108,12 +108,13 @@ function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, s
     }
     const item = await api('message', {...source, message_id});
     detail.append(text('pre', item.body));
-    if (item.sender === peer) detail.append(directoryReply(item, attempt));
+    if (item.sender === peer) detail.append(directoryReply(item, attempt, repliesButton));
     open.textContent = '收起正文';
   });
   row.append(text('strong', `${sender === member ? '我' : '对方'} · ${label}`),
     text('small', `${new Date(sent_at).toLocaleString()} · ${message_id}` + (reply_to_id ? ` · 回复 ${reply_to_id}` : '')),
     open, detail);
+  if (sender === member) row.append(repliesButton(message_id));
   return row;
 }
 
@@ -136,30 +137,43 @@ function bindDirectory(peer, attempt) {
     button.onclick = button.hidden ? null : () => run(() => {
       const closing = active === button;
       close();
-      if (!closing) return load(button);
+      if (!closing) return load(button === recent ? {since_attempt_id: attempt} : {member_id: peer});
     });
   }
 
-  async function load(button, before = 0) {
-    const since = button === recent;
-    const target = since ? {since_attempt_id: attempt} : {member_id: peer};
+  function repliesButton(replies_to_id) {
+    const button = socialButton('查直接答复目录', () => load({replies_to_id}));
+    button.title = `切换目录，查对方直接引用 ${replies_to_id} 的答复`;
+    return button;
+  }
+
+  async function load(target, before = 0) {
+    const {since_attempt_id, replies_to_id} = target;
     const page = await api('messages', {...target, headers_only: true, before});
     if (!before) {
-      const scope = since ? `自本轮接单（${new Date(page.taken_at).toLocaleString()}）起，${peer} 的来信（不限标注，不一定与本轮有关）`
-        : `与 ${peer} 的全部往来（含其他轮次）`;
-      panel.replaceChildren(text('small', `${scope}。含已读，仅列目录，获准后再查单条正文。`),
-        socialButton('刷新目录', () => load(button)));
+      close();
+      let scope;
+      if (replies_to_id) {
+        scope = `${peer} 直接引用私信 ${replies_to_id} 的答复（不含未引用的补充，不代表正式交付）`;
+      } else {
+        active = since_attempt_id ? recent : all;
+        active.textContent = '收起私信目录';
+        scope = since_attempt_id ? `自本轮接单（${new Date(page.taken_at).toLocaleString()}）起，${peer} 的来信（不限标注，不一定与本轮有关）`
+          : `与 ${peer} 的全部往来（含其他轮次）`;
+      }
+      panel.append(text('small', `${scope}。含已读，仅列目录，获准后再查单条正文。`),
+        socialButton('刷新目录', () => load(target)));
+      if (replies_to_id) panel.append(socialButton('收起答复目录', close));
       panel.hidden = false;
-      active = button;
-      button.textContent = '收起私信目录';
     } else more.remove();
     if (!page.room) panel.append(text('p', '暂无双方私聊。'));
     else if (!page.items.length) panel.append(text('p', '这个范围内暂无消息。'));
     for (const item of page.items) {
-      panel.append(directoryLine(item, since ? target : {room_id: page.room.room_id}, attempt, peer));
+      const source = target.member_id ? {room_id: page.room.room_id} : target;
+      panel.append(directoryLine(item, source, attempt, peer, repliesButton));
     }
     if (page.next_before) {
-      more = socialButton('更早的私信目录', () => load(button, page.next_before));
+      more = socialButton('更早的私信目录', () => load(target, page.next_before));
       panel.append(more);
     }
   }

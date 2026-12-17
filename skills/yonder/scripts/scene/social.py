@@ -5,7 +5,7 @@ from datetime import datetime
 from .records import HEADINGS, entries, passage, person, quote, when
 
 
-def messages(items, *, letter=False, room_id=None, since=None):
+def messages(items, *, letter=False, room_id=None, scoped=False):
     # Keep attribution on every turn, but repeat neither dates nor profile links.
     day = None
     seen = set()
@@ -29,7 +29,7 @@ def messages(items, *, letter=False, room_id=None, since=None):
         if 'preview' in item or 'body' in item or 'body_preview' in item:
             yield passage(item, 'preview' if 'preview' in item else 'body')
         if item.get('reply_to_id'):
-            if since:
+            if scoped:
                 yield f"  引用 {item['reply_to_id']}，可能不在来信范围内。"
                 continue
             scope = f' --room-id {room_id}' if room_id else ''
@@ -60,6 +60,9 @@ def conversation(action, r):
     place = r.get('room')
     outside = r.get('outside_attempt_id')
     since = r.get('since_attempt_id')
+    replies = r.get('replies_to_id')
+    if replies:
+        yield f'私信 · 对方直接引用 {replies} 的答复，不含未引用的补充，也不是付款授权。'
     attempt = since or outside or r.get('attempt_id')
     headers = ' --headers-only' if r.get('headers_only') else ''
     if attempt:
@@ -92,11 +95,13 @@ def conversation(action, r):
     yield '长桌旁 · 公屏' if public else room(place)
     if headers:
         yield '  消息目录（含已读）· 未取正文，不标读。'
-        yield from messages(items, letter=dm, room_id=place.get('room_id'), since=since)
+        yield from messages(items, letter=dm, room_id=place.get('room_id'), scoped=since or replies)
         if items:
             scope = '' if public else f" --room-id {place['room_id']}"
             if since:
                 scope = f' --since-attempt-id {since}'
+            elif replies:
+                scope = f' --replies-to {replies}'
             yield f'  获准后单查 --detail message 留言码{scope}'
         else:
             yield '  这页没有消息。'
@@ -154,6 +159,7 @@ def chat_receipt(action, r):
         elif action == 'group':
             yield f'入席 messages {code}　向全组开口 send {code}　回信箱 inbox'
         else:
+            yield f"若是私信，获准后查直接答复目录 messages --replies-to {r['message_id']}"
             yield f'回看 messages {code}　回信箱 inbox'
 
 

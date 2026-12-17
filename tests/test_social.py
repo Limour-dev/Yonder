@@ -283,6 +283,50 @@ class Social(GuildTest):
             self.reject('invalid_fields', self.a, 'messages', params | dict(headers_only=flag))
         self.reject('invalid_fields', self.a, 'unread', room | dict(headers_only=True))
 
+    def test_direct_replies_require_my_outgoing_dm_and_the_exact_reference(self):
+        question = self.call(self.a, 'dm', dict(member_id=self.bid, body='which page?'))
+        room = dict(room_id=question['room_id'])
+        scope = dict(replies_to_id=question['message_id'])
+        query = scope | dict(before=0)
+        self.assertFalse(self.call(self.a, 'messages', query)['items'])
+        link = room | dict(reply_to_id=question['message_id'])
+        task = self.call(self.a, 'post', POST)['task_id']
+        attempt = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
+        first = self.call(self.b, 'send', link | dict(body='page 3', attempt_id=attempt))
+        self.call(self.a, 'read-chat', room | dict(message_ids=[first['message_id']]))
+        own = self.call(self.a, 'send', link | dict(body='self'))
+        nested = self.call(self.b, 'send', room | dict(body='nested', reply_to_id=first['message_id']), 'nested')
+        plain = self.call(self.b, 'send', room | dict(body='no reference'), 'plain')
+        replies = [self.call(self.b, 'send', link | dict(body='update'), str(i)) for i in range(20)]
+        page = self.call(self.a, 'messages', query)
+        self.assertIs(page['headers_only'], True)
+        self.assertEqual(page['replies_to_id'], question['message_id'])
+        self.assertEqual([m['message_id'] for m in page['items']], [m['message_id'] for m in reversed(replies)])
+        self.assertNotIn('body', page['items'][0])
+        tail = self.call(self.a, 'messages', query | dict(before=page['next_before'], headers_only=True))
+        self.assertIsNone(tail['next_before'])
+        self.assertEqual(tail['items'], [dict(message_id=first['message_id'], sender=self.bid, seq=first['seq'],
+                                              sent_at=self.now, attempt_id=attempt, reply_to_id=question['message_id'])])
+        selected = scope | dict(message_id=first['message_id'])
+        result = self.call(self.a, 'message', selected)
+        self.assertEqual(result, room | scope | self.call(self.a, 'message', room | dict(message_id=first['message_id'])))
+        self.assertEqual(result['body'], 'page 3')
+        self.assertEqual(self.call(self.a, 'inbox', dict(before=0))['total_unread'], 22)
+        other = self.call(self.c, 'dm', dict(member_id=self.aid, body='another conversation'))
+        public = self.call(self.a, 'chat', dict(body='public'))
+        group = self.call(self.a, 'group', dict(title='also A and B', member_ids=[self.bid]))
+        shared = self.call(self.a, 'send', dict(room_id=group['room_id'], body='group'), 'group')
+        for excluded in (question, own, nested, plain, other, public, shared):
+            self.reject('not_found', self.a, 'message', scope | dict(message_id=excluded['message_id']))
+        for action, data in (('messages', query), ('message', selected)):
+            for outsider in (self.b, self.c):
+                self.reject('not_found', outsider, action, data)
+            for invalid in (first, other, public, shared):
+                self.reject('not_found', self.a, action, data | dict(replies_to_id=invalid['message_id']))
+            for extra in (room, dict(member_id=self.bid), dict(attempt_id=attempt), dict(outside_attempt_id=attempt),
+                          dict(since_attempt_id=attempt), dict(headers_only=False)):
+                self.reject('invalid_fields', self.a, action, data | extra)
+
     def test_incoming_directory_uses_original_take_time_not_label_or_read_state(self):
         task = self.call(self.a, 'post', POST)['task_id']
         old = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']

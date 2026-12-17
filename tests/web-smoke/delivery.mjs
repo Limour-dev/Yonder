@@ -252,6 +252,33 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await check(`mailReads.length === 5 && q('dmDirectory').innerText.includes('未标注尝试编号')`);
   assert.equal(cli(['inbox'], '', 'A').total_unread, 1);
   assert.equal(cli(['outcomes'], '', 'A').total, 0);
+
+  // The receipt and my outgoing header lead to the same directory. An unrelated DM is not a reply.
+  const askDate = received()[1].message_id;
+  await evaluate(`mailReads.length = 0`);
+  await click(`#dmDirectory button[title*="${askDate}"]`);
+  await check(`mailReads.length === 1 && mailReads[0][1].replies_to_id === '${askDate}' && mailReads[0][1].headers_only &&
+    q('dmDirectory').innerText.includes('暂无消息') && !q('dmDirectory').querySelector('pre')`);
+  const answer = cli(['send', room.room_id, '--reply-to', askDate, '--key', 'date'], '日期无误');
+  const aside = cli(['send', room.room_id, '--key', 'aside'], '另一单');
+  await click('#dmDirectory button');
+  await check(`mailReads.length === 2 && mailReads[1][1].replies_to_id === '${askDate}' &&
+    q('dmDirectory').innerText.includes('${answer.message_id}') && !q('dmDirectory').textContent.includes('${aside.message_id}') &&
+    !q('dmDirectory').textContent.includes('日期无误')`);
+  await click('#dmDirectory .chatLine button');
+  await check(`mailReads.length === 3 && mailReads[2][0] === '/v1/message' &&
+    mailReads[2][1].replies_to_id === '${askDate}' && mailReads[2][1].message_id === '${answer.message_id}' &&
+    !mailReads[2][1].room_id && q('dmDirectory').innerText.includes('日期无误') && q('conversations').hidden`);
+  await click('#reload');
+  await check(`q('dmDirectory').hidden && q('body').textContent === '第二轮交付' && visible('accept')`);
+  await click('#dmHeaders');
+  await click(`#dmDirectory button[title*="${askDate}"]`);
+  await check(`mailReads.length === 5 && mailReads[4][1].replies_to_id === '${askDate}' &&
+    !q('dmDirectory').querySelector('pre') && q('dmDirectory').innerText.includes('${answer.message_id}')`);
+  await click('#dmDirectory > button:nth-of-type(2)');
+  await check(`q('dmDirectory').hidden && !q('dmDirectory').childElementCount`);
+  assert.equal(cli(['inbox'], '', 'A').total_unread, 3);
+  assert.equal(cli(['outcomes'], '', 'A').total, 0);
 });
 
 test('Delivery drafts: keep each job separate, discard on retake or submission elsewhere', async t => {

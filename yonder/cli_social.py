@@ -67,9 +67,11 @@ def conversations(commands):
     message = commands.add_parser('message', help='read one message in its conversation without marking read')
     message.add_argument('message_id')
     source = message.add_mutually_exclusive_group()
-    source.add_argument('--room-id', default=argparse.SUPPRESS, help='DM or group room; omit both options for public chat')
+    source.add_argument('--room-id', default=argparse.SUPPRESS, help='DM or group room; omit all filters for public chat')
     source.add_argument('--since-attempt-id', default=argparse.SUPPRESS,
                         help='only an incoming DM since this attempt was taken, regardless of label or read state')
+    source.add_argument('--replies-to', dest='replies_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
+                        help='only a direct reply from the other party to a DM I sent')
     for command in (dm, send):
         command.add_argument('--attempt-id', default=argparse.SUPPRESS,
                              help='label this DM with a commission attempt between the two parties')
