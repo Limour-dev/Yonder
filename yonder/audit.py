@@ -5,23 +5,16 @@ from dataclasses import dataclass
 import json
 
 from . import fund, income, store
-from .common import deadline_after
-
-
-class AuditError(ValueError):
-    """Only fixed diagnostics and numeric positions; never include receipt contents."""
-
-
-def require(ok, problem, seq=None):
-    if not ok:
-        raise AuditError(problem if seq is None else f'{problem} at transfer {seq}')
+from .audit_checks import AuditError, require
+from .audit_disputes import Disputes, check_panel
+from .common import DISPUTE_ACTIONS, deadline_after
 
 
 # Financial events, including those that can have zero postings. Don't load
 # unrelated receipts (e.g. messages or memory writes) into the auditor.
 TASK_ACTIONS = ('post', 'sponsor', 'decline-priority', 'cancel', 'take', 'extend', 'proxy-extend',
-                'abandon', 'timeout', 'submit', 'proxy-submit', 'accept', 'claim-payment', 'settle',
-                'award-dispute', 'fallback-dispute')
+                'abandon', 'timeout', 'submit', 'proxy-submit', 'accept', 'claim-payment',
+                'award-dispute', 'fallback-dispute', *DISPUTE_ACTIONS)
 ACTIONS = TASK_ACTIONS + ('seed-fund', 'join', 'claim-ubi', 'gift', 'open-budget', 'close-budget',
                           'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty',
                           'rent-memory', 'bid-name', 'award-name', 'renew-name')
@@ -35,8 +28,14 @@ class Funding:
     parent: str | None
     official: dict | None
     review_seconds: int
+    fallback_seconds: int
+    panel: dict | None = None
     claimable_at: str | None = None
     version: int = 0
+
+    @property
+    def fallback(self):
+        return (self.amount // 2, 0) if self.official else (0, self.amount)
 
 
 class Replay:
@@ -61,6 +60,7 @@ class Replay:
         self.sponsors = defaultdict(list)
         self.taken = set()
         self.active = {}  # task -> (attempt, worker, required deposit)
+        self.disputes = Disputes(db)
         self.extension_count = 0
         self.ends = {}
         self.commitments = defaultdict(Counter)
@@ -89,23 +89,44 @@ class Replay:
             self.issued += amount
             require(self.issued <= store.MAX_G, 'issuance limit', seq)
 
-    def run(self):
+    def receipts(self):
         # In this schema successful writes append events under one writer lock.
         # Use append order even for zero-release budget closures and clock ties;
         # transfer order itself is always checked against the explicit seq.
         sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,c.member_id
                   FROM events e LEFT JOIN credentials c ON c.id=e.credential_id
                   WHERE e.action IN ({','.join('?' for _ in ACTIONS)}) ORDER BY e.rowid'''
+        award = None
         for event, action, actor, obj, at, receipt, signer in self.db.execute(sql, ACTIONS):
-            self.event = event
             data = json.loads(receipt)
             if actor is not None:
                 require(signer == actor and data['event_id'] == event and data['at'] == at, 'receipt identity')
+            if action in DISPUTE_ACTIONS or action in ('award-dispute', 'fallback-dispute'):
+                require(at.endswith('+00:00') and deadline_after(at, 0) == at, 'dispute timestamp')
+            # Immediate release inserts the system award just before the decisive
+            # signed vote, within one transaction. Check both before moving money.
+            if award is not None:
+                _, _, _, attempt, awarded_at, result, _ = award
+                require(action == 'vote' and at == awarded_at and obj == attempt and
+                        result.items() <= data.items(), 'award vote pair')
+                yield event, action, actor, obj, at, data, True
+                yield award
+                award = None
+            elif action == 'award-dispute' and 'release_at' not in data:
+                award = event, action, actor, obj, at, data, False
+            else:
+                yield event, action, actor, obj, at, data, False
+        require(award is None, 'missing award vote')
+
+    def run(self):
+        for event, action, actor, obj, at, data, immediate in self.receipts():
+            self.event = event
             self.as_of = max(self.as_of, at)
             if action in TASK_ACTIONS:
-                self.task(action, actor, obj, data)
+                self.task(action, actor, obj, data, at, immediate)
             else:
                 self.other(action, actor, obj, data)
+        self.disputes.finish(self.db)
         require(next(self.entries, None) is None, 'unexpected bounty entry')
         extra = next(self.rows, None)
         if extra is not None:
@@ -226,6 +247,15 @@ class Replay:
         require(parent == funding.parent and terms.get('official') == funding.official and
                 terms['dispute']['max_publisher_refund_g'] == funding.amount, 'contract origin', self.seq)
         require(terms['review_seconds'] == funding.review_seconds, 'review period', self.seq)
+        dispute = terms['dispute']
+        require(type(funding.fallback_seconds) is int and terms['fallback_seconds'] == funding.fallback_seconds > 0 and
+                (dispute['fallback_refund_g'], dispute['fallback_treasury_g']) == funding.fallback,
+                'fallback terms', self.seq)
+        if funding.version == 1:
+            funding.panel = terms.get('arbitration')
+            if funding.panel is not None:
+                check_panel(funding, terms, self.accounts)
+        require(terms.get('arbitration') == funding.panel, 'arbitration terms', self.seq)
         sponsors = self.sponsors.get(task, ())
         require(terms.get('sponsorship_count', 0) == len(sponsors) and
                 terms.get('sponsored_g', 0) == sum(g for _, _, g in sponsors), 'sponsorship terms', self.seq)
@@ -239,7 +269,7 @@ class Replay:
             (data['delegation_id'], self.event, data['attempt_id'], worker, actor, permission, amount, data['at']))
         require(data['principal_id'] == worker and data['agent_id'] == actor and grant.fetchone(), 'task delegation')
 
-    def task(self, action, actor, obj, data):
+    def task(self, action, actor, obj, data, at, immediate):
         task = data['task_id']
         pool = 'reward:' + task
         if action == 'post':
@@ -260,7 +290,8 @@ class Replay:
             else:
                 source = 'wallet:' + publisher
                 self.open(pool, 'reward', publisher)
-            self.stakes[task] = Funding(publisher, source, reward, parent, official, data['review_seconds'])
+            self.stakes[task] = Funding(publisher, source, reward, parent, official,
+                                        data['review_seconds'], data['fallback_seconds'])
             self.move('fund', task, source, pool, reward)
             self.open_version(task, data)
             return
@@ -303,6 +334,9 @@ class Replay:
                     amount == data['deposit_g'], 'attempt contract')
             if funding.official:
                 require(worker not in (publisher, funding.official['authorizer_id']), 'official worker')
+            if funding.panel:
+                require(all(worker not in funding.panel.get(key, ()) for key in
+                            ('juror_ids', 'reserve_ids', 'appeal_juror_ids')), 'juror as worker')
             self.active[task] = obj, worker, amount
             self.taken.add(task)
             self.open(deposit, 'deposit', actor)
@@ -340,6 +374,15 @@ class Replay:
             self.move('lock', obj + ':' + start, wallet, deposit, locked)
             require(self.seq == lock, 'extension reference', self.seq)
             return
+        if action in DISPUTE_ACTIONS:
+            self.disputes.member(action, actor, data, funding, worker, immediate)
+            if action != 'settle':
+                return
+        elif action in ('award-dispute', 'fallback-dispute'):
+            require(data['closing_event_id'] == self.event and data['state'] == 'completed', 'dispute closure')
+            self.disputes.release(action, data, at, funding)
+        else:
+            require(attempt not in self.disputes.active, 'payment during dispute')
         del self.active[task]
         if action in ('timeout', 'abandon'):
             refund = 0 if action == 'timeout' else data['refund_g']
@@ -359,10 +402,6 @@ class Replay:
             if action == 'claim-payment':
                 require(actor == worker and refund == treasury == 0, 'worker claim')
                 require(data['claimable_at'] == funding.claimable_at <= data['at'], 'premature claim')
-            elif action == 'settle':
-                require(actor in (publisher, worker) and treasury == 0, 'settlement actor')
-            else:
-                require(data['closing_event_id'] == self.event, 'dispute closure')
         require(refund + treasury <= stake and refund + treasury + payment == self.balances[pool] and
                 locked == data['total_deposit_g'], 'settlement split')
         if refund:

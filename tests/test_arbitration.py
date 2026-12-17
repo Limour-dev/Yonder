@@ -330,6 +330,114 @@ class Arbitration(ContractCase):
         decision = self.ref | dict(decision_id=receipt['event_id'])
         self.appeal = decision | dict(body='private request for review')
 
+    def assert_release(self, basis, deadline, refund, treasury, *, timers, earliest, due=0):
+        info = self.show()['auto_release']
+        self.assertEqual(info, dict(basis=basis, release_at=deadline, due=self.now >= deadline,
+                                    publisher_refund_g=refund, treasury_g=treasury,
+                                    worker_reward_g=500 - refund - treasury, total_deposit_g=100))
+        report = inspect_guild(self.path, clock=lambda: self.now)
+        self.assertEqual(report['arbitration_timers'], dict(active_count=timers, due_count=due,
+                                                           earliest_deadline_at=earliest))
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
+        self.assert_assets(self.b, 900, frozen=100, escrow=100, giftable=100)
+
+    def assert_released(self, state, refund, treasury):
+        self.assertEqual(self.call(None, 'scan'), 0)
+        closing = self.show()['closing']
+        worker = self.read(self.b, 'show', **self.task)['closing']
+        self.assertEqual(worker['closing_event_id'], closing['closing_event_id'])
+        self.assertEqual((closing['state'], closing['publisher_refund_g'], closing.get('treasury_g', 0),
+                          closing['worker_reward_g'], worker['deposit_returned_g']),
+                         (state, refund, treasury, 500 - refund - treasury, 100))
+        self.assertEqual(self.read(self.a, 'fund', before=0)['available_g'], treasury)
+        self.assert_assets(self.a, 500 + refund, giftable=max(0, refund - 400))
+        self.assert_assets(self.b, 1500 - refund - treasury, giftable=600 - refund - treasury)
+        self.assertEqual(self.read(self.b, 'credit')['credit']['samples'], 0)
+        self.assertEqual(inspect_guild(self.path)['arbitration_timers']['active_count'], 0)
+        self.assert_ledger(11000)
+
+    def test_restored_first_round_split_expires_appeal_but_not_later_fallback(self):
+        self.options.update(fallback_seconds=30)
+        self.initial_decision((0, 125, 500))
+        snapshot = self.path.parent / 'split'
+        backup(self.path, snapshot)
+        self.path = snapshot
+        self.now = at(20)
+        self.assert_release('fallback', at(30), 0, 500, timers=2, earliest=at(20), due=1)
+        self.reject('state_changed', self.b, 'appeal', self.appeal)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertEqual(self.show()['arbitration']['status'], 'split')
+        self.now = at(30)
+        self.assertCountEqual(self.race((None, 'scan'), (None, 'scan')), [0, 1])
+        self.assert_released('fallback', 0, 500)
+
+    def test_same_majority_snapshot_unappealed_reversed_or_no_review_quorum(self):
+        self.options.update(fallback_seconds=30)
+        self.open_extended()
+        j, k, last = self.jurors
+        self.call(last, 'recuse', self.case)
+        self.call(j, 'vote', self.vote)
+        self.now = at(5)
+        first = self.call(k, 'vote', self.vote)
+        appeal = self.ref | dict(decision_id=first['event_id'], body='private request for review')
+        root = self.path.parent
+        backup(self.path, root / 'majority')
+        self.path = root / 'majority'
+        self.now = at(24)
+        self.assert_release('arbitrated', at(25), 125, 0, timers=2, earliest=at(25))
+        self.assertNotIn('private', str(self.read(self.reserves[0], 'show', **self.task)))
+        backup(self.path, root / 'unappealed')
+        self.path = root / 'unappealed'
+        self.now = at(25)
+        self.assert_release('arbitrated', at(25), 125, 0, timers=2, earliest=at(25), due=2)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.reject('state_changed', self.b, 'appeal', appeal)
+        self.assert_released('arbitrated', 125, 0)
+
+        self.path = root / 'majority'
+        self.now = at(24)
+        receipt = self.call(self.b, 'appeal', appeal)
+        case = self.ref | dict(case_id=receipt['case_id'])
+        r, s, t = self.reviewers
+        self.assertEqual(self.call(r, 'recuse', case)['reserve_id'], self.queue[1])
+        self.assertIsNone(self.call(s, 'recuse', case)['reserve_id'])
+        vote = self.vote | case | dict(publisher_refund_g=400)
+        self.call(t, 'vote', vote)
+        self.now = at(30)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assert_release('fallback', at(54), 0, 500, timers=2, earliest=at(34))
+        backup(self.path, root / 'one-vote')
+        self.path = root / 'one-vote'
+        self.now = at(53, 999999)
+        reserve = self.reserves[1]
+        info = self.show()['arbitration']
+        self.assertIsNone(info['next_reserve_id'])
+        self.assertFalse(info['pending_seats'][0]['can_replace'])
+        for actor in self.jurors + self.reviewers + [self.reserves[0], self.c]:
+            self.assertNotIn('private', str(self.read(actor, 'show', **self.task)))
+        evidence = self.read(reserve, 'show', **self.task)
+        self.assertEqual(evidence['arbitration']['appeal_body'], appeal['body'])
+        self.assertEqual(evidence['submission']['body'], 'private delivery')
+        self.assertEqual(evidence['dispute']['body'], 'private objection')
+        self.assertNotIn('rationale', str(evidence))
+        backup(self.path, root / 'reversed')
+        self.path = root / 'reversed'
+        award = self.call(reserve, 'vote', vote)
+        self.assertEqual(self.call(reserve, 'vote', vote), award)
+        self.assert_released('arbitrated', 400, 0)
+
+        self.path = root / 'one-vote'
+        self.now = at(54)
+        self.assert_release('fallback', at(54), 0, 500, timers=2, earliest=at(34), due=2)
+        self.assertNotIn('private', str(self.read(reserve, 'show', **self.task)))
+        self.assertFalse(self.read(reserve, 'jury', before=0)['items'])
+        late, *scans = self.race((reserve, 'vote', vote), (None, 'scan'), (None, 'scan'))
+        self.assertEqual(late, 'state_changed')
+        self.assertIn(sum(scans), (0, 1))  # The late request can itself trigger release.
+        self.assertEqual(self.call(self.b, 'appeal', appeal), receipt)
+        self.assertNotIn('ballots', self.show()['arbitration'])
+        self.assert_released('fallback', 0, 500)
+
     def test_reserves_and_reviewers_require_exact_consent_and_cannot_take(self):
         options = self.extended_rules()
         for extra in (dict(reserve_ids=self.panel[:1]), dict(reserve_ids=self.review[:1]),

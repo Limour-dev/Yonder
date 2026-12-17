@@ -72,7 +72,8 @@ class Selection(unittest.TestCase):
         for path in audited:
             self.assertLessEqual({'tests.test_backup.BackupPublication', 'tests.test_recovery.NodeRecovery'},
                                  runner.affected([path]), path)
-        for path in ('yonder/schema.sql', 'yonder/service.py', 'yonder/audit.py', 'yonder/new.py'):
+        for path in ('yonder/schema.sql', 'yonder/service.py', 'yonder/audit.py', 'yonder/audit_checks.py',
+                     'yonder/audit_disputes.py', 'yonder/arbitration.py', 'yonder/transitions.py', 'yonder/new.py'):
             self.assertEqual(runner.affected([path, 'tests/client.py']), runner.ALL)
 
     def test_tracked_and_untracked_paths(self):

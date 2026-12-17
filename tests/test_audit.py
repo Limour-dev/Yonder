@@ -4,6 +4,7 @@ import json
 from unittest.mock import patch
 
 from tests.contracts import ContractCase, DURATION, POST, at
+from tests.guild import key_hash
 from yonder import audit, income, store
 from yonder.common import invite_file
 
@@ -18,7 +19,9 @@ class LedgerAudit(ContractCase):
             db.execute('BEGIN')
             guards = db.execute("""SELECT name,sql FROM sqlite_master WHERE type='trigger'
                                    AND tbl_name IN ('accounts','events','transfers','contracts',
-                                                    'submissions','budgets','bounty_entries')""").fetchall()
+                                                    'submissions','budgets','bounty_entries','disputes','offers',
+                                                    'arbitration_seats','seat_departures','ballots',
+                                                    'initial_decisions','appeals')""").fetchall()
             for name, _ in guards:
                 db.execute('DROP TRIGGER ' + name)
             self.assertEqual(db.execute(sql, params).rowcount, rows)
@@ -182,6 +185,85 @@ class LedgerAudit(ContractCase):
         self.assert_ledger(2500)
         self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='return'",
                      ('budget:' + budget,))
+
+    def test_appeal_requires_a_real_decision_and_new_panel_before_releasing_escrow(self):
+        actors = [key_hash() for _ in range(7)]
+        ids = [self.call(j, 'join', self.invitation())['member_id'] for j in actors]
+        self.start_contract(DURATION | dict(juror_ids=ids[:3], reserve_ids=ids[3:4], replacement_seconds=5,
+                                            appeal_juror_ids=ids[4:], appeal_seconds=10, fallback_seconds=30))
+        body = dict(body='private-marker')
+        self.call(self.b, 'submit', self.ref | body)
+        dispute = self.call(self.a, 'dispute', self.ref | body)
+        case = self.call(self.a, 'arbitrate', self.ref | dict(dispute_id=dispute['event_id']))
+        first = self.ref | dict(case_id=case['case_id'])
+        self.call(actors[0], 'recuse', first)
+        for j in actors[1:3]:
+            decision = self.call(j, 'vote', first | body | dict(publisher_refund_g=0))
+        self.assert_ledger(9000)
+        self.damaged('arbitration panel', 'UPDATE contracts SET terms=replace(terms,?,?)', (ids[4], ids[0]))
+        for problem, change in [
+                ('fallback terms', '''UPDATE contracts SET terms=replace(terms,'"fallback_treasury_g":500',
+                                      '"fallback_treasury_g":0')'''),
+                ('disputes', "UPDATE disputes SET fallback_at='private-marker'"),
+                ('seat_departures', 'UPDATE seat_departures SET successor=NULL'),
+                ('arbitration_seats', 'UPDATE arbitration_seats SET replaceable_at=NULL WHERE seq=4'),
+                ('ballots', 'UPDATE ballots SET publisher_refund_g=1 WHERE rowid=1'),
+                ('initial_decisions', 'UPDATE initial_decisions SET publisher_refund_g=NULL'),
+                ('initial_decisions', 'UPDATE initial_decisions SET appeal_until=(SELECT fallback_at FROM disputes)'),
+                ('initial_decisions', 'DELETE FROM initial_decisions')]:
+            with self.subTest(change=change):
+                self.damaged(problem, change)
+        self.now = at(9)
+        appeal = self.call(self.b, 'appeal', self.ref | body | dict(decision_id=decision['event_id']))
+        vote = self.ref | body | dict(case_id=appeal['case_id'], publisher_refund_g=200)
+        self.call(actors[4], 'vote', vote)
+        self.assert_ledger(9000)
+        for problem, change, params in [
+                ('appeals', 'UPDATE appeals SET fallback_at=(SELECT fallback_at FROM disputes)', ()),
+                ('arbitration_seats', 'UPDATE arbitration_seats SET case_id=? WHERE seq=6', (first['case_id'],)),
+                ('arbitration_seats', 'UPDATE arbitration_seats SET juror=? WHERE seq=6',
+                 (self.read(self.b, 'me')['member_id'],)),
+                ('appeal', '''UPDATE events SET (actor,credential_id)=(SELECT actor,credential_id FROM events
+                              WHERE action='recuse') WHERE action='appeal' ''', ()),
+                ('appeal', "UPDATE events SET created_at=?,result=replace(result,?,?) WHERE action='appeal'",
+                 (at(10), at(9), at(10)))]:
+            with self.subTest(change=change):
+                self.damaged(problem, change, params)
+        self.call(actors[5], 'vote', vote)
+        self.assert_ledger(9000)
+        # A system award is appended before its decisive vote. Neither alone proves a majority.
+        with self.subTest(change='missing decisive ballot'):
+            self.damaged('ballots', 'DELETE FROM ballots WHERE juror=?', (ids[5],))
+        with self.subTest(change='missing decisive receipt'):
+            self.damaged('award', "UPDATE events SET action='chat' WHERE actor=? AND action='vote'", (ids[5],))
+        with self.subTest(change='award and transfers agree but second vote receipt changed'):
+            self.damaged('award|ballots', '''UPDATE events SET result=replace(result,'"publisher_refund_g":200',
+                         '"publisher_refund_g":201') WHERE action='vote' AND actor=?''', (ids[5],))
+
+    def test_fallback_and_settlement_require_distinct_authority(self):
+        self.start_contract(DURATION | dict(fallback_seconds=30))
+        self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
+        dispute = self.call(self.a, 'dispute', self.ref | dict(body='private-marker'))
+        offer = self.call(self.b, 'propose', self.ref | dict(after_id=dispute['event_id'], publisher_refund_g=300))
+        copy = self.path.parent / 'unsettled'
+        store.backup(self.path, copy)
+        self.call(self.a, 'settle', self.ref | dict(offer_id=offer['event_id'], publisher_refund_g=300))
+        self.assert_ledger(2000)
+        with self.subTest(change='wrong offer'):
+            self.damaged('offers', 'UPDATE offers SET publisher_refund_g=301')
+        with self.subTest(change='accepted own offer'):
+            self.damaged('settlement', '''UPDATE events SET (actor,credential_id)=(SELECT actor,credential_id
+                         FROM events WHERE action='post') WHERE action='propose' ''')
+        self.path = copy
+        self.now = at(30)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assert_ledger(2000)
+        with self.subTest(change='premature fallback'):
+            self.damaged('release', "UPDATE events SET created_at=? WHERE action='fallback-dispute'", (at(29),))
+        with self.subTest(change='invalid clock'):
+            self.damaged('timestamp', "UPDATE events SET created_at='private-marker' WHERE action='fallback-dispute'")
+        with self.subTest(change='fallback relabeled as award'):
+            self.damaged('release', "UPDATE events SET action='award-dispute' WHERE action='fallback-dispute'")
 
     def test_bounty_queue_must_match_entries_and_publisher_decisions(self):
         self.call(self.c, 'join', self.invitation())

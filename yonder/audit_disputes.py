@@ -1,0 +1,178 @@
+"""Reconstruct dispute authority and clocks without the write handlers or deadline views."""
+
+from collections import deque
+from dataclasses import dataclass, field
+
+from .audit_checks import require
+from .common import deadline_after
+
+
+# Read each append-only record once, in event order, without any evidence or reasons.
+RECORDS = {
+    'disputes': 'attempt_id,event_id,fallback_at',
+    'offers': 'attempt_id,event_id,after_id,publisher_refund_g',
+    'arbitration_seats': 'attempt_id,juror,case_id,replaceable_at',
+    'seat_departures': 'attempt_id,juror,event_id,successor',
+    'ballots': 'attempt_id,juror,event_id,publisher_refund_g',
+    'initial_decisions': 'attempt_id,case_id,decision_id,publisher_refund_g,appeal_until',
+    'appeals': 'attempt_id,event_id,fallback_at',
+}
+
+
+def check_panel(funding, terms, accounts):
+    rules = funding.panel
+    jury = rules['juror_ids']
+    reserves = rules.get('reserve_ids', [])
+    appeal = rules.get('appeal_juror_ids', [])
+    roster = jury + reserves + appeal
+    target = terms.get('member_filter', {}).get('target_member_id')
+    require(not funding.parent and not terms['allow_subcontract'] and len(jury) == 3 and
+            len(set(roster)) == len(roster) and funding.publisher not in roster and target not in roster and
+            all('wallet:' + j in accounts for j in roster), 'arbitration panel')
+    for key, wait, sizes in (('reserve_ids', 'replacement_seconds', (1, 2, 3)),
+                             ('appeal_juror_ids', 'appeal_seconds', (3,))):
+        require((key in rules) == (wait in rules), 'incomplete panel rules')
+        if key in rules:
+            require(len(rules[key]) in sizes and type(rules[wait]) is int and rules[wait] > 0, 'panel rules')
+
+
+@dataclass
+class Dispute:
+    task: str
+    dispute: str
+    release_at: str
+    reserves: deque
+    offer: tuple | None = None
+    case: str | None = None
+    pending: dict = field(default_factory=dict)
+    votes: list = field(default_factory=list)
+    decision: str | None = None
+    appeal_until: str | None = None
+    award: int | None = None
+    appealed: bool = False
+
+
+class Disputes:
+    def __init__(self, db):
+        self.rows = {table: db.execute(f'SELECT {columns} FROM {table} ORDER BY rowid')
+                     for table, columns in RECORDS.items()}
+        self.active = {}
+
+    def record(self, table, *expected):
+        row = next(self.rows[table], None)
+        require(row is not None and tuple(row) == expected, table + ' record')
+
+    def seat(self, d, attempt, juror, rules, at):
+        wait = rules.get('replacement_seconds')
+        replaceable = deadline_after(at, wait) if wait else None
+        self.record('arbitration_seats', attempt, juror, d.case, replaceable)
+        d.pending[juror] = replaceable
+
+    def vote(self, d, actor, data, rules, immediate):
+        attempt, event, refund = data['attempt_id'], data['event_id'], data['publisher_refund_g']
+        require(actor in d.pending and data['case_id'] == d.case, 'vote seat')
+        del d.pending[actor]
+        self.record('ballots', attempt, actor, event, refund)
+        majority = refund in d.votes
+        d.votes.append(refund)
+        provisional = 'appeal_seconds' in rules and not d.appealed
+        require(immediate == (majority and not provisional), 'award majority')
+        if not majority and len(d.votes) < 3:
+            return
+        d.pending.clear()
+        d.award = refund if majority else None
+        if provisional:
+            d.decision = event
+            d.appeal_until = deadline_after(data['at'], rules['appeal_seconds'])
+            self.record('initial_decisions', attempt, d.case, event, d.award, d.appeal_until)
+            d.release_at = d.appeal_until if majority else max(d.release_at, d.appeal_until)
+
+    def member(self, action, actor, data, funding, worker, immediate):
+        attempt, event, at = data['attempt_id'], data['event_id'], data['at']
+        rules = funding.panel or {}
+        if action not in ('recuse', 'vote'):
+            require(actor in (funding.publisher, worker), action + ' party')
+        if action in ('vote', 'propose', 'settle'):
+            refund = data['publisher_refund_g']
+            require(type(refund) is int and 0 <= refund <= funding.amount, 'dispute refund')
+        completed = immediate or action == 'settle'
+        require(data['state'] == ('completed' if completed else 'disputed'), 'dispute state')
+        if action == 'dispute':
+            deadline = deadline_after(at, funding.fallback_seconds)
+            require(attempt not in self.active and data['release_at'] == deadline, 'dispute opening')
+            self.record('disputes', attempt, event, deadline)
+            self.active[attempt] = Dispute(data['task_id'], event, deadline, deque(rules.get('reserve_ids', ())))
+            return
+
+        d = self.active[attempt]
+        require(at < d.release_at, action + ' after release deadline')
+        if action == 'propose':
+            head = d.offer[0] if d.offer else d.dispute
+            require(data['after_id'] == head, 'offer head')
+            self.record('offers', attempt, event, head, refund)
+            d.offer = event, actor, refund
+        elif action == 'settle':
+            require(d.offer and d.offer[0] == data['offer_id'] and d.offer[1] != actor and
+                    d.offer[2] == refund and data['treasury_g'] == 0, 'settlement confirmation')
+            del self.active[attempt]
+        elif action in ('arbitrate', 'appeal'):
+            require(data['case_id'] == event, 'case reference')
+            if action == 'arbitrate':
+                require(d.case is None and data['dispute_id'] == d.dispute, 'arbitration opening')
+                panel = rules['juror_ids']
+            else:
+                require(d.decision and not d.appealed and data['decision_id'] == d.decision and
+                        at < d.appeal_until, 'appeal decision')
+                d.appealed = True
+                d.votes.clear()
+                d.award = None
+                d.release_at = deadline_after(at, funding.fallback_seconds)
+                require(data['release_at'] == d.release_at, 'appeal deadline')
+                self.record('appeals', attempt, event, d.release_at)
+                panel = rules['appeal_juror_ids']
+            d.case = event
+            for juror in panel:
+                self.seat(d, attempt, juror, rules, at)
+        elif action in ('recuse', 'replace-juror'):
+            juror = data['juror_id']
+            require(data['case_id'] == d.case and d.pending.get(juror), 'departure seat')
+            replaceable = d.pending.pop(juror)
+            successor = d.reserves.popleft() if d.reserves else None
+            if action == 'recuse':
+                require(actor == juror, 'recusal actor')
+            else:
+                require(at >= replaceable and successor, 'replacement wait or reserve')
+            require(data['reserve_id'] == successor, 'reserve order')
+            self.record('seat_departures', attempt, juror, event, successor)
+            if successor:
+                self.seat(d, attempt, successor, rules, at)
+        else:
+            require(action == 'vote', 'unknown dispute action')
+            self.vote(d, actor, data, rules, immediate)
+
+    def release(self, action, data, at, funding):
+        d = self.active.pop(data['attempt_id'])
+        if 'release_at' in data:
+            require(data['dispute_id'] == d.dispute and data['release_at'] == d.release_at <= at, 'release timer')
+            if d.award is not None:
+                require(data['decision_id'] == d.decision, 'release decision')
+        else:
+            require(d.award is not None and at < d.release_at, 'immediate award')
+        if d.award is not None:
+            require(action == 'award-dispute' and data['case_id'] == d.case and
+                    data['publisher_refund_g'] == d.award and data['treasury_g'] == 0, 'release award')
+        else:
+            require(action == 'fallback-dispute' and
+                    (data['publisher_refund_g'], data['treasury_g']) == funding.fallback, 'release fallback')
+
+    def finish(self, db):
+        for table, rows in self.rows.items():
+            require(next(rows, None) is None, 'unexpected ' + table)
+        # Observe the scanner and evidence projections only after reconstructing their inputs.
+        timers = {(d.task, attempt, d.dispute, d.release_at, d.award) for attempt, d in self.active.items()}
+        seats = {(attempt, juror, d.case, replaceable, d.release_at) for attempt, d in self.active.items()
+                 for juror, replaceable in d.pending.items()}
+        releases = db.execute('SELECT task_id,attempt_id,dispute_id,release_at,award_g FROM pending_releases')
+        pending = db.execute('SELECT attempt_id,juror,case_id,replaceable_at,release_at FROM pending_seats')
+        require(timers == set(map(tuple, releases)), 'release projection')
+        require(seats == set(map(tuple, pending)), 'seat projection')
