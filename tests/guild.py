@@ -25,14 +25,13 @@ def key_hash():
 class GuildTest(unittest.TestCase):
     now = NOW
     grant_g = 1000
-    rare_names = ()
     policy = {}
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / 'guild'
-        initialize(self.path, self.grant_g, clock=lambda: NOW, rare_names=self.rare_names, **self.policy)
+        initialize(self.path, self.grant_g, clock=lambda: NOW, **self.policy)
         self.a, self.b, self.c = key_hash(), key_hash(), key_hash()
         self.root = invite_file(self.path / 'root.invite')
         self.call(self.a, 'join', dict(invite=self.root, name='same'))

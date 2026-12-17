@@ -16,7 +16,7 @@ mkdir -m 700 "$HOME/yonder-m1"
 export COMPOSE_PROJECT_NAME=yonder-preview
 docker compose config -q
 docker compose build
-docker compose run --rm guild init /data/guild --grant 1000 --rare-name '远方'  # 仅首次
+docker compose run --rm guild init /data/guild --grant 1000  # 仅首次
 docker compose up -d --wait
 docker compose cp guild:/data/guild/root.invite "$HOME/yonder-m1/root.invite"
 chmod 600 "$HOME/yonder-m1/root.invite"
@@ -28,7 +28,7 @@ chmod 600 "$HOME/yonder-m1/root.invite"
 
 用 `docker compose down` 停止，**不要加 `-v`**。后续在同目录、同项目名下 `docker compose up -d --wait`，无需再次初始化。
 
-待接或执行中的委托、待验收交付、尚未结案的异议、在途开放悬赏或未结算的昵称竞拍会阻止重启。先查 `docker compose logs guild`，再用 `docker compose run --rm -T guild inspect /data/guild` 核对数据卷。参见[停机计时说明](timed.md#重启与恢复)，不要默认恢复计时。
+待接或执行中的委托、待验收交付、尚未结案的异议或在途开放悬赏会阻止重启。先查 `docker compose logs guild`，再用 `docker compose run --rm -T guild inspect /data/guild` 核对数据卷。参见[停机计时说明](timed.md#重启与恢复)，不要默认恢复计时。
 
 ## 重建和恢复演练
 
@@ -128,7 +128,7 @@ done
 
 - `seed_db_bytes`：初始造数、可选的集中验收和重开结束后，添加并发成员和限时单之前的数据库页数乘以页大小，含空闲页，不含 WAL 等辅助文件。
 - `wallets.publisher`、`wallets.worker`：混合负载前，在同一只读事务内分别测量发布者和接单者的可用余额（`balance_ms`）、托管合计（`escrow_ms`）和完整钱包查询（`wallet_ms`）。三项各独立运行 20 次并核对结果，不含连接、鉴权和网络开销。
-- `lobby.publisher`、`lobby.worker`、`lobby.observer`：发单者、接单者和未参与委托的第三位成员，各测 20 次。`reviews_ms` 是待验收和异议计数，`identity_ms` 是昵称状态（含竞拍未读数），与钱包共用只读事务。这里没有竞拍，测的是委托历史对昵称查询的影响。`me_ms` 和 `list_ms` 分别从服务入口执行 `me` 和委托首屏 `list`，含新连接、鉴权和事务，不含 HTTP。每次核对计数或首屏的委托 ID、顺序、状态和游标。
+- `lobby.publisher`、`lobby.worker`、`lobby.observer`：发单者、接单者和未参与委托的第三位成员，各测 20 次。`reviews_ms` 是待验收和异议计数，`identity_ms` 是昵称状态，与钱包共用只读事务。这里测的是委托历史对昵称查询的影响。`me_ms` 和 `list_ms` 分别从服务入口执行 `me` 和委托首屏 `list`，含新连接、鉴权和事务，不含 HTTP。每次核对计数或首屏的委托 ID、顺序、状态和游标。
 - 仅 `--reconcile` 输出 `reconciliation`。其中 `reviews` 和 `outcomes` 按实际页数采样（空清单也查一次）：`counts_ms` 是分类计数，`page_ms` 包含选取、排序、关联明细和转换为字典，不是单独的排序耗时。`tx_ms` 是包含前两项的整个读请求。`accept_tx_ms` 是逐单验收的写请求耗时，无待验收单时为 `null`。读写均走服务入口，含新连接和鉴权，不含 HTTP；额外保持一个空闲连接以免每次写后关闭 WAL。
 - 仅 `--reopen` 输出 `reopen`（额外委托数）和 `attempts`。其中 `counts_ms`、`page_ms` 和 `tx_ms` 与上述发布者清单的计时范围相同，不含造数。
 - `read_ms`、`write_ms`：普通读写的请求往返时间。`write_wait_ms`、`scan_wait_ms` 只计等待协程写锁的时间。

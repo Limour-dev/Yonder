@@ -23,8 +23,7 @@ ACTIONS = TASK_ACTIONS + DECISIONS + (
     'seed-fund', 'join', 'claim-ubi', 'gift', 'open-budget', 'close-budget',
     'set-duty', 'invite', 'revoke-invite',
     'volunteer-jury', 'withdraw-jury',
-    'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty', 'expire-bounty',
-    'rent-memory', 'bid-name', 'award-name', 'renew-name')
+    'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty', 'expire-bounty')
 
 
 @dataclass
@@ -92,7 +91,7 @@ class Replay:
         self.rows = db.execute('''SELECT seq,event_id,kind,reference,source,destination,amount_g
                                   FROM transfers ORDER BY seq''')
         self.seq = 0
-        self.accounts = {key: (key, None) for key in ('issuance', 'public_fund', 'name_fees', 'memory_fees')}
+        self.accounts = {key: (key, None) for key in ('issuance', 'public_fund')}
         self.members = set()
         founder = db.execute('SELECT m.id FROM members m JOIN invites i ON i.id=m.invite_id WHERE i.issuer IS NULL').fetchone()
         self.duties = dict.fromkeys(('admin', 'invite', 'budget', 'moderate'), founder[0] if founder else None)
@@ -105,7 +104,6 @@ class Replay:
         self.grant, self.created_at, self.guild, self.seed_due = db.execute(
             'SELECT grant_g,created_at,guild_id,public_fund_g FROM genesis').fetchone()
         self.as_of = self.created_at
-        self.bids = {}
         self.open_bounties = {}  # bounty -> Bounty reconstructed from receipts
         self.entries = db.execute('SELECT seq,entry_id,bounty_id,author FROM bounty_entries ORDER BY seq')
         self.budgets = {}
@@ -282,33 +280,6 @@ class Replay:
             self.closed_budgets.add(account)
             if data['released_g']:
                 self.move('release_budget', obj, account, 'public_fund', data['released_g'])
-        elif action == 'rent-memory':
-            require(event == obj == data['lease_id'], 'memory lease')
-            self.move('memory_rent', event, 'wallet:' + actor, 'memory_fees', data['price_g'])
-        elif action == 'bid-name':
-            amount = data['amount_g']
-            require(obj == data['auction_id'], 'auction reference')
-            self.open('bid:' + event, 'bid', actor)
-            self.move('name_bid', event, 'wallet:' + actor, 'bid:' + event, amount)
-            if obj in self.bids:
-                bid, owner, previous, closes = self.bids[obj]
-                require(amount > previous, 'bid amount')
-                self.move('name_refund', bid, 'bid:' + bid, 'wallet:' + owner, previous)
-            else:
-                closes = deadline_after(tick(self.db, at), 86400)
-            require(tick(self.db, at) < closes == data['closes_at'], 'auction deadline')
-            self.bids[obj] = event, actor, amount, closes
-        elif action == 'award-name':
-            bid, owner, amount, closes = self.bids.pop(obj)
-            require(tick(self.db, at) >= closes, 'premature award')
-            require((bid, owner, amount) == (data['bid_id'], data['member_id'], data['name_lease']['price_g']),
-                    'winning bid')
-            self.move('name_rent', event, 'bid:' + bid, 'name_fees', amount)
-        elif action == 'renew-name':
-            lease = data['name_lease']
-            require(lease['lease_id'] == event, 'name lease')
-            if lease['price_g']:
-                self.move('name_rent', event, 'wallet:' + actor, 'name_fees', lease['price_g'])
         else:
             self.bounty(action, actor, obj, data, at)
 
@@ -687,10 +658,7 @@ class Replay:
         require({k: (v['reviewer_id'], v['title']) for k, v in self.budgets.items()} ==
                 {k: (reviewer, title) for k, reviewer, title in budgets}, 'budget mandate')
         require(all(not self.balances[b] for b in self.closed_budgets), 'closed budget')
-        bids = {a: (b, m, n, end) for a, b, m, n, end in self.db.execute(
-            'SELECT auction_id,bid_id,member_id,amount_g,closes_at FROM name_bids')}
-        require(bids == self.bids, 'outstanding bids')
-        held = {'bid:' + b: n for b, _, n, _ in bids.values()}
+        held = {}
         sql = '''SELECT t.id,t.state,t.current_attempt,t.completed_at,t.version,c.reward_g,t.open_until
                  FROM tasks t JOIN contracts c ON t.id=c.task_id AND t.version=c.version'''
         for task, state, current, completed, version, reward, open_until in self.db.execute(sql):
@@ -724,11 +692,11 @@ class Replay:
             held['bounty:' + bounty] = current.reward
         for key, (kind, owner) in self.accounts.items():
             amount = self.balances[key]
-            if kind in ('reward', 'official_reward', 'deposit', 'bid'):
+            if kind in ('reward', 'official_reward', 'deposit'):
                 require(amount == held.get(key, 0), 'escrow balance')
                 if owner:
                     self.associated[owner] += amount
-            if kind in ('wallet', 'bid', 'deposit') or key.startswith('bounty:'):
+            if kind in ('wallet', 'deposit') or key.startswith('bounty:'):
                 self.owned[owner] += amount
 
 

@@ -166,7 +166,7 @@ def expire_due(directory, *, clock=utc_now, connection=None, outage_start=None):
             result = cancel_task(db, row, event, now) | dict(open_until=row['open_until'])
             db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
                           VALUES (?,'expire-task',?,?,?)''', (event, row['task_id'], now, encode(result).decode()))
-        awards = names.sweep(db, now, PAGE_SIZE)
+        names.sweep(db, now, PAGE_SIZE)
         refunds = bounties.sweep(db, now, PAGE_SIZE)
         reviews = db.execute('''SELECT t.id,s.review_until FROM effective_tasks t
                                 JOIN submissions s ON s.attempt_id=t.current_attempt
@@ -179,7 +179,7 @@ def expire_due(directory, *, clock=utc_now, connection=None, outage_start=None):
         for timer in releases:
             release_due(db, task_by_id(db, timer['task_id']), timer, now)
         db.commit()
-        return len(rows) + len(waiting) + len(reviews) + awards + refunds + len(releases)
+        return len(rows) + len(waiting) + len(reviews) + refunds + len(releases)
 
 
 def checked_task(db, actor, action, data, now):

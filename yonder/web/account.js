@@ -3,7 +3,7 @@ import {api, run, write} from './runtime.js';
 import {clearVault} from './memory.js';
 import {list, listing} from './listings.js';
 
-export {advanced, view, renderAccount, refreshAccount, invitation, auction, nameNotice};
+export {advanced, view, renderAccount, refreshAccount, invitation};
 
 // The layout is local to this page. Only a fresh account snapshot can unlock it.
 let advanced = false;
@@ -79,10 +79,8 @@ function view(id) {
   $('closedFilter').textContent = listing === 'closed' ? '查看全部履约记录' : '只看结案';
   $('writeLesson').hidden = id !== 'listing' || listing !== 'closed';
   $('invites').classList.toggle('active', id === 'listing' && listing === 'invites');
-  $('nameNotices').classList.toggle('active', id === 'listing' && listing === 'name-notices');
-  const namesOpen = id === 'listing' && listing === 'rare-names';
-  $('names').classList.toggle('active', namesOpen);
-  $('leases').hidden = !namesOpen;
+  $('names').classList.toggle('active', id === 'leases');
+  $('leases').hidden = id !== 'leases';
 }
 
 async function refreshAccount() {
@@ -108,7 +106,7 @@ function renderAccount(me, funds) {
     const total = incoming + outgoing + no_offer;
     $('disputes').textContent = total ? `接单异议（${total} · 待回应 ${incoming}）` : '接单异议';
   }
-  if (listing === 'rare-names') renderLease(me);
+  if (!$('leases').hidden) renderLease(me);
   $('available').textContent = money(funds.available_g);
   $('escrow').textContent = money(funds.escrow_g);
 }
@@ -132,39 +130,24 @@ function invitation({invite_id, state, created_at}) {
   return node;
 }
 
-function renderReminders({name_lease: lease, unread_name_notices: count}) {
-  $('nameNotices').textContent = count ? `昵称通知（${count} 未读）` : '昵称通知';
+function renderReminders({name_lease: lease}) {
   $('renewal').hidden = !lease?.reminder;
   if (!lease?.reminder) return;
   const when = lease.reminder === 'expires_soon' ? '昵称将在 24 小时内到期' : '昵称已进入优先续约期';
-  const action = lease.can_renew ? `可在「昵称租约」续约，租金 ${money(lease.price_g)}。` : '竞拍领先期间无法续约。';
-  $('renewal').textContent = `${when}，截止 ${new Date(lease.expires_at).toLocaleString()}。${action}到期未续即收回。`;
+  $('renewal').textContent = `${when}，截止 ${new Date(lease.expires_at).toLocaleString()}。可在「昵称租约」免费续约，到期未续即收回。`;
 }
 
-function nameNotice({name, kind, amount_g, created_at, auction_id, bid_id, read_at}) {
-  const node = text('div', '', 'panel entry');
-  const result = kind === 'won' ? '已中标，租金' : '出价被超过，已退回';
-  node.append(text('strong', `「\u2068${name}\u2069」${result} ${money(amount_g)}`),
-    text('small', `${new Date(created_at).toLocaleString()} · 竞拍轮次 ${auction_id}`),
-    text('small', `出价 ID ${bid_id}`));
-  if (read_at) {
-    node.append(text('small', '已读'));
-  } else {
-    const mark = text('button', '标为已读', 'quiet');
-    mark.onclick = () => run(() => write('read-name-notice', {bid_id}, async () => {
-      mark.replaceWith(text('small', '已读'));
-      await refreshAccount();
-    }, bid_id));
-    node.append(mark);
-  }
-  return node;
-}
+$('names').onclick = () => run(async () => {
+  const me = await api('me');
+  view('leases');
+  renderLease(me);
+});
 
 function changeName(action, data, prompt) {
   if (!confirm(prompt)) return;
   run(() => write(action, data, async receipt => {
     $('leaseName').reset();
-    await list('rare-names');
+    await refreshAccount();
     return `操作成功 · 收据 ${receipt.event_id}`;
   }));
 }
@@ -174,29 +157,16 @@ $('leaseName').onsubmit = event => {
   changeName('lease-name', {name}, `确认免费租用「${name}」30 天？`);
 };
 
-function renderLease({name, name_lease: lease, leading_bid: bid}) {
+function renderLease({name, name_lease: lease}) {
   $('leaseInfo').textContent = lease ?
-    `「${name}」租至 ${new Date(lease.expires_at).toLocaleString()}。${new Date(lease.renew_from).toLocaleString()} 起可续，租金 ${money(lease.price_g)}。` :
+    `「${name}」租至 ${new Date(lease.expires_at).toLocaleString()}。${new Date(lease.renew_from).toLocaleString()} 起可免费续约。` :
     '尚无昵称，当前显示成员 ID。';
-  if (bid) $('leaseInfo').textContent += ` 正领先「${bid.name}」${money(bid.amount_g)}，${new Date(bid.closes_at).toLocaleString()} 截拍。领先时不能变更租约或再次出价。`;
-  $('leaseName').hidden = Boolean(lease || bid);
-  $('releaseName').hidden = !lease || Boolean(bid);
+  $('leaseName').hidden = Boolean(lease);
+  $('releaseName').hidden = !lease;
   $('renewName').hidden = !lease?.can_renew;
   if (lease) {
-    const {lease_id, price_g} = lease;
-    $('releaseName').onclick = () => changeName('release-name', {lease_id}, `立即放弃「${name}」并改用成员 ID？不退租金。`);
-    $('renewName').onclick = () => changeName('renew-name', {lease_id, price_g}, `支付 ${money(price_g)}，从原到期时间续租「${name}」30 天？`);
+    const {lease_id} = lease;
+    $('releaseName').onclick = () => changeName('release-name', {lease_id}, `立即放弃「${name}」并改用成员 ID？`);
+    $('renewName').onclick = () => changeName('renew-name', {lease_id}, `从原到期时间免费续约「${name}」30 天？`);
   }
-}
-
-function auction({name, expires_at, amount_g, closes_at, pending_award}) {
-  const node = text('div', '', 'panel entry');
-  node.append(text('strong', name));
-  if (expires_at) {
-    node.append(text('small', `已租用 · ${new Date(expires_at).toLocaleString()} 到期`));
-    return node;
-  }
-  node.append(text('small', closes_at ? `最高价 ${money(amount_g)} · ${new Date(closes_at).toLocaleString()} 截拍` : '暂停竞拍'));
-  if (pending_award) node.append(text('small', '等待结算，请稍后刷新'));
-  return node;
 }

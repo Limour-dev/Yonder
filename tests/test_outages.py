@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from tests.contracts import ContractCase, OPTIONS, at, ballot
 from tests.guild import NOW, POST
-from yonder import names, outages, store
+from yonder import outages, store
 from yonder.server import inspect_guild
 from yonder.service import execute
 from yonder.transitions import expire_due
@@ -13,8 +13,6 @@ DAY = 86400
 
 
 class Outages(ContractCase):
-    rare_names = ('星',)
-
     def resume(self, start, end, expected=0):
         self.now = end
         self.assertEqual(expire_due(self.path, clock=lambda: end, outage_start=start), expected)
@@ -111,19 +109,13 @@ class Outages(ContractCase):
         self.assertEqual(self.show()['penalty_claim'], claim)
         self.assert_ledger(5000)
 
-    def test_bounty_and_legacy_auction(self):
-        with patch.object(names, 'BIDDING_OPEN', True):
-            auction = self.read(self.b, 'rare-names', before=0)['items'][0]['auction_id']
-            self.call(self.b, 'bid-name', dict(auction_id=auction, amount_g=10))
+    def test_bounty_deadlines(self):
         post = self.call(self.a, 'post-bounty', dict(title='text', criteria='text', reward_g=100))
         ref = dict(bounty_id=post['bounty_id'])
-        report = self.resume(at(10), at(20 * DAY + 10))
-        self.assertEqual(report['auctions']['earliest_close_at'], at(21 * DAY))
-        self.assertEqual(self.read(self.b, 'me')['leading_bid']['closes_at'], at(21 * DAY))
+        self.resume(at(10), at(20 * DAY + 10))
         self.call(self.b, 'enter-bounty', ref | dict(body='entry'))
         self.now = at(21 * DAY)
-        self.assertEqual(self.call(None, 'scan'), 1)
-        self.assertEqual(self.read(self.b, 'me')['name'], '星')
+        self.assertEqual(self.call(None, 'scan'), 0)
         self.resume(at(35 * DAY), at(40 * DAY))
         terms = self.read(self.b, 'bounty', **ref)['terms']
         self.assertEqual((terms['entry_until'], terms['review_until']), (at(34 * DAY), at(42 * DAY)))

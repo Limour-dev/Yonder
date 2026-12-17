@@ -220,7 +220,7 @@ class GuildServer:
         # Check the actual recovery directory before binding or running any settlement.
         self.worker.clock = Guard(utc_now())
         report = await asyncio.to_thread(inspect_guild, self.directory)
-        timers = ('timers', 'waiting_timers', 'reviews', 'arbitration_timers', 'auctions', 'bounty_timers')
+        timers = ('timers', 'waiting_timers', 'reviews', 'arbitration_timers', 'bounty_timers')
         if (any(report[key]['active_count'] for key in timers) or resume_timers or outage_start is not None) and not (
                 resume_timers and outage_start):
             raise ValueError('verify clock and interruption before --resume-timers --outage-start UTC')
@@ -251,10 +251,10 @@ def checked_ids(ids):
         yield identifier
 
 
-def inspect_states(db, query, ids, *params):
+def inspect_states(db, query, ids):
     states = {}
     for identifier in checked_ids(ids):
-        row = db.execute(query, (identifier, *params)).fetchone()
+        row = db.execute(query, (identifier,)).fetchone()
         states[identifier] = row[0] if row else 'missing'
     return states
 
@@ -294,7 +294,7 @@ ARBITRATION_TIMERS = '''SELECT initial_until AS deadline FROM pending_releases W
                         UNION ALL SELECT release_at FROM pending_releases'''
 
 
-def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(), event_ids=(), bid_ids=(),
+def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(), event_ids=(),
                   attempt_ids=(), task_ids=()):
     """Report restart exposure without running the expiry scanner or opening a listener."""
     with connect(directory, readonly=True) as db:
@@ -311,11 +311,7 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
                    count(*) FILTER (WHERE deadline_at <= :now) AS due_count,
                    coalesce(sum(total_deposit_g) FILTER (WHERE deadline_at <= :now), 0) AS due_deposit_g
             FROM ({ACTIVE})''', {'now': due}).fetchone()
-        auctions = db.execute('''SELECT count(*) active_count,min(closes_at) earliest_close_at,
-                                        coalesce(sum(amount_g),0) escrow_g,
-                                        count(*) FILTER (WHERE closes_at<=?) due_count
-                                 FROM name_bids''', (due,)).fetchone()
-        report = dict(identity) | {'as_of': now, 'issued_g': issued, 'timers': dict(timers), 'auctions': dict(auctions)}
+        report = dict(identity) | {'as_of': now, 'issued_g': issued, 'timers': dict(timers)}
         report['schema_version'] = db.execute('PRAGMA user_version').fetchone()[0]
         report['economy'] = dict(economy)
         report['waiting_timers'] = dict(db.execute('''
@@ -347,19 +343,6 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
             report['invite_states'] = inspect_states(db, 'SELECT state FROM invite_status WHERE invite_id=?', invite_ids)
         if event_ids:
             report['event_states'] = inspect_states(db, "SELECT 'present' FROM events WHERE id=?", event_ids)
-        if bid_ids:
-            # Each bid is either still leading or has one transfer out of its own escrow.
-            report['bid_states'] = inspect_states(db, '''
-                SELECT CASE WHEN count(t.seq) + (n.bid_id IS NOT NULL) != 1 THEN 'inconsistent'
-                            WHEN n.closes_at <= ?2 THEN 'pending_award'
-                            WHEN n.bid_id IS NOT NULL THEN 'leading'
-                            WHEN min(t.kind) = 'name_refund' THEN 'outbid'
-                            WHEN min(t.kind) = 'name_rent' THEN 'won'
-                            ELSE 'inconsistent' END
-                FROM events b LEFT JOIN name_bids n ON n.bid_id=b.id
-                LEFT JOIN transfers t ON t.source='bid:' || b.id
-                WHERE b.id=?1 AND b.action='bid-name'
-                GROUP BY b.id,n.bid_id,n.closes_at''', bid_ids, due)
         if attempt_ids:
             report['attempt_states'] = {i: inspect_attempt(db, i, now) for i in checked_ids(attempt_ids)}
         if task_ids:
@@ -382,7 +365,6 @@ def main():
     init.add_argument('--ubi-cap', type=int, default=UNCLAIMED_CAP_G, help='maximum unclaimed G')
     init.add_argument('--ubi-limit', type=int, default=ASSET_LIMIT_G, help='stop accruing at this total wealth in G')
     init.add_argument('--gift-threshold', type=int, default=GIFT_THRESHOLD_G, help='only wealth above this line can be given')
-    init.add_argument('--rare-name', action='append', default=[], help='reserve nickname without opening bidding (repeatable)')
     inspect = commands.add_parser('inspect', help='check database, ledger, timers and selected IDs without writing')
     inspect.add_argument('directory', type=Path)
     inspect.add_argument('--credential-id', action='append', default=[], metavar='ID',
@@ -391,8 +373,6 @@ def main():
                          help='check an invitation ID, never the code (repeatable)')
     inspect.add_argument('--event-id', action='append', default=[], metavar='ID',
                          help='check whether a receipt event ID is present (repeatable)')
-    inspect.add_argument('--bid-id', action='append', default=[], metavar='ID',
-                         help='check the state of a nickname bid by its bid-name event ID (repeatable)')
     inspect.add_argument('--attempt-id', action='append', default=[], metavar='ID',
                          help='check an attempt, parent link, deadline, deposit, payout and reopening (repeatable)')
     inspect.add_argument('--task-id', action='append', default=[], metavar='ID',
@@ -416,12 +396,12 @@ def main():
     args = parser.parse_args()
     try:
         if args.action == 'init':
-            initialize(args.directory, args.grant, rare_names=args.rare_name, daily_g=args.ubi_daily,
+            initialize(args.directory, args.grant, daily_g=args.ubi_daily,
                        unclaimed_cap_g=args.ubi_cap, asset_limit_g=args.ubi_limit,
                        gift_threshold_g=args.gift_threshold, public_fund_g=args.public_fund)
         elif args.action == 'inspect':
             report = inspect_guild(args.directory, credential_ids=args.credential_id,
-                                   invite_ids=args.invite_id, event_ids=args.event_id, bid_ids=args.bid_id,
+                                   invite_ids=args.invite_id, event_ids=args.event_id,
                                    attempt_ids=args.attempt_id, task_ids=args.task_id)
             sys.stdout.buffer.write(encode(report) + b'\n')
         elif args.action == 'backup':

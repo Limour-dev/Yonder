@@ -45,7 +45,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_tasks.contracts(commands)
 
     # These writes derive their retry key from the request or a local file.
-    automatic = {'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'read-name-notice', 'save-memory', 'forget-memory'}
+    automatic = {'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
     for action in WRITES - automatic:
         command = commands.choices[action]
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
@@ -237,8 +237,6 @@ def run(data, *, compact=False):
         if not member:
             raise ValueError('missing member.key')
         return finish(memory_client.run(action, data, sys.stdin.buffer, member, send))
-    if action == 'read-name-notice':
-        key = data['bid_id']
     if action == 'revoke-invite':
         key = data['invite_id']
         if not re.fullmatch('[0-9a-f]{32}', key):

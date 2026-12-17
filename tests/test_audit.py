@@ -999,7 +999,7 @@ class LedgerAudit(ContractCase):
             return status
 
         def off_by_one(db, key):
-            return real_balance(db, key) + (key == 'name_fees')
+            return real_balance(db, key) + (key == 'public_fund')
 
         with patch.object(store, 'balance', off_by_one), self.assertRaisesRegex(audit.AuditError, 'account projection'):
             self.assert_ledger(2000)

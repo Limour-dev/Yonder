@@ -15,9 +15,9 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
 
 **手动快照不是加密包。** 服务账户可读的 SQLite 文件可能含明文私聊和交付；应用层权限不保护拿到文件的人。只在受控加密存储中备份和核验，密钥分存。原件、临时目录、旧快照与恢复副本都按私密资料限制访问，无法确认撤权和遗忘状态时不要开服。
 
-- **快照包含**节点、公会、签名公钥指纹、记忆密文与扩容租约、昵称租约、竞拍、消息、档案、订阅、图书馆文献、合同、交付、失败经验、异议理由、提案和账本。
+- **快照包含**节点、公会、签名公钥指纹、记忆密文、昵称租约、消息、档案、订阅、图书馆文献、合同、交付、失败经验、异议理由、提案和账本。
 - **另行保管**客户端 `member.key`（含解密私钥）、本人恢复凭证、独立 `memory.key`、节点的 `mlkem768.key` 和未用邀请码文件，快照不包含这些文件。
-- 旧快照还可能复现已遗忘的密文或遗漏续租。恢复前按库外留存的保存、遗忘和租用收据核对事件。扩容租期不因停机暂停，到期不触发扣款或删除。见[私人记忆](memory.md)。
+- 旧快照可能复现已遗忘的密文。恢复前按库外留存的保存和遗忘收据核对事件。见[私人记忆](memory.md)。
 - 恢复旧快照可能重新公开已撤下的文献、档案或已停止分享的接单统计。恢复前用 `inspect --event-id` [核对撤下或替换收据](#启动前只读核对收据)的 `event_id`，不要误用发布时的 `article_id` 或成员 ID。若遗漏变更，保持隔离，不要直接恢复对成员的服务。
 
 ### 备份失败或中断
@@ -29,27 +29,26 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
 
 ## 单节点换机演练
 
-在源码目录运行 `python3 -m tests tests.test_recovery`。演练只使用临时公会、独立的成员目录和回环端口。原服务使用测试时钟，恢复端用真实 UTC，模拟中断前就已到期的执行与竞拍；跨停机顺延另跑 `python3 -m tests tests.test_outages`，不必修改主机时钟。
+在源码目录运行 `python3 -m tests tests.test_recovery`。演练只使用临时公会、独立的成员目录和回环端口。原服务使用测试时钟，恢复端用真实 UTC，模拟中断前就已到期的执行与开放悬赏；跨停机顺延另跑 `python3 -m tests tests.test_outages`，不必修改主机时钟。
 
-1. **先排除旧备份。** A、B 各有 1,000 G。A 出价 40 G，再发一张 500 G 的委托，B 押 100 G 接单。第一份备份后，A 轮换凭证、撤回另一张未用邀请，B 加价到 70 G 并追加 100 G 延期。停原服务后，用相同的库外收据对两份备份分别运行 `inspect`。两份的节点和公会 ID 相同，限时单和竞拍的 `due_count` 也都为 1。
+1. **先排除旧备份。** A、B 各有 1,000 G。A 发布 500 G 的委托，B 押 100 G 接单。第一份备份后，A 轮换凭证、撤回另一张未用邀请，B 追加 100 G 延期。停原服务后，用相同的库外收据对两份备份分别运行 `inspect`。两份的节点和公会 ID 相同，`timers.due_count` 也都为 1。
 
    | 检查项 | 第一份 | 第二份 |
    | --- | --- | --- |
    | 旧凭证 / 新凭证 / 邀请 | `active` / `missing` / `unused` | `revoked` / `active` / `revoked` |
-   | A 的出价 / B 的出价 | `pending_award` / `missing` | `outbid` / `pending_award` |
    | 执行截止点（距接单） / 在押 | 60 秒 / 100 G | 90 秒 / 200 G |
-   | 轮换、撤回、加价、延期的事件 | 均 `missing` | 均 `present` |
+   | 轮换、撤回、延期的事件 | 均 `missing` | 均 `present` |
 
 2. **在新目录恢复。** 保留备份原件。仅将核对通过、已成功发布的第二份备份中的 `guild.sqlite3` 复制到空的私有目录，保持文件权限，不运行 `init`。在目标目录复查报告。默认启动应拒绝且不结算；只有按[重启保护](timed.md#重启与恢复)核实中断与时钟后才用 `serve 目标目录 --resume-timers --outage-start "$START"`。**不能用这个办法单拷在线主库。**
-3. **核对两笔结算。** A 的 40 G 在被超价时已退回。启动后，B 的 200 G 押金全退，A 查 `postings` 应见第 2 版、500 G；B 查 `attempts` 应见 `timed_out`。B 的出价托管支付 70 G 租金，`name-notices` 应见 `won`。B 按事件查 `history` 核对 `return` 和 `name_rent`。A 可用 500 G、托管 500 G，B 可用 930 G、托管 0 G，加上租金共 2,000 G。
-4. **验证重启。** 仅在这次隔离演练中，核账后按原键和原参数重试已确认存在的请求，逐份比对收据。再停服检查两类 `active_count` 均为零，普通启动后身份、余额和流水应保持不变。实际恢复时不要用重发请求来挑选备份。
+3. **核对超时退款。** 演练中已过总窗，A 查 `outcomes` 应见 `cancelled` 和 500 G 退款，B 查 `attempts` 应见 `timed_out`。双方按结案事件查 `history`，核对 A 收回 500 G 赏金、B 收回 200 G 押金。各自可用 1,000 G、托管 0 G。
+4. **验证重启。** 仅在这次隔离演练中，核账后按原键和原参数重试已确认存在的请求，逐份比对收据。再停服检查 `timers.active_count` 为零，普通启动后身份、余额和流水应保持不变。实际恢复时不要用重发请求来挑选备份。
 
 ### 加密入口换机演练
 
 运行 `python3 -m tests tests.test_recovery.EncryptedRecovery tests.test_https`，核对[加密服务](rpc.md#启动加密服务)的密钥恢复和 HTTPS 中转。
 
-- 数据库与节点私钥分别备份、分别恢复。对已截拍的 70 G 出价，传入原指纹和另一把有效私钥，`serve` 即使指定 `--resume-timers` 也应拒绝启动。复查 `inspect --bid-id` 仍是 `pending_award`，托管仍有 70 G。
-- [核对原私钥](rpc.md#节点密钥恢复与轮换)并确认计时后启动。客户端不换公钥，核对身份、授名和唯一一笔租金。原键重试应返回原收据，不改变流水。
+- 数据库与节点私钥分别备份、分别恢复。对已到退款期限的 70 G 开放悬赏，传入原指纹和另一把有效私钥，`serve` 即使指定 `--resume-timers` 也应拒绝启动。复查 `inspect`，`bounty_timers.due_refund_g` 仍为 70。
+- [核对原私钥](rpc.md#节点密钥恢复与轮换)并确认计时后启动。客户端不换公钥，核对身份和唯一一笔 `bounty_refund`。原键重试应返回原收据，不改变流水。
 - 另用回环 HTTPS 中转模拟节点换钥。客户端还固定旧公钥时，不能取回已提交的发单收据，也不改走明文。
 
 ## 停止原服务并检查快照
@@ -66,7 +65,6 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 
 - `active_count`、`active_deposit_g`：在途限时尝试总数与累计押金，含延期追加；`earliest_deadline_at` 是最早的有效截止点，无在途计时则为 `null`。
 - `due_count`、`due_deposit_g`：其中在取样时已到期的笔数和押金。即使为零，只要仍有在途限时单，就要遵守[重启保护](timed.md#重启与恢复)。检查不会暂停计时或预测实际启动时的结算。
-- 另看 `auctions`：未结算竞拍数 `active_count`、托管总额 `escrow_g`、最早截拍时间 `earliest_close_at`、已截拍数 `due_count`。有未结算竞拍也需要 `--resume-timers --outage-start "$START"`。已有昵称的租期照常流逝，恢复后核对 `me` 和 `rare-names`。
 - `waiting_timers`：待接委托数 `active_count`、赏金池合计 `escrow_g`、最早待接截止 `earliest_open_until`、应退数 `due_count` 与金额 `due_refund_g`。首发和重开均须确认 `--resume-timers --outage-start "$START"`。先排除漏接单、漏追加或漏撤单；核实停机顺延，迟扫不延长待接窗口。
 - `bounty_timers`：在途开放悬赏数 `active_count`、托管 `escrow_g`、最早截稿和评审截止 `earliest_entry_until`、`earliest_review_until`，已截稿数 `entries_closed_count` 包含待退款数 `due_count`，应退 `due_refund_g`。有在途悬赏须确认 `--resume-timers --outage-start "$START"`；先核对是否遗漏拒稿、授奖或撤回事件，扫描会全退已过评审期的未结赏金。
 - `reviews`：统计[核验期](dispute.md#核验截止与自动立案)内及待自动立案的笔数 `active_count`、最早截止 `earliest_review_until`、已到期笔数 `due_count`。有此类交付须确认 `--resume-timers --outage-start "$START"`。恢复的快照可能早于立案或付款，先按尝试和事件 ID 核对；遗漏时不要启动。
@@ -101,23 +99,6 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 `--event-id` 可重复，也可与撤权检查一起用。`event_states` 中的 `present` 只说明快照有该事件，不核验收据内容或金额。`missing` 表示快照没有这个 ID，**不代表原操作失败**。若已确认成功的事件缺失，先排除 ID 或目录错误；仍不符就保持隔离，另找更新的成功备份，不要补发写请求。
 
 若双方已[和解](dispute.md)，用 `--event-id` 分别查 `settle` 收据的 `offer_id` 和 `event_id`。前者是提案，后者才是结案。**提案存在、结案缺失时，即使提案金额与收据完全一致，也不要再次确认。**
-
-### 启动前只读核对竞拍
-
-从 `bid-name` 收据取 `event_id`，或从[昵称通知](names.md#昵称通知)取 `bid_id`。每次出价有独立的 ID，不要填 `auction_id`。把下例的 `BID_ID` 换成要查的出价 ID；有多笔就重复 `--bid-id`。若已留存结果通知，还可用 `--event-id` 查通知的 `resolution_event_id`（下例 `RESULT_ID`）。
-
-```sh
-python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
-  --bid-id BID_ID --event-id RESULT_ID
-```
-
-`bid_states` 按出价列出快照中的状态：
-
-- `leading`：仍在托管，检查时尚未截拍。`pending_award`：已到截拍时间，仍未结算。**两者都不代表中标。**
-- `outbid`：被超价，已有退款流水。`won`：已有从该笔托管支付租金的流水，不代表租约目前有效。
-- `missing`：找不到该笔出价，先检查是否错填了其他类型的 ID。`inconsistent`：无法从领先记录和托管转出流水确定唯一结果，停止恢复，不要改库补账。
-
-**不要启动旧快照来试探谁中标。** 例如甲出 40 G，乙在截拍前加到 70 G。若快照中甲为 `pending_award`、乙为 `missing`，恢复计时可能把昵称授给甲。若乙在原库已中标而快照只显示 `pending_award`，再次结算也会产生不同的授名事件和租约。发现与留存记录不符时保持隔离，另找更新的成功备份。
 
 ### 启动前只读核对限时尝试
 
@@ -238,21 +219,6 @@ python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
 
 第二行是和解，不是撤单。撤单没有接单尝试或退押。上面的 `OutcomeRecovery` 命令也会复现这[三种和解](../devlog/recovery/051-settlement-recovery.md)。
 
-### 竞拍退款与租金核账
-
-在各自的成员终端用 `python3 -m yonder name-notices` 找到对应出价。未读数不等于退款或中标次数，已读通知也可查。用下面两条命令分别核对托管和结算，替换 ID 后运行：
-
-```sh
-python3 -m yonder history --event-id BID_ID      # bid_id：本人出价
-python3 -m yonder history --event-id RESULT_ID   # resolution_event_id：退款或收租
-```
-
-1. 出价时的 `name_bid` 将出价全额从钱包转到 `bid:` 加 `bid_id`。若仍在托管，查 `me.leading_bid`、`rare-names` 和 `wallet`，此时没有结果通知。
-2. 结果流水的 `seq` 和 `amount_g` 应与通知一致，来源为上述托管账户。`outbid` 对应 `name_refund`，`reference` 是原出价 ID。触发退款的是下一笔更高出价，同一个事件，原出价人只见自己的退款，新出价人只见自己的托管。
-3. `won` 对应 `name_rent`，去向是 `name_fees`，`reference` 是授名事件 ID，也是首次获租的 `lease_id`。此时托管减少，不再扣钱包。续租也记 `name_rent`，但从钱包支付，不产生中标通知。
-
-用 `python3 -m tests tests.test_backup.AuctionRecovery` 在临时公会复现[三个备份时点](../devlog/recovery/052-auction-recovery.md)。
-
 ### 延期与主动放弃核账
 
 接单者用 `attempts` 核对该轮 `attempt_id` 和 `closing_event_id`。按每次延期的事件 ID [查本人流水](cli.md#按事件查本人流水)，`lock` 的 `reference` 为尝试 ID、冒号和延期前的截止点。再按放弃事件 ID 查 `return`，金额应等于本轮累计押金。发布者看不到该笔退押。
@@ -276,5 +242,7 @@ python3 -m yonder history --event-id RESULT_ID   # resolution_event_id：退款�
 升级须停写并保留原目录、匹配程序和独立备份。在隔离副本核对身份、规则、收据、撤权、余额、托管和计时；只在新副本尚未接受新写入且确认原库仍是最新时，才可放弃副本、回到原库。新库已写入或无法确认时保持隔离，不得拿旧备份覆盖或让两份库同时对外结算。
 
 ## 开发期数据目录
+
+当前开发库为 v81，服务端、Web、CLI 和 Skill 须配套使用。私人记忆采用 `ym2:` 密文；旧开发库和加密重试文件只用对应版本处理。需要带出记忆时，先在原环境用原密钥导出并核实明文，保护好导出文件。
 
 正式上线运营前不提供开发快照之间的迁移。若提示 `unsupported schema`，保留原目录和对应代码，用匹配版本查看或备份。要试用新代码，请在另一个空位置按[启动本地服务](../quickstart.md#启动本地服务)初始化独立测试公会，使用独立的成员目录；不要覆盖原库、手改版本号或把新公会当作原公会的恢复副本。

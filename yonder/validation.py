@@ -29,10 +29,7 @@ FIELDS = {
     **work_items.FIELDS,
     **social.FIELDS,
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
-    'rare-names': {'before': int}, 'lease-name': {'name': 64},
-    'name-notices': {'before': int}, 'read-name-notice': {'bid_id': 32},
-    'renew-name': {'lease_id': 32, 'price_g': int}, 'release-name': {'lease_id': 32},
-    'bid-name': {'auction_id': 32, 'amount_g': int},
+    'lease-name': {'name': 64}, 'renew-name': {'lease_id': 32}, 'release-name': {'lease_id': 32},
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 32},
     'rotate': {'credential_id': 32, 'new_key_hash': 64},
     'enroll-recovery': {'node_id': 32, 'guild_id': 32, 'member_id': 32, 'new_key_hash': 64},
@@ -188,13 +185,11 @@ def validate(action, data, key):
                 fields[flag] = bool
     if action in ('bounties', 'bounty', 'reports', 'restrictions', 'delegations',
                   'fund', 'budget', 'ubi', 'show', 'list', 'archive', 'court', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
-                  'work', 'situation', 'deliveries', 'disputes', 'jury', 'attempts', 'invites', 'rare-names', 'name-notices'):
+                  'work', 'situation', 'deliveries', 'disputes', 'jury', 'attempts', 'invites'):
         if 'with_account' in data:
             fields['with_account'] = bool
     if action == 'join' and 'name' in data:
         fields['name'] = 64
-    if action == 'bid-name' and 'replace_lease_id' in data:
-        fields['replace_lease_id'] = 32
     if action in ('attempts', 'my-polls') and 'closed' in data:
         fields['closed'] = bool
     elif action == 'my-polls' and 'closing_by' in data:
@@ -275,7 +270,7 @@ def validate(action, data, key):
             if value is not True:
                 raise Problem('invalid_fields', f'set {field} to true or omit it')
         elif limit is int:
-            lower = 0 if field in ('before', 'base_revision', 'publisher_refund_g', 'deduction_g', 'price_g', 'min_reward_g', 'max_deposit_g') else 1
+            lower = 0 if field in ('before', 'base_revision', 'publisher_refund_g', 'deduction_g', 'min_reward_g', 'max_deposit_g') else 1
             upper = MAX_DURATION if field.endswith('_seconds') else MAX_G
             if field == 'chat_limit':
                 lower, upper = 0, PAGE_SIZE
@@ -304,7 +299,5 @@ def validate(action, data, key):
         raise Problem('invalid_fields', 'minimum duration exceeds maximum')
     if action in ('save-memory', 'forget-memory') and key != data['memory_id']:
         raise Problem('invalid_key', 'use memory_id as Idempotency-Key')
-    if action == 'read-name-notice' and key != data['bid_id']:
-        raise Problem('invalid_key', 'use bid_id as Idempotency-Key')
     if action == 'join' and not INVITE_CODE.fullmatch(data['invite']):
         raise Problem('invalid_invite', 'check invitation code', 403)

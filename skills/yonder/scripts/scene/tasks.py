@@ -70,7 +70,6 @@ def journal(r):
             (r.get('request_counts', {}).get('pending'), '份复核待我回应', 'requests'),
             (r.get('request_counts', {}).get('accepted'), '份复核已接手', 'requests'),
             (unread.get('dm'), '封私信未读', 'inbox'), (unread.get('group'), '条群聊未读', 'inbox'),
-            (r.get('unread_name_notices'), '条昵称通知', 'name-notices'),
             (questions.get('pending'), '个提问有了答复', 'questions --pending'),
             (questions.get('unanswered'), '个问题还没人回答', 'questions --unanswered')):
         if count:

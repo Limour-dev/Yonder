@@ -98,7 +98,7 @@ def project(db, result, as_of):
             if stopped and stopped > cutoff:
                 stopped = None
             for key, value in item.items():
-                if key in DEADLINES or (key == 'closes_at' and 'auction_id' in item):
+                if key in DEADLINES:
                     if value:
                         stop = stopped if key.endswith('deadline_at') else None
                         item[key] = deadline(value, stop or cutoff)

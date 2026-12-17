@@ -1,6 +1,6 @@
 # 019 · 昵称续约提醒与竞拍结果通知
 
-[开发日志](index.md) · [试用步骤](../../quickstart/names.md#昵称通知) · [决策 E16](../../09-decisions.md)
+[开发日志](index.md) · [现行昵称租约](../../quickstart/names.md) · [决策 E16](../../09-decisions.md)
 
 ## 完成
 

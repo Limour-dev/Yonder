@@ -1,6 +1,6 @@
 import {$, text, money, workStates, offerStates, taskLabels, parseLabels, fillFilters} from './ui.js';
 import {notice, pageRead, run, socialButton, write} from './runtime.js';
-import {view, renderAccount, invitation, auction, nameNotice} from './account.js';
+import {view, renderAccount, invitation} from './account.js';
 import {show} from './tasks.js';
 import {card, transfer, posting, review, outcome, unfinished, workerDispute, juryCase, attempt, workEntry,
   currentTaskButton, appendChildReviews, balanceSummary, renderEventTask, paymentTransfer, ledgerTransfer} from './cards.js';
@@ -108,8 +108,6 @@ const listings = {
   attempts: ['我的履约记录', attempt, '还没有接过委托。'],
   closed: ['我的履约记录 · 最近结案在前', attempt, '还没有已结案的接单。'],
   invites: ['邀请记录', invitation, '暂无邀请。点击「生成邀请码」发出第一份邀请。'],
-  'rare-names': ['稀有昵称', auction, '本公会未设置稀有昵称。'],
-  'name-notices': ['我的竞拍结果', nameNotice, '暂无中标或退款记录。领先中的出价请查看「昵称租约」。'],
 };
 
 function renderClaimReminders({publisher, worker}) {
@@ -139,7 +137,7 @@ function quickLinks(snapshot) {
     button.onclick = () => $(id).click();
     links.append(button);
   }
-  const {review_counts, delivery_counts, opportunities, questions, unread_name_notices} = snapshot;
+  const {review_counts, delivery_counts, opportunities, questions} = snapshot;
   shortcut('reviews', review_counts.submitted + review_counts.disputed);
   shortcut('disputes', delivery_counts.disputed);
   shortcut('jury', snapshot.jury_count);
@@ -158,7 +156,6 @@ function quickLinks(snapshot) {
   }
   shortcut('opportunities', opportunities.total);
   shortcut('pendingQuestions', questions.pending);
-  shortcut('nameNotices', unread_name_notices);
   if (!$('invite').hidden && !snapshot.tasks.items.length) shortcut('invite', true);
 }
 
@@ -350,7 +347,7 @@ function renderList(action, before, page, filters = {}, stale = false) {
   $('items').append(...rows.map(render));
   if (stale) {
     // A preview can link to a new read, never to a write or an old pagination cursor.
-    if (['rare-names', 'name-notices', 'invites', 'opportunities'].includes(action)) {
+    if (['invites', 'opportunities'].includes(action)) {
       for (const control of $('items').querySelectorAll('button, form')) control.hidden = true;
     }
   } else if (!$('items').childElementCount) {
@@ -391,5 +388,3 @@ $('disputes').onclick = () => run(() => list('disputes'));
 $('attempts').onclick = () => run(() => list('attempts'));
 $('closedFilter').onclick = () => run(() => list(listing === 'closed' ? 'attempts' : 'closed'));
 $('invites').onclick = () => run(() => list('invites'));
-$('names').onclick = () => run(() => list('rare-names'));
-$('nameNotices').onclick = () => run(() => list('name-notices'));

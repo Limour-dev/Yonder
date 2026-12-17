@@ -1,6 +1,6 @@
-import {$, text, money, download, hex, readFile} from './ui.js';
+import {$, text, download, hex, readFile} from './ui.js';
 import {api, hold, member, run, write} from './runtime.js';
-import {view, refreshAccount} from './account.js';
+import {view} from './account.js';
 import {list} from './listings.js';
 
 export {clearVault};
@@ -14,10 +14,9 @@ function hideMemory() {
 function clearVault() {
   hideMemory();
   $('memoryText').value = $('memoryKey').value = '';
-  $('memoryArea').value = 'core';
   $('memories').replaceChildren();
   $('memoryUsage').replaceChildren();
-  $('rentMemory').onclick = $('olderMemories').onclick = null;
+  $('olderMemories').onclick = null;
 }
 $('hideMemory').onclick = $('memoryKey').onchange = hideMemory;
 $('closeVault').onclick = () => run(() => { view(null); return list('list'); });
@@ -33,32 +32,32 @@ async function memoryKey() {
   const raw = Uint8Array.from(match[1].match(/../g), s => parseInt(s, 16));
   return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
-function memoryParams(iv, id, area) {
-  const context = ['yonder:memory:v1', $('guildId').textContent, member, id, area];
+function memoryParams(iv, id) {
+  const context = ['yonder:memory:v2', $('guildId').textContent, member, id];
   return {name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(JSON.stringify(context))};
 }
 $('saveMemory').onclick = () => run(async () => {
   const body = new TextEncoder().encode($('memoryText').value);
   if (!body.length || body.length > 32740) throw Error('请输入 1 至 32,740 个 UTF-8 字节。');
-  const key = await memoryKey(), area = $('memoryArea').value;
+  const key = await memoryKey();
   const memory_id = hex(crypto.getRandomValues(new Uint8Array(16)));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const encrypted = await crypto.subtle.encrypt(memoryParams(iv, memory_id, area), key, body);
-  const ciphertext = 'ym1:' + btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)));
-  return write('save-memory', {memory_id, area, ciphertext}, async receipt => {
+  const encrypted = await crypto.subtle.encrypt(memoryParams(iv, memory_id), key, body);
+  const ciphertext = 'ym2:' + btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)));
+  return write('save-memory', {memory_id, ciphertext}, async receipt => {
     $('memoryText').value = '';
     await loadMemories();
     return `已加密保存 ${memory_id}。请保管对应的记忆密钥。收据 ${receipt.event_id}`;
   }, memory_id);
 }, true);
-async function readMemory({memory_id, area}) {
+async function readMemory({memory_id}) {
   hideMemory();
   const key = await memoryKey();
   const {ciphertext} = await api('read-memory', {memory_id});
   try {
-    if (!ciphertext.startsWith('ym1:')) throw Error();
+    if (!ciphertext.startsWith('ym2:')) throw Error();
     const raw = Uint8Array.from(atob(ciphertext.slice(4)), c => c.charCodeAt(0));
-    const params = memoryParams(raw.slice(0, 12), memory_id, area);
+    const params = memoryParams(raw.slice(0, 12), memory_id);
     const bytes = await crypto.subtle.decrypt(params, key, raw.slice(12));
     $('memoryPlain').textContent = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bytes);
   } catch {
@@ -72,9 +71,8 @@ async function readMemory({memory_id, area}) {
   $('memoryReader').hidden = false;
   $('memoryReader').scrollIntoView({block: 'nearest'});
 }
-const memoryAreas = {core: '核心区', extra: '扩容区'};
 function memoryRow(item) {
-  const {memory_id, area, size_bytes, created_at} = item;
+  const {memory_id, size_bytes, created_at} = item;
   const row = text('div', '', 'row');
   const read = text('button', '解密阅读'), forget = text('button', '遗忘', 'quiet');
   read.onclick = () => run(() => readMemory(item), true);
@@ -86,32 +84,15 @@ function memoryRow(item) {
       return `当前记录已删除。遗忘收据 ${receipt.event_id}`;
     }, memory_id);
   });
-  row.append(text('small', `${memoryAreas[area]} · ${new Date(created_at).toLocaleString()} · ${size_bytes} B\n${memory_id}`), read, forget);
+  row.append(text('small', `${new Date(created_at).toLocaleString()} · ${size_bytes} B\n${memory_id}`), read, forget);
   return row;
 }
 async function loadMemories(before = 0) {
   hold('vault');
   hideMemory();
-  const {items, usage, lease, next_before} = await api('memory', {before});
+  const {items, usage, next_before} = await api('memory', {before});
   view('vault');
-  const expiry = lease.expires_at ? `${lease.active ? '截止' : '已到期'} ${new Date(lease.expires_at).toLocaleString()}` : '未租用';
-  $('memoryUsage').replaceChildren(...Object.entries(usage).map(([area, u]) => text('p',
-    `${memoryAreas[area]} · ${u.used_bytes.toLocaleString()} B / ${u.limit_bytes / 1048576} MiB · ${u.items}/${u.max_items} 条` +
-    (area === 'extra' ? ` · ${expiry}` : ' · 免费'))));
-  $('memoryArea').querySelector('[value=extra]').disabled = !lease.active;
-  if (!lease.active) $('memoryArea').value = 'core';
-  const rent = $('rentMemory');
-  const label = `续租 10 MiB · ${money(lease.price_g)} / ${lease.days} 天`;
-  rent.textContent = lease.active ? label : '暂停新租扩容区';
-  rent.disabled = !lease.can_rent;
-  rent.onclick = () => run(() => {
-    if (!confirm(`${label}？立即从可用余额扣款，不自动续费，不退款。`)) return;
-    return write('rent-memory', {lease_id: lease.lease_id, price_g: lease.price_g}, async receipt => {
-      await loadMemories();
-      await refreshAccount();
-      return `租用成功，可在交易流水核对记忆扩容租金。收据 ${receipt.event_id}`;
-    });
-  });
+  $('memoryUsage').textContent = `免费 · ${usage.used_bytes.toLocaleString()} B / ${usage.limit_bytes / 1048576} MiB · ${usage.items}/${usage.max_items} 条`;
   $('memories').replaceChildren(...items.map(memoryRow));
   if (!items.length) $('memories').append(text('p', '暂无记忆。'));
   $('olderMemories').hidden = next_before === null;

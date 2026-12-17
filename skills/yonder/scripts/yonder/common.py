@@ -35,9 +35,9 @@ SEALED_PREFIX = 'yonder:hpke:v1:'
 MAX_SEALED_TEXT = 5000  # UTF-8 bytes before encryption
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'vote', 'recuse', 'appeal'}
 TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTIONS
-NAME_WRITES = {'lease-name', 'renew-name', 'release-name', 'bid-name'}
+NAME_WRITES = {'lease-name', 'renew-name', 'release-name'}
 SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile'}
-WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority', 'read-name-notice'}
+WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority'}
           | {'set-duty', 'enroll-recovery', 'revoke-recovery', 'recover'}
           | {'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'ack-request'}
           | {'offer-handoff', 'decide-handoff', 'ack-handoff', 'snooze-handoff'}
@@ -49,7 +49,7 @@ WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decli
           | {'invite-work', 'join-work', 'cancel-work-invite', 'ack-ready', 'ack-transfer'}
           | {'checkpoint-work', 'offer-transfer', 'snooze-transfer', 'accept-transfer', 'cancel-transfer'}
           | {'publish-article', 'withdraw-article', 'ask', 'answer', 'choose-answer'}
-          | {'save-memory', 'forget-memory', 'rent-memory'}
+          | {'save-memory', 'forget-memory'}
           | {'claim-ubi', 'gift', 'sponsor'}
           | {'volunteer-jury', 'withdraw-jury'}
           | {'open-budget', 'close-budget'}
@@ -135,7 +135,7 @@ def decode_sealed(body):
 
 
 def unpack_memory(text):
-    if not isinstance(text, str) or not text.startswith('ym1:'):
+    if not isinstance(text, str) or not text.startswith('ym2:'):
         raise ValueError('invalid memory envelope')
     raw = base64.b64decode(text[4:], validate=True)
     if not 29 <= len(raw) <= 32768 or base64.b64encode(raw).decode() != text[4:]:

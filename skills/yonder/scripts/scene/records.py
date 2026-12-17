@@ -71,7 +71,7 @@ LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '�
           'deadline_at': '截止', 'release_at': '到期分配', 'expires_at': '到期',
           'entry_until': '截稿', 'review_until': '评审截止', 'beneficiary': '获许可人', 'license': '使用许可',
           'bounty': '悬赏', 'entry': '投稿', 'winning_entry': '中选稿', 'effective_at': '生效时间',
-          'lease': '租约', 'can_renew': '可续租', 'renew_from': '可续租起点', 'price': '租金',
+          'lease': '租约', 'can_renew': '可续租', 'renew_from': '可续租起点',
           'deposit_returned': '退押', 'forfeit': '罚押', 'publisher_spent': '实付', 'prior_forfeit': '往期罚押',
           'publisher_funding': '发单出资', 'sponsored': '公众追加', 'budget': '预算', 'refund': '退款',
           'total_spent': '总实付', 'unclosed': '未结案', 'postings': '待接或进行中', 'reviews': '待处理交付',
@@ -112,8 +112,7 @@ def receipt(r):
 
 TRANSFERS = {'grant': '入会金', 'fund': '托管赏金', 'lock': '锁押', 'pay': '赏金', 'return': '退回',
              'forfeit_refund': '退回历史罚押', 'forfeit': '罚押', 'ubi': '基本保障', 'gift': '赠予', 'sponsor': '追加赏金', 'sponsor_refund': '退还追加',
-             'treasury': '入公会基金', 'bounty_fund': '悬赏托管', 'bounty_pay': '悬赏支付', 'bounty_refund': '悬赏退款',
-             'name_bid': '昵称竞价', 'name_refund': '竞价退款', 'name_rent': '昵称租金', 'memory_rent': '记忆租金'}
+             'treasury': '入公会基金', 'bounty_fund': '悬赏托管', 'bounty_pay': '悬赏支付', 'bounty_refund': '悬赏退款'}
 
 
 def changes(item):

@@ -218,14 +218,8 @@ export async function collaborate({click, check, evaluate, root, cli}, {key, pub
   await check(`q('message').textContent.includes('已被租用')`);
   await evaluate(`q('leaseName').elements.namedItem('name').value = '新名'`);
   await click('#leaseName button');
-  await check(`q('name').textContent === '新名' && q('items').textContent.includes('远方')`);
-  await check(`q('items').textContent.includes('暂停竞拍') && !q('items').querySelector('form')`);
-  const lot = cli(['rare-names']).items[0];
-  assert.equal(lot.can_bid, false);
-  assert.equal(lot.auction_id, null);
-  await click('#nameNotices');
-  await check(`q('items').textContent.includes('暂无中标或退款记录')`);
-  assert.equal(cli(['name-notices']).items.length, 0);
+  await check(`q('name').textContent === '新名' && q('leaseInfo').textContent.includes('新名')`);
+  assert.equal(cli(['me'], '', 'A').name, '新名');
 
   // Turn the conversation into an explicit, independently funded contract.
   await click('#talk');

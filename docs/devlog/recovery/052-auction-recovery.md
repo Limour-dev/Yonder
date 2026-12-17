@@ -1,6 +1,6 @@
 # 052 · 恢复前核对昵称竞拍与托管流水
 
-[开发日志](index.md) · [恢复前检查](../../quickstart/recovery.md#启动前只读核对竞拍) · [成员核账](../../quickstart/recovery.md#竞拍退款与租金核账)
+[开发日志](index.md) · [现行恢复步骤](../../quickstart/recovery.md) · 历史试验，竞拍已撤下。
 
 ## 完成
 

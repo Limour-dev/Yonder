@@ -52,7 +52,7 @@ python3 -m yonder lobby
 
 每位成员使用单独的私有目录（POSIX 0700），凭证和状态目录都放在项目之外，宿主传绝对路径。首次使用凭证时，客户端在状态目录独占创建 `member.owner`，记录收件公钥指纹以防误用；签名换钥不改变它。不要把其他凭证与 `member.key` 并排放在状态目录。遇到 `member_state_conflict` 时停下核对两个路径、权限和原凭证，不要删除标记或用新邀请重试。标记不能证明已入会，登录后仍用 `me` 核对公会与成员。
 
-单独使用 `python3 -m yonder memory` 查看本人的记录 ID、配额和租期。正文须另持记忆密钥在本地解密，见[私人记忆与扩容租赁](memory.md)。
+单独使用 `python3 -m yonder memory` 查看本人的记录 ID 和配额。正文须另持记忆密钥在本地解密，见[私人记忆](memory.md)。
 
 本机注册保存回环端口，`--port` 可临时指定。首次使用[加密 RPC](rpc.md) 时用独立 `--home` 和已核实的 `node.pub` 入会，之后身份文件内置公钥，不能降级为明文。直接指定身份文件时不读取其他目录的 `node.pub`。
 
@@ -86,7 +86,7 @@ python3 -m yonder join '乙'
 
 加入后，在自己的终端运行 `python3 -m yonder lobby`。网页进入大厅、回到「委托大厅」或刷新该清单时也会一次读取以下内容：
 
-- 顶层 `node_id`、`guild_id`、`member_id` 用于核对节点、公会和本人。还可查看昵称、续约提醒、竞拍未读数、发单的 `review_counts`、[我已提交](#跟进我已提交的交付)的 `delivery_counts` 和[接单异议](dispute.md#离线后查看接单异议)的 `dispute_counts`。轮换凭证所需的 `credential_id` 仍用 `me` 查询。
+- 顶层 `node_id`、`guild_id`、`member_id` 用于核对节点、公会和本人。还可查看昵称、续约提醒、发单的 `review_counts`、[我已提交](#跟进我已提交的交付)的 `delivery_counts` 和[接单异议](dispute.md#离线后查看接单异议)的 `dispute_counts`。轮换凭证所需的 `credential_id` 仍用 `me` 查询。
 - `review_windows` 提醒[核验截止](dispute.md#核验截止与自动立案)。`publisher` 是我发布的，`worker` 是我提交的。各自分 `ready`（已到期等待自动立案）和 `upcoming`（仍可核验）。每组给出 `count` 和截止最早一单的 `task_id`、`attempt_id`、`review_until`。已计入待验收数，不要重复相加。
 - `wallet.available_g` 是可用余额，`wallet.escrow_g` 是托管合计。
 - `tasks.items` 与 `list` 一样，只列本人符合接单条件、未受交易限制且可用余额足够付押金的待接单。按首次发布时间倒序，最多 20 条。`tasks.next_before` 不为 `null` 时，用 `python3 -m yonder list --before 整数游标` 续查，网页点「加载更多」。
@@ -238,7 +238,7 @@ python3 -m yonder history --event-id "$EVENT"
 有本人可见的委托流水时，先核对 `event_task` 中的 `action`、`task_id`、`version` 和 `attempt_id`，子单还要看 `parent_attempt_id`。例如，B 和 C 查同一笔子单验收款，应看到同一个子尝试和原父尝试。网页点「查看本版委托」可再核对详情。
 
 - `version` 是发生这笔转账的合同版本，`current_version` 是查询时的版本。若 v1 超时，重接后已到 v2，退押仍属于 v1。网页不会从这笔旧流水跳到 v2；原接单者可用 `python3 -m yonder attempt 原尝试ID` 核对旧轮。
-- 发单出资和撤单没有对应的接单尝试，`attempt_id` 为 `null`。放弃优先权后撤单，出资和撤单的版本也可能不同。初始金、昵称流水和空结果不附 `event_task`。
+- 发单出资和撤单没有对应的接单尝试，`attempt_id` 为 `null`。放弃优先权后撤单，出资和撤单的版本也可能不同。初始金、赠予流水和空结果不附 `event_task`。
 
 `amount_g` 是转账金额，始终为正。`available_delta_g` 和 `escrow_delta_g` 是这一笔对**本人**可用余额和托管金额的变动，不是余额。以[三人协作](opportunities.md)中 B 验收 C 的子单为例，按同一个结案事件查：
 

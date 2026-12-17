@@ -7,12 +7,12 @@ import sqlite3
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from .common import digest, encode, invite_file, normalize_name, private_file
+from .common import digest, encode, invite_file, private_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
-SCHEMA_VERSION = 80  # Storage layout, independent of policy and contract revisions.
+SCHEMA_VERSION = 81  # Storage layout, independent of policy and contract revisions.
 INCOME_POLICY = 'income-test-v1'
 CONTRACT_RULES = 'settlement-v1'
 
@@ -25,7 +25,7 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat(timespec='microseconds')
 
 
-def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=(), public_fund_g=0,
+def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
                daily_g=DAILY_G, unclaimed_cap_g=UNCLAIMED_CAP_G,
                asset_limit_g=ASSET_LIMIT_G, gift_threshold_g=GIFT_THRESHOLD_G):
     amounts = (grant_g, daily_g, unclaimed_cap_g, asset_limit_g, gift_threshold_g)
@@ -35,9 +35,6 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=(), p
         raise ValueError('public fund must be whole nonnegative G and leave room for the founding grant')
     if gift_threshold_g <= asset_limit_g:
         raise ValueError('gift threshold must exceed UBI asset limit')
-    rare = [normalize_name(raw) for raw in rare_names]
-    if len({key for key, _ in rare}) != len(rare):
-        raise ValueError('duplicate rare nickname')
     directory.mkdir(mode=0o700)
     bootstrap = invite_file(directory / 'root.invite', create=True)
     path = directory / DB_NAME
@@ -54,8 +51,6 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=(), p
                    (uid(), uid(), INCOME_POLICY, CONTRACT_RULES, public_fund_g, *amounts, now))
         db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (uid(), digest(bootstrap), now))
         db.execute("INSERT INTO accounts VALUES ('issuance','issuance',NULL)")
-        db.execute("INSERT INTO accounts VALUES ('name_fees','name_fees',NULL)")
-        db.execute("INSERT INTO accounts VALUES ('memory_fees','memory_fees',NULL)")
         db.execute("INSERT INTO accounts VALUES ('public_fund','public_fund',NULL)")
         if public_fund_g:
             seed = uid()
@@ -63,8 +58,6 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, rare_names=(), p
                           VALUES (?,'seed-fund','public_fund',?,?)''',
                        (seed, now, encode({'amount_g': public_fund_g}).decode()))
             transfer(db, seed, 'seed_fund', 'public_fund', 'issuance', 'public_fund', public_fund_g)
-        db.executemany('INSERT INTO rare_names(name_key,name,auction_id) VALUES (?,?,?)',
-                       ((key, name, uid()) for key, name in rare))
         check_database(db)
         db.commit()
 

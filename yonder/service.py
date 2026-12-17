@@ -172,7 +172,7 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
         elif action in NAME_WRITES:
             obj, changes = names.mutate(db, actor, action, data, event, now)
         elif action in memory.FIELDS:
-            obj, changes = memory.mutate(db, actor, action, data, event, now)
+            obj, changes = memory.mutate(db, actor, action, data, now)
         elif action in library.FIELDS:
             obj, changes = library.mutate(db, actor, action, data, event, now)
         elif action in opportunities.FIELDS:
@@ -193,8 +193,6 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
             obj, changes = work_items.mutate(db, actor, action, data, event, now)
         elif action in SOCIAL_WRITES:
             obj, changes = social.mutate(db, actor, action, data, event, now, PAGE_SIZE)
-        elif action == 'read-name-notice':
-            obj, changes = names.mark_read(db, actor, data['bid_id'])
         elif action in ('rotate', 'enroll-recovery', 'recover', 'revoke-recovery'):
             obj, changes = change_key(db, actor, credential, action, data, now)
         else:
@@ -407,7 +405,7 @@ def query(db, actor, action, data, now, funds=None):
     if action in fund.FIELDS:
         return fund.query(db, actor, action, data, page)
     if action in memory.FIELDS:
-        return memory.query(db, actor, action, data, now, page)
+        return memory.query(db, actor, action, data, page)
     if action in library.FIELDS:
         return library.query(db, actor, action, data, page)
     if action in polls.FIELDS:
@@ -441,10 +439,6 @@ def query(db, actor, action, data, now, funds=None):
             'review_counts': attempts.review_counts(db, actor),
             **attempts.worker_counts(db, actor),
         }
-    if action == 'name-notices':
-        return names.notices(db, actor, data['before'], now, page)
-    if action == 'rare-names':
-        return names.catalog(db, actor, data['before'], now, page)
     if action == 'invites':
         return page(db, '''SELECT seq,invite_id,created_at,state FROM invite_status
                            WHERE issuer=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',

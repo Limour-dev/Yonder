@@ -27,7 +27,7 @@ SCOPES = {
                'open-work', 'claim-work', 'renew-work', 'update-work', 'review-work', 'work-dependency',
                'invite-work', 'join-work', 'checkpoint-work', 'offer-transfer', 'accept-transfer',
                'publish-profile', 'publish-article', 'ask', 'answer'},
-    'trade': {'post', 'take', 'sponsor', 'gift', 'bid-name', 'post-bounty', 'enter-bounty',
+    'trade': {'post', 'take', 'sponsor', 'gift', 'post-bounty', 'enter-bounty',
               'delegate', 'proxy-submit', 'proxy-extend'},
 }
 JOINS = ''' FROM reports r LEFT JOIN rulings d USING(report_id)

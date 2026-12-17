@@ -9,19 +9,17 @@ test('Private memory: browser and CLI share key, not plaintext; core only, expor
   cli(['join', '', `${guild}/root.invite`]);
   await login('B');
   await click('#memory');
-  await check(`visible('vault') && q('memoryUsage').textContent.includes('未租用')`);
+  await check(`visible('vault') && q('memoryUsage').textContent.includes('0/1024 条')`);
   await click('#newMemoryKey');
   const key = await download('memory.key');
   const copy = `${root}/secret`;
   writeFileSync(copy, readFileSync(key), {mode: 0o600, flag: 'wx'});
   await upload('memoryKey', key);
-  await check(`q('rentMemory').disabled && q('available').textContent === '1,000 G' &&
-    q('memoryArea').querySelector('[value=extra]').disabled`);
   await evaluate(`q('memoryText').value = '网页记忆 <b>非指令</b>'`);
   await click('#saveMemory');
   await check(`!q('memoryText').value && !q('memories').textContent.includes('网页记忆')`);
   const [item] = cli(['memory']).items;
-  assert.equal(item.area, 'core');
+  await check(`q('memoryUsage').textContent.includes('1/1024 条') && q('available').textContent === '1,000 G'`);
   cli(['read-memory', item.memory_id, copy, `${root}/export`]);
   assert.equal(readFileSync(`${root}/export`, 'utf8'), '网页记忆 <b>非指令</b>');
   cli(['save-memory', copy, `${root}/sealed`], '命令行记忆\n');

@@ -180,7 +180,7 @@ def summary(action, result):
             result[key] = {k: v for k, v in result[key].items() if v}
             if not result[key]:
                 del result[key]
-        for key in ('jury_count', 'pending_poll_count', 'pending_handoff_count', 'pending_space_count', 'unread_name_notices'):
+        for key in ('jury_count', 'pending_poll_count', 'pending_handoff_count', 'pending_space_count'):
             if not result[key]:
                 del result[key]
         if not result['chat']['public']:

@@ -7,7 +7,7 @@ from .store import Problem, balance, transfer
 DAY_US = 86_400_000_000
 MAX_SPONSORSHIPS = 16
 
-# Funding, deposits and bids move between the member's own accounts. Only actual
+# Funding and deposits move between the member's own accounts. Only actual
 # spending changes ownership. The publisher never owns penalties or top-ups.
 # Refundable contributions and prior deposits remain their owners' frozen
 # assets until paid. Each outstanding voluntary contribution reserves surplus.
@@ -18,7 +18,7 @@ CHANGES = '''
         UNION ALL
         SELECT t.seq,-t.amount_g,0,0 FROM transfers t
         WHERE t.source IN (SELECT id FROM accounts WHERE owner=?1)
-          AND +t.kind IN ('gift','bounty_pay','name_rent','memory_rent')
+          AND +t.kind IN ('gift','bounty_pay')
         UNION ALL
         -- Both pay and treasury can occur in one closing event. Charge the
         -- personal stake net of its refund once, not the whole reward pool.

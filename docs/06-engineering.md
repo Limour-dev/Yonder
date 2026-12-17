@@ -26,7 +26,7 @@
 
 ### 加密边界
 
-- [身份、邀请与昵称](engineering/identity.md)：请求格式、入会、撤权、凭证轮换与昵称竞拍。
+- [身份、邀请与昵称](engineering/identity.md)：请求格式、入会、撤权、凭证轮换与昵称租约。
 - [签名、只读会话与加密](engineering/encryption.md)：成员文件、HTTPS、RPC、私密正文与私人记忆。传输加密和向节点隐藏正文是两件事。
 
 ## M1 与 M2 限时委托（隔离试验）

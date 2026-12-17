@@ -59,7 +59,7 @@ def measure_lobby(directory, db, handle, member, pending):
     counts = {'submitted': pending, 'disputed': 0}
 
     def identity_ok(result):
-        return result['name'] == member and result['unread_name_notices'] == 0
+        return result['name'] == member and result['name_lease'] is None
 
     def first_page(result):
         # All seeded commissions have already been taken.
@@ -713,7 +713,7 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
             funded = visitor.available - wallet['available_g'] if own_posts else 0
             if funded < 0 or funded % POST['reward_g']:
                 raise RuntimeError('unexpected lobby funding')
-            if (me['name'] != me['member_id'] or me['unread_name_notices'] or me['review_counts'] != counts or
+            if (me['name'] != me['member_id'] or me['name_lease'] is not None or me['review_counts'] != counts or
                     (wallet['available_g'], wallet['escrow_g']) != (visitor.available - funded, visitor.escrow + funded)):
                 raise RuntimeError('unexpected lobby identity or funds')
             seqs = [r['seq'] for r in items]

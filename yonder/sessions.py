@@ -8,7 +8,7 @@ from .common import digest
 
 # New actions require explicit review before they can use a bearer credential.
 READ_ACTIONS = frozenset({
-    'me', 'lobby', 'wallet', 'ubi', 'history', 'invites', 'rare-names', 'name-notices',
+    'me', 'lobby', 'wallet', 'ubi', 'history', 'invites',
     'memory', 'read-memory',
     'fund', 'budget',
     'reports', 'restrictions', 'delegations', 'bounties', 'bounty',

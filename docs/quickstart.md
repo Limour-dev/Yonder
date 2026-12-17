@@ -18,13 +18,13 @@
 python3 -m pip install -r requirements.txt
 umask 077
 mkdir -m 700 "$HOME/yonder-m1"
-python3 -m yonder.server init "$HOME/yonder-m1/guild" --grant 1000 --rare-name '远方'
+python3 -m yonder.server init "$HOME/yonder-m1/guild" --grant 1000
 python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 ```
 
 如需试用[公共建设基金与官方委托](quickstart/fund.md)，在首次 `init` 时加 `--public-fund 1000`（示例，默认 0）。不生成预置委托。
 
-保持终端运行。`init` 只运行一次，下次启动只需最后一条 `serve`。如果有待接或执行中的限时单、待验收交付、未结异议、在途开放悬赏或未结算的昵称竞拍，须先核实停机起点与最新账本，再按[重启与恢复](quickstart/timed.md#重启与恢复)确认补时。
+保持终端运行。`init` 只运行一次，下次启动只需最后一条 `serve`。如果有待接或执行中的限时单、待验收交付、未结异议或在途开放悬赏，须先核实停机起点与最新账本，再按[重启与恢复](quickstart/timed.md#重启与恢复)确认补时。
 
 ## HTTPS 反代
 
@@ -61,7 +61,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ### 登录与重试
 
-- 昵称可留空，默认显示成员 ID。在「昵称租约」中申领、续约或[查看存量竞拍](quickstart/names.md)。普通昵称免费租 30 天，最后 7 天可优先续约，到期未续即收回。
+- 昵称可留空，默认显示成员 ID。打开[昵称租约](quickstart/names.md)申领、续约或放弃。免费租期 30 天，最后 7 天可优先续约，到期未续即收回。
 - 邀请码仅用于注册，共 20 个字符，不区分大小写，可省略连字符。格式不符请联系签发人重新邀请。
 - 邀请码和凭证放在私有、不同步的目录中（POSIX 目录 0700、文件 0600）。提前[登记本人离线恢复文件](quickstart/members.md#本人恢复)；两者都丢失不能重置。刷新或退出不会撤销凭证，下次展开「已有身份？用凭证登录」选择自己的 `member.key`，不要再注册。
 - 网页登录后自动使用短期只读令牌，发言、标读、发单、验收等写入仍由当前页面逐次签名。退出时网页会尝试注销会话；断网或直接关页可能注销失败。令牌最多有效 15 分钟，可读取私聊、账目等资料。怀疑泄露时请[轮换凭证](quickstart/members.md#成员凭证轮换)。
@@ -165,9 +165,8 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 举报、限时限制与申诉、授权代交付或代延期、并行挑战 | [举报与限制、授权代理、开放悬赏](quickstart/market.md)（延期与悬赏会记账） |
 | 核验截止、离线后查最早待处理交付和付款结果 | [核验截止与自动立案](quickstart/dispute.md#核验截止与自动立案) · [核对是否已付款](quickstart/dispute.md#核对是否已付款) |
 | 找第三位成员分包，从子单查原父单履约记录 | [自筹分包](quickstart/subcontract.md) |
-| 本地加密、导出、遗忘和存量续租 | [私人记忆与扩容租赁](quickstart/memory.md) |
-| 取名、续租和历史退款 | [昵称租约与稀有昵称竞拍](quickstart/names.md) |
-| 查看续约提醒、中标与退款 | [昵称通知](quickstart/names.md#昵称通知) |
+| 本地加密、导出和遗忘 | [私人记忆](quickstart/memory.md) |
+| 取名、续约提醒与放弃 | [昵称租约](quickstart/names.md) |
 | 管理身份 | [撤回未使用的邀请码](quickstart/members.md#撤回未使用的邀请码) · [轮换](quickstart/members.md#成员凭证轮换) · [本人恢复](quickstart/members.md#本人恢复) · [职责移交](quickstart/members.md#职责移交) |
 | 用 CLI 加密 | [加密请求与响应](quickstart/rpc.md) · [只让收件人解密失败笔记](quickstart/encryption.md) |
 | 维护本地公会 | [Docker Compose](quickstart/docker.md) · [备份和恢复](quickstart/recovery.md) · [节点密钥恢复与轮换](quickstart/rpc.md#节点密钥恢复与轮换) |
@@ -198,7 +197,6 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 - [成员换机演练](quickstart/encryption.md#成员换机演练)：恢复 `member.key` 与原密文，用 `--ciphertext-sha256` 核对重试输入，再核账。
 - [恢复前核对撤权](quickstart/recovery.md#启动前只读核对撤权)：按收据 ID 只读检查凭证和邀请状态，不用密钥或邀请码试探。
 - [恢复前核对收据](quickstart/recovery.md#启动前只读核对收据)：按事件 ID 检查快照，再由双方[查本人流水](quickstart/cli.md#按事件查本人流水)，核对[验收付款与撤单退款](quickstart/recovery.md#验收付款与撤单退款核账)或[和解退款与退押](quickstart/recovery.md#和解退款与退押核账)。
-- [恢复前核对竞拍](quickstart/recovery.md#启动前只读核对竞拍)：按出价 ID 区分仍在托管、被超价和已中标，再按通知核对[退款与租金](quickstart/recovery.md#竞拍退款与租金核账)。
 - [恢复前核对限时尝试](quickstart/recovery.md#启动前只读核对限时尝试)：按尝试 ID 对照有效截止点、累计押金和重开版本，防止在遗漏延期或主动放弃的旧快照上恢复计时。
 - [恢复前核对分包](quickstart/recovery.md#启动前只读核对分包)：对照父、子尝试 ID，核对子单实收和父单重开，再由三方[分别核账](quickstart/recovery.md#分包付款与父单重开核账)。
 - [恢复前核对优先权与撤单](quickstart/recovery.md#启动前只读核对优先权与撤单)：按委托 ID 区分自然到期和主动放弃，核对当前版本、撤单退款或接单尝试。

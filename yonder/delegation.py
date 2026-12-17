@@ -48,7 +48,7 @@ def grant(db, actor, data, event, now, row):
     if (agent in (actor, row['publisher']) or 'member_filter' in terms or 'official' in terms
             or jury_pool.judging_tree(db, row['task_id'], agent)
             or not db.execute('SELECT 1 FROM members WHERE id=?', (agent,)).fetchone()):
-        raise Problem('forbidden', 'choose an independent agent on an unrestricted, non-official task without named jurors', 403)
+        raise Problem('forbidden', 'choose an independent agent on an unrestricted, non-official task', 403)
     amount = data.get('add_deposit_g', 0)
     if permission == 'extend':
         if amount != row['total_deposit_g']:

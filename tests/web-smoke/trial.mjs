@@ -90,7 +90,7 @@ async function browser(t, home) {
 export async function trial(t, policy = []) {
   const root = mkdtempSync('/tmp/yonder-test-');
   const guild = `${root}/guild`;
-  execFileSync('python3', ['-m', 'yonder.server', 'init', guild, '--grant', '1000', '--rare-name', '远方', ...policy]);
+  execFileSync('python3', ['-m', 'yonder.server', 'init', guild, '--grant', '1000', ...policy]);
   let server, url;
   async function start(...args) {
     server = spawn('python3', ['-m', 'yonder.server', 'serve', guild, '--port', '0', ...args]);

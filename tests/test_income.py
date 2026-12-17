@@ -1,7 +1,5 @@
 """Single-node test G: ownership intervals, issuance, transfers and recovery."""
 
-from unittest.mock import patch
-
 from tests.client import ClientCase
 from tests.contracts import ContractCase, DURATION, POST, at
 from tests.guild import GuildTest
@@ -138,9 +136,7 @@ class CoincidentLimits(GuildTest):
 
 class Thresholds(ContractCase):
     policy = dict(asset_limit_g=1005, gift_threshold_g=1100)
-    rare_names = ('rare',)
 
-    @patch('yonder.memory.NEW_RENTALS_OPEN', True)
     def test_cap_and_resumption_after_spending_not_escrow(self):
         self.start_contract(DURATION)
         self.now = at(DAY)
@@ -152,20 +148,12 @@ class Thresholds(ContractCase):
         self.assertEqual(self.call(self.b, 'ubi')['pending_g'], 5)
         self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 1000)
         self.call(self.a, 'claim-ubi', dict(amount_g=5))
-        self.call(self.a, 'rent-memory', dict(lease_id='0'*32, price_g=10))
+        post = self.call(self.a, 'post-bounty', dict(title='job', criteria='text', reward_g=10))
+        entry = self.call(self.b, 'enter-bounty', dict(bounty_id=post['bounty_id'], body='done'))
+        self.call(self.a, 'award-bounty', dict(bounty_id=post['bounty_id'], entry_id=entry['entry_id']))
         self.now = at(100 * DAY + DAY // 2)
         self.assertEqual(self.call(self.a, 'ubi')['pending_g'], 5)
         self.assert_ledger(2005)
-
-    @patch('yonder.names.BIDDING_OPEN', True)
-    def test_bid_stays_owned_until_rent(self):
-        auction = self.call(self.b, 'rare-names', dict(before=0))['items'][0]['auction_id']
-        self.call(self.b, 'bid-name', dict(auction_id=auction, amount_g=30))
-        self.now = at(DAY)
-        self.assertEqual(self.call(self.b, 'ubi')['pending_g'], 5)
-        self.call(None, 'scan')
-        self.now = at(2 * DAY)
-        self.assertEqual(self.call(self.b, 'ubi')['pending_g'], 15)
 
     def test_gifts_cross_thresholds_and_retain_earned_income(self):
         self.start_contract({})

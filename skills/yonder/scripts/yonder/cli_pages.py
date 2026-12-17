@@ -57,8 +57,6 @@ def pages(commands):
                               ('postings', 'open and in-progress jobs I published'),
                               ('reviews', 'pending submissions and disputes on jobs I published'),
                               ('outcomes', 'closed jobs I published, refunds and payouts'),
-                              ('rare-names', 'rare nickname auctions and deadlines'),
-                              ('name-notices', 'my nickname renewal reminder and auction results'),
                               ('invites', 'my issued invitations and their status'),
                               ('memory', 'my private entry IDs, storage usage and rental terms'),
                               ('failures', 'failure notes visible to me for one task')]:

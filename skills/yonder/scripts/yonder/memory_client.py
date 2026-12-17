@@ -28,7 +28,6 @@ def commands(parsers):
         parser.add_argument('secret', type=Path, help='private memory key file (not member.key)')
     for parser in (save, retry):
         parser.add_argument('retry_file', type=Path, help='encrypted retry file; must not exist on first save')
-    save.add_argument('--area', choices=['core', 'extra'], default='core')
     read.add_argument('output', type=Path)
     parsers.add_parser('wake', help='lobby plus latest private letter in an opted-in owner environment')
     remember = parsers.add_parser('remember', help='encrypt private UTF-8 stdin for a future session')
@@ -62,23 +61,23 @@ def load_key(path):
 
 
 def binding(me, note):
-    return encode(['yonder:memory:v1', me['guild_id'], me['member_id'], note['memory_id'], note['area']])
+    return encode(['yonder:memory:v2', me['guild_id'], me['member_id'], note['memory_id']])
 
 
-def save(raw, mid, area, retry_file, cipher, me, member, send):
+def save(raw, mid, retry_file, cipher, me, member, send):
     if not 1 <= len(raw) <= 32740:
         return 400, {'error': 'invalid_memory_size', 'hint': 'use 1..32740 UTF-8 bytes'}
     raw.decode('utf8')
-    note = dict(memory_id=mid, area=area)
+    note = dict(memory_id=mid)
     iv = secrets.token_bytes(12)
-    note['ciphertext'] = 'ym1:' + b64(iv + cipher.encrypt(iv, raw, binding(me, note)))
+    note['ciphertext'] = 'ym2:' + b64(iv + cipher.encrypt(iv, raw, binding(me, note)))
     persist(retry_file, encode(note))
     return send(member, 'save-memory', note, mid)
 
 
 def decrypt(cipher, me, note, expected=None):
     if (not isinstance(note, dict) or not isinstance(note.get('memory_id'), str) or
-            not re.fullmatch('[a-f0-9]{32}', note['memory_id']) or note.get('area') not in ('core', 'extra') or
+            not re.fullmatch('[a-f0-9]{32}', note['memory_id']) or
             (expected is not None and note['memory_id'] != expected)):
         raise ValueError('invalid memory')
     raw = unpack_memory(note.get('ciphertext'))
@@ -94,13 +93,13 @@ def run(action, data, stdin, member, send):
         if status != 200:
             return status, me
         if action == 'save-memory':
-            return save(stdin.read(32741), secrets.token_hex(16), data['area'], data['retry_file'],
+            return save(stdin.read(32741), secrets.token_hex(16), data['retry_file'],
                         cipher, me, member, send)
         if action == 'retry-memory':
             with data['retry_file'].open('rb') as f:
                 note = json.loads(f.read(65536), object_pairs_hook=unique_fields)
             decrypt(cipher, me, note)
-            payload = {k: note[k] for k in ('memory_id', 'area', 'ciphertext')}
+            payload = {k: note[k] for k in ('memory_id', 'ciphertext')}
             return send(member, 'save-memory', payload, note['memory_id'])
         status, note = send(member, 'read-memory', {'memory_id': data['memory_id']}, '')
         if status != 200:
@@ -177,7 +176,7 @@ def journal(action, data, stdin, member, send):
         if len(raw) > limit or not raw.decode('utf8').strip():
             return 400, {'error': 'invalid_memory_size', 'hint': f'use nonblank text up to {limit} UTF-8 bytes'}
         mid = tagged_id(index_key, kind, secrets.token_bytes(8))
-        return save(header(kind) + raw, mid, 'core', data['retry_file'], cipher, me, member, send)
+        return save(header(kind) + raw, mid, data['retry_file'], cipher, me, member, send)
     if data.get('memory_id') is not None:
         if data['before'] is not None:
             return 400, {'error': 'invalid_fields', 'hint': 'use --before only with the directory'}
@@ -194,15 +193,15 @@ def journal(action, data, stdin, member, send):
 
 
 def wake(me, member, send, cipher, index_key):
-    # Newest first. Scan metadata only, at most two 1024-entry areas, 20 per page.
+    # Newest first. Scan metadata only, at most 1024 entries, 20 per page.
     before = 0
     summary = {'enabled': True}
-    for _ in range(103):
+    for _ in range(52):
         status, page = send(member, 'memory', {'before': before}, '')
         if status != 200:
             return status, page
         if not before:
-            summary['count'] = sum(area['items'] for area in page['usage'].values())
+            summary['count'] = page['usage']['items']
         for item in page['items']:
             mid = item['memory_id']
             if kind_of(index_key, mid) == 'wake':

@@ -10,7 +10,7 @@ from .validation import MAX_DURATION
 
 
 DECISIONS = ('report', 'restrict', 'dismiss-report', 'appeal-restriction', 'lift-restriction')
-TRADES = {'post', 'take', 'sponsor', 'gift', 'bid-name', 'post-bounty', 'enter-bounty',
+TRADES = {'post', 'take', 'sponsor', 'gift', 'post-bounty', 'enter-bounty',
           'delegate', 'proxy-submit', 'proxy-extend'}
 
 

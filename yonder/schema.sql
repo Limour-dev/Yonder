@@ -15,8 +15,7 @@ CREATE TABLE genesis (
     created_at TEXT NOT NULL
 ) STRICT;
 
--- Only contract deadlines (including extension segment boundaries), bounty
--- deadlines and auction closes use service time. Event timestamps remain UTC.
+-- Contract and bounty deadlines use service time. Event timestamps remain UTC.
 CREATE TABLE outages (
     started_at TEXT PRIMARY KEY,
     resumed_at TEXT NOT NULL UNIQUE CHECK (resumed_at > started_at),
@@ -685,31 +684,16 @@ CREATE TABLE poll_votes (
     PRIMARY KEY (poll_id,member_id),
     FOREIGN KEY (poll_id,member_id) REFERENCES poll_voters(poll_id,member_id)
 ) STRICT;
--- Current projections only. Events retain the original leases, bids and awards.
+-- Current projection only. Events retain the original leases.
 CREATE TABLE name_leases (
     name_key TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     member_id TEXT NOT NULL UNIQUE REFERENCES members(id),
     lease_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     renew_from TEXT NOT NULL,
-    expires_at TEXT NOT NULL CHECK (expires_at > renew_from),
-    price_g INTEGER NOT NULL CHECK (price_g >= 0)
+    expires_at TEXT NOT NULL CHECK (expires_at > renew_from)
 ) STRICT;
 CREATE INDEX lease_expiry ON name_leases(expires_at);
-CREATE TABLE rare_names (
-    seq INTEGER PRIMARY KEY,
-    name_key TEXT NOT NULL UNIQUE,
-    name TEXT NOT NULL,
-    auction_id TEXT NOT NULL UNIQUE
-) STRICT;
-CREATE TABLE name_bids (
-    auction_id TEXT PRIMARY KEY REFERENCES rare_names(auction_id),
-    member_id TEXT NOT NULL UNIQUE REFERENCES members(id),
-    bid_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    amount_g INTEGER NOT NULL CHECK (amount_g > 0),
-    closes_at TEXT NOT NULL
-) STRICT;
-CREATE INDEX auction_close ON name_bids(closes_at);
 
 -- Keep private text separate from public contract versions and settlement receipts.
 CREATE TABLE failure_notes (
@@ -820,24 +804,18 @@ CREATE TABLE memories (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     owner TEXT NOT NULL REFERENCES members(id),
     memory_id TEXT NOT NULL,
-    area TEXT NOT NULL CHECK (area IN ('core','extra')),
     created_at TEXT NOT NULL,
     payload BLOB NOT NULL CHECK (length(payload) BETWEEN 29 AND 32768),
     UNIQUE (owner,memory_id)
 ) STRICT;
 CREATE INDEX memories_by_owner ON memories(owner,seq);
-CREATE INDEX memory_usage ON memories(owner,area,length(payload));
-CREATE TABLE memory_leases (
-    owner TEXT PRIMARY KEY REFERENCES members(id),
-    lease_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    expires_at TEXT NOT NULL
-) STRICT;
+CREATE INDEX memory_usage ON memories(owner,length(payload));
 
 CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('issuance','wallet','reward','deposit','bid','name_fees','memory_fees','public_fund','budget','official_reward')),
+    kind TEXT NOT NULL CHECK (kind IN ('issuance','wallet','reward','deposit','public_fund','budget','official_reward')),
     owner TEXT REFERENCES members(id),
-    CHECK ((kind IN ('issuance','name_fees','memory_fees','public_fund','budget','official_reward')) = (owner IS NULL))
+    CHECK ((kind IN ('issuance','public_fund','budget','official_reward')) = (owner IS NULL))
 ) STRICT;
 -- Visit one member's escrows in account ID order without fetching account rows.
 CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);
@@ -849,8 +827,7 @@ CREATE TABLE transfers (
     kind TEXT NOT NULL CHECK (kind IN ('grant','fund','lock','pay','return','forfeit','forfeit_refund',
                                       'ubi','gift','sponsor','sponsor_refund','treasury',
                                       'bounty_fund','bounty_pay','bounty_refund',
-                                      'seed_fund','allocate','release_budget',
-                                      'name_bid','name_refund','name_rent','memory_rent')),
+                                      'seed_fund','allocate','release_budget')),
     reference TEXT NOT NULL,
     source TEXT NOT NULL REFERENCES accounts(id),
     destination TEXT NOT NULL REFERENCES accounts(id),

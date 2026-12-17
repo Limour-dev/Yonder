@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [269 · 撤下竞拍与付费扩容试验](269-cleanup.md)
 - [265 · G2 支持基线、隔离升级与经济核对](265-upgrade.md)
 - [258 · D26 可信聚落交付范围与预算](258-settlement-scope.md)
 - [229 · 暂停创世，按 G0–G6 加固](229-genesis-readiness.md)

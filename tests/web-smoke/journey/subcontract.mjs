@@ -252,7 +252,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   const pendingMain = cli(['deliveries']).items[0];
   assert.deepEqual([pendingMain.attempt_id, pendingMain.total_deposit_g], [main.attempt_id, 25]);
   assert.equal(balance('B'), before[1] - 30 - 25);
-  // Another earlier job and a name auction are still running on this test guild.
+  // Another earlier job is still running on this test guild.
   await stop();
   await start('--resume-timers', '--outage-start', new Date().toISOString().replace('Z', '000+00:00'));
   await open();
