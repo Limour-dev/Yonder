@@ -2,9 +2,11 @@
 
 from functools import partial
 import shutil
+import subprocess
+import sys
 
 from tests.client import ClientCase
-from yonder import server
+from yonder import server, store
 from yonder.store import DB_NAME, initialize
 
 
@@ -37,6 +39,45 @@ class RecoveryCase(ClientCase):
 
 
 class NodeRecovery(RecoveryCase):
+    def test_wrong_bid_reference_blocks_inspect_backup_and_startup_sweep(self):
+        self.start_source()
+        self.cli('A', 'join', '', self.guild / 'root.invite')
+        auction = self.cli('A', 'rare-names')['items'][0]['auction_id']
+        bid = self.cli('A', 'bid-name', auction, '--amount', '40', '--key', 'bid')['event_id']
+        good = self.root / 'good'
+        self.server_command('backup', self.guild, good)
+        self.stop()
+        restored = self.restore(good)
+        self.assertEqual(self.inspect(restored)['auctions']['due_count'], 1)
+        with store.connect(restored) as db:
+            guard = db.execute("SELECT sql FROM sqlite_master WHERE name='immutable_transfers_UPDATE'").fetchone()[0]
+            db.execute('DROP TRIGGER immutable_transfers_UPDATE')
+            db.execute("UPDATE transfers SET reference='private-marker' WHERE kind='name_bid'")
+            db.execute(guard)
+            store.check_database(db)
+        before = (restored / DB_NAME).read_bytes()
+        target = self.root / 'rejected'
+        for args in [('inspect', restored, '--bid-id', bid), ('backup', restored, target),
+                     ('serve', restored, '--port', '0'), ('serve', restored, '--port', '0', '--resume-timers')]:
+            with self.subTest(command=args[0]):
+                result = subprocess.run([sys.executable, '-m', 'yonder.server', *args], capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, b'')
+                self.assertEqual(result.stderr, b'error: ledger audit failed: receipt mismatch at transfer 2\n')
+                self.assertFalse(target.exists())
+                self.assertEqual((restored / DB_NAME).read_bytes(), before)
+        with store.connect(restored, readonly=True) as db:
+            self.assertEqual(db.execute('SELECT bid_id FROM name_bids').fetchone()[0], bid)
+            self.assertEqual(store.balance(db, 'bid:' + bid), 40)
+        # Retry from a new copy of the last good backup, never by editing the failed one.
+        restored.rename(self.root / 'quarantine')
+        retry = self.restore(good)
+        self.assert_resume_required(retry)
+        self.start(retry, '--resume-timers')
+        self.stop()
+        self.assertEqual(self.inspect(retry, '--bid-id', bid)['bid_states'], {bid: 'won'})
+        self.assertEqual(self.inspect(good, '--bid-id', bid)['bid_states'], {bid: 'pending_award'})
+
     def test_select_snapshot_resume_and_replay(self):
         self.start_source()
         a = self.cli('A', 'join', '', self.guild / 'root.invite')
@@ -95,6 +136,7 @@ class NodeRecovery(RecoveryCase):
         self.assertEqual(current['invite_states'], {invite: 'revoked'})
         self.assertEqual(current['bid_states'], {low: 'outbid', high: 'pending_award'})
         for report, receipt, bid, deposit in [(earlier, take, 40, 100), (current, extension, 70, 200)]:
+            self.assertEqual(report['issued_g'], 2000)
             self.assertEqual((report['node_id'], report['guild_id']), (a['node_id'], a['guild_id']))
             self.assertEqual(report['auctions'], dict(active_count=1, due_count=1, escrow_g=bid,
                                                       earliest_close_at=top['closes_at']))

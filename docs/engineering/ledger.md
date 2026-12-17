@@ -16,6 +16,7 @@
 - `balance` 从 `transfers` 的 `source`、`destination` 两个索引读取单个账户的负、正分录，按唯一的 `seq` 合并后由 SQLite 做整数求和。账户余额受总发行量限制，累计借方、贷方各自的总量则没有这个界限；不可先分两边求和再相减，也不使用浮点 `total()`。
 - `wallet` 在同一只读事务内查询可用余额和托管合计。`escrow_balance` 用一条 SQL 按 `accounts.owner` 选取本人的非钱包账户，对每个赏金、押金和竞拍托管按上述顺序求净余额，再合计。没有托管时返回 0。已清零账户仍参与计算，不依赖任务或竞拍状态推断余额。
 - 钱包查询使用覆盖索引：`accounts_by_owner(owner,id,kind)` 可按本人取出托管账户 ID 和类别；`by_source(source,seq,amount_g)` 和 `by_destination(destination,seq,amount_g)` 直接提供流水序号和金额。`seq` 位于金额前，便于按流水顺序合并和按游标查历史。不缓存余额；索引也占用磁盘并在开户和记账时维护。
+- [恢复检查](recovery.md)用 [audit.py](../../yonder/audit.py) 按 `transfers.seq` 从零重放整数流水，与按 `events.rowid` 追加顺序读取的资金收据和业务记录核对。先独立重建逐户余额、在途托管和个人所有权，再比对上述查询以及预算和保障查询。`issued_g` 是净发行量，不含尚未领取的权益。审计依赖当前库的事件相对顺序，不能证明宿主未改写历史或快照没有遗漏后续提交。
 
 ## 流水与收付核对
 

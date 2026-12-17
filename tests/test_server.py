@@ -78,8 +78,9 @@ class ServerLifetime(Loopback):
             with self.assertRaisesRegex(sqlite3.OperationalError, 'startup scan'):
                 await self.app.serve('127.0.0.1', 0)
             start.assert_not_called()
-        (event, owner), = trace
-        self.assertEqual(event, 'close')
+        (preflight, reader), (event, owner) = trace
+        self.assertEqual((preflight, event), ('close', 'close'))
+        self.assertIsNot(reader, owner)
         self.assertFalse(owner.is_alive())
 
     async def test_stop_cancels_queued_request_but_waits_for_running_commit(self):
@@ -134,8 +135,11 @@ class ServerLifetime(Loopback):
                 with self.assertRaises(asyncio.CancelledError):
                     await serving
 
-        owner = trace[0][1]
-        self.assertEqual(trace, [('commit', owner), ('commit', owner), ('close', owner)])
+        (preflight, reader), *writes = trace
+        self.assertEqual(preflight, 'close')
+        owner = writes[0][1]
+        self.assertIsNot(reader, owner)
+        self.assertEqual(writes, [('commit', owner), ('commit', owner), ('close', owner)])
         self.assertFalse(owner.is_alive())
         # The lost join response is replayable. The queued post didn't take funds.
         replay = execute(self.app.directory, self.handle, 'join', json.loads(self.join), 'one')

@@ -17,7 +17,7 @@ from unittest.mock import patch
 from tests import backup
 from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import GuildTest, POST, key_hash
-from yonder import server, service, store, transitions
+from yonder import audit, server, service, store, transitions
 from yonder.common import digest, invite_code
 
 
@@ -135,6 +135,20 @@ class AccessRecovery(BackupWindow):
                         self.call(key_hash(), 'join', {'invite': code})
                     self.reject('invalid_invite', key_hash(), 'join', {'invite': code})
                     self.assert_ledger(3000 if state == 'unused' else 2000)
+
+    def test_inspect_issuance_and_receipt_share_read_snapshot(self):
+        invite = self.invitation()
+        event = 'b' * 32
+
+        def join():
+            with patch.object(service, 'uid', return_value=event):
+                self.call(self.c, 'join', invite)
+            return self.now
+
+        before = server.inspect_guild(self.path, clock=join, event_ids=[event])
+        after = server.inspect_guild(self.path, event_ids=[event])
+        self.assertEqual((before['issued_g'], before['event_states']), (2000, {event: 'missing'}))
+        self.assertEqual((after['issued_g'], after['event_states']), (3000, {event: 'present'}))
 
     def test_inspect_uses_one_read_snapshot_and_only_requested_ids(self):
         old = self.call(self.a, 'me')['credential_id']
@@ -736,8 +750,8 @@ class AuctionRecovery(BackupWindow):
     def test_missing_leader_without_refund_or_rent_is_not_a_win(self):
         with store.connect(self.path) as db:
             db.execute('DELETE FROM name_bids')
-        report = server.inspect_guild(self.path, bid_ids=[self.first])
-        self.assertEqual(report['bid_states'], {self.first: 'inconsistent'})
+        with self.assertRaisesRegex(ValueError, 'ledger audit failed: outstanding bids'):
+            server.inspect_guild(self.path, bid_ids=[self.first])
 
 
 class BackupPublication(ContractCase):
@@ -800,20 +814,54 @@ class BackupPublication(ContractCase):
         self.assertEqual(failure.exception.sqlite_errorcode, sqlite3.SQLITE_FULL)
         self.check_retry()
 
-    def test_invalid_copy_fails_real_foreign_key_check(self):
-        check = store.check_database
+    def test_interrupt_during_audit_blocks_all_three_commands(self):
+        def interrupt(db):
+            self.assertTrue(db.in_transaction)
+            self.assertIs(db.row_factory, sqlite3.Row)
+            with self.assertRaisesRegex(sqlite3.OperationalError, 'readonly'):
+                db.execute('DELETE FROM invites WHERE 0')
+            raise KeyboardInterrupt
 
-        def invalidate(snapshot):
-            self.assertFalse(self.target.exists())
-            self.assertEqual(snapshot.execute('SELECT count(*) FROM tasks').fetchone()[0], 2)
-            snapshot.execute('PRAGMA foreign_keys=OFF')
-            snapshot.execute("INSERT INTO invites VALUES ('bad','bad','missing','bad')")
-            snapshot.commit()
-            check(snapshot)
+        for action, options in [('inspect', []), ('backup', [str(self.target)]), ('serve', ['--resume-timers'])]:
+            argv = ['yonder.server', action, str(self.path), *options]
+            with self.subTest(action=action):
+                with (patch.object(sys, 'argv', argv), patch.object(audit, 'verify', interrupt),
+                      patch.object(server.asyncio, 'start_server') as bind, redirect_stderr(StringIO()) as errors,
+                      self.assertRaises(SystemExit) as failure):
+                    server.main()
+                self.assertEqual(failure.exception.code, 130)
+                self.assertEqual(errors.getvalue(), f'{action} interrupted\n')
+                bind.assert_not_called()
+        self.assertEqual(server.inspect_guild(self.path)['issued_g'], 2000)
+        self.check_retry()
 
-        with patch.object(store, 'check_database', invalidate), self.assertRaisesRegex(ValueError, 'database check'):
+    def test_unexpected_projection_error_is_not_a_diagnostic(self):
+        with (patch.object(store, 'wallet', side_effect=RuntimeError('private-marker')),
+              self.assertRaisesRegex(ValueError, '^ledger audit could not complete$')):
             store.backup(self.path, self.target)
         self.check_retry()
+
+    def reject_copy(self, sql, reason):
+        class DamagedCopy(sqlite3.Connection):
+            def backup(db, snapshot):
+                super().backup(snapshot)
+                # Damage only the pending file, before it reopens read-only.
+                self.assertFalse(self.target.exists())
+                snapshot.executescript(sql)
+
+        with (patch.object(sqlite3, 'connect', partial(sqlite3.connect, factory=DamagedCopy)),
+              self.assertRaisesRegex(ValueError, reason)):
+            store.backup(self.path, self.target)
+        self.check_retry()
+
+    def test_invalid_copy_fails_real_foreign_key_check(self):
+        self.reject_copy("PRAGMA foreign_keys=OFF; INSERT INTO invites VALUES ('bad','bad','missing','bad');",
+                         'database check')
+
+    def test_balanced_copy_with_wrong_owner_is_never_published(self):
+        self.reject_copy('''DROP TRIGGER immutable_accounts_UPDATE;
+            UPDATE accounts SET owner=(SELECT id FROM members WHERE id!=accounts.owner)
+            WHERE kind='reward';''', 'ledger audit failed: account kind or owner')
 
     def test_exit_before_validation_leaves_no_loadable_snapshot(self):
         child = subprocess.run(

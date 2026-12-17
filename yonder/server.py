@@ -20,7 +20,7 @@ from .sealed import node_private_key
 from .service import execute
 from .sessions import READ_ACTIONS, ReadSessions
 from .store import ASSET_LIMIT_G, DAILY_G, GIFT_THRESHOLD_G, UNCLAIMED_CAP_G
-from .store import Problem, backup, check_database, connect, initialize, utc_now
+from .store import Problem, backup, check_snapshot, connect, initialize, utc_now
 from .transitions import ACTIVE, expire_due
 from .validation import PAGE_SIZE
 from .writer import Writer
@@ -192,7 +192,13 @@ class GuildServer:
                 settled = 0
                 print('timer storage error:', getattr(err, 'sqlite_errorname', 'unknown'), file=sys.stderr)
 
-    async def serve(self, bind, port):
+    async def serve(self, bind, port, *, resume_timers=False):
+        # Check the actual recovery directory before binding or running any settlement.
+        report = await asyncio.to_thread(inspect_guild, self.directory)
+        timers = ('timers', 'reviews', 'arbitration_timers', 'auctions')
+        if not resume_timers and any(report[key]['active_count'] for key in timers):
+            raise ValueError('timed attempts, review windows, arbitration timers or auctions pending; run inspect and check '
+                             'clock and outage before --resume-timers (downtime counts, funds at risk)')
         clients = Connections(self.dispatch)
         listener = await asyncio.start_server(clients, bind, port, start_serving=False)
         try:
@@ -273,7 +279,7 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
         db.execute('BEGIN')
         identity = db.execute('SELECT node_id, guild_id FROM genesis').fetchone()
         now = clock()
-        check_database(db)
+        issued = check_snapshot(db)
         timers = db.execute(f'''
             SELECT count(*) AS active_count, min(deadline_at) AS earliest_deadline_at,
                    coalesce(sum(total_deposit_g), 0) AS active_deposit_g,
@@ -284,7 +290,7 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
                                         coalesce(sum(amount_g),0) escrow_g,
                                         count(*) FILTER (WHERE closes_at<=?) due_count
                                  FROM name_bids''', (now,)).fetchone()
-        report = dict(identity) | {'as_of': now, 'timers': dict(timers), 'auctions': dict(auctions)}
+        report = dict(identity) | {'as_of': now, 'issued_g': issued, 'timers': dict(timers), 'auctions': dict(auctions)}
         report['reviews'] = dict(db.execute(f'''
             SELECT count(*) active_count,min(claimable_at) earliest_claimable_at,
                    count(*) FILTER (WHERE claimable_at<=?) due_count
@@ -333,7 +339,7 @@ def main():
     init.add_argument('--ubi-limit', type=int, default=ASSET_LIMIT_G, help='stop accruing at this total wealth in G')
     init.add_argument('--gift-threshold', type=int, default=GIFT_THRESHOLD_G, help='only wealth above this line can be given')
     init.add_argument('--rare-name', action='append', default=[], help='reserve nickname for auction (repeatable)')
-    inspect = commands.add_parser('inspect', help='check database, timers and selected IDs without writing')
+    inspect = commands.add_parser('inspect', help='check database, ledger, timers and selected IDs without writing')
     inspect.add_argument('directory', type=Path)
     inspect.add_argument('--credential-id', action='append', default=[], metavar='ID',
                          help='check a credential ID, never a member key (repeatable)')
@@ -386,19 +392,11 @@ def main():
                 if args.rpc_fingerprint is not None and fingerprint(private.public_key()) != args.rpc_fingerprint:
                     raise ValueError('RPC public key fingerprint mismatch')
                 receiver = rpc.Receiver(private)
-            with connect(args.directory) as db:
-                if not args.resume_timers and (db.execute(ACTIVE + ' LIMIT 1').fetchone() or
-                                               db.execute(REVIEW_WINDOWS + ' LIMIT 1').fetchone() or
-                                               db.execute(ARBITRATION_TIMERS + ' LIMIT 1').fetchone() or
-                                               db.execute('SELECT 1 FROM name_bids LIMIT 1').fetchone()):
-                    raise ValueError('timed attempts, review windows, arbitration timers or auctions pending; run inspect and check '
-                                     'clock and outage before --resume-timers (downtime counts, funds at risk)')
             bind = '0.0.0.0' if args.container else '127.0.0.1'
             server = GuildServer(args.directory, receiver, https_proxy=args.https_proxy)
-            asyncio.run(server.serve(bind, args.port))
+            asyncio.run(server.serve(bind, args.port, resume_timers=args.resume_timers))
     except KeyboardInterrupt:
-        if args.action != 'serve':
-            parser.exit(130, f'{args.action} interrupted\n')
+        parser.exit(130, f'{args.action} interrupted\n')
     except (OSError, sqlite3.Error, ValueError, OverflowError) as err:
         parser.exit(1, f'error: {err}\n')
 

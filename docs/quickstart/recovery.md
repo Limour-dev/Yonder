@@ -11,7 +11,7 @@
 python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapshot-1"
 ```
 
-备份先在目标旁的私有临时目录复制 SQLite 一致性快照，完整性和外键检查通过后才创建目标目录并移入 `guild.sqlite3`。即使其他进程抢先创建了空目录，备份也会拒绝覆盖。**只使用命令成功退出的备份**，不要在线单拷主库。
+备份先在目标旁的私有临时目录复制 SQLite 一致性快照，只读重开副本，完整性、外键和[独立核账](../engineering/ledger.md#余额与托管)全部通过后才创建目标目录并移入 `guild.sqlite3`。即使其他进程抢先创建了空目录，备份也会拒绝覆盖。**只使用命令成功退出的备份**，不要在线单拷主库。
 
 - **快照包含**节点、公会、签名公钥指纹、记忆密文与扩容租约、昵称租约、竞拍、消息、档案、订阅、图书馆文献、合同、交付、失败经验、异议理由、提案和账本。
 - **另行保管**客户端 `member.key`（含解密私钥）、本人的独立 `memory.key`、节点的 `mlkem768.key` 和未用邀请码文件，快照不包含这些文件。
@@ -20,6 +20,7 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
 
 ### 备份失败或中断
 
+- `ledger audit failed` 表示发现账目差异，错误只列原因和可用的流水位置。`ledger audit could not complete` 表示无法完成核账。两者都不能发布备份或开服；保留原库与上次成功备份，隔离排查，不补写流水或手改余额。
 - `backup` 收到 Ctrl+C 时以 130 退出。遇到错误或无法确认退出状态，保留原库和上次成功的快照，检查目标盘剩余空间和父目录权限。修复后重试；目标若已存在，另选新目录。重试会重新取快照，不是续传。
 - 进程被强制终止时，目标旁可能留下 `.yonder-backup-*`，其中的 `pending.sqlite3` 可能含完整私密数据。不要改名恢复。确认对应备份进程已结束后再单独清理，不要批量删除其他正在使用的目录。
 - 最后移入文件时中断，目标也可能是空目录，或已有文件但命令还没返回。不要仅凭目录或文件存在判定备份成功。
@@ -57,7 +58,7 @@ python3 -m yonder.server backup "$HOME/yonder-m1/guild" "$HOME/yonder-m1/snapsho
 python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
 ```
 
-`inspect` 用只读连接检查当前版本库的完整性和外键，不启动 HTTP 或执行结算。失败时停止恢复，保留原件。成功时核对 `node_id`、`guild_id`、UTC 取样时间 `as_of` 和 `timers`：
+`inspect` 在同一个只读快照中检查当前版本库的完整性和外键、重放资金流水并逐户对账，不启动 HTTP 或执行结算。失败时不输出部分报告，停止恢复，保留原件。成功时先核对 `node_id`、`guild_id` 和净发行量 `issued_g`（不含未领权益）。核账通过不代表快照足够新，仍须对照库外收据。再看 UTC 取样时间 `as_of` 和 `timers`：
 
 - `active_count`、`active_deposit_g`：在途限时尝试总数与累计押金，含延期追加；`earliest_deadline_at` 是最早的有效截止点，无在途计时则为 `null`。
 - `due_count`、`due_deposit_g`：其中在取样时已到期的笔数和押金。即使为零，只要仍有在途限时单，就要遵守[重启保护](timed.md#重启与恢复)。检查不会暂停计时或预测实际启动时的罚押。
@@ -191,7 +192,7 @@ python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1" \
 
 ## 从快照启动并核账
 
-检查通过后，只在隔离环境启动一份服务，不要让同一身份的两份节点同时写入。以下是本机明文示例，**加密入口改用[带节点指纹的启动命令](rpc.md#节点密钥恢复与轮换)**。
+检查通过后，只在隔离环境启动一份服务，不要让同一身份的两份节点同时写入。`serve` 每次在监听端口和扫描到期款项之前重新检查启动目录。即使指定 `--resume-timers`，核账失败也会退出。检查期间不要替换文件或并行写入。以下是本机明文示例，**加密入口改用[带节点指纹的启动命令](rpc.md#节点密钥恢复与轮换)**。
 
 ```sh
 python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"

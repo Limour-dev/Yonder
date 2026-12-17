@@ -88,10 +88,14 @@ def install_guards(db):
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
 
 
-@contextmanager
 def connect(directory: Path, *, readonly=False):
+    return _connect(directory / DB_NAME, readonly=readonly)
+
+
+@contextmanager
+def _connect(path: Path, *, readonly):
     mode = 'ro' if readonly else 'rw'
-    uri = (directory / DB_NAME).resolve().as_uri() + '?mode=' + mode
+    uri = path.resolve().as_uri() + '?mode=' + mode
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
@@ -104,6 +108,20 @@ def connect(directory: Path, *, readonly=False):
         yield db  # close also rolls back any failed/uncommitted transaction
 
 
+def check_snapshot(db):
+    """Check structure and money on the caller's read snapshot, without exposing raw records."""
+    from . import audit  # the auditor also observes store projections
+
+    check_database(db)
+    try:
+        return audit.verify(db)
+    except audit.AuditError as err:
+        raise ValueError(f'ledger audit failed: {err}') from None
+    except Exception:
+        # SQLite decoding errors and projection exceptions may contain private data.
+        raise ValueError('ledger audit could not complete') from None
+
+
 def backup(directory: Path, target: Path):
     if target.exists() or target.is_symlink():
         raise FileExistsError(f'backup target already exists: {target}')
@@ -111,11 +129,14 @@ def backup(directory: Path, target: Path):
     # nor serve should recognize even a complete but unchecked copy there.
     with TemporaryDirectory(dir=target.parent, prefix='.yonder-backup-') as staging:
         path = Path(staging) / 'pending.sqlite3'
-        with connect(directory) as db:
+        with connect(directory, readonly=True) as db:
             private_file(path).close()
             with closing(sqlite3.connect(path)) as snapshot:
                 db.backup(snapshot)
-                check_database(snapshot)
+        # Audit the completed file, not the live database, which may already be newer.
+        with _connect(path, readonly=True) as snapshot:
+            snapshot.execute('BEGIN')
+            check_snapshot(snapshot)
         # Reserve the name exclusively even if another backup raced the copy.
         # Renaming a directory directly could replace an existing empty one.
         target.mkdir(mode=0o700)
