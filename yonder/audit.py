@@ -45,15 +45,10 @@ class Funding:
     delegable: bool = False
     subcontract: bool = False
     penalty: bool = False
-    panel: dict | None = None
     eligibility: Eligibility | None = None
     submitted_at: str | None = None
     review_until: str | None = None
     version: int = 0
-
-    @property
-    def fallback(self):
-        return self.amount, 0
 
 
 @dataclass
@@ -138,7 +133,7 @@ class Replay:
         self.seq = seq
         self.balances[source] -= value
         self.balances[destination] += value
-        if kind in ('seed_fund', 'treasury'):
+        if kind == 'seed_fund':
             self.public_in += amount
         if src == store.ISSUANCE:
             self.issued += amount
@@ -351,45 +346,34 @@ class Replay:
             self.move('bounty_pay', bounty, pool, author, reward)
         del self.open_bounties[bounty]
 
-    def open_version(self, task, data, at):
+    def open_version(self, task, data, at, *, sponsor_event=None):
         # Check each version when created, including those skipped by the next
         # taker. A priority decline or full deposit return adds no money.
         funding = self.stakes[task]
         funding.version += 1
         require(data['state'] == 'open' and data['version'] == funding.version, 'contract version', self.seq)
-        reward, deposit, parent, raw = self.db.execute('''SELECT reward_g,deposit_g,parent_attempt_id,terms
-            FROM contracts WHERE task_id=? AND version=?''', (task, funding.version)).fetchone()
+        reward, deposit, parent, raw, sponsor = self.db.execute('''SELECT reward_g,deposit_g,parent_attempt_id,
+            terms,sponsor_event_id FROM contracts WHERE task_id=? AND version=?''', (task, funding.version)).fetchone()
+        require(sponsor == sponsor_event, 'sponsorship reference', self.seq)
         terms = json.loads(raw)
         require(reward == data['reward_g'] == self.balances[task], 'escrow balance', self.seq)
         require(parent == funding.parent and terms.get('official') == funding.official and
-                terms['dispute']['max_publisher_refund_g'] == funding.amount, 'contract origin', self.seq)
-        expected = dict(rule='paid-delivery-v1', rights='nonexclusive_use',
-                        beneficiary_kind='guild' if funding.official else 'member',
-                        beneficiary_id=self.guild if funding.official else funding.publisher,
-                        before_payment='verification_and_evidence_only', full_performance='whole_delivery',
-                        settlement_or_partial='listed_items_only', publication_and_sublicense=False)
-        require(encode(terms.get('license_rule')) == encode(expected), 'license terms')
+                terms['initial_reward_g'] == funding.amount, 'contract origin', self.seq)
         require(type(funding.deposit) is int and deposit == funding.deposit and
                 all(type(terms[k]) is int and type(value) is int and terms[k] == value > 0 for k, value in
                     [('duration_seconds', funding.duration_seconds), ('extension_seconds', funding.extension_seconds)]),
                 'execution terms', self.seq)
         if funding.version == 1:
             funding.penalty = terms.get('penalty', False)
-        rule = 'adjudicated_v1' if funding.penalty else 'refund_without_fault_v1'
-        require(type(funding.penalty) is bool and terms.get('penalty', False) is funding.penalty and
-                terms.get('non_delivery') == rule, 'non-delivery terms')
-        require(terms['window_rule'] == 'exclusive-window-v1' and terms['attempt_limit_seconds'] == 604800 and
-                max(funding.duration_seconds, funding.extension_seconds) <= 604800 and
+        require(type(funding.penalty) is bool and terms.get('penalty', False) is funding.penalty,
+                'non-delivery terms')
+        require(max(funding.duration_seconds, funding.extension_seconds) <= 604800 and
                 terms['open_until'] == funding.open_until and terms['execution_until'] == funding.execution_until,
                 'execution windows')
         require(0 < terms['review_seconds'] == funding.review_seconds <= 259200, 'review period', self.seq)
-        dispute = terms['dispute']
-        require(type(funding.fallback_seconds) is int and 0 < terms['fallback_seconds'] == funding.fallback_seconds <= 259200 and
-                dispute['allocation_rule'] == 'dispute-sources-v1' and
-                (dispute['fallback_refund_g'], dispute['fallback_treasury_g']) == funding.fallback,
+        require(type(funding.fallback_seconds) is int and 0 < terms['fallback_seconds'] == funding.fallback_seconds <= 259200,
                 'fallback terms', self.seq)
         if funding.version == 1:
-            funding.panel = dict(draw='volunteer-pool-v1', appeal_seconds=172800, vote='whole-delivery-v1')
             funding.subcontract = terms['allow_subcontract']
             target = terms.get('member_filter', {}).get('target_member_id')
             ready = len(self.disputes.eligible(task, self.volunteers) - {target}) >= 3
@@ -405,7 +389,6 @@ class Replay:
         sponsors = self.sponsors.get(task, ())
         require(terms.get('sponsorship_count', 0) == len(sponsors) and
                 terms.get('sponsored_g', 0) == sum(g for _, _, g in sponsors), 'sponsorship terms', self.seq)
-        require(terms.get('arbitration') == funding.panel, 'arbitration terms', self.seq)
 
     def working_attempt(self, obj):
         task, = self.db.execute('SELECT task_id FROM attempts WHERE id=?', (obj,)).fetchone()
@@ -483,15 +466,13 @@ class Replay:
             require(not funding.parent and funding.eligibility.unfiltered and
                     len(self.sponsors[task]) < income.MAX_SPONSORSHIPS,
                     'sponsorship eligibility')
-            require(obj == task and task not in self.active and self.db.execute('''SELECT 1 FROM sponsorships
-                WHERE task_id=? AND version=? AND event_id=?''', (task, data['version'], self.event)).fetchone(),
-                    'sponsorship reference')
+            require(obj == task and task not in self.active, 'sponsorship reference')
             self.disputes.participate(task, actor)
             require(len(self.disputes.eligible(task, self.volunteers)) >= 3, 'public jury at sponsorship')
             self.move('sponsor', self.event, actor, pool, amount)
             self.sponsors[task].append((self.event, actor, amount))
             self.extras[task].append(('sponsor_refund', self.event, actor, amount))
-            self.open_version(task, data, timer)
+            self.open_version(task, data, timer, sponsor_event=self.event)
             return
         if action not in ('abandon', 'timeout'):
             require(data['version'] == funding.version, 'contract version', self.seq)
@@ -570,9 +551,9 @@ class Replay:
             self.disputes.member(action, actor, data, funding, worker, immediate, self.volunteers)
             if action in ('propose', 'settle'):
                 # Even a superseded proposal is returned verbatim on a retry.
-                split = data['worker_reward_g'], data['treasury_g'], data['total_deposit_g']
+                split = data['worker_reward_g'], data['total_deposit_g']
                 require(all(type(n) is int for n in split) and
-                        split == (stake - data['publisher_refund_g'], 0, locked) and
+                        split == (stake - data['publisher_refund_g'], locked) and
                         data.get('extras_refund_g', 0) == self.balances[pool] - stake, 'offer split')
             if action != 'settle':
                 return
@@ -608,9 +589,9 @@ class Replay:
 
         if action == 'accept':
             require(actor == publisher, 'acceptance')
-            refund, treasury, payment = 0, 0, data.get('worker_reward_g', data['reward_g'])
+            refund, payment = 0, data.get('worker_reward_g', data['reward_g'])
         else:
-            refund, treasury, payment = data['publisher_refund_g'], data['treasury_g'], data['worker_reward_g']
+            refund, payment = data['publisher_refund_g'], data['worker_reward_g']
         by_source = (action in ('settle', 'fallback-dispute') or
                      (action == 'award-dispute' and data['verdict']['performance'] != 'full'))
         extras = sum(entry[3] for entry in self.extras[task]) if by_source else 0
@@ -621,7 +602,7 @@ class Replay:
                     self.move(kind, ref, pool, wallet, amount)
                     own += amount
             require(data.get('own_forfeit_refund_g', 0) == own, 'own forfeit refund')
-        require(0 <= refund <= stake and treasury == 0 and data.get('extras_refund_g', 0) == extras and
+        require(0 <= refund <= stake and data.get('extras_refund_g', 0) == extras and
                 refund + extras + payment == self.balances[pool] and locked == data['total_deposit_g'],
                 'settlement split')
         if refund:
@@ -657,7 +638,6 @@ class Replay:
         members = {m for m, in self.db.execute('SELECT id FROM members')}
         require(self.members == members, 'member wallets')
         for table, expected in [('contracts', sum(f.version for f in self.stakes.values())),
-                                ('sponsorships', sum(map(len, self.sponsors.values()))),
                                 ('bounties', sum(kind == 'bounty' for kind, _ in self.accounts.values()))]:
             require(self.db.execute(f'SELECT count(*) FROM {table}').fetchone()[0] == expected, table + ' count')
         budgets = self.db.execute('SELECT budget_id,reviewer_id,title FROM budgets')

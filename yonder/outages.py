@@ -88,7 +88,7 @@ def project(db, result, as_of):
                 # same execution clock. Never use a later stop on receipt replay.
                 stopped, = db.execute('''SELECT coalesce(
                     (SELECT submitted_at FROM submissions WHERE attempt_id=?1),
-                    (SELECT created_at FROM events WHERE object_id=?1 AND action=10))''',
+                    (SELECT created_at FROM events WHERE object_id=?1 AND action IN (11,12,1,10) AND +action=10))''',
                     (item['attempt_id'],)).fetchone()
             if stopped and stopped > cutoff:
                 stopped = None

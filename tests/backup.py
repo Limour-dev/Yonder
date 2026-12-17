@@ -137,7 +137,7 @@ def drill(root, posts, history):
 
     app = server.GuildServer(directory)
     with (patch.object(server, 'expire_due', partial(transitions.expire_due, clock=clock)),
-          writer_session(app, 'reuse') as stats):
+          writer_session(app) as stats):
         receipts, window = asyncio.run(exercise(app, publisher, target, posts))
     if stats['opens'] != 1 or stats['requests'] != 2 * len(receipts) + 3:
         raise RuntimeError('unexpected writer request counts')

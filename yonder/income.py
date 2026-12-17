@@ -18,15 +18,11 @@ CHANGES = '''
         WHERE t.source IN (SELECT id FROM accounts WHERE owner=?1)
           AND +t.kind IN (8,13)
         UNION ALL
-        -- Both pay and treasury can occur in one closing event. Charge the
-        -- personal stake net of its refund once, not the whole reward pool.
-        SELECT coalesce(p.seq,t.seq),coalesce(r.amount_g,0)-f.amount_g,0,0
-        FROM transfers f
-        LEFT JOIN transfers p ON p.kind=3 AND p.reference=f.reference
-        LEFT JOIN transfers t ON t.kind=11 AND t.reference=f.reference
+        -- Only payment consumes the personal stake, net of its refund.
+        SELECT p.seq,coalesce(r.amount_g,0)-f.amount_g,0,0
+        FROM transfers f JOIN transfers p ON p.kind=3 AND p.reference=f.reference
         LEFT JOIN transfers r ON r.kind=1 AND r.reference=f.destination
         WHERE f.source=?1 AND +f.kind=0
-          AND (p.seq IS NOT NULL OR t.seq IS NOT NULL)
         UNION ALL
         SELECT coalesce(p.seq,s.seq),iif(p.seq IS NULL,0,-s.amount_g),0,
                iif(p.seq IS NULL AND s.kind=9,s.amount_g,0)

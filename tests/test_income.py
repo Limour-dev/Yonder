@@ -85,7 +85,6 @@ class NoAward(ContractCase):
         self.assertEqual(self.call(None, 'scan'), 0)
         wallet = self.call(self.a, 'wallet')
         self.assertEqual((wallet['available_g'], wallet['escrow_g']), (self.grant_g, 0))
-        self.assertEqual(self.call(self.a, 'fund', dict(before=0))['treasury_g'], 0)
         self.assertFalse(self.call(self.a, 'history', dict(before=0, payments=True))['items'])
         self.assertEqual(self.call(self.b, 'ubi')['owned_g'], self.grant_g)
         self.assert_ledger(2 * self.grant_g)
@@ -578,8 +577,7 @@ class Giving(GuildTest):
     def check_disputed_payment(self, *, spent):
         closing, = self.call(self.a, 'outcomes', dict(before=0))['items']
         self.assertEqual((closing['sponsored_g'], closing['prior_forfeit_g']), (100, 0))
-        self.assertEqual((closing['publisher_spent_g'], closing['treasury_g'], closing['worker_reward_g']),
-                         (spent, 0, spent))
+        self.assertEqual((closing['publisher_spent_g'], closing['worker_reward_g']), (spent, spent))
         self.assertEqual(self.call(self.c, 'fund', dict(before=0))['available_g'], 0)
         self.assert_assets(self.a, 1000 - spent, giftable=max(0, 100 - spent))
         self.assert_assets(self.b, 1000 + spent, giftable=100 + spent)

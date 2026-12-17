@@ -116,13 +116,7 @@ done
 
 要对比读事务并发上限，可固定 `--history 1000 --peers reading`，分别加上 `--read-slots 8` 和 `--read-slots 2`。该参数只用于演练，范围 1–8，默认取服务端的上限（当前为 2），报告中的 `read_slots` 是本轮使用值。它只改变混合负载期间同时派发的只读业务请求数，不减少客户端；设为 8 时，8 个循环读客户端之间无需等名额。
 
-要比较写连接的开销，把上例循环改为 `for mode in fresh dedicated reuse; do`，脚本参数改为 `--history 1000 --peers idle --writer publisher --write-connection "$mode"`。三组使用相同的协程写锁、读名额和客户端数量，区别仅在混合负载时如何派发发单、重放和扫描：
-
-- `fresh`：用默认线程池，每笔新建并关闭连接。
-- `dedicated`：用一个专用写线程，仍每笔新建并关闭连接。用这组区分换线程池与复用连接的影响。
-- `reuse`（默认）：与服务共用同一实现，专用写线程从启动扫描起复用一个连接。每笔仍走原服务事务，重放和失败时回滚未提交事务；退出演练时等在途事务结束，在原线程关闭连接。只在建连时检查库版本，不跨请求保留鉴权结果。
-
-造数、单独测量的空扫描、普通读取和结束后的核账不使用专用写线程。这个参数不适用于 `yonder.server`。
+混合负载使用服务的专用写线程，从启动扫描起复用一个连接。重放和失败时回滚未提交事务；退出演练时等在途事务结束，在原线程关闭连接。只在建连时检查库版本，不跨请求保留鉴权结果。造数、单独测量的空扫描、普通读取和结束后的核账不使用专用写线程。
 
 成功时每轮输出一份 JSON。耗时单位为毫秒，样本组列出数量、中位数、p95 和最大值。
 
@@ -136,15 +130,14 @@ done
 - 仅 `--peers` 输出 `peers`（模式）、`idle_scan_ms`（新成员接单后、造限时单前，单独执行 20 次无到期项的完整扫描）。`idle` 和 `reading` 还输出 `peer_read_ms`（前 7 位合并）和 `control_read_ms`（第 8 位），即按读者分组的每页 HTTP 往返时间。不同成员的末页长度和翻页次数可能不同。
 - 三个大厅模式均输出 `lobby_load`（加载方式）、`first_page_ms` 和 `entrance_ms`。两项均从同一次访问发起首个请求算起，前者到委托首屏数据返回，后者到全部数据返回；单次快照下两项相同。不含网页资源加载或渲染。单看某次请求的 HTTP 往返可查 `read_stages.list` 或 `read_stages.lobby`。
 - `visitors` 按大厅访客分组：`peers` 合并 6 位新接单者，`lobby-all` 另列 `publisher` 和 `worker`。各组分别报告 `first_page_ms`、`entrance_ms` 和按动作命名的等待及事务耗时（如 `lobby_wait_ms`、`lobby_tx_ms`）。`reviews_ms` 和 `wallet_ms` 在实际业务请求内计时，分别是待验收与异议统计和完整钱包查询，已包含在相应的事务耗时中，不是独立的 HTTP 请求耗时。
-- `write_connection`：`mode` 为本轮写连接模式。`requests` 计发单、重放和扫描（含一次启动扫描），`opens` 是为这些请求实际新建的连接数。`reuse` 应为 1，其余应等于 `requests`。
+- `write_connection`：`requests` 计发单、重放和扫描（含一次启动扫描），`opens` 是实际新建的连接数，正常一轮应为 1。
 - `write_connection` 内的 `wal_start_bytes`、`wal_end_bytes`、`wal_closed_bytes` 分别是启动扫描前、请求结束后和写线程清理连接后的 WAL 文件长度（不存在计 0）。`wal_peak_bytes` 是开始时及每笔写请求和扫描释放连接前采到的最大长度。文件可被反复利用，长度不是累计写入量，也不是尚未写回主库的数据量。
-- `write_connection` 仅在 `reuse` 组另列 `autocheckpoint_pages`（写连接实际使用的 SQLite 自动检查点阈值，不是文件大小上限）和 `shutdown_close_ms`（写线程最终关闭复用连接的耗时，不含等在途请求、线程退出等时间）。
+- `write_connection` 另列 `autocheckpoint_pages`（写连接实际使用的 SQLite 自动检查点阈值，不是文件大小上限）和 `shutdown_close_ms`（写线程最终关闭复用连接的耗时，不含等在途请求、线程退出等时间）。
 - `post_tx_ms`、`replay_tx_ms`、`scan_tx_ms`：分别计首次发单、同键重放、周期扫描在工作线程内的耗时，含取得及释放连接和事务处理，不含协程等锁和线程池排队。不是纯 SQL 耗时。
 - `writer` 是并发发单角色，`new_posts` 是不同幂等键的数量。`post_balance_ms` 是首次发单事务内核对可用余额的耗时；脚本按持锁执行顺序区分首次和重放，检查每个新键只核一次余额、重放不再核余额，结束后将每个键的收据与委托和出资流水逐一核对。
 - `post_hold_ms`、`replay_hold_ms` 是首次发单和同键重放从取得到释放协程写锁的耗时，含线程派发、上述事务和协程恢复，不含等锁或发送响应。不是 SQLite 内部锁的持有时间。
 - 顶层 `post_*_ms`、`replay_*_ms` 除分位数等统计外还列出本轮合计 `total`。用合计核对线程内耗时：`post_tx_ms ≈ post_connect_ms + post_process_ms + post_commit_ms + post_close_ms`。重放对应 `replay_` 前缀，命中原收据后没有显式提交，故没有 `replay_commit_ms`。不能把各段的中位数或 p95 相加。
-- `connect` 从进入连接管理器到取得可用连接，含路径处理、SQLite 设置、库版本和创世记录检查。`commit` 只计显式调用 `db.commit()` 的时间。`close` 计退出连接管理器，重放时含未提交事务的清理。`process` 是线程内扣除这几段的剩余时间，含入参校验、开启事务、鉴权、查收据和必要的业务处理；首次发单的 `post_balance_ms` 已包含在其中。各段都可能包含线程暂停时间。
-- 在 `reuse` 组，`connect` 和 `close` 分别只计借出与归还连接，含必要的回滚，不含启动扫描的首次建连和退出时最终关闭的开销。各组的 `close` 均含一次 WAL 文件大小采样。
+- `connect` 和 `close` 分别计借出与归还连接，含必要的回滚及一次 WAL 文件大小采样，不含启动扫描的首次建连和退出时最终关闭的开销。`commit` 只计显式调用 `db.commit()`。`process` 是线程内扣除这几段的剩余时间，含入参校验、开启事务、鉴权、查收据和必要的业务处理；首次发单的 `post_balance_ms` 已包含在其中。各段都可能包含线程暂停时间。
 - `expiry_batches` 按周期扫描顺序记录批次。`count` 是本批结算数。以共同截止点为零点，`scheduled_lag_ms` 是计划唤醒时刻，`lag_ms` 是提交后扫描协程返回的时刻。首批计划时间包含造限时单、启动和首次等待的影响，后续满批按上一批结束后让出事件循环的时间排期。不要把各批 `lag_ms` 相加。
 - 从计划唤醒到返回，依次是 `wake_ms`（到开始申请写锁）、`wait_ms`（等锁）、`dispatch_ms`（拿锁到工作线程开始，含线程池排队与调度）、`tx_ms`（线程内执行）和 `resume_ms`（到协程恢复并释放写锁）。五项之和约等于同批 `lag_ms - scheduled_lag_ms`。演练开始时将 UTC 截止点映射到单调时钟，各段按单调时钟计时；不改变结算取时。每轮请求数随结算速度变化，不能当作定时吞吐量测试。
 - 每批的 `queue` 只解释本批 `wait_ms`。申请写锁时已有请求持锁，`in_flight` 就是 `post` 或 `replay`，`in_flight_ms` 只计等它释放的剩余时间；无人持锁则分别为 `null` 和 0。`order` 按实际取得写锁的顺序列出排在扫描前的其他请求，`posts`、`replays` 是其中首次发单和重放的数量，不含在途那一笔，也不含排在扫描之后的请求。
@@ -176,7 +169,7 @@ done
 
 - `first`、`second` 各自报告 `commit_ms`（新单显式提交耗时，含该段首笔 `first` 和 p99）、段末 `wal_end_bytes` 和 `restart_posts`。后者列出本段第几笔新单观察到 WAL 从头复用，从 1 开始编号，跨段连续比较。
 - 每次重放后、下一笔写入前读取 [WAL 文件头](https://www.sqlite.org/fileformat2.html#walformat)的检查点序号。序号变化表示开始新一轮写入，不代表该笔提交触发了检查点。空列表只表示没看到从头复用；笔数太少时可增加 `--posts`。复用不一定缩短文件。
-- `write_connection` 与混合负载的 `reuse` 组相同。`requests` 应为 `4 × posts + 1`，含启动扫描，不含翻页。用 `wal_peak_bytes` 和 `wal_closed_bytes` 比较写入期间采样峰值与关闭后的文件长度。
+- `write_connection` 与混合负载的计量范围相同。`requests` 应为 `4 × posts + 1`，含启动扫描，不含翻页。用 `wal_peak_bytes` 和 `wal_closed_bytes` 比较写入期间采样峰值与关闭后的文件长度。
 
 ## 复用写连接的故障演练
 

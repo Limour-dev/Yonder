@@ -3,7 +3,7 @@
 import argparse
 import asyncio
 from collections import Counter, defaultdict, deque
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
@@ -332,8 +332,8 @@ WRITE_PHASES = {'post': ('connect', 'process', 'commit', 'close'),
 
 
 @contextmanager
-def writer_session(app, mode):
-    """Instrument the server writer, substituting fresh connections only in the controls."""
+def writer_session(app):
+    """Measure the actual server writer, including reconnects after storage errors."""
     wal = app.directory / (store.DB_NAME + '-wal')
     worker = app.worker
     reuse = worker.checkout
@@ -346,16 +346,15 @@ def writer_session(app, mode):
             return 0
 
     start = wal_bytes()
-    stats = dict(mode=mode, opens=0, requests=0, wal_start_bytes=start, wal_peak_bytes=start)
+    stats = dict(opens=0, requests=0, wal_start_bytes=start, wal_peak_bytes=start)
 
     @contextmanager
     def measured():
-        opening = mode != 'reuse' or worker.db is None
-        with (reuse() if mode == 'reuse' else connect(app.directory)) as db:
+        opening = worker.db is None
+        with reuse() as db:
             if opening:
                 stats['opens'] += 1
-                if mode == 'reuse':
-                    stats['autocheckpoint_pages'] = db.execute('PRAGMA wal_autocheckpoint').fetchone()[0]
+                stats['autocheckpoint_pages'] = db.execute('PRAGMA wal_autocheckpoint').fetchone()[0]
             stats['requests'] += 1
             try:
                 yield db
@@ -368,21 +367,16 @@ def writer_session(app, mode):
         with (measured() if samples is None else timed_connection(measured(), samples)) as db:
             yield db
 
-    async def fresh(fn, *args):
-        return await asyncio.to_thread(fn, app.directory, *args, connection=checkout())
-
     def shutdown():
         try:
             stats['wal_end_bytes'] = wal_bytes()
         finally:
             start = time.monotonic()
             discard()
-            if mode == 'reuse':
-                stats['shutdown_close_ms'] = round((time.monotonic() - start) * 1000, 3)
+            stats['shutdown_close_ms'] = round((time.monotonic() - start) * 1000, 3)
         stats['wal_closed_bytes'] = wal_bytes()
 
-    dispatch = patch.object(worker, 'run', fresh) if mode == 'fresh' else nullcontext()
-    with dispatch, patch.object(worker, 'checkout', checkout):
+    with patch.object(worker, 'checkout', checkout):
         try:
             yield stats
         finally:
@@ -881,8 +875,6 @@ def main():
                         help='compare serial or parallel reads with one snapshot (default); lobby modes only')
     parser.add_argument('--read-slots', type=int, choices=range(1, READERS + 1), default=READ_SLOTS,
                         help='compare concurrent read limits during mixed load (default: server setting)')
-    parser.add_argument('--write-connection', choices=('fresh', 'dedicated', 'reuse'), default='reuse',
-                        help='fresh per write, fresh on one thread, or reused on one thread (server default)')
     args = parser.parse_args()
     if args.lobby_load and args.peers not in LOBBY_MODES:
         parser.error('--lobby-load requires --peers ' + ', '.join(LOBBY_MODES))
@@ -922,11 +914,11 @@ def main():
         report['read_slots'] = args.read_slots
         app = DrillServer(directory, deadline)
         app.readers = TimedSlots(args.read_slots)
-        with writer_session(app, args.write_connection) as stats:
+        with writer_session(app) as stats:
             metrics, receipts = asyncio.run(load(app, load_pair[0], tasks[0], readers, args.lobby_load or 'snapshot',
                                                  writer_handle=writer_handle, initial_head=initial_head))
         requests = len(app.writer.holds) + len(app.batches) + 1  # include startup scan
-        if stats['requests'] != requests or stats['opens'] != (1 if args.write_connection == 'reuse' else requests):
+        if stats['requests'] != requests or stats['opens'] != 1:
             raise RuntimeError('unexpected writer connection counts')
         report['write_connection'] = stats
         report.update(metrics)

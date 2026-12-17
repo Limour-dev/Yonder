@@ -63,8 +63,8 @@ class LabelFilter:
 
 
 def preferences(db, actor):
-    row = db.execute('SELECT filters FROM discovery_preferences WHERE member_id=?', (actor,)).fetchone()
-    return json.loads(row[0]) if row else {}
+    filters, = db.execute('SELECT discovery_filters FROM members WHERE id=?', (actor,)).fetchone()
+    return json.loads(filters) if filters else {}
 
 
 def open_clock_ok(db, row, terms, now):
@@ -78,13 +78,14 @@ def open_clock_ok(db, row, terms, now):
     if 'priority_declined_at' in terms and now < terms['priority_declined_at']:
         return False
     if 'sponsorship_count' in terms:
-        sponsor = db.execute('''SELECT e.created_at FROM sponsorships s JOIN events e ON e.id=s.event_id
-                                WHERE s.task_id=? AND s.version=?''', (task, version)).fetchone()
+        sponsor = db.execute('''SELECT e.created_at FROM contracts c JOIN events e ON e.id=c.sponsor_event_id
+                                WHERE c.task_id=? AND c.version=?''', (task, version)).fetchone()
         if sponsor:
             return now >= sponsor[0]
-    failure = db.execute('''SELECT e.created_at FROM attempts a JOIN events e ON e.object_id=a.id
-                            WHERE a.task_id=? AND a.version=? AND e.action IN
-                            (1,10,5,6) ORDER BY e.rowid DESC LIMIT 1''',
+    # A penalty case reopens on release, not on the earlier execution end.
+    actions = '(9,15,5,6)' if terms.get('penalty') else '(11,12,1,10)'
+    failure = db.execute(f'''SELECT e.created_at FROM attempts a JOIN events e ON e.object_id=a.id
+                             WHERE a.task_id=? AND a.version=? AND e.action IN {actions}''',
                          (task, version - 1)).fetchone()
     return now >= (failure[0] if failure else row['created_at'])
 
@@ -108,7 +109,7 @@ def eligible(db, actor, row, terms, now):
     if terms.get('penalty') or 'official' in terms or terms.get('sponsorship_count'):
         if not jury_pool.sufficient(db, row['task_id'], row['publisher'], terms, actor):
             return False
-    if 'draw' in terms.get('arbitration', {}) and jury_pool.judging_tree(db, row['task_id'], actor):
+    if jury_pool.judging_tree(db, row['task_id'], actor):
         return False
     if terms['eligible'] == 'one_other_member':
         return True
@@ -402,12 +403,8 @@ def work(db, actor, before, now, page):
 def mutate(db, actor, action, data, event, now):
     if action == 'set-preferences':
         filters = {k: data[k] for k in FILTERS if k in data}
-        if data.get('clear'):
-            db.execute('DELETE FROM discovery_preferences WHERE member_id=?', (actor,))
-        else:
-            db.execute('''INSERT INTO discovery_preferences VALUES (?,?)
-                          ON CONFLICT(member_id) DO UPDATE SET filters=excluded.filters''',
-                       (actor, json.dumps(filters, ensure_ascii=False)))
+        saved = json.dumps(filters, ensure_ascii=False) if filters else None
+        db.execute('UPDATE members SET discovery_filters=? WHERE id=?', (saved, actor))
         # Keep the rule itself out of the permanent event result.
         return actor, {'preferences_set': bool(filters)}
     if action == 'subscribe':

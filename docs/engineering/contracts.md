@@ -4,8 +4,8 @@
 
 ## 合同与时限
 
-- 所有独占委托的 `post` 和 `take` 按同一规则补全并核对 `duration_seconds`（86400）、`extension_seconds`（等于执行期）、`review_seconds` 和 `fallback_seconds`（各 259200），执行及延期各 1..604800 秒，其余 1..2147483647 秒。只有 `working` 计算执行时限。任务换版不改变原始出资和兜底规则。
-- `contracts.terms` 只存本版的参数和计算结果：四个时限、分包授权、接单限制、初赏退款上限与兜底金额，以及适用的标签、预算和追加记录。`show` 返回完整合同，统一规则的说明由当前库版本确定；改变规则含义必须换库版本，不能用新规则解释旧合同。
+- 所有独占委托的 `post` 和 `take` 按同一规则补全并核对 `duration_seconds`（86400）、`extension_seconds`（等于执行期）、`review_seconds` 和 `fallback_seconds`（各 259200），执行及延期各 1..604800 秒，核验及每轮仲裁各 1..259200 秒。只有 `working` 计算执行时限。任务换版不改变原始出资和兜底规则。
+- `contracts.terms` 只存本版参数和计算结果：四个时限、待接与执行截止、分包和扣罚约定、接单限制、初赏 `initial_reward_g`，以及适用的标签、预算和追加汇总。`show` 按 `genesis.contract_rules` 展开统一规则，包括仲裁、未交付、初赏退款上限与许可。受益人是个人单的发布者或官方单的公会；实付时另记许可收据。不能用新规则解释旧合同。
 
 ## 分包、名单与撤单
 
@@ -31,5 +31,5 @@
 - [正式仲裁](../quickstart/dispute.md#正式仲裁)由 `dispute` 或 `review-expired` 立案。`jury`、`show`、投票和退席共用 `pending_seats` 和席位时间检查，投过票、已退席、已初裁、到期或已结案均不可再读证据。`ballots` 以尝试和仲裁员为唯一键，按案件分别计票。
 - `whole-delivery-v1`：`ballots.verdict` 存规范 JSON，按 `performance`、`initial_paid_g`、有序 `license_items`、`liability` 和 `deduction_g` 整票比对，理由另存。初赏固定，实付与退款一一对应。仅 `full` 可付追加与历史罚押；`partial` 即使退零也不得领取。系统结案收据保留胜出票面。审计独立重建金额、核对原请求摘要、整票多数及终裁分配，不输出理由和项目。
 - `disputes.initial_until` 是初审截止，`unresolved_until` 是未决时的申诉截止。两票整票一致或三票分歧时与决定票一同写 `initial_decisions`，退款为 NULL 表示分歧，改从该票起算 48 小时。否则初审到点以立案事件为未决结果编号，不伪造投票，不等扫描。`appeals` 每次尝试至多一条。终局决定票或初审多数的到期执行与系统 `award-dispute` 事件、转账和任务完成同事务提交。`release_once` 与验收和和解共用，重放用原请求键，核账用 `closing_event_id`。见[补选与申诉](../quickstart/dispute.md#补选与申诉)。
-- [异议到期兜底](../quickstart/dispute.md#异议到期兜底)由服务端按资金来源固定 `terms.dispute.fallback_refund_g` 和 `fallback_treasury_g`，不是请求参数。`dispute-sources-v1` 全退初赏，不入库。和解、非完整履约裁决与无裁退出共用待接撤单的逐笔追加、历史罚押退款路径。`appeals.fallback_at` 固定复审截止，`dispute_deadlines` 结合申诉截止和初裁多数给出实际结算点。待投票者只在截止前可看证据。扫描每批最多处理 20 笔；相关写请求也在写锁内检查截止点，到期时只提交系统结案，拒绝迟到动作。`fallback-dispute` 与 `award-dispute` 共享 `release_once`，不存在管理员放款接口。
+- [异议到期兜底](../quickstart/dispute.md#异议到期兜底)由服务端按初赏确定 `terms.dispute.fallback_refund_g`，不是请求参数。`dispute-sources-v1` 全退初赏，不入库。和解、非完整履约裁决与无裁退出共用待接撤单的逐笔追加、历史罚押退款路径。`appeals.fallback_at` 固定复审截止，`dispute_deadlines` 结合申诉截止和初裁多数给出实际结算点。待投票者只在截止前可看证据。扫描每批最多处理 20 笔；相关写请求也在写锁内检查截止点，到期时只提交系统结案，拒绝迟到动作。`fallback-dispute` 与 `award-dispute` 共享 `release_once`，不存在管理员放款接口。
 - [核验到期](../quickstart/dispute.md#核验截止与自动立案)由 `submit` 在 `submissions` 固定 `review_until`。手动验收和提出异议都要求尚未到点；到点未验收自动立案，不自动付款。`inspect` 和启动保护分别统计未立案的核验窗口和立案后的仲裁时钟。

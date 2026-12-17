@@ -117,7 +117,7 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   await check(`q('items').textContent.includes('${take.attempt_id}') && !q('items').textContent.includes('${other.task_id}')`);
   await check(`!q('items').textContent.includes('private delivery') && q('items').textContent.includes('实收赏金 5 G · 退押 1 G')`);
   await click('#items article article button:last-of-type');
-  await check(`q('items').textContent.includes('reward:${child.task_id}')`);
+  await check(`q('items').textContent.includes('reward ${child.task_id}')`);
   await click('#items .childOutcomes');
   await check(`!q('items').innerText.includes('${take.attempt_id}')`);
   for (const sibling of siblings) cli(['cancel', sibling.task_id, '--version', '1', '--key', sibling.task_id]);

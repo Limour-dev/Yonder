@@ -81,7 +81,7 @@ class Dispute(ContractCase):
         self.assertEqual(after['terms']['rights'], before['terms']['rights'])
         self.assertNotIn('submission', self.call(self.c, 'show', task))
         closing = after['closing']
-        self.assertEqual((closing['state'], closing['worker_reward_g'], closing['treasury_g']), ('fallback', 0, 0))
+        self.assertEqual((closing['state'], closing['worker_reward_g']), ('fallback', 0))
         self.assertEqual(self.call(self.a, 'wallet')['available_g'], 1000)
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
         self.assert_ledger(3000)
@@ -364,8 +364,7 @@ class SettlementCompetition(ContractCase):
             self.assertEqual(closing['state'], 'settled' if event else 'fallback')
             if event:
                 self.assertEqual(closing['closing_event_id'], event)
-            self.assertEqual((closing['publisher_refund_g'], closing['worker_reward_g'], closing.get('treasury_g', 0)),
-                             (refund, reward, 0))
+            self.assertEqual((closing['publisher_refund_g'], closing['worker_reward_g']), (refund, reward))
             self.assertEqual(self.read(self.c, 'show', **task)['closing']['deposit_returned_g'], 100)
         personal = closures.get('personal', (501,))[0]
         public = closures.get('official', (501,))[0]
@@ -564,7 +563,7 @@ class ReviewCompetition(ContractCase):
         outcome, = self.read(self.a, 'outcomes', before=0)['items']
         self.assertEqual(outcome['state'], 'accepted' if paid else 'fallback')
         self.assertEqual((outcome['sponsored_g'], outcome['prior_forfeit_g'], outcome['publisher_spent_g'],
-                          outcome['treasury_g'], outcome['worker_reward_g']), (100, 0, 500 * paid, 0, 600 * paid))
+                          outcome['worker_reward_g']), (100, 0, 500 * paid, 600 * paid))
         self.assertEqual(self.read(self.c, 'show', **self.task)['closing']['deposit_returned_g'], 200)
         self.assert_assets(self.a, 1000 - 500 * paid, giftable=0 if paid else 100)
         self.assert_assets(self.b, 1000, giftable=100)

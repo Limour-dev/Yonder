@@ -7,8 +7,8 @@
 - `init` 直接执行 [schema.sql](../../yonder/schema.sql)，在同一事务启用不可变触发器、写入创世记录并复核完整性与外键。`SCHEMA_VERSION` 标识库结构，不是发布版本。`contracts.version` 是同一委托的版次，每版原件保存 `terms`。本基线全库使用同一套固定合同规则 `genesis.contract_rules`（`settlement-v1`）和同一套收入政策 `genesis.policy`（`income-test-v1`）。连接时拒绝未知组合。变更存储结构不授权切换规则或重算历史。见[隔离升级演练](../quickstart/recovery.md#隔离升级演练)。
 - 每个数据目录对应一个节点上的一个公会。`genesis` 只有一行，分别保存 `node_id` 和 `guild_id`；委托归属由所在库确定。对外核对收据和恢复快照时仍须同时核对这两个 ID。
 - SQLite `BEGIN IMMEDIATE` 串行化写入；`events` 同时保存成功收据。每条 `transfers` 记录一笔等额借贷，按来源账户核余额，业务种类与引用唯一。追加式记录防止应用误改，不防宿主改库。`genesis.public_fund_g` 单独记录初始基金承诺，零额不发行；正额须在建库时以首笔 `seed_fund` 足额发行，审计同时核对承诺、收据和流水。注册绑定邀请、凭证、钱包、一次发行与事件同事务完成。
-- [基本保障与赠予](../quickstart/income.md)：`genesis` 固定 `income-test-v1` 的参数与生效时间。`ubi` 按 `transfers.seq` 回放本人所有权变化，以 `events.created_at` 的 UTC 毫秒结清旧区间。每 G 用 86400000 个整数单位，保留余量，不另存余额或定时发钱。追加款预留赠予额度，追加和历史罚押在实际支付时才转移所有权；`sponsor_refund` 引用原追加事件，`forfeit_refund` 引用原尝试，均只解冻。`claim-ubi`、`gift`、`sponsor` 与其它签名写入共用写锁、额度复核、收据与事务。领取和赠予以事件为流水引用，`sponsorships` 关联追加事件与其新合同版本。
-- 个人初赏 `fund` 仍是发布者的自有冻结款。结案时按委托 ID 分别匹配 `pay` 和 `treasury`，任一存在即用该结案事件的时刻扣除一次初赏净支出。初赏退款取引用为委托 ID 的 `return`，不混入退押。不能直接扣赏金池流出额，其中可能有公众追加或历史罚押。撤单或全退不减少资产，预算出资不计入个人初赏。
+- [基本保障与赠予](../quickstart/income.md)：`genesis` 固定 `income-test-v1` 的参数与生效时间。`ubi` 按 `transfers.seq` 回放本人所有权变化，以 `events.created_at` 的 UTC 毫秒结清旧区间。每 G 用 86400000 个整数单位，保留余量，不另存余额或定时发钱。追加款预留赠予额度，追加和历史罚押在实际支付时才转移所有权；`sponsor_refund` 引用原追加事件，`forfeit_refund` 引用原尝试，均只解冻。`claim-ubi`、`gift`、`sponsor` 与其它签名写入共用写锁、额度复核、收据与事务。领取和赠予以事件为流水引用，仅在追加产生的新合同版本上记录 `contracts.sponsor_event_id`，不传给后续版本。
+- 个人初赏 `fund` 仍是发布者的自有冻结款。结案时按委托 ID 匹配 `pay`，有实付才在该事件时刻扣除初赏净支出。初赏退款取引用为委托 ID 的 `return`，不混入退押。不能直接扣赏金池流出额，其中可能有公众追加或历史罚押。撤单或全退不减少资产，预算出资不计入个人初赏。
 - [公共建设基金](../quickstart/fund.md)：`public_fund`、预算账户与官方赏金池均无个人账户所有人。开户事件 ID 即预算 ID；`allocate` 实拨，`fund` 转入托管，`release_budget` 收回未用款。关闭事件唯一，即使余额为零也阻止新发单。`official_tasks` 按初赏来源与实际退款分列在途及实付，不累加可反复周转的历史拨款总额。
 
 ## 余额与托管

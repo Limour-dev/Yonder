@@ -231,7 +231,7 @@ def show(r):
     if r.get('closing'):
         closing = r['closing']
         yield '\n  ' + row(closing, 'state', 'worker_reward_g', 'deposit_returned_g', 'publisher_spent_g',
-                           'publisher_refund_g', 'treasury_g', 'closing_event_id')
+                           'publisher_refund_g', 'closing_event_id')
         yield '  ' + reconcile(closing)
         peer = r.get('worker') if 'publisher_spent_g' in closing else r.get('publisher')
         if peer:
@@ -253,7 +253,7 @@ def adventures(action, r):
         if item.get('closing_event_id'):
             if action == 'outcomes':
                 yield '      ' + row(item, 'worker_reward_g', 'publisher_spent_g', 'publisher_refund_g',
-                                     'treasury_g', 'budget_id')
+                                     'budget_id')
             else:
                 if item['state'] == 'accepted':
                     yield '      你的交付通过了验收。'

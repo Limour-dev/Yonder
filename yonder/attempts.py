@@ -38,8 +38,8 @@ CLOSURES = '''WITH taken AS (
 # Keep the deadline last: counts need it only for unsubmitted, open attempts.
 CLASSIFIED = ''', mine AS (
     SELECT a.*,s.submitted_at,
-           CASE WHEN d.attempt_id IS NULL AND f.id IS NOT NULL THEN f.id ELSE r.id END closing_event_id,
-           CASE WHEN d.attempt_id IS NULL AND f.id IS NOT NULL THEN f.created_at ELSE r.created_at END closed_at,
+           CASE WHEN d.attempt_id IS NULL AND f.action IN (1,10) THEN f.id ELSE r.id END closing_event_id,
+           CASE WHEN d.attempt_id IS NULL AND f.action IN (1,10) THEN f.created_at ELSE r.created_at END closed_at,
            CASE WHEN d.attempt_id IS NOT NULL AND r.id IS NULL THEN 'disputed'
                 WHEN f.action=1 THEN 'timed_out'
                 WHEN f.action=10 THEN 'abandoned'
@@ -51,7 +51,7 @@ CLASSIFIED = ''', mine AS (
                 WHEN a.deadline_at<=? THEN 'pending_timeout'
                 ELSE 'working' END state
     FROM taken a
-    LEFT JOIN events f ON f.object_id=a.attempt_id AND f.action IN (1,10)
+    LEFT JOIN events f ON f.object_id=a.attempt_id AND f.action IN (11,12,1,10)
     LEFT JOIN events r ON r.object_id=a.attempt_id AND r.action IN (9,15,5,6)
     LEFT JOIN submissions s ON s.attempt_id=a.attempt_id
     LEFT JOIN disputes d ON d.attempt_id=a.attempt_id
@@ -368,21 +368,19 @@ def child_escrow(db, actor, parent_attempt_id):
     return dict(db.execute(sql, (actor, parent_attempt_id)).fetchone())
 
 
-# A treasury-only settlement has neither payment nor refund. Pick one cursor per closing.
+# Prefer the payment cursor for a partial refund; a full refund has no payment.
 OUTCOME_ROWS = ''', batch AS (
-                 SELECT coalesce(p.seq,r.seq,k.seq) seq,o.task_id,o.version,o.attempt_id,o.state,
-                        p.seq payment,r.seq refund,k.seq treasury
+                 SELECT coalesce(p.seq,r.seq) seq,o.task_id,o.version,o.attempt_id,o.state,
+                        p.seq payment,r.seq refund
                  FROM closed o
                  LEFT JOIN transfers p ON p.kind=3 AND p.reference=o.task_id
                  LEFT JOIN transfers r ON r.kind=1 AND r.reference=o.task_id
-                 LEFT JOIN transfers k ON k.kind=11 AND k.reference=o.task_id
-                 WHERE (?=0 OR coalesce(p.seq,r.seq,k.seq)<?) ORDER BY seq DESC LIMIT ?
+                 WHERE (?=0 OR coalesce(p.seq,r.seq)<?) ORDER BY seq DESC LIMIT ?
              )
              SELECT o.seq,o.task_id,o.version,o.attempt_id,f.event_id funding_event_id,e.id closing_event_id,
                     (SELECT budget_id FROM budgets WHERE budget_id=f.source) budget_id,
                     f.amount_g publisher_funding_g,coalesce(r.amount_g,0) publisher_refund_g,
                     coalesce(p.amount_g,0) worker_reward_g,e.created_at closed_at,
-                    coalesce(k.amount_g,0) treasury_g,
                     CASE WHEN o.state=4 THEN 'cancelled' ELSE CASE e.action WHEN 9 THEN 'accepted' WHEN 15 THEN 'settled'
                                   WHEN 5 THEN 'arbitrated'
                                   WHEN 6 THEN 'fallback'
@@ -394,8 +392,7 @@ OUTCOME_ROWS = ''', batch AS (
              JOIN transfers f ON f.kind=0 AND f.reference=o.task_id
              LEFT JOIN transfers p ON p.seq=o.payment
              LEFT JOIN transfers r ON r.seq=o.refund
-             LEFT JOIN transfers k ON k.seq=o.treasury
-             JOIN events e ON e.id=coalesce(p.event_id,r.event_id,k.event_id)
+             JOIN events e ON e.id=coalesce(p.event_id,r.event_id)
              JOIN contracts c ON c.task_id=o.task_id AND c.version=o.version
              LEFT JOIN attempts a ON a.id=o.attempt_id
              ORDER BY o.seq DESC'''
@@ -424,8 +421,6 @@ def closing(db, actor, task, now):
         record = lookup(db, actor, task['attempt_id'], now)
         fields += ('deposit_returned_g',)
     result = {key: record[key] for key in fields}
-    if result['state'] == 'fallback':
-        result['treasury_g'] = task['terms']['dispute']['fallback_treasury_g']
     if actor == task['publisher']:
         if record['budget_id']:
             result['budget_id'] = record['budget_id']

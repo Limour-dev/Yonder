@@ -107,7 +107,7 @@ class WriteTiming(GuildTest):
             self.assertEqual(await post('first', actor=self.c), (first, 0))
             self.assertEqual(await app.scan(), 0)
 
-        with writer_session(app, 'reuse') as stats:
+        with writer_session(app) as stats:
             asyncio.run(exercise())
         self.assertEqual((stats['opens'], stats['requests']), (1, 10))
         self.assertGreater(stats['wal_peak_bytes'], 0)
@@ -116,21 +116,6 @@ class WriteTiming(GuildTest):
         with connect(self.path, readonly=True) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM accounts WHERE kind=1").fetchone()[0], 2)
         self.assert_ledger(2000)
-
-    def test_fresh_connections_in_both_controls(self):
-        async def exercise(key):
-            self.assertEqual(await app.scan(), 0)
-            post = (self.a, 'post', POST, key)
-            first = await app.outcome(*post)
-            self.assertEqual(first[0], 200)
-            self.assertEqual(await app.outcome(*post), first)
-
-        for mode in ('fresh', 'dedicated'):
-            app = GuildServer(self.path)
-            with self.subTest(mode=mode), writer_session(app, mode) as stats:
-                asyncio.run(exercise(mode))
-                self.assertEqual((stats['opens'], stats['requests']), (3, 3))
-                self.assertGreater(stats['wal_peak_bytes'], 0)
 
     def test_shutdown_after_interrupted_drill(self):
         app = GuildServer(self.path)
@@ -160,7 +145,7 @@ class WriteTiming(GuildTest):
                     resume.set()
 
         with self.assertRaisesRegex(RuntimeError, 'interrupted'):
-            with writer_session(app, 'reuse') as stats:
+            with writer_session(app) as stats:
                 asyncio.run(interrupt())
         self.assertGreater(stats['wal_end_bytes'], 0)
         self.assertEqual(stats['wal_closed_bytes'], 0)
@@ -225,7 +210,7 @@ class WriterRecovery(ContractCase):
             self.assertEqual(await app.outcome(*post), (200, result))
             return result
 
-        with writer_session(app, 'reuse') as stats:
+        with writer_session(app) as stats:
             receipt = asyncio.run(exercise())
         self.assertEqual((stats['opens'], stats['requests']), (2, 3))
         self.assert_funded_posts(receipt)
@@ -259,7 +244,7 @@ class WriterRecovery(ContractCase):
             await attempt(committed=True)
             self.assertEqual(await app.scan(), 0)
 
-        with writer_session(app, 'reuse') as stats, patch.object(server, 'expire_due', scan_due):
+        with writer_session(app) as stats, patch.object(server, 'expire_due', scan_due):
             asyncio.run(exercise())
         self.assertEqual((stats['opens'], stats['requests']), (3, 3))
         row = self.show()
@@ -292,7 +277,7 @@ class WriterRecovery(ContractCase):
             self.assertEqual(await app.scan(), 0)
             self.assertEqual(await app.outcome(*post), first)
 
-        with writer_session(app, 'reuse') as stats:
+        with writer_session(app) as stats:
             asyncio.run(exercise())
         self.assertEqual((stats['opens'], stats['requests']), (2, 4))
         self.assert_ledger(2000)

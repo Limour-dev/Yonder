@@ -17,8 +17,7 @@ class Timed(ContractCase):
             for value in (True, 0, -1, 1.5, None, 2**31):
                 with self.subTest(field=field, value=value):
                     self.reject('invalid_integer', self.a, 'post', POST | periods | {field: value})
-        for field in ('fallback_refund_g', 'fallback_treasury_g'):
-            self.reject('invalid_fields', self.a, 'post', POST | periods | {field: 0})
+        self.reject('invalid_fields', self.a, 'post', POST | periods | dict(fallback_refund_g=0))
         self.assert_funded_posts()
         post = self.call(self.a, 'post', POST | periods)
         terms = self.call(self.b, 'show', {'task_id': post['task_id']})['terms']

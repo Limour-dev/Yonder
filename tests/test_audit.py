@@ -102,7 +102,7 @@ class LedgerAudit(ContractCase):
         self.call(self.a, 'dispute', self.ref | dict(body='private-marker'))
         self.assertFalse(self.show()['arbitration']['panel_formed'])
         self.assert_ledger(2000)
-        self.damaged('arbitration terms', "UPDATE contracts SET terms=json_remove(terms,'$.arbitration')")
+        self.damaged('contract origin', "UPDATE contracts SET terms=json_set(terms,'$.initial_reward_g',1)")
         self.damaged('tree jury at post', "UPDATE events SET result=json_set(result,'$.jury_ready',json('true')) "
                      "WHERE action='post'")
 
@@ -142,8 +142,7 @@ class LedgerAudit(ContractCase):
         self.add_jury()
         self.call(self.a, 'sponsor', self.task | dict(version=2, amount_g=50))
         self.damaged('waiting timer', 'UPDATE tasks SET open_until=?', (at(60),))
-        self.damaged('non-delivery terms', "UPDATE contracts SET terms=json_set(terms,'$.non_delivery','auto_forfeit') "
-                     'WHERE version=2')
+        self.damaged('sponsorship reference', 'UPDATE contracts SET sponsor_event_id=NULL WHERE version=3')
         self.damaged('execution windows', "UPDATE contracts SET terms=json_set(terms,'$.execution_until',?) "
                      'WHERE version=2', (at(31 * 86400),))
         self.now = at(60 + 7 * 86400)
@@ -753,8 +752,7 @@ class LedgerAudit(ContractCase):
         for j in actors[4:]:
             self.call(j, 'volunteer-jury')
         for problem, change in [
-                ('fallback terms', '''UPDATE contracts SET terms=replace(terms,'"fallback_treasury_g":0',
-                                      '"fallback_treasury_g":500')'''),
+                ('fallback terms', "UPDATE contracts SET terms=json_set(terms,'$.fallback_seconds',0)"),
                 ('disputes', "UPDATE disputes SET initial_until='0000'"),
                 ('disputes', "UPDATE disputes SET unresolved_until=unresolved_until+1"),
                 ('seat_departures', 'UPDATE seat_departures SET successor=NULL'),
@@ -849,7 +847,7 @@ class LedgerAudit(ContractCase):
         first = self.call(self.a, 'propose', self.ref | dict(after_id=dispute['event_id'], license_items=['part'], publisher_refund_g=50))
         self.now = at(15)
         second = self.call(self.b, 'propose', self.ref | dict(after_id=first['event_id'], license_items=['part'], publisher_refund_g=100))
-        for field, value in [('worker_reward_g', 399), ('treasury_g', 1), ('total_deposit_g', 101)]:
+        for field, value in [('worker_reward_g', 399), ('total_deposit_g', 101)]:
             with self.subTest(change=field):
                 self.damaged('offer split', 'UPDATE events SET result=json_set(result,?,?) WHERE id=?',
                              ('$.' + field, value, second['event_id']))
@@ -891,7 +889,7 @@ class LedgerAudit(ContractCase):
         copy = self.path.parent / 'unsettled'
         store.backup(self.path, copy)
         self.call(self.a, 'settle', self.ref | dict(offer_id=offer['event_id'], license_items=['part'], publisher_refund_g=300))
-        self.damaged('license terms', "UPDATE contracts SET terms=json_set(terms,'$.license_rule.beneficiary_id','wrong')")
+        self.damaged('delivery license', "UPDATE events SET result=json_set(result,'$.license.beneficiary_id',-1) WHERE action='settle'")
         self.damaged('delivery license', "UPDATE events SET result=json_remove(result,'$.license') WHERE action='settle'")
         self.damaged('delivery license', "UPDATE events SET result=json_set(result,'$.license.scope','whole_delivery') "
                      "WHERE action='settle'")

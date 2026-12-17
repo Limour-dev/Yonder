@@ -10,6 +10,7 @@ from .store import Problem
 
 
 CONFLICT = ('state_changed', 'refresh the dispute and check its arbitration status', 409)
+APPEAL_SECONDS = 48 * 3600
 
 
 def volunteering(db, actor):
@@ -21,7 +22,8 @@ def volunteering(db, actor):
 
 
 def describe(terms):
-    terms['arbitration'].update(
+    terms['arbitration'] = dict(
+        draw='volunteer-pool-v1', appeal_seconds=APPEAL_SECONDS, vote='whole-delivery-v1',
         when='automatic_on_dispute_or_review_expiry', consent='volunteers_at_draw',
         evidence='plaintext_submission_objection_and_on_appeal_appeal_reason', recusal='any_pending_seat',
         majority='two_matching_performance_initial_pay_ordered_license_items_liability_and_deduction',
@@ -37,6 +39,8 @@ def describe(terms):
                  else 'shortage_allowed_completed_work_may_go_unpaid'))
     if terms.get('penalty'):
         terms['arbitration'].update(when='automatic_on_non_delivery_dispute_or_review_expiry',
+                                    non_delivery='final_breach_only_transfer_to_reopened_pool_else_refund',
+                                    failure_note='never_disclosed_to_jury',
                                     liability='non_delivery_breach_or_intentional_false_on_rejection',
                                     initial='fallback_seconds_from_execution_end_dispute_or_review_until',
                                     no_majority='on_non_delivery_refund_deposit_then_reopen_if_possible_else_refund_all')
@@ -109,7 +113,7 @@ def delivery_verdict(data, initial):
     return dict(performance=performance, initial_paid_g=paid, license_items=items, liability=liability, deduction_g=0)
 
 
-def vote(db, actor, data, event, rules, now, verdict):
+def vote(db, actor, data, event, now, verdict):
     """Count only this case's votes. Only a final majority can release escrow."""
     attempt, case, refund = data['attempt_id'], data['case_id'], data['publisher_refund_g']
     current = pending_seat(db, actor, attempt, now)
@@ -126,7 +130,7 @@ def vote(db, actor, data, event, rules, now, verdict):
         return False
     if not db.execute('SELECT 1 FROM appeals WHERE attempt_id=?', (attempt,)).fetchone():
         db.execute('INSERT INTO initial_decisions VALUES (?,?,?,?,?)',
-                   (attempt, case, event, refund if matches == 2 else None, deadline_after(tick(db, now), rules['appeal_seconds'])))
+                   (attempt, case, event, refund if matches == 2 else None, deadline_after(tick(db, now), APPEAL_SECONDS)))
         return False
     return matches == 2
 

@@ -84,23 +84,20 @@ def payment_breakdown(db, actor, rows):
     # and the return reference: attempt ID for a deposit, pool ID for a refund.
     payments = {row['seq']: row for row in rows}
     marks = ','.join('?' for _ in payments)
-    sql = f'''SELECT p.seq,f.amount_g,coalesce(r.amount_g,0),coalesce(k.amount_g,0)
+    sql = f'''SELECT p.seq,f.amount_g,coalesce(r.amount_g,0)
               FROM transfers p JOIN events e ON e.id=p.event_id
               LEFT JOIN transfers f ON f.kind=0 AND f.reference=p.reference AND f.source=?1
               LEFT JOIN transfers r ON r.kind=1 AND r.event_id=p.event_id AND r.destination=?1
                   AND r.reference=CASE WHEN p.destination=?1 THEN e.object_id ELSE p.source END
-              LEFT JOIN transfers k ON k.kind=11 AND k.reference=p.reference
               WHERE p.seq IN ({marks})'''
-    for seq, funding, returned, treasury in db.execute(sql, (actor, *payments)):
+    for seq, funding, returned in db.execute(sql, (actor, *payments)):
         row = payments[seq]
         if row['available_delta_g'] > 0:
             row['deposit_returned_g'] = returned
         else:
             row['publisher_refund_g'] = returned
             row['publisher_spent_g'] = funding - returned
-            if treasury:
-                row['treasury_g'] = treasury
-            attempts.split_reward(db, row, row['reference'], row['amount_g'] + treasury - row['publisher_spent_g'])
+            attempts.split_reward(db, row, row['reference'], row['amount_g'] - row['publisher_spent_g'])
 
 
 def transfer_contexts(db, event_ids):
@@ -112,7 +109,7 @@ def transfer_contexts(db, event_ids):
               FROM events e
               LEFT JOIN attempts a ON a.id=e.object_id AND e.action IN
                   (8,13,14,9,15,5,6,10,1)
-              LEFT JOIN sponsorships s ON s.event_id=e.id
+              LEFT JOIN contracts s ON s.sponsor_event_id=e.id
               JOIN tasks t ON t.id=CASE WHEN e.action IN (7,16,2,17) THEN e.object_id
                                        ELSE a.task_id END
               JOIN contracts c ON c.task_id=t.id AND c.version=CASE e.action

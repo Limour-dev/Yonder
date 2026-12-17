@@ -17,16 +17,24 @@ from .history import transfer_history
 from .store import INCOME_POLICY, ISSUANCE, Problem, connect, request_digest, transfer, uid, utc_now, wallet
 from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_execution_time, check_open_time, checked_task,
                           delegated_action, dispute_details, execution_clock_ok, next_extension,
-                          cancel_task, own_forfeits, next_open_version, task_by_id, waiting_terms)
+                          cancel_task, own_forfeits, next_open_version, task_by_id, waiting_terms, license_beneficiary, WEEK)
 from .validation import MAX_DURATION, PAGE_SIZE, periods, validate
 
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
 
 
-def contract_details(encoded):
-    """Expand fixed rules only for show. Changes to their meaning require a new schema."""
-    terms = json.loads(encoded)
+def contract_details(db, row):
+    """Expand the guild's fixed rules only for show, not for every stored version."""
+    terms = json.loads(row['terms'])
+    initial = terms.pop('initial_reward_g')
+    terms['license_rule'] = dict(**license_beneficiary(db, row['publisher'], terms),
+                                 rule='paid-delivery-v1', rights='nonexclusive_use',
+                                 before_payment='verification_and_evidence_only',
+                                 full_performance='whole_delivery', settlement_or_partial='listed_items_only',
+                                 publication_and_sublicense=False)
     terms.update(
+        window_rule='exclusive-window-v1', attempt_limit_seconds=WEEK,
+        non_delivery='adjudicated_v1' if terms.get('penalty') else 'refund_without_fault_v1',
         currency='G', delivery='text', rights='nonexclusive_use',
         contract_visibility='members', delivery_visibility='parties',
         acceptance='manual_before_review_until_else_automatic_case',
@@ -44,7 +52,8 @@ def contract_details(encoded):
         terms['subcontract'] = dict(when='working_before_deadline', who='attempt_worker',
                                     funding='worker_wallet', link_visibility='members',
                                     settlement='independent', parent_responsibility='unchanged')
-    terms['dispute'].update(
+    terms['dispute'] = dict(
+        max_publisher_refund_g=initial, allocation_rule='dispute-sources-v1', fallback_refund_g=initial,
         when='submitted_before_review_until', who='either_party', requires='nonblank_text_max_8192',
         visibility='publisher_and_attempt_worker', release='other_party_confirms_latest_offer_id_refund_and_ordered_license_items',
         worker='remaining_initial_and_all_attempt_deposits',
@@ -54,10 +63,7 @@ def contract_details(encoded):
     if terms.get('penalty'):
         terms['timeout'] = 'automatic_case_at_deadline_cap_total_deposit'
         terms['abandon']['refund'] = 'automatic_case_cap_each_lock_less_floor_unused_share'
-        terms['arbitration'].update(non_delivery='final_breach_only_transfer_to_reopened_pool_else_refund',
-                                    failure_note='never_disclosed_to_jury')
-    if 'arbitration' in terms:
-        arbitration.describe(terms)
+    arbitration.describe(terms)
     return terms
 
 
@@ -67,7 +73,7 @@ def register(db, key_hash, data, now):
     if not invitation:
         raise Problem('invalid_invite', 'request a fresh unused invitation', 403)
     actor, credential = uid(db), uid(db)
-    db.execute('INSERT INTO members VALUES (?,?,?)', (actor, invitation[0], now))
+    db.execute('INSERT INTO members(id,invite_id,joined_at) VALUES (?,?,?)', (actor, invitation[0], now))
     db.execute("INSERT INTO credentials VALUES (?,?,?,0,NULL)", (credential, actor, key_hash))
     db.execute("INSERT INTO accounts VALUES (?,0,?)", (actor, actor))
     return actor, credential
@@ -498,18 +504,17 @@ def query(db, actor, action, data, now, funds=None):
         for role in ('publisher', 'worker'):
             if row[role]:
                 result[role + '_name'] = names.display(db, row[role], now)
-        result['terms'] = contract_details(row['terms'])
+        result['terms'] = contract_details(db, row)
         limit = opportunities.deposit_limit(db, actor, now, funds) if row['state'] == 'open' else 0
         result.update(eligibility_status(db, actor, row, result['terms'], now, limit))
-        can_sponsor = sponsorship_open(db, actor, row, result['terms'])
-        draw = 'draw' in result['terms'].get('arbitration', {})
-        ready = (row['state'] == 'open' and (draw or can_sponsor) and
-                 jury_pool.sufficient(db, row['task_id'], row['publisher'], result['terms'], actor))
-        if draw and row['state'] == 'open':
+        result['sponsorship_open'] = False
+        if row['state'] == 'open':
+            ready = jury_pool.sufficient(db, row['task_id'], row['publisher'], result['terms'], actor)
             result['jury_ready'] = ready
-        result['sponsorship_open'] = can_sponsor and ready
-        if row['state'] == 'open' and not open_clock_ok(db, row, result['terms'], now):
-            result.update(eligible_to_take=False, can_cancel=False, can_decline_priority=False, sponsorship_open=False)
+            if open_clock_ok(db, row, result['terms'], now):
+                result['sponsorship_open'] = ready and sponsorship_open(db, actor, row, result['terms'])
+            else:
+                result.update(eligible_to_take=False, can_cancel=False, can_decline_priority=False)
         result['pending_timeout'] = row['state'] == 'working' and tick(db, now) >= row['deadline_at']
         executing = (actor == row['worker'] and row['state'] == 'working' and not result['pending_timeout']
                      and execution_clock_ok(db, row, now))
@@ -537,7 +542,7 @@ def query(db, actor, action, data, now, funds=None):
                 if row['state'] == 'submitted':
                     result.update(attempts.review_status(submission['review_until'], tick(db, now)))
             result.update(dispute_details(db, row, result['terms']['dispute'], now))
-        if 'arbitration' in result['terms'] and row['state'] in ('disputed', 'completed'):
+        if row['state'] in ('disputed', 'completed'):
             result.update(arbitration.details(db, result, actor, now))
         if (result['terms'].get('penalty') and row['worker'] and
                 (actor in (row['publisher'], row['worker']) or result.get('arbitration', {}).get('can_vote'))):
@@ -591,13 +596,12 @@ def mutate(db, actor, action, data, guild, event, now):
         if data['version'] != row['version'] or not sponsorship_open(db, actor, row, terms):
             raise Problem(*CONFLICT)
         check_open_time(db, row, terms, now)
-        jury_pool.commit_rules(db, task, row['publisher'], terms, actor)
+        jury_pool.require_available(db, task, row['publisher'], terms, actor)
         income.check_surplus(db, actor, amount, now)
         transfer(db, event, 'sponsor', event, actor, task, amount)
         terms['sponsorship_count'] = terms.get('sponsorship_count', 0) + 1
         terms['sponsored_g'] = terms.get('sponsored_g', 0) + amount
-        result = next_open_version(db, row, encode(terms).decode(), amount)
-        db.execute('INSERT INTO sponsorships VALUES (?,?,?)', (task, result['version'], event))
+        result = next_open_version(db, row, encode(terms).decode(), amount, sponsor_event=event)
         return task, result | {'amount_g': amount}
     if action == 'cancel':
         task = data['task_id']
@@ -629,36 +633,24 @@ def mutate(db, actor, action, data, guild, event, now):
             check_execution_time(db, parent, now)
             root, = db.execute('SELECT root_task_id FROM tasks WHERE id=?', (parent['task_id'],)).fetchone()
         times = periods(data)
-        initial = data['reward_g']
         official = 'budget_id' in data
         terms = times | eligibility_terms(db, actor, data, now)
         terms.update(waiting_terms(times, tick(db, now)))
-        terms['license_rule'] = dict(rule='paid-delivery-v1', rights='nonexclusive_use',
-                                     beneficiary_kind='guild' if official else 'member',
-                                     beneficiary_id=guild['guild_id'] if official else actor,
-                                     before_payment='verification_and_evidence_only',
-                                     full_performance='whole_delivery', settlement_or_partial='listed_items_only',
-                                     publication_and_sublicense=False)
+        terms['initial_reward_g'] = data['reward_g']
         terms.update({k: data[k] for k in opportunities.LABELS if k in data})
         terms['allow_subcontract'] = data.get('allow_subcontract', False)
         if data.get('penalty'):
-            terms.update(penalty=True, non_delivery='adjudicated_v1')
-        else:
-            terms['non_delivery'] = 'refund_without_fault_v1'
-        terms['dispute'] = dict(max_publisher_refund_g=initial,
-                                allocation_rule='dispute-sources-v1',
-                                fallback_refund_g=initial, fallback_treasury_g=0)
+            terms['penalty'] = True
         screening = {}
         if official:
             terms['official'] = fund.authorize(db, actor, data)
         if official or terms.get('penalty'):
-            jury_pool.commit_rules(db, root, actor, terms, data.get('target_member_id'))
+            jury_pool.require_available(db, root, actor, terms, data.get('target_member_id'))
         else:
-            terms['arbitration'] = jury_pool.RULES.copy()
             screening['jury_ready'] = jury_pool.sufficient(db, root, actor, terms, data.get('target_member_id'))
         seq = db.execute('''INSERT INTO tasks(id,root_task_id,publisher,version,state,created_at,open_until)
                             VALUES (?,?,?,1,0,?,?)''', (task, root, actor, now, terms['open_until'])).lastrowid
-        db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',
+        db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?,NULL)',
                    (task, data['title'], data['criteria'], data['reward_g'], data['deposit_g'],
                     encode(terms).decode(), data.get('parent_attempt_id')))
         opportunities.index_open(db, seq, terms, data['title'], data['criteria'])

@@ -177,7 +177,7 @@ printf '%s' '请复核交付末尾的出处。' | python3 -m yonder appeal "$ATT
 
 **从异议受理或未验收的核验截止点起计初审，迟扫不顺延。** 核验、初审、申诉、复审分别最多 72、72、48、72 小时，提交后最多 11 天到结算点。
 
-网页可调整「初审和复审每轮时限」。CLI 的 `post` 和 `take` 传相同时限，例如 `--duration-seconds 600 --fallback-seconds 86400`。用 `show` 核对 `terms.dispute.fallback_seconds`（每轮 1 至 259200 秒，默认 259200）、`fallback_refund_g`（退初赏）及 `fallback_treasury_g`（固定为零）。分配不可自选。**请给双方离线、协商、补选和投票留足时间。**
+网页可调整「初审和复审每轮时限」。CLI 的 `post` 和 `take` 传相同时限，例如 `--duration-seconds 600 --fallback-seconds 86400`。用 `show` 核对 `terms.dispute.fallback_seconds`（每轮 1 至 259200 秒，默认 259200）及 `fallback_refund_g`（退初赏）。分配不可自选。**请给双方离线、协商、补选和投票留足时间。**
 
 - 核实停机顺延。改提案、回避、补选都不重置。到期前仍可和解或正常裁决；缺票、缺席或三票分歧，不按少数票判责。
 - 初审形成多数或三票分歧，立即起算 48 小时申诉期；否则从初审截止起算，不必等扫描。未申诉则申诉期满即结算，不另等初审原定时限。及时申诉后，从申诉受理起给复审一轮相同秒数，仅此一次。复审多数立即执行，否则到期维持有效初裁（`arbitration.upheld_initial`）。

@@ -35,12 +35,12 @@ class Fund(GuildTest):
     def report(self):
         return self.call(self.c, 'budget', self.project | dict(before=0))
 
-    def check_fund(self, available, budgeted, escrow, spent, *, treasury=0, supply=3900):
+    def check_fund(self, available, budgeted, escrow, spent, *, supply=3900):
         info = self.call(self.c, 'fund', dict(before=0))
-        self.assertEqual((info['initial_g'], info['treasury_g']), (900, treasury))
+        self.assertEqual(info['initial_g'], 900)
         self.assertEqual([info[key] for key in ('available_g', 'budgeted_g', 'escrow_g', 'spent_g')],
                          [available, budgeted, escrow, spent])
-        self.assertEqual(available + budgeted + escrow + spent, 900 + treasury)
+        self.assertEqual(available + budgeted + escrow + spent, 900)
         self.assert_ledger(supply + 3000)
 
     def test_pool_gate_rechecks_actual_worker_sponsor_and_authorizer_under_lock(self):
@@ -425,7 +425,7 @@ class Fund(GuildTest):
         self.call(self.c, 'submit', ref | dict(body='delivery'))
         self.call(self.b, 'dispute', ref | dict(body='objection'))
         preview = self.call(self.c, 'show', task)['auto_release']
-        self.assertEqual((preview['publisher_refund_g'], preview['worker_reward_g'], preview['treasury_g']), (501, 0, 0))
+        self.assertEqual((preview['publisher_refund_g'], preview['worker_reward_g']), (501, 0))
         self.now = at(259200 + 172800)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.report()['items'][0]['refund_to'], self.project['budget_id'])

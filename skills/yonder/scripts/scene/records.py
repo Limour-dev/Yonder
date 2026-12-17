@@ -65,7 +65,7 @@ LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '�
           'bookmark': '收藏', 'seen': '已看过', 'dismissed': '已忽略',
           'share_credit': '公开信用等级', 'read_seq': '已读至',
           'reward': '赏金', 'deposit': '押金', 'total_deposit': '累计押金', 'add_deposit': '追加押金',
-          'publisher_refund': '退还委托人', 'worker_reward': '承接人所得', 'treasury': '归入基金',
+          'publisher_refund': '退还委托人', 'worker_reward': '承接人所得',
           'amount': '金额', 'grant': '入会金', 'available': '可用', 'escrow': '托管', 'version': '版本',
           'duration': '工期', 'review': '验收期', 'fallback': '异议等待', 'extension': '每次延期',
           'deadline_at': '截止', 'release_at': '到期分配', 'expires_at': '到期',
@@ -112,7 +112,7 @@ def receipt(r):
 
 TRANSFERS = {'grant': '入会金', 'fund': '托管赏金', 'lock': '锁押', 'pay': '赏金', 'return': '退回',
              'forfeit_refund': '退回历史罚押', 'forfeit': '罚押', 'ubi': '基本保障', 'gift': '赠予', 'sponsor': '追加赏金', 'sponsor_refund': '退还追加',
-             'treasury': '入公会基金', 'bounty_fund': '悬赏托管', 'bounty_pay': '悬赏支付', 'bounty_refund': '悬赏退款'}
+             'bounty_fund': '悬赏托管', 'bounty_pay': '悬赏支付', 'bounty_refund': '悬赏退款'}
 
 
 def changes(item):
@@ -138,7 +138,7 @@ def history(r):
         if context:
             yield '    ' + row(context, 'task_id', 'version', 'attempt_id') + '　' + quote(context['title'])
         extra = row(item, 'deposit_returned_g', 'publisher_spent_g', 'publisher_refund_g', 'prior_forfeit_g',
-                    'sponsored_g', 'treasury_g')
+                    'sponsored_g')
         if extra:
             yield '    ' + extra
     if peers:

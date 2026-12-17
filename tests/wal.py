@@ -98,7 +98,7 @@ def drill(directory, posts, pin_reader, history):
     sizes = dict(history=history, active=PAGE_SIZE + 1, pending=0)
     seed(directory, publisher, worker, **sizes, reconcile_orders=False, reopen=None, records=records)
     app = GuildServer(directory)
-    with writer_session(app, 'reuse') as stats:
+    with writer_session(app) as stats:
         phases, receipts = asyncio.run(exercise(app, publisher, worker, records, posts, pin_reader))
     if stats['opens'] != 1 or stats['requests'] != 4 * posts + 1 or len(receipts) != 2 * posts:
         raise RuntimeError('unexpected WAL drill request counts')

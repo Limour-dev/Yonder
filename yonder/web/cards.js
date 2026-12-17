@@ -180,7 +180,6 @@ function renderClosing({closing, publisher, task_id, license}) {
   panel.append(text('h3', `${workStates[closing.state]} · ${new Date(closing.closed_at).toLocaleString()}`));
   if (publisher === member) publisherAmounts(panel, closing);
   else panel.append(text('strong', `实收赏金 ${money(closing.worker_reward_g)} · 退押 ${money(closing.deposit_returned_g)}`));
-  if (closing.treasury_g && !closing.publisher_funding_g) panel.append(text('small', `初赏入库 ${money(closing.treasury_g)}`));
   panel.append(text('small', `结案事件 ${closing.closing_event_id}`));
   if (license) {
     const scope = license.scope === 'whole_delivery' ? '整份交付' : `仅限 ${JSON.stringify(license.license_items)}`;
@@ -327,7 +326,6 @@ function ledgerTransfer(row) {
     node.append(text('span', `另退押 ${money(row.deposit_returned_g)} · 本次结案可用共增加 ${money(row.amount_g + row.deposit_returned_g)}`));
   } else if (row.publisher_spent_g !== undefined) {
     node.append(text('span', `本人实付 ${money(row.publisher_spent_g)} · 历史罚押 ${money(row.prior_forfeit_g)} · 本人退款 ${money(row.publisher_refund_g)}`));
-    if (row.treasury_g) node.append(text('small', `初赏入库 ${money(row.treasury_g)}`));
     if (row.sponsored_g) node.append(text('span', `公众追加 ${money(row.sponsored_g)}`));
   }
   const open = text('button', '按此事件查流水', 'quiet');
@@ -349,7 +347,7 @@ function transfer(row) {
   return node;
 }
 
-const kinds = {treasury: '初赏入库', grant: '初始金', fund: '托管赏金', lock: '锁定押金', forfeit: '押金转赏金',
+const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', forfeit: '押金转赏金',
   forfeit_refund: '退回历史罚押', ubi: '领取基本保障', sponsor: '追加赏金', sponsor_refund: '退回追加赏金',
   bounty_fund: '托管开放悬赏', bounty_pay: '开放悬赏付款', bounty_refund: '开放悬赏退款'};
 const transferActions = {post: '发单出资', sponsor: '追加赏金', cancel: '撤单退款', take: '接单锁押', extend: '延期追加押金',

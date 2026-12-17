@@ -230,7 +230,7 @@ async function loadFund(budget_id, before = 0) {
       actions.append(close);
     }
   } else {
-    totals.textContent = `创世 ${money(info.initial_g)} · 异议入库 ${money(info.treasury_g)} · 可分配 ${money(info.available_g)} · 预算可用 ${money(info.budgeted_g)} · 托管 ${money(info.escrow_g)} · 实付 ${money(info.spent_g)}`;
+    totals.textContent = `创世 ${money(info.initial_g)} · 可分配 ${money(info.available_g)} · 预算可用 ${money(info.budgeted_g)} · 托管 ${money(info.escrow_g)} · 实付 ${money(info.spent_g)}`;
     if (info.seed_event_id) totals.append(text('small', `发行事件 ${info.seed_event_id}`));
     $('allocation').max = info.available_g;
   }

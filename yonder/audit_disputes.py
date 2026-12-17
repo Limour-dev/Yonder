@@ -146,13 +146,12 @@ class Disputes(Records):
         if provisional:
             d.initial_case = d.case
             d.decision = event
-            d.appeal_until = deadline_after(tick(self.db, data['at']), funding.panel['appeal_seconds'])
+            d.appeal_until = deadline_after(tick(self.db, data['at']), 48 * 3600)
             self.record('initial_decisions', attempt, d.case, event, d.award, d.appeal_until)
             d.release_at = d.appeal_until
 
     def member(self, action, actor, data, funding, worker, immediate, volunteers, claim=None):
         attempt, event, at = data['attempt_id'], data['event_id'], tick(self.db, data['at'])
-        rules = funding.panel or {}
         if action not in ('recuse', 'vote', 'review-expired', 'timeout'):
             require(actor in (funding.publisher, worker), action + ' party')
         if action in ('vote', 'propose', 'settle'):
@@ -166,7 +165,7 @@ class Disputes(Records):
         if claim or action in ('dispute', 'review-expired'):
             start = claim['ended_at'] if claim else funding.review_until if action == 'review-expired' else at
             initial = deadline_after(start, funding.fallback_seconds)
-            deadline = deadline_after(initial, rules['appeal_seconds'])
+            deadline = deadline_after(initial, 48 * 3600)
             require(attempt not in self.active and data['initial_until'] == initial and
                     data['release_at'] == deadline, 'dispute opening')
             self.record('disputes', attempt, event, initial, deadline)
@@ -246,10 +245,10 @@ class Disputes(Records):
         if d.award is not None:
             require(action == 'award-dispute' and data['case_id'] == d.case and
                     encode(data['verdict']).decode() == d.verdict and
-                    data['publisher_refund_g'] == d.award and data['treasury_g'] == 0, 'release award')
+                    data['publisher_refund_g'] == d.award, 'release award')
         else:
             require(action == 'fallback-dispute' and 'verdict' not in data and
-                    (data['publisher_refund_g'], data['treasury_g']) == funding.fallback, 'release fallback')
+                    data['publisher_refund_g'] == funding.amount, 'release fallback')
 
     def finish(self, db):
         self.check_exhausted()
