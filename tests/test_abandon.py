@@ -39,12 +39,15 @@ class Abandon(ContractCase):
         self.start()
         self.call(self.c, 'join', self.invitation())
         self.now = '2030-01-02T03:04:23.000000+00:00'
+        remainder = 18_000_000 * 10  # 18 seconds at 10 G/day
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, remainder=remainder)
+        self.assert_assets(self.b, 900, frozen=100, escrow=100, remainder=remainder)
         op = (self.b, 'abandon', self.note)
         receipt, retry = self.race(op, op)
         self.assertEqual(receipt, retry)
         self.assertEqual((receipt['refund_g'], receipt['forfeit_g'], receipt['reward_g']), (70, 30, 530))
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 970)
-        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 530)
+        self.assert_assets(self.a, 500, frozen=500, escrow=530, remainder=remainder)
+        self.assert_assets(self.b, 970, remainder=remainder)
         history = self.call(self.b, 'history', {'before': 0})
         self.assertEqual([(r['kind'], r['amount_g'], r['available_delta_g'], r['escrow_delta_g'])
                           for r in history['items'] if r['event_id'] == receipt['event_id']],
@@ -71,6 +74,7 @@ class Abandon(ContractCase):
         self.reject('state_changed', self.b, 'submit', self.note)
         self.reject('state_changed', self.a, 'accept', self.ref)
         self.call(self.c, 'abandon', {'attempt_id': second['attempt_id'], 'body': 'second'})
+        self.assert_assets(self.c, 1000, remainder=remainder)  # Immediate exit returns all 100.
         self.assertEqual([r['body'] for r in self.notes(self.a)['items']], ['second', NOTE])
         self.assertEqual([r['body'] for r in self.notes(self.b)['items']], [NOTE])
         self.assertEqual([r['body'] for r in self.notes(self.c)['items']], ['second'])
@@ -79,7 +83,8 @@ class Abandon(ContractCase):
         ref = {'attempt_id': third['attempt_id']}
         self.call(self.b, 'submit', ref | {'body': 'done'})
         self.call(self.a, 'accept', ref)
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
+        self.assert_assets(self.a, 500, remainder=remainder)
+        self.assert_assets(self.b, 1500, remainder=remainder)
         self.assert_ledger(3000)
 
     def test_before_deadline_submit_and_abandon_are_exclusive(self):

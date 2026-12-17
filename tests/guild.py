@@ -65,6 +65,17 @@ class GuildTest(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(operations)) as pool:
             return list(pool.map(compete, operations))
 
+    def assert_assets(self, actor, available, *, frozen=0, escrow=0, reserved=0, pending=0, remainder=0, giftable=0):
+        """Frozen includes own reservations; associated escrow can belong to someone else."""
+        wallet = self.call(actor, 'wallet')
+        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (available, escrow))
+        owned = available + frozen
+        expected = dict(available_g=available, owned_g=owned, reserved_sponsorship_g=reserved,
+                        pending_g=pending, pending_remainder=remainder, total_whole_g=owned + pending,
+                        giftable_g=giftable)
+        info = self.call(actor, 'ubi')
+        self.assertEqual({k: info[k] for k in expected}, expected)
+
     def assert_ledger(self, supply):
         with connect(self.path, readonly=True) as db:
             self.assertIsNone(db.execute('PRAGMA foreign_key_check').fetchone())

@@ -807,6 +807,7 @@ class TwoClients(ClientCase):
             ready = self.cli(actor, 'lobby')['claim_windows'][role]['ready']
             self.assertEqual(ready, dict(count=1, task_id=task, attempt_id=attempt,
                                          claimable_at=submission['claimable_at']))
+            self.assertEqual(self.cli(actor, 'ubi')['owned_g'], 1000)
         row, = self.cli('B', 'deliveries')['items']
         self.assertTrue(row['can_claim_payment'])
         self.assertEqual(row['claimable_at'], submission['claimable_at'])
@@ -817,12 +818,13 @@ class TwoClients(ClientCase):
         self.assertEqual(report['reviews']['active_count'], 0)
         self.assertEqual(report['attempt_states'][attempt]['state'], 'claimed')
         self.assertEqual(self.cli('B', *claim), receipt)
-        for actor, action in (('A', 'outcomes'), ('B', 'attempts')):
+        for actor, action, amount in (('A', 'outcomes', 500), ('B', 'attempts', 1500)):
             self.assertEqual(self.cli(actor, 'lobby')['claim_windows'], {'publisher': {}, 'worker': {}})
             item, = self.cli(actor, action)['items']
             self.assertEqual((item['state'], item['closing_event_id']), ('claimed', receipt['event_id']))
-            self.assertEqual(self.cli(actor, 'wallet')['escrow_g'], 0)
-        self.assertEqual(self.cli('B', 'wallet')['available_g'], 1500)
+            wallet = self.cli(actor, 'wallet')
+            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (amount, 0))
+            self.assertEqual(self.cli(actor, 'ubi')['owned_g'], amount)
 
     def test_extend_then_dispute_and_settle_across_snapshots(self):
         self.join_members('B')

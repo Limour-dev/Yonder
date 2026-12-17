@@ -213,7 +213,11 @@ class ReviewWindow(ContractCase):
         self.call(self.b, 'submit', self.ref | {'body': 'text'})
         self.now = at(259200)
         self.assertEqual(self.show()['state'], 'submitted')
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, pending=30)
+        self.assert_assets(self.b, 900, frozen=100, escrow=100, pending=30)
         self.assertEqual(self.call(self.b, 'claim-payment', self.ref)['worker_reward_g'], 500)
+        self.assert_assets(self.a, 500, pending=30)
+        self.assert_assets(self.b, 1500, pending=30)
         self.assert_ledger(2000)
 
     def test_lobby_separates_ready_and_upcoming_even_beyond_first_page(self):
@@ -309,7 +313,13 @@ class ReviewWindow(ContractCase):
             with self.assertRaises(sqlite3.IntegrityError):
                 self.call(*op)
             db.execute('DROP TRIGGER interrupt')
-        self.assertEqual(self.call(self.c, 'wallet')['escrow_g'], 200)
+        # 390.000001 s at 10 G/day, still below one whole G. The aborted
+        # payment changed neither the frozen amounts nor anyone's accrual.
+        remainder = 390_000_001 * 10
+        self.assert_assets(self.a, 500, frozen=500, escrow=600, remainder=remainder)
+        self.assert_assets(self.b, 900, remainder=remainder)
+        self.assert_assets(self.c, 800, frozen=200, escrow=200, remainder=remainder)
+        self.assert_ledger(3000)
         receipt = self.call(*op)
         self.assertEqual(self.call(*op), receipt)
         self.reject('state_changed', *op, 'again')
@@ -327,8 +337,7 @@ class ReviewWindow(ContractCase):
                 self.assertEqual(payment['deposit_returned_g'], 200)
         self.assertNotIn('event_task', self.call(self.b, 'history', query))
         for actor, amount in ((self.a, 500), (self.b, 900), (self.c, 1600)):
-            wallet = self.call(actor, 'wallet')
-            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (amount, 0))
+            self.assert_assets(actor, amount, remainder=remainder)
         for actor, action in ((self.a, 'outcomes'), (self.c, 'attempts')):
             page = self.call(actor, action, {'before': 0})
             self.assertEqual((page['counts']['claimed'], page['counts']['accepted']), (1, 0))

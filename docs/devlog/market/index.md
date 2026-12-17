@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/market.md) · [早期限时合同](../contracts/index.md)
 
+- [231 · G0.2 个人单验收与无异议领款核账](231-personal-payment.md)
 - [230 · G0.1 个人初赏仅入库时的资产归属](230-treasury-ownership.md)
 - [126 · 统一限时委托与异议到期分配](126-commission.md)
 - [125 · 清理过期试算与回归入口](125-cleanup.md)
