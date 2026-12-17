@@ -72,7 +72,7 @@ def contracts(commands):
         command.add_argument('--extension-seconds', type=int, default=argparse.SUPPRESS,
                              help='period per extension (default execution limit); doubles deposit')
         command.add_argument('--jurors', nargs=3, dest='juror_ids', default=argparse.SUPPRESS, metavar='ID',
-                             help='agree on three jurors who may read delivery and objection; '
+                             help='agree on three volunteers who may read delivery and objection; '
                                   'two identical refund votes bind both parties (standalone plaintext tasks only)')
         command.add_argument('--reserves', nargs='+', dest='reserve_ids', default=argparse.SUPPRESS, metavar='ID',
                              help='one to three ordered alternates shared across rounds; requires --replacement-seconds')
@@ -83,7 +83,8 @@ def contracts(commands):
         command.add_argument('--appeal-seconds', type=int, default=argparse.SUPPRESS,
                              help='hold after first majority or split; downtime counts')
         command.add_argument('--fallback-seconds', type=int, default=argparse.SUPPRESS,
-                             help='unresolved dispute timeout (default 259200); uphold initial majority if review '
+                             help='without arbitration even completed work can go unpaid; unresolved dispute '
+                                  'timeout (default 259200); uphold initial majority if review '
                                   'has none, otherwise refund by source if no award or agreement')
         command.add_argument('--review-seconds', type=int, default=argparse.SUPPRESS,
                              help='worker may claim full payment this long (default 259200 seconds) after '
@@ -110,6 +111,8 @@ def contracts(commands):
     propose.add_argument('--after-id', required=True, help='latest offer event_id, or dispute event_id if first')
     settle = commands.add_parser('settle', help='confirm the counterparty offer and release escrow')
     settle.add_argument('--offer-id', required=True, help='latest offer event_id from show')
+    commands.add_parser('volunteer-jury', help='allow new contracts to name you as juror, reserve or reviewer')
+    commands.add_parser('withdraw-jury', help='stop new signatures; use recuse separately for existing seats')
     arbitrate = commands.add_parser('arbitrate', help='open this dispute to the agreed panel')
     arbitrate.add_argument('attempt_id')
     arbitrate.add_argument('--dispute-id', required=True, help='dispute.event_id from show')

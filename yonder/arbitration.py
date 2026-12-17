@@ -15,16 +15,34 @@ def roster(options):
     return [member for key in PANELS for member in options.get(key, ())]
 
 
-def options(db, publisher, data):
+def volunteering(db, actor):
+    # Commit order, not wall time. Withdrawing affects future signatures only.
+    choice = db.execute('''SELECT action FROM events WHERE actor=?
+                           AND action IN ('volunteer-jury','withdraw-jury') ORDER BY rowid DESC LIMIT 1''',
+                        (actor,)).fetchone()
+    return bool(choice and choice[0] == 'volunteer-jury')
+
+
+def available(db, rules):
+    return all(volunteering(db, j) for j in roster(rules))
+
+
+def options(db, publisher, data, official):
     panel = roster(data)
+    authorizer = official.get('authorizer_id')
     if (len(data['juror_ids']) != 3 or len(data.get('reserve_ids', ())) > 3 or
             ('appeal_juror_ids' in data and len(data['appeal_juror_ids']) != 3) or
             len(set(panel)) != len(panel) or publisher in panel or data.get('target_member_id') in panel or
+            authorizer in panel or
             any(not db.execute('SELECT 1 FROM members WHERE id=?', (j,)).fetchone() for j in panel)):
         raise Problem('invalid_fields', 'choose distinct independent guild members: three per panel, up to three reserves')
     barred = {publisher, *panel, *data.get('excluded_member_ids', ())}
+    if authorizer:
+        barred.add(authorizer)
     if db.execute('SELECT count(*) FROM members').fetchone()[0] <= len(barred):
         raise Problem('invalid_fields', 'leave at least one non-juror eligible to take the task')
+    if not available(db, data):
+        raise Problem('jury_unavailable', 'all jurors, reserves and reviewers must volunteer before signing', 409)
     return {key: data[key] for key in OPTIONS if key in data}
 
 
@@ -32,6 +50,7 @@ def describe(terms):
     visibility = 'parties_and_pending_jurors_on_escalation'
     rules = terms['arbitration']
     rules.update(when='either_party_after_dispute', evidence='plaintext_submission_and_objection_only',
+                 consent='volunteers_at_post_and_take', recusal='any_pending_seat',
                  vote='one_final_refund_amount_and_reason_per_juror', release='immediate_on_two_identical_refunds',
                  zero_refund_vote='full_performance_including_extras',
                  appeal=False, replacement=False, disclosure='ballots_to_parties_after_award_or_split',
@@ -76,10 +95,10 @@ def pending_count(db, actor, now):
 
 def jury(db, actor, now, before, page):
     sql = f'''WITH batch AS (
-                 SELECT seq,attempt_id,case_id,task_id,version,replaceable_at,release_at FROM pending_seats
+                 SELECT seq,attempt_id,case_id,task_id,version,publisher,worker,replaceable_at,release_at FROM pending_seats
                  WHERE {PENDING} AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?)
              SELECT b.*,c.title FROM batch b JOIN contracts c USING(task_id,version) ORDER BY b.seq DESC'''
-    return page(db, sql, (actor, now, before, before))
+    return page(db, sql, (actor, now, before, before)) | {'volunteering': volunteering(db, actor)}
 
 
 def pending_seat(db, actor, attempt, now):
@@ -97,10 +116,11 @@ def replace(db, actor, data, event, rules, now):
     attempt, case = data['attempt_id'], data['case_id']
     juror = data.get('juror_id', actor)
     current = pending_seat(db, juror, attempt, now)
-    if not current or current['case_id'] != case or not current['replaceable_at']:
+    if not current or current['case_id'] != case:
         raise Problem(*CONFLICT)
     successor = next_reserve(db, rules, attempt)
-    if 'juror_id' in data and (now < current['replaceable_at'] or data['reserve_id'] != successor):
+    if 'juror_id' in data and (not successor or not current['replaceable_at'] or
+                               now < current['replaceable_at'] or data['reserve_id'] != successor):
         raise Problem(*CONFLICT)
     if successor:
         seat(db, attempt, case, [successor], rules, now)
@@ -198,10 +218,10 @@ def details(db, row, actor, now):
     if current_award or len(votes) == 3 or (first and first['case_id'] == case['case_id']):
         info['ballots'] = votes
     rules = row['terms']['arbitration']
+    info['departures'] = [dict(r) for r in db.execute('''SELECT d.*,e.action,e.actor,e.created_at,s.case_id
+        FROM seat_departures d JOIN events e ON e.id=d.event_id JOIN arbitration_seats s USING(attempt_id,juror)
+        WHERE d.attempt_id=? ORDER BY d.rowid''', (attempt,))]
     if 'reserve_ids' in rules:
-        info['departures'] = [dict(r) for r in db.execute('''SELECT d.*,e.action,e.actor,e.created_at,s.case_id
-            FROM seat_departures d JOIN events e ON e.id=d.event_id JOIN arbitration_seats s USING(attempt_id,juror)
-            WHERE d.attempt_id=? ORDER BY d.rowid''', (attempt,))]
         if status == 'pending':
             reserve = next_reserve(db, rules, attempt)
             info['next_reserve_id'] = reserve

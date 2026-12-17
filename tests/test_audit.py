@@ -597,8 +597,11 @@ class LedgerAudit(ContractCase):
     def test_appeal_requires_a_real_decision_and_new_panel_before_releasing_escrow(self):
         actors = [key_hash() for _ in range(7)]
         ids = [self.call(j, 'join', self.invitation())['member_id'] for j in actors]
+        for j in actors:
+            self.call(j, 'volunteer-jury')
         self.start_contract(DURATION | dict(juror_ids=ids[:3], reserve_ids=ids[3:4], replacement_seconds=5,
                                             appeal_juror_ids=ids[4:], appeal_seconds=10, fallback_seconds=30))
+        self.damaged('jury consent at post', "DELETE FROM events WHERE actor=? AND action='volunteer-jury'", (ids[3],))
         body = dict(body='private-marker')
         self.call(self.b, 'submit', self.ref | body)
         dispute = self.call(self.a, 'dispute', self.ref | body)
@@ -651,6 +654,8 @@ class LedgerAudit(ContractCase):
     def test_replay_rejects_backdating_across_offers_decisions_and_appeals(self):
         jurors = [key_hash() for _ in range(6)]
         ids = [self.call(j, 'join', self.invitation())['member_id'] for j in jurors]
+        for j in jurors:
+            self.call(j, 'volunteer-jury')
         self.start_contract(DURATION | dict(juror_ids=ids[:3], appeal_juror_ids=ids[3:],
                                             appeal_seconds=10, fallback_seconds=30))
         body = dict(body='private-marker')

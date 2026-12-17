@@ -192,6 +192,8 @@ def show(r):
     yield '\n验收条件\n' + passage(r, 'criteria')
     if r['state'] == 'open':
         yield '  目前可接，超时重开会失去押金。' if r['eligible_to_take'] else '  目前不可接。'
+        if r.get('terms') and 'arbitration' not in r['terms']:
+            yield '  无仲裁，做完也可能因异议未解而无报酬。'
         if r.get('terms', {}).get('open_until'):
             yield f"  待接截止 {when(r['terms']['open_until'])}，待接可撤，到期按来源退回。"
     if r.get('terms', {}).get('execution_until'):

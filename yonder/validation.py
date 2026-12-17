@@ -52,6 +52,7 @@ FIELDS = {
     'claim-payment': {'attempt_id': 32},
     'abandon': {'attempt_id': 32, 'body': 8192}, 'failures': {'task_id': 32, 'before': int},
     'dispute': {'attempt_id': 32, 'body': 8192},
+    'volunteer-jury': {}, 'withdraw-jury': {},
     'arbitrate': {'attempt_id': 32, 'dispute_id': 32}, 'jury': {'before': int},
     'vote': {'attempt_id': 32, 'case_id': 32, 'publisher_refund_g': int, 'body': 2048},
     'recuse': {'attempt_id': 32, 'case_id': 32},

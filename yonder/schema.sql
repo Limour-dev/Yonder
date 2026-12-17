@@ -124,6 +124,7 @@ CREATE TABLE events (
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
     UNIQUE (actor,action,request_key)
 ) STRICT;
+CREATE INDEX jury_choices ON events(actor) WHERE action IN ('volunteer-jury','withdraw-jury');
 CREATE UNIQUE INDEX failure_once ON events(object_id) WHERE action IN ('timeout','abandon');
 CREATE UNIQUE INDEX decline_priority_once ON events(object_id) WHERE action='decline-priority';
 CREATE UNIQUE INDEX award_once ON events(object_id) WHERE action='award-name';
@@ -784,7 +785,7 @@ CREATE VIEW pending_releases AS
     SELECT t.id task_id,d.* FROM tasks t JOIN dispute_deadlines d ON d.attempt_id=t.current_attempt
     WHERE t.state='submitted';
 CREATE VIEW pending_seats AS
-    SELECT s.*,a.task_id,a.version,
+    SELECT s.*,a.task_id,a.version,t.publisher,a.worker,
            (SELECT release_at FROM dispute_deadlines WHERE attempt_id=s.attempt_id) release_at
     FROM arbitration_seats s JOIN attempts a ON a.id=s.attempt_id
     JOIN tasks t ON t.current_attempt=s.attempt_id AND t.id=a.task_id

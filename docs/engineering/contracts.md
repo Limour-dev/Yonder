@@ -24,6 +24,7 @@
 
 - `dispute` 传 `attempt_id` 和 `body`，按提交唯一写入 `disputes`。`effective_tasks` 视图把有异议的待验收单显示为 `disputed`，读写共用。`propose` 传 `attempt_id`、`publisher_refund_g` 和 `after_id`（最新方案或首提时的异议事件 ID），`offers` 每个前序事件最多一个后继。`settle` 指定同一尝试、金额和最新 `offer_id`，仅对方可确认。`accept` 与 `settle` 共用按尝试唯一的结算索引。
 - 网页[协商和解](../quickstart/dispute.md#在网页协商和解)用 `show` 返回的本轮交付和异议详情。确认只提交页面展示的尝试 ID、提案 ID 和退款额，不从改价输入框取值，也不在冲突后自动改用新提案。`submission.body` 或 `dispute.body` 有密文前缀时不提供网页协商操作；这只是入口提示，不验证密文。
+- 初审、候补和复审员默认未报名。`volunteer-jury` / `withdraw-jury` 只接受本人空参数写入；按 `events.rowid` 最新一条确定意愿，不按时间戳排序。发单、每次接单在写锁内复核全名单，并排除本单公款授权人。退出不改变已签尝试，`recuse` 不依赖候补或替换等待期；只有当事人请求替换才要求有候补且已等满。
 - [正式仲裁](../quickstart/dispute.md#正式仲裁)逐次签名。`arbitrate`、`appeal` 分别以事件 ID 立案，`arbitration_seats` 固定当轮三席。`recuse`、`replace-juror` 追加 `seat_departures` 与按序递补的席位，不改已有选票。`jury`、`show`、投票和退席共用 `pending_seats`，投过票、已退席、已初裁或已结案均不可再读证据。`ballots` 以尝试和仲裁员为唯一键，按案件分别计票。
 - 约定申诉时，初裁与决定票一同写 `initial_decisions`，退款为 NULL 表示三票分歧。`appeals` 每次尝试至多一条，复审只有产生新多数才能替代有效初裁。终局决定票或初审多数的到期执行与系统 `award-dispute` 事件、转账和任务完成同事务提交。`release_once` 与验收、无异议领款和和解共用，重放用原请求键，核账用 `closing_event_id`。见[补选与申诉](../quickstart/dispute.md#补选与申诉)。
 - [异议到期兜底](../quickstart/dispute.md#异议到期兜底)由服务端按资金来源固定 `terms.dispute.fallback_refund_g` 和 `fallback_treasury_g`，不是请求参数。`dispute-sources-v1` 全退初赏，不入库。和解、非完整履约裁决与无裁退出共用待接撤单的逐笔追加、历史罚押退款路径。`disputes`、`appeals` 分别固定本轮 `fallback_at`，`dispute_deadlines` 结合申诉截止和初裁多数给出实际结算点。待投票者只在截止前可看证据。扫描每批最多处理 20 笔；相关写请求也在写锁内检查截止点，到期时只提交系统结案，拒绝迟到动作。`fallback-dispute` 与 `award-dispute` 共享 `release_once`，不存在管理员放款接口。

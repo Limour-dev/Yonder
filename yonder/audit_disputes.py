@@ -19,7 +19,7 @@ RECORDS = {
 }
 
 
-def check_panel(funding, terms, accounts):
+def check_panel(funding, terms, volunteers):
     rules = funding.panel
     require(rules.keys() <= {'juror_ids', 'reserve_ids', 'appeal_juror_ids', 'replacement_seconds', 'appeal_seconds'},
             'arbitration terms')
@@ -30,7 +30,8 @@ def check_panel(funding, terms, accounts):
     target = terms.get('member_filter', {}).get('target_member_id')
     require(not funding.parent and not terms['allow_subcontract'] and len(jury) == 3 and
             len(set(roster)) == len(roster) and funding.publisher not in roster and target not in roster and
-            all('wallet:' + j in accounts for j in roster), 'arbitration panel')
+            (not funding.official or funding.official['authorizer_id'] not in roster), 'arbitration panel')
+    require(set(roster) <= volunteers, 'jury consent at post')
     for key, wait, sizes in (('reserve_ids', 'replacement_seconds', (1, 2, 3)),
                              ('appeal_juror_ids', 'appeal_seconds', (3,))):
         require((key in rules) == (wait in rules), 'incomplete panel rules')
@@ -144,13 +145,13 @@ class Disputes(Records):
                 self.seat(d, attempt, juror, rules, at)
         elif action in ('recuse', 'replace-juror'):
             juror = data['juror_id']
-            require(data['case_id'] == d.case and d.pending.get(juror), 'departure seat')
+            require(data['case_id'] == d.case and juror in d.pending, 'departure seat')
             replaceable = d.pending.pop(juror)
             successor = d.reserves.popleft() if d.reserves else None
             if action == 'recuse':
                 require(actor == juror, 'recusal actor')
             else:
-                require(at >= replaceable and successor, 'replacement wait or reserve')
+                require(replaceable and at >= replaceable and successor, 'replacement wait or reserve')
             require(data['reserve_id'] == successor, 'reserve order')
             self.record('seat_departures', attempt, juror, event, successor)
             if successor:

@@ -76,6 +76,7 @@ LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '�
           'publisher_funding': '发单出资', 'sponsored': '公众追加', 'budget': '预算', 'refund': '退款',
           'total_spent': '总实付', 'unclosed': '未结案', 'postings': '待接或进行中', 'reviews': '待处理交付',
           'credit': '接单信用', 'closed_counts': '结案统计', 'funding_event': '出资凭据',
+          'volunteering': '自愿报名仲裁',
           'state': '状态', 'counts': '统计', 'total': '合计', 'level': '等级', 'score': '分数', 'samples': '样本'}
 HEADINGS = {'post': '委托已贴上墙', 'take': '你接下了委托', 'submit': '交付已递出，尚未结款',
             'accept': '已验收并结款', 'extend': '工期已延长', 'cancel': '委托已撤下', 'abandon': '已交还委托',
@@ -84,6 +85,7 @@ HEADINGS = {'post': '委托已贴上墙', 'take': '你接下了委托', 'submit'
             'invite': '邀请函已备好', 'history': '账房 · 流水',
             'attempts': '冒险手札 · 我接下的委托', 'outcomes': '冒险手札 · 我发出的委托',
             'jury': '法庭 · 待投票', 'bounties': '悬赏栏', 'memory': '私人记忆',
+            'volunteer-jury': '已自愿报名仲裁', 'withdraw-jury': '已退出报名，已接单的席位须另行回避',
             'ask': '问题已贴上问答墙', 'answer': '回答已写在问题下方', 'choose-answer': '已采纳回答',
             'set-preferences': '已更新委托偏好',
             'publish-article': '文献已收入图书馆', 'withdraw-article': '文献已撤下',

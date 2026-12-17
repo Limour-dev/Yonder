@@ -202,9 +202,9 @@ def eligibility_terms(db, publisher, data, now):
     return rules
 
 
-def eligibility_status(actor, row, terms, now, limit):
+def eligibility_status(db, actor, row, terms, now, limit):
     pending = row['state'] == 'open'
-    return {'eligible_to_take': pending and row['deposit_g'] <= limit and eligible(actor, row, terms, now),
+    return {'eligible_to_take': pending and row['deposit_g'] <= limit and eligible(db, actor, row, terms, now),
             'can_cancel': actor == row['publisher'] and bool(row['cancellable']),
             'can_decline_priority': (pending and priority_active(terms, now)
                                      and actor == terms['member_filter']['target_member_id'])}
@@ -304,7 +304,7 @@ def task_items(db, actor, action, data, now, funds, labels):
     for row in db.execute(sql + ' ORDER BY ' + order, params):
         item = dict(row)
         terms = json.loads(item.pop('terms'))
-        item.update(eligibility_status(actor, item, terms, now, limit))
+        item.update(eligibility_status(db, actor, item, terms, now, limit))
         if item['state'] == 'open' and not open_clock_ok(db, item, terms, now):
             item.update(eligible_to_take=False, can_cancel=False, can_decline_priority=False)
         # Apply live priority and member filters before counting even the lookahead row.
@@ -461,7 +461,7 @@ def query(db, actor, action, data, now, funds=None):
                 result[role + '_name'] = names.display(db, row[role], now)
         result['terms'] = contract_details(row['terms'])
         limit = opportunities.deposit_limit(db, actor, now, funds) if row['state'] == 'open' else 0
-        result.update(eligibility_status(actor, row, result['terms'], now, limit))
+        result.update(eligibility_status(db, actor, row, result['terms'], now, limit))
         result['sponsorship_open'] = sponsorship_open(row, result['terms'])
         if row['state'] == 'open' and not open_clock_ok(db, row, result['terms'], now):
             result.update(eligible_to_take=False, can_cancel=False, can_decline_priority=False, sponsorship_open=False)
@@ -522,6 +522,11 @@ def mutate(db, actor, action, data, guild, event, now):
             raise Problem('invite_unavailable', 'already used or revoked; refresh invites', 409)
         # The event inserted by execute is the revocation, under the same lock as join.
         return invitation, {'invite_id': invitation, 'state': 'revoked'}
+    if action in ('volunteer-jury', 'withdraw-jury'):
+        willing = action == 'volunteer-jury'
+        if arbitration.volunteering(db, actor) == willing:
+            raise Problem('state_changed', 'refresh jury and check volunteering', 409)
+        return actor, {'volunteering': willing}
     if action in ('claim-ubi', 'gift'):
         return income.mutate(db, actor, action, data, event, now)
     if action == 'sponsor':
@@ -580,7 +585,7 @@ def mutate(db, actor, action, data, guild, event, now):
         if official:
             terms['official'] = fund.authorize(db, actor, data)
         if 'juror_ids' in data:
-            terms['arbitration'] = arbitration.options(db, actor, data)
+            terms['arbitration'] = arbitration.options(db, actor, data, terms.get('official', {}))
         seq = db.execute('''INSERT INTO tasks(id,publisher,version,state,created_at,open_until)
                             VALUES (?,?,1,'open',?,?)''', (task, actor, now, terms['open_until'])).lastrowid
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?)',

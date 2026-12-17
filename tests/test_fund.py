@@ -416,10 +416,25 @@ class Fund(GuildTest):
         self.assert_assets(self.c, 1200, giftable=600)
         self.check_fund(700, 0, 0, 200)
 
+    def test_budget_authorizer_cannot_volunteer_for_any_seat_on_own_budget(self):
+        self.allocate()
+        jurors = [key_hash() for _ in range(5)]
+        members = [self.call(j, 'join', self.invitation())['member_id'] for j in jurors]
+        for j in [self.a, *jurors]:
+            self.call(j, 'volunteer-jury')
+        root = self.call(self.a, 'me')['member_id']
+        for options in (dict(juror_ids=[root, *members[:2]]),
+                        dict(juror_ids=members[:3], reserve_ids=[root], replacement_seconds=10),
+                        dict(juror_ids=members[:3], appeal_juror_ids=[root, *members[3:]], appeal_seconds=10)):
+            self.reject('invalid_fields', self.b, 'post', self.post | options)
+        self.check_fund(200, 700, 0, 0, supply=8900)
+
     def test_official_full_refund_vs_unanswered_worker_appeal(self):
         self.allocate()
         jurors = [key_hash() for _ in range(6)]
         members = [self.call(j, 'join', self.invitation())['member_id'] for j in jurors]
+        for j in jurors:
+            self.call(j, 'volunteer-jury')
         terms = dict(juror_ids=members[:3], appeal_juror_ids=members[3:], appeal_seconds=20, fallback_seconds=30)
         post = self.call(self.b, 'post', POST | self.project | terms | dict(reward_g=501))
         task = dict(task_id=post['task_id'])
@@ -474,6 +489,8 @@ class Fund(GuildTest):
         self.allocate()
         jurors = [key_hash() for _ in range(3)]
         panel = [self.call(j, 'join', self.invitation())['member_id'] for j in jurors]
+        for j in jurors:
+            self.call(j, 'volunteer-jury')
         terms = DURATION | dict(juror_ids=panel)
         task = self.call(self.b, 'post', self.post | terms)['task_id']
         ref = dict(attempt_id=self.call(self.c, 'take', terms | dict(task_id=task, version=1))['attempt_id'])

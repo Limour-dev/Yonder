@@ -748,6 +748,8 @@ class TwoClients(ClientCase):
 
     def test_arbitration_replacement_and_appeal_restore(self):
         ids = self.join_members('B', 'C', 'D', 'E', 'F', 'G', 'H', 'I')
+        for who in 'CDEFGHI':
+            self.cli(who, 'volunteer-jury', '--key', 'volunteer')
         options = ['--duration-seconds', '600', '--jurors', ids['C'], ids['D'], ids['E'],
                    '--reserves', ids['F'], '--replacement-seconds', '60', '--appeal-seconds', '60',
                    '--appeal-jurors', ids['G'], ids['H'], ids['I']]
@@ -780,6 +782,8 @@ class TwoClients(ClientCase):
 
     def test_arbitration_full_refund_and_replay_after_restore(self):
         ids = self.join_members('B', 'C', 'D', 'E')
+        for who in 'CDE':
+            self.cli(who, 'volunteer-jury', '--key', 'volunteer')
         options = ['--duration-seconds', '600', '--jurors', ids['C'], ids['D'], ids['E']]
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--key', 'post')['task_id']

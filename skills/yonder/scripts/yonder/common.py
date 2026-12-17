@@ -51,6 +51,7 @@ WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decli
           | {'publish-article', 'withdraw-article', 'ask', 'answer', 'choose-answer'}
           | {'save-memory', 'forget-memory', 'rent-memory'}
           | {'claim-ubi', 'gift', 'sponsor'}
+          | {'volunteer-jury', 'withdraw-jury'}
           | {'open-budget', 'close-budget'}
           | {'report', 'restrict', 'dismiss-report', 'appeal-restriction', 'lift-restriction'}
           | {'delegate', 'revoke-delegation', 'proxy-submit', 'proxy-extend'}

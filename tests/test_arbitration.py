@@ -14,6 +14,8 @@ class Arbitration(ContractCase):
         super().setUp()
         self.jurors = [key_hash() for _ in range(3)]
         self.panel = [self.call(j, 'join', self.invitation())['member_id'] for j in self.jurors]
+        for j in self.jurors:
+            self.call(j, 'volunteer-jury')
         self.call(self.c, 'join', self.invitation())
         self.options = DURATION | dict(juror_ids=self.panel, review_seconds=10)
 
@@ -31,6 +33,66 @@ class Arbitration(ContractCase):
     def propose(self):
         offer = self.call(self.a, 'propose', self.proposal)
         return self.ref | dict(offer_id=offer['event_id'], publisher_refund_g=100)
+
+    def test_all_roles_must_volunteer_at_post_and_take_including_reopened_attempts(self):
+        options = self.extended_rules()
+        for j in (self.jurors[0], self.reserves[0], self.reviewers[-1]):
+            self.call(j, 'withdraw-jury')
+            self.reject('jury_unavailable', self.a, 'post', POST | options)
+            self.assert_funded_posts()
+            self.call(j, 'volunteer-jury', key='again')
+        post = self.call(self.a, 'post', POST | options)
+        task = dict(task_id=post['task_id'])
+        take = task | options | dict(version=1)
+        j = self.reserves[0]
+        withdrawn = self.call(j, 'withdraw-jury', key='stop')
+        self.assertFalse(self.call(self.b, 'show', task)['eligible_to_take'])
+        self.reject('forbidden', self.b, 'take', take)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
+        self.call(j, 'volunteer-jury', key='resume')
+        self.assertEqual(self.call(j, 'withdraw-jury', key='stop'), withdrawn)
+        self.assertTrue(self.call(j, 'jury', dict(before=0))['volunteering'])
+        self.assertTrue(self.call(self.b, 'show', task)['eligible_to_take'])
+        receipt = self.call(self.b, 'take', take)
+        self.call(j, 'withdraw-jury', key='final')
+        self.assertEqual(self.call(self.b, 'take', take), receipt)
+        self.now = at(60)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.reject('forbidden', self.b, 'take', take | dict(version=2), 'again')
+        self.call(self.a, 'cancel', task | dict(version=2))
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
+        self.assert_ledger(11000)
+
+    def test_withdrawal_racing_take_does_not_revoke_signed_seats_and_any_seat_can_recuse(self):
+        j, k, last = self.jurors
+        post = self.call(self.a, 'post', POST | self.options)
+        self.task = dict(task_id=post['task_id'])
+        take = self.task | self.options | dict(version=1)
+        leave, signed = self.race((j, 'withdraw-jury'), (self.b, 'take', take))
+        self.assertFalse(leave['volunteering'])
+        if signed == 'forbidden':
+            self.call(j, 'volunteer-jury', key='again')
+            signed = self.call(self.b, 'take', take)
+            self.call(j, 'withdraw-jury', key='later')
+        self.ref = dict(attempt_id=signed['attempt_id'])
+        self.dispute()
+        self.escalate()
+        page = self.call(j, 'jury', dict(before=0))
+        self.assertFalse(page['volunteering'])
+        self.assertEqual(len(page['items']), 1)
+        for role, actor in [('publisher', self.a), ('worker', self.b)]:
+            self.assertEqual(page['items'][0][role], self.call(actor, 'me')['member_id'])
+        self.assertNotIn('private', str(page))
+        case = self.ref | dict(case_id=self.vote['case_id'])
+        self.reject('state_changed', self.a, 'replace-juror', case | dict(juror_id=self.panel[0], reserve_id=self.panel[1]))
+        departure = self.call(j, 'recuse', case)
+        self.assertIsNone(departure['reserve_id'])
+        self.assertEqual(self.show()['arbitration']['departures'][0]['event_id'], departure['event_id'])
+        self.assertNotIn('private', str(self.call(j, 'show', self.task)))
+        self.reject('state_changed', j, 'vote', self.vote)
+        self.assertEqual(self.call(k, 'vote', self.vote)['state'], 'disputed')
+        self.assertEqual(self.call(last, 'vote', self.vote)['state'], 'completed')
+        self.assert_ledger(6000)
 
     def test_zero_refund_settlement_is_not_a_full_performance_award(self):
         self.start_contract(self.options)
@@ -334,6 +396,8 @@ class Arbitration(ContractCase):
         self.reviewers = [key_hash() for _ in range(3)]
         self.queue = [self.call(j, 'join', self.invitation())['member_id'] for j in self.reserves]
         self.review = [self.call(j, 'join', self.invitation())['member_id'] for j in self.reviewers]
+        for j in self.reserves + self.reviewers:
+            self.call(j, 'volunteer-jury')
         return self.options | dict(reserve_ids=self.queue, replacement_seconds=10,
                                    appeal_juror_ids=self.review, appeal_seconds=20)
 

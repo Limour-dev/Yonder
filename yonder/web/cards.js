@@ -1,5 +1,5 @@
 import {$, text, money, change, states, workStates, offerStates, accessLabel, taskLabels} from './ui.js';
-import {api, member, run} from './runtime.js';
+import {api, member, run, write} from './runtime.js';
 import {show, childJobs} from './tasks.js';
 import {list} from './listings.js';
 
@@ -127,7 +127,13 @@ function juryCase(row) {
   if (row.release_at) node.append(text('small', `投票截止 ${row.release_at}（不含）`));
   const open = text('button', '查阅证据并投票', 'quiet');
   open.onclick = () => run(() => show(row.task_id, row.attempt_id));
-  node.append(text('small', `案件 ${row.case_id} · 尝试 ${row.attempt_id}`), open);
+  const recuse = text('button', '不读证据，回避本案', 'quiet');
+  recuse.onclick = () => {
+    if (!confirm(`确认回避案件 ${row.case_id}？将失去证据访问权和投票权，有候补时立即按序递补。不可撤销。`)) return;
+    run(() => write('recuse', {attempt_id: row.attempt_id, case_id: row.case_id}, () => list('jury')));
+  };
+  node.append(text('small', `发布者 ${row.publisher} · 接单者 ${row.worker}`),
+    text('small', `案件 ${row.case_id} · 尝试 ${row.attempt_id}`), open, recuse);
   return node;
 }
 

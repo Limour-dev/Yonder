@@ -279,6 +279,16 @@ function renderList(action, before, page, filters = {}, stale = false) {
     } else renderSubscriptions(page, filters.new ? 'new' : filters.saved ? 'saved' : filters.reason);
   }
   if (stale) $('leases').hidden = true;
+  const choice = $('juryChoice');
+  choice.hidden = action !== 'jury' || stale;
+  if (!choice.hidden) {
+    choice.textContent = page.volunteering ? '已报名仲裁 · 退出报名' : '自愿报名仲裁';
+    choice.onclick = () => {
+      if (!confirm(page.volunteering ? '退出后不接受新签约。已接单的席位不变，待投案件请另行回避。' :
+        '允许新合同将你列为初审、候补或复审员？名单对成员公开。遇到利益冲突请回避。')) return;
+      run(() => write(page.volunteering ? 'withdraw-jury' : 'volunteer-jury', {}, () => list('jury')));
+    };
+  }
   let [heading, render, empty] = listings[action];
   const board = action === 'list' && !parent_attempt_id;
   $('boardOptions').hidden = !board;

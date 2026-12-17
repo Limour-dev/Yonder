@@ -9,6 +9,11 @@ test('Arbitration: Web consent, scoped evidence, independent Web and CLI votes a
     cli(['invite', `${root}/${who}.invite`], '', 'A');
     return cli(['join', who, `${root}/${who}.invite`], '', who).member_id;
   });
+  await login('C');
+  await click('#jury');
+  await click('#juryChoice');
+  await check(`q('juryChoice').textContent.includes('已报名')`);
+  for (const who of 'DE') cli(['volunteer-jury', '--key', 'yes'], '', who);
   await login('A');
   await click('#create');
   await click('#timing summary');
@@ -29,7 +34,17 @@ test('Arbitration: Web consent, scoped evidence, independent Web and CLI votes a
   await check(`visible('arbitrate')`);
   await click('#arbitrate');
   await check(`!visible('arbitrate') && q('caseDetails').textContent.includes('等待裁决')`);
+  await login('E');
+  await click('#jury');
+  await check(`q('items').textContent.includes('${ids[0]}') && !q('items').textContent.includes('待核验的交付')`);
+  await click('#items button:last-child');
+  await check(`!q('items').textContent.includes('查阅证据')`);
+  assert.equal(cli(['jury'], '', 'E').items.length, 0);
   await login('C');
+  await click('#jury');
+  await click('#juryChoice');
+  await check(`q('juryChoice').textContent.includes('自愿报名')`);
+  assert.equal(cli(['jury'], '', 'C').volunteering, false);
   await check(`q('quickLinks').textContent.includes('待我仲裁（1）')`);
   await click('#jury');
   await click('#items button');
@@ -90,6 +105,7 @@ test('Arbitration: pre-agreed reserve, recusal and appeal to an independent Web 
   for (const who of 'BCDEFGHI') {
     cli(['invite', `${root}/${who}.invite`], '', 'A');
     ids[who] = cli(['join', who, `${root}/${who}.invite`], '', who).member_id;
+    if (who !== 'B') cli(['volunteer-jury', '--key', 'yes'], '', who);
   }
   await login('A');
   await click('#create');

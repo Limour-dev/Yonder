@@ -20,6 +20,7 @@ TASK_ACTIONS = ('post', 'sponsor', 'decline-priority', 'cancel', 'expire-task', 
                 'award-dispute', 'fallback-dispute', 'delegate', 'revoke-delegation', *DISPUTE_ACTIONS)
 ACTIONS = TASK_ACTIONS + DECISIONS + (
     'seed-fund', 'join', 'claim-ubi', 'gift', 'open-budget', 'close-budget',
+    'volunteer-jury', 'withdraw-jury',
     'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty', 'expire-bounty',
     'rent-memory', 'bid-name', 'award-name', 'renew-name')
 
@@ -103,6 +104,7 @@ class Replay:
         self.budgets = {}
         self.closed_budgets = set()
         self.stakes = {}
+        self.volunteers = set()
         self.sponsors = defaultdict(list)
         self.extras = defaultdict(list)  # every contribution and penalty in posting order
         self.active = {}  # task -> unclosed attempt
@@ -178,6 +180,14 @@ class Replay:
                 yield event, action, actor, obj, at, data, True
                 yield award
                 award = None
+            elif action in ('volunteer-jury', 'withdraw-jury'):
+                willing = action == 'volunteer-jury'
+                require(obj == actor and actor in self.members and (actor in self.volunteers) != willing and
+                        data['volunteering'] is willing and fingerprint == digest('{}'), 'jury consent')
+                if willing:
+                    self.volunteers.add(actor)
+                else:
+                    self.volunteers.remove(actor)
             elif action in DECISIONS:
                 self.restrictions.review(event, action, actor, obj, at, data, fingerprint)
             elif action == 'award-dispute' and 'release_at' not in data:
@@ -361,7 +371,7 @@ class Replay:
             funding.panel = terms.get('arbitration')
             funding.subcontract = terms['allow_subcontract']
             if funding.panel is not None:
-                check_panel(funding, terms, self.accounts)
+                check_panel(funding, terms, self.volunteers)
             funding.eligibility = Eligibility.published(self.db, funding, data, terms, self.members)
             funding.delegable = not funding.official and not funding.panel and funding.eligibility.unfiltered
         funding.eligibility.check_version(terms, at)
@@ -470,8 +480,10 @@ class Replay:
             if funding.official:
                 require(actor != funding.official['authorizer_id'], 'official worker')
             if funding.panel:
-                require(all(actor not in funding.panel.get(key, ()) for key in
-                            ('juror_ids', 'reserve_ids', 'appeal_juror_ids')), 'juror as worker')
+                roster = {j for key in ('juror_ids', 'reserve_ids', 'appeal_juror_ids')
+                          for j in funding.panel.get(key, ())}
+                require(actor not in roster, 'juror as worker')
+                require(roster <= self.volunteers, 'jury consent at take')
             attempt = self.execution.take(data, actor, funding)
             attempt.receipt(data, 'working', self.balances[pool], funding.review_seconds)
             self.active[task] = attempt

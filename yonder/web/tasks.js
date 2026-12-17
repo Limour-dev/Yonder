@@ -38,7 +38,7 @@ function timedOptions(terms) {
 }
 function arbitrationTerms({juror_ids, reserve_ids, replacement_seconds, appeal_juror_ids, appeal_seconds}) {
   const names = ids => Array.isArray(ids) ? ids.join('、') : ids;
-  return `仲裁员：${names(juror_ids)}。任一方可提交仲裁，待投票者可读本轮明文交付和异议。每人一票，退款为零即认定完整履约，支付含追加与历史罚押的全部赏金。` +
+  return `仲裁员：${names(juror_ids)}。发单和接单时全员须自愿报名，待投票时可回避。任一方可提交仲裁，待投票者可读本轮明文交付和异议。每人一票，退款为零即认定完整履约，支付含追加与历史罚押的全部赏金。` +
     (reserve_ids ? `两轮共用候补（按序）：${names(reserve_ids)}。回避立即递补；每席满 ${replacement_seconds} 秒未投，任一方可请求补选。` : '无补选。') +
     (appeal_juror_ids ? `两票退款同额或三票分歧后仍托管，任一方可在 ${appeal_seconds} 秒内申诉一次。复审员：${names(appeal_juror_ids)}，另可读申诉理由。复审独立投票，两票同额立即结算；未申诉且初裁有多数，期满自动按初裁结算。` :
       '两票退款同额立即结算，不可申诉。') + '停机计时。结算前仍可和解。';
@@ -57,7 +57,7 @@ function timedTerms(data, official) {
     (data.allow_subcontract ? '允许接单者自筹分包，关联公开、独立结算，主单责任不变，不授权转发资料。' : '不允许分包。') +
     `提交满 ${data.review_seconds || 259200} 秒起，接单者可在无异议时自行领取全部赏金并退押，无需发布者确认。离线和停机计时，请预留核验时间。` +
     '提交后、结算前双方均可提出异议。异议不可撤回，冻结验收和领款。和解仅分配初赏。' +
-    (data.juror_ids ? arbitrationTerms(data) : '无仲裁。') + fallbackTerms(data, official) +
+    (data.juror_ids ? arbitrationTerms(data) : '无仲裁，做完也可能因异议未解而无报酬。') + fallbackTerms(data, official) +
     '待接、争议和结算后合同对成员公开，执行与待验收期间仅双方可查，网页交付为明文，服务端可读，向双方展示，非独占使用权。首发待接 14 天，重开最多 7 天，待接可撤，到期或剩余时间不足一轮时按来源退款。手动验收付赏金、退全部押金。无自动验收，未提出异议不启动兜底。';
 }
 
@@ -182,12 +182,11 @@ function renderArbitration(row, details) {
   if (info.appeal_body) details.append(text('small', '申诉理由'), text('pre', info.appeal_body));
   if (info.can_vote) {
     if (info.release_at) details.append(text('p', `投票截止 ${info.release_at}（不含），补选不顺延。`));
-    if (info.replaceable_at) {
-      const recuse = text('button', '回避本案', 'quiet');
-      recuse.onclick = () => commit('recuse', {attempt_id, case_id},
-        `确认回避案件 ${case_id}？将失去证据访问权和投票权，有候补时立即按序递补。不可撤销。`);
-      details.append(text('p', `自 ${info.replaceable_at} 起，若仍未投票且有候补，双方可申请补选。`), recuse);
-    }
+    if (info.replaceable_at) details.append(text('p', `自 ${info.replaceable_at} 起，若仍未投票且有候补，双方可申请补选。`));
+    const recuse = text('button', '回避本案', 'quiet');
+    recuse.onclick = () => commit('recuse', {attempt_id, case_id},
+      `确认回避案件 ${case_id}？将失去证据访问权和投票权，有候补时立即按序递补。不可撤销。`);
+    details.append(recuse);
     const form = $('vote');
     const input = form.elements.refund;
     input.max = terms.dispute.max_publisher_refund_g;

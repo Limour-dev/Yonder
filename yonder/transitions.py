@@ -168,7 +168,7 @@ def checked_task(db, actor, action, data, now):
 def current_task(db, actor, action, data, now):
     if action == 'take':
         row = task_by_id(db, data['task_id'])
-        if not eligible(actor, row, json.loads(row['terms']), now):
+        if not eligible(db, actor, row, json.loads(row['terms']), now):
             raise Problem(*FORBIDDEN)
         return row
 

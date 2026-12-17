@@ -5,7 +5,7 @@ import json
 import re
 import unicodedata
 
-from .arbitration import roster
+from .arbitration import available, roster
 from .common import OPPORTUNITY_REASONS
 from .moderation import restricted
 from .store import Problem, balance
@@ -99,10 +99,12 @@ def deposit_limit(db, actor, now, funds=None):
     return funds['available_g'] if funds is not None else balance(db, 'wallet:' + actor)
 
 
-def eligible(actor, row, terms, now):
+def eligible(db, actor, row, terms, now):
     if actor == terms.get('official', {}).get('authorizer_id'):
         return False
     if actor == row['publisher'] or actor in roster(terms.get('arbitration', {})):
+        return False
+    if 'arbitration' in terms and not available(db, terms['arbitration']):
         return False
     if terms['eligible'] == 'one_other_member':
         return True
@@ -213,7 +215,7 @@ def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_s
             if not keyword_hit and not row['candidate']:
                 continue
         terms = json.loads(row['terms'])
-        if not eligible(actor, row, terms, now) or not open_clock_ok(db, row, terms, now):
+        if not eligible(db, actor, row, terms, now) or not open_clock_ok(db, row, terms, now):
             continue
         reason = None
         if terms['eligible'] == 'target_only':
