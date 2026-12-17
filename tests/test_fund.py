@@ -61,7 +61,7 @@ class Fund(GuildTest):
         dispute = self.call(self.b, 'dispute', ref | dict(body='missing'))
         self.assertFalse(self.read(self.b, 'show', **task)['arbitration']['panel_formed'])
         self.call(volunteer, 'volunteer-jury', key='late')
-        self.reject('state_changed', self.b, 'arbitrate', ref | dict(dispute_id=dispute['event_id']))
+        self.reject('unknown_action', self.b, 'arbitrate', ref | dict(dispute_id=dispute['event_id']))
         for j in self.jury.values():
             self.assertNotIn('submission', self.read(j, 'show', **task))
         self.now = at(259200)
@@ -266,14 +266,14 @@ class Fund(GuildTest):
         snapshot = self.path.parent / 'parent-paid'
         backup(self.path, snapshot)
         self.path = snapshot
-        self.now = at(3 * 86400)
+        self.now = at(3 * 86400, -1)
         self.assertEqual(self.call(self.b, 'accept', parent), paid)
         self.assert_assets(self.c, 250, frozen=650, escrow=650, giftable=250)
-        claim = successor, 'claim-payment', ref
+        claim = self.c, 'accept', ref
         collected = self.call(*claim)
         self.assertEqual(self.call(*claim), collected)
         self.now = at(4 * 86400)
-        self.assert_assets(self.c, 250, pending=10)
+        self.assert_assets(self.c, 250, pending=10, remainder=10)
         self.assert_assets(successor, 2250, giftable=1650)
         for actor in (self.a, self.b):
             self.assert_assets(actor, 1000, giftable=400)
@@ -332,7 +332,7 @@ class Fund(GuildTest):
         snapshot = self.path.parent / 'stalled'
         backup(self.path, snapshot)
         self.path = snapshot
-        self.now = at(60 + 4 * 86400)
+        self.now = at(60 + 2 * 86400)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.assertEqual(self.call(*close), closed)
 
@@ -346,18 +346,18 @@ class Fund(GuildTest):
             self.reject('forbidden', self.a, 'take', task | DURATION | dict(version=3))
         self.reject('not_found', self.a, 'show', submitted)
         self.reject('forbidden', self.a, 'accept', ref)
-        self.reject('forbidden', self.a, 'claim-payment', ref)
+        self.reject('unknown_action', self.a, 'claim-payment', ref)
         self.reject('forbidden', self.a, 'dispute', ref | dict(body='objection'))
-        self.assertTrue(self.read(self.c, 'show', **submitted)['can_claim_payment'])
+        self.assertFalse(self.read(self.c, 'show', **submitted)['review_expired'])
         self.assert_assets(self.a, 910, frozen=90, reserved=90, giftable=310)
         self.assert_assets(self.c, 890, frozen=110, reserved=10, escrow=100, giftable=390)
         self.assert_assets(previous, 800, frozen=200, giftable=400)
         self.check_fund(250, 0, 650, 0, supply=4900)
 
-        # Once B and C return, two separate cancellations race, as do acceptance and collection.
+        # Two pairs of independent cancellations and acceptances race.
         cancel = self.b, 'cancel', waiting | dict(version=3)
         self.assertTrue(self.read(self.b, 'show', **reopened)['can_cancel'])
-        exits = [(*cancel, 'one'), (*cancel, 'two'), (self.b, 'accept', ref), (self.c, 'claim-payment', ref)]
+        exits = [(*cancel, 'one'), (*cancel, 'two'), (self.b, 'accept', ref), (self.b, 'accept', ref, 'again')]
         results = self.race(*exits)
         for pair in (results[:2], results[2:]):
             self.assertEqual(pair.count('state_changed'), 1)
@@ -445,7 +445,7 @@ class Fund(GuildTest):
         close = self.a, 'close-budget', self.project
         closed = self.call(*close)
         self.assertEqual(closed['released_g'], 400)
-        self.now = at(2 * 259200)
+        self.now = at(2 * 259200, -1)
         self.check_fund(400, 0, 500, 0)
         self.assert_assets(self.a, 1000, giftable=400)
         self.assert_assets(self.b, 1000, giftable=400)
@@ -453,7 +453,7 @@ class Fund(GuildTest):
         self.reject('gift_limit', self.a, 'gift', dict(member_id=self.reviewer, amount_g=401))
         founder = self.call(self.a, 'me')['member_id']
         self.reject('gift_limit', self.b, 'gift', dict(member_id=founder, amount_g=401))
-        claim = self.c, 'claim-payment', work
+        claim = self.b, 'accept', work
         paid = self.call(*claim)
         snapshot = self.path.parent / 'paid'
         backup(self.path, snapshot)
@@ -467,8 +467,7 @@ class Fund(GuildTest):
         self.assert_assets(self.c, 1500, giftable=900)
         self.check_fund(400, 0, 0, 500)
 
-    def test_unreviewed_official_submission_claim_vs_worker_dispute(self):
-        # Characterize the trial contract, not an approved entitlement to either payout.
+    def test_unreviewed_official_submission_expiry_vs_worker_dispute(self):
         self.allocate()
         previous = key_hash()
         self.call(previous, 'join', self.invitation())
@@ -482,21 +481,22 @@ class Fund(GuildTest):
         self.assertEqual(self.call(None, 'scan'), 1)
         ref = dict(attempt_id=self.call(self.c, 'take', task | terms | dict(version=3))['attempt_id'])
         self.call(self.c, 'submit', ref | dict(body='?'))
-        self.reject('review_pending', self.c, 'claim-payment', ref)
+        self.reject('unknown_action', self.c, 'claim-payment', ref)
         snapshot = self.path.parent / 'submitted'
         backup(self.path, snapshot)
 
-        # Closing the budget and waiting past the claim start do not settle the task.
         self.call(self.a, 'close-budget', self.project)
-        self.now = at(86400)
-        self.assertEqual(self.call(None, 'scan'), 0)
-        self.assertTrue(self.call(self.c, 'show', task)['can_claim_payment'])
+        self.now = at(160)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertIsNone(self.call(self.c, 'show', task)['dispute']['actor'])
         self.assert_assets(self.c, 900, frozen=100, escrow=100, giftable=400)
         self.check_fund(400, 0, 500, 0, supply=4900)
-        claim = self.call(self.c, 'claim-payment', ref)
-        self.assertEqual((claim['worker_reward_g'], claim['total_deposit_g']), (650, 100))
-        self.assert_assets(self.c, 1650, giftable=1050)
-        self.check_fund(400, 0, 0, 500, supply=4900)
+        self.now = at(170)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.report()['items'][0]['refund_to'], 'public_fund')
+        for actor in (self.a, self.b, previous, self.c):
+            self.assert_assets(actor, 1000, giftable=400)
+        self.check_fund(900, 0, 0, 0, supply=4900)
 
         # Same submission, but the worker objects immediately. No agreement or ruling.
         self.path = snapshot
@@ -507,7 +507,7 @@ class Fund(GuildTest):
         self.now = at(70)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.call(None, 'scan'), 0)
-        self.reject('state_changed', self.c, 'claim-payment', ref)
+        self.reject('unknown_action', self.c, 'claim-payment', ref)
         closed = self.call(self.b, 'show', task)['closing']
         self.assertEqual((closed['state'], closed['publisher_refund_g'], closed['worker_reward_g']),
                          ('fallback', 500, 0))

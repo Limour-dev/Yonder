@@ -5,7 +5,6 @@ import json
 import re
 import unicodedata
 
-from .arbitration import available, roster
 from . import jury_pool
 from .common import OPPORTUNITY_REASONS
 from .moderation import restricted
@@ -103,9 +102,7 @@ def deposit_limit(db, actor, now, funds=None):
 def eligible(db, actor, row, terms, now):
     if actor == terms.get('official', {}).get('authorizer_id'):
         return False
-    if actor == row['publisher'] or actor in roster(terms.get('arbitration', {})):
-        return False
-    if 'arbitration' in terms and not available(db, terms['arbitration']):
+    if actor == row['publisher']:
         return False
     if 'official' in terms or terms.get('sponsorship_count'):
         if not jury_pool.sufficient(db, row['task_id'], row['publisher'], terms, actor):

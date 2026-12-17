@@ -29,11 +29,9 @@ def check_post_request(db, funding, data, terms, options):
 
 
 def check_contract_request(action, funding, request, fingerprint):
-    # Both parties must confirm the same periods and subcontract or jury terms.
+    # Both parties must confirm the same periods and subcontract terms.
     if funding.subcontract:
         request['allow_subcontract'] = True
-    if funding.panel and 'draw' not in funding.panel:
-        request.update(funding.panel)
 
     # Only the four periods can be supplied explicitly at their default
     # values or omitted (at most 16 encodings, usually the first one).

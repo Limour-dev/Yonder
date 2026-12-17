@@ -437,8 +437,19 @@ class Giving(GuildTest):
     def test_reopen_and_payment_keep_sponsors_separate_from_penalties(self):
         self.check_reopened_payment(self.a, 'accept', wait_days=1)
 
-    def test_reopen_and_claim_keep_sponsors_separate_from_penalties(self):
-        self.check_reopened_payment(self.b, 'claim-payment', wait_days=4)
+    def test_reopen_and_silence_return_sponsors_and_penalties(self):
+        ref = self.submit_reopened()
+        self.now = at(60 + 3 * DAY)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.check_reopened_escrow()
+        self.restore('silent')
+        self.reject('unknown_action', self.b, 'claim-payment', ref)
+        self.now = at(60 + 6 * DAY)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        for member in (self.a, self.b, self.c):
+            self.assert_assets(member, 1000, giftable=100)
+        self.assert_ledger(6000)
 
     def reopen_with_top_ups(self):
         self.call(self.c, 'join', self.invitation())
@@ -485,8 +496,7 @@ class Giving(GuildTest):
     def check_reopened_payment(self, actor, action, *, wait_days):
         ref = self.submit_reopened()
         self.reject('forbidden', self.c, 'accept', ref)
-        self.reject('review_pending', self.b, 'claim-payment', ref)
-        # Acceptance before the 72 h window ends vs collection a day after it ends.
+        self.reject('unknown_action', self.b, 'claim-payment', ref)
         closing = 60 + wait_days * DAY
         self.now = at(closing)
         self.check_reopened_escrow()
@@ -503,7 +513,7 @@ class Giving(GuildTest):
         self.restore('paid')
         self.assertEqual(self.call(*op), receipt)
         self.reject('state_changed', self.a, 'accept', ref, 'again')
-        self.reject('state_changed', self.b, 'claim-payment', ref, 'again')
+        self.reject('unknown_action', self.b, 'claim-payment', ref, 'again')
         for item in (self.call(self.a, 'show', self.task)['closing'],
                      self.call(self.a, 'outcomes', dict(before=0))['items'][0],
                      self.call(self.a, 'history', dict(before=0, payments=True))['items'][0]):

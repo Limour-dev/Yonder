@@ -97,10 +97,10 @@ class ClientCase(unittest.TestCase):
 
     def assert_same_review(self, before, after):
         # A second live read can spend part of the wait without changing the contract.
-        wait = after['claim_wait_seconds']
+        wait = after['review_seconds_left']
         self.assertGreaterEqual(wait, 0)
-        self.assertLessEqual(wait, before['claim_wait_seconds'])
-        self.assertEqual(after, before | {'claim_wait_seconds': wait})
+        self.assertLessEqual(wait, before['review_seconds_left'])
+        self.assertEqual(after, before | {'review_seconds_left': wait})
 
     def check_funds(self, a, b, locked):
         wa, wb = self.cli('A', 'wallet'), self.cli('B', 'wallet')

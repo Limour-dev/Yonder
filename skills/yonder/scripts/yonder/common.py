@@ -33,9 +33,8 @@ ID_CURSORS = {
 }
 SEALED_PREFIX = 'yonder:hpke:v1:'
 MAX_SEALED_TEXT = 5000  # UTF-8 bytes before encryption
-DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'arbitrate', 'vote', 'recuse', 'replace-juror',
-                   'appeal'}
-TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept', 'claim-payment'} | DISPUTE_ACTIONS
+DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'vote', 'recuse', 'appeal'}
+TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTIONS
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name', 'bid-name'}
 SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile'}
 WRITES = ({'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority', 'read-name-notice'}

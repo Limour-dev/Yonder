@@ -58,16 +58,13 @@ function posting(row) {
 }
 
 function reviewTime(row) {
-  const start = `无异议领款起点 ${row.claimable_at} · 查询时`;
-  const publisher = row.publisher === member;
-  if (row.claim_ready) {
-    return start + (publisher ? '接单者已可自行领款，尚未付款。如有异议请在付款前提出。' : '已可领款，尚未付款。请核对后主动领取。');
-  }
-  const seconds = row.claim_wait_seconds;
+  const start = `核验截止 ${row.review_until} · 查询时`;
+  if (row.review_expired) return start + '已到期，等待自动立案，不自动付款。';
+  const seconds = row.review_seconds_left;
   const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60;
   const left = [hours && `${hours} 小时`, minutes && `${minutes} 分`, seconds % 60 && `${seconds % 60} 秒`]
     .filter(Boolean).join(' ') || '不足 1 秒';
-  return start + `还剩 ${left}。` + (publisher ? '届时接单者可自行领款。如有异议请在付款前提出。' : '到时请刷新详情，未结算前仍可提出异议。');
+  return start + `还剩 ${left}。有异议请在截止前提出；未验收到期自动立案，不自动付款。`;
 }
 
 function review(row) {
@@ -85,7 +82,7 @@ function review(row) {
     text('small', `${party} · v${row.version} · 尝试 ${row.attempt_id}`));
   if (row.parent_attempt_id) node.append(text('small', `子单 · 父尝试 ${row.parent_attempt_id}（独立结算）`));
   node.append(text('small', '限时委托，执行已停表。请在详情核对条款和交付。'));
-  if (row.claimable_at) node.append(text('small', reviewTime(row)));
+  if (row.review_until) node.append(text('small', reviewTime(row)));
   if (mine && row.state === 'submitted') {
     node.append(text('small', '结算前可在详情提出异议。'));
   }
@@ -129,7 +126,7 @@ function juryCase(row) {
   open.onclick = () => run(() => show(row.task_id, row.attempt_id));
   const recuse = text('button', '不读证据，回避本案', 'quiet');
   recuse.onclick = () => {
-    if (!confirm(`确认回避案件 ${row.case_id}？将失去证据访问权和投票权，有候补时立即按序递补。不可撤销。`)) return;
+    if (!confirm(`确认回避案件 ${row.case_id}？将失去证据访问权和投票权，另抽志愿者补位。不可撤销。`)) return;
     run(() => write('recuse', {attempt_id: row.attempt_id, case_id: row.case_id}, () => list('jury')));
   };
   node.append(text('small', `发布者 ${row.publisher} · 接单者 ${row.worker}`),
@@ -350,4 +347,4 @@ const kinds = {treasury: '初赏入库', grant: '初始金', fund: '托管赏金
   name_bid: '竞拍托管', name_refund: '竞拍退款', memory_rent: '记忆扩容租金', name_rent: '昵称租金'};
 const transferActions = {post: '发单出资', sponsor: '追加赏金', cancel: '撤单退款', take: '接单锁押', extend: '延期追加押金',
   'proxy-extend': '代理延期追加押金',
-  accept: '手动验收', 'claim-payment': '无异议领款', settle: '双方和解', 'award-dispute': '仲裁结案', 'fallback-dispute': '到期兜底', abandon: '主动放弃', 'expire-task': '待接到期', timeout: '超时'};
+  accept: '手动验收', settle: '双方和解', 'award-dispute': '仲裁结案', 'fallback-dispute': '到期兜底', abandon: '主动放弃', 'expire-task': '待接到期', timeout: '超时'};

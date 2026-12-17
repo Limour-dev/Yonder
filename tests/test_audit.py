@@ -43,7 +43,7 @@ class LedgerAudit(ContractCase):
     def test_default_personal_draw_required_even_when_no_one_volunteers(self):
         self.start_contract(DURATION)
         self.assertFalse(self.claim['jury_ready'])
-        self.assertEqual(self.show()['terms']['arbitration']['when'], 'automatic_on_dispute')
+        self.assertEqual(self.show()['terms']['arbitration']['when'], 'automatic_on_dispute_or_review_expiry')
         self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
         self.call(self.a, 'dispute', self.ref | dict(body='private-marker'))
         self.assertFalse(self.show()['arbitration']['panel_formed'])
@@ -357,7 +357,7 @@ class LedgerAudit(ContractCase):
             self.damaged('execution window', '''UPDATE events SET created_at=?,
                          result=replace(replace(result,?,?),?,?) WHERE action='submit' ''',
                          (at(90), at(80), at(90), at(259280), at(259290)),
-                         also=[('UPDATE submissions SET submitted_at=?,claimable_at=?', (at(90), at(259290)))])
+                         also=[('UPDATE submissions SET submitted_at=?,review_until=?', (at(90), at(259290)))])
         with self.subTest(change='original deadline on submission'):
             self.damaged('execution receipt', "UPDATE events SET result=replace(result,?,?) WHERE action='submit'",
                          (at(90), at(60)))
@@ -439,7 +439,7 @@ class LedgerAudit(ContractCase):
             before, claimable = at(10, -1), at(10 + 259200, -1)
             self.damaged('trade restriction', '''UPDATE events SET created_at=?,result=replace(replace(result,?,?),?,?)
                          WHERE action='proxy-submit' ''', (before, at(10), before, at(10 + 259200), claimable),
-                         also=[('UPDATE submissions SET submitted_at=?,claimable_at=?', (before, claimable))])
+                         also=[('UPDATE submissions SET submitted_at=?,review_until=?', (before, claimable))])
 
     def test_open_actions_bind_the_input_version_not_the_result_version(self):
         target = self.read(self.b, 'me')['member_id']
@@ -573,24 +573,26 @@ class LedgerAudit(ContractCase):
         self.start_contract(DURATION | dict(review_seconds=10))
         self.now = at(5)
         self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
-        submitted = self.path
-        for actor, action, second in [(self.a, 'accept', 6), (self.b, 'claim-payment', 15)]:
-            self.path = submitted.parent / action
-            store.backup(submitted, self.path)
-            self.now = at(second)
-            self.call(actor, action, self.ref)
-            self.assert_ledger(2000)
-            with self.subTest(action=action, change='completion only'):
-                self.damaged('terminal task', 'UPDATE tasks SET completed_at=?', (at(second, 1),))
-            with self.subTest(action=action, change='lost retry'):
-                self.damaged('payment request', 'UPDATE events SET request_hash=? WHERE action=?',
-                             ('private-marker', action))
-            with self.subTest(action=action, change='backdate both records'):
-                early = at(5 if action == 'accept' else 15, -1)
-                self.damaged('before submission|premature claim',
-                             'UPDATE events SET created_at=?,result=replace(result,?,?) WHERE action=?',
-                             (early, '"at":"' + self.now, '"at":"' + early, action),
-                             also=[('UPDATE tasks SET completed_at=?', (early,))])
+        self.now = at(6)
+        self.call(self.a, 'accept', self.ref)
+        self.assert_ledger(2000)
+        self.damaged('terminal task', 'UPDATE tasks SET completed_at=?', (at(6, 1),))
+        self.damaged('payment request', "UPDATE events SET request_hash='private-marker' WHERE action='accept'")
+        for wrong in (at(5, -1), at(15)):
+            self.damaged('before submission|review deadline',
+                         "UPDATE events SET created_at=?,result=replace(result,?,?) WHERE action='accept'",
+                         (wrong, self.now, wrong), also=[('UPDATE tasks SET completed_at=?', (wrong,))])
+
+    def test_automatic_case_bound_to_original_review_deadline(self):
+        self.start_contract(DURATION | dict(review_seconds=10, fallback_seconds=20))
+        self.call(self.b, 'submit', self.ref | dict(body='private-marker'))
+        self.now = at(15)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assert_ledger(2000)
+        for original, wrong, reason in [(at(10), at(15), 'automatic review expiry'),
+                                        (at(30), at(35), 'dispute opening')]:
+            self.damaged(reason, "UPDATE events SET result=replace(result,?,?) WHERE action='review-expired'",
+                         (original, wrong))
 
     def test_review_cannot_predate_delivery_or_dispute(self):
         self.start_contract(DURATION | dict(fallback_seconds=30))
@@ -626,7 +628,7 @@ class LedgerAudit(ContractCase):
         with self.subTest(change='missing delivery'):
             self.damaged('submission', 'DELETE FROM submissions')
         with self.subTest(change='early claim'):
-            self.damaged('submission', 'UPDATE submissions SET claimable_at=?', (at(1),))
+            self.damaged('submission', 'UPDATE submissions SET review_until=?', (at(1),))
         with self.subTest(change='missing receipt'):
             self.damaged('submission', "DELETE FROM events WHERE action='submit'")
         self.call(self.b, 'accept', ref)
@@ -644,27 +646,28 @@ class LedgerAudit(ContractCase):
     def test_appeal_requires_a_real_decision_and_new_panel_before_releasing_escrow(self):
         actors = [key_hash() for _ in range(7)]
         ids = [self.call(j, 'join', self.invitation())['member_id'] for j in actors]
-        for j in actors:
+        for j in actors[:3]:
             self.call(j, 'volunteer-jury')
-        self.start_contract(DURATION | dict(juror_ids=ids[:3], reserve_ids=ids[3:4], replacement_seconds=5,
-                                            appeal_juror_ids=ids[4:], appeal_seconds=10, fallback_seconds=30))
-        self.damaged('jury consent at post', "DELETE FROM events WHERE actor=? AND action='volunteer-jury'", (ids[3],))
+        self.start_contract(DURATION | dict(fallback_seconds=30))
+        self.damaged('tree jury at post', "DELETE FROM events WHERE actor=? AND action='volunteer-jury'", (ids[0],))
         body = dict(body='private-marker')
         self.call(self.b, 'submit', self.ref | body)
         dispute = self.call(self.a, 'dispute', self.ref | body)
-        case = self.call(self.a, 'arbitrate', self.ref | dict(dispute_id=dispute['event_id']))
-        first = self.ref | dict(case_id=case['case_id'])
+        first = self.ref | dict(case_id=dispute['case_id'])
+        self.call(actors[3], 'volunteer-jury')
         self.call(actors[0], 'recuse', first)
         for j in actors[1:3]:
             decision = self.call(j, 'vote', first | body | dict(publisher_refund_g=0))
         self.assert_ledger(9000)
-        self.damaged('arbitration panel', 'UPDATE contracts SET terms=replace(terms,?,?)', (ids[4], ids[0]))
+        for j in actors[4:]:
+            self.call(j, 'volunteer-jury')
         for problem, change in [
                 ('fallback terms', '''UPDATE contracts SET terms=replace(terms,'"fallback_treasury_g":0',
                                       '"fallback_treasury_g":500')'''),
                 ('disputes', "UPDATE disputes SET fallback_at='private-marker'"),
                 ('seat_departures', 'UPDATE seat_departures SET successor=NULL'),
-                ('arbitration_seats', 'UPDATE arbitration_seats SET replaceable_at=NULL WHERE seq=4'),
+                ('arbitration_seats', """UPDATE arbitration_seats SET case_id=(SELECT id FROM events
+                                        WHERE action='recuse') WHERE seq=4"""),
                 ('ballots', 'UPDATE ballots SET publisher_refund_g=1 WHERE rowid=1'),
                 ('initial_decisions', 'UPDATE initial_decisions SET publisher_refund_g=NULL'),
                 ('initial_decisions', 'UPDATE initial_decisions SET appeal_until=(SELECT fallback_at FROM disputes)'),
@@ -679,12 +682,12 @@ class LedgerAudit(ContractCase):
         for problem, change, params in [
                 ('appeals', 'UPDATE appeals SET fallback_at=(SELECT fallback_at FROM disputes)', ()),
                 ('arbitration_seats', 'UPDATE arbitration_seats SET case_id=? WHERE seq=6', (first['case_id'],)),
-                ('arbitration_seats', 'UPDATE arbitration_seats SET juror=? WHERE seq=6',
-                 (self.read(self.b, 'me')['member_id'],)),
+                ('arbitration_seats', 'UPDATE arbitration_seats SET juror=? WHERE seq=(SELECT seq FROM arbitration_seats WHERE case_id=? AND juror!=? LIMIT 1)',
+                 (self.read(self.b, 'me')['member_id'], appeal['case_id'], ids[4])),
                 ('appeal', '''UPDATE events SET (actor,credential_id)=(SELECT actor,credential_id FROM events
                               WHERE action='recuse') WHERE action='appeal' ''', ()),
                 ('appeal', "UPDATE events SET created_at=?,result=replace(result,?,?) WHERE action='appeal'",
-                 (at(10), at(9), at(10)))]:
+                 (at(172800), at(9), at(172800)))]:
             with self.subTest(change=change):
                 self.damaged(problem, change, params)
         self.call(actors[5], 'vote', vote)
@@ -700,17 +703,18 @@ class LedgerAudit(ContractCase):
 
     def test_replay_rejects_backdating_across_offers_decisions_and_appeals(self):
         jurors = [key_hash() for _ in range(6)]
-        ids = [self.call(j, 'join', self.invitation())['member_id'] for j in jurors]
         for j in jurors:
+            self.call(j, 'join', self.invitation())
+        for j in jurors[:3]:
             self.call(j, 'volunteer-jury')
-        self.start_contract(DURATION | dict(juror_ids=ids[:3], appeal_juror_ids=ids[3:],
-                                            appeal_seconds=10, fallback_seconds=30))
+        self.start_contract(DURATION | dict(fallback_seconds=30))
         body = dict(body='private-marker')
         self.call(self.b, 'submit', self.ref | body)
-        dispute = self.call(self.a, 'dispute', self.ref | body)
         self.now = at(1)
-        case = self.call(self.a, 'arbitrate', self.ref | dict(dispute_id=dispute['event_id']))
-        vote = self.ref | body | dict(case_id=case['case_id'], publisher_refund_g=125)
+        dispute = self.call(self.a, 'dispute', self.ref | body)
+        for j in jurors[3:]:
+            self.call(j, 'volunteer-jury')
+        vote = self.ref | body | dict(case_id=dispute['case_id'], publisher_refund_g=125)
         self.now = at(2)
         first = self.call(jurors[0], 'vote', vote)
         self.now = at(3)
@@ -729,7 +733,7 @@ class LedgerAudit(ContractCase):
             early = at(second - 1, -1)
             also = []
             if receipt is decision:
-                also.append(('UPDATE initial_decisions SET appeal_until=?', (at(13, -1),)))
+                also.append(('UPDATE initial_decisions SET appeal_until=?', (at(172803, -1),)))
             elif receipt is appeal:
                 also.append(('UPDATE appeals SET fallback_at=?', (at(34, -1),)))
             elif receipt is settled:

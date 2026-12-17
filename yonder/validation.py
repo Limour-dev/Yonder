@@ -49,14 +49,12 @@ FIELDS = {
     'cancel': {'task_id': 32, 'version': int},
     'extend': {'attempt_id': 32, 'add_deposit_g': int},
     'submit': {'attempt_id': 32, 'body': 8192}, 'accept': {'attempt_id': 32},
-    'claim-payment': {'attempt_id': 32},
     'abandon': {'attempt_id': 32, 'body': 8192}, 'failures': {'task_id': 32, 'before': int},
     'dispute': {'attempt_id': 32, 'body': 8192},
     'volunteer-jury': {}, 'withdraw-jury': {},
-    'arbitrate': {'attempt_id': 32, 'dispute_id': 32}, 'jury': {'before': int},
+    'jury': {'before': int},
     'vote': {'attempt_id': 32, 'case_id': 32, 'publisher_refund_g': int, 'body': 2048},
     'recuse': {'attempt_id': 32, 'case_id': 32},
-    'replace-juror': {'attempt_id': 32, 'case_id': 32, 'juror_id': 32, 'reserve_id': 32},
     'appeal': {'attempt_id': 32, 'decision_id': 32, 'body': 2048},
     'propose': {'attempt_id': 32, 'after_id': 32, 'publisher_refund_g': int},
     'settle': {'attempt_id': 32, 'offer_id': 32, 'publisher_refund_g': int},
@@ -250,13 +248,6 @@ def validate(action, data, key):
         fields.update({key: int for key in periods(data) if key in data})
         if 'allow_subcontract' in data:
             fields['allow_subcontract'] = bool
-        if ('juror_ids' in data and 'allow_subcontract' not in data
-                and 'parent_attempt_id' not in data):
-            fields['juror_ids'] = list
-            if 'reserve_ids' in data:
-                fields.update(reserve_ids=list, replacement_seconds=int)
-            if 'appeal_juror_ids' in data:
-                fields.update(appeal_juror_ids=list, appeal_seconds=int)
     if data.keys() != fields.keys():
         raise Problem('invalid_fields', 'check required fields and remove extra ones')
     for field, limit in fields.items():
@@ -273,6 +264,8 @@ def validate(action, data, key):
                 lower, upper = 0, PAGE_SIZE
             elif field == 'sample':
                 upper = PAGE_SIZE
+            elif field == 'review_seconds':
+                upper = 259200
             if type(value) is not int or not lower <= value <= upper:
                 raise Problem('invalid_integer', f'{field}: expected integer {lower}..{upper}')
         elif limit is list:

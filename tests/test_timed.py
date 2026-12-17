@@ -46,7 +46,7 @@ class Timed(ContractCase):
         receipt, count = self.race((self.b, 'submit', deliver), (None, 'scan'))
         self.assertEqual(count, 0)
         self.assertEqual(receipt['state'], 'submitted')
-        self.now = '2031' + NOW[4:]
+        self.now = DUE
         self.assertEqual(self.call(None, 'scan'), 0)
         self.assertEqual(self.call(self.b, 'submit', deliver), receipt)
         self.call(self.a, 'accept', self.ref)

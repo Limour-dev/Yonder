@@ -55,7 +55,7 @@ python3 -m yonder take "$TASK" --version 2 --duration-seconds 60 --key timed-2
 
 有待接或执行中的限时单、待验收交付、未结异议、在途[开放悬赏](market.md#开放悬赏)或未结算的[昵称竞拍](names.md)时，默认拒绝启动。先用 [inspect](recovery.md) 核对资金、主机时钟与故障窗口，仅在确认本次试验允许停机计时后，给 `serve` 加 `--resume-timers`；会按原时限退款、重开、结算或授予昵称。没有自动补时。
 
-核对 `inspect` 的 `reviews`、`arbitration_timers` 和双方留存的收据。无异议等待期满后接单者可主动领款；异议到期则可能在启动时自动划款。
+核对 `inspect` 的 `reviews`、`arbitration_timers` 和双方留存的收据。核验到期未验收自动立案；异议到期则可能在启动时自动划款。
 
 若停机前有延期、主动放弃或提交，先用 `inspect --attempt-id` [核对这一轮的截止点和押金](recovery.md#启动前只读核对限时尝试)。只看最早截止点或当前委托版本，不能判断某次延期或停表是否已进快照。
 

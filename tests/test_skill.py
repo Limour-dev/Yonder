@@ -85,7 +85,7 @@ class Bundle(unittest.TestCase):
                 self.assertIn(page.prog, text)
                 self.assertNotIn('usage:', text)
                 if name in ('take', 'post'):
-                    text += guide.visit('terms') + guide.visit('panel')
+                    text += guide.visit('terms')
                 for arg in page._actions:
                     if arg.dest != 'help' and arg.option_strings:
                         self.assertIn(arg.option_strings[0], text)
@@ -153,9 +153,9 @@ class Bundle(unittest.TestCase):
             'opportunities': {'total': 1, 'reason_counts': dict(target=1, priority=0, preference=0, keyword=0)},
             'work': {'total': 2, 'as_of': stamp, 'first': dict(job, pending_timeout=True, total_deposit_g=1),
                      'next_working': dict(job, task_id='@u', attempt_id='@b', child_reviews=1)},
-            'claim_windows': {'publisher': {'ready': dict(job, claimable_at=stamp, count=1)}},
+            'review_windows': {'publisher': {'ready': dict(job, review_until=stamp, count=1)}},
         })
-        for text in ('托管', '已到期', '@u · 本轮 @b', '10:00:03 UTC', '对方已可领款（查询时尚未付款）', '2 封私信'):
+        for text in ('托管', '已到期', '@u · 本轮 @b', '10:00:03 UTC', '核验到期，等待自动立案', '2 封私信'):
             self.assertIn(text, scene)
         self.assertEqual(scene.count('查询时还剩'), 1)
         self.assertIn('3 份提案待我投票　my-polls', scene)
@@ -168,23 +168,23 @@ class Bundle(unittest.TestCase):
         self.assertIn('退押　3 G', ledger)
         self.assertIn('凭据 @e', ledger)
 
-    def test_claim_window_uses_readiness_not_rounded_seconds(self):
+    def test_review_window_uses_expiry_not_rounded_seconds(self):
         job = dict(task_id='@t', title='校对', criteria='核对', state='submitted', version=1,
-                   claimable_at='2026-12-09T10:00:03.123456+00:00', claim_wait_seconds=0)
-        waiting = render('show', dict(job, claim_ready=False))
+                   review_until='2026-12-09T10:00:03.123456+00:00', review_seconds_left=0)
+        waiting = render('show', dict(job, review_expired=False))
         self.assertIn('查询时还剩 不足 1 秒', waiting)
-        self.assertNotIn('已到领款期', waiting)
-        ready = render('show', dict(job, claim_ready=True))
-        self.assertIn('查询时已到领款期，尚未付款', ready)
+        self.assertNotIn('到期等待自动立案', waiting)
+        ready = render('show', dict(job, review_expired=True))
+        self.assertIn('到期等待自动立案，沉默不付款', ready)
         self.assertNotIn('查询时还剩', ready)
         self.assertNotIn('history --event-id', ready)
 
     def test_show_directs_each_party_to_the_closing_event_or_budget(self):
         job = dict(task_id='@t', title='校对', criteria='核对', state='completed', version=1)
-        closing = dict(state='claimed', worker_reward_g=20, closing_event_id='@paid')
+        closing = dict(state='accepted', worker_reward_g=20, closing_event_id='@paid')
         for amounts in [dict(deposit_returned_g=3), dict(publisher_spent_g=20)]:
             page = render('show', dict(job, closing=closing | amounts))
-            self.assertIn('已领款', page)
+            self.assertIn('已验收', page)
             self.assertIn('承接人所得　20 G', page)
             self.assertIn('history --event-id @paid', page)
             self.assertNotIn('尚未付款', page)
@@ -372,10 +372,10 @@ class InstalledSkill(ClientCase):
         self.assertIn('--detail', run('help', 'gear').decode())
         take = run('take', '--help').decode()
         self.assertEqual(run('help', 'take').decode(), take)
-        for hint in ('全部押金', '--detail show', '--version', '--key', 'help terms', 'help panel'):
+        for hint in ('全部押金', '--detail show', '--version', '--key', 'help terms', 'help cases'):
             self.assertIn(hint, take)
         self.assertNotIn('--jurors', take)
-        self.assertIn('--jurors ID ID ID', run('help', 'panel').decode())
+        self.assertIn('核验到期未验收也自动立案', take)
         self.assertIn('--duration-seconds', run('help', 'terms').decode())
         self.assertFalse((self.root / 'member').exists())
         scene = run('lobby', '--join', 'Agent', '--invite-file', 'guild/root.invite').decode()
@@ -1127,8 +1127,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         originals = [self.visit('--detail', 'show', part.split()[0]) for part in summary.split('--detail show ')[1:]]
         main_doc, child_doc = originals
         self.assertEqual(main_doc, direct[0])
-        # The second lookup may have fewer whole seconds left before the worker can claim.
-        wait = re.compile(r'^  claim_wait_seconds　│ (\d+)$', re.MULTILINE)
+        # The second lookup may have fewer whole seconds left before automatic referral.
+        wait = re.compile(r'^  review_seconds_left　│ (\d+)$', re.MULTILINE)
         self.assertLessEqual(int(wait.search(child_doc)[1]), int(wait.search(direct[1])[1]))
         self.assertEqual(wait.sub('', child_doc), wait.sub('', direct[1]))
         for value in (task, parent, extension['deadline_at']):
@@ -1156,7 +1156,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
             self.assertIn(value, original)
         reviews = self.visit('reviews', '--parent-attempt-id', current)
         self.assertIn('父单轮次 ' + current, reviews)
-        self.assertIn('无异议领款起点', reviews)
+        self.assertIn('核验截止', reviews)
         self.assertIn('查询时还剩', reviews)
         self.assertEqual(reviews.count('查缩写'), 1)
         self.assertNotIn('answer', reviews)
@@ -1352,7 +1352,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
             self.assertIn('UTC', result)
         self.assertIn('尚未结款', visit('submit', attempt, '--key', 'delivery', body=b'private'))
         self.assertNotIn('private', visit('show', code))
-        self.assertIn('领款', visit('lobby'))
+        self.assertIn('核验', visit('lobby'))
         self.assertEqual(self.cli('B', '--full', 'show', code)['submission']['body'], 'private')
         original = visit('--detail', 'show', code)
         self.assertIn('private', original)
@@ -1409,7 +1409,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         preview = self.cli('B', '--brief', 'show', code)
         self.assertTrue(preview['submission']['body_omitted'])
         self.assertEqual(self.cli('B', '--full', 'show', code)['submission']['body'], 'private delivery')
-        self.assertEqual(self.cli('B', '--brief', 'lobby')['claim_windows']['worker']['upcoming']['task_id'], code)
+        self.assertEqual(self.cli('B', '--brief', 'lobby')['review_windows']['worker']['upcoming']['task_id'], code)
 
     def test_cache_scope_text_and_failure(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')

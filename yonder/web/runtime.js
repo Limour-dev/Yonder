@@ -64,9 +64,8 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   ubi_limit: '超过当前可领金额，请刷新额度', issuance_limit: '公会发行已达技术上限，未扣除权益',
   restricted: '操作受限，请到「更多 → 举报与限制 → 我的限制」查看原因或申诉',
   invalid_reviewer: '请核对本公会验收人的成员 ID', budget_closed: '预算已关闭，无法再发单或关闭',
-  jury_unavailable: '公款和公众追加须有三名独立志愿者；预定名单须全员在「待我仲裁」报名',
+  jury_unavailable: '公款和公众追加须有三名独立志愿者',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
-  review_pending: '尚未到约定领款时间，请刷新详情核对',
   expired: '本轮已超时或待接期已结束，请刷新详情并核对退款或罚押。重新接单需另行确认。',
   invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
 
@@ -212,7 +211,7 @@ async function api(action, data = {}, key) {
     if (['poll', 'open-poll', 'open-space-poll', 'space-polls', 'my-polls', 'poll-vote'].includes(action) && result.error === 'not_found') {
       throw Error('提案不可见，请核对编号和所属群聊或空间，或从第一页重新查阅。');
     }
-    if (result.error === 'state_changed' && ['accept', 'claim-payment', 'dispute'].includes(action)) {
+    if (result.error === 'state_changed' && ['accept', 'dispute'].includes(action)) {
       invalidateReview(data.attempt_id);
       throw Error('本轮状态已变化，本次操作未生效。请刷新详情，核对异议或结案事件。');
     }

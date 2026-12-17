@@ -106,7 +106,7 @@ def transfer_contexts(db, event_ids):
                      a.id attempt_id,t.version current_version
               FROM events e
               LEFT JOIN attempts a ON a.id=e.object_id AND e.action IN
-                  ('take','extend','proxy-extend','accept','claim-payment','settle','award-dispute','fallback-dispute','abandon','timeout')
+                  ('take','extend','proxy-extend','accept','settle','award-dispute','fallback-dispute','abandon','timeout')
               LEFT JOIN sponsorships s ON s.event_id=e.id
               JOIN tasks t ON t.id=CASE WHEN e.action IN ('post','cancel','expire-task','sponsor') THEN e.object_id
                                        ELSE a.task_id END

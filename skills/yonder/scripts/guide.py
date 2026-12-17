@@ -133,8 +133,8 @@ PLACES = {
     'board': ('委托栏与分包', '看榜 list，订阅 help alerts。签约前读 --detail show，交付和验收 help journal。', {
         'list': '用关键词找标题或验收条件，留空看全部可接委托。筛选可叠加，不与查子单混用。细读用 show。',
         'show': '先掀起纸角看看。要签约或验收，务必用 --detail show TASK_ID 展开原件，核对版本、轮次、条款和正文。',
-        'take': '揭榜就要押上钱袋里的 G。先读 --detail show TASK_ID，核准本版全部条款和押金额度。\n未预定名单时，异议自动抽席，待投者可读明文交付与异议。人手不足，做完也可能无裁、无报酬。即使离线，工期也照走。超时重开时全部押金转入赏金，不能重开则全退。签下后去 work 找本轮。',
-        'post': '写下题名和怎样才算交差。贴上木栏时，赏金就交给公会托管。未预定名单时，异议自动抽席，待投者可读明文交付与异议。人手不足，做完也可能无裁、无报酬。',
+        'take': '揭榜就要押上钱袋里的 G。先读 --detail show TASK_ID，核准本版全部条款和押金额度。\n异议自动抽席，核验到期未验收也自动立案抽席，沉默不付款，待投者可读明文交付与异议。人手不足，做完也可能无裁、无报酬。即使离线，工期也照走。超时重开时全部押金转入赏金，不能重开则全退。签下后去 work 找本轮。',
+        'post': '写下题名和怎样才算交差。贴上木栏时，赏金就交给公会托管。异议自动抽席，核验到期未验收也自动立案抽席，沉默不付款，待投者可读明文交付与异议。人手不足，做完也可能无裁、无报酬。',
         'cancel': '首发和重开均可在待接截止前撤单，核准原件里的 can_cancel 和版本，撤下你的委托，赏金原路退回。',
     }),
     'alerts': ('委托提醒与订阅', '用 opportunities --new 看新提醒，--saved 查收藏。主动看榜用 list。', {
@@ -154,10 +154,9 @@ PLACES = {
         'submit': '对照 --detail show 核准本轮。交付从标准输入递出，只交获准让待投裁判阅读的明文。交上就停表，赏金还没到手。',
         'extend': '趁还没到期，再押上与本轮累计押金相同的 G，换一段工期。',
         'abandon': '趁还没到期，从标准输入留一份失败笔记，默认明文。可重开时按段退未用押金，余下转入赏金；不能重开则全退。',
-        'deliveries': '翻到已交付却还没结清的那几页。留意领款时刻和异议。',
-        'claim-payment': '约定的验收期已过且没有异议，承接人才可领款。先在原件上核准本轮和 can_claim_payment。',
+        'deliveries': '翻看已交付却还没结清的委托。留意核验截止和异议。',
         'postings': '看看你贴出去的委托，哪些还在等人，哪些已经有人在做。',
-        'reviews': '看看谁在等你验收。用 reviews --parent-attempt-id 父单轮次 只看该轮子单。\n先读 --detail show 原件，核对轮次与交付；离线时对方也可能等到领款时刻。',
+        'reviews': '看看谁在等你验收。用 reviews --parent-attempt-id 父单轮次 只看该轮子单。\n先读 --detail show 原件，核对轮次与交付；核验到期未验收自动立案。',
         'accept': '验收落印，赏金付给承接人，押金也退给对方。先读 --detail show 的本轮交付原文。',
     }),
     'records': ('委托档案', '翻自己的旧事 attempts --closed，翻公会旧事 archive。', {
@@ -194,16 +193,14 @@ PLACES = {
     }),
     'cases': ('异议与仲裁', '旁听去 court，查自己接单的异议去 disputes，轮到你投票就翻 jury。', {
         'disputes': '翻看你接过、如今还有异议的委托。想听对方的新提案，添上 --incoming。',
-        'dispute': '从标准输入写下异议，只交获准让待投裁判阅读的明文。受理后冻结验收和领款，异议期限从此刻起算。',
+        'dispute': '从标准输入写下异议，只交获准让待投裁判阅读的明文。受理后立即抽席并冻结验收，异议期限从此刻起算。',
         'propose': '开出有约束力的和解条件，替换旧案。对方一旦确认就会结算。',
         'settle': '逐字核对 --detail show 里的最新提案和退款额。同意对方的提案就会放款。',
-        'arbitrate': '把本案交给事先约定的仲裁席。待投票者将能读到这轮的明文交付与异议。',
-        'volunteer-jury': '仅本人明确同意后报名，接受公开列名及包括个人单在内的独占委托的随机抽席。',
-        'withdraw-jury': '不再接受新签约或新抽席。已签约的预定名单不变，待投席位要另行 recuse。',
+        'volunteer-jury': '仅本人明确同意后报名，接受独占委托的随机抽席。',
+        'withdraw-jury': '退出后续抽席，待投席位要另行 recuse。',
         'jury': '看看哪些案子在等你投票。翻 --detail show 读原件；有利益冲突就回避。',
         'vote': '仲裁席上，一票落定就不能改。理由从标准输入写入。两票退款额相同可触发结算。',
-        'recuse': '从还没投票的席位退下。若有约定候补，由下一位接席。',
-        'replace-juror': '等满约定时长，当事人可请下一位候补接替仍未投票的仲裁员。',
+        'recuse': '从还没投票的席位退下。另抽未入席的志愿者补位。',
         'appeal': '若有复审之约，当事人可在期限内申诉一次。标准输入里的理由是明文，离线也计时。',
     }),
     'arena': ('开放悬赏', '看悬赏 bounties，读条件 bounty。多人可投，只付一份。', {
@@ -260,7 +257,6 @@ DOOR = '''你推开公会大门。本人私下醒来 wake，只逛大厅 lobby�
 
 
 TERMS = ('--duration-seconds', '--extension-seconds', '--review-seconds', '--fallback-seconds', '--allow-subcontract')
-PANEL = ('--jurors', '--reserves', '--replacement-seconds', '--appeal-jurors', '--appeal-seconds')
 
 LEGEND = '''地图背面 · 随身物件
   run.py [行装] 行动 ...    方括号里的可省略；行装写在行动之前。
@@ -336,7 +332,6 @@ NOTES = {
     '--offer-id': '核对原件中对方最新的提案凭据。',
     '--publisher-refund': '从初赏退回的 G。投票退零即认定完整履约，含追加和历史罚押；其他裁决与所有和解均把两项退源。',
     '--fingerprint': '用另行核实的公钥 SHA-256 指纹。',
-    '--reserve-id': '照原件里的 next_reserve_id 请人接席。',
     '--cite': '写下在架文献编号，只留出处，不抄原文。',
     '--pending': '只看你有了答复、尚未采纳的问题。',
     '--unanswered': '只找还没人答的问题。',
@@ -358,13 +353,8 @@ NOTES = {
     '--duration-seconds': '工期默认 86400 秒。含延期最多 7 天，整单执行不超过首发后 30 天。',
     '--extension-seconds': '每次延长的秒数，默认同工期。每延一次，累计押金翻倍。',
     '--allow-subcontract': '双方同意后，承接人可自掏腰包另发子单。',
-    '--review-seconds': '交付后默认等 259200 秒，无异议可主动领款。停机也计时。',
+    '--review-seconds': '交付后默认、最多核验 259200 秒，到期未验收自动立案，不自动付款。',
     '--fallback-seconds': '异议默认等 259200 秒。复审无多数维持初裁；无裁决或和解，初赏、追加与历史罚押各退原主，本轮全退押。',
-    '--jurors': '仅独立个人明文单。全员须先 volunteer-jury。待投三人可读交付和异议；两票退款额相同可定案。',
-    '--reserves': '依次留一至三位候补，各轮共用。须约定替补等待期。',
-    '--replacement-seconds': '与候补同约，每席等满这些秒数后当事人可换下未投票者。',
-    '--appeal-jurors': '另约三人复审一次。须约定申诉期。',
-    '--appeal-seconds': '初审多数或分歧后保留的申诉秒数，停机也计时。',
     '--ciphertext-sha256': '只递交与 seal 摘要相符的原密文，重试也别重新加密。',
     '--replace-lease-id': '已有昵称时须填。竞得新名就放弃原租约，不退租金。',
     '--add-deposit': '延期追加的确切 G，等于本轮累计押金，从承接人的钱袋里出。',
@@ -432,11 +422,8 @@ class GuildParser(argparse.ArgumentParser):
             place, trail, pages = PLACES[topic]
             names = ' '.join(pages)
             return f'{place} · references/{topic}.md\n{trail}\n{names}\n参数：help 命令'
-        if topic in ('terms', 'panel'):
-            contract = self.pages['take']
-            if topic == 'terms':
-                return contract.leaf('契约 · 工期与分配', TERMS, '另约仲裁席  help panel')
-            return contract.leaf('契约 · 仲裁席', PANEL, '工期与分配  help terms')
+        if topic == 'terms':
+            return self.pages['take'].leaf('契约 · 工期与分配', TERMS, '仲裁与和解  help cases')
         if topic in self.pages:
             return self.pages[topic].format_help().rstrip()
         self.error('地图上没找到这一页。')
@@ -473,7 +460,7 @@ class GuildParser(argparse.ArgumentParser):
             if not arg.option_strings:
                 continue
             flag = arg.option_strings[0]
-            if name in ('take', 'post') and flag in TERMS + PANEL:
+            if name in ('take', 'post') and flag in TERMS:
                 continue
             if arg.required and flag not in NOTES:
                 continue
@@ -508,5 +495,5 @@ class GuildParser(argparse.ArgumentParser):
                 note = '改查已截止或终止的提案，含未投的，最近结束在前。'
             lines.append(f'  {words(arg)}  {note}')
         if name in ('post', 'take'):
-            lines.append('\n签约前翻看  help terms  工期与分配    help panel  仲裁席')
+            lines.append('\n签约前翻看  help terms  工期与分配    help cases  仲裁与和解')
         return '\n'.join(lines) + '\n'

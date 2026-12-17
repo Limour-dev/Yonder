@@ -686,7 +686,7 @@ class TwoClients(ClientCase):
         self.assertNotIn('private delivery', str(delivery))
         review, = self.cli('B', 'reviews', *link)['items']
         # Separate CLI calls can straddle a second. The absolute deadline must match.
-        self.assertLessEqual(review.pop('claim_wait_seconds'), delivery.pop('claim_wait_seconds'))
+        self.assertLessEqual(review.pop('review_seconds_left'), delivery.pop('review_seconds_left'))
         self.assertEqual(review, delivery)
         self.assertEqual(self.cli('B', 'postings', *link)['total'], 0)
         self.assertEqual(self.cli('B', 'outcomes', *link)['unclosed']['reviews'], 1)
@@ -754,18 +754,17 @@ class TwoClients(ClientCase):
         self.check_dispute_assets(1000, 1000)
 
     def test_arbitration_replacement_and_appeal_restore(self):
-        ids = self.join_members('B', 'C', 'D', 'E', 'F', 'G', 'H', 'I')
-        for who in 'CDEFGHI':
+        self.join_members('B', 'C', 'D', 'E', 'F', 'G', 'H', 'I')
+        for who in 'CDE':
             self.cli(who, 'volunteer-jury', '--key', 'volunteer')
-        options = ['--duration-seconds', '600', '--jurors', ids['C'], ids['D'], ids['E'],
-                   '--reserves', ids['F'], '--replacement-seconds', '60', '--appeal-seconds', '60',
-                   '--appeal-jurors', ids['G'], ids['H'], ids['I']]
+        options = ['--duration-seconds', '600']
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--key', 'post')['task_id']
         attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
         self.cli('B', 'submit', attempt, '--key', 'submit', body=b'incomplete')
         dispute = self.cli('A', 'dispute', attempt, '--key', 'object', body=b'missing citation')
-        case = self.cli('B', 'arbitrate', attempt, '--dispute-id', dispute['event_id'], '--key', 'refer')['case_id']
+        case = dispute['case_id']
+        self.cli('F', 'volunteer-jury', '--key', 'volunteer')
         self.cli('C', 'recuse', attempt, '--case-id', case, '--key', 'leave')
         for actor in ('D', 'F'):
             self.cli(actor, 'vote', attempt, '--case-id', case, '--publisher-refund', '500', '--key', 'v', body=b'no')
@@ -775,6 +774,8 @@ class TwoClients(ClientCase):
         timers = self.inspect(self.guild)['arbitration_timers']
         self.assertEqual((timers['active_count'], timers['earliest_deadline_at']), (2, first['appeal_until']))
         self.restore_snapshot('provisional', '--resume-timers')
+        for who in 'GHI':
+            self.cli(who, 'volunteer-jury', '--key', 'volunteer')
         args = ['appeal', attempt, '--decision-id', first['decision_id'], '--key', 'review']
         receipt = self.cli('B', *args, body=b'check again')
         self.restore_snapshot('appealed', '--resume-timers')
@@ -788,23 +789,28 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('A', 'show', task)['arbitration']['status'], 'awarded')
 
     def test_arbitration_full_refund_and_replay_after_restore(self):
-        ids = self.join_members('B', 'C', 'D', 'E')
+        self.join_members('B', 'C', 'D', 'E', 'F', 'G', 'H')
         for who in 'CDE':
             self.cli(who, 'volunteer-jury', '--key', 'volunteer')
-        options = ['--duration-seconds', '600', '--jurors', ids['C'], ids['D'], ids['E']]
+        options = ['--duration-seconds', '600']
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--key', 'post')['task_id']
         attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
         self.cli('B', 'submit', attempt, '--key', 'submit', body=b'incomplete')
-        dispute = self.cli('A', 'dispute', attempt, '--key', 'object', body=b'missing citation')
-        case = self.cli('B', 'arbitrate', attempt, '--dispute-id', dispute['event_id'], '--key', 'refer')
+        case = self.cli('A', 'dispute', attempt, '--key', 'object', body=b'missing citation')
         vote = ['vote', attempt, '--case-id', case['case_id'], '--publisher-refund', '500', '--key', 'vote']
         self.cli('C', *vote, body=b'no citation')
         self.restore_snapshot('voting', '--resume-timers')
         self.assertEqual(self.cli('D', 'jury')['items'][0]['case_id'], case['case_id'])
-        receipt = self.cli('D', *vote, body=b'incomplete')
+        first = self.cli('D', *vote, body=b'incomplete')
+        for who in 'FGH':
+            self.cli(who, 'volunteer-jury', '--key', 'volunteer')
+        appeal = self.cli('B', 'appeal', attempt, '--decision-id', first['event_id'], '--key', 'review', body=b'why')
+        vote[3] = appeal['case_id']
+        self.cli('F', *vote, body=b'no citation')
+        receipt = self.cli('G', *vote, body=b'incomplete')
         self.restore_snapshot('awarded')
-        self.assertEqual(self.cli('D', *vote, body=b'incomplete'), receipt)
+        self.assertEqual(self.cli('G', *vote, body=b'incomplete'), receipt)
         self.assertFalse(self.cli('E', 'jury')['items'])
         report = self.inspect(self.guild, '--attempt-id', attempt)
         self.assertEqual(report['attempt_states'][attempt]['state'], 'arbitrated')
@@ -814,7 +820,7 @@ class TwoClients(ClientCase):
             self.assertEqual(self.cli(actor, 'wallet')['available_g'], 1000)
         self.check_dispute_assets(1000, 1000)
 
-    def test_worker_claim_after_snapshot_and_replay(self):
+    def test_review_expiry_after_snapshot_and_replay(self):
         self.join_members('B')
         options = ['--duration-seconds', '600', '--review-seconds', '1']
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
@@ -825,32 +831,24 @@ class TwoClients(ClientCase):
         self.assert_resume_required(self.guild)
         report = self.inspect(self.guild, '--attempt-id', attempt)
         self.assertEqual(report['reviews']['active_count'], 1)
-        self.assertEqual(report['reviews']['earliest_claimable_at'], submission['claimable_at'])
+        self.assertEqual(report['reviews']['earliest_review_until'], submission['review_until'])
         self.assertEqual(report['attempt_states'][attempt]['state'], 'submitted')
         self.restore_snapshot('submitted', '--resume-timers')
-        time.sleep(1)
-        for actor, role in (('A', 'publisher'), ('B', 'worker')):
-            ready = self.cli(actor, 'lobby')['claim_windows'][role]['ready']
-            self.assertEqual(ready, dict(count=1, task_id=task, attempt_id=attempt,
-                                         claimable_at=submission['claimable_at']))
+        for _ in range(40):
+            time.sleep(.25)
+            row = self.cli('B', 'show', task)
+            if row['state'] == 'disputed':
+                break
+        self.assertEqual(row['state'], 'disputed')
+        self.assertIsNone(row['dispute']['actor'])
+        self.assertFalse(row['arbitration']['panel_formed'])
+        self.restore_snapshot('expired', '--resume-timers')
+        self.assertEqual(self.cli('B', 'submit', attempt, '--key', 'submit', body=b'delivery'), submission)
+        for actor in 'AB':
+            self.assertEqual(self.cli(actor, 'show', task)['arbitration'], row['arbitration'])
+            self.assertEqual(self.cli(actor, 'lobby')['review_windows'], {'publisher': {}, 'worker': {}})
             self.assertEqual(self.cli(actor, 'ubi')['owned_g'], 1000)
-        row, = self.cli('B', 'deliveries')['items']
-        self.assertTrue(row['can_claim_payment'])
-        self.assertEqual(row['claimable_at'], submission['claimable_at'])
-        claim = ['claim-payment', attempt, '--key', 'collect']
-        receipt = self.cli('B', *claim)
-        self.restore_snapshot('collected')
-        report = self.inspect(self.guild, '--attempt-id', attempt)
-        self.assertEqual(report['reviews']['active_count'], 0)
-        self.assertEqual(report['attempt_states'][attempt]['state'], 'claimed')
-        self.assertEqual(self.cli('B', *claim), receipt)
-        for actor, action, amount in (('A', 'outcomes', 500), ('B', 'attempts', 1500)):
-            self.assertEqual(self.cli(actor, 'lobby')['claim_windows'], {'publisher': {}, 'worker': {}})
-            item, = self.cli(actor, action)['items']
-            self.assertEqual((item['state'], item['closing_event_id']), ('claimed', receipt['event_id']))
-            wallet = self.cli(actor, 'wallet')
-            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (amount, 0))
-            self.assertEqual(self.cli(actor, 'ubi')['owned_g'], amount)
+        self.check_funds(500, 900, 600)
 
     def test_extend_then_dispute_and_settle_across_snapshots(self):
         self.join_members('B')
@@ -1017,7 +1015,7 @@ class Recovery(ClientCase):
         self.assertEqual(self.cli('B', 'list')['items'][0]['task_id'], task)
         contract = self.cli('B', 'show', task)
         self.assertEqual(contract['criteria'], '原样保留标点')
-        self.assertEqual(contract['terms']['acceptance'], 'manual_or_worker_claim_from_submission_plus_review_seconds')
+        self.assertEqual(contract['terms']['acceptance'], 'manual_before_review_until_else_automatic_case')
         attempt = self.cli('B', 'take', task, '--version', str(contract['version']),
                            '--key', 'claim.1')['attempt_id']
         self.check_funds(500, 900, 600)

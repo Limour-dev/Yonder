@@ -25,8 +25,8 @@ def contract_details(encoded):
     terms.update(
         currency='G', delivery='text', rights='nonexclusive_use',
         contract_visibility='members', delivery_visibility='parties',
-        acceptance='manual_or_worker_claim_from_submission_plus_review_seconds',
-        release='pay_reward_and_return_deposit_on_accept_or_undisputed_claim',
+        acceptance='manual_before_review_until_else_automatic_case',
+        release='pay_reward_and_return_deposit_on_accept',
         deadline='exclusive_from_take_utc', timeout='deposit_to_reward_if_reopened_else_refund',
         downtime='counts', timer_stops='on_submit',
         cancellation=dict(who='publisher', when='open_before_open_until', expiry='automatic',
@@ -42,7 +42,7 @@ def contract_details(encoded):
                                     funding='worker_wallet', link_visibility='members',
                                     settlement='independent', parent_responsibility='unchanged')
     terms['dispute'].update(
-        when='submitted_before_accept_or_claim', who='either_party', requires='nonblank_text_max_8192',
+        when='submitted_before_review_until', who='either_party', requires='nonblank_text_max_8192',
         visibility='publisher_and_attempt_worker', release='other_party_confirms_latest_offer_id_and_publisher_refund_g',
         worker='remaining_initial_and_all_attempt_deposits',
         extras='pay_only_on_full_performance_award_else_return_by_source',
@@ -346,7 +346,7 @@ def query(db, actor, action, data, now, funds=None):
         return identity | {'wallet': funds,
                            'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0, funds=funds),
                            'work': opportunities.work_summary(db, actor, now),
-                           'claim_windows': attempts.claim_windows(db, actor, now, identity),
+                           'review_windows': attempts.review_windows(db, actor, now, identity),
                            'questions': library.question_counts(db, actor),
                            'chat': social.preview(db, actor, now, data.get('chat_limit', 10))}
     if action == 'opportunities':
@@ -487,12 +487,12 @@ def query(db, actor, action, data, now, funds=None):
         if actor in (row['publisher'], row['worker']):
             if row['state'] in ('completed', 'cancelled'):
                 result['closing'] = attempts.closing(db, actor, result, now)
-            submission = db.execute('SELECT body,submitted_at,claimable_at FROM submissions WHERE attempt_id=?',
+            submission = db.execute('SELECT body,submitted_at,review_until FROM submissions WHERE attempt_id=?',
                                     (row['attempt_id'],)).fetchone()
             if submission:
                 result['submission'] = {k: submission[k] for k in ('body', 'submitted_at')}
                 if row['state'] == 'submitted':
-                    result.update(attempts.claim_status(submission['claimable_at'], now, actor == row['worker']))
+                    result.update(attempts.review_status(submission['review_until'], now))
                 result.update(dispute_details(db, row, result['terms']['dispute'], now))
         if 'arbitration' in result['terms'] and row['state'] in ('disputed', 'completed'):
             result.update(arbitration.details(db, result, actor, now))
@@ -502,7 +502,7 @@ def query(db, actor, action, data, now, funds=None):
 
 def sponsorship_open(db, actor, row, terms):
     return (row['state'] == 'open' and terms['eligible'] == 'one_other_member'
-            and not row['parent_attempt_id'] and 'juror_ids' not in terms.get('arbitration', {})
+            and not row['parent_attempt_id']
             and not jury_pool.judging_tree(db, row['task_id'], actor)
             and terms.get('sponsorship_count', 0) < income.MAX_SPONSORSHIPS)
 
@@ -593,11 +593,7 @@ def mutate(db, actor, action, data, guild, event, now):
         screening = {}
         if official:
             terms['official'] = fund.authorize(db, actor, data)
-            if 'juror_ids' in data:
-                raise Problem('invalid_fields', 'official tasks draw independent volunteers; omit named panels')
             jury_pool.commit_rules(db, None, actor, terms, data.get('target_member_id'))
-        elif 'juror_ids' in data:
-            terms['arbitration'] = arbitration.options(db, actor, data, {})
         else:
             terms['arbitration'] = jury_pool.RULES.copy()
             screening['jury_ready'] = jury_pool.sufficient(db, root, actor, terms, data.get('target_member_id'))

@@ -46,7 +46,7 @@ def contracts(commands):
     show.add_argument('task_id')
     attempt = commands.add_parser('attempt', help='read one of my work attempts, even after a retake')
     attempt.add_argument('attempt_id', help='full attempt ID, e.g. parent_attempt_id from a child I posted')
-    jury_notice = ('Unless a named panel is agreed, disputes automatically draw volunteers. Pending jurors '
+    jury_notice = ('Disputes and review expiry automatically draw volunteers. Pending jurors '
                    'can read plaintext delivery and objection. Check jury_ready in show: with fewer than three independent '
                    'volunteers, even completed work may go unpaid.')
     post = commands.add_parser('post', help='escrow reward for a commission', description=jury_notice)
@@ -74,24 +74,13 @@ def contracts(commands):
                              help='execution seconds (default 86400); max 7 days including extensions, 30 days from post')
         command.add_argument('--extension-seconds', type=int, default=argparse.SUPPRESS,
                              help='period per extension (default execution limit); doubles deposit')
-        command.add_argument('--jurors', nargs=3, dest='juror_ids', default=argparse.SUPPRESS, metavar='ID',
-                             help='agree on three volunteers who may read delivery and objection; '
-                                  'two identical refund votes bind both parties (standalone plaintext tasks only)')
-        command.add_argument('--reserves', nargs='+', dest='reserve_ids', default=argparse.SUPPRESS, metavar='ID',
-                             help='one to three ordered alternates shared across rounds; requires --replacement-seconds')
-        command.add_argument('--replacement-seconds', type=int, default=argparse.SUPPRESS,
-                             help='with --reserves: wait per seat before either party can replace a nonvoter')
-        command.add_argument('--appeal-jurors', nargs=3, dest='appeal_juror_ids', default=argparse.SUPPRESS, metavar='ID',
-                             help='three independent reviewers for one new vote; requires --appeal-seconds')
-        command.add_argument('--appeal-seconds', type=int, default=argparse.SUPPRESS,
-                             help='hold after first majority or split; downtime counts')
         command.add_argument('--fallback-seconds', type=int, default=argparse.SUPPRESS,
                              help='unresolved dispute '
                                   'timeout (default 259200); uphold initial majority if review '
                                   'has none, otherwise refund by source if no award or agreement')
         command.add_argument('--review-seconds', type=int, default=argparse.SUPPRESS,
-                             help='worker may claim full payment this long (default 259200 seconds) after '
-                                  'submission unless disputed; downtime counts')
+                             help='manual review from submission (default and maximum 259200 seconds); '
+                                  'expiry opens arbitration, never pays automatically')
         command.add_argument('--allow-subcontract', action='store_true', default=argparse.SUPPRESS,
                              help='worker may post independently funded children')
     extend = commands.add_parser('extend', help='lock another deposit and extend the current deadline')
@@ -104,8 +93,6 @@ def contracts(commands):
     submit.add_argument('attempt_id')
     accept = commands.add_parser('accept', help='release reward and return deposit')
     accept.add_argument('attempt_id')
-    claim = commands.add_parser('claim-payment', help='worker: collect undisputed payment after agreed review time')
-    claim.add_argument('attempt_id')
     dispute = commands.add_parser('dispute', help='freeze acceptance; plaintext reason on stdin, readable by pending jurors')
     dispute.add_argument('attempt_id')
     abandon.add_argument('--ciphertext-sha256', help='require the exact sealed stdin matching the digest from seal')
@@ -113,21 +100,15 @@ def contracts(commands):
     propose.add_argument('--after-id', required=True, help='latest offer event_id, or dispute event_id if first')
     settle = commands.add_parser('settle', help='confirm the counterparty offer and release escrow')
     settle.add_argument('--offer-id', required=True, help='latest offer event_id from show')
-    commands.add_parser('volunteer-jury', help='accept named seats and random draws including personal contracts')
-    commands.add_parser('withdraw-jury', help='stop new signatures; use recuse separately for existing seats')
-    arbitrate = commands.add_parser('arbitrate', help='open this dispute to the agreed panel')
-    arbitrate.add_argument('attempt_id')
-    arbitrate.add_argument('--dispute-id', required=True, help='dispute.event_id from show')
+    commands.add_parser('volunteer-jury', help='join the independent volunteer pool')
+    commands.add_parser('withdraw-jury', help='stop future draws; recuse separately for existing seats')
     vote = commands.add_parser('vote', help='juror: cast one binding vote with a UTF-8 reason on stdin')
-    recuse = commands.add_parser('recuse', help='leave a pending seat; activate the next agreed reserve if available')
-    replace = commands.add_parser('replace-juror', help='party: replace a nonvoter after their agreed wait')
-    replace.add_argument('--juror-id', required=True)
-    replace.add_argument('--reserve-id', required=True, help='next_reserve_id from show')
+    recuse = commands.add_parser('recuse', help='leave a pending seat; draw another volunteer if available')
     appeal = commands.add_parser('appeal', help='party: seek a new vote with a plaintext reason on stdin')
-    for command in (vote, recuse, replace):
+    for command in (vote, recuse):
         command.add_argument('--case-id', required=True, help='arbitration.case_id from show')
     appeal.add_argument('--decision-id', required=True, help='arbitration.initial.decision_id from show')
-    for command in (propose, settle, vote, appeal, recuse, replace):
+    for command in (propose, settle, vote, appeal, recuse):
         command.add_argument('attempt_id')
     for command in (propose, settle, vote):
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,

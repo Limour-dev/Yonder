@@ -141,12 +141,18 @@ def expire_due(directory, *, clock=utc_now, connection=None):
                           VALUES (?,'expire-task',?,?,?)''', (event, row['task_id'], now, encode(result).decode()))
         awards = names.sweep(db, now, PAGE_SIZE)
         refunds = bounties.sweep(db, now, PAGE_SIZE)
+        reviews = db.execute('''SELECT t.id,s.review_until FROM effective_tasks t
+                                JOIN submissions s ON s.attempt_id=t.current_attempt
+                                WHERE t.base_state='submitted' AND t.state='submitted' AND s.review_until<=?
+                                ORDER BY s.review_until,t.seq LIMIT ?''', (now, PAGE_SIZE)).fetchall()
+        for review in reviews:
+            expire_review(db, task_by_id(db, review['id']), review['review_until'], now)
         releases = db.execute('''SELECT * FROM pending_releases WHERE release_at<=?
                                  ORDER BY release_at,attempt_id LIMIT ?''', (now, PAGE_SIZE)).fetchall()
         for timer in releases:
             release_due(db, task_by_id(db, timer['task_id']), timer, now)
         db.commit()
-        return len(rows) + len(waiting) + awards + refunds + len(releases)
+        return len(rows) + len(waiting) + len(reviews) + awards + refunds + len(releases)
 
 
 def checked_task(db, actor, action, data, now):
@@ -156,6 +162,12 @@ def checked_task(db, actor, action, data, now):
         timeout(db, row, now)
         db.commit()
         raise Problem(*EXPIRED)
+    if row['state'] == 'submitted':
+        until = review_window(db, row['attempt_id'], now)
+        if now >= until:
+            expire_review(db, row, until, now)
+            db.commit()
+            raise Problem(*CONFLICT)
     if row['state'] == 'disputed':
         timer = db.execute('SELECT * FROM dispute_deadlines WHERE attempt_id=? AND release_at<=?',
                            (row['attempt_id'], now)).fetchone()
@@ -179,9 +191,8 @@ def current_task(db, actor, action, data, now):
         raise Problem(*MISSING)
     row = db.execute(TASK + ' WHERE t.id=?', (requested['task_id'],)).fetchone()
     if action in ('vote', 'recuse'):
-        panel = arbitration.roster(json.loads(row['terms']).get('arbitration', {}))
         seated = db.execute('SELECT 1 FROM arbitration_seats WHERE attempt_id=? AND juror=?', (attempt, actor)).fetchone()
-        if (not seated and actor not in panel) or actor in (row['publisher'], requested['worker']):
+        if not seated or actor in (row['publisher'], requested['worker']):
             raise Problem(*FORBIDDEN)
     elif action in DISPUTE_ACTIONS:
         if actor not in (row['publisher'], requested['worker']):
@@ -354,11 +365,30 @@ def release_due(db, row, timer, now):
 
 
 def review_window(db, attempt, now):
-    submitted, claimable = db.execute('SELECT submitted_at,claimable_at FROM submissions WHERE attempt_id=?',
-                                     (attempt,)).fetchone()
+    submitted, until = db.execute('SELECT submitted_at,review_until FROM submissions WHERE attempt_id=?',
+                                  (attempt,)).fetchone()
     if now < submitted:
         raise Problem('clock_error', 'server time precedes submission; check clock before retrying', 409)
-    return claimable
+    return until
+
+
+def open_case(db, row, event, start, body):
+    terms = json.loads(row['terms'])
+    attempt = row['attempt_id']
+    deadline = deadline_after(start, terms['fallback_seconds'])
+    db.execute('INSERT INTO disputes VALUES (?,?,?,?)', (attempt, event, deadline, body))
+    arbitration.seat(db, attempt, event, jury_pool.draw(db, attempt, event))
+    return dict(task_id=row['task_id'], attempt_id=attempt, version=row['version'], state='disputed',
+                case_id=event, release_at=deadline)
+
+
+def expire_review(db, row, until, now):
+    # Record actual processing time, but never give a late scan a fresh arbitration window.
+    event = uid()
+    result = open_case(db, row, event, until, '核验期满未验收，系统自动立案。')
+    result.update(event_id=event, at=now, review_until=until)
+    db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
+                  VALUES (?,'review-expired',?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
 
 
 def check_dispute_clock(db, attempt, now):
@@ -383,26 +413,16 @@ def negotiate(db, row, actor, action, data, event, now, terms):
     if action == 'dispute':
         if row['state'] != 'submitted':
             raise Problem(*CONFLICT)
-        review_window(db, attempt, now)
-        deadline = deadline_after(now, terms['fallback_seconds'])
-        db.execute('INSERT INTO disputes VALUES (?,?,?,?)', (attempt, event, deadline, data['body']))
-        result['release_at'] = deadline
-        if 'draw' in terms.get('arbitration', {}):
-            arbitration.seat(db, attempt, event, jury_pool.draw(db, attempt, event), terms['arbitration'], now)
-            result['case_id'] = event
-        return result
+        return open_case(db, row, event, now, data['body'])
     if row['state'] != 'disputed':
         raise Problem(*CONFLICT)
     check_dispute_clock(db, attempt, now)
     rules = terms.get('arbitration')
-    if action == 'arbitrate':
-        arbitration.open_case(db, data, event, rules, now)
-        return result | {'case_id': event, 'dispute_id': data['dispute_id']}
-    if action in ('recuse', 'replace-juror'):
-        return result | arbitration.replace(db, actor, data, event, rules, now)
+    if action == 'recuse':
+        return result | arbitration.recuse(db, actor, data, event, now)
     if action == 'appeal':
         deadline = deadline_after(now, terms['fallback_seconds'])
-        arbitration.appeal(db, data, event, rules, now, deadline)
+        arbitration.appeal(db, data, event, now, deadline)
         result['release_at'] = deadline
         return result | {'case_id': event, 'decision_id': data['decision_id']}
     refund = data['publisher_refund_g']
@@ -443,12 +463,8 @@ def advance(db, row, actor, action, data, event, now):
     if action in DISPUTE_ACTIONS:
         return attempt, negotiate(db, row, actor, action, data, event, now, terms)
     if action == 'take':
-        named = terms.get('arbitration', {})
-        if 'draw' in named:
-            named = {}
         if (row['state'] != 'open' or data['version'] != row['version'] or
                 any(value != terms[key] for key, value in periods(data).items()) or
-                any(data.get(k) != named.get(k) for k in arbitration.OPTIONS) or
                 data.get('allow_subcontract', False) != terms['allow_subcontract']):
             raise Problem(*CONFLICT)
         check_open_time(db, row, terms, now)
@@ -487,29 +503,22 @@ def advance(db, row, actor, action, data, event, now):
         if row['state'] != 'working':
             raise Problem(*CONFLICT)
         check_execution_time(db, row, now)
-        claimable = deadline_after(now, terms['review_seconds'])
-        db.execute('INSERT INTO submissions VALUES (?,?,?,?)', (attempt, data['body'], now, claimable))
+        until = deadline_after(now, terms['review_seconds'])
+        db.execute('INSERT INTO submissions VALUES (?,?,?,?)', (attempt, data['body'], now, until))
         db.execute("UPDATE tasks SET state='submitted' WHERE id=?", (task,))
         state = 'submitted'
-    elif action in ('accept', 'claim-payment'):
-        # effective_tasks distinguishes disputes from submissions. Recheck under the same
-        # write lock as payment, even if a previous read showed the claim button.
+    elif action == 'accept':
         if row['state'] != 'submitted':
             raise Problem(*CONFLICT)
-        claimable = review_window(db, attempt, now)
-        if action == 'claim-payment' and now < claimable:
-            raise Problem('review_pending', 'check claimable_at before claiming payment', 409)
-        split = complete(db, row, event, now, full=True)
+        complete(db, row, event, now, full=True)
         state = 'completed'
     else:
         raise AssertionError('missing transition')
     result = {'task_id': task, 'attempt_id': attempt, 'state': state, 'version': row['version'],
               'reward_g': row['reward_g'], 'deposit_g': row['deposit_g'], 'deadline_at': deadline}
     result.update(review_seconds=terms['review_seconds'], total_deposit_g=total, **screening)
-    if action in ('submit', 'claim-payment'):
-        result['claimable_at'] = claimable
-    if action == 'claim-payment':
-        result.update(split)
+    if action == 'submit':
+        result['review_until'] = until
     if action == 'extend':
         result['add_deposit_g'] = data['add_deposit_g']
     return attempt, result

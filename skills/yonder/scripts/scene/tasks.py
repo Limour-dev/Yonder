@@ -55,10 +55,10 @@ def journal(r):
         summary = '，'.join(f'{n} 份{STATES[k]}' for k, n in counts.items() if n)
         if summary:
             yield f'{title}：{summary}　{command}'
-        for phase, item in r.get('claim_windows', {}).get(role, {}).items():
+        for phase, item in r.get('review_windows', {}).get(role, {}).items():
             who = '对方' if role == 'publisher' else '你'
-            status = '已可领款（查询时尚未付款）' if phase == 'ready' else '还在等待领款起点'
-            yield f"  {who}{status} {item['count']} 份　最早 {when(item['claimable_at'])}　{note(item)}"
+            status = '核验到期，等待自动立案' if phase == 'ready' else '等待核验'
+            yield f"  {who}{status} {item['count']} 份　最早 {when(item['review_until'])}　{note(item)}"
     unread = r.get('chat', {}).get('unread', {})
     questions = r.get('questions', {})
     for count, label, command in (
@@ -110,11 +110,9 @@ def task(item):
         lines.append('本轮 ' + item['attempt_id'])
     if state in ('working', 'pending_timeout'):
         lines.append('截止 ' + when(item['deadline_at']))
-    if item.get('claimable_at'):
-        if item['claim_ready']:
-            lines.append('查询时已到领款期，尚未付款　起点 ' + when(item['claimable_at']))
-        else:
-            lines.append(f"无异议领款起点 {when(item['claimable_at'])}　{remaining(item['claim_wait_seconds'])}")
+    if item.get('review_until'):
+        status = '到期等待自动立案' if item['review_expired'] else remaining(item['review_seconds_left'])
+        lines.append(f"核验截止 {when(item['review_until'])}　{status}，沉默不付款")
     if item.get('parent_attempt_id'):
         lines.append('父单轮次 ' + item['parent_attempt_id'])
     if item.get('child_reviews'):

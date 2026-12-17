@@ -1,9 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {setTimeout as wait} from 'node:timers/promises';
 import {trial} from './trial.mjs';
 
-test('Web: agree to worker claims, check the review window and retry a lost payment receipt', async t => {
+test('Web: agree to automatic referral, check the review window and retry a lost payment receipt', async t => {
   const {login, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
@@ -14,53 +13,42 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   await check(`q('timing').open && !visible('switchMode')`);
   await evaluate(`const f = q('post').elements;
     f.title.value = '校对'; f.criteria.value = '简短文本'; f.reward_g.value = 500; f.deposit_g.value = 100;
-    f.duration_seconds.value = 600; f.review_seconds.value = 1`);
+    f.duration_seconds.value = 600; f.review_seconds.value = 300`);
   await click('#post button:last-child');
-  await check(`q('terms').textContent.includes('提交满 1 秒起')`);
+  await check(`q('terms').textContent.includes('提交后 300 秒内')`);
   await login('B');
   await click('.card');
-  await check(`q('terms').textContent.includes('无需发布者确认') && !q('agreeTerms').checked`);
+  await check(`q('terms').textContent.includes('沉默不付款') && !q('agreeTerms').checked`);
   await click('#agreeTerms');
   await click('#take');
   await evaluate(`q('submit').elements.body.value = '已校对'`);
   await click('#submit button');
   const review = cli(['reviews'], '', 'A').items[0];
-  assert.equal(review.can_claim_payment, false);
-  await check(`q('reviewWindow').textContent.includes('${review.claimable_at}') && !q('dispute').hidden`);
-  await wait(1050);
-  await login('A');
-  await check(`q('claimReminders').textContent.includes('接单者现在可自行领款，查询时尚未付款') &&
-    q('claimReminders').textContent.includes('${review.claimable_at}') && !q('square').textContent.includes('已校对')`);
-  await click('#claimReminders button');
-  await check(`visible('reviewWindow') && q('reviewWindow').textContent.includes('查询时接单者已可自行领款，尚未付款') && q('body').textContent === '已校对' &&
-    !q('dispute').hidden && !q('accept').hidden && q('claimPayment').hidden`);
+  assert.equal(review.review_expired, false);
+  await check(`q('reviewWindow').textContent.includes('${review.review_until}') && !q('dispute').hidden && !q('claimPayment')`);
   await login('B');
-  await check(`q('claimReminders').textContent.includes('我已提交 · 现在可领款')`);
-  await check(`visible('claimReminders') && !visible('chatter') && !visible('switchMode')`);
+  await check(`q('claimReminders').textContent.includes('我已提交 · 等待核验')`);
   await click('#myJobs');
   await click('#deliveries');
-  await check(`q('items').textContent.includes('查询时已可领款，尚未付款')`);
-  await click('#board');
+  await check(`q('items').textContent.includes('未验收到期自动立案')`);
+  await login('A');
+  await check(`q('claimReminders').textContent.includes('${review.review_until}') && !q('square').textContent.includes('已校对')`);
   await click('#claimReminders button');
-  await check(`!q('claimPayment').hidden && q('accept').hidden`);
+  await check(`visible('reviewWindow') && q('body').textContent === '已校对' && visible('accept')`);
   await evaluate(`const realFetch = window.fetch; window.fetch = async (...args) => {
     if (args[0] === '/v1/challenge') return realFetch(...args);
     await realFetch(...args); window.fetch = realFetch; throw Error('lost receipt');
   }`);
-  await click('#claimPayment');
+  await click('#accept');
   await check(`!q('retry').hidden`);
   await click('#retry');
-  await check(`q('claimPayment').hidden && q('available').textContent === '1,500 G'`);
-  await check(`!visible('switchMode')`);
+  await check(`q('accept').hidden && q('available').textContent === '500 G'`);
+  await check(`visible('switchMode')`);
   const event = cli(['outcomes'], '', 'A').items[0].closing_event_id;
   await check(`q('message').textContent.includes('${event}')`);
-  await check(`q('closing').innerText.includes('无异议领款 · 已付款') && q('closing').innerText.includes('结案事件 ${event}') &&
-    q('closing').innerText.includes('实收赏金 500 G · 退押 100 G') && !q('closing').textContent.includes('本人实付')`);
-  await click('#closing button');
-  await check(`q('closing').innerText.includes('收到赏金 · 500 G') && q('closing').innerText.includes('退还押金 · 100 G')`);
-  await click('#myJobs');
-  await click('#attempts');
-  await check(`q('items').textContent.includes('无异议领款')`);
+  await check(`q('closing').innerText.includes('手动验收') && q('closing').innerText.includes('结案事件 ${event}') &&
+    q('closing').innerText.includes('本人实付 500 G')`);
+  assert.equal(cli(['wallet']).available_g, 1500);
   await click('#board');
   await check(`q('claimReminders').hidden`);
 
@@ -71,21 +59,21 @@ test('Web: agree to worker claims, check the review window and retry a lost paym
   const attempt = cli(['take', task, '--version', '1', ...options, '--key', 'second']).attempt_id;
   cli(['submit', attempt, '--key', 'second'], '第二份交付');
   await login('A');
-  await check(`q('claimReminders').textContent.includes('请在接单者可领款前核验')`);
+  await check(`q('claimReminders').textContent.includes('请在截止前核验')`);
   cli(['dispute', attempt, '--key', 'freeze'], '需进一步核对');
   await click('#claimReminders button');
-  await check(`q('state').textContent === '异议中' && q('accept').hidden && q('claimPayment').hidden &&
+  await check(`q('state').textContent === '异议中' && q('accept').hidden && !q('claimPayment') &&
     q('reviewWindow').hidden && !q('reviewWindow').textContent`);
   await click('#board');
   await check(`q('claimReminders').hidden && q('reviews').textContent.includes('（1）')`);
 });
 
-test('Delivery conflicts: recheck the same attempt after a competing claim or objection', async t => {
+test('Delivery conflicts: recheck the same attempt after a competing acceptance or objection', async t => {
   const {login, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
-  const options = ['--duration-seconds', '600', '--review-seconds', '1'];
+  const options = ['--duration-seconds', '600', '--review-seconds', '300'];
   function deliver(key) {
     const task = cli(['post', key, '--criteria', '校对', '--reward', '100', '--deposit', '10',
       ...options, '--key', key], '', 'A').task_id;
@@ -95,11 +83,10 @@ test('Delivery conflicts: recheck the same attempt after a competing claim or ob
   }
   const paid = deliver('first');
   const frozen = deliver('second');
-  await wait(1050);
   await login('A');
   await click('#claimReminders button');
   await check(`visible('accept') && q('submittedAt').textContent.includes('${paid}')`);
-  const event = cli(['claim-payment', paid, '--key', 'collect']).event_id;
+  const event = cli(['accept', paid, '--key', 'collect'], '', 'A').event_id;
   await evaluate(`q('dispute').elements.body.value = '待核对'`);
   await click('#submitDispute');
   await check(`visible('staleReview') && q('staleReview').textContent.includes('状态已变化') &&
@@ -110,14 +97,14 @@ test('Delivery conflicts: recheck the same attempt after a competing claim or ob
   await evaluate(`window.confirm = () => true`);
   await click('#reload');
   await check(`q('staleReview').hidden && q('accept').hidden && q('dispute').hidden && q('reviewWindow').hidden &&
-    q('closing').innerText.includes('无异议领款 · 已付款') && q('closing').innerText.includes('结案事件 ${event}') &&
+    q('closing').innerText.includes('手动验收') && q('closing').innerText.includes('结案事件 ${event}') &&
     q('closing').innerText.includes('本人实付 100 G') && q('closing').innerText.includes('接单者实收赏金 100 G')`);
   await click('#closing button');
   await check(`q('closing').innerText.includes('支付赏金 · 100 G') && !q('closing').innerText.includes('退还押金')`);
 
-  await login('B');
+  await login('A');
   await click('#claimReminders button');
-  await check(`visible('claimPayment') && q('submittedAt').textContent.includes('${frozen}')`);
+  await check(`visible('accept') && q('submittedAt').textContent.includes('${frozen}')`);
   await evaluate(`const normal = window.fetch; window.failShow = () => {
     window.fetch = (url, init) => {
       if (url !== '/v1/show') return normal(url, init);
@@ -126,17 +113,17 @@ test('Delivery conflicts: recheck the same attempt after a competing claim or ob
     };
   }; failShow()`);
   await click('#reload');
-  await check(`visible('staleReview') && q('reviewWindow').hidden && q('claimPayment').disabled && !q('submitDispute').disabled`);
+  await check(`visible('staleReview') && q('reviewWindow').hidden && q('accept').disabled && !q('submitDispute').disabled`);
   await click('#reload');
-  await check(`q('staleReview').hidden && !q('claimPayment').disabled && visible('reviewWindow')`);
-  cli(['dispute', frozen, '--key', 'freeze'], '请补充说明', 'A');
-  await click('#claimPayment');
-  await check(`q('claimPayment').disabled && q('submitDispute').disabled && q('retry').hidden`);
+  await check(`q('staleReview').hidden && !q('accept').disabled && visible('reviewWindow')`);
+  cli(['dispute', frozen, '--key', 'freeze'], '请补充说明');
+  await click('#accept');
+  await check(`q('accept').disabled && q('submitDispute').disabled && q('retry').hidden`);
   await evaluate(`failShow()`);
   await click('#reload');
-  await check(`q('claimPayment').disabled && q('submitDispute').disabled && q('staleReview').innerText.includes('状态已变化')`);
+  await check(`q('accept').disabled && q('submitDispute').disabled && q('staleReview').innerText.includes('状态已变化')`);
   await click('#reload');
-  await check(`q('state').innerText === '异议中' && q('staleReview').hidden && q('claimPayment').hidden &&
+  await check(`q('state').innerText === '异议中' && q('staleReview').hidden && q('accept').hidden &&
     q('caseDetails').innerText.includes('请补充说明')`);
   assert.equal(cli(['wallet']).escrow_g, 10);
   assert.equal(cli(['outcomes'], '', 'A').total, 1);
@@ -399,7 +386,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
     q('dmDirectory').hidden && !q('dmDirectory').childElementCount && q('body').textContent === '第二轮交付' &&
     visible('accept') && !q('accept').disabled && q('staleReview').hidden && !q('dispute').elements.body.value`);
   await check(`visible('reviewWindow') && q('reviewWindow').innerText.includes('查询时还剩') &&
-    q('reviewWindow').innerText.includes('小时') && q('reviewWindow').innerText.includes('届时接单者可自行领款')`);
+    q('reviewWindow').innerText.includes('小时') && q('reviewWindow').innerText.includes('未验收到期自动立案')`);
   await evaluate(`window.lastWindow = q('reviewWindow').textContent`);
   // Later mail includes the unrelated aside but never implicitly fetches its body or refreshes the task.
   await check(`q('laterStatus').innerText.includes('尚未查询')`);

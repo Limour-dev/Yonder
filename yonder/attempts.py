@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from .opportunities import open_clock_ok
 
 PROFILE_STATES = ('accepted', 'settled', 'abandoned', 'timed_out')
-CLOSED_STATES = PROFILE_STATES + ('claimed', 'arbitrated', 'fallback')
+CLOSED_STATES = PROFILE_STATES + ('arbitrated', 'fallback')
 STATES = ('working', 'pending_timeout', 'submitted', 'disputed') + CLOSED_STATES
 
 # Each successful take writes one immutable receipt. Count those instead of
@@ -43,7 +43,6 @@ CLASSIFIED = ''', mine AS (
                 WHEN f.action='abandon' THEN 'abandoned'
                 WHEN r.action='accept' THEN 'accepted'
                 WHEN r.action='settle' THEN 'settled'
-                WHEN r.action='claim-payment' THEN 'claimed'
                 WHEN r.action='award-dispute' THEN 'arbitrated'
                 WHEN r.action='fallback-dispute' THEN 'fallback'
                 WHEN d.attempt_id IS NOT NULL THEN 'disputed'
@@ -52,7 +51,7 @@ CLASSIFIED = ''', mine AS (
                 ELSE 'working' END state
     FROM taken a
     LEFT JOIN events f ON f.object_id=a.attempt_id AND f.action IN ('timeout','abandon')
-    LEFT JOIN events r ON r.object_id=a.attempt_id AND r.action IN ('accept','settle','claim-payment','award-dispute','fallback-dispute')
+    LEFT JOIN events r ON r.object_id=a.attempt_id AND r.action IN ('accept','settle','award-dispute','fallback-dispute')
     LEFT JOIN submissions s ON s.attempt_id=a.attempt_id
     LEFT JOIN disputes d ON d.attempt_id=a.attempt_id
 ) '''
@@ -93,7 +92,7 @@ def has_accepted_task(db, actor):
     row = db.execute('''SELECT EXISTS(SELECT 1 FROM events WHERE actor=?1 AND action='accept')
         OR EXISTS(SELECT 1 FROM events t WHERE t.actor=?1 AND t.action='take'
                   AND (SELECT action FROM events WHERE object_id=t.object_id
-                       AND action IN ('accept','settle','claim-payment','award-dispute','fallback-dispute'))='accept')''', (actor,)).fetchone()
+                       AND action IN ('accept','settle','award-dispute','fallback-dispute'))='accept')''', (actor,)).fetchone()
     return bool(row[0])
 
 
@@ -212,20 +211,20 @@ def review_counts(db, actor, scope=PENDING, filters=()):
     return counts
 
 
-def claim_windows(db, actor, now, identity):
-    # An already collectible job must not hide the next one still awaiting review.
+def review_windows(db, actor, now, identity):
+    # Overdue reviews awaiting a scan must not hide upcoming deadlines.
     # Rank the whole queue, not just the latest page of submissions.
     sql = ''', windows AS (
-                 SELECT p.task_id,p.attempt_id,s.claimable_at,s.rowid seq,
-                        CASE WHEN s.claimable_at<=? THEN 'ready' ELSE 'upcoming' END phase
+                 SELECT p.task_id,p.attempt_id,s.review_until,s.rowid seq,
+                        CASE WHEN s.review_until<=? THEN 'ready' ELSE 'upcoming' END phase
                  FROM pending p JOIN submissions s ON s.attempt_id=p.attempt_id
                  WHERE p.state='submitted'
              ), ranked AS (
                  SELECT *,count(*) OVER (PARTITION BY phase) count,
-                        row_number() OVER (PARTITION BY phase ORDER BY claimable_at,seq) position
+                        row_number() OVER (PARTITION BY phase ORDER BY review_until,seq) position
                  FROM windows
              )
-             SELECT phase,count,task_id,attempt_id,claimable_at FROM ranked WHERE position=1'''
+             SELECT phase,count,task_id,attempt_id,review_until FROM ranked WHERE position=1'''
     result = {'publisher': {}, 'worker': {}}
     for role, scope, counts in (('publisher', PENDING, 'review_counts'),
                                 ('worker', DELIVERIES, 'delivery_counts')):
@@ -237,12 +236,10 @@ def claim_windows(db, actor, now, identity):
     return result
 
 
-def claim_status(claimable_at, now, as_worker):
-    left = datetime.fromisoformat(claimable_at) - datetime.fromisoformat(now)
-    # As with execution time, round down. Zero whole seconds may still be too early.
-    ready = left <= timedelta(0)
-    return {'claimable_at': claimable_at, 'claim_wait_seconds': max(0, left // timedelta(seconds=1)),
-            'claim_ready': ready, 'can_claim_payment': as_worker and ready}
+def review_status(until, now):
+    left = datetime.fromisoformat(until) - datetime.fromisoformat(now)
+    return {'review_until': until, 'review_seconds_left': max(0, left // timedelta(seconds=1)),
+            'review_expired': left <= timedelta(0)}
 
 
 def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=None):
@@ -253,7 +250,7 @@ def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=
     # Submissions are append-only. Neither a new offer nor a dispute changes the cursor.
     # Select the page before looking up deposits, contracts and the latest proposal.
     sql = ''', batch AS (
-                 SELECT s.rowid seq,p.*,s.submitted_at,s.claimable_at
+                 SELECT s.rowid seq,p.*,s.submitted_at,s.review_until
                  FROM pending p JOIN submissions s ON s.attempt_id=p.attempt_id
                  WHERE (?=0 OR s.rowid<?) ORDER BY s.rowid DESC LIMIT ?
              )
@@ -272,9 +269,9 @@ def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=
         terms = json.loads(item.pop('terms'))
         if 'official' in terms:
             item['official'] = terms['official']
-        claimable_at = item.pop('claimable_at')
+        until = item.pop('review_until')
         if item['state'] == 'submitted':
-            item.update(claim_status(claimable_at, now, as_worker))
+            item.update(review_status(until, now))
     counts = review_counts(db, actor, scope, filters)
     return result | {'total': sum(counts.values()), 'counts': counts}
 
@@ -328,15 +325,14 @@ CHILD_OUTCOMES = f'WITH closed AS ({CLOSED_BY_PUBLISHER}{DIRECT_CHILDREN}) '
 
 
 def outcome_counts(db, actor, scope=CLOSED, filters=()):
-    counts = {'accepted': 0, 'claimed': 0, 'settled': 0, 'arbitrated': 0, 'fallback': 0, 'cancelled': 0}
+    counts = {'accepted': 0, 'settled': 0, 'arbitrated': 0, 'fallback': 0, 'cancelled': 0}
     # release_once identifies the closing action even when the worker confirmed a settlement.
     sql = '''SELECT CASE WHEN o.state='cancelled' THEN 'cancelled'
                          WHEN e.action='accept' THEN 'accepted' WHEN e.action='settle' THEN 'settled'
                          WHEN e.action='award-dispute' THEN 'arbitrated'
-                         WHEN e.action='fallback-dispute' THEN 'fallback'
-                         WHEN e.action='claim-payment' THEN 'claimed' END,
+                         WHEN e.action='fallback-dispute' THEN 'fallback' END,
                     count(*)
-             FROM closed o LEFT JOIN events e ON e.object_id=o.attempt_id AND e.action IN ('accept','settle','claim-payment','award-dispute','fallback-dispute')
+             FROM closed o LEFT JOIN events e ON e.object_id=o.attempt_id AND e.action IN ('accept','settle','award-dispute','fallback-dispute')
              GROUP BY 1'''
     counts.update(db.execute(scope + sql, (actor, *filters)))
     return counts
@@ -371,7 +367,6 @@ OUTCOME_ROWS = ''', batch AS (
                     coalesce(p.amount_g,0) worker_reward_g,e.created_at closed_at,
                     coalesce(k.amount_g,0) treasury_g,
                     CASE e.action WHEN 'accept' THEN 'accepted' WHEN 'settle' THEN 'settled'
-                                  WHEN 'claim-payment' THEN 'claimed'
                                   WHEN 'award-dispute' THEN 'arbitrated'
                                   WHEN 'fallback-dispute' THEN 'fallback'
                                   ELSE 'cancelled' END state,

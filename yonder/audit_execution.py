@@ -13,7 +13,7 @@ RECORDS = {
     'attempts': 'id,task_id,version,worker,taken_at,deadline_at',
     'extensions': 'attempt_id,starts_at,deadline_at,lock_seq',
     'failure_notes': 'attempt_id,event_id,body',
-    'submissions': 'attempt_id,submitted_at,claimable_at,body',
+    'submissions': 'attempt_id,submitted_at,review_until,body',
     'delegations': 'delegation_id,principal_id,agent_id,attempt_id,permission,amount_g,expires_at',
     'delegation_ends': 'delegation_id,event_id',
 }
@@ -84,7 +84,7 @@ class Execution(Records):
                 request['body'] = row['body']
             else:
                 row = next(self.rows['submissions'], None)
-                require(row is not None and row[:3] == (attempt, data['at'], data['claimable_at']), 'submission record')
+                require(row is not None and row[:3] == (attempt, data['at'], data['review_until']), 'submission record')
                 request['body'] = row['body']
         problem = 'task delegation request' if 'delegation_id' in data else 'execution request'
         require(digest(encode(request).decode()) == fingerprint, problem)
@@ -168,7 +168,7 @@ class Execution(Records):
         # Only now compare the scan inputs. Submitted attempts still hold their deposits,
         # but must not be timed out, even if the execution deadline has passed.
         expected = {(task, stakes[task].version, a.id, a.deadline, a.locked)
-                    for task, a in active.items() if stakes[task].claimable_at is None}
+                    for task, a in active.items() if stakes[task].review_until is None}
         for row in db.execute(transitions.ACTIVE):
             timer = tuple(row)
             require(timer in expected, 'active task timer')

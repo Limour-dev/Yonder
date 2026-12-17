@@ -367,7 +367,7 @@ class Subcontract(ContractCase):
             self.call(self.b, 'cancel', {'task_id': child['task_id'], 'version': 1}, str(i))
         self.assert_assets(self.b, 625, frozen=200, escrow=100)
         first = self.call(self.b, 'outcomes', query)
-        self.assertEqual(first['counts'], dict(accepted=0, settled=1, claimed=0, arbitrated=0, fallback=0, cancelled=20))
+        self.assertEqual(first['counts'], dict(accepted=0, settled=1, arbitrated=0, fallback=0, cancelled=20))
         self.assertEqual((first['total'], first['total_spent_g']), (21, '175'))
         self.assertEqual(len(first['items']), 20)
         self.assertTrue(all(row['state'] == 'cancelled' and row['publisher_spent_g'] == 0
@@ -457,9 +457,9 @@ class Subcontract(ContractCase):
         backup(self.path, snapshot)
         self.path = snapshot
         self.now = at(60 + 365 * 86400)
-        self.assertEqual(self.call(None, 'scan'), 2)
+        self.assertEqual(self.call(None, 'scan'), 4)
         self.assertEqual(self.call(self.b, 'accept', first), receipt)
-        for task, state, reward in ((paid, 'completed', 200), (pending, 'submitted', 200), (reopened, 'cancelled', 250)):
+        for task, state, reward in ((paid, 'completed', 200), (pending, 'completed', 200), (reopened, 'cancelled', 250)):
             row = self.read(self.b, 'show', **task)
             self.assertEqual((row['parent_attempt_id'], row['state'], row['reward_g']),
                              (self.ref['attempt_id'], state, reward))
@@ -473,26 +473,13 @@ class Subcontract(ContractCase):
         query = self.link | dict(before=0)
         outcomes = self.read(self.b, 'outcomes', **query)
         self.assertEqual(outcomes['total_spent_g'], '200')
-        self.assertEqual(outcomes['unclosed'], dict(postings=0, reviews=1, publisher_funding_g=200, prior_forfeit_g=0))
-        self.assert_assets(self.a, 1000, giftable=100)
-        self.assert_assets(self.b, 600, frozen=200, escrow=200)
-        self.assert_assets(self.c, 1150, frozen=50, escrow=50, giftable=300)
-        self.assert_ledger(3000)
-
-        # Either party can still finish the submitted child, never both.
-        accept = self.b, 'accept', second, 'second'
-        claim = self.c, 'claim-payment', second
-        results = self.race(accept, claim)
-        self.assertEqual(results.count('state_changed'), 1)
-        for operation, result in zip((accept, claim), results):
-            if result != 'state_changed':
-                self.assertEqual(self.call(*operation), result)
-        outcomes = self.read(self.b, 'outcomes', **query)
-        self.assertEqual(outcomes['total_spent_g'], '400')
+        self.assertEqual(self.read(self.b, 'show', **pending)['closing']['state'], 'fallback')
+        self.reject('state_changed', self.b, 'accept', second, 'second')
+        self.assertEqual(self.call(None, 'scan'), 0)
         self.assertEqual(outcomes['unclosed'], dict(postings=0, reviews=0, publisher_funding_g=0, prior_forfeit_g=0))
         self.assert_assets(self.a, 1000, giftable=100)
-        self.assert_assets(self.b, 600)
-        self.assert_assets(self.c, 1400, giftable=500)
+        self.assert_assets(self.b, 800)
+        self.assert_assets(self.c, 1200, giftable=300)
         self.assert_ledger(3000)
 
     def test_paid_child_survives_parent_timeout_and_retake(self):

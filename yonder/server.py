@@ -258,15 +258,13 @@ def inspect_task(db, task_id, now):
                 priority_declined_at=terms.get('priority_declined_at'))
 
 
-# A restored snapshot may predate a dispute. Check pending worker claims before
-# opening the listener even though the expiry scanner never pays them out.
-REVIEW_WINDOWS = '''SELECT s.claimable_at FROM effective_tasks t
+# A restored snapshot may predate a dispute or acceptance. Confirm outstanding
+# reviews before the startup scan can refer or settle them.
+REVIEW_WINDOWS = '''SELECT s.review_until FROM effective_tasks t
                     JOIN submissions s ON s.attempt_id=t.current_attempt
                     WHERE t.base_state='submitted' AND t.state='submitted' '''
-# Conservative: include pending seats even if the shared reserve list ran out.
-ARBITRATION_TIMERS = '''SELECT replaceable_at AS deadline FROM pending_seats WHERE replaceable_at IS NOT NULL
-                        UNION ALL
-                        SELECT i.appeal_until FROM initial_decisions i JOIN tasks t ON t.current_attempt=i.attempt_id
+ARBITRATION_TIMERS = '''SELECT i.appeal_until AS deadline FROM initial_decisions i
+                        JOIN tasks t ON t.current_attempt=i.attempt_id
                         WHERE t.state='submitted' AND NOT EXISTS (
                             SELECT 1 FROM appeals a WHERE a.attempt_id=i.attempt_id)
                         UNION ALL SELECT release_at FROM pending_releases'''
@@ -305,8 +303,8 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
                    coalesce(sum(reward_g) FILTER (WHERE review_until<=:now),0) due_refund_g
             FROM bounty_timers JOIN bounties USING(bounty_id)''', {'now': now}).fetchone())
         report['reviews'] = dict(db.execute(f'''
-            SELECT count(*) active_count,min(claimable_at) earliest_claimable_at,
-                   count(*) FILTER (WHERE claimable_at<=?) due_count
+            SELECT count(*) active_count,min(review_until) earliest_review_until,
+                   count(*) FILTER (WHERE review_until<=?) due_count
             FROM ({REVIEW_WINDOWS})''', (now,)).fetchone())
         report['arbitration_timers'] = dict(db.execute(f'''
             SELECT count(*) active_count,min(deadline) earliest_deadline_at,

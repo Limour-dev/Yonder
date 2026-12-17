@@ -120,13 +120,13 @@ function renderClaimReminders({publisher, worker}) {
     const line = text('div', '', 'row');
     const open = text('button', item.count > 1 ? '核对最早一单' : '核对交付', 'quiet');
     open.onclick = () => run(() => show(item.task_id, item.attempt_id));
-    line.append(text('strong', `${label}（${item.count} 单）`), text('small', `领款起点 ${item.claimable_at}`), open);
+    line.append(text('strong', `${label}（${item.count} 单）`), text('small', `核验截止 ${item.review_until}`), open);
     panel.append(line);
   }
-  reminder(publisher.ready, '我发布的 · 接单者现在可自行领款，查询时尚未付款');
-  reminder(publisher.upcoming, '我发布的 · 请在接单者可领款前核验');
-  reminder(worker.ready, '我已提交 · 现在可领款，查询时尚未付款');
-  reminder(worker.upcoming, '我已提交 · 等待领款起点');
+  reminder(publisher.ready, '我发布的 · 核验到期，等待自动立案');
+  reminder(publisher.upcoming, '我发布的 · 请在截止前核验');
+  reminder(worker.ready, '我已提交 · 核验到期，等待自动立案');
+  reminder(worker.upcoming, '我已提交 · 等待核验');
   panel.hidden = !panel.childElementCount;
 }
 
@@ -166,7 +166,7 @@ function renderLobby(snapshot) {
   renderList('list', 0, snapshot.tasks);
   renderAccount(snapshot, snapshot.wallet);
   showAlertCount(snapshot.opportunities);
-  renderClaimReminders(snapshot.claim_windows);
+  renderClaimReminders(snapshot.review_windows);
   const {pending, unanswered} = snapshot.questions;
   $('questionReminder').hidden = !pending && !unanswered;
   $('pendingQuestions').hidden = !pending;
@@ -284,8 +284,8 @@ function renderList(action, before, page, filters = {}, stale = false) {
   if (!choice.hidden) {
     choice.textContent = page.volunteering ? '已报名仲裁 · 退出报名' : '自愿报名仲裁';
     choice.onclick = () => {
-      if (!confirm(page.volunteering ? '退出后不接受新签约或新抽席。已入席或已签约的预定席位不变，请另行回避。' :
-        '允许新合同公开列名，也参加包括个人单在内的独占委托的随机抽席？遇到利益冲突请回避。')) return;
+      if (!confirm(page.volunteering ? '退出后不参与新抽席。已经入席的案件请另行回避。' :
+        '参加独占委托的随机抽席？遇到利益冲突请回避。')) return;
       run(() => write(page.volunteering ? 'withdraw-jury' : 'volunteer-jury', {}, () => list('jury')));
     };
   }

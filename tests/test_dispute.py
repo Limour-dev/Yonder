@@ -38,9 +38,9 @@ class Dispute(ContractCase):
         self.call(self.b, 'submit', ref | dict(body='ABC'))
         before = self.call(self.a, 'show', task)
         self.assertEqual(before['submission']['body'], 'ABC')
-        self.now = at(10)
+        self.now = at(10, -1)
         self.call(self.a, 'dispute', ref | dict(body='rejected'))
-        self.reject('state_changed', self.b, 'claim-payment', ref)
+        self.reject('unknown_action', self.b, 'claim-payment', ref)
         self.now = at(40)
         self.assertEqual(self.call(None, 'scan'), 1)
         after = self.call(self.a, 'show', task)
@@ -355,7 +355,7 @@ class ReviewWindow(ContractCase):
         self.assertEqual(self.call(self.b, 'submit', delivery), submitted)
         objection = self.a, 'dispute', self.ref | dict(body='private reason')
         self.reject('clock_error', self.a, 'accept', self.ref)
-        self.reject('clock_error', self.b, 'claim-payment', self.ref)
+        self.reject('unknown_action', self.b, 'claim-payment', self.ref)
         self.reject('clock_error', *objection)
         self.now = at(10)
         case = self.call(*objection)
@@ -368,7 +368,7 @@ class ReviewWindow(ContractCase):
         self.call(self.a, 'settle', self.ref | dict(offer_id=proposal['event_id'], publisher_refund_g=100))
         self.assert_ledger(2000)
 
-    def test_default_periods_and_worker_claim(self):
+    def test_default_periods_and_automatic_case_without_volunteers(self):
         self.start_contract({})
         terms = self.show()['terms']
         self.assertEqual(terms['duration_seconds'], 86400)
@@ -380,9 +380,19 @@ class ReviewWindow(ContractCase):
         self.assertEqual(self.show()['state'], 'submitted')
         self.assert_assets(self.a, 500, frozen=500, escrow=500, pending=30)
         self.assert_assets(self.b, 900, frozen=100, escrow=100, pending=30)
-        self.assertEqual(self.call(self.b, 'claim-payment', self.ref)['worker_reward_g'], 500)
-        self.assert_assets(self.a, 500, pending=30)
-        self.assert_assets(self.b, 1500, pending=30)
+        self.reject('unknown_action', self.b, 'claim-payment', self.ref)
+        self.assertTrue(self.show()['review_expired'])
+        self.reject('state_changed', self.a, 'accept', self.ref)
+        case = self.show()
+        self.assertIsNone(case['dispute']['actor'])
+        self.assertFalse(case['arbitration']['panel_formed'])
+        self.assertEqual(case['auto_release']['release_at'], at(518400))
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.now = at(518400)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.show()['closing']['state'], 'fallback')
+        for actor in (self.a, self.b):
+            self.assert_assets(actor, 1000, pending=60)
         self.assert_ledger(2000)
 
     def test_lobby_separates_ready_and_upcoming_even_beyond_first_page(self):
@@ -398,10 +408,10 @@ class ReviewWindow(ContractCase):
             take = self.call(worker, 'take', options | {'task_id': task, 'version': 1}, key)
             ref = {'attempt_id': take['attempt_id']}
             receipt = self.call(worker, 'submit', ref | {'body': 'private delivery'}, key)
-            return ref | {'task_id': task, 'claimable_at': receipt['claimable_at']}
+            return ref | {'task_id': task, 'review_until': receipt['review_until']}
 
         def windows(actor):
-            return self.call(actor, 'lobby')['claim_windows']
+            return self.call(actor, 'lobby')['review_windows']
 
         later = deliver('long', 300)
         first = deliver('short', 60)
@@ -419,117 +429,20 @@ class ReviewWindow(ContractCase):
         for actor, action in ((self.a, 'reviews'), (self.b, 'deliveries')):
             page = self.call(actor, action, {'before': 0})
             self.assertTrue(page['next_before'])
-            self.assertTrue(all(row['claimable_at'] == at(259200) for row in page['items']))
+            self.assertTrue(all(row['review_until'] == at(259200) for row in page['items']))
             rows = self.call(actor, action, {'before': page['next_before']})['items']
-            self.assertEqual([row['claim_ready'] for row in rows], [True, True, False])
-            self.assertEqual([row['claim_wait_seconds'] for row in rows], [0, 0, 240])
-            self.assertEqual(rows[0]['can_claim_payment'], actor == self.b)
-        self.call(self.a, 'dispute', {'attempt_id': first['attempt_id'], 'body': 'private reason'})
+            self.assertEqual([row['review_expired'] for row in rows], [True, True, False])
+            self.assertEqual([row['review_seconds_left'] for row in rows], [0, 0, 240])
+            self.assertNotIn('can_claim_payment', rows[0])
+        self.reject('state_changed', self.a, 'dispute', {'attempt_id': first['attempt_id'], 'body': 'private reason'})
         self.assertEqual(windows(self.b)['worker']['ready'], tied | {'count': 1})
-        self.call(self.b, 'claim-payment', {'attempt_id': tied['attempt_id']})
+        self.assertEqual(self.call(None, 'scan'), 2)
         self.assertEqual(windows(self.a)['publisher'], {'upcoming': later | {'count': 21}})
         self.call(self.a, 'accept', {'attempt_id': later['attempt_id']})
         remaining = {'upcoming': defaults[0] | {'count': 20}}
         self.assertEqual(windows(self.b)['worker'], remaining)
         self.assertEqual(windows(self.a)['publisher'], remaining)
         self.assert_ledger(3000)
-
-    def test_claim_after_reopening_and_extension(self):
-        self.call(self.c, 'join', self.invitation())
-        self.start_contract(self.options | OPTIONS)
-        self.now = at(60)
-        self.assertEqual(self.call(None, 'scan'), 1)
-        fresh = self.call(self.c, 'take', self.take | {'version': 2})
-        ref = {'attempt_id': fresh['attempt_id']}
-        self.now = at(75)
-        self.call(self.c, 'extend', ref | {'add_deposit_g': 100})
-        self.reject('state_changed', self.c, 'claim-payment', ref)
-        data = ref | {'body': 'private'}
-        self.now = at(74)
-        self.reject('clock_error', self.c, 'submit', data)
-        self.now = at(90, 1)
-        submitted = self.call(self.c, 'submit', data)
-        self.assertEqual(submitted['claimable_at'], at(390, 1))
-        self.now = at(390)
-        self.assertEqual(self.call(self.c, 'submit', data), submitted)
-        self.reject('review_pending', self.c, 'claim-payment', ref)
-        self.assertFalse(self.call(self.c, 'show', self.task)['can_claim_payment'])
-        self.assertFalse(self.show()['claim_ready'])
-        self.assertEqual(self.show()['claim_wait_seconds'], 0)  # one microsecond left
-        self.now = at(390, 1)
-        self.assertEqual(self.call(None, 'scan'), 0)
-        self.reject('expired', self.b, 'claim-payment', self.ref)
-        for actor in (self.a, self.b):
-            self.reject('forbidden', actor, 'claim-payment', ref)
-        self.reject('not_found', self.b, 'show', self.task)
-        self.assertTrue(self.show()['claim_ready'])
-        self.assertFalse(self.show()['can_claim_payment'])
-        self.assertEqual(self.call(self.b, 'lobby')['claim_windows'], {'publisher': {}, 'worker': {}})
-        for actor, action in ((self.a, 'reviews'), (self.c, 'deliveries')):
-            item, = self.call(actor, action, {'before': 0})['items']
-            self.assertEqual(item['claimable_at'], at(390, 1))
-            self.assertEqual(item['claim_wait_seconds'], 0)
-            self.assertEqual(item['can_claim_payment'], actor == self.c)
-        self.call(self.c, 'publish-profile', {'body': 'test', 'share_record': True})
-        op = (self.c, 'claim-payment', ref)
-        with connect(self.path) as db:
-            db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='claim-payment'
-                          BEGIN SELECT RAISE(ABORT,'after transfers'); END''')
-            with self.assertRaises(sqlite3.IntegrityError):
-                self.call(*op)
-            db.execute('DROP TRIGGER interrupt')
-        # 390.000001 s at 10 G/day, still below one whole G. The aborted
-        # payment changed neither the frozen amounts nor anyone's accrual.
-        remainder = 390_000_001 * 10
-        self.assert_assets(self.a, 500, frozen=500, escrow=600, remainder=remainder)
-        self.assert_assets(self.b, 900, frozen=100, remainder=remainder)
-        self.assert_assets(self.c, 800, frozen=200, escrow=200, remainder=remainder)
-        self.assert_ledger(3000)
-        receipt = self.call(*op)
-        self.assertEqual(self.call(*op), receipt)
-        self.reject('state_changed', *op, 'again')
-        self.assertEqual((receipt['worker_reward_g'], receipt['total_deposit_g']), (600, 200))
-        query = dict(before=0, event_id=receipt['event_id'])
-        for actor in (self.a, self.c):
-            context = self.call(actor, 'history', query)['event_task']
-            self.assertEqual((context['action'], context['attempt_id']), ('claim-payment', fresh['attempt_id']))
-            payment, = self.call(actor, 'history', dict(before=0, payments=True))['items']
-            self.assertEqual(payment['event_task'], context)
-            if actor == self.a:
-                self.assertEqual((payment['publisher_spent_g'], payment['prior_forfeit_g']), (500, 100))
-                self.assertEqual(payment['publisher_refund_g'], 0)
-            else:
-                self.assertEqual(payment['deposit_returned_g'], 200)
-        self.assertNotIn('event_task', self.call(self.b, 'history', query))
-        for actor, amount in ((self.a, 500), (self.b, 900), (self.c, 1600)):
-            self.assert_assets(actor, amount, remainder=remainder)
-        for actor, action in ((self.a, 'outcomes'), (self.c, 'attempts')):
-            page = self.call(actor, action, {'before': 0})
-            self.assertEqual((page['counts']['claimed'], page['counts']['accepted']), (1, 0))
-            item, = page['items']
-            self.assertEqual((item['state'], item['closing_event_id']), ('claimed', receipt['event_id']))
-        worker = self.call(self.c, 'me')['member_id']
-        profile = self.call(self.a, 'profile', {'member_id': worker})
-        self.assertEqual(self.call(self.c, 'credit')['credit']['samples'], 0)
-        self.assertNotIn('claimed', profile['closed_counts'])
-        self.assertEqual(sum(profile['closed_counts'].values()), 0)
-        self.assert_ledger(3000)
-
-    def test_dispute_after_window_blocks_claim_until_settlement(self):
-        self.start_contract(self.options)
-        self.call(self.b, 'submit', self.ref | {'body': 'text'})
-        self.now = at(301)
-        self.assertTrue(self.call(self.b, 'show', self.task)['can_claim_payment'])
-        self.assertEqual(self.show()['claim_wait_seconds'], 0)
-        case = self.call(self.a, 'dispute', self.ref | {'body': 'reason'})
-        self.reject('state_changed', self.b, 'claim-payment', self.ref)
-        self.assertNotIn('claimable_at', self.call(self.b, 'deliveries', {'before': 0})['items'][0])
-        self.assertNotIn('claim_wait_seconds', self.show())
-        offer = self.call(self.b, 'propose', self.ref | {'after_id': case['event_id'], 'publisher_refund_g': 50})
-        self.call(self.a, 'settle', self.ref | {'offer_id': offer['event_id'], 'publisher_refund_g': 50})
-        self.reject('state_changed', self.b, 'claim-payment', self.ref)
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1450)
-        self.assert_ledger(2000)
 
 
 class ReviewCompetition(ContractCase):
@@ -553,9 +466,8 @@ class ReviewCompetition(ContractCase):
         self.call(self.c, 'extend', ref | dict(add_deposit_g=100))
         self.now = at(65)
         submitted = self.call(self.c, 'submit', ref | dict(body='private delivery'))
-        self.assertEqual(submitted['claimable_at'], at(365))
-        self.operations = [(self.a, 'accept', ref), (self.c, 'claim-payment', ref),
-                           (self.a, 'dispute', ref | dict(body='private reason'))]
+        self.assertEqual(submitted['review_until'], at(365))
+        self.operations = [(self.a, 'accept', ref), (self.a, 'dispute', ref | dict(body='private reason'))]
         self.snapshot = self.path.parent / 'submitted'
         backup(self.path, self.snapshot)
 
@@ -570,79 +482,55 @@ class ReviewCompetition(ContractCase):
         self.assert_assets(self.c, 800, frozen=200, escrow=200, giftable=100)
         self.assert_ledger(8000)
 
-    def test_waiting_is_not_an_exit_timer(self):
-        self.restore(self.snapshot, 'idle')
-        self.now = at(365, -1)
-        self.reject('review_pending', *self.operations[1])
-        self.now = at(365 + 365 * 86400)
-        self.assertEqual(self.call(None, 'scan'), 0)
-        self.assertTrue(self.show()['claim_ready'])
+    def test_late_scan_rolls_back_both_events_then_refunds_every_source(self):
+        self.now = at(500)
+        with connect(self.path) as db:
+            db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='fallback-dispute'
+                          BEGIN SELECT RAISE(ABORT,'after transfers'); END""")
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.call(None, 'scan')
+            db.execute('DROP TRIGGER interrupt')
         self.check_escrow('submitted')
-        self.assertEqual(self.call(*self.operations[1])['at'], self.now)
-        self.assert_ledger(8000)
+        self.assertEqual(self.call(None, 'scan'), 2)
+        self.check_closed(False)
 
-    def test_dispute_accept_and_claim_are_mutually_exclusive(self):
-        # Free scheduling plus every possible lost response. Replaying a successful
-        # request must still win against the other two after a fresh restore.
+    def test_accept_dispute_and_scan_compete_at_cutoff_after_restore(self):
         for delta in (-1, 0, 1):
-            for first in ((None, 0, 2) if delta < 0 else (None, 0, 1, 2)):
-                with self.subTest(microseconds=delta, first=first):
-                    self.compete(delta, first)
+            for first in (None, 0, 1):
+                with self.subTest(delta=delta, first=first):
+                    self.restore(self.snapshot, f'branch-{first}-{delta}')
+                    self.now = at(365, delta)
+                    self.assertEqual(self.show()['review_expired'], delta >= 0)
+                    self.assertEqual(self.show()['review_seconds_left'], 0)
+                    if first is not None and delta < 0:
+                        self.call(*self.operations[first])
+                    accepted, disputed, scanned = self.race(*self.operations, (None, 'scan'))
+                    if delta >= 0:
+                        self.assertEqual((accepted, disputed), ('state_changed', 'state_changed'))
+                        self.assertIsNone(self.show()['dispute']['actor'])
+                        self.assertIn(scanned, (0, 1))
+                    else:
+                        self.assertEqual(scanned, 0)
+                        self.assertEqual([accepted, disputed].count('state_changed'), 1)
+                    paid = isinstance(accepted, dict)
+                    if not paid:
+                        self.check_escrow('disputed')
+                        self.assertTrue(self.show()['arbitration']['panel_formed'])
+                        self.now = at(395, min(0, delta))
+                        self.assertEqual(self.show()['auto_release']['release_at'], self.now)
+                        self.assertEqual(self.call(None, 'scan'), 1)
+                    self.restore(self.path, f'closed-{first}-{delta}')
+                    self.assertEqual(self.race(*self.operations), [accepted, disputed])
+                    self.check_closed(paid)
 
-    def compete(self, delta, first):
-        branch = f'{delta}-{first}'
-        self.restore(self.snapshot, 'race-' + branch)
-        self.now = at(365, delta)
-        original = self.call(*self.operations[first]) if first is not None else None
-        results = self.race(*self.operations)
-        winner, = [i for i, value in enumerate(results) if isinstance(value, dict)]
-        receipt = results[winner]
-        if original is not None:
-            self.assertEqual((winner, receipt), (first, original))
-        self.assertEqual(receipt['at'], self.now)
-        # Before the boundary the worker may reach the lock before either valid
-        # writer. Once a winner has committed, both losing requests see a conflict.
-        expected = ['state_changed'] * 3
-        expected[winner] = receipt
-        if delta < 0:
-            self.assertNotEqual(winner, 1)
-        if first is None and delta < 0 and results[1] == 'review_pending':
-            self.assertEqual(results, [expected[0], 'review_pending', expected[2]])
-        else:
-            self.assertEqual(results, expected)
-
-        if winner == 2:
-            self.assertEqual(receipt['release_at'], at(395, delta))
-            self.restore(self.path, 'disputed-' + branch)
-            self.now = at(395, delta - 1)
-            self.assertEqual(self.race(*self.operations), expected)
-            self.assertEqual(self.call(None, 'scan'), 0)
-            self.check_escrow('disputed')
-            self.now = at(395, delta)
-            self.assertEqual(self.call(None, 'scan'), 1)
-        self.check_closure(branch, winner, delta, expected)
-
-    def check_closure(self, branch, winner, delta, expected):
-        closed = self.now
-        self.restore(self.path, 'closed-' + branch)
-        self.now = at(400)
-        self.assertEqual(self.race(*self.operations), expected)
+    def check_closed(self, paid):
         self.assertEqual(self.call(None, 'scan'), 0)
-        row = self.show()
-        self.assertEqual((row['state'], row['completed_at']), ('completed', closed))
         outcome, = self.read(self.a, 'outcomes', before=0)['items']
-        state = ('accepted', 'claimed', 'fallback')[winner]
-        self.assertEqual((outcome['state'], outcome['closed_at']), (state, closed))
-        self.assertEqual(row['closing']['closing_event_id'], outcome['closing_event_id'])
-        self.assertEqual(outcome['closing_event_id'] == expected[winner]['event_id'], winner != 2)
-        paid = winner != 2
+        self.assertEqual(outcome['state'], 'accepted' if paid else 'fallback')
         self.assertEqual((outcome['sponsored_g'], outcome['prior_forfeit_g'], outcome['publisher_spent_g'],
                           outcome['treasury_g'], outcome['worker_reward_g']), (100, 100, 500 * paid, 0, 700 * paid))
         self.assertEqual(self.read(self.c, 'show', **self.task)['closing']['deposit_returned_g'], 200)
-        self.assertEqual(self.read(self.a, 'fund', before=0)['available_g'], 0)
-        # Only a payment takes the publisher below the asset limit.
-        self.assert_assets(self.a, 1000 - 500 * paid, remainder=(35_000_000 - delta) * 10 * paid,
-                           giftable=0 if paid else 100)
+        self.assert_assets(self.a, 1000 - 500 * paid, giftable=0 if paid else 100)
         self.assert_assets(self.b, 1000 - 100 * paid, giftable=0 if paid else 100)
         self.assert_assets(self.c, 1000 + 700 * paid, giftable=100 + 700 * paid)
         self.assert_assets(self.first, 1000 - 70 * paid, giftable=100 - 70 * paid)

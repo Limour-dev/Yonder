@@ -106,7 +106,7 @@ CREATE TABLE submissions (
     attempt_id TEXT PRIMARY KEY REFERENCES attempts(id),
     body TEXT NOT NULL,
     submitted_at TEXT NOT NULL,
-    claimable_at TEXT NOT NULL CHECK (claimable_at > submitted_at)
+    review_until TEXT NOT NULL CHECK (review_until > submitted_at)
 ) STRICT;
 
 -- Each committed mutation also serves as its idempotency receipt.
@@ -120,7 +120,7 @@ CREATE TABLE events (
     object_id TEXT NOT NULL,
     created_at TEXT NOT NULL,
     result TEXT NOT NULL,
-    CHECK ((action IN ('seed-fund','timeout','expire-task','award-name','expire-bounty','award-dispute','fallback-dispute')) = (actor IS NULL)),
+    CHECK ((action IN ('seed-fund','timeout','expire-task','review-expired','award-name','expire-bounty','award-dispute','fallback-dispute')) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (request_key IS NULL)),
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
@@ -729,7 +729,7 @@ CREATE TABLE offers (
 ) STRICT;
 CREATE INDEX offers_by_attempt ON offers(attempt_id,seq);
 CREATE UNIQUE INDEX release_once ON events(object_id)
-    WHERE action IN ('accept','settle','claim-payment','award-dispute','fallback-dispute');
+    WHERE action IN ('accept','settle','award-dispute','fallback-dispute');
 
 -- Create all three seats atomically on escalation, never merely on submission.
 CREATE TABLE arbitration_seats (
@@ -737,7 +737,6 @@ CREATE TABLE arbitration_seats (
     attempt_id TEXT NOT NULL REFERENCES disputes(attempt_id),
     juror TEXT NOT NULL REFERENCES members(id),
     case_id TEXT NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    replaceable_at TEXT,
     UNIQUE (attempt_id,juror)
 ) STRICT;
 CREATE INDEX seats_by_juror ON arbitration_seats(juror,seq);

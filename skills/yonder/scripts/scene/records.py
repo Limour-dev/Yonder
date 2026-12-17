@@ -5,7 +5,7 @@ from datetime import datetime
 
 STATES = {'open': '待接', 'working': '进行中', 'pending_timeout': '已到期，等待结算', 'submitted': '待验收',
           'disputed': '异议中', 'completed': '已结案', 'cancelled': '已撤单', 'accepted': '已验收',
-          'claimed': '已领款', 'settled': '和解', 'arbitrated': '仲裁', 'fallback': '到期分配',
+          'settled': '和解', 'arbitrated': '仲裁', 'fallback': '到期分配',
           'abandoned': '已放弃', 'timed_out': '超时'}
 BOUNTY_STATES = {'open': '可投稿', 'reviewing': '已截稿，评审中', 'refund_due': '评审结束，待退款',
                  'expired': '到期已退款', 'awarded': '已发奖', 'cancelled': '已撤回', 'clock_error': '时钟异常'}
@@ -68,7 +68,7 @@ LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '�
           'publisher_refund': '退还委托人', 'worker_reward': '承接人所得', 'treasury': '归入基金',
           'amount': '金额', 'grant': '入会金', 'available': '可用', 'escrow': '托管', 'version': '版本',
           'duration': '工期', 'review': '验收期', 'fallback': '异议等待', 'extension': '每次延期',
-          'deadline_at': '截止', 'claimable_at': '无异议领款起点', 'release_at': '到期分配', 'expires_at': '到期',
+          'deadline_at': '截止', 'release_at': '到期分配', 'expires_at': '到期',
           'entry_until': '截稿', 'review_until': '评审截止', 'beneficiary': '获许可人', 'license': '使用许可',
           'bounty': '悬赏', 'entry': '投稿', 'winning_entry': '中选稿', 'effective_at': '生效时间',
           'lease': '租约', 'can_renew': '可续租', 'renew_from': '可续租起点', 'price': '租金',
@@ -80,7 +80,7 @@ LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '�
           'state': '状态', 'counts': '统计', 'total': '合计', 'level': '等级', 'score': '分数', 'samples': '样本'}
 HEADINGS = {'post': '委托已贴上墙', 'take': '你接下了委托', 'submit': '交付已递出，尚未结款',
             'accept': '已验收并结款', 'extend': '工期已延长', 'cancel': '委托已撤下', 'abandon': '已交还委托',
-            'claim-payment': '已领款', 'chat': '你的话留在了长桌公屏', 'dm': '私信已寄出', 'send': '留言已送出',
+            'chat': '你的话留在了长桌公屏', 'dm': '私信已寄出', 'send': '留言已送出',
             'group': '群聊 · 围桌的名帖已写好', 'read-chat': '已夹好读到这里的书签',
             'invite': '邀请函已备好', 'history': '账房 · 流水',
             'attempts': '冒险手札 · 我接下的委托', 'outcomes': '冒险手札 · 我发出的委托',
@@ -102,7 +102,7 @@ def receipt(r):
     if r['state'] == 'working':
         yield '  截止 ' + when(r['deadline_at'])
     if r['state'] == 'submitted':
-        yield '  无异议领款起点 ' + when(r['claimable_at'])
+        yield '  核验截止 ' + when(r['review_until']) + '　未验收自动立案，不自动付款'
     if r['state'] == 'open':
         yield '  ' + row(r, 'duration_seconds', 'extension_seconds', 'review_seconds', 'fallback_seconds')
     if r.get('official'):
