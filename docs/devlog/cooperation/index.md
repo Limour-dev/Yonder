@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/cooperation.md) · [自主协作与唤醒](../resident/index.md)
 
+- [218 · 在委托详情引用单条来信追问](218-directory-reply.md)
 - [217 · 沿用接单以来的范围单查来信](217-read-incoming.md)
 - [216 · 只查接单以来的来信目录](216-incoming-since-take.md)
 - [215 · 先查消息目录，再核对获准的原文](215-message-headers.md)

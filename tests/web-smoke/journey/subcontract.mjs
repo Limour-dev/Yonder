@@ -115,11 +115,18 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
     q('dmDirectory').textContent.includes('对方 · 未标注') && !q('dmDirectory').textContent.includes('已核对译名')`);
   await click('#dmDirectory .chatLine button');
   await check(`q('dmDirectory').innerText.includes('已核对译名')`);
+  await click('#dmDirectory .reply');
+  await evaluate(`q('dmDirectory').querySelector('textarea').value = '未发送的追问'`);
+  await click('#dmDirectory input');
   await click('#dmHeaders');
   await check(`q('dmDirectory').querySelectorAll('.chatLine').length > 1 && q('dmDirectory').textContent.includes('对方 · 未标注') &&
     !q('dmDirectory').textContent.includes('已核对译名') && q('conversations').hidden`);
   await click('#dmDirectory .chatLine button');
   await check(`q('dmDirectory').innerText.includes('已核对译名') && !q('dmDirectory').textContent.includes('查一个词')`);
+  await click('#dmDirectory .reply');
+  await check(`!q('dmDirectory').querySelector('input').checked && !q('dmDirectory').querySelector('textarea').value`);
+  await click('#dmDirectory form button.quiet');
+  await check(`!q('dmDirectory').querySelector('form') && q('dmDirectory').innerText.includes('已核对译名')`);
   await click('#dmDirectory button');
   await check(`!q('dmDirectory').textContent.includes('已核对译名')`);
   await click('#dmHeaders');

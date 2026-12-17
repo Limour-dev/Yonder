@@ -39,6 +39,10 @@ $('switchMode').onclick = () => {
 
 function view(id) {
   if (id !== 'vault' && !$('vault').hidden) clearVault();
+  if (id !== 'detail' && !$('dmDirectory').hidden) {
+    $('dmDirectory').replaceChildren();
+    $('dmDirectory').hidden = true;
+  }
   $('vault').hidden = id !== 'vault';
   $('memory').classList.toggle('active', id === 'vault');
   $('benefits').hidden = id !== 'benefits';

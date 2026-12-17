@@ -62,23 +62,62 @@ function chatLine(item, origin, room) {
   return line;
 }
 
-function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, source, attempt) {
+// Each draft belongs to one opened incoming message. Never reuse the conversation or delivery forms.
+function directoryReply({room_id, message_id, sender}, attempt) {
+  const reply = text('button', '引用这条来信追问', 'quiet reply');
+  reply.onclick = () => {
+    const form = document.createElement('form');
+    form.autocomplete = 'off';
+    const body = document.createElement('textarea');
+    Object.assign(body, {required: true, maxLength: 1000, rows: 3, dir: 'auto'});
+    const label = text('label', `私信给 ${sender} · 引用 ${message_id}`);
+    label.append(body);
+    const tag = document.createElement('input');
+    tag.type = 'checkbox';
+    const option = text('label', ` 标注详情中的尝试 ${attempt}`);
+    option.prepend(tag);
+    const cancel = text('button', '取消追问', 'quiet');
+    cancel.type = 'button';
+    cancel.onclick = () => form.replaceWith(reply);
+    form.append(label, option, text('small', '仅引用编号，不继承标注。私信不暂停计时，也不替代交付或验收。'),
+      text('button', '发送私信'), cancel);
+    form.onsubmit = event => {
+      event.preventDefault();
+      const data = {room_id, reply_to_id: message_id, body: body.value};
+      if (tag.checked) data.attempt_id = attempt;
+      run(() => write('send', data, receipt => {
+        const mark = receipt.attempt_id ? `标注尝试 ${receipt.attempt_id}` : '未标注尝试编号';
+        form.replaceWith(text('small', `已发送私信 ${receipt.message_id} · ${mark}`), reply);
+      }));
+    };
+    reply.replaceWith(form);
+    body.focus();
+  };
+  return reply;
+}
+
+function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, source, attempt, peer) {
   const label = !attempt_id ? '未标注' : attempt_id === attempt ? '本轮' : `其他轮次 ${attempt_id}`;
   const row = text('div', '', 'chatLine');
-  const body = text('pre', '');
-  body.hidden = true;
+  const detail = text('div', '');
   const open = socialButton('查看这条正文', async () => {
-    body.textContent = body.hidden ? (await api('message', {...source, message_id})).body : '';
-    body.hidden = !body.hidden;
-    open.textContent = body.hidden ? '查看这条正文' : '收起正文';
+    if (detail.hasChildNodes()) {
+      detail.replaceChildren();
+      open.textContent = '查看这条正文';
+      return;
+    }
+    const item = await api('message', {...source, message_id});
+    detail.append(text('pre', item.body));
+    if (item.sender === peer) detail.append(directoryReply(item, attempt));
+    open.textContent = '收起正文';
   });
   row.append(text('strong', `${sender === member ? '我' : '对方'} · ${label}`),
     text('small', `${new Date(sent_at).toLocaleString()} · ${message_id}` + (reply_to_id ? ` · 回复 ${reply_to_id}` : '')),
-    open, body);
+    open, detail);
   return row;
 }
 
-// The directory stays on the contract. Never load a thread, reply source or composer here.
+// Loading or replying here never requests the conversation or follows references.
 function bindDirectory(peer, attempt) {
   const panel = $('dmDirectory');
   const recent = $('dmSince');
@@ -117,7 +156,7 @@ function bindDirectory(peer, attempt) {
     if (!page.room) panel.append(text('p', '暂无双方私聊。'));
     else if (!page.items.length) panel.append(text('p', '这个范围内暂无消息。'));
     for (const item of page.items) {
-      panel.append(directoryLine(item, since ? target : {room_id: page.room.room_id}, attempt));
+      panel.append(directoryLine(item, since ? target : {room_id: page.room.room_id}, attempt, peer));
     }
     if (page.next_before) {
       more = socialButton('更早的私信目录', () => load(button, page.next_before));

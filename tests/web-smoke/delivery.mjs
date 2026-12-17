@@ -206,6 +206,50 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   assert.equal(cli(['message', replies[0].reply_to_id, '--room-id', room.room_id]).body, '更正：第三页');
   await click('#contactContext button');
   await check(`q('body').textContent === '第二轮交付' && q('taskId').textContent.includes('${current.attempt_id}')`);
+
+  // Reply to the mislabelled correction in place, without opening the conversation on send or retry.
+  await evaluate(`mailReads.length = 0`);
+  await click('#dmSince');
+  await check(`!q('dmDirectory').querySelector('.reply')`);
+  await click('#dmDirectory .chatLine:last-child button');
+  await click('#dmDirectory .reply');
+  await check(`q('dmDirectory').querySelector('form').innerText.includes('${worker}') &&
+    q('dmDirectory').querySelector('form').innerText.includes('${correction.message_id}') &&
+    q('dmDirectory').querySelector('form').innerText.includes('${current.attempt_id}') &&
+    !q('dmDirectory').querySelector('input').checked && !q('dmDirectory').querySelector('textarea').value`);
+  await click('#dmDirectory input');
+  await evaluate(`q('dmDirectory').querySelector('textarea').value = '请确认版本';
+    const sendMail = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await sendMail(...args);
+      if (args[0] !== '/v1/send') return response;
+      window.fetch = sendMail;
+      throw Error('lost directory reply receipt');
+    }`);
+  await click('#dmDirectory form button');
+  await check(`!q('retry').hidden`);
+  await click('#retry');
+  const received = () => cli(['unread', room.room_id]).items.slice(replies.length);
+  const [question] = received();
+  assert.deepEqual(received().map(m => [m.body, m.reply_to_id, m.attempt_id]),
+    [['请确认版本', correction.message_id, current.attempt_id]]);
+  await check(`mailReads.length === 2 && mailReads[0][1].headers_only &&
+    mailReads[1][1].since_attempt_id === '${current.attempt_id}' && mailReads[1][1].message_id === '${correction.message_id}' &&
+    q('dmDirectory').innerText.includes('${question.message_id}') && !q('dmDirectory').querySelector('form') &&
+    q('conversations').hidden && q('body').textContent === '第二轮交付' && visible('accept')`);
+
+  // Both-party headers include my own reply. Only incoming mail offers a fresh, untagged draft.
+  await click('#dmHeaders');
+  await click('#dmDirectory .chatLine button');
+  await check(`q('dmDirectory').innerText.includes('请确认版本') && !q('dmDirectory').querySelector('.reply')`);
+  await click('#dmDirectory .chatLine:last-child button');
+  await click('#dmDirectory .reply');
+  await check(`!q('dmDirectory').querySelector('input').checked && !q('dmDirectory').querySelector('textarea').value`);
+  await evaluate(`q('dmDirectory').querySelector('textarea').value = '也请确认日期'`);
+  await click('#dmDirectory form button');
+  assert.deepEqual(received().map(m => [m.body, m.reply_to_id, m.attempt_id]), [
+    ['请确认版本', correction.message_id, current.attempt_id], ['也请确认日期', correction.message_id, undefined]]);
+  await check(`mailReads.length === 5 && q('dmDirectory').innerText.includes('未标注尝试编号')`);
   assert.equal(cli(['inbox'], '', 'A').total_unread, 1);
   assert.equal(cli(['outcomes'], '', 'A').total, 0);
 });
