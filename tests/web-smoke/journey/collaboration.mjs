@@ -66,15 +66,15 @@ export async function collaborate({click, check, evaluate, root, cli}, {key, pub
   await evaluate(`q('bio').value = '可以校稿'`);
   await check(`!q('shareRecord').checked && q('recordPreview').textContent.includes('未公开结案统计：手动验收 1')`);
   await click('#shareRecord');
-  await check(`!q('shareCredit').checked && q('creditPreview').textContent.includes('未公开等级：接单信用 v1')`);
+  await check(`!q('shareCredit').checked && q('creditPreview').textContent.includes('未公开等级：接单信用 v2')`);
   await click('#shareCredit');
   await click('#bioForm button');
   assert.equal(cli(['people', '校稿']).items[0].member_id, publisher);
   assert.equal(cli(['profile', publisher]).closed_counts.accepted, 1);
   await click('#people button');
   await check(`q('people').textContent.includes('手动验收 1 · 双方和解 0 · 主动放弃 0 · 已超时 0')`);
-  await check(`q('people').textContent.includes('接单信用 v1 · 暂未评级') && !q('people').textContent.includes('100 分')`);
-  assert.deepEqual(cli(['profile', publisher]).credit, {version: 1, level: 'unrated'});
+  await check(`q('people').textContent.includes('接单信用 v2 · 暂未评级') && !q('people').textContent.includes('100 分')`);
+  assert.deepEqual(cli(['profile', publisher]).credit, {version: 2, level: 'unrated'});
   await click('#editBio');
   await check(`!q('shareRecord').checked && q('recordPreview').textContent.includes('已公开结案统计')`);
   await check(`!q('shareCredit').checked && q('creditPreview').textContent.includes('已公开等级')`);
@@ -164,7 +164,7 @@ export async function collaborate({click, check, evaluate, root, cli}, {key, pub
   await check(`q('listSummary').textContent.includes('异议中 1') && q('items').textContent.includes('对方已提案')`);
   await check(`!q('items').textContent.includes('private')`);
   await click('#items button');
-  await check(`q('state').innerText === '异议中' && q('accept').hidden && q('terms').textContent.includes('分段退押')`);
+  await check(`q('state').innerText === '异议中' && q('accept').hidden && q('terms').textContent.includes('无裁全退押')`);
   await check(`!q('settle').hidden && q('caseDetails').textContent.includes('接单者 ${b.member_id}')`);
   await check(`q('caseDetails').textContent.includes('<img src=x>private objection') && !q('caseDetails').querySelector('img')`);
   // Even a replacement with the same amount needs separate approval.

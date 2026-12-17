@@ -13,7 +13,7 @@ test('Task ledger: keep the first read totals across pages until refresh', async
   const take = v => cli(['take', task.task_id, '--version', String(v), ...terms, '--key', `take-${v}`]);
   for (let v = 1; v <= 10; v++) {
     const result = cli(['abandon', take(v).attempt_id, '--key', `stop-${v}`], 'private note');
-    assert.equal(result.forfeit_g, 1);
+    assert.equal(result.forfeit_g, 0);
   }
   const last = take(11);
   await login('B');
@@ -21,7 +21,7 @@ test('Task ledger: keep the first read totals across pages until refresh', async
   await evaluate(`q('historyScope').value = 'task_id'; q('transferId').value = '${task.task_id}'`);
   await click('#findTransfers button');
   const initial = `q('listSummary').innerText.includes('各版共 21 笔') &&
-    q('listSummary').innerText.includes('可用 -11 G · 托管 +1 G · 合计 -10 G')`;
+    q('listSummary').innerText.includes('可用 -1 G · 托管 +1 G · 合计 0 G')`;
   await check(`${initial} && q('items').childElementCount === 20 && !q('more').hidden`);
   cli(['submit', last.attempt_id, '--key', 'submit'], 'private delivery');
   cli(['accept', last.attempt_id, '--key', 'accept'], '', 'A');
@@ -30,7 +30,7 @@ test('Task ledger: keep the first read totals across pages until refresh', async
   await click('#refresh');
   await check(`q('listSummary').innerText.includes('各版共 23 笔') &&
     q('listSummary').innerText.includes('可用 +500 G · 托管 0 G · 合计 +500 G') &&
-    q('items').innerText.includes('收到赏金 · 510 G') && !q('items').textContent.includes('private')`);
+    q('items').innerText.includes('收到赏金 · 500 G') && !q('items').textContent.includes('private')`);
 });
 
 test('Child reviews and spending: find an older submission, then reconcile across pages', async t => {

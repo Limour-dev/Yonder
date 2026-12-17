@@ -105,7 +105,7 @@ class Dispute(ContractCase):
         self.assert_assets(self.b, 1500, pending=30, remainder=remainder)
         self.assert_ledger(3000)
 
-    def test_full_settlement_refund_returns_prior_forfeit_and_all_extensions(self):
+    def test_full_settlement_returns_extensions_without_repaying_prior_worker(self):
         self.call(self.c, 'join', self.invitation())
         self.start(OPTIONS)
         self.now = at(60)
@@ -122,11 +122,10 @@ class Dispute(ContractCase):
             self.reject('invalid_integer', self.a, 'propose', proposal | {'publisher_refund_g': amount})
         self.reject('invalid_amount', self.a, 'propose', proposal | {'publisher_refund_g': 501})
         offer = self.call(self.a, 'propose', proposal)
-        self.assertEqual((offer['worker_reward_g'], offer['total_deposit_g'], offer['extras_refund_g']), (0, 200, 100))
+        self.assertEqual((offer['worker_reward_g'], offer['total_deposit_g']), (0, 200))
+        self.assertNotIn('extras_refund_g', offer)
         closed = self.call(self.c, 'settle', self.confirmation(offer))
-        returned, = self.call(self.b, 'history', dict(before=0, event_id=closed['event_id']))['items']
-        self.assertEqual((returned['kind'], returned['reference'], returned['amount_g']),
-                         ('forfeit_refund', old['attempt_id'], 100))
+        self.assertEqual(self.call(self.b, 'history', dict(before=0, event_id=closed['event_id']))['items'], [])
         for actor, amount in ((self.a, 1000), (self.b, 1000), (self.c, 1000)):
             self.assertFalse(self.call(actor, 'history', dict(before=0, payments=True))['items'])
             wallet = self.call(actor, 'wallet')
@@ -478,7 +477,7 @@ class ReviewCompetition(ContractCase):
     def check_escrow(self, state):
         row = self.show()
         self.assertEqual((row['state'], row['completed_at']), (state, None))
-        self.assert_assets(self.a, 500, frozen=500, escrow=700, giftable=100)
+        self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
         self.assert_assets(self.c, 800, frozen=200, escrow=200, giftable=100)
         self.assert_ledger(8000)
 
@@ -528,11 +527,11 @@ class ReviewCompetition(ContractCase):
         outcome, = self.read(self.a, 'outcomes', before=0)['items']
         self.assertEqual(outcome['state'], 'accepted' if paid else 'fallback')
         self.assertEqual((outcome['sponsored_g'], outcome['prior_forfeit_g'], outcome['publisher_spent_g'],
-                          outcome['treasury_g'], outcome['worker_reward_g']), (100, 100, 500 * paid, 0, 700 * paid))
+                          outcome['treasury_g'], outcome['worker_reward_g']), (100, 0, 500 * paid, 0, 600 * paid))
         self.assertEqual(self.read(self.c, 'show', **self.task)['closing']['deposit_returned_g'], 200)
         self.assert_assets(self.a, 1000 - 500 * paid, giftable=0 if paid else 100)
-        self.assert_assets(self.b, 1000 - 100 * paid, giftable=0 if paid else 100)
-        self.assert_assets(self.c, 1000 + 700 * paid, giftable=100 + 700 * paid)
+        self.assert_assets(self.b, 1000, giftable=100)
+        self.assert_assets(self.c, 1000 + 600 * paid, giftable=100 + 600 * paid)
         self.assert_assets(self.first, 1000 - 70 * paid, giftable=100 - 70 * paid)
         self.assert_assets(self.second, 1000 - 30 * paid, giftable=100 - 30 * paid)
         self.assert_ledger(8000)

@@ -109,12 +109,10 @@ def closed_counts(db, actor, now, *, profile=False):
 
 
 def credit(counts):
-    """Worker credit v1. Only final, unambiguous outcomes affect the rating."""
-    accepted = counts['accepted']
-    samples = accepted + counts['abandoned'] + counts['timed_out']
-    # A timeout costs twice as much as an explicit hand-back. Grade by actual
-    # sample size, not weighted denominator, and never infer fault from payouts.
-    score = 100 * accepted // (samples + counts['timed_out']) if samples else None
+    """Credit v2 counts confirmed performance, never an elapsed execution timer."""
+    fulfilled = counts['accepted'] + counts.get('awarded_full', 0)
+    samples = fulfilled + counts.get('breached', 0)
+    score = 100 * fulfilled // samples if samples else None
     if samples < 3:
         level = 'unrated'
     elif samples >= 10 and score >= 90:
@@ -125,7 +123,15 @@ def credit(counts):
         level = 'C'
     else:
         level = 'D'
-    return {'version': 1, 'level': level, 'score': score, 'samples': samples}
+    return {'version': 2, 'level': level, 'score': score, 'samples': samples}
+
+
+def worker_credit(db, actor, counts):
+    # Only an award of full performance counts, never a zero-refund settlement.
+    full, = db.execute('''SELECT count(*) FROM events t JOIN events r ON r.object_id=t.object_id
+                          WHERE t.actor=? AND t.action='take' AND r.action='award-dispute'
+                            AND json_extract(r.result,'$.publisher_refund_g')=0''', (actor,)).fetchone()
+    return credit(dict(accepted=counts['accepted'], awarded_full=full))
 
 
 def lookup(db, actor, attempt_id, now):
@@ -152,7 +158,7 @@ def history(db, actor, before, now, page, closed=False):
     result = page(db, sql + ' ORDER BY m.seq DESC LIMIT ?', params)
     for item in result['items']:
         item['has_children'] = bool(item['has_children'])
-    return result | {'total': sum(counts.values()), 'counts': counts, 'credit': credit(counts)}
+    return result | {'total': sum(counts.values()), 'counts': counts, 'credit': worker_credit(db, actor, counts)}
 
 
 # A reopened task keeps its original post sequence but loses the previous worker.

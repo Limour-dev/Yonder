@@ -48,7 +48,7 @@ class Extend(ContractCase):
                          dict(active_count=2, active_deposit_g=3, earliest_deadline_at=self.now,
                               due_count=1, due_deposit_g=2))
         self.assertEqual(self.call(None, 'scan'), 1)
-        self.assertEqual(self.show()['reward_g'], 502)
+        self.assertEqual(self.show()['reward_g'], 500)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 1)
         self.assert_ledger(2000)
@@ -104,7 +104,7 @@ class Extend(ContractCase):
         self.assertEqual(history[0]['amount_g'], 400)
         self.assert_ledger(2000)
 
-    def test_abandon_before_initial_deadline_does_not_reset_risk(self):
+    def test_abandon_before_initial_deadline_returns_all_segments(self):
         self.start()
         self.now = at(45)
         self.call(self.b, 'extend', self.add)
@@ -114,21 +114,21 @@ class Extend(ContractCase):
         self.reject('clock_error', self.b, 'abandon', note)
         self.now = at(45)
         receipt = self.call(self.b, 'abandon', note)
-        self.assertEqual((receipt['refund_g'], receipt['forfeit_g']), (325, 75))
+        self.assertEqual((receipt['refund_g'], receipt['forfeit_g']), (400, 0))
         self.assertEqual(self.call(self.b, 'abandon', note), receipt)
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 925)
-        self.assertEqual(self.show()['reward_g'], 575)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
+        self.assertEqual(self.show()['reward_g'], 500)
         self.assert_ledger(2000)
 
-    def test_abandon_during_second_extension_rounds_down(self):
+    def test_abandon_during_second_extension_returns_all_segments(self):
         self.start()
         self.call(self.b, 'extend', self.add)
         self.call(self.b, 'extend', self.ref | {'add_deposit_g': 200}, 'again')
         self.now = at(105, 1)
         receipt = self.call(self.b, 'abandon', self.ref | {'body': NOTE})
-        self.assertEqual((receipt['refund_g'], receipt['forfeit_g']), (99, 301))
+        self.assertEqual((receipt['refund_g'], receipt['forfeit_g']), (400, 0))
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
-        self.assertEqual(self.show()['reward_g'], 801)
+        self.assertEqual(self.show()['reward_g'], 500)
         self.assert_ledger(2000)
 
     def restore_extended(self):
@@ -190,10 +190,10 @@ class Extend(ContractCase):
         abandon = (self.b, 'abandon', self.ref | dict(body=NOTE))
         receipt, retry, scan = self.race(abandon, abandon, (None, 'scan'))
         self.assertEqual((retry, scan), (receipt, 0))
-        # First segment exhausted, 49 left of the next 100, all 200 still unused.
-        self.assertEqual((receipt['refund_g'], receipt['forfeit_g']), (249, 151))
-        self.assertEqual(self.show()['reward_g'], 651)
-        self.assertEqual(self.read(self.b, 'wallet')['available_g'], 849)
+        # No penalty clause: elapsed, current and unused segments all return.
+        self.assertEqual((receipt['refund_g'], receipt['forfeit_g']), (400, 0))
+        self.assertEqual(self.show()['reward_g'], 500)
+        self.assertEqual(self.read(self.b, 'wallet')['available_g'], 1000)
         self.reject('state_changed', *self.delivery)
         self.assert_ledger(3000)
 
@@ -207,14 +207,14 @@ class Extend(ContractCase):
         self.assertEqual(results[:4], ['expired', 'expired', 'expired', 'state_changed'])
         self.assertIn(sum(results[4:]), (0, 1))  # A late member request can trigger timeout itself.
         row = self.show()
-        self.assertEqual((row['version'], row['reward_g'], row['deposit_g']), (2, 900, 100))
+        self.assertEqual((row['version'], row['reward_g'], row['deposit_g']), (2, 500, 100))
         self.assertEqual(self.call(None, 'scan'), 0)
         self.assert_ledger(3000)
         again = self.call(self.b, 'take', self.take | dict(version=2), 'again')
         self.assertEqual((again['total_deposit_g'], again['deadline_at']), (100, at(180)))
         self.assertEqual(self.call(*self.proxy), self.extension)
         self.reject('state_changed', *self.delivery)
-        self.assertEqual(self.read(self.b, 'wallet')['available_g'], 500)
+        self.assertEqual(self.read(self.b, 'wallet')['available_g'], 900)
         self.assert_ledger(3000)
 
     def test_deadline_race_and_new_attempt_isolation(self):
@@ -226,13 +226,13 @@ class Extend(ContractCase):
         results = self.race(late, (None, 'scan'), (self.b, 'abandon', self.ref | {'body': NOTE}))
         self.assertEqual(results[::2], ['expired', 'expired'])
         row = self.show()
-        self.assertEqual((row['version'], row['reward_g'], row['deposit_g']), (2, 700, 100))
+        self.assertEqual((row['version'], row['reward_g'], row['deposit_g']), (2, 500, 100))
         claim = self.call(self.b, 'take', self.take | {'version': 2}, 'again')
         self.assertEqual(claim['deadline_at'], at(150))
         self.assertEqual(self.call(self.b, 'extend', self.add), first)
         self.reject('expired', *late)
         self.assertEqual(self.show()['total_deposit_g'], 100)
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 700)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 900)
         self.assert_ledger(2000)
 
     def test_unfunded_and_interrupted_extension_roll_back(self):
@@ -254,5 +254,5 @@ class Extend(ContractCase):
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 400)
         self.now = at(90)
         self.assertEqual(self.call(None, 'scan'), 1)
-        self.assertEqual(self.show()['reward_g'], 1100)
+        self.assertEqual(self.show()['reward_g'], 500)
         self.assert_ledger(2000)

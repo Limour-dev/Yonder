@@ -11,8 +11,7 @@ export {childJobs, show, openEditor, reviewChanged};
 let task;
 
 function abandonRule() {
-  const refund = '分段退押：已结束的段不退，未开始的段全退，当前段按剩余时间比例退押';
-  return `提交前可留明文失败经验主动放弃，仅发布者和本轮接单者可查，节点和备份可读。${refund}，向下取整，可能退 0 G；能重开时余款转入赏金，不能重开则全退。`;
+  return '提交前可留明文失败经验主动放弃，仅发布者和本轮接单者可查，节点和备份可读。无裁全退押，不记违约。';
 }
 function timedOptions(terms) {
   const options = {duration_seconds: terms.duration_seconds, extension_seconds: terms.extension_seconds,
@@ -35,7 +34,7 @@ function timedTerms(data, official, sponsored = false) {
   const gate = official || sponsored ? '公款或含公众追加：须有三名独立志愿者。' : '个人出资且无追加：独立志愿者不足三人仍可签约。';
   const arbitration = gate + '异议立即抽三席，核验到期未验收也自动立案抽席，向待投席位开放明文交付和异议；同一任务树相关方回避，另抽补位。两票退款同额或三票分歧后可在 48 小时内申诉一次，复审另抽三人，可读申诉理由。复审两票同额立即结算，无多数维持有效初裁。零退款裁决为完整履约。人手不足，做完也可能无裁、无报酬。';
   const seconds = data.duration_seconds || 86400;
-  return `限时 ${seconds} 秒 · 单人独占，接单起计，停机计时。截止前提交即停表，超时能重开时押金全转赏金，否则全退。` +
+  return `限时 ${seconds} 秒 · 单人独占，接单起计，停机计时。截止前提交即停表，超时无裁全退押。` +
     `接单者可在提交和截止前多次延期，每次从原截止点延长 ${data.extension_seconds || seconds} 秒，须追加与累计押金等额的 G，押金翻倍。累计工期不超过 7 天，执行不超过首发后 30 天。` +
     abandonRule() +
     (data.allow_subcontract ? '允许接单者自筹分包，关联公开、独立结算，主单责任不变，不授权转发资料。' : '不允许分包。') +
@@ -327,7 +326,7 @@ function renderExtension(row, funds) {
     `预计剩余可用余额 ${money(left)}，以服务端受理时为准。`);
   $('extend').disabled = left < 0;
   $('extend').onclick = () => commit('extend', {attempt_id: row.attempt_id, add_deposit_g: offer.add_deposit_g},
-    `确认延期一次？尝试 ${row.attempt_id}\n${summary}\n须在原截止前由服务端受理。重开时超时全罚、主动放弃按段退押；无法重开则全退。`);
+    `确认延期一次？尝试 ${row.attempt_id}\n${summary}\n须在原截止前由服务端受理。放弃或超时无裁全退押，包括延期段。`);
 }
 
 function canCompare({publisher, submission}) {

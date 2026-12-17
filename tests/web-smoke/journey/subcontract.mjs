@@ -14,7 +14,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await check(`q('post').querySelector('.terms').textContent.includes('限时 86400 秒')`);
   await evaluate(`q('post').elements.duration_seconds.value = 600;
     q('post').elements.duration_seconds.dispatchEvent(new Event('input', {bubbles:true}))`);
-  await check(`['超时能重开时押金全转赏金，否则全退', '首发待接 14 天', '累计工期不超过 7 天', '首发后 30 天']
+  await check(`['超时无裁全退押', '首发待接 14 天', '累计工期不超过 7 天', '首发后 30 天']
     .every(rule => q('post').querySelector('.terms').textContent.includes(rule))`);
   await check(`q('post').querySelector('.terms').textContent.includes('异议不可撤回')`);
   await click('#post button');

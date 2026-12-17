@@ -357,6 +357,7 @@ class Replay:
                 all(type(terms[k]) is int and type(value) is int and terms[k] == value > 0 for k, value in
                     [('duration_seconds', funding.duration_seconds), ('extension_seconds', funding.extension_seconds)]),
                 'execution terms', self.seq)
+        require(terms.get('non_delivery') == 'refund_without_fault_v1', 'non-delivery terms')
         require(terms['window_rule'] == 'exclusive-window-v1' and terms['attempt_limit_seconds'] == 604800 and
                 max(funding.duration_seconds, funding.extension_seconds) <= 604800 and
                 terms['open_until'] == funding.open_until and terms['execution_until'] == funding.execution_until,
@@ -554,12 +555,8 @@ class Replay:
                 attempt.receipt(data, 'completed', self.balances[pool], funding.review_seconds)
         del self.active[task]
         if action in ('timeout', 'abandon'):
-            refund = self.execution.reopen(attempt, action, actor, data, at, funding)
-            if refund:
-                self.move('return', obj, deposit, wallet, refund)
-            if data['forfeit_g']:
-                self.move('forfeit', obj, deposit, pool, data['forfeit_g'])
-                self.extras[task].append(('forfeit_refund', obj, worker, data['forfeit_g']))
+            self.execution.reopen(attempt, action, actor, data, at, funding)
+            self.move('return', obj, deposit, wallet, locked)
             if data['state'] == 'cancelled':
                 self.cancel(task, data, at, refund_to)
                 return

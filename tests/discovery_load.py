@@ -195,10 +195,9 @@ def run(args):
         audit_tasks(directory, tasks, receipts)
         board_cost = (args.unrelated + 2) * POST['reward_g']
         live_cost = (POSTS + TIMERS) * POST['reward_g']
-        forfeits = TIMERS * POST['deposit_g']
         for handle, available, held in [(founder, GRANT - board_cost, board_cost),
-                                        (publisher, GRANT - live_cost, live_cost + forfeits),
-                                        (worker, GRANT - forfeits, 0)]:
+                                        (publisher, GRANT - live_cost, live_cost),
+                                        (worker, GRANT, 0)]:
             funds = execute(directory, handle, 'wallet', {})
             if (funds['available_g'], funds['escrow_g']) != (available, held):
                 raise RuntimeError('unexpected wallet after load')

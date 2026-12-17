@@ -220,12 +220,11 @@ class Subcontract(ContractCase):
         submitted = isinstance(submit, dict)
         parent = self.show()
         self.assertEqual((parent['state'], parent['version'], parent['reward_g']),
-                         ('submitted', 1, 500) if submitted else ('open', 2, 600))
-        # One microsecond left rounds the unused part of the deposit down to zero.
+                         ('submitted', 1, 500) if submitted else ('open', 2, 500))
         record = self.read(self.b, 'attempt', **self.ref)
         self.assertEqual(record['state'], 'submitted' if submitted else 'timed_out' if due else 'abandoned')
         frozen = funded + (100 if submitted else 0)
-        self.assert_assets(self.b, 900 - funded, frozen=funded + 100, escrow=frozen, giftable=100)
+        self.assert_assets(self.b, 1000 - frozen, frozen=frozen, escrow=frozen, giftable=100)
         self.assert_assets(self.a, 500, frozen=500, escrow=parent['reward_g'], giftable=100)
         self.assert_ledger(4000)
 
@@ -242,7 +241,7 @@ class Subcontract(ContractCase):
         if submitted:
             self.assert_assets(self.b, 1500 - funded, frozen=funded, escrow=funded, giftable=600)
         else:
-            self.assert_assets(self.b, 900 - funded, frozen=funded - 100, escrow=funded - 200)
+            self.assert_assets(self.b, 1000 - funded, frozen=funded - 200, escrow=funded - 200)
         self.assert_ledger(4000)
 
     def check_replacement(self, child, query):
@@ -336,12 +335,10 @@ class Subcontract(ContractCase):
         new_link = {'parent_attempt_id': again['attempt_id']}
         reopened = self.call(self.b, 'postings', query)
         self.assertEqual(reopened['counts'], dict(open=21, working=0, pending_timeout=0))
-        escrow.update(prior_forfeit_g=50)
         self.assertEqual(self.call(self.b, 'outcomes', query)['unclosed'], escrow)
-        self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
-        # B still owns the previous parent deposit, C the previous child deposit.
-        self.assert_assets(self.b, 580, frozen=420, escrow=370, giftable=100)
-        self.assert_assets(self.c, 950, frozen=50, giftable=100)
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
+        self.assert_assets(self.b, 680, frozen=320, escrow=320, giftable=100)
+        self.assert_assets(self.c, 1000, giftable=100)
         claim = self.call(self.c, 'take', task | opts | {'version': 2}, 'again')
         ref = {'attempt_id': claim['attempt_id']}
         self.assertEqual(self.call(self.b, 'postings', query)['counts']['working'], 1)
@@ -355,7 +352,7 @@ class Subcontract(ContractCase):
         refund = ref | {'publisher_refund_g': 25}
         offer = self.call(self.c, 'propose', refund | {'after_id': case['event_id']})
         paid = self.call(self.b, 'settle', refund | {'offer_id': offer['event_id']})
-        self.assert_assets(self.b, 605, frozen=220, escrow=120)
+        self.assert_assets(self.b, 705, frozen=120, escrow=120)
         self.assert_assets(self.c, 1175, giftable=275)
         # Only the newest cancellation belongs to the retake.
         siblings.append(self.call(self.b, 'post', self.child | new_link, 'new'))
@@ -365,7 +362,7 @@ class Subcontract(ContractCase):
         self.assertEqual(self.call(self.b, 'postings', query | new_link)['total'], 1)
         for i, child in enumerate(siblings):
             self.call(self.b, 'cancel', {'task_id': child['task_id'], 'version': 1}, str(i))
-        self.assert_assets(self.b, 625, frozen=200, escrow=100)
+        self.assert_assets(self.b, 725, frozen=100, escrow=100)
         first = self.call(self.b, 'outcomes', query)
         self.assertEqual(first['counts'], dict(accepted=0, settled=1, arbitrated=0, fallback=0, cancelled=20))
         self.assertEqual((first['total'], first['total_spent_g']), (21, '175'))
@@ -379,7 +376,7 @@ class Subcontract(ContractCase):
         row, = second['items']
         self.assertEqual((row['closing_event_id'], row['worker_reward_g'], row['publisher_spent_g']),
                          (paid['event_id'], 175, 175))
-        self.assertEqual(paid['extras_refund_g'], 50)
+        self.assertNotIn('extras_refund_g', paid)
         self.assertNotIn('private', str(second))
         self.assertEqual(self.call(self.b, 'outcomes', query | new_link)['total_spent_g'], '0')
         self.assertEqual(self.call(self.b, 'outcomes', {'before': 0})['total'], 22)
@@ -459,7 +456,7 @@ class Subcontract(ContractCase):
         self.now = at(60 + 365 * 86400)
         self.assertEqual(self.call(None, 'scan'), 4)
         self.assertEqual(self.call(self.b, 'accept', first), receipt)
-        for task, state, reward in ((paid, 'completed', 200), (pending, 'completed', 200), (reopened, 'cancelled', 250)):
+        for task, state, reward in ((paid, 'completed', 200), (pending, 'completed', 200), (reopened, 'cancelled', 200)):
             row = self.read(self.b, 'show', **task)
             self.assertEqual((row['parent_attempt_id'], row['state'], row['reward_g']),
                              (self.ref['attempt_id'], state, reward))
@@ -468,8 +465,7 @@ class Subcontract(ContractCase):
         self.reject('forbidden', self.a, 'accept', second)
         rows = self.read(self.b, 'history', **reopened, before=0)['items']
         self.assertEqual([(r['kind'], r['reference'], r['amount_g']) for r in rows],
-                         [('forfeit_refund', last['attempt_id'], 50), ('return', 'reward:' + reopened['task_id'], 200),
-                          ('forfeit', last['attempt_id'], 50), ('fund', reopened['task_id'], 200)])
+                         [('return', 'reward:' + reopened['task_id'], 200), ('fund', reopened['task_id'], 200)])
         query = self.link | dict(before=0)
         outcomes = self.read(self.b, 'outcomes', **query)
         self.assertEqual(outcomes['total_spent_g'], '200')
@@ -502,17 +498,17 @@ class Subcontract(ContractCase):
         self.reject('expired', self.b, 'post', self.child, 'late')
         self.assertEqual(self.call(None, 'scan'), 0)
         parent = self.call(self.a, 'show', self.task)
-        self.assertEqual((parent['version'], parent['reward_g'], parent['state']), (2, 600, 'open'))
+        self.assertEqual((parent['version'], parent['reward_g'], parent['state']), (2, 500, 'open'))
         self.assertEqual(self.call(self.b, 'post', self.child), post)
         self.assertEqual(self.call(self.b, 'accept', ref), paid)
         self.reject('state_changed', self.b, 'accept', ref, 'duplicate')
-        self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
-        self.assert_assets(self.b, 700, frozen=100)
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
+        self.assert_assets(self.b, 800)
         self.assert_assets(self.c, 1200, giftable=300)
         retry = self.call(self.b, 'take', self.take | {'version': 2}, 'again')
         for actor, scope, count, available, escrow in (
-            (self.a, self.task, 2, -500, 600),  # Reopened pool includes B's first deposit.
-            (self.b, self.task, 3, -200, 100),  # Second deposit still locked; no child payment.
+            (self.a, self.task, 1, -500, 500),
+            (self.b, self.task, 3, -100, 100),  # Second deposit still locked; no child payment.
             (self.b, task, 2, -200, 0),
             (self.c, task, 3, 200, 0),
         ):
@@ -530,8 +526,8 @@ class Subcontract(ContractCase):
         second = dict(attempt_id=retry['attempt_id'])
         self.call(self.b, 'submit', second | dict(body='parent'))
         self.now = at(60 + 86400)
-        self.assert_assets(self.b, 600, frozen=200, escrow=100)
-        self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
+        self.assert_assets(self.b, 700, frozen=100, escrow=100)
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
         self.call(self.a, 'accept', second)
         self.assert_assets(self.a, 500)
         self.assert_assets(self.b, 1300, giftable=400)
@@ -573,8 +569,8 @@ class Subcontract(ContractCase):
         self.assertFalse(self.call(self.c, 'failures', self.task | {'before': 0})['items'])
         grandchild = POST | {'parent_attempt_id': claim['attempt_id']}
         posted = self.call(self.c, 'post', grandchild)
-        self.assert_assets(self.a, 500, frozen=500, escrow=550, giftable=100)
-        self.assert_assets(self.b, 750, frozen=250, escrow=200, giftable=100)
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
+        self.assert_assets(self.b, 800, frozen=200, escrow=200, giftable=100)
         self.assert_assets(self.c, 450, frozen=550, escrow=550, giftable=100)
         self.now = at(60)
         self.assertEqual(self.call(None, 'scan'), 1)
@@ -582,19 +578,19 @@ class Subcontract(ContractCase):
         self.assertEqual([item['task_id'] for item in listing], [task['task_id']])
         row = self.call(self.c, 'show', task)
         self.assertEqual((row['version'], row['reward_g'], row['parent_attempt_id']),
-                         (2, 250, self.ref['attempt_id']))
-        self.assertEqual(self.call(self.a, 'show', self.task)['reward_g'], 550)
-        self.assert_assets(self.b, 750, frozen=250, escrow=250, giftable=100)
-        self.assert_assets(self.c, 450, frozen=550, escrow=500, giftable=100)
+                         (2, 200, self.ref['attempt_id']))
+        self.assertEqual(self.call(self.a, 'show', self.task)['reward_g'], 500)
+        self.assert_assets(self.b, 800, frozen=200, escrow=200, giftable=100)
+        self.assert_assets(self.c, 500, frozen=500, escrow=500, giftable=100)
 
         # A can earn the grandchild independently while both ancestors remain open.
         taken = self.call(self.a, 'take', dict(task_id=posted['task_id'], version=1))
         ref = dict(attempt_id=taken['attempt_id'])
-        self.assert_assets(self.a, 400, frozen=600, escrow=650, giftable=100)
+        self.assert_assets(self.a, 400, frozen=600, escrow=600, giftable=100)
         self.call(self.a, 'submit', ref | dict(body='grandchild'))
         self.call(self.c, 'accept', ref)
         self.now = at(60 + 86400)
-        self.assert_assets(self.a, 1000, frozen=500, escrow=550, giftable=600)
-        self.assert_assets(self.b, 750, frozen=250, escrow=250, giftable=100)
-        self.assert_assets(self.c, 450, frozen=50, pending=10)
+        self.assert_assets(self.a, 1000, frozen=500, escrow=500, giftable=600)
+        self.assert_assets(self.b, 800, frozen=200, escrow=200, giftable=100)
+        self.assert_assets(self.c, 500, pending=10)
         self.assert_ledger(3000)

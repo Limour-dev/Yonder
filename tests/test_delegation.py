@@ -121,9 +121,9 @@ class Delegation(ContractCase):
                         self.call(self.a, 'accept', self.ref)
                         self.assert_assets(self.b, 1500)
                     else:
-                        loss = self.check_reopen(boundary, delta, leave, scan, used)
-                        self.assert_assets(self.b, 1000 - loss, frozen=loss)
-                        self.assert_assets(self.a, 500, frozen=500, escrow=500 + loss)
+                        self.check_reopen(boundary, delta, leave, scan, used)
+                        self.assert_assets(self.b, 1000)
+                        self.assert_assets(self.a, 500, frozen=500, escrow=500)
                         self.check_retake(grants, self.b if boundary == 30 else self.d)
                     self.assert_assets(self.c, 1000)
                     self.assert_ledger(4000)
@@ -132,12 +132,9 @@ class Delegation(ContractCase):
         if boundary == 60 and delta >= 0:
             self.assertEqual(leave, 'expired')
             self.assertIn(scan, (0, 1))
-            return 100
+            return
         self.assertEqual(scan, 0)
-        loss = 100 if boundary == 60 else (51 if delta > 0 else 50)
-        # A just-purchased future segment is refunded in full on abandonment.
-        self.assertEqual((leave['refund_g'], leave['forfeit_g']), ((200 if extended else 100) - loss, loss))
-        return loss
+        self.assertEqual((leave['refund_g'], leave['forfeit_g']), (200 if extended else 100, 0))
 
     def check_retake(self, grants, worker):
         self.now = at(61)

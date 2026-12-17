@@ -307,7 +307,7 @@ class PriorityRecovery(BackupWindow):
         self.assertEqual(report['attempt_states'][take['attempt_id']]['reopened_version'], 2)
         self.assertEqual(report['task_states'], {
             take['attempt_id']: {'state': 'missing'},
-            task: dict(state='open', version=3, can_cancel=at(60) <= report['as_of'] < at(60 + 7 * 86400), reward_g=600, publisher_refund_g=0,
+            task: dict(state='open', version=3, can_cancel=at(60) <= report['as_of'] < at(60 + 7 * 86400), reward_g=500, publisher_refund_g=0,
                        attempt_id=None, priority_state='declined', priority_until=at(120), priority_declined_at=at(60)),
         })
 
@@ -384,7 +384,7 @@ class OutcomeRecovery(BackupWindow):
     def test_full_refund_without_payment_across_publication_window(self):
         self.check_settlement(refund=500, payout=0)
 
-    def test_full_refund_with_prior_forfeit_across_publication_window(self):
+    def test_full_refund_after_timeout_across_publication_window(self):
         self.check_settlement(refund=500, payout=0, reopen=True)
 
     def check_settlement(self, refund, payout, *, reopen=False):
@@ -394,7 +394,7 @@ class OutcomeRecovery(BackupWindow):
         task = self.call(self.a, 'post', POST | options)['task_id']
         take = dict(task_id=task, version=1) | options
         if reopen:
-            previous = self.call(self.c, 'take', take)['attempt_id']
+            self.call(self.c, 'take', take)
             self.now = at(60)
             self.assertEqual(self.call(None, 'scan'), 1)
             take['version'] = 2
@@ -413,8 +413,6 @@ class OutcomeRecovery(BackupWindow):
 
         # A proposal has the same allocation as the final receipt but moves no money.
         pay = [('pay', task, payout)] if payout else []
-        prior = 100 if reopen else 0
-        returned = [('forfeit_refund', previous, prior)] if reopen else []
         for path, settled in ((before, False), (after, True)):
             with self.subTest(snapshot=path.name), patch.object(self, 'path', path):
                 report = server.inspect_guild(path, clock=lambda: at(3600), event_ids=[offer, event],
@@ -432,7 +430,7 @@ class OutcomeRecovery(BackupWindow):
                 outcomes = self.items(self.a, 'outcomes')
                 self.assertEqual([(r['attempt_id'], r['state'], r['closing_event_id'], r['publisher_refund_g'],
                                    r['publisher_spent_g'], r['prior_forfeit_g'], r['worker_reward_g']) for r in outcomes],
-                                 [(attempt, 'settled', event, refund, 500 - refund, prior, payout)] if settled else [])
+                                 [(attempt, 'settled', event, refund, 500 - refund, 0, payout)] if settled else [])
                 work, = self.items(self.b, 'attempts')
                 self.assertEqual((work['attempt_id'], work['state'], work['closing_event_id'],
                                   work['worker_reward_g'], work['deposit_returned_g']),
@@ -440,10 +438,10 @@ class OutcomeRecovery(BackupWindow):
                                  (attempt, 'disputed', None, 0, 0))
 
                 for actor, balances, transfers in (
-                    (self.a, (500 + refund, 0) if settled else (500, 500 + prior),
-                     pay + returned + [('return', 'reward:' + task, refund)]),
+                    (self.a, (500 + refund, 0) if settled else (500, 500),
+                     pay + [('return', 'reward:' + task, refund)]),
                     (self.b, (1000 + payout, 0) if settled else (800, 200), [('return', attempt, 200)] + pay),
-                    (self.c, (1000 if settled else 1000 - prior, 0), returned),
+                    (self.c, (1000, 0), []),
                 ):
                     wallet = self.read(actor, 'wallet')
                     self.assertEqual((wallet['available_g'], wallet['escrow_g']), balances)
@@ -468,7 +466,7 @@ class AttemptRecovery(BackupWindow, ContractCase):
         store.backup(self.path, after)
         # First interval exhausted; floor just under half of 100, plus all of the future 200.
         self.assertEqual((closed['refund_g'], closed['forfeit_g'], closed['version'], closed['reward_g']),
-                         (249, 151, 2, 651))
+                         (400, 0, 2, 500))
         events = [r['event_id'] for r in (first, second, closed)]
         self.now = at(90)  # first extension ends exactly here
         for path, state, deposit, deadline, saved in (
@@ -485,23 +483,23 @@ class AttemptRecovery(BackupWindow, ContractCase):
                 self.assertEqual(report['timers']['active_deposit_g'], 0 if done else deposit)
                 expected = dict(state=state, version=1, deadline_at=deadline, total_deposit_g=deposit,
                                 parent_attempt_id=None, worker_reward_g=0,
-                                deposit_returned_g=249 if done else 0, forfeit_g=151 if done else 0)
+                                deposit_returned_g=400 if done else 0, forfeit_g=0)
                 self.assertEqual(report['attempt_states'], {attempt: expected | dict(
-                    reopened_version=2 if done else None, reopened_reward_g=651 if done else None)})
+                    reopened_version=2 if done else None, reopened_reward_g=500 if done else None)})
                 work, = self.items(self.b, 'attempts')
                 self.assertEqual({k: work[k] for k in expected}, expected)
                 self.assertEqual(work['closing_event_id'], events[-1] if done else None)
                 posting, = self.items(self.a, 'postings')
                 self.assertEqual((posting['state'], posting['version'], posting['reward_g']),
-                                 ('open', 2, 651) if done else (state, 1, 500))
+                                 ('open', 2, 500) if done else (state, 1, 500))
                 for index, amount in enumerate((100, 200)):
                     locks = self.items(self.b, 'history', event_id=events[index])
                     reference = attempt + ':' + at(60 + 30 * index)
                     self.assertEqual([(r['kind'], r['reference'], r['amount_g']) for r in locks],
                                      [('lock', reference, amount)] if index < saved else [])
                 for actor, balances, changes in (
-                    (self.a, (500, 651 if done else 500), [('forfeit', 151)]),
-                    (self.b, (849, 0) if done else (1000 - deposit, deposit), [('forfeit', 151), ('return', 249)]),
+                    (self.a, (500, 500), []),
+                    (self.b, (1000, 0) if done else (1000 - deposit, deposit), [('return', 400)]),
                 ):
                     wallet = self.read(actor, 'wallet')
                     self.assertEqual((wallet['available_g'], wallet['escrow_g']), balances)
@@ -524,10 +522,10 @@ class AttemptRecovery(BackupWindow, ContractCase):
         self.assertEqual(result['attempt_states'], {
             attempt: dict(state='abandoned', version=1, deadline_at=at(120), total_deposit_g=400,
                           parent_attempt_id=None, worker_reward_g=0,
-                          deposit_returned_g=249, forfeit_g=151, reopened_version=2, reopened_reward_g=651),
+                          deposit_returned_g=400, forfeit_g=0, reopened_version=2, reopened_reward_g=500),
             later: dict(state='timed_out', version=2, deadline_at=at(150), total_deposit_g=100,
                         parent_attempt_id=None, worker_reward_g=0,
-                        deposit_returned_g=0, forfeit_g=100, reopened_version=3, reopened_reward_g=751),
+                          deposit_returned_g=100, forfeit_g=0, reopened_version=3, reopened_reward_g=500),
             events[0]: {'state': 'missing'},
         })
         self.assertEqual(result['event_states'], {events[-1]: 'present'})
@@ -557,12 +555,12 @@ class SubcontractRecovery(BackupWindow, ContractCase):
     policy = dict(asset_limit_g=750, gift_threshold_g=900)
 
     def test_paid_child_across_parent_abandonment(self):
-        self.check_reopening('abandoned', refund=50)
+        self.check_reopening('abandoned')
 
     def test_paid_child_across_parent_timeout(self):
-        self.check_reopening('timed_out', refund=0)
+        self.check_reopening('timed_out')
 
-    def check_reopening(self, state, refund):
+    def check_reopening(self, state):
         before, paid, reopened = (self.path.parent / name for name in ('before', 'paid', 'reopened'))
         self.call(self.c, 'join', self.invitation())
         self.start_contract(OPTIONS | {'allow_subcontract': True})
@@ -582,7 +580,7 @@ class SubcontractRecovery(BackupWindow, ContractCase):
         store.backup(self.path, reopened)
 
         self.now = at(60)
-        for path, contractor_balance in ((before, (700, 300)), (paid, (700, 100)), (reopened, (700 + refund, 0))):
+        for path, contractor_balance in ((before, (700, 300)), (paid, (700, 100)), (reopened, (800, 0))):
             with self.subTest(snapshot=path.name), patch.object(self, 'path', path):
                 accepted = path != before
                 failed = path == reopened
@@ -604,15 +602,14 @@ class SubcontractRecovery(BackupWindow, ContractCase):
                                    r['publisher_spent_g']) for r in outcomes],
                                  [(parent, work, payment, 200)] if accepted else [])
                 main = report['attempt_states'][parent]
-                lost = 100 - refund if failed else 0
                 self.assertEqual((main['state'], main['forfeit_g'], main['deposit_returned_g']),
-                                 (state, lost, refund) if failed else ('pending_timeout', 0, 0))
+                                 (state, 0, 100) if failed else ('pending_timeout', 0, 0))
                 self.assertEqual((main['reopened_version'], main['reopened_reward_g']),
-                                 (2, 500 + lost) if failed else (None, None))
+                                 (2, 500) if failed else (None, None))
                 self.assertEqual(report['timers']['due_deposit_g'], 0 if failed else 100)
-                self.assert_assets(self.a, 500, frozen=500, escrow=500 + lost, giftable=100)
+                self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
                 available, frozen = contractor_balance
-                self.assert_assets(self.b, available, frozen=frozen + lost, escrow=frozen, giftable=0 if accepted else 100)
+                self.assert_assets(self.b, available, frozen=frozen, escrow=frozen, giftable=0 if accepted else 100)
                 if accepted:
                     self.assert_assets(self.c, 1200, giftable=300)
                 else:
@@ -620,9 +617,8 @@ class SubcontractRecovery(BackupWindow, ContractCase):
                 pay = [('pay', task, 200)] if accepted else []
                 returned = [('return', work, 50)] if accepted else []
                 self.check_transfers(payment, [], pay, returned + pay)
-                forfeit = [('forfeit', parent, lost)] if failed else []
-                returned = [('return', parent, refund)] if failed and refund else []
-                self.check_transfers(failure, forfeit, forfeit + returned, [])
+                returned = [('return', parent, 100)] if failed else []
+                self.check_transfers(failure, [], returned, [])
                 self.assert_ledger(3000)
 
         # Resume only the complete backup. The same member earns the new reward, not the failed attempt.
@@ -638,7 +634,7 @@ class SubcontractRecovery(BackupWindow, ContractCase):
         attempts = report['attempt_states']
         self.assertEqual({i: attempts[i] for i in (parent, work)}, saved['attempt_states'])
         self.assertEqual(attempts[parent]['worker_reward_g'], 0)
-        self.assertEqual(attempts[again]['worker_reward_g'], 600 - refund)
+        self.assertEqual(attempts[again]['worker_reward_g'], 500)
         self.assert_assets(self.a, 500)
         self.assert_assets(self.b, 1300, giftable=400)
         self.assert_assets(self.c, 1200, giftable=300)

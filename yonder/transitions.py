@@ -93,33 +93,27 @@ def refund_extras(db, task, event):
         transfer(db, event, kind + '_refund', ref, pool, destination, amount)
 
 
-def reopen(db, row, event, now, refund):
-    task, attempt = row['task_id'], row['attempt_id']
+def reopen(db, row, event, now):
+    attempt = row['attempt_id']
     terms = json.loads(row['terms'])
     # Timeout starts the next window at the contractual deadline, not scan time.
     # A take ending exactly on day 30 fits. Use an exclusive microsecond cutoff.
     latest = datetime.fromisoformat(terms['execution_until']) - timedelta(seconds=terms['duration_seconds'])
     terms['open_until'] = min(deadline_after(min(now, row['deadline_at']), WEEK),
                               (latest + timedelta(microseconds=1)).isoformat(timespec='microseconds'))
-    terminal = now >= terms['open_until']
-    if terminal:
-        refund = row['total_deposit_g']
-    deposit = 'deposit:' + attempt
-    forfeit = row['total_deposit_g'] - refund
-    if refund:
-        transfer(db, event, 'return', attempt, deposit, 'wallet:' + row['worker'], refund)
-    if forfeit:
-        transfer(db, event, 'forfeit', attempt, deposit, 'reward:' + task, forfeit)
-    if terminal:
+    # This contract has no penalty claim. Elapsed time never transfers ownership.
+    refund = row['total_deposit_g']
+    transfer(db, event, 'return', attempt, 'deposit:' + attempt, 'wallet:' + row['worker'], refund)
+    if now >= terms['open_until']:
         result = cancel_task(db, row, event, now)
     else:
-        result = next_open_version(db, row, encode(terms).decode(), forfeit)
-    return result | dict(attempt_id=attempt, deadline_at=row['deadline_at'], forfeit_g=forfeit, refund_g=refund)
+        result = next_open_version(db, row, encode(terms).decode())
+    return result | dict(attempt_id=attempt, deadline_at=row['deadline_at'], forfeit_g=0, refund_g=refund)
 
 
 def timeout(db, row, now):
     event = uid()
-    result = reopen(db, row, event, now, refund=0)
+    result = reopen(db, row, event, now)
     db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
                   VALUES (?,'timeout',?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
 
@@ -261,24 +255,6 @@ def execution_clock_ok(db, row, now):
 def check_execution_time(db, row, now):
     if not execution_clock_ok(db, row, now):
         raise Problem('clock_error', 'server time precedes last execution event; check clock before retrying', 409)
-
-
-def abandonment_refund(db, row, now):
-    # Each lock covers its own interval, never the whole extended lifetime.
-    segments = [(row['taken_at'], row['initial_deadline_at'], row['deposit_g'])]
-    segments.extend(db.execute('''SELECT x.starts_at,x.deadline_at,t.amount_g FROM extensions x
-                                  JOIN transfers t ON t.seq=x.lock_seq WHERE x.attempt_id=?''',
-                               (row['attempt_id'],)))
-    unit = timedelta(microseconds=1)
-    current = datetime.fromisoformat(now)
-    refund = 0
-    for start, end, amount in segments:
-        start, end = datetime.fromisoformat(start), datetime.fromisoformat(end)
-        if current <= start:
-            refund += amount
-        elif current < end:
-            refund += amount * ((end - current) // unit) // ((end - start) // unit)
-    return refund
 
 
 def dispute_details(db, row, dispute, now):
@@ -496,9 +472,8 @@ def advance(db, row, actor, action, data, event, now):
         if row['state'] != 'working':
             raise Problem(*CONFLICT)
         check_execution_time(db, row, now)
-        refund = abandonment_refund(db, row, now)
         db.execute('INSERT INTO failure_notes VALUES (?,?,?)', (attempt, event, data['body']))
-        return attempt, reopen(db, row, event, now, refund)
+        return attempt, reopen(db, row, event, now)
     elif action == 'submit':
         if row['state'] != 'working':
             raise Problem(*CONFLICT)

@@ -107,9 +107,10 @@ def restore(directory, target, publisher, worker, tasks, receipts, history, cloc
         check_prefix(live, snapshot, len(receipts) - len(saved) + due)
         # Tied deadlines do not guarantee a particular task order. Use the actual
         # committed ledger, not the order in which the attempts were seeded.
-        forfeits = live.execute('''SELECT a.task_id FROM transfers f JOIN attempts a ON a.id=f.reference
-                                   WHERE f.kind='forfeit' ORDER BY f.seq LIMIT ?''', (TIMERS - due,))
-        settled = [r[0] for r in forfeits]
+        refunds = live.execute('''SELECT a.task_id FROM transfers f JOIN attempts a ON a.id=f.reference
+                                  JOIN events e ON e.id=f.event_id WHERE f.kind='return' AND e.action='timeout'
+                                  ORDER BY f.seq LIMIT ?''', (TIMERS - due,))
+        settled = [r[0] for r in refunds]
     verify(target, settled, saved)
     # Only replay receipts present in the snapshot. A missing key would create a NEW order.
     with store.connect(target):

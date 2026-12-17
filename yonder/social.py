@@ -1,6 +1,6 @@
 """Guild chat and opt-in profiles. All calls share the authenticated service transaction."""
 
-from .attempts import closed_counts, credit
+from .attempts import closed_counts, worker_credit
 from .common import ID_CURSORS
 from .store import Problem, uid
 
@@ -152,7 +152,7 @@ def query(db, actor, action, data, now, page, page_size):
             if profile['share_record']:
                 profile['closed_counts'] = counts
             if profile['share_credit']:
-                rating = credit(counts)
+                rating = worker_credit(db, row['member_id'], counts)
                 profile['credit'] = {key: rating[key] for key in ('version', 'level')}
         return profile
     before = data.get('before', 0)

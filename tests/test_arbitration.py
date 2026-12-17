@@ -70,7 +70,7 @@ class Arbitration(ContractCase):
             wallet = self.read(actor, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (amount, 0))
         self.assertEqual(self.read(self.a, 'fund', before=0)['available_g'], 0)
-        self.assertEqual(self.read(self.b, 'credit')['credit']['samples'], 0)
+        self.assertEqual(self.read(self.b, 'credit')['credit']['samples'], int(state == 'arbitrated' and refund == 0))
         self.assertEqual(inspect_guild(self.path)['arbitration_timers']['active_count'], 0)
         self.assert_ledger(supply)
 
@@ -102,6 +102,11 @@ class Arbitration(ContractCase):
         self.call(second, 'vote', vote)
         self.hidden(last)
         self.assertEqual(self.show()['arbitration']['status'], 'appealable')
+        self.assertEqual(self.read(self.b, 'credit')['credit']['samples'], 0)
+        self.now = self.show()['arbitration']['initial']['appeal_until']
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.closed('arbitrated', 0)
+        self.assertEqual(self.read(self.b, 'attempts', before=0)['credit']['score'], 100)
         self.assert_ledger(6000)
 
     def test_named_panel_manual_referral_and_forced_replacement_are_not_authority(self):

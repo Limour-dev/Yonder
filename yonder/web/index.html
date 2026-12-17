@@ -664,7 +664,7 @@
         <p id="listSummary" hidden></p>
         <details id="creditPanel" class="terms" hidden>
           <summary id="creditSummary"></summary>
-          <p>接单信用试行规则：手动验收次数 × 100 ÷（手动验收 + 主动放弃 + 2 × 已超时），向下取整。三类结案每轮算一个样本，其他结果不计。</p>
+          <p>接单信用 v2：仅完整履约和终裁违约计入，每轮一次。放弃、超时不自动扣分。</p>
           <p>不足 3 轮暂不评级。满 10 轮且 ≥90 分为 A；其余 ≥75 分为 B，≥50 分为 C，低于 50 分为 D。仅供参考，不影响接单或资金。可在「我的档案」单独授权公开等级。</p>
         </details>
         <div class="stack" id="items"></div>
@@ -743,7 +743,7 @@
         <div id="childJobs" class="stack" hidden></div>
         <button id="moreChildren" class="quiet" hidden>更多子单</button>
         <form id="claim" hidden autocomplete="off">
-          <label><input id="agreeTerms" type="checkbox" required> 我同意本版时限及上述条款，超时将失去全部押金</label>
+          <label><input id="agreeTerms" type="checkbox" required> 我同意本版时限及上述条款，超时无裁全退押</label>
           <button id="take">锁定押金并接单</button>
         </form>
         <button id="decline" class="quiet" hidden>放弃优先权</button>
@@ -770,7 +770,7 @@
           <summary>无法交付？主动放弃本轮</summary>
           <form id="abandon" autocomplete="off">
             <label>失败经验 · 仅发布者和你可查看，节点及备份可读明文<textarea name="body" maxlength="8192" rows="4" dir="auto" required placeholder="尝试了什么？遇到什么困难？不要填写秘密或未获授权的资料。"></textarea></label>
-            <small>提交成果前才可放弃。以服务端受理时间为准，可能退 0 G。到期按超时处理，不保存经验。</small>
+            <small>提交成果前才可放弃。以服务端受理时间为准，无裁全退押。到期按超时处理，不保存经验。</small>
             <button class="quiet">留存经验并放弃本轮</button>
           </form>
         </details>

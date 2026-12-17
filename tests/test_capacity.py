@@ -262,10 +262,10 @@ class WriterRecovery(ContractCase):
             asyncio.run(exercise())
         self.assertEqual((stats['opens'], stats['requests']), (3, 3))
         row = self.show()
-        self.assertEqual((row['state'], row['version'], row['reward_g']), ('open', 2, 600))
+        self.assertEqual((row['state'], row['version'], row['reward_g']), ('open', 2, 500))
         with connect(self.path, readonly=True) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM events WHERE action='timeout'").fetchone()[0], 1)
-            self.assertEqual(db.execute("SELECT count(*) FROM transfers WHERE kind='forfeit'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM transfers WHERE kind='return'").fetchone()[0], 1)
         self.assert_ledger(2000)
 
     def test_failed_replay_rollback_and_schema_recheck(self):

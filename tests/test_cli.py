@@ -720,9 +720,9 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', 'accept', claim, '--key', 'pay'), paid)
         for actor, owned in (('A', 1000), ('B', 800), ('C', 1200)):
             self.assertEqual(self.cli(actor, 'ubi')['owned_g'], owned)
-        self.assertEqual(self.cli('C', 'credit')['credit'], dict(version=1, level='unrated', samples=1, score=100))
-        self.assertEqual(self.cli('B', 'credit')['credit'], dict(version=1, level='unrated', samples=1, score=0))
-        self.assertEqual(self.cli('A', 'profile', ids['C'])['credit'], dict(version=1, level='unrated'))
+        self.assertEqual(self.cli('C', 'credit')['credit'], dict(version=2, level='unrated', samples=1, score=100))
+        self.assertEqual(self.cli('B', 'credit')['credit'], dict(version=2, level='unrated', samples=0, score=None))
+        self.assertEqual(self.cli('A', 'profile', ids['C'])['credit'], dict(version=2, level='unrated'))
         self.assertEqual(self.cli('C', 'profile', ids['B'])['closed_counts'],
                          dict(accepted=0, settled=0, abandoned=1, timed_out=0))
         self.assertEqual(self.cli('A', 'profile', ids['C'])['closed_counts'],
@@ -957,7 +957,7 @@ class TwoClients(ClientCase):
             self.assertLess(time.monotonic(), limit, 'automatic scan did not reopen task')
             time.sleep(0.1)
         self.cli('B', 'submit', claim['attempt_id'], '--key', 'late', body=b'late', error='expired')
-        self.check_funds(500, 900, 600)
+        self.check_funds(500, 1000, 500)
         self.stop()
         # Let the second attempt expire offline. Backdating it before the
         # reopening would fail the ledger audit before the restart guard.
@@ -967,15 +967,15 @@ class TwoClients(ClientCase):
         self.assert_resume_required(self.guild)
         self.start(self.guild, '--resume-timers')
         row = self.cli('B', 'list')['items'][0]
-        self.assertEqual((row['version'], row['reward_g'], row['duration_seconds']), (3, 700, 1))
-        self.assertEqual(self.cli('B', 'list', 'text', '--sort', 'reward', '--min-reward', '700',
+        self.assertEqual((row['version'], row['reward_g'], row['duration_seconds']), (3, 500, 1))
+        self.assertEqual(self.cli('B', 'list', 'text', '--sort', 'reward', '--min-reward', '500',
                                   '--max-deposit', '100', '--max-duration-seconds', '1')['items'], [row])
         reopened, = self.cli('B', 'list', '--sort', 'reopened')['items']
         self.assertTrue(reopened.pop('first_posted_at'))
         self.assertEqual(reopened, row | dict(reopened=True))
         self.assertFalse(self.cli('B', 'list', '--sort', 'waiting')['items'])
-        self.assertFalse(self.cli('B', 'list', '--min-reward', '701')['items'])
-        self.check_funds(500, 800, 700)
+        self.assertFalse(self.cli('B', 'list', '--min-reward', '501')['items'])
+        self.check_funds(500, 1000, 500)
 
 
 class Recovery(ClientCase):

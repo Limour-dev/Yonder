@@ -147,7 +147,7 @@ class Thresholds(ContractCase):
         self.call(None, 'scan')
         self.now = at(100 * DAY)
         self.assertEqual(self.call(self.b, 'ubi')['pending_g'], 5)
-        self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 1000)  # not the forfeit
+        self.assertEqual(self.call(self.a, 'ubi')['owned_g'], 1000)
         self.call(self.a, 'claim-ubi', dict(amount_g=5))
         self.call(self.a, 'rent-memory', dict(lease_id='0'*32, price_g=10))
         self.now = at(100 * DAY + DAY // 2)
@@ -204,7 +204,7 @@ class Giving(GuildTest):
         backup(self.path, snapshot)
         self.path = snapshot
 
-    def test_refundable_stakes_only_restart_income_at_actual_payment(self):
+    def test_timeout_refund_keeps_assets_above_income_limit_even_after_sponsorship_payment(self):
         self.call(self.c, 'join', self.invitation())
         post = self.call(self.a, 'post', POST | DURATION | dict(deposit_g=300), 'large')
         task = dict(task_id=post['task_id'])
@@ -213,18 +213,18 @@ class Giving(GuildTest):
         self.now = at(60)
         self.call(None, 'scan')
         self.now = at(DAY)
-        self.assert_assets(self.b, 600, frozen=400, reserved=100)
+        self.assert_assets(self.b, 900, frozen=100, reserved=100)
         self.reject('gift_limit', self.b, 'gift', dict(member_id=self.read(self.c, 'me')['member_id'], amount_g=1))
         ref = dict(attempt_id=self.call(self.c, 'take', task | DURATION | dict(version=3))['attempt_id'])
         self.call(self.c, 'submit', ref | dict(body='delivery'))
         self.now = at(3 * DAY)
         self.restore('held')
-        self.assert_assets(self.b, 600, frozen=400, reserved=100)
+        self.assert_assets(self.b, 900, frozen=100, reserved=100)
         self.call(self.a, 'accept', ref)
-        self.assert_assets(self.b, 600)
+        self.assert_assets(self.b, 900)
         self.now = at(4 * DAY)
-        self.assert_assets(self.b, 600, pending=10)
-        self.assert_assets(self.c, 1900, giftable=1000)
+        self.assert_assets(self.b, 900)
+        self.assert_assets(self.c, 1600, giftable=700)
         self.assert_ledger(6000)
 
     def test_gift_guard_and_shared_limit_under_race(self):
@@ -320,7 +320,7 @@ class Giving(GuildTest):
             else:
                 self.call(*take)
             self.assert_ledger(6000)
-        self.assertEqual(self.read(self.a, 'show', **self.task)['reward_g'], 700)
+        self.assertEqual(self.read(self.a, 'show', **self.task)['reward_g'], 575)
 
     def test_restored_cancel_take_and_sponsor_have_one_effect(self):
         self.call(self.c, 'join', self.invitation())
@@ -384,11 +384,11 @@ class Giving(GuildTest):
         b = self.call(self.b, 'take', self.task | DURATION | dict(version=3))
         self.now = at(30)
         self.call(self.b, 'abandon', dict(attempt_id=b['attempt_id'], body='private note'))
-        self.assert_assets(self.b, 930, frozen=70, reserved=20, giftable=80)
+        self.assert_assets(self.b, 980, frozen=20, reserved=20, giftable=80)
         self.assert_assets(self.c, 930, frozen=70, reserved=70, giftable=30)
         third = self.call(self.b, 'sponsor', self.task | dict(version=4, amount_g=30), 'more')
         fourth = self.call(self.c, 'sponsor', self.task | dict(version=5, amount_g=30), 'more')
-        self.assert_assets(self.b, 900, frozen=100, reserved=50, giftable=50)
+        self.assert_assets(self.b, 950, frozen=50, reserved=50, giftable=50)
         self.assert_assets(self.c, 900, frozen=100, reserved=100)
         c = self.call(self.c, 'take', self.task | DURATION | dict(version=6))
         self.now = at(90)
@@ -398,25 +398,23 @@ class Giving(GuildTest):
         self.restore('no-takers')
         self.assertEqual(self.call(None, 'scan'), 0)
         row = self.read(self.a, 'show', **self.task)
-        self.assertEqual((row['state'], row['version'], row['reward_g'], row['can_cancel']), ('open', 8, 830, True))
-        self.assert_assets(self.a, 470, frozen=530, reserved=30, escrow=830, giftable=70)
-        self.assert_assets(self.b, 900, frozen=100, reserved=50, giftable=50)
-        self.assert_assets(self.c, 800, frozen=200, reserved=100)
+        self.assertEqual((row['state'], row['version'], row['reward_g'], row['can_cancel']), ('open', 8, 680, True))
+        self.assert_assets(self.a, 470, frozen=530, reserved=30, escrow=680, giftable=70)
+        self.assert_assets(self.b, 950, frozen=50, reserved=50, giftable=50)
+        self.assert_assets(self.c, 900, frozen=100, reserved=100)
 
-        # The publisher sees all pool inflows, not the workers' locks or B's partial return.
+        # Workers see their own lock and refund, not each other's.
         def trace(actor):
             rows = self.read(actor, 'history', **self.task, before=0)['items']
             return [(t['kind'], t['event_task']['version'], t['reference'], t['amount_g']) for t in reversed(rows)]
 
         sponsors = [('sponsor', r['version'], r['event_id'], r['amount_g'])
                     for r in (first, second, third, fourth, fifth)]
-        loss_b = ('forfeit', 3, b['attempt_id'], 50)
-        loss_c = ('forfeit', 6, c['attempt_id'], 100)
-        self.assertEqual(trace(self.a), [('fund', 1, self.task['task_id'], 500), *sponsors[:2], loss_b,
-                                         *sponsors[2:4], loss_c, sponsors[4]])
+        self.assertEqual(trace(self.a), [('fund', 1, self.task['task_id'], 500), *sponsors])
         self.assertEqual(trace(self.b), [sponsors[1], ('lock', 3, b['attempt_id'], 100),
-                                         ('return', 3, b['attempt_id'], 50), loss_b, sponsors[2]])
-        self.assertEqual(trace(self.c), [sponsors[0], sponsors[3], ('lock', 6, c['attempt_id'], 100), loss_c])
+                                         ('return', 3, b['attempt_id'], 100), sponsors[2]])
+        self.assertEqual(trace(self.c), [sponsors[0], sponsors[3], ('lock', 6, c['attempt_id'], 100),
+                                         ('return', 6, c['attempt_id'], 100)])
         self.assert_ledger(6000)
         self.now = at(90 + 365 * DAY)
         cancel = self.task | dict(version=8)
@@ -427,17 +425,16 @@ class Giving(GuildTest):
         self.assertEqual(results[3:], ['forbidden', 'forbidden', fifth])
         for actor in (self.a, self.b, self.c):
             self.assert_assets(actor, 1000, giftable=100)
-        self.assertEqual(trace(self.a)[-8:], [('return', 8, 'reward:' + self.task['task_id'], 500)] +
-                         [(kind + '_refund', 8, ref, amount) for kind, _, ref, amount in
-                          [*sponsors[:2], loss_b, *sponsors[2:4], loss_c, sponsors[4]]])
+        self.assertEqual(trace(self.a)[-6:], [('return', 8, 'reward:' + self.task['task_id'], 500)] +
+                         [('sponsor_refund', 8, ref, amount) for _, _, ref, amount in sponsors])
         self.restore('expired')
         self.assertEqual(self.call(None, 'scan'), 0)
         self.assert_ledger(6000)
 
-    def test_reopen_and_payment_keep_sponsors_separate_from_penalties(self):
+    def test_reopen_and_payment_keep_sponsors_separate_from_deposits(self):
         self.check_reopened_payment(self.a, 'accept', wait_days=1)
 
-    def test_reopen_and_silence_return_sponsors_and_penalties(self):
+    def test_reopen_and_silence_return_sponsors_and_deposits(self):
         ref = self.submit_reopened()
         self.now = at(60 + 3 * DAY)
         self.assertEqual(self.call(None, 'scan'), 1)
@@ -466,8 +463,8 @@ class Giving(GuildTest):
         self.now = at(60)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.call(None, 'scan'), 0)
-        self.assert_assets(self.a, 500, frozen=500, escrow=670, giftable=100)
-        self.assert_assets(self.b, 900, frozen=100, giftable=100)
+        self.assert_assets(self.a, 500, frozen=500, escrow=570, giftable=100)
+        self.assert_assets(self.b, 1000, giftable=100)
         self.assert_assets(self.c, 930, frozen=70, reserved=70, giftable=30)
         top_up = self.first | dict(version=3, amount_g=30)
         self.reject('gift_limit', self.c, 'sponsor', top_up | dict(amount_g=31), 'over')
@@ -475,7 +472,7 @@ class Giving(GuildTest):
         self.restore('reopened')
         self.assertEqual(self.call(self.c, 'sponsor', top_up, 'more'), more)
         reopened, = self.call(self.b, 'list', dict(before=0, sort='reopened'))['items']
-        self.assertEqual((reopened['version'], reopened['reward_g']), (4, 700))
+        self.assertEqual((reopened['version'], reopened['reward_g']), (4, 600))
         self.assert_assets(self.c, 900, frozen=100, reserved=100)
         self.assertTrue(self.read(self.a, 'show', **self.task)['can_cancel'])
         self.assert_ledger(6000)
@@ -488,8 +485,8 @@ class Giving(GuildTest):
         return ref
 
     def check_reopened_escrow(self):
-        self.assert_assets(self.a, 500, frozen=500, escrow=700, giftable=100)
-        self.assert_assets(self.b, 800, frozen=200, escrow=100, giftable=100)
+        self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
+        self.assert_assets(self.b, 900, frozen=100, escrow=100, giftable=100)
         self.assert_assets(self.c, 900, frozen=100, reserved=100)
         self.assert_ledger(6000)
 
@@ -517,7 +514,7 @@ class Giving(GuildTest):
         for item in (self.call(self.a, 'show', self.task)['closing'],
                      self.call(self.a, 'outcomes', dict(before=0))['items'][0],
                      self.call(self.a, 'history', dict(before=0, payments=True))['items'][0]):
-            self.assertEqual((item['sponsored_g'], item['prior_forfeit_g'], item['publisher_spent_g']), (100, 100, 500))
+            self.assertEqual((item['sponsored_g'], item['prior_forfeit_g'], item['publisher_spent_g']), (100, 0, 500))
         self.assert_ledger(6000)
         self.now = at(closing + DAY)
         self.check_next_day_limits(publisher=500, reward=700)
@@ -559,7 +556,7 @@ class Giving(GuildTest):
 
     def check_disputed_payment(self, *, spent):
         closing, = self.call(self.a, 'outcomes', dict(before=0))['items']
-        self.assertEqual((closing['sponsored_g'], closing['prior_forfeit_g']), (100, 100))
+        self.assertEqual((closing['sponsored_g'], closing['prior_forfeit_g']), (100, 0))
         self.assertEqual((closing['publisher_spent_g'], closing['treasury_g'], closing['worker_reward_g']),
                          (spent, 0, spent))
         self.assertEqual(self.call(self.c, 'fund', dict(before=0))['available_g'], 0)

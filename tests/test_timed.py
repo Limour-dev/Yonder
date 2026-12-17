@@ -60,7 +60,7 @@ class Timed(ContractCase):
         self.assertEqual(results[0], 'expired')
         self.assertLessEqual(sum(results[1:]), 1)
         row = self.show()
-        self.assertEqual((row['state'], row['version'], row['reward_g']), ('open', 2, 600))
+        self.assertEqual((row['state'], row['version'], row['reward_g']), ('open', 2, 500))
         self.assertIsNone(row['attempt_id'])
         self.assertEqual(self.call(self.b, 'take', self.take), self.claim)
         self.reject('state_changed', self.b, 'take', self.take, 'stale')
@@ -69,7 +69,7 @@ class Timed(ContractCase):
         self.reject('expired', self.b, 'submit', deliver, 'late')
         self.reject('expired', self.a, 'accept', self.ref)
         self.assertEqual(self.call(None, 'scan'), 0)
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 800)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 900)
         new = {'attempt_id': claim['attempt_id']}
         self.call(self.b, 'submit', new | {'body': 'ok'})
         self.call(self.a, 'accept', new)
@@ -92,12 +92,12 @@ class Timed(ContractCase):
         self.now = self.show()['deadline_at']
         self.assertEqual(self.call(None, 'scan'), 1)
         third = self.call(self.b, 'take', self.take | {'version': 3}, 'third')
-        self.assertEqual(third['reward_g'], 700)
+        self.assertEqual(third['reward_g'], 500)
         ref = {'attempt_id': third['attempt_id']}
         self.call(self.b, 'submit', ref | {'body': 'ok'})
         self.call(self.a, 'accept', ref)
         wallets = [self.call(member, 'wallet') for member in (self.a, self.b, self.c)]
-        self.assertEqual([w['available_g'] for w in wallets], [500, 1600, 900])
+        self.assertEqual([w['available_g'] for w in wallets], [500, 1500, 1000])
         self.assertEqual(sum(w['escrow_g'] for w in wallets), 0)
         self.assert_ledger(3000)
 
@@ -107,14 +107,14 @@ class Timed(ContractCase):
         self.reject('forbidden', self.a, 'submit', deliver)
         with connect(self.path) as db:
             db.execute('''CREATE TRIGGER interrupt BEFORE INSERT ON events WHEN NEW.action='timeout'
-                          BEGIN SELECT RAISE(ABORT,'fail after forfeit'); END''')
+                          BEGIN SELECT RAISE(ABORT,'fail after refund'); END''')
             with self.assertRaises(sqlite3.IntegrityError):
                 self.call(self.b, 'submit', deliver)
             db.execute('DROP TRIGGER interrupt')
         self.assertEqual(self.show()['state'], 'working')
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
         self.reject('expired', self.b, 'submit', deliver)
-        self.assertEqual(self.show()['reward_g'], 600)
+        self.assertEqual(self.show()['reward_g'], 500)
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.assert_ledger(2000)

@@ -116,14 +116,14 @@ class WalRecovery(ContractCase):
         self.assertEqual(self.call(None, 'scan'), 0 if committed else 1)
         self.assertEqual(self.call(None, 'scan'), 0)
         row = self.call(self.a, 'show', {'task_id': task})
-        self.assertEqual((row['state'], row['version'], row['reward_g']), ('open', 2, 600))
+        self.assertEqual((row['state'], row['version'], row['reward_g']), ('open', 2, 500))
         with store.connect(self.path, readonly=True) as db:
             (timeout,), = db.execute("SELECT id FROM events WHERE action='timeout'")
             if committed:
                 self.assertEqual(timeout, event)
-            funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind='forfeit'")
+            funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind='return'")
             self.assertEqual(list(map(tuple, funds)), [(timeout, attempted['attempt_id'], 100)])
-        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 600)
+        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
         self.assert_ledger(2000)
 

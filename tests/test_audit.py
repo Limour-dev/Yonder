@@ -88,12 +88,14 @@ class LedgerAudit(ContractCase):
         self.add_jury()
         self.call(self.a, 'sponsor', self.task | dict(version=2, amount_g=50))
         self.damaged('waiting timer', 'UPDATE tasks SET open_until=?', (at(60),))
+        self.damaged('non-delivery terms', "UPDATE contracts SET terms=json_set(terms,'$.non_delivery','auto_forfeit') "
+                     'WHERE version=2')
         self.damaged('execution windows', "UPDATE contracts SET terms=json_set(terms,'$.execution_until',?) "
                      'WHERE version=2', (at(31 * 86400),))
         self.now = at(60 + 7 * 86400)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.damaged('task expiry', "UPDATE events SET created_at=? WHERE action='expire-task'", (at(61),))
-        self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='forfeit_refund'",
+        self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='return' AND source LIKE 'deposit:%'",
                      ('wallet:' + self.read(self.a, 'me')['member_id'],))
         self.assert_ledger(5000)
 
@@ -303,7 +305,7 @@ class LedgerAudit(ContractCase):
         self.call(self.b, 'extend', self.ref | dict(add_deposit_g=200), 'second')
         self.now = at(75)
         result = self.call(self.b, 'abandon', self.ref | dict(body='private-marker'))
-        self.assertEqual((result['refund_g'], result['forfeit_g']), (250, 150))
+        self.assertEqual((result['refund_g'], result['forfeit_g']), (400, 0))
         self.assert_ledger(2000)
         for problem, change, params in [
                 ('execution terms', 'UPDATE contracts SET deposit_g=400 WHERE version=2', ()),
@@ -321,8 +323,8 @@ class LedgerAudit(ContractCase):
                                         WHERE action='extend' AND created_at=?''', (at(60), at(45), at(60), at(45))),
                 ('failure_notes record', 'DELETE FROM failure_notes', ()),
                 ('failure_notes record', 'UPDATE failure_notes SET event_id=?', (self.claim['event_id'],)),
-                ('deposit split', "UPDATE events SET created_at=?,result=replace(result,?,?) WHERE action='abandon'",
-                 (at(75, 1), at(75), at(75, 1))),
+                ('deposit split', "UPDATE events SET result=json_set(result,'$.refund_g',250,'$.forfeit_g',150) "
+                                  "WHERE action='abandon'", ()),
                 ('reopen', "UPDATE events SET result=replace(result,?,?) WHERE action='abandon'", (at(120), at(60)))]:
             with self.subTest(change=change, params=params):
                 self.damaged(problem, change, params)
@@ -335,7 +337,7 @@ class LedgerAudit(ContractCase):
     def test_execution_expiry_uses_the_effective_deadline(self):
         self.start_contract(OPTIONS)
         self.call(self.b, 'extend', self.ref | dict(add_deposit_g=100))
-        # A scanner reading the original deadline would prematurely forfeit both deposits.
+        # A scanner reading the original deadline would prematurely return both deposits.
         with patch.object(transitions, 'ACTIVE', transitions.ACTIVE.replace('a.deadline_at', 'a.initial_deadline_at')):
             with self.assertRaisesRegex(audit.AuditError, 'active task timer'):
                 self.assert_ledger(2000)
@@ -780,7 +782,7 @@ class LedgerAudit(ContractCase):
         self.now = at(60 + 259200)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assert_ledger(5000)
-        self.damaged('settlement split', "UPDATE events SET result=json_set(result,'$.extras_refund_g',50) "
+        self.damaged('settlement split', "UPDATE events SET result=json_set(result,'$.extras_refund_g',150) "
                      "WHERE action='fallback-dispute'")
         self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='sponsor_refund'",
                      ('wallet:' + self.read(self.b, 'me')['member_id'],))

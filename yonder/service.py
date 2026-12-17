@@ -27,13 +27,12 @@ def contract_details(encoded):
         contract_visibility='members', delivery_visibility='parties',
         acceptance='manual_before_review_until_else_automatic_case',
         release='pay_reward_and_return_deposit_on_accept',
-        deadline='exclusive_from_take_utc', timeout='deposit_to_reward_if_reopened_else_refund',
+        deadline='exclusive_from_take_utc', timeout='return_all_deposits_without_fault',
         downtime='counts', timer_stops='on_submit',
         cancellation=dict(who='publisher', when='open_before_open_until', expiry='automatic',
                           no_reopen='refund_all_including_deposit', refund='full_by_source'),
         abandon=dict(when='working_before_deadline', requires='nonblank_text_max_8192',
-                     visibility='publisher_and_attempt_worker', refund='sum_floor_per_segment_unused_full_elapsed_zero',
-                     remainder='add_to_reward_if_reopened_else_refund'),
+                     visibility='publisher_and_attempt_worker', refund='return_all_deposits_without_fault'),
         extension=dict(when='working_before_deadline', period='append_extension_seconds_to_deadline',
                        additional_deposit='equal_to_total_deposit_g'),
         subcontract=False)
@@ -423,7 +422,7 @@ def query(db, actor, action, data, now, funds=None):
         return record
     if action == 'credit':
         counts = attempts.closed_counts(db, actor, now)
-        return {'credit': attempts.credit(counts), 'counts': counts}
+        return {'credit': attempts.worker_credit(db, actor, counts), 'counts': counts}
     if action == 'attempts':
         return attempts.history(db, actor, data['before'], now, page, closed=data.get('closed', False))
     if action == 'postings':
@@ -587,6 +586,7 @@ def mutate(db, actor, action, data, guild, event, now):
         terms.update(waiting_terms(times, now))
         terms.update({k: data[k] for k in opportunities.LABELS if k in data})
         terms['allow_subcontract'] = data.get('allow_subcontract', False)
+        terms['non_delivery'] = 'refund_without_fault_v1'
         terms['dispute'] = dict(max_publisher_refund_g=initial,
                                 allocation_rule='dispute-sources-v1',
                                 fallback_refund_g=initial, fallback_treasury_g=0)

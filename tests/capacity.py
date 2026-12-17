@@ -154,18 +154,18 @@ def reopen_orders(directory, publisher, worker, number, records, closed):
                 now = deadline_after(now, 4)
                 if expire_due(directory, clock=clock) != 1:
                     raise RuntimeError('expected one timeout after extension')
-                records[task, attempt] = ('timed_out', 1, 2, 2, 0, 0, 2)
+                records[task, attempt] = ('timed_out', 1, 2, 2, 0, 2, 0)
             elif version == 2:
                 execute(directory, worker, 'extend', ref | {'add_deposit_g': 2}, key, clock=clock)
                 now = deadline_after(now, 5)  # halfway through the second extension
                 execute(directory, worker, 'abandon', ref | {'body': 'note'}, key, clock=clock)
-                records[task, attempt] = ('abandoned', 2, 4, 4, 0, 1, 3)
+                records[task, attempt] = ('abandoned', 2, 2, 4, 0, 4, 0)
             else:
                 now = deadline_after(now, 3)
                 execute(directory, worker, 'submit', ref | {'body': 'done'}, key, clock=clock)
                 receipt = execute(directory, publisher, 'accept', ref, key, clock=clock)
                 closed[task, attempt] = receipt['event_id']
-                records[task, attempt] = ('accepted', 3, 7, 2, 7, 2, 0)
+                records[task, attempt] = ('accepted', 3, 2, 2, 2, 2, 0)
 
 
 def attempt_totals(records):
@@ -811,11 +811,11 @@ def audit_tasks(directory, tasks, receipts, history=0, active=0, pending=0):
         reopened = db.execute('''SELECT t.id FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
                                  JOIN attempts a ON a.task_id=t.id AND a.version=1
                                  JOIN events e ON e.object_id=a.id AND e.action='timeout'
-                                 JOIN transfers f ON f.event_id=e.id AND f.kind='forfeit'
-                                 WHERE t.version=2 AND t.state='open' AND c.reward_g=3 AND f.amount_g=1
-                                   AND f.source='deposit:' || a.id AND f.destination='reward:' || t.id''')
+                                 JOIN transfers f ON f.event_id=e.id AND f.kind='return'
+                                 WHERE t.version=2 AND t.state='open' AND c.reward_g=2 AND f.amount_g=1
+                                   AND f.source='deposit:' || a.id AND f.destination='wallet:' || a.worker''')
         if sorted(r[0] for r in reopened) != sorted(tasks):
-            raise RuntimeError('expected one timeout and forfeit per timed attempt')
+            raise RuntimeError('expected one timeout and refund per timed attempt')
         # All other tasks have been taken. Match each untaken task to its receipt and funding.
         posts = db.execute('''SELECT e.request_key,t.id,e.id FROM tasks t
                               JOIN events e ON e.object_id=t.id AND e.action='post' AND e.actor=t.publisher
@@ -847,8 +847,8 @@ def audit(directory, publisher, worker, tasks, receipts, history, active, pendin
         paid = locked = 0
         funded = POST['reward_g'] * peer_tasks
     funded += POST['reward_g'] * len(tasks)
-    check(load_pair[0], GRANT - paid - funded, funded + len(tasks))
-    check(load_pair[1], GRANT + paid - len(tasks) - locked, locked)
+    check(load_pair[0], GRANT - paid - funded, funded)
+    check(load_pair[1], GRANT + paid - locked, locked)
 
 
 def main():
@@ -893,7 +893,7 @@ def main():
         report.update(sizes)
         if args.reconcile:
             sizes.update(history=args.history + args.pending, pending=0)
-        sizes['history'] += args.reopen or 0  # same worker recovered all forfeits on the final take
+        sizes['history'] += args.reopen or 0
         peers, readers = {}, []
         load_pair = publisher, worker
         if args.peers:

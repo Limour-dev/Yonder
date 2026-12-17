@@ -57,7 +57,7 @@ class Social(GuildTest):
         self.assertIs(hit['share_credit'], True)
         self.assertNotIn('credit', hit)
         profile = self.call(self.c, 'profile', ref)
-        self.assertEqual(profile['credit'], dict(version=1, level='unrated'))
+        self.assertEqual(profile['credit'], dict(version=2, level='unrated'))
         self.assertNotIn('closed_counts', profile)
         self.call(self.b, 'publish-profile', bio | {'share_record': True}, 'replace')
         self.assertEqual(self.call(self.b, 'publish-profile', share), receipt)

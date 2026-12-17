@@ -25,10 +25,10 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await check(`q('message').textContent.includes('本轮已超时') && q('retry').hidden`);
   assert.deepEqual(cli(['failures', short.task_id], '', 'D').items, []);
   await click('#reload');
-  await check(`q('taskId').textContent.includes('v2') && q('amounts').textContent.includes('赏金 15 G')`);
+  await check(`q('taskId').textContent.includes('v2') && q('amounts').textContent.includes('赏金 10 G')`);
   await check(`!q('claim').hidden && !q('agreeTerms').checked && q('submit').hidden && !q('submit').elements.body.value`);
   await check(`q('extension').hidden && q('withdrawal').hidden && !q('abandon').elements.body.value`);
-  assert.equal(cli(['attempts'], '', 'C').items[0].forfeit_g, 5);
+  assert.equal(cli(['attempts'], '', 'C').items[0].forfeit_g, 0);
 
   // The same worker retakes a timed-out job. An old child draft cannot charge the new attempt.
   const brief = ['--duration-seconds', '2', '--allow-subcontract'];
@@ -72,7 +72,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
     await check(`q('taskId').textContent.includes('${failedId}')`);
   }
   await latestAs('B');
-  await check(`q('terms').textContent.includes('可能退 0 G') && !q('agreeTerms').checked`);
+  await check(`q('terms').textContent.includes('无裁全退押') && !q('agreeTerms').checked`);
   await click('#agreeTerms');
   await click('#take');
   const firstRound = cli(['show', failedId]);
@@ -120,11 +120,11 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
       throw Error('lost abandonment response');
     }`);
   await click('#abandon button');
-  await check(`!q('retry').hidden && promptText.includes('${firstRound.attempt_id}') && promptText.includes('累计押金 80 G') && promptText.includes('分段退押')`);
+  await check(`!q('retry').hidden && promptText.includes('${firstRound.attempt_id}') && promptText.includes('累计押金 80 G') && promptText.includes('无裁全退押')`);
   const reopened = cli(['show', failedId]);
   assert.equal(reopened.version, 2);
   const penalty = reopened.reward_g - 40;
-  assert.ok(penalty > 0 && penalty < 20);
+  assert.equal(penalty, 0);
   const secondRound = cli(['take', failedId, '--version', '2', ...complex, '--key', 'take-second'], '', 'D');
   assert.deepEqual(cli(['failures', failedId], '', 'D').items, []);
   assert.deepEqual(cli(['search', '缺少上下文'], '', 'D').items, []);
@@ -149,7 +149,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await click('#closedFilter');
   await check(`q('items').firstElementChild.textContent.includes('${firstRound.attempt_id}') && !q('items').textContent.includes('${secondRound.attempt_id}')`);
   await click('#items article:first-child button:last-of-type');
-  await check(`q('items').querySelector('.stack').textContent.includes('押金转赏金 · ${penalty} G') && !q('items').textContent.includes('${privateLesson}')`);
+  await check(`q('items').querySelector('.stack').textContent.includes('退还押金 · 80 G') && !q('items').textContent.includes('${privateLesson}')`);
   await click('#writeLesson');
   await check(`!q('articleForm').hidden && !q('articleBody').value && !q('articleTitle').value && !q('citeId').value && !q('shareArticle').checked`);
   await evaluate(`q('articleBody').value = '单独整理的草稿'; q('shareArticle').checked = true`);

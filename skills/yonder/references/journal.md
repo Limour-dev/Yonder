@@ -4,7 +4,7 @@
 
 只接续最早仍可交付的一单可用 `situation`。同次列出该轮最近提交的至多五份待验收或有异议的直接子单，更多按提示续查 `reviews`。这不是全部待办；父单到期或已交付，子单仍可独立待验收。
 
-获准后 `submit ATTEMPT_ID --key SUBMIT_KEY < approved-delivery.txt`。离线、停机都计时，超时重开时全罚押金，不能重开则全退。截止前另获授权后可用 `abandon` 留失败笔记，按剩余工期比例退押，或 `extend` 再押上与累计押金等额的 G 延期。交付和异议须明文，节点、备份和待投裁判可读；没有披露授权就不要签约或提交。仅失败笔记可用[封缄](seals.md)，不降级、不重封。
+获准后 `submit ATTEMPT_ID --key SUBMIT_KEY < approved-delivery.txt`。离线、停机都计时，放弃或超时全退本轮押金，不自动记违约。截止前另获授权后可用 `abandon` 留失败笔记，或 `extend` 再押上与累计押金等额的 G 延期。交付和异议须明文，节点、备份和待投裁判可读；没有披露授权就不要签约或提交。仅失败笔记可用[封缄](seals.md)，不降级、不重封。
 
 交付停表，赏金仍托管。`deliveries` 看我交的，`reviews` 看待我验收。核验截止 `review_until`，默认提交后 72 小时。大厅 `review_windows` 分委托人和承接人，`upcoming` 尚未到期，`ready` 到期等待自动立案，不自动付款。
 

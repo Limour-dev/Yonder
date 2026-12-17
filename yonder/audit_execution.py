@@ -41,20 +41,6 @@ class Attempt:
                 data['deposit_g'] == self.segments[0][2] and data['total_deposit_g'] == self.locked and
                 data['reward_g'] == reward and data['review_seconds'] == review, 'execution receipt')
 
-    def refund(self, at):
-        # Exactly one interval is current. Future deposits are entirely unused;
-        # the current segment loses ceil(amount * elapsed / duration).
-        unit = timedelta(microseconds=1)
-        remaining = self.locked
-        for start, end, amount in self.segments:
-            if at < end:
-                begin = datetime.fromisoformat(start)
-                elapsed = (datetime.fromisoformat(at) - begin) // unit
-                duration = (datetime.fromisoformat(end) - begin) // unit
-                return remaining - (amount * elapsed + duration - 1) // duration
-            remaining -= amount
-        return 0
-
 
 class Execution(Records):
     def __init__(self, db):
@@ -114,22 +100,19 @@ class Execution(Records):
         require(data['deadline_at'] == attempt.deadline, 'reopen deadline')
         if action == 'timeout':
             require(actor is None and at >= attempt.deadline, 'premature timeout')
-            ended, refund = attempt.deadline, 0
+            ended = attempt.deadline
         else:
             require(actor == attempt.worker, 'abandon actor')
-            ended, refund = at, attempt.refund(at)
+            ended = at
         until = deadline_after(ended, 604800)
         if at >= until or deadline_after(at, funding.duration_seconds) > funding.execution_until:
             require(data['state'] == 'cancelled', 'late reopen')
-            refund = attempt.locked
         else:
             require(data['state'] == 'open', 'missing reopen')
             last = datetime.fromisoformat(funding.execution_until) - timedelta(seconds=funding.duration_seconds)
             cutoff = (last + timedelta(microseconds=1)).isoformat(timespec='microseconds')
             funding.open_until = min(until, cutoff)
-        require(data['refund_g'] == refund, 'deposit split')
-        require(data['forfeit_g'] == attempt.locked - refund, 'deposit split')
-        return refund
+        require(data['refund_g'] == attempt.locked and data['forfeit_g'] == 0, 'deposit split')
 
     def grant(self, obj, actor, data, attempt, funding, accounts):
         agent, permission = data['agent_id'], data['permission']

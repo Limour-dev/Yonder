@@ -175,13 +175,13 @@ class Market(GuildTest):
         self.now = at(100, -1)
         self.reject('restricted', self.b, 'take', retry, 'again')
         self.assertFalse(self.read(self.b, 'show', **task)['eligible_to_take'])
-        self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
-        self.assert_assets(self.b, 900, frozen=100, giftable=100)
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
+        self.assert_assets(self.b, 1000, giftable=100)
         self.now = at(100)
         self.assertTrue(self.read(self.b, 'show', **task)['eligible_to_take'])
         second = self.call(self.b, 'take', retry, 'again')
-        self.assertEqual(second['reward_g'], 600)
-        self.assert_assets(self.b, 800, frozen=200, escrow=100, giftable=100)
+        self.assertEqual(second['reward_g'], 500)
+        self.assert_assets(self.b, 900, frozen=100, escrow=100, giftable=100)
         self.assert_ledger(3000)
 
     def test_restricted_publisher_can_refund_or_accept_but_not_repost(self):

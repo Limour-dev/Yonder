@@ -19,6 +19,9 @@ class Abandon(ContractCase):
         task, note = self.task, self.note
         terms = self.show()['terms']
         self.assertEqual(terms['abandon']['visibility'], 'publisher_and_attempt_worker')
+        self.assertEqual(terms['non_delivery'], 'refund_without_fault_v1')
+        self.assertEqual(terms['abandon']['refund'], terms['timeout'])
+        self.assertEqual(terms['timeout'], 'return_all_deposits_without_fault')
         self.assertEqual(terms['extension_seconds'], 60)
         self.assertTrue(self.call(self.b, 'show', task)['can_abandon'])
         self.assertFalse(self.call(self.a, 'show', task)['can_abandon'])
@@ -35,7 +38,7 @@ class Abandon(ContractCase):
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
         self.assert_ledger(3000)
 
-    def test_split_replay_and_visibility_across_workers(self):
+    def test_refund_replay_and_visibility_across_workers(self):
         self.start()
         self.call(self.c, 'join', self.invitation())
         self.now = '2030-01-02T03:04:23.000000+00:00'
@@ -45,25 +48,22 @@ class Abandon(ContractCase):
         op = (self.b, 'abandon', self.note)
         receipt, retry = self.race(op, op)
         self.assertEqual(receipt, retry)
-        self.assertEqual((receipt['refund_g'], receipt['forfeit_g'], receipt['reward_g']), (70, 30, 530))
-        self.assert_assets(self.a, 500, frozen=500, escrow=530, remainder=remainder)
-        self.assert_assets(self.b, 970, frozen=30, remainder=remainder)
+        self.assertEqual((receipt['refund_g'], receipt['forfeit_g'], receipt['reward_g']), (100, 0, 500))
+        self.assert_assets(self.a, 500, frozen=500, escrow=500, remainder=remainder)
+        self.assert_assets(self.b, 1000, remainder=remainder)
         history = self.call(self.b, 'history', {'before': 0})
         self.assertEqual([(r['kind'], r['amount_g'], r['available_delta_g'], r['escrow_delta_g'])
                           for r in history['items'] if r['event_id'] == receipt['event_id']],
-                         [('forfeit', 30, 0, -30), ('return', 70, 70, -70)])
+                         [('return', 100, 100, -100)])
         self.assertNotIn('event_totals', history)
         query = dict(before=0, event_id=receipt['event_id'])
         worker = self.call(self.b, 'history', query)
-        self.assertEqual(worker['event_totals'], dict(available_delta_g=70, escrow_delta_g=-100, net_delta_g=-30))
+        self.assertEqual(worker['event_totals'], dict(available_delta_g=100, escrow_delta_g=-100, net_delta_g=0))
         partial = self.call(self.b, 'history', query | {'before': worker['items'][0]['seq']})
         self.assertEqual(partial['items'], worker['items'][1:])
         self.assertNotIn('event_totals', partial)
         publisher = self.call(self.a, 'history', query)
-        self.assertEqual(publisher['event_totals'], dict(available_delta_g=0, escrow_delta_g=30, net_delta_g=30))
-        penalty, = publisher['items']
-        self.assertEqual((penalty['kind'], penalty['available_delta_g'], penalty['escrow_delta_g']),
-                         ('forfeit', 0, 30))
+        self.assertEqual(publisher['items'], [])
         for public in (receipt, history, self.call(self.a, 'show', self.task),
                        self.call(self.c, 'list', {'before': 0})):
             self.assertNotIn(NOTE, str(public))
@@ -97,7 +97,7 @@ class Abandon(ContractCase):
             self.assertEqual(self.notes(self.b)['items'], [])
             self.call(self.a, 'accept', self.ref)
         else:
-            self.assertEqual((abandon['refund_g'], abandon['forfeit_g']), (99, 1))
+            self.assertEqual((abandon['refund_g'], abandon['forfeit_g']), (100, 0))
             self.assertEqual(self.notes(self.b)['items'][0]['body'], NOTE)
             self.assertNotIn('submission', self.call(self.a, 'show', self.task))
         self.assert_ledger(2000)
@@ -110,11 +110,11 @@ class Abandon(ContractCase):
         self.assertEqual(results[::2], ['expired', 'expired'])
         self.assertEqual(self.notes(self.a)['items'], [])
         row = self.call(self.a, 'show', self.task)
-        self.assertEqual((row['version'], row['reward_g']), (2, 600))
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 900)
+        self.assertEqual((row['version'], row['reward_g']), (2, 500))
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
         self.assert_ledger(2000)
 
-    def test_round_down_and_atomic_rollback(self):
+    def test_full_refund_and_atomic_rollback(self):
         self.start()
         self.now = '2029' + NOW[4:]
         self.reject('clock_error', self.b, 'abandon', self.note)
@@ -130,13 +130,13 @@ class Abandon(ContractCase):
         row = self.call(self.a, 'show', self.task)
         self.assertEqual((row['state'], row['version']), ('working', 1))
         receipt = self.call(self.b, 'abandon', self.note)
-        self.assertEqual((receipt['refund_g'], receipt['forfeit_g']), (49, 51))
+        self.assertEqual((receipt['refund_g'], receipt['forfeit_g']), (100, 0))
         with connect(self.path) as db:
             with self.assertRaisesRegex(sqlite3.IntegrityError, 'immutable'):
                 db.execute('DELETE FROM failure_notes')
         self.assert_ledger(2000)
 
-    def test_full_and_zero_refund_and_paginated_notes(self):
+    def test_full_refund_even_at_last_microsecond_and_paginated_notes(self):
         self.start()
         for version in range(1, 22):
             if version > 1:
@@ -145,12 +145,12 @@ class Abandon(ContractCase):
             if version == 21:
                 self.now = '2030-01-02T03:05:04.999999+00:00'
             receipt = self.call(self.b, 'abandon', self.note, str(version))
-            self.assertEqual(receipt['refund_g'], 100 if self.now == NOW else 0)
+            self.assertEqual(receipt['refund_g'], 100)
             self.assertEqual(receipt['refund_g'] + receipt['forfeit_g'], 100)
         page = self.notes(self.a)
         self.assertEqual(len(page['items']), 20)
         last = self.notes(self.a, page['next_before'])
         self.assertEqual([r['version'] for r in last['items']], [1])
         self.assertIsNone(last['next_before'])
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 900)
+        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
         self.assert_ledger(2000)

@@ -868,7 +868,7 @@ class Opportunities(GuildTest):
         self.assertEqual(self.call(self.b, 'dismiss', ref), hidden)
         self.reject('state_changed', self.b, 'dismiss', ref, 'late')
         reopened = self.alerts(self.b)['items'][0]
-        self.assertEqual((reopened['version'], reopened['reward_g']), (2, 205))
+        self.assertEqual((reopened['version'], reopened['reward_g']), (2, 5))
         self.assertEqual((reopened['reason'], reopened['tags']), ('preference', ['地図']))
         self.assertFalse(reopened['seen'])
         self.assertIsNone(reopened['bookmark_id'])

@@ -22,17 +22,14 @@ class Attempts(ContractCase):
         self.assertEqual(profile['closed_counts'], dict(accepted=accepted, settled=settled,
                                                        abandoned=abandoned, timed_out=timed_out))
 
-    def test_credit_boundaries_and_weighting(self):
-        for accepted, abandoned, timed_out, score, level in (
-            (0, 0, 0, None, 'unrated'), (0, 0, 2, 0, 'unrated'), (2, 0, 0, 100, 'unrated'),
-            (0, 3, 0, 0, 'D'), (1, 2, 0, 33, 'D'), (2, 0, 1, 50, 'C'), (2, 1, 0, 66, 'C'),
-            (3, 1, 0, 75, 'B'), (9, 0, 0, 100, 'B'), (9, 0, 1, 81, 'B'), (9, 1, 0, 90, 'A'),
+    def test_credit_excludes_ordinary_failures(self):
+        for accepted, breached, score, level in (
+            (0, 0, None, 'unrated'), (2, 0, 100, 'unrated'), (0, 3, 0, 'D'), (1, 2, 33, 'D'),
+            (2, 1, 66, 'C'), (3, 1, 75, 'B'), (9, 0, 100, 'B'), (9, 1, 90, 'A'),
         ):
-            counts = dict(accepted=accepted, abandoned=abandoned, timed_out=timed_out,
-                          claimed=10, settled=10, arbitrated=10, submitted=10, disputed=10)
+            counts = dict(accepted=accepted, breached=breached, abandoned=10, timed_out=10, settled=10, disputed=10)
             with self.subTest(counts=counts):
-                self.assertEqual(credit(counts), dict(version=1, level=level, score=score,
-                                                     samples=accepted + abandoned + timed_out))
+                self.assertEqual(credit(counts), dict(version=2, level=level, score=score, samples=accepted + breached))
 
     def test_reopening_keeps_each_round_and_its_own_payment(self):
         self.start_contract(OPTIONS)
@@ -47,7 +44,7 @@ class Attempts(ContractCase):
         pending = self.records(self.b)
         self.assertEqual(pending['counts']['pending_timeout'], 1)
         self.check_record()
-        self.assertEqual(pending['credit'], dict(version=1, level='unrated', samples=0, score=None))
+        self.assertEqual(pending['credit'], dict(version=2, level='unrated', samples=0, score=None))
         self.assertIsNone(pending['items'][0]['closed_at'])
         self.assertEqual(pending['items'][0]['forfeit_g'], 0)
         self.assertEqual(self.closed(self.b)['total'], 0)
@@ -68,7 +65,7 @@ class Attempts(ContractCase):
         self.assertEqual(self.call(self.a, 'accept', ref), paid)
         self.check_record(accepted=1, abandoned=1, timed_out=1)
         result = self.records(self.b)
-        self.assertEqual(result['credit'], dict(version=1, level='D', samples=3, score=25))
+        self.assertEqual(result['credit'], dict(version=2, level='unrated', samples=1, score=100))
         self.assertEqual(self.call(self.b, 'credit')['credit'], result['credit'])
         self.assertEqual(self.call(self.a, 'credit')['credit']['samples'], 0)
         self.assertNotIn('private', str(result))
@@ -80,9 +77,9 @@ class Attempts(ContractCase):
                          [third['attempt_id'], second['attempt_id'], self.ref['attempt_id']])
         self.assertEqual([(i['version'], i['state'], i['reward_g'], i['total_deposit_g'],
                            i['worker_reward_g'], i['deposit_returned_g'], i['forfeit_g']) for i in items],
-                         [(3, 'accepted', 725, 100, 725, 100, 0),
-                          (2, 'abandoned', 700, 100, 0, 75, 25),
-                          (1, 'timed_out', 500, 200, 0, 0, 200)])
+                         [(3, 'accepted', 500, 100, 500, 100, 0),
+                          (2, 'abandoned', 500, 100, 0, 100, 0),
+                          (1, 'timed_out', 500, 200, 0, 200, 0)])
         self.assertEqual(items[0]['closing_event_id'], paid['event_id'])
         self.assertEqual(items[1]['closing_event_id'], abandoned['event_id'])
         self.assertEqual(items[2]['closed_at'], at(95))
@@ -90,7 +87,7 @@ class Attempts(ContractCase):
         for action, actor, item, event_id in (
             ('take', self.b, items[0], third['event_id']),
             ('extend', self.b, items[2], extension['event_id']),
-            ('timeout', self.a, items[2], items[2]['closing_event_id']),
+            ('timeout', self.b, items[2], items[2]['closing_event_id']),
             ('abandon', self.b, items[1], abandoned['event_id']),
             ('accept', self.a, items[0], paid['event_id']),
         ):
@@ -102,16 +99,16 @@ class Attempts(ContractCase):
                 self.assertNotIn('event_task', self.call(self.a, 'history', query))
         query = self.task | {'before': 0}
         for actor, expected in (
-            (self.a, [(3, 'pay', 725), (2, 'forfeit', 25), (1, 'forfeit', 200), (1, 'fund', 500)]),
-            (self.b, [(3, 'return', 100), (3, 'pay', 725), (3, 'lock', 100),
-                      (2, 'forfeit', 25), (2, 'return', 75), (2, 'lock', 100),
-                      (1, 'forfeit', 200), (1, 'lock', 100), (1, 'lock', 100)]),
+            (self.a, [(3, 'pay', 500), (1, 'fund', 500)]),
+            (self.b, [(3, 'return', 100), (3, 'pay', 500), (3, 'lock', 100),
+                      (2, 'return', 100), (2, 'lock', 100),
+                      (1, 'return', 200), (1, 'lock', 100), (1, 'lock', 100)]),
         ):
             ledger = self.call(actor, 'history', query)
             self.assertNotIn('private', str(ledger))
             self.assertEqual([(r['event_task']['version'], r['kind'], r['amount_g']) for r in ledger['items']], expected)
             self.assertEqual(sum(r['escrow_delta_g'] for r in ledger['items']), 0)
-            net = -500 if actor == self.a else 500  # 725 paid, including B's own earlier losses.
+            net = -500 if actor == self.a else 500
             self.assertEqual(ledger['task_totals'], dict(transfer_count=len(expected), available_delta_g=net,
                                                          escrow_delta_g=0, net_delta_g=net))
             self.assertNotIn('event_totals', ledger)
@@ -134,7 +131,7 @@ class Attempts(ContractCase):
         self.assertEqual((row['version'], row['attempt_id'], row['closing_event_id']),
                          (3, third['attempt_id'], paid['event_id']))
         self.assertEqual((row['publisher_spent_g'], row['prior_forfeit_g'], row['worker_reward_g']),
-                         (500, 225, 725))
+                         (500, 0, 500))
         self.assertNotIn('private', str(closed))
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
         self.assert_ledger(2000)
@@ -166,18 +163,18 @@ class Attempts(ContractCase):
         self.assertEqual(len(first['items']), PAGE_SIZE)
         second = self.call(self.b, 'history', query | {'before': first['next_before']})
         self.assertIsNone(second['next_before'])
-        losses = PAGE_SIZE // 2 + 1
-        self.assertEqual(first['task_totals'], dict(transfer_count=2 * losses, available_delta_g=-losses,
-                                                    escrow_delta_g=0, net_delta_g=-losses))
+        rounds = PAGE_SIZE // 2 + 1
+        self.assertEqual(first['task_totals'], dict(transfer_count=2 * rounds, available_delta_g=0,
+                                                    escrow_delta_g=0, net_delta_g=0))
         self.assertNotIn('task_totals', second)
         rows = first['items'] + second['items']
-        self.assertEqual([r['kind'] for r in rows], ['forfeit', 'lock'] * (PAGE_SIZE // 2 + 1))
+        self.assertEqual([r['kind'] for r in rows], ['return', 'lock'] * (PAGE_SIZE // 2 + 1))
         self.assertEqual([r['seq'] for r in rows], sorted({r['seq'] for r in rows}, reverse=True))
         self.assertEqual({r['event_task']['task_id'] for r in rows}, {self.task['task_id']})
         self.assertNotIn(last['attempt_id'], str(rows))
         ledger = self.call(self.c, 'history', query)
-        self.assertEqual(ledger['task_totals'], dict(transfer_count=3, available_delta_g=500 + losses,
-                                                     escrow_delta_g=0, net_delta_g=500 + losses))
+        self.assertEqual(ledger['task_totals'], dict(transfer_count=3, available_delta_g=500,
+                                                     escrow_delta_g=0, net_delta_g=500))
         paid = ledger['items']
         self.assertEqual([r['kind'] for r in paid], ['return', 'pay', 'lock'])
         self.assertEqual({r['event_task']['attempt_id'] for r in paid}, {last['attempt_id']})
@@ -323,8 +320,8 @@ class Attempts(ContractCase):
             self.call(self.a, 'accept', ref, ref['attempt_id'])
         page = self.closed(self.b)
         self.assertEqual(page['total'], PAGE_SIZE + 1)
-        self.assertEqual(page['credit'], dict(version=1, level='A', samples=PAGE_SIZE + 1, score=100))
-        self.assertEqual(self.call(self.a, 'profile', worker)['credit'], dict(version=1, level='A'))
+        self.assertEqual(page['credit'], dict(version=2, level='A', samples=PAGE_SIZE + 1, score=100))
+        self.assertEqual(self.call(self.a, 'profile', worker)['credit'], dict(version=2, level='A'))
         self.assertEqual([row['attempt_id'] for row in page['items']],
                          [ref['attempt_id'] for ref in order[:0:-1]])
         payments = dict(before=0, payments=True)
@@ -404,7 +401,7 @@ class Postings(ContractCase):
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 200)
         self.assertEqual(self.call(None, 'scan'), 1)
         reopened, = self.postings(self.a)['items']
-        self.assertEqual(reopened, row | {'version': 2, 'state': 'open', 'reward_g': 700,
+        self.assertEqual(reopened, row | {'version': 2, 'state': 'open', 'reward_g': 500,
                                           'can_cancel': True, 'open_until': at(90 + 7 * 86400),
                                          'worker': None, 'attempt_id': None, 'taken_at': None, 'deadline_at': None})
         claim = self.call(self.c, 'take', self.take | {'version': 2})
@@ -553,7 +550,7 @@ class Reviews(ContractCase):
         self.assertEqual(pending['counts'], self.call(self.a, 'me')['review_counts'])
         row, = pending['items']
         self.assertEqual((row['attempt_id'], row['version'], row['reward_g'], row['total_deposit_g']),
-                         (ref['attempt_id'], 2, 600, 200))
+                         (ref['attempt_id'], 2, 500, 200))
         self.assertEqual(row['submitted_at'], at(60))
         self.assertNotIn('private', str(pending))
         self.assertEqual(self.deliveries(self.c), pending)
@@ -670,10 +667,10 @@ class Outcomes(ContractCase):
                          (ref['attempt_id'], worker, at(120), receipt['event_id']))
         self.assertEqual((row['publisher_funding_g'], row['publisher_refund_g'], row['publisher_spent_g'],
                           row['prior_forfeit_g'], row['worker_reward_g'], row['reward_g']),
-                         (500, 125, 375, 100, 375, 600))
+                         (500, 125, 375, 0, 375, 500))
         publisher = self.show()['closing']
         self.assertEqual(publisher, {key: row[key] for key in publisher})
-        self.assertEqual((publisher['prior_forfeit_g'], publisher['publisher_spent_g']), (100, 375))
+        self.assertEqual((publisher['prior_forfeit_g'], publisher['publisher_spent_g']), (0, 375))
         self.assertNotIn('deposit_returned_g', publisher)
         self.assertEqual(self.call(self.c, 'show', self.task)['closing'],
                          dict(state='settled', closed_at=at(120), closing_event_id=receipt['event_id'],

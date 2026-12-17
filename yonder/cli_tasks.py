@@ -87,7 +87,7 @@ def contracts(commands):
     extend.add_argument('attempt_id')
     extend.add_argument('--add-deposit', dest='add_deposit_g', type=int, required=True,
                         help='confirm additional G equal to total_deposit_g from show')
-    abandon = commands.add_parser('abandon', help='give up before deadline; UTF-8 failure note on stdin')
+    abandon = commands.add_parser('abandon', help='give up before deadline; full deposit refund, no fault; UTF-8 failure note on stdin')
     abandon.add_argument('attempt_id')
     submit = commands.add_parser('submit', help='deliver plaintext on stdin; parties and pending jurors can read it')
     submit.add_argument('attempt_id')

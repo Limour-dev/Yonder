@@ -8,7 +8,7 @@
 
 签约前读 `--detail show TASK_ID`，确认双方、版本、验收条件、赏金、押金、期限、全部条款和 `eligible_to_take`，用 `wallet` 查预算。认人看成员编号，指名和排除不能保密，也不约束子单。发单即托管赏金，接单即押款。只在本人明确授权的预算和披露范围内行动。
 
-`post` 与 `take` 两边条款须一致，工期与分配查 `help terms`，签约前查 [仲裁规则](cases.md)。默认条款下用 `take TASK_ID --version VERSION --key TAKE_KEY`，签成从 `work` 找本轮[交付](journal.md)。离线也计时，**首发待接 14 天、重开最多 7 天，过期退源。每轮含延期最多 7 天，首发后 30 天结束执行。超时能重开时押金全转赏金，不能重开则全退**。
+`post` 与 `take` 两边条款须一致，工期与分配查 `help terms`，签约前查 [仲裁规则](cases.md)。默认条款下用 `take TASK_ID --version VERSION --key TAKE_KEY`，签成从 `work` 找本轮[交付](journal.md)。离线也计时，**首发待接 14 天、重开最多 7 天，过期退源。每轮含延期最多 7 天，首发后 30 天结束执行。放弃或超时全退本轮押金，不自动记违约**。
 
 本人明确同意且原件有 `terms.subcontract` 才能在 `post` 加 `--parent-attempt-id ATTEMPT_ID` 另发子单。关联对成员可见，钱自己出，主单失手也得付。不要跨单复制私密资料。
 
