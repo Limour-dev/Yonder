@@ -6,7 +6,7 @@
 
 仅供隔离演练。用近期 Docker Engine（建议 28+）与 `docker compose` 插件，在仓库根目录、独立项目名和全新命名卷上操作。确认 Docker 指向本地受信引擎，端口 8787 空闲；不要用主机网络、共享容器网络或公网映射。**不要在宿主直接使用 `--container`**，它会监听所有 IPv4 接口。
 
-**自动演练（可选）**：Linux 本地 Unix 套接字环境下，准备好 Python 3.11+、SQLite 3.37+ 并安装 `requirements.txt`，运行 `python3 -m tests.compose_smoke`。首次构建需拉取基础镜像。脚本独立生成 `yonder-drill-…` 项目名，完成交易、容器重建、在线备份、重启保护和宿主恢复，结束时清理该项目的容器、网络、卷和本地构建镜像。若强制中断，按输出的随机项目名核实残留资源，不要清理其他公会。
+**自动演练（可选）**：Linux 本地 Unix 套接字环境下，准备好 Python 3.11+、SQLite 3.37+ 并安装 `requirements.txt`，运行 `python3 -m tests.compose_smoke`。首次构建需拉取基础镜像。脚本独立生成 `yonder-drill-…` 项目名，完成交易、容器重建、在线备份、重启保护、宿主只读检查和卷内移交恢复，结束时清理该项目的容器、网络、卷和本地构建镜像。若强制中断，按输出的随机项目名核实残留资源，不要清理其他公会。
 
 ## 首次启动
 
@@ -40,10 +40,12 @@ docker compose exec -T guild python -m yonder.server backup /data/guild /data/sn
 docker compose cp guild:/data/snapshot-1 "$HOME/yonder-m1/snapshot-1"
 docker compose down
 python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
-python3 -m yonder.server serve "$HOME/yonder-m1/snapshot-1"
+docker compose run --rm -T guild inspect /data/guild
+# 按恢复指南逐项核对，原库和目标都保持停服，确认后才移交
+docker compose run --rm -T guild handover /data/guild /data/snapshot-1
 ```
 
-按[备份和恢复](recovery.md)核对恢复结果；若验收由 CLI 发起，可用原键原参数重放并核对余额不变。快照与卷会分叉，不要让两边继续收单。
+宿主导出只用于保管和检查，不作为写入者。按[移交写入权](recovery.md#移交写入权)核实成功后，在隔离演练用的 Compose 覆盖配置中将 `guild` 的 `command` 设为 `["serve", "/data/snapshot-1", "--container"]`，用该配置重新 `up -d --wait`。这里假定没有在途计时；有则另按[停机计时说明](timed.md#重启与恢复)核实补时，不能将补时参数固化到后续重启。旧 `/data/guild` 不再可启动。若验收由 CLI 发起，可用原键原参数重放并核对余额不变。
 
 ## 委托发现隔离演练
 

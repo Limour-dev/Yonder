@@ -123,6 +123,7 @@ IMPACT = {
     **{f'yonder/cli_{name}.py': CLIENTS for name in ('member', 'pages', 'social', 'tasks')},
     'yonder/archive.py': {'tests.test_archive', 'tests.test_backup.BackupPublication'},
     'yonder/server.py': SERVER,
+    'yonder/ownership.py': SERVER | AUDIT,
     'yonder/sessions.py': SERVER,
     'yonder/writer.py': SERVER,
     'yonder/httpd.py': CLIENTS | {'tests.test_server'},

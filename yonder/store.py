@@ -72,6 +72,9 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
             transfer(db, seed, 'seed_fund', PUBLIC_FUND, ISSUANCE, PUBLIC_FUND, public_fund_g)
         check_database(db)
         db.commit()
+        node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
+    from . import ownership
+    ownership.initialize(directory, f'{node:016x}', f'{guild:016x}')
 
 
 def check_database(db):

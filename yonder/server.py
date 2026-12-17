@@ -18,7 +18,7 @@ from .limits import Buckets, client_address
 from .opportunities import open_clock_ok, priority_active
 from .common import epoch_ms
 from .outages import Guard, project, tick
-from . import rpc
+from . import ownership, rpc
 from .sealed import node_private_key
 from .service import execute
 from .sessions import READ_ACTIONS, ReadSessions
@@ -218,9 +218,14 @@ class GuildServer:
                 print('timer storage error:', getattr(err, 'sqlite_errorname', 'unknown'), file=sys.stderr)
 
     async def serve(self, bind, port, *, resume_timers=False, outage_start=None):
+        with ownership.exclusive(self.directory):
+            await self._serve(bind, port, resume_timers, outage_start)
+
+    async def _serve(self, bind, port, resume_timers, outage_start):
         # Check the actual recovery directory before binding or running any settlement.
         self.worker.clock = Guard(utc_now())
         report = await asyncio.to_thread(inspect_guild, self.directory)
+        ownership.require_active(self.directory, report)
         timers = ('timers', 'waiting_timers', 'reviews', 'arbitration_timers', 'bounty_timers')
         if (any(report[key]['active_count'] for key in timers) or resume_timers or outage_start is not None) and not (
                 resume_timers and outage_start):
@@ -396,6 +401,9 @@ def main():
     save = commands.add_parser('backup', help='snapshot database into a NEW directory')
     save.add_argument('directory', type=Path)
     save.add_argument('target', type=Path)
+    move = commands.add_parser('handover', help='retire a stopped original and activate its exact restored copy')
+    move.add_argument('directory', type=Path, help='intact original guild directory')
+    move.add_argument('target', type=Path, help='isolated replacement directory')
     args = parser.parse_args()
     try:
         if args.action == 'init':
@@ -409,6 +417,8 @@ def main():
             sys.stdout.buffer.write(encode(report) + b'\n')
         elif args.action == 'backup':
             backup(args.directory, args.target)
+        elif args.action == 'handover':
+            ownership.handover(args.directory, args.target)
         else:
             receiver = None
             if args.rpc_fingerprint is not None and args.rpc_home is None:

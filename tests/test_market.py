@@ -672,6 +672,7 @@ class MarketCLI(ClientCase):
         snapshot = self.root / 'awarded'
         self.server_command('backup', self.guild, snapshot)
         self.stop()
+        self.server_command('handover', self.guild, snapshot)
         self.start(snapshot)
         self.assertEqual(self.cli('A', *award), receipt)
         self.assertEqual(self.cli('A', 'ubi')['owned_g'], 950)

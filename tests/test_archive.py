@@ -14,8 +14,9 @@ from unittest.mock import patch
 from cryptography.exceptions import InvalidTag
 
 from tests.client import ClientCase
-from yonder import archive, audit, store
+from yonder import archive, audit, ownership, store
 from yonder.common import iso_time
+from yonder.server import inspect_guild
 
 
 class Publication(unittest.TestCase):
@@ -85,9 +86,73 @@ class Publication(unittest.TestCase):
         self.assertEqual(list(self.target.iterdir()), [self.target / store.DB_NAME])
         self.assertFalse(list(self.guild.glob('.yonder-backup-*')))
 
+    def test_interrupted_retirement_only_finishes_to_prepared_copy(self):
+        archive.restore(self.good, self.target, self.home, self.digest)
+        alternate = self.root / 'alternate'
+        store.backup(self.guild, alternate)
+        sync = store.sync_directory
+
+        def fail_retirement(directory):
+            if directory == self.guild:
+                raise OSError('retirement not synced')
+            sync(directory)
+
+        with patch.object(store, 'sync_directory', fail_retirement):
+            with self.assertRaisesRegex(OSError, 'not synced'):
+                ownership.handover(self.guild, self.target)
+        for directory in self.guild, self.target, alternate:
+            with self.assertRaisesRegex(ValueError, 'no active writer'):
+                ownership.require_active(directory, inspect_guild(directory))
+        with self.assertRaisesRegex(ValueError, 'no matching writer'):
+            ownership.handover(self.guild, alternate)
+        ownership.handover(self.guild, self.target)
+        ownership.handover(self.guild, self.target)  # lost success response
+        ownership.require_active(self.target, inspect_guild(self.target))
+        ownership.handover(self.target, alternate)
+        with self.assertRaisesRegex(ValueError, 'no matching writer'):
+            ownership.handover(self.guild, self.target)  # must not reactivate a retired successor
+        ownership.require_active(alternate, inspect_guild(alternate))
+
 
 class ArchiveRecovery(ClientCase):
     command = [sys.executable, '-m', 'yonder.archive']
+
+    def test_running_writer_blocks_restart_and_handover_even_without_timers(self):
+        target = self.root / 'restored'
+        self.server_command('backup', self.guild, target)
+        self.assert_serve_refused(self.guild, b'writer already running')
+        with self.assertRaisesRegex(ValueError, 'writer already running'):
+            ownership.handover(self.guild, target)
+        self.stop()
+        clone = self.root / 'clone'
+        shutil.copytree(self.guild, clone)
+        self.assert_serve_refused(clone, b'no active writer authority')
+        with self.assertRaisesRegex(ValueError, 'no matching writer'):
+            ownership.handover(clone, target)
+        self.server_command('handover', self.guild, target)
+        self.assert_serve_refused(self.guild, b'no active writer authority')
+        self.start(target)
+        self.assertEqual(self.http('/')[0], 200)
+
+    def test_crash_after_unrelated_wal_commit_invalidates_restoration(self):
+        self.cli('A', 'join', '', self.guild / 'root.invite')
+        older = self.root / 'older'
+        self.server_command('backup', self.guild, older)
+        main = self.guild / store.DB_NAME
+        before = main.read_bytes()
+        args = ('chat', '--key', 'last')
+        receipt = self.cli('A', *args, body=b'after backup')
+        self.stop()  # kill before clean shutdown/checkpoint
+        self.assertEqual(main.read_bytes(), before)
+        self.assertGreater((self.guild / (store.DB_NAME + '-wal')).stat().st_size, 0)
+        with self.assertRaisesRegex(ValueError, 'recovery point differs'):
+            ownership.handover(self.guild, older)
+        self.assert_serve_refused(older, b'no active writer authority')
+        latest = self.root / 'latest'
+        self.server_command('backup', self.guild, latest)
+        self.server_command('handover', self.guild, latest)
+        self.start(latest)
+        self.assertEqual(self.cli('A', *args, body=b'after backup'), receipt)
 
     def test_scheduled_archive_and_isolated_restart(self):
         offline = self.root / 'offline'
@@ -155,8 +220,21 @@ class ArchiveRecovery(ClientCase):
         self.assertEqual(report['waiting_timers']['escrow_g'], 100)
         with store.connect(target, readonly=True) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM memories').fetchone()[0], 0)
+        # An authentic older package passes every archive check with its own receipt.
+        # It has no timers, but must not resurrect a credential or forgotten memory.
+        earlier = self.root / 'earlier'
+        archive.restore(vault / stale / archive.NAME, earlier, offline, stale)
+        self.assertEqual(self.inspect(earlier, *options)['credential_states'][old], 'active')
+        self.assert_serve_refused(earlier, b'no active writer authority')
+        with self.assertRaisesRegex(ValueError, 'recovery point differs'):
+            ownership.handover(self.root / 'retired', earlier)
+        self.assert_serve_refused(target, b'no active writer authority', '--resume-timers', '--outage-start', start)
+        self.server_command('handover', self.root / 'retired', target)
         self.assert_resume_required(target)
         self.start(target, '--resume-timers', '--outage-start', start)
+        self.assert_serve_refused(self.root / 'retired', b'no active writer authority',
+                                  '--resume-timers', '--outage-start', start)
+        self.assertEqual(self.inspect(self.root / 'retired')['outages']['intervals'], 0)
         self.cli('old', 'me', error='unauthorized')
         self.assertFalse(self.cli('A', 'memory')['items'])
         self.assertEqual(self.cli('A', *args), post)

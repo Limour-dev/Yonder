@@ -8,6 +8,8 @@ import subprocess
 import unittest
 
 from tests import test_cli
+from yonder.common import iso_time
+from yonder.store import utc_now
 
 
 class ComposeRecovery(test_cli.Recovery):
@@ -64,10 +66,23 @@ class ComposeRecovery(test_cli.Recovery):
 
     def stop_and_inspect(self):
         self.compose('down')  # keep the named volume; no listener during inspection
+        self.interrupted = iso_time(utc_now())
         refused = self.compose('run', '--rm', '-T', 'guild', check=False)
         self.assertEqual(refused.returncode, 1)
         self.assertIn('--resume-timers', refused.stderr)
         return json.loads(self.compose('run', '--rm', '-T', 'guild', 'inspect', '/data/guild').stdout)
+
+    def activate(self, snapshot):
+        # The host export is for offline inspection only. Transfer authority within
+        # the persistent volume, not into a clone of the writer's state file.
+        self.compose('run', '--rm', '-T', 'guild', 'handover', '/data/guild', '/data/snapshot')
+        refused = self.compose('run', '--rm', '-T', 'guild', check=False)
+        self.assertIn('no active writer authority', refused.stderr)
+        command = ['serve', '/data/snapshot', '--container', '--resume-timers', '--outage-start', self.interrupted]
+        override = self.root / 'recovery.json'
+        override.write_text(json.dumps({'services': {'guild': {'command': command}}}))
+        self.command.extend(['-f', override])
+        self.up()
 
 
 if __name__ == '__main__':

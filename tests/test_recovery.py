@@ -71,6 +71,7 @@ class NodeRecovery(RecoveryCase):
         # Retry from a new copy of the last good backup, never by editing the failed one.
         restored.rename(self.root / 'quarantine')
         retry = self.restore(good)
+        self.server_command('handover', self.guild, retry)
         self.assert_resume_required(retry)
         self.start(retry, '--resume-timers')
         self.stop()
@@ -148,6 +149,11 @@ class NodeRecovery(RecoveryCase):
             self.assertEqual(before, current | {'as_of': before['as_of']})
 
         check_unsettled(restored)
+        # Even explicit timer consent cannot release overdue escrow from an unverified copy.
+        self.assert_serve_refused(stale, b'no active writer authority', '--resume-timers',
+                                  '--outage-start', '2020-07-01T00:00:00.000+00:00')
+        self.assertEqual(self.inspect(stale)['timers']['due_deposit_g'], 100)
+        self.server_command('handover', self.guild, restored)
         self.assert_resume_required(restored)
         check_unsettled(restored)
         self.start(restored, '--resume-timers')
@@ -238,6 +244,7 @@ class EncryptedRecovery(RecoveryCase):
         options = ('--rpc-home', home, '--rpc-fingerprint', fp)
         self.assert_serve_refused(restored, b'fingerprint mismatch', '--resume-timers',
                                   '--rpc-home', home, '--rpc-fingerprint', '')
+        self.server_command('handover', self.guild, restored)
         self.assert_resume_required(restored, *options)
         after = self.inspect(restored)
         self.assertEqual(after, before | {'as_of': after['as_of']})

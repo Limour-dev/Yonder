@@ -113,6 +113,7 @@ class TwoClients(ClientCase):
         snapshot = self.root / name
         self.server_command('backup', self.guild, snapshot)
         self.stop()
+        self.server_command('handover', self.guild, snapshot)
         self.guild = snapshot
         self.start(snapshot, *options)
 
@@ -1000,6 +1001,10 @@ class Recovery(ClientCase):
     def backup(self, snapshot):
         self.server_command('backup', self.guild, snapshot)
 
+    def activate(self, snapshot):
+        self.server_command('handover', self.guild, snapshot)
+        self.start(snapshot, '--resume-timers')
+
     def stop_and_inspect(self):
         self.stop()
         self.assert_resume_required(self.guild)
@@ -1082,7 +1087,7 @@ class Recovery(ClientCase):
             self.assertEqual(report['timers'], dict(active_count=1, active_deposit_g=100,
                                                     earliest_deadline_at=claim['deadline_at'],
                                                     due_count=0, due_deposit_g=0))
-        self.start(snapshot, '--resume-timers')
+        self.activate(snapshot)
         verify_settlement(records)
         self.assertEqual(self.cli('B', 'show', timed)['attempt_id'], claim['attempt_id'])
         self.check_funds(300, 1400, 300)

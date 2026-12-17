@@ -116,6 +116,7 @@ class RotateCLI(ClientCase):
         snapshot = self.root / 'snapshot'
         self.server_command('backup', self.guild, snapshot)
         self.stop()
+        self.server_command('handover', self.guild, snapshot)
         self.start(snapshot, '--resume-timers')
         accept = ('accept', attempt, '--key', 'a')
         for args in [('me',), ('reviews',), ('show', task), join, post, rotate, accept]:

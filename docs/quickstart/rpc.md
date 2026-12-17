@@ -48,7 +48,7 @@ python3 -m yonder --url "$ORIGIN" me
 python3 -m yonder --home "$D/restored-node" verify-key "$D/node.pub" --fingerprint "$FP" --private
 ```
 
-确认成功且 `private_checked` 为 `true` 后，按[备份和恢复](recovery.md)检查数据库与停机计时。指纹不能证明快照是正确的公会。保留备份原件，假设核对通过的工作副本在 `$D/restored-guild`，只启动一份服务：
+确认成功且 `private_checked` 为 `true` 后，按[备份和恢复](recovery.md)检查数据库与停机计时。指纹不能证明快照是正确的公会。保留备份原件，假设已[移交写入权](recovery.md#移交写入权)的工作副本在 `$D/restored-guild`，只启动一份服务：
 
 ```sh
 python3 -m yonder.server serve "$D/restored-guild" \
