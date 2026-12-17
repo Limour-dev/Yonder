@@ -2,7 +2,7 @@
 
 import json
 
-from .common import deadline_after
+from .common import deadline_after, encode
 from . import jury_pool
 from .store import Problem
 
@@ -22,7 +22,8 @@ def describe(terms):
     terms['arbitration'].update(
         when='automatic_on_dispute_or_review_expiry', consent='volunteers_at_draw',
         evidence='plaintext_submission_objection_and_on_appeal_appeal_reason', recusal='any_pending_seat',
-        vote='one_final_refund_amount_and_reason_per_juror', zero_refund_vote='full_performance_including_extras',
+        majority='two_matching_performance_initial_pay_ordered_license_items_liability_and_deduction',
+        extras='full_performance_only', liability='intentional_false_delivery_only_on_rejection_no_deduction',
         appeal='either_party_once_after_first_majority_split_or_expiry_before_deadline',
         disclosure='ballots_to_parties_after_each_decision_or_split',
         release='auto_unappealed_majority_at_appeal_until_or_immediate_new_panel_majority',
@@ -76,16 +77,30 @@ def recuse(db, actor, data, event, now):
     return {'case_id': case, 'juror_id': actor, 'reserve_id': successor}
 
 
-def vote(db, actor, data, event, rules, now):
+def delivery_verdict(data, initial):
+    performance, liability = data['performance'], data['liability']
+    items = data.get('license_items', [])
+    paid = initial - data['publisher_refund_g']
+    if not ((performance == 'full' and paid == initial and not items and liability == 'none') or
+            (performance == 'partial' and paid > 0 and items and liability == 'none') or
+            (performance == 'rejected' and not paid and not items and liability in ('none', 'intentional_false'))):
+        raise Problem('invalid_fields', 'check performance, refund, license items and liability together')
+    return dict(performance=performance, initial_paid_g=paid, license_items=items, liability=liability, deduction_g=0)
+
+
+def vote(db, actor, data, event, rules, now, verdict):
     """Count only this case's votes. Only a final majority can release escrow."""
     attempt, case, refund = data['attempt_id'], data['case_id'], data['publisher_refund_g']
     current = pending_seat(db, actor, attempt, now)
     if not current or current['case_id'] != case:
         raise Problem(*CONFLICT)
-    db.execute('INSERT INTO ballots VALUES (?,?,?,?,?)', (attempt, actor, event, refund, data['body']))
-    count, matches = db.execute('''SELECT count(*),sum(b.publisher_refund_g=?) FROM arbitration_seats s
+    # The initial stake is fixed for this attempt, so initial_paid_g also fixes the refund.
+    # Reasons stay independent; no field-by-field majorities.
+    ballot = encode(verdict).decode()
+    db.execute('INSERT INTO ballots VALUES (?,?,?,?,?,?)', (attempt, actor, event, refund, ballot, data['body']))
+    count, matches = db.execute('''SELECT count(*),sum(b.verdict=?) FROM arbitration_seats s
         JOIN ballots b USING(attempt_id,juror) WHERE s.attempt_id=? AND s.case_id=?''',
-        (refund, attempt, case)).fetchone()
+        (ballot, attempt, case)).fetchone()
     if matches < 2 and count < 3:
         return False
     if not db.execute('SELECT 1 FROM appeals WHERE attempt_id=?', (attempt,)).fetchone():
@@ -93,6 +108,13 @@ def vote(db, actor, data, event, rules, now):
                    (attempt, case, event, refund if matches == 2 else None, deadline_after(now, rules['appeal_seconds'])))
         return False
     return matches == 2
+
+
+def initial_award(db, attempt):
+    # Only a majority points to a winning ballot; the third vote of a split is not an award.
+    row = db.execute('''SELECT b.verdict FROM initial_decisions i JOIN ballots b ON b.event_id=i.decision_id
+                        WHERE i.attempt_id=? AND i.publisher_refund_g IS NOT NULL''', (attempt,)).fetchone()
+    return json.loads(row[0]) if row else None
 
 
 def initial_result(db, attempt, at):
@@ -118,9 +140,10 @@ def appeal(db, data, event, now, deadline):
 
 
 def ballots(db, attempt, case):
-    return [dict(b) for b in db.execute('''SELECT b.juror,b.event_id,b.publisher_refund_g,b.body,e.created_at
+    rows = db.execute('''SELECT b.juror,b.event_id,b.publisher_refund_g,b.verdict,b.body,e.created_at
         FROM arbitration_seats s JOIN ballots b USING(attempt_id,juror) JOIN events e ON e.id=b.event_id
-        WHERE s.attempt_id=? AND s.case_id=? ORDER BY b.rowid''', (attempt, case))]
+        WHERE s.attempt_id=? AND s.case_id=? ORDER BY b.rowid''', (attempt, case))
+    return [dict(b) | {'verdict': json.loads(b['verdict'])} for b in rows]
 
 
 def details(db, row, actor, now):
@@ -153,6 +176,8 @@ def details(db, row, actor, now):
     first = initial_result(db, attempt, row['completed_at'] or now)
     if first:
         info['initial'] = dict(first) | {'expired': bool(first['expired'])}
+        if first['publisher_refund_g'] is not None:
+            info['initial']['verdict'] = initial_award(db, attempt)
         if first['case_id'] != case['case_id']:
             if not first['expired']:
                 info['initial']['ballots'] = ballots(db, attempt, first['case_id'])
@@ -164,9 +189,12 @@ def details(db, row, actor, now):
     elif row['auto_release']['due']:
         status = 'pending_release'
     info.update(status=status, vote_count=len(votes))
-    if status == 'awarded' and first and case['case_id'] != first['case_id']:
-        winner = db.execute('SELECT result FROM events WHERE id=?', (row['closing']['closing_event_id'],)).fetchone()
-        info['upheld_initial'] = json.loads(winner[0])['case_id'] == first['case_id']
+    if status == 'awarded':
+        winner, = db.execute('SELECT result FROM events WHERE id=?', (row['closing']['closing_event_id'],)).fetchone()
+        award = json.loads(winner)
+        info['verdict'] = award['verdict']
+        if first and case['case_id'] != first['case_id']:
+            info['upheld_initial'] = award['case_id'] == first['case_id']
     current_award = status == 'awarded' and not info.get('upheld_initial')
     if current_award or len(votes) == 3 or (first and not first['expired'] and first['case_id'] == case['case_id']):
         info['ballots'] = votes

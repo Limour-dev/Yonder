@@ -194,7 +194,7 @@ class Giving(GuildTest):
 
     def setUp(self):
         super().setUp()
-        self.add_jury()
+        self.jurors = list(self.add_jury().values())
         self.peer = self.call(self.b, 'me')['member_id']
         self.task = dict(task_id=self.call(self.a, 'post', POST | DURATION)['task_id'])
         self.first = self.task | dict(version=1, amount_g=70)
@@ -203,6 +203,28 @@ class Giving(GuildTest):
         snapshot = self.path.parent / name
         backup(self.path, snapshot)
         self.path = snapshot
+
+    def test_zero_refund_partial_verdict_returns_sponsorship_without_full_credit(self):
+        self.call(self.c, 'join', self.invitation())
+        self.call(self.c, 'sponsor', self.first)
+        take = self.call(self.b, 'take', self.task | DURATION | dict(version=2))
+        ref = dict(attempt_id=take['attempt_id'])
+        self.call(self.b, 'submit', ref | dict(body='a, b'))
+        case = self.call(self.a, 'dispute', ref | dict(body='b missing source'))
+        vote = ref | dict(case_id=case['case_id'], publisher_refund_g=0, liability='none', body='why')
+        first, second, third = self.jurors
+        self.call(first, 'vote', vote | dict(performance='full'))
+        partial = vote | dict(performance='partial', license_items=['a'])
+        self.call(second, 'vote', partial)
+        self.call(third, 'vote', partial)
+        preview = self.call(self.a, 'show', self.task)['auto_release']
+        self.assertEqual((preview['worker_reward_g'], preview['extras_refund_g']), (500, 70))
+        self.now = at(172800)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assert_assets(self.b, 1500, giftable=600)
+        self.assert_assets(self.c, 1000, giftable=100)
+        self.assertEqual(self.read(self.b, 'credit')['credit']['samples'], 0)
+        self.assert_ledger(6000)
 
     def test_timeout_refund_keeps_assets_above_income_limit_even_after_sponsorship_payment(self):
         self.call(self.c, 'join', self.invitation())

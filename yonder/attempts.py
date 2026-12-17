@@ -127,11 +127,12 @@ def credit(counts):
 
 
 def worker_credit(db, actor, counts):
-    # Only an award of full performance counts, never a zero-refund settlement.
-    full, = db.execute('''SELECT count(*) FROM events t JOIN events r ON r.object_id=t.object_id
-                          WHERE t.actor=? AND t.action='take' AND r.action='award-dispute'
-                            AND json_extract(r.result,'$.publisher_refund_g')=0''', (actor,)).fetchone()
-    return credit(dict(accepted=counts['accepted'], awarded_full=full))
+    # Count only the final system award, not ballots, initial decisions or settlements.
+    full, breached = db.execute('''SELECT count(*) FILTER (WHERE json_extract(r.result,'$.verdict.performance')='full'),
+        count(*) FILTER (WHERE json_extract(r.result,'$.verdict.liability')='intentional_false')
+        FROM events t JOIN events r ON r.object_id=t.object_id
+        WHERE t.actor=? AND t.action='take' AND r.action='award-dispute' ''', (actor,)).fetchone()
+    return credit(dict(accepted=counts['accepted'], awarded_full=full, breached=breached))
 
 
 def lookup(db, actor, attempt_id, now):

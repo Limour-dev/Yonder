@@ -270,7 +270,8 @@ def dispute_details(db, row, dispute, now):
                            (row['attempt_id'],)).fetchone()
         fallback = timer['award_g'] is None
         refund = dispute['fallback_refund_g'] if fallback else timer['award_g']
-        result['auto_release'] = allocation(row, refund, full=not fallback and refund == 0) | {
+        award = None if fallback else arbitration.initial_award(db, row['attempt_id'])
+        result['auto_release'] = allocation(row, refund, full=bool(award and award['performance'] == 'full')) | {
             'release_at': timer['release_at'], 'basis': 'fallback' if fallback else 'arbitrated',
             'due': now >= timer['release_at']}
     offer = latest_offer(db, row['attempt_id'])
@@ -321,7 +322,8 @@ def complete(db, row, event, now, refund=0, *, full):
 def release_dispute(db, row, result, now, refund, action):
     # The system event, never an individual vote, owns the unique escrow release.
     event = uid()
-    split = complete(db, row, event, now, refund, full=action == 'award-dispute' and refund == 0)
+    full = action == 'award-dispute' and result['verdict']['performance'] == 'full'
+    split = complete(db, row, event, now, refund, full=full)
     result.update(split, state='completed', closing_event_id=event)
     db.execute('''INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,?)''',
                (event, action, row['attempt_id'], now, encode(result).decode()))
@@ -334,6 +336,7 @@ def release_due(db, row, timer, now):
     if timer['award_g'] is not None:
         result.update(db.execute('SELECT case_id,decision_id FROM initial_decisions WHERE attempt_id=?',
                                  (row['attempt_id'],)).fetchone())
+        result['verdict'] = arbitration.initial_award(db, row['attempt_id'])
         release_dispute(db, row, result, now, timer['award_g'], 'award-dispute')
     else:
         dispute = json.loads(row['terms'])['dispute']
@@ -406,8 +409,9 @@ def negotiate(db, row, actor, action, data, event, now, terms):
     if refund > terms['dispute']['max_publisher_refund_g']:
         raise Problem('invalid_amount', 'refund cannot exceed the original publisher funding')
     if action == 'vote':
-        result.update(case_id=data['case_id'], publisher_refund_g=refund)
-        if not arbitration.vote(db, actor, data, event, rules, now):
+        verdict = arbitration.delivery_verdict(data, terms['dispute']['max_publisher_refund_g'])
+        result.update(case_id=data['case_id'], publisher_refund_g=refund, verdict=verdict)
+        if not arbitration.vote(db, actor, data, event, rules, now, verdict):
             return result
         return release_dispute(db, row, result, now, refund, 'award-dispute')
     offer = latest_offer(db, attempt)

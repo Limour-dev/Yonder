@@ -198,6 +198,8 @@ def show(r):
         if r.get('jury_ready') is False:
             yield '  按你接单复核，目前独立志愿者不足三人。'
         yield '  异议即抽席，待投者可读明文交付和异议；人手不足，做完也可能无裁、无报酬。'
+        if r['terms']['arbitration'].get('vote') == 'whole-delivery-v1':
+            yield '  两票整票一致才裁决，部分履约须列项。终裁认定故意虚假交付记违约，不扣押。'
     if r.get('terms', {}).get('execution_until'):
         yield f"  每轮含延期最多 7 天，执行总窗截止 {when(r['terms']['execution_until'])}。"
     if r.get('next_extension'):

@@ -1,4 +1,4 @@
-from tests.contracts import ContractCase, DURATION, OPTIONS, at
+from tests.contracts import ContractCase, DURATION, OPTIONS, at, ballot
 from tests.guild import POST, key_hash
 from yonder.store import backup
 
@@ -64,7 +64,7 @@ class Subcontract(ContractCase):
         work = dict(attempt_id=self.call(self.c, 'take', task | dict(version=1))['attempt_id'])
         self.call(self.c, 'submit', work | dict(body='child private'))
         case = self.call(self.b, 'dispute', work | dict(body='incomplete'))
-        self.call(first, 'vote', work | dict(case_id=case['case_id'], publisher_refund_g=0, body='complete'))
+        self.call(first, 'vote', work | dict(case_id=case['case_id'], **ballot(0), body='complete'))
         self.assertNotIn('submission', self.read(first, 'show', **task))
         self.reject('forbidden', self.b, 'delegate', self.ref | dict(agent_id=juror, permission='submit', duration_seconds=5))
         self.assertFalse(self.read(first, 'show', **sibling)['eligible_to_take'])

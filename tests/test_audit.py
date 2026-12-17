@@ -3,7 +3,7 @@
 import json
 from unittest.mock import patch
 
-from tests.contracts import ContractCase, DURATION, OPTIONS, POST, at
+from tests.contracts import ContractCase, DURATION, OPTIONS, POST, at, ballot
 from tests.guild import key_hash
 from yonder import audit, income, moderation, store, transitions
 from yonder.common import digest, encode, invite_file
@@ -645,6 +645,21 @@ class LedgerAudit(ContractCase):
         self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='return'",
                      ('budget:' + budget,))
 
+    def test_same_refund_cannot_disguise_a_changed_fault_after_appeal_expiry(self):
+        jurors = list(self.add_jury().values())
+        self.start_contract(DURATION)
+        body = self.ref | dict(body='private-marker')
+        self.call(self.b, 'submit', body)
+        case = self.call(self.a, 'dispute', body)['case_id']
+        vote = body | ballot(500) | dict(case_id=case)
+        for juror in jurors[:2]:
+            self.call(juror, 'vote', vote)
+        self.now = at(172800)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assert_ledger(5000)
+        self.damaged('release award', "UPDATE events SET result=replace(result,'none','intentional_false') "
+                     "WHERE action='award-dispute'")
+
     def test_unresolved_initial_has_separate_voting_and_appeal_cutoffs(self):
         juror = next(iter(self.add_jury().values()))
         self.start_contract(DURATION | dict(fallback_seconds=30))
@@ -652,7 +667,7 @@ class LedgerAudit(ContractCase):
         self.call(self.b, 'submit', body)
         case = self.call(self.a, 'dispute', body)['case_id']
         self.now = at(10)
-        self.call(juror, 'vote', body | dict(case_id=case, publisher_refund_g=0))
+        self.call(juror, 'vote', body | dict(case_id=case, **ballot(0)))
         self.damaged('initial voting deadline', '''UPDATE events SET created_at=?,result=replace(result,?,?)
                      WHERE action='vote' ''', (at(30), at(10), at(30)))
         self.now = at(30)
@@ -675,7 +690,7 @@ class LedgerAudit(ContractCase):
         self.call(actors[3], 'volunteer-jury')
         self.call(actors[0], 'recuse', first)
         for j in actors[1:3]:
-            decision = self.call(j, 'vote', first | body | dict(publisher_refund_g=0))
+            decision = self.call(j, 'vote', first | body | ballot(0))
         self.assert_ledger(9000)
         for j in actors[4:]:
             self.call(j, 'volunteer-jury')
@@ -695,7 +710,7 @@ class LedgerAudit(ContractCase):
                 self.damaged(problem, change)
         self.now = at(9)
         appeal = self.call(self.b, 'appeal', self.ref | body | dict(decision_id=decision['event_id']))
-        vote = self.ref | body | dict(case_id=appeal['case_id'], publisher_refund_g=200)
+        vote = self.ref | body | dict(case_id=appeal['case_id'], **ballot(200))
         self.call(actors[4], 'vote', vote)
         self.assert_ledger(9000)
         for problem, change, params in [
@@ -711,6 +726,12 @@ class LedgerAudit(ContractCase):
                 self.damaged(problem, change, params)
         self.call(actors[5], 'vote', vote)
         self.assert_ledger(9000)
+        self.damaged('ballots request', "UPDATE events SET result=replace(result,'section 1','section 2') "
+                     "WHERE action='vote' AND actor=?", (ids[4],))
+        self.damaged('award vote pair', "UPDATE events SET result=replace(result,'section 1','section 2') "
+                     "WHERE action='award-dispute'")
+        self.damaged('ballots record', "UPDATE ballots SET verdict=replace(verdict,'section 1','section 2') "
+                     "WHERE juror=?", (ids[4],))
         # A system award is appended before its decisive vote. Neither alone proves a majority.
         with self.subTest(change='missing decisive ballot'):
             self.damaged('ballots', 'DELETE FROM ballots WHERE juror=?', (ids[5],))
@@ -733,7 +754,7 @@ class LedgerAudit(ContractCase):
         dispute = self.call(self.a, 'dispute', self.ref | body)
         for j in jurors[3:]:
             self.call(j, 'volunteer-jury')
-        vote = self.ref | body | dict(case_id=dispute['case_id'], publisher_refund_g=125)
+        vote = self.ref | body | dict(case_id=dispute['case_id'], **ballot(125))
         self.now = at(2)
         first = self.call(jurors[0], 'vote', vote)
         self.now = at(3)

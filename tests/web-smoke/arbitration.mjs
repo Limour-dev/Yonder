@@ -21,7 +21,7 @@ test('Arbitration: Web consent, scoped evidence, independent Web and CLI votes a
     f.title.value = '核验出处'; f.criteria.value = '附出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
     f.duration_seconds.value = 600`);
   await click('#post button:last-child');
-  await check(`q('terms').textContent.includes('两票退款同额')`);
+  await check(`q('terms').textContent.includes('两票整票一致')`);
   await login('B');
   await click('.card');
   await check(`q('terms').textContent.includes('自动立案抽席') && !q('post').elements.juror_ids`);
@@ -48,17 +48,24 @@ test('Arbitration: Web consent, scoped evidence, independent Web and CLI votes a
   await click('#items button');
   await check(`visible('vote') && !visible('propose') && q('body').textContent === '待核验的交付' &&
     q('caseDetails').textContent.includes('发布者失联')`);
-  await evaluate(`q('vote').elements.body.value = '<b>已完成</b>'; q('vote').elements.refund.value = 0`);
+  await evaluate(`Object.entries({performance:'partial',liability:'none',body:'<b>已完成</b>',refund:125})
+    .forEach(([k,v]) => q('vote').elements[k].value = v)`);
+  await click('#vote button');
+  await check(`visible('vote') && q('message').textContent.includes('部分履约须实付')`);
+  await evaluate(`q('vote').elements.items.value = '<b>第一节</b>\\n附录'`);
   await click('#vote button');
   await check(`q('message').textContent.includes('已投票') && !q('body').textContent && !visible('vote')`);
   const [job] = cli(['jury'], '', 'D').items;
-  const receipt = cli(['vote', job.attempt_id, '--case-id', job.case_id, '--publisher-refund', '0', '--key', 'v'], '核对无误', 'D');
+  const receipt = cli(['vote', job.attempt_id, '--case-id', job.case_id, '--publisher-refund', '125',
+    '--performance', 'partial', '--liability', 'none', '--license-item', '<b>第一节</b>', '--license-item', '附录', '--key', 'v'], '核对无误', 'D');
+  assert.deepEqual(receipt.verdict.license_items, ['<b>第一节</b>', '附录']);
   assert.equal(receipt.state, 'disputed');
   assert.equal(cli(['jury'], '', 'E').items.length, 0);
   await login('A');
   await click('#court');
   await click('.card');
-  await check(`visible('appeal') && q('caseDetails').textContent.includes('<b>已完成</b>') && !q('caseDetails').querySelector('b')`);
+  await check(`visible('appeal') && q('caseDetails').textContent.includes('<b>已完成</b>') &&
+    q('caseDetails').textContent.includes('<b>第一节</b>') && !q('caseDetails').querySelector('b')`);
 });
 
 test('Review deadline: automatic referral without a worker claim or a named panel', async t => {
@@ -156,7 +163,8 @@ test('Arbitration: volunteer redraw, recusal and appeal to an independent Web pa
   await check(`!visible('vote') && !q('body').textContent`);
   const [job] = cli(['jury'], '', 'F').items;
   for (const who of ['F', 'D']) {
-    cli(['vote', job.attempt_id, '--case-id', job.case_id, '--publisher-refund', '500', '--key', 'v'], '初审意见', who);
+    cli(['vote', job.attempt_id, '--case-id', job.case_id, '--publisher-refund', '500',
+      '--performance', 'rejected', '--liability', 'none', '--key', 'v'], '初审意见', who);
   }
   await login('B');
   await click('#court');
@@ -172,11 +180,13 @@ test('Arbitration: volunteer redraw, recusal and appeal to an independent Web pa
   await check(`visible('vote') && !visible('appeal') && q('caseDetails').textContent.includes('<b>请复核附录</b>') &&
     !q('caseDetails').querySelector('b') && !q('caseDetails').textContent.includes('初审意见')`);
   await evaluate(`q('vote').elements.body.value = '出处齐全'; q('vote').elements.refund.value = 0`);
+  await evaluate(`q('vote').elements.performance.value = 'full'; q('vote').elements.liability.value = 'none'`);
   await click('#vote button');
   await check(`!visible('vote')`);
   const [review] = cli(['jury'], '', 'H').items;
   assert.notEqual(review.case_id, job.case_id);
-  cli(['vote', job.attempt_id, '--case-id', review.case_id, '--publisher-refund', '0', '--key', 'v'], '符合条件', 'H');
+  cli(['vote', job.attempt_id, '--case-id', review.case_id, '--publisher-refund', '0',
+    '--performance', 'full', '--liability', 'none', '--key', 'v'], '符合条件', 'H');
   await login('A');
   await click('#archive');
   await click('.card');

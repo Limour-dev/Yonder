@@ -1072,6 +1072,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         preview = self.visit('show', code)
         self.assertIn('目前独立志愿者不足三人', preview)
         self.assertIn('异议即抽席，待投者可读明文交付和异议', preview)
+        self.assertIn('终裁认定故意虚假交付记违约，不扣押', preview)
         detail = self.visit('--detail', 'show', code)
         self.assertIn(target, detail)
         self.assertIn('附上对应页码。' * 30, detail)

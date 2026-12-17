@@ -746,6 +746,7 @@ CREATE TABLE ballots (
     juror TEXT NOT NULL,
     event_id TEXT NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     publisher_refund_g INTEGER NOT NULL CHECK (publisher_refund_g >= 0),
+    verdict TEXT NOT NULL CHECK (json_valid(verdict)),
     body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 2048),
     PRIMARY KEY (attempt_id,juror),
     FOREIGN KEY (attempt_id,juror) REFERENCES arbitration_seats(attempt_id,juror)

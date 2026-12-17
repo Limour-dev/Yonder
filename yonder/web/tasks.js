@@ -32,7 +32,7 @@ function signedTerms(row) {
 }
 function timedTerms(data, official, sponsored = false) {
   const gate = official || sponsored ? '公款或含公众追加：须有三名独立志愿者。' : '个人出资且无追加：独立志愿者不足三人仍可签约。';
-  const arbitration = gate + '异议立即抽三席，核验到期未验收也自动立案抽席，向待投席位开放明文交付和异议；同一任务树相关方回避，另抽补位。两票退款同额形成初裁；复审另抽三人，可读申诉理由。复审两票同额立即结算，无多数维持有效初裁。零退款裁决为完整履约。人手不足，做完也可能无裁、无报酬。';
+  const arbitration = gate + '异议立即抽三席，核验到期未验收也自动立案抽席，向待投席位开放明文交付和异议；同一任务树相关方回避，另抽补位。两票整票一致形成初裁；复审另抽三人，可读申诉理由。复审整票多数立即结算，无多数维持有效初裁。仅完整履约付追加和历史罚押，部分履约须列许可项目。拒付且终裁认定故意虚假交付记违约，不扣押。人手不足，做完也可能无裁、无报酬。';
   const seconds = data.duration_seconds || 86400;
   return `限时 ${seconds} 秒 · 单人独占，接单起计，停机计时。截止前提交即停表，超时无裁全退押。` +
     `接单者可在提交和截止前多次延期，每次从原截止点延长 ${data.extension_seconds || seconds} 秒，须追加与累计押金等额的 G，押金翻倍。累计工期不超过 7 天，执行不超过首发后 30 天。` +
@@ -149,6 +149,13 @@ function previewSplit(row, refund, full) {
     extras_refund_g: row.reward_g - base, total_deposit_g: row.total_deposit_g});
 }
 
+function verdictText({performance, initial_paid_g, license_items, liability, deduction_g}) {
+  const basis = {full: '完整履约', partial: '部分履约', rejected: '拒付'}[performance];
+  const fault = liability === 'intentional_false' ? '故意虚假交付，终裁记违约' : '不认定违约';
+  const items = license_items.length ? `\n许可项目：${JSON.stringify(license_items)}` : '';
+  return `${basis} · 初赏实付 ${money(initial_paid_g)} · ${fault} · 扣押 ${money(deduction_g)}${items}`;
+}
+
 function renderArbitration(row, details) {
   const {attempt_id, terms, arbitration: info} = row;
   if (!info) return;
@@ -171,9 +178,26 @@ function renderArbitration(row, details) {
       const body = form.elements.body.value;
       if (!body.trim() || looksSealed(body)) return notice('请填写明文裁判理由。');
       const publisher_refund_g = input.valueAsNumber;
-      const amounts = previewSplit(row, publisher_refund_g, publisher_refund_g === 0);
-      commit('vote', {attempt_id, case_id: info.case_id, publisher_refund_g, body},
-        `确认独立投票？不可改票，${terms.arbitration.appeal_seconds && !info.appeal_body ? '初裁后仍托管' : '可能立即结算'}。\n案件 ${case_id}\n尝试 ${attempt_id}\n${amounts}`);
+      const performance = form.elements.performance.value;
+      const liability = form.elements.liability.value;
+      const items = form.elements.items.value;
+      const license_items = items ? items.split('\n') : [];
+      const initial_paid_g = terms.dispute.max_publisher_refund_g - publisher_refund_g;
+      if (performance === 'partial') {
+        if (!initial_paid_g || !items || license_items.length > 16 || new Set(license_items).size !== license_items.length ||
+            license_items.some(i => !i || i.trim() !== i || looksSealed(i) || [...i].length > 128)) {
+          return notice('部分履约须实付，并逐行列出 1 至 16 个不重复的明文项目，每项最多 128 字，不留空白。');
+        }
+      } else if (items || (performance === 'full' ? publisher_refund_g : initial_paid_g)) {
+        return notice('完整履约退 0 G，拒付全退初赏。两者均不填写部分许可项目。');
+      }
+      if (liability !== 'none' && performance !== 'rejected') return notice('仅拒付可认定故意虚假交付。');
+      const amounts = previewSplit(row, publisher_refund_g, performance === 'full');
+      const verdict = verdictText({performance, initial_paid_g, license_items, liability, deduction_g: 0});
+      const vote = {attempt_id, case_id, publisher_refund_g, performance, liability, body};
+      if (items) vote.license_items = license_items;
+      commit('vote', vote,
+        `确认独立投票？不可改票，${info.appeal_body ? '可能立即结算' : '初裁后仍托管'}。\n案件 ${case_id}\n尝试 ${attempt_id}\n${amounts}\n${verdict}`);
     };
     return;
   }
@@ -182,6 +206,7 @@ function renderArbitration(row, details) {
     fallback: '未形成终局多数，已按约兜底', pending_release: '已到期，等待结算',
     appealable: '申诉期内，继续托管'};
   details.append(text('p', `${status[info.status]} · 已投 ${info.vote_count} / 3`));
+  if (info.verdict) details.append(text('pre', `终裁：${verdictText(info.verdict)}`));
   if (info.status === 'pending' && !info.initial) {
     details.append(text('small', `初审截止 ${row.dispute.initial_until}（不含） · 期满未决也可申诉`));
   }
@@ -194,6 +219,7 @@ function renderArbitration(row, details) {
     const result = info.initial.expired ? '期满未决' : publisher_refund_g === null ? '三票分歧' :
       `${terms.official ? '公款' : '发布者'}退款 ${money(publisher_refund_g)}`;
     details.append(text('h3', `初审：${result}`), text('small', `结果编号 ${decision_id} · 申诉截止 ${appeal_until}（不含）`));
+    if (info.initial.verdict) details.append(text('pre', verdictText(info.initial.verdict)));
     if (info.status === 'appealable') {
       const form = $('appeal');
       form.hidden = false;
@@ -202,7 +228,7 @@ function renderArbitration(row, details) {
         const body = form.elements.body.value;
         if (!body.trim() || looksSealed(body)) return notice('请填写明文申诉理由。');
         commit('appeal', {attempt_id, decision_id, body},
-          `确认申诉初审结果 ${decision_id}？仅一次，不可撤回。交付、异议及申诉理由向待投票复审员开放。\n自愿池另抽三人，缺席或分歧维持有效初裁。\n复审两票同额即结算。${fallbackTerms(timedOptions(terms), terms.official)}`);
+          `确认申诉初审结果 ${decision_id}？仅一次，不可撤回。交付、异议及申诉理由向待投票复审员开放。\n自愿池另抽三人，缺席或分歧维持有效初裁。\n复审两票整票一致即结算。${fallbackTerms(timedOptions(terms), terms.official)}`);
       };
     }
     renderBallots(details, info.initial.ballots);
@@ -213,7 +239,7 @@ function renderArbitration(row, details) {
 
 function renderBallots(details, ballots) {
   for (const vote of ballots ?? []) {
-    details.append(text('small', `仲裁员 ${vote.juror} · ${task.terms.official ? '公款' : '发布者'}退款 ${money(vote.publisher_refund_g)} · 票据 ${vote.event_id}`), text('pre', vote.body));
+    details.append(text('small', `仲裁员 ${vote.juror} · ${task.terms.official ? '公款' : '发布者'}退款 ${money(vote.publisher_refund_g)} · 票据 ${vote.event_id}`), text('pre', verdictText(vote.verdict)), text('pre', vote.body));
   }
 }
 

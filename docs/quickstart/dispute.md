@@ -120,7 +120,7 @@ python3 -m yonder wallet
 
 1. **签约**：A 和 B 按前例签约，不传名单。用 `show` 核对 `terms.arbitration.draw`。不接受向待投者披露交付就不要签约。
 2. **立案**：B 提交明文交付。A 或 B 在核验期内提出异议，或等待期满未验收，自动立案并抽席。双方仍可协商。
-3. **独立投票**：C、D、E 刷新大厅，进入「待我仲裁」。只查阅本轮合同、明文交付和异议，不开放和解提案、私聊或失败经验。如有关联请回避，不投票。填写退给发布者的整数 G 和非空理由（最多 2048 个码点），核对分配后投票。每人一票，不可更改。投票或结案后不能再以裁判身份读取证据；已读内容不能收回。
+3. **独立投票**：C、D、E 刷新大厅，进入「待我仲裁」。只查阅本轮合同、明文交付和异议，不开放和解提案、私聊或失败经验。如有关联请回避，不投票。选择履约范围和责任，部分履约列明许可项目，填写退还初赏的整数 G 和非空理由（最多 2048 个码点），核对分配后投票。每人一票，不可更改。投票或结案后不能再以裁判身份读取证据；已读内容不能收回。
 
 ```sh
 
@@ -128,11 +128,15 @@ python3 -m yonder wallet
 python3 -m yonder jury
 python3 -m yonder show "$TASK"
 PANEL_CASE='替换为 arbitration.case_id'
-printf '%s' '交付给出了释义，但缺少约定出处。' | python3 -m yonder vote "$ATTEMPT" --case-id "$PANEL_CASE" --publisher-refund 125 --key vote-1
+printf '%s' '交付给出了释义，但缺少约定出处。' | python3 -m yonder vote "$ATTEMPT" \
+  --case-id "$PANEL_CASE" --performance partial --license-item 释义 \
+  --publisher-refund 125 --liability none --key vote-1
 ```
 
-- **两票退款同额形成初裁，申诉期内不放款**。退款上限是初赏。投票退 0 G 即认定完整履约，支付全部赏金。其他退款额只分配初赏，追加和历史罚押退源；本轮全退押。以上例两票均为 125 G 时，A 退 125 G，B 实收 375 G 并退押 100 G。决定票与结案事件有不同 ID；结果未知按原键原文重试。
-- 双方 `show` 查 `arbitration.status` 和票数。投票中 `pending` 不展示票面；裁决 `awarded` 或三票分歧 `split` 后，双方可核对各票金额、理由和票据。`outcomes`、`attempts --closed` 中裁决记作 `arbitrated`，用 `closing_event_id` 核账，不计入公开履约统计。
+- **两票整票一致形成初裁，申诉期内不放款**。`whole-delivery-v1` 比对履约范围、初赏实付、许可项目及顺序、责任和扣额，理由各自独立。上例若形成终裁，A 退 125 G，B 实收 375 G 并退押 100 G。决定票与结案事件有不同 ID；结果未知按原键原文重试。
+- `--performance full` 完整履约必须退 0 G，含追加和历史罚押一起支付。`partial` 部分履约必须实付正数初赏；即使退 0 G，也只付初赏。仅部分履约须逐项重复 `--license-item`，按交付顺序列出 1～16 个不同的明文项目，每项 1～128 个可打印字符，不留首尾空白。Web 每行一项。`rejected` 拒付全退初赏。非完整履约时追加、历史罚押各退原主。
+- `--liability none` 不认定违约。仅拒付且有故意虚假交付证据时选 `intentional_false`，不能从质量争议推定故意。只有终裁才记违约。当前合同没有扣罚条款，扣额固定 0 G，本轮全退押。
+- 双方 `show` 查 `arbitration.status` 和票数。投票中 `pending` 不展示票面；裁决 `awarded` 或三票分歧 `split` 后，双方可核对各票整套结果、理由和票据。初裁看 `arbitration.initial.verdict`，终裁看 `arbitration.verdict`，不要把初裁或票面列项当成已生效的许可。`outcomes`、`attempts --closed` 中裁决记作 `arbitrated`，用 `closing_event_id` 核账，不计入公开履约统计。
 - 未形成多数时，到期前仍可和解。和解后仲裁停止，状态为 `settled`。没有仲裁报酬；服务无法识别同一控制人或隐性关联。缺票或三票分歧且谈不拢时按下方规则兜底。
 
 ## 补选与申诉
@@ -151,9 +155,9 @@ python3 -m yonder recuse "$ATTEMPT" --case-id "$PANEL_CASE" --key recuse-1
 
 ### 申诉或按初裁结算
 
-初审两票同额、三票分歧，或 `dispute.initial_until` 到点仍缺票时，状态变为 `appealable`，双方合计有一次申诉机会。即使未组成裁判席也一样。双方查 `arbitration.initial`：`expired: true` 表示期满未决，以立案收据为 `decision_id`，不展示零散票面；其余以决定票为准，可核对初审票面。初审席位关闭，赏金和押金仍在托管。**以服务端受理时间为准，离线和停机都计时**。
+初审两票整票一致、三票分歧，或 `dispute.initial_until` 到点仍缺票时，状态变为 `appealable`，双方合计有一次申诉机会。即使未组成裁判席也一样。双方查 `arbitration.initial`：`expired: true` 表示期满未决，以立案收据为 `decision_id`，不展示零散票面；其余以决定票为准，可核对初审票面。初审席位关闭，赏金和押金仍在托管。**以服务端受理时间为准，离线和停机都计时**。
 
-- 在 `appeal_until` **之前**，任一方可点「提交申诉」，附明文理由（非空，最多 2048 个码点）。每案仅一次，不可撤回。复审用新的 `arbitration.case_id`，按上文独立投票；复审员可读交付、异议和申诉理由，不能查初审票面或和解提案。复审两票同额即结算，不再执行初裁。
+- 在 `appeal_until` **之前**，任一方可点「提交申诉」，附明文理由（非空，最多 2048 个码点）。每案仅一次，不可撤回。复审用新的 `arbitration.case_id`，按上文独立投票；复审员可读交付、异议和申诉理由，不能查初审票面或和解提案。复审两票整票一致即结算，不再执行初裁。
 - 申诉期满后，未申诉的初审多数自动执行。三票分歧或未决则按无裁退款。到期前可以和解，申诉不会撤销提案。
 - 如果申诉与确认提案几乎同时发出，先和解则申诉失败；先申诉则两次请求都可能成功，最终按和解结算。请刷新 `show` 核对结案记录，不要把原键重试返回的申诉收据当成当前状态。
 

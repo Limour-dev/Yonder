@@ -53,7 +53,8 @@ FIELDS = {
     'dispute': {'attempt_id': 32, 'body': 8192},
     'volunteer-jury': {}, 'withdraw-jury': {},
     'jury': {'before': int},
-    'vote': {'attempt_id': 32, 'case_id': 32, 'publisher_refund_g': int, 'body': 2048},
+    'vote': {'attempt_id': 32, 'case_id': 32, 'publisher_refund_g': int, 'body': 2048,
+             'performance': 8, 'liability': 24},
     'recuse': {'attempt_id': 32, 'case_id': 32},
     'appeal': {'attempt_id': 32, 'decision_id': 32, 'body': 2048},
     'propose': {'attempt_id': 32, 'after_id': 32, 'publisher_refund_g': int},
@@ -66,6 +67,13 @@ def periods(data):
     duration = data.get('duration_seconds', 86400)
     return dict(duration_seconds=duration, extension_seconds=data.get('extension_seconds', duration),
                 review_seconds=data.get('review_seconds', 259200), fallback_seconds=data.get('fallback_seconds', 259200))
+
+
+def license_items(items):
+    if (type(items) is not list or not 1 <= len(items) <= 16 or
+            any(type(s) is not str or not 1 <= len(s) <= 128 or s != s.strip() or not s.isprintable()
+                or s.startswith('yonder:hpke:') for s in items) or len(set(items)) != len(items)):
+        raise Problem('invalid_fields', 'list 1..16 distinct plaintext items, each 1..128 printable characters')
 
 
 def validate(action, data, key):
@@ -248,6 +256,8 @@ def validate(action, data, key):
         fields.update({key: int for key in periods(data) if key in data})
         if 'allow_subcontract' in data:
             fields['allow_subcontract'] = bool
+    if action == 'vote' and 'license_items' in data:
+        fields['license_items'] = license_items
     if data.keys() != fields.keys():
         raise Problem('invalid_fields', 'check required fields and remove extra ones')
     for field, limit in fields.items():

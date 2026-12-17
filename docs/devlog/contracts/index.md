@@ -4,6 +4,7 @@
 
 以下是阶段性试验记录，不是当前操作步骤。独占委托按[统一合同](../../04-contracts.md)签订，开发库使用[独立新目录](../../quickstart/recovery.md#开发期数据目录)。
 
+- [262 · G1.2 交付争议整票裁决与终裁信用](262-whole-verdict.md)
 - [261 · G1.2 初审未决与申诉时钟](261-jury-clocks.md)
 - [260 · G1.2 未交付无裁退押与接单信用 v2](260-no-fault-refund.md)
 - [259 · G1.2 统一抽席与核验到期自动立案](259-review-referral.md)

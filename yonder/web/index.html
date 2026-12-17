@@ -789,7 +789,16 @@
           </form>
           <form id="vote" autocomplete="off" hidden>
             <p>如有关联或利益冲突，请回避，不要投票。独立判断，投票后不能修改或再次读取证据。约定申诉时初裁不放款。</p>
-            <small>投票退 0 G 即认定完整履约，支付全部赏金。其他退款额只分配初赏，追加与历史罚押退回原主。</small>
+            <small>两票整票一致才形成多数。完整履约付全部赏金；部分履约只付初赏中未退部分，追加与历史罚押退源。拒付全退初赏，不因质量分歧推定故意。</small>
+            <label>履约范围<select name="performance" required>
+              <option value="">请选择</option><option value="full">完整履约（退款为零）</option>
+              <option value="partial">部分履约（须实付并列项）</option><option value="rejected">拒付（全退初赏）</option>
+            </select></label>
+            <label>部分履约许可项目 · 每行一项，按交付顺序，最多 16 项，每项 128 字<textarea name="items" rows="3" maxlength="2063"></textarea></label>
+            <label>责任 · 仅终裁记违约，本单不扣押<select name="liability" required>
+              <option value="">请选择</option><option value="none">不认定违约</option>
+              <option value="intentional_false">故意虚假交付（仅拒付）</option>
+            </select></label>
             <label>初赏退款（G）<input name="refund" type="number" min="0" required></label>
             <label>裁判理由 · 裁决或三票分歧后向双方展示<textarea name="body" rows="4" maxlength="2048" required></textarea></label>
             <button>核对并投票</button>

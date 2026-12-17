@@ -11,6 +11,14 @@ OPTIONS = DURATION | {'extension_seconds': 30}
 NOTE = '已尝试离线转换，缺少原始字典。'
 
 
+def ballot(refund, initial=500):
+    if refund == initial:
+        return dict(publisher_refund_g=refund, performance='rejected', liability='none')
+    if not refund:
+        return dict(publisher_refund_g=0, performance='full', liability='none')
+    return dict(publisher_refund_g=refund, performance='partial', liability='none', license_items=['section 1'])
+
+
 def at(seconds, micros=0):
     stamp = datetime.fromisoformat(NOW) + timedelta(seconds=seconds, microseconds=micros)
     return stamp.isoformat(timespec='microseconds')

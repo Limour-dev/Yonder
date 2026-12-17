@@ -767,7 +767,8 @@ class TwoClients(ClientCase):
         self.cli('F', 'volunteer-jury', '--key', 'volunteer')
         self.cli('C', 'recuse', attempt, '--case-id', case, '--key', 'leave')
         for actor in ('D', 'F'):
-            self.cli(actor, 'vote', attempt, '--case-id', case, '--publisher-refund', '500', '--key', 'v', body=b'no')
+            self.cli(actor, 'vote', attempt, '--case-id', case, '--publisher-refund', '500',
+                     '--performance', 'rejected', '--liability', 'none', '--key', 'v', body=b'no')
         first = self.cli('B', 'show', task)['arbitration']['initial']
         self.stop()
         self.assert_resume_required(self.guild)
@@ -782,7 +783,7 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('B', *args, body=b'check again'), receipt)
         for actor in ('G', 'H'):
             self.cli(actor, 'vote', attempt, '--case-id', receipt['case_id'], '--publisher-refund', '0',
-                     '--key', 'v', body=b'yes')
+                     '--performance', 'full', '--liability', 'none', '--key', 'v', body=b'yes')
         self.restore_snapshot('reviewed')
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1500)
         self.check_dispute_assets(500, 1500)
@@ -798,7 +799,8 @@ class TwoClients(ClientCase):
         attempt = self.cli('B', 'take', task, '--version', '1', *options, '--key', 'take')['attempt_id']
         self.cli('B', 'submit', attempt, '--key', 'submit', body=b'incomplete')
         case = self.cli('A', 'dispute', attempt, '--key', 'object', body=b'missing citation')
-        vote = ['vote', attempt, '--case-id', case['case_id'], '--publisher-refund', '500', '--key', 'vote']
+        vote = ['vote', attempt, '--case-id', case['case_id'], '--publisher-refund', '500',
+                '--performance', 'rejected', '--liability', 'none', '--key', 'vote']
         self.cli('C', *vote, body=b'no citation')
         self.restore_snapshot('voting', '--resume-timers')
         self.assertEqual(self.cli('D', 'jury')['items'][0]['case_id'], case['case_id'])

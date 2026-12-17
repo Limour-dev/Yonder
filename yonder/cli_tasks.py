@@ -103,6 +103,12 @@ def contracts(commands):
     commands.add_parser('volunteer-jury', help='join the independent volunteer pool')
     commands.add_parser('withdraw-jury', help='stop future draws; recuse separately for existing seats')
     vote = commands.add_parser('vote', help='juror: cast one binding vote with a UTF-8 reason on stdin')
+    vote.add_argument('--performance', choices=['full', 'partial', 'rejected'], required=True,
+                      help='only full performance pays extras; rejected requires a full refund')
+    vote.add_argument('--liability', choices=['none', 'intentional_false'], required=True,
+                      help='intentional false delivery only on rejection; final finding affects credit, no deduction')
+    vote.add_argument('--license-item', dest='license_items', action='append', default=argparse.SUPPRESS,
+                      help='partial only: list each paid item in order, up to 16; two whole votes must match')
     recuse = commands.add_parser('recuse', help='leave a pending seat; draw another volunteer if available')
     appeal = commands.add_parser('appeal', help='party: seek a new vote with a plaintext reason on stdin')
     for command in (vote, recuse):
@@ -113,4 +119,4 @@ def contracts(commands):
     for command in (propose, settle, vote):
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
                              help='G to refund from original reward; extras return by source except on a '
-                                  'zero-refund vote for full performance; return all deposits')
+                                  'full performance verdict; return all deposits')

@@ -1,7 +1,7 @@
 """Exclusive contracts: draw at opening, then independently on recusal and appeal."""
 import sqlite3
 
-from tests.contracts import ContractCase, DURATION, at
+from tests.contracts import ContractCase, DURATION, at, ballot
 from tests.guild import POST
 from yonder.server import inspect_guild
 from yonder.store import backup, connect
@@ -32,7 +32,7 @@ class Arbitration(ContractCase):
             case = receipt['event_id']
         self.assertEqual(self.show()['arbitration']['case_id'], case)
         self.case = self.ref | dict(case_id=case)
-        self.vote = self.case | dict(publisher_refund_g=125, body='private rationale')
+        self.vote = self.case | ballot(125) | dict(body='private rationale')
 
     def offer(self, amount=100):
         offer = self.ref | dict(after_id=self.case['case_id'], publisher_refund_g=amount)
@@ -42,7 +42,7 @@ class Arbitration(ContractCase):
     def initial(self, amounts=(125, 125)):
         self.open()
         for actor, amount in zip(self.jurors, amounts):
-            receipt = self.call(actor, 'vote', self.vote | dict(publisher_refund_g=amount))
+            receipt = self.call(actor, 'vote', self.case | ballot(amount) | dict(body='private rationale'))
             self.assertEqual(receipt['state'], 'disputed')
         info = self.show()['arbitration']
         self.assertEqual(info['status'], 'appealable')
@@ -75,6 +75,61 @@ class Arbitration(ContractCase):
         self.assertEqual(inspect_guild(self.path)['arbitration_timers']['active_count'], 0)
         self.assert_ledger(supply)
 
+    def test_amount_alone_and_inconsistent_verdict_cannot_cast_a_vote(self):
+        self.open()
+        request = self.case | dict(publisher_refund_g=125, body='why')
+        for invalid in [request, request | dict(performance='partial', liability='none'),
+                        self.vote | dict(performance='full'), self.vote | dict(publisher_refund_g=500),
+                        self.vote | dict(liability='intentional_false'), self.vote | dict(deduction_g=1),
+                        self.vote | dict(performance='rejected', publisher_refund_g=500)]:
+            self.reject('invalid_fields', self.jurors[0], 'vote', invalid)
+        for items in ([], [' '], [1], ['a', 'a'], ['a\nb'], ['yonder:hpke:sealed'], ['a'*129], list(map(str, range(17)))):
+            self.reject('invalid_fields', self.jurors[0], 'vote', self.vote | dict(license_items=items))
+        self.assertEqual(self.show()['arbitration']['vote_count'], 0)
+        self.assert_escrow()
+        self.assert_ledger(6000)
+
+    def test_no_composite_majority_across_price_and_scope(self):
+        self.open()
+        for actor, refund, items in zip(self.jurors, [125, 125, 100], [['a', 'b'], ['b', 'a'], ['a', 'b']]):
+            self.call(actor, 'vote', self.vote | dict(publisher_refund_g=refund, license_items=items))
+        info = self.show()['arbitration']
+        self.assertEqual(len(info['ballots']), 3)
+        self.assertIsNone(info['initial']['publisher_refund_g'])
+        self.assertNotIn('verdict', info['initial'])
+        self.now = at(172800)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.closed('fallback', 500)
+
+    def test_liability_requires_a_final_whole_majority_even_at_identical_refund(self):
+        self.open()
+        ordinary = self.case | ballot(500) | dict(body='insufficient evidence of intent')
+        breach = ordinary | dict(liability='intentional_false', body='fabricated evidence')
+        first, second, third = self.jurors
+        self.call(first, 'vote', ordinary)
+        self.call(second, 'vote', breach)
+        self.assertNotIn('initial', self.show()['arbitration'])
+        receipt = self.call(third, 'vote', breach | dict(body='independent reason'))
+        self.assertEqual(self.show()['arbitration']['initial']['verdict'], receipt['verdict'])
+        self.assertEqual(self.read(self.b, 'credit')['credit']['samples'], 0)
+        snapshot = self.path.parent / 'initial'
+        backup(self.path, snapshot)
+        self.now = at(172800)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        self.assertEqual(self.show()['arbitration']['verdict'], receipt['verdict'])
+        self.assertEqual(self.read(self.b, 'credit')['credit'], dict(version=2, level='unrated', samples=1, score=0))
+        self.assertEqual(self.read(self.b, 'wallet')['available_g'], 1000)
+        self.assert_ledger(6000)
+
+        self.path, self.now = snapshot, at(1)
+        reviewers = list(self.add_jury().values())
+        appeal = self.call(self.b, 'appeal', self.ref | dict(decision_id=receipt['event_id'], body='review'))
+        for actor in reviewers[:2]:
+            self.call(actor, 'vote', ordinary | dict(case_id=appeal['case_id']))
+        self.assertEqual(self.show()['arbitration']['verdict']['liability'], 'none')
+        self.closed('arbitrated', 500, 9000)
+
     def test_default_personal_draw_excludes_parties_and_proxy_and_closes_evidence(self):
         for who in (self.a, self.b, self.c):
             self.call(who, 'volunteer-jury')
@@ -97,7 +152,7 @@ class Arbitration(ContractCase):
             self.assertEqual(view['submission']['body'], 'private delivery')
             self.assertEqual(view['dispute']['body'], 'private objection')
         first, second, last = self.jurors
-        vote = self.ref | dict(case_id=receipt['event_id'], body='reason', publisher_refund_g=0)
+        vote = self.ref | dict(case_id=receipt['event_id'], body='reason', **ballot(0))
         self.call(first, 'vote', vote)
         self.hidden(first)
         self.call(second, 'vote', vote)
@@ -280,7 +335,8 @@ class Arbitration(ContractCase):
         vote = self.vote | dict(case_id=result['case_id'])
         self.reject('state_changed', reviewers[0], 'vote', self.vote)
         self.reject('state_changed', self.jurors[2], 'vote', vote)
-        self.call(reviewers[0], 'vote', vote | dict(publisher_refund_g=0))
+        review = dict(attempt_id=self.ref['attempt_id'], case_id=result['case_id'], body='review')
+        self.call(reviewers[0], 'vote', review | ballot(0))
         source = self.path
         for branch, amounts in enumerate(((), (1, 2), (0,))):
             self.path = source.parent / f'review-{branch}'
@@ -288,7 +344,7 @@ class Arbitration(ContractCase):
             self.now = at(172828)
             self.assertEqual(self.call(self.b, 'appeal', self.appeal), result)
             for actor, refund in zip(reviewers[1:], amounts):
-                self.call(actor, 'vote', vote | dict(publisher_refund_g=refund))
+                self.call(actor, 'vote', review | ballot(refund))
             if amounts != (0,):
                 self.assert_escrow()
                 self.now = at(172829)

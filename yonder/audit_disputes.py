@@ -3,16 +3,28 @@
 from dataclasses import dataclass, field
 
 from .audit_checks import Records, require
-from .common import deadline_after, digest
+from .common import deadline_after, digest, encode
 
 
-# Read each append-only record once, in event order, without any evidence or reasons.
+def check_vote_request(db, event, data, fingerprint):
+    # Rebuild the signed request, not the derived payout or decision. Never print the rationale.
+    ballot = db.execute('SELECT body FROM ballots WHERE event_id=?', (event,)).fetchone()
+    require(ballot, 'missing ballots record')
+    v = data['verdict']
+    request = dict(attempt_id=data['attempt_id'], case_id=data['case_id'], body=ballot[0],
+                   publisher_refund_g=data['publisher_refund_g'], performance=v['performance'], liability=v['liability'])
+    if v['license_items']:
+        request['license_items'] = v['license_items']
+    require(digest(encode(request).decode()) == fingerprint, 'ballots request')
+
+
+# Replay append-only records in event order, independently of request fingerprints.
 RECORDS = {
     'disputes': 'attempt_id,event_id,initial_until,unresolved_until',
     'offers': 'attempt_id,event_id,after_id,publisher_refund_g',
     'arbitration_seats': 'attempt_id,juror,case_id',
     'seat_departures': 'attempt_id,juror,event_id,successor',
-    'ballots': 'attempt_id,juror,event_id,publisher_refund_g',
+    'ballots': 'attempt_id,juror,event_id,publisher_refund_g,verdict',
     'initial_decisions': 'attempt_id,case_id,decision_id,publisher_refund_g,appeal_until',
     'appeals': 'attempt_id,event_id,fallback_at',
 }
@@ -41,6 +53,7 @@ class Dispute:
     decision: str | None = None
     appeal_until: str | None = None
     award: int | None = None
+    verdict: str | None = None
     appealed: bool = False
 
 
@@ -77,13 +90,28 @@ class Disputes(Records):
         d.pending.add(juror)
         d.used.add(juror)
 
-    def vote(self, d, actor, data, rules, immediate):
+    def vote(self, d, actor, data, funding, immediate):
         attempt, event, refund = data['attempt_id'], data['event_id'], data['publisher_refund_g']
         require(actor in d.pending and data['case_id'] == d.case, 'vote seat')
         d.pending.remove(actor)
-        self.record('ballots', attempt, actor, event, refund)
-        majority = refund in d.votes
-        d.votes.append(refund)
+        v = data['verdict']
+        paid = funding.amount - refund
+        items = v['license_items']
+        require(type(items) is list and len(items) <= 16 and
+                all(type(i) is str and 1 <= len(i) <= 128 and i.isprintable() and i.strip() == i and
+                    not i.startswith('yonder:hpke:') for i in items) and len(items) == len(set(items)), 'license items')
+        performance = v['performance']
+        require((performance == 'full' and refund == 0 and not items) or
+                (performance == 'partial' and items and paid > 0) or
+                (performance == 'rejected' and paid == 0 and not items), 'delivery performance')
+        require(v['liability'] == 'none' or (performance == 'rejected' and v['liability'] == 'intentional_false'),
+                'delivery liability')
+        verdict = encode(dict(performance=performance, initial_paid_g=paid, license_items=items,
+                              liability=v['liability'], deduction_g=0)).decode()
+        require(encode(v).decode() == verdict, 'delivery award')
+        self.record('ballots', attempt, actor, event, refund, verdict)
+        majority = verdict in d.votes
+        d.votes.append(verdict)
         provisional = not d.appealed
         require(immediate == (majority and not provisional), 'award majority')
         if not majority and len(d.votes) < 3:
@@ -91,10 +119,11 @@ class Disputes(Records):
         d.pending.clear()
         if majority:
             d.award = refund
+            d.verdict = verdict
         if provisional:
             d.initial_case = d.case
             d.decision = event
-            d.appeal_until = deadline_after(data['at'], rules['appeal_seconds'])
+            d.appeal_until = deadline_after(data['at'], funding.panel['appeal_seconds'])
             self.record('initial_decisions', attempt, d.case, event, d.award, d.appeal_until)
             d.release_at = d.appeal_until
 
@@ -165,7 +194,7 @@ class Disputes(Records):
                 self.seat(d, attempt, successor)
         else:
             require(action == 'vote', 'unknown dispute action')
-            self.vote(d, actor, data, rules, immediate)
+            self.vote(d, actor, data, funding, immediate)
 
     def release(self, action, data, at, funding):
         d = self.active.pop(data['attempt_id'])
@@ -178,9 +207,10 @@ class Disputes(Records):
             require(d.award is not None and at < d.release_at, 'immediate award')
         if d.award is not None:
             require(action == 'award-dispute' and data['case_id'] == d.case and
+                    encode(data['verdict']).decode() == d.verdict and
                     data['publisher_refund_g'] == d.award and data['treasury_g'] == 0, 'release award')
         else:
-            require(action == 'fallback-dispute' and
+            require(action == 'fallback-dispute' and 'verdict' not in data and
                     (data['publisher_refund_g'], data['treasury_g']) == funding.fallback, 'release fallback')
 
     def finish(self, db):

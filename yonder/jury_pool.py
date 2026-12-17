@@ -5,7 +5,7 @@ from heapq import nsmallest
 from .common import digest
 from .store import Problem
 
-RULES = dict(draw='volunteer-pool-v1', appeal_seconds=48 * 3600)
+RULES = dict(draw='volunteer-pool-v1', appeal_seconds=48 * 3600, vote='whole-delivery-v1')
 
 # All versions and attempts share one tree, even after closure or retake.
 # A child publisher is already a worker in that tree. Include revoked grants.

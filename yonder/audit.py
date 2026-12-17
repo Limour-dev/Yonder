@@ -6,7 +6,7 @@ import json
 
 from . import fund, income, store
 from .audit_checks import AuditError, require
-from .audit_disputes import Disputes
+from .audit_disputes import Disputes, check_vote_request
 from .audit_eligibility import Eligibility, check_contract_request
 from .audit_execution import Execution
 from .audit_restrictions import DECISIONS, TRADES, Restrictions
@@ -162,6 +162,8 @@ class Replay:
                 self.execution.check_request(action, data, fingerprint)
             elif action == 'accept':
                 require(fingerprint == digest(encode({'attempt_id': obj}).decode()), 'payment request')
+            elif action == 'vote':
+                check_vote_request(self.db, event, data, fingerprint)
             elif action in ('propose', 'settle'):
                 link = 'after_id' if action == 'propose' else 'offer_id'
                 request = {'attempt_id': obj, link: data[link], 'publisher_refund_g': data['publisher_refund_g']}
@@ -369,7 +371,7 @@ class Replay:
                 (dispute['fallback_refund_g'], dispute['fallback_treasury_g']) == funding.fallback,
                 'fallback terms', self.seq)
         if funding.version == 1:
-            funding.panel = dict(draw='volunteer-pool-v1', appeal_seconds=172800)
+            funding.panel = dict(draw='volunteer-pool-v1', appeal_seconds=172800, vote='whole-delivery-v1')
             funding.subcontract = terms['allow_subcontract']
             target = terms.get('member_filter', {}).get('target_member_id')
             ready = len(self.disputes.eligible(task, self.volunteers) - {target}) >= 3
@@ -568,7 +570,8 @@ class Replay:
             refund, treasury, payment = 0, 0, data['reward_g']
         else:
             refund, treasury, payment = data['publisher_refund_g'], data['treasury_g'], data['worker_reward_g']
-        by_source = action in ('settle', 'fallback-dispute') or (action == 'award-dispute' and refund > 0)
+        by_source = (action in ('settle', 'fallback-dispute') or
+                     (action == 'award-dispute' and data['verdict']['performance'] != 'full'))
         extras = sum(entry[3] for entry in self.extras[task]) if by_source else 0
         require(0 <= refund <= stake and treasury == 0 and data.get('extras_refund_g', 0) == extras and
                 refund + extras + payment == self.balances[pool] and locked == data['total_deposit_g'],

@@ -1,7 +1,7 @@
 """Public stakes never belong to the founder or the designated reviewer."""
 
 from tests.client import ClientCase
-from tests.contracts import DURATION, POST, at
+from tests.contracts import DURATION, POST, at, ballot
 from tests.guild import GuildTest, key_hash
 from yonder.store import MAX_G, backup, initialize
 
@@ -77,7 +77,7 @@ class Fund(GuildTest):
         ref = dict(attempt_id=self.call(self.c, 'take', task | DURATION | dict(version=1))['attempt_id'])
         self.call(self.c, 'submit', ref | dict(body='private'))
         case = self.call(self.b, 'dispute', ref | dict(body='missing'))
-        vote = ref | dict(case_id=case['case_id'], publisher_refund_g=200, body='incomplete')
+        vote = ref | dict(case_id=case['case_id'], **ballot(200), body='incomplete')
         for juror in list(self.jury.values())[:2]:
             decision = self.call(juror, 'vote', vote)
         self.now = at(10)
@@ -157,14 +157,14 @@ class Fund(GuildTest):
         left = self.call(first, 'recuse', case)
         self.assertEqual(left['reserve_id'], reserve[0])
         self.assertNotIn('submission', self.read(first, 'show', **task))
-        vote = case | dict(publisher_refund_g=500, body='refund')
+        vote = case | dict(**ballot(500), body='refund')
         self.call(reserve[1], 'vote', vote)
         decision = self.call(second, 'vote', vote)
         reviewers = self.add_jury()
         appeal = self.call(self.b, 'appeal', ref | dict(decision_id=decision['event_id'], body='complete'))
         for j in [first, second, third, reserve[1]]:
             self.assertNotIn('submission', self.read(j, 'show', **task))
-        review = vote | dict(case_id=appeal['case_id'], publisher_refund_g=0, body='accept')
+        review = vote | dict(case_id=appeal['case_id'], **ballot(0), body='accept')
         for j in list(reviewers.values())[:2]:
             result = self.call(j, 'vote', review)
         self.assertEqual(result['worker_reward_g'], 520)
@@ -579,7 +579,7 @@ class Fund(GuildTest):
         dispute = self.call(self.b, 'dispute', ref | dict(body='incomplete'))
         jurors = [j for j in candidates.values() if self.call(j, 'jury', dict(before=0))['items']]
         self.assertEqual(len(jurors), 3)
-        vote = ref | dict(case_id=dispute['case_id'], publisher_refund_g=501, body='refund in full')
+        vote = ref | dict(case_id=dispute['case_id'], **ballot(501, 501), body='refund in full')
         self.call(jurors[0], 'vote', vote)
         decision = self.call(jurors[1], 'vote', vote)
         snapshot = self.path.parent / 'appealable'
@@ -632,7 +632,7 @@ class Fund(GuildTest):
         dispute = self.call(self.b, 'dispute', ref | dict(body='missing part'))
         case = dispute
         self.call(self.a, 'close-budget', self.project)
-        vote = ref | dict(case_id=case['case_id'], publisher_refund_g=refund, body='incomplete')
+        vote = ref | dict(case_id=case['case_id'], **ballot(refund), body='incomplete')
         self.call(jurors[0], 'vote', vote)
         self.check_fund(400, 0, 500, 0, supply=3900)
         self.assert_assets(self.a, 1000, giftable=400)
