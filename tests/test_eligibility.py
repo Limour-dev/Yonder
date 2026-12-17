@@ -61,6 +61,29 @@ class Eligibility(GuildTest):
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 800)
         self.assert_ledger(3000)
 
+    def test_publication_and_priority_decline_bound_the_next_request(self):
+        self.now = at(10)
+        post = self.call(self.a, 'post', POST | self.target | dict(priority_seconds=90))
+        task = dict(task_id=post['task_id'])
+        first = task | dict(version=1)
+        self.now = at(10, -1)
+        self.reject('clock_error', self.b, 'decline-priority', first)
+        self.reject('clock_error', self.b, 'take', first)
+        self.reject('clock_error', self.a, 'cancel', first)
+        self.assertFalse(self.read(self.b, 'show', **task)['can_decline_priority'])
+        self.assertFalse(self.read(self.a, 'postings', before=0)['items'][0]['can_cancel'])
+        self.assertFalse(self.read(self.b, 'list', before=0)['items'])
+        self.assertFalse(self.read(self.b, 'opportunities', before=0)['items'])
+        self.now = at(20)
+        self.call(self.b, 'decline-priority', first)
+        second = task | dict(version=2)
+        self.now = at(20, -1)
+        self.reject('clock_error', self.c, 'take', second)
+        self.reject('clock_error', self.a, 'cancel', second)
+        self.now = at(20)
+        self.call(self.c, 'take', second)
+        self.assert_ledger(3000)
+
     def test_priority_is_from_publication_not_reopen_and_exclusion_persists(self):
         d = key_hash()
         d_id = self.call(d, 'join', self.invitation())['member_id']

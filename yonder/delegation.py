@@ -12,7 +12,7 @@ FIELDS = {
     'proxy-submit': {'delegation_id': 32, 'body': 8192},
     'proxy-extend': {'delegation_id': 32, 'add_deposit_g': int},
 }
-GRANTS = '''SELECT g.*,a.task_id,c.title,a.deadline_at,e.id closing_event_id,
+GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.deadline_at,e.id closing_event_id,
                    CASE WHEN e.action='revoke-delegation' THEN 'revoked'
                         WHEN e.id IS NOT NULL THEN 'used'
                         WHEN g.expires_at<=?1 THEN 'expired'
@@ -21,13 +21,21 @@ GRANTS = '''SELECT g.*,a.task_id,c.title,a.deadline_at,e.id closing_event_id,
                                   WHERE destination='deposit:' || g.attempt_id)) THEN 'stale'
                         ELSE 'active' END state
             FROM delegations g JOIN effective_attempts a ON a.id=g.attempt_id
+            JOIN events i ON i.id=g.delegation_id
             JOIN tasks t ON t.id=a.task_id JOIN contracts c ON c.task_id=a.task_id AND c.version=a.version
             LEFT JOIN delegation_ends x USING(delegation_id) LEFT JOIN events e ON e.id=x.event_id'''
 
 
-def query(db, actor, before, now, page):
-    return page(db, GRANTS + ''' WHERE (g.principal_id=?2 OR g.agent_id=?2) AND (?3=0 OR g.seq<?3)
-                                 ORDER BY g.seq DESC LIMIT ?''', (now, actor, before))
+def query(db, actor, before, now, page, execution_clock_ok):
+    result = page(db, GRANTS + ''' WHERE (g.principal_id=?2 OR g.agent_id=?2) AND (?3=0 OR g.seq<?3)
+                                   ORDER BY g.seq DESC LIMIT ?''', (now, actor, before))
+    for grant in result['items']:
+        grant['can_revoke'] = (actor == grant['principal_id'] and grant['closing_event_id'] is None
+                               and now >= grant['issued_at'])
+        attempt = dict(attempt_id=grant['attempt_id'], worker=grant['principal_id'], taken_at=grant.pop('taken_at'))
+        if grant['state'] == 'active' and not execution_clock_ok(db, attempt, now):
+            grant['state'] = 'clock_error'
+    return result
 
 
 def grant(db, actor, data, event, now, row):
@@ -59,4 +67,6 @@ def authorize(db, actor, action, data, now):
         raise Problem('forbidden', 'check permission and authorized amount', 403)
     if grant['closing_event_id'] or (not revoke and grant['state'] != 'active'):
         raise Problem('state_changed', 'refresh delegations', 409)
+    if now < grant['issued_at']:
+        raise Problem('clock_error', 'server time precedes delegation', 409)
     return grant

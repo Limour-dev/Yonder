@@ -3,6 +3,8 @@
 import json
 from datetime import datetime, timedelta
 
+from .opportunities import open_clock_ok
+
 PROFILE_STATES = ('accepted', 'settled', 'abandoned', 'timed_out')
 CLOSED_STATES = PROFILE_STATES + ('claimed', 'arbitrated', 'fallback')
 STATES = ('working', 'pending_timeout', 'submitted', 'disputed') + CLOSED_STATES
@@ -179,8 +181,8 @@ def postings(db, actor, before, now, page, *, parent_attempt_id=None):
              WHERE (?=0 OR p.seq<?) ORDER BY p.seq DESC LIMIT ?'''
     result = page(db, scope + sql, (*params, before, before))
     for item in result['items']:
-        item['can_cancel'] = bool(item['can_cancel'])
         terms = json.loads(item.pop('terms'))
+        item['can_cancel'] = bool(item['can_cancel']) and open_clock_ok(db, item, terms, now)
         item['duration_seconds'] = terms['duration_seconds']
         if 'official' in terms:
             item['official'] = terms['official']

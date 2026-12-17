@@ -266,6 +266,40 @@ class Giving(GuildTest):
         self.assert_assets(self.b, 1100, giftable=200)
         self.assert_ledger(2000)
 
+    def test_open_writes_never_predate_their_version_even_after_recovery(self):
+        self.call(self.c, 'join', self.invitation())
+        self.now = at(10)
+        first = self.call(self.b, 'sponsor', self.first)
+        self.restore('sponsored')
+        for version, opened in [(2, 10), (3, 70), (4, 80), (5, 95)]:
+            request = self.task | dict(version=version)
+            take = (self.c, 'take', request | DURATION, str(version))
+            sponsor = (self.a, 'sponsor', request | dict(amount_g=5), str(version))
+            self.now = at(opened, -1)
+            self.assertEqual(self.call(self.b, 'sponsor', self.first), first)
+            self.assertFalse(self.read(self.c, 'show', **self.task)['eligible_to_take'])
+            row = self.read(self.a, 'show', **self.task)
+            self.assertFalse(row['can_cancel'] or row['sponsorship_open'])
+            self.reject('clock_error', *take)
+            self.reject('clock_error', *sponsor)
+            self.reject('clock_error' if version == 2 else 'state_changed', self.a, 'cancel', request)
+            self.now = at(opened)
+            if version == 2:
+                self.call(*take)
+                self.now = at(70)
+                self.assertEqual(self.call(None, 'scan'), 1)
+            elif version == 3:
+                self.now = at(80)
+                self.call(*sponsor)
+            elif version == 4:
+                attempt = self.call(*take)['attempt_id']
+                self.now = at(95)
+                self.call(self.c, 'abandon', dict(attempt_id=attempt, body='private'))
+            else:
+                self.call(*take)
+            self.assert_ledger(3000)
+        self.assertEqual(self.read(self.a, 'show', **self.task)['reward_g'], 700)
+
     def test_restored_cancel_take_and_sponsor_have_one_effect(self):
         self.call(self.c, 'join', self.invitation())
         first = self.call(self.b, 'sponsor', self.first)

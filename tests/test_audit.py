@@ -381,6 +381,69 @@ class LedgerAudit(ContractCase):
                          WHERE action='proxy-submit' ''', (before, at(10), before, at(10 + 259200), claimable),
                          also=[('UPDATE submissions SET submitted_at=?,claimable_at=?', (before, claimable))])
 
+    def test_open_actions_bind_the_input_version_not_the_result_version(self):
+        target = self.read(self.b, 'me')['member_id']
+        post = self.call(self.a, 'post', POST | dict(target_member_id=target, priority_seconds=10))
+        first = dict(task_id=post['task_id'], version=1)
+        self.call(self.b, 'decline-priority', first)
+        self.call(self.a, 'cancel', first | dict(version=2))
+        other = self.call(self.a, 'post', POST, 'other')
+        more = dict(task_id=other['task_id'], version=1, amount_g=25)
+        self.call(self.b, 'sponsor', more)
+        self.assert_ledger(2000)
+        for action, wrong in [('decline-priority', first | dict(version=2)), ('cancel', first),
+                              ('sponsor', more | dict(version=2)), ('sponsor', more | dict(amount_g=26))]:
+            with self.subTest(action=action, wrong=wrong):
+                self.damaged('open contract request', 'UPDATE events SET request_hash=? WHERE action=?',
+                             (digest(encode(wrong).decode()), action))
+
+    def test_execution_inputs_and_private_records_match_original_receipts(self):
+        agent = self.call(self.c, 'join', self.invitation())['member_id']
+        self.start_contract(OPTIONS)
+        self.call(self.b, 'extend', self.ref | dict(add_deposit_g=100))
+        self.call(self.b, 'abandon', self.ref | dict(body='private-marker'))
+        next_take = self.call(self.b, 'take', self.take | dict(version=2), 'again')
+        request = dict(attempt_id=next_take['attempt_id'], agent_id=agent, duration_seconds=10)
+        for key, permission in [('unused', 'submit'), ('extend', 'extend'), ('submit', 'submit')]:
+            amount = dict(add_deposit_g=100) if permission == 'extend' else {}
+            grant = self.call(self.b, 'delegate', request | amount | dict(permission=permission), key)
+            ref = dict(delegation_id=grant['delegation_id'])
+            if key == 'unused':
+                self.call(self.b, 'revoke-delegation', ref)
+            else:
+                self.call(self.c, 'proxy-' + permission, ref | (amount or dict(body='private-marker')))
+        self.assert_ledger(3000)
+        for action in ('delegate', 'revoke-delegation', 'proxy-submit', 'proxy-extend', 'extend', 'abandon'):
+            with self.subTest(action=action):
+                self.damaged('request', "UPDATE events SET request_hash='private-marker' WHERE action=?",
+                             (action,), rows=3 if action == 'delegate' else 1)
+        for table in ('submissions', 'failure_notes'):
+            with self.subTest(table=table):
+                self.damaged('request', f"UPDATE {table} SET body='changed'")
+
+    def test_grant_use_and_revocation_cannot_precede_issuance(self):
+        agent = self.call(self.c, 'join', self.invitation())['member_id']
+        self.start_contract(OPTIONS)
+        self.now = at(5)
+        self.call(self.b, 'extend', self.ref | dict(add_deposit_g=100))
+        self.now = at(10)
+        request = self.ref | dict(agent_id=agent, permission='extend', duration_seconds=30, add_deposit_g=200)
+        grant = self.call(self.b, 'delegate', request)
+        ref = dict(delegation_id=grant['delegation_id'])
+        # Change both timestamps, preserving the original duration and request.
+        self.damaged('execution window', '''UPDATE events SET created_at=?,result=replace(replace(result,?,?),?,?)
+                     WHERE action='delegate' ''', (at(4), at(10), at(4), at(40), at(34)),
+                     also=[('UPDATE delegations SET expires_at=?', (at(34),))])
+        base = self.path
+        for actor, action, args in [(self.b, 'revoke-delegation', ref),
+                                    (self.c, 'proxy-extend', ref | dict(add_deposit_g=200))]:
+            self.path = base.parent / action
+            store.backup(base, self.path)
+            self.call(actor, action, args)
+            self.damaged('execution window|delegation before issuance',
+                         'UPDATE events SET created_at=?,result=replace(result,?,?) WHERE action=?',
+                         (at(10, -1), at(10), at(10, -1), action))
+
     def test_delegation_must_be_granted_before_use_and_closed_exactly_once(self):
         agent = self.call(self.c, 'join', self.invitation())['member_id']
         self.start_contract(OPTIONS)

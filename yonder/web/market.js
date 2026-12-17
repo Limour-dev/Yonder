@@ -134,14 +134,14 @@ $('grantAgent').onsubmit = event => {
 };
 function grantCard(node, row) {
   const {delegation_id, principal_id, agent_id, amount_g} = row;
-  const status = {active: '可用', stale: '尝试已变化', expired: '已过期', revoked: '已撤销', used: '已使用'};
+  const status = {active: '可用', clock_error: '服务端时间异常，暂停执行', stale: '尝试已变化', expired: '已过期', revoked: '已撤销', used: '已使用'};
   node.append(text('strong', row.title), text('span', `${amount_g ? `代延期 · 追加 ${money(amount_g)}` : '代提交'} · ${status[row.state]}`),
-    text('small', `委托人 ${principal_id} · 代理 ${agent_id}`), text('small', `尝试 ${row.attempt_id} · 授权 ${delegation_id} · 到期 ${row.expires_at}`),
+    text('small', `委托人 ${principal_id} · 代理 ${agent_id}`), text('small', `尝试 ${row.attempt_id} · 授权 ${delegation_id} · 签发 ${row.issued_at} · 到期 ${row.expires_at}`),
     marketButton('查看委托', () => run(() => show(row.task_id, row.attempt_id))));
   if (row.closing_event_id) node.append(text('small', `处理事件 ${row.closing_event_id}`));
-  if (row.state !== 'active') return;
-  if (principal_id === member) node.append(marketButton('撤销授权', () => marketWrite('revoke-delegation', {delegation_id},
+  if (row.can_revoke) node.append(marketButton('撤销授权', () => marketWrite('revoke-delegation', {delegation_id},
     `撤销授权 ${delegation_id}？`, 'delegations')));
+  else if (agent_id !== member || row.state !== 'active') return;
   else if (amount_g) node.append(marketButton('代延期', () => marketWrite('proxy-extend', {delegation_id, add_deposit_g: amount_g},
     `为 ${principal_id} 的尝试 ${row.attempt_id} 延期并从其钱包追加 ${money(amount_g)}？`, 'delegations')));
   else marketNote(node, '代提交明文交付', body => marketWrite('proxy-submit', {delegation_id, body},

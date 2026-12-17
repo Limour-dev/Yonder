@@ -680,7 +680,10 @@ class TwoClients(ClientCase):
         self.assertEqual((delivery['attempt_id'], delivery['parent_attempt_id'], delivery['total_deposit_g']),
                          (claim, attempt, 50))
         self.assertNotIn('private delivery', str(delivery))
-        self.assertEqual(self.cli('B', 'reviews', *link)['items'], [delivery])
+        review, = self.cli('B', 'reviews', *link)['items']
+        # Separate CLI calls can straddle a second. The absolute deadline must match.
+        self.assertLessEqual(review.pop('claim_wait_seconds'), delivery.pop('claim_wait_seconds'))
+        self.assertEqual(review, delivery)
         self.assertEqual(self.cli('B', 'postings', *link)['total'], 0)
         self.assertEqual(self.cli('B', 'outcomes', *link)['unclosed']['reviews'], 1)
         paid = self.cli('B', 'accept', claim, '--key', 'pay')

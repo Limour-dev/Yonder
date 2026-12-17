@@ -25,7 +25,7 @@ SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names'
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
                     'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup'}
 CONTRACTS = {'tests.test_' + name for name in
-             ('market', 'fund', 'income', 'cancel', 'timed', 'abandon', 'extend', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
+             ('market', 'fund', 'income', 'cancel', 'timed', 'abandon', 'extend', 'delegation', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
 SOCIAL = {'tests.test_social', 'tests.test_cooperation', 'tests.test_collective', 'tests.test_spaces',
           'tests.test_work_items', 'tests.test_peers', 'tests.test_polls'}
 DISPUTE_CLI = {
@@ -55,7 +55,7 @@ IMPACT = {
     'tests/test_https.py': {'tests.test_fieldtrial'},
     'tests/test_spaces.py': {'tests.test_work_items'},
     'yonder/moderation.py': {*AUDIT, 'tests.test_market', 'tests.test_opportunities', 'tests.test_service', *SOCIAL, 'tests.test_identity'},
-    'yonder/delegation.py': {*AUDIT, 'tests.test_market', 'tests.test_extend', 'tests.test_identity'},
+    'yonder/delegation.py': {*AUDIT, 'tests.test_market', 'tests.test_extend', 'tests.test_delegation', 'tests.test_identity'},
     'yonder/bounties.py': {*AUDIT, 'tests.test_market', 'tests.test_income', 'tests.test_identity'},
     'yonder/income.py': {*AUDIT, 'tests.test_market', 'tests.test_income', 'tests.test_fund', 'tests.test_dispute', 'tests.test_arbitration',
                          'tests.test_abandon', 'tests.test_service', 'tests.test_identity',

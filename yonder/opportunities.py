@@ -67,6 +67,25 @@ def preferences(db, actor):
     return json.loads(row[0]) if row else {}
 
 
+def open_clock_ok(db, row, terms, now):
+    # Each new version comes from exactly one decline, sponsorship or failed
+    # attempt. The former two need not have any attempt at all.
+    if row['version'] == 1:
+        return now >= row['created_at']
+    task, version = row['task_id'], row['version']
+    if 'priority_declined_at' in terms and now < terms['priority_declined_at']:
+        return False
+    if 'sponsorship_count' in terms:
+        sponsor = db.execute('''SELECT e.created_at FROM sponsorships s JOIN events e ON e.id=s.event_id
+                                WHERE s.task_id=? AND s.version=?''', (task, version)).fetchone()
+        if sponsor:
+            return now >= sponsor[0]
+    failure = db.execute('''SELECT e.created_at FROM attempts a JOIN events e ON e.object_id=a.id
+                            WHERE a.task_id=? AND a.version=? AND e.action IN ('timeout','abandon')''',
+                         (task, version - 1)).fetchone()
+    return now >= (failure[0] if failure else row['created_at'])
+
+
 def priority_active(terms, now):
     return (terms['eligible'] == 'priority_then_open' and 'priority_declined_at' not in terms
             and now < terms['priority_until'])
@@ -178,7 +197,7 @@ def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_s
             where = f't.seq IN ({seqs})'
             params += keys
     sql = f'''{prefix}
-              SELECT t.seq,t.id task_id,t.version,t.publisher,c.title,c.criteria,c.terms,c.reward_g,c.deposit_g,
+              SELECT t.seq,t.id task_id,t.version,t.publisher,t.created_at,c.title,c.criteria,c.terms,c.reward_g,c.deposit_g,
                      m.seen,m.dismissed,m.bookmark_id,{candidate} AS candidate
               FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
               LEFT JOIN opportunity_marks m ON m.member_id=? AND m.task_id=t.id AND m.version=t.version
@@ -192,7 +211,7 @@ def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_s
             if not keyword_hit and not row['candidate']:
                 continue
         terms = json.loads(row['terms'])
-        if not eligible(actor, row, terms, now):
+        if not eligible(actor, row, terms, now) or not open_clock_ok(db, row, terms, now):
             continue
         reason = None
         if terms['eligible'] == 'target_only':

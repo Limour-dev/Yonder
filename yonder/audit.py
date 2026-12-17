@@ -120,6 +120,13 @@ class Replay:
                 funding = self.stakes[data['task_id']]
                 request = dict(task_id=data['task_id'], version=funding.version)
                 check_contract_request(action, funding, request, fingerprint)
+            elif action in ('cancel', 'sponsor', 'decline-priority'):
+                request = dict(task_id=obj, version=self.stakes[obj].version)
+                if action == 'sponsor':
+                    request['amount_g'] = data['amount_g']
+                require(fingerprint == digest(encode(request).decode()), 'open contract request')
+            elif action in ('delegate', 'revoke-delegation', 'proxy-extend', 'proxy-submit', 'extend', 'submit', 'abandon'):
+                self.execution.check_request(action, data, fingerprint)
             elif action in ('accept', 'claim-payment'):
                 require(fingerprint == digest(encode({'attempt_id': obj}).decode()), 'payment request')
             elif action in ('propose', 'settle'):
@@ -165,8 +172,8 @@ class Replay:
         require(actual == self.accounts, 'account kind or owner')
         require(self.balances['issuance'] == -self.issued and
                 sum(n for key, n in self.balances.items() if key != 'issuance') == self.issued, 'net issuance')
-        self.check_escrows()
         self.execution.finish(self.db, self.active, self.stakes)
+        self.check_escrows()
 
     def other(self, action, actor, obj, data):
         event = self.event
@@ -410,12 +417,10 @@ class Replay:
         elif action in ('submit', 'extend'):
             require(actor == worker, 'execution actor')
         if action in ('submit', 'proxy-submit'):
-            # A submission stops forfeiture but makes no posting. Never load the delivery body.
+            # A submission stops forfeiture but makes no posting.
             attempt.receipt(data, 'submitted', self.balances[pool], funding.review_seconds)
             claimable = deadline_after(at, funding.review_seconds)
-            require(data['claimable_at'] == claimable and self.db.execute('''SELECT 1 FROM submissions
-                    WHERE attempt_id=? AND submitted_at=? AND claimable_at=?''',
-                    (obj, at, claimable)).fetchone(), 'submission record')
+            require(data['claimable_at'] == claimable, 'submission record')
             funding.submitted_at = at
             funding.claimable_at = claimable
             return
@@ -479,7 +484,6 @@ class Replay:
         members = {m for m, in self.db.execute('SELECT id FROM members')}
         require(self.members == members, 'member wallets')
         for table, expected in [('contracts', sum(f.version for f in self.stakes.values())),
-                                ('submissions', sum(f.claimable_at is not None for f in self.stakes.values())),
                                 ('sponsorships', sum(map(len, self.sponsors.values()))),
                                 ('bounties', sum(key.startswith('bounty:') for key in self.accounts))]:
             require(self.db.execute(f'SELECT count(*) FROM {table}').fetchone()[0] == expected, table + ' count')

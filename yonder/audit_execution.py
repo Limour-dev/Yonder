@@ -5,13 +5,15 @@ from datetime import datetime, timedelta
 
 from . import transitions
 from .audit_checks import Records, require
-from .common import deadline_after
+from .common import deadline_after, digest, encode
+from .validation import MAX_DURATION
 
 
 RECORDS = {
     'attempts': 'id,task_id,version,worker,taken_at,deadline_at',
     'extensions': 'attempt_id,starts_at,deadline_at,lock_seq',
-    'failure_notes': 'attempt_id,event_id',
+    'failure_notes': 'attempt_id,event_id,body',
+    'submissions': 'attempt_id,submitted_at,claimable_at,body',
     'delegations': 'delegation_id,principal_id,agent_id,attempt_id,permission,amount_g,expires_at',
     'delegation_ends': 'delegation_id,event_id',
 }
@@ -59,6 +61,34 @@ class Execution(Records):
         super().__init__(db, RECORDS)
         self.grants = {}
 
+    def check_request(self, action, data, fingerprint):
+        # Match private inputs in this snapshot only. Do not retain the body in
+        # replay state, copy it into receipts or include it in diagnostics.
+        if action == 'delegate':
+            request = {k: data[k] for k in ('attempt_id', 'agent_id', 'permission', 'duration_seconds')}
+            if data['permission'] == 'extend':
+                request['add_deposit_g'] = data['add_deposit_g']
+            else:
+                require('add_deposit_g' not in data, 'task delegation')
+        elif action == 'revoke-delegation':
+            request = dict(delegation_id=data['delegation_id'])
+        else:
+            attempt = data['attempt_id']
+            request = (dict(delegation_id=data['delegation_id']) if action.startswith('proxy-')
+                       else dict(attempt_id=attempt))
+            if action in ('extend', 'proxy-extend'):
+                request['add_deposit_g'] = data['add_deposit_g']
+            elif action == 'abandon':
+                row = next(self.rows['failure_notes'], None)
+                require(row is not None and row[:2] == (attempt, data['event_id']), 'failure_notes record')
+                request['body'] = row['body']
+            else:
+                row = next(self.rows['submissions'], None)
+                require(row is not None and row[:3] == (attempt, data['at'], data['claimable_at']), 'submission record')
+                request['body'] = row['body']
+        problem = 'task delegation request' if 'delegation_id' in data else 'execution request'
+        require(digest(encode(request).decode()) == fingerprint, problem)
+
     def take(self, data, actor, funding):
         at, obj = data['at'], data['attempt_id']
         deadline = deadline_after(at, funding.duration_seconds)
@@ -80,7 +110,6 @@ class Execution(Records):
             refund = 0
         else:
             require(actor == attempt.worker, 'abandon actor')
-            self.record('failure_notes', attempt.id, data['event_id'])
             refund = attempt.refund(at)
             require(data['refund_g'] == refund, 'deposit split')
         require(data['forfeit_g'] == attempt.locked - refund, 'deposit split')
@@ -90,21 +119,24 @@ class Execution(Records):
         agent, permission = data['agent_id'], data['permission']
         amount = attempt.locked if permission == 'extend' else 0
         duration = data['duration_seconds']
-        require(type(duration) is int and duration > 0, 'delegation duration')
+        require(type(duration) is int and 0 < duration <= MAX_DURATION, 'delegation duration')
         expires = deadline_after(data['at'], duration)
         require(obj == data['delegation_id'] == data['event_id'] and data['principal_id'] == actor == attempt.worker
                 and agent not in (actor, funding.publisher) and 'wallet:' + agent in accounts and funding.delegable
-                and data['at'] < attempt.deadline
+                and permission in ('submit', 'extend')
                 and data.get('add_deposit_g', 0) == amount and data['expires_at'] == expires, 'task delegation')
+        attempt.record_execution(data['at'])
         grant = actor, agent, attempt.id, permission, amount, expires
         self.record('delegations', obj, *grant)
-        self.grants[obj] = grant
+        self.grants[obj] = grant, data['at']
 
     def close_grant(self, action, obj, actor, data, worker=None):
         # Revocation can happen even after expiry, submission or a new attempt.
         key = data['delegation_id']
         require(key in self.grants, 'task delegation')
-        principal, agent, attempt, permission, amount, expires = self.grants.pop(key)
+        grant, issued = self.grants.pop(key)
+        principal, agent, attempt, permission, amount, expires = grant
+        require(data['at'] >= issued, 'delegation before issuance')
         require(data['principal_id'] == principal and data['agent_id'] == agent, 'task delegation')
         if action == 'revoke-delegation':
             require(obj == key and actor == principal, 'delegation revocation')

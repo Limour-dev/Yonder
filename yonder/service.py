@@ -7,11 +7,11 @@ from random import randrange
 
 from . import (arbitration, attempts, bounties, delegation, fund, handoffs, income, library, memory,
                experiments, moderation, names, opportunities, peer_review, polls, social, spaces, windows, work_items)
-from .opportunities import eligible, priority_active
+from .opportunities import eligible, open_clock_ok, priority_active
 from .common import NAME_WRITES, SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, digest, encode, page_cursor
 from .history import transfer_history
 from .store import Problem, connect, transfer, uid, utc_now, wallet
-from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_execution_time, checked_task,
+from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_execution_time, check_open_time, checked_task,
                           delegated_action, dispute_details, execution_clock_ok, next_extension,
                           next_open_version, refund_reward, task_by_id)
 from .validation import MAX_DURATION, PAGE_SIZE, periods, validate
@@ -261,7 +261,7 @@ def task_items(db, actor, action, data, now, funds, labels):
     if sort == 'reward':
         order = 'c.reward_g DESC, t.seq DESC'
     extra = ',t.created_at first_posted_at' if by_take_history else ''
-    sql = f'''SELECT t.seq,t.id task_id,t.publisher,t.state,t.version,t.cancellable,c.title,c.reward_g{extra},
+    sql = f'''SELECT t.seq,t.id task_id,t.publisher,t.state,t.version,t.cancellable,t.created_at,c.title,c.reward_g{extra},
                     c.deposit_g,c.terms,c.parent_attempt_id,a.deadline_at{',c.criteria' if keyword else ''}
              FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
              LEFT JOIN effective_attempts a ON a.id=t.current_attempt WHERE 1=1'''
@@ -303,6 +303,8 @@ def task_items(db, actor, action, data, now, funds, labels):
         item = dict(row)
         terms = json.loads(item.pop('terms'))
         item.update(eligibility_status(actor, item, terms, now, limit))
+        if item['state'] == 'open' and not open_clock_ok(db, item, terms, now):
+            item.update(eligible_to_take=False, can_cancel=False, can_decline_priority=False)
         # Apply live priority and member filters before counting even the lookahead row.
         if action == 'list' and not parent:
             if not item['eligible_to_take'] or not labels.allows(terms):
@@ -315,7 +317,7 @@ def task_items(db, actor, action, data, now, funds, labels):
                 criteria = item.pop('criteria')
                 if keyword not in item['title'].casefold() and keyword not in criteria.casefold():
                     continue
-        del item['cancellable']
+        del item['cancellable'], item['created_at']
         if sort == 'reopened':
             item['reopened'] = True
         item.update({k: terms[k] for k in opportunities.LABELS if k in terms})
@@ -363,7 +365,7 @@ def query(db, actor, action, data, now, funds=None):
     if action in bounties.FIELDS:
         return bounties.query(db, actor, action, data, page)
     if action == 'delegations':
-        return delegation.query(db, actor, data['before'], now, page)
+        return delegation.query(db, actor, data['before'], now, page, execution_clock_ok)
     if action in fund.FIELDS:
         return fund.query(db, actor, action, data, page)
     if action in memory.FIELDS:
@@ -459,6 +461,8 @@ def query(db, actor, action, data, now, funds=None):
         limit = opportunities.deposit_limit(db, actor, now, funds) if row['state'] == 'open' else 0
         result.update(eligibility_status(actor, row, result['terms'], now, limit))
         result['sponsorship_open'] = sponsorship_open(row, result['terms'])
+        if row['state'] == 'open' and not open_clock_ok(db, row, result['terms'], now):
+            result.update(eligible_to_take=False, can_cancel=False, can_decline_priority=False, sponsorship_open=False)
         result['pending_timeout'] = row['state'] == 'working' and now >= row['deadline_at']
         executing = (actor == row['worker'] and row['state'] == 'working' and not result['pending_timeout']
                      and execution_clock_ok(db, row, now))
@@ -524,6 +528,7 @@ def mutate(db, actor, action, data, guild, event, now):
         terms = json.loads(row['terms'])
         if data['version'] != row['version'] or not sponsorship_open(row, terms):
             raise Problem(*CONFLICT)
+        check_open_time(db, row, terms, now)
         income.check_surplus(db, actor, amount, now)
         transfer(db, event, 'sponsor', event, 'wallet:' + actor, 'reward:' + task, amount)
         terms['sponsorship_count'] = terms.get('sponsorship_count', 0) + 1
@@ -538,6 +543,7 @@ def mutate(db, actor, action, data, guild, event, now):
             raise Problem(*FORBIDDEN)
         if not row['cancellable'] or row['version'] != data['version']:
             raise Problem(*CONFLICT)
+        check_open_time(db, row, json.loads(row['terms']), now)
         pool = 'reward:' + task
         contributions = db.execute('''SELECT event_id,source,amount_g FROM transfers
                                       WHERE destination=? AND kind='sponsor' ORDER BY seq''', (pool,)).fetchall()
@@ -555,6 +561,7 @@ def mutate(db, actor, action, data, guild, event, now):
             raise Problem(*FORBIDDEN)
         if row['state'] != 'open' or row['version'] != data['version'] or not priority_active(terms, now):
             raise Problem(*CONFLICT)
+        check_open_time(db, row, terms, now)
         # Invalidate a concurrent take of the same version without creating an attempt.
         terms['priority_declined_at'] = now
         result = next_open_version(db, row, encode(terms).decode())

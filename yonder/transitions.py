@@ -5,7 +5,7 @@ import json
 
 from . import arbitration, delegation, fund, moderation, names, opportunities
 from .common import DISPUTE_ACTIONS, deadline_after, encode
-from .opportunities import eligible
+from .opportunities import eligible, open_clock_ok
 from .store import Problem, connect, transfer, uid, utc_now
 from .validation import PAGE_SIZE, periods
 
@@ -38,6 +38,11 @@ def task_by_id(db, task):
     if not row:
         raise Problem(*MISSING)
     return row
+
+
+def check_open_time(db, row, terms, now):
+    if not open_clock_ok(db, row, terms, now):
+        raise Problem('clock_error', 'server time precedes current contract version', 409)
 
 
 def next_open_version(db, row, terms, increase=0):
@@ -136,6 +141,8 @@ def current_task(db, actor, action, data, now):
 def delegated_action(db, actor, action, data, event, now):
     if action == 'delegate':
         row = checked_task(db, actor, 'submit', data, now)
+        if row['state'] == 'working':
+            check_execution_time(db, row, now)
         return delegation.grant(db, actor, data, event, now, row)
     grant = delegation.authorize(db, actor, action, data, now)
     principal, obj = grant['principal_id'], grant['delegation_id']
@@ -166,6 +173,11 @@ def execution_clock_ok(db, row, now):
                            ORDER BY x.starts_at DESC LIMIT 1''', (attempt,)).fetchone()
     if now < (latest[0] if latest else row['taken_at']):
         return False
+    issued = db.execute('''SELECT e.created_at FROM delegations g JOIN events e ON e.id=g.delegation_id
+                           WHERE g.principal_id=? AND g.attempt_id=? ORDER BY g.seq DESC LIMIT 1''',
+                        (row['worker'], attempt)).fetchone()
+    if issued and now < issued[0]:
+        return False
     # Walk children_by_attempt backwards in append order. Only the original
     # publication is a parent action, never a later reopening of that child.
     child = db.execute('''SELECT t.created_at FROM contracts c JOIN tasks t ON t.id=c.task_id
@@ -176,7 +188,7 @@ def execution_clock_ok(db, row, now):
 
 def check_execution_time(db, row, now):
     if not execution_clock_ok(db, row, now):
-        raise Problem('clock_error', 'server time precedes last deposit or child post; check clock before retrying', 409)
+        raise Problem('clock_error', 'server time precedes last execution event; check clock before retrying', 409)
 
 
 def abandonment_refund(db, row, now):
@@ -366,6 +378,7 @@ def advance(db, row, actor, action, data, event, now):
                 any(data.get(k) != terms.get('arbitration', {}).get(k) for k in arbitration.OPTIONS) or
                 data.get('allow_subcontract', False) != terms['allow_subcontract']):
             raise Problem(*CONFLICT)
+        check_open_time(db, row, terms, now)
         deadline = deadline_after(now, terms['duration_seconds'])
         total = row['deposit_g']
         attempt = uid()
