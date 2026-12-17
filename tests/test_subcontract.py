@@ -292,7 +292,8 @@ class Subcontract(ContractCase):
         self.assertNotIn('unclosed', self.call(self.b, 'outcomes', {'before': 0}))
         row, = second['items']
         self.assertEqual((row['closing_event_id'], row['worker_reward_g'], row['publisher_spent_g']),
-                         (paid['event_id'], 225, 175))  # The previous worker's 50 G is not B's expense.
+                         (paid['event_id'], 175, 175))
+        self.assertEqual(paid['extras_refund_g'], 50)
         self.assertNotIn('private', str(second))
         self.assertEqual(self.call(self.b, 'outcomes', query | new_link)['total_spent_g'], '0')
         self.assertEqual(self.call(self.b, 'outcomes', {'before': 0})['total'], 22)

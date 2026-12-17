@@ -48,7 +48,7 @@ class Funding:
 
     @property
     def fallback(self):
-        return (self.amount // 2, 0) if self.official else (0, self.amount)
+        return self.amount, 0
 
 
 @dataclass
@@ -354,6 +354,7 @@ class Replay:
         require(terms['review_seconds'] == funding.review_seconds, 'review period', self.seq)
         dispute = terms['dispute']
         require(type(funding.fallback_seconds) is int and terms['fallback_seconds'] == funding.fallback_seconds > 0 and
+                dispute['allocation_rule'] == 'dispute-sources-v1' and
                 (dispute['fallback_refund_g'], dispute['fallback_treasury_g']) == funding.fallback,
                 'fallback terms', self.seq)
         if funding.version == 1:
@@ -384,9 +385,12 @@ class Replay:
                     'SELECT 1 FROM tasks WHERE id=? AND cancelled_at=?', (task, at)).fetchone(), 'cancellation')
         pool = 'reward:' + task
         self.move('return', pool, pool, refund_to, funding.amount)
+        self.return_extras(task, pool)
+        self.ends[task] = 'cancelled', None, None
+
+    def return_extras(self, task, pool):
         for kind, ref, owner, amount in self.extras[task]:
             self.move(kind, ref, pool, 'wallet:' + owner, amount)
-        self.ends[task] = 'cancelled', None, None
 
     def task(self, action, actor, obj, data, at, immediate):
         if action == 'delegate':
@@ -510,7 +514,8 @@ class Replay:
                 # Even a superseded proposal is returned verbatim on a retry.
                 split = data['worker_reward_g'], data['treasury_g'], data['total_deposit_g']
                 require(all(type(n) is int for n in split) and
-                        split == (self.balances[pool] - data['publisher_refund_g'], 0, locked), 'offer split')
+                        split == (stake - data['publisher_refund_g'], 0, locked) and
+                        data.get('extras_refund_g', 0) == self.balances[pool] - stake, 'offer split')
             if action != 'settle':
                 return
         elif action in ('award-dispute', 'fallback-dispute'):
@@ -542,12 +547,15 @@ class Replay:
             if action == 'claim-payment':
                 require(actor == worker and refund == treasury == 0, 'worker claim')
                 require(data['claimable_at'] == funding.claimable_at <= data['at'], 'premature claim')
-        require(refund + treasury <= stake and refund + treasury + payment == self.balances[pool] and
-                locked == data['total_deposit_g'], 'settlement split')
+        by_source = action in ('settle', 'fallback-dispute') or (action == 'award-dispute' and refund > 0)
+        extras = sum(entry[3] for entry in self.extras[task]) if by_source else 0
+        require(0 <= refund <= stake and treasury == 0 and data.get('extras_refund_g', 0) == extras and
+                refund + extras + payment == self.balances[pool] and locked == data['total_deposit_g'],
+                'settlement split')
         if refund:
             self.move('return', pool, pool, refund_to, refund)
-        if treasury:
-            self.move('treasury', task, pool, 'public_fund', treasury)
+        if extras:
+            self.return_extras(task, pool)
         if payment:
             self.move('pay', task, pool, wallet, payment)
         self.move('return', obj, deposit, wallet, locked)

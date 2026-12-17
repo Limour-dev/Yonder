@@ -743,7 +743,7 @@ class TwoClients(ClientCase):
         self.restore_snapshot('waiting', '--resume-timers')
         self.assertEqual(self.cli('B', *args, body=b'no reply'), receipt)
         timer = self.cli('A', 'show', task)['auto_release']
-        self.assertEqual((timer['release_at'], timer['publisher_refund_g']), (receipt['release_at'], 0))
+        self.assertEqual((timer['release_at'], timer['publisher_refund_g']), (receipt['release_at'], 500))
         self.check_dispute_assets(1000, 1000)
 
     def test_arbitration_replacement_and_appeal_restore(self):

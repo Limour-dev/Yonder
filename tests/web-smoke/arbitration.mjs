@@ -49,7 +49,7 @@ test('Arbitration: Web consent, scoped evidence, independent Web and CLI votes a
     !q('caseDetails').querySelector('b') && !visible('settle')`);
 });
 
-test('Dispute fallback: personal funding goes to the public fund without a vote', async t => {
+test('Dispute fallback: personal funding returns to the publisher without a vote', async t => {
   const {login, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
@@ -61,7 +61,7 @@ test('Dispute fallback: personal funding goes to the public fund without a vote'
     f.title.value = '异议兜底'; f.criteria.value = '附出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
     f.duration_seconds.value = 600; f.fallback_seconds.value = 2`);
   await click('#post button:last-child');
-  await check(`q('terms').textContent.includes('初赏划入国库')`);
+  await check(`q('terms').textContent.includes('初赏退回发布者')`);
   await login('B');
   await click('.card');
   await check(`q('terms').textContent.includes('异议受理后 2 秒')`);
@@ -77,9 +77,10 @@ test('Dispute fallback: personal funding goes to the public fund without a vote'
   await click('#archive');
   await click('.card');
   await check(`q('closing').textContent.includes('到期兜底') && !visible('propose')`);
-  await check(`q('closing').textContent.includes('初赏入库 500 G')`);
+  await check(`q('closing').textContent.includes('退款 500 G')`);
+  assert.equal(cli(['wallet'], '', 'A').available_g, 1000);
   assert.equal(cli(['wallet'], '', 'B').available_g, 1000);
-  assert.equal(cli(['fund'], '', 'A').available_g, 500);
+  assert.equal(cli(['fund'], '', 'A').available_g, 0);
 });
 
 test('Arbitration: pre-agreed reserve, recusal and appeal to an independent Web panel', async t => {
@@ -103,7 +104,7 @@ test('Arbitration: pre-agreed reserve, recusal and appeal to an independent Web 
   await check(`q('terms').textContent.includes('申诉一次')`);
   await login('B');
   await click('.card');
-  await check(`q('terms').textContent.includes('${ids.F}') && q('terms').textContent.includes('${ids.I}') && q('terms').textContent.includes('初赏划入国库')`);
+  await check(`q('terms').textContent.includes('${ids.F}') && q('terms').textContent.includes('${ids.I}') && q('terms').textContent.includes('初赏退回发布者')`);
   await click('#agreeTerms');
   await click('#take');
   await evaluate(`q('submit').elements.body.value = '附录中列出来源'`);

@@ -385,7 +385,7 @@ class OutcomeRecovery(BackupWindow):
         self.check_settlement(refund=500, payout=0)
 
     def test_full_refund_with_prior_forfeit_across_publication_window(self):
-        self.check_settlement(refund=500, payout=100, reopen=True)
+        self.check_settlement(refund=500, payout=0, reopen=True)
 
     def check_settlement(self, refund, payout, *, reopen=False):
         before, after = self.path.parent / 'before', self.path.parent / 'after'
@@ -394,7 +394,7 @@ class OutcomeRecovery(BackupWindow):
         task = self.call(self.a, 'post', POST | options)['task_id']
         take = dict(task_id=task, version=1) | options
         if reopen:
-            self.call(self.c, 'take', take)
+            previous = self.call(self.c, 'take', take)['attempt_id']
             self.now = at(60)
             self.assertEqual(self.call(None, 'scan'), 1)
             take['version'] = 2
@@ -414,6 +414,7 @@ class OutcomeRecovery(BackupWindow):
         # A proposal has the same allocation as the final receipt but moves no money.
         pay = [('pay', task, payout)] if payout else []
         prior = 100 if reopen else 0
+        returned = [('forfeit_refund', previous, prior)] if reopen else []
         for path, settled in ((before, False), (after, True)):
             with self.subTest(snapshot=path.name), patch.object(self, 'path', path):
                 report = server.inspect_guild(path, clock=lambda: at(3600), event_ids=[offer, event],
@@ -440,9 +441,9 @@ class OutcomeRecovery(BackupWindow):
 
                 for actor, balances, transfers in (
                     (self.a, (500 + refund, 0) if settled else (500, 500 + prior),
-                     pay + [('return', 'reward:' + task, refund)]),
+                     pay + returned + [('return', 'reward:' + task, refund)]),
                     (self.b, (1000 + payout, 0) if settled else (800, 200), [('return', attempt, 200)] + pay),
-                    (self.c, (1000 - prior, 0), []),  # even a prior worker cannot see this closure
+                    (self.c, (1000 if settled else 1000 - prior, 0), returned),
                 ):
                     wallet = self.read(actor, 'wallet')
                     self.assertEqual((wallet['available_g'], wallet['escrow_g']), balances)

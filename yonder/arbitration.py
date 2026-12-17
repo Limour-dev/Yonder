@@ -1,5 +1,7 @@
 """Jointly agreed panels. All seat changes, ballots and decisions are append-only."""
 
+import json
+
 from .common import deadline_after
 from .store import Problem
 
@@ -31,6 +33,7 @@ def describe(terms):
     rules = terms['arbitration']
     rules.update(when='either_party_after_dispute', evidence='plaintext_submission_and_objection_only',
                  vote='one_final_refund_amount_and_reason_per_juror', release='immediate_on_two_identical_refunds',
+                 zero_refund_vote='full_performance_including_extras',
                  appeal=False, replacement=False, disclosure='ballots_to_parties_after_award_or_split',
                  no_majority='fallback_at_deadline_not_before_appeal_until')
     if 'reserve_ids' in rules:
@@ -40,7 +43,7 @@ def describe(terms):
                      disclosure='ballots_to_parties_after_each_decision_or_split',
                      evidence='plaintext_submission_objection_and_on_appeal_appeal_reason',
                      release='auto_unappealed_majority_at_appeal_until_or_immediate_new_panel_majority',
-                     on_appeal='restart_fallback_seconds')
+                     on_appeal='restart_fallback_seconds_uphold_initial_unless_new_majority')
     terms['delivery_visibility'] = terms['dispute']['visibility'] = visibility
 
 
@@ -188,7 +191,11 @@ def details(db, row, actor, now):
     elif row['auto_release']['due']:
         status = 'pending_release'
     info.update(status=status, vote_count=len(votes))
-    if status == 'awarded' or len(votes) == 3 or (first and first['case_id'] == case['case_id']):
+    if status == 'awarded' and first and case['case_id'] != first['case_id']:
+        winner = db.execute('SELECT result FROM events WHERE id=?', (row['closing']['closing_event_id'],)).fetchone()
+        info['upheld_initial'] = json.loads(winner[0])['case_id'] == first['case_id']
+    current_award = status == 'awarded' and not info.get('upheld_initial')
+    if current_award or len(votes) == 3 or (first and first['case_id'] == case['case_id']):
         info['ballots'] = votes
     rules = row['terms']['arbitration']
     if 'reserve_ids' in rules:

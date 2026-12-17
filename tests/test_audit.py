@@ -610,8 +610,8 @@ class LedgerAudit(ContractCase):
         self.assert_ledger(9000)
         self.damaged('arbitration panel', 'UPDATE contracts SET terms=replace(terms,?,?)', (ids[4], ids[0]))
         for problem, change in [
-                ('fallback terms', '''UPDATE contracts SET terms=replace(terms,'"fallback_treasury_g":500',
-                                      '"fallback_treasury_g":0')'''),
+                ('fallback terms', '''UPDATE contracts SET terms=replace(terms,'"fallback_treasury_g":0',
+                                      '"fallback_treasury_g":500')'''),
                 ('disputes', "UPDATE disputes SET fallback_at='private-marker'"),
                 ('seat_departures', 'UPDATE seat_departures SET successor=NULL'),
                 ('arbitration_seats', 'UPDATE arbitration_seats SET replaceable_at=NULL WHERE seq=4'),
@@ -711,6 +711,22 @@ class LedgerAudit(ContractCase):
                 also = [('UPDATE tasks SET completed_at=?', (early,))] if receipt is settled else []
                 self.damaged('dispute clock', 'UPDATE events SET created_at=?,result=replace(result,?,?) WHERE id=?',
                              (early, receipt['at'], early, event), also=also)
+
+    def test_dispute_exit_replays_sponsor_and_prior_worker_refunds(self):
+        self.start_contract(DURATION)
+        self.now = at(60)
+        self.call(None, 'scan')
+        self.call(self.a, 'sponsor', self.task | dict(version=2, amount_g=50))
+        ref = dict(attempt_id=self.call(self.b, 'take', self.take | dict(version=3), 'again')['attempt_id'])
+        self.call(self.b, 'submit', ref | dict(body='private-marker'))
+        self.call(self.a, 'dispute', ref | dict(body='private-marker'))
+        self.now = at(60 + 259200)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assert_ledger(2000)
+        self.damaged('settlement split', "UPDATE events SET result=json_set(result,'$.extras_refund_g',50) "
+                     "WHERE action='fallback-dispute'")
+        self.damaged('receipt mismatch', "UPDATE transfers SET destination=? WHERE kind='sponsor_refund'",
+                     ('wallet:' + self.read(self.b, 'me')['member_id'],))
 
     def test_fallback_and_settlement_require_distinct_authority(self):
         self.start_contract(DURATION | dict(fallback_seconds=30))

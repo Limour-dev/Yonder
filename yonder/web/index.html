@@ -784,7 +784,7 @@
           <h3>异议与和解</h3>
           <form id="dispute" autocomplete="off" hidden>
             <label>异议理由 · 明文，节点和备份可读；加密请用 CLI<textarea name="body" maxlength="8192" rows="4" required></textarea></label>
-            <p>异议不能撤回。到期未和解且无终局裁决时，个人单初赏入库，官方单初赏平分。</p>
+            <p>异议不能撤回。到期既未和解也无有效裁决时，按来源全退。</p>
             <button id="submitDispute" class="quiet">提出异议并冻结验收</button>
           </form>
           <div id="caseDetails"></div>
@@ -795,6 +795,7 @@
           </form>
           <form id="vote" autocomplete="off" hidden>
             <p>如有关联或利益冲突，请回避，不要投票。独立判断，投票后不能修改或再次读取证据。约定申诉时初裁不放款。</p>
+            <small>投票退 0 G 即认定完整履约，支付全部赏金。其他退款额只分配初赏，追加与历史罚押退回原主。</small>
             <label>初赏退款（G）<input name="refund" type="number" min="0" required></label>
             <label>裁判理由 · 裁决或三票分歧后向双方展示<textarea name="body" rows="4" maxlength="2048" required></textarea></label>
             <button>核对并投票</button>
@@ -802,7 +803,7 @@
           <button id="settle" hidden>同意对方方案并结算</button>
           <form id="propose" autocomplete="off" hidden>
             <h3>提出和解方案</h3>
-            <small>仅初赏可退，官方委托退款归公。历史罚押归接单者，本轮押金全部退还。提案即表示你同意，新方案会替换旧方案；如已提交仲裁，以先达成的和解或仲裁结算为准。</small>
+            <small>仅分配初赏，官方委托退款归公。即使初赏退款为零，追加与历史罚押也退回原主，本轮押金全部退还。提案即表示你同意，新方案会替换旧方案；如已提交仲裁，以先达成的和解或仲裁结算为准。</small>
             <label>初赏退款（整数 G）<input name="refund" type="number" min="0" required></label>
             <button class="quiet">核对并提案</button>
           </form>

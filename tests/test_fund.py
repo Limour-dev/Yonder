@@ -267,7 +267,7 @@ class Fund(GuildTest):
         self.assert_assets(previous, 900, giftable=300)
         self.check_fund(600, 0, 0, 300, supply=4900)
 
-    def test_official_default_fallback_splits_odd_initial_reward_into_open_budget(self):
+    def test_official_default_fallback_returns_odd_initial_reward_to_open_budget(self):
         self.allocate()
         posted = self.call(self.b, 'post', POST | self.project | dict(reward_g=501))
         task = dict(task_id=posted['task_id'])
@@ -275,16 +275,16 @@ class Fund(GuildTest):
         self.call(self.c, 'submit', ref | dict(body='delivery'))
         self.call(self.b, 'dispute', ref | dict(body='objection'))
         preview = self.call(self.c, 'show', task)['auto_release']
-        self.assertEqual((preview['publisher_refund_g'], preview['worker_reward_g'], preview['treasury_g']), (250, 251, 0))
+        self.assertEqual((preview['publisher_refund_g'], preview['worker_reward_g'], preview['treasury_g']), (501, 0, 0))
         self.now = at(259200)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.report()['items'][0]['refund_to'], 'budget:' + self.project['budget_id'])
         self.assert_assets(self.a, 1000, giftable=400)
         self.assert_assets(self.b, 1000, giftable=400)
-        self.assert_assets(self.c, 1251, giftable=651)
-        self.check_fund(200, 449, 0, 251)
+        self.assert_assets(self.c, 1000, giftable=400)
+        self.check_fund(200, 700, 0, 0)
 
-    def replenish_from_personal_fallback(self):
+    def test_personal_fallback_cannot_fund_official_claim_after_budget_closure(self):
         task = dict(task_id=self.call(self.a, 'post', POST)['task_id'])
         self.call(self.c, 'sponsor', task | dict(version=1, amount_g=50))
         ref = dict(attempt_id=self.call(self.b, 'take', task | dict(version=2))['attempt_id'])
@@ -293,36 +293,30 @@ class Fund(GuildTest):
         self.now = at(259200)
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.call(None, 'scan'), 0)
-        row, = self.call(self.a, 'history', dict(before=0, payments=True))['items']
-        self.assertEqual((row['amount_g'], row['treasury_g'], row['sponsored_g'], row['prior_forfeit_g']), (50, 500, 50, 0))
-        self.assert_assets(self.a, 500)
-        self.assert_assets(self.b, 1050, giftable=450)
-        self.assert_assets(self.c, 950, giftable=350)
-        self.check_fund(1400, 0, 0, 0, treasury=500)
-
-    def test_personal_fallback_funds_official_claim_after_budget_closure(self):
-        self.replenish_from_personal_fallback()
-        # Spend more than the seed fund. A authorized the budget, B reviews it;
-        # neither can use the public stake to back a personal gift.
-        self.reject('insufficient_funds', self.a, 'open-budget', self.opening | dict(amount_g=1401))
-        self.opening['amount_g'] = 1400
+        self.assertFalse(self.call(self.a, 'history', dict(before=0, payments=True))['items'])
+        for actor in (self.a, self.b, self.c):
+            self.assert_assets(actor, 1000, giftable=400)
+        self.check_fund(900, 0, 0, 0)
+        # The seed fund is still the allocation limit.
+        self.reject('insufficient_funds', self.a, 'open-budget', self.opening | dict(amount_g=901))
+        self.opening['amount_g'] = 900
         self.allocate()
-        official = self.call(self.b, 'post', self.post | dict(reward_g=1000))
+        official = self.call(self.b, 'post', self.post | dict(reward_g=500))
         take = DURATION | dict(task_id=official['task_id'], version=1)
         work = dict(attempt_id=self.call(self.c, 'take', take)['attempt_id'])
         self.call(self.c, 'submit', work | dict(body='done'))
-        self.check_fund(0, 400, 1000, 0, treasury=500)
+        self.check_fund(0, 400, 500, 0)
         close = self.a, 'close-budget', self.project
         closed = self.call(*close)
         self.assertEqual(closed['released_g'], 400)
         self.now = at(2 * 259200)
-        self.check_fund(400, 0, 1000, 0, treasury=500)
-        self.assert_assets(self.a, 500)
-        self.assert_assets(self.b, 1050, giftable=450)
-        self.assert_assets(self.c, 850, frozen=100, escrow=100, giftable=350)
-        self.reject('gift_limit', self.a, 'gift', dict(member_id=self.reviewer, amount_g=1))
+        self.check_fund(400, 0, 500, 0)
+        self.assert_assets(self.a, 1000, giftable=400)
+        self.assert_assets(self.b, 1000, giftable=400)
+        self.assert_assets(self.c, 900, frozen=100, escrow=100, giftable=400)
+        self.reject('gift_limit', self.a, 'gift', dict(member_id=self.reviewer, amount_g=401))
         founder = self.call(self.a, 'me')['member_id']
-        self.reject('gift_limit', self.b, 'gift', dict(member_id=founder, amount_g=451))
+        self.reject('gift_limit', self.b, 'gift', dict(member_id=founder, amount_g=401))
         claim = self.c, 'claim-payment', work
         paid = self.call(*claim)
         snapshot = self.path.parent / 'paid'
@@ -332,10 +326,10 @@ class Fund(GuildTest):
         self.assertEqual(self.call(*claim), paid)
         self.reject('state_changed', *claim, 'again')
         self.assertEqual(self.report()['items'][0]['closing_event_id'], paid['event_id'])
-        self.assert_assets(self.a, 500)
-        self.assert_assets(self.b, 1050, giftable=450)
-        self.assert_assets(self.c, 1950, giftable=1350)
-        self.check_fund(400, 0, 0, 1000, treasury=500)
+        self.assert_assets(self.a, 1000, giftable=400)
+        self.assert_assets(self.b, 1000, giftable=400)
+        self.assert_assets(self.c, 1500, giftable=900)
+        self.check_fund(400, 0, 0, 500)
 
     def test_unreviewed_official_submission_claim_vs_worker_dispute(self):
         # Characterize the trial contract, not an approved entitlement to either payout.
@@ -380,18 +374,16 @@ class Fund(GuildTest):
         self.reject('state_changed', self.c, 'claim-payment', ref)
         closed = self.call(self.b, 'show', task)['closing']
         self.assertEqual((closed['state'], closed['publisher_refund_g'], closed['worker_reward_g']),
-                         ('fallback', 250, 400))
+                         ('fallback', 500, 0))
         self.assertEqual((closed['prior_forfeit_g'], closed['sponsored_g']), (100, 50))
         self.assertEqual(self.call(self.c, 'show', task)['closing']['deposit_returned_g'], 100)
         self.assertEqual(self.report()['items'][0]['refund_to'], 'public_fund')
         self.assertNotIn('private', str(self.report()))
-        self.assertEqual(self.report()['budget']['released_g'], 450)
-        self.assert_assets(self.a, 950, giftable=350)
-        self.assert_assets(self.b, 1000, giftable=400)
-        self.assert_assets(previous, 900, giftable=300)
-        self.assert_assets(self.c, 1400, giftable=800)
+        self.assertEqual(self.report()['budget']['released_g'], 700)
+        for actor in (self.a, self.b, previous, self.c):
+            self.assert_assets(actor, 1000, giftable=400)
         self.assertEqual(self.call(self.c, 'credit')['credit']['samples'], 0)
-        self.check_fund(650, 0, 0, 250, supply=4900)
+        self.check_fund(900, 0, 0, 0, supply=4900)
 
     def test_reopen_and_settlement_separate_penalty_and_sponsorship(self):
         self.allocate()
@@ -418,9 +410,10 @@ class Fund(GuildTest):
         self.assertEqual(self.report()['items'][0]['refund_to'], 'budget:' + self.project['budget_id'])
         self.call(self.a, 'close-budget', self.project)
         self.assertEqual(self.call(*settle), receipt)
-        self.assert_assets(self.a, 950, giftable=350)
+        self.assertEqual(receipt['extras_refund_g'], 150)
+        self.assert_assets(self.a, 1000, giftable=400)
         self.assert_assets(self.b, 1000, giftable=400)
-        self.assert_assets(self.c, 1250, giftable=650)
+        self.assert_assets(self.c, 1200, giftable=600)
         self.check_fund(700, 0, 0, 200)
 
     def test_official_full_refund_vs_unanswered_worker_appeal(self):
@@ -447,7 +440,7 @@ class Fund(GuildTest):
         self.assert_assets(self.c, 1000, giftable=400)
         self.check_fund(200, 700, 0, 0, supply=9900)
 
-        # An appeal displaces the majority even if no review juror votes.
+        # An unanswered appeal cannot turn a refund into a public payout.
         self.path = snapshot
         self.now = at(19)
         appeal = ref | dict(decision_id=decision['event_id'], body='reconsider')
@@ -457,15 +450,16 @@ class Fund(GuildTest):
         self.check_fund(200, 199, 501, 0, supply=9900)
         self.now = at(49)
         self.assertEqual(self.call(None, 'scan'), 1)
-        fallback = self.call(self.b, 'show', task)
-        self.assertEqual(fallback['arbitration']['vote_count'], 0)
-        self.assertEqual((fallback['closing']['state'], fallback['closing']['worker_reward_g']), ('fallback', 251))
-        for result in (unappealed, fallback):
+        upheld = self.call(self.b, 'show', task)
+        self.assertEqual(upheld['arbitration']['vote_count'], 0)
+        self.assertTrue(upheld['arbitration']['upheld_initial'])
+        self.assertEqual((upheld['closing']['state'], upheld['closing']['worker_reward_g']), ('arbitrated', 0))
+        for result in (unappealed, upheld):
             self.assertEqual(result['submission']['body'], '?')
             self.assertEqual(result['terms']['rights'], 'nonexclusive_use')
         self.assertNotIn('submission', self.call(jurors[3], 'show', task))
-        self.assert_assets(self.c, 1251, giftable=651)
-        self.check_fund(200, 449, 0, 251, supply=9900)
+        self.assert_assets(self.c, 1000, giftable=400)
+        self.check_fund(200, 700, 0, 0, supply=9900)
 
     def test_full_award_after_closure_returns_to_fund(self):
         self.check_closed_budget_award(refund=500, spent=0)

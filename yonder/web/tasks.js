@@ -38,15 +38,16 @@ function timedOptions(terms) {
 }
 function arbitrationTerms({juror_ids, reserve_ids, replacement_seconds, appeal_juror_ids, appeal_seconds}) {
   const names = ids => Array.isArray(ids) ? ids.join('、') : ids;
-  return `仲裁员：${names(juror_ids)}。任一方可提交仲裁，待投票者可读本轮明文交付和异议。每人一票。` +
+  return `仲裁员：${names(juror_ids)}。任一方可提交仲裁，待投票者可读本轮明文交付和异议。每人一票，退款为零即认定完整履约，支付含追加与历史罚押的全部赏金。` +
     (reserve_ids ? `两轮共用候补（按序）：${names(reserve_ids)}。回避立即递补；每席满 ${replacement_seconds} 秒未投，任一方可请求补选。` : '无补选。') +
     (appeal_juror_ids ? `两票退款同额或三票分歧后仍托管，任一方可在 ${appeal_seconds} 秒内申诉一次。复审员：${names(appeal_juror_ids)}，另可读申诉理由。复审独立投票，两票同额立即结算；未申诉且初裁有多数，期满自动按初裁结算。` :
       '两票退款同额立即结算，不可申诉。') + '停机计时。结算前仍可和解。';
 }
 function fallbackTerms({fallback_seconds, appeal_seconds}, official) {
-  const rule = official ? '初赏由公款和接单者平分，奇数余款归接单者' : '初赏划入国库（公共建设基金）';
-  return `异议受理后 ${fallback_seconds || 259200} 秒到期，即使未提交仲裁也计时。无和解或终局多数则自动兜底：${rule}，历史罚押、追加赏金和本轮全部押金归接单者。` +
-    (appeal_seconds ? '申诉期不缩短，初审分歧至少等到申诉期满；申诉后从头计时，不再执行初裁。' : '');
+  const source = official ? '初赏退回预算，预算关闭则回基金' : '初赏退回发布者';
+  return `异议受理后 ${fallback_seconds || 259200} 秒到期，即使未提交仲裁也计时。无和解或有效裁决时，${source}。` +
+    '所有和解、无裁及非完整履约裁决均将追加与历史罚押退回原主。本轮全退押。' +
+    (appeal_seconds ? '申诉期不缩短，初审分歧至少等到申诉期满；申诉后重新计时，复审无多数维持有效初裁。' : '');
 }
 function timedTerms(data, official) {
   const seconds = data.duration_seconds || 86400;
@@ -55,7 +56,7 @@ function timedTerms(data, official) {
     abandonRule() +
     (data.allow_subcontract ? '允许接单者自筹分包，关联公开、独立结算，主单责任不变，不授权转发资料。' : '不允许分包。') +
     `提交满 ${data.review_seconds || 259200} 秒起，接单者可在无异议时自行领取全部赏金并退押，无需发布者确认。离线和停机计时，请预留核验时间。` +
-    '提交后、结算前双方均可提出异议。异议不可撤回，冻结验收和领款。仅初赏可退。' +
+    '提交后、结算前双方均可提出异议。异议不可撤回，冻结验收和领款。和解仅分配初赏。' +
     (data.juror_ids ? arbitrationTerms(data) : '无仲裁。') + fallbackTerms(data, official) +
     '待接、争议和结算后合同对成员公开，执行与待验收期间仅双方可查，网页交付为明文，服务端可读，向双方展示，非独占使用权。首发待接 14 天，重开最多 7 天，待接可撤，到期或剩余时间不足一轮时按来源退款。手动验收付赏金、退全部押金。无自动验收，未提出异议不启动兜底。';
 }
@@ -154,9 +155,16 @@ previewTerms();
 
 const looksSealed = body => body.startsWith('yonder:hpke:');
 
-function distribution({publisher_refund_g, worker_reward_g, total_deposit_g, treasury_g}) {
-  const source = treasury_g ? `初赏入库 ${money(treasury_g)}` : `${task.terms.official ? '公款' : '发布者'}退款 ${money(publisher_refund_g)}`;
-  return `${source} · 接单者实收赏金 ${money(worker_reward_g)} · 退押 ${money(total_deposit_g)}`;
+function distribution({publisher_refund_g, worker_reward_g, total_deposit_g, extras_refund_g}) {
+  const source = `${task.terms.official ? '公款' : '发布者'}退款 ${money(publisher_refund_g)}`;
+  const extras = extras_refund_g ? ` · 追加与历史罚押退源 ${money(extras_refund_g)}` : '';
+  return `${source} · 接单者实收赏金 ${money(worker_reward_g)} · 退押 ${money(total_deposit_g)}${extras}`;
+}
+
+function previewSplit(row, refund, full) {
+  const base = full ? row.reward_g : row.terms.dispute.max_publisher_refund_g;
+  return distribution({publisher_refund_g: refund, worker_reward_g: base - refund,
+    extras_refund_g: row.reward_g - base, total_deposit_g: row.total_deposit_g});
 }
 
 function renderArbitration(row, details) {
@@ -190,15 +198,14 @@ function renderArbitration(row, details) {
       const body = form.elements.body.value;
       if (!body.trim() || looksSealed(body)) return notice('请填写明文裁判理由。');
       const publisher_refund_g = input.valueAsNumber;
-      const amounts = distribution({publisher_refund_g, worker_reward_g: row.reward_g - publisher_refund_g,
-        total_deposit_g: row.total_deposit_g});
+      const amounts = previewSplit(row, publisher_refund_g, publisher_refund_g === 0);
       commit('vote', {attempt_id, case_id: info.case_id, publisher_refund_g, body},
         `确认独立投票？不可改票，${terms.arbitration.appeal_seconds && !info.appeal_body ? '初裁后仍托管' : '可能立即结算'}。\n案件 ${case_id}\n尝试 ${attempt_id}\n${amounts}`);
     };
     return;
   }
-  const status = {pending: '等待裁决，仍可和解', awarded: '已按多数票裁决', settled: '已和解，仲裁结束',
-    split: '三票分歧，等待兜底或和解',
+  const status = {pending: '等待裁决，仍可和解', awarded: info.upheld_initial ? '复审未形成多数，已维持初裁' : '已按多数票裁决', settled: '已和解，仲裁结束',
+    split: '三票分歧，等待到期结算或和解',
     fallback: '未形成终局多数，已按约兜底', pending_release: '已到期，等待结算',
     appealable: '申诉期内，继续托管'};
   details.append(text('p', `${status[info.status]} · 已投 ${info.vote_count} / 3`));
@@ -227,7 +234,7 @@ function renderArbitration(row, details) {
         const body = form.elements.body.value;
         if (!body.trim() || looksSealed(body)) return notice('请填写明文申诉理由。');
         commit('appeal', {attempt_id, decision_id, body},
-          `确认申诉初裁 ${decision_id}？仅一次，不可撤回。交付、异议及申诉理由向待投票复审员开放。\n${terms.arbitration.appeal_juror_ids.join('、')}\n原初裁不再结算，复审两票同额即结算。${fallbackTerms(timedOptions(terms), terms.official)}`);
+          `确认申诉初裁 ${decision_id}？仅一次，不可撤回。交付、异议及申诉理由向待投票复审员开放。\n${terms.arbitration.appeal_juror_ids.join('、')}\n复审两票同额即结算。${fallbackTerms(timedOptions(terms), terms.official)}`);
       };
     }
     renderBallots(details, info.initial.ballots);
@@ -266,7 +273,7 @@ function renderNegotiation(row) {
       text('pre', sealedReason ? '疑似加密异议理由，请用 CLI 核对。' : dispute.body));
     if (row.auto_release && state === 'disputed') {
       const timer = row.auto_release;
-      details.append(text('p', `${timer.due ? '已到期，等待结算' : '当前自动结算时间'} ${timer.release_at} · ${timer.basis === 'fallback' ? '按约兜底' : '无申诉按初裁'} · ${distribution(timer)}`));
+      details.append(text('p', `${timer.due ? '已到期，等待结算' : '当前自动结算时间'} ${timer.release_at} · ${timer.basis === 'fallback' ? '按约兜底' : '无新多数按初裁'} · ${distribution(timer)}`));
     }
     renderArbitration(row, details);
     if (row.arbitration?.can_vote) return;
@@ -309,8 +316,7 @@ function renderNegotiation(row) {
   $('propose').onsubmit = event => {
     event.preventDefault();
     const publisher_refund_g = input.valueAsNumber;
-    const amounts = distribution({publisher_refund_g, worker_reward_g: row.reward_g - publisher_refund_g,
-      total_deposit_g: row.total_deposit_g});
+    const amounts = previewSplit(row, publisher_refund_g, false);
     commit('propose', {attempt_id, after_id, publisher_refund_g},
       `确认${offer ? '替换原方案' : '提出方案'}？提案即表示你同意，对方确认后立即结算。\n尝试 ${attempt_id}\n${offer ? '原提案' : '异议'} ${after_id}\n${amounts}`);
   };

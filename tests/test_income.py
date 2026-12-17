@@ -73,8 +73,8 @@ class Income(ContractCase):
         self.assert_ledger(2000)
 
 
-class TreasuryOnly(ContractCase):
-    def close_to_fund(self):
+class NoAward(ContractCase):
+    def close_unresolved(self):
         self.start_contract({})
         self.call(self.b, 'submit', self.ref | dict(body='work'))
         self.call(self.a, 'dispute', self.ref | dict(body='objection'))
@@ -84,8 +84,8 @@ class TreasuryOnly(ContractCase):
         self.assertEqual(self.call(None, 'scan'), 1)
         self.assertEqual(self.call(None, 'scan'), 0)
         wallet = self.call(self.a, 'wallet')
-        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (self.grant_g - 500, 0))
-        self.assertEqual(self.call(self.a, 'fund', dict(before=0))['treasury_g'], 500)
+        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (self.grant_g, 0))
+        self.assertEqual(self.call(self.a, 'fund', dict(before=0))['treasury_g'], 0)
         self.assertFalse(self.call(self.a, 'history', dict(before=0, payments=True))['items'])
         self.assertEqual(self.call(self.b, 'ubi')['owned_g'], self.grant_g)
         self.assert_ledger(2 * self.grant_g)
@@ -95,30 +95,27 @@ class TreasuryOnly(ContractCase):
         return info['owned_g'], info['pending_g'], info['giftable_g']
 
 
-class TreasuryIncome(TreasuryOnly):
+class NoAwardIncome(NoAward):
     grant_g = 3000
 
-    def test_accrual_resumes_at_close_not_post(self):
-        self.assertEqual(self.close_to_fund(), (2500, 10, 0))
-        self.reject('ubi_limit', self.a, 'claim-ubi', dict(amount_g=11))
-        claim = self.a, 'claim-ubi', dict(amount_g=10)
-        receipt = self.call(*claim)
-        self.assertEqual(self.call(*claim), receipt)
-        info = self.call(self.a, 'ubi')
-        self.assertEqual((info['owned_g'], info['pending_g']), (2510, 0))
-        self.assert_ledger(6010)
+    def test_refund_does_not_restart_accrual(self):
+        self.assertEqual(self.close_unresolved(), (3000, 0, 0))
+        self.reject('ubi_limit', self.a, 'claim-ubi', dict(amount_g=1))
+        self.assert_ledger(6000)
 
 
-class TreasuryGiving(TreasuryOnly):
+class NoAwardGiving(NoAward):
     grant_g = 5200
 
-    def test_spent_reward_no_longer_funds_gifts_or_sponsorships(self):
-        self.assertEqual(self.close_to_fund(), (4700, 0, 0))
+    def test_unspent_stake_preserves_surplus_for_gifts_and_sponsorships(self):
+        self.assertEqual(self.close_unresolved(), (5200, 0, 200))
         task = self.call(self.b, 'post', POST)
         gift = dict(member_id=self.call(self.b, 'me')['member_id'], amount_g=1)
         top_up = dict(task_id=task['task_id'], version=1, amount_g=1)
+        self.call(self.a, 'gift', gift | dict(amount_g=100), 'allowed-gift')
+        self.call(self.a, 'sponsor', top_up | dict(amount_g=100), 'allowed-sponsor')
         self.reject('gift_limit', self.a, 'gift', gift)
-        self.reject('gift_limit', self.a, 'sponsor', top_up)
+        self.reject('gift_limit', self.a, 'sponsor', top_up | dict(version=2))
         self.assert_ledger(10400)
 
 
@@ -529,11 +526,13 @@ class Giving(GuildTest):
         self.restore('settled')
         self.assertEqual(self.call(*settle), receipt)
         self.reject('state_changed', *settle, 'again')
-        self.check_disputed_payment(spent=375, treasury=0, reward=575)
+        self.check_disputed_payment(spent=375)
         self.now = at(60 + 2 * DAY)
-        self.check_next_day_limits(publisher=625, reward=575)
+        self.assert_assets(self.a, 625, pending=10)
+        self.assert_assets(self.b, 1375, giftable=475)
+        self.assert_assets(self.c, 1000, giftable=100)
 
-    def test_late_scan_spends_stake_at_release_not_at_deadline(self):
+    def test_late_scan_returns_all_sources_without_spending(self):
         settle = self.disputed_offer()
         self.now = at(60 + 4 * DAY)  # One day overdue; no closing event yet.
         self.assertTrue(self.call(self.a, 'show', self.task)['auto_release']['due'])
@@ -542,19 +541,19 @@ class Giving(GuildTest):
         self.restore('released')
         self.assertEqual(self.call(None, 'scan'), 0)
         self.reject('state_changed', *settle)
-        self.check_disputed_payment(spent=500, treasury=500, reward=200)
+        self.check_disputed_payment(spent=0)
         self.now = at(60 + 5 * DAY)
-        self.check_next_day_limits(publisher=500, reward=200)
+        self.assert_assets(self.a, 1000, giftable=100)
 
-    def check_disputed_payment(self, *, spent, treasury, reward):
+    def check_disputed_payment(self, *, spent):
         closing, = self.call(self.a, 'outcomes', dict(before=0))['items']
         self.assertEqual((closing['sponsored_g'], closing['prior_forfeit_g']), (100, 100))
         self.assertEqual((closing['publisher_spent_g'], closing['treasury_g'], closing['worker_reward_g']),
-                         (spent, treasury, reward))
-        self.assertEqual(self.call(self.c, 'fund', dict(before=0))['available_g'], treasury)
-        self.assert_assets(self.a, 1000 - spent)
-        self.assert_assets(self.b, 900 + reward, giftable=reward)
-        self.assert_assets(self.c, 900)
+                         (spent, 0, spent))
+        self.assertEqual(self.call(self.c, 'fund', dict(before=0))['available_g'], 0)
+        self.assert_assets(self.a, 1000 - spent, giftable=max(0, 100 - spent))
+        self.assert_assets(self.b, 1000 + spent, giftable=100 + spent)
+        self.assert_assets(self.c, 1000, giftable=100)
         self.assert_ledger(3000)
 
     def check_next_day_limits(self, *, publisher, reward):
@@ -588,8 +587,8 @@ class Giving(GuildTest):
         self.call(self.b, 'settle', ref | dict(offer_id=offer['event_id'], publisher_refund_g=500))
         # A's first task is still open; the second refunded its entire stake.
         self.assert_assets(self.a, 500, frozen=500, escrow=500, giftable=100)
-        self.assert_assets(self.b, 1070, giftable=170)
-        self.assert_assets(self.c, 930, giftable=30)
+        self.assert_assets(self.b, 1000, giftable=100)
+        self.assert_assets(self.c, 1000, giftable=100)
         self.assert_ledger(3000)
 
     def test_targeted_and_over_capacity_contributions_rejected(self):

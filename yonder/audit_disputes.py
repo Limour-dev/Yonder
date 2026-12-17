@@ -56,6 +56,7 @@ class Dispute:
     case: str | None = None
     pending: dict = field(default_factory=dict)
     votes: list = field(default_factory=list)
+    initial_case: str | None = None
     decision: str | None = None
     appeal_until: str | None = None
     award: int | None = None
@@ -85,8 +86,10 @@ class Disputes(Records):
         if not majority and len(d.votes) < 3:
             return
         d.pending.clear()
-        d.award = refund if majority else None
+        if majority:
+            d.award = refund
         if provisional:
+            d.initial_case = d.case
             d.decision = event
             d.appeal_until = deadline_after(data['at'], rules['appeal_seconds'])
             self.record('initial_decisions', attempt, d.case, event, d.award, d.appeal_until)
@@ -132,7 +135,6 @@ class Disputes(Records):
                         at < d.appeal_until, 'appeal decision')
                 d.appealed = True
                 d.votes.clear()
-                d.award = None
                 d.release_at = deadline_after(at, funding.fallback_seconds)
                 require(data['release_at'] == d.release_at, 'appeal deadline')
                 self.record('appeals', attempt, event, d.release_at)
@@ -163,6 +165,7 @@ class Disputes(Records):
             require(data['dispute_id'] == d.dispute and data['release_at'] == d.release_at <= at, 'release timer')
             if d.award is not None:
                 require(data['decision_id'] == d.decision, 'release decision')
+                d.case = d.initial_case
         else:
             require(d.award is not None and at < d.release_at, 'immediate award')
         if d.award is not None:

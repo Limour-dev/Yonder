@@ -157,11 +157,13 @@ function outcome(row) {
 
 function publisherAmounts(node, row) {
   node.append(text('strong', `${row.budget_id ? '预算' : '本人'}实付 ${money(row.publisher_spent_g)} · 出资 ${money(row.publisher_funding_g)} · 退款 ${money(row.publisher_refund_g)}`));
-  if (row.sponsored_g) node.append(text('span', `公众追加 ${money(row.sponsored_g)}`));
+  const extra = (row.sponsored_g || 0) + row.prior_forfeit_g;
+  if (extra) {
+    const returned = row.worker_reward_g === row.publisher_spent_g;
+    node.append(text('span', `公众追加 ${money(row.sponsored_g || 0)} · 历史罚押 ${money(row.prior_forfeit_g)} · ${returned ? '已退回原主' : '已计入实收'}`));
+  }
   if (row.state !== 'cancelled') {
-    const extra = row.prior_forfeit_g ? `（含历史罚押 ${money(row.prior_forfeit_g)}）` : '';
-    node.append(text('small', `接单者实收赏金 ${money(row.worker_reward_g)}${extra}`));
-    if (row.treasury_g) node.append(text('small', `初赏入库 ${money(row.treasury_g)}`));
+    node.append(text('small', `接单者实收赏金 ${money(row.worker_reward_g)}`));
   }
 }
 

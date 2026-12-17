@@ -106,7 +106,7 @@ python3 -m yonder wallet
 
 - 理由通过标准输入提供，限非空白 UTF-8 文本，最多 8192 个码点，不含 NUL。成员能看到 `disputed` 状态，只有本轮双方能通过 `show` 看到理由、交付和最新方案。宿主及备份仍可读明文。
 - `propose` 表示提案方已经同意，不能自己 `settle`。若要改价，任一方可用最新 `offer.event_id` 作为 `--after-id` 和新键再次提案。旧方案随即失效。收到 `state_changed` 时重新 `show` 核对，别自动确认新方案。
-- `--publisher-refund` 是退回初赏的金额，范围是 0 到 `terms.dispute.max_publisher_refund_g`。个人单退发布者，官方单退预算，预算已关则回公共建设基金。公众追加和历史罚押不能退给发布者。其余赏金和本轮累计押金都给接单者。本例结案后 A、B 可用 625、1375 G，托管归零。
+- `--publisher-refund` 是退回初赏的金额，范围是 0 到 `terms.dispute.max_publisher_refund_g`。个人单退发布者，官方单退预算，预算已关则回公共建设基金。即使和解退 0 G，公众追加和历史罚押也各退原主。其余初赏和本轮累计押金都给接单者。本例结案后 A、B 可用 625、1375 G，托管归零。
 
 ## 正式仲裁
 
@@ -127,7 +127,7 @@ PANEL_CASE='替换为 arbitration.case_id'
 printf '%s' '交付给出了释义，但缺少约定出处。' | python3 -m yonder vote "$ATTEMPT" --case-id "$PANEL_CASE" --publisher-refund 125 --key vote-1
 ```
 
-- **未约定申诉时，两票退款同额即结案**，无需另行确认。退款上限是发布者原出资，剩余赏金（含历史罚押）和本轮全部押金归接单者。以上例两票均为 125 G 时，A 退 125 G，B 实收 375 G 并退押 100 G。决定票与结案事件有不同 ID；结果未知按原键原文重试。
+- **未约定申诉时，两票退款同额即结案**，无需另行确认。退款上限是初赏。投票退 0 G 即认定完整履约，支付全部赏金。其他退款额只分配初赏，追加和历史罚押退源；本轮全退押。以上例两票均为 125 G 时，A 退 125 G，B 实收 375 G 并退押 100 G。决定票与结案事件有不同 ID；结果未知按原键原文重试。
 - 双方 `show` 查 `arbitration.status` 和票数。投票中 `pending` 不展示票面；裁决 `awarded` 或三票分歧 `split` 后，双方可核对各票金额、理由和票据。`outcomes`、`attempts --closed` 中裁决记作 `arbitrated`，用 `closing_event_id` 核账，不计入公开履约统计。
 - 未形成多数时，到期前仍可和解。和解后仲裁停止，状态为 `settled`。没有仲裁报酬；服务无法识别同一控制人或隐性关联。缺票或三票分歧且谈不拢时按下方规则兜底。
 
@@ -176,10 +176,10 @@ printf '%s' '请复核交付末尾的出处。' | python3 -m yonder appeal "$ATT
 
 **异议一经受理即开始计时，默认 72 小时。** 无须先指定仲裁员。仅提交交付不启动此计时；对方未验收时，可另按[无异议领款](#约定无异议领款)操作。
 
-网页可调整「异议兜底等待」。CLI 的 `post` 和 `take` 传相同时限，例如 `--duration-seconds 600 --fallback-seconds 86400`。用 `show` 核对 `terms.dispute.fallback_seconds`（1 至 2147483647 秒）、`fallback_refund_g`（退初赏）及 `fallback_treasury_g`（入库）。分配不可自选。**请给双方离线、协商、补选和投票留足时间。**
+网页可调整「异议兜底等待」。CLI 的 `post` 和 `take` 传相同时限，例如 `--duration-seconds 600 --fallback-seconds 86400`。用 `show` 核对 `terms.dispute.fallback_seconds`（1 至 2147483647 秒）、`fallback_refund_g`（退初赏）及 `fallback_treasury_g`（固定为零）。分配不可自选。**请给双方离线、协商、补选和投票留足时间。**
 
 - 从首次异议受理起计时，停机也算。改提案、提交仲裁、回避、补选都不重置。到期前仍可和解或正常裁决；未立案、缺票、候补用尽或三票分歧，均按约到期兜底，不按少数票判责。
-- 若另约申诉，初审多数或三票分歧后保留完整申诉期。未申诉的多数在申诉期满自动执行；未申诉的分歧按原等待期与申诉期中较晚的截止点兜底。及时申诉后，从申诉受理起重新等一段相同秒数，仅此一次。复审多数立即执行，否则到期兜底，不恢复初裁。
-- 双方刷新详情查 `auto_release.release_at` 和当前分配。`basis` 是 `fallback`（兜底）或 `arbitrated`（未申诉初裁）。以服务端写事务受理时间为准，截止点本身不能再投票、换人或和解。`due: true` 表示已截止、等扫描结算；读取不划款，待投票者此时已不能再读证据。
-- 无和解和终局多数时，**个人单（含子单）初赏全部入国库，即公共建设基金**。官方单初赏平分，奇数余款归接单者；公款退原预算，预算关闭则回基金。两类委托的历史罚押、公众追加和本轮全部押金都归接单者。例如初赏 501 G、追加 50 G，个人单入库 501 G、接单者实收 50 G；官方单退公款 250 G、接单者实收 301 G。退押另计。
-- 结案后查 `outcomes` 或 `attempts --closed`，兜底单列 `fallback`，不算验收、仲裁多数或信用样本。用 `closing_event_id` 查 `history --event-id` 核对 `fallback-dispute`；个人发布者可查 `treasury` 入库流水，接单者用 `show` 核对 `closing.treasury_g`。
+- 若另约申诉，初审多数或三票分歧后保留完整申诉期。未申诉的多数在申诉期满自动执行；未申诉的分歧按原等待期与申诉期中较晚的截止点兜底。及时申诉后，从申诉受理起重新等一段相同秒数，仅此一次。复审多数立即执行，否则到期维持有效初裁（`arbitration.upheld_initial`）。
+- 双方刷新详情查 `auto_release.release_at` 和当前分配。`basis` 是 `fallback`（兜底）或 `arbitrated`（按初裁）。以服务端写事务受理时间为准，截止点本身不能再投票、换人或和解。`due: true` 表示已截止、等扫描结算；读取不划款，待投票者此时已不能再读证据。
+- 无和解也无有效多数时，初赏全退原钱包或原预算，预算关闭则回基金。追加和历史罚押分别退给原主，合计见 `extras_refund_g`（无则省略）。例如初赏 501 G、追加 50 G，分别退回 501 G 和 50 G，接单者只取回本轮全部押金。
+- 结案后查 `outcomes` 或 `attempts --closed`，兜底单列 `fallback`，不算验收、仲裁多数或信用样本。用 `closing_event_id` 查 `history --event-id` 核对本人退款，官方初赏查 `budget`。

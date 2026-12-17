@@ -48,8 +48,8 @@ class Dispute(ContractCase):
         self.assertEqual(after['terms']['rights'], before['terms']['rights'])
         self.assertNotIn('submission', self.call(self.c, 'show', task))
         closing = after['closing']
-        self.assertEqual((closing['state'], closing['worker_reward_g'], closing['treasury_g']), ('fallback', 0, 500))
-        self.assertEqual(self.call(self.a, 'wallet')['available_g'], 500)
+        self.assertEqual((closing['state'], closing['worker_reward_g'], closing['treasury_g']), ('fallback', 0, 0))
+        self.assertEqual(self.call(self.a, 'wallet')['available_g'], 1000)
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
         self.assert_ledger(3000)
 
@@ -105,7 +105,7 @@ class Dispute(ContractCase):
         self.assert_assets(self.b, 1500, pending=30, remainder=remainder)
         self.assert_ledger(3000)
 
-    def test_forfeits_cannot_be_refunded_and_all_extensions_return(self):
+    def test_full_settlement_refund_returns_prior_forfeit_and_all_extensions(self):
         self.call(self.c, 'join', self.invitation())
         self.start(OPTIONS)
         self.now = at(60)
@@ -122,28 +122,13 @@ class Dispute(ContractCase):
             self.reject('invalid_integer', self.a, 'propose', proposal | {'publisher_refund_g': amount})
         self.reject('invalid_amount', self.a, 'propose', proposal | {'publisher_refund_g': 501})
         offer = self.call(self.a, 'propose', proposal)
-        self.assertEqual((offer['worker_reward_g'], offer['total_deposit_g']), (100, 200))
-        self.call(self.c, 'settle', self.confirmation(offer))
-        payments = dict(before=0, payments=True)
-        sent, = self.call(self.a, 'history', payments)['items']
-        self.assertEqual((sent['amount_g'], sent['publisher_spent_g'], sent['prior_forfeit_g']), (100, 0, 100))
-        self.assertEqual(sent['publisher_refund_g'], 500)
-        self.assertNotIn('deposit_returned_g', sent)
-        self.assertEqual(self.call(self.b, 'history', payments)['items'], [])  # forfeited, not paid
-        received, = self.call(self.c, 'history', payments)['items']
-        self.assertEqual(received['event_task'], sent['event_task'])
-        self.assertEqual((received['event_id'], received['available_delta_g']), (sent['event_id'], 100))
-        self.assertEqual(received['deposit_returned_g'], 200)
-        self.assertNotIn('publisher_refund_g', received)
-        self.assertNotIn('publisher_spent_g', received)
-        self.assertNotIn('prior_forfeit_g', received)
-        # C confirmed the deal; B funded the entire payout via forfeiture. The pay is still A → C.
-        a, b, c = (self.call(actor, 'me')['member_id'] for actor in (self.a, self.b, self.c))
-        for actor, peer, expected in ((self.a, c, [sent]), (self.c, a, [received]),
-                                      (self.a, b, []), (self.b, c, []), (self.b, a, [])):
-            page = self.call(actor, 'history', dict(before=0, counterparty_id=peer))
-            self.assertEqual(page['items'], expected)
-        for actor, amount in ((self.a, 1000), (self.b, 900), (self.c, 1100)):
+        self.assertEqual((offer['worker_reward_g'], offer['total_deposit_g'], offer['extras_refund_g']), (0, 200, 100))
+        closed = self.call(self.c, 'settle', self.confirmation(offer))
+        returned, = self.call(self.b, 'history', dict(before=0, event_id=closed['event_id']))['items']
+        self.assertEqual((returned['kind'], returned['reference'], returned['amount_g']),
+                         ('forfeit_refund', old['attempt_id'], 100))
+        for actor, amount in ((self.a, 1000), (self.b, 1000), (self.c, 1000)):
+            self.assertFalse(self.call(actor, 'history', dict(before=0, payments=True))['items'])
             wallet = self.call(actor, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (amount, 0))
         self.assert_ledger(3000)
@@ -332,9 +317,8 @@ class SettlementCompetition(ContractCase):
     def check_closures(self, closures, delta):
         rewards = 0
         for key, (task, *_) in self.cases.items():
-            refund, event = closures.get(key, (250 if key == 'official' else 0, None))
-            treasury = 501 if not event and key == 'personal' else 0
-            reward = 550 - refund - treasury
+            refund, event = closures.get(key, (501, None))
+            reward = 501 - refund
             rewards += reward
             row = self.read(self.b, 'show', **task)
             closing = row['closing']
@@ -344,17 +328,16 @@ class SettlementCompetition(ContractCase):
             if event:
                 self.assertEqual(closing['closing_event_id'], event)
             self.assertEqual((closing['publisher_refund_g'], closing['worker_reward_g'], closing.get('treasury_g', 0)),
-                             (refund, reward, treasury))
+                             (refund, reward, 0))
             self.assertEqual(self.read(self.c, 'show', **task)['closing']['deposit_returned_g'], 100)
-        personal = closures.get('personal', (0,))[0]
-        public = closures.get('official', (250,))[0]
+        personal = closures.get('personal', (501,))[0]
+        public = closures.get('official', (501,))[0]
         item, = self.read(self.a, 'budget', **self.project, before=0)['items']
         self.assertEqual((item['refund_to'], item['refund_g']), ('public_fund', public))
         fund = self.read(self.a, 'fund', before=0)
-        treasury = 0 if 'personal' in closures else 501
         self.assertEqual((fund['available_g'], fund['spent_g'], fund['budgeted_g'], fund['escrow_g']),
-                         (399 + public + treasury, 501 - public, 0, 0))
-        for actor, amount in [(self.a, 902), (self.b, 499 + personal), (self.c, 1000 + rewards)]:
+                         (399 + public, 501 - public, 0, 0))
+        for actor, amount in [(self.a, 1000), (self.b, 499 + personal), (self.c, 1000 + rewards)]:
             self.assert_assets(actor, amount, giftable=max(0, amount - 600))
         self.assert_ledger(3900)
 
@@ -650,16 +633,16 @@ class ReviewCompetition(ContractCase):
         self.assertEqual((outcome['state'], outcome['closed_at']), (state, closed))
         self.assertEqual(row['closing']['closing_event_id'], outcome['closing_event_id'])
         self.assertEqual(outcome['closing_event_id'] == expected[winner]['event_id'], winner != 2)
-        treasury = 500 if winner == 2 else 0
+        paid = winner != 2
         self.assertEqual((outcome['sponsored_g'], outcome['prior_forfeit_g'], outcome['publisher_spent_g'],
-                          outcome['treasury_g'], outcome['worker_reward_g']), (100, 100, 500, treasury, 700 - treasury))
+                          outcome['treasury_g'], outcome['worker_reward_g']), (100, 100, 500 * paid, 0, 700 * paid))
         self.assertEqual(self.read(self.c, 'show', **self.task)['closing']['deposit_returned_g'], 200)
-        self.assertEqual(self.read(self.a, 'fund', before=0)['available_g'], treasury)
-        # The publisher drops below the asset limit at actual closure (10 G/day).
-        elapsed_us = (5 if winner == 2 else 35) * 1_000_000 - delta
-        self.assert_assets(self.a, 500, remainder=elapsed_us * 10)
-        self.assert_assets(self.b, 900)
-        self.assert_assets(self.c, 1700 - treasury, giftable=800 - treasury)
-        self.assert_assets(self.first, 930, giftable=30)
-        self.assert_assets(self.second, 970, giftable=70)
+        self.assertEqual(self.read(self.a, 'fund', before=0)['available_g'], 0)
+        # Only a payment takes the publisher below the asset limit.
+        self.assert_assets(self.a, 1000 - 500 * paid, remainder=(35_000_000 - delta) * 10 * paid,
+                           giftable=0 if paid else 100)
+        self.assert_assets(self.b, 1000 - 100 * paid, giftable=0 if paid else 100)
+        self.assert_assets(self.c, 1000 + 700 * paid, giftable=100 + 700 * paid)
+        self.assert_assets(self.first, 1000 - 70 * paid, giftable=100 - 70 * paid)
+        self.assert_assets(self.second, 1000 - 30 * paid, giftable=100 - 30 * paid)
         self.assert_ledger(5000)

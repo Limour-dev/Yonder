@@ -769,15 +769,15 @@ CREATE TABLE appeals (
     fallback_at TEXT NOT NULL,
     body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 2048)
 ) STRICT;
--- A timely appeal replaces the first clock. Without appeal, preserve the entire
--- appeal window and execute any unchallenged majority instead of the fallback.
+-- An appeal replaces the clock, not the provisional award. Only a new
+-- majority (immediate release) can supersede it at adjudication.
 CREATE VIEW dispute_deadlines AS
     SELECT d.attempt_id,d.event_id dispute_id,
            CASE WHEN a.event_id IS NOT NULL THEN a.fallback_at
                 WHEN i.publisher_refund_g IS NOT NULL THEN i.appeal_until
                 WHEN i.appeal_until > d.fallback_at THEN i.appeal_until
                 ELSE d.fallback_at END release_at,
-           CASE WHEN a.event_id IS NULL THEN i.publisher_refund_g END award_g
+           i.publisher_refund_g award_g
     FROM disputes d LEFT JOIN initial_decisions i USING(attempt_id)
     LEFT JOIN appeals a USING(attempt_id);
 CREATE VIEW pending_releases AS

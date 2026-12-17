@@ -44,8 +44,9 @@ def contract_details(encoded):
     terms['dispute'].update(
         when='submitted_before_accept_or_claim', who='either_party', requires='nonblank_text_max_8192',
         visibility='publisher_and_attempt_worker', release='other_party_confirms_latest_offer_id_and_publisher_refund_g',
-        worker='remaining_reward_and_all_attempt_deposits',
-        no_agreement='auto_release_from_dispute_unless_settled_or_awarded',
+        worker='remaining_initial_and_all_attempt_deposits',
+        extras='pay_only_on_full_performance_award_else_return_by_source',
+        no_agreement='return_by_source_unless_awarded',
         fallback_seconds=terms.pop('fallback_seconds'))
     if 'arbitration' in terms:
         arbitration.describe(terms)
@@ -574,8 +575,8 @@ def mutate(db, actor, action, data, guild, event, now):
         terms.update({k: data[k] for k in opportunities.LABELS if k in data})
         terms['allow_subcontract'] = data.get('allow_subcontract', False)
         terms['dispute'] = dict(max_publisher_refund_g=initial,
-                                fallback_refund_g=initial // 2 if official else 0,
-                                fallback_treasury_g=0 if official else initial)
+                                allocation_rule='dispute-sources-v1',
+                                fallback_refund_g=initial, fallback_treasury_g=0)
         if official:
             terms['official'] = fund.authorize(db, actor, data)
         if 'juror_ids' in data:

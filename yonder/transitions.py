@@ -73,9 +73,15 @@ def waiting_terms(times, now):
 
 def cancel_task(db, row, event, now):
     task = row['task_id']
-    pool = 'reward:' + task
     initial = db.execute("SELECT amount_g FROM transfers WHERE kind='fund' AND reference=?", (task,)).fetchone()[0]
     refund_reward(db, row, event, initial)
+    refund_extras(db, task, event)
+    db.execute("UPDATE tasks SET state='cancelled',current_attempt=NULL,cancelled_at=? WHERE id=?", (now, task))
+    return dict(task_id=task, version=row['version'], state='cancelled', publisher_refund_g=initial)
+
+
+def refund_extras(db, task, event):
+    pool = 'reward:' + task
     # References are the original sponsorship event or the forfeiting attempt.
     # Never return penalties to the now-closed deposit account.
     extras = db.execute('''SELECT t.kind,t.reference,t.source,t.amount_g,a.worker FROM transfers t
@@ -84,8 +90,6 @@ def cancel_task(db, row, event, now):
     for kind, ref, source, amount, worker in extras:
         destination = source if kind == 'sponsor' else 'wallet:' + worker
         transfer(db, event, kind + '_refund', ref, pool, destination, amount)
-    db.execute("UPDATE tasks SET state='cancelled',current_attempt=NULL,cancelled_at=? WHERE id=?", (now, task))
-    return dict(task_id=task, version=row['version'], state='cancelled', publisher_refund_g=initial)
 
 
 def reopen(db, row, event, now, refund):
@@ -277,8 +281,7 @@ def dispute_details(db, row, dispute, now):
                            (row['attempt_id'],)).fetchone()
         fallback = timer['award_g'] is None
         refund = dispute['fallback_refund_g'] if fallback else timer['award_g']
-        treasury = dispute['fallback_treasury_g'] if fallback else 0
-        result['auto_release'] = allocation(row, refund, treasury) | {
+        result['auto_release'] = allocation(row, refund, full=not fallback and refund == 0) | {
             'release_at': timer['release_at'], 'basis': 'fallback' if fallback else 'arbitrated',
             'due': now >= timer['release_at']}
     offer = latest_offer(db, row['attempt_id'])
@@ -293,9 +296,14 @@ def latest_offer(db, attempt):
                          WHERE o.attempt_id=? ORDER BY o.seq DESC LIMIT 1''', (attempt,)).fetchone()
 
 
-def allocation(row, refund, treasury=0):
-    return {'publisher_refund_g': refund, 'worker_reward_g': row['reward_g'] - refund - treasury,
-            'treasury_g': treasury, 'total_deposit_g': row['total_deposit_g']}
+def allocation(row, refund, *, full=False):
+    # A zero-refund offer is still a settlement, not a finding of full performance.
+    base = row['reward_g'] if full else json.loads(row['terms'])['dispute']['max_publisher_refund_g']
+    result = dict(publisher_refund_g=refund, worker_reward_g=base - refund,
+                  treasury_g=0, total_deposit_g=row['total_deposit_g'])
+    if base < row['reward_g']:
+        result['extras_refund_g'] = row['reward_g'] - base
+    return result
 
 
 def refund_reward(db, row, event, amount):
@@ -304,26 +312,28 @@ def refund_reward(db, row, event, amount):
     transfer(db, event, 'return', pool, pool, fund.refund_destination(db, row['task_id']), amount)
 
 
-def complete(db, row, event, now, refund=0, treasury=0):
+def complete(db, row, event, now, refund=0, *, full):
+    split = allocation(row, refund, full=full)
     task, attempt = row['task_id'], row['attempt_id']
     worker = 'wallet:' + row['worker']
     pool = 'reward:' + task
     if refund:
         refund_reward(db, row, event, refund)
-    if treasury:
-        transfer(db, event, 'treasury', task, pool, 'public_fund', treasury)
-    reward = row['reward_g'] - refund - treasury
+    if split.get('extras_refund_g'):
+        refund_extras(db, task, event)
+    reward = split['worker_reward_g']
     if reward:
         transfer(db, event, 'pay', task, pool, worker, reward)
     transfer(db, event, 'return', attempt, 'deposit:' + attempt, worker, row['total_deposit_g'])
     db.execute("UPDATE tasks SET state='completed',completed_at=? WHERE id=?", (now, task))
+    return split
 
 
-def release_dispute(db, row, result, now, refund, action, treasury=0):
+def release_dispute(db, row, result, now, refund, action):
     # The system event, never an individual vote, owns the unique escrow release.
     event = uid()
-    complete(db, row, event, now, refund, treasury)
-    result.update(allocation(row, refund, treasury), state='completed', closing_event_id=event)
+    split = complete(db, row, event, now, refund, full=action == 'award-dispute' and refund == 0)
+    result.update(split, state='completed', closing_event_id=event)
     db.execute('''INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,?)''',
                (event, action, row['attempt_id'], now, encode(result).decode()))
     return result
@@ -338,8 +348,7 @@ def release_due(db, row, timer, now):
         release_dispute(db, row, result, now, timer['award_g'], 'award-dispute')
     else:
         dispute = json.loads(row['terms'])['dispute']
-        release_dispute(db, row, result, now, dispute['fallback_refund_g'], 'fallback-dispute',
-                        dispute['fallback_treasury_g'])
+        release_dispute(db, row, result, now, dispute['fallback_refund_g'], 'fallback-dispute')
 
 
 def review_window(db, attempt, now):
@@ -411,8 +420,8 @@ def negotiate(db, row, actor, action, data, event, now, terms):
             raise Problem(*CONFLICT)
         if offer['actor'] == actor:
             raise Problem(*FORBIDDEN)
-        complete(db, row, event, now, refund)
-        result.update(state='completed', offer_id=offer['event_id'])
+        split = complete(db, row, event, now, refund, full=False)
+        return result | split | dict(state='completed', offer_id=offer['event_id'])
     else:
         raise AssertionError('missing dispute handler')
     return result | allocation(row, refund)
@@ -479,7 +488,7 @@ def advance(db, row, actor, action, data, event, now):
         claimable = review_window(db, attempt, now)
         if action == 'claim-payment' and now < claimable:
             raise Problem('review_pending', 'check claimable_at before claiming payment', 409)
-        complete(db, row, event, now)
+        split = complete(db, row, event, now, full=True)
         state = 'completed'
     else:
         raise AssertionError('missing transition')
@@ -489,7 +498,7 @@ def advance(db, row, actor, action, data, event, now):
     if action in ('submit', 'claim-payment'):
         result['claimable_at'] = claimable
     if action == 'claim-payment':
-        result.update(allocation(row, 0))
+        result.update(split)
     if action == 'extend':
         result['add_deposit_g'] = data['add_deposit_g']
     return attempt, result

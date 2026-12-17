@@ -83,8 +83,8 @@ def contracts(commands):
         command.add_argument('--appeal-seconds', type=int, default=argparse.SUPPRESS,
                              help='hold after first majority or split; downtime counts')
         command.add_argument('--fallback-seconds', type=int, default=argparse.SUPPRESS,
-                             help='unresolved dispute timeout (default 259200); initial reward to public fund, '
-                                  'or split on official tasks (odd G to worker); return deposit and pay extras to worker')
+                             help='unresolved dispute timeout (default 259200); uphold initial majority if review '
+                                  'has none, otherwise refund by source if no award or agreement')
         command.add_argument('--review-seconds', type=int, default=argparse.SUPPRESS,
                              help='worker may claim full payment this long (default 259200 seconds) after '
                                   'submission unless disputed; downtime counts')
@@ -126,4 +126,5 @@ def contracts(commands):
         command.add_argument('attempt_id')
     for command in (propose, settle, vote):
         command.add_argument('--publisher-refund', dest='publisher_refund_g', type=int, required=True,
-                             help='G to refund from original reward; worker gets remainder and all deposits')
+                             help='G to refund from original reward; extras return by source except on a '
+                                  'zero-refund vote for full performance; return all deposits')

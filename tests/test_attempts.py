@@ -670,14 +670,14 @@ class Outcomes(ContractCase):
                          (ref['attempt_id'], worker, at(120), receipt['event_id']))
         self.assertEqual((row['publisher_funding_g'], row['publisher_refund_g'], row['publisher_spent_g'],
                           row['prior_forfeit_g'], row['worker_reward_g'], row['reward_g']),
-                         (500, 125, 375, 100, 475, 600))
+                         (500, 125, 375, 100, 375, 600))
         publisher = self.show()['closing']
         self.assertEqual(publisher, {key: row[key] for key in publisher})
         self.assertEqual((publisher['prior_forfeit_g'], publisher['publisher_spent_g']), (100, 375))
         self.assertNotIn('deposit_returned_g', publisher)
         self.assertEqual(self.call(self.c, 'show', self.task)['closing'],
                          dict(state='settled', closed_at=at(120), closing_event_id=receipt['event_id'],
-                              worker_reward_g=475, deposit_returned_g=200))
+                              worker_reward_g=375, deposit_returned_g=200))
         self.assertNotIn('closing', self.call(self.b, 'show', self.task))  # previous worker
         # A partial refund and payment share one closing event, but only pay is the cursor.
         ledger = self.call(self.a, 'history', {'before': 0})['items']

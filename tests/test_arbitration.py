@@ -32,6 +32,31 @@ class Arbitration(ContractCase):
         offer = self.call(self.a, 'propose', self.proposal)
         return self.ref | dict(offer_id=offer['event_id'], publisher_refund_g=100)
 
+    def test_zero_refund_settlement_is_not_a_full_performance_award(self):
+        self.start_contract(self.options)
+        self.now = at(60)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.ref = dict(attempt_id=self.call(self.b, 'take', self.take | dict(version=2), 'again')['attempt_id'])
+        self.dispute()
+        self.escalate()
+        offer = self.call(self.a, 'propose', self.proposal | dict(publisher_refund_g=0))
+        self.assertEqual((offer['worker_reward_g'], offer['extras_refund_g']), (500, 100))
+        root = self.path.parent
+        backup(self.path, root / 'vote')
+        backup(self.path, root / 'partial')
+        receipt = self.call(self.b, 'settle', self.ref | dict(offer_id=offer['event_id'], publisher_refund_g=0))
+        self.assertEqual((receipt['worker_reward_g'], receipt['extras_refund_g']), (500, 100))
+        self.assert_ledger(6000)
+        for name, refund, paid, returned in [('vote', 0, 600, 0), ('partial', 125, 375, 100)]:
+            self.path = root / name
+            vote = self.vote | dict(publisher_refund_g=refund)
+            self.call(self.jurors[0], 'vote', vote)
+            result = self.call(self.jurors[1], 'vote', vote)
+            self.assertEqual((result['worker_reward_g'], result.get('extras_refund_g', 0)), (paid, returned))
+            self.assertEqual(self.show()['closing']['worker_reward_g'], paid)
+            self.assert_assets(self.b, 900 + paid + returned, giftable=paid + returned)
+            self.assert_ledger(6000)
+
     def test_fallback_exclusive_cutoff_before_scan_no_late_vote_or_disclosure(self):
         self.start_contract(self.options | dict(fallback_seconds=30))
         self.dispute()
@@ -60,9 +85,9 @@ class Arbitration(ContractCase):
         self.assertEqual((info['status'], info['vote_count']), ('fallback', 1))
         self.assertNotIn('ballots', info)
         closing = self.show()['closing']
-        self.assertEqual((closing['state'], closing['publisher_refund_g'], closing['treasury_g']), ('fallback', 0, 500))
-        self.assertEqual(self.call(self.a, 'fund', dict(before=0))['available_g'], 500)
-        for actor, action, balance in ((self.a, 'outcomes', 500), (self.b, 'attempts', 1000)):
+        self.assertEqual((closing['state'], closing['publisher_refund_g'], closing['treasury_g']), ('fallback', 500, 0))
+        self.assertEqual(self.call(self.a, 'fund', dict(before=0))['available_g'], 0)
+        for actor, action, balance in ((self.a, 'outcomes', 1000), (self.b, 'attempts', 1000)):
             wallet = self.call(actor, 'wallet')
             self.assertEqual((wallet['escrow_g'], wallet['available_g']), (0, balance))
             page = self.call(actor, action, dict(before=0))
@@ -101,9 +126,9 @@ class Arbitration(ContractCase):
         self.assert_assets(self.b, 700, frozen=300, escrow=200, giftable=100)
         self.reject('state_changed', self.a, 'arbitrate', self.request)
         self.assertEqual(self.call(None, 'scan'), 0)
-        self.assertEqual(self.show()['closing']['worker_reward_g'], 100)
+        self.assertEqual(self.show()['closing']['worker_reward_g'], 0)
         self.assertEqual(self.call(self.b, 'show', self.task)['closing']['deposit_returned_g'], 200)
-        self.assert_assets(self.a, 500)
+        self.assert_assets(self.a, 1000, giftable=100)
         self.assert_assets(self.b, 1000, giftable=100)
         self.assertEqual(inspect_guild(snapshot)['arbitration_timers']['active_count'], 0)
         self.assert_ledger(6000)
@@ -116,7 +141,7 @@ class Arbitration(ContractCase):
         self.assertEqual(self.show()['auto_release']['release_at'], at(20))
         self.now = at(20)
         self.assertEqual(self.call(None, 'scan'), 1)
-        self.assertEqual(self.show()['closing']['treasury_g'], 500)
+        self.assertEqual(self.show()['closing']['publisher_refund_g'], 500)
         self.assertEqual(len(self.show()['arbitration']['ballots']), 3)
         self.assert_ledger(11000)
 
@@ -131,7 +156,7 @@ class Arbitration(ContractCase):
         self.assertEqual(self.call(None, 'scan'), 0)
         self.assert_ledger(11000)
 
-    def test_appeal_restarts_once_and_split_does_not_reinstate_majority(self):
+    def test_appeal_restarts_once_and_split_upholds_initial_majority(self):
         self.options.update(fallback_seconds=10)
         self.initial_decision()
         self.now = at(19)
@@ -141,11 +166,11 @@ class Arbitration(ContractCase):
         self.assertEqual(self.call(None, 'scan'), 0)
         for member, amount in zip(self.reviewers, (0, 1, 2)):
             self.call(member, 'vote', self.vote | dict(case_id=receipt['case_id'], publisher_refund_g=amount))
-        self.assertEqual(self.show()['auto_release']['basis'], 'fallback')
+        self.assertEqual(self.show()['auto_release']['basis'], 'arbitrated')
         self.now = at(29)
         self.assertEqual(self.call(None, 'scan'), 1)
-        self.assertEqual(self.show()['closing']['treasury_g'], 500)
-        self.assertEqual(self.show()['arbitration']['status'], 'fallback')
+        self.assertEqual(self.show()['closing']['publisher_refund_g'], 125)
+        self.assertTrue(self.show()['arbitration']['upheld_initial'])
         self.assert_ledger(11000)
 
     def test_exhausted_reserves_do_not_extend_deadline_and_early_settlement_wins(self):
@@ -296,7 +321,8 @@ class Arbitration(ContractCase):
         self.assert_assets(self.a, 500, frozen=500, escrow=600, giftable=100)
         self.assert_assets(self.b, 700, frozen=300, escrow=200, giftable=100)
         receipt = self.call(last, 'vote', vote)
-        self.assertEqual((receipt['worker_reward_g'], receipt['total_deposit_g']), (100, 200))
+        self.assertEqual((receipt['worker_reward_g'], receipt['total_deposit_g'], receipt['extras_refund_g']),
+                         (0, 200, 100))
         self.assertEqual(self.show()['closing']['prior_forfeit_g'], 100)
         self.assertEqual(self.call(last, 'vote', vote), receipt)
         self.assert_assets(self.a, 1000, giftable=100)
@@ -364,13 +390,13 @@ class Arbitration(ContractCase):
         backup(self.path, snapshot)
         self.path = snapshot
         self.now = at(20)
-        self.assert_release('fallback', at(30), 0, 500, timers=2, earliest=at(20), due=1)
+        self.assert_release('fallback', at(30), 500, 0, timers=2, earliest=at(20), due=1)
         self.reject('state_changed', self.b, 'appeal', self.appeal)
         self.assertEqual(self.call(None, 'scan'), 0)
         self.assertEqual(self.show()['arbitration']['status'], 'split')
         self.now = at(30)
         self.assertCountEqual(self.race((None, 'scan'), (None, 'scan')), [0, 1])
-        self.assert_released('fallback', 0, 500)
+        self.assert_released('fallback', 500, 0)
 
     def test_same_majority_snapshot_unappealed_reversed_or_no_review_quorum(self):
         self.options.update(fallback_seconds=30)
@@ -406,7 +432,7 @@ class Arbitration(ContractCase):
         self.call(t, 'vote', vote)
         self.now = at(30)
         self.assertEqual(self.call(None, 'scan'), 0)
-        self.assert_release('fallback', at(54), 0, 500, timers=2, earliest=at(34))
+        self.assert_release('arbitrated', at(54), 125, 0, timers=2, earliest=at(34))
         backup(self.path, root / 'one-vote')
         self.path = root / 'one-vote'
         self.now = at(53, 999999)
@@ -429,7 +455,7 @@ class Arbitration(ContractCase):
 
         self.path = root / 'one-vote'
         self.now = at(54)
-        self.assert_release('fallback', at(54), 0, 500, timers=2, earliest=at(34), due=2)
+        self.assert_release('arbitrated', at(54), 125, 0, timers=2, earliest=at(34), due=2)
         self.assertNotIn('private', str(self.read(reserve, 'show', **self.task)))
         self.assertFalse(self.read(reserve, 'jury', before=0)['items'])
         late, *scans = self.race((reserve, 'vote', vote), (None, 'scan'), (None, 'scan'))
@@ -437,7 +463,8 @@ class Arbitration(ContractCase):
         self.assertIn(sum(scans), (0, 1))  # The late request can itself trigger release.
         self.assertEqual(self.call(self.b, 'appeal', appeal), receipt)
         self.assertNotIn('ballots', self.show()['arbitration'])
-        self.assert_released('fallback', 0, 500)
+        self.assertTrue(self.show()['arbitration']['upheld_initial'])
+        self.assert_released('arbitrated', 125, 0)
 
     def test_reserves_and_reviewers_require_exact_consent_and_cannot_take(self):
         options = self.extended_rules()
@@ -695,7 +722,7 @@ class Arbitration(ContractCase):
             backup(original, self.path)
             self.now = at(30)
             self.assertEqual(self.call(None, 'scan'), 0)
-            self.assert_release('fallback', at(55, -1), 0, 500, timers=4, earliest=at(35, -1))
+            self.assert_release('arbitrated', at(55, -1), 125, 0, timers=4, earliest=at(35, -1))
             self.assertEqual(self.show()['offer']['event_id'], self.confirm['offer_id'])
             self.now = at(55, delta - 1)
             for actor in self.reviewers:
@@ -712,7 +739,7 @@ class Arbitration(ContractCase):
             if delta == 0:
                 self.assertEqual(settled, 'state_changed')
                 self.assertIn(scanned, (0, 1))
-                outcome = 'fallback', 0, 500
+                outcome = 'arbitrated', 125, 0
             else:
                 self.assertEqual(scanned, 0)
                 outcome = 'settled', 100, 0
