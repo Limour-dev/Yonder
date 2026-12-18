@@ -27,6 +27,8 @@ class Selection(unittest.TestCase):
             self.assertEqual(runner.affected([path]), runner.affected(['yonder/__main__.py']))
         self.assertEqual(runner.affected(['yonder/transport.py']), runner.CLIENTS | {'tests.test_server'})
         self.assertEqual(runner.affected(['skills/yonder/SKILL.md']), {'tests.test_skill'})
+        self.assertEqual(runner.affected(['skills/yonder/yonder']),
+                         {'tests.test_skill', 'tests.test_resident.InstalledResident'})
         for path in ('skills/yonder/scripts/yonder/__main__.py', 'tools/sync_skill.py'):
             self.assertEqual(runner.affected([path]),
                              {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_cooperation'})

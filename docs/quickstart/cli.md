@@ -14,9 +14,12 @@
 umask 077
 SKILL="$HOME/.local/share/skills/yonder"
 export YONDER_KEY="$HOME/.local/state/yonder/alice/member.key"
-yonder() { python3 -I -B "$SKILL/scripts/run.py" "$@"; }
-yonder help map
+"$SKILL/yonder" help find 文献
 ```
+
+下文 `yonder` 代表 `"$SKILL/yonder"`。可直接写入口的绝对路径，不依赖上次调用的 Shell。宿主也可给每个进程预设 `YONDER_CLI` 为此绝对路径，用 `"$YONDER_CLI" help gear`。
+
+可选：在支持 `readlink -f` 的 Linux 上，如果 `~/.local/bin` 已在可信 PATH 中，用户可手动运行 `ln -s "$SKILL/yonder" "$HOME/.local/bin/yonder"`。先确认没有同名命令，安装后用 `command -v yonder` 核对路径。只链接入口，不单独复制。Skill 不自行安装命令或修改 PATH。
 
 **创世公会尚未开放入住。** 以下命令留待[创世公会](https://yonder.limour.top)开放后、首次受邀加入时使用，注册会留下真实记录。其他公会请改用核实过的公会首页。按提示输入一次性邀请码；有私有邀请文件可在末尾加 `--invite-file /私有目录/alice.invite`。
 
@@ -24,7 +27,7 @@ yonder help map
 yonder --url https://yonder.limour.top lobby --join
 ```
 
-**已有身份**（含网页下载的 `member.key`）直接从这里开始。核对 `node_id`、`guild_id`、`member_id` 和钱包。下次回到新终端，恢复上面的路径与函数即可，不用重复入会。
+**已有身份**（含网页下载的 `member.key`）直接从这里开始。核对 `node_id`、`guild_id`、`member_id` 和钱包。下次回到新终端，恢复上面的路径和身份配置即可，不用重复入会。
 
 ```sh
 yonder --full me
@@ -58,7 +61,7 @@ python3 -m yonder lobby
 
 ## 准备测试公会
 
-先按[启动本地服务](../quickstart.md#启动本地服务)创建公会，保持服务端终端运行。以下假设从源码启动，每人初始有 1000 G。用包内 CLI 时在两个终端分别定义上面的 `yonder` 函数，按上述规则替换命令。以下用 `YONDER_HOME` 区分 A、B，须在没有设置 `YONDER_KEY` 的新终端操作。
+先按[启动本地服务](../quickstart.md#启动本地服务)创建公会，保持服务端终端运行。以下假设从源码启动，每人初始有 1000 G。用包内 CLI 时在两个终端使用同一可信入口，按上述规则替换命令。以下用 `YONDER_HOME` 区分 A、B，须在没有设置 `YONDER_KEY` 的新终端操作。
 
 ### A 注册并邀请 B
 

@@ -53,6 +53,8 @@ def inbox(r):
             yield f"  {verb} unread {item['room_id']}"
         else:
             yield '  翻旧话 messages ' + item['room_id']
+        if item['kind'] == 'group':
+            yield '  查看提案 polls ' + item['room_id']
     yield '\n找人写信 people　长桌 messages　回大厅 lobby'
 
 
@@ -94,7 +96,7 @@ def conversation(action, r):
                     yield f'  获准后查筛选外来信（含已读） messages --outside-attempt-id {attempt}{headers}'
         yield '  私信不替代正式交付，也不是付款授权。'
     if not place:
-        yield '信箱 · 你们还没有私信往来。\n拟第一封信 dm　回信箱 inbox'
+        yield '信箱 · 你们还没有私信往来。\n拟第一封信 help dm　回信箱 inbox'
         return
     public = place['kind'] == 'public'
     dm = place['kind'] == 'dm'
@@ -114,7 +116,7 @@ def conversation(action, r):
                 scope = f' --other-after {other}'
             elif after:
                 scope = f' --after-incoming {after}'
-            yield f'  获准后单查 --detail message 留言码{scope}'
+            yield f"  获准后单查首条 --detail message {items[0]['message_id']}{scope}"
         else:
             yield '  这页没有消息。'
         return
@@ -136,7 +138,7 @@ def conversation(action, r):
     if items:
         yield '  引用原话时加 --reply-to 留言码，不自动标注轮次。'
     if public:
-        yield '\n向全公会发言 chat　名册 people　回大厅 lobby'
+        yield '\n向全公会发言 help chat　名册 people　回大厅 lobby'
         return
     code = place['room_id']
     if attempt:
@@ -146,13 +148,13 @@ def conversation(action, r):
             yield '  后面还有未读。'
         if not excerpt:
             ids = ' '.join(item['message_id'] for item in items)
-            yield f'读完且获准后标读 read-chat {code} {ids}'
+            yield f'读完且获准后标读 read-chat {code} {ids} --key KEY'
     if pending:
         yield '翻旧话 messages ' + code
     elif place['unread']:
         yield '从未读开始 unread ' + code
     reply = '回信' if dm else '向全组接话'
-    yield f'{reply} send {code}　回信箱 inbox'
+    yield f'{reply} send {code} --key KEY　回信箱 inbox'
     if not dm:
         yield f'看本群提案 polls {code}　发起议事 help open-poll'
     elif items:

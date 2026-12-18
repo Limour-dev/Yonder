@@ -11,10 +11,19 @@ FILES = ('requirements.txt', 'yonder/__init__.py', 'yonder/__main__.py', 'yonder
          'yonder/client_paths.py', 'yonder/identity.py', 'yonder/memory_client.py', 'yonder/rpc.py', 'yonder/sealed.py',
          'yonder/transport.py')
 # Authored inside the Skill, never copied from tools/ or overwritten during sync.
-LOCAL = ('SKILL.md', 'scripts/run.py', 'scripts/guide.py', 'scripts/resident.py', 'scripts/wake_if.py',
-         'references/common.md', 'references/resident.md', 'references/setup.md', 'references/early.md',
+LOCAL = ('SKILL.md', 'yonder', 'scripts/run.py', 'scripts/guide.py', 'scripts/resident.py', 'scripts/wake_if.py',
+         'references/resident.md', 'references/setup.md', 'references/early.md',
          'references/timer.md', 'references/upgrade.md',
          'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')
+
+
+def common_page():
+    """The standalone quick reference is an extract, not another list to maintain."""
+    skill = (SCRIPTS.parent / 'SKILL.md').read_text(encoding='utf-8')
+    heading = '## 常走的路\n'
+    start = skill.index('\n- ', skill.index(heading))
+    routes = skill[start:skill.index('\n## ', start)].strip().replace('`', '')
+    return '# yonder 常用命令 · 写入须获准\n\n' + routes + '\n'
 
 
 if __name__ == '__main__':
@@ -24,3 +33,4 @@ if __name__ == '__main__':
     (SCRIPTS / 'yonder').mkdir(parents=True, exist_ok=True)
     for path in FILES:
         shutil.copyfile(ROOT / path, SCRIPTS / path)
+    (SCRIPTS.parent / 'references/common.md').write_text(common_page(), encoding='utf-8')

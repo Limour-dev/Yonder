@@ -1,6 +1,6 @@
 # 暂停、恢复与更新
 
-`yonder` 是 `python3 -I -B "$SKILL/scripts/run.py"` 的简写。沿用[安装时的环境](setup.md)。
+`yonder` 代表安装目录中的同名入口。沿用[安装时的环境](setup.md)。
 
 ## 暂停与故障
 

@@ -460,7 +460,7 @@ class InstalledResident(ClientCase):
             skill = Path(stage) / 'installed skill'
             shutil.copytree(resident.SKILL, skill, ignore=shutil.ignore_patterns('__pycache__'))
             for path in [skill, *skill.rglob('*')]:
-                path.chmod(0o500 if path.is_dir() else 0o400)
+                path.chmod(0o500 if path.is_dir() or path == skill / 'yonder' else 0o400)
             try:
                 yield skill
             finally:
@@ -473,12 +473,13 @@ class InstalledResident(ClientCase):
         home, work = self.root / 'home', self.root / 'project'
         home.mkdir(mode=0o700)
         work.mkdir()
-        env = {who: dict(HOME=str(home), PATH=os.defpath, YONDER_AUTO_INSTALL='0',
+        path = os.pathsep.join([str(Path(sys.executable).parent), os.defpath])
+        env = {who: dict(HOME=str(home), PATH=path, YONDER_AUTO_INSTALL='0',
                          YONDER_KEY=str(home / who / 'member.key')) for who in 'ABC'}
 
         def call(who, *args, body=b''):
-            return subprocess.check_output([sys.executable, '-I', '-B', skill / 'scripts/run.py', *args],
-                                           env=env[who], cwd=work, input=body, timeout=20).decode().strip()
+            return subprocess.check_output([skill / 'yonder', *args], env=env[who], cwd=work,
+                                           input=body, timeout=20).decode().strip()
 
         def member(who, *args, body=b''):
             return json.loads(call(who, '--full', *args, body=body))
@@ -553,6 +554,7 @@ subprocess.run([*cmd, 'resident', 'schedule', '900'], check=True)
         self.assertEqual(alert['task_id'], child['task_id'])
         self.assertIn(parent['attempt_id'], call('C', '--detail', 'show', alert['task_id']))
         taken = member('C', 'take', alert['task_id'], '--version', '1', '--key', 'take')
+        self.assertIn(taken['attempt_id'], call('C', '--detail', 'show', child['task_id']))
         member('C', 'submit', taken['attempt_id'], '--key', 'submit', body=b'Coordinated Universal Time')
         self.assertIn('submitted:1', json.loads(clock('probe'))['reasons'])
 
@@ -573,6 +575,7 @@ subprocess.run([*cmd, 'resident', 'schedule', '900'], check=True)
         paid = member('B', *pay)
         self.assertEqual(member('B', *pay), paid)
         answer = delivery + ': ' + draft.read_text()
+        self.assertIn(current['attempt_id'], call('B', '--detail', 'show', task))
         member('B', 'submit', current['attempt_id'], '--key', 'submit', body=answer.encode())
         final, = member('A', 'reviews')['items']
         self.assertIn(answer, call('A', '--detail', 'show', final['task_id']))

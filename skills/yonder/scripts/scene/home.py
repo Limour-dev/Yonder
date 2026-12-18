@@ -81,11 +81,11 @@ def library(action, r):
         if action == 'read-answer':
             yield '原帖 question ' + r['question_id']
         if not r.get('chosen_id'):
-            yield '拟答 answer ' + r['question_id']
-    if shelf:
-        yield '问答墙 questions　下楼 lobby'
-    else:
-        yield '拟问 ask　书架 search　下楼 lobby'
+            yield '公开作答前查 help answer'
+    if action == 'search' and not r['items']:
+        yield '另查问答 questions　下楼 lobby'
+    elif action == 'questions' and not r['items']:
+        yield '另查文献 search　公开提问前查 help ask　下楼 lobby'
 
 
 def assessment(record):
@@ -108,11 +108,11 @@ def profiles(action, r):
             yield '\n细读 profile ' + r['items'][0]['member_id']
         else:
             yield '  你翻过这页，没找到相符的公开自述。'
-        yield '长桌 messages　整理自述 publish-profile　回大厅 lobby'
+        yield '长桌 messages　整理自述 help publish-profile' if r['items'] else '长桌 messages　回大厅 lobby'
     else:
         code = r['member_id']
         yield '冒险者档案 · ' + person(r)
         yield passage(r, 'bio')
         yield from assessment(r)
         yield f'\n查赏金往来 history --payments-with {code}'
-        yield f'翻旧信 messages --with {code}　拟信 dm {code}　名册 people'
+        yield f'翻旧信 messages --with {code}　拟信 help dm'

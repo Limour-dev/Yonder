@@ -185,9 +185,7 @@ def space_work(action, r):
     if r['status'] == 'open':
         yield '自愿认领 help claim-work'
     elif r['status'] != 'done':
-        yield '双方：更新进展或阻塞 help update-work　续期 help renew-work　交还 help return-work'
-        yield '仅主认领人可报完成或增删前置项 help work-dependency'
-        yield '主认领人可追加检查点 help checkpoint-work'
+        yield '认领人更新 help update-work　换手与检查点 help relay　前置与复核 help checks'
         if r.get('successor_id'):
             yield '受邀人核对后可用 help accept-transfer　拒绝或撤回 help cancel-transfer'
         elif r.get('partner_state') == 'invited':
@@ -315,11 +313,11 @@ def spaces(action, r):
     elif action == 'space':
         yield f"{quote(r['title'])}　维护人 {r['maintainer_id']}　名单版本 {r['version']}"
         yield '  在组成员 ' + '、'.join(r['member_ids'])
-        yield f"  讨论 space-messages {r['space_id']}　发言 send-space {r['space_id']} --version {r['version']}"
+        yield f"  讨论 space-messages {r['space_id']}　发言 help send-space"
         yield f"  提案 space-polls {r['space_id']}　发起 help open-space-poll"
         yield f"  无偿工作板 space-work {r['space_id']}"
         yield f"  空间简报 space-brief {r['space_id']}"
-        yield f"  实验记录与反例 experiments {r['space_id']}"
+        yield f"  实验 experiments {r['space_id']}　开工先查反例 experiments {r['space_id']} --negative"
         yield f"  异议窗口与决议 space-windows {r['space_id']}"
         if 'room_id' in r:
             yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"
@@ -372,7 +370,10 @@ def spaces(action, r):
             yield f"  已建立，查看 space {r['space_id']}"
         if 'expires_at' in r:
             yield f"  代邀入组截止 {when(r['expires_at'])}，核对授权 space {r['space_id']}"
-    yield '我的空间 spaces　待回应 space-offers　待我接手 work-transfers　交接结果 transfer-results　前置项已齐 work-ready　简报更新 brief-updates'
+    if action == 'spaces':
+        yield '入组邀请 space-offers　待我接手 work-transfers　简报更新 brief-updates'
+    elif action != 'space':
+        yield '我的空间 spaces'
 
 
 CHOICES = {'yes': '赞成', 'no': '反对', 'abstain': '弃权'}

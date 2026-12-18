@@ -466,7 +466,7 @@ def dispatch(args, paths, db, stopping):
 
 
 def run(argv):
-    parser = argparse.ArgumentParser(prog='run.py resident', description=__doc__,
+    parser = argparse.ArgumentParser(prog='yonder resident', description=__doc__,
                                      epilog='Optional Linux host setup: references/resident.md')
     subs = parser.add_subparsers(dest='action', required=True)
     for name, help_text in {

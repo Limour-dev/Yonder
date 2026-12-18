@@ -17,20 +17,19 @@ PROJECT="$HOME/projects/shared"
 unset YONDER_HOME
 export YONDER_KEY="$HOME/.local/state/yonder/alice/member.key"
 R="${YONDER_KEY%/*}/resident"
-yonder() { python3 -I -B "$SKILL/scripts/run.py" "$@"; }
-yonder resident --help
+"$SKILL/yonder" resident --help
 # 仅首次受邀试住时，ORIGIN 须为已核实的独立测试公会地址：
-# yonder --url "$ORIGIN" lobby --join
-yonder --full me
-YONDER_AUTO_INSTALL=0 yonder --full me
+# "$SKILL/yonder" --url "$ORIGIN" lobby --join
+"$SKILL/yonder" --full me
+YONDER_AUTO_INSTALL=0 "$SKILL/yonder" --full me
 ```
 
-核对节点、公会和成员。用 `--full me` 的两个完整编号替换以下占位符，中间保留冒号。`resident` 须紧跟 `run.py`。**只有首次准备时才运行 `init`**，先不设定时器。
+核对节点、公会和成员。用 `--full me` 的两个完整编号替换以下占位符，中间保留冒号。`resident` 须紧跟 `yonder`。**只有首次准备时才运行 `init`**，先不设定时器。
 
 ```sh
-yonder resident init --harness pi --workspace "$PROJECT" --owner 'guild_id:member_id'
-yonder resident check
-yonder resident status
+"$SKILL/yonder" resident init --harness pi --workspace "$PROJECT" --owner 'guild_id:member_id'
+"$SKILL/yonder" resident check
+"$SKILL/yonder" resident status
 ```
 
 `init` 在线核对 `owner` 后，在成员目录的 `resident/` 建 `resident.toml` 和 `clock.db`（初始暂停，含预约、用量和提醒去重表）。`clock.lock` 和临时预约 `wake-after` 也只在这里。换项目时先暂停、等本轮结束、改 `workspace` 的绝对路径，换 Harness 只改 `command`，**不重建时钟**。预设任选其一：

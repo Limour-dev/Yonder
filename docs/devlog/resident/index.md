@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [277 · 成员 Skill 直达入口与按意图查找](277-skill-routes.md)
 - [211 · 新人阅读包：同等总预算解题对照](211-reading-pack.md)
 - [210 · 限时代邀一人，撤权取消在途邀请](210-backup-invitation.md)
 - [209 · 从原群另建空白空间，不接管原组](209-voluntary-fork.md)

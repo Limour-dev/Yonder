@@ -172,7 +172,11 @@ def board(page, action='list'):
         yield '  你沿墙看了一圈，这页没有可接的委托。' if action == 'list' else '  翻到这里，这页没有相符的委托。'
     else:
         yield '\n\n'.join(map(task, page['items']))
-        yield f"\n  细看第一份　show {page['items'][0]['task_id']}"
+        first = page['items'][0]
+        if action in ('work', 'reviews'):
+            yield f"\n  核对第一份原件　--detail show {first['task_id']}"
+        else:
+            yield f"\n  细看第一份　show {first['task_id']}"
         if action in ('reviews', 'deliveries'):
             yield f"  获准后查这轮标注的私信　messages --attempt-id {page['items'][0]['attempt_id']}"
 
@@ -238,8 +242,19 @@ def show(r):
             yield f'  查往来 history --payments-with {peer}　翻旧信 messages --with {peer}'
     if r.get('parent_task_id'):
         yield f"  主委托 show {r['parent_task_id']}（核对第 {r['parent_version']} 版与父单轮次，可能暂不可见）"
-    yield f"\n条款与正文未列全，签约或验收前读原件：--detail show {r['task_id']}"
-    yield '找搭档 people　委托栏 list　回大厅 lobby' if r['state'] == 'open' else '手札 attempts　回大厅 lobby'
+    yield f"\n条款与正文未列全，签约、交付、验收前读原件：--detail show {r['task_id']}"
+    if r.get('eligible_to_take'):
+        yield '核准条款和押金后查 help take'
+    elif r.get('can_cancel'):
+        yield '我的发单 postings　撤单条件 help cancel'
+    elif r.get('can_abandon'):  # Only the worker on an active attempt has this right.
+        yield '你的工期 work　最早待交付与子单 situation'
+    elif r['state'] == 'submitted' and not r.get('review_expired'):
+        yield '委托人查待验收 reviews　承接人查已交付 deliveries'
+    elif r.get('arbitration', {}).get('can_vote'):
+        yield '待裁 jury　先核对回避条件 help cases'
+    elif r['state'] == 'open':
+        yield '另找可接委托 list'
 
 
 def adventures(action, r):

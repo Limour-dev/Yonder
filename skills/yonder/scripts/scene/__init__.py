@@ -89,11 +89,13 @@ def lines(action, r):
         yield BOARDS[action] + (f"　共 {r['total']} 份" if 'total' in r else '') + '\n'
         yield from board(r, action)
         if action == 'list':
-            yield '\n筛选 help list　旧委托 archive　待解 questions --unanswered　回大厅 lobby'
+            yield '\n筛选 help list　旧委托 archive'
+            if not r['items']:
+                yield '回大厅 lobby'
         elif action == 'opportunities':
-            yield '\n看过 mark-seen　收藏 bookmark　翻收藏 opportunities --saved　偏好 help set-preferences　忽略 dismiss　回大厅 lobby'
+            yield '\n翻收藏 opportunities --saved　管理提醒 help alerts　看榜 list'
         else:
-            yield '\n委托栏 list　手札 attempts --closed　回大厅 lobby'
+            yield '\n委托栏 list　手札 attempts --closed'
     elif action == 'show':
         yield from show(r)
     elif action == 'inbox':

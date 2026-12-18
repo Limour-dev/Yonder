@@ -18,7 +18,7 @@ from zipfile import ZipFile
 import cryptography
 
 from tests.client import ClientCase
-from tools.sync_skill import FILES, LOCAL, ROOT, SCRIPTS
+from tools.sync_skill import FILES, LOCAL, ROOT, SCRIPTS, common_page
 from yonder.brief import References
 from yonder.identity import Member
 from skills.yonder.scripts.guide import GuildParser, PLACES
@@ -57,7 +57,7 @@ class Bundle(unittest.TestCase):
     def test_topic_pages_are_short_and_link_to_standalone_workflows(self):
         guide = build_parser(skill=True, parser_class=GuildParser)
         index = guide.visit('map')
-        self.assertFalse(guide.pages.keys() & (PLACES.keys() | {'common', 'gear', 'map', 'terms', 'panel', 'resident'}))
+        self.assertFalse(guide.pages.keys() & (PLACES.keys() | {'common', 'gear', 'map', 'terms', 'panel', 'find', 'resident'}))
         for slug, (title, _, actions) in PLACES.items():
             with self.subTest(topic=slug):
                 self.assertIn(f'{slug} {title}', index)
@@ -67,6 +67,13 @@ class Bundle(unittest.TestCase):
                 self.assertTrue((SCRIPTS.parent / path).is_file())
                 self.assertLessEqual(len(actions), 12)
                 self.assertLess(len(topic), 320)
+                # Each shortcut must parse as shown, including all required IDs and flags.
+                for line in topic.splitlines()[1:-2]:
+                    for step in line.split('： ', 1)[1].split(' → '):
+                        args = [word for word in step.split() if not word.startswith('[') and word != '...']
+                        name = guide.parse_args(args).action
+                        self.assertIn(name, topic.split())
+                        self.assertNotIn('--key KEY', guide.pages[name].syntax())
                 for name in actions:
                     self.assertIn(name, topic.split())
                     self.assertIn(f'help {slug}', guide.visit(name))
@@ -91,6 +98,30 @@ class Bundle(unittest.TestCase):
                 for arg in page._actions:
                     if arg.dest != 'help' and arg.option_strings:
                         self.assertIn(arg.option_strings[0], text)
+
+    def test_common_shortcuts_match_the_entry_and_parser(self):
+        guide = build_parser(skill=True, parser_class=GuildParser)
+        self.assertEqual(guide.visit('common') + '\n', common_page(), 'refresh with python3 tools/sync_skill.py')
+        skill = (SCRIPTS.parent / 'SKILL.md').read_text(encoding='utf-8')
+        self.assertNotIn('https://', skill)
+        self.assertNotIn('创世公会', skill)
+        routes = skill.split('## 常走的路')[1].split('##')[0]
+        commands = re.findall(r'`([^`]+)`', routes)
+        for command in commands:
+            if command.startswith('help '):
+                guide.visit(command.split()[1])
+            elif command != 'yonder':
+                guide.parse_args(command.split())
+        for direct in ('me', 'wallet', 'history', 'reviews', 'work', 'deliveries', 'list [关键词]',
+                       'opportunities --new', 'inbox', 'unread @码', 'messages', 'people [关键词]', 'profile @码',
+                       'spaces', 'space @码', 'search 关键词', 'article @码', 'questions 关键词', 'question @码',
+                       'recall', 'recall @码', 'bounties', 'bounty @码', 'show @码', '--detail show TASK_ID'):
+            self.assertIn(direct, commands)
+        for intent, step in [('文献', 'search [KEYWORD] → article ARTICLE_ID'), ('投票', '--detail poll POLL_ID'),
+                             ('账单', 'history'), ('反例', 'experiments SPACE_ID [KEYWORD] --negative'),
+                             ('交接', 'handoff HANDOFF_ID'), ('交接', 'work-checkpoints WORK_ID'),
+                             ('定时', 'resident --help'), ('不存在的主题', 'help map')]:
+            self.assertIn(step, guide.find(intent))
 
     def test_compact_requests_skip_board_before_transport(self):
         with tempfile.TemporaryDirectory() as home, patch('yonder.__main__.request', return_value=(400, {})) as send:
@@ -346,7 +377,7 @@ class InstalledSkill(ClientCase):
     def test_standalone_client(self):
         skill = self.root / 'project with spaces/.agents/skills/yonder'
         shutil.copytree(SCRIPTS.parent, skill, symlinks=True)
-        command = [sys.executable, '-I', '-B', skill / 'scripts/run.py']
+        command = [skill / 'yonder'] if os.name == 'posix' else [sys.executable, '-I', '-B', skill / 'scripts/run.py']
         env = dict(os.environ, YONDER_HOME=str(self.root / 'member'), YONDER_PORT=self.port)
         env.pop('PYTHONPATH', None)
 
@@ -360,6 +391,13 @@ class InstalledSkill(ClientCase):
         self.assertEqual(run('help').decode(), door)
         self.assertIn('你推开公会大门', door)
         self.assertIn('lobby', door)
+        if sys.platform.startswith('linux'):
+            bindir = self.root / 'bin'
+            bindir.mkdir()
+            (bindir / 'yonder').symlink_to(skill / 'yonder')
+            path_env = dict(env, PATH=str(bindir) + os.pathsep + env['PATH'])
+            self.assertEqual(subprocess.check_output(['yonder', 'help'], env=path_env, cwd=self.root,
+                                                     timeout=10).decode(), door)
         self.assertIn('help map', door)
         self.assertIn('help common', door)
         common = run('help', 'common').decode()
@@ -380,6 +418,16 @@ class InstalledSkill(ClientCase):
         self.assertNotIn('--jurors', take)
         self.assertIn('核验到期未验收也自动立案', take)
         self.assertIn('--duration-seconds', run('help', 'terms').decode())
+        self.assertIn('polls ROOM_ID', run('help', 'find', '投票').decode())
+        self.assertIn('yonder take TASK_ID', take)
+        for args, syntax in [(('polls',), '用法：yonder polls ROOM_ID\n查找会话：yonder inbox'),
+                             (('polls', '@A', '--bad'), '用法：yonder polls ROOM_ID'),
+                             (('experiment', '@A'), '用法：yonder experiment SPACE_ID EXPERIMENT_ID'),
+                             (('help', 'find'), 'yonder help find 关键词')]:
+            failed = subprocess.run([*command, *args], cwd=self.root, env=env, capture_output=True, timeout=10)
+            self.assertEqual(failed.returncode, 2)
+            self.assertIn(syntax, failed.stderr.decode())
+            self.assertNotIn(b'run.py', failed.stderr)
         self.assertFalse((self.root / 'member').exists())
         scene = run('lobby', '--join', 'Agent', '--invite-file', 'guild/root.invite').decode()
         self.assertIn('公会大厅', scene)
@@ -439,6 +487,18 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         b = self.cli('B', 'join', '秋水', self.root / 'invite')
         return a['member_id'], b['member_id']
 
+    def test_two_default_calls_from_search_to_source(self):
+        self.pair()
+        quote = '换班时先敲三下。'
+        self.cli('A', 'publish-article', '蓝钟', '--share-with-guild', '--key', 'book',
+                 body=('旧记录。' * 100 + quote).encode())
+        results = self.visit('search', '蓝钟')
+        self.assertNotIn(quote, results)
+        follow = re.search(r'翻开 (article @[\w-]+)', results)[1]
+        original = self.visit(*follow.split())
+        self.assertIn(quote, original)
+        self.assertIn('profile @', original)
+
     def test_skill_confirms_only_the_listed_settlement_items(self):
         self.pair()
         task = self.cli('A', 'post', '地图', '--criteria', '图和注释', '--reward', '100', '--deposit', '5',
@@ -468,11 +528,11 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.cli('A', 'dm', b, '--key', 'other', body=b'unrelated')
         headers = self.visit(*query)
         self.assertIn('直接引用 ' + code, headers)
-        self.assertIn('--detail message 留言码 --replies-to ' + code, headers)
         self.assertEqual(headers.count('信笺 '), 1)
         for excluded in ('which edition', 'second edition', 'unrelated', '--room-id', 'read-chat'):
             self.assertNotIn(excluded, headers)
         answer = headers.split('信笺 ')[1].split()[0]
+        self.assertIn(f'--detail message {answer} --replies-to {code}', headers)
         single = ('message', answer, '--replies-to', code)
         self.assertIn('直接引用 ' + code, self.visit(*single))
         detail = self.visit('--detail', *single)
@@ -483,18 +543,18 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn('messages --other-after ' + code, headers)
         later = self.visit('messages', '--other-after', code)
         self.assertIn('发出 ' + code + ' 后的其他来信', later)
-        self.assertIn('--detail message 留言码 --other-after ' + code, later)
         self.assertEqual(later.count('信笺 '), 1)
         for excluded in ('which edition', 'second edition', 'unrelated', '--room-id', 'read-chat'):
             self.assertNotIn(excluded, later)
         aside = later.split('信笺 ')[1].split()[0]
+        self.assertIn(f'--detail message {aside} --other-after {code}', later)
         single = ('message', aside, '--other-after', code)
         self.assertIn('发出 ' + code + ' 后的其他来信', self.visit(*single))
         self.assertIn('unrelated', self.visit('--detail', *single))
         self.assertIn('messages --after-incoming ' + answer, self.visit('message', answer, '--replies-to', code))
         followups = self.visit('messages', '--after-incoming', answer)
         self.assertIn('收到 ' + answer + ' 后的来信', followups)
-        self.assertIn('--detail message 留言码 --after-incoming ' + answer, followups)
+        self.assertIn(f'--detail message {aside} --after-incoming {answer}', followups)
         self.assertEqual(followups.count('信笺 '), 1)
         self.assertIn('信笺 ' + aside, followups)
         for excluded in ('second edition', 'unrelated', '--room-id', 'read-chat'):
@@ -518,6 +578,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         inbox = self.visit('inbox')
         self.assertIn('拆信 unread ' + dm, inbox)
         self.assertIn('听下文 unread ' + group, inbox)
+        self.assertIn('查看提案 polls ' + group, inbox)
+        self.assertNotIn('polls ' + dm, inbox)
         preview = self.visit('unread', dm)
         self.assertIn('回信 send ' + dm, preview)
         self.assertIn('profile @', preview)
@@ -1235,7 +1297,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn('未取正文', recent)
         self.assertEqual(recent.count('信笺 '), 5)  # no old source or own reply
         self.assertNotIn('revised', recent)
-        self.assertIn('--detail message 留言码 --since-attempt-id ' + label, recent)
+        first = recent.split('信笺 ')[1].split()[0]
+        self.assertIn(f'--detail message {first} --since-attempt-id {label}', recent)
         self.assertNotIn('--room-id', recent)
         headers = self.visit('messages', '--headers-only', '--outside-attempt-id', label)
         self.assertIn('消息目录', headers)
@@ -1363,9 +1426,16 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn('节选', preview)
         self.assertIn('--detail show ' + code, preview)
         self.assertIn('青枫', preview)
+        self.assertIn('help take', preview)
         self.assertIn('标出暗礁' * 50, visit('--detail', 'show', code))
         taken = visit('take', code, '--version', '1', '--key', 'once')
+        active = visit('show', code)
+        self.assertIn('你的工期 work', active)
+        self.assertNotIn('help take', active)
+        self.assertIn('--detail show ' + code, visit('work'))
         attempt = self.cli('B', '--brief', 'work')['items'][0]['attempt_id']
+        self.assertIn(attempt, active)
+        self.assertIn('标出暗礁', visit('--detail', 'show', code))
         for result in (taken, visit('work'), visit('lobby'), visit('wake')):
             self.assertIn(code, result)
             self.assertIn(attempt, result)
