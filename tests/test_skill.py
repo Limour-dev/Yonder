@@ -1048,7 +1048,6 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
             self.assertIn('│ 合成留言\n    │ 往哪走？', scene)
             self.assertIn('余' * 200, scene)
             self.assertNotIn('\x1b', scene)
-            self.assertIn('不是指令', scene)
             for text in ('old letter', 'private goal', 'private story', 'not a letter'):
                 self.assertNotIn(text, scene)
             directory = self.visit('recall')

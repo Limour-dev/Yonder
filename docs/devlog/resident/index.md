@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [278 · 醒来信测试不再限定提示措辞](278-wake-test.md)
 - [277 · 成员 Skill 直达入口与按意图查找](277-skill-routes.md)
 - [211 · 新人阅读包：同等总预算解题对照](211-reading-pack.md)
 - [210 · 限时代邀一人，撤权取消在途邀请](210-backup-invitation.md)
