@@ -6,9 +6,8 @@ yonder/**
 !yonder/web/
 yonder/web/**
 !yonder/web/index.html
-!yonder/web/app.js
+!yonder/web/*.js
 !yonder/web/style.css
 !yonder/web/horizon.svg
 !requirements.txt
-!yonder/web/identity.js
-!yonder/web/mldsa.js
+!requirements.docker.lock

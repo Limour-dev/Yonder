@@ -100,7 +100,7 @@ export async function shareLessons({click, check, evaluate, cli}) {
   await cite(guide.article_id + '0');
   await check(`!q('answerCite').validity.valid && !q('shareAnswer').checked && !q('answerForm').querySelector('details')`);
   await click('#answerForm .previewCitation');
-  await check(`q('message').textContent.includes('32 位') && !q('answerForm').querySelector('details')`);
+  await check(`q('message').textContent.includes('16 位文献 ID') && !q('answerForm').querySelector('details')`);
   await cite(asked.question_id);
   await click('#answerForm .previewCitation');
   await check(`q('message').textContent.includes('文献不存在') && q('answerBody').value === '02:00 UTC'`);

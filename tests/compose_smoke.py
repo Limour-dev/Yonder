@@ -9,6 +9,7 @@ import unittest
 
 from tests import test_cli
 from yonder.common import iso_time
+from yonder.server import ASSETS, WEB
 from yonder.store import utc_now
 
 
@@ -28,8 +29,9 @@ class ComposeRecovery(test_cli.Recovery):
         self.env = {k: v for k, v in os.environ.items()
                     if not k.startswith('COMPOSE_') and k not in ('DOCKER_HOST', 'DOCKER_CONTEXT')}
         config = Path(__file__).resolve().parents[1] / 'compose.yaml'
-        self.command = ['docker', '--host', endpoint, 'compose', '--env-file', os.devnull,
-                        '-p', project, '-f', config]
+        self.docker = ['docker', '--host', endpoint]
+        self.command = [*self.docker, 'compose', '--env-file', os.devnull, '-p', project, '-f', config]
+        self.image = None
         model = json.loads(self.compose('config', '--format', 'json').stdout)
         self.assertEqual(model['volumes']['guild-data']['name'], project + '_guild-data')
         self.assertFalse(model['volumes']['guild-data'].get('external'))
@@ -40,6 +42,13 @@ class ComposeRecovery(test_cli.Recovery):
         self.compose('build', timeout=600)
         self.compose('run', '--rm', '-T', 'guild', 'init', '/data/guild', '--grant', '1000')
         self.up()
+        # A healthy index alone doesn't mean that the browser can import the app.
+        for path, (filename, mime) in ASSETS.items():
+            with self.subTest(path=path):
+                status, headers, body = self.http(path)
+                self.assertEqual(status, 200)
+                self.assertEqual(headers['Content-Type'], mime)
+                self.assertEqual(body, (WEB / filename).read_bytes())
         self.guild.mkdir(mode=0o700)
         invite = self.guild / 'root.invite'
         self.compose('cp', 'guild:/data/guild/root.invite', invite)
@@ -47,6 +56,16 @@ class ComposeRecovery(test_cli.Recovery):
 
     def up(self):
         self.compose('up', '-d', '--force-recreate', '--wait', '--wait-timeout', '60')
+        container = self.compose('ps', '-q', 'guild').stdout.strip()
+        image = subprocess.check_output(
+            [*self.docker, 'inspect', '--type', 'container', '--format', '{{.Image}}', container],
+            env=self.env, text=True, timeout=10).strip()
+        if self.image is None:
+            self.assertRegex(image, r'^sha256:[0-9a-f]{64}$')
+            self.image = image
+            print('Local image ID:', image, flush=True)
+        else:
+            self.assertEqual(image, self.image)
         self.assertEqual(self.compose('port', 'guild', '8787').stdout.strip(), '127.0.0.1:' + self.port)
         self.assertEqual(self.http('/')[0], 200)
         self.assertEqual(self.compose('exec', '-T', 'guild', 'id', '-u').stdout.strip(), '10001')

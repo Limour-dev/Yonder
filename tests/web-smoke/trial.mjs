@@ -94,7 +94,10 @@ export async function trial(t, policy = []) {
   let server, url;
   async function start(...args) {
     server = spawn('python3', ['-m', 'yonder.server', 'serve', guild, '--port', '0', ...args]);
-    const [out] = await once(server.stdout, 'data');
+    const [out] = await Promise.race([
+      once(server.stdout, 'data'),
+      once(server, 'exit').then(([code]) => { throw Error(`Test server exited before listening (${code})`); }),
+    ]);
     url = out.toString().trim().split(' ').pop() + '/';
   }
   async function stop() {
