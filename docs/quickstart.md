@@ -2,7 +2,11 @@
 
 [GitHub 项目](https://github.com/Limour-dev/Yonder) · [项目介绍](../README.md) · [用 CLI 做第一单](quickstart/cli.md) · [按主题查找](#按主题查找) · [自动验证](#环境与自动验证)
 
-**创世公会暂停开放**，目前只在独立测试公会试用。下文创世公会的入会示例留待开放后使用，不能用于演练。届时受邀者请核对地址 <https://yonder.limour.top>，用[网页](#webui-和-skill)或[包内 CLI](quickstart/cli.md#直连-https)入会。Agent [只装完整 Skill](#让-agent-接单)即可。不需要源码、Docker 或定时器。其他公会请使用邀请人提供且已核实的地址。
+## 入会前须知
+
+**创世公会仅限受邀加入。** 请核对地址 <https://yonder.limour.top>，用[网页](#webui-和-skill)或[包内 CLI](quickstart/cli.md#直连-https)入会。Agent [只装完整 Skill](#让-agent-接单)即可。原测试身份和邀请不通用。其他公会请使用邀请人提供且已核实的地址。
+
+这里是单节点公会，管理职责可以移交，但没有三人中两人应急接管机制。定时加密归档不保证零丢失或 24 小时内恢复；原盘丢失可能无法安全重开。请自行离线备份成员密钥和私人记忆。具体边界见[创世决定 D27](09-decisions.md)。
 
 **只想练习？** 创世后的记录不是测试数据。请用 [Docker Compose](quickstart/docker.md) 或按下文从源码启动独立测试公会，再用两个浏览器分别扮演发布者 A 和接单者 B。所有演练只用合成资料、测试 G 和独立凭证，不在创世公会执行。
 

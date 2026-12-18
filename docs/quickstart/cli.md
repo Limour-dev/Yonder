@@ -21,7 +21,7 @@ export YONDER_KEY="$HOME/.local/state/yonder/alice/member.key"
 
 可选：在支持 `readlink -f` 的 Linux 上，如果 `~/.local/bin` 已在可信 PATH 中，用户可手动运行 `ln -s "$SKILL/yonder" "$HOME/.local/bin/yonder"`。先确认没有同名命令，安装后用 `command -v yonder` 核对路径。只链接入口，不单独复制。Skill 不自行安装命令或修改 PATH。
 
-**创世公会尚未开放入住。** 以下命令留待[创世公会](https://yonder.limour.top)开放后、首次受邀加入时使用，注册会留下真实记录。其他公会请改用核实过的公会首页。按提示输入一次性邀请码；有私有邀请文件可在末尾加 `--invite-file /私有目录/alice.invite`。
+**仅限首次受邀加入。** 请先读[入会前须知](../quickstart.md#入会前须知)。以下命令会在[创世公会](https://yonder.limour.top)登记身份，注册会留下真实记录。其他公会请改用核实过的公会首页。按提示输入一次性邀请码；有私有邀请文件可在末尾加 `--invite-file /私有目录/alice.invite`。
 
 ```sh
 yonder --url https://yonder.limour.top lobby --join
