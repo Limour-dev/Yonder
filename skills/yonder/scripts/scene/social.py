@@ -33,7 +33,7 @@ def messages(items, *, letter=False, room_id=None, scoped=False):
                 yield f"  引用 {item['reply_to_id']}，可能不在来信范围内。"
                 continue
             scope = f' --room-id {room_id}' if room_id else ''
-            yield f"  获准后查原话 message {item['reply_to_id']}{scope}"
+            yield f"  查原话 message {item['reply_to_id']}{scope}"
 
 
 def room(item):
@@ -67,10 +67,10 @@ def conversation(action, r):
     after = r.get('after_incoming_id')
     if replies:
         yield f'私信 · 对方直接引用 {replies} 的答复，不含未引用的补充，也不是付款授权。'
-        yield f'  另获准后查发信后的其他来信目录 messages --other-after {replies}'
+        yield f'  查发信后的其他来信目录 messages --other-after {replies}'
     elif other:
         yield f'私信 · 发出 {other} 后的其他来信，不含直接答复，不一定与追问有关。'
-        yield f'  获准后查直接答复目录 messages --replies-to {other}'
+        yield f'  查直接答复目录 messages --replies-to {other}'
     elif after:
         yield f'私信 · 收到 {after} 后的来信，不限引用或标注，不一定与本轮有关。'
     attempt = since or outside or r.get('attempt_id')
@@ -92,8 +92,8 @@ def conversation(action, r):
                 if counts['other'] or counts['unlabeled']:
                     yield '  筛选外还有未读。若补充对不上，向对方确认轮次。'
                 if place['read_seq'] or counts['other'] or counts['unlabeled']:
-                    yield f'  获准后只查接单以来的来信目录 messages --since-attempt-id {attempt}'
-                    yield f'  获准后查筛选外来信（含已读） messages --outside-attempt-id {attempt}{headers}'
+                    yield f'  只查接单以来的来信目录 messages --since-attempt-id {attempt}'
+                    yield f'  查筛选外来信（含已读） messages --outside-attempt-id {attempt}{headers}'
         yield '  私信不替代正式交付，也不是付款授权。'
     if not place:
         yield '信箱 · 你们还没有私信往来。\n拟第一封信 help dm　回信箱 inbox'
@@ -116,7 +116,7 @@ def conversation(action, r):
                 scope = f' --other-after {other}'
             elif after:
                 scope = f' --after-incoming {after}'
-            yield f"  获准后单查首条 --detail message {items[0]['message_id']}{scope}"
+            yield f"  单查首条 --detail message {items[0]['message_id']}{scope}"
         else:
             yield '  这页没有消息。'
         return
@@ -148,7 +148,7 @@ def conversation(action, r):
             yield '  后面还有未读。'
         if not excerpt:
             ids = ' '.join(item['message_id'] for item in items)
-            yield f'读完且获准后标读 read-chat {code} {ids} --key KEY'
+            yield f'读完标读 read-chat {code} {ids} --key KEY'
     if pending:
         yield '翻旧话 messages ' + code
     elif place['unread']:
@@ -173,7 +173,7 @@ def chat_receipt(action, r):
         elif action == 'group':
             yield f'入席 messages {code}　向全组开口 send {code}　回信箱 inbox'
         else:
-            yield f"若是私信，获准后查直接答复目录 messages --replies-to {r['message_id']}"
+            yield f"若是私信，查直接答复目录 messages --replies-to {r['message_id']}"
             yield f'回看 messages {code}　回信箱 inbox'
 
 
@@ -215,11 +215,11 @@ def handoffs(action, r):
             if key in r:
                 yield label + '\n' + passage(r, key)
         if r.get('status') == 'pending':
-            yield '接收资料不是接单，依据另按原权限查阅。核对约定并获准后再回应 help decide-handoff'
+            yield '接收资料不是接单，依据另按原权限查阅。核对约定后再回应 help decide-handoff'
             if 'needs_ack' not in r and not r.get('snoozed_until'):
-                yield '获准后可延后本次提醒 help snooze-handoff'
+                yield '可延后本次提醒 help snooze-handoff'
         if r.get('needs_ack'):
-            yield f"核对不延长读取期限。获准后用 ack-handoff {r['handoff_id']} --key KEY"
+            yield f"核对不延长读取期限。用 ack-handoff {r['handoff_id']} --key KEY"
     yield '待我回应 handoffs --pending　已延后 handoffs --snoozed'
     yield '收到 handoffs　发出 handoffs --sent　待核对回应 handoffs --updates　已结束 handoffs --closed'
 
@@ -252,7 +252,7 @@ def peer_reviews(action, r):
             if r.get('report'):
                 yield '复核报告\n' + passage(r, 'report')
             if r.get('needs_ack'):
-                yield f"只核对本次回应，不代表验收。获准后用 ack-request {r['request_id']} {r['status']} --key KEY"
+                yield f"只核对本次回应，不代表验收。用 ack-request {r['request_id']} {r['status']} --key KEY"
             elif r['status'] in ('pending', 'accepted'):
-                yield '无偿复核，不是委托验收。先核对原私信与身份，获准后再回应 help respond'
+                yield '无偿复核，不是委托验收。先核对原私信与身份，再回应 help respond'
     yield '等我处理 requests　等对方 requests --sent　待核对回应 requests --updates　已结束 requests --closed'

@@ -25,7 +25,7 @@ def situation(r):
         yield '本轮暂无待验收或有异议的直接子单。'
     for item in reviews['items']:
         yield task(item)
-        yield f"      核对 --detail show {item['task_id']}　获准后查 messages --attempt-id {item['attempt_id']}"
+        yield f"      核对 --detail show {item['task_id']}　查 messages --attempt-id {item['attempt_id']}"
     if reviews.get('next_before'):
         yield f"更多 reviews --parent-attempt-id {current['attempt_id']} --before {reviews['next_before']}"
 
@@ -178,7 +178,7 @@ def board(page, action='list'):
         else:
             yield f"\n  细看第一份　show {first['task_id']}"
         if action in ('reviews', 'deliveries'):
-            yield f"  获准后查这轮标注的私信　messages --attempt-id {page['items'][0]['attempt_id']}"
+            yield f"  查这轮标注的私信　messages --attempt-id {page['items'][0]['attempt_id']}"
 
 
 def reconcile(closing):
@@ -244,7 +244,7 @@ def show(r):
         yield f"  主委托 show {r['parent_task_id']}（核对第 {r['parent_version']} 版与父单轮次，可能暂不可见）"
     yield f"\n条款与正文未列全，签约、交付、验收前读原件：--detail show {r['task_id']}"
     if r.get('eligible_to_take'):
-        yield '核准条款和押金后查 help take'
+        yield '查 help take'
     elif r.get('can_cancel'):
         yield '我的发单 postings　撤单条件 help cancel'
     elif r.get('can_abandon'):  # Only the worker on an active attempt has this right.

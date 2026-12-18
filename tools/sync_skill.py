@@ -23,7 +23,7 @@ def common_page():
     heading = '## 常走的路\n'
     start = skill.index('\n- ', skill.index(heading))
     routes = skill[start:skill.index('\n## ', start)].strip().replace('`', '')
-    return '# yonder 常用命令 · 写入须获准\n\n' + routes + '\n'
+    return '# yonder 常用命令\n\n' + routes + '\n'
 
 
 if __name__ == '__main__':
