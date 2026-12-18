@@ -1,16 +1,23 @@
 """Direct HTTPS and encrypted RPC through a loopback relay with a temporary certificate."""
 
 from datetime import datetime, timedelta, timezone
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from ipaddress import ip_address
+import json
 import os
+from select import select
 import shutil
+import socket
 import ssl
+import subprocess
+import sys
 from threading import Thread
 from unittest.mock import patch
 
 from tests.client import ClientCase
-from yonder import rpc
+from tools.sync_skill import SCRIPTS
+from yonder import rpc, transport
 
 
 def tls_context(root):
@@ -21,7 +28,7 @@ def tls_context(root):
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, 'loopback test')])
     now = datetime.now(timezone.utc)
-    san = x509.SubjectAlternativeName([x509.IPAddress(ip_address('127.0.0.1'))])
+    san = x509.SubjectAlternativeName([x509.IPAddress(ip_address('127.0.0.1')), x509.DNSName('guild.invalid')])
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
             .public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now - timedelta(minutes=1)).not_valid_after(now + timedelta(hours=1))
@@ -40,6 +47,9 @@ class Relay(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
+        if 'Proxy-Authorization' in self.headers:
+            self.send_error(400)
+            return
         body = self.rfile.read(int(self.headers['Content-Length']))
         self.server.requests.append((self.path, body))
         if self.server.fault == 'redirect':
@@ -72,9 +82,52 @@ class Relay(BaseHTTPRequestHandler):
         self.wfile.write(reply)
 
 
+class Proxy(BaseHTTPRequestHandler):
+    """Only this proxy maps the synthetic guild name to the loopback TLS relay."""
+
+    def log_message(self, *args):
+        pass
+
+    def do_CONNECT(self):
+        self.server.tunnels.append((self.path, self.headers.get('Proxy-Authorization'),
+                                    self.headers.get('Authorization')))
+        if self.server.reject:
+            self.send_error(407, 'proxy-secret')
+            return
+        # TLS rejection can reset either end of the tunnel.
+        with socket.create_connection(self.server.target, timeout=5) as relay, suppress(ConnectionError):
+            self.send_response(200)
+            self.end_headers()
+            while True:
+                readers, _, _ = select([self.connection, relay], [], [], 5)
+                if not readers:
+                    return
+                for source in readers:
+                    chunk = source.recv(65536)
+                    if not chunk:
+                        return
+                    (relay if source is self.connection else self.connection).sendall(chunk)
+
+
 class OriginChecks(ClientCase):
     def boot(self):
         self.port = '0'  # refuse bad destinations before reading an invitation or creating a home
+
+    def test_proxy_selection_without_dns(self):
+        def proxy(host):
+            return transport._https_proxy(transport.parse_origin('https://' + host))
+
+        with patch.dict(os.environ, clear=True):
+            self.assertIsNone(proxy('guild.invalid'))
+            os.environ.update(HTTPS_PROXY='http://upper', NO_PROXY='.guild.invalid,other.invalid:8443')
+            for host in ('localhost', 'LOCALHOST.', '127.0.0.2', '[::1]', 'a.guild.invalid', 'other.invalid:8443'):
+                self.assertIsNone(proxy(host), host)
+            self.assertEqual(proxy('other.invalid'), 'http://upper')
+            os.environ.update(https_proxy='http://lower', no_proxy='other.invalid:443')
+            self.assertIsNone(proxy('other.invalid'))
+            self.assertEqual(proxy('guild.invalid'), 'http://lower')
+            os.environ['no_proxy'] = '*'
+            self.assertIsNone(proxy('guild.invalid'))
 
     def test_reject_unsafe_origins(self):
         for url in ('https://user:pass@example.org', 'https://example.org/path', 'https://example.org?x',
@@ -99,6 +152,21 @@ class HTTPSCase(ClientCase):
         self.addCleanup(relay.shutdown)
         self.origin = f'https://127.0.0.1:{relay.server_port}'
 
+    def start_proxy(self):
+        self.origin = 'https://guild.invalid:8443'
+        proxy = HTTPServer(('127.0.0.1', 0), Proxy)
+        self.addCleanup(proxy.server_close)
+        proxy.target, proxy.tunnels, proxy.reject = self.relay.server_address, [], False
+        thread = Thread(target=proxy.serve_forever, args=(0.05,))
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(proxy.shutdown)
+        env = self.enterContext(patch.dict(os.environ, SSL_CERT_FILE=str(self.cert), YONDER_AUTO_INSTALL='0'))
+        for name in ('https_proxy', 'no_proxy', 'NO_PROXY'):
+            env.pop(name, None)
+        env['HTTPS_PROXY'] = f'http://user:p%40ss@127.0.0.1:{proxy.server_port}'
+        return proxy
+
     def remote(self, *args, **kwargs):
         with patch.dict(os.environ, SSL_CERT_FILE=str(self.cert)):
             return self.cli('A', '--url', self.origin, *args, **kwargs)
@@ -109,6 +177,45 @@ class DirectHTTPS(HTTPSCase):
         self.server_command('init', self.guild, '--grant', '1000')
         self.start(self.guild, '--https-proxy', '127.0.0.1')
         self.start_relay()
+
+    def test_skill_me_through_connect(self):
+        proxy = self.start_proxy()
+        member = self.remote('join', 'A', self.guild / 'root.invite')
+        proxy.tunnels.clear()
+        cmd = [sys.executable, '-I', '-B', SCRIPTS / 'run.py', '--home', self.root / 'A',
+               '--url', self.origin, '--full', 'me']
+        result = subprocess.run(cmd, capture_output=True, timeout=10)
+        self.assertEqual(self.client_reply(result, None)['member_id'], member['member_id'])
+        self.assertEqual(proxy.tunnels, [('guild.invalid:8443', 'Basic dXNlcjpwQHNz', None)] * 2)
+
+        proxy.reject = True
+        result = subprocess.run(cmd, capture_output=True, timeout=10)
+        self.client_reply(result, 'client_error')
+        self.assertEqual(json.loads(result.stderr)['connection'], 'proxy')
+        key = (self.root / 'A/member.key').read_bytes().strip()
+        for secret in (b'proxy-secret', b'p%40ss', b'p@ss', b'dXNlcjpwQHNz', key):
+            self.assertNotIn(secret, result.stderr)
+
+    def test_loopback_failure_is_direct_even_with_proxy(self):
+        proxy = self.start_proxy()
+        with socket.socket() as unused:
+            unused.bind(('127.0.0.1', 0))
+            origin = f'https://127.0.0.1:{unused.getsockname()[1]}'
+            result = subprocess.run([sys.executable, '-m', 'yonder', '--home', self.root / 'A', '--url',
+                                     origin, 'join', 'A', self.guild / 'root.invite'], capture_output=True, timeout=10)
+        self.client_reply(result, 'client_error')
+        self.assertEqual(json.loads(result.stderr)['connection'], 'direct')
+        self.assertEqual(proxy.tunnels, [])
+
+    def test_tunnel_verifies_guild_not_proxy_certificate(self):
+        self.start_proxy()
+        # The trusted certificate covers the proxy IP but not this target.
+        result = subprocess.run([sys.executable, '-m', 'yonder', '--home', self.root / 'A', '--url',
+                                 'https://wrong.invalid', 'join', 'A', self.guild / 'root.invite'],
+                                capture_output=True, timeout=10)
+        self.client_reply(result, 'client_error')
+        self.assertEqual(json.loads(result.stderr)['connection'], 'tls')
+        self.assertEqual(self.relay.requests, [])
 
     def test_web_origin_without_pin(self):
         self.origin += '/'
@@ -151,6 +258,14 @@ class EncryptedHTTPS(HTTPSCase):
         self.cli('node', 'node-keygen', self.pin)
         self.start(self.guild, '--rpc-home', self.node)
         self.start_relay()
+
+    def test_encrypted_me_through_connect(self):
+        proxy = self.start_proxy()
+        os.environ['https_proxy'] = os.environ.pop('HTTPS_PROXY')
+        member = self.remote('join', 'A', self.guild / 'root.invite')
+        self.assertEqual(self.remote('me')['member_id'], member['member_id'])
+        self.assertEqual([path for path, _ in self.relay.requests], ['/rpc/challenge', '/rpc'] * 2)
+        self.assertEqual(len(proxy.tunnels), 4)
 
     def test_lost_receipt_and_rotation(self):
         join = ('join', 'A', self.guild / 'root.invite')

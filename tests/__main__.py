@@ -14,7 +14,8 @@ MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suf
            for p in (ROOT / 'tests').rglob('test*.py')}
 ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'requirements.docker.lock', 'tests/compose_smoke.py'}
-BUNDLE = {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_cooperation'}
+SKILL_PROXY = 'tests.test_https.DirectHTTPS.test_skill_me_through_connect'
+BUNDLE = {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_cooperation', SKILL_PROXY}
 CLIENTS = {'tests.test_skill', 'tests.test_cooperation', 'tests.test_collective', 'tests.test_resident', 'tests.test_crypto',
            'tests.test_identity', 'tests.test_https', 'tests.test_recovery', 'tests.test_archive',
            'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_names.NameCLI', 'tests.test_market.MarketCLI',
@@ -46,7 +47,7 @@ AUDIT = {'tests.test_outages', 'tests.test_audit', 'tests.test_upgrade', 'tests.
 IMPACT = {
     'yonder/codes.py': ALL,  # Persisted enums affect writes, partial indexes, projections and replay.
     'skills/yonder/yonder': {'tests.test_skill', 'tests.test_resident.InstalledResident'},
-    'skills/yonder/scripts/run.py': {'tests.test_skill', 'tests.test_resident', 'tests.test_cooperation'},
+    'skills/yonder/scripts/run.py': {'tests.test_skill', 'tests.test_resident', 'tests.test_cooperation', SKILL_PROXY},
     **{f'skills/yonder/{name}': {'tests.test_skill', 'tests.test_resident'} for name in (
         'scripts/resident.py', 'scripts/wake_if.py', 'references/resident.md',
         'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')},

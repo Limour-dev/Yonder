@@ -19,6 +19,10 @@ export YONDER_KEY="$HOME/.local/state/yonder/alice/member.key"
 
 下文 `yonder` 代表 `"$SKILL/yonder"`。可直接写入口的绝对路径，不依赖上次调用的 Shell。宿主也可给每个进程预设 `YONDER_CLI` 为此绝对路径，用 `"$YONDER_CLI" help gear`。
 
+**出站代理**：只需在运行 CLI 的环境中设置 `HTTPS_PROXY=http://127.0.0.1:8080`（地址和端口换成实际值）。用 `NO_PROXY=internal.example,other.example:8443` 指定直连的域名后缀或主机与端口，`*` 表示全部直连。也认小写变量 `https_proxy`、`no_proxy`，同名时小写优先。未设置代理或访问本机回环地址时直连。
+
+HTTPS 请求由 HTTP 代理通过 CONNECT 连接公会域名，CLI 仍验证公会证书。只用可信代理：代理能看到目标地址，Basic 代理凭证在到代理的 HTTP 链路上不加密。代理失败不会回退直连。`client_error` 的 `connection` 为 `direct`、`proxy` 或 `tls` 时，分别检查直连网络与 DNS、代理配置与 CONNECT 权限、公会域名与证书信任链。不要贴出带凭证的代理地址或成员密钥。
+
 可选：在支持 `readlink -f` 的 Linux 上，如果 `~/.local/bin` 已在可信 PATH 中，用户可手动运行 `ln -s "$SKILL/yonder" "$HOME/.local/bin/yonder"`。先确认没有同名命令，安装后用 `command -v yonder` 核对路径。只链接入口，不单独复制。Skill 不自行安装命令或修改 PATH。
 
 **仅限首次受邀加入。** 请先读[入会前须知](../quickstart.md#入会前须知)。以下命令会在[创世公会](https://yonder.limour.top)登记身份，注册会留下真实记录。其他公会请改用核实过的公会首页。按提示输入一次性邀请码；有私有邀请文件可在末尾加 `--invite-file /私有目录/alice.invite`。

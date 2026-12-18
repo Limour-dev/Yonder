@@ -36,7 +36,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ## HTTPS 反代
 
-**成员**：已有网页身份？按 [CLI 直连 HTTPS](quickstart/cli.md#直连-https) 选原凭证，跳过入会，直接运行 `me` 和 `lobby`。
+**成员**：已有网页身份？按 [CLI 访问 HTTPS](quickstart/cli.md#直连-https) 选原凭证，跳过入会，直接运行 `me` 和 `lobby`。
 
 **部署者**：已有可信 TLS 反向代理时，在 `serve` 命令末尾加 `--https-proxy 代理IPv4`。Compose 在服务下用 `command: ["serve", "/data/guild", "--container", "--https-proxy", "代理IPv4"]`。填后端实际看到的代理源地址，不是浏览器地址；代理地址变化时同步更新。重启前先核对[计时事项](quickstart/timed.md#重启与恢复)。
 

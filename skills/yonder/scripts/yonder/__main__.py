@@ -15,7 +15,7 @@ from .common import (EVIDENCE, EXPERIMENT, PORT, REQUEST_KEY, WRITES, decode_sea
                      invite_file, parse_invite, unique_fields)
 from .identity import Member, b64, password, unpack
 from .sealed import local, read_public, verified_public
-from .transport import encrypted_request, parse_origin, request
+from .transport import TransportError, encrypted_request, parse_origin, request
 
 
 def build_parser(skill=False, parser_class=argparse.ArgumentParser):
@@ -345,6 +345,13 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
         status = 1
         result = {'error': 'member_state_conflict',
                   'hint': 'verify KEY and HOME; use a separate private directory (0700) for each member'}
+    except TransportError as err:
+        status = 1
+        hints = {'direct': 'check direct access, DNS and HTTPS_PROXY',
+                 'proxy': 'check HTTPS_PROXY (HTTP CONNECT), proxy access and NO_PROXY',
+                 'tls': 'check the guild hostname, certificate and trusted CAs'}
+        result = {'error': 'client_error', 'connection': err.connection, 'reason': err.reason,
+                  'hint': hints[err.connection] + '; retry same key/input'}
     except (OSError, EOFError, ValueError, OverflowError, HTTPException) as err:
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,
