@@ -1,4 +1,4 @@
-"""Select one local credential and its private state, independently of the project."""
+"""Select private credentials and keep local state with the chosen member."""
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -17,6 +17,29 @@ def mode_of(path):
         return None
 
 
+def default_key(name):
+    # Check each key independently. A broken link is an error, not an absent key.
+    local = Path.cwd() / '.yonder' / name
+    return local if mode_of(local) is not None else Path.home() / '.yonder' / name
+
+
+def check_directory(directory):
+    mode = mode_of(directory)
+    if mode is not None and (not stat.S_ISDIR(mode) or (os.name == 'posix' and mode & 0o077)):
+        raise StateConflict('expected private directory (0700)')
+
+
+def journal_key():
+    configured = os.getenv('YONDER_MEMORY_KEY')
+    if configured is not None:
+        return Path(configured) if configured else None
+    path = default_key('memory.key')
+    if mode_of(path) is None:
+        return None
+    check_directory(path.parent)
+    return path
+
+
 @dataclass(frozen=True)
 class MemberPaths:
     home: Path
@@ -30,7 +53,7 @@ class MemberPaths:
         if key is not None:
             key = Path(key).expanduser().absolute()
         if home is None:
-            home = key.parent if key is not None else Path.home() / '.yonder'
+            home = key.parent if key is not None else default_key('member.key').parent
         else:
             home = Path(home).expanduser().absolute()
         return cls(home, key if key is not None else home / 'member.key', key is not None)
@@ -42,9 +65,7 @@ class MemberPaths:
     def load(self):
         from .identity import Member
         for directory in {self.home, self.key.parent}:
-            mode = mode_of(directory)
-            if mode is not None and (not stat.S_ISDIR(mode) or (os.name == 'posix' and mode & 0o077)):
-                raise StateConflict('expected private directory (0700)')
+            check_directory(directory)
         default = self.home / 'member.key'
         # Never open an alternate credential, even to resolve an ambiguous selection.
         if self.key != default and mode_of(default) is not None:

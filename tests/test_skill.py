@@ -274,6 +274,46 @@ class Bundle(unittest.TestCase):
 
 
 class InstalledSkill(ClientCase):
+    def test_keys_follow_environment_then_working_directory_then_user_home(self):
+        work = self.root / 'work'
+        local, default = work / '.yonder', self.root / '.yonder'
+        local.mkdir(mode=0o700, parents=True)
+        env = {k: v for k, v in os.environ.items() if not k.startswith('YONDER_')}
+        env.update(HOME=str(self.root), USERPROFILE=str(self.root), YONDER_PORT=self.port, YONDER_AUTO_INSTALL='0')
+
+        def call(*args, body=b'', error=None):
+            result = subprocess.run([sys.executable, '-I', '-B', SCRIPTS / 'run.py', '--full', *args],
+                                    cwd=work, env=env, input=body, capture_output=True, timeout=15)
+            return self.client_reply(result, error)
+
+        first = call('join', 'A', self.guild / 'root.invite')
+        self.assertTrue((default / 'member.key').is_file())
+        self.assertFalse(list(local.iterdir()))
+        self.cli('.yonder', 'invite', self.root / 'invite')
+        second = self.cli('work/.yonder', 'join', 'B', self.root / 'invite')
+        self.assertEqual(call('me')['member_id'], second['member_id'])
+        for name, value in [('YONDER_HOME', default), ('YONDER_KEY', default / 'member.key')]:
+            env[name] = str(value)
+            self.assertEqual(call('me')['member_id'], first['member_id'])
+            del env[name]
+
+        local_key, home_key = local / 'memory.key', default / 'memory.key'
+        call('memory-keygen', home_key)
+        self.assertFalse(call('wake')['private_memory']['enabled'])
+        env['YONDER_MEMORY_OWNER'] = f"{second['guild_id']}:{second['member_id']}"
+        call('remember', self.root / 'retry', '--kind', 'wake', body=b'home letter')
+        call('memory-keygen', local_key)
+        self.assertNotIn('letter', call('wake')['private_memory'])
+        call('remember', self.root / 'retry2', '--kind', 'wake', body=b'local letter')
+        self.assertEqual(call('wake')['private_memory']['letter']['body'], 'local letter')
+        env['YONDER_MEMORY_KEY'] = str(home_key)
+        self.assertEqual(call('wake')['private_memory']['letter']['body'], 'home letter')
+        del env['YONDER_MEMORY_KEY']
+        local_key.write_bytes(b'invalid')
+        call('recall', error='memory_key_unavailable')
+        (local / 'member.key').write_bytes(b'invalid')
+        call('me', error='client_error')
+
     def test_shared_project_with_only_key_per_process(self):
         skill = self.root / 'installed skill'
         shutil.copytree(SCRIPTS.parent, skill)

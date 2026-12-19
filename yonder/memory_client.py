@@ -5,10 +5,12 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from .client_paths import journal_key
 from .common import encode, hex_id, valid_id, private_file, unique_fields, unpack_memory
 from .identity import b64
 
@@ -51,7 +53,8 @@ def generate(path):
 
 
 def load_key(path):
-    if path.is_symlink() or (os.name == 'posix' and path.stat().st_mode & 0o077):
+    mode = path.lstat().st_mode
+    if not stat.S_ISREG(mode) or (os.name == 'posix' and mode & 0o077):
         raise ValueError('use a private memory key')
     with path.open('rb') as f:
         match = re.fullmatch(rb'yonder-memory-v1:([0-9a-f]{64})\r?\n?', f.read(128))
@@ -150,23 +153,27 @@ def read_entry(member, send, me, cipher, mid, index_key):
 
 def journal(action, data, stdin, member, send):
     waking = action == 'wake'
-    path = os.getenv('YONDER_MEMORY_KEY')
     owner = os.getenv('YONDER_MEMORY_OWNER')
-    if not waking and not (path and owner):
+    unavailable = {'error': 'memory_key_unavailable', 'hint': 'check private key path, permissions and format'}
+    try:
+        path = journal_key() if owner else None
+    except (OSError, ValueError):
+        return 400, unavailable
+    if not waking and path is None:
         return 403, {'error': 'memory_not_enabled', 'hint': 'owner must configure private memory access'}
     status, me = send(member, 'lobby', {'chat_limit': 0}, '') if waking else send(member, 'me', {}, '')
     if status != 200:
         return status, me
-    if not (path and owner):
+    if path is None:
         return 200, me | {'private_memory': {'enabled': False}}
     if owner != f"{me['guild_id']}:{me['member_id']}":
         return 403, {'error': 'memory_owner_mismatch', 'hint': 'verify guild and member with --full me'}
-    if not Path(path).is_absolute():
+    if not path.is_absolute():
         return 400, {'error': 'memory_key_path', 'hint': 'use an absolute private key path'}
     try:
-        secret = load_key(Path(path))
+        secret = load_key(path)
     except (OSError, ValueError):
-        return 400, {'error': 'memory_key_unavailable', 'hint': 'check private key path, permissions and format'}
+        return 400, unavailable
     cipher = AESGCM(secret)
     index_key = hmac.digest(secret, b'yonder:journal:v1:' + owner.encode(), 'sha256')
     if action == 'remember':

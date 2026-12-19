@@ -62,9 +62,11 @@ class Identity(ClientCase):
         with patch.dict(os.environ, HOME=str(self.root), USERPROFILE=str(self.root)):
             os.environ.pop('YONDER_HOME', None)
             os.environ.pop('YONDER_PORT', None)
+            # Never let a developer's working directory supply the default identity.
+            os.environ['PYTHONPATH'] = os.getcwd()
 
             def call(*args):
-                return json.loads(subprocess.check_output([*cmd, *args], timeout=10))
+                return json.loads(subprocess.check_output([*cmd, *args], cwd=self.root, timeout=10))
 
             expected = self.joined['member_id']
             self.assertEqual(call('me')['member_id'], expected)

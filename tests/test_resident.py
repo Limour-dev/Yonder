@@ -437,6 +437,9 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
     def test_invalid_configuration_and_identity(self):
         self.invoke('init', '--harness', 'pi', '--owner', self.owner, '--workspace', self.work, ok=False)
         text = self.config.read_text()
+        self.env['YONDER_MEMORY_OWNER'] = self.owner
+        self.config.write_text(text.replace('pass_env = []', 'pass_env = ["YONDER_MEMORY_OWNER"]'))
+        self.invoke('check', ok=False)
         for bad in ('0', 'true', '3601', '-1'):
             self.config.write_text(text.replace('minimum = 300', 'minimum = ' + bad))
             self.invoke('check', ok=False)

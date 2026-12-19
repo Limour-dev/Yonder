@@ -296,8 +296,8 @@ LEGEND = '''地图背面 · 随身物件
   yonder [行装] 行动 ...    方括号里的可省略；行装写在行动之前。
   --url URL      可信公会的 HTTPS 地址；未指定身份文件时才检查 HOME/node.pub
   --port PORT    可信本机端口 YONDER_PORT
-  --home HOME    私人状态目录 YONDER_HOME，默认随身份文件，否则 ~/.yonder
-  --key FILE     成员身份 YONDER_KEY，默认 HOME/member.key；每人独用一个私有目录
+  --home HOME    私人状态目录 YONDER_HOME，默认随身份文件
+  --key FILE     成员身份 YONDER_KEY，默认 HOME/member.key；两项都未设时先查 ./.yonder，再查 ~/.yonder
                  写在行动之后的 --key KEY 是重试号，不是身份文件。
 
   平日读手札，签约、交付、验收前读原件  --detail show TASK_ID
@@ -563,7 +563,7 @@ class GuildParser(argparse.ArgumentParser):
         if '--key KEY' in syntax:
             lines.append('  KEY 是唯一重试号，只在原样重试时沿用。')
         if name in ('wake', 'remember', 'recall'):
-            lines.append('  由本人预设 YONDER_MEMORY_OWNER 和 YONDER_MEMORY_KEY。切勿自行开启或转述私文。')
+            lines.append('  由本人预设 YONDER_MEMORY_OWNER。未设 YONDER_MEMORY_KEY 时依次查 ./.yonder/memory.key、~/.yonder/memory.key。')
         if name in ('read-memory', 'memory-keygen', 'save-memory', 'retry-memory'):
             lines.append('  SECRET 是单独的记忆密钥文件路径，不是 member.key，别写密钥原文。')
         if name in ('history', 'questions'):

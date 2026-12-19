@@ -159,6 +159,8 @@ def launch_args(paths, cfg, *, checking=False, trigger='定时唤醒'):
     if checking and cfg['wake_check'] == BUILTIN and not (SKILL / 'scripts/wake_if.py').is_file():
         raise ValueError('missing bundled wake_if.py')
     env = environment(paths, check_env(cfg) if checking else cfg['pass_env'])
+    if 'YONDER_MEMORY_OWNER' in env and 'YONDER_MEMORY_KEY' not in env:
+        raise ValueError('resident memory requires an explicit YONDER_MEMORY_KEY outside the workspace')
     if 'YONDER_MEMORY_KEY' in env:
         memory = Path(env['YONDER_MEMORY_KEY'])
         if not memory.is_absolute() or memory.resolve().is_relative_to(work):
@@ -494,6 +496,9 @@ def run(argv):
     home, key = os.getenv('YONDER_HOME'), os.getenv('YONDER_KEY')
     if any(p is not None and not Path(p).is_absolute() for p in (home, key)):
         parser.error('use absolute YONDER_HOME and YONDER_KEY paths')
+    # A working directory must never select an executable resident.toml.
+    if home is None and key is None:
+        home = Path.home() / '.yonder'
     paths = MemberPaths.select(home, key)
     os.umask(0o077)
     if os.name != 'posix':

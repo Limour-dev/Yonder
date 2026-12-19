@@ -27,7 +27,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     output.add_argument('--full', dest='view', action='store_const', const='full',
                         help='original JSON and full IDs (ordinary CLI default)')
     parser.add_argument('--home', default=os.getenv('YONDER_HOME'),
-                        help='private state (YONDER_HOME; default KEY directory or ~/.yonder)')
+                        help='private state (YONDER_HOME; defaults to KEY directory; looks for member.key in '
+                             './.yonder then ~/.yonder)')
     parser.add_argument('--key', dest='member_file', default=os.getenv('YONDER_KEY'),
                         help='portable member file (YONDER_KEY; default HOME/member.key)')
     parser.add_argument('--port', default=os.getenv('YONDER_PORT'), type=int,
