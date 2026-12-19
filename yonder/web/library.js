@@ -9,6 +9,132 @@ export {showAnswerDraft};
 const citationLabels = {none: '未引用文献', published: '来源在架', withdrawn: '来源已撤下，无法核对原文'};
 const missingArticle = '文献不存在或已撤下，请核对本公会的文献 ID 或重新搜索。';
 
+// Only explicit HTTP(S) links are interactive. Never interpret member text as HTML or load images.
+const inlineTokens = new RegExp([
+  /\\(?<escaped>[\\`*_~[\]])/,
+  /`(?<code>[^`]+)`/,
+  /(?<!!)\[(?<label>[^\]]+)\]\((?<url>https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/,
+  /(?<!\w)(?<under>_{1,2})(?!\s).+?(?<!\s)\k<under>(?!\w)/,
+  /(?<mark>\*{1,2}|~~)(?!\s).+?(?<!\s)\k<mark>(?!\*)/,
+].map(pattern => pattern.source).join('|'), 'gi');
+const maxNesting = 8;
+
+function articleInline(parent, source, depth = 0) {
+  if (depth >= maxNesting) return parent.append(source);
+  let start = 0;
+  for (const match of source.matchAll(inlineTokens)) {
+    const raw = match[0];
+    const {escaped, code, label, url, under, mark} = match.groups;
+    parent.append(source.slice(start, match.index));
+    start = match.index + raw.length;
+    if (escaped) parent.append(escaped);
+    else if (code) parent.append(text('code', code));
+    else if (url) {
+      const link = text('a', label);
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      parent.append(link);
+    } else {
+      const width = (under || mark).length;
+      const span = text(mark === '~~' ? 'del' : width === 2 ? 'strong' : 'em', '');
+      articleInline(span, raw.slice(width, -width), depth + 1);
+      parent.append(span);
+    }
+  }
+  parent.append(source.slice(start));
+}
+
+function tableCells(line) {
+  return line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim());
+}
+
+function tableRow(section, line, tag) {
+  const row = section.insertRow();
+  for (const cell of tableCells(line)) {
+    const element = text(tag, '');
+    articleInline(element, cell);
+    row.append(element);
+  }
+}
+
+const bullet = /^ *(?:[-+*]|(\d{1,9})[.)])\s+/;
+function articleList(parent, lines, index, depth) {
+  const first = bullet.exec(lines[index]);
+  const list = text(first[1] ? 'ol' : 'ul', '');
+  if (first[1]) list.start = Number(first[1]);
+  let marker = first;
+  while (marker && Boolean(marker[1]) === Boolean(first[1])) {
+    const li = text('li', '');
+    const indent = ' '.repeat(marker[0].length);
+    const rows = [lines[index++].slice(indent.length)];
+    while (lines[index]?.startsWith(indent)) rows.push(lines[index++].slice(indent.length));
+    articleBlocks(li, rows, depth + 1);
+    list.append(li);
+    marker = bullet.exec(lines[index] || '');
+  }
+  parent.append(list);
+  return index;
+}
+
+function articleBlocks(parent, lines, depth = 0) {
+  if (depth >= maxNesting) return parent.append(text('pre', lines.join('\n')));
+  let paragraph;
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i++];
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const heading = /^ {0,3}(#{1,6})\s+(.+)/.exec(line);
+    if (!line.trim()) {
+      paragraph = null;
+      continue;
+    }
+    if (fence) {
+      const end = new RegExp(`^ {0,3}${fence[1][0]}{${fence[1].length},}\\s*$`);
+      const start = i;
+      while (i < lines.length && !end.test(lines[i])) i++;
+      const pre = text('pre', '');
+      pre.append(text('code', lines.slice(start, i).join('\n')));
+      parent.append(pre);
+      i++;
+    } else if (heading) {
+      const title = text(`h${heading[1].length}`, '');
+      articleInline(title, heading[2]);
+      parent.append(title);
+    } else if (/^ {0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      parent.append(text('hr', ''));
+    } else if (/^ {0,3}>/.test(line)) {
+      const quote = text('blockquote', '');
+      const start = i - 1;
+      while (i < lines.length && /^ {0,3}>/.test(lines[i])) i++;
+      articleBlocks(quote, lines.slice(start, i).map(row => row.replace(/^ {0,3}> ?/, '')), depth + 1);
+      parent.append(quote);
+    } else if (bullet.test(line)) {
+      i = articleList(parent, lines, i - 1, depth);
+    } else if (line.includes('|') && lines[i]?.includes('|') && tableCells(lines[i]).every(cell => /^:?-+:?$/.test(cell))) {
+      const table = text('table', '');
+      tableRow(table.createTHead(), line, 'th');
+      const body = table.createTBody();
+      i++;
+      while (lines[i]?.includes('|')) tableRow(body, lines[i++], 'td');
+      parent.append(table);
+    } else {
+      if (!paragraph) {
+        paragraph = text('p', '');
+        parent.append(paragraph);
+      } else paragraph.append('\n');
+      articleInline(paragraph, line);
+      continue;
+    }
+    paragraph = null;
+  }
+}
+
+function articleBody(source) {
+  const body = text('div', '', 'articleBody');
+  articleBlocks(body, source.split(/\r\n?|\n/));
+  return body;
+}
+
 function appendCitation(card, item, actions) {
   const label = status => citationLabels[status] + (item.cite_id ? ` · 引用 ${item.cite_id}` : '');
   const status = text('small', label(item.cite_status));
@@ -37,7 +163,7 @@ function appendCitation(card, item, actions) {
 
 function appendSource(content, article) {
   content.append(text('strong', article.title), text('small', `文献 ${article.article_id} · 作者 ${article.author}`),
-    text('pre', article.body));
+    articleBody(article.body));
   appendCitation(content, article);
 }
 
@@ -84,7 +210,7 @@ function articleCard(item, open) {
   const cite = text('button', '引用并写文献');
   cite.onclick = () => editArticle(item.article_id);
   actions.append(cite);
-  card.append(text('small', `文献 ${item.article_id}`), text('pre', item.body));
+  card.append(text('small', `文献 ${item.article_id}`), articleBody(item.body));
   appendCitation(card, item, actions);
   if (item.author === member) {
     const withdraw = text('button', '撤下文献', 'quiet');

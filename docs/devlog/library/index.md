@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/library.md) · [经验复用](../../10-information.md)
 
+- [282 · 图书馆网页渲染 Markdown 正文](282-web-markdown.md)
 - [082 · 从回答草稿查找文献，核对原文再引用](082-find-citation.md)
 - [081 · 发布回答或文献前，在草稿中核对引用](081-preview-citation.md)
 - [080 · 网页按文献 ID 查原文，两名新成员交换依据](080-read-article.md)

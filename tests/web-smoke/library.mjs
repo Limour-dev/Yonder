@@ -2,6 +2,39 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {trial} from './trial.mjs';
 
+test('Library: Markdown is display-only in the reader and citation previews', {timeout: 30000}, async t => {
+  const {login, click, check, evaluate, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  await login('A');
+  await click('#library');
+  await click('#newArticle');
+  const body = [
+    '## 换班', '第一行', '第二行 **重要**，`*原样*`', '',
+    '- *早班*', '- 晚班', '  1. 记时', '> [参考](https://example.org/)',
+    '```html', '<script>**原样**</script>', '```',
+    '| 时间 | 人员 |', '| --- | --- |', '| 03:30 | 甲 |', '',
+    '<img src=x onerror=alert(1)> ![图](https://example.org/image) [危险](javascript:alert(1))',
+  ].join('\n');
+  await evaluate(`q('articleTitle').value = '**手册**'; q('articleBody').value = ${JSON.stringify(body)}`);
+  await click('#shareArticle');
+  await click('#articleForm button[type=submit]');
+  const [hit] = cli(['search'], '', 'A').items;
+  assert.equal(cli(['article', hit.article_id], '', 'A').body, body);
+  await check(`q('articles').textContent.includes('## 换班') && !q('articles').querySelector('h2')`);
+  await click('#articles button');
+  await check(`q('reader').querySelector('strong').textContent === '**手册**'`);
+  await evaluate(`window.docBody = q('reader').querySelector('.articleBody')`);
+  await check(`docBody.querySelector('h2').textContent === '换班' && docBody.querySelector('p').textContent.includes('第一行\\n第二行')`);
+  await check(`docBody.querySelector('strong').textContent === '重要' && docBody.querySelector('p code').textContent === '*原样*'`);
+  await check(`docBody.querySelector('ul em').textContent === '早班' && docBody.querySelector('ul ol li').textContent === '记时'`);
+  await check(`docBody.querySelector('pre code').textContent === '<script>**原样**</script>' && docBody.querySelector('td').textContent === '03:30'`);
+  await check(`docBody.querySelectorAll('a').length === 1 && docBody.querySelector('blockquote a').href === 'https://example.org/'`);
+  await check(`!docBody.querySelector('script, img') && docBody.textContent.includes('<img src=x onerror=alert(1)>')`);
+  await click('#reader button:first-child');
+  await click('#articleForm .previewCitation');
+  await check(`q('articleForm').querySelector('.citationPreview .articleBody').isEqualNode(docBody) && !q('articleBody').value`);
+});
+
 test('Blue clock: two newcomers exchange article and answer IDs and recheck a withdrawn source', {timeout: 30000}, async t => {
   const {login, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
@@ -36,7 +69,7 @@ test('Blue clock: two newcomers exchange article and answer IDs and recheck a wi
   await click('#answers button.quiet');
   await check(`q('answers').textContent.includes('按 UTC 记时') && !q('answers').textContent.includes('换班')`);
   await click('#answers article div button.quiet');
-  await check(`q('answers').querySelectorAll('pre').length === 3 && q('answers').textContent.includes('${rule}')`);
+  await check(`q('answers').querySelectorAll('.articleBody').length === 2 && q('answers').textContent.includes('${rule}')`);
 
   // Compare the IDs from the two reads, then exchange them across clients.
   await check(`q('answers').textContent.includes('文献 ${article.article_id}')`);
@@ -49,7 +82,7 @@ test('Blue clock: two newcomers exchange article and answer IDs and recheck a wi
   await check(`!q('articles').querySelector('article')`);
   await evaluate(`q('articleId').value = '${article.article_id}'`);
   await click('#findArticle button');
-  await check(`!q('reader').hidden && q('reader').querySelector('pre').textContent.endsWith('${rule}')`);
+  await check(`!q('reader').hidden && q('reader').querySelector('.articleBody').textContent.endsWith('${rule}')`);
   await check(`q('articleKeyword').value === '手册' && q('myArticles').checked && !q('articles').querySelector('article')`);
   await evaluate(`q('articleId').value = '${article.article_id}0'; q('articleId').dispatchEvent(new Event('input'))`);
   await check(`!q('articleId').validity.valid && q('reader').hidden`);
