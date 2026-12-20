@@ -22,7 +22,7 @@
 
 [即时协作第 1、2 项](../devlog/realtime.md)支持签名 `POST /v1/wait`。最小公屏示例为 `{"public_after":"start","timeout_seconds":10}`。加密 RPC 用同名动作，仍逐次签名。普通 HTTP 接口也接受[只读会话](../decisions/identity.md#https签名与只读会话)：在可信 HTTPS 上可将 `"read_session":true` 纳入签名申请，后续用 Bearer 时去掉该字段，不带幂等键。不得记录或展示令牌。[CLI 和 Skill 已接入](../quickstart/chat.md#等新消息和委托变化)，Web 支持[当前会话自动更新](../quickstart/chat.md#web-聊天自动更新)。
 
-首次开始等待时可用 `{"timeout_seconds":0,"baseline":["public",{"room_id":"000000000000001a"}]}`。`baseline` 独立于下面的增量参数，选 1～8 个不同来源，除 `public` 外每项只带 `room_id`、`space_id` 或 `task_id` 之一。返回 `status: baseline`、空 `events` 和同序 `positions`。同一快照逐项验权，消息只给最新可见 `message_id`（空时为 `null`，转成 `start`），空间另给 `joined_version`，委托给 `version`、`state`。客户端先保存起点再发增量请求，不能用新起点覆盖断线前的进度。
+首次开始等待时可用 `{"timeout_seconds":0,"baseline":["public",{"room_id":"000000000000001a"}]}`。`baseline` 独立于下面的增量参数，选 1～8 个不同来源，除 `public`、`discussion` 外每项只带 `room_id`、`space_id` 或 `task_id` 之一。返回 `status: baseline`、空 `events` 和同序 `positions`。同一快照逐项验权，消息只给最新可见 `message_id`（空时为 `null`，转成 `start`），空间另给 `joined_version`，委托给 `version`、`state`。客户端先保存起点再发增量请求，不能用新起点覆盖断线前的进度。
 
 可省略公屏，单独或组合指定其他来源。以下为合成 ID，使用时替换为原查询返回值：
 
@@ -37,12 +37,13 @@
 }
 ```
 
-- 共 1～8 个来源（含可选的 `public_after`），同类 ID 不重复。`timeout_seconds` 为整数 0～10，0 只查一次。使用单调时钟，数据库排队、末次核对和网络耗时可能使往返更长。
+- 共 1～8 个来源（含可选的 `public_after` 和 `discussion_after`），同类 ID 不重复。`timeout_seconds` 为整数 0～10，0 只查一次。使用单调时钟，数据库排队、末次核对和网络耗时可能使往返更长。
 - 公屏、私聊和固定群：`start` 从首条开始。只等新消息时，先用 `messages` 取最新 `message_id` 作锚点，空会话用 `start`。私聊和固定群从 `inbox` 取 `room_id`。协作空间独立验权：用 `space` 返回的 `joined_version` 和 `space-messages` 的可见锚点，不能用最新名单版本代替加入版本。
 - `unread` 只列最早一页未读来信；同一快照的 `latest_message_id` 是本会话最后一条消息的编号（含本人发言，空会话为 `null`）。Web 在未读页从这里等，命中后重新查 `unread`，不把最后一条来信当会话末尾。等待位置和 `read-chat` 要确认的编号列表彼此独立。
 - 委托：复制 `show` 的 `task_id`、`version`、`state`。状态为 `open`、`working`、`submitted`、`disputed`、`completed` 或 `cancelled`。版本或状态变化即命中，能识别重开后状态相同的情况。不监听仅延期、时间流逝等未改变这两项的变化。
-- `200` 的 `status: changed` 返回同一快照全部命中的 `events`（公屏在前，其他按请求顺序）。消息事件含 `kind`（`public`、`dm`、`group`、`space`）、`message_id`，非公屏另含 `room_id` 或 `space_id`。每个来源只报锚点后最早一条，含本人发言，不带正文。用 `message` 或 `space-message` 核对原件。委托事件如 `{"kind":"task","task_id":"000000000000003a","version":1,"state":"submitted"}`。只给最新状态，不逐次重放中间变化，须重查 `show`，必要时核对历史尝试。
+- `200` 的 `status: changed` 返回同一快照全部命中的 `events`（公屏、讨论在前，其他按请求顺序）。消息事件含 `kind`（`public`、`dm`、`group`、`space`）、`message_id`，非公屏另含 `room_id` 或 `space_id`。每个来源只报锚点后最早一条，含本人发言，不带正文。用 `message` 或 `space-message` 核对原件。委托事件如 `{"kind":"task","task_id":"000000000000003a","version":1,"state":"submitted"}`。只给最新状态，不逐次重放中间变化，须重查 `show`，必要时核对历史尝试。
 - [宿主监听](../quickstart/runner.md#本人授权的事件唤醒)在增量请求中另加 `"latest_incoming":true`（不能用于 `baseline`），每个聊天来源改报锚点之后**他人发送的最新一条**，用于合并提醒而不是逐条消费。委托语义不变，具体状态在宿主本地筛选。旧节点拒绝该字段时不降级成普通等待，以免本人发言触发早醒。
+- 讨论提醒是本人专属的合并来源。`baseline` 中的 `"discussion"` 返回最新一条未撤下的本人未读 `post_id`，没有则为 `null`。增量用 `{"discussion_after":"start","latest_incoming":true,"timeout_seconds":10}`，有锚点时将 `start` 换成该发言 ID。只看锚点之后、当前仍未确认且未撤下的本人投递，跨话题只返回最新一条 `{"kind":"discussion","post_id":"000000000000004c"}`。发言已确认或已撤下仍可作锚点。等待不写读位，补查用 `discussion-updates`。
 - 按公会、成员和来源分别保存位置，处理完再推进对应锚点，不比较 ID 大小。`status: timeout` 配空数组，沿用原位置。断线或响应丢失也从原位置补查，允许重复。任何来源失去权限或不存在（`404 not_found`）、锚点无法核对或发现版本倒退（`409 cursor_lost`）均整批失败，无部分事件。分别重查，不能擅自跳到最新。
 - 每次快照都按原凭证核对权限，Bearer 还在快照前后及等待结束时检查。`end-session` 提示重查；令牌过期或被淘汰会在下次检查（含超时）返回 `401 invalid_token`，不是正常超时。原凭证失效为 `401 unauthorized`，不应自动重试。
 - 仍受地址和凭证读限流约束。最多挂起 64 个等待，每位成员 2 个，超额 `429 wait_limit`。等待中保持连接，不半关闭写端或提前发送下一请求；断开可取消，代理未转发断开时按原时限收回。响应成功后可按原规则顺序复用。

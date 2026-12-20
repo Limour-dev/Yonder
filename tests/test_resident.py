@@ -137,6 +137,7 @@ class Resident(ClientCase):
         self.invoke('reset-events', ok=False)
         old = self.config.read_text()
         for rules in (['room:@A:message'], ['task:0000000000000001:paid'], ['public:message'] * 2,
+                      ['discussion:message'], ['discussion:notice'] * 2,
                       ['room:0000000000000001:submitted'], [f'space:{n:016x}:message' for n in range(1, 10)]):
             self.config.write_text(old + 'wake_events = ' + json.dumps(rules))
             self.invoke('check', ok=False)
@@ -148,14 +149,7 @@ class Resident(ClientCase):
             self.invoke(name, ok=False)
         self.assertFalse((self.work / 'calls').exists())
 
-    def test_listener_coalesces_resumes_and_shares_the_clock(self):
-        me = self.owner.split(':')[1]
-        room = self.cli('A', 'dm', me, '--key', 'hi', body=b'old')['room_id']
-        task = self.cli('A', 'post', 'job', '--criteria', 'text', '--reward', '100', '--deposit', '10',
-                        '--key', 'job')['task_id']
-        original = self.config.read_text()
-        self.config.write_text(original + f'wake_events = ["room:{room}:message", "task:{task}:submitted"]')
-        self.set_clock(paused=0, due=int(time.time()) + 3000, early=1)
+    def listener_helpers(self):
         db = sqlite3.connect(self.home / 'clock.db')
         self.addCleanup(db.close)
 
@@ -181,6 +175,89 @@ class Resident(ClientCase):
             self.addCleanup(cleanup)
             return proc
 
+        return start, positions, until
+
+    def test_listener_discussion_notices(self):
+        start, positions, until = self.listener_helpers()
+        original = self.config.read_text()
+        user = 'pi user'
+        share = ('--share-with-guild', '--key')
+        article = self.cli('A', 'publish-article', 'Clock', *share, 'book', body=b'UTC')['article_id']
+        self.cli(user, 'watch-article', article, '--key', 'follow')
+        topic = self.cli('A', 'discuss', article, *share, 'topic', body=b'private-topic')['discussion_id']
+        self.cli(user, 'watch-discussion', topic, '--key', 'watch')
+        self.set_clock(paused=0, due=int(time.time()) + 3000)
+        self.assertEqual(self.cli(user, 'inbox')['discussion_unread'], 1)
+        self.assertEqual(self.invoke('listen'), 'idle')  # a watch is not a wake subscription
+        self.invoke('pause')
+        self.config.write_text(original + 'wake_events = ["discussion:notice"]')
+        self.invoke('resume')
+        proc = start()
+        until(lambda: positions().get('discussion') == {'after': topic})
+        self.assertFalse((self.work / 'calls').exists())
+
+        def reply(who, target, key):
+            return self.cli(who, 'reply-discussion', topic, target, *share, key, body=b'private-post')['post_id']
+
+        own = reply(user, topic, 'mine')
+        first = reply('A', own, 'first')  # both watched and directly addressed
+        until(lambda: positions()['discussion']['after'] == first and self.status()['result'] == 'ok')
+        self.assertEqual(reply('A', own, 'first'), first)
+        own = reply(user, first, 'again')
+        second = reply('A', own, 'second')
+        time.sleep(1)
+        self.assertIsNone(proc.poll())
+        self.assertEqual(self.status()['used'], 1)  # mutual replies do not bypass cooldown
+        self.assertEqual(positions()['discussion']['after'], first)
+        self.invoke('pause')
+        proc.communicate(timeout=5)
+        self.set_clock(used=30, started=0, day=int(time.time()) // resident.DAY)
+        last = reply('A', own, 'last')
+        self.assertEqual(self.invoke('listen'), 'idle')
+        self.invoke('resume')
+        proc = start()
+        time.sleep(1.2)
+        self.assertIsNone(proc.poll())
+        self.assertEqual(positions()['discussion']['after'], first)  # daily budget exhausted
+        self.invoke('pause')
+        proc.communicate(timeout=5)
+        self.set_clock(used=1)
+        self.invoke('resume')
+        proc = start()
+        until(lambda: positions()['discussion']['after'] == last and self.status()['result'] == 'ok')
+        self.assertEqual(self.status()['used'], 2)
+        unread = self.cli(user, 'discussion-unread', topic)['items']
+        self.assertEqual([p['post_id'] for p in unread], [topic, first, second, last])
+
+        # With cooldown removed, neither re-polling the batch nor a retry may relaunch.
+        self.set_clock(started=0)
+        self.assertEqual(reply('A', own, 'last'), last)
+        credential = self.cli(user, 'me')['credential_id']
+        self.cli(user, 'rotate', '--credential-id', credential)
+        output = b''.join(proc.communicate(timeout=15))
+        self.assertNotEqual(proc.returncode, 0, output)
+        self.assertIn(b'listener refused', output)
+        self.invoke('pause')
+        self.config.write_text(original)
+        self.invoke('resume')
+        reply('A', own, 'unsubscribed')
+        self.assertEqual(self.invoke('listen'), 'idle')
+        self.assertEqual(len(self.prompts()), 2)
+        for prompt in self.prompts():
+            self.assertIn('事件唤醒', prompt)
+            self.assertNotIn(topic, prompt)
+            self.assertNotIn('private-', prompt)
+        self.assertNotIn(b'private-', output + (self.home / 'clock.db').read_bytes())
+
+    def test_listener_coalesces_resumes_and_shares_the_clock(self):
+        me = self.owner.split(':')[1]
+        room = self.cli('A', 'dm', me, '--key', 'hi', body=b'old')['room_id']
+        task = self.cli('A', 'post', 'job', '--criteria', 'text', '--reward', '100', '--deposit', '10',
+                        '--key', 'job')['task_id']
+        original = self.config.read_text()
+        self.config.write_text(original + f'wake_events = ["room:{room}:message", "task:{task}:submitted"]')
+        self.set_clock(paused=0, due=int(time.time()) + 3000, early=1)
+        start, positions, until = self.listener_helpers()
         proc = start()
         until(lambda: len(positions()) == 2)
         self.invoke('listen', ok=False)

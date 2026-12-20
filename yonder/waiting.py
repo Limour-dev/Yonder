@@ -69,8 +69,22 @@ def task_change(db, actor, source):
     return dict(kind='task', task_id=task, version=version, state=state)
 
 
+def discussion_notice(db, actor, after):
+    # Read confirmation deletes deliveries, not posts. Even a withdrawn placeholder
+    # remains a valid anchor, but never a reason to start a new session.
+    post = 0 if after == 'start' else int(after, 16)
+    if post and not db.execute('SELECT 1 FROM discussion_posts WHERE post_id=?', (post,)).fetchone():
+        raise Problem(*LOST)
+    return db.execute('''SELECT max(n.post_id) FROM discussion_notices n
+                         JOIN discussion_posts p USING(post_id)
+                         WHERE n.member_id=? AND n.post_id>? AND p.withdrawn_id IS NULL''',
+                      (actor, post)).fetchone()[0]
+
+
 def baseline(db, actor, source):
     """Anchor a new subscription without fetching messages, contracts or deliveries."""
+    if source == 'discussion':
+        return dict(post_id=discussion_notice(db, actor, 'start'))
     if source == 'public' or 'room_id' in source:
         room = PUBLIC_ROOM if source == 'public' else int(source['room_id'], 16)
         if source != 'public':
@@ -99,6 +113,9 @@ def changes(db, actor, data):
     if 'public_after' in data:
         if message := next_message(db, PUBLIC_ROOM, data['public_after'], incoming_for):
             events.append(dict(kind='public', message_id=message))
+    if 'discussion_after' in data:
+        if post := discussion_notice(db, actor, data['discussion_after']):
+            events.append(dict(kind='discussion', post_id=post))
     for source in data.get('sources', ()):
         if 'room_id' in source:
             room = int(source['room_id'], 16)

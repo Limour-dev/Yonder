@@ -468,6 +468,7 @@ test('Discussion notices: author preferences, replacement watches and direct rep
   await login('A');
   await click('#library');
   await click('#discussionWatches');
+  await check(`q('reader').textContent.includes('讨论唤醒默认关闭')`);
   await act('关闭作者提醒');
   const muted = open('muted');
   assert.equal(author(['inbox']).discussion_unread, 0);

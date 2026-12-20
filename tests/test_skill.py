@@ -555,6 +555,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         share = ('--share-with-guild', '--key')
         article = self.cli('A', 'publish-article', 'Clock', *share, 'book', body=b'UTC')['article_id']
         self.assertIn('help notices', self.visit('help', 'threads'))
+        self.assertIn('讨论唤醒默认关闭', self.visit('help', 'notices'))
         self.assertIn('作者新话题提醒 off', self.visit('set-discussion-alerts', 'off', '--key', 'mute'))
         book = re.search(r'翻开 article (@[\w-]+)', self.visit('search', 'UTC'))[1]
         follow = self.visit('watch-article', book, '--key', 'watch')

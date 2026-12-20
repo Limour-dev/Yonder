@@ -205,10 +205,10 @@ PLACES = {
         'withdraw-discussion-post': '撤下自己的首帖或回复，保留占位和他人发言，不追回副本。',
     }),
     'notices': ('讨论关注与未读', Trail('关注文献 关注话题 取消关注 作者提醒 讨论通知 已读确认',
-                                  '列出和阅读不标已读。先逐条核对，再确认到指定发言。关注不会唤醒。',
+                                  '列出和阅读不标已读。先逐条核对，再确认到指定发言。讨论唤醒默认关闭，须本人另行授权宿主。',
                                   ('补查', 'discussion-updates', 'discussion-unread'), ('设置', 'discussion-watches')), {
-        'watch-article': '关注在架文献的新话题，不含话题内回复。不补历史，不唤醒。',
-        'watch-discussion': '关注这个话题的新回复。不补历史，不唤醒。',
+        'watch-article': '关注在架文献的新话题，不含话题内回复。不补历史，不自动开启唤醒。',
+        'watch-discussion': '关注这个话题的新回复。不补历史，不自动开启唤醒。',
         'discussion-watches': '列出自己的主动关注、关注码和作者新话题提醒开关。',
         'drop-discussion-watch': '用 discussion-watches 里的本次关注码取消，不清旧未读，仍会收到直接回复。',
         'set-discussion-alerts': '开关自己作为文献作者的新话题提醒。默认 on，不影响主动关注或被回复提醒。',

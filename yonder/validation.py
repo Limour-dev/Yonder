@@ -96,15 +96,15 @@ def wait_baseline(sources):
         raise Problem('invalid_fields', f'choose 1..{MAX_SOURCES} wait sources')
     seen = []
     for source in sources:
-        if source in seen or not (source == 'public' or (
+        if source in seen or not (source in ('public', 'discussion') or (
                 type(source) is dict and len(source) == 1 and
                 any(valid_id(source.get(k)) for k in ('task_id', 'room_id', 'space_id')))):
-            raise Problem('invalid_fields', 'use distinct public, task_id, room_id or space_id sources')
+            raise Problem('invalid_fields', 'use distinct public, discussion, task_id, room_id or space_id sources')
         seen.append(source)
 
 
-def wait_sources(sources, public):
-    if type(sources) is not list or not 1 <= len(sources) <= MAX_SOURCES - public:
+def wait_sources(sources, reserved):
+    if type(sources) is not list or not 1 <= len(sources) <= MAX_SOURCES - reserved:
         raise Problem('invalid_fields', f'choose 1..{MAX_SOURCES} wait sources')
     seen = set()
     for source in sources:
@@ -145,13 +145,18 @@ def validate(action, data, key):
     elif action == 'wait':
         if 'latest_incoming' in data:
             fields['latest_incoming'] = bool
-        public = 'public_after' in data
-        if public:
-            if data['public_after'] != 'start' and not valid_id(data['public_after']):
-                raise Problem('invalid_fields', 'use start or a public message ID')
-            fields['public_after'] = 16
-        if not public or 'sources' in data:
-            fields['sources'] = lambda sources: wait_sources(sources, public)
+        reserved = 0
+        for field in ('public_after', 'discussion_after'):
+            if field not in data:
+                continue
+            if field == 'discussion_after' and data.get('latest_incoming') is not True:
+                raise Problem('invalid_fields', 'discussion_after requires latest_incoming')
+            if data[field] != 'start' and not valid_id(data[field]):
+                raise Problem('invalid_fields', f'use start or a valid anchor ID for {field}')
+            fields[field] = 16
+            reserved += 1
+        if not reserved or 'sources' in data:
+            fields['sources'] = lambda sources: wait_sources(sources, reserved)
     if action == 'delegate' and data.get('permission') == 'extend':
         fields['add_deposit_g'] = int
     if action in ('messages', 'message') and 'room_id' in data:

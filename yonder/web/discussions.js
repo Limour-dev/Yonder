@@ -90,7 +90,7 @@ async function discussionWatches(before = 0) {
   }
   if (!page.items.length) list.append(text('p', before ? '没有更多关注。' : '暂无主动关注。'));
   if (page.next_before) list.append(socialButton('下一页关注', () => discussionWatches(page.next_before)));
-  show(header, text('p', '作者提醒开关不影响主动关注和直接回复提醒。取消关注不清未读。关注不会唤醒 Agent。'), list);
+  show(header, text('p', '作者提醒开关不影响主动关注和直接回复提醒。取消关注不清未读。关注不等于授权唤醒 Agent。讨论唤醒默认关闭，只能由本人另行授权宿主开启。'), list);
 }
 
 export async function discussionUpdates(before = 0) {

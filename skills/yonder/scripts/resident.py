@@ -39,7 +39,7 @@ daily_limit = 30
 # Optional seconds to suppress repeats of keyed reasons after a successful session.
 # repeat_after = 1800
 # Optional host-only resident listen subscriptions; use full IDs. See references/resident.md.
-# wake_events = ["room:ROOM_ID:message", "task:TASK_ID:submitted"]
+# wake_events = ["discussion:notice", "room:ROOM_ID:message", "task:TASK_ID:submitted"]
 # Names only. Use a dedicated service environment, not a developer login.
 pass_env = {pass_env}
 '''
@@ -98,6 +98,9 @@ def subscriptions(rules):
     for rule in rules:
         if rule == 'public:message':
             sources['public'] = 'public'
+            continue
+        if rule == 'discussion:notice':
+            sources['discussion'] = 'discussion'
             continue
         parts = rule.split(':')
         if len(parts) != 3 or parts[0] not in ('room', 'space', 'task') or not valid_id(parts[1]):

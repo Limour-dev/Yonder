@@ -481,7 +481,7 @@ class LongPolling(Serving):
         self.addAsyncCleanup(writer.wait_closed)
         self.addCleanup(writer.close)
         data = dict(timeout_seconds=10) | options
-        if 'sources' not in options:
+        if not options.keys() & {'sources', 'baseline', 'discussion_after'}:
             data.setdefault('public_after', 'start')
         if token is None:
             nonce = self.app.challenges.challenge().hex()
@@ -567,6 +567,48 @@ class LongPolling(Serving):
                 await self.result(await self.start(sources=sources), 400)
         self.assertEqual((await self.app.outcome(self.handle, 'wait', {'timeout_seconds': 0}, ''))[0], 400)
         self.assertFalse(self.app.waits.active)
+
+    async def test_listener_discussion_only_personal_pending_posts(self):
+        peer, _ = await self.peer()
+        query = dict(latest_incoming=True, timeout_seconds=0, discussion_after='start')
+        baseline = dict(timeout_seconds=0, baseline=['discussion'])
+        self.assertEqual((await self.result(await self.start(**baseline)))['positions'], [dict(post_id=None)])
+        await self.result(await self.start(timeout_seconds=0, discussion_after='start'), 400)
+        await self.result(await self.start(**dict(query, discussion_after='bad')), 400)
+        await self.result(await self.start(**dict(baseline, baseline=['discussion'] * 2)), 400)
+        rooms = [dict(room_id=f'{i:016x}', after='start') for i in range(1, 8)]
+        await self.result(await self.start(**query, public_after='start', sources=rooms), 400)
+
+        share = dict(body='not in events', share_with_guild=True)
+        article = (await self.write('publish-article', dict(share, title='private to guild')))['article_id']
+        opening = dict(share, article_id=article)
+        topic = (await self.write('discuss', opening, member=peer))['discussion_id']
+        self.assertEqual((await self.result(await self.start(**baseline)))['positions'], [dict(post_id=topic)])
+        self.assertEqual((await self.result(await self.start(peer, **query)))['events'], [])
+        await self.write('watch-discussion', dict(discussion_id=topic))
+        reply = dict(share, discussion_id=topic, reply_to_id=topic)
+        last = (await self.write('reply-discussion', reply, member=peer))['post_id']
+        withdrawn = (await self.write('discuss', opening, 'other', member=peer))['discussion_id']
+        await self.write('withdraw-discussion-post', dict(post_id=withdrawn), member=peer)
+        for _ in range(2):  # repeat snapshots do not confirm or replay older posts
+            self.assertEqual((await self.result(await self.start(**query)))['events'],
+                             [dict(kind='discussion', post_id=last)])
+        await self.write('mark-discussion', dict(discussion_id=topic, post_id=last))
+        self.assertEqual((await self.result(await self.start(**query)))['events'], [])
+        await self.write('withdraw-discussion-post', dict(post_id=last), 'second', member=peer)
+        pair = await self.start(discussion_after=last, latest_incoming=True)
+        await self.parked(1)
+        new = (await self.write('reply-discussion', reply, 'new', member=peer))['post_id']
+        self.assertEqual((await self.result(pair))['events'], [dict(kind='discussion', post_id=new)])
+        await self.write('chat', dict(body='another hit'))
+        public = (await self.write('chat', dict(body='incoming'), 'incoming', member=peer))['message_id']
+        chat = dict(public_after='start', timeout_seconds=0, latest_incoming=True)
+        expected = [dict(kind='public', message_id=public)]
+        self.assertEqual((await self.result(await self.start(**chat)))['events'], expected)
+        both = await self.result(await self.start(**chat, discussion_after=last))
+        self.assertEqual(both['events'], expected + [dict(kind='discussion', post_id=new)])
+        lost = await self.result(await self.start(**dict(query, discussion_after=article, public_after='start')), 409)
+        self.assertNotIn('events', lost)
 
     async def test_listener_coalesces_only_incoming_messages(self):
         peer, other = await self.peer()

@@ -114,6 +114,8 @@ def identity(result):
 
 
 def position(source, item):
+    if source == 'discussion':
+        return dict(after=item['post_id'] if item['post_id'] is not None else 'start')
     if 'task_id' in source:
         return dict(version=item['version'], state=item['state'])
     value = dict(after=item['message_id'] if item['message_id'] is not None else 'start')
@@ -141,8 +143,8 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
     query = {'latest_incoming': True} if latest_incoming else {}
     for k, source in sources.items():
         cursor = saved[k]['cursor']
-        if source == 'public':
-            query['public_after'] = cursor['after']
+        if source in ('public', 'discussion'):
+            query[source + '_after'] = cursor['after']
         else:
             query.setdefault('sources', []).append(source | cursor)
     status, result = session.poll(query, deadline)
@@ -161,8 +163,8 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
     updates = {k: dict(owner=owner, cursor=saved[k]['cursor']) for k in initialized}
     for event in events:
         kind = event['kind']
-        if kind == 'public':
-            key = 'public'
+        if kind in ('public', 'discussion'):
+            key = kind
         else:
             field = {'dm': 'room_id', 'group': 'room_id', 'space': 'space_id', 'task': 'task_id'}[kind]
             key = field + ':' + event[field]
