@@ -25,7 +25,7 @@ CLIENTS = {'tests.test_skill', 'tests.test_cooperation', 'tests.test_collective'
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
                     'tests.test_capacity.DiscoveryLoad',
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
-                    'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup', 'tests.test_upgrade', 'tests.test_outages'}
+                    'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup', 'tests.test_upgrade', 'tests.test_discussion_storage', 'tests.test_outages'}
 CONTRACTS = {'tests.test_' + name for name in
              ('market', 'fund', 'income', 'cancel', 'timed', 'outages', 'abandon', 'penalty', 'extend', 'delegation', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
 SOCIAL = {'tests.test_social', 'tests.test_presence', 'tests.test_cooperation', 'tests.test_collective', 'tests.test_spaces',
@@ -42,7 +42,7 @@ SUBCONTRACT = {
     'tests.test_cli.TwoClients.test_subcontract_after_snapshot_and_parent_abandonment',
 }
 # The projections observed by audit.verify also gate snapshot publication and restart.
-AUDIT = {'tests.test_outages', 'tests.test_audit', 'tests.test_upgrade', 'tests.test_backup.BackupPublication', 'tests.test_recovery.NodeRecovery'}
+AUDIT = {'tests.test_outages', 'tests.test_audit', 'tests.test_upgrade', 'tests.test_discussion_storage', 'tests.test_backup.BackupPublication', 'tests.test_recovery.NodeRecovery'}
 # Narrow only known boundaries. Shared code (service, schema, store, common), execution/dispute transitions
 # and audit modules gate recovery across domains and default to all.
 IMPACT = {
@@ -77,7 +77,7 @@ IMPACT = {
                          'tests.test_resident.InstalledResident'},
     'yonder/memory_client.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
     'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_wait_client', 'tests.test_presence.LiveClients', 'tests.test_resident.InstalledResident'},
-    'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial',
+    'yonder/library.py': {'tests.test_library', 'tests.test_discussion_storage', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial',
                           'tests.test_cooperation', 'tests.test_spaces.Experiments'},
     **{f'yonder/{name}.py': {*SOCIAL, 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'}
        for name in ('polls', 'peer_review', 'handoffs', 'experiments', 'windows', 'work_items')},
@@ -140,7 +140,7 @@ IMPACT = {
     'tests/contracts.py': CONTRACTS | {'tests.test_audit', 'tests.test_library', 'tests.test_capacity.WriterRecovery',
                                        'tests.test_wal_recovery',
                                        'tests.test_backup'},
-    'tests/guild.py': CONTRACTS | {'tests.test_audit', 'tests.test_wal', *SOCIAL, 'tests.test_server', 'tests.test_memory.Memory', 'tests.test_service',
+    'tests/guild.py': CONTRACTS | {'tests.test_audit', 'tests.test_discussion_storage', 'tests.test_wal', *SOCIAL, 'tests.test_server', 'tests.test_memory.Memory', 'tests.test_service',
                                    'tests.test_names.Names', 'tests.test_rotate.Rotation', 'tests.test_capacity.WriteTiming',
                                    'tests.test_capacity.WriterRecovery', 'tests.test_wal_recovery', 'tests.test_backup'},
 }

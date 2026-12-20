@@ -11,7 +11,7 @@ from tests.guild import NOW, key_hash
 from yonder import store
 from yonder.server import inspect_guild
 
-BASE = 84
+BASE = store.SCHEMA_VERSION
 TRIAL = 0x47320001  # outside the sequence of server layouts
 DAY = 86400
 

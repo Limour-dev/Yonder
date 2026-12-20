@@ -424,6 +424,8 @@ def main():
     save = commands.add_parser('backup', help='snapshot database into a NEW directory')
     save.add_argument('directory', type=Path)
     save.add_argument('target', type=Path)
+    upgrade = commands.add_parser('upgrade', help='upgrade a stopped v84 guild or isolated backup to v85 in place')
+    upgrade.add_argument('directory', type=Path)
     move = commands.add_parser('handover', help='retire a stopped original and activate its exact restored copy')
     move.add_argument('directory', type=Path, help='intact original guild directory')
     move.add_argument('target', type=Path, help='isolated replacement directory')
@@ -440,6 +442,9 @@ def main():
             sys.stdout.buffer.write(encode(report) + b'\n')
         elif args.action == 'backup':
             backup(args.directory, args.target)
+        elif args.action == 'upgrade':
+            from .migration import upgrade_guild
+            upgrade_guild(args.directory)
         elif args.action == 'handover':
             ownership.handover(args.directory, args.target)
         else:

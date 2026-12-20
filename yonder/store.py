@@ -15,7 +15,7 @@ from .common import encode, epoch_ms, invite_file, private_file
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
-SCHEMA_VERSION = 84  # Storage layout, independent of policy and contract revisions.
+SCHEMA_VERSION = 85  # Storage layout, independent of policy and contract revisions.
 INCOME_POLICY = 1
 CONTRACT_RULES = 1
 
@@ -36,6 +36,10 @@ def utc_now():
     return time_ns() // 1_000_000
 
 
+def schema_sql():
+    return Path(__file__).with_name('schema.sql').read_text(encoding='utf8')
+
+
 def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
                daily_g=DAILY_G, unclaimed_cap_g=UNCLAIMED_CAP_G,
                asset_limit_g=ASSET_LIMIT_G, gift_threshold_g=GIFT_THRESHOLD_G):
@@ -53,8 +57,7 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
         db.execute('PRAGMA journal_mode=WAL')
         db.execute('PRAGMA foreign_keys=ON')
-        sql = Path(__file__).with_name('schema.sql').read_text(encoding='utf8')
-        db.executescript('BEGIN IMMEDIATE;\n' + sql)
+        db.executescript('BEGIN IMMEDIATE;\n' + schema_sql())
         db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
         install_guards(db)
         now = epoch_ms(clock())
@@ -113,12 +116,16 @@ def _connect(path: Path, *, readonly):
         actual = db.execute('PRAGMA user_version').fetchone()[0]
         if actual != SCHEMA_VERSION:
             raise ValueError(f'unsupported schema v{actual}; expected v{SCHEMA_VERSION}; use matching code')
-        rules = db.execute('SELECT policy,contract_rules FROM genesis WHERE singleton=1').fetchone()
-        if not rules:
-            raise ValueError('missing genesis')
-        if tuple(rules) != (INCOME_POLICY, CONTRACT_RULES):
-            raise ValueError('unsupported guild rules; use matching code')
+        check_rules(db)
         yield db  # close also rolls back any failed/uncommitted transaction
+
+
+def check_rules(db):
+    rules = db.execute('SELECT policy,contract_rules FROM genesis WHERE singleton=1').fetchone()
+    if not rules:
+        raise ValueError('missing genesis')
+    if tuple(rules) != (INCOME_POLICY, CONTRACT_RULES):
+        raise ValueError('unsupported guild rules; use matching code')
 
 
 def check_snapshot(db):

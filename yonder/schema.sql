@@ -135,12 +135,12 @@ CREATE TABLE submissions (
 ) STRICT;
 
 -- Each committed mutation also serves as its idempotency receipt.
-CREATE TABLE events (
+CREATE TABLE "events" (
     -- Nested settlements can append before the triggering vote. Keep rowid as append order.
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES members(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 116), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 119), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -891,3 +891,36 @@ CREATE VIEW invite_status AS
     LEFT JOIN events issued ON issued.object_id=i.id AND issued.action=19
     LEFT JOIN members m ON m.invite_id=i.id
     LEFT JOIN events e ON e.object_id=i.id AND e.action=20;
+
+-- v85: article discussions. Reference the publication receipt, never the removable article.
+-- The opening post ID is also the topic ID. Global event IDs order posts even within a millisecond.
+CREATE TABLE article_discussions (
+    discussion_id INTEGER PRIMARY KEY,
+    article_id INTEGER NOT NULL REFERENCES events(id),
+    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 4), -- general, question, addition, challenge, verification
+    last_post_id INTEGER NOT NULL,
+    FOREIGN KEY (discussion_id,discussion_id) REFERENCES discussion_posts(discussion_id,post_id)
+        DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY (discussion_id,last_post_id) REFERENCES discussion_posts(discussion_id,post_id)
+        DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+CREATE INDEX article_activity ON article_discussions(article_id,last_post_id);
+CREATE INDEX article_kind_activity ON article_discussions(article_id,kind,last_post_id);
+CREATE TABLE discussion_posts (
+    post_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    discussion_id INTEGER NOT NULL REFERENCES article_discussions(discussion_id),
+    reply_to_id INTEGER,
+    author INTEGER NOT NULL REFERENCES members(id),
+    posted_at INTEGER NOT NULL,
+    body TEXT,
+    cite_article_id INTEGER REFERENCES events(id),
+    cite_post_id INTEGER REFERENCES discussion_posts(post_id),
+    withdrawn_id INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    UNIQUE (discussion_id,post_id),
+    FOREIGN KEY (discussion_id,reply_to_id) REFERENCES discussion_posts(discussion_id,post_id),
+    CHECK ((reply_to_id IS NULL) = (post_id=discussion_id)),
+    CHECK (reply_to_id IS NULL OR reply_to_id<post_id),
+    CHECK (cite_post_id IS NULL OR cite_post_id<post_id),
+    CHECK ((withdrawn_id IS NULL AND body IS NOT NULL AND length(body)>0) OR
+           (withdrawn_id IS NOT NULL AND body IS NULL AND cite_article_id IS NULL AND cite_post_id IS NULL))
+) STRICT;

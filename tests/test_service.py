@@ -9,7 +9,9 @@ from yonder.store import MAX_G, backup, balance, connect, escrow_balance, initia
 
 class Operations(GuildTest):
     def test_compact_domains_and_timestamp_units(self):
-        self.assertEqual(set(codes.ACTIONS[7:]), WRITES - {'live'})  # Volatile DM signals have no event code.
+        reserved = {'discuss', 'reply-discussion', 'withdraw-discussion-post'}  # D29 P0.1: no RPC yet
+        self.assertTrue(reserved.isdisjoint(WRITES))
+        self.assertEqual(set(codes.ACTIONS[7:]), (WRITES - {'live'}) | reserved)  # live is volatile.
         self.assertEqual(len(codes.ACTIONS), len(codes.ACTION))
         self.now = '2030-01-02T03:04:05.987+00:00'
         post = self.call(self.a, 'post', POST)
