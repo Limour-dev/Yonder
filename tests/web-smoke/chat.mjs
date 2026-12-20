@@ -2,21 +2,33 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {trial, until} from './trial.mjs';
 
-async function chat(t) {
-  const ui = await trial(t);
-  const {cli, login, guild, root, evaluate} = ui;
+const crossBrowser = process.env.YONDER_CHAT_CHROME === '1';
+const engines = crossBrowser ? ['firefox', 'chrome'] : ['firefox'];
+
+function chatTest(name, run) {
+  for (const engine of engines) {
+    test(`${engine}: ${name}`, async t => run(await chat(t, engine)));
+  }
+}
+
+async function chat(t, engine) {
+  const ui = await trial(t, [], [engine]);
+  const {cli, login, guild, root} = ui;
   const web = cli(['join', 'Web', `${guild}/root.invite`]).member_id;
   cli(['invite', `${root}/C.invite`]);
   const peer = (args, body) => cli(args, body, 'C');
   peer(['join', 'CLI', `${root}/C.invite`]);
   await login('B');
-  const expect = expr => until(async () => (await evaluate(expr)).value);
-  await evaluate(`const bodies = () => [...q('messages').querySelectorAll(':scope > .chatLine > p')].map(p => p.textContent).join('|')`);
-  return {...ui, web, peer, expect};
+  return {...ui, web, peer, expect: await observe(ui)};
 }
 
-test('Voluntary DM availability and private invitations across Web and CLI', async t => {
-  const {cli, click, check, web, peer} = await chat(t);
+async function observe({evaluate}) {
+  await evaluate(`const bodies = () => [...q('messages').querySelectorAll(':scope > .chatLine > p')].map(p => p.textContent).join('|')`);
+  return expr => until(async () => (await evaluate(expr)).value);
+}
+
+chatTest('Voluntary DM availability and private invitations across Web and CLI', async ui => {
+  const {cli, click, check, web, peer} = ui;
   const {room_id} = peer(['dm', web, '--key', 'dm'], 'hello');
   const status = () => peer(['presence', room_id]);
   const live = op => peer(['live', room_id, op, '--key', status().change_key]);
@@ -53,8 +65,8 @@ test('Voluntary DM availability and private invitations across Web and CLI', asy
   await check(`!q('checkPresence') && !q('proposal').textContent`);
 });
 
-test('Live chat: CLI and Web exchange public, private and group replies without expanding acknowledgements', async t => {
-  const {cli, click, check, evaluate, web, peer, expect} = await chat(t);
+chatTest('Live chat: CLI and Web exchange public, private and group replies without expanding acknowledgements', async ui => {
+  const {cli, click, check, evaluate, web, peer, expect} = ui;
   const dm = peer(['dm', web, '--key', 'dm'], 'private');
   const group = peer(['group', 'team', web, '--key', 'group']);
   await click('#talk');
@@ -98,8 +110,8 @@ test('Live chat: CLI and Web exchange public, private and group replies without 
   assert.equal(cli(['inbox']).total_unread, 3);
 });
 
-test('Live chat: lost response, burst catch-up, buffered private read, navigation and logout', async t => {
-  const {cli, click, check, evaluate, web, peer, expect} = await chat(t);
+chatTest('Live chat: lost response, burst catch-up, buffered private read, navigation and logout', async ui => {
+  const {cli, click, check, evaluate, web, peer, expect} = ui;
   const {room_id} = peer(['dm', web, '--key', 'dm'], 'one');
   await evaluate(`const real = window.fetch, waits = [];
     let offline = false, drop = false, release, buffered;
@@ -151,8 +163,8 @@ test('Live chat: lost response, burst catch-up, buffered private read, navigatio
   assert.equal(cli(['inbox']).total_unread, 4);
 });
 
-test('Live chat: recheck instead of skipping lost history or acknowledging a changed unread prefix', async t => {
-  const {cli, click, check, evaluate, web, peer, expect} = await chat(t);
+chatTest('Live chat: recheck instead of skipping lost history or acknowledging a changed unread prefix', async ui => {
+  const {cli, click, check, evaluate, web, peer, expect} = ui;
   const {room_id, message_id} = peer(['dm', web, '--key', 'first'], 'old');
   await evaluate(`const real = window.fetch;
     let lost = true;
@@ -176,5 +188,53 @@ test('Live chat: recheck instead of skipping lost history or acknowledging a cha
   await check(`!bodies() && !visible('ack')`);
   peer(['send', room_id, '--key', 'third'], 'next');
   await expect(`bodies() === 'next' && visible('ack')`);
+  assert.equal(cli(['inbox']).total_unread, 1);
+});
+
+if (crossBrowser) test('Firefox ↔ Chrome: live DM, explicit read boundary, quoted reply and offline catch-up', async t => {
+  const {root, guild, cli, clients: [firefox, chrome]} = await trial(t, [], engines);
+  cli(['join', 'Sender', `${guild}/root.invite`]);
+  cli(['invite', `${root}/C.invite`]);
+  const {member_id} = cli(['join', 'Receiver', `${root}/C.invite`], '', 'C');
+  const send = async (ui, body) => {
+    await ui.evaluate(`q('chatBody').value = ${JSON.stringify(body)}`);
+    await ui.click('#sendMessage');
+  };
+  await firefox.login('B');
+  await chrome.login('C');
+  const onFirefox = await observe(firefox);
+  const onChrome = await observe(chrome);
+  await firefox.click('#talk');
+  await firefox.click('#newDm');
+  await firefox.evaluate(`q('recipient').value = '${member_id}'`);
+  await send(firefox, '开始');
+  await chrome.click('#talk');
+  await chrome.click('#inbox button');
+  await chrome.check(`bodies() === '开始' && visible('ack')`);
+
+  await send(firefox, '补充 👋');
+  await onChrome(`bodies() === '开始|补充 👋'`);
+  await chrome.click('#ack');
+  await chrome.check(`bodies() === '补充 👋' && visible('ack')`);
+  await chrome.click('#messages .reply');
+  await send(chrome, '收到');
+  await onFirefox(`bodies() === '收到|补充 👋|开始'`);
+  await firefox.click('#messages .original');
+  await firefox.check(`q('messages').querySelector('.replySource p').textContent === '补充 👋'`);
+  assert.equal(cli(['inbox']).total_unread, 1);
+  assert.equal(cli(['inbox'], '', 'C').total_unread, 1);
+
+  await chrome.evaluate(`q('logout').click()`);
+  await onChrome(`document.getElementById('gate')?.checkVisibility()`);
+  await send(firefox, '离线留言');
+  await chrome.login('C');
+  await chrome.check(`!visible('gate') && q('memberId').textContent.includes('${member_id}')`);
+  await chrome.click('#talk');
+  await chrome.check(`!visible('notice') && q('talk').textContent.includes('2 未读')`);
+  await chrome.click('#inbox button');
+  await observe(chrome);
+  await chrome.check(`bodies() === '补充 👋|离线留言' && visible('ack')`);
+  await chrome.click('#ack');
+  assert.equal(cli(['inbox'], '', 'C').total_unread, 0);
   assert.equal(cli(['inbox']).total_unread, 1);
 });

@@ -16,40 +16,7 @@ export async function until(condition) {
   throw Error(`Timed out: ${condition}`);
 }
 
-// Firefox WebDriver BiDi, with a fresh profile and download directory per test.
-async function browser(t, home) {
-  mkdirSync(`${home}/profile`);
-  mkdirSync(`${home}/Downloads`);
-  const firefox = spawn('firefox', ['--headless', '--no-remote', '--profile', `${home}/profile`,
-    '--remote-debugging-port', '0', 'about:blank'],
-    {env: {...process.env, HOME: home, XDG_CONFIG_HOME: home}});
-  t.after(async () => {
-    if (firefox.pid && firefox.kill()) await once(firefox, 'exit');
-  });
-  const endpoint = await new Promise((resolve, reject) => {
-    firefox.on('error', reject);
-    firefox.on('exit', () => reject(Error('Firefox stopped')));
-    for (const stream of [firefox.stdout, firefox.stderr]) {
-      stream.on('data', line => {
-        const match = line.toString().match(/ws:\/\/127.0.0.1:\d+/);
-        if (match) resolve(match[0]);
-      });
-    }
-  });
-  const socket = new WebSocket(endpoint + '/session');
-  t.after(() => socket.close());
-  await once(socket, 'open');
-  let id = 0;
-  async function call(method, params) {
-    socket.send(JSON.stringify({id: ++id, method, params}));
-    for (;;) {
-      const [message] = await once(socket, 'message');
-      const reply = JSON.parse(message.data);
-      if (reply.id !== id) continue;
-      if (reply.error) throw Error(reply.message);
-      return reply.result;
-    }
-  }
+async function bidi(call) {
   await call('session.new', {capabilities: {}});
   const {context} = await call('browsingContext.create', {type: 'tab'});
   async function evaluate(expression) {
@@ -57,17 +24,107 @@ async function browser(t, home) {
     if (reply.type === 'exception') throw Error(reply.exceptionDetails.text);
     return reply.result;
   }
-  const value = async expr => (await evaluate(expr)).value;
   return {
-    async open(url) {
-      await call('browsingContext.navigate', {context, url, wait: 'complete'});
-      await evaluate(`window.confirm = () => true; window.q = id => document.getElementById(id)`);
-      await evaluate(`window.visible = id => q(id).checkVisibility()`);
-    },
+    evaluate,
+    navigate: url => call('browsingContext.navigate', {context, url, wait: 'complete'}),
     async upload(id, file) {
       const {sharedId} = await evaluate(`q('${id}')`);
       await call('input.setFiles', {context, element: {sharedId}, files: [file]});
     },
+  };
+}
+
+// Chrome advertises the browser endpoint first; attach to its fresh blank page only.
+async function chromePage(endpoint) {
+  return until(async () => {
+    const response = await fetch(endpoint.replace('ws:', 'http:') + '/json/list');
+    const pages = await response.json();
+    return pages.find(p => p.type === 'page' && p.url === 'about:blank')?.webSocketDebuggerUrl;
+  });
+}
+
+async function devTools(call, socket) {
+  await call('Page.enable', {});
+  // Logout also triggers a reload. Do not mistake its late load for our next login.
+  await call('Page.setLifecycleEventsEnabled', {enabled: true});
+  const loaded = new Set();
+  socket.addEventListener('message', event => {
+    const {method, params} = JSON.parse(event.data);
+    if (method === 'Page.lifecycleEvent' && params.name === 'load') loaded.add(params.loaderId);
+  });
+  async function evaluate(expression) {
+    const {result, exceptionDetails} = await call('Runtime.evaluate', {expression, awaitPromise: true});
+    if (exceptionDetails) throw Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result;
+  }
+  return {
+    evaluate,
+    async navigate(url) {
+      const {loaderId, errorText} = await call('Page.navigate', {url});
+      if (errorText) throw Error(errorText);
+      await until(() => loaded.has(loaderId));
+    },
+    async upload(id, file) {
+      const {objectId} = await evaluate(`q('${id}')`);
+      await call('DOM.setFileInputFiles', {objectId, files: [file]});
+    },
+  };
+}
+
+// Each client uses a fresh browser profile, even when sharing a trial guild.
+async function browser(t, home, engine) {
+  mkdirSync(`${home}/profile`);
+  mkdirSync(`${home}/Downloads`);
+  assert.ok(['chrome', 'firefox'].includes(engine), `Unsupported browser: ${engine}`);
+  const chrome = engine === 'chrome';
+  const args = chrome
+    ? [`--user-data-dir=${home}/profile`, '--no-first-run', '--disable-background-networking', '--remote-debugging-port=0']
+    : ['--no-remote', '--profile', `${home}/profile`, '--remote-debugging-port', '0'];
+  const child = spawn(chrome ? 'google-chrome' : 'firefox', ['--headless', ...args, 'about:blank'],
+    {env: {...process.env, HOME: home, XDG_CONFIG_HOME: home}});
+  t.after(async () => {
+    if (child.pid && child.kill()) await once(child, 'exit');
+  });
+  const endpoint = await new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('exit', (code, signal) => reject(Error(`${engine} stopped (${signal ?? code})`)));
+    const timer = setTimeout(() => reject(Error(`${engine} did not start`)), 10000);
+    timer.unref();
+    for (const stream of [child.stdout, child.stderr]) {
+      stream.on('data', line => {
+        const match = line.toString().match(/ws:\/\/127.0.0.1:\d+/);
+        if (match) {
+          clearTimeout(timer);
+          resolve(match[0]);
+        }
+      });
+    }
+  });
+  const socket = new WebSocket(chrome ? await chromePage(endpoint) : endpoint + '/session');
+  t.after(() => socket.close());
+  await once(socket, 'open', {signal: AbortSignal.timeout(10000)});
+  let id = 0;
+  async function call(method, params) {
+    const signal = AbortSignal.timeout(15000);
+    const request = ++id;
+    socket.send(JSON.stringify({id: request, method, params}));
+    for (;;) {
+      const [message] = await once(socket, 'message', {signal});
+      const reply = JSON.parse(message.data);
+      if (reply.id !== request) continue;
+      if (reply.error) throw Error(reply.error.message ?? reply.message);
+      return reply.result;
+    }
+  }
+  const {evaluate, navigate, upload} = chrome ? await devTools(call, socket) : await bidi(call);
+  const value = async expr => (await evaluate(expr)).value;
+  return {
+    async open(url) {
+      await navigate(url);
+      await evaluate(`window.confirm = () => true; window.q = id => document.getElementById(id)`);
+      await evaluate(`window.visible = id => q(id).checkVisibility()`);
+    },
+    upload,
     async click(selector) {
       await evaluate(`document.querySelector('${selector}').click()`);
       await until(() => value(`!document.querySelector('main').hasAttribute('aria-busy')`));
@@ -87,7 +144,7 @@ async function browser(t, home) {
   };
 }
 
-export async function trial(t, policy = []) {
+export async function trial(t, policy = [], engines = ['firefox']) {
   const root = mkdtempSync('/tmp/yonder-test-');
   const guild = `${root}/guild`;
   execFileSync('python3', ['-m', 'yonder.server', 'init', guild, '--grant', '1000', ...policy]);
@@ -107,20 +164,23 @@ export async function trial(t, policy = []) {
   await start();
   const cli = (args, input = '', who = 'B') => JSON.parse(execFileSync('python3', ['-m', 'yonder',
     '--port', new URL(url).port, '--home', `${root}/${who}`, ...args], {input, timeout: 10000}));
-  let ui;
+  const clients = [];
   try {
-    ui = await browser(t, root);
+    for (const engine of engines) {
+      const ui = await browser(t, mkdtempSync(`${root}/${engine}-`), engine);
+      const open = () => ui.open(url);
+      async function login(who) {
+        await open();
+        await ui.click('#returning summary');
+        await ui.upload('key', `${root}/${who}/member.key`);
+        await ui.click('#enter');
+      }
+      clients.push({...ui, open, login});
+    }
   } finally {
     t.after(async () => {
       rmSync(root, {recursive: true, force: true, maxRetries: 3});
     });
   }
-  const open = () => ui.open(url);
-  async function login(who) {
-    await open();
-    await ui.click('#returning summary');
-    await ui.upload('key', `${root}/${who}/member.key`);
-    await ui.click('#enter');
-  }
-  return {...ui, open, login, root, guild, cli, start, stop};
+  return {...clients[0], clients, root, guild, cli, start, stop};
 }

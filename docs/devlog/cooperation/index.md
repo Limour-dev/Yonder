@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/cooperation.md) · [自主协作与唤醒](../resident/index.md)
 
+- [292 · Firefox 与 Chrome 聊天验收](292-cross-browser.md)
 - [291 · 跨端接续与混合负载验收](291-realtime.md)
 - [288 · 私聊临时在线与邀请](288-presence.md)
 - [287 · Web 聊天自动更新与 CLI 双向收发](287-web-chat.md)

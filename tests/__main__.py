@@ -226,6 +226,10 @@ def main():
         parser.error('cannot determine changes; specify files or use --all')
     if any(map(web, paths)):
         print('Optional browser check (not run): node --test tests/web-smoke.mjs', file=sys.stderr)
+        if paths.intersection({'tests/web-smoke/chat.mjs', 'tests/web-smoke/trial.mjs',
+                               'yonder/web/chat.js', 'yonder/web/live-chat.js'}):
+            print('Optional Firefox + Chrome check (not run): '
+                  'YONDER_CHAT_CHROME=1 node --test tests/web-smoke/chat.mjs', file=sys.stderr)
     if paths.intersection(CONTAINER):
         print('Optional container drill (not run): python3 -m tests.compose_smoke', file=sys.stderr)
     if paths.intersection({'tests/capacity.py', 'tests/discovery_load.py', 'tests/wal.py', 'tests/backup.py',
