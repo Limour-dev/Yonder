@@ -1,0 +1,259 @@
+"""Isolated CLI/Skill handoffs and process-local wait sessions."""
+from contextlib import closing
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from time import monotonic, sleep
+import unittest
+from unittest.mock import patch
+
+from tests.client import ClientCase
+from tests.test_https import HTTPSCase
+from tools.sync_skill import SCRIPTS
+from yonder import wait_client
+from yonder.__main__ import build_parser, run
+from yonder.identity import Member
+from yonder.transport import TransportError, parse_origin, request
+from yonder.wait_client import WaitSession
+
+
+class Waiting(ClientCase):
+    def boot(self):
+        super().boot()
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        for who in 'BC':
+            self.cli('A', 'invite', self.root / who.lower())
+            setattr(self, who, self.cli(who, 'join', who, self.root / who.lower())['member_id'])
+        self.room = self.cli('B', 'dm', self.C, '--key', 'hello', body=b'hello')['room_id']
+
+    def skill(self, *args):
+        return [sys.executable, '-I', '-B', SCRIPTS / 'run.py', '--home', self.root / 'B', *args]
+
+    def test_live_skill_and_cli_child_submission(self):
+        options = ['--duration-seconds', '600', '--allow-subcontract']
+        parent = self.cli('A', 'post', 'parent', '--criteria', 'text', '--reward', '500',
+                          '--deposit', '100', *options, '--key', 'parent')['task_id']
+        work = self.cli('B', 'take', parent, '--version', '1', *options, '--key', 'parent')['attempt_id']
+        child = self.cli('B', 'post', 'child', '--criteria', 'text', '--reward', '200', '--deposit', '50',
+                         '--parent-attempt-id', work, '--key', 'child')['task_id']
+        attempt = self.cli('C', 'take', child, '--version', '1', '--key', 'child')['attempt_id']
+        code = self.cli('B', '--brief', 'show', child)['task_id']
+        room = self.cli('B', '--brief', 'inbox')['items'][0]['room_id']
+        args = ['wait', '--room', room, '--task', code]
+        initial = subprocess.check_output(self.skill(*args, '--timeout', '0'), cwd=self.root, timeout=10).decode()
+        self.assertIn('新建位置', initial)
+        self.assertIn('正常超时', initial)
+        self.cli('C', 'wait', '--room', self.room, '--timeout', '0')
+        self.cli('C', 'send', self.room, '--key', 'reply', body=b'private-reply')
+        scene = subprocess.check_output(self.skill(*args), cwd=self.root, timeout=10).decode()
+        self.assertIn('message @', scene)
+        self.assertIn('--room-id ' + room, scene)
+        self.assertNotIn('private-reply', scene)
+        self.assertEqual(len(self.cli('B', 'unread', self.room)['items']), 1)
+        self.cli('C', 'wait', '--room', self.room, '--timeout', '0')  # own message also counts
+        reply = self.cli('B', 'send', self.room, '--key', 'answer', body=b'private-answer')
+        event, = self.cli('C', 'wait', '--room', self.room, '--timeout', '1')['events']
+        self.assertEqual(event['message_id'], reply['message_id'])
+        self.cli('B', *args, '--timeout', '0')
+        with subprocess.Popen(self.skill(*args, '--timeout', '6'), stdout=subprocess.PIPE, cwd=self.root) as process:
+            sleep(0.4)
+            self.assertIsNone(process.poll())
+            self.cli('C', 'submit', attempt, '--key', 'deliver', body=b'private-delivery')
+            text = process.communicate(timeout=9)[0].decode()
+            self.assertEqual(process.returncode, 0)
+        self.assertIn('--detail show ' + code, text)
+        self.assertNotIn('private-delivery', text)
+        self.assertEqual(self.cli('B', 'show', child)['state'], 'submitted')
+        self.assertEqual(self.cli('B', *args, '--timeout', '1')['status'], 'timeout')
+        self.assertNotIn(b'private-', (self.root / 'B/wait.sqlite3').read_bytes())
+
+    def test_interrupted_first_wait_resumes_each_source_without_partial_delivery(self):
+        group = self.cli('B', 'group', 'team', self.C, '--key', 'group')['room_id']
+        space = self.cli('B', 'create-space', group, 'team', '--key', 'space')['space_id']
+        args = ['wait', '--room', self.room, '--public', '--room', group, '--space', space]
+        with subprocess.Popen(self.skill(*args, '--timeout', '30'), stdout=subprocess.PIPE, cwd=self.root) as process:
+            try:
+                path = self.root / 'B/wait.sqlite3'
+                for _ in range(100):
+                    if path.exists():
+                        with closing(sqlite3.connect(path)) as db:
+                            if db.execute("SELECT 1 FROM sqlite_master WHERE name='cursors'").fetchone():
+                                if db.execute('SELECT count(*) FROM cursors').fetchone()[0] == 4:
+                                    break
+                    sleep(0.05)
+                else:
+                    self.fail('no durable baseline')
+            finally:
+                process.kill()
+                self.assertFalse(process.communicate(timeout=5)[0])
+        sent = [self.cli('C', 'send', self.room, '--key', key, body=b'private')['message_id'] for key in ('one', 'two')]
+        self.cli('C', 'chat', '--key', 'chat', body=b'public')
+        self.cli('C', 'send', group, '--key', 'group', body=b'group')
+        self.cli('B', 'send-space', space, '--version', '1', '--key', 'space-msg', body=b'space')
+        self.cli('B', *args, '--room', self.C, '--timeout', '0', error='not_found')
+        result = self.cli('B', *args, '--timeout', '0')
+        self.assertEqual(len(result['initialized']), 4)
+        self.assertEqual([item['kind'] for item in result['events']], ['public', 'dm', 'group', 'space'])
+        self.assertEqual(result['events'][1]['message_id'], sent[0])
+        second, = self.cli('B', 'wait', '--room', self.room, '--timeout', '0')['events']
+        self.assertEqual(second['message_id'], sent[1])
+        self.assertEqual(self.cli('B', *args, '--timeout', '0')['events'], [])
+        self.cli('C', 'chat', '--key', 'again', body=b'old')
+        self.assertEqual(self.cli('B', 'wait', '--public', '--reset', '--timeout', '0')['initialized'], ['public'])
+        self.cli('C', 'wait', '--space', space, '--timeout', '0', error='not_found')
+
+    def test_cache_mismatch_requires_explicit_reset(self):
+        args = ['wait', '--public', '--timeout', '0']
+        self.cli('B', *args)
+        path = self.root / 'B/wait.sqlite3'
+        with closing(sqlite3.connect(path)) as db, db:
+            value = json.loads(db.execute('SELECT position FROM cursors').fetchone()[0])
+            value['owner'][-1] = self.C
+            db.execute('UPDATE cursors SET position=?', (json.dumps(value).encode(),))
+        self.cli('C', 'chat', '--key', 'old', body=b'other')
+        self.cli('B', *args, error='cursor_lost')
+        self.assertEqual(self.cli('B', *args, '--reset')['initialized'], ['public'])
+        if os.name == 'posix':
+            path.chmod(0o644)
+            self.cli('B', *args, error='wait_cache_unavailable')
+
+    def test_bounds_baseline_and_output_failure(self):
+        for args in ([], ['--public', '--timeout', '-1'], ['--public', '--timeout', '3601'],
+                     ['--room', self.room] * 2, ['--room', 'x'], ['--public'] + sum(
+                         (['--task', f'{i:016x}'] for i in range(1, 9)), [])):
+            self.cli('B', 'wait', *args, error='invalid_fields')
+        member = Member.load(self.root / 'B/member.key')
+        for data in (dict(baseline=['public'], timeout_seconds=1), dict(baseline=['public'], public_after='start'),
+                     dict(baseline=[]), dict(baseline=['public'] * 2), dict(baseline=[dict(room_id=self.room, x=1)]),
+                     dict(baseline=[dict(task_id=f'{i:016x}') for i in range(1, 10)])):
+            self.assertEqual(request(int(self.port), member, 'wait', {'timeout_seconds': 0, **data}, '')[0], 400)
+        args = ['wait', '--room', self.room, '--timeout', '0']
+        self.cli('B', *args)
+        first = self.cli('C', 'send', self.room, '--key', 'one', body=b'one')['message_id']
+        callbacks = []
+        with patch.object(wait_client, 'request', wraps=request) as send:
+            parsed = vars(build_parser().parse_args(['--home', str(self.root / 'B'), '--port', self.port, *args]))
+            parsed.pop('view')
+            status, result = run(parsed, after_output=callbacks)
+            self.assertEqual(status, 200)
+            self.assertNotIn('read_session', send.call_args.args[3])
+        self.assertEqual(result['events'][0]['message_id'], first)
+        # Output not flushed: the next consumer sees it again. Stale commits cannot rewind the cursor.
+        self.assertEqual(self.cli('B', *args)['events'], result['events'])
+        with self.assertRaises(OSError):
+            callbacks[0]()
+        self.assertEqual(self.cli('B', *args)['events'], [])
+
+
+class HTTPSWait(HTTPSCase):
+    def boot(self):
+        self.server_command('init', self.guild, '--grant', '1000')
+        self.start(self.guild, '--https-proxy', '127.0.0.1')
+        self.start_relay()
+        self.enterContext(patch.dict(os.environ, SSL_CERT_FILE=str(self.cert)))
+        self.remote('join', 'A', self.guild / 'root.invite')
+        self.relay.requests.clear()
+
+    def test_real_https_skill_reuse_and_logout(self):
+        cmd = [sys.executable, '-I', '-B', SCRIPTS / 'run.py', '--home', self.root / 'A',
+               '--full', 'wait', '--public', '--timeout', '0']
+        result = subprocess.run(cmd, capture_output=True, cwd=self.root, timeout=10)
+        output = self.client_reply(result, None)
+        self.assertNotIn('access_token', output)
+        self.assertNotIn('expires_in', output)
+        self.assertEqual([p for p, _ in self.relay.requests], ['/v1/challenge', '/v1/wait', '/v1/wait', '/v1/end-session'])
+        self.assertTrue(json.loads(self.relay.requests[1][1])['read_session'])
+        self.assertNotIn('read_session', json.loads(self.relay.requests[2][1]))
+        self.assertNotIn(b'access_token', (self.root / 'A/wait.sqlite3').read_bytes())
+
+    def test_lost_https_event_is_retried_from_same_anchor(self):
+        self.remote('wait', '--public', '--timeout', '0')
+        sent = self.remote('chat', '--key', 'event', body=b'not in the notification')
+        self.relay.requests.clear()
+        self.relay.fault = 'drop_wait'
+        result = self.remote('wait', '--public', '--timeout', '3')
+        self.assertEqual(result['events'], [dict(kind='public', message_id=sent['message_id'])])
+        polls = [json.loads(body) for path, body in self.relay.requests if path == '/v1/wait']
+        self.assertEqual([p['public_after'] for p in polls], ['start', 'start'])
+        self.assertLessEqual(polls[1]['timeout_seconds'], polls[0]['timeout_seconds'])
+        self.assertEqual(self.remote('wait', '--public', '--timeout', '0')['events'], [])
+
+    def test_restart_then_revocation(self):
+        session = WaitSession(Member.load(self.root / 'A/member.key'), None, parse_origin(self.origin))
+        self.addCleanup(session.close)
+        query = {'public_after': 'start'}
+        self.assertEqual(session.read(query, 0)[0], 200)
+        self.stop()
+        self.start(self.guild, '--https-proxy', '127.0.0.1', '--resume-timers')
+        self.relay.requests.clear()
+        self.assertEqual(session.read(query, 0)[0], 200)
+        self.assertEqual([p for p, _ in self.relay.requests], ['/v1/wait', '/v1/challenge', '/v1/wait'])
+        self.remote('rotate', '--credential-id', self.remote('me')['credential_id'])
+        self.relay.requests.clear()
+        status, result = session.read(query, 0)
+        self.assertEqual((status, result['error']), (401, 'unauthorized'))
+        self.assertEqual([p for p, _ in self.relay.requests], ['/v1/wait'])
+
+
+class SessionTests(unittest.TestCase):
+    def test_expiry_no_issue_and_isolation(self):
+        origins = [parse_origin('https://' + host + '.invalid') for host in ('first', 'second')]
+        sessions = [WaitSession(who, None, origin) for who in ('a', 'b') for origin in origins]
+        clock = self.enterContext(patch.object(wait_client, 'monotonic', return_value=10))
+        expected = {}
+
+        def exchange(port, member, action, data, key, origin, *, bearer, timeout):
+            scope = (member, origin)
+            if bearer:
+                self.assertEqual(expected[scope], bearer)
+                self.assertNotIn('read_session', data)
+                return 200, {}
+            self.assertIs(data['read_session'], True)
+            if clock.return_value == 12:
+                return 200, {}  # issuance declined
+            expected[scope] = str(len(expected)) * 43
+            return 200, dict(access_token=expected[scope], expires_in=2)
+
+        with patch.object(wait_client, 'request', side_effect=exchange) as send:
+            for session in sessions * 2:
+                self.assertEqual(session.read({}, 10), (200, {}))
+            self.assertEqual(len(expected), 4)
+            sessions[0].close()
+            self.assertEqual(send.call_args.args[2], 'end-session')
+            clock.return_value = 12
+            for _ in range(2):
+                self.assertEqual(sessions[1].read({}, 12), (200, {}))
+                self.assertIsNone(send.call_args.kwargs['bearer'])
+            with patch.object(wait_client, 'encrypted_request', return_value=(200, {})) as rpc:
+                WaitSession('a', None, origins[0], object()).read({}, 12)
+                self.assertNotIn('read_session', rpc.call_args.args[4])
+
+    def test_disconnect_reauth_and_timeout_share_deadline(self):
+        session = WaitSession('a', None, parse_origin('https://test.invalid'))
+        now = [100]
+        calls = []
+        query = dict(public_after='start')
+
+        def exchange(data, timeout):
+            calls.append(data['timeout_seconds'])
+            self.assertEqual(data['public_after'], 'start')
+            now[0] += [10, 2, 1, 4][len(calls) - 1]
+            if len(calls) == 1:
+                return 200, dict(status='timeout', events=[], access_token='x' * 43, expires_in=20)
+            if len(calls) == 2:
+                raise TransportError('direct', ConnectionResetError())
+            if len(calls) == 3:
+                return 401, dict(error='invalid_token')
+            return 200, dict(status='timeout', events=[])
+
+        with patch.object(wait_client, 'monotonic', side_effect=lambda: now[0]), patch.object(wait_client, 'sleep'), \
+                patch.object(session, '_exchange', side_effect=exchange):
+            self.assertEqual(session.poll(query, 117), (200, dict(status='timeout', events=[])))
+        self.assertEqual(calls, [10, 7, 5, 4])
+        with patch.object(session, '_exchange', side_effect=[
+                (200, dict(access_token='x' * 43, expires_in=60)), (401, dict(error='invalid_token')),
+                (401, dict(error='invalid_token', access_token='hidden'))]):
+            session.read(query, monotonic())
+            self.assertEqual(session.read(query, monotonic()), (401, dict(error='invalid_token')))

@@ -20,6 +20,7 @@ CLIENTS = {'tests.test_skill', 'tests.test_cooperation', 'tests.test_collective'
            'tests.test_identity', 'tests.test_https', 'tests.test_recovery', 'tests.test_archive',
            'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_names.NameCLI', 'tests.test_market.MarketCLI',
            'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
+           'tests.test_wait_client',
            'tests.test_rotate.RotateCLI'}
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
                     'tests.test_capacity.DiscoveryLoad',
@@ -55,7 +56,7 @@ IMPACT = {
     'tests/field_capture.py': {'tests.test_fieldtrial'},
     'tests/fieldtrial.py': {'tests.test_fieldtrial'},
     'tests/reading_pack.py': {'tests.test_collective'},
-    'tests/test_https.py': {'tests.test_fieldtrial'},
+    'tests/test_https.py': {'tests.test_fieldtrial', 'tests.test_wait_client.HTTPSWait'},
     'tests/test_spaces.py': {'tests.test_work_items'},
     'yonder/moderation.py': {*AUDIT, 'tests.test_market', 'tests.test_fund', 'tests.test_opportunities', 'tests.test_service',
                              *SOCIAL, 'tests.test_identity'},
@@ -74,7 +75,7 @@ IMPACT = {
     'yonder/memory.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_service', 'tests.test_identity',
                          'tests.test_resident.InstalledResident'},
     'yonder/memory_client.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
-    'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_resident.InstalledResident'},
+    'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_wait_client', 'tests.test_resident.InstalledResident'},
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial',
                           'tests.test_cooperation', 'tests.test_spaces.Experiments'},
     **{f'yonder/{name}.py': {*SOCIAL, 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'}
@@ -123,6 +124,7 @@ IMPACT = {
     'yonder/__main__.py': CLIENTS,
     'yonder/client_paths.py': CLIENTS,
     'yonder/transport.py': CLIENTS | {'tests.test_server'},
+    'yonder/wait_client.py': {'tests.test_wait_client', 'tests.test_skill.Bundle'},
     **{f'yonder/cli_{name}.py': CLIENTS for name in ('member', 'pages', 'social', 'tasks')},
     'yonder/archive.py': {'tests.test_archive', 'tests.test_backup.BackupPublication'},
     'yonder/server.py': SERVER,

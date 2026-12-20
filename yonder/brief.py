@@ -26,6 +26,23 @@ class UnknownReference(ValueError):
     pass
 
 
+@contextmanager
+def private_database(path):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        with private_file(path):
+            pass
+    except FileExistsError:
+        mode = path.lstat().st_mode
+        if not stat.S_ISREG(mode) or (os.name == 'posix' and mode & 0o077):
+            raise OSError('expected private cache')
+    try:
+        with closing(sqlite3.connect(path)) as db, db:
+            yield db
+    except sqlite3.Error as exc:
+        raise OSError('private cache unavailable') from exc
+
+
 class References:
     def __init__(self, home, member, endpoint):
         self.path = home / 'references.sqlite3'
@@ -35,20 +52,9 @@ class References:
 
     @contextmanager
     def database(self):
-        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        try:
-            with private_file(self.path):
-                pass
-        except FileExistsError:
-            mode = self.path.lstat().st_mode
-            if not stat.S_ISREG(mode) or (os.name == 'posix' and mode & 0o077):
-                raise OSError('expected private reference cache')
-        try:
-            with closing(sqlite3.connect(self.path)) as db, db:
-                db.execute('CREATE TABLE IF NOT EXISTS refs_v2 (code TEXT PRIMARY KEY, scope BLOB, id INTEGER)')
-                yield db
-        except sqlite3.Error as exc:
-            raise OSError('reference cache unavailable') from exc
+        with private_database(self.path) as db:
+            db.execute('CREATE TABLE IF NOT EXISTS refs_v2 (code TEXT PRIMARY KEY, scope BLOB, id INTEGER)')
+            yield db
 
     def codes(self, value):
         # Try the shortest shell-safe hash prefix first. Never lengthen an issued code.

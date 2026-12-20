@@ -65,6 +65,9 @@ class Relay(BaseHTTPRequestHandler):
             forwarded['X-Forwarded-Proto'] = 'https'
         status, headers, reply = self.server.forward(self.path, headers=forwarded, data=body)
         length = len(reply)
+        if self.path == '/v1/wait' and self.server.fault == 'drop_wait' and status == 200:
+            self.server.fault = None
+            return  # lose a completed poll before the client can advance its cursor
         if self.path == '/rpc' and status == 200:
             # The upstream has finished the transaction before we disturb the response.
             if self.server.fault == 'drop_second':

@@ -2,7 +2,7 @@
 
 from .cooperation import briefs, experiments, polls, space_work, spaces, windows
 from .home import assessment, library, lobby, profiles
-from .records import HEADINGS, entries, history, inline, passage, person, receipt, wallet, when
+from .records import HEADINGS, STATES, entries, history, inline, passage, person, receipt, wallet, when
 from .social import chat_receipt, conversation, handoffs, inbox, messages, peer_reviews
 from .tasks import adventures, board, journal, show, situation
 
@@ -98,6 +98,19 @@ def lines(action, r):
             yield '\n委托栏 list　手札 attempts --closed'
     elif action == 'show':
         yield from show(r)
+    elif action == 'wait':
+        yield '等待结束 · 有变化，未标读' if r['events'] else '等待结束 · 正常超时，未发现变化'
+        if r.get('initialized'):
+            labels = ['公屏' if s == 'public' else next(iter(s.values())) for s in r['initialized']]
+            yield '  新建位置：' + '、'.join(labels) + '。此前变化请重查原件。'
+        for event in r['events']:
+            if event['kind'] == 'task':
+                yield f"  委托 v{event['version']} · {STATES[event['state']]}　--detail show {event['task_id']}"
+            elif event['kind'] == 'space':
+                yield f"  空间留言　space-message {event['space_id']} {event['message_id']}"
+            else:
+                room = ' --room-id ' + event['room_id'] if 'room_id' in event else ''
+                yield f"  新留言　message {event['message_id']}{room}"
     elif action == 'inbox':
         yield from inbox(r)
     elif action in ('messages', 'unread'):

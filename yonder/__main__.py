@@ -9,7 +9,7 @@ import sys
 
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
-from . import brief, cli_member, cli_pages, cli_social, cli_tasks, memory_client
+from . import brief, cli_member, cli_pages, cli_social, cli_tasks, memory_client, wait_client
 from .client_paths import MemberPaths, StateConflict
 from .common import (EVIDENCE, EXPERIMENT, PORT, REQUEST_KEY, WRITES, decode_sealed, digest, encode, valid_id,
                      invite_file, parse_invite, unique_fields)
@@ -39,6 +39,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_member.membership(commands)
     cli_tasks.discovery(commands)
     cli_social.conversations(commands)
+    wait_client.command(commands)
     cli_social.publishing(commands)
     cli_member.economy(commands)
     cli_pages.pages(commands)
@@ -152,7 +153,7 @@ def recovery(paths, member, action, data, send, offline):
     return reply
 
 
-def run(data, *, compact=False):
+def run(data, *, compact=False, after_output=None):
     paths = MemberPaths.select(data.pop('home', None), data.pop('member_file', None))
     home, current = paths.home, paths.key
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
@@ -333,6 +334,9 @@ def run(data, *, compact=False):
                              'hint': 'restore the original sealed file and SHA-256 from seal; nothing sent'}
     if not member:
         raise ValueError('missing member.key')
+    if action == 'wait':
+        session = wait_client.WaitSession(member, port, origin, public)
+        return finish(wait_client.wait(session, home, refs.scope, data, after_output))
     return finish(send(member, action, data, key))
 
 
@@ -340,8 +344,9 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
     parser = build_parser(skill=scene is not None, parser_class=parser_class)
     data = vars(parser.parse_args())
     view, action = data.pop('view'), data['action']
+    after_output = []
     try:
-        status, result = run(data, compact=view in ('brief', 'scene'))
+        status, result = run(data, compact=view in ('brief', 'scene'), after_output=after_output)
     except StateConflict:
         status = 1
         result = {'error': 'member_state_conflict',
@@ -360,6 +365,14 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
     stream = sys.stdout if status == 200 else sys.stderr
     text = scene(action, result, detail=view == 'detail') if view in ('scene', 'detail') else None
     stream.buffer.write((text.encode() if text is not None else encode(result)) + b'\n')
+    if status == 200 and after_output:
+        stream.buffer.flush()
+        try:
+            for commit in after_output:
+                commit()
+        except OSError:
+            sys.stderr.buffer.write(encode(wait_client.CACHE_ERROR) + b'\n')
+            return 1
     return int(status != 200)
 
 

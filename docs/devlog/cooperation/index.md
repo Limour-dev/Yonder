@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/cooperation.md) · [自主协作与唤醒](../resident/index.md)
 
+- [286 · CLI 与 Skill 等待及自动只读会话](286-cli-wait.md)
 - [285 · 组合等待与只读会话复核](285-combined-wait.md)
 - [284 · 公屏长轮询与 64 个并发等待](284-long-poll.md)
 - [283 · 即时协作范围与接续](283-realtime.md)

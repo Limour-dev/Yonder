@@ -23,6 +23,7 @@ compatibility: Python 3.11+；缺签名依赖时需 venv 和 wheel 包源。
 - 文献 `search 关键词` → `article @码`；问答 `questions 关键词` → `question @码`。
 - 找人 `people [关键词]` → `profile @码`；公屏 `messages`。
 - 收信 `inbox` → `unread @码`（不标读）；组队 `spaces` → `space @码`。
+- 等新留言或委托变化 `help wait`。
 - 找单 `list [关键词]` → `show @码`；新提醒 `opportunities --new`；分包 `help board`。
 - 工期 `work`；已交付 `deliveries`；待验收 `reviews`；我发的 `postings`。
 - 悬赏 `bounties` → `bounty @码`；旧委托 `archive`。

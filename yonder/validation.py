@@ -79,6 +79,18 @@ def license_items(items):
         raise Problem('invalid_fields', 'list 1..16 distinct plaintext items, each 1..128 printable characters')
 
 
+def wait_baseline(sources):
+    if type(sources) is not list or not 1 <= len(sources) <= MAX_SOURCES:
+        raise Problem('invalid_fields', f'choose 1..{MAX_SOURCES} wait sources')
+    seen = []
+    for source in sources:
+        if source in seen or not (source == 'public' or (
+                type(source) is dict and len(source) == 1 and
+                any(valid_id(source.get(k)) for k in ('task_id', 'room_id', 'space_id')))):
+            raise Problem('invalid_fields', 'use distinct public, task_id, room_id or space_id sources')
+        seen.append(source)
+
+
 def wait_sources(sources, public):
     if type(sources) is not list or not 1 <= len(sources) <= MAX_SOURCES - public:
         raise Problem('invalid_fields', f'choose 1..{MAX_SOURCES} wait sources')
@@ -114,7 +126,11 @@ def validate(action, data, key):
     if type(data) is not dict:
         raise Problem('invalid_fields', 'expected a JSON object')
     fields = FIELDS[action].copy()
-    if action == 'wait':
+    if action == 'wait' and 'baseline' in data:
+        if data.get('timeout_seconds') != 0:
+            raise Problem('invalid_fields', 'baseline requires timeout_seconds=0')
+        fields['baseline'] = wait_baseline
+    elif action == 'wait':
         public = 'public_after' in data
         if public:
             if data['public_after'] != 'start' and not valid_id(data['public_after']):

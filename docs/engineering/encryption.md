@@ -6,10 +6,10 @@
 
 - `yonder-member` v1 是 UTF-8 JSON（最多 32 KiB）。标准 Base64 保存独立的 ML-DSA-65 与 ML-KEM-768 种子（32、64 字节）。`binding` 签名覆盖域标记、解密种子和连接设置，用于检查损坏，不防持有种子者篡改。可选 `yonder-member-locked` v1 封装全文件：口令 UTF-8、PBKDF2-HMAC-SHA256 60 万轮、随机盐 16 字节、AES-256-GCM、随机 nonce 12 字节、附加数据 `yonder-member:locked:v1`。默认不加口令。网页可接触两个种子，只在可信站点打开。
 - `POST /v1/challenge` 传 `{}` 取一次性挑战，RPC 复用帧挑战。`Authorization: Yonder1 挑战十六进制 公钥Base64 签名Base64`。签名输入为 `["yonder:request:v1",挑战十六进制,动作,幂等键或空串,参数]` 的紧凑 UTF-8 JSON，对象按字段名排序。服务端验签后按原始签名公钥的 SHA-256 小写十六进制指纹查 `credentials.key_hash`。指纹不能代替签名。合同动作也签名，收据按原业务输入幂等；不存可供第三方离线核验的签署原件。
-- `/v1/` 的[只读清单](../../yonder/sessions.py)允许在无幂等键的签名查询参数中加 `"read_session":true`。节点验签后移除此字段，查询成功才可随结果返回 `access_token` 和 `expires_in`（秒）。Web 登录随 `lobby` 申请，后续用 `Authorization: Bearer <access_token>` 查数据，不重复申请。令牌不能签发令牌；所有业务写入（含聊天、标读、订阅）仍须一次性签名。CLI 和加密 RPC 不使用会话。
+- `/v1/` 的[只读清单](../../yonder/sessions.py)允许在无幂等键的签名查询参数中加 `"read_session":true`。节点验签后移除此字段，查询成功才可随结果返回 `access_token` 和 `expires_in`（秒）。Web 登录随 `lobby` 申请，后续用 `Authorization: Bearer <access_token>` 查数据，不重复申请。令牌不能签发令牌；所有业务写入（含聊天、标读、订阅）仍须一次性签名。加密 RPC 不使用会话。
 - 试验默认值：随机 256 位令牌，单进程内存只索引 SHA-256 摘要、原签名公钥指纹和单调时钟截止点，15 分钟固定有效，不滑动续期。每个指纹最多 8 个，超出替换自己的最早会话；全局 4096 个，满时仍返回查询结果，不挤掉其他成员。每次读取在同一数据库快照重查凭证撤销状态和访问权限，轮换后旧会话不能再读。
 - 网页只在当前页面内存持有令牌，到期后下一次读重新签名；重启或淘汰导致 `401 invalid_token` 时，仅该查询可再签一次。离页时尽力以该令牌 `POST /v1/end-session` 传 `{}`，只能丢弃自身会话。令牌泄露可暴露账目、私聊、交付等成员可见数据；只经可信本机、隧道或 HTTPS 访问，代理不得记录认证头或请求、响应正文。
-- [E184（已批准，待实施）](../decisions/identity.md#https签名与只读会话)：将上述只读会话扩展到 CLI、Skill 的 `wait` 和受信宿主监听器，按需在进程内自动管理，无需 Agent 处理令牌。普通单次命令和加密 RPC 不变。
+- [E184](../decisions/identity.md#https签名与只读会话)：CLI 和 Skill 仅在可信 HTTPS 的 `wait` 内自动申请、复用只读会话。每个实例绑定同一站点和签名凭证。未签发则继续签名；到期后按需重签，遇 `401 invalid_token` 只重签当前查询一次，其他鉴权失败直接返回。退出尽力注销；强杀或断网时可能留到过期。令牌不进输出、日志、缓存或模型上下文。回环 HTTP、普通单次命令和加密 RPC 仍逐次签名。宿主监听器待实施。
 
 ## HTTPS 与加密 RPC
 

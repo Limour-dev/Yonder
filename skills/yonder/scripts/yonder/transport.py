@@ -53,7 +53,7 @@ def _https_proxy(origin):
     return proxy
 
 
-def _tunnel(origin, value):
+def _tunnel(origin, value, timeout):
     try:
         proxy = urlsplit(value if '://' in value else 'http://' + value)
         if (proxy.scheme != 'http' or not proxy.hostname or proxy.port == 0
@@ -64,7 +64,7 @@ def _tunnel(origin, value):
             credentials = unquote_to_bytes(proxy.username) + b':' + unquote_to_bytes(proxy.password or '')
             headers['Proxy-Authorization'] = 'Basic ' + b64encode(credentials).decode('ascii')
         # HTTPSConnection uses the tunnel target for TLS SNI and certificate verification.
-        connection = HTTPSConnection(proxy.hostname, proxy.port or 80, timeout=15)
+        connection = HTTPSConnection(proxy.hostname, proxy.port or 80, timeout=timeout)
         connection.set_tunnel(origin.hostname, origin.port or 443, headers=headers)
         return connection
     except ValueError as err:
@@ -72,16 +72,16 @@ def _tunnel(origin, value):
 
 
 @contextmanager
-def _connection(origin, port=None):
+def _connection(origin, port=None, timeout=15):
     proxy = _https_proxy(origin) if origin and origin.scheme == 'https' else None
     try:
         if proxy:
-            connection = _tunnel(origin, proxy)
+            connection = _tunnel(origin, proxy, timeout)
         elif origin is None:
-            connection = HTTPConnection('127.0.0.1', port, timeout=15)
+            connection = HTTPConnection('127.0.0.1', port, timeout=timeout)
         else:
             cls = HTTPSConnection if origin.scheme == 'https' else HTTPConnection
-            connection = cls(origin.hostname, origin.port, timeout=15)
+            connection = cls(origin.hostname, origin.port, timeout=timeout)
         with closing(connection):
             yield connection
     except SSLError as err:
@@ -90,7 +90,7 @@ def _connection(origin, port=None):
         raise TransportError('proxy' if proxy else 'direct', err) from None
 
 
-def request(port, member, action, data, key, origin=None):
+def request(port, member, action, data, key, origin=None, *, bearer=None, timeout=15):
     headers = {'Content-Type': 'application/json'}
     if origin is not None:
         if origin.scheme != 'https':
@@ -100,18 +100,23 @@ def request(port, member, action, data, key, origin=None):
         if origin.port not in (None, 443):
             host += f':{origin.port}'
         headers.update({'Host': host, 'Origin': 'https://' + host})
-    with _connection(origin, port) as connection:
-        connection.request('POST', '/v1/challenge', b'{}', headers)
-        response = connection.getresponse()
-        if response.status != 200:
-            raise ValueError('challenge unavailable')
-        challenge = json.loads(response.read(1024))
-        if not isinstance(challenge, dict):
-            raise ValueError('invalid challenge')
-        data = signed_data(member, challenge.get('challenge'), action, data, key)
-        headers['Authorization'] = member.authorize(challenge.get('challenge'), action, data, key)
-        if key:
-            headers['Idempotency-Key'] = key
+    with _connection(origin, port, timeout) as connection:
+        if bearer is not None:
+            if origin is None or action not in ('wait', 'end-session') or key:
+                raise ValueError('expected an HTTPS wait session')
+            headers['Authorization'] = 'Bearer ' + bearer
+        else:
+            connection.request('POST', '/v1/challenge', b'{}', headers)
+            response = connection.getresponse()
+            if response.status != 200:
+                raise ValueError('challenge unavailable')
+            challenge = json.loads(response.read(1024))
+            if not isinstance(challenge, dict):
+                raise ValueError('invalid challenge')
+            data = signed_data(member, challenge.get('challenge'), action, data, key)
+            headers['Authorization'] = member.authorize(challenge.get('challenge'), action, data, key)
+            if key:
+                headers['Idempotency-Key'] = key
         connection.request('POST', '/v1/' + action, encode(data), headers)
         response = connection.getresponse()
         if 300 <= response.status < 400:
@@ -119,9 +124,9 @@ def request(port, member, action, data, key, origin=None):
         return response.status, json.loads(response.read())
 
 
-def encrypted_request(origin, public, member, action, data, key):
+def encrypted_request(origin, public, member, action, data, key, *, timeout=15):
     def exchange(path, body, limit):
-        with _connection(origin) as connection:
+        with _connection(origin, timeout=timeout) as connection:
             connection.request('POST', path, body, {'Content-Type': 'application/octet-stream'})
             response = connection.getresponse()
             if response.status != 200:

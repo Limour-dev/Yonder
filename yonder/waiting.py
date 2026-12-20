@@ -60,7 +60,29 @@ def task_change(db, actor, source):
     return dict(kind='task', task_id=task, version=version, state=state)
 
 
+def baseline(db, actor, source):
+    """Anchor a new subscription without fetching messages, contracts or deliveries."""
+    if source == 'public' or 'room_id' in source:
+        room = PUBLIC_ROOM if source == 'public' else int(source['room_id'], 16)
+        if source != 'public':
+            social.membership(db, actor, room)
+        row = db.execute('SELECT message_id FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1',
+                         (room,)).fetchone()
+        return dict(message_id=row[0] if row else None)
+    if 'space_id' in source:
+        space = spaces.current(db, actor, int(source['space_id'], 16))
+        joined = space['joined_version']
+        row = db.execute('''SELECT message_id FROM space_messages WHERE space_id=? AND version>=?
+                            ORDER BY version DESC,seq DESC LIMIT 1''', (space['space_id'], joined)).fetchone()
+        return dict(joined_version=joined, message_id=row[0] if row else None)
+    task = visible_task(db, actor, int(source['task_id'], 16))
+    return dict(version=task['version'], state=task['state'])
+
+
 def changes(db, actor, data):
+    if 'baseline' in data:
+        return dict(member_id=actor, status='baseline', events=[],
+                    positions=[baseline(db, actor, source) for source in data['baseline']])
     # All-or-nothing: a hit never short-circuits the other access and cursor checks.
     events = []
     if 'public_after' in data:
