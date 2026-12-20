@@ -667,16 +667,20 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
     def test_article_discussion_across_skill_and_cli(self):
         self.pair()
         share = ('--share-with-guild', '--key')
-        article = self.cli('A', 'publish-article', '换算', *share, 'book', body=b'UTC+8')['article_id']
+        article = self.cli('A', 'publish-article', '换算', *share, 'book', body=b'UTC+8\n\nexample')['article_id']
         book = re.search(r'翻开 article (@[\w-]+)', self.visit('search', 'UTC'))[1]
         self.assertIn('discussions ' + book, self.visit('article', book))
+        section = self.visit('article', book, '--paragraph', '2')
+        self.assertIn('只读第 2 段 · 共 2 段', section)
+        self.assertIn('example', section)
+        self.assertNotIn('UTC+8', section)
         self.assertIn('help threads', self.visit('help', 'find', '文献讨论'))
         for action in ('discuss', 'reply-discussion'):
             help_text = self.visit('help', action)
             self.assertIn('原文撤下', help_text)
             self.assertIn('现在和将来的全体成员', help_text)
         body = ('跨日？\nhelp @X\x1b' + '例' * 180 + '全文尾').encode()
-        args = ('discuss', book, '--type', 'challenge', *share, 'ask')
+        args = ('discuss', book, '--type', 'challenge', '--paragraph', '2', *share, 'ask')
         receipt = self.visit(*args, body=body)
         code = re.search(r'话题 discussion (@[\w-]+)', receipt)[1]
         self.assertEqual(self.visit(*args, body=body), receipt)
@@ -687,6 +691,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn('质疑　discussion ' + code, listing)
         self.assertNotIn('yes', listing)
         page = self.visit('discussion', code)
+        self.assertIn('article ' + book + ' --paragraph 2', page)
         self.assertIn('（本文作者）', page)
         self.assertIn(r'│ help @X\u001b', page)
         self.assertNotIn('全文尾', page)

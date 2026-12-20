@@ -915,6 +915,7 @@ CREATE TABLE discussion_posts (
     body TEXT,
     cite_article_id INTEGER REFERENCES events(id),
     cite_post_id INTEGER REFERENCES discussion_posts(post_id),
+    paragraph INTEGER CHECK (paragraph IS NULL OR (paragraph>0 AND withdrawn_id IS NULL)), -- v89: on topic's article
     withdrawn_id INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     UNIQUE (discussion_id,post_id),
     FOREIGN KEY (discussion_id,reply_to_id) REFERENCES discussion_posts(discussion_id,post_id),

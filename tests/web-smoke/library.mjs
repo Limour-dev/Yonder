@@ -273,6 +273,49 @@ test('Discussion: web and CLI exchange IDs, reply to replies, retry and withdraw
   assert.equal(cli(['discussion-post', reply], '', 'A').post.body, hostile);
 });
 
+test('Discussion: paragraph annotations keep the original edition and cannot revive withdrawn text', {timeout: 30000}, async t => {
+  const {login, click, check, evaluate, root, guild, cli} = await trial(t);
+  const author = (args, body) => cli(args, body, 'A');
+  author(['join', 'A', `${guild}/root.invite`]);
+  author(['invite', `${root}/B.invite`]);
+  cli(['join', 'B', `${root}/B.invite`]);
+  const share = ['--share-with-guild', '--key'];
+  const original = author(['publish-article', '旧版手册', ...share, 'old'], '开篇\n\n旧段 <img src=x>').article_id;
+  await login('B');
+  await click('#library');
+  await click('#articles button');
+  await check(`q('paragraphNumber').max === '2'`);
+  await evaluate(`q('paragraphNumber').value = '2'`);
+  await click('#reader form button');
+  await check(`q('reader').querySelector('pre').textContent === '旧段 <img src=x>' && !q('reader').querySelector('img') &&
+    !q('reader').textContent.includes('开篇')`);
+  await click('#reader .composePost');
+  await check(`q('discussionParagraph').value === '2' && !q('discussionBody').value`);
+  await evaluate(`q('discussionBody').value = '独立批注'; q('discussionParagraph').value = '3'`);
+  await click('#shareDiscussion');
+  await click('#discussionForm button[type=submit]');
+  await check(`q('message').textContent.includes('段号超出') && !q('shareDiscussion').checked`);
+  const revision = author(['publish-article', '新版', '--relation', 'revision', '--cite', original, ...share, 'new'],
+    '插入\n\n新段\n\n末段').article_id;
+  await evaluate(`q('discussionParagraph').value = '2'`);
+  await click('#shareDiscussion');
+  await click('#discussionForm button[type=submit]');
+  const [hit] = author(['discussions', original]).items;
+  assert.equal(hit.paragraph, 2);
+  assert.equal(author(['discussions', revision]).items.length, 0);
+  const topic = hit.discussion_id;
+  await click('#discussionPosts article button');
+  await check(`q('articleId').value === '${original}' && q('reader').querySelector('pre').textContent.includes('旧段')`);
+  await evaluate(`q('discussionId').value = '${topic}'`);
+  await click('#findPost');
+  author(['withdraw-article', original, '--key', 'remove']);
+  await click('#discussionPosts article button');
+  await check(`q('message').textContent.includes('已撤下') && !q('books').textContent.includes('旧段')`);
+  await evaluate(`q('discussionId').value = '${topic}'`);
+  await click('#findPost');
+  await check(`q('reader').textContent.includes('独立批注') && !q('reader').textContent.includes('查看原文第')`);
+});
+
 test('Discussion: filtering, late reads and drafts stay scoped to an article and reply target', {timeout: 30000}, async t => {
   const {login, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

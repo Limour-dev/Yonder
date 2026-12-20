@@ -432,13 +432,15 @@ class TwoClients(ClientCase):
     def test_discussion_cli_retries_and_compact_pages(self):
         self.join_members('B')
         share = ('--share-with-guild', '--key')
-        self.cli('A', 'publish-article', '换算', *share, 'book', body=b'UTC+8')
+        self.cli('A', 'publish-article', '换算', *share, 'book', body=b'UTC+8\n\nexample')
         article = self.cli('B', 'search', 'utc')['items'][0]['article_id']
         self.assertEqual(self.cli('B', 'article', article)['discussion_count'], 0)
+        self.assertEqual(self.cli('B', 'article', article, '--paragraph', '2')['body'], 'example')
+        self.cli('B', 'article', article, '--paragraph', '3', error='invalid_paragraph')
         topics = [self.cli('B', 'discuss', article, *share, str(i), body=str(i).encode())['discussion_id']
                   for i in range(6)]
         topic = topics[0]
-        args = ('reply-discussion', topic, topic, '--cite-article', article, '--cite-post', topics[1], *share, 'first')
+        args = ('reply-discussion', topic, topic, '--cite-article', article, '--cite-post', topics[1], '--paragraph', '2', *share, 'first')
         receipt = self.cli('A', *args, body=b'check')
         self.assertEqual(self.cli('A', *args, body=b'check'), receipt)
         self.cli('A', *args, body=b'changed', error='idempotency_conflict')
@@ -447,6 +449,7 @@ class TwoClients(ClientCase):
         for i in range(5):
             self.cli('B', 'reply-discussion', topic, post, *share, str(i), body=b'x' * 161)
         full = self.cli('B', 'discussion-post', post)['post']
+        self.assertEqual(full['paragraph'], 2)
         self.assertEqual((full['reply_to_id'], full['cite_article_id'], full['cite_post_id']), (topic, article, topics[1]))
         for query, last in [(('discussions', article, '--type', 'general'), '1'), (('discussion', topic), 'check')]:
             first = self.cli('B', '--brief', *query)

@@ -1,5 +1,7 @@
 """Guild articles, discussions and Q&A. Discussion text stays out of both searches."""
 
+import re
+
 from . import discussion_inbox
 from .codes import label
 from .common import DISCUSSION
@@ -50,7 +52,7 @@ DISCUSSION_STATS = f'''(SELECT count(*) FROM article_discussions d WHERE d.artic
                         WHERE d.article_id=a.article_id ORDER BY d.last_post_id DESC LIMIT 1) last_discussion_at'''
 
 # Only the requested post's body is selected. Resolve direct links, never excerpts or receipts.
-POSTS = '''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,p.body,
+POSTS = '''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,p.body,p.paragraph,
                   p.reply_to_id,target.author reply_to_author_id,
                   p.cite_article_id,CASE WHEN p.cite_article_id IS NULL THEN 'none'
                     WHEN source.article_id IS NULL THEN 'withdrawn' ELSE 'published' END cite_article_status,
@@ -134,7 +136,7 @@ def discussions(db, data, page):
         source = 'discussion_posts latest CROSS JOIN article_discussions d'
         order = 'latest.post_id'
     sql = f'''SELECT d.article_id,a.author article_author_id,d.discussion_id,{label('d.kind', DISCUSSION)} kind,
-                     first.author,substr(first.body,1,120) excerpt,{REPLY_COUNT} reply_count,
+                     first.author,first.paragraph,substr(first.body,1,120) excerpt,{REPLY_COUNT} reply_count,
                      d.last_post_id,latest.posted_at*1000 last_post_at
               FROM {source} ON latest.discussion_id=d.discussion_id
               JOIN articles a ON a.article_id=d.article_id
@@ -171,6 +173,8 @@ def discussion(db, data, page):
                                  FROM article_discussions d LEFT JOIN articles a ON a.article_id=d.article_id
                                  WHERE d.discussion_id=?''', (topic,)).fetchone())
     result['article_status'] = 'withdrawn' if result['article_author_id'] is None else 'published'
+    if result['article_status'] == 'withdrawn':
+        post['paragraph'] = None
     if single:
         return result | {'post': post}
     sql = POSTS + ' WHERE p.discussion_id=? AND p.post_id>?'
@@ -181,6 +185,8 @@ def discussion(db, data, page):
     replies = page(db, sql + ' ORDER BY p.post_id DESC LIMIT ?', params, cursor='post_id')
     for item in replies['items']:
         item['withdrawn'] = item['body'] is None
+        if result['article_status'] == 'withdrawn':
+            item['paragraph'] = None
     return result | {'opening': post} | replies
 
 
@@ -227,6 +233,24 @@ def revision_updates(db, actor, data, page):
     return page(db, sql + ' ORDER BY n.revision_id DESC LIMIT ?', params, cursor='revision_id')
 
 
+def article_paragraphs(body, number):
+    # Stable source blocks, not rendered Markdown. Keep indentation and internal line endings.
+    blocks = []
+    start = None
+    # The final empty match flushes the last block even without a trailing newline.
+    for line in re.finditer(r'([^\r\n]*)(?:\r\n?|\n|$)', body):
+        if line[1].strip():
+            if start is None:
+                start = line.start()
+            end = line.end(1)
+        elif start is not None:
+            blocks.append(body[start:end])
+            start = None
+    if number is not None and number > len(blocks):
+        raise Problem('invalid_paragraph', f'choose paragraph 1..{len(blocks)} of this article')
+    return blocks
+
+
 def query(db, actor, action, data, page):
     if action in discussion_inbox.FIELDS:
         return discussion_inbox.query(db, actor, action, data, page)
@@ -260,7 +284,12 @@ def query(db, actor, action, data, page):
                          (data['article_id'],)).fetchone()
         if not row:
             raise Problem(*MISSING)
-        return dict(row)
+        number = data.get('paragraph')
+        blocks = article_paragraphs(row['body'], number)
+        result = dict(row, paragraph_count=len(blocks))
+        if number is not None:
+            result.update(paragraph=number, body=blocks[number - 1])
+        return result
 
     keyword = data.get('keyword', '')
     before = data['before']
@@ -303,7 +332,15 @@ def add_post(db, actor, data, event, now):
             raise Problem('not_found', 'reply to a visible post in this discussion', 404)
         article = row['article_id']
 
-    checked_article(db, article)  # Withdrawing the article freezes new posts, not independent citations to posts.
+    # Resolve against the topic's live article, never a citation, receipt or newer edition.
+    paragraph = data.get('paragraph')
+    if paragraph is None:
+        checked_article(db, article)
+    else:
+        source = db.execute('SELECT body FROM articles WHERE article_id=?', (article,)).fetchone()
+        if not source:
+            raise Problem(*MISSING)
+        article_paragraphs(source['body'], paragraph)
     cite_article = checked_article(db, data.get('cite_article_id'))
     cite_post = data.get('cite_post_id')
     if cite_post and not db.execute('SELECT 1 FROM discussion_posts WHERE post_id=? AND withdrawn_id IS NULL',
@@ -316,8 +353,8 @@ def add_post(db, actor, data, event, now):
     else:
         db.execute('UPDATE article_discussions SET last_post_id=? WHERE discussion_id=?', (event, topic))
     db.execute('''INSERT INTO discussion_posts(post_id,discussion_id,reply_to_id,author,posted_at,body,
-                                              cite_article_id,cite_post_id) VALUES (?,?,?,?,?,?,?,?)''',
-               (event, topic, target, actor, now // 1000, data['body'], cite_article, cite_post))
+                                              cite_article_id,cite_post_id,paragraph) VALUES (?,?,?,?,?,?,?,?,?)''',
+               (event, topic, target, actor, now // 1000, data['body'], cite_article, cite_post, paragraph))
     discussion_inbox.deliver(db, actor, article, topic, event, target)
     return event, dict(article_id=article, discussion_id=topic, post_id=event, reply_to_id=target)
 
@@ -329,7 +366,8 @@ def mutate(db, actor, action, data, event, now):
         return add_post(db, actor, data, event, now)
     if action == 'withdraw-discussion-post':
         post = data['post_id']
-        changed = db.execute('''UPDATE discussion_posts SET withdrawn_id=?,body=NULL,cite_article_id=NULL,cite_post_id=NULL
+        changed = db.execute('''UPDATE discussion_posts SET withdrawn_id=?,body=NULL,paragraph=NULL,
+                                                            cite_article_id=NULL,cite_post_id=NULL
                                 WHERE post_id=? AND author=? AND withdrawn_id IS NULL''', (event, post, actor))
         if not changed.rowcount:
             raise Problem('not_found', 'choose one of your visible discussion posts', 404)

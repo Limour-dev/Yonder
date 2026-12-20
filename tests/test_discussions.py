@@ -18,6 +18,54 @@ class Discussions(GuildTest):
         self.article = self.call(self.a, 'publish-article', ARTICLE)['article_id']
         self.opening = POST | dict(article_id=self.article)
 
+    def test_paragraphs_count_source_blocks_and_reject_invalid_positions(self):
+        body = '\r\n  # 标题\r\n正文  \r\n \t\r\n\n第二段\r\r末段'
+        article = self.call(self.a, 'publish-article', ARTICLE | dict(body=body), 'paragraphs')['article_id']
+        ref = dict(article_id=article)
+        self.assertEqual(self.read(self.b, 'article', **ref)['body'], body)
+        for number, text in enumerate(('  # 标题\r\n正文  ', '第二段', '末段'), 1):
+            part = self.read(self.b, 'article', paragraph=number, **ref)
+            self.assertEqual((part['paragraph_count'], part['paragraph'], part['body']), (3, number, text))
+        self.reject('unauthorized', self.c, 'article', ref | dict(paragraph=1))
+        for action, data in [('article', ref), ('discuss', POST | ref)]:
+            for n in (0, -1, True, '2', None):
+                self.reject('invalid_integer', self.b, action, data | dict(paragraph=n))
+            self.reject('invalid_paragraph', self.b, action, data | dict(paragraph=4))
+        self.assertFalse(self.read(self.a, 'discussions', before=0)['items'])
+
+    def test_post_positions_never_follow_citations_or_revisions(self):
+        original = self.call(self.a, 'publish-article', ARTICLE | dict(body='甲\n\n旧段'), 'old')['article_id']
+        ref = dict(article_id=original)
+        data = POST | ref | dict(paragraph=2, cite_article_id=self.article)
+        receipt = self.call(self.b, 'discuss', data)
+        topic = receipt['discussion_id']
+        self.reject('idempotency_conflict', self.b, 'discuss', data | dict(paragraph=1))
+        new = ARTICLE | dict(body='新增\n\n新版第二段\n\n第三段', relation='revision', cite_id=original)
+        revision = self.call(self.a, 'publish-article', new, 'new')['article_id']
+        self.assertFalse(self.read(self.a, 'discussions', article_id=revision, before=0)['items'])
+        self.reject('invalid_paragraph', self.a, 'reply-discussion', reply(topic) | dict(paragraph=3, cite_article_id=revision))
+        post = self.call(self.a, 'reply-discussion', reply(topic) | dict(paragraph=1))['post_id']
+        head, = self.read(self.a, 'discussions', before=0)['items']
+        self.assertEqual(head['paragraph'], 2)
+        thread = self.read(self.a, 'discussion', discussion_id=topic, before=0)
+        self.assertNotIn('旧段', str(thread))
+        self.assertEqual(thread['items'][0]['paragraph'], 1)
+        part = self.read(self.a, 'article', article_id=thread['article_id'], paragraph=thread['opening']['paragraph'])
+        self.assertEqual(part['body'], '旧段')
+        self.call(self.a, 'withdraw-discussion-post', dict(post_id=post))
+        self.assertIsNone(self.read(self.b, 'discussion-post', post_id=post)['post']['paragraph'])
+        self.call(self.a, 'withdraw-article', ref)
+        self.reject('not_found', self.b, 'article', ref | dict(paragraph=2))
+        self.reject('not_found', self.b, 'discuss', data, 'late')
+        self.assertEqual(self.call(self.b, 'discuss', data), receipt)
+        self.assertNotIn('旧段', str(receipt))
+        self.assertFalse(self.read(self.a, 'search', before=0, keyword='旧段')['items'])
+        frozen = self.read(self.b, 'discussion-post', post_id=topic)
+        self.assertEqual(frozen['post']['body'], POST['body'])
+        self.assertIsNone(frozen['post']['paragraph'])
+        self.assertNotIn('旧段', str(frozen))
+        self.assertEqual(self.read(self.b, 'article', article_id=revision, paragraph=2)['body'], '新版第二段')
+
     def test_member_reads_validate_scope_and_ids(self):
         topic = self.call(self.b, 'discuss', self.opening)['discussion_id']
         post = self.call(self.a, 'reply-discussion', reply(topic))['post_id']

@@ -285,6 +285,9 @@ def publishing(commands):
                                 allow_abbrev=False)
     reply.add_argument('discussion_id')
     reply.add_argument('reply_to_id', help='post ID in this topic, including the opening post')
+    for command in (article, discuss, reply):
+        command.add_argument('--paragraph', type=int, default=argparse.SUPPRESS, metavar='N',
+                             help='read or annotate paragraph N of the original article (1-based, separated by blank lines)')
     for command in (discuss, reply):
         command.add_argument('--cite-article', dest='cite_article_id', default=argparse.SUPPRESS,
                              help='link to a published article by ID without copying text')

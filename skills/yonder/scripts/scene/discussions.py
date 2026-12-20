@@ -17,6 +17,8 @@ def post_lines(post, article):
     if post['withdrawn']:
         yield '    发言已撤下'
         return
+    if post.get('paragraph'):
+        yield f"    核对原段 article {article['article_id']} --paragraph {post['paragraph']}"
     yield passage(post, 'body')
     for source, label, command in [('article', '文献', 'article'), ('post', '发言', 'discussion-post')]:
         ref = post.get(f'cite_{source}_id')
@@ -33,6 +35,8 @@ def discussions(action, r):
         for item in r['items']:
             yield f"\n  {TYPES[item['kind']]}　discussion {item['discussion_id']}　原文 article {item['article_id']}"
             yield f"  发起者 {byline(item['author'], item)}　{item['reply_count']} 条回复　最近 {when(item['last_post_at'])}"
+            if item.get('paragraph'):
+                yield f"    首帖批注第 {item['paragraph']} 段"
             yield '    首帖已撤下' if item['withdrawn'] else passage(item, 'excerpt')
         yield '开题或筛选查 help threads'
     elif action in ('discussion', 'discussion-post'):

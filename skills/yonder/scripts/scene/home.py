@@ -98,6 +98,9 @@ def library(action, r):
             yield '    已采纳 ' + item['chosen_id']
         if item.get('matched_answer_id'):
             yield '    命中回答 ' + item['matched_answer_id']
+        if 'paragraph_count' in item:
+            scope = f"只读第 {item['paragraph']} 段" if item.get('paragraph') else '全文'
+            yield f"    {scope} · 共 {item['paragraph_count']} 段（按空行分隔）"
         if 'body' in item or 'excerpt' in item:
             yield passage(item, 'body' if 'body' in item else 'excerpt')
         if item.get('cite_id'):

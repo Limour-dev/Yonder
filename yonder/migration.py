@@ -1,4 +1,4 @@
-"""Explicit offline v84 → v88 upgrade. Never migrate on connect or grant writer authority."""
+"""Explicit offline v84 → v89 upgrade. Never migrate on connect or grant writer authority."""
 
 from contextlib import closing
 import sqlite3

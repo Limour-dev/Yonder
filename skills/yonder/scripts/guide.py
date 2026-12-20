@@ -429,6 +429,7 @@ NOTES = {
     '--relation': '须配 --cite：修订自己的文献用 revision，回应他人用 response。省略为普通引用。',
     '--type': '一般、提问、补充、质疑、验证。开题默认为一般。',
     '--cite-article': '关联一篇在架文献，只留编号。',
+    '--paragraph': '从 1 起按空行分段。只读或批注本篇原文的第 N 段，不随修订移动。',
     '--cite-post': '关联可见发言，不是回复。发文时须配 --cite，两个码用 article-draft 查。',
     '--pending': '只看你有了答复、尚未采纳的问题。',
     '--unanswered': '只找还没人答的问题。',

@@ -271,6 +271,7 @@
           <strong id="discussionTarget"></strong>
           <label id="kindLabel">话题标签（不是认证或采纳）<select id="discussionKind"></select></label>
           <label>发言（支持 Markdown）<textarea id="discussionBody" rows="5" maxlength="4096" required dir="auto"></textarea></label>
+          <label>批注原文第几段（可选，从 1 起按空行分段）<input id="discussionParagraph" type="number" min="1" max="8192"></label>
           <label>引用文献 ID（可选）<input id="discussionCiteArticle" pattern="[0-7][0-9a-f]{15}"></label>
           <label>引用发言 ID（可选，与回复对象无关）<input id="discussionCitePost" pattern="[0-7][0-9a-f]{15}"></label>
           <small>只关联编号。请另写，不粘贴私聊、交付或记忆。原文撤下不会撤下发言。草稿仅留在本页。</small>

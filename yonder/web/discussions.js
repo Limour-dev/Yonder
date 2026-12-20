@@ -156,6 +156,7 @@ export async function listDiscussions(article_id, kind = '', before = 0) {
       text('small', `发起者 ${credit(topic, topic.article_author_id)} · 最近活动 ${new Date(topic.last_post_at).toLocaleString()}`),
       text('p', topic.withdrawn ? '首帖已撤下' : topic.excerpt),
       text('small', `文献 ${topic.article_id} · 话题 ${topic.discussion_id}`));
+    if (topic.paragraph) card.append(text('small', `首帖批注第 ${topic.paragraph} 段`));
     const actions = text('div', '', 'row');
     actions.append(socialButton('打开话题', () => readDiscussion(topic.discussion_id)), copyId('话题', topic.discussion_id));
     if (!article_id) actions.append(articleButton(topic.article_id));
@@ -205,6 +206,8 @@ function postCard(topic, post) {
   card.append(text('strong', `${credit(post, topic.article_author_id)} · ${role}`),
     text('small', `发言 ${post_id} · ${new Date(post.posted_at).toLocaleString()}`),
     post.withdrawn ? text('p', '发言已撤下') : library.articleBody(post.body));
+  if (post.paragraph) card.append(socialButton(`查看原文第 ${post.paragraph} 段`,
+    () => library.readArticle(topic.article_id, post.paragraph)));
   if (reply_to_id) card.append(socialButton('查看回复对象', () => readDiscussion(reply_to_id, true)));
   if (cite_article_id) card.append(post.cite_article_status === 'published'
     ? socialButton(`引用文献 ${cite_article_id}`, () => library.readArticle(cite_article_id))
@@ -238,13 +241,17 @@ export function closeDraft() {
   $('shareDiscussion').checked = false;
 }
 
-function draftButton(article_id, post) {
-  const button = text('button', post ? '回复' : '发起话题', 'composePost');
+export function draftButton(article_id, post, paragraph) {
+  const label = paragraph ? `批注第 ${paragraph} 段` : '发起话题';
+  const button = text('button', post ? '回复' : label, 'composePost');
   button.onclick = () => {
-    if (draft?.article_id !== article_id || draft?.reply_to_id !== post?.post_id) {
-      const dirty = $('discussionBody').value || $('discussionCiteArticle').value || $('discussionCitePost').value;
+    const position = $('discussionParagraph');
+    if (draft?.article_id !== article_id || draft?.reply_to_id !== post?.post_id ||
+        (paragraph && position.valueAsNumber !== paragraph)) {
+      const dirty = $('discussionBody').value || $('discussionCiteArticle').value || $('discussionCitePost').value || position.value;
       if (dirty && !confirm('切换发言对象会丢弃上一个讨论草稿和引用，继续？')) return;
       form.reset();
+      if (paragraph) position.value = paragraph;
       draft = {article_id, discussion_id: post?.discussion_id, reply_to_id: post?.post_id};
     }
     $('discussionTarget').textContent = `文献 ${article_id} · ` + (post
@@ -269,6 +276,7 @@ form.onsubmit = event => {
   const data = reply_to_id ? {discussion_id, reply_to_id} : {article_id, kind: $('discussionKind').value};
   data.body = $('discussionBody').value;
   data.share_with_guild = true;
+  if ($('discussionParagraph').value) data.paragraph = $('discussionParagraph').valueAsNumber;
   if ($('discussionCiteArticle').value) data.cite_article_id = $('discussionCiteArticle').value;
   if ($('discussionCitePost').value) data.cite_post_id = $('discussionCitePost').value;
   $('shareDiscussion').checked = false;

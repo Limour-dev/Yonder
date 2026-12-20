@@ -3,7 +3,7 @@ import {$, text} from './ui.js';
 import {active, api, finish, forgetArticle, hold, member, pageRead, run, socialButton, write} from './runtime.js';
 import {view} from './account.js';
 import {workEntry} from './cards.js';
-import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions, readDiscussion, watchArticle} from './discussions.js';
+import {bindDiscussions, closeDraft, draftButton, discussionUpdates, listDiscussions, readDiscussion, watchArticle} from './discussions.js';
 
 export {showAnswerDraft};
 
@@ -238,7 +238,13 @@ function articleCard(item, open) {
   const publish = text('button', relation === 'revision' ? '另发修订' : '另写回应', 'quiet');
   publish.onclick = () => editArticle(item.article_id, relation);
   actions.append(cite, publish, discuss, relationsButton(item.article_id), watchArticle(item.article_id));
-  card.append(text('small', `文献 ${item.article_id}`), articleBody(item.body));
+  card.append(text('small', `文献 ${item.article_id}`));
+  if (item.paragraph) {
+    // A source block may start inside a Markdown fence. Never reinterpret it in isolation.
+    card.append(text('strong', `仅第 ${item.paragraph} 段 · 原始文本`), text('pre', item.body));
+    actions.append(socialButton('返回全文', () => readArticle(item.article_id)),
+      draftButton(item.article_id, null, item.paragraph));
+  } else card.append(articleBody(item.body));
   appendCitation(card, item, actions);
   appendPostSource(card, item);
   if (item.author === member) {
@@ -256,6 +262,7 @@ function articleCard(item, open) {
     actions.append(withdraw);
   }
   card.append(actions);
+  card.append(paragraphPicker(item));
   return card;
 }
 
@@ -297,9 +304,23 @@ function show(...nodes) {
 
 bindDiscussions({beginRead, show, readArticle, articleBody, removeArticle, relationsButton, fromPost});
 
-async function readArticle(article_id) {
+function paragraphPicker({article_id, paragraph_count, paragraph}) {
+  const form = text('form', '', 'row');
+  const label = text('label', `按空行分隔，共 ${paragraph_count} 段。查看第`);
+  const input = document.createElement('input');
+  Object.assign(input, {type: 'number', id: 'paragraphNumber', min: 1, max: paragraph_count, required: true, value: paragraph || 1});
+  label.append(input);
+  form.append(label, text('button', '定位原段', 'quiet'));
+  form.onsubmit = event => {
+    event.preventDefault();
+    run(() => readArticle(article_id, input.valueAsNumber));
+  };
+  return form;
+}
+
+async function readArticle(article_id, paragraph) {
   beginRead(article_id);
-  const article = await api('article', {article_id});
+  const article = await api('article', paragraph ? {article_id, paragraph} : {article_id});
   if (!article) {
     removeArticle(article_id);
     return missingArticle;
