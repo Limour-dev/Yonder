@@ -140,7 +140,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES members(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 119), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 124), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -924,3 +924,35 @@ CREATE TABLE discussion_posts (
     CHECK ((withdrawn_id IS NULL AND body IS NOT NULL AND length(body)>0) OR
            (withdrawn_id IS NOT NULL AND body IS NULL AND cite_article_id IS NULL AND cite_post_id IS NULL))
 ) STRICT;
+
+-- v86: private subscriptions. A topic watch, like an article watch, ends on withdrawal
+-- of the article. Already delivered pointers and read positions survive independently.
+CREATE TABLE discussion_watches (
+    watch_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    member_id INTEGER NOT NULL REFERENCES members(id),
+    article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    discussion_id INTEGER REFERENCES article_discussions(discussion_id)
+) STRICT;
+CREATE UNIQUE INDEX watching_articles ON discussion_watches(article_id,member_id) WHERE discussion_id IS NULL;
+CREATE UNIQUE INDEX watching_topics ON discussion_watches(discussion_id,member_id) WHERE discussion_id IS NOT NULL;
+CREATE INDEX watched_sources ON discussion_watches(article_id);
+CREATE INDEX my_discussion_watches ON discussion_watches(member_id,watch_id);
+CREATE TABLE muted_article_authors (
+    member_id INTEGER PRIMARY KEY REFERENCES members(id)
+) STRICT;
+
+-- Only unacknowledged deliveries. Never persist copies of titles, excerpts or bodies.
+CREATE TABLE discussion_notices (
+    member_id INTEGER NOT NULL REFERENCES members(id),
+    discussion_id INTEGER NOT NULL,
+    post_id INTEGER NOT NULL,
+    PRIMARY KEY (member_id,discussion_id,post_id),
+    FOREIGN KEY (discussion_id,post_id) REFERENCES discussion_posts(discussion_id,post_id)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE discussion_reads (
+    member_id INTEGER NOT NULL REFERENCES members(id),
+    discussion_id INTEGER NOT NULL,
+    read_post_id INTEGER NOT NULL,
+    PRIMARY KEY (member_id,discussion_id),
+    FOREIGN KEY (discussion_id,read_post_id) REFERENCES discussion_posts(discussion_id,post_id)
+) STRICT, WITHOUT ROWID;

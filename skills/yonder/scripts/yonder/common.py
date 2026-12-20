@@ -27,6 +27,7 @@ DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')
 # ID-based pages use the same anchor on the node, the CLI and compact Skill pages.
 ID_CURSORS = {
     'discussions': 'last_post_id', 'discussion': 'post_id',
+    'discussion-watches': 'watch_id', 'discussion-updates': 'discussion_id',
     'my-polls': 'poll_id', 'requests': 'request_id', 'handoffs': 'handoff_id',
     'spaces': 'membership_id', 'space-offers': 'offer_id', 'space-messages': 'message_id',
     'brief-history': 'brief_id', 'brief-updates': 'watch_id',
@@ -56,6 +57,7 @@ WRITES = ({'live', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel'
           | {'checkpoint-work', 'offer-transfer', 'snooze-transfer', 'accept-transfer', 'cancel-transfer'}
           | {'publish-article', 'withdraw-article', 'ask', 'answer', 'choose-answer'}
           | {'discuss', 'reply-discussion', 'withdraw-discussion-post'}
+          | {'watch-article', 'watch-discussion', 'drop-discussion-watch', 'set-discussion-alerts', 'mark-discussion'}
           | {'save-memory', 'forget-memory'}
           | {'claim-ubi', 'gift', 'sponsor'}
           | {'volunteer-jury', 'withdraw-jury'}

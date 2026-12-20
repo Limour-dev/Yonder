@@ -24,6 +24,7 @@ ACTIONS = (
     'set-preferences', 'snooze-handoff', 'snooze-transfer', 'subscribe', 'unbookmark', 'unsubscribe', 'unwatch-brief',
     'update-work', 'use-backup', 'watch-brief', 'withdraw-article', 'work-dependency',
     'discuss', 'reply-discussion', 'withdraw-discussion-post',  # 117–119
+    'watch-article', 'watch-discussion', 'drop-discussion-watch', 'set-discussion-alerts', 'mark-discussion',  # 120–124
 )
 ACTION = {name: index for index, name in enumerate(ACTIONS)}
 ACCOUNT = ('wallet', 'reward', 'deposit', 'bounty', 'issuance', 'public_fund', 'budget', 'official_reward')

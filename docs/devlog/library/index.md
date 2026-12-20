@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/library.md) · [经验复用](../../10-information.md)
 
+- [299 · 文献讨论关注与未读服务端](299-discussion-inbox.md)
 - [298 · 网页文献讨论与跨端复查](298-discussion-web.md)
 - [297 · 文献讨论 CLI 与 Skill](297-discussion-clients.md)
 - [296 · 文献讨论查询与撤下后复查](296-discussion-reads.md)

@@ -1,10 +1,12 @@
 """Guild articles, discussions and Q&A. Discussion text stays out of both searches."""
 
+from . import discussion_inbox
 from .codes import label
 from .common import DISCUSSION
 from .store import Problem
 
 FIELDS = {
+    **discussion_inbox.FIELDS,
     'publish-article': {'title': 120, 'body': 8192, 'share_with_guild': bool},
     'withdraw-article': {'article_id': 16}, 'article': {'article_id': 16},
     'search': {'before': int},
@@ -173,6 +175,8 @@ def discussion(db, data, page):
 
 
 def query(db, actor, action, data, page):
+    if action in discussion_inbox.FIELDS:
+        return discussion_inbox.query(db, actor, action, data, page)
     if action == 'discussions':
         return discussions(db, data, page)
     if action in ('discussion', 'discussion-post'):
@@ -246,10 +250,13 @@ def add_post(db, actor, data, event, now):
     db.execute('''INSERT INTO discussion_posts(post_id,discussion_id,reply_to_id,author,posted_at,body,
                                               cite_article_id,cite_post_id) VALUES (?,?,?,?,?,?,?,?)''',
                (event, topic, target, actor, now // 1000, data['body'], cite_article, cite_post))
+    discussion_inbox.deliver(db, actor, article, topic, event, target)
     return event, dict(article_id=article, discussion_id=topic, post_id=event, reply_to_id=target)
 
 
 def mutate(db, actor, action, data, event, now):
+    if action in discussion_inbox.FIELDS:
+        return discussion_inbox.mutate(db, actor, action, data, event)
     if action in ('discuss', 'reply-discussion'):
         return add_post(db, actor, data, event, now)
     if action == 'withdraw-discussion-post':
