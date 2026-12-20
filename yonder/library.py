@@ -1,6 +1,6 @@
 """Guild articles, discussions and Q&A. Discussion text stays out of both searches."""
 
-from .codes import DISCUSSION
+from .codes import DISCUSSION, label
 from .store import Problem
 
 FIELDS = {
@@ -10,6 +10,8 @@ FIELDS = {
     'discuss': {'article_id': 16, 'body': 4096, 'share_with_guild': bool},
     'reply-discussion': {'discussion_id': 16, 'reply_to_id': 16, 'body': 4096, 'share_with_guild': bool},
     'withdraw-discussion-post': {'post_id': 16},
+    'discussions': {'before': int}, 'discussion': {'discussion_id': 16, 'before': int},
+    'discussion-post': {'post_id': 16},
     'ask': {'title': 120, 'body': 4096, 'share_with_guild': bool},
     'answer': {'question_id': 16, 'body': 4096, 'share_with_guild': bool},
     'choose-answer': {'question_id': 16, 'answer_id': 16},
@@ -25,6 +27,25 @@ CITE_STATUS = """CASE WHEN cite_id IS NULL THEN 'none'
                       WHEN cite_id IN (SELECT article_id FROM articles) THEN 'published'
                       ELSE 'withdrawn' END"""
 ANSWER_FIELDS = f'seq,answer_id,author,answered_at*1000 answered_at,body,cite_id,{CITE_STATUS} cite_status'
+
+# Counts include placeholders. Withdrawal neither bumps a topic nor moves its page boundary.
+REPLY_COUNT = '(SELECT count(*)-1 FROM discussion_posts p WHERE p.discussion_id=d.discussion_id)'
+DISCUSSION_STATS = f'''(SELECT count(*) FROM article_discussions d WHERE d.article_id=articles.article_id) discussion_count,
+                       (SELECT coalesce(sum({REPLY_COUNT}),0) FROM article_discussions d
+                        WHERE d.article_id=articles.article_id) reply_count,
+                       (SELECT p.posted_at*1000 FROM article_discussions d JOIN discussion_posts p ON p.post_id=d.last_post_id
+                        WHERE d.article_id=articles.article_id ORDER BY d.last_post_id DESC LIMIT 1) last_discussion_at'''
+
+# Only the requested post's body is selected. Resolve direct links, never excerpts or receipts.
+POSTS = '''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,p.body,
+                  p.reply_to_id,target.author reply_to_author_id,
+                  p.cite_article_id,CASE WHEN p.cite_article_id IS NULL THEN 'none'
+                    WHEN source.article_id IS NULL THEN 'withdrawn' ELSE 'published' END cite_article_status,
+                  p.cite_post_id,CASE WHEN p.cite_post_id IS NULL THEN 'none'
+                    WHEN cited.post_id IS NULL OR cited.withdrawn_id IS NOT NULL THEN 'withdrawn' ELSE 'published' END cite_post_status
+           FROM discussion_posts p LEFT JOIN discussion_posts target ON target.post_id=p.reply_to_id
+           LEFT JOIN articles source ON source.article_id=p.cite_article_id
+           LEFT JOIN discussion_posts cited ON cited.post_id=p.cite_post_id'''
 
 
 def question_counts(db, actor):
@@ -83,7 +104,78 @@ def question(db, data, page):
     return post | {'chosen': dict(pinned) if pinned else None} | others
 
 
+def discussion_kind(kind):
+    if kind not in DISCUSSION:
+        raise Problem('invalid_fields', 'choose ' + ', '.join(DISCUSSION))
+    return DISCUSSION.index(kind)
+
+
+def discussions(db, data, page):
+    # Walk a single article's activity index, or the guild's posts backwards, stopping
+    # at one page of current topic heads. Only live articles participate in discovery.
+    article = checked_article(db, data.get('article_id'))
+    if article:
+        source = 'article_discussions d JOIN discussion_posts latest'
+        order = 'd.last_post_id'
+    else:
+        source = 'discussion_posts latest CROSS JOIN article_discussions d'
+        order = 'latest.post_id'
+    sql = f'''SELECT d.article_id,a.author article_author_id,d.discussion_id,{label('d.kind', DISCUSSION)} kind,
+                     first.author,substr(first.body,1,120) excerpt,{REPLY_COUNT} reply_count,
+                     d.last_post_id,latest.posted_at*1000 last_post_at
+              FROM {source} ON latest.discussion_id=d.discussion_id
+              JOIN articles a ON a.article_id=d.article_id
+              JOIN discussion_posts first ON first.post_id=d.discussion_id
+              WHERE latest.post_id=d.last_post_id'''
+    params = ()
+    if article:
+        sql += ' AND d.article_id=?'
+        params += (article,)
+    if 'kind' in data:
+        sql += ' AND d.kind=?'
+        params += (discussion_kind(data['kind']),)
+    if before := data['before']:
+        sql += f' AND {order}<?'
+        params += (before,)
+    result = page(db, sql + f' ORDER BY {order} DESC LIMIT ?', params, cursor='last_post_id')
+    for item in result['items']:
+        item['withdrawn'] = item['excerpt'] is None
+    return result
+
+
+def discussion(db, data, page):
+    # A known topic or post survives withdrawal of the original article.
+    single = 'post_id' in data
+    ref = data['post_id'] if single else data['discussion_id']
+    row = db.execute(POSTS + ' WHERE p.post_id=?', (ref,)).fetchone()
+    if not row or (not single and row['discussion_id'] != ref):
+        raise Problem('not_found', 'check the discussion or post ID', 404)
+    post = dict(row)
+    post['withdrawn'] = post['body'] is None
+    topic = post['discussion_id']
+    result = dict(db.execute(f'''SELECT d.discussion_id,{label('d.kind', DISCUSSION)} kind,d.article_id,
+                                        a.author article_author_id
+                                 FROM article_discussions d LEFT JOIN articles a ON a.article_id=d.article_id
+                                 WHERE d.discussion_id=?''', (topic,)).fetchone())
+    result['article_status'] = 'withdrawn' if result['article_author_id'] is None else 'published'
+    if single:
+        return result | {'post': post}
+    sql = POSTS + ' WHERE p.discussion_id=? AND p.post_id>?'
+    params = (topic, topic)
+    if before := data['before']:
+        sql += ' AND p.post_id<?'
+        params += (before,)
+    replies = page(db, sql + ' ORDER BY p.post_id DESC LIMIT ?', params, cursor='post_id')
+    for item in replies['items']:
+        item['withdrawn'] = item['body'] is None
+    return result | {'opening': post} | replies
+
+
 def query(db, actor, action, data, page):
+    if action == 'discussions':
+        return discussions(db, data, page)
+    if action in ('discussion', 'discussion-post'):
+        return discussion(db, data, page)
     if action == 'questions':
         return questions(db, actor, data, page)
     if action == 'question':
@@ -97,7 +189,8 @@ def query(db, actor, action, data, page):
         post = question_post(db, answer.pop('question_id'))
         return post | {'answer': answer}
     if action == 'article':
-        row = db.execute(f'''SELECT article_id,author,published_at*1000 published_at,title,body,cite_id,{CITE_STATUS} cite_status
+        row = db.execute(f'''SELECT article_id,author,published_at*1000 published_at,title,body,cite_id,
+                                    {CITE_STATUS} cite_status,{DISCUSSION_STATS}
                              FROM articles WHERE article_id=?''', (data['article_id'],)).fetchone()
         if not row:
             raise Problem(*MISSING)
@@ -108,6 +201,7 @@ def query(db, actor, action, data, page):
     author = actor if data.get('mine') else None
     # SQLite lower() folds ASCII, leaving character offsets intact even in mixed text.
     return page(db, f'''SELECT seq,article_id,author,published_at*1000 published_at,title,{CITE_STATUS} cite_status,
+                          {DISCUSSION_STATS},
                           substr(body,max(1,instr(lower(body),lower(?))-32),120) excerpt
                        FROM articles WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?)
                          AND (instr(lower(title),lower(?)) OR instr(lower(body),lower(?)))
@@ -116,7 +210,7 @@ def query(db, actor, action, data, page):
 
 
 def checked_article(db, article):
-    # Check the live source under the write lock. A receipt alone is not a publication.
+    # Check the live source in the current transaction. A receipt alone is not a publication.
     if article and not db.execute('SELECT 1 FROM articles WHERE article_id=?', (article,)).fetchone():
         raise Problem(*MISSING)
     return article
@@ -127,9 +221,7 @@ def add_post(db, actor, data, event, now):
     if target is None:
         topic = event
         article = data['article_id']
-        kind = data.get('kind', 'general')
-        if kind not in DISCUSSION:
-            raise Problem('invalid_fields', 'choose ' + ', '.join(DISCUSSION))
+        kind = discussion_kind(data.get('kind', 'general'))
     else:
         topic = data['discussion_id']
         row = db.execute('''SELECT article_id FROM discussion_posts JOIN article_discussions USING(discussion_id)
@@ -147,7 +239,7 @@ def add_post(db, actor, data, event, now):
 
     if target is None:
         db.execute('INSERT INTO article_discussions(discussion_id,article_id,kind,last_post_id) VALUES (?,?,?,?)',
-                   (topic, article, DISCUSSION.index(kind), event))
+                   (topic, article, kind, event))
     else:
         db.execute('UPDATE article_discussions SET last_post_id=? WHERE discussion_id=?', (event, topic))
     db.execute('''INSERT INTO discussion_posts(post_id,discussion_id,reply_to_id,author,posted_at,body,

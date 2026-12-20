@@ -24,6 +24,7 @@ EXPERIMENT_FOCUS = ('reviews', 'counterexamples', 'needs-firsthand')
 WORK_FOCUS = ('available', 'bottlenecks')
 # ID-based pages use the same anchor on the node, the CLI and compact Skill pages.
 ID_CURSORS = {
+    'discussions': 'last_post_id', 'discussion': 'post_id',
     'my-polls': 'poll_id', 'requests': 'request_id', 'handoffs': 'handoff_id',
     'spaces': 'membership_id', 'space-offers': 'offer_id', 'space-messages': 'message_id',
     'brief-history': 'brief_id', 'brief-updates': 'watch_id',

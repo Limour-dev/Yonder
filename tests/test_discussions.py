@@ -1,4 +1,4 @@
-"""Article discussion writes through authenticated service calls in isolated guilds."""
+"""Article discussion reads and writes through authenticated calls in isolated guilds."""
 
 from tests.guild import GuildTest
 from yonder.store import connect
@@ -17,6 +17,133 @@ class Discussions(GuildTest):
         super().setUp()
         self.article = self.call(self.a, 'publish-article', ARTICLE)['article_id']
         self.opening = POST | dict(article_id=self.article)
+
+    def test_member_reads_validate_scope_and_ids(self):
+        topic = self.call(self.b, 'discuss', self.opening)['discussion_id']
+        post = self.call(self.a, 'reply-discussion', reply(topic))['post_id']
+        for op, fields in [('discussions', dict(article_id=self.article)), ('discussion', dict(discussion_id=topic))]:
+            self.reject('unauthorized', self.c, op, fields | dict(before=0))
+            for cursor in (1, 'bad', '0' * 16, 'f' * 16):
+                self.reject('invalid_fields', self.a, op, fields | dict(before=cursor))
+        self.reject('unauthorized', self.c, 'discussions', dict(before=0))
+        self.reject('invalid_fields', self.a, 'discussions', dict(before=0, kind='accepted'))
+        self.reject('invalid_fields', self.a, 'discussions', dict(before=0, keyword='私聊'))
+        self.reject('not_found', self.a, 'discussions', dict(before=0, article_id=topic))
+        self.reject('not_found', self.a, 'discussion', dict(before=0, discussion_id=post))
+        self.reject('unauthorized', self.c, 'discussion-post', dict(post_id=post))
+        self.reject('invalid_text', self.a, 'discussion-post', dict(post_id=post[:8]))
+        self.reject('invalid_fields', self.a, 'discussion-post', dict(post_id=post, discussion_id=topic))
+        self.reject('not_found', self.a, 'discussion-post', dict(post_id=self.article))
+
+    def test_recent_topics_and_article_stats_use_post_order_not_clock(self):
+        ref = dict(article_id=self.article)
+        empty = self.read(self.b, 'article', **ref)
+        self.assertEqual((empty['discussion_count'], empty['reply_count'], empty['last_discussion_at']), (0, 0, None))
+        self.assertFalse(self.read(self.b, 'discussions', before=0, **ref)['items'])
+        other = self.call(self.b, 'publish-article', ARTICLE)['article_id']
+        data = self.opening | dict(kind='challenge', body='论' * 120 + '仅在首帖')
+        topics = [self.call(self.b, 'discuss', data, str(i))['discussion_id'] for i in range(22)]
+        general = self.call(self.b, 'discuss', self.opening)['discussion_id']
+        foreign = self.call(self.b, 'discuss', data | dict(article_id=other), 'other')['discussion_id']
+        bump = self.call(self.a, 'reply-discussion', reply(topics[0]))['post_id']
+        all_topics = self.read(self.a, 'discussions', before=0)['items']
+        self.assertEqual([r['discussion_id'] for r in all_topics[:3]], [topics[0], foreign, general])
+        self.assertEqual(all_topics[2]['kind'], 'general')
+        filters = ref | dict(kind='challenge')
+        first = self.read(self.a, 'discussions', before=0, **filters)
+        self.assertEqual([r['discussion_id'] for r in first['items']], [topics[0], *topics[:2:-1]])
+        self.assertEqual(first['next_before'], topics[3])
+        item = first['items'][0]
+        self.assertEqual((item['last_post_id'], item['last_post_at'], item['reply_count']), (bump, self.now, 1))
+        self.assertEqual(item['excerpt'], '论' * 120)
+        self.assertNotIn('仅在首帖', str(first))
+        self.assertNotIn(reply(topics[0])['body'], str(first))
+        self.assertNotIn('body', item)
+        self.assertEqual(item['author'], self.read(self.b, 'me')['member_id'])
+        self.assertEqual(item['article_author_id'], self.read(self.a, 'me')['member_id'])
+        self.now = '2030-01-02T03:04:06.000+00:00'
+        self.call(self.a, 'reply-discussion', reply(topics[3]), 'anchor')
+        last = self.read(self.b, 'discussions', before=first['next_before'], **filters)
+        self.assertEqual([r['discussion_id'] for r in last['items']], [topics[2], topics[1]])
+        self.assertIsNone(last['next_before'])
+        results = self.read(self.b, 'search', before=0)['items']
+        self.assertEqual([r['article_id'] for r in results], [other, self.article])
+        self.assertEqual((results[0]['discussion_count'], results[0]['reply_count']), (1, 0))
+        for article in (results[1], self.read(self.b, 'article', **ref)):
+            self.assertEqual((article['discussion_count'], article['reply_count'], article['last_discussion_at']),
+                             (23, 2, self.now))
+            self.assertNotIn('仅在首帖', str(article))
+        self.assertFalse(self.read(self.b, 'search', before=0, keyword='仅在首帖')['items'])
+
+    def test_flat_reply_pages_and_direct_lookup_beyond_first_page(self):
+        topic = self.call(self.b, 'discuss', self.opening)['discussion_id']
+        old = self.call(self.a, 'reply-discussion', reply(topic) | dict(body='最初回复'))['post_id']
+        ids = [self.call(self.b, 'reply-discussion', reply(topic, old), str(i))['post_id'] for i in range(21)]
+        self.call(self.c, 'join', self.invitation())
+        first = self.read(self.c, 'discussion', discussion_id=topic, before=0)
+        self.assertEqual(first['article_status'], 'published')
+        self.assertEqual(first['opening'], self.read(self.c, 'discussion-post', post_id=topic)['post'])
+        self.assertEqual([r['post_id'] for r in first['items']], ids[:0:-1])
+        self.assertEqual(first['next_before'], ids[1])
+        self.assertNotIn('最初回复', str(first))
+        self.assertEqual(first['items'][0]['reply_to_author_id'], first['article_author_id'])
+        self.call(self.b, 'withdraw-discussion-post', dict(post_id=ids[1]))
+        more = self.read(self.c, 'discussion', discussion_id=topic, before=first['next_before'])
+        self.assertEqual(more['opening'], first['opening'])
+        self.assertEqual([r['post_id'] for r in more['items']], [ids[0], old])
+        self.assertIsNone(more['next_before'])
+        direct = self.read(self.c, 'discussion-post', post_id=old)
+        self.assertEqual((direct['discussion_id'], direct['post']), (topic, more['items'][1]))
+        self.assertEqual(direct['post']['body'], '最初回复')
+        self.assertNotIn(POST['body'], str(direct))
+        self.assertNotIn(reply(topic)['body'], str(direct))
+
+    def test_withdrawn_sources_and_posts_are_not_reconstructed(self):
+        topic = self.call(self.b, 'discuss', self.opening)['discussion_id']
+        data = reply(topic) | dict(body='撤下的答复', cite_article_id=self.article, cite_post_id=topic)
+        target = self.call(self.a, 'reply-discussion', data)['post_id']
+        response = reply(topic, target) | dict(cite_article_id=self.article, cite_post_id=target)
+        kept = self.call(self.b, 'reply-discussion', response)['post_id']
+        other = self.call(self.b, 'publish-article', ARTICLE | dict(title='独立文章', body='记录'))['article_id']
+        linked = self.call(self.a, 'discuss', POST | dict(article_id=other, body='跨文献引用', cite_post_id=kept))
+        direct = self.read(self.b, 'discussion-post', post_id=kept)['post']
+        self.assertEqual((direct['cite_article_status'], direct['cite_post_status']), ('published', 'published'))
+        self.assertNotIn(data['body'], str(direct))
+        self.call(self.b, 'withdraw-discussion-post', dict(post_id=topic))
+        self.call(self.a, 'withdraw-discussion-post', dict(post_id=target))
+        item, = self.read(self.b, 'discussions', article_id=self.article, before=0)['items']
+        self.assertTrue(item['withdrawn'])
+        self.assertIsNone(item['excerpt'])
+        self.assertEqual((item['reply_count'], item['last_post_id']), (2, kept))
+        post = self.read(self.a, 'discussion-post', post_id=kept)['post']
+        self.assertEqual((post['cite_article_status'], post['cite_post_status']), ('published', 'withdrawn'))
+        self.call(self.a, 'withdraw-article', dict(article_id=self.article))
+        self.reject('not_found', self.a, 'discussions', dict(article_id=self.article, before=0))
+        recent, = self.read(self.a, 'discussions', before=0)['items']
+        self.assertEqual(recent['discussion_id'], linked['discussion_id'])
+        self.assertEqual(self.read(self.b, 'discussion-post', post_id=linked['post_id'])['post']['cite_post_status'],
+                         'published')  # The independently shared reply remains visible.
+        thread = self.read(self.b, 'discussion', discussion_id=topic, before=0)
+        latest, removed = thread['items']
+        self.assertEqual((latest['body'], latest['reply_to_id']), (response['body'], target))
+        self.assertEqual((latest['cite_article_status'], latest['cite_post_status']), ('withdrawn', 'withdrawn'))
+        self.assertEqual((removed['reply_to_id'], removed['cite_post_id'], removed['cite_article_id']), (topic, None, None))
+        for placeholder in (thread['opening'], removed):
+            self.assertTrue(placeholder['withdrawn'])
+            self.assertIsNone(placeholder['body'])
+        for item in (thread['opening'], removed, latest):
+            exact = self.read(self.a, 'discussion-post', post_id=item['post_id'])
+            self.assertEqual(exact['post'], item)
+            for result in (thread, exact):
+                self.assertEqual((result['article_status'], result['article_author_id']), ('withdrawn', None))
+                self.assertEqual(result['article_id'], self.article)
+                for text in (ARTICLE['title'], ARTICLE['body'], POST['body'], data['body']):
+                    self.assertNotIn(text, str(result))
+        self.reject('not_found', self.a, 'reply-discussion', reply(topic, kept), 'late')
+        self.call(self.b, 'withdraw-discussion-post', dict(post_id=kept), 'last')
+        self.assertEqual(self.read(self.b, 'discussion-post', post_id=linked['post_id'])['post']['cite_post_status'],
+                         'withdrawn')
+        self.assert_ledger(2000)
 
     def test_consent_on_each_write_and_no_implicit_sources(self):
         topic = self.call(self.b, 'discuss', self.opening)['discussion_id']

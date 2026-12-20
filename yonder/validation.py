@@ -241,8 +241,10 @@ def validate(action, data, key):
         fields['cite_id'] = 16
     if action in ('discuss', 'reply-discussion'):
         fields.update({k: 16 for k in ('cite_article_id', 'cite_post_id') if k in data})
-        if action == 'discuss' and 'kind' in data:
-            fields['kind'] = 12
+    if action in ('discuss', 'discussions') and 'kind' in data:
+        fields['kind'] = 12
+    if action == 'discussions' and 'article_id' in data:
+        fields['article_id'] = 16
     if action == 'lobby' and 'chat_limit' in data:
         fields['chat_limit'] = int
     if action == 'lobby' and 'skip_tasks' in data:
