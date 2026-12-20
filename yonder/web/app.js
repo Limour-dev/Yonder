@@ -3,12 +3,12 @@ import {createMember} from './identity.js';
 import {bindErrors, closeSession, loadLobby, member, openSession, run, write} from './runtime.js';
 import {list, listing, renderLobby} from './listings.js';
 import {clearVault} from './memory.js';
-import {showAnswerDraft} from './library.js';
+import {removeArticle, showAnswerDraft} from './library.js';
 import {view} from './account.js';
 import {stopChat} from './live-chat.js';
 import {reviewChanged} from './tasks.js';
 
-bindErrors(() => view(null), () => showAnswerDraft(true), reviewChanged);
+bindErrors(() => view(null), () => showAnswerDraft(true), reviewChanged, removeArticle);
 
 $('siteOrigin').textContent = location.origin;
 if (location.origin === $('genesisLink').origin) {

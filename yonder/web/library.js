@@ -1,6 +1,6 @@
 // Articles, citation previews, questions and answers.
 import {$, text} from './ui.js';
-import {active, api, finish, forgetArticle, hold, member, pageRead, run, write} from './runtime.js';
+import {active, api, finish, forgetArticle, hold, member, pageRead, run, socialButton, write} from './runtime.js';
 import {view} from './account.js';
 import {workEntry} from './cards.js';
 import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions, watchArticle} from './discussions.js';
@@ -8,6 +8,7 @@ import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions, watchAr
 export {showAnswerDraft};
 
 const citationLabels = {none: '未引用文献', published: '来源在架', withdrawn: '来源已撤下，无法核对原文'};
+const relationLabels = {revision: '修订', response: '回应', citation: '普通引用'};
 const missingArticle = '文献不存在或已撤下，请核对本公会的文献 ID 或重新搜索。';
 
 // Only explicit HTTP(S) links are interactive. Never interpret member text as HTML or load images.
@@ -137,7 +138,8 @@ function articleBody(source) {
 }
 
 function appendCitation(card, item, actions) {
-  const label = status => citationLabels[status] + (item.cite_id ? ` · 引用 ${item.cite_id}` : '');
+  const relation = relationLabels[item.relation] || '引用';
+  const label = status => citationLabels[status] + (item.cite_id ? ` · ${relation} ${item.cite_id}` : '');
   const status = text('small', label(item.cite_status));
   card.append(status);
   if (item.cite_status !== 'published') return;
@@ -153,6 +155,7 @@ function appendCitation(card, item, actions) {
     if (actions) active.readingArticle = true;
     const article = await api('article', {article_id: item.cite_id});
     if (!article) {
+      if (actions) removeArticle(item.cite_id);
       status.textContent = label('withdrawn');
       source.remove();
       return citationLabels.withdrawn;
@@ -189,7 +192,10 @@ function bindCitationPreview(input, consent) {
     const article_id = input.value;
     const article = await api('article', {article_id});
     if (input.value !== article_id) return;
-    if (!article) return missingArticle;
+    if (!article) {
+      removeArticle(article_id);
+      return missingArticle;
+    }
     showCitationPreview(preview, article);
   });
   return clear;
@@ -213,14 +219,17 @@ function articleCard(item, open) {
     read.onclick = () => run(() => open(item.article_id));
     const actions = text('div', '', 'row');
     actions.append(read);
-    if (open === readArticle) actions.append(discuss);
+    if (open === readArticle) actions.append(discuss, relationsButton(item.article_id));
     card.append(text('small', citationLabels[item.cite_status]), text('p', item.excerpt), actions);
     return card;
   }
   const actions = text('div', '', 'row');
   const cite = text('button', '引用并写文献');
   cite.onclick = () => editArticle(item.article_id);
-  actions.append(cite, discuss, watchArticle(item.article_id));
+  const relation = item.author === member ? 'revision' : 'response';
+  const publish = text('button', relation === 'revision' ? '另发修订' : '另写回应', 'quiet');
+  publish.onclick = () => editArticle(item.article_id, relation);
+  actions.append(cite, publish, discuss, relationsButton(item.article_id), watchArticle(item.article_id));
   card.append(text('small', `文献 ${item.article_id}`), articleBody(item.body));
   appendCitation(card, item, actions);
   if (item.author === member) {
@@ -256,18 +265,31 @@ $('articleId').oninput = $('discussionId').oninput = event => {
   if (editingDiscussion) $('articleId').value = '';
 };
 
-function removeArticle(id) {
+export function removeArticle(id) {
   forgetArticle(id);
-  $('articles').querySelector(`[data-article="${id}"]`)?.remove();
+  const selector = `[data-article="${id}"]`;
+  $('articles').querySelector(selector)?.remove();
+  if ($('reader').querySelector(selector)) clearReader($('reader'));
   clearArticlePreview();
 }
 
-bindDiscussions({readArticle, articleBody, removeArticle, clear: () => clearReader($('reader'))});
+function beginRead(article = '', id = '') {
+  active.readingArticle = true;
+  clearReader($('reader'));
+  $('articleId').value = article;
+  $('discussionId').value = id;
+}
+
+function show(...nodes) {
+  $('reader').replaceChildren(...nodes);
+  $('reader').hidden = false;
+  $('reader').scrollIntoView();
+}
+
+bindDiscussions({beginRead, show, readArticle, articleBody, removeArticle, relationsButton});
 
 async function readArticle(article_id) {
-  active.readingArticle = true;
-  $('articleId').value = article_id;
-  clearReader($('reader'));
+  beginRead(article_id);
   const article = await api('article', {article_id});
   if (!article) {
     removeArticle(article_id);
@@ -283,9 +305,73 @@ $('findArticle').onsubmit = event => {
 function showArticle(item) {
   clearReader($('reader'));
   $('articleId').value = item.article_id;
-  $('reader').replaceChildren(articleCard(item));
-  $('reader').hidden = false;
-  $('reader').scrollIntoView();
+  if (item.cite_status === 'withdrawn') removeArticle(item.cite_id);
+  show(articleCard(item));
+}
+
+function relationsButton(article_id) {
+  return socialButton('引用关系', () => articleRelations(article_id));
+}
+
+async function articleRelations(article_id, before = 0) {
+  beginRead(article_id);
+  const page = await api('article-relations', {article_id, before});
+  if (!page) {
+    removeArticle(article_id);
+    return missingArticle;
+  }
+  const header = text('div', '', 'row');
+  header.dataset.article = article_id;
+  header.append(text('strong', `文献 ${article_id} · 作者 ${page.author}`),
+    socialButton('阅读全文', () => readArticle(article_id)),
+    socialButton('查看讨论', () => listDiscussions(article_id)),
+    socialButton('刷新至首页', () => articleRelations(article_id)));
+  const source = text('div', '', 'panel entry');
+  source.append(text('strong', '直接来源'));
+  if (page.cite_id) {
+    source.dataset.article = page.cite_id;
+    source.append(text('small', `${relationLabels[page.relation]} ${page.cite_id} · ${citationLabels[page.cite_status]}`));
+    if (page.cite_status === 'withdrawn') removeArticle(page.cite_id);
+    else source.append(text('strong', page.source_title), text('small', `作者 ${page.source_author_id}`),
+      socialButton('查看来源', () => readArticle(page.cite_id)));
+  } else source.append(text('small', citationLabels.none));
+  const list = text('div', '', 'stack');
+  list.append(text('strong', '反向引用 · 仅列直接引用本文的在架文献'));
+  for (const item of page.items) {
+    const card = text('article', '', 'panel entry');
+    card.dataset.article = item.article_id;
+    card.append(text('strong', `${relationLabels[item.relation]} · ${item.title}`),
+      text('small', `文献 ${item.article_id} · 作者 ${item.author} · ${new Date(item.published_at).toLocaleString()}`),
+      socialButton('查看后文', () => readArticle(item.article_id)));
+    list.append(card);
+  }
+  if (!page.items.length) list.append(text('p', before ? '没有更多反向引用。' : '暂无反向引用。'));
+  if (page.next_before) list.append(socialButton('下一页反向引用', () => articleRelations(article_id, page.next_before)));
+  show(header, source, list);
+}
+
+async function revisionUpdates(before = 0) {
+  beginRead();
+  const page = await api('revision-updates', {before});
+  const header = text('div', '', 'row');
+  header.append(text('strong', '修订未读 · 按新文献编号倒序'), socialButton('刷新至首页', () => revisionUpdates()));
+  const list = text('div', '', 'stack');
+  for (const {revision_id, author, published_at, cite_id, cite_status} of page.items) {
+    if (cite_status === 'withdrawn') removeArticle(cite_id);
+    const card = text('article', '', 'panel entry');
+    const actions = text('div', '', 'row');
+    actions.append(socialButton('查看修订', () => readArticle(revision_id)), relationsButton(revision_id),
+      socialButton('确认这一篇', () => {
+        if (!confirm(`确认已读修订 ${revision_id}？仅确认这一篇，在所有设备上生效。`)) return;
+        return write('mark-revision', {revision_id}, () => revisionUpdates(before));
+      }));
+    card.append(text('strong', `修订 ${revision_id}`), text('small', `作者 ${author} · ${new Date(published_at).toLocaleString()}`),
+      text('small', `原文 ${cite_id} · ${citationLabels[cite_status]}`), actions);
+    list.append(card);
+  }
+  if (!page.items.length) list.append(text('p', before ? '没有更多未读修订。' : '暂无修订未读。'));
+  if (page.next_before) list.append(socialButton('下一页修订', () => revisionUpdates(page.next_before)));
+  show(header, text('p', '阅读不标已读。核对后回到「修订未读」，按新文献 ID 逐篇确认。'), list);
 }
 
 function appendArticleHits(list, items, open) {
@@ -310,13 +396,16 @@ async function findArticles(filters = {}, before = 0) {
   });
 }
 $('library').onclick = () => run(() => findArticles());
-$('inboxDiscussions').onclick = () => run(() => {
+$('revisionUpdates').onclick = () => run(() => revisionUpdates());
+function openUpdates(load) {
   view('books');
   $('findArticles').reset();
   $('articles').replaceChildren();
   $('moreArticles').hidden = true;
-  return discussionUpdates();
-});
+  return load();
+}
+$('inboxDiscussions').onclick = () => run(() => openUpdates(discussionUpdates));
+$('inboxRevisions').onclick = () => run(() => openUpdates(revisionUpdates));
 $('findArticles').onsubmit = event => {
   event.preventDefault();
   const filters = {};
@@ -332,8 +421,12 @@ function setCitation(input, id) {
   return true;
 }
 
-function editArticle(citeId) {
-  if (citeId && !setCitation($('citeId'), citeId)) return;
+function editArticle(citeId, relation = '') {
+  if (citeId) {
+    if (!setCitation($('citeId'), citeId)) return;
+    $('articleRelation').value = relation;
+  }
+  $('citeId').required = Boolean($('articleRelation').value);
   clearArticlePreview();
   $('shareArticle').checked = false;
   $('articleForm').hidden = false;
@@ -348,12 +441,15 @@ $('writeLesson').onclick = () => run(async () => {
 });
 $('closeArticle').onclick = () => { $('articleForm').hidden = true; };
 $('articleForm').oninput = event => {
+  if (event.target === $('articleRelation')) $('citeId').required = Boolean(event.target.value);
   if (event.target !== $('shareArticle')) $('shareArticle').checked = false;
 };
 $('articleForm').onsubmit = event => {
   event.preventDefault();
   const data = {title: $('articleTitle').value, body: $('articleBody').value, share_with_guild: $('shareArticle').checked};
   if ($('citeId').value) data.cite_id = $('citeId').value;
+  if ($('articleRelation').value) data.relation = $('articleRelation').value;
+  $('shareArticle').checked = false;
   run(() => write('publish-article', data, async receipt => {
     $('articleForm').reset();
     $('articleForm').hidden = true;

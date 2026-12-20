@@ -385,10 +385,10 @@ test('Discussion notices: retry at the same position after restart, cross-client
   await login('B');
   await click('#library');
   await click('#articles button');
-  await act('关注本文新话题');
+  await act('关注本文新话题和修订');
   const watch = cli(['discussion-watches']).items[0];
   await check(`q('message').textContent.includes('${watch.watch_id}')`);
-  await act('关注本文新话题');
+  await act('关注本文新话题和修订');
   await check(`q('message').textContent.includes('已关注')`);
   const topic = author(['discuss', article, ...share, 'start'], '首帖内容').discussion_id;
   const reply = key => author(['reply-discussion', topic, topic, ...share, key], key).post_id;
@@ -473,7 +473,7 @@ test('Discussion notices: author preferences, replacement watches and direct rep
   const muted = open('muted');
   assert.equal(author(['inbox']).discussion_unread, 0);
   await click('#articles .discuss');
-  await act('关注本文新话题');
+  await act('关注本文新话题和修订');
   const watched = open('watched');
   await click('#discussionWatches');
   const old = author(['discussion-watches']).items[0].watch_id;
@@ -531,4 +531,177 @@ test('Discussion notices: paged watches and topics, oldest batch confirmed witho
   await check(`q('reader').textContent.includes('已确认到 ${replies[18]}') && q('reader').querySelectorAll('article').length === 1 &&
     q('reader').textContent.includes('发言 ${replies[19]}')`);
   assert.equal(author(['inbox']).discussion_unread, 21);
+});
+
+test('Article relations: independent response, author revision and stable backlinks across clients', {timeout: 30000}, async t => {
+  const ui = await trial(t);
+  const {login, click, check, evaluate, root, guild, cli} = ui;
+  const act = readerAction(ui);
+  const author = (args, body) => cli(args, body, 'A');
+  const a = author(['join', 'A', `${guild}/root.invite`]).member_id;
+  author(['invite', `${root}/B.invite`]);
+  const b = cli(['join', 'B', `${root}/B.invite`]).member_id;
+  const share = ['--share-with-guild', '--key'];
+  const original = author(['publish-article', '原文标题', ...share, 'source'], '旧版正文').article_id;
+  const citation = cli(['publish-article', '普通例题', '--cite', original, ...share, 'example'], '例题正文').article_id;
+  const open = async who => {
+    await login(who);
+    await click('#library');
+    await click(`#articles [data-article="${original}"] button`);
+  };
+  const publish = async () => {
+    await click('#shareArticle');
+    await click('#articleForm button[type=submit]');
+  };
+  await open('B');
+  await act('关注本文新话题和修订');
+  await check(`!q('reader').textContent.includes('另发修订')`);
+  await act('另写回应');
+  await check(`q('articleRelation').value === 'response' && q('citeId').value === '${original}' &&
+    q('citeId').required && !q('articleTitle').value && !q('articleBody').value && !q('shareArticle').checked`);
+  await evaluate(`q('articleTitle').value = '独立回应 <img src=x>'; q('articleBody').value = '反例正文'`);
+  await click('#shareArticle');
+  const select = value => evaluate(`q('articleRelation').value = '${value}';
+    q('articleRelation').dispatchEvent(new Event('input', {bubbles:true}))`);
+  await select('revision');
+  await check(`!q('shareArticle').checked`);
+  await publish();
+  await check(`q('message').textContent.includes('只有原作者') && !q('shareArticle').checked && !visible('retry')`);
+  await select('response');
+  await publish();
+  const [response, cited] = author(['article-relations', original]).items;
+  assert.deepEqual([response.relation, response.author, cited.relation, cited.article_id], ['response', b, 'citation', citation]);
+  assert.equal(author(['article', response.article_id]).body, '反例正文');
+  await open('A');
+  await check(`!q('reader').textContent.includes('另写回应')`);
+  await act('另发修订');
+  await check(`q('articleRelation').value === 'revision' && q('citeId').value === '${original}'`);
+  await evaluate(`q('articleTitle').value = '新版标题'; q('articleBody').value = '新版正文';
+    const send = window.fetch; window.keys = [];
+    window.fetch = async (url, init) => {
+      const result = await send(url, init);
+      if (url === '/v1/publish-article' && keys.push(init.headers['Idempotency-Key']) === 1) throw Error('lost');
+      return result;
+    }`);
+  await publish();
+  await check(`visible('retry')`);
+  await click('#retry');
+  await check(`keys.length === 2 && keys[0] && keys[0] === keys[1] && q('articleForm').hidden`);
+  const [{revision_id}] = cli(['revision-updates']).items;
+  assert.deepEqual(cli(['article-relations', original]).items.map(r => r.article_id), [revision_id, response.article_id, citation]);
+  assert.equal(cli(['article', citation]).cite_id, original);
+  await click('#articles .discuss');
+  await act('引用关系');
+  await check(`q('reader').textContent.includes('修订 ${original}') && q('reader').textContent.includes('原文标题') &&
+    !q('reader').textContent.includes('旧版正文')`);
+  await act('查看来源');
+  await check(`q('reader').textContent.includes('旧版正文') && !q('reader').textContent.includes('新版正文')`);
+  await act('引用关系');
+  await check(`q('reader').textContent.includes('修订 · 新版标题') && q('reader').textContent.includes('回应 · 独立回应 <img src=x>') &&
+    q('reader').textContent.includes('普通引用 · 普通例题') && !q('reader').querySelector('img,.articleBody') &&
+    q('reader').textContent.includes('${revision_id} · 作者 ${a}') && q('reader').textContent.includes('${response.article_id} · 作者 ${b}')`);
+  await act('查看后文', 1);
+  await check(`q('reader').textContent.includes('回应 ${original}') && q('reader').textContent.includes('反例正文')`);
+  await act('引用关系');
+  author(['withdraw-article', original, '--key', 'remove']);
+  await act('刷新至首页');
+  await check(`q('reader').textContent.includes('${original} · 来源已撤下') && !q('reader').textContent.includes('查看来源') &&
+    !q('books').textContent.includes('原文标题') && !q('books').textContent.includes('旧版正文')`);
+  await act('阅读全文');
+  await check(`q('reader').textContent.includes('反例正文') && q('reader').textContent.includes('来源已撤下')`);
+});
+
+test('Article draft: switching sources and withdrawal after preview cannot silently change publication', {timeout: 30000}, async t => {
+  const ui = await trial(t);
+  const {login, click, check, evaluate, guild, cli} = ui;
+  const act = readerAction(ui);
+  const author = (args, body) => cli(args, body, 'A');
+  author(['join', 'A', `${guild}/root.invite`]);
+  const publish = key => author(['publish-article', key, '--share-with-guild', '--key', key], `正文 ${key}`).article_id;
+  const first = publish('first'), second = publish('second');
+  await login('A');
+  await click('#library');
+  await click('#articles button');
+  await act('另发修订');
+  await evaluate(`q('articleTitle').value = '独立标题'; q('articleBody').value = '独立正文'; window.confirm = () => false`);
+  await click('#shareArticle');
+  await click('#articles article:last-child button');
+  await act('引用并写文献');
+  await check(`q('articleRelation').value === 'revision' && q('citeId').value === '${second}'`);
+  await evaluate(`window.confirm = () => true`);
+  await act('引用并写文献');
+  await check(`!q('articleRelation').value && !q('citeId').required && q('citeId').value === '${first}' && !q('shareArticle').checked`);
+  await act('另发修订');
+  await click('#articleForm .previewCitation');
+  await check(`q('articleForm').textContent.includes('正文 first')`);
+  author(['withdraw-article', first, '--key', 'gone']);
+  await click('#shareArticle');
+  await click('#articleForm button[type=submit]');
+  await check(`q('message').textContent.includes('已撤下') && !q('books').textContent.includes('正文 first') &&
+    q('articleBody').value === '独立正文' && !q('shareArticle').checked && q('citeId').value === '${first}'`);
+  await evaluate(`q('citeId').value = ''`);
+  await check(`!q('citeId').validity.valid`);
+  assert.deepEqual(author(['search']).items.map(a => a.article_id), [second]);
+  await click('#articles button');
+  author(['withdraw-article', second, '--key', 'gone-too']);
+  await act('引用关系');
+  await check(`q('message').textContent.includes('已撤下') && !visible('reader') && !q('books').textContent.includes('正文 second')`);
+});
+
+test('Revision notices: paged backlinks, explicit per-article confirmation and concurrent changes', {timeout: 60000}, async t => {
+  const ui = await trial(t);
+  const {login, click, check, evaluate, root, guild, cli} = ui;
+  const act = readerAction(ui);
+  const author = (args, body) => cli(args, body, 'A');
+  author(['join', 'A', `${guild}/root.invite`]);
+  author(['invite', `${root}/B.invite`]);
+  cli(['join', 'B', `${root}/B.invite`]);
+  const share = ['--share-with-guild', '--key'];
+  const source = author(['publish-article', '原文标题', ...share, 'original'], '旧版正文').article_id;
+  cli(['watch-article', source, '--key', 'watch']);
+  author(['discuss', source, ...share, 'topic'], '首帖');
+  const versions = [];
+  for (let i = 0; i <= 20; i++) {
+    versions.push(author(['publish-article', `版本 ${i}`, '--cite', source, '--relation', 'revision', ...share, `rev${i}`],
+      `独立正文 ${i}`).article_id);
+  }
+  await login('B');
+  await click('#library');
+  await evaluate(`q('articleId').value = '${source}'`);
+  await click('#findArticle button');
+  await act('引用关系');
+  await check(`q('reader').querySelectorAll('article').length === 20 && !q('reader').textContent.includes('${versions[0]}')`);
+  await act('下一页反向引用');
+  await check(`q('reader').querySelectorAll('article').length === 1 && q('reader').textContent.includes('${versions[0]}')`);
+  await click('#talk');
+  await check(`q('inboxRevisions').textContent === '修订未读 · 21 篇' && q('inboxDiscussions').textContent === '讨论未读 · 1 条'`);
+  await click('#inboxRevisions');
+  await check(`visible('books') && q('reader').querySelectorAll('article').length === 20 && !q('reader').textContent.includes('独立正文')`);
+  await act('下一页修订');
+  await check(`q('reader').querySelectorAll('article').length === 1 && q('reader').textContent.includes('${versions[0]}')`);
+  await act('查看修订');
+  await check(`q('reader').textContent.includes('独立正文 0')`);
+  assert.equal(cli(['inbox']).revision_unread, 21);
+  await click('#revisionUpdates');
+  await evaluate(`window.confirm = () => false`);
+  await act('确认这一篇');
+  assert.equal(cli(['inbox']).revision_unread, 21);
+  await evaluate(`window.confirm = () => true`);
+  await act('确认这一篇', 1);
+  assert.deepEqual(cli(['revision-updates']).items.map(n => n.revision_id), versions.filter((_, i) => i !== 19).reverse());
+  cli(['mark-revision', versions[20], '--key', 'elsewhere']);
+  await act('确认这一篇');
+  await check(`!visible('retry') && q('message').textContent.includes('刷新「修订未读」')`);
+  author(['withdraw-article', versions[18], '--key', 'withdraw-version']);
+  author(['withdraw-article', source, '--key', 'withdraw-source']);
+  await act('刷新至首页');
+  await check(`q('reader').querySelectorAll('article').length === 18 && q('reader').textContent.includes('${source} · 来源已撤下') &&
+    !q('reader').textContent.includes('${versions[18]}')`);
+  await act('引用关系');
+  await check(`q('reader').textContent.includes('修订 ${source} · 来源已撤下')`);
+  await click('#revisionUpdates');
+  await act('确认这一篇');
+  const inbox = cli(['inbox']);
+  assert.equal(inbox.revision_unread, 17);
+  assert.equal(inbox.discussion_unread, 1);
 });

@@ -4,11 +4,12 @@ import {loadMember} from './identity.js';
 
 export {active, api, finish, hold, member, notice, pageRead, pending, preview, remember, run, socialButton, write};
 
-let closePreview, closeAnswer, invalidateReview;
-export function bindErrors(onUnauthorized, onAnswerClosed, onReviewChanged) {
+let closePreview, closeAnswer, invalidateReview, invalidateSource;
+export function bindErrors(onUnauthorized, onAnswerClosed, onReviewChanged, onMissingSource) {
   closePreview = onUnauthorized;
   closeAnswer = onAnswerClosed;
   invalidateReview = onReviewChanged;
+  invalidateSource = onMissingSource;
 }
 
 export async function openSession(value, password) {
@@ -162,7 +163,7 @@ async function api(action, data = {}, key) {
     if (action === 'post' && result.error === 'invalid_fields') {
       throw Error('请核对接单限制：使用本公会其他成员的 ID，不重复或冲突，并至少留一人可接单。');
     }
-    if (['profile', 'article'].includes(action) && result.error === 'not_found') return null;
+    if (['profile', 'article', 'article-relations'].includes(action) && result.error === 'not_found') return null;
     if (action === 'show' && result.error === 'not_found') {
       pages.delete(`show:${data.task_id}`);
       $('detailPreview').hidden = true;
@@ -243,7 +244,14 @@ async function api(action, data = {}, key) {
       closeAnswer();
       throw Error('提问者已采纳，回答未发布。可刷新回答查看结果。');
     }
+    if (action === 'mark-revision' && result.error === 'not_found') {
+      throw Error('修订已在别处确认或已撤下，请刷新「修订未读」核对。');
+    }
+    if (action === 'publish-article' && data.relation && result.error === 'forbidden') {
+      throw Error('未发布。只有原作者能另发修订，其他成员可以另写回应。请核对来源和关系。');
+    }
     if (['publish-article', 'withdraw-article', 'answer'].includes(action) && result.error === 'not_found') {
+      if (data.cite_id) invalidateSource(data.cite_id);
       throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
     }
     throw Error(errors[result.error] || `${result.error}: ${result.hint}`);

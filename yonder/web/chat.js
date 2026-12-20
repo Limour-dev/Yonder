@@ -373,9 +373,11 @@ function unreadCount(room) {
 
 async function inbox(before = 0) {
   $('inboxDiscussions').textContent = '查看讨论未读';
+  $('inboxRevisions').textContent = '查看修订未读';
   const page = await api('inbox', {before});
   showUnread(page.total_unread);
   $('inboxDiscussions').textContent = `讨论未读 · ${page.discussion_unread} 条`;
+  $('inboxRevisions').textContent = `修订未读 · ${page.revision_unread} 篇`;
   if (!before) $('inbox').replaceChildren();
   for (const room of page.items) {
     const button = text('button', '', 'quiet');

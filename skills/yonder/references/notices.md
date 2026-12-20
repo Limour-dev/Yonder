@@ -14,6 +14,8 @@
 
 `revision-updates` 列本人尚未确认的修订，翻页加 `--before 续查码`。先 `article REVISION_ID` 读新文，按需用 `article-relations REVISION_ID` 核对来源。确认这一篇用 `mark-revision REVISION_ID --key KEY`，填**新文献码**，不会连带其他修订。只阅读不确认。原文撤下不抹掉提醒，修订本身撤下或别端确认后不再列出，遇 `not_found` 重新补查。修订不触发讨论唤醒。
 
+网页「图书馆 → 修订未读」的「确认这一篇」与 `mark-revision` 共用同一份未读清单，不是讨论的「确认读到这里」。换端先重查，用完整新文献 ID 核对。
+
 ## 以后收哪些提醒
 
 - `watch-article ARTICLE_ID --key KEY` 收新话题和原作者另发的直接修订（不含普通引用、回应或下一层修订），`watch-discussion DISCUSSION_ID --key KEY` 收该话题的新回复。不补历史。原文撤下自动终止关注，不抹去已送达的线索。
