@@ -202,6 +202,12 @@ async function api(action, data = {}, key) {
     if (['space-message', 'space-messages', 'send-space'].includes(action) && result.error === 'not_found') {
       throw Error('空间或留言不可见，请从「我加入的」重新查阅。');
     }
+    if (action.includes('discuss') && result.error === 'not_found') {
+      if (action === 'discussions') return null; // The article has left the library.
+      if (action === 'withdraw-discussion-post') throw Error('请核对发言是否仍可见且由本人发布。');
+      if (key) throw Error('未发布。请刷新核对原文、回复对象及引用是否仍可见。');
+      throw Error('未找到话题或发言，请核对本公会的编号和查询类型。');
+    }
     if ((action === 'message' || data.reply_to_id) && result.error === 'not_found') {
       throw Error('本会话中找不到原消息，请核对会话和消息编号。');
     }
@@ -282,6 +288,13 @@ function remember(key, page) {
   pages.delete(key);
   pages.set(key, snapshot);
   if (pages.size > 24) pages.delete(pages.keys().next().value);
+}
+
+export function forgetArticle(id) {
+  // Do not preview a search result after a reader has learned of its withdrawal.
+  for (const [key, page] of pages) {
+    if (page.items?.some(item => item.article_id === id)) pages.delete(key);
+  }
 }
 
 function preview(key) {

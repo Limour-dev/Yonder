@@ -1,8 +1,9 @@
 // Articles, citation previews, questions and answers.
 import {$, text} from './ui.js';
-import {active, api, finish, hold, member, pageRead, run, write} from './runtime.js';
+import {active, api, finish, forgetArticle, hold, member, pageRead, run, write} from './runtime.js';
 import {view} from './account.js';
 import {workEntry} from './cards.js';
+import {bindDiscussions, closeDraft, listDiscussions} from './discussions.js';
 
 export {showAnswerDraft};
 
@@ -199,24 +200,35 @@ const clearAnswerPreview = bindCitationPreview($('answerCite'), $('shareAnswer')
 
 function articleCard(item, open) {
   const card = text('article', '', 'panel entry');
+  card.dataset.article = item.article_id;
+  const discuss = text('button', '查看讨论', 'quiet discuss');
+  discuss.onclick = () => run(() => listDiscussions(item.article_id));
   card.append(text('strong', item.title), text('small', `作者 ${item.author} · ${new Date(item.published_at).toLocaleString()}`));
+  if (!open || open === readArticle) {
+    const last = item.last_discussion_at ? ` · 最近讨论 ${new Date(item.last_discussion_at).toLocaleString()}` : '';
+    card.append(text('small', `${item.discussion_count} 个话题 · ${item.reply_count} 条回复${last}`));
+  }
   if (open) {
     const read = text('button', '阅读全文', 'quiet');
     read.onclick = () => run(() => open(item.article_id));
-    card.append(text('small', citationLabels[item.cite_status]), text('p', item.excerpt), read);
+    const actions = text('div', '', 'row');
+    actions.append(read);
+    if (open === readArticle) actions.append(discuss);
+    card.append(text('small', citationLabels[item.cite_status]), text('p', item.excerpt), actions);
     return card;
   }
   const actions = text('div', '', 'row');
   const cite = text('button', '引用并写文献');
   cite.onclick = () => editArticle(item.article_id);
-  actions.append(cite);
+  actions.append(cite, discuss);
   card.append(text('small', `文献 ${item.article_id}`), articleBody(item.body));
   appendCitation(card, item, actions);
   if (item.author === member) {
     const withdraw = text('button', '撤下文献', 'quiet');
     withdraw.onclick = () => {
-      if (!confirm(`撤下文献 ${item.article_id}？将停止展示和检索，不能收回副本或引用。`)) return;
+      if (!confirm(`撤下文献 ${item.article_id}？将停止展示和检索，不撤下讨论，不能收回副本或引用。`)) return;
       run(() => write('withdraw-article', {article_id: item.article_id}, async receipt => {
+        clearArticlePreview();
         clearReader($('reader'));
         $('articles').replaceChildren();
         await findArticles();
@@ -229,20 +241,38 @@ function articleCard(item, open) {
   return card;
 }
 
-function clearReader(reader) {
+function clearReader(reader, keepDiscussionId = false) {
+  if (reader === $('reader')) {
+    closeDraft();
+    if (!keepDiscussionId) $('discussionId').value = '';
+  }
   reader.replaceChildren();
   reader.hidden = true;
 }
-$('articleId').oninput = () => {
-  if (active?.readingArticle) finish(active);
-  clearReader($('reader'));
+$('articleId').oninput = $('discussionId').oninput = event => {
+  if (active?.readingArticle && !active.exclusive) finish(active);
+  const editingDiscussion = event.target === $('discussionId');
+  clearReader($('reader'), editingDiscussion);
+  if (editingDiscussion) $('articleId').value = '';
 };
+
+function removeArticle(id) {
+  forgetArticle(id);
+  $('articles').querySelector(`[data-article="${id}"]`)?.remove();
+  clearArticlePreview();
+}
+
+bindDiscussions({readArticle, articleBody, removeArticle, clear: () => clearReader($('reader'))});
 
 async function readArticle(article_id) {
   active.readingArticle = true;
+  $('articleId').value = article_id;
   clearReader($('reader'));
   const article = await api('article', {article_id});
-  if (!article) return missingArticle;
+  if (!article) {
+    removeArticle(article_id);
+    return missingArticle;
+  }
   showArticle(article);
 }
 $('findArticle').onsubmit = event => {
@@ -251,6 +281,7 @@ $('findArticle').onsubmit = event => {
 };
 
 function showArticle(item) {
+  clearReader($('reader'));
   $('articleId').value = item.article_id;
   $('reader').replaceChildren(articleCard(item));
   $('reader').hidden = false;

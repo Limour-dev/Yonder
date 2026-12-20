@@ -35,7 +35,7 @@ ASSETS = {
     '/': ('index.html', 'text/html; charset=utf-8'),
     **{f'/{name}.js': (f'{name}.js', 'text/javascript; charset=utf-8') for name in (
         'app', 'identity', 'mldsa', 'library', 'spaces', 'experiments', 'windows', 'peers', 'polls', 'chat', 'live-chat', 'market',
-        'memory', 'tasks', 'listings', 'cards', 'account', 'ui', 'runtime',
+        'discussions', 'memory', 'tasks', 'listings', 'cards', 'account', 'ui', 'runtime',
     )},
     '/style.css': ('style.css', 'text/css; charset=utf-8'),
     '/horizon.svg': ('horizon.svg', 'image/svg+xml'),

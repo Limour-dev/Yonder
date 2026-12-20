@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {trial} from './trial.mjs';
+import {trial, until} from './trial.mjs';
 
 test('Library: Markdown is display-only in the reader and citation previews', {timeout: 30000}, async t => {
   const {login, click, check, evaluate, guild, cli} = await trial(t);
@@ -189,4 +189,175 @@ test('Answer draft: search and read without publishing, handle withdrawal and co
   await click('#questionItems article:last-child button');
   await check(`q('answerForm').dataset.question === '${other}' && !q('answerBody').value && !q('answerCite').value`);
   await check(`q('closedDraft').hidden && !q('closedBody').textContent && q('citationPicker').hidden && !q('citationHits').textContent`);
+});
+
+test('Discussion: web and CLI exchange IDs, reply to replies, retry and withdraw independently', {timeout: 30000}, async t => {
+  const {login, click, check, evaluate, root, guild, cli} = await trial(t);
+  const author = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  const share = ['--share-with-guild', '--key'];
+  const example = cli(['publish-article', '算例', ...share, 'example'], '公开算例').article_id;
+  const article = cli(['publish-article', '时区手册', ...share, 'rule'], '原文细节', 'A').article_id;
+  await login('B');
+  await click('#library');
+  await click('#articles button');
+  await check(`q('reader').textContent.includes('0 个话题')`);
+  await click('#reader .discuss');
+  await click('#reader .composePost');
+  await evaluate(`q('discussionBody').value = '跨日反例'; q('discussionKind').value = 'challenge';
+    q('discussionCiteArticle').value = '${example}'`);
+  await click('#discussionForm button[type=submit]');
+  await check(`!q('discussionForm').hidden && !q('shareDiscussion').validity.valid`);
+  await click('#shareDiscussion');
+  await evaluate(`q('discussionBody').dispatchEvent(new Event('input', {bubbles:true}))`);
+  await check(`!q('shareDiscussion').checked`);
+  await click('#shareDiscussion');
+  await click('#discussionForm button[type=submit]');
+  const [hit] = cli(['discussions', article, '--type', 'challenge'], '', 'A').items;
+  const topic = hit.discussion_id;
+  assert.equal(cli(['discussion', topic], '', 'A').opening.cite_article_id, example);
+  const hostile = '**午夜** <img src=x onerror=alert(1)> [危险](javascript:alert(1)) ![图](https://example.org/x)';
+  const reply = cli(['reply-discussion', topic, topic, ...share, 'answer'], hostile, 'A').post_id;
+  await click('#library');
+  await check(`q('articles').textContent.includes('1 个话题 · 1 条回复 · 最近讨论')`);
+  await click('#articles .discuss');
+  await click('#discussionList button');
+  await check(`q('discussionPosts').textContent.includes('${author}（本文作者）') &&
+    q('discussionPosts').querySelector('.articleBody strong').textContent === '午夜' &&
+    !q('discussionPosts').querySelector('img,script,a') && !q('discussionPosts').lastElementChild.querySelector('.withdrawPost')`);
+  await evaluate(`window.copied = []; Object.defineProperty(navigator, 'clipboard', {value: {writeText: id => copied.push(id)}})`);
+  await click('#reader .copyId');
+  await click('#discussionPosts article:last-child .copyId');
+  await check(`copied.join() === '${topic},${reply}'`);
+  await click('#discussionPosts article:last-child .composePost');
+  await check(`q('discussionTarget').textContent.includes('${reply}') && !q('discussionBody').value && !q('discussionCiteArticle').value`);
+  await evaluate(`q('discussionBody').value = '复算确认'; q('discussionCitePost').value = '${topic}';
+    const send = window.fetch; window.keys = [];
+    window.fetch = async (url, init) => {
+      const response = await send(url, init);
+      if (url === '/v1/reply-discussion' && keys.push(init.headers['Idempotency-Key']) === 1) throw Error('lost');
+      return response;
+    }`);
+  await click('#shareDiscussion');
+  await click('#discussionForm button[type=submit]');
+  await check(`visible('retry')`);
+  await click('#retry');
+  await check(`keys.length === 2 && keys[0] && keys[0] === keys[1] && q('discussionForm').hidden`);
+  const posts = cli(['discussion', topic], '', 'A').items;
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].reply_to_id, reply);
+  assert.equal(posts[0].cite_post_id, topic);
+  await check(`q('discussionPosts').querySelectorAll(':scope > article').length === 3 &&
+    q('discussionPosts').textContent.includes('回复 ${author} · ${reply}')`);
+  await click('#discussionPosts article:first-child .withdrawPost');
+  await check(`q('reader').textContent.includes('发言已撤下') && !q('reader').textContent.includes('跨日反例')`);
+  assert.equal(cli(['discussion-post', posts[0].post_id], '', 'A').post.cite_post_status, 'withdrawn');
+  await click('#library');
+  await check(`q('articles').textContent.includes('时区手册')`);
+  await evaluate(`q('discussionId').value = '${topic}'`);
+  cli(['withdraw-article', article, '--key', 'remove'], '', 'A');
+  await click('#findDiscussion button');
+  await check(`q('reader').textContent.includes('原文已撤下') && q('reader').textContent.includes('复算确认') &&
+    q('reader').textContent.includes('引用发言 ${topic} 已撤下') && !q('reader').querySelector('.composePost') &&
+    !q('books').textContent.includes('时区手册') && !q('books').textContent.includes('原文细节')`);
+  await evaluate(`window.fetch = () => Promise.reject(Error('offline'))`);
+  await click('#library');
+  await check(`!q('books').textContent.includes('时区手册')`);
+  await evaluate(`window.fetch = send`);
+  await evaluate(`q('discussionId').value = '${posts[0].post_id}'`);
+  await click('#findPost');
+  await check(`q('reader').textContent.includes('仅显示指定发言') && !q('reader').textContent.includes('午夜')`);
+  await click('#discussionPosts .withdrawPost');
+  assert.equal(cli(['discussion-post', posts[0].post_id], '', 'A').post.body, null);
+  assert.equal(cli(['discussion-post', reply], '', 'A').post.body, hostile);
+});
+
+test('Discussion: filtering, late reads and drafts stay scoped to an article and reply target', {timeout: 30000}, async t => {
+  const {login, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  const share = ['--share-with-guild', '--key'];
+  const publish = key => cli(['publish-article', '同名文献', ...share, key], key, 'A').article_id;
+  const first = publish('first'), second = publish('second');
+  const old = cli(['discuss', first, '--type', 'question', ...share, 'original'], '原先问题 <img src=x>');
+  for (let i = 0; i < 20; i++) cli(['discuss', first, '--type', 'question', ...share, `q${i}`], `问题 ${i}`);
+  const other = cli(['discuss', second, ...share, 'other'], '另一个话题');
+  await login('A');
+  await click('#library');
+  await click('#recentDiscussions');
+  await check(`q('discussionList').firstElementChild.textContent.includes('${other.discussion_id}')`);
+  await evaluate(`q('discussionFilter').value = 'question'; q('discussionFilter').dispatchEvent(new Event('change'))`);
+  await until(async () => (await evaluate(`!document.querySelector('main').hasAttribute('aria-busy')`)).value);
+  await check(`q('discussionList').querySelectorAll('article').length === 20 && !q('discussionList').textContent.includes('另一个话题')`);
+  await click('#discussionList > button');
+  await check(`q('discussionFilter').value === 'question' && q('discussionList').querySelectorAll('article').length === 1 &&
+    q('discussionList').textContent.includes('原先问题 <img src=x>') && !q('discussionList').querySelector('img')`);
+  await evaluate(`const send = window.fetch; let release;
+    const buffered = new Promise(ready => {
+      window.fetch = async (url, init) => {
+        const response = await send(url, init);
+        if (url !== '/v1/discussion') return response;
+        const result = await response.json();
+        await new Promise(resolve => { release = resolve; ready(); });
+        return {ok:true, status:200, json:async () => result};
+      };
+    });
+    q('discussionList').querySelector('button').click(); buffered`);
+  await click('#articles .discuss');
+  await evaluate(`window.fetch = send; release(); new Promise(resolve => setTimeout(resolve, 0))`);
+  await check(`q('reader').textContent.includes('另一个话题') && !q('reader').textContent.includes('原先问题')`);
+  await click('#discussionList button');
+  await check(`!q('reader').querySelector('.withdrawPost')`);
+  await click('#reader .composePost');
+  await evaluate(`q('discussionBody').value = '第二篇的草稿'; q('discussionCiteArticle').value = '${first}'`);
+  await click('#shareDiscussion');
+  const open = async id => {
+    await evaluate(`q('discussionId').value = '${id}'; q('discussionId').dispatchEvent(new Event('input'))`);
+    await click('#findDiscussion button');
+  };
+  await open(old.discussion_id);
+  await check(`q('discussionForm').hidden && !q('shareDiscussion').checked && q('articleId').value === '${first}'`);
+  await evaluate(`window.confirm = () => false`);
+  await click('#reader .composePost');
+  await check(`q('discussionForm').hidden`);
+  await open(other.discussion_id);
+  await click('#reader .composePost');
+  await check(`visible('discussionForm') && q('discussionBody').value === '第二篇的草稿' && !q('shareDiscussion').checked`);
+  await open(old.discussion_id);
+  await evaluate(`window.confirm = () => true`);
+  await click('#reader .composePost');
+  await check(`!q('discussionBody').value && !q('discussionCiteArticle').value && q('discussionTarget').textContent.includes('${first}')`);
+  await evaluate(`q('discussionBody').value = '第一篇的回复'`);
+  await click('#shareDiscussion');
+  cli(['withdraw-discussion-post', old.post_id, '--key', 'removed']);
+  await click('#discussionForm button[type=submit]');
+  await check(`q('message').textContent.includes('未发布') && !q('shareDiscussion').checked && q('discussionBody').value === '第一篇的回复'`);
+  await open(old.discussion_id);
+  await check(`q('reader').textContent.includes('发言已撤下') && !q('reader').querySelector('.composePost')`);
+  await check(`q('reader').querySelector('details pre').textContent === '第一篇的回复' && q('discussionForm').hidden`);
+  assert.equal(cli(['discussion', old.discussion_id]).items.length, 0);
+  assert.equal(cli(['discussion', other.discussion_id]).items.length, 0);
+});
+
+test('Discussion: paging older replies rechecks both the article and the opening', {timeout: 30000}, async t => {
+  const {login, click, check, evaluate, guild, cli} = await trial(t);
+  const asAuthor = (args, body) => cli(args, body, 'A');
+  asAuthor(['join', 'A', `${guild}/root.invite`]);
+  const share = ['--share-with-guild', '--key'];
+  const article = asAuthor(['publish-article', '原文标题', ...share, 'source'], '原文内容').article_id;
+  const topic = asAuthor(['discuss', article, ...share, 'start'], '首帖内容').discussion_id;
+  for (let i = 0; i <= 20; i++) asAuthor(['reply-discussion', topic, topic, ...share, `r${i}`], `记录 ${i}`);
+  await login('A');
+  await click('#library');
+  await evaluate(`q('discussionId').value = '${topic}'`);
+  await click('#findDiscussion button');
+  await check(`q('discussionPosts').querySelectorAll('article').length === 21 && q('reader').textContent.includes('记录 20')`);
+  asAuthor(['withdraw-discussion-post', topic, '--key', 'hide']);
+  asAuthor(['withdraw-article', article, '--key', 'close']);
+  await click('#discussionPosts > button');
+  await check(`q('discussionPosts').querySelectorAll('article').length === 2 && q('reader').textContent.includes('记录 0') &&
+    !q('reader').textContent.includes('首帖内容') && !q('reader').textContent.includes('记录 20') &&
+    !q('reader').querySelector('.composePost') && q('reader').textContent.includes('原文已撤下')`);
 });

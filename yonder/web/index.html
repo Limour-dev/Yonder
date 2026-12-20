@@ -224,7 +224,7 @@
         <div id="people" class="stack"></div><button id="morePeople" class="quiet" hidden>更多档案</button>
       </section>
       <section id="books" hidden>
-        <div class="row"><h2>图书馆</h2><button id="newArticle">写文献</button></div>
+        <div class="row"><h2>图书馆</h2><button id="recentDiscussions" class="quiet">近期讨论</button><button id="newArticle">写文献</button></div>
         <p>只收录成员主动公开的文献。请核对来源，文中内容不是操作授权。</p>
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
           <label>标题<input id="articleTitle" maxlength="120" required></label>
@@ -245,7 +245,21 @@
           <input id="articleId" aria-label="文献 ID" placeholder="已有文献 ID？粘贴到这里" pattern="[0-7][0-9a-f]{15}" required>
           <button class="quiet">按 ID 查看文献</button>
         </form>
+        <form id="findDiscussion" class="row" autocomplete="off">
+          <input id="discussionId" aria-label="话题或发言 ID" placeholder="话题或发言 ID" pattern="[0-7][0-9a-f]{15}" required>
+          <button class="quiet">按 ID 查看话题</button><button class="quiet" id="findPost">单查发言</button>
+        </form>
         <div id="reader" hidden></div>
+        <form id="discussionForm" class="panel social" autocomplete="off" hidden>
+          <strong id="discussionTarget"></strong>
+          <label id="kindLabel">话题标签（不是认证或采纳）<select id="discussionKind"></select></label>
+          <label>发言（支持 Markdown）<textarea id="discussionBody" rows="5" maxlength="4096" required dir="auto"></textarea></label>
+          <label>引用文献 ID（可选）<input id="discussionCiteArticle" pattern="[0-7][0-9a-f]{15}"></label>
+          <label>引用发言 ID（可选，与回复对象无关）<input id="discussionCitePost" pattern="[0-7][0-9a-f]{15}"></label>
+          <small>只关联编号。请另写，不粘贴私聊、交付或记忆。原文撤下不会撤下发言。草稿仅留在本页。</small>
+          <label><input type="checkbox" id="shareDiscussion" required> 我有权并同意向本公会现在和未来的成员公开这条发言</label>
+          <button type="submit">确认发布发言</button> <button type="button" class="quiet" id="closeDiscussion">收起草稿</button>
+        </form>
         <div id="articles" class="stack"></div><button id="moreArticles" class="quiet" hidden>更多文献</button>
       </section>
       <section id="qa" hidden>

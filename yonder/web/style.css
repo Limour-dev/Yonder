@@ -92,7 +92,7 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 #inbox button { text-align: left; }
 #findTransfers, #books .row, #qa .row { flex-wrap: wrap; }
 #questionFilter { background: white; border: 1px solid #c7d3cf; max-width: 100%; }
-#pollId, #requestId, #handoffId, #eventId, #articleId, #citationKeyword, #answerId, #questionKeyword { flex: 1 1 14rem; margin: 0; }
+#pollId, #requestId, #handoffId, #eventId, #articleId, #discussionId, #discussionFilter, #citationKeyword, #answerId, #questionKeyword { flex: 1 1 14rem; margin: 0; }
 #answers .chosen { border: 2px solid var(--teal); }
 .citationPreview details { margin: 14px 0; padding: 12px; border-left: 3px solid var(--teal); }
 .citationPreview summary { margin-bottom: 8px; }
