@@ -39,15 +39,23 @@ def discussions(action, r):
                 yield f"    首帖批注第 {item['paragraph']} 段"
             yield '    首帖已撤下' if item['withdrawn'] else passage(item, 'excerpt')
         yield '开题或筛选查 help threads'
-    elif action == 'search-discussions':
-        yield '讨论搜索 · 在架文献的发言，最新在前'
+    elif action in ('search-discussions', 'discussion-links'):
+        links = action == 'discussion-links'
+        yield f"跨文献讨论 · article {r['article_id']} · 最新引用在前" if links else '讨论搜索 · 在架文献的发言，最新在前'
         if not r['items']:
             yield '  本页没有匹配的发言。'
         for item in r['items']:
             role = '首帖' if item['post_id'] == item['discussion_id'] else '回复'
             yield f"\n  {TYPES[item['kind']]} · {role}　来自 {byline(item['author'], item)}　{when(item['posted_at'])}"
             yield f"  单条 discussion-post {item['post_id']}　话题 discussion {item['discussion_id']}　原文 article {item['article_id']}"
-            yield passage(item, 'excerpt')
+            if not links:
+                yield passage(item, 'excerpt')
+                continue
+            yield '    本文讨论引用其他文献' if item['article_id'] == r['article_id'] else '    其他文献的讨论引用本文'
+            if item.get('cite_article_id'):
+                yield '    引用文献 article ' + item['cite_article_id']
+            if item.get('cite_post_id'):
+                yield f"    引用发言 discussion-post {item['cite_post_id']}　所属文献 article {item['cite_post_article_id']}"
     elif action in ('discussion', 'discussion-post'):
         yield f"文献讨论 · {TYPES[r['kind']]}　话题 discussion {r['discussion_id']}"
         if r['article_status'] == 'withdrawn':

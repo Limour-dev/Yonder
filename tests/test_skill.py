@@ -708,9 +708,19 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         current = self.cli('A', 'discussion', topic)['items'][0]
         self.assertEqual((current['reply_to_id'], current['cite_post_id'], current['cite_article_id']), (post, topic, article))
         self.assertIn(current['post_id'], self.visit('--detail', 'discussion-post', mine))
+        self.assertIn('discussion-links', self.visit('help', 'threads'))
+        other = self.cli('A', 'publish-article', '证据', *share, 'other', body=b'case')['article_id']
+        self.cli('A', 'discuss', other, '--cite-post', post, '--cite-article', article, *share, 'link', body=b'not copied')
+        incoming = self.visit('discussion-links', book)
+        self.assertNotIn('not copied', incoming)
+        for expected in ('其他文献的讨论引用本文', '引用发言 discussion-post ' + target, '引用文献 article ' + book):
+            self.assertIn(expected, incoming)
+        ref = re.search(r'原文 article (@[\w-]+)', incoming)[1]
+        self.assertIn('本文讨论引用其他文献', self.visit('discussion-links', ref))
         self.assertIn('not_found', self.visit('withdraw-discussion-post', target, '--key', 'wrong', error=True))
         self.cli('A', 'withdraw-article', article, '--key', 'off')
         self.assertIn('本页没有匹配', self.visit('search-discussions', 'YES'))
+        self.assertIn('本页没有匹配', self.visit('discussion-links', ref))
         self.assertIn('撤下发言回执', self.visit('withdraw-discussion-post', code, '--key', 'remove'))
         self.assertEqual(self.visit(*args, body=body), receipt)
         frozen = self.visit('discussion', code)

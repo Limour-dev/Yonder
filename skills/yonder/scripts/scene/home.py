@@ -73,6 +73,8 @@ def relations(r):
     for item in r['items']:
         yield f"  {RELATIONS[item['relation']]}　article {item['article_id']}　{quote(item['title'])}"
         yield f"    作者 {item['author']}　{when(item['published_at'])}"
+        yield from post_source(item)
+    yield '跨文献讨论 discussion-links ' + r['article_id']
     yield '另写文献前查 help publish-article'
 
 

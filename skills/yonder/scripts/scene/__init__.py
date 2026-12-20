@@ -182,7 +182,7 @@ def lines(action, r):
         yield from chat_receipt(action, r)
     elif action in ('people', 'profile'):
         yield from profiles(action, r)
-    elif action in ('discussions', 'search-discussions', 'discussion', 'discussion-post',
+    elif action in ('discussions', 'search-discussions', 'discussion-links', 'discussion', 'discussion-post',
                     'discuss', 'reply-discussion', 'withdraw-discussion-post'):
         yield from discussions(action, r)
     elif action in ('watch-article', 'watch-discussion', 'drop-discussion-watch', 'set-discussion-alerts',

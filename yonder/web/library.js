@@ -3,7 +3,7 @@ import {$, text} from './ui.js';
 import {active, api, finish, forgetArticle, hold, member, pageRead, run, socialButton, write} from './runtime.js';
 import {view} from './account.js';
 import {workEntry} from './cards.js';
-import {bindDiscussions, closeDraft, draftButton, discussionUpdates, listDiscussions, readDiscussion, watchArticle} from './discussions.js';
+import {bindDiscussions, closeDraft, draftButton, discussionUpdates, linksButton, listDiscussions, readDiscussion, watchArticle} from './discussions.js';
 
 export {showAnswerDraft};
 
@@ -355,6 +355,7 @@ async function articleRelations(article_id, before = 0) {
   header.append(text('strong', `文献 ${article_id} · 作者 ${page.author}`),
     socialButton('阅读全文', () => readArticle(article_id)),
     socialButton('查看讨论', () => listDiscussions(article_id)),
+    linksButton(article_id),
     socialButton('刷新至首页', () => articleRelations(article_id)));
   const source = text('div', '', 'panel entry');
   source.append(text('strong', '直接来源'));
@@ -374,6 +375,7 @@ async function articleRelations(article_id, before = 0) {
     card.append(text('strong', `${relationLabels[item.relation]} · ${item.title}`),
       text('small', `文献 ${item.article_id} · 作者 ${item.author} · ${new Date(item.published_at).toLocaleString()}`),
       socialButton('查看后文', () => readArticle(item.article_id)));
+    appendPostSource(card, item);
     list.append(card);
   }
   if (!page.items.length) list.append(text('p', before ? '没有更多反向引用。' : '暂无反向引用。'));

@@ -116,9 +116,71 @@ class Discussions(GuildTest):
         self.assertFalse(hits('跨日'))
         self.assertEqual(self.read(self.b, 'discussion-post', post_id=post)['post']['body'], response['body'])
 
+    def test_links_resolve_both_directions_without_exposing_unrelated_or_withdrawn_targets(self):
+        def links(article):
+            return self.read(self.b, 'discussion-links', article_id=article, before=0)['items']
+
+        data = dict(article_id=self.article, before=0)
+        self.reject('unauthorized', self.c, 'discussion-links', data)
+        self.reject('invalid_fields', self.b, 'discussion-links', data | dict(before=1))
+        other = self.call(self.b, 'publish-article', ARTICLE)['article_id']
+        revision = ARTICLE | dict(cite_id=self.article, relation='revision')
+        new = self.call(self.a, 'publish-article', revision, 'new')['article_id']
+        topic = self.call(self.a, 'discuss', self.opening)['post_id']
+        self.reject('not_found', self.b, 'discussion-links', data | dict(article_id=topic))
+        local = self.opening | dict(cite_article_id=self.article, cite_post_id=topic)
+        self.call(self.b, 'discuss', local, 'local')
+        self.assertFalse(links(self.article))
+        both = self.call(self.b, 'discuss', local | dict(article_id=other), 'both')['post_id']
+        item, = links(self.article)
+        self.assertEqual(links(other), [item])
+        self.assertEqual((item['article_id'], item['post_id'], item['cite_article_id'], item['cite_post_article_id'],
+                          item['cite_post_id']), (other, both, self.article, self.article, topic))
+        for hidden in ('body', 'excerpt', ARTICLE['title'], POST['body']):
+            self.assertNotIn(hidden, str(item))
+        self.assertFalse(links(new))
+        self.assertFalse(self.read(self.a, 'search', before=0, keyword=POST['body'])['items'])
+
+        # One reply cites an article and a post under a different edition. Each sees only its own link.
+        mixed = reply(both) | dict(cite_article_id=new, cite_post_id=topic)
+        post = self.call(self.a, 'reply-discussion', mixed)['post_id']
+        outgoing, earlier = links(other)
+        self.assertEqual(earlier, item)
+        self.assertEqual((outgoing['post_id'], outgoing['cite_article_id'], outgoing['cite_post_id']), (post, new, topic))
+        self.assertEqual(links(new), [outgoing | dict(cite_post_id=None, cite_post_article_id=None)])
+        self.assertEqual(links(self.article), [outgoing | dict(cite_article_id=None), item])
+        self.call(self.a, 'withdraw-discussion-post', dict(post_id=topic))
+        self.assertEqual(links(self.article), [item | dict(cite_post_id=None, cite_post_article_id=None)])
+        self.call(self.b, 'withdraw-discussion-post', dict(post_id=both))
+        self.assertFalse(links(self.article))
+        self.assertEqual(links(other), links(new))
+        self.assertEqual(links(new)[0]['post_id'], post)
+        self.call(self.b, 'withdraw-article', dict(article_id=other))
+        self.reject('not_found', self.a, 'discussion-links', data | dict(article_id=other))
+        self.assertFalse(links(new))
+        self.assertEqual(self.read(self.b, 'discussion-post', post_id=post)['post']['body'], mixed['body'])
+
+    def test_links_stop_discovering_a_cited_post_when_its_article_leaves_the_shelf(self):
+        topic = self.call(self.a, 'discuss', self.opening)['post_id']
+        other = self.call(self.b, 'publish-article', ARTICLE)['article_id']
+        ref = self.call(self.b, 'discuss', POST | dict(article_id=other, cite_post_id=topic))['post_id']
+        page = dict(article_id=other, before=0)
+        item, = self.read(self.b, 'discussion-links', **page)['items']
+        self.assertEqual((item['post_id'], item['cite_post_id']), (ref, topic))
+        self.call(self.a, 'withdraw-article', dict(article_id=self.article))
+        self.assertFalse(self.read(self.b, 'discussion-links', **page)['items'])
+        self.assertEqual(self.read(self.b, 'discussion-post', post_id=ref)['post']['cite_post_status'], 'published')
+        self.assertEqual(self.read(self.b, 'discussion-post', post_id=topic)['post']['body'], POST['body'])
+
     def test_search_bounds_sparse_scans_and_pages_dense_hits_in_post_order(self):
-        topic = self.call(self.b, 'discuss', self.opening)['post_id']
+        other = self.call(self.b, 'publish-article', ARTICLE)['article_id']
+        topic = self.call(self.b, 'discuss', self.opening | dict(cite_article_id=other))['post_id']
         ids = [self.call(self.a, 'reply-discussion', reply(topic), str(i))['post_id'] for i in range(256)]
+        empty = self.read(self.b, 'discussion-links', article_id=other, before=0)
+        self.assertEqual((empty['items'], empty['next_before']), ([], ids[0]))
+        last = self.read(self.b, 'discussion-links', article_id=other, before=empty['next_before'])
+        self.assertEqual([item['post_id'] for item in last['items']], [topic])
+        self.assertIsNone(last['next_before'])
 
         def search(word, before=0):
             return self.read(self.b, 'search-discussions', keyword=word, before=before)

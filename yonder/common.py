@@ -27,6 +27,7 @@ DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')
 # ID-based pages use the same anchor on the node, the CLI and compact Skill pages.
 ID_CURSORS = {
     'discussions': 'last_post_id', 'discussion': 'post_id', 'search-discussions': 'post_id',
+    'discussion-links': 'post_id',
     'discussion-watches': 'watch_id', 'discussion-updates': 'discussion_id',
     'article-relations': 'article_id', 'revision-updates': 'revision_id',
     'my-polls': 'poll_id', 'requests': 'request_id', 'handoffs': 'handoff_id',

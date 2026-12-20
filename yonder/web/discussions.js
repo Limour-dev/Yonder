@@ -152,6 +152,43 @@ async function searchDiscussions(keyword, before = 0) {
   library.show(header, list);
 }
 
+export function linksButton(article_id) {
+  return socialButton('跨文献讨论', () => discussionLinks(article_id));
+}
+
+async function discussionLinks(article_id, before = 0) {
+  library.beginRead(article_id);
+  const page = await api('discussion-links', {article_id, before});
+  if (!page) {
+    library.removeArticle(article_id);
+    library.show(text('p', `文献 ${article_id} 不存在或已撤下。可凭话题或发言 ID 复查。`));
+    return;
+  }
+  const header = text('div', '', 'row');
+  header.dataset.article = article_id;
+  header.append(text('strong', `文献 ${article_id} · 跨文献讨论`), articleButton(article_id),
+    library.relationsButton(article_id), socialButton('刷新至首页', () => discussionLinks(article_id)));
+  const list = text('div', '', 'stack');
+  for (const item of page.items) {
+    const {post_id, cite_article_id, cite_post_id, cite_post_article_id} = item;
+    const card = text('article', '', 'panel entry');
+    const direction = item.article_id === article_id ? '本文讨论引用其他文献' : '其他文献的讨论引用本文';
+    const actions = text('div', '', 'row');
+    actions.append(socialButton('复查发言', () => readDiscussion(post_id, true)),
+      socialButton('打开话题', () => readDiscussion(item.discussion_id)));
+    if (item.article_id !== article_id) actions.append(socialButton(`查看文献 ${item.article_id}`, () => library.readArticle(item.article_id)));
+    if (cite_article_id) actions.append(socialButton(`引用文献 ${cite_article_id}`, () => library.readArticle(cite_article_id)));
+    if (cite_post_id) actions.append(socialButton(`引用发言 ${cite_post_id}`, () => readDiscussion(cite_post_id, true)),
+      text('small', `所属文献 ${cite_post_article_id}`));
+    card.append(text('strong', `${direction} · ${kinds[item.kind]}`),
+      text('small', `发言 ${post_id} · ${credit(item, item.article_author_id)} · ${new Date(item.posted_at).toLocaleString()}`), actions);
+    list.append(card);
+  }
+  if (!page.items.length) list.append(text('p', '本页没有跨文献引用。'));
+  if (page.next_before) list.append(socialButton('继续查找更早引用', () => discussionLinks(article_id, page.next_before)));
+  library.show(header, list);
+}
+
 export async function listDiscussions(article_id, kind = '', before = 0) {
   library.beginRead(article_id);
   const data = {before};
@@ -166,7 +203,7 @@ export async function listDiscussions(article_id, kind = '', before = 0) {
   }
   const header = text('div', '', 'row');
   header.append(text('strong', article_id ? `文献 ${article_id} 的讨论` : '近期讨论 · 全部在架文献'));
-  if (article_id) header.append(articleButton(article_id), library.relationsButton(article_id), draftButton(article_id), watchArticle(article_id));
+  if (article_id) header.append(articleButton(article_id), library.relationsButton(article_id), linksButton(article_id), draftButton(article_id), watchArticle(article_id));
   const filter = $('discussionKind').cloneNode(true);
   filter.id = 'discussionFilter';
   filter.setAttribute('aria-label', '按话题标签筛选');

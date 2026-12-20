@@ -164,7 +164,7 @@ async function api(action, data = {}, key) {
     if (action === 'post' && result.error === 'invalid_fields') {
       throw Error('请核对接单限制：使用本公会其他成员的 ID，不重复或冲突，并至少留一人可接单。');
     }
-    if (['profile', 'article', 'article-relations', 'article-draft'].includes(action) && result.error === 'not_found') return null;
+    if (['profile', 'article', 'article-relations', 'discussion-links', 'article-draft'].includes(action) && result.error === 'not_found') return null;
     if (action === 'show' && result.error === 'not_found') {
       pages.delete(`show:${data.task_id}`);
       $('detailPreview').hidden = true;

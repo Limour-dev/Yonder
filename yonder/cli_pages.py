@@ -50,6 +50,7 @@ def pages(commands):
                               ('revision-updates', 'my unread revisions of watched articles, newest first'),
                               ('discussions', 'recent topics on one or all published articles'),
                               ('search-discussions', 'search opening posts and replies on published articles'),
+                              ('discussion-links', 'cross-article citations in discussions, both directions; follow next_before even on empty pages'),
                               ('discussion', 'opening post and replies, newest replies first'),
                               ('discussion-watches', 'my article and topic watches and author alert setting'),
                               ('discussion-updates', 'my unread discussion notices grouped by topic, newest topic first'),
@@ -71,7 +72,7 @@ def pages(commands):
         cursor_type = board_cursor if action == 'list' else str if action in ID_CURSORS else int
         page.add_argument('--before', type=cursor_type, default=0,
                           help='next_before from previous page; keep the same filters and sort')
-        if action == 'article-relations':
+        if action in ('article-relations', 'discussion-links'):
             page.add_argument('article_id')
         if action == 'search-discussions':
             page.add_argument('keyword', help='literal substring, 1..64 characters; follow next_before even on empty pages')

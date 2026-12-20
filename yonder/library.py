@@ -19,6 +19,7 @@ FIELDS = {
     'withdraw-discussion-post': {'post_id': 16},
     'discussions': {'before': int}, 'discussion': {'discussion_id': 16, 'before': int},
     'search-discussions': {'keyword': 64, 'before': int},
+    'discussion-links': {'article_id': 16, 'before': int},
     'discussion-post': {'post_id': 16},
     'article-draft': {'post_id': 16},
     'ask': {'title': 120, 'body': 4096, 'share_with_guild': bool},
@@ -163,25 +164,41 @@ def discussions(db, data, page):
 SEARCH_WINDOW = 256
 
 
-def search_discussions(db, data, page):
-    ceiling = data['before'] - 1 if data['before'] else (1 << 63) - 1
-    # One extra ID tells us whether there's another window, independent of the keyword.
+def post_page(db, page, before, value, fields, condition, joins=''):
+    # ?1 is the search term or article ID. Bound both scans before filtering live links or text.
+    ceiling = before - 1 if before else (1 << 63) - 1
     edge = db.execute('''SELECT post_id FROM discussion_posts WHERE post_id<=?
                          ORDER BY post_id DESC LIMIT 2 OFFSET ?''', (ceiling, SEARCH_WINDOW - 1)).fetchall()
     floor = edge[0][0] if len(edge) == 2 else 0
     sql = f'''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,
                      d.article_id,a.author article_author_id,{label('d.kind', DISCUSSION)} kind,
-                     substr(p.body,max(1,instr(lower(p.body),lower(?1))-32),120) excerpt
+                     {fields}
               FROM discussion_posts p CROSS JOIN article_discussions d ON d.discussion_id=p.discussion_id
               CROSS JOIN articles a ON a.article_id=d.article_id
-              WHERE p.post_id BETWEEN ?2 AND ?3 AND p.withdrawn_id IS NULL
-                AND instr(lower(p.body),lower(?1))
+              {joins}
+              WHERE p.post_id BETWEEN ?2 AND ?3 AND p.withdrawn_id IS NULL AND ({condition})
               ORDER BY p.post_id DESC LIMIT ?'''
-    result = page(db, sql, (data['keyword'], floor, ceiling), cursor='post_id')
+    result = page(db, sql, (value, floor, ceiling), cursor='post_id')
     # A full page resumes after its last hit. Sparse pages (even empty ones) can skip the whole window.
     if floor and result['next_before'] is None:
         result['next_before'] = floor
     return result
+
+
+def discussion_links(db, data, page):
+    # Each citing post occupies one cursor position. Resolve its two independent targets
+    # separately: either can be withdrawn, local to the same article, or unrelated to ?1.
+    article = checked_article(db, data['article_id'])
+    joins = '''LEFT JOIN articles direct ON direct.article_id=p.cite_article_id
+                 AND direct.article_id<>d.article_id AND ?1 IN (d.article_id,direct.article_id)
+               LEFT JOIN discussion_posts cited ON cited.post_id=p.cite_post_id AND cited.withdrawn_id IS NULL
+               LEFT JOIN article_discussions topic ON topic.discussion_id=cited.discussion_id
+               LEFT JOIN articles indirect ON indirect.article_id=topic.article_id
+                 AND indirect.article_id<>d.article_id AND ?1 IN (d.article_id,indirect.article_id)'''
+    fields = '''direct.article_id cite_article_id,indirect.article_id cite_post_article_id,
+                CASE WHEN indirect.article_id IS NOT NULL THEN cited.post_id END cite_post_id'''
+    condition = 'direct.article_id IS NOT NULL OR indirect.article_id IS NOT NULL'
+    return dict(article_id=article) | post_page(db, page, data['before'], article, fields, condition, joins)
 
 
 def discussion(db, data, page):
@@ -239,8 +256,9 @@ def article_relations(db, data, page):
                             LEFT JOIN articles s ON s.article_id=a.cite_id WHERE a.article_id=?''', (article,)).fetchone()
     if not source:
         raise Problem(*MISSING)
-    sql = f'''SELECT a.article_id,a.author,a.title,a.published_at*1000 published_at,{RELATION} relation
-              FROM articles a LEFT JOIN article_relations r USING(article_id) WHERE a.cite_id=?'''
+    sql = f'''SELECT a.article_id,a.author,a.title,a.published_at*1000 published_at,{RELATION} relation,{POST_SOURCE}
+              FROM articles a LEFT JOIN article_relations r USING(article_id)
+              LEFT JOIN article_post_sources link USING(article_id) WHERE a.cite_id=?'''
     params = (article,)
     if before := data['before']:
         sql += ' AND a.article_id<?'
@@ -283,7 +301,11 @@ def query(db, actor, action, data, page):
     if action == 'discussions':
         return discussions(db, data, page)
     if action == 'search-discussions':
-        return search_discussions(db, data, page)
+        return post_page(db, page, data['before'], data['keyword'],
+                         'substr(p.body,max(1,instr(lower(p.body),lower(?1))-32),120) excerpt',
+                         'instr(lower(p.body),lower(?1))')
+    if action == 'discussion-links':
+        return discussion_links(db, data, page)
     if action in ('discussion', 'discussion-post'):
         return discussion(db, data, page)
     if action == 'article-draft':

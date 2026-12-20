@@ -45,6 +45,9 @@ class ArticleRelations(GuildTest):
         article = receipt['article_id']
         self.assertEqual(receipt['cite_post_id'], post)
         self.reject('idempotency_conflict', self.b, 'publish-article', publication | dict(cite_post_id=topic), 'notes')
+        backlink, = self.links(self.original)['items']
+        self.assertEqual((backlink['cite_post_id'], backlink['cite_post_status']), (post, 'published'))
+        self.assertNotIn(data['body'], str(backlink))
         self.assertEqual(self.read(self.a, 'article', article_id=article)['cite_post_status'], 'published')
         self.call(self.a, 'withdraw-article', self.ref)
         self.assertEqual(self.links(article)['cite_post_status'], 'published')

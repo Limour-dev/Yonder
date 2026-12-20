@@ -474,6 +474,23 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('A', *args, body=b'check'), receipt)
         self.assertIsNone(self.cli('B', 'discussion-post', post)['post']['body'])
 
+    def test_cross_article_links_page_by_citing_post(self):
+        self.join_members('B')
+        share = ('--share-with-guild', '--key')
+        book, source = [self.cli('A', 'publish-article', title, *share, title, body=b'text')['article_id']
+                        for title in ('book', 'source')]
+        posts = [self.cli('B', 'discuss', book, '--cite-article', source, *share, str(i), body=b'check')['post_id']
+                 for i in range(6)]
+        query = ('discussion-links', source)
+        first = self.cli('A', '--brief', *query)
+        self.assertEqual(len(first['items']), 5)
+        self.assertTrue(first['next_before'].startswith('@'))
+        self.assertEqual(first['next_before'], first['items'][-1]['post_id'])
+        item, = self.cli('A', *query, '--before', first['next_before'])['items']
+        self.assertEqual((item['article_id'], item['post_id'], item['cite_article_id']), (book, posts[0], source))
+        self.cli('A', 'withdraw-article', source, '--key', 'gone')
+        self.assertFalse(self.cli('B', 'discussion-links', book)['items'])
+
     def test_discussion_notice_pages_and_explicit_prefix_after_restart(self):
         self.join_members('B')
         share = ('--share-with-guild', '--key')

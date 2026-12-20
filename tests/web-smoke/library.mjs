@@ -282,6 +282,50 @@ test('Discussion: web and CLI exchange IDs, reply to replies, retry and withdraw
   assert.equal(cli(['discussion-post', reply], '', 'A').post.body, hostile);
 });
 
+test('Discussion links: cross-article references in both directions recheck each endpoint', {timeout: 60000}, async t => {
+  const ui = await trial(t);
+  const {login, click, check, evaluate, guild, cli} = ui;
+  const act = readerAction(ui);
+  cli(['join', 'B', `${guild}/root.invite`]);
+  const share = ['--share-with-guild', '--key'];
+  const other = cli(['publish-article', '独立验证', ...share, 'other'], '另文内容').article_id;
+  const book = cli(['publish-article', '原题', ...share, 'book'], '原题内容').article_id;
+  const cited = cli(['discuss', book, ...share, 'source'], '来源发言内容').post_id;
+  const first = cli(['discuss', other, '--cite-post', cited, ...share, 'first'], '最早发言内容').post_id;
+  for (let i = 0; i < 20; i++) {
+    cli(['reply-discussion', first, first, '--cite-article', book, ...share, `reply${i}`], '复核');
+  }
+  await login('B');
+  await click('#library');
+  await click('#articles .discuss');
+  await act('跨文献讨论');
+  await check(`q('reader').textContent.includes('其他文献的讨论引用本文') &&
+    q('reader').querySelectorAll('article').length === 20 && !q('reader').textContent.includes('复核')`);
+  await act('继续查找更早引用');
+  await check(`q('reader').querySelectorAll('article').length === 1 && q('reader').textContent.includes('${first}') &&
+    !q('reader').textContent.includes('发言内容')`);
+  await act(`引用发言 ${cited}`);
+  await check(`q('reader').textContent.includes('来源发言内容') && q('articleId').value === '${book}'`);
+  await evaluate(`q('articleId').value = '${other}'`);
+  await click('#findArticle button');
+  await act('引用关系');
+  await act('跨文献讨论');
+  await check(`q('reader').textContent.includes('本文讨论引用其他文献')`);
+  cli(['withdraw-discussion-post', cited, '--key', 'gone']);
+  await act('继续查找更早引用');
+  await check(`q('reader').textContent.includes('本页没有跨文献引用') && !q('reader').textContent.includes('${cited}')`);
+  await act('刷新至首页');
+  cli(['withdraw-article', book, '--key', 'close']);
+  await act(`引用文献 ${book}`);
+  await check(`!q('books').textContent.includes('原题内容') && !q('reader').querySelector('article')`);
+  await click('#articles .discuss');
+  await act('跨文献讨论');
+  await check(`q('reader').textContent.includes('本页没有跨文献引用')`);
+  cli(['withdraw-article', other, '--key', 'close2']);
+  await act('刷新至首页');
+  await check(`q('reader').textContent.includes('不存在或已撤下') && !q('books').textContent.includes('另文内容')`);
+});
+
 test('Discussion: paragraph annotations keep the original edition and cannot revive withdrawn text', {timeout: 30000}, async t => {
   const {login, click, check, evaluate, root, guild, cli} = await trial(t);
   const author = (args, body) => cli(args, body, 'A');
@@ -730,6 +774,9 @@ test('Discussion to article: preview IDs, change post, withdraw and retry across
   await check(`q('reader').textContent.includes('来源发言 ${reply} 已撤下') && !q('reader').textContent.includes('回复正文')`);
   await act('引用关系');
   await check(`q('reader').textContent.includes('来源发言 ${reply} 已撤下')`);
+  await act('查看来源');
+  await act('引用关系');
+  await check(`q('reader').textContent.includes('来源发言 ${reply} 已撤下') && !q('reader').textContent.includes('回复正文')`);
 });
 
 test('Article draft: switching sources and withdrawal after preview cannot silently change publication', {timeout: 30000}, async t => {
