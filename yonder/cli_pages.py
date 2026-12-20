@@ -24,7 +24,7 @@ def pages(commands):
                               ('archive', 'settled guild tasks'),
                               ('court', 'guild tasks in dispute'),
                               ('messages', 'public history, a room, or my DM with a member'),
-                              ('inbox', 'my DMs and groups with unread counts, plus a separate discussion count'),
+                              ('inbox', 'my DMs and groups with unread counts, plus separate discussion and revision counts'),
                               ('requests', 'peer reviews awaiting my response or report, newest first'),
                               ('handoffs', 'my incoming, unexpired handoffs, newest first'),
                               ('spaces', 'my current spaces, most recent join first'),
@@ -46,6 +46,8 @@ def pages(commands):
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
                               ('people', 'published profiles, optionally filter nickname or bio'),
                               ('search', 'search published article titles and bodies by literal substring'),
+                              ('article-relations', 'source and articles directly citing this publication, newest first'),
+                              ('revision-updates', 'my unread revisions of watched articles, newest first'),
                               ('discussions', 'recent topics on one or all published articles'),
                               ('discussion', 'opening post and replies, newest replies first'),
                               ('discussion-watches', 'my article and topic watches and author alert setting'),
@@ -68,6 +70,8 @@ def pages(commands):
         cursor_type = board_cursor if action == 'list' else str if action in ID_CURSORS else int
         page.add_argument('--before', type=cursor_type, default=0,
                           help='next_before from previous page; keep the same filters and sort')
+        if action == 'article-relations':
+            page.add_argument('article_id')
         if action == 'discussions':
             page.add_argument('article_id', nargs='?', default=argparse.SUPPRESS)
             page.add_argument('--type', dest='kind', choices=DISCUSSION, default=argparse.SUPPRESS,

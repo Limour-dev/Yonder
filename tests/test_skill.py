@@ -125,7 +125,8 @@ class Bundle(unittest.TestCase):
 
     def test_discussion_cli_requires_explicit_consent_and_key(self):
         for client in [[sys.executable, '-m', 'yonder'], [sys.executable, '-I', '-B', SCRIPTS / 'run.py']]:
-            for args in [('discuss', 'book'), ('reply-discussion', 'topic', 'target')]:
+            for args in [('discuss', 'book'), ('reply-discussion', 'topic', 'target'),
+                         ('publish-article', 'new', '--cite', 'book', '--relation', 'revision')]:
                 for flags, missing in [(('--key', 'post'), '--share-with-guild'),
                                        (('--share', '--key', 'post'), '--share-with-guild'),
                                        (('--share-with-guild',), '--key')]:
@@ -550,6 +551,57 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn(quote, original)
         self.assertIn('profile @', original)
 
+    def test_article_relations_and_revision_notices_across_skill_and_cli(self):
+        self.pair()
+        share = ('--share-with-guild', '--key')
+        article = self.cli('A', 'publish-article', '旧时刻表', *share, 'book', body=b'old text')['article_id']
+        book = re.search(r'翻开 article (@[\w-]+)', self.visit('search', 'old'))[1]
+        self.assertIn('article-relations ' + book, self.visit('article', book))
+        self.assertIn('revision-updates', self.visit('help', 'notices'))
+        self.assertIn('--relation', self.visit('help', 'publish-article'))
+        self.assertIn('直接修订', self.visit('watch-article', book, '--key', 'watch'))
+        args = ('publish-article', '独立验证', '--cite', book, '--relation', 'response', *share, 'reply')
+        receipt = self.visit(*args, body=b'notes')
+        self.assertIn('回应 · 发布时来源 ' + book, receipt)
+        response = re.search(r'复查现状 article (@[\w-]+)', receipt)[1]
+        self.assertIn(f'回应 · 来源 article {book}　「旧时刻表」　作者 @', self.visit('article-relations', response))
+        self.cli('B', 'publish-article', '索引', '--cite', article, *share, 'index', body=b'index')
+        revisions = [self.cli('A', 'publish-article', name, '--cite', article, '--relation', 'revision',
+                              *share, name, body=b'updated')['article_id'] for name in ('first', 'second')]
+        links = self.visit('article-relations', book)
+        self.assertIn('回应　article ' + response, links)
+        self.assertIn('普通引用　article @', links)
+        self.assertNotIn('updated', links)
+        self.assertIn('文献修订未读 2　revision-updates', self.visit('inbox'))
+        notices = self.visit('revision-updates')
+        latest, first = re.findall(r'修订 article (@[\w-]+)', notices)
+        self.assertIn(f'修订　article {latest}　「second」', links)
+        self.assertIn('修订 · 来源 article ' + book, self.visit('article', latest))
+        self.assertIn(revisions[0], self.visit('--detail', 'article', first))
+        self.assertEqual(self.cli('B', 'inbox')['revision_unread'], 2)
+        self.cli('B', 'mark-revision', revisions[1], '--key', 'cli')
+        self.assertIn('not_found', self.visit('mark-revision', latest, '--key', 'late', error=True))
+        self.cli('A', 'withdraw-article', article, '--key', 'remove')
+        for query in [('revision-updates',), ('article-relations', response), ('article', first)]:
+            text = self.visit(*query)
+            self.assertIn('来源已撤下 ' + book, text)
+            self.assertNotIn('旧时刻表', text)
+            self.assertNotIn('old text', text)
+        self.assertEqual(self.visit(*args, body=b'notes'), receipt)
+        mark = ('mark-revision', first, '--key', 'skill')
+        ack = self.visit(*mark)
+        self.assertIn('只确认修订 ' + first, ack)
+        self.assertEqual(self.visit(*mark), ack)
+        self.assertEqual(self.cli('B', 'inbox')['revision_unread'], 0)
+        self.assertIn('没有未读修订', self.visit('revision-updates'))
+        # The independently published response can itself be revised by B, even after A withdraws.
+        follow = self.visit('publish-article', '复核', '--cite', response, '--relation', 'revision',
+                            *share, 'revise', body=b'checked')
+        self.assertIn('修订 · 发布时来源 ' + response, follow)
+        reply = self.cli('A', 'search', '独立验证')['items'][0]['article_id']
+        link, = self.cli('A', 'article-relations', reply)['items']
+        self.assertEqual((link['relation'], link['title']), ('revision', '复核'))
+
     def test_discussion_notices_across_skill_and_cli(self):
         self.pair()
         share = ('--share-with-guild', '--key')
@@ -562,7 +614,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         watch = re.search(r'关注码 (@[\w-]+)', follow)[1]
         settings = self.visit('discussion-watches')
         self.assertIn('作者新话题提醒 off', settings)
-        self.assertIn(f'关注码 {watch}　新话题 article {book}', settings)
+        self.assertIn(f'关注码 {watch}　新话题和直接修订 article {book}', settings)
         topic = self.cli('A', 'discuss', article, *share, 'open', body=b'private-to-guild')['discussion_id']
         self.assertIn('文献讨论未读 1　discussion-updates', self.visit('inbox'))
         code = re.search(r'未读 1　discussion-unread (@[\w-]+)', self.visit('discussion-updates'))[1]

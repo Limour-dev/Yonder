@@ -55,7 +55,7 @@ def discussions(action, r):
 
 def watch_line(item):
     topic = item.get('discussion_id')
-    target = f'话题回复 discussion {topic}' if topic else '新话题 article ' + item['article_id']
+    target = f'话题回复 discussion {topic}' if topic else '新话题和直接修订 article ' + item['article_id']
     return f"关注码 {item['watch_id']}　{target}"
 
 
@@ -67,6 +67,18 @@ def notices(action, r):
         for item in r['items']:
             yield f"  未读 {item['unread']}　discussion-unread {item['discussion_id']}"
         yield '关注与已读确认查 help notices'
+    elif action == 'revision-updates':
+        yield '文献修订 · 待确认的新文献（最新在前）'
+        if not r['items']:
+            yield '  这页没有未读修订。'
+        for item in r['items']:
+            source = '来源已撤下' if item['cite_status'] == 'withdrawn' else '来源 article'
+            yield f"  修订 article {item['revision_id']}　作者 {item['author']}　{when(item['published_at'])}"
+            yield f"    {source} {item['cite_id']}"
+        if r['items']:
+            yield '阅读后只确认指定修订，查 help mark-revision。'
+    elif action == 'mark-revision':
+        yield f"已读回执 {r['event_id']}　只确认修订 {r['revision_id']}　复查 revision-updates"
     elif action == 'discussion-unread':
         topic = r['discussion_id']
         yield f'文献讨论 · 话题 discussion {topic}　待确认发言从早到晚'

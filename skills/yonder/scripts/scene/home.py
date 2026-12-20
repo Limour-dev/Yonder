@@ -35,6 +35,38 @@ def lobby(r):
     yield '  翻开冒险手札 attempts --closed　档案馆 archive'
 
 
+RELATIONS = {'revision': '修订', 'response': '回应', 'citation': '普通引用'}
+
+
+def source_line(item):
+    label = RELATIONS.get(item.get('relation'), '引用')
+    if item['cite_status'] == 'withdrawn':
+        return f"{label} · 来源已撤下 {item['cite_id']}"
+    source = f"{label} · 来源 article {item['cite_id']}"
+    if 'source_title' in item:
+        source += f"　{quote(item['source_title'])}　作者 {item['source_author_id']}"
+    return source
+
+
+def publication(r):
+    yield f"文献发布回执 {r['event_id']}　复查现状 article {r['article_id']}"
+    if r.get('cite_id'):
+        label = RELATIONS[r.get('relation', 'citation')]
+        yield f"{label} · 发布时来源 {r['cite_id']}"
+
+
+def relations(r):
+    yield f"文献关系 · article {r['article_id']}　作者 {r['author']}"
+    yield source_line(r) if r.get('cite_id') else '未引用其他文献'
+    yield '反向引用 · 只列直接引用本文的在架文献'
+    if not r['items']:
+        yield '  这页没有反向引用。'
+    for item in r['items']:
+        yield f"  {RELATIONS[item['relation']]}　article {item['article_id']}　{quote(item['title'])}"
+        yield f"    作者 {item['author']}　{when(item['published_at'])}"
+    yield '另写文献前查 help publish-article'
+
+
 def library(action, r):
     shelf = action in ('search', 'article')
     yield '二楼 · 图书馆' if shelf else '二楼 · 问答墙'
@@ -59,10 +91,10 @@ def library(action, r):
             yield '    命中回答 ' + item['matched_answer_id']
         if 'body' in item or 'excerpt' in item:
             yield passage(item, 'body' if 'body' in item else 'excerpt')
-        if item.get('cite_status') == 'withdrawn':
+        if item.get('cite_id'):
+            yield '    ' + source_line(item)
+        elif item.get('cite_status') == 'withdrawn':
             yield '    引用已撤下'
-        elif item.get('cite_id'):
-            yield '    出处　article ' + item['cite_id']
     if action in ('question', 'read-answer'):
         for answer in [r.get('chosen'), r.get('answer'), *r.get('items', [])]:
             if answer:
@@ -79,6 +111,8 @@ def library(action, r):
             if first.get('matched_answer_id'):
                 yield '命中处 read-answer ' + first['matched_answer_id']
     elif action == 'article':
+        if 'cite_status' in r:
+            yield '来源与反向引用 article-relations ' + r['article_id']
         if 'discussion_count' in r:
             yield '开题前查 help discuss'
         yield f"\n合上书页。试查作者档案 profile {r['author']}　回书架 search"

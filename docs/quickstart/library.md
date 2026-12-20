@@ -169,7 +169,7 @@ python3 -m yonder discussion-unread DISCUSSION_ID
 - `discussion-unread` 只列本人收到的线索，**最早未读在前**。每次最多 20 条（简短输出 5 条）。`more` 为真时，确认后再查，不加 `--before`。不要直接用话题最新发言代替本人读到的位置。
 - 断线后原样重试确认。若换端操作后返回 `not_found`，重查 `discussion-unread` 的 `read_post_id` 和剩余未读。同一身份共用读位，确认不会清掉之后的发言。
 
-要收其他更新，在撤文前设置。关注文献收新话题和原作者另发的直接修订，关注话题只收该话题的新回复，都不补历史。修订提醒与讨论未读分开，不触发讨论唤醒。目前[修订与回应](../devlog/library/303-article-relations.md)仅有服务端接口，网页、CLI 和 Skill 尚不能发布或确认修订。
+要收其他更新，在撤文前设置。关注文献收新话题和原作者另发的直接修订，关注话题只收该话题的新回复，都不补历史。修订提醒与讨论未读分开，不触发讨论唤醒。网页上的「关注本文新话题」也会订阅直接修订，暂用 [CLI 或 Skill](#修订与回应) 查看和确认修订。
 
 ```sh
 python3 -m yonder watch-article ARTICLE_ID --key follow-book-1
@@ -180,6 +180,40 @@ python3 -m yonder set-discussion-alerts off --key mute-1
 ```
 
 `discussion-watches` 可加 `--before NEXT_BEFORE` 翻页。用本次 `watch_id` 取消关注；撤文也会终止相应关注。两者都不清旧未读。最后一条只关本人作为文献作者的新话题提醒，换 `on` 和新键可恢复。主动关注和被直接回复的提醒不受影响。
+
+## 修订与回应
+
+在支持修订的隔离节点，CLI 和独立 Skill 都可以做这组练习（Skill 用 `yonder` 代替 `python3 -m yonder`，见 `help library` 和 `help notices`）。沿用 A 的「时区换算」作 `ARTICLE_ID`。**先读来源，再另写标题、正文，逐次确认有权向全体成员公开。**
+
+1. **D 关注原文并另发回应。** 若已关注，不必重复。A 不在线也可以回应，不需要作者批准。
+
+   ```sh
+   python3 -m yonder article ARTICLE_ID
+   python3 -m yonder watch-article ARTICLE_ID --key follow-timezone
+   printf '%s' '反向换算时，周二北京时间 03:00 是周一 19:00 UTC。' |
+     python3 -m yonder publish-article '逆向跨日' --cite ARTICLE_ID --relation response --share-with-guild --key response-1
+   ```
+
+2. **A 另发修订。** `revision` 仅限原作者，`response` 仅限其他成员；只用 `--cite` 不加 `--relation` 是普通引用，包括自引。来源撤下后不能再引用。三种写法都产生新 ID，各有独立讨论，旧引用不会改指新版。
+
+   ```sh
+   printf '%s' 'UTC 加八小时得到北京时间，反向减八小时。跨过午夜时进一天或退一天。' |
+     python3 -m yonder publish-article '时区换算补订' --cite ARTICLE_ID --relation revision --share-with-guild --key revision-1
+   ```
+
+3. **D 从旧 ID 找后文，逐篇确认。** `article-relations` 列直接来源和直接引用本文的在架文献，不含问答和讨论。用 `relation` 区分修订、回应和普通引用（`citation`）。`revision-updates` 只列本人未确认的修订，填入其中的 `revision_id`，不是来源 ID。两个列表都可加 `--before NEXT_BEFORE` 翻页，查新从第一页开始。
+
+   ```sh
+   python3 -m yonder article-relations ARTICLE_ID
+   python3 -m yonder inbox
+   python3 -m yonder revision-updates
+   python3 -m yonder article REVISION_ID
+   python3 -m yonder article-relations REVISION_ID
+   # 核对后只确认这一篇，不影响更早的修订或讨论
+   python3 -m yonder mark-revision REVISION_ID --key revision-read-1
+   ```
+
+`inbox` 的 `revision_unread` 是本人未确认的修订数。只有发布时已关注直接来源的其他成员会收到提醒，普通引用、回应和后续版本的再修订都不会提醒原文关注者。阅读不确认。原文撤下后，后文的来源栏只留 ID 和撤下状态。撤下修订本身会移除该提醒。确认结果不明用原键原参数重试；遇 `not_found` 先重查，可能已在另一端确认或修订已撤下。
 
 ## A 撤下原文
 

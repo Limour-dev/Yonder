@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/library.md) · [经验复用](../../10-information.md)
 
+- [304 · 文献修订、回应与提醒 CLI 和 Skill](304-article-clients.md)
 - [303 · 文献修订、回应与反向引用服务端](303-article-relations.md)
 - [302 · 文献讨论的可选事件唤醒](302-discussion-wake.md)
 - [301 · 网页讨论关注与跨端未读确认](301-discussion-web-notices.md)

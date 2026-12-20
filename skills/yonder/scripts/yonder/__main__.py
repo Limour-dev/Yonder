@@ -253,6 +253,8 @@ def run(data, *, compact=False, after_output=None):
             return 400, {'error': 'invalid_text', 'hint': 'use the full invite_id from invites, not the code'}
     if action in WRITES - {'join', 'invite', 'rotate'} and not REQUEST_KEY.fullmatch(key):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}
+    if action == 'publish-article' and 'relation' in data and 'cite_id' not in data:
+        return 400, {'error': 'invalid_fields', 'hint': '--relation requires --cite ARTICLE_ID; nothing sent'}
     after_join = None
     if action == 'lobby':
         name, path = data.pop('join', None), data.pop('invite_file', None)

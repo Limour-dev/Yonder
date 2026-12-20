@@ -88,7 +88,7 @@ HEADINGS = {'post': '委托已贴上墙', 'take': '你接下了委托', 'submit'
             'volunteer-jury': '已自愿报名仲裁', 'withdraw-jury': '已退出报名，已接单的席位须另行回避',
             'ask': '问题已贴上问答墙', 'answer': '回答已写在问题下方', 'choose-answer': '已采纳回答',
             'set-preferences': '已更新委托偏好',
-            'publish-article': '文献已收入图书馆', 'withdraw-article': '文献已撤下',
+            'withdraw-article': '文献已撤下',
             'publish-profile': '档案已公开', 'hide-profile': '档案已收起', 'subscribe': '记下了你留意的委托'}
 
 

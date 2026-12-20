@@ -2,7 +2,7 @@
 
 from .cooperation import briefs, experiments, polls, space_work, spaces, windows
 from .discussions import discussions, notices
-from .home import assessment, library, lobby, profiles
+from .home import assessment, library, lobby, profiles, publication, relations
 from .records import HEADINGS, STATES, entries, history, inline, passage, person, receipt, wallet, when
 from .social import chat_receipt, conversation, handoffs, inbox, messages, peer_reviews
 from .tasks import adventures, board, journal, show, situation
@@ -185,8 +185,13 @@ def lines(action, r):
     elif action in ('discussions', 'discussion', 'discussion-post', 'discuss', 'reply-discussion', 'withdraw-discussion-post'):
         yield from discussions(action, r)
     elif action in ('watch-article', 'watch-discussion', 'drop-discussion-watch', 'set-discussion-alerts',
-                    'discussion-watches', 'discussion-updates', 'discussion-unread', 'mark-discussion'):
+                    'discussion-watches', 'discussion-updates', 'discussion-unread', 'mark-discussion',
+                    'revision-updates', 'mark-revision'):
         yield from notices(action, r)
+    elif action == 'publish-article':
+        yield from publication(r)
+    elif action == 'article-relations':
+        yield from relations(r)
     elif action in ('article', 'search', 'questions', 'question', 'read-answer'):
         yield from library(action, r)
     else:

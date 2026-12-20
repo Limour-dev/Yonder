@@ -79,6 +79,7 @@ IMPACT = {
     'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_wait_client', 'tests.test_presence.LiveClients', 'tests.test_resident.InstalledResident'},
     'yonder/library.py': {'tests.test_library', 'tests.test_article_relations', 'tests.test_discussions', 'tests.test_discussion_inbox', 'tests.test_discussion_storage',
                           'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_cooperation',
+                          'tests.test_skill.InstalledSkill.test_article_relations_and_revision_notices_across_skill_and_cli',
                           'tests.test_skill.InstalledSkill.test_article_discussion_across_skill_and_cli',
                           'tests.test_skill.InstalledSkill.test_discussion_notices_across_skill_and_cli',
                           'tests.test_spaces.Experiments'},

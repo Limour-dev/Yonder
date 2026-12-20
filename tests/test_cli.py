@@ -385,6 +385,37 @@ class TwoClients(ClientCase):
         self.cli('C', 'article', article, error='not_found')
         self.assertEqual(self.cli('A', 'article', follow['article_id'])['cite_id'], article)
 
+    def test_article_relations_and_revision_notice_pages(self):
+        self.join_members('B')
+        share = ('--share-with-guild', '--key')
+        original = self.cli('A', 'publish-article', 'Rule', *share, 'book', body=b'old')['article_id']
+        self.cli('B', 'watch-article', original, '--key', 'watch')
+        revise = ('publish-article', 'Rule', '--relation', 'revision')
+        self.cli('A', *revise, *share, 'missing', body=b'draft', error='invalid_fields')
+        args = (*revise, '--cite', original, *share)
+        self.cli('B', *args, 'wrong', body=b'draft', error='forbidden')
+        receipts = [self.cli('A', *args, str(i), body=b'new') for i in range(6)]
+        self.assertEqual(self.cli('A', *args, '0', body=b'new'), receipts[0])
+        first = receipts[0]['article_id']
+        self.assertEqual(self.cli('B', 'article', original)['body'], 'old')
+        self.assertEqual(self.cli('B', 'article', first)['relation'], 'revision')
+        for query, field in [(('article-relations', original), 'article_id'), (('revision-updates',), 'revision_id')]:
+            page = self.cli('B', '--brief', *query)
+            self.assertEqual(len(page['items']), 5)
+            self.assertTrue(page['next_before'].startswith('@'))
+            self.assertEqual(page['next_before'], page['items'][-1][field])
+            tail, = self.cli('B', *query, '--before', page['next_before'])['items']
+            self.assertEqual(tail[field], first)
+        self.stop()
+        self.start(self.guild, '--resume-timers')
+        self.assertEqual(self.cli('B', 'inbox')['revision_unread'], 6)
+        pending = self.cli('B', '--brief', 'revision-updates')['items']
+        mark = ('mark-revision', pending[0]['revision_id'], '--key', 'read')
+        ack = self.cli('B', *mark)
+        self.assertEqual(ack['revision_id'], receipts[-1]['article_id'])
+        self.assertEqual(self.cli('B', *mark), ack)
+        self.assertEqual(self.cli('B', 'inbox')['revision_unread'], 5)
+
     def test_discussion_cli_retries_and_compact_pages(self):
         self.join_members('B')
         share = ('--share-with-guild', '--key')
