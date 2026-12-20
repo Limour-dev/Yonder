@@ -2,13 +2,13 @@
 
 [项目首页](../../README.md) · [试用指南](../quickstart.md) · [路线图](../02-roadmap.md) · [决策记录](../09-decisions.md)
 
-D29 [文献讨论](discussions.md)已完成隔离验收，D28 [即时协作](realtime.md)和 D26 [聚落](genesis.md)也已结束。仅收到「继续开发」时不自动重启旧计划，等新指示。创世公会已启用，见[交接 279](trials/279-genesis.md)，不得连接正式公会演练。
+D29 [文献讨论](discussions.md)已完成隔离验收，D28 [即时协作](realtime.md)和 D26 [聚落](genesis.md)也已结束。仅收到「继续开发」时不自动重启旧计划，等新指示。创世公会已[升级至 v89](trials/312-upgrade.md)，不得连接正式公会演练。
 
 ## 最新交接
 
+- [312 · 创世公会升级至 v89](trials/312-upgrade.md)
 - [311 · 清理讨论中已撤文献的网页预览](library/311-discussion-citation.md)
 - [310 · 文献讨论三端综合验收](library/310-discussion-journey.md)
-- [309 · 双向查找跨文献讨论引用](library/309-discussion-links.md)
 
 ## 按主题或编号查找
 
@@ -21,7 +21,7 @@ D29 [文献讨论](discussions.md)已完成隔离验收，D28 [即时协作](rea
 | [仲裁、信用与公共经济](market/index.md) | 114–115、119–122、124–126、230–235 |
 | [图书馆、问答与引用](library/index.md) | 061、076–082、282、293–311 |
 | [分包验收、核账与成员试做](acceptance/index.md) | 083–101、104、109 |
-| [测试公会与现场演练](trials/index.md) | 116–117、123、127、131、134–135、212–214、276、279 |
+| [测试公会与现场演练](trials/index.md) | 116–117、123、127、131、134–135、212–214、276、279、312 |
 | [身份、昵称与加密](identity/index.md) | 008–012、018–019、108、110–113、266 |
 | [并发、索引与写入性能](performance/index.md) | 024–028、032–046、267 |
 | [备份、换机与恢复核账](recovery/index.md) | 007、047–058、236、268、273–274 |

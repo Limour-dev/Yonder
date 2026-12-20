@@ -2,7 +2,7 @@
 
 [决定 D29](../09-decisions.md) · [设计与权限边界](../15-article-discussions.md) · [最新交接](index.md) · [范围交接 293](library/293-discussions.md)
 
-**已结束**：P0–P3 均已完成隔离验收，见[交接 310](library/310-discussion-journey.md)。没有待推进的独立项，等新指示。未授权上线。
+**已结束**：P0–P3 均已完成隔离验收，见[交接 310](library/310-discussion-journey.md)。没有待推进的独立项，等新指示。后经[单独授权上线](trials/312-upgrade.md)。
 
 验收后修复：[311 · 清理讨论中已撤文献的网页预览](library/311-discussion-citation.md)。
 
