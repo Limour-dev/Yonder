@@ -550,6 +550,48 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn(quote, original)
         self.assertIn('profile @', original)
 
+    def test_discussion_notices_across_skill_and_cli(self):
+        self.pair()
+        share = ('--share-with-guild', '--key')
+        article = self.cli('A', 'publish-article', 'Clock', *share, 'book', body=b'UTC')['article_id']
+        self.assertIn('help notices', self.visit('help', 'threads'))
+        self.assertIn('作者新话题提醒 off', self.visit('set-discussion-alerts', 'off', '--key', 'mute'))
+        book = re.search(r'翻开 article (@[\w-]+)', self.visit('search', 'UTC'))[1]
+        follow = self.visit('watch-article', book, '--key', 'watch')
+        watch = re.search(r'关注码 (@[\w-]+)', follow)[1]
+        settings = self.visit('discussion-watches')
+        self.assertIn('作者新话题提醒 off', settings)
+        self.assertIn(f'关注码 {watch}　新话题 article {book}', settings)
+        topic = self.cli('A', 'discuss', article, *share, 'open', body=b'private-to-guild')['discussion_id']
+        self.assertIn('文献讨论未读 1　discussion-updates', self.visit('inbox'))
+        code = re.search(r'未读 1　discussion-unread (@[\w-]+)', self.visit('discussion-updates'))[1]
+        self.assertIn('话题回复 discussion ' + code, self.visit('watch-discussion', code, '--key', 'follow'))
+        self.assertIn('取消关注 ' + watch, self.visit('drop-discussion-watch', watch, '--key', 'drop'))
+        post = self.cli('A', 'reply-discussion', topic, topic, *share, 'reply', body=b'example')['post_id']
+        self.assertIn('未读 2　discussion-unread ' + code, self.visit('discussion-updates'))
+        pending = self.visit('discussion-unread', code)
+        self.assertNotIn('private-to-guild', pending)
+        self.assertIn('private-to-guild', self.visit('discussion-post', code))
+        self.assertEqual(self.cli('B', 'inbox')['discussion_unread'], 2)
+        self.cli('B', 'mark-discussion', topic, topic, '--key', 'other-client')
+        self.assertIn('not_found', self.visit('mark-discussion', code, code, '--key', 'late', error=True))
+        self.cli('A', 'withdraw-discussion-post', post, '--key', 'withdraw')
+        self.cli('A', 'withdraw-article', article, '--key', 'remove')
+        tail = self.visit('discussion-unread', code)
+        self.assertIn('已确认至 ' + code, tail)
+        self.assertIn('原文已撤下', tail)
+        self.assertIn('发言已撤下', tail)
+        self.assertNotIn('example', tail)
+        last, = re.findall(r'discussion-post (@[\w-]+)', tail)
+        mark = ('mark-discussion', code, last, '--key', 'end')
+        receipt = self.visit(*mark)
+        self.assertIn('确认至 ' + last, receipt)
+        self.assertEqual(self.visit(*mark), receipt)
+        self.assertEqual(self.cli('B', 'discussion-unread', topic)['read_post_id'], post)
+        self.assertIn('暂无未读', self.visit('discussion-unread', code))
+        self.assertIn('没有主动关注', self.visit('discussion-watches'))
+        self.assertFalse(self.cli('B', 'discussion-updates')['items'])
+
     def test_article_discussion_across_skill_and_cli(self):
         self.pair()
         share = ('--share-with-guild', '--key')

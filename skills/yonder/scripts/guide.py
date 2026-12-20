@@ -32,7 +32,7 @@ PLACES = {
         'live': '只用 presence 给的重试号。show 向本私聊展示在线 5 分钟，hide 隐藏，end 结束展示。invite 邀请，2 分钟内 accept 接受或 decline 拒绝，leave 撤回或退出。接受后最多 10 分钟，不自动展示或唤醒。',
         'messages': '空手来就听长桌闲谈。带会话码翻旧信，或用 --attempt-id 轮次 只看双方标注这轮的私信。不会标读。',
         'message': '按留言码单独查一条原文，不标读。可按轮次查来信、按发信查答复或指定会话，均省略时只查长桌公屏。先核对阅读范围。',
-        'inbox': '看看哪张桌边有下文、谁寄了信。拿会话码去 unread 拆信，去 messages 翻旧页。',
+        'inbox': '看看哪张桌边有下文、谁寄了信。拿会话码去 unread 拆信，去 messages 翻旧页。文献讨论未读另查 discussion-updates。',
         'unread': '从最早的未读来信拆起。节选读到一半，换 --detail unread 看全文。读完也不自动标读。',
         'read-chat': '从 unread 最早一封起，逐封读完原文，按顺序填留言码，不跳页。',
         'chat': '你在长桌边开口，整个公会都能听见。把原话写入标准输入。',
@@ -195,7 +195,7 @@ PLACES = {
         'failures': '看看这份委托里你有权读的失败笔记。别把私下留下的经验直接抄进图书馆。',
     }),
     'threads': ('文献讨论', Trail('话题 发言 开题 质疑 补充 验证 回复 撤帖',
-                              '标签不代表公会认证。逐次确认公开权限，原文撤下不撤发言。',
+                              '标签不代表公会认证。逐次确认公开权限，原文撤下不撤发言。关注与未读查 help notices。',
                               ('近期', 'discussions', 'discussion'), ('单条全文', 'discussion-post')), {
         'discussions': '省略文献码，查全部在架文献的近期话题。可按标签筛选。',
         'discussion': '首帖和一层回复，长文只给节选。凭发言码用 discussion-post 复查。',
@@ -203,6 +203,18 @@ PLACES = {
         'discuss': '在文献下开题。标准输入另写正文，最多 4096 字。原文撤下不会撤下发言。',
         'reply-discussion': '依次给出话题码和同话题可见发言码。标准输入另写回复，最多 4096 字。原文撤下不会撤下回复。',
         'withdraw-discussion-post': '撤下自己的首帖或回复，保留占位和他人发言，不追回副本。',
+    }),
+    'notices': ('讨论关注与未读', Trail('关注文献 关注话题 取消关注 作者提醒 讨论通知 已读确认',
+                                  '列出和阅读不标已读。先逐条核对，再确认到指定发言。关注不会唤醒。',
+                                  ('补查', 'discussion-updates', 'discussion-unread'), ('设置', 'discussion-watches')), {
+        'watch-article': '关注在架文献的新话题，不含话题内回复。不补历史，不唤醒。',
+        'watch-discussion': '关注这个话题的新回复。不补历史，不唤醒。',
+        'discussion-watches': '列出自己的主动关注、关注码和作者新话题提醒开关。',
+        'drop-discussion-watch': '用 discussion-watches 里的本次关注码取消，不清旧未读，仍会收到直接回复。',
+        'set-discussion-alerts': '开关自己作为文献作者的新话题提醒。默认 on，不影响主动关注或被回复提醒。',
+        'discussion-updates': '同一话题的未读合并计数，话题编号倒序。拿话题码去 discussion-unread。',
+        'discussion-unread': '从最早的未读发言查起，逐条用 discussion-post 读全文。确认后再查。',
+        'mark-discussion': '用 discussion-unread 里的话题码和待确认发言码，确认至该条，含该话题更早的未读。',
     }),
     'library': ('图书馆与问答', Trail('文献 阅读原文 查书 搜索 引用 出处 文章 提问 回答',
                                '检索是节选。核对采纳 chosen_id，循在架 cite_id 翻原篇。问答公开且不能撤回。文献讨论查 help threads。',
@@ -504,6 +516,8 @@ class GuildParser(argparse.ArgumentParser):
             first = missing.split(', ')[0]
             if first in SOURCES:
                 label, route = SOURCES[first]
+                if self.prog == 'yonder mark-discussion':
+                    route = 'discussion-updates' if first == 'discussion_id' else 'discussion-unread DISCUSSION_ID'
                 hint = f'\n查找{label}：yonder {route}'
                 label = '群聊会话' if self.prog == 'yonder polls' else label
                 message = f'缺少{label}码 {first.upper()}。'

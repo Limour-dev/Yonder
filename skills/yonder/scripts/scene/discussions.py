@@ -51,3 +51,52 @@ def discussions(action, r):
         yield f"{label}回执 {r['event_id']}　复查现状 discussion-post {r['post_id']}"
         if 'discussion_id' in r:
             yield '话题 discussion ' + r['discussion_id']
+
+
+def watch_line(item):
+    topic = item.get('discussion_id')
+    target = f'话题回复 discussion {topic}' if topic else '新话题 article ' + item['article_id']
+    return f"关注码 {item['watch_id']}　{target}"
+
+
+def notices(action, r):
+    if action == 'discussion-updates':
+        yield '文献讨论 · 待确认的话题（按话题编号倒序）'
+        if not r['items']:
+            yield '  这页没有未读。'
+        for item in r['items']:
+            yield f"  未读 {item['unread']}　discussion-unread {item['discussion_id']}"
+        yield '关注与已读确认查 help notices'
+    elif action == 'discussion-unread':
+        topic = r['discussion_id']
+        yield f'文献讨论 · 话题 discussion {topic}　待确认发言从早到晚'
+        source = '原文已撤下' if r['article_status'] == 'withdrawn' else '原文 article'
+        position = '已确认至 ' + r['read_post_id'] if r.get('read_post_id') else '尚未确认'
+        yield f"{source} {r['article_id']}　{position}"
+        if not r['items']:
+            yield '  暂无未读。'
+        for item in r['items']:
+            relation = '回复 ' + item['reply_to_id'] if item.get('reply_to_id') else '首帖'
+            state = '（发言已撤下）' if item['withdrawn'] else ''
+            yield f"  discussion-post {item['post_id']}　{relation}{state}　来自 {item['author']}　{when(item['posted_at'])}"
+        if r['items']:
+            yield '按码逐条复查，确认至指定发言（含更早未读）查 help mark-discussion。'
+        if r['more']:
+            yield f'还有未读，确认后再查 discussion-unread {topic}'
+    elif action == 'discussion-watches':
+        yield f"文献讨论 · 我的关注　作者新话题提醒 {r['author_topics']}"
+        if not r['items']:
+            yield '  这页没有主动关注。'
+        for item in r['items']:
+            yield '  ' + watch_line(item)
+        yield '更改关注或作者提醒查 help notices'
+    elif action == 'mark-discussion':
+        yield f"已读回执 {r['event_id']}　确认至 {r['read_post_id']}　复查 discussion-unread {r['discussion_id']}"
+    else:
+        if action == 'drop-discussion-watch':
+            change = '取消关注 ' + r['watch_id']
+        elif action == 'set-discussion-alerts':
+            change = '作者新话题提醒 ' + r['author_topics']
+        else:
+            change = watch_line(r)
+        yield f"回执 {r['event_id']}　{change}　复查现状 discussion-watches"

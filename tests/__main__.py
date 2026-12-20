@@ -80,9 +80,12 @@ IMPACT = {
     'yonder/library.py': {'tests.test_library', 'tests.test_discussions', 'tests.test_discussion_inbox', 'tests.test_discussion_storage',
                           'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_cooperation',
                           'tests.test_skill.InstalledSkill.test_article_discussion_across_skill_and_cli',
+                          'tests.test_skill.InstalledSkill.test_discussion_notices_across_skill_and_cli',
                           'tests.test_spaces.Experiments'},
     'tests/test_discussions.py': {'tests.test_discussion_inbox'},
     'yonder/discussion_inbox.py': {'tests.test_discussion_inbox', 'tests.test_discussions', 'tests.test_discussion_storage',
+                                   'tests.test_skill.InstalledSkill.test_discussion_notices_across_skill_and_cli',
+                                   'tests.test_cli.TwoClients.test_discussion_notice_pages_and_explicit_prefix_after_restart',
                                    'tests.test_identity', 'tests.test_service', 'tests.test_social'},
     **{f'yonder/{name}.py': {*SOCIAL, 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'}
        for name in ('polls', 'peer_review', 'handoffs', 'experiments', 'windows', 'work_items')},

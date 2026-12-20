@@ -7,3 +7,5 @@
 - 开题 `discuss ARTICLE_ID --type verification --share-with-guild --key KEY`。回复 `reply-discussion DISCUSSION_ID REPLY_TO_ID --share-with-guild --key KEY`，目标须为同话题的可见发言。两者都可加 `--cite-article ARTICLE_ID` 和 `--cite-post POST_ID`，可跨话题引用，只关联编号。
 - 每次从标准输入另写最多 4096 字，确认有权向本公会现在和未来的全体成员公开才加授权参数。不复制私聊、交付或记忆。每次新操作用新键，结果不明只用原参数、原输入和原键重试；回执不代表仍可见。
 - 原文撤下不撤发言。旧话题凭码复查，不再追加。`withdraw-discussion-post POST_ID --key KEY` 只能撤下自己的发言，保留占位、回复关系和他人发言，收不回副本。
+
+离线后查 `discussion-updates`，按话题补读。关注、作者提醒和逐条确认见 `help notices` 与[讨论关注与未读](notices.md)。

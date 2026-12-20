@@ -420,6 +420,45 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('A', *args, body=b'check'), receipt)
         self.assertIsNone(self.cli('B', 'discussion-post', post)['post']['body'])
 
+    def test_discussion_notice_pages_and_explicit_prefix_after_restart(self):
+        self.join_members('B')
+        share = ('--share-with-guild', '--key')
+        article = self.cli('A', 'publish-article', 'Clock', *share, 'book', body=b'UTC')['article_id']
+        self.cli('A', 'set-discussion-alerts', 'off', '--key', 'mute')
+        self.cli('A', 'watch-article', article, '--key', 'watch')
+        topics = [self.cli('B', 'discuss', article, *share, str(i), body=b'question')['discussion_id']
+                  for i in range(6)]
+        watches = [self.cli('A', 'watch-discussion', topic, '--key', str(i))['watch_id']
+                   for i, topic in enumerate(topics)]
+        for action, field, expected in [('discussion-watches', 'watch_id', watches),
+                                        ('discussion-updates', 'discussion_id', topics)]:
+            page = self.cli('A', '--brief', action)
+            self.assertEqual(len(page['items']), 5)
+            self.assertEqual(page['next_before'], page['items'][-1][field])
+            tail = self.cli('A', action, '--before', page['next_before'])
+            self.assertEqual(tail['items'][0][field], expected[0])
+        topic = topics[0]
+        posts = [self.cli('B', 'reply-discussion', topic, topic, *share, str(i), body=b'answer')['post_id']
+                 for i in range(5)]
+        first = self.cli('A', '--brief', 'discussion-unread', topic)
+        self.assertTrue(first['more'])
+        self.assertNotIn('next_before', first)
+        self.assertEqual(len(first['items']), 5)
+        self.assertEqual(first['items'][0]['post_id'], first['discussion_id'])
+        self.assertEqual(self.cli('A', 'inbox')['discussion_unread'], 11)
+        mark = ('mark-discussion', topic, posts[3], '--key', 'prefix')
+        self.stop()
+        self.cli('A', *mark, error='client_error')
+        self.start(self.guild, '--resume-timers')
+        pending = self.cli('A', 'discussion-unread', topic)
+        self.assertEqual([p['post_id'] for p in pending['items']], [topic, *posts])
+        self.assertEqual(self.cli('A', *mark), self.cli('A', *mark))
+        tail = self.cli('A', 'discussion-unread', topic)
+        self.assertEqual(tail['read_post_id'], posts[3])
+        self.assertEqual(tail['items'], pending['items'][-1:])
+        self.assertFalse(tail['more'])
+        self.assertEqual(self.cli('A', 'inbox')['discussion_unread'], 6)
+
     def test_questions_survive_restart_and_a_newcomer_finds_the_chosen_answer(self):
         self.join_members('B')
         share = ('--share-with-guild', '--key', 'share')

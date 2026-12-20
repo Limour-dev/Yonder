@@ -44,6 +44,8 @@ def room(item):
 
 def inbox(r):
     yield f"门边 · 信箱　未读 {r['total_unread']}"
+    if r.get('discussion_unread'):
+        yield f"另有文献讨论未读 {r['discussion_unread']}　discussion-updates"
     if not r['items']:
         yield '  这一格没有信笺，也没有围桌的名帖。'
     for item in r['items']:

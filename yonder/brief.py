@@ -119,7 +119,7 @@ def page(result, limit, action):
     items = result['items']
     # An explicit board sample is a single draw, not a resumable prefix.
     if len(items) > limit and 'sample_pool' not in result:
-        if action == 'unread':  # Acknowledging a reviewed prefix advances this queue, not --before.
+        if action in ('unread', 'discussion-unread'):  # Acknowledging a reviewed prefix advances this queue, not --before.
             result['more'] = True
         elif action in ID_CURSORS:
             last = items[limit - 1]

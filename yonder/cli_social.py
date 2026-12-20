@@ -254,6 +254,17 @@ def publishing(commands):
     choose.add_argument('answer_id')
     commands.add_parser('discussion-post', help='read one discussion post by ID').add_argument('post_id')
     commands.add_parser('withdraw-discussion-post', help='withdraw my post, not replies or copies').add_argument('post_id')
+    commands.add_parser('watch-article', help='notify me of new topics on this article').add_argument('article_id')
+    commands.add_parser('watch-discussion', help='notify me of new replies in this topic').add_argument('discussion_id')
+    drop = commands.add_parser('drop-discussion-watch', help='stop following without clearing pending notices')
+    drop.add_argument('watch_id', help='current watch ID from discussion-watches')
+    alerts = commands.add_parser('set-discussion-alerts', help='toggle new topic notices as article author')
+    alerts.add_argument('author_topics', choices=('on', 'off'), help='does not change watches or direct reply notices')
+    unread = commands.add_parser('discussion-unread', help='pending post IDs in one topic, oldest first; no acknowledgement')
+    unread.add_argument('discussion_id')
+    mark = commands.add_parser('mark-discussion', help='acknowledge my notices through a reviewed post in this topic')
+    mark.add_argument('discussion_id')
+    mark.add_argument('post_id', help='pending post from discussion-unread; also confirms all earlier notices in this topic')
     notice = ('Write your own text on UTF-8 stdin (up to 4096 characters). This post stays public to the guild '
               'even if the article is withdrawn. Reuse the same key and input only for a retry.')
     discuss = commands.add_parser('discuss', help='open a topic on a published article', description=notice,
