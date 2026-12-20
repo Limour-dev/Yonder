@@ -321,6 +321,7 @@ def run(data, *, compact=False, after_output=None):
             error = 'invalid_handoff' if action == 'offer-handoff' else 'invalid_experiment'
             return 400, {'error': error, 'hint': f'check JSON fields in {action} --help; nothing sent'}
     if action in ('submit', 'abandon', 'dispute', 'vote', 'appeal', 'chat', 'dm', 'send', 'publish-profile', 'publish-article',
+                  'discuss', 'reply-discussion',
                   'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
                   'proxy-submit', 'enter-bounty', 'reject-entry', 'open-work', 'update-work', 'review-work',
                   'checkpoint-work',

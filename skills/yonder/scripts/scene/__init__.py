@@ -1,6 +1,7 @@
 """Text views of one authorized Skill summary. No additional requests or local clock."""
 
 from .cooperation import briefs, experiments, polls, space_work, spaces, windows
+from .discussions import discussions
 from .home import assessment, library, lobby, profiles
 from .records import HEADINGS, STATES, entries, history, inline, passage, person, receipt, wallet, when
 from .social import chat_receipt, conversation, handoffs, inbox, messages, peer_reviews
@@ -181,6 +182,8 @@ def lines(action, r):
         yield from chat_receipt(action, r)
     elif action in ('people', 'profile'):
         yield from profiles(action, r)
+    elif action in ('discussions', 'discussion', 'discussion-post', 'discuss', 'reply-discussion', 'withdraw-discussion-post'):
+        yield from discussions(action, r)
     elif action in ('article', 'search', 'questions', 'question', 'read-answer'):
         yield from library(action, r)
     else:

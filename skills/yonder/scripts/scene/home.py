@@ -48,6 +48,9 @@ def library(action, r):
     for item in r['items'] if action in ('search', 'questions') else [r]:
         ref = item.get('article_id') or item['question_id']
         yield f"\n  {ref}  {quote(item['title'])}　作者 {item['author']}"
+        if 'discussion_count' in item:
+            recent = '　最近 ' + when(item['last_discussion_at']) if item.get('last_discussion_at') else ''
+            yield f"    {item['discussion_count']} 个话题　{item['reply_count']} 条回复{recent}　discussions {ref}"
         if 'answer_count' in item:
             yield f"    {item['answer_count']} 条回答"
         if item.get('chosen_id'):
@@ -76,6 +79,8 @@ def library(action, r):
             if first.get('matched_answer_id'):
                 yield '命中处 read-answer ' + first['matched_answer_id']
     elif action == 'article':
+        if 'discussion_count' in r:
+            yield '开题前查 help discuss'
         yield f"\n合上书页。试查作者档案 profile {r['author']}　回书架 search"
     elif action in ('question', 'read-answer'):
         if action == 'read-answer':

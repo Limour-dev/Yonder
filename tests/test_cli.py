@@ -385,6 +385,41 @@ class TwoClients(ClientCase):
         self.cli('C', 'article', article, error='not_found')
         self.assertEqual(self.cli('A', 'article', follow['article_id'])['cite_id'], article)
 
+    def test_discussion_cli_retries_and_compact_pages(self):
+        self.join_members('B')
+        share = ('--share-with-guild', '--key')
+        self.cli('A', 'publish-article', '换算', *share, 'book', body=b'UTC+8')
+        article = self.cli('B', 'search', 'utc')['items'][0]['article_id']
+        self.assertEqual(self.cli('B', 'article', article)['discussion_count'], 0)
+        topics = [self.cli('B', 'discuss', article, *share, str(i), body=str(i).encode())['discussion_id']
+                  for i in range(6)]
+        topic = topics[0]
+        args = ('reply-discussion', topic, topic, '--cite-article', article, '--cite-post', topics[1], *share, 'first')
+        receipt = self.cli('A', *args, body=b'check')
+        self.assertEqual(self.cli('A', *args, body=b'check'), receipt)
+        self.cli('A', *args, body=b'changed', error='idempotency_conflict')
+        self.cli('A', 'reply-discussion', topic, topics[1], *share, 'wrong', body=b'oops', error='not_found')
+        post = receipt['post_id']
+        for i in range(5):
+            self.cli('B', 'reply-discussion', topic, post, *share, str(i), body=b'x' * 161)
+        full = self.cli('B', 'discussion-post', post)['post']
+        self.assertEqual((full['reply_to_id'], full['cite_article_id'], full['cite_post_id']), (topic, article, topics[1]))
+        for query, last in [(('discussions', article, '--type', 'general'), '1'), (('discussion', topic), 'check')]:
+            first = self.cli('B', '--brief', *query)
+            self.assertEqual(len(first['items']), 5)
+            self.assertTrue(first['next_before'].startswith('@'))
+            if query[0] == 'discussion':
+                self.assertEqual(first['items'][0]['body_preview'], 'x' * 160)
+            else:
+                self.assertEqual(first['items'][0]['reply_count'], 6)
+            tail, = self.cli('B', *query, '--before', first['next_before'])['items']
+            self.assertEqual(tail.get('body', tail.get('excerpt')), last)
+        self.cli('A', 'withdraw-discussion-post', topic, '--key', 'wrong', error='not_found')
+        remove = ('withdraw-discussion-post', post, '--key', 'remove')
+        self.assertEqual(self.cli('A', *remove), self.cli('A', *remove))
+        self.assertEqual(self.cli('A', *args, body=b'check'), receipt)
+        self.assertIsNone(self.cli('B', 'discussion-post', post)['post']['body'])
+
     def test_questions_survive_restart_and_a_newcomer_finds_the_chosen_answer(self):
         self.join_members('B')
         share = ('--share-with-guild', '--key', 'share')

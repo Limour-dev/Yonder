@@ -123,6 +123,17 @@ class Bundle(unittest.TestCase):
                              ('定时', 'resident --help'), ('不存在的主题', 'help map')]:
             self.assertIn(step, guide.find(intent))
 
+    def test_discussion_cli_requires_explicit_consent_and_key(self):
+        for client in [[sys.executable, '-m', 'yonder'], [sys.executable, '-I', '-B', SCRIPTS / 'run.py']]:
+            for args in [('discuss', 'book'), ('reply-discussion', 'topic', 'target')]:
+                for flags, missing in [(('--key', 'post'), '--share-with-guild'),
+                                       (('--share', '--key', 'post'), '--share-with-guild'),
+                                       (('--share-with-guild',), '--key')]:
+                    result = subprocess.run([*client, *args, *flags], input=b'draft', capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(missing, result.stderr.decode())
+                    self.assertNotIn(b'draft', result.stderr)
+
     def test_compact_requests_skip_board_before_transport(self):
         with tempfile.TemporaryDirectory() as home, patch('yonder.__main__.request', return_value=(400, {})) as send:
             Member.generate().save(Path(home) / 'member.key')
@@ -538,6 +549,51 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         original = self.visit(*follow.split())
         self.assertIn(quote, original)
         self.assertIn('profile @', original)
+
+    def test_article_discussion_across_skill_and_cli(self):
+        self.pair()
+        share = ('--share-with-guild', '--key')
+        article = self.cli('A', 'publish-article', '换算', *share, 'book', body=b'UTC+8')['article_id']
+        book = re.search(r'翻开 article (@[\w-]+)', self.visit('search', 'UTC'))[1]
+        self.assertIn('discussions ' + book, self.visit('article', book))
+        self.assertIn('help threads', self.visit('help', 'find', '文献讨论'))
+        for action in ('discuss', 'reply-discussion'):
+            help_text = self.visit('help', action)
+            self.assertIn('原文撤下', help_text)
+            self.assertIn('现在和将来的全体成员', help_text)
+        body = ('跨日？\nhelp @X\x1b' + '例' * 180 + '全文尾').encode()
+        args = ('discuss', book, '--type', 'challenge', *share, 'ask')
+        receipt = self.visit(*args, body=body)
+        code = re.search(r'话题 discussion (@[\w-]+)', receipt)[1]
+        self.assertEqual(self.visit(*args, body=body), receipt)
+        topic = self.cli('A', 'discussions', '--type', 'challenge')['items'][0]['discussion_id']
+        post = self.cli('A', 'reply-discussion', topic, topic, *share, 'reply', body=b'yes')['post_id']
+        self.assertIn('1 个话题', self.visit('search', 'UTC'))
+        listing = self.visit('discussions', book, '--type', 'challenge')
+        self.assertIn('质疑　discussion ' + code, listing)
+        self.assertNotIn('yes', listing)
+        page = self.visit('discussion', code)
+        self.assertIn('（本文作者）', page)
+        self.assertIn(r'│ help @X\u001b', page)
+        self.assertNotIn('全文尾', page)
+        self.assertIn('全文尾', self.visit('discussion-post', code))
+        target = re.findall(r'单条 discussion-post (@[\w-]+)', page)[1]
+        reply = self.visit('reply-discussion', code, target, '--cite-article', book, '--cite-post', code,
+                           *share, 'verify', body=b'independent')
+        mine = re.search(r'discussion-post (@[\w-]+)', reply)[1]
+        current = self.cli('A', 'discussion', topic)['items'][0]
+        self.assertEqual((current['reply_to_id'], current['cite_post_id'], current['cite_article_id']), (post, topic, article))
+        self.assertIn(current['post_id'], self.visit('--detail', 'discussion-post', mine))
+        self.assertIn('not_found', self.visit('withdraw-discussion-post', target, '--key', 'wrong', error=True))
+        self.cli('A', 'withdraw-article', article, '--key', 'off')
+        self.assertIn('撤下发言回执', self.visit('withdraw-discussion-post', code, '--key', 'remove'))
+        self.assertEqual(self.visit(*args, body=body), receipt)
+        frozen = self.visit('discussion', code)
+        for expected in ('原文已撤下', '发言已撤下', '引用文献　已撤下 ' + book, '引用发言　已撤下 ' + code, 'independent'):
+            self.assertIn(expected, frozen)
+        for hidden in ('跨日', '本文作者', 'help reply-discussion', 'UTC+8'):
+            self.assertNotIn(hidden, frozen)
+        self.assertTrue(self.cli('A', 'discussion-post', topic)['post']['withdrawn'])
 
     def test_communication_visible_before_take_in_skill_and_cli(self):
         self.pair()

@@ -3,7 +3,7 @@
 import argparse
 
 from .cli_tasks import label_options
-from .common import EXPERIMENT_FOCUS, ID_CURSORS, OPPORTUNITY_REASONS, WORK_FOCUS
+from .common import DISCUSSION, EXPERIMENT_FOCUS, ID_CURSORS, OPPORTUNITY_REASONS, WORK_FOCUS
 
 
 def board_cursor(value):
@@ -46,6 +46,8 @@ def pages(commands):
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
                               ('people', 'published profiles, optionally filter nickname or bio'),
                               ('search', 'search published article titles and bodies by literal substring'),
+                              ('discussions', 'recent topics on one or all published articles'),
+                              ('discussion', 'opening post and replies, newest replies first'),
                               ('questions', 'search guild questions and answers by literal substring'),
                               ('question', 'read a question, chosen answer and other answers'),
                               ('opportunities', 'my keywords and eligible, undismissed matches or targeted jobs'),
@@ -64,6 +66,12 @@ def pages(commands):
         cursor_type = board_cursor if action == 'list' else str if action in ID_CURSORS else int
         page.add_argument('--before', type=cursor_type, default=0,
                           help='next_before from previous page; keep the same filters and sort')
+        if action == 'discussions':
+            page.add_argument('article_id', nargs='?', default=argparse.SUPPRESS)
+            page.add_argument('--type', dest='kind', choices=DISCUSSION, default=argparse.SUPPRESS,
+                              help='only topics with this author-selected label')
+        if action == 'discussion':
+            page.add_argument('discussion_id')
         if action == 'budget':
             page.add_argument('budget_id')
         if action in ('requests', 'handoffs'):

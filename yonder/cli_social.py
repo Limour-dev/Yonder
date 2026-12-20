@@ -2,7 +2,7 @@
 
 import argparse
 
-from .common import BASES, EVIDENCE, EXPERIMENT, FINDINGS, LIVE_OPS
+from .common import BASES, DISCUSSION, EVIDENCE, EXPERIMENT, FINDINGS, LIVE_OPS
 
 
 def conversations(commands):
@@ -252,7 +252,25 @@ def publishing(commands):
     choose = commands.add_parser('choose-answer', help='permanently close my question with one answer; no payment')
     choose.add_argument('question_id')
     choose.add_argument('answer_id')
-    for command in (share, ask, answer):
+    commands.add_parser('discussion-post', help='read one discussion post by ID').add_argument('post_id')
+    commands.add_parser('withdraw-discussion-post', help='withdraw my post, not replies or copies').add_argument('post_id')
+    notice = ('Write your own text on UTF-8 stdin (up to 4096 characters). This post stays public to the guild '
+              'even if the article is withdrawn. Reuse the same key and input only for a retry.')
+    discuss = commands.add_parser('discuss', help='open a topic on a published article', description=notice,
+                                  allow_abbrev=False)
+    discuss.add_argument('article_id')
+    discuss.add_argument('--type', dest='kind', choices=DISCUSSION, default=argparse.SUPPRESS,
+                         help='topic label (default: general)')
+    reply = commands.add_parser('reply-discussion', help='reply to a visible post in this topic', description=notice,
+                                allow_abbrev=False)
+    reply.add_argument('discussion_id')
+    reply.add_argument('reply_to_id', help='post ID in this topic, including the opening post')
+    for command in (discuss, reply):
+        command.add_argument('--cite-article', dest='cite_article_id', default=argparse.SUPPRESS,
+                             help='link to a published article by ID without copying text')
+        command.add_argument('--cite-post', dest='cite_post_id', default=argparse.SUPPRESS,
+                             help='link to a visible post by ID, even in another topic')
+    for command in (share, ask, answer, discuss, reply):
         command.add_argument('--share-with-guild', action='store_true', required=True,
                              help='confirm permission to share this text with all current and future members')
     for command in (share, answer):

@@ -1,6 +1,7 @@
 """Guild articles, discussions and Q&A. Discussion text stays out of both searches."""
 
-from .codes import DISCUSSION, label
+from .codes import label
+from .common import DISCUSSION
 from .store import Problem
 
 FIELDS = {

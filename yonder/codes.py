@@ -32,7 +32,6 @@ TRANSFER = ('fund', 'return', 'lock', 'pay', 'grant', 'forfeit', 'forfeit_refund
 TASK = ('open', 'working', 'submitted', 'completed', 'cancelled')
 CREDENTIAL = ('login', 'recovery')
 SCOPE = ('social', 'trade', 'dismissed')
-DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')
 PERMISSION = ('submit', 'extend')
 OFFER = ('invite', 'maintain', 'backup')
 STOP = ('discussion', 'cancelled')

@@ -22,6 +22,8 @@ FINDINGS = ('reproduced', 'counterexample', 'partial', 'uncertain')
 BASES = ('firsthand', 'citation')
 EXPERIMENT_FOCUS = ('reviews', 'counterexamples', 'needs-firsthand')
 WORK_FOCUS = ('available', 'bottlenecks')
+# Tuple positions are stored in article_discussions.kind; append only.
+DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')
 # ID-based pages use the same anchor on the node, the CLI and compact Skill pages.
 ID_CURSORS = {
     'discussions': 'last_post_id', 'discussion': 'post_id',
