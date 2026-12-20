@@ -25,7 +25,7 @@ CLIENTS = {'tests.test_skill', 'tests.test_cooperation', 'tests.test_collective'
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
                     'tests.test_capacity.DiscoveryLoad',
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
-                    'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup', 'tests.test_upgrade', 'tests.test_discussion_storage', 'tests.test_outages'}
+                    'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup', 'tests.test_upgrade', 'tests.test_outages'}
 CONTRACTS = {'tests.test_' + name for name in
              ('market', 'fund', 'income', 'cancel', 'timed', 'outages', 'abandon', 'penalty', 'extend', 'delegation', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
 SOCIAL = {'tests.test_social', 'tests.test_presence', 'tests.test_cooperation', 'tests.test_collective', 'tests.test_spaces',

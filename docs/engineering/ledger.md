@@ -4,7 +4,7 @@
 
 ## 建库与公共资金
 
-- `init` 直接执行 [schema.sql](../../yonder/schema.sql)，在同一事务启用不可变触发器、写入创世记录并复核完整性与外键。`SCHEMA_VERSION` 标识库结构，不是发布版本。`contracts.version` 是同一委托的版次，每版原件保存 `terms`。本基线全库使用同一套固定合同规则 `genesis.contract_rules`（`settlement-v1`）和同一套收入政策 `genesis.policy`（`income-test-v1`）。连接时拒绝未知组合。变更存储结构不授权切换规则或重算历史。见[隔离升级演练](../quickstart/recovery.md#隔离升级演练)。
+- `init` 直接执行 [schema.sql](../../yonder/schema.sql)，在同一事务启用不可变触发器、写入创世记录并复核完整性与外键。`SCHEMA_VERSION` 标识库结构，不是发布版本。`contracts.version` 是同一委托的版次，每版原件保存 `terms`。本基线全库使用同一套固定合同规则 `genesis.contract_rules`（`settlement-v1`）和同一套收入政策 `genesis.policy`（`income-test-v1`）。连接时拒绝未知组合。变更存储结构不授权切换规则或重算历史。见[开发期数据目录](../quickstart/recovery.md#开发期数据目录)。
 - 每个数据目录对应一个节点上的一个公会。`genesis` 只有一行，分别保存 `node_id` 和 `guild_id`；委托归属由所在库确定。对外核对收据和恢复快照时仍须同时核对这两个 ID。
 - SQLite `BEGIN IMMEDIATE` 串行化写入；`events` 同时保存成功收据。每条 `transfers` 记录一笔等额借贷，按来源账户核余额，业务种类与引用唯一。追加式记录防止应用误改，不防宿主改库。`genesis.public_fund_g` 单独记录初始基金承诺，零额不发行；正额须在建库时以首笔 `seed_fund` 足额发行，审计同时核对承诺、收据和流水。注册绑定邀请、凭证、钱包、一次发行与事件同事务完成。
 - [基本保障与赠予](../quickstart/income.md)：`genesis` 固定 `income-test-v1` 的参数与生效时间。`ubi` 按 `transfers.seq` 回放本人所有权变化，以 `events.created_at` 的 UTC 毫秒结清旧区间。每 G 用 86400000 个整数单位，保留余量，不另存余额或定时发钱。追加款预留赠予额度，追加和历史罚押在实际支付时才转移所有权；`sponsor_refund` 引用原追加事件，`forfeit_refund` 引用原尝试，均只解冻。`claim-ubi`、`gift`、`sponsor` 与其它签名写入共用写锁、额度复核、收据与事务。领取和赠予以事件为流水引用，仅在追加产生的新合同版本上记录 `contracts.sponsor_event_id`，不传给后续版本。

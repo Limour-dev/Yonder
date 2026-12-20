@@ -1,6 +1,6 @@
 # 303 · 文献修订、回应与反向引用服务端
 
-接续 [302](302-discussion-wake.md)，完成 [D29 P2.1](../discussions.md) 的存储和成员 RPC。尚未开放新的客户端操作。新库为 v87，已发布的 v84 可[离线直接升级](../../quickstart/recovery.md#隔离升级演练)。不自动迁移，不支持未发布的 v85、v86 开发快照。
+接续 [302](302-discussion-wake.md)，完成 [D29 P2.1](../discussions.md) 的存储和成员 RPC。尚未开放新的客户端操作。
 
 ## 接口与边界
 
@@ -11,7 +11,7 @@
 
 ## 隔离验证与剩余工作
 
-- [关系与提醒 6 例](../../../tests/test_article_relations.py)：作者不参与时独立回应、换钥与归属、授权、伪造来源、幂等、同刻分页、关注范围、单条确认、撤文竞争和旧引用不漂移。[存储与迁移 7 例](../../../tests/test_discussion_storage.py)含升级前普通引用、升级后修订与提醒、再次复核及原库历史比对。
+- [关系与提醒 6 例](../../../tests/test_article_relations.py)：作者不参与时独立回应、换钥与归属、授权、伪造来源、幂等、同刻分页、关注范围、单条确认、撤文竞争和旧引用不漂移。
 - `python3 -m tests --list` 后跑 `python3 -m tests --all -j 4`，83 个分片全部通过。`node --test --test-concurrency=1 tests/web-smoke/library.mjs` 9 组现有网页回归通过。只用隔离公会和合成身份，未连接正式公会或部署。提醒按关注人数写入，未测大规模积压。
 
 **下一步仍是 P2.1**：补 CLI、独立 Skill 的修订和回应发布、关系查询、修订提醒与确认，再接网页关系页及跨端演练。同步更新关注入口与[试用说明](../../quickstart/library.md#关注与未读补查)。本轮只同步了 Skill 协议和关注说明，未做 P2.2 讨论转草稿。

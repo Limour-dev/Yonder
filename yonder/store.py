@@ -36,10 +36,6 @@ def utc_now():
     return time_ns() // 1_000_000
 
 
-def schema_sql():
-    return Path(__file__).with_name('schema.sql').read_text(encoding='utf8')
-
-
 def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
                daily_g=DAILY_G, unclaimed_cap_g=UNCLAIMED_CAP_G,
                asset_limit_g=ASSET_LIMIT_G, gift_threshold_g=GIFT_THRESHOLD_G):
@@ -57,7 +53,8 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
         db.execute('PRAGMA journal_mode=WAL')
         db.execute('PRAGMA foreign_keys=ON')
-        db.executescript('BEGIN IMMEDIATE;\n' + schema_sql())
+        schema = Path(__file__).with_name('schema.sql').read_text(encoding='utf8')
+        db.executescript('BEGIN IMMEDIATE;\n' + schema)
         db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
         install_guards(db)
         now = epoch_ms(clock())
@@ -116,16 +113,12 @@ def _connect(path: Path, *, readonly):
         actual = db.execute('PRAGMA user_version').fetchone()[0]
         if actual != SCHEMA_VERSION:
             raise ValueError(f'unsupported schema v{actual}; expected v{SCHEMA_VERSION}; use matching code')
-        check_rules(db)
+        rules = db.execute('SELECT policy,contract_rules FROM genesis WHERE singleton=1').fetchone()
+        if not rules:
+            raise ValueError('missing genesis')
+        if tuple(rules) != (INCOME_POLICY, CONTRACT_RULES):
+            raise ValueError('unsupported guild rules; use matching code')
         yield db  # close also rolls back any failed/uncommitted transaction
-
-
-def check_rules(db):
-    rules = db.execute('SELECT policy,contract_rules FROM genesis WHERE singleton=1').fetchone()
-    if not rules:
-        raise ValueError('missing genesis')
-    if tuple(rules) != (INCOME_POLICY, CONTRACT_RULES):
-        raise ValueError('unsupported guild rules; use matching code')
 
 
 def check_snapshot(db):

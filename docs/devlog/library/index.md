@@ -19,7 +19,7 @@
 - [297 · 文献讨论 CLI 与 Skill](297-discussion-clients.md)
 - [296 · 文献讨论查询与撤下后复查](296-discussion-reads.md)
 - [295 · 文献讨论发言与本人撤下](295-discussion-writes.md)
-- [294 · 文献讨论存储与 v84 离线升级](294-discussion-storage.md)
+- [294 · 文献讨论存储](294-discussion-storage.md)
 - [293 · 文献讨论范围与接续](293-discussions.md)
 - [282 · 图书馆网页渲染 Markdown 正文](282-web-markdown.md)
 - [082 · 从回答草稿查找文献，核对原文再引用](082-find-citation.md)

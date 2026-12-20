@@ -1,6 +1,6 @@
 # 265 · G2 支持基线、隔离升级与经济核对
 
-[工程日志](index.md) · [聚落接续清单](../genesis.md) · [升级演练](../../quickstart/recovery.md#隔离升级演练) · [账本](../../engineering/ledger.md#建库与公共资金)
+[工程日志](index.md) · [聚落接续清单](../genesis.md) · [账本](../../engineering/ledger.md#建库与公共资金)
 
 **D26 #8，已用 8/15，最多剩 7 次。** G2 按 A 验收。暂停创世，未部署，未接触真实成员、资金或备份。
 

@@ -892,7 +892,7 @@ CREATE VIEW invite_status AS
     LEFT JOIN members m ON m.invite_id=i.id
     LEFT JOIN events e ON e.object_id=i.id AND e.action=20;
 
--- v85: article discussions. Reference the publication receipt, never the removable article.
+-- Article discussions reference the publication receipt, never the removable article.
 -- The opening post ID is also the topic ID. Global event IDs order posts even within a millisecond.
 CREATE TABLE article_discussions (
     discussion_id INTEGER PRIMARY KEY,
@@ -926,7 +926,7 @@ CREATE TABLE discussion_posts (
            (withdrawn_id IS NOT NULL AND body IS NULL AND cite_article_id IS NULL AND cite_post_id IS NULL))
 ) STRICT;
 
--- v86: private subscriptions. A topic watch, like an article watch, ends on withdrawal
+-- Private subscriptions. A topic watch, like an article watch, ends on withdrawal
 -- of the article. Already delivered pointers and read positions survive independently.
 CREATE TABLE discussion_watches (
     watch_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
@@ -958,7 +958,7 @@ CREATE TABLE discussion_reads (
     FOREIGN KEY (discussion_id,read_post_id) REFERENCES discussion_posts(discussion_id,post_id)
 ) STRICT, WITHOUT ROWID;
 
--- v87: articles.cite_id is still the single direct source, even after its withdrawal.
+-- articles.cite_id is still the single direct source, even after its withdrawal.
 -- Only explicitly typed publications need a row. Never infer a revision from authorship.
 CREATE INDEX article_backlinks ON articles(cite_id,article_id) WHERE cite_id IS NOT NULL;
 CREATE TABLE article_relations (
@@ -972,7 +972,7 @@ CREATE TABLE revision_notices (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX notices_by_revision ON revision_notices(revision_id);
 
--- v88: optional pinpoint within the cited article's discussion. No text snapshot.
+-- Optional pinpoint within the cited article's discussion. No text snapshot.
 CREATE TABLE article_post_sources (
     article_id INTEGER PRIMARY KEY REFERENCES articles(article_id) ON DELETE CASCADE,
     cite_post_id INTEGER NOT NULL REFERENCES discussion_posts(post_id) CHECK (cite_post_id<article_id)
