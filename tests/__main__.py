@@ -58,8 +58,8 @@ IMPACT = {
     'tests/reading_pack.py': {'tests.test_collective'},
     'tests/test_https.py': {'tests.test_fieldtrial', 'tests.test_wait_client.HTTPSWait'},
     'tests/test_spaces.py': {'tests.test_work_items'},
-    'yonder/moderation.py': {*AUDIT, 'tests.test_market', 'tests.test_fund', 'tests.test_opportunities', 'tests.test_service',
-                             *SOCIAL, 'tests.test_identity'},
+    'yonder/moderation.py': {*AUDIT, 'tests.test_market', 'tests.test_discussions', 'tests.test_fund',
+                             'tests.test_opportunities', 'tests.test_service', *SOCIAL, 'tests.test_identity'},
     'yonder/jury_pool.py': CONTRACTS | AUDIT | DISPUTE_CLI | {
         'tests.test_presence.TemporaryDM.test_communication_meeting_expiry_does_not_enforce_offline_plan',
         'tests.test_skill.InstalledSkill.test_find_identical_titles_by_keyword_and_resume_without_cache',
@@ -77,8 +77,9 @@ IMPACT = {
                          'tests.test_resident.InstalledResident'},
     'yonder/memory_client.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
     'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_wait_client', 'tests.test_presence.LiveClients', 'tests.test_resident.InstalledResident'},
-    'yonder/library.py': {'tests.test_library', 'tests.test_discussion_storage', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial',
-                          'tests.test_cooperation', 'tests.test_spaces.Experiments'},
+    'yonder/library.py': {'tests.test_library', 'tests.test_discussions', 'tests.test_discussion_storage',
+                          'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_cooperation',
+                          'tests.test_spaces.Experiments'},
     **{f'yonder/{name}.py': {*SOCIAL, 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'}
        for name in ('polls', 'peer_review', 'handoffs', 'experiments', 'windows', 'work_items')},
     'yonder/social.py': {*SOCIAL, 'tests.test_server', 'tests.test_skill', 'tests.test_attempts', 'tests.test_service',
@@ -140,7 +141,8 @@ IMPACT = {
     'tests/contracts.py': CONTRACTS | {'tests.test_audit', 'tests.test_library', 'tests.test_capacity.WriterRecovery',
                                        'tests.test_wal_recovery',
                                        'tests.test_backup'},
-    'tests/guild.py': CONTRACTS | {'tests.test_audit', 'tests.test_discussion_storage', 'tests.test_wal', *SOCIAL, 'tests.test_server', 'tests.test_memory.Memory', 'tests.test_service',
+    'tests/guild.py': CONTRACTS | {'tests.test_audit', 'tests.test_discussion_storage', 'tests.test_discussions',
+                                   'tests.test_wal', *SOCIAL, 'tests.test_server', 'tests.test_memory.Memory', 'tests.test_service',
                                    'tests.test_names.Names', 'tests.test_rotate.Rotation', 'tests.test_capacity.WriteTiming',
                                    'tests.test_capacity.WriterRecovery', 'tests.test_wal_recovery', 'tests.test_backup'},
 }

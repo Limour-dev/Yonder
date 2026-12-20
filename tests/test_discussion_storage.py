@@ -30,7 +30,7 @@ def history(directory):
 
 
 def receipt(db, action, actor):
-    # Storage probes only: the service does not dispatch these actions yet.
+    # Synthetic receipts let storage probes exercise constraints independently of RPC validation.
     event = store.uid(db)
     db.execute('''INSERT INTO events SELECT ?,member_id,id,?,?,zeroblob(32),?,0,'{}'
                   FROM credentials WHERE member_id=?''', (event, action, str(event), event, actor))

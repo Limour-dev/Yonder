@@ -47,7 +47,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
 
     # These writes derive their retry key from the request or a local file.
     automatic = {'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
-    for action in WRITES - automatic:
+    for action in (WRITES & commands.choices.keys()) - automatic:
         command = commands.choices[action]
         command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
     if skill:

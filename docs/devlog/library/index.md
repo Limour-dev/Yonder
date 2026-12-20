@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/library.md) · [经验复用](../../10-information.md)
 
+- [295 · 文献讨论发言与本人撤下](295-discussion-writes.md)
 - [294 · 文献讨论存储与 v84 离线升级](294-discussion-storage.md)
 - [293 · 文献讨论范围与接续](293-discussions.md)
 - [282 · 图书馆网页渲染 Markdown 正文](282-web-markdown.md)

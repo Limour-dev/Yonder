@@ -1,11 +1,15 @@
-"""Guild articles and Q&A. Only explicitly published text can appear in either search."""
+"""Guild articles, discussions and Q&A. Discussion text stays out of both searches."""
 
+from .codes import DISCUSSION
 from .store import Problem
 
 FIELDS = {
     'publish-article': {'title': 120, 'body': 8192, 'share_with_guild': bool},
     'withdraw-article': {'article_id': 16}, 'article': {'article_id': 16},
     'search': {'before': int},
+    'discuss': {'article_id': 16, 'body': 4096, 'share_with_guild': bool},
+    'reply-discussion': {'discussion_id': 16, 'reply_to_id': 16, 'body': 4096, 'share_with_guild': bool},
+    'withdraw-discussion-post': {'post_id': 16},
     'ask': {'title': 120, 'body': 4096, 'share_with_guild': bool},
     'answer': {'question_id': 16, 'body': 4096, 'share_with_guild': bool},
     'choose-answer': {'question_id': 16, 'answer_id': 16},
@@ -111,15 +115,58 @@ def query(db, actor, action, data, page):
                 (keyword, before, before, author, author, keyword, keyword))
 
 
-def checked_citation(db, data):
+def checked_article(db, article):
     # Check the live source under the write lock. A receipt alone is not a publication.
-    cite = data.get('cite_id')
-    if cite and not db.execute('SELECT 1 FROM articles WHERE article_id=?', (cite,)).fetchone():
+    if article and not db.execute('SELECT 1 FROM articles WHERE article_id=?', (article,)).fetchone():
         raise Problem(*MISSING)
-    return cite
+    return article
+
+
+def add_post(db, actor, data, event, now):
+    target = data.get('reply_to_id')
+    if target is None:
+        topic = event
+        article = data['article_id']
+        kind = data.get('kind', 'general')
+        if kind not in DISCUSSION:
+            raise Problem('invalid_fields', 'choose ' + ', '.join(DISCUSSION))
+    else:
+        topic = data['discussion_id']
+        row = db.execute('''SELECT article_id FROM discussion_posts JOIN article_discussions USING(discussion_id)
+                            WHERE post_id=? AND discussion_id=? AND withdrawn_id IS NULL''', (target, topic)).fetchone()
+        if not row:
+            raise Problem('not_found', 'reply to a visible post in this discussion', 404)
+        article = row['article_id']
+
+    checked_article(db, article)  # Withdrawing the article freezes new posts, not independent citations to posts.
+    cite_article = checked_article(db, data.get('cite_article_id'))
+    cite_post = data.get('cite_post_id')
+    if cite_post and not db.execute('SELECT 1 FROM discussion_posts WHERE post_id=? AND withdrawn_id IS NULL',
+                                    (cite_post,)).fetchone():
+        raise Problem('not_found', 'cite a visible discussion post', 404)
+
+    if target is None:
+        db.execute('INSERT INTO article_discussions(discussion_id,article_id,kind,last_post_id) VALUES (?,?,?,?)',
+                   (topic, article, DISCUSSION.index(kind), event))
+    else:
+        db.execute('UPDATE article_discussions SET last_post_id=? WHERE discussion_id=?', (event, topic))
+    db.execute('''INSERT INTO discussion_posts(post_id,discussion_id,reply_to_id,author,posted_at,body,
+                                              cite_article_id,cite_post_id) VALUES (?,?,?,?,?,?,?,?)''',
+               (event, topic, target, actor, now // 1000, data['body'], cite_article, cite_post))
+    return event, dict(article_id=article, discussion_id=topic, post_id=event, reply_to_id=target)
 
 
 def mutate(db, actor, action, data, event, now):
+    if action in ('discuss', 'reply-discussion'):
+        return add_post(db, actor, data, event, now)
+    if action == 'withdraw-discussion-post':
+        post = data['post_id']
+        changed = db.execute('''UPDATE discussion_posts SET withdrawn_id=?,body=NULL,cite_article_id=NULL,cite_post_id=NULL
+                                WHERE post_id=? AND author=? AND withdrawn_id IS NULL''', (event, post, actor))
+        if not changed.rowcount:
+            raise Problem('not_found', 'choose one of your visible discussion posts', 404)
+        return post, dict(post_id=post, withdrawn=True)
+
     if action == 'ask':
         db.execute('INSERT INTO questions(question_id,author,asked_at,title,body) VALUES (?,?,?,?,?)',
                    (event, actor, now // 1000, data['title'], data['body']))
@@ -142,7 +189,7 @@ def mutate(db, actor, action, data, event, now):
             db.execute('UPDATE questions SET chosen_id=? WHERE question_id=?', (answer, ref))
             return ref, {'question_id': ref, 'chosen_id': answer}
 
-        cite = checked_citation(db, data)
+        cite = checked_article(db, data.get('cite_id'))
         db.execute('''INSERT INTO answers(answer_id,question_id,author,answered_at,body,cite_id)
                       VALUES (?,?,?,?,?,?)''', (event, ref, actor, now // 1000, data['body'], cite))
         return event, {'question_id': ref, 'answer_id': event, 'cite_id': cite}
@@ -154,7 +201,7 @@ def mutate(db, actor, action, data, event, now):
             raise Problem(*MISSING)
         return article, {'article_id': article, 'published': False}
 
-    cite = checked_citation(db, data)
+    cite = checked_article(db, data.get('cite_id'))
     db.execute('''INSERT INTO articles(article_id,author,published_at,title,body,cite_id)
                   VALUES (?,?,?,?,?,?)''', (event, actor, now // 1000, data['title'], data['body'], cite))
     return event, {'article_id': event, 'published': True, 'cite_id': cite}
