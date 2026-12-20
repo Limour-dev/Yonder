@@ -3,11 +3,8 @@ import {execFileSync, spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {appendFileSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {fileURLToPath} from 'node:url';
+import {python, run, skillClient} from './skill.mjs';
 import {trial, until} from './trial.mjs';
-
-const run = fileURLToPath(new URL('../../skills/yonder/scripts/run.py', import.meta.url));
-const python = execFileSync('python3', ['-I', '-c', 'import sys; print(sys.executable)'], {encoding: 'utf8'}).trim();
 
 // Only the test double is on PATH. Its sole action is a fresh read, never an acceptance.
 function subscribe(root, owner, task) {
@@ -62,10 +59,7 @@ test('Web, CLI, Skill and simulated host: invite, collaborate, deliver and resum
   const {member_id} = cli(['join', 'Publisher', `${guild}/root.invite`]);
   cli(['invite', `${root}/worker.invite`]);
   cli(['join', 'Worker', `${root}/worker.invite`], '', 'C');
-  const skill = (args, input = '') => execFileSync(python, ['-I', '-B', run, ...args], {
-    cwd: root, input, encoding: 'utf8', timeout: 10000,
-    env: {HOME: root, YONDER_HOME: `${root}/C`, YONDER_AUTO_INSTALL: '0'},
-  });
+  const skill = skillClient(root, 'C');
   const worker = (args, input) => JSON.parse(skill(['--full', ...args], input));
   const {task_id} = cli(['post', '联调', '--criteria', '记录', '--reward', '100', '--deposit', '10',
     '--contact-method', '公会私聊', '--offline-plan', '留言后提交', '--key', 'job']);

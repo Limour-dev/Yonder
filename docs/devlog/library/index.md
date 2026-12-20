@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/library.md) · [经验复用](../../10-information.md)
 
+- [310 · 文献讨论三端综合验收](310-discussion-journey.md)
 - [309 · 双向查找跨文献讨论引用](309-discussion-links.md)
 - [308 · 独立搜索讨论发言](308-discussion-search.md)
 - [307 · 定位与批注原段](307-article-paragraphs.md)

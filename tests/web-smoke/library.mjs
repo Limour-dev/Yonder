@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {skillClient} from './skill.mjs';
 import {trial, until} from './trial.mjs';
 
 test('Library: Markdown is display-only in the reader and citation previews', {timeout: 30000}, async t => {
@@ -467,6 +468,102 @@ function readerAction({evaluate, check}) {
     await until(async () => (await evaluate(`!document.querySelector('main').hasAttribute('aria-busy')`)).value);
   };
 }
+
+test('Discussion journey: offline author revises after a CLI challenge and independent Skill verification', {timeout: 60000}, async t => {
+  const ui = await trial(t);
+  const {login, click, check, evaluate, root, guild, cli, stop, start} = ui;
+  const act = readerAction(ui);
+  const author = (args, body) => cli(args, body, 'A');
+  const a = author(['join', 'A', `${guild}/root.invite`]).member_id;
+  for (const who of ['B', 'C']) author(['invite', `${root}/${who}.invite`]);
+  const b = cli(['join', 'B', `${root}/B.invite`]).member_id;
+  const c = cli(['join', 'C', `${root}/C.invite`], '', 'C').member_id;
+  const skill = skillClient(root, 'C');
+  const verify = (args, body) => JSON.parse(skill(['--full', ...args], body));
+  const share = ['--share-with-guild', '--key'];
+  const rule = '事件一律按 UTC 自然日归档。';
+  const original = author(['publish-article', '蓝钟旧规', ...share, 'original'], `每天 03:30 UTC 换班。\n\n${rule}`).article_id;
+
+  // A is offline. B finds the rule by title; C starts only with the topic type.
+  const [book] = cli(['search', '蓝钟']).items;
+  assert.equal(cli(['article', book.article_id, '--paragraph', '2']).body, rule);
+  cli(['watch-article', book.article_id, '--key', 'watch']);
+  const challenge = '周二凌晨 03:29 仍属周一班，为什么归周二？';
+  const topic = cli(['discuss', book.article_id, '--type', 'challenge', '--paragraph', '2', ...share, 'case'], challenge).discussion_id;
+  const [hit] = verify(['discussions', '--type', 'challenge']).items;
+  const {article_id, discussion_id, opening} = verify(['discussion', hit.discussion_id]);
+  assert.deepEqual([article_id, discussion_id, opening.author, opening.body], [original, topic, b, challenge]);
+  assert.equal(verify(['article', article_id, '--paragraph', String(opening.paragraph)]).body, rule);
+  const evidence = verify(['publish-article', '换班实测', ...share, 'sample'], '周二 03:29 周一班，03:30 周二班。').article_id;
+  const result = '复核边界：按换班而非午夜划分。';
+  const reply = verify(['reply-discussion', discussion_id, opening.post_id, '--cite-article', evidence,
+    '--cite-post', opening.post_id, ...share, 'verify'], result).post_id;
+  assert.deepEqual(cli(['discussion-unread', topic]).items.map(p => p.post_id), [reply]);
+  assert.deepEqual(cli(['discussion-links', evidence]).items.map(p => p.post_id), [reply]);
+  assert.deepEqual(cli(['search-discussions', '复核边界']).items.map(p => p.post_id), [reply]);
+
+  // Resume on the same port so C's saved connection still works after the outage.
+  await ui.open();
+  const port = (await evaluate('location.port')).value;
+  const outage = new Date().toISOString().replace('Z', '+00:00');
+  await stop();
+  await start('--port', port, '--resume-timers', '--outage-start', outage);
+  await login('A');
+  await click('#library');
+  await click('#discussionUpdates');
+  await check(`q('reader').textContent.includes('话题 ${topic} · 1 条未读')`);
+  await act('从最早未读查看');
+  await act('复查发言');
+  await act('查看完整话题');
+  await check(`q('discussionPosts').textContent.includes('${challenge}') && q('discussionPosts').textContent.includes('${result}') &&
+    q('discussionPosts').textContent.includes('回复 ${b} · ${topic}') && !q('reader').querySelector('.withdrawPost')`);
+  await act(`引用文献 ${evidence}`);
+  await check(`q('reader').textContent.includes('03:30 周二班')`);
+  await evaluate(`q('articleId').value = '${original}'`);
+  await click('#findArticle button');
+  await act('另发修订');
+  const fixed = '每天 03:30 UTC 前归前一天，从换班起归当天。';
+  await evaluate(`q('articleTitle').value = '蓝钟修订'; q('articleBody').value = '${fixed}'`);
+  await click('#shareArticle');
+  await click('#articleForm button[type=submit]');
+  const [{revision_id}] = cli(['revision-updates']).items;
+  assert.notEqual(revision_id, original);
+  assert.deepEqual(cli(['article-relations', original]).items.map(r => [r.article_id, r.relation, r.author]),
+    [[revision_id, 'revision', a]]);
+  assert.equal(cli(['article', revision_id]).body, fixed);
+  assert.deepEqual(cli(['discussions', revision_id]).items, []);
+
+  // Fresh browser session: start with the old article ID, not a topic ID or a notice.
+  await login('B');
+  await click('#library');
+  await evaluate(`q('articleId').value = '${original}'`);
+  await click('#findArticle button');
+  await check(`q('reader').textContent.includes('${rule}') && !q('reader').textContent.includes('${fixed}')`);
+  await act('查看讨论');
+  await act('打开话题');
+  await check(`q('reader').textContent.includes('话题 ${topic}') && q('discussionPosts').textContent.includes('发言 ${reply}') &&
+    q('discussionPosts').textContent.includes('${result}')`);
+  author(['withdraw-article', original, '--key', 'remove']);
+  await act('刷新话题');
+  await check(`q('reader').textContent.includes('原文已撤下') && q('discussionPosts').textContent.includes('${challenge}') &&
+    !q('reader').querySelector('.composePost') && !q('books').textContent.includes('蓝钟旧规') && !q('books').textContent.includes('${rule}')`);
+  await act('撤下发言');
+  await act('查看完整话题');
+  await check(`q('reader').textContent.includes('引用发言 ${topic} 已撤下') && !q('books').textContent.includes('${challenge}') &&
+    q('discussionPosts').textContent.includes('${result}')`);
+  const frozen = verify(['discussion', topic]);
+  assert.equal(frozen.article_status, 'withdrawn');
+  assert.equal(frozen.opening.body, null);
+  assert.equal(frozen.opening.post_id, topic);
+  assert.doesNotMatch(JSON.stringify(frozen), /蓝钟旧规|一律按 UTC 自然日归档|为什么归周二/);
+  const [survivor] = frozen.items;
+  assert.deepEqual([survivor.post_id, survivor.author, survivor.body, survivor.reply_to_id], [reply, c, result, topic]);
+  assert.deepEqual([survivor.cite_post_status, survivor.cite_article_status], ['withdrawn', 'published']);
+  assert.deepEqual(verify(['search-discussions', '复核边界']).items, []);
+  assert.deepEqual(verify(['discussion-links', evidence]).items, []);
+  const revision = verify(['article', revision_id]);
+  assert.deepEqual([revision.body, revision.cite_id, revision.cite_status], [fixed, original, 'withdrawn']);
+});
 
 test('Discussion notices: retry at the same position after restart, cross-client reads and revocation', {timeout: 30000}, async t => {
   const ui = await trial(t);
