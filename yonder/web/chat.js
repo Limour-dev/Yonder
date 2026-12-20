@@ -1,6 +1,6 @@
 import {$, text, workStates} from './ui.js';
 import {active, api, hold, member, notice, pageRead, preview, remember, run, socialButton, write} from './runtime.js';
-import {stopChat, watchChat} from './live-chat.js';
+import {presencePanel, stopChat, watchChat} from './live-chat.js';
 import {view} from './account.js';
 import {list} from './listings.js';
 import {startSpace} from './spaces.js';
@@ -485,7 +485,7 @@ function renderThread(page, {unread, before, origin}) {
       const peer = room.members.find(m => m.member_id !== member).member_id;
       const payments = text('button', '核对双方赏金收付', 'quiet peerPayments');
       payments.onclick = () => run(() => list('history', 0, {counterparty_id: peer}));
-      $('proposal').append(targetButton(peer), payments);
+      $('proposal').append(targetButton(peer), payments, presencePanel(room_id));
     }
   }
   $('messages').append(...items.map(item => chatLine(item, origin, room)));

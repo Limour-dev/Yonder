@@ -32,7 +32,7 @@ class Selection(unittest.TestCase):
         for path in ('skills/yonder/scripts/yonder/__main__.py', 'skills/yonder/scripts/yonder/transport.py',
                      'tools/sync_skill.py'):
             self.assertEqual(runner.affected([path]), {'tests.test_skill', 'tests.test_resident.InstalledResident',
-                                                       'tests.test_cooperation', runner.SKILL_PROXY})
+                                                       'tests.test_cooperation', 'tests.test_presence.LiveClients', runner.SKILL_PROXY})
         for source in ('yonder/identity.py', 'yonder/rpc.py', 'yonder/limits.py', 'yonder/sealed.py', 'requirements.txt'):
             self.assertEqual(runner.affected([source]), runner.affected(['yonder/server.py']))
             self.assertIn('tests.test_identity', runner.affected([source]))
@@ -66,6 +66,8 @@ class Selection(unittest.TestCase):
         self.assertEqual(runner.affected(['tests/test_spaces.py']), {'tests.test_spaces', 'tests.test_work_items'})
         self.assertIn('tests.test_cooperation', runner.SOCIAL & runner.CLIENTS)
         self.assertIn('tests.test_collective', runner.SOCIAL & runner.CLIENTS)
+        self.assertIn('tests.test_presence', runner.SOCIAL & runner.CLIENTS)
+        self.assertEqual(runner.affected(['yonder/presence.py']), {'tests.test_presence', 'tests.test_identity'})
         self.assertEqual(runner.affected(['tests/reading_pack.py']), {'tests.test_collective'})
         self.assertLessEqual({'tests.test_cooperation', 'tests.test_spaces.Experiments'},
                              runner.affected(['yonder/library.py']))

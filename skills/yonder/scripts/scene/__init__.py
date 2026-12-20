@@ -98,6 +98,24 @@ def lines(action, r):
             yield '\n委托栏 list　手札 attempts --closed'
     elif action == 'show':
         yield from show(r)
+    elif action == 'presence':
+        yield f"私聊 {r['room_id']} · 对方 {r['peer_id']} · 截至 {when(r['as_of'])}"
+        own = r.get('availability')
+        if own:
+            yield f"  我{'展示在线' if own['visible'] else '已隐藏'}至 {when(own['expires_at'])}"
+        else:
+            yield '  我未展示在线。'
+        until = r.get('peer_visible_until')
+        yield '  对方展示在线至 ' + when(until) if until else '  对方未展示在线。'
+        meeting = r.get('meeting')
+        if meeting:
+            state = {'pending': '待回应', 'accepted': '已接受', 'declined': '已拒绝', 'ended': '已结束'}
+            yield f"  {'对方' if meeting['incoming'] else '我'}的邀请 · {state[meeting['state']]}至 {when(meeting['expires_at'])}"
+        else:
+            yield '  暂无邀请。'
+        yield f"  help live　重试号 --key {r['change_key']} 有效至 {when(r['change_until'])}，变化后重查。"
+    elif action == 'live':
+        yield f"已操作 {r['operation']} · {when(r['at'])}　核对当前状态 presence {r['room_id']}"
     elif action == 'wait':
         yield '等待结束 · 有变化，未标读' if r['events'] else '等待结束 · 正常超时，未发现变化'
         if r.get('initialized'):

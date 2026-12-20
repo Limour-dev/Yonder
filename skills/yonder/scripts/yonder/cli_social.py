@@ -2,10 +2,16 @@
 
 import argparse
 
-from .common import BASES, EVIDENCE, EXPERIMENT, FINDINGS
+from .common import BASES, EVIDENCE, EXPERIMENT, FINDINGS, LIVE_OPS
 
 
 def conversations(commands):
+    commands.add_parser('presence', help='check temporary availability and invitation in one DM').add_argument('room_id')
+    live = commands.add_parser('live', help='temporary DM signal; use change_key from presence as --key',
+                               description='Only this DM. Use --key CHANGE_KEY from presence. Showing availability (5 min) '
+                                           'and inviting (2 min to accept) are independent. No auto-renewal or wake.')
+    live.add_argument('room_id')
+    live.add_argument('operation', choices=LIVE_OPS, help='end stops availability; leave ends or withdraws a meeting')
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
     dm = commands.add_parser('dm', help='send stdin to one member (server-readable)')
     dm.add_argument('member_id')

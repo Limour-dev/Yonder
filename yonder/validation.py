@@ -30,6 +30,7 @@ FIELDS = {
     **windows.FIELDS,
     **work_items.FIELDS,
     **social.FIELDS,
+    'presence': {'room_id': 16}, 'live': {'room_id': 16, 'operation': 7},
     'wait': {'timeout_seconds': int},
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
     'lease-name': {'name': 64}, 'renew-name': {'lease_id': 16}, 'release-name': {'lease_id': 16},

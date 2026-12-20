@@ -114,16 +114,16 @@ def change_key(db, actor, credential, action, data, now):
     return replacement, dict(member_id=actor, revoked_credential_id=credential, credential_id=replacement)
 
 
-def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None):
+def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None, presence=None):
     """Internal API. Pass a verified fingerprint, directly or via a scoped read session."""
     parsed = validate(action, data, key)
-    return wire_ids(_execute(directory, key_hash, action, parsed, key, clock, connection), action)
+    return wire_ids(_execute(directory, key_hash, action, parsed, key, clock, connection, presence), action)
 
 
-def _execute(directory, key_hash, action, data, key, clock, connection):
+def _execute(directory, key_hash, action, data, key, clock, connection, presence):
     if not isinstance(key_hash, str) or not re.fullmatch('[0-9a-f]{64}', key_hash):
         raise Problem(*UNAUTHORIZED)
-    writing = action in WRITES
+    writing = action in WRITES and action != 'live'
     with (connection if connection is not None else connect(directory)) as db:
         db.execute('BEGIN IMMEDIATE' if writing else 'BEGIN')
         now = epoch_ms(clock())
@@ -141,6 +141,10 @@ def _execute(directory, key_hash, action, data, key, clock, connection):
 
         guild = dict(db.execute('SELECT * FROM genesis').fetchone())
         origin = dict(node_id=guild['node_id'], guild_id=guild['guild_id'], currency='G', policy=f'income-test-v{INCOME_POLICY}')
+        if action in ('presence', 'live'):
+            if presence is None:
+                raise Problem('unavailable', 'use a running node', 503)
+            return origin | presence.handle(db, actor, action, data, key, now)
         if action in ('enroll-recovery', 'recover') and any(data[k] != v for k, v in (
                 ('node_id', guild['node_id']), ('guild_id', guild['guild_id']), ('member_id', actor))):
             raise Problem(*FORBIDDEN)

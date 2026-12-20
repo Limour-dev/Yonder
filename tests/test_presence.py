@@ -1,0 +1,195 @@
+"""Voluntary, volatile signals never become DM messages, read marks or subscriptions."""
+
+import asyncio
+import re
+import subprocess
+import sys
+from unittest.mock import patch
+
+from tests.client import ClientCase
+from tests.guild import GuildTest, key_hash
+from tools.sync_skill import SCRIPTS
+from yonder.common import epoch_ms
+from yonder.presence import MINUTE, Presence
+from yonder.server import GuildServer
+from yonder.service import execute
+from yonder.store import Problem, connect
+
+
+class TemporaryDM(GuildTest):
+    def setUp(self):
+        super().setUp()
+        self.now = epoch_ms(self.now)
+        self.live = Presence()
+        self.b_id = self.read(self.b, 'me')['member_id']
+        self.room = self.call(self.a, 'dm', dict(member_id=self.b_id, body='hello'))['room_id']
+
+    def signal(self, who, operation=None, key=None, room=None):
+        data = dict(room_id=room or self.room)
+        if operation:
+            data['operation'] = operation
+            if key is None:
+                key = self.signal(who, room=room)['change_key']
+        return execute(self.path, who, 'live' if operation else 'presence', data, key or '',
+                       clock=lambda: self.now, presence=self.live)
+
+    def denied(self, code, *args, **kwargs):
+        with self.assertRaises(Problem) as error:
+            self.signal(*args, **kwargs)
+        self.assertEqual(error.exception.code, code)
+
+    def test_hidden_is_indistinguishable_and_unrelated_rooms_never_see_presence(self):
+        third = self.call(self.c, 'join', self.invitation())['member_id']
+        other = self.call(self.a, 'dm', dict(member_id=third, body='other'), 'other')['room_id']
+        group = self.call(self.a, 'group', dict(member_ids=[self.b_id], title='two'))['room_id']
+        before = self.signal(self.b)
+        self.assertNotIn('peer_visible_until', before)
+        key = self.signal(self.a)['change_key']
+        self.denied('not_found', self.c)
+        self.denied('not_found', self.c, 'invite', key)
+        self.denied('not_found', self.a, room=group)
+        self.denied('state_changed', self.b, 'show', key)
+        self.denied('state_changed', self.a, 'show', key, other)
+        receipt = self.signal(self.a, 'show', key)
+        self.assertNotIn('peer_visible_until', self.signal(self.c, room=other))
+        self.assertEqual(self.signal(self.b)['peer_visible_until'], self.signal(self.a)['availability']['expires_at'])
+        self.signal(self.a, 'hide')
+        self.assertFalse(self.signal(self.a)['availability']['visible'])
+        self.assertEqual(self.signal(self.b), before)
+        self.signal(self.a, 'end')
+        self.assertEqual(self.signal(self.a, 'show', key), receipt)
+        self.denied('idempotency_conflict', self.a, 'end', key)
+        self.assertIsNone(self.signal(self.a)['availability'])
+        self.assertEqual(self.signal(self.b), before)
+
+    def test_disconnect_deadlines_no_auto_renew_and_no_replay(self):
+        key = self.signal(self.a)['change_key']
+        self.signal(self.a, 'show', key)
+        self.signal(self.a, 'invite')
+        incoming = self.signal(self.b)
+        self.now += 2 * MINUTE
+        self.denied('state_changed', self.b, 'accept', incoming['change_key'])
+        self.assertIsNone(self.signal(self.b)['meeting'])
+        self.now += 3 * MINUTE - 1
+        self.assertIn('peer_visible_until', self.signal(self.b))
+        self.now += 1
+        self.denied('state_changed', self.a, 'show', key)
+        self.assertNotIn('peer_visible_until', self.signal(self.b))
+        self.assertIsNone(self.signal(self.a)['availability'])
+        self.signal(self.a, 'invite')
+        self.signal(self.b, 'accept')
+        self.now += 10 * MINUTE
+        self.assertIsNone(self.signal(self.b)['meeting'])
+        self.assertEqual(self.live.receipts, {})
+
+    def test_role_checks_replacement_and_independent_exit(self):
+        def events():
+            with connect(self.path, readonly=True) as db:
+                return db.execute('SELECT count(*) FROM events').fetchone()[0]
+        count = events()
+        self.signal(self.a, 'invite')
+        self.denied('state_changed', self.a, 'accept')
+        self.denied('state_changed', self.a, 'decline')
+        self.denied('state_changed', self.b, 'leave')
+        self.denied('state_changed', self.b, 'invite')
+        old = self.signal(self.b)['change_key']
+        self.signal(self.a, 'leave')
+        self.signal(self.a, 'invite')
+        self.denied('state_changed', self.b, 'accept', old)
+        self.signal(self.b, 'decline')
+        self.assertEqual(self.signal(self.a)['meeting']['state'], 'declined')
+        self.denied('state_changed', self.b, 'accept')
+        for who in (self.a, self.b):
+            self.signal(self.a, 'invite')
+            self.signal(self.b, 'accept')
+            self.assertNotIn('peer_visible_until', self.signal(self.a))
+            self.signal(self.b, 'show')
+            self.signal(self.b, 'hide')
+            self.assertEqual(self.signal(self.a)['meeting']['state'], 'accepted')
+            self.signal(who, 'leave')
+            self.assertEqual(self.signal(self.b)['meeting']['state'], 'ended')
+            self.signal(self.b, 'end')
+        self.assertEqual(events(), count)
+        self.assertEqual(len(self.read(self.b, 'unread', room_id=self.room)['items']), 1)
+
+    def test_simultaneous_withdraw_and_accept_commit_only_one_decision(self):
+        self.signal(self.a, 'invite')
+        inviter = self.signal(self.a)['change_key']
+        recipient = self.signal(self.b)['change_key']
+        app = GuildServer(self.path)
+        self.addCleanup(app.worker.shutdown)
+        app.worker.clock = lambda: self.now
+        app.presence = self.live
+
+        async def race():
+            return await asyncio.gather(
+                app.outcome(self.a, 'live', dict(room_id=self.room, operation='leave'), inviter),
+                app.outcome(self.b, 'live', dict(room_id=self.room, operation='accept'), recipient))
+
+        withdraw, accept = asyncio.run(race())
+        self.assertCountEqual([withdraw[0], accept[0]], [200, 409])
+        expected = 'accepted' if accept[0] == 200 else 'ended'
+        for who in (self.a, self.b):
+            self.assertEqual(self.signal(who)['meeting']['state'], expected)
+
+    def test_rotation_and_social_restriction(self):
+        self.call(self.c, 'join', self.invitation())
+        self.appoint_appeals()
+        self.signal(self.b, 'show')
+        self.signal(self.a, 'invite')
+        report = self.call(self.c, 'report', dict(member_id=self.b_id, body='test'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=60, body='test'))
+        for op in ('show', 'accept', 'invite'):
+            self.denied('restricted', self.b, op)
+        self.signal(self.b, 'hide')
+        self.signal(self.b, 'decline')
+        self.signal(self.b, 'end')
+        self.signal(self.a, 'show')
+        self.signal(self.a, 'invite')
+        old = self.signal(self.b)['change_key']
+        replacement = key_hash()
+        self.call(self.a, 'rotate', dict(credential_id=self.read(self.a, 'me')['credential_id'], new_key_hash=replacement))
+        self.denied('unauthorized', self.a)
+        self.denied('state_changed', self.b, 'accept', old)
+        self.assertIsNone(self.signal(replacement)['meeting'])
+        self.assertNotIn('peer_visible_until', self.signal(self.b))
+
+    @patch('yonder.presence.MAX_ROOMS', 1)
+    @patch('yonder.presence.MAX_RECEIPTS', 1)
+    def test_capacity_expiry_and_evicted_retry(self):
+        third = self.call(self.c, 'join', self.invitation())['member_id']
+        other = self.call(self.a, 'dm', dict(member_id=third, body='other'), 'other')['room_id']
+        key = self.signal(self.a)['change_key']
+        self.signal(self.a, 'show', key)
+        self.denied('busy', self.c, room=other)
+        self.signal(self.a, 'end')
+        self.denied('state_changed', self.a, 'show', key)
+        self.now += 5 * MINUTE
+        self.assertIsNone(self.signal(self.c, room=other)['meeting'])
+        self.assertEqual(len(self.live.rooms), 1)
+
+
+class LiveClients(ClientCase):
+    def test_skill_cli_and_server_restart(self):
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        self.cli('A', 'invite', self.root / 'b')
+        peer = self.cli('B', 'join', 'B', self.root / 'b')['member_id']
+        room = self.cli('A', 'dm', peer, '--key', 'hello', body=b'hello')['room_id']
+        code = self.cli('B', '--brief', 'inbox')['items'][0]['room_id']
+
+        def skill(*args):
+            return subprocess.check_output([sys.executable, '-I', '-B', SCRIPTS / 'run.py', '--home', self.root / 'B',
+                                            *args], cwd=self.root, timeout=10).decode()
+
+        key = self.cli('A', 'presence', room)['change_key']
+        self.cli('A', 'live', room, 'invite', '--key', key)
+        text = skill('presence', code)
+        self.assertIn('对方的邀请 · 待回应', text)
+        change = re.search(r'--key (\w+)', text)[1]
+        self.assertIn('presence ' + code, skill('live', code, 'accept', '--key', change))
+        self.assertEqual(self.cli('A', 'presence', room)['meeting']['state'], 'accepted')
+        self.stop()
+        self.start(self.guild)
+        self.cli('A', 'live', room, 'invite', '--key', key, error='state_changed')
+        self.assertIsNone(self.cli('B', 'presence', room)['meeting'])
+        self.assertEqual(self.cli('B', 'unread', room)['items'][0]['body'], 'hello')

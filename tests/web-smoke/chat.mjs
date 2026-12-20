@@ -15,6 +15,44 @@ async function chat(t) {
   return {...ui, web, peer, expect};
 }
 
+test('Voluntary DM availability and private invitations across Web and CLI', async t => {
+  const {cli, click, check, web, peer} = await chat(t);
+  const {room_id} = peer(['dm', web, '--key', 'dm'], 'hello');
+  const status = () => peer(['presence', room_id]);
+  const live = op => peer(['live', room_id, op, '--key', status().change_key]);
+  await click('#talk');
+  await check(`!q('checkPresence')`);
+  await click('#inbox button');
+  await click('#checkPresence');
+  assert.ok(!status().peer_visible_until);
+  await click('[data-live=show]');
+  assert.ok(status().peer_visible_until);
+  await click('[data-live=hide]');
+  assert.ok(!status().peer_visible_until);
+  await click('[data-live=end]');
+  await click('[data-live=invite]');
+  assert.equal(status().meeting.state, 'pending');
+  live('decline');
+  await click('#checkPresence');
+  await check(`q('proposal').textContent.includes('已拒绝')`);
+  live('invite');
+  await click('#checkPresence');
+  live('leave');
+  live('invite');
+  await click('[data-live=accept]');
+  await check(`q('notice').textContent.includes('刷新临时在线')`);
+  assert.equal(status().meeting.state, 'pending');
+  await click('#checkPresence');
+  await click('[data-live=accept]');
+  assert.equal(status().meeting.state, 'accepted');
+  assert.ok(!status().peer_visible_until);
+  await click('[data-live=leave]');
+  assert.equal(status().meeting.state, 'ended');
+  assert.equal(cli(['unread', room_id]).items.length, 1);
+  await click('#publicRoom');
+  await check(`!q('checkPresence') && !q('proposal').textContent`);
+});
+
 test('Live chat: CLI and Web exchange public, private and group replies without expanding acknowledgements', async t => {
   const {cli, click, check, evaluate, web, peer, expect} = await chat(t);
   const dm = peer(['dm', web, '--key', 'dm'], 'private');

@@ -19,6 +19,7 @@ from .opportunities import open_clock_ok, priority_active
 from .common import epoch_ms
 from .outages import Guard, project, tick
 from . import ownership, rpc
+from .presence import Presence
 from .waiting import Waits
 from .sealed import node_private_key
 from .service import execute
@@ -75,6 +76,7 @@ class GuildServer:
         self.sessions = ReadSessions()
         self.writer = asyncio.Lock()
         self.waits = Waits()
+        self.presence = Presence()
         self.worker = Writer(directory, self.waits.notify)
         self.readers = asyncio.Semaphore(READ_SLOTS)
         self.challenge_limits = Buckets(128, 32)
@@ -203,6 +205,10 @@ class GuildServer:
 
     async def outcome(self, handle, action, data, key):
         try:
+            if action in ('presence', 'live'):
+                # Serialize volatile DM signals with credential changes and restrictions.
+                async with self.writer:
+                    return 200, await self.worker.run(execute, handle, action, data, key, presence=self.presence)
             if action in WRITES:
                 async with self.writer:
                     return 200, await self.worker.run(execute, handle, action, data, key)

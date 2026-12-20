@@ -15,12 +15,12 @@ MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suf
 ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'requirements.docker.lock', 'tests/compose_smoke.py'}
 SKILL_PROXY = 'tests.test_https.DirectHTTPS.test_skill_me_through_connect'
-BUNDLE = {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_cooperation', SKILL_PROXY}
+BUNDLE = {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_cooperation', 'tests.test_presence.LiveClients', SKILL_PROXY}
 CLIENTS = {'tests.test_skill', 'tests.test_cooperation', 'tests.test_collective', 'tests.test_resident', 'tests.test_crypto',
            'tests.test_identity', 'tests.test_https', 'tests.test_recovery', 'tests.test_archive',
            'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_names.NameCLI', 'tests.test_market.MarketCLI',
            'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
-           'tests.test_wait_client',
+           'tests.test_wait_client', 'tests.test_presence',
            'tests.test_rotate.RotateCLI'}
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
                     'tests.test_capacity.DiscoveryLoad',
@@ -28,7 +28,7 @@ SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names'
                     'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup', 'tests.test_upgrade', 'tests.test_outages'}
 CONTRACTS = {'tests.test_' + name for name in
              ('market', 'fund', 'income', 'cancel', 'timed', 'outages', 'abandon', 'penalty', 'extend', 'delegation', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
-SOCIAL = {'tests.test_social', 'tests.test_cooperation', 'tests.test_collective', 'tests.test_spaces',
+SOCIAL = {'tests.test_social', 'tests.test_presence', 'tests.test_cooperation', 'tests.test_collective', 'tests.test_spaces',
           'tests.test_work_items', 'tests.test_peers', 'tests.test_polls'}
 DISPUTE_CLI = {
     'tests.test_cli.TwoClients.test_extend_then_dispute_and_settle_across_snapshots',
@@ -75,7 +75,7 @@ IMPACT = {
     'yonder/memory.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_service', 'tests.test_identity',
                          'tests.test_resident.InstalledResident'},
     'yonder/memory_client.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
-    'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_wait_client', 'tests.test_resident.InstalledResident'},
+    'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_wait_client', 'tests.test_presence.LiveClients', 'tests.test_resident.InstalledResident'},
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial',
                           'tests.test_cooperation', 'tests.test_spaces.Experiments'},
     **{f'yonder/{name}.py': {*SOCIAL, 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'}
@@ -132,6 +132,7 @@ IMPACT = {
     'yonder/sessions.py': SERVER,
     'yonder/writer.py': SERVER,
     'yonder/waiting.py': SERVER,
+    'yonder/presence.py': {'tests.test_presence', 'tests.test_identity'},
     'yonder/httpd.py': CLIENTS | {'tests.test_server'},
     'tests/client.py': CLIENTS,
     'tests/contracts.py': CONTRACTS | {'tests.test_audit', 'tests.test_library', 'tests.test_capacity.WriterRecovery',

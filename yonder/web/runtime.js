@@ -152,6 +152,9 @@ async function api(action, data = {}, key) {
       pages.clear();
       if (op.preview && !$('pageStatus').hidden) closePreview();
     }
+    if (action === 'live' && ['state_changed', 'idempotency_conflict'].includes(result.error)) {
+      throw Error('临时状态已变化或过期，请刷新临时在线与邀请，核对后再操作。');
+    }
     if (action === 'post' && data.parent_attempt_id && ['expired', 'state_changed'].includes(result.error)) {
       const reason = result.error === 'expired' ? '本轮已超时' : '父单状态已变化';
       throw Error(`${reason}，子单未发布。请从履约记录核对父单，不能将此草稿转到新一轮。`);
@@ -262,6 +265,7 @@ function write(action, data, done, key = crypto.randomUUID()) {
     try {
       return await done(receipt);
     } catch {
+      if (action === 'live') return '已收到临时操作回执，请刷新临时在线与邀请核对当前状态。';
       return `操作已成功，后续加载失败，请重新查看。收据 ${receipt.event_id}`;
     }
   };

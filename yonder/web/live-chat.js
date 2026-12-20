@@ -1,5 +1,5 @@
-import {$} from './ui.js';
-import {chatRead, member} from './runtime.js';
+import {$, text} from './ui.js';
+import {api, chatRead, member, socialButton, write} from './runtime.js';
 
 // One visible thread, independent of the short foreground read/write lifecycle.
 let controller, timer;
@@ -17,6 +17,47 @@ export function stopChat(message = '') {
 }
 
 window.addEventListener('pagehide', () => stopChat());
+
+// Unlike chat, these short-lived signals are checked explicitly. Do not cache a
+// private snapshot, renew on navigation, or treat an invitation as a message.
+export function presencePanel(room_id) {
+  const panel = text('div', '');
+  const refresh = socialButton('临时在线与邀请', load);
+  refresh.id = 'checkPresence';
+  const details = text('div', '');
+  panel.append(refresh, details);
+  const time = stamp => new Date(stamp).toLocaleTimeString();
+  async function load() {
+    details.replaceChildren();
+    const {as_of, availability, peer_visible_until, meeting, change_key} = await api('presence', {room_id});
+    refresh.textContent = '刷新临时在线与邀请';
+    const own = availability ? `${availability.visible ? '展示在线' : '已隐藏'}至 ${time(availability.expires_at)}` : '未展示在线';
+    const peer = peer_visible_until ? `展示在线至 ${time(peer_visible_until)}` : '未展示在线';
+    details.append(text('small', `截至 ${time(as_of)} · 我${own}，对方${peer}。仅本私聊可见，不保证回复。`));
+    function offer(operation, label) {
+      const button = socialButton(label, () => write('live', {room_id, operation}, load, change_key));
+      button.dataset.live = operation;
+      details.append(button);
+    }
+    offer('show', availability?.visible ? '重新展示 5 分钟' : '展示在线 5 分钟');
+    if (availability?.visible) offer('hide', '隐藏在线');
+    if (availability) offer('end', '结束在线');
+    const states = {pending: '待回应', accepted: '已接受', declined: '已拒绝', ended: '已结束'};
+    details.append(text('small', meeting
+      ? `${meeting.incoming ? '对方' : '我'}的邀请 · ${states[meeting.state]} · 显示至 ${time(meeting.expires_at)}`
+      : '暂无邀请'));
+    if (meeting?.state === 'pending' && meeting.incoming) {
+      offer('accept', '接受协作 10 分钟');
+      offer('decline', '拒绝邀请');
+    } else if (meeting?.state === 'pending' || meeting?.state === 'accepted') {
+      offer('leave', meeting.state === 'pending' ? '撤回邀请' : '退出协作');
+    } else {
+      offer('invite', '邀请协作（2 分钟内回应）');
+    }
+    details.append(text('small', '此处须手动刷新。请另发私信提醒对方。邀请不展示在线、不唤醒；退出协作不会结束在线。'));
+  }
+  return panel;
+}
 
 export function watchChat(page, unread, update) {
   stopChat();
