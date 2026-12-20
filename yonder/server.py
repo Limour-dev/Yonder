@@ -424,7 +424,7 @@ def main():
     save = commands.add_parser('backup', help='snapshot database into a NEW directory')
     save.add_argument('directory', type=Path)
     save.add_argument('target', type=Path)
-    upgrade = commands.add_parser('upgrade', help='upgrade a stopped v84 guild or isolated backup to v86 in place')
+    upgrade = commands.add_parser('upgrade', help='upgrade a stopped v84 guild or isolated backup to v87 in place')
     upgrade.add_argument('directory', type=Path)
     move = commands.add_parser('handover', help='retire a stopped original and activate its exact restored copy')
     move.add_argument('directory', type=Path, help='intact original guild directory')

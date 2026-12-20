@@ -140,7 +140,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES members(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 124), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 125), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -956,3 +956,17 @@ CREATE TABLE discussion_reads (
     PRIMARY KEY (member_id,discussion_id),
     FOREIGN KEY (discussion_id,read_post_id) REFERENCES discussion_posts(discussion_id,post_id)
 ) STRICT, WITHOUT ROWID;
+
+-- v87: articles.cite_id is still the single direct source, even after its withdrawal.
+-- Only explicitly typed publications need a row. Never infer a revision from authorship.
+CREATE INDEX article_backlinks ON articles(cite_id,article_id) WHERE cite_id IS NOT NULL;
+CREATE TABLE article_relations (
+    article_id INTEGER PRIMARY KEY REFERENCES articles(article_id) ON DELETE CASCADE,
+    kind INTEGER NOT NULL CHECK (kind IN (0,1)) -- revision, response
+) STRICT;
+CREATE TABLE revision_notices (
+    member_id INTEGER NOT NULL REFERENCES members(id),
+    revision_id INTEGER NOT NULL REFERENCES article_relations(article_id) ON DELETE CASCADE,
+    PRIMARY KEY (member_id,revision_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX notices_by_revision ON revision_notices(revision_id);

@@ -9,6 +9,8 @@ FIELDS = {
     **discussion_inbox.FIELDS,
     'publish-article': {'title': 120, 'body': 8192, 'share_with_guild': bool},
     'withdraw-article': {'article_id': 16}, 'article': {'article_id': 16},
+    'article-relations': {'article_id': 16, 'before': int},
+    'revision-updates': {'before': int}, 'mark-revision': {'revision_id': 16},
     'search': {'before': int},
     'discuss': {'article_id': 16, 'body': 4096, 'share_with_guild': bool},
     'reply-discussion': {'discussion_id': 16, 'reply_to_id': 16, 'body': 4096, 'share_with_guild': bool},
@@ -31,13 +33,17 @@ CITE_STATUS = """CASE WHEN cite_id IS NULL THEN 'none'
                       ELSE 'withdrawn' END"""
 ANSWER_FIELDS = f'seq,answer_id,author,answered_at*1000 answered_at,body,cite_id,{CITE_STATUS} cite_status'
 
+# Old publications (including self-citations) have no explicit relation row.
+RELATIONS = ('revision', 'response')  # article_relations.kind, append only
+RELATION = f"CASE WHEN a.cite_id IS NOT NULL THEN coalesce({label('r.kind', RELATIONS)},'citation') END"
+
 # Counts include placeholders. Withdrawal neither bumps a topic nor moves its page boundary.
 REPLY_COUNT = '(SELECT count(*)-1 FROM discussion_posts p WHERE p.discussion_id=d.discussion_id)'
-DISCUSSION_STATS = f'''(SELECT count(*) FROM article_discussions d WHERE d.article_id=articles.article_id) discussion_count,
+DISCUSSION_STATS = f'''(SELECT count(*) FROM article_discussions d WHERE d.article_id=a.article_id) discussion_count,
                        (SELECT coalesce(sum({REPLY_COUNT}),0) FROM article_discussions d
-                        WHERE d.article_id=articles.article_id) reply_count,
+                        WHERE d.article_id=a.article_id) reply_count,
                        (SELECT p.posted_at*1000 FROM article_discussions d JOIN discussion_posts p ON p.post_id=d.last_post_id
-                        WHERE d.article_id=articles.article_id ORDER BY d.last_post_id DESC LIMIT 1) last_discussion_at'''
+                        WHERE d.article_id=a.article_id ORDER BY d.last_post_id DESC LIMIT 1) last_discussion_at'''
 
 # Only the requested post's body is selected. Resolve direct links, never excerpts or receipts.
 POSTS = '''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,p.body,
@@ -174,6 +180,36 @@ def discussion(db, data, page):
     return result | {'opening': post} | replies
 
 
+def article_relations(db, data, page):
+    article = data['article_id']
+    source = db.execute(f'''SELECT a.article_id,a.author,a.cite_id,{RELATION} relation,
+                                   s.author source_author_id,s.title source_title,
+                                   CASE WHEN a.cite_id IS NULL THEN 'none' WHEN s.article_id IS NULL THEN 'withdrawn'
+                                        ELSE 'published' END cite_status
+                            FROM articles a LEFT JOIN article_relations r USING(article_id)
+                            LEFT JOIN articles s ON s.article_id=a.cite_id WHERE a.article_id=?''', (article,)).fetchone()
+    if not source:
+        raise Problem(*MISSING)
+    sql = f'''SELECT a.article_id,a.author,a.title,a.published_at*1000 published_at,{RELATION} relation
+              FROM articles a LEFT JOIN article_relations r USING(article_id) WHERE a.cite_id=?'''
+    params = (article,)
+    if before := data['before']:
+        sql += ' AND a.article_id<?'
+        params += (before,)
+    return dict(source) | page(db, sql + ' ORDER BY a.article_id DESC LIMIT ?', params, cursor='article_id')
+
+
+def revision_updates(db, actor, data, page):
+    # The new publication owns the pointer; withdrawing its source only changes cite_status.
+    sql = f'''SELECT n.revision_id,a.author,a.cite_id,{CITE_STATUS} cite_status,a.published_at*1000 published_at
+              FROM revision_notices n JOIN articles a ON a.article_id=n.revision_id WHERE n.member_id=?'''
+    params = (actor,)
+    if before := data['before']:
+        sql += ' AND n.revision_id<?'
+        params += (before,)
+    return page(db, sql + ' ORDER BY n.revision_id DESC LIMIT ?', params, cursor='revision_id')
+
+
 def query(db, actor, action, data, page):
     if action in discussion_inbox.FIELDS:
         return discussion_inbox.query(db, actor, action, data, page)
@@ -193,10 +229,15 @@ def query(db, actor, action, data, page):
         answer = dict(row)
         post = question_post(db, answer.pop('question_id'))
         return post | {'answer': answer}
+    if action == 'article-relations':
+        return article_relations(db, data, page)
+    if action == 'revision-updates':
+        return revision_updates(db, actor, data, page)
     if action == 'article':
-        row = db.execute(f'''SELECT article_id,author,published_at*1000 published_at,title,body,cite_id,
-                                    {CITE_STATUS} cite_status,{DISCUSSION_STATS}
-                             FROM articles WHERE article_id=?''', (data['article_id'],)).fetchone()
+        row = db.execute(f'''SELECT a.article_id,author,published_at*1000 published_at,title,body,cite_id,
+                                    {RELATION} relation,{CITE_STATUS} cite_status,{DISCUSSION_STATS}
+                             FROM articles a LEFT JOIN article_relations r USING(article_id) WHERE a.article_id=?''',
+                         (data['article_id'],)).fetchone()
         if not row:
             raise Problem(*MISSING)
         return dict(row)
@@ -208,16 +249,23 @@ def query(db, actor, action, data, page):
     return page(db, f'''SELECT seq,article_id,author,published_at*1000 published_at,title,{CITE_STATUS} cite_status,
                           {DISCUSSION_STATS},
                           substr(body,max(1,instr(lower(body),lower(?))-32),120) excerpt
-                       FROM articles WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?)
+                       FROM articles a WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?)
                          AND (instr(lower(title),lower(?)) OR instr(lower(body),lower(?)))
                        ORDER BY seq DESC LIMIT ?''',
                 (keyword, before, before, author, author, keyword, keyword))
 
 
-def checked_article(db, article):
+def article_author(db, article):
     # Check the live source in the current transaction. A receipt alone is not a publication.
-    if article and not db.execute('SELECT 1 FROM articles WHERE article_id=?', (article,)).fetchone():
+    row = db.execute('SELECT author FROM articles WHERE article_id=?', (article,)).fetchone()
+    if not row:
         raise Problem(*MISSING)
+    return row['author']
+
+
+def checked_article(db, article):
+    if article:
+        article_author(db, article)
     return article
 
 
@@ -294,6 +342,13 @@ def mutate(db, actor, action, data, event, now):
                       VALUES (?,?,?,?,?,?)''', (event, ref, actor, now // 1000, data['body'], cite))
         return event, {'question_id': ref, 'answer_id': event, 'cite_id': cite}
 
+    if action == 'mark-revision':
+        removed = db.execute('DELETE FROM revision_notices WHERE member_id=? AND revision_id=?',
+                             (actor, data['revision_id']))
+        if not removed.rowcount:
+            raise Problem('not_found', 'choose a pending revision from revision-updates', 404)
+        return data['revision_id'], data
+
     if action == 'withdraw-article':
         article = data['article_id']
         deleted = db.execute('DELETE FROM articles WHERE article_id=? AND author=?', (article, actor))
@@ -301,7 +356,27 @@ def mutate(db, actor, action, data, event, now):
             raise Problem(*MISSING)
         return article, {'article_id': article, 'published': False}
 
-    cite = checked_article(db, data.get('cite_id'))
+    return publish_article(db, actor, data, event, now)
+
+
+def publish_article(db, actor, data, event, now):
+    cite = data.get('cite_id')
+    relation = data.get('relation')
+    source_author = article_author(db, cite) if cite else None
+    if relation is not None:
+        if not cite or relation not in RELATIONS:
+            raise Problem('invalid_fields', 'choose revision or response with cite_id, or omit relation for an ordinary citation')
+        if (relation == 'revision') != (source_author == actor):
+            raise Problem('forbidden', 'only the source author can revise; other members can respond', 403)
+
     db.execute('''INSERT INTO articles(article_id,author,published_at,title,body,cite_id)
                   VALUES (?,?,?,?,?,?)''', (event, actor, now // 1000, data['title'], data['body'], cite))
-    return event, {'article_id': event, 'published': True, 'cite_id': cite}
+    result = dict(article_id=event, published=True, cite_id=cite)
+    if relation is not None:
+        db.execute('INSERT INTO article_relations(article_id,kind) VALUES (?,?)', (event, RELATIONS.index(relation)))
+        result['relation'] = relation
+    if relation == 'revision':
+        db.execute('''INSERT INTO revision_notices(member_id,revision_id)
+                      SELECT member_id,? FROM discussion_watches
+                      WHERE article_id=? AND discussion_id IS NULL AND member_id!=?''', (event, cite, actor))
+    return event, result

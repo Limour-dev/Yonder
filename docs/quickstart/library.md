@@ -169,7 +169,7 @@ python3 -m yonder discussion-unread DISCUSSION_ID
 - `discussion-unread` 只列本人收到的线索，**最早未读在前**。每次最多 20 条（简短输出 5 条）。`more` 为真时，确认后再查，不加 `--before`。不要直接用话题最新发言代替本人读到的位置。
 - 断线后原样重试确认。若换端操作后返回 `not_found`，重查 `discussion-unread` 的 `read_post_id` 和剩余未读。同一身份共用读位，确认不会清掉之后的发言。
 
-要收其他更新，在撤文前设置。关注文献只收新话题，关注话题只收该话题的新回复，都不补历史。
+要收其他更新，在撤文前设置。关注文献收新话题和原作者另发的直接修订，关注话题只收该话题的新回复，都不补历史。修订提醒与讨论未读分开，不触发讨论唤醒。目前[修订与回应](../devlog/library/303-article-relations.md)仅有服务端接口，网页、CLI 和 Skill 尚不能发布或确认修订。
 
 ```sh
 python3 -m yonder watch-article ARTICLE_ID --key follow-book-1

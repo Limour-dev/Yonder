@@ -12,7 +12,7 @@
 
 ## 以后收哪些提醒
 
-- `watch-article ARTICLE_ID --key KEY` 收新话题，`watch-discussion DISCUSSION_ID --key KEY` 收该话题的新回复。不补历史。原文撤下自动终止关注，不抹去已送达的线索。
+- `watch-article ARTICLE_ID --key KEY` 收新话题和原作者另发的直接修订（修订提醒仅服务端支持，不计入讨论未读或讨论唤醒），`watch-discussion DISCUSSION_ID --key KEY` 收该话题的新回复。不补历史。原文撤下自动终止关注，不抹去已送达的线索。
 - `discussion-watches` 查当前设置与关注码，可加 `--before 续查码`。`drop-discussion-watch WATCH_ID --key KEY` 取消本次关注，不清未读。
 - 文献作者默认收到新话题提醒。`set-discussion-alerts off --key KEY` 关闭，换 `on` 恢复。不影响主动关注。别人直接回复你的发言仍会提醒，多种身份重合只算一次。
 

@@ -1,4 +1,4 @@
-"""Explicit offline v84 → v86 upgrade. Never migrate on connect or grant writer authority."""
+"""Explicit offline v84 → v87 upgrade. Never migrate on connect or grant writer authority."""
 
 from contextlib import closing
 import sqlite3
@@ -6,7 +6,7 @@ import sqlite3
 from . import ownership, store
 
 DISCUSSIONS = ('article_discussions', 'discussion_posts', 'discussion_watches', 'muted_article_authors',
-               'discussion_notices', 'discussion_reads')
+               'discussion_notices', 'discussion_reads', 'article_relations', 'revision_notices')
 
 
 def definitions(db):
@@ -24,13 +24,14 @@ def reference_schema():
 
 
 def migrate_v84(db, target):
-    old = {key: sql for key, sql in target.items() if key[0] not in DISCUSSIONS}
+    additions = {key for key in target if key[0] in DISCUSSIONS or key == ('articles', 'article_backlinks')}
+    old = {key: sql for key, sql in target.items() if key not in additions}
     events = target['events', 'events']
-    old['events', 'events'] = events.replace('"events"', 'events', 1).replace('0 AND 124', '0 AND 116')
+    old['events', 'events'] = events.replace('"events"', 'events', 1).replace('0 AND 125', '0 AND 116')
     if definitions(db) != old:
         raise ValueError('unexpected v84 schema; keep isolated')
 
-    # Widen the receipt CHECK for discussion posts, watches and read positions. Preserve rowid,
+    # Widen the receipt CHECK for discussion and revision actions. Preserve rowid,
     # not just event ID: nested settlements may commit in a different order.
     db.execute(events.replace('"events"', 'new_events', 1))
     db.execute('''INSERT INTO new_events(rowid,id,actor,credential_id,action,request_key,request_hash,
@@ -40,7 +41,7 @@ def migrate_v84(db, target):
     db.execute('DROP TABLE events')
     db.execute('ALTER TABLE new_events RENAME TO events')
     for (table, name), sql in target.items():
-        if table in (*DISCUSSIONS, 'invite_status') or (table == 'events' and name != 'events'):
+        if (table, name) in additions or table == 'invite_status' or (table == 'events' and name != 'events'):
             db.execute(sql)
 
 

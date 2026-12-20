@@ -173,6 +173,7 @@ def query(db, actor, action, data, now, page, page_size):
         result['total_unread'] = db.execute(f'SELECT coalesce(sum(unread),0) FROM ({ROOMS})', (actor,)).fetchone()[0]
         # Separate from chat totals: these are durable discussion pointers, not room messages.
         result['discussion_unread'] = db.execute('SELECT count(*) FROM discussion_notices WHERE member_id=?', (actor,)).fetchone()[0]
+        result['revision_unread'] = db.execute('SELECT count(*) FROM revision_notices WHERE member_id=?', (actor,)).fetchone()[0]
         return result
     room_id = data.get('room_id', PUBLIC_ROOM)
     scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'since_attempt_id',

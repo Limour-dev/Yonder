@@ -16,7 +16,7 @@ from yonder.server import inspect_guild
 def baseline_sql():
     sql = Path(store.__file__).with_name('schema.sql').read_text(encoding='utf8')
     sql = sql.partition('\n-- v85: article discussions')[0]
-    sql = sql.replace('CREATE TABLE "events"', 'CREATE TABLE events').replace('action BETWEEN 0 AND 124', 'action BETWEEN 0 AND 116')
+    sql = sql.replace('CREATE TABLE "events"', 'CREATE TABLE events').replace('action BETWEEN 0 AND 125', 'action BETWEEN 0 AND 116')
     if sha256(sql.encode()).hexdigest() != '2f15c06b1ca09cfe3bf5288408d8a4f4b00188ef58efa84a71bb44ad33718506':
         raise AssertionError('fixture no longer reproduces the published v84 schema.sql')
     return sql
@@ -104,7 +104,7 @@ class DiscussionUpgrade(GuildTest):
         with self.assertRaisesRegex(ValueError, 'unsupported schema v84'):
             inspect_guild(self.path)
         subprocess.run([sys.executable, '-m', 'yonder.server', 'upgrade', self.path], check=True, timeout=20)
-        self.assertEqual(inspect_guild(self.path)['schema_version'], 86)
+        self.assertEqual(inspect_guild(self.path)['schema_version'], 87)
         self.assertIsNone(ownership.read_state(self.path))
         self.assertEqual(history(self.path), before)
         self.assertEqual(self.call(*self.publish), self.receipt)
@@ -136,6 +136,27 @@ class DiscussionUpgrade(GuildTest):
         self.assertEqual(self.read(self.b, 'discussion-unread', discussion_id=topic)['read_post_id'], topic)
         self.assertEqual(self.read(self.b, 'discussion-watches', before=0)['items'][0]['article_id'], self.source)
         self.assertEqual(history(self.path)['events'][:len(before)], before)
+        self.assert_ledger(2100)
+
+    def test_upgrade_preserves_untyped_backlinks_and_new_revision_notices(self):
+        before = history(self.path)
+        migration.upgrade_guild(self.path)
+        page = dict(article_id=self.source, before=0)
+        old, = self.read(self.b, 'article-relations', **page)['items']
+        self.assertEqual((old['relation'], old['article_id']), ('citation', self.receipt['article_id']))
+        self.call(self.b, 'watch-article', dict(article_id=self.source))
+        data = dict(title='新版', body='修订', share_with_guild=True, cite_id=self.source, relation='revision')
+        revision = self.call(self.a, 'publish-article', data, 'new')['article_id']
+        migration.upgrade_guild(self.path)
+        new, previous = self.read(self.b, 'article-relations', **page)['items']
+        self.assertEqual(previous, old)
+        self.assertEqual((new['relation'], new['article_id']), ('revision', revision))
+        notice, = self.read(self.b, 'revision-updates', before=0)['items']
+        self.assertEqual(notice['revision_id'], revision)
+        self.call(self.b, 'mark-revision', dict(revision_id=revision))
+        self.assertEqual(self.call(*self.publish), self.receipt)
+        self.assertEqual(history(self.path)['events'][:len(before['events'])], before['events'])
+        self.assertEqual(history(self.original), before)
         self.assert_ledger(2100)
 
     def test_post_rebuild_failure_rolls_back_version_schema_and_history(self):
