@@ -283,6 +283,37 @@ test('Discussion: web and CLI exchange IDs, reply to replies, retry and withdraw
   assert.equal(cli(['discussion-post', reply], '', 'A').post.body, hostile);
 });
 
+test('Discussion: a withdrawn citation invalidates the article preview and offline search snapshot', {timeout: 30000}, async t => {
+  const {login, click, check, evaluate, guild, cli} = await trial(t);
+  cli(['join', 'B', `${guild}/root.invite`]);
+  const share = ['--share-with-guild', '--key'];
+  const book = cli(['publish-article', '讨论手册', ...share, 'book'], '手册正文').article_id;
+  const source = cli(['publish-article', '旧记录', ...share, 'source'], '旧数据明细').article_id;
+  const topic = cli(['discuss', book, ...share, 'open'], '如何核对？').discussion_id;
+  const reply = cli(['reply-discussion', topic, topic, '--cite-article', source, ...share, 'reply'], '独立核对意见').post_id;
+
+  await login('B');
+  await click('#library');
+  await click('#newArticle');
+  await evaluate(`q('articleBody').value = '我的草稿'; q('citeId').value = '${source}'`);
+  await click('#articleForm .previewCitation');
+  await check(`q('articles').textContent.includes('旧记录') && q('articleForm').textContent.includes('旧数据明细')`);
+  cli(['withdraw-article', source, '--key', 'gone']);
+  await evaluate(`q('discussionId').value = '${reply}'`);
+  await click('#findPost');
+  await check(`q('reader').textContent.includes('引用文献 ${source} 已撤下') && q('reader').textContent.includes('独立核对意见')`);
+  await check(`!q('books').textContent.includes('旧记录') && !q('books').textContent.includes('旧数据明细')`);
+  await check(`q('articles').textContent.includes('讨论手册') && q('articleBody').value === '我的草稿' && q('citeId').value === '${source}'`);
+  // Reading the same citation in the full topic must not dismiss a different preview.
+  await evaluate(`q('citeId').value = '${book}'; q('discussionId').value = '${topic}'`);
+  await click('#articleForm .previewCitation');
+  await click('#findDiscussion button');
+  await check(`q('reader').textContent.includes('如何核对？') && q('articleForm').textContent.includes('手册正文')`);
+  await evaluate(`window.fetch = () => Promise.reject(Error('offline'))`);
+  await click('#library');
+  await check(`!q('articles').textContent.includes('旧记录') && !q('articles').textContent.includes('旧数据明细')`);
+});
+
 test('Discussion links: cross-article references in both directions recheck each endpoint', {timeout: 60000}, async t => {
   const ui = await trial(t);
   const {login, click, check, evaluate, guild, cli} = ui;

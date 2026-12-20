@@ -273,6 +273,7 @@ function postCard(topic, post) {
   if (post.paragraph) card.append(socialButton(`查看原文第 ${post.paragraph} 段`,
     () => library.readArticle(topic.article_id, post.paragraph)));
   if (reply_to_id) card.append(socialButton('查看回复对象', () => readDiscussion(reply_to_id, true)));
+  if (post.cite_article_status === 'withdrawn') library.removeArticle(cite_article_id);
   if (cite_article_id) card.append(post.cite_article_status === 'published'
     ? socialButton(`引用文献 ${cite_article_id}`, () => library.readArticle(cite_article_id))
     : text('small', `引用文献 ${cite_article_id} 已撤下`));

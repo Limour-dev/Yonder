@@ -174,6 +174,7 @@ function appendCitation(card, item, actions) {
 }
 
 function appendSource(content, article) {
+  content.dataset.article = article.article_id;
   content.append(text('strong', article.title), text('small', `文献 ${article.article_id} · 作者 ${article.author}`),
     articleBody(article.body));
   appendCitation(content, article);
@@ -286,7 +287,7 @@ export function removeArticle(id, postId) {
   const selector = `[data-article="${id}"]`;
   $('articles').querySelector(selector)?.remove();
   if (postId || $('reader').querySelector(selector)) clearReader($('reader'));
-  clearArticlePreview();
+  if ($('articleForm').querySelector(selector)) clearArticlePreview();
 }
 
 function beginRead(article = '', id = '') {
