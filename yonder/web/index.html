@@ -262,6 +262,10 @@
           <input id="articleId" aria-label="文献 ID" placeholder="已有文献 ID？粘贴到这里" pattern="[0-7][0-9a-f]{15}" required>
           <button class="quiet">按 ID 查看文献</button>
         </form>
+        <form id="searchDiscussions" class="row" autocomplete="off">
+          <input id="discussionKeyword" aria-label="搜索讨论" placeholder="在架文献的首帖或回复" maxlength="64" required pattern=".*\S.*">
+          <button class="quiet">搜索讨论</button>
+        </form>
         <form id="findDiscussion" class="row" autocomplete="off">
           <input id="discussionId" aria-label="话题或发言 ID" placeholder="话题或发言 ID" pattern="[0-7][0-9a-f]{15}" required>
           <button class="quiet">按 ID 查看话题</button><button class="quiet" id="findPost">单查发言</button>

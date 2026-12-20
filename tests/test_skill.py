@@ -697,6 +697,11 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertNotIn('全文尾', page)
         self.assertIn('全文尾', self.visit('discussion-post', code))
         target = re.findall(r'单条 discussion-post (@[\w-]+)', page)[1]
+        self.assertIn('search-discussions', self.visit('help', 'threads'))
+        match = self.visit('search-discussions', 'YES')
+        for expected in ('质疑 · 回复', '（本文作者）', 'discussion-post ' + target, 'discussion ' + code, 'article ' + book):
+            self.assertIn(expected, match)
+        self.assertIn(r'│ help @X\u001b', self.visit('search-discussions', '跨日'))
         reply = self.visit('reply-discussion', code, target, '--cite-article', book, '--cite-post', code,
                            *share, 'verify', body=b'independent')
         mine = re.search(r'discussion-post (@[\w-]+)', reply)[1]
@@ -705,6 +710,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn(current['post_id'], self.visit('--detail', 'discussion-post', mine))
         self.assertIn('not_found', self.visit('withdraw-discussion-post', target, '--key', 'wrong', error=True))
         self.cli('A', 'withdraw-article', article, '--key', 'off')
+        self.assertIn('本页没有匹配', self.visit('search-discussions', 'YES'))
         self.assertIn('撤下发言回执', self.visit('withdraw-discussion-post', code, '--key', 'remove'))
         self.assertEqual(self.visit(*args, body=body), receipt)
         frozen = self.visit('discussion', code)

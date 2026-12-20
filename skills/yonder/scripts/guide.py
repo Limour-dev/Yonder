@@ -196,8 +196,10 @@ PLACES = {
     }),
     'threads': ('文献讨论', Trail('话题 发言 开题 质疑 补充 验证 回复 撤帖',
                               '标签不代表公会认证。逐次确认公开权限，原文撤下不撤发言。关注与未读查 help notices。',
-                              ('近期', 'discussions', 'discussion'), ('单条全文', 'discussion-post'), ('文献草稿', 'article-draft')), {
+                              ('近期', 'discussions', 'discussion'), ('搜发言', 'search-discussions', 'discussion-post'),
+                              ('文献草稿', 'article-draft')), {
         'discussions': '省略文献码，查全部在架文献的近期话题。可按标签筛选。',
+        'search-discussions': '用 1–64 字原话查在架文献的首帖和回复。有续查码时即使本页为空也可继续。',
         'discussion': '首帖和一层回复，长文只给节选。凭发言码用 discussion-post 复查。',
         'discussion-post': '读这一条发言及其直接出处的状态。已撤下的只留占位。',
         'article-draft': '从在架文献的发言取两个来源码，不转载、不发布。另写正文，重新确认公开权限。',

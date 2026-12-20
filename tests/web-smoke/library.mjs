@@ -221,6 +221,12 @@ test('Discussion: web and CLI exchange IDs, reply to replies, retry and withdraw
   const reply = cli(['reply-discussion', topic, topic, ...share, 'answer'], hostile, 'A').post_id;
   await click('#library');
   await check(`q('articles').textContent.includes('1 个话题 · 1 条回复 · 最近讨论')`);
+  await evaluate(`q('discussionKeyword').value = '午夜'`);
+  await click('#searchDiscussions button');
+  await check(`q('reader').textContent.includes('${reply}') && q('reader').textContent.includes('**午夜** <img') &&
+    !q('reader').querySelector('img,script,a') && !q('reader').textContent.includes('跨日反例')`);
+  await click('#reader article button');
+  await check(`q('reader').textContent.includes('仅显示指定发言') && q('discussionId').value === '${reply}'`);
   await click('#articles .discuss');
   await click('#discussionList button');
   await check(`q('discussionPosts').textContent.includes('${author}（本文作者）') &&
@@ -261,6 +267,9 @@ test('Discussion: web and CLI exchange IDs, reply to replies, retry and withdraw
   await check(`q('reader').textContent.includes('原文已撤下') && q('reader').textContent.includes('复算确认') &&
     q('reader').textContent.includes('引用发言 ${topic} 已撤下') && !q('reader').querySelector('.composePost') &&
     !q('books').textContent.includes('时区手册') && !q('books').textContent.includes('原文细节')`);
+  await evaluate(`q('discussionKeyword').value = '午夜'`);
+  await click('#searchDiscussions button');
+  await check(`q('reader').textContent.includes('本页没有匹配') && !q('reader').querySelector('article')`);
   await evaluate(`window.fetch = () => Promise.reject(Error('offline'))`);
   await click('#library');
   await check(`!q('books').textContent.includes('时区手册')`);
@@ -557,6 +566,12 @@ test('Discussion notices: paged watches and topics, oldest batch confirmed witho
   const [first] = topics;
   await login('A');
   await click('#library');
+  await ui.evaluate(`q('discussionKeyword').value = '话题'`);
+  await click('#searchDiscussions button');
+  await check(`q('reader').querySelectorAll('article').length === 20 && !q('reader').textContent.includes('${first}')`);
+  await ui.evaluate(`q('discussionKeyword').value = '别的词'`);
+  await act('继续搜索更早发言');
+  await check(`q('reader').querySelectorAll('article').length === 1 && q('reader').textContent.includes('${first}')`);
   await click('#discussionWatches');
   await act('下一页关注');
   await check(`q('reader').querySelectorAll('article').length === 1 && q('reader').textContent.includes('${first}')`);

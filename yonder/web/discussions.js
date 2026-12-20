@@ -12,6 +12,10 @@ export function bindDiscussions(handlers) {
   $('recentDiscussions').onclick = () => run(() => listDiscussions());
   $('discussionUpdates').onclick = () => run(() => discussionUpdates());
   $('discussionWatches').onclick = () => run(() => discussionWatches());
+  $('searchDiscussions').onsubmit = event => {
+    event.preventDefault();
+    run(() => searchDiscussions($('discussionKeyword').value.trim()));
+  };
   $('findDiscussion').onsubmit = event => {
     event.preventDefault();
     run(() => readDiscussion($('discussionId').value, event.submitter === $('findPost')));
@@ -123,6 +127,29 @@ async function discussionUnread(discussion_id) {
   if (page.more) list.append(text('p', '还有未读。核对后确认读到的位置，再看后续发言。'));
   library.show(header, text('small', `文献 ${page.article_id}${sourceWithdrawn ? ' · 原文已撤下' : ''}`),
     text('p', `${page.read_post_id ? `已确认到 ${page.read_post_id}` : '尚未确认'}。复查不标已读。`), list);
+}
+
+async function searchDiscussions(keyword, before = 0) {
+  library.beginRead();
+  const page = await api('search-discussions', {keyword, before});
+  const header = text('div', '', 'row');
+  header.append(text('strong', `讨论搜索 · ${keyword} · 最新发言在前`),
+    socialButton('刷新至首页', () => searchDiscussions(keyword)));
+  const list = text('div', '', 'stack');
+  for (const item of page.items) {
+    const {article_id, discussion_id, post_id} = item;
+    const role = post_id === discussion_id ? '首帖' : '回复';
+    const card = text('article', '', 'panel entry');
+    const actions = text('div', '', 'row');
+    actions.append(socialButton('复查发言', () => readDiscussion(post_id, true)),
+      socialButton('打开话题', () => readDiscussion(discussion_id)), articleButton(article_id));
+    card.append(text('strong', `${kinds[item.kind]} · ${role} · ${credit(item, item.article_author_id)}`),
+      text('small', `发言 ${post_id} · ${new Date(item.posted_at).toLocaleString()}`), text('p', item.excerpt), actions);
+    list.append(card);
+  }
+  if (!page.items.length) list.append(text('p', '本页没有匹配的发言。'));
+  if (page.next_before) list.append(socialButton('继续搜索更早发言', () => searchDiscussions(keyword, page.next_before)));
+  library.show(header, list);
 }
 
 export async function listDiscussions(article_id, kind = '', before = 0) {

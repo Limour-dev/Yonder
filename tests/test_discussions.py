@@ -83,6 +83,62 @@ class Discussions(GuildTest):
         self.reject('invalid_fields', self.a, 'discussion-post', dict(post_id=post, discussion_id=topic))
         self.reject('not_found', self.a, 'discussion-post', dict(post_id=self.article))
 
+    def test_search_only_live_posts_not_sources_or_other_library_text(self):
+        action = 'search-discussions'
+        self.reject('unauthorized', self.c, action, dict(before=0, keyword='验证'))
+        self.reject('invalid_fields', self.a, action, dict(before=0))
+        self.reject('invalid_fields', self.a, action, dict(before=1, keyword='验证'))
+        for invalid in (' ', '字' * 65, None):
+            self.reject('invalid_text', self.b, action, dict(before=0, keyword=invalid))
+
+        def hits(keyword):
+            return self.read(self.a, action, before=0, keyword=keyword)['items']
+
+        data = self.opening | dict(body='甲' * 180 + 'UTC_%跨日' + '乙' * 200, kind='challenge', paragraph=1)
+        topic = self.call(self.b, 'discuss', data)['post_id']
+        response = reply(topic) | dict(body='utcX1跨日', cite_post_id=topic, cite_article_id=self.article)
+        post = self.call(self.a, 'reply-discussion', response)['post_id']
+        self.assertFalse(hits('原文'))
+        for op in ('search', 'questions'):
+            self.assertFalse(self.read(self.b, op, before=0, keyword='跨日')['items'])
+        found, = hits('utc_%')
+        self.assertEqual((found['post_id'], found['discussion_id'], found['kind']), (topic, topic, 'challenge'))
+        self.assertEqual(found['excerpt'], data['body'][148:268])
+        self.assertNotIn('body', found)
+        latest, opening = hits('跨日')
+        self.assertEqual(opening, found | dict(excerpt=data['body'][153:273]))
+        self.assertEqual((latest['post_id'], latest['article_id'], latest['excerpt']), (post, self.article, response['body']))
+        self.assertEqual(latest['author'], latest['article_author_id'])
+        self.call(self.b, 'withdraw-discussion-post', dict(post_id=topic))
+        self.assertFalse(hits('UTC_%'))
+        self.assertEqual(hits('跨日'), [latest])
+        self.call(self.a, 'withdraw-article', dict(article_id=self.article))
+        self.assertFalse(hits('跨日'))
+        self.assertEqual(self.read(self.b, 'discussion-post', post_id=post)['post']['body'], response['body'])
+
+    def test_search_bounds_sparse_scans_and_pages_dense_hits_in_post_order(self):
+        topic = self.call(self.b, 'discuss', self.opening)['post_id']
+        ids = [self.call(self.a, 'reply-discussion', reply(topic), str(i))['post_id'] for i in range(256)]
+
+        def search(word, before=0):
+            return self.read(self.b, 'search-discussions', keyword=word, before=before)
+
+        empty = search('反例')
+        self.assertFalse(empty['items'])
+        self.assertEqual(empty['next_before'], ids[0])
+        last = search('反例', empty['next_before'])
+        self.assertEqual([item['post_id'] for item in last['items']], [topic])
+        self.assertIsNone(last['next_before'])
+        first = search('验证')
+        self.assertEqual([item['post_id'] for item in first['items']], ids[:-21:-1])
+        self.assertEqual(first['next_before'], ids[-20])
+        self.call(self.a, 'withdraw-discussion-post', dict(post_id=ids[-21]))
+        self.call(self.a, 'reply-discussion', reply(topic), 'new')
+        second = search('验证', first['next_before'])
+        self.assertEqual([item['post_id'] for item in second['items']], ids[-22:-42:-1])
+        self.call(self.a, 'withdraw-article', dict(article_id=self.article))
+        self.assertFalse(search('验证', first['next_before'])['items'])
+
     def test_recent_topics_and_article_stats_use_post_order_not_clock(self):
         ref = dict(article_id=self.article)
         empty = self.read(self.b, 'article', **ref)

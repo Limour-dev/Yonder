@@ -49,6 +49,7 @@ def pages(commands):
                               ('article-relations', 'source and articles directly citing this publication, newest first'),
                               ('revision-updates', 'my unread revisions of watched articles, newest first'),
                               ('discussions', 'recent topics on one or all published articles'),
+                              ('search-discussions', 'search opening posts and replies on published articles'),
                               ('discussion', 'opening post and replies, newest replies first'),
                               ('discussion-watches', 'my article and topic watches and author alert setting'),
                               ('discussion-updates', 'my unread discussion notices grouped by topic, newest topic first'),
@@ -72,6 +73,8 @@ def pages(commands):
                           help='next_before from previous page; keep the same filters and sort')
         if action == 'article-relations':
             page.add_argument('article_id')
+        if action == 'search-discussions':
+            page.add_argument('keyword', help='literal substring, 1..64 characters; follow next_before even on empty pages')
         if action == 'discussions':
             page.add_argument('article_id', nargs='?', default=argparse.SUPPRESS)
             page.add_argument('--type', dest='kind', choices=DISCUSSION, default=argparse.SUPPRESS,

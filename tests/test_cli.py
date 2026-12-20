@@ -461,6 +461,13 @@ class TwoClients(ClientCase):
                 self.assertEqual(first['items'][0]['reply_count'], 6)
             tail, = self.cli('B', *query, '--before', first['next_before'])['items']
             self.assertEqual(tail.get('body', tail.get('excerpt')), last)
+        self.cli('B', 'reply-discussion', topic, post, *share, 'sixth', body=b'x')
+        hits = self.cli('A', '--brief', 'search-discussions', 'X')
+        self.assertEqual(len(hits['items']), 5)
+        self.assertTrue(hits['next_before'].startswith('@'))
+        self.assertEqual(hits['next_before'], hits['items'][-1]['post_id'])
+        tail, = self.cli('A', 'search-discussions', 'X', '--before', hits['next_before'])['items']
+        self.assertEqual(tail['excerpt'], 'x' * 120)
         self.cli('A', 'withdraw-discussion-post', topic, '--key', 'wrong', error='not_found')
         remove = ('withdraw-discussion-post', post, '--key', 'remove')
         self.assertEqual(self.cli('A', *remove), self.cli('A', *remove))

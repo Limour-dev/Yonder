@@ -1,4 +1,4 @@
-"""Guild articles, discussions and Q&A. Discussion text stays out of both searches."""
+"""Guild articles, discussions and Q&A, each with its own search scope."""
 
 import re
 
@@ -18,6 +18,7 @@ FIELDS = {
     'reply-discussion': {'discussion_id': 16, 'reply_to_id': 16, 'body': 4096, 'share_with_guild': bool},
     'withdraw-discussion-post': {'post_id': 16},
     'discussions': {'before': int}, 'discussion': {'discussion_id': 16, 'before': int},
+    'search-discussions': {'keyword': 64, 'before': int},
     'discussion-post': {'post_id': 16},
     'article-draft': {'post_id': 16},
     'ask': {'title': 120, 'body': 4096, 'share_with_guild': bool},
@@ -158,6 +159,31 @@ def discussions(db, data, page):
     return result
 
 
+# Limit the work even when no text matches. Seek by primary key, not a growing page offset.
+SEARCH_WINDOW = 256
+
+
+def search_discussions(db, data, page):
+    ceiling = data['before'] - 1 if data['before'] else (1 << 63) - 1
+    # One extra ID tells us whether there's another window, independent of the keyword.
+    edge = db.execute('''SELECT post_id FROM discussion_posts WHERE post_id<=?
+                         ORDER BY post_id DESC LIMIT 2 OFFSET ?''', (ceiling, SEARCH_WINDOW - 1)).fetchall()
+    floor = edge[0][0] if len(edge) == 2 else 0
+    sql = f'''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,
+                     d.article_id,a.author article_author_id,{label('d.kind', DISCUSSION)} kind,
+                     substr(p.body,max(1,instr(lower(p.body),lower(?1))-32),120) excerpt
+              FROM discussion_posts p CROSS JOIN article_discussions d ON d.discussion_id=p.discussion_id
+              CROSS JOIN articles a ON a.article_id=d.article_id
+              WHERE p.post_id BETWEEN ?2 AND ?3 AND p.withdrawn_id IS NULL
+                AND instr(lower(p.body),lower(?1))
+              ORDER BY p.post_id DESC LIMIT ?'''
+    result = page(db, sql, (data['keyword'], floor, ceiling), cursor='post_id')
+    # A full page resumes after its last hit. Sparse pages (even empty ones) can skip the whole window.
+    if floor and result['next_before'] is None:
+        result['next_before'] = floor
+    return result
+
+
 def discussion(db, data, page):
     # A known topic or post survives withdrawal of the original article.
     single = 'post_id' in data
@@ -256,6 +282,8 @@ def query(db, actor, action, data, page):
         return discussion_inbox.query(db, actor, action, data, page)
     if action == 'discussions':
         return discussions(db, data, page)
+    if action == 'search-discussions':
+        return search_discussions(db, data, page)
     if action in ('discussion', 'discussion-post'):
         return discussion(db, data, page)
     if action == 'article-draft':

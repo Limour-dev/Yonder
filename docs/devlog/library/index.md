@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/library.md) · [经验复用](../../10-information.md)
 
+- [308 · 独立搜索讨论发言](308-discussion-search.md)
 - [307 · 定位与批注原段](307-article-paragraphs.md)
 - [306 · 从讨论发言另写文献](306-article-draft.md)
 - [305 · 网页文献关系、修订与单篇确认](305-article-web.md)
