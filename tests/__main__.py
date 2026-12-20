@@ -61,6 +61,7 @@ IMPACT = {
     'yonder/moderation.py': {*AUDIT, 'tests.test_market', 'tests.test_fund', 'tests.test_opportunities', 'tests.test_service',
                              *SOCIAL, 'tests.test_identity'},
     'yonder/jury_pool.py': CONTRACTS | AUDIT | DISPUTE_CLI | {
+        'tests.test_presence.TemporaryDM.test_communication_meeting_expiry_does_not_enforce_offline_plan',
         'tests.test_skill.InstalledSkill.test_find_identical_titles_by_keyword_and_resume_without_cache',
         'tests.test_crypto.PrivateBodies.test_sealed_evidence_rejected_even_inside_encrypted_rpc',
     },
@@ -93,6 +94,7 @@ IMPACT = {
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'},
     'yonder/attempts.py': {
         'tests.test_attempts',
+        'tests.test_timed.Timed.test_communication_silence_does_not_change_contract_or_credit',
         'tests.test_crypto.PrivateBodies.test_member_recovery_and_sealed_retry',
         'tests.test_skill.InstalledSkill.test_resume_only_current_child_after_retake_without_cache',
         'tests.test_skill.Bundle.test_claim_window_uses_readiness_not_rounded_seconds',

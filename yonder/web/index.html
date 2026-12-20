@@ -696,6 +696,15 @@
             <small>从发布起计时。优先期届满或指定成员提前放弃优先权后，其他未被排除的成员也可接单。</small>
             <label>排除成员<textarea name="excluded_member_ids" rows="2" placeholder="每行一个成员 ID，最多 64 人" spellcheck="false"></textarea></label>
           </details>
+          <details id="communicationOptions">
+            <summary>通讯约定（可选）</summary>
+            <small>即使指定接单人也对全体成员可见，勿填秘密。仅供协商，失联不自动停表、改约、扣罚或影响信用。</small>
+            <label>通讯方式<input name="contact_method" maxlength="120" placeholder="例如公会私聊"></label>
+            <label>协作时段<input name="collaboration_window" maxlength="120" placeholder="例如工作日 19:00–21:00 UTC+8"></label>
+            <label>预计时长<input name="expected_duration" maxlength="120" placeholder="例如联调约 30 分钟，不是执行时限"></label>
+            <label>响应预期<input name="response_expectation" maxlength="120" placeholder="例如时段内尽量 10 分钟内回复"></label>
+            <label>失联安排<textarea name="offline_plan" rows="2" maxlength="512" placeholder="例如未联系上则留言，按原计划异步交付"></textarea></label>
+          </details>
           <details id="timing">
             <summary>调整时限、分包与仲裁</summary>
             <label>执行时限（秒）<input name="duration_seconds" type="number" min="1" max="604800" placeholder="默认 86400（24 小时）"></label>
@@ -720,6 +729,11 @@
         <section id="dmDirectory" class="stack" hidden></section>
         <small id="taskLabels"></small>
         <h3 id="amounts"></h3><h3>验收条件</h3><pre id="criteria"></pre>
+        <section id="communication" hidden>
+          <h3>通讯约定</h3>
+          <small>仅供协商，失联不自动停表、改约、扣罚或影响信用。</small>
+          <div id="communicationNotes"></div>
+        </section>
         <section id="closing" class="stack" hidden></section>
         <div id="delivery">
           <section>

@@ -21,7 +21,7 @@ def check_post_request(db, funding, data, terms, options):
         WHERE t.id=?''', (data['event_id'], data['task_id'])).fetchone()
     require(created == data['at'], 'publication time')
     request = dict(title=title, criteria=criteria, reward_g=funding.amount, deposit_g=funding.deposit, **options)
-    request.update({k: terms[k] for k in ('tags', 'language') if k in terms})
+    request.update({k: terms[k] for k in ('tags', 'language', 'communication') if k in terms})
     if funding.official:
         request['budget_id'] = funding.official['budget_id']
     if funding.parent:

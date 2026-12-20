@@ -77,6 +77,16 @@ class LedgerAudit(ContractCase):
         self.damaged('seed fund', "DELETE FROM transfers WHERE kind=15",
                      also=[("DELETE FROM events WHERE action='seed-fund'", ())])
 
+    def test_communication_bound_to_publication_and_reopening(self):
+        task = self.call(self.a, 'post', POST | DURATION | dict(communication={'offline_plan': '留言'}))
+        self.call(self.b, 'take', dict(task_id=task['task_id'], version=1) | DURATION)
+        self.now = at(60)
+        self.assertEqual(self.call(None, 'scan'), 1)
+        self.assert_ledger(2000)
+        self.damaged('post request', "UPDATE contracts SET terms=json_remove(terms,'$.communication') WHERE version=1")
+        self.damaged('communication terms', "UPDATE contracts SET terms=json_set(terms,'$.communication.offline_plan',"
+                     "'private-marker') WHERE version=2")
+
     def test_penalty_claim_and_actual_reopening_checked_separately(self):
         jury = list(self.add_jury().values())
         self.start_contract(DURATION | dict(penalty=True))

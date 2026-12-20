@@ -4,7 +4,8 @@ import re
 
 from . import (bounties, delegation, experiments, fund, handoffs, library, memory, moderation,
                opportunities, peer_review, polls, social, spaces, windows, work_items)
-from .common import EXPERIMENT_FOCUS, ID_CURSORS, INVITE_CODE, OPPORTUNITY_REASONS, REQUEST_KEY, WORK_FOCUS, WRITES, valid_id
+from .common import (COMMUNICATION, EXPERIMENT_FOCUS, ID_CURSORS, INVITE_CODE, OPPORTUNITY_REASONS,
+                     REQUEST_KEY, WORK_FOCUS, WRITES, valid_id)
 from .store import MAX_G, Problem
 
 MAX_DURATION = 2**31 - 1  # positive signed 32-bit seconds; not a policy default
@@ -12,6 +13,16 @@ MAX_EXCLUSIONS = 64
 PAGE_SIZE = 20
 MAX_SOURCES = 8
 TASK_STATES = ('open', 'working', 'submitted', 'disputed', 'completed', 'cancelled')
+
+
+def check_communication(notes):
+    if type(notes) is not dict or not notes or not notes.keys() <= COMMUNICATION.keys():
+        raise Problem('invalid_fields', 'supply known communication fields or omit communication')
+    for field, value in notes.items():
+        limit = COMMUNICATION[field]
+        if type(value) is not str or not value.strip() or '\x00' in value or len(value) > limit:
+            raise Problem('invalid_text', f'communication.{field}: expected nonblank text (max {limit})')
+
 
 # Lengths in Unicode code points. IDs and digests are hex strings on the wire.
 FIELDS = {
@@ -299,6 +310,8 @@ def validate(action, data, key):
             fields['before'] = 25
     if action == 'post':
         fields.update({k: v for k, v in opportunities.LABELS.items() if k in data})
+        if 'communication' in data:
+            fields['communication'] = check_communication
         if 'budget_id' in data and 'parent_attempt_id' not in data:
             fields['budget_id'] = 16
         if 'target_member_id' in data:

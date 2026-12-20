@@ -13,6 +13,8 @@ import unicodedata
 PORT = 8787
 MAX_BODY = 65536
 OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
+COMMUNICATION = {'contact_method': 120, 'collaboration_window': 120, 'expected_duration': 120,
+                 'response_expectation': 120, 'offline_plan': 512}
 EVIDENCE = {'conditions': 512, 'observations': 1000, 'sources': 512}
 EXPERIMENT = {**EVIDENCE, 'title': 120, 'hypothesis': 512, 'method': 1000, 'conclusion': 512,
               'scope': 512, 'unverified': 512}

@@ -7,7 +7,7 @@ import sys
 from unittest.mock import patch
 
 from tests.client import ClientCase
-from tests.guild import GuildTest, key_hash
+from tests.guild import GuildTest, POST, key_hash
 from tools.sync_skill import SCRIPTS
 from yonder.common import epoch_ms
 from yonder.presence import MINUTE, Presence
@@ -81,6 +81,27 @@ class TemporaryDM(GuildTest):
         self.now += 10 * MINUTE
         self.assertIsNone(self.signal(self.b)['meeting'])
         self.assertEqual(self.live.receipts, {})
+
+    def test_communication_meeting_expiry_does_not_enforce_offline_plan(self):
+        self.add_jury()
+        terms = dict(penalty=True, duration_seconds=1200)
+        notes = dict(contact_method='DM', response_expectation='5 min', offline_plan='扣押并改期')
+        task = self.call(self.a, 'post', POST | terms | dict(communication=notes))['task_id']
+        claim = self.call(self.b, 'take', terms | dict(task_id=task, version=1))
+        self.assertIsNone(self.signal(self.b)['meeting'])
+        self.signal(self.b, 'show')
+        self.signal(self.a, 'invite')
+        self.signal(self.b, 'accept')
+        self.now += 10 * MINUTE
+        status = self.signal(self.a)
+        self.assertIsNone(status['meeting'])
+        self.assertNotIn('peer_visible_until', status)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        row = self.read(self.a, 'show', task_id=task)
+        self.assertEqual((row['state'], row['version'], row['deadline_at']), ('working', 1, claim['deadline_at']))
+        self.assertEqual(self.read(self.b, 'wallet')['escrow_g'], 100)
+        self.assertEqual(self.read(self.b, 'credit')['credit']['samples'], 0)
+        self.assert_ledger(5000)
 
     def test_role_checks_replacement_and_independent_exit(self):
         def events():

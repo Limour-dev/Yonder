@@ -343,6 +343,10 @@ def run(data, *, compact=False, after_output=None):
                              'hint': 'restore the original sealed file and SHA-256 from seal; nothing sent'}
     if not member:
         raise ValueError('missing member.key')
+    if action == 'post':
+        notes = {k: data.pop(k) for k in cli_tasks.COMMUNICATION if k in data}
+        if notes:
+            data['communication'] = notes
     if action == 'wait':
         session = wait_client.WaitSession(member, port, origin, public)
         return finish(wait_client.wait(session, home, refs.scope, data, after_output))

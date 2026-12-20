@@ -11,14 +11,20 @@ test('Web: agree to automatic referral, check the review window and retry a lost
   await click('#create');
   await click('#timing summary');
   await check(`q('timing').open && !visible('switchMode')`);
+  await click('#communicationOptions summary');
   await evaluate(`const f = q('post').elements;
     f.title.value = '校对'; f.criteria.value = '简短文本'; f.reward_g.value = 500; f.deposit_g.value = 100;
+    f.contact_method.value = '公会私聊'; f.collaboration_window.value = '12:00 UTC';
+    f.expected_duration.value = '约五分钟'; f.response_expectation.value = '尽快';
+    f.offline_plan.value = '<b>改为留言</b>';
     f.duration_seconds.value = 600; f.review_seconds.value = 300`);
   await click('#post button:last-child');
   await check(`q('terms').textContent.includes('提交后 300 秒内')`);
   await login('B');
   await click('.card');
   await check(`q('terms').textContent.includes('沉默不付款') && !q('agreeTerms').checked`);
+  await check(`visible('communication') && !q('communicationNotes').querySelector('b') &&
+    ['公会私聊', '12:00 UTC', '约五分钟', '尽快', '<b>改为留言</b>', '仅供协商'].every(s => q('communication').textContent.includes(s))`);
   await click('#agreeTerms');
   await click('#take');
   await evaluate(`q('submit').elements.body.value = '已校对'`);
@@ -64,6 +70,7 @@ test('Web: agree to automatic referral, check the review window and retry a lost
   await click('#claimReminders button');
   await check(`q('state').textContent === '异议中' && q('accept').hidden && !q('claimPayment') &&
     q('reviewWindow').hidden && !q('reviewWindow').textContent`);
+  await check(`q('communication').hidden && !q('communicationNotes').textContent`);
   await click('#board');
   await check(`q('claimReminders').hidden && q('reviews').textContent.includes('（1）')`);
 });

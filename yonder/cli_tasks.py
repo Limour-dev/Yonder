@@ -2,6 +2,8 @@
 
 import argparse
 
+from .common import COMMUNICATION
+
 
 def label_options(parser, *, posting=False):
     parser.add_argument('--tag', dest='tags', action='append', default=argparse.SUPPRESS,
@@ -53,6 +55,12 @@ def contracts(commands):
     post.add_argument('title')
     post.add_argument('--criteria', required=True)
     label_options(post, posting=True)
+    notes = post.add_argument_group('optional communication notes',
+                                    'Visible to all members. No secrets. Silence does not pause deadlines, '
+                                    'change terms, trigger penalties or affect credit.')
+    for field, limit in COMMUNICATION.items():
+        notes.add_argument('--' + field.replace('_', '-'), default=argparse.SUPPRESS, metavar='TEXT',
+                           help=f'up to {limit} characters')
     post.add_argument('--reward', dest='reward_g', type=int, required=True)
     post.add_argument('--deposit', dest='deposit_g', type=int, required=True)
     post.add_argument('--budget-id', default=argparse.SUPPRESS,

@@ -45,6 +45,7 @@ class Funding:
     delegable: bool = False
     subcontract: bool = False
     penalty: bool = False
+    communication: dict | None = None
     eligibility: Eligibility | None = None
     submitted_at: str | None = None
     review_until: str | None = None
@@ -365,6 +366,9 @@ class Replay:
                 'execution terms', self.seq)
         if funding.version == 1:
             funding.penalty = terms.get('penalty', False)
+            funding.communication = terms.get('communication')
+        require(terms.get('communication') == funding.communication and
+                ('communication' in terms) == (funding.communication is not None), 'communication terms')
         require(type(funding.penalty) is bool and terms.get('penalty', False) is funding.penalty,
                 'non-delivery terms')
         require(max(funding.duration_seconds, funding.extension_seconds) <= 604800 and

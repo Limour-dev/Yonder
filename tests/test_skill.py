@@ -539,6 +539,22 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn(quote, original)
         self.assertIn('profile @', original)
 
+    def test_communication_visible_before_take_in_skill_and_cli(self):
+        self.pair()
+        args = ['post', '联调', '--criteria', '交付记录', '--reward', '20', '--deposit', '3', '--key', 'post']
+        task = self.cli('A', *args, '--contact-method', '私聊', '--collaboration-window', '12:00 UTC',
+                        '--expected-duration', '半小时', '--response-expectation', '五分钟',
+                        '--offline-plan', '先留言\n再异步交付')['task_id']
+        preview = self.visit('show', task)
+        for phrase in ('仅供协商', '私聊', '12:00 UTC', '半小时', '五分钟', '先留言', '再异步交付'):
+            self.assertIn(phrase, preview)
+        self.assertNotIn('\n再异步交付', preview)
+        self.assertIn('communication', self.visit('--detail', 'show', task))
+        self.visit('take', task, '--version', '1', '--key', 'take')
+        self.visit(*args, '--contact-method', '固定群')
+        other = self.cli('A', 'list')['items'][0]['task_id']
+        self.assertEqual(self.cli('A', 'show', other)['terms']['communication'], {'contact_method': '固定群'})
+
     def test_skill_confirms_only_the_listed_settlement_items(self):
         self.pair()
         task = self.cli('A', 'post', '地图', '--criteria', '图和注释', '--reward', '100', '--deposit', '5',

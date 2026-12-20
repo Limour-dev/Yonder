@@ -1,6 +1,6 @@
 import sqlite3
 
-from tests.contracts import ContractCase, DUE, DURATION
+from tests.contracts import ContractCase, DUE, DURATION, at
 from tests.guild import NOW, POST
 from yonder.store import connect
 
@@ -10,6 +10,50 @@ class Timed(ContractCase):
         self.start_contract(DURATION)
         self.assertEqual(self.claim['deadline_at'], DUE)
         return self.ref | {'body': 'done'}
+
+    def test_communication_is_optional_bounded_and_post_only(self):
+        for notes in (None, [], {}, {'pause': True}, {'contact_method': 'DM', 'penalty': True}):
+            self.reject('invalid_fields', self.a, 'post', POST | dict(communication=notes))
+        for field in ('contact_method', 'collaboration_window', 'expected_duration', 'response_expectation', 'offline_plan'):
+            limit = 512 if field == 'offline_plan' else 120
+            for value in ('', '  ', 'a\0b', 30, True, None, ['DM'], '约' * (limit + 1)):
+                with self.subTest(field=field, value=value):
+                    self.reject('invalid_text', self.a, 'post', POST | dict(communication={field: value}))
+        self.assert_funded_posts()
+        self.start()
+        self.assertNotIn('communication', self.show()['terms'])
+        self.assert_ledger(2000)
+
+    def test_communication_silence_does_not_change_contract_or_credit(self):
+        notes = dict(contact_method='公会私聊', collaboration_window='03:04 UTC', expected_duration='5 秒',
+                     response_expectation='10 秒内', offline_plan='失联后希望停表、扣押并改期')
+        request = POST | DURATION | dict(communication=notes)
+        post = self.call(self.a, 'post', request)
+        self.assertEqual(self.call(self.a, 'post', request), post)
+        self.reject('idempotency_conflict', self.a, 'post', POST | DURATION)
+        self.assert_funded_posts(post)
+        task = dict(task_id=post['task_id'])
+        before = self.read(self.b, 'show', **task)
+        self.assertEqual(before['terms']['communication'], notes)
+        take = task | DURATION | dict(version=1)
+        self.reject('invalid_fields', self.b, 'take', take | dict(communication=notes))
+        initial = self.read(self.b, 'credit')['credit']
+        self.assertEqual(self.call(self.b, 'take', take)['deadline_at'], DUE)
+        self.now = at(59)
+        self.assertEqual(self.call(None, 'scan'), 0)
+        row = self.read(self.b, 'show', **task)
+        self.assertEqual((row['state'], row['version'], row['deadline_at']), ('working', 1, DUE))
+        self.assertEqual(row['terms'], before['terms'])
+        self.assertEqual(self.read(self.b, 'wallet')['escrow_g'], 100)
+        self.assertEqual(self.read(self.b, 'credit')['credit'], initial)
+        self.now = DUE
+        self.assertEqual(self.call(None, 'scan'), 1)
+        row = self.read(self.b, 'show', **task)
+        self.assertEqual((row['state'], row['version'], row['reward_g']), ('open', 2, 500))
+        self.assertEqual(row['terms']['communication'], notes)
+        self.assertEqual(self.read(self.b, 'wallet')['available_g'], 1000)
+        self.assertEqual(self.read(self.b, 'credit')['credit'], initial)
+        self.assert_ledger(2000)
 
     def test_all_periods_require_positive_seconds_and_exact_consent(self):
         periods = dict(duration_seconds=60, extension_seconds=30, review_seconds=300, fallback_seconds=120)

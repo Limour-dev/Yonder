@@ -191,6 +191,13 @@ def show(r):
     yield '委托书 · 预览'
     yield task(r)
     yield '\n验收条件\n' + passage(r, 'criteria')
+    if notes := r.get('terms', {}).get('communication'):
+        yield '\n通讯约定 · 仅供协商，失联不自动停表、改约、扣罚或影响信用。'
+        for key, label in (('contact_method', '通讯方式'), ('collaboration_window', '协作时段'),
+                           ('expected_duration', '预计时长'), ('response_expectation', '响应预期'),
+                           ('offline_plan', '失联安排')):
+            if key in notes:
+                yield f'  {label} {quote(notes[key])}'
     if r['state'] == 'open':
         yield '  目前可接，超时无裁全退押，不自动记违约。' if r['eligible_to_take'] else '  目前不可接。'
         if r.get('terms') and 'arbitration' not in r['terms']:

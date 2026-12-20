@@ -13,6 +13,20 @@ let task;
 function abandonRule() {
   return '提交前可留明文失败经验主动放弃，仅发布者和本轮接单者可查，节点和备份可读。无裁全退押，不记违约。';
 }
+const communicationLabels = {
+  contact_method: '通讯方式', collaboration_window: '协作时段', expected_duration: '预计时长',
+  response_expectation: '响应预期', offline_plan: '失联安排',
+};
+
+function showCommunication(notes) {
+  $('communication').hidden = !notes;
+  const box = $('communicationNotes');
+  box.replaceChildren();
+  if (!notes) return;
+  for (const [key, label] of Object.entries(communicationLabels)) {
+    if (notes[key]) box.append(text('strong', label), text('pre', notes[key]));
+  }
+}
 function timedOptions(terms) {
   const options = {duration_seconds: terms.duration_seconds, extension_seconds: terms.extension_seconds,
     review_seconds: terms.review_seconds, fallback_seconds: terms.dispute.fallback_seconds};
@@ -577,6 +591,7 @@ async function show(task_id, expectedAttempt, expectedVersion, comparison) {
   $('sponsor').reset();
   $('taskLabels').textContent = taskLabels(row.terms);
   $('criteria').textContent = row.criteria;
+  showCommunication(row.terms.communication);
   $('delivery').hidden = !row.submission;
   $('submittedAt').textContent = row.submission ? `尝试 ${row.attempt_id} · 提交于 ${row.submission.submitted_at} · ${states[row.state]}` : '';
   const sealed = row.submission && looksSealed(row.submission.body);
@@ -677,6 +692,15 @@ $('post').onsubmit = event => {
   data.reward_g = Number(data.reward_g);
   data.deposit_g = Number(data.deposit_g);
   let limits = '';
+  const notes = {};
+  for (const key of Object.keys(communicationLabels)) {
+    if (data[key].trim()) notes[key] = data[key].trim();
+    delete data[key];
+  }
+  if (Object.keys(notes).length) {
+    data.communication = notes;
+    limits += '\n通讯约定将对全体成员公开，确认不含秘密。';
+  }
   for (const key of ['duration_seconds', 'extension_seconds', 'review_seconds', 'fallback_seconds']) {
     if (data[key]) data[key] = Number(data[key]);
     else delete data[key];

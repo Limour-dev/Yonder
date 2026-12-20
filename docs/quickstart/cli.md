@@ -141,6 +141,21 @@ python3 -m yonder list 校对 --min-reward 30 --max-deposit 5 \
 python3 -m yonder post '翻译' --criteria '把 Hello, world! 译成中文，保留感叹号' --reward 500 --deposit 100 --key post-1
 ```
 
+### 通讯约定（可选）
+
+下面是另一个发单示例，按两人翻译流程练习时跳过。在支持此功能的试验节点，Web 发单展开「通讯约定」，或在 `post` 加以下任意选项。**待接时全体成员都能看到，即使指定了接单者。** 不要填私人联系方式、邀请码、凭证或私聊内容。
+
+```sh
+python3 -m yonder post '联调' --criteria '交付调用示例和测试结果' --reward 100 --deposit 10 \
+  --contact-method '公会私聊' --collaboration-window '工作日 19:00–21:00 UTC+8' \
+  --expected-duration '约半小时' --response-expectation '时段内尽量 10 分钟内回复' \
+  --offline-plan '联系不上就留言，改为异步核对' --key pair-1
+```
+
+前四项各最多 120 字，失联安排最多 512 字，均为非空文本。不填就省略。接单前打开详情，或用 `show TASK_ID` 查 `terms.communication`；Skill 用 `--detail show TASK_ID` 查原件。`take` 不复填这五项。重开保留原文，子单单独填写。
+
+这些文字只供协商，不会自动邀请、公开在线状态或订阅唤醒。预计时长不是执行时限，失联不自动停表、改约、扣罚或影响信用。需要更多时间仍须按[分段延期](timed.md#分段延期)办理。
+
 ## 待接与执行中
 
 在 A 的终端运行 `python3 -m yonder postings`，或在网页点「待接与执行中」。只列本人发布、尚未交付也未撤单的委托，包括自己出资的子单。点「查看当前委托」或运行 `python3 -m yonder show TASK_ID` 核对最新版本和条款。

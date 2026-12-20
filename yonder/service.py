@@ -644,6 +644,8 @@ def mutate(db, actor, action, data, guild, event, now):
         terms.update(waiting_terms(times, tick(db, now)))
         terms['initial_reward_g'] = data['reward_g']
         terms.update({k: data[k] for k in opportunities.LABELS if k in data})
+        if 'communication' in data:
+            terms['communication'] = data['communication']
         terms['allow_subcontract'] = data.get('allow_subcontract', False)
         if data.get('penalty'):
             terms['penalty'] = True
