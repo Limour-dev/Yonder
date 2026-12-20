@@ -124,7 +124,7 @@ IMPACT = {
     'yonder/__main__.py': CLIENTS,
     'yonder/client_paths.py': CLIENTS,
     'yonder/transport.py': CLIENTS | {'tests.test_server'},
-    'yonder/wait_client.py': {'tests.test_wait_client', 'tests.test_skill.Bundle'},
+    'yonder/wait_client.py': {'tests.test_wait_client', 'tests.test_resident', 'tests.test_skill.Bundle'},
     **{f'yonder/cli_{name}.py': CLIENTS for name in ('member', 'pages', 'social', 'tasks')},
     'yonder/archive.py': {'tests.test_archive', 'tests.test_backup.BackupPublication'},
     'yonder/server.py': SERVER,

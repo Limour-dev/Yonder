@@ -46,6 +46,15 @@ sys.path.insert(0, str(scripts))
 if sys.argv[1:2] == ['resident'] or sys.argv[1:] == ['help', 'resident']:
     if not (scripts / 'resident.py').is_file():
         sys.exit('Incomplete Yonder skill. Reinstall the entire skill directory.')
+    if sys.argv[1:] == ['resident', 'listen']:
+        # Reuse an already prepared cache; unattended listeners must never install packages.
+        os.environ['YONDER_AUTO_INSTALL'] = '0'
+        try:
+            from yonder import wait_client
+        except ImportError as exc:
+            if not (exc.name or '').startswith('cryptography'):
+                raise
+            bootstrap()
     from resident import main
     sys.exit(main(sys.argv[2:] if sys.argv[1] == 'resident' else ['--help']))
 

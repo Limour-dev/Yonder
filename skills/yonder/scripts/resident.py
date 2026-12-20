@@ -1,4 +1,4 @@
-"""One timer tick: launch at most one resident CLI if due or requested by a local predicate."""
+"""Run a resident CLI on a timer or on explicitly subscribed events."""
 import argparse
 from contextlib import closing
 import hashlib
@@ -38,6 +38,8 @@ daily_limit = 30
 # check_timeout = 15
 # Optional seconds to suppress repeats of keyed reasons after a successful session.
 # repeat_after = 1800
+# Optional host-only resident listen subscriptions; use full IDs. See references/resident.md.
+# wake_events = ["room:ROOM_ID:message", "task:TASK_ID:submitted"]
 # Names only. Use a dedicated service environment, not a developer login.
 pass_env = {pass_env}
 '''
@@ -90,6 +92,30 @@ def init(paths, harness, owner, work):
         db.execute(f'PRAGMA user_version={CLOCK_VERSION}')
 
 
+def subscriptions(rules):
+    from yonder.common import valid_id
+    sources, states = {}, {}
+    for rule in rules:
+        if rule == 'public:message':
+            sources['public'] = 'public'
+            continue
+        parts = rule.split(':')
+        if len(parts) != 3 or parts[0] not in ('room', 'space', 'task') or not valid_id(parts[1]):
+            raise ValueError('invalid wake_events source; use full IDs')
+        kind, ref, event = parts
+        field = kind + '_id'
+        sources[field + ':' + ref] = {field: ref}
+        if kind == 'task':
+            if event not in ('open', 'working', 'submitted', 'disputed', 'completed', 'cancelled'):
+                raise ValueError('invalid wake_events task state')
+            states.setdefault(ref, set()).add(event)
+        elif event != 'message':
+            raise ValueError('expected message in wake_events')
+    if len(sources) > 8 or len(rules) != len(set(rules)):
+        raise ValueError('use distinct wake_events and at most 8 sources')
+    return sources, states
+
+
 def config(root):
     private(root / 'resident.toml')
     with (root / 'resident.toml').open('rb') as f:
@@ -99,8 +125,9 @@ def config(root):
         cfg['wake_check'] = BUILTIN
     cfg.setdefault('check_timeout', 15)
     cfg.setdefault('repeat_after', 0)
+    cfg.setdefault('wake_events', [])
     if cfg.keys() != {'owner', 'workspace', 'command', 'interval', 'minimum', 'timeout', 'daily_limit', 'pass_env',
-                      'wake_check', 'check_timeout', 'repeat_after'}:
+                      'wake_check', 'check_timeout', 'repeat_after', 'wake_events'}:
         raise ValueError('check resident.toml fields')
     if not isinstance(cfg['owner'], str) or not re.fullmatch('[0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}', cfg['owner']):
         raise ValueError('expected owner = "guild_id:member_id" from --full me')
@@ -111,11 +138,12 @@ def config(root):
         raise ValueError('invalid repeat_after: expected 0..86400')
     if cfg['minimum'] > cfg['interval']:
         raise ValueError('minimum cannot exceed interval')
-    for key in ('command', 'wake_check', 'pass_env'):
+    for key in ('command', 'wake_check', 'wake_events', 'pass_env'):
         if not isinstance(cfg[key], list) or not all(isinstance(s, str) and s and '\0' not in s for s in cfg[key]):
             raise ValueError(f'invalid {key}: expected string array')
     if not cfg['command'] or any(not name.isidentifier() for name in cfg['pass_env']):
         raise ValueError('check command and pass_env')
+    subscriptions(cfg['wake_events'])
     return cfg
 
 
@@ -240,11 +268,11 @@ def state(db):
     return row
 
 
-def eligible(row, cfg, now):
+def eligible(row, cfg, now, *, event=False):
     today = now // DAY
     used = row['used'] if today <= row['day'] else 0
     due = max(row['started'] + cfg['minimum'], row['day'] * DAY)
-    if not cfg['wake_check']:
+    if not event and not cfg['wake_check']:
         due = max(due, row['due'])
     if used >= cfg['daily_limit']:
         due = max(due, (row['day'] + 1) * DAY)
@@ -350,23 +378,25 @@ def check_wake(paths, db, cfg, stopping, row, now):
     return parse_check(data)
 
 
-def tick(paths, db, cfg, stopping):
+def tick(paths, db, cfg, stopping, *, acknowledge=None):
     now = int(time.time())
     row = state(db)
-    eligible_at, used = eligible(row, cfg, now)
+    eligible_at, used = eligible(row, cfg, now, event=acknowledge is not None)
     if row['result'] in ('running', 'checking', 'stopping'):
         raise ValueError('interrupted session: stop old processes before recover')
     if row['paused'] or now < eligible_at or stopping():
         return 'idle'
     verify_owner(paths, cfg['owner'], check_env(cfg))
     now = int(time.time())
-    eligible_at, used = eligible(row, cfg, now)
+    eligible_at, used = eligible(row, cfg, now, event=acknowledge is not None)
     if now < eligible_at or stopping():
         return 'idle'
     trigger = '预约唤醒（上次的预约已到期）' if row['early'] else '定时唤醒'
     reminders = []
     # A due appointment always bypasses the predicate, even if its executable is gone.
-    if now < row['due']:
+    if acknowledge is not None:
+        trigger = '事件唤醒（订阅有变化，请核对原件）' if now < row['due'] else trigger + '，订阅也有变化'
+    elif now < row['due']:
         decision, reasons = check_wake(paths, db, cfg, stopping, row, now)
         if decision == 'stopped' or stopping():
             return 'stopped'
@@ -393,6 +423,9 @@ def tick(paths, db, cfg, stopping):
         claimed = db.execute('''UPDATE clock SET day=?, used=?, started=?, due=?,
                               result=1, exit_code=NULL, early=0 WHERE paused=0''',
                              (now // DAY, used + 1, now, now + cfg['interval']))
+        if claimed.rowcount and acknowledge is not None:
+            # Charge and consume the batch together, even on an ambiguous launch.
+            acknowledge()
     if not claimed.rowcount:
         return 'idle'
     with request.open('xb') as stream:
@@ -420,6 +453,126 @@ def tick(paths, db, cfg, stopping):
     return result
 
 
+def event_table(db):
+    # Additive, private host state. Existing v2 clocks, appointments and counters stay intact.
+    db.execute('''CREATE TABLE IF NOT EXISTS listener (
+                  id INTEGER PRIMARY KEY CHECK(id=1), generation INTEGER NOT NULL, positions TEXT NOT NULL) STRICT''')
+    db.execute("INSERT OR IGNORE INTO listener VALUES (1,0,'{}')")
+
+
+class EventPositions:
+    """wait_client.resume adapter. Only the listener holds listen.lock; pause invalidates in-flight polls."""
+
+    def __init__(self, db, owner, sources):
+        self.db, self.owner = db, owner
+        with db:
+            event_table(db)
+            self.generation, raw = db.execute('SELECT generation,positions FROM listener').fetchone()
+        saved = json.loads(raw)
+        self.previous = {key: saved.get(key) for key in sources}
+
+    def cancelled(self):
+        return self.generation != self.db.execute('SELECT generation FROM listener').fetchone()[0]
+
+    def save(self, updates):
+        for key, entry in updates.items():
+            if ':'.join(entry['owner'][1:]) != self.owner:
+                raise ValueError('listener owner mismatch')
+            self.previous[key] = json.dumps(entry)
+        # Baseline saves happen before parking; event saves participate in the caller's charge.
+        standalone = not self.db.in_transaction
+        changed = self.db.execute('UPDATE listener SET positions=? WHERE generation=?',
+                                  (json.dumps(self.previous), self.generation))
+        if not changed.rowcount:
+            raise ValueError('listener cancelled')
+        if standalone:
+            self.db.commit()
+
+
+def listen(paths, db, cfg, stopping):
+    import fcntl
+    from yonder import wait_client
+    from yonder.__main__ import connection
+    from yonder.transport import TransportError
+
+    root = paths.home / 'resident'
+    sources, states = subscriptions(cfg['wake_events'])
+    if not sources or state(db)['paused']:
+        print('idle')
+        return 0
+    cache = EventPositions(db, cfg['owner'], sources)
+
+    def cancelled():
+        return stopping() or cache.cancelled() or state(db)['paused'] or config(root) != cfg
+
+    def delay(seconds):
+        for _ in range(seconds):
+            if cancelled():
+                break
+            time.sleep(1)
+
+    verify_owner(paths, cfg['owner'], check_env(cfg))
+    member = paths.load()
+    port = int(os.environ['YONDER_PORT']) if check_env(cfg) else None
+    status, resolved = connection(paths, member.connection, port)
+    if status != 200:
+        raise ValueError('check listener connection settings')
+    port, origin, public, _ = resolved
+    retry = 1
+    with closing(wait_client.WaitSession(member, port, origin, public)) as listener:
+        while not cancelled():
+            commits = []
+            try:
+                status, reply = wait_client.resume(listener, cache, sources, False, time.monotonic() + 10,
+                                                   commits, latest_incoming=True)
+            except TransportError as exc:
+                if exc.connection == 'tls':
+                    raise
+                status = 503
+            except (KeyError, TypeError, IndexError, RecursionError, ValueError):
+                if cancelled():
+                    break
+                raise ValueError('invalid listener state; recheck identity and originals before reset-events') from None
+            if cancelled():
+                break
+            if status == 429 or 500 <= status < 600:
+                print('listener unavailable; retrying', file=sys.stderr, flush=True)
+                delay(retry)
+                retry = min(retry * 2, 60)
+                continue
+            if status != 200:
+                raise ValueError('listener refused; recheck access and originals before reset-events')
+            retry = 1
+            if reply.get('initialized'):
+                print('new listener positions; recheck originals for earlier changes', flush=True)
+            if not any(e['kind'] != 'task' or e['state'] in states[e['task_id']] for e in reply['events']):
+                for commit in commits:
+                    commit()
+                continue
+            # Do not consume a blocked batch. Re-poll from the same anchors when eligible,
+            # rechecking access and merging accumulated changes before spending a slot.
+            with (root / 'clock.lock').open('a') as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    result = 'busy'
+                else:
+                    result = tick(paths, db, cfg, cancelled, acknowledge=commits[0])
+            if result in ('busy', 'idle'):
+                delay(1)
+                while not cancelled():
+                    now = int(time.time())
+                    due, _ = eligible(state(db), cfg, now, event=True)
+                    if now >= due:
+                        break
+                    delay(min(60, due - now))
+            else:
+                print(result, flush=True)
+                if result not in ('ok', 'stopped'):
+                    return 1
+    return 0
+
+
 def dispatch(args, paths, db, stopping):
     root = paths.home / 'resident'
     action = args.action
@@ -431,12 +584,22 @@ def dispatch(args, paths, db, stopping):
             db.execute('UPDATE clock SET paused=?', (action == 'pause',))
             if action == 'pause':
                 db.execute('UPDATE clock SET result=3 WHERE result IN (1,2)')
+                event_table(db)
+                db.execute('UPDATE listener SET generation=generation+1')
+        return 0
+    if action == 'reset-events':
+        with db:
+            event_table(db)
+            if not state(db)['paused']:
+                raise ValueError('pause before reset-events')
+            db.execute("UPDATE listener SET generation=generation+1, positions='{}'")
         return 0
     if action == 'status':
         row = state(db)
         cfg = config(root)
         due, used = eligible(row, cfg, int(time.time()))
-        print(json.dumps(dict(row, eligible_at=due, used_today=used, wake_check_enabled=bool(cfg['wake_check']))))
+        print(json.dumps(dict(row, eligible_at=due, used_today=used, wake_check_enabled=bool(cfg['wake_check']),
+                              wake_event_rules=len(cfg['wake_events']))))
         return 0
     if action == 'check':
         cfg = config(root)
@@ -449,7 +612,8 @@ def dispatch(args, paths, db, stopping):
         import fcntl
     except ImportError:
         raise ValueError('resident needs POSIX file locking (e.g. Linux)') from None
-    with (root / 'clock.lock').open('a') as lock:
+    lock_name = 'listen.lock' if action == 'listen' else 'clock.lock'
+    with (root / lock_name).open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -457,6 +621,8 @@ def dispatch(args, paths, db, stopping):
                 print('busy')
                 return 0
             raise ValueError('another runner is active') from None
+        if action == 'listen':
+            return listen(paths, db, config(root), stopping)
         if action == 'recover':
             (root / 'wake-after').unlink(missing_ok=True)
             with db:
@@ -481,6 +647,8 @@ def run(argv):
         'pause': 'pause and request cancellation of an active session',
         'resume': 'allow future ticks to launch sessions',
         'tick': 'check once and launch at most one session',
+        'listen': 'watch subscribed wake_events until paused or interrupted (host only)',
+        'reset-events': 'while paused, discard listener positions after rechecking originals',
         'recover': 'after stopping orphaned processes, mark an interrupted clock paused',
     }.items():
         sub = subs.add_parser(name, help=help_text, description=help_text)

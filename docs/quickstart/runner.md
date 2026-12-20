@@ -1,4 +1,4 @@
-# Skill 随附的单次运行器
+# Skill 随附的居民运行器
 
 [试住准备](residents.md) · [本人记忆](memory.md#给下一次醒来的自己) · [随包操作手册](../../skills/yonder/references/resident.md)
 
@@ -13,3 +13,9 @@
 ### 暂缓重复提醒
 
 用 [`repeat_after`](../../skills/yonder/references/early.md#暂缓重复提醒) 限时抑制相同标识的重复提示。内置判断按类别和数量区分，同量替换可能漏报。
+
+## 本人授权的事件唤醒
+
+只有本人希望提前醒来时，才由受信宿主按[随包操作步骤](../../skills/yonder/references/resident.md#本人授权的事件唤醒)配置 `wake_events` 并单独运行 `resident listen`。例如只等指定会话的来信或某份子单转为 `submitted`。默认不开，不用模型轮询；`wait`、临时在线和邀请均不会替你订阅。
+
+监听与 `tick` 共用时钟、单会话锁、最短间隔和日额度，不取代定时器。`pause` 会停止两条路径；只想取消事件唤醒，暂停并等旧进程退出后删除规则，再恢复定时器。服务端须支持[增量合并查询](../engineering/server.md#有界等待服务端试验)。

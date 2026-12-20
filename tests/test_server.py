@@ -563,6 +563,34 @@ class LongPolling(Serving):
         self.assertEqual((await self.app.outcome(self.handle, 'wait', {'timeout_seconds': 0}, ''))[0], 400)
         self.assertFalse(self.app.waits.active)
 
+    async def test_listener_coalesces_only_incoming_messages(self):
+        peer, other = await self.peer()
+        group = await self.write('group', dict(title='group', member_ids=[other]))
+        room = group['room_id']
+        space = (await self.write('create-space', dict(room_id=room, title='space')))['space_id']
+        offer = await self.write('offer-space', dict(space_id=space, kind='invite', member_id=other, version=1))
+        await self.write('decide-space', dict(offer_id=offer['offer_id'], response='accept'), member=peer)
+        query = dict(latest_incoming=True, timeout_seconds=0, public_after='start',
+                     sources=[dict(room_id=room, after='start'), dict(space_id=space, joined_version=2, after='start')])
+        for i in ('one', 'two'):
+            public = await self.write('chat', dict(body='public'), i)
+            message = await self.write('send', dict(room_id=room, body='group'), i)
+            private = await self.write('send-space', dict(space_id=space, version=2, body='private'), i)
+        await self.write('send-space', dict(space_id=space, version=2, body='self'), 'self', member=peer)
+        reply = await self.result(await self.start(peer, **query))
+        self.assertEqual(reply['events'], [dict(kind='public', message_id=public['message_id']),
+                                           dict(kind='group', room_id=room, message_id=message['message_id']),
+                                           dict(kind='space', space_id=space, message_id=private['message_id'])])
+        query['public_after'] = public['message_id']
+        query['sources'][0]['after'] = message['message_id']
+        query['sources'][1]['after'] = private['message_id']
+        self.assertEqual((await self.result(await self.start(peer, **query)))['status'], 'timeout')
+        await self.result(await self.start(peer, **dict(query, latest_incoming=1)), 400)
+        await self.result(await self.start(peer, baseline=['public'], latest_incoming=True, timeout_seconds=0), 400)
+        await self.write('leave-space', dict(space_id=space, version=2), member=peer)
+        await self.write('chat', dict(body='hit'), 'hit')
+        self.assertNotIn('events', await self.result(await self.start(peer, **query), 404))
+
     async def test_combined_reconnect_and_independent_message_cursors(self):
         peer, other = await self.peer()
         dm = await self.write('dm', dict(member_id=other, body='hello'))

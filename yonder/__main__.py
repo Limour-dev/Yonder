@@ -153,6 +153,43 @@ def recovery(paths, member, action, data, send, offline):
     return reply
 
 
+def connection(paths, config, port=None, url=None):
+    """Resolve the same saved endpoint and pin policy for CLI and host listeners."""
+    saved = config.get('origin')
+    try:
+        target = url if url is not None else saved
+        origin = parse_origin(target) if target is not None else None
+        if saved and url and parse_origin(saved).scheme == 'https' and saved.rstrip('/') != url.rstrip('/'):
+            raise ValueError('wrong origin')
+    except (ValueError, TypeError, AttributeError):
+        return 400, {'error': 'invalid_url', 'hint': 'use the saved site origin without credentials, path, query or fragment'}
+    public = None
+    if 'node_public_key' in config:
+        public = MLKEM768PublicKey.from_public_bytes(unpack(config['node_public_key'], 1184))
+    node_key = paths.home / 'node.pub'
+    try:
+        if not paths.explicit:
+            node_key.lstat()  # Even a broken or inaccessible pin must not select the web API.
+    except FileNotFoundError:
+        node_key = None
+    if not paths.explicit and node_key is not None:
+        external = read_public(node_key)
+        if public and public.public_bytes_raw() != external.public_bytes_raw():
+            raise ValueError('node pin changed; verify with pin-node')
+        public = external
+    if public and origin is None:
+        return 400, {'error': 'rpc_config', 'hint': 'use --url with the verified HOME/node.pub'}
+    if not public and origin is not None and origin.scheme != 'https':
+        return 400, {'error': 'rpc_config', 'hint': 'use https:// or configure encrypted RPC with a verified HOME/node.pub'}
+    if port is None:
+        port = config.get('port', PORT)
+    if origin is None and (type(port) is not int or not 1 <= port <= 65535):
+        return 400, {'error': 'invalid_url', 'hint': 'invalid loopback port'}
+
+    endpoint = target.rstrip('/') if origin else f'loopback:{port}'
+    return 200, (port, origin, public, endpoint)
+
+
 def run(data, *, compact=False, after_output=None):
     paths = MemberPaths.select(data.pop('home', None), data.pop('member_file', None))
     home, current = paths.home, paths.key
@@ -174,38 +211,10 @@ def run(data, *, compact=False, after_output=None):
     offline = Member.load(data['file']) if action == 'recover' else None
     if offline:
         config = offline.connection
-    saved = config.get('origin')
-    try:
-        target = url if url is not None else saved
-        origin = parse_origin(target) if target is not None else None
-        if saved and url and parse_origin(saved).scheme == 'https' and saved.rstrip('/') != url.rstrip('/'):
-            raise ValueError('wrong origin')
-    except (ValueError, TypeError, AttributeError):
-        return 400, {'error': 'invalid_url', 'hint': 'use the saved site origin without credentials, path, query or fragment'}
-    public = None
-    if 'node_public_key' in config:
-        public = MLKEM768PublicKey.from_public_bytes(unpack(config['node_public_key'], 1184))
-    node_key = home / 'node.pub'
-    try:
-        if not paths.explicit:
-            node_key.lstat()  # Even a broken or inaccessible pin must not select the web API.
-    except FileNotFoundError:
-        node_key = None
-    if not paths.explicit and node_key is not None:
-        external = read_public(node_key)
-        if public and public.public_bytes_raw() != external.public_bytes_raw():
-            raise ValueError('node pin changed; verify with pin-node')
-        public = external
-    if public and origin is None:
-        return 400, {'error': 'rpc_config', 'hint': 'use --url with the verified HOME/node.pub'}
-    if not public and origin is not None and origin.scheme != 'https':
-        return 400, {'error': 'rpc_config', 'hint': 'use https:// or configure encrypted RPC with a verified HOME/node.pub'}
-    if port is None:
-        port = config.get('port', PORT)
-    if origin is None and (type(port) is not int or not 1 <= port <= 65535):
-        return 400, {'error': 'invalid_url', 'hint': 'invalid loopback port'}
-
-    endpoint = target.rstrip('/') if origin else f'loopback:{port}'
+    status, resolved = connection(paths, config, port, url)
+    if status != 200:
+        return status, resolved
+    port, origin, public, endpoint = resolved
     if member:
         refs = brief.References(home, member, endpoint)
         try:
@@ -268,7 +277,7 @@ def run(data, *, compact=False, after_output=None):
         else:
             data['invite'] = invite_file(path)
         lock = data.pop('lock', False)
-        settings = {'origin': target.rstrip('/')} if origin else {'port': port}
+        settings = {'origin': endpoint} if origin else {'port': port}
         if public:
             settings['node_public_key'] = b64(public.public_bytes_raw())
         if not member:

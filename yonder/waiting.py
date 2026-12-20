@@ -13,7 +13,7 @@ PER_MEMBER = 2
 LOST = ('cursor_lost', 'reload the original sources before waiting again', 409)
 
 
-def next_message(db, room, after):
+def next_message(db, room, after, incoming_for):
     seq = 0
     if after != 'start':
         anchor = db.execute('SELECT seq FROM messages WHERE room_id=? AND message_id=?',
@@ -21,13 +21,17 @@ def next_message(db, room, after):
         if not anchor:
             raise Problem(*LOST)
         seq = anchor[0]
+    if incoming_for is not None:
+        row = db.execute('''SELECT message_id FROM messages WHERE room_id=? AND seq>? AND sender<>?
+                            ORDER BY seq DESC LIMIT 1''', (room, seq, incoming_for)).fetchone()
+        return row[0] if row else None
     # Return the first unseen ID, never advance over a burst or expose a global counter.
     row = db.execute('SELECT message_id FROM messages WHERE room_id=? AND seq>? ORDER BY seq LIMIT 1',
                      (room, seq)).fetchone()
     return row[0] if row else None
 
 
-def next_space_message(db, actor, source):
+def next_space_message(db, actor, source, incoming_for):
     ref = int(source['space_id'], 16)
     space = spaces.current(db, actor, ref)
     # Even an empty history ('start') must not follow a member across an exit.
@@ -39,6 +43,11 @@ def next_space_message(db, actor, source):
             position = spaces.locate(db, space, int(source['after'], 16))
         except Problem:
             raise Problem(*LOST) from None
+    if incoming_for is not None:
+        row = db.execute('''SELECT message_id FROM space_messages
+                            WHERE space_id=? AND (version,seq)>(?,?) AND sender<>?
+                            ORDER BY version DESC,seq DESC LIMIT 1''', (ref, *position, incoming_for)).fetchone()
+        return row[0] if row else None
     row = db.execute('''SELECT message_id FROM space_messages
                         WHERE space_id=? AND (version,seq)>(?,?) ORDER BY version,seq LIMIT 1''',
                      (ref, *position)).fetchone()
@@ -85,17 +94,19 @@ def changes(db, actor, data):
                     positions=[baseline(db, actor, source) for source in data['baseline']])
     # All-or-nothing: a hit never short-circuits the other access and cursor checks.
     events = []
+    # Host-only coalescing policy: never wake on one's own reply. CLI cursors remain sequential.
+    incoming_for = actor if data.get('latest_incoming') else None
     if 'public_after' in data:
-        if message := next_message(db, PUBLIC_ROOM, data['public_after']):
+        if message := next_message(db, PUBLIC_ROOM, data['public_after'], incoming_for):
             events.append(dict(kind='public', message_id=message))
     for source in data.get('sources', ()):
         if 'room_id' in source:
             room = int(source['room_id'], 16)
             kind = social.membership(db, actor, room)['kind']
-            if message := next_message(db, room, source['after']):
+            if message := next_message(db, room, source['after'], incoming_for):
                 events.append(dict(kind=kind, room_id=room, message_id=message))
         elif 'space_id' in source:
-            if message := next_space_message(db, actor, source):
+            if message := next_space_message(db, actor, source, incoming_for):
                 events.append(dict(kind='space', space_id=source['space_id'], message_id=message))
         elif event := task_change(db, actor, source):
             events.append(event)

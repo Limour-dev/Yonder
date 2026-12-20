@@ -122,7 +122,7 @@ def position(source, item):
     return value
 
 
-def resume(session, cache, sources, reset, deadline, after_output):
+def resume(session, cache, sources, reset, deadline, after_output, *, latest_incoming=False):
     saved = {} if reset else {k: json.loads(v) for k, v in cache.previous.items() if v is not None}
     missing = {k: v for k, v in sources.items() if k not in saved}
     if missing:
@@ -138,7 +138,7 @@ def resume(session, cache, sources, reset, deadline, after_output):
         cache.save(fresh)
         saved.update(fresh)
 
-    query = {}
+    query = {'latest_incoming': True} if latest_incoming else {}
     for k, source in sources.items():
         cursor = saved[k]['cursor']
         if source == 'public':

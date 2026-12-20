@@ -14,6 +14,8 @@ from unittest.mock import patch
 
 from tests.client import ClientCase
 from skills.yonder.scripts import resident, wake_if
+from yonder import wait_client
+from yonder.transport import TransportError, parse_origin
 
 
 CLI = [sys.executable, '-I', '-B', resident.SKILL / 'scripts/run.py', 'resident']
@@ -128,6 +130,175 @@ class Resident(ClientCase):
             fields = ', '.join(f'{name}=?' for name in values)
             db.execute('UPDATE clock SET ' + fields, tuple(values.values()))
         db.close()
+
+    def test_listener_rules_and_host_boundary(self):
+        self.invoke('resume')
+        self.assertEqual(self.invoke('listen'), 'idle')
+        self.invoke('reset-events', ok=False)
+        old = self.config.read_text()
+        for rules in (['room:@A:message'], ['task:0000000000000001:paid'], ['public:message'] * 2,
+                      ['room:0000000000000001:submitted'], [f'space:{n:016x}:message' for n in range(1, 10)]):
+            self.config.write_text(old + 'wake_events = ' + json.dumps(rules))
+            self.invoke('check', ok=False)
+        self.config.write_text(old + 'wake_events = ["public:message"]')
+        self.invoke('pause')
+        self.assertEqual(self.invoke('listen'), 'idle')
+        self.env['YONDER_SESSION'] = 'not-a-host'
+        for name in ('listen', 'reset-events'):
+            self.invoke(name, ok=False)
+        self.assertFalse((self.work / 'calls').exists())
+
+    def test_listener_coalesces_resumes_and_shares_the_clock(self):
+        me = self.owner.split(':')[1]
+        room = self.cli('A', 'dm', me, '--key', 'hi', body=b'old')['room_id']
+        task = self.cli('A', 'post', 'job', '--criteria', 'text', '--reward', '100', '--deposit', '10',
+                        '--key', 'job')['task_id']
+        original = self.config.read_text()
+        self.config.write_text(original + f'wake_events = ["room:{room}:message", "task:{task}:submitted"]')
+        self.set_clock(paused=0, due=int(time.time()) + 3000, early=1)
+        db = sqlite3.connect(self.home / 'clock.db')
+        self.addCleanup(db.close)
+
+        def positions():
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='listener'").fetchone():
+                return {}
+            row = db.execute('SELECT positions FROM listener').fetchone()
+            return {k: json.loads(v)['cursor'] for k, v in json.loads(row[0]).items()} if row else {}
+
+        def until(test):
+            for _ in range(160):
+                if test():
+                    return
+                time.sleep(0.05)
+            self.fail('listener did not reach expected state')
+
+        def start():
+            proc = subprocess.Popen([*CLI, 'listen'], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            def cleanup():
+                if proc.poll() is None:
+                    proc.kill()
+                proc.communicate()
+            self.addCleanup(cleanup)
+            return proc
+
+        proc = start()
+        until(lambda: len(positions()) == 2)
+        self.invoke('listen', ok=False)
+        self.assertEqual(self.invoke('tick'), 'idle')  # The parked listener does not hold clock.lock.
+        self.cli('A', 'chat', '--key', 'public', body=b'unsubscribed')
+        self.cli('pi user', 'send', room, '--key', 'own', body=b'own')
+        attempt = self.cli('pi user', 'take', task, '--version', '1', '--key', 'work')['attempt_id']
+        until(lambda: positions()['task_id:' + task]['state'] == 'working')
+        self.assertEqual(self.status()['used'], 0)
+        proc.kill()  # Restart after a durable position; collect multiple sources and a burst.
+        proc.communicate(timeout=3)
+        self.cli('pi user', 'submit', attempt, '--key', 'submit', body=b'private-delivery')
+        for key in ('first', 'second'):
+            sent = self.cli('A', 'send', room, '--key', key, body=b'private-text')
+        self.cli('pi user', 'send', room, '--key', 'later', body=b'own')
+        (self.work / 'sleep').touch()
+        proc = start()
+        until(lambda: (self.work / 'calls').exists() and self.prompts())
+        self.assertEqual(self.invoke('tick'), 'busy')
+        self.assertEqual(positions()['room_id:' + room]['after'], sent['message_id'])
+        self.assertEqual(positions()['task_id:' + task]['state'], 'submitted')
+        self.invoke('pause')
+        proc.communicate(timeout=5)
+        self.assertEqual(self.status()['used_today'], 1)
+        self.assertEqual(self.status()['result'], 'stopped')
+        (self.work / 'sleep').unlink()
+        self.invoke('resume')
+        proc = start()
+        self.cli('A', 'send', room, '--key', 'next', body=b'private-text')
+        time.sleep(1)
+        self.assertEqual(self.status()['used_today'], 1)  # cooldown
+        self.invoke('pause')
+        proc.communicate(timeout=5)
+        self.set_clock(used=30, started=0)
+        self.invoke('resume')
+        proc = start()
+        time.sleep(1.2)
+        self.assertIsNone(proc.poll())
+        self.assertEqual(self.status()['used_today'], 30)
+        self.assertEqual(positions()['room_id:' + room]['after'], sent['message_id'])
+        self.invoke('pause')
+        self.cli('A', 'send', room, '--key', 'last', body=b'private-text')
+        proc.communicate(timeout=5)
+        self.assertEqual(len(self.prompts()), 1)
+        self.set_clock(used=1)
+        self.invoke('resume')
+        proc = start()
+        until(lambda: len(self.prompts()) == 2 and self.status()['result'] == 'ok')
+        self.invoke('pause')
+        self.invoke('resume')  # An immediate resume must not revive an outstanding poll.
+        self.cli('A', 'send', room, '--key', 'cancelled', body=b'private-text')
+        output = b''.join(proc.communicate(timeout=5))
+        self.assertEqual(proc.returncode, 0, output)
+        self.assertEqual(self.status()['used'], 2)
+        self.invoke('pause')
+        self.invoke('reset-events')
+        self.assertFalse(positions())
+        self.config.write_text(original)
+        self.invoke('resume')
+        self.assertEqual(self.invoke('listen'), 'idle')
+        for prompt in self.prompts():
+            self.assertIn('事件唤醒', prompt)
+            for secret in ('private-', room, task):
+                self.assertNotIn(secret, prompt)
+        self.assertNotIn(b'private-', output + (self.home / 'clock.db').read_bytes())
+        self.assertFalse((self.home.parent / 'wait.sqlite3').exists())
+        self.assertTrue(self.cli('pi user', 'unread', room)['items'])
+
+    def test_listener_https_renewal_and_reconnect_cost_nothing(self):
+        me = self.cli('pi user', 'me')
+        identity = {k: me[k] for k in ('node_id', 'guild_id', 'member_id')}
+        self.config.write_text(self.config.read_text() + 'wake_events = ["public:message"]')
+        self.set_clock(paused=0, due=int(time.time()) + 3600)
+        db = sqlite3.connect(self.home / 'clock.db')
+        db.row_factory = sqlite3.Row
+        self.addCleanup(db.close)
+        paths = resident.MemberPaths.select(None, self.env['YONDER_KEY'])
+        issued, now, reads = [], [0], []
+
+        def exchange(port, member, action, data, key, origin, *, bearer, timeout):
+            if action == 'end-session':
+                self.assertEqual(bearer, issued[-1])
+                return 200, {}
+            reply = dict(identity, events=[], status='timeout')
+            if bearer:
+                self.assertEqual(bearer, issued[-1])
+            else:
+                self.assertTrue(data['read_session'])
+                issued.append(str(len(issued)) * 43)
+                reply.update(access_token=issued[-1], expires_in=900)
+            if 'baseline' in data:
+                return 200, dict(reply, status='baseline', positions=[dict(message_id=None)])
+            self.assertTrue(data['latest_incoming'])
+            self.assertEqual(data['public_after'], 'start')
+            reads.append(now[0])
+            if len(reads) == 3:
+                raise TransportError('direct', ConnectionResetError())
+            now[0] += data['timeout_seconds']
+            if now[0] >= 930:
+                self.assertEqual(resident.state(db)['used'], 0)
+                self.assertFalse((self.work / 'calls').exists())
+                reply.update(status='changed', events=[dict(kind='public', message_id='0000000000000001')])
+            return 200, reply
+
+        clock = self.enterContext(patch.object(resident, 'time', wraps=time))
+        clock.monotonic.side_effect = lambda: now[0]
+        self.enterContext(patch.object(wait_client, 'monotonic', clock.monotonic))
+        self.enterContext(patch.object(wait_client, 'request', side_effect=exchange))
+        endpoint = (None, parse_origin('https://test.invalid'), None, 'test')
+        self.enterContext(patch('yonder.__main__.connection', return_value=(200, endpoint)))
+        with patch.dict(os.environ, self.env):
+            resident.listen(paths, db, resident.config(self.home), lambda: resident.state(db)['result'] == 'ok')
+        self.assertEqual(len(issued), 2)
+        self.assertEqual(reads[2], reads[3])
+        self.assertEqual(resident.state(db)['used'], 1)
+        self.assertEqual(len(self.prompts()), 1)
+        for token in issued:
+            self.assertNotIn(token.encode(), (self.home / 'clock.db').read_bytes() + (self.work / 'calls').read_bytes())
 
     def test_example_rules(self):
         quiet = {'chat': {'unread': {'dm': 0, 'group': 2}}, 'opportunities': {'total': 0},

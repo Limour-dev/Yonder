@@ -132,6 +132,8 @@ def validate(action, data, key):
             raise Problem('invalid_fields', 'baseline requires timeout_seconds=0')
         fields['baseline'] = wait_baseline
     elif action == 'wait':
+        if 'latest_incoming' in data:
+            fields['latest_incoming'] = bool
         public = 'public_after' in data
         if public:
             if data['public_after'] != 'start' and not valid_id(data['public_after']):
