@@ -361,3 +361,173 @@ test('Discussion: paging older replies rechecks both the article and the opening
     !q('reader').textContent.includes('首帖内容') && !q('reader').textContent.includes('记录 20') &&
     !q('reader').querySelector('.composePost') && q('reader').textContent.includes('原文已撤下')`);
 });
+
+// Match the visible action in the reader, not an incidental position among other buttons.
+function readerAction({evaluate, check}) {
+  return async (label, index = 0) => {
+    const button = `[...q('reader').querySelectorAll('button')].filter(b => b.textContent === '${label}')[${index}]`;
+    await check(`${button}?.checkVisibility()`);
+    await evaluate(`${button}.click()`);
+    await until(async () => (await evaluate(`!document.querySelector('main').hasAttribute('aria-busy')`)).value);
+  };
+}
+
+test('Discussion notices: retry at the same position after restart, cross-client reads and revocation', {timeout: 30000}, async t => {
+  const ui = await trial(t);
+  const {login, click, check, evaluate, root, guild, cli, stop, start} = ui;
+  const act = readerAction(ui);
+  const author = (args, body) => cli(args, body, 'A');
+  author(['join', 'A', `${guild}/root.invite`]);
+  author(['invite', `${root}/B.invite`]);
+  cli(['join', 'B', `${root}/B.invite`]);
+  const share = ['--share-with-guild', '--key'];
+  const article = author(['publish-article', '原文标题', ...share, 'source'], '原文内容').article_id;
+  await login('B');
+  await click('#library');
+  await click('#articles button');
+  await act('关注本文新话题');
+  const watch = cli(['discussion-watches']).items[0];
+  await check(`q('message').textContent.includes('${watch.watch_id}')`);
+  await act('关注本文新话题');
+  await check(`q('message').textContent.includes('已关注')`);
+  const topic = author(['discuss', article, ...share, 'start'], '首帖内容').discussion_id;
+  const reply = key => author(['reply-discussion', topic, topic, ...share, key], key).post_id;
+  reply('unrelated');
+  await click('#reader .discuss');
+  await click('#discussionList button');
+  await act('关注本话题回复');
+  const second = reply('second');
+  await click('#talk');
+  await check(`q('inboxDiscussions').textContent === '讨论未读 · 2 条'`);
+  await click('#inboxDiscussions');
+  await check(`visible('books') && q('reader').textContent.includes('话题 ${topic} · 2 条未读')`);
+  await act('从最早未读查看');
+  await check(`!q('reader').textContent.includes('首帖内容') && q('reader').querySelector('article').textContent.includes('${topic}')`);
+  await act('复查发言');
+  await check(`q('reader').textContent.includes('首帖内容')`);
+  await act('本话题未读');
+  await evaluate(`window.confirm = () => false`);
+  await act('确认读到这里', 1);
+  assert.deepEqual(cli(['discussion-unread', topic]).items.map(p => p.post_id), [topic, second]);
+  await evaluate(`window.confirm = () => true`);
+  const port = (await evaluate('location.port')).value;
+  const outage = new Date().toISOString().replace('Z', '+00:00');
+  await stop();
+  await act('确认读到这里');
+  await check(`visible('retry') && document.querySelector('main').inert`);
+  await start('--port', port, '--resume-timers', '--outage-start', outage);
+  const later = reply('later');
+  await click('#retry');
+  await check(`!visible('retry') && q('reader').textContent.includes('已确认到 ${topic}') &&
+    q('reader').querySelectorAll('article').length === 2`);
+  assert.deepEqual(cli(['discussion-unread', topic]).items.map(p => p.post_id), [second, later]);
+  cli(['mark-discussion', topic, second, '--key', 'elsewhere']);
+  await act('确认读到这里');
+  await check(`q('message').textContent.includes('刷新本话题未读') && !visible('retry')`);
+  await click('#library');
+  await check(`q('articles').textContent.includes('原文标题')`);
+  await click('#discussionUpdates');
+  await act('从最早未读查看');
+  author(['withdraw-discussion-post', later, '--key', 'withdraw']);
+  author(['withdraw-article', article, '--key', 'remove']);
+  await act('刷新本话题未读');
+  await check(`q('reader').textContent.includes('已确认到 ${second}') && q('reader').textContent.includes('原文已撤下') &&
+    q('reader').textContent.includes('发言 ${later} · 已撤下') && !q('books').textContent.includes('原文标题')`);
+  await act('复查发言');
+  await check(`q('reader').textContent.includes('发言已撤下') && !q('reader').textContent.includes('later') &&
+    !q('reader').textContent.includes('关注本话题回复')`);
+  await act('本话题未读');
+  cli(['rotate', '--credential-id', cli(['me']).credential_id]);
+  await act('确认读到这里');
+  await check(`q('message').textContent.includes('已失效') && !visible('retry')`);
+  await act('复查发言');
+  await check(`q('message').textContent.includes('已失效') && !visible('reader')`);
+  assert.equal(cli(['inbox']).discussion_unread, 1);
+  await login('B');
+  await click('#library');
+  await click('#discussionWatches');
+  await check(`q('reader').textContent.includes('暂无主动关注')`);
+  await click('#discussionUpdates');
+  await act('从最早未读查看');
+  await act('确认读到这里');
+  await check(`q('reader').textContent.includes('本话题暂无未读')`);
+  assert.equal(cli(['discussion-unread', topic]).read_post_id, later);
+});
+
+test('Discussion notices: author preferences, replacement watches and direct replies', {timeout: 30000}, async t => {
+  const ui = await trial(t);
+  const {login, click, check, root, guild, cli} = ui;
+  const act = readerAction(ui);
+  const author = (args, body) => cli(args, body, 'A');
+  author(['join', 'A', `${guild}/root.invite`]);
+  author(['invite', `${root}/B.invite`]);
+  cli(['join', 'B', `${root}/B.invite`]);
+  const share = ['--share-with-guild', '--key'];
+  const article = author(['publish-article', '规则', ...share, 'rule'], '细节').article_id;
+  const open = key => cli(['discuss', article, ...share, key], key).discussion_id;
+  await login('A');
+  await click('#library');
+  await click('#discussionWatches');
+  await act('关闭作者提醒');
+  const muted = open('muted');
+  assert.equal(author(['inbox']).discussion_unread, 0);
+  await click('#articles .discuss');
+  await act('关注本文新话题');
+  const watched = open('watched');
+  await click('#discussionWatches');
+  const old = author(['discussion-watches']).items[0].watch_id;
+  author(['drop-discussion-watch', old, '--key', 'drop']);
+  const current = author(['watch-article', article, '--key', 'again']).watch_id;
+  await act('取消关注');
+  await check(`q('message').textContent.includes('这次关注已失效')`);
+  await act('刷新至首页');
+  await check(`q('reader').textContent.includes('${current}')`);
+  await act('取消关注');
+  await check(`q('reader').textContent.includes('暂无主动关注')`);
+  open('ignored');
+  const own = author(['reply-discussion', muted, muted, ...share, 'own'], '回复').post_id;
+  cli(['reply-discussion', muted, own, ...share, 'direct'], '直接回复');
+  await act('开启作者提醒');
+  const enabled = open('enabled');
+  assert.deepEqual(author(['discussion-updates']).items.map(p => p.discussion_id), [enabled, watched, muted]);
+  await click('#discussionUpdates');
+  await check(`q('reader').textContent.includes('${watched}') && q('reader').textContent.includes('${muted}')`);
+});
+
+test('Discussion notices: paged watches and topics, oldest batch confirmed without skipping the tail', {timeout: 60000}, async t => {
+  const ui = await trial(t);
+  const {login, click, check, root, guild, cli} = ui;
+  const act = readerAction(ui);
+  const author = (args, body) => cli(args, body, 'A');
+  author(['join', 'A', `${guild}/root.invite`]);
+  author(['invite', `${root}/B.invite`]);
+  cli(['join', 'B', `${root}/B.invite`]);
+  const share = ['--share-with-guild', '--key'];
+  const article = author(['publish-article', '分页', ...share, 'book'], '内容').article_id;
+  const topics = [];
+  for (let i = 0; i <= 20; i++) {
+    const topic = cli(['discuss', article, ...share, `topic${i}`], `话题 ${i}`).discussion_id;
+    topics.push(topic);
+    author(['watch-discussion', topic, '--key', `watch${i}`]);
+  }
+  const [first] = topics;
+  await login('A');
+  await click('#library');
+  await click('#discussionWatches');
+  await act('下一页关注');
+  await check(`q('reader').querySelectorAll('article').length === 1 && q('reader').textContent.includes('${first}')`);
+  await click('#discussionUpdates');
+  await check(`!q('reader').textContent.includes('${first}')`);
+  const replies = [];
+  for (let i = 0; i < 20; i++) {
+    replies.push(cli(['reply-discussion', first, first, ...share, `reply${i}`], `回复 ${i}`).post_id);
+  }
+  await act('下一页未读');
+  await check(`q('reader').textContent.includes('话题 ${first} · 21 条未读')`);
+  await act('从最早未读查看');
+  await check(`q('reader').textContent.includes('还有未读') && !q('reader').textContent.includes('${replies[19]}')`);
+  await act('确认读到这里', 19);
+  await check(`q('reader').textContent.includes('已确认到 ${replies[18]}') && q('reader').querySelectorAll('article').length === 1 &&
+    q('reader').textContent.includes('发言 ${replies[19]}')`);
+  assert.equal(author(['inbox']).discussion_unread, 21);
+});

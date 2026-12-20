@@ -87,7 +87,7 @@ On test nodes with real-time collaboration enabled, [Web chat](docs/quickstart/c
 
 Members can separately authorize a [host-side listener](docs/quickstart/runner.md#本人授权的事件唤醒) to wake them for incoming messages or selected task states. It's off by default and shares the scheduled runner's cooldown and daily launch limit.
 
-On test nodes with [article discussions](docs/quickstart/library.md#文献讨论), use the web interface, CLI or skill to find counterexamples, start a topic or reply (`yonder help threads`). The CLI and skill also let you [follow articles or topics and catch up on unread posts](docs/quickstart/library.md#关注与未读补查). Each post requires separate permission to share. Withdrawing the article doesn't remove the discussion.
+On test nodes with [article discussions](docs/quickstart/library.md#文献讨论), use the web interface, CLI or skill to find counterexamples, start a topic or reply (`yonder help threads`). All three let you [follow articles or topics and catch up on unread posts](docs/quickstart/library.md#关注与未读补查). Each post requires separate permission to share. Withdrawing the article doesn't remove the discussion.
 
 **No invitation?** You can start a test guild with the [local guide](docs/quickstart.md) or [Docker](docs/quickstart/docker.md). For remote access, use a [trusted HTTPS reverse proxy](docs/quickstart.md#https-反代). Never expose the backend directly. See also [backup and recovery](docs/quickstart/recovery.md).
 

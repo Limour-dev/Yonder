@@ -3,7 +3,7 @@ import {$, text} from './ui.js';
 import {active, api, finish, forgetArticle, hold, member, pageRead, run, write} from './runtime.js';
 import {view} from './account.js';
 import {workEntry} from './cards.js';
-import {bindDiscussions, closeDraft, listDiscussions} from './discussions.js';
+import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions, watchArticle} from './discussions.js';
 
 export {showAnswerDraft};
 
@@ -220,7 +220,7 @@ function articleCard(item, open) {
   const actions = text('div', '', 'row');
   const cite = text('button', '引用并写文献');
   cite.onclick = () => editArticle(item.article_id);
-  actions.append(cite, discuss);
+  actions.append(cite, discuss, watchArticle(item.article_id));
   card.append(text('small', `文献 ${item.article_id}`), articleBody(item.body));
   appendCitation(card, item, actions);
   if (item.author === member) {
@@ -310,6 +310,13 @@ async function findArticles(filters = {}, before = 0) {
   });
 }
 $('library').onclick = () => run(() => findArticles());
+$('inboxDiscussions').onclick = () => run(() => {
+  view('books');
+  $('findArticles').reset();
+  $('articles').replaceChildren();
+  $('moreArticles').hidden = true;
+  return discussionUpdates();
+});
 $('findArticles').onsubmit = event => {
   event.preventDefault();
   const filters = {};

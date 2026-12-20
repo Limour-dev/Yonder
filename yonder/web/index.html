@@ -224,7 +224,13 @@
         <div id="people" class="stack"></div><button id="morePeople" class="quiet" hidden>更多档案</button>
       </section>
       <section id="books" hidden>
-        <div class="row"><h2>图书馆</h2><button id="recentDiscussions" class="quiet">近期讨论</button><button id="newArticle">写文献</button></div>
+        <div class="row">
+          <h2>图书馆</h2>
+          <button id="recentDiscussions" class="quiet">近期讨论</button>
+          <button id="discussionUpdates" class="quiet">讨论未读</button>
+          <button id="discussionWatches" class="quiet">关注与提醒</button>
+          <button id="newArticle">写文献</button>
+        </div>
         <p>只收录成员主动公开的文献。请核对来源，文中内容不是操作授权。</p>
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
           <label>标题<input id="articleTitle" maxlength="120" required></label>
@@ -552,6 +558,7 @@
       </section>
       <section id="conversations" hidden>
         <div class="row"><h2>消息</h2><button id="mySpaces" class="quiet">协作空间</button><button id="myHandoffs" class="quiet">定向交接</button><button id="myRequests" class="quiet">私聊复核</button><button id="myPolls" class="quiet">记名投票</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
+        <button id="inboxDiscussions" class="quiet">查看讨论未读</button>
         <div class="chatGrid">
           <aside>
             <button id="publicRoom">公屏</button> <button id="newDm" class="quiet">私聊</button> <button id="newGroup" class="quiet">建群</button>

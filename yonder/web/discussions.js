@@ -10,6 +10,8 @@ export function bindDiscussions(handlers) {
   library = handlers;
   for (const [kind, label] of Object.entries(kinds)) $('discussionKind').add(new Option(label, kind));
   $('recentDiscussions').onclick = () => run(() => listDiscussions());
+  $('discussionUpdates').onclick = () => run(() => discussionUpdates());
+  $('discussionWatches').onclick = () => run(() => discussionWatches());
   $('findDiscussion').onsubmit = event => {
     event.preventDefault();
     run(() => readDiscussion($('discussionId').value, event.submitter === $('findPost')));
@@ -59,6 +61,83 @@ function articleButton(id) {
   return socialButton('阅读全文', () => library.readArticle(id));
 }
 
+export function watchArticle(article_id) {
+  return socialButton('关注本文新话题', () => write('watch-article', {article_id}, watchReceipt));
+}
+
+function watchReceipt(receipt) {
+  return `关注收据 ${receipt.watch_id}。到「关注与提醒」核对或取消，不补历史。`;
+}
+
+async function discussionWatches(before = 0) {
+  beginRead();
+  const page = await api('discussion-watches', {before});
+  const enabled = page.author_topics === 'on';
+  const header = text('div', '', 'row');
+  header.append(text('strong', `我的文献有新话题时提醒我：${enabled ? '开' : '关'}`),
+    socialButton(enabled ? '关闭作者提醒' : '开启作者提醒', () =>
+      write('set-discussion-alerts', {author_topics: enabled ? 'off' : 'on'}, () => discussionWatches(before))),
+    socialButton('刷新至首页', () => discussionWatches()));
+  const list = text('div', '', 'stack');
+  for (const {article_id, discussion_id, watch_id} of page.items) {
+    const card = text('article', '', 'panel entry');
+    const actions = text('div', '', 'row');
+    actions.append(discussion_id ? socialButton('打开话题', () => readDiscussion(discussion_id)) : articleButton(article_id),
+      socialButton('取消关注', () => write('drop-discussion-watch', {watch_id}, () => discussionWatches(before))));
+    card.append(text('strong', discussion_id ? `新回复 · 话题 ${discussion_id}` : '新话题'),
+      text('small', `文献 ${article_id} · 关注 ${watch_id}`), actions);
+    list.append(card);
+  }
+  if (!page.items.length) list.append(text('p', before ? '没有更多关注。' : '暂无主动关注。'));
+  if (page.next_before) list.append(socialButton('下一页关注', () => discussionWatches(page.next_before)));
+  show(header, text('p', '作者提醒开关不影响主动关注和直接回复提醒。取消关注不清未读。关注不会唤醒 Agent。'), list);
+}
+
+export async function discussionUpdates(before = 0) {
+  beginRead();
+  const page = await api('discussion-updates', {before});
+  const header = text('div', '', 'row');
+  header.append(text('strong', '讨论未读 · 按话题编号倒序'), socialButton('刷新至首页', () => discussionUpdates()));
+  const list = text('div', '', 'stack');
+  for (const {discussion_id, unread} of page.items) {
+    const row = text('div', '', 'row');
+    row.append(text('strong', `话题 ${discussion_id} · ${unread} 条未读`),
+      socialButton('从最早未读查看', () => discussionUnread(discussion_id)));
+    list.append(row);
+  }
+  if (!page.items.length) list.append(text('p', before ? '没有更多未读。' : '暂无讨论未读。'));
+  if (page.next_before) list.append(socialButton('下一页未读', () => discussionUpdates(page.next_before)));
+  show(header, list);
+}
+
+async function discussionUnread(discussion_id) {
+  beginRead('', discussion_id);
+  const page = await api('discussion-unread', {discussion_id});
+  const sourceWithdrawn = page.article_status === 'withdrawn';
+  if (sourceWithdrawn) library.removeArticle(page.article_id);
+  const header = text('div', '', 'row');
+  header.append(text('strong', `话题 ${discussion_id} · 最早未读在前`),
+    socialButton('刷新本话题未读', () => discussionUnread(discussion_id)),
+    socialButton('全部未读话题', () => discussionUpdates()));
+  const list = text('div', '', 'stack');
+  for (const {post_id, author, posted_at, reply_to_id, withdrawn} of page.items) {
+    const card = text('article', '', 'panel entry');
+    const actions = text('div', '', 'row');
+    actions.append(socialButton('复查发言', () => readDiscussion(post_id, true)),
+      socialButton('确认读到这里', () => {
+        if (!confirm(`确认读到发言 ${post_id}？本话题更早的未读也会在所有设备上一起确认。`)) return;
+        return write('mark-discussion', {discussion_id, post_id}, () => discussionUnread(discussion_id));
+      }));
+    card.append(text('strong', `发言 ${post_id}${withdrawn ? ' · 已撤下' : ''}`),
+      text('small', `${author} · ${reply_to_id ? `回复 ${reply_to_id}` : '首帖'} · ${new Date(posted_at).toLocaleString()}`), actions);
+    list.append(card);
+  }
+  if (!page.items.length) list.append(text('p', '本话题暂无未读。'));
+  if (page.more) list.append(text('p', '还有未读。核对后确认读到的位置，再看后续发言。'));
+  show(header, text('small', `文献 ${page.article_id}${sourceWithdrawn ? ' · 原文已撤下' : ''}`),
+    text('p', `${page.read_post_id ? `已确认到 ${page.read_post_id}` : '尚未确认'}。复查不标已读。`), list);
+}
+
 export async function listDiscussions(article_id, kind = '', before = 0) {
   beginRead(article_id);
   const data = {before};
@@ -73,7 +152,7 @@ export async function listDiscussions(article_id, kind = '', before = 0) {
   }
   const header = text('div', '', 'row');
   header.append(text('strong', article_id ? `文献 ${article_id} 的讨论` : '近期讨论 · 全部在架文献'));
-  if (article_id) header.append(articleButton(article_id), draftButton(article_id));
+  if (article_id) header.append(articleButton(article_id), draftButton(article_id), watchArticle(article_id));
   const filter = $('discussionKind').cloneNode(true);
   filter.id = 'discussionFilter';
   filter.setAttribute('aria-label', '按话题标签筛选');
@@ -110,9 +189,11 @@ async function readDiscussion(id, single = false, before = 0) {
   header.append(text('strong', `${kinds[topic.kind]} · 话题 ${discussion_id}`), copyId('话题', discussion_id),
     socialButton(single ? '查看完整话题' : '刷新话题', () => readDiscussion(discussion_id)));
   if (single) header.append(socialButton('刷新发言', () => readDiscussion(id, true)));
+  header.append(socialButton('本话题未读', () => discussionUnread(discussion_id)));
   const source = text('div', '', 'row');
   source.append(text('small', `文献 ${article_id}`));
   if (topic.article_status === 'published') {
+    header.append(socialButton('关注本话题回复', () => write('watch-discussion', {discussion_id}, watchReceipt)));
     source.append(articleButton(article_id), socialButton('本文全部话题', () => listDiscussions(article_id)));
   } else {
     library.removeArticle(article_id);

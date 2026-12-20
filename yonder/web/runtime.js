@@ -202,8 +202,14 @@ async function api(action, data = {}, key) {
     if (['space-message', 'space-messages', 'send-space'].includes(action) && result.error === 'not_found') {
       throw Error('空间或留言不可见，请从「我加入的」重新查阅。');
     }
+    if (['watch-article', 'watch-discussion'].includes(action)) {
+      if (result.error === 'state_changed') throw Error('已关注，请到「关注与提醒」核对。');
+      if (result.error === 'not_found') throw Error('未关注。请核对原文是否仍在架。');
+    }
     if (action.includes('discuss') && result.error === 'not_found') {
       if (action === 'discussions') return null; // The article has left the library.
+      if (action === 'drop-discussion-watch') throw Error('这次关注已失效，请重新打开「关注与提醒」核对。');
+      if (action === 'mark-discussion') throw Error('该发言已不在未读中，请刷新本话题未读，核对其他端已确认的位置。');
       if (action === 'withdraw-discussion-post') throw Error('请核对发言是否仍可见且由本人发布。');
       if (key) throw Error('未发布。请刷新核对原文、回复对象及引用是否仍可见。');
       throw Error('未找到话题或发言，请核对本公会的编号和查询类型。');
