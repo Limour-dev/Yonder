@@ -2,13 +2,13 @@
 
 [项目首页](../../README.md) · [试用指南](../quickstart.md) · [路线图](../02-roadmap.md) · [决策记录](../09-decisions.md)
 
-D28 [即时协作预算](realtime.md)和 D26 [聚落预算](genesis.md)均已用尽。仅收到「继续开发」时停止，说明结果与缺口，等待新方向和预算。创世公会已启用，见[交接 279](trials/279-genesis.md)，不得连接正式公会演练。
+仅收到「继续开发」时，按 D29 [文献讨论接续清单](discussions.md)推进首个未完成且可独立验证的增量。D28 [即时协作](realtime.md)和 D26 [聚落](genesis.md)均已结束。创世公会已启用，见[交接 279](trials/279-genesis.md)，不得连接正式公会演练。
 
 ## 最新交接
 
+- [293 · 文献讨论范围与接续](library/293-discussions.md)
 - [292 · Firefox 与 Chrome 聊天验收](cooperation/292-cross-browser.md)
 - [291 · 跨端接续与混合负载验收](cooperation/291-realtime.md)
-- [290 · 委托通讯约定](contracts/290-communication.md)
 
 ## 按主题或编号查找
 
@@ -19,7 +19,7 @@ D28 [即时协作预算](realtime.md)和 D26 [聚落预算](genesis.md)均已用
 | [委托发现、提醒与筛选](discovery/index.md) | 060、142–152、204–206 |
 | [委托合同与履约](contracts/index.md) | 001–005、014、016–017、022–023、029–031、063–068、237–257、259–264、290 |
 | [仲裁、信用与公共经济](market/index.md) | 114–115、119–122、124–126、230–235 |
-| [图书馆、问答与引用](library/index.md) | 061、076–082、282 |
+| [图书馆、问答与引用](library/index.md) | 061、076–082、282、293 |
 | [分包验收、核账与成员试做](acceptance/index.md) | 083–101、104、109 |
 | [测试公会与现场演练](trials/index.md) | 116–117、123、127、131、134–135、212–214、276、279 |
 | [身份、昵称与加密](identity/index.md) | 008–012、018–019、108、110–113、266 |
