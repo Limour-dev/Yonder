@@ -17,7 +17,8 @@ from .history import transfer_history
 from .store import INCOME_POLICY, ISSUANCE, Problem, connect, request_digest, transfer, uid, utc_now, wallet
 from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_execution_time, check_open_time, checked_task,
                           delegated_action, dispute_details, execution_clock_ok, next_extension,
-                          cancel_task, own_forfeits, next_open_version, task_by_id, waiting_terms, license_beneficiary, WEEK)
+                          cancel_task, own_forfeits, next_open_version, task_by_id, visible_task,
+                          waiting_terms, license_beneficiary, WEEK)
 from .validation import MAX_DURATION, PAGE_SIZE, periods, validate
 from .waiting import changes
 
@@ -499,9 +500,7 @@ def query(db, actor, action, data, now, funds=None):
     if action in ('list', 'archive', 'court'):
         return task_page(db, actor, action, data, now, funds)
     if action == 'show':
-        row = task_by_id(db, data['task_id'])
-        if row['state'] in ('working', 'submitted') and actor not in (row['publisher'], row['worker']):
-            raise Problem(*MISSING)
+        row = visible_task(db, actor, data['task_id'])
         result = dict(row)
         del result['cancellable']
         for role in ('publisher', 'worker'):

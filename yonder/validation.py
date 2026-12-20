@@ -10,6 +10,8 @@ from .store import MAX_G, Problem
 MAX_DURATION = 2**31 - 1  # positive signed 32-bit seconds; not a policy default
 MAX_EXCLUSIONS = 64
 PAGE_SIZE = 20
+MAX_SOURCES = 8
+TASK_STATES = ('open', 'working', 'submitted', 'disputed', 'completed', 'cancelled')
 
 # Lengths in Unicode code points. IDs and digests are hex strings on the wire.
 FIELDS = {
@@ -28,7 +30,7 @@ FIELDS = {
     **windows.FIELDS,
     **work_items.FIELDS,
     **social.FIELDS,
-    'wait': {'timeout_seconds': int, 'public_after': 16},
+    'wait': {'timeout_seconds': int},
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
     'lease-name': {'name': 64}, 'renew-name': {'lease_id': 16}, 'release-name': {'lease_id': 16},
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 16},
@@ -77,6 +79,33 @@ def license_items(items):
         raise Problem('invalid_fields', 'list 1..16 distinct plaintext items, each 1..128 printable characters')
 
 
+def wait_sources(sources, public):
+    if type(sources) is not list or not 1 <= len(sources) <= MAX_SOURCES - public:
+        raise Problem('invalid_fields', f'choose 1..{MAX_SOURCES} wait sources')
+    seen = set()
+    for source in sources:
+        if type(source) is not dict:
+            raise Problem('invalid_fields', 'expected a wait source object')
+        if 'task_id' in source:
+            key = 'task_id'
+            if (source.keys() != {key, 'version', 'state'} or source['state'] not in TASK_STATES or
+                    type(source['version']) is not int or not 1 <= source['version'] <= MAX_G):
+                raise Problem('invalid_fields', 'use task_id, version and state from show')
+        else:
+            key = 'space_id' if 'space_id' in source else 'room_id'
+            fields = {key, 'after'}
+            if key == 'space_id':
+                fields.add('joined_version')
+                version = source.get('joined_version')
+                if type(version) is not int or not 1 <= version <= MAX_G:
+                    raise Problem('invalid_fields', 'use joined_version from space')
+            if source.keys() != fields or (source['after'] != 'start' and not valid_id(source['after'])):
+                raise Problem('invalid_fields', 'use start or a message ID in this conversation')
+        if not valid_id(source[key]) or (key, source[key]) in seen:
+            raise Problem('invalid_fields', 'use distinct source IDs')
+        seen.add((key, source[key]))
+
+
 def validate(action, data, key):
     if action not in FIELDS:
         raise Problem('unknown_action', 'check CLI help', 404)
@@ -85,6 +114,14 @@ def validate(action, data, key):
     if type(data) is not dict:
         raise Problem('invalid_fields', 'expected a JSON object')
     fields = FIELDS[action].copy()
+    if action == 'wait':
+        public = 'public_after' in data
+        if public:
+            if data['public_after'] != 'start' and not valid_id(data['public_after']):
+                raise Problem('invalid_fields', 'use start or a public message ID')
+            fields['public_after'] = 16
+        if not public or 'sources' in data:
+            fields['sources'] = lambda sources: wait_sources(sources, public)
     if action == 'delegate' and data.get('permission') == 'extend':
         fields['add_deposit_g'] = int
     if action in ('messages', 'message') and 'room_id' in data:
@@ -296,8 +333,6 @@ def validate(action, data, key):
         elif (type(value) is not str or not value.strip() or '\x00' in value or len(value) > limit
               or (field.endswith('_hash') and (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
             raise Problem('invalid_text', f'check {field} format and length (max {limit})')
-    if action == 'wait' and data['public_after'] != 'start' and not valid_id(data['public_after']):
-        raise Problem('invalid_fields', 'use start or a public message ID')
     if action == 'set-preferences' and not data.get('clear'):
         if not opportunities.FILTERS.keys() & data.keys():
             raise Problem('invalid_fields', 'choose a preference or explicitly clear')

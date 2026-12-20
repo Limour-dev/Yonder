@@ -161,9 +161,10 @@ class GuildServer:
                 if handle is None:
                     raise Problem('invalid_token', 'sign a fresh read', 401)
                 if discard:
+                    self.waits.notify()  # Recheck parked reads even without a database write.
                     return 200, {}
                 # execute rechecks this exact credential and all permissions in the read snapshot.
-                return await self.admit(handle, action, data, key, reader)
+                return await self.admit(handle, action, data, key, reader, token=auth[7:])
             _, nonce, _, _ = auth.split(' ')
             self.challenges.consume(bytes.fromhex(nonce))
             handle = await asyncio.to_thread(verify_request, auth, nonce, action, data, key)
@@ -178,17 +179,26 @@ class GuildServer:
             result = result | self.sessions.issue(handle)
         return status, result
 
-    async def admit(self, handle, action, data, key, reader):
+    async def admit(self, handle, action, data, key, reader, *, token=None):
         # Both transports and all read sessions for a signing key share these
         # budgets. Do not queue rejected work, or throttle the settlement scan.
         budget = self.write_limits if action in WRITES else self.read_limits
         if not budget.allow(handle):
             return 429, RATE_LIMITED
         if action == 'wait':
-            def snapshot():
-                return self.outcome(handle, action, data, key)
+            def check_session():
+                if token is not None and self.sessions.resolve(token) != handle:
+                    raise Problem('invalid_token', 'sign a fresh read', 401)
 
-            return await self.waits.poll(reader, data, snapshot)
+            async def snapshot():
+                check_session()
+                reply = await self.outcome(handle, action, data, key)
+                check_session()  # Expiry or logout while the read was in flight.
+                return reply
+
+            reply = await self.waits.poll(reader, data, snapshot)
+            check_session()  # Disconnect cleanup also yields to the event loop.
+            return reply
         return await self.outcome(handle, action, data, key)
 
     async def outcome(self, handle, action, data, key):

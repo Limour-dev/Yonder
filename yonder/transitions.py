@@ -42,6 +42,13 @@ def task_by_id(db, task):
     return row
 
 
+def visible_task(db, actor, task):
+    row = task_by_id(db, task)
+    if row['state'] in ('working', 'submitted') and actor not in (row['publisher'], row['worker']):
+        raise Problem(*MISSING)
+    return row
+
+
 def check_open_time(db, row, terms, now):
     if tick(db, now) >= terms['open_until']:
         raise Problem('expired', 'the waiting period ended; refund pending', 409)

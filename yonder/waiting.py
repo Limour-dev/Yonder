@@ -3,25 +3,80 @@
 import asyncio
 from collections import Counter
 
+from . import social, spaces
 from .store import PUBLIC_ROOM, Problem
+from .transitions import visible_task
+from .validation import TASK_STATES
 
 MAX_WAITS = 64
 PER_MEMBER = 2
+LOST = ('cursor_lost', 'reload the original sources before waiting again', 409)
 
 
-def changes(db, actor, data):
-    after = data['public_after']
+def next_message(db, room, after):
     seq = 0
     if after != 'start':
         anchor = db.execute('SELECT seq FROM messages WHERE room_id=? AND message_id=?',
-                            (PUBLIC_ROOM, int(after, 16))).fetchone()
+                            (room, int(after, 16))).fetchone()
         if not anchor:
-            raise Problem('cursor_lost', 'reload public messages before waiting again', 409)
+            raise Problem(*LOST)
         seq = anchor[0]
     # Return the first unseen ID, never advance over a burst or expose a global counter.
     row = db.execute('SELECT message_id FROM messages WHERE room_id=? AND seq>? ORDER BY seq LIMIT 1',
-                     (PUBLIC_ROOM, seq)).fetchone()
-    events = [{'kind': 'public', 'message_id': row[0]}] if row else []
+                     (room, seq)).fetchone()
+    return row[0] if row else None
+
+
+def next_space_message(db, actor, source):
+    ref = int(source['space_id'], 16)
+    space = spaces.current(db, actor, ref)
+    # Even an empty history ('start') must not follow a member across an exit.
+    if space['joined_version'] != source['joined_version']:
+        raise Problem(*LOST)
+    position = (space['joined_version'], 0)
+    if source['after'] != 'start':
+        try:
+            position = spaces.locate(db, space, int(source['after'], 16))
+        except Problem:
+            raise Problem(*LOST) from None
+    row = db.execute('''SELECT message_id FROM space_messages
+                        WHERE space_id=? AND (version,seq)>(?,?) ORDER BY version,seq LIMIT 1''',
+                     (ref, *position)).fetchone()
+    return row[0] if row else None
+
+
+def task_change(db, actor, source):
+    task = int(source['task_id'], 16)
+    row = visible_task(db, actor, task)
+    version, state = row['version'], row['state']
+    # Reopening always increments version. Within a version state only advances.
+    if version == source['version']:
+        if state == source['state']:
+            return None
+        if TASK_STATES.index(state) < TASK_STATES.index(source['state']):
+            raise Problem(*LOST)
+    elif version < source['version']:
+        raise Problem(*LOST)
+    return dict(kind='task', task_id=task, version=version, state=state)
+
+
+def changes(db, actor, data):
+    # All-or-nothing: a hit never short-circuits the other access and cursor checks.
+    events = []
+    if 'public_after' in data:
+        if message := next_message(db, PUBLIC_ROOM, data['public_after']):
+            events.append(dict(kind='public', message_id=message))
+    for source in data.get('sources', ()):
+        if 'room_id' in source:
+            room = int(source['room_id'], 16)
+            kind = social.membership(db, actor, room)['kind']
+            if message := next_message(db, room, source['after']):
+                events.append(dict(kind=kind, room_id=room, message_id=message))
+        elif 'space_id' in source:
+            if message := next_space_message(db, actor, source):
+                events.append(dict(kind='space', space_id=source['space_id'], message_id=message))
+        elif event := task_change(db, actor, source):
+            events.append(event)
     return {'member_id': actor, 'events': events, 'status': 'changed' if events else 'timeout'}
 
 

@@ -14,10 +14,27 @@
 
 ## 有界等待（服务端试验）
 
-[即时协作第 1 项](../devlog/realtime.md)先支持单个公屏来源。签名 `POST /v1/wait`，例如 `{"public_after":"start","timeout_seconds":10}`。与其他签名读相同，先取新挑战；加密 RPC 用同名动作。暂不接受 Bearer 或申请读会话，未提供 CLI、Skill 和 Web 入口。
+[即时协作第 1、2 项](../devlog/realtime.md)支持签名 `POST /v1/wait`。最小公屏示例为 `{"public_after":"start","timeout_seconds":10}`。加密 RPC 用同名动作，仍逐次签名。普通 HTTP 接口也接受[只读会话](../decisions/identity.md#https签名与只读会话)：在可信 HTTPS 上可将 `"read_session":true` 纳入签名申请，后续用 Bearer 时去掉该字段，不带幂等键。不得记录或展示令牌。尚未提供 CLI、Skill 和 Web 入口。
 
-- `start` 从第一条开始；只等新消息时，先用 `messages` 取公屏最新一条的 `message_id` 作为 `public_after`，空公屏用 `start`。按公会和成员分别保存位置，不比较 ID 大小。等待时长为整数 0～10 秒，0 只查一次。使用单调时钟，数据库排队、末次核对和网络耗时可能使往返更长。
-- `200` 的 `status: changed` 携带 `events: [{"kind":"public","message_id":"…"}]`，只报游标后最早一条，含本人发言，不带正文。用 `message` 核对原件，处理完再将该 ID 用作下次游标。`status: timeout` 配空数组，沿用原位置。断线或响应丢失也从原位置重签补查，按 ID 去重。`409 cursor_lost` 表示无法核实锚点，应重读公屏，不能擅自跳到最新。
+可省略公屏，单独或组合指定其他来源。以下为合成 ID，使用时替换为原查询返回值：
+
+```json
+{
+  "timeout_seconds": 10,
+  "sources": [
+    {"room_id":"000000000000001a", "after":"000000000000001b"},
+    {"space_id":"000000000000002a", "joined_version":2, "after":"start"},
+    {"task_id":"000000000000003a", "version":1, "state":"working"}
+  ]
+}
+```
+
+- 共 1～8 个来源（含可选的 `public_after`），同类 ID 不重复。`timeout_seconds` 为整数 0～10，0 只查一次。使用单调时钟，数据库排队、末次核对和网络耗时可能使往返更长。
+- 公屏、私聊和固定群：`start` 从首条开始。只等新消息时，先用 `messages` 取最新 `message_id` 作锚点，空会话用 `start`。私聊和固定群从 `inbox` 取 `room_id`。协作空间独立验权：用 `space` 返回的 `joined_version` 和 `space-messages` 的可见锚点，不能用最新名单版本代替加入版本。
+- 委托：复制 `show` 的 `task_id`、`version`、`state`。状态为 `open`、`working`、`submitted`、`disputed`、`completed` 或 `cancelled`。版本或状态变化即命中，能识别重开后状态相同的情况。不监听仅延期、时间流逝等未改变这两项的变化。
+- `200` 的 `status: changed` 返回同一快照全部命中的 `events`（公屏在前，其他按请求顺序）。消息事件含 `kind`（`public`、`dm`、`group`、`space`）、`message_id`，非公屏另含 `room_id` 或 `space_id`。每个来源只报锚点后最早一条，含本人发言，不带正文。用 `message` 或 `space-message` 核对原件。委托事件如 `{"kind":"task","task_id":"000000000000003a","version":1,"state":"submitted"}`。只给最新状态，不逐次重放中间变化，须重查 `show`，必要时核对历史尝试。
+- 按公会、成员和来源分别保存位置，处理完再推进对应锚点，不比较 ID 大小。`status: timeout` 配空数组，沿用原位置。断线或响应丢失也从原位置补查，允许重复。任何来源失去权限或不存在（`404 not_found`）、锚点无法核对或发现版本倒退（`409 cursor_lost`）均整批失败，无部分事件。分别重查，不能擅自跳到最新。
+- 每次快照都按原凭证核对权限，Bearer 还在快照前后及等待结束时检查。`end-session` 提示重查；令牌过期或被淘汰会在下次检查（含超时）返回 `401 invalid_token`，不是正常超时。原凭证失效为 `401 unauthorized`，不应自动重试。
 - 仍受地址和凭证读限流约束。最多挂起 64 个等待，每位成员 2 个，超额 `429 wait_limit`。等待中保持连接，不半关闭写端或提前发送下一请求；断开可取消，代理未转发断开时按原时限收回。响应成功后可按原规则顺序复用。
 - 等待期间不占读事务、读名额、写锁或工作线程。写线程归还连接时提示重查，约 200 毫秒内的提示合并；提示本身不出节点。先取得通知信号，再按原凭证读取已提交快照，未命中才挂起。收到提示或到时均重新核对，不记录订阅，不修改未读或合同状态。
 

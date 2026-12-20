@@ -460,18 +460,29 @@ class LongPolling(Serving):
         await super().asyncSetUp()
         self.receipt = await self.write('join', json.loads(self.join))
 
-    async def write(self, action, data, key='one'):
-        status, receipt = await self.app.outcome(self.handle, action, data, key)
+    async def write(self, action, data, key='one', *, member=None):
+        status, receipt = await self.app.outcome((member or self.member).handle, action, data, key)
         self.assertEqual(status, 200, receipt.get('error'))
         return receipt
 
-    async def start(self, member=None, **options):
+    async def peer(self, key='one'):
+        member, code = Member.generate(), invite_code()
+        await self.write('invite', {'invite_hash': digest(code)}, key)
+        joined = await self.write('join', {'invite': code}, member=member)
+        return member, joined['member_id']
+
+    async def start(self, member=None, *, token=None, **options):
         reader, writer = await asyncio.open_connection(*self.address)
         self.addAsyncCleanup(writer.wait_closed)
         self.addCleanup(writer.close)
-        data = dict(public_after='start', timeout_seconds=10) | options
-        nonce = self.app.challenges.challenge().hex()
-        proof = (member or self.member).authorize(nonce, 'wait', data, '')
+        data = dict(timeout_seconds=10) | options
+        if 'sources' not in options:
+            data.setdefault('public_after', 'start')
+        if token is None:
+            nonce = self.app.challenges.challenge().hex()
+            proof = (member or self.member).authorize(nonce, 'wait', data, '')
+        else:
+            proof = 'Bearer ' + token
         body = encode(data)
         writer.write((f'POST /v1/wait HTTP/1.1\r\nHost: localhost\r\nAuthorization: {proof}\r\n'
                       f'Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n').encode() + body)
@@ -487,7 +498,7 @@ class LongPolling(Serving):
 
     async def test_validation_timeout_and_sequential_reuse(self):
         for options in (dict(timeout_seconds=-1), dict(timeout_seconds=11), dict(timeout_seconds=True),
-                        dict(public_after=''), dict(room_id=self.receipt['member_id']), dict(read_session=True)):
+                        dict(public_after=''), dict(room_id=self.receipt['member_id']), dict(read_session=False)):
             await self.result(await self.start(**options), 400)
         await self.result(await self.start(Member.generate()), 401)
         lost = await self.result(await self.start(public_after=self.receipt['event_id']), 409)
@@ -505,6 +516,10 @@ class LongPolling(Serving):
     async def test_write_between_snapshot_and_registration(self):
         original = self.app.outcome
         queried, release = asyncio.Event(), asyncio.Event()
+        worker, _ = await self.peer()
+        task = (await self.write('post', POST))['task_id']
+        taken = await self.write('take', dict(task_id=task, version=1), member=worker)
+        source = dict(task_id=task, version=1, state='working')
 
         async def pause(*args):
             reply = await original(*args)
@@ -514,17 +529,176 @@ class LongPolling(Serving):
             return reply
 
         with patch.object(self.app, 'outcome', pause):
-            pair = await self.start()
+            pair = await self.start(public_after='start', sources=[source])
             await asyncio.wait_for(queried.wait(), 3)
             signal = self.app.waits.signal
             first = await self.write('chat', {'body': 'one'})
             await self.write('chat', {'body': 'two'}, 'second')
+            await self.write('submit', dict(attempt_id=taken['attempt_id'], body='private'), member=worker)
             await asyncio.wait_for(asyncio.shield(signal), 3)
             self.assertFalse(self.app.waits.active)
             release.set()
             result = await self.result(pair)
         self.assertEqual(result['status'], 'changed')
-        self.assertEqual(result['events'], [{'kind': 'public', 'message_id': first['message_id']}])
+        self.assertEqual(result['events'], [dict(kind='public', message_id=first['message_id']),
+                                            dict(source, kind='task', state='submitted')])
+
+    async def test_source_limits_and_validation(self):
+        peer, other = await self.peer()
+        rooms = []
+        for i in range(8):
+            group = await self.write('group', dict(title='room', member_ids=[other]), str(i))
+            rooms.append(dict(room_id=group['room_id'], after='start'))
+        for sources in (rooms, rooms[:-1]):
+            options = {} if len(sources) == 8 else dict(public_after='start')
+            reply = await self.result(await self.start(peer, sources=sources, timeout_seconds=0, **options))
+            self.assertEqual(reply['status'], 'timeout')
+        await self.result(await self.start(public_after='start', sources=rooms), 400)
+        room = rooms[0]
+        for sources in ([], None, {}, [None], [room, room], [dict(room, extra=True)], [dict(room, after=0)],
+                        [dict(room, room_id='bad')], [dict(space_id=other, after='start')],
+                        [dict(task_id=other, version=True, state='open')], [dict(task_id=other, version=1, state={})]):
+            with self.subTest(sources=sources):
+                await self.result(await self.start(sources=sources), 400)
+        self.assertEqual((await self.app.outcome(self.handle, 'wait', {'timeout_seconds': 0}, ''))[0], 400)
+        self.assertFalse(self.app.waits.active)
+
+    async def test_combined_reconnect_and_independent_message_cursors(self):
+        peer, other = await self.peer()
+        dm = await self.write('dm', dict(member_id=other, body='hello'))
+        group = await self.write('group', dict(title='group', member_ids=[other]))
+        task = (await self.write('post', POST))['task_id']
+        sources = [dict(room_id=dm['room_id'], after=dm['message_id']),
+                   dict(room_id=group['room_id'], after='start'), dict(task_id=task, version=1, state='open')]
+        _, writer = await self.start(sources=sources)
+        await self.parked(1)
+        writer.close()
+        await self.parked(0)
+        first, second, third = [await self.write('send', dict(room_id=room, body='private'), str(i), member=peer)
+                                for i, room in enumerate((dm['room_id'], group['room_id'], dm['room_id']))]
+        taken = await self.write('take', dict(task_id=task, version=1), member=peer)
+        await self.write('abandon', dict(attempt_id=taken['attempt_id'], body='reopen'), member=peer)
+        expected = [dict(kind='dm', room_id=dm['room_id'], message_id=first['message_id']),
+                    dict(kind='group', room_id=group['room_id'], message_id=second['message_id']),
+                    dict(kind='task', task_id=task, version=2, state='open')]
+        for _ in range(2):
+            reply = await self.result(await self.start(sources=sources))
+            self.assertEqual(reply['events'], expected)
+        sources[0]['after'] = first['message_id']
+        sources[1]['after'] = second['message_id']
+        sources[2]['version'] = 2
+        reply = await self.result(await self.start(sources=sources))
+        self.assertEqual(reply['events'], [dict(expected[0], message_id=third['message_id'])])
+        sources[0]['after'] = third['message_id']
+        pair = await self.start(sources=sources)
+        await self.parked(1)
+        await self.write('cancel', dict(task_id=task, version=2))
+        self.assertEqual((await self.result(pair))['events'], [dict(expected[2], state='cancelled')])
+        status, inbox = await self.app.outcome(self.handle, 'inbox', {'before': 0}, '')
+        self.assertEqual((status, inbox['total_unread']), (200, 3))
+        for invalid in (dict(sources[0], after=second['message_id']), dict(sources[2], version=3)):
+            self.assertEqual((await self.result(await self.start(sources=[invalid]), 409))['error'], 'cursor_lost')
+
+    async def test_bearer_wakes_on_either_room_without_changing_unread(self):
+        peer, other = await self.peer()
+        dm = await self.write('dm', dict(member_id=other, body='hello'))
+        group = await self.write('group', dict(title='group', member_ids=[other]))
+        sources = [dict(room_id=dm['room_id'], after=dm['message_id']),
+                   dict(room_id=group['room_id'], after='start')]
+        signed = await self.result(await self.start(peer, sources=sources, timeout_seconds=0, read_session=True))
+        for kind, source in zip(('dm', 'group'), sources, strict=True):
+            pair = await self.start(token=signed['access_token'], sources=sources)
+            await self.parked(1)
+            msg = await self.write('send', dict(room_id=source['room_id'], body='private'), kind)
+            reply = await self.result(pair)
+            self.assertNotIn('access_token', reply)
+            self.assertEqual(reply['events'], [dict(kind=kind, room_id=source['room_id'], message_id=msg['message_id'])])
+            source['after'] = msg['message_id']
+        status, inbox = await self.app.outcome(peer.handle, 'inbox', {'before': 0}, '')
+        self.assertEqual((status, inbox['total_unread']), (200, 3))
+
+    async def test_hidden_source_fails_entire_wait_even_after_a_hit(self):
+        worker, other = await self.peer()
+        outsider, _ = await self.peer('outsider')
+        dm = await self.write('dm', dict(member_id=other, body='secret'))
+        task = (await self.write('post', POST))['task_id']
+        source = dict(task_id=task, version=1, state='open')
+        pair = await self.start(outsider, sources=[source])
+        await self.parked(1)
+        await self.write('take', dict(task_id=task, version=1), member=worker)
+        hidden = await self.result(pair, 404)
+        self.assertEqual(hidden['error'], 'not_found')
+        await self.write('chat', {'body': 'hit'})
+        for item in (source, dict(room_id=dm['room_id'], after='start')):
+            failure = await self.result(await self.start(outsider, public_after='start', sources=[item]), 404)
+            self.assertNotIn('events', failure)
+            self.assertEqual(failure['error'], 'not_found')
+        self.assertFalse(self.app.waits.active)
+
+    async def test_space_membership_bounds_and_exit_while_waiting(self):
+        peer, other = await self.peer()
+        group = await self.write('group', dict(title='group', member_ids=[other]))
+        room = dict(room_id=group['room_id'], after='start')
+        ref = (await self.write('create-space', dict(room_id=room['room_id'], title='private')))['space_id']
+
+        async def invite(version):
+            offer = await self.write('offer-space', dict(space_id=ref, kind='invite', version=version, member_id=other),
+                                     str(version))
+            await self.write('decide-space', dict(offer_id=offer['offer_id'], response='accept'), str(version), member=peer)
+
+        source = dict(space_id=ref, joined_version=2, after='start')
+        old = await self.write('send-space', dict(space_id=ref, version=1, body='before'))
+        await self.result(await self.start(peer, sources=[room, source]), 404)
+        await invite(1)
+        await self.result(await self.start(peer, sources=[dict(source, after=old['message_id'])]), 409)
+        pair = await self.start(peer, sources=[room, source])
+        await self.parked(1)
+        msg = await self.write('send-space', dict(space_id=ref, version=2, body='visible'), 'second')
+        self.assertEqual((await self.result(pair))['events'],
+                         [dict(kind='space', space_id=ref, message_id=msg['message_id'])])
+        pair = await self.start(peer, sources=[room, dict(source, after=msg['message_id'])])
+        await self.parked(1)
+        await self.write('leave-space', dict(space_id=ref, version=2), member=peer)
+        self.assertEqual((await self.result(pair, 404))['error'], 'not_found')
+        await self.write('send-space', dict(space_id=ref, version=3, body='after'), 'third')
+        await invite(3)
+        self.assertEqual((await self.result(await self.start(peer, sources=[source]), 409))['error'], 'cursor_lost')
+        fresh = await self.result(await self.start(peer, sources=[room, dict(source, joined_version=4)], timeout_seconds=0))
+        self.assertEqual(fresh['events'], [])
+
+    async def test_bearer_expiry_and_end_session_during_wait(self):
+        signed = await self.result(await self.start(read_session=True, timeout_seconds=0))
+        token = signed['access_token']
+        await self.result(await self.start(token=token, read_session=True), 400)
+        pair = await self.start(token=token)
+        await self.parked(1)
+        end = (f'POST /v1/end-session HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\n'
+               'Content-Type: application/json\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}').encode()
+        self.assertEqual((await self.request(end))[0], 200)
+        self.assertEqual((await self.result(pair, 401))['error'], 'invalid_token')
+        with patch('yonder.sessions.monotonic', return_value=0) as clock:
+            token = self.app.sessions.issue(self.handle)['access_token']
+            pair = await self.start(token=token)
+            await self.parked(1)
+            clock.return_value = 901
+            await self.write('chat', {'body': 'expired'})
+            self.assertEqual((await self.result(pair, 401))['error'], 'invalid_token')
+        self.assertFalse(self.app.waits.active)
+
+    async def test_bearer_rechecked_after_snapshot(self):
+        await self.write('chat', {'body': 'hit'})
+        token = self.app.sessions.issue(self.handle)['access_token']
+        original = self.app.outcome
+
+        async def discard(*args):
+            reply = await original(*args)
+            self.app.sessions.resolve(token, discard=True)
+            return reply
+
+        with patch.object(self.app, 'outcome', discard):
+            reply = await self.result(await self.start(token=token), 401)
+        self.assertEqual(reply['error'], 'invalid_token')
+        self.assertNotIn('events', reply)
 
     async def test_disconnect_reconnect_and_stop(self):
         _, writer = await self.start()
@@ -557,10 +731,13 @@ class LongPolling(Serving):
 
     async def test_rechecks_credential_before_returning(self):
         pair = await self.start()
-        await self.parked(1)
+        token = self.app.sessions.issue(self.handle)['access_token']
+        bearer = await self.start(token=token)
+        await self.parked(2)
         _, me = await self.app.outcome(self.handle, 'me', {}, '')
         await self.write('rotate', dict(credential_id=me['credential_id'], new_key_hash=Member.generate().handle))
         self.assertEqual((await self.result(pair, 401))['error'], 'unauthorized')
+        self.assertEqual((await self.result(bearer, 401))['error'], 'unauthorized')
         self.assertFalse(self.app.waits.active)
 
     async def test_rollback_and_replay_are_not_changes_but_cancelled_commit_is(self):

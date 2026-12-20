@@ -78,9 +78,10 @@ IMPACT = {
     'yonder/library.py': {'tests.test_library', 'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial',
                           'tests.test_cooperation', 'tests.test_spaces.Experiments'},
     **{f'yonder/{name}.py': {*SOCIAL, 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'}
-       for name in ('polls', 'peer_review', 'handoffs', 'spaces', 'experiments', 'windows', 'work_items')},
-    'yonder/social.py': {*SOCIAL, 'tests.test_skill', 'tests.test_attempts', 'tests.test_service',
+       for name in ('polls', 'peer_review', 'handoffs', 'experiments', 'windows', 'work_items')},
+    'yonder/social.py': {*SOCIAL, 'tests.test_server', 'tests.test_skill', 'tests.test_attempts', 'tests.test_service',
                          'tests.test_cli', 'tests.test_identity', 'tests.test_fieldtrial', 'tests.test_resident.InstalledResident'},
+    'yonder/spaces.py': {*SOCIAL, 'tests.test_cli', 'tests.test_identity', 'tests.test_skill', 'tests.test_server'},
     # Eligibility and labels are also reconstructed from the original post during recovery.
     'yonder/opportunities.py': CONTRACTS | SERVER | AUDIT | {'tests.test_service'},
     'tests/discovery_load.py': {'tests.test_capacity.DiscoveryLoad', 'tests.test_opportunities'},

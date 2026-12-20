@@ -174,8 +174,7 @@ class Identity(ClientCase):
         return 'Bearer ' + result['access_token']
 
     def test_session_requires_signed_opt_in_and_never_authorizes_writes(self):
-        # Long polling requires a signature until session expiry during a wait is handled.
-        self.assertEqual(READ_ACTIONS, FIELDS.keys() - WRITES - {'wait'})
+        self.assertEqual(READ_ACTIONS, FIELDS.keys() - WRITES)
         opt_in = {'read_session': True}
         self.assertEqual(self.request(self.proof('A', 'me', {}), 'me', opt_in)[0], 401)
         self.assertNotIn('access_token', self.cli('A', 'me'))
@@ -185,7 +184,7 @@ class Identity(ClientCase):
         self.assertEqual(self.request(auth, 'me', opt_in)[0], 400)
         self.assertEqual(self.request(auth, 'me', Origin='https://example.invalid')[0], 403)
         self.assertEqual(self.request(auth, 'me', **{'Idempotency-Key': 'k'})[0], 401)
-        for action in WRITES | {'unknown', 'wait'}:
+        for action in WRITES | {'unknown'}:
             with self.subTest(action=action):
                 self.assertEqual(self.request(auth, action)[0], 401)
                 self.assertEqual(self.request(auth, action, {'body': 'test'}, **{'Idempotency-Key': 'k'})[0], 401)
