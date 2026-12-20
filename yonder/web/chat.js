@@ -1,5 +1,6 @@
 import {$, text, workStates} from './ui.js';
 import {active, api, hold, member, notice, pageRead, preview, remember, run, socialButton, write} from './runtime.js';
+import {stopChat, watchChat} from './live-chat.js';
 import {view} from './account.js';
 import {list} from './listings.js';
 import {startSpace} from './spaces.js';
@@ -9,7 +10,9 @@ import {openEditor, show} from './tasks.js';
 
 export {creditSummary, showUnread, chatLine, showProfile, thread, newConversation, inbox, bindDirectory};
 
+let totalUnread = 0;
 function showUnread(count) {
+  totalUnread = count;
   $('talk').textContent = count ? `消息（${count} 未读）` : '消息';
 }
 
@@ -352,13 +355,29 @@ function roomTitle(room) {
   return `私聊 · ${room.members.find(m => m.member_id !== member).name}`;
 }
 
+function roomButton(button, room) {
+  button.dataset.room = room.room_id;
+  button.dataset.unread = room.unread;
+  button.textContent = `${roomTitle(room)} · ${room.unread} 未读`;
+  button.onclick = () => run(() => thread(room.room_id, {unread: room.unread > 0}));
+}
+
+function unreadCount(room) {
+  $('loadUnread').textContent = `会话最早未读（共 ${room.unread ?? 0} 条）`;
+  const button = [...$('inbox').children].find(item => item.dataset.room === room.room_id);
+  if (button) {
+    showUnread(Math.max(0, totalUnread + room.unread - Number(button.dataset.unread)));
+    roomButton(button, room);
+  }
+}
+
 async function inbox(before = 0) {
   const page = await api('inbox', {before});
   showUnread(page.total_unread);
   if (!before) $('inbox').replaceChildren();
   for (const room of page.items) {
-    const button = text('button', `${roomTitle(room)} · ${room.unread} 未读`, 'quiet');
-    button.onclick = () => run(() => thread(room.room_id, {unread: room.unread > 0}));
+    const button = text('button', '', 'quiet');
+    roomButton(button, room);
     $('inbox').append(button);
   }
   $('moreRooms').hidden = !page.next_before;
@@ -443,6 +462,7 @@ $('groupForm').onsubmit = event => {
 };
 
 async function thread(room_id, {unread = false, before = 0, origin, filter} = {}) {
+  stopChat(before ? '查看更早的消息时暂停自动更新，刷新历史可继续。' : '');
   if (!before) hold('compose', 'groupForm');
   const target = filter ? {[filter]: origin.attempt_id} : room_id ? {room_id} : {};
   const page = unread ? await api('unread', target) : await api('messages', {...target, before});
@@ -501,13 +521,35 @@ function renderThread(page, {unread, before, origin}) {
   $('older').hidden = !page.next_before;
   $('older').onclick = () => run(() => thread(room_id, {before: page.next_before, origin, filter}));
   $('loadUnread').hidden = !room_id;
-  $('loadUnread').textContent = `会话最早未读（共 ${room.unread ?? 0} 条）`;
+  if (room_id) unreadCount(room);
   $('loadUnread').onclick = () => run(() => thread(room_id, {unread: true, origin}));
-  $('ack').hidden = !unread || !items.length;
-  $('ack').textContent = `确认本页 ${items.length} 条已读，继续查看`;
-  $('ack').onclick = () => run(() => write('read-chat', {room_id, message_ids: items.map(m => m.message_id)}, async () => {
-    await Promise.all([thread(room_id, {unread: true, origin}), inbox()]);
-  }));
+  function confirmPrefix(prefix) {
+    $('ack').hidden = !prefix.length;
+    $('ack').textContent = `确认前 ${prefix.length} 条已读，继续查看`;
+    const data = {room_id, message_ids: prefix.map(m => m.message_id)};
+    $('ack').onclick = () => run(() => write('read-chat', data, async () => {
+      await Promise.all([thread(room_id, {unread: true, origin}), inbox()]);
+    }));
+  }
+  confirmPrefix(unread ? items : []);
+  if (before || filter) return;
+  watchChat(page, unread, (next, added) => {
+    if (room_id) unreadCount(next.room);
+    else remember('public', {items: next.items});
+    if (!added.length) return;
+    const messages = $('messages');
+    messages.querySelector(':scope > p')?.remove();
+    const rows = added.map(item => chatLine(item, origin, next.room));
+    if (unread) {
+      if ($('ack').hidden) confirmPrefix(added);
+      else if (!messages.querySelector(':scope > small')) messages.append(text('small', '以下新来信不在本次确认范围内'));
+      messages.append(...rows);
+    } else {
+      const atTop = messages.scrollTop === 0;
+      messages.prepend(...rows);
+      if (atTop) messages.scrollTop = 0;
+    }
+  });
 }
 $('newDm').onclick = () => run(() => newConversation('dm'));
 $('newGroup').onclick = () => run(() => newConversation('group'));

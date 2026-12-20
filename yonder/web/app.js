@@ -5,6 +5,7 @@ import {list, listing, renderLobby} from './listings.js';
 import {clearVault} from './memory.js';
 import {showAnswerDraft} from './library.js';
 import {view} from './account.js';
+import {stopChat} from './live-chat.js';
 import {reviewChanged} from './tasks.js';
 
 bindErrors(() => view(null), () => showAnswerDraft(true), reviewChanged);
@@ -32,7 +33,10 @@ function parseInvite(input) {
 
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 window.addEventListener('pagehide', () => { clearVault(); closeSession(); });
-$('logout').onclick = () => location.reload();
+$('logout').onclick = () => {
+  stopChat();
+  location.reload();
+};
 
 $('invitation').onchange = () => run(async () => {
   $('code').value = '';

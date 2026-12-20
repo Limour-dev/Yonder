@@ -127,6 +127,17 @@ async function run(fn, exclusive = false) {
   }
 }
 
+// A thread owns its read lifetime. It must not borrow a foreground operation,
+// lock the composer, change pending receipts or overwrite navigation errors.
+export async function chatRead(action, data, lifetime) {
+  const signal = AbortSignal.any([lifetime, AbortSignal.timeout(20000)]);
+  const {response, result} = await session.request(action, data, undefined, signal);
+  signal.throwIfAborted();
+  if (response.status === 401) pages.clear();
+  if (!response.ok) throw Error(result.error, {cause: response.status});
+  return result;
+}
+
 async function api(action, data = {}, key) {
   const op = active;
   const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);

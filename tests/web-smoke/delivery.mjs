@@ -210,7 +210,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await click('#people .row button');
   await check(`mailReads.length === 1 && mailReads[0][0] === '/v1/messages' &&
     mailReads[0][1].attempt_id === '${current.attempt_id}' && q('latest').innerText === '查看全部历史'`);
-  await check(`q('labelCounts').innerText.includes('本轮 0，其他轮次 1，未标注 0') &&
+  await check(`!visible('liveChat') && q('labelCounts').innerText.includes('本轮 0，其他轮次 1，未标注 0') &&
     !q('messages').textContent.includes('更正') && q('ack').hidden`);
   await click('#latest');
   await check(`q('messages').innerText.includes('标注的是其他轮次') && q('messages').innerText.includes('更正：第三页') &&
@@ -239,7 +239,7 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   await evaluate(`q('chatBody').value = '第三页指本轮吗？'`);
   await click('#tagAttempt');
   await click('#outsideMessages');
-  await check(`q('labelCounts').innerText.includes('包括已读') && q('messages').innerText.includes('更正：第三页') &&
+  await check(`!visible('liveChat') && q('labelCounts').innerText.includes('包括已读') && q('messages').innerText.includes('更正：第三页') &&
     !q('messages').innerText.includes('本轮见第二页') && q('ack').hidden && q('tagAttempt').checked &&
     q('chatBody').value === '第三页指本轮吗？'`);
   await click('#messages .reply');

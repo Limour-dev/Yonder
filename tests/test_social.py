@@ -506,13 +506,16 @@ class Social(GuildTest):
         group = self.call(self.a, 'group', data)
         self.assertEqual(group, self.call(self.a, 'group', data))
         ref = {'room_id': group['room_id']}
+        self.assertIsNone(self.call(self.b, 'unread', ref)['latest_message_id'])
         ids = []
         for n in range(21):
             ids.append(self.call(self.a, 'send', ref | {'body': str(n)}, str(n))['message_id'])
             if n == 1:
-                self.call(self.b, 'send', ref | {'body': 'own'})
+                own = self.call(self.b, 'send', ref | {'body': 'own'})
+                self.assertEqual(self.call(self.b, 'unread', ref)['latest_message_id'], own['message_id'])
         page = self.call(self.b, 'unread', ref)
         self.assertEqual([m['message_id'] for m in page['items']], ids[:20])
+        self.assertEqual(page['latest_message_id'], ids[-1])
         self.assertEqual(self.call(self.b, 'messages', ref | {'before': 0})['room']['unread'], 21)
         for invalid in (ids[1:3], ids[::-1], ids, [ids[0], ids[2]]):
             self.reject('unread_changed', self.b, 'read-chat', ref | {'message_ids': invalid})

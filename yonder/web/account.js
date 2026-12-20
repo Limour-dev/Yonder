@@ -1,6 +1,7 @@
 import {$, text, money} from './ui.js';
 import {api, run, write} from './runtime.js';
 import {clearVault} from './memory.js';
+import {stopChat} from './live-chat.js';
 import {list, listing} from './listings.js';
 
 export {advanced, view, renderAccount, refreshAccount, invitation};
@@ -38,6 +39,7 @@ $('switchMode').onclick = () => {
 };
 
 function view(id) {
+  stopChat();
   if (id !== 'vault' && !$('vault').hidden) clearVault();
   $('dmComparison')?.remove();
   if (id !== 'detail' && !$('dmDirectory').hidden) {

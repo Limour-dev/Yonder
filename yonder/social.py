@@ -232,7 +232,12 @@ def query(db, actor, action, data, now, page, page_size):
             room['unread'] = sum(counts)
         room['members'] = roster(db, room_id, now)
     if action == 'unread':
-        return {'room': room, 'items': incoming(db, actor, room, now, page_size)}
+        # The oldest unread page can miss both later arrivals and the reader's own
+        # replies. Anchor a live view at the tail of this same authorized snapshot.
+        tail = db.execute('SELECT message_id FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1',
+                          (room_id,)).fetchone()
+        return {'room': room, 'items': incoming(db, actor, room, now, page_size),
+                'latest_message_id': tail[0] if tail else None}
     if scope.get('headers_only'):
         sql, params = HEADERS, [room_id]
     else:

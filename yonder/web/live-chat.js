@@ -1,0 +1,88 @@
+import {$} from './ui.js';
+import {chatRead, member} from './runtime.js';
+
+// One visible thread, independent of the short foreground read/write lifecycle.
+let controller, timer;
+function status(message) {
+  if ($('liveChat').textContent === message) return;
+  $('liveChat').hidden = !message;
+  $('liveChat').textContent = message;
+}
+
+export function stopChat(message = '') {
+  controller?.abort();
+  controller = null;
+  clearTimeout(timer);
+  status(message);
+}
+
+window.addEventListener('pagehide', () => stopChat());
+
+export function watchChat(page, unread, update) {
+  stopChat();
+  controller = new AbortController();
+  const {signal} = controller;
+  const {room_id, kind} = page.room;
+  const target = room_id ? {room_id} : {};
+  const live = unread ? '自动更新最早未读 · 新来信不会加入已有的确认范围' : '自动更新本会话 · 最新消息在上方';
+  const recheck = '自动更新已暂停，请刷新历史并核对更早的消息。';
+  let after = unread ? page.latest_message_id : page.items[0]?.message_id ?? 'start';
+  let shown = page.items.length;
+  let delay = 1000;
+  if (after === undefined) return stopChat(recheck);
+  after ??= 'start';
+  status(live);
+
+  async function poll() {
+    const source = room_id ? {sources: [{room_id, after}]} : {public_after: after};
+    let change, next;
+    try {
+      change = await chatRead('wait', {...source, timeout_seconds: 10}, signal);
+      if (signal.aborted) return;
+      if (change.status === 'changed') {
+        next = unread ? await chatRead('unread', target, signal)
+                      : await chatRead('messages', {...target, before: 0}, signal);
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error.cause >= 400 && error.cause < 500 && error.cause !== 429) {
+        return stopChat(error.cause === 401 ? '自动更新已停止，请核对凭证并重新登录。' : recheck);
+      }
+      status('连接中断或等待名额已满，将自动重试。');
+      timer = setTimeout(poll, delay);
+      delay = Math.min(30000, delay * 2);
+      return;
+    }
+    if (signal.aborted) return;
+    delay = 1000;
+    if (change.member_id !== member) return stopChat(recheck);
+    if (next) {
+      const event = change.events?.[0];
+      if (event?.kind !== kind || event.room_id !== room_id ||
+          next.room?.kind !== kind || next.room.room_id !== room_id) return stopChat(recheck);
+      let added;
+      if (unread) {
+        // Never shift a confirmation onto a different prefix after a read on another device.
+        if (next.room.read_seq !== page.room.read_seq || !next.latest_message_id ||
+            page.items.some((item, i) => item.message_id !== next.items[i]?.message_id)) {
+          $('ack').hidden = true;
+          return stopChat('未读位置已变化，请重新查看会话最早未读。');
+        }
+        added = next.items.slice(shown);
+      } else {
+        // wait names the FIRST unseen message. Never jump a gap after a long outage.
+        const first = next.items.findIndex(item => item.message_id === event.message_id);
+        if (first < 0 || next.items[first].seq !== (page.items[0]?.seq ?? 0) + 1) return stopChat(recheck);
+        added = next.items.slice(0, first + 1);
+      }
+      update(next, added);
+      shown += added.length;
+      page = next;
+      after = unread ? next.latest_message_id : next.items[0].message_id;
+      if (shown >= 100) return stopChat('已连续显示 100 条以上消息，请刷新历史继续自动更新。');
+    } else if (change.status !== 'timeout') return stopChat(recheck);
+    status(unread && page.room.unread > shown ? '仅显示最早一页未读，确认后继续查看。' : live);
+    timer = setTimeout(poll, 0);
+  }
+  poll();
+}

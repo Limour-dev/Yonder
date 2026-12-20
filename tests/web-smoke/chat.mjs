@@ -1,0 +1,142 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {trial, until} from './trial.mjs';
+
+async function chat(t) {
+  const ui = await trial(t);
+  const {cli, login, guild, root, evaluate} = ui;
+  const web = cli(['join', 'Web', `${guild}/root.invite`]).member_id;
+  cli(['invite', `${root}/C.invite`]);
+  const peer = (args, body) => cli(args, body, 'C');
+  peer(['join', 'CLI', `${root}/C.invite`]);
+  await login('B');
+  const expect = expr => until(async () => (await evaluate(expr)).value);
+  await evaluate(`const bodies = () => [...q('messages').querySelectorAll(':scope > .chatLine > p')].map(p => p.textContent).join('|')`);
+  return {...ui, web, peer, expect};
+}
+
+test('Live chat: CLI and Web exchange public, private and group replies without expanding acknowledgements', async t => {
+  const {cli, click, check, evaluate, web, peer, expect} = await chat(t);
+  const dm = peer(['dm', web, '--key', 'dm'], 'private');
+  const group = peer(['group', 'team', web, '--key', 'group']);
+  await click('#talk');
+  await check(`visible('liveChat') && !q('compose').inert`);
+  peer(['chat', '--key', 'intro'], 'public');
+  await expect(`bodies() === 'public'`);
+  await click('#messages .reply');
+  await evaluate(`q('chatBody').value = 'public reply'`);
+  peer(['chat', '--key', 'next'], 'public again');
+  await expect(`bodies() === 'public again|public'`);
+  await check(`q('chatBody').value === 'public reply' && visible('replyTarget')`);
+  await click('#sendMessage');
+  const {items} = peer(['messages']);
+  assert.equal(items[0].body, 'public reply');
+  assert.equal(items[0].reply_to_id, items[2].message_id);
+  await check(`bodies() === 'public reply|public again|public'`);
+
+  await click('#inbox button:last-child');
+  await check(`bodies() === 'private' && visible('ack')`);
+  peer(['send', dm.room_id, '--key', 'late'], 'late');
+  await expect(`bodies() === 'private|late'`);
+  await check(`q('ack').textContent.includes('1 条') && q('talk').textContent.includes('2 未读')`);
+  assert.equal(cli(['unread', dm.room_id]).items.length, 2);
+  await click('#ack');
+  await check(`bodies() === 'late' && q('ack').textContent.includes('1 条')`);
+  await click('#latest');
+  await evaluate(`q('chatBody').value = 'private reply'`);
+  await click('#sendMessage');
+  assert.equal(peer(['unread', dm.room_id]).items[0].body, 'private reply');
+  peer(['send', dm.room_id, '--key', 'later'], 'later');
+  await expect(`bodies() === 'later|private reply|late|private'`);
+  await check(`!visible('ack')`);
+  assert.equal(cli(['unread', dm.room_id]).items.length, 2);
+
+  await click('#inbox button');
+  peer(['send', group.room_id, '--key', 'hello'], 'group');
+  await expect(`bodies() === 'group'`);
+  await evaluate(`q('chatBody').value = 'group reply'`);
+  await click('#sendMessage');
+  assert.equal(peer(['unread', group.room_id]).items[0].body, 'group reply');
+  assert.equal(cli(['inbox']).total_unread, 3);
+});
+
+test('Live chat: lost response, burst catch-up, buffered private read, navigation and logout', async t => {
+  const {cli, click, check, evaluate, web, peer, expect} = await chat(t);
+  const {room_id} = peer(['dm', web, '--key', 'dm'], 'one');
+  await evaluate(`const real = window.fetch, waits = [];
+    let offline = false, drop = false, release, buffered;
+    window.fetch = async (url, init) => {
+      if (url === '/v1/wait') {
+        const data = JSON.parse(init.body);
+        waits.push({signal: init.signal, after: data.sources?.[0].after});
+        if (offline) throw TypeError('offline');
+      }
+      const response = await real(url, init);
+      if (url === '/v1/messages' && JSON.parse(init.body).room_id) {
+        const data = await response.json();
+        if (drop) { drop = false; offline = true; throw TypeError('lost response'); }
+        if (buffered) {
+          buffered = init.signal;
+          await new Promise(resolve => { release = resolve; });
+        }
+        return {ok: true, status: 200, json: async () => data};
+      }
+      return response;
+    }`);
+  await click('#talk');
+  await click('#inbox button');
+  await click('#latest');
+  await evaluate(`drop = true; q('chatBody').value = 'draft'`);
+  peer(['send', room_id, '--key', 'two'], 'two');
+  await expect(`offline && q('liveChat').textContent.includes('自动重试')`);
+  await check(`bodies() === 'one' && !visible('notice')`);
+  peer(['send', room_id, '--key', 'three'], 'three');
+  await evaluate(`offline = false`);
+  await expect(`bodies() === 'three|two|one' && waits.at(-1).after !== waits.at(-2).after`);
+  await check(`q('chatBody').value === 'draft' && waits.at(-2).after === waits.at(-3).after`);
+  await evaluate(`buffered = true`);
+  peer(['send', room_id, '--key', 'secret'], 'private late');
+  await expect(`!!release`);
+  await click('#publicRoom');
+  await evaluate(`release(); new Promise(resolve => setTimeout(resolve, 0))`);
+  await check(`buffered.aborted && !q('chatBody').value && !bodies() && q('roomName').textContent === '公屏'`);
+  peer(['chat', '--key', 'public'], 'only public');
+  await expect(`bodies() === 'only public'`);
+  await click('#board');
+  await check(`waits.at(-1).signal.aborted && !visible('liveChat')`);
+  await click('#talk');
+  await evaluate(`const beforeExit = waits.at(-1).signal;
+    window.addEventListener('pagehide', () => sessionStorage.setItem('stopped', String(beforeExit.aborted)));
+    q('logout').click()`);
+  await expect(`document.getElementById('gate')?.checkVisibility() && !document.getElementById('messages').textContent`);
+  await check(`sessionStorage.getItem('stopped') === 'true'`);
+  assert.equal(cli(['inbox']).total_unread, 4);
+});
+
+test('Live chat: recheck instead of skipping lost history or acknowledging a changed unread prefix', async t => {
+  const {cli, click, check, evaluate, web, peer, expect} = await chat(t);
+  const {room_id, message_id} = peer(['dm', web, '--key', 'first'], 'old');
+  await evaluate(`const real = window.fetch;
+    let lost = true;
+    window.fetch = async (url, init) => {
+      if (url === '/v1/wait' && lost) {
+        lost = false;
+        return new Response(JSON.stringify({error:'cursor_lost'}), {status:409});
+      }
+      return real(url, init);
+    }`);
+  await click('#talk');
+  await expect(`q('liveChat').textContent.includes('刷新历史')`);
+  await click('#inbox button');
+  cli(['read-chat', room_id, message_id, '--key', 'elsewhere']);
+  peer(['send', room_id, '--key', 'second'], 'new');
+  await expect(`q('liveChat').textContent.includes('未读位置已变化')`);
+  await check(`bodies() === 'old' && !visible('ack')`);
+  await click('#loadUnread');
+  await check(`bodies() === 'new' && visible('ack')`);
+  await click('#ack');
+  await check(`!bodies() && !visible('ack')`);
+  peer(['send', room_id, '--key', 'third'], 'next');
+  await expect(`bodies() === 'next' && visible('ack')`);
+  assert.equal(cli(['inbox']).total_unread, 1);
+});

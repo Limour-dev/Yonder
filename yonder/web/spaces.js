@@ -131,7 +131,6 @@ async function showSpace(space_id) {
     socialButton('实验记录与反例', () => experimentList(space_id)));
   if (item.room_id) {
     content.append(socialButton('查看原群讨论与提案', async () => {
-      view('conversations');
       await Promise.all([thread(item.room_id), inbox()]);
     }), socialButton('从原群另建空白空间', () => startSpace(item.room_id)));
   }
