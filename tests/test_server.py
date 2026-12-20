@@ -12,9 +12,10 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from tests.guild import POST
-from yonder import rpc, sealed
+from yonder import rpc, sealed, social
 from yonder.limits import Buckets, client_address
 from yonder.identity import Member
 from yonder.common import digest, encode, invite_code, invite_file
@@ -22,8 +23,9 @@ from yonder.httpd import Connections
 from yonder.server import READ_SLOTS, GuildServer
 from yonder.service import execute
 from yonder.store import check_snapshot, connect, initialize
-from yonder.transport import request
+from yonder.transport import encrypted_request, request
 from yonder.validation import PAGE_SIZE
+from yonder.waiting import MAX_WAITS, PER_MEMBER
 
 
 class Admission(unittest.TestCase):
@@ -187,11 +189,13 @@ class ServerLifetime(Loopback):
         self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000, 0))
 
 
-class AsyncServer(Loopback):
+class Serving(Loopback):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.addAsyncCleanup(asyncio.to_thread, self.app.worker.shutdown)
-        listener = await asyncio.start_server(Connections(self.app.dispatch), '127.0.0.1', 0)
+        self.clients = Connections(self.app.dispatch)
+        self.addCleanup(self.clients.stop)
+        listener = await asyncio.start_server(self.clients, '127.0.0.1', 0)
         await self.enterAsyncContext(listener)
         self.address = listener.sockets[0].getsockname()
 
@@ -207,6 +211,8 @@ class AsyncServer(Loopback):
                 self.assertEqual(await reader.read(), b'')
             return body
 
+
+class AsyncServer(Serving):
     async def test_twenty_signed_members_settle_behind_one_address(self):
         # Blocking clients must not compete with the server for its asyncio workers.
         clients = ThreadPoolExecutor(max_workers=20)
@@ -447,3 +453,184 @@ class AsyncServer(Loopback):
             self.assertEqual((status, json.loads(body)['error']), (400, 'invalid_json'))
         huge = raw.replace(b'Length: 2', b'Length: 65537')
         self.assertEqual((await self.request(huge))[0], 413)
+
+
+class LongPolling(Serving):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.receipt = await self.write('join', json.loads(self.join))
+
+    async def write(self, action, data, key='one'):
+        status, receipt = await self.app.outcome(self.handle, action, data, key)
+        self.assertEqual(status, 200, receipt.get('error'))
+        return receipt
+
+    async def start(self, member=None, **options):
+        reader, writer = await asyncio.open_connection(*self.address)
+        self.addAsyncCleanup(writer.wait_closed)
+        self.addCleanup(writer.close)
+        data = dict(public_after='start', timeout_seconds=10) | options
+        nonce = self.app.challenges.challenge().hex()
+        proof = (member or self.member).authorize(nonce, 'wait', data, '')
+        body = encode(data)
+        writer.write((f'POST /v1/wait HTTP/1.1\r\nHost: localhost\r\nAuthorization: {proof}\r\n'
+                      f'Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n').encode() + body)
+        return reader, writer
+
+    async def result(self, pair, status=200):
+        return json.loads(await self.exchange(*pair, b'', status, close=status != 200))
+
+    async def parked(self, count):
+        async with asyncio.timeout(5):
+            while self.app.waits.active.total() != count:
+                await asyncio.sleep(0.01)
+
+    async def test_validation_timeout_and_sequential_reuse(self):
+        for options in (dict(timeout_seconds=-1), dict(timeout_seconds=11), dict(timeout_seconds=True),
+                        dict(public_after=''), dict(room_id=self.receipt['member_id']), dict(read_session=True)):
+            await self.result(await self.start(**options), 400)
+        await self.result(await self.start(Member.generate()), 401)
+        lost = await self.result(await self.start(public_after=self.receipt['event_id']), 409)
+        self.assertEqual(lost['error'], 'cursor_lost')
+        start = asyncio.get_running_loop().time()
+        pair = await self.start(timeout_seconds=1)
+        await self.parked(1)
+        await self.write('post', POST)  # unrelated wake-up neither ends nor restarts the wait
+        result = await self.result(pair)
+        self.assertGreaterEqual(asyncio.get_running_loop().time() - start, 0.95)
+        self.assertEqual((result['status'], result['events']), ('timeout', []))
+        self.assertFalse(self.app.waits.active)
+        await self.exchange(*pair, self.post('me', b'{}'), close=True)
+
+    async def test_write_between_snapshot_and_registration(self):
+        original = self.app.outcome
+        queried, release = asyncio.Event(), asyncio.Event()
+
+        async def pause(*args):
+            reply = await original(*args)
+            if args[1] == 'wait' and not queried.is_set():
+                queried.set()
+                await release.wait()
+            return reply
+
+        with patch.object(self.app, 'outcome', pause):
+            pair = await self.start()
+            await asyncio.wait_for(queried.wait(), 3)
+            signal = self.app.waits.signal
+            first = await self.write('chat', {'body': 'one'})
+            await self.write('chat', {'body': 'two'}, 'second')
+            await asyncio.wait_for(asyncio.shield(signal), 3)
+            self.assertFalse(self.app.waits.active)
+            release.set()
+            result = await self.result(pair)
+        self.assertEqual(result['status'], 'changed')
+        self.assertEqual(result['events'], [{'kind': 'public', 'message_id': first['message_id']}])
+
+    async def test_disconnect_reconnect_and_stop(self):
+        _, writer = await self.start()
+        await self.parked(1)
+        writer.close()
+        await self.parked(0)
+        first = await self.write('chat', {'body': 'one'})
+        second = await self.write('chat', {'body': 'two'}, 'second')
+        for after, receipt in [('start', first), ('start', first), (first['message_id'], second)]:
+            result = await self.result(await self.start(public_after=after))
+            self.assertEqual(result['events'], [{'kind': 'public', 'message_id': receipt['message_id']}])
+        reader, _ = await self.start(public_after=second['message_id'])
+        await self.parked(1)
+        self.clients.stop()
+        self.assertEqual(await asyncio.wait_for(reader.read(), 3), b'')
+        self.assertFalse(self.app.waits.active)
+
+    async def test_encrypted_wait_uses_same_commit_signal(self):
+        node = sealed.MLKEM768PrivateKey.generate()
+        self.app.receiver = rpc.Receiver(node)
+        origin = urlsplit(f'http://127.0.0.1:{self.address[1]}')
+        poll = asyncio.create_task(asyncio.to_thread(encrypted_request, origin, node.public_key(), self.member,
+                                                     'wait', dict(public_after='start', timeout_seconds=5), ''))
+        await self.parked(1)
+        receipt = await self.write('chat', {'body': 'one'})
+        status, result = await asyncio.wait_for(poll, 3)
+        self.assertEqual(status, 200)
+        self.assertEqual(result['events'], [{'kind': 'public', 'message_id': receipt['message_id']}])
+        self.assertFalse(self.app.waits.active)
+
+    async def test_rechecks_credential_before_returning(self):
+        pair = await self.start()
+        await self.parked(1)
+        _, me = await self.app.outcome(self.handle, 'me', {}, '')
+        await self.write('rotate', dict(credential_id=me['credential_id'], new_key_hash=Member.generate().handle))
+        self.assertEqual((await self.result(pair, 401))['error'], 'unauthorized')
+        self.assertFalse(self.app.waits.active)
+
+    async def test_rollback_and_replay_are_not_changes_but_cancelled_commit_is(self):
+        pair = await self.start()
+        await self.parked(1)
+        signal = self.app.waits.signal
+        await self.write('join', json.loads(self.join))
+        self.assertEqual(await self.app.scan(), 0)
+        status, _ = await self.app.outcome(self.handle, 'send', dict(room_id=self.receipt['member_id'], body='no'), 'one')
+        self.assertEqual(status, 404)
+        self.assertFalse(self.app.waits.scheduled)
+        self.assertFalse(signal.done())
+
+        # Cancellation of the request does not cancel the writer's transaction.
+        mutate = social.mutate
+        loop = asyncio.get_running_loop()
+        inserted, release = asyncio.Event(), threading.Event()
+
+        def pause(*args):
+            receipt = mutate(*args)
+            loop.call_soon_threadsafe(inserted.set)
+            self.assertTrue(release.wait(5))
+            return receipt
+
+        with patch.object(social, 'mutate', pause):
+            task = asyncio.create_task(self.write('chat', {'body': 'committing'}))
+            try:
+                await asyncio.wait_for(inserted.wait(), 3)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+                probe = await self.result(await self.start(timeout_seconds=0))
+                self.assertEqual(probe['events'], [])
+            finally:
+                release.set()
+        result = await self.result(pair)
+        replay = await self.write('chat', {'body': 'committing'})
+        self.assertEqual(result['events'][0]['message_id'], replay['message_id'])
+
+    async def test_capacity_leaves_room_for_reads_writes_and_due_scan(self):
+        members = [self.member]
+        for i in range(MAX_WAITS // PER_MEMBER):
+            member, code = Member.generate(), invite_code()
+            await self.write('invite', {'invite_hash': digest(code)}, str(i))
+            status, _ = await self.app.outcome(member.handle, 'join', {'invite': code}, 'one')
+            self.assertEqual(status, 200)
+            members.append(member)
+        await self.write('post', POST)
+        pairs = [await self.start() for _ in range(PER_MEMBER)]
+        await self.parked(PER_MEMBER)
+        self.assertEqual((await self.result(await self.start(), 429))['error'], 'wait_limit')
+        pairs.extend(await asyncio.gather(*(self.start(m) for m in members[1:-1] for _ in range(PER_MEMBER))))
+        await self.parked(MAX_WAITS)
+        self.assertEqual((await self.result(await self.start(members[-1]), 429))['error'], 'wait_limit')
+        pairs.pop()[1].close()
+        await self.parked(MAX_WAITS - 1)
+        pairs.append(await self.start(members[-1]))
+        await self.parked(MAX_WAITS)
+        async with asyncio.timeout(5):
+            self.assertEqual((await self.request(self.post('me', b'{}')))[0], 200)
+            with connect(self.app.directory, readonly=True) as db:
+                due = db.execute('SELECT open_until FROM tasks').fetchone()[0]
+            self.app.worker.clock = lambda: due
+            signal = self.app.waits.signal
+            self.assertEqual(await self.app.scan(), 1)
+            await asyncio.shield(signal)
+            self.assertEqual(self.app.waits.active.total(), MAX_WAITS)
+            status, body = await self.request(self.post('chat', encode({'body': 'broadcast'})))
+            self.assertEqual(status, 200)
+            event = {'kind': 'public', 'message_id': json.loads(body)['message_id']}
+            for result in await asyncio.gather(*(self.result(pair) for pair in pairs)):
+                self.assertEqual(result['events'], [event])
+        self.assertFalse(self.app.waits.active)

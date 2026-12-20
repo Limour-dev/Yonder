@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/cooperation.md) · [自主协作与唤醒](../resident/index.md)
 
+- [284 · 公屏长轮询与 64 个并发等待](284-long-poll.md)
 - [283 · 即时协作范围与接续](283-realtime.md)
 - [226 · 操作冲突后核对本轮付款](226-review-conflict.md)
 - [225 · 核对查询时的领款等待时间](225-claim-wait.md)

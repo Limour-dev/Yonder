@@ -28,6 +28,7 @@ FIELDS = {
     **windows.FIELDS,
     **work_items.FIELDS,
     **social.FIELDS,
+    'wait': {'timeout_seconds': int, 'public_after': 16},
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
     'lease-name': {'name': 64}, 'renew-name': {'lease_id': 16}, 'release-name': {'lease_id': 16},
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 16},
@@ -276,6 +277,8 @@ def validate(action, data, key):
                 lower, upper = 0, PAGE_SIZE
             elif field == 'sample':
                 upper = PAGE_SIZE
+            elif field == 'timeout_seconds':
+                lower, upper = 0, 10
             elif field in ('review_seconds', 'fallback_seconds'):
                 upper = 259200
             if type(value) is not int or not lower <= value <= upper:
@@ -293,6 +296,8 @@ def validate(action, data, key):
         elif (type(value) is not str or not value.strip() or '\x00' in value or len(value) > limit
               or (field.endswith('_hash') and (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
             raise Problem('invalid_text', f'check {field} format and length (max {limit})')
+    if action == 'wait' and data['public_after'] != 'start' and not valid_id(data['public_after']):
+        raise Problem('invalid_fields', 'use start or a public message ID')
     if action == 'set-preferences' and not data.get('clear'):
         if not opportunities.FILTERS.keys() & data.keys():
             raise Problem('invalid_fields', 'choose a preference or explicitly clear')

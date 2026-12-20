@@ -11,7 +11,8 @@ from .store import connect
 
 
 class Writer:
-    def __init__(self, directory):
+    def __init__(self, directory, notify):
+        self.notify = notify
         self.directory = directory
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='yonder-writer')
         self.stack = ExitStack()
@@ -23,19 +24,25 @@ class Writer:
         if self.clock is not None:
             options['clock'] = self.clock
         call = partial(fn, self.directory, *args, connection=self.checkout(), **options)
-        return await asyncio.get_running_loop().run_in_executor(self.pool, copy_context().run, call)
+        self.loop = asyncio.get_running_loop()
+        return await self.loop.run_in_executor(self.pool, copy_context().run, call)
 
     @contextmanager
     def checkout(self):
         try:
             if self.db is None:
                 self.db = self.stack.enter_context(connect(self.directory))
+            before = self.db.total_changes
             try:
                 yield self.db
             finally:
                 # Replays and business rejections may both leave a transaction open.
                 if self.db.in_transaction:
                     self.db.rollback()
+                elif self.db.total_changes != before and not self.loop.is_closed():
+                    # A cancelled caller or rejected action can still commit. This
+                    # is only a hint: even SQLite auto-rollback can change the counter.
+                    self.loop.call_soon_threadsafe(self.notify)
         except sqlite3.Error:
             # Even a failed commit may be durable. Discard, never retry here.
             self.discard()

@@ -19,6 +19,7 @@ from .opportunities import open_clock_ok, priority_active
 from .common import epoch_ms
 from .outages import Guard, project, tick
 from . import ownership, rpc
+from .waiting import Waits
 from .sealed import node_private_key
 from .service import execute
 from .sessions import READ_ACTIONS, ReadSessions
@@ -73,7 +74,8 @@ class GuildServer:
         self.challenges = rpc.Challenges()
         self.sessions = ReadSessions()
         self.writer = asyncio.Lock()
-        self.worker = Writer(directory)
+        self.waits = Waits()
+        self.worker = Writer(directory, self.waits.notify)
         self.readers = asyncio.Semaphore(READ_SLOTS)
         self.challenge_limits = Buckets(128, 32)
         self.request_limits = Buckets(256, 64)
@@ -121,7 +123,7 @@ class GuildServer:
             handle = await asyncio.to_thread(verify_request, proof, challenge.hex(), action, data, key)
         except (ValueError, RecursionError, TypeError, OSError, asyncio.IncompleteReadError):
             return 400, BINARY, b''
-        status, result = await self.admit(handle, action, data, key)
+        status, result = await self.admit(handle, action, data, key, reader)
         return 200, BINARY, await asyncio.to_thread(rpc.reply, reply_key, challenge, status, result)
 
     async def plain_post(self, path, headers, reader, trusted_proxy):
@@ -161,7 +163,7 @@ class GuildServer:
                 if discard:
                     return 200, {}
                 # execute rechecks this exact credential and all permissions in the read snapshot.
-                return await self.admit(handle, action, data, key)
+                return await self.admit(handle, action, data, key, reader)
             _, nonce, _, _ = auth.split(' ')
             self.challenges.consume(bytes.fromhex(nonce))
             handle = await asyncio.to_thread(verify_request, auth, nonce, action, data, key)
@@ -171,17 +173,22 @@ class GuildServer:
         issue = read and isinstance(data, dict) and data.get('read_session') is True
         if issue:
             del data['read_session']
-        status, result = await self.admit(handle, action, data, key)
+        status, result = await self.admit(handle, action, data, key, reader)
         if issue and status == 200:
             result = result | self.sessions.issue(handle)
         return status, result
 
-    async def admit(self, handle, action, data, key):
+    async def admit(self, handle, action, data, key, reader):
         # Both transports and all read sessions for a signing key share these
         # budgets. Do not queue rejected work, or throttle the settlement scan.
         budget = self.write_limits if action in WRITES else self.read_limits
         if not budget.allow(handle):
             return 429, RATE_LIMITED
+        if action == 'wait':
+            def snapshot():
+                return self.outcome(handle, action, data, key)
+
+            return await self.waits.poll(reader, data, snapshot)
         return await self.outcome(handle, action, data, key)
 
     async def outcome(self, handle, action, data, key):

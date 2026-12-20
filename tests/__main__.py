@@ -128,6 +128,7 @@ IMPACT = {
     'yonder/ownership.py': SERVER | AUDIT,
     'yonder/sessions.py': SERVER,
     'yonder/writer.py': SERVER,
+    'yonder/waiting.py': SERVER,
     'yonder/httpd.py': CLIENTS | {'tests.test_server'},
     'tests/client.py': CLIENTS,
     'tests/contracts.py': CONTRACTS | {'tests.test_audit', 'tests.test_library', 'tests.test_capacity.WriterRecovery',

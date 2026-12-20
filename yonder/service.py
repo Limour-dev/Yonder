@@ -19,6 +19,7 @@ from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_execution
                           delegated_action, dispute_details, execution_clock_ok, next_extension,
                           cancel_task, own_forfeits, next_open_version, task_by_id, waiting_terms, license_beneficiary, WEEK)
 from .validation import MAX_DURATION, PAGE_SIZE, periods, validate
+from .waiting import changes
 
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
 
@@ -436,6 +437,8 @@ def query(db, actor, action, data, now, funds=None):
         return windows.query(db, actor, action, data, now, page)
     if action in work_items.FIELDS:
         return work_items.query(db, actor, action, data, now, page)
+    if action == 'wait':
+        return changes(db, actor, data)
     if action in social.FIELDS:
         return social.query(db, actor, action, data, now, page, PAGE_SIZE)
     if action == 'me':
