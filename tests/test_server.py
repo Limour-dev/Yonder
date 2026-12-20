@@ -22,7 +22,7 @@ from yonder.common import digest, encode, invite_code, invite_file
 from yonder.httpd import Connections
 from yonder.server import READ_SLOTS, GuildServer
 from yonder.service import execute
-from yonder.store import check_snapshot, connect, initialize
+from yonder.store import check_snapshot, connect, initialize, utc_now
 from yonder.transport import encrypted_request, request
 from yonder.validation import PAGE_SIZE
 from yonder.waiting import MAX_WAITS, PER_MEMBER
@@ -211,9 +211,7 @@ class Serving(Loopback):
                 self.assertEqual(await reader.read(), b'')
             return body
 
-
-class AsyncServer(Serving):
-    async def test_twenty_signed_members_settle_behind_one_address(self):
+    def http_client(self):
         # Blocking clients must not compete with the server for its asyncio workers.
         clients = ThreadPoolExecutor(max_workers=20)
         self.addAsyncCleanup(asyncio.to_thread, clients.shutdown)
@@ -223,6 +221,13 @@ class AsyncServer(Serving):
             status, result = await loop.run_in_executor(clients, request, self.address[1], member, action, data, key)
             self.assertEqual(status, 200, result.get('error'))
             return result
+
+        return call
+
+
+class AsyncServer(Serving):
+    async def test_twenty_signed_members_settle_behind_one_address(self):
+        call = self.http_client()
 
         async def join(member, index):
             code = invite_code()
@@ -839,3 +844,68 @@ class LongPolling(Serving):
             for result in await asyncio.gather(*(self.result(pair) for pair in pairs)):
                 self.assertEqual(result['events'], [event])
         self.assertFalse(self.app.waits.active)
+
+    async def test_mixed_load_reclaims_disconnected_and_revoked_waits(self):
+        call = self.http_client()
+        members = [(await self.peer(str(i)))[0] for i in range(MAX_WAITS // 2)]
+        # Stagger four real expiry batches using only the writer's synthetic clock.
+        now = utc_now()
+        self.app.worker.clock = lambda: now
+        for i in range(4):
+            for member in members[4 * i:4 * (i + 1)]:
+                await self.write('post', POST, member=member)
+            now += 1000
+        with connect(self.app.directory, readonly=True) as db:
+            deadlines = [row[0] for row in db.execute('SELECT DISTINCT open_until FROM tasks ORDER BY open_until')]
+        self.assertEqual(len(deadlines), 4)
+
+        async def both(member):
+            token = self.app.sessions.issue(member.handle)['access_token']
+            return await asyncio.gather(self.start(member), self.start(token=token))
+
+        pairs = await asyncio.gather(*(both(m) for m in members))
+        await self.parked(MAX_WAITS)
+        messages = set()
+        for i, now in enumerate(deadlines):
+            signal = self.app.waits.generation()
+            reads = [call(m, 'lobby', {}, '') for m in members[8 * i:8 * (i + 1)]]
+            writes = [call(m, 'dm', dict(member_id=self.receipt['member_id'], body='private'), str(i))
+                      for m in members[:4]]
+            settled, *results = await asyncio.gather(self.app.scan(), *reads, *writes)
+            self.assertEqual(settled, 4)
+            messages.update(item['message_id'] for item in results[len(reads):])
+            await asyncio.wait_for(asyncio.shield(signal), 3)
+            self.assertEqual(self.app.waits.active.total(), MAX_WAITS)
+        self.assertEqual(len(messages), 16)
+        self.assertEqual((await call(self.member, 'inbox', {'before': 0}, ''))['total_unread'], 16)
+
+        # Drop four sockets, then rotate another member's key under both types of wait.
+        for pair in pairs[:2]:
+            for _, writer in pair:
+                writer.close()
+        await self.parked(MAX_WAITS - 4)
+        me = await call(members[2], 'me', {}, '')
+        replacement = Member.generate()
+        await call(members[2], 'rotate', dict(credential_id=me['credential_id'], new_key_hash=replacement.handle,
+                                              candidate=replacement))
+        for pair in pairs[2]:
+            failure = await self.result(pair, 401)
+            self.assertEqual(failure['error'], 'unauthorized')
+            self.assertNotIn('events', failure)
+        await self.parked(MAX_WAITS - 6)
+        pairs[:3] = await asyncio.gather(both(members[0]), both(members[1]), both(replacement))
+        await self.parked(MAX_WAITS)
+        sent = await call(self.member, 'chat', {'body': 'public'})
+        for batch in pairs:
+            for pair in batch:
+                reply = await self.result(pair)
+                self.assertEqual(reply['events'], [dict(kind='public', message_id=sent['message_id'])])
+                pair[1].close()
+        async with asyncio.timeout(3):
+            while self.clients.active:
+                await asyncio.sleep(0.01)
+        self.assertFalse(self.app.waits.active)
+        self.assertEqual(await self.app.scan(), 0)
+        with connect(self.app.directory, readonly=True) as db:
+            db.execute('BEGIN')
+            self.assertEqual(check_snapshot(db), (len(members) + 1) * 1000)
