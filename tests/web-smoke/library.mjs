@@ -611,6 +611,69 @@ test('Article relations: independent response, author revision and stable backli
   await check(`q('reader').textContent.includes('反例正文') && q('reader').textContent.includes('来源已撤下')`);
 });
 
+test('Discussion to article: preview IDs, change post, withdraw and retry across clients', {timeout: 30000}, async t => {
+  const ui = await trial(t);
+  const {login, click, check, evaluate, root, guild, cli} = ui;
+  const act = readerAction(ui);
+  const author = (args, body) => cli(args, body, 'A');
+  author(['join', 'A', `${guild}/root.invite`]);
+  author(['invite', `${root}/B.invite`]);
+  cli(['join', 'B', `${root}/B.invite`]);
+  const share = ['--share-with-guild', '--key'];
+  const source = author(['publish-article', '原题', ...share, 'source'], '原题正文').article_id;
+  const topic = author(['discuss', source, ...share, 'topic'], '首帖正文').post_id;
+  const reply = author(['reply-discussion', topic, topic, ...share, 'reply'], '回复正文').post_id;
+  await login('B');
+  await click('#library');
+  await click('#articles .discuss');
+  await act('打开话题');
+  await act('据此写文献', 1);
+  await check(`visible('articleForm') && q('citeId').readOnly && q('citeId').value === '${source}' &&
+    q('articlePostId').value === '${reply}' && !q('articleTitle').value && !q('articleBody').value &&
+    !q('articleRelation').value && !q('shareArticle').checked && !q('articleForm').textContent.includes('回复正文')`);
+  assert.equal(cli(['search', '--mine']).items.length, 0);
+  await evaluate(`q('articleTitle').value = '新题'; q('articleBody').value = '新解'; window.confirm = () => false`);
+  await click('#shareArticle');
+  await act('据此写文献');
+  await check(`q('articlePostId').value === '${reply}'`);
+  await evaluate('window.confirm = () => true');
+  await act('据此写文献');
+  await check(`q('articlePostId').value === '${topic}' && !q('shareArticle').checked && q('articleBody').value === '新解'`);
+  await click('#articleForm .previewCitation');
+  author(['withdraw-discussion-post', topic, '--key', 'gone']);
+  await click('#shareArticle');
+  await click('#articleForm button[type=submit]');
+  await check(`q('message').textContent.includes('来源发言或原文已撤下') && !visible('retry') &&
+    !q('reader').textContent.includes('首帖正文') && !q('articleForm').textContent.includes('原题正文') &&
+    !q('shareArticle').checked && q('articleBody').value === '新解'`);
+  assert.equal(cli(['search', '--mine']).items.length, 0);
+  await click('#unlinkPost');
+  await check(`!q('citeId').readOnly && !q('articlePostId').value && q('citeId').value === '${source}'`);
+  await evaluate(`q('discussionId').value = '${reply}'`);
+  await click('#findPost');
+  await act('据此写文献');
+  await evaluate(`const send = window.fetch; window.keys = [];
+    window.fetch = async (url, init) => {
+      const result = await send(url, init);
+      if (url === '/v1/publish-article' && keys.push(init.headers['Idempotency-Key']) === 1) throw Error('lost');
+      return result;
+    }`);
+  await click('#shareArticle');
+  await click('#articleForm button[type=submit]');
+  await check(`visible('retry')`);
+  const [{article_id}] = author(['article-relations', source]).items;
+  const article = author(['article', article_id]);
+  assert.deepEqual([article.cite_post_id, article.body, article.cite_post_status], [reply, '新解', 'published']);
+  author(['withdraw-discussion-post', reply, '--key', 'gone2']);
+  await click('#retry');
+  await check(`keys.length === 2 && keys[0] === keys[1] && !q('articlePostId').value && !q('citeId').readOnly`);
+  assert.equal(cli(['search', '--mine']).items.length, 1);
+  await click('#articles button');
+  await check(`q('reader').textContent.includes('来源发言 ${reply} 已撤下') && !q('reader').textContent.includes('回复正文')`);
+  await act('引用关系');
+  await check(`q('reader').textContent.includes('来源发言 ${reply} 已撤下')`);
+});
+
 test('Article draft: switching sources and withdrawal after preview cannot silently change publication', {timeout: 30000}, async t => {
   const ui = await trial(t);
   const {login, click, check, evaluate, guild, cli} = ui;

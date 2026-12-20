@@ -167,7 +167,7 @@ export async function listDiscussions(article_id, kind = '', before = 0) {
   library.show(header, tools, topics);
 }
 
-async function readDiscussion(id, single = false, before = 0) {
+export async function readDiscussion(id, single = false, before = 0) {
   library.beginRead('', id);
   const topic = single ? await api('discussion-post', {post_id: id}) : await api('discussion', {discussion_id: id, before});
   const {article_id, discussion_id} = topic;
@@ -214,8 +214,9 @@ function postCard(topic, post) {
     : text('small', `引用发言 ${cite_post_id} 已撤下`));
   const actions = text('div', '', 'row');
   actions.append(copyId('发言', post_id));
-  if (!post.withdrawn && topic.article_status === 'published') actions.append(draftButton(topic.article_id, post));
-  else recoverDraft(card, topic.article_id, post_id);
+  if (!post.withdrawn && topic.article_status === 'published') {
+    actions.append(draftButton(topic.article_id, post), socialButton('据此写文献', () => library.fromPost(topic.article_id, post_id)));
+  } else recoverDraft(card, topic.article_id, post_id);
   if (!post.withdrawn && post.author === member) {
     const withdraw = text('button', '撤下发言', 'quiet withdrawPost');
     withdraw.onclick = () => {

@@ -248,6 +248,9 @@ def publishing(commands):
     share.add_argument('title')
     share.add_argument('--relation', choices=('revision', 'response'), default=argparse.SUPPRESS,
                        help='with --cite: revise your own article or respond to another member; omit for ordinary citation')
+    share.add_argument('--cite-post', dest='cite_post_id', default=argparse.SUPPRESS,
+                       help='with --cite: link a visible post on that article; see article-draft')
+    commands.add_parser('article-draft', help='preview only the two source IDs for a new article').add_argument('post_id')
     mark = commands.add_parser('mark-revision', help='acknowledge just one reviewed revision from revision-updates')
     mark.add_argument('revision_id', help='new article ID, not the source ID')
     ask = commands.add_parser('ask', help='post a permanent guild question with details from UTF-8 stdin')

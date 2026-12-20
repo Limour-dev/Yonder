@@ -163,7 +163,7 @@ async function api(action, data = {}, key) {
     if (action === 'post' && result.error === 'invalid_fields') {
       throw Error('请核对接单限制：使用本公会其他成员的 ID，不重复或冲突，并至少留一人可接单。');
     }
-    if (['profile', 'article', 'article-relations'].includes(action) && result.error === 'not_found') return null;
+    if (['profile', 'article', 'article-relations', 'article-draft'].includes(action) && result.error === 'not_found') return null;
     if (action === 'show' && result.error === 'not_found') {
       pages.delete(`show:${data.task_id}`);
       $('detailPreview').hidden = true;
@@ -251,7 +251,8 @@ async function api(action, data = {}, key) {
       throw Error('未发布。只有原作者能另发修订，其他成员可以另写回应。请核对来源和关系。');
     }
     if (['publish-article', 'withdraw-article', 'answer'].includes(action) && result.error === 'not_found') {
-      if (data.cite_id) invalidateSource(data.cite_id);
+      if (data.cite_id) invalidateSource(data.cite_id, data.cite_post_id);
+      if (data.cite_post_id) throw Error('未发布。来源发言或原文已撤下，请重新核对来源。');
       throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
     }
     throw Error(errors[result.error] || `${result.error}: ${result.hint}`);

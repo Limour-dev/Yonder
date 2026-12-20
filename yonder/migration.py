@@ -1,4 +1,4 @@
-"""Explicit offline v84 → v87 upgrade. Never migrate on connect or grant writer authority."""
+"""Explicit offline v84 → v88 upgrade. Never migrate on connect or grant writer authority."""
 
 from contextlib import closing
 import sqlite3
@@ -6,7 +6,7 @@ import sqlite3
 from . import ownership, store
 
 DISCUSSIONS = ('article_discussions', 'discussion_posts', 'discussion_watches', 'muted_article_authors',
-               'discussion_notices', 'discussion_reads', 'article_relations', 'revision_notices')
+               'discussion_notices', 'discussion_reads', 'article_relations', 'revision_notices', 'article_post_sources')
 
 
 def definitions(db):

@@ -385,6 +385,19 @@ class TwoClients(ClientCase):
         self.cli('C', 'article', article, error='not_found')
         self.assertEqual(self.cli('A', 'article', follow['article_id'])['cite_id'], article)
 
+    def test_article_draft_is_read_only_and_rechecked_after_preview(self):
+        self.join_members('B')
+        share = ('--share-with-guild', '--key')
+        book = self.cli('A', 'publish-article', 'book', *share, 'book', body=b'original')['article_id']
+        post = self.cli('A', 'discuss', book, *share, 'post', body=b'comment')['post_id']
+        draft = self.cli('B', 'article-draft', post)
+        self.assertEqual((draft['cite_id'], draft['cite_post_id']), (book, post))
+        args = ('publish-article', 'new', '--cite-post', post, *share, 'new')
+        self.cli('B', *args, error='invalid_fields')
+        self.cli('A', 'withdraw-discussion-post', post, '--key', 'gone')
+        self.cli('B', *args, '--cite', book, body=b'new', error='not_found')
+        self.assertFalse(self.cli('B', 'search', '--mine')['items'])
+
     def test_article_relations_and_revision_notice_pages(self):
         self.join_members('B')
         share = ('--share-with-guild', '--key')

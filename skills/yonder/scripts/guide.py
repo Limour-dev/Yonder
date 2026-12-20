@@ -196,10 +196,11 @@ PLACES = {
     }),
     'threads': ('文献讨论', Trail('话题 发言 开题 质疑 补充 验证 回复 撤帖',
                               '标签不代表公会认证。逐次确认公开权限，原文撤下不撤发言。关注与未读查 help notices。',
-                              ('近期', 'discussions', 'discussion'), ('单条全文', 'discussion-post')), {
+                              ('近期', 'discussions', 'discussion'), ('单条全文', 'discussion-post'), ('文献草稿', 'article-draft')), {
         'discussions': '省略文献码，查全部在架文献的近期话题。可按标签筛选。',
         'discussion': '首帖和一层回复，长文只给节选。凭发言码用 discussion-post 复查。',
         'discussion-post': '读这一条发言及其直接出处的状态。已撤下的只留占位。',
+        'article-draft': '从在架文献的发言取两个来源码，不转载、不发布。另写正文，重新确认公开权限。',
         'discuss': '在文献下开题。标准输入另写正文，最多 4096 字。原文撤下不会撤下发言。',
         'reply-discussion': '依次给出话题码和同话题可见发言码。标准输入另写回复，最多 4096 字。原文撤下不会撤下回复。',
         'withdraw-discussion-post': '撤下自己的首帖或回复，保留占位和他人发言，不追回副本。',
@@ -428,7 +429,7 @@ NOTES = {
     '--relation': '须配 --cite：修订自己的文献用 revision，回应他人用 response。省略为普通引用。',
     '--type': '一般、提问、补充、质疑、验证。开题默认为一般。',
     '--cite-article': '关联一篇在架文献，只留编号。',
-    '--cite-post': '关联一条可见发言，可跨话题引用，不是回复。',
+    '--cite-post': '关联可见发言，不是回复。发文时须配 --cite，两个码用 article-draft 查。',
     '--pending': '只看你有了答复、尚未采纳的问题。',
     '--unanswered': '只找还没人答的问题。',
     '--mine': '只翻自己写的。',

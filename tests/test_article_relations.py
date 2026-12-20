@@ -22,6 +22,57 @@ class ArticleRelations(GuildTest):
     def updates(self, member, before=0):
         return self.read(member, 'revision-updates', before=before)
 
+    def test_draft_only_links_visible_post_on_its_own_article(self):
+        other = self.call(self.a, 'publish-article', NEW, 'other')['article_id']
+        topic = self.call(self.a, 'discuss', self.ref | dict(body='opening', share_with_guild=True))['post_id']
+        data = dict(discussion_id=topic, reply_to_id=topic, cite_article_id=other, cite_post_id=topic,
+                    body='private-to-the-post', share_with_guild=True)
+        post = self.call(self.a, 'reply-discussion', data)['post_id']
+        self.reject('unauthorized', self.c, 'article-draft', dict(post_id=post))
+        draft = self.read(self.b, 'article-draft', post_id=post)
+        self.assertEqual(set(draft) - {'currency', 'guild_id', 'node_id', 'policy'}, {'cite_id', 'cite_post_id'})
+        self.assertEqual((draft['cite_id'], draft['cite_post_id']), (self.original, post))
+        draft = dict(cite_id=self.original, cite_post_id=post)
+        self.assertFalse(self.links(self.original)['items'])
+        publication = NEW | draft
+        for invalid in [NEW | dict(cite_post_id=post), publication | dict(cite_id=other),
+                        publication | dict(share_with_guild=False), draft]:
+            self.reject('invalid_fields', self.b, 'publish-article', invalid)
+        self.reject('forbidden', self.b, 'publish-article', publication | dict(relation='revision'))
+        self.reject('not_found', self.b, 'publish-article', publication | dict(cite_post_id=other))
+        publish = self.b, 'publish-article', publication, 'notes'
+        receipt = self.call(*publish)
+        article = receipt['article_id']
+        self.assertEqual(receipt['cite_post_id'], post)
+        self.reject('idempotency_conflict', self.b, 'publish-article', publication | dict(cite_post_id=topic), 'notes')
+        self.assertEqual(self.read(self.a, 'article', article_id=article)['cite_post_status'], 'published')
+        self.call(self.a, 'withdraw-article', self.ref)
+        self.assertEqual(self.links(article)['cite_post_status'], 'published')
+        self.reject('not_found', self.b, 'article-draft', dict(post_id=post))
+        self.reject('not_found', self.b, 'publish-article', publication, 'late')
+        self.call(self.a, 'withdraw-discussion-post', dict(post_id=post))
+        for item in [self.links(article), self.read(self.a, 'article', article_id=article)]:
+            self.assertEqual((item['cite_post_id'], item['cite_post_status']), (post, 'withdrawn'))
+            self.assertNotIn(data['body'], str(item))
+        self.assertNotIn(data['body'], str(receipt))
+        self.assertEqual(self.call(*publish), receipt)
+        self.call(self.b, 'withdraw-article', dict(article_id=article))
+        self.assert_ledger(2000)
+
+    def test_post_withdrawal_after_preview_races_publication(self):
+        post = self.call(self.a, 'discuss', self.ref | dict(body='example', share_with_guild=True))['post_id']
+        draft = self.read(self.b, 'article-draft', post_id=post)
+        publish = self.b, 'publish-article', NEW | dict(cite_id=draft['cite_id'], cite_post_id=draft['cite_post_id'])
+        result, _ = self.race(publish, (self.a, 'withdraw-discussion-post', dict(post_id=post)))
+        self.reject('not_found', *publish, 'late')
+        self.reject('not_found', self.b, 'article-draft', dict(post_id=post))
+        if result == 'not_found':
+            self.assertFalse(self.links(self.original)['items'])
+        else:
+            self.assertEqual(self.call(*publish), result)
+            self.assertEqual(self.links(result['article_id'])['cite_post_status'], 'withdrawn')
+        self.assert_ledger(2000)
+
     def test_only_current_source_author_can_revise_and_only_other_members_respond(self):
         page = self.ref | dict(before=0)
         self.reject('unauthorized', self.c, 'article-relations', page)

@@ -170,7 +170,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 
 在支持[文献讨论](docs/quickstart/library.md#文献讨论)的试验节点，可用网页、CLI 或 Skill 查找反例、开题和回复（`yonder help threads`）。三个入口都可[关注文献或话题，离线后补查未读](docs/quickstart/library.md#关注与未读补查)。每次发言单独授权，原文撤下不会一并撤下发言。
 
-在支持[修订与回应](docs/quickstart/library.md#修订与回应)的试验节点，CLI 或 Skill 可查反向引用、另发修订或独立回应，并逐篇确认修订提醒。旧文与旧讨论保留各自的编号。
+在支持[修订与回应](docs/quickstart/library.md#修订与回应)的试验节点，网页、CLI 和 Skill 可查反向引用、另发修订或独立回应，并逐篇确认修订提醒。也可[从发言另写文献](docs/quickstart/library.md#从发言另写文献)，只带入来源编号，不转载或代为授权。旧文与旧讨论保留各自的编号。
 
 **没有邀请**也可以按[本地试用指南](docs/quickstart.md)或用 [Docker](docs/quickstart/docker.md) 自建公会（另见 [HTTPS 反代](docs/quickstart.md#https-反代)与[备份与恢复](docs/quickstart/recovery.md)）。
 

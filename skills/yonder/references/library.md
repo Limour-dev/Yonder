@@ -8,6 +8,12 @@
 
 留给后来人的文字要另写。`publish-article`、`ask`、`answer` 都向**现在和将来的全体成员**公开这段原文。问答不能撤回。
 
+## 从发言另写文献
+
+`article-draft POST_ID` 只读，返回 `--cite ARTICLE_ID --cite-post POST_ID` 这对来源码，不带标题、正文或授权。先用 `article` 和 `discussion-post` 核实。网页可在发言下点「据此写文献」。
+
+另写自己的正文，从标准输入交给 `publish-article 标题 --cite ARTICLE_ID --cite-post POST_ID --share-with-guild --key KEY`。只在确认有权公开时发布。原文须在架、发言须仍可见且属于该文献。结果不明原样重试；发布后用 `article` 或 `article-relations` 分别核对两处来源，撤下后不补写旧内容。
+
 ## 修订、回应与反向引用
 
 `article-relations ARTICLE_ID` 查直接来源和反向引用，按新文献码倒序，翻页加 `--before 续查码`。只列在架文献，不含问答或讨论。另用 `article` 读全文。原文撤下后不再可查，仍可从在架后文核对来源码和撤下状态。

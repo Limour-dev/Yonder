@@ -53,11 +53,20 @@ def publication(r):
     if r.get('cite_id'):
         label = RELATIONS[r.get('relation', 'citation')]
         yield f"{label} · 发布时来源 {r['cite_id']}"
+    if r.get('cite_post_id'):
+        yield '发布时引用发言 ' + r['cite_post_id']
+
+
+def post_source(item):
+    if item.get('cite_post_id'):
+        label = '发言已撤下' if item['cite_post_status'] == 'withdrawn' else '发言 discussion-post'
+        yield f"    {label} {item['cite_post_id']}"
 
 
 def relations(r):
     yield f"文献关系 · article {r['article_id']}　作者 {r['author']}"
     yield source_line(r) if r.get('cite_id') else '未引用其他文献'
+    yield from post_source(r)
     yield '反向引用 · 只列直接引用本文的在架文献'
     if not r['items']:
         yield '  这页没有反向引用。'
@@ -93,6 +102,7 @@ def library(action, r):
             yield passage(item, 'body' if 'body' in item else 'excerpt')
         if item.get('cite_id'):
             yield '    ' + source_line(item)
+            yield from post_source(item)
         elif item.get('cite_status') == 'withdrawn':
             yield '    引用已撤下'
     if action in ('question', 'read-answer'):

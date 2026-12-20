@@ -551,6 +551,25 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertIn(quote, original)
         self.assertIn('profile @', original)
 
+    def test_article_draft_links_only_the_selected_post(self):
+        self.pair()
+        share = ('--share-with-guild', '--key')
+        article = self.cli('A', 'publish-article', 'source', *share, 'book', body=b'original')['article_id']
+        post = self.cli('A', 'discuss', article, *share, 'post', body=b'no copying')['post_id']
+        draft = self.visit('article-draft', post)
+        self.assertNotIn('no copying', draft)
+        self.assertIn('未发布', draft)
+        book, ref = re.search(r'--cite (@[\w-]+) --cite-post (@[\w-]+)', draft).groups()
+        args = ('publish-article', 'notes', '--cite', book, '--cite-post', ref, '--key', 'publish')
+        self.assertIn('share-with-guild', self.visit(*args, body=b'mine', error=2))
+        receipt = self.visit(*args, '--share-with-guild', body=b'mine')
+        new = re.search(r'复查现状 article (@[\w-]+)', receipt)[1]
+        self.assertIn('discussion-post ' + ref, self.visit('article', new))
+        self.cli('A', 'withdraw-discussion-post', post, '--key', 'gone')
+        self.assertIn('发言已撤下 ' + ref, self.visit('article-relations', new))
+        self.assertEqual(self.visit(*args, '--share-with-guild', body=b'mine'), receipt)
+        self.assertIn('not_found', self.visit('article-draft', ref, error=True))
+
     def test_article_relations_and_revision_notices_across_skill_and_cli(self):
         self.pair()
         share = ('--share-with-guild', '--key')

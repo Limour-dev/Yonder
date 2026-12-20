@@ -3,7 +3,7 @@ import {$, text} from './ui.js';
 import {active, api, finish, forgetArticle, hold, member, pageRead, run, socialButton, write} from './runtime.js';
 import {view} from './account.js';
 import {workEntry} from './cards.js';
-import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions, watchArticle} from './discussions.js';
+import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions, readDiscussion, watchArticle} from './discussions.js';
 
 export {showAnswerDraft};
 
@@ -137,6 +137,14 @@ function articleBody(source) {
   return body;
 }
 
+function appendPostSource(card, item) {
+  if (!item.cite_post_id) return;
+  const label = `来源发言 ${item.cite_post_id}`;
+  card.append(item.cite_post_status === 'published'
+    ? socialButton(label, () => readDiscussion(item.cite_post_id, true))
+    : text('small', `${label} 已撤下`));
+}
+
 function appendCitation(card, item, actions) {
   const relation = relationLabels[item.relation] || '引用';
   const label = status => citationLabels[status] + (item.cite_id ? ` · ${relation} ${item.cite_id}` : '');
@@ -232,6 +240,7 @@ function articleCard(item, open) {
   actions.append(cite, publish, discuss, relationsButton(item.article_id), watchArticle(item.article_id));
   card.append(text('small', `文献 ${item.article_id}`), articleBody(item.body));
   appendCitation(card, item, actions);
+  appendPostSource(card, item);
   if (item.author === member) {
     const withdraw = text('button', '撤下文献', 'quiet');
     withdraw.onclick = () => {
@@ -265,11 +274,11 @@ $('articleId').oninput = $('discussionId').oninput = event => {
   if (editingDiscussion) $('articleId').value = '';
 };
 
-export function removeArticle(id) {
+export function removeArticle(id, postId) {
   forgetArticle(id);
   const selector = `[data-article="${id}"]`;
   $('articles').querySelector(selector)?.remove();
-  if ($('reader').querySelector(selector)) clearReader($('reader'));
+  if (postId || $('reader').querySelector(selector)) clearReader($('reader'));
   clearArticlePreview();
 }
 
@@ -286,7 +295,7 @@ function show(...nodes) {
   $('reader').scrollIntoView();
 }
 
-bindDiscussions({beginRead, show, readArticle, articleBody, removeArticle, relationsButton});
+bindDiscussions({beginRead, show, readArticle, articleBody, removeArticle, relationsButton, fromPost});
 
 async function readArticle(article_id) {
   beginRead(article_id);
@@ -335,6 +344,7 @@ async function articleRelations(article_id, before = 0) {
     else source.append(text('strong', page.source_title), text('small', `作者 ${page.source_author_id}`),
       socialButton('查看来源', () => readArticle(page.cite_id)));
   } else source.append(text('small', citationLabels.none));
+  appendPostSource(source, page);
   const list = text('div', '', 'stack');
   list.append(text('strong', '反向引用 · 仅列直接引用本文的在架文献'));
   for (const item of page.items) {
@@ -421,9 +431,38 @@ function setCitation(input, id) {
   return true;
 }
 
-function editArticle(citeId, relation = '') {
+async function fromPost(article_id, post_id) {
+  active.readingArticle = true;
+  hold('articleForm');
+  const draft = await api('article-draft', {post_id});
+  if (!draft) {
+    removeArticle(article_id, post_id);
+    return '来源发言或原文已撤下，未更改文献草稿。';
+  }
+  $('articleForm').inert = false;
+  editArticle(draft.cite_id, '', draft.cite_post_id);
+}
+
+function linkPost(id) {
+  $('articlePostId').value = id;
+  $('articlePostSource').hidden = !id;
+  $('citeId').readOnly = Boolean(id);
+}
+$('unlinkPost').onclick = () => {
+  linkPost('');
+  clearArticlePreview();
+  $('shareArticle').checked = false;
+};
+$('articleForm').addEventListener('reset', () => linkPost(''));
+
+function editArticle(citeId, relation = '', postId = '') {
   if (citeId) {
-    if (!setCitation($('citeId'), citeId)) return;
+    const oldPost = $('articlePostId').value;
+    if (oldPost && oldPost !== postId) {
+      if (!confirm('替换草稿中的文献和发言关联？')) return;
+      $('citeId').value = citeId;
+    } else if (!setCitation($('citeId'), citeId)) return;
+    linkPost(postId);
     $('articleRelation').value = relation;
   }
   $('citeId').required = Boolean($('articleRelation').value);
@@ -448,6 +487,7 @@ $('articleForm').onsubmit = event => {
   event.preventDefault();
   const data = {title: $('articleTitle').value, body: $('articleBody').value, share_with_guild: $('shareArticle').checked};
   if ($('citeId').value) data.cite_id = $('citeId').value;
+  if ($('articlePostId').value) data.cite_post_id = $('articlePostId').value;
   if ($('articleRelation').value) data.relation = $('articleRelation').value;
   $('shareArticle').checked = false;
   run(() => write('publish-article', data, async receipt => {

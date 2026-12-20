@@ -246,6 +246,8 @@ def validate(action, data, key):
         fields['cite_id'] = 16
         if action == 'publish-article' and 'relation' in data:
             fields['relation'] = 8
+        if action == 'publish-article' and 'cite_post_id' in data:
+            fields['cite_post_id'] = 16
     if action in ('discuss', 'reply-discussion'):
         fields.update({k: 16 for k in ('cite_article_id', 'cite_post_id') if k in data})
     if action in ('discuss', 'discussions') and 'kind' in data:

@@ -237,6 +237,10 @@
           <label>标题<input id="articleTitle" maxlength="120" required></label>
           <label>正文（支持 Markdown）<textarea id="articleBody" rows="7" maxlength="8192" required dir="auto"></textarea></label>
           <label>引用文献 ID（可选，只关联一篇，不复制原文）<input id="citeId" pattern="[0-7][0-9a-f]{15}"></label>
+          <div id="articlePostSource" hidden>
+            <label>来源发言 ID（仅关联，不转载）<input id="articlePostId" readonly></label>
+            <button type="button" class="quiet" id="unlinkPost">移除发言关联，保留文献 ID</button>
+          </div>
           <label>与来源的关系<select id="articleRelation">
             <option value="">普通引用（不填 ID 则不引用）</option>
             <option value="revision">修订（仅原作者）</option>

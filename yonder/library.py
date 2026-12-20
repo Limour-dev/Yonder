@@ -17,6 +17,7 @@ FIELDS = {
     'withdraw-discussion-post': {'post_id': 16},
     'discussions': {'before': int}, 'discussion': {'discussion_id': 16, 'before': int},
     'discussion-post': {'post_id': 16},
+    'article-draft': {'post_id': 16},
     'ask': {'title': 120, 'body': 4096, 'share_with_guild': bool},
     'answer': {'question_id': 16, 'body': 4096, 'share_with_guild': bool},
     'choose-answer': {'question_id': 16, 'answer_id': 16},
@@ -36,6 +37,9 @@ ANSWER_FIELDS = f'seq,answer_id,author,answered_at*1000 answered_at,body,cite_id
 # Old publications (including self-citations) have no explicit relation row.
 RELATIONS = ('revision', 'response')  # article_relations.kind, append only
 RELATION = f"CASE WHEN a.cite_id IS NOT NULL THEN coalesce({label('r.kind', RELATIONS)},'citation') END"
+POST_SOURCE = '''link.cite_post_id,CASE WHEN link.cite_post_id IS NULL THEN 'none'
+                   WHEN EXISTS (SELECT 1 FROM discussion_posts p WHERE p.post_id=link.cite_post_id
+                                AND p.withdrawn_id IS NULL) THEN 'published' ELSE 'withdrawn' END cite_post_status'''
 
 # Counts include placeholders. Withdrawal neither bumps a topic nor moves its page boundary.
 REPLY_COUNT = '(SELECT count(*)-1 FROM discussion_posts p WHERE p.discussion_id=d.discussion_id)'
@@ -180,13 +184,26 @@ def discussion(db, data, page):
     return result | {'opening': post} | replies
 
 
+def article_draft(db, post):
+    # Preview and publish both resolve the original article, not a post's outbound links.
+    row = db.execute('''SELECT d.article_id cite_id,p.post_id cite_post_id
+                        FROM discussion_posts p JOIN article_discussions d USING(discussion_id)
+                        JOIN articles a ON a.article_id=d.article_id
+                        WHERE p.post_id=? AND p.withdrawn_id IS NULL''', (post,)).fetchone()
+    if not row:
+        raise Problem('not_found', 'choose a visible post on a published article', 404)
+    return dict(row)
+
+
 def article_relations(db, data, page):
     article = data['article_id']
     source = db.execute(f'''SELECT a.article_id,a.author,a.cite_id,{RELATION} relation,
+                                   {POST_SOURCE},
                                    s.author source_author_id,s.title source_title,
                                    CASE WHEN a.cite_id IS NULL THEN 'none' WHEN s.article_id IS NULL THEN 'withdrawn'
                                         ELSE 'published' END cite_status
                             FROM articles a LEFT JOIN article_relations r USING(article_id)
+                            LEFT JOIN article_post_sources link USING(article_id)
                             LEFT JOIN articles s ON s.article_id=a.cite_id WHERE a.article_id=?''', (article,)).fetchone()
     if not source:
         raise Problem(*MISSING)
@@ -217,6 +234,8 @@ def query(db, actor, action, data, page):
         return discussions(db, data, page)
     if action in ('discussion', 'discussion-post'):
         return discussion(db, data, page)
+    if action == 'article-draft':
+        return article_draft(db, data['post_id'])
     if action == 'questions':
         return questions(db, actor, data, page)
     if action == 'question':
@@ -235,8 +254,9 @@ def query(db, actor, action, data, page):
         return revision_updates(db, actor, data, page)
     if action == 'article':
         row = db.execute(f'''SELECT a.article_id,author,published_at*1000 published_at,title,body,cite_id,
-                                    {RELATION} relation,{CITE_STATUS} cite_status,{DISCUSSION_STATS}
-                             FROM articles a LEFT JOIN article_relations r USING(article_id) WHERE a.article_id=?''',
+                                    {RELATION} relation,{CITE_STATUS} cite_status,{POST_SOURCE},{DISCUSSION_STATS}
+                             FROM articles a LEFT JOIN article_relations r USING(article_id)
+                             LEFT JOIN article_post_sources link USING(article_id) WHERE a.article_id=?''',
                          (data['article_id'],)).fetchone()
         if not row:
             raise Problem(*MISSING)
@@ -362,6 +382,9 @@ def mutate(db, actor, action, data, event, now):
 def publish_article(db, actor, data, event, now):
     cite = data.get('cite_id')
     relation = data.get('relation')
+    post = data.get('cite_post_id')
+    if post is not None and article_draft(db, post)['cite_id'] != cite:
+        raise Problem('invalid_fields', 'choose a post in the discussion of the cited article')
     source_author = article_author(db, cite) if cite else None
     if relation is not None:
         if not cite or relation not in RELATIONS:
@@ -372,6 +395,9 @@ def publish_article(db, actor, data, event, now):
     db.execute('''INSERT INTO articles(article_id,author,published_at,title,body,cite_id)
                   VALUES (?,?,?,?,?,?)''', (event, actor, now // 1000, data['title'], data['body'], cite))
     result = dict(article_id=event, published=True, cite_id=cite)
+    if post is not None:
+        db.execute('INSERT INTO article_post_sources(article_id,cite_post_id) VALUES (?,?)', (event, post))
+        result['cite_post_id'] = post
     if relation is not None:
         db.execute('INSERT INTO article_relations(article_id,kind) VALUES (?,?)', (event, RELATIONS.index(relation)))
         result['relation'] = relation

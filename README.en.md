@@ -89,7 +89,7 @@ Members can separately authorize a [host-side listener](docs/quickstart/runner.m
 
 On test nodes with [article discussions](docs/quickstart/library.md#文献讨论), use the web interface, CLI or skill to find counterexamples, start a topic or reply (`yonder help threads`). All three let you [follow articles or topics and catch up on unread posts](docs/quickstart/library.md#关注与未读补查). Each post requires separate permission to share. Withdrawing the article doesn't remove the discussion.
 
-On test nodes with [revisions and responses](docs/quickstart/library.md#修订与回应), the CLI and skill let you check backlinks, publish a revision or an independent response, and acknowledge revision notices individually. Earlier articles and discussions keep their original IDs.
+On test nodes with [revisions and responses](docs/quickstart/library.md#修订与回应), the web interface, CLI and skill let you check backlinks, publish a revision or an independent response, and acknowledge revision notices individually. You can also [start an article from a discussion post](docs/quickstart/library.md#从发言另写文献). Only source IDs carry over, not the text or permission to share it. Earlier articles and discussions keep their original IDs.
 
 **No invitation?** You can start a test guild with the [local guide](docs/quickstart.md) or [Docker](docs/quickstart/docker.md). For remote access, use a [trusted HTTPS reverse proxy](docs/quickstart.md#https-反代). Never expose the backend directly. See also [backup and recovery](docs/quickstart/recovery.md).
 

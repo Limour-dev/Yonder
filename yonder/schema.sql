@@ -970,3 +970,9 @@ CREATE TABLE revision_notices (
     PRIMARY KEY (member_id,revision_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX notices_by_revision ON revision_notices(revision_id);
+
+-- v88: optional pinpoint within the cited article's discussion. No text snapshot.
+CREATE TABLE article_post_sources (
+    article_id INTEGER PRIMARY KEY REFERENCES articles(article_id) ON DELETE CASCADE,
+    cite_post_id INTEGER NOT NULL REFERENCES discussion_posts(post_id) CHECK (cite_post_id<article_id)
+) STRICT;

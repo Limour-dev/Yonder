@@ -104,7 +104,7 @@ class DiscussionUpgrade(GuildTest):
         with self.assertRaisesRegex(ValueError, 'unsupported schema v84'):
             inspect_guild(self.path)
         subprocess.run([sys.executable, '-m', 'yonder.server', 'upgrade', self.path], check=True, timeout=20)
-        self.assertEqual(inspect_guild(self.path)['schema_version'], 87)
+        self.assertEqual(inspect_guild(self.path)['schema_version'], 88)
         self.assertIsNone(ownership.read_state(self.path))
         self.assertEqual(history(self.path), before)
         self.assertEqual(self.call(*self.publish), self.receipt)
@@ -132,8 +132,12 @@ class DiscussionUpgrade(GuildTest):
         self.call(self.b, 'watch-article', source)
         topic = self.call(self.a, 'discuss', source | dict(body='new topic', share_with_guild=True))['discussion_id']
         self.call(self.b, 'mark-discussion', dict(discussion_id=topic, post_id=topic))
+        draft = self.read(self.b, 'article-draft', post_id=topic)
+        data = dict(title='new', body='notes', share_with_guild=True, cite_id=draft['cite_id'], cite_post_id=topic)
+        new = self.call(self.b, 'publish-article', data, 'notes')
         migration.upgrade_guild(self.path)
         self.assertEqual(self.read(self.b, 'discussion-unread', discussion_id=topic)['read_post_id'], topic)
+        self.assertEqual(self.read(self.a, 'article', article_id=new['article_id'])['cite_post_id'], topic)
         self.assertEqual(self.read(self.b, 'discussion-watches', before=0)['items'][0]['article_id'], self.source)
         self.assertEqual(history(self.path)['events'][:len(before)], before)
         self.assert_ledger(2100)

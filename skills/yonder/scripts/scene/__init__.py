@@ -188,6 +188,9 @@ def lines(action, r):
                     'discussion-watches', 'discussion-updates', 'discussion-unread', 'mark-discussion',
                     'revision-updates', 'mark-revision'):
         yield from notices(action, r)
+    elif action == 'article-draft':
+        yield f"文献草稿 · 仅来源　--cite {r['cite_id']} --cite-post {r['cite_post_id']}"
+        yield '未发布。另写标题和正文，重新确认公开权限，查 help publish-article。'
     elif action == 'publish-article':
         yield from publication(r)
     elif action == 'article-relations':
