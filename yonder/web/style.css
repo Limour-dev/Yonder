@@ -87,6 +87,12 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 #inbox { max-height: 46vh; overflow-y: auto; }
 #inbox button { text-align: left; }
 #books .row { flex-wrap: wrap; }
+.libraryPage { max-width: 860px; padding-bottom: 36px; }
+.libraryPage a, #books a, #guestLibrary { color: var(--teal); font-weight: 600; text-underline-offset: 3px; }
+.libraryPage .row { flex-wrap: wrap; }
+#original { white-space: pre-wrap; unicode-bidi: plaintext; }
+#reader .entry, #reader [data-article], .copyLink { min-width: 0; max-width: 100%; }
+.copyLink { overflow-wrap: anywhere; }
 #articleId, #discussionId { flex: 1 1 14rem; margin: 0; }
 .citationPreview details { margin: 14px 0; padding: 12px; border-left: 3px solid var(--teal); }
 .citationPreview summary { margin-bottom: 8px; }

@@ -16,8 +16,24 @@ $('guild').addEventListener('click', event => {
   }
 });
 
+// Only the catalogue and individual articles have public paths. Never serialize
+// signed replies, credentials or member search terms into browser history.
+let currentPath = location.pathname, currentState = null, lobbyTitle;
+export function navigate(path, state = null) {
+  lobbyTitle ??= document.title;
+  if (path !== location.pathname || state !== history.state) history.pushState(state, '', path);
+  currentPath = path;
+  currentState = state;
+  document.title = path === '/' ? lobbyTitle : '图书馆 · Yonder';
+}
+
+export function keepLocation() {
+  history.pushState(currentState, '', currentPath);
+}
+
 function view(id) {
   stopChat();
+  if (id !== 'books' && !$('books').hidden) navigate('/');
   $('benefits').hidden = id !== 'benefits';
   $('income').classList.toggle('active', id === 'benefits');
   $('market').hidden = id !== 'market';

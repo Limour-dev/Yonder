@@ -3,6 +3,110 @@ import assert from 'node:assert/strict';
 import {skillClient} from './skill.mjs';
 import {trial, until} from './trial.mjs';
 
+test('Guest library: fresh HTML, independent profile, search, sharing, history and member recheck',
+  {timeout: 60000}, async t => {
+    const {clients: [guest, friend], guild, root, cli} = await trial(t, [], ['firefox', 'firefox']);
+    cli(['join', 'B', `${guild}/root.invite`]);
+    const share = ['--share-with-guild', '--key'];
+    const source = cli(['publish-article', 'internal-source', ...share, 'source'], 'needle').article_id;
+    const title = 'Guide <img src="/private">';
+    const article = cli(['publish-article', title, '--cite', source, ...share, 'book'],
+      ['## Needle', '```', 'x'.repeat(260), '```', 'a | b', '---|---', '1 | 2',
+        '', '<script>window.bad=true</script> ![photo](https://example.invalid/x)'].join('\n')).article_id;
+    cli(['discuss', article, ...share, 'talk'], 'internal-comment');
+    cli(['article-access', article, '--share-with-guests', '--key', 'open']);
+    const path = `/library/${article}`;
+    const waitFor = (client, expression) => until(async () => {
+      try { return (await client.evaluate(`document.readyState === 'complete' && !document.body.hidden && (${expression})`)).value; }
+      catch (error) {
+        if (!/context|realm|navigat/i.test(error.message)) throw error;
+      }
+    });
+    await guest.viewport(360);
+    await guest.open();
+    await guest.evaluate(`q('guestLibrary').click()`);
+    await waitFor(guest, `location.pathname === '/library' && !!document.querySelector('#searchBooks input')`);
+    await guest.evaluate(`document.querySelector('#searchBooks input').value = 'needle';
+      document.querySelector('#searchBooks button').click()`);
+    await waitFor(guest, `location.search === '?q=needle'`);
+    await guest.check(`document.querySelectorAll('article').length === 1 && !document.body.innerText.includes('internal-')`);
+    await guest.evaluate(`document.querySelector('article a').click()`);
+    await waitFor(guest, `location.pathname === '${path}' && !!document.querySelector('.articleBody table')`);
+    await guest.check(`document.title.startsWith(${JSON.stringify(title)}) && !window.bad && !document.querySelector('img') &&
+      !document.body.innerText.includes('${source}') && !document.body.innerText.includes('internal-') &&
+      document.documentElement.scrollWidth <= innerWidth && !performance.getEntriesByType('resource').some(r =>
+        /app\\.js|identity|wallet|market|chat|lobby|\\/v1\\/|private|example\\.invalid/.test(r.name))`);
+    await guest.evaluate(`Object.defineProperty(navigator, 'clipboard', {value: {writeText: text => window.copied = text}});
+      document.querySelector('.copyLink').click()`);
+    await guest.check(`copied === location.origin + '${path}'`);
+    const copied = new URL((await guest.evaluate('copied')).value);
+    await friend.open(copied.pathname.slice(1));
+    await friend.check(`location.href === '${copied.href}' && document.querySelector('.articleBody h2').textContent === 'Needle'`);
+    // Open a second browsing context without carrying a member session into it.
+    await guest.evaluate(`window.tab = window.open(location.href, '_blank'); void 0`);
+    await waitFor(guest, `tab?.document.querySelector('.articleBody h2')?.textContent === 'Needle'`);
+    await guest.evaluate('tab.close()');
+    await guest.evaluate('history.back()');
+    await waitFor(guest, `location.search === '?q=needle' && document.querySelector('input')?.value === 'needle'`);
+    cli(['article-access', article, '--guild-only', '--key', 'close']);
+    await guest.evaluate('history.forward()');
+    await waitFor(guest, `location.pathname === '${path}' && document.title.includes('不可用')`);
+    await guest.check(`!document.body.innerText.includes('Needle')`);
+    await guest.evaluate('history.back()');
+    await waitFor(guest, `location.search === '?q=needle' && !document.querySelector('article')`);
+    await friend.evaluate('location.reload()');
+    await waitFor(friend, `document.title.includes('不可用')`);
+    await friend.evaluate(`document.querySelector('#memberLogin').click()`);
+    await waitFor(friend, `document.querySelector('#returning')?.open`);
+    await friend.evaluate(`window.q = id => document.getElementById(id)`);
+    await friend.upload('key', `${root}/B/member.key`);
+    await friend.click('#enter');
+    await friend.check(`location.pathname === '${path}' && !location.search && q('reader').textContent.includes('仅公会') &&
+      q('reader').textContent.includes('${source}') && q('reader').textContent.includes('Needle')`);
+    await friend.click('#reader a');
+    await friend.evaluate(`q('articleKeyword').value = 'Guide'`);
+    await friend.click('#findArticles button');
+    await friend.check(`location.pathname === '/library' && !location.search && q('articles').querySelector('a').href === '${copied.href}'`);
+    await friend.click('#articles a');
+    await friend.check(`location.pathname === '${path}' && document.title.startsWith('Guide')`);
+    await friend.evaluate('history.back()');
+    await waitFor(friend, `location.pathname === '/library' && q('articleKeyword').value === 'Guide' && !!q('articles').querySelector('a')`);
+    await friend.evaluate('history.forward()');
+    await waitFor(friend, `location.pathname === '${path}' && q('reader').textContent.includes('Needle')`);
+    await friend.click('#board');
+    await friend.check(`location.pathname === '/' && !q('guild').hidden`);
+  });
+
+test('Guest library paging uses only visible hits and keeps the search cursor on return', {timeout: 60000}, async t => {
+  const {open, evaluate, check, login, click, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`]);
+  const ids = [];
+  for (let i = 0; i < 22; i++) {
+    const {article_id} = cli(['publish-article', `page ${i}`, '--share-with-guild', '--key', `page${i}`], 'a&b');
+    if (i !== 10) {
+      cli(['article-access', article_id, '--share-with-guests', '--key', `share${i}`]);
+      ids.push(article_id);
+    }
+  }
+  await open('library?q=a%26b');
+  await check(`document.querySelectorAll('article').length === 20 && !document.body.innerText.includes('page 10')`);
+  const next = (await evaluate(`document.querySelector('[rel=next]').getAttribute('href')`)).value;
+  assert.equal(next, `/library?q=a%26b&before=${ids[1]}`);
+  await open(next.slice(1));
+  await check(`document.querySelectorAll('article').length === 1 && document.querySelector('article a').textContent === 'page 0'`);
+  await evaluate(`document.querySelector('article a').click()`);
+  await until(async () => (await evaluate(`location.pathname === '/library/${ids[0]}' && document.readyState === 'complete'`)).value);
+  await evaluate('history.back()');
+  await until(async () => (await evaluate(`location.pathname + location.search === '${next}' &&
+    !document.body?.hidden && document.querySelector('article a')?.textContent === 'page 0'`)).value);
+  await login('B');
+  await click('#library');
+  await click('#moreArticles');
+  await click('#articles a');
+  await click('#reader a');
+  await check(`q('articles').childElementCount === 2 && q('articles').querySelector('a').textContent === 'page 1'`);
+});
+
 test('Library: Markdown is display-only in the reader and citation previews', {timeout: 30000}, async t => {
   const {login, click, check, evaluate, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

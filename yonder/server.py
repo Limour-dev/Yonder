@@ -11,6 +11,7 @@ import sys
 from . import ownership, rpc
 from .common import PORT, WRITES, encode
 from .endpoints import ASSETS, WEB, Endpoints
+from .guest_pages import render
 from .httpd import Connections
 from .identity import fingerprint
 from .inspection import inspect_guild
@@ -40,6 +41,13 @@ class GuildServer(Endpoints):
         self.presence = Presence()
         self.worker = Writer(directory, self.waits.notify)
         self.readers = asyncio.Semaphore(READ_SLOTS)
+
+    async def guest_page(self, path):
+        try:
+            async with self.readers:
+                return await asyncio.to_thread(render, self.directory, path)
+        except sqlite3.Error:
+            return 503, 'text/plain', b'Library unavailable'
 
     async def outcome(self, handle, action, data, key):
         try:

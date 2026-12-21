@@ -175,7 +175,7 @@ export async function trial(t, policy = [], engines = ['firefox']) {
   try {
     for (const engine of engines) {
       const ui = await browser(t, mkdtempSync(`${root}/${engine}-`), engine);
-      const open = () => ui.open(url);
+      const open = (path = '') => ui.open(url + path);
       async function login(who) {
         await open();
         await ui.click('#returning summary');

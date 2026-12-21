@@ -1,8 +1,8 @@
 // Signed member catalogue, single-article reads and publication.
 import {$, text} from './ui.js';
-import {active, api, finish, forgetArticle, member, pageRead, run, socialButton, write} from './runtime.js';
-import {view} from './account.js';
-import {articleContent} from './reader.js';
+import {active, api, finish, member, run, socialButton, write} from './runtime.js';
+import {navigate, view} from './account.js';
+import {articleContent, copyLink} from './reader.js';
 import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions} from './discussions.js';
 
 const reader = $('reader'), form = $('articleForm'), preview = form.querySelector('.citationPreview');
@@ -22,7 +22,6 @@ $('articleId').oninput = $('discussionId').oninput = event => {
 };
 
 export function removeArticle(id) {
-  forgetArticle(id);
   const selector = `[data-article="${id}"]`;
   $('articles').querySelector(selector)?.remove();
   if (reader.querySelector(selector)) clearReader();
@@ -79,18 +78,32 @@ function byline(item) {
   return text('small', `${scope(item)} · 作者 ${item.author} · ${item.discussion_count} 个话题 · ${item.reply_count} 条回复${last}`, 'byline');
 }
 
+function memberLink(label, path, open) {
+  const link = text('a', label);
+  link.href = path;
+  link.onclick = event => {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    run(open);
+  };
+  return link;
+}
+
 function articleHit(item) {
   const card = text('article', '', 'panel entry');
   card.dataset.article = item.article_id;
   const actions = text('div', '', 'row');
   actions.append(socialButton('阅读全文', () => readArticle(item.article_id)), discussButton(item.article_id));
-  card.append(text('strong', item.title), byline(item),
+  const title = memberLink(item.title, `/library/${item.article_id}`, () => readArticle(item.article_id));
+  card.append(title, byline(item),
     text('small', `${new Date(item.published_at).toLocaleString()} · ${citationLabels[item.cite_status]}`),
     text('p', item.excerpt), actions);
   return card;
 }
 
 async function readArticle(article_id) {
+  const path = `/library/${article_id}`;
+  navigate(path, catalogueKey);
   beginRead(article_id);
   const item = await api('article', {article_id});
   if (!item) {
@@ -98,12 +111,15 @@ async function readArticle(article_id) {
     return missingArticle;
   }
   const card = text('article', '', 'panel entry');
+  document.title = `${item.title} · Yonder`;
+  card.append(memberLink('← 返回书目', '/library', () => restoreCatalogue(catalogueKey)));
   card.append(articleContent(item), byline(item));
   $('articles').querySelector(`[data-article="${article_id}"] .byline`)?.replaceWith(byline(item));
   const actions = text('div', '', 'row');
   const cite = text('button', '引用并写文献');
   cite.onclick = () => editArticle(article_id);
-  actions.append(cite, discussButton(article_id));
+  actions.append(cite, copyLink(path), discussButton(article_id));
+  card.append(text('small', item.guest_readable ? '任何人都能凭链接阅读或保存。' : '复制链接不会开放游客阅读。'));
   if (item.cite_id) {
     card.append(text('small', `${relationLabels[item.relation] || '引用'} ${item.cite_id} · ${citationLabels[item.cite_status]}`));
     if (item.cite_status === 'published') actions.append(socialButton('查看来源', () => readArticle(item.cite_id)));
@@ -139,20 +155,36 @@ function openLibrary() {
   $('moreArticles').hidden = true;
 }
 
-async function findArticles(filters = {}, before = 0) {
-  if (!before) {
-    openLibrary();
-    $('articleKeyword').value = filters.keyword ?? '';
-    $('myArticles').checked = Boolean(filters.mine);
-  }
-  return pageRead('search', {...filters, before}, (page, stale) => {
-    if (!before) $('articles').replaceChildren();
-    $('moreArticles').hidden = stale || !page.next_before;
-    if (!page) return;
-    $('articles').append(...page.items.map(articleHit));
-    if (!$('articles').childElementCount) $('articles').append(text('p', '没有符合搜索条件的文献，试试更短的关键词。'));
-    $('moreArticles').onclick = () => run(() => findArticles(filters, page.next_before));
-  });
+// Keep just query positions in this document. Going back always rechecks the server.
+const catalogues = new Map();
+let catalogueKey = null, sequence = 0;
+
+function restoreCatalogue(key) {
+  const {filters, before} = catalogues.get(key) ?? {};
+  return findArticles(filters, before, key);
+}
+
+export function restoreLibrary() {
+  catalogueKey = history.state;
+  if (location.pathname === '/library') return restoreCatalogue(catalogueKey);
+  openLibrary();
+  return readArticle(location.pathname.slice('/library/'.length));
+}
+
+async function findArticles(filters = {}, before = 0, key = ++sequence) {
+  catalogueKey = key;
+  catalogues.set(key, {filters, before});
+  if (catalogues.size > 64) catalogues.delete(catalogues.keys().next().value);
+  navigate('/library', key);
+  openLibrary();
+  $('articleKeyword').value = filters.keyword ?? '';
+  $('myArticles').checked = Boolean(filters.mine);
+  const page = await api('search', {...filters, before});
+  $('articles').append(...page.items.map(articleHit));
+  if (!page.items.length) $('articles').append(text('p', '没有符合搜索条件的文献，试试更短的关键词。'));
+  $('moreArticles').hidden = !page.next_before;
+  $('moreArticles').onclick = () => run(() => findArticles(filters, page.next_before));
+  $('findArticles').scrollIntoView({block: 'nearest'});
 }
 $('library').onclick = () => run(() => findArticles());
 $('inboxDiscussions').onclick = () => run(() => {

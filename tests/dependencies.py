@@ -31,7 +31,7 @@ GROUPS = {
     'assembly': 'access domains service validation',
     'audit': 'audit audit_checks audit_disputes audit_eligibility audit_execution audit_restrictions',
     'recovery': 'genesis ownership inspection snapshots archive upgrade',
-    'node': 'server endpoints httpd limits sessions waiting writer',
+    'node': 'server endpoints guest_pages httpd limits sessions waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}
 BUSINESS = {'membership', 'library', 'memory', 'social', 'cooperation', 'realtime', 'tasks', 'cases',
@@ -51,6 +51,7 @@ PORTS = {
     'service': {'members': 'mutate_authenticated', 'dashboard': 'account query',
                 'board': 'task_page', 'opportunities': ''},
     'server': {'presence': 'Presence', 'transitions': 'expire_due'},
+    'guest_pages': {'guest_library': 'article catalogue'},
     'dashboard': {
         'names': 'identity', 'moderation': 'DUTIES officer', 'arbitration': 'pending_count first_pending',
         'delegation': 'first_pending', 'bounties': 'first_pending',

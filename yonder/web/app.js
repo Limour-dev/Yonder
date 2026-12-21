@@ -1,9 +1,9 @@
 import {$, download, hex, readFile} from './ui.js';
 import {createMember} from './identity.js';
-import {bindErrors, closeSession, loadLobby, member, openSession, run, write} from './runtime.js';
+import {active, pending, bindErrors, closeSession, loadLobby, member, openSession, run, write} from './runtime.js';
 import {list, listing, renderLobby} from './listings.js';
-import {removeArticle} from './library.js';
-import {view} from './account.js';
+import {removeArticle, restoreLibrary} from './library.js';
+import {keepLocation, view} from './account.js';
 import {stopChat} from './live-chat.js';
 import {reviewChanged} from './tasks.js';
 import './market.js';
@@ -19,6 +19,18 @@ if (location.origin === $('genesisLink').origin) {
   $('siteLabel').textContent = '本地公会';
 }
 
+if (location.search === '?login') {
+  history.replaceState(null, '', location.pathname);
+  $('returning').open = true;
+  $('enter').textContent = '登录并重查图书馆 →';
+  $('returning').scrollIntoView();
+}
+window.addEventListener('popstate', () => {
+  if (!member) return;
+  if (active?.exclusive || pending) return keepLocation();
+  run(() => location.pathname === '/' ? list('list') : restoreLibrary());
+});
+
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function inviteCode() {
   const random = crypto.getRandomValues(new Uint8Array(20));
@@ -32,7 +44,11 @@ function parseInvite(input) {
 }
 
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
-window.addEventListener('pagehide', closeSession);
+window.addEventListener('pagehide', () => {
+  document.body.hidden = true;
+  document.title = 'Yonder';
+  closeSession();
+});
 $('logout').onclick = () => {
   stopChat();
   location.reload();
@@ -93,6 +109,7 @@ async function enter(joined = false) {
   $('gate').hidden = true;
   $('guild').hidden = false;
   renderLobby(me);
+  if (location.pathname !== '/') return restoreLibrary();
 }
 
 $('invite').onclick = () => run(async () => {

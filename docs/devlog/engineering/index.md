@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [339 · 游客书目、文献直链与原路径登录](339-web-guest-pages.md)
 - [338 · 文献逐篇游客授权与 v90 离线升级](338-web-guest-access.md)
 - [337 · Web 图书馆与独立阅读组件](337-web-library.md)
 - [336 · Web 合同与履约](336-web-contracts.md)

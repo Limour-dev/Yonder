@@ -137,3 +137,17 @@ export function articleContent({article_id, title, published_at, body}) {
     articleBody(body));
   return content;
 }
+
+export function copyLink(path) {
+  const button = text('button', '复制链接', 'quiet copyLink');
+  const url = location.origin + path;
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      button.textContent = '已复制链接';
+    } catch {
+      button.textContent = `请手动复制 ${url}`;
+    }
+  };
+  return button;
+}

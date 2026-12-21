@@ -213,13 +213,6 @@ function remember(key, page) {
   if (pages.size > 24) pages.delete(pages.keys().next().value);
 }
 
-export function forgetArticle(id) {
-  // Do not preview a search result after a reader has learned of its withdrawal.
-  for (const [key, page] of pages) {
-    if (page.items?.some(item => item.article_id === id)) pages.delete(key);
-  }
-}
-
 function preview(key) {
   const snapshot = pages.get(key);
   active.preview = true;

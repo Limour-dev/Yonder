@@ -18,7 +18,7 @@ WEB = Path(__file__).with_name('web')
 ASSETS = {
     '/': ('index.html', 'text/html; charset=utf-8'),
     **{f'/{name}.js': (f'{name}.js', 'text/javascript; charset=utf-8') for name in (
-        'app', 'identity', 'mldsa', 'library', 'reader', 'discussions', 'chat', 'live-chat', 'market',
+        'app', 'identity', 'mldsa', 'library', 'reader', 'guest', 'discussions', 'chat', 'live-chat', 'market',
         'tasks', 'listings', 'cards', 'account', 'ui', 'runtime',
     )},
     '/style.css': ('style.css', 'text/css; charset=utf-8'),
@@ -61,6 +61,7 @@ class Endpoints(ABC):
         self.request_limits = Buckets(256, 64)
         self.read_limits = Buckets(64, 16)
         self.write_limits = Buckets(32, 4)
+        self.guest_limits = Buckets(24, 8)
 
     async def dispatch(self, method, path, headers, reader, peer):
         trusted_proxy = peer == self.https_proxy
@@ -74,6 +75,12 @@ class Endpoints(ABC):
         if method == 'GET':
             if self.receiver is not None or not web_request(headers, trusted_proxy):
                 return 403, 'text/plain', b'Use a local address or a trusted HTTPS proxy'
+            if re.fullmatch(r'/library(?:/[0-7][0-9a-f]{15})?\?login', path):
+                path = '/'  # Explicit sign-in, not an article lookup.
+            elif path == '/library' or path.startswith(('/library?', '/library/')):
+                if not self.guest_limits.allow(address):
+                    return 429, 'text/plain', b'Too many library requests'
+                return await self.guest_page(path)
             if path not in ASSETS:
                 return 404, 'text/plain', b'Not found'
             filename, mime = ASSETS[path]
@@ -180,6 +187,10 @@ class Endpoints(ABC):
             check_session()  # Disconnect cleanup also yields to the event loop.
             return reply
         return await self.outcome(handle, action, data, key)
+
+    @abstractmethod
+    async def guest_page(self, path):
+        """Serve a read-only library document within the node's reader budget."""
 
     @abstractmethod
     async def outcome(self, handle, action, data, key):

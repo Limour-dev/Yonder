@@ -10,6 +10,7 @@ PAGES = {
     'live-chat': CHAT,
     'library': {'library'},
     'reader': {'library'},
+    'guest': {'library'},
     'discussions': {'library'},
     'market': TASKS,
     'tasks': TASKS,

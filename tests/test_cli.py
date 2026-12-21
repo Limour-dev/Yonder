@@ -31,7 +31,7 @@ class Web(ClientCase):
 
     def test_web_module_imports_are_served(self):
         # Follow the same relative imports as the browser, including side-effect imports.
-        pending, seen = {'/app.js'}, set()
+        pending, seen = {'/app.js', '/guest.js'}, set()
         while pending:
             path = pending.pop()
             seen.add(path)
@@ -44,6 +44,52 @@ class Web(ClientCase):
                     pending.add('/' + name)
         self.assertIn('/identity.js', seen)
         self.assertIn('/reader.js', seen)
+
+    def test_guest_documents_are_fresh_minimal_and_unavailable_alike(self):
+        author = self.cli('A', 'join', 'internal-author', self.guild / 'root.invite')['member_id']
+        share = ('--share-with-guild', '--key')
+        source = self.cli('A', 'publish-article', 'internal-source', *share, 'one', body=b'hidden')['article_id']
+        book = self.cli('A', 'publish-article', '</title><script>alert(1)</script>', '--cite', source,
+                        *share, 'two', body=b'needle </div><img src="/private">')['article_id']
+        self.cli('A', 'discuss', book, *share, 'talk', body=b'internal-discussion')
+        url = '/library/' + book
+        status, _, missing = self.http('/library/7fffffffffffffff')
+        self.assertEqual(status, 404)
+        self.assertIn(b'?login', missing)
+        for path in (url, '/library/' + source, '/library/invalid'):
+            self.assertEqual(self.http(path)[::2], (404, missing))
+        self.cli('A', 'article-access', book, '--share-with-guests', '--key', 'share')
+        self.stop()
+        self.start(self.guild)
+        for path in (url, '/library?q=NEEDLE'):
+            status, headers, body = self.http(path)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers['Cache-Control'], 'no-store')
+            self.assertIn("form-action 'none'", headers['Content-Security-Policy'])
+            self.assertIn(b'&lt;/title&gt;&lt;script&gt;', body)
+            self.assertIn(book.encode(), body)
+            for secret in ('internal-', source, author, 'app.js', '<img', '<script>'):
+                self.assertNotIn(secret.encode(), body)
+            self.assertEqual(b'needle &lt;/div&gt;' in body, path == url)
+        self.assertNotIn(book.encode(), self.http('/library?q=internal')[2])
+        self.cli('A', 'article-access', book, '--guild-only', '--key', 'close')
+        self.assertEqual(self.http(url)[::2], (404, missing))
+        self.assertNotIn(book.encode(), self.http('/library')[2])
+        self.cli('A', 'article-access', book, '--share-with-guests', '--key', 'again')
+        self.assertEqual(self.http(url)[0], 200)
+        self.cli('A', 'withdraw-article', book, '--key', 'gone')
+        self.assertEqual(self.http(url)[::2], (404, missing))
+
+    def test_guest_request_boundary(self):
+        for q in ('q=' + 'x' * 65, 'q=%FF', 'q=%00', 'q=%', 'before=1', 'limit=200', 'q=x&q=y', 'q=x&login'):
+            self.assertEqual(self.http('/library?' + q)[0], 400, q)
+        self.assertIn(b'&quot;&gt;&lt;img', self.http('/library?q=%22%3E%3Cimg')[2])
+        self.assertEqual(self.http('/library', headers={'Host': 'other.example'})[0], 403)
+        self.assertEqual(self.http('/library', headers={'Origin': 'null'})[0], 403)
+        json_headers = {'Content-Type': 'application/json'}
+        self.assertEqual(self.http('/library', data=b'{}', headers=json_headers)[0], 404)
+        for action in ('article', 'article-access', 'search', 'lobby', 'mark-discussion'):
+            self.assertEqual(self.http('/v1/' + action, data=b'{}', headers=json_headers)[0], 401)
 
     def test_web_requires_local_host_same_origin_and_member(self):
         self.assertEqual(self.http('/', headers={'Host': 'other.example'})[0], 403)
@@ -73,6 +119,8 @@ class Web(ClientCase):
         self.assertEqual(self.http('/', headers=headers)[0], 200)
         self.assertEqual(self.http('/app.js', headers=headers | {'Origin': origin})[0], 200)
         self.assertEqual(self.http('/', headers=headers | {'Host': 'other.example:8443'})[0], 200)
+        self.assertEqual(self.http('/library', headers=headers)[0], 200)
+        self.assertEqual(self.http('/library', headers=headers | {'Origin': 'https://other.example'})[0], 403)
         self.assertEqual(self.http('/', headers={'Host': host})[0], 403)
         for proto in ('http', 'https,http', 'https, https'):
             self.assertEqual(self.http('/', headers=headers | {'X-Forwarded-Proto': proto})[0], 403)

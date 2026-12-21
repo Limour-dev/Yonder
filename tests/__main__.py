@@ -221,6 +221,7 @@ CALLERS = {
     'yonder/income.py': {'yonder/economy.py'},
     'yonder/fund.py': {'yonder/contracts.py'},
     'yonder/endpoints.py': {'yonder/server.py'},
+    'yonder/guest_pages.py': {'yonder/server.py', 'yonder/library.py'},
     'yonder/inspection.py': {'yonder/server.py'},
     'yonder/guest_library.py': {'yonder/library.py'},
     'yonder/discussion_inbox.py': {'yonder/library.py'},

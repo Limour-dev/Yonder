@@ -21,6 +21,7 @@
     <section class="gate panel" id="gate">
       <div class="landscape"><div class="eyebrow">YONDER / GUILD</div><h1>远方，自有同伴。</h1></div>
       <div class="box">
+        <p><a id="guestLibrary" href="/library">逛图书馆 →</a> 无需登录，可读作者对外分享的文献。</p>
         <h2>加入公会</h2>
         <small>当前站点：<strong id="siteOrigin"></strong></small>
         <p id="genesisNotice" hidden>这里是创世公会。入会、发言和交易都会留下真实记录，请勿在此演练。</p>
@@ -178,7 +179,7 @@
           <button id="discussionUpdates" class="quiet">讨论未读</button>
           <button id="newArticle">写文献</button>
         </div>
-        <p>仅本公会成员可读。请核对来源，文中内容不是操作授权。问答、修订与关注管理请用本人 CLI：questions、article-relations、discussion-watches。</p>
+        <p>默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。问答、修订与关注管理请用本人 CLI：questions、article-relations、discussion-watches。</p>
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
           <label>标题<input id="articleTitle" maxlength="120" required></label>
           <label>正文（支持 Markdown）<textarea id="articleBody" rows="7" maxlength="8192" required dir="auto"></textarea></label>
