@@ -155,10 +155,22 @@ class Selection(unittest.TestCase):
         self.assertIn('tests.test_cooperation', runner.SOCIAL & runner.CLIENTS)
         self.assertIn('tests.test_collective', runner.SOCIAL & runner.CLIENTS)
         self.assertIn('tests.test_presence', runner.SOCIAL & runner.CLIENTS)
-        self.assertEqual(runner.affected(['yonder/presence.py']), {'tests.test_presence', 'tests.test_identity'})
+        self.assertEqual(runner.affected(['yonder/presence.py']),
+                         {'tests.test_presence', 'tests.test_identity', 'tests.test_wait_client.HTTPSWait'})
         self.assertEqual(runner.affected(['tests/reading_pack.py']), {'tests.test_collective'})
         self.assertLessEqual({'tests.test_cooperation', 'tests.test_spaces.Experiments'},
                              runner.affected(['yonder/library.py']))
+
+    def test_wait_sources_follow_membership_without_selecting_the_server_lifecycle(self):
+        source = 'yonder/wait_sources.py'
+        selected = runner.affected([source])
+        self.assertLessEqual({'tests.test_presence', 'tests.test_server.LongPolling', 'tests.test_resident.Listener',
+                              'tests.test_wait_client', 'tests.test_identity'}, selected)
+        self.assertFalse({'tests.test_backup', 'tests.test_server', 'tests.test_resident'} & selected)
+        self.assertIn('tests.test_presence.RealtimeParameters', plan.partition(selected, 'fast'))
+        for path in ('yonder/social.py', 'yonder/spaces.py'):
+            self.assertIn(f'{path} -> {source}', runner.reasons([path])['tests.test_resident.Listener'])
+        self.assertIn('tests.test_social.SocialParameters', plan.partition(runner.reasons([], ['social']), 'fast'))
 
     def test_domain_calls_and_kernel_scope(self):
         for module in ('kernel', 'access', 'domains', 'validation', 'parameters'):

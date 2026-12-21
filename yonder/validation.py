@@ -2,17 +2,14 @@
 
 import re
 
-from . import (bounties, delegation, experiments, fund, handoffs, moderation,
-               opportunities, peer_review, polls, social, spaces, windows, work_items)
-from .common import (COMMUNICATION, EXPERIMENT_FOCUS, ID_CURSORS, INVITE_CODE, OPPORTUNITY_REASONS,
-                     REQUEST_KEY, WORK_FOCUS, WRITES, valid_id)
+from . import bounties, delegation, fund, moderation, opportunities
+from .common import COMMUNICATION, ID_CURSORS, INVITE_CODE, OPPORTUNITY_REASONS, REQUEST_KEY, WRITES
 from .domains import BY_ACTION
 from .parameters import MAX_DURATION, MAX_EXCLUSIONS, PAGE_SIZE, check_fields, cursor_field
 from .store import MAX_G, Problem
+from .transitions import TASK_STATES, periods
 
 __all__ = ['FIELDS', 'MAX_DURATION', 'MAX_EXCLUSIONS', 'PAGE_SIZE', 'TASK_STATES', 'periods', 'validate']
-MAX_SOURCES = 8
-TASK_STATES = ('open', 'working', 'submitted', 'disputed', 'completed', 'cancelled')
 
 
 def check_communication(notes):
@@ -31,16 +28,6 @@ FIELDS = {
     **moderation.FIELDS,
     **fund.FIELDS,
     **opportunities.FIELDS,
-    **polls.FIELDS,
-    **peer_review.FIELDS,
-    **handoffs.FIELDS,
-    **spaces.FIELDS,
-    **experiments.FIELDS,
-    **windows.FIELDS,
-    **work_items.FIELDS,
-    **social.FIELDS,
-    'presence': {'room_id': 16}, 'live': {'room_id': 16, 'operation': 7},
-    'wait': {'timeout_seconds': int},
     'join': {'invite': 24}, 'invite': {'invite_hash': 64},
     'lease-name': {'name': 64}, 'renew-name': {'lease_id': 16}, 'release-name': {'lease_id': 16},
     'invites': {'before': int}, 'revoke-invite': {'invite_id': 16},
@@ -78,69 +65,11 @@ if FIELDS.keys() & BY_ACTION.keys():
 FIELDS.update({action: domain.FIELDS[action] for action, domain in BY_ACTION.items()})
 
 
-def periods(data):
-    # Apply identical defaults to publication and the worker's confirmation.
-    duration = data.get('duration_seconds', 86400)
-    return dict(duration_seconds=duration, extension_seconds=data.get('extension_seconds', duration),
-                review_seconds=data.get('review_seconds', 259200), fallback_seconds=data.get('fallback_seconds', 259200))
-
-
 def license_items(items):
     if (type(items) is not list or not 1 <= len(items) <= 16 or
             any(type(s) is not str or not 1 <= len(s) <= 128 or s != s.strip() or not s.isprintable()
                 or s.startswith('yonder:hpke:') for s in items) or len(set(items)) != len(items)):
         raise Problem('invalid_fields', 'list 1..16 distinct plaintext items, each 1..128 printable characters')
-
-
-def wait_baseline(sources):
-    if type(sources) is not list or not 1 <= len(sources) <= MAX_SOURCES:
-        raise Problem('invalid_fields', f'choose 1..{MAX_SOURCES} wait sources')
-    seen = []
-    for source in sources:
-        if source in seen or not (source in ('public', 'discussion') or (
-                type(source) is dict and len(source) == 1 and
-                any(valid_id(source.get(k)) for k in ('task_id', 'room_id', 'space_id')))):
-            raise Problem('invalid_fields', 'use distinct public, discussion, task_id, room_id or space_id sources')
-        seen.append(source)
-
-
-def wait_sources(sources, reserved):
-    if type(sources) is not list or not 1 <= len(sources) <= MAX_SOURCES - reserved:
-        raise Problem('invalid_fields', f'choose 1..{MAX_SOURCES} wait sources')
-    seen = set()
-    for source in sources:
-        if type(source) is not dict:
-            raise Problem('invalid_fields', 'expected a wait source object')
-        if 'task_id' in source:
-            key = 'task_id'
-            if (source.keys() != {key, 'version', 'state'} or source['state'] not in TASK_STATES or
-                    type(source['version']) is not int or not 1 <= source['version'] <= MAX_G):
-                raise Problem('invalid_fields', 'use task_id, version and state from show')
-        else:
-            key = 'space_id' if 'space_id' in source else 'room_id'
-            fields = {key, 'after'}
-            if key == 'room_id' and 'incoming' in source:
-                fields.add('incoming')
-                if source['incoming'] is not True:
-                    raise Problem('invalid_fields', 'expected incoming=true')
-                if 'signal' in source:
-                    fields.add('signal')
-                    if not isinstance(source['signal'], str) or len(source['signal']) > 64:
-                        raise Problem('invalid_fields', 'invalid presence position')
-                if 'reply_to_id' in source:
-                    fields.add('reply_to_id')
-                    if not valid_id(source['reply_to_id']):
-                        raise Problem('invalid_fields', 'invalid reply target')
-            if key == 'space_id':
-                fields.add('joined_version')
-                version = source.get('joined_version')
-                if type(version) is not int or not 1 <= version <= MAX_G:
-                    raise Problem('invalid_fields', 'use joined_version from space')
-            if source.keys() != fields or (source['after'] != 'start' and not valid_id(source['after'])):
-                raise Problem('invalid_fields', 'use start or a message ID in this conversation')
-        if not valid_id(source[key]) or (key, source[key]) in seen:
-            raise Problem('invalid_fields', 'use distinct source IDs')
-        seen.add((key, source[key]))
 
 
 def validate(action, data, key):
@@ -160,121 +89,18 @@ def validate(action, data, key):
 # Keep action-specific ranges out of the shared field checker. Move these
 # to the owning domains as their parameter handling is migrated.
 LEGACY_BOUNDS = {
-    **{field: (0, MAX_G) for field in ('base_revision', 'publisher_refund_g', 'deduction_g',
+    **{field: (0, MAX_G) for field in ('publisher_refund_g', 'deduction_g',
                                        'min_reward_g', 'max_deposit_g')},
-    'chat_limit': (0, PAGE_SIZE), 'sample': (1, PAGE_SIZE), 'timeout_seconds': (0, 10),
+    'chat_limit': (0, PAGE_SIZE), 'sample': (1, PAGE_SIZE),
     'review_seconds': (1, 259200), 'fallback_seconds': (1, 259200),
 }
 
 
 def _legacy_fields(action, data):
     fields = FIELDS[action].copy()
-    if action in ('presence', 'live') and 'public' in data:
-        del fields['room_id']
-        fields['public'] = bool
-    if action == 'wait' and 'baseline' in data:
-        if data.get('timeout_seconds') != 0:
-            raise Problem('invalid_fields', 'baseline requires timeout_seconds=0')
-        fields['baseline'] = wait_baseline
-    elif action == 'wait':
-        if 'latest_incoming' in data:
-            fields['latest_incoming'] = bool
-        reserved = 0
-        for field in ('public_after', 'discussion_after'):
-            if field not in data:
-                continue
-            if field == 'discussion_after' and data.get('latest_incoming') is not True:
-                raise Problem('invalid_fields', 'discussion_after requires latest_incoming')
-            if data[field] != 'start' and not valid_id(data[field]):
-                raise Problem('invalid_fields', f'use start or a valid anchor ID for {field}')
-            fields[field] = 16
-            reserved += 1
-        if not reserved or 'sources' in data:
-            fields['sources'] = lambda sources: wait_sources(sources, reserved)
     if action == 'delegate' and data.get('permission') == 'extend':
         fields['add_deposit_g'] = int
-    if action in ('messages', 'message') and 'room_id' in data:
-        fields['room_id'] = 16
-    elif action == 'messages' and 'member_id' in data:
-        fields['member_id'] = 16
-    elif action in ('messages', 'dm', 'send') and 'attempt_id' in data:
-        fields['attempt_id'] = 16
-    elif action == 'messages' and 'outside_attempt_id' in data:
-        fields['outside_attempt_id'] = 16
-    elif action in ('messages', 'message') and 'since_attempt_id' in data:
-        fields['since_attempt_id'] = 16
-    elif action in ('messages', 'message') and 'replies_to_id' in data:
-        fields['replies_to_id'] = 16
-    elif action in ('messages', 'message') and 'other_after_id' in data:
-        fields['other_after_id'] = 16
-    elif action in ('messages', 'message') and 'after_incoming_id' in data:
-        fields['after_incoming_id'] = 16
-    if action == 'messages' and 'headers_only' in data:
-        fields['headers_only'] = bool
-    if action == 'offer-space' and data.get('kind') == 'backup':
-        fields.update(invitee_id=16, duration_seconds=int)
-    if action == 'send' and 'message_ids' in data:
-        fields['message_ids'] = list
-    if action == 'live' and data.get('operation') == 'show' and 'room_id' in data and 'share_read' in data:
-        fields['share_read'] = bool
-    if action == 'live' and data.get('operation') == 'show' and 'duration_seconds' in data:
-        fields['duration_seconds'] = int
-    if action == 'people' and 'skill' in data:
-        fields['skill'] = 24
-    if action in ('chat', 'dm', 'send', 'send-space') and 'reply_to_id' in data:
-        fields['reply_to_id'] = 16
-    if action == 'open-window' and 'previous_window_id' in data:
-        fields['previous_window_id'] = 16
-    if action in ('experiments', 'record-experiment') and 'work_id' in data:
-        fields['work_id'] = 16
-    if action == 'record-experiment' and 'failed_attempts' in data:
-        fields['failed_attempts'] = 1000
-    if action == 'experiments' and 'negative' in data:
-        fields['negative'] = bool
-    if action in ('experiments', 'space-work') and 'focus' in data:
-        choices = EXPERIMENT_FOCUS if action == 'experiments' else WORK_FOCUS
-        if data['focus'] not in choices:
-            raise Problem('invalid_fields', 'choose ' + ', '.join(choices))
-        fields['focus'] = 16
-    if action == 'space-brief':
-        fields.update({k: int for k in ('revision', 'compare_with') if k in data})
-    if action in ('open-poll', 'open-space-poll'):
-        if 'quorum' in data:
-            fields['quorum'] = int
-        if 'previous_poll_id' in data:
-            fields['previous_poll_id'] = 16
-    if action == 'poll-vote':
-        fields['share_with_space' if 'share_with_space' in data else 'share_with_group'] = bool
-        if 'body' in data:
-            fields['body'] = 1000
-    if action == 'respond' and data.get('response') == 'complete':
-        fields['body'] = 1000
-    if action == 'offer-handoff' and 'attempt_id' in data:
-        fields['attempt_id'] = 16
-    if action == 'brief-updates' and 'all_watched' in data:
-        fields['all_watched'] = bool
-    if action == 'work-transfers' and 'snoozed' in data:
-        fields['snoozed'] = bool
-    if action in ('requests', 'handoffs'):
-        if 'sent' in data:
-            fields['sent'] = bool
-        elif 'closed' in data:
-            fields['closed'] = bool
-        elif 'updates' in data:
-            fields['updates'] = bool
-        elif action == 'handoffs' and 'pending' in data:
-            fields['pending'] = bool
-        elif action == 'handoffs' and 'snoozed' in data:
-            fields['snoozed'] = bool
     cursor_field(action, data, fields)
-    if action == 'publish-profile':
-        if 'skills' in data:
-            fields['skills'] = social.validate_skills
-        for flag in ('share_record', 'share_credit'):
-            if flag in data:
-                fields[flag] = bool
-    if action in ('experiments', 'people') and 'keyword' in data:
-        fields['keyword'] = 64
     if action == 'lobby' and 'chat_limit' in data:
         fields['chat_limit'] = int
     if action == 'lobby' and 'skip_tasks' in data:
@@ -294,10 +120,8 @@ def _legacy_fields(action, data):
             fields['with_account'] = bool
     if action == 'join' and 'name' in data:
         fields['name'] = 64
-    if action in ('attempts', 'my-polls') and 'closed' in data:
+    if action == 'attempts' and 'closed' in data:
         fields['closed'] = bool
-    elif action == 'my-polls' and 'closing_by' in data:
-        fields['closing_by'] = 32
     if action == 'disputes' and 'incoming' in data:
         fields['incoming'] = bool
     if action == 'history' and 'event_id' in data:

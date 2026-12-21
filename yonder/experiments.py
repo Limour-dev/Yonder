@@ -2,7 +2,8 @@
 
 from . import spaces
 from .codes import label
-from .common import BASES, EVIDENCE, EXPERIMENT, FINDINGS
+from .common import BASES, EVIDENCE, EXPERIMENT, EXPERIMENT_FOCUS, FINDINGS
+from .parameters import check_fields, cursor_field
 from .store import Problem
 
 TARGET = {'space_id': 16, 'experiment_id': 16}
@@ -19,6 +20,25 @@ BYLINE = 'e.actor AS author_id,e.created_at AS recorded_at'
 FLAGS = '''EXISTS (SELECT 1 FROM experiment_reviews r WHERE r.experiment_id=x.experiment_id) AS has_reviews,
            EXISTS (SELECT 1 FROM experiment_reviews r WHERE r.experiment_id=x.experiment_id
                    AND r.finding=1) AS has_counterexample'''
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action in ('experiments', 'record-experiment') and 'work_id' in data:
+        fields['work_id'] = 16
+    if action == 'record-experiment' and 'failed_attempts' in data:
+        fields['failed_attempts'] = 1000
+    if action == 'experiments':
+        if 'negative' in data:
+            fields['negative'] = bool
+        if 'focus' in data:
+            if data['focus'] not in EXPERIMENT_FOCUS:
+                raise Problem('invalid_fields', 'choose ' + ', '.join(EXPERIMENT_FOCUS))
+            fields['focus'] = 16
+        if 'keyword' in data:
+            fields['keyword'] = 64
+    cursor_field(action, data, fields)
+    check_fields(data, fields)
 
 
 def check_work(db, data):
@@ -39,7 +59,7 @@ def original(db, data):
     return dict(row)
 
 
-def mutate(db, actor, action, data, event):
+def mutate(db, actor, action, data, event, now):
     ref = data['space_id']
     if spaces.current(db, actor, ref)['version'] != data['version']:
         raise Problem(*spaces.CHANGED)
@@ -67,7 +87,7 @@ def matches(alias, fields):
     return ' OR '.join(f'instr(lower({alias}.{field}),lower(?2))' for field in fields)
 
 
-def query(db, actor, action, data, page):
+def query(db, actor, action, data, now, page):
     ref = data['space_id']
     result = dict(space_id=ref, version=spaces.current(db, actor, ref)['version'])
     if action == 'experiment':

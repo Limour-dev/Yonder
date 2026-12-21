@@ -5,6 +5,7 @@ import re
 from . import spaces
 from .codes import CHOICE, RULE
 from .common import deadline_after, epoch_ms, iso_time
+from .parameters import check_fields, cursor_field
 from .social import membership
 from .store import Problem
 
@@ -34,6 +35,26 @@ SUMMARY = '''p.poll_id,p.room_id,p.space_id,p.space_version,c.cancelled_at,p.seq
              (SELECT title FROM spaces WHERE space_id=p.space_id) space_title,
              (SELECT count(*) FROM poll_voters WHERE poll_id=p.poll_id) eligible_count,
              (SELECT count(*) FROM poll_votes WHERE poll_id=p.poll_id) vote_count'''
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action in ('open-poll', 'open-space-poll'):
+        if 'quorum' in data:
+            fields['quorum'] = int
+        if 'previous_poll_id' in data:
+            fields['previous_poll_id'] = 16
+    elif action == 'poll-vote':
+        fields['share_with_space' if 'share_with_space' in data else 'share_with_group'] = bool
+        if 'body' in data:
+            fields['body'] = 1000
+    elif action == 'my-polls':
+        if 'closed' in data:
+            fields['closed'] = bool
+        elif 'closing_by' in data:
+            fields['closing_by'] = 32
+    cursor_field(action, data, fields)
+    check_fields(data, fields)
 
 
 def check_group(db, actor, room):

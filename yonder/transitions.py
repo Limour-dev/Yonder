@@ -9,7 +9,9 @@ from .common import DISPUTE_ACTIONS, deadline_after, encode, epoch_ms
 from .outages import record, tick
 from .opportunities import eligible, open_clock_ok
 from .store import FORBIDDEN, Problem, connect, transfer, uid, utc_now
-from .validation import PAGE_SIZE, periods
+from .parameters import PAGE_SIZE
+
+TASK_STATES = ('open', 'working', 'submitted', 'disputed', 'completed', 'cancelled')
 
 CONFLICT = ('state_changed', 'refresh the task and check its version, terms and attempt', 409)
 MISSING = ('not_found', 'check the task or attempt ID', 404)
@@ -32,6 +34,13 @@ DUE = f'''SELECT d.*,c.reward_g,c.terms,(SELECT worker FROM attempts WHERE id=d.
           FROM ({ACTIVE} AND a.deadline_at<=? ORDER BY a.deadline_at LIMIT ?) d
           JOIN contracts c ON c.task_id=d.task_id AND c.version=d.version
           ORDER BY d.deadline_at'''
+
+
+def periods(data):
+    # Apply identical defaults to publication and the worker's confirmation.
+    duration = data.get('duration_seconds', 86400)
+    return dict(duration_seconds=duration, extension_seconds=data.get('extension_seconds', duration),
+                review_seconds=data.get('review_seconds', 259200), fallback_seconds=data.get('fallback_seconds', 259200))
 
 
 def task_by_id(db, task):

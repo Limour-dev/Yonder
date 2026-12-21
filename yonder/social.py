@@ -5,6 +5,7 @@ import re
 
 from .attempts import closed_counts, worker_credit
 from .common import ID_CURSORS
+from .parameters import PAGE_SIZE, check_fields
 from .store import PUBLIC_ROOM, Problem, uid
 
 FIELDS = {
@@ -33,6 +34,40 @@ ROOMS = f'''SELECT {ROOM_FIELDS},
             {ROOM_FROM}'''
 PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio,p.share_record,p.share_credit
               FROM profiles p LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action in ('messages', 'message'):
+        scopes = ('room_id', 'since_attempt_id', 'replies_to_id', 'other_after_id', 'after_incoming_id')
+        if action == 'messages':
+            scopes += ('member_id', 'attempt_id', 'outside_attempt_id')
+        # Accept at most one scope. Any additional one fails the exact field check.
+        for field in scopes:
+            if field in data:
+                fields[field] = 16
+                break
+        if action == 'messages' and 'headers_only' in data:
+            fields['headers_only'] = bool
+    elif action in ('chat', 'dm', 'send'):
+        if action != 'chat' and 'attempt_id' in data:
+            fields['attempt_id'] = 16
+        if action == 'send' and 'message_ids' in data:
+            fields['message_ids'] = list
+        if 'reply_to_id' in data:
+            fields['reply_to_id'] = 16
+    elif action == 'people':
+        if 'skill' in data:
+            fields['skill'] = 24
+        if 'keyword' in data:
+            fields['keyword'] = 64
+    elif action == 'publish-profile':
+        if 'skills' in data:
+            fields['skills'] = validate_skills
+        for flag in ('share_record', 'share_credit'):
+            if flag in data:
+                fields[flag] = bool
+    check_fields(data, fields)
 
 
 def peer_activity(db, actor, action, data, page, *, queue, sql, params, table, owner, missing):
@@ -208,7 +243,7 @@ def dm_progress(db, actor, room):
         FROM answers''', (room, room, actor)).fetchone()
     return dict(recent_sent=sent, reply_metrics=dict(stats))
 
-def query(db, actor, action, data, now, page, page_size):
+def query(db, actor, action, data, now, page):
     if action == 'profile':
         row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
         if not row:
@@ -310,7 +345,7 @@ def query(db, actor, action, data, now, page, page_size):
         # replies. Anchor a live view at the tail of this same authorized snapshot.
         tail = db.execute('SELECT message_id FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1',
                           (room_id,)).fetchone()
-        return {'room': room, 'items': incoming(db, actor, room, now, page_size),
+        return {'room': room, 'items': incoming(db, actor, room, now, PAGE_SIZE),
                 'latest_message_id': tail[0] if tail else None}
     if scope.get('headers_only'):
         sql, params = HEADERS, [room_id]
@@ -353,7 +388,7 @@ def create_room(db, actor, others, title=None):
     return room
 
 
-def mutate(db, actor, action, data, event, now, page_size):
+def mutate(db, actor, action, data, event, now):
     if action == 'publish-profile':
         record = data.get('share_record', False)
         rating = data.get('share_credit', False)
@@ -395,7 +430,7 @@ def mutate(db, actor, action, data, event, now, page_size):
             # Require the exact oldest prefix. No cursor jumps via history, concurrent
             # acknowledgements, own replies, or new arrivals between fetch and click.
             ids = data['message_ids']
-            rows = incoming(db, actor, room, now, min(page_size, len(ids)))
+            rows = incoming(db, actor, room, now, min(PAGE_SIZE, len(ids)))
             if [row['message_id'] for row in rows] != ids:
                 raise Problem('unread_changed', 'refresh unread and confirm in order', 409)
             seq = rows[-1]['seq']

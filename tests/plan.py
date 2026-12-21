@@ -19,6 +19,7 @@ FAST = {
         'library_boundary.LibraryParameters', 'library_boundary.LibraryTransaction',
         'library.Library', 'market.Market', 'memory.Memory', 'names.Names', 'opportunities.Opportunities',
         'peers.Handoffs', 'peers.PeerReviews', 'penalty.Penalty', 'polls.GroupPolls', 'presence.TemporaryDM',
+        'presence.RealtimeParameters', 'social.SocialParameters',
         'rotate.Rotation', 'service.Operations', 'social.Social', 'spaces.BackupInvitations',
         'spaces.Experiments', 'spaces.Windows', 'spaces.BriefWatches', 'spaces.Spaces',
         'subcontract.Subcontract', 'timed.Timed', 'work_items.WorkItems', 'work_items.WorkReady',

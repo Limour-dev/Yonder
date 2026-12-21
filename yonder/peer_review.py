@@ -2,6 +2,7 @@
 
 from .codes import REVIEW, label
 from .common import deadline_after
+from .parameters import check_fields, cursor_field
 from .social import find_dm, find_message, peer_activity, peer_queue
 from .store import Problem
 
@@ -34,6 +35,19 @@ UPDATES = f'''SELECT * FROM (SELECT {SUMMARY}{HISTORY} JOIN messages m ON m.mess
                              WHERE r.requester_id=?) u
               WHERE u.status NOT IN ('pending','withdrawn') AND NOT EXISTS (
                   SELECT 1 FROM review_checks c WHERE c.request_id=u.request_id AND {label('c.status', REVIEW)}=u.status)'''
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action == 'respond' and data.get('response') == 'complete':
+        fields['body'] = 1000
+    elif action == 'requests':
+        for flag in ('sent', 'closed', 'updates'):
+            if flag in data:
+                fields[flag] = bool
+                break
+    cursor_field(action, data, fields)
+    check_fields(data, fields)
 
 
 def unchecked(db, actor, now, ref):

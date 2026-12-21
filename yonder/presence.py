@@ -6,7 +6,30 @@ import secrets
 
 from . import moderation, social
 from .common import LIVE_OPS, encode
+from .parameters import check_fields
 from .store import Problem
+
+FIELDS = {'presence': {'room_id': 16}, 'live': {'room_id': 16, 'operation': 7}}
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if 'public' in data:
+        del fields['room_id']
+        fields['public'] = bool
+    if action == 'live' and data.get('operation') == 'show':
+        if 'room_id' in data and 'share_read' in data:
+            fields['share_read'] = bool
+        if 'duration_seconds' in data:
+            fields['duration_seconds'] = int
+    check_fields(data, fields)
+
+
+def transient(call, presence):
+    if presence is None:
+        raise Problem('unavailable', 'use a running node', 503)
+    return presence.handle(call.db, call.actor, call.action, call.data, call.key, call.now)
+
 
 MAX_ROOMS = 4096
 MAX_RECEIPTS = 8192

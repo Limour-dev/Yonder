@@ -34,6 +34,19 @@ class BackupInvitations(SpaceTest):
         sent = self.call(self.c, 'use-backup', grant | dict(version=2), key)
         return grant, dict(offer_id=sent['offer_id'])
 
+    def test_wait_rechecks_membership_even_after_a_public_hit(self):
+        baseline = self.read(self.c, 'wait', timeout_seconds=0, baseline=[self.ref])
+        position, = baseline['positions']
+        self.assertEqual(position, dict(joined_version=2, message_id=None))
+        data = dict(timeout_seconds=0, public_after='start', sources=[self.ref | dict(after='start', joined_version=2)])
+        self.call(self.a, 'chat', dict(body='public'))
+        self.assertEqual(self.read(self.c, 'wait', **data)['events'][0]['kind'], 'public')
+        self.call(self.c, 'leave-space', self.ref | dict(version=2))
+        self.reject('not_found', self.c, 'wait', data)
+        offer = self.offer(self.cid, version=3, key='again')
+        self.call(self.c, 'decide-space', offer | dict(response='accept'), 'again')
+        self.reject('cursor_lost', self.c, 'wait', data)
+
     def test_consent_exact_target_once_and_no_extra_access(self):
         self.call(self.b, 'send-space', self.ref | dict(version=2, body='old'))
         for fields in (dict(member_id=self.bid), dict(member_id=self.aid), dict(invitee_id=self.cid),

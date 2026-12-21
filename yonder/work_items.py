@@ -2,7 +2,8 @@
 
 from . import spaces
 from .codes import DECISION, NOTE, PARTNER, WORK
-from .common import deadline_after
+from .common import WORK_FOCUS, deadline_after
+from .parameters import check_fields, cursor_field
 from .store import Problem
 
 TARGET = {'work_id': 16, 'revision': int, 'version': int}
@@ -35,6 +36,18 @@ MAX_LEASE = 7 * 86400  # Trial bound on remaining time, not a limit on voluntary
 MAX_PREREQUISITES = 10  # Bound the direct links returned with one work-item.
 MISSING = ('not_found', 'choose a work item in a current space', 404)
 CHANGED = ('work_changed', 'refresh work-item and check the revision and lease', 409)
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action == 'space-work' and 'focus' in data:
+        if data['focus'] not in WORK_FOCUS:
+            raise Problem('invalid_fields', 'choose ' + ', '.join(WORK_FOCUS))
+        fields['focus'] = 16
+    elif action == 'work-transfers' and 'snoozed' in data:
+        fields['snoozed'] = bool
+    cursor_field(action, data, fields)
+    check_fields(data, fields)
 
 
 def clear_partner(item):

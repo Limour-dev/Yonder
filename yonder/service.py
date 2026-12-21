@@ -5,11 +5,11 @@ from functools import partial
 from random import randrange
 
 from . import (access, arbitration, attempts, bounties, delegation, fund, handoffs, income, jury_pool, kernel, library,
-               experiments, moderation, names, opportunities, peer_review, polls, social, spaces, windows, work_items)
-from .domains import BY_ACTION
+               moderation, names, opportunities, peer_review, polls, social, spaces)
+from .domains import BY_ACTION, TRANSIENT
 from .outages import tick
 from .opportunities import eligible, open_clock_ok, priority_active
-from .common import NAME_WRITES, SOCIAL_WRITES, TRANSITIONS, deadline_after, encode, page_cursor
+from .common import NAME_WRITES, TRANSITIONS, deadline_after, encode, page_cursor
 from .history import transfer_history
 from .store import FORBIDDEN, ISSUANCE, Problem, transfer, uid, utc_now, wallet
 from .transitions import (CONFLICT, MISSING, advance, check_execution_time, check_open_time, checked_task,
@@ -17,7 +17,6 @@ from .transitions import (CONFLICT, MISSING, advance, check_execution_time, chec
                           cancel_task, own_forfeits, next_open_version, task_by_id, visible_task,
                           waiting_terms, license_beneficiary, WEEK)
 from .validation import MAX_DURATION, PAGE_SIZE, periods, validate
-from .waiting import changes as wait_changes
 
 
 def contract_details(db, row):
@@ -69,17 +68,13 @@ def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connect
     parsed = validate(action, data, key)
     return kernel.invoke(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
                          access=access, read=partial(_read, presence=presence), write=_write,
-                         transient=action in ('presence', 'live', 'wait'))
+                         transient=action in TRANSIENT)
 
 
 def _read(call, presence):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
-    if action in ('presence', 'live'):
-        if presence is None:
-            raise Problem('unavailable', 'use a running node', 503)
-        return presence.handle(db, actor, action, data, call.key, now)
-    if action == 'wait':
-        return wait_changes(db, actor, data, presence, now)
+    if action in TRANSIENT:
+        return TRANSIENT[action].transient(call, presence)
     result = query(db, actor, action, data, now)
     if action == 'me':
         result['credential_id'] = call.credential
@@ -111,22 +106,6 @@ def _write(call, event):
         return names.mutate(db, actor, action, data, event, now)
     if action in opportunities.FIELDS:
         return opportunities.mutate(db, actor, action, data, event, now)
-    if action in polls.FIELDS:
-        return polls.mutate(db, actor, action, data, event, now)
-    if action in peer_review.FIELDS:
-        return peer_review.mutate(db, actor, action, data, event, now)
-    if action in handoffs.FIELDS:
-        return handoffs.mutate(db, actor, action, data, event, now)
-    if action in spaces.FIELDS:
-        return spaces.mutate(db, actor, action, data, event, now)
-    if action in experiments.FIELDS:
-        return experiments.mutate(db, actor, action, data, event)
-    if action in windows.FIELDS:
-        return windows.mutate(db, actor, action, data, event, now)
-    if action in work_items.FIELDS:
-        return work_items.mutate(db, actor, action, data, event, now)
-    if action in SOCIAL_WRITES:
-        return social.mutate(db, actor, action, data, event, now, PAGE_SIZE)
     if action in ('rotate', 'enroll-recovery', 'recover', 'revoke-recovery'):
         return access.change_key(db, actor, call.credential, action, data, now)
     return mutate(db, actor, action, data, call.guild, event, now)
@@ -332,22 +311,6 @@ def query(db, actor, action, data, now, funds=None):
         return delegation.query(db, actor, data['before'], now, page, execution_clock_ok)
     if action in fund.FIELDS:
         return fund.query(db, actor, action, data, page)
-    if action in polls.FIELDS:
-        return polls.query(db, actor, action, data, now, page)
-    if action in peer_review.FIELDS:
-        return peer_review.query(db, actor, action, data, now, page)
-    if action in handoffs.FIELDS:
-        return handoffs.query(db, actor, action, data, now, page)
-    if action in spaces.FIELDS:
-        return spaces.query(db, actor, action, data, now, page)
-    if action in experiments.FIELDS:
-        return experiments.query(db, actor, action, data, page)
-    if action in windows.FIELDS:
-        return windows.query(db, actor, action, data, now, page)
-    if action in work_items.FIELDS:
-        return work_items.query(db, actor, action, data, now, page)
-    if action in social.FIELDS:
-        return social.query(db, actor, action, data, now, page, PAGE_SIZE)
     if action == 'me':
         row = db.execute('''SELECT m.id member_id,m.joined_at,i.issuer invited_by
                             FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',

@@ -1,6 +1,25 @@
 """Public discovery, conversation isolation and explicit read boundaries."""
 
+import unittest
+
+from yonder.store import Problem
+from yonder.validation import validate
 from tests.guild import GuildTest, POST
+
+
+class SocialParameters(unittest.TestCase):
+    def test_scopes_are_exclusive_and_ids_are_parsed_once(self):
+        ref = '000000000000000a'
+        for field in ('room_id', 'member_id', 'attempt_id', 'outside_attempt_id', 'since_attempt_id',
+                      'replies_to_id', 'other_after_id', 'after_incoming_id'):
+            data = dict(before=0, headers_only=True, **{field: ref})
+            with self.subTest(field=field):
+                self.assertEqual(validate('messages', data, ''), data | {field: 10})
+                extra = 'room_id' if field != 'room_id' else 'member_id'
+                with self.assertRaises(Problem) as failure:
+                    validate('messages', data | {extra: ref}, '')
+                self.assertEqual(failure.exception.code, 'invalid_fields')
+        self.assertEqual(validate('messages', {'before': 0}, ''), {'before': 0})
 
 
 class Social(GuildTest):
@@ -500,6 +519,24 @@ class Social(GuildTest):
         self.assertEqual(reply['body'], 'own reply')
         self.assertNotIn('attempt_id', reply)
         self.assertEqual(reply['reply_to_id'], current_note['message_id'])
+
+    def test_reply_and_ack_are_atomic_across_devices(self):
+        first = self.call(self.a, 'dm', dict(member_id=self.bid, body='one'))
+        ref = dict(room_id=first['room_id'])
+        reply = ref | dict(body='reply', message_ids=[first['message_id']])
+        # A failed reply lookup must roll back the read mark, too.
+        other = self.call(self.a, 'chat', dict(body='public'))
+        self.reject('not_found', self.b, 'send', reply | dict(reply_to_id=other['message_id']))
+        self.assertEqual(self.read(self.b, 'inbox', before=0)['total_unread'], 1)
+        reply['reply_to_id'] = first['message_id']
+        devices = [(self.b, 'send', reply, key) for key in ('phone', 'desktop')]
+        results = self.race(*devices)
+        self.assertEqual(results.count('unread_changed'), 1)
+        winner = 1 - results.index('unread_changed')
+        self.assertEqual(self.call(*devices[winner]), results[winner])
+        self.assertEqual(self.read(self.b, 'inbox', before=0)['total_unread'], 0)
+        self.assertEqual([m['message_id'] for m in self.read(self.a, 'unread', **ref)['items']],
+                         [results[winner]['message_id']])
 
     def test_ack_exact_oldest_prefix_with_own_replies_and_late_arrivals(self):
         data = {'title': 'review', 'member_ids': [self.bid, self.cid]}

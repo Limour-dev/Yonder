@@ -3,6 +3,7 @@
 from . import spaces
 from .codes import STOP
 from .common import deadline_after
+from .parameters import check_fields, cursor_field
 from .store import Problem
 
 FIELDS = {
@@ -25,6 +26,14 @@ SUMMARY = '''w.window_id,w.title,w.consent_until,w.window_seconds,s.opened_at,s.
 VISIBLE = ''' FROM space_windows w JOIN space_members m USING(space_id)
               LEFT JOIN window_starts s USING(window_id) LEFT JOIN window_stops t USING(window_id)
               WHERE m.member_id=? AND m.joined_version<=w.version'''
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action == 'open-window' and 'previous_window_id' in data:
+        fields['previous_window_id'] = 16
+    cursor_field(action, data, fields)
+    check_fields(data, fields)
 
 
 def classify(item, now):

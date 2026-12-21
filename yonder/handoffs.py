@@ -2,6 +2,7 @@
 
 from .codes import DECISION, label
 from .common import deadline_after
+from .parameters import check_fields, cursor_field
 from .social import attempt_peer, peer_activity, peer_queue
 from .store import Problem
 
@@ -32,6 +33,19 @@ REMINDERS = f''' FROM ({HISTORY} WHERE h.recipient_id=?) i
                  WHERE i.status='pending' '''
 DUE = REMINDERS + 'AND s.snoozed_until IS NULL'
 SNOOZED = REMINDERS + 'AND s.snoozed_until IS NOT NULL'
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action == 'offer-handoff' and 'attempt_id' in data:
+        fields['attempt_id'] = 16
+    elif action == 'handoffs':
+        for flag in ('sent', 'closed', 'updates', 'pending', 'snoozed'):
+            if flag in data:
+                fields[flag] = bool
+                break
+    cursor_field(action, data, fields)
+    check_fields(data, fields)
 
 
 def unchecked(db, actor, now, ref):

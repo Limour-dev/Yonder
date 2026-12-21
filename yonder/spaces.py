@@ -4,8 +4,9 @@ from difflib import unified_diff
 
 from .codes import OFFER
 from .common import deadline_after
+from .parameters import check_fields, cursor_field
 from .social import membership
-from .store import Problem
+from .store import MAX_G, Problem
 
 FIELDS = {
     'create-space': {'room_id': 16, 'title': 48},
@@ -26,6 +27,20 @@ MAX_SEATS = 32  # Includes pending invitations; keeps the roster and outgoing li
 MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 404)
 CHANGED = ('space_changed', 'refresh the roster and pending offers', 409)
 WATCH_MISSING = ('not_found', 'refresh brief-updates or space-brief', 404)
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action == 'offer-space' and data.get('kind') == 'backup':
+        fields.update(invitee_id=16, duration_seconds=int)
+    elif action == 'send-space' and 'reply_to_id' in data:
+        fields['reply_to_id'] = 16
+    elif action == 'space-brief':
+        fields.update({k: int for k in ('revision', 'compare_with') if k in data})
+    elif action == 'brief-updates' and 'all_watched' in data:
+        fields['all_watched'] = bool
+    cursor_field(action, data, fields)
+    check_fields(data, fields, bounds={'base_revision': (0, MAX_G)})
 
 
 def current(db, actor, ref):

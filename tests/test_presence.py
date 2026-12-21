@@ -4,6 +4,7 @@ import asyncio
 import re
 import subprocess
 import sys
+import unittest
 from unittest.mock import patch
 
 from tests.client import ClientCase
@@ -14,6 +15,28 @@ from yonder.presence import MINUTE, Presence
 from yonder.server import GuildServer
 from yonder.service import execute
 from yonder.store import Problem, connect
+from yonder.validation import validate
+
+
+class RealtimeParameters(unittest.TestCase):
+    def test_wait_reserved_sources_and_nested_anchors(self):
+        sources = [dict(room_id=f'{n:016x}', incoming=True, after='start') for n in range(1, 8)]
+        data = dict(timeout_seconds=10, public_after='start', sources=sources[:6],
+                    discussion_after='start', latest_incoming=True)
+        self.assertEqual(validate('wait', data, ''), data)
+        for extra in (dict(sources=sources), dict(timeout_seconds=11), dict(baseline=['public']),
+                      dict(sources=[sources[0], sources[0]]), dict(sources=[dict(room_id='bad', after='start')])):
+            with self.subTest(extra=extra), self.assertRaises(Problem):
+                validate('wait', data | extra, '')
+
+    def test_live_key_and_read_sharing_are_scoped(self):
+        show = dict(room_id='0000000000000001', operation='show', share_read=True)
+        self.assertEqual(validate('live', show, 'position')['room_id'], 1)
+        for data, key, code in ((show, '', 'invalid_key'), (show | dict(operation='hide'), 'k', 'invalid_fields'),
+                                (dict(public=True, operation='show', share_read=True), 'k', 'invalid_fields')):
+            with self.subTest(data=data), self.assertRaises(Problem) as failure:
+                validate('live', data, key)
+            self.assertEqual(failure.exception.code, code)
 
 
 class TemporaryDM(GuildTest):
