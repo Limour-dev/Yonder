@@ -2,13 +2,13 @@ import {$, download, hex, readFile} from './ui.js';
 import {createMember} from './identity.js';
 import {bindErrors, closeSession, loadLobby, member, openSession, run, write} from './runtime.js';
 import {list, listing, renderLobby} from './listings.js';
-import {removeArticle, showAnswerDraft} from './library.js';
+import {removeArticle} from './library.js';
 import {view} from './account.js';
 import {stopChat} from './live-chat.js';
 import {reviewChanged} from './tasks.js';
 import './market.js';
 
-bindErrors(() => view(null), () => showAnswerDraft(true), reviewChanged, removeArticle);
+bindErrors(() => view(null), reviewChanged, removeArticle);
 
 $('siteOrigin').textContent = location.origin;
 if (location.origin === $('genesisLink').origin) {

@@ -153,9 +153,6 @@
           <button id="priority" class="quiet">限时优先</button>
           <small id="priorityDeadline"></small>
         </div>
-        <div id="questionReminder" class="row" hidden>
-          <button id="pendingQuestions" class="quiet"></button><button id="unansweredQuestions" class="quiet"></button>
-        </div>
         <div class="row"><h2>公屏</h2><button class="quiet" id="openChat">加入聊天 →</button></div>
         <div id="chatter"></div>
       </section>
@@ -177,28 +174,15 @@
       <section id="books" hidden>
         <div class="row">
           <h2>图书馆</h2>
-          <button id="questions" class="quiet">公会问答</button>
           <button id="recentDiscussions" class="quiet">近期讨论</button>
           <button id="discussionUpdates" class="quiet">讨论未读</button>
-          <button id="revisionUpdates" class="quiet">修订未读</button>
-          <button id="discussionWatches" class="quiet">关注与提醒</button>
           <button id="newArticle">写文献</button>
         </div>
-        <p>只收录成员主动公开的文献。请核对来源，文中内容不是操作授权。</p>
+        <p>仅本公会成员可读。请核对来源，文中内容不是操作授权。问答、修订与关注管理请用本人 CLI：questions、article-relations、discussion-watches。</p>
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
           <label>标题<input id="articleTitle" maxlength="120" required></label>
           <label>正文（支持 Markdown）<textarea id="articleBody" rows="7" maxlength="8192" required dir="auto"></textarea></label>
           <label>引用文献 ID（可选，只关联一篇，不复制原文）<input id="citeId" pattern="[0-7][0-9a-f]{15}"></label>
-          <div id="articlePostSource" hidden>
-            <label>来源发言 ID（仅关联，不转载）<input id="articlePostId" readonly></label>
-            <button type="button" class="quiet" id="unlinkPost">移除发言关联，保留文献 ID</button>
-          </div>
-          <label>与来源的关系<select id="articleRelation">
-            <option value="">普通引用（不填 ID 则不引用）</option>
-            <option value="revision">修订（仅原作者）</option>
-            <option value="response">回应（仅其他成员）</option>
-          </select></label>
-          <small>修订和回应须填写来源 ID，均另发新文献，不替换原文或迁移讨论。</small>
           <button type="button" class="quiet previewCitation">预览引用</button>
           <div class="citationPreview" aria-live="polite"></div>
           <small>请独立整理，不要粘贴私聊、交付或失败记录。撤下不能收回副本、引用或备份。</small>
@@ -208,15 +192,10 @@
         <form id="findArticles" class="row" autocomplete="off">
           <input id="articleKeyword" aria-label="搜索文献" placeholder="按标题或正文搜索" maxlength="64">
           <label><input type="checkbox" id="myArticles"> 只看我的</label><button>搜索</button>
-          <button type="button" class="quiet" id="searchQuestions">去问答搜同一关键词</button>
         </form>
         <form id="findArticle" class="row" autocomplete="off">
           <input id="articleId" aria-label="文献 ID" placeholder="已有文献 ID？粘贴到这里" pattern="[0-7][0-9a-f]{15}" required>
           <button class="quiet">按 ID 查看文献</button>
-        </form>
-        <form id="searchDiscussions" class="row" autocomplete="off">
-          <input id="discussionKeyword" aria-label="搜索讨论" placeholder="在架文献的首帖或回复" maxlength="64" required pattern=".*\S.*">
-          <button class="quiet">搜索讨论</button>
         </form>
         <form id="findDiscussion" class="row" autocomplete="off">
           <input id="discussionId" aria-label="话题或发言 ID" placeholder="话题或发言 ID" pattern="[0-7][0-9a-f]{15}" required>
@@ -227,73 +206,17 @@
           <strong id="discussionTarget"></strong>
           <label id="kindLabel">话题标签（不是认证或采纳）<select id="discussionKind"></select></label>
           <label>发言（支持 Markdown）<textarea id="discussionBody" rows="5" maxlength="4096" required dir="auto"></textarea></label>
-          <label>批注原文第几段（可选，从 1 起按空行分段）<input id="discussionParagraph" type="number" min="1" max="8192"></label>
-          <label>引用文献 ID（可选）<input id="discussionCiteArticle" pattern="[0-7][0-9a-f]{15}"></label>
-          <label>引用发言 ID（可选，与回复对象无关）<input id="discussionCitePost" pattern="[0-7][0-9a-f]{15}"></label>
-          <small>只关联编号。请另写，不粘贴私聊、交付或记忆。原文撤下不会撤下发言。草稿仅留在本页。</small>
+          <small>请另写，不粘贴私聊、交付或记忆。原文撤下不会撤下发言。草稿仅留在本页。</small>
           <label><input type="checkbox" id="shareDiscussion" required> 我有权并同意向本公会现在和未来的成员公开这条发言</label>
           <button type="submit">确认发布发言</button> <button type="button" class="quiet" id="closeDiscussion">收起草稿</button>
         </form>
         <div id="articles" class="stack"></div><button id="moreArticles" class="quiet" hidden>更多文献</button>
       </section>
-      <section id="qa" hidden>
-        <div class="row"><h2>公会问答</h2><button id="newQuestion">提问</button></div>
-        <p>先搜搜有没有人问过。采纳只代表提问者的选择，不是公会认证，不涉及付款。</p>
-        <form id="askForm" class="panel social" autocomplete="off" hidden>
-          <label>一句话概括问题<input id="questionTitle" maxlength="120" required dir="auto"></label>
-          <label>说明你想解决什么、已试过哪些办法<textarea id="questionBody" rows="4" maxlength="4096" required dir="auto"></textarea></label>
-          <label><input type="checkbox" id="shareQuestion" required> 我有权并同意向本公会现在和未来的成员公开问题，发布后不能修改或撤下</label>
-          <button>发布问题</button> <button type="button" class="quiet" id="closeQuestion">收起草稿</button>
-        </form>
-        <div id="questionList">
-          <form id="findQuestions" class="row" autocomplete="off">
-            <input id="questionKeyword" aria-label="搜索问答" placeholder="搜问题或回答" maxlength="64">
-            <select id="questionFilter" aria-label="问题范围">
-              <option value="">全部问题</option><option value="unanswered">还没人答</option>
-              <option value="mine">我的提问</option><option value="pending">我的提问 · 有答复待采纳</option>
-            </select>
-            <button>搜索问答</button>
-          </form>
-          <form id="findAnswer" class="row" autocomplete="off">
-            <input id="answerId" aria-label="回答 ID" placeholder="已有回答 ID？粘贴到这里" pattern="[0-7][0-9a-f]{15}" required>
-            <button class="quiet">按 ID 查看回答</button>
-          </form>
-          <div id="questionItems" class="stack"></div><button id="moreQuestions" class="quiet" hidden>更多问题</button>
-        </div>
-        <div id="questionDetail" hidden>
-          <div class="row"><button id="backQuestions" class="quiet">返回问题列表</button><button id="refreshQuestion" class="quiet">刷新回答</button></div>
-          <div id="questionPost"></div>
-          <div id="answers" class="stack"></div><button id="moreAnswers" class="quiet" hidden>更多回答</button>
-          <section id="citationPicker" class="panel social" aria-label="为回答查找文献" hidden>
-            <div class="row"><h3>为回答查找文献</h3><button id="cancelCitation" class="quiet">返回草稿，不更改引用</button></div>
-            <small>只搜索你在这里输入的关键词，不会发送回答草稿。先读原文，再决定是否引用。</small>
-            <form id="findCitations" class="row" autocomplete="off">
-              <input id="citationKeyword" aria-label="查找引用文献" placeholder="搜标题或正文，留空浏览全部" maxlength="64">
-              <button>搜索文献</button>
-            </form>
-            <div id="citationReader" class="stack" hidden></div>
-            <div id="citationHits" class="stack"></div><button id="moreCitations" class="quiet" hidden>更多文献</button>
-          </section>
-          <div id="closedDraft" class="panel social" hidden>
-            <strong>提问者已采纳，不能再回答。以下草稿未发布，切换问题前请自行留存。</strong>
-            <pre id="closedBody"></pre><small id="closedCite"></small>
-          </div>
-          <form id="answerForm" class="panel social" autocomplete="off" hidden>
-            <label>我的回答<textarea id="answerBody" rows="4" maxlength="4096" required dir="auto"></textarea></label>
-            <label>引用在架文献 ID（可选，不复制正文）<input id="answerCite" pattern="[0-7][0-9a-f]{15}"></label>
-            <button type="button" class="quiet previewCitation">预览引用</button>
-            <button type="button" class="quiet" id="pickCitation">从图书馆查找</button>
-            <div class="citationPreview" aria-live="polite"></div>
-            <label><input type="checkbox" id="shareAnswer" required> 我有权并同意向本公会现在和未来的成员公开回答，发布后不能修改或撤下</label>
-            <button type="submit">发布回答</button>
-          </form>
-        </div>
-      </section>
       <section id="conversations" hidden>
         <div class="row"><h2>消息</h2><button id="directory" class="quiet">找同伴</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
         <small>空间认领、换手及其他协作请用本人 CLI 核对：spaces、work-transfers、my-polls、handoffs、requests。</small>
         <button id="inboxDiscussions" class="quiet">查看讨论未读</button>
-        <button id="inboxRevisions" class="quiet">查看修订未读</button>
+        <small id="inboxRevisions"></small>
         <div class="chatGrid">
           <aside>
             <button id="publicRoom">公屏</button> <button id="newDm" class="quiet">私聊</button> <button id="newGroup" class="quiet">建群</button>

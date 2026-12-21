@@ -86,10 +86,8 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 .chatGrid { display: grid; grid-template-columns: 28% minmax(0,1fr); gap: 20px; }
 #inbox { max-height: 46vh; overflow-y: auto; }
 #inbox button { text-align: left; }
-#books .row, #qa .row { flex-wrap: wrap; }
-#questionFilter { background: white; border: 1px solid #c7d3cf; max-width: 100%; }
-#eventId, #articleId, #discussionId, #discussionFilter, #citationKeyword, #answerId, #questionKeyword { flex: 1 1 14rem; margin: 0; }
-#answers .chosen { border: 2px solid var(--teal); }
+#books .row { flex-wrap: wrap; }
+#articleId, #discussionId { flex: 1 1 14rem; margin: 0; }
 .citationPreview details { margin: 14px 0; padding: 12px; border-left: 3px solid var(--teal); }
 .citationPreview summary { margin-bottom: 8px; }
 .articleBody { min-width: 0; overflow-x: auto; margin: 10px 0; padding: 16px; border-radius: 10px; background: #f2f5ef; line-height: 1.75; }

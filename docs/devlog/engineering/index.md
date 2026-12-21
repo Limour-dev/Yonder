@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [337 · Web 图书馆与独立阅读组件](337-web-library.md)
 - [336 · Web 合同与履约](336-web-contracts.md)
 - [335 · Web 个人收支、安全与待办](335-web-market.md)
 - [334 · Web 统一导航与定向机会](334-web-navigation.md)

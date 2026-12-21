@@ -23,10 +23,10 @@ function view(id) {
   $('market').hidden = id !== 'market';
   for (const tab of ['delegations', 'reports']) $(tab).classList.remove('active');
   $('pageStatus').hidden = $('detailPreview').hidden = true;
-  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations']) $(section).hidden = section !== id;
+  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'conversations']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
   $('talk').classList.toggle('active', id === 'conversations' || id === 'community');
-  $('library').classList.toggle('active', id === 'books' || id === 'qa');
+  $('library').classList.toggle('active', id === 'books');
   $('board').classList.toggle('active', id === 'listing' && ['list', 'opportunities'].includes(listing));
   const jobs = ['postings', 'reviews', 'outcomes', 'work', 'deliveries', 'disputes', 'attempts'];
   const current = id === 'listing' ? (listing === 'closed' ? 'attempts' : listing) : null;

@@ -43,6 +43,7 @@ class Web(ClientCase):
                 if '/' + name not in seen:
                     pending.add('/' + name)
         self.assertIn('/identity.js', seen)
+        self.assertIn('/reader.js', seen)
 
     def test_web_requires_local_host_same_origin_and_member(self):
         self.assertEqual(self.http('/', headers={'Host': 'other.example'})[0], 403)

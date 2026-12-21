@@ -4,10 +4,9 @@ import {loadMember} from './identity.js';
 
 export {active, api, finish, hold, member, notice, pageRead, pending, preview, remember, run, socialButton, write};
 
-let closePreview, closeAnswer, invalidateReview, invalidateSource;
-export function bindErrors(onUnauthorized, onAnswerClosed, onReviewChanged, onMissingSource) {
+let closePreview, invalidateReview, invalidateSource;
+export function bindErrors(onUnauthorized, onReviewChanged, onMissingSource) {
   closePreview = onUnauthorized;
-  closeAnswer = onAnswerClosed;
   invalidateReview = onReviewChanged;
   invalidateSource = onMissingSource;
 }
@@ -35,7 +34,6 @@ export function unlockAfterReceipt() {
 
 const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效、已使用或已撤回',
   invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
-  invalid_paragraph: '段号超出本文范围。请核对原文 ID 和段落总数。',
   invalid_name: '请使用可见字符，不能使用成员 ID 格式', name_taken: '昵称已被租用，请换一个或留空加入',
   lease_changed: '租约已变化，请刷新昵称租约', too_early: '到期前最后 7 天才能续约',
   unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写 1 至 15 位其他公会成员的完整 ID',
@@ -141,45 +139,28 @@ async function api(action, data = {}, key) {
     if (action === 'post' && data.target_member_id && result.error === 'invalid_fields') {
       throw Error('请核对委托条款，指定成员须使用本公会其他成员的 ID。');
     }
-    if (['profile', 'article', 'article-relations', 'discussion-links', 'article-draft'].includes(action) && result.error === 'not_found') return null;
+    if (['profile', 'article'].includes(action) && result.error === 'not_found') return null;
     if (action === 'show' && result.error === 'not_found') {
       pages.delete(`show:${data.task_id}`);
       $('detailPreview').hidden = true;
       throw Error('委托不存在或当前不可见，执行和待验收期间仅双方可查看。', {cause: 'task_hidden'});
     }
-    if (['watch-article', 'watch-discussion'].includes(action)) {
-      if (result.error === 'state_changed') throw Error('已关注，请到「关注与提醒」核对。');
-      if (result.error === 'not_found') throw Error('未关注。请核对原文是否仍在架。');
-    }
     if (action.includes('discuss') && result.error === 'not_found') {
       if (action === 'discussions') return null; // The article has left the library.
-      if (action === 'drop-discussion-watch') throw Error('这次关注已失效，请重新打开「关注与提醒」核对。');
       if (action === 'mark-discussion') throw Error('该发言已不在未读中，请刷新本话题未读，核对其他端已确认的位置。');
       if (action === 'withdraw-discussion-post') throw Error('请核对发言是否仍可见且由本人发布。');
-      if (key) throw Error('未发布。请刷新核对原文、回复对象及引用是否仍可见。');
+      if (key) throw Error('未发布。请刷新核对原文和回复对象是否仍可见。');
       throw Error('未找到话题或发言，请核对本公会的编号和查询类型。');
     }
     if ((action === 'message' || data.reply_to_id) && result.error === 'not_found') {
       throw Error('本会话中找不到原消息，请核对会话和消息编号。');
     }
-    if (action === 'read-answer' && result.error === 'not_found') throw Error('未找到回答，请核对本公会的回答 ID。');
     if (result.error === 'state_changed' && ['accept', 'dispute'].includes(action)) {
       invalidateReview(data.attempt_id);
       throw Error('本轮状态已变化，本次操作未生效。请刷新详情，核对异议或结案事件。');
     }
-    if (action === 'answer' && result.error === 'state_changed') {
-      closeAnswer();
-      throw Error('提问者已采纳，回答未发布。可刷新回答查看结果。');
-    }
-    if (action === 'mark-revision' && result.error === 'not_found') {
-      throw Error('修订已在别处确认或已撤下，请刷新「修订未读」核对。');
-    }
-    if (action === 'publish-article' && data.relation && result.error === 'forbidden') {
-      throw Error('未发布。只有原作者能另发修订，其他成员可以另写回应。请核对来源和关系。');
-    }
-    if (['publish-article', 'withdraw-article', 'answer'].includes(action) && result.error === 'not_found') {
-      if (data.cite_id) invalidateSource(data.cite_id, data.cite_post_id);
-      if (data.cite_post_id) throw Error('未发布。来源发言或原文已撤下，请重新核对来源。');
+    if (['publish-article', 'withdraw-article'].includes(action) && result.error === 'not_found') {
+      invalidateSource(data.cite_id || data.article_id);
       throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
     }
     throw Error(errors[result.error] || `${result.error}: ${result.hint}`);

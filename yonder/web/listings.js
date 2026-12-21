@@ -72,10 +72,9 @@ function quickLinks(snapshot) {
     button.onclick = () => $(id).click();
     links.append(button);
   }
-  const {review_counts, delivery_counts, questions} = snapshot;
+  const {review_counts, delivery_counts} = snapshot;
   shortcut('reviews', review_counts.submitted + review_counts.disputed);
   shortcut('disputes', delivery_counts.disputed);
-  shortcut('pendingQuestions', questions.pending);
   if (!$('invite').hidden && !snapshot.tasks.items.length) shortcut('invite', true);
 }
 
@@ -117,12 +116,6 @@ function renderLobby(snapshot) {
   renderDirected(snapshot.opportunities);
   renderClaimReminders(snapshot.review_windows);
   renderCollaboration(snapshot);
-  const {pending, unanswered} = snapshot.questions;
-  $('questionReminder').hidden = !pending && !unanswered;
-  $('pendingQuestions').hidden = !pending;
-  $('pendingQuestions').textContent = `我的提问 · ${pending} 题有答复待采纳`;
-  $('unansweredQuestions').hidden = !unanswered;
-  $('unansweredQuestions').textContent = `公会还有 ${unanswered} 题没人答 →`;
   quickLinks(snapshot);
   const {total, first} = snapshot.work;
   const reminder = $('workReminder');
@@ -174,7 +167,7 @@ async function list(action, before = 0, filters = {}) {
     if (lobby && !stale) return renderLobby(page);
     if (lobby) {
       $('quickLinks').replaceChildren();
-      for (const id of ['directed', 'claimReminders', 'cliReminders', 'workReminder', 'questionReminder']) $(id).hidden = true;
+      for (const id of ['directed', 'claimReminders', 'cliReminders', 'workReminder']) $(id).hidden = true;
       $('chatter').replaceChildren(...(page?.chat.public ?? []).map(item => chatLine(item)));
     }
     renderList(action, before, (lobby ? page?.tasks : page) ?? {items: []}, filters, stale);

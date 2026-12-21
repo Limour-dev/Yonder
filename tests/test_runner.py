@@ -133,7 +133,7 @@ class Selection(unittest.TestCase):
                 worker.assert_not_called()
             return stderr.getvalue()
 
-        focused = preview('yonder/web/discussions.js', 'yonder/web/library.js', 'tests/web-smoke/skill.mjs')
+        focused = preview('yonder/web/discussions.js', 'yonder/web/library.js', 'yonder/web/reader.js', 'tests/web-smoke/skill.mjs')
         self.assertIn('--test-concurrency=1', focused)
         self.assertCountEqual(re.findall(r'tests/web-smoke/([\w-]+)\.mjs', focused),
                               ['journey', 'navigation', 'library', 'realtime'])
