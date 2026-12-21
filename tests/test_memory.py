@@ -47,6 +47,19 @@ class Memory(GuildTest):
             self.assertEqual(db.execute('SELECT count(*) FROM memories').fetchone()[0], 0)
             self.assertNotIn(op[2]['ciphertext'], str([tuple(r) for r in db.execute('SELECT * FROM events')]))
 
+    def test_rotation_blocks_old_reads_and_replays_but_keeps_owner(self):
+        op = save(self.b)
+        receipt = self.call(*op)
+        mid = op[-1]
+        self.reject('invalid_key', self.b, 'forget-memory', dict(memory_id=mid), 'other')
+        old = self.read(self.b, 'me')['credential_id']
+        self.call(self.b, 'rotate', dict(credential_id=old, new_key_hash=self.c))
+        self.reject('unauthorized', *op)
+        self.reject('unauthorized', self.b, 'read-memory', dict(memory_id=mid))
+        self.assertEqual(self.call(self.c, *op[1:]), receipt)
+        self.assertEqual(self.read(self.c, 'read-memory', memory_id=mid)['ciphertext'], op[2]['ciphertext'])
+        self.assertEqual(self.listing(self.c)['usage']['items'], 1)
+
     def test_quota_boundary_and_paging(self):
         for size in [28, 32769]:
             self.reject('invalid_ciphertext', *save(self.b, size=size))

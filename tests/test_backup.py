@@ -17,7 +17,7 @@ from unittest.mock import patch
 from tests import backup
 from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import GuildTest, POST, key_hash
-from yonder import audit, server, service, store, transitions
+from yonder import audit, server, kernel, store, transitions
 from yonder.common import digest, invite_code, wire_ids
 
 
@@ -141,7 +141,7 @@ class AccessRecovery(BackupWindow):
         event = '6' * 16
 
         def join():
-            with patch.object(service, 'uid', return_value=int(event, 16)):
+            with patch.object(kernel, 'uid', return_value=int(event, 16)):
                 self.call(self.c, 'join', invite)
             return self.now
 
@@ -156,7 +156,7 @@ class AccessRecovery(BackupWindow):
         revocation = '7' * 16
 
         def change_access():
-            with patch.object(service, 'uid', return_value=int(revocation, 16)):
+            with patch.object(kernel, 'uid', return_value=int(revocation, 16)):
                 self.call(self.a, 'revoke-invite', {'invite_id': invite})
             self.call(self.a, 'rotate', dict(credential_id=old, new_key_hash=self.c))
             return self.now

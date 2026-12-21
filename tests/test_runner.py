@@ -160,6 +160,21 @@ class Selection(unittest.TestCase):
         self.assertLessEqual({'tests.test_cooperation', 'tests.test_spaces.Experiments'},
                              runner.affected(['yonder/library.py']))
 
+    def test_domain_calls_and_kernel_scope(self):
+        for module in ('kernel', 'access', 'domains', 'validation', 'parameters'):
+            self.assertEqual(runner.affected([f'yonder/{module}.py']), runner.ALL)
+        library = runner.affected(['yonder/library.py'])
+        self.assertLessEqual({'tests.test_library_boundary', 'tests.test_skill.LibrarySkill',
+                              'tests.test_identity', 'tests.test_resident.Listener.test_listener_discussion_notices',
+                              'tests.test_peers.Handoffs.test_reading_a_source_still_requires_its_own_grant'}, library)
+        self.assertFalse({'tests.test_audit', 'tests.test_backup', 'tests.test_skill'} & library)
+        self.assertLessEqual({'tests.test_library_boundary.LibraryParameters',
+                              'tests.test_library_boundary.LibraryTransaction'}, set(plan.partition(library, 'fast')))
+        self.assertIn('tests.test_library_boundary.LibraryTransaction', runner.affected(['tests/guild.py']))
+        memory = runner.affected(['yonder/memory.py'])
+        self.assertIn('tests.test_memory', memory)
+        self.assertNotIn('tests.test_library_boundary', memory)
+
     def test_shared_or_unknown_code_expands_scope(self):
         audited = ('yonder/income.py', 'yonder/fund.py', 'yonder/delegation.py', 'yonder/bounties.py', 'yonder/moderation.py')
         for path in ('tests/contracts.py', 'tests/guild.py', 'yonder/opportunities.py', *audited):

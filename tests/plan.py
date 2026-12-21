@@ -16,6 +16,7 @@ FAST = {
         'dispute.Dispute', 'dispute.SettlementCompetition', 'dispute.ReviewWindow', 'dispute.ReviewCompetition',
         'eligibility.Eligibility', 'extend.Extend', 'fund.Fund', 'income.Income', 'income.NoAwardIncome',
         'income.NoAwardGiving', 'income.CoincidentLimits', 'income.Thresholds', 'income.Giving',
+        'library_boundary.LibraryParameters', 'library_boundary.LibraryTransaction',
         'library.Library', 'market.Market', 'memory.Memory', 'names.Names', 'opportunities.Opportunities',
         'peers.Handoffs', 'peers.PeerReviews', 'penalty.Penalty', 'polls.GroupPolls', 'presence.TemporaryDM',
         'rotate.Rotation', 'service.Operations', 'social.Social', 'spaces.BackupInvitations',

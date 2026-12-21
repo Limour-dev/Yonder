@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [325 · 服务调用内核、图书馆与私人记忆](325-service-kernel.md)
 - [324 · 独立 Skill 场景与 Web 选测](324-skill-web.md)
 - [323 · CLI 请求、展示和传输边界](323-cli-boundaries.md)
 - [322 · 运行器决策与投递边界](322-resident-boundaries.md)

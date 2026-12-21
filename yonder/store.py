@@ -187,6 +187,9 @@ def backup(directory: Path, target: Path):
         publish_copy(path, target)
 
 
+FORBIDDEN = ('forbidden', 'check your role in this operation', 403)
+
+
 class Problem(Exception):
     def __init__(self, code, hint, status=400):
         super().__init__(code)

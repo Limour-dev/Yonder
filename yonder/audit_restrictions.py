@@ -7,7 +7,7 @@ from .audit_checks import Records, require
 from .codes import SCOPE
 from .common import deadline_after
 from .store import request_digest
-from .validation import MAX_DURATION
+from .parameters import MAX_DURATION
 
 
 DECISIONS = ('report', 'restrict', 'dismiss-report', 'appeal-restriction', 'lift-restriction')

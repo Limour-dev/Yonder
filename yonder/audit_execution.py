@@ -8,7 +8,7 @@ from .codes import PERMISSION
 from .common import deadline_after, encode
 from .store import request_digest
 from .outages import tick
-from .validation import MAX_DURATION
+from .parameters import MAX_DURATION
 
 
 RECORDS = {

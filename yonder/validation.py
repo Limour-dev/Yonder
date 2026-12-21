@@ -2,15 +2,15 @@
 
 import re
 
-from . import (bounties, delegation, experiments, fund, handoffs, library, memory, moderation,
+from . import (bounties, delegation, experiments, fund, handoffs, moderation,
                opportunities, peer_review, polls, social, spaces, windows, work_items)
 from .common import (COMMUNICATION, EXPERIMENT_FOCUS, ID_CURSORS, INVITE_CODE, OPPORTUNITY_REASONS,
                      REQUEST_KEY, WORK_FOCUS, WRITES, valid_id)
+from .domains import BY_ACTION
+from .parameters import MAX_DURATION, MAX_EXCLUSIONS, PAGE_SIZE, check_fields, cursor_field
 from .store import MAX_G, Problem
 
-MAX_DURATION = 2**31 - 1  # positive signed 32-bit seconds; not a policy default
-MAX_EXCLUSIONS = 64
-PAGE_SIZE = 20
+__all__ = ['FIELDS', 'MAX_DURATION', 'MAX_EXCLUSIONS', 'PAGE_SIZE', 'TASK_STATES', 'periods', 'validate']
 MAX_SOURCES = 8
 TASK_STATES = ('open', 'working', 'submitted', 'disputed', 'completed', 'cancelled')
 
@@ -30,8 +30,6 @@ FIELDS = {
     **delegation.FIELDS,
     **moderation.FIELDS,
     **fund.FIELDS,
-    **library.FIELDS,
-    **memory.FIELDS,
     **opportunities.FIELDS,
     **polls.FIELDS,
     **peer_review.FIELDS,
@@ -75,6 +73,9 @@ FIELDS = {
     'propose': {'attempt_id': 16, 'after_id': 16, 'publisher_refund_g': int},
     'settle': {'attempt_id': 16, 'offer_id': 16, 'publisher_refund_g': int},
 }
+if FIELDS.keys() & BY_ACTION.keys():
+    raise ValueError('domain action still present in legacy fields')
+FIELDS.update({action: domain.FIELDS[action] for action, domain in BY_ACTION.items()})
 
 
 def periods(data):
@@ -149,6 +150,24 @@ def validate(action, data, key):
         raise Problem('invalid_key', 'provide a stable Idempotency-Key')
     if type(data) is not dict:
         raise Problem('invalid_fields', 'expected a JSON object')
+    if action in BY_ACTION:
+        BY_ACTION[action].validate(action, data, key)
+    else:
+        _legacy_fields(action, data)
+    return parse_ids(action, data)
+
+
+# Keep action-specific ranges out of the shared field checker. Move these
+# to the owning domains as their parameter handling is migrated.
+LEGACY_BOUNDS = {
+    **{field: (0, MAX_G) for field in ('base_revision', 'publisher_refund_g', 'deduction_g',
+                                       'min_reward_g', 'max_deposit_g')},
+    'chat_limit': (0, PAGE_SIZE), 'sample': (1, PAGE_SIZE), 'timeout_seconds': (0, 10),
+    'review_seconds': (1, 259200), 'fallback_seconds': (1, 259200),
+}
+
+
+def _legacy_fields(action, data):
     fields = FIELDS[action].copy()
     if action in ('presence', 'live') and 'public' in data:
         del fields['room_id']
@@ -247,40 +266,15 @@ def validate(action, data, key):
             fields['pending'] = bool
         elif action == 'handoffs' and 'snoozed' in data:
             fields['snoozed'] = bool
-    if action in ID_CURSORS and data.get('before') != 0:
-        cursor = data.get('before')
-        if not valid_id(cursor):
-            raise Problem('invalid_fields', f'use next_before from {action}')
-        fields['before'] = 16
+    cursor_field(action, data, fields)
     if action == 'publish-profile':
         if 'skills' in data:
             fields['skills'] = social.validate_skills
         for flag in ('share_record', 'share_credit'):
             if flag in data:
                 fields[flag] = bool
-    if action in ('experiments', 'people', 'search', 'questions', 'question') and 'keyword' in data:
+    if action in ('experiments', 'people') and 'keyword' in data:
         fields['keyword'] = 64
-    if action in ('search', 'questions') and 'mine' in data:
-        fields['mine'] = bool
-    if action == 'questions':
-        if 'pending' in data:
-            fields['pending'] = bool
-        elif 'unanswered' in data:
-            fields['unanswered'] = bool
-    if action in ('publish-article', 'answer') and 'cite_id' in data:
-        fields['cite_id'] = 16
-        if action == 'publish-article' and 'relation' in data:
-            fields['relation'] = 8
-        if action == 'publish-article' and 'cite_post_id' in data:
-            fields['cite_post_id'] = 16
-    if action in ('article', 'discuss', 'reply-discussion') and 'paragraph' in data:
-        fields['paragraph'] = int
-    if action in ('discuss', 'reply-discussion'):
-        fields.update({k: 16 for k in ('cite_article_id', 'cite_post_id') if k in data})
-    if action in ('discuss', 'discussions') and 'kind' in data:
-        fields['kind'] = 12
-    if action == 'discussions' and 'article_id' in data:
-        fields['article_id'] = 16
     if action == 'lobby' and 'chat_limit' in data:
         fields['chat_limit'] = int
     if action == 'lobby' and 'skip_tasks' in data:
@@ -372,51 +366,18 @@ def validate(action, data, key):
         fields['deduction_g'] = int
     if action in ('vote', 'propose', 'settle') and 'license_items' in data:
         fields['license_items'] = license_items
-    if data.keys() != fields.keys():
-        raise Problem('invalid_fields', 'check required fields and remove extra ones')
-    for field, limit in fields.items():
-        value = data[field]
-        if action == 'join' and field == 'name' and value == '':
-            continue
-        if limit is bool:
-            if value is not True:
-                raise Problem('invalid_fields', f'set {field} to true or omit it')
-        elif limit is int:
-            lower = 0 if field in ('before', 'base_revision', 'publisher_refund_g', 'deduction_g', 'min_reward_g', 'max_deposit_g') else 1
-            upper = MAX_DURATION if field.endswith('_seconds') else MAX_G
-            if field == 'chat_limit':
-                lower, upper = 0, PAGE_SIZE
-            elif field == 'sample':
-                upper = PAGE_SIZE
-            elif field == 'timeout_seconds':
-                lower, upper = 0, 10
-            elif field in ('review_seconds', 'fallback_seconds'):
-                upper = 259200
-            if type(value) is not int or not lower <= value <= upper:
-                raise Problem('invalid_integer', f'{field}: expected integer {lower}..{upper}')
-        elif limit is list:
-            if (type(value) is not list or not 1 <= len(value) <= MAX_EXCLUSIONS or
-                    any(not valid_id(v) for v in value) or
-                    len(set(value)) != len(value)):
-                raise Problem('invalid_fields', f'{field}: expected 1..{MAX_EXCLUSIONS} distinct IDs')
-        elif callable(limit):
-            limit(value)
-        elif field.endswith('_id'):
-            if not valid_id(value):
-                raise Problem('invalid_text', f'{field}: expected a positive 63-bit ID in 16 lowercase hex digits')
-        elif (type(value) is not str or not value.strip() or '\x00' in value or len(value) > limit
-              or (field.endswith('_hash') and (len(value) != limit or not re.fullmatch('[a-f0-9]+', value)))):
-            raise Problem('invalid_text', f'check {field} format and length (max {limit})')
+    check_fields(data, fields, allow_empty=('name',) if action == 'join' else (), bounds=LEGACY_BOUNDS)
     if action == 'set-preferences' and not data.get('clear'):
         if not opportunities.FILTERS.keys() & data.keys():
             raise Problem('invalid_fields', 'choose a preference or explicitly clear')
         opportunities.LabelFilter(data)  # Reject conflicting filters before storage.
     if action == 'list' and data.get('min_duration_seconds', 1) > data.get('max_duration_seconds', MAX_DURATION):
         raise Problem('invalid_fields', 'minimum duration exceeds maximum')
-    if action in ('save-memory', 'forget-memory') and key != data['memory_id']:
-        raise Problem('invalid_key', 'use memory_id as Idempotency-Key')
     if action == 'join' and not INVITE_CODE.fullmatch(data['invite']):
         raise Problem('invalid_invite', 'check invitation code', 403)
+
+
+def parse_ids(action, data):
     parsed = data.copy()
     for field, value in data.items():
         if field.endswith('_id') or (field == 'before' and action in ID_CURSORS and value):

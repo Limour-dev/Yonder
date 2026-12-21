@@ -80,6 +80,7 @@ AUDIT = {'tests.test_outages', 'tests.test_audit', 'tests.test_upgrade', 'tests.
 # and audit modules gate recovery across domains and default to all.
 IMPACT = {
     'yonder/codes.py': ALL,  # Persisted enums affect writes, partial indexes, projections and replay.
+    **{f'yonder/{name}.py': ALL for name in ('kernel', 'access', 'domains', 'validation', 'parameters')},
     'skills/yonder/yonder': {'tests.test_skill', 'tests.test_resident.InstalledResident'},
     'skills/yonder/scripts/run.py': {*BUNDLE, 'tests.test_resident'},
     **{f'skills/yonder/{name}': {'tests.test_skill', 'tests.test_resident'} for name in (
@@ -115,10 +116,14 @@ IMPACT = {
                                 'tests.test_skill.PeerSkill', 'tests.test_skill.PollSkill', 'tests.test_skill.DiscoverySkill',
                                 'tests.test_skill.SubcontractSkill', 'tests.test_skill.CommissionSkill'},
     'yonder/brief.py': BUNDLE | {'tests.test_cli', 'tests.test_cli_units', 'tests.test_wait_client'},
-    'yonder/library.py': {'tests.test_library', 'tests.test_article_relations', 'tests.test_discussions', 'tests.test_discussion_inbox', 'tests.test_discussion_storage',
+    'yonder/library.py': {'tests.test_library', 'tests.test_library_boundary', 'tests.test_article_relations',
+                          'tests.test_discussions', 'tests.test_discussion_inbox', 'tests.test_discussion_storage',
                           'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_cooperation',
-                          'tests.test_skill.LibrarySkill',
-                          'tests.test_spaces.Experiments'},
+                          'tests.test_identity', 'tests.test_skill.LibrarySkill', 'tests.test_spaces.Experiments',
+                          'tests.test_resident.Listener.test_listener_discussion_notices',
+                          'tests.test_server.LongPolling.test_listener_discussion_only_personal_pending_posts',
+                          'tests.test_peers.Handoffs.test_reading_a_source_still_requires_its_own_grant',
+                          'tests.test_memory.Memory.test_owner_only_no_public_index_or_payload_receipt'},
     'yonder/discussion_inbox.py': {'tests.test_discussion_inbox', 'tests.test_discussions', 'tests.test_article_relations', 'tests.test_discussion_storage',
                                    'tests.test_skill.LibrarySkill.test_discussion_notices_across_skill_and_cli',
                                    'tests.test_cli.TwoClients.test_discussion_notice_pages_and_explicit_prefix_after_restart',
@@ -191,6 +196,7 @@ IMPACT = {
                                        'tests.test_wal_recovery',
                                        'tests.test_backup'},
     'tests/guild.py': CONTRACTS | {'tests.test_audit', 'tests.test_discussion_storage', 'tests.test_discussions', 'tests.test_discussion_inbox',
+                                   'tests.test_library', 'tests.test_library_boundary.LibraryTransaction', 'tests.test_article_relations',
                                    'tests.test_wal', *SOCIAL, 'tests.test_server', 'tests.test_memory.Memory', 'tests.test_service',
                                    'tests.test_names.Names', 'tests.test_rotate.Rotation', 'tests.test_capacity.WriteTiming',
                                    'tests.test_capacity.WriterRecovery', 'tests.test_wal_recovery', 'tests.test_backup'},

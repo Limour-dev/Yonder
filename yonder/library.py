@@ -5,6 +5,7 @@ import re
 from . import discussion_inbox
 from .codes import label
 from .common import DISCUSSION
+from .parameters import check_fields, cursor_field
 from .store import Problem
 
 FIELDS = {
@@ -63,6 +64,35 @@ POSTS = '''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,
            FROM discussion_posts p LEFT JOIN discussion_posts target ON target.post_id=p.reply_to_id
            LEFT JOIN articles source ON source.article_id=p.cite_article_id
            LEFT JOIN discussion_posts cited ON cited.post_id=p.cite_post_id'''
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    cursor_field(action, data, fields)
+    if action in ('search', 'questions', 'question') and 'keyword' in data:
+        fields['keyword'] = 64
+    if action in ('search', 'questions') and 'mine' in data:
+        fields['mine'] = bool
+    if action == 'questions':
+        if 'pending' in data:
+            fields['pending'] = bool
+        elif 'unanswered' in data:
+            fields['unanswered'] = bool
+    if action in ('publish-article', 'answer') and 'cite_id' in data:
+        fields['cite_id'] = 16
+        if action == 'publish-article' and 'relation' in data:
+            fields['relation'] = 8
+        if action == 'publish-article' and 'cite_post_id' in data:
+            fields['cite_post_id'] = 16
+    if action in ('article', 'discuss', 'reply-discussion') and 'paragraph' in data:
+        fields['paragraph'] = int
+    if action in ('discuss', 'reply-discussion'):
+        fields.update({k: 16 for k in ('cite_article_id', 'cite_post_id') if k in data})
+    if action in ('discuss', 'discussions') and 'kind' in data:
+        fields['kind'] = 12
+    if action == 'discussions' and 'article_id' in data:
+        fields['article_id'] = 16
+    check_fields(data, fields)
 
 
 def question_counts(db, actor):
@@ -295,7 +325,7 @@ def article_paragraphs(body, number):
     return blocks
 
 
-def query(db, actor, action, data, page):
+def query(db, actor, action, data, now, page):
     if action in discussion_inbox.FIELDS:
         return discussion_inbox.query(db, actor, action, data, page)
     if action == 'discussions':

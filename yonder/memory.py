@@ -2,6 +2,7 @@
 import base64
 
 from .common import unpack_memory
+from .parameters import check_fields
 from .store import Problem
 
 FIELDS = {
@@ -14,13 +15,19 @@ MAX_ITEMS = 1024  # bound metadata even for one-byte notes
 MISSING = ('memory_missing', 'check your memory list', 404)
 
 
+def validate(action, data, key):
+    check_fields(data, FIELDS[action])
+    if action in ('save-memory', 'forget-memory') and key != data['memory_id']:
+        raise Problem('invalid_key', 'use memory_id as Idempotency-Key')
+
+
 def usage(db, actor):
     count, size = db.execute('''SELECT count(*),coalesce(sum(length(payload)),0) FROM memories
                                 WHERE owner=?''', (actor,)).fetchone()
     return dict(items=count, used_bytes=size, max_items=MAX_ITEMS, limit_bytes=MAX_BYTES)
 
 
-def query(db, actor, action, data, page):
+def query(db, actor, action, data, now, page):
     if action == 'read-memory':
         row = db.execute('SELECT payload FROM memories WHERE owner=? AND memory_id=?',
                          (actor, data['memory_id'])).fetchone()
@@ -35,7 +42,7 @@ def query(db, actor, action, data, page):
     return listing | dict(member_id=actor, usage=usage(db, actor))
 
 
-def mutate(db, actor, action, data, now):
+def mutate(db, actor, action, data, event, now):
     mid = data['memory_id']
     if action == 'forget-memory':
         if not db.execute('DELETE FROM memories WHERE owner=? AND memory_id=?', (actor, mid)).rowcount:

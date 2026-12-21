@@ -7,7 +7,7 @@ from .audit_checks import AuditError, require
 from .common import deadline_after
 from .store import request_digest
 from .outages import tick
-from .validation import MAX_DURATION, MAX_EXCLUSIONS
+from .parameters import MAX_DURATION, MAX_EXCLUSIONS
 
 
 FIELDS = {'eligible', 'member_filter', 'eligibility_scope', 'has_exclusions', 'priority_until', 'priority_declined_at'}

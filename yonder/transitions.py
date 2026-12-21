@@ -8,10 +8,9 @@ from .codes import ACTION, TRANSFER
 from .common import DISPUTE_ACTIONS, deadline_after, encode, epoch_ms
 from .outages import record, tick
 from .opportunities import eligible, open_clock_ok
-from .store import Problem, connect, transfer, uid, utc_now
+from .store import FORBIDDEN, Problem, connect, transfer, uid, utc_now
 from .validation import PAGE_SIZE, periods
 
-FORBIDDEN = ('forbidden', 'check your role in this operation', 403)
 CONFLICT = ('state_changed', 'refresh the task and check its version, terms and attempt', 409)
 MISSING = ('not_found', 'check the task or attempt ID', 404)
 EXPIRED = ('expired', 'attempt timed out; refresh the task before taking a new version', 409)

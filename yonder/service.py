@@ -1,28 +1,23 @@
 """Authenticated operations. The caller supplies neither actor nor clock."""
 
 import json
-import re
 from functools import partial
-from hashlib import sha256
 from random import randrange
 
-from . import (arbitration, attempts, bounties, delegation, fund, handoffs, income, jury_pool, library, memory,
+from . import (access, arbitration, attempts, bounties, delegation, fund, handoffs, income, jury_pool, kernel, library,
                experiments, moderation, names, opportunities, peer_review, polls, social, spaces, windows, work_items)
-from .outages import project, tick
+from .domains import BY_ACTION
+from .outages import tick
 from .opportunities import eligible, open_clock_ok, priority_active
-from .codes import ACTION
-from .common import (NAME_WRITES, SOCIAL_WRITES, TRANSITIONS, WRITES, deadline_after, encode,
-                     epoch_ms, page_cursor, wire_ids)
+from .common import NAME_WRITES, SOCIAL_WRITES, TRANSITIONS, deadline_after, encode, page_cursor
 from .history import transfer_history
-from .store import INCOME_POLICY, ISSUANCE, Problem, connect, request_digest, transfer, uid, utc_now, wallet
-from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_execution_time, check_open_time, checked_task,
+from .store import FORBIDDEN, ISSUANCE, Problem, transfer, uid, utc_now, wallet
+from .transitions import (CONFLICT, MISSING, advance, check_execution_time, check_open_time, checked_task,
                           delegated_action, dispute_details, execution_clock_ok, next_extension,
                           cancel_task, own_forfeits, next_open_version, task_by_id, visible_task,
                           waiting_terms, license_beneficiary, WEEK)
 from .validation import MAX_DURATION, PAGE_SIZE, periods, validate
 from .waiting import changes as wait_changes
-
-UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
 
 
 def contract_details(db, row):
@@ -69,166 +64,72 @@ def contract_details(db, row):
     return terms
 
 
-def register(db, key_hash, data, now):
-    invitation = db.execute("SELECT invite_id FROM invite_status WHERE digest=? AND state='unused'",
-                            (sha256(data['invite'].encode()).digest(),)).fetchone()
-    if not invitation:
-        raise Problem('invalid_invite', 'request a fresh unused invitation', 403)
-    actor, credential = uid(db), uid(db)
-    db.execute('INSERT INTO members(id,invite_id,joined_at) VALUES (?,?,?)', (actor, invitation[0], now))
-    db.execute("INSERT INTO credentials VALUES (?,?,?,0,NULL)", (credential, actor, key_hash))
-    db.execute("INSERT INTO accounts VALUES (?,0,?)", (actor, actor))
-    return actor, credential
-
-
-def change_key(db, actor, credential, action, data, now):
-    recovery = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL",
-                          (actor,)).fetchone()
-    if action == 'revoke-recovery':
-        if not recovery or recovery[0] != data['recovery_id']:
-            raise Problem(*FORBIDDEN)
-        db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, recovery[0]))
-        return recovery[0], data
-    enrolling = action == 'enroll-recovery'
-    if enrolling:
-        if recovery:
-            raise Problem('already_enrolled', 'revoke current recovery_id before replacing it', 409)
-    else:
-        if action == 'recover':
-            if not recovery or recovery[0] != credential:
-                raise Problem(*FORBIDDEN)
-            db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, credential))
-            credential = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose=0 AND revoked_at IS NULL",
-                                    (actor,)).fetchone()[0]
-        elif data['credential_id'] != credential:
-            raise Problem(*FORBIDDEN)
-        db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, credential))
-    replacement = uid(db)
-    inserted = db.execute('''INSERT INTO credentials VALUES (?,?,?,?,NULL)
-                             ON CONFLICT(key_hash) DO NOTHING''',
-                          (replacement, actor, bytes.fromhex(data['new_key_hash']), int(enrolling)))
-    if not inserted.rowcount:
-        raise Problem('credential_used', 'replacement must be a fresh member key', 409)
-    if enrolling:
-        return replacement, dict(member_id=actor, recovery_id=replacement)
-    return replacement, dict(member_id=actor, revoked_credential_id=credential, credential_id=replacement)
-
-
 def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None, presence=None):
     """Internal API. Pass a verified fingerprint, directly or via a scoped read session."""
     parsed = validate(action, data, key)
-    return wire_ids(_execute(directory, key_hash, action, parsed, key, clock, connection, presence), action)
+    return kernel.invoke(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
+                         access=access, read=partial(_read, presence=presence), write=_write,
+                         transient=action in ('presence', 'live', 'wait'))
 
 
-def _execute(directory, key_hash, action, data, key, clock, connection, presence):
-    if not isinstance(key_hash, str) or not re.fullmatch('[0-9a-f]{64}', key_hash):
-        raise Problem(*UNAUTHORIZED)
-    writing = action in WRITES and action != 'live'
-    with (connection if connection is not None else connect(directory)) as db:
-        db.execute('BEGIN IMMEDIATE' if writing else 'BEGIN')
-        now = epoch_ms(clock())
-        key_hash = bytes.fromhex(key_hash)
-        auth = db.execute('SELECT member_id,id,purpose,revoked_at FROM credentials WHERE key_hash=?',
-                          (key_hash,)).fetchone()
-        if auth and auth['revoked_at'] is None:
-            if auth['purpose'] == 1 and action != 'recover':
-                raise Problem(*UNAUTHORIZED)
-            actor, credential = auth['member_id'], auth['id']
-        elif not auth and action == 'join':
-            actor, credential = register(db, key_hash, data, now)
-        else:
-            raise Problem(*UNAUTHORIZED)
+def _read(call, presence):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
+    if action in ('presence', 'live'):
+        if presence is None:
+            raise Problem('unavailable', 'use a running node', 503)
+        return presence.handle(db, actor, action, data, call.key, now)
+    if action == 'wait':
+        return wait_changes(db, actor, data, presence, now)
+    result = query(db, actor, action, data, now)
+    if action == 'me':
+        result['credential_id'] = call.credential
+        recovery = db.execute('SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL',
+                              (actor,)).fetchone()
+        if recovery:
+            result['recovery_id'] = recovery[0]
+    if presence and action in ('people', 'profile'):
+        presence.decorate(db, result['items'] if action == 'people' else [result], now)
+    return result
 
-        guild = dict(db.execute('SELECT * FROM genesis').fetchone())
-        origin = dict(node_id=guild['node_id'], guild_id=guild['guild_id'], currency='G', policy=f'income-test-v{INCOME_POLICY}')
-        if action in ('presence', 'live'):
-            if presence is None:
-                raise Problem('unavailable', 'use a running node', 503)
-            return origin | presence.handle(db, actor, action, data, key, now)
-        if action in ('enroll-recovery', 'recover') and any(data[k] != v for k, v in (
-                ('node_id', guild['node_id']), ('guild_id', guild['guild_id']), ('member_id', actor))):
-            raise Problem(*FORBIDDEN)
-        duty = moderation.REQUIRED.get(action)
-        if duty and moderation.officer(db, duty) != actor:
-            raise Problem(*FORBIDDEN)
-        if not writing:
-            if action == 'me':
-                origin['credential_id'] = credential
-                recovery = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL",
-                                      (actor,)).fetchone()
-                if recovery:
-                    origin['recovery_id'] = recovery[0]
-            if action == 'wait':
-                return origin | wait_changes(db, actor, data, presence, now)
-            result = query(db, actor, action, data, now)
-            if presence and action in ('people', 'profile'):
-                presence.decorate(db, result['items'] if action == 'people' else [result], now)
-            return project(db, origin | result, now)
 
-        request_hash = request_digest(data)
-        scope = (actor, ACTION[action], key)
-        prior = db.execute('''SELECT request_hash,result FROM events
-                              WHERE actor=? AND action=? AND request_key=?''', scope).fetchone()
-        if prior:
-            if prior['request_hash'] != request_hash:
-                raise Problem('idempotency_conflict', 'restore original input or use a new key', 409)
-            if action == 'enroll-recovery' and not db.execute('''SELECT 1 FROM credentials
-                    WHERE member_id=? AND purpose=1 AND key_hash=? AND revoked_at IS NULL''',
-                    (actor, bytes.fromhex(data['new_key_hash']))).fetchone():
-                raise Problem('credential_used', 'this recovery key is no longer active; use a fresh file', 409)
-            receipt = json.loads(prior['result'])
-            return project(db, receipt, receipt['at'])
-        if action == 'join' and auth:
-            raise Problem('already_joined', 'use me or a separate client profile', 409)
-
-        moderation.enforce(db, actor, action, now, data.get('response'))
-        event = uid(db)
-        if action in TRANSITIONS:
-            row = checked_task(db, actor, action, data, now)
-            obj, changes = advance(db, row, actor, action, data, event, now)
-        elif action in moderation.FIELDS:
-            obj, changes = moderation.mutate(db, actor, action, data, event, now)
-        elif action in bounties.FIELDS:
-            obj, changes = bounties.mutate(db, actor, action, data, event, now)
-        elif action in delegation.FIELDS:
-            obj, changes = delegated_action(db, actor, action, data, event, now)
-        elif action in fund.FIELDS:
-            obj, changes = fund.mutate(db, actor, action, data, event)
-        elif action in NAME_WRITES:
-            obj, changes = names.mutate(db, actor, action, data, event, now)
-        elif action in memory.FIELDS:
-            obj, changes = memory.mutate(db, actor, action, data, now)
-        elif action in library.FIELDS:
-            obj, changes = library.mutate(db, actor, action, data, event, now)
-        elif action in opportunities.FIELDS:
-            obj, changes = opportunities.mutate(db, actor, action, data, event, now)
-        elif action in polls.FIELDS:
-            obj, changes = polls.mutate(db, actor, action, data, event, now)
-        elif action in peer_review.FIELDS:
-            obj, changes = peer_review.mutate(db, actor, action, data, event, now)
-        elif action in handoffs.FIELDS:
-            obj, changes = handoffs.mutate(db, actor, action, data, event, now)
-        elif action in spaces.FIELDS:
-            obj, changes = spaces.mutate(db, actor, action, data, event, now)
-        elif action in experiments.FIELDS:
-            obj, changes = experiments.mutate(db, actor, action, data, event)
-        elif action in windows.FIELDS:
-            obj, changes = windows.mutate(db, actor, action, data, event, now)
-        elif action in work_items.FIELDS:
-            obj, changes = work_items.mutate(db, actor, action, data, event, now)
-        elif action in SOCIAL_WRITES:
-            obj, changes = social.mutate(db, actor, action, data, event, now, PAGE_SIZE)
-        elif action in ('rotate', 'enroll-recovery', 'recover', 'revoke-recovery'):
-            obj, changes = change_key(db, actor, credential, action, data, now)
-        else:
-            obj, changes = mutate(db, actor, action, data, guild, event, now)
-        result = origin | changes | {'event_id': event, 'at': now}
-        db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
-                   (event, actor, credential, ACTION[action], key, request_hash, obj, now,
-                    encode(result).decode()))
-        project(db, result, now)
-        db.commit()
-        return result
+def _write(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
+    if action in BY_ACTION:
+        return BY_ACTION[action].mutate(db, actor, action, data, event, now)
+    if action in TRANSITIONS:
+        row = checked_task(db, actor, action, data, now)
+        return advance(db, row, actor, action, data, event, now)
+    if action in moderation.FIELDS:
+        return moderation.mutate(db, actor, action, data, event, now)
+    if action in bounties.FIELDS:
+        return bounties.mutate(db, actor, action, data, event, now)
+    if action in delegation.FIELDS:
+        return delegated_action(db, actor, action, data, event, now)
+    if action in fund.FIELDS:
+        return fund.mutate(db, actor, action, data, event)
+    if action in NAME_WRITES:
+        return names.mutate(db, actor, action, data, event, now)
+    if action in opportunities.FIELDS:
+        return opportunities.mutate(db, actor, action, data, event, now)
+    if action in polls.FIELDS:
+        return polls.mutate(db, actor, action, data, event, now)
+    if action in peer_review.FIELDS:
+        return peer_review.mutate(db, actor, action, data, event, now)
+    if action in handoffs.FIELDS:
+        return handoffs.mutate(db, actor, action, data, event, now)
+    if action in spaces.FIELDS:
+        return spaces.mutate(db, actor, action, data, event, now)
+    if action in experiments.FIELDS:
+        return experiments.mutate(db, actor, action, data, event)
+    if action in windows.FIELDS:
+        return windows.mutate(db, actor, action, data, event, now)
+    if action in work_items.FIELDS:
+        return work_items.mutate(db, actor, action, data, event, now)
+    if action in SOCIAL_WRITES:
+        return social.mutate(db, actor, action, data, event, now, PAGE_SIZE)
+    if action in ('rotate', 'enroll-recovery', 'recover', 'revoke-recovery'):
+        return access.change_key(db, actor, call.credential, action, data, now)
+    return mutate(db, actor, action, data, call.guild, event, now)
 
 
 def page(db, sql, params, *, cursor='seq', limit=None):
@@ -389,6 +290,8 @@ def task_items(db, actor, action, data, now, funds, labels):
 
 
 def query(db, actor, action, data, now, funds=None):
+    if action in BY_ACTION:
+        return BY_ACTION[action].query(db, actor, action, data, now, page)
     if data.get('with_account'):
         # Same actor, read transaction and clock for the page and its header.
         params = data.copy()
@@ -429,10 +332,6 @@ def query(db, actor, action, data, now, funds=None):
         return delegation.query(db, actor, data['before'], now, page, execution_clock_ok)
     if action in fund.FIELDS:
         return fund.query(db, actor, action, data, page)
-    if action in memory.FIELDS:
-        return memory.query(db, actor, action, data, page)
-    if action in library.FIELDS:
-        return library.query(db, actor, action, data, page)
     if action in polls.FIELDS:
         return polls.query(db, actor, action, data, now, page)
     if action in peer_review.FIELDS:
