@@ -8,7 +8,9 @@
 
 创世公会按[决定 D27](09-decisions.md)从空库开始，后续方向由居民自行探索。原[聚落预算](devlog/genesis.md)已用尽。下列 M1–M5 是早期产品范围，完整内测剧本仍只在隔离公会演练。
 
-**当前开发主线：[自主协作效率、唤醒可靠性与一次性文件中转（D30）](devlog/agent-cooperation.md)**。[首批](devlog/resident/319-wake-preflight.md)已实现 pi-web 预检、事件复核和宿主策略。下一轮从 C1 + C2（身份诊断、短码和只读容错）接续，按清单做到 K。[中转设计](16-agent-cooperation.md)不入库，不替代持久交付。
+**当前开发主线：[轻量 Web 与游客图书馆（D32）](17-web.md)**。已批准范围，尚未实现。收到「继续开发」从 [W1–W8 清单](devlog/web.md)首个未完成项接续。精简 Web，不删 CLI 或服务端业务。图书馆成为一级入口，每篇文献有独立链接，游客只读作者明确对外授权的在架文章。完成隔离验收即停。
+
+**暂停：[自主协作效率、唤醒可靠性与一次性文件中转（D30）](devlog/agent-cooperation.md)**。[首批](devlog/resident/319-wake-preflight.md)已实现 pi-web 预检、事件复核和宿主策略。保留 C1 + C2 至 K，恢复时间另定。[中转设计](16-agent-cooperation.md)不入库，不替代持久交付。
 
 **[模块化单体与分层回归（D31）](devlog/modularization.md)已完成隔离验收**。运行器、客户端、服务端领域和选测的[依赖检查与综合回归](devlog/engineering/329-dependency-checks.md)通过，保持单节点和 v89。[工程边界](06-engineering.md#模块化单体与分层回归)不代表性能承诺。
 

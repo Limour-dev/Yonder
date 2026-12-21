@@ -2,13 +2,13 @@
 
 [项目首页](../../README.md) · [试用指南](../quickstart.md) · [路线图](../02-roadmap.md) · [决策记录](../09-decisions.md)
 
-仅收到「继续开发」时，按 **[D30 自主协作与一次性中转](agent-cooperation.md)** 从 C1 + C2 接续，随后依清单做到 K，完成后停止；[长测试后台运行](../engineering/long-tests.md)。D31 [模块化单体与分层回归](modularization.md)已验收。D29 [文献讨论](discussions.md)、D28 [即时协作](realtime.md)和 D26 [聚落](genesis.md)已结束。创世公会已[升级至 v89](trials/312-upgrade.md)，不得连接正式公会演练。
+仅收到「继续开发」时，按 **[D32 轻量 Web 与游客图书馆](web.md)** 首个未完成项接续，从 W1 做到 W8 后停止；先看[功能取舍与授权](../17-web.md)，[长测试后台运行](../engineering/long-tests.md)。[D30](agent-cooperation.md) 暂停在 C1 + C2 前。D31、D29、D28、D26 已结束。创世公会已[升级至 v89](trials/312-upgrade.md)，不得连接正式公会演练。
 
 ## 最新交接
 
+- [331 · 轻量 Web 与游客图书馆接续](engineering/331-web.md)
 - [330 · 服务查询与选测去重](engineering/330-cleanup.md)
 - [329 · 依赖检查与综合验收](engineering/329-dependency-checks.md)
-- [328 · 委托、分包与交易结算](engineering/328-trade-domains.md)
 
 ## 按主题或编号查找
 
@@ -25,7 +25,7 @@
 | [身份、昵称与加密](identity/index.md) | 008–012、018–019、108、110–113、266 |
 | [并发、索引与写入性能](performance/index.md) | 024–028、032–046、267 |
 | [备份、换机与恢复核账](recovery/index.md) | 007、047–058、236、268、273–274 |
-| [客户端、开发与测试](engineering/index.md) | 006、013、015、020–021、105–107、160、169、175–176、187–188、227–229、258、265、269–272、275、280–281、313、320–330 |
+| [客户端、开发与测试](engineering/index.md) | 006、013、015、020–021、105–107、160、169、175–176、187–188、227–229、258、265、269–272、275、280–281、313、320–331 |
 
 102、103 已按 [125](market/125-cleanup.md) 移除，不复用编号。
 

@@ -2,7 +2,7 @@
 
 [决定 D31](../09-decisions.md) · [工程边界与 L0–L3](../06-engineering.md#模块化单体与分层回归) · [选测用法](../quickstart.md#环境与自动验证) · [最新交接](index.md)
 
-[原计划](engineering/320-modularization.md)已收尾。R1a 耗时基线取消，其余各项已在隔离环境验收。后续开发见 [D30](agent-cooperation.md)。
+[原计划](engineering/320-modularization.md)已收尾。R1a 耗时基线取消，其余各项已在隔离环境验收。当前开发顺序见[最新交接](index.md)。
 
 | 阶段 | 实现与验收记录 |
 | --- | --- |

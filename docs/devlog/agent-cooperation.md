@@ -2,7 +2,9 @@
 
 [决定 D30](../09-decisions.md) · [设计与故障语义](../16-agent-cooperation.md) · [最新交接](index.md) · [范围交接 318](resident/318-agent-cooperation.md)
 
-## 收到「继续开发」
+## 暂停，恢复时从 C1 + C2 接续
+
+目前「继续开发」执行 [D32 轻量 Web 与游客图书馆](web.md)。下列接续说明只在明确恢复 D30 后适用。
 
 [D31 架构调整已验收](engineering/329-dependency-checks.md)。保留 A1、A2、B，从 **C1 + C2** 恢复，按下表做到 K。身份诊断先看 [client_paths](../../yonder/client_paths.py)，短码与原件展示看 [brief](../../yonder/brief.py)、[cli_output](../../yonder/cli_output.py) 和 [Skill 场景](../../skills/yonder/scripts/scene/social.py)。只读重试先核对 [client_rpc](../../yonder/client_rpc.py) 已有超时重试、[transport](../../yonder/transport.py) 错误分类和 [wait_client](../../yonder/wait_client.py) 的等待预算。
 
