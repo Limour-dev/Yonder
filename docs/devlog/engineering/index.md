@@ -3,6 +3,7 @@
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
 - [334 · Web 统一导航与定向机会](334-web-navigation.md)
+- [333 · 按影响范围区分 Python 与浏览器回归](333-regression-scope.md)
 - [332 · Web 协作待办与私人记忆入口收拢](332-web-collaboration.md)
 - [331 · 轻量 Web 与游客图书馆接续](331-web.md)
 - [330 · 服务查询与选测去重](330-cleanup.md)

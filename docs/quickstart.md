@@ -201,7 +201,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 - 分层反馈：`python3 -m tests --fast` 只跑本次影响范围内已核对的单元和直接服务测试，`python3 -m tests --integration` 跑其余部分（含未分类、接口、跨端和恢复）。两者都能搭配 `--list`、`--explain`、`--domain`、路径、`--base` 或 `--all`。例如 `python3 -m tests --domain resident --fast` 不启动回环公会。**快速结果不能替代完整选测**；不指定层才跑整个选中范围。
 - Python 全量：`python3 -m tests --all`。默认并发不超过 4，可用 `-j 2` 限制并发或 `-j 1` 串行排查。仍可用 `python3 -m unittest -v` 查看逐项结果。CLI 用临时公会、回环服务和独立进程，可设 `YONDER_TEST_PYTHON=/另一环境/bin/python3` 让 B 使用另一解释器，该环境也须安装 `requirements.txt`。
 
-[选测](../tests/__main__.py)沿调用关系合并范围，再按[层和分片](../tests/plan.py)执行。共享内核、库结构和未知源码默认跑 Python 全量。新测试类默认归集成层。浏览器和容器另行运行。
+[选测](../tests/__main__.py)沿调用关系合并范围，再按[层和分片](../tests/plan.py)执行。[按影响范围选测](06-engineering.md#按影响范围选测)，跨模块本身不要求全量。共享内核、库结构和未知源码默认跑 Python 全量；变更权限、资金、存储或迁移逻辑时须跑 Python 全量。新测试类默认归集成层。浏览器和容器另行运行。
 
 - CLI 帮助：`python3 -m yonder --help`、`python3 -m yonder.server --help`。
 - Skill 发布副本：改动 CLI、依赖或手札常用路径后运行 `python3 tools/sync_skill.py`，新增客户端模块时同步更新脚本的文件清单。用 `python3 -m tests tests/test_skill.py` 检查副本一致性和脱离仓库的签名请求。

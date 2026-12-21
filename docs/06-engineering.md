@@ -71,7 +71,21 @@
 
 [静态依赖检查](../tests/dependencies.py)核对 Python 导入方向、循环和跨域接口。新模块登记所属组，跨业务组只列出需要的符号。建库由 [genesis](../yonder/genesis.py) 组合存储与写入权，备份由 [snapshots](../yonder/snapshots.py) 组合存储与独立核账。[store](../yonder/store.py) 不反向导入它们，核账不调用结算判断。
 
-静态导入不能覆盖 RPC、SQL 或回调。维护[选测规则](../tests/__main__.py)时，`CALLERS` 记录需要跟测的调用方，`IMPACT` 补充沿调用链选不到的场景。用 `--explain` 查来源，`--domain runner` 验证规则。共享内核和未知源码跑全量；快速反馈不能代替集成验证。
+### 按影响范围选测
+
+先用 `python3 -m tests --list` 预览，范围异常时用 `--explain` 查来源。**跨模块取受影响领域和调用方的并集，不按模块数决定全量。** Python 与浏览器分别判断；混合改动合并下表要求，专项验收另有要求时一并执行。
+
+| 改动 | 最低验证范围 |
+| --- | --- |
+| 局部 Web 删减、布局调整 | 对改动后保留的脚本做 `node --check`，跑 `python3 -m tests tests.test_cli.Web`，另跑相关浏览器场景，覆盖受影响的导航和跨页流程。 |
+| Web 共享入口、运行时、共享组件或页面影响不明 | 保留上述静态与接口检查，浏览器跑 `node --test tests/web-smoke.mjs`。仅前端共享不要求 Python 全量。 |
+| 仅调整浏览器选测配置 | 跑 `python3 -m tests --domain runner`，核对受影响路径的浏览器提示，另跑对应场景。 |
+| 后端局部查询，不改变权限、资金或存储语义 | 跑受影响领域、调用方和相关端到端场景，涉及页面时叠加 Web 验证。 |
+| 权限、资金、存储或迁移逻辑变更，共享内核或未知源码等无法可靠界定 Python 影响的改动 | 跑 `python3 -m tests --all`；迁移另验隔离升级、历史保留与恢复。 |
+
+目前 `tests/browser.py` 尚无独立的 Python 选测映射，直接传入该路径会回退到全量。确认只改浏览器提示规则时，显式指定 `--domain runner`；如还改了页面或后端，须同时列出其余改动路径。例如 `python3 -m tests --domain runner yonder/web/library.js`。显式选测不再读取 Git 差异。
+
+静态导入不能覆盖 RPC、SQL 或回调。维护[选测规则](../tests/__main__.py)时，`CALLERS` 记录需要跟测的调用方，`IMPACT` 补充沿调用链选不到的场景。快速反馈不能代替集成验证；[浏览器提示](../tests/browser.py)不执行 Node 命令。全量及可能接近 5 分钟的测试按[长测试操作](engineering/long-tests.md)后台运行并核实退出码。
 
 ## 发布前测试矩阵（验收目标，已有用例见 [tests](../tests)）
 
