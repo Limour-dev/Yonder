@@ -1,0 +1,112 @@
+"""Resume subscribed events without consuming a pending wake before charge."""
+from contextlib import closing
+import os
+import sys
+import time
+
+from .clock import state
+from .harness import check_env, verify_owner
+from .policy import eligible, matches
+from .positions import EventPositions
+from .settings import config, subscriptions
+
+
+def listen(paths, db, cfg, stopping, *, tick):
+    import fcntl
+    from yonder import wait_client
+    from yonder.__main__ import connection
+    from yonder.transport import TransportError
+
+    root = paths.home / 'resident'
+    sources, states = subscriptions(cfg['wake_events'])
+    if not sources or state(db)['paused']:
+        print('idle')
+        return 0
+    cache = EventPositions(db, cfg['owner'], sources)
+
+    def cancelled():
+        return stopping() or cache.cancelled() or state(db)['paused'] or config(root) != cfg
+
+    def delay(seconds):
+        for _ in range(seconds):
+            if cancelled():
+                break
+            time.sleep(1)
+
+    verify_owner(paths, cfg['owner'], check_env(cfg))
+    member = paths.load()
+    port = int(os.environ['YONDER_PORT']) if check_env(cfg) else None
+    status, resolved = connection(paths, member.connection, port)
+    if status != 200:
+        raise ValueError('check listener connection settings')
+    port, origin, public, _ = resolved
+    retry = 1
+    with closing(wait_client.WaitSession(member, port, origin, public)) as listener:
+        def poll(seconds=0):
+            nonlocal status
+            commits = []
+            try:
+                status, reply = wait_client.resume(listener, cache, sources, False, time.monotonic() + seconds,
+                                                   commits, latest_incoming=True)
+            except TransportError as exc:
+                if exc.connection == 'tls':
+                    raise
+                status = 503
+                return None
+            except (KeyError, TypeError, IndexError, RecursionError, ValueError):
+                if cancelled():
+                    return None
+                raise ValueError('invalid listener state; recheck identity and originals before reset-events') from None
+            if status != 200 or cancelled():
+                return None
+            if seconds and reply.get('initialized'):
+                print('new listener positions; recheck originals for earlier changes', flush=True)
+            if matches(reply['events'], states):
+                return commits[0]
+            for commit in commits:
+                commit()
+            return None
+
+        backoff = 2
+        while not cancelled():
+            acknowledge = poll(10)
+            if acknowledge:
+                with (root / 'clock.lock').open('a') as lock:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        result = 'busy'
+                    else:
+                        result = tick(paths, db, cfg, cancelled, acknowledge=acknowledge, refresh=poll)
+            if cancelled():
+                break
+            if status == 429 or 500 <= status < 600:
+                print('listener unavailable; retrying', file=sys.stderr, flush=True)
+                delay(retry)
+                retry = min(retry * 2, 60)
+                continue
+            if status != 200:
+                raise ValueError('listener refused; recheck access and originals before reset-events')
+            retry = 1
+            if not acknowledge:
+                backoff = 2
+                continue
+            if result in ('web_busy', 'web_unknown'):
+                print(result, flush=True)
+                delay(backoff)
+                backoff = min(backoff * 2, 60)
+                continue
+            backoff = 2
+            if result in ('busy', 'idle'):
+                delay(1)
+                while not cancelled():
+                    now = int(time.time())
+                    due, _ = eligible(state(db), cfg, now, event=True)
+                    if now >= due:
+                        break
+                    delay(min(60, due - now))
+            else:
+                print(result, flush=True)
+                if result not in ('ok', 'stopped'):
+                    return 1
+    return 0

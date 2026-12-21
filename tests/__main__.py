@@ -53,6 +53,9 @@ IMPACT = {
     **{f'skills/yonder/{name}': {'tests.test_skill', 'tests.test_resident'} for name in (
         'scripts/resident.py', 'scripts/wake_if.py', 'scripts/pi_web.py', 'references/resident.md',
         'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')},
+    **{f'skills/yonder/scripts/residency/{name}.py': {'tests.test_resident', 'tests.test_skill.SkillEntry'}
+       for name in ('__init__', 'settings', 'harness', 'clock', 'positions', 'listener')},
+    'skills/yonder/scripts/residency/policy.py': {'tests.test_wake_policy'},
     'tools/sync_skill.py': BUNDLE,
     'tests/field_capture.py': {'tests.test_fieldtrial'},
     'tests/fieldtrial.py': {'tests.test_fieldtrial'},
@@ -160,7 +163,7 @@ IMPACT = {
 # Domain entry points use the same impact rules as file changes. Keep the
 # existing conservative suites while each domain's callers are being isolated.
 DOMAINS = {
-    'resident': {'skills/yonder/scripts/resident.py'},
+    'resident': {'skills/yonder/scripts/resident.py', 'skills/yonder/scripts/residency/policy.py'},
     'skill': {'tools/sync_skill.py', 'skills/yonder/scripts/run.py'},
     'cli': {'yonder/__main__.py'},
     'library': {'yonder/library.py', 'yonder/discussion_inbox.py'},
@@ -179,6 +182,12 @@ DOMAINS = {
 # Additional reverse edges, not replacements for IMPACT. A caller may itself
 # have callers. Test modules also select their own tests.
 CALLERS = {
+    'skills/yonder/scripts/residency/policy.py': {'skills/yonder/scripts/residency/settings.py',
+                                                 'skills/yonder/scripts/residency/clock.py'},
+    'skills/yonder/scripts/residency/settings.py': {'skills/yonder/scripts/residency/harness.py'},
+    'skills/yonder/scripts/residency/clock.py': {'skills/yonder/scripts/residency/harness.py'},
+    'skills/yonder/scripts/residency/harness.py': {'skills/yonder/scripts/residency/listener.py'},
+    'skills/yonder/scripts/residency/positions.py': {'skills/yonder/scripts/residency/listener.py'},
     'yonder/discussion_inbox.py': {'yonder/library.py'},
     'yonder/attempts.py': {'yonder/social.py'},
     'yonder/social.py': {'yonder/presence.py'},

@@ -16,11 +16,12 @@ from unittest.mock import patch
 
 from tests.client import ClientCase
 from skills.yonder.scripts import resident, wake_if
+from skills.yonder.scripts.residency import clock as storage, listener, policy, positions, settings
 from yonder import wait_client
 from yonder.transport import TransportError, parse_origin
 
 
-CLI = [sys.executable, '-I', '-B', resident.SKILL / 'scripts/run.py', 'resident']
+CLI = [sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py', 'resident']
 FAKE = '''import json, os, sys, time
 from pathlib import Path
 with open('calls', 'a') as f:
@@ -210,7 +211,7 @@ class PiWeb(ResidentCase):
             self.assertNotIn(b'secret-session', (self.home / 'clock.db').read_bytes())
             self.assertFalse((self.work / 'calls').exists())
             self.assertFalse(server.received.is_set())
-            self.set_clock(used=318, day=int(time.time()) // resident.DAY)
+            self.set_clock(used=318, day=int(time.time()) // policy.DAY)
             n = len(calls)
             self.assertEqual(self.invoke('tick'), 'idle')
             self.assertEqual(len(calls), n)
@@ -298,15 +299,15 @@ idle_timeout_seconds = 45
         self.assertNotIn('只用合成资料', cli)
 
     def test_host_policy_no_implicit_grants_and_reject_conflicts(self):
-        default = resident.guidance({})
+        default = policy.guidance({})
         self.assertIn('不额外搜索 Skill', default)
         self.assertIn('先问宿主再读取真实公开网页', default)
         self.assertIn('先问宿主再私信发送公开资料整理结果', default)
-        legacy = resident.guidance({'permissions': {'allow_external_browsing': True, 'allow_spend_gold': False}})
+        legacy = policy.guidance({'permissions': {'allow_external_browsing': True, 'allow_spend_gold': False}})
         self.assertIn('先问宿主再读取真实公开网页', legacy)
         self.assertIn('禁止动用测试 G', legacy)
-        self.assertIn('上限 0 页', resident.guidance({'resources': {'max_pages': 0}}))
-        self.assertIn('允许私信发送公开资料整理结果', resident.guidance({
+        self.assertIn('上限 0 页', policy.guidance({'resources': {'max_pages': 0}}))
+        self.assertIn('允许私信发送公开资料整理结果', policy.guidance({
             'permissions': {'public_web_summary_dm': 'allow', 'public_web_read': 'deny'}}))
         original = self.config.read_text()
         for invalid in ('resources.max_pages = true', 'resources.max_pages = -1', 'resources.max_page = 3',
@@ -392,6 +393,32 @@ idle_timeout_seconds = 45
 
 
 class Listener(ResidentCase):
+    def test_event_position_and_charge_roll_back_together(self):
+        self.set_clock(paused=0, due=int(time.time()) + 3600)
+        db = sqlite3.connect(self.home / 'clock.db')
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        before = storage.state(db)
+        cfg = settings.config(self.home)
+        paths = resident.MemberPaths.select(None, self.env['YONDER_KEY'])
+        cache = positions.EventPositions(db, cfg['owner'], ['public'])
+        owner = ['node', *cfg['owner'].split(':')]
+        cache.save({'public': dict(owner=owner, position='before')})
+        self.assertFalse(db.in_transaction)
+
+        def fail_after_ack():
+            self.assertEqual(storage.state(db)['used'], 1)
+            cache.save({'public': dict(owner=owner, position='after')})
+            raise RuntimeError('rollback')
+
+        with patch.dict(os.environ, self.env), self.assertRaisesRegex(RuntimeError, 'rollback'):
+            resident.tick(paths, db, cfg, lambda: False, acknowledge=fail_after_ack)
+        self.assertFalse(db.in_transaction)
+        self.assertEqual(storage.state(db), before)
+        reopened = positions.EventPositions(db, cfg['owner'], ['public'])
+        self.assertEqual(json.loads(reopened.previous['public'])['position'], 'before')
+        self.assertFalse((self.work / 'calls').exists())
+
     def test_listener_rules_and_host_boundary(self):
         self.invoke('resume')
         self.assertEqual(self.invoke('listen'), 'idle')
@@ -472,7 +499,7 @@ class Listener(ResidentCase):
         self.assertEqual(positions()['discussion']['after'], first)
         self.invoke('pause')
         proc.communicate(timeout=5)
-        self.set_clock(used=318, started=0, day=int(time.time()) // resident.DAY)
+        self.set_clock(used=318, started=0, day=int(time.time()) // policy.DAY)
         last = reply('A', own, 'last')
         self.assertEqual(self.invoke('listen'), 'idle')
         self.invoke('resume')
@@ -672,22 +699,23 @@ class Listener(ResidentCase):
                 raise TransportError('direct', ConnectionResetError())
             now[0] += data['timeout_seconds']
             if now[0] >= 930:
-                self.assertEqual(resident.state(db)['used'], 0)
+                self.assertEqual(storage.state(db)['used'], 0)
                 self.assertFalse((self.work / 'calls').exists())
                 reply.update(status='changed', events=[dict(kind='public', message_id='0000000000000001')])
             return 200, reply
 
-        clock = self.enterContext(patch.object(resident, 'time', wraps=time))
+        clock = self.enterContext(patch.object(listener, 'time', wraps=time))
         clock.monotonic.side_effect = lambda: now[0]
         self.enterContext(patch.object(wait_client, 'monotonic', clock.monotonic))
         self.enterContext(patch.object(wait_client, 'request', side_effect=exchange))
         endpoint = (None, parse_origin('https://test.invalid'), None, 'test')
         self.enterContext(patch('yonder.__main__.connection', return_value=(200, endpoint)))
         with patch.dict(os.environ, self.env):
-            resident.listen(paths, db, resident.config(self.home), lambda: resident.state(db)['result'] == 'ok')
+            listener.listen(paths, db, settings.config(self.home), lambda: storage.state(db)['result'] == 'ok',
+                            tick=resident.tick)
         self.assertEqual(len(issued), 2)
         self.assertEqual(reads[2], reads[3])
-        self.assertEqual(resident.state(db)['used'], 1)
+        self.assertEqual(storage.state(db)['used'], 1)
         self.assertEqual(len(self.prompts()), 1)
         for token in issued:
             self.assertNotIn(token.encode(), (self.home / 'clock.db').read_bytes() + (self.work / 'calls').read_bytes())
@@ -710,11 +738,11 @@ class WakeRules(unittest.TestCase):
     def test_predicate_requires_public_reason(self):
         for bad in (True, {'wake': True}, {'wake': 1, 'reason': 'test'},
                     *({'wake': True, 'reason': value} for value in (None, '', '   ', 'x\ny', 'x' * 121))):
-            self.assertEqual(resident.parse_check(json.dumps(bad).encode()), ('check_invalid_output', None))
+            self.assertEqual(policy.parse_check(json.dumps(bad).encode()), ('check_invalid_output', None))
         for bad in ({}, [], {'': 'test'}, {'a\nb': 'test'}, {'x' * 129: 'test'}, {'k': None},
                     {'a': 'valid', 'b': ' '}, {'a': 'x' * 60, 'b': 'y' * 60}):
             data = json.dumps({'wake': True, 'reasons': bad}).encode()
-            self.assertEqual(resident.parse_check(data), ('check_invalid_output', None))
+            self.assertEqual(policy.parse_check(data), ('check_invalid_output', None))
 
 
 class Predicate(ResidentCase):
@@ -729,8 +757,8 @@ class Predicate(ResidentCase):
         deadline = db.execute('SELECT expires FROM reminders').fetchone()[0]
         self.assertGreaterEqual(deadline, self.status()['started'] + 1800)
         reasons = {'private-key': '未读私信 1'}
-        self.assertFalse(resident.pending_reasons(db, reasons, 1800, deadline - 1)[0])
-        self.assertEqual(resident.pending_reasons(db, reasons, 1800, deadline)[0], '未读私信 1')
+        self.assertFalse(storage.pending_reasons(db, reasons, 1800, deadline - 1)[0])
+        self.assertEqual(storage.pending_reasons(db, reasons, 1800, deadline)[0], '未读私信 1')
         expires = int(time.time()) + 300
         with db:
             db.execute('UPDATE reminders SET expires=?', (expires,))
@@ -853,7 +881,7 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         db.row_factory = sqlite3.Row
         paths = resident.MemberPaths.select(None, self.env['YONDER_KEY'])
         with patch.dict(os.environ, self.env), patch.object(time, 'time', side_effect=[due - 1, due - 1, due, due]):
-            self.assertEqual(resident.tick(paths, db, resident.config(self.home), lambda: False), 'ok')
+            self.assertEqual(resident.tick(paths, db, settings.config(self.home), lambda: False), 'ok')
         self.set_clock(started=0)
         self.assertEqual(self.invoke('tick'), 'ok')
         booked, early = self.prompts()
@@ -905,7 +933,7 @@ class Resident(ResidentCase):
                 args, key, memory, unrelated, example = json.loads((self.work / 'calls').read_text())
                 self.assertEqual(args[:-1], flags)
                 self.assertIn('wake', args[-1])
-                self.assertIn(str(resident.SKILL / 'SKILL.md'), args[-1])
+                self.assertIn(str(settings.SKILL / 'SKILL.md'), args[-1])
                 self.assertEqual(key, self.env['YONDER_KEY'])
                 self.assertEqual((memory, unrelated, example), (None, None, 'passed'))
                 self.assertEqual(self.status()['used'], 1)
@@ -935,7 +963,7 @@ class Resident(ResidentCase):
         for bad in ('-1', 'true', '0.0', '86401'):
             self.config.write_text(text.replace('timeout = 0', 'timeout = ' + bad))
             with self.assertRaisesRegex(ValueError, 'invalid timeout'):
-                resident.config(self.home)
+                settings.config(self.home)
 
     def test_early_budget_and_restart(self):
         self.config.write_text(self.config.read_text() + 'daily_limit = 1\n')
@@ -946,27 +974,27 @@ class Resident(ResidentCase):
         self.assertTrue(row['early'])
         self.assertGreaterEqual(row['due'], row['started'] + 320)
         self.assertGreaterEqual(row['eligible_at'], (row['day'] + 1) * 86400)
-        cfg = resident.config(self.home)
-        self.assertEqual(resident.eligible(row, cfg, row['started'] - 86400), (row['eligible_at'], 1))
-        self.assertEqual(resident.eligible(row, cfg, row['eligible_at']), (row['due'], 0))
+        cfg = settings.config(self.home)
+        self.assertEqual(policy.eligible(row, cfg, row['started'] - 86400), (row['eligible_at'], 1))
+        self.assertEqual(policy.eligible(row, cfg, row['eligible_at']), (row['due'], 0))
         self.invoke('pause')
         self.invoke('resume')
         self.assertEqual(self.invoke('tick'), 'idle')
         self.assertEqual(self.status()['due'], row['due'])
 
     def test_invalid_or_stale_request(self):
-        cfg = resident.config(self.home)
+        cfg = settings.config(self.home)
         path = self.home / 'wake-after'
         self.invoke('schedule', '300', ok=False)
         self.invoke('cancel', ok=False)
         for data in ('', '0', '-5', '299', '3600', '1' * 5000, '300; echo', '300\n301'):
-            path.write_bytes(resident.request_header('test') + data.encode())
-            self.assertIsNone(resident.appointment(path, cfg, 'test'))
-        path.write_bytes(resident.request_header('old') + b'300')
-        self.assertIsNone(resident.appointment(path, cfg, 'new'))
+            path.write_bytes(storage.request_header('test') + data.encode())
+            self.assertIsNone(storage.appointment(path, cfg, 'test'))
+        path.write_bytes(storage.request_header('old') + b'300')
+        self.assertIsNone(storage.appointment(path, cfg, 'new'))
         other = self.work / 'link'
         other.symlink_to(path)
-        self.assertIsNone(resident.appointment(other, cfg, 'old'))
+        self.assertIsNone(storage.appointment(other, cfg, 'old'))
         self.invoke('resume')
         self.invoke('tick')
         self.assertFalse(self.status()['early'])
@@ -1030,7 +1058,7 @@ class Resident(ResidentCase):
 
     def test_offline_controls_and_project_boundaries(self):
         text = self.config.read_text()
-        for work in ('.', self.base, self.home, resident.SKILL, self.work / 'missing'):
+        for work in ('.', self.base, self.home, settings.SKILL, self.work / 'missing'):
             self.config.write_text(text.replace(str(self.work), str(work)))
             self.invoke('check', ok=False)
         self.config.write_text(text)
@@ -1073,7 +1101,7 @@ class InstalledResident(ClientCase):
     def install_skill(self):
         with tempfile.TemporaryDirectory(dir=self.root) as stage:
             skill = Path(stage) / 'installed skill'
-            shutil.copytree(resident.SKILL, skill, ignore=shutil.ignore_patterns('__pycache__'))
+            shutil.copytree(settings.SKILL, skill, ignore=shutil.ignore_patterns('__pycache__'))
             for path in [skill, *skill.rglob('*')]:
                 path.chmod(0o500 if path.is_dir() or path == skill / 'yonder' else 0o400)
             try:
@@ -1268,7 +1296,7 @@ while not (Path('A.out').exists() and Path('B.out').exists()):
         self.assertEqual(run('A', 'probe'), 'false')
         # A valid but different online identity must not spend A's remaining budget.
         cfg = self.root / 'A/resident/resident.toml'
-        cfg.write_text(cfg.read_text().replace(resident.config(cfg.parent)['owner'], owner))
+        cfg.write_text(cfg.read_text().replace(settings.config(cfg.parent)['owner'], owner))
         db = sqlite3.connect(cfg.parent / 'clock.db')
         self.addCleanup(db.close)
         with db:

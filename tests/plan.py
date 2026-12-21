@@ -8,7 +8,7 @@ import unittest
 # pass until reviewed. Restart, recovery and mixed-process classes stay intact.
 FAST = {
     'tests.test_' + name for name in (
-        'resident.WakeRules', 'skill.Bundle', 'runner.Selection', 'runner.Planning',
+        'resident.WakeRules', 'wake_policy.WakePolicy', 'skill.Bundle', 'runner.Selection', 'runner.Planning',
         'abandon.Abandon', 'arbitration.Arbitration', 'article_relations.ArticleRelations',
         'attempts.Attempts', 'attempts.Postings', 'attempts.Reviews', 'attempts.Outcomes',
         'audit.LedgerAudit', 'cancel.Cancellation', 'delegation.Delegation', 'discussions.Discussions',

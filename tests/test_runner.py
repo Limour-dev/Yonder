@@ -97,6 +97,19 @@ class Selection(unittest.TestCase):
             self.assertEqual(runner.changed('HEAD'),
                              {'yonder/names.py', 'docs/with space.md', 'tests/test_new.py'})
 
+    def test_host_policy_and_adapters(self):
+        base = 'skills/yonder/scripts/residency/'
+        loopback = {'tests.test_resident', 'tests.test_skill.SkillEntry'}
+        for module in ('__init__', 'clock', 'settings', 'positions', 'listener', 'harness'):
+            self.assertEqual(runner.affected([base + module + '.py']), loopback)
+        policy = base + 'policy.py'
+        self.assertEqual(runner.affected([policy]), loopback | {'tests.test_wake_policy'})
+        domain = runner.reasons([], ['resident'])
+        self.assertIn('tests.test_wake_policy', domain)
+        self.assertIn('tests.test_resident', domain)
+        self.assertEqual(set(plan.partition(runner.affected([policy]), 'fast')),
+                         {'tests.test_wake_policy.WakePolicy', 'tests.test_resident.WakeRules'})
+
     def test_domains_callers_and_explanations(self):
         reasons = runner.reasons(['yonder/attempts.py', 'tests.test_skill.Bundle'], ['library', 'social'])
         self.assertIn('yonder/attempts.py -> yonder/social.py -> yonder/presence.py', reasons['tests.test_presence'])

@@ -12,6 +12,9 @@ FILES = ('requirements.txt', 'yonder/__init__.py', 'yonder/__main__.py', 'yonder
          'yonder/transport.py', 'yonder/wait_client.py')
 # Authored inside the Skill, never copied from tools/ or overwritten during sync.
 LOCAL = ('SKILL.md', 'yonder', 'scripts/run.py', 'scripts/guide.py', 'scripts/resident.py', 'scripts/wake_if.py', 'scripts/pi_web.py',
+         'scripts/residency/__init__.py', 'scripts/residency/policy.py', 'scripts/residency/settings.py',
+         'scripts/residency/clock.py', 'scripts/residency/harness.py', 'scripts/residency/listener.py',
+         'scripts/residency/positions.py',
          'references/resident.md', 'references/setup.md', 'references/early.md',
          'references/timer.md', 'references/upgrade.md',
          'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')
