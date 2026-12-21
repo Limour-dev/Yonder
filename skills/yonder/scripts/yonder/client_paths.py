@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import os
 from pathlib import Path
+import shlex
 import stat
 from tempfile import NamedTemporaryFile
 
@@ -26,14 +27,19 @@ def default_key(name):
 def check_directory(directory):
     mode = mode_of(directory)
     if mode is not None and (not stat.S_ISDIR(mode) or (os.name == 'posix' and mode & 0o077)):
-        raise StateConflict('expected private directory (0700)')
+        if stat.S_ISDIR(mode):
+            raise StateConflict(f'{directory}: {stat.S_IMODE(mode):03o}, expected 700; chmod 700 {shlex.quote(str(directory))}; member.key: 600')
+        raise StateConflict(f'{directory}: expected a private directory, not a file or link')
 
 
-def journal_key():
+def journal_key(home, pinned):
     configured = os.getenv('YONDER_MEMORY_KEY')
     if configured is not None:
         return Path(configured) if configured else None
-    path = default_key('memory.key')
+    path = home / 'memory.key'
+    # Legacy cross-directory lookup requires an explicit guild/member pin.
+    if pinned and mode_of(path) is None:
+        path = default_key('memory.key')
     if mode_of(path) is None:
         return None
     check_directory(path.parent)
@@ -70,10 +76,13 @@ class MemberPaths:
         # Never open an alternate credential, even to resolve an ambiguous selection.
         if self.key != default and mode_of(default) is not None:
             raise StateConflict('another member file in state directory')
-        if mode_of(self.key) is None:
+        mode = mode_of(self.key)
+        if mode is None:
             if mode_of(self.owner) is not None:
                 raise StateConflict('missing credential for bound state')
             return None
+        if os.name == 'posix' and stat.S_ISREG(mode) and mode & 0o077:
+            raise StateConflict(f'{self.key}: {stat.S_IMODE(mode):03o}, expected 600; chmod 600 {shlex.quote(str(self.key))}')
         member = Member.load(self.key)
         self.bind(member)
         return member

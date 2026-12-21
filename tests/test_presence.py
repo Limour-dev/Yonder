@@ -103,6 +103,29 @@ class TemporaryDM(GuildTest):
         self.assertEqual(self.read(self.b, 'credit')['credit']['samples'], 0)
         self.assert_ledger(5000)
 
+    def test_presence_wait_hide_warning_and_expiry(self):
+        def poll(previous='none'):
+            source = dict(room_id=self.room, after='start', incoming=True, signal=previous)
+            return execute(self.path, self.a, 'wait', dict(sources=[source], timeout_seconds=0),
+                           clock=lambda: self.now, presence=self.live)['events']
+
+        self.signal(self.b, 'show')
+        shown, = poll()
+        self.assertNotIn('change_key', shown)
+        self.assertEqual(poll(shown['signal']), [])
+        self.signal(self.b, 'hide')
+        self.assertEqual(poll(), [])
+        self.signal(self.b, 'invite')
+        invited, = poll()
+        self.now += 90_000
+        warning, = poll(invited['signal'])
+        self.assertTrue(warning['expiring'])
+        self.assertEqual(poll(warning['signal']), [])
+        self.now += 30_000
+        expired, = poll(warning['signal'])
+        self.assertEqual(expired['signal'], 'none')
+        self.assertNotIn('meeting', expired)
+
     def test_role_checks_replacement_and_independent_exit(self):
         def events():
             with connect(self.path, readonly=True) as db:

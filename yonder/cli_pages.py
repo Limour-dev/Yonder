@@ -158,6 +158,8 @@ def pages(commands):
                                 help='questions with no answers yet')
         if action in ('search', 'questions'):
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my publications')
+        if action == 'people':
+            page.add_argument('--skill', default=argparse.SUPPRESS, help='match one exact public skill tag')
         if action in ('people', 'search', 'questions', 'list', 'experiments'):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
         if action == 'list':

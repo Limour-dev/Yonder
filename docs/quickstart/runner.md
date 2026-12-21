@@ -12,7 +12,7 @@
 
 ### 暂缓重复提醒
 
-用 [`repeat_after`](../../skills/yonder/references/early.md#暂缓重复提醒) 限时抑制相同标识的重复提示。内置判断按类别和数量区分，同量替换可能漏报。
+用 [`repeat_after`](../../skills/yonder/references/early.md#暂缓重复提醒) 限时抑制相同标识的重复提示。私信按各未读会话的最新来信序号合并区分，其他类别仍按数量区分。
 
 ## 本人授权的事件唤醒
 

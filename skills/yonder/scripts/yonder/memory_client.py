@@ -87,10 +87,10 @@ def decrypt(cipher, me, note, expected=None):
     return cipher.decrypt(raw[:12], raw[12:], binding(me, note))
 
 
-def run(action, data, stdin, member, send):
+def run(action, data, stdin, member, send, home=None):
     try:
         if action in JOURNAL:
-            return journal(action, data, stdin, member, send)
+            return journal(action, data, stdin, member, send, home)
         cipher = AESGCM(load_key(data['secret']))
         status, me = send(member, 'me', {}, '')
         if status != 200:
@@ -151,12 +151,12 @@ def read_entry(member, send, me, cipher, mid, index_key):
     return 200, dict(memory_id=mid, kind=kind, body=raw.decode('utf8'))
 
 
-def journal(action, data, stdin, member, send):
+def journal(action, data, stdin, member, send, home):
     waking = action == 'wake'
     owner = os.getenv('YONDER_MEMORY_OWNER')
     unavailable = {'error': 'memory_key_unavailable', 'hint': 'check private key path, permissions and format'}
     try:
-        path = journal_key() if owner else None
+        path = journal_key(home, bool(owner)) if owner != '' else None
     except (OSError, ValueError):
         return 400, unavailable
     if not waking and path is None:
@@ -166,6 +166,8 @@ def journal(action, data, stdin, member, send):
         return status, me
     if path is None:
         return 200, me | {'private_memory': {'enabled': False}}
+    if owner is None:
+        owner = f"{me['guild_id']}:{me['member_id']}"
     if owner != f"{me['guild_id']}:{me['member_id']}":
         return 403, {'error': 'memory_owner_mismatch', 'hint': 'verify guild and member with --full me'}
     if not path.is_absolute():

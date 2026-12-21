@@ -326,6 +326,29 @@ class InstalledSkill(ClientCase):
         (local / 'member.key').write_bytes(b'invalid')
         call('me', error='client_error')
 
+    def test_wake_uses_only_selected_home_without_owner_pin(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('YONDER_MEMORY_OWNER', None)
+            os.environ.pop('YONDER_MEMORY_KEY', None)
+            me = self.cli('A', 'join', 'A', self.guild / 'root.invite')
+            key = self.root / 'A/memory.key'
+            self.cli('A', 'memory-keygen', key)
+            self.cli('A', 'remember', self.root / 'note', '--kind', 'wake', body=b'private reminder')
+            self.assertEqual(self.cli('A', 'wake')['private_memory']['letter']['body'], 'private reminder')
+            self.assertNotIn('private_memory', self.cli('A', 'lobby'))
+            os.environ['YONDER_MEMORY_OWNER'] = ''
+            self.assertFalse(self.cli('A', 'wake')['private_memory']['enabled'])
+            os.environ['YONDER_MEMORY_OWNER'] = me['guild_id'] + ':0000000000000000'
+            self.cli('A', 'wake', error='memory_owner_mismatch')
+            if os.name == 'posix':
+                key.parent.chmod(0o755)
+                result = subprocess.run([sys.executable, '-m', 'yonder', '--home', key.parent, 'wake'],
+                                        capture_output=True, timeout=10)
+                hint = json.loads(result.stderr)['hint']
+                self.assertIn(str(key.parent), hint)
+                self.assertIn('755', hint)
+                self.assertIn('chmod 700', hint)
+
     def test_shared_project_with_only_key_per_process(self):
         skill = self.root / 'installed skill'
         shutil.copytree(SCRIPTS.parent, skill)

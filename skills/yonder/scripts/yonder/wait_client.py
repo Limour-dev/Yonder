@@ -16,6 +16,8 @@ LOST = 409, {'error': 'cursor_lost', 'hint': 'recheck originals and identity bef
 def command(commands):
     parser = commands.add_parser('wait', help='wait for new messages or task changes without marking read')
     parser.add_argument('--public', action='store_true', help='public chat')
+    parser.add_argument('--presence', action='store_true', help='also watch temporary DM availability and invitations')
+    parser.add_argument('--reply-to', dest='reply_to_id', help='wait for replies to my message in one room')
     for source in ('room', 'space', 'task'):
         parser.add_argument('--' + source, action='append', default=[], dest=source + '_ids',
                             metavar=source.upper() + '_ID', help='repeatable; choose 1..8 sources overall')
@@ -124,7 +126,8 @@ def position(source, item):
     return value
 
 
-def resume(session, cache, sources, reset, deadline, after_output, *, latest_incoming=False):
+def resume(session, cache, sources, reset, deadline, after_output, *, latest_incoming=False,
+           presence=False, reply_to=None):
     saved = {} if reset else {k: json.loads(v) for k, v in cache.previous.items() if v is not None}
     missing = {k: v for k, v in sources.items() if k not in saved}
     if missing:
@@ -136,6 +139,10 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
             return LOST
         fresh = {k: dict(owner=owner, cursor=position(source, item), fresh=True)
                  for (k, source), item in zip(missing.items(), result['positions'], strict=True)}
+        if not reset and (presence or reply_to):
+            for k, source in missing.items():
+                if 'room_id' in source:
+                    fresh[k]['cursor']['after'] = 'start'
         # Durable BEFORE parking. A killed process must not establish a later baseline on restart.
         cache.save(fresh)
         saved.update(fresh)
@@ -146,7 +153,14 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
         if source in ('public', 'discussion'):
             query[source + '_after'] = cursor['after']
         else:
-            query.setdefault('sources', []).append(source | cursor)
+            watch = source | cursor
+            if 'room_id' in source and not latest_incoming:
+                watch['incoming'] = True
+                if presence:
+                    watch['signal'] = saved[k].get('signal', 'none')
+                if reply_to:
+                    watch['reply_to_id'] = reply_to
+            query.setdefault('sources', []).append(watch)
     status, result = session.poll(query, deadline)
     if status != 200:
         return status, result
@@ -166,10 +180,14 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
         if kind in ('public', 'discussion'):
             key = kind
         else:
-            field = {'dm': 'room_id', 'group': 'room_id', 'space': 'space_id', 'task': 'task_id'}[kind]
+            field = {'presence': 'room_id', 'dm': 'room_id', 'group': 'room_id', 'space': 'space_id', 'task': 'task_id'}[kind]
             key = field + ':' + event[field]
-        cursor = position(sources[key], saved[key]['cursor'] | event)
-        updates[key] = dict(owner=owner, cursor=cursor)
+        entry = updates.setdefault(key, dict(saved[key]))
+        entry.pop('fresh', None)
+        if kind == 'presence':
+            entry['signal'] = event['signal']
+        else:
+            entry['cursor'] = position(sources[key], saved[key]['cursor'] | event)
     if updates:
         if after_output is None:
             cache.save(updates)
@@ -179,6 +197,12 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
 
 
 def wait(session, home, scope, data, after_output=None):
+    presence, reply_to = data.get('presence'), data.get('reply_to_id')
+    if (presence and not data['room_ids']) or (reply_to is not None and (
+            len(data['room_ids']) != 1 or not valid_id(reply_to))):
+        return 400, {'error': 'invalid_fields', 'hint': 'choose a DM; --reply-to requires one room'}
+    if reply_to:
+        scope += b':reply:' + reply_to.encode()
     sources = {'public': 'public'} if data['public'] else {}
     for field in ('room_id', 'space_id', 'task_id'):
         for ref in data[field + 's']:
@@ -192,7 +216,8 @@ def wait(session, home, scope, data, after_output=None):
     with closing(session):
         try:
             cache = Positions(home, scope, sources)
-            return resume(session, cache, sources, data['reset'], deadline, after_output)
+            return resume(session, cache, sources, data['reset'], deadline, after_output,
+                          presence=presence, reply_to=reply_to)
         except TransportError:
             raise
         except OSError:

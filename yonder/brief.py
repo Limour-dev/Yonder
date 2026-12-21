@@ -115,6 +115,57 @@ class References:
             return visit('', result)
 
 
+def resident_progress(home, scope, action, data, reply, compact, after_output):
+    """Local hints about the oldest pending message; never infer action from model exit."""
+    if not os.getenv('YONDER_SESSION') or action not in ('wake', 'unread', 'message', 'send', 'read-chat'):
+        return
+    status, result = reply
+    path = home / 'progress.sqlite3'
+    if action == 'wake':
+        if status == 200 and path.exists():
+            with private_database(path) as db:
+                for item in result['chat'].get('pending_dms', ()):
+                    row = db.execute('''SELECT state FROM progress WHERE scope=? AND message=?
+                                     AND updated>unixepoch()-86400''', (scope, item['message_id'])).fetchone()
+                    if row:
+                        item['local_state'] = row[0]
+        return
+    updates = {}
+    if action in ('send', 'read-chat'):
+        if target := data.get('reply_to_id'):
+            updates[target] = 'replied' if status == 200 else 'check_failed_action'
+        for mid in data.get('message_ids', ()):
+            updates[mid] = 'acknowledged' if status == 200 else 'check_failed_action'
+    elif status == 200:
+        if action == 'message':
+            updates[result['message_id']] = 'displayed'
+        elif result['room']['kind'] == 'dm':
+            for item in result['items'][:5 if compact else None]:
+                if not compact or len(item['body']) <= 160:
+                    updates[item['message_id']] = 'displayed'
+    updates = {mid: state for mid, state in updates.items() if ID.fullmatch(mid)}
+    if not updates:
+        return
+
+    def save():
+        try:
+            with private_database(path) as db:
+                db.execute('''CREATE TABLE IF NOT EXISTS progress (
+                    scope BLOB, message TEXT, state TEXT, updated INTEGER, PRIMARY KEY(scope,message))''')
+                db.execute('DELETE FROM progress WHERE updated<=unixepoch()-86400')
+                db.executemany('''INSERT INTO progress VALUES (?,?,?,unixepoch())
+                    ON CONFLICT(scope,message) DO UPDATE SET state=excluded.state, updated=excluded.updated
+                    WHERE excluded.state!='displayed' AND progress.state!='acknowledged' ''',
+                    ((scope, mid, state) for mid, state in updates.items()))
+        except OSError:
+            pass  # A missing hint must not turn a confirmed send into a failed send.
+
+    if status == 200 and after_output is not None:
+        after_output.append(save)
+    else:
+        save()
+
+
 def page(result, limit, action):
     items = result['items']
     # An explicit board sample is a single draw, not a resumable prefix.
@@ -147,6 +198,8 @@ def page(result, limit, action):
 
 def preview(item, key):
     if isinstance(item.get(key), str) and len(item[key]) > 160:
+        if key == 'body' and 'message_id' in item:
+            item.update(body_chars=len(item[key]), body_lines=len(item[key].splitlines()))
         item[key + '_preview'] = item.pop(key)[:160]
 
 

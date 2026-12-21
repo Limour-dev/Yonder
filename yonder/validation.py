@@ -118,6 +118,18 @@ def wait_sources(sources, reserved):
         else:
             key = 'space_id' if 'space_id' in source else 'room_id'
             fields = {key, 'after'}
+            if key == 'room_id' and 'incoming' in source:
+                fields.add('incoming')
+                if source['incoming'] is not True:
+                    raise Problem('invalid_fields', 'expected incoming=true')
+                if 'signal' in source:
+                    fields.add('signal')
+                    if not isinstance(source['signal'], str) or len(source['signal']) > 64:
+                        raise Problem('invalid_fields', 'invalid presence position')
+                if 'reply_to_id' in source:
+                    fields.add('reply_to_id')
+                    if not valid_id(source['reply_to_id']):
+                        raise Problem('invalid_fields', 'invalid reply target')
             if key == 'space_id':
                 fields.add('joined_version')
                 version = source.get('joined_version')
@@ -138,6 +150,9 @@ def validate(action, data, key):
     if type(data) is not dict:
         raise Problem('invalid_fields', 'expected a JSON object')
     fields = FIELDS[action].copy()
+    if action in ('presence', 'live') and 'public' in data:
+        del fields['room_id']
+        fields['public'] = bool
     if action == 'wait' and 'baseline' in data:
         if data.get('timeout_seconds') != 0:
             raise Problem('invalid_fields', 'baseline requires timeout_seconds=0')
@@ -179,6 +194,14 @@ def validate(action, data, key):
         fields['headers_only'] = bool
     if action == 'offer-space' and data.get('kind') == 'backup':
         fields.update(invitee_id=16, duration_seconds=int)
+    if action == 'send' and 'message_ids' in data:
+        fields['message_ids'] = list
+    if action == 'live' and data.get('operation') == 'show' and 'room_id' in data and 'share_read' in data:
+        fields['share_read'] = bool
+    if action == 'live' and data.get('operation') == 'show' and 'duration_seconds' in data:
+        fields['duration_seconds'] = int
+    if action == 'people' and 'skill' in data:
+        fields['skill'] = 24
     if action in ('chat', 'dm', 'send', 'send-space') and 'reply_to_id' in data:
         fields['reply_to_id'] = 16
     if action == 'open-window' and 'previous_window_id' in data:
@@ -230,6 +253,8 @@ def validate(action, data, key):
             raise Problem('invalid_fields', f'use next_before from {action}')
         fields['before'] = 16
     if action == 'publish-profile':
+        if 'skills' in data:
+            fields['skills'] = social.validate_skills
         for flag in ('share_record', 'share_credit'):
             if flag in data:
                 fields[flag] = bool

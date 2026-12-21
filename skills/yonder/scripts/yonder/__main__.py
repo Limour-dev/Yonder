@@ -49,10 +49,14 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     automatic = {'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
     for action in (WRITES & commands.choices.keys()) - automatic:
         command = commands.choices[action]
-        command.add_argument('--key', required=True, help='unique request ID; reuse on retries only')
+        command.add_argument('--retry', '--key', dest='key', default='', required=action != 'live',
+                             help='unique request ID; reuse on retries only')
+    detail = 'detail' if skill else 'full'
+    for command in commands.choices.values():
+        command.add_argument('--detail', dest='view', action='store_const', const=detail, default=argparse.SUPPRESS)
+    output.add_argument('--detail', dest='view', action='store_const', const=detail,
+                        help='complete record with exact fields and full IDs')
     if skill:
-        output.add_argument('--detail', dest='view', action='store_const', const='detail',
-                            help='complete text record with exact fields and full IDs')
         parser.usage = '%(prog)s [OPTIONS] COMMAND ...'
     return parser
 
@@ -228,6 +232,11 @@ def run(data, *, compact=False, after_output=None):
 
     def finish(reply):
         status, result = reply
+        if member:
+            try:
+                brief.resident_progress(home, refs.scope, action, data, reply, compact, after_output)
+            except OSError:
+                result['progress_unavailable'] = True
         if compact and status == 200:
             return status, refs.render(action, result)
         return reply
@@ -235,9 +244,15 @@ def run(data, *, compact=False, after_output=None):
     def send(identity, action, data, key):
         if action == 'lobby' and compact:  # Also covers wake and the first lobby after joining.
             data = {'chat_limit': 0, **data, 'skip_tasks': True}
-        if public:
-            return encrypted_request(origin, public, identity, action, data, key)
-        return request(port, identity, action, data, key, origin)
+        for attempt in range(2):
+            try:
+                if public:
+                    return encrypted_request(origin, public, identity, action, data, key)
+                return request(port, identity, action, data, key, origin)
+            except (TimeoutError, TransportError) as err:
+                if attempt or action in WRITES or (isinstance(err, TransportError) and
+                                                  (err.connection == 'tls' or err.reason != 'TimeoutError')):
+                    raise
 
     if action in ('enroll-recovery', 'recover'):
         return recovery(paths, member, action, data, send, offline)
@@ -246,11 +261,23 @@ def run(data, *, compact=False, after_output=None):
     if action in ('save-memory', 'retry-memory', 'read-memory', *memory_client.JOURNAL):
         if not member:
             raise ValueError('missing member.key')
-        return finish(memory_client.run(action, data, sys.stdin.buffer, member, send))
+        return finish(memory_client.run(action, data, sys.stdin.buffer, member, send, home))
     if action == 'revoke-invite':
         key = data['invite_id']
         if not valid_id(key):
             return 400, {'error': 'invalid_text', 'hint': 'use the full invite_id from invites, not the code'}
+    if action == 'live' and not key and member:
+        target = {'public': True} if data.get('public') else {'room_id': data['room_id']}
+        status, signal = send(member, 'presence', target, '')
+        if status != 200:
+            return status, signal
+        key = signal['change_key']
+        # A timeout does not prove the change failed. Preserve the exact intent for a manual retry.
+        try:
+            status, result = send(member, action, data, key)
+        except TransportError as err:
+            return 1, {'error': 'client_error', 'reason': err.reason, 'hint': f'retry identical live action with --retry {key}'}
+        return finish((status, result | {'retry': key}))
     if action in WRITES - {'join', 'invite', 'rotate'} and not REQUEST_KEY.fullmatch(key):
         return 400, {'error': 'invalid_key', 'hint': 'use 1..96 characters from A-Z a-z 0-9 _ . : -'}
     if action == 'publish-article' and 'cite_post_id' in data and 'cite_id' not in data:
@@ -361,21 +388,26 @@ def run(data, *, compact=False, after_output=None):
 def main(scene=None, parser_class=argparse.ArgumentParser):
     parser = build_parser(skill=scene is not None, parser_class=parser_class)
     data = vars(parser.parse_args())
+    if data['action'] == 'live':
+        try:
+            cli_social.normalize_live(data)
+        except ValueError as err:
+            parser.error(str(err))
     view, action = data.pop('view'), data['action']
     after_output = []
     try:
         status, result = run(data, compact=view in ('brief', 'scene'), after_output=after_output)
-    except StateConflict:
+    except StateConflict as err:
         status = 1
-        result = {'error': 'member_state_conflict',
-                  'hint': 'verify KEY and HOME; use a separate private directory (0700) for each member'}
+        result = {'error': 'member_state_conflict', 'hint': f'{err}; verify KEY and HOME (0700), member.key (0600)'}
     except TransportError as err:
         status = 1
         hints = {'direct': 'check direct access, DNS and HTTPS_PROXY',
                  'proxy': 'check HTTPS_PROXY (HTTP CONNECT), proxy access and NO_PROXY',
                  'tls': 'check the guild hostname, certificate and trusted CAs'}
         result = {'error': 'client_error', 'connection': err.connection, 'reason': err.reason,
-                  'hint': hints[err.connection] + '; retry same key/input'}
+                  'hint': hints[err.connection] + (f'; retry {action} with the same arguments' if action not in WRITES
+                                                   else '; retry same key/input')}
     except (OSError, EOFError, ValueError, OverflowError, HTTPException) as err:
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,

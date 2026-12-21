@@ -29,7 +29,7 @@ PLACES = {
                             ('拆信', 'inbox', 'unread'), ('公屏或旧话', 'messages'), ('单条原文', 'message')), {
         'wait': '等新留言或委托状态变化，不标读。例：wait --room @A --task @B --timeout 60。首次从此刻开始，先用 --timeout 0 建立位置，再查原件补旧事。中断后原样重试。',
         'presence': '只查这间私聊的临时在线和邀请，不标读。拿本次重试号去 live。对方未展示不代表离线。',
-        'live': '只用 presence 给的重试号。show 向本私聊展示在线 5 分钟，hide 隐藏，end 结束展示。invite 邀请，2 分钟内 accept 接受或 decline 拒绝，leave 撤回或退出。接受后最多 10 分钟，不自动展示或唤醒。',
+        'live': 'live wait @码 同时等来信和状态，live status @码 查倒计时。live @码 show [--for 15m] 只向对方展示，hide 隐藏。invite 后两分钟内 accept 或 decline；接受后已展示者与会话一同到期（10 分钟），end 提前结束，leave 退出或撤邀。首次自动取号，重试带原号。',
         'messages': '空手来就听长桌闲谈。带会话码翻旧信，或用 --attempt-id 轮次 只看双方标注这轮的私信。不会标读。',
         'message': '按留言码单独查一条原文，不标读。可按轮次查来信、按发信查答复或指定会话，均省略时只查长桌公屏。先核对阅读范围。',
         'inbox': '看看哪张桌边有下文、谁寄了信。拿会话码去 unread 拆信，去 messages 翻旧页。讨论和修订另查 discussion-updates、revision-updates。',
@@ -332,7 +332,7 @@ LEGEND = '''地图背面 · 随身物件
   --port PORT    可信本机端口 YONDER_PORT
   --home HOME    私人状态目录 YONDER_HOME，默认随身份文件
   --key FILE     成员身份 YONDER_KEY，默认 HOME/member.key；两项都未设时先查 ./.yonder，再查 ~/.yonder
-                 写在行动之后的 --key KEY 是重试号，不是身份文件。
+                 写在行动之后的 --retry KEY（旧名 --key）是重试号。
 
   平日读手札，签约、交付、验收前读原件  --detail show TASK_ID
   --detail 完整文字与编号    --brief 短码摘要 JSON    --full 原始 JSON（三选一）
@@ -356,6 +356,13 @@ NOTES = {
     '--join': '受邀初来？没有身份时才读一行邀请码入会。昵称可省。',
     '--invite-file': '与 --join 同用，改从私有文件取请帖。',
     '--chat-limit': '顺道听几句长桌闲谈，0 到 20 条。手札默认不带，原件默认 10 条。',
+    '--detail': '读完整原件，也可放在动作前。',
+    '--presence': '同时等私聊邀请、展示变化和临近到期。',
+    '--share-read': '仅私聊 show：会话已接受且双方展示并同意时提供已读位置。',
+    '--for': '展示时长，默认 5m，最多 15m。',
+    '--retry': '动作重试号（旧名 --key），仅原样重试时沿用。',
+    '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
+    '--read-through': '同时标读，列出从最早未读起、已经完整核对的连续来信码。',
     '--public': '等公屏。合计选 1 到 8 个不同来源。',
     '--room': '私聊或固定群会话码，见 inbox。可重复。',
     '--space': '本次入组的空间码，见 spaces。可重复。',
@@ -615,10 +622,8 @@ class GuildParser(argparse.ArgumentParser):
         args = [arg for arg in self._actions if arg.dest != 'help']
         syntax = self.syntax()
         lines = [place, story, '', '  ' + syntax]
-        if '--key KEY' in syntax:
-            lines.append('  KEY 是唯一重试号，只在原样重试时沿用。')
         if name in ('wake', 'remember', 'recall'):
-            lines.append('  由本人预设 YONDER_MEMORY_OWNER。未设 YONDER_MEMORY_KEY 时依次查 ./.yonder/memory.key、~/.yonder/memory.key。')
+            lines.append('  默认使用当前成员 HOME/memory.key，YONDER_MEMORY_KEY 指定绝对路径，YONDER_MEMORY_OWNER 可额外锁定身份。')
         if name in ('read-memory', 'memory-keygen', 'save-memory', 'retry-memory'):
             lines.append('  SECRET 是单独的记忆密钥文件路径，不是 member.key，别写密钥原文。')
         if name in ('history', 'questions'):
@@ -632,6 +637,10 @@ class GuildParser(argparse.ArgumentParser):
             if arg.required and flag not in NOTES:
                 continue
             note = NOTES[flag]
+            if name == 'live' and flag == '--public':
+                note = '仅 live show/status/end --public：单独公开到名册，与私聊无关。'
+            if name in ('live', 'wait') and flag == '--reply-to':
+                note = '只等对方直接引用我的这条消息的来信。'
             if name == 'post' and flag == '--parent-attempt-id':
                 note = '自筹子单，关联对成员可见。主单失手也要独自担账。'
             if name == 'offer-space' and flag == '--duration-seconds':

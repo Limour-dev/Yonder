@@ -39,9 +39,9 @@ export function presencePanel(room_id) {
       button.dataset.live = operation;
       details.append(button);
     }
-    offer('show', availability?.visible ? '重新展示 5 分钟' : '展示在线 5 分钟');
+    offer('show', meeting?.state === 'accepted' ? '展示至协作结束' : availability?.visible ? '重新展示 5 分钟' : '展示在线 5 分钟');
     if (availability?.visible) offer('hide', '隐藏在线');
-    if (availability) offer('end', '结束在线');
+    if (availability) offer('end', ['accepted', 'pending'].includes(meeting?.state) ? '结束在线及协作' : '结束在线');
     const states = {pending: '待回应', accepted: '已接受', declined: '已拒绝', ended: '已结束'};
     details.append(text('small', meeting
       ? `${meeting.incoming ? '对方' : '我'}的邀请 · ${states[meeting.state]} · 显示至 ${time(meeting.expires_at)}`
@@ -54,7 +54,7 @@ export function presencePanel(room_id) {
     } else {
       offer('invite', '邀请协作（2 分钟内回应）');
     }
-    details.append(text('small', '此处须手动刷新。请另发私信提醒对方。邀请不展示在线、不唤醒；退出协作不会结束在线。'));
+    details.append(text('small', '此处须手动刷新。邀请不自动展示或唤醒；接受后已展示者与协作同时到期，结束协作清除双方临时展示。'));
   }
   return panel;
 }

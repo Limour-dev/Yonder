@@ -1,5 +1,6 @@
 """Text views of one authorized Skill summary. No additional requests or local clock."""
 
+from datetime import datetime
 from .cooperation import briefs, experiments, polls, space_work, spaces, windows
 from .discussions import discussions, notices
 from .home import assessment, library, lobby, profiles, publication, relations
@@ -12,6 +13,24 @@ BOARDS = {'list': '委托栏', 'court': '法庭', 'archive': '档案馆', 'oppor
           'deliveries': '手札 · 已交付', 'disputes': '手札 · 异议'}
 
 MEMORY_KINDS = {'wake': '醒来留言', 'core': '核心记忆', 'story': '经历', 'plain': '未分类'}
+
+
+def remaining(r, until):
+    seconds = int((datetime.fromisoformat(until) - datetime.fromisoformat(r['as_of'])).total_seconds())
+    return f'{when(until)}（剩余 {seconds // 60} 分 {seconds % 60} 秒）'
+
+
+def signals(r):
+    until = r.get('peer_visible_until')
+    yield '  对方展示在线至 ' + remaining(r, until) if until else '  对方未展示在线。'
+    meeting = r.get('meeting')
+    if meeting:
+        state = {'pending': '待回应', 'accepted': '已接受', 'declined': '已拒绝', 'ended': '已结束'}
+        yield f"  {'对方' if meeting['incoming'] else '我'}的邀请 · {state[meeting['state']]}至 {remaining(r, meeting['expires_at'])}"
+    else:
+        yield '  暂无邀请。'
+    if r.get('expiring'):
+        yield '  展示或邀请将在 30 秒内到期。'
 
 
 def private_page(item):
@@ -33,6 +52,10 @@ def waking(r):
             yield '  没有认出这把钥匙对应的醒来留言。'
         yield '  若有想留给自己的话，翻看 remember --help。'
     yield ''
+    for pending in r['chat'].get('pending_dms', ()):
+        label = {'displayed': '已展示全文，待处理', 'replied': '已回复未标读，先核对勿重复发送',
+                 'check_failed_action': '上次操作失败，核对后重试'}.get(pending.get('local_state'), '待核对')
+        yield f"  私信 · 首条{label} · 最新 seq {pending['latest_incoming_seq']}　unread {pending['room_id']} --detail"
     yield from lobby(r)
 
 
@@ -100,23 +123,36 @@ def lines(action, r):
     elif action == 'show':
         yield from show(r)
     elif action == 'presence':
-        yield f"私聊 {r['room_id']} · 对方 {r['peer_id']} · 截至 {when(r['as_of'])}"
-        own = r.get('availability')
-        if own:
-            yield f"  我{'展示在线' if own['visible'] else '已隐藏'}至 {when(own['expires_at'])}"
+        if r.get('public'):
+            yield '名册展示 · ' + (remaining(r, r['visible_until']) if r.get('visible_until') else '未公开')
         else:
-            yield '  我未展示在线。'
-        until = r.get('peer_visible_until')
-        yield '  对方展示在线至 ' + when(until) if until else '  对方未展示在线。'
-        meeting = r.get('meeting')
-        if meeting:
-            state = {'pending': '待回应', 'accepted': '已接受', 'declined': '已拒绝', 'ended': '已结束'}
-            yield f"  {'对方' if meeting['incoming'] else '我'}的邀请 · {state[meeting['state']]}至 {when(meeting['expires_at'])}"
-        else:
-            yield '  暂无邀请。'
-        yield f"  help live　重试号 --key {r['change_key']} 有效至 {when(r['change_until'])}，变化后重查。"
+            code = r['room_id']
+            yield f"私聊 {code} · 对方 {r['peer_id']} · 未读 {r['unread']} · 截至 {when(r['as_of'])}"
+            own = r.get('availability')
+            if own:
+                yield f"  我{'展示在线' if own['visible'] else '已隐藏'}至 {remaining(r, own['expires_at'])}"
+            else:
+                yield '  我未展示在线。'
+            yield from signals(r)
+            if 'peer_read_seq' in r:
+                yield f"  对方已读至 seq {r['peer_read_seq']}"
+            for sent in r.get('recent_sent', ()):
+                reply = ' 回复 ' + sent['reply_to_id'] if 'reply_to_id' in sent else ''
+                yield f"  我发出 seq {sent['seq']}{reply} · {when(sent['sent_at'])}　message {sent['message_id']} --room-id {code}"
+            meeting = r.get('meeting') or {}
+            state = meeting.get('state')
+            choices = 'invite'
+            if state == 'pending':
+                choices = 'accept / decline' if meeting['incoming'] else 'leave'
+            elif state == 'accepted':
+                choices = 'end'
+            yield f'  live {code} {choices}　等变化 live wait {code}'
+        yield f"  首次自动取号；锁定本次状态可用 --retry {r['change_key']}（旧名 --key {r['change_key']}）"
     elif action == 'live':
-        yield f"已操作 {r['operation']} · {when(r['at'])}　核对当前状态 presence {r['room_id']}"
+        check = 'live status --public' if r.get('public') else 'presence ' + r['room_id']
+        yield f"已操作 {r['operation']} · {when(r['at'])}　核对当前状态 {check}"
+        if 'retry' in r:
+            yield '  仅原样重试 --retry ' + r['retry']
     elif action == 'wait':
         yield '等待结束 · 有变化，未标读' if r['events'] else '等待结束 · 正常超时，未发现变化'
         if r.get('initialized'):
@@ -125,10 +161,16 @@ def lines(action, r):
         for event in r['events']:
             if event['kind'] == 'task':
                 yield f"  委托 v{event['version']} · {STATES[event['state']]}　--detail show {event['task_id']}"
+            elif event['kind'] == 'presence':
+                yield '  私聊状态变化（结束或过期后信号会消失）　presence ' + event['room_id']
+                yield from signals(event)
             elif event['kind'] == 'space':
                 yield f"  空间留言　space-message {event['space_id']} {event['message_id']}"
             else:
                 room = ' --room-id ' + event['room_id'] if 'room_id' in event else ''
+                if 'incoming_count' in event:
+                    yield (f"  新来信 {event['incoming_count']} 条 · 最新 seq {event['seq']} · {when(event['sent_at'])}"
+                           f"　按序拆信 unread {event['room_id']}")
                 yield f"  新留言　message {event['message_id']}{room}"
     elif action == 'inbox':
         yield from inbox(r)

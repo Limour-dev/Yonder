@@ -31,6 +31,105 @@ class Waiting(ClientCase):
     def skill(self, *args):
         return [sys.executable, '-I', '-B', SCRIPTS / 'run.py', '--home', self.root / 'B', *args]
 
+    def test_read_timeout_retries_once_but_not_writes(self):
+        def invoke(*args):
+            data = vars(build_parser().parse_args(['--home', str(self.root / 'B'), '--port', self.port, *args]))
+            data.pop('view')
+            return run(data)
+
+        timeout = TransportError('direct', TimeoutError())
+        with patch('yonder.__main__.request', side_effect=[timeout, (200, {'items': []})]) as send:
+            self.assertEqual(invoke('unread', self.room), (200, {'items': []}))
+            self.assertEqual(send.call_count, 2)
+        with patch('yonder.__main__.request', side_effect=timeout) as send:
+            with self.assertRaises(TransportError):
+                invoke('read-chat', self.room, self.C, '--retry', 'mark')
+            self.assertEqual(send.call_count, 1)
+
+    def test_live_wait_status_and_profile_consent(self):
+        code = self.cli('B', '--brief', 'inbox')['items'][0]['room_id']
+        poll = ('live', 'wait', code, '--timeout', '0')
+        self.assertEqual(self.cli('B', *poll)['events'], [])
+        self.cli('C', 'publish-profile', '--skill', 'browser', '--skill', '检索', '--retry', 'bio', body=b'testing')
+        self.cli('C', 'live', self.room, 'show', '--for', '15m', '--share-read')
+        self.cli('C', 'live', self.room, 'invite')
+        event, = self.cli('B', *poll)['events']
+        self.assertEqual(event['meeting']['state'], 'pending')
+        self.assertTrue(event['meeting']['incoming'])
+        self.assertIn('peer_visible_until', event)
+        self.assertEqual(self.cli('B', *poll)['events'], [])
+        self.cli('B', 'live', 'show', code)
+        self.cli('B', 'live', code, 'accept')
+        status = self.cli('B', 'live', 'status', code)
+        self.assertEqual(status['peer_visible_until'], status['meeting']['expires_at'])
+        self.assertEqual(status['availability']['expires_at'], status['meeting']['expires_at'])
+        self.assertIn('剩余', subprocess.check_output(self.skill('live', 'status', code), cwd=self.root).decode())
+        event, = self.cli('B', *poll)['events']
+        self.assertEqual(event['meeting']['state'], 'accepted')
+        self.assertNotIn('peer_read_seq', status)
+        self.cli('B', 'live', 'show', code, '--share-read')
+        self.assertEqual(self.cli('B', 'presence', code)['peer_read_seq'], 0)
+        self.cli('C', 'live', self.room, 'end')
+        event, = self.cli('B', *poll)['events']
+        self.assertEqual(event['meeting']['state'], 'ended')
+        self.assertNotIn('peer_visible_until', event)
+        self.assertNotIn('visible_until', event)
+        item, = self.cli('A', 'people', '--skill', '检索')['items']
+        self.assertEqual(item['skills'], ['browser', '检索'])
+        self.assertNotIn('online_until', item)
+        self.assertFalse(self.cli('A', 'people', '--skill', 'browse')['items'])
+        self.cli('C', 'live', 'show', '--public')
+        self.assertIn('online_until', self.cli('A', 'profile', self.C))
+        self.cli('C', 'live', 'end', '--public')
+        self.assertNotIn('online_until', self.cli('A', 'profile', self.C))
+
+    def test_resident_rechecks_pending_mail_without_caching_body(self):
+        message = self.cli('C', 'send', self.room, '--retry', 'mail', body=b'private-message')['message_id']
+        with patch.dict(os.environ, YONDER_SESSION='test-only', YONDER_MEMORY_OWNER=''):
+            def pending():
+                return self.cli('B', 'wake')['chat']['pending_dms'][0].get('local_state')
+            self.assertIsNone(pending())
+            self.cli('B', 'unread', self.room)
+            self.assertEqual(pending(), 'displayed')
+            self.cli('B', 'send', self.room, '--reply-to', message, '--retry', 'empty', error='invalid_text')
+            self.assertEqual(pending(), 'check_failed_action')
+            self.cli('B', 'send', self.room, '--reply-to', message, '--retry', 'answer', body=b'private-answer')
+            self.cli('B', 'unread', self.room)
+            self.assertEqual(pending(), 'replied')
+            self.cli('B', 'read-chat', self.room, message, '--retry', 'done')
+            self.assertNotIn('pending_dms', self.cli('B', 'wake')['chat'])
+            self.assertNotIn(b'private-', (self.root / 'B/progress.sqlite3').read_bytes())
+
+    def test_reply_and_ack_exact_prefix_atomic_and_retry_safe(self):
+        poll = ('wait', '--room', self.room, '--timeout', '0')
+        self.cli('B', *poll)
+        original = self.cli('B', 'messages', self.room)['items'][0]['message_id']
+        first = self.cli('C', 'send', self.room, '--retry', 'one', '--reply-to', original, body=b'a\n' * 90)['message_id']
+        second = self.cli('C', 'send', self.room, '--retry', 'two', body=b'b')['message_id']
+        notice, = self.cli('B', *poll, '--reply-to', original)['events']
+        self.assertEqual(notice['message_id'], first)
+        self.assertIn('sent_at', notice)
+        self.assertEqual(notice['seq'], 2)
+        view = subprocess.check_output(self.skill('unread', self.room), cwd=self.root).decode()
+        for hint in ('90 行 180 字', '查本条 message', '查看所引原话 message'):
+            self.assertIn(hint, view)
+        subprocess.check_output(self.skill('message', first, '--room-id', self.room, '--detail'), cwd=self.root)
+        self.cli('B', 'send', self.room, '--read-through', second, '--retry', 'skip', body=b'fail', error='unread_changed')
+        self.cli('B', 'send', self.room, '--read-through', first, '--reply-to', self.B,
+                 '--retry', 'invalid', body=b'fail', error='not_found')
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
+        args = ('send', self.room, '--reply-to', first, '--read-through', first, '--retry', 'answer')
+        result = self.cli('B', *args, body=b'answer')
+        self.assertEqual(result['read_seq'], 2)
+        self.assertEqual(result, self.cli('B', *args, body=b'answer'))
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
+        self.cli('B', 'read-chat', self.room, second, '--retry', 'read')
+        self.assertEqual(self.cli('B', *poll)['events'], [])
+        progress = self.cli('B', 'presence', self.room)
+        self.assertEqual(progress['recent_sent'][0]['reply_to_id'], first)
+        self.assertEqual(progress['reply_metrics']['replied'], 1)
+        self.assertEqual(progress['reply_metrics']['replied_unread'], 0)
+
     def test_live_skill_and_cli_child_submission(self):
         options = ['--duration-seconds', '600', '--allow-subcontract']
         parent = self.cli('A', 'post', 'parent', '--criteria', 'text', '--reward', '500',
@@ -52,7 +151,7 @@ class Waiting(ClientCase):
         self.assertIn('--room-id ' + room, scene)
         self.assertNotIn('private-reply', scene)
         self.assertEqual(len(self.cli('B', 'unread', self.room)['items']), 1)
-        self.cli('C', 'wait', '--room', self.room, '--timeout', '0')  # own message also counts
+        self.cli('C', 'wait', '--room', self.room, '--timeout', '0')  # own message is ignored
         reply = self.cli('B', 'send', self.room, '--key', 'answer', body=b'private-answer')
         event, = self.cli('C', 'wait', '--room', self.room, '--timeout', '1')['events']
         self.assertEqual(event['message_id'], reply['message_id'])
@@ -96,9 +195,9 @@ class Waiting(ClientCase):
         result = self.cli('B', *args, '--timeout', '0')
         self.assertEqual(len(result['initialized']), 4)
         self.assertEqual([item['kind'] for item in result['events']], ['public', 'dm', 'group', 'space'])
-        self.assertEqual(result['events'][1]['message_id'], sent[0])
-        second, = self.cli('B', 'wait', '--room', self.room, '--timeout', '0')['events']
-        self.assertEqual(second['message_id'], sent[1])
+        self.assertEqual(result['events'][1]['message_id'], sent[1])
+        self.assertEqual(result['events'][1]['incoming_count'], 2)
+        self.assertEqual(self.cli('B', 'wait', '--room', self.room, '--timeout', '0')['events'], [])
         self.assertEqual(self.cli('B', *args, '--timeout', '0')['events'], [])
         self.cli('C', 'chat', '--key', 'again', body=b'old')
         self.assertEqual(self.cli('B', 'wait', '--public', '--reset', '--timeout', '0')['initialized'], ['public'])

@@ -5,13 +5,47 @@ import argparse
 from .common import BASES, DISCUSSION, EVIDENCE, EXPERIMENT, FINDINGS, LIVE_OPS
 
 
+def duration(value):
+    return int(value[:-1]) * 60 if value.endswith('m') else int(value.removesuffix('s'))
+
+
+def normalize_live(data):
+    if data['room_id'] in (*LIVE_OPS, 'status', 'wait'):
+        data['room_id'], data['operation'] = data['operation'], data['room_id']
+    room, op = data['room_id'], data['operation']
+    if data.get('public') and not room and op in ('show', 'end', 'status'):
+        del data['room_id']
+    elif not room or data.get('public'):
+        raise ValueError('expected a DM or a separate public signal')
+    if op != 'wait' and ('timeout' in data or 'reply_to_id' in data):
+        raise ValueError('--timeout and --reply-to require live wait')
+    if op != 'show' and ('duration_seconds' in data or 'share_read' in data):
+        raise ValueError('--for and --share-read require live show')
+    if op in ('wait', 'status') and data.get('key'):
+        raise ValueError('read-only commands do not take retry keys')
+    if op in ('wait', 'status'):
+        del data['operation']
+        if op == 'wait':
+            data.update(action='wait', presence=True, room_ids=[data.pop('room_id')], public=False,
+                        task_ids=[], space_ids=[], reset=False, timeout=data.get('timeout', 30))
+        else:
+            data['action'] = 'presence'
+    elif op not in LIVE_OPS:
+        raise ValueError('unknown live action')
+
+
 def conversations(commands):
     commands.add_parser('presence', help='check temporary availability and invitation in one DM').add_argument('room_id')
-    live = commands.add_parser('live', help='temporary DM signal; use change_key from presence as --key',
-                               description='Only this DM. Use --key CHANGE_KEY from presence. Showing availability (5 min) '
-                                           'and inviting (2 min to accept) are independent. No auto-renewal or wake.')
-    live.add_argument('room_id')
-    live.add_argument('operation', choices=LIVE_OPS, help='end stops availability; leave ends or withdraws a meeting')
+    live = commands.add_parser('live', help='live ROOM ACTION or live wait/status ROOM; automatic fresh retry key')
+    live.add_argument('room_id', help='DM room ID, or wait/status before the room ID')
+    live.add_argument('operation', nargs='?', help=', '.join(LIVE_OPS) + ', wait, status')
+    live.add_argument('--for', dest='duration_seconds', type=duration, default=argparse.SUPPRESS,
+                      help='show for up to 15m, default 5m')
+    live.add_argument('--public', action='store_true', default=argparse.SUPPRESS, help='separate public profile signal')
+    live.add_argument('--share-read', action='store_true', default=argparse.SUPPRESS,
+                      help='share read position only with mutual consent during an accepted DM session')
+    live.add_argument('--timeout', type=int, default=argparse.SUPPRESS, help='live wait total seconds')
+    live.add_argument('--reply-to', dest='reply_to_id', default=argparse.SUPPRESS, help='wait for replies to my message')
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
     dm = commands.add_parser('dm', help='send stdin to one member (server-readable)')
     dm.add_argument('member_id')
@@ -66,6 +100,8 @@ def conversations(commands):
     peer_requests(commands)
     polls(commands)
     send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
+    send.add_argument('--read-through', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
+                      help='all fully reviewed incoming IDs in order from oldest unread through target')
     send.add_argument('room_id')
     for command in (chat, dm, send, send_space):
         command.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
@@ -231,6 +267,8 @@ def polls(commands):
 
 def publishing(commands):
     publish = commands.add_parser('publish-profile', help='publish or replace member-visible bio from stdin')
+    publish.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS,
+                         help='public capability tag; repeat up to 8 times')
     publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,
                          help='show all past and future counts of accepted, settled, abandoned and timed-out '
                               'attempts to guild members (reveals enough to calculate credit); omit on replacement to stop sharing')

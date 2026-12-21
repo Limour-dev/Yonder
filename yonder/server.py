@@ -205,10 +205,15 @@ class GuildServer:
 
     async def outcome(self, handle, action, data, key):
         try:
-            if action in ('presence', 'live'):
-                # Serialize volatile DM signals with credential changes and restrictions.
+            signals = action == 'wait' and isinstance(data, dict) and isinstance(data.get('sources'), list) and any(
+                isinstance(source, dict) and 'signal' in source for source in data['sources'])
+            if signals or action in ('presence', 'live', 'people', 'profile'):
+                # Keep volatile state and credential checks on the same writer snapshot.
                 async with self.writer:
-                    return 200, await self.worker.run(execute, handle, action, data, key, presence=self.presence)
+                    result = await self.worker.run(execute, handle, action, data, key, presence=self.presence)
+                    if action == 'live':
+                        self.waits.notify()
+                    return 200, result
             if action in WRITES:
                 async with self.writer:
                     return 200, await self.worker.run(execute, handle, action, data, key)

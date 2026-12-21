@@ -20,7 +20,7 @@ from .transitions import (CONFLICT, FORBIDDEN, MISSING, advance, check_execution
                           cancel_task, own_forfeits, next_open_version, task_by_id, visible_task,
                           waiting_terms, license_beneficiary, WEEK)
 from .validation import MAX_DURATION, PAGE_SIZE, periods, validate
-from .waiting import changes
+from .waiting import changes as wait_changes
 
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
 
@@ -158,7 +158,12 @@ def _execute(directory, key_hash, action, data, key, clock, connection, presence
                                       (actor,)).fetchone()
                 if recovery:
                     origin['recovery_id'] = recovery[0]
-            return project(db, origin | query(db, actor, action, data, now), now)
+            if action == 'wait':
+                return origin | wait_changes(db, actor, data, presence, now)
+            result = query(db, actor, action, data, now)
+            if presence and action in ('people', 'profile'):
+                presence.decorate(db, result['items'] if action == 'people' else [result], now)
+            return project(db, origin | result, now)
 
         request_hash = request_digest(data)
         scope = (actor, ACTION[action], key)
@@ -442,8 +447,6 @@ def query(db, actor, action, data, now, funds=None):
         return windows.query(db, actor, action, data, now, page)
     if action in work_items.FIELDS:
         return work_items.query(db, actor, action, data, now, page)
-    if action == 'wait':
-        return changes(db, actor, data)
     if action in social.FIELDS:
         return social.query(db, actor, action, data, now, page, PAGE_SIZE)
     if action == 'me':

@@ -94,7 +94,7 @@ test('Web, CLI, Skill and simulated host: invite, collaborate, deliver and resum
     await check(`q('proposal').textContent.includes('已接受')`);
     await click('[data-live=leave]');
     assert.equal(worker(['presence', room_id]).meeting.state, 'ended');
-    await click('[data-live=end]');
+    assert.equal(worker(['presence', room_id]).peer_visible_until, undefined);
     await evaluate(`q('logout').click()`);
     await until(async () => (await evaluate(`document.getElementById('gate')?.checkVisibility()`)).value);
 
@@ -104,7 +104,7 @@ test('Web, CLI, Skill and simulated host: invite, collaborate, deliver and resum
     worker(['submit', attempt, '--key', 'submit'], 'private-delivery');
     await host.checkWake(attempt);
     assert.deepEqual(cli(wait).events, [
-      {kind: 'dm', room_id, message_id: sent.message_id},
+      {kind: 'dm', room_id, message_id: sent.message_id, seq: sent.seq, sent_at: sent.at, incoming_count: 1},
       {kind: 'task', task_id, version: 1, state: 'submitted'},
     ]);
     assert.equal(cli(wait).status, 'timeout');

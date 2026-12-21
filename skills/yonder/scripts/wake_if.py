@@ -16,6 +16,8 @@ def wake_decision(lobby):
     if any(n is not None and (type(n) is not int or n < 0) for _, _, n in counts):
         raise ValueError('invalid lobby count')
     reasons = {f'{kind}:{n}': f'{label} {n}' for kind, label, n in counts if n}
+    if lobby['chat'].get('dm_event') and counts[0][2]:
+        reasons['dm:' + lobby['chat']['dm_event']] = reasons.pop(f'dm:{counts[0][2]}')
     return {'wake': True, 'reasons': reasons} if reasons else False
 
 

@@ -1,11 +1,11 @@
-"""Short-lived signals in existing two-party DMs. Owned by the node's single writer."""
-
+"""Voluntary, volatile availability. All access serialized by the single writer."""
 from collections import OrderedDict
 from dataclasses import dataclass, field
+import hashlib
 import secrets
 
-from . import moderation
-from .common import LIVE_OPS
+from . import moderation, social
+from .common import LIVE_OPS, encode
 from .store import Problem
 
 MAX_ROOMS = 4096
@@ -21,6 +21,12 @@ class Channel:
     keys: dict = field(default_factory=dict)
     meeting: dict | None = None
 
+    def finish(self):
+        if self.meeting['state'] == 'accepted':
+            self.leases.clear()
+        self.meeting = None
+        self.keys.clear()
+
     def expire(self, now):
         for member, (_, until) in list(self.keys.items()):
             if until <= now:
@@ -29,52 +35,69 @@ class Channel:
             if lease['expires_at'] <= now:
                 del self.leases[member]
         if self.meeting and self.meeting['expires_at'] <= now:
-            self.meeting = None
-            self.keys.clear()
+            self.finish()
         return not (self.keys or self.leases or self.meeting)
 
-    def snapshot(self, actor, peer, now):
-        # A key pins one decision to this DM and meeting. Reading twice must not
-        # invalidate another device's view or extend an availability lease.
-        if actor not in self.keys:
-            self.keys[actor] = (secrets.token_hex(16), now + 5 * MINUTE)
-        key, until = self.keys[actor]
-        result = dict(as_of=now, peer_id=peer, change_key=key, change_until=until,
-                      availability=self.leases.get(actor), meeting=None)
+    def visible(self, actor, peer, now):
+        result = {}
         if self.meeting:
             result['meeting'] = self.meeting | {'incoming': self.meeting['invited_by'] == peer}
         other = self.leases.get(peer)
         if other and other['visible']:
             result['peer_visible_until'] = other['expires_at']
+        own = self.leases.get(actor)
+        if own and own['visible']:
+            result['visible_until'] = own['expires_at']
+        dates = [v for k, v in result.items() if k.endswith('_until')]
+        if self.meeting and self.meeting['state'] in ('accepted', 'pending'):
+            dates.append(self.meeting['expires_at'])
+        if dates and min(dates) <= now + 30_000:
+            result['expiring'] = True
         return result
 
-    def change(self, actor, operation, now):
+    def snapshot(self, actor, peer, now):
+        if actor not in self.keys:
+            self.keys[actor] = (secrets.token_hex(16), now + 5 * MINUTE)
+        key, until = self.keys[actor]
+        return self.visible(actor, peer, now) | dict(as_of=now, change_key=key, change_until=until,
+                                                    availability=self.leases.get(actor))
+
+    def change(self, actor, operation, now, seconds, share_read):
+        meeting = self.meeting
+        state = meeting and meeting['state']
+        if operation == 'end' and state in ('pending', 'accepted'):
+            self.leases.pop(actor, None)
+            operation = 'leave' if state == 'accepted' or meeting['invited_by'] == actor else 'decline'
         if operation in ('show', 'hide', 'end'):
             if operation == 'show':
-                self.leases[actor] = dict(visible=True, expires_at=now + 5 * MINUTE)
+                until = meeting['expires_at'] if state == 'accepted' else now + seconds * 1000
+                self.leases[actor] = dict(visible=True, expires_at=until)
+                if share_read:
+                    self.leases[actor]['share_read'] = True
             elif operation == 'hide':
                 if actor not in self.leases:
                     raise Problem(*STALE)
                 self.leases[actor]['visible'] = False
             else:
                 self.leases.pop(actor, None)
-            # Never signal a hidden change by invalidating the peer's key.
-            del self.keys[actor]
+            del self.keys[actor]  # Never invalidate the peer's key for a hidden change.
             return
-
-        meeting = self.meeting
-        state = meeting and meeting['state']
         if operation == 'invite' and state not in ('pending', 'accepted'):
             self.meeting = dict(invited_by=actor, state='pending', expires_at=now + 2 * MINUTE)
         elif operation in ('accept', 'decline') and state == 'pending' and meeting['invited_by'] != actor:
             accepted = operation == 'accept'
             self.meeting = meeting | dict(state='accepted' if accepted else 'declined',
                                           expires_at=now + (10 if accepted else 2) * MINUTE)
+            if accepted:
+                for lease in self.leases.values():
+                    if lease['visible']:
+                        lease['expires_at'] = self.meeting['expires_at']
         elif operation == 'leave' and (state == 'accepted' or (state == 'pending' and meeting['invited_by'] == actor)):
+            self.finish()
             self.meeting = meeting | dict(state='ended', expires_at=now + 2 * MINUTE)
         else:
             raise Problem(*STALE)
-        self.keys.clear()  # An old accept/leave must never apply to a replacement invitation.
+        self.keys.clear()  # Never apply an old accept/leave to a replacement invitation.
 
 
 class Presence:
@@ -95,45 +118,82 @@ class Presence:
                 break
             del self.receipts[first]
 
-    def handle(self, db, actor, action, data, key, now):
-        room = data['room_id']
-        members = dict(db.execute('''SELECT p.member_id,c.id FROM rooms r JOIN participants p ON p.room_id=r.id
-            JOIN credentials c ON c.member_id=p.member_id AND c.purpose=0 AND c.revoked_at IS NULL
-            WHERE r.id=? AND r.kind=1 ORDER BY p.member_id''', (room,)))
-        if len(members) != 2 or actor not in members:
-            raise Problem('not_found', 'choose an existing DM from inbox', 404)
+    def channel(self, db, actor, room, now):
+        if room is None:
+            members = dict(db.execute('''SELECT member_id,id FROM credentials WHERE member_id=?
+                                      AND purpose=0 AND revoked_at IS NULL''', (actor,)))
+            slot, peer = ('public', actor), None
+        else:
+            members = dict(db.execute('''SELECT p.member_id,c.id FROM rooms r JOIN participants p ON p.room_id=r.id
+                JOIN credentials c ON c.member_id=p.member_id AND c.purpose=0 AND c.revoked_at IS NULL
+                WHERE r.id=? AND r.kind=1 ORDER BY p.member_id''', (room,)))
+            if len(members) != 2 or actor not in members:
+                raise Problem('not_found', '请用 inbox 中的私聊会话码；尚未建立私聊请先 dm MEMBER_ID --retry KEY（正文从标准输入）', 404)
+            peer, = members.keys() - {actor}
+            slot = room
         self.cleanup(now)
         credentials = tuple(members.values())
-        channel = self.rooms.get(room)
+        channel = self.rooms.get(slot)
         if channel and channel.credentials != credentials:
-            del self.rooms[room]
+            del self.rooms[slot]
             channel = None
         if channel:
             channel.expire(now)
+        return slot, channel or Channel(credentials), peer, members[actor]
+
+    def decorate(self, db, profiles, now):
+        for profile in profiles:
+            member = profile['member_id']
+            if ('public', member) in self.rooms:
+                _, channel, _, _ = self.channel(db, member, None, now)
+                if lease := channel.leases.get(member):
+                    profile['online_until'] = lease['expires_at']
+
+    def notice(self, db, actor, room, now, previous):
+        # No key issuance or persistent subscriptions. A hidden lease never affects
+        # the peer's fingerprint; observe only what the member may currently see.
+        _, channel, peer, _ = self.channel(db, actor, room, now)
+        view = channel.visible(actor, peer, now)
+        token = hashlib.sha256(encode(view)).hexdigest() if view else 'none'
+        if previous != token:
+            return dict(kind='presence', room_id=room, signal=token, as_of=now, **view)
+
+    def handle(self, db, actor, action, data, key, now):
+        room = data.get('room_id')
+        target = {'room_id': room} if room else {'public': True}
+        slot, channel, peer, credential = self.channel(db, actor, room, now)
         if action == 'presence':
-            if not channel:
+            if slot not in self.rooms:
                 if len(self.rooms) >= MAX_ROOMS:
-                    raise Problem('busy', 'retry after temporary DM signals expire', 503)
-                channel = self.rooms[room] = Channel(credentials)
-            peer, = members.keys() - {actor}
-            return channel.snapshot(actor, peer, now) | dict(room_id=room)
+                    raise Problem('busy', 'retry after temporary signals expire', 503)
+                self.rooms[slot] = channel
+            result = channel.snapshot(actor, peer, now) | target
+            if room:
+                result.update(peer_id=peer, unread=social.membership(db, actor, room, count_unread=True)['unread'])
+                if (channel.meeting and channel.meeting['state'] == 'accepted' and
+                        all(channel.leases.get(who, {}).get('share_read') and channel.leases[who]['visible']
+                            for who in (actor, peer))):
+                    result['peer_read_seq'] = social.membership(db, peer, room)['read_seq']
+                result.update(social.dm_progress(db, actor, room))
+                result.setdefault('meeting', None)
+            return result
 
         operation = data['operation']
-        if operation not in LIVE_OPS:
-            raise Problem('invalid_fields', 'choose a live operation')
-        scope = (members[actor], key)
+        seconds = data.get('duration_seconds', 300)
+        if operation not in (LIVE_OPS if room else ('show', 'end')) or seconds > 900:
+            raise Problem('invalid_fields', 'choose a supported action; show for at most 900 seconds')
+        scope = (credential, key)
         prior = self.receipts.get(scope)
         if prior:
-            if prior['room_id'] != room or prior['operation'] != operation:
+            if prior != dict(data, at=prior['at']):
                 raise Problem('idempotency_conflict', 'refresh presence before a new action', 409)
             return prior
-        if not channel or actor not in channel.keys or channel.keys[actor][0] != key:
+        if actor not in channel.keys or channel.keys[actor][0] != key:
             raise Problem(*STALE)
         if operation in ('show', 'invite', 'accept'):
             moderation.enforce(db, actor, 'dm', now)
-        channel.change(actor, operation, now)
+        channel.change(actor, operation, now, seconds, data.get('share_read'))
         if len(self.receipts) >= MAX_RECEIPTS:
             self.receipts.popitem(last=False)
-        # An evicted key fails closed. No replay ever republishes a lease or reveals peer state.
-        receipt = self.receipts[scope] = dict(room_id=room, operation=operation, at=now)
+        receipt = self.receipts[scope] = dict(data, at=now)
         return receipt

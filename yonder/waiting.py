@@ -13,7 +13,25 @@ PER_MEMBER = 2
 LOST = ('cursor_lost', 'reload the original sources before waiting again', 409)
 
 
-def next_message(db, room, after, incoming_for):
+def incoming_notice(db, actor, member, source):
+    room = member['room_id']
+    seq = max(member['read_seq'], message_position(db, room, source['after']))
+    where = ' FROM messages WHERE room_id=? AND seq>? AND sender<>?'
+    params = (room, seq, actor)
+    if 'reply_to_id' in source:
+        target = int(source['reply_to_id'], 16)
+        if not db.execute('SELECT 1 FROM messages WHERE room_id=? AND message_id=? AND sender=?',
+                          (room, target, actor)).fetchone():
+            raise Problem('not_found', 'choose one of your messages in this room', 404)
+        where += ' AND reply_to_id=?'
+        params += (target,)
+    row = db.execute('SELECT message_id,seq,sent_at' + where + ' ORDER BY seq DESC LIMIT 1', params).fetchone()
+    if row:
+        count = db.execute('SELECT count(*)' + where, params).fetchone()[0]
+        return dict(kind=member['kind'], room_id=room, incoming_count=count, **row)
+
+
+def message_position(db, room, after):
     seq = 0
     if after != 'start':
         anchor = db.execute('SELECT seq FROM messages WHERE room_id=? AND message_id=?',
@@ -21,6 +39,11 @@ def next_message(db, room, after, incoming_for):
         if not anchor:
             raise Problem(*LOST)
         seq = anchor[0]
+    return seq
+
+
+def next_message(db, room, after, incoming_for):
+    seq = message_position(db, room, after)
     if incoming_for is not None:
         row = db.execute('''SELECT message_id FROM messages WHERE room_id=? AND seq>? AND sender<>?
                             ORDER BY seq DESC LIMIT 1''', (room, seq, incoming_for)).fetchone()
@@ -102,13 +125,13 @@ def baseline(db, actor, source):
     return dict(version=task['version'], state=task['state'])
 
 
-def changes(db, actor, data):
+def changes(db, actor, data, presence=None, now=None):
     if 'baseline' in data:
         return dict(member_id=actor, status='baseline', events=[],
                     positions=[baseline(db, actor, source) for source in data['baseline']])
     # All-or-nothing: a hit never short-circuits the other access and cursor checks.
     events = []
-    # Host-only coalescing policy: never wake on one's own reply. CLI cursors remain sequential.
+    # Host subscriptions coalesce across sources. CLI room subscriptions also honor read marks.
     incoming_for = actor if data.get('latest_incoming') else None
     if 'public_after' in data:
         if message := next_message(db, PUBLIC_ROOM, data['public_after'], incoming_for):
@@ -119,8 +142,17 @@ def changes(db, actor, data):
     for source in data.get('sources', ()):
         if 'room_id' in source:
             room = int(source['room_id'], 16)
-            kind = social.membership(db, actor, room)['kind']
-            if message := next_message(db, room, source['after'], incoming_for):
+            member = social.membership(db, actor, room)
+            kind = member['kind']
+            if source.get('incoming'):
+                if event := incoming_notice(db, actor, member, source):
+                    events.append(event)
+                if 'signal' in source:
+                    if not presence:
+                        raise Problem('unavailable', 'use a running node', 503)
+                    if event := presence.notice(db, actor, room, now, source['signal']):
+                        events.append(event)
+            elif message := next_message(db, room, source['after'], incoming_for):
                 events.append(dict(kind=kind, room_id=room, message_id=message))
         elif 'space_id' in source:
             if message := next_space_message(db, actor, source, incoming_for):

@@ -28,12 +28,15 @@ def messages(items, *, letter=False, room_id=None, scoped=False):
         yield '  ' + line
         if 'preview' in item or 'body' in item or 'body_preview' in item:
             yield passage(item, 'preview' if 'preview' in item else 'body')
+        scope = f' --room-id {room_id}' if room_id else ''
+        if 'body_preview' in item and 'body_chars' in item:
+            yield (f"  节选 · 全文 {item['body_lines']} 行 {item['body_chars']} 字　"
+                   f"查本条 message {item['message_id']}{scope} --detail")
         if item.get('reply_to_id'):
             if scoped:
                 yield f"  引用 {item['reply_to_id']}，可能不在来信范围内。"
                 continue
-            scope = f' --room-id {room_id}' if room_id else ''
-            yield f"  查原话 message {item['reply_to_id']}{scope}"
+            yield f"  查看所引原话 message {item['reply_to_id']}{scope}"
 
 
 def room(item):
@@ -153,6 +156,7 @@ def conversation(action, r):
         if not excerpt:
             ids = ' '.join(item['message_id'] for item in items)
             yield f'读完标读 read-chat {code} {ids} --key KEY'
+            yield f'或回复并标读 send {code} --read-through {ids} --retry KEY'
     if pending:
         yield '翻旧话 messages ' + code
     elif place['unread']:

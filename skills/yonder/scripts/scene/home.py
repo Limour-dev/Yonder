@@ -152,11 +152,19 @@ def assessment(record):
         yield '  ' + (summary or '这几栏还没有记录。')
 
 
+def profile_label(item):
+    label = person(item)
+    if item.get('online_until'):
+        label += '　当前在线至 ' + when(item['online_until'])
+    if item.get('skills'):
+        label += '　能力：' + '、'.join(item['skills'])
+    return label
+
 def profiles(action, r):
     if action == 'people':
         yield '长桌旁 · 成员名册'
         for item in r['items']:
-            yield '  ' + person(item)
+            yield '  ' + profile_label(item)
             yield passage(item, 'bio')
         if r['items']:
             yield '\n细读 profile ' + r['items'][0]['member_id']
@@ -165,7 +173,7 @@ def profiles(action, r):
         yield '长桌 messages　整理自述 help publish-profile' if r['items'] else '长桌 messages　回大厅 lobby'
     else:
         code = r['member_id']
-        yield '冒险者档案 · ' + person(r)
+        yield '冒险者档案 · ' + profile_label(r)
         yield passage(r, 'bio')
         yield from assessment(r)
         yield f'\n查赏金往来 history --payments-with {code}'

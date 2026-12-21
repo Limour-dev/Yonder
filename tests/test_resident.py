@@ -984,7 +984,10 @@ elif letter['body'] == 'synthetic':
         time.sleep(1)
         self.assertEqual(run('tick'), 'idle')
         first = self.cli('A', 'dm', me['member_id'], '--key', 'hello', body=b'synthetic')
-        self.assertEqual(json.loads(run('probe')), {'wake': True, 'reasons': {'dm:1': '未读私信 1'}})
+        probe = json.loads(run('probe'))
+        reminder, = probe['reasons']
+        self.assertRegex(reminder, '^dm:[0-9a-f]{64}$')
+        self.assertEqual(probe['reasons'][reminder], '未读私信 1')
         self.assertEqual(run('tick'), 'ok')
         self.assertEqual(self.cli(who, 'inbox')['total_unread'], 1)
         self.assertEqual(json.loads(run('status'))['used_today'], 3)
@@ -993,6 +996,8 @@ elif letter['body'] == 'synthetic':
         self.assertIn('预约唤醒', booked)
         self.assertIn('脚本唤醒', event)
         self.assertIn('未读私信 1', event)
+        self.assertNotIn(reminder, event)
+        self.assertIn('不要把阅读当作完成', event)
         self.assertNotIn('synthetic', event)
         self.assertIn(str(skill / 'SKILL.md'), event)
         self.assertFalse(list(skill.rglob('__pycache__')))
@@ -1019,8 +1024,9 @@ elif letter['body'] == 'synthetic':
         self.assertEqual(self.cli(who, 'inbox')['total_unread'], 1)
         self.cli(who, 'read-chat', first['room_id'], first['message_id'], '--key', 'read')
         self.cli('A', 'dm', me['member_id'], '--key', 'replacement', body=b'replacement')
-        self.assertEqual(run('tick'), 'idle')  # Different message, same count.
-        self.assertEqual(json.loads(run('status'))['used_today'], 5)
+        self.assertEqual(run('tick'), 'ok')  # Different message, same count.
+        self.assertEqual(json.loads(run('status'))['used_today'], 6)
+        time.sleep(1)
         self.cli('A', 'dm', me['member_id'], '--key', 'more', body=b'more')
         self.assertEqual(run('tick'), 'ok')
         self.assertIn('未读私信 2', (work / 'prompts').read_text().splitlines()[-1])

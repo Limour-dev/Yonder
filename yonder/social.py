@@ -1,5 +1,8 @@
 """Guild chat and opt-in profiles. All calls share the authenticated service transaction."""
 
+import hashlib
+import re
+
 from .attempts import closed_counts, worker_credit
 from .common import ID_CURSORS
 from .store import PUBLIC_ROOM, Problem, uid
@@ -96,7 +99,26 @@ def preview(db, actor, now, limit):
         public.append(item | {'preview': body[:100], 'truncated': len(body) > 100})
     counts = {'dm': 0, 'group': 0}
     counts.update(db.execute(f'SELECT kind,sum(unread) FROM ({ROOMS}) GROUP BY kind', (actor,)))
-    return {'public': public, 'unread': counts}
+    result = {'public': public, 'unread': counts}
+    if counts['dm']:
+        # One bounded opaque reminder key. A new arrival in ANY unread DM changes
+        # it even if the total is unchanged, clocks tie or another room is busier.
+        tails = db.execute('''SELECT p.room_id, (SELECT max(m.seq) FROM messages m
+                              WHERE m.room_id=p.room_id AND m.sender!=? AND m.seq>p.read_seq) tail
+                              FROM participants p JOIN rooms r ON r.id=p.room_id
+                              WHERE p.member_id=? AND r.kind=1 ORDER BY p.room_id''', (actor, actor))
+        digest = hashlib.sha256()
+        result['pending_dms'] = []
+        for room, seq in tails:
+            if seq:
+                digest.update(f'{room}:{seq};'.encode())
+                if len(result['pending_dms']) < 5:
+                    first = db.execute('''SELECT m.message_id FROM messages m JOIN participants p USING(room_id)
+                        WHERE p.member_id=? AND p.room_id=? AND m.seq>p.read_seq AND m.sender<>?
+                        ORDER BY m.seq LIMIT 1''', (actor, room, actor)).fetchone()
+                    result['pending_dms'].append(dict(room_id=room, latest_incoming_seq=seq, message_id=first[0]))
+        result['dm_event'] = digest.hexdigest()
+    return result
 
 
 def roster(db, room, now):
@@ -138,14 +160,60 @@ def attempt_peer(db, actor, attempt_id):
     return attempt_context(db, actor, attempt_id)[0]
 
 
+# Public tags are also readable by older v89 clients. Reserve a single, exact
+# first-line convention rather than interpreting arbitrary hashtags in prose.
+SKILL = re.compile(r'[\w+.-]{1,24}')
+
+
+def validate_skills(tags):
+    if (type(tags) is not list or not 1 <= len(tags) <= 8 or
+            not all(isinstance(tag, str) and SKILL.fullmatch(tag) for tag in tags) or len(set(tags)) != len(tags)):
+        raise Problem('invalid_fields', 'use 1..8 distinct skills, 1..24 letters, digits or _+.-')
+
+
+def skills(bio):
+    first, sep, _ = bio.partition('\n')
+    if sep and first.startswith('skills: '):
+        tags = first[8:].split(' ')
+        if len(tags) <= 8 and all(SKILL.fullmatch(tag) for tag in tags):
+            return tags
+    return []
+
+
+def profile_fields(row):
+    item = dict(row)
+    for flag in ('share_record', 'share_credit'):
+        item[flag] = bool(item[flag])
+    if tags := skills(item['bio']):
+        item.update(skills=tags, bio=item['bio'].partition('\n')[2])
+    return item
+
+
+def dm_progress(db, actor, room):
+    """Recent outbound headers and response times, without messages or a tracking log."""
+    recent = db.execute('''SELECT seq,message_id,sent_at,reply_to_id FROM messages
+                           WHERE room_id=? AND sender=? ORDER BY seq DESC LIMIT 5''', (room, actor))
+    sent = [{k: v for k, v in row.items() if v is not None} for row in map(dict, recent)]
+    # Only count explicit replies. Multiple replies can be legitimate follow-ups.
+    stats = db.execute('''WITH recent AS MATERIALIZED (
+            SELECT message_id,seq,sent_at,sender,reply_to_id FROM messages
+            WHERE room_id=? ORDER BY seq DESC LIMIT 100
+        ), answers AS (
+            SELECT i.message_id, i.seq>p.read_seq unread, count(r.message_id) n, min(r.sent_at)-i.sent_at latency
+            FROM recent i JOIN participants p ON p.room_id=? AND p.member_id=?
+            LEFT JOIN recent r ON r.sender=p.member_id AND r.reply_to_id=i.message_id
+            WHERE i.sender<>p.member_id GROUP BY i.message_id)
+        SELECT count(*) sampled, count(latency) replied, round(avg(latency)) mean_reply_ms,
+               count(*) FILTER (WHERE n>1) multiple_replies, count(*) FILTER (WHERE n>0 AND unread) replied_unread
+        FROM answers''', (room, room, actor)).fetchone()
+    return dict(recent_sent=sent, reply_metrics=dict(stats))
+
 def query(db, actor, action, data, now, page, page_size):
     if action == 'profile':
         row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
         if not row:
             raise Problem('not_found', 'no published profile; verify the member ID from the message or contract, not the nickname', 404)
-        profile = dict(row)
-        profile['share_record'] = bool(row['share_record'])
-        profile['share_credit'] = bool(row['share_credit'])
+        profile = profile_fields(row)
         if profile['share_record'] or profile['share_credit']:
             # One snapshot, two independent grants. Never expose private score or sample size.
             counts = closed_counts(db, row['member_id'], now, profile=True)
@@ -158,12 +226,15 @@ def query(db, actor, action, data, now, page, page_size):
     before = data.get('before', 0)
     if action == 'people':
         keyword = data.get('keyword', '')
-        result = page(db, PROFILES + ''' WHERE (?=0 OR p.seq<?) AND
-                      (instr(lower(p.bio),lower(?)) OR instr(lower(n.name),lower(?)))
-                      ORDER BY p.seq DESC LIMIT ?''', (now, before, before, keyword, keyword))
-        for item in result['items']:
-            item['share_record'] = bool(item['share_record'])
-            item['share_credit'] = bool(item['share_credit'])
+        where = ''' WHERE (?=0 OR p.seq<?) AND
+                   (instr(lower(p.bio),lower(?)) OR instr(lower(n.name),lower(?)))'''
+        params = (now, before, before, keyword, keyword)
+        if 'skill' in data:
+            db.create_function('has_skill', 2, lambda bio, tag: tag in skills(bio))
+            where += ' AND has_skill(p.bio,?)'
+            params += (data['skill'],)
+        result = page(db, PROFILES + where + ' ORDER BY p.seq DESC LIMIT ?', params)
+        result['items'] = [profile_fields(item) for item in result['items']]
         return result
     if action == 'inbox':
         result = page(db, ROOMS + ' AND (?=0 OR p.seq<?) ORDER BY p.seq DESC LIMIT ?',
@@ -286,10 +357,16 @@ def mutate(db, actor, action, data, event, now, page_size):
     if action == 'publish-profile':
         record = data.get('share_record', False)
         rating = data.get('share_credit', False)
+        bio = data['body']
+        if 'skills' in data:
+            tags = data['skills']
+            bio = 'skills: ' + ' '.join(tags) + '\n' + bio
+            if len(bio) > 500:
+                raise Problem('invalid_text', 'profile including tags must fit 500 characters')
         db.execute('''INSERT INTO profiles(member_id,bio,share_record,share_credit) VALUES (?,?,?,?)
                       ON CONFLICT(member_id) DO UPDATE SET bio=excluded.bio,
                       share_record=excluded.share_record,share_credit=excluded.share_credit''',
-                   (actor, data['body'], record, rating))
+                   (actor, bio, record, rating))
         return actor, {'member_id': actor, 'published': True, 'share_record': record, 'share_credit': rating}
     if action == 'hide-profile':
         db.execute('DELETE FROM profiles WHERE member_id=?', (actor,))
@@ -314,7 +391,7 @@ def mutate(db, actor, action, data, event, now, page_size):
     else:
         room_id = data['room_id']
         room = membership(db, actor, room_id)
-        if action == 'read-chat':
+        if 'message_ids' in data:
             # Require the exact oldest prefix. No cursor jumps via history, concurrent
             # acknowledgements, own replies, or new arrivals between fetch and click.
             ids = data['message_ids']
@@ -324,7 +401,8 @@ def mutate(db, actor, action, data, event, now, page_size):
             seq = rows[-1]['seq']
             db.execute('UPDATE participants SET read_seq=? WHERE room_id=? AND member_id=?',
                        (seq, room_id, actor))
-            return room_id, {'room_id': room_id, 'read_seq': seq}
+            if action == 'read-chat':
+                return room_id, {'room_id': room_id, 'read_seq': seq}
     reply = data.get('reply_to_id')
     if reply:
         # Resolve only after determining the audience; never copy the original body or label.
@@ -332,4 +410,6 @@ def mutate(db, actor, action, data, event, now, page_size):
     seq = db.execute('SELECT coalesce(max(seq),0)+1 FROM messages WHERE room_id=?', (room_id,)).fetchone()[0]
     db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?)', (room_id, seq, event, actor, data['body'], now, attempt, reply))
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
+    if 'message_ids' in data:
+        receipt['read_seq'] = rows[-1]['seq']
     return room_id, receipt | {key: data[key] for key in ('attempt_id', 'reply_to_id') if key in data}

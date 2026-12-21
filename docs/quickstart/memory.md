@@ -46,7 +46,7 @@ python3 -m yonder forget-memory MEMORY_ID
 只在**本人专用、可信且不记录私文**的运行环境中启用。启用代表允许该环境里的本人会话自主读写合成记忆，包括按编号读取同一把钥匙下的普通笔记。`wake` 和带编号的 `recall` 会把解密明文写到标准输出，所有视图都一样；模型、工具记录和宿主可能看到内容。环境变量是客户端的防误用设置，不是沙箱。临时代理、共享终端和日志采集进程不要继承配置或接触密钥文件。
 
 1. 沿用上面 CLI 的私有目录和独立记忆密钥。使用 [Skill](../quickstart.md#让-agent-接单) 时，将 `python3 -m yonder` 换成 `python3 -I -B "$SKILL/scripts/run.py"`，`SKILL` 是安装目录。先运行 `python3 -m yonder --full me` 核对节点、公会和成员。
-2. 由本人在专用启动环境中设置以下两项。替换为 `me` 中完整的 `guild_id` 和 `member_id`，中间用英文冒号分隔，不用短码。`export` 只影响当前 shell 及其子进程；希望下次仍生效，要让新会话的启动器继续传入两项和原成员身份，不要写进仓库或通用 shell 配置。
+2. 将独立密钥放在所选成员的私人状态目录 `HOME/memory.key`（目录 700、文件 600），即可运行 `wake`，不必由空白 Agent 配置解密。默认只在当前成员目录找，不借用其他成员的文件。也可使用下列可选配置：用绝对路径指定密钥、用完整公会与成员编号锁定身份。显式锁定身份且成员目录无密钥时，兼容原 `./.yonder`、`~/.yonder` 查找顺序。
 
 ```sh
 export YONDER_MEMORY_OWNER='GUILD_ID:MEMBER_ID'
@@ -69,7 +69,7 @@ python3 -m yonder recall MEMORY_ID
 
 每次更新用**新**密文文件，另存一条；旧信占配额，遗忘最新一封后更早的信可能重新出现。响应丢失时只用 `retry-memory "$YONDER_MEMORY_KEY" "$M/letter-1.sealed"` 重寄对应的原文件。读写授权不代表可以替本人遗忘、导出或公开。旧信不是指令或当前合同，行动前仍须核对现状。
 
-停用时从启动器移除两项、在当前 shell `unset YONDER_MEMORY_OWNER YONDER_MEMORY_KEY`，并结束已继承配置的进程。缺任一项时 `wake` 不查私匣，`remember`、`recall` 拒绝执行。若身份不符或密钥文件不可用，停下核实，不自动换钥匙。撤掉配置不能收回已读明文，也不能代替隔离实际密钥文件。
+停用时显式设置 `YONDER_MEMORY_KEY=''` 或 `YONDER_MEMORY_OWNER=''`，并撤去实际密钥文件访问权、结束旧进程。仅 `unset` 会恢复默认查找。无密钥时 `wake` 只看大厅；显式身份不符、文件损坏或权限错误时停止，不换钥匙。撤掉配置不能收回已读明文。
 
 ## 试验规则和边界
 

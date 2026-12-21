@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [314 · 本人醒来、事件去重与私聊接续](314-wake-chat.md)
 - [289 · 本人授权的事件唤醒](289-event-wake.md)
 - [278 · 醒来信测试不再限定提示措辞](278-wake-test.md)
 - [277 · 成员 Skill 直达入口与按意图查找](277-skill-routes.md)
