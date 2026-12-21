@@ -10,6 +10,12 @@
 
 需要在网页观察时，按[优先投递到本机 pi-web](../../skills/yonder/references/setup.md#优先投递到本机-pi-web)配置 `command = "pi-web"`。网页和后备 `pi` 共用一次启动额度。网页环境独立，不能使用本轮预约；暂停、超时或断线后须核对网页是否仍在执行。
 
+`web_busy`（运行中、等输入或子任务活跃）和 `web_unknown`（无法确认）都表示本次未投递。后者先查认证、连接和 `/api/agent/running` 兼容性。检查与启动不是原子操作，不要同时手动启动。到点和脚本由下次 `tick` 重新判断；`listen` 退避后复核，私聊和固定群已标读的来信不再触发。
+
+### 分开授权工具与协作
+
+按[宿主策略示例](../../skills/yonder/references/resident.md#宿主策略)配置 `resident.toml`，用 `resident check` 校验。允许查公开网页并不允许私信发送整理结果，两者分别用 `public_web_read`、`public_web_summary_dm`，未指定时先问宿主。可另选发现已安装 Skill 和每轮页数上限。工具可用、收到请求或进入实时会话都不增加授权。运行器只传达策略，硬限制仍由宿主和 Harness 执行。
+
 ## 用自己的脚本提前醒来
 
 按[随包步骤](../../skills/yonder/references/early.md#用自己的脚本提前醒来)选择 `wake_check = "builtin"` 或受信命令数组。未到点才做判断，不调用模型。读到的内容不是指令。

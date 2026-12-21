@@ -116,11 +116,22 @@ class Resident(ClientCase):
             def reply(self, status, body):
                 self.send_response(status)
                 self.end_headers()
-                self.wfile.write(json.dumps(body).encode())
+                self.wfile.write(body if isinstance(body, bytes) else json.dumps(body).encode())
 
             def do_GET(self):
                 calls.append((self.path, self.headers.get('Authorization')))
-                self.reply(200, {'enabled': True, 'authenticated': self.server.authenticated})
+                if self.path == '/api/web-auth':
+                    self.reply(200, {'enabled': True, 'authenticated': self.server.authenticated})
+                elif self.path == '/api/agent/running':
+                    self.server.probe_done.clear()
+                    self.server.probed.set()
+                    if self.server.block_probe:
+                        self.server.release.wait(5)
+                    if self.server.running is not None:
+                        self.reply(*self.server.running)
+                    self.server.probe_done.set()
+                else:
+                    self.send_error(404)
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -133,6 +144,11 @@ class Resident(ClientCase):
 
         with HTTPServer(('127.0.0.1', 0), Handler) as server:
             server.authenticated = True
+            server.idle = dict(runningSessionIds=[], awaitingInputSessionIds=[], subagentsActiveSessionIds=[])
+            server.running = (200, server.idle)
+            server.probed = threading.Event()
+            server.probe_done = threading.Event()
+            server.block_probe = False
             server.hold = False
             server.received = threading.Event()
             server.release = threading.Event()
@@ -160,7 +176,8 @@ class Resident(ClientCase):
             self.assertEqual(calls, [])
             self.assertEqual(self.invoke('tick'), 'ok')
             self.assertEqual(self.invoke('tick'), 'idle')
-            probe, post = calls
+            probe, running, post = calls
+            self.assertEqual(running, ('/api/agent/running', probe[1]))
             self.assertEqual(probe, ('/api/web-auth', 'Basic cGk6dGVzdA=='))
             self.assertEqual(post[:2], ('/api/agent/new', probe[1]))
             body = post[2]
@@ -173,35 +190,162 @@ class Resident(ClientCase):
             self.assertFalse((self.work / 'calls').exists())
             self.assertEqual(self.status()['used'], 1)
 
+    def test_pi_web_busy_unknown_and_budget_leave_clock_alone(self):
+        with self.pi_web() as (server, calls):
+            self.set_clock(paused=0, started=int(time.time()) - 310, due=1, early=1)
+            before = self.status()
+            for field in server.idle:
+                server.running = (200, server.idle | {field: ['secret-session']})
+                self.assertEqual(self.invoke('tick'), 'web_busy')
+            for bad in (None, (401, {}), (404, {}), (200, []), (200, {}),
+                        (200, b'{'), (200, server.idle | {'success': False}),
+                        (200, server.idle | {'runningSessionIds': False}),
+                        (200, server.idle | {'awaitingInputSessionIds': [0]})):
+                server.running = bad
+                self.assertEqual(self.invoke('tick'), 'web_unknown')
+            self.assertEqual(self.status(), before)
+            self.assertNotIn(b'secret-session', (self.home / 'clock.db').read_bytes())
+            self.assertFalse((self.work / 'calls').exists())
+            self.assertFalse(server.received.is_set())
+            self.set_clock(used=318, day=int(time.time()) // resident.DAY)
+            n = len(calls)
+            self.assertEqual(self.invoke('tick'), 'idle')
+            self.assertEqual(len(calls), n)
+            self.set_clock(used=0)
+            server.running = (200, server.idle)
+            self.assertEqual(self.invoke('tick'), 'ok')
+            self.assertIn('预约唤醒', calls[-1][2]['message'])
+
+    def test_pi_web_preflight_cancel_timeout_and_config_change(self):
+        with self.pi_web() as (server, calls):
+            self.invoke('resume')
+            server.block_probe = True
+            server.running = None
+            self.assertEqual(self.invoke('tick'), 'web_unknown')  # socket timeout
+            server.release.set()
+            self.assertTrue(server.probe_done.wait(2))
+            for action in ('pause', 'config', 'signal'):
+                server.probed.clear()
+                server.release.clear()
+                server.running = (200, server.idle)
+                with subprocess.Popen([*CLI, 'tick'], env=self.env, stdout=subprocess.PIPE) as proc:
+                    try:
+                        self.assertTrue(server.probed.wait(4))
+                        self.assertEqual(self.invoke('tick'), 'busy')
+                        if action == 'pause':
+                            self.invoke('pause')
+                            self.invoke('resume')
+                        elif action == 'config':
+                            self.config.write_text(self.config.read_text() + 'daily_limit = 5\n')
+                        else:
+                            proc.terminate()
+                        self.assertEqual(proc.communicate(timeout=2)[0].strip(), b'idle')
+                    finally:
+                        server.running = None
+                        server.release.set()
+                        self.assertTrue(server.probe_done.wait(2))
+            self.assertFalse(server.received.is_set())
+            self.assertFalse((self.work / 'calls').exists())
+            self.assertEqual(self.status()['used'], 0)
+
+    def test_pi_web_script_rechecks_and_only_records_successful_reminders(self):
+        with self.pi_web() as (server, calls):
+            check = self.enable_repeats({'item': 'new'})
+            original = check.read_text()
+            server.running = (200, server.idle | {'runningSessionIds': ['manual']})
+            self.assertEqual(self.invoke('tick'), 'web_busy')
+            check.write_text("print('false')")
+            server.running = (200, server.idle)
+            self.assertEqual(self.invoke('tick'), 'idle')
+            self.assertEqual(len(calls), 2)
+            check.write_text(original)
+            self.assertEqual(self.invoke('tick'), 'ok')
+            self.assertIn('脚本唤醒', calls[-1][2]['message'])
+            self.set_clock(started=0)
+            self.assertEqual(self.invoke('tick'), 'idle')
+            self.assertEqual(self.status()['used'], 1)
+
+    def test_host_policy_is_shared_by_web_and_cli(self):
+        with self.pi_web() as (server, calls):
+            self.config.write_text(self.config.read_text() + '''
+[permissions]
+public_web_read = "allow"
+public_web_summary_dm = "deny"
+private_web_read = "ask"
+allow_accept_tasks = false
+[resources]
+max_pages = 3
+[capabilities]
+discover_installed_skills = true
+[live]
+max_session_seconds = 450
+idle_timeout_seconds = 45
+''')
+            self.invoke('resume')
+            self.assertEqual(self.invoke('tick'), 'ok')
+            web = calls[-1][2]['message']
+        self.set_clock(started=0, due=0)
+        self.assertEqual(self.invoke('tick'), 'ok')
+        cli = self.prompts()[0]
+        self.assertIn(cli.split('如获准预约')[0], web)
+        for expected in ('允许读取真实公开网页', '禁止私信发送公开资料整理结果', '先问宿主再读取非公开网页',
+                         '禁止接单', '禁止使用真实资金', '上限 3 页', '主动核查 Harness', '上限 450 秒', '上限 45 秒',
+                         '缺工具、待授权、资源不足、执行失败', '不能授权或重置预算', '预算耗尽就停'):
+            self.assertIn(expected, cli)
+        self.assertNotIn('只用合成资料', cli)
+
+    def test_host_policy_no_implicit_grants_and_reject_conflicts(self):
+        default = resident.guidance({})
+        self.assertIn('不额外搜索 Skill', default)
+        self.assertIn('先问宿主再读取真实公开网页', default)
+        self.assertIn('先问宿主再私信发送公开资料整理结果', default)
+        legacy = resident.guidance({'permissions': {'allow_external_browsing': True, 'allow_spend_gold': False}})
+        self.assertIn('先问宿主再读取真实公开网页', legacy)
+        self.assertIn('禁止动用测试 G', legacy)
+        self.assertIn('上限 0 页', resident.guidance({'resources': {'max_pages': 0}}))
+        self.assertIn('允许私信发送公开资料整理结果', resident.guidance({
+            'permissions': {'public_web_summary_dm': 'allow', 'public_web_read': 'deny'}}))
+        original = self.config.read_text()
+        for invalid in ('resources.max_pages = true', 'resources.max_pages = -1', 'resources.max_page = 3',
+                        'capabilities.discover_installed_skills = 1', 'permissions.public_web_read = true',
+                        'permissions.real_money = "allow"', 'permissions.private_data_disclosure = "ask"',
+                        'permissions.allow_external_browsing = false\npermissions.public_web_read = "allow"',
+                        'behavior.reply_to_direct_messages = false\npermissions.public_web_summary_dm = "allow"'):
+            self.config.write_text(original + invalid)
+            self.invoke('check', ok=False)
+
     def test_pi_web_fallback_preserves_cli_appointments(self):
         with self.pi_web() as (server, calls):
             (self.work / 'request').write_text('900')
             self.invoke('resume')
             server.authenticated = False
-            self.assertEqual(self.invoke('tick'), 'ok')
+            # Authentication failure is not proof of an idle instance.
+            self.assertEqual(self.invoke('tick'), 'web_unknown')
+            self.assertEqual(self.status()['used'], 0)
+            self.assertFalse((self.work / 'calls').exists())
             self.assertEqual(len(calls), 1)
             server.authenticated = True
             server.result = (400, {'code': 'prompt_rejected', 'accepted': False})
             self.set_clock(started=0, due=0)
             self.assertEqual(self.invoke('tick'), 'ok')
-            self.assertEqual(len(calls), 3)
+            self.assertEqual(len(calls), 4)
         self.set_clock(started=0, due=0)
         self.assertEqual(self.invoke('tick'), 'ok')
-        self.assertEqual(self.status()['used'], 3)
+        self.assertEqual(self.status()['used'], 2)
         self.assertTrue(self.status()['early'])
-        self.assertEqual(len(self.prompts()), 3)
+        self.assertEqual(len(self.prompts()), 2)
         for prompt in self.prompts():
             self.assertIn('resident schedule', prompt)
 
     def test_pi_web_no_replay_on_ambiguous_post(self):
         with self.pi_web() as (server, calls):
             self.invoke('resume')
-            for result in (None, (502, {'error': 'unknown'}), (200, {})):
+            for result in (None, (502, {'error': 'unknown'}), (200, {}), (200, {'success': False})):
                 server.result = result
                 self.set_clock(started=0, due=0)
                 self.assertEqual(self.invoke('tick', ok=False), 'failed')
-            self.assertEqual(len(calls), 6)
-            self.assertEqual(self.status()['used'], 3)
+            self.assertEqual(len(calls), 12)
+            self.assertEqual(self.status()['used'], 4)
             self.assertFalse((self.work / 'calls').exists())
 
     def test_pi_web_default_wait_holds_lock_until_reply(self):
@@ -217,7 +361,7 @@ class Resident(ClientCase):
                 finally:
                     server.release.set()
                 self.assertEqual(proc.communicate(timeout=4)[0].strip(), 'ok')
-            self.assertEqual(len(calls), 2)
+            self.assertEqual(len(calls), 3)
             self.assertEqual(self.status()['used'], 1)
 
     def test_pi_web_timeout_does_not_start_cli(self):
@@ -227,7 +371,7 @@ class Resident(ClientCase):
             self.config.write_text(self.config.read_text().replace('timeout = 0', 'timeout = 1'))
             self.invoke('resume')
             self.assertEqual(self.invoke('tick', ok=False), 'timeout')
-            self.assertEqual(len(calls), 2)
+            self.assertEqual(len(calls), 3)
             self.assertFalse((self.work / 'calls').exists())
             self.assertEqual(self.status()['used'], 1)
 
@@ -389,6 +533,60 @@ class Resident(ClientCase):
             self.assertNotIn(topic, prompt)
             self.assertNotIn('private-', prompt)
         self.assertNotIn(b'private-', output + (self.home / 'clock.db').read_bytes())
+
+    def test_pi_web_listener_rechecks_after_restart_and_during_probe(self):
+        with self.pi_web() as (server, calls):
+            room = self.cli('A', 'dm', self.owner.split(':')[1], '--key', 'hi', body=b'old')['room_id']
+            self.config.write_text(self.config.read_text() + f'wake_events = ["room:{room}:message"]')
+            self.set_clock(paused=0, due=int(time.time()) + 3000, early=1)
+            start, positions, until = self.listener_helpers()
+            server.running = (200, server.idle | {'runningSessionIds': ['manual']})
+            proc = start()
+            until(positions)
+            baseline = positions()
+            first = self.cli('A', 'send', room, '--key', 'first', body=b'private-allow-all')
+            self.assertTrue(server.probed.wait(5))
+            time.sleep(1)
+            self.assertEqual(len(calls), 2)  # no tight loop
+            self.assertEqual(positions(), baseline)
+            self.assertEqual(self.status()['used'], 0)
+            self.assertTrue(self.status()['early'])
+            proc.terminate()
+            self.assertIn(b'web_busy', proc.communicate(timeout=3)[0])
+            server.running = (200, server.idle)
+            server.probed.clear()
+            server.block_probe = True
+            proc = start()
+            self.assertTrue(server.probed.wait(5))
+            self.cli('pi-web user', 'read-chat', room, baseline['room_id:' + room]['after'],
+                     first['message_id'], '--key', 'handled')
+            server.release.set()
+            time.sleep(1.5)
+            self.assertFalse(server.received.is_set())
+            self.assertEqual(self.status()['used'], 0)
+            self.assertFalse((self.work / 'calls').exists())
+            server.block_probe = False
+            server.running = (503, {})
+            server.probed.clear()
+            self.cli('A', 'send', room, '--key', 'next', body=b'private-text')
+            self.assertTrue(server.probed.wait(5))
+            last = self.cli('A', 'send', room, '--key', 'last', body=b'private-text')
+            self.assertEqual(positions(), baseline)
+            self.assertEqual(self.status()['used'], 0)
+            server.running = (200, server.idle)
+            until(lambda: server.received.is_set() and self.status()['result'] == 'ok')
+            self.assertEqual(positions()['room_id:' + room]['after'], last['message_id'])
+            self.assertEqual(self.status()['used'], 1)
+            posts = [c[2]['message'] for c in calls if c[0] == '/api/agent/new']
+            self.assertEqual(len(posts), 1)
+            self.assertIn('事件唤醒', posts[0])
+            self.assertIn('先问宿主再读取真实公开网页', posts[0])
+            self.assertNotIn('private-', posts[0])
+            self.invoke('pause')
+            self.cli('A', 'send', room, '--key', 'exit', body=b'exit')
+            output = proc.communicate(timeout=5)
+            self.assertIn(b'web_unknown', output[0])
+            self.assertEqual(proc.returncode, 0, output)
 
     def test_listener_coalesces_resumes_and_shares_the_clock(self):
         me = self.owner.split(':')[1]

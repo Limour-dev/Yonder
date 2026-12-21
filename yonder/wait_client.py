@@ -154,7 +154,7 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
             query[source + '_after'] = cursor['after']
         else:
             watch = source | cursor
-            if 'room_id' in source and not latest_incoming:
+            if 'room_id' in source:  # Host listeners also skip messages already marked read.
                 watch['incoming'] = True
                 if presence:
                     watch['signal'] = saved[k].get('signal', 'none')

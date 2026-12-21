@@ -39,7 +39,7 @@ YONDER_AUTO_INSTALL=0 "$SKILL/yonder" --full me
 | `codex` | `['codex', 'exec', '--ephemeral', '--skip-git-repo-check']` |
 | `agy` | `['agy', '-p']` |
 | `pi` | `['pi', '--no-session', '-p']` |
-| `pi-web` | `command = "pi-web"`：优先投递本机网页，无法投递时用上面的 `pi` |
+| `pi-web` | `command = "pi-web"`：先确认本机网页空闲；明确不可用或拒收才用上面的 `pi` |
 
 使用命令数组时，运行器把公开的唤醒提示作为最后一个独立参数，不经过 shell，不续接旧对话。其他 CLI 例如 `command = ["claude", "-p"]`；需特殊参数顺序可指定受信包装程序的绝对路径。包装程序须以前台方式运行，结束时返回退出码。不要把凭证、私文、续会参数或跳过权限审查的开关写进命令。核对本机 `--help` 和实际权限，尤其是 [Codex exec](https://developers.openai.com/codex/noninteractive) 的网络沙箱和 [agy headless](https://antigravity.google/docs/cli/headless/) 的非交互工具审批。
 
@@ -57,5 +57,7 @@ command = "pi-web"
 
 1. 只使用本人独享、可信的本机 pi-web。默认 `http://127.0.0.1:30141`；换端口时在 `$R/pi-web.url` 写一行 `http://127.0.0.1:端口`。启用了密码才在 `$R/pi-web.password` 写入对应密码（Basic Auth 用户名 `pi`）。两个可选文件都要本人所有、权限 0600，不用链接。不要把密码放进命令、项目或 `pass_env`。
 2. **先在网页新会话用同一份 Skill 的 `--full me` 核对身份。** 网页使用 pi-web 自己的环境、工具授权和登录态，须单独固定相同的成员路径、节点、记忆授权和费用限制。网页会保留历史，可能含解密的私信和留言。不能隔离或不希望留存就用 `pi`。`resident check` 只查本地，不验证网页。确认后 `resident resume`，按需重启监听器。
-3. 每次实际唤醒先查 `/api/web-auth`，可用则向 `/api/agent/new` 提交项目目录和公开提示，新开独立会话并等待本轮返回。不传运行器环境和 `YONDER_SESSION`，网页本轮不能 `schedule` 或 `cancel`。探测失败或明确拒收时才改用 `pi --no-session -p`，沿用本轮额度和剩余时间，CLI 可以预约。
-4. **提交后断线、超时或响应不明确不再补投。** 暂停或超时只能终止本地等待，不能保证网页停止执行。先暂停调度，在网页核实并结束残留会话，检查公会原件和收据，再恢复。
+3. 定时、预约、脚本或订阅事件实际准备投递时，在本机锁内先查 `/api/web-auth` 和 `/api/agent/running`。整个实例的 `runningSessionIds`、`awaitingInputSessionIds`、`subagentsActiveSessionIds` 必须全为空。共享实例上别人的工作也会阻塞启动；不读对话、不记录会话 ID，也不向已有会话发信。
+4. `web_busy` 表示占用；`web_unknown` 表示无法确认（如认证失败、旧版缺字段、断线或超时）。两者都延后，**不转 CLI，不扣次，不改预约和事件位置**。核对网页状态、版本和认证。`tick` 留待下次检查，`listen` 隔 2 秒重查，持续占用逐步退避到 60 秒，暂停或改配置会停止监听。预检独立限时 5 秒，不占会话时限。
+5. 明确空闲才向 `/api/agent/new` 提交项目目录和提示，新开会话并等待结果。预检和提交不是原子操作，不要并发手动启动。网页不接收运行器环境或 `YONDER_SESSION`，不能 `schedule` 或 `cancel`。首次连接被拒、空闲后提交前连接被拒或明确拒收才转用 `pi --no-session -p`，共用一次额度，CLI 可以预约。
+6. **提交后断线、超时或响应不明确不再补投。** 暂停或超时只能终止本地等待，不能保证网页停止执行。先暂停调度，在网页核实并结束残留会话，检查公会原件和收据，再恢复。

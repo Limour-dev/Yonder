@@ -20,28 +20,63 @@ def headers():
     return result
 
 
-def deliver(port, message):
-    # Direct loopback only: no proxy, redirects or automatic POST retries. The
-    # resident parent handles cancellation and any configured session timeout.
+def unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError('duplicate response field')
+    return obj
+
+
+def response_body(response):
+    expected = response.length
+    raw = response.read(65537)
+    if len(raw) > 65536 or (expected is not None and len(raw) != expected):
+        raise ValueError('invalid response length')
+    return json.loads(raw.decode('utf8'), object_pairs_hook=unique_fields)
+
+
+def probe(port):
+    # Only a refused first connection establishes unavailability. Once the
+    # instance answers, even a disconnect between GETs leaves its state unknown.
     auth = headers()
     with closing(HTTPConnection('127.0.0.1', port, timeout=2)) as web:
         try:
-            web.request('GET', '/api/web-auth', headers=auth)
-            response = web.getresponse()
-            if response.status != 200:
-                return False
-            state = json.loads(response.read(4096))
-            if (not isinstance(state, dict) or state.get('authenticated') is not True
-                    or state.get('enabled') is not ('Authorization' in auth)):
-                return False
-        except (OSError, HTTPException, ValueError):
-            return False
+            web.connect()
+        except ConnectionRefusedError:
+            return 'cli'
+        web.request('GET', '/api/web-auth', headers=auth)
+        response = web.getresponse()
+        if response.status != 200:
+            return 'web_unknown'
+        state = response_body(response)
+        if (not isinstance(state, dict) or state.get('authenticated') is not True
+                or state.get('enabled') is not ('Authorization' in auth)):
+            return 'web_unknown'
+    with closing(HTTPConnection('127.0.0.1', port, timeout=2)) as web:
+        web.request('GET', '/api/agent/running', headers=auth)
+        response = web.getresponse()
+        if response.status != 200:
+            return 'web_unknown'
+        state = response_body(response)
+        if not isinstance(state, dict) or state.get('success', True) is not True or state.get('error'):
+            return 'web_unknown'
+        busy = False
+        for field in ('runningSessionIds', 'awaitingInputSessionIds', 'subagentsActiveSessionIds'):
+            ids = state.get(field)
+            if not isinstance(ids, list) or not all(isinstance(i, str) and i.strip() for i in ids):
+                return 'web_unknown'
+            busy |= bool(ids)
+        return 'web_busy' if busy else 'ready'
 
+
+def deliver(port, message):
+    # Direct loopback only: no proxy, redirects or automatic POST retries.
+    auth = headers()
     body = json.dumps(dict(cwd=os.getcwd(), type='prompt', message=message)).encode('utf8')
     with closing(HTTPConnection('127.0.0.1', port, timeout=None)) as web:
         try:
             web.connect()
-        except OSError:
+        except ConnectionRefusedError:
             return False
         # From here on a lost reply may mean work already started. Fail the
         # round rather than launch twice unless the server explicitly refused.
@@ -49,17 +84,22 @@ def deliver(port, message):
         response = web.getresponse()
         if response.status in (401, 403, 404, 405):
             return False
-        reply = json.loads(response.read(65536))
+        reply = response_body(response)
         if isinstance(reply, dict):
-            if reply.get('accepted') is False or (response.status == 200 and reply.get('success') is False
-                                                  and 'accepted' not in reply):
+            if reply.get('accepted') is False and reply.get('success') is not True:
                 return False
-            if response.status == 200 and reply.get('success') is True:
+            if response.status == 200 and reply.get('success') is True and reply.get('accepted', True) is True:
                 return True
         raise ValueError('uncertain pi-web delivery')
 
 
 if __name__ == '__main__':
+    if sys.argv[1] == '--probe':
+        try:
+            print(probe(int(sys.argv[2])))
+        except (OSError, HTTPException, ValueError, RecursionError):
+            print('web_unknown')
+        sys.exit(0)
     port, owner, booking, *cli, prompt = sys.argv[1:]
     web_prompt = (f'本轮由 pi-web 执行。先用本包 --full me 核对公会和成员编号为 {owner}，'
                   '不符或无法确认就停止，不要换号。本轮不能预约。' + prompt)
