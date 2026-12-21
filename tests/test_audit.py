@@ -8,7 +8,8 @@ from tests.contracts import ContractCase, DURATION, OPTIONS, POST, at, ballot
 from tests.guild import key_hash
 from yonder import audit, income, moderation, store, transitions
 from yonder.codes import ACTION
-from yonder.common import digest, encode, epoch_ms, invite_file, valid_id
+from yonder.common import digest, encode, epoch_ms, valid_id
+from yonder.secret_files import invite_file
 
 
 class LedgerAudit(ContractCase):

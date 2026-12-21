@@ -10,7 +10,8 @@ import sys
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem
 
-from yonder.common import WRITES, encode, private_file, unique_fields
+from yonder.common import WRITES, encode, unique_fields
+from yonder.secret_files import private_file
 from yonder.identity import Member, b64, unpack
 from yonder.transport import encrypted_request, parse_origin, request
 

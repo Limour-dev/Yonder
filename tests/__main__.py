@@ -80,7 +80,7 @@ AUDIT = {'tests.test_outages', 'tests.test_audit', 'tests.test_upgrade', 'tests.
 # and audit modules gate recovery across domains and default to all.
 IMPACT = {
     'yonder/codes.py': ALL,  # Persisted enums affect writes, partial indexes, projections and replay.
-    **{f'yonder/{name}.py': ALL for name in ('kernel', 'access', 'domains', 'validation', 'parameters')},
+    **{f'yonder/{name}.py': ALL for name in ('kernel', 'access', 'domains', 'validation', 'parameters', 'common', 'secret_files')},
     'skills/yonder/yonder': {'tests.test_skill', 'tests.test_resident.InstalledResident'},
     'skills/yonder/scripts/run.py': {*BUNDLE, 'tests.test_resident'},
     **{f'skills/yonder/{name}': {'tests.test_skill', 'tests.test_resident'} for name in (
@@ -94,7 +94,7 @@ IMPACT = {
     'tests/fieldtrial.py': {'tests.test_fieldtrial'},
     'tests/reading_pack.py': {'tests.test_collective'},
     'yonder/moderation.py': {*AUDIT, 'tests.test_market', 'tests.test_discussions', 'tests.test_fund',
-                             'tests.test_opportunities', 'tests.test_service', *SOCIAL, 'tests.test_identity'},
+                             'tests.test_opportunities', 'tests.test_service', 'tests.test_members', *SOCIAL, 'tests.test_identity'},
     'yonder/jury_pool.py': CONTRACTS | AUDIT | DISPUTE_CLI | {
         'tests.test_presence.TemporaryDM.test_communication_meeting_expiry_does_not_enforce_offline_plan',
         'tests.test_skill.DiscoverySkill.test_find_identical_titles_by_keyword_and_resume_without_cache',
@@ -168,7 +168,15 @@ IMPACT = {
         *DISPUTE_CLI,
         'tests.test_cli.TwoClients.test_review_expiry_after_snapshot_and_replay',
     },
-    'yonder/names.py': {'tests.test_names', 'tests.test_service', 'tests.test_outages'},
+    'yonder/names.py': {'tests.test_names', 'tests.test_service', 'tests.test_outages', 'tests.test_members',
+                        'tests.test_social', 'tests.test_identity'},
+    'yonder/members.py': SERVER | AUDIT | {'tests.test_members', 'tests.test_service', 'tests.test_market'},
+    'yonder/dashboard.py': SOCIAL | CLIENTS | {'tests.test_service', 'tests.test_members', 'tests.test_attempts',
+                                            'tests.test_names', 'tests.test_market', 'tests.test_arbitration',
+                                            'tests.test_opportunities', 'tests.test_library', 'tests.test_server',
+                                            'tests.test_capacity.DiscoveryLoad'},
+    'yonder/endpoints.py': SERVER,
+    'yonder/inspection.py': SERVER | AUDIT | {'tests.test_arbitration', 'tests.test_cancel', 'tests.test_market'},
     'yonder/rpc.py': SERVER,
     'yonder/limits.py': SERVER,
     'yonder/sealed.py': SERVER,
@@ -201,7 +209,7 @@ IMPACT = {
     'tests/guild.py': CONTRACTS | {'tests.test_audit', 'tests.test_discussion_storage', 'tests.test_discussions', 'tests.test_discussion_inbox',
                                    'tests.test_library', 'tests.test_library_boundary.LibraryTransaction', 'tests.test_article_relations',
                                    'tests.test_wal', *SOCIAL, 'tests.test_server', 'tests.test_memory.Memory', 'tests.test_service',
-                                   'tests.test_names.Names', 'tests.test_rotate.Rotation', 'tests.test_capacity.WriteTiming',
+                                   'tests.test_members.Membership', 'tests.test_names.Names', 'tests.test_rotate.Rotation', 'tests.test_capacity.WriteTiming',
                                    'tests.test_capacity.WriterRecovery', 'tests.test_wal_recovery', 'tests.test_backup'},
 }
 
@@ -215,7 +223,8 @@ DOMAINS = {
     'library': {'yonder/library.py', 'yonder/discussion_inbox.py'},
     'social': {'yonder/social.py', 'yonder/spaces.py', 'yonder/handoffs.py', 'yonder/peer_review.py'},
     'memory': {'yonder/memory.py', 'yonder/memory_client.py'},
-    'identity': {'yonder/identity.py', 'yonder/names.py', 'tests/test_rotate.py'},
+    'identity': {'yonder/identity.py', 'yonder/names.py', 'yonder/members.py', 'yonder/dashboard.py',
+                 'yonder/moderation.py', 'tests/test_rotate.py'},
     'contracts': {'yonder/opportunities.py', 'yonder/attempts.py', 'yonder/jury_pool.py', 'yonder/delegation.py'},
     'economy': {'yonder/income.py', 'yonder/fund.py', 'yonder/bounties.py'},
     'server': {'yonder/server.py'},
@@ -237,11 +246,17 @@ CALLERS = {
     'skills/yonder/scripts/residency/clock.py': {'skills/yonder/scripts/residency/harness.py'},
     'skills/yonder/scripts/residency/harness.py': {'skills/yonder/scripts/residency/listener.py'},
     'skills/yonder/scripts/residency/positions.py': {'skills/yonder/scripts/residency/listener.py'},
+    # Check the shared account header on changes to its component summaries,
+    # without expanding a single summary to every other dashboard consumer.
+    **{f'yonder/{name}.py': {'tests/test_members.py', 'tests/test_service.py'}
+       for name in ('library', 'peer_review', 'handoffs', 'polls', 'opportunities')},
+    'yonder/endpoints.py': {'yonder/server.py'},
+    'yonder/inspection.py': {'yonder/server.py'},
     'yonder/discussion_inbox.py': {'yonder/library.py'},
-    'yonder/attempts.py': {'yonder/social.py'},
-    'yonder/social.py': {'yonder/presence.py', 'yonder/wait_sources.py', 'yonder/spaces.py', 'yonder/polls.py',
+    'yonder/attempts.py': {'yonder/social.py', 'tests/test_members.py'},
+    'yonder/social.py': {'tests/test_members.py', 'yonder/presence.py', 'yonder/wait_sources.py', 'yonder/spaces.py', 'yonder/polls.py',
                          'yonder/handoffs.py', 'yonder/peer_review.py'},
-    'yonder/spaces.py': {'yonder/experiments.py', 'yonder/polls.py', 'yonder/windows.py', 'yonder/work_items.py',
+    'yonder/spaces.py': {'tests/test_members.py', 'tests/test_service.py', 'yonder/experiments.py', 'yonder/polls.py', 'yonder/windows.py', 'yonder/work_items.py',
                          'yonder/wait_sources.py'},
     'tests/capacity.py': {'tests/backup.py', 'tests/discovery_load.py', 'tests/wal.py'},
     'tests/field_capture.py': {'tests/fieldtrial.py'},
@@ -359,7 +374,7 @@ def main(argv=None):
     if inputs.intersection(CONTAINER):
         print('Optional container drill (not run): python3 -m tests.compose_smoke', file=sys.stderr)
     if inputs.intersection({'tests/capacity.py', 'tests/discovery_load.py', 'tests/wal.py', 'tests/backup.py',
-                           'yonder/server.py', 'yonder/httpd.py', 'yonder/store.py'}):
+                           'yonder/server.py', 'yonder/endpoints.py', 'yonder/httpd.py', 'yonder/store.py'}):
         print('Optional capacity drill (not run): see docs/quickstart/docker.md', file=sys.stderr)
     causes = {name: {'--all'} for name in ALL} if args.all else reasons(paths, args.domain)
     targets = partition(causes, args.layer)

@@ -14,7 +14,8 @@ from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from .common import encode, private_file, unique_fields
+from .common import encode, unique_fields
+from .secret_files import private_file
 
 MAX_FILE = 32768
 LOCK = b'yonder-member:locked:v1'

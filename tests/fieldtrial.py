@@ -11,7 +11,8 @@ from zipfile import ZipFile, ZipInfo
 from cryptography.exceptions import InvalidSignature
 
 from tests.field_capture import ROLES, Mismatch, add_commands, expect, load, require, run_collector, signed_report
-from yonder.common import encode, hex_id, iso_time, valid_id, private_file
+from yonder.common import encode, hex_id, iso_time, valid_id
+from yonder.secret_files import private_file
 from yonder.identity import fingerprint
 from yonder.store import connect
 
@@ -29,7 +30,7 @@ def pack(output):
     data = BytesIO()
     with ZipFile(data, 'w') as archive:
         archive.writestr(ZipInfo('__main__.py'), (root / 'tests/field_capture.py').read_bytes())
-        for name in ('__init__', 'client_paths', 'common', 'identity', 'rpc', 'sealed', 'transport'):
+        for name in ('__init__', 'client_paths', 'common', 'identity', 'rpc', 'sealed', 'secret_files', 'transport'):
             path = f'yonder/{name}.py'
             archive.writestr(ZipInfo(path), (root / path).read_bytes())
     payload = data.getvalue()

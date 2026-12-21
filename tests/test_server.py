@@ -16,9 +16,11 @@ from urllib.parse import urlsplit
 
 from tests.guild import POST
 from yonder import rpc, sealed, social
+from yonder.endpoints import decode_json, web_request
 from yonder.limits import Buckets, client_address
 from yonder.identity import Member
-from yonder.common import digest, encode, invite_code, invite_file
+from yonder.common import digest, encode
+from yonder.secret_files import invite_code, invite_file
 from yonder.httpd import Connections
 from yonder.server import READ_SLOTS, GuildServer
 from yonder.service import execute
@@ -29,6 +31,21 @@ from yonder.waiting import MAX_WAITS, PER_MEMBER
 
 
 class Admission(unittest.TestCase):
+    def test_proxy_origin_and_signed_json_before_dispatch(self):
+        headers = HTTPMessage()
+        headers['Host'] = 'example.test:443'
+        headers['X-Forwarded-Proto'] = 'https'
+        self.assertTrue(web_request(headers, True))
+        self.assertFalse(web_request(headers, True, post=True))
+        headers['Origin'] = 'https://example.test:443'
+        self.assertTrue(web_request(headers, True, post=True))
+        self.assertFalse(web_request(headers, False, post=True))
+        headers['Origin'] = 'https://example.test:443'
+        self.assertFalse(web_request(headers, True, post=True))
+        for raw in (b'{"a":{"id":1,"id":2}}', br'{"name":"\ud800"}'):
+            with self.assertRaises(ValueError):
+                decode_json(raw)
+
     def test_refill_and_capacity_do_not_evict_a_live_budget(self):
         limits = Buckets(2, 1, capacity=2)
         with patch('yonder.limits.monotonic', return_value=0) as clock:

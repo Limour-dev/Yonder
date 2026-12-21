@@ -9,7 +9,8 @@ from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hpke
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey, MLKEM768PublicKey
 
-from .common import MAX_SEALED_TEXT, SEALED_PREFIX, decode_sealed, digest, encode, private_file, unique_fields, valid_id
+from .common import MAX_SEALED_TEXT, SEALED_PREFIX, decode_sealed, digest, encode, unique_fields, valid_id
+from .secret_files import private_file
 from .client_paths import mode_of
 from .identity import Member, fingerprint
 

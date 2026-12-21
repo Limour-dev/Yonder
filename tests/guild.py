@@ -7,7 +7,8 @@ import tempfile
 import threading
 import unittest
 
-from yonder.common import digest, invite_code, invite_file
+from yonder.common import digest
+from yonder.secret_files import invite_code, invite_file
 from yonder.service import execute
 from yonder import audit
 from yonder.store import Problem, connect, initialize

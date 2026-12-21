@@ -9,7 +9,8 @@ import sys
 from . import (brief, cli_credentials, cli_member, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
                client_rpc, memory_client, wait_client)
 from .client_paths import MemberPaths, StateConflict
-from .common import WRITES, digest, encode, invite_file
+from .common import WRITES, digest, encode
+from .secret_files import invite_file
 from .identity import Member, b64
 from .sealed import local, verified_public
 from .transport import TransportError

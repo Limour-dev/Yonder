@@ -11,7 +11,8 @@ from unittest.mock import patch
 
 from tests.client import ClientCase
 from yonder import __main__ as cli, rpc, sealed
-from yonder.common import MAX_BODY, SEALED_PREFIX, digest, encode, read_rpc_body
+from yonder.common import MAX_BODY, SEALED_PREFIX, digest, encode
+from yonder.transport import read_rpc_body
 from yonder.identity import Member
 
 

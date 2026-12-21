@@ -18,7 +18,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from yonder import attempts, names, service, store
-from yonder.common import deadline_after, digest, encode, invite_code, invite_file
+from yonder.common import deadline_after, digest, encode
+from yonder.secret_files import invite_code, invite_file
 from yonder.httpd import Connections
 from yonder.identity import Member
 from yonder.server import READ_SLOTS, GuildServer

@@ -11,7 +11,8 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .client_paths import journal_key
-from .common import encode, hex_id, valid_id, private_file, unique_fields, unpack_memory
+from .common import encode, hex_id, valid_id, unique_fields, unpack_memory
+from .secret_files import private_file
 from .identity import b64
 
 

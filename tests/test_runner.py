@@ -26,7 +26,8 @@ class Selection(unittest.TestCase):
             self.assertEqual(runner.affected([path]), {'tests.test_fieldtrial'})
         self.assertEqual(runner.affected(['tests/test_extend.py']), {'tests.test_extend'})
         self.assertEqual(runner.affected(['yonder/names.py', 'tests.test_names.Names']),
-                         {'tests.test_names', 'tests.test_service', 'tests.test_outages'})
+                         {'tests.test_names', 'tests.test_service', 'tests.test_outages', 'tests.test_members',
+                          'tests.test_social', 'tests.test_identity'})
         for path in ('yonder/web/app.js', 'tests/web-smoke.mjs', 'tests/web-smoke/trial.mjs',
                      'tests/web-smoke/journey/subcontract.mjs'):
             self.assertEqual(runner.affected([path]), {'tests.test_cli.Web'}, path)
@@ -171,6 +172,20 @@ class Selection(unittest.TestCase):
         for path in ('yonder/social.py', 'yonder/spaces.py'):
             self.assertIn(f'{path} -> {source}', runner.reasons([path])['tests.test_resident.Listener'])
         self.assertIn('tests.test_social.SocialParameters', plan.partition(runner.reasons([], ['social']), 'fast'))
+
+    def test_membership_header_and_server_adapters(self):
+        selected = runner.reasons([], ['identity'])
+        self.assertLessEqual({'tests.test_members.MemberParameters', 'tests.test_members.Membership',
+                              'tests.test_rotate.Rotation'}, plan.partition(selected, 'fast').keys())
+        self.assertLessEqual({'tests.test_server', 'tests.test_identity', 'tests.test_rotate.RotateCLI'},
+                             plan.partition(selected, 'integration').keys())
+        for name in ('members', 'moderation', 'dashboard', 'library', 'spaces', 'polls', 'social', 'attempts'):
+            self.assertIn('tests.test_members', runner.affected([f'yonder/{name}.py']))
+        self.assertNotIn('tests.test_backup', runner.affected(['yonder/dashboard.py']))
+        self.assertEqual(runner.affected(['yonder/endpoints.py']), runner.affected(['yonder/server.py']))
+        self.assertLessEqual({'tests.test_backup', 'tests.test_arbitration', 'tests.test_market', 'tests.test_cancel'},
+                             runner.affected(['yonder/inspection.py']))
+        self.assertEqual(runner.affected(['skills/yonder/scripts/yonder/secret_files.py']), runner.ALL)
 
     def test_domain_calls_and_kernel_scope(self):
         for module in ('kernel', 'access', 'domains', 'validation', 'parameters'):

@@ -1,0 +1,186 @@
+"""HTTP and encrypted RPC admission. The node supplies execution and commit notifications."""
+
+from abc import ABC, abstractmethod
+import asyncio
+import json
+from pathlib import Path
+import re
+
+from . import rpc
+from .common import MAX_BODY, WRITES, encode, rpc_body_size, unique_fields
+from .httpd import read_body
+from .identity import verify_request
+from .limits import Buckets, client_address
+from .sessions import READ_ACTIONS, ReadSessions
+from .store import Problem
+
+WEB = Path(__file__).with_name('web')
+ASSETS = {
+    '/': ('index.html', 'text/html; charset=utf-8'),
+    **{f'/{name}.js': (f'{name}.js', 'text/javascript; charset=utf-8') for name in (
+        'app', 'identity', 'mldsa', 'library', 'spaces', 'experiments', 'windows', 'peers', 'polls', 'chat', 'live-chat', 'market',
+        'discussions', 'memory', 'tasks', 'listings', 'cards', 'account', 'ui', 'runtime',
+    )},
+    '/style.css': ('style.css', 'text/css; charset=utf-8'),
+    '/horizon.svg': ('horizon.svg', 'image/svg+xml'),
+}
+BINARY = 'application/octet-stream'
+RATE_LIMITED = {'error': 'rate_limited', 'hint': 'wait before retrying with the same key and input'}
+
+
+def web_request(headers, trusted_proxy, *, post=False):
+    if len(headers.get_all('Host', [])) != 1:
+        return False
+    host = headers['Host']
+    origins = headers.get_all('Origin', [])
+    if trusted_proxy and 'X-Forwarded-Proto' in headers:
+        # The proxy terminates TLS and overwrites this field, never appends to it.
+        if headers.get_all('X-Forwarded-Proto') != ['https']:
+            return False
+        if not re.fullmatch(r'(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?', host):
+            return False
+        return origins == ['https://' + host] or (not post and not origins)
+    return (re.fullmatch(r'(127\.0\.0\.1|localhost)(:[0-9]{1,5})?', host) and
+            (not origins or origins == ['http://' + host]))
+
+
+def decode_json(raw):
+    data = json.loads(raw.decode(), object_pairs_hook=unique_fields)
+    encode(data)  # reject unpaired UTF-16 surrogates in escaped JSON
+    return data
+
+
+class Endpoints(ABC):
+    def __init__(self, waits, receiver=None, *, https_proxy=None):
+        self.https_proxy = str(https_proxy) if https_proxy is not None else None
+        self.waits = waits
+        self.receiver = receiver
+        self.challenges = rpc.Challenges()
+        self.sessions = ReadSessions()
+        self.challenge_limits = Buckets(128, 32)
+        self.request_limits = Buckets(256, 64)
+        self.read_limits = Buckets(64, 16)
+        self.write_limits = Buckets(32, 4)
+
+    async def dispatch(self, method, path, headers, reader, peer):
+        trusted_proxy = peer == self.https_proxy
+        address = client_address(peer, headers, trusted_proxy)
+        challenge = '/rpc/challenge' if self.receiver is not None else '/v1/challenge'
+        budget = self.challenge_limits if method == 'POST' and path == challenge else self.request_limits
+        if not budget.allow(address):
+            if self.receiver is not None:
+                return 429, BINARY, b''
+            return 429, 'application/json; charset=utf-8', encode(RATE_LIMITED)
+        if method == 'GET':
+            if self.receiver is not None or not web_request(headers, trusted_proxy):
+                return 403, 'text/plain', b'Use a local address or a trusted HTTPS proxy'
+            if path not in ASSETS:
+                return 404, 'text/plain', b'Not found'
+            filename, mime = ASSETS[path]
+            return 200, mime, await asyncio.to_thread((WEB / filename).read_bytes)
+        if method != 'POST':
+            return 405, 'text/plain', b'Method not allowed'
+        if self.receiver is not None:
+            return await self.encrypted_post(path, headers, reader)
+        try:
+            status, result = await self.plain_post(path, headers, reader, trusted_proxy)
+        except Problem as err:
+            status, result = err.status, {'error': err.code, 'hint': err.hint}
+        return status, 'application/json; charset=utf-8', await asyncio.to_thread(encode, result)
+
+    async def encrypted_post(self, path, headers, reader):
+        try:
+            if 'Origin' in headers or path not in ('/rpc/challenge', '/rpc'):
+                raise ValueError('invalid RPC')
+            if path == '/rpc/challenge':
+                rpc_body_size(headers, 0)
+                challenge = await asyncio.to_thread(self.receiver.challenge)
+                if challenge is None:
+                    return 503, BINARY, b''
+                return 200, BINARY, challenge
+            frame = await read_body(reader, rpc_body_size(headers, rpc.MAX_FRAME))
+            reply_key, challenge, proof, action, data, key = await asyncio.to_thread(self.receiver.receive, frame)
+            handle = await asyncio.to_thread(verify_request, proof, challenge.hex(), action, data, key)
+        except (ValueError, RecursionError, TypeError, OSError, asyncio.IncompleteReadError):
+            return 400, BINARY, b''
+        status, result = await self.admit(handle, action, data, key, reader)
+        return 200, BINARY, await asyncio.to_thread(rpc.reply, reply_key, challenge, status, result)
+
+    async def plain_post(self, path, headers, reader, trusted_proxy):
+        if not web_request(headers, trusted_proxy, post=True):
+            raise Problem('forbidden', 'use an allowed address and matching origin', 403)
+        if not path.startswith('/v1/'):
+            raise Problem('not_found', 'use /v1/<action>', 404)
+        if (headers.get_content_type() != 'application/json' or 'Transfer-Encoding' in headers or
+                len(headers.get_all('Content-Length', [])) != 1 or
+                not re.fullmatch('[0-9]+', headers['Content-Length'])):
+            raise Problem('invalid_request', 'send length-delimited JSON')
+        try:
+            size = int(headers['Content-Length'])
+            if not 0 < size <= MAX_BODY:
+                raise Problem('invalid_size', 'use 1..65536 bytes', 413)
+            raw = await read_body(reader, size)
+            data = await asyncio.to_thread(decode_json, raw)
+        except (ValueError, RecursionError, asyncio.IncompleteReadError):
+            raise Problem('invalid_json', 'send valid UTF-8 JSON') from None
+        if path == '/v1/challenge':
+            nonce = self.challenges.challenge()
+            if nonce is None:
+                raise Problem('busy', 'retry later', 503)
+            return 200, {'challenge': nonce.hex()}
+        action = path[4:]
+        try:
+            [auth] = headers.get_all('Authorization', [])
+            [key] = headers.get_all('Idempotency-Key', [''])
+            read = action in READ_ACTIONS and action not in WRITES and not key
+            if auth.startswith('Bearer '):
+                discard = action == 'end-session' and data == {} and not key
+                if not discard and not read:
+                    raise ValueError('signature required')
+                handle = self.sessions.resolve(auth[7:], discard=discard)
+                if handle is None:
+                    raise Problem('invalid_token', 'sign a fresh read', 401)
+                if discard:
+                    self.waits.notify()  # Recheck parked reads even without a database write.
+                    return 200, {}
+                # execute rechecks this exact credential and all permissions in the read snapshot.
+                return await self.admit(handle, action, data, key, reader, token=auth[7:])
+            _, nonce, _, _ = auth.split(' ')
+            self.challenges.consume(bytes.fromhex(nonce))
+            handle = await asyncio.to_thread(verify_request, auth, nonce, action, data, key)
+        except ValueError:
+            raise Problem('unauthorized', 'expected signed member request', 401) from None
+        # Opt-in must be part of the signed input, never an unsigned request header.
+        issue = read and isinstance(data, dict) and data.get('read_session') is True
+        if issue:
+            del data['read_session']
+        status, result = await self.admit(handle, action, data, key, reader)
+        if issue and status == 200:
+            result = result | self.sessions.issue(handle)
+        return status, result
+
+    async def admit(self, handle, action, data, key, reader, *, token=None):
+        # Both transports and all read sessions for a signing key share these
+        # budgets. Do not queue rejected work, or throttle the settlement scan.
+        budget = self.write_limits if action in WRITES else self.read_limits
+        if not budget.allow(handle):
+            return 429, RATE_LIMITED
+        if action == 'wait':
+            def check_session():
+                if token is not None and self.sessions.resolve(token) != handle:
+                    raise Problem('invalid_token', 'sign a fresh read', 401)
+
+            async def snapshot():
+                check_session()
+                reply = await self.outcome(handle, action, data, key)
+                check_session()  # Expiry or logout while the read was in flight.
+                return reply
+
+            reply = await self.waits.poll(reader, data, snapshot)
+            check_session()  # Disconnect cleanup also yields to the event loop.
+            return reply
+        return await self.outcome(handle, action, data, key)
+
+    @abstractmethod
+    async def outcome(self, handle, action, data, key):
+        """Recheck the verified fingerprint inside the guild transaction; return status and body."""

@@ -10,7 +10,7 @@ FILES = ('requirements.txt', 'yonder/__init__.py', 'yonder/__main__.py', 'yonder
          'yonder/cli_member.py', 'yonder/cli_pages.py', 'yonder/cli_social.py', 'yonder/cli_tasks.py',
          'yonder/cli_credentials.py', 'yonder/cli_output.py', 'yonder/cli_request.py', 'yonder/client_rpc.py',
          'yonder/client_paths.py', 'yonder/identity.py', 'yonder/memory_client.py', 'yonder/rpc.py', 'yonder/sealed.py',
-         'yonder/transport.py', 'yonder/wait_client.py')
+         'yonder/secret_files.py', 'yonder/transport.py', 'yonder/wait_client.py')
 # Authored inside the Skill, never copied from tools/ or overwritten during sync.
 LOCAL = ('SKILL.md', 'yonder', 'scripts/run.py', 'scripts/guide.py', 'scripts/resident.py', 'scripts/wake_if.py', 'scripts/pi_web.py',
          'scripts/residency/__init__.py', 'scripts/residency/policy.py', 'scripts/residency/settings.py',

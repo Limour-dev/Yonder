@@ -3,7 +3,8 @@ from unittest.mock import patch
 
 from tests.guild import GuildTest, NOW, POST, key_hash
 from yonder import codes, names
-from yonder.common import WRITES, digest, epoch_ms, invite_code, invite_file
+from yonder.common import WRITES, digest, epoch_ms
+from yonder.secret_files import invite_code, invite_file
 from yonder.store import MAX_G, backup, balance, connect, escrow_balance, initialize
 
 

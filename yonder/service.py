@@ -4,14 +4,14 @@ import json
 from functools import partial
 from random import randrange
 
-from . import (access, arbitration, attempts, bounties, delegation, fund, handoffs, income, jury_pool, kernel, library,
-               moderation, names, opportunities, peer_review, polls, social, spaces)
+from . import (access, arbitration, attempts, bounties, dashboard, delegation, fund, income,
+               jury_pool, kernel, members, names, opportunities)
 from .domains import BY_ACTION, TRANSIENT
 from .outages import tick
 from .opportunities import eligible, open_clock_ok, priority_active
-from .common import NAME_WRITES, TRANSITIONS, deadline_after, encode, page_cursor
+from .common import TRANSITIONS, deadline_after, encode, page_cursor
 from .history import transfer_history
-from .store import FORBIDDEN, ISSUANCE, Problem, transfer, uid, utc_now, wallet
+from .store import FORBIDDEN, Problem, transfer, uid, utc_now, wallet
 from .transitions import (CONFLICT, MISSING, advance, check_execution_time, check_open_time, checked_task,
                           delegated_action, dispute_details, execution_clock_ok, next_extension,
                           cancel_task, own_forfeits, next_open_version, task_by_id, visible_task,
@@ -75,13 +75,7 @@ def _read(call, presence):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action in TRANSIENT:
         return TRANSIENT[action].transient(call, presence)
-    result = query(db, actor, action, data, now)
-    if action == 'me':
-        result['credential_id'] = call.credential
-        recovery = db.execute('SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL',
-                              (actor,)).fetchone()
-        if recovery:
-            result['recovery_id'] = recovery[0]
+    result = query(db, actor, action, data, now, credential=call.credential)
     if presence and action in ('people', 'profile'):
         presence.decorate(db, result['items'] if action == 'people' else [result], now)
     return result
@@ -89,26 +83,22 @@ def _read(call, presence):
 
 def _write(call, event):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
+    if action in members.FIELDS:
+        return members.mutate_authenticated(call, event)
     if action in BY_ACTION:
         return BY_ACTION[action].mutate(db, actor, action, data, event, now)
     if action in TRANSITIONS:
         row = checked_task(db, actor, action, data, now)
         return advance(db, row, actor, action, data, event, now)
-    if action in moderation.FIELDS:
-        return moderation.mutate(db, actor, action, data, event, now)
     if action in bounties.FIELDS:
         return bounties.mutate(db, actor, action, data, event, now)
     if action in delegation.FIELDS:
         return delegated_action(db, actor, action, data, event, now)
     if action in fund.FIELDS:
         return fund.mutate(db, actor, action, data, event)
-    if action in NAME_WRITES:
-        return names.mutate(db, actor, action, data, event, now)
     if action in opportunities.FIELDS:
         return opportunities.mutate(db, actor, action, data, event, now)
-    if action in ('rotate', 'enroll-recovery', 'recover', 'revoke-recovery'):
-        return access.change_key(db, actor, call.credential, action, data, now)
-    return mutate(db, actor, action, data, call.guild, event, now)
+    return mutate(db, actor, action, data, event, now)
 
 
 def page(db, sql, params, *, cursor='seq', limit=None):
@@ -268,28 +258,13 @@ def task_items(db, actor, action, data, now, funds, labels):
                       'priority_declined_at': terms.get('priority_declined_at')}
 
 
-def query(db, actor, action, data, now, funds=None):
+def query(db, actor, action, data, now, funds=None, *, credential=None):
+    if data.get('with_account'):
+        return dashboard.with_account(db, actor, action, data, now, query)
+    if action in dashboard.FIELDS:
+        return dashboard.query(db, actor, action, data, now, task_page, credential=credential)
     if action in BY_ACTION:
         return BY_ACTION[action].query(db, actor, action, data, now, page)
-    if data.get('with_account'):
-        # Same actor, read transaction and clock for the page and its header.
-        params = data.copy()
-        del params['with_account']
-        funds = wallet(db, actor)
-        result = query(db, actor, action, params, now, funds)
-        return result | {'account': query(db, actor, 'me', {}, now), 'wallet': funds}
-    if action == 'lobby':
-        # Keep the board, chat previews and account in the same read snapshot.
-        identity = query(db, actor, 'me', {}, now)
-        funds = wallet(db, actor)
-        if not data.get('skip_tasks'):
-            identity['tasks'] = task_page(db, actor, 'list', {'before': 0}, now, funds)
-        return identity | {'wallet': funds,
-                           'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0, funds=funds),
-                           'work': opportunities.work_summary(db, actor, now),
-                           'review_windows': attempts.review_windows(db, actor, now, identity),
-                           'questions': library.question_counts(db, actor),
-                           'chat': social.preview(db, actor, now, data.get('chat_limit', 10))}
     if action == 'opportunities':
         return opportunities.alerts(db, actor, now, data['before'], PAGE_SIZE, funds,
                                     reason=data.get('reason'), new=data.get('new'), saved=data.get('saved'))
@@ -303,33 +278,12 @@ def query(db, actor, action, data, now, funds=None):
             result['reviews'] = attempts.reviews(db, actor, 0, now, partial(page, limit=5),
                                                  parent_attempt_id=current['attempt_id'])
         return result
-    if action in moderation.FIELDS:
-        return moderation.query(db, actor, action, data, now, page)
     if action in bounties.FIELDS:
         return bounties.query(db, actor, action, data, now, page)
     if action == 'delegations':
         return delegation.query(db, actor, data['before'], now, page, execution_clock_ok)
     if action in fund.FIELDS:
         return fund.query(db, actor, action, data, page)
-    if action == 'me':
-        row = db.execute('''SELECT m.id member_id,m.joined_at,i.issuer invited_by
-                            FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',
-                         (actor,)).fetchone()
-        return dict(row) | names.identity(db, actor, now) | {
-            'duties': {role: moderation.officer(db, role) for role in moderation.DUTIES},
-            'has_accepted_task': attempts.has_accepted_task(db, actor),
-            'jury_count': arbitration.pending_count(db, actor, now),
-            'pending_poll_count': polls.pending_count(db, actor, now),
-            'request_counts': peer_review.counts(db, actor, now),
-            'pending_handoff_count': handoffs.pending_count(db, actor, now),
-            'pending_space_count': spaces.pending_count(db, actor, now),
-            'review_counts': attempts.review_counts(db, actor),
-            **attempts.worker_counts(db, actor),
-        }
-    if action == 'invites':
-        return page(db, '''SELECT seq,invite_id,created_at*1000 created_at,state FROM invite_status
-                           WHERE issuer=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
-                    (actor, data['before'], data['before']))
     if action == 'ubi':
         return income.status(db, actor, now)
     if action == 'wallet':
@@ -431,28 +385,7 @@ def sponsorship_open(db, actor, row, terms):
             and terms.get('sponsorship_count', 0) < income.MAX_SPONSORSHIPS)
 
 
-def mutate(db, actor, action, data, guild, event, now):
-    if action == 'join':
-        transfer(db, event, 'grant', actor, ISSUANCE, actor, guild['grant_g'])
-        identity = (names.acquire(db, actor, data['name'], event, now) if data.get('name')
-                    else {'name': actor, 'name_lease': None})
-        return actor, {'member_id': actor, 'grant_g': guild['grant_g']} | identity
-    if action == 'invite':
-        invitation = uid(db)
-        if not db.execute('INSERT OR IGNORE INTO invites VALUES (?,?,?,?)',
-                          (invitation, bytes.fromhex(data['invite_hash']), actor, now // 1000)).rowcount:
-            raise Problem('duplicate_invite', 'use a new invitation file', 409)
-        return invitation, {'invite_id': invitation}
-    if action == 'revoke-invite':
-        invitation = data['invite_id']
-        row = db.execute('SELECT state FROM invite_status WHERE invite_id=? AND issuer=?',
-                         (invitation, actor)).fetchone()
-        if not row:
-            raise Problem('not_found', 'check invite_id in invites', 404)
-        if row['state'] != 'unused':
-            raise Problem('invite_unavailable', 'already used or revoked; refresh invites', 409)
-        # The event inserted by execute is the revocation, under the same lock as join.
-        return invitation, {'invite_id': invitation, 'state': 'revoked'}
+def mutate(db, actor, action, data, event, now):
     if action in ('volunteer-jury', 'withdraw-jury'):
         willing = action == 'volunteer-jury'
         if arbitration.volunteering(db, actor) == willing:

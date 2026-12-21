@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [327 · 成员、身份与节点装配](327-member-domains.md)
 - [326 · 社交、协作与等待快照](326-social-domains.md)
 - [325 · 服务调用内核、图书馆与私人记忆](325-service-kernel.md)
 - [324 · 独立 Skill 场景与 Web 选测](324-skill-web.md)

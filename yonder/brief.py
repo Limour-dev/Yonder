@@ -8,7 +8,8 @@ import sqlite3
 import stat
 
 from .cli_output import summary
-from .common import ID, ID_ROLES, hex_id, private_file
+from .common import ID, ID_ROLES, hex_id
+from .secret_files import private_file
 
 
 ROLES = ID_ROLES | {'before', 'next_before'}

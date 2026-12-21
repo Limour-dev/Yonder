@@ -4,6 +4,7 @@ import json
 
 from .codes import SCOPE, label
 from .common import deadline_after
+from .parameters import check_fields
 from .store import Problem
 
 FIELDS = {
@@ -35,6 +36,13 @@ JOINS = ''' FROM reports r LEFT JOIN rulings d USING(report_id)
             LEFT JOIN events v ON v.id=d.ruling_id
             LEFT JOIN events l ON l.object_id=d.ruling_id AND l.action=24
             LEFT JOIN events a ON a.object_id=d.ruling_id AND a.action=25 '''
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action in ('reports', 'restrictions') and 'with_account' in data:
+        fields['with_account'] = bool
+    check_fields(data, fields)
 
 
 def officer(db, duty):

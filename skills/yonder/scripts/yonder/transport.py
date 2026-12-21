@@ -11,8 +11,16 @@ from urllib.parse import unquote_to_bytes, urlsplit
 from urllib.request import getproxies_environment, proxy_bypass_environment
 
 from . import rpc
-from .common import encode, read_rpc_body
+from .common import encode, rpc_body_size
 from .identity import signed_data
+
+
+def read_rpc_body(headers, stream, limit):
+    size = rpc_body_size(headers, limit)
+    body = stream.read(size)
+    if len(body) != size:
+        raise ValueError('short RPC body')
+    return body
 
 
 def parse_origin(url):

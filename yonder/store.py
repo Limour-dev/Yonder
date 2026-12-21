@@ -10,7 +10,8 @@ from tempfile import TemporaryDirectory
 import secrets
 
 from .codes import TRANSFER
-from .common import encode, epoch_ms, invite_file, private_file
+from .common import encode, epoch_ms
+from .secret_files import invite_file, private_file
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64

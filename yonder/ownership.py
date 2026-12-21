@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import store
-from .common import private_file
+from .secret_files import private_file
 
 STATE = 'writer.state'
 

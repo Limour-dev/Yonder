@@ -83,7 +83,7 @@ class FieldTrial(HTTPSCase):
         self.trial('pack', copy)
         self.assertEqual(self.app.read_bytes(), copy.read_bytes())
         with ZipFile(self.app) as archive:
-            modules = ('__init__', 'client_paths', 'common', 'identity', 'rpc', 'sealed', 'transport')
+            modules = ('__init__', 'client_paths', 'common', 'identity', 'rpc', 'sealed', 'secret_files', 'transport')
             self.assertEqual(archive.namelist(), ['__main__.py', *(f'yonder/{name}.py' for name in modules)])
         for command in ('verify', 'pack', 'accept'):
             self.trial(command, standalone=True, error='invalid choice')

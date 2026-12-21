@@ -2,8 +2,8 @@
 
 import re
 
-from . import bounties, delegation, fund, moderation, opportunities
-from .common import COMMUNICATION, ID_CURSORS, INVITE_CODE, OPPORTUNITY_REASONS, REQUEST_KEY, WRITES
+from . import bounties, delegation, fund, opportunities
+from .common import COMMUNICATION, ID_CURSORS, OPPORTUNITY_REASONS, REQUEST_KEY, WRITES
 from .domains import BY_ACTION
 from .parameters import MAX_DURATION, MAX_EXCLUSIONS, PAGE_SIZE, check_fields, cursor_field
 from .store import MAX_G, Problem
@@ -25,17 +25,9 @@ def check_communication(notes):
 FIELDS = {
     **bounties.FIELDS,
     **delegation.FIELDS,
-    **moderation.FIELDS,
     **fund.FIELDS,
     **opportunities.FIELDS,
-    'join': {'invite': 24}, 'invite': {'invite_hash': 64},
-    'lease-name': {'name': 64}, 'renew-name': {'lease_id': 16}, 'release-name': {'lease_id': 16},
-    'invites': {'before': int}, 'revoke-invite': {'invite_id': 16},
-    'rotate': {'credential_id': 16, 'new_key_hash': 64},
-    'enroll-recovery': {'node_id': 16, 'guild_id': 16, 'member_id': 16, 'new_key_hash': 64},
-    'revoke-recovery': {'recovery_id': 16},
-    'recover': {'node_id': 16, 'guild_id': 16, 'member_id': 16, 'new_key_hash': 64},
-    'me': {}, 'lobby': {}, 'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
+    'wallet': {}, 'history': {'before': int}, 'list': {'before': int},
     'archive': {'before': int}, 'court': {'before': int},
     'credit': {},
     'ubi': {}, 'claim-ubi': {'amount_g': int}, 'gift': {'member_id': 16, 'amount_g': int},
@@ -91,7 +83,7 @@ def validate(action, data, key):
 LEGACY_BOUNDS = {
     **{field: (0, MAX_G) for field in ('publisher_refund_g', 'deduction_g',
                                        'min_reward_g', 'max_deposit_g')},
-    'chat_limit': (0, PAGE_SIZE), 'sample': (1, PAGE_SIZE),
+    'sample': (1, PAGE_SIZE),
     'review_seconds': (1, 259200), 'fallback_seconds': (1, 259200),
 }
 
@@ -101,10 +93,6 @@ def _legacy_fields(action, data):
     if action == 'delegate' and data.get('permission') == 'extend':
         fields['add_deposit_g'] = int
     cursor_field(action, data, fields)
-    if action == 'lobby' and 'chat_limit' in data:
-        fields['chat_limit'] = int
-    if action == 'lobby' and 'skip_tasks' in data:
-        fields['skip_tasks'] = bool
     if action == 'opportunities':
         if 'reason' in data:
             if data['reason'] not in OPPORTUNITY_REASONS:
@@ -113,13 +101,11 @@ def _legacy_fields(action, data):
         for flag in ('new', 'saved'):
             if flag in data:
                 fields[flag] = bool
-    if action in ('bounties', 'bounty', 'reports', 'restrictions', 'delegations',
+    if action in ('bounties', 'bounty', 'delegations',
                   'fund', 'budget', 'ubi', 'show', 'list', 'archive', 'court', 'opportunities', 'history', 'postings', 'reviews', 'outcomes',
-                  'work', 'situation', 'deliveries', 'disputes', 'jury', 'attempts', 'invites'):
+                  'work', 'situation', 'deliveries', 'disputes', 'jury', 'attempts'):
         if 'with_account' in data:
             fields['with_account'] = bool
-    if action == 'join' and 'name' in data:
-        fields['name'] = 64
     if action == 'attempts' and 'closed' in data:
         fields['closed'] = bool
     if action == 'disputes' and 'incoming' in data:
@@ -190,15 +176,13 @@ def _legacy_fields(action, data):
         fields['deduction_g'] = int
     if action in ('vote', 'propose', 'settle') and 'license_items' in data:
         fields['license_items'] = license_items
-    check_fields(data, fields, allow_empty=('name',) if action == 'join' else (), bounds=LEGACY_BOUNDS)
+    check_fields(data, fields, bounds=LEGACY_BOUNDS)
     if action == 'set-preferences' and not data.get('clear'):
         if not opportunities.FILTERS.keys() & data.keys():
             raise Problem('invalid_fields', 'choose a preference or explicitly clear')
         opportunities.LabelFilter(data)  # Reject conflicting filters before storage.
     if action == 'list' and data.get('min_duration_seconds', 1) > data.get('max_duration_seconds', MAX_DURATION):
         raise Problem('invalid_fields', 'minimum duration exceeds maximum')
-    if action == 'join' and not INVITE_CODE.fullmatch(data['invite']):
-        raise Problem('invalid_invite', 'check invitation code', 403)
 
 
 def parse_ids(action, data):

@@ -1,12 +1,18 @@
 """Free single-guild nickname leases. All intervals are half-open in server UTC."""
 
 from .common import DAY_MS, normalize_name
+from .parameters import check_fields
 from .store import Problem
 
 TERM = 30 * DAY_MS
 PRIORITY = 7 * DAY_MS
 URGENT = DAY_MS
 CHANGED = ('lease_changed', 'refresh me and confirm the current lease ID', 409)
+FIELDS = {'lease-name': {'name': 64}, 'renew-name': {'lease_id': 16}, 'release-name': {'lease_id': 16}}
+
+
+def validate(action, data, key):
+    check_fields(data, FIELDS[action])
 
 
 def current(db, member, now):

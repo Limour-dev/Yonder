@@ -18,7 +18,8 @@ from tests import backup
 from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import GuildTest, POST, key_hash
 from yonder import audit, server, kernel, store, transitions
-from yonder.common import digest, invite_code, wire_ids
+from yonder.common import digest, wire_ids
+from yonder.secret_files import invite_code
 
 
 class OnlineBackup(unittest.TestCase):

@@ -1,13 +1,10 @@
-"""Small shared wire and secret-file helpers. No database access here."""
+"""Shared wire vocabulary and pure codecs. No file, stream, database or service access."""
 
 import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
-import os
-from pathlib import Path
 import re
-import secrets
 import unicodedata
 
 PORT = 8787
@@ -168,14 +165,6 @@ def rpc_body_size(headers, limit):
     return size
 
 
-def read_rpc_body(headers, stream, limit):
-    size = rpc_body_size(headers, limit)
-    body = stream.read(size)
-    if len(body) != size:
-        raise ValueError('short RPC body')
-    return body
-
-
 def unique_fields(pairs):
     obj = dict(pairs)
     if len(obj) != len(pairs):
@@ -208,10 +197,6 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def invite_code():
-    return '-'.join(''.join(secrets.choice(INVITE_ALPHABET) for _ in range(4)) for _ in range(5))
-
-
 def parse_invite(value):
     """Normalize before hashing or sending."""
     value = value.strip()
@@ -221,24 +206,3 @@ def parse_invite(value):
     if not INVITE_CODE.fullmatch(value):
         raise ValueError('invalid invitation code')
     return value
-
-
-def private_file(path: Path):
-    return os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w')
-
-
-def invite_file(path: Path, *, create=False):
-    # Persist before the network call: retries after a lost response use the same secret.
-    if create and not path.exists():
-        with private_file(path) as f:
-            value = invite_code()
-            f.write(value + '\n')
-            f.flush()
-            os.fsync(f.fileno())
-    if path.is_symlink() or (os.name == 'posix' and path.stat().st_mode & 0o077):
-        raise ValueError('use a private, non-symlink file (chmod 600)')
-    with path.open(encoding='ascii') as f:
-        secret = f.read(129)
-    if len(secret) > 128:
-        raise ValueError('invalid invitation file')
-    return parse_invite(secret)

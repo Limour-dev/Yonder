@@ -4,204 +4,39 @@ import argparse
 import asyncio
 from asyncio import sleep
 from ipaddress import IPv4Address
-import json
 from pathlib import Path
-import re
 import sqlite3
 import sys
 
-from .attempts import inspect_attempt
-from .common import MAX_BODY, PORT, WRITES, encode, rpc_body_size, unique_fields, valid_id, wire_ids
-from .httpd import Connections, read_body
-from .identity import fingerprint, verify_request
-from .limits import Buckets, client_address
-from .opportunities import open_clock_ok, priority_active
-from .common import epoch_ms
-from .outages import Guard, project, tick
 from . import ownership, rpc
+from .common import PORT, WRITES, encode
+from .endpoints import ASSETS, WEB, Endpoints
+from .httpd import Connections
+from .identity import fingerprint
+from .inspection import inspect_guild
+from .outages import Guard
 from .presence import Presence
 from .waiting import Waits
 from .sealed import node_private_key
 from .service import execute
-from .sessions import READ_ACTIONS, ReadSessions
 from .store import ASSET_LIMIT_G, DAILY_G, GIFT_THRESHOLD_G, UNCLAIMED_CAP_G
-from .store import CONTRACT_RULES, INCOME_POLICY, Problem, backup, check_snapshot, connect, initialize, utc_now
-from .transitions import ACTIVE, expire_due
-from .validation import PAGE_SIZE
+from .store import Problem, backup, initialize, utc_now
+from .transitions import expire_due
+from .parameters import PAGE_SIZE
 from .writer import Writer
 
-WEB = Path(__file__).with_name('web')
-ASSETS = {
-    '/': ('index.html', 'text/html; charset=utf-8'),
-    **{f'/{name}.js': (f'{name}.js', 'text/javascript; charset=utf-8') for name in (
-        'app', 'identity', 'mldsa', 'library', 'spaces', 'experiments', 'windows', 'peers', 'polls', 'chat', 'live-chat', 'market',
-        'discussions', 'memory', 'tasks', 'listings', 'cards', 'account', 'ui', 'runtime',
-    )},
-    '/style.css': ('style.css', 'text/css; charset=utf-8'),
-    '/horizon.svg': ('horizon.svg', 'image/svg+xml'),
-}
-BINARY = 'application/octet-stream'
+__all__ = ['ASSETS', 'WEB', 'GuildServer', 'READ_SLOTS', 'inspect_guild', 'main']
 READ_SLOTS = 2
-RATE_LIMITED = {'error': 'rate_limited', 'hint': 'wait before retrying with the same key and input'}
 
 
-def web_request(headers, trusted_proxy, *, post=False):
-    if len(headers.get_all('Host', [])) != 1:
-        return False
-    host = headers['Host']
-    origins = headers.get_all('Origin', [])
-    if trusted_proxy and 'X-Forwarded-Proto' in headers:
-        # The proxy terminates TLS and overwrites this field, never appends to it.
-        if headers.get_all('X-Forwarded-Proto') != ['https']:
-            return False
-        if not re.fullmatch(r'(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?', host):
-            return False
-        return origins == ['https://' + host] or (not post and not origins)
-    return (re.fullmatch(r'(127\.0\.0\.1|localhost)(:[0-9]{1,5})?', host) and
-            (not origins or origins == ['http://' + host]))
-
-
-def decode_json(raw):
-    data = json.loads(raw.decode(), object_pairs_hook=unique_fields)
-    encode(data)  # reject unpaired UTF-16 surrogates in escaped JSON
-    return data
-
-
-class GuildServer:
+class GuildServer(Endpoints):
     def __init__(self, directory, receiver=None, *, https_proxy=None):
-        self.https_proxy = str(https_proxy) if https_proxy is not None else None
+        super().__init__(Waits(), receiver, https_proxy=https_proxy)
         self.directory = directory
-        self.receiver = receiver
-        self.challenges = rpc.Challenges()
-        self.sessions = ReadSessions()
         self.writer = asyncio.Lock()
-        self.waits = Waits()
         self.presence = Presence()
         self.worker = Writer(directory, self.waits.notify)
         self.readers = asyncio.Semaphore(READ_SLOTS)
-        self.challenge_limits = Buckets(128, 32)
-        self.request_limits = Buckets(256, 64)
-        self.read_limits = Buckets(64, 16)
-        self.write_limits = Buckets(32, 4)
-
-    async def dispatch(self, method, path, headers, reader, peer):
-        trusted_proxy = peer == self.https_proxy
-        address = client_address(peer, headers, trusted_proxy)
-        challenge = '/rpc/challenge' if self.receiver is not None else '/v1/challenge'
-        budget = self.challenge_limits if method == 'POST' and path == challenge else self.request_limits
-        if not budget.allow(address):
-            if self.receiver is not None:
-                return 429, BINARY, b''
-            return 429, 'application/json; charset=utf-8', encode(RATE_LIMITED)
-        if method == 'GET':
-            if self.receiver is not None or not web_request(headers, trusted_proxy):
-                return 403, 'text/plain', b'Use a local address or a trusted HTTPS proxy'
-            if path not in ASSETS:
-                return 404, 'text/plain', b'Not found'
-            filename, mime = ASSETS[path]
-            return 200, mime, await asyncio.to_thread((WEB / filename).read_bytes)
-        if method != 'POST':
-            return 405, 'text/plain', b'Method not allowed'
-        if self.receiver is not None:
-            return await self.encrypted_post(path, headers, reader)
-        try:
-            status, result = await self.plain_post(path, headers, reader, trusted_proxy)
-        except Problem as err:
-            status, result = err.status, {'error': err.code, 'hint': err.hint}
-        return status, 'application/json; charset=utf-8', await asyncio.to_thread(encode, result)
-
-    async def encrypted_post(self, path, headers, reader):
-        try:
-            if 'Origin' in headers or path not in ('/rpc/challenge', '/rpc'):
-                raise ValueError('invalid RPC')
-            if path == '/rpc/challenge':
-                rpc_body_size(headers, 0)
-                challenge = await asyncio.to_thread(self.receiver.challenge)
-                if challenge is None:
-                    return 503, BINARY, b''
-                return 200, BINARY, challenge
-            frame = await read_body(reader, rpc_body_size(headers, rpc.MAX_FRAME))
-            reply_key, challenge, proof, action, data, key = await asyncio.to_thread(self.receiver.receive, frame)
-            handle = await asyncio.to_thread(verify_request, proof, challenge.hex(), action, data, key)
-        except (ValueError, RecursionError, TypeError, OSError, asyncio.IncompleteReadError):
-            return 400, BINARY, b''
-        status, result = await self.admit(handle, action, data, key, reader)
-        return 200, BINARY, await asyncio.to_thread(rpc.reply, reply_key, challenge, status, result)
-
-    async def plain_post(self, path, headers, reader, trusted_proxy):
-        if not web_request(headers, trusted_proxy, post=True):
-            raise Problem('forbidden', 'use an allowed address and matching origin', 403)
-        if not path.startswith('/v1/'):
-            raise Problem('not_found', 'use /v1/<action>', 404)
-        if (headers.get_content_type() != 'application/json' or 'Transfer-Encoding' in headers or
-                len(headers.get_all('Content-Length', [])) != 1 or
-                not re.fullmatch('[0-9]+', headers['Content-Length'])):
-            raise Problem('invalid_request', 'send length-delimited JSON')
-        try:
-            size = int(headers['Content-Length'])
-            if not 0 < size <= MAX_BODY:
-                raise Problem('invalid_size', 'use 1..65536 bytes', 413)
-            raw = await read_body(reader, size)
-            data = await asyncio.to_thread(decode_json, raw)
-        except (ValueError, RecursionError, asyncio.IncompleteReadError):
-            raise Problem('invalid_json', 'send valid UTF-8 JSON') from None
-        if path == '/v1/challenge':
-            nonce = self.challenges.challenge()
-            if nonce is None:
-                raise Problem('busy', 'retry later', 503)
-            return 200, {'challenge': nonce.hex()}
-        action = path[4:]
-        try:
-            [auth] = headers.get_all('Authorization', [])
-            [key] = headers.get_all('Idempotency-Key', [''])
-            read = action in READ_ACTIONS and action not in WRITES and not key
-            if auth.startswith('Bearer '):
-                discard = action == 'end-session' and data == {} and not key
-                if not discard and not read:
-                    raise ValueError('signature required')
-                handle = self.sessions.resolve(auth[7:], discard=discard)
-                if handle is None:
-                    raise Problem('invalid_token', 'sign a fresh read', 401)
-                if discard:
-                    self.waits.notify()  # Recheck parked reads even without a database write.
-                    return 200, {}
-                # execute rechecks this exact credential and all permissions in the read snapshot.
-                return await self.admit(handle, action, data, key, reader, token=auth[7:])
-            _, nonce, _, _ = auth.split(' ')
-            self.challenges.consume(bytes.fromhex(nonce))
-            handle = await asyncio.to_thread(verify_request, auth, nonce, action, data, key)
-        except ValueError:
-            raise Problem('unauthorized', 'expected signed member request', 401) from None
-        # Opt-in must be part of the signed input, never an unsigned request header.
-        issue = read and isinstance(data, dict) and data.get('read_session') is True
-        if issue:
-            del data['read_session']
-        status, result = await self.admit(handle, action, data, key, reader)
-        if issue and status == 200:
-            result = result | self.sessions.issue(handle)
-        return status, result
-
-    async def admit(self, handle, action, data, key, reader, *, token=None):
-        # Both transports and all read sessions for a signing key share these
-        # budgets. Do not queue rejected work, or throttle the settlement scan.
-        budget = self.write_limits if action in WRITES else self.read_limits
-        if not budget.allow(handle):
-            return 429, RATE_LIMITED
-        if action == 'wait':
-            def check_session():
-                if token is not None and self.sessions.resolve(token) != handle:
-                    raise Problem('invalid_token', 'sign a fresh read', 401)
-
-            async def snapshot():
-                check_session()
-                reply = await self.outcome(handle, action, data, key)
-                check_session()  # Expiry or logout while the read was in flight.
-                return reply
-
-            reply = await self.waits.poll(reader, data, snapshot)
-            check_session()  # Disconnect cleanup also yields to the event loop.
-            return reply
-        return await self.outcome(handle, action, data, key)
 
     async def outcome(self, handle, action, data, key):
         try:
@@ -276,118 +111,6 @@ class GuildServer:
             clients.stop()
             await asyncio.to_thread(self.worker.shutdown)
             await listener.wait_closed()
-
-
-def checked_ids(ids):
-    for identifier in ids:
-        if not valid_id(identifier):
-            raise ValueError('expected a 16-character lowercase hex ID, not a member key or invitation code')
-        yield identifier
-
-
-def inspect_states(db, query, ids):
-    states = {}
-    for identifier in checked_ids(ids):
-        row = db.execute(query, (int(identifier, 16),)).fetchone()
-        states[identifier] = row[0] if row else 'missing'
-    return states
-
-
-def inspect_task(db, task_id, now):
-    row = db.execute('''SELECT t.id task_id,t.created_at,t.state,t.version,t.cancellable,t.current_attempt attempt_id,a.deadline_at,
-                               c.reward_g,c.terms,coalesce(r.amount_g,0) publisher_refund_g
-                        FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
-                        LEFT JOIN effective_attempts a ON a.id=t.current_attempt
-                        LEFT JOIN transfers r ON r.kind=1 AND r.reference=t.id
-                        WHERE t.id=?''', (task_id,)).fetchone()
-    if not row:
-        return {'state': 'missing'}
-    state = row['state']
-    if state == 'working' and row['deadline_at'] <= tick(db, now):
-        state = 'pending_timeout'
-    # Report the window independently of task state. Never export the member filter.
-    terms = json.loads(row['terms'])
-    if 'priority_declined_at' in terms:
-        priority = 'declined'
-    elif 'priority_until' in terms:
-        priority = 'active' if priority_active(db, terms, now) else 'expired'
-    else:
-        priority = 'none'
-    return dict(state=state, version=row['version'], can_cancel=bool(row['cancellable']) and open_clock_ok(db, row, terms, now),
-                attempt_id=row['attempt_id'], reward_g=row['reward_g'], publisher_refund_g=row['publisher_refund_g'],
-                priority_state=priority, priority_until=terms.get('priority_until'),
-                priority_declined_at=terms.get('priority_declined_at'))
-
-
-# A restored snapshot may predate a dispute or acceptance. Confirm outstanding
-# reviews before the startup scan can refer or settle them.
-REVIEW_WINDOWS = '''SELECT s.review_until FROM effective_tasks t
-                    JOIN submissions s ON s.attempt_id=t.current_attempt
-                    WHERE t.base_state=2 AND t.state='submitted' '''
-ARBITRATION_TIMERS = '''SELECT initial_until AS deadline FROM pending_releases WHERE initial_until IS NOT NULL
-                        UNION ALL SELECT release_at FROM pending_releases'''
-
-
-def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(), event_ids=(),
-                  attempt_ids=(), task_ids=()):
-    """Report restart exposure without running the expiry scanner or opening a listener."""
-    with connect(directory, readonly=True) as db:
-        db.execute('BEGIN')
-        identity = db.execute('SELECT node_id,guild_id,contract_rules FROM genesis').fetchone()
-        economy = db.execute('''SELECT policy,created_at AS effective_at,public_fund_g,grant_g,daily_g,
-                                unclaimed_cap_g,asset_limit_g,gift_threshold_g FROM genesis''').fetchone()
-        now = epoch_ms(clock())
-        issued = check_snapshot(db)
-        due = tick(db, now)
-        timers = db.execute(f'''
-            SELECT count(*) AS active_count, min(deadline_at) AS earliest_deadline_at,
-                   coalesce(sum(total_deposit_g), 0) AS active_deposit_g,
-                   count(*) FILTER (WHERE deadline_at <= :now) AS due_count,
-                   coalesce(sum(total_deposit_g) FILTER (WHERE deadline_at <= :now), 0) AS due_deposit_g
-            FROM ({ACTIVE})''', {'now': due}).fetchone()
-        report = dict(identity) | {'as_of': now, 'issued_g': issued, 'timers': dict(timers)}
-        report['schema_version'] = db.execute('PRAGMA user_version').fetchone()[0]
-        report['economy'] = dict(economy)
-        report['contract_rules'] = f'settlement-v{CONTRACT_RULES}'
-        report['economy']['policy'] = f'income-test-v{INCOME_POLICY}'
-        report['waiting_timers'] = dict(db.execute('''
-            SELECT count(*) active_count,min(t.open_until) earliest_open_until,coalesce(sum(c.reward_g),0) escrow_g,
-                   count(*) FILTER (WHERE t.open_until<=:now) due_count,
-                   coalesce(sum(c.reward_g) FILTER (WHERE t.open_until<=:now),0) due_refund_g
-            FROM tasks t JOIN contracts c ON t.id=c.task_id AND t.version=c.version WHERE t.state=0 ''',
-            {'now': due}).fetchone())
-        report['bounty_timers'] = dict(db.execute('''
-            SELECT count(*) active_count,coalesce(sum(reward_g),0) escrow_g,
-                   min(entry_until) earliest_entry_until,min(review_until) earliest_review_until,
-                   count(*) FILTER (WHERE entry_until<=:now) entries_closed_count,
-                   count(*) FILTER (WHERE review_until<=:now) due_count,
-                   coalesce(sum(reward_g) FILTER (WHERE review_until<=:now),0) due_refund_g
-            FROM bounty_timers JOIN bounties USING(bounty_id)''', {'now': due}).fetchone())
-        report['reviews'] = dict(db.execute(f'''
-            SELECT count(*) active_count,min(review_until) earliest_review_until,
-                   count(*) FILTER (WHERE review_until<=?) due_count
-            FROM ({REVIEW_WINDOWS})''', (due,)).fetchone())
-        report['arbitration_timers'] = dict(db.execute(f'''
-            SELECT count(*) active_count,min(deadline) earliest_deadline_at,
-                   count(*) FILTER (WHERE deadline<=?) due_count
-            FROM ({ARBITRATION_TIMERS})''', (due,)).fetchone())
-        if credential_ids:
-            report['credential_states'] = inspect_states(db, '''
-                SELECT CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'revoked' END
-                FROM credentials WHERE id=?''', credential_ids)
-        if invite_ids:
-            report['invite_states'] = inspect_states(db, 'SELECT state FROM invite_status WHERE invite_id=?', invite_ids)
-        if event_ids:
-            report['event_states'] = inspect_states(db, "SELECT 'present' FROM events WHERE id=?", event_ids)
-        if attempt_ids:
-            report['attempt_states'] = {i: inspect_attempt(db, int(i, 16), now) for i in checked_ids(attempt_ids)}
-        if task_ids:
-            report['task_states'] = {i: inspect_task(db, int(i, 16), now) for i in checked_ids(task_ids)}
-        report['outages'] = dict(db.execute('''SELECT count(*) intervals, max(resumed_at) last_resumed_at,
-            coalesce(max(cumulative_ms),0) compensated_ms,
-            max(coalesce(max(resumed_at),0),coalesce((SELECT max(created_at) FROM events),0),
-                (SELECT created_at FROM genesis)) clock_floor FROM outages''').fetchone())
-        return wire_ids(project(db, report, now))
 
 
 def main():
