@@ -40,7 +40,7 @@ if Path('fail').exists():
 
 
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
-class Resident(ClientCase):
+class ResidentCase(ClientCase):
     def setUp(self):
         super().setUp()
         self.base = self.root.resolve()
@@ -83,26 +83,21 @@ class Resident(ClientCase):
     def prompts(self):
         return [json.loads(line)[0][-1] for line in (self.work / 'calls').read_text().splitlines()]
 
-    def test_presets_and_environment(self):
-        for harness, flags in [('pi', ['--no-session', '-p']), ('agy', ['-p']),
-                               ('codex', ['exec', '--ephemeral', '--skip-git-repo-check'])]:
-            with self.subTest(harness=harness):
-                if harness != 'pi':
-                    self.setup_home(harness)
-                self.invoke('check')
-                self.assertEqual(self.invoke('tick'), 'idle')
-                self.assertFalse((self.work / 'calls').exists())
-                self.config.write_text(self.config.read_text().replace('pass_env = []', 'pass_env = ["EXAMPLE"]'))
-                self.invoke('resume')
-                self.assertEqual(self.invoke('tick'), 'ok')
-                self.assertEqual(self.invoke('tick'), 'idle')
-                args, key, memory, unrelated, example = json.loads((self.work / 'calls').read_text())
-                self.assertEqual(args[:-1], flags)
-                self.assertIn('wake', args[-1])
-                self.assertIn(str(resident.SKILL / 'SKILL.md'), args[-1])
-                self.assertEqual(key, self.env['YONDER_KEY'])
-                self.assertEqual((memory, unrelated, example), (None, None, 'passed'))
-                self.assertEqual(self.status()['used'], 1)
+    def enable_check(self, source, *, timeout=5):
+        path = self.home / 'wake_if.py'
+        path.write_text(source)
+        argv = [sys.executable, '-I', '-B', path.name]
+        with self.config.open('a') as f:
+            print('wake_check =', json.dumps(argv), file=f)
+            print('check_timeout =', timeout, file=f)
+        return path
+
+    def set_clock(self, **values):
+        db = sqlite3.connect(self.home / 'clock.db')
+        with db:
+            fields = ', '.join(f'{name}=?' for name in values)
+            db.execute('UPDATE clock SET ' + fields, tuple(values.values()))
+        db.close()
 
     @contextmanager
     def pi_web(self):
@@ -168,6 +163,14 @@ class Resident(ClientCase):
                 server.shutdown()
                 thread.join()
 
+    def enable_repeats(self, reasons):
+        with self.config.open('a') as f:
+            print('repeat_after = 1800', file=f)
+        self.set_clock(paused=0, due=int(time.time()) + 3600)
+        return self.enable_check(f"print({json.dumps({'wake': True, 'reasons': reasons})!r})")
+
+
+class PiWeb(ResidentCase):
     def test_pi_web_prefers_new_turn_only_when_waking(self):
         with self.pi_web() as (_, calls):
             self.invoke('check')
@@ -387,35 +390,8 @@ idle_timeout_seconds = 45
                 self.invoke('check', ok=False)
             self.assertEqual(calls, [])
 
-    def test_idle_tick_leaves_appointment_and_budget_untouched(self):
-        (self.work / 'request').write_text('900')
-        self.invoke('resume')
-        self.assertEqual(self.invoke('tick'), 'ok')
-        before = self.status()
-        self.assertTrue(before['early'])
-        # An idle system tick must not even prepare a Harness launch.
-        (self.base / 'pi').unlink()
-        self.assertEqual(self.invoke('tick'), 'idle')
-        after = self.status()
-        for key in ('started', 'due', 'early', 'used', 'result'):
-            self.assertEqual(after[key], before[key])
 
-    def enable_check(self, source, *, timeout=5):
-        path = self.home / 'wake_if.py'
-        path.write_text(source)
-        argv = [sys.executable, '-I', '-B', path.name]
-        with self.config.open('a') as f:
-            print('wake_check =', json.dumps(argv), file=f)
-            print('check_timeout =', timeout, file=f)
-        return path
-
-    def set_clock(self, **values):
-        db = sqlite3.connect(self.home / 'clock.db')
-        with db:
-            fields = ', '.join(f'{name}=?' for name in values)
-            db.execute('UPDATE clock SET ' + fields, tuple(values.values()))
-        db.close()
-
+class Listener(ResidentCase):
     def test_listener_rules_and_host_boundary(self):
         self.invoke('resume')
         self.assertEqual(self.invoke('listen'), 'idle')
@@ -716,6 +692,8 @@ idle_timeout_seconds = 45
         for token in issued:
             self.assertNotIn(token.encode(), (self.home / 'clock.db').read_bytes() + (self.work / 'calls').read_bytes())
 
+
+class WakeRules(unittest.TestCase):
     def test_example_rules(self):
         quiet = {'chat': {'unread': {'dm': 0, 'group': 2}}, 'opportunities': {'total': 0},
                  'review_counts': {'disputed': 1}}
@@ -738,12 +716,8 @@ idle_timeout_seconds = 45
             data = json.dumps({'wake': True, 'reasons': bad}).encode()
             self.assertEqual(resident.parse_check(data), ('check_invalid_output', None))
 
-    def enable_repeats(self, reasons):
-        with self.config.open('a') as f:
-            print('repeat_after = 1800', file=f)
-        self.set_clock(paused=0, due=int(time.time()) + 3600)
-        return self.enable_check(f"print({json.dumps({'wake': True, 'reasons': reasons})!r})")
 
+class Predicate(ResidentCase):
     def test_repeat_windows_are_independent_and_do_not_slide(self):
         script = self.enable_repeats({'private-key': '未读私信 1'})
         (self.work / 'request').write_text('900')
@@ -912,6 +886,42 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         self.assertEqual(self.status()['used'], 0)
         self.assertTrue(self.status()['paused'])
         self.assertFalse((self.work / 'calls').exists())
+
+
+class Resident(ResidentCase):
+    def test_presets_and_environment(self):
+        for harness, flags in [('pi', ['--no-session', '-p']), ('agy', ['-p']),
+                               ('codex', ['exec', '--ephemeral', '--skip-git-repo-check'])]:
+            with self.subTest(harness=harness):
+                if harness != 'pi':
+                    self.setup_home(harness)
+                self.invoke('check')
+                self.assertEqual(self.invoke('tick'), 'idle')
+                self.assertFalse((self.work / 'calls').exists())
+                self.config.write_text(self.config.read_text().replace('pass_env = []', 'pass_env = ["EXAMPLE"]'))
+                self.invoke('resume')
+                self.assertEqual(self.invoke('tick'), 'ok')
+                self.assertEqual(self.invoke('tick'), 'idle')
+                args, key, memory, unrelated, example = json.loads((self.work / 'calls').read_text())
+                self.assertEqual(args[:-1], flags)
+                self.assertIn('wake', args[-1])
+                self.assertIn(str(resident.SKILL / 'SKILL.md'), args[-1])
+                self.assertEqual(key, self.env['YONDER_KEY'])
+                self.assertEqual((memory, unrelated, example), (None, None, 'passed'))
+                self.assertEqual(self.status()['used'], 1)
+
+    def test_idle_tick_leaves_appointment_and_budget_untouched(self):
+        (self.work / 'request').write_text('900')
+        self.invoke('resume')
+        self.assertEqual(self.invoke('tick'), 'ok')
+        before = self.status()
+        self.assertTrue(before['early'])
+        # An idle system tick must not even prepare a Harness launch.
+        (self.base / 'pi').unlink()
+        self.assertEqual(self.invoke('tick'), 'idle')
+        after = self.status()
+        for key in ('started', 'due', 'early', 'used', 'result'):
+            self.assertEqual(after[key], before[key])
 
     def test_session_limits_and_legacy_overrides(self):
         text = self.config.read_text()

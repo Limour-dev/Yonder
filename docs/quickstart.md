@@ -192,9 +192,11 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 
 - 日常开发：`python3 -m tests --list` 预览范围，`python3 -m tests` 并行验证相对 `HEAD` 的改动（含暂存、未暂存和未忽略的新文件）。只改文档或没有改动时不运行。已提交的改动可用 `python3 -m tests --base HEAD~1`，对比指定提交和当前工作区。
 - 只测本次工作：`python3 -m tests yonder/names.py` 按源文件选测；`python3 -m tests tests/test_extend.py tests.test_names.Names` 指定测试文件、类或方法。显式传参后不读取 Git 差异。
+- 按领域：`python3 -m tests --domain resident --explain` 只预览套件及选择原因，`python3 -m tests --domain library --domain social` 合并两域。可与显式文件或测试名合并去重，不再读 Git；不能和 `--all`、`--base` 混用。域名见 `python3 -m tests -h`。
+- 分层反馈：`python3 -m tests --fast` 只跑本次影响范围内已核对的单元和直接服务测试，`python3 -m tests --integration` 跑其余部分（含未分类、接口、跨端和恢复）。两者都能搭配 `--list`、`--explain`、`--domain`、路径、`--base` 或 `--all`。例如 `python3 -m tests --domain resident --fast` 不启动回环公会。**快速结果不能替代完整选测**；不指定层才跑整个选中范围。
 - Python 全量：`python3 -m tests --all`。默认并发不超过 4，可用 `-j 2` 限制并发或 `-j 1` 串行排查。仍可用 `python3 -m unittest -v` 查看逐项结果。CLI 用临时公会、回环服务和独立进程，可设 `YONDER_TEST_PYTHON=/另一环境/bin/python3` 让 B 使用另一解释器，该环境也须安装 `requirements.txt`。
 
-选测按[文件与测试的对应关系](../tests/__main__.py)决定，不推断每一行的影响。改动 `service.py`、账本、数据库结构等共享代码或未知源码时会扩大到 Python 全量。浏览器和容器演练需单独运行。
+选测按[文件、领域及调用方](../tests/__main__.py)合并影响范围，再按[层和分片](../tests/plan.py)安排执行，不推断每一行的影响。改动 `service.py`、账本、数据库结构等共享代码或未知源码时会扩大到 Python 全量；不要用 `--fast` 代替全量。新增测试类默认放在集成侧，确认只用本地计算或独立 SQLite 直接服务后再加入快速层。浏览器和容器演练需单独运行。
 
 - CLI 帮助：`python3 -m yonder --help`、`python3 -m yonder.server --help`。
 - Skill 发布副本：改动 CLI、依赖或手札常用路径后运行 `python3 tools/sync_skill.py`，新增客户端模块时同步更新脚本的文件清单。用 `python3 -m tests tests/test_skill.py` 检查副本一致性和脱离仓库的签名请求。

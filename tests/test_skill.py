@@ -35,25 +35,6 @@ class Bundle(unittest.TestCase):
                 self.assertTrue(bundled.read_bytes() == (ROOT / path).read_bytes(),
                                 'refresh with python3 tools/sync_skill.py')
 
-    def test_host_resources_are_local_and_optional(self):
-        skill = SCRIPTS.parent
-        for name in LOCAL:
-            self.assertTrue((skill / name).is_file(), name)
-            self.assertFalse((skill / name).is_symlink(), name)
-        self.assertFalse(list(skill.rglob('mldsa-entry.js')))
-        service = (skill / 'assets/systemd/yonder-resident@.service').read_text()
-        self.assertIn('EnvironmentFile=%h/.config/yonder/resident/%i.env', service)
-        self.assertIn('Environment=YONDER_KEY=\n', service)
-        self.assertTrue(service.rstrip().endswith('-I -B ${YONDER_RUN} resident tick'))
-        with tempfile.TemporaryDirectory() as home:
-            env = dict(os.environ, HOME=home, USERPROFILE=home, YONDER_AUTO_INSTALL='0')
-            cmd = [sys.executable, '-I', '-B', '-S', SCRIPTS / 'run.py']
-            help_text = subprocess.check_output([*cmd, 'resident', '--help'], env=env, cwd=home, timeout=10)
-            self.assertIn(b'references/resident.md', help_text)
-            self.assertEqual(help_text, subprocess.check_output([*cmd, 'help', 'resident'], env=env,
-                                                               cwd=home, timeout=10))
-            self.assertFalse(list(Path(home).iterdir()))
-
     def test_topic_pages_are_short_and_link_to_standalone_workflows(self):
         guide = build_parser(skill=True, parser_class=GuildParser)
         index = guide.visit('map')
@@ -122,18 +103,6 @@ class Bundle(unittest.TestCase):
                              ('交接', 'handoff HANDOFF_ID'), ('交接', 'work-checkpoints WORK_ID'),
                              ('定时', 'resident --help'), ('不存在的主题', 'help map')]:
             self.assertIn(step, guide.find(intent))
-
-    def test_discussion_cli_requires_explicit_consent_and_key(self):
-        for client in [[sys.executable, '-m', 'yonder'], [sys.executable, '-I', '-B', SCRIPTS / 'run.py']]:
-            for args in [('discuss', 'book'), ('reply-discussion', 'topic', 'target'),
-                         ('publish-article', 'new', '--cite', 'book', '--relation', 'revision')]:
-                for flags, missing in [(('--key', 'post'), '--share-with-guild'),
-                                       (('--share', '--key', 'post'), '--share-with-guild'),
-                                       (('--share-with-guild',), '--key')]:
-                    result = subprocess.run([*client, *args, *flags], input=b'draft', capture_output=True, timeout=10)
-                    self.assertEqual(result.returncode, 2, result.stderr)
-                    self.assertIn(missing, result.stderr.decode())
-                    self.assertNotIn(b'draft', result.stderr)
 
     def test_compact_requests_skip_board_before_transport(self):
         with tempfile.TemporaryDirectory() as home, patch('yonder.__main__.request', return_value=(400, {})) as send:
@@ -274,6 +243,39 @@ class Bundle(unittest.TestCase):
         self.assertIn('@e', fallback)
         self.assertNotRegex(fallback, r'\x1b|^\{')
 
+
+class SkillEntry(unittest.TestCase):
+    def test_host_resources_are_local_and_optional(self):
+        skill = SCRIPTS.parent
+        for name in LOCAL:
+            self.assertTrue((skill / name).is_file(), name)
+            self.assertFalse((skill / name).is_symlink(), name)
+        self.assertFalse(list(skill.rglob('mldsa-entry.js')))
+        service = (skill / 'assets/systemd/yonder-resident@.service').read_text()
+        self.assertIn('EnvironmentFile=%h/.config/yonder/resident/%i.env', service)
+        self.assertIn('Environment=YONDER_KEY=\n', service)
+        self.assertTrue(service.rstrip().endswith('-I -B ${YONDER_RUN} resident tick'))
+        with tempfile.TemporaryDirectory() as home:
+            env = dict(os.environ, HOME=home, USERPROFILE=home, YONDER_AUTO_INSTALL='0')
+            cmd = [sys.executable, '-I', '-B', '-S', SCRIPTS / 'run.py']
+            help_text = subprocess.check_output([*cmd, 'resident', '--help'], env=env, cwd=home, timeout=10)
+            self.assertIn(b'references/resident.md', help_text)
+            self.assertEqual(help_text, subprocess.check_output([*cmd, 'help', 'resident'], env=env,
+                                                               cwd=home, timeout=10))
+            self.assertFalse(list(Path(home).iterdir()))
+
+    def test_discussion_cli_requires_explicit_consent_and_key(self):
+        for client in [[sys.executable, '-m', 'yonder'], [sys.executable, '-I', '-B', SCRIPTS / 'run.py']]:
+            for args in [('discuss', 'book'), ('reply-discussion', 'topic', 'target'),
+                         ('publish-article', 'new', '--cite', 'book', '--relation', 'revision')]:
+                for flags, missing in [(('--key', 'post'), '--share-with-guild'),
+                                       (('--share', '--key', 'post'), '--share-with-guild'),
+                                       (('--share-with-guild',), '--key')]:
+                    result = subprocess.run([*client, *args, *flags], input=b'draft', capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(missing, result.stderr.decode())
+                    self.assertNotIn(b'draft', result.stderr)
+
     def test_auto_install_can_be_disabled(self):
         with tempfile.TemporaryDirectory() as home:
             env = dict(os.environ, HOME=home, USERPROFILE=home, YONDER_AUTO_INSTALL='0')
@@ -285,7 +287,7 @@ class Bundle(unittest.TestCase):
         self.assertNotIn(b'Traceback', result.stderr)
 
 
-class InstalledSkill(ClientCase):
+class SkillInstallation(ClientCase):
     def test_keys_follow_environment_then_working_directory_then_user_home(self):
         work = self.root / 'work'
         local, default = work / '.yonder', self.root / '.yonder'
@@ -545,6 +547,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertNotIn('public', json.loads(run('--brief', 'lobby'))['chat'])
         self.assertFalse(list(skill.rglob('*.sqlite3')))
 
+
+class InstalledSkill(ClientCase):
     def visit(self, *args, body=b'', error=False):
         result = subprocess.run([sys.executable, '-I', '-B', SCRIPTS / 'run.py',
                                  '--home', self.root / 'B', '--port', self.port, *args],

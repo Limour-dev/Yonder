@@ -7,7 +7,8 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-import unittest
+
+from tests.plan import partition, shards
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suffix('').parts)
@@ -56,8 +57,6 @@ IMPACT = {
     'tests/field_capture.py': {'tests.test_fieldtrial'},
     'tests/fieldtrial.py': {'tests.test_fieldtrial'},
     'tests/reading_pack.py': {'tests.test_collective'},
-    'tests/test_https.py': {'tests.test_fieldtrial', 'tests.test_wait_client.HTTPSWait'},
-    'tests/test_spaces.py': {'tests.test_work_items'},
     'yonder/moderation.py': {*AUDIT, 'tests.test_market', 'tests.test_discussions', 'tests.test_fund',
                              'tests.test_opportunities', 'tests.test_service', *SOCIAL, 'tests.test_identity'},
     'yonder/jury_pool.py': CONTRACTS | AUDIT | DISPUTE_CLI | {
@@ -71,7 +70,7 @@ IMPACT = {
     'yonder/income.py': {*AUDIT, 'tests.test_market', 'tests.test_income', 'tests.test_fund', 'tests.test_dispute', 'tests.test_arbitration',
                          'tests.test_abandon', 'tests.test_service', 'tests.test_identity',
                          *DISPUTE_CLI, *SUBCONTRACT,
-                         'tests.test_cli.TwoClients.test_worker_claim_after_snapshot_and_replay'},
+                         'tests.test_cli.TwoClients.test_review_expiry_after_snapshot_and_replay'},
     'yonder/fund.py': {*AUDIT, 'tests.test_fund', 'tests.test_income', 'tests.test_arbitration', 'tests.test_cancel', 'tests.test_identity'},
     'yonder/memory.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_service', 'tests.test_identity',
                          'tests.test_resident.InstalledResident'},
@@ -84,12 +83,11 @@ IMPACT = {
                           'tests.test_skill.InstalledSkill.test_article_discussion_across_skill_and_cli',
                           'tests.test_skill.InstalledSkill.test_discussion_notices_across_skill_and_cli',
                           'tests.test_spaces.Experiments'},
-    'tests/test_discussions.py': {'tests.test_discussion_inbox'},
     'yonder/discussion_inbox.py': {'tests.test_discussion_inbox', 'tests.test_discussions', 'tests.test_article_relations', 'tests.test_discussion_storage',
                                    'tests.test_skill.InstalledSkill.test_discussion_notices_across_skill_and_cli',
                                    'tests.test_cli.TwoClients.test_discussion_notice_pages_and_explicit_prefix_after_restart',
                                    'tests.test_server.LongPolling.test_listener_discussion_only_personal_pending_posts',
-                                   'tests.test_resident.Resident.test_listener_discussion_notices',
+                                   'tests.test_resident.Listener.test_listener_discussion_notices',
                                    'tests.test_identity', 'tests.test_service', 'tests.test_social'},
     **{f'yonder/{name}.py': {*SOCIAL, 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'}
        for name in ('polls', 'peer_review', 'handoffs', 'experiments', 'windows', 'work_items')},
@@ -109,7 +107,7 @@ IMPACT = {
         'tests.test_timed.Timed.test_communication_silence_does_not_change_contract_or_credit',
         'tests.test_crypto.PrivateBodies.test_member_recovery_and_sealed_retry',
         'tests.test_skill.InstalledSkill.test_resume_only_current_child_after_retake_without_cache',
-        'tests.test_skill.Bundle.test_claim_window_uses_readiness_not_rounded_seconds',
+        'tests.test_skill.Bundle.test_review_window_uses_expiry_not_rounded_seconds',
         'tests.test_resident.InstalledResident.test_subcontract_across_skill_replacement',
         'tests.test_fieldtrial',
         'tests.test_income',
@@ -127,7 +125,7 @@ IMPACT = {
         'tests.test_service',
         'tests.test_rotate.RotateCLI',
         *DISPUTE_CLI,
-        'tests.test_cli.TwoClients.test_worker_claim_after_snapshot_and_replay',
+        'tests.test_cli.TwoClients.test_review_expiry_after_snapshot_and_replay',
     },
     'yonder/names.py': {'tests.test_names', 'tests.test_service', 'tests.test_outages'},
     'yonder/rpc.py': SERVER,
@@ -138,7 +136,7 @@ IMPACT = {
     'yonder/__main__.py': CLIENTS,
     'yonder/client_paths.py': CLIENTS,
     'yonder/transport.py': CLIENTS | {'tests.test_server'},
-    'yonder/wait_client.py': {'tests.test_wait_client', 'tests.test_resident', 'tests.test_skill.Bundle'},
+    'yonder/wait_client.py': {'tests.test_wait_client', 'tests.test_resident', 'tests.test_skill.Bundle', 'tests.test_skill.SkillEntry'},
     **{f'yonder/cli_{name}.py': CLIENTS for name in ('member', 'pages', 'social', 'tasks')},
     'yonder/archive.py': {'tests.test_archive', 'tests.test_backup.BackupPublication'},
     'yonder/server.py': SERVER,
@@ -159,6 +157,40 @@ IMPACT = {
 }
 
 
+# Domain entry points use the same impact rules as file changes. Keep the
+# existing conservative suites while each domain's callers are being isolated.
+DOMAINS = {
+    'resident': {'skills/yonder/scripts/resident.py'},
+    'skill': {'tools/sync_skill.py', 'skills/yonder/scripts/run.py'},
+    'cli': {'yonder/__main__.py'},
+    'library': {'yonder/library.py', 'yonder/discussion_inbox.py'},
+    'social': {'yonder/social.py', 'yonder/spaces.py', 'yonder/handoffs.py', 'yonder/peer_review.py'},
+    'memory': {'yonder/memory.py', 'yonder/memory_client.py'},
+    'identity': {'yonder/identity.py', 'yonder/names.py', 'tests/test_rotate.py'},
+    'contracts': {'yonder/opportunities.py', 'yonder/attempts.py', 'yonder/jury_pool.py', 'yonder/delegation.py'},
+    'economy': {'yonder/income.py', 'yonder/fund.py', 'yonder/bounties.py'},
+    'server': {'yonder/server.py'},
+    'recovery': {'yonder/archive.py', 'tests/test_backup.py', 'tests/test_recovery.py', 'tests/test_wal.py',
+                 'tests/test_wal_recovery.py', 'tests/test_upgrade.py', 'tests/test_outages.py', 'tests/test_audit.py'},
+    'web': {'tests/web-smoke.mjs'},
+    'runner': {'tests/test_runner.py'},
+}
+
+# Additional reverse edges, not replacements for IMPACT. A caller may itself
+# have callers. Test modules also select their own tests.
+CALLERS = {
+    'yonder/discussion_inbox.py': {'yonder/library.py'},
+    'yonder/attempts.py': {'yonder/social.py'},
+    'yonder/social.py': {'yonder/presence.py'},
+    'yonder/spaces.py': {'yonder/experiments.py', 'yonder/polls.py', 'yonder/windows.py', 'yonder/work_items.py'},
+    'tests/capacity.py': {'tests/backup.py', 'tests/discovery_load.py', 'tests/wal.py'},
+    'tests/field_capture.py': {'tests/fieldtrial.py'},
+    'tests/test_https.py': {'tests/test_fieldtrial.py', 'tests.test_wait_client.HTTPSWait'},
+    'tests/test_spaces.py': {'tests/test_work_items.py'},
+    'tests/test_discussions.py': {'tests/test_discussion_inbox.py'},
+}
+
+
 def changed(base):
     def git(*args):
         data = subprocess.check_output(['git', *args], cwd=ROOT)
@@ -173,92 +205,125 @@ def web(path):
     return path.startswith(('yonder/web/', 'tests/web-smoke/')) or path == 'tests/web-smoke.mjs'
 
 
+def direct(path):
+    if path in MODULES:
+        return {MODULES[path]}
+    if path.startswith('tests.test_') and '/' not in path:
+        return {path}
+    if web(path):
+        return {'tests.test_cli.Web'}
+    if path in IMPACT:
+        return IMPACT[path]
+    if path.startswith('skills/yonder/scripts/'):
+        source = path.removeprefix('skills/yonder/scripts/')
+        if source in ('guide.py', 'scene.py', 'requirements.txt', 'yonder/__init__.py') or source in IMPACT:
+            return BUNDLE
+        return ALL
+    if path.startswith('skills/yonder/') and not path.endswith('.py'):
+        return {'tests.test_skill'}
+    if path in CONTAINER:
+        return {'tests.test_cli.Recovery'}
+    if path.endswith('.md') or path.startswith('docs/') or path == '.gitignore':
+        return set()
+    return ALL
+
+
+def reasons(paths, domains=()):
+    selected = {}
+    roots = [(p, p) for p in paths]
+    roots.extend((p, f'domain:{d} -> {p}') for d in domains for p in DOMAINS[d])
+    for root, origin in roots:
+        pending = [(root, origin)]
+        seen = set()
+        while pending:
+            path, reason = pending.pop()
+            if path in seen:
+                continue
+            seen.add(path)
+            targets = direct(path)
+            if targets is ALL:
+                reason += ' (shared or unknown: all)'
+            for name in targets:
+                selected.setdefault(name, set()).add(reason)
+            for caller in sorted(CALLERS.get(path, ())):
+                pending.append((caller, f'{reason} -> {caller}'))
+    # Fold explicit descendants into their parent, retaining all causes.
+    for name in sorted(selected):
+        parts = name.split('.')
+        for end in range(2, len(parts)):
+            parent = '.'.join(parts[:end])
+            if parent in selected:
+                selected[parent].update(selected.pop(name))
+                break
+    return selected
+
+
 def affected(paths):
-    targets = set()
-    for path in paths:
-        if path in MODULES:
-            targets.add(MODULES[path])
-            targets.update(IMPACT.get(path, ()))
-        elif path.startswith('tests.test_') and '/' not in path:
-            targets.add(path)
-        elif web(path):
-            targets.add('tests.test_cli.Web')
-        elif path in IMPACT:
-            targets.update(IMPACT[path])
-        elif path.startswith('skills/yonder/'):
-            targets.update(BUNDLE if path.startswith('skills/yonder/scripts/') else {'tests.test_skill'})
-        elif path in CONTAINER:
-            targets.add('tests.test_cli.Recovery')
-        elif not (path.endswith('.md') or path.startswith(('docs/', 'skills/')) or path == '.gitignore'):
-            targets.update(ALL)
-    return {t for t in targets if not any(t.startswith(parent + '.') for parent in targets)}
-
-
-def shards(targets):
-    for target in sorted(targets):
-        if target not in ('tests.test_cli', 'tests.test_names', 'tests.test_rotate'):
-            yield target
-            continue
-        # Split slow loopback scenarios from service tests. Leave class fixtures intact elsewhere.
-        loader = unittest.TestLoader()
-        suite = loader.loadTestsFromName(target)
-        if loader.errors:
-            yield target  # report the import failure through the normal worker
-            continue
-        cases = [case.id() for group in suite for case in group]
-        if target == 'tests.test_cli':
-            yield from cases
-        else:
-            yield from sorted({name.rsplit('.', 1)[0] for name in cases})
+    return set(reasons(paths))
 
 
 def run(target):
-    return subprocess.run([sys.executable, '-m', 'unittest', '-q', target], cwd=ROOT,
+    return subprocess.run([sys.executable, '-m', 'unittest', '-q', *target], cwd=ROOT,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
     source.add_argument('--all', action='store_true', help='all Python tests, without Git')
     source.add_argument('--base', help='compare the worktree with this commit (default HEAD)')
     parser.add_argument('paths', nargs='*', help='repo paths or tests.test_* identifiers, instead of Git')
     parser.add_argument('--list', action='store_true', help='preview selected suites without running them')
+    parser.add_argument('--domain', action='append', choices=sorted(DOMAINS), default=[],
+                        help='select a domain instead of Git; repeat or combine with paths')
+    layer = parser.add_mutually_exclusive_group()
+    layer.add_argument('--fast', dest='layer', action='store_const', const='fast',
+                       help='only reviewed unit and direct service tests (partial feedback)')
+    layer.add_argument('--integration', dest='layer', action='store_const', const='integration',
+                       help='interface, end-to-end and unclassified tests in the selection')
+    parser.add_argument('--explain', action='store_true', help='preview suites and selection reasons; do not run')
     cpu_count = getattr(os, 'process_cpu_count', os.cpu_count)
     parser.add_argument('-j', '--jobs', type=int, default=min(4, cpu_count() or 1))
-    args = parser.parse_args()
-    if args.jobs < 1 or (args.paths and (args.all or args.base)):
-        parser.error('use positive jobs and only one of paths, --base or --all')
+    args = parser.parse_args(argv)
+    explicit = args.paths or args.domain
+    if args.jobs < 1 or (explicit and (args.all or args.base)):
+        parser.error('use positive jobs and only one of paths/domains, --base or --all')
     try:
         paths = {Path(p).resolve().relative_to(ROOT).as_posix() for p in args.paths}
-        if not args.paths and not args.all:
+        if not explicit and not args.all:
             paths = changed(args.base or 'HEAD')
     except ValueError:
         parser.error('paths must be inside the repository')
     except (OSError, subprocess.CalledProcessError):
         parser.error('cannot determine changes; specify files or use --all')
-    if any(map(web, paths)):
+    inputs = paths.union(*(DOMAINS[d] for d in args.domain))
+    if any(map(web, inputs)):
         print('Optional browser check (not run): node --test tests/web-smoke.mjs', file=sys.stderr)
-        if paths.intersection({'tests/web-smoke/chat.mjs', 'tests/web-smoke/trial.mjs',
+        if inputs.intersection({'tests/web-smoke/chat.mjs', 'tests/web-smoke/trial.mjs',
                                'yonder/web/chat.js', 'yonder/web/live-chat.js'}):
             print('Optional Firefox + Chrome check (not run): '
                   'YONDER_CHAT_CHROME=1 node --test tests/web-smoke/chat.mjs', file=sys.stderr)
-    if paths.intersection(CONTAINER):
+    if inputs.intersection(CONTAINER):
         print('Optional container drill (not run): python3 -m tests.compose_smoke', file=sys.stderr)
-    if paths.intersection({'tests/capacity.py', 'tests/discovery_load.py', 'tests/wal.py', 'tests/backup.py',
+    if inputs.intersection({'tests/capacity.py', 'tests/discovery_load.py', 'tests/wal.py', 'tests/backup.py',
                            'yonder/server.py', 'yonder/httpd.py', 'yonder/store.py'}):
         print('Optional capacity drill (not run): see docs/quickstart/docker.md', file=sys.stderr)
-    targets = ALL if args.all else affected(paths)
+    causes = {name: {'--all'} for name in ALL} if args.all else reasons(paths, args.domain)
+    targets = partition(causes, args.layer)
     if not targets:
         print('No affected Python tests.', file=sys.stderr)
         return 0
-    if args.list:
-        print(*sorted(targets), sep='\n')
+    if args.list or args.explain:
+        for name in sorted(targets):
+            print(name)
+            if args.explain:
+                for cause in sorted(causes[targets[name]]):
+                    print('  <-', cause)
         return 0
     start = time.monotonic()
     failures = 0
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        pending = {pool.submit(run, t): t for t in shards(targets)}
+        pending = {pool.submit(run, t): ', '.join(t) for t in shards(targets)}
         for future in as_completed(pending):
             result = future.result()
             failures += int(result.returncode != 0)
