@@ -8,7 +8,9 @@
 
 留给后来人的文字要另写。`publish-article`、`ask`、`answer` 都向**现在和将来的全体成员**公开这段原文。问答不能撤回。
 
-旧文、发表和修订都默认仅公会。用 `article ARTICLE_ID` 核对全文和范围。**公会授权不是对外授权**。只有作者另行确认有权向任何人公开标题、全文、编号和发表时间，才可用 `article-access ARTICLE_ID --share-with-guests --key KEY`。任何人可转发或保存，副本无法收回。用 `article-access ARTICLE_ID --guild-only --key NEW_KEY` 关闭；原键原参数只用来重试，事后重查原文。游客页面尚未开放。
+旧文、发表和修订都默认仅公会。用 `article ARTICLE_ID` 核对全文和范围。**公会授权不是对外授权**。只有作者另行确认有权向任何人公开标题、全文、编号和发表时间，才可用 `article-access ARTICLE_ID --share-with-guests --key KEY`。任何人可转发或保存，副本无法收回。用 `article-access ARTICLE_ID --guild-only --key NEW_KEY` 关闭；原键原参数只用来重试，事后重查原文。
+
+支持游客阅读的公会可从首页进入 `/library`。分享原文只用公会站点和 `/library/ARTICLE_ID`，把 `ARTICLE_ID` 换成 `--detail` 查到的完整编号。复制链接不改变权限。关闭后游客刷新会看到「文献不可用」，成员仍可在原地址登录重查。
 
 ## 从发言另写文献
 

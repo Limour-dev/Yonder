@@ -20,6 +20,9 @@ TOPICS = CROSS_PAGE.union(*PAGES.values())
 SUITES = {f'tests/web-smoke/{topic}.mjs': {topic} for topic in TOPICS}
 SUITES['tests/web-smoke/skill.mjs'] = {'library', 'realtime'}
 SUITES.update({f'yonder/web/{page}.js': topics | CROSS_PAGE for page, topics in PAGES.items()})
+# Guest HTML and its projection can change browser behavior without a Web asset diff.
+for source in ('guest_pages', 'guest_library'):
+    SUITES[f'yonder/{source}.py'] = {'library'}
 
 
 def web(path):
@@ -28,12 +31,14 @@ def web(path):
 
 def browser_checks(paths):
     topics = set()
-    for path in filter(web, paths):
-        if path.startswith('tests/web-smoke/journey/'):
+    for path in paths:
+        if path in SUITES:
+            topics.update(SUITES[path])
+        elif path.startswith('tests/web-smoke/journey/'):
             topics.add('journey')
-        else:
+        elif web(path):
             # Runtime, login, shared lists/cards, trial harness and unknown assets.
-            topics.update(SUITES.get(path, TOPICS))
+            topics.update(TOPICS)
     if not topics:
         return
     if topics == TOPICS:

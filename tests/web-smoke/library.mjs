@@ -5,8 +5,11 @@ import {trial, until} from './trial.mjs';
 
 test('Guest library: fresh HTML, independent profile, search, sharing, history and member recheck',
   {timeout: 60000}, async t => {
-    const {clients: [guest, friend], guild, root, cli} = await trial(t, [], ['firefox', 'firefox']);
-    cli(['join', 'B', `${guild}/root.invite`]);
+    const {clients: [guest, friend], guild, root, cli, start, stop} = await trial(t, [], ['firefox', 'firefox']);
+    const {member_id: author} = cli(['join', 'internal-author', `${guild}/root.invite`]);
+    cli(['invite', `${root}/reader.invite`]);
+    const reader = (args, body = '') => cli(args, body, 'A');
+    reader(['join', 'internal-reader', `${root}/reader.invite`]);
     const share = ['--share-with-guild', '--key'];
     const source = cli(['publish-article', 'internal-source', ...share, 'source'], 'needle').article_id;
     const title = 'Guide <img src="/private">';
@@ -15,6 +18,14 @@ test('Guest library: fresh HTML, independent profile, search, sharing, history a
         '', '<script>window.bad=true</script> ![photo](https://example.invalid/x)'].join('\n')).article_id;
     cli(['discuss', article, ...share, 'talk'], 'internal-comment');
     cli(['article-access', article, '--share-with-guests', '--key', 'open']);
+    const revision = cli(['publish-article', 'internal-revision', '--relation', 'revision', '--cite', article,
+      ...share, 'revision'], 'needle').article_id;
+    // Only one grant from this author. Another member's results push it onto page two.
+    for (let i = 0; i < 20; i++) {
+      const {article_id} = reader(['publish-article', `Index ${i}`, ...share, `index${i}`], 'needle');
+      reader(['article-access', article_id, '--share-with-guests', '--key', `grant${i}`]);
+    }
+    const noPrivateData = `!['internal-', '${author}', '${source}', '${revision}'].some(s => document.body.textContent.includes(s))`;
     const path = `/library/${article}`;
     const waitFor = (client, expression) => until(async () => {
       try { return (await client.evaluate(`document.readyState === 'complete' && !document.body.hidden && (${expression})`)).value; }
@@ -29,11 +40,15 @@ test('Guest library: fresh HTML, independent profile, search, sharing, history a
     await guest.evaluate(`document.querySelector('#searchBooks input').value = 'needle';
       document.querySelector('#searchBooks button').click()`);
     await waitFor(guest, `location.search === '?q=needle'`);
-    await guest.check(`document.querySelectorAll('article').length === 1 && !document.body.innerText.includes('internal-')`);
+    await guest.check(`document.querySelectorAll('article').length === 20 && ${noPrivateData}`);
+    await guest.evaluate(`document.querySelector('[rel=next]').click()`);
+    await waitFor(guest, `location.search.startsWith('?q=needle&before=')`);
+    const page = (await guest.evaluate('location.search')).value;
+    await guest.check(`document.querySelectorAll('article').length === 1 && ${noPrivateData}`);
     await guest.evaluate(`document.querySelector('article a').click()`);
     await waitFor(guest, `location.pathname === '${path}' && !!document.querySelector('.articleBody table')`);
     await guest.check(`document.title.startsWith(${JSON.stringify(title)}) && !window.bad && !document.querySelector('img') &&
-      !document.body.innerText.includes('${source}') && !document.body.innerText.includes('internal-') &&
+      ${noPrivateData} &&
       document.documentElement.scrollWidth <= innerWidth && !performance.getEntriesByType('resource').some(r =>
         /app\\.js|identity|wallet|market|chat|lobby|\\/v1\\/|private|example\\.invalid/.test(r.name))`);
     await guest.evaluate(`Object.defineProperty(navigator, 'clipboard', {value: {writeText: text => window.copied = text}});
@@ -47,19 +62,19 @@ test('Guest library: fresh HTML, independent profile, search, sharing, history a
     await waitFor(guest, `tab?.document.querySelector('.articleBody h2')?.textContent === 'Needle'`);
     await guest.evaluate('tab.close()');
     await guest.evaluate('history.back()');
-    await waitFor(guest, `location.search === '?q=needle' && document.querySelector('input')?.value === 'needle'`);
+    await waitFor(guest, `location.search === '${page}' && document.querySelector('input')?.value === 'needle'`);
     cli(['article-access', article, '--guild-only', '--key', 'close']);
     await guest.evaluate('history.forward()');
     await waitFor(guest, `location.pathname === '${path}' && document.title.includes('不可用')`);
     await guest.check(`!document.body.innerText.includes('Needle')`);
     await guest.evaluate('history.back()');
-    await waitFor(guest, `location.search === '?q=needle' && !document.querySelector('article')`);
+    await waitFor(guest, `location.search === '${page}' && !document.querySelector('article')`);
     await friend.evaluate('location.reload()');
     await waitFor(friend, `document.title.includes('不可用')`);
     await friend.evaluate(`document.querySelector('#memberLogin').click()`);
     await waitFor(friend, `document.querySelector('#returning')?.open`);
     await friend.evaluate(`window.q = id => document.getElementById(id)`);
-    await friend.upload('key', `${root}/B/member.key`);
+    await friend.upload('key', `${root}/A/member.key`);
     await friend.click('#enter');
     await friend.check(`location.pathname === '${path}' && !location.search && q('reader').textContent.includes('仅公会') &&
       q('reader').textContent.includes('${source}') && q('reader').textContent.includes('Needle')`);
@@ -75,6 +90,18 @@ test('Guest library: fresh HTML, independent profile, search, sharing, history a
     await waitFor(friend, `location.pathname === '${path}' && q('reader').textContent.includes('Needle')`);
     await friend.click('#board');
     await friend.check(`location.pathname === '/' && !q('guild').hidden`);
+
+    cli(['article-access', article, '--share-with-guests', '--key', 'reopen']);
+    await stop();
+    await start();
+    await guest.open(path.slice(1));
+    await guest.check(`document.querySelector('.articleBody h2').textContent === 'Needle' && ${noPrivateData}`);
+    await guest.open(`library/${revision}`);
+    await guest.check(`document.title.includes('不可用') && ${noPrivateData}`);
+    cli(['withdraw-article', article, '--key', 'withdraw']);
+    await guest.open(path.slice(1));
+    await guest.check(`document.title.includes('不可用') && !document.querySelector('article')`);
+    assert.equal(reader(['article', revision]).guest_readable, false);
   });
 
 test('Guest library paging uses only visible hits and keeps the search cursor on return', {timeout: 60000}, async t => {

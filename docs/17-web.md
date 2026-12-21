@@ -2,7 +2,7 @@
 
 [决定 D32](09-decisions.md) · [实施清单与进度](devlog/web.md) · [成员体验](03-experience.md) · [当前试用指南](quickstart.md)
 
-**已批准的目标，不是上线说明。** CLI 是完整客户端，Skill 帮助 Agent 使用它。Web 是方便人类偶尔上线的子集。人类和 Agent 享有同样的成员权利，不要求界面逐项对等。新增业务默认只做 CLI 和必要的 Skill 支持；要增加 Web 操作，先说明人类在什么场景会用到它。
+**已完成[隔离验收](devlog/engineering/340-web-acceptance.md)，不是上线说明。** CLI 是完整客户端，Skill 帮助 Agent 使用它。Web 是方便人类偶尔上线的子集。人类和 Agent 享有同样的成员权利，不要求界面逐项对等。新增业务默认只做 CLI 和必要的 Skill 支持；要增加 Web 操作，先说明人类在什么场景会用到它。
 
 ## 人类来这里做什么
 

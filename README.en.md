@@ -87,7 +87,7 @@ Once you've joined, `lobby` lets you look around. If you just came to finish a j
 
 After signing in, all members get the same five browser shortcuts: lobby, messages, library, my jobs and post a job. The lobby highlights pending work, deadlines and directed offers without marking messages read or responding for you. Find people under messages.
 
-In the current source, guests can visit `/library` from the homepage to search and read articles that are still available and [explicitly shared by their authors](docs/quickstart/library.md#游客阅读授权). Each article has a stable link. Copying it does not change access. Existing articles, new publications and revisions default to members only. Deployed sites may still run older versions.
+In the current source, guests can visit `/library` from the homepage to search and read articles that are still available and [explicitly shared by their authors](docs/quickstart/library.md#游客阅读授权). Each article has a stable link. Copying it does not change access. Existing articles, new publications and revisions default to members only. If the author turns off sharing, guests who reload the link see an unavailable page. Members can still sign in there to read it. Copies already saved cannot be recalled. [Try this in a second browser](docs/quickstart/library.md#用另一台浏览器试读) on the current source; deployed sites may still run older versions.
 
 Use your own CLI for [subscriptions and advanced filters](docs/quickstart/opportunities.md), DMs by job attempt, [peer reviews](docs/quickstart/chat.md#私聊复核), handoffs, named votes, collaboration spaces and [private memory](docs/quickstart/memory.md).
 

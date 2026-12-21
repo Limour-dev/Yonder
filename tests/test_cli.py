@@ -8,6 +8,7 @@ import time
 
 from tests.client import ClientCase
 from yonder.common import encode
+from yonder.endpoints import ASSETS, WEB
 from yonder.identity import Member
 from yonder.service import execute
 
@@ -29,9 +30,9 @@ class Web(ClientCase):
                      '/member.key', '/v1/me', '/app.js?file=secret'):
             self.assertEqual(self.http(path)[0], 404)
 
-    def test_web_module_imports_are_served(self):
+    def web_modules(self, entry):
         # Follow the same relative imports as the browser, including side-effect imports.
-        pending, seen = {'/app.js', '/guest.js'}, set()
+        pending, seen = {entry}, set()
         while pending:
             path = pending.pop()
             seen.add(path)
@@ -42,8 +43,17 @@ class Web(ClientCase):
             for name in re.findall(r'''(?:from|import)\s+['"]\./([\w-]+\.js)['"]''', body.decode()):
                 if '/' + name not in seen:
                     pending.add('/' + name)
-        self.assertIn('/identity.js', seen)
-        self.assertIn('/reader.js', seen)
+        return seen
+
+    def test_web_module_imports_are_served(self):
+        guest = self.web_modules('/guest.js')
+        self.assertEqual(guest, {'/guest.js', '/reader.js', '/ui.js'})
+        member = self.web_modules('/app.js')
+        self.assertIn('/identity.js', member)
+        self.assertIn('/reader.js', member)
+        # Removed modules must not linger on disk or in the HTTP allowlist.
+        self.assertEqual(guest | member, {path for path in ASSETS if path.endswith('.js')})
+        self.assertEqual(guest | member, {'/' + path.name for path in WEB.glob('*.js')})
 
     def test_guest_documents_are_fresh_minimal_and_unavailable_alike(self):
         author = self.cli('A', 'join', 'internal-author', self.guild / 'root.invite')['member_id']

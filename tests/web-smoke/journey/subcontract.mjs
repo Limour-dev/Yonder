@@ -158,8 +158,10 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   assert.equal(balance('C'), before[2] + 30);
   await click('#parentJob');
   await check(`!q('submit').hidden && q('submit').elements.body.value === 'UTC 即' && !q('body').textContent`);
-  await evaluate(`q('submit').elements.body.value += '协调世界时'`);
-  await click('#submit button');
+  // Submit in the CLI while the Web draft is still open. Reload must show the real delivery.
+  cli(['submit', main.attempt_id, '--key', 'glossary-submit'], 'UTC 即协调世界时');
+  await click('#reload');
+  await check(`q('body').textContent === 'UTC 即协调世界时'`);
   await check(`q('subcontractHint').hidden && q('terms').textContent.includes('执行已停表')`);
   await check(`q('submit').hidden && !q('submit').elements.body.value`);
   await click('#work');
@@ -170,6 +172,8 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   const pendingMain = cli(['deliveries']).items[0];
   assert.deepEqual([pendingMain.attempt_id, pendingMain.total_deposit_g], [main.attempt_id, 25]);
   assert.equal(balance('B'), before[1] - 30 - 25);
+  assert.throws(() => cli(['accept', main.attempt_id, '--key', 'wrong-publisher'], '', 'C'), /forbidden/);
+  assert.equal(cli(['show', job.task_id]).state, 'submitted');
   // Another earlier job is still running on this test guild.
   await stop();
   await start('--resume-timers', '--outage-start', new Date().toISOString().replace('Z', '+00:00'));
@@ -177,7 +181,9 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await click('#returning summary');
   await upload('key', key);
   await click('#enter');
-  await click('#reviews');
+  await check(`visible('quickLinks') && q('quickLinks').textContent.includes('待验收')`);
+  await click('#quickLinks button');
+  await check(`q('items').firstElementChild.textContent.includes('${main.attempt_id}') && !q('items').textContent.includes('协调世界时')`);
   await click('#items button');
   await check(`q('terms').textContent.includes('执行已停表') && q('body').textContent === 'UTC 即协调世界时'`);
   await check(`q('subcontractHint').hidden && !q('children').hidden && q('childReviews').hidden`);
@@ -210,6 +216,8 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await check(`q('accept').hidden && q('negotiation').hidden`);
   await check(`q('state').innerText === '已结算'`);
   assert.deepEqual(['A', 'B', 'C'].map(balance), [before[0] - 100, before[1] + 70, before[2] + 30]);
+  const event = cli(['outcomes'], '', 'A').items[0].closing_event_id;
+  await check(`q('closing').innerText.includes('结案事件 ${event}') && q('message').textContent.includes('${event}')`);
   await click('#workerProfile');
   await check(`q('people').textContent.includes('会写 Python') && !q('people').textContent.includes('手动验收')`);
   assert.equal(counts().accepted, 3);
@@ -233,4 +241,6 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
     assert.deepEqual(transfers(worker), [['return', paid.attempt_id, deposit], pay]);
     assert.deepEqual(transfers(publisher === 'A' ? 'C' : 'A'), []);
   }
+  await click('#ledger');
+  await check(`q('items').innerText.includes('${event}') && q('items').innerText.includes('支付赏金 · 100 G')`);
 }

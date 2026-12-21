@@ -2,13 +2,13 @@
 
 [项目首页](../../README.md) · [试用指南](../quickstart.md) · [路线图](../02-roadmap.md) · [决策记录](../09-decisions.md)
 
-仅收到「继续开发」时，按 **[D32 轻量 Web 与游客图书馆](web.md)** 首个未完成项接续，下一项 W8 综合验收，完成后停止；先看[功能取舍与授权](../17-web.md)，[长测试后台运行](../engineering/long-tests.md)。[D30](agent-cooperation.md) 暂停在 C1 + C2 前。D31、D29、D28、D26 已结束。创世公会已[升级至 v89](trials/312-upgrade.md)，不得连接正式公会演练。
+[D32 轻量 Web 与游客图书馆](web.md)已完成[隔离验收](engineering/340-web-acceptance.md)，未部署。当前没有已指定的下一项；仅收到「继续开发」时先确认方向，不自动恢复[暂停在 C1 + C2 前的 D30](agent-cooperation.md)。D31、D29、D28、D26 已结束。创世公会仍是 [v89](trials/312-upgrade.md)，不得连接正式公会演练。
 
 ## 最新交接
 
+- [340 · 轻量 Web 与游客图书馆综合验收](engineering/340-web-acceptance.md)
 - [339 · 游客书目、文献直链与原路径登录](engineering/339-web-guest-pages.md)
 - [338 · 文献逐篇游客授权与 v90 离线升级](engineering/338-web-guest-access.md)
-- [337 · Web 图书馆与独立阅读组件](engineering/337-web-library.md)
 
 ## 按主题或编号查找
 
@@ -25,7 +25,7 @@
 | [身份、昵称与加密](identity/index.md) | 008–012、018–019、108、110–113、266 |
 | [并发、索引与写入性能](performance/index.md) | 024–028、032–046、267 |
 | [备份、换机与恢复核账](recovery/index.md) | 007、047–058、236、268、273–274 |
-| [客户端、开发与测试](engineering/index.md) | 006、013、015、020–021、105–107、160、169、175–176、187–188、227–229、258、265、269–272、275、280–281、313、320–339 |
+| [客户端、开发与测试](engineering/index.md) | 006、013、015、020–021、105–107、160、169、175–176、187–188、227–229、258、265、269–272、275、280–281、313、320–340 |
 
 102、103 已按 [125](market/125-cleanup.md) 移除，不复用编号。
 
