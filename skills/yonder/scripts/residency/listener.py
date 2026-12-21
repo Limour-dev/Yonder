@@ -14,7 +14,7 @@ from .settings import config, subscriptions
 def listen(paths, db, cfg, stopping, *, tick):
     import fcntl
     from yonder import wait_client
-    from yonder.__main__ import connection
+    from yonder.client_rpc import connection
     from yonder.transport import TransportError
 
     root = paths.home / 'resident'

@@ -38,10 +38,10 @@ class Waiting(ClientCase):
             return run(data)
 
         timeout = TransportError('direct', TimeoutError())
-        with patch('yonder.__main__.request', side_effect=[timeout, (200, {'items': []})]) as send:
+        with patch('yonder.client_rpc.request', side_effect=[timeout, (200, {'items': []})]) as send:
             self.assertEqual(invoke('unread', self.room), (200, {'items': []}))
             self.assertEqual(send.call_count, 2)
-        with patch('yonder.__main__.request', side_effect=timeout) as send:
+        with patch('yonder.client_rpc.request', side_effect=timeout) as send:
             with self.assertRaises(TransportError):
                 invoke('read-chat', self.room, self.C, '--retry', 'mark')
             self.assertEqual(send.call_count, 1)

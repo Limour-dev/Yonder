@@ -709,7 +709,7 @@ class Listener(ResidentCase):
         self.enterContext(patch.object(wait_client, 'monotonic', clock.monotonic))
         self.enterContext(patch.object(wait_client, 'request', side_effect=exchange))
         endpoint = (None, parse_origin('https://test.invalid'), None, 'test')
-        self.enterContext(patch('yonder.__main__.connection', return_value=(200, endpoint)))
+        self.enterContext(patch('yonder.client_rpc.connection', return_value=(200, endpoint)))
         with patch.dict(os.environ, self.env):
             listener.listen(paths, db, settings.config(self.home), lambda: storage.state(db)['result'] == 'ok',
                             tick=resident.tick)

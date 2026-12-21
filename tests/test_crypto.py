@@ -20,7 +20,7 @@ class Transport(unittest.TestCase):
     def test_bad_sealed_input_never_reaches_transport(self):
         for action in ('submit', 'abandon', 'dispute'):
             for body in ('private text', SEALED_PREFIX + 'AA==', SEALED_PREFIX + '!' * 1500):
-                with (self.subTest(action=action, body=body[:16]), patch.object(cli, 'request') as send,
+                with (self.subTest(action=action, body=body[:16]), patch('yonder.client_rpc.request') as send,
                       patch.object(cli.sys, 'stdin') as stdin):
                     stdin.buffer = BytesIO(body.encode())
                     status, result = cli.run(dict(home=Path('unused'), port=8787, action=action, key='retry',

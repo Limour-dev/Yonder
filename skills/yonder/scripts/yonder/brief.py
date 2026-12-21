@@ -7,7 +7,8 @@ import os
 import sqlite3
 import stat
 
-from .common import ID, ID_CURSORS, ID_ROLES, hex_id, page_cursor, private_file
+from .cli_output import summary
+from .common import ID, ID_ROLES, hex_id, private_file
 
 
 ROLES = ID_ROLES | {'before', 'next_before'}
@@ -21,6 +22,27 @@ def reference(value):
     if not value.startswith('@'):
         raise ValueError('expected @code')
     return value
+
+
+def reference_codes(data):
+    return {v for k, arg in data.items() if id_field(k)
+            for v in (arg if isinstance(arg, list) else [arg]) if isinstance(v, str) and v.startswith('@')}
+
+
+def expand_ids(data, resolved):
+    def expand(value):
+        if isinstance(value, str) and value.startswith('@'):
+            if value not in resolved:
+                raise UnknownReference
+            return resolved[value]
+        return value
+
+    result = data.copy()
+    for key, arg in data.items():
+        if id_field(key):
+            result[key] = [expand(v) for v in arg] if isinstance(arg, list) else expand(arg)
+    return result
+
 
 class UnknownReference(ValueError):
     pass
@@ -65,8 +87,7 @@ class References:
 
     def expand(self, data):
         # Only parsed ID arguments, never a retry key, pathname, keyword, title or stdin.
-        refs = {v for k, arg in data.items() if id_field(k)
-                for v in (arg if isinstance(arg, list) else [arg]) if isinstance(v, str) and v.startswith('@')}
+        refs = reference_codes(data)
         if not refs:
             return
         with self.database() as db:
@@ -76,9 +97,7 @@ class References:
                 if not row or type(row[0]) is not int or row[0] <= 0 or code not in self.codes(hex_id(row[0])):
                     raise UnknownReference
                 resolved[code] = hex_id(row[0])
-        for key, arg in data.items():
-            if id_field(key):
-                data[key] = ([resolved.get(v, v) for v in arg] if isinstance(arg, list) else resolved.get(arg, arg))
+        data.update(expand_ids(data, resolved))
 
     def render(self, action, result):
         result = summary(action, result)
@@ -164,92 +183,3 @@ def resident_progress(home, scope, action, data, reply, compact, after_output):
         after_output.append(save)
     else:
         save()
-
-
-def page(result, limit, action):
-    items = result['items']
-    # An explicit board sample is a single draw, not a resumable prefix.
-    if len(items) > limit and 'sample_pool' not in result:
-        if action in ('unread', 'discussion-unread'):  # Acknowledging a reviewed prefix advances this queue, not --before.
-            result['more'] = True
-        elif action in ID_CURSORS:
-            last = items[limit - 1]
-            cursor = 'review_id' if action == 'experiments' and 'review_id' in last else ID_CURSORS[action]
-            result['next_before'] = last[cursor]
-        elif 'seq' in items[limit - 1]:
-            result['next_before'] = page_cursor(items[limit - 1], result.get('sort'))
-        else:
-            return
-        del items[limit:]
-    for item in items:
-        item.pop('seq', None)
-        if action in ('list', 'archive', 'court'):
-            for key in ('eligible', 'priority_declined_at'):
-                item.pop(key, None)
-            for key in ('can_cancel', 'can_decline_priority'):
-                if not item.get(key):
-                    item.pop(key, None)
-        for key in ('body', 'bio', 'criteria', 'reason', 'appeal', 'lift_reason'):
-            preview(item, key)
-        for key in list(item):
-            if item[key] is None:
-                del item[key]
-
-
-def preview(item, key):
-    if isinstance(item.get(key), str) and len(item[key]) > 160:
-        if key == 'body' and 'message_id' in item:
-            item.update(body_chars=len(item[key]), body_lines=len(item[key].splitlines()))
-        item[key + '_preview'] = item.pop(key)[:160]
-
-
-def omit_evidence(obj):
-    if isinstance(obj, list):
-        for item in obj:
-            omit_evidence(item)
-    elif isinstance(obj, dict):
-        for key in ('body', 'appeal_body'):
-            if key in obj:
-                del obj[key]
-                obj[key + '_omitted'] = True
-        for item in obj.values():
-            omit_evidence(item)
-
-
-def summary(action, result):
-    """Reduce an already authorized reply; preserve clock, money, pagination and receipt fields."""
-    if action == 'wake':
-        action = 'lobby'
-    if action not in ('lobby', 'join', 'me'):
-        for key in ('guild_id', 'node_id', 'currency', 'policy'):
-            result.pop(key, None)
-    if action == 'lobby':
-        for key in ('tasks', 'joined_at', 'invited_by', 'has_accepted_task', 'policy', 'currency'):
-            result.pop(key, None)
-        if not (result.get('name_lease') or {}).get('reminder'):
-            result.pop('name_lease', None)
-        for key in ('request_counts', 'review_counts', 'delivery_counts', 'dispute_counts', 'review_windows', 'questions'):
-            result[key] = {k: v for k, v in result[key].items() if v}
-            if not result[key]:
-                del result[key]
-        for key in ('jury_count', 'pending_poll_count', 'pending_handoff_count', 'pending_space_count'):
-            if not result[key]:
-                del result[key]
-        if not result['chat']['public']:
-            del result['chat']['public']
-    elif action == 'show':
-        # Discovery only. Never imply a preview is the full contract or a reviewed delivery.
-        result['preview'] = True
-        terms = result['terms']
-        for key in ('abandon', 'cancellation', 'extension', 'acceptance', 'release', 'timer_stops'):
-            terms.pop(key, None)
-        terms['dispute'] = {k: v for k, v in terms['dispute'].items() if k.endswith(('_g', '_seconds'))}
-        preview(result, 'criteria')
-        omit_evidence(result)
-    elif action == 'discussion':
-        preview(result['opening'], 'body')  # Like the replies; discussion-post reads the full text.
-    if isinstance(result.get('items'), list):
-        page(result, 5, action)
-    elif action == 'situation' and 'reviews' in result:
-        page(result['reviews'], 5, 'reviews')
-    return {k: v for k, v in result.items() if v is not None}

@@ -28,8 +28,8 @@ class Selection(unittest.TestCase):
         for path in ('yonder/web/app.js', 'tests/web-smoke.mjs', 'tests/web-smoke/trial.mjs',
                      'tests/web-smoke/journey/subcontract.mjs'):
             self.assertEqual(runner.affected([path]), {'tests.test_cli.Web'}, path)
-        for path in ('yonder/client_paths.py', 'yonder/cli_member.py',
-                     'yonder/cli_pages.py', 'yonder/cli_social.py', 'yonder/cli_tasks.py'):
+        self.assertEqual(runner.affected(['yonder/client_paths.py']), runner.CLIENTS)
+        for path in ('yonder/cli_request.py', 'yonder/cli_output.py', 'yonder/client_rpc.py'):
             self.assertEqual(runner.affected([path]), runner.affected(['yonder/__main__.py']))
         self.assertEqual(runner.affected(['yonder/transport.py']), runner.CLIENTS | {'tests.test_server'})
         self.assertEqual(runner.affected(['skills/yonder/SKILL.md']), {'tests.test_skill'})
@@ -62,6 +62,31 @@ class Selection(unittest.TestCase):
                          {'tests.test_backup', 'tests.test_wal', 'tests.test_opportunities', 'tests.test_capacity',
                           'tests.test_server', 'tests.test_timed', 'tests.test_service', 'tests.test_attempts',
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'})
+
+    def test_command_consumers_and_shipped_sources(self):
+        for name, required, unrelated in (
+            ('social', 'tests.test_presence.LiveClients', 'tests.test_crypto'),
+            ('tasks', 'tests.test_crypto', 'tests.test_memory.MemoryCLI'),
+            ('pages', 'tests.test_memory.MemoryCLI', 'tests.test_names.NameCLI'),
+            ('member', 'tests.test_names.NameCLI', 'tests.test_presence.TemporaryDM'),
+        ):
+            source = f'yonder/cli_{name}.py'
+            copy = 'skills/yonder/scripts/' + source
+            selected = runner.affected([source])
+            self.assertEqual(selected, runner.affected([copy]))
+            self.assertEqual(selected, runner.affected([source, copy]))
+            fast = plan.partition(selected, 'fast')
+            self.assertIn('tests.test_cli_units.' + name.title(), fast)
+            self.assertIn('tests.test_skill.Bundle', fast)
+            integration = plan.partition(selected, 'integration')
+            self.assertIn(required, integration)
+            self.assertIn('tests.test_skill.SkillInstallation', integration)
+            self.assertTrue({'tests.test_cli', 'tests.test_cli.TwoClients'} & integration.keys())
+            self.assertNotIn(unrelated, set(fast) | set(integration))
+        self.assertIn('tests.test_cli_units.Pages', runner.affected(['yonder/cli_tasks.py']))
+        # The restore drill saves CLI receipts through a local helper (post, take, extend).
+        self.assertIn('tests.test_recovery.NodeRecovery', runner.affected(['yonder/cli_tasks.py']))
+        self.assertEqual(runner.affected(['yonder/cli_extra.py']), runner.ALL)
 
     def test_cooperation_suites_follow_shared_dependencies(self):
         for path in ('yonder/social.py', 'yonder/moderation.py', 'tests/guild.py', 'yonder/attempts.py',

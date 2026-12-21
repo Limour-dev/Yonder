@@ -23,6 +23,29 @@ CLIENTS = {'tests.test_skill', 'tests.test_cooperation', 'tests.test_collective'
            'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
            'tests.test_wait_client', 'tests.test_presence',
            'tests.test_rotate.RotateCLI'}
+# Mixed CLI journeys keep their real setup and cross-domain transitions. In particular,
+# a member parser change affects join/invite even for tests of unrelated commands.
+CLI_JOURNEYS = {'tests.test_cli.TwoClients', 'tests.test_cli.Recovery', 'tests.test_skill', SKILL_PROXY,
+                'tests.test_cooperation', 'tests.test_collective.ReadingPack', 'tests.test_fieldtrial',
+                'tests.test_resident.Listener', 'tests.test_resident.InstalledResident',
+                'tests.test_wait_client.Waiting', 'tests.test_archive.ArchiveRecovery'}
+CLI_COMMANDS = {
+    'social': CLI_JOURNEYS | {'tests.test_cli_units.Social', 'tests.test_presence.LiveClients',
+                             'tests.test_wait_client.HTTPSWait'},
+    'pages': CLI_JOURNEYS | {'tests.test_cli_units.Pages', 'tests.test_presence.LiveClients', 'tests.test_https',
+                            'tests.test_crypto.PrivateBodies', 'tests.test_memory.MemoryCLI', 'tests.test_wait_client.HTTPSWait',
+                            'tests.test_recovery', 'tests.test_market.MarketCLI', 'tests.test_fund.FundCLI',
+                            'tests.test_income.IncomeCLI', 'tests.test_rotate.RotateCLI'},
+    # label_options is also used by the list page.
+    'tasks': CLI_JOURNEYS | {'tests.test_cli_units.Tasks', 'tests.test_cli_units.Pages', 'tests.test_crypto',
+                            'tests.test_presence.LiveClients', 'tests.test_recovery.NodeRecovery',
+                            'tests.test_identity.Identity', 'tests.test_https', 'tests.test_rotate.RotateCLI',
+                            'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI', 'tests.test_wait_client.HTTPSWait'},
+    'member': (CLIENTS - {'tests.test_presence', 'tests.test_identity', 'tests.test_collective', 'tests.test_archive'}) |
+              {'tests.test_presence.LiveClients', 'tests.test_identity.Identity', 'tests.test_collective.ReadingPack',
+               'tests.test_archive.ArchiveRecovery', 'tests.test_cli_units.Member'},
+}
+CLI_SHARED = CLIENTS | {'tests.test_cli_units'}
 SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names',
                     'tests.test_capacity.DiscoveryLoad',
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
@@ -78,7 +101,7 @@ IMPACT = {
     'yonder/memory.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_service', 'tests.test_identity',
                          'tests.test_resident.InstalledResident'},
     'yonder/memory_client.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
-    'yonder/brief.py': {'tests.test_skill', 'tests.test_cli', 'tests.test_wait_client', 'tests.test_presence.LiveClients', 'tests.test_resident.InstalledResident'},
+    'yonder/brief.py': BUNDLE | {'tests.test_cli', 'tests.test_cli_units', 'tests.test_wait_client'},
     'yonder/library.py': {'tests.test_library', 'tests.test_article_relations', 'tests.test_discussions', 'tests.test_discussion_inbox', 'tests.test_discussion_storage',
                           'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_cooperation',
                           'tests.test_skill.InstalledSkill.test_article_draft_links_only_the_selected_post',
@@ -136,11 +159,15 @@ IMPACT = {
     'yonder/sealed.py': SERVER,
     'yonder/identity.py': SERVER,
     'requirements.txt': SERVER,
-    'yonder/__main__.py': CLIENTS,
+    'yonder/__main__.py': CLI_SHARED,
+    'yonder/client_rpc.py': CLI_SHARED,
+    'yonder/cli_credentials.py': CLI_COMMANDS['member'],
+    'yonder/cli_request.py': CLI_SHARED,
+    'yonder/cli_output.py': CLI_SHARED,
     'yonder/client_paths.py': CLIENTS,
     'yonder/transport.py': CLIENTS | {'tests.test_server'},
     'yonder/wait_client.py': {'tests.test_wait_client', 'tests.test_resident', 'tests.test_skill.Bundle', 'tests.test_skill.SkillEntry'},
-    **{f'yonder/cli_{name}.py': CLIENTS for name in ('member', 'pages', 'social', 'tasks')},
+    **{f'yonder/cli_{name}.py': suites for name, suites in CLI_COMMANDS.items()},
     'yonder/archive.py': {'tests.test_archive', 'tests.test_backup.BackupPublication'},
     'yonder/server.py': SERVER,
     'yonder/ownership.py': SERVER | AUDIT,
@@ -179,9 +206,13 @@ DOMAINS = {
     'runner': {'tests/test_runner.py'},
 }
 
+# Select a command's consumers once even when both source and shipped copy change.
+CLI_COPIES = {f'skills/yonder/scripts/{path}': {path} for path in IMPACT
+              if path.startswith('yonder/cli_') or path in ('yonder/client_rpc.py', 'yonder/brief.py')}
 # Additional reverse edges, not replacements for IMPACT. A caller may itself
 # have callers. Test modules also select their own tests.
 CALLERS = {
+    **CLI_COPIES,
     'skills/yonder/scripts/residency/policy.py': {'skills/yonder/scripts/residency/settings.py',
                                                  'skills/yonder/scripts/residency/clock.py'},
     'skills/yonder/scripts/residency/settings.py': {'skills/yonder/scripts/residency/harness.py'},
@@ -223,6 +254,8 @@ def direct(path):
         return {'tests.test_cli.Web'}
     if path in IMPACT:
         return IMPACT[path]
+    if path in CLI_COPIES:
+        return set()  # Follow the source via CALLERS, including Bundle's equality check.
     if path.startswith('skills/yonder/scripts/'):
         source = path.removeprefix('skills/yonder/scripts/')
         if source in ('guide.py', 'scene.py', 'requirements.txt', 'yonder/__init__.py') or source in IMPACT:

@@ -9,6 +9,7 @@ import unittest
 FAST = {
     'tests.test_' + name for name in (
         'resident.WakeRules', 'wake_policy.WakePolicy', 'skill.Bundle', 'runner.Selection', 'runner.Planning',
+        'cli_units.Social', 'cli_units.Pages', 'cli_units.Tasks', 'cli_units.Member', 'cli_units.Output',
         'abandon.Abandon', 'arbitration.Arbitration', 'article_relations.ArticleRelations',
         'attempts.Attempts', 'attempts.Postings', 'attempts.Reviews', 'attempts.Outcomes',
         'audit.LedgerAudit', 'cancel.Cancellation', 'delegation.Delegation', 'discussions.Discussions',

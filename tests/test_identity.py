@@ -297,7 +297,7 @@ class Identity(ClientCase):
                        {'extensions': {'connection': {'origin': 'https://example.invalid'}}},
                        {'binding': 'corrupt'}, {'encryption': original['identity']}):
             self.file.write_bytes(encode(original | change))
-            with self.assertRaises(ValueError), patch.object(cli, 'request') as send:
+            with self.assertRaises(ValueError), patch('yonder.client_rpc.request') as send:
                 cli.run(dict(home=self.file.parent, port=None, action='me'))
             send.assert_not_called()
         if os.name == 'posix':

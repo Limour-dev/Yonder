@@ -105,7 +105,7 @@ class Bundle(unittest.TestCase):
             self.assertIn(step, guide.find(intent))
 
     def test_compact_requests_skip_board_before_transport(self):
-        with tempfile.TemporaryDirectory() as home, patch('yonder.__main__.request', return_value=(400, {})) as send:
+        with tempfile.TemporaryDirectory() as home, patch('yonder.client_rpc.request', return_value=(400, {})) as send:
             Member.generate().save(Path(home) / 'member.key')
             for action, options in [('lobby', {'chat_limit': 2}), ('wake', {})]:
                 for compact in (True, False):
