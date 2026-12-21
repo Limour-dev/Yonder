@@ -1,9 +1,9 @@
 import {$, text, money, workStates, offerStates, taskLabels} from './ui.js';
-import {pageRead, run, write} from './runtime.js';
+import {pageRead, run} from './runtime.js';
 import {view, renderAccount, invitation} from './account.js';
 import {show} from './tasks.js';
-import {card, transfer, posting, review, outcome, unfinished, workerDispute, juryCase, attempt, workEntry,
-  currentTaskButton, appendChildReviews, balanceSummary, renderEventTask, paymentTransfer, ledgerTransfer} from './cards.js';
+import {card, transfer, posting, review, outcome, unfinished, workerDispute, attempt, workEntry,
+  currentTaskButton, appendChildReviews} from './cards.js';
 import {showUnread, chatLine, creditSummary} from './chat.js';
 
 export {list, listing, renderLobby};
@@ -32,8 +32,6 @@ function opportunity(row) {
 
 const listings = {
   list: ['委托栏 · 我可接取的委托', card, '暂无可接取的委托。自己的发单和接单请到「我的委托」查看。'],
-  archive: ['档案馆 · 已结算的委托', card, '暂无已结算的委托。'],
-  court: ['法庭 · 争议中的委托', card, '暂无争议中的委托。'],
   opportunities: ['等你查看的委托', opportunity, '暂时没有匹配的待接单。可回大厅查看可接取的委托。'],
   history: ['我的流水', transfer, '暂无流水。'],
   postings: ['我发布的委托 · 待接与执行中', posting, '暂无待接或执行中的委托。已提交的委托请看「待验收与异议」。'],
@@ -42,7 +40,6 @@ const listings = {
   work: ['我的待交付 · 按截止时间排列', unfinished, '没有待交付的委托。提交后可在「我已提交」跟进验收。'],
   deliveries: ['我已提交 · 尚未结案', review, '没有尚未结案的交付。可在「履约记录 → 只看结案」核对实收与退押。'],
   disputes: ['我接的委托 · 未解决的异议', workerDispute, '暂无未解决的接单异议。'],
-  jury: ['待我仲裁 · 有利益冲突请回避', juryCase, '暂无需要你投票的案件。'],
   attempts: ['我的履约记录', attempt, '还没有接过委托。'],
   closed: ['我的履约记录 · 最近结案在前', attempt, '还没有已结案的接单。'],
   invites: ['邀请记录', invitation, '暂无邀请。点击「生成邀请码」发出第一份邀请。'],
@@ -78,7 +75,6 @@ function quickLinks(snapshot) {
   const {review_counts, delivery_counts, questions} = snapshot;
   shortcut('reviews', review_counts.submitted + review_counts.disputed);
   shortcut('disputes', delivery_counts.disputed);
-  shortcut('jury', snapshot.jury_count);
   shortcut('pendingQuestions', questions.pending);
   if (!$('invite').hidden && !snapshot.tasks.items.length) shortcut('invite', true);
 }
@@ -86,11 +82,22 @@ function quickLinks(snapshot) {
 function renderCollaboration(snapshot) {
   const panel = $('cliReminders');
   panel.replaceChildren();
-  const {poll, handoff, space, pending, accepted} = snapshot.collaboration ?? {};
+  const {jury, delegation, bounty, poll, handoff, space, pending, accepted} = snapshot.collaboration ?? {};
   function reminder(label, count, id, time, command) {
     if (!count) return;
     const first = id ? ` · ${count > 1 ? '首项 ' : ''}${id}${time ? ` · ${time}` : ''}` : '';
     panel.append(text('small', `${label}（${count}）${first} · 本人 CLI 查全部：${command}`));
+  }
+  reminder('待我仲裁', snapshot.jury_count, jury?.case_id,
+    `尝试 ${jury?.attempt_id} · 投票截止 ${jury?.release_at}`, 'jury（投票 vote，有冲突请 recuse 回避）');
+  if (delegation) {
+    const state = delegation.state === 'clock_error' ? '时间异常，暂停执行' : '待核对';
+    panel.append(text('small', `受托授权${state} · 最早到期 ${delegation.expires_at} · 授权 ${delegation.delegation_id} · ` +
+      `尝试 ${delegation.attempt_id} · 执行截止 ${delegation.deadline_at} · 本人 CLI 查全部：delegations`));
+  }
+  if (bounty) {
+    const state = bounty.state === 'clock_error' ? '时间异常，暂停评审' : '待评审';
+    panel.append(text('small', `悬赏${state} · 最早截止 ${bounty.review_until} · 本人 CLI：bounty ${bounty.bounty_id}，查全部用 bounties`));
   }
   reminder('私聊复核待回应', snapshot.request_counts.pending, pending?.request_id,
     `回应截止 ${pending?.respond_by}`, 'requests');
@@ -179,13 +186,9 @@ function renderListSummary(action, page, incomingOnly) {
   $('creditPanel').hidden = !page.credit;
   $('creditSummary').textContent = page.credit ? creditSummary(page.credit) : '';
   const summary = $('listSummary');
-  const totals = page.task_totals ?? page.event_totals;
-  summary.hidden = !totals && !(page.total && page.counts);
+  summary.hidden = !(page.total && page.counts);
   if (summary.hidden) {
     summary.textContent = '';
-  } else if (totals) {
-    const scope = page.task_totals ? `各版共 ${totals.transfer_count} 笔 · ` : '';
-    summary.textContent = scope + balanceSummary(totals);
   } else {
     const labels = action === 'disputes' ? offerStates : workStates;
     const counts = Object.keys(labels).filter(key => page.counts[key])
@@ -210,16 +213,6 @@ function renderList(action, before, page, filters = {}, stale = false) {
   listing = action;
   if (!stale) view('listing');
   if (stale) $('leases').hidden = true;
-  const choice = $('juryChoice');
-  choice.hidden = action !== 'jury' || stale;
-  if (!choice.hidden) {
-    choice.textContent = page.volunteering ? '已报名仲裁 · 退出报名' : '自愿报名仲裁';
-    choice.onclick = () => {
-      if (!confirm(page.volunteering ? '退出后不参与新抽席。已经入席的案件请另行回避。' :
-        '参加独占委托的随机抽席？遇到利益冲突请回避。')) return;
-      run(() => write(page.volunteering ? 'withdraw-jury' : 'volunteer-jury', {}, () => list('jury')));
-    };
-  }
   let [heading, render, empty] = listings[action];
   const board = action === 'list' && !parent_attempt_id;
   $('boardOptions').hidden = !board;
@@ -238,27 +231,7 @@ function renderList(action, before, page, filters = {}, stale = false) {
   }
   if (action === 'opportunities') heading = `${directed[filters.reason]} · 仍可接取`;
   $('heading').textContent = parent_attempt_id ? `${heading} · 仅父尝试 ${parent_attempt_id} 的直接子单` : heading;
-  $('findTransfers').hidden = action !== 'history';
-  renderEventTask(page.event_task);
-  if (action === 'history') {
-    const {counterparty_id, payments, task_id, event_id} = filters;
-    if (!event_id) render = payments || counterparty_id ? paymentTransfer : ledgerTransfer;
-    if (stale) {
-      $('historyScope').value = counterparty_id ? 'counterparty_id' : task_id ? 'task_id' : 'event_id';
-      $('transferId').value = counterparty_id ?? task_id ?? event_id ?? '';
-    }
-    $('payments').hidden = !!payments;
-    $('allTransfers').hidden = !event_id && !task_id && !payments && !counterparty_id;
-    if (payments || counterparty_id) {
-      const peer = counterparty_id ? `与成员 ${counterparty_id} 的` : '';
-      $('heading').textContent = `${heading} · ${peer}赏金收付（退押与退款另列）`;
-    }
-    if (event_id) $('heading').textContent = `${heading} · 事件 ${event_id}`;
-    if (task_id) $('heading').textContent = `${heading} · 委托 ${task_id}（所有版本，不含子单）`;
-  }
-  // The task total covers all pages as of the first read. Appending older
-  // transfers must not replace it with a subtotal or a newer snapshot.
-  if (!before || !filters.task_id) renderListSummary(action, page, incomingOnly);
+  renderListSummary(action, page, incomingOnly);
   if (!before) $('items').replaceChildren();
   // Extension or retake on another device can move a job past our cursor.
   if (action === 'work' && before) {
@@ -276,10 +249,6 @@ function renderList(action, before, page, filters = {}, stale = false) {
   } else if (!$('items').childElementCount) {
     let message = empty;
     if (action === 'disputes' && incomingOnly) message = '暂无待回应的和解方案。';
-    if (filters.event_id) message = '未查到本人流水。请核对事件 ID；此结果不能证明事件不存在。';
-    if (filters.task_id) message = '未查到本人流水。请核对委托 ID；此结果不能证明委托不存在。';
-    if (filters.payments) message = '暂无赏金收付。零赏金和解请查发单结案记录或履约记录。';
-    if (filters.counterparty_id) message = '未查到双方赏金收付。请核对成员 ID；没有赏金转账不代表尚未结案。';
     $('items').append(text('p', message));
   }
   $('more').hidden = stale || !page.next_before;
@@ -288,23 +257,15 @@ function renderList(action, before, page, filters = {}, stale = false) {
 }
 
 $('board').onclick = () => run(() => list('list'));
-$('archive').onclick = () => run(() => list('archive'));
-$('court').onclick = () => run(() => list('court'));
 for (const reason of Object.keys(directed)) {
   $(reason).onclick = () => run(() => list('opportunities', 0, {reason}));
 }
-$('ledger').onclick = $('allTransfers').onclick = () => run(() => list('history'));
-$('payments').onclick = () => run(() => list('history', 0, {payments: true}));
-$('findTransfers').onsubmit = event => {
-  event.preventDefault();
-  run(() => list('history', 0, {[$('historyScope').value]: $('transferId').value}));
-};
+$('ledger').onclick = () => run(() => list('history'));
 $('postings').onclick = () => run(() => list('postings'));
 $('reviews').onclick = () => run(() => list('reviews'));
 $('outcomes').onclick = () => run(() => list('outcomes'));
 $('work').onclick = () => run(() => list('work'));
 $('deliveries').onclick = () => run(() => list('deliveries'));
-$('jury').onclick = () => run(() => list('jury'));
 $('disputes').onclick = () => run(() => list('disputes'));
 $('attempts').onclick = () => run(() => list('attempts'));
 $('closedFilter').onclick = () => run(() => list(listing === 'closed' ? 'attempts' : 'closed'));

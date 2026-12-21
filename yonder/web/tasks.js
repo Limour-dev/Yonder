@@ -3,7 +3,6 @@ import {active, api, finish, hold, member, notice, pending, preview, remember, r
 import {view, renderAccount} from './account.js';
 import {list} from './listings.js';
 import {renderClosing, attemptCard, card, review, reviewTime} from './cards.js';
-import {budgetButton} from './market.js';
 import {newConversation, showProfile} from './chat.js';
 
 export {childJobs, show, openEditor, reviewChanged};
@@ -63,11 +62,11 @@ function timedTerms(data, official, sponsored = false) {
 $('reload').onclick = () => run(() => task.state === 'submitted' ?
   refreshDelivery(task.task_id, task.attempt_id) : show(task.task_id));
 // A child draft belongs to one attempt, not whichever detail was viewed last.
-let draftParent, draftBudget;
-function openEditor(parent = null, target = '', budget = null) {
+let draftParent;
+function openEditor(parent = null, target = '') {
   if (pending || active?.exclusive) return false;
   const form = $('post');
-  if (target || budget?.budget_id !== draftBudget?.budget_id || parent?.attempt_id !== draftParent?.attempt_id) {
+  if (target || parent?.attempt_id !== draftParent?.attempt_id) {
     if ([...new FormData(form).values()].some(Boolean) && !confirm('清空已有草稿并起草新委托？')) return false;
     form.reset();
     form.elements.target_member_id.value = target;
@@ -75,15 +74,8 @@ function openEditor(parent = null, target = '', budget = null) {
   }
   if (active) finish(active);
   draftParent = parent;
-  draftBudget = budget;
   $('editorTitle').textContent = parent ? '自筹发布子单' : '发布委托';
   $('parentContext').hidden = $('budget').hidden = !parent;
-  $('projectContext').hidden = !budget;
-  if (budget) {
-    $('timing').open = true;
-    $('editorTitle').textContent = '发布官方委托';
-    $('projectContext').textContent = `预算 ${budget.budget_id} · 起草时可用 ${money(budget.available_g)} · \u2068${budget.title}\u2069。你负责验收，初赏从预算托管，退款归公。须填写执行时限。`;
-  }
   $('partners').replaceChildren();
   if (parent) {
     $('parentTitle').textContent = parent.title;
@@ -137,13 +129,11 @@ function previewTerms() {
     $('budget').textContent = `起草时可用 ${money(draftParent.available)} · ` +
       (left < 0 ? `还差 ${money(-left)}` : `托管后预计剩余 ${money(left)}`) + '，以发布时余额为准。';
   }
-  document.querySelector('#post .terms').textContent = timedTerms(data, draftBudget);
+  document.querySelector('#post .terms').textContent = timedTerms(data);
 }
 $('post').oninput = previewTerms;
 $('post').onreset = () => {
   draftParent = null;
-  draftBudget = null;
-  $('projectContext').hidden = true;
   $('timing').open = false;
   $('parentContext').hidden = $('budget').hidden = true;
   $('editorTitle').textContent = '发布委托';
@@ -166,10 +156,9 @@ function distribution({publisher_refund_g, worker_reward_g, total_deposit_g, ext
   return `${source} · 接单者实收赏金 ${money(worker_reward_g)} · 退押 ${money(total_deposit_g)}${extras}${own_forfeit_refund_g ? ` · 另退本人历史罚押 ${money(own_forfeit_refund_g)}` : ''}`;
 }
 
-function previewSplit(row, refund, full) {
-  const base = full ? row.reward_g : row.terms.dispute.max_publisher_refund_g;
-  const own = full ? row.own_prior_forfeit_g || 0 : 0;
-  return distribution({publisher_refund_g: refund, worker_reward_g: base - refund - own, own_forfeit_refund_g: own,
+function previewSplit(row, refund) {
+  const base = row.terms.dispute.max_publisher_refund_g;
+  return distribution({publisher_refund_g: refund, worker_reward_g: base - refund,
     extras_refund_g: row.reward_g - base, total_deposit_g: row.total_deposit_g});
 }
 
@@ -180,20 +169,6 @@ function verdictText({performance, initial_paid_g, license_items, liability, ded
   return `${basis} · 初赏实付 ${money(initial_paid_g)} · ${fault} · 扣押 ${money(deduction_g)}${items}`;
 }
 
-function penaltyVote({attempt_id, penalty_claim: claim, arbitration: {case_id}}) {
-  const form = $('penaltyVote');
-  form.hidden = false;
-  form.elements.deduction.max = claim.cap_g;
-  form.onsubmit = event => {
-    event.preventDefault();
-    const liability = form.elements.liability.value, deduction_g = form.elements.deduction.valueAsNumber;
-    const body = form.elements.body.value;
-    if (!body.trim() || looksSealed(body)) return notice('请填写明文裁判理由。');
-    if (liability === 'none' && deduction_g) return notice('不认定违约只能扣零。');
-    const vote = {attempt_id, case_id, performance: 'missing', publisher_refund_g: 0, liability, deduction_g, body};
-    commit('vote', vote, `确认独立投票？不可改票。案件 ${case_id} · ${liability === 'breach' ? '违约' : '不认定违约'} · 扣额 ${money(deduction_g)}。终裁且可重开才转赏金。`);
-  };
-}
 function renderArbitration(row, details) {
   const {attempt_id, terms, arbitration: info} = row;
   if (!info) return;
@@ -202,41 +177,7 @@ function renderArbitration(row, details) {
   if (info.appeal_body) details.append(text('small', '申诉理由'), text('pre', info.appeal_body));
   if (info.can_vote) {
     if (info.release_at) details.append(text('p', `投票截止 ${info.release_at}（不含），补选不顺延。`));
-    const recuse = text('button', '回避本案', 'quiet');
-    recuse.onclick = () => commit('recuse', {attempt_id, case_id},
-      `确认回避案件 ${case_id}？将失去证据访问权和投票权，有人可替时按约递补。不可撤销。`);
-    details.append(recuse);
-    if (row.penalty_claim) return penaltyVote(row);
-    const form = $('vote');
-    const input = form.elements.refund;
-    input.max = terms.dispute.max_publisher_refund_g;
-    input.placeholder = `0 至 ${input.max}`;
-    form.hidden = false;
-    form.onsubmit = event => {
-      event.preventDefault();
-      const body = form.elements.body.value;
-      if (!body.trim() || looksSealed(body)) return notice('请填写明文裁判理由。');
-      const publisher_refund_g = input.valueAsNumber;
-      const performance = form.elements.performance.value;
-      const liability = form.elements.liability.value;
-      const items = form.elements.items.value;
-      const license_items = items ? items.split('\n') : [];
-      const initial_paid_g = terms.dispute.max_publisher_refund_g - publisher_refund_g;
-      if (performance === 'partial') {
-        if (!initial_paid_g || !validItems(license_items)) {
-          return notice('部分履约须实付，并逐行列出 1 至 16 个不重复的明文项目，每项最多 128 字，不留空白。');
-        }
-      } else if (items || (performance === 'full' ? publisher_refund_g : initial_paid_g)) {
-        return notice('完整履约退 0 G，拒付全退初赏。两者均不填写部分许可项目。');
-      }
-      if (liability !== 'none' && performance !== 'rejected') return notice('仅拒付可认定故意虚假交付。');
-      const amounts = previewSplit(row, publisher_refund_g, performance === 'full');
-      const verdict = verdictText({performance, initial_paid_g, license_items, liability, deduction_g: 0});
-      const vote = {attempt_id, case_id, publisher_refund_g, performance, liability, body};
-      if (items) vote.license_items = license_items;
-      commit('vote', vote,
-        `确认独立投票？不可改票，${info.appeal_body ? '可能立即结算' : '初裁后仍托管'}。\n案件 ${case_id}\n尝试 ${attempt_id}\n${amounts}\n${verdict}`);
-    };
+    details.append(text('p', '待你仲裁，请用本人 CLI jury 核对，投票用 vote，有利益冲突请用 recuse 回避。'));
     return;
   }
   const status = {pending: '等待裁决，仍可和解', awarded: info.upheld_initial ? '复审未形成多数，已维持初裁' : '已按多数票裁决', settled: '已和解，仲裁结束',
@@ -291,14 +232,8 @@ function renderNegotiation(row) {
   $('appeal').reset();
   $('appeal').hidden = true;
   $('appeal').onsubmit = null;
-  $('vote').reset();
-  $('vote').hidden = true;
-  $('vote').onsubmit = null;
   $('dispute').hidden = $('propose').hidden = $('settle').hidden = true;
   $('dispute').onsubmit = $('propose').onsubmit = $('settle').onclick = null;
-  $('penaltyVote').reset();
-  $('penaltyVote').hidden = true;
-  $('penaltyVote').onsubmit = null;
   $('negotiation').hidden = !dispute && !(submission && state === 'submitted');
   if ($('negotiation').hidden) return;
 
@@ -362,7 +297,7 @@ function renderNegotiation(row) {
   $('propose').onsubmit = event => {
     event.preventDefault();
     const publisher_refund_g = input.valueAsNumber;
-    const amounts = previewSplit(row, publisher_refund_g, false);
+    const amounts = previewSplit(row, publisher_refund_g);
     const proposal = {attempt_id, after_id, publisher_refund_g};
     const value = event.target.elements.items.value;
     const items = value ? value.split('\n') : [];
@@ -502,10 +437,10 @@ function renderSubmission(row, previous) {
   if (!form.hidden && draft?.attempt_id === row.attempt_id) form.elements.body.value = draft.body;
 }
 
-async function show(task_id, expectedAttempt, expectedVersion) {
-  // Guarded links stay at their origin until the attempt/version is verified.
+async function show(task_id, expectedAttempt) {
+  // Guarded links stay at their origin until the attempt is verified.
   const key = `show:${task_id}`;
-  if (!expectedAttempt && !expectedVersion) {
+  if (!expectedAttempt) {
     view('detail');
     $('detail').hidden = true;
     const old = preview(key);
@@ -518,7 +453,6 @@ async function show(task_id, expectedAttempt, expectedVersion) {
   }
   const row = await api('show', {task_id, with_account: true});
   if (expectedAttempt && row.attempt_id !== expectedAttempt) throw Error('尝试已变化，未切换到新一轮。请从大厅核对当前委托。');
-  if (expectedVersion && row.version !== expectedVersion) throw Error('委托版本已变化，请刷新流水核对。');
   remember(key, {title: row.title, criteria: row.criteria});
   if (task?.attempt_id !== row.attempt_id || row.state !== 'working') {
     $('abandon').reset();
@@ -539,7 +473,7 @@ async function show(task_id, expectedAttempt, expectedVersion) {
   if (official) {
     $('official').replaceChildren(text('strong', '官方委托 · 公共建设基金'),
       text('p', `预算 ${official.budget_id} · \u2068${official.title}\u2069 · 发布者负责验收。初赏退款归预算，预算关闭后归基金，不退给个人。`),
-      budgetButton(official.budget_id));
+      text('small', `本人 CLI 查询预算：budget ${official.budget_id}`));
   }
   renderClosing(row);
   $('amounts').textContent = row.state === 'cancelled' ?
@@ -632,7 +566,6 @@ function commit(action, data, prompt) {
 
 function receiptMessage(action, receipt) {
   if (action === 'sponsor') return `已追加 ${money(receipt.amount_g)} · v${receipt.version} · 收据 ${receipt.event_id}`;
-  if (action === 'vote') return `已投票 · 收据 ${receipt.event_id}` + (receipt.closing_event_id ? ` · 仲裁结案 ${receipt.closing_event_id}` : '');
   if (action === 'extend') {
     return `已为尝试 ${receipt.attempt_id} 追加 ${money(receipt.add_deposit_g)} · 当次累计押金 ${money(receipt.total_deposit_g)} ` +
       `· 延期至 ${receipt.deadline_at} · 收据 ${receipt.event_id}`;
@@ -667,7 +600,7 @@ $('post').onsubmit = event => {
   }
   if (data.allow_subcontract) data.allow_subcontract = true;
   if (data.penalty) data.penalty = true;
-  limits += '\n' + timedTerms(data, draftBudget);
+  limits += '\n' + timedTerms(data);
   if (!data.target_member_id) delete data.target_member_id;
   if (data.priority_seconds && !data.target_member_id) return notice('设置优先期前请先指定成员。');
   if (data.priority_seconds) data.priority_seconds = Number(data.priority_seconds);
@@ -684,10 +617,6 @@ $('post').onsubmit = event => {
   if (draftParent) {
     data.parent_attempt_id = draftParent.attempt_id;
     limits = `\n${parentReference(draftParent)}\n从本人余额出资，关联公开。父单不停表，责任不变，子单独立结算。${limits}`;
-  }
-  if (draftBudget) {
-    data.budget_id = draftBudget.budget_id;
-    return commit('post', data, `确认从公共预算 ${data.budget_id} 托管 ${money(data.reward_g)} 发布官方委托？你负责验收，待接时可撤单。${limits}`);
   }
   commit('post', data, `确认托管 ${money(data.reward_g)} 并公开发布${draftParent ? '子单' : ''}？待接时可撤单。${limits}`);
 };

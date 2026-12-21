@@ -104,21 +104,18 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   await click('#deliveries');
   await check(`q('deliveries').textContent === '我已提交' && q('listSummary').hidden && q('items').textContent.includes('只看结案')`);
 
-  // Opening a third party's disputed job must clear the previous private details.
+  // The CLI court still exposes public status, not third-party evidence.
   const privateCase = cli([...post, ...disputeTerms, '--key', 'private-case']);
   const privateWork = cli(['take', privateCase.task_id, '--version', '1', ...disputeTerms, '--key', 'private'], '', 'C').attempt_id;
   cli(['submit', privateWork, '--key', 'private-submit'], 'hidden delivery', 'C');
   const privateReason = cli(['dispute', privateWork, '--key', 'private-dispute'], 'hidden reason');
   const hidden = cli(['propose', privateWork, '--after-id', privateReason.event_id, '--publisher-refund', '0', '--license-item', 'delivery', '--key', 'private-offer']);
-  await click('#court');
-  await check(`q('heading').textContent.includes('法庭') && q('items').textContent.includes('异议中')`);
-  await click('.card');
-  await check(`q('state').innerText === '异议中' && q('negotiation').hidden && !q('caseDetails').textContent && !q('body').textContent`);
+  assert.equal(cli(['court'], '', 'A').items[0].task_id, privateCase.task_id);
   const third = cli(['show', privateCase.task_id], '', 'A');
   assert.ok(!third.submission && !third.dispute && !third.offer);
   await login('C');
-  await click('#court');
-  await click('.card');
+  await click('#disputes');
+  await click('#items button');
   await check(`q('caseDetails').textContent.includes('${hidden.event_id}') && q('caseDetails').textContent.includes('hidden reason')`);
   await check(`q('caseDetails').textContent.includes('本轮未组成裁判席') && !q('settle').hidden && !q('propose').hidden`);
 }

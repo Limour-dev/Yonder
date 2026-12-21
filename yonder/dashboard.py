@@ -1,6 +1,7 @@
 """Member summaries composed from the caller's read snapshot, never separate RPCs."""
 
-from . import arbitration, attempts, handoffs, library, moderation, names, opportunities, peer_review, polls, social, spaces
+from . import (arbitration, attempts, bounties, delegation, handoffs, library, moderation, names, opportunities,
+               peer_review, polls, social, spaces)
 from .parameters import PAGE_SIZE, check_fields
 from .store import wallet
 
@@ -38,6 +39,12 @@ def account(db, actor, now):
 def collaboration(db, actor, now, identity):
     """Only the first ID and time per nonempty queue, from the same snapshot as the counts."""
     first = {}
+    if identity['jury_count']:
+        first['jury'] = arbitration.first_pending(db, actor, now)
+    if grant := delegation.first_pending(db, actor, now):
+        first['delegation'] = grant
+    if bounty := bounties.first_pending(db, actor, now):
+        first['bounty'] = bounty
     if identity['pending_poll_count']:
         first['poll'] = polls.first_pending(db, actor, now)
     if identity['pending_handoff_count']:

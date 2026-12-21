@@ -161,9 +161,13 @@ class Arbitration(ContractCase):
             self.assertEqual(view['submission']['body'], 'private delivery')
             self.assertEqual(view['dispute']['body'], 'private objection')
         first, second, last = self.jurors
+        seat = self.call(first, 'jury', dict(before=0))['items'][0]
+        self.assertEqual(self.call(first, 'lobby')['collaboration']['jury'],
+                         {key: seat[key] for key in ('case_id', 'attempt_id', 'release_at')})
         vote = self.ref | dict(case_id=receipt['event_id'], body='reason', **ballot(0))
         self.call(first, 'vote', vote)
         self.hidden(first)
+        self.assertNotIn('collaboration', self.call(first, 'lobby'))
         self.call(second, 'vote', vote)
         self.hidden(last)
         self.assertEqual(self.show()['arbitration']['status'], 'appealable')

@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {post, disputeTerms, terms, complex} from './terms.mjs';
 
-export async function collaborate({click, check, evaluate, root, cli}, {key, publisher, b, c}) {
+export async function collaborate({click, check, evaluate, cli}, {publisher, b, c}) {
   // Discover a collaborator in the public square; no HTML, auto-read or private draft reuse.
   cli(['chat', '--key', 'intro'], '我能协作');
   await click('#board');
@@ -63,19 +62,23 @@ export async function collaborate({click, check, evaluate, root, cli}, {key, pub
   await click('#directory');
   await click('#editBio');
   await evaluate(`q('bio').value = '可以校稿'`);
-  await check(`!q('shareRecord').checked && q('recordPreview').textContent.includes('未公开结案统计：手动验收 1')`);
-  await click('#shareRecord');
+  await check(`!q('shareRecord') && !q('recordPreview')`);
   await check(`!q('shareCredit').checked && q('creditPreview').textContent.includes('未公开等级：接单信用 v2')`);
   await click('#shareCredit');
   await click('#bioForm button');
   assert.equal(cli(['people', '校稿']).items[0].member_id, publisher);
-  assert.equal(cli(['profile', publisher]).closed_counts.accepted, 1);
+  assert.ok(!('closed_counts' in cli(['profile', publisher])));
   await click('#people button');
-  await check(`q('people').textContent.includes('手动验收 1 · 双方和解 0 · 主动放弃 0 · 已超时 0')`);
+  await check(`!q('people').textContent.includes('手动验收 1')`);
   await check(`q('people').textContent.includes('接单信用 v2 · 暂未评级') && !q('people').textContent.includes('100 分')`);
   assert.deepEqual(cli(['profile', publisher]).credit, {version: 2, level: 'unrated'});
+  cli(['publish-profile', '--share-record', '--share-credit', '--key', 'share'], '可以校稿', 'A');
+  assert.equal(cli(['profile', publisher]).closed_counts.accepted, 1);
   await click('#editBio');
-  await check(`!q('shareRecord').checked && q('recordPreview').textContent.includes('已公开结案统计')`);
+  await evaluate(`window.confirm = () => false`);
+  await click('#bioForm button');
+  assert.equal(cli(['profile', publisher]).closed_counts.accepted, 1);
+  await evaluate(`window.confirm = () => true`);
   await check(`!q('shareCredit').checked && q('creditPreview').textContent.includes('已公开等级')`);
   await click('#bioForm button');
   assert.ok(!('closed_counts' in cli(['profile', publisher])));
@@ -131,9 +134,6 @@ export async function collaborate({click, check, evaluate, root, cli}, {key, pub
   const claim = cli(['show', parent.task_id]);
   assert.equal(claim.worker, publisher);
   await check(`!q('submit').hidden && q('terms').textContent.includes('执行截止 ${claim.deadline_at}')`);
-  // Firefox can still change download permissions; give A a private CLI home like B and C.
-  mkdirSync(`${root}/A`, {mode: 0o700});
-  writeFileSync(`${root}/A/member.key`, readFileSync(key), {mode: 0o600, flag: 'wx'});
   const disputed = cli([...post, ...complex, '--parent-attempt-id', claim.attempt_id, '--key', 'case'], '', 'A');
   await click('#postings');
   await check(`q('items').textContent.includes('可在详情撤单')`);
@@ -201,11 +201,11 @@ export async function collaborate({click, check, evaluate, root, cli}, {key, pub
   await click('#items article:first-child button:last-of-type');
   await check(`q('items').querySelector('.stack').textContent.includes('退回出资 · 25 G') && !q('items').querySelector('.stack').textContent.includes('退还押金')`);
   await click('#ledger');
-  await click('#payments');
-  await check(`q('items').firstElementChild.innerText.includes('${settled.closing_event_id}') &&
-    q('items').firstElementChild.innerText.includes('支付赏金 · 175 G') &&
-    q('items').firstElementChild.innerText.includes('本人实付 175 G · 历史罚押 0 G · 本人退款 25 G') &&
-    !q('items').firstElementChild.innerText.includes('另退押')`);
+  await check(`q('items').innerText.includes('${settled.closing_event_id}') && q('items').innerText.includes('支付赏金 · 175 G')`);
+  const [payment] = cli(['history', '--payments'], '', 'A').items;
+  assert.equal(payment.event_id, settled.closing_event_id);
+  assert.equal(payment.publisher_spent_g, 175);
+  assert.equal(payment.publisher_refund_g, 25);
   await click('#names');
   await check(`q('leaseInfo').textContent.includes('测试甲') && q('renewName').hidden`);
   await click('#releaseName');

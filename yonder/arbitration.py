@@ -63,6 +63,12 @@ def pending_count(db, actor, now):
     return db.execute('SELECT count(*) FROM pending_seats WHERE ' + PENDING, (actor, now, tick(db, now))).fetchone()[0]
 
 
+def first_pending(db, actor, now):
+    row = db.execute(f'''SELECT case_id,attempt_id,release_at FROM pending_seats WHERE {PENDING}
+                         ORDER BY release_at,seq LIMIT 1''', (actor, now, tick(db, now))).fetchone()
+    return dict(row) if row else None
+
+
 def jury(db, actor, now, before, page):
     sql = f'''WITH batch AS (
                  SELECT seq,attempt_id,case_id,task_id,version,publisher,worker,release_at FROM pending_seats

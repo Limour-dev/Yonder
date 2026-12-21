@@ -213,7 +213,11 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await click('#parentJob');
   await click('#workerProfile');
   await check(`q('people').textContent.includes('会写 Python')`);
-  await check(`q('people').textContent.includes('手动验收 2 · 双方和解 1') && !q('people').textContent.includes('private')`);
+  await check(`!q('people').textContent.includes('手动验收') && !q('people').textContent.includes('private')`);
+  const workerId = cli(['me']).member_id;
+  const counts = () => cli(['profile', workerId], '', 'A').closed_counts;
+  assert.equal(counts().accepted, 2);
+  assert.equal(counts().settled, 1);
   await click('#people .returnTask');
   await check(`!q('detail').hidden && q('taskId').textContent.includes('${main.attempt_id}') && !q('accept').hidden && !q('dispute').hidden`);
   await evaluate(`window.confirm = msg => { window.promptText = msg; return true; };
@@ -231,7 +235,9 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await check(`q('state').innerText === '已结算'`);
   assert.deepEqual(['A', 'B', 'C'].map(balance), [before[0] - 100, before[1] + 70, before[2] + 30]);
   await click('#workerProfile');
-  await check(`q('people').textContent.includes('手动验收 3 · 双方和解 1')`);
+  await check(`q('people').textContent.includes('会写 Python') && !q('people').textContent.includes('手动验收')`);
+  assert.equal(counts().accepted, 3);
+  assert.equal(counts().settled, 1);
   const paidMain = cli(['attempts', '--closed']).items[0];
   const paidChild = cli(['attempts', '--closed'], '', 'C').items[0];
   assert.equal(paidChild.parent_attempt_id, paidMain.attempt_id);

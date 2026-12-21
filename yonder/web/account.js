@@ -20,10 +20,8 @@ function view(id) {
   stopChat();
   $('benefits').hidden = id !== 'benefits';
   $('income').classList.toggle('active', id === 'benefits');
-  $('finance').hidden = id !== 'finance';
-  $('fund').classList.toggle('active', id === 'finance');
   $('market').hidden = id !== 'market';
-  for (const tab of ['bounties', 'delegations', 'reports']) $(tab).classList.remove('active');
+  for (const tab of ['delegations', 'reports']) $(tab).classList.remove('active');
   $('pageStatus').hidden = $('detailPreview').hidden = true;
   for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
@@ -33,7 +31,7 @@ function view(id) {
   const jobs = ['postings', 'reviews', 'outcomes', 'work', 'deliveries', 'disputes', 'attempts'];
   const current = id === 'listing' ? (listing === 'closed' ? 'attempts' : listing) : null;
   $('myJobs').classList.toggle('active', jobs.includes(current));
-  for (const tab of [...jobs, 'archive', 'court', 'jury', 'invites']) $(tab).classList.toggle('active', current === tab);
+  for (const tab of [...jobs, 'invites']) $(tab).classList.toggle('active', current === tab);
   $('ledger').classList.toggle('active', current === 'history');
   $('offerFilter').hidden = current !== 'disputes';
   $('closedFilter').hidden = current !== 'attempts';
@@ -59,7 +57,7 @@ function renderAccount(me, funds) {
     const count = me.delivery_counts.submitted + me.delivery_counts.disputed;
     $('deliveries').textContent = count ? `我已提交（${count}）` : '我已提交';
   }
-  $('jury').textContent = me.jury_count ? `待我仲裁（${me.jury_count}）` : '待我仲裁';
+  $('invite').hidden = $('invites').hidden = me.duties.invite !== me.member_id;
   if (me.dispute_counts) {
     const {incoming, outgoing, no_offer} = me.dispute_counts;
     const total = incoming + outgoing + no_offer;

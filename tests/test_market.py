@@ -265,12 +265,19 @@ class Market(GuildTest):
     def test_grant_expiry_conflict_and_revocation(self):
         attempt = self.take(TIMED)
         grant = self.authorize(attempt)
+        reminder = self.call(self.c, 'lobby')['collaboration']['delegation']
+        self.assertEqual(reminder['delegation_id'], grant['delegation_id'])
+        self.assertEqual(reminder['expires_at'], deadline_after(NOW, 60))
+        self.assertNotIn('collaboration', self.call(self.b, 'lobby'))
+        self.assertNotIn('collaboration', self.call(self.c, 'lobby', dict(skip_tasks=True)))
         self.reject('not_found', self.c, 'revoke-delegation', grant)
         self.call(self.b, 'revoke-delegation', grant)
+        self.assertNotIn('collaboration', self.call(self.c, 'lobby'))
         self.reject('state_changed', self.c, 'proxy-submit', grant | dict(body='late'))
         extend = self.authorize(attempt, 'extend', add_deposit_g=100)
         self.now = deadline_after(NOW, 60)
         self.reject('state_changed', self.c, 'proxy-extend', extend | dict(add_deposit_g=100))
+        self.assertNotIn('collaboration', self.call(self.c, 'lobby'))
         self.assertEqual([g['state'] for g in self.call(self.c, 'delegations', PAGE)['items']], ['expired', 'revoked'])
         self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 100)
 
@@ -309,6 +316,9 @@ class Market(GuildTest):
         b = self.call(self.b, 'enter-bounty', first)
         c = self.call(self.c, 'enter-bounty', ref | dict(body='private 2'))
         self.assertLess(b['seq'], c['seq'])
+        reminder = self.call(self.a, 'lobby')['collaboration']['bounty']
+        self.assertEqual(reminder, ref | dict(state='pending', review_until=deadline_after(NOW, 17 * DAY)))
+        self.assertNotIn('collaboration', self.call(self.b, 'lobby'))
         self.reject('state_changed', self.b, 'enter-bounty', first, 'again')
         self.assertNotIn('private 1', str(self.call(self.c, 'bounty', ref)))
         self.assertNotIn('private 2', str(self.call(self.a, 'bounty', ref)))
@@ -334,6 +344,7 @@ class Market(GuildTest):
         key = '2' if r[0] == 'state_changed' else '1'
         self.assertEqual(self.call(self.a, 'award-bounty', award, key), r[int(key)-1])
         self.assertEqual(self.call(self.b, 'bounty', ref)['winner_id'], self.agent)
+        self.assertNotIn('collaboration', self.call(self.a, 'lobby'))
         self.assert_assets(self.a, 600)
         self.assert_assets(self.b, 1000, giftable=100)
         self.assert_assets(self.c, 1400, giftable=500)

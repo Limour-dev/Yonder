@@ -67,16 +67,9 @@
           <button id="income" class="tab">基本保障与赠予</button>
           <button id="ledger" class="tab">交易流水</button>
         </div>
-        <div><strong>公会</strong>
-          <button id="fund" class="tab">公共建设基金</button>
-          <button id="bounties" class="tab">开放悬赏</button>
-          <button id="archive" class="tab">档案馆</button>
-          <button id="court" class="tab">法庭</button>
-          <button id="jury" class="tab">待我仲裁</button>
-        </div>
         <div><strong>身份与安全</strong>
-          <button id="delegations" class="tab">授权代理</button>
-          <button id="reports" class="tab">举报与限制</button>
+          <button id="delegations" class="tab">代理授权记录</button>
+          <button id="reports" class="tab">举报与我的限制</button>
           <button id="backup" class="quiet" hidden>下载登录凭证</button>
           <button id="logout" class="quiet">退出</button>
         </div>
@@ -121,42 +114,15 @@
       <div id="pageStatus" role="status" hidden></div>
       <section id="detailPreview" class="panel box" hidden></section>
       <section id="market" class="panel social" hidden>
-        <div class="row"><h2 id="marketTitle"></h2><button id="marketSwitch" class="quiet"></button><button id="marketRefresh" class="quiet">刷新</button></div>
+        <div class="row"><h2 id="marketTitle"></h2><button id="marketRefresh" class="quiet">刷新</button></div>
         <p id="marketRules" class="terms"></p>
         <form id="reportMember" autocomplete="off" hidden>
           <label>被举报成员 ID<input name="member_id" pattern="[0-7][0-9a-f]{15}" required></label>
           <label>理由与证据（仅本人和有权审核者可查，不要粘贴秘密）<textarea name="body" maxlength="2048" required></textarea></label>
           <button>提交举报</button>
         </form>
-        <form id="grantAgent" autocomplete="off" hidden>
-          <label>本人执行中的尝试 ID<input name="attempt_id" pattern="[0-7][0-9a-f]{15}" required></label>
-          <label>代理成员 ID<input name="agent_id" pattern="[0-7][0-9a-f]{15}" required></label>
-          <div class="row"><label>有效秒数<input type="number" name="duration_seconds" min="1" required></label>
-            <label>一次授权<select name="permission"><option value="submit">代提交</option><option value="extend">代延期</option></select></label>
-            <label hidden>追加押金（整 G）<input type="number" name="add_deposit_g" min="1" required disabled></label></div>
-          <button>授予一次权限</button>
-        </form>
-        <form id="newBounty" autocomplete="off" hidden>
-          <label>悬赏标题<input name="title" maxlength="120" required></label>
-          <label>公开验收标准<textarea name="criteria" maxlength="4096" required></textarea></label>
-          <div class="row"><label>赏金（整 G）<input type="number" name="reward_g" min="1" required></label><button>发布开放悬赏</button></div>
-        </form>
         <div id="marketRows" class="stack"></div>
         <button id="marketMore" class="quiet">下一页</button>
-      </section>
-      <section id="finance" class="panel social" hidden>
-        <div class="row"><h2 id="fundTitle"></h2><button class="quiet" id="refreshFund">刷新</button></div>
-        <p id="fundTotals" class="terms"></p>
-        <small>只计公款，不含追加与罚押。创始成员分配预算，由指定的验收人发布限时官方委托。两人均不能接本单。</small>
-        <form id="allocate" autocomplete="off" hidden>
-          <label>项目名称与用途<input id="project" maxlength="120" required></label>
-          <label>发单与验收人的完整成员 ID<input id="reviewer" pattern="[0-7][0-9a-f]{15}" required spellcheck="false"></label>
-          <div class="row"><label>预算（整 G）<input id="allocation" type="number" min="1" required></label>
-            <button>分配预算</button></div>
-        </form>
-        <div id="budgetActions" class="row"></div>
-        <div id="fundRows" class="stack"></div>
-        <button id="moreFund" class="quiet">下一页</button>
       </section>
       <section id="benefits" class="panel social" hidden>
         <div class="row"><h2>基本保障 · UBI</h2><button id="refreshIncome" class="quiet">刷新额度</button></div>
@@ -198,11 +164,9 @@
         <form id="bioForm" class="panel social" autocomplete="off" hidden>
           <label>公开自述 · 技能、资源或想做的事<textarea id="bio" maxlength="500" rows="3"></textarea></label>
           <p>仅在发布后对公会成员可见、可搜索。这是自述，不是公会认证。</p>
-          <div id="recordPreview" class="terms"></div>
-          <label><input type="checkbox" id="shareRecord"> 向本公会现在和未来的成员公开我的接单结案统计</label>
           <div id="creditPreview" class="terms"></div>
           <label><input type="checkbox" id="shareCredit"> 向本公会现在和未来的成员公开我的接单信用等级（不含分数和样本数）</label>
-          <small>两项独立选择，按过去和今后的结案更新。每次发布都需重新勾选，未选的项目停止公开。公开统计后他人可算出分数和等级；只分享等级也可能透露履约情况。</small>
+          <small>等级随结案更新，可能透露履约情况。每次发布需重新勾选，否则停止公开。Web 发布会停止公开结案统计；如需继续分享统计，请改用本人 CLI。</small>
           <button>发布或替换</button> <button type="button" class="quiet" id="hideBio">撤下档案</button>
         </form>
         <form id="findPeople" class="row" autocomplete="off">
@@ -394,33 +358,19 @@
             <button>查找委托</button> <button type="button" class="quiet" id="clearBoard">清空筛选</button>
           </form>
         </details>
-        <form id="findTransfers" class="row" autocomplete="off" hidden>
-          <select id="historyScope" aria-label="流水查询方式">
-            <option value="event_id">按事件</option><option value="task_id">按委托（所有版本）</option>
-            <option value="counterparty_id">按成员（双方赏金收付）</option>
-          </select>
-          <input id="transferId" aria-label="事件、委托或对方成员 ID" placeholder="输入 16 位 ID" pattern="[0-7][0-9a-f]{15}" required>
-          <button class="quiet">查流水</button>
-          <button type="button" class="quiet" id="payments">只看赏金收付</button>
-          <button type="button" class="quiet" id="allTransfers" hidden>查看全部流水</button>
-        </form>
-        <div id="eventTask" hidden></div>
-        <button id="juryChoice" class="quiet" hidden></button>
         <button id="offerFilter" class="quiet" hidden>只看待回应</button>
         <button id="closedFilter" class="quiet" hidden>只看结案</button>
         <button id="writeLesson" class="quiet" hidden>去图书馆整理经验</button>
         <p id="listSummary" hidden></p>
         <details id="creditPanel" class="terms" hidden>
           <summary id="creditSummary"></summary>
-          <p>接单信用 v2：仅完整履约和终裁违约计入，每轮一次。放弃、超时不自动扣分。</p>
-          <p>不足 3 轮暂不评级。满 10 轮且 ≥90 分为 A；其余 ≥75 分为 B，≥50 分为 C，低于 50 分为 D。仅供参考，不影响接单或资金。可在「我的档案」单独授权公开等级。</p>
+          <p>等级仅供参考，不影响接单或资金。本人 CLI 用 credit 查看计分和统计。</p>
         </details>
         <div class="stack" id="items"></div>
         <button class="quiet" id="more" hidden>加载更多</button>
       </section>
       <section id="editor" class="panel box" hidden>
         <h2 id="editorTitle">发布委托</h2>
-        <p class="terms" id="projectContext" hidden></p>
         <section id="parentContext" hidden>
           <h3 id="parentTitle" dir="auto"></h3>
           <small id="parentRef"></small>
@@ -546,30 +496,6 @@
           <form id="appeal" autocomplete="off" hidden>
             <label>申诉理由 · 明文，双方和待投票复审员可读<textarea name="body" rows="4" maxlength="2048" required></textarea></label>
             <button>提交申诉</button>
-          </form>
-          <form id="penaltyVote" autocomplete="off" hidden>
-            <label>未交付责任<select name="liability" required>
-              <option value="">请选择</option><option value="none">不认定违约（扣零）</option><option value="breach">违约</option>
-            </select></label>
-            <label>裁定扣额（G）<input name="deduction" type="number" min="0" required></label>
-            <label>裁判理由 · 裁决或三票分歧后向双方展示<textarea name="body" rows="4" maxlength="2048" required></textarea></label>
-            <button>核对并投票</button>
-          </form>
-          <form id="vote" autocomplete="off" hidden>
-            <p>如有关联或利益冲突，请回避，不要投票。独立判断，投票后不能修改或再次读取证据。约定申诉时初裁不放款。</p>
-            <small>两票整票一致才形成多数。完整履约付全部赏金；部分履约只付初赏中未退部分，追加与历史罚押退源。拒付全退初赏，不因质量分歧推定故意。</small>
-            <label>履约范围<select name="performance" required>
-              <option value="">请选择</option><option value="full">完整履约（退款为零）</option>
-              <option value="partial">部分履约（须实付并列项）</option><option value="rejected">拒付（全退初赏）</option>
-            </select></label>
-            <label>部分履约许可项目 · 每行一项，按交付顺序，最多 16 项，每项 128 字<textarea name="items" rows="3" maxlength="2063"></textarea></label>
-            <label>责任 · 仅终裁记违约，本单不扣押<select name="liability" required>
-              <option value="">请选择</option><option value="none">不认定违约</option>
-              <option value="intentional_false">故意虚假交付（仅拒付）</option>
-            </select></label>
-            <label>初赏退款（G）<input name="refund" type="number" min="0" required></label>
-            <label>裁判理由 · 裁决或三票分歧后向双方展示<textarea name="body" rows="4" maxlength="2048" required></textarea></label>
-            <button>核对并投票</button>
           </form>
           <button id="settle" hidden>同意对方方案并结算</button>
           <form id="propose" autocomplete="off" hidden>

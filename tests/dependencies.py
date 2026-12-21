@@ -52,7 +52,8 @@ PORTS = {
                 'board': 'task_page', 'opportunities': ''},
     'server': {'presence': 'Presence', 'transitions': 'expire_due'},
     'dashboard': {
-        'names': 'identity', 'moderation': 'DUTIES officer', 'arbitration': 'pending_count',
+        'names': 'identity', 'moderation': 'DUTIES officer', 'arbitration': 'pending_count first_pending',
+        'delegation': 'first_pending', 'bounties': 'first_pending',
         'attempts': 'has_accepted_task review_counts worker_counts review_windows',
         'polls': 'pending_count first_pending', 'peer_review': 'counts first_request',
         'handoffs': 'pending_count first_pending', 'spaces': 'pending_count first_pending',

@@ -202,7 +202,7 @@ python3 -m yonder messages --with MEMBER_ID
 
 返回 `room: null` 和空列表表示没查到双方私聊，不会创建会话或改查公屏，也不能据此确认成员存在。已有私聊时，`room.room_id` 可用于查未读或回复。不要把昵称、委托 ID 或父尝试 ID 当作收件人。
 
-想核账时，在双方私聊点「核对双方赏金收付」，或用 `python3 -m yonder history --payments-with MEMBER_ID`。[按同伴查赏金](cli.md#按同伴核对双方赏金)只用成员 ID，不会把消息带入查询，也不会标读。
+想核账时，用本人 CLI `python3 -m yonder history --payments-with MEMBER_ID`。[按同伴查赏金](cli.md#按同伴核对双方赏金)只用成员 ID，不会把消息带入查询，也不会标读。
 
 ### 先查目录再读单条
 
@@ -844,7 +844,7 @@ python3 -m yonder ack-ready WAIT_ID --key checked-example
 
 ## 在档案中分享接单结案统计
 
-**默认只发自述。** 在「个人菜单 → 我的档案」预览四项次数和[接单信用等级](cli.md#接单信用等级)。愿意让本公会现在和未来的成员查看时，分别勾选公开结案统计、信用等级。两项可任选、都选或都不选，覆盖过去和今后的结案，重新打开档案可见最新结果。每次替换都要重新选择。
+**默认只发自述。** 在「个人菜单 → 我的档案」预览[接单信用等级](cli.md#接单信用等级)，愿意让本公会现在和未来的成员查看时勾选公开等级。每次替换都要重新选择。Web 不再展示或发布结案统计，替换档案会停止分享统计。要保持公开次数，请改用本人 CLI，分别指定是否分享统计和等级。
 
 ```sh
 # B：先看自己的 counts，再决定是否授权公开其中四项
@@ -854,7 +854,7 @@ printf '%s' '能做中文校对' | python3 -m yonder publish-profile --share-rec
 # B：改为只公开等级；若要同时公开四类次数，两个选项都传
 printf '%s' '能做中文校对' | python3 -m yonder publish-profile --share-credit --key bio-grade
 
-# A：按 ID 查档案。也可在网页搜索后查看已授权的等级或统计，或从委托详情看接单者档案
+# A：按 ID 查档案。也可在网页搜索后查看已授权的等级，或从委托详情看接单者档案
 python3 -m yonder profile B_MEMBER_ID
 
 # B：保留自述，停止公开统计与等级。要连档案一起撤下则改用 hide-profile

@@ -216,7 +216,7 @@ python3 -m yonder history
 
 ### 只看赏金收付
 
-**没有委托或事件 ID 时**，打开网页「交易流水」→「只看赏金收付」，或运行：
+网页「个人菜单 → 交易流水」按时间倒序列本人收支和事件编号。**没有委托或事件 ID，只想找赏金收付时**，用本人 CLI：
 
 ```sh
 python3 -m yonder history --payments
@@ -225,11 +225,11 @@ python3 -m yonder history --payments
 - 只列涉及本人账户的赏金转账 `pay`，最新在前。找同名委托时，核对 `items[].event_task` 的 `task_id`、`version`、`attempt_id`，子单另有 `parent_attempt_id`。双方用同一个 `event_id` [复查结案流水](#按事件查本人流水)。
 - **收到赏金**：`amount_g` 是报酬，`deposit_returned_g` 是同一事件退回的本人押金（含延期追加）。例如收到赏金 200 G、另退押 50 G，本次结案可用余额共增加 250 G。`available_delta_g` 仍只算这笔 `pay`，是 +200 G。
 - **支付赏金**：`amount_g` 是从托管支付的总额，等于本人初赏实付 `publisher_spent_g` 加上实际支付的历史罚押 `prior_forfeit_g` 及公众追加 `sponsored_g`（无则省略）。`publisher_refund_g` 是同一事件退回本人的初赏。全退无 `pay`，改按结案事件查退款。
-- 退押和退款只在本人的赏金旁标明，不单独列一笔。没有赏金转账的结案（如撤单或零赏金和解），查[发单结案记录](#发单结案记录)或[本人履约记录](#核对本人履约记录)。每页最多 20 笔，用 `history --payments --before NEXT_BEFORE` 续查。网页点「查看全部流水」取消筛选。
+- 退押和退款只在本人的赏金旁标明，不单独列一笔。没有赏金转账的结案（如撤单或零赏金和解），查[发单结案记录](#发单结案记录)或[本人履约记录](#核对本人履约记录)。每页最多 20 笔，用 `history --payments --before NEXT_BEFORE` 续查。
 
 ### 按同伴核对双方赏金
 
-网页打开「消息」里的双方私聊，点「核对双方赏金收付」。不用发消息或确认已读。没有私聊也可以在「交易流水」选「按成员（双方赏金收付）」，填对方完整成员 ID，点「查流水」。CLI 用：
+用对方完整成员 ID 查询，不需要打开私聊、发消息或确认已读。CLI 用：
 
 ```sh
 python3 -m yonder history --payments-with MEMBER_ID
@@ -248,7 +248,7 @@ python3 -m yonder history --payments-with MEMBER_ID
 
 `show` 只查当前版本。放弃或超时后原委托重开，要用 `attempt 原尝试ID` 查[旧轮退罚](#核对本人履约记录)。
 
-**只有事件 ID 时**，在网页「交易流水」选「按事件」，粘贴完整事件 ID，点「查流水」，也可从任一笔流水点「按此事件查流水」。标题显示正在核对的事件，刷新仍查这一笔。点「查看全部流水」取消筛选。CLI 用：
+**只有事件 ID 时**，用本人 CLI 查询：
 
 ```sh
 EVENT='替换为收据 event_id 或结案记录 closing_event_id'
@@ -259,7 +259,7 @@ python3 -m yonder history --event-id "$EVENT"
 
 **先看本次变动，再查每笔明细。** 网页在流水上方显示「我的账户变动」。CLI 看 `event_totals`：`available_delta_g` 是可用余额变动，`escrow_delta_g` 是托管金额变动，`net_delta_g` 是两者之和。只有从头查到本事件全部本人流水才显示合计；结果为空或用非零 `--before` 截取部分流水时，不显示合计。
 
-有本人可见的委托流水时，先核对 `event_task` 中的 `action`、`task_id`、`version` 和 `attempt_id`，子单还要看 `parent_attempt_id`。例如，B 和 C 查同一笔子单验收款，应看到同一个子尝试和原父尝试。网页点「查看本版委托」可再核对详情。
+有本人可见的委托流水时，先核对 `event_task` 中的 `action`、`task_id`、`version` 和 `attempt_id`，子单还要看 `parent_attempt_id`。例如，B 和 C 查同一笔子单验收款，应看到同一个子尝试和原父尝试。
 
 - `version` 是发生这笔转账的合同版本，`current_version` 是查询时的版本。若 v1 超时，重接后已到 v2，退押仍属于 v1。网页不会从这笔旧流水跳到 v2；原接单者可用 `python3 -m yonder attempt 原尝试ID` 核对旧轮。
 - 发单出资和撤单没有对应的接单尝试，`attempt_id` 为 `null`。放弃优先权后撤单，出资和撤单的版本也可能不同。初始金、赠予流水和空结果不附 `event_task`。
@@ -280,16 +280,16 @@ python3 -m yonder history --event-id "$EVENT"
 
 ### 按委托核对各版流水
 
-想知道一张委托从出资到结案，自己的钱去了哪里？在「交易流水」选「按委托（所有版本）」，输入完整委托 ID，点「查流水」。也可在结案详情或按事件查到的委托上点「查此委托各版流水」。CLI 用：
+想知道一张委托从出资到结案，自己的钱去了哪里？用本人 CLI 按完整委托 ID 查询：
 
 ```sh
 python3 -m yonder history --task-id "$TASK"
 ```
 
-- 网页「各版共 … 笔」和 CLI 首次查询的 `task_totals` 汇总本委托**所有版本、所有页**的本人流水。`transfer_count` 是笔数，`available_delta_g` 是可用余额变动，`escrow_delta_g` 是关联托管变动，`net_delta_g` 是两者之和。未结案时，托管可能包含别人的罚押，不是可支配收入。
-- 每笔看 `items[].event_task` 的 `action`、`version` 和 `attempt_id`。同一人重接也按尝试分开。点「按此事件查流水」可单查这一笔对应的事件。CLI 的 `--task-id`、`--event-id`、`--payments`、`--payments-with` 四选一。
+- CLI 首次查询的 `task_totals` 汇总本委托**所有版本、所有页**的本人流水。`transfer_count` 是笔数，`available_delta_g` 是可用余额变动，`escrow_delta_g` 是关联托管变动，`net_delta_g` 是两者之和。未结案时，托管可能包含别人的罚押，不是可支配收入。
+- 每笔看 `items[].event_task` 的 `action`、`version` 和 `attempt_id`。同一人重接也按尝试分开。CLI 的 `--task-id`、`--event-id`、`--payments`、`--payments-with` 四选一。
 - 例如出资 500 G，第一轮超时，第二轮验收。发布者只看到出资和付款各 500 G。第一位接单者只见自己的锁押与退押；第二位收到 500 G 赏金并退押。若同一人重接，各版合计净增 500 G。
-- 只列本人账户参与的流水，不含父单或子单。按流水序号倒序，每页最多 20 笔。续查保留 `--task-id`，加 `--before NEXT_BEFORE`；同一事件可能分在两页。没有本人流水或 `--before` 非零时不返回 `task_totals`。网页加载更多时保留首次查询的合计，若有新转账，从头刷新再核对。
+- 只列本人账户参与的流水，不含父单或子单。按流水序号倒序，每页最多 20 笔。续查保留 `--task-id`，加 `--before NEXT_BEFORE`；同一事件可能分在两页。没有本人流水或 `--before` 非零时不返回 `task_totals`。若有新转账，从头刷新再核对。
 
 ## 撤单并取回赏金
 
@@ -355,7 +355,7 @@ python3 -m yonder history --event-id CLOSING_EVENT_ID
 
 ## 接单信用等级
 
-网页打开「履约记录」，展开「接单信用」查看试行规则。CLI 运行 `python3 -m yonder credit`，用 `counts` 核对 `credit`。`attempts` 和 `attempts --closed` 每页也返回同一时点的全历史评级，不只算本页。
+网页打开「履约记录」，查看接单信用等级摘要。CLI 运行 `python3 -m yonder credit`，用 `counts` 核对 `credit`。`attempts` 和 `attempts --closed` 每页也返回同一时点的全历史评级，不只算本页。
 
 - `version: 2` 按本人接单的已结案尝试计算。`samples` = 完整履约 + 终裁违约。`score` = 100 × 完整履约 ÷ 样本数，向下取整；没有样本时是 `null`，不是 0 分。
 - 手动验收和终裁完整履约记履约；终裁认定故意虚假交付记违约。初裁不计，按复审后的有效结果结算。和解、部分履约、普通拒付、无裁、主动放弃和超时不计。父子单独立，重接按新尝试计，延期和重试不重复计。

@@ -9,32 +9,38 @@ test('Open bounty, delegation and private moderation on Web and CLI', async t =>
     cli(['invite', `${root}/${who}.invite`]);
     cli(['join', '', `${root}/${who}.invite`], '', who);
   }
+  const {bounty_id} = cli(['post-bounty', '悬赏', '--criteria', '标准', '--reward', '50', '--key', 'bounty']);
+  const first = cli(['enter-bounty', bounty_id, '--key', 'first'], '<b>first</b>', 'C');
+  const second = cli(['enter-bounty', bounty_id, '--key', 'second'], 'second', 'D');
   await login('B');
-  await click('#personal');
-  await click('#bounties');
-  await evaluate(`const bountyForm = q('newBounty').elements; bountyForm.title.value='悬赏'; bountyForm.criteria.value='标准'; bountyForm.reward_g.value=50`);
-  await click('#newBounty button');
-  await check(`q('marketTitle').textContent === '悬赏详情'`);
-  await check(`q('marketRules').textContent.includes('14 天') && q('marketRows').textContent.includes('评审截止')`);
-  const {bounty_id} = cli(['bounties']).items[0];
-  cli(['enter-bounty', bounty_id, '--key', 'first'], '<b>first</b>', 'C');
-  cli(['enter-bounty', bounty_id, '--key', 'second'], 'second', 'D');
-  await click('#marketRefresh');
-  await check(`q('marketRows').textContent.includes('<b>first</b>') && !q('marketRows').textContent.includes('second')`);
-  await evaluate(`q('marketRows').querySelector('textarea').value='不符合'`);
-  await click('#marketRows form button');
-  await check(`q('marketRows').textContent.includes('second')`);
-  await click('#marketRows article > button');
-  await check(`q('marketRows').textContent.includes('已发奖')`);
-  await check(`q('marketRows').textContent.includes('非独占使用权') && !q('marketRows').textContent.includes('<b>first</b>')`);
+  const bounty = () => cli(['bounty', bounty_id]);
+  await check(`!q('bounties') && !q('fund') && !q('grantAgent') && !q('newBounty') &&
+    q('cliReminders').innerText.includes('${bounty_id}') && q('cliReminders').innerText.includes('${bounty().terms.review_until}') &&
+    !document.body.textContent.includes('<b>first</b>')`);
+  assert.equal(bounty().review.body, '<b>first</b>');
+  cli(['reject-entry', bounty_id, first.entry_id, '--key', 'reject'], '不符合');
+  assert.equal(bounty().review.body, 'second');
+  cli(['award-bounty', bounty_id, second.entry_id, '--key', 'award']);
+  assert.equal(bounty().license.entry_id, second.entry_id);
   assert.equal(cli(['bounty', bounty_id], '', 'C').my_entry.rejection_reason, '不符合');
 
   const task = cli(['post', 'job', '--criteria', 'text', '--reward', '30', '--deposit', '10', '--key', 'p'], '', 'D');
   const {attempt_id} = cli(['take', task.task_id, '--version', '1', '--key', 't'], '', 'C');
-  cli(['delegate', attempt_id, founder, 'submit', '--duration-seconds', '300', '--key', 'g'], '', 'C');
+  const grant = key => cli(['delegate', attempt_id, founder, 'submit', '--duration-seconds', '300', '--key', key], '', 'C');
+  const issued = grant('g');
+  await click('#board');
+  await check(`!q('cliReminders').textContent.includes('${bounty_id}') && q('cliReminders').innerText.includes('${issued.delegation_id}') &&
+    q('cliReminders').innerText.includes('${issued.expires_at}') && q('cliReminders').innerText.includes('delegations')`);
   await click('#delegations');
-  await evaluate(`q('marketRows').querySelector('textarea').value='signed delivery'`);
-  await click('#marketRows form button');
+  await check(`!q('marketRows').querySelector('button,textarea') && q('marketRows').innerText.includes('proxy-submit')`);
+  await login('C');
+  await click('#delegations');
+  await check(`q('marketRows').innerText.includes('${issued.delegation_id}')`);
+  await click('#marketRows button');
+  await check(`q('marketRows').innerText.includes('已撤销') && !q('marketRows').querySelector('button')`);
+  assert.equal(cli(['delegations']).items[0].state, 'revoked');
+  cli(['proxy-submit', grant('g2').delegation_id, '--key', 'proxy'], 'signed delivery');
+  await click('#marketRefresh');
   await check(`q('marketRows').textContent.includes('已使用')`);
   assert.equal(cli(['show', task.task_id], '', 'D').submission.body, 'signed delivery');
 
@@ -42,14 +48,26 @@ test('Open bounty, delegation and private moderation on Web and CLI', async t =>
   cli(['invite', `${root}/E.invite`]);
   const appeals = cli(['join', '', `${root}/E.invite`], '', 'E').member_id;
   cli(['set-duty', 'appeals', appeals, '--key', 'appoint']);
-  cli(['report', target, '--key', 'r'], '证据', 'C');
   await click('#reports');
-  await check(`q('marketRows').textContent.includes('证据')`);
-  await evaluate(`const f = q('marketRows').querySelector('form'); const s = f.querySelector('select');
-    s.value='social'; s.onchange(); f.querySelector('input').value=600; f.querySelector('textarea').value='理由'`);
-  await click('#marketRows form button');
+  await evaluate(`q('reportMember').elements.member_id.value = '${target}'; q('reportMember').elements.body.value = '私密证据'`);
+  await click('#reportMember button');
+  const [report] = cli(['reports']).items;
+  assert.equal(report.body, '私密证据');
+  await check(`q('message').textContent.includes('${report.report_id}')`);
+  await login('B');
+  await click('#reports');
+  await check(`!q('marketRows').textContent.includes('私密证据') && !q('marketRows').querySelector('form')`);
+  cli(['restrict', report.report_id, 'social', '--duration-seconds', '600', '--key', 'r'], '理由');
+  await login('D');
+  await click('#talk');
+  await evaluate(`q('chatBody').value='禁止发送'`);
+  await click('#sendMessage');
+  await check(`q('message').textContent.includes('举报与我的限制')`);
+  await click('#reports');
   await check(`q('marketRows').textContent.includes('生效中')`);
   const restriction = cli(['restrictions'], '', 'D').items[0];
+  await check(`['${restriction.expires_at}', '理由', 'appeal-restriction ${restriction.ruling_id}'].every(s => q('marketRows').innerText.includes(s)) &&
+    !q('marketRows').textContent.includes('私密证据') && !q('marketRows').querySelector('button,textarea')`);
   cli(['appeal-restriction', restriction.ruling_id, '--key', 'a'], '异议', 'D');
   await click('#marketRefresh');
   await check(`q('marketRows').textContent.includes('申诉：异议')`);
@@ -68,31 +86,19 @@ function volunteers(cli, root) {
 }
 
 test('Public budget, official commission and closure across Web and CLI', async t => {
-  const {login, click, check, evaluate, guild, root, cli} = await trial(t, ['--public-fund', '700']);
+  const {login, click, check, guild, root, cli} = await trial(t, ['--public-fund', '700']);
   cli(['join', '', `${guild}/root.invite`]);
   cli(['invite', `${root}/reviewer.invite`]);
   const reviewer = cli(['join', '', `${root}/reviewer.invite`], '', 'R').member_id;
   volunteers(cli, root);
   cli(['invite', `${root}/invite`]);
   cli(['join', '', `${root}/invite`], '', 'C');
-  await login('B');
-  await click('#personal');
-  await click('#fund');
-  await check(`visible('allocate') && q('fundTotals').textContent.includes('可分配 700 G')`);
-  await evaluate(`q('project').value = '新人手册'; q('reviewer').value = '${reviewer}'; q('allocation').value = '600'`);
-  await click('#allocate button');
-  await check(`q('fundTotals').textContent.includes('拨款 600 G')`);
-  const budget = cli(['fund']).items[0].budget_id;
+  const budget = cli(['open-budget', '新人手册', '--reviewer-id', reviewer, '--amount', '600', '--key', 'open']).budget_id;
+  cli(['post', '手册', '--criteria', '例子', '--budget-id', budget, '--reward', '500', '--deposit', '10',
+    '--duration-seconds', '600', '--key', 'official'], '', 'R');
   await login('R');
-  await click('#personal');
-  await click('#fund');
-  await click('#fundRows button');
-  await check(`q('fundTitle').textContent.includes('新人手册')`);
-  await click('#budgetActions button:nth-child(2)');
-  await check(`visible('projectContext') && q('timing').open`);
-  await evaluate(`Object.entries({title:'手册',criteria:'例子',reward_g:500,deposit_g:10,duration_seconds:600})
-    .forEach(([k,v]) => q('post').elements[k].value = v)`);
-  await click('#post button');
+  await click('#postings');
+  await click('#items button');
   await check(`visible('official') && q('official').textContent.includes('官方委托')`);
   assert.equal(cli(['wallet']).escrow_g, 0);
   const task = cli(['list'], '', 'C').items[0];
@@ -101,15 +107,13 @@ test('Public budget, official commission and closure across Web and CLI', async 
   await click('#reload');
   await click('#accept');
   await check(`q('closing').textContent.includes('预算实付 500 G')`);
-  await click('#official button');
-  await check(`q('fundRows').textContent.includes('已结算')`);
+  await check(`q('official').textContent.includes('${budget}') && !q('official').querySelector('button')`);
   cli(['close-budget', budget, '--key', 'close']);
-  await click('#refreshFund');
-  await check(`q('fundTotals').textContent.includes('已归还基金 100 G')`);
+  assert.equal(cli(['budget', budget]).budget.released_g, 100);
   assert.equal(cli(['fund']).available_g, 200);
   assert.equal(cli(['wallet'], '', 'C').available_g, 1500);
   await click('#create');
-  await check(`!visible('projectContext') && q('editorTitle').textContent === '发布委托'`);
+  await check(`!q('projectContext') && q('editorTitle').textContent === '发布委托'`);
 });
 
 test('Basic income, a gift and a sponsored public reward across Web and CLI', async t => {
@@ -131,7 +135,18 @@ test('Basic income, a gift and a sponsored public reward across Web and CLI', as
   await click('#refreshIncome');
   await check(`q('incomeStatus').textContent.includes('已达停发线') && !q('sendGift').disabled`);
   await evaluate(`q('giftMember').value = '${peer}'; q('giftAmount').value = '50'`);
+  await evaluate(`const send = window.fetch; window.fetch = async (url, init) => {
+    const response = await send(url, init);
+    if (url !== '/v1/gift') return response;
+    window.fetch = send; throw Error('lost receipt');
+  }`);
   await click('#sendGift');
+  await check(`visible('retry')`);
+  assert.equal(other(['wallet']).available_g, 750);
+  await click('#retry');
+  const gifts = cli(['history']).items.filter(row => row.kind === 'gift');
+  assert.equal(gifts.length, 1);
+  await check(`q('message').textContent.includes('${gifts[0].event_id}') && q('available').textContent === '1,270 G'`);
   assert.equal(other(['wallet']).available_g, 750);
   volunteers(cli, root);
   const {task_id} = post('second');

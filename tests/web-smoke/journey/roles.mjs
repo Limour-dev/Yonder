@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFileSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {until} from '../trial.mjs';
 import {post} from './terms.mjs';
 
@@ -210,12 +210,18 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await check(`q('listSummary').textContent.includes('待验收 1') && !q('items').textContent.includes('实收赏金')`);
   await click('#closedFilter');
   await check(`q('listSummary').hidden && q('items').textContent.includes('还没有已结案')`);
-  await check(`!q('creditPanel').hidden && q('creditSummary').textContent.includes('暂未评级 · 计入 0 轮')`);
+  await check(`!q('creditPanel').hidden && q('creditSummary').textContent === '接单信用 v2 · 暂未评级'`);
   cli(['accept', cli(['show', other.task_id]).attempt_id, '--key', 'bpay']);
   await click('#refresh');
   await check(`q('listSummary').textContent.includes('手动验收 1') && q('items').textContent.includes('实收赏金 200 G · 退押 50 G')`);
   await check(`q('listSummary').textContent.includes('已结案 1 次') && q('heading').textContent.includes('最近结案')`);
-  await check(`q('creditSummary').textContent.includes('计入 1 轮 · 100 分')`);
+  await check(`q('creditSummary').textContent === '接单信用 v2 · 暂未评级'`);
+  // Give A a private CLI home; Firefox can still change the download permissions.
+  mkdirSync(`${root}/A`, {mode: 0o700});
+  writeFileSync(`${root}/A/member.key`, readFileSync(key), {mode: 0o600, flag: 'wx'});
+  const {credit} = cli(['credit'], '', 'A');
+  assert.equal(credit.samples, 1);
+  assert.equal(credit.score, 100);
   await click('#items button:last-of-type');
   await check(`q('items').querySelector('.stack').textContent.includes('收到赏金 · 200 G') && q('items').querySelector('.stack').textContent.includes('退还押金 · 50 G')`);
   await click('#items button:last-of-type');

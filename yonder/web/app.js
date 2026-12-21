@@ -6,6 +6,7 @@ import {removeArticle, showAnswerDraft} from './library.js';
 import {view} from './account.js';
 import {stopChat} from './live-chat.js';
 import {reviewChanged} from './tasks.js';
+import './market.js';
 
 bindErrors(() => view(null), () => showAnswerDraft(true), reviewChanged, removeArticle);
 
@@ -83,7 +84,6 @@ async function enter(joined = false) {
   const me = await loadLobby();
   $('guildId').textContent = me.guild_id;
   $('memberId').textContent = `成员 ${member} · 节点 ${me.node_id}`;
-  $('invite').hidden = $('invites').hidden = me.duties.invite !== me.member_id;
   $('login').reset();
   $('join').reset();
   if (!joined) {

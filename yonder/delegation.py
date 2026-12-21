@@ -41,6 +41,19 @@ def validate(action, data, key):
     check_fields(data, fields)
 
 
+def first_pending(db, actor, now):
+    # Use the same price and attempt checks as delegations; grants expire in UTC.
+    row = db.execute(f'''SELECT delegation_id,attempt_id,principal_id,taken_at,expires_at,deadline_at
+                         FROM ({GRANTS} WHERE g.agent_id=?3 AND g.expires_at>?1)
+                         WHERE state='active' ORDER BY expires_at,seq LIMIT 1''',
+                     (now, tick(db, now), actor)).fetchone()
+    if row:
+        item = dict(row)
+        attempt = dict(attempt_id=item['attempt_id'], worker=item.pop('principal_id'), taken_at=item.pop('taken_at'))
+        item['state'] = 'active' if execution_clock_ok(db, attempt, now) else 'clock_error'
+        return item
+
+
 def query(db, actor, action, data, now, page):
     before = data['before']
     result = page(db, GRANTS + ''' WHERE (g.principal_id=?3 OR g.agent_id=?3) AND (?4=0 OR g.seq<?4)

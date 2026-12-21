@@ -144,6 +144,7 @@ IMPACT = {
     'yonder/members.py': SERVER | AUDIT | {'tests.test_members', 'tests.test_service', 'tests.test_market'},
     'yonder/dashboard.py': SOCIAL | CLIENTS | {'tests.test_service', 'tests.test_members', 'tests.test_attempts',
                                             'tests.test_names', 'tests.test_market', 'tests.test_arbitration',
+                                            'tests.test_delegation',
                                             'tests.test_opportunities', 'tests.test_library', 'tests.test_server',
                                             'tests.test_capacity.DiscoveryLoad'},
     'yonder/inspection.py': AUDIT | {'tests.test_arbitration', 'tests.test_cancel', 'tests.test_market'},

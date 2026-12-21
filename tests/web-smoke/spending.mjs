@@ -2,8 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {trial} from './trial.mjs';
 
-test('Task ledger: keep the first read totals across pages until refresh', async t => {
-  const {login, click, check, evaluate, root, guild, cli} = await trial(t);
+test('Recent transfers: page through older receipts while a new payment arrives', async t => {
+  const {login, click, check, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
@@ -18,23 +18,25 @@ test('Task ledger: keep the first read totals across pages until refresh', async
   const last = take(11);
   await login('B');
   await click('#ledger');
-  await evaluate(`q('historyScope').value = 'task_id'; q('transferId').value = '${task.task_id}'`);
-  await click('#findTransfers button');
-  const initial = `q('listSummary').innerText.includes('各版共 21 笔') &&
-    q('listSummary').innerText.includes('可用 -1 G · 托管 +1 G · 合计 0 G')`;
-  await check(`${initial} && q('items').childElementCount === 20 && !q('more').hidden`);
+  const history = ['history', '--task-id', task.task_id];
+  const totals = cli(history).task_totals;
+  assert.equal(totals.transfer_count, 21);
+  assert.equal(totals.escrow_delta_g, 1);
+  await check(`q('items').childElementCount === 20 && !q('more').hidden && q('listSummary').hidden`);
   cli(['submit', last.attempt_id, '--key', 'submit'], 'private delivery');
   cli(['accept', last.attempt_id, '--key', 'accept'], '', 'A');
   await click('#more');
-  await check(`${initial} && q('items').childElementCount === 21 && q('more').hidden`);
+  await check(`q('items').childElementCount === 22 && q('more').hidden && !q('items').textContent.includes('收到赏金')`);
   await click('#refresh');
-  await check(`q('listSummary').innerText.includes('各版共 23 笔') &&
-    q('listSummary').innerText.includes('可用 +500 G · 托管 0 G · 合计 +500 G') &&
-    q('items').innerText.includes('收到赏金 · 500 G') && !q('items').textContent.includes('private')`);
+  await check(`q('items').innerText.includes('收到赏金 · 500 G') && !q('items').textContent.includes('private')`);
+  const updated = cli(history).task_totals;
+  assert.equal(updated.transfer_count, 23);
+  assert.equal(updated.net_delta_g, 500);
+  assert.equal(updated.escrow_delta_g, 0);
 });
 
 test('Child reviews and spending: find an older submission, then reconcile across pages', async t => {
-  const {login, click, check, evaluate, root, guild, cli} = await trial(t);
+  const {login, click, check, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   for (const who of ['B', 'C']) {
     cli(['invite', `${root}/${who}.invite`], '', 'A');
@@ -135,44 +137,22 @@ test('Child reviews and spending: find an older submission, then reconcile acros
   // With no IDs, B can find both sides even after a page of unrelated refunds.
   await click('#ledger');
   await check(`!q('items').textContent.includes('${take.attempt_id}')`);
-  await click('#payments');
-  await click('#refresh');
-  await check(`q('heading').innerText.includes('赏金收付') && q('items').childElementCount === 2 && q('more').hidden`);
-  await check(`q('items').firstElementChild.innerText.includes('收到赏金 · 5 G') &&
-    q('items').firstElementChild.innerText.includes('委托 ${main.task_id}') &&
-    q('items').lastElementChild.innerText.includes('支付赏金 · 5 G') &&
-    q('items').lastElementChild.innerText.includes('本人实付 5 G · 历史罚押 0 G') &&
-    q('items').lastElementChild.innerText.includes('查词') && q('items').lastElementChild.innerText.includes('父尝试 ${parent.attempt_id}') &&
-    !q('items').textContent.includes('${other.task_id}')`);
-  await click('#items > :last-child button');
-  await check(`q('eventTask').innerText.includes('尝试 ${take.attempt_id}') && !q('payments').hidden`);
-
-  // An unread DM identifies the child worker, not the publisher of B's equally priced main task.
+  const payments = cli(['history', '--payments']).items;
+  assert.deepEqual(payments.map(p => p.event_task.task_id), [main.task_id, child.task_id]);
+  assert.equal(payments[1].event_task.parent_attempt_id, parent.attempt_id);
   const a = cli(['me'], '', 'A').member_id;
   const b = cli(['me']).member_id;
   const c = cli(['me'], '', 'C').member_id;
   cli(['dm', b, '--key', 'follow-up'], 'private follow-up', 'C');
   await click('#talk');
-  await check(`!q('proposal').querySelector('.peerPayments')`);
   await click('#inbox button');
-  await click('#proposal .peerPayments');
-  await check(`q('heading').innerText.includes('与成员 ${c} 的赏金收付') && q('historyScope').value === 'counterparty_id' &&
-    q('transferId').value === '${c}' && q('items').childElementCount === 1 && q('items').innerText.includes('接单者 ${c}') &&
-    q('items').innerText.includes('本人实付 5 G') && q('items').innerText.includes('${child.task_id}') &&
-    q('items').innerText.includes('本人退款 0 G') && !q('items').innerText.includes('另退押') &&
-    !q('items').textContent.includes('private follow-up') && q('talk').textContent.includes('1 未读')`);
-  await evaluate(`q('transferId').value = '${a}'`);
-  await click('#refresh');
-  await check(`q('transferId').value === '${c}' && q('items').childElementCount === 1`);
-  await evaluate(`q('transferId').value = '${a}'`);
-  await click('#findTransfers button');
-  await check(`q('items').childElementCount === 1 && q('items').innerText.includes('发布者 ${a}') &&
-    q('items').innerText.includes('另退押 1 G · 本次结案可用共增加 6 G') && !q('items').innerText.includes('本人退款') &&
-    q('items').innerText.includes('收到赏金 · 5 G') && q('items').innerText.includes('${main.task_id}')`);
-  await evaluate(`q('transferId').value = '${b}'`);
-  await click('#findTransfers button');
-  await check(`q('items').innerText.includes('未查到双方赏金收付') && !q('items').querySelector('.entry')`);
-  await click('#payments');
-  await check(`!q('transferId').value && q('items').childElementCount === 2 && q('historyScope').value === 'event_id'`);
+  await check(`!q('proposal').querySelector('.peerPayments') && q('talk').textContent.includes('1 未读')`);
+  const between = peer => cli(['history', '--payments-with', peer]).items;
+  assert.deepEqual(between(c), [payments[1]]);
+  assert.deepEqual(between(a), [payments[0]]);
+  assert.deepEqual(between(b), []);
+  assert.equal(payments[0].deposit_returned_g, 1);
+  assert.equal(payments[1].publisher_spent_g, 5);
+  assert.equal(payments[1].publisher_refund_g, 0);
   assert.equal(cli(['inbox']).total_unread, 1);
 });

@@ -1,11 +1,10 @@
 import {$, text, money, change, states, workStates, offerStates, accessLabel, taskLabels} from './ui.js';
-import {api, member, run, write} from './runtime.js';
+import {api, member, run} from './runtime.js';
 import {show, childJobs} from './tasks.js';
 import {list} from './listings.js';
 
-export {card, transfer, posting, review, outcome, unfinished, workerDispute, juryCase, attempt, workEntry,
-  balanceSummary, renderClosing, renderEventTask, paymentTransfer, ledgerTransfer, appendChildReviews,
-  currentTaskButton, attemptCard, reviewTime};
+export {card, transfer, posting, review, outcome, unfinished, workerDispute, attempt, workEntry,
+  renderClosing, appendChildReviews, currentTaskButton, attemptCard, reviewTime};
 
 function card(item) {
   const node = document.createElement('button');
@@ -116,21 +115,6 @@ function appendChildReviews(actions, row) {
   actions.append(children);
 }
 
-function juryCase(row) {
-  const node = workEntry(row);
-  if (row.release_at) node.append(text('small', `投票截止 ${row.release_at}（不含）`));
-  const open = text('button', '查阅证据并投票', 'quiet');
-  open.onclick = () => run(() => show(row.task_id, row.attempt_id));
-  const recuse = text('button', '不读证据，回避本案', 'quiet');
-  recuse.onclick = () => {
-    if (!confirm(`确认回避案件 ${row.case_id}？将失去证据访问权和投票权，另抽志愿者补位。不可撤销。`)) return;
-    run(() => write('recuse', {attempt_id: row.attempt_id, case_id: row.case_id}, () => list('jury')));
-  };
-  node.append(text('small', `发布者 ${row.publisher} · 接单者 ${row.worker}`),
-    text('small', `案件 ${row.case_id} · 尝试 ${row.attempt_id}`), open, recuse);
-  return node;
-}
-
 function workerDispute(row) {
   const node = workEntry(row);
   const open = text('button', '核对交付与异议', 'quiet');
@@ -168,7 +152,7 @@ function publisherAmounts(node, row) {
   }
 }
 
-function renderClosing({closing, publisher, task_id, license}) {
+function renderClosing({closing, publisher, license}) {
   const panel = $('closing');
   panel.replaceChildren();
   panel.hidden = !closing;
@@ -183,7 +167,6 @@ function renderClosing({closing, publisher, task_id, license}) {
   } else panel.append(text('small', '未授予成果使用权。'));
   if (closing.budget_id) return;
   closingTransfers(panel, closing.closing_event_id);
-  panel.append(taskTransfersButton(task_id));
 }
 
 function attempt(row) {
@@ -278,58 +261,6 @@ function closingTransfers(node, event_id) {
   node.append(toggle, rows);
 }
 
-function taskTransfersButton(task_id) {
-  const button = text('button', '查此委托各版流水', 'quiet taskTransfers');
-  button.onclick = () => run(() => list('history', 0, {task_id}));
-  return button;
-}
-
-function renderEventTask(row) {
-  const panel = $('eventTask');
-  panel.replaceChildren();
-  panel.hidden = !row;
-  if (!row) return;
-  const node = workEntry(row);
-  node.append(text('span', `${transferActions[row.action]} · v${row.version}`), text('small', `委托 ${row.task_id}`));
-  if (row.attempt_id) node.append(text('small', `尝试 ${row.attempt_id}`));
-  if (row.parent_attempt_id) node.append(text('small', `父尝试 ${row.parent_attempt_id}（独立结算）`));
-  if (row.current_version === row.version) {
-    const open = text('button', '查看本版委托', 'quiet openVersion');
-    open.onclick = () => run(() => show(row.task_id, row.attempt_id, row.version));
-    node.append(open);
-  } else {
-    node.append(text('small', `委托已更新至 v${row.current_version}，此事件属于旧版本。`));
-  }
-  node.append(taskTransfersButton(row.task_id));
-  panel.append(node);
-}
-
-function paymentTransfer(row) {
-  const node = ledgerTransfer(row);
-  const {title, task_id, parent_attempt_id} = row.event_task;
-  node.prepend(text('strong', title), text('small', row.counterparty_id === null ? '公共建设基金' : `${row.available_delta_g > 0 ? '发布者' : '接单者'} ${row.counterparty_id}`),
-    text('small', `委托 ${task_id}` + (parent_attempt_id ? ` · 父尝试 ${parent_attempt_id}` : '')));
-  return node;
-}
-
-function ledgerTransfer(row) {
-  const node = transfer(row);
-  if (row.event_task) {
-    const {action, version, attempt_id} = row.event_task;
-    node.prepend(text('span', `${transferActions[action]} · v${version}` + (attempt_id ? ` · 尝试 ${attempt_id}` : '')));
-  }
-  if (row.deposit_returned_g !== undefined) {
-    node.append(text('span', `另退押 ${money(row.deposit_returned_g)} · 本次结案可用共增加 ${money(row.amount_g + row.deposit_returned_g)}`));
-  } else if (row.publisher_spent_g !== undefined) {
-    node.append(text('span', `本人实付 ${money(row.publisher_spent_g)} · 历史罚押 ${money(row.prior_forfeit_g)} · 本人退款 ${money(row.publisher_refund_g)}`));
-    if (row.sponsored_g) node.append(text('span', `公众追加 ${money(row.sponsored_g)}`));
-  }
-  const open = text('button', '按此事件查流水', 'quiet');
-  open.onclick = () => run(() => list('history', 0, {event_id: row.event_id}));
-  node.append(open);
-  return node;
-}
-
 function transfer(row) {
   const node = text('div', '', 'panel entry');
   let label = kinds[row.kind];
@@ -346,6 +277,3 @@ function transfer(row) {
 const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', forfeit: '押金转赏金',
   forfeit_refund: '退回历史罚押', ubi: '领取基本保障', sponsor: '追加赏金', sponsor_refund: '退回追加赏金',
   bounty_fund: '托管开放悬赏', bounty_pay: '开放悬赏付款', bounty_refund: '开放悬赏退款'};
-const transferActions = {post: '发单出资', sponsor: '追加赏金', cancel: '撤单退款', take: '接单锁押', extend: '延期追加押金',
-  'proxy-extend': '代理延期追加押金',
-  accept: '手动验收', settle: '双方和解', 'award-dispute': '仲裁结案', 'fallback-dispute': '到期兜底', abandon: '主动放弃', 'expire-task': '待接到期', timeout: '超时'};
