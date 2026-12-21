@@ -27,7 +27,7 @@ from yonder.service import execute
 from yonder.genesis import initialize
 from yonder.store import balance, check_database, connect, escrow_balance, utc_now, wallet
 from yonder.transitions import expire_due
-from yonder.validation import PAGE_SIZE
+from yonder.parameters import PAGE_SIZE
 
 SLOW, READERS, WRITERS = 32, 8, 8
 PAUSE_MS = 500

@@ -2,12 +2,7 @@
 
 from .common import ID_CURSORS, REQUEST_KEY, WRITES
 from .domains import BY_ACTION
-from .parameters import PAGE_SIZE
 from .store import Problem
-
-__all__ = ['FIELDS', 'PAGE_SIZE', 'validate']
-
-FIELDS = {action: domain.FIELDS[action] for action, domain in BY_ACTION.items()}
 
 
 def validate(action, data, key):

@@ -10,9 +10,7 @@ from .guild import GuildTest
 
 
 class LibraryParameters(unittest.TestCase):
-    def test_one_owner_for_all_library_operations(self):
-        for action in library.FIELDS:
-            self.assertIs(domains.BY_ACTION[action], library)
+    def test_duplicate_action_registration_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'duplicate action'):
             domains.index(library, library)
 

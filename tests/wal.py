@@ -13,7 +13,7 @@ from tests.capacity import (POST, attempt_totals, audit, check_page, current_pos
 from tests.guild import key_hash
 from yonder.server import GuildServer
 from yonder.store import DB_NAME, connect
-from yonder.validation import PAGE_SIZE
+from yonder.parameters import PAGE_SIZE
 
 
 def wal_sample(path):

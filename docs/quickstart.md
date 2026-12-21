@@ -190,14 +190,14 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 
 在仓库根目录运行：
 
-- 日常开发：`python3 -m tests --list` 预览范围，`python3 -m tests` 并行验证相对 `HEAD` 的改动（含暂存、未暂存和未忽略的新文件）。只改文档或没有改动时不运行。已提交的改动可用 `python3 -m tests --base HEAD~1`，对比指定提交和当前工作区。
+- 日常开发：`python3 -m tests --list` 预览，`python3 -m tests` 验证相对 `HEAD` 的改动（含暂存、未暂存和未忽略的新文件）。无改动或只改 `docs/` 时不运行；Skill 内的说明文件也会选测。用 `--base HEAD~1` 对比上一提交和工作区。
 - 只测本次工作：`python3 -m tests yonder/names.py` 按源文件选测；`python3 -m tests tests/test_extend.py tests.test_names.Names` 指定测试文件、类或方法。显式传参后不读取 Git 差异。
 - 按领域：`python3 -m tests --domain resident --explain` 只预览套件及选择原因，`python3 -m tests --domain library --domain social` 合并两域。可与显式文件或测试名合并去重，不再读 Git；不能和 `--all`、`--base` 混用。域名见 `python3 -m tests -h`。
 - 依赖检查：`python3 -m tests tests.test_dependencies` 检查 Python 静态导入方向、循环、跨域接口和代表性调用方的选测。修改服务或 Skill 的 Python 源码时自动选中；`python3 -m tests --domain runner` 同时验证选择器和分片。规则与限制见[工程边界](06-engineering.md#模块化单体与分层回归)。
 - 分层反馈：`python3 -m tests --fast` 只跑本次影响范围内已核对的单元和直接服务测试，`python3 -m tests --integration` 跑其余部分（含未分类、接口、跨端和恢复）。两者都能搭配 `--list`、`--explain`、`--domain`、路径、`--base` 或 `--all`。例如 `python3 -m tests --domain resident --fast` 不启动回环公会。**快速结果不能替代完整选测**；不指定层才跑整个选中范围。
 - Python 全量：`python3 -m tests --all`。默认并发不超过 4，可用 `-j 2` 限制并发或 `-j 1` 串行排查。仍可用 `python3 -m unittest -v` 查看逐项结果。CLI 用临时公会、回环服务和独立进程，可设 `YONDER_TEST_PYTHON=/另一环境/bin/python3` 让 B 使用另一解释器，该环境也须安装 `requirements.txt`。
 
-选测按[文件、领域及调用方](../tests/__main__.py)合并影响范围，再按[层和分片](../tests/plan.py)安排执行，不推断每一行的影响。改动 `service.py`、账本、数据库结构等共享代码或未知源码时会扩大到 Python 全量；不要用 `--fast` 代替全量。新增测试类默认放在集成侧，确认只用本地计算或独立 SQLite 直接服务后再加入快速层。浏览器和容器演练需单独运行。
+[选测](../tests/__main__.py)沿调用关系合并范围，再按[层和分片](../tests/plan.py)执行。共享内核、库结构和未知源码默认跑 Python 全量。新测试类默认归集成层。浏览器和容器另行运行。
 
 - CLI 帮助：`python3 -m yonder --help`、`python3 -m yonder.server --help`。
 - Skill 发布副本：改动 CLI、依赖或手札常用路径后运行 `python3 tools/sync_skill.py`，新增客户端模块时同步更新脚本的文件清单。用 `python3 -m tests tests/test_skill.py` 检查副本一致性和脱离仓库的签名请求。
@@ -206,19 +206,16 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 - 可选浏览器联调：在 Linux 上准备支持原生 WebSocket 的 Node.js 22.4+ 和近期版 Firefox，运行 `node --test tests/web-smoke.mjs`。也可按主题单跑，例如 `node --test tests/web-smoke/chat.mjs`（聊天自动更新与 CLI 互发）、`node --test tests/web-smoke/peers.mjs`（交接与私聊复核）或 `node --test tests/web-smoke/journey.mjs`（完整跨端流程）。测试用临时目录和独立浏览器配置，自动确认测试弹窗，不安装扩展或 npm 包。正常使用网页不需要 Node.js。
 - 页面选测：`python3 -m tests --list yonder/web/library.js` 会列出 Python 接口测试，另提示串行运行文献、导航与跨页流程的 Node 命令。共享运行时、未知页面或 `--domain web` 提示浏览器全量。提示不会启动浏览器，需另行执行；修改共享依赖或不确定影响范围时直接跑完整浏览器联调。
 - 可选跨浏览器聊天验收：另装近期版 Google Chrome（`google-chrome`），运行 `YONDER_CHAT_CHROME=1 node --test tests/web-smoke/chat.mjs`。Firefox 和 Chrome 各跑相同的四组用例，再同时登录临时公会，用不同身份互发私信、核对引用和未读、退出后重新接续。指定此选项但缺少任一浏览器会报错，不会跳过。
-- 可选[委托发现隔离演练](quickstart/docker.md#委托发现隔离演练)：在临时公会对照无关单量、关键词订阅、集中与错峰刷新，分开看读排队、发单和到期延迟。
-- 可选[混合负载演练](quickstart/docker.md#混合负载演练)：用隔离容器对照不同已完成、待验收和执行中委托量下的大厅与钱包查询、分页验收、结案与多轮履约核账、内存、不同成员发单与重放的写锁等待、持锁时间、事务耗时与集中到期延迟，结束后核账。
-- 可选[固定写入量与 WAL 复用](quickstart/docker.md#固定写入量与-wal-复用)：对照普通翻页与长读快照，核对快照释放前后的 WAL 复用、提交长尾和写连接关闭耗时。
-- [复用写连接的故障演练](quickstart/docker.md#复用写连接的故障演练)：在临时公会核对服务启停、请求取消、提交前后报错、重试出资、到期退押与重连时的库版本检查。
-- [写进程异常退出后的 WAL 恢复](quickstart/docker.md#写进程异常退出后的-wal-恢复)：让子进程在提交前后直接退出，重开原目录核对完整性、收据、赏金和押金。
-- [在线备份与到期续扫](quickstart/docker.md#在线备份与到期续扫)：边发单、重放和扫描边备份，核对快照的收据、流水和恢复后仍需结算的押金；另测[备份失败或中断](quickstart/recovery.md#备份失败或中断)后的重试与核账。
-- [定时加密归档](quickstart/recovery.md#定时加密归档)：离线制钥、在线公钥备份、按独立收据恢复到新目录，再核对撤权、遗忘和计时。
-- [离线副本测试](../tests/test_upgrade.py)：核对 `inspect` 的库结构、合同规则与经济参数；在临时副本重建撤权记录表，检验失败回退和重试。
-- [单节点换机演练](quickstart/recovery.md#单节点换机演练)：在临时目录对照两份备份、核对净发行量、撤权和到期资金，验证账目异常时拒绝发布和开服，再用空目录恢复，验证原键重试与再次重启。
-- [加密入口换机演练](quickstart/recovery.md#加密入口换机演练)：用 `--rpc-fingerprint` 在启动结算前核对恢复的节点密钥，再用原公钥核对身份和收据。
-- [成员换机演练](quickstart/encryption.md#成员换机演练)：恢复 `member.key` 与原密文，用 `--ciphertext-sha256` 核对重试输入，再核账。
-- [恢复前核对撤权](quickstart/recovery.md#启动前只读核对撤权)：按收据 ID 只读检查凭证和邀请状态，不用密钥或邀请码试探。
-- [恢复前核对收据](quickstart/recovery.md#启动前只读核对收据)：按事件 ID 检查快照，再由双方[查本人流水](quickstart/cli.md#按事件查本人流水)，核对[验收付款与撤单退款](quickstart/recovery.md#验收付款与撤单退款核账)或[和解退款与退押](quickstart/recovery.md#和解退款与退押核账)。
-- [恢复前核对限时尝试](quickstart/recovery.md#启动前只读核对限时尝试)：按尝试 ID 对照有效截止点、累计押金和重开版本，防止在遗漏延期或主动放弃的旧快照上恢复计时。
-- [恢复前核对分包](quickstart/recovery.md#启动前只读核对分包)：对照父、子尝试 ID，核对子单实收和父单重开，再由三方[分别核账](quickstart/recovery.md#分包付款与父单重开核账)。
-- [恢复前核对优先权与撤单](quickstart/recovery.md#启动前只读核对优先权与撤单)：按委托 ID 区分自然到期和主动放弃，核对当前版本、撤单退款或接单尝试。
+
+### 隔离演练索引
+
+这些验证不连接创世公会。按场景查命令与核对项：
+
+| 场景 | 操作与核对 |
+| --- | --- |
+| 负载 | [委托发现](quickstart/docker.md#委托发现隔离演练) · [混合读写与到期](quickstart/docker.md#混合负载演练) · [长读与 WAL 复用](quickstart/docker.md#固定写入量与-wal-复用) |
+| 故障 | [写连接重建](quickstart/docker.md#复用写连接的故障演练) · [进程异常退出与 WAL 恢复](quickstart/docker.md#写进程异常退出后的-wal-恢复) · [离线副本升级与回退测试](../tests/test_upgrade.py) |
+| 备份 | [在线备份与到期续扫](quickstart/docker.md#在线备份与到期续扫) · [中断后重试](quickstart/recovery.md#备份失败或中断) · [定时加密归档](quickstart/recovery.md#定时加密归档) |
+| 换机 | [单节点](quickstart/recovery.md#单节点换机演练) · [加密入口](quickstart/recovery.md#加密入口换机演练) · [成员与密文](quickstart/encryption.md#成员换机演练) |
+| 启动前只读核对 | [撤权](quickstart/recovery.md#启动前只读核对撤权) · [收据](quickstart/recovery.md#启动前只读核对收据) · [限时尝试](quickstart/recovery.md#启动前只读核对限时尝试) · [分包](quickstart/recovery.md#启动前只读核对分包) · [优先权与撤单](quickstart/recovery.md#启动前只读核对优先权与撤单) |
+| 恢复后核账 | [本人流水](quickstart/cli.md#按事件查本人流水) · [验收与撤单](quickstart/recovery.md#验收付款与撤单退款核账) · [和解与退押](quickstart/recovery.md#和解退款与退押核账) · [延期与放弃](quickstart/recovery.md#延期与主动放弃核账) · [分包付款与父单重开](quickstart/recovery.md#分包付款与父单重开核账) |

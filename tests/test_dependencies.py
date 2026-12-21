@@ -64,7 +64,3 @@ class Dependencies(unittest.TestCase):
                 target = 'tests.test_' + required
                 self.assertTrue(any(target == t or target.startswith(t + '.') for t in selected), target)
                 self.assertFalse(any(t.split('.')[1] == 'test_' + unrelated for t in selected), unrelated)
-
-    def test_shared_and_unclassified_sources_stay_conservative(self):
-        for module in ('kernel', 'store', 'snapshots', 'genesis', 'audit', 'unknown'):
-            self.assertEqual(runner.affected([f'yonder/{module}.py']), runner.ALL)

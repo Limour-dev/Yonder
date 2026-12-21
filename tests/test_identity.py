@@ -13,10 +13,10 @@ from unittest.mock import patch
 from tests.client import ClientCase
 from yonder import __main__ as cli
 from yonder.common import WRITES, encode
+from yonder.domains import BY_ACTION
 from yonder.identity import Member, b64
 from yonder.sessions import READ_ACTIONS, ReadSessions, TTL
 from yonder.store import connect
-from yonder.validation import FIELDS
 
 
 class Identity(ClientCase):
@@ -174,7 +174,7 @@ class Identity(ClientCase):
         return 'Bearer ' + result['access_token']
 
     def test_session_requires_signed_opt_in_and_never_authorizes_writes(self):
-        self.assertEqual(READ_ACTIONS, FIELDS.keys() - WRITES)
+        self.assertEqual(READ_ACTIONS, BY_ACTION.keys() - WRITES)
         opt_in = {'read_session': True}
         self.assertEqual(self.request(self.proof('A', 'me', {}), 'me', opt_in)[0], 401)
         self.assertNotIn('access_token', self.cli('A', 'me'))

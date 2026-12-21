@@ -68,7 +68,7 @@ class Selection(unittest.TestCase):
                           'tests.test_server', 'tests.test_timed', 'tests.test_service', 'tests.test_attempts',
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'})
 
-    def test_command_consumers_and_shipped_sources(self):
+    def test_command_consumers(self):
         for name, required, unrelated in (
             ('social', 'tests.test_presence.LiveClients', 'tests.test_crypto'),
             ('tasks', 'tests.test_crypto', 'tests.test_memory.MemoryCLI'),
@@ -76,10 +76,7 @@ class Selection(unittest.TestCase):
             ('member', 'tests.test_names.NameCLI', 'tests.test_presence.TemporaryDM'),
         ):
             source = f'yonder/cli_{name}.py'
-            copy = 'skills/yonder/scripts/' + source
             selected = runner.affected([source])
-            self.assertEqual(selected, runner.affected([copy]))
-            self.assertEqual(selected, runner.affected([source, copy]))
             fast = plan.partition(selected, 'fast')
             self.assertIn('tests.test_cli_units.' + name.title(), fast)
             self.assertIn('tests.test_skill.Bundle', fast)
@@ -190,9 +187,7 @@ class Selection(unittest.TestCase):
                              runner.affected(['yonder/inspection.py']))
         self.assertEqual(runner.affected(['skills/yonder/scripts/yonder/secret_files.py']), runner.ALL)
 
-    def test_domain_calls_and_kernel_scope(self):
-        for module in ('kernel', 'access', 'domains', 'validation', 'parameters'):
-            self.assertEqual(runner.affected([f'yonder/{module}.py']), runner.ALL)
+    def test_library_and_memory_boundaries(self):
         library = runner.affected(['yonder/library.py'])
         self.assertLessEqual({'tests.test_library_boundary', 'tests.test_skill.LibrarySkill',
                               'tests.test_identity', 'tests.test_resident.Listener.test_listener_discussion_notices',
@@ -219,8 +214,6 @@ class Selection(unittest.TestCase):
         self.assertIn('yonder/task_state.py -> yonder/wait_sources.py', reasons['tests.test_server'])
         self.assertIn('yonder/disputes.py -> yonder/board.py',
                       runner.reasons(['yonder/disputes.py'])['tests.test_opportunities'])
-        for path in ('yonder/settlement.py', 'yonder/cases.py'):
-            self.assertEqual(runner.affected([path]), runner.ALL)
 
     def test_shared_or_unknown_code_expands_scope(self):
         audited = ('yonder/income.py', 'yonder/fund.py', 'yonder/delegation.py', 'yonder/bounties.py', 'yonder/moderation.py')
@@ -229,17 +222,14 @@ class Selection(unittest.TestCase):
         for path in audited:
             self.assertLessEqual({'tests.test_backup.BackupPublication', 'tests.test_recovery.NodeRecovery'},
                                  runner.affected([path]), path)
-        for path in ('yonder/schema.sql', 'yonder/service.py', 'yonder/audit.py', 'yonder/audit_checks.py',
-                     'yonder/audit_disputes.py', 'yonder/audit_eligibility.py', 'yonder/audit_execution.py',
-                     'yonder/audit_restrictions.py',
-                     'yonder/arbitration.py', 'yonder/transitions.py', 'yonder/new.py'):
+        for path in ('yonder/schema.sql', 'yonder/service.py', 'yonder/codes.py', 'yonder/common.py',
+                     'yonder/secret_files.py', 'yonder/kernel.py', 'yonder/access.py', 'yonder/domains.py',
+                     'yonder/validation.py', 'yonder/parameters.py', 'yonder/store.py', 'yonder/genesis.py',
+                     'yonder/snapshots.py', 'yonder/audit.py', 'yonder/audit_checks.py', 'yonder/audit_disputes.py',
+                     'yonder/audit_eligibility.py', 'yonder/audit_execution.py', 'yonder/audit_restrictions.py',
+                     'yonder/arbitration.py', 'yonder/transitions.py', 'yonder/cases.py', 'yonder/settlement.py',
+                     'yonder/new.py'):
             self.assertEqual(runner.affected([path, 'tests/client.py']), runner.ALL)
-
-    def test_tracked_and_untracked_paths(self):
-        with patch.object(runner.subprocess, 'check_output', side_effect=[
-                b'yonder/names.py\0docs/with space.md\0', b'tests/test_new.py\0']):
-            self.assertEqual(runner.changed('HEAD'),
-                             {'yonder/names.py', 'docs/with space.md', 'tests/test_new.py'})
 
     def test_host_policy_and_adapters(self):
         base = 'skills/yonder/scripts/residency/'
@@ -277,9 +267,11 @@ class Selection(unittest.TestCase):
 
     def test_new_deleted_and_renamed_paths(self):
         with patch.object(runner.subprocess, 'check_output', side_effect=[
-                b'yonder/names.py\0yonder/memory.py\0', b'tests/test_new.py\0']) as git, \
+                b'yonder/names.py\0yonder/memory.py\0docs/with space.md\0', b'tests/test_new.py\0']) as git, \
                 patch.dict(runner.MODULES, {'tests/test_new.py': 'tests.test_new'}):
-            selected = runner.affected(runner.changed('HEAD~1'))
+            paths = runner.changed('HEAD~1')
+            self.assertEqual(paths, {'yonder/names.py', 'yonder/memory.py', 'docs/with space.md', 'tests/test_new.py'})
+            selected = runner.affected(paths)
             self.assertIn('--no-renames', git.call_args_list[0].args[0])
             self.assertLessEqual({'tests.test_names', 'tests.test_memory', 'tests.test_new'}, selected)
         for deleted in ('tests/test_gone.py', 'yonder/removed.py', 'skills/yonder/scripts/unknown.py'):
@@ -299,6 +291,10 @@ class Planning(unittest.TestCase):
 
     def test_impact_and_layer_names_exist(self):
         names = set.union(*runner.IMPACT.values()) | plan.FAST
+        for path in runner.CALLERS:
+            targets = runner.affected([path])
+            self.assertTrue(targets - {'tests.test_dependencies'}, path)
+            names.update(targets)
         for target in names - runner.ALL:
             self.assertTrue(self.ids([target]), target)
         for domain in runner.DOMAINS:

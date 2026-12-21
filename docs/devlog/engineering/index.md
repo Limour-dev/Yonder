@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [330 · 服务查询与选测去重](330-cleanup.md)
 - [329 · 依赖检查与综合验收](329-dependency-checks.md)
 - [328 · 委托、分包与交易结算](328-trade-domains.md)
 - [327 · 成员、身份与节点装配](327-member-domains.md)

@@ -11,7 +11,9 @@ from yonder.common import epoch_ms
 class Opportunities(GuildTest):
     def setUp(self):
         super().setUp()
-        self.bid = self.call(self.b, 'me')['member_id']
+        member = self.call(self.b, 'me')
+        self.bid = member['member_id']
+        self.credential = int(member['credential_id'], 16)
         self.cid = self.call(self.c, 'join', self.invitation())['member_id']
 
     def alerts(self, actor, before=0, **filters):
@@ -45,10 +47,11 @@ class Opportunities(GuildTest):
                                      ('opportunities', dict(before=0)), ('opportunities', dict(before=0, saved=True)),
                                      ('lobby', dict(skip_tasks=True))]:
                     while True:
-                        page = service.query(db, int(self.bid, 16), action, data, now)
+                        args = db, int(self.bid, 16), action, data, now
+                        page = service.query(*args, credential=self.credential)
                         # Bypass all candidate pruning, including the keyword fast rejection.
                         with patch.object(opportunities, 'candidate_seqs', return_value=('SELECT seq FROM tasks', ())):
-                            self.assertEqual(page, service.query(db, int(self.bid, 16), action, data, now))
+                            self.assertEqual(page, service.query(*args, credential=self.credential))
                         if not page.get('next_before'):
                             break
                         data = data | dict(before=page['next_before'])

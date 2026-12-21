@@ -28,7 +28,7 @@ from yonder.genesis import initialize
 from yonder.snapshots import check_snapshot
 from yonder.store import connect, utc_now
 from yonder.transport import encrypted_request, request
-from yonder.validation import PAGE_SIZE
+from yonder.parameters import PAGE_SIZE
 from yonder.waiting import MAX_WAITS, PER_MEMBER
 
 

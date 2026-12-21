@@ -35,19 +35,9 @@ def account(db, actor, now):
     }
 
 
-def with_account(db, actor, action, data, now, query):
-    params = data.copy()
-    del params['with_account']
-    funds = wallet(db, actor)
-    result = query(db, actor, action, params, now, funds)
-    return result | {'account': account(db, actor, now), 'wallet': funds}
-
-
 def query(db, actor, action, data, now, task_page, *, credential):
     identity = account(db, actor, now)
     if action == 'me':
-        if credential is None:  # Internal summaries do not have a signing credential.
-            return identity
         identity['credential_id'] = credential
         recovery = db.execute('SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL',
                               (actor,)).fetchone()

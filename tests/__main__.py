@@ -69,11 +69,6 @@ DISPUTE_CLI = {
     'tests.test_cli.TwoClients.test_arbitration_replacement_and_appeal_restore',
     'tests.test_cli.TwoClients.test_fallback_cli_duration_and_restart_guard_without_panel',
 }
-SUBCONTRACT = {
-    'tests.test_subcontract',
-    'tests.test_backup.SubcontractRecovery',
-    'tests.test_cli.TwoClients.test_subcontract_after_snapshot_and_parent_abandonment',
-}
 # The projections observed by audit.verify also gate snapshot publication and restart.
 AUDIT = {'tests.test_outages', 'tests.test_audit', 'tests.test_upgrade', 'tests.test_discussion_storage', 'tests.test_backup.BackupPublication', 'tests.test_recovery.NodeRecovery'}
 # Public task pages and transactions are also exercised through real clients,
@@ -91,20 +86,15 @@ TRADE = CONTRACTS | AUDIT | SKILL_TASKS | {
 # and audit modules gate recovery across domains and default to all.
 IMPACT = {
     'tests/dependencies.py': {'tests.test_dependencies'},
-    'yonder/history.py': {'tests.test_collective.ReadingPack', 'tests.test_attempts', 'tests.test_income'},
-    **{f'yonder/{name}.py': ALL for name in ('store', 'genesis', 'snapshots')},
-    'yonder/codes.py': ALL,  # Persisted enums affect writes, partial indexes, projections and replay.
-    **{f'yonder/{name}.py': ALL for name in ('kernel', 'access', 'domains', 'validation', 'parameters', 'common', 'secret_files')},
     'skills/yonder/yonder': {'tests.test_skill', 'tests.test_resident.InstalledResident'},
     'skills/yonder/scripts/run.py': {*BUNDLE, 'tests.test_resident'},
     **{f'skills/yonder/{name}': {'tests.test_skill', 'tests.test_resident'} for name in (
         'scripts/resident.py', 'scripts/wake_if.py', 'scripts/pi_web.py', 'references/resident.md',
         'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')},
     **{f'skills/yonder/scripts/residency/{name}.py': {'tests.test_resident', 'tests.test_skill.SkillEntry'}
-       for name in ('__init__', 'settings', 'harness', 'clock', 'positions', 'listener')},
+       for name in ('__init__', 'listener')},
     'skills/yonder/scripts/residency/policy.py': {'tests.test_wake_policy'},
     'tools/sync_skill.py': BUNDLE,
-    'tests/field_capture.py': {'tests.test_fieldtrial'},
     'tests/fieldtrial.py': {'tests.test_fieldtrial'},
     'tests/reading_pack.py': {'tests.test_collective'},
     'yonder/moderation.py': {*AUDIT, 'tests.test_market', 'tests.test_discussions', 'tests.test_fund',
@@ -114,22 +104,11 @@ IMPACT = {
         'tests.test_skill.DiscoverySkill.test_find_identical_titles_by_keyword_and_resume_without_cache',
         'tests.test_crypto.PrivateBodies.test_sealed_evidence_rejected_even_inside_encrypted_rpc',
     },
-    **{f'yonder/{name}.py': TRADE for name in ('board', 'contracts', 'task_state', 'economy')},
-    # Case timers and settlement run inside the shared transition/expiry path.
-    'yonder/cases.py': ALL,
-    'yonder/settlement.py': ALL,
-    'yonder/disputes.py': CONTRACTS | AUDIT | DISPUTE_CLI | {
-        'tests.test_backup.OutcomeRecovery', 'tests.test_crypto.PrivateBodies',
-        'tests.test_service', 'tests.test_identity', 'tests.test_members', 'tests.test_server',
-        'tests.test_cli.TwoClients.test_review_expiry_after_snapshot_and_replay'},
+    'yonder/board.py': TRADE,
+    'yonder/contracts.py': TRADE,
     'yonder/delegation.py': {*AUDIT, 'tests.test_arbitration', 'tests.test_market', 'tests.test_fund', 'tests.test_extend',
                              'tests.test_delegation', 'tests.test_subcontract', 'tests.test_identity'},
     'yonder/bounties.py': {*AUDIT, 'tests.test_market', 'tests.test_income', 'tests.test_identity'},
-    'yonder/income.py': {*AUDIT, 'tests.test_market', 'tests.test_income', 'tests.test_fund', 'tests.test_dispute', 'tests.test_arbitration',
-                         'tests.test_abandon', 'tests.test_service', 'tests.test_identity',
-                         *DISPUTE_CLI, *SUBCONTRACT,
-                         'tests.test_cli.TwoClients.test_review_expiry_after_snapshot_and_replay'},
-    'yonder/fund.py': {*AUDIT, 'tests.test_fund', 'tests.test_income', 'tests.test_arbitration', 'tests.test_cancel', 'tests.test_identity'},
     'yonder/memory.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_service', 'tests.test_identity',
                          'tests.test_resident.InstalledResident', 'tests.test_skill.MemorySkill', 'tests.test_skill.SkillInstallation'},
     # wake also checks disabled memory when no owner is configured.
@@ -140,56 +119,26 @@ IMPACT = {
     'yonder/brief.py': BUNDLE | {'tests.test_cli', 'tests.test_cli_units', 'tests.test_wait_client'},
     'yonder/library.py': {'tests.test_library', 'tests.test_library_boundary', 'tests.test_article_relations',
                           'tests.test_discussions', 'tests.test_discussion_inbox', 'tests.test_discussion_storage',
-                          'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_cooperation',
+                          'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_cooperation',
                           'tests.test_identity', 'tests.test_skill.LibrarySkill', 'tests.test_spaces.Experiments',
                           'tests.test_resident.Listener.test_listener_discussion_notices',
                           'tests.test_server.LongPolling.test_listener_discussion_only_personal_pending_posts',
                           'tests.test_peers.Handoffs.test_reading_a_source_still_requires_its_own_grant',
                           'tests.test_memory.Memory.test_owner_only_no_public_index_or_payload_receipt'},
-    'yonder/discussion_inbox.py': {'tests.test_discussion_inbox', 'tests.test_discussions', 'tests.test_article_relations', 'tests.test_discussion_storage',
-                                   'tests.test_skill.LibrarySkill.test_discussion_notices_across_skill_and_cli',
-                                   'tests.test_cli.TwoClients.test_discussion_notice_pages_and_explicit_prefix_after_restart',
-                                   'tests.test_server.LongPolling.test_listener_discussion_only_personal_pending_posts',
-                                   'tests.test_resident.Listener.test_listener_discussion_notices',
-                                   'tests.test_identity', 'tests.test_service', 'tests.test_social'},
+    'yonder/discussion_inbox.py': {'tests.test_social'},
     **{f'yonder/{name}.py': {*SOCIAL, 'tests.test_cli', 'tests.test_identity', 'tests.test_skill'}
        for name in ('polls', 'peer_review', 'handoffs', 'experiments', 'windows', 'work_items')},
-    'yonder/social.py': {*SOCIAL, 'tests.test_discussion_inbox', 'tests.test_article_relations', 'tests.test_server', 'tests.test_skill', 'tests.test_attempts', 'tests.test_service',
-                         'tests.test_cli', 'tests.test_identity', 'tests.test_fieldtrial', 'tests.test_resident.InstalledResident'},
-    'yonder/spaces.py': {*SOCIAL, 'tests.test_cli', 'tests.test_identity', 'tests.test_skill', 'tests.test_server'},
+    'yonder/social.py': {'tests.test_discussion_inbox', 'tests.test_article_relations', 'tests.test_attempts',
+                         'tests.test_fieldtrial', 'tests.test_resident.InstalledResident'},
+    'yonder/spaces.py': {'tests.test_server'},
     # Eligibility and labels are also reconstructed from the original post during recovery.
-    'yonder/opportunities.py': CONTRACTS | SERVER | AUDIT | {'tests.test_service'},
+    'yonder/opportunities.py': CONTRACTS | SERVER | AUDIT,
     'tests/discovery_load.py': {'tests.test_capacity.DiscoveryLoad', 'tests.test_opportunities'},
     'tests/backup.py': {'tests.test_backup', 'tests.test_capacity'},
     'tests/wal.py': {'tests.test_wal', 'tests.test_capacity'},
-    'tests/capacity.py': {'tests.test_backup', 'tests.test_wal', 'tests.test_capacity',
-                          'tests.test_server', 'tests.test_timed', 'tests.test_service', 'tests.test_attempts',
+    'tests/capacity.py': {'tests.test_server', 'tests.test_timed', 'tests.test_service', 'tests.test_attempts',
                           'tests.test_extend', 'tests.test_abandon', 'tests.test_names.Names'},
-    'yonder/attempts.py': {
-        'tests.test_attempts',
-        'tests.test_timed.Timed.test_communication_silence_does_not_change_contract_or_credit',
-        'tests.test_crypto.PrivateBodies.test_member_recovery_and_sealed_retry',
-        'tests.test_skill.SubcontractSkill',
-        'tests.test_skill.Bundle.test_review_window_uses_expiry_not_rounded_seconds',
-        'tests.test_resident.InstalledResident.test_subcontract_across_skill_replacement',
-        'tests.test_fieldtrial',
-        'tests.test_income',
-        'tests.test_fund',
-        *SUBCONTRACT,
-        'tests.test_backup.OnlineBackup',
-        'tests.test_wal',
-        'tests.test_dispute',
-        'tests.test_arbitration',
-        *SOCIAL,
-        'tests.test_backup.OutcomeRecovery',
-        'tests.test_backup.AttemptRecovery',
-        'tests.test_backup.PriorityRecovery',
-        'tests.test_recovery',
-        'tests.test_service',
-        'tests.test_rotate.RotateCLI',
-        *DISPUTE_CLI,
-        'tests.test_cli.TwoClients.test_review_expiry_after_snapshot_and_replay',
-    },
+    'yonder/attempts.py': {'tests.test_recovery'},
     'yonder/names.py': {'tests.test_names', 'tests.test_service', 'tests.test_outages', 'tests.test_members',
                         'tests.test_social', 'tests.test_identity'},
     'yonder/members.py': SERVER | AUDIT | {'tests.test_members', 'tests.test_service', 'tests.test_market'},
@@ -197,28 +146,18 @@ IMPACT = {
                                             'tests.test_names', 'tests.test_market', 'tests.test_arbitration',
                                             'tests.test_opportunities', 'tests.test_library', 'tests.test_server',
                                             'tests.test_capacity.DiscoveryLoad'},
-    'yonder/endpoints.py': SERVER,
-    'yonder/inspection.py': SERVER | AUDIT | {'tests.test_arbitration', 'tests.test_cancel', 'tests.test_market'},
-    'yonder/rpc.py': SERVER,
-    'yonder/limits.py': SERVER,
-    'yonder/sealed.py': SERVER,
-    'yonder/identity.py': SERVER,
+    'yonder/inspection.py': AUDIT | {'tests.test_arbitration', 'tests.test_cancel', 'tests.test_market'},
+    **{f'yonder/{name}.py': SERVER for name in
+       ('server', 'rpc', 'limits', 'sealed', 'identity', 'sessions', 'writer', 'waiting')},
     'requirements.txt': SERVER,
-    'yonder/__main__.py': CLI_SHARED,
-    'yonder/client_rpc.py': CLI_SHARED,
     'yonder/cli_credentials.py': CLI_COMMANDS['member'],
-    'yonder/cli_request.py': CLI_SHARED,
-    'yonder/cli_output.py': CLI_SHARED,
+    **{f'yonder/{name}.py': CLI_SHARED for name in ('__main__', 'client_rpc', 'cli_request', 'cli_output')},
     'yonder/client_paths.py': CLIENTS,
     'yonder/transport.py': CLIENTS | {'tests.test_server'},
     'yonder/wait_client.py': {'tests.test_wait_client', 'tests.test_resident', 'tests.test_skill.Bundle', 'tests.test_skill.SkillEntry'},
     **{f'yonder/cli_{name}.py': suites for name, suites in CLI_COMMANDS.items()},
     'yonder/archive.py': {'tests.test_archive', 'tests.test_backup.BackupPublication'},
-    'yonder/server.py': SERVER,
     'yonder/ownership.py': SERVER | AUDIT,
-    'yonder/sessions.py': SERVER,
-    'yonder/writer.py': SERVER,
-    'yonder/waiting.py': SERVER,
     'yonder/wait_sources.py': {'tests.test_presence', 'tests.test_identity', 'tests.test_server.LongPolling',
                                'tests.test_wait_client', 'tests.test_resident.Listener',
                                'tests.test_spaces.BackupInvitations.test_wait_rechecks_membership_even_after_a_public_hit'},
@@ -236,8 +175,7 @@ IMPACT = {
 }
 
 
-# Domain entry points use the same impact rules as file changes. Keep the
-# existing conservative suites while each domain's callers are being isolated.
+# Domain entry points use the same impact rules as file changes.
 DOMAINS = {
     'resident': {'skills/yonder/scripts/resident.py', 'skills/yonder/scripts/residency/policy.py'},
     'skill': {'tools/sync_skill.py', 'skills/yonder/scripts/run.py'},
@@ -257,12 +195,10 @@ DOMAINS = {
     'runner': {'tests/test_runner.py', 'tests/test_dependencies.py'},
 }
 
-# Always follow shipped copies back to the source, even for shared/unknown code.
-SKILL_COPIES = {f'skills/yonder/scripts/{path}': {path} for path in SKILL_FILES}
-# Additional reverse edges, not replacements for IMPACT. A caller may itself
-# have callers. Test modules also select their own tests.
+# Follow callers transitively. IMPACT only adds suites not covered by callers.
+# A shipped copy always leads back to its source, including shared/unknown code.
 CALLERS = {
-    **SKILL_COPIES,
+    **{f'skills/yonder/scripts/{path}': {path} for path in SKILL_FILES},
     'skills/yonder/scripts/residency/policy.py': {'skills/yonder/scripts/residency/settings.py',
                                                  'skills/yonder/scripts/residency/clock.py'},
     'skills/yonder/scripts/residency/settings.py': {'skills/yonder/scripts/residency/harness.py'},
@@ -317,8 +253,8 @@ def direct(path):
         return {'tests.test_cli.Web'}
     if path in IMPACT:
         return IMPACT[path]
-    if path in SKILL_COPIES:
-        return set()  # The source also selects Bundle's equality check.
+    if path in CALLERS:
+        return set()  # Covered entirely by the caller paths below.
     if path in ('skills/yonder/scripts/guide.py', 'skills/yonder/scripts/scene.py'):
         return BUNDLE
     if path.startswith('skills/yonder/scripts/'):

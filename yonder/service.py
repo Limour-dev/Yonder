@@ -5,7 +5,7 @@ from functools import partial
 from . import access, board, dashboard, kernel, members, opportunities
 from .domains import BY_ACTION, TRANSIENT
 from .parameters import PAGE_SIZE
-from .store import utc_now
+from .store import utc_now, wallet
 from .validation import validate
 
 
@@ -42,12 +42,21 @@ def page(db, sql, params, *, cursor='seq', limit=None):
     return {'items': rows[:limit], 'next_before': more}
 
 
-def query(db, actor, action, data, now, funds=None, *, credential=None):
-    if data.get('with_account'):
-        return dashboard.with_account(db, actor, action, data, now, query)
+def query(db, actor, action, data, now, *, credential):
     domain = BY_ACTION[action]
     if domain is dashboard:
         return dashboard.query(db, actor, action, data, now, board.task_page, credential=credential)
+
+    # Reuse the same wallet for eligibility and the optional account header.
+    funds = None
+    if data.get('with_account'):
+        data = data.copy()
+        del data['with_account']
+        funds = wallet(db, actor)
     if domain in (board, opportunities):
-        return domain.query(db, actor, action, data, now, page, funds=funds)
-    return domain.query(db, actor, action, data, now, page)
+        result = domain.query(db, actor, action, data, now, page, funds=funds)
+    else:
+        result = domain.query(db, actor, action, data, now, page)
+    if funds is not None:
+        return result | {'account': dashboard.account(db, actor, now), 'wallet': funds}
+    return result

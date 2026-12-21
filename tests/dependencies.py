@@ -48,7 +48,7 @@ LOWER = {
 # Explicit callers, not a list of entire domains allowed to import one another.
 PORTS = {
     'access': {'members': 'register', 'moderation': 'REQUIRED officer enforce'},
-    'service': {'members': 'mutate_authenticated', 'dashboard': 'query with_account',
+    'service': {'members': 'mutate_authenticated', 'dashboard': 'account query',
                 'board': 'task_page', 'opportunities': ''},
     'server': {'presence': 'Presence', 'transitions': 'expire_due'},
     'dashboard': {

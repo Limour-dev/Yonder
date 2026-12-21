@@ -13,7 +13,7 @@ from unittest.mock import patch
 from tests.capacity import POST, TIMERS, TimedLock, audit, seed, seed_timers, summary, writer_session
 from tests.guild import key_hash
 from yonder import server, service, snapshots, store, transitions
-from yonder.validation import PAGE_SIZE
+from yonder.parameters import PAGE_SIZE
 
 
 def online_copy(directory, target, started):

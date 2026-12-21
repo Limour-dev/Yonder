@@ -1,7 +1,7 @@
 import sqlite3
 
 from tests.contracts import ContractCase, DUE, DURATION, at
-from tests.guild import NOW, POST
+from tests.guild import POST
 from yonder.store import connect
 
 

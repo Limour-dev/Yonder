@@ -5,7 +5,6 @@ from unittest.mock import patch
 
 from tests.contracts import ContractCase, DURATION, POST, at
 from yonder import settlement
-from yonder.domains import BY_ACTION
 from yonder.parameters import PAGE_SIZE
 from yonder.snapshots import backup
 from yonder.store import Problem
@@ -15,20 +14,19 @@ from yonder.validation import validate
 class TradeParameters(unittest.TestCase):
     def test_field_variants_stay_local_to_each_request(self):
         ident = '0000000000000001'
-        for action, owner, data, extra, code in (
-            ('post', 'contracts', POST | dict(parent_attempt_id=ident), dict(budget_id=ident), 'invalid_fields'),
-            ('take', 'contracts', dict(task_id=ident, version=1), dict(review_seconds=259201), 'invalid_integer'),
-            ('list', 'board', dict(before=0, min_reward_g=0), dict(sample=PAGE_SIZE + 1), 'invalid_integer'),
-            ('list', 'board', dict(before=0, parent_attempt_id=ident), dict(tags=['x']), 'invalid_fields'),
-            ('reviews', 'attempts', dict(before=0, parent_attempt_id=ident), dict(closed=True), 'invalid_fields'),
-            ('delegate', 'delegation', dict(attempt_id=ident, agent_id=ident, permission='submit', duration_seconds=1),
+        for action, data, extra, code in (
+            ('post', POST | dict(parent_attempt_id=ident), dict(budget_id=ident), 'invalid_fields'),
+            ('take', dict(task_id=ident, version=1), dict(review_seconds=259201), 'invalid_integer'),
+            ('list', dict(before=0, min_reward_g=0), dict(sample=PAGE_SIZE + 1), 'invalid_integer'),
+            ('list', dict(before=0, parent_attempt_id=ident), dict(tags=['x']), 'invalid_fields'),
+            ('reviews', dict(before=0, parent_attempt_id=ident), dict(closed=True), 'invalid_fields'),
+            ('delegate', dict(attempt_id=ident, agent_id=ident, permission='submit', duration_seconds=1),
              dict(add_deposit_g=1), 'invalid_fields'),
-            ('history', 'economy', dict(before=0, payments=True), dict(task_id=ident), 'invalid_fields'),
-            ('propose', 'disputes', dict(attempt_id=ident, after_id=ident, publisher_refund_g=0),
+            ('history', dict(before=0, payments=True), dict(task_id=ident), 'invalid_fields'),
+            ('propose', dict(attempt_id=ident, after_id=ident, publisher_refund_g=0),
              dict(license_items=['x', 'x']), 'invalid_fields'),
         ):
             with self.subTest(action=action, extra=extra):
-                self.assertEqual(BY_ACTION[action].__name__, 'yonder.' + owner)
                 parsed = validate(action, data, 'key')
                 with self.assertRaises(Problem) as failure:
                     validate(action, data | extra, 'key')

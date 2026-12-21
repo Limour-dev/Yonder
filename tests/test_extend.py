@@ -5,7 +5,7 @@ from tests.guild import POST
 from yonder.server import inspect_guild
 from yonder.snapshots import backup
 from yonder.store import connect
-from yonder.validation import PAGE_SIZE
+from yonder.parameters import PAGE_SIZE
 
 
 class Extend(ContractCase):

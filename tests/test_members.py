@@ -4,19 +4,15 @@ import unittest
 from unittest.mock import patch
 
 from tests.guild import GuildTest, key_hash
-from yonder import dashboard, members, moderation, names
+from yonder import names
 from yonder.common import deadline_after, digest
-from yonder.domains import BY_ACTION
 from yonder.parameters import PAGE_SIZE
 from yonder.store import Problem
 from yonder.validation import validate
 
 
 class MemberParameters(unittest.TestCase):
-    def test_owned_shapes_and_optional_fields(self):
-        for owner in (members, names, moderation, dashboard):
-            for action in owner.FIELDS:
-                self.assertIs(BY_ACTION[action], owner)
+    def test_optional_fields(self):
         for limit in (0, PAGE_SIZE):
             data = dict(chat_limit=limit, skip_tasks=True)
             self.assertEqual(validate('lobby', data, ''), data)
