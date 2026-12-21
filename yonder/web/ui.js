@@ -1,6 +1,6 @@
 // Shared formatting and DOM helpers. No account or navigation state.
 export {$, text, money, change, states, workStates, offerStates, accessLabel, taskLabels,
-  parseLabels, fillFilters, hex, download, readFile};
+  parseLabels, hex, download, readFile};
 
 const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
 const money = n => `${n.toLocaleString('zh-CN')} G`;
@@ -43,20 +43,8 @@ function taskLabels({tags, language}) {
 }
 
 function parseLabels(data) {
-  for (const key of ['tags', 'excluded_tags']) {
-    if (data[key]?.trim()) data[key] = data[key].trim().split(/\s+/);
-    else delete data[key];
-  }
+  if (data.tags?.trim()) data.tags = data.tags.trim().split(/\s+/);
+  else delete data.tags;
   if (data.language?.trim()) data.language = data.language.trim();
   else delete data.language;
-  if (data.all_tags) data.all_tags = true;
-}
-
-function fillFilters(form, filters) {
-  form.reset();
-  for (const [key, value] of Object.entries(filters)) {
-    const input = form.elements[key];
-    if (input.type === 'checkbox') input.checked = value;
-    else input.value = Array.isArray(value) ? value.join(' ') : value;
-  }
 }

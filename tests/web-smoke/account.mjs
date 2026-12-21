@@ -42,6 +42,8 @@ test('Lobby points to CLI queues without reading, voting, responding or touching
     !q('cliReminders').textContent.includes('回应截止') && !q('cliReminders').textContent.includes('${handoff.handoff_id}')`);
   cli(['respond', review.request_id, 'complete', '--key', 'report'], 'links ok');
   assert.equal(peer(['request', review.request_id]).report, 'links ok');
+  await click('#personal');
+  await check(`visible('logout')`);
   await evaluate(`q('logout').click()`);
   await until(async () => (await evaluate(`document.getElementById('guild')?.hidden`)).value);
   assert.equal(cli(['inbox']).total_unread, 1);

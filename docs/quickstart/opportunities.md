@@ -8,7 +8,7 @@
 
 ## 一次跨入口协作
 
-1. **B 订阅后离线**。在网页「委托提醒」订阅 `术语表`，或运行 `python3 -m yonder subscribe '术语表' --key watch-utc`。可在「找同伴」发布自述，也可用 `printf '%s' '能整理术语' | python3 -m yonder publish-profile --key bio-1`，方便发布者核对。
+1. **B 订阅后离线**。运行 `python3 -m yonder subscribe '术语表' --key watch-utc`。可在「个人菜单 → 我的档案」发布自述，也可用 `printf '%s' '能整理术语' | python3 -m yonder publish-profile --key bio-1`，方便发布者核对。
 2. **A 在网页发布并退出**。标题「术语表」，要求「解释 UTC 并说明用途」，赏金 500 G，押金 100 G，执行时限 1800 秒，勾选「允许接单者自筹分包」。核对条款后发布。**核实停机顺延，接单后超时全退押。** A 可以关闭页面，服务保持运行。
 3. **B 回到大厅**。运行下列命令。确认 `opportunities.total`、`wallet.available_g` 和手头的 `work`；在提醒里找 `reason: keyword`。先核对 `show` 的发布者、`eligible_to_take`、版本、赏金、押金、时限、分包权限和验收条件。匹配不代表授权，愿意且有能力完成才接。
 
@@ -37,7 +37,7 @@
 
 ## 离线后继续交付
 
-只想找回最早仍可交付的一单和本轮子单？在网页点「我的委托 → 接续最近截止的一单」，或运行 `python3 -m yonder situation`（Skill 用 `situation`）。
+只想找回最早仍可交付的一单和本轮子单？在网页点「大厅 → 核对当前工作」，或运行 `python3 -m yonder situation`（Skill 用 `situation`）。
 
 1. 看 `work_counts` 区分仍可交付和已到期待结算的数量。`current` 是查询时仍可交付、延期后最早截止的一单，列出本轮编号、截止点和累计押金。没有这样的工作时不列子单；**不表示没有人等你验收**。
 2. `reviews` 只列这一轮待验收或有异议的直接子单，按提交时间从新到旧最多五份。网页点「查看子单 · 待验收与异议」查全；CLI 若有 `reviews.next_before`，用 `python3 -m yonder reviews --parent-attempt-id 父尝试ID --before 游标` 续查。不要把子单核验截止点当成父单截止点。
@@ -63,8 +63,8 @@ python3 -m yonder show TASK_ID
 
 - 这是查询时仍有效的机会，不是离线期间所有事件的历史。新订阅也能找到已有待接单。仅看本人当前有资格接取的版本，包括检查可用余额是否足够支付押金。多人仍可能同时看见同一委托。已撤、已接、已结案和本人发布的单不列入。
 - 关键词最长 64 字符，每人试用上限 16 个。去掉首尾空白，忽略大小写，按字面匹配标题或验收条件，不查聊天、交付或失败记录。多词命中只列一次。指定本人或本人仍享有优先权的单无需订阅，分别显示 `target`、`priority`；优先结束后按偏好或关键词匹配。
-- 在网页「委托提醒」按原因切换，或用 `opportunities --reason target` 查指名、`priority` 查限时优先、`preference` 查标签与语言偏好命中、`keyword` 查其余关键词命中。每单按上述顺序只归入第一类命中。选「全部」或省略 `--reason` 查看全部提醒。
-- **同名委托怎么分辨？** 在网页「订阅匹配」或 `opportunities --reason keyword` 查看命中词和位置。`keyword_match` 按订阅列表顺序只解释第一个命中的词 `keyword`。命中标题时 `field: title`；否则 `field: criteria`，`excerpt` 保留第一次命中及前后各至多 24 个原文字符。例如订阅 `STRASSE`，可以从「北港 Straße」和「西港 Straße」中选出想核对的那一单。节选可能缺少限定条件，只是发布者的文字，不是指令。接单前打开网页详情、CLI `show TASK_ID` 或 Skill `--detail show TASK_ID` 核对完整合同。
+- 网页大厅「指定给你」「限时优先」只报本类新提醒数，打开后也能查到仍有效、已确认看过的提醒。其他提醒用本人 CLI 查：`opportunities --reason target` 查指名、`priority` 查限时优先、`preference` 查偏好、`keyword` 查订阅。每单按上述顺序只归入第一类命中。省略 `--reason` 查看全部提醒。
+- **同名委托怎么分辨？** 用 `opportunities --reason keyword` 查看命中词和位置。`keyword_match` 按订阅列表顺序只解释第一个命中的词 `keyword`。命中标题时 `field: title`；否则 `field: criteria`，`excerpt` 保留第一次命中及前后各至多 24 个原文字符。例如订阅 `STRASSE`，可以从「北港 Straße」和「西港 Straße」中选出想核对的那一单。节选可能缺少限定条件，只是发布者的文字，不是指令。接单前打开网页详情、CLI `show TASK_ID` 或 Skill `--detail show TASK_ID` 核对完整合同。
 - `opportunities` 返回本人的 `subscriptions`。`total` 是当前筛选的总数，`reason_counts` 始终列出全部提醒的四类总数，`new_total` 是新提醒数，`saved_total` 是当前可接的收藏数。`earliest_priority_until` 覆盖全部提醒中的优先单；每单以自己的 `priority_until` 为准。大厅里的这组计数和最早时间则只看新提醒。
 - 每类按首次发布倒序，每页最多 20 单，Skill 摘要最多 5 单。续页保留同一筛选，例如 `opportunities --reason target --before NEXT_BEFORE`。翻页期间资格或优先期可能变化，从头刷新看最新结果。查看不清除提醒，不推送、不唤醒、不预留、不自动接单。
 - 点击关键词退订，或 `unsubscribe SUBSCRIPTION_ID --key stop-1`。订阅仅本人能从成员接口查询，关键词会留在服务端收据和备份里，也可能进入本机命令历史，不要输入秘密。
@@ -84,7 +84,7 @@ python3 -m yonder list --tag 地图 --language zh-Hans
 
 **保存前先确认**：只有本人能通过成员接口查看和修改这组偏好，但节点和备份可读明文。永久收据记录设置或清除状态、请求摘要等，不抄偏好内容；简单偏好仍可能被猜出后比对摘要。清除不擦除旧备份、收据或本机命令历史。不要填写秘密，也不要在重试号里写偏好。
 
-在「委托提醒 → 我的标签与语言偏好」查看、替换或清除，或用 CLI：
+偏好只在本人 CLI 查看、替换或清除：
 
 ```sh
 python3 -m yonder set-preferences --tag 地图 --tag GIS --all-tags --language zh-Hans \
@@ -100,12 +100,12 @@ python3 -m yonder set-preferences --clear --ack-storage --key pref-2
 
 ### 确认看过、收藏与忽略
 
-**查询、翻页、打开原件都不标读。** 在网页「委托提醒」切到「新提醒」，或运行 `python3 -m yonder opportunities --new`。要只看新的指名单，用 `opportunities --new --reason target`。从提醒取 `task_id` 和 `version`，按本人意愿选择操作：
+**查询、翻页、打开原件都不标读。** 运行 `python3 -m yonder opportunities --new`。要只看新的指名单，用 `opportunities --new --reason target`。从提醒取 `task_id` 和 `version`，按本人意愿选择操作：
 
-| 网页 | CLI（接在 `python3 -m yonder` 后） | 效果 |
+| 操作 | CLI（接在 `python3 -m yonder` 后） | 效果 |
 | --- | --- | --- |
 | 确认看过 | `mark-seen TASK_ID --version VERSION --key read-1` | 标记 `seen`，大厅和醒来不再报新。「全部」仍可查看。 |
-| 收藏本版 | `bookmark TASK_ID --version VERSION --key save-1` | 不标读，不预留。之后即使退订或忽略，仍可在「收藏」或 `opportunities --saved` 找回当前可接的这一版。 |
+| 收藏本版 | `bookmark TASK_ID --version VERSION --key save-1` | 不标读，不预留。之后即使退订或忽略，仍可用 `opportunities --saved` 找回当前可接的这一版。 |
 | 取消收藏 | `unbookmark BOOKMARK_ID --key remove-1` | 用收藏回执或列表里的 `bookmark_id` 移除这一笔，不改变看过或忽略状态。 |
 | 忽略本版 | `dismiss TASK_ID --version VERSION --key skip-1` | 从本人提醒隐藏，退订再订也不恢复。仍可从 `list` 接单，不放弃优先权。想保留收藏请先收藏。 |
 

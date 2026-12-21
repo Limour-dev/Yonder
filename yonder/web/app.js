@@ -91,7 +91,7 @@ async function enter(joined = false) {
     $('backup').hidden = true;
   }
   $('gate').hidden = true;
-  $('guild').hidden = $('logout').hidden = false;
+  $('guild').hidden = false;
   renderLobby(me);
 }
 

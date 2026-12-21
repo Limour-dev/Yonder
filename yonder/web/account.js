@@ -3,47 +3,21 @@ import {api, run, write} from './runtime.js';
 import {stopChat} from './live-chat.js';
 import {list, listing} from './listings.js';
 
-export {advanced, view, renderAccount, refreshAccount, invitation};
+export {view, renderAccount, refreshAccount, invitation};
 
-// The layout is local to this page. Only a fresh account snapshot can unlock it.
-let advanced = false;
-const menus = [$('myJobs'), $('extras')];
-function expandMenu(selected) {
+const menus = [$('myJobs'), $('personal')];
+$('guild').addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
   for (const menu of menus) {
-    const open = advanced || menu === selected;
+    const open = menu === button && menu.getAttribute('aria-expanded') === 'false';
     menu.setAttribute('aria-expanded', String(open));
     $(menu.getAttribute('aria-controls')).hidden = !open;
   }
-}
-
-document.querySelector('nav').addEventListener('click', event => {
-  const button = event.target.closest('button');
-  if (button) expandMenu(button.getAttribute('aria-expanded') === 'false' ? button : null);
 });
-
-function renderMode(unlocked) {
-  if (!unlocked) advanced = false;
-  $('guild').classList.toggle('advanced', advanced);
-  $('level').textContent = `Lv.${unlocked ? 2 : 1} · ${advanced ? '高级大厅' : '简易大厅'}`;
-  $('starter').hidden = unlocked;
-  $('switchMode').hidden = !unlocked;
-  $('switchMode').textContent = advanced ? '切回简易大厅' : '打开高级大厅';
-}
-
-$('switchMode').onclick = () => {
-  if ($('switchMode').hidden) return;
-  advanced = !advanced;
-  renderMode(true);
-  expandMenu();
-};
 
 function view(id) {
   stopChat();
-  $('dmComparison')?.remove();
-  if (id !== 'detail' && !$('dmDirectory').hidden) {
-    $('dmDirectory').replaceChildren();
-    $('dmDirectory').hidden = true;
-  }
   $('benefits').hidden = id !== 'benefits';
   $('income').classList.toggle('active', id === 'benefits');
   $('finance').hidden = id !== 'finance';
@@ -53,30 +27,18 @@ function view(id) {
   $('pageStatus').hidden = $('detailPreview').hidden = true;
   for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
-  $('talk').classList.toggle('active', id === 'conversations');
-  $('directory').classList.toggle('active', id === 'community');
-  $('library').classList.toggle('active', id === 'books');
-  $('questions').classList.toggle('active', id === 'qa');
-  $('board').classList.toggle('active', id === 'listing' && listing === 'list');
-  for (const tab of ['archive', 'court']) $(tab).classList.toggle('active', id === 'listing' && listing === tab);
-  const alertsOpen = id === 'listing' && listing === 'opportunities';
-  $('opportunities').classList.toggle('active', alertsOpen);
-  $('subscriptions').hidden = !alertsOpen;
-  $('ledger').classList.toggle('active', id === 'listing' && listing === 'history');
-  $('postings').classList.toggle('active', id === 'listing' && listing === 'postings');
-  $('reviews').classList.toggle('active', id === 'listing' && listing === 'reviews');
-  $('outcomes').classList.toggle('active', id === 'listing' && listing === 'outcomes');
-  $('work').classList.toggle('active', id === 'listing' && listing === 'work');
-  $('deliveries').classList.toggle('active', id === 'listing' && listing === 'deliveries');
-  $('disputes').classList.toggle('active', id === 'listing' && listing === 'disputes');
-  $('jury').classList.toggle('active', id === 'listing' && listing === 'jury');
-  $('offerFilter').hidden = id !== 'listing' || listing !== 'disputes';
-  const attemptsOpen = id === 'listing' && (listing === 'attempts' || listing === 'closed');
-  $('attempts').classList.toggle('active', attemptsOpen);
-  $('closedFilter').hidden = !attemptsOpen;
+  $('talk').classList.toggle('active', id === 'conversations' || id === 'community');
+  $('library').classList.toggle('active', id === 'books' || id === 'qa');
+  $('board').classList.toggle('active', id === 'listing' && ['list', 'opportunities'].includes(listing));
+  const jobs = ['postings', 'reviews', 'outcomes', 'work', 'deliveries', 'disputes', 'attempts'];
+  const current = id === 'listing' ? (listing === 'closed' ? 'attempts' : listing) : null;
+  $('myJobs').classList.toggle('active', jobs.includes(current));
+  for (const tab of [...jobs, 'archive', 'court', 'jury', 'invites']) $(tab).classList.toggle('active', current === tab);
+  $('ledger').classList.toggle('active', current === 'history');
+  $('offerFilter').hidden = current !== 'disputes';
+  $('closedFilter').hidden = current !== 'attempts';
   $('closedFilter').textContent = listing === 'closed' ? '查看全部履约记录' : '只看结案';
   $('writeLesson').hidden = id !== 'listing' || listing !== 'closed';
-  $('invites').classList.toggle('active', id === 'listing' && listing === 'invites');
   $('names').classList.toggle('active', id === 'leases');
   $('leases').hidden = id !== 'leases';
 }
@@ -87,7 +49,6 @@ async function refreshAccount() {
 }
 
 function renderAccount(me, funds) {
-  renderMode(me.has_accepted_task);
   $('name').textContent = me.name;
   renderReminders(me);
   if (me.review_counts) {

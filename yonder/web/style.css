@@ -32,7 +32,6 @@ summary { display: list-item; color: var(--teal); }
 label { margin: 18px 0; }
 input, select, textarea { display: block; padding: 12px; border: 1px solid #c7d3cf; background: white; font-size: 16px; font-weight: normal; width: 100%; margin-top: 6px; }
 input[type=checkbox] { width: auto; display: inline; accent-color: var(--teal); }
-#keywords { display: flex; flex-wrap: wrap; gap: 6px; }
 #workReminder, #claimReminders .row { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 textarea { resize: vertical; }
 input[type=file] { padding: 16px; font-size: 14px; border-style: dashed; background: #f6faf6; }
@@ -54,20 +53,19 @@ nav { margin: 20px 0 28px; padding-bottom: 14px; border-bottom: 1px solid var(--
 .tab { padding-inline: 10px; background: none; color: #516864; }
 .active { color: var(--teal); background: #dfece4; }
 #create { margin-left: auto; }
-.mode, .navLinks > div, #quickLinks { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.mode button, #identity summary { font-size: 14px; }
-.mode button, .navLinks button { padding: 6px 10px; }
+.navLinks > div, #quickLinks { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#personal, .navLinks button { padding: 6px 10px; }
+#personal { margin-top: 8px; }
+#personalLinks { margin-top: 8px; padding: 12px; }
+#identity { margin: 6px 10px; }
 #identity small { display: block; }
-#guild:not(.advanced) .advancedOnly, .advanced .simpleOnly { display: none !important; }
-nav [aria-expanded]::after { content: ' ▾'; }
-nav [aria-expanded=true] { background: #dfece4; color: var(--teal); }
+button[aria-expanded]::after { content: ' ▾'; }
+button[aria-expanded=true] { background: #dfece4; color: var(--teal); }
 .navLinks { flex-basis: 100%; border-top: 1px solid var(--line); padding-top: 6px; }
-.navLinks strong { min-width: 4rem; padding-left: 10px; font-size: 14px; }
-#starter p { margin: 4px 0 0; }
-#quickLinks:not(:empty) { margin-top: 10px; }
-#guild:not(.advanced) #square:not(:has(#starter:not([hidden]), #quickLinks:not(:empty),
-    #claimReminders:not([hidden]), #workReminder:not([hidden]))) { display: none; }
-#guild:not(.advanced) #square .row { padding: 10px 0 0; margin: 0; border: none; }
+.navLinks strong { min-width: 6rem; padding-left: 10px; font-size: 14px; }
+#quickLinks:not(:empty) { margin-bottom: 14px; }
+#directed { justify-content: start; }
+#directed small { margin: 0; }
 #post details { margin-bottom: 14px; }
 .entry button { justify-self: start; }
 #leases { margin-bottom: 24px; }
@@ -116,19 +114,14 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 .articleBody :first-child { margin-top: 0; }
 .articleBody :last-child { margin-bottom: 0; }
 #findArticles label, #reader .row { margin: 0; }
-#articleKeyword, #findPeople input, #subscribe input { flex: 1; min-width: 0; margin: 0; }
+#articleKeyword, #findPeople input { flex: 1; min-width: 0; margin: 0; }
 #chatter { max-height: 12rem; overflow-y: auto; }
 .chatLine { padding: 10px 0; border-top: 1px solid var(--line); }
 .chatLine p { color: inherit; margin: 4px 0; white-space: pre-wrap; unicode-bidi: plaintext; }
 .chatLine button { font-size: 14px; padding: 3px 9px; margin-right: 8px; }
 .replySource:not(:empty) { margin-top: 8px; border-left: 3px solid var(--line); padding-left: 12px; }
 #messages { max-height: 54vh; overflow-y: auto; margin-bottom: 12px; }
-#dmComparison pre { background: #fff3d7; }
-#laterStatus { display: block; margin: 6px 0; }
 #staleReview { color: #673e0d; background: #ffebbc; padding: 12px 16px; border-radius: 12px; }
-@media (min-width: 801px) {
-  #delivery:has(#dmComparison) { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 20px; }
-}
 @media (max-width: 800px) {
   body { padding: 0 16px; }
   .chatGrid { grid-template-columns: minmax(0,1fr); }
@@ -145,5 +138,4 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
   nav button { font-size: 14px; padding: 10px; }
   .navLinks > div { gap: 2px; }
   .navLinks strong { flex-basis: 100%; margin-top: 8px; }
-  header:has(#backup:not([hidden])) .tag { display: none; }
 }

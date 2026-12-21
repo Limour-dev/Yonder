@@ -114,32 +114,13 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   assert.equal(balance('C'), before[2] - 5);
   // B asks C for clarification in their existing DM, not the upstream conversation with A.
   await check(`!q('contactParty').hidden && q('contactParty').textContent === '私聊接单者'`);
-  // Even an unlabelled correction can be found without downloading the other bodies.
-  await click('#dmSince');
-  await check(`q('dmDirectory').querySelectorAll('.chatLine').length === 1 &&
-    q('dmDirectory').textContent.includes('对方 · 未标注') && !q('dmDirectory').textContent.includes('已核对译名')`);
-  await click('#dmDirectory .chatLine button');
-  await check(`q('dmDirectory').innerText.includes('已核对译名')`);
-  await click('#dmDirectory .reply');
-  await evaluate(`q('dmDirectory').querySelector('textarea').value = '未发送的追问'`);
-  await click('#dmDirectory input');
-  await click('#dmHeaders');
-  await check(`q('dmDirectory').querySelectorAll('.chatLine').length > 1 && q('dmDirectory').textContent.includes('对方 · 未标注') &&
-    !q('dmDirectory').textContent.includes('已核对译名') && q('conversations').hidden`);
-  await click('#dmDirectory .chatLine button');
-  await check(`q('dmDirectory').innerText.includes('已核对译名') && !q('dmDirectory').textContent.includes('查一个词')`);
-  await click('#dmDirectory .reply');
-  await check(`!q('dmDirectory').querySelector('input').checked && !q('dmDirectory').querySelector('textarea').value`);
-  await click('#dmDirectory form button.quiet');
-  await check(`!q('dmDirectory').querySelector('form') && q('dmDirectory').innerText.includes('已核对译名')`);
-  await click('#dmDirectory button');
-  await check(`!q('dmDirectory').textContent.includes('已核对译名')`);
-  await click('#dmHeaders');
-  await check(`q('dmDirectory').hidden && !q('dmDirectory').childElementCount`);
+  const recent = cli(['messages', '--since-attempt-id', lookup.attempt_id]);
+  assert.equal(recent.items.length, 1);
+  assert.ok(!('body' in recent.items[0]));
+  assert.equal(cli(['message', recent.items[0].message_id, '--since-attempt-id', lookup.attempt_id]).body, '已核对译名');
   await click('#contactParty');
   await check(`!q('conversations').hidden && !q('thread').hidden && q('audience').textContent.includes('${partner}')`);
-  await check(`q('audience').textContent.includes('${request.room_id}') && !q('messages').textContent.includes('已核对译名') &&
-    q('attemptMessages').innerText === '刷新本轮标注'`);
+  await check(`q('audience').textContent.includes('${request.room_id}') && q('messages').textContent.includes('已核对译名')`);
   await check(`q('loadUnread').textContent.includes('2 条') && q('ack').hidden`);
   await check(`q('contactContext').textContent.includes('${lookup.attempt_id}') && !q('chatBody').value`);
   await check(`!q('conversations').innerText.includes('协调世界时') && !q('messages').textContent.includes('私聊回复')`);
@@ -150,12 +131,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await click('#contactParty');
   const incomingC = () => cli(['unread', request.room_id], '', 'C').items.map(m => m.body);
   assert.deepEqual(incomingC(), ['查一个词，30 G？']);
-  await check(`!q('labelAttempt').hidden && !q('tagAttempt').checked`);
-  await click('#attemptMessages');
-  await check(`q('messages').textContent.includes('没有标注本轮') && q('ack').hidden`);
-  await check(`!q('labelCounts').hidden && q('labelCounts').textContent.includes('本轮 0，其他轮次 0，未标注 2') &&
-    q('labelCounts').textContent.includes('筛选外还有未读')`);
-  await click('#tagAttempt');
+  await check(`!q('tagAttempt') && !q('attemptMessages') && q('ack').hidden`);
   await evaluate(`q('chatBody').value = '请补充出处';
     const sendQuestion = window.fetch;
     window.fetch = async (...args) => {
@@ -168,72 +144,38 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await check(`!q('retry').hidden`);
   await click('#retry');
   assert.deepEqual(incomingC(), ['查一个词，30 G？', '请补充出处']);
-  assert.equal(cli(['messages', '--attempt-id', lookup.attempt_id], '', 'C').items.length, 1);
-  await check(`!q('tagAttempt').checked && !q('chatBody').value && q('messages').innerText.includes('请补充出处') &&
-    !q('messages').textContent.includes('已核对译名')`);
-  cli(['send', request.room_id, '--attempt-id', lookup.attempt_id, '--key', 'explain'], '见术语表第二页', 'C');
-  await click('#attemptMessages');
-  await check(`q('messages').textContent.includes('标注尝试 ${lookup.attempt_id}') &&
-    q('messages').textContent.includes('见术语表第二页') && !q('messages').textContent.includes('已核对译名') && q('ack').hidden`);
-  await check(`q('labelCounts').textContent.includes('本轮 1，其他轮次 0，未标注 2')`);
+  assert.equal(cli(['messages', '--attempt-id', lookup.attempt_id], '', 'C').items.length, 0);
+  await check(`!q('chatBody').value && q('messages').innerText.includes('请补充出处')`);
+  const explanation = cli(['send', request.room_id, '--attempt-id', lookup.attempt_id, '--key', 'explain'], '见术语表第二页', 'C');
   assert.equal(cli(['messages', '--with', partner]).room.unread, 3);
   await click('#latest');
-  await check(`q('messages').textContent.includes('已核对译名') && q('ack').hidden && q('labelCounts').hidden`);
+  await check(`q('messages').textContent.includes('已核对译名') && q('ack').hidden`);
   await click('#loadUnread');
   await check(`q('messages').textContent.includes('见术语表第二页') && q('ack').textContent.includes('3 条')`);
   await click('#contactContext button');
   await check(`!q('detail').hidden && !q('accept').hidden && q('taskId').textContent.includes('${lookup.attempt_id}')`);
   // C directly answers the question, then sends a separate correction before B pays.
-  const question = cli(['messages', '--attempt-id', lookup.attempt_id]).items.find(m => m.sender !== partner);
-  cli(['send', request.room_id, '--reply-to', question.message_id, '--key', 'confirm'], '第二页无误', 'C');
+  const question = cli(['messages', '--with', partner]).items.find(m => m.body === '请补充出处');
+  const reply = cli(['send', request.room_id, '--reply-to', question.message_id, '--key', 'confirm'], '第二页无误', 'C');
   const correction = cli(['send', request.room_id, '--key', 'correct'], '更正：第三页，译名不变', 'C');
-  await click('#dmHeaders');
-  await click(`#dmDirectory button[title*="${question.message_id}"]`);
-  await click('#dmDirectory > button:nth-of-type(3)');
-  await click('#dmDirectory .chatLine button');
-  await click('#dmDirectory .compareDelivery');
-  await check(`q('dmComparison').innerText.includes('${correction.message_id}') && q('dmComparison').innerText.includes('更正：第三页') &&
-    q('dmComparison').innerText.includes('未标注') && !q('detail').textContent.includes('第二页无误') &&
-    q('submittedAt').innerText.includes('${lookup.attempt_id}') && q('body').innerText === '协调世界时' && visible('accept')`);
-  // While B compares the correction, C sends a further change as a direct reply to the original question.
-  await click('#dmComparison button');
-  await check(`q('dmDirectory').innerText.includes('暂无消息') && q('dmComparison').innerText.includes('更正：第三页')`);
-  await check(`q('laterStatus').innerText.includes('当时未查到后续来信')`);
-  // A failed refresh must not make the old empty result look current.
-  await evaluate(`const fetchDirectory = window.fetch;
-    window.fetch = (url, init) => {
-      if (url !== '/v1/messages') return fetchDirectory(url, init);
-      window.fetch = fetchDirectory;
-      throw Error('failed to refresh directory');
-    }`);
-  await click('#dmDirectory > button');
-  await check(`q('dmDirectory').innerText.includes('仍是上次的目录') && q('laterStatus').innerText.includes('查询失败') &&
-    !q('laterStatus').innerText.includes('未查到') && !q('accept').disabled`);
+  const headers = flag => cli(['messages', flag, question.message_id]).items.map(m => m.message_id);
+  assert.deepEqual(headers('--replies-to'), [reply.message_id]);
+  assert.deepEqual(headers('--other-after'), [correction.message_id, explanation.message_id]);
+  const later = ['--after-incoming', correction.message_id];
+  assert.deepEqual(cli(['messages', ...later]).items, []);
   const final = cli(['send', request.room_id, '--reply-to', question.message_id, '--key', 'final'], '最终出处：第三页脚注', 'C');
-  await click('#dmDirectory > button');
-  await check(`q('dmDirectory').innerText.includes('${final.message_id}') && !q('detail').textContent.includes('最终出处') &&
-    q('dmComparison').innerText.includes('更正：第三页') && q('body').innerText === '协调世界时'`);
-  await check(`q('laterStatus').innerText.includes('有后续来信') && !q('dmDirectory').innerText.includes('刷新失败')`);
-  await click(`#dmDirectory [data-message="${final.message_id}"] button`);
-  await click('#dmDirectory .compareDelivery');
-  await check(`q('dmComparison').innerText.includes('最终出处：第三页脚注') && !q('detail').textContent.includes('更正：第三页') &&
-    q('dmDirectory').hidden && q('submittedAt').innerText.includes('${lookup.attempt_id}') && visible('accept')`);
-  await check(`q('laterStatus').innerText.includes('尚未查询')`);
-  // An empty follow-up directory is not a contract check. Keep the final source while rechecking the delivery.
-  await click('#dmComparison button');
-  await check(`q('dmDirectory').innerText.includes('暂无消息')`);
-  await check(`q('laterStatus').innerText.includes('后续目录查询时间（本机）') && q('laterStatus').innerText.includes('当时未查到后续来信')`);
-  await evaluate(`window.lastCheck = q('laterStatus').textContent`);
-  await click('#refreshComparison');
-  await check(`q('dmComparison').innerText.includes('${final.message_id}') && q('dmComparison').innerText.includes('最终出处：第三页脚注') &&
-    q('dmDirectory').hidden && q('body').innerText === '协调世界时' && visible('accept')`);
-  await check(`q('laterStatus').textContent === lastCheck && q('dmComparison').innerText.includes('委托查询时间（本机）') &&
-    q('submittedAt').innerText.includes('提交于') && !q('accept').disabled`);
+  assert.equal(cli(['messages', ...later]).items[0].message_id, final.message_id);
+  assert.equal(cli(['message', final.message_id, ...later]).body, '最终出处：第三页脚注');
+  await click('#contactParty');
+  await check(`q('messages').innerText.includes('最终出处：第三页脚注') && !visible('accept')`);
+  await click('#contactContext button');
+  await check(`q('body').innerText === '协调世界时' && !q('detail').textContent.includes('最终出处') &&
+    q('submittedAt').innerText.includes('${lookup.attempt_id}') && visible('accept') && !q('accept').disabled`);
   assert.equal(cli(['messages', '--with', partner]).room.unread, 6);
   assert.equal(balance('C'), before[2] - 5);
   assert.equal(cli(['show', job.task_id]).deadline_at, main.deadline_at);
   await click('#accept');
-  await check(`!q('dmComparison') && !q('detail').textContent.includes('最终出处')`);
+  await check(`!q('detail').textContent.includes('最终出处')`);
   await check(`q('reviewWindow').hidden && !q('reviewWindow').textContent`);
   assert.ok(!cli(['show', sub.task_id], '', 'A').submission);
   assert.equal(cli(['work']).items[0].child_reviews, 0);

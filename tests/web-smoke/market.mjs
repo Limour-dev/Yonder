@@ -10,7 +10,7 @@ test('Open bounty, delegation and private moderation on Web and CLI', async t =>
     cli(['join', '', `${root}/${who}.invite`], '', who);
   }
   await login('B');
-  await click('#extras');
+  await click('#personal');
   await click('#bounties');
   await evaluate(`const bountyForm = q('newBounty').elements; bountyForm.title.value='悬赏'; bountyForm.criteria.value='标准'; bountyForm.reward_g.value=50`);
   await click('#newBounty button');
@@ -76,7 +76,7 @@ test('Public budget, official commission and closure across Web and CLI', async 
   cli(['invite', `${root}/invite`]);
   cli(['join', '', `${root}/invite`], '', 'C');
   await login('B');
-  await click('#extras');
+  await click('#personal');
   await click('#fund');
   await check(`visible('allocate') && q('fundTotals').textContent.includes('可分配 700 G')`);
   await evaluate(`q('project').value = '新人手册'; q('reviewer').value = '${reviewer}'; q('allocation').value = '600'`);
@@ -84,7 +84,7 @@ test('Public budget, official commission and closure across Web and CLI', async 
   await check(`q('fundTotals').textContent.includes('拨款 600 G')`);
   const budget = cli(['fund']).items[0].budget_id;
   await login('R');
-  await click('#extras');
+  await click('#personal');
   await click('#fund');
   await click('#fundRows button');
   await check(`q('fundTitle').textContent.includes('新人手册')`);

@@ -1,11 +1,11 @@
 import {$, text, workStates} from './ui.js';
-import {active, api, hold, member, notice, pageRead, preview, remember, run, socialButton, write} from './runtime.js';
+import {api, hold, member, notice, pageRead, preview, remember, run, write} from './runtime.js';
 import {presencePanel, stopChat, watchChat} from './live-chat.js';
 import {view} from './account.js';
 import {list} from './listings.js';
 import {openEditor, show} from './tasks.js';
 
-export {creditSummary, showUnread, chatLine, showProfile, thread, newConversation, inbox, bindDirectory};
+export {creditSummary, showUnread, chatLine, showProfile, thread, newConversation, inbox};
 
 let totalUnread = 0;
 function showUnread(count) {
@@ -14,7 +14,7 @@ function showUnread(count) {
 }
 
 function chatLine(item, origin, room) {
-  const {sender, name, profile_published, sent_at, body, preview, truncated, attempt_id, message_id, reply_to_id} = item;
+  const {sender, name, profile_published, sent_at, body, preview, truncated, message_id, reply_to_id} = item;
   const line = text('div', '', 'chatLine');
   const author = text('button', name, 'quiet');
   author.dir = 'auto';
@@ -22,10 +22,6 @@ function chatLine(item, origin, room) {
   author.onclick = () => run(() => showProfile(sender, name));
   line.append(author);
   if (!profile_published && sender !== member) line.append(text('small', '暂无公开档案 · 可按成员 ID 联系'));
-  if (attempt_id) {
-    const other = origin && attempt_id !== origin.attempt_id;
-    line.append(text(other ? 'strong' : 'small', `${other ? '标注的是其他轮次' : '标注尝试'} ${attempt_id}`));
-  }
   line.append(text('small', new Date(sent_at).toLocaleString()),
     text('p', body ?? (preview + (truncated ? '…' : ''))));
   // Only live conversation rows have a bound audience, never lobby or cached previews.
@@ -56,181 +52,6 @@ function chatLine(item, origin, room) {
     }
   }
   return line;
-}
-
-// Each draft belongs to one opened incoming message. Never reuse the conversation or delivery forms.
-function directoryReply({room_id, message_id, sender}, attempt, repliesButton) {
-  const reply = text('button', '引用这条来信追问', 'quiet reply');
-  reply.onclick = () => {
-    const form = document.createElement('form');
-    form.autocomplete = 'off';
-    const body = document.createElement('textarea');
-    Object.assign(body, {required: true, maxLength: 1000, rows: 3, dir: 'auto'});
-    const label = text('label', `私信给 ${sender} · 引用 ${message_id}`);
-    label.append(body);
-    const tag = document.createElement('input');
-    tag.type = 'checkbox';
-    const option = text('label', ` 标注详情中的尝试 ${attempt}`);
-    option.prepend(tag);
-    const cancel = text('button', '取消追问', 'quiet');
-    cancel.type = 'button';
-    cancel.onclick = () => form.replaceWith(reply);
-    form.append(label, option, text('small', '仅引用编号，不继承标注。私信不暂停计时，也不替代交付或验收。'),
-      text('button', '发送私信'), cancel);
-    form.onsubmit = event => {
-      event.preventDefault();
-      const data = {room_id, reply_to_id: message_id, body: body.value};
-      if (tag.checked) data.attempt_id = attempt;
-      run(() => write('send', data, receipt => {
-        const mark = receipt.attempt_id ? `标注尝试 ${receipt.attempt_id}` : '未标注尝试编号';
-        form.replaceWith(text('small', `已发送私信 ${receipt.message_id} · ${mark}`), repliesButton(receipt.message_id), reply);
-      }));
-    };
-    reply.replaceWith(form);
-    body.focus();
-  };
-  return reply;
-}
-
-function directoryLine({message_id, attempt_id, reply_to_id, sent_at, sender}, source, {attempt, peer, repliesButton, compare}) {
-  const label = !attempt_id ? '未标注' : attempt_id === attempt ? '本轮' : `其他轮次 ${attempt_id}`;
-  const row = text('div', '', 'chatLine');
-  row.dataset.message = message_id;
-  const detail = text('div', '');
-  const open = socialButton('查看这条正文', async () => {
-    if (detail.hasChildNodes()) {
-      detail.replaceChildren();
-      open.textContent = '查看这条正文';
-      return;
-    }
-    const item = await api('message', {...source, message_id});
-    detail.append(text('pre', item.body));
-    if (item.sender === peer) {
-      detail.append(directoryReply(item, attempt, repliesButton));
-      if (compare) {
-        const button = socialButton('刷新本轮交付并对照这条来信', () => compare({item, label}));
-        button.classList.add('compareDelivery');
-        detail.append(button);
-      }
-    }
-    open.textContent = '收起正文';
-  });
-  row.append(text('strong', `${sender === member ? '我' : '对方'} · ${label}`),
-    text('small', `${new Date(sent_at).toLocaleString()} · ${message_id}` + (reply_to_id ? ` · 回复 ${reply_to_id}` : '')),
-    open, detail);
-  if (sender === member) row.append(repliesButton(message_id));
-  return row;
-}
-
-// Loading or replying here never requests the conversation or follows references.
-function bindDirectory(peer, attempt, compare) {
-  const panel = $('dmDirectory');
-  const recent = $('dmSince');
-  const all = $('dmHeaders');
-  let activeButton, more;
-  function clearPanel() {
-    panel.replaceChildren();
-    panel.hidden = true;
-    recent.textContent = '查接单以来的来信目录';
-    all.textContent = '查双方私信目录';
-    activeButton = null;
-  }
-  function close() {
-    $('dmComparison')?.remove();
-    clearPanel();
-  }
-  close();
-  for (const button of [recent, all]) {
-    button.hidden = !peer || !attempt;
-    button.onclick = button.hidden ? null : () => run(() => {
-      const closing = activeButton === button;
-      close();
-      if (!closing) return load(button === recent ? {since_attempt_id: attempt} : {member_id: peer});
-    });
-  }
-
-  function repliesButton(replies_to_id) {
-    const button = socialButton('查直接答复目录', () => load({replies_to_id}));
-    button.title = `切换目录，查对方直接引用 ${replies_to_id} 的答复`;
-    return button;
-  }
-
-  async function load(target, before = 0, reportLater) {
-    const {since_attempt_id, replies_to_id, other_after_id, after_incoming_id} = target;
-    if (after_incoming_id && !before) {
-      if ([...panel.querySelectorAll('textarea')].some(field => field.value) &&
-          !confirm('重新查询会清空后续来信的追问草稿，继续？')) return;
-      hold('detail');
-    }
-    const op = active;
-    let page;
-    try {
-      page = await api('messages', {...target, headers_only: true, before});
-    } catch (error) {
-      if (active === op && reportLater) {
-        reportLater('后续来信目录查询失败，请重新查询。');
-        const previous = panel.querySelector('.laterCheck');
-        if (previous) previous.textContent = '刷新失败，以下仍是上次的目录。';
-      }
-      throw error;
-    }
-    if (!before) {
-      if (after_incoming_id) clearPanel();
-      else close();
-      let scope;
-      if (replies_to_id) {
-        scope = `${peer} 直接引用私信 ${replies_to_id} 的答复（不含未引用的补充，不代表正式交付）`;
-      } else if (other_after_id) {
-        scope = `发出私信 ${other_after_id} 后，${peer} 的其他来信（不含直接答复，不一定与追问有关）`;
-      } else if (after_incoming_id) {
-        scope = `收到私信 ${after_incoming_id} 后，${peer} 的后续来信（不限引用或标注，不一定与本轮有关，未刷新委托）`;
-      } else {
-        activeButton = since_attempt_id ? recent : all;
-        activeButton.textContent = '收起私信目录';
-        scope = since_attempt_id ? `自本轮接单（${new Date(page.taken_at).toLocaleString()}）起，${peer} 的来信（不限标注，不一定与本轮有关）`
-          : `与 ${peer} 的全部往来（含其他轮次）`;
-      }
-      panel.append(text('small', `${scope}。含已读，仅列目录，获准后再查单条正文。`),
-        socialButton('刷新目录', () => load(target, 0, reportLater)));
-      if (replies_to_id) {
-        panel.append(socialButton('收起答复目录', close),
-          socialButton('查发信后的其他来信目录', () => load({other_after_id: replies_to_id})));
-      } else if (other_after_id) {
-        panel.append(socialButton('收起其他来信目录', close), repliesButton(other_after_id));
-      } else if (after_incoming_id) {
-        // Paging back never updates the time we last checked for new mail.
-        const time = `后续目录查询时间（本机）：${new Date().toLocaleString()}。`;
-        const result = page.items.length ? '有后续来信，不一定与本轮有关。' : '当时未查到后续来信。';
-        reportLater(time + result);
-        panel.append(text('small', time, 'laterCheck'));
-        panel.append(socialButton('收起后续来信目录', () => {
-          clearPanel();
-          $('dmComparison')?.focus();
-        }));
-      }
-      panel.hidden = false;
-    } else more.remove();
-    if (!page.room) panel.append(text('p', '暂无双方私聊。'));
-    else if (!page.items.length) panel.append(text('p', '这个范围内暂无消息。'));
-    for (const item of page.items) {
-      const source = target.member_id ? {room_id: page.room.room_id} : target;
-      panel.append(directoryLine(item, source, {attempt, peer, repliesButton, compare}));
-    }
-    if (page.next_before) {
-      more = socialButton('更早的私信目录', () => load(target, page.next_before));
-      panel.append(more);
-    }
-    if (after_incoming_id && !before) {
-      // Wait until run() releases the inert detail panel before moving keyboard focus.
-      requestAnimationFrame(() => {
-        if (panel.hidden) return;
-        panel.querySelector('button').focus({preventScroll: true});
-        panel.scrollIntoView({block: 'start'});
-      });
-    }
-  }
-
-  return (after_incoming_id, reportLater) => socialButton('查这条之后的来信目录', () => load({after_incoming_id}, 0, reportLater));
 }
 
 function targetButton(memberId) {
@@ -321,6 +142,9 @@ $('editBio').onclick = () => run(async () => {
   $('shareRecord').checked = false;
   $('bio').value = profile?.bio ?? '';
   $('hideBio').hidden = !profile;
+  view('community');
+  $('people').replaceChildren();
+  $('morePeople').hidden = true;
   $('bioForm').hidden = false;
 });
 $('bioForm').onsubmit = event => {
@@ -408,7 +232,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   context.replaceChildren();
   if (origin) {
     context.append(text('small', `联系${origin.role} · 尝试 ${origin.attempt_id}\n` +
-      '双方共用私聊。查看历史不会标读，聊天不暂停计时，也不替代交付、验收或和解。'), returnTaskButton(origin));
+      '双方共用私聊，可能含其他轮次的消息。查看历史不会标读，聊天不暂停计时，也不替代交付、验收或和解。'), returnTaskButton(origin));
   }
   $('groupForm').hidden = action !== 'group';
   $('compose').hidden = action === 'group';
@@ -417,23 +241,17 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   $('recipient').required = action === 'dm';
   $('recipient').value = recipient;
   $('recipient').readOnly = Boolean(origin);
-  $('labelAttempt').hidden = !origin;
   $('sendMessage').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '发送私聊' : '发送到本会话';
   form.onsubmit = event => {
     event.preventDefault();
     const data = {body: $('chatBody').value};
     if (action === 'dm') data.member_id = origin ? recipient : $('recipient').value;
     if (action === 'send') data.room_id = room_id;
-    if (origin && $('tagAttempt').checked) data.attempt_id = origin.attempt_id;
     if ($('replyTarget').dataset.id) data.reply_to_id = $('replyTarget').dataset.id;
     run(() => write(action, data, async receipt => {
       $('chatBody').value = '';
-      $('tagAttempt').checked = false;
       selectReply(null);
-      // A send (including a receipt retry) isn't a request to read unrelated correspondence.
-      const filter = origin ? 'attempt_id' : null;
-      await Promise.all([thread(action === 'chat' ? null : receipt.room_id, {origin, filter}), inbox()]);
-      if (origin && !receipt.attempt_id) return '私聊已发送，未标注尝试编号。此条不在本轮列表中。';
+      await Promise.all([thread(action === 'chat' ? null : receipt.room_id, {origin}), inbox()]);
     }));
   };
 }
@@ -441,7 +259,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
 async function newConversation(kind, recipient = '', origin) {
   if (origin) {
     hold('compose', 'groupForm');
-    const [page] = await Promise.all([api('messages', {attempt_id: origin.attempt_id, before: 0}), inbox()]);
+    const [page] = await Promise.all([api('messages', {member_id: recipient, before: 0}), inbox()]);
     if (page.room) return renderThread(page, {origin});
   }
   composer(kind, {recipient, origin});
@@ -458,10 +276,10 @@ $('groupForm').onsubmit = event => {
   }));
 };
 
-async function thread(room_id, {unread = false, before = 0, origin, filter} = {}) {
+async function thread(room_id, {unread = false, before = 0, origin} = {}) {
   stopChat(before ? '查看更早的消息时暂停自动更新，刷新历史可继续。' : '');
   if (!before) hold('compose', 'groupForm');
-  const target = filter ? {[filter]: origin.attempt_id} : room_id ? {room_id} : {};
+  const target = room_id ? {room_id} : {};
   const page = unread ? await api('unread', target) : await api('messages', {...target, before});
   renderThread(page, {unread, before, origin});
 }
@@ -482,37 +300,12 @@ function renderThread(page, {unread, before, origin}) {
     }
   }
   $('messages').append(...items.map(item => chatLine(item, origin, room)));
-  const outside = Boolean(page.outside_attempt_id);
-  const filter = outside ? 'outside_attempt_id' : page.attempt_id ? 'attempt_id' : null;
-  const counts = room.unread_by_label;
-  const summary = $('labelCounts');
-  summary.hidden = !counts;
-  summary.textContent = '';
-  if (counts) {
-    summary.textContent = `会话未读来信：本轮 ${counts.matching}，其他轮次 ${counts.other}，未标注 ${counts.unlabeled}。`;
-    if (outside) summary.append('这里只列对方标注其他轮次或未标注的来信，包括已读。');
-    else {
-      summary.append('这里只列双方标注本轮的私聊。');
-      if (counts.other || counts.unlabeled) summary.append('筛选外还有未读。');
-      summary.append('即使未读为零，也可能有漏标或误标。');
-    }
-  }
-  if (!items.length && !before) $('messages').append(text('p', outside ? '没有筛选外来信。' :
-    filter ? '没有标注本轮的私聊。' :
+  if (!items.length && !before) $('messages').append(text('p',
     unread ? '未读已清空。可刷新历史查看完整对话。' : '还没有消息。'));
   $('latest').hidden = false;
-  $('latest').textContent = filter ? '查看全部历史' : '刷新历史';
   $('latest').onclick = () => run(() => thread(room_id, {origin}));
-  function filterButton(id, key, label, refresh) {
-    const button = $(id);
-    button.hidden = !origin;
-    button.textContent = filter === key ? refresh : label;
-    button.onclick = origin ? () => run(() => thread(room_id, {origin, filter: key})) : null;
-  }
-  filterButton('attemptMessages', 'attempt_id', '只看标注本轮的私聊', '刷新本轮标注');
-  filterButton('outsideMessages', 'outside_attempt_id', '查看筛选外来信（含已读）', '刷新筛选外来信');
   $('older').hidden = !page.next_before;
-  $('older').onclick = () => run(() => thread(room_id, {before: page.next_before, origin, filter}));
+  $('older').onclick = () => run(() => thread(room_id, {before: page.next_before, origin}));
   $('loadUnread').hidden = !room_id;
   if (room_id) unreadCount(room);
   $('loadUnread').onclick = () => run(() => thread(room_id, {unread: true, origin}));
@@ -525,7 +318,7 @@ function renderThread(page, {unread, before, origin}) {
     }));
   }
   confirmPrefix(unread ? items : []);
-  if (before || filter) return;
+  if (before) return;
   watchChat(page, unread, (next, added) => {
     if (room_id) unreadCount(next.room);
     else remember('public', {items: next.items});
@@ -552,7 +345,7 @@ $('talk').onclick = $('openChat').onclick = () => run(async () => {
   $('roomName').textContent = '公屏';
   $('audience').textContent = '';
   for (const id of ['proposal', 'contactContext', 'inbox']) $(id).replaceChildren();
-  for (const id of ['moreRooms', 'groupForm', 'compose', 'older', 'loadUnread', 'ack', 'latest', 'attemptMessages', 'outsideMessages', 'labelCounts']) $(id).hidden = true;
+  for (const id of ['moreRooms', 'groupForm', 'compose', 'older', 'loadUnread', 'ack', 'latest']) $(id).hidden = true;
   $('thread').hidden = false;
   $('messages').replaceChildren(...(old?.items ?? []).map(item => chatLine(item)));
   await Promise.all([inbox(), thread(null)]);

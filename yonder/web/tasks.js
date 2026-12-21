@@ -1,10 +1,10 @@
 import {$, text, money, states, workStates, accessLabel, taskLabels, parseLabels} from './ui.js';
 import {active, api, finish, hold, member, notice, pending, preview, remember, run, unlockAfterReceipt, write} from './runtime.js';
-import {advanced, view, renderAccount} from './account.js';
+import {view, renderAccount} from './account.js';
 import {list} from './listings.js';
 import {renderClosing, attemptCard, card, review, reviewTime} from './cards.js';
 import {budgetButton} from './market.js';
-import {newConversation, showProfile, bindDirectory} from './chat.js';
+import {newConversation, showProfile} from './chat.js';
 
 export {childJobs, show, openEditor, reviewChanged};
 
@@ -67,7 +67,6 @@ let draftParent, draftBudget;
 function openEditor(parent = null, target = '', budget = null) {
   if (pending || active?.exclusive) return false;
   const form = $('post');
-  if (advanced) $('timing').open = true;
   if (target || budget?.budget_id !== draftBudget?.budget_id || parent?.attempt_id !== draftParent?.attempt_id) {
     if ([...new FormData(form).values()].some(Boolean) && !confirm('清空已有草稿并起草新委托？')) return false;
     form.reset();
@@ -145,7 +144,7 @@ $('post').onreset = () => {
   draftParent = null;
   draftBudget = null;
   $('projectContext').hidden = true;
-  $('timing').open = advanced;
+  $('timing').open = false;
   $('parentContext').hidden = $('budget').hidden = true;
   $('editorTitle').textContent = '发布委托';
   queueMicrotask(previewTerms);
@@ -419,10 +418,6 @@ function renderExtension(row, funds) {
     `确认延期一次？尝试 ${row.attempt_id}\n${summary}\n须在原截止前由服务端受理。放弃或超时无裁全退押，包括延期段。`);
 }
 
-function canCompare({publisher, submission}) {
-  return member === publisher && submission && !looksSealed(submission.body);
-}
-
 function staleReview(message) {
   $('accept').disabled = true;
   $('reviewWindow').hidden = true;
@@ -438,13 +433,12 @@ function reviewChanged(attempt) {
   staleReview('本轮状态已变化，不能再按旧详情操作。请刷新详情，核对异议或结案事件。');
 }
 
-async function refreshDelivery(task_id, attempt_id, comparison) {
-  const drafts = $('detail').querySelectorAll('#dmDirectory textarea, #negotiation textarea, #negotiation input');
-  if ([...drafts].some(field => field.value) && !confirm('刷新会丢弃未提交的追问和异议协商草稿，继续刷新？')) return;
-  // Only refresh the contract. If comparing, reuse the one message already opened.
+async function refreshDelivery(task_id, attempt_id) {
+  const drafts = $('negotiation').querySelectorAll('textarea, input');
+  if ([...drafts].some(field => field.value) && !confirm('刷新会丢弃未提交的异议协商草稿，继续刷新？')) return;
   const op = active;
   try {
-    await show(task_id, attempt_id, undefined, comparison);
+    await show(task_id, attempt_id);
   } catch (error) {
     // A failed read is not a confirmed conflict. Don't block an objection or undo a prior conflict.
     if (active === op && task.state === 'submitted' && !$('submitDispute').disabled) {
@@ -454,45 +448,12 @@ async function refreshDelivery(task_id, attempt_id, comparison) {
   }
 }
 
-function renderComparison(comparison, laterButton, compare) {
-  const {item, label} = comparison;
-  const note = text('aside', '');
-  note.id = 'dmComparison';
-  note.tabIndex = -1;
-  const refresh = text('button', '保留这条来信，刷新本轮交付和状态', 'quiet');
-  refresh.id = 'refreshComparison';
-  refresh.onclick = () => run(() => compare(comparison));
-  const status = text('small', comparison.laterStatus ?? '尚未查询这条之后的来信目录。');
-  status.id = 'laterStatus';
-  const later = laterButton(item.message_id, summary => {
-    comparison.laterStatus = summary;
-    status.textContent = summary;
-  });
-  const close = text('button', '收起对照', 'quiet');
-  close.onclick = () => note.remove();
-  note.append(text('h3', `私信 · ${label}（不是交付）`),
-    text('small', `接单者 ${item.sender} · ${item.sent_at} · 消息 ${item.message_id}`),
-    text('pre', item.body),
-    text('small', `委托查询时间（本机）：${new Date().toLocaleString()}。查来信不刷新委托，刷新委托不查新信。`),
-    status, later, refresh, close);
-  $('delivery').append(note);
-  // The guarded read keeps detail inert until run() returns.
-  requestAnimationFrame(() => {
-    if (!note.isConnected) return;
-    note.focus({preventScroll: true});
-    $('delivery').scrollIntoView({block: 'start'});
-  });
-}
-
-function renderContact(row, comparison) {
+function renderContact(row) {
   const {task_id, attempt_id, publisher, worker, worker_name} = row;
   const button = $('contactParty');
   const profile = $('workerProfile');
   const recipient = member === publisher ? worker : member === worker ? publisher : null;
   button.hidden = !attempt_id || !recipient;
-  const compare = canCompare(row) ? selected => refreshDelivery(task_id, attempt_id, selected) : null;
-  const laterButton = bindDirectory(recipient, attempt_id, compare);
-  if (compare && comparison?.item.sender === worker) renderComparison(comparison, laterButton, compare);
   profile.hidden = button.hidden || member !== publisher;
   button.onclick = profile.onclick = null;
   if (button.hidden) return;
@@ -541,7 +502,7 @@ function renderSubmission(row, previous) {
   if (!form.hidden && draft?.attempt_id === row.attempt_id) form.elements.body.value = draft.body;
 }
 
-async function show(task_id, expectedAttempt, expectedVersion, comparison) {
+async function show(task_id, expectedAttempt, expectedVersion) {
   // Guarded links stay at their origin until the attempt/version is verified.
   const key = `show:${task_id}`;
   if (!expectedAttempt && !expectedVersion) {
@@ -640,7 +601,7 @@ async function show(task_id, expectedAttempt, expectedVersion, comparison) {
   renderNegotiation(row);
   renderAccount(row.account, row.wallet);
   renderExtension(row, row.wallet);
-  renderContact(row, comparison);
+  renderContact(row);
 }
 
 function commit(action, data, prompt) {
@@ -651,7 +612,6 @@ function commit(action, data, prompt) {
       $('submit').reset();
       $('abandon').reset();
     }
-    bindDirectory(null);
     for (const id of ['workerProfile', 'contactParty', 'claim', 'decline', 'cancel', 'sponsorship', 'subcontract', 'extension', 'submit', 'withdrawal', 'accept', 'negotiation']) $(id).hidden = true;
     // The receipt is final. The following detail lookup is just another cancellable read.
     unlockAfterReceipt();

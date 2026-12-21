@@ -10,7 +10,7 @@ test('Web: agree to automatic referral, check the review window and retry a lost
   await login('A');
   await click('#create');
   await click('#timing summary');
-  await check(`q('timing').open && !visible('switchMode')`);
+  await check(`q('timing').open`);
   await click('#communicationOptions summary');
   await evaluate(`const f = q('post').elements;
     f.title.value = '校对'; f.criteria.value = '简短文本'; f.reward_g.value = 500; f.deposit_g.value = 100;
@@ -49,7 +49,7 @@ test('Web: agree to automatic referral, check the review window and retry a lost
   await check(`!q('retry').hidden`);
   await click('#retry');
   await check(`q('accept').hidden && q('available').textContent === '500 G'`);
-  await check(`visible('switchMode')`);
+  await check(`visible('myJobs') && visible('library')`);
   const event = cli(['outcomes'], '', 'A').items[0].closing_event_id;
   await check(`q('message').textContent.includes('${event}')`);
   await check(`q('closing').innerText.includes('手动验收') && q('closing').innerText.includes('结案事件 ${event}') &&
@@ -186,269 +186,40 @@ test('Worker profile: return to the same review despite a newer delivery, disput
   // B mislabels a correction after retaking the same job. Never switch A's review to the old attempt.
   cli(['submit', current.attempt_id, '--key', 'revised'], '第二轮交付');
   const correction = cli(['dm', publisher, '--attempt-id', third.attempt_id, '--key', 'wrong'], '更正：第三页');
-  await click('#reviews');
-  await click('#items button');
-  // Inspect the requests, not just the DOM: never preload other messages and hide them locally.
+  // Opening or refreshing a delivery must not fetch mail.
   await evaluate(`window.mailReads = [];
     const fetchMail = window.fetch;
     window.fetch = (url, init) => {
       if (url === '/v1/message' || url === '/v1/messages' || url === '/v1/unread') mailReads.push([url, JSON.parse(init.body)]);
       return fetchMail(url, init);
     }`);
-  await click('#dmSince');
-  await check(`mailReads.length === 1 && mailReads[0][0] === '/v1/messages' && mailReads[0][1].headers_only === true &&
-    mailReads[0][1].since_attempt_id === '${current.attempt_id}' && !mailReads[0][1].member_id &&
-    q('dmDirectory').innerText.includes('其他轮次 ${third.attempt_id}') &&
-    !q('dmDirectory').textContent.includes('更正')`);
-  await click('#dmDirectory .chatLine button');
-  await check(`mailReads.length === 2 && mailReads[1][0] === '/v1/message' &&
-    mailReads[1][1].since_attempt_id === '${current.attempt_id}' && !mailReads[1][1].room_id &&
-    mailReads[1][1].message_id === '${correction.message_id}' &&
-    q('dmDirectory').innerText.includes('更正：第三页') && q('body').textContent === '第二轮交付'`);
-  await click('#dmDirectory .compareDelivery');
-  await check(`visible('dmComparison') && q('dmComparison').innerText.includes('其他轮次 ${third.attempt_id}') &&
-    q('dmComparison').innerText.includes('${correction.message_id}') && q('dmComparison').innerText.includes('更正：第三页') &&
-    q('submittedAt').innerText.includes('${current.attempt_id}') && q('body').textContent === '第二轮交付' &&
-    q('dmDirectory').hidden && !q('dmDirectory').childElementCount && mailReads.length === 2`);
+  await click('#reviews');
+  await click('#items button');
   await click('#reload');
-  await check(`!q('dmComparison') && q('dmDirectory').hidden && !q('dmDirectory').childElementCount && mailReads.length === 2`);
-  await evaluate(`mailReads.length = 0`);
-  await click('#workerProfile');
-  await click('#people .row button');
-  await check(`mailReads.length === 1 && mailReads[0][0] === '/v1/messages' &&
-    mailReads[0][1].attempt_id === '${current.attempt_id}' && q('latest').innerText === '查看全部历史'`);
-  await check(`!visible('liveChat') && q('labelCounts').innerText.includes('本轮 0，其他轮次 1，未标注 0') &&
-    !q('messages').textContent.includes('更正') && q('ack').hidden`);
-  await click('#latest');
-  await check(`q('messages').innerText.includes('标注的是其他轮次') && q('messages').innerText.includes('更正：第三页') &&
-    q('messages').textContent.includes('${third.attempt_id}') && q('contactContext').textContent.includes('${current.attempt_id}')`);
-  await click('#loadUnread');
-  await check(`q('messages').innerText.includes('标注的是其他轮次') && !q('ack').hidden`);
-  await click('#contactContext button');
-  await check(`q('body').textContent === '第二轮交付' && q('taskId').textContent.includes('${current.attempt_id}')`);
-  assert.equal(cli(['inbox'], '', 'A').total_unread, 1);
-
-  // The CLI acknowledges the correction. A can still recover it without marking the new message.
-  const {room, items} = cli(['messages', '--with', worker], '', 'A');
-  cli(['read-chat', room.room_id, items[0].message_id, '--key', 'elsewhere'], '', 'A');
-  cli(['send', room.room_id, '--attempt-id', current.attempt_id, '--reply-to', items[0].message_id,
-    '--key', 'current'], '本轮见第二页');
+  await check(`!mailReads.length && visible('accept') && q('body').textContent === '第二轮交付'`);
   await click('#contactParty');
-  await check(`q('labelCounts').innerText.includes('本轮 1，其他轮次 0，未标注 0') &&
-    q('messages').innerText.includes('本轮见第二页') && !q('messages').innerText.includes('更正')`);
-  await check(`!mailReads.some(([url]) => url === '/v1/message')`);
-  await click('#messages .original');
-  await check(`q('messages').innerText.includes('更正：第三页') && q('messages').innerText.includes('标注的是其他轮次') &&
-    mailReads.at(-1)[0] === '/v1/message' && mailReads.at(-1)[1].message_id === '${items[0].message_id}' &&
-    mailReads.at(-1)[1].room_id === '${room.room_id}' && q('ack').hidden`);
-  await click('#messages .original');
-  await check(`!q('messages').innerText.includes('更正')`);
-  await evaluate(`q('chatBody').value = '第三页指本轮吗？'`);
-  await click('#tagAttempt');
-  await click('#outsideMessages');
-  await check(`!visible('liveChat') && q('labelCounts').innerText.includes('包括已读') && q('messages').innerText.includes('更正：第三页') &&
-    !q('messages').innerText.includes('本轮见第二页') && q('ack').hidden && q('tagAttempt').checked &&
-    q('chatBody').value === '第三页指本轮吗？'`);
+  await check(`mailReads[0][1].member_id === '${worker}' && !mailReads[0][1].attempt_id &&
+    q('contactContext').textContent.includes('${current.attempt_id}') && q('messages').innerText.includes('更正：第三页') &&
+    !q('dmDirectory') && !q('tagAttempt') && q('ack').hidden`);
   await click('#messages .reply');
-  await click('#attemptMessages');
-  await check(`q('replyLabel').textContent.includes('${items[0].message_id}') && q('tagAttempt').checked`);
-  await evaluate('mailReads.length = 0');
+  await evaluate(`q('chatBody').value = '请确认版本'`);
+  await click('#latest');
+  await check(`q('chatBody').value === '请确认版本' && q('replyLabel').textContent.includes('${correction.message_id}')`);
   await click('#sendMessage');
-  await check(`q('messages').innerText.includes('第三页指本轮吗？') && !q('messages').innerText.includes('更正') &&
-    !q('chatBody').value && !q('tagAttempt').checked`);
-  await evaluate(`q('chatBody').value = '谢谢'`);
-  await click('#sendMessage');
-  await check(`q('message').textContent.includes('未标注尝试编号') && !q('messages').textContent.includes('谢谢') &&
-    mailReads.length === 2 && mailReads.every(([url, data]) => url === '/v1/messages' && data.attempt_id === '${current.attempt_id}')`);
-  const replies = cli(['unread', room.room_id]).items;
-  assert.deepEqual(replies.map(m => [m.body, m.attempt_id]), [['第三页指本轮吗？', current.attempt_id], ['谢谢', undefined]]);
-  assert.equal(replies[0].reply_to_id, items[0].message_id);
-  assert.equal(replies[1].reply_to_id, undefined);
-  assert.equal(cli(['message', replies[0].reply_to_id, '--room-id', room.room_id]).body, '更正：第三页');
-  await click('#contactContext button');
-  await check(`q('body').textContent === '第二轮交付' && q('taskId').textContent.includes('${current.attempt_id}')`);
-
-  // Reply to the mislabelled correction in place, without opening the conversation on send or retry.
-  await evaluate(`mailReads.length = 0`);
-  await click('#dmSince');
-  await check(`!q('dmDirectory').querySelector('.reply')`);
-  await click('#dmDirectory .chatLine:last-child button');
-  await click('#dmDirectory .reply');
-  await check(`q('dmDirectory').querySelector('form').innerText.includes('${worker}') &&
-    q('dmDirectory').querySelector('form').innerText.includes('${correction.message_id}') &&
-    q('dmDirectory').querySelector('form').innerText.includes('${current.attempt_id}') &&
-    !q('dmDirectory').querySelector('input').checked && !q('dmDirectory').querySelector('textarea').value`);
-  await click('#dmDirectory input');
-  await evaluate(`q('dmDirectory').querySelector('textarea').value = '请确认版本';
-    const sendMail = window.fetch;
-    window.fetch = async (...args) => {
-      const response = await sendMail(...args);
-      if (args[0] !== '/v1/send') return response;
-      window.fetch = sendMail;
-      throw Error('lost directory reply receipt');
-    }`);
-  await click('#dmDirectory form button');
-  await check(`!q('retry').hidden`);
-  await click('#retry');
-  const received = () => cli(['unread', room.room_id]).items.slice(replies.length);
-  const [question] = received();
-  assert.deepEqual(received().map(m => [m.body, m.reply_to_id, m.attempt_id]),
-    [['请确认版本', correction.message_id, current.attempt_id]]);
-  await check(`mailReads.length === 2 && mailReads[0][1].headers_only &&
-    mailReads[1][1].since_attempt_id === '${current.attempt_id}' && mailReads[1][1].message_id === '${correction.message_id}' &&
-    q('dmDirectory').innerText.includes('${question.message_id}') && !q('dmDirectory').querySelector('form') &&
-    q('conversations').hidden && q('body').textContent === '第二轮交付' && visible('accept')`);
-
-  // Both-party headers include my own reply. Only incoming mail offers a fresh, untagged draft.
-  await click('#dmHeaders');
-  await click('#dmDirectory .chatLine button');
-  await check(`q('dmDirectory').innerText.includes('请确认版本') && !q('dmDirectory').querySelector('.reply, .compareDelivery')`);
-  await click('#dmDirectory .chatLine:last-child button');
-  await click('#dmDirectory .reply');
-  await check(`!q('dmDirectory').querySelector('input').checked && !q('dmDirectory').querySelector('textarea').value`);
-  await evaluate(`q('dmDirectory').querySelector('textarea').value = '也请确认日期'`);
-  await click('#dmDirectory form button');
-  assert.deepEqual(received().map(m => [m.body, m.reply_to_id, m.attempt_id]), [
-    ['请确认版本', correction.message_id, current.attempt_id], ['也请确认日期', correction.message_id, undefined]]);
-  await check(`mailReads.length === 5 && q('dmDirectory').innerText.includes('未标注尝试编号')`);
+  const answer = cli(['messages', '--with', publisher]).items[0];
+  assert.equal(answer.reply_to_id, correction.message_id);
+  assert.equal(answer.body, '请确认版本');
+  assert.ok(!answer.attempt_id);
   assert.equal(cli(['inbox'], '', 'A').total_unread, 1);
-  assert.equal(cli(['outcomes'], '', 'A').total, 0);
-
-  // The receipt and my outgoing header lead to the same directory. An unrelated DM is not a reply.
-  const askDate = received()[1].message_id;
-  await evaluate(`mailReads.length = 0`);
-  await click(`#dmDirectory button[title*="${askDate}"]`);
-  await check(`mailReads.length === 1 && mailReads[0][1].replies_to_id === '${askDate}' && mailReads[0][1].headers_only &&
-    q('dmDirectory').innerText.includes('暂无消息') && !q('dmDirectory').querySelector('pre')`);
-  const answer = cli(['send', room.room_id, '--reply-to', askDate, '--key', 'date'], '日期无误');
-  const aside = cli(['send', room.room_id, '--key', 'aside'], '另一单');
-  await click('#dmDirectory button');
-  await check(`mailReads.length === 2 && mailReads[1][1].replies_to_id === '${askDate}' &&
-    q('dmDirectory').innerText.includes('${answer.message_id}') && !q('dmDirectory').textContent.includes('${aside.message_id}') &&
-    !q('dmDirectory').textContent.includes('日期无误')`);
-  await click('#dmDirectory .chatLine button');
-  await check(`mailReads.length === 3 && mailReads[2][0] === '/v1/message' &&
-    mailReads[2][1].replies_to_id === '${askDate}' && mailReads[2][1].message_id === '${answer.message_id}' &&
-    !mailReads[2][1].room_id && q('dmDirectory').innerText.includes('日期无误') && q('conversations').hidden`);
-  // Switching to other incoming mail requires a separate request, even after opening a direct reply.
-  await click('#dmDirectory .reply');
-  await click('#dmDirectory > button:nth-of-type(3)');
-  await check(`mailReads.length === 4 && mailReads[3][0] === '/v1/messages' && mailReads[3][1].headers_only &&
-    mailReads[3][1].other_after_id === '${askDate}' && !mailReads[3][1].replies_to_id &&
-    q('dmDirectory').innerText.includes('${aside.message_id}') && !q('dmDirectory').textContent.includes('${answer.message_id}') &&
-    !q('dmDirectory').textContent.includes('${correction.message_id}') && !q('dmDirectory').querySelector('form, pre')`);
-  await click('#dmDirectory .chatLine button');
-  await check(`mailReads.length === 5 && mailReads[4][0] === '/v1/message' &&
-    mailReads[4][1].other_after_id === '${askDate}' && mailReads[4][1].message_id === '${aside.message_id}' &&
-    !mailReads[4][1].room_id && q('dmDirectory').innerText.includes('另一单') && q('conversations').hidden`);
-  await click(`#dmDirectory button[title*="${askDate}"]`);
-  await check(`mailReads.length === 6 && mailReads[5][1].replies_to_id === '${askDate}' &&
-    !q('dmDirectory').querySelector('pre') && q('dmDirectory').innerText.includes('${answer.message_id}')`);
-  await evaluate(`mailReads.length = 0`);
-  await click('#reload');
-  await check(`q('dmDirectory').hidden && q('body').textContent === '第二轮交付' && visible('accept')`);
-  await click('#dmHeaders');
-  await click(`#dmDirectory button[title*="${askDate}"]`);
-  await check(`mailReads.length === 2 && mailReads[1][1].replies_to_id === '${askDate}' &&
-    !q('dmDirectory').querySelector('pre') && q('dmDirectory').innerText.includes('${answer.message_id}')`);
-  await click('#dmDirectory > button:nth-of-type(2)');
-  await check(`q('dmDirectory').hidden && !q('dmDirectory').childElementCount`);
-
-  // While the publisher is checking another message, the worker freezes payment on the CLI.
-  await click('#dmSince');
-  await click('#dmDirectory .chatLine button');
-  const direct = `#dmDirectory [data-message="${answer.message_id}"]`;
-  await click(`${direct} button`);
-  await click('#dmDirectory .reply');
-  await evaluate(`q('dmDirectory').querySelector('textarea').value = '暂不发';
-    window.confirm = () => false;
-    window.compareRequests = [];
-    const compareFetch = window.fetch;
-    window.fetch = (url, init) => {
-      if (url !== '/v1/challenge') compareRequests.push([url, init.body]);
-      return compareFetch(url, init);
-    }`);
-  await click(`${direct} .compareDelivery`);
-  await check(`!compareRequests.length && !q('dmComparison') && q('dmDirectory').querySelector('textarea').value === '暂不发'`);
-  await check(`!q('accept').disabled && q('staleReview').hidden`);
-  await evaluate(`window.confirm = () => true`);
-  const failRefresh = (action = 'show') => evaluate(`{
-    const normalFetch = window.fetch;
-    window.fetch = (url, init) => {
-      if (url !== '/v1/${action}') return normalFetch(url, init);
-      window.fetch = normalFetch;
-      throw Error('failed to refresh');
-    };
-  }`);
-  await failRefresh();
-  await click(`${direct} .compareDelivery`);
-  await check(`!q('dmComparison') && !q('notice').hidden && q('dmDirectory').querySelector('textarea').value === '暂不发'`);
-  await check(`visible('staleReview') && q('accept').disabled`);
-  await click('#accept');
-  await check(`!compareRequests.length && visible('staleReview')`);
-  await click(`${direct} .compareDelivery`);
-  await check(`compareRequests.length === 1 && compareRequests[0][0] === '/v1/show' &&
-    JSON.parse(compareRequests[0][1]).task_id === '${current.task_id}' && !compareRequests[0][1].includes('日期无误')`);
-  await check(`q('dmComparison').innerText.includes('日期无误') && !q('dmComparison').textContent.includes('另一单') &&
-    q('dmDirectory').hidden && !q('dmDirectory').childElementCount && q('body').textContent === '第二轮交付' &&
-    visible('accept') && !q('accept').disabled && q('staleReview').hidden && !q('dispute').elements.body.value`);
-  await check(`visible('reviewWindow') && q('reviewWindow').innerText.includes('查询时还剩') &&
-    q('reviewWindow').innerText.includes('小时') && q('reviewWindow').innerText.includes('未验收到期自动立案')`);
-  await evaluate(`window.lastWindow = q('reviewWindow').textContent`);
-  // Later mail includes the unrelated aside but never implicitly fetches its body or refreshes the task.
-  await check(`q('laterStatus').innerText.includes('尚未查询')`);
-  await failRefresh('messages');
-  await click('#dmComparison button');
-  await check(`q('laterStatus').innerText.includes('查询失败') && q('dmDirectory').hidden && !q('accept').disabled`);
-  await click('#dmComparison button');
-  await check(`compareRequests.length === 2 && compareRequests[1][0] === '/v1/messages' &&
-    JSON.parse(compareRequests[1][1]).headers_only && JSON.parse(compareRequests[1][1]).after_incoming_id === '${answer.message_id}' &&
-    !compareRequests[1][1].includes('日期无误') && q('dmDirectory').innerText.includes('${aside.message_id}') &&
-    !q('dmDirectory').querySelector('pre') && !q('detail').textContent.includes('另一单') && visible('dmComparison')`);
-  await check(`q('laterStatus').innerText.includes('有后续来信') && q('laterStatus').innerText.includes('不一定与本轮有关')`);
-  await check(`visible('reviewWindow') && q('reviewWindow').textContent === lastWindow`);
-  await evaluate(`window.lastCheck = q('laterStatus').textContent`);
-  await check(`lastCheck.startsWith(q('dmDirectory').querySelector('.laterCheck').textContent)`);
-  await click(`#dmDirectory [data-message="${aside.message_id}"] button`);
-  await check(`compareRequests.length === 3 && compareRequests[2][0] === '/v1/message' &&
-    JSON.parse(compareRequests[2][1]).after_incoming_id === '${answer.message_id}' &&
-    JSON.parse(compareRequests[2][1]).message_id === '${aside.message_id}' && q('dmDirectory').innerText.includes('另一单') &&
-    q('dmComparison').innerText.includes('日期无误') && visible('accept')`);
-  await click('#dmDirectory .reply');
-  await evaluate(`q('dmDirectory').querySelector('textarea').value = '不要丢弃'; window.confirm = () => false`);
-  await click('#dmDirectory > button');
-  await check(`compareRequests.length === 3 && q('dmDirectory').querySelector('textarea').value === '不要丢弃' &&
-    q('dmComparison').innerText.includes('日期无误')`);
-  await check(`q('laterStatus').textContent === lastCheck`);
-  // The later message is for another task. Refresh the contract against the original answer only.
-  await click('#refreshComparison');
-  await check(`compareRequests.length === 3 && q('dmDirectory').querySelector('textarea').value === '不要丢弃'`);
-  cli(['dispute', current.attempt_id, '--key', 'revision'], '等待复核');
-  await evaluate(`window.confirm = () => true`);
-  await failRefresh();
-  await click('#refreshComparison');
-  await check(`!q('notice').hidden && q('dmComparison').innerText.includes('${answer.message_id}') &&
-    q('dmDirectory').querySelector('textarea').value === '不要丢弃' && q('dmDirectory').innerText.includes('另一单')`);
-  await check(`q('accept').disabled && visible('staleReview') && q('laterStatus').textContent === lastCheck`);
-  await check(`q('reviewWindow').hidden`);
-  await click('#dmDirectory > button:nth-of-type(2)');
-  await check(`q('notice').hidden && q('accept').disabled && visible('staleReview') && q('laterStatus').textContent === lastCheck`);
-  await click('#refreshComparison');
-  await check(`compareRequests.length === 4 && compareRequests[3][0] === '/v1/show' &&
-    JSON.parse(compareRequests[3][1]).task_id === '${current.task_id}' &&
-    !/日期无误|另一单|不要丢弃|${answer.message_id}/.test(compareRequests[3][1])`);
-  await check(`q('dmComparison').innerText.includes('${answer.message_id}') && q('dmComparison').innerText.includes('日期无误') &&
-    q('dmDirectory').hidden && !q('dmDirectory').childElementCount && !q('detail').textContent.includes('另一单') &&
-    q('submittedAt').innerText.includes('${current.attempt_id}') && q('body').textContent === '第二轮交付' &&
-    q('state').innerText === '异议中' && q('accept').hidden && q('staleReview').hidden && q('laterStatus').textContent === lastCheck`);
-  await check(`q('reviewWindow').hidden && !q('reviewWindow').textContent`);
-  await click('#dmComparison button');
-  await check(`compareRequests.length === 5 && JSON.parse(compareRequests[4][1]).after_incoming_id === '${answer.message_id}'`);
-  await click('#dmDirectory > button:nth-of-type(2)');
-  await check(`q('dmDirectory').hidden && !q('dmDirectory').childElementCount && document.activeElement === q('dmComparison')`);
-  await click('#board');
-  await check(`!q('dmComparison')`);
-  assert.equal(cli(['inbox'], '', 'A').total_unread, 3);
+  await click('#loadUnread');
+  await check(`visible('ack') && q('messages').innerText.includes('更正：第三页')`);
+  await click('#ack');
+  assert.equal(cli(['inbox'], '', 'A').total_unread, 0);
+  cli(['dispute', current.attempt_id, '--key', 'new-dispute'], '需复核');
+  await click('#contactContext button');
+  await check(`visible('detail') && q('submittedAt').innerText.includes('${current.attempt_id}') &&
+    q('body').innerText === '第二轮交付' && !q('detail').textContent.includes('更正：第三页') &&
+    q('state').innerText === '异议中' && q('accept').hidden`);
   assert.equal(cli(['outcomes'], '', 'A').total, 0);
 });
 

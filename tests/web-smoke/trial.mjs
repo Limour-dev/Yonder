@@ -27,6 +27,7 @@ async function bidi(call) {
   return {
     evaluate,
     navigate: url => call('browsingContext.navigate', {context, url, wait: 'complete'}),
+    viewport: width => call('browsingContext.setViewport', {context, viewport: {width, height: 760}}),
     async upload(id, file) {
       const {sharedId} = await evaluate(`q('${id}')`);
       await call('input.setFiles', {context, element: {sharedId}, files: [file]});
@@ -116,7 +117,7 @@ async function browser(t, home, engine) {
       return reply.result;
     }
   }
-  const {evaluate, navigate, upload} = chrome ? await devTools(call, socket) : await bidi(call);
+  const {evaluate, navigate, upload, viewport} = chrome ? await devTools(call, socket) : await bidi(call);
   const value = async expr => (await evaluate(expr)).value;
   return {
     async open(url) {
@@ -125,8 +126,14 @@ async function browser(t, home, engine) {
       await evaluate(`window.visible = id => q(id).checkVisibility()`);
     },
     upload,
+    viewport,
     async click(selector) {
-      await evaluate(`document.querySelector('${selector}').click()`);
+      await evaluate(`(() => {
+        const button = document.querySelector('${selector}');
+        const links = button.closest('.navLinks');
+        if (links?.hidden) document.querySelector('[aria-controls="' + links.id + '"]').click();
+        button.click();
+      })()`);
       await until(() => value(`!document.querySelector('main').hasAttribute('aria-busy')`));
     },
     async check(expr) { assert.ok(await value(expr), expr); },

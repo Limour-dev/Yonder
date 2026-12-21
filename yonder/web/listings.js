@@ -1,5 +1,5 @@
-import {$, text, money, workStates, offerStates, taskLabels, parseLabels, fillFilters} from './ui.js';
-import {notice, pageRead, run, write} from './runtime.js';
+import {$, text, money, workStates, offerStates, taskLabels} from './ui.js';
+import {pageRead, run, write} from './runtime.js';
 import {view, renderAccount, invitation} from './account.js';
 import {show} from './tasks.js';
 import {card, transfer, posting, review, outcome, unfinished, workerDispute, juryCase, attempt, workEntry,
@@ -10,83 +10,25 @@ export {list, listing, renderLobby};
 
 let listing;
 
-function showAlertCount({total}) {
-  $('opportunities').textContent = total ? `委托提醒（${total}）` : '委托提醒';
+const directed = {target: '指定给你', priority: '限时优先'};
+function renderDirected({reason_counts, earliest_priority_until}) {
+  $('directed').hidden = false;
+  for (const [reason, label] of Object.entries(directed)) {
+    const count = reason_counts[reason];
+    $(reason).textContent = count ? `${label}（${count} 条新提醒）` : label;
+  }
+  $('priorityDeadline').textContent = earliest_priority_until ? `新提醒最早优先截止 ${earliest_priority_until}` : '';
 }
 
-function opportunity(row, filters) {
+function opportunity(row) {
   const node = workEntry(row);
   if (row.tags || row.language) node.append(text('small', taskLabels(row)));
-  const reason = {target: '指定给你', priority: `你优先至 ${row.priority_until}`,
-    preference: '偏好匹配', keyword: '订阅匹配'}[row.reason];
-  if (row.keyword_match) {
-    const {keyword, field, excerpt} = row.keyword_match;
-    const source = field === 'title' ? '标题' : `验收条件节选：${excerpt}`;
-    node.append(text('small', `「${keyword}」匹配${source}`));
-  }
-  const ref = {task_id: row.task_id, version: row.version};
-  const actions = text('div', '', 'row');
-  actions.append(currentTaskButton(row));
-  function mark(label, action, data = ref) {
-    const button = text('button', label, 'quiet');
-    button.value = action;
-    button.onclick = () => run(() => write(action, data, () => list('opportunities', 0, filters)));
-    actions.append(button);
-  }
-  const live = reason && !row.dismissed;
-  if (live && !row.seen) mark('确认看过', 'mark-seen');
-  if (row.bookmark_id) mark('取消收藏', 'unbookmark', {bookmark_id: row.bookmark_id});
-  else mark('收藏本版', 'bookmark');
-  if (live) mark('忽略本版', 'dismiss');
-  const status = [reason, row.seen ? '已看过' : live && '新提醒', row.dismissed && '已忽略',
-    row.bookmark_id && '已收藏', `v${row.version}`, `限时 ${row.duration_seconds} 秒`];
-  node.append(text('span', status.filter(Boolean).join(' · ')),
-    text('small', `赏金 ${money(row.reward_g)} · 押金 ${money(row.deposit_g)} · 发布者 ${row.publisher}`), actions);
+  const reason = row.reason === 'priority' ? `你优先至 ${row.priority_until}` : directed.target;
+  node.append(text('span', `${reason} · v${row.version} · 限时 ${row.duration_seconds} 秒`),
+    text('small', `赏金 ${money(row.reward_g)} · 押金 ${money(row.deposit_g)} · 发布者 ${row.publisher}`),
+    currentTaskButton(row));
   return node;
 }
-
-function renderSubscriptions(page, selected = '') {
-  const {target, priority, preference, keyword} = page.reason_counts;
-  const total = target + priority + preference + keyword;
-  fillFilters($('preferences'), page.preferences);
-  $('preferenceOptions').hidden = false;
-  showAlertCount({total: page.new_total});
-  const filters = [['', '全部', total], ['new', '新提醒', page.new_total], ['saved', '收藏', page.saved_total],
-    ['priority', '限时优先', priority], ['target', '指定给你', target], ['preference', '偏好匹配', preference], ['keyword', '订阅匹配', keyword]];
-  $('alertFilters').replaceChildren(...filters.map(([reason, label, count]) => {
-    const button = text('button', `${label}（${count}）`, selected === reason ? '' : 'quiet');
-    button.value = reason;
-    button.setAttribute('aria-pressed', String(selected === reason));
-    const query = reason === 'new' || reason === 'saved' ? {[reason]: true} : reason ? {reason} : {};
-    button.onclick = () => run(() => list('opportunities', 0, query));
-    return button;
-  }));
-  $('keywords').replaceChildren(...page.subscriptions.map(({keyword, subscription_id}) => {
-    const remove = text('button', `退订「\u2068${keyword}\u2069」`, 'quiet');
-    remove.onclick = () => run(() => write('unsubscribe', {subscription_id}, () => list('opportunities')));
-    return remove;
-  }));
-}
-function savePreferences(data) {
-  const action = data.clear ? '清除' : '整组替换';
-  if (!confirm(`确认${action}委托偏好？节点与备份可读偏好；收据保留请求摘要和设置或清除状态。`)) return;
-  run(() => write('set-preferences', {...data, ack_storage: true}, () => list('opportunities')));
-}
-$('preferences').onsubmit = event => {
-  event.preventDefault();
-  const data = Object.fromEntries(new FormData(event.target));
-  parseLabels(data);
-  if (!Object.keys(data).length) return notice('请填写偏好，或选择「清除偏好」。');
-  savePreferences(data);
-};
-$('clearPreferences').onclick = () => savePreferences({clear: true});
-$('subscribe').onsubmit = event => {
-  event.preventDefault();
-  run(() => write('subscribe', {keyword: $('watchWord').value.trim()}, async () => {
-    $('subscribe').reset();
-    await list('opportunities');
-  }));
-};
 
 const listings = {
   list: ['委托栏 · 我可接取的委托', card, '暂无可接取的委托。自己的发单和接单请到「我的委托」查看。'],
@@ -98,7 +40,6 @@ const listings = {
   reviews: ['我发布的委托 · 待验收与异议', review, '暂无待验收或有异议的交付。'],
   outcomes: ['我发布的委托 · 结案记录', outcome, '暂无已验收、和解或撤单的委托。'],
   work: ['我的待交付 · 按截止时间排列', unfinished, '没有待交付的委托。提交后可在「我已提交」跟进验收。'],
-  situation: ['接续最近截止的一单 · 仅本轮直接子单', review, '没有仍可交付的委托。其他待处理交付请查「待验收与异议」。'],
   deliveries: ['我已提交 · 尚未结案', review, '没有尚未结案的交付。可在「履约记录 → 只看结案」核对实收与退押。'],
   disputes: ['我接的委托 · 未解决的异议', workerDispute, '暂无未解决的接单异议。'],
   jury: ['待我仲裁 · 有利益冲突请回避', juryCase, '暂无需要你投票的案件。'],
@@ -134,11 +75,10 @@ function quickLinks(snapshot) {
     button.onclick = () => $(id).click();
     links.append(button);
   }
-  const {review_counts, delivery_counts, opportunities, questions} = snapshot;
+  const {review_counts, delivery_counts, questions} = snapshot;
   shortcut('reviews', review_counts.submitted + review_counts.disputed);
   shortcut('disputes', delivery_counts.disputed);
   shortcut('jury', snapshot.jury_count);
-  shortcut('opportunities', opportunities.total);
   shortcut('pendingQuestions', questions.pending);
   if (!$('invite').hidden && !snapshot.tasks.items.length) shortcut('invite', true);
 }
@@ -167,7 +107,7 @@ function renderCollaboration(snapshot) {
 function renderLobby(snapshot) {
   renderList('list', 0, snapshot.tasks);
   renderAccount(snapshot, snapshot.wallet);
-  showAlertCount(snapshot.opportunities);
+  renderDirected(snapshot.opportunities);
   renderClaimReminders(snapshot.review_windows);
   renderCollaboration(snapshot);
   const {pending, unanswered} = snapshot.questions;
@@ -209,12 +149,8 @@ $('findTasks').onsubmit = event => {
   const filters = {};
   for (const input of event.currentTarget.elements) {
     if (!input.name || !input.value.trim()) continue;
-    if (input.type === 'checkbox') {
-      if (input.checked) filters[input.name] = true;
-    } else filters[input.name] = input.type === 'number' ? input.valueAsNumber : input.value;
+    filters[input.name] = input.type === 'number' ? input.valueAsNumber : input.value.trim();
   }
-  parseLabels(filters);
-  if (filters.min_duration_seconds > filters.max_duration_seconds) return notice('最短工期不能超过最长工期。');
   run(() => list('list', 0, filters));
 };
 $('clearBoard').onclick = () => run(() => list('list'));
@@ -223,7 +159,6 @@ async function list(action, before = 0, filters = {}) {
   const lobby = action === 'list' && !before && !Object.keys(filters).length;
   const query = action === 'closed' ? 'attempts' : action;
   const data = action === 'closed' ? {before, closed: true} : {before, ...filters};
-  if (action === 'situation') delete data.before;
   if (!before) {
     listing = action;
     view('listing');
@@ -232,7 +167,7 @@ async function list(action, before = 0, filters = {}) {
     if (lobby && !stale) return renderLobby(page);
     if (lobby) {
       $('quickLinks').replaceChildren();
-      for (const id of ['claimReminders', 'cliReminders', 'workReminder', 'questionReminder']) $(id).hidden = true;
+      for (const id of ['directed', 'claimReminders', 'cliReminders', 'workReminder', 'questionReminder']) $(id).hidden = true;
       $('chatter').replaceChildren(...(page?.chat.public ?? []).map(item => chatLine(item)));
     }
     renderList(action, before, (lobby ? page?.tasks : page) ?? {items: []}, filters, stale);
@@ -274,13 +209,6 @@ function renderList(action, before, page, filters = {}, stale = false) {
   }
   listing = action;
   if (!stale) view('listing');
-  if (action === 'opportunities') {
-    if (stale) {
-      $('preferenceOptions').hidden = true;
-      $('keywords').replaceChildren();
-      $('alertFilters').replaceChildren();
-    } else renderSubscriptions(page, filters.new ? 'new' : filters.saved ? 'saved' : filters.reason);
-  }
   if (stale) $('leases').hidden = true;
   const choice = $('juryChoice');
   choice.hidden = action !== 'jury' || stale;
@@ -298,18 +226,17 @@ function renderList(action, before, page, filters = {}, stale = false) {
   if (board) {
     const filtered = Object.keys(filters).length > 0;
     if (!before && (stale || !filtered)) {
-      fillFilters($('findTasks'), filters);
+      const form = $('findTasks');
+      form.reset();
+      for (const [key, value] of Object.entries(filters)) form.elements[key].value = value;
       $('boardOptions').open = filtered;
     }
     if (filtered) {
-      heading += filters.outside_tags ? ' · 偏好标签之外' : ' · 查询结果';
-      if (page.sample_pool !== undefined) heading += ` · 符合条件 ${page.sample_pool} 份，随机抽取 ${page.items.length} 份`;
-      empty = page.tag_scope === 'no_preferred_tags'
-        ? '尚未设置偏好标签，无法比较。可在「委托提醒」设置，或清空筛选查看全部可接委托。'
-        : '没有符合条件的可接委托。可调整条件或清空筛选。';
+      heading += ' · 查询结果';
+      empty = '没有符合条件的可接委托。可调整条件或清空筛选。';
     }
   }
-  if (action === 'opportunities') render = row => opportunity(row, filters);
+  if (action === 'opportunities') heading = `${directed[filters.reason]} · 仍可接取`;
   $('heading').textContent = parent_attempt_id ? `${heading} · 仅父尝试 ${parent_attempt_id} 的直接子单` : heading;
   $('findTransfers').hidden = action !== 'history';
   renderEventTask(page.event_task);
@@ -333,15 +260,6 @@ function renderList(action, before, page, filters = {}, stale = false) {
   // transfers must not replace it with a subtotal or a newer snapshot.
   if (!before || !filters.task_id) renderListSummary(action, page, incomingOnly);
   if (!before) $('items').replaceChildren();
-  if (action === 'situation' && page.work_counts) {
-    const {current, reviews, work_counts: counts} = page;
-    $('listSummary').hidden = false;
-    $('listSummary').textContent = `可交付 ${counts.working} · 已到期待结算 ${counts.pending_timeout} · 查询于 ${page.as_of}`;
-    if (current) {
-      $('items').append(unfinished(current), text('strong',
-        `本轮子单 · 待验收与异议 ${reviews.total} 份，按提交时间显示最近 ${reviews.items.length} 份`));
-    }
-  }
   // Extension or retake on another device can move a job past our cursor.
   if (action === 'work' && before) {
     const moved = new Set(page.items.map(row => row.task_id));
@@ -349,18 +267,14 @@ function renderList(action, before, page, filters = {}, stale = false) {
       if (moved.has(node.dataset.work)) node.remove();
     }
   }
-  const rows = action === 'situation' ? page.reviews?.items ?? [] : page.items;
-  $('items').append(...rows.map(render));
+  $('items').append(...page.items.map(render));
   if (stale) {
     // A preview can link to a new read, never to a write or an old pagination cursor.
-    if (['invites', 'opportunities'].includes(action)) {
+    if (action === 'invites') {
       for (const control of $('items').querySelectorAll('button, form')) control.hidden = true;
     }
   } else if (!$('items').childElementCount) {
     let message = empty;
-    if (action === 'opportunities' && filters.reason) message = '此类暂无提醒。可切换到「全部」查看其他机会。';
-    if (action === 'opportunities' && filters.new) message = '暂无新提醒。可切换到「全部」查看已看过的机会。';
-    if (action === 'opportunities' && filters.saved) message = '暂无仍可接取的本版收藏。';
     if (action === 'disputes' && incomingOnly) message = '暂无待回应的和解方案。';
     if (filters.event_id) message = '未查到本人流水。请核对事件 ID；此结果不能证明事件不存在。';
     if (filters.task_id) message = '未查到本人流水。请核对委托 ID；此结果不能证明委托不存在。';
@@ -376,7 +290,9 @@ function renderList(action, before, page, filters = {}, stale = false) {
 $('board').onclick = () => run(() => list('list'));
 $('archive').onclick = () => run(() => list('archive'));
 $('court').onclick = () => run(() => list('court'));
-$('opportunities').onclick = () => run(() => list('opportunities'));
+for (const reason of Object.keys(directed)) {
+  $(reason).onclick = () => run(() => list('opportunities', 0, {reason}));
+}
 $('ledger').onclick = $('allTransfers').onclick = () => run(() => list('history'));
 $('payments').onclick = () => run(() => list('history', 0, {payments: true}));
 $('findTransfers').onsubmit = event => {
@@ -387,7 +303,6 @@ $('postings').onclick = () => run(() => list('postings'));
 $('reviews').onclick = () => run(() => list('reviews'));
 $('outcomes').onclick = () => run(() => list('outcomes'));
 $('work').onclick = () => run(() => list('work'));
-$('situation').onclick = () => run(() => list('situation'));
 $('deliveries').onclick = () => run(() => list('deliveries'));
 $('jury').onclick = () => run(() => list('jury'));
 $('disputes').onclick = () => run(() => list('disputes'));

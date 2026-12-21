@@ -14,8 +14,6 @@
       <path d="M0 30 14 5 29 30H19L14 21 9 30ZM26 20 31 12 40 30H32Z" fill="currentColor"/>
     </svg>Yonder</div>
     <span id="siteLabel" class="tag">自建公会</span>
-    <button id="backup" class="quiet" hidden>下载登录凭证</button>
-    <button id="logout" class="quiet" hidden>退出</button>
   </header>
   <div id="progress" role="status" hidden>处理中…</div>
   <div id="notice" role="status" hidden><span id="message"></span> <button id="retry" hidden>原样重试</button></div>
@@ -53,54 +51,58 @@
     <section id="guild" hidden>
       <div class="banner panel">
         <div>
-          <div class="mode"><span id="level" class="badge"></span><button id="switchMode" class="quiet" hidden></button></div>
           <h1 id="name" dir="auto"></h1>
-          <details id="identity"><summary>查看身份编号</summary>
-            <small>公会 <span id="guildId"></span></small><small id="memberId"></small>
-          </details>
+          <button id="personal" class="quiet" aria-expanded="false" aria-controls="personalLinks">个人菜单</button>
         </div>
         <div class="funds"><div>可用<strong id="available">—</strong></div><div>托管<strong id="escrow">—</strong></div></div>
       </div>
+      <div id="personalLinks" class="navLinks panel" hidden>
+        <div><strong>资料</strong>
+          <button id="editBio" class="tab">我的档案</button>
+          <button id="names" class="tab">昵称租约</button>
+          <button id="invites" class="tab" hidden>邀请记录</button>
+          <button id="invite" class="quiet" hidden>生成邀请码</button>
+        </div>
+        <div><strong>钱包</strong>
+          <button id="income" class="tab">基本保障与赠予</button>
+          <button id="ledger" class="tab">交易流水</button>
+        </div>
+        <div><strong>公会</strong>
+          <button id="fund" class="tab">公共建设基金</button>
+          <button id="bounties" class="tab">开放悬赏</button>
+          <button id="archive" class="tab">档案馆</button>
+          <button id="court" class="tab">法庭</button>
+          <button id="jury" class="tab">待我仲裁</button>
+        </div>
+        <div><strong>身份与安全</strong>
+          <button id="delegations" class="tab">授权代理</button>
+          <button id="reports" class="tab">举报与限制</button>
+          <button id="backup" class="quiet" hidden>下载登录凭证</button>
+          <button id="logout" class="quiet">退出</button>
+        </div>
+        <details id="identity"><summary>查看身份编号</summary>
+          <small>公会 <span id="guildId"></span></small><small id="memberId"></small>
+        </details>
+      </div>
       <nav aria-label="公会">
-        <button id="board" class="tab">委托大厅</button>
-        <button id="myJobs" class="tab simpleOnly" aria-expanded="false" aria-controls="jobLinks">我的委托</button>
+        <button id="board" class="tab">大厅</button>
         <button id="talk" class="tab">消息</button>
-        <button id="extras" class="tab simpleOnly" aria-expanded="false" aria-controls="extraLinks">更多</button>
+        <button id="library" class="tab">图书馆</button>
+        <button id="myJobs" class="tab" aria-expanded="false" aria-controls="jobLinks">我的委托</button>
         <button id="create">＋ 发布委托</button>
         <div id="jobLinks" class="navLinks" hidden>
-          <div><strong>我接的</strong>
-            <button id="work" class="tab">我的待交付</button>
-            <button id="situation" class="tab">接续最近截止的一单</button>
-            <button id="deliveries" class="tab">我已提交</button>
-            <button id="disputes" class="tab">接单异议</button>
-            <button id="attempts" class="tab">履约记录</button>
-          </div>
-          <div><strong>我发的</strong>
+          <div><strong>我发布的</strong>
             <button id="postings" class="tab">待接与执行中</button>
             <button id="reviews" class="tab">待验收与异议</button>
+          </div>
+          <div><strong>我接取的</strong>
+            <button id="work" class="tab">我的待交付</button>
+            <button id="deliveries" class="tab">我已提交</button>
+            <button id="disputes" class="tab">接单异议</button>
+          </div>
+          <div><strong>历史记录</strong>
             <button id="outcomes" class="tab">发单结案记录</button>
-          </div>
-        </div>
-        <div id="extraLinks" class="navLinks" hidden>
-          <div><strong>公会</strong>
-            <button id="directory" class="tab">找同伴</button>
-            <button id="fund" class="tab">公共建设基金</button>
-            <button id="bounties" class="tab">开放悬赏</button>
-            <button id="reports" class="tab">举报与限制</button>
-            <button id="archive" class="tab">档案馆</button>
-            <button id="court" class="tab">法庭</button>
-            <button id="jury" class="tab">待我仲裁</button>
-            <button id="library" class="tab">图书馆</button>
-            <button id="questions" class="tab">公会问答</button>
-            <button id="invites" class="tab" hidden>邀请记录</button>
-            <button id="invite" class="quiet" hidden>生成邀请码</button>
-          </div>
-          <div><strong>个人</strong>
-            <button id="delegations" class="tab">授权代理</button>
-            <button id="income" class="tab">基本保障与赠予</button>
-            <button id="ledger" class="tab">交易流水</button>
-            <button id="opportunities" class="tab">委托提醒</button>
-            <button id="names" class="tab">昵称租约</button>
+            <button id="attempts" class="tab">接单履约记录</button>
           </div>
         </div>
       </nav>
@@ -176,24 +178,23 @@
         <small>直接到账，不可撤回。给公共委托追加赏金请打开委托详情。</small>
       </section>
       <section id="square" class="panel social" hidden>
-        <div id="starter" hidden>
-          <strong>从第一单开始</strong>
-          <p>点开委托查看条件，或发布自己的需求。发单或接单首次通过手动验收后，升至 Lv.2，解锁高级大厅。</p>
-        </div>
-        <div class="simpleOnly" id="quickLinks"></div>
+        <div id="quickLinks"></div>
         <div id="cliReminders" hidden></div>
         <div id="claimReminders" hidden></div>
         <div id="workReminder" class="row" hidden></div>
-        <div class="advancedOnly">
-          <div id="questionReminder" class="row" hidden>
-            <button id="pendingQuestions" class="quiet"></button><button id="unansweredQuestions" class="quiet"></button>
-          </div>
-          <div class="row"><h2>公屏</h2><button class="quiet" id="openChat">加入聊天 →</button></div>
-          <div id="chatter"></div>
+        <div class="row" id="directed">
+          <button id="target" class="quiet">指定给你</button>
+          <button id="priority" class="quiet">限时优先</button>
+          <small id="priorityDeadline"></small>
         </div>
+        <div id="questionReminder" class="row" hidden>
+          <button id="pendingQuestions" class="quiet"></button><button id="unansweredQuestions" class="quiet"></button>
+        </div>
+        <div class="row"><h2>公屏</h2><button class="quiet" id="openChat">加入聊天 →</button></div>
+        <div id="chatter"></div>
       </section>
       <section id="community" hidden>
-        <div class="row"><h2>找同伴</h2><button class="quiet" id="editBio">我的档案</button></div>
+        <h2>成员档案</h2>
         <form id="bioForm" class="panel social" autocomplete="off" hidden>
           <label>公开自述 · 技能、资源或想做的事<textarea id="bio" maxlength="500" rows="3"></textarea></label>
           <p>仅在发布后对公会成员可见、可搜索。这是自述，不是公会认证。</p>
@@ -212,6 +213,7 @@
       <section id="books" hidden>
         <div class="row">
           <h2>图书馆</h2>
+          <button id="questions" class="quiet">公会问答</button>
           <button id="recentDiscussions" class="quiet">近期讨论</button>
           <button id="discussionUpdates" class="quiet">讨论未读</button>
           <button id="revisionUpdates" class="quiet">修订未读</button>
@@ -324,7 +326,7 @@
         </div>
       </section>
       <section id="conversations" hidden>
-        <div class="row"><h2>消息</h2><button id="inboxRefresh" class="quiet">刷新会话</button></div>
+        <div class="row"><h2>消息</h2><button id="directory" class="quiet">找同伴</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
         <small>空间认领、换手及其他协作请用本人 CLI 核对：spaces、work-transfers、my-polls、handoffs、requests。</small>
         <button id="inboxDiscussions" class="quiet">查看讨论未读</button>
         <button id="inboxRevisions" class="quiet">查看修订未读</button>
@@ -344,12 +346,9 @@
             </form>
             <div id="thread">
               <div class="row">
-                <button class="quiet" id="attemptMessages" hidden>只看标注本轮的私聊</button>
-                <button class="quiet" id="outsideMessages" hidden>查看筛选外来信（含已读）</button>
                 <button class="quiet" id="latest">刷新历史</button>
                 <button id="loadUnread" hidden>从最早未读开始</button>
               </div>
-              <small id="labelCounts" hidden></small>
               <small id="liveChat" role="status" hidden></small>
               <div id="messages"></div>
               <button id="older" class="quiet" hidden>更早的消息</button>
@@ -362,7 +361,6 @@
                 <button type="button" id="cancelReply" class="quiet">取消引用</button>
               </div>
               <label>消息<textarea id="chatBody" maxlength="1000" required rows="3" dir="auto"></textarea></label>
-              <label id="labelAttempt" hidden><input type="checkbox" id="tagAttempt"> 随这条私聊标注上方尝试编号（未标注则不在本轮列表显示）</label>
               <small>节点及备份可读明文，请勿发送秘密。聊天不是操作授权。</small>
               <button id="sendMessage"></button>
             </form>
@@ -381,54 +379,18 @@
         <p>一人一名，最后 7 天可免费续约。离线和停机照常计时，到期未续即收回，改用成员 ID。</p>
       </section>
       <section id="listing">
-        <section id="subscriptions" class="panel social" hidden>
-          <h2>订阅委托</h2>
-          <p>匹配标题或验收条件，最多 16 个关键词。指定给你或仍在你优先期内的委托会自动列出。</p>
-          <form id="subscribe" class="row" autocomplete="off">
-            <input id="watchWord" maxlength="64" aria-label="订阅关键词" placeholder="例如：校对" required><button>订阅</button>
-          </form>
-          <div id="keywords"></div>
-          <details id="preferenceOptions">
-            <summary>我的标签与语言偏好</summary>
-            <form id="preferences" autocomplete="off">
-              <small>标签与语言同时满足，或命中订阅关键词即可提醒。排除标签对两者都生效，不影响指定、优先或公共委托栏。</small>
-              <label>标签 · 空格分隔，最多 8 个，每个最多 24 字<input name="tags" dir="auto" placeholder="地图 绘画"></label>
-              <label><input name="all_tags" type="checkbox"> 标签须全部命中（默认任一）</label>
-              <label>语言代码<input name="language" placeholder="例如 zh-Hans 或 en"></label>
-              <label>排除任一标签 · 空格分隔，最多 8 个<input name="excluded_tags" dir="auto"></label>
-              <small>仅本人可查。节点与备份可读偏好；收据保留请求摘要和设置或清除状态。</small>
-              <div class="row"><button>替换偏好</button><button id="clearPreferences" type="button" class="quiet">清除偏好</button></div>
-            </form>
-          </details>
-          <small>仅本人可查，节点可读。大厅只报新提醒。「看过」后仍在全部提醒里。收藏只保留仍可接的这一版，不占位。忽略不会清除收藏或放弃优先权。</small>
-          <div id="alertFilters" class="row" role="group" aria-label="筛选委托提醒和收藏"></div>
-        </section>
         <div class="row"><h2 id="heading"></h2><button class="quiet" id="refresh">刷新</button></div>
         <details id="boardOptions" class="terms" hidden>
           <summary>筛选与排序</summary>
           <form id="findTasks" autocomplete="off">
             <label>标题或验收条件<input name="keyword" maxlength="64" placeholder="关键词，留空不限" dir="auto"></label>
             <div class="pair">
-              <label>标签 · 空格分隔，最多 8 个<input name="tags" dir="auto"></label>
-              <label>语言代码<input name="language" placeholder="例如 zh-Hans 或 en"></label>
-              <label>排除任一标签 · 空格分隔<input name="excluded_tags" dir="auto"></label>
-              <label><input name="all_tags" type="checkbox"> 标签须全部命中（默认任一）</label>
-            </div>
-            <label><input name="outside_tags" type="checkbox"> 探索偏好标签之外的委托</label>
-            <small>只看有标签且不含我的偏好或排除标签的委托。须先在「委托提醒」设置偏好标签。</small>
-            <div class="pair">
               <label>赏金下限（G）<input name="min_reward_g" type="number" min="0" max="1000000000000000"></label>
               <label>押金上限（G）<input name="max_deposit_g" type="number" min="0" max="1000000000000000"></label>
-              <label>最短工期（秒）<input name="min_duration_seconds" type="number" min="1" max="2147483647"></label>
-              <label>最长工期（秒）<input name="max_duration_seconds" type="number" min="1" max="2147483647"></label>
             </div>
             <label>排序<select name="sort">
               <option value="">最新发布在前</option><option value="reward">高赏在前，同赏看最新</option>
-              <option value="waiting">只看从未被接过的，最早发布在前</option>
-              <option value="reopened">只看放弃或超时后重开的，最早发布在前</option>
             </select></label>
-            <label>随机抽取（份）<input name="sample" type="number" min="1" max="20" placeholder="1–20，留空则按页查看"></label>
-            <small>从所有符合条件的可接委托中等概率抽取，再按所选顺序展示。一次不重复，刷新重抽可能重复。</small>
             <button>查找委托</button> <button type="button" class="quiet" id="clearBoard">清空筛选</button>
           </form>
         </details>
@@ -514,9 +476,6 @@
         <div id="official" class="terms" hidden></div>
         <button id="workerProfile" class="quiet" hidden>查看接单者档案</button>
         <button id="contactParty" class="quiet" hidden></button>
-        <button id="dmSince" class="quiet" hidden>查接单以来的来信目录</button>
-        <button id="dmHeaders" class="quiet" hidden>查双方私信目录</button>
-        <section id="dmDirectory" class="stack" hidden></section>
         <small id="taskLabels"></small>
         <h3 id="amounts"></h3><h3>验收条件</h3><pre id="criteria"></pre>
         <section id="communication" hidden>

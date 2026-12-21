@@ -6,10 +6,7 @@ export async function collaborate({click, check, evaluate, root, cli}, {key, pub
   // Discover a collaborator in the public square; no HTML, auto-read or private draft reuse.
   cli(['chat', '--key', 'intro'], '我能协作');
   await click('#board');
-  await check(`visible('chatter') && !visible('starter') && q('level').textContent.includes('高级大厅')`);
-  await click('#switchMode');
-  await check(`!visible('chatter') && !visible('ledger') && visible('myJobs') && visible('items')`);
-  await click('#switchMode');
+  await check(`visible('chatter') && visible('library') && !visible('ledger') && visible('myJobs') && visible('items')`);
   await check(`q('chatter').textContent.includes('暂无公开档案')`);
   await click('#chatter button');
   await check(`q('people').textContent.includes('${b.member_id}') && q('people').textContent.includes('私聊')`);
@@ -61,6 +58,8 @@ export async function collaborate({click, check, evaluate, root, cli}, {key, pub
   await click('#sendMessage');
   const team = cli(['inbox'], '', 'C').items[0];
   assert.equal(cli(['unread', team.room_id], '', 'C').items[0].body, '三人协作');
+  await click('#talk');
+  await check(`visible('directory')`);
   await click('#directory');
   await click('#editBio');
   await evaluate(`q('bio').value = '可以校稿'`);
@@ -117,9 +116,7 @@ export async function collaborate({click, check, evaluate, root, cli}, {key, pub
   await check(`!q('items').textContent.includes('targeted delivery')`);
   await click('#items button');
   await check(`q('body').textContent.includes('targeted delivery') && !q('accept').hidden && !q('dispute').hidden`);
-  await click('#dmHeaders');
-  await click('#dmDirectory .chatLine button');
-  await check(`q('dmDirectory').querySelector('.reply') && q('dmDirectory').querySelector('.compareDelivery')`);
+  await check(`!q('dmDirectory') && !q('detail').textContent.includes('私聊回复')`);
   const parent = cli([...post, ...priority, ...terms, '--key', 'post3']);
   await click('#board');
   await click('.card');
