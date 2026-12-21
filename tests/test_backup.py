@@ -17,7 +17,7 @@ from unittest.mock import patch
 from tests import backup
 from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import GuildTest, POST, key_hash
-from yonder import audit, server, kernel, store, transitions
+from yonder import audit, kernel, server, snapshots, store, transitions
 from yonder.common import digest, wire_ids
 from yonder.secret_files import invite_code
 
@@ -25,7 +25,7 @@ from yonder.secret_files import invite_code
 class OnlineBackup(unittest.TestCase):
     def check_snapshot(self, committed):
         ready, copied = Event(), Event()
-        original_copy, expire = store.backup, transitions.expire_due
+        original_copy, expire = snapshots.backup, transitions.expire_due
         scans = 0
 
         def copy(directory, target):
@@ -55,7 +55,7 @@ class OnlineBackup(unittest.TestCase):
             scans += 1
             return expire(directory, clock=clock, connection=pause(connection) if scans == 2 else connection)
 
-        with (tempfile.TemporaryDirectory() as tmp, patch.object(store, 'backup', copy),
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(snapshots, 'backup', copy),
               patch.object(transitions, 'expire_due', scan)):
             report = backup.drill(Path(tmp), posts=4, history=1)
         self.assertEqual(report['live_posts'], 6)
@@ -85,7 +85,7 @@ class BackupWindow(GuildTest):
 
         receipt = None
         with patch.object(store, 'check_database', validate):
-            store.backup(self.path, target)
+            snapshots.backup(self.path, target)
         return receipt
 
     def items(self, actor, action, **filters):
@@ -106,7 +106,7 @@ class AccessRecovery(BackupWindow):
                                       dict(credential_id=old, new_key_hash=self.c), old)
         new = rotation['credential_id']
         self.backup_during(middle, self.c, 'revoke-invite', {'invite_id': invite})
-        store.backup(self.path, after)
+        snapshots.backup(self.path, after)
 
         for path, active, rejected, credentials, state in (
             (before, self.a, self.c, {old: 'active', new: 'missing'}, 'unused'),
@@ -130,7 +130,7 @@ class AccessRecovery(BackupWindow):
 
                 # Only exercise registration on a disposable fork, never as part of inspection.
                 fork = path.with_name(path.name + '-fork')
-                store.backup(path, fork)
+                snapshots.backup(path, fork)
                 with patch.object(self, 'path', fork):
                     if state == 'unused':
                         self.call(key_hash(), 'join', {'invite': code})
@@ -215,7 +215,7 @@ class PriorityRecovery(BackupWindow):
         cancel = action == 'cancel'
         final = (self.a if cancel else d, action, second)
         receipt = self.backup_during(middle, *final)
-        store.backup(self.path, after)
+        snapshots.backup(self.path, after)
         event = receipt['event_id']
         attempt = receipt.get('attempt_id')
         events = [post['event_id'], declined['event_id'], event]
@@ -258,7 +258,7 @@ class PriorityRecovery(BackupWindow):
 
                 # Only probe stale requests on disposable copies. An omitted decline leaves v1 live.
                 fork = path.with_name(path.name + '-fork')
-                store.backup(path, fork)
+                snapshots.backup(path, fork)
                 with patch.object(self, 'path', fork):
                     if path == before:
                         self.call(self.b, 'take', first)
@@ -323,7 +323,7 @@ class OutcomeRecovery(BackupWindow):
         submitted = self.call(self.b, 'submit', dict(attempt_id=attempt, body='private delivery'))
         accepted = self.backup_during(before, self.a, 'accept', dict(attempt_id=attempt))
         cancelled = self.backup_during(middle, self.a, 'cancel', dict(task_id=other, version=1))
-        store.backup(self.path, after)
+        snapshots.backup(self.path, after)
         payment, refund = accepted['event_id'], cancelled['event_id']
 
         # Each successive snapshot includes one more closure, in commit order.
@@ -409,7 +409,7 @@ class OutcomeRecovery(BackupWindow):
             terms['license_items'] = ['part']
         offer = self.call(self.a, 'propose', terms | {'after_id': case['event_id']})['event_id']
         receipt = self.backup_during(before, self.b, 'settle', terms | {'offer_id': offer})
-        store.backup(self.path, after)
+        snapshots.backup(self.path, after)
         event = receipt['event_id']
         self.assertEqual((receipt['offer_id'], receipt['publisher_refund_g'], receipt['worker_reward_g'],
                           receipt['total_deposit_g']), (offer, refund, payout, 200))
@@ -466,7 +466,7 @@ class AttemptRecovery(BackupWindow, ContractCase):
         second = self.backup_during(before, self.b, 'extend', self.ref | {'add_deposit_g': 200}, 'more')
         self.now = at(75, 1)
         closed = self.backup_during(middle, self.b, 'abandon', self.ref | {'body': 'private note'})
-        store.backup(self.path, after)
+        snapshots.backup(self.path, after)
         # First interval exhausted; floor just under half of 100, plus all of the future 200.
         self.assertEqual((closed['refund_g'], closed['forfeit_g'], closed['version'], closed['reward_g']),
                          (400, 0, 2, 500))
@@ -580,7 +580,7 @@ class SubcontractRecovery(BackupWindow, ContractCase):
             self.now = at(60)
             self.assertEqual(self.backup_during(paid, None, 'scan'), 1)
         failure = self.items(self.b, 'attempts')[0]['closing_event_id']
-        store.backup(self.path, reopened)
+        snapshots.backup(self.path, reopened)
 
         self.now = at(60)
         for path, contractor_balance in ((before, (700, 300)), (paid, (700, 100)), (reopened, (800, 0))):
@@ -655,7 +655,7 @@ class BackupPublication(ContractCase):
         self.previous = self.path.parent / 'previous'
         self.target = self.path.parent / 'snapshot'
         self.first = self.call(self.a, 'post', POST, 'first')
-        store.backup(self.path, self.previous)
+        snapshots.backup(self.path, self.previous)
         self.second = self.call(self.a, 'post', POST, 'second')
 
     def check_retry(self, *leftovers):
@@ -663,8 +663,8 @@ class BackupPublication(ContractCase):
         self.assert_funded_posts(self.first, self.second)
         self.assert_ledger(2000)
         with self.assertRaises(FileExistsError):
-            store.backup(self.path, self.previous)
-        store.backup(self.path, self.target)
+            snapshots.backup(self.path, self.previous)
+        snapshots.backup(self.path, self.target)
         with (store.connect(self.path, readonly=True) as live,
               store.connect(self.previous, readonly=True) as old,
               store.connect(self.target, readonly=True) as snapshot):
@@ -705,7 +705,7 @@ class BackupPublication(ContractCase):
 
         with (patch.object(sqlite3, 'connect', partial(sqlite3.connect, factory=LimitedCopy)),
               self.assertRaises(sqlite3.OperationalError) as failure):
-            store.backup(self.path, self.target)
+            snapshots.backup(self.path, self.target)
         self.assertEqual(failure.exception.sqlite_errorcode, sqlite3.SQLITE_FULL)
         self.check_retry()
 
@@ -733,7 +733,7 @@ class BackupPublication(ContractCase):
     def test_unexpected_projection_error_is_not_a_diagnostic(self):
         with (patch.object(store, 'wallet', side_effect=RuntimeError('private-marker')),
               self.assertRaisesRegex(ValueError, '^ledger audit could not complete$')):
-            store.backup(self.path, self.target)
+            snapshots.backup(self.path, self.target)
         self.check_retry()
 
     def reject_copy(self, sql, reason):
@@ -746,7 +746,7 @@ class BackupPublication(ContractCase):
 
         with (patch.object(sqlite3, 'connect', partial(sqlite3.connect, factory=DamagedCopy)),
               self.assertRaisesRegex(ValueError, reason)):
-            store.backup(self.path, self.target)
+            snapshots.backup(self.path, self.target)
         self.check_retry()
 
     def test_invalid_copy_fails_real_foreign_key_check(self):
@@ -761,9 +761,9 @@ class BackupPublication(ContractCase):
     def test_exit_before_validation_leaves_no_loadable_snapshot(self):
         child = subprocess.run(
             [sys.executable, '-c',
-             'import os, sys; from pathlib import Path; from yonder import store; '
+             'import os, sys; from pathlib import Path; from yonder import snapshots, store; '
              'store.check_database = lambda snapshot: os._exit(70); '
-             'store.backup(Path(sys.argv[1]), Path(sys.argv[2]))', self.path, self.target],
+             'snapshots.backup(Path(sys.argv[1]), Path(sys.argv[2]))', self.path, self.target],
             capture_output=True, timeout=10)
         self.assertEqual(child.returncode, 70, child.stderr)
         staging, = self.path.parent.glob('.yonder-backup-*')
@@ -780,11 +780,11 @@ class BackupPublication(ContractCase):
             self.target.mkdir()
 
         with patch.object(store, 'check_database', reserve), self.assertRaises(FileExistsError):
-            store.backup(self.path, self.target)
+            snapshots.backup(self.path, self.target)
         self.assertEqual(list(self.target.iterdir()), [])
 
     def test_publish_failure_releases_empty_directory(self):
         with (patch.object(Path, 'rename', side_effect=OSError('rename failed')),
               self.assertRaisesRegex(OSError, 'rename failed')):
-            store.backup(self.path, self.target)
+            snapshots.backup(self.path, self.target)
         self.check_retry()

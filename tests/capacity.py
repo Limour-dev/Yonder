@@ -24,7 +24,8 @@ from yonder.httpd import Connections
 from yonder.identity import Member
 from yonder.server import READ_SLOTS, GuildServer
 from yonder.service import execute
-from yonder.store import balance, check_database, connect, escrow_balance, initialize, utc_now, wallet
+from yonder.genesis import initialize
+from yonder.store import balance, check_database, connect, escrow_balance, utc_now, wallet
 from yonder.transitions import expire_due
 from yonder.validation import PAGE_SIZE
 

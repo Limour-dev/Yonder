@@ -2,9 +2,9 @@
 
 [决定 D30](../09-decisions.md) · [设计与故障语义](../16-agent-cooperation.md) · [最新交接](index.md) · [范围交接 318](resident/318-agent-cooperation.md)
 
-## 暂停，待 D31 验收后接续
+## 收到「继续开发」
 
-**优先执行 [D31 架构调整](modularization.md)**。A1、A2、B 保留已验收状态。只有 D31 全部验收后的下一次「继续开发」才从 **C1 + C2** 恢复下列流程；届时按调整后的模块位置核对入口。
+[D31 架构调整已验收](engineering/329-dependency-checks.md)。保留 A1、A2、B，从 **C1 + C2** 恢复，按下表做到 K。身份诊断先看 [client_paths](../../yonder/client_paths.py)，短码与原件展示看 [brief](../../yonder/brief.py)、[cli_output](../../yonder/cli_output.py) 和 [Skill 场景](../../skills/yonder/scripts/scene/social.py)。只读重试先核对 [client_rpc](../../yonder/client_rpc.py) 已有超时重试、[transport](../../yonder/transport.py) 错误分类和 [wait_client](../../yonder/wait_client.py) 的等待预算。
 
 按 [AGENTS.md](../../AGENTS.md) 核对最新交接、工作区、最近提交、现有实现和测试。**直接推进首批未完成的相关功能**，不再询问是否开工，不另做规划轮。每轮尽量完成 2–3 个验收项，做完小项继续同批，余力足可接下一批。每轮最多一次本地提交，不限总轮数。按实际验证逐项标记，不能为凑数跳过回归。复杂项需要拆分时交付可验证部分，注明剩余工作和原因。遇未决授权或外部阻塞，记录原因并先做独立项。
 

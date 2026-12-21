@@ -18,29 +18,32 @@ class Selection(unittest.TestCase):
         self.assertFalse(runner.affected(['docs/quickstart.md']))
         self.assertEqual(runner.affected(['skills/yonder/scripts/run.py']),
                          {'tests.test_resident', 'tests.test_skill', 'tests.test_cooperation',
-                          'tests.test_presence.LiveClients', runner.SKILL_PROXY})
+                          'tests.test_presence.LiveClients', runner.SKILL_PROXY, 'tests.test_dependencies'})
         for name in ('scripts/resident.py', 'scripts/wake_if.py', 'scripts/pi_web.py', 'references/resident.md',
                      'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer'):
-            self.assertEqual(runner.affected(['skills/yonder/' + name]), {'tests.test_resident', 'tests.test_skill'})
+            expected = {'tests.test_resident', 'tests.test_skill'}
+            if name.endswith('.py'):
+                expected.add('tests.test_dependencies')
+            self.assertEqual(runner.affected(['skills/yonder/' + name]), expected)
         for path in ('tests/field_capture.py', 'tests/fieldtrial.py'):
             self.assertEqual(runner.affected([path]), {'tests.test_fieldtrial'})
         self.assertEqual(runner.affected(['tests/test_extend.py']), {'tests.test_extend'})
         self.assertEqual(runner.affected(['yonder/names.py', 'tests.test_names.Names']),
                          {'tests.test_names', 'tests.test_service', 'tests.test_outages', 'tests.test_members',
-                          'tests.test_social', 'tests.test_identity'})
+                          'tests.test_social', 'tests.test_identity', 'tests.test_dependencies'})
         for path in ('yonder/web/app.js', 'tests/web-smoke.mjs', 'tests/web-smoke/trial.mjs',
                      'tests/web-smoke/journey/subcontract.mjs'):
             self.assertEqual(runner.affected([path]), {'tests.test_cli.Web'}, path)
-        self.assertEqual(runner.affected(['yonder/client_paths.py']), runner.CLIENTS)
+        self.assertEqual(runner.affected(['yonder/client_paths.py']), runner.CLIENTS | {'tests.test_dependencies'})
         for path in ('yonder/cli_request.py', 'yonder/cli_output.py', 'yonder/client_rpc.py'):
             self.assertEqual(runner.affected([path]), runner.affected(['yonder/__main__.py']))
-        self.assertEqual(runner.affected(['yonder/transport.py']), runner.CLIENTS | {'tests.test_server'})
+        self.assertEqual(runner.affected(['yonder/transport.py']), runner.CLIENTS | {'tests.test_server', 'tests.test_dependencies'})
         self.assertEqual(runner.affected(['skills/yonder/SKILL.md']), {'tests.test_skill'})
         self.assertEqual(runner.affected(['skills/yonder/yonder']),
                          {'tests.test_skill', 'tests.test_resident.InstalledResident'})
         self.assertEqual(runner.affected(['tools/sync_skill.py']),
                          {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_cooperation',
-                          'tests.test_presence.LiveClients', runner.SKILL_PROXY})
+                          'tests.test_presence.LiveClients', runner.SKILL_PROXY, 'tests.test_dependencies'})
         for source in ('yonder/identity.py', 'yonder/rpc.py', 'yonder/limits.py', 'yonder/sealed.py', 'requirements.txt'):
             self.assertEqual(runner.affected([source]), runner.affected(['yonder/server.py']))
             self.assertIn('tests.test_identity', runner.affected([source]))
@@ -157,7 +160,7 @@ class Selection(unittest.TestCase):
         self.assertIn('tests.test_collective', runner.SOCIAL & runner.CLIENTS)
         self.assertIn('tests.test_presence', runner.SOCIAL & runner.CLIENTS)
         self.assertEqual(runner.affected(['yonder/presence.py']),
-                         {'tests.test_presence', 'tests.test_identity', 'tests.test_wait_client.HTTPSWait'})
+                         {'tests.test_dependencies', 'tests.test_presence', 'tests.test_identity', 'tests.test_wait_client.HTTPSWait'})
         self.assertEqual(runner.affected(['tests/reading_pack.py']), {'tests.test_collective'})
         self.assertLessEqual({'tests.test_cooperation', 'tests.test_spaces.Experiments'},
                              runner.affected(['yonder/library.py']))
@@ -240,7 +243,7 @@ class Selection(unittest.TestCase):
 
     def test_host_policy_and_adapters(self):
         base = 'skills/yonder/scripts/residency/'
-        loopback = {'tests.test_resident', 'tests.test_skill.SkillEntry'}
+        loopback = {'tests.test_dependencies', 'tests.test_resident', 'tests.test_skill.SkillEntry'}
         for module in ('__init__', 'clock', 'settings', 'positions', 'listener', 'harness'):
             self.assertEqual(runner.affected([base + module + '.py']), loopback)
         policy = base + 'policy.py'
@@ -249,7 +252,8 @@ class Selection(unittest.TestCase):
         self.assertIn('tests.test_wake_policy', domain)
         self.assertIn('tests.test_resident', domain)
         self.assertEqual(set(plan.partition(runner.affected([policy]), 'fast')),
-                         {'tests.test_wake_policy.WakePolicy', 'tests.test_resident.WakeRules'})
+                         {'tests.test_wake_policy.WakePolicy', 'tests.test_resident.WakeRules',
+                          'tests.test_dependencies.Dependencies'})
 
     def test_domains_callers_and_explanations(self):
         reasons = runner.reasons(['yonder/attempts.py', 'tests.test_skill.Bundle'], ['library', 'social'])

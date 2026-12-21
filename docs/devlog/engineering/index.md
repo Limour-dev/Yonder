@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [329 · 依赖检查与综合验收](329-dependency-checks.md)
 - [328 · 委托、分包与交易结算](328-trade-domains.md)
 - [327 · 成员、身份与节点装配](327-member-domains.md)
 - [326 · 社交、协作与等待快照](326-social-domains.md)

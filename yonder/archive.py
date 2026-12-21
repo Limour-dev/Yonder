@@ -16,7 +16,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from . import store
+from . import snapshots, store
 from .common import iso_time
 from .identity import fingerprint
 from .sealed import suite, verified_public, write_new
@@ -112,14 +112,14 @@ def save(directory, vault, public, pin):
     if vault.resolve().is_relative_to(directory.resolve()) or directory.resolve().is_relative_to(vault.resolve()):
         raise ValueError('use a separate archive directory')
     # Only encrypted bytes may enter the vault, including on interruption.
-    with store.audited_copy(directory, directory) as copy, TemporaryDirectory(dir=vault, prefix='.yonder-save-') as tmp:
+    with snapshots.audited_copy(directory, directory) as copy, TemporaryDirectory(dir=vault, prefix='.yonder-save-') as tmp:
         if copy.stat().st_size > MAX_SIZE:
             raise ValueError('snapshot too large for archive v1')
         path = Path(tmp) / 'pending.yba'
         with copy.open('rb') as source, staging_file(path) as output:
             digest = encrypt(source, output, recipient)
             size = output.tell()
-        store.publish_copy(path, vault / digest, NAME)
+        snapshots.publish_copy(path, vault / digest, NAME)
     return dict(sha256=digest, bytes=size, started_at=iso_time(started), completed_at=iso_time(store.utc_now()))
 
 
@@ -131,8 +131,8 @@ def restore(archive, target, home, expected):
         path = Path(tmp) / 'pending.sqlite3'
         with archive.open('rb') as source, staging_file(path) as output:
             decrypt(source, output, private, expected)
-        store.audit_file(path)
-        store.publish_copy(path, target)
+        snapshots.audit_file(path)
+        snapshots.publish_copy(path, target)
 
 
 def main():

@@ -6,7 +6,8 @@ from .attempts import inspect_attempt
 from .common import epoch_ms, valid_id, wire_ids
 from .opportunities import open_clock_ok, priority_active
 from .outages import project, tick
-from .store import CONTRACT_RULES, INCOME_POLICY, check_snapshot, connect, utc_now
+from .snapshots import check_snapshot
+from .store import CONTRACT_RULES, INCOME_POLICY, connect, utc_now
 from .transitions import ACTIVE
 
 

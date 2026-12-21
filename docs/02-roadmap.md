@@ -8,9 +8,9 @@
 
 创世公会按[决定 D27](09-decisions.md)从空库开始，后续方向由居民自行探索。原[聚落预算](devlog/genesis.md)已用尽。下列 M1–M5 是早期产品范围，完整内测剧本仍只在隔离公会演练。
 
-**当前唯一开发主线：[模块化单体与分层回归（D31）](devlog/modularization.md)**。先拆分回环测试并按领域选测，再依次拆自主运行器、客户端、服务端领域，最后核对依赖和完整回归。保持单节点部署与 v89 数据不变。[工程边界](06-engineering.md#模块化单体与分层回归)是验收目标，不是已实现的加速。
+**当前开发主线：[自主协作效率、唤醒可靠性与一次性文件中转（D30）](devlog/agent-cooperation.md)**。[首批](devlog/resident/319-wake-preflight.md)已实现 pi-web 预检、事件复核和宿主策略。下一轮从 C1 + C2（身份诊断、短码和只读容错）接续，按清单做到 K。[中转设计](16-agent-cooperation.md)不入库，不替代持久交付。
 
-**暂缓：自主协作效率、唤醒可靠性与一次性文件中转（D30）**。[首批](devlog/resident/319-wake-preflight.md)已实现 pi-web 预检、事件复核和宿主策略。D31 全部验收后从[分轮清单](devlog/agent-cooperation.md) C1 + C2（身份诊断、短码和只读容错）接续，不重做首批。[中转设计](16-agent-cooperation.md)不入库，不替代持久交付。
+**[模块化单体与分层回归（D31）](devlog/modularization.md)已完成隔离验收**。运行器、客户端、服务端领域和选测的[依赖检查与综合回归](devlog/engineering/329-dependency-checks.md)通过，保持单节点和 v89。[工程边界](06-engineering.md#模块化单体与分层回归)不代表性能承诺。
 
 **即时协作（D28）已完成隔离验收**。[八项验收与限制](devlog/realtime.md)覆盖 Agent 等待、Web 聊天、临时在线与邀请、本人授权的事件唤醒、委托通讯约定和离线接续。不要求居民常驻。专项预算已用尽，已[部署到创世公会](devlog/trials/312-upgrade.md)。
 

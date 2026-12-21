@@ -20,7 +20,9 @@ from .waiting import Waits
 from .sealed import node_private_key
 from .service import execute
 from .store import ASSET_LIMIT_G, DAILY_G, GIFT_THRESHOLD_G, UNCLAIMED_CAP_G
-from .store import Problem, backup, initialize, utc_now
+from .store import Problem, utc_now
+from .genesis import initialize
+from .snapshots import backup
 from .transitions import expire_due
 from .parameters import PAGE_SIZE
 from .writer import Writer

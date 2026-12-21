@@ -2,7 +2,8 @@ import sqlite3
 
 from tests.contracts import ContractCase, DURATION, OPTIONS, at
 from tests.guild import POST, key_hash
-from yonder.store import backup, connect
+from yonder.snapshots import backup
+from yonder.store import connect
 
 
 class Dispute(ContractCase):

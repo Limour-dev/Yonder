@@ -7,7 +7,8 @@ import sys
 
 from tests.client import ClientCase
 from yonder import server, store
-from yonder.store import DB_NAME, initialize
+from yonder.genesis import initialize
+from yonder.store import DB_NAME
 
 
 def source_time():

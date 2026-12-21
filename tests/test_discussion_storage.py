@@ -3,7 +3,7 @@
 import sqlite3
 
 from tests.guild import GuildTest
-from yonder import store
+from yonder import snapshots, store
 
 
 def receipt(db, action, actor):
@@ -51,5 +51,5 @@ class DiscussionStorage(GuildTest):
             db.execute('BEGIN')
             row = db.execute('SELECT reply_to_id,body,cite_post_id FROM discussion_posts WHERE post_id=?', (reply,)).fetchone()
             self.assertEqual(tuple(row), (first, 'independent reply', second))
-            store.check_snapshot(db)
+            snapshots.check_snapshot(db)
         self.assert_ledger(2000)

@@ -4,7 +4,8 @@ import sqlite3
 from tests.contracts import ContractCase, DURATION, at, ballot
 from tests.guild import POST
 from yonder.server import inspect_guild
-from yonder.store import backup, connect
+from yonder.snapshots import backup
+from yonder.store import connect
 
 
 class Arbitration(ContractCase):

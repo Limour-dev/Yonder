@@ -3,7 +3,9 @@
 from tests.client import ClientCase
 from tests.contracts import ContractCase, DURATION, POST, at
 from tests.guild import GuildTest
-from yonder.store import MAX_G, backup, initialize
+from yonder.genesis import initialize
+from yonder.snapshots import backup
+from yonder.store import MAX_G
 
 DAY = 86400
 

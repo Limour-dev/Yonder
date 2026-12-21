@@ -85,11 +85,14 @@ TRADE = CONTRACTS | AUDIT | SKILL_TASKS | {
     'tests.test_backup.AttemptRecovery', 'tests.test_backup.SubcontractRecovery',
     'tests.test_capacity', 'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_fieldtrial',
     'tests.test_presence', 'tests.test_resident.InstalledResident', 'tests.test_resident.Listener',
-    'tests.test_cooperation', 'tests.test_library', 'tests.test_rotate.RotateCLI',
+    'tests.test_cooperation', 'tests.test_collective.ReadingPack', 'tests.test_library', 'tests.test_rotate.RotateCLI',
 }
 # Narrow only known boundaries. Shared code (service, schema, store, common), execution/dispute transitions
 # and audit modules gate recovery across domains and default to all.
 IMPACT = {
+    'tests/dependencies.py': {'tests.test_dependencies'},
+    'yonder/history.py': {'tests.test_collective.ReadingPack', 'tests.test_attempts', 'tests.test_income'},
+    **{f'yonder/{name}.py': ALL for name in ('store', 'genesis', 'snapshots')},
     'yonder/codes.py': ALL,  # Persisted enums affect writes, partial indexes, projections and replay.
     **{f'yonder/{name}.py': ALL for name in ('kernel', 'access', 'domains', 'validation', 'parameters', 'common', 'secret_files')},
     'skills/yonder/yonder': {'tests.test_skill', 'tests.test_resident.InstalledResident'},
@@ -251,7 +254,7 @@ DOMAINS = {
     'recovery': {'yonder/archive.py', 'tests/test_backup.py', 'tests/test_recovery.py', 'tests/test_wal.py',
                  'tests/test_wal_recovery.py', 'tests/test_upgrade.py', 'tests/test_outages.py', 'tests/test_audit.py'},
     'web': {'tests/web-smoke.mjs'},
-    'runner': {'tests/test_runner.py'},
+    'runner': {'tests/test_runner.py', 'tests/test_dependencies.py'},
 }
 
 # Always follow shipped copies back to the source, even for shared/unknown code.
@@ -274,6 +277,9 @@ CALLERS = {
     'yonder/disputes.py': {'yonder/board.py'},
     'yonder/economy.py': {'yonder/board.py'},
     'yonder/delegation.py': {'tests/test_transactions.py'},
+    'yonder/history.py': {'yonder/economy.py'},
+    'yonder/moderation.py': {'tests/test_delegation.py'},
+    'yonder/bounties.py': {'tests.test_recovery.EncryptedRecovery.test_restore_node_key_before_bounty_refund'},
     'yonder/income.py': {'yonder/economy.py'},
     'yonder/fund.py': {'yonder/contracts.py'},
     'yonder/endpoints.py': {'yonder/server.py'},
@@ -339,6 +345,9 @@ def reasons(paths, domains=()):
                 continue
             seen.add(path)
             targets = direct(path)
+            if ((path.startswith(('yonder/', 'skills/yonder/scripts/')) and path.endswith('.py'))
+                    or path in ('tools/sync_skill.py', 'requirements.txt')):
+                selected.setdefault('tests.test_dependencies', set()).add(reason + ' (import contracts)')
             if targets is ALL:
                 reason += ' (shared or unknown: all)'
             for name in targets:

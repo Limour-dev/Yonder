@@ -6,7 +6,8 @@ import secrets
 from unittest.mock import patch
 
 from yonder import memory_client
-from yonder.store import DB_NAME, backup, connect
+from yonder.snapshots import backup
+from yonder.store import DB_NAME, connect
 from .client import ClientCase
 from .guild import GuildTest, NOW
 

@@ -7,7 +7,8 @@ from tests.contracts import ContractCase, DURATION, POST, at
 from yonder import settlement
 from yonder.domains import BY_ACTION
 from yonder.parameters import PAGE_SIZE
-from yonder.store import Problem, backup
+from yonder.snapshots import backup
+from yonder.store import Problem
 from yonder.validation import validate
 
 

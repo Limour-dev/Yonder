@@ -4,7 +4,8 @@ import sqlite3
 
 from tests.contracts import ContractCase, NOTE, OPTIONS, POST, at
 from tests.guild import key_hash
-from yonder.store import backup, connect
+from yonder.snapshots import backup
+from yonder.store import connect
 
 
 class Delegation(ContractCase):

@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from tests.capacity import POST, TIMERS, TimedLock, audit, seed, seed_timers, summary, writer_session
 from tests.guild import key_hash
-from yonder import server, service, store, transitions
+from yonder import server, service, snapshots, store, transitions
 from yonder.validation import PAGE_SIZE
 
 
@@ -21,7 +21,7 @@ def online_copy(directory, target, started):
     initial = wal.stat().st_size
     start = time.monotonic()
     started()
-    store.backup(directory, target)
+    snapshots.backup(directory, target)
     end = time.monotonic()
     return start, end, initial, wal.stat().st_size
 

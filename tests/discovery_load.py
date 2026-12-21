@@ -13,7 +13,8 @@ from yonder.secret_files import invite_file
 from yonder.httpd import Connections
 from yonder.server import GuildServer, READ_SLOTS
 from yonder.service import execute
-from yonder.store import connect, initialize
+from yonder.genesis import initialize
+from yonder.store import connect
 
 
 POSTS = 11

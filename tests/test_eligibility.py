@@ -1,6 +1,7 @@
 from tests.contracts import DURATION, at
 from tests.guild import GuildTest, POST, key_hash
-from yonder.store import backup, connect
+from yonder.snapshots import backup
+from yonder.store import connect
 
 
 class Eligibility(GuildTest):

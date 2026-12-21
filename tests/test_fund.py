@@ -3,7 +3,9 @@
 from tests.client import ClientCase
 from tests.contracts import DURATION, POST, at, ballot
 from tests.guild import GuildTest, key_hash
-from yonder.store import MAX_G, backup, initialize
+from yonder.genesis import initialize
+from yonder.snapshots import backup
+from yonder.store import MAX_G
 
 
 class Fund(GuildTest):

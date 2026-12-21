@@ -14,7 +14,7 @@ from unittest.mock import patch
 from cryptography.exceptions import InvalidTag
 
 from tests.client import ClientCase
-from yonder import archive, audit, ownership, store
+from yonder import archive, audit, genesis, ownership, snapshots, store
 from yonder.common import iso_time
 from yonder.server import inspect_guild
 
@@ -25,7 +25,7 @@ class Publication(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.guild = self.root / 'guild'
-        store.initialize(self.guild, 1000)
+        genesis.initialize(self.guild, 1000)
         self.home = self.root / 'offline'
         self.pin = archive.keygen(self.home)
         self.public = self.home / 'archive.pub'
@@ -43,7 +43,7 @@ class Publication(unittest.TestCase):
         archive.keygen(wrong)
         damaged = self.root / 'damaged'
         data = self.good.read_bytes()
-        with patch.object(store, 'audit_file') as check:
+        with patch.object(snapshots, 'audit_file') as check:
             with self.assertRaises(InvalidTag):
                 archive.restore(self.good, self.target, wrong, self.digest)
             with self.assertRaisesRegex(ValueError, 'receipt mismatch'):
@@ -70,7 +70,7 @@ class Publication(unittest.TestCase):
             with self.assertRaisesRegex(OSError, 'disk full'):
                 self.save()
             with self.assertRaisesRegex(OSError, 'disk full'):
-                store.backup(self.guild, self.target)
+                snapshots.backup(self.guild, self.target)
         self.assertFalse(self.target.exists())
         self.assertEqual(list(self.vault.iterdir()), [self.good.parent])
         with patch.object(store, 'sync_directory', side_effect=OSError('directory sync failed')):
@@ -89,7 +89,7 @@ class Publication(unittest.TestCase):
     def test_interrupted_retirement_only_finishes_to_prepared_copy(self):
         archive.restore(self.good, self.target, self.home, self.digest)
         alternate = self.root / 'alternate'
-        store.backup(self.guild, alternate)
+        snapshots.backup(self.guild, alternate)
         sync = store.sync_directory
 
         def fail_retirement(directory):

@@ -8,7 +8,7 @@ import secrets
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import store
+from . import snapshots, store
 from .secret_files import private_file
 
 STATE = 'writer.state'
@@ -79,7 +79,7 @@ def require_active(directory, report):
 def evidence(directory):
     # Re-copy BOTH sides with the same SQLite backup API. This includes WAL commits
     # and normalizes the backup destination's page-one change counters.
-    with store.audited_copy(directory, directory) as copy, copy.open('rb') as f:
+    with snapshots.audited_copy(directory, directory) as copy, copy.open('rb') as f:
         digest = file_digest(f, 'sha256').hexdigest()
     with store.connect(directory, readonly=True) as db:
         node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()

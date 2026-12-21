@@ -6,12 +6,9 @@ from hashlib import sha256
 from pathlib import Path
 import os
 import sqlite3
-from tempfile import TemporaryDirectory
-import secrets
 
 from .codes import TRANSFER
-from .common import encode, epoch_ms
-from .secret_files import invite_file, private_file
+from .common import encode
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
@@ -37,47 +34,6 @@ def utc_now():
     return time_ns() // 1_000_000
 
 
-def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
-               daily_g=DAILY_G, unclaimed_cap_g=UNCLAIMED_CAP_G,
-               asset_limit_g=ASSET_LIMIT_G, gift_threshold_g=GIFT_THRESHOLD_G):
-    amounts = (grant_g, daily_g, unclaimed_cap_g, asset_limit_g, gift_threshold_g)
-    if any(type(n) is not int or not 0 < n <= MAX_G for n in amounts):
-        raise ValueError(f'grant and policy amounts must be integers between 1 and {MAX_G}')
-    if type(public_fund_g) is not int or not 0 <= public_fund_g <= MAX_G - grant_g:
-        raise ValueError('public fund must be whole nonnegative G and leave room for the founding grant')
-    if gift_threshold_g <= asset_limit_g:
-        raise ValueError('gift threshold must exceed UBI asset limit')
-    directory.mkdir(mode=0o700)
-    bootstrap = invite_file(directory / 'root.invite', create=True)
-    path = directory / DB_NAME
-    private_file(path).close()
-    with closing(sqlite3.connect(path, isolation_level=None)) as db:
-        db.execute('PRAGMA journal_mode=WAL')
-        db.execute('PRAGMA foreign_keys=ON')
-        schema = Path(__file__).with_name('schema.sql').read_text(encoding='utf8')
-        db.executescript('BEGIN IMMEDIATE;\n' + schema)
-        db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
-        install_guards(db)
-        now = epoch_ms(clock())
-        db.execute("INSERT INTO genesis VALUES (1,?,?,0,?,?,?,?,?,?,?,?,?)",
-                   (secrets.randbelow(2**63 - 1) + 1, secrets.randbelow(2**63 - 1) + 1,
-                    INCOME_POLICY, CONTRACT_RULES, public_fund_g, *amounts, now))
-        db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (uid(db), sha256(bootstrap.encode()).digest(), now // 1000))
-        db.execute("INSERT INTO accounts VALUES (?,4,NULL)", (ISSUANCE,))
-        db.execute("INSERT INTO accounts VALUES (?,5,NULL)", (PUBLIC_FUND,))
-        if public_fund_g:
-            seed = uid(db)
-            db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
-                          VALUES (?,0,?,?,?)''',
-                       (seed, PUBLIC_FUND, now, encode({'amount_g': public_fund_g}).decode()))
-            transfer(db, seed, 'seed_fund', PUBLIC_FUND, ISSUANCE, PUBLIC_FUND, public_fund_g)
-        check_database(db)
-        db.commit()
-        node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
-    from . import ownership
-    ownership.initialize(directory, f'{node:016x}', f'{guild:016x}')
-
-
 def check_database(db):
     if ([row[0] for row in db.execute('PRAGMA integrity_check')] != ['ok'] or
             db.execute('PRAGMA foreign_key_check').fetchone()):
@@ -100,11 +56,11 @@ def install_guards(db):
 
 
 def connect(directory: Path, *, readonly=False):
-    return _connect(directory / DB_NAME, readonly=readonly)
+    return connect_file(directory / DB_NAME, readonly=readonly)
 
 
 @contextmanager
-def _connect(path: Path, *, readonly):
+def connect_file(path: Path, *, readonly):
     mode = 'ro' if readonly else 'rw'
     uri = path.resolve().as_uri() + '?mode=' + mode
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
@@ -122,20 +78,6 @@ def _connect(path: Path, *, readonly):
         yield db  # close also rolls back any failed/uncommitted transaction
 
 
-def check_snapshot(db):
-    """Check structure and money on the caller's read snapshot, without exposing raw records."""
-    from . import audit  # the auditor also observes store projections
-
-    check_database(db)
-    try:
-        return audit.verify(db)
-    except audit.AuditError as err:
-        raise ValueError(f'ledger audit failed: {err}') from None
-    except Exception:
-        # SQLite decoding errors and projection exceptions may contain private data.
-        raise ValueError('ledger audit could not complete') from None
-
-
 def sync_directory(directory):
     if os.name == 'posix':
         fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
@@ -143,49 +85,6 @@ def sync_directory(directory):
             os.fsync(fd)
         finally:
             os.close(fd)
-
-
-def audit_file(path):
-    with _connect(path, readonly=True) as snapshot:
-        snapshot.execute('BEGIN')
-        check_snapshot(snapshot)
-
-
-@contextmanager
-def audited_copy(directory, parent):
-    # Neither inspect nor serve should recognize an abandoned staging file.
-    with TemporaryDirectory(dir=parent, prefix='.yonder-backup-') as staging:
-        path = Path(staging) / 'pending.sqlite3'
-        with connect(directory, readonly=True) as db:
-            private_file(path).close()
-            with closing(sqlite3.connect(path)) as snapshot:
-                db.backup(snapshot)
-        # Audit the completed file, not the live database, which may already be newer.
-        audit_file(path)
-        yield path
-
-
-def publish_copy(path, target, name=DB_NAME):
-    """Move an already synced file to a fresh directory on the same filesystem."""
-    # Reserve the name exclusively even if another backup raced the copy.
-    # Renaming a directory directly could replace an existing empty one.
-    target.mkdir(mode=0o700)
-    try:
-        path.rename(target / name)
-    except OSError:
-        target.rmdir()
-        raise
-    sync_directory(target)
-    sync_directory(target.parent)
-
-
-def backup(directory: Path, target: Path):
-    if target.exists() or target.is_symlink():
-        raise FileExistsError(f'backup target already exists: {target}')
-    with audited_copy(directory, target.parent) as path:
-        with path.open('rb+') as f:
-            os.fsync(f.fileno())
-        publish_copy(path, target)
 
 
 FORBIDDEN = ('forbidden', 'check your role in this operation', 403)

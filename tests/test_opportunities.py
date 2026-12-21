@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from tests.contracts import at
 from tests.guild import GuildTest, POST
-from yonder import board, opportunities, service, store
+from yonder import board, opportunities, service, snapshots, store
 from yonder.common import epoch_ms
 
 
@@ -144,7 +144,7 @@ class Opportunities(GuildTest):
             self.assertEqual(db.execute('SELECT count(*) FROM open_signatures').fetchone()[0], 0)
         self.call(self.c, 'abandon', dict(attempt_id=take['attempt_id'], body='private'))
         restored = self.path.parent / 'restored'
-        store.backup(self.path, restored)
+        snapshots.backup(self.path, restored)
         self.path = restored
         with store.connect(self.path) as db:
             self.assertEqual(set(map(tuple, db.execute('SELECT kind,key FROM open_keys'))), {(0, '潮汐'), (1, 'ja')})

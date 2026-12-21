@@ -2,7 +2,8 @@
 
 from yonder.common import deadline_after
 from yonder.server import inspect_guild
-from yonder.store import backup, connect
+from yonder.snapshots import backup
+from yonder.store import connect
 from .client import ClientCase
 from .contracts import at
 from .guild import GuildTest, NOW, POST, key_hash

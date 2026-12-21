@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import NOW, key_hash
-from yonder import store
+from yonder import snapshots, store
 from yonder.server import inspect_guild
 
 BASE = store.SCHEMA_VERSION
@@ -43,13 +43,13 @@ def upgrade(directory, *, transform=rebuild):
         version = db.execute('PRAGMA user_version').fetchone()[0]
         if version not in (BASE, TRIAL):
             raise ValueError('unsupported rehearsal input')
-        issued = store.check_snapshot(db)
+        issued = snapshots.check_snapshot(db)
         if version == BASE:
             transform(db)
             db.execute(f'PRAGMA user_version={TRIAL}')
         if not db.execute("SELECT 1 FROM pragma_table_info('delegation_ends') WHERE name='seq' AND pk=1").fetchone():
             raise ValueError('missing sequence')
-        if store.check_snapshot(db) != issued:
+        if snapshots.check_snapshot(db) != issued:
             raise ValueError('issuance changed')
         db.commit()
 
@@ -74,7 +74,7 @@ class Upgrade(ContractCase):
         self.call(self.b, 'rotate', dict(credential_id=old, new_key_hash=self.worker))
         self.original = self.path
         self.path = self.original.parent / 'offline'
-        store.backup(self.original, self.path)
+        snapshots.backup(self.original, self.path)
 
     def snapshot(self):
         with store.connect(self.path, readonly=True) as db:

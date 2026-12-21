@@ -11,7 +11,8 @@ from yonder.common import digest
 from yonder.secret_files import invite_code, invite_file
 from yonder.service import execute
 from yonder import audit
-from yonder.store import Problem, connect, initialize
+from yonder.genesis import initialize
+from yonder.store import Problem, connect
 from yonder.transitions import expire_due
 
 NOW = '2030-01-02T03:04:05.000+00:00'

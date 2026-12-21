@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from tests.contracts import ContractCase, DURATION, OPTIONS, POST, at, ballot
 from tests.guild import key_hash
-from yonder import audit, income, moderation, store, transitions
+from yonder import audit, genesis, income, moderation, snapshots, store, transitions
 from yonder.codes import ACTION
 from yonder.common import digest, encode, epoch_ms, valid_id
 from yonder.secret_files import invite_file
@@ -28,7 +28,7 @@ class LedgerAudit(ContractCase):
             if 'action=?' in statement:
                 params = (*params[:-1], ACTION[params[-1]])
             return db.execute(statement, params).rowcount
-        store.backup(self.path, target)
+        snapshots.backup(self.path, target)
         with store.connect(target) as db:
             db.execute('BEGIN')
             guards = db.execute("""SELECT name,sql FROM sqlite_master WHERE type='trigger'
@@ -71,7 +71,7 @@ class LedgerAudit(ContractCase):
 
     def test_seed_receipt_and_transfer_must_match_the_founding_commitment(self):
         self.path = self.path.parent / 'funded'
-        store.initialize(self.path, 1000, public_fund_g=100000)
+        genesis.initialize(self.path, 1000, public_fund_g=100000)
         self.assert_ledger(100000)
         self.damaged('seed fund', "UPDATE events SET result=json_object('amount_g',99999) WHERE action='seed-fund'",
                      also=[("UPDATE transfers SET amount_g=99999 WHERE kind=15", ())])
@@ -406,7 +406,7 @@ class LedgerAudit(ContractCase):
             with self.assertRaisesRegex(audit.AuditError, 'active task timer'):
                 self.assert_ledger(2000)
         copy = self.path.parent / 'extended'
-        store.backup(self.path, copy)
+        snapshots.backup(self.path, copy)
         self.now = at(90)
         self.assertEqual(self.call(None, 'scan'), 1)
         for when in (at(60), at(89, 999), -1):
@@ -569,7 +569,7 @@ class LedgerAudit(ContractCase):
         for actor, action, args in [(self.b, 'revoke-delegation', ref),
                                     (self.c, 'proxy-extend', ref | dict(add_deposit_g=200))]:
             self.path = base.parent / action
-            store.backup(base, self.path)
+            snapshots.backup(base, self.path)
             self.call(actor, action, args)
             self.damaged('execution window|delegation before issuance',
                          'UPDATE events SET created_at=?,result=replace(result,?,?) WHERE action=?',
@@ -582,7 +582,7 @@ class LedgerAudit(ContractCase):
         issued = self.call(self.b, 'delegate', grant)
         ref = dict(delegation_id=issued['delegation_id'])
         copy = self.path.parent / 'grant'
-        store.backup(self.path, copy)
+        snapshots.backup(self.path, copy)
         self.now = at(9)
         self.call(self.c, 'proxy-extend', ref | dict(add_deposit_g=100))
         with self.subTest(change='proxy at expiry'):
@@ -618,7 +618,7 @@ class LedgerAudit(ContractCase):
 
     def closed_budget_task(self):
         self.path = self.path.parent / 'funded'
-        store.initialize(self.path, 1000, clock=lambda: self.now, public_fund_g=500)
+        genesis.initialize(self.path, 1000, clock=lambda: self.now, public_fund_g=500)
         self.assert_ledger(500)
         self.call(self.a, 'join', dict(invite=invite_file(self.path / 'root.invite')))
         reviewer = self.call(self.b, 'join', self.invitation())['member_id']
@@ -898,7 +898,7 @@ class LedgerAudit(ContractCase):
         dispute = self.call(self.a, 'dispute', self.ref | dict(body='private-marker'))
         offer = self.call(self.b, 'propose', self.ref | dict(after_id=dispute['event_id'], license_items=['part'], publisher_refund_g=300))
         copy = self.path.parent / 'unsettled'
-        store.backup(self.path, copy)
+        snapshots.backup(self.path, copy)
         self.call(self.a, 'settle', self.ref | dict(offer_id=offer['event_id'], license_items=['part'], publisher_refund_g=300))
         self.damaged('delivery license', "UPDATE events SET result=json_set(result,'$.license.beneficiary_id',-1) WHERE action='settle'")
         self.damaged('delivery license', "UPDATE events SET result=json_remove(result,'$.license') WHERE action='settle'")

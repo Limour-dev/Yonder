@@ -1,6 +1,6 @@
 from tests.contracts import ContractCase, DURATION, OPTIONS, at, ballot
 from tests.guild import POST, key_hash
-from yonder.store import backup
+from yonder.snapshots import backup
 
 
 ALLOW = {'allow_subcontract': True}

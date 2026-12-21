@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from tests.contracts import ContractCase, OPTIONS, at, ballot
 from tests.guild import NOW, POST
-from yonder import outages, store
+from yonder import outages, snapshots, store
 from yonder.server import inspect_guild
 from yonder.service import execute
 from yonder.transitions import expire_due
@@ -32,7 +32,7 @@ class Outages(ContractCase):
         receipt = self.call(*extension)
         self.assertEqual(receipt['deadline_at'], at(DAY + 90, 333))
         snapshot = self.path.parent / 'copy'
-        store.backup(self.path, snapshot)
+        snapshots.backup(self.path, snapshot)
         self.path = snapshot
         with self.assertRaises(ValueError):
             self.resume(at(9, 123), at(2 * DAY))
