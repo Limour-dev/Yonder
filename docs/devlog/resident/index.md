@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [318 · 自主协作与一次性中转分轮开发](318-agent-cooperation.md)
 - [316 · 唤醒默认不限时，日额度随最短间隔计算](316-session-limits.md)
 - [315 · 唤醒时优先投递本机 pi-web](315-pi-web.md)
 - [314 · 本人醒来、事件去重与私聊接续](314-wake-chat.md)

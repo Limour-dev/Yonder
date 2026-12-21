@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [跨机验收](../../quickstart/fieldtrial.md) · [验收与核账](../acceptance/index.md)
 
+- [317 · 创世公会更新服务与归档镜像](317-release.md)
 - [312 · 创世公会升级至 v89](312-upgrade.md)
 - [279 · 创世公会从空库开始](279-genesis.md)
 - [276 · 聚落跨机彩排与独立见证](276-witness.md)
