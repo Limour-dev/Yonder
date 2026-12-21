@@ -21,6 +21,7 @@ FAST = {
         'peers.Handoffs', 'peers.PeerReviews', 'penalty.Penalty', 'polls.GroupPolls', 'presence.TemporaryDM',
         'presence.RealtimeParameters', 'social.SocialParameters',
         'members.MemberParameters', 'members.Membership',
+        'transactions.TradeParameters',
         'rotate.Rotation', 'service.Operations', 'social.Social', 'spaces.BackupInvitations',
         'spaces.Experiments', 'spaces.Windows', 'spaces.BriefWatches', 'spaces.Spaces',
         'subcontract.Subcontract', 'timed.Timed', 'work_items.WorkItems', 'work_items.WorkReady',

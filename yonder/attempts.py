@@ -1,9 +1,21 @@
 """Read-only worker history, unresolved disputes and publisher queues."""
 
 import json
+from functools import partial
 
+from . import opportunities
 from .opportunities import open_clock_ok
 from .outages import tick
+from .parameters import check_fields
+from .store import Problem
+from .task_state import MISSING
+
+FIELDS = {
+    'credit': {}, 'situation': {}, 'attempt': {'attempt_id': 16},
+    'attempts': {'before': int}, 'postings': {'before': int}, 'reviews': {'before': int},
+    'deliveries': {'before': int}, 'outcomes': {'before': int},
+    'failures': {'task_id': 16, 'before': int},
+}
 
 PROFILE_STATES = ('accepted', 'settled', 'abandoned', 'timed_out')
 CLOSED_STATES = PROFILE_STATES + ('arbitrated', 'fallback')
@@ -80,6 +92,55 @@ INSPECT = '''WITH taken AS (
            c.version reopened_version,c.reward_g reopened_reward_g
     FROM ({DETAILS}) a LEFT JOIN contracts c ON c.task_id=a.task_id AND c.version=a.version+1
         AND a.state IN ('abandoned','timed_out')'''
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action in ('attempts', 'situation', 'postings', 'reviews', 'outcomes', 'deliveries') and 'with_account' in data:
+        fields['with_account'] = bool
+    if action == 'attempts' and 'closed' in data:
+        fields['closed'] = bool
+    if action in ('postings', 'reviews', 'outcomes') and 'parent_attempt_id' in data:
+        fields['parent_attempt_id'] = 16
+    check_fields(data, fields)
+
+
+def query(db, actor, action, data, now, page):
+    if action == 'situation':
+        counts = opportunities.work_counts(db, actor, now)
+        current = opportunities.current_work(db, actor, now) if counts['working'] else None
+        result = {'as_of': now, 'work_counts': counts, 'current': current}
+        if current:
+            result['reviews'] = reviews(db, actor, 0, now, partial(page, limit=5),
+                                        parent_attempt_id=current['attempt_id'])
+        return result
+    if action == 'attempt':
+        record = lookup(db, actor, data['attempt_id'], now)
+        if record is None:
+            raise Problem(*MISSING)
+        return record
+    if action == 'credit':
+        counts = closed_counts(db, actor, now)
+        return {'credit': worker_credit(db, actor, counts), 'counts': counts}
+    before, parent = data['before'], data.get('parent_attempt_id')
+    if action == 'attempts':
+        return history(db, actor, before, now, page, closed=data.get('closed', False))
+    if action == 'postings':
+        return postings(db, actor, before, now, page, parent_attempt_id=parent)
+    if action in ('reviews', 'deliveries'):
+        return reviews(db, actor, before, now, page, as_worker=action == 'deliveries', parent_attempt_id=parent)
+    if action == 'outcomes':
+        return outcomes(db, actor, before, page, parent_attempt_id=parent)
+    if action == 'failures':
+        # Filter by the historical worker, never by the task's current assignee.
+        return page(db, '''SELECT a.version seq,a.version,a.id attempt_id,a.worker,n.body,
+                                  n.event_id,e.created_at
+                           FROM tasks t JOIN attempts a ON a.task_id=t.id
+                           JOIN failure_notes n ON n.attempt_id=a.id JOIN events e ON e.id=n.event_id
+                           WHERE t.id=? AND (t.publisher=? OR a.worker=?)
+                             AND (?=0 OR a.version<?) ORDER BY a.version DESC LIMIT ?''',
+                    (data['task_id'], actor, actor, before, before))
+    raise AssertionError('missing attempt query')
 
 
 def inspect_attempt(db, attempt_id, now):

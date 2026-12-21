@@ -60,7 +60,7 @@ SERVER = CLIENTS | {'tests.test_server', 'tests.test_extend', 'tests.test_names'
                     'tests.test_capacity.WriteTiming', 'tests.test_capacity.WriterRecovery',
                     'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_backup', 'tests.test_upgrade', 'tests.test_outages'}
 CONTRACTS = {'tests.test_' + name for name in
-             ('market', 'fund', 'income', 'cancel', 'timed', 'outages', 'abandon', 'penalty', 'extend', 'delegation', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
+             ('transactions', 'market', 'fund', 'income', 'cancel', 'timed', 'outages', 'abandon', 'penalty', 'extend', 'delegation', 'dispute', 'arbitration', 'subcontract', 'eligibility', 'opportunities', 'attempts')}
 SOCIAL = {'tests.test_social', 'tests.test_presence', 'tests.test_cooperation', 'tests.test_collective', 'tests.test_spaces',
           'tests.test_work_items', 'tests.test_peers', 'tests.test_polls'}
 DISPUTE_CLI = {
@@ -76,6 +76,17 @@ SUBCONTRACT = {
 }
 # The projections observed by audit.verify also gate snapshot publication and restart.
 AUDIT = {'tests.test_outages', 'tests.test_audit', 'tests.test_upgrade', 'tests.test_discussion_storage', 'tests.test_backup.BackupPublication', 'tests.test_recovery.NodeRecovery'}
+# Public task pages and transactions are also exercised through real clients,
+# snapshot publication, deadline scans and restored receipts.
+TRADE = CONTRACTS | AUDIT | SKILL_TASKS | {
+    'tests.test_service', 'tests.test_identity', 'tests.test_members', 'tests.test_server',
+    'tests.test_cli', 'tests.test_crypto', 'tests.test_recovery.EncryptedRecovery',
+    'tests.test_backup.OnlineBackup', 'tests.test_backup.PriorityRecovery', 'tests.test_backup.OutcomeRecovery',
+    'tests.test_backup.AttemptRecovery', 'tests.test_backup.SubcontractRecovery',
+    'tests.test_capacity', 'tests.test_wal', 'tests.test_wal_recovery', 'tests.test_fieldtrial',
+    'tests.test_presence', 'tests.test_resident.InstalledResident', 'tests.test_resident.Listener',
+    'tests.test_cooperation', 'tests.test_library', 'tests.test_rotate.RotateCLI',
+}
 # Narrow only known boundaries. Shared code (service, schema, store, common), execution/dispute transitions
 # and audit modules gate recovery across domains and default to all.
 IMPACT = {
@@ -100,6 +111,14 @@ IMPACT = {
         'tests.test_skill.DiscoverySkill.test_find_identical_titles_by_keyword_and_resume_without_cache',
         'tests.test_crypto.PrivateBodies.test_sealed_evidence_rejected_even_inside_encrypted_rpc',
     },
+    **{f'yonder/{name}.py': TRADE for name in ('board', 'contracts', 'task_state', 'economy')},
+    # Case timers and settlement run inside the shared transition/expiry path.
+    'yonder/cases.py': ALL,
+    'yonder/settlement.py': ALL,
+    'yonder/disputes.py': CONTRACTS | AUDIT | DISPUTE_CLI | {
+        'tests.test_backup.OutcomeRecovery', 'tests.test_crypto.PrivateBodies',
+        'tests.test_service', 'tests.test_identity', 'tests.test_members', 'tests.test_server',
+        'tests.test_cli.TwoClients.test_review_expiry_after_snapshot_and_replay'},
     'yonder/delegation.py': {*AUDIT, 'tests.test_arbitration', 'tests.test_market', 'tests.test_fund', 'tests.test_extend',
                              'tests.test_delegation', 'tests.test_subcontract', 'tests.test_identity'},
     'yonder/bounties.py': {*AUDIT, 'tests.test_market', 'tests.test_income', 'tests.test_identity'},
@@ -225,8 +244,9 @@ DOMAINS = {
     'memory': {'yonder/memory.py', 'yonder/memory_client.py'},
     'identity': {'yonder/identity.py', 'yonder/names.py', 'yonder/members.py', 'yonder/dashboard.py',
                  'yonder/moderation.py', 'tests/test_rotate.py'},
-    'contracts': {'yonder/opportunities.py', 'yonder/attempts.py', 'yonder/jury_pool.py', 'yonder/delegation.py'},
-    'economy': {'yonder/income.py', 'yonder/fund.py', 'yonder/bounties.py'},
+    'contracts': {'yonder/board.py', 'yonder/contracts.py', 'yonder/task_state.py', 'yonder/disputes.py',
+                  'yonder/opportunities.py', 'yonder/attempts.py', 'yonder/jury_pool.py', 'yonder/delegation.py'},
+    'economy': {'yonder/economy.py', 'yonder/income.py', 'yonder/fund.py', 'yonder/bounties.py'},
     'server': {'yonder/server.py'},
     'recovery': {'yonder/archive.py', 'tests/test_backup.py', 'tests/test_recovery.py', 'tests/test_wal.py',
                  'tests/test_wal_recovery.py', 'tests/test_upgrade.py', 'tests/test_outages.py', 'tests/test_audit.py'},
@@ -250,10 +270,16 @@ CALLERS = {
     # without expanding a single summary to every other dashboard consumer.
     **{f'yonder/{name}.py': {'tests/test_members.py', 'tests/test_service.py'}
        for name in ('library', 'peer_review', 'handoffs', 'polls', 'opportunities')},
+    'yonder/task_state.py': {'yonder/board.py', 'yonder/wait_sources.py', 'yonder/delegation.py'},
+    'yonder/disputes.py': {'yonder/board.py'},
+    'yonder/economy.py': {'yonder/board.py'},
+    'yonder/delegation.py': {'tests/test_transactions.py'},
+    'yonder/income.py': {'yonder/economy.py'},
+    'yonder/fund.py': {'yonder/contracts.py'},
     'yonder/endpoints.py': {'yonder/server.py'},
     'yonder/inspection.py': {'yonder/server.py'},
     'yonder/discussion_inbox.py': {'yonder/library.py'},
-    'yonder/attempts.py': {'yonder/social.py', 'tests/test_members.py'},
+    'yonder/attempts.py': {'tests/test_transactions.py', 'yonder/board.py', 'yonder/social.py', 'tests/test_members.py'},
     'yonder/social.py': {'tests/test_members.py', 'yonder/presence.py', 'yonder/wait_sources.py', 'yonder/spaces.py', 'yonder/polls.py',
                          'yonder/handoffs.py', 'yonder/peer_review.py'},
     'yonder/spaces.py': {'tests/test_members.py', 'tests/test_service.py', 'yonder/experiments.py', 'yonder/polls.py', 'yonder/windows.py', 'yonder/work_items.py',

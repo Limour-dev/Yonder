@@ -4,7 +4,7 @@ from . import social, spaces
 from .common import valid_id
 from .parameters import check_fields
 from .store import MAX_G, PUBLIC_ROOM, Problem
-from .transitions import TASK_STATES, visible_task
+from .task_state import TASK_STATES, visible_task
 
 FIELDS = {'wait': {'timeout_seconds': int}}
 MAX_SOURCES = 8

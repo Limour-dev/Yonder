@@ -1,5 +1,6 @@
 """Single-guild construction fund. Budgets are funded accounts, not spending limits on a wallet."""
 
+from .parameters import check_fields
 from .store import PUBLIC_FUND, Problem, balance, budget_balance, transfer
 
 FIELDS = {
@@ -13,6 +14,13 @@ BUDGETS = '''SELECT b.*,a.amount_g allocated_g,e.actor authorizer_id,e.created_a
              FROM budgets b JOIN events e ON e.id=b.budget_id
              JOIN transfers a ON a.kind=16 AND a.reference=b.budget_id
              LEFT JOIN events c ON c.action=29 AND c.object_id=b.budget_id'''
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action in ('fund', 'budget') and 'with_account' in data:
+        fields['with_account'] = bool
+    check_fields(data, fields)
 
 
 def lookup(db, budget_id):
@@ -29,7 +37,7 @@ def active(db, budget_id):
     return row
 
 
-def mutate(db, actor, action, data, event):
+def mutate(db, actor, action, data, event, now):
     if action == 'open-budget':
         reviewer = data['reviewer_id']
         if reviewer == actor:
@@ -85,7 +93,7 @@ def describe(db, row):
     return row
 
 
-def query(db, actor, action, data, page):
+def query(db, actor, action, data, now, page):
     before = data['before']
     if action == 'budget':
         budget_id = data['budget_id']

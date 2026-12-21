@@ -9,6 +9,7 @@ from .common import OPPORTUNITY_REASONS
 from .moderation import restricted
 from .outages import tick
 from .store import Problem, balance
+from .parameters import PAGE_SIZE, check_fields
 
 MAX_SUBSCRIPTIONS = 16
 FIELDS = {
@@ -16,12 +17,43 @@ FIELDS = {
     'set-preferences': {'ack_storage': bool},
     'opportunities': {'before': int}, 'unbookmark': {'bookmark_id': 16},
     **{action: {'task_id': 16, 'version': int} for action in ('mark-seen', 'bookmark', 'dismiss')},
-    'situation': {}, 'work': {'before': int},
+    'work': {'before': int},
 }
 
 
 def tag_keys(tags):
     return {unicodedata.normalize('NFC', tag).casefold() for tag in tags}
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action == 'opportunities':
+        if 'reason' in data:
+            if data['reason'] not in OPPORTUNITY_REASONS:
+                raise Problem('invalid_fields', 'choose target, priority, preference or keyword')
+            fields['reason'] = 10
+        for flag in ('new', 'saved'):
+            if flag in data:
+                fields[flag] = bool
+    if action in ('work', 'opportunities') and 'with_account' in data:
+        fields['with_account'] = bool
+    if action == 'set-preferences':
+        if 'clear' in data:
+            fields['clear'] = bool
+        else:
+            fields.update({k: v for k, v in FILTERS.items() if k in data})
+    check_fields(data, fields)
+    if action == 'set-preferences' and not data.get('clear'):
+        if not FILTERS.keys() & data.keys():
+            raise Problem('invalid_fields', 'choose a preference or explicitly clear')
+        LabelFilter(data)  # Reject conflicting filters before storage.
+
+
+def query(db, actor, action, data, now, page, *, funds=None):
+    if action == 'opportunities':
+        return alerts(db, actor, now, data['before'], PAGE_SIZE, funds,
+                      reason=data.get('reason'), new=data.get('new'), saved=data.get('saved'))
+    return work(db, actor, data['before'], now, page)
 
 
 def check_tags(tags):

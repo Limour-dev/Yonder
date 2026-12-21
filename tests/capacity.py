@@ -17,7 +17,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from yonder import attempts, names, service, store
+from yonder import attempts, dashboard, economy, names, service, store
 from yonder.common import deadline_after, digest, encode
 from yonder.secret_files import invite_code, invite_file
 from yonder.httpd import Connections
@@ -750,7 +750,8 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
         app.writer = TimedLock()
         with (patch('yonder.server.execute', timed_execute), patch('yonder.server.expire_due', app.timed_scan),
               patch.object(store, 'balance', component(balance, 'balance', current_post)),
-              patch.object(service, 'wallet', component(wallet, 'wallet_ms')),
+              patch.object(dashboard, 'wallet', component(wallet, 'wallet_ms')),
+              patch.object(economy, 'wallet', component(wallet, 'wallet_ms')),
               patch.object(attempts, 'review_counts', component(attempts.review_counts, 'reviews_ms')),
               patch('yonder.server.sleep', app.timed_sleep)):
             async with asyncio.timeout(8), asyncio.TaskGroup() as group:

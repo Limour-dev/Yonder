@@ -2,11 +2,14 @@
 
 import json
 
-from . import jury_pool
+from . import jury_pool, moderation
 from .codes import PERMISSION
 from .common import deadline_after
 from .outages import tick
+from .parameters import check_fields
 from .store import Problem
+from .task_state import CONFLICT, check_execution_time, execution_clock_ok, next_extension
+from .transitions import advance, checked_task
 
 FIELDS = {
     'delegations': {'before': int},
@@ -29,7 +32,17 @@ GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.dea
             LEFT JOIN delegation_ends x USING(delegation_id) LEFT JOIN events e ON e.id=x.event_id'''
 
 
-def query(db, actor, before, now, page, execution_clock_ok):
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action == 'delegate' and data.get('permission') == 'extend':
+        fields['add_deposit_g'] = int
+    if action == 'delegations' and 'with_account' in data:
+        fields['with_account'] = bool
+    check_fields(data, fields)
+
+
+def query(db, actor, action, data, now, page):
+    before = data['before']
     result = page(db, GRANTS + ''' WHERE (g.principal_id=?3 OR g.agent_id=?3) AND (?4=0 OR g.seq<?4)
                                    ORDER BY g.seq DESC LIMIT ?''', (now, tick(db, now), actor, before))
     for grant in result['items']:
@@ -42,7 +55,31 @@ def query(db, actor, before, now, page, execution_clock_ok):
     return result
 
 
-def grant(db, actor, data, event, now, row):
+def mutate(db, actor, action, data, event, now):
+    if action == 'delegate':
+        row = checked_task(db, actor, 'submit', data, now)
+        if row['state'] == 'working':
+            check_execution_time(db, row, now)
+            if data['permission'] == 'extend' and not next_extension(db, row, json.loads(row['terms'])):
+                raise Problem(*CONFLICT)
+        return issue(db, actor, data, event, now, row)
+    grant = authorize(db, actor, action, data, now)
+    principal, obj = grant['principal_id'], grant['delegation_id']
+    result = dict(delegation_id=obj, principal_id=principal, agent_id=grant['agent_id'])
+    if action != 'revoke-delegation':
+        moderation.enforce(db, principal, action, now)
+        # Only the underlying task transition runs as the principal. The event,
+        # signing credential and idempotency key always belong to the caller.
+        inputs = dict(data, attempt_id=grant['attempt_id'])
+        permission = grant['permission']
+        row = checked_task(db, principal, permission, inputs, now)
+        obj, changes = advance(db, row, principal, permission, inputs, event, now)
+        result.update(changes)
+    db.execute('INSERT INTO delegation_ends(delegation_id,event_id) VALUES (?,?)', (grant['delegation_id'], event))
+    return obj, result
+
+
+def issue(db, actor, data, event, now, row):
     agent, permission = data['agent_id'], data['permission']
     terms = json.loads(row['terms'])
     if row['state'] != 'working':

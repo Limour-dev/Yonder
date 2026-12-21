@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from tests.contracts import at
 from tests.guild import GuildTest, POST
-from yonder import opportunities, service, store
+from yonder import board, opportunities, service, store
 from yonder.common import epoch_ms
 
 
@@ -350,8 +350,8 @@ class Opportunities(GuildTest):
         pairs = []
         for third in range(3):
             for fourth in range(4):
-                with patch.object(service, 'randrange', side_effect=[third, fourth]):
-                    items, count = service.sample_tasks(range(4), 2)
+                with patch.object(board, 'randrange', side_effect=[third, fourth]):
+                    items, count = board.sample_tasks(range(4), 2)
                 self.assertEqual(count, 4)
                 pairs.append(items)
         self.assertCountEqual(pairs, [[i, j] for i in range(4) for j in range(i + 1, 4)] * 2)
@@ -367,7 +367,7 @@ class Opportunities(GuildTest):
         more = self.call(self.b, 'list', query | dict(before=first['next_before']))
         self.assertEqual(len(more['items']), 4)
         # Always replace the first slot: the last eligible match must reach the sample.
-        with patch.object(service, 'randrange', return_value=0) as draw:
+        with patch.object(board, 'randrange', return_value=0) as draw:
             page = self.call(self.b, 'list', query | dict(sample=3))
         self.assertEqual([call.args[0] for call in draw.call_args_list], list(range(4, 25)))
         self.assertEqual(page['sample_pool'], 24)
@@ -552,7 +552,7 @@ class Opportunities(GuildTest):
         self.call(self.a, 'chat', {'body': 'welcome'})
         full = self.call(self.b, 'lobby', {'chat_limit': 0})
         self.assertEqual(len(full.pop('tasks')['items']), 1)
-        with patch('yonder.service.task_page', side_effect=AssertionError('unexpected board query')):
+        with patch('yonder.board.task_page', side_effect=AssertionError('unexpected board query')):
             compact = self.call(self.b, 'lobby', {'skip_tasks': True, 'chat_limit': 1})
         self.assertEqual(compact['chat'].pop('public')[0]['preview'], 'welcome')
         self.assertEqual(full['chat'].pop('public'), [])

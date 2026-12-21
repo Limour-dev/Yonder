@@ -4,6 +4,7 @@ import json
 
 from .common import deadline_after, encode
 from .outages import tick
+from .parameters import check_fields
 from .store import Problem, transfer, uid
 
 FIELDS = {
@@ -24,6 +25,13 @@ ENTRIES = '''SELECT i.seq,i.entry_id,i.author,i.body,e.created_at,r.id rejection
              FROM bounty_entries i JOIN events e ON e.id=i.entry_id
              LEFT JOIN events r ON r.object_id=i.entry_id AND r.action=28
              WHERE i.bounty_id=? '''
+
+
+def validate(action, data, key):
+    fields = FIELDS[action].copy()
+    if action in ('bounties', 'bounty') and 'with_account' in data:
+        fields['with_account'] = bool
+    check_fields(data, fields)
 
 
 def describe(db, row, now):

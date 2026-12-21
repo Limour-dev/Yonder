@@ -202,6 +202,23 @@ class Selection(unittest.TestCase):
         self.assertIn('tests.test_memory', memory)
         self.assertNotIn('tests.test_library_boundary', memory)
 
+    def test_trade_domains_include_cross_contract_replay_and_waiters(self):
+        for domain in ('contracts', 'economy'):
+            selected = runner.reasons([], [domain])
+            self.assertIn('tests.test_transactions.TradeParameters', plan.partition(selected, 'fast'))
+            self.assertIn('tests.test_transactions.ChildSettlement', plan.partition(selected, 'integration'))
+            self.assertLessEqual({'tests.test_audit', 'tests.test_dispute', 'tests.test_subcontract'}, selected.keys())
+            cases = {name for group in runner.shards(selected) for name in group}
+            self.assertTrue(any(name.startswith('tests.test_skill.SubcontractSkill.') for name in cases))
+            self.assertTrue('tests.test_backup' in selected or 'tests.test_backup.SubcontractRecovery' in selected)
+            self.assertNotIn('tests.test_memory', selected)
+        reasons = runner.reasons(['yonder/task_state.py'])
+        self.assertIn('yonder/task_state.py -> yonder/wait_sources.py', reasons['tests.test_server'])
+        self.assertIn('yonder/disputes.py -> yonder/board.py',
+                      runner.reasons(['yonder/disputes.py'])['tests.test_opportunities'])
+        for path in ('yonder/settlement.py', 'yonder/cases.py'):
+            self.assertEqual(runner.affected([path]), runner.ALL)
+
     def test_shared_or_unknown_code_expands_scope(self):
         audited = ('yonder/income.py', 'yonder/fund.py', 'yonder/delegation.py', 'yonder/bounties.py', 'yonder/moderation.py')
         for path in ('tests/contracts.py', 'tests/guild.py', 'yonder/opportunities.py', *audited):

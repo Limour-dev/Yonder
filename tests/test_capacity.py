@@ -17,7 +17,7 @@ from tests import discovery_load
 from tests.capacity import ScanWait, TimedLock, current_post, write_durations, write_report, writer_session
 from tests.contracts import ContractCase, DUE, DURATION
 from tests.guild import GuildTest, POST
-from yonder import server, service, store, transitions
+from yonder import contracts, server, service, store, transitions
 from yonder.common import wire_ids
 from yonder.server import GuildServer
 from yonder.store import connect
@@ -120,7 +120,7 @@ class WriteTiming(GuildTest):
     def test_shutdown_after_interrupted_drill(self):
         app = GuildServer(self.path)
         resume = Event()
-        mutate = service.mutate
+        mutate = contracts.mutate
 
         async def interrupt():
             loop = asyncio.get_running_loop()
@@ -133,7 +133,7 @@ class WriteTiming(GuildTest):
                     raise TimeoutError('writer not released')
                 return result
 
-            with patch.object(service, 'mutate', pause):
+            with patch.object(contracts, 'mutate', pause):
                 task = asyncio.create_task(app.outcome(self.a, 'post', POST, 'first'))
                 try:
                     await asyncio.wait_for(started.wait(), 5)

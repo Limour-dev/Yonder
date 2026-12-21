@@ -1,29 +1,19 @@
-"""Task transitions, delegated actions and expiry under the service transaction."""
+"""Task authorization, execution and expiry under the service transaction."""
 
 import json
 
-from . import arbitration, bounties, delegation, fund, moderation, names, opportunities
-from . import jury_pool
-from .codes import ACTION, TRANSFER
+from . import bounties, jury_pool, names
+from .cases import expire_review, open_case, release_due, review_window
 from .common import DISPUTE_ACTIONS, deadline_after, encode, epoch_ms
+from .opportunities import eligible
 from .outages import record, tick
-from .opportunities import eligible, open_clock_ok
-from .store import FORBIDDEN, Problem, connect, transfer, uid, utc_now
 from .parameters import PAGE_SIZE
+from .settlement import cancel_task, complete, reopen
+from .store import FORBIDDEN, Problem, connect, transfer, uid, utc_now
+from .task_state import (CONFLICT, MISSING, check_execution_time, check_open_time,
+                         next_extension, periods, task_by_id)
 
-TASK_STATES = ('open', 'working', 'submitted', 'disputed', 'completed', 'cancelled')
-
-CONFLICT = ('state_changed', 'refresh the task and check its version, terms and attempt', 409)
-MISSING = ('not_found', 'check the task or attempt ID', 404)
 EXPIRED = ('expired', 'attempt timed out; refresh the task before taking a new version', 409)
-
-TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.completed_at,
-                 t.cancelled_at,t.cancellable,
-                 c.title,c.criteria,c.reward_g,c.deposit_g,c.terms,c.parent_attempt_id,
-                 a.id attempt_id,a.worker,a.taken_at,a.deadline_at,a.initial_deadline_at,
-                 (SELECT sum(amount_g) FROM transfers WHERE destination=a.id) total_deposit_g
-          FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
-          LEFT JOIN effective_attempts a ON a.id=t.current_attempt'''
 
 # Fetch contracts only for a due batch.
 ACTIVE = '''SELECT a.task_id,a.version,a.id attempt_id,a.deadline_at,
@@ -34,79 +24,6 @@ DUE = f'''SELECT d.*,c.reward_g,c.terms,(SELECT worker FROM attempts WHERE id=d.
           FROM ({ACTIVE} AND a.deadline_at<=? ORDER BY a.deadline_at LIMIT ?) d
           JOIN contracts c ON c.task_id=d.task_id AND c.version=d.version
           ORDER BY d.deadline_at'''
-
-
-def periods(data):
-    # Apply identical defaults to publication and the worker's confirmation.
-    duration = data.get('duration_seconds', 86400)
-    return dict(duration_seconds=duration, extension_seconds=data.get('extension_seconds', duration),
-                review_seconds=data.get('review_seconds', 259200), fallback_seconds=data.get('fallback_seconds', 259200))
-
-
-def task_by_id(db, task):
-    row = db.execute(TASK + ' WHERE t.id=?', (task,)).fetchone()
-    if not row:
-        raise Problem(*MISSING)
-    return row
-
-
-def visible_task(db, actor, task):
-    row = task_by_id(db, task)
-    if row['state'] in ('working', 'submitted') and actor not in (row['publisher'], row['worker']):
-        raise Problem(*MISSING)
-    return row
-
-
-def check_open_time(db, row, terms, now):
-    if tick(db, now) >= terms['open_until']:
-        raise Problem('expired', 'the waiting period ended; refund pending', 409)
-    if not open_clock_ok(db, row, terms, now):
-        raise Problem('clock_error', 'server time precedes current contract version', 409)
-
-
-def next_open_version(db, row, terms, increase=0, *, sponsor_event=None):
-    task = row['task_id']
-    title, criteria = db.execute('''INSERT INTO contracts
-                                    SELECT task_id,version+1,title,criteria,reward_g+?,deposit_g,?,parent_attempt_id,?
-                                    FROM contracts WHERE task_id=? AND version=? RETURNING title,criteria''',
-                                 (increase, terms, sponsor_event, task, row['version'])).fetchone()
-    rules = json.loads(terms)
-    seq = db.execute("""UPDATE tasks SET state=0,version=version+1,current_attempt=NULL,open_until=?
-                        WHERE id=? RETURNING seq""", (rules['open_until'], task)).fetchone()[0]
-    opportunities.index_open(db, seq, rules, title, criteria)
-    return {'task_id': task, 'state': 'open', 'version': row['version'] + 1,
-            'reward_g': row['reward_g'] + increase}
-
-
-WEEK = 7 * 86400
-
-
-def waiting_terms(times, now):
-    if max(times['duration_seconds'], times['extension_seconds']) > WEEK:
-        raise Problem('invalid_duration', 'execution and extension periods cannot exceed seven days')
-    return dict(open_until=deadline_after(now, 2 * WEEK), execution_until=deadline_after(now, 30 * 86400))
-
-
-def cancel_task(db, row, event, now):
-    task = row['task_id']
-    initial = db.execute("SELECT amount_g FROM transfers WHERE kind=0 AND reference=?", (task,)).fetchone()[0]
-    refund_reward(db, row, event, initial)
-    refund_extras(db, task, event)
-    db.execute("UPDATE tasks SET state=4,current_attempt=NULL,cancelled_at=? WHERE id=?", (now, task))
-    return dict(task_id=task, version=row['version'], state='cancelled', publisher_refund_g=initial)
-
-
-def refund_extras(db, task, event):
-    pool = task
-    # References are the original sponsorship event or the forfeiting attempt.
-    # Never return penalties to the now-closed deposit account.
-    extras = db.execute('''SELECT t.kind,t.reference,t.source,t.amount_g,a.worker FROM transfers t
-                           LEFT JOIN attempts a ON a.id=t.reference AND t.kind=5
-                           WHERE t.destination=? AND +t.kind IN (9,5) ORDER BY t.seq''', (pool,)).fetchall()
-    for kind, ref, source, amount, worker in extras:
-        kind = TRANSFER[kind]
-        destination = source if kind == 'sponsor' else worker
-        transfer(db, event, kind + '_refund', ref, pool, destination, amount)
 
 
 def end_execution(db, row, event, now, reason):
@@ -131,27 +48,6 @@ def end_execution(db, row, event, now, reason):
     db.execute("UPDATE tasks SET state=2 WHERE id=?", (row['task_id'],))
     body = '执行超时，按约送裁。' if reason == 'timeout' else '主动放弃，按约送裁。'
     return open_case(db, row, event, end, body) | dict(penalty_claim=claim, event_id=event, at=now)
-
-
-def reopen(db, row, event, now, start, deduction=0):
-    attempt = row['attempt_id']
-    terms = json.loads(row['terms'])
-    # Count from the execution end or final ruling deadline, not a late scan.
-    # A take ending exactly on day 30 fits. Use an exclusive millisecond cutoff.
-    latest = terms['execution_until'] - terms['duration_seconds'] * 1000
-    terms['open_until'] = min(deadline_after(start, WEEK), latest + 1)
-    if tick(db, now) >= terms['open_until']:
-        deduction = 0  # no successor can earn this penalty
-    refund = row['total_deposit_g'] - deduction
-    if refund:
-        transfer(db, event, 'return', attempt, attempt, row['worker'], refund)
-    if deduction:
-        transfer(db, event, 'forfeit', attempt, attempt, row['task_id'], deduction)
-    if tick(db, now) >= terms['open_until']:
-        result = cancel_task(db, row, event, now)
-    else:
-        result = next_open_version(db, row, encode(terms).decode(), deduction)
-    return result | dict(attempt_id=attempt, deadline_at=row['deadline_at'], forfeit_g=deduction, refund_g=refund)
 
 
 def timeout(db, row, now):
@@ -229,7 +125,7 @@ def current_task(db, actor, action, data, now):
     requested = db.execute('SELECT task_id,worker FROM attempts WHERE id=?', (attempt,)).fetchone()
     if not requested:
         raise Problem(*MISSING)
-    row = db.execute(TASK + ' WHERE t.id=?', (requested['task_id'],)).fetchone()
+    row = task_by_id(db, requested['task_id'])
     if action in ('vote', 'recuse'):
         seated = db.execute('SELECT 1 FROM arbitration_seats WHERE attempt_id=? AND juror=?', (attempt, actor)).fetchone()
         if not seated or actor in (row['publisher'], requested['worker']):
@@ -246,288 +142,9 @@ def current_task(db, actor, action, data, now):
     return row
 
 
-def delegated_action(db, actor, action, data, event, now):
-    if action == 'delegate':
-        row = checked_task(db, actor, 'submit', data, now)
-        if row['state'] == 'working':
-            check_execution_time(db, row, now)
-            if data['permission'] == 'extend' and not next_extension(db, row, json.loads(row['terms'])):
-                raise Problem(*CONFLICT)
-        return delegation.grant(db, actor, data, event, now, row)
-    grant = delegation.authorize(db, actor, action, data, now)
-    principal, obj = grant['principal_id'], grant['delegation_id']
-    result = dict(delegation_id=obj, principal_id=principal, agent_id=grant['agent_id'])
-    if action != 'revoke-delegation':
-        moderation.enforce(db, principal, action, now)
-        # Only the underlying task transition runs as the principal. The event,
-        # signing credential and idempotency key always belong to the caller.
-        inputs = dict(data, attempt_id=grant['attempt_id'])
-        permission = grant['permission']
-        row = checked_task(db, principal, permission, inputs, now)
-        obj, changes = advance(db, row, principal, permission, inputs, event, now)
-        result.update(changes)
-    db.execute('INSERT INTO delegation_ends(delegation_id,event_id) VALUES (?,?)', (grant['delegation_id'], event))
-    return obj, result
-
-
-def next_extension(db, row, terms):
-    total = row['total_deposit_g']
-    end = deadline_after(row['deadline_at'], terms['extension_seconds'])
-    if end > min(terms['execution_until'], deadline_after(tick(db, row['taken_at']), WEEK)):
-        return None
-    return {'add_deposit_g': total, 'total_deposit_g': total * 2, 'deadline_at': end}
-
-
-def execution_clock_ok(db, row, now):
-    attempt = row['attempt_id']
-    latest = db.execute('''SELECT e.created_at FROM extensions x JOIN transfers t ON t.seq=x.lock_seq
-                           JOIN events e ON e.id=t.event_id WHERE x.attempt_id=?
-                           ORDER BY x.starts_at DESC LIMIT 1''', (attempt,)).fetchone()
-    if now < (latest[0] if latest else row['taken_at']):
-        return False
-    issued = db.execute('''SELECT e.created_at FROM delegations g JOIN events e ON e.id=g.delegation_id
-                           WHERE g.principal_id=? AND g.attempt_id=? ORDER BY g.seq DESC LIMIT 1''',
-                        (row['worker'], attempt)).fetchone()
-    if issued and now < issued[0]:
-        return False
-    # Walk children_by_attempt backwards in append order. Only the original
-    # publication is a parent action, never a later reopening of that child.
-    child = db.execute('''SELECT t.created_at FROM contracts c JOIN tasks t ON t.id=c.task_id
-                          WHERE c.parent_attempt_id=? AND c.version=1
-                          ORDER BY c.task_id DESC LIMIT 1''', (attempt,)).fetchone()
-    return not child or now >= child[0]
-
-
-def check_execution_time(db, row, now):
-    if not execution_clock_ok(db, row, now):
-        raise Problem('clock_error', 'server time precedes last execution event; check clock before retrying', 409)
-
-
-def dispute_details(db, row, dispute, now):
-    """Only for the publisher and this attempt's worker, including after settlement."""
-    case = db.execute('''SELECT d.event_id,d.body,d.initial_until,e.actor,e.created_at FROM disputes d
-                         JOIN events e ON e.id=d.event_id WHERE d.attempt_id=?''',
-                      (row['attempt_id'],)).fetchone()
-    if not case:
-        return {}
-    result = {'dispute': dict(case)}
-    if row['state'] == 'disputed':
-        timer = db.execute('SELECT release_at,award_g FROM dispute_deadlines WHERE attempt_id=?',
-                           (row['attempt_id'],)).fetchone()
-        fallback = timer['award_g'] is None
-        refund = dispute['fallback_refund_g'] if fallback else timer['award_g']
-        award = None if fallback else arbitration.initial_award(db, row['attempt_id'])
-        timer_info = dict(release_at=timer['release_at'], basis='fallback' if fallback else 'arbitrated',
-                          due=tick(db, now) >= timer['release_at'])
-        if claim := arbitration.penalty_claim(db, row['attempt_id']):
-            result['penalty_claim'] = claim
-            result['auto_release'] = timer_info | dict(deduction_g=award['deduction_g'] if award else 0)
-        else:
-            full = bool(award and award['performance'] == 'full')
-            own = own_forfeits(db, row) if full else ()
-            result['auto_release'] = timer_info | allocation(row, refund, full=full, own=own)
-    offer = latest_offer(db, row['attempt_id'])
-    if offer:
-        result['offer'] = dict(offer) | allocation(row, offer['publisher_refund_g'])
-    return result
-
-
-def latest_offer(db, attempt):
-    row = db.execute('''SELECT o.event_id,o.after_id,o.publisher_refund_g,e.actor,e.created_at,e.result
-                        FROM offers o JOIN events e ON e.id=o.event_id
-                        WHERE o.attempt_id=? ORDER BY o.seq DESC LIMIT 1''', (attempt,)).fetchone()
-    if row:
-        offer = dict(row)
-        offer['license_items'] = json.loads(offer.pop('result'))['license_items']
-        return offer
-
-
-def own_forfeits(db, row):
-    # A returning worker recovers their own previous stake, not income.
-    return db.execute('''SELECT t.reference,t.amount_g FROM transfers t JOIN attempts a ON a.id=t.reference
-                         WHERE t.destination=? AND +t.kind=5 AND a.worker=? ORDER BY t.seq''',
-                      (row['task_id'], row['worker'])).fetchall()
-
-
-def allocation(row, refund, *, full=False, own=()):
-    # A zero-refund offer is still a settlement, not a finding of full performance.
-    base = row['reward_g'] if full else json.loads(row['terms'])['initial_reward_g']
-    result = dict(publisher_refund_g=refund, worker_reward_g=base - refund,
-                  total_deposit_g=row['total_deposit_g'])
-    if base < row['reward_g']:
-        result['extras_refund_g'] = row['reward_g'] - base
-    if own:
-        result['own_forfeit_refund_g'] = sum(amount for _, amount in own)
-        result['worker_reward_g'] -= result['own_forfeit_refund_g']
-    return result
-
-
-def refund_reward(db, row, event, amount):
-    # Namespace reward returns separately from deposit returns (bare attempt IDs).
-    pool = row['task_id']
-    transfer(db, event, 'return', pool, pool, fund.refund_destination(db, row['task_id']), amount)
-
-
-def license_beneficiary(db, publisher, terms):
-    if 'official' in terms:
-        guild, = db.execute('SELECT guild_id FROM genesis').fetchone()
-        return dict(beneficiary_kind='guild', beneficiary_id=guild)
-    return dict(beneficiary_kind='member', beneficiary_id=publisher)
-
-
-def complete(db, row, event, now, basis, refund=0, *, full, items=()):
-    terms = json.loads(row['terms'])
-    own = own_forfeits(db, row) if full and terms.get('penalty') else ()
-    split = allocation(row, refund, full=full, own=own)
-    task, attempt = row['task_id'], row['attempt_id']
-    worker = row['worker']
-    pool = task
-    if refund:
-        refund_reward(db, row, event, refund)
-    if split.get('extras_refund_g'):
-        refund_extras(db, task, event)
-    for ref, amount in own:
-        transfer(db, event, 'forfeit_refund', ref, pool, worker, amount)
-    reward = split['worker_reward_g']
-    if reward:
-        transfer(db, event, 'pay', task, pool, worker, reward)
-        split['license'] = dict(**license_beneficiary(db, row['publisher'], terms),
-                                task_id=task, version=row['version'], attempt_id=attempt, rights='nonexclusive_use',
-                                scope='whole_delivery' if full else 'listed_items_only', license_items=list(items),
-                                basis=basis, event_id=event, effective_at=now)
-    transfer(db, event, 'return', attempt, attempt, worker, row['total_deposit_g'])
-    db.execute("UPDATE tasks SET state=3,completed_at=? WHERE id=?", (now, task))
-    return split
-
-
-def release_dispute(db, row, result, now, refund, action):
-    # The system event, never an individual vote, owns the unique escrow release.
-    event = uid(db)
-    if arbitration.penalty_claim(db, row['attempt_id']):
-        start = result.get('release_at', tick(db, now))
-        deduction = result.get('verdict', {}).get('deduction_g', 0)
-        outcome = reopen(db, row, event, now, start, deduction)
-        result.update(state=outcome['state'], reopening=outcome, closing_event_id=event)
-    else:
-        verdict = result.get('verdict', {})
-        split = complete(db, row, event, now, action, refund, full=verdict.get('performance') == 'full',
-                         items=verdict.get('license_items', []))
-        result.update(split, state='completed', closing_event_id=event)
-    db.execute('''INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,?)''',
-               (event, ACTION[action], row['attempt_id'], now, encode(result).decode()))
-    return result
-
-
-def release_due(db, row, timer, now):
-    result = dict(task_id=row['task_id'], attempt_id=row['attempt_id'], version=row['version'],
-                  dispute_id=timer['dispute_id'], release_at=timer['release_at'])
-    if timer['award_g'] is not None:
-        result.update(db.execute('SELECT case_id,decision_id FROM initial_decisions WHERE attempt_id=?',
-                                 (row['attempt_id'],)).fetchone())
-        result['verdict'] = arbitration.initial_award(db, row['attempt_id'])
-        release_dispute(db, row, result, now, timer['award_g'], 'award-dispute')
-    else:
-        initial = json.loads(row['terms'])['initial_reward_g']
-        release_dispute(db, row, result, now, initial, 'fallback-dispute')
-
-
-def review_window(db, attempt, now):
-    submitted, until = db.execute('SELECT submitted_at,review_until FROM submissions WHERE attempt_id=?',
-                                  (attempt,)).fetchone()
-    if now < submitted:
-        raise Problem('clock_error', 'server time precedes submission; check clock before retrying', 409)
-    return until
-
-
-def open_case(db, row, event, start, body):
-    terms = json.loads(row['terms'])
-    attempt = row['attempt_id']
-    initial = deadline_after(start, terms['fallback_seconds'])
-    deadline = deadline_after(initial, arbitration.APPEAL_SECONDS)
-    db.execute('INSERT INTO disputes VALUES (?,?,?,?,?)', (attempt, event, initial, deadline, body))
-    arbitration.seat(db, attempt, event, jury_pool.draw(db, attempt, event))
-    return dict(task_id=row['task_id'], attempt_id=attempt, version=row['version'], state='disputed',
-                case_id=event, initial_until=initial, release_at=deadline)
-
-
-def expire_review(db, row, until, now):
-    # Record actual processing time, but never give a late scan a fresh arbitration window.
-    event = uid(db)
-    result = open_case(db, row, event, until, '核验期满未验收，系统自动立案。')
-    result.update(event_id=event, at=now, review_until=until)
-    db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
-                  VALUES (?,3,?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
-
-
-def check_dispute_clock(db, attempt, now):
-    # Settlement and arbitration share a timeline. Both panels are bounded;
-    # for the unbounded offer chain only the indexed head is needed.
-    latest, = db.execute('''SELECT max(created_at) FROM events WHERE id IN (
-        SELECT event_id FROM disputes WHERE attempt_id=?1
-        UNION ALL SELECT (SELECT event_id FROM offers WHERE attempt_id=?1 ORDER BY seq DESC LIMIT 1)
-        UNION ALL SELECT case_id FROM arbitration_seats WHERE attempt_id=?1
-        UNION ALL SELECT event_id FROM appeals WHERE attempt_id=?1
-        UNION ALL SELECT event_id FROM seat_departures WHERE attempt_id=?1
-        UNION ALL SELECT event_id FROM ballots WHERE attempt_id=?1
-    )''', (attempt,)).fetchone()
-    if now < latest:
-        raise Problem('clock_error', 'server time precedes last dispute event; check clock before retrying', 409)
-
-
-def negotiate(db, row, actor, action, data, event, now, terms):
-    attempt = row['attempt_id']
-    result = {'task_id': row['task_id'], 'attempt_id': attempt, 'version': row['version'],
-              'state': 'disputed'}
-    if action == 'dispute':
-        if row['state'] != 'submitted':
-            raise Problem(*CONFLICT)
-        return open_case(db, row, event, tick(db, now), data['body'])
-    if row['state'] != 'disputed':
-        raise Problem(*CONFLICT)
-    check_dispute_clock(db, attempt, now)
-    if action == 'recuse':
-        return result | arbitration.recuse(db, actor, data, event, now)
-    if action == 'appeal':
-        deadline = deadline_after(tick(db, now), terms['fallback_seconds'])
-        arbitration.appeal(db, data, event, now, deadline)
-        result['release_at'] = deadline
-        return result | {'case_id': event, 'decision_id': data['decision_id']}
-    claim = arbitration.penalty_claim(db, attempt)
-    if claim and action != 'vote':
-        raise Problem(*CONFLICT)  # no delivery to purchase or license
-    refund = data['publisher_refund_g']
-    if refund > terms['initial_reward_g']:
-        raise Problem('invalid_amount', 'refund cannot exceed the original publisher funding')
-    if action == 'vote':
-        verdict = (arbitration.missing_verdict(data, claim) if claim else
-                   arbitration.delivery_verdict(data, terms['initial_reward_g']))
-        result.update(case_id=data['case_id'], publisher_refund_g=refund, verdict=verdict)
-        if not arbitration.vote(db, actor, data, event, now, verdict):
-            return result
-        return release_dispute(db, row, result, now, refund, 'award-dispute')
-    items = data.get('license_items', [])
-    if bool(items) != (refund < terms['initial_reward_g']):
-        raise Problem('invalid_fields', 'list licensed items for any paid settlement; omit on full refund')
-    result['license_items'] = items
-    offer = latest_offer(db, attempt)
-    if action == 'propose':
-        head = offer or db.execute('SELECT event_id FROM disputes WHERE attempt_id=?', (attempt,)).fetchone()
-        if data['after_id'] != head['event_id']:
-            raise Problem(*CONFLICT)
-        db.execute('''INSERT INTO offers(attempt_id,event_id,after_id,publisher_refund_g)
-                      VALUES (?,?,?,?)''', (attempt, event, data['after_id'], refund))
-        result['after_id'] = data['after_id']
-    elif action == 'settle':
-        if (not offer or offer['event_id'] != data['offer_id'] or offer['publisher_refund_g'] != refund or
-                offer['license_items'] != items):
-            raise Problem(*CONFLICT)
-        if offer['actor'] == actor:
-            raise Problem(*FORBIDDEN)
-        split = complete(db, row, event, now, action, refund, full=False, items=items)
-        return result | split | dict(state='completed', offer_id=offer['event_id'])
-    else:
-        raise AssertionError('missing dispute handler')
-    return result | allocation(row, refund)
+def require_plaintext(body):
+    if body.lstrip().startswith('yonder:hpke:'):
+        raise Problem('invalid_text', 'arbitration requires plaintext evidence and reasons')
 
 
 def advance(db, row, actor, action, data, event, now):
@@ -535,10 +152,8 @@ def advance(db, row, actor, action, data, event, now):
     terms = json.loads(row['terms'])
     screening = {}
     total = row['total_deposit_g']
-    if action in ('submit', 'dispute', 'vote', 'appeal') and data['body'].lstrip().startswith('yonder:hpke:'):
-        raise Problem('invalid_text', 'arbitration requires plaintext evidence and reasons')
-    if action in DISPUTE_ACTIONS:
-        return attempt, negotiate(db, row, actor, action, data, event, now, terms)
+    if action == 'submit':
+        require_plaintext(data['body'])
     if action == 'take':
         if (row['state'] != 'open' or data['version'] != row['version'] or
                 any(value != terms[key] for key, value in periods(data).items()) or
