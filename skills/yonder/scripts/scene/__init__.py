@@ -236,6 +236,9 @@ def lines(action, r):
         yield '未发布。另写标题和正文，重新确认公开权限，查 help publish-article。'
     elif action == 'publish-article':
         yield from publication(r)
+    elif action == 'article-access':
+        scope = '游客可读' if r['guest_readable'] else '仅公会'
+        yield f"授权收据 · {scope}　当前范围请重查 article {r['article_id']}"
     elif action == 'article-relations':
         yield from relations(r)
     elif action in ('article', 'search', 'questions', 'question', 'read-answer'):

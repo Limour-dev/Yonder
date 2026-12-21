@@ -159,7 +159,7 @@ async function api(action, data = {}, key) {
       invalidateReview(data.attempt_id);
       throw Error('本轮状态已变化，本次操作未生效。请刷新详情，核对异议或结案事件。');
     }
-    if (['publish-article', 'withdraw-article'].includes(action) && result.error === 'not_found') {
+    if (['publish-article', 'withdraw-article', 'article-access'].includes(action) && result.error === 'not_found') {
       invalidateSource(data.cite_id || data.article_id);
       throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
     }

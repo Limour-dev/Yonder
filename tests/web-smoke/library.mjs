@@ -51,6 +51,42 @@ test('Library: Markdown is display-only in the reader and citation previews', {t
   assert.equal(cli(['article', links[0].article_id], '', 'A').body, '独立整理');
 });
 
+test('Guest access: author confirmation, lost receipt, cross-device close and fresh status', {timeout: 30000}, async t => {
+  const {login, click, check, evaluate, root, guild, cli} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  const id = cli(['publish-article', 'book', '--share-with-guild', '--key', 'book'], 'text').article_id;
+  await login('A');
+  await click('#library');
+  await click('#articles button');
+  await check(`q('reader').textContent.includes('仅公会') && !q('reader').querySelector('.guestAccess')`);
+  await login('B');
+  await click('#library');
+  await click('#articles button');
+  await evaluate(`window.confirm = msg => {window.warning = msg; return false}`);
+  await click('#reader .guestAccess');
+  await check(`warning.includes('${id}') && warning.includes('标题、全文') && warning.includes('副本无法收回')`);
+  assert.equal(cli(['article', id]).guest_readable, false);
+  await evaluate(`window.confirm = () => true; window.keys = []; const send = window.fetch;
+    window.fetch = async (url, init) => {
+      const response = await send(url, init);
+      if (url === '/v1/article-access' && keys.push(init.headers['Idempotency-Key']) === 1) throw Error('lost');
+      return response;
+    }`);
+  await click('#reader .guestAccess');
+  await check(`visible('retry')`);
+  assert.equal(cli(['article', id]).guest_readable, true);
+  cli(['article-access', id, '--guild-only', '--key', 'close']);
+  await click('#retry');
+  await check(`keys.length === 2 && keys[0] && keys[0] === keys[1] && q('reader').textContent.includes('仅公会')`);
+  await click('#reader .guestAccess');
+  await check(`['articles','reader'].every(id => q(id).textContent.includes('游客可读'))`);
+  await click('#reader .guestAccess');
+  await check(`['articles','reader'].every(id => q(id).textContent.includes('仅公会'))`);
+  assert.equal(cli(['article', id]).guest_readable, false);
+});
+
 test('Blue clock: two newcomers exchange article and answer IDs and recheck a withdrawn source', {timeout: 30000}, async t => {
   const {login, click, check, evaluate, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

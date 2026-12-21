@@ -55,6 +55,7 @@ WRITES = ({'live', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel'
           | {'invite-work', 'join-work', 'cancel-work-invite', 'ack-ready', 'ack-transfer'}
           | {'checkpoint-work', 'offer-transfer', 'snooze-transfer', 'accept-transfer', 'cancel-transfer'}
           | {'publish-article', 'withdraw-article', 'mark-revision', 'ask', 'answer', 'choose-answer'}
+          | {'article-access'}
           | {'discuss', 'reply-discussion', 'withdraw-discussion-post'}
           | {'watch-article', 'watch-discussion', 'drop-discussion-watch', 'set-discussion-alerts', 'mark-discussion'}
           | {'save-memory', 'forget-memory'}

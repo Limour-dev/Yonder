@@ -50,9 +50,33 @@ function discussButton(id) {
   return button;
 }
 
+function scope(item) {
+  return item.guest_readable ? '游客可读' : '仅公会';
+}
+
+function guestButton(item) {
+  const {article_id, guest_readable} = item;
+  const label = guest_readable ? '关闭游客阅读' : '开启游客阅读';
+  const button = socialButton(label, () => {
+    const warning = guest_readable ? '停止对外提供此文，公会成员仍可阅读。已保存的副本无法收回。' :
+      '请确认你有权向任何人公开本篇标题、全文、文献 ID 和发表时间。任何人都能保存或转发，副本无法收回。不会连带公开来源、修订或讨论。';
+    if (!confirm(`${label}？文献 ${article_id}\n${warning}`)) return;
+    const consent = guest_readable ? {guild_only: true} : {share_with_guests: true};
+    return write('article-access', {article_id, ...consent}, async receipt => {
+      // A retry can return an old receipt after a later change on another device.
+      const hit = $('articles').querySelector(`[data-article="${article_id}"] .byline`);
+      if (hit) hit.textContent = '阅读范围有变，请重新打开原文核对。';
+      const missing = await readArticle(article_id);
+      return `阅读范围收据 ${receipt.event_id}。${missing || '以重新查询的原文范围为准。'}`;
+    });
+  });
+  button.classList.add('guestAccess');
+  return button;
+}
+
 function byline(item) {
   const last = item.last_discussion_at ? ` · 最近讨论 ${new Date(item.last_discussion_at).toLocaleString()}` : '';
-  return text('small', `作者 ${item.author} · ${item.discussion_count} 个话题 · ${item.reply_count} 条回复${last}`);
+  return text('small', `${scope(item)} · 作者 ${item.author} · ${item.discussion_count} 个话题 · ${item.reply_count} 条回复${last}`, 'byline');
 }
 
 function articleHit(item) {
@@ -75,6 +99,7 @@ async function readArticle(article_id) {
   }
   const card = text('article', '', 'panel entry');
   card.append(articleContent(item), byline(item));
+  $('articles').querySelector(`[data-article="${article_id}"] .byline`)?.replaceWith(byline(item));
   const actions = text('div', '', 'row');
   const cite = text('button', '引用并写文献');
   cite.onclick = () => editArticle(article_id);
@@ -86,6 +111,7 @@ async function readArticle(article_id) {
   }
   if (item.cite_post_id) card.append(text('small', `来源发言 ${item.cite_post_id}${item.cite_post_status === 'withdrawn' ? ' 已撤下' : ''}`));
   if (item.author === member) {
+    actions.append(guestButton(item));
     actions.append(socialButton('撤下文献', () => {
       if (!confirm(`撤下文献 ${article_id}？将停止展示和检索，不撤下讨论，不能收回副本或引用。`)) return;
       return write('withdraw-article', {article_id}, async receipt => {

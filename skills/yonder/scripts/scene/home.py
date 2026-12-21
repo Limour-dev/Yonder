@@ -91,6 +91,8 @@ def library(action, r):
     for item in r['items'] if action in ('search', 'questions') else [r]:
         ref = item.get('article_id') or item['question_id']
         yield f"\n  {ref}  {quote(item['title'])}　作者 {item['author']}"
+        if 'guest_readable' in item:
+            yield '    游客可读' if item['guest_readable'] else '    仅公会'
         if 'discussion_count' in item:
             recent = '　最近 ' + when(item['last_discussion_at']) if item.get('last_discussion_at') else ''
             yield f"    {item['discussion_count']} 个话题　{item['reply_count']} 条回复{recent}　discussions {ref}"

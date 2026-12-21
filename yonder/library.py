@@ -12,6 +12,7 @@ FIELDS = {
     **discussion_inbox.FIELDS,
     'publish-article': {'title': 120, 'body': 8192, 'share_with_guild': bool},
     'withdraw-article': {'article_id': 16}, 'article': {'article_id': 16},
+    'article-access': {'article_id': 16, 'share_with_guests': bool},
     'article-relations': {'article_id': 16, 'before': int},
     'revision-updates': {'before': int}, 'mark-revision': {'revision_id': 16},
     'search': {'before': int},
@@ -69,6 +70,8 @@ POSTS = '''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,
 def validate(action, data, key):
     fields = FIELDS[action].copy()
     cursor_field(action, data, fields)
+    if action == 'article-access' and 'guild_only' in data:
+        fields = {'article_id': 16, 'guild_only': bool}
     if action in ('search', 'questions', 'question') and 'keyword' in data:
         fields['keyword'] = 64
     if action in ('search', 'questions') and 'mine' in data:
@@ -358,6 +361,7 @@ def query(db, actor, action, data, now, page):
         return revision_updates(db, actor, data, page)
     if action == 'article':
         row = db.execute(f'''SELECT a.article_id,author,published_at*1000 published_at,title,body,cite_id,
+                                    EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable,
                                     {RELATION} relation,{CITE_STATUS} cite_status,{POST_SOURCE},{DISCUSSION_STATS}
                              FROM articles a LEFT JOIN article_relations r USING(article_id)
                              LEFT JOIN article_post_sources link USING(article_id) WHERE a.article_id=?''',
@@ -367,6 +371,7 @@ def query(db, actor, action, data, now, page):
         number = data.get('paragraph')
         blocks = article_paragraphs(row['body'], number)
         result = dict(row, paragraph_count=len(blocks))
+        result['guest_readable'] = bool(row['guest_readable'])
         if number is not None:
             result.update(paragraph=number, body=blocks[number - 1])
         return result
@@ -375,13 +380,17 @@ def query(db, actor, action, data, now, page):
     before = data['before']
     author = actor if data.get('mine') else None
     # SQLite lower() folds ASCII, leaving character offsets intact even in mixed text.
-    return page(db, f'''SELECT seq,article_id,author,published_at*1000 published_at,title,{CITE_STATUS} cite_status,
+    result = page(db, f'''SELECT seq,article_id,author,published_at*1000 published_at,title,{CITE_STATUS} cite_status,
+                          EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable,
                           {DISCUSSION_STATS},
                           substr(body,max(1,instr(lower(body),lower(?))-32),120) excerpt
                        FROM articles a WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?)
                          AND (instr(lower(title),lower(?)) OR instr(lower(body),lower(?)))
                        ORDER BY seq DESC LIMIT ?''',
-                (keyword, before, before, author, author, keyword, keyword))
+                  (keyword, before, before, author, author, keyword, keyword))
+    for item in result['items']:
+        item['guest_readable'] = bool(item['guest_readable'])
+    return result
 
 
 def article_author(db, article):
@@ -486,6 +495,18 @@ def mutate(db, actor, action, data, event, now):
         if not removed.rowcount:
             raise Problem('not_found', 'choose a pending revision from revision-updates', 404)
         return data['revision_id'], data
+
+    if action == 'article-access':
+        article = data['article_id']
+        if article_author(db, article) != actor:
+            raise Problem('forbidden', 'only the author can change guest access', 403)
+        share = 'share_with_guests' in data
+        if share:
+            db.execute('''INSERT INTO guest_articles(article_id,grant_id) VALUES (?,?)
+                          ON CONFLICT(article_id) DO UPDATE SET grant_id=excluded.grant_id''', (article, event))
+        else:
+            db.execute('DELETE FROM guest_articles WHERE article_id=?', (article,))
+        return article, dict(article_id=article, guest_readable=share)
 
     if action == 'withdraw-article':
         article = data['article_id']

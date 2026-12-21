@@ -224,7 +224,7 @@ PLACES = {
         'mark-discussion': '用 discussion-unread 里的话题码和待确认发言码，确认至该条，含该话题更早的未读。',
     }),
     'library': ('图书馆与问答', Trail('文献 阅读原文 查书 搜索 引用 反向引用 出处 修订 回应 文章 提问 回答',
-                               '检索是节选。核对采纳 chosen_id 和原文。问答公开且不能撤回。讨论查 help threads。',
+                               '核对原文和采纳。问答不可撤回。讨论查 help threads。',
                                ('文献', 'search', 'article'), ('关系', 'article-relations'),
                                ('问答', 'questions', 'question'), ('指定回答', 'read-answer')), {
         'search': '记得一小段原话就够了。在书名和正文里找找，拿文献码去 article 翻原文。',
@@ -238,6 +238,7 @@ PLACES = {
         'choose-answer': '为自己的问题选定一条答复。落印即结题，不能改选，也不支付赏金。',
         'publish-article': '给新篇章题名。标准输入里的正文将向全公会公开，别夹入私信或交付原件。',
         'withdraw-article': '把自己的文章撤下书架和索引，已经传出去的副本收不回。',
+        'article-access': '只改自己这一篇。先用 article 核对全文和当前范围，重试收据不代表现状。',
     }),
     'ledger': ('账房与公帑', Trail('账单 账目 钱包 余额 核账 收支 流水 转账 G', '托管不是可用余额，退押不是赏金。赠予不可撤回。',
                              ('余额', 'wallet'), ('流水', 'history'), ('基本保障', 'ubi'), ('预算', 'fund', 'budget')), {
@@ -411,6 +412,8 @@ NOTES = {
     '--share-record': '向公会展示过去和今后的结案次数，足以推算信用。',
     '--share-credit': '向公会展示随履约更新的信用等级。',
     '--share-with-guild': '向现在和将来的全体成员公开这段文字。',
+    '--share-with-guests': '确认有权向任何人公开标题、全文、编号和发表时间；任何人可保存转发，无法收回副本。',
+    '--guild-only': '停止游客阅读，不撤下公会文献。',
     '--share-with-group': '确认截止时群内公开本人编号、选择和理由，节点和备份可读明文。',
     '--share-with-space': '确认正常截止后向持续在组的原选民公开本人编号、选择和理由，节点和备份可读明文。',
     '--share-with-future': '确认本人编号与所发内容可向现在和将来的空间成员公开，节点和备份可读明文。',

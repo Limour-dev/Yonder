@@ -140,7 +140,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES members(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 125), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 126), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -976,4 +976,10 @@ CREATE INDEX notices_by_revision ON revision_notices(revision_id);
 CREATE TABLE article_post_sources (
     article_id INTEGER PRIMARY KEY REFERENCES articles(article_id) ON DELETE CASCADE,
     cite_post_id INTEGER NOT NULL REFERENCES discussion_posts(post_id) CHECK (cite_post_id<article_id)
+) STRICT;
+
+-- v90: current opt-ins only. Withdrawal also ends guest access.
+CREATE TABLE guest_articles (
+    article_id INTEGER PRIMARY KEY REFERENCES articles(article_id) ON DELETE CASCADE,
+    grant_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;

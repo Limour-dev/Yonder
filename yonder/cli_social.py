@@ -339,3 +339,12 @@ def publishing(commands):
                              help='reference a published article ID without copying its text')
     withdraw = commands.add_parser('withdraw-article', help='remove my article from reading and search, not copies')
     withdraw.add_argument('article_id')
+    access = commands.add_parser('article-access', allow_abbrev=False, help='change guest access to one of my articles',
+                                 description='Check the entire article first. Anyone can save and redistribute public '
+                                             'copies; closing access cannot recall them. Recheck with article after retry.')
+    access.add_argument('article_id')
+    scope = access.add_mutually_exclusive_group(required=True)
+    scope.add_argument('--share-with-guests', action='store_true', default=argparse.SUPPRESS,
+                       help='confirm permission to share the title, full text, ID and publication time with anyone')
+    scope.add_argument('--guild-only', action='store_true', default=argparse.SUPPRESS,
+                       help='stop guest access without withdrawing the guild article')

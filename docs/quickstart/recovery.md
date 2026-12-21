@@ -283,6 +283,17 @@ python3 -m yonder.server serve "$NEW"  # 仅限已完成移交且没有在途计
 
 ## 开发期数据目录
 
-当前只支持 v89，服务端、Web、CLI 和 Skill 须配套使用。若提示 `unsupported schema`，保留原目录和对应代码，用匹配版本查看或备份。不要覆盖原库、手改版本号或把新公会当作原公会的恢复副本。试用请在另一个空位置按[启动本地服务](../quickstart.md#启动本地服务)初始化独立测试公会，使用独立的成员目录。
+当前源码只读写 v90，服务端、Web、CLI 和 Skill 须配套使用。只提供从已发布的 v89 到 v90 的显式离线升级。其他版本保留原目录和对应代码，用匹配版本查看或备份。不要手改版本号或把新公会当作原公会的恢复副本。
+
+**只在隔离测试公会演练。** 先用匹配 v89 的代码停写、`inspect` 核对身份、凭证、收据、账目和期限。保留原目录和独立备份，用旧版 `python3 -m yonder.server backup OLD_DIR CHECK_DIR` 另做一个全新的验证副本。不要复制写入权文件。切到当前源码，预留事件表、索引重建和 WAL 所需磁盘空间：
+
+```sh
+python3 -m yonder.server upgrade CHECK_DIR
+python3 -m yonder.server inspect CHECK_DIR
+python3 -m yonder.server backup CHECK_DIR RESTORED_DIR
+python3 -m yonder.server inspect RESTORED_DIR
+```
+
+`upgrade` 原地处理**指定目录**，要求目录停写。核对库结构与规则、外键和账本，事务失败回滚；可对已完成的 v90 重试检查。旧文不会获得游客授权。对照升级前后的核查项，核对历史、时钟和恢复点，任何不符保持隔离。升级不授予写入权，副本不能直接开服。移交仍要求两边同版、恢复点完全一致；不能用较早的备份覆盖之后的写入，尤其不能恢复已撤回的权限。正式升级须另行授权。
 
 私人记忆采用 `ym2:` 密文。需要带出记忆时，先在原环境用原密钥导出并核实明文，保护好导出文件。

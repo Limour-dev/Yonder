@@ -47,4 +47,6 @@ def check_replay(call):
 def check_write(call):
     if call.action == 'join' and not call.registered:
         raise Problem('already_joined', 'use me or a separate client profile', 409)
+    if call.action == 'article-access' and call.data.get('guild_only'):
+        return  # Even a restricted author can stop sharing.
     moderation.enforce(call.db, call.actor, call.action, call.now, call.data.get('response'))

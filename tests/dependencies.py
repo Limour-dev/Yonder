@@ -18,7 +18,7 @@ GROUPS = {
     'storage': 'store codes outages parameters',
     'kernel': 'kernel',
     'membership': 'members names moderation',
-    'library': 'library discussion_inbox',
+    'library': 'library discussion_inbox guest_library',
     'memory': 'memory',
     'social': 'social peer_review handoffs',
     'cooperation': 'spaces polls experiments windows work_items',
@@ -30,7 +30,7 @@ GROUPS = {
     'dashboard': 'dashboard',
     'assembly': 'access domains service validation',
     'audit': 'audit audit_checks audit_disputes audit_eligibility audit_execution audit_restrictions',
-    'recovery': 'genesis ownership inspection snapshots archive',
+    'recovery': 'genesis ownership inspection snapshots archive upgrade',
     'node': 'server endpoints httpd limits sessions waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}

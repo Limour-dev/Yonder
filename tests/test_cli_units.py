@@ -36,6 +36,12 @@ class Commands(unittest.TestCase):
 
 
 class Social(Commands):
+    def test_article_access_requires_one_explicit_scope(self):
+        args = ('article-access', FIRST, '--key', 'access')
+        self.rejected('--share-with-guests', *args)
+        self.rejected('--share-with-guests', *args, '--share')
+        self.rejected('--guild-only', *args, '--share-with-guests', '--guild-only')
+
     def test_live_targets_and_wait(self):
         for args in [('show', '@a'), ('@a', 'show')]:
             options = self.arguments('live', *args, '--for', '2m', '--share-read')

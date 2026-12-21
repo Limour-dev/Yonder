@@ -13,7 +13,7 @@ from .common import encode
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
-SCHEMA_VERSION = 89  # Storage layout, independent of policy and contract revisions.
+SCHEMA_VERSION = 90  # Storage layout, independent of policy and contract revisions.
 INCOME_POLICY = 1
 CONTRACT_RULES = 1
 
@@ -55,6 +55,18 @@ def install_guards(db):
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
 
 
+def schema_sql():
+    return Path(__file__).with_name('schema.sql').read_text(encoding='utf8')
+
+
+def check_rules(db):
+    rules = db.execute('SELECT policy,contract_rules FROM genesis WHERE singleton=1').fetchone()
+    if not rules:
+        raise ValueError('missing genesis')
+    if tuple(rules) != (INCOME_POLICY, CONTRACT_RULES):
+        raise ValueError('unsupported guild rules; use matching code')
+
+
 def connect(directory: Path, *, readonly=False):
     return connect_file(directory / DB_NAME, readonly=readonly)
 
@@ -70,11 +82,7 @@ def connect_file(path: Path, *, readonly):
         actual = db.execute('PRAGMA user_version').fetchone()[0]
         if actual != SCHEMA_VERSION:
             raise ValueError(f'unsupported schema v{actual}; expected v{SCHEMA_VERSION}; use matching code')
-        rules = db.execute('SELECT policy,contract_rules FROM genesis WHERE singleton=1').fetchone()
-        if not rules:
-            raise ValueError('missing genesis')
-        if tuple(rules) != (INCOME_POLICY, CONTRACT_RULES):
-            raise ValueError('unsupported guild rules; use matching code')
+        check_rules(db)
         yield db  # close also rolls back any failed/uncommitted transaction
 
 

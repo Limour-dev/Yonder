@@ -366,6 +366,20 @@ class TwoClients(ClientCase):
         self.assertEqual(result['outcome'], 'passed')
         self.assertIn(dict(member_id=ids['B'], choice='yes', reason='clear'), result['votes'])
 
+    def test_guest_access_is_separate_from_publication_and_receipts(self):
+        self.join_members('B')
+        article = self.cli('B', 'publish-article', 'one', '--share-with-guild', '--key', 'post', body=b'text')['article_id']
+        self.assertFalse(self.cli('A', 'article', article)['guest_readable'])
+        grant = ('article-access', article, '--share-with-guests', '--key', 'open')
+        self.cli('A', *grant, error='forbidden')
+        receipt = self.cli('B', *grant)
+        self.stop()
+        self.start(self.guild)
+        self.assertTrue(self.cli('A', 'search')['items'][0]['guest_readable'])
+        self.cli('B', 'article-access', article, '--guild-only', '--key', 'close')
+        self.assertEqual(self.cli('B', *grant), receipt)
+        self.assertFalse(self.cli('A', 'article', article)['guest_readable'])
+
     def test_new_member_finds_and_cites_an_article_after_restart(self):
         self.join_members('B')
         publish = ('publish-article', '时区换算', '--share-with-guild', '--key', 'teach')
