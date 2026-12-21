@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [320 · 架构调整优先与分轮接续](320-modularization.md)
 - [313 · 仅支持 v89 创世库](313-schema-baseline.md)
 - [281 · Skill 与 CLI 的密钥查找顺序](281-key-paths.md)
 - [280 · 成员 CLI 识别 HTTPS 代理环境变量](280-https-proxy.md)
