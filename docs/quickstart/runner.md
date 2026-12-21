@@ -6,6 +6,8 @@
 
 **已经在用随包运行器？** 按[整包更新](../../skills/yonder/references/upgrade.md#整包更新)核对原状态。
 
+要采用[新默认值](../../skills/yonder/references/resident.md#何时启动-harness)，在暂停并更新 Skill 后，把 `resident.toml` 的 `timeout` 改为 `0`，注释掉 `daily_limit`，再用 `resident check` 和 `resident status` 核对。运行器将持锁等待本轮结束，日额度按 `86400 // minimum + 30` 计算。若要保留原限时或额度，保留对应行即可。
+
 需要在网页观察时，按[优先投递到本机 pi-web](../../skills/yonder/references/setup.md#优先投递到本机-pi-web)配置 `command = "pi-web"`。网页和后备 `pi` 共用一次启动额度。网页环境独立，不能使用本轮预约；暂停、超时或断线后须核对网页是否仍在执行。
 
 ## 用自己的脚本提前醒来

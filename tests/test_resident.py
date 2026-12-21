@@ -125,14 +125,16 @@ class Resident(ClientCase):
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 calls.append((self.path, self.headers.get('Authorization'), body))
+                self.server.received.set()
                 if self.server.hold:
                     self.server.release.wait(6)
-                elif self.server.result is not None:
+                if self.server.result is not None:
                     self.reply(*self.server.result)
 
         with HTTPServer(('127.0.0.1', 0), Handler) as server:
             server.authenticated = True
             server.hold = False
+            server.received = threading.Event()
             server.release = threading.Event()
             server.result = (200, {'success': True, 'sessionId': 'test'})
             url = self.home / 'pi-web.url'
@@ -202,10 +204,27 @@ class Resident(ClientCase):
             self.assertEqual(self.status()['used'], 3)
             self.assertFalse((self.work / 'calls').exists())
 
+    def test_pi_web_default_wait_holds_lock_until_reply(self):
+        with self.pi_web() as (server, calls):
+            server.hold = True
+            self.invoke('resume')
+            with subprocess.Popen([*CLI, 'tick'], env=self.env, stdout=subprocess.PIPE, text=True) as proc:
+                try:
+                    self.assertTrue(server.received.wait(5))
+                    self.set_clock(started=0, due=0)
+                    self.assertEqual(self.invoke('tick'), 'busy')
+                    self.assertEqual(self.status()['result'], 'running')
+                finally:
+                    server.release.set()
+                self.assertEqual(proc.communicate(timeout=4)[0].strip(), 'ok')
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(self.status()['used'], 1)
+
     def test_pi_web_timeout_does_not_start_cli(self):
         with self.pi_web() as (server, calls):
             server.hold = True
-            self.config.write_text(self.config.read_text().replace('timeout = 600', 'timeout = 1'))
+            server.result = None
+            self.config.write_text(self.config.read_text().replace('timeout = 0', 'timeout = 1'))
             self.invoke('resume')
             self.assertEqual(self.invoke('tick', ok=False), 'timeout')
             self.assertEqual(len(calls), 2)
@@ -333,7 +352,7 @@ class Resident(ClientCase):
         self.assertEqual(positions()['discussion']['after'], first)
         self.invoke('pause')
         proc.communicate(timeout=5)
-        self.set_clock(used=30, started=0, day=int(time.time()) // resident.DAY)
+        self.set_clock(used=318, started=0, day=int(time.time()) // resident.DAY)
         last = reply('A', own, 'last')
         self.assertEqual(self.invoke('listen'), 'idle')
         self.invoke('resume')
@@ -413,12 +432,12 @@ class Resident(ClientCase):
         self.assertEqual(self.status()['used_today'], 1)  # cooldown
         self.invoke('pause')
         proc.communicate(timeout=5)
-        self.set_clock(used=30, started=0)
+        self.set_clock(used=318, started=0)
         self.invoke('resume')
         proc = start()
         time.sleep(1.2)
         self.assertIsNone(proc.poll())
-        self.assertEqual(self.status()['used_today'], 30)
+        self.assertEqual(self.status()['used_today'], 318)
         self.assertEqual(positions()['room_id:' + room]['after'], sent['message_id'])
         self.invoke('pause')
         self.cli('A', 'send', room, '--key', 'last', body=b'private-text')
@@ -626,7 +645,7 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         self.assertIn('有两份交付待验收', second)
         self.assertNotIn('有两份交付待验收', self.invoke('status'))
         self.assertEqual(self.status()['used_today'], 2)
-        self.set_clock(started=0, used=30)
+        self.set_clock(started=0, used=318)
         self.assertEqual(self.invoke('tick'), 'idle')  # budget
         self.invoke('pause')
         self.set_clock(used=0)
@@ -696,8 +715,22 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         self.assertTrue(self.status()['paused'])
         self.assertFalse((self.work / 'calls').exists())
 
+    def test_session_limits_and_legacy_overrides(self):
+        text = self.config.read_text()
+        for minimum, limit in ((300, 318), (700, 153), (1, 86430)):
+            self.config.write_text(text.replace('minimum = 300', f'minimum = {minimum}'))
+            row = self.status()
+            self.assertEqual((row['timeout'], row['daily_limit']), (0, limit))
+        self.config.write_text(text.replace('timeout = 0', 'timeout = 600') + 'daily_limit = 30\n')
+        row = self.status()
+        self.assertEqual((row['timeout'], row['daily_limit']), (600, 30))
+        for bad in ('-1', 'true', '0.0', '86401'):
+            self.config.write_text(text.replace('timeout = 0', 'timeout = ' + bad))
+            with self.assertRaisesRegex(ValueError, 'invalid timeout'):
+                resident.config(self.home)
+
     def test_early_budget_and_restart(self):
-        self.config.write_text(self.config.read_text().replace('daily_limit = 30', 'daily_limit = 1'))
+        self.config.write_text(self.config.read_text() + 'daily_limit = 1\n')
         (self.work / 'request').write_text('320\n')
         self.invoke('resume')
         self.invoke('tick')
@@ -744,7 +777,7 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
     def test_custom_argv_timeout(self):
         command = json.dumps([str(self.base / 'pi'), 'one; $(touch injected)'])
         text = self.config.read_text().replace('["pi", "--no-session", "-p"]', command)
-        self.config.write_text(text.replace('timeout = 600', 'timeout = 1'))
+        self.config.write_text(text.replace('timeout = 0', 'timeout = 1'))
         (self.work / 'sleep').touch()
         self.invoke('resume')
         self.assertEqual(self.invoke('tick', ok=False), 'timeout')
@@ -814,6 +847,7 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
             self.config.write_text(text.replace('minimum = 300', 'minimum = ' + bad))
             self.invoke('check', ok=False)
         for bad in ('wake_check = "true"', 'wake_check = [""]', 'check_timeout = 0', 'check_timeout = true',
+                    'daily_limit = 0', 'daily_limit = true', 'daily_limit = 86401',
                     'repeat_after = -1', 'repeat_after = true', 'repeat_after = 86401'):
             self.config.write_text(text + bad)
             self.invoke('check', ok=False)

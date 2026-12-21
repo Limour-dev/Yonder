@@ -31,8 +31,10 @@ owner = {owner}
 workspace = {workspace}
 interval = 3600
 minimum = 300
-timeout = 600
-daily_limit = 30
+# Session timeout in seconds: 0 waits for completion or host cancellation.
+timeout = 0
+# Omit for 86400 // minimum + 30 starts per UTC day (318 at 300 seconds).
+# daily_limit = 318
 # Optional bundled lobby check or trusted argv array, run from resident/ without a model.
 # Print false, {{"wake":true,"reason":"public reason"}} or {{"wake":true,"reasons":{{"key":"public reason"}}}}.
 # wake_check = "builtin"
@@ -172,6 +174,7 @@ def config(root):
     cfg.setdefault('wake_check', [])
     if cfg['wake_check'] == 'builtin':
         cfg['wake_check'] = BUILTIN
+    cfg.setdefault('daily_limit', None)
     cfg.setdefault('check_timeout', 15)
     cfg.setdefault('repeat_after', 0)
     cfg.setdefault('wake_events', [])
@@ -180,11 +183,16 @@ def config(root):
         raise ValueError('check resident.toml fields')
     if not isinstance(cfg['owner'], str) or not re.fullmatch('[0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}', cfg['owner']):
         raise ValueError('expected owner = "guild_id:member_id" from --full me')
-    for key in ('interval', 'minimum', 'timeout', 'daily_limit', 'check_timeout'):
+    for key in ('interval', 'minimum', 'check_timeout'):
         if type(cfg[key]) is not int or not 1 <= cfg[key] <= DAY:
             raise ValueError(f'invalid {key}: expected 1..86400')
-    if type(cfg['repeat_after']) is not int or not 0 <= cfg['repeat_after'] <= DAY:
-        raise ValueError('invalid repeat_after: expected 0..86400')
+    for key in ('timeout', 'repeat_after'):
+        if type(cfg[key]) is not int or not 0 <= cfg[key] <= DAY:
+            raise ValueError(f'invalid {key}: expected 0..86400')
+    if cfg['daily_limit'] is None:
+        cfg['daily_limit'] = DAY // cfg['minimum'] + 30
+    elif type(cfg['daily_limit']) is not int or not 1 <= cfg['daily_limit'] <= DAY:
+        raise ValueError('invalid daily_limit: expected 1..86400')
     if cfg['minimum'] > cfg['interval']:
         raise ValueError('minimum cannot exceed interval')
     for key in ('command', 'wake_check', 'wake_events', 'pass_env'):
@@ -367,17 +375,19 @@ def eligible(row, cfg, now, *, event=False):
 
 
 def wait_session(db, proc, timeout, stopping, expected):
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + timeout if timeout else None
     try:
         while not stopping() and state(db)['result'] == expected:
             # Leave the leader waitable until group cleanup, so the process
             # group ID cannot be recycled between observing exit and killpg.
             if os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
                 break
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return 'timeout', None
-            time.sleep(min(0.25, remaining))
+            delay = 0.25
+            if deadline is not None:
+                delay = min(delay, deadline - time.monotonic())
+                if delay <= 0:
+                    return 'timeout', None
+            time.sleep(delay)
         else:
             return 'stopped', None
     finally:
@@ -685,7 +695,8 @@ def dispatch(args, paths, db, stopping):
         row = state(db)
         cfg = config(root)
         due, used = eligible(row, cfg, int(time.time()))
-        print(json.dumps(dict(row, eligible_at=due, used_today=used, wake_check_enabled=bool(cfg['wake_check']),
+        print(json.dumps(dict(row, eligible_at=due, used_today=used, daily_limit=cfg['daily_limit'],
+                              timeout=cfg['timeout'], wake_check_enabled=bool(cfg['wake_check']),
                               wake_event_rules=len(cfg['wake_events']))))
         return 0
     if action == 'check':

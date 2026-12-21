@@ -22,7 +22,7 @@ def headers():
 
 def deliver(port, message):
     # Direct loopback only: no proxy, redirects or automatic POST retries. The
-    # resident parent bounds the whole process, including the blocking turn.
+    # resident parent handles cancellation and any configured session timeout.
     auth = headers()
     with closing(HTTPConnection('127.0.0.1', port, timeout=2)) as web:
         try:
