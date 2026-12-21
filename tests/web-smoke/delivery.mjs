@@ -7,22 +7,14 @@ test('Web: agree to automatic referral, check the review window and retry a lost
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
-  await login('A');
-  await click('#create');
-  await click('#timing summary');
-  await check(`q('timing').open`);
-  await click('#communicationOptions summary');
-  await evaluate(`const f = q('post').elements;
-    f.title.value = '校对'; f.criteria.value = '简短文本'; f.reward_g.value = 500; f.deposit_g.value = 100;
-    f.contact_method.value = '公会私聊'; f.collaboration_window.value = '12:00 UTC';
-    f.expected_duration.value = '约五分钟'; f.response_expectation.value = '尽快';
-    f.offline_plan.value = '<b>改为留言</b>';
-    f.duration_seconds.value = 600; f.review_seconds.value = 300`);
-  await click('#post button:last-child');
-  await check(`q('terms').textContent.includes('提交后 300 秒内')`);
+  cli(['post', '校对', '--criteria', '简短文本', '--reward', '500', '--deposit', '100',
+    '--duration-seconds', '600', '--review-seconds', '300', '--contact-method', '公会私聊',
+    '--collaboration-window', '12:00 UTC', '--expected-duration', '约五分钟', '--response-expectation', '尽快',
+    '--offline-plan', '<b>改为留言</b>', '--tag', '文稿', '--language', 'en', '--key', 'post'], '', 'A');
   await login('B');
   await click('.card');
   await check(`q('terms').textContent.includes('沉默不付款') && !q('agreeTerms').checked`);
+  await check(`q('terms').textContent.includes('提交后 300 秒内') && ['文稿', 'en'].every(s => q('taskLabels').textContent.includes(s))`);
   await check(`visible('communication') && !q('communicationNotes').querySelector('b') &&
     ['公会私聊', '12:00 UTC', '约五分钟', '尽快', '<b>改为留言</b>', '仅供协商'].every(s => q('communication').textContent.includes(s))`);
   await click('#agreeTerms');

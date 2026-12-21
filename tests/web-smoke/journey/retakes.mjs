@@ -37,31 +37,20 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await click('.card');
   await click('#agreeTerms');
   await click('#take');
-  await click('#subcontract');
-  await evaluate(`const lateForm = q('post').elements;
-    lateForm.title.value = '旧草稿'; lateForm.criteria.value = '检查'; lateForm.deposit_g.value = 5; lateForm.reward_g.value = 10`);
+  const oldParent = cli(['show', late.task_id]).attempt_id;
+  await check(`q('subcontractHint').textContent.includes('${oldParent}')`);
   await wait(2100);
   await until(() => cli(['show', late.task_id]).version === 2);
   const again = cli(['take', late.task_id, '--version', '2', ...brief, '--key', 'again'], '', 'C');
   const afterRetake = balance('C');
-  await click('#post button');
-  await check(`q('message').textContent.includes('本轮已超时') && !q('editor').hidden && q('retry').hidden`);
+  assert.throws(() => cli(['post', '旧草稿', '--criteria', '检查', '--reward', '10', '--deposit', '5',
+    '--parent-attempt-id', oldParent, '--key', 'stale'], '', 'C'), /expired/);
   assert.equal(balance('C'), afterRetake);
   assert.deepEqual(cli(['list', '--parent-attempt-id', again.attempt_id]).items, []);
-  await click('#create');
-  await check(`q('parentContext').hidden && !q('post').elements.title.value && !q('post').elements.criteria.value`);
 
   // C opts in; B leaves a private note. D takes the reopened job before B recovers the receipt.
-  await evaluate(`const failedJob = q('post').elements;
-    failedJob.title.value = '缩写'; failedJob.criteria.value = '找出处';
-    failedJob.reward_g.value = 40; failedJob.deposit_g.value = 20;
-    failedJob.duration_seconds.value = 600; failedJob.extension_seconds.value = 60`);
-  await click('#post input[name=allow_subcontract]');
-  await check(`q('post').querySelector('.terms').textContent.includes('押金翻倍')`);
-  await click('#post button');
-  await check(`!q('cancel').hidden && q('withdrawal').hidden && !q('post').elements.allow_subcontract.checked`);
-  await check(`!q('post').elements.extension_seconds.value && q('terms').textContent.includes('延长 60 秒')`);
-  const failedId = cli(['list']).items[0].task_id;
+  const failedId = cli(['post', '缩写', '--criteria', '找出处', '--reward', '40', '--deposit', '20',
+    ...complex, '--key', 'abbreviation'], '', 'C').task_id;
   const initialB = balance('B');
   async function latestAs(who) {
     await login(who);
@@ -150,21 +139,24 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await check(`q('items').firstElementChild.textContent.includes('${firstRound.attempt_id}') && !q('items').textContent.includes('${secondRound.attempt_id}')`);
   await click('#items article:first-child button:last-of-type');
   await check(`q('items').querySelector('.stack').textContent.includes('退还押金 · 80 G') && !q('items').textContent.includes('${privateLesson}')`);
-  await click('#writeLesson');
+  await check(`!q('writeLesson') && q('items').innerText.includes('failures ${failedId}')`);
+  await click('#library');
+  await click('#newArticle');
   await check(`!q('articleForm').hidden && !q('articleBody').value && !q('articleTitle').value && !q('citeId').value && !q('shareArticle').checked`);
   await evaluate(`q('articleBody').value = '单独整理的草稿'; q('shareArticle').checked = true`);
   await click('#attempts');
   await click('#closedFilter');
-  await click('#writeLesson');
+  await click('#library');
+  await click('#newArticle');
   await check(`q('articleBody').value === '单独整理的草稿' && !q('shareArticle').checked`);
   await click('#attempts');
   await click('#items button');
   await check(`!q('agreeTerms').checked && q('taskId').textContent.includes('v3')`);
-  await click('#failures');
-  await check(`q('failureNotes').childElementCount === 1 && q('failureNotes').textContent.includes('${privateLesson}') && !q('failureNotes').querySelector('img')`);
+  assert.deepEqual(cli(['failures', failedId]).items.map(note => note.body), [privateLesson]);
+  await check(`!q('failures') && !q('failureHistory') && !q('detail').textContent.includes('${privateLesson}')`);
   await click('#agreeTerms');
   await click('#take');
-  await check(`!q('failureNotes').textContent && !q('withdrawal').open && !q('withdrawal').hidden`);
+  await check(`!q('withdrawal').open && !q('withdrawal').hidden`);
   // Another session spends the available balance after the quote. No time is bought on credit.
   const holdFunds = cli(['post', '另单', '--reward', String(balance('B')), '--deposit', '5', '--criteria', '翻译', '--key', 'reserve']);
   const current = cli(['show', failedId]);
@@ -185,12 +177,11 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await click('#items button');
   await check(`q('extension').hidden && q('amounts').textContent.includes('累计押金 40 G')`);
   await evaluate(`window.confirm = msg => { window.promptText = msg; return true; }`);
-  await click('#failures');
-  await check(`q('failureNotes').childElementCount === 2 && q('failureNotes').textContent.includes('${privateLesson}')`);
-  await check(`q('failureNotes').textContent.includes('疑似加密') && !q('failureNotes').textContent.includes('yonder:hpke:')`);
+  assert.deepEqual(cli(['failures', failedId], '', 'C').items.map(note => note.body), ['yonder:hpke:v1:invalid', privateLesson]);
+  await check(`q('terms').textContent.includes('failures ${failedId}') && !q('detail').textContent.includes('yonder:hpke:')`);
   await click('#accept');
   await check(`promptText.includes('退还押金 40 G')`);
-  await check(`q('state').innerText === '已结算' && !q('failureNotes').textContent`);
+  await check(`q('state').innerText === '已结算' && !q('failureNotes')`);
   assert.equal(balance('B'), initialB - penalty + cli(['show', failedId]).reward_g);
 
   // A stale work list must not drop the same member into a new attempt.

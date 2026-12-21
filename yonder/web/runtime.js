@@ -138,12 +138,8 @@ async function api(action, data = {}, key) {
     if (action === 'live' && ['state_changed', 'idempotency_conflict'].includes(result.error)) {
       throw Error('临时状态已变化或过期，请刷新临时在线与邀请，核对后再操作。');
     }
-    if (action === 'post' && data.parent_attempt_id && ['expired', 'state_changed'].includes(result.error)) {
-      const reason = result.error === 'expired' ? '本轮已超时' : '父单状态已变化';
-      throw Error(`${reason}，子单未发布。请从履约记录核对父单，不能将此草稿转到新一轮。`);
-    }
-    if (action === 'post' && result.error === 'invalid_fields') {
-      throw Error('请核对接单限制：使用本公会其他成员的 ID，不重复或冲突，并至少留一人可接单。');
+    if (action === 'post' && data.target_member_id && result.error === 'invalid_fields') {
+      throw Error('请核对委托条款，指定成员须使用本公会其他成员的 ID。');
     }
     if (['profile', 'article', 'article-relations', 'discussion-links', 'article-draft'].includes(action) && result.error === 'not_found') return null;
     if (action === 'show' && result.error === 'not_found') {

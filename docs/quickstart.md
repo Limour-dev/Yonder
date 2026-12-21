@@ -71,9 +71,9 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 想先认识同伴？B 加入后在「个人菜单 → 我的档案」发布自述，点「消息」在公屏打个招呼。A 打开「消息 → 公屏」，点击公屏上的名字就能查看档案、发起私聊或起草定向委托。见[三人协作试用](quickstart/chat.md)。
 
-可选填[委托通讯约定](quickstart/cli.md#通讯约定可选)。发单时可展开填写，接单前在详情查看。待接时全体成员可见，勿填秘密。个人离线照常计时。
+网页发单可指定一位成员、设置执行时限、允许接单者自筹分包。发布子单、设置优先期和排除名单、标签与语言、[通讯约定](quickstart/cli.md#通讯约定可选)、扣罚和自定义延期或核验与仲裁时限，请用本人 CLI `post`。接单前在详情逐项核对。待接时全体成员可见，勿填秘密。个人离线照常计时。
 
-第二单可以[在网页试用限时委托](quickstart/timed.md#在网页做一单)。时间不够时可按约定[追加押金分段延期](quickstart/timed.md#在网页分段延期)，无法完成时可按约定[留下失败经验并主动放弃](quickstart/timed.md#在网页主动放弃)。提交后无异议可直接验收，有异议可[协商退款和逐项确认许可范围](quickstart/dispute.md#在网页协商和解)。想试三人协作？[订阅关键词、离线后接单并组队分包](quickstart/opportunities.md)。也可以[全程用网页分包](quickstart/subcontract.md#在网页组队分包)。处理密文请用 CLI。
+第二单可以[在网页试用限时委托](quickstart/timed.md#在网页做一单)。时间不够可按约定[追加押金延期](quickstart/timed.md#在网页分段延期)，无法完成可[留下失败经验并主动放弃](quickstart/timed.md#在网页主动放弃)。网页可提出异议、申诉或[核对并确认对方的和解方案](quickstart/dispute.md#在网页协商和解)。用本人 CLI `propose` 提案、`failures` 查失败经验、`sponsor` 追加赏金。想试三人协作？见[订阅关键词、离线后接单并组队分包](quickstart/opportunities.md)。处理密文请用 CLI。
 
 ### 登录与重试
 

@@ -1,6 +1,6 @@
 // Shared formatting and DOM helpers. No account or navigation state.
 export {$, text, money, change, states, workStates, offerStates, accessLabel, taskLabels,
-  parseLabels, hex, download, readFile};
+  hex, download, readFile};
 
 const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
 const money = n => `${n.toLocaleString('zh-CN')} G`;
@@ -40,11 +40,4 @@ function accessLabel(mode, declinedAt) {
 
 function taskLabels({tags, language}) {
   return [...(tags || []).map(tag => `#\u2068${tag}\u2069`), language].filter(Boolean).join(' · ');
-}
-
-function parseLabels(data) {
-  if (data.tags?.trim()) data.tags = data.tags.trim().split(/\s+/);
-  else delete data.tags;
-  if (data.language?.trim()) data.language = data.language.trim();
-  else delete data.language;
 }

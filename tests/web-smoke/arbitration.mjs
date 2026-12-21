@@ -10,14 +10,7 @@ test('Penalty: Web signatures and abandonment, private note, CLI whole votes', a
     cli(['join', who, `${root}/${who}.invite`], '', who);
     if (who !== 'B') cli(['volunteer-jury', '--key', 'yes'], '', who);
   }
-  await login('A');
-  await click('#create');
-  await click('#timing summary');
-  await evaluate(`const f = q('post').elements;
-    f.title.value = '核验'; f.criteria.value = '出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
-    f.penalty.checked = true`);
-  await click('#post button:last-child');
-  await check(`q('terms').textContent.includes('明示未交付扣罚')`);
+  cli(['post', '核验', '--criteria', '出处', '--reward', '500', '--deposit', '100', '--penalty', '--key', 'post'], '', 'A');
   await login('B');
   await click('.card');
   await check(`q('terms').textContent.includes('超时最多全扣')`);
@@ -26,7 +19,7 @@ test('Penalty: Web signatures and abandonment, private note, CLI whole votes', a
   await click('#withdrawal summary');
   await evaluate(`q('abandon').elements.body.value = '私人笔记'`);
   await click('#abandon button');
-  await check(`!visible('propose') && q('caseDetails').textContent.includes('扣额上限')`);
+  await check(`!q('propose') && q('caseDetails').textContent.includes('扣额上限')`);
   await login('C');
   const [job] = cli(['jury'], '', 'C').items;
   await check(`!q('penaltyVote') && !q('vote') && !document.body.textContent.includes('私人笔记') &&
@@ -50,7 +43,7 @@ test('Arbitration: Web consent, scoped evidence, independent CLI votes and initi
   for (const who of 'CDE') cli(['volunteer-jury', '--key', 'yes'], '', who);
   await login('A');
   await click('#create');
-  await click('#timing summary');
+  await check(`!q('timing') && !q('communicationOptions') && !q('parentContext') && !q('post').elements.penalty`);
   await evaluate(`const f = q('post').elements;
     f.title.value = '核验出处'; f.criteria.value = '附出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
     f.duration_seconds.value = 600`);
@@ -114,7 +107,8 @@ test('Review deadline: automatic referral without a worker claim or a named pane
   await click('#reviews');
   await click('#items button');
   await check(`q('caseDetails').textContent.includes('系统立案') && q('caseDetails').textContent.includes('未组成裁判席') &&
-    !visible('accept') && !visible('dispute') && !q('claimPayment') && visible('propose')`);
+    !visible('accept') && !visible('dispute') && !q('claimPayment') && !q('propose') &&
+    q('caseDetails').innerText.includes('CLI propose ${attempt}')`);
   assert.equal(cli(['wallet'], '', 'A').escrow_g, 500);
   assert.equal(cli(['wallet'], '', 'B').escrow_g, 100);
 });
@@ -124,14 +118,8 @@ test('Dispute fallback: an empty panel still allows one appeal before refund', a
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`], '', 'B');
-  await login('A');
-  await click('#create');
-  await click('#timing summary');
-  await evaluate(`const f = q('post').elements;
-    f.title.value = '异议兜底'; f.criteria.value = '附出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
-    f.duration_seconds.value = 600; f.fallback_seconds.value = 2`);
-  await click('#post button:last-child');
-  await check(`q('terms').textContent.includes('初赏退回发布者')`);
+  cli(['post', '异议兜底', '--criteria', '附出处', '--reward', '500', '--deposit', '100',
+    '--duration-seconds', '600', '--fallback-seconds', '2', '--key', 'post'], '', 'A');
   await login('B');
   await click('.card');
   await check(`q('terms').textContent.includes('立案后 2 秒')`);
@@ -153,7 +141,7 @@ test('Dispute fallback: an empty panel still allows one appeal before refund', a
   await login('A');
   await click('#outcomes');
   await click('#items button');
-  await check(`q('closing').textContent.includes('到期兜底') && !visible('propose')`);
+  await check(`q('closing').textContent.includes('到期兜底') && !q('caseDetails').textContent.includes('CLI propose')`);
   await check(`q('closing').textContent.includes('退款 500 G')`);
   assert.equal(cli(['wallet'], '', 'A').available_g, 1000);
   assert.equal(cli(['wallet'], '', 'B').available_g, 1000);
@@ -169,14 +157,8 @@ test('Arbitration: volunteer redraw, recusal and appeal to an independent CLI pa
     ids[who] = cli(['join', who, `${root}/${who}.invite`], '', who).member_id;
     if ('CDE'.includes(who)) cli(['volunteer-jury', '--key', 'yes'], '', who);
   }
-  await login('A');
-  await click('#create');
-  await click('#timing summary');
-  await evaluate(`const f = q('post').elements;
-    f.title.value = '核验初裁'; f.criteria.value = '附出处'; f.reward_g.value = 500; f.deposit_g.value = 100;
-    f.duration_seconds.value = 600; f.fallback_seconds.value = 300`);
-  await click('#post button:last-child');
-  await check(`q('terms').textContent.includes('申诉一次')`);
+  cli(['post', '核验初裁', '--criteria', '附出处', '--reward', '500', '--deposit', '100',
+    '--duration-seconds', '600', '--fallback-seconds', '300', '--key', 'post'], '', 'A');
   await login('B');
   await click('.card');
   await check(`q('terms').textContent.includes('另抽补位') && q('terms').textContent.includes('初赏退回发布者')`);
@@ -201,7 +183,7 @@ test('Arbitration: volunteer redraw, recusal and appeal to an independent CLI pa
   await login('B');
   await click('#disputes');
   await click('#items button');
-  await check(`visible('appeal') && q('caseDetails').textContent.includes('申诉期内')`);
+  await check(`visible('appeal') && q('caseDetails').textContent.includes('申诉截止 ${cli(['show', job.task_id]).arbitration.initial.appeal_until}')`);
   for (const who of 'GHI') cli(['volunteer-jury', '--key', 'yes'], '', who);
   await evaluate(`q('appeal').elements.body.value = '<b>请复核附录</b>'`);
   await click('#appeal button');

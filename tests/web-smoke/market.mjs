@@ -113,7 +113,7 @@ test('Public budget, official commission and closure across Web and CLI', async 
   assert.equal(cli(['fund']).available_g, 200);
   assert.equal(cli(['wallet'], '', 'C').available_g, 1500);
   await click('#create');
-  await check(`!q('projectContext') && q('editorTitle').textContent === '发布委托'`);
+  await check(`!q('projectContext') && q('editor').querySelector('h2').textContent === '发布委托'`);
 });
 
 test('Basic income, a gift and a sponsored public reward across Web and CLI', async t => {
@@ -152,9 +152,9 @@ test('Basic income, a gift and a sponsored public reward across Web and CLI', as
   const {task_id} = post('second');
   await click('#board');
   await click('#items button');
-  await click('#sponsorship summary');
-  await evaluate(`q('sponsorAmount').value = '40'`);
-  await click('#sponsor button');
+  await check(`!q('sponsorship') && !q('sponsor') && q('amounts').innerText.includes('CLI sponsor')`);
+  cli(['sponsor', task_id, '--version', '1', '--amount', '40', '--key', 'extra']);
+  await click('#reload');
   await check(`q('amounts').textContent.includes('公众追加 40 G')`);
   other(['cancel', task_id, '--version', '2', '--key', 'cancel']);
   await click('#ledger');

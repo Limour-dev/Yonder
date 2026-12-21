@@ -194,49 +194,19 @@ function attemptCard(row, currentLink) {
   node.append(details);
   if (currentLink) node.append(currentLink);
   if (row.closed_at) closingTransfers(node, row.closing_event_id);
-  if (row.has_children) childOutcomes(node, row.attempt_id);
-  return node;
-}
-
-function childOutcomes(node, parent_attempt_id) {
-  const toggle = text('button', '核对本轮分包支出', 'quiet childOutcomes');
-  const panel = text('div', '', 'stack');
-  panel.hidden = true;
-  const summary = text('strong', '');
-  const rows = text('div', '', 'stack');
-  const more = text('button', '更多子单结案记录', 'quiet moreOutcomes');
-  const escrow = text('span', '');
-  const postings = text('button', '', 'quiet childPostings');
-  const reviews = text('button', '', 'quiet childReviews');
-  postings.onclick = () => run(() => list('postings', 0, {parent_attempt_id}));
-  reviews.onclick = () => run(() => list('reviews', 0, {parent_attempt_id}));
-  panel.append(text('small', `父尝试 ${parent_attempt_id} · 仅直接子单`), escrow, postings, reviews, summary, rows, more);
-  async function load(before = 0, total) {
-    const page = await api('outcomes', {parent_attempt_id, before});
-    // New closures precede the cursor. Don't show their cost beside an incomplete list.
-    if (before && page.total !== total) {
-      await load();
-      return '子单有新结案，已刷新本轮支出并返回第一页。';
+  if (row.state === 'abandoned') node.append(text('small', `本人 CLI 查失败经验：failures ${row.task_id}`));
+  if (row.has_children) {
+    const parent_attempt_id = row.attempt_id;
+    const links = text('div', '', 'row');
+    for (const [action, label] of [['postings', '未交付'], ['reviews', '待验收与异议'], ['outcomes', '结案']]) {
+      const button = text('button', `本轮子单 · ${label}`, 'quiet');
+      button.dataset.children = action;
+      button.onclick = () => run(() => list(action, 0, {parent_attempt_id}));
+      links.append(button);
     }
-    const open = page.unclosed;
-    escrow.textContent = `未结案 ${open.postings + open.reviews} 单 · 本人出资仍托管 ${money(open.publisher_funding_g)}` +
-      (open.prior_forfeit_g ? ` · 另有历史罚押 ${money(open.prior_forfeit_g)}` : '');
-    postings.hidden = !open.postings;
-    reviews.hidden = !open.reviews;
-    postings.textContent = `本轮子单 · 待接与执行中 ${open.postings}`;
-    reviews.textContent = `本轮子单 · 待验收与异议 ${open.reviews}`;
-    summary.textContent = `子单已结案 ${page.total} 单 · 本人实付合计 ${money(BigInt(page.total_spent_g))}`;
-    if (!before) rows.replaceChildren();
-    rows.append(...page.items.map(outcome));
-    more.hidden = page.next_before === null;
-    more.onclick = () => run(() => load(page.next_before, page.total));
+    node.append(links, text('small', `本人 CLI 查分包总支出：outcomes --parent-attempt-id ${parent_attempt_id}`));
   }
-  toggle.onclick = () => run(async () => {
-    if (panel.hidden) await load();
-    panel.hidden = !panel.hidden;
-    toggle.textContent = panel.hidden ? '核对本轮分包支出' : '收起本轮分包支出';
-  });
-  node.append(toggle, panel);
+  return node;
 }
 
 function balanceSummary(totals) {

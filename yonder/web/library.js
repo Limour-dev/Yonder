@@ -497,11 +497,6 @@ function editArticle(citeId, relation = '', postId = '') {
   $('articleTitle').focus();
 }
 $('newArticle').onclick = () => editArticle();
-$('writeLesson').onclick = () => run(async () => {
-  await findArticles();
-  editArticle();
-  return '未带入委托内容。请核对已有草稿和引用，只写有权公开的经验。';
-});
 $('closeArticle').onclick = () => { $('articleForm').hidden = true; };
 $('articleForm').oninput = event => {
   if (event.target === $('articleRelation')) $('citeId').required = Boolean(event.target.value);

@@ -36,7 +36,6 @@ function view(id) {
   $('offerFilter').hidden = current !== 'disputes';
   $('closedFilter').hidden = current !== 'attempts';
   $('closedFilter').textContent = listing === 'closed' ? '查看全部履约记录' : '只看结案';
-  $('writeLesson').hidden = id !== 'listing' || listing !== 'closed';
   $('names').classList.toggle('active', id === 'leases');
   $('leases').hidden = id !== 'leases';
 }

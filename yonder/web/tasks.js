@@ -1,4 +1,4 @@
-import {$, text, money, states, workStates, accessLabel, taskLabels, parseLabels} from './ui.js';
+import {$, text, money, states, workStates, accessLabel, taskLabels} from './ui.js';
 import {active, api, finish, hold, member, notice, pending, preview, remember, run, unlockAfterReceipt, write} from './runtime.js';
 import {view, renderAccount} from './account.js';
 import {list} from './listings.js';
@@ -61,92 +61,30 @@ function timedTerms(data, official, sponsored = false) {
 
 $('reload').onclick = () => run(() => task.state === 'submitted' ?
   refreshDelivery(task.task_id, task.attempt_id) : show(task.task_id));
-// A child draft belongs to one attempt, not whichever detail was viewed last.
-let draftParent;
-function openEditor(parent = null, target = '') {
+function openEditor(target = '') {
   if (pending || active?.exclusive) return false;
   const form = $('post');
-  if (target || parent?.attempt_id !== draftParent?.attempt_id) {
+  if (target) {
     if ([...new FormData(form).values()].some(Boolean) && !confirm('清空已有草稿并起草新委托？')) return false;
     form.reset();
     form.elements.target_member_id.value = target;
-    form.querySelector('details').open = Boolean(target);
   }
   if (active) finish(active);
-  draftParent = parent;
-  $('editorTitle').textContent = parent ? '自筹发布子单' : '发布委托';
-  $('parentContext').hidden = $('budget').hidden = !parent;
-  $('partners').replaceChildren();
-  if (parent) {
-    $('parentTitle').textContent = parent.title;
-    $('parentRef').textContent = parentReference(parent);
-  }
-  previewTerms();
   view('editor');
   notice('');
   return true;
 }
-function parentReference(row) {
-  return `父单 ${row.task_id} · v${row.version} · 父尝试 ${row.attempt_id} · 执行截止 ${row.deadline_at}`;
-}
 $('create').onclick = () => openEditor();
-$('subcontract').onclick = () => run(async () => {
-  const {task_id, attempt_id} = task;
-  const row = await api('show', {task_id, with_account: true});
-  if (!row.can_subcontract || row.attempt_id !== attempt_id) throw Error('父尝试已变化或不能再分包，请刷新详情。');
-  openEditor({...row, available: row.wallet.available_g});
-});
-
-async function choosePartner(before = 0) {
-  const page = await api('inbox', {before});
-  const partners = $('partners');
-  if (!before) partners.replaceChildren();
-  else $('morePartners').remove();
-  for (const room of page.items) {
-    if (room.kind !== 'dm') continue;
-    const peer = room.members.find(m => m.member_id !== member);
-    const button = text('button', `指定 ${peer.member_id} · \u2068${peer.name}\u2069`, 'quiet');
-    button.onclick = () => {
-      $('post').elements.target_member_id.value = peer.member_id;
-      $('post').querySelector('details').open = true;
-      partners.replaceChildren();
-      notice(`已填入 ${peer.member_id}，请核对接单限制。没有复制私聊内容。`);
-    };
-    partners.append(button);
-  }
-  if (page.next_before) {
-    const more = text('button', '更多联系人', 'quiet');
-    more.id = 'morePartners';
-    more.onclick = () => run(() => choosePartner(page.next_before));
-    partners.append(more);
-  } else if (!partners.childElementCount) partners.append(text('small', '暂无私聊，也可在接单限制中填写指定成员 ID。'));
-}
-$('pickPartner').onclick = () => run(() => choosePartner());
 function previewTerms() {
   const data = Object.fromEntries(new FormData($('post')));
-  if (draftParent) {
-    const left = draftParent.available - Number(data.reward_g);
-    $('budget').textContent = `起草时可用 ${money(draftParent.available)} · ` +
-      (left < 0 ? `还差 ${money(-left)}` : `托管后预计剩余 ${money(left)}`) + '，以发布时余额为准。';
-  }
   document.querySelector('#post .terms').textContent = timedTerms(data);
 }
 $('post').oninput = previewTerms;
-$('post').onreset = () => {
-  draftParent = null;
-  $('timing').open = false;
-  $('parentContext').hidden = $('budget').hidden = true;
-  $('editorTitle').textContent = '发布委托';
-  queueMicrotask(previewTerms);
-};
+$('post').onreset = () => queueMicrotask(previewTerms);
 previewTerms();
 
 const looksSealed = body => body.trimStart().startsWith('yonder:hpke:');
 
-function validItems(items) {
-  return items.length > 0 && items.length <= 16 && new Set(items).size === items.length &&
-    items.every(i => i && i.trim() === i && !looksSealed(i) && [...i].length <= 128);
-}
 function settlementScope(terms, items) {
   return items.length ? `非独占使用权仅授 ${terms.license_rule.beneficiary_id}，仅限：${JSON.stringify(items)}` : '全退初赏，不授权';
 }
@@ -154,12 +92,6 @@ function distribution({publisher_refund_g, worker_reward_g, total_deposit_g, ext
   const source = `${task.terms.official ? '公款' : '发布者'}退款 ${money(publisher_refund_g)}`;
   const extras = extras_refund_g ? ` · 追加与历史罚押退源 ${money(extras_refund_g)}` : '';
   return `${source} · 接单者实收赏金 ${money(worker_reward_g)} · 退押 ${money(total_deposit_g)}${extras}${own_forfeit_refund_g ? ` · 另退本人历史罚押 ${money(own_forfeit_refund_g)}` : ''}`;
-}
-
-function previewSplit(row, refund) {
-  const base = row.terms.dispute.max_publisher_refund_g;
-  return distribution({publisher_refund_g: refund, worker_reward_g: base - refund,
-    extras_refund_g: row.reward_g - base, total_deposit_g: row.total_deposit_g});
 }
 
 function verdictText({performance, initial_paid_g, license_items, liability, deduction_g}) {
@@ -228,12 +160,11 @@ function renderNegotiation(row) {
   const details = $('caseDetails');
   details.replaceChildren();
   $('dispute').reset();
-  $('propose').reset();
   $('appeal').reset();
   $('appeal').hidden = true;
   $('appeal').onsubmit = null;
-  $('dispute').hidden = $('propose').hidden = $('settle').hidden = true;
-  $('dispute').onsubmit = $('propose').onsubmit = $('settle').onclick = null;
+  $('dispute').hidden = $('settle').hidden = true;
+  $('dispute').onsubmit = $('settle').onclick = null;
   $('negotiation').hidden = !dispute && !(submission && state === 'submitted');
   if ($('negotiation').hidden) return;
 
@@ -289,41 +220,7 @@ function renderNegotiation(row) {
     $('settle').onclick = () => commit('settle', confirmation,
       `确认同意对方方案并立即结算？不可撤销。\n尝试 ${attempt_id}\n提案 ${offer.event_id}\n${distribution(offer)}\n${settlementScope(terms, offer.license_items)}`);
   }
-  const after_id = offer?.event_id ?? dispute.event_id;
-  const input = $('propose').elements.refund;
-  input.max = terms.dispute.max_publisher_refund_g;
-  input.placeholder = `0 至 ${input.max}`;
-  $('propose').hidden = false;
-  $('propose').onsubmit = event => {
-    event.preventDefault();
-    const publisher_refund_g = input.valueAsNumber;
-    const amounts = previewSplit(row, publisher_refund_g);
-    const proposal = {attempt_id, after_id, publisher_refund_g};
-    const value = event.target.elements.items.value;
-    const items = value ? value.split('\n') : [];
-    if (publisher_refund_g < terms.dispute.max_publisher_refund_g) {
-      if (!validItems(items)) return notice('和解付款须列出 1 至 16 个不重复的明文许可项目，每项最多 128 字，不留空白。');
-      proposal.license_items = items;
-    } else if (value) return notice('全退初赏不授权，请清空许可项目。');
-    commit('propose', proposal,
-      `确认${offer ? '替换原方案' : '提出方案'}？提案即表示你同意，对方确认后立即结算。\n尝试 ${attempt_id}\n${offer ? '原提案' : '异议'} ${after_id}\n${amounts}\n${settlementScope(terms, items)}`);
-  };
-}
-
-async function failureNotes(task_id, before = 0) {
-  const page = await api('failures', {task_id, before});
-  const notes = $('failureNotes');
-  if (!before) notes.replaceChildren();
-  for (const note of page.items) {
-    const entry = text('article', '', 'panel entry');
-    entry.append(text('strong', `v${note.version} · ${new Date(note.created_at).toLocaleString()}`),
-      text('small', `接单者 ${note.worker} · 尝试 ${note.attempt_id} · 收据 ${note.event_id}`),
-      text('pre', looksSealed(note.body) ? '疑似加密失败经验，请用 CLI 解密核对。' : note.body));
-    notes.append(entry);
-  }
-  if (!notes.childElementCount) notes.append(text('small', '暂无你可查看的失败经验。'));
-  $('moreFailures').hidden = !page.next_before;
-  $('moreFailures').onclick = () => run(() => failureNotes(task_id, page.next_before));
+  details.append(text('small', `提出或替换和解方案请用本人 CLI propose ${attempt_id} --after-id ${offer?.event_id ?? dispute.event_id}，核对退款与许可项目。提案即表示同意，对方确认后立即结算。`));
 }
 
 async function childJobs(parent_attempt_id, action, before = 0) {
@@ -481,9 +378,7 @@ async function show(task_id, expectedAttempt) {
     `赏金 ${money(row.reward_g)} · 初始押金 ${money(row.deposit_g)}` +
     (row.total_deposit_g ? ` · 累计押金 ${money(row.total_deposit_g)}` : '');
   if (row.terms.sponsored_g) $('amounts').textContent += ` · 含公众追加 ${money(row.terms.sponsored_g)}`;
-  $('sponsorship').hidden = !row.sponsorship_open;
-  $('sponsorship').open = false;
-  $('sponsor').reset();
+  if (row.sponsorship_open) $('amounts').textContent += ' · 追加赏金请用本人 CLI sponsor';
   $('taskLabels').textContent = taskLabels(row.terms);
   $('criteria').textContent = row.criteria;
   showCommunication(row.terms.communication);
@@ -495,6 +390,7 @@ async function show(task_id, expectedAttempt) {
   $('terms').textContent = signedTerms(row) + deadline;
   if (row.state === 'open') $('terms').textContent += ` · 待接截止 ${row.terms.open_until}`;
   $('terms').textContent += ` · 执行总窗截止 ${row.terms.execution_until}`;
+  if (row.publisher === member && row.version > 1) $('terms').textContent += ` · 本人 CLI 查历轮失败经验：failures ${task_id}`;
   $('reviewWindow').hidden = !row.review_until;
   $('reviewWindow').textContent = row.review_until ? reviewTime(row) : '';
   const {eligible, priority_until, priority_declined_at, has_exclusions, member_filter} = row.terms;
@@ -519,16 +415,15 @@ async function show(task_id, expectedAttempt) {
   $('childReviews').onclick = () => run(() => childJobs(row.attempt_id, 'reviews'));
   $('childHeading').hidden = $('childJobs').hidden = $('moreChildren').hidden = true;
   $('childJobs').replaceChildren();
-  $('subcontract').hidden = !row.can_subcontract;
+  $('subcontractHint').hidden = !row.can_subcontract;
+  $('subcontractHint').textContent = row.can_subcontract ?
+    `自筹分包请用本人 CLI post，附 --parent-attempt-id ${row.attempt_id}。父单不停表，子单独立结算。` : '';
   $('claim').reset();
   $('claim').hidden = !row.eligible_to_take;
   $('decline').hidden = !row.can_decline_priority;
   $('cancel').hidden = !row.can_cancel;
   renderSubmission(row, previous);
   $('withdrawal').hidden = !row.can_abandon;
-  $('failures').onclick = () => run(() => failureNotes(task_id));
-  $('failureNotes').replaceChildren();
-  $('moreFailures').hidden = true;
   $('staleReview').hidden = true;
   $('accept').disabled = $('submitDispute').disabled = false;
   $('accept').hidden = sealed || row.review_expired || row.state !== 'submitted' || member !== row.publisher || !row.submission;
@@ -546,7 +441,7 @@ function commit(action, data, prompt) {
       $('submit').reset();
       $('abandon').reset();
     }
-    for (const id of ['workerProfile', 'contactParty', 'claim', 'decline', 'cancel', 'sponsorship', 'subcontract', 'extension', 'submit', 'withdrawal', 'accept', 'negotiation']) $(id).hidden = true;
+    for (const id of ['workerProfile', 'contactParty', 'claim', 'decline', 'cancel', 'subcontractHint', 'extension', 'submit', 'withdrawal', 'accept', 'negotiation']) $(id).hidden = true;
     // The receipt is final. The following detail lookup is just another cancellable read.
     unlockAfterReceipt();
     $('available').textContent = $('escrow').textContent = '待刷新';
@@ -565,7 +460,6 @@ function commit(action, data, prompt) {
 }
 
 function receiptMessage(action, receipt) {
-  if (action === 'sponsor') return `已追加 ${money(receipt.amount_g)} · v${receipt.version} · 收据 ${receipt.event_id}`;
   if (action === 'extend') {
     return `已为尝试 ${receipt.attempt_id} 追加 ${money(receipt.add_deposit_g)} · 当次累计押金 ${money(receipt.total_deposit_g)} ` +
       `· 延期至 ${receipt.deadline_at} · 收据 ${receipt.event_id}`;
@@ -581,52 +475,17 @@ function receiptMessage(action, receipt) {
 $('post').onsubmit = event => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(event.target));
-  parseLabels(data);
   data.reward_g = Number(data.reward_g);
   data.deposit_g = Number(data.deposit_g);
-  let limits = '';
-  const notes = {};
-  for (const key of Object.keys(communicationLabels)) {
-    if (data[key].trim()) notes[key] = data[key].trim();
-    delete data[key];
-  }
-  if (Object.keys(notes).length) {
-    data.communication = notes;
-    limits += '\n通讯约定将对全体成员公开，确认不含秘密。';
-  }
-  for (const key of ['duration_seconds', 'extension_seconds', 'review_seconds', 'fallback_seconds']) {
-    if (data[key]) data[key] = Number(data[key]);
-    else delete data[key];
-  }
+  if (data.duration_seconds) data.duration_seconds = Number(data.duration_seconds);
+  else delete data.duration_seconds;
   if (data.allow_subcontract) data.allow_subcontract = true;
-  if (data.penalty) data.penalty = true;
-  limits += '\n' + timedTerms(data);
   if (!data.target_member_id) delete data.target_member_id;
-  if (data.priority_seconds && !data.target_member_id) return notice('设置优先期前请先指定成员。');
-  if (data.priority_seconds) data.priority_seconds = Number(data.priority_seconds);
-  else delete data.priority_seconds;
-  if (data.target_member_id) {
-    limits += `\n指定 ${data.target_member_id}` + (data.priority_seconds ?
-      `，发布 ${data.priority_seconds} 秒后或此人提前放弃优先权后，其他未排除成员也可接单。` : '，仅此人可接单。');
-  }
-  if (data.excluded_member_ids.trim()) {
-    data.excluded_member_ids = data.excluded_member_ids.trim().split(/\s+/);
-    if (data.excluded_member_ids.some(id => !/^[0-7][0-9a-f]{15}$/.test(id))) return notice('请填写 16 位成员 ID。');
-    limits += `\n排除 ${data.excluded_member_ids.join('、')}`;
-  } else delete data.excluded_member_ids;
-  if (draftParent) {
-    data.parent_attempt_id = draftParent.attempt_id;
-    limits = `\n${parentReference(draftParent)}\n从本人余额出资，关联公开。父单不停表，责任不变，子单独立结算。${limits}`;
-  }
-  commit('post', data, `确认托管 ${money(data.reward_g)} 并公开发布${draftParent ? '子单' : ''}？待接时可撤单。${limits}`);
+  const target = data.target_member_id ? `仅指定成员 ${data.target_member_id} 可接单。` : '';
+  commit('post', data, `确认托管 ${money(data.reward_g)} 并公开发布？${target}待接时可撤单。\n${timedTerms(data)}`);
 };
 $('cancel').onclick = () => commit('cancel', {task_id: task.task_id, version: task.version},
   `确认撤销委托 ${task.task_id} v${task.version} 并${task.terms.official ? '退回公共' : '取回'}初赏 ${money(task.terms.dispute.max_publisher_refund_g)}？追加款和历史罚押各自退回。撤单不可恢复，合同仍对成员可见。`);
-$('sponsor').onsubmit = event => {
-  event.preventDefault();
-  const {task_id, version} = task, amount_g = Number($('sponsorAmount').value);
-  commit('sponsor', {task_id, version, amount_g}, `确认给委托 ${task_id} v${version} 追加 ${money(amount_g)}？占用赠予额度，不能自行撤回或取得验收权。新版异议自动抽三席，待投者可读明文交付和异议。`);
-};
 $('claim').onsubmit = event => {
   event.preventDefault();
   const {task_id, version, terms, deposit_g} = task;

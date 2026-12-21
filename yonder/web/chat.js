@@ -56,7 +56,7 @@ function chatLine(item, origin, room) {
 function targetButton(memberId) {
   const button = text('button', '定向发单', 'quiet');
   button.onclick = () => {
-    if (!openEditor(null, memberId)) return;
+    if (!openEditor(memberId)) return;
     notice('已填入指定成员 ID。合同对全公会可见，请勿复制私聊内容。尚未发布或扣款。');
   };
   return button;

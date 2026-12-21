@@ -67,10 +67,12 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await click('#retry');
   await check(`q('items').textContent.includes('已撤回') && !q('items').querySelector('button')`);
   await click('#create');
-  await check(`!visible('personalLinks') && !q('timing').open`);
+  await check(`!visible('personalLinks') && [...new FormData(q('post')).keys()].join(',') ===
+    'title,criteria,reward_g,deposit_g,duration_seconds,target_member_id'`);
+  await check(`['限时 86400 秒', '押金翻倍', '超时无裁全退押', '首发待接 14 天', '累计工期不超过 7 天',
+    '首发后 30 天', '异议不可撤回', '不允许分包'].every(rule => q('post').querySelector('.terms').textContent.includes(rule))`);
   await evaluate(`const form = q('post').elements;
     form.title.value = '翻译'; form.criteria.value = 'Translate';
-    form.tags.value = '翻译 文稿'; form.language.value = 'en';
     form.reward_g.value = 500; form.deposit_g.value = 100;
     const original = window.fetch;
     window.fetch = async (...args) => {
@@ -83,7 +85,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await check(`!q('retry').hidden`);
   await click('#retry');
   await check(`q('state').innerText === '待接单' && q('claim').hidden`);
-  await check(`q('taskLabels').textContent.includes('文稿') && q('taskLabels').textContent.includes('en')`);
+  await check(`!q('taskLabels').textContent && q('terms').textContent.includes('不允许分包')`);
   const tasks = cli(['list']).items;
   assert.equal(tasks.length, 1);
   const task = cli(['show', tasks[0].task_id]);
@@ -227,7 +229,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await click('#items button:last-of-type');
   await check(`q('items').querySelector('.stack').hidden`);
   await click('#closedFilter');
-  await check(`q('listSummary').textContent.includes('接单共 1 次') && q('writeLesson').hidden`);
+  await check(`q('listSummary').textContent.includes('接单共 1 次') && !q('writeLesson')`);
   await click('#items button');
   await check(`q('state').innerText === '已结算' && q('taskId').textContent.includes('${other.task_id}')`);
   await click('#invite');

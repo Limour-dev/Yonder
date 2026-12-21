@@ -66,7 +66,6 @@ button[aria-expanded=true] { background: #dfece4; color: var(--teal); }
 #quickLinks:not(:empty) { margin-bottom: 14px; }
 #directed { justify-content: start; }
 #directed small { margin: 0; }
-#post details { margin-bottom: 14px; }
 .entry button { justify-self: start; }
 #leases { margin-bottom: 24px; }
 .entry form { max-width: 24rem; }

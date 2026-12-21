@@ -117,5 +117,5 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   await click('#disputes');
   await click('#items button');
   await check(`q('caseDetails').textContent.includes('${hidden.event_id}') && q('caseDetails').textContent.includes('hidden reason')`);
-  await check(`q('caseDetails').textContent.includes('本轮未组成裁判席') && !q('settle').hidden && !q('propose').hidden`);
+  await check(`q('caseDetails').textContent.includes('本轮未组成裁判席') && !q('settle').hidden && !q('propose')`);
 }

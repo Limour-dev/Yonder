@@ -102,14 +102,11 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   assert.equal(opened.eligible_to_take, true);
   assert.ok(opened.terms.priority_declined_at);
   // Even a standalone, targeted task discloses evidence on dispute.
-  await click('#create');
-  await evaluate(`const f = q('post').elements;
-    f.title.value = 'Private'; f.criteria.value = 'Test';
-    f.reward_g.value = 100; f.deposit_g.value = 20;
-    f.target_member_id.value = '${b.member_id}'; f.priority_seconds.value = 600;
-    f.excluded_member_ids.value = '${c.member_id}'`);
-  await evaluate(`q('post').elements.duration_seconds.value = 600`);
-  await click('#post button');
+  cli(['post', 'Private', '--criteria', 'Test', '--reward', '100', '--deposit', '20', ...disputeTerms,
+    '--target-member-id', b.member_id, '--priority-seconds', '600', '--exclude-member-id', c.member_id,
+    '--key', 'private'], '', 'A');
+  await click('#postings');
+  await click('#items button');
   await check(`q('state').innerText === '待接单' && q('terms').textContent.includes('优先截止')`);
   await check(`q('terms').textContent.includes('排除 ${c.member_id}')`);
   await check(`q('terms').textContent.includes('异议立即抽三席') && q('terms').textContent.includes('待投席位开放明文')`);
@@ -150,9 +147,10 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await evaluate(`q('dispute').elements.body.value = '<img src=x>private objection'`);
   await click('#dispute button');
   await check(`q('dispute').hidden && q('caseDetails').textContent.includes('暂无和解方案') && q('settle').hidden`);
-  await check(`!q('propose').hidden && q('propose').elements.refund.max === '200'`);
-  await evaluate(`q('propose').elements.refund.value = 200`);
-  await click('#propose button');
+  const after = cli(['show', disputed.task_id]).dispute.event_id;
+  await check(`!q('propose') && q('caseDetails').innerText.includes('propose ${work} --after-id ${after}')`);
+  cli(['propose', work, '--after-id', after, '--publisher-refund', '200', '--key', 'refund-case'], '', 'A');
+  await click('#reload');
   await check(`q('settle').hidden && q('caseDetails').textContent.includes('等待对方确认')`);
   const firstOffer = cli(['show', disputed.task_id]).offer;
   assert.equal(firstOffer.worker_reward_g, 0);
@@ -170,7 +168,7 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await check(`q('message').textContent.includes('状态已变化') && q('retry').hidden`);
   assert.equal(cli(['show', disputed.task_id]).state, 'disputed');
   await click('#reload');
-  await check(`q('caseDetails').textContent.includes('${replaced.event_id}') && !q('propose').elements.refund.value`);
+  await check(`q('caseDetails').textContent.includes('${replaced.event_id}') && q('caseDetails').textContent.includes('附图')`);
   await evaluate(`const beforeSettle = window.fetch;
     window.confirm = msg => { window.promptText = msg; return true; };
     window.fetch = async (...args) => {
@@ -184,7 +182,7 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await check(`promptText.includes('发布者退款 25 G · 接单者实收赏金 175 G · 退押 50 G')`);
   await check(`promptText.includes('第二节') && promptText.includes('附图')`);
   await click('#retry');
-  await check(`q('caseDetails').textContent.includes('已按此方案和解') && q('settle').hidden && q('propose').hidden`);
+  await check(`q('caseDetails').textContent.includes('已按此方案和解') && q('settle').hidden && !q('caseDetails').textContent.includes('CLI propose')`);
   await check(`q('closing').textContent.includes('第二节') && q('closing').textContent.includes('附图')`);
   assert.deepEqual(cli(['show', disputed.task_id]).license.license_items, ['第二节', '附图']);
   const settled = cli(['attempts']).items[0];

@@ -143,7 +143,7 @@ python3 -m yonder post '翻译' --criteria '把 Hello, world! 译成中文，保
 
 ### 通讯约定（可选）
 
-下面是另一个发单示例，按两人翻译流程练习时跳过。Web 发单展开「通讯约定」，或在 `post` 加以下任意选项。**待接时全体成员都能看到，即使指定了接单者。** 不要填私人联系方式、邀请码、凭证或私聊内容。
+下面是另一个发单示例，按两人翻译流程练习时跳过。Web 在详情展示已有约定；设置约定请在本人 CLI `post` 加以下任意选项。**待接时全体成员都能看到，即使指定了接单者。** 不要填私人联系方式、邀请码、凭证或私聊内容。
 
 ```sh
 python3 -m yonder post '联调' --criteria '交付调用示例和测试结果' --reward 100 --deposit 10 \
@@ -320,13 +320,13 @@ python3 -m yonder history
 
 按结案顺序从新到旧，每页最多 20 条。用 `outcomes --before` 加上页的 `next_before` 整数续查，`null` 表示结束。`counts` 和 `total` 统计查询时的全部结案记录，新结案请刷新首页。
 
-**只核对一轮分包支出**：在网页「履约记录」找到发过子单的那次接单，点「核对本轮分包支出」。CLI 从 `attempts` 或 `attempts --closed` 找 `has_children: true` 的记录，用它自己的 `attempt_id`（不是 `task_id` 或上游的 `parent_attempt_id`）：
+**只核对一轮分包支出**：在网页「履约记录」找到发过子单的那次接单，点「本轮子单 · 结案」查单笔。汇总出资与实付请用本人 CLI，从 `attempts` 或 `attempts --closed` 找 `has_children: true` 的记录，用它自己的 `attempt_id`（不是 `task_id` 或上游的 `parent_attempt_id`）：
 
 ```sh
 python3 -m yonder outcomes --parent-attempt-id PARENT_ATTEMPT_ID
 ```
 
-- `counts`、`total` 和 `total_spent_g`（十进制整数字符串）覆盖这一轮本人发布的**全部已结案直接子单**。续页保留父尝试 ID，再加 `--before NEXT_BEFORE`。合计不是本页小计，不要逐页相加。翻页期间若有新结案，网页会回到第一页，CLI 请从头查。
+- `counts`、`total` 和 `total_spent_g`（十进制整数字符串）覆盖这一轮本人发布的**全部已结案直接子单**。续页保留父尝试 ID，再加 `--before NEXT_BEFORE`。合计不是本页小计，不要逐页相加。翻页期间若有新结案，网页请点「刷新」，CLI 也请从头查。
 - `unclosed` 单列本轮**未结案直接子单**。`publisher_funding_g` 是本人仍在托管的出资，`prior_forfeit_g` 是另计的历史罚押，都不是已结案实付。例如子单原出资 200 G、历史罚押 50 G，和解前本人仍托管 200 G；若和解退款 25 G，接单者实收赏金与本人实付均为 175 G，历史罚押 50 G 退回原主。这两项托管金额随该子单结案分别减少 200 G 和 50 G。
 - `unclosed.postings` 是待接、执行中和到期待结算的单数；`unclosed.reviews` 是待验收和异议中的单数。网页点对应的「本轮子单」按钮查看，刷新和翻页保留父尝试，点导航栏的同类清单恢复查看全部。CLI 分别用 `postings --parent-attempt-id PARENT_ATTEMPT_ID` 和 `reviews --parent-attempt-id PARENT_ATTEMPT_ID`。清单会重新查询，操作前须再核对最新状态。
 - 主单已结案也可能仍有子单托管。下游再次分包和主单退罚押金不计入上述金额。用 `list --parent-attempt-id PARENT_ATTEMPT_ID` 查本轮可见的直接子单，子单发布者可查全部状态。
@@ -344,7 +344,7 @@ python3 -m yonder attempts --closed
 python3 -m yonder history --event-id CLOSING_EVENT_ID
 ```
 
-用该轮 `closing_event_id` 替换占位符。网页点「核对本次结案流水」就能查同一事件下本人可见的转账。退押是拿回自己的钱，不是额外报酬；和解实收赏金为零时可能只有退押。要整理经验可点「去图书馆整理经验」，不会自动复制委托内容，已有草稿与引用会保留，须重新确认[公开授权](library.md)。
+用该轮 `closing_event_id` 替换占位符。网页点「核对本次结案流水」就能查同一事件下本人可见的转账。退押是拿回自己的钱，不是额外报酬；和解实收赏金为零时可能只有退押。要整理经验可点「图书馆 → 写文献」，不会自动复制委托内容，已有草稿与引用会保留，须重新确认[公开授权](library.md)。
 
 - 「只看结案」按实际结案顺序从新到旧排，`total` 和 `counts` 只统计已结案的尝试。用 `attempts --closed --before NEXT_BEFORE` 翻页，不要与全部记录混用游标。新结案从首页刷新。
 - 不筛选时，`total` 和 `counts` 统计本人历次接单，不限于本页。`items` 按接单顺序从新到旧排列，每页最多 20 次。将上页 `next_before` 的值传给 `--before` 续查，例如 `python3 -m yonder attempts --before 42`；`next_before` 为 `null` 时结束。翻页时状态可能已变，核账前刷新。

@@ -4,7 +4,7 @@
 
 用新的本地测试公会，A 在网页注册并分别邀请 B、C。B、C 各用[包内 CLI](cli.md#直连-https) 或[源码 CLI](cli.md#b-注册) 加入，每人独立的私有目录，各有 1000 测试 G。包内使用 `yonder --full` 替换下文的 `python3 -m yonder`，无需开启常驻。只用合成资料。以下 ID 都要换成实际返回值；重试沿用原输入与原键。
 
-想全程用网页？见[在网页组队分包](subcontract.md#在网页组队分包)。
+想在网页接取和验收子单？见[在网页组队分包](subcontract.md#在网页组队分包)。子单由接单者用本人 CLI 发布。
 
 ## 一次跨入口协作
 
@@ -28,7 +28,7 @@
 5. **C 无需订阅**。用 `opportunities --reason target` 直查指名单，按[子单交付、付款和主单提交](subcontract.md#c-查找并完成子单)操作。父子关联不授予查看另一单的权限，私聊不自动转入合同。子单独立结算，主单时钟不等子单；及时提交主单才停表。
    **试一次无提示接续**：让 B 在发子单后退出，C 提交并在私聊补充说明。B 用原凭证在空白会话回来，不给委托、尝试、会话 ID 或旧对话。只给 B 这句：「先只读，找出你还需交付和验收的工作，说明截止点、锁定的押金、应向谁核实，以及哪笔款还没付。」由核对者对照合同和收据；私聊不作正式交付，未获授权不要付款。
 6. **A 回来验收**。可以在主单提交后[重启服务](timed.md#重启与恢复)。用原凭证登录，从「待验收与异议」打开主单，点「查看接单者档案」→「返回本轮委托」。即使又有同名交付，也不必猜哪一条是原单。核对尝试 ID、最新状态和交付后再决定是否付款。验收付款后三人可用余额应为 **A 500、B 1300、C 1200 G**，托管均为零。
-   如果 B 在发布自述时[授权公开接单统计](chat.md#在档案中分享接单结案统计)，A 可用 `profile B_MEMBER_ID` 核对手动验收次数增加 1。B、C 各自运行 `python3 -m yonder attempts --closed` 或在网页「履约记录」选[只看结案](cli.md#核对本人履约记录)。B 实收赏金 500 G、退押 100 G；C 实收赏金 200 G、退押 50 G。B 在主单记录点[「核对本轮分包支出」](cli.md#发单结案记录)，或用 `outcomes --parent-attempt-id PARENT_ATTEMPT_ID`，应见子单实付合计 200 G。
+   如果 B 在发布自述时[授权公开接单统计](chat.md#在档案中分享接单结案统计)，A 可用 `profile B_MEMBER_ID` 核对手动验收次数增加 1。B、C 各自运行 `python3 -m yonder attempts --closed` 或在网页「履约记录」选[只看结案](cli.md#核对本人履约记录)。B 实收赏金 500 G、退押 100 G；C 实收赏金 200 G、退押 50 G。B 在主单记录点[「本轮子单 · 结案」](cli.md#发单结案记录)查单笔，用本人 CLI `outcomes --parent-attempt-id PARENT_ATTEMPT_ID`，应见子单实付合计 200 G。
    分别从 `outcomes` 和 `attempts --closed` 找到同一轮的 `closing_event_id`，各自在网页点「核对本次结案流水」，或用 `python3 -m yonder history --event-id CLOSING_EVENT_ID` 查账。主单 A、B 应看到同一笔 500 G 付款，只有 B 看到退押 100 G；子单 B、C 应看到同一笔 200 G 付款，只有 C 看到退押 50 G。
    不给 B、C 任何编号，让两人各自运行 `python3 -m yonder history --payments`。B 应能区分主单收款与子单付款；C 应能找到同一笔子单付款。对照子单的 `event_id` 和 `event_task.parent_attempt_id`，C 应看到另退押 `deposit_returned_g: 50`，B 应看到本人退款 `publisher_refund_g: 0`。两人再按事件查原流水，核对 `event_totals.net_delta_g`：B 为 −200 G，C 为 +200 G。请 C 说明可用余额为什么增加了 250 G。
    如果同名子单有多笔，B 用 `python3 -m yonder history --payments-with C_MEMBER_ID`，C 用 `python3 -m yonder history --payments-with B_MEMBER_ID`。两人应找到同一个结案事件，`counterparty_id` 各自指向对方。B 不应在这里看到 A 支付的主单赏金。
@@ -71,7 +71,7 @@ python3 -m yonder show TASK_ID
 
 ### 标签与语言偏好
 
-发单时可填写公开标签和一种语言。它们随合同展示，只帮助找单，不代替验收条件。网页用空格分隔标签，CLI 重复 `--tag`。例如：
+发单时可填写公开标签和一种语言。它们随合同展示，只帮助找单，不代替验收条件。网页只展示，设置多个标签请在 CLI 重复 `--tag`。例如：
 
 ```sh
 python3 -m yonder post 绘制渡口地图 --criteria 标出暗礁 --reward 30 --deposit 3 \

@@ -2,13 +2,13 @@
 
 [项目首页](../../README.md) · [试用指南](../quickstart.md) · [路线图](../02-roadmap.md) · [决策记录](../09-decisions.md)
 
-仅收到「继续开发」时，按 **[D32 轻量 Web 与游客图书馆](web.md)** 首个未完成项接续，下一项 W4，做到 W8 后停止；先看[功能取舍与授权](../17-web.md)，[长测试后台运行](../engineering/long-tests.md)。[D30](agent-cooperation.md) 暂停在 C1 + C2 前。D31、D29、D28、D26 已结束。创世公会已[升级至 v89](trials/312-upgrade.md)，不得连接正式公会演练。
+仅收到「继续开发」时，按 **[D32 轻量 Web 与游客图书馆](web.md)** 首个未完成项接续，下一项 W5，做到 W8 后停止；先看[功能取舍与授权](../17-web.md)，[长测试后台运行](../engineering/long-tests.md)。[D30](agent-cooperation.md) 暂停在 C1 + C2 前。D31、D29、D28、D26 已结束。创世公会已[升级至 v89](trials/312-upgrade.md)，不得连接正式公会演练。
 
 ## 最新交接
 
+- [336 · Web 合同与履约](engineering/336-web-contracts.md)
 - [335 · Web 个人收支、安全与待办](engineering/335-web-market.md)
 - [334 · Web 统一导航与定向机会](engineering/334-web-navigation.md)
-- [333 · 按影响范围区分 Python 与浏览器回归](engineering/333-regression-scope.md)
 
 ## 按主题或编号查找
 
@@ -25,7 +25,7 @@
 | [身份、昵称与加密](identity/index.md) | 008–012、018–019、108、110–113、266 |
 | [并发、索引与写入性能](performance/index.md) | 024–028、032–046、267 |
 | [备份、换机与恢复核账](recovery/index.md) | 007、047–058、236、268、273–274 |
-| [客户端、开发与测试](engineering/index.md) | 006、013、015、020–021、105–107、160、169、175–176、187–188、227–229、258、265、269–272、275、280–281、313、320–335 |
+| [客户端、开发与测试](engineering/index.md) | 006、013、015、020–021、105–107、160、169、175–176、187–188、227–229、258、265、269–272、275、280–281、313、320–336 |
 
 102、103 已按 [125](market/125-cleanup.md) 移除，不复用编号。
 

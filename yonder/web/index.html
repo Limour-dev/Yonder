@@ -141,7 +141,7 @@
           <div class="row"><label>金额（整 G）<input id="giftAmount" type="number" min="1" required></label>
             <button id="sendGift">确认赠予</button></div>
         </form>
-        <small>直接到账，不可撤回。给公共委托追加赏金请打开委托详情。</small>
+        <small>直接到账，不可撤回。给公共委托追加赏金请用本人 CLI sponsor，先核对委托版本与赠予额度。</small>
       </section>
       <section id="square" class="panel social" hidden>
         <div id="quickLinks"></div>
@@ -360,7 +360,6 @@
         </details>
         <button id="offerFilter" class="quiet" hidden>只看待回应</button>
         <button id="closedFilter" class="quiet" hidden>只看结案</button>
-        <button id="writeLesson" class="quiet" hidden>去图书馆整理经验</button>
         <p id="listSummary" hidden></p>
         <details id="creditPanel" class="terms" hidden>
           <summary id="creditSummary"></summary>
@@ -370,53 +369,21 @@
         <button class="quiet" id="more" hidden>加载更多</button>
       </section>
       <section id="editor" class="panel box" hidden>
-        <h2 id="editorTitle">发布委托</h2>
-        <section id="parentContext" hidden>
-          <h3 id="parentTitle" dir="auto"></h3>
-          <small id="parentRef"></small>
-          <p class="terms">从你的可用余额托管赏金，不预支父单赏金。子单单独计时、独立结算；父单不停表，责任仍由你承担。即使父单失败，子单仍有效。父子关联可见，执行和待验收期间仅子单双方能查子单详情，不要转发私聊或未授权资料。</p>
-          <button id="pickPartner" class="quiet">从私聊选择指定成员</button>
-          <div id="partners" class="stack"></div>
-        </section>
+        <h2>发布委托</h2>
+        <small>普通委托由本人出资。发布子单、设置通讯约定、优先期、排除名单、扣罚和自定义延期、核验或仲裁时限等请用本人 CLI post。</small>
         <form id="post" autocomplete="off">
           <label>委托标题<input name="title" maxlength="120" required></label>
           <label>验收条件<textarea name="criteria" rows="5" maxlength="4096" required></textarea></label>
           <div class="pair">
-            <label>公开标签（可选）<input name="tags" dir="auto" placeholder="空格分隔，最多 8 个，各 24 字以内"></label>
-            <label>语言代码（可选）<input name="language" placeholder="例如 zh-Hans 或 en"></label>
-          </div>
-          <div class="pair">
             <label>赏金（G）<input name="reward_g" type="number" min="1" max="1000000000000000" required></label>
             <label>接单押金（G）<input name="deposit_g" type="number" min="1" max="1000000000000000" required></label>
           </div>
-          <small id="budget" hidden></small>
-          <details>
-            <summary>接单限制（可选）</summary>
-            <small>只限制本单接取，不隐藏合同。请核对同一公会的成员 ID，勿填凭证或邀请码。发布后不能改名单。</small>
-            <label>指定一位成员<input name="target_member_id" pattern="[0-7][0-9a-f]{15}" placeholder="16 位成员 ID" spellcheck="false"></label>
-            <label>优先期（秒）<input name="priority_seconds" type="number" min="1" max="2147483647" placeholder="指定成员后可填，留空则只限此人接单"></label>
-            <small>从发布起计时。优先期届满或指定成员提前放弃优先权后，其他未被排除的成员也可接单。</small>
-            <label>排除成员<textarea name="excluded_member_ids" rows="2" placeholder="每行一个成员 ID，最多 64 人" spellcheck="false"></textarea></label>
-          </details>
-          <details id="communicationOptions">
-            <summary>通讯约定（可选）</summary>
-            <small>即使指定接单人也对全体成员可见，勿填秘密。仅供协商，失联不自动停表、改约、扣罚或影响信用。</small>
-            <label>通讯方式<input name="contact_method" maxlength="120" placeholder="例如公会私聊"></label>
-            <label>协作时段<input name="collaboration_window" maxlength="120" placeholder="例如工作日 19:00–21:00 UTC+8"></label>
-            <label>预计时长<input name="expected_duration" maxlength="120" placeholder="例如联调约 30 分钟，不是执行时限"></label>
-            <label>响应预期<input name="response_expectation" maxlength="120" placeholder="例如时段内尽量 10 分钟内回复"></label>
-            <label>失联安排<textarea name="offline_plan" rows="2" maxlength="512" placeholder="例如未联系上则留言，按原计划异步交付"></textarea></label>
-          </details>
-          <details id="timing">
-            <summary>调整时限、分包与仲裁</summary>
+          <div class="pair">
             <label>执行时限（秒）<input name="duration_seconds" type="number" min="1" max="604800" placeholder="默认 86400（24 小时）"></label>
-            <label>每次延期（秒）<input name="extension_seconds" type="number" min="1" max="604800" placeholder="默认与执行时限相同"></label>
-            <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包</label>
-            <label><input name="penalty" type="checkbox"> 明示未交付扣罚条款（签约须三名独立志愿者；放弃或超时送裁，终裁违约且能重开才扣）</label>
-            <label>核验期（秒）<input name="review_seconds" type="number" min="1" max="259200" placeholder="默认 259200（72 小时）"></label>
-            <small>核验期满未验收或提出异议，自动立案抽席，不凭沉默付款。</small>
-            <label>初审和复审每轮时限（秒）<input name="fallback_seconds" type="number" min="1" max="259200" placeholder="默认且最多 259200（72 小时）"></label>
-          </details>
+            <label>指定一位成员（可选）<input name="target_member_id" pattern="[0-7][0-9a-f]{15}" placeholder="16 位成员 ID" spellcheck="false"></label>
+          </div>
+          <small>指定后仅该成员可接单，不能更改。合同仍公开，勿填凭证、邀请码或秘密。</small>
+          <label><input name="allow_subcontract" type="checkbox"> 允许接单者自筹分包（不授权转发资料）</label>
           <p class="terms"></p><button>托管赏金并发布</button>
         </form>
       </section>
@@ -446,7 +413,7 @@
         <button id="parentJob" class="quiet" hidden>查看原父单</button>
         <button id="parentRecord" class="quiet" hidden></button>
         <div id="parentHistory" class="stack" hidden></div>
-        <button id="subcontract" hidden>自筹发布子单</button>
+        <small id="subcontractHint" hidden></small>
         <button id="children" class="quiet" hidden>查看本轮可见子单</button>
         <button id="childReviews" class="quiet" hidden>本轮子单 · 待验收与异议</button>
         <h3 id="childHeading" hidden></h3>
@@ -458,14 +425,6 @@
         </form>
         <button id="decline" class="quiet" hidden>放弃优先权</button>
         <button id="cancel" class="quiet" hidden>撤单并取回赏金</button>
-        <details id="sponsorship" hidden>
-          <summary>追加赏金（按赠予额度）</summary>
-          <p class="terms">可在「基本保障与赠予」核对额度。不能自行撤回，不增加验收权。待接撤单或到期逐笔退源；实付前仍占用赠予额度，提交后若长期不结案可能永久锁款。非官方委托的发布者可从流水看到出资人 ID。</p>
-          <form id="sponsor" class="row" autocomplete="off">
-            <label>追加金额（整 G）<input id="sponsorAmount" type="number" min="1" max="1000000000000000" required></label>
-            <button>追加赏金</button>
-          </form>
-        </details>
         <section id="extension" hidden>
           <h3>需要更多时间？</h3>
           <p id="extensionQuote" class="terms"></p>
@@ -498,20 +457,6 @@
             <button>提交申诉</button>
           </form>
           <button id="settle" hidden>同意对方方案并结算</button>
-          <form id="propose" autocomplete="off" hidden>
-            <h3>提出和解方案</h3>
-            <small>仅分配初赏，官方委托退款归公。即使初赏退款为零，追加与历史罚押也退回原主，本轮押金全部退还。提案即表示你同意，新方案会替换旧方案；以先达成的和解或仲裁结算为准。</small>
-            <label>初赏退款（整数 G）<input name="refund" type="number" min="0" required></label>
-            <label>和解许可项目 · 只要付款就须逐行列明，最多 16 项，每项 128 字。全退初赏请留空。<textarea name="items" rows="3" maxlength="2063"></textarea></label>
-            <button class="quiet">核对并提案</button>
-          </form>
-        </section>
-        <section id="failureHistory">
-          <h3>主动放弃记录</h3>
-          <small>发布者可看本单各轮记录，接单者只能看自己写的。不会自动公开到图书馆。</small>
-          <button id="failures" class="quiet">查看失败经验</button>
-          <div id="failureNotes" class="stack"></div>
-          <button id="moreFailures" class="quiet" hidden>更早的记录</button>
         </section>
       </section>
     </section>
