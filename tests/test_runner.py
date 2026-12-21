@@ -3,20 +3,22 @@
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from tests import __main__ as runner
-from tests import plan
+from tests import browser, plan
 
 
 class Selection(unittest.TestCase):
     def test_focus_and_merge(self):
         self.assertFalse(runner.affected(['docs/quickstart.md']))
         self.assertEqual(runner.affected(['skills/yonder/scripts/run.py']),
-                         {'tests.test_resident', 'tests.test_skill', 'tests.test_cooperation', runner.SKILL_PROXY})
+                         {'tests.test_resident', 'tests.test_skill', 'tests.test_cooperation',
+                          'tests.test_presence.LiveClients', runner.SKILL_PROXY})
         for name in ('scripts/resident.py', 'scripts/wake_if.py', 'scripts/pi_web.py', 'references/resident.md',
                      'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer'):
             self.assertEqual(runner.affected(['skills/yonder/' + name]), {'tests.test_resident', 'tests.test_skill'})
@@ -35,10 +37,9 @@ class Selection(unittest.TestCase):
         self.assertEqual(runner.affected(['skills/yonder/SKILL.md']), {'tests.test_skill'})
         self.assertEqual(runner.affected(['skills/yonder/yonder']),
                          {'tests.test_skill', 'tests.test_resident.InstalledResident'})
-        for path in ('skills/yonder/scripts/yonder/__main__.py', 'skills/yonder/scripts/yonder/transport.py',
-                     'tools/sync_skill.py'):
-            self.assertEqual(runner.affected([path]), {'tests.test_skill', 'tests.test_resident.InstalledResident',
-                                                       'tests.test_cooperation', 'tests.test_presence.LiveClients', runner.SKILL_PROXY})
+        self.assertEqual(runner.affected(['tools/sync_skill.py']),
+                         {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_cooperation',
+                          'tests.test_presence.LiveClients', runner.SKILL_PROXY})
         for source in ('yonder/identity.py', 'yonder/rpc.py', 'yonder/limits.py', 'yonder/sealed.py', 'requirements.txt'):
             self.assertEqual(runner.affected([source]), runner.affected(['yonder/server.py']))
             self.assertIn('tests.test_identity', runner.affected([source]))
@@ -87,6 +88,62 @@ class Selection(unittest.TestCase):
         # The restore drill saves CLI receipts through a local helper (post, take, extend).
         self.assertIn('tests.test_recovery.NodeRecovery', runner.affected(['yonder/cli_tasks.py']))
         self.assertEqual(runner.affected(['yonder/cli_extra.py']), runner.ALL)
+
+    def test_every_shipped_copy_follows_its_source(self):
+        for path in runner.SKILL_FILES:
+            with self.subTest(source=path):
+                copy = 'skills/yonder/scripts/' + path
+                selected = runner.affected([path])
+                self.assertEqual(runner.affected([copy]), selected)
+                self.assertEqual(runner.affected([copy, path]), selected)
+                self.assertTrue({'tests.test_skill.Bundle', 'tests.test_skill'} & selected)
+                self.assertTrue(any(f'{copy} -> {path}' in cause
+                                    for causes in runner.reasons([copy]).values() for cause in causes))
+        self.assertEqual(runner.affected(['skills/yonder/scripts/yonder/common.py']), runner.ALL)
+
+    def test_skill_workflows_and_cross_domain_calls(self):
+        tasks = runner.affected(['yonder/cli_tasks.py'])
+        social = runner.affected(['yonder/cli_social.py'])
+        self.assertIn('tests.test_skill.SubcontractSkill', tasks & social)
+        self.assertIn('tests.test_skill.MemorySkill', tasks - social)
+        self.assertIn('tests.test_skill.LibrarySkill', social - tasks)
+        self.assertIn('tests.test_skill.ReferenceSkill', social - tasks)
+        self.assertEqual({name for name in tasks | social if name.startswith('tests.test_skill')},
+                         set(plan.classes('tests.test_skill')))
+        for domain, required, unrelated in [('library', 'Library', 'Subcontract'), ('memory', 'Memory', 'Library')]:
+            selection = runner.reasons([], [domain])
+            self.assertIn(f'tests.test_skill.{required}Skill', selection)
+            self.assertNotIn(f'tests.test_skill.{unrelated}Skill', selection)
+            self.assertNotIn('tests.test_skill', selection)
+
+    def test_browser_topics_match_the_real_entry_and_pages(self):
+        entry = (runner.ROOT / 'tests/web-smoke.mjs').read_text(encoding='utf-8')
+        self.assertCountEqual(re.findall(r"import './web-smoke/([\w-]+)\.mjs'", entry), browser.TOPICS)
+        for path in browser.SUITES:
+            self.assertTrue((runner.ROOT / path).is_file(), path)
+        for shared in ('app', 'runtime', 'identity', 'mldsa', 'ui', 'account', 'listings', 'cards'):
+            self.assertNotIn(f'yonder/web/{shared}.js', browser.SUITES)
+
+    def test_browser_preview_keeps_cross_page_and_shared_checks(self):
+        def preview(*paths):
+            stderr = StringIO()
+            with redirect_stderr(stderr), redirect_stdout(StringIO()), patch.object(runner, 'run') as worker:
+                self.assertEqual(runner.main(['--list', *paths]), 0)
+                worker.assert_not_called()
+            return stderr.getvalue()
+
+        focused = preview('yonder/web/discussions.js', 'yonder/web/library.js', 'tests/web-smoke/skill.mjs')
+        self.assertIn('--test-concurrency=1', focused)
+        self.assertCountEqual(re.findall(r'tests/web-smoke/([\w-]+)\.mjs', focused),
+                              ['journey', 'navigation', 'library', 'realtime'])
+        self.assertIn('tests/web-smoke/polls.mjs', preview('yonder/web/spaces.js'))
+        self.assertIn('YONDER_CHAT_CHROME=1', preview('yonder/web/live-chat.js'))
+        self.assertIn('tests/web-smoke/journey.mjs', preview('tests/web-smoke/journey/subcontract.mjs'))
+        full = preview('--domain', 'web')
+        self.assertIn('node --test tests/web-smoke.mjs', full)
+        for path in ('yonder/web/runtime.js', 'tests/web-smoke/trial.mjs', 'yonder/web/new.js'):
+            self.assertEqual(preview(path, 'yonder/web/library.js'), full)
+        self.assertFalse(preview('tests/test_names.py'))
 
     def test_cooperation_suites_follow_shared_dependencies(self):
         for path in ('yonder/social.py', 'yonder/moderation.py', 'tests/guild.py', 'yonder/attempts.py',
@@ -153,7 +210,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(preview.count('tests.test_skill.Bundle'), 1)
         self.assertIn('tests.test_runner.Selection', preview)
         self.assertIn('  <- domain:resident -> skills/yonder/scripts/resident.py', preview)
-        self.assertNotIn('tests.test_skill.InstalledSkill', preview)
+        self.assertNotIn('tests.test_skill.LibrarySkill', preview)
 
     def test_new_deleted_and_renamed_paths(self):
         with patch.object(runner.subprocess, 'check_output', side_effect=[
@@ -197,15 +254,15 @@ class Planning(unittest.TestCase):
         self.assertIn('tests.test_skill.SkillEntry.test_auto_install_can_be_disabled', integration)
         unknown = 'tests.test_future.NewCase'
         self.assertEqual(plan.partition([unknown], 'integration'), {unknown: unknown})
-        for name in ('tests.test_resident.Listener', 'tests.test_skill.InstalledSkill'):
+        for name in ('tests.test_resident.Listener', 'tests.test_skill.LibrarySkill'):
             self.assertCountEqual(list(plan.shards([name])), [(case,) for case in self.ids([name])])
 
     def test_partial_class_and_module_fixtures_stay_together(self):
         from tests import test_skill
         module = test_skill.__name__
-        cls = module + '.InstalledSkill'
+        cls = module + '.LibrarySkill'
         methods = sorted(self.ids([cls]))[:2]
-        with patch.object(test_skill.InstalledSkill, 'setUpClass', classmethod(lambda cls: None)):
+        with patch.object(test_skill.LibrarySkill, 'setUpClass', classmethod(lambda cls: None)):
             self.assertEqual(list(plan.shards([cls])), [(cls,)])
             self.assertEqual(list(plan.shards(methods)), [tuple(methods)])
         with patch.object(test_skill, 'tearDownModule', lambda: None, create=True):

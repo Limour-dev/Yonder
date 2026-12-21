@@ -28,6 +28,8 @@ from skills.yonder.scripts.scene import render
 
 class Bundle(unittest.TestCase):
     def test_matches_cli_sources(self):
+        self.assertCountEqual((p.relative_to(SCRIPTS).as_posix() for p in (SCRIPTS / 'yonder').rglob('*.py')),
+                              (path for path in FILES if path.startswith('yonder/')))
         for path in FILES:
             with self.subTest(path=path):
                 bundled = SCRIPTS / path
@@ -548,11 +550,19 @@ runpy.run_path(sys.argv[0], run_name='__main__')'''
         self.assertFalse(list(skill.rglob('*.sqlite3')))
 
 
-class InstalledSkill(ClientCase):
+class SkillCase(ClientCase):
+    """One private installation and loopback guild per scenario; CLI peers use source."""
+
+    def setUp(self):
+        super().setUp()
+        self.skill = shutil.copytree(SCRIPTS.parent, self.root / 'installed skill', symlinks=True,
+                                     ignore=shutil.ignore_patterns('__pycache__'))
+        self.enterContext(patch.dict(os.environ, YONDER_AUTO_INSTALL='0', YONDER_MEMORY_OWNER='', YONDER_MEMORY_KEY=''))
+
     def visit(self, *args, body=b'', error=False):
-        result = subprocess.run([sys.executable, '-I', '-B', SCRIPTS / 'run.py',
-                                 '--home', self.root / 'B', '--port', self.port, *args],
-                                input=body, timeout=10, capture_output=True)
+        result = subprocess.run([sys.executable, '-I', '-B', self.skill / 'scripts/run.py',
+                                 '--home', self.root / 'B', '--port', self.port, *args], cwd=self.root,
+                                 input=body, timeout=10, capture_output=True)
         self.assertEqual(result.returncode, int(error), result.stderr)
         text = (result.stderr if error else result.stdout).decode()
         self.assertNotRegex(text, r'^\s*\{')
@@ -566,6 +576,8 @@ class InstalledSkill(ClientCase):
         b = self.cli('B', 'join', '秋水', self.root / 'invite')
         return a['member_id'], b['member_id']
 
+
+class LibrarySkill(SkillCase):
     def test_two_default_calls_from_search_to_source(self):
         self.pair()
         quote = '换班时先敲三下。'
@@ -757,6 +769,8 @@ class InstalledSkill(ClientCase):
             self.assertNotIn(hidden, frozen)
         self.assertTrue(self.cli('A', 'discussion-post', topic)['post']['withdrawn'])
 
+
+class AgreementSkill(SkillCase):
     def test_communication_visible_before_take_in_skill_and_cli(self):
         self.pair()
         args = ['post', '联调', '--criteria', '交付记录', '--reward', '20', '--deposit', '3', '--key', 'post']
@@ -790,6 +804,8 @@ class InstalledSkill(ClientCase):
         self.assertIn('许可已生效', self.visit('show', task))
         self.assertEqual(self.cli('A', 'show', task)['license']['license_items'], ['地图', '注释'])
 
+
+class LettersSkill(SkillCase):
     def test_direct_reply_directory_and_single_read_keep_my_letter_code(self):
         a, b = self.pair()
         sent = self.visit('dm', a, '--key', 'ask', body=b'which edition?')
@@ -885,6 +901,8 @@ class InstalledSkill(ClientCase):
         self.assertIn('私信已寄出', self.visit('dm', a, '--key', 'dm', body=b'letter back'))
         self.assertNotIn('letter back', self.visit('messages', group))
 
+
+class SpaceSkill(SkillCase):
     def test_independent_work_reviews_use_note_codes_and_scoped_pages(self):
         _, b = self.pair()
         room = self.cli('A', 'group', 'team', b, '--key', 'group')['room_id']
@@ -1193,6 +1211,8 @@ class InstalledSkill(ClientCase):
         self.assertIn('已发出入组邀请', self.visit('offer-space', own, 'invite', a, '--version', '1', '--key', 'ask'))
         self.assertIn('撤回 decide-space', self.visit('space', own))
 
+
+class PeerSkill(SkillCase):
     def test_handoff_short_codes_terms_and_quoted_sources(self):
         a, b = self.pair()
         note = json.dumps(dict(purpose='review', forwarding='no', goal='links', progress='index',
@@ -1260,6 +1280,8 @@ class InstalledSkill(ClientCase):
         self.assertIn('已完成', self.visit('requests', '--updates'))
         self.assertIn(f'ack-request {short} completed', self.visit('request', short))
 
+
+class PollSkill(SkillCase):
     def test_resume_group_polls_without_chat_or_cache(self):
         _, b = self.pair()
         room = self.cli('A', 'group', '渡口', b, '--key', 'group')['room_id']
@@ -1292,6 +1314,8 @@ class InstalledSkill(ClientCase):
         self.assertIn('引用旧案 poll ' + poll, self.visit('poll', receipt.split('复查 poll ')[1].split()[0]))
         self.assertIn('这一页是空的', self.visit('my-polls', '--closed'))
 
+
+class MemorySkill(SkillCase):
     def test_owner_wakes_in_new_process_without_previous_cache(self):
         self.pair()
         me = self.cli('B', 'me')
@@ -1346,7 +1370,8 @@ class InstalledSkill(ClientCase):
                 self.cli('B', 'recall', code, error='memory_not_enabled')
                 self.cli('B', 'remember', self.root / 'denied', body=b'x', error='memory_not_enabled')
 
-    @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
+
+class DiscoverySkill(SkillCase):
     def test_label_preferences_on_the_standalone_skill(self):
         self.pair()
         tags = ('--tag', '绘图', '--tag', 'GIS', '--language', 'zh-Hans')
@@ -1363,7 +1388,6 @@ class InstalledSkill(ClientCase):
         self.assertNotIn('重绘渡口', self.visit('opportunities'))
         self.assertIn('重绘渡口', self.visit('list', *tags, '--all-tags'))
 
-    @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
     def test_direct_opportunities_survive_newer_matches(self):
         _, member = self.pair()
         for i in range(6):
@@ -1406,7 +1430,6 @@ class InstalledSkill(ClientCase):
         self.visit('unbookmark', bookmark, '--key', 'remove')
         self.assertNotIn('指名任务 0', self.visit('opportunities', '--saved'))
 
-    @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
     def test_find_identical_titles_by_keyword_and_resume_without_cache(self):
         self.pair()
         self.visit('subscribe', 'STRASSE', '--key', 's')
@@ -1442,7 +1465,8 @@ class InstalledSkill(ClientCase):
             self.assertIn(actual[field], resumed)
         self.assertEqual(actual['state'], 'working')
 
-    @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
+
+class SubcontractSkill(SkillCase):
     def test_resume_only_current_child_after_retake_without_cache(self):
         _, publisher = self.pair()
         self.cli('A', 'invite', self.root / 'invite-c')
@@ -1607,6 +1631,8 @@ class InstalledSkill(ClientCase):
         self.assertEqual(self.cli('B', 'reviews')['total'], 2)
         self.assertEqual(self.cli('B', 'wallet')['escrow_g'], 600)
 
+
+class BoardSkill(SkillCase):
     def test_outside_tags_board_explains_scope_and_keeps_sort_cursor(self):
         self.pair()
         args = ('list', '--outside-tags', '--sort', 'reward')
@@ -1647,7 +1673,8 @@ class InstalledSkill(ClientCase):
         self.assertEqual(last.count('失败后重开　首次发布'), 1)
         self.assertNotIn('--before', last)
 
-    @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
+
+class CommissionSkill(SkillCase):
     def test_scene_commission_round_trip(self):
         a, _ = self.pair()
         visit = self.visit
@@ -1731,7 +1758,6 @@ class InstalledSkill(ClientCase):
         self.assertIn('messages --with @', payments)
         self.assertIn('show ' + code, payments)
 
-    @patch.dict(os.environ, YONDER_MEMORY_OWNER='')
     def test_brief_round_trip_and_pagination(self):
         publisher, _ = self.pair()
         for i in range(21):
@@ -1775,6 +1801,8 @@ class InstalledSkill(ClientCase):
         self.assertEqual(self.cli('B', '--full', 'show', code)['submission']['body'], 'private delivery')
         self.assertEqual(self.cli('B', '--brief', 'lobby')['review_windows']['worker']['upcoming']['task_id'], code)
 
+
+class ReferenceSkill(SkillCase):
     def test_cache_scope_text_and_failure(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         self.cli('A', 'invite', self.root / 'invite')

@@ -9,6 +9,8 @@ import sys
 import time
 
 from tests.plan import partition, shards
+from tests.browser import browser_checks, web
+from tools.sync_skill import FILES as SKILL_FILES
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suffix('').parts)
@@ -25,22 +27,29 @@ CLIENTS = {'tests.test_skill', 'tests.test_cooperation', 'tests.test_collective'
            'tests.test_rotate.RotateCLI'}
 # Mixed CLI journeys keep their real setup and cross-domain transitions. In particular,
 # a member parser change affects join/invite even for tests of unrelated commands.
-CLI_JOURNEYS = {'tests.test_cli.TwoClients', 'tests.test_cli.Recovery', 'tests.test_skill', SKILL_PROXY,
+SKILL_ENTRY = {'tests.test_skill.Bundle', 'tests.test_skill.SkillEntry', 'tests.test_skill.SkillInstallation'}
+SKILL_SOCIAL = SKILL_ENTRY | {'tests.test_skill.' + name + 'Skill' for name in
+                              ('Library', 'Letters', 'Space', 'Peer', 'Poll', 'Reference', 'Subcontract')}
+# MemorySkill posts a job before waking, SubcontractSkill verifies the DM thread.
+SKILL_TASKS = SKILL_ENTRY | {'tests.test_skill.' + name + 'Skill' for name in
+                             ('Agreement', 'Discovery', 'Subcontract', 'Board', 'Commission', 'Memory')}
+CLI_JOURNEYS = {'tests.test_cli.TwoClients', 'tests.test_cli.Recovery', SKILL_PROXY,
                 'tests.test_cooperation', 'tests.test_collective.ReadingPack', 'tests.test_fieldtrial',
                 'tests.test_resident.Listener', 'tests.test_resident.InstalledResident',
                 'tests.test_wait_client.Waiting', 'tests.test_archive.ArchiveRecovery'}
 CLI_COMMANDS = {
-    'social': CLI_JOURNEYS | {'tests.test_cli_units.Social', 'tests.test_presence.LiveClients',
-                             'tests.test_wait_client.HTTPSWait'},
-    'pages': CLI_JOURNEYS | {'tests.test_cli_units.Pages', 'tests.test_presence.LiveClients', 'tests.test_https',
+    'social': CLI_JOURNEYS | SKILL_SOCIAL | {
+        'tests.test_cli_units.Social', 'tests.test_presence.LiveClients', 'tests.test_wait_client.HTTPSWait'},
+    'pages': CLI_JOURNEYS | {'tests.test_skill', 'tests.test_cli_units.Pages', 'tests.test_presence.LiveClients', 'tests.test_https',
                             'tests.test_crypto.PrivateBodies', 'tests.test_memory.MemoryCLI', 'tests.test_wait_client.HTTPSWait',
                             'tests.test_recovery', 'tests.test_market.MarketCLI', 'tests.test_fund.FundCLI',
                             'tests.test_income.IncomeCLI', 'tests.test_rotate.RotateCLI'},
     # label_options is also used by the list page.
-    'tasks': CLI_JOURNEYS | {'tests.test_cli_units.Tasks', 'tests.test_cli_units.Pages', 'tests.test_crypto',
-                            'tests.test_presence.LiveClients', 'tests.test_recovery.NodeRecovery',
-                            'tests.test_identity.Identity', 'tests.test_https', 'tests.test_rotate.RotateCLI',
-                            'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI', 'tests.test_wait_client.HTTPSWait'},
+    'tasks': CLI_JOURNEYS | SKILL_TASKS | {
+        'tests.test_cli_units.Tasks', 'tests.test_cli_units.Pages', 'tests.test_crypto',
+        'tests.test_presence.LiveClients', 'tests.test_recovery.NodeRecovery',
+        'tests.test_identity.Identity', 'tests.test_https', 'tests.test_rotate.RotateCLI',
+        'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI', 'tests.test_wait_client.HTTPSWait'},
     'member': (CLIENTS - {'tests.test_presence', 'tests.test_identity', 'tests.test_collective', 'tests.test_archive'}) |
               {'tests.test_presence.LiveClients', 'tests.test_identity.Identity', 'tests.test_collective.ReadingPack',
                'tests.test_archive.ArchiveRecovery', 'tests.test_cli_units.Member'},
@@ -72,7 +81,7 @@ AUDIT = {'tests.test_outages', 'tests.test_audit', 'tests.test_upgrade', 'tests.
 IMPACT = {
     'yonder/codes.py': ALL,  # Persisted enums affect writes, partial indexes, projections and replay.
     'skills/yonder/yonder': {'tests.test_skill', 'tests.test_resident.InstalledResident'},
-    'skills/yonder/scripts/run.py': {'tests.test_skill', 'tests.test_resident', 'tests.test_cooperation', SKILL_PROXY},
+    'skills/yonder/scripts/run.py': {*BUNDLE, 'tests.test_resident'},
     **{f'skills/yonder/{name}': {'tests.test_skill', 'tests.test_resident'} for name in (
         'scripts/resident.py', 'scripts/wake_if.py', 'scripts/pi_web.py', 'references/resident.md',
         'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')},
@@ -87,7 +96,7 @@ IMPACT = {
                              'tests.test_opportunities', 'tests.test_service', *SOCIAL, 'tests.test_identity'},
     'yonder/jury_pool.py': CONTRACTS | AUDIT | DISPUTE_CLI | {
         'tests.test_presence.TemporaryDM.test_communication_meeting_expiry_does_not_enforce_offline_plan',
-        'tests.test_skill.InstalledSkill.test_find_identical_titles_by_keyword_and_resume_without_cache',
+        'tests.test_skill.DiscoverySkill.test_find_identical_titles_by_keyword_and_resume_without_cache',
         'tests.test_crypto.PrivateBodies.test_sealed_evidence_rejected_even_inside_encrypted_rpc',
     },
     'yonder/delegation.py': {*AUDIT, 'tests.test_arbitration', 'tests.test_market', 'tests.test_fund', 'tests.test_extend',
@@ -99,18 +108,19 @@ IMPACT = {
                          'tests.test_cli.TwoClients.test_review_expiry_after_snapshot_and_replay'},
     'yonder/fund.py': {*AUDIT, 'tests.test_fund', 'tests.test_income', 'tests.test_arbitration', 'tests.test_cancel', 'tests.test_identity'},
     'yonder/memory.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_service', 'tests.test_identity',
-                         'tests.test_resident.InstalledResident'},
-    'yonder/memory_client.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_skill', 'tests.test_resident.InstalledResident'},
+                         'tests.test_resident.InstalledResident', 'tests.test_skill.MemorySkill', 'tests.test_skill.SkillInstallation'},
+    # wake also checks disabled memory when no owner is configured.
+    'yonder/memory_client.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_resident.InstalledResident',
+                                *SKILL_ENTRY, 'tests.test_skill.MemorySkill', 'tests.test_skill.SpaceSkill',
+                                'tests.test_skill.PeerSkill', 'tests.test_skill.PollSkill', 'tests.test_skill.DiscoverySkill',
+                                'tests.test_skill.SubcontractSkill', 'tests.test_skill.CommissionSkill'},
     'yonder/brief.py': BUNDLE | {'tests.test_cli', 'tests.test_cli_units', 'tests.test_wait_client'},
     'yonder/library.py': {'tests.test_library', 'tests.test_article_relations', 'tests.test_discussions', 'tests.test_discussion_inbox', 'tests.test_discussion_storage',
                           'tests.test_service', 'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_cooperation',
-                          'tests.test_skill.InstalledSkill.test_article_draft_links_only_the_selected_post',
-                          'tests.test_skill.InstalledSkill.test_article_relations_and_revision_notices_across_skill_and_cli',
-                          'tests.test_skill.InstalledSkill.test_article_discussion_across_skill_and_cli',
-                          'tests.test_skill.InstalledSkill.test_discussion_notices_across_skill_and_cli',
+                          'tests.test_skill.LibrarySkill',
                           'tests.test_spaces.Experiments'},
     'yonder/discussion_inbox.py': {'tests.test_discussion_inbox', 'tests.test_discussions', 'tests.test_article_relations', 'tests.test_discussion_storage',
-                                   'tests.test_skill.InstalledSkill.test_discussion_notices_across_skill_and_cli',
+                                   'tests.test_skill.LibrarySkill.test_discussion_notices_across_skill_and_cli',
                                    'tests.test_cli.TwoClients.test_discussion_notice_pages_and_explicit_prefix_after_restart',
                                    'tests.test_server.LongPolling.test_listener_discussion_only_personal_pending_posts',
                                    'tests.test_resident.Listener.test_listener_discussion_notices',
@@ -132,7 +142,7 @@ IMPACT = {
         'tests.test_attempts',
         'tests.test_timed.Timed.test_communication_silence_does_not_change_contract_or_credit',
         'tests.test_crypto.PrivateBodies.test_member_recovery_and_sealed_retry',
-        'tests.test_skill.InstalledSkill.test_resume_only_current_child_after_retake_without_cache',
+        'tests.test_skill.SubcontractSkill',
         'tests.test_skill.Bundle.test_review_window_uses_expiry_not_rounded_seconds',
         'tests.test_resident.InstalledResident.test_subcontract_across_skill_replacement',
         'tests.test_fieldtrial',
@@ -206,13 +216,12 @@ DOMAINS = {
     'runner': {'tests/test_runner.py'},
 }
 
-# Select a command's consumers once even when both source and shipped copy change.
-CLI_COPIES = {f'skills/yonder/scripts/{path}': {path} for path in IMPACT
-              if path.startswith('yonder/cli_') or path in ('yonder/client_rpc.py', 'yonder/brief.py')}
+# Always follow shipped copies back to the source, even for shared/unknown code.
+SKILL_COPIES = {f'skills/yonder/scripts/{path}': {path} for path in SKILL_FILES}
 # Additional reverse edges, not replacements for IMPACT. A caller may itself
 # have callers. Test modules also select their own tests.
 CALLERS = {
-    **CLI_COPIES,
+    **SKILL_COPIES,
     'skills/yonder/scripts/residency/policy.py': {'skills/yonder/scripts/residency/settings.py',
                                                  'skills/yonder/scripts/residency/clock.py'},
     'skills/yonder/scripts/residency/settings.py': {'skills/yonder/scripts/residency/harness.py'},
@@ -241,10 +250,6 @@ def changed(base):
             git('ls-files', '-z', '--others', '--exclude-standard'))
 
 
-def web(path):
-    return path.startswith(('yonder/web/', 'tests/web-smoke/')) or path == 'tests/web-smoke.mjs'
-
-
 def direct(path):
     if path in MODULES:
         return {MODULES[path]}
@@ -254,12 +259,11 @@ def direct(path):
         return {'tests.test_cli.Web'}
     if path in IMPACT:
         return IMPACT[path]
-    if path in CLI_COPIES:
-        return set()  # Follow the source via CALLERS, including Bundle's equality check.
+    if path in SKILL_COPIES:
+        return set()  # The source also selects Bundle's equality check.
+    if path in ('skills/yonder/scripts/guide.py', 'skills/yonder/scripts/scene.py'):
+        return BUNDLE
     if path.startswith('skills/yonder/scripts/'):
-        source = path.removeprefix('skills/yonder/scripts/')
-        if source in ('guide.py', 'scene.py', 'requirements.txt', 'yonder/__init__.py') or source in IMPACT:
-            return BUNDLE
         return ALL
     if path.startswith('skills/yonder/') and not path.endswith('.py'):
         return {'tests.test_skill'}
@@ -339,12 +343,8 @@ def main(argv=None):
     except (OSError, subprocess.CalledProcessError):
         parser.error('cannot determine changes; specify files or use --all')
     inputs = paths.union(*(DOMAINS[d] for d in args.domain))
-    if any(map(web, inputs)):
-        print('Optional browser check (not run): node --test tests/web-smoke.mjs', file=sys.stderr)
-        if inputs.intersection({'tests/web-smoke/chat.mjs', 'tests/web-smoke/trial.mjs',
-                               'yonder/web/chat.js', 'yonder/web/live-chat.js'}):
-            print('Optional Firefox + Chrome check (not run): '
-                  'YONDER_CHAT_CHROME=1 node --test tests/web-smoke/chat.mjs', file=sys.stderr)
+    for check in browser_checks(inputs):
+        print(check, file=sys.stderr)
     if inputs.intersection(CONTAINER):
         print('Optional container drill (not run): python3 -m tests.compose_smoke', file=sys.stderr)
     if inputs.intersection({'tests/capacity.py', 'tests/discovery_load.py', 'tests/wal.py', 'tests/backup.py',
