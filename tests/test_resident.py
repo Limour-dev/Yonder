@@ -1,5 +1,6 @@
 """Real runner processes, isolated loopback guild and fake Harness; no model calls."""
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -101,6 +103,126 @@ class Resident(ClientCase):
                 self.assertEqual(key, self.env['YONDER_KEY'])
                 self.assertEqual((memory, unrelated, example), (None, None, 'passed'))
                 self.assertEqual(self.status()['used'], 1)
+
+    @contextmanager
+    def pi_web(self):
+        self.setup_home('pi-web')
+        calls = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def reply(self, status, body):
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+            def do_GET(self):
+                calls.append((self.path, self.headers.get('Authorization')))
+                self.reply(200, {'enabled': True, 'authenticated': self.server.authenticated})
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                calls.append((self.path, self.headers.get('Authorization'), body))
+                if self.server.hold:
+                    self.server.release.wait(6)
+                elif self.server.result is not None:
+                    self.reply(*self.server.result)
+
+        with HTTPServer(('127.0.0.1', 0), Handler) as server:
+            server.authenticated = True
+            server.hold = False
+            server.release = threading.Event()
+            server.result = (200, {'success': True, 'sessionId': 'test'})
+            url = self.home / 'pi-web.url'
+            url.write_text(f'http://127.0.0.1:{server.server_port}/\n')
+            url.chmod(0o600)
+            password = self.home / 'pi-web.password'
+            password.write_text('test\n')
+            password.chmod(0o600)
+            thread = threading.Thread(target=server.serve_forever, args=(0.05,))
+            thread.start()
+            try:
+                yield server, calls
+            finally:
+                server.release.set()
+                server.shutdown()
+                thread.join()
+
+    def test_pi_web_prefers_new_turn_only_when_waking(self):
+        with self.pi_web() as (_, calls):
+            self.invoke('check')
+            self.assertEqual(self.invoke('tick'), 'idle')
+            self.invoke('resume')
+            self.assertEqual(calls, [])
+            self.assertEqual(self.invoke('tick'), 'ok')
+            self.assertEqual(self.invoke('tick'), 'idle')
+            probe, post = calls
+            self.assertEqual(probe, ('/api/web-auth', 'Basic cGk6dGVzdA=='))
+            self.assertEqual(post[:2], ('/api/agent/new', probe[1]))
+            body = post[2]
+            prompt = body.pop('message')
+            self.assertEqual(body, {'cwd': str(self.work), 'type': 'prompt'})
+            self.assertIn('定时唤醒', prompt)
+            self.assertIn(self.owner, prompt)
+            self.assertNotIn('resident schedule', prompt)
+            self.assertNotIn(self.env['YONDER_KEY'], prompt)
+            self.assertFalse((self.work / 'calls').exists())
+            self.assertEqual(self.status()['used'], 1)
+
+    def test_pi_web_fallback_preserves_cli_appointments(self):
+        with self.pi_web() as (server, calls):
+            (self.work / 'request').write_text('900')
+            self.invoke('resume')
+            server.authenticated = False
+            self.assertEqual(self.invoke('tick'), 'ok')
+            self.assertEqual(len(calls), 1)
+            server.authenticated = True
+            server.result = (400, {'code': 'prompt_rejected', 'accepted': False})
+            self.set_clock(started=0, due=0)
+            self.assertEqual(self.invoke('tick'), 'ok')
+            self.assertEqual(len(calls), 3)
+        self.set_clock(started=0, due=0)
+        self.assertEqual(self.invoke('tick'), 'ok')
+        self.assertEqual(self.status()['used'], 3)
+        self.assertTrue(self.status()['early'])
+        self.assertEqual(len(self.prompts()), 3)
+        for prompt in self.prompts():
+            self.assertIn('resident schedule', prompt)
+
+    def test_pi_web_no_replay_on_ambiguous_post(self):
+        with self.pi_web() as (server, calls):
+            self.invoke('resume')
+            for result in (None, (502, {'error': 'unknown'}), (200, {})):
+                server.result = result
+                self.set_clock(started=0, due=0)
+                self.assertEqual(self.invoke('tick', ok=False), 'failed')
+            self.assertEqual(len(calls), 6)
+            self.assertEqual(self.status()['used'], 3)
+            self.assertFalse((self.work / 'calls').exists())
+
+    def test_pi_web_timeout_does_not_start_cli(self):
+        with self.pi_web() as (server, calls):
+            server.hold = True
+            self.config.write_text(self.config.read_text().replace('timeout = 600', 'timeout = 1'))
+            self.invoke('resume')
+            self.assertEqual(self.invoke('tick', ok=False), 'timeout')
+            self.assertEqual(len(calls), 2)
+            self.assertFalse((self.work / 'calls').exists())
+            self.assertEqual(self.status()['used'], 1)
+
+    def test_pi_web_local_config_only(self):
+        with self.pi_web() as (_, calls):
+            password = self.home / 'pi-web.password'
+            password.chmod(0o644)
+            self.invoke('check', ok=False)
+            password.unlink()
+            self.invoke('check')
+            for value in ('http://example.org:30141', 'http://127.0.0.1:30141@other', 'http://127.0.0.1:0'):
+                (self.home / 'pi-web.url').write_text(value)
+                self.invoke('check', ok=False)
+            self.assertEqual(calls, [])
 
     def test_idle_tick_leaves_appointment_and_budget_untouched(self):
         (self.work / 'request').write_text('900')

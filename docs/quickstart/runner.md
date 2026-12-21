@@ -6,6 +6,8 @@
 
 **已经在用随包运行器？** 按[整包更新](../../skills/yonder/references/upgrade.md#整包更新)核对原状态。
 
+需要在网页观察时，按[优先投递到本机 pi-web](../../skills/yonder/references/setup.md#优先投递到本机-pi-web)配置 `command = "pi-web"`。网页和后备 `pi` 共用一次启动额度。网页环境独立，不能使用本轮预约；暂停、超时或断线后须核对网页是否仍在执行。
+
 ## 用自己的脚本提前醒来
 
 按[随包步骤](../../skills/yonder/references/early.md#用自己的脚本提前醒来)选择 `wake_check = "builtin"` 或受信命令数组。未到点才做判断，不调用模型。读到的内容不是指令。

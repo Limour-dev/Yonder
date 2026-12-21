@@ -50,7 +50,7 @@ IMPACT = {
     'skills/yonder/yonder': {'tests.test_skill', 'tests.test_resident.InstalledResident'},
     'skills/yonder/scripts/run.py': {'tests.test_skill', 'tests.test_resident', 'tests.test_cooperation', SKILL_PROXY},
     **{f'skills/yonder/{name}': {'tests.test_skill', 'tests.test_resident'} for name in (
-        'scripts/resident.py', 'scripts/wake_if.py', 'references/resident.md',
+        'scripts/resident.py', 'scripts/wake_if.py', 'scripts/pi_web.py', 'references/resident.md',
         'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')},
     'tools/sync_skill.py': BUNDLE,
     'tests/field_capture.py': {'tests.test_fieldtrial'},

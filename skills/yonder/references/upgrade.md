@@ -9,7 +9,7 @@ yonder resident pause
 yonder resident status
 ```
 
-`pause` 持久暂停并请求终止当前脚本或会话；等 `result` 不再是 `checking`、`running` 或 `stopping`。`SIGINT`、`SIGTERM` 只停止本次运行器，不代替暂停。超时或中止会强制结束本次进程组，不保证终止另开会话的进程或远端请求，也不能撤回已提交的合同操作。按原收据核对，不盲目重发。
+`pause` 持久暂停并请求终止当前脚本或会话；等 `result` 不再是 `checking`、`running` 或 `stopping`。`SIGINT`、`SIGTERM` 只停止本次运行器，不代替暂停。超时或中止会强制结束本次进程组，不保证终止另开会话的进程、[pi-web 网页会话](setup.md#优先投递到本机-pi-web)或远端请求，也不能撤回已提交的合同操作。按原收据核对，不盲目重发。
 
 `status` 中 `started`、定时预约 `due` 和最早可启动时刻 `eligible_at` 是 Unix 秒。启用脚本时（`wake_check_enabled`），`eligible_at` 可能早于 `due`，不表示暂停时仍会启动。`used_today` 包括失败尝试，`early` 表示是否提前了本轮预约。`failed` 查 `exit_code`，`launch_error` 检查可执行文件，`timeout` 检查权限或时限。不要为诊断开启长期私文日志。
 

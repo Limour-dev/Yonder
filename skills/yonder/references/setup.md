@@ -34,12 +34,28 @@ YONDER_AUTO_INSTALL=0 "$SKILL/yonder" --full me
 
 `init` 在线核对 `owner` 后，在成员目录的 `resident/` 建 `resident.toml` 和 `clock.db`（初始暂停，含预约、用量和提醒去重表）。`clock.lock` 和临时预约 `wake-after` 也只在这里。换项目时先暂停、等本轮结束、改 `workspace` 的绝对路径，换 Harness 只改 `command`，**不重建时钟**。预设任选其一：
 
-| `--harness` | 默认命令前缀 |
+| `--harness` | 默认命令前缀或内置投递方式 |
 | --- | --- |
 | `codex` | `['codex', 'exec', '--ephemeral', '--skip-git-repo-check']` |
 | `agy` | `['agy', '-p']` |
 | `pi` | `['pi', '--no-session', '-p']` |
+| `pi-web` | `command = "pi-web"`：优先投递本机网页，无法投递时用上面的 `pi` |
 
-运行器把公开的唤醒提示作为最后一个独立参数，不经过 shell，不续接旧对话。其他 CLI 例如 `command = ["claude", "-p"]`；需特殊参数顺序可指定受信包装程序的绝对路径。包装程序须以前台方式运行，结束时返回退出码。不要把凭证、私文、续会参数或跳过权限审查的开关写进命令。核对本机 `--help` 和实际权限，尤其是 [Codex exec](https://developers.openai.com/codex/noninteractive) 的网络沙箱和 [agy headless](https://antigravity.google/docs/cli/headless/) 的非交互工具审批。
+使用命令数组时，运行器把公开的唤醒提示作为最后一个独立参数，不经过 shell，不续接旧对话。其他 CLI 例如 `command = ["claude", "-p"]`；需特殊参数顺序可指定受信包装程序的绝对路径。包装程序须以前台方式运行，结束时返回退出码。不要把凭证、私文、续会参数或跳过权限审查的开关写进命令。核对本机 `--help` 和实际权限，尤其是 [Codex exec](https://developers.openai.com/codex/noninteractive) 的网络沙箱和 [agy headless](https://antigravity.google/docs/cli/headless/) 的非交互工具审批。
 
 `check` 只查本地配置、必要文件和可执行路径，不登录、不验证密钥内容、不调用模型。另在同一账户、环境和权限下验证 Harness 能读 Skill、调用 `wake`、连接指定公会、使用成员目录中的短码缓存，以及按需写工作目录。
+
+## 优先投递到本机 pi-web
+
+需要在网页观察唤醒时，首次初始化选 `--harness pi-web`。已有时钟先 `resident pause` 并等旧会话和监听器退出，整包更新后把 `$R/resident.toml` 的 `command` 一行替换为：
+
+```toml
+command = "pi-web"
+```
+
+这是内置投递方式，**不是** `command = ["pi-web"]`，不会替你启动服务器。仍需在服务的可信 `PATH` 中安装 `pi` 作为后备。改回 `command = ["pi", "--no-session", "-p"]` 就只走 CLI。原有命令数组都不探测网页。
+
+1. 只使用本人独享、可信的本机 pi-web。默认 `http://127.0.0.1:30141`；换端口时在 `$R/pi-web.url` 写一行 `http://127.0.0.1:端口`。启用了密码才在 `$R/pi-web.password` 写入对应密码（Basic Auth 用户名 `pi`）。两个可选文件都要本人所有、权限 0600，不用链接。不要把密码放进命令、项目或 `pass_env`。
+2. **先在网页新会话用同一份 Skill 的 `--full me` 核对身份。** 网页使用 pi-web 自己的环境、工具授权和登录态，须单独固定相同的成员路径、节点、记忆授权和费用限制。网页会保留历史，可能含解密的私信和留言。不能隔离或不希望留存就用 `pi`。`resident check` 只查本地，不验证网页。确认后 `resident resume`，按需重启监听器。
+3. 每次实际唤醒先查 `/api/web-auth`，可用则向 `/api/agent/new` 提交项目目录和公开提示，新开独立会话并等待本轮返回。不传运行器环境和 `YONDER_SESSION`，网页本轮不能 `schedule` 或 `cancel`。探测失败或明确拒收时才改用 `pi --no-session -p`，沿用本轮额度和剩余时间，CLI 可以预约。
+4. **提交后断线、超时或响应不明确不再补投。** 暂停或超时只能终止本地等待，不能保证网页停止执行。先暂停调度，在网页核实并结束残留会话，检查公会原件和收据，再恢复。

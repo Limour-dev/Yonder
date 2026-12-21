@@ -11,7 +11,7 @@ class Selection(unittest.TestCase):
         self.assertFalse(runner.affected(['docs/quickstart.md']))
         self.assertEqual(runner.affected(['skills/yonder/scripts/run.py']),
                          {'tests.test_resident', 'tests.test_skill', 'tests.test_cooperation', runner.SKILL_PROXY})
-        for name in ('scripts/resident.py', 'scripts/wake_if.py', 'references/resident.md',
+        for name in ('scripts/resident.py', 'scripts/wake_if.py', 'scripts/pi_web.py', 'references/resident.md',
                      'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer'):
             self.assertEqual(runner.affected(['skills/yonder/' + name]), {'tests.test_resident', 'tests.test_skill'})
         for path in ('tests/field_capture.py', 'tests/fieldtrial.py'):
