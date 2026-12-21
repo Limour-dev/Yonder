@@ -128,6 +128,11 @@ def outcome(poll, yes, no, abstain):
     return 'passed' if yes > no else 'rejected'
 
 
+def first_pending(db, actor, now):
+    sql = 'SELECT p.poll_id,p.closes_at' + VISIBLE + PENDING + ' ORDER BY p.closes_at,p.poll_id LIMIT 1'
+    return dict(db.execute(sql, (actor, now)).fetchone())
+
+
 def pending_count(db, actor, now):
     return db.execute('SELECT count(*)' + VISIBLE + PENDING, (actor, now)).fetchone()[0]
 

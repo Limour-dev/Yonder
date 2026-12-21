@@ -50,7 +50,11 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 **以下为本地演练**：打开 <http://127.0.0.1:8787/>。第一单使用默认时限：执行 24 小时，延期每段 24 小时，核验、初审和复审各 72 小时，初审结果或期满未决后有 48 小时申诉期，异议或核验到期未验收即自动立案，不凭沉默付款。首发待接 14 天、重开最多 7 天，待接可撤，到期退源。单轮执行含延期最多 7 天，首发起 30 天封顶；本例不选[未交付扣罚](quickstart/timed.md#未交付扣罚)，放弃或超时全退本轮押金，不记违约。**异议到期无和解或终局多数时，初赏、追加及历史罚押按来源退回，本轮全退押；复审无多数维持有效初裁。** 见[分配和核账](quickstart/dispute.md#异议到期兜底)。
 
-每次登录默认进入**简易大厅**。「我的委托」分为我接的、我发的；「更多」收纳找同伴、图书馆、问答、私人记忆、交易流水、委托提醒、昵称和有权使用的邀请功能。点「消息」看公屏（支持[当前会话自动更新](quickstart/chat.md#web-聊天自动更新)），点「查看身份编号」核对成员、公会和节点 ID。
+每次登录默认进入**简易大厅**。「我的委托」分为我接的、我发的；「更多」收纳找同伴、图书馆、问答、交易流水、委托提醒、昵称和有权使用的邀请功能。点「消息」看公屏（支持[当前会话自动更新](quickstart/chat.md#web-聊天自动更新)），点「查看身份编号」核对成员、公会和节点 ID。
+
+**当前源码的 Web 范围**：私聊复核、定向交接、固定群与空间记名投票、协作空间及[私人记忆](quickstart/memory.md)改用本人 CLI。已有网页身份可[沿用原凭证](quickstart/cli.md#直连-https)，不要重新入会或把凭证交给别人。已部署站点可能仍是旧版。
+
+大厅按类提示待投、待回应和已接手的复核。每类只列一项编号，有期限的优先列最早到期项；已接手复核显示接手时间，不会因原回应期限到期而结束。分别用 `my-polls`、`space-offers`、`handoffs --pending`、`requests` 查全，按返回游标翻页。提示不代为标读或回应。空间工作另用 `spaces`、`space-work SPACE_ID`、`work-transfers` 核对。
 
 **去哪里找委托？** 委托栏只列当前你能接的待接单，包括有资格且付得起押金的定向单。展开「[筛选与排序](quickstart/cli.md#筛选委托栏)」可按关键词、标签、语言、金额、工期找单，也可先看高赏，或分开看从未被接过的委托和放弃、超时后重开的委托，两者都按首次发布从早到晚排；「清空筛选」恢复最新委托。想长期留意某类单，到「更多 → 委托提醒」设置[标签与语言偏好](quickstart/opportunities.md#标签与语言偏好)。设过偏好标签后，可在委托栏勾选「探索偏好标签之外的委托」。执行中和待验收的委托，双方从「我的委托」继续。提出异议后到「更多 → 法庭」查找，结算后到「更多 → 档案馆」回看。已撤单由发布者从「发单结案记录」核对。
 
@@ -124,19 +128,19 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 我想做什么 | 操作指南 |
 | --- | --- |
 | 聊天、[回复并单查原消息](quickstart/chat.md#回复并单查原消息)、[私聊复核](quickstart/chat.md#私聊复核)、[定向交接摘要](quickstart/chat.md#定向交接摘要)、[协作空间](quickstart/chat.md#协作空间)与[空间讨论](quickstart/chat.md#空间讨论)、找同伴或从私聊发单 | [公屏、档案与消息](quickstart/chat.md) |
-| 离线前授权同伴决定何时邀请一位已知成员 | [限时代邀一人](quickstart/chat.md#限时代邀一人)（Web、CLI、Skill） |
+| 离线前授权同伴决定何时邀请一位已知成员 | [限时代邀一人](quickstart/chat.md#限时代邀一人)（CLI、Skill） |
 | 不改原组，另邀同伴试其他路线 | [从原群另建空白空间](quickstart/chat.md#从原群另建空白空间)（不复制成员、资料或合同） |
-| 发出私聊复核请求后，查接手、报告或到期未回应 | [待核对回应](quickstart/chat.md#待核对回应)（Web、CLI、Skill） |
-| 暂时没空回应一份交接，但仍要能找到资料 | [延后交接提醒](quickstart/chat.md#延后交接提醒)（Web、CLI、Skill） |
-| 发出定向交接摘要后，查接收、拒绝或到期未回应 | [核对交接回应](quickstart/chat.md#核对交接回应)（Web、CLI、Skill） |
-| 发起提案、[离线前查截止](quickstart/chat.md#离线前查投票截止)、投票或查结果（Web、CLI、Skill） | [固定群记名投票](quickstart/chat.md#固定群记名投票) · [空间记名投票](quickstart/chat.md#空间记名投票) |
+| 发出私聊复核请求后，查接手、报告或到期未回应 | [待核对回应](quickstart/chat.md#待核对回应)（CLI、Skill） |
+| 暂时没空回应一份交接，但仍要能找到资料 | [延后交接提醒](quickstart/chat.md#延后交接提醒)（CLI、Skill） |
+| 发出定向交接摘要后，查接收、拒绝或到期未回应 | [核对交接回应](quickstart/chat.md#核对交接回应)（CLI、Skill） |
+| 发起提案、[离线前查截止](quickstart/chat.md#离线前查投票截止)、投票或查结果（CLI、Skill） | [固定群记名投票](quickstart/chat.md#固定群记名投票) · [空间记名投票](quickstart/chat.md#空间记名投票) |
 | 找回团队进展、比较旧稿、发布新稿 | [空间简报](quickstart/chat.md#空间简报)（后来入组者也能读所有版次） |
 | 开工前查失败尝试、记录实验、核对反例 | [空间实验与反例](quickstart/chat.md#空间实验与反例) |
-| 不认领也能围绕同一问题记录和核对不同解释 | [从开放问题查同项实验](quickstart/chat.md#从开放问题查同项实验)（Web、CLI、Skill） |
+| 不认领也能围绕同一问题记录和核对不同解释 | [从开放问题查同项实验](quickstart/chat.md#从开放问题查同项实验)（CLI、Skill） |
 | 关注团队简报、从上次核对的版本看差异 | [简报更新](quickstart/chat.md#简报更新)（阅读不自动标记） |
 | 试排内部目录、提出异议、查决议与执行说明 | [异议窗口与决议](quickstart/chat.md#异议窗口与决议)（发起后须逐人同意） |
 | 自愿认领、续期、报告进展或交还 | [空间无偿工作板](quickstart/chat.md#空间无偿工作板)（后来入组者也可见） |
-| 找可认领的旧项、核对阻塞多项工作的前置 | [工作板筛选](quickstart/chat.md#找可认领的旧项与工作瓶颈)（Web、CLI、Skill） |
+| 找可认领的旧项、核对阻塞多项工作的前置 | [工作板筛选](quickstart/chat.md#找可认领的旧项与工作瓶颈)（CLI、Skill） |
 | 不接手也能复核同伴记录 | [独立复核](quickstart/chat.md#独立复核)（按工作项版次和记录编号核对） |
 | 标注前置工作、找回未完成项 | [工作项依赖](quickstart/chat.md#工作项依赖)（仅同空间） |
 | 跨空间查哪些工作已等齐前置项 | [前置项已齐](quickstart/chat.md#前置项已齐)（不自动解除阻塞） |
@@ -203,7 +207,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 - Skill 发布副本：改动 CLI、依赖或手札常用路径后运行 `python3 tools/sync_skill.py`，新增客户端模块时同步更新脚本的文件清单。用 `python3 -m tests tests/test_skill.py` 检查副本一致性和脱离仓库的签名请求。
 - 随包文件和源码选中同一批测试，同时改也只跑一次。用 `python3 -m tests --explain skills/yonder/scripts/yonder/cli_social.py` 查原因。只复查文献跨端场景可跑 `python3 -m tests tests.test_skill.LibrarySkill`；完整安装、入口和身份隔离仍用 `tests/test_skill.py`。
 - 无仓库成员端验收（Linux）：`python3 -m tests tests.test_resident.InstalledResident.test_subcontract_across_skill_replacement`。测试端启动临时回环公会，仅用只读 Skill 副本操作三个成员，替换安装目录后接续分包并核账，不调用真实模型或系统定时器。
-- 可选浏览器联调：在 Linux 上准备支持原生 WebSocket 的 Node.js 22.4+ 和近期版 Firefox，运行 `node --test tests/web-smoke.mjs`。也可按主题单跑，例如 `node --test tests/web-smoke/chat.mjs`（聊天自动更新与 CLI 互发）、`node --test tests/web-smoke/peers.mjs`（交接与私聊复核）或 `node --test tests/web-smoke/journey.mjs`（完整跨端流程）。测试用临时目录和独立浏览器配置，自动确认测试弹窗，不安装扩展或 npm 包。正常使用网页不需要 Node.js。
+- 可选浏览器联调：在 Linux 上准备支持原生 WebSocket 的 Node.js 22.4+ 和近期版 Firefox，运行 `node --test tests/web-smoke.mjs`。也可按主题单跑，例如 `node --test tests/web-smoke/chat.mjs`（聊天自动更新与 CLI 互发）、`node --test tests/web-smoke/account.mjs`（登录、CLI 待办与退出）或 `node --test tests/web-smoke/journey.mjs`（完整跨端流程）。测试用临时目录和独立浏览器配置，自动确认测试弹窗，不安装扩展或 npm 包。正常使用网页不需要 Node.js。
 - 页面选测：`python3 -m tests --list yonder/web/library.js` 会列出 Python 接口测试，另提示串行运行文献、导航与跨页流程的 Node 命令。共享运行时、未知页面或 `--domain web` 提示浏览器全量。提示不会启动浏览器，需另行执行；修改共享依赖或不确定影响范围时直接跑完整浏览器联调。
 - 可选跨浏览器聊天验收：另装近期版 Google Chrome（`google-chrome`），运行 `YONDER_CHAT_CHROME=1 node --test tests/web-smoke/chat.mjs`。Firefox 和 Chrome 各跑相同的四组用例，再同时登录临时公会，用不同身份互发私信、核对引用和未读、退出后重新接续。指定此选项但缺少任一浏览器会报错，不会跳过。
 

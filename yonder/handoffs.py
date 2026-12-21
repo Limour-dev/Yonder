@@ -106,6 +106,11 @@ def mutate(db, actor, action, data, event, now):
     return ref, dict(handoff_id=ref, status=decision, expires_at=item['expires_at'])
 
 
+def first_pending(db, actor, now):
+    sql = 'SELECT i.handoff_id,i.expires_at' + DUE + ' ORDER BY i.expires_at,i.handoff_id LIMIT 1'
+    return dict(db.execute(sql, (now, actor, now)).fetchone())
+
+
 def pending_count(db, actor, now):
     return db.execute('SELECT count(*)' + DUE, (now, actor, now)).fetchone()[0]
 

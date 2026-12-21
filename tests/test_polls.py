@@ -78,6 +78,9 @@ class GroupPolls(GuildTest):
             plan = self.plan | dict(room_id=other if i % 2 else self.room, duration_seconds=10 + i % 3)
             receipt = self.call(self.b, 'open-poll', plan, str(i))
             refs.append((receipt['closes_at'], receipt['poll_id']))
+        closes_at, poll_id = min(refs)
+        self.assertEqual(self.call(self.c, 'lobby')['collaboration']['poll'],
+                         dict(poll_id=poll_id, closes_at=closes_at))
         self.reject('invalid_fields', self.c, 'my-polls', dict(before=1))
         for closed in (False, True):
             query = dict(before=0)

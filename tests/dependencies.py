@@ -54,8 +54,9 @@ PORTS = {
     'dashboard': {
         'names': 'identity', 'moderation': 'DUTIES officer', 'arbitration': 'pending_count',
         'attempts': 'has_accepted_task review_counts worker_counts review_windows',
-        'polls': 'pending_count', 'peer_review': 'counts', 'handoffs': 'pending_count',
-        'spaces': 'pending_count', 'opportunities': 'alerts work_summary',
+        'polls': 'pending_count first_pending', 'peer_review': 'counts first_request',
+        'handoffs': 'pending_count first_pending', 'spaces': 'pending_count first_pending',
+        'opportunities': 'alerts work_summary',
         'library': 'question_counts', 'social': 'preview',
     },
     'presence': {'social': 'membership dm_progress', 'moderation': 'enforce'},

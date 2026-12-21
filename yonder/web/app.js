@@ -2,7 +2,6 @@ import {$, download, hex, readFile} from './ui.js';
 import {createMember} from './identity.js';
 import {bindErrors, closeSession, loadLobby, member, openSession, run, write} from './runtime.js';
 import {list, listing, renderLobby} from './listings.js';
-import {clearVault} from './memory.js';
 import {removeArticle, showAnswerDraft} from './library.js';
 import {view} from './account.js';
 import {stopChat} from './live-chat.js';
@@ -32,7 +31,7 @@ function parseInvite(input) {
 }
 
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
-window.addEventListener('pagehide', () => { clearVault(); closeSession(); });
+window.addEventListener('pagehide', closeSession);
 $('logout').onclick = () => {
   stopChat();
   location.reload();

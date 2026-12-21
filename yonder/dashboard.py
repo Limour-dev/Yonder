@@ -35,6 +35,21 @@ def account(db, actor, now):
     }
 
 
+def collaboration(db, actor, now, identity):
+    """Only the first ID and time per nonempty queue, from the same snapshot as the counts."""
+    first = {}
+    if identity['pending_poll_count']:
+        first['poll'] = polls.first_pending(db, actor, now)
+    if identity['pending_handoff_count']:
+        first['handoff'] = handoffs.first_pending(db, actor, now)
+    if identity['pending_space_count']:
+        first['space'] = spaces.first_pending(db, actor, now)
+    for status, count in identity['request_counts'].items():
+        if count:
+            first[status] = peer_review.first_request(db, actor, now, status)
+    return first
+
+
 def query(db, actor, action, data, now, task_page, *, credential):
     identity = account(db, actor, now)
     if action == 'me':
@@ -47,6 +62,8 @@ def query(db, actor, action, data, now, task_page, *, credential):
     funds = wallet(db, actor)
     if not data.get('skip_tasks'):
         identity['tasks'] = task_page(db, actor, 'list', {'before': 0}, now, funds)
+        if first := collaboration(db, actor, now, identity):
+            identity['collaboration'] = first
     return identity | {'wallet': funds,
                        'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0, funds=funds),
                        'work': opportunities.work_summary(db, actor, now),

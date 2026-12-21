@@ -1,13 +1,10 @@
 import {$, text, money, workStates, offerStates, taskLabels, parseLabels, fillFilters} from './ui.js';
-import {notice, pageRead, run, socialButton, write} from './runtime.js';
+import {notice, pageRead, run, write} from './runtime.js';
 import {view, renderAccount, invitation} from './account.js';
 import {show} from './tasks.js';
 import {card, transfer, posting, review, outcome, unfinished, workerDispute, juryCase, attempt, workEntry,
   currentTaskButton, appendChildReviews, balanceSummary, renderEventTask, paymentTransfer, ledgerTransfer} from './cards.js';
 import {showUnread, chatLine, creditSummary} from './chat.js';
-import {pollList} from './polls.js';
-import {spaceList} from './spaces.js';
-import {handoffList, requestList} from './peers.js';
 
 export {list, listing, renderLobby};
 
@@ -141,22 +138,30 @@ function quickLinks(snapshot) {
   shortcut('reviews', review_counts.submitted + review_counts.disputed);
   shortcut('disputes', delivery_counts.disputed);
   shortcut('jury', snapshot.jury_count);
-  if (snapshot.pending_poll_count) {
-    links.append(socialButton(`记名投票（${snapshot.pending_poll_count} 待投）`, () => pollList()));
-  }
-  if (snapshot.pending_space_count) {
-    links.append(socialButton(`协作空间（${snapshot.pending_space_count} 待回应）`, () => spaceList('space-offers')));
-  }
-  if (snapshot.pending_handoff_count) {
-    links.append(socialButton(`定向交接（${snapshot.pending_handoff_count} 待回应）`, () => handoffList('pending')));
-  }
-  const {pending, accepted} = snapshot.request_counts;
-  if (pending || accepted) {
-    links.append(socialButton(`私聊复核（${pending} 待回应 · ${accepted} 已接手）`, () => requestList()));
-  }
   shortcut('opportunities', opportunities.total);
   shortcut('pendingQuestions', questions.pending);
   if (!$('invite').hidden && !snapshot.tasks.items.length) shortcut('invite', true);
+}
+
+function renderCollaboration(snapshot) {
+  const panel = $('cliReminders');
+  panel.replaceChildren();
+  const {poll, handoff, space, pending, accepted} = snapshot.collaboration ?? {};
+  function reminder(label, count, id, time, command) {
+    if (!count) return;
+    const first = id ? ` · ${count > 1 ? '首项 ' : ''}${id}${time ? ` · ${time}` : ''}` : '';
+    panel.append(text('small', `${label}（${count}）${first} · 本人 CLI 查全部：${command}`));
+  }
+  reminder('私聊复核待回应', snapshot.request_counts.pending, pending?.request_id,
+    `回应截止 ${pending?.respond_by}`, 'requests');
+  reminder('私聊复核已接手，请完成或交还', snapshot.request_counts.accepted, accepted?.request_id,
+    `接手于 ${accepted?.accepted_at}，无报告截止`, 'requests');
+  reminder('记名投票待投', snapshot.pending_poll_count, poll?.poll_id, `截止 ${poll?.closes_at}`, 'my-polls');
+  reminder('定向交接待回应', snapshot.pending_handoff_count, handoff?.handoff_id,
+    `到期 ${handoff?.expires_at}`, 'handoffs --pending');
+  reminder('协作空间待回应', snapshot.pending_space_count, space?.offer_id,
+    space?.expires_at ? `到期 ${space.expires_at}` : '', 'space-offers');
+  panel.hidden = !panel.childElementCount;
 }
 
 function renderLobby(snapshot) {
@@ -164,6 +169,7 @@ function renderLobby(snapshot) {
   renderAccount(snapshot, snapshot.wallet);
   showAlertCount(snapshot.opportunities);
   renderClaimReminders(snapshot.review_windows);
+  renderCollaboration(snapshot);
   const {pending, unanswered} = snapshot.questions;
   $('questionReminder').hidden = !pending && !unanswered;
   $('pendingQuestions').hidden = !pending;
@@ -226,7 +232,7 @@ async function list(action, before = 0, filters = {}) {
     if (lobby && !stale) return renderLobby(page);
     if (lobby) {
       $('quickLinks').replaceChildren();
-      for (const id of ['claimReminders', 'workReminder', 'questionReminder']) $(id).hidden = true;
+      for (const id of ['claimReminders', 'cliReminders', 'workReminder', 'questionReminder']) $(id).hidden = true;
       $('chatter').replaceChildren(...(page?.chat.public ?? []).map(item => chatLine(item)));
     }
     renderList(action, before, (lobby ? page?.tasks : page) ?? {items: []}, filters, stale);

@@ -103,6 +103,15 @@ def mutate(db, actor, action, data, event, now):
     return request_id, dict(request_id=request_id, status=status)
 
 
+def first_request(db, actor, now, status):
+    # Acceptance survives respond_by. Never present it as a reporting deadline.
+    fields = 'r.request_id,r.respond_by' if status == 'pending' else 'r.request_id,a.accepted_at'
+    order = 'r.respond_by' if status == 'pending' else 'a.accepted_at'
+    sql = f'''SELECT {fields}{HISTORY} WHERE r.recipient_id=? AND ({STATUS})=?
+              ORDER BY {order},r.request_id LIMIT 1'''
+    return dict(db.execute(sql, (actor, now, status)).fetchone())
+
+
 def counts(db, actor, now):
     sql = f'''SELECT status,count(*) FROM (SELECT {STATUS} status{HISTORY} WHERE r.recipient_id=?)
               WHERE status IN ('pending','accepted') GROUP BY status'''

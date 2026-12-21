@@ -272,6 +272,25 @@ class PeerReviews(PeerQueues):
     def start(self, key='open'):
         return dict(request_id=self.call(self.b, 'request-review', self.plan, key)['request_id'])
 
+    def test_lobby_only_exposes_first_incoming_id_and_applicable_time(self):
+        accepted = self.start()
+        self.call(self.c, 'respond', accepted | dict(response='accept'))
+        self.start('later')
+        self.plan['duration_seconds'] = 10
+        first = self.start('first')
+        snapshot = self.call(self.c, 'lobby')
+        self.assertEqual(snapshot['request_counts'], dict(pending=2, accepted=1))
+        self.assertEqual(snapshot['collaboration'], {
+            'pending': first | dict(respond_by=deadline_after(NOW, 10)),
+            'accepted': accepted | dict(accepted_at=NOW),
+        })
+        for actor in (self.a, self.b):
+            self.assertNotIn('collaboration', self.call(actor, 'lobby'))
+        self.assertNotIn('collaboration', self.call(self.c, 'me'))
+        self.assertNotIn('collaboration', self.call(self.c, 'lobby', dict(skip_tasks=True)))
+        self.now = deadline_after(NOW, 60)
+        self.assertEqual(self.call(self.c, 'lobby')['collaboration'], {'accepted': accepted | dict(accepted_at=NOW)})
+
     def test_access_is_bound_to_dm_not_founder_or_other_shared_room(self):
         group = self.call(self.b, 'group', dict(title='same pair', member_ids=[self.cid]))
         msg = self.call(self.c, 'send', dict(room_id=group['room_id'], body='other'))

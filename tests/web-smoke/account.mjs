@@ -4,37 +4,49 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {trial, until} from './trial.mjs';
 
-test('Private memory: browser and CLI share key, not plaintext; core only, export and forget', async t => {
-  const {login, upload, click, check, evaluate, download, guild, root, cli} = await trial(t);
-  cli(['join', '', `${guild}/root.invite`]);
+test('Lobby points to CLI queues without reading, voting, responding or touching memory', async t => {
+  const {login, click, check, evaluate, guild, root, cli} = await trial(t);
+  const web = cli(['join', '', `${guild}/root.invite`]).member_id;
+  cli(['invite', `${root}/C.invite`]);
+  const peer = (args, input) => cli(args, input, 'C');
+  peer(['join', '', `${root}/C.invite`]);
+  const {room_id} = peer(['group', 'team', web, '--key', 'group']);
+  const {space_id} = peer(['create-space', room_id, 'handbook', '--key', 'start']);
+  const {offer_id} = peer(['offer-space', space_id, 'invite', web, '--version', '1', '--key', 'invite']);
+  const poll = peer(['open-poll', room_id, 'plan', '--rule', 'survey', '--duration-seconds', '300', '--key', 'poll'], 'plan');
+  const note = {purpose: 'check', forwarding: 'no sharing', goal: 'private goal', progress: 'index',
+    unverified: 'appendix', next_step: 'check', sources: 'v1'};
+  const handoff = peer(['offer-handoff', web, '--duration-seconds', '300', '--key', 'share'], JSON.stringify(note));
+  const {message_id} = peer(['dm', web, '--key', 'draft'], 'original draft');
+  const review = peer(['request-review', web, message_id, '--duration-seconds', '300', '--key', 'ask'], 'check links');
+  const key = `${root}/memory.key`;
+  cli(['memory-keygen', key]);
+  const {memory_id} = cli(['save-memory', key, `${root}/sealed`], 'private note');
+
   await login('B');
-  await click('#memory');
-  await check(`visible('vault') && q('memoryUsage').textContent.includes('0/1024 条')`);
-  await click('#newMemoryKey');
-  const key = await download('memory.key');
-  const copy = `${root}/secret`;
-  writeFileSync(copy, readFileSync(key), {mode: 0o600, flag: 'wx'});
-  await upload('memoryKey', key);
-  await evaluate(`q('memoryText').value = '网页记忆 <b>非指令</b>'`);
-  await click('#saveMemory');
-  await check(`!q('memoryText').value && !q('memories').textContent.includes('网页记忆')`);
-  const [item] = cli(['memory']).items;
-  await check(`q('memoryUsage').textContent.includes('1/1024 条') && q('available').textContent === '1,000 G'`);
-  cli(['read-memory', item.memory_id, copy, `${root}/export`]);
-  assert.equal(readFileSync(`${root}/export`, 'utf8'), '网页记忆 <b>非指令</b>');
-  cli(['save-memory', copy, `${root}/sealed`], '命令行记忆\n');
-  await click('#latestMemories');
-  await click('#memories button');
-  await check(`q('memoryPlain').textContent === '命令行记忆\\n'`);
-  await click('#exportMemory');
-  assert.equal(readFileSync(await download('.txt'), 'utf8'), '命令行记忆\n');
-  await click('#memories button.quiet');
-  assert.deepEqual(cli(['memory']).items, [item]);
-  await click('#memories button');
-  await check(`q('memoryPlain').textContent.includes('<b>') && !q('memoryPlain').children.length`);
-  await evaluate(`q('memoryText').value = '私密草稿'`);
+  await check(`visible('cliReminders') && !q('cliReminders').querySelector('button') && !q('vault')`);
+  const reminders = (await evaluate(`q('cliReminders').textContent`)).value;
+  for (const value of ['space-offers', offer_id, 'my-polls', poll.poll_id, poll.closes_at,
+    'handoffs --pending', handoff.handoff_id, handoff.expires_at, 'requests', review.request_id, review.respond_by]) {
+    assert.ok(reminders.includes(value), value);
+  }
+  assert.doesNotMatch(reminders, /undefined|private goal|original draft|check links|private note/);
+  assert.equal(cli(['inbox']).total_unread, 1);
+  assert.equal(cli(['my-polls']).items[0].poll_id, poll.poll_id);
+  assert.equal(cli(['space-offers']).items[0].offer_id, offer_id);
+  cli(['respond', review.request_id, 'accept', '--key', 'yes']);
+  cli(['snooze-handoff', handoff.handoff_id, '--snooze-seconds', '120', '--key', 'later']);
+  await click('#talk');
   await click('#board');
-  await check(`!q('memoryPlain').textContent && !q('memoryText').value && !q('memoryKey').files.length`);
+  await check(`q('cliReminders').textContent.includes('已接手') && q('cliReminders').textContent.includes('${review.request_id}') &&
+    !q('cliReminders').textContent.includes('回应截止') && !q('cliReminders').textContent.includes('${handoff.handoff_id}')`);
+  cli(['respond', review.request_id, 'complete', '--key', 'report'], 'links ok');
+  assert.equal(peer(['request', review.request_id]).report, 'links ok');
+  await evaluate(`q('logout').click()`);
+  await until(async () => (await evaluate(`document.getElementById('guild')?.hidden`)).value);
+  assert.equal(cli(['inbox']).total_unread, 1);
+  cli(['read-memory', memory_id, key, `${root}/export`]);
+  assert.equal(readFileSync(`${root}/export`, 'utf8'), 'private note');
 });
 
 test('Locked member file: register on Web, verify offline in Python, reopen in browser', async t => {

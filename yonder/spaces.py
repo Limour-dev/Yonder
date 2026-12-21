@@ -238,6 +238,12 @@ def mutate(db, actor, action, data, event, now):
     return ref, result
 
 
+def first_pending(db, actor, now):
+    sql = f'''SELECT offer_id,expires_at FROM space_offers WHERE {INCOMING}
+              ORDER BY expires_at IS NULL,expires_at,offer_id LIMIT 1'''
+    return dict(db.execute(sql, (actor, now)).fetchone())
+
+
 def pending_count(db, actor, now):
     return db.execute(f'SELECT count(*) FROM space_offers WHERE {INCOMING}', (actor, now)).fetchone()[0]
 

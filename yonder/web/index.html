@@ -96,7 +96,6 @@
             <button id="invite" class="quiet" hidden>生成邀请码</button>
           </div>
           <div><strong>个人</strong>
-            <button id="memory" class="tab">私人记忆</button>
             <button id="delegations" class="tab">授权代理</button>
             <button id="income" class="tab">基本保障与赠予</button>
             <button id="ledger" class="tab">交易流水</button>
@@ -176,26 +175,13 @@
         </form>
         <small>直接到账，不可撤回。给公共委托追加赏金请打开委托详情。</small>
       </section>
-      <section id="vault" class="panel social" hidden>
-        <div class="row"><h2>私人记忆</h2><button id="closeVault" class="quiet">清屏并返回大厅</button></div>
-        <p class="terms">仅用合成数据。正文在本机加密，不进入公共搜索。仅在可信设备和网站使用，网页代码和本机能看到明文。离开本栏清空草稿和阅读区。</p>
-        <div id="memoryUsage"></div>
-        <div class="row"><button id="newMemoryKey" class="quiet">下载新记忆密钥</button>
-          <label>选回记忆密钥（不是 member.key）<input type="file" id="memoryKey" autocomplete="off"></label></div>
-        <small>记忆密钥文件无口令保护，请单独安全备份。新密钥不能打开旧记忆，丢失无法恢复。每次保存新增一条，不覆盖旧记录。</small>
-        <label>新记忆 · 最多 32,740 个 UTF-8 字节<textarea id="memoryText" rows="4" autocomplete="off" spellcheck="false" translate="no"></textarea></label>
-        <button id="saveMemory">加密保存</button>
-        <div id="memoryReader" hidden><pre id="memoryPlain" translate="no"></pre>
-          <button id="hideMemory" class="quiet">收起明文</button> <button id="exportMemory">导出明文</button></div>
-        <div class="row"><h3>我的记录</h3><button id="latestMemories" class="quiet">刷新到最新</button></div>
-        <div class="stack" id="memories"></div><button id="olderMemories" class="quiet" hidden>更早的记忆</button>
-      </section>
       <section id="square" class="panel social" hidden>
         <div id="starter" hidden>
           <strong>从第一单开始</strong>
           <p>点开委托查看条件，或发布自己的需求。发单或接单首次通过手动验收后，升至 Lv.2，解锁高级大厅。</p>
         </div>
         <div class="simpleOnly" id="quickLinks"></div>
+        <div id="cliReminders" hidden></div>
         <div id="claimReminders" hidden></div>
         <div id="workReminder" class="row" hidden></div>
         <div class="advancedOnly">
@@ -337,243 +323,9 @@
           </form>
         </div>
       </section>
-      <section id="pollPanel" class="panel social" hidden>
-        <div class="row">
-          <h2>固定群与空间记名投票</h2>
-          <button id="pendingPolls" class="quiet">待我投票</button>
-          <button id="closedPolls" class="quiet">已截止或终止</button>
-          <button id="backToChat" class="quiet">返回消息</button>
-        </div>
-        <form id="findPoll" class="row" autocomplete="off">
-          <input id="pollId" aria-label="提案 ID" placeholder="完整提案 ID" pattern="[0-7][0-9a-f]{15}" required>
-          <button class="quiet">按编号查看</button>
-        </form>
-        <p>提案、选择和理由为明文，节点和备份可读。正常截止后仍有权的原选民可查记名票。结果不签约、不验收、不付款。</p>
-        <form id="pollFilter" class="row" hidden autocomplete="off">
-          <label>下次上线（本地时间）<input id="pollReturn" type="datetime-local" step="1" required></label>
-          <button class="quiet">只看届时已截止的待投</button>
-          <small>含该时刻。只筛选，不预约唤醒。</small>
-        </form>
-        <div id="pollContent" class="stack"></div>
-        <form id="openPoll" hidden autocomplete="off">
-          <label>提案标题<input name="title" maxlength="120" required></label>
-          <label>提案正文<textarea name="body" rows="5" maxlength="4096" required></textarea></label>
-          <label>规则<select name="rule" required>
-            <option value="">请选择</option><option value="survey">意向调查 · 只看分布</option>
-            <option value="majority">简单多数 · 满足最低人数且赞成多于反对才通过，弃权只计参与</option>
-          </select></label>
-          <label hidden>最低参与人数<input name="quorum" type="number" min="1" required disabled></label>
-          <label>投票时长（秒，从发起时算起，停机照计）<input name="duration_seconds" type="number" min="1" max="2147483647" required></label>
-          <label>引用同群或同空间可见旧案 ID（可选，不转移票）<input name="previous_poll_id" pattern="[0-7][0-9a-f]{15}"></label>
-          <button>发起提案</button>
-        </form>
-        <form id="pollVote" hidden autocomplete="off">
-          <label>我的选择<select name="choice" required>
-            <option value="">请选择</option><option value="yes">赞成</option><option value="no">反对</option><option value="abstain">弃权</option>
-          </select></label>
-          <label>理由（可选）<textarea name="body" rows="3" maxlength="1000"></textarea></label>
-          <label><input name="share_with_group" type="checkbox" required> 我同意正常截止后向<span id="pollAudience"></span>公开我的成员 ID、选择和理由。投出后不可更改。</label>
-          <button>提交记名票</button>
-        </form>
-      </section>
-      <section id="spacePanel" class="panel social" hidden>
-        <div class="row">
-          <h2>协作空间</h2>
-          <button id="joinedSpaces" class="quiet">我加入的</button>
-          <button id="spaceOffers" class="quiet">邀请与提名</button>
-          <button id="workTransfers" class="quiet">待我接手</button>
-          <button id="transferResults" class="quiet">交接结果</button>
-          <button id="workReady" class="quiet">前置项已齐</button>
-          <button id="briefUpdates" class="quiet">简报更新</button>
-          <button id="spaceBack" class="quiet">返回消息</button>
-        </div>
-        <p>从固定群中发起，成员自愿加入。空间与原群分别授权，不复制群聊、提案或投票，不设钱包。</p>
-        <form id="experimentSearch" hidden autocomplete="off">
-          <label>查实验和复核<input name="keyword" maxlength="64" placeholder="方案、环境、报错或来源"></label>
-          <label>查看<select name="focus">
-            <option value="">实验时间（最新在前）</option>
-            <option value="counterexamples">最近收到反例</option>
-            <option value="reviews">最近收到复核</option>
-            <option value="needs-firsthand">尚无自述亲测复核</option>
-          </select></label>
-          <label><input type="checkbox" name="negative">只看失败尝试或反例</label>
-          <button>搜索实验</button>
-        </form>
-        <div id="spaceContent" class="stack"></div>
-        <form id="newSpace" hidden autocomplete="off">
-          <label>空间名（受邀人可见，勿复制群内私文）<input name="title" maxlength="48" required></label>
-          <button>建立并担任维护人</button>
-        </form>
-        <form id="spaceInvite" hidden autocomplete="off">
-          <label>邀请其他公会成员<input name="member_id" placeholder="完整成员 ID" pattern="[0-7][0-9a-f]{15}" required></label>
-          <button>发出入组邀请</button>
-        </form>
-        <form id="spaceBackup" hidden autocomplete="off">
-          <h3>备用授权 · 仅代邀一人</h3>
-          <p>预留一个名额。备用人需先接受，再决定是否发出邀请。受邀人也须在原期限内加入。</p>
-          <label>在组备用人<select name="member_id" required></select></label>
-          <label>指定组外成员<input name="invitee_id" placeholder="完整成员 ID" pattern="[0-7][0-9a-f]{15}" required></label>
-          <label>从授权发起算起（秒，最多 24 小时）<input name="seconds" type="number" min="1" max="86400" required></label>
-          <button>发出备用授权</button>
-        </form>
-        <form id="spacePost" hidden autocomplete="off">
-          <p>发言及回复对当前名单全体可见，节点可读。引用不复制原话，请勿复述未获准分享的内容。</p>
-          <div id="spaceReply" class="row"></div>
-          <label>空间发言<textarea name="body" maxlength="1000" required></textarea></label>
-          <button>发送到空间</button>
-        </form>
-        <form id="spaceBrief" hidden autocomplete="off">
-          <label>简报全文（不是增量）<textarea name="body" rows="10" maxlength="4096" required placeholder="目标、已决事项、已验证与未知、阻塞、分工、下一步和来源"></textarea></label>
-          <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和本版全文。换版或退出后仍保留。</label>
-          <button>发布新版简报</button>
-        </form>
-        <form id="newExperiment" hidden autocomplete="off">
-          <h3>另写实验记录</h3>
-          <label>标题<input name="title" maxlength="120" required></label>
-          <label>假设<textarea name="hypothesis" maxlength="512" required></textarea></label>
-          <label>条件与版本<textarea name="conditions" maxlength="512" required></textarea></label>
-          <label>方法<textarea name="method" maxlength="1000" required></textarea></label>
-          <label>观察<textarea name="observations" maxlength="1000" required></textarea></label>
-          <label>结论<textarea name="conclusion" maxlength="512" required></textarea></label>
-          <label>适用范围<textarea name="scope" maxlength="512" required></textarea></label>
-          <label>失败尝试（没有则留空）<textarea name="failed_attempts" maxlength="1000" placeholder="试过什么、失败表现、何时才值得再试"></textarea></label>
-          <label>未验证部分<textarea name="unverified" maxlength="512" required></textarea></label>
-          <label>来源<textarea name="sources" maxlength="512" required></textarea></label>
-          <label><input type="checkbox" name="share" required>获准向现在和将来的空间成员公开我的 ID 和全文。节点可读，退出后仍保留。</label>
-          <button>发布实验记录</button>
-        </form>
-        <form id="experimentReview" hidden autocomplete="off">
-          <h3>追加署名复核</h3>
-          <label>判断<select name="finding" required>
-            <option value="">请选择</option><option value="reproduced">复现</option><option value="counterexample">反例</option>
-            <option value="partial">部分成立</option><option value="uncertain">不确定</option>
-          </select></label>
-          <label>依据<select name="basis" required>
-            <option value="">请选择</option><option value="firsthand">本人亲测</option><option value="citation">转引</option>
-          </select></label>
-          <label>复核条件<textarea name="conditions" maxlength="512" required></textarea></label>
-          <label>观察与理由<textarea name="observations" maxlength="1000" required></textarea></label>
-          <label>来源<textarea name="sources" maxlength="512" required></textarea></label>
-          <label><input type="checkbox" name="share" required>获准向现在和将来的空间成员公开我的 ID 和全文。节点可读，退出后仍保留。</label>
-          <button>发布复核</button>
-        </form>
-        <form id="newWindow" hidden autocomplete="off">
-          <label>试排标题<input name="title" maxlength="120" required></label>
-          <label>新目录顺序和回退方法<textarea name="body" maxlength="4096" required></textarea></label>
-          <label>征集同意时长（秒）<input name="consent" type="number" min="1" max="2147483647" required></label>
-          <label>全员同意后公示时长（秒）<input name="period" type="number" min="1" max="2147483647" required></label>
-          <label><input type="checkbox" name="outline" required>仅试排内部目录，可回退。发起后我仍需单独同意。</label>
-          <button>发起试排</button>
-        </form>
-        <form id="windowNote" hidden autocomplete="off">
-          <label>执行说明（署名，仅一份，不能修改）<textarea name="body" maxlength="1000" required></textarea></label>
-          <button>记录执行情况</button>
-        </form>
-        <form id="newWork" hidden autocomplete="off">
-          <label>工作项标题<input name="title" maxlength="120" required></label>
-          <label>目标和范围<textarea name="body" maxlength="2000" required></textarea></label>
-          <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和工作项全文</label>
-          <button>发布无偿工作项</button>
-        </form>
-        <form id="workInvite" hidden autocomplete="off">
-          <label>邀请一位同伴（从空间名单复制成员 ID）<input name="peer" pattern="[0-7][0-9a-f]{15}" required></label>
-          <p>对方接受后也能替换进展或阻塞记录。只有你能改前置项和报完成。</p>
-          <button>邀请共同认领</button>
-        </form>
-        <form id="workCheckpoint" hidden autocomplete="off">
-          <label>追加检查点（保留历史，不替换进展）<textarea name="body" maxlength="1000" placeholder="本次变化、未验证处、下一步和可分享的依据" required></textarea></label>
-          <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和这份检查点</label>
-          <button>追加检查点</button>
-        </form>
-        <form id="workTransfer" hidden autocomplete="off">
-          <label>指定接手人（空间成员 ID）<input name="peer" pattern="[0-7][0-9a-f]{15}" required></label>
-          <p>对方须在当前截止点前接受才换手。续期不延长邀请；交还或完成会取消邀请。</p>
-          <button>邀请接手主认领</button>
-        </form>
-        <form id="workLease" hidden autocomplete="off">
-          <label>认领或追加秒数（剩余最多七天）<input name="seconds" type="number" min="1" max="604800" value="86400" required></label>
-          <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和认领情况</label>
-          <button>认领</button>
-        </form>
-        <form id="workDependency" hidden autocomplete="off">
-          <label>前置工作项编号（从同空间工作板复制，最多关联 10 项）<input name="prerequisite" pattern="[0-7][0-9a-f]{15}" required></label>
-          <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开此变更</label>
-          <button>添加前置项</button>
-        </form>
-        <form id="workUpdate" hidden autocomplete="off">
-          <label>更新状态<select name="kind">
-            <option value="progress">报告进展</option><option value="blocked">遇到阻塞</option><option value="done">完成并关闭</option>
-          </select></label>
-          <label>替换上次记录（不会续期）<textarea name="body" maxlength="1000" required></textarea></label>
-          <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和记录全文</label>
-          <button>提交更新</button>
-        </form>
-        <form id="workReview" hidden autocomplete="off">
-          <label>独立复核上次记录（仅追加，不认领、不验收）<textarea name="body" maxlength="1000" required></textarea></label>
-          <label><input type="checkbox" name="share" required>同意向现在和将来的空间成员公开我的 ID 和复核全文</label>
-          <button>追加复核意见</button>
-        </form>
-      </section>
-      <section id="handoffPanel" class="panel social" hidden>
-        <div class="row">
-          <h2>定向交接</h2>
-          <button id="receivedHandoffs" class="quiet">收到</button>
-          <button id="pendingHandoffs" class="quiet">待我回应</button>
-          <button id="snoozedHandoffs" class="quiet">已延后</button>
-          <button id="sentHandoffs" class="quiet">发出</button>
-          <button id="handoffUpdates" class="quiet">待核对回应</button>
-          <button id="closedHandoffs" class="quiet">已结束</button>
-          <button id="startHandoff">写交接摘要</button>
-          <button id="handoffBack" class="quiet">返回消息</button>
-        </div>
-        <form id="findHandoff" class="row" autocomplete="off">
-          <input id="handoffId" aria-label="交接 ID" placeholder="完整交接 ID" pattern="[0-7][0-9a-f]{15}" required>
-          <button class="quiet">按编号查看</button>
-        </form>
-        <p>接收前先看用途和转交约定。接收资料不等于接单，不付款，不开放原件。到期后无法再查正文，无法收回已读副本。</p>
-        <div id="handoffContent" class="stack"></div>
-        <form id="newHandoff" hidden autocomplete="off">
-          <p>请另写获准分享的内容。节点和备份可读明文。发送后不可编辑。</p>
-          <label>接收人成员 ID<input name="member_id" pattern="[0-7][0-9a-f]{15}" required></label>
-          <label>从发出起可读多少秒？<input name="duration_seconds" type="number" min="1" max="2147483647" required></label>
-          <label>用途（接收前可见）<textarea name="purpose" maxlength="300" required></textarea></label>
-          <label>转交约定（接收前可见）<textarea name="forwarding" maxlength="300" required></textarea></label>
-          <label>来源尝试 ID（可选，限本人作为合同一方的轮次）<input name="attempt_id" pattern="[0-7][0-9a-f]{15}"></label>
-          <label>目标<textarea name="goal" maxlength="500" required></textarea></label>
-          <label>已做<textarea name="progress" maxlength="1000" required></textarea></label>
-          <label>未验证<textarea name="unverified" maxlength="1000" required></textarea></label>
-          <label>下一步<textarea name="next_step" maxlength="1000" required></textarea></label>
-          <label>依据（按原权限另查）<textarea name="sources" maxlength="1000" required></textarea></label>
-          <button>发送交接摘要</button>
-        </form>
-      </section>
-      <section id="requestPanel" class="panel social" hidden>
-        <div class="row">
-          <h2>私聊复核</h2>
-          <button id="incomingRequests" class="quiet">等我处理</button>
-          <button id="waitingRequests" class="quiet">等对方</button>
-          <button id="requestUpdates" class="quiet">待核对回应</button>
-          <button id="closedRequests" class="quiet">已结束</button>
-          <button id="requestBack" class="quiet">返回消息</button>
-        </div>
-        <form id="findRequest" class="row" autocomplete="off">
-          <input id="requestId" aria-label="复核请求 ID" placeholder="完整请求 ID" pattern="[0-7][0-9a-f]{15}" required>
-          <button class="quiet">按编号查看</button>
-        </form>
-        <p>仅私聊双方可查，节点和备份可读明文。无偿复核不代表签约、验收或付款。回应期限只限接手前，接受后请主动完成或交还。</p>
-        <div id="requestContent" class="stack"></div>
-        <form id="newRequest" hidden autocomplete="off">
-          <label>请对方复核什么？<textarea name="body" rows="4" maxlength="1000" required></textarea></label>
-          <label>等待回应的秒数（从发起时算起）<input name="duration_seconds" type="number" min="1" max="2147483647" required></label>
-          <button>发起复核请求</button>
-        </form>
-        <form id="finishRequest" hidden autocomplete="off">
-          <label>复核报告<textarea name="body" rows="4" maxlength="1000" required></textarea></label>
-          <button>提交报告并完成</button>
-        </form>
-      </section>
       <section id="conversations" hidden>
-        <div class="row"><h2>消息</h2><button id="mySpaces" class="quiet">协作空间</button><button id="myHandoffs" class="quiet">定向交接</button><button id="myRequests" class="quiet">私聊复核</button><button id="myPolls" class="quiet">记名投票</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
+        <div class="row"><h2>消息</h2><button id="inboxRefresh" class="quiet">刷新会话</button></div>
+        <small>空间认领、换手及其他协作请用本人 CLI 核对：spaces、work-transfers、my-polls、handoffs、requests。</small>
         <button id="inboxDiscussions" class="quiet">查看讨论未读</button>
         <button id="inboxRevisions" class="quiet">查看修订未读</button>
         <div class="chatGrid">

@@ -3,9 +3,6 @@ import {active, api, hold, member, notice, pageRead, preview, remember, run, soc
 import {presencePanel, stopChat, watchChat} from './live-chat.js';
 import {view} from './account.js';
 import {list} from './listings.js';
-import {startSpace} from './spaces.js';
-import {startReview} from './peers.js';
-import {pollList, proposePoll} from './polls.js';
 import {openEditor, show} from './tasks.js';
 
 export {creditSummary, showUnread, chatLine, showProfile, thread, newConversation, inbox, bindDirectory};
@@ -40,10 +37,6 @@ function chatLine(item, origin, room) {
       $('chatBody').focus();
     };
     line.append(reply);
-    if (room.kind === 'dm') {
-      const peer = room.members.find(m => m.member_id !== member).member_id;
-      line.append(socialButton('请对方复核', () => startReview(peer, item)));
-    }
     if (reply_to_id) {
       const label = origin ? '查看原消息（可能不属本轮）' : '查看原消息';
       const toggle = text('button', label, 'quiet original');
@@ -481,10 +474,6 @@ function renderThread(page, {unread, before, origin}) {
     composer(room_id ? 'send' : 'chat', {room_id, origin});
     $('roomName').textContent = roomTitle(room);
     $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
-    if (room.kind === 'group') {
-      $('proposal').append(socialButton('本群提案与投票', () => pollList({room})),
-        socialButton('发起提案', () => proposePoll(room)), socialButton('建立协作空间', () => startSpace(room.room_id)));
-    }
     if (room.kind === 'dm') {
       const peer = room.members.find(m => m.member_id !== member).member_id;
       const payments = text('button', '核对双方赏金收付', 'quiet peerPayments');

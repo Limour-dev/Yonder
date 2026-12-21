@@ -137,7 +137,7 @@ class Selection(unittest.TestCase):
         self.assertIn('--test-concurrency=1', focused)
         self.assertCountEqual(re.findall(r'tests/web-smoke/([\w-]+)\.mjs', focused),
                               ['journey', 'navigation', 'library', 'realtime'])
-        self.assertIn('tests/web-smoke/polls.mjs', preview('yonder/web/spaces.js'))
+        self.assertIn('tests/web-smoke/account.mjs', preview('yonder/web/chat.js'))
         self.assertIn('YONDER_CHAT_CHROME=1', preview('yonder/web/live-chat.js'))
         self.assertIn('tests/web-smoke/journey.mjs', preview('tests/web-smoke/journey/subcontract.mjs'))
         full = preview('--domain', 'web')

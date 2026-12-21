@@ -1,6 +1,5 @@
 import {$, text, money} from './ui.js';
 import {api, run, write} from './runtime.js';
-import {clearVault} from './memory.js';
 import {stopChat} from './live-chat.js';
 import {list, listing} from './listings.js';
 
@@ -40,14 +39,11 @@ $('switchMode').onclick = () => {
 
 function view(id) {
   stopChat();
-  if (id !== 'vault' && !$('vault').hidden) clearVault();
   $('dmComparison')?.remove();
   if (id !== 'detail' && !$('dmDirectory').hidden) {
     $('dmDirectory').replaceChildren();
     $('dmDirectory').hidden = true;
   }
-  $('vault').hidden = id !== 'vault';
-  $('memory').classList.toggle('active', id === 'vault');
   $('benefits').hidden = id !== 'benefits';
   $('income').classList.toggle('active', id === 'benefits');
   $('finance').hidden = id !== 'finance';
@@ -55,9 +51,9 @@ function view(id) {
   $('market').hidden = id !== 'market';
   for (const tab of ['bounties', 'delegations', 'reports']) $(tab).classList.remove('active');
   $('pageStatus').hidden = $('detailPreview').hidden = true;
-  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations', 'pollPanel', 'requestPanel', 'handoffPanel', 'spacePanel']) $(section).hidden = section !== id;
+  for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'qa', 'conversations']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'list';
-  $('talk').classList.toggle('active', ['conversations', 'pollPanel', 'requestPanel', 'handoffPanel', 'spacePanel'].includes(id));
+  $('talk').classList.toggle('active', id === 'conversations');
   $('directory').classList.toggle('active', id === 'community');
   $('library').classList.toggle('active', id === 'books');
   $('questions').classList.toggle('active', id === 'qa');

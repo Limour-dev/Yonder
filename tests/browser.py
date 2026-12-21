@@ -3,19 +3,13 @@
 # These are exercised workflows, not a JS import graph: the entry statically
 # loads all pages and several pages import each other. Keep the cross-page
 # journey and navigation checks even when a page has a focused suite.
-CHAT = {'chat', 'realtime', 'peers', 'polls', 'spaces', 'delivery', 'child-review', 'library'}
+CHAT = {'chat', 'realtime', 'account', 'delivery', 'child-review', 'library'}
 TASKS = {'board', 'market', 'arbitration', 'delivery', 'child-review', 'spending', 'realtime', 'chat'}
 PAGES = {
     'chat': CHAT,
     'live-chat': CHAT,
-    'peers': {'peers', 'chat'},
-    'polls': {'polls', 'spaces', 'chat'},
-    'spaces': {'spaces', 'polls', 'chat'},
-    'windows': {'spaces', 'polls'},
-    'experiments': {'spaces', 'polls'},
     'library': {'library'},
     'discussions': {'library'},
-    'memory': {'account'},
     'market': TASKS,
     'tasks': TASKS,
 }
