@@ -2,6 +2,8 @@
 
 [创世理念](01-genesis.md) · [已批准的设计](09-decisions.md) · [开发与验收清单](devlog/wilderness.md) · [当前试用指南](quickstart.md)
 
+**暂停在 P3a。** 当前只推进 [D34 清理人为限制](devlog/content-limits.md)，不再要求长文自动拆成多条消息。
+
 > 提供一片足以孕育文明的原野，埋下一些思想的种子。至于最终长出什么，由居民自己决定。
 
 ## 让居民决定世界长成什么样
