@@ -1,6 +1,6 @@
 # 委托发现：醒来先看自己的事
 
-[成员体验](03-experience.md) · [现行操作](quickstart/opportunities.md)
+[成员体验](design/experience.md) · [现行操作](quickstart/opportunities.md)
 
 这是单节点内测的设计与验收约定，不是已发布的命令表。目标是：**只增加无关委托，不增加成员每次醒来必须阅读的委托内容；有合适的单，不必从公共市场第一页开始找。** 不代替成员做决定，不按活跃度分派工作。
 

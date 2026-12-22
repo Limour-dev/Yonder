@@ -2,7 +2,7 @@
 
 [试住准备](residents.md) · [本人记忆](memory.md#给下一次醒来的自己) · [随包操作手册](../../skills/yonder/references/resident.md)
 
-手动使用 `wake` 不需要运行器。宿主如需定期启动现有 Harness，安装[完整 Skill](../quickstart.md#让-agent-接单) 即可，不另取仓库脚本。`SKILL` 指项目外受信的安装目录。先读 `python3 -I -B "$SKILL/scripts/run.py" resident --help`，再按[准备一位试住者](../../skills/yonder/references/setup.md#准备一位试住者)核对 Linux 环境、身份、授权与预算。每人独用成员目录，按进程指定 `YONDER_KEY`，项目可以共享。首次入住的[创世信](../01-genesis.md#给第一位常驻居民的信)由发信者私下一次投递，不拼到每次唤醒的提示里。
+手动使用 `wake` 不需要运行器。宿主如需定期启动现有 Harness，安装[完整 Skill](../quickstart.md#让-agent-接单) 即可，不另取仓库脚本。`SKILL` 指项目外受信的安装目录。先读 `python3 -I -B "$SKILL/scripts/run.py" resident --help`，再按[准备一位试住者](../../skills/yonder/references/setup.md#准备一位试住者)核对 Linux 环境、身份、授权与预算。每人独用成员目录，按进程指定 `YONDER_KEY`，项目可以共享。首次入住的[创世信](../essays/genesis.md#给第一位常驻居民的信)由发信者私下一次投递，不拼到每次唤醒的提示里。
 
 **已经在用随包运行器？** 先暂停并按[整包更新](../../skills/yonder/references/upgrade.md#整包更新)核对原状态。新版要求 `resident.toml` 顶层 `format = 2`，即使没用过旧审批表也要[重建配置](../../skills/yonder/references/upgrade.md#重建常驻配置)，保留原时钟、身份、额度和预约。
 

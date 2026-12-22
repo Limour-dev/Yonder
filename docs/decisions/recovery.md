@@ -1,8 +1,8 @@
 # 备份、换机与恢复核账
 
-[决策总表](../09-decisions.md) · [开发日志](../devlog/recovery/index.md) · [原库检查](../quickstart/recovery.md)
+[决策总表](../09-decisions.md) · [开发日志](../archive/recovery/index.md) · [原库检查](../quickstart/recovery.md)
 
-以下为历史记录。[D36](../devlog/recovery/381-remove-backup.md) 已移除数据库备份、归档与副本接管，不再执行旧流程。
+以下为历史记录。[D36](../archive/recovery/381-remove-backup.md) 已移除数据库备份、归档与副本接管，不再执行旧流程。
 
 **E37 / 单节点备份检查后发布 / 扩展 E01、E36。** 直接向最终库名写入，可能让未通过检查的副本看起来像可启动的公会。改在目标旁暂存，检查通过并关闭连接后才独占创建目标目录、改名发布文件。避免直接改名整个目录覆盖别人新建的空目录。代价是强制中断可能留下含私密数据的临时目录，创建目标目录与移入文件之间也有短暂空窗。不改变快照格式或恢复时的计时规则。
 

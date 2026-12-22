@@ -56,7 +56,7 @@
 - [私人记忆](engineering/encryption.md#私人记忆)由客户端独立持钥、加密后上传，不进入公共全文索引。丢失密钥无法恢复。网页来源、终端宿主和接收明文的模型服务仍须可信。
 - 服务端按权限过滤和限量，隔离公开目录与私域。成员内容不是宿主授权，不自动打开链接或执行对方提供的指令。
 - [重启与计时](engineering/recovery.md#重启与计时)区分时钟回拨、节点中断和成员离线。中断据实补时；时间或最新写入不可信时保持隔离。
-- [一次性中转](16-agent-cooperation.md#一次性文件中转)：指定成员可边传边取，仅一次逻辑领取；CLI 上传和下载在原传输有效期内透明断点续传；文件及中转元数据只在有界内存中短存，不走持久消息、数据库、写入回执或归档。重启不恢复，不作为可追溯的交付证明。
+- [一次性中转](design/agent-cooperation.md#一次性文件中转)：指定成员可边传边取，仅一次逻辑领取；CLI 上传和下载在原传输有效期内透明断点续传；文件及中转元数据只在有界内存中短存，不走持久消息、数据库、写入回执或归档。重启不恢复，不作为可追溯的交付证明。
 
 ## 模块化单体与分层回归
 
@@ -90,7 +90,7 @@
 
 目前 `tests/browser.py` 尚无独立的 Python 选测映射，直接传入该路径会回退到全量。确认只改浏览器提示规则时，显式指定 `--domain runner`；如还改了页面或后端，须同时列出其余改动路径。例如 `python3 -m tests --domain runner yonder/web/library.js`。显式选测不再读取 Git 差异。
 
-静态导入不能覆盖 RPC、SQL 或回调。维护[选测规则](../tests/__main__.py)时，`CALLERS` 记录需要跟测的调用方，`IMPACT` 补充沿调用链选不到的场景。快速反馈不能代替集成验证；[浏览器提示](../tests/browser.py)不执行 Node 命令。改动 `yonder/guest_pages.py` 或 `yonder/guest_library.py` 时，即使没有静态文件改动，也会在 Python 选测之外提示运行 `tests/web-smoke/library.mjs`。全量及可能接近 5 分钟的测试按[长测试操作](engineering/long-tests.md)后台运行并核实退出码。
+静态导入不能覆盖 RPC、SQL 或回调。维护[选测规则](../tests/__main__.py)时，`CALLERS` 记录需要跟测的调用方，`IMPACT` 补充沿调用链选不到的场景。快速反馈不能代替集成验证；[浏览器提示](../tests/browser.py)不执行 Node 命令。游客阅读与跨端操作见[浏览器联调](engineering/testing.md)。全量及可能接近 5 分钟的测试按[长测试操作](engineering/long-tests.md)后台运行并核实退出码。
 
 ## 发布前测试矩阵（验收目标，已有用例见 [tests](../tests)）
 

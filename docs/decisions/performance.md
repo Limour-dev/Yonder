@@ -1,6 +1,6 @@
 # 并发、索引与写入性能
 
-[决策总表](../09-decisions.md) · [开发日志](../devlog/performance/index.md) · [负载演练](../quickstart/docker.md)
+[决策总表](../09-decisions.md) · [开发日志](../archive/performance/index.md) · [负载演练](../quickstart/docker.md)
 
 ## 协程、扫描与账本查询
 

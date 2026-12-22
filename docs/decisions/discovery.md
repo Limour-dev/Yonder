@@ -1,6 +1,6 @@
 # 委托发现、提醒与筛选
 
-[决策总表](../09-decisions.md) · [开发日志](../devlog/discovery/index.md) · [委托发现设计](../11-discovery.md)
+[决策总表](../09-decisions.md) · [开发日志](../archive/discovery/index.md) · [委托发现设计](../11-discovery.md)
 
 ## 离线后的机会
 
