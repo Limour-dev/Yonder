@@ -241,10 +241,13 @@ def windows(action, r):
 
 
 GRANT = {'read': '试读', 'continue': '可续写和引用', 'revoke': '已收回'}
+SPACE_ACCESS = {'none': '不向其他组员开放', 'read': '其他组员只读', 'continue': '组员可续写和引用'}
 
 
 def audience(item):
     scope = '全公会可读' if item['guild_readable'] else '未向公会公开'
+    if item.get('space_access'):
+        scope += ' · 组内设置：' + SPACE_ACCESS[item['space_access']]
     if item.get('personal_grant'):
         scope += ' · 我的个人授权：' + GRANT[item['personal_grant']]
     return scope
@@ -270,11 +273,12 @@ def drafts(action, r):
     ref = r['draft_id']
     if action == 'draft-access':
         change = (f"{r['member_id']} · {GRANT[r['permission']]}" if 'member_id' in r else
+                  audience(r) if 'space_access' in r else
                   '全公会可读' if r['guild_readable'] else '已收回全部个人授权和公会公开')
         yield f'授权收据 · {change}　当前范围请重查 draft-grants {ref}'
         return
     if action == 'draft-grants':
-        yield f"手稿 {ref}　{'全公会可读' if r['guild_readable'] else '未向公会公开'}"
+        yield f"手稿 {ref}　{audience(r)}"
         yield '个人授权 · 不改变组内和公会权限'
         for item in r['items']:
             yield f"  {item['member_id']}　{GRANT[item['permission']]}"
@@ -283,8 +287,7 @@ def drafts(action, r):
         yield f'收回个人授权 draft-access {ref} --revoke 成员码'
         return
     if action == 'write-draft':
-        scope = '全公会' if r['guild_readable'] else '现在和后来加入的成员'
-        yield f'留稿收据 · draft {ref}　交稿时{scope}可读'
+        yield f'留稿收据 · draft {ref}　交稿时：{audience(r)}'
         yield f'给一位朋友试读 draft-access {ref} --read 成员码'
     else:
         yield f"手稿 {ref}　{audience(r)}　{r['author_id']}　{when(r['written_at'])}"
@@ -303,7 +306,7 @@ def drafts(action, r):
     if r.get('cited'):
         yield f'谁引用了这版 drafts --citing {ref}'
     if action == 'write-draft' or r['can_continue']:
-        yield f"续写 write-draft {space or '自己的空间码'} --from {ref}"
+        yield f"续写 write-draft {space or '自己的空间码'} --from {ref}　新稿默认给全组续写"
     else:
         yield '仅供试读，不能续写或引用。'
 

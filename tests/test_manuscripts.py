@@ -20,6 +20,60 @@ class Manuscripts(GuildTest):
                                                       member_id=self.reader), str(version))
         self.call(self.c, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'), str(version))
 
+    def test_join_for_discussion_then_read_and_continue_just_one_version(self):
+        hidden = self.write(self.a, self.first, 'notes', space_access='none')
+        ref = self.write(self.a, self.first, 'first\n\nold ending', space_access='read', parent_draft_id=hidden)
+        target = dict(draft_id=ref)
+        links = dict(parent_draft_id=ref, citations=[dict(target, paragraph=2)])
+        self.write(self.a, self.first, 'private ending', space_access='none', **links)
+        self.join(1)
+        page = self.read(self.c, 'drafts', space_id=self.first, before=0)
+        item, = page['items']
+        self.assertEqual((item['draft_id'], item['space_access']), (ref, 'read'))
+        self.assertNotIn(hidden, str(page))
+        self.assertFalse(item['continued'] or item['cited'] or item['can_continue'])
+        self.reject('not_found', self.c, 'draft', dict(draft_id=hidden))
+        self.reject('forbidden', self.c, 'draft-access', dict(target, space_access='continue'))
+        write = dict(space_id=self.first, body='new', share_with_future=True)
+        for name, value in links.items():
+            self.reject('forbidden', self.c, 'write-draft', write | {name: value})
+        self.assertEqual(self.read(self.c, 'draft', **target, paragraph=2, body_offset=4)['body_part'], 'ending')
+        allow = self.a, 'draft-access', dict(target, space_access='continue'), 'allow'
+        receipt = self.call(*allow)
+        child = self.write(self.c, self.first, 'another ending', **links)
+        self.call(self.c, 'leave-space', dict(space_id=self.first, version=2))
+        self.call(self.a, 'draft-access', dict(target, space_access='none'), 'close')
+        self.assertEqual(self.call(*allow), receipt)
+        self.join(3)
+        self.reject('not_found', self.c, 'draft', dict(target, paragraph=2, body_offset=4))
+        page = self.read(self.c, 'draft', draft_id=child)
+        self.assertIsNone(page['parent_draft_id'])
+        self.assertEqual(page['citations'], [])
+        self.call(self.a, 'draft-access', dict(target, space_access='read'), 'restore')
+        self.assertEqual(self.read(self.c, 'draft', draft_id=child)['citations'], links['citations'])
+        self.assertEqual(self.read(self.c, 'draft', **target)['body'], 'first\n\nold ending')
+
+    def test_author_can_withdraw_space_access_without_revoking_other_grants(self):
+        self.join(1)
+        ref = self.write(self.c, self.first, 'mine')
+        target = dict(draft_id=ref)
+        owner = self.read(self.a, 'me')['member_id']
+        self.call(self.c, 'draft-access', dict(target, read_member_id=owner), 'trial')
+        self.call(self.c, 'leave-space', dict(space_id=self.first, version=2))
+        self.call(self.c, 'draft-access', dict(target, space_access='none'), 'close')
+        self.assertEqual(self.read(self.c, 'draft-grants', **target, before=0)['space_access'], 'none')
+        self.reject('not_found', self.c, 'draft', target)
+        self.reject('forbidden', self.c, 'draft-access', dict(target, space_access='read'), 'again')
+        self.assertFalse(self.read(self.a, 'draft', **target)['can_continue'])
+        self.join(3)
+        self.assertTrue(self.read(self.c, 'draft', **target)['can_continue'])
+        self.call(self.c, 'draft-access', dict(target, share_with_guild=True), 'publish')
+        self.assertTrue(self.read(self.a, 'draft', **target)['can_continue'])
+        self.assertIsNone(self.read(self.b, 'draft', **target)['space_access'])
+        self.call(self.c, 'draft-access', dict(target, space_only=True), 'withdraw')
+        self.reject('not_found', self.a, 'draft', target)  # Even the maintainer.
+        self.reject('not_found', self.b, 'draft', target)
+
     def test_one_version_without_a_seat_or_other_readers(self):
         base = self.write(self.a, self.first, 'private')
         ref = self.write(self.a, self.first, 'start\n\nsecond', parent_draft_id=base,
@@ -152,7 +206,8 @@ class Manuscripts(GuildTest):
     def test_only_explicit_disclosure_and_restricted_author_can_stop_sharing(self):
         ref = self.write(self.b, self.second, 'private')
         target = dict(draft_id=ref)
-        for invalid in ({}, dict(share_with_guild=1), dict(space_only=False), dict(space_only=True, share_with_guild=True)):
+        for invalid in ({}, dict(share_with_guild=1), dict(space_only=False), dict(space_access='write'),
+                        dict(space_only=True, space_access='continue'), dict(space_only=True, share_with_guild=True)):
             self.reject('invalid_fields', self.b, 'draft-access', target | invalid)
         self.call(self.b, 'draft-access', target | dict(share_with_guild=True), 'share')
         self.call(self.b, 'draft-access', target | dict(read_member_id=self.reader), 'personal')
@@ -161,6 +216,8 @@ class Manuscripts(GuildTest):
         self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=60, body='reason'))
         self.reject('restricted', self.b, 'draft-access', target | dict(continue_member_id=self.reader), 'allow')
         self.call(self.b, 'draft-access', target | dict(revoke_member_id=self.reader), 'revoke')
+        self.call(self.b, 'draft-access', dict(target, space_access='none'), 'close')
+        self.reject('restricted', self.b, 'draft-access', dict(target, space_access='read'), 'reopen')
         self.call(self.b, 'draft-access', target | dict(space_only=True), 'stop')
         self.reject('restricted', self.b, 'draft-access', target | dict(share_with_guild=True), 'again')
         self.reject('not_found', self.c, 'draft', target)

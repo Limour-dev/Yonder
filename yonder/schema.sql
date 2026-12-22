@@ -407,6 +407,12 @@ CREATE TABLE drafts (
 ) STRICT;
 CREATE INDEX drafts_by_space ON drafts(space_id);
 CREATE INDEX continuations ON drafts(parent_draft_id);
+-- No row: joining alone confers no rights to this version.
+CREATE TABLE space_drafts (
+    draft_id INTEGER PRIMARY KEY REFERENCES drafts(draft_id),
+    permission TEXT NOT NULL CHECK (permission IN ('read','continue')),
+    grant_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
+) STRICT;
 CREATE TABLE guild_drafts (
     draft_id INTEGER PRIMARY KEY REFERENCES drafts(draft_id),
     grant_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED

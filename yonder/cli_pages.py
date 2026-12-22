@@ -33,7 +33,7 @@ def pages(commands):
                               ('experiments', 'search experiment records and reviews in one space'),
                               ('experiment-reviews', 'read attributed reviews of one experiment, newest first'),
                               ('drafts', 'readable manuscripts across spaces, newest first'),
-                              ('draft-grants', 'check who has a personal grant on one version I wrote'),
+                              ('draft-grants', 'check space, guild and personal access on one version I wrote'),
                               ('space-windows', 'outline trials and decisions since joining, newest first'),
                               ('space-work', 'unpaid space board including items posted before you joined'),
                               ('work-reviews', 'read independent opinions on current and older work item revisions'),

@@ -13,6 +13,11 @@ MISSING = ('not_found', 'choose a readable draft', 404)
 PERSONAL = {'read_member_id': 'read', 'continue_member_id': 'continue', 'revoke_member_id': 'revoke'}
 
 
+def space_access(value):
+    if value not in ('none', 'read', 'continue'):
+        raise Problem('invalid_fields', 'choose none, read or continue for space_access')
+
+
 def citations(items):
     if not isinstance(items, list) or not items:
         raise Problem('invalid_fields', 'cite a draft and paragraph')
@@ -25,9 +30,10 @@ def citations(items):
 def validate(action, data, key):
     fields = FIELDS[action].copy()
     if action == 'write-draft':
-        optional = {'parent_draft_id': 16, 'share_with_guild': bool, 'citations': citations}
+        optional = {'parent_draft_id': 16, 'share_with_guild': bool, 'citations': citations, 'space_access': space_access}
     elif action == 'draft-access':
-        optional = {'space_only': bool, 'share_with_guild': bool, **dict.fromkeys(PERSONAL, 16)}
+        optional = {'space_only': bool, 'share_with_guild': bool, 'space_access': space_access,
+                    **dict.fromkeys(PERSONAL, 16)}
         if len(data.keys() & optional.keys()) != 1:
             raise Problem('invalid_fields', 'choose one access change')
     elif action == 'draft-grants':
@@ -44,20 +50,25 @@ def validate(action, data, key):
 # Use the same snapshot and predicate at both ends of every link. Even the space
 # identifier belongs to the roster, not to readers outside the space.
 VISIBLE = '''WITH visible AS NOT MATERIALIZED (
-    SELECT d.*,m.space_id home_id,g.grant_id IS NOT NULL guild_readable,p.permission personal_grant,
-           (g.grant_id IS NOT NULL OR m.member_id IS NOT NULL OR p.permission='continue') can_continue
-    FROM drafts d
+    SELECT d.*,e.actor author_id,e.created_at written_at,m.space_id home_id,
+           CASE WHEN m.member_id IS NOT NULL THEN coalesce(s.permission,'none') END space_access,
+           g.grant_id IS NOT NULL guild_readable,p.permission personal_grant,
+           (g.grant_id IS NOT NULL OR p.permission IS 'continue' OR
+            (m.member_id IS NOT NULL AND (e.actor=?1 OR s.permission IS 'continue'))) can_continue
+    FROM drafts d JOIN events e ON e.id=d.draft_id
     LEFT JOIN space_members m ON m.space_id=d.space_id AND m.member_id=?1
+    LEFT JOIN space_drafts s USING(draft_id)
     LEFT JOIN guild_drafts g USING(draft_id)
     LEFT JOIN draft_grants p ON p.draft_id=d.draft_id AND p.member_id=?1
-    WHERE g.grant_id IS NOT NULL OR m.member_id IS NOT NULL OR p.grant_id IS NOT NULL
+    WHERE g.grant_id IS NOT NULL OR p.grant_id IS NOT NULL OR
+          (m.member_id IS NOT NULL AND (e.actor=?1 OR s.grant_id IS NOT NULL))
 ) '''
-DRAFT = VISIBLE + '''SELECT d.draft_id,d.home_id space_id,d.guild_readable,d.personal_grant,d.can_continue,d.body_bytes,
-    e.actor author_id,e.created_at written_at,
+DRAFT = VISIBLE + '''SELECT d.draft_id,d.home_id space_id,d.space_access,d.guild_readable,d.personal_grant,
+    d.can_continue,d.body_bytes,d.author_id,d.written_at,
     (SELECT draft_id FROM visible WHERE draft_id=d.parent_draft_id) parent_draft_id,
     EXISTS(SELECT 1 FROM visible WHERE parent_draft_id=d.draft_id) continued,
     EXISTS(SELECT 1 FROM draft_citations c JOIN visible v USING(draft_id) WHERE c.source_id=d.draft_id) cited
-    FROM visible d JOIN events e ON e.id=d.draft_id'''
+    FROM visible d'''
 
 
 def require(db, actor, draft, *, writing=False):
@@ -81,11 +92,22 @@ def share(db, draft, event):
                   ON CONFLICT(draft_id) DO UPDATE SET grant_id=excluded.grant_id''', (draft, event))
 
 
+def share_in_space(db, draft, permission, event):
+    if permission == 'none':
+        db.execute('DELETE FROM space_drafts WHERE draft_id=?', (draft,))
+    else:
+        db.execute('''INSERT INTO space_drafts VALUES (?,?,?) ON CONFLICT(draft_id)
+                      DO UPDATE SET permission=excluded.permission,grant_id=excluded.grant_id''',
+                   (draft, permission, event))
+
+
 def authored(db, actor, ref):
     # Leaving the space ends reading, not control of grants already made.
-    row = db.execute('''SELECT m.member_id IS NOT NULL in_space,g.grant_id IS NOT NULL guild_readable
+    row = db.execute('''SELECT m.member_id IS NOT NULL in_space,g.grant_id IS NOT NULL guild_readable,
+                               coalesce(s.permission,'none') space_access
                         FROM drafts d JOIN events e ON e.id=d.draft_id
                         LEFT JOIN space_members m ON m.space_id=d.space_id AND m.member_id=e.actor
+                        LEFT JOIN space_drafts s USING(draft_id)
                         LEFT JOIN guild_drafts g USING(draft_id)
                         WHERE d.draft_id=? AND e.actor=?''', (ref, actor)).fetchone()
     if not row:
@@ -101,8 +123,12 @@ def change_access(db, actor, data, event):
         db.execute('DELETE FROM guild_drafts WHERE draft_id=?', (ref,))
         db.execute('DELETE FROM draft_grants WHERE draft_id=?', (ref,))
         return ref, dict(draft_id=ref, guild_readable=False)
-    if not row['in_space'] and 'revoke_member_id' not in data:
+    permission = data.get('space_access')
+    if not row['in_space'] and 'revoke_member_id' not in data and permission != 'none':
         raise Problem('forbidden', 'only share while in the space', 403)
+    if permission:
+        share_in_space(db, ref, permission, event)
+        return ref, dict(draft_id=ref, space_access=permission, guild_readable=row['guild_readable'])
     if 'share_with_guild' in data:
         share(db, ref, event)
         return ref, dict(draft_id=ref, guild_readable=True)
@@ -148,11 +174,14 @@ def mutate(db, actor, action, data, event, now):
     guild = data.get('share_with_guild', False)
     size = originals.save(db, event, data['body'])
     db.execute('INSERT INTO drafts VALUES (?,?,?,?)', (event, space, parent, size))
+    permission = data.get('space_access', 'continue')
+    share_in_space(db, event, permission, event)
     if guild:
         share(db, event, event)
     originals.index_paragraphs(db, event, draft=True)
     db.executemany('INSERT INTO draft_citations VALUES (?,?,?,?)', links)
-    return space, dict(space_id=space, draft_id=event, parent_draft_id=parent, guild_readable=guild)
+    return space, dict(space_id=space, draft_id=event, parent_draft_id=parent, guild_readable=guild,
+                       space_access=permission)
 
 
 def drafts(db, actor, data, page):

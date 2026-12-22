@@ -139,8 +139,11 @@ class Writes(SerialClientCase):
         start = self.cli('A', 'write-draft', space, body=original)['draft_id']
         offer = self.cli('A', 'offer-space', space, 'invite', self.b, '--version', '1')['offer_id']
         self.cli('B', 'decide-space', offer, 'accept')
+        self.cli('A', 'draft-access', start, '--space-access', 'read')
         copy = self.client_command('--home', self.root / 'B', '--port', self.port, 'draft', start, '--text')
         self.assertEqual(copy.stdout, original)
+        self.cli('B', 'write-draft', space, '--from', start, body=copy.stdout, error='forbidden')
+        self.cli('A', 'draft-access', start, '--space-access', 'continue')
         shared = self.cli('B', 'write-draft', space, '--from', start, body=b'The lantern went out.')['draft_id']
         write = ('write-draft', space, '--from', shared)
         with ThreadPoolExecutor(2) as pool:
@@ -149,8 +152,11 @@ class Writes(SerialClientCase):
         self.cli('B', 'draft', right['draft_id'], error='not_found')
         elsewhere = self.cli('B', 'create-space', 'At sea')['space_id']
         self.cli('B', 'write-draft', elsewhere, '--from', shared, body=b'copy', error='not_found')
+        restored = self.cli('A', 'write-draft', space, '--from', start, '--space-access', 'none', body=copy.stdout)
         self.stop()
         self.start(self.guild, '--resume-timers')
+        old = self.cli('A', 'draft', restored['draft_id'])
+        self.assertEqual((old['body'].encode(), old['parent_draft_id'], old['space_access']), (original, start, 'none'))
         endings = self.cli('A', 'drafts', space, '--from', shared)['items']
         self.assertEqual({(v['draft_id'], v['author_id']) for v in endings},
                          {(left['draft_id'], self.a), (right['draft_id'], self.b)})
@@ -160,7 +166,7 @@ class Writes(SerialClientCase):
 
     def test_try_one_page_without_joining(self):
         space = self.cli('A', 'create-space', 'Notes')['space_id']
-        source = self.cli('A', 'write-draft', space, body=b'original')['draft_id']
+        source = self.cli('A', 'write-draft', space, '--space-access', 'none', body=b'original')['draft_id']
         self.cli('A', 'draft-access', source, '--read', self.b)
         self.stop()
         self.start(self.guild, '--resume-timers')
@@ -178,6 +184,7 @@ class Writes(SerialClientCase):
         member = self.cli('A', '--brief', 'draft-grants', source)['items'][0]['member_id']
         self.assertTrue(member.startswith('@U_'))
         self.assertIn(member, skill('A', 'draft-grants', source))
+        self.assertIn('不向其他组员开放', skill('A', 'draft-grants', source))
         home = self.cli('B', 'create-space', 'New')['space_id']
         self.cli('B', 'write-draft', home, '--from', code, body=b'new', error='forbidden')
         self.assertIn('可续写', skill('A', 'draft-access', source, '--continue', member))

@@ -1,4 +1,4 @@
-"""Once, offline: python3 -m tools.upgrade GUILD_DIRECTORY (v101–v104 → v105)."""
+"""Once, offline: python3 -m tools.upgrade GUILD_DIRECTORY (v101–v105 → v106)."""
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -14,13 +14,15 @@ def upgrade(directory):
         db.execute('PRAGMA foreign_keys=OFF')  # Rebuild referenced tables inside one transaction.
         db.execute('BEGIN IMMEDIATE')
         version = db.execute('PRAGMA user_version').fetchone()[0]
-        if store.SCHEMA_VERSION != 105 or version not in (101, 102, 103, 104):
-            raise ValueError('expected v101–v104 guild and v105 code')
+        if store.SCHEMA_VERSION != 106 or version not in range(101, 106):
+            raise ValueError('expected v101–v105 guild and v106 code')
         node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
         ownership.require_active(directory, dict(node_id=f'{node:016x}', guild_id=f'{guild:016x}'))
         store.check_rules(db)
         store.check_database(db)
-        tables = {'draft_grants'}
+        tables = {'space_drafts'}
+        if version < 105:
+            tables.add('draft_grants')
         if version < 104:
             tables.update(('events', 'drafts', 'guild_drafts', 'draft_paragraphs', 'draft_citations'))
             db.execute('CREATE TEMP TABLE receipts AS SELECT rowid,* FROM events')
@@ -54,9 +56,11 @@ def upgrade(directory):
             db.execute('INSERT INTO drafts(draft_id,space_id,parent_draft_id,body_bytes) SELECT * FROM old_drafts')
             for draft, in db.execute('SELECT draft_id FROM drafts'):
                 originals.index_paragraphs(db, draft, draft=True)
+        # Every previous draft let current and future space members continue it.
+        db.execute("INSERT INTO space_drafts SELECT draft_id,'continue',draft_id FROM drafts")
         store.check_database(db)
         audit.verify(db)
-        db.execute('PRAGMA user_version=105')
+        db.execute('PRAGMA user_version=106')
         db.commit()
 
 

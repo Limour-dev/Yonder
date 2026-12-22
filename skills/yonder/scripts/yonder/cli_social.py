@@ -47,7 +47,8 @@ def conversations(commands):
     view.add_argument('--compare-with', dest='compare_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
                       help='show changes from this draft locally')
     view.add_argument('--text', action='store_true', help='output just the original UTF-8 bytes for editing')
-    disclosure = 'Share a full manuscript from stdin and your ID with current and future space members. All versions stay.'
+    disclosure = ('Save a full draft from stdin. By default current and future space members can read it, '
+                  'see your ID, continue and cite it. No permissions inherited.')
     write = commands.add_parser('write-draft', allow_abbrev=False, help=disclosure, description=disclosure)
     write.set_defaults(share_with_future=True)
     write.add_argument('space_id')
@@ -63,7 +64,10 @@ def conversations(commands):
     scope.add_argument('--guild', dest='share_with_guild', action='store_true', default=argparse.SUPPRESS,
                        help='as a current space member, share this version and my ID with the guild')
     scope.add_argument('--space-only', action='store_true', default=argparse.SUPPRESS,
-                       help='end guild-wide reading and all personal grants; space members retain access')
+                       help='end guild-wide access and all personal grants; keep the current space setting')
+    for target in (write, scope):
+        target.add_argument('--space-access', choices=('none', 'read', 'continue'), default=argparse.SUPPRESS,
+                            help='what joining allows on this version; independent of personal and guild grants')
     for flag, description in (('read', 'let one member read this version'),
                               ('continue', 'also let them continue and cite it in their own spaces'),
                               ('revoke', 'remove their personal grant; guild and space access are independent')):
