@@ -21,7 +21,9 @@ def mode_of(path):
 def default_key(name):
     # Check each key independently. A broken link is an error, not an absent key.
     local = Path.cwd() / '.yonder' / name
-    return local if mode_of(local) is not None else Path.home() / '.yonder' / name
+    if mode_of(local) is not None:
+        return local, './.yonder'
+    return Path.home() / '.yonder' / name, '~/.yonder'
 
 
 def check_directory(directory):
@@ -39,11 +41,33 @@ def journal_key(home, pinned):
     path = home / 'memory.key'
     # Legacy cross-directory lookup requires an explicit guild/member pin.
     if pinned and mode_of(path) is None:
-        path = default_key('memory.key')
+        path, _ = default_key('memory.key')
     if mode_of(path) is None:
         return None
     check_directory(path.parent)
     return path
+
+
+def inspect_path(path, *, directory=False):
+    """Metadata only: no open, passphrase prompt, binding, or permission changes."""
+    info = {'path': str(path)}
+    try:
+        mode = mode_of(path)
+    except OSError as err:
+        return info | {'issue': type(err).__name__, 'hint': 'check parent directories and traversal permissions'}
+    if mode is None:
+        hint = ('verify --home; use a private directory (0700)' if directory else
+                'verify --key or restore the original member file; do not rejoin to repair')
+        return info | {'issue': 'missing', 'hint': hint}
+    info['mode'] = f'{stat.S_IMODE(mode):04o}'
+    if not (stat.S_ISDIR(mode) if directory else stat.S_ISREG(mode)):
+        kind = 'directory' if directory else 'regular file'
+        return info | {'issue': 'wrong_type', 'hint': f'select a private {kind}, not a link'}
+    required = 0o700 if directory else 0o400
+    if os.name == 'posix' and (mode & 0o077 or mode & required != required):
+        expected = '700' if directory else '600'
+        return info | {'issue': 'permissions', 'hint': f'verify ownership, then chmod {expected} {shlex.quote(str(path))}'}
+    return info
 
 
 @dataclass(frozen=True)
@@ -51,22 +75,44 @@ class MemberPaths:
     home: Path
     key: Path
     explicit: bool  # Only implicit credentials may use HOME/node.pub.
+    home_source: str
+    key_source: str
 
     @classmethod
-    def select(cls, home, key):
+    def select(cls, home, key, *, home_source='--home', key_source='--key'):
         if home == '' or key == '':
             raise StateConflict('empty path')
         if key is not None:
             key = Path(key).expanduser().absolute()
-        if home is None:
-            home = key.parent if key is not None else default_key('member.key').parent
-        else:
+        if home is not None:
             home = Path(home).expanduser().absolute()
-        return cls(home, key if key is not None else home / 'member.key', key is not None)
+        elif key is not None:
+            home, home_source = key.parent, 'key parent'
+        else:
+            default, home_source = default_key('member.key')
+            home = default.parent
+        if key is None:
+            return cls(home, home / 'member.key', False, home_source, 'home/member.key')
+        return cls(home, key, True, home_source, key_source)
 
     @property
     def owner(self):
         return self.home / 'member.owner'
+
+    def diagnose(self):
+        home = inspect_path(self.home, directory=True) | {'source': self.home_source}
+        parent = home if self.key.parent == self.home else inspect_path(self.key.parent, directory=True)
+        if parent.get('issue') == 'wrong_type':
+            key = {'path': str(self.key), 'issue': 'invalid_parent', 'hint': 'check key directory first'}
+        else:
+            key = inspect_path(self.key)
+        report = {'home': home, 'key': key | {'source': self.key_source}}
+        if parent is not home:
+            report['key_directory'] = parent
+        default = self.home / 'member.key'
+        if self.key != default and 'issue' not in home and mode_of(default) is not None:
+            home.update(issue='ambiguous', hint='another member.key exists; verify --home and --key')
+        return report
 
     def load(self):
         from .identity import Member

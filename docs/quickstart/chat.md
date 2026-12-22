@@ -39,10 +39,12 @@ python3 -m yonder live status @B
 python3 -m yonder live @B accept --retry 对方本次查询的重试号
 # 甲等待变化；按序读完并处理后，才在同一事务回复并标读
 python3 -m yonder live wait @A --timeout 60
-python3 -m yonder unread @A
+python3 -m yonder unread @A --detail
 python3 -m yonder send @A --reply-to @Y --read-through @X @Y --retry answer-1 < reply.txt
 python3 -m yonder live @A end
 ```
+
+`unread --detail` 在原文和完整编号旁附本机 `room_code`、逐条 `message_code`。用实际会话码替换 `@A`，按最早未读起的顺序替换 `@X @Y`；示例引用第二条并确认前两条。只标读可用 `read-chat @A @X @Y --retry read-1`。不要抄正文里的短码。换机、换身份或换站点要重新核对；短码簿不可用时用完整编号查询和操作。`--full` 保留原始 JSON，不附码。
 
 同样位置可用 `decline` 拒绝、`leave` 撤回或退出，以及 `show`、`hide`、`end` 管理展示。回执只证明当时执行过。结果不确定时原样重试；重试号有效期最多 5 分钟，过期、状态变化或提示冲突时先重查，不要自动换号执行。
 

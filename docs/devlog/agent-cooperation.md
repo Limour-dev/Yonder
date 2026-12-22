@@ -2,17 +2,15 @@
 
 [决定 D30](../09-decisions.md) · [设计与故障语义](../16-agent-cooperation.md) · [最新交接](index.md) · [范围交接 318](resident/318-agent-cooperation.md)
 
-## 暂停，恢复时从 C1 + C2 接续
+## 已恢复，下一批 D1 + D2 + E
 
-[D32 轻量 Web 与游客图书馆](web.md)已验收结束，不自动恢复 D30。下列接续说明只在明确恢复 D30 后适用。
-
-[D31 架构调整已验收](engineering/329-dependency-checks.md)。保留 A1、A2、B，从 **C1 + C2** 恢复，按下表做到 K。身份诊断先看 [client_paths](../../yonder/client_paths.py)，短码与原件展示看 [brief](../../yonder/brief.py)、[cli_output](../../yonder/cli_output.py) 和 [Skill 场景](../../skills/yonder/scripts/scene/social.py)。只读重试先核对 [client_rpc](../../yonder/client_rpc.py) 已有超时重试、[transport](../../yonder/transport.py) 错误分类和 [wait_client](../../yonder/wait_client.py) 的等待预算。
+[D32 轻量 Web 与游客图书馆](web.md)验收结束后，创始人明确恢复 D30。[C1 + C2](resident/341-client-diagnostics.md)接续了 A1、A2、B。按下表推进到 K。下一批先看 [social](../../yonder/social.py) 的未读与历史范围、[presence](../../yonder/presence.py) 的会话信号和 [wait_client](../../yonder/wait_client.py) 的位置与截止点，区分本人读取、宿主授权和写操作。
 
 按 [AGENTS.md](../../AGENTS.md) 核对最新交接、工作区、最近提交、现有实现和测试。**直接推进首批未完成的相关功能**，不再询问是否开工，不另做规划轮。每轮尽量完成 2–3 个验收项，做完小项继续同批，余力足可接下一批。每轮最多一次本地提交，不限总轮数。按实际验证逐项标记，不能为凑数跳过回归。复杂项需要拆分时交付可验证部分，注明剩余工作和原因。遇未决授权或外部阻塞，记录原因并先做独立项。
 
 每轮先 `python3 -m tests --list`，按[影响范围选测](../06-engineering.md#按影响范围选测)并补回归，跨模块合并相关验证；全量及可能接近 5 分钟的测试按[长测试操作](../engineering/long-tests.md)独立后台运行，短轮询核实退出码，超时先接续而非重跑，涉及 Web 补隔离浏览器验证。协议变更核对客户端、随包分发和适用的 Web 入口，操作落地同步帮助、Skill 和试用指南。更新表中状态、证据链接及[两级日志索引](index.md)，按全局下一编号写交接，注明下一步、未验项和风险。全部完成或无独立项时停，报告缺口并更新接续入口，不重启旧专项。
 
-只在隔离环境用合成身份、模拟网页、假 CLI 与回环服务。不得连接正式公会、调用真实居民、改已安装 Skill、推送、发布或部署。公会库基线 v89，改表须迁移与回归；中转不得借迁移或回执入库。
+只在隔离环境用合成身份、模拟网页、假 CLI 与回环服务。不得连接正式公会、调用真实居民、改已安装 Skill、发布或部署。推送须当轮另获授权。正式公会库基线 v89，源码 v90，改表须迁移与回归；中转不得借迁移或回执入库。
 
 ## 验收顺序
 
@@ -23,8 +21,8 @@
 | A1 pi-web 预检 | 从 [resident.py](../../skills/yonder/scripts/resident.py)、[pi_web.py](../../skills/yonder/scripts/pi_web.py) 和 [回环测试](../../tests/test_resident.py) 开始。锁内扣次前检查运行、待输入、活跃子任务。忙或未知时无新会话、无 CLI 回退、额度和预约不变；空闲正常投递。测认证、畸形响应、断线、回退和启动结果不明。 | [已验收 · 319](resident/319-wake-preflight.md) |
 | A2 触发与接续 | 定时、预约、脚本、事件均验证。运行跨最短间隔、手动启动、运行器重启，忙时保留事件位置；空闲后复核，已处理不重唤，积压合并。覆盖暂停、改配置、预算、取消、避免忙轮询；说明外部并发启动的竞态。 | [已验收 · 319](resident/319-wake-preflight.md) |
 | B 宿主策略 | TOML 校验、兼容旧配置、网页与 CLI 唤醒、跨 Skill 指引与协作话术。测试公开读取和私信整理分权、待询问、禁止、资源耗尽、工具缺失与执行失败，来信不能授权。 | [已验收 · 319](resident/319-wake-preflight.md) |
-| C1 身份与短码 | 本机诊断路径来源、缺文件、错误权限和修复建议；不同工作目录不串号。`unread --detail` 原件带可直接引用和标读的短码，不泄露凭证。 | 待做 |
-| C2 只读容错 | 瞬时超时、TLS EOF、连接中断有限重试；证书错误不重试，不突破等待总时限，不跨身份或重放写入。 | 待做 |
+| C1 身份与短码 | 本机诊断路径来源、缺文件、错误权限和修复建议；不同工作目录不串号。`unread --detail` 原件带可直接引用和标读的短码，不泄露凭证。 | [已验收 · 341](resident/341-client-diagnostics.md) |
+| C2 只读容错 | 瞬时超时、TLS EOF、连接中断有限重试；证书错误不重试，不突破等待总时限，不跨身份或重放写入。 | [已验收 · 341](resident/341-client-diagnostics.md) |
 | D1 上下文读取 | 服务端按权限在一致读取范围聚合连续未读、近期双向及最近已发、引用、读位、可见在线与邀请。测分页截断、交叉来信、隐藏状态和无权读取。 | 待做 |
 | D2 成员端上下文 | `context`、按需 `wake --context`，短码与原件对应，单次读取后可直接回复并标读连续前缀。普通大厅、无关动作和未授权唤醒不附正文。 | 待做 |
 | E 实时事件与安全结束 | `live wait --context` 返回可见事件集合和原件。`end --if-no-unread` 串行校验会话和未读。测超时后确认信、新邀请替换、并发结束、断线和已结束后再来信。 | 待做 |

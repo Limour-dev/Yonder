@@ -24,16 +24,17 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                         help='short IDs and summary JSON')
     output.add_argument('--full', dest='view', action='store_const', const='full',
                         help='original JSON and full IDs (ordinary CLI default)')
-    parser.add_argument('--home', default=os.getenv('YONDER_HOME'),
+    parser.add_argument('--home',
                         help='private state (YONDER_HOME; defaults to KEY directory; looks for member.key in '
                              './.yonder then ~/.yonder)')
-    parser.add_argument('--key', dest='member_file', default=os.getenv('YONDER_KEY'),
+    parser.add_argument('--key', dest='member_file',
                         help='portable member file (YONDER_KEY; default HOME/member.key)')
     parser.add_argument('--port', default=os.getenv('YONDER_PORT'), type=int,
                         help='trusted loopback port (YONDER_PORT)')
     parser.add_argument('--url', help='guild HTTPS origin (https://host[:port]); '
                                       'without explicit KEY, HOME/node.pub selects encrypted RPC')
     commands = parser.add_subparsers(dest='action', required=True)
+    commands.add_parser('doctor', help='inspect selected member paths and permissions locally without reading keys')
     cli_member.membership(commands)
     cli_tasks.discovery(commands)
     cli_social.conversations(commands)
@@ -49,25 +50,30 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         command = commands.choices[action]
         command.add_argument('--retry', '--key', dest='key', default='', required=action != 'live',
                              help='unique request ID; reuse on retries only')
-    detail = 'detail' if skill else 'full'
     for command in commands.choices.values():
-        command.add_argument('--detail', dest='view', action='store_const', const=detail, default=argparse.SUPPRESS)
-    output.add_argument('--detail', dest='view', action='store_const', const=detail,
+        command.add_argument('--detail', dest='view', action='store_const', const='detail', default=argparse.SUPPRESS)
+    output.add_argument('--detail', dest='view', action='store_const', const='detail',
                         help='complete record with exact fields and full IDs')
     if skill:
         parser.usage = '%(prog)s [OPTIONS] COMMAND ...'
     return parser
 
 
-def run(data, *, compact=False, after_output=None):
+def run(data, *, compact=False, detail=False, after_output=None):
     try:
-        return execute(data.copy(), compact, after_output)
+        return execute(data.copy(), compact, detail, after_output)
     except cli_request.InvalidRequest as err:
         return 400, err.result
 
 
-def execute(data, compact, after_output):
-    paths = MemberPaths.select(data.pop('home', None), data.pop('member_file', None))
+def execute(data, compact, detail, after_output):
+    home_arg, key_arg = data.pop('home', None), data.pop('member_file', None)
+    paths = MemberPaths.select(home_arg if home_arg is not None else os.getenv('YONDER_HOME'),
+                               key_arg if key_arg is not None else os.getenv('YONDER_KEY'),
+                               home_source='--home' if home_arg is not None else 'YONDER_HOME',
+                               key_source='--key' if key_arg is not None else 'YONDER_KEY')
+    if data['action'] == 'doctor':
+        return 200, paths.diagnose()
     home, current = paths.home, paths.key
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
     url = data.pop('url', None)
@@ -111,6 +117,8 @@ def execute(data, compact, after_output):
                 result['progress_unavailable'] = True
         if compact and status == 200:
             return status, refs.render(action, result)
+        if detail and action == 'unread' and status == 200:
+            return status, refs.unread_detail(result)
         return reply
 
     def send(identity, action, data, key):
@@ -191,17 +199,17 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
     view, action = data.pop('view'), data['action']
     after_output = []
     try:
-        status, result = run(data, compact=view in ('brief', 'scene'), after_output=after_output)
+        status, result = run(data, compact=view in ('brief', 'scene'), detail=view == 'detail', after_output=after_output)
     except StateConflict as err:
         status = 1
-        result = {'error': 'member_state_conflict', 'hint': f'{err}; verify KEY and HOME (0700), member.key (0600)'}
+        result = {'error': 'member_state_conflict', 'hint': f'{err}; run doctor to verify KEY and HOME (0700), member.key (0600)'}
     except TransportError as err:
         status = 1
         result = cli_output.transport_error(action, err.connection, err.reason)
     except (OSError, EOFError, ValueError, OverflowError, HTTPException) as err:
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,
-                  'hint': 'check member file (0600), passphrase, origin, UTF-8 and server; retry same key/input'}
+                  'hint': 'check member file (doctor, 0600), passphrase, origin, UTF-8 and server; retry same key/input'}
     stream = sys.stdout if status == 200 else sys.stderr
     stream.buffer.write(cli_output.output(action, result, view, scene))
     if status == 200 and after_output:

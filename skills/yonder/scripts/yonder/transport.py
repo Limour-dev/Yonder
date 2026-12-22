@@ -2,11 +2,12 @@
 
 from base64 import b64encode
 from contextlib import closing, contextmanager
-from http.client import HTTPConnection, HTTPSConnection, HTTPException
+from http.client import HTTPConnection, HTTPSConnection, HTTPException, IncompleteRead
 from ipaddress import ip_address
 import json
 import re
-from ssl import SSLError
+from ssl import SSLEOFError, SSLError
+from time import monotonic
 from urllib.parse import unquote_to_bytes, urlsplit
 from urllib.request import getproxies_environment, proxy_bypass_environment
 
@@ -19,7 +20,7 @@ def read_rpc_body(headers, stream, limit):
     size = rpc_body_size(headers, limit)
     body = stream.read(size)
     if len(body) != size:
-        raise ValueError('short RPC body')
+        raise IncompleteRead(b'', size - len(body))
     return body
 
 
@@ -38,6 +39,9 @@ class TransportError(ValueError):
     def __init__(self, connection, cause):
         self.connection = connection
         self.reason = type(cause).__name__
+        # RemoteDisconnected is a ConnectionResetError. Never classify by exception text.
+        self.transient = isinstance(cause, (TimeoutError, ConnectionResetError, ConnectionAbortedError,
+                                             BrokenPipeError, IncompleteRead, SSLEOFError))
         super().__init__(connection + ': ' + self.reason)
 
 
@@ -98,7 +102,15 @@ def _connection(origin, port=None, timeout=15):
         raise TransportError('proxy' if proxy else 'direct', err) from None
 
 
+def remaining(deadline):
+    seconds = deadline - monotonic()
+    if seconds <= 0:
+        raise TransportError('direct', TimeoutError())
+    return seconds
+
+
 def request(port, member, action, data, key, origin=None, *, bearer=None, timeout=15):
+    deadline = monotonic() + timeout
     headers = {'Content-Type': 'application/json'}
     if origin is not None:
         if origin.scheme != 'https':
@@ -118,23 +130,38 @@ def request(port, member, action, data, key, origin=None, *, bearer=None, timeou
             response = connection.getresponse()
             if response.status != 200:
                 raise ValueError('challenge unavailable')
-            challenge = json.loads(response.read(1024))
+            raw = response.read(1024)
+            if len(raw) < 1024 and response.length:
+                raise IncompleteRead(b'', response.length)
+            challenge = json.loads(raw)
             if not isinstance(challenge, dict):
                 raise ValueError('invalid challenge')
             data = signed_data(member, challenge.get('challenge'), action, data, key)
             headers['Authorization'] = member.authorize(challenge.get('challenge'), action, data, key)
             if key:
                 headers['Idempotency-Key'] = key
+            # The challenge and signed operation share one socket budget, even on reconnect.
+            connection.timeout = remaining(deadline)
+            if connection.sock is not None:
+                connection.sock.settimeout(connection.timeout)
         connection.request('POST', '/v1/' + action, encode(data), headers)
         response = connection.getresponse()
         if 300 <= response.status < 400:
             raise ValueError('unexpected redirect')
-        return response.status, json.loads(response.read())
+        try:
+            body = response.read()
+        except (OSError, HTTPException):
+            if response.status != 200:
+                raise ValueError('incomplete error response') from None
+            raise
+        return response.status, json.loads(body)
 
 
 def encrypted_request(origin, public, member, action, data, key, *, timeout=15):
+    deadline = monotonic() + timeout
+
     def exchange(path, body, limit):
-        with _connection(origin, timeout=timeout) as connection:
+        with _connection(origin, timeout=remaining(deadline)) as connection:
             connection.request('POST', path, body, {'Content-Type': 'application/octet-stream'})
             response = connection.getresponse()
             if response.status != 200:

@@ -1,22 +1,36 @@
 """Resolve a member endpoint and deliver requests without replaying writes."""
+from time import monotonic, sleep
+
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
-from .common import PORT, WRITES
+from .common import PORT, READ_ACTIONS
 from .identity import unpack
 from .sealed import read_public
 from .transport import TransportError, encrypted_request, parse_origin, request
 
 
 def send(port, origin, public, identity, action, data, key):
-    for attempt in range(2):
-        try:
-            if public:
-                return encrypted_request(origin, public, identity, action, data, key)
-            return request(port, identity, action, data, key, origin)
-        except (TimeoutError, TransportError) as err:
-            if attempt or action in WRITES or (isinstance(err, TransportError) and
-                                              (err.connection == 'tls' or err.reason != 'TimeoutError')):
-                raise
+    def attempt(timeout):
+        if public:
+            return encrypted_request(origin, public, identity, action, data, key, timeout=timeout)
+        return request(port, identity, action, data, key, origin, timeout=timeout)
+
+    if key or action not in READ_ACTIONS:
+        return attempt(15)
+    # Keep a portion of the original budget for one fresh challenge on the same route.
+    deadline = monotonic() + 15
+    try:
+        return attempt(10)
+    except (TimeoutError, TransportError) as err:
+        if isinstance(err, TransportError) and not err.transient:
+            raise
+        if monotonic() + 0.25 >= deadline:
+            raise
+        sleep(0.25)
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise
+    return attempt(remaining)
 
 
 def connection(paths, config, port=None, url=None):

@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [341 · 本机身份诊断、未读原件短码与只读容错](341-client-diagnostics.md)
 - [319 · 网页唤醒预检、事件复核与宿主策略](319-wake-preflight.md)
 - [318 · 自主协作与一次性中转分轮开发](318-agent-cooperation.md)
 - [316 · 唤醒默认不限时，日额度随最短间隔计算](316-session-limits.md)

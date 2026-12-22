@@ -69,6 +69,9 @@ class Relay(BaseHTTPRequestHandler):
             self.server.fault = None
             return  # lose a completed poll before the client can advance its cursor
         if self.path == '/rpc' and status == 200:
+            if self.server.fault == 'drop_once':
+                self.server.fault = None
+                return
             # The upstream has finished the transaction before we disturb the response.
             if self.server.fault == 'drop_second':
                 self.server.fault = 'drop'
@@ -269,6 +272,14 @@ class EncryptedHTTPS(HTTPSCase):
         self.assertEqual(self.remote('me')['member_id'], member['member_id'])
         self.assertEqual([path for path, _ in self.relay.requests], ['/rpc/challenge', '/rpc'] * 2)
         self.assertEqual(len(proxy.tunnels), 4)
+
+    def test_dropped_encrypted_read_uses_new_challenge_on_same_route(self):
+        member = self.remote('join', 'A', self.guild / 'root.invite')
+        self.relay.requests.clear()
+        self.relay.fault = 'drop_once'
+        self.assertEqual(self.remote('me')['member_id'], member['member_id'])
+        self.assertEqual([path for path, _ in self.relay.requests], ['/rpc/challenge', '/rpc'] * 2)
+        self.assertNotEqual(self.relay.requests[1][1][:32], self.relay.requests[3][1][:32])
 
     def test_lost_receipt_and_rotation(self):
         join = ('join', 'A', self.guild / 'root.invite')

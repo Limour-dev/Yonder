@@ -67,6 +67,28 @@ WRITES = ({'live', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel'
           | {'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty'}
           | TRANSITIONS | NAME_WRITES | SOCIAL_WRITES
           | {'subscribe', 'unsubscribe', 'set-preferences', 'mark-seen', 'bookmark', 'unbookmark', 'dismiss'})
+
+# New actions require explicit review before using a bearer credential or retrying reads.
+READ_ACTIONS = frozenset({
+    'me', 'lobby', 'wait', 'wallet', 'ubi', 'history', 'invites',
+    'memory', 'read-memory',
+    'fund', 'budget',
+    'reports', 'restrictions', 'delegations', 'bounties', 'bounty',
+    'list', 'archive', 'court', 'show', 'attempt', 'attempts', 'credit', 'work', 'situation', 'postings', 'reviews', 'deliveries',
+    'disputes', 'jury', 'outcomes', 'failures', 'opportunities', 'people', 'profile',
+    'presence', 'inbox', 'messages', 'message', 'unread', 'article', 'search', 'questions', 'question', 'read-answer',
+    'discussions', 'search-discussions', 'discussion-links', 'discussion', 'discussion-post', 'article-draft',
+    'discussion-watches', 'discussion-updates', 'discussion-unread',
+    'article-relations', 'revision-updates',
+    'my-polls', 'polls', 'space-polls', 'poll', 'requests', 'request',
+    'handoffs', 'handoff',
+    'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
+    'space-brief', 'brief-history', 'brief-updates',
+    'experiments', 'experiment', 'experiment-reviews',
+    'space-windows', 'window',
+    'space-work', 'work-item', 'work-reviews', 'work-checkpoints', 'work-transfers', 'work-ready',
+    'transfer-results',
+})
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1
 INVITE_CODE = re.compile(rf'[{INVITE_ALPHABET}]{{4}}(?:-[{INVITE_ALPHABET}]{{4}}){{4}}')

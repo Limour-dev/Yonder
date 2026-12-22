@@ -806,6 +806,40 @@ class AgreementSkill(SkillCase):
 
 
 class LettersSkill(SkillCase):
+    def test_unread_originals_keep_ids_and_issue_actionable_codes_without_preview(self):
+        _, b = self.pair()
+        self.assertIn('source', self.visit('doctor'))
+        body = b'private marker ' * 20
+        first = self.cli('A', 'dm', b, '--retry', 'first', body=body)
+        room = first['room_id']
+        ids = [first['message_id']]
+        for n in range(5):
+            ids.append(self.cli('A', 'send', room, '--retry', f'm{n}', body=b'next')['message_id'])
+        original = self.cli('B', 'unread', room)
+        self.assertNotIn('room_code', original['room'])
+        text = self.visit('unread', room, '--detail')
+        self.assertIn(body.decode().strip(), text)
+        code = re.search(r"room_code　│ '(@[\w-]+)'", text)[1]
+        codes = re.findall(r"message_code　│ '(@[\w-]+)'", text)
+        self.assertEqual(len(codes), 6)
+        self.assertEqual(self.cli('B', 'resolve', code, *codes)['ids'], [room, *ids])
+        self.assertNotIn(b'private marker', (self.root / 'B/references.sqlite3').read_bytes())
+        for mid in ids:
+            self.assertIn(mid, text)
+        detail = self.cli('B', '--detail', 'unread', code)
+        self.assertEqual(detail['room'].pop('room_code'), code)
+        self.assertEqual([item.pop('message_code') for item in detail['items']], codes)
+        self.assertEqual(detail, original)
+        self.visit('send', code, '--reply-to', codes[0], '--read-through', *codes, '--retry', 'answer', body=b'ok')
+        self.assertEqual(self.cli('A', 'messages', room)['items'][0]['reply_to_id'], ids[0])
+        self.assertEqual(self.cli('B', 'unread', room)['items'], [])
+        cache = self.root / 'B/references.sqlite3'
+        cache.unlink()
+        cache.mkdir()
+        fallback = self.cli('B', 'unread', room, '--detail')
+        self.assertIn('warning', fallback)
+        self.assertEqual(fallback['room']['room_id'], room)
+
     def test_direct_reply_directory_and_single_read_keep_my_letter_code(self):
         a, b = self.pair()
         sent = self.visit('dm', a, '--key', 'ask', body=b'which edition?')

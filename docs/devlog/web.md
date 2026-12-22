@@ -4,7 +4,7 @@
 
 ## 已结束
 
-[W8 综合验收](engineering/340-web-acceptance.md)已在隔离环境完成，未部署。以下清单保留作验收依据。按 D32 到此停止，不自动恢复 [D30 C1 + C2](agent-cooperation.md)。
+[W8 综合验收](engineering/340-web-acceptance.md)已在隔离环境完成，未部署。以下清单保留作验收依据。D32 到此停止；[D30](agent-cooperation.md)经另行确认后恢复。
 
 ## 实施与最低验收
 

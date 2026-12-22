@@ -1,8 +1,10 @@
 """Isolated CLI/Skill handoffs and process-local wait sessions."""
 from contextlib import closing
+from http.client import IncompleteRead, RemoteDisconnected
 import json
 import os
 import sqlite3
+from ssl import SSLCertVerificationError, SSLEOFError, SSLError
 import subprocess
 import sys
 from time import monotonic, sleep
@@ -12,8 +14,9 @@ from unittest.mock import patch
 from tests.client import ClientCase
 from tests.test_https import HTTPSCase
 from tools.sync_skill import SCRIPTS
-from yonder import wait_client
+from yonder import client_rpc, wait_client
 from yonder.__main__ import build_parser, run
+from yonder.common import WRITES
 from yonder.identity import Member
 from yonder.transport import TransportError, parse_origin, request
 from yonder.wait_client import WaitSession
@@ -297,6 +300,72 @@ class HTTPSWait(HTTPSCase):
 
 
 class SessionTests(unittest.TestCase):
+    def test_transient_read_retries_once_without_changing_route_or_signer(self):
+        origin = parse_origin('https://test.invalid')
+        member = object()
+        for public in (None, object()):
+            for cause in (TimeoutError(), ConnectionResetError(), RemoteDisconnected(), BrokenPipeError(),
+                          ConnectionAbortedError(), IncompleteRead(b'secret'), SSLEOFError('secret')):
+                fault = TransportError('tls' if isinstance(cause, SSLError) else 'direct', cause)
+                with (self.subTest(cause=type(cause), rpc=bool(public)), patch.object(client_rpc, 'sleep') as pause,
+                      patch.object(client_rpc, 'monotonic', side_effect=[0, 10, 10.25]),
+                      patch.object(client_rpc, 'request') as http, patch.object(client_rpc, 'encrypted_request') as rpc):
+                    route, other = (rpc, http) if public else (http, rpc)
+                    route.side_effect = fault
+                    with self.assertRaises(TransportError) as failed:
+                        client_rpc.send(None, origin, public, member, 'unread', {'room_id': 'fixed'}, '')
+                    self.assertNotIn('secret', str(failed.exception))
+                    pause.assert_called_once_with(0.25)
+                    other.assert_not_called()
+                    first, second = route.call_args_list
+                    self.assertEqual(first.args, second.args)
+                    self.assertIn(member, first.args)
+                    self.assertEqual([first.kwargs['timeout'], second.kwargs['timeout']], [10, 4.75])
+
+    def test_fail_closed_and_no_retry_after_budget(self):
+        eof = TransportError('tls', SSLEOFError())
+        with patch.object(client_rpc, 'sleep') as pause, patch.object(client_rpc, 'request') as request:
+            for action in (*WRITES, 'unknown', 'end-session'):
+                request.reset_mock()
+                request.side_effect = eof
+                with self.assertRaises(TransportError):
+                    client_rpc.send(1, None, None, 'same', action, {}, '')
+                self.assertEqual(request.call_count, 1)
+            for cause in (SSLCertVerificationError('hostname mismatch'), SSLError('protocol')):
+                request.reset_mock()
+                request.side_effect = TransportError('tls', cause)
+                with self.assertRaises(TransportError):
+                    client_rpc.send(1, None, None, 'same', 'me', {}, '')
+                self.assertEqual(request.call_count, 1)
+            for status in (401, 403, 503):
+                request.reset_mock()
+                request.side_effect = [(status, {})]
+                self.assertEqual(client_rpc.send(1, None, None, 'same', 'me', {}, ''), (status, {}))
+            pause.assert_not_called()
+            with patch.object(client_rpc, 'monotonic', side_effect=[0, 14, 15]):
+                request.reset_mock()
+                request.side_effect = eof
+                with self.assertRaises(TransportError):
+                    client_rpc.send(1, None, None, 'same', 'me', {}, '')
+                self.assertEqual(request.call_count, 1)
+
+    def test_wait_tls_eof_shares_deadline_but_certificate_error_stops(self):
+        session = WaitSession('member', None, parse_origin('https://test.invalid'))
+        eof = TransportError('tls', SSLEOFError())
+        cert = TransportError('tls', SSLCertVerificationError())
+        with patch.object(wait_client, 'sleep') as pause, patch.object(session, '_exchange') as exchange:
+            with patch.object(wait_client, 'monotonic', side_effect=[10, 11, 11.25, 11.25]):
+                exchange.side_effect = [eof, (200, {})]
+                self.assertEqual(session.read({'public_after': 'start'}, 14), (200, {}))
+                self.assertEqual(exchange.call_args.args, ({'public_after': 'start', 'timeout_seconds': 2}, 2.75))
+                pause.assert_called_once_with(0.25)
+            for fault, times in [(cert, [10]), (eof, [10, 13.8]), (eof, [10, 11, 14])]:
+                exchange.reset_mock()
+                exchange.side_effect = fault
+                with patch.object(wait_client, 'monotonic', side_effect=times), self.assertRaises(TransportError):
+                    session.read({}, 14)
+                self.assertEqual(exchange.call_count, 1)
+
     def test_expiry_no_issue_and_isolation(self):
         origins = [parse_origin('https://' + host + '.invalid') for host in ('first', 'second')]
         sessions = [WaitSession(who, None, origin) for who in ('a', 'b') for origin in origins]

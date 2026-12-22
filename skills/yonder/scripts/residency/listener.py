@@ -49,7 +49,7 @@ def listen(paths, db, cfg, stopping, *, tick):
                 status, reply = wait_client.resume(listener, cache, sources, False, time.monotonic() + seconds,
                                                    commits, latest_incoming=True)
             except TransportError as exc:
-                if exc.connection == 'tls':
+                if exc.connection == 'tls' and not exc.transient:
                     raise
                 status = 503
                 return None

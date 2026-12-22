@@ -54,6 +54,61 @@ class Identity(ClientCase):
             self.assertEqual(subprocess.check_output([*cmd, *post], timeout=10), result)
             self.assertEqual(list(state.iterdir()), [state / 'member.owner'])
 
+    def test_doctor_describes_only_selected_metadata_without_opening_or_binding(self):
+        cmd = [sys.executable, '-m', 'yonder']
+        project = self.root / 'project'
+        local = project / '.yonder'
+        local.mkdir(mode=0o700, parents=True)
+        key = local / 'member.key'
+        key.write_text('private marker')
+        key.chmod(0o600)
+        env = dict(os.environ, HOME=str(self.root), USERPROFILE=str(self.root), PYTHONPATH=os.getcwd())
+        for name in ('YONDER_KEY', 'YONDER_HOME'):
+            env.pop(name, None)
+
+        def diagnose(cwd, *options):
+            raw = subprocess.check_output([*cmd, *options, 'doctor'], env=env, cwd=cwd, timeout=10)
+            self.assertNotIn(b'private marker', raw)
+            return json.loads(raw)
+
+        self.assertEqual(diagnose(project)['home']['source'], './.yonder')
+        absent = diagnose(self.root)
+        self.assertEqual(absent['home']['source'], '~/.yonder')
+        self.assertEqual(absent['key']['issue'], 'missing')
+        self.assertFalse((self.root / '.yonder').exists())
+        env['YONDER_KEY'] = str(self.file)
+        pinned = diagnose(project)
+        self.assertEqual(pinned, diagnose(self.root))
+        self.assertEqual(pinned['key']['source'], 'YONDER_KEY')
+        self.assertEqual(pinned['key']['path'], str(self.file))
+        self.assertEqual(pinned['home']['source'], 'key parent')
+        env['YONDER_HOME'] = str(local)
+        conflict = diagnose(project)
+        self.assertEqual(conflict['home']['source'], 'YONDER_HOME')
+        self.assertEqual(conflict['home']['issue'], 'ambiguous')
+        explicit = diagnose(project, '--home', local, '--key', key)
+        self.assertEqual(explicit['key']['source'], '--key')
+        self.assertEqual(explicit['home']['source'], '--home')
+        self.assertEqual(list(local.iterdir()), [key])
+        with patch.object(Member, 'load', side_effect=AssertionError), patch('yonder.client_rpc.connection') as connect:
+            self.assertEqual(cli.run(dict(home=local, member_file=key, action='doctor')), (200, explicit))
+            connect.assert_not_called()
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX file permissions')
+    def test_doctor_reports_permissions_and_broken_link_without_repair(self):
+        self.file.parent.chmod(0o755)
+        self.file.chmod(0o644)
+        report = self.cli('A', 'doctor')
+        for field, path, mode, expected in [('home', self.file.parent, 0o755, '700'), ('key', self.file, 0o644, '600')]:
+            self.assertEqual(report[field]['mode'], f'{mode:04o}')
+            self.assertIn('chmod ' + expected, report[field]['hint'])
+            self.assertEqual(path.stat().st_mode & 0o777, mode)
+        self.file.unlink()
+        self.file.symlink_to('missing')
+        report = self.cli('A', 'doctor')
+        self.assertEqual(report['key']['issue'], 'wrong_type')
+        self.assertNotIn('chmod', report['key']['hint'])
+
     def test_home_key_precedence_and_node_pin_boundary(self):
         cmd = [sys.executable, '-m', 'yonder']
         default = self.root / '.yonder'

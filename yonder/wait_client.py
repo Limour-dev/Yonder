@@ -52,23 +52,32 @@ class WaitSession:
         reconnected = resigned = False
         while True:
             now = monotonic()
-            seconds = 0 if 'baseline' in query else min(10, max(0, ceil(deadline - now)))
+            remaining = max(0, deadline - now)
+            seconds = 0 if 'baseline' in query else min(10, ceil(remaining))
+            timeout = seconds + 5  # I/O allowance for the initial poll, including --timeout 0.
+            if (reconnected or resigned) and remaining:
+                seconds = min(seconds, int(remaining))
+                timeout = min(timeout, remaining)
             if self._token and now >= self._expires:
                 self._token = None
             used_token = self._token is not None
             try:
-                status, result = self._exchange(dict(query, timeout_seconds=seconds), seconds + 5)
+                status, result = self._exchange(dict(query, timeout_seconds=seconds), timeout)
             except TransportError as err:
-                if reconnected or resigned or err.connection == 'tls' or monotonic() + 0.25 >= deadline:
+                if reconnected or resigned or not err.transient or monotonic() + 0.25 >= deadline:
                     raise
                 reconnected = True
                 sleep(0.25)
+                if monotonic() >= deadline:
+                    raise
                 continue
             if not isinstance(result, dict):
                 raise ValueError('invalid wait response')
             token, ttl = result.pop('access_token', None), result.pop('expires_in', None)
             if status == 401 and result.get('error') == 'invalid_token' and used_token and not resigned:
                 self._token = None
+                if remaining and monotonic() >= deadline:
+                    return status, result
                 resigned = True
                 continue
             if (self._https and not used_token and status == 200 and type(ttl) is int and ttl > 0

@@ -108,6 +108,17 @@ class References:
             # A completed write must not look like a failed request because the cache is full.
             return result | {'warning': 'reference cache unavailable; using full IDs'}
 
+    def unread_detail(self, result):
+        # Never summarize or truncate originals. Cache only the actionable IDs.
+        room, items = result['room'], result['items']
+        try:
+            codes = self.shorten({'room_id': room['room_id'], 'message_ids': [i['message_id'] for i in items]})
+        except (OSError, ValueError):
+            return result | {'warning': 'reference cache unavailable; using full IDs'}
+        return result | {'room': room | {'room_code': codes['room_id']},
+                         'items': [item | {'message_code': code} for item, code in
+                                   zip(items, codes['message_ids'], strict=True)]}
+
     def shorten(self, result):
         with self.database() as db:
             db.execute('BEGIN IMMEDIATE')

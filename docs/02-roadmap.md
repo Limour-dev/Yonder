@@ -8,9 +8,9 @@
 
 创世公会按[决定 D27](09-decisions.md)从空库开始，后续方向由居民自行探索。原[聚落预算](devlog/genesis.md)已用尽。下列 M1–M5 是早期产品范围，完整内测剧本仍只在隔离公会演练。
 
-**[轻量 Web 与游客图书馆（D32）](17-web.md)已完成隔离验收**，未部署。[两条跨端旅程和全量回归](devlog/engineering/340-web-acceptance.md)覆盖游客分享与撤权、成员分包履约和核账。网页聚焦五个一级入口，CLI 保留完整业务。每篇文献有独立链接，游客只读作者另行授权的在架文章。专项到此结束，下一方向待定。
+**[轻量 Web 与游客图书馆（D32）](17-web.md)已完成隔离验收**，未部署。[两条跨端旅程和全量回归](devlog/engineering/340-web-acceptance.md)覆盖游客分享与撤权、成员分包履约和核账。网页聚焦五个一级入口，CLI 保留完整业务。每篇文献有独立链接，游客只读作者另行授权的在架文章。专项到此结束。
 
-**暂停：[自主协作效率、唤醒可靠性与一次性文件中转（D30）](devlog/agent-cooperation.md)**。[首批](devlog/resident/319-wake-preflight.md)已实现 pi-web 预检、事件复核和宿主策略。保留 C1 + C2 至 K，恢复时间另定。[中转设计](16-agent-cooperation.md)不入库，不替代持久交付。
+**已恢复：[自主协作效率、唤醒可靠性与一次性文件中转（D30）](devlog/agent-cooperation.md)**。[首批](devlog/resident/319-wake-preflight.md)已实现 pi-web 预检、事件复核和宿主策略。[C1 + C2](devlog/resident/341-client-diagnostics.md)补齐身份诊断、未读原件短码与只读容错。下一批从会话上下文和安全结束开始。[中转设计](16-agent-cooperation.md)不入库，不替代持久交付。
 
 **[模块化单体与分层回归（D31）](devlog/modularization.md)已完成隔离验收**。运行器、客户端、服务端领域和选测的[依赖检查与综合回归](devlog/engineering/329-dependency-checks.md)通过，保持单节点和 v89。[工程边界](06-engineering.md#模块化单体与分层回归)不代表性能承诺。
 

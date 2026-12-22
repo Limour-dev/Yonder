@@ -4,29 +4,8 @@ import re
 import secrets
 from time import monotonic
 
-from .common import digest
+from .common import READ_ACTIONS, digest
 
-# New actions require explicit review before they can use a bearer credential.
-READ_ACTIONS = frozenset({
-    'me', 'lobby', 'wait', 'wallet', 'ubi', 'history', 'invites',
-    'memory', 'read-memory',
-    'fund', 'budget',
-    'reports', 'restrictions', 'delegations', 'bounties', 'bounty',
-    'list', 'archive', 'court', 'show', 'attempt', 'attempts', 'credit', 'work', 'situation', 'postings', 'reviews', 'deliveries',
-    'disputes', 'jury', 'outcomes', 'failures', 'opportunities', 'people', 'profile',
-    'presence', 'inbox', 'messages', 'message', 'unread', 'article', 'search', 'questions', 'question', 'read-answer',
-    'discussions', 'search-discussions', 'discussion-links', 'discussion', 'discussion-post', 'article-draft',
-    'discussion-watches', 'discussion-updates', 'discussion-unread',
-    'article-relations', 'revision-updates',
-    'my-polls', 'polls', 'space-polls', 'poll', 'requests', 'request',
-    'handoffs', 'handoff',
-    'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
-    'space-brief', 'brief-history', 'brief-updates',
-    'experiments', 'experiment', 'experiment-reviews',
-    'space-windows', 'window',
-    'space-work', 'work-item', 'work-reviews', 'work-checkpoints', 'work-transfers', 'work-ready',
-    'transfer-results',
-})
 TTL = 15 * 60
 MAX_SESSIONS = 4096
 PER_KEY = 8
