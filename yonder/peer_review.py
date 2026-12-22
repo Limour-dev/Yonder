@@ -1,5 +1,6 @@
 """Voluntary two-party reviews, independent of unread cursors and contract acceptance."""
 
+from . import originals
 from .codes import REVIEW, label
 from .common import deadline_after
 from .parameters import check_fields, cursor_field
@@ -7,7 +8,7 @@ from .social import find_dm, find_message, peer_activity, peer_queue
 from .store import Problem
 
 FIELDS = {
-    'request-review': {'member_id': 16, 'message_id': 16, 'duration_seconds': int, 'body': 1000},
+    'request-review': {'member_id': 16, 'message_id': 16, 'duration_seconds': int, 'body': originals.validate},
     'respond': {'request_id': 16, 'response': 8},
     'request': {'request_id': 16}, 'requests': {'before': int},
     'ack-request': {'request_id': 16, 'status': 9},
@@ -40,7 +41,9 @@ UPDATES = f'''SELECT * FROM (SELECT {SUMMARY}{HISTORY} JOIN messages m ON m.mess
 def validate(action, data, key):
     fields = FIELDS[action].copy()
     if action == 'respond' and data.get('response') == 'complete':
-        fields['body'] = 1000
+        fields['body'] = originals.validate
+    elif action == 'request' and 'body_offset' in data:
+        fields.update(body_offset=int, body_field=6)
     elif action == 'requests':
         for flag in ('sent', 'closed', 'updates'):
             if flag in data:
@@ -55,8 +58,8 @@ def unchecked(db, actor, now, ref):
 
 
 def lookup(db, actor, request_id, now):
-    row = db.execute(f'SELECT {SUMMARY},r.body,e.report{VISIBLE} AND r.request_id=?',
-                     (now, actor, actor, request_id)).fetchone()
+    row = db.execute(f'''SELECT {SUMMARY},r.body_bytes,e.event_id AS ending,e.body_bytes AS report_bytes
+                         {VISIBLE} AND r.request_id=?''', (now, actor, actor, request_id)).fetchone()
     if not row:
         raise Problem(*MISSING)
     return dict(row)
@@ -70,7 +73,7 @@ def mutate(db, actor, action, data, event, now):
         find_message(db, room, message, now)
         deadline = deadline_after(now, data['duration_seconds'])
         db.execute('INSERT INTO review_requests VALUES (?,?,?,?,?,?,?)',
-                   (event, actor, peer, message, data['body'], now, deadline))
+                   (event, actor, peer, message, originals.save(db, event, data['body']), now, deadline))
         return event, dict(request_id=event, status='pending', respond_by=deadline)
 
     if action == 'ack-request':
@@ -98,8 +101,8 @@ def mutate(db, actor, action, data, event, now):
     if status == 'accepted':
         db.execute('INSERT INTO review_acceptances VALUES (?,?,?)', (request_id, event, now))
     else:
-        db.execute('INSERT INTO review_endings VALUES (?,?,?,?,?)',
-                   (request_id, event, now, REVIEW.index(status), data.get('body')))
+        size = originals.save(db, event, data['body']) if response == 'complete' else None
+        db.execute('INSERT INTO review_endings VALUES (?,?,?,?,?)', (request_id, event, now, REVIEW.index(status), size))
     return request_id, dict(request_id=request_id, status=status)
 
 
@@ -123,7 +126,11 @@ def query(db, actor, action, data, now, page):
         item = lookup(db, actor, data['request_id'], now)
         if actor == item['requester_id']:
             item['needs_ack'] = unchecked(db, actor, now, item['request_id']) is not None
-        return item
+        fields = {'body': (item['request_id'], 0, item.pop('body_bytes'))}
+        ending, size = item.pop('ending'), item.pop('report_bytes')
+        if size:
+            fields['report'] = (ending, 0, size)
+        return originals.named(db, item, 'request_id', data, fields)
     if data.get('updates'):
         return peer_activity(db, actor, action, data, page, queue='updates', sql=UPDATES, params=(now, actor),
                              table='review_requests', owner='requester_id', missing=MISSING)

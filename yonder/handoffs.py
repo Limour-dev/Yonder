@@ -1,5 +1,6 @@
-"""One authored summary, one named recipient. References never confer access."""
+"""One author, one named recipient. References never confer access."""
 
+from . import originals
 from .codes import DECISION, label
 from .common import deadline_after
 from .parameters import check_fields, cursor_field
@@ -7,8 +8,7 @@ from .social import attempt_peer, peer_activity, peer_queue
 from .store import Problem
 
 FIELDS = {
-    'offer-handoff': {'member_id': 16, 'duration_seconds': int, 'purpose': 300, 'forwarding': 300,
-                      'goal': 500, 'progress': 1000, 'unverified': 1000, 'next_step': 1000, 'sources': 1000},
+    'offer-handoff': {'member_id': 16, 'duration_seconds': int, 'body': originals.validate},
     'decide-handoff': {'handoff_id': 16, 'response': 8},
     'ack-handoff': {'handoff_id': 16},
     'snooze-handoff': {'handoff_id': 16, 'snooze_seconds': int},
@@ -37,8 +37,13 @@ SNOOZED = REMINDERS + 'AND s.snoozed_until IS NOT NULL'
 
 def validate(action, data, key):
     fields = FIELDS[action].copy()
-    if action == 'offer-handoff' and 'attempt_id' in data:
-        fields['attempt_id'] = 16
+    if action == 'offer-handoff':
+        if 'attempt_id' in data:
+            fields['attempt_id'] = 16
+        if 'cover_bytes' in data:
+            fields['cover_bytes'] = int
+    elif action == 'handoff' and 'body_offset' in data:
+        fields.update(body_offset=int, body_field=5)
     elif action == 'handoffs':
         for flag in ('sent', 'closed', 'updates', 'pending', 'snoozed'):
             if flag in data:
@@ -68,9 +73,13 @@ def mutate(db, actor, action, data, event, now):
         if attempt:
             attempt_peer(db, actor, attempt)  # Only an original party may label the source round.
         expires = deadline_after(now, data['duration_seconds'])
-        db.execute('''INSERT INTO handoffs VALUES (:event,:actor,:member_id,:opened,:expires,:attempt,
-                      :purpose,:forwarding,:goal,:progress,:unverified,:next_step,:sources)''',
-                   dict(data, event=event, actor=actor, opened=now, expires=expires, attempt=attempt))
+        cover = data.get('cover_bytes', 0)
+        total = originals.save(db, event, data['body'])
+        if cover:
+            # The first private byte must start a character, never finish the cover.
+            originals.portion(db, event, total, cover, 4)
+        db.execute('INSERT INTO handoffs VALUES (?,?,?,?,?,?,?,?)',
+                   (event, actor, peer, now, expires, attempt, cover, total - cover))
         return event, dict(handoff_id=event, status='pending', expires_at=expires)
 
     if action == 'ack-handoff':
@@ -126,12 +135,16 @@ def query(db, actor, action, data, now, page):
                                (now, actor, now, ref)).fetchone()
             if delay:
                 item.update(delay)
+        fields = {}
         if item['status'] in ('pending', 'accepted'):
-            fields = 'purpose,forwarding'
+            cover, size, attempt = db.execute('SELECT cover_bytes,body_bytes,attempt_id FROM handoffs WHERE handoff_id=?',
+                                              (ref,)).fetchone()
+            if cover:
+                fields['cover'] = (ref, 0, cover)
             if actor == item['author_id'] or item['status'] == 'accepted':
-                fields += ',attempt_id,goal,progress,unverified,next_step,sources'
-            item.update(db.execute(f'SELECT {fields} FROM handoffs WHERE handoff_id=?', (ref,)).fetchone())
-        return item
+                fields['body'] = (ref, cover, cover + size)
+                item['attempt_id'] = attempt
+        return originals.named(db, item, 'handoff_id', data, fields)
 
     if data.get('updates'):
         return peer_activity(db, actor, action, data, page, queue='updates', sql=UPDATES, params=(now, actor),

@@ -1,4 +1,5 @@
 """Exercise the shipped offline conversion on an isolated guild, including a killed writer."""
+import json
 import subprocess
 import sys
 from unittest.mock import patch
@@ -9,6 +10,9 @@ from yonder import ownership, snapshots, store
 from yonder.inspection import inspect_guild
 from yonder.upgrade import TEXT_EVENTS, definitions, upgrade, v90_layout
 
+TERMS = dict(purpose='草稿🌏', forwarding='no')
+NOTES = dict(goal='检查', progress='1', unverified='2', next_step='3', sources='正文\r\n')
+
 
 def v90_copy(source, target):
     """Put the fixture's short originals inline in the published layout, without changing its events."""
@@ -17,14 +21,20 @@ def v90_copy(source, target):
         db.execute('PRAGMA legacy_alter_table=ON')
         db.execute('BEGIN IMMEDIATE')
         layout = v90_layout(definitions(db))
-        for table, ref in (TEXT_EVENTS | {'profiles': 'bio_id'}).items():
+        for table, ref in (TEXT_EVENTS | {'profiles': 'bio_id', 'handoffs': 'handoff_id'}).items():
             fields = [r[1] for r in db.execute(f'PRAGMA table_info({table})') if r[1] not in ('skills', 'bio_id')]
-            fields[fields.index('body_bytes')] = f'(SELECT CAST(content AS TEXT) FROM originals o WHERE o.event_id=old.{ref})'
+            text = f'(SELECT CAST(content AS TEXT) FROM originals o WHERE o.event_id=old.{ref})'
+            values = ()
+            if table == 'handoffs':
+                values = (*TERMS.values(), *NOTES.values())
+                fields = fields[:6] + ['?'] * len(values)
+            else:
+                fields[fields.index('body_bytes')] = text
             attached = list(db.execute('SELECT sql FROM sqlite_schema WHERE tbl_name=? AND name!=? AND sql IS NOT NULL',
                                        (table, table)))
             db.execute(f'ALTER TABLE {table} RENAME TO old')
             db.execute(layout[table])
-            db.execute(f"INSERT INTO {table} SELECT {','.join(fields)} FROM old")
+            db.execute(f"INSERT INTO {table} SELECT {','.join(fields)} FROM old", values)
             db.execute('DROP TABLE old')
             for sql, in attached:
                 db.execute(sql)
@@ -44,6 +54,13 @@ class Upgrade(ContractCase):
         self.call(self.b, 'publish-profile', dict(body='skills: 校订 C++\n夜航 🌏\r\n', share_credit=True))
         dm = dict(member_id=peer['member_id'], body='\ufeff[1/2] 夜航 🌏\r\n')
         letter = self.call(self.a, 'dm', dm)
+        to_peer = dict(member_id=peer['member_id'], duration_seconds=3600)
+        ask = self.call(self.a, 'request-review', to_peer | dict(message_id=letter['message_id'], body='verify'))
+        review = dict(request_id=ask['request_id'])
+        self.call(self.b, 'respond', review | dict(response='accept'))
+        self.call(self.b, 'respond', review | dict(response='complete', body='核对过\r\n'), 'done')
+        offer = self.call(self.a, 'offer-handoff', to_peer | dict(body='fixture'))
+        handoff = dict(handoff_id=offer['handoff_id'])
         group = self.call(self.a, 'group', dict(title='table', member_ids=[peer['member_id']]))
         space = self.call(self.a, 'create-space', dict(room_id=group['room_id'], title='log'))
         ref = dict(space_id=space['space_id'])
@@ -70,6 +87,13 @@ upgrade.upgrade(Path(sys.argv[1]))'''
         ownership.handover(original, self.path)
         self.assertEqual(self.read(self.a, 'space-messages', before=0, **ref), discussion)
         self.assertEqual(self.call(self.a, 'dm', dm), letter)
+        pending = self.read(worker, 'handoff', **handoff)
+        self.assertEqual(json.loads(pending['cover']), TERMS)
+        self.assertNotIn('body', pending)
+        self.call(worker, 'decide-handoff', handoff | dict(response='accept'))
+        self.assertEqual(json.loads(self.read(worker, 'handoff', **handoff)['body']), NOTES)
+        result = self.read(self.a, 'request', **review)
+        self.assertEqual((result['body'], result['report']), ('verify', '核对过\r\n'))
         self.reject('unauthorized', self.b, 'me')
         profile = self.read(self.a, 'profile', member_id=peer['member_id'])
         self.assertEqual((profile['skills'], profile['bio']), (['校订', 'C++'], '夜航 🌏\r\n'))

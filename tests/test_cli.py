@@ -11,7 +11,7 @@ from tests.client import ClientCase, SerialClientCase
 from yonder.common import encode
 from yonder.identity import Member
 from yonder.transport import request
-from yonder.store import utc_now
+from yonder.store import Problem, utc_now
 from yonder.service import execute
 
 
@@ -326,17 +326,22 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'space-message', ref, message)['body'], 'notes')
         self.assertEqual(self.cli('B', 'space', ref)['member_ids'], [ids['B']])
 
-    def test_handoff_stdin_and_receipt_survive_snapshot(self):
+    def test_handoff_cover_and_private_text_survive_snapshot(self):
         ids = self.join_members('B', 'C')
-        note = dict(purpose='review', forwarding='no', goal='links', progress='index',
-                    unverified='external', next_step='check', sources='v1')
-        args = ('offer-handoff', ids['C'], '--duration-seconds', '300', '--key', 'offer')
-        for raw in (b'not json', json.dumps(note | dict(member_id=ids['B'])).encode(),
-                    b'{"goal":"duplicate",' + json.dumps(note).encode()[1:]):
-            self.cli('B', *args, body=raw, error='invalid_handoff')
-        ref = self.cli('B', *args, body=json.dumps(note).encode())['handoff_id']
-        self.assertEqual(self.cli('C', 'handoffs')['items'][0]['handoff_id'], ref)
-        self.assertNotIn('goal', self.cli('C', 'handoff', ref))
+        path = self.root / 'cover.txt'
+        cover = ('仅校对，不转交🌊\r\n' * 46000).encode()
+        path.write_bytes(cover)
+        material = ('正文\n' * 150000 + '附：第三页').encode()
+        args = ('offer-handoff', ids['C'], '--cover', path, '--duration-seconds', '300', '--key', 'offer')
+        ref = self.cli('B', *args, body=material)['handoff_id']
+        pending = self.cli('C', 'handoff', ref)
+        self.assertEqual(pending['cover'].encode(), cover)
+        self.assertNotIn('body', pending)
+        reader = Member.load(self.root / 'C/member.key')
+        query = dict(handoff_id=ref, body_field='body', body_offset=0)
+        self.assertEqual(request(self.port, reader, 'handoff', query, '')[0], 404)
+        past = query | dict(body_field='cover', body_offset=len(cover))
+        self.assertEqual(request(self.port, reader, 'handoff', past, '')[1]['error'], 'invalid_offset')
         snooze = ('snooze-handoff', ref, '--snooze-seconds', '30', '--key', 'later')
         snoozed = self.cli('C', *snooze)
         self.restore_snapshot('snoozed-backup')
@@ -356,31 +361,36 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', *check), checked)
         self.assertFalse(self.cli('B', 'handoffs', '--updates')['items'])
         self.assertFalse(self.cli('B', 'handoff', ref)['needs_ack'])
-        self.assertEqual(self.cli('B', 'handoffs', '--sent')['items'][0]['status'], 'accepted')
-        self.assertEqual(self.cli('C', 'handoff', ref)['goal'], 'links')
+        received = self.cli('C', 'handoff', ref)
+        self.assertEqual(received['body'].encode(), material)
+        self.assertEqual(received['cover'].encode(), cover)
         self.cli('A', 'handoff', ref, error='not_found')
+        with self.assertRaises(Problem) as ended:
+            execute(self.guild, reader.handle, 'handoff', query, clock=lambda: received['expires_at'])
+        self.assertEqual(ended.exception.code, 'not_found')
 
     def test_resume_peer_review_and_replay_report_after_snapshot(self):
         ids = self.join_members('B', 'C')
         message = self.cli('B', 'dm', ids['C'], '--key', 'dm', body=b'draft')['message_id']
-        ref = self.cli('B', 'request-review', ids['C'], message, '--duration-seconds', '300', '--key', 'ask',
-                       body=b'check links')['request_id']
-        self.cli('C', 'respond', ref, 'accept', '--key', 'yes')
-        self.assertEqual(self.cli('B', 'requests', '--sent')['items'][0]['status'], 'accepted')
+        question = ('校对 🌏\r\n' * 96000).encode()
+        report = ('第 3 页\n' * 110000 + 'broken link').encode()
+        ref = self.cli('B', 'request-review', ids['C'], message, '--duration-seconds', '300', body=question)['request_id']
+        self.cli('C', 'respond', ref, 'accept')
         check = ('ack-request', ref, 'accepted', '--key', 'seen')
         seen = self.cli('B', *check)
         self.assertFalse(self.cli('B', 'requests', '--updates')['items'])
         args = ('respond', ref, 'complete', '--key', 'report')
-        receipt = self.cli('C', *args, body=b'broken link')
+        receipt = self.cli('C', *args, body=report)
         self.restore_snapshot('review-backup')
-        self.assertEqual(self.cli('C', *args, body=b'broken link'), receipt)
+        self.assertEqual(self.cli('C', *args, body=report), receipt)
         self.assertEqual(self.cli('B', *check), seen)
         change, = self.cli('B', 'requests', '--updates')['items']
         self.assertEqual((change['request_id'], change['status']), (ref, 'completed'))
         self.cli('B', 'ack-request', ref, 'completed', '--key', 'checked')
         self.assertFalse(self.cli('B', 'requests', '--updates')['items'])
-        self.assertEqual(self.cli('B', 'requests', '--closed')['items'][0]['request_id'], ref)
-        self.assertEqual(self.cli('B', 'request', ref)['report'], 'broken link')
+        detail = self.cli('B', 'request', ref)
+        self.assertEqual(detail['body'].encode(), question)
+        self.assertEqual(detail['report'].encode(), report)
         self.cli('A', 'request', ref, error='not_found')
 
     def test_group_proposal_and_named_votes_survive_snapshot(self):

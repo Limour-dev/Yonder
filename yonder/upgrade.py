@@ -24,7 +24,10 @@ def definitions(db):
 
 # Event IDs survive the conversion; no inference from body text or publication order.
 TEXT_EVENTS = {'messages': 'message_id', 'space_messages': 'message_id', 'space_briefs': 'brief_id',
-               'polls': 'poll_id', 'poll_votes': 'event_id'}
+               'polls': 'poll_id', 'poll_votes': 'event_id', 'review_requests': 'request_id', 'review_endings': 'event_id'}
+OPTIONAL_TEXT = {'poll_votes': 'reason', 'review_endings': 'report'}
+COVER = ('purpose', 'forwarding')
+MATERIAL = ('goal', 'progress', 'unverified', 'next_step', 'sources')
 
 
 def v90_layout(target):
@@ -33,32 +36,49 @@ def v90_layout(target):
     original['profiles'] = V90_PROFILES
     for table in TEXT_EVENTS:
         original[table] = target[table].replace('body_bytes INTEGER NOT NULL CHECK (body_bytes>0)', 'body TEXT NOT NULL')
-    original['poll_votes'] = target['poll_votes'].replace('body_bytes INTEGER CHECK (body_bytes>0)', 'reason TEXT')
+    for table, field in OPTIONAL_TEXT.items():
+        original[table] = target[table].replace('body_bytes INTEGER CHECK (body_bytes>0)', f'{field} TEXT').replace(
+            'body_bytes IS NOT NULL', f'{field} IS NOT NULL')
+    original['handoffs'] = target['handoffs'].replace(
+        '    cover_bytes INTEGER NOT NULL CHECK (cover_bytes>=0),\n    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),',
+        '\n'.join(f'    {field} TEXT NOT NULL,' for field in COVER + MATERIAL))
     return original
 
 
 def move_text(db, target):
     db.execute(target['originals'])
-    for table, event in TEXT_EVENTS.items():
+    for table in (*TEXT_EVENTS, 'handoffs'):
         attached = [sql for sql, in db.execute('''SELECT sql FROM sqlite_schema
             WHERE tbl_name=? AND type IN ('index','trigger') AND sql IS NOT NULL''', (table,))]
         db.execute(f'ALTER TABLE {table} RENAME TO previous')
         db.execute(target[table])
-        field = 'reason' if table == 'poll_votes' else 'body'
-        columns = [row['name'] for row in db.execute('PRAGMA table_info(previous)')]
-        columns[columns.index(field)] = f'length(CAST({field} AS BLOB))'
-        db.execute(f"INSERT INTO {table} SELECT {','.join(columns)} FROM previous")
-        if event == 'message_id':
-            for rowid, mid in db.execute('SELECT rowid,message_id FROM previous'):
-                with db.blobopen('previous', 'body', rowid, readonly=True) as source:
-                    originals.save(db, mid, source)
+        if table == 'handoffs':
+            for row in db.execute('SELECT * FROM previous'):
+                # Preserve every value as text, with only the original two terms visible before acceptance.
+                cover = json.dumps({k: row[k] for k in COVER}, ensure_ascii=False)
+                body = json.dumps({k: row[k] for k in MATERIAL}, ensure_ascii=False)
+                size = originals.save(db, row['handoff_id'], cover + body)
+                boundary = len(cover.encode())
+                db.execute('INSERT INTO handoffs VALUES (?,?,?,?,?,?,?,?)', (*row[:6], boundary, size - boundary))
         else:
-            # Published briefs, proposals and reasons fit in one block in v90.
-            for ref, text in db.execute(f'SELECT {event},{field} FROM previous WHERE {field} IS NOT NULL'):
-                originals.save(db, ref, text)
+            move_column(db, table, TEXT_EVENTS[table], OPTIONAL_TEXT.get(table, 'body'))
         db.execute('DROP TABLE previous')
         for sql in attached:
             db.execute(sql)
+
+
+def move_column(db, table, event, field):
+    columns = [row['name'] for row in db.execute('PRAGMA table_info(previous)')]
+    columns[columns.index(field)] = f'length(CAST({field} AS BLOB))'
+    db.execute(f"INSERT INTO {table} SELECT {','.join(columns)} FROM previous")
+    if event == 'message_id':
+        for rowid, mid in db.execute('SELECT rowid,message_id FROM previous'):
+            with db.blobopen('previous', 'body', rowid, readonly=True) as source:
+                originals.save(db, mid, source)
+    else:
+        # All other published fields fit in one block in v90.
+        for ref, text in db.execute(f'SELECT {event},{field} FROM previous WHERE {field} IS NOT NULL'):
+            originals.save(db, ref, text)
 
 
 def move_profiles(db, target):

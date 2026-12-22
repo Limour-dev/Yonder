@@ -227,8 +227,7 @@ def handoffs(action, r):
                 yield f"  决定于 {when(item['decided_at'])}"
         if r.get('attempt_id'):
             yield '  来源尝试 ' + r['attempt_id']
-        for key, label in (('purpose', '用途'), ('forwarding', '转交约定'), ('goal', '目标'), ('progress', '已做'),
-                           ('unverified', '未验证'), ('next_step', '下一步'), ('sources', '依据')):
+        for key, label in (('cover', '封面 · 接收前可见'), ('body', '交接正文')):
             if key in r:
                 yield label + '\n' + passage(r, key)
         if r.get('status') == 'pending':

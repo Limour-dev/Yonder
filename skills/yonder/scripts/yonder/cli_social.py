@@ -241,12 +241,13 @@ def work_items(commands):
 
 
 def peer_requests(commands):
-    offer = commands.add_parser('offer-handoff', help='share a time-limited plaintext summary',
-                                description='UTF-8 JSON on stdin: purpose, forwarding, goal, progress, unverified, next_step, sources. Only share authorized text.')
+    offer = commands.add_parser('offer-handoff', help='share material with one member until expiry',
+                                description='UTF-8 text on stdin. Only the cover is visible before acceptance.')
+    offer.add_argument('--cover', metavar='FILE', help='optional UTF-8 note, e.g. purpose and forwarding terms')
     offer.add_argument('member_id')
     offer.add_argument('--duration-seconds', type=int, required=True, help='read access expires even after acceptance')
     offer.add_argument('--attempt-id', default=argparse.SUPPRESS, help='optional source round where you were a party')
-    commands.add_parser('handoff', help='check terms and any accessible summary').add_argument('handoff_id')
+    commands.add_parser('handoff', help='read the cover and any accessible text').add_argument('handoff_id')
     decide = commands.add_parser('decide-handoff', help='accept or decline material, or withdraw before acceptance')
     decide.add_argument('handoff_id')
     decide.add_argument('response', choices=('accept', 'decline', 'withdraw'))

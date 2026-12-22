@@ -128,13 +128,13 @@ def reserve(path, scope, action, data, intent, missing):
         return token, data | {k: guards[k] for k in missing}, bool(row)
 
 
-def spool(source, first, stream):
-    """Bind a pipe to one retry intent before sending anything, even across UTF-8 boundaries."""
-    decoder = getincrementaldecoder('utf-8')()
+def spool(source, first, stream, data, cover=None):
+    """Bind the complete input, including the exact disclosure boundary, to one intent."""
     digest = hashlib.sha256()
-    nonblank = False
-    raw = first
-    try:
+
+    def append(raw, reader):
+        decoder = getincrementaldecoder('utf-8')()
+        nonblank = False
         while raw:
             text = decoder.decode(raw)
             if '\x00' in text:
@@ -142,13 +142,20 @@ def spool(source, first, stream):
             nonblank = nonblank or bool(text.strip())
             digest.update(raw)
             source.write(raw)
-            raw = stream.read(MAX_BODY)
+            raw = reader.read(MAX_BODY)
         decoder.decode(b'', final=True)
         if not nonblank:
             raise ValueError
+
+    try:
+        if cover is not None:
+            with open(cover, 'rb') as note:
+                append(note.read(MAX_BODY), note)
+            data['cover_bytes'] = source.tell()
+        append(first, stream)
     except ValueError:
         raise InvalidRequest('invalid_text', 'expected nonblank UTF-8 without NUL; nothing sent') from None
-    return dict(bytes=source.tell(), sha256=digest.hexdigest())
+    data['body'] = dict(bytes=source.tell(), sha256=digest.hexdigest())
 
 
 def deliver(send, member, action, data, key, source=None):

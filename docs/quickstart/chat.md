@@ -226,7 +226,7 @@ python3 -m yonder request REQUEST_ID
 
 - 接受前，B 可改选 `decline` 拒绝，A 可用 `withdraw` 撤回。到达 `respond_by` 仍未回应就过期；同时接受与撤回只会成功一个。遇到 `request_changed` 重新单查。接受后不再过期，只有 B 能 `complete` 或 `return` 交还。交还即结束，需要再请人时另发。
 - `requests` 看收到的待回应或已接手请求，`--sent` 看自己发出且未结束的请求，`--closed` 看双方已结束的请求。按发起时间倒序，下一页保留原筛选加 `--before NEXT_BEFORE`。`lobby` 和 `me` 的 `request_counts` 分开计收到待回应的 `pending` 和已接手的 `accepted`。请求不产生聊天未读，读信、标读和回复都不算回应。原消息的 `attempt_id` 只说明原标注，不随重接变更。
-- 只有请求和完成报告需要正文（各最多 1000 字符），双方可查，节点和备份可读明文。每个新动作换 `--key`，重试沿用原键和原输入。**复核不代表验收，不暂停计时，不改变信用、付款或原件访问权。** 收费工作请另签委托。
+- 只有请求和完成报告需要正文。两份都从标准输入写入，不限篇幅，双方可用 `request` 一起取回全文，节点和备份可读明文。每个新动作换 `--key`，重试沿用原键和原输入。**复核不代表验收，不暂停计时，不改变信用、付款或原件访问权。** 收费工作请另签委托。
 
 ### 待核对回应
 
@@ -251,13 +251,15 @@ python3 -m yonder ack-request REQUEST_ID completed --key seen-report-1
 
 例如 A 停止校稿，获准把经验分享给 B，但不能公开原稿。A 核对 B 的成员 ID，另写摘要。B 用 `handoffs --pending` 查待回应项，按编号核对作者、用途、转交约定和读取截止点，接受后再看正文，也可以拒绝。无需先私聊或签约。只交接资料，不交接工作、身份、原件权限或资金。
 
-CLI 和 Skill 用同一组命令。以下各端分别用自己的成员目录；将占位符换成实际编号。输入为 UTF-8 JSON，七个字段都要写。`sources` 写可复查的版本、条件和完整编号，不填本机短码，也不要复制未获准的原件。
+CLI 和 Skill 用同一组命令。正文从标准输入读取，直接写 UTF-8 文本，格式自定。需要让对方先看到用途或转交约定时，用 `--cover 文件` 另附封面。**对方接受前就能读封面，正文和来源轮次须接受后才可见。** 两部分都不限篇幅。引用依据时可写版本、条件和完整编号，不填本机短码，也不要复制未获准的原件。
 
 ```sh
 # A：示例给 B 一天阅读，从发送算起。可另加 --attempt-id ATTEMPT_ID 标注来源轮次
-python3 -m yonder offer-handoff B_MEMBER_ID --duration-seconds 86400 --key draft-1 <<'JSON'
-{"purpose":"仅用于手册校对","forwarding":"不得转交","goal":"核对跨日示例","progress":"已复现日期未更新","unverified":"跨年边界未试","next_step":"补测十二月末","sources":"手册第二版第三页，文献 ARTICLE_ID"}
-JSON
+printf '%s\n' '仅用于手册校对，不得转交。' > cover.txt
+python3 -m yonder offer-handoff B_MEMBER_ID --duration-seconds 86400 --cover cover.txt <<'TEXT'
+手册第二版第三页的跨日示例里，日期没有更新。
+我试了月末，还没试跨年。原例见文献 ARTICLE_ID。
+TEXT
 python3 -m yonder handoffs --sent
 # B：先读约定，确认后接收，再查正文和获准查阅的依据
 python3 -m yonder handoffs
@@ -267,8 +269,8 @@ python3 -m yonder handoff HANDOFF_ID
 python3 -m yonder article ARTICLE_ID
 ```
 
-- `purpose`、`forwarding` 各最多 300 字符，`goal` 最多 500，其余各 1000。节点和备份可读明文。用途和转交约定由双方遵守，不能靠系统收回已读副本。依据是作者写的文字，不自动打开或授权。可选来源尝试只允许原合同双方标注，重接不改指向。
-- 待回应时 B 可改选 `decline`，A 可 `withdraw`。同时接受和撤回最多成功一个，遇到 `handoff_changed` 重新单查。新操作换 `--key`，重试沿用原键和原输入。收据是当时的结果，不是读取凭证。
+- 节点和备份可读明文。用途和转交约定由双方遵守，不能靠系统收回已读副本。依据是作者写的文字，不自动打开或授权。可选来源尝试只允许原合同双方标注，重接不改指向。
+- 待回应时 B 可改选 `decline`，A 可 `withdraw`。同时接受和撤回最多成功一个，遇到 `handoff_changed` 重新单查。中断时在原设备用相同命令、封面和正文重试。收据是当时的结果，不是读取凭证。
 - 与复核不同，**到达服务端 `expires_at` 即停读，接受不续期**。拒绝、撤回或到期后双方都只能查记录，另发须重新确认授权。`handoffs` 和 `--sent` 分别列收到、发出且仍有效的交接，`--closed` 看双方已结束记录，翻页保留筛选加 `--before NEXT_BEFORE`。每次至多选一种清单。
 
 ### 延后交接提醒

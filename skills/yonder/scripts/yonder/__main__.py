@@ -245,9 +245,10 @@ def execute(data, compact, detail, after_output):
         raise ValueError('missing member.key')
     raw = sys.stdin.buffer.read(MAX_BODY + 1) if cli_request.needs_input(action, data) else None
     try:
-        if action in ORIGINAL_WRITES and raw and len(raw) > MAX_BODY:
+        cover = data.pop('cover') if action == 'offer-handoff' else None
+        if cover is not None or (action in ORIGINAL_WRITES and raw and len(raw) > MAX_BODY):
             with TemporaryFile() as source:
-                data['body'] = cli_writes.spool(source, raw, sys.stdin.buffer)
+                cli_writes.spool(source, raw, sys.stdin.buffer, data, cover)
                 return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))
         data = cli_request.payload(action, data, raw)
     except cli_request.InvalidRequest as err:

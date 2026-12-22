@@ -147,10 +147,33 @@ def detail(db, item, offset, *, ref='message_id', field='body'):
     if offset is None:
         fill(db, [item], ref=ref, field=field)
         return item
+    return chunk(db, ref, item[ref], offset, item[ref], 0, item['body_bytes'])
+
+
+def chunk(db, ref, target, offset, event, start, end):
     # A byte can cost six in JSON. Leave incomplete characters for the next read.
-    size = item['body_bytes']
-    text = portion(db, item[ref], size, offset, (INLINE_BYTES - 2) // 6)
-    return {ref: item[ref], 'body_bytes': size, 'body_offset': offset, 'body_part': text}
+    text = portion(db, event, end, start + offset, (INLINE_BYTES - 2) // 6)
+    return {ref: target, 'body_bytes': end - start, 'body_offset': offset, 'body_part': text}
+
+
+def named(db, item, ref, data, fields):
+    """Only the caller's visible fields, each an immutable (event, start, end) byte range."""
+    if 'body_offset' in data:
+        field, offset = data['body_field'], data['body_offset']
+        if field not in fields:
+            raise Problem('not_found', 'check current reading access', 404)
+        return chunk(db, ref, item[ref], offset, *fields[field])
+    budget = INLINE_BYTES
+    for field, (event, start, end) in fields.items():
+        if end - start <= budget:
+            text = portion(db, event, end, start, budget)
+            cost = len(encode(text))
+            if cost <= budget:
+                item[field] = text
+                budget -= cost
+                continue
+        item.setdefault('deferred', {})[field] = end - start
+    return item
 
 
 def find(db, event, keyword, *, excerpt=None):

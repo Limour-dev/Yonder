@@ -23,9 +23,15 @@ def complete(route, status, result):
     if not isinstance(page, dict):
         return status, result
     for item, action, query, ref, field in originals(page):
-        if 'body_bytes' not in item:
+        if 'body_field' in query:
+            size = item['deferred'].pop(field)
+            if not item['deferred']:
+                del item['deferred']
+        elif 'body_bytes' in item:
+            size = item.pop('body_bytes')
+        else:
             continue
-        size, offset, parts = item['body_bytes'], 0, []
+        offset, parts = 0, []
         while offset < size:
             code, reply = exchange(*route, action, query | {'body_offset': offset}, '')
             if code != 200:
@@ -39,12 +45,16 @@ def complete(route, status, result):
         if offset != size:
             raise ValueError('incomplete original')
         item[field] = ''.join(parts)
-        del item['body_bytes']
     return status, result
 
 
 def originals(page):
     """Pin each continuation to the exact event selected in the first reply."""
+    if 'deferred' in page:
+        action, ref = ('request', 'request_id') if 'request_id' in page else ('handoff', 'handoff_id')
+        for field in tuple(page['deferred']):
+            yield page, action, {ref: page[ref], 'body_field': field}, ref, field
+        return
     if 'poll_id' in page:
         query = dict(poll_id=page['poll_id'])
         yield page, 'poll', query, 'poll_id', 'body'

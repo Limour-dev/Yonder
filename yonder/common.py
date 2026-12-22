@@ -10,7 +10,7 @@ import unicodedata
 PORT = 8787
 MAX_BODY = 65536
 ORIGINAL_WRITES = {'chat', 'dm', 'send', 'send-space', 'publish-profile', 'publish-brief',
-                   'open-poll', 'open-space-poll', 'poll-vote'}
+                   'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'offer-handoff'}
 MAX_REPLY = 2**21
 RELAY_BLOCK = 32 * 1024
 RELAY_LIMIT = 1024 * 1024

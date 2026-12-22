@@ -12,14 +12,13 @@ class InvalidRequest(ValueError):
 
 
 STRUCTURED = {
-    'offer-handoff': {'purpose', 'forwarding', 'goal', 'progress', 'unverified', 'next_step', 'sources'},
     'record-experiment': EXPERIMENT.keys(),
     'review-experiment': EVIDENCE.keys(),
 }
 TEXT = {
     'chat', 'dm', 'send', 'publish-profile', 'publish-article', 'discuss', 'reply-discussion', 'ask', 'answer',
     'open-work', 'update-work', 'review-work', 'checkpoint-work', 'open-window', 'record-window',
-    'open-poll', 'open-space-poll', 'request-review', 'send-space', 'publish-brief',
+    'open-poll', 'open-space-poll', 'request-review', 'offer-handoff', 'send-space', 'publish-brief',
     'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
     'proxy-submit', 'enter-bounty', 'reject-entry', 'submit', 'abandon', 'dispute', 'vote', 'appeal',
 }
@@ -67,8 +66,7 @@ def structured(action, raw):
             raise ValueError
         return fields
     except (ValueError, RecursionError):
-        error = 'invalid_handoff' if action == 'offer-handoff' else 'invalid_experiment'
-        raise InvalidRequest(error, f'check JSON fields in {action} --help; nothing sent') from None
+        raise InvalidRequest('invalid_experiment', f'check JSON fields in {action} --help; nothing sent') from None
 
 
 def payload(action, options, raw=None):

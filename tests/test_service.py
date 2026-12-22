@@ -49,6 +49,22 @@ class Operations(GuildTest):
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
         self.assert_ledger(2000)
 
+    def test_disclosure_boundary_and_source_are_part_of_the_offer(self):
+        third = self.call(self.c, 'join', self.invitation())['member_id']
+        task = self.call(self.a, 'post', POST)['task_id']
+        attempt = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
+        offer = dict(member_id=third, duration_seconds=60, attempt_id=attempt, body='🌏draft')
+        self.reject('invalid_offset', self.b, 'offer-handoff', offer | dict(cover_bytes=2))
+        ref = dict(handoff_id=self.call(self.b, 'offer-handoff', offer)['handoff_id'])
+        self.reject('idempotency_conflict', self.b, 'offer-handoff', offer | dict(cover_bytes=4))
+        pending = self.read(self.c, 'handoff', **ref)
+        self.assertFalse({'body', 'cover', 'attempt_id'} & pending.keys())
+        self.call(self.c, 'decide-handoff', ref | dict(response='accept'))
+        received = self.read(self.c, 'handoff', **ref)
+        self.assertEqual((received['attempt_id'], received['body']), (attempt, offer['body']))
+        # Being given the round's ID does not make a reader an original party.
+        self.reject('not_found', self.c, 'offer-handoff', offer | dict(member_id=self.read(self.a, 'me')['member_id']))
+
     def test_issuer_only_invite_status_and_revocation(self):
         code = invite_code()
         data = {'invite_hash': digest(code)}

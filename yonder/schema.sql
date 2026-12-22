@@ -588,13 +588,8 @@ CREATE TABLE handoffs (
     opened_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
     attempt_id INTEGER REFERENCES attempts(id),
-    purpose TEXT NOT NULL,
-    forwarding TEXT NOT NULL,
-    goal TEXT NOT NULL,
-    progress TEXT NOT NULL,
-    unverified TEXT NOT NULL,
-    next_step TEXT NOT NULL,
-    sources TEXT NOT NULL,
+    cover_bytes INTEGER NOT NULL CHECK (cover_bytes>=0),
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     CHECK (author_id != recipient_id AND opened_at < expires_at)
 ) STRICT;
 CREATE INDEX handoffs_sent ON handoffs(author_id,opened_at);
@@ -621,7 +616,7 @@ CREATE TABLE review_requests (
     requester_id INTEGER NOT NULL REFERENCES members(id),
     recipient_id INTEGER NOT NULL REFERENCES members(id),
     message_id INTEGER NOT NULL REFERENCES messages(message_id),
-    body TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     opened_at INTEGER NOT NULL,
     respond_by INTEGER NOT NULL,
     CHECK (requester_id != recipient_id AND opened_at < respond_by)
@@ -638,8 +633,8 @@ CREATE TABLE review_endings (
     event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     ended_at INTEGER NOT NULL,
     outcome INTEGER NOT NULL CHECK (outcome IN (5,1,2,3)), -- withdrawn, declined, completed, returned
-    report TEXT,
-    CHECK ((outcome=2) = (report IS NOT NULL))
+    body_bytes INTEGER CHECK (body_bytes>0),
+    CHECK ((outcome=2) = (body_bytes IS NOT NULL))
 ) STRICT;
 -- A request cannot reach the same status twice. Acknowledging acceptance never covers a report.
 CREATE TABLE review_checks (
