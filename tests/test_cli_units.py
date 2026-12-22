@@ -60,34 +60,14 @@ class Social(Commands):
         with self.assertRaisesRegex(ValueError, 'separate public'):
             self.arguments('live', '@a', 'show', '--public')
 
-    def test_split_boundaries_and_structure(self):
-        for body in ('文' * 1000, '🙂' * 1001, 'a' * 32768, '第一段。\n\n' + '乙' * 1100, '句子！' + 'x' * 1200):
-            data = dict(room_id=FIRST, body=body, message_ids=[SECOND], reply_to_id=SECOND)
-            writes = cli_request.split_send(data, 'k' * 96)
-            self.assertEqual(writes, cli_request.split_send(data, 'k' * 96))
-            self.assertEqual(len({k for k, _ in writes}), len(writes))
-            chunks = []
-            for i, (key, part) in enumerate(writes, 1):
-                self.assertLessEqual(len(key), 96)
-                self.assertLessEqual(len(part['body']), 1000)
-                self.assertEqual(part['reply_to_id'], SECOND)
-                self.assertEqual('message_ids' in part, i == len(writes))
-                chunks.append(part['body'].removeprefix(f'[{i}/{len(writes)}] '))
-            self.assertEqual(''.join(chunks), body)
-            if len(body) == 1000:
-                self.assertEqual(writes, [('k' * 96, data)])
-            if body.startswith('第一'):
-                self.assertEqual(chunks[0], '第一段。\n\n')
-            if body.startswith('句'):
-                self.assertEqual(chunks[0], '句子！')
-        for raw in (b'a' * 32769, b'\x00', b'  '):
-            with self.assertRaises(cli_request.InvalidRequest):
-                cli_request.payload('send', dict(split=True), raw)
         for args in [('renew', '--for', '1m'), ('refuse',), ('renew', '--retry', 'key')]:
             with self.assertRaises(ValueError):
                 self.arguments('live', FIRST, *args)
 
     def test_consent_and_conditional_body(self):
+        for raw in (b'\x00', b'  '):
+            with self.assertRaises(cli_request.InvalidRequest):
+                cli_request.payload('send', {}, raw)
         self.assertTrue(self.arguments('discuss', '@a', '--retry', 'topic')['share_with_guild'])
         self.rejected('--share-with-space', 'poll-vote', '@a', 'yes', '--retry', 'vote')
         for reason in (False, True):

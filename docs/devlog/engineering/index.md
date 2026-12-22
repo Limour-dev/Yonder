@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [363 · 测试随行为退役，删除旧分段单测](363-retire-tests.md)
 - [362 · 自由优先：从公共机制到验收与交接](362-freedom-first.md)
 - [361 · 清理人为限制：暂停原野，切换接续清单](361-content-limits.md)
 - [340 · 轻量 Web 与游客图书馆综合验收](340-web-acceptance.md)
