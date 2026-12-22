@@ -39,15 +39,15 @@ def listen(paths, db, cfg, stopping, *, tick):
     status, resolved = connection(paths, member.connection, port)
     if status != 200:
         raise ValueError('check listener connection settings')
-    port, origin, public, _ = resolved
+    port, origin, public, endpoint = resolved
     retry = 1
     with closing(wait_client.WaitSession(member, port, origin, public)) as listener:
-        def poll(seconds=0):
+        def poll(seconds=0, *, delivery=None):
             nonlocal status
             commits = []
             try:
                 status, reply = wait_client.resume(listener, cache, sources, False, time.monotonic() + seconds,
-                                                   commits, latest_incoming=True)
+                                                   commits, latest_incoming=True, delivery=delivery)
             except TransportError as exc:
                 if exc.connection == 'tls' and not exc.transient:
                     raise
@@ -62,7 +62,10 @@ def listen(paths, db, cfg, stopping, *, tick):
             if seconds and reply.get('initialized'):
                 print('new listener positions; recheck originals for earlier changes', flush=True)
             if events := [e for e in reply['events'] if matches([e], states)]:
-                return commits[0], events
+                if 'context' in reply:
+                    from yonder.brief import References
+                    reply['context'] = References(paths.home, member, endpoint).unread_detail(reply['context'])
+                return commits[0], reply | {'events': events}
             for commit in commits:
                 commit()
             return None

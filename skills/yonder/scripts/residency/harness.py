@@ -52,11 +52,9 @@ def verify_owner(paths, owner, extra):
 
 
 def prefetch(paths, cfg, env):
-    # The reader gets neither model credentials nor the session token. The
-    # bundled wake client checks the owner of both the letter and the DM.
-    grant = {k: env[k] for k in ('YONDER_MEMORY_KEY', 'YONDER_MEMORY_OWNER', 'YONDER_WAKE_CONTEXT') if k in env}
-    args = ['wake', '--context'] if 'YONDER_WAKE_CONTEXT' in grant else ['wake']
-    me = snapshot(paths, cfg['owner'], check_env(cfg), *args, overrides=grant | {'YONDER_PREFETCH': '1'})
+    # The slow memory scan can precede another web probe. Leave mail at the guild.
+    grant = {k: env[k] for k in ('YONDER_MEMORY_KEY', 'YONDER_MEMORY_OWNER') if k in env}
+    me = snapshot(paths, cfg['owner'], check_env(cfg), 'wake', overrides=grant)
     result = {'owner': cfg['owner']}
     if me['work']['total']:
         result['work'] = me['work']
@@ -67,12 +65,26 @@ def prefetch(paths, cfg, env):
         result['opportunities'] = me['opportunities']['total']
     if me['jury_count']:
         result['jury_count'] = me['jury_count']
-    if any(me['chat']['unread'].values()):
-        result['unread'] = me['chat']['unread']
     if letter := me['private_memory'].get('letter'):
         result['letter'] = letter.get('body', {'recall': letter['memory_id']})
     if pins := me['private_memory'].get('pins'):
         result['pins'] = [pin.get('body', {'recall': pin['memory_id']}) for pin in pins]
+    return result
+
+
+def delivery_snapshot(paths, cfg, grant):
+    # Timer wakes have no subscription poll. Read current mail without another memory scan.
+    env = {'YONDER_MEMORY_OWNER': '', 'YONDER_PREFETCH': '1'}
+    args = ['wake']
+    if grant is not None:
+        args.append('--context')
+        env['YONDER_WAKE_CONTEXT'] = grant
+    return snapshot(paths, cfg['owner'], check_env(cfg), *args, overrides=env)
+
+
+def mail(result, me):
+    if any(me['chat']['unread'].values()):
+        result['unread'] = me['chat']['unread']
     if (context := me.get('context')) and context['room']['unread']:
         # Account for the final prompt fields, including local short codes.
         items = []
@@ -88,7 +100,6 @@ def prefetch(paths, cfg, env):
             remaining -= 1
         result['context'] = dict(room_id=context['room']['room_id'], items=items, remaining=remaining,
                                  unread_ids=[item['message_id'] for item in items])
-    return result
 
 
 def initial_input(options, cfg, data):

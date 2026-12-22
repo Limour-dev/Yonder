@@ -22,6 +22,10 @@ def validate(action, data, key):
             fields['context'] = bool
         if 'latest_incoming' in data:
             fields['latest_incoming'] = bool
+        if data.get('latest_incoming') and data.get('timeout_seconds') == 0 and 'delivery' in data:
+            fields['delivery'] = bool
+            if 'context_room_id' in data:
+                fields.update(context_room_id=16, context_guild_id=16, context_member_id=16)
         reserved = 0
         for field in ('public_after', 'discussion_after'):
             if field not in data:
@@ -94,8 +98,8 @@ def wait_sources(sources):
 
 def incoming_notice(db, actor, member, source):
     room = member['room_id']
-    seq = max(member['read_seq'], message_position(db, room, source['after']))
-    where = ' FROM messages WHERE room_id=? AND seq>? AND sender<>?'
+    seq = message_position(db, room, source['after'])
+    where = ' FROM unread_mail WHERE room_id=? AND seq>? AND member_id=?'
     params = (room, seq, actor)
     if 'reply_to_id' in source:
         target = int(source['reply_to_id'], 16)
@@ -121,15 +125,17 @@ def message_position(db, room, after):
     return seq
 
 
-def next_message(db, room, after, incoming_for):
+def next_message(db, actor, room, after, latest):
     seq = message_position(db, room, after)
-    if incoming_for is not None:
-        row = db.execute('''SELECT message_id FROM messages WHERE room_id=? AND seq>? AND sender<>?
-                            ORDER BY seq DESC LIMIT 1''', (room, seq, incoming_for)).fetchone()
-        return row[0] if row else None
-    # Return the first unseen ID, never advance over a burst or expose a global counter.
-    row = db.execute('SELECT message_id FROM messages WHERE room_id=? AND seq>? ORDER BY seq LIMIT 1',
-                     (room, seq)).fetchone()
+    sql = '''SELECT message_id FROM letters WHERE room_id=? AND seq>?
+             AND sender NOT IN (SELECT sender FROM chat_blocks WHERE member_id=?)'''
+    params = (room, seq, actor)
+    if latest:
+        sql += ' AND sender<>? ORDER BY seq DESC'
+        params += (actor,)
+    else:
+        sql += ' ORDER BY seq'
+    row = db.execute(sql + ' LIMIT 1', params).fetchone()
     return row[0] if row else None
 
 
@@ -214,7 +220,7 @@ def transient(call, presence):
     # Host subscriptions coalesce across sources. CLI room subscriptions also honor read marks.
     incoming_for = actor if data.get('latest_incoming') else None
     if 'public_after' in data:
-        if message := next_message(db, PUBLIC_ROOM, data['public_after'], incoming_for):
+        if message := next_message(db, actor, PUBLIC_ROOM, data['public_after'], incoming_for):
             events.append(dict(kind='public', message_id=message))
     if 'discussion_after' in data:
         if post := discussion_notice(db, actor, data['discussion_after']):
@@ -232,7 +238,7 @@ def transient(call, presence):
                         raise Problem('unavailable', 'use a running node', 503)
                     if event := presence.notice(db, actor, room, now, source['signal']):
                         events.append(event)
-            elif message := next_message(db, room, source['after'], incoming_for):
+            elif message := next_message(db, actor, room, source['after'], incoming_for):
                 events.append(dict(kind=kind, room_id=room, message_id=message))
         elif 'space_id' in source:
             if message := next_space_message(db, actor, source, incoming_for):
@@ -240,6 +246,10 @@ def transient(call, presence):
         elif event := task_change(db, actor, source):
             events.append(event)
     result = {'member_id': actor, 'events': events, 'status': 'changed' if events else 'timeout'}
+    if events and data.get('delivery'):
+        result['chat'] = social.preview(db, actor, now, 0)
+        if 'context_room_id' in data:
+            result['context'] = social.dm_context(db, actor, data['context_room_id'], now, prefetch=True)
     if data.get('context'):
         message = next((e['message_id'] for e in events if e['kind'] == 'dm'), None)
         result['context'] = presence.context(db, actor, room, now, event=message)

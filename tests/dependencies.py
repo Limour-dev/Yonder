@@ -63,7 +63,7 @@ PORTS = {
     },
     'presence': {'social': 'membership dm_progress dm_context', 'moderation': 'enforce'},
     'relay': {'moderation': 'enforce'},
-    'wait_sources': {'social': 'membership', 'spaces': 'current locate', 'task_state': 'TASK_STATES visible_task'},
+    'wait_sources': {'social': 'membership preview dm_context', 'spaces': 'current locate', 'task_state': 'TASK_STATES visible_task'},
     'spaces': {'social': 'membership'},
     'polls': {'social': 'membership'},
     'social': {'attempts': 'closed_counts worker_credit'},

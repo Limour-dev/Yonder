@@ -31,8 +31,6 @@ def _read(call, presence, evidence):
     if action == 'lobby' and 'context_room_id' in data:
         if presence is None:
             raise Problem('unavailable', 'use a running node', 503)
-        if data['context_member_id'] != actor or data['context_guild_id'] != call.guild['guild_id']:
-            raise Problem('context_owner_mismatch', 'verify guild, member and room before opting in', 403)
         result['context'] = presence.context(db, actor, data['context_room_id'], now,
                                              prefetch=data.get('context_prefetch', False))
     if presence and action in ('people', 'profile'):

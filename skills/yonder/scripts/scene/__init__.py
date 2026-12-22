@@ -168,7 +168,7 @@ def lines(action, r):
                 yield f"  对方已读至 seq {r['peer_read_seq']}"
             for sent in r.get('recent_sent', ()):
                 reply = ' 回复 ' + sent['reply_to_id'] if 'reply_to_id' in sent else ''
-                yield f"  我发出 seq {sent['seq']}{reply} · {when(sent['sent_at'])}　message {sent['message_id']} --room-id {code}"
+                yield f"  我发出 seq {sent['seq']}{reply} · {when(sent['sent_at'])}　message {sent['message_id']}"
             meeting = r.get('meeting') or {}
             state = meeting.get('state')
             choices = 'invite'
@@ -211,11 +211,10 @@ def lines(action, r):
             elif 'mail' in event:
                 yield from conversation('unread', event['mail'])
             else:
-                room = ' --room-id ' + event['room_id'] if 'room_id' in event else ''
                 if 'incoming_count' in event:
                     yield (f"  新来信 {event['incoming_count']} 条 · 最新 seq {event['seq']} · {when(event['sent_at'])}"
                            f"　按序拆信 unread {event['room_id']}")
-                yield f"  新留言　message {event['message_id']}{room}"
+                yield f"  新留言　message {event['message_id']}"
     elif action == 'inbox':
         yield from inbox(r)
     elif action in ('messages', 'unread'):
@@ -237,11 +236,15 @@ def lines(action, r):
         if since:
             yield f'轮次 {since} 自接单起的来信，不一定与本轮有关。'
         incoming = since or replies or other or after
-        yield from messages([r], room_id=None if public else code, scoped=incoming)
+        yield from messages([r], scoped=incoming)
         if incoming:
             yield f"查后续来信目录 messages --after-incoming {r['message_id']}"
-        send = 'chat' if public else 'send ' + code
-        yield f"回复 {send} --reply-to {r['message_id']}"
+        yield f"回复 send --reply-to {r['message_id']}"
+    elif action == 'withdraw-message':
+        yield '原信已撤回。回信仍在，读者已经收到的副本无法收回。'
+    elif action in ('block', 'unblock'):
+        yield (f"已屏蔽 {r['member_id']} 的来信提醒。恢复用 unblock {r['member_id']}" if r['blocked']
+               else f"重新接收 {r['member_id']} 的来信提醒。")
     elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',
                     'send-space', 'space-messages', 'space-message'):
         yield from spaces(action, r)

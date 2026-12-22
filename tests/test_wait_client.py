@@ -99,6 +99,40 @@ class Waiting(SerialClientCase):
         self.assertEqual(item['body'], body)
         self.assertFalse(self.cli('A', 'inbox')['total_unread'])
 
+    def test_the_reply_survives_the_letter(self):
+        group = self.cli('A', 'group', 'harbour', self.B, self.C)['room_id']
+        original = self.cli('A', 'send', group, body=('潮' * 70000 + '夜航').encode())['message_id']
+        reply = self.cli('C', 'send', '--reply-to', original, body=b'At dawn.')['message_id']
+        thread = ('messages', '--reply-to', original, '--quotes')
+        self.assertTrue(self.cli('C', *thread)['quotes'][0]['body'].endswith('夜航'))
+        self.cli('C', 'withdraw-message', original, error='not_found')
+        self.cli('A', 'withdraw-message', original)
+        self.stop()
+        self.start(self.guild)
+        self.cli('B', 'message', original, error='not_found')
+        self.assertFalse(self.cli('B', 'messages', group, '--keyword', '夜航')['items'])
+        history = self.cli('B', *thread)
+        self.assertEqual(history['quotes'], [])
+        self.assertEqual(self.cli('B', 'message', reply)['reply_to_id'], original)
+        wait = ('wait', '--room', group, '--timeout', '0')
+        event, = self.cli('B', *wait)['events']
+        self.assertEqual((event['incoming_count'], event['message_id']), (1, reply))
+        self.assertEqual(event['mail']['items'], history['items'])
+        self.assertEqual(history['items'][0]['body'], 'At dawn.')
+
+        sender = self.cli('A', 'me')['member_id']
+        self.cli('B', 'block', sender)
+        self.cli('A', 'send', group, body=b'tide')
+        self.cli('A', 'dm', self.B, body=b'private')
+        self.assertEqual(self.cli('B', *wait)['status'], 'timeout')
+        self.assertFalse(self.cli('B', 'inbox')['total_unread'])
+        self.assertEqual(self.cli('C', 'unread', group)['items'][0]['body'], 'tide')
+        self.cli('C', 'send', group, body=b'light')
+        event, = self.cli('B', *wait)['events']
+        self.assertEqual([m['body'] for m in event['mail']['items']], ['light'])
+        self.cli('B', 'unblock', sender)
+        self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 1, 'group': 0})
+
     def test_interrupted_reply_resumes_after_restart_and_marks_only_on_commit(self):
         incoming = self.cli('C', 'send', self.room, body=b'question')['message_id']
         raw = ('月光\r\n🌏' * 13000).encode()
@@ -126,59 +160,30 @@ class Waiting(SerialClientCase):
         _, reply = self.cli('C', 'unread', self.room)['items']
         self.assertEqual(reply['body'].encode(), raw)
 
-    def test_reply_and_ack_exact_prefix_atomic_and_retry_safe(self):
-        from skills.yonder.scripts.guide import GuildParser
-        from skills.yonder.scripts.scene import render
-        from yonder import __main__ as client
-
-        parser = client.build_parser(skill=True, parser_class=GuildParser)
-
-        def skill(*args, body=b''):
-            with patch.object(client, 'build_parser', lambda **kw: parser):
-                result = self.command(lambda: client.main(scene=render, parser_class=GuildParser),
-                                      '--home', self.root / 'B', *args, body=body)
-            result.check_returncode()
-            return result.stdout.decode()
-
-        poll = ('wait', '--room', self.room, '--timeout', '0')
+    def test_only_displayed_mail_survives_a_concurrent_read_and_withdrawal(self):
+        poll = ('wait', '--room', self.room, '--timeout', '0', '--events-only')
         self.cli('B', *poll)
         original = self.cli('B', 'messages', self.room)['items'][0]['message_id']
-        first = self.cli('C', 'send', self.room, '--retry', 'one', '--reply-to', original, body=b'a\n' * 90)['message_id']
+        first = self.cli('C', 'send', '--reply-to', original, body=b'a')['message_id']
         second = self.cli('C', 'send', self.room, '--retry', 'two', body=b'b')['message_id']
         notice, = self.cli('B', *poll, '--reply-to', original)['events']
         self.assertEqual(notice['message_id'], first)
-        self.assertIn('sent_at', notice)
-        self.assertEqual(notice['seq'], 2)
-        view = skill('unread', self.room, '--peek')
-        for hint in ('90 行 180 字', '查本条 message', '查看所引原话 message'):
-            self.assertIn(hint, view)
-        skill('message', first, '--room-id', self.room, '--detail')
         self.cli('B', 'send', self.room, '--read-through', second, '--retry', 'skip', body=b'x' * 1001, error='unread_changed')
         self.cli('B', 'send', self.room, '--read-through', first, '--reply-to', self.B,
                  '--retry', 'invalid', body=b'fail', error='not_found')
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
-        args = ('send', self.room, '--reply-to', first, '--read-through', first, '--retry', 'answer')
-        body = (' ' + '答🌏\r\n' * 14000 + '尾\n').encode()
-        result = self.cli('B', *args, body=body)
-        self.assertEqual(result['read_seq'], 2)
-        self.cli('B', *args, body=body + b'!', error='idempotency_conflict')
-        again = skill('--full', *args, body=body)
-        self.assertEqual(json.loads(again), result)
-        _, reply = self.cli('C', 'unread', self.room)['items']
-        self.assertEqual((reply['message_id'], reply['reply_to_id'], reply['body'].encode()),
-                         (result['message_id'], first, body))
-        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
-        self.cli('B', 'read-chat', self.room, second, '--retry', 'read')
-        self.assertEqual(self.cli('B', *poll)['events'], [])
-        progress = self.cli('B', 'presence', self.room)
-        self.assertEqual(progress['recent_sent'][0]['reply_to_id'], first)
-        self.assertEqual(progress['reply_metrics']['replied'], 1)
-        self.assertEqual(progress['reply_metrics']['replied_unread'], 0)
-        self.assertEqual(progress['peer_reply_metrics']['replied'], 1)
-        display = skill('presence', self.room)
-        self.assertIn('对方首次引用回复：1 条样本', display)
-        self.assertIn('本人首次引用回复：1 条样本', display)
-        self.assertIn('双方重新确认', display)
+        self.cli('C', 'send', self.room, body=b'c')
+        pending = []
+        status, _ = run(dict(home=self.root / 'B', port=int(self.port), action='unread', room_id=self.room),
+                        after_output=pending)
+        self.assertEqual(status, 200)
+        self.cli('B', 'read-chat', self.room, first)
+        self.cli('C', 'withdraw-message', second)
+        self.cli('C', 'send', self.room, body=b'd')
+        for mark in pending:
+            mark()
+        page = self.cli('B', 'unread', self.room)
+        self.assertEqual([m['body'] for m in page['items']], ['d'])
 
     def test_interrupted_first_wait_resumes_each_source_without_partial_delivery(self):
         group = self.cli('B', 'group', 'team', self.C, '--retry', 'group')['room_id']

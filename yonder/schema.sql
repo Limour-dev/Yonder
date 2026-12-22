@@ -142,7 +142,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES members(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 126), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 129), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -991,3 +991,18 @@ CREATE TABLE originals (
     content BLOB NOT NULL,
     PRIMARY KEY (event_id,offset)
 ) STRICT, WITHOUT ROWID;
+
+-- The envelope remains a stable position for replies and offline readers.
+CREATE VIEW letters AS SELECT * FROM messages m WHERE EXISTS (
+    SELECT 1 FROM originals WHERE event_id=m.message_id AND offset=0
+);
+CREATE TABLE chat_blocks (
+    member_id INTEGER NOT NULL REFERENCES members(id),
+    sender INTEGER NOT NULL REFERENCES members(id),
+    PRIMARY KEY (member_id,sender)
+) STRICT, WITHOUT ROWID;
+CREATE VIEW unread_mail AS
+    SELECT p.member_id,m.* FROM participants p JOIN letters m USING(room_id)
+    WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND NOT EXISTS (
+        SELECT 1 FROM chat_blocks b WHERE b.member_id=p.member_id AND b.sender=m.sender
+    );

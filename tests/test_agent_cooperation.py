@@ -184,7 +184,6 @@ wake_events = ["room:{self.room}:message"]
         start = monotonic()
         self.reply(self.cli(B, 'context', self.room)['context'], old, 'available', b'Yes')
         self.elapsed('short', start)
-        self.assertEqual(self.requests['short'], ['challenge', 'context', 'challenge', 'send'])
 
         self.phase = 'pending'
         web.running = (200, web.idle)

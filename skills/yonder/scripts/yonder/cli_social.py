@@ -130,14 +130,18 @@ def conversations(commands):
     send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
     send.add_argument('--read-through', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                       help='all fully reviewed incoming IDs in order from oldest unread through target')
-    send.add_argument('room_id')
+    send.add_argument('room_id', nargs='?', default=argparse.SUPPRESS, help='omit to reply in the original conversation')
+    withdraw = commands.add_parser('withdraw-message', help='withdraw my original; replies and delivered copies remain')
+    withdraw.add_argument('message_id')
+    for action, help_text in [('block', 'silence chat from this member'), ('unblock', 'resume chat notifications')]:
+        commands.add_parser(action, help=help_text).add_argument('member_id')
     for command in (chat, dm, send, send_space):
         command.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                              help='reference a message in this conversation; does not copy text or attempt label')
     message = commands.add_parser('message', help='read one message in its conversation without marking read')
     message.add_argument('message_id')
     source = message.add_mutually_exclusive_group()
-    source.add_argument('--room-id', default=argparse.SUPPRESS, help='DM or group room; omit all filters for public chat')
+    source.add_argument('--room-id', default=argparse.SUPPRESS, help='require this conversation')
     source.add_argument('--since-attempt-id', default=argparse.SUPPRESS,
                         help='only an incoming DM since this attempt was taken, regardless of label or read state')
     source.add_argument('--replies-to', dest='replies_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,

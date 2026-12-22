@@ -193,7 +193,7 @@ class TwoClients(SerialClientCase):
         self.assertIsNone(self.cli('A', 'messages', '--with', peer)['room'])
         first = self.cli('A', 'dm', peer, '--retry', 'ask', body=b'interested?')
         room = first['room_id']
-        args = ('send', room, '--reply-to', first['message_id'], '--retry', 'answer')
+        args = ('send', '--reply-to', first['message_id'], '--retry', 'answer')
         answer = self.cli('B', *args, body=b'yes')
         group = self.cli('A', 'group', 'team', peer, ids['C'], '--retry', 'team')['room_id']
         self.cli('A', 'send', group, '--retry', 'plan', body=b'plan')
@@ -203,7 +203,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', *args, body=b'yes'), answer)
         reply, = self.cli('A', 'unread', room)['items']
         self.assertEqual(reply['reply_to_id'], first['message_id'])
-        read = ('message', reply['reply_to_id'], '--room-id', room)
+        read = ('message', reply['reply_to_id'])
         self.cli('C', *read, error='not_found')
         self.assertEqual(self.cli('B', *read)['body'], 'interested?')
         self.cli('C', 'messages', room, error='not_found')

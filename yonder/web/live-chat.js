@@ -141,9 +141,9 @@ export function watchChat(page, unread, update) {
         }
         added = next.items.slice(shown);
       } else {
-        // wait names the FIRST unseen message. Never jump a gap after a long outage.
+        // The first unseen ID must still fit on this page. Withdrawals leave gaps in seq.
         const first = next.items.findIndex(item => item.message_id === event.message_id);
-        if (first < 0 || next.items[first].seq !== (page.items[0]?.seq ?? 0) + 1) return stopChat(recheck);
+        if (first < 0) return stopChat(recheck);
         added = next.items.slice(0, first + 1);
       }
       update(next, added);

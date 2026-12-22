@@ -29,30 +29,12 @@ def mark_after_output(send, member, room, page, after_output):
     ids = [m['message_id'] for m in items]
 
     def mark():
-        pending = ids
         try:
-            for attempt in range(2):
-                data = dict(room_id=room, message_ids=pending)
-                key = 'read:' + hashlib.sha256(encode(data)).hexdigest()
-                status, result = send(member, 'read-chat', data, key)
-                if status == 200:
-                    return
-                if attempt or status != 409 or result.get('error') != 'unread_changed':
-                    break
-                # Another device may already have read part or all of our page.
-                # Never adopt any ID from this fresh response as a new target.
-                status, fresh = send(member, 'unread', dict(room_id=room), '')
-                if status != 200:
-                    break
-                current = [m['message_id'] for m in fresh['items']]
-                if not current or current[0] not in ids:
-                    return
-                pending = ids[ids.index(current[0]):]
-                if current[:len(pending)] != pending:
-                    break
+            status, _ = send(member, 'read-chat', dict(room_id=room, message_ids=ids), 'read:' + secrets.token_hex(16))
         except (OSError, HTTPException, EOFError, ValueError, KeyError, TypeError):
             raise ReadMarkError from None
-        raise ReadMarkError
+        if status != 200:
+            raise ReadMarkError
 
     if after_output is None:
         mark()

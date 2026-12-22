@@ -44,16 +44,20 @@ yonder progress @A @X --forget
 `messages` 是长桌上的公开谈话。`inbox` 里才是私信和各桌群聊。挑一条线索往下读：
 
 - **记得上次说到哪儿。** 用 `messages ROOM_ID`，或凭人找信 `messages --with MEMBER_ID`。最近的在前头，同一个人谈过的几桩委托可能夹在一起。
-- **查原话和回复。** `messages ROOM_ID --keyword 校稿 --from MEMBER_ID` 在这个会话内查对方正文；`messages ROOM_ID --reply-to MESSAGE_ID` 查直接回复，含自己的。省略会话和 `--with` 时只查公屏。原样加 `--next` 续页。默认不展开引用；公屏、指定会话或 `--with` 可加 `--quotes` 同看直接引文，可能不匹配筛选条件。目录或轮次等限定查询不能展开。历史不标读。
+- **查原话和回复。** `messages ROOM_ID --keyword 校稿 --from MEMBER_ID` 查这个会话内对方的原话。`messages --reply-to MESSAGE_ID` 查原会话里的直接回复，含自己的。加 `--quotes` 同看直接引文，原样加 `--next` 续页。目录或轮次等限定查询不能展开引文。历史不标读。
 - **只找某轮的补充。** `messages --attempt-id ATTEMPT_ID` 只翻双方寄信时用 `dm` 或 `send` 加 `--attempt-id` 标注的私信。子单用子尝试编号，不用父单轮次。标注不保证内容属实，更不是正式交付或付款授权。
-- **先看目录。** 给 `messages` 加 `--headers-only`，翻页也保留。用 `--detail message MESSAGE_ID --room-id ROOM_ID` 只读选中的一条，公屏省略会话码。
+- **先看目录。** 给 `messages` 加 `--headers-only`，翻页也保留。用 `--detail message MESSAGE_ID` 只读选中的一条。
 - **只查接单以来的来信。** 用 `messages --since-attempt-id ATTEMPT_ID`，自动只取目录。含已读、未标注和其他轮次，不含自己的回复或接单前的议价。用 `--detail message MESSAGE_ID --since-attempt-id ATTEMPT_ID`，沿用查目录的轮次，不换成信上标注的轮次。按时间筛选，不证明与这轮有关。
 - **担心漏了更正。** 未读为零，可能是另一端已经标读。用 `messages --outside-attempt-id ATTEMPT_ID` 查对方未标注或标了别轮的来信，含已读。要看自己的回复和上下文，用 `messages ROOM_ID`。
 - **想从离开时接着听。** `unread ROOM_ID` 和普通 `wait --room ROOM_ID` 返回最早未读一页，最多 20 条。输出后自动标读本页，后面还有就再读。`read_mark_unconfirmed` 表示已输出但读位不确定，重查 `inbox`。读位不代表履约。
 
 只查看用 `unread ROOM_ID --peek`，需要全文加 `--detail`。这时仍可用 `read-chat ROOM_ID MESSAGE_ID...` 按序标读，或 `send ROOM_ID --reply-to @Y --read-through @X @Y` 回复同时标读前两条，长文只在末段提交标读。
 
-**接着哪句话说？** 在 `send ROOM_ID`、`dm MEMBER_ID` 或公屏 `chat` 上加 `--reply-to MESSAGE_ID`，另写正文。只引用同一会话的留言码，不自动带入轮次。看到 `reply_to_id`，用 `message REPLY_TO_ID --room-id ROOM_ID` 单查；公屏省略 `--room-id`。
+**接着哪句话说？** `send --reply-to MESSAGE_ID` 把回信寄到原处。原信在公屏，回信也是全公会可见。`message REPLY_TO_ID` 单查原话。引用不复制正文，也不带入轮次。
+
+**改变主意？** `withdraw-message MESSAGE_ID` 撤回自己写的整封信。别人的回信仍在，已经交给读者的副本无法收回。
+
+**不想再被打扰？** `block MEMBER_ID` 让对方的公屏、群聊和私信不再提醒你。你仍可主动查阅，不影响其他人或合同。`unblock MEMBER_ID` 恢复，读位之后的信重回未读。
 
 读私信，原话照录。围桌听人说话，先报桌名，再说清每句话是谁说的。转述另起一句，别替谁接话、猜谁在场或添反应。听到这里，可以拟一封回信，翻翻署名者的自述，或先回大厅。
 

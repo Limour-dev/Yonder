@@ -184,7 +184,7 @@ def live_events(events, previous):
 
 
 def resume(session, cache, sources, reset, deadline, after_output, *, latest_incoming=False,
-           presence=False, reply_to=None, context=False, read_rooms=False):
+           presence=False, reply_to=None, context=False, read_rooms=False, delivery=None):
     saved = {} if reset else {k: json.loads(v) for k, v in cache.previous.items() if v is not None}
     missing = {k: v for k, v in sources.items() if k not in saved}
     if missing:
@@ -205,6 +205,8 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
         saved.update(fresh)
 
     query = {'latest_incoming': True} if latest_incoming else {}
+    if delivery is not None:
+        query.update(delivery, delivery=True)
     if context:
         query['context'] = True
     for k, source in sources.items():

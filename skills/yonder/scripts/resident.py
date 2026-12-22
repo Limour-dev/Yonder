@@ -14,8 +14,10 @@ import tomllib
 from yonder.client_paths import MemberPaths
 
 if __package__:
+    from .wake_if import wake_decision
     from .residency import clock, harness, listener, policy, positions, settings
 else:  # Standalone Skill: run.py adds only the bundled scripts directory.
+    from wake_if import wake_decision
     from residency import clock, harness, listener, policy, positions, settings
 
 
@@ -62,6 +64,13 @@ def check_wake(paths, db, cfg, stopping, row, now):
     return policy.parse_check(data)
 
 
+def checked_plan(db, row, cfg, now, decision, reasons):
+    reason, reminders = '', ()
+    if decision == 'wake' and now < row['due']:
+        reason, reminders = clock.pending_reasons(db, reasons, cfg['repeat_after'], now)
+    return policy.decide(row, cfg, now, check=(decision, reason, reminders))
+
+
 def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
     now = int(time.time())
     row = clock.state(db)
@@ -87,10 +96,7 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
             return 'stopped'
         # A slow check may cross the appointment, UTC midnight or a clock adjustment.
         now = int(time.time())
-        reason, reminders = ('', ())
-        if decision == 'wake' and now < row['due']:
-            reason, reminders = clock.pending_reasons(db, reasons, cfg['repeat_after'], now)
-        plan = policy.decide(row, cfg, now, check=(decision, reason, reminders))
+        plan = checked_plan(db, row, cfg, now, decision, reasons)
     if plan.action != 'wake':
         return plan.action
     fallback, port = False, None
@@ -110,14 +116,32 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
         current = harness.web_probe(paths, db, port, cancelled, row['result'])
         if current != decision:
             return current if current in ('web_busy', 'web_unknown') else 'idle'
+    grant = options['env'].get('YONDER_WAKE_CONTEXT') if data is not None else None
     if refresh is not None:
-        # Even CLI launches can race a read on another device during prefetch.
-        batch = refresh()
+        # The final poll delivers events and permitted mail from one snapshot.
+        delivery = {} if data is not None else None
+        if grant is not None:
+            guild, member, room = grant.split(':')
+            if f'{guild}:{member}' != cfg['owner']:
+                raise ValueError('check YONDER_WAKE_CONTEXT owner')
+            delivery.update(context_guild_id=guild, context_member_id=member, context_room_id=room)
+        batch = refresh(delivery=delivery)
         if batch is None:
             return 'idle'
-        acknowledge, events = batch
+        acknowledge, snapshot = batch
         if data is not None:
-            data['events'] = events
+            data['events'] = snapshot['events']
+    elif data is not None or (cfg['wake_check'] == settings.BUILTIN and now < row['due']):
+        snapshot = harness.delivery_snapshot(paths, cfg, grant)
+        if cfg['wake_check'] == settings.BUILTIN and now < row['due']:
+            decision = wake_decision(snapshot)
+            now = int(time.time())
+            plan = checked_plan(db, row, cfg, now, 'wake' if decision else 'idle', decision and decision['reasons'])
+            if plan.action != 'wake':
+                return plan.action
+            options = harness.launch_args(paths, cfg, trigger=plan.trigger, fallback=fallback, port=port)
+    if data is not None:
+        harness.mail(data, snapshot)
     now = int(time.time())
     if cancelled() or not policy.can_start(row, cfg, now, event=event):
         return 'idle'

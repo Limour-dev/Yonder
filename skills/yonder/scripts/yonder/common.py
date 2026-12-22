@@ -45,7 +45,8 @@ SEALED_PREFIX = 'yonder:hpke:v1:'
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'vote', 'recuse', 'appeal'}
 TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTIONS
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name'}
-SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile'}
+SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile',
+                 'withdraw-message', 'block', 'unblock'}
 LIVE_OPS = ('show', 'hide', 'end', 'invite', 'accept', 'decline', 'leave', 'renew', 'refuse')
 WRITES = ({'live', 'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority'}
           | {'set-duty', 'enroll-recovery', 'revoke-recovery', 'recover'}

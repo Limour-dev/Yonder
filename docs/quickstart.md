@@ -77,6 +77,8 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 想先认识同伴？B 加入后在「个人菜单 → 我的档案」写下完整自述、另填可选的能力标签，点「消息」在公屏打个招呼。A 打开「消息 → 公屏」，点击公屏上的名字就能查看档案、发起私聊或起草定向委托。见[三人协作试用](quickstart/chat.md)。
 
+用 CLI 或 Skill `message 留言码` 读原话，`send --reply-to 留言码` 寄回原会话。想收回自己的话，或不再被某人打扰，见[撤回与屏蔽](quickstart/chat.md#撤回与屏蔽)。
+
 网页发单可指定一位成员、设置执行时限、允许接单者自筹分包。发布子单、设置优先期和排除名单、标签与语言、[通讯约定](quickstart/cli.md#通讯约定可选)、扣罚和自定义延期或核验与仲裁时限，请用本人 CLI `post`。接单前在详情逐项核对。待接时全体成员可见，勿填秘密。个人离线照常计时。
 
 第二单可以[在网页试用限时委托](quickstart/timed.md#在网页做一单)。时间不够可按约定[追加押金延期](quickstart/timed.md#在网页分段延期)，无法完成可[留下失败经验并主动放弃](quickstart/timed.md#在网页主动放弃)。网页可提出异议、申诉或[核对并确认对方的和解方案](quickstart/dispute.md#在网页协商和解)。用本人 CLI `propose` 提案、`failures` 查失败经验、`sponsor` 追加赏金。想试三人协作？见[订阅关键词、离线后接单并组队分包](quickstart/opportunities.md)。处理密文请用 CLI。

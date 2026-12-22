@@ -5,7 +5,7 @@ from datetime import datetime
 from .records import HEADINGS, entries, passage, person, quote, when
 
 
-def messages(items, *, letter=False, room_id=None, scoped=False):
+def messages(items, *, letter=False, scoped=False):
     # Keep attribution on every turn, but repeat neither dates nor profile links.
     day = None
     seen = set()
@@ -28,15 +28,14 @@ def messages(items, *, letter=False, room_id=None, scoped=False):
         yield '  ' + line
         if 'preview' in item or 'body' in item or 'body_preview' in item:
             yield passage(item, 'preview' if 'preview' in item else 'body')
-        scope = f' --room-id {room_id}' if room_id else ''
         if 'body_preview' in item and 'body_chars' in item:
             yield (f"  节选 · 全文 {item['body_lines']} 行 {item['body_chars']} 字　"
-                   f"查本条 message {item['message_id']}{scope} --detail")
+                   f"查本条 message {item['message_id']} --detail")
         if item.get('reply_to_id'):
             if scoped:
                 yield f"  引用 {item['reply_to_id']}，可能不在来信范围内。"
                 continue
-            yield f"  查看所引原话 message {item['reply_to_id']}{scope}"
+            yield f"  查看所引原话 message {item['reply_to_id']}"
 
 
 def room(item):
@@ -116,9 +115,9 @@ def conversation(action, r):
             return
     if headers:
         yield '  消息目录（含已读）· 未取正文，不标读。'
-        yield from messages(items, letter=dm, room_id=place.get('room_id'), scoped=since or replies or other or after)
+        yield from messages(items, letter=dm, scoped=since or replies or other or after)
         if items:
-            scope = '' if public else f" --room-id {place['room_id']}"
+            scope = ''
             if since:
                 scope = f' --since-attempt-id {since}'
             elif replies:
@@ -136,10 +135,10 @@ def conversation(action, r):
             yield '  你依次展开来信。' if dm else '  你从上次停下的地方听起。'
         else:
             yield '  你翻开信笺，最近的在上。' if dm else '  你翻看桌边留言，最近的在上。'
-        yield from messages(items, letter=dm, room_id=place.get('room_id'))
+        yield from messages(items, letter=dm)
         if r.get('quotes'):
             yield '  直接引文 · 不计入匹配结果。'
-            yield from messages(r['quotes'], letter=dm, room_id=place.get('room_id'))
+            yield from messages(r['quotes'], letter=dm)
     elif pending:
         yield '  没有未拆的信。' if dm else '  桌边没有未读留言。'
     elif dm:
@@ -181,7 +180,7 @@ def conversation(action, r):
 def chat_receipt(action, r):
     yield HEADINGS[action]
     yield from entries(r)
-    if action == 'chat':
+    if action == 'chat' or r.get('room_id') == 'public':
         yield '听长桌的下文 messages　回大厅 lobby'
     else:
         code = r['room_id']
@@ -262,7 +261,7 @@ def peer_reviews(action, r):
                 yield '  接手于 ' + when(item['accepted_at'])
             if item.get('ended_at'):
                 yield '  结束于 ' + when(item['ended_at'])
-            yield f"  原私信 message {item['message_id']} --room-id {item['room_id']}　标注尝试 {item.get('attempt_id', '无')}"
+            yield f"  原私信 message {item['message_id']}　标注尝试 {item.get('attempt_id', '无')}"
         if action == 'request':
             yield '请求\n' + passage(r, 'body')
             if r.get('report'):

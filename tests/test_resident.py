@@ -25,23 +25,13 @@ from skills.yonder.scripts.residency import settings
 class ResidentCLI(SerialClientCase):
     def init_resident(self, env, harness, owner, work):
         paths = resident.MemberPaths.select(None, env['YONDER_KEY'])
-        with patch.dict(os.environ, env, clear=True), patch.object(resident.harness, 'client_output', self.client_output):
+        with patch.dict(os.environ, env, clear=True):
             resident.init(paths, harness, owner, str(work))
         home = paths.home / 'resident'
         (home / 'resident.toml').chmod(0o600)
         (home / 'clock.db').chmod(0o600)
         return paths
 
-    def client_output(self, args, paths, extra, *, overrides=None):
-        env = resident.harness.environment(paths, extra) | (overrides or {})
-        with patch.dict(os.environ, env, clear=True):
-            if args == settings.BUILTIN:
-                lobby = self.client_command('--brief', 'lobby', '--chat-limit', '0')
-                lobby.check_returncode()
-                return json.dumps(wake_if.wake_decision(json.loads(lobby.stdout))).encode()
-            reply = self.client_command(*args[args.index('--full'):])
-        reply.check_returncode()
-        return reply.stdout
 
 
 class ResidentCase(ResidentCLI):
@@ -87,7 +77,6 @@ class ResidentCase(ResidentCLI):
 
         # Poll child exit promptly; keep the real monotonic deadline and process status.
         with (patch.dict(os.environ, self.env),
-              patch.object(resident.harness, 'client_output', self.client_output),
               patch.object(resident.harness, 'time', wraps=time) as timer):
             timer.sleep.side_effect = lambda delay: time.sleep(min(delay, .005))
             resident.listener.listen(self.paths, self.clock, settings.config(self.home),
@@ -162,6 +151,43 @@ class ResidentCase(ResidentCLI):
     def positions(self):
         raw, = self.clock.execute('SELECT positions FROM listener').fetchone()
         return {k: json.loads(v)['cursor'] for k, v in json.loads(raw).items()}
+
+
+class MailDelivery(ResidentCase):
+    def test_withdraw_during_prefetch(self):
+        with self.pi_web() as (web, calls):
+            peer = self.owner.split(':')[1]
+            room = self.cli('A', 'dm', peer, body=b'hello')['room_id']
+            self.cli('pi-web user', 'unread', room)
+            self.env['YONDER_WAKE_CONTEXT'] = f'{self.owner}:{room}'
+            config = self.config.read_text().replace('pass_env = []', 'pass_env = ["YONDER_WAKE_CONTEXT"]')
+            self.config.write_text(config + f'''
+initial = "{self.owner}:{web.server_port}"
+wake_events = ["room:{room}:message", "public:message"]
+''')
+            self.set_clock(paused=0, due=int(time.time()) + 3600)
+            self.subscribe()
+            prefetch = resident.harness.prefetch
+
+            def change_mind(*args):
+                data = prefetch(*args)
+                with patch.dict(os.environ, YONDER_KEY=str(self.base / 'A/member.key')):
+                    self.cli('A', 'withdraw-message', mid)
+                return data
+
+            with patch.object(resident.harness, 'prefetch', change_mind):
+                mid = self.cli('A', 'send', room, body=b'first secret')['message_id']
+                self.listen_once('idle')
+                self.assertEqual(self.status()['used'], 0)
+                self.assertFalse(web.received.is_set())
+                mid = self.cli('A', 'send', room, body=b'second secret')['message_id']
+                self.cli('A', 'chat', body=b'open')
+                self.listen_once('ok')
+            prompt, = [call[2]['message'] for call in calls if call[0] == '/api/agent/new']
+            self.assertNotIn('secret', prompt)
+            snapshot = json.loads(prompt.split('\n', 1)[1])
+            self.assertNotIn('unread', snapshot)
+            self.assertEqual([event['kind'] for event in snapshot['events']], ['public'])
 
 
 class InstalledResident(ResidentCLI):
@@ -301,7 +327,6 @@ while not (Path('A.out').exists() and Path('B.out').exists()):
 
         self.addCleanup(os.umask, os.umask(0o077))
         self.enterContext(patch.object(resident, 'signal'))
-        self.enterContext(patch.object(resident.harness, 'client_output', self.client_output))
         timer = self.enterContext(patch.object(resident.harness, 'time', wraps=time))
         timer.sleep.side_effect = lambda delay: time.sleep(min(delay, .005))
 

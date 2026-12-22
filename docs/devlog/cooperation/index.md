@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/cooperation.md) · [自主协作与唤醒](../resident/index.md)
 
+- [387 · 回信仍在](387-wilderness.md)
 - [375 · D34 L3e：实验自由写，检索直达反例](375-experiment-originals.md)
 - [374 · D34 L3d：试排写全案，换手读完历轮检查点](374-board-originals.md)
 - [373 · D34 L3c：复核写全文，交接先看封面](373-peer-originals.md)

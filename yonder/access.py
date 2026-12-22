@@ -29,6 +29,9 @@ def authenticate(db, key_hash, action, data, now):
 
 def authorize(call):
     """These checks precede reads and even a matching receipt."""
+    if 'context_room_id' in call.data and (call.data['context_member_id'] != call.actor or
+                                           call.data['context_guild_id'] != call.guild['guild_id']):
+        raise Problem('context_owner_mismatch', 'verify guild, member and room before opting in', 403)
     if call.action in ('enroll-recovery', 'recover') and any(call.data[k] != v for k, v in (
             ('node_id', call.guild['node_id']), ('guild_id', call.guild['guild_id']), ('member_id', call.actor))):
         raise Problem(*FORBIDDEN)
