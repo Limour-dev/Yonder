@@ -143,6 +143,7 @@ async function api(action, data = {}, key) {
     if (action === 'post' && data.target_member_id && result.error === 'invalid_fields') {
       throw Error('请核对委托条款，指定成员须使用本公会其他成员的 ID。');
     }
+    if (action === 'profile' && result.error === 'state_changed') throw Error('对方刚刚改写了自述，请重新打开档案。');
     if (['profile', 'article'].includes(action) && result.error === 'not_found') return null;
     if (action === 'show' && result.error === 'not_found') {
       pages.delete(`show:${data.task_id}`);
@@ -189,8 +190,34 @@ export function snoozeForm(action, target, refresh) {
   return form;
 }
 
+// One read lifetime, including live conversations. Never display a partially fetched original.
+export async function originals(action, data, signal) {
+  const read = signal ? (name, query) => chatRead(name, query, signal) : api;
+  const page = await read(action, data);
+  if (!page) return null;
+  for (const item of page.items ?? [page]) {
+    if (!('body_bytes' in item)) continue;
+    const {body_bytes, bio_id, member_id, message_id} = item;
+    const query = bio_id ? {member_id, bio_id} : {room_id: (page.room ?? page).room_id, message_id};
+    const parts = [];
+    let offset = 0;
+    while (offset < body_bytes) {
+      const part = await read(bio_id ? 'profile' : 'message', {...query, body_offset: offset});
+      if (!part) return null;
+      if ((part.bio_id ?? part.message_id) !== (bio_id ?? message_id) || part.body_offset !== offset ||
+          part.body_bytes !== body_bytes || !part.body_part) throw Error('原文不完整，请重新读取');
+      parts.push(part.body_part);
+      offset += new Blob([part.body_part]).size;
+    }
+    if (offset !== body_bytes) throw Error('原文不完整，请重新读取');
+    item[bio_id ? 'bio' : 'body'] = parts.join('');
+    delete item.body_bytes;
+  }
+  return page;
+}
+
 async function deliver(action, data, key) {
-  if (!['chat', 'dm', 'send'].includes(action) || new Blob([JSON.stringify(data)]).size <= 65536) {
+  if (!['chat', 'dm', 'send', 'publish-profile'].includes(action) || new Blob([JSON.stringify(data)]).size <= 65536) {
     return api(action, data, key);
   }
   const bytes = new TextEncoder().encode(data.body);
@@ -204,7 +231,7 @@ async function deliver(action, data, key) {
     const next = result.body_offset;
     if (!Number.isInteger(next) || next <= offset || next >= bytes.length) throw Error('发送中断');
     offset = next;
-    $('progress').textContent = `正在发送信件 · ${Math.floor(100 * offset / bytes.length)}%`;
+    $('progress').textContent = `正在发送原文 · ${Math.floor(100 * offset / bytes.length)}%`;
   }
 }
 

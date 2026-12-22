@@ -31,26 +31,31 @@ def complete(route, status, result):
     for item in items:
         if 'body_bytes' not in item:
             continue
-        action, query = 'message', dict(message_id=item['message_id'])
-        if 'space_id' in page:
-            action = 'space-message'
-            query['space_id'] = page['space_id']
-        elif room := page.get('room', page).get('room_id'):
-            query['room_id'] = room
+        if 'bio_id' in item:
+            action, ref, field = 'profile', 'bio_id', 'bio'
+            query = dict(member_id=item['member_id'], bio_id=item[ref])
+        else:
+            action, ref, field = 'message', 'message_id', 'body'
+            query = dict(message_id=item[ref])
+            if 'space_id' in page:
+                action = 'space-message'
+                query['space_id'] = page['space_id']
+            elif room := page.get('room', page).get('room_id'):
+                query['room_id'] = room
         size, offset, parts = item['body_bytes'], 0, []
         while offset < size:
             code, reply = exchange(*route, action, query | {'body_offset': offset}, '')
             if code != 200:
                 return code, reply
             part = reply['body_part']
-            if (reply['message_id'] != item['message_id'] or reply['body_offset'] != offset or
+            if (reply[ref] != item[ref] or reply['body_offset'] != offset or
                     reply['body_bytes'] != size or not part):
                 raise ValueError('incomplete original')
             offset += len(part.encode())
             parts.append(part)
         if offset != size:
             raise ValueError('incomplete original')
-        item['body'] = ''.join(parts)
+        item[field] = ''.join(parts)
         del item['body_bytes']
     return status, result
 

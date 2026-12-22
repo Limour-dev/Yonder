@@ -1,6 +1,6 @@
 import {$, text} from './ui.js';
-import {api, hold, member, notice, pageRead, preview, remember, run, write} from './runtime.js';
-import {letters, presencePanel, stopChat, watchChat} from './live-chat.js';
+import {api, hold, member, notice, originals, preview, remember, run, write} from './runtime.js';
+import {presencePanel, stopChat, watchChat} from './live-chat.js';
 import {relayPanel} from './relay.js';
 import {view} from './account.js';
 import {openEditor, show} from './tasks.js';
@@ -44,7 +44,7 @@ function chatLine(item, origin, room) {
           toggle.textContent = label;
           return;
         }
-        const parent = await letters('message', {room_id: room.room_id, message_id: reply_to_id});
+        const parent = await originals('message', {room_id: room.room_id, message_id: reply_to_id});
         source.append(text('small', `原消息 #${parent.seq} · 不计入本页`), chatLine(parent, origin, room));
         toggle.textContent = '收起原消息';
       });
@@ -73,20 +73,22 @@ function returnTaskButton({task_id, attempt_id}) {
   return back;
 }
 
-function profileCard({member_id, name, bio, skills, bio_updated_at, share_credit, credit}, origin) {
+function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at, share_credit, credit}, origin) {
   const card = text('article', '', 'panel entry');
   card.append(text('strong', name), text('small', member_id));
-  if (credit) card.append(text('b', creditSummary(credit)), text('small', '公会履约记录试算，仅供参考。'));
-  if (!credit && share_credit) {
-    const open = text('button', '查看接单信用等级', 'quiet');
-    open.onclick = () => run(() => showProfile(member_id, name));
-    card.append(open);
-  }
-  if (bio) {
-    const updated = bio_updated_at ? new Date(bio_updated_at).toLocaleString() : '时间未知';
-    card.append(text('small', `成员自述 · 更新于 ${updated}，不代表认证或本次承诺`));
+  if (bio_updated_at) {
+    card.append(text('small', `成员自述 · 更新于 ${new Date(bio_updated_at).toLocaleString()}，不代表认证或本次承诺`));
     if (skills?.length) card.append(text('small', `能力：${skills.join('、')}`));
-    card.append(text('pre', bio));
+    if (credit) card.append(text('b', creditSummary(credit)), text('small', '公会履约记录试算，仅供参考。'));
+    if (bio_preview || (share_credit && !credit)) {
+      const open = text('button', bio_preview ? '展开档案' : '查看接单信用等级', 'quiet');
+      open.onclick = () => run(async () => {
+        const profile = await originals('profile', {member_id});
+        card.replaceWith(profileCard(profile ?? {member_id, name}));
+      });
+      card.append(open);
+    }
+    card.append(text('pre', bio_preview ?? bio, 'biography'));
   } else card.append(text('pre', '未发布公开档案'));
   if (member_id !== member) {
     const dm = text('button', origin ? '私聊接单者' : '私聊');
@@ -99,7 +101,7 @@ function profileCard({member_id, name, bio, skills, bio_updated_at, share_credit
 }
 
 async function showProfile(member_id, name, origin) {
-  const profile = await api('profile', {member_id});
+  const profile = await originals('profile', {member_id});
   const card = profileCard(profile ?? {member_id, name}, origin);
   if (origin) card.append(text('small', `接单者 · 尝试 ${origin.attempt_id}`), returnTaskButton(origin));
   $('people').replaceChildren(card);
@@ -112,15 +114,14 @@ async function findPeople(keyword = '', before = 0) {
     view('community');
     $('keyword').value = keyword;
     $('bioForm').hidden = true;
+    $('people').replaceChildren();
+    $('morePeople').hidden = true;
   }
-  return pageRead('people', keyword ? {keyword, before} : {before}, (page, stale) => {
-    if (!before) $('people').replaceChildren();
-    $('morePeople').hidden = stale || !page.next_before;
-    if (!page) return;
-    $('people').append(...page.items.map(item => profileCard(item)));
-    if (!$('people').childElementCount) $('people').append(text('p', '没有匹配的公开档案。可以先写下你的自述。'));
-    $('morePeople').onclick = () => run(() => findPeople(keyword, page.next_before));
-  });
+  const page = await api('people', keyword ? {keyword, before} : {before});
+  $('people').append(...page.items.map(item => profileCard(item)));
+  if (!$('people').childElementCount) $('people').append(text('p', '没有匹配的公开档案。可以先写下你的自述。'));
+  $('morePeople').hidden = !page.next_before;
+  $('morePeople').onclick = () => run(() => findPeople(keyword, page.next_before));
 }
 $('directory').onclick = () => run(() => findPeople());
 $('findPeople').onsubmit = event => {
@@ -129,33 +130,38 @@ $('findPeople').onsubmit = event => {
 };
 $('editBio').onclick = () => run(async () => {
   hold('bioForm');
-  const profile = await api('profile', {member_id: member});
+  const profile = await originals('profile', {member_id: member});
   const {credit} = await api('credit');
   $('creditPreview').textContent = `当前${profile?.share_credit ? '已' : '未'}公开等级：${creditSummary(credit)}`;
   $('shareCredit').checked = false;
-  $('bioForm').onsubmit = event => publishProfile(event, profile?.share_record);
-  const tags = profile?.skills?.length ? `skills: ${profile.skills.join(' ')}\n` : '';
-  $('bio').value = tags + (profile?.bio ?? '');
+  $('bioForm').onsubmit = event => publishProfile(event, profile);
+  $('bioSkills').value = profile?.skills?.join(' ') ?? '';
+  $('bio').value = profile?.bio ?? '';
   $('hideBio').hidden = !profile;
   view('community');
   $('people').replaceChildren();
   $('morePeople').hidden = true;
   $('bioForm').hidden = false;
 });
-function publishProfile(event, sharingRecord) {
+function publishProfile(event, profile) {
   event.preventDefault();
-  if (sharingRecord && !confirm('本次替换将停止公开接单结案统计。若要继续分享统计，请取消并改用本人 CLI。确认替换？')) return;
-  const data = {body: $('bio').value};
+  if (profile?.share_record && !confirm('本次替换将停止公开接单结案统计。若要继续分享统计，请取消并改用本人 CLI。确认替换？')) return;
+  // A change to tags or consent alone must not rewrite a CLI author's line endings.
+  const value = $('bio').value;
+  const data = {body: profile?.bio.replace(/\r\n?/g, '\n') === value ? profile.bio : value};
+  const tags = $('bioSkills').value.trim();
+  if (tags) data.skills = tags.split(/\s+/);
   if ($('shareCredit').checked) data.share_credit = true;
   run(() => write('publish-profile', data, async receipt => {
-    $('shareCredit').checked = false;
-    $('bioForm').hidden = true;
+    $('bioForm').reset();
+    $('bioForm').onsubmit = null;
     await findPeople();
     return `档案发布收据 ${receipt.event_id} · 结案统计${receipt.share_record ? '已' : '未'}公开 · 信用等级${receipt.share_credit ? '已' : '未'}公开。`;
   }));
 }
 $('hideBio').onclick = () => run(() => write('hide-profile', {}, async () => {
-  $('bio').value = '';
+  $('bioForm').reset();
+  $('bioForm').onsubmit = null;
   await findPeople();
   return '档案已撤下，不会清除历史发言。';
 }));
@@ -254,7 +260,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
 async function newConversation(kind, recipient = '', origin) {
   if (origin) {
     hold('compose', 'groupForm');
-    const [page] = await Promise.all([letters('messages', {member_id: recipient, before: 0}), inbox()]);
+    const [page] = await Promise.all([originals('messages', {member_id: recipient, before: 0}), inbox()]);
     if (page.room) return renderThread(page, {origin});
   }
   composer(kind, {recipient, origin});
@@ -275,7 +281,7 @@ async function thread(room_id, {unread = false, before = 0, origin} = {}) {
   stopChat(before ? '查看更早的消息时暂停自动更新，刷新历史可继续。' : '');
   if (!before) hold('compose', 'groupForm');
   const target = room_id ? {room_id} : {};
-  const page = unread ? await letters('unread', target) : await letters('messages', {...target, before});
+  const page = unread ? await originals('unread', target) : await originals('messages', {...target, before});
   renderThread(page, {unread, before, origin});
 }
 

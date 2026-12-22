@@ -7,7 +7,7 @@ from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import key_hash
 from yonder import ownership, snapshots, store
 from yonder.inspection import inspect_guild
-from yonder.upgrade import upgrade
+from yonder.upgrade import V90_PROFILES, upgrade
 
 
 def v90_copy(source, target):
@@ -23,9 +23,14 @@ def v90_copy(source, target):
             fields[fields.index('body_bytes')] = 'CAST(content AS TEXT)'
             db.execute(f'ALTER TABLE {table} RENAME TO old')
             db.execute(schema.replace('body_bytes INTEGER NOT NULL CHECK (body_bytes>0)', 'body TEXT NOT NULL'))
-            db.execute(f"INSERT INTO {table} SELECT {','.join(fields)} FROM old JOIN originals USING(message_id)")
+            db.execute(f"INSERT INTO {table} SELECT {','.join(fields)} FROM old JOIN originals ON event_id=message_id")
             db.execute('DROP TABLE old')
             db.execute(index)
+        db.execute('ALTER TABLE profiles RENAME TO old')
+        db.execute(V90_PROFILES)
+        db.execute('''INSERT INTO profiles SELECT seq,member_id,CAST(content AS TEXT),share_record,share_credit
+                      FROM old JOIN originals ON event_id=bio_id''')
+        db.execute('DROP TABLE old')
         db.execute('DROP TABLE originals')
         db.execute('PRAGMA user_version=90')
         db.commit()
@@ -39,6 +44,7 @@ class Upgrade(ContractCase):
     def test_resume_history_and_finish_contract(self):
         self.start_contract(OPTIONS)
         peer = self.call(self.b, 'me')
+        self.call(self.b, 'publish-profile', dict(body='skills: 校订 C++\n夜航 🌏\r\n', share_credit=True))
         dm = dict(member_id=peer['member_id'], body='\ufeff[1/2] 夜航 🌏\r\n')
         letter = self.call(self.a, 'dm', dm)
         group = self.call(self.a, 'group', dict(title='table', member_ids=[peer['member_id']]))
@@ -68,6 +74,10 @@ upgrade.upgrade(Path(sys.argv[1]))'''
         self.assertEqual(self.read(self.a, 'space-messages', before=0, **ref), discussion)
         self.assertEqual(self.call(self.a, 'dm', dm), letter)
         self.reject('unauthorized', self.b, 'me')
+        profile = self.read(self.a, 'profile', member_id=peer['member_id'])
+        self.assertEqual((profile['skills'], profile['bio']), (['校订', 'C++'], '夜航 🌏\r\n'))
+        self.assertIn('credit', profile)
+        self.assertNotIn('closed_counts', profile)
         item, = self.read(worker, 'unread', room_id=letter['room_id'])['items']
         self.assertEqual((item['message_id'], item['body']), (letter['message_id'], dm['body']))
         self.assertEqual(self.show(), contract)

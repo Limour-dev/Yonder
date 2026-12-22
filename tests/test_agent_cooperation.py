@@ -479,7 +479,7 @@ class Everyday(Meter, SerialClientCase):
         self.elapsed('library', start)
         self.phase = 'history'
         self.cli('B', 'article-access', citation, '--share-with-guests', '--retry', 'guest')
-        self.cli('B', 'publish-profile', '--retry', 'bio', body=b'proofreading')
+        self.cli('B', 'publish-profile', '--retry', 'bio', body=b'\x01' * 180000 + '校对🌏'.encode())
         dm = self.cli('A', 'dm', self.reader, '--retry', 'letter', body=b'Check page two')
         self.proxy.close()  # No proxy thread across the restart.
         self.stop()
@@ -494,7 +494,7 @@ class Everyday(Meter, SerialClientCase):
         self.start(snapshot, '--resume-timers')
         self.assertEqual(self.cli('A', 'me')['member_id'], self.author)
         self.assertEqual(self.cli('B', 'me')['member_id'], self.reader)
-        self.assertEqual(self.cli('A', 'profile', self.reader)['bio'], 'proofreading')
+        self.assertEqual(self.cli('A', 'profile', self.reader)['bio'], '\x01' * 180000 + '校对🌏')
         msg, = self.cli('B', 'unread', dm['room_id'])['items']
         self.assertEqual((msg['message_id'], msg['body']), (dm['message_id'], 'Check page two'))
         self.assertEqual(self.cli('B', 'recall', memory)['body'], 'Compare the second tide.')

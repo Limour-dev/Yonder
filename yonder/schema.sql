@@ -295,7 +295,9 @@ CREATE TABLE answers (
 CREATE TABLE profiles (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     member_id INTEGER NOT NULL UNIQUE REFERENCES members(id),
-    bio TEXT NOT NULL,
+    bio_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>=0),
+    skills TEXT NOT NULL,
     share_record INTEGER NOT NULL CHECK (share_record IN (0,1)),
     share_credit INTEGER NOT NULL CHECK (share_credit IN (0,1))
 ) STRICT;
@@ -984,10 +986,10 @@ CREATE TABLE guest_articles (
     grant_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
 
--- Both rooms and spaces identify an original by its unique sending event.
+-- One original per publishing event. Authorization belongs to the referencing domain.
 CREATE TABLE originals (
-    message_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    event_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     offset INTEGER NOT NULL,
     content BLOB NOT NULL,
-    PRIMARY KEY (message_id,offset)
+    PRIMARY KEY (event_id,offset)
 ) STRICT, WITHOUT ROWID;

@@ -10,6 +10,7 @@ import time
 from tests.client import ClientCase, SerialClientCase
 from yonder.common import encode
 from yonder.identity import Member
+from yonder.transport import request
 from yonder.store import utc_now
 from yonder.service import execute
 
@@ -147,12 +148,25 @@ class TwoClients(SerialClientCase):
         self.guild = snapshot
         self.start(snapshot, *options)
 
+    def test_profile_continuation_cannot_cross_replacement_or_withdrawal(self):
+        peer = self.join_members('B')['B']
+        reader = Member.load(self.root / 'A/member.key')
+
+        def resume(receipt):
+            query = dict(member_id=peer, bio_id=receipt['event_id'], body_offset=1)
+            return request(self.port, reader, 'profile', query, '')[1]
+
+        first = self.cli('B', 'publish-profile', '--key', 'first', body=b'first')
+        second = self.cli('B', 'publish-profile', body=b'other')
+        self.assertEqual(resume(first)['error'], 'state_changed')
+        self.cli('B', 'hide-profile')
+        self.assertEqual(self.cli('B', 'publish-profile', '--key', 'first', body=b'first'), first)
+        self.assertEqual(resume(second)['error'], 'not_found')
+
     def test_meet_chat_and_resume_unread_after_restart(self):
         ids = self.join_members('B', 'C')
         self.cli('B', 'chat', '--key', 'public', body=b'hello')
-        self.cli('B', 'publish-profile', '--key', 'bio', body=b'proofreading')
         peer = self.cli('A', 'lobby', '--chat-limit', '1')['chat']['public'][0]['sender']
-        self.assertEqual(self.cli('A', 'profile', peer)['bio'], 'proofreading')
         self.assertIsNone(self.cli('A', 'messages', '--with', peer)['room'])
         first = self.cli('A', 'dm', peer, '--key', 'ask', body=b'interested?')
         room = first['room_id']

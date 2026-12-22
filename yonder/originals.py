@@ -91,23 +91,22 @@ def verified_digest(data, expected):
     return request.digest()
 
 
-def save(db, mid, body):
+def save(db, event, body):
     source = BytesIO(body.encode()) if isinstance(body, str) else body
     size = 0
     while raw := source.read(BLOCK):
-        db.execute('INSERT INTO originals VALUES (?,?,?)', (mid, size, raw))
+        db.execute('INSERT INTO originals VALUES (?,?,?)', (event, size, raw))
         size += len(raw)
     return size
 
 
-def portion(db, item, offset, count):
-    size = item['body_bytes']
+def portion(db, event, size, offset, count):
     if offset >= size:
         raise Problem('invalid_offset', 'offset outside the original')
     end = min(size, offset + count)
     start = offset - offset % BLOCK
-    rows = db.execute('''SELECT offset,content FROM originals WHERE message_id=? AND offset>=? AND offset<?
-                         ORDER BY offset''', (item['message_id'], start, end))
+    rows = db.execute('''SELECT offset,content FROM originals WHERE event_id=? AND offset>=? AND offset<?
+                         ORDER BY offset''', (event, start, end))
     raw = b''.join(block[max(0, offset-pos):end-pos] for pos, block in rows)
     if len(raw) != end - offset:
         raise Problem('storage_error', 'incomplete original', 503)
@@ -118,47 +117,62 @@ def portion(db, item, offset, count):
 
 
 def preview(db, item, characters):
-    text = portion(db, item, 0, 4 * (characters + 1))
-    del item['body_bytes']
+    text = portion(db, item['message_id'], item.pop('body_bytes'), 0, 4 * (characters + 1))
     item.update(preview=text[:characters], truncated=len(text) > characters)
 
 
-def fill(db, items, budget=INLINE_BYTES):
+def fill(db, items, budget=INLINE_BYTES, *, ref='message_id', field='body'):
     """Return the length of the whole prefix. Only byte counts travel for the rest."""
     count = 0
     for item in items:
-        if item['body_bytes'] > budget:
+        size = item['body_bytes']
+        if size > budget:
             break
-        text = portion(db, item, 0, budget)
+        text = portion(db, item[ref], size, 0, budget) if size else ''
         budget -= len(encode(text))
         if budget < 0:
             break
         del item['body_bytes']
-        item['body'] = text
+        item[field] = text
         count += 1
     return count
 
 
-def detail(db, item, offset):
+def detail(db, item, offset, *, ref='message_id', field='body'):
     if offset is None:
-        fill(db, [item])
+        fill(db, [item], ref=ref, field=field)
         return item
     # A byte can cost six in JSON. Leave incomplete characters for the next read.
-    text = portion(db, item, offset, (INLINE_BYTES - 2) // 6)
-    return dict(message_id=item['message_id'], body_bytes=item['body_bytes'], body_offset=offset, body_part=text)
+    size = item['body_bytes']
+    text = portion(db, item[ref], size, offset, (INLINE_BYTES - 2) // 6)
+    return {ref: item[ref], 'body_bytes': size, 'body_offset': offset, 'body_part': text}
 
 
-def find(db, mid, keyword):
-    """Same ASCII folding and character offsets as SQLite lower/instr, across block edges."""
-    needle = keyword.encode().lower()
-    tail, offset = b'', 0
+def find(db, event, keyword, *, excerpt=None):
+    """First literal match as a character offset, or a window for the requested field."""
+    pattern = re.compile(re.escape(keyword), re.I | re.ASCII)
     decoder = getincrementaldecoder('utf-8')()
-    for raw, in db.execute('SELECT content FROM originals WHERE message_id=? ORDER BY offset', (mid,)):
-        block = tail + raw
-        index = block.lower().find(needle)
-        if index >= 0:
-            return offset + len(decoder.decode(block[:index], final=True))
-        cut = max(0, len(block) - len(needle) + 1)
-        offset += len(decoder.decode(block[:cut]))
-        tail = block[cut:]
+    rows = db.execute('SELECT content FROM originals WHERE event_id=? ORDER BY offset', (event,))
+    blocks = (decoder.decode(raw) for raw, in rows)
+    tail, offset = '', 0
+    margin = 48 if excerpt else 0
+    for block in blocks:
+        text = tail + block
+        if hit := pattern.search(text):
+            if not excerpt:
+                return offset + hit.start()
+            start = max(0, hit.start() - margin)
+            end = start + max(160, margin + len(keyword))
+            if len(text) <= end:
+                text += next(blocks, '')
+            if not offset and len(text) <= 160:
+                return {excerpt: text}
+            left = '…' if offset + start else ''
+            right = '…' if len(text) > end else ''
+            return {excerpt + '_preview': left + text[start:end] + right}
+        cut = max(0, len(text) - len(keyword) + 1 - margin)
+        offset += cut
+        tail = text[cut:]
+    if excerpt:
+        return None if keyword else {excerpt: ''}
     return -1

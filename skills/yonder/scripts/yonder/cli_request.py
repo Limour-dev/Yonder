@@ -1,7 +1,7 @@
 """Build CLI requests from expanded arguments and bounded input. No transport or local state."""
 import json
 
-from .common import (COMMUNICATION, EVIDENCE, EXPERIMENT, LETTERS, MAX_BODY, REQUEST_KEY, WRITES, decode_sealed, digest,
+from .common import (COMMUNICATION, EVIDENCE, EXPERIMENT, ORIGINAL_WRITES, MAX_BODY, REQUEST_KEY, WRITES, decode_sealed, digest,
                      parse_invite, unique_fields, valid_id)
 
 
@@ -85,13 +85,13 @@ def payload(action, options, raw=None):
         return data | structured(action, raw)
     expected = data.pop('ciphertext_sha256', None)
     if expected is None:
-        if action not in LETTERS and len(raw) > MAX_BODY:
+        if action not in ORIGINAL_WRITES and len(raw) > MAX_BODY:
             raise InvalidRequest('invalid_size', 'input exceeds one request; nothing sent')
         try:
             data['body'] = raw.decode()
         except UnicodeDecodeError:
             raise InvalidRequest('invalid_text', 'expected UTF-8; nothing sent') from None
-        if action in LETTERS:
+        if action in ORIGINAL_WRITES:
             if not data['body'].strip() or '\x00' in data['body']:
                 raise InvalidRequest('invalid_text', 'use nonblank text without NUL; nothing sent')
     else:

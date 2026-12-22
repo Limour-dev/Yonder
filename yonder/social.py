@@ -1,12 +1,12 @@
 """Guild chat and opt-in profiles. All calls share the authenticated service transaction."""
 
 import hashlib
+import json
 import re
 from statistics import median
 
 from . import originals
 from .attempts import closed_counts, worker_credit
-from .codes import ACTION
 from .common import ID_CURSORS
 from .parameters import PAGE_SIZE, check_fields
 from .store import PUBLIC_ROOM, Problem, uid
@@ -17,7 +17,7 @@ FIELDS = {
     'inbox': {'before': int}, 'messages': {'before': int}, 'unread': {'room_id': 16},
     'message': {'message_id': 16},
     'read-chat': {'room_id': 16, 'message_ids': list},
-    'publish-profile': {'body': 500}, 'hide-profile': {},
+    'publish-profile': {'body': originals.validate}, 'hide-profile': {},
     'people': {'before': int}, 'profile': {'member_id': 16},
 }
 
@@ -37,10 +37,10 @@ ROOMS = f'''SELECT {ROOM_FIELDS},
                    (SELECT count(*) FROM messages m WHERE m.room_id=p.room_id
                     AND m.seq>p.read_seq AND m.sender!=p.member_id) unread
             {ROOM_FROM}'''
-PROFILES = f'''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio,p.share_record,p.share_credit,
-                     'self' bio_source, (SELECT created_at FROM events WHERE actor=p.member_id
-                        AND action={ACTION['publish-profile']} ORDER BY rowid DESC LIMIT 1) bio_updated_at
-              FROM profiles p LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
+PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio_id,p.body_bytes,p.skills,
+                     p.share_record,p.share_credit,'self' bio_source,e.created_at bio_updated_at
+              FROM profiles p JOIN events e ON e.id=p.bio_id
+              LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
 
 
 def validate(action, data, key):
@@ -71,6 +71,8 @@ def validate(action, data, key):
             fields['message_ids'] = list
         if 'reply_to_id' in data:
             fields['reply_to_id'] = 16
+    elif action == 'profile' and 'body_offset' in data:
+        fields.update(bio_id=16, body_offset=int)
     elif action == 'people':
         if 'skill' in data:
             fields['skill'] = 24
@@ -275,22 +277,38 @@ def validate_skills(tags):
         raise Problem('invalid_fields', 'use 1..8 distinct skills, 1..24 letters, digits or _+.-')
 
 
-def skills(bio):
-    first, sep, _ = bio.partition('\n')
-    if sep and first.startswith('skills: '):
-        tags = first[8:].split(' ')
-        if len(tags) <= 8 and all(SKILL.fullmatch(tag) for tag in tags):
-            return tags
-    return []
-
-
 def profile_fields(row):
     item = dict(row)
     for flag in ('share_record', 'share_credit'):
         item[flag] = bool(item[flag])
-    if tags := skills(item['bio']):
-        item.update(skills=tags, bio=item['bio'].partition('\n')[2])
+    if tags := json.loads(item.pop('skills')):
+        item['skills'] = tags
     return item
+
+
+def directory(db, data, now):
+    sql, params = PROFILES, [now]
+    if before := data['before']:
+        sql += ' WHERE p.seq<?'
+        params.append(before)
+    keyword = data.get('keyword', '')
+    needle = keyword.encode().lower()
+    items = []
+    for row in db.execute(sql + ' ORDER BY p.seq DESC', params):
+        item = profile_fields(row)
+        tags = item.get('skills', [])
+        if 'skill' in data and data['skill'] not in tags:
+            continue
+        labels = [item['name'], *tags]
+        by_label = any(needle in label.encode().lower() for label in labels if isinstance(label, str))
+        excerpt = originals.find(db, item.pop('bio_id'), '' if by_label else keyword, excerpt='bio')
+        if excerpt is None:
+            continue
+        if len(items) == PAGE_SIZE:
+            return dict(items=items, next_before=items[-1]['seq'])
+        del item['body_bytes']
+        items.append(item | excerpt)
+    return dict(items=items, next_before=None)
 
 
 def dm_progress(db, actor, room, read_seq):
@@ -327,6 +345,10 @@ def query(db, actor, action, data, now, page):
         row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
         if not row:
             raise Problem('not_found', 'no published profile; verify the member ID from the message or contract, not the nickname', 404)
+        if 'body_offset' in data:
+            if row['bio_id'] != data['bio_id']:
+                raise Problem('state_changed', 'profile replaced; read the current profile', 409)
+            return {'member_id': row['member_id']} | originals.detail(db, row, data['body_offset'], ref='bio_id')
         profile = profile_fields(row)
         if profile['share_record'] or profile['share_credit']:
             # One snapshot, two independent grants. Never expose private score or sample size.
@@ -336,20 +358,10 @@ def query(db, actor, action, data, now, page):
             if profile['share_credit']:
                 rating = worker_credit(db, row['member_id'], counts)
                 profile['credit'] = {key: rating[key] for key in ('version', 'level')}
-        return profile
-    before = data.get('before', 0)
+        return originals.detail(db, profile, None, ref='bio_id', field='bio')
     if action == 'people':
-        keyword = data.get('keyword', '')
-        where = ''' WHERE (?=0 OR p.seq<?) AND
-                   (instr(lower(p.bio),lower(?)) OR instr(lower(n.name),lower(?)))'''
-        params = (now, before, before, keyword, keyword)
-        if 'skill' in data:
-            db.create_function('has_skill', 2, lambda bio, tag: tag in skills(bio))
-            where += ' AND has_skill(p.bio,?)'
-            params += (data['skill'],)
-        result = page(db, PROFILES + where + ' ORDER BY p.seq DESC LIMIT ?', params)
-        result['items'] = [profile_fields(item) for item in result['items']]
-        return result
+        return directory(db, data, now)
+    before = data.get('before', 0)
     if action == 'inbox':
         result = page(db, ROOMS + ' AND (?=0 OR p.seq<?) ORDER BY p.seq DESC LIMIT ?',
                       (actor, before, before))
@@ -490,23 +502,20 @@ def create_room(db, actor, others, title=None):
 
 
 def mutate(db, actor, action, data, event, now):
-    if action == 'publish-profile':
+    if action in ('publish-profile', 'hide-profile'):
+        db.execute('DELETE FROM originals WHERE event_id=(SELECT bio_id FROM profiles WHERE member_id=?)', (actor,))
+        if action == 'hide-profile':
+            db.execute('DELETE FROM profiles WHERE member_id=?', (actor,))
+            return actor, {'member_id': actor, 'published': False}
+        size = originals.save(db, event, data['body'])
         record = data.get('share_record', False)
         rating = data.get('share_credit', False)
-        bio = data['body']
-        if 'skills' in data:
-            tags = data['skills']
-            bio = 'skills: ' + ' '.join(tags) + '\n' + bio
-            if len(bio) > 500:
-                raise Problem('invalid_text', 'profile including tags must fit 500 characters')
-        db.execute('''INSERT INTO profiles(member_id,bio,share_record,share_credit) VALUES (?,?,?,?)
-                      ON CONFLICT(member_id) DO UPDATE SET bio=excluded.bio,
+        db.execute('''INSERT INTO profiles(member_id,bio_id,body_bytes,skills,share_record,share_credit)
+                      VALUES (?,?,?,?,?,?) ON CONFLICT(member_id) DO UPDATE SET
+                      bio_id=excluded.bio_id,body_bytes=excluded.body_bytes,skills=excluded.skills,
                       share_record=excluded.share_record,share_credit=excluded.share_credit''',
-                   (actor, bio, record, rating))
+                   (actor, event, size, json.dumps(data.get('skills', [])), record, rating))
         return actor, {'member_id': actor, 'published': True, 'share_record': record, 'share_credit': rating}
-    if action == 'hide-profile':
-        db.execute('DELETE FROM profiles WHERE member_id=?', (actor,))
-        return actor, {'member_id': actor, 'published': False}
     if action == 'group':
         room_id = create_room(db, actor, data['member_ids'], data['title'])
         return room_id, {'room_id': room_id}

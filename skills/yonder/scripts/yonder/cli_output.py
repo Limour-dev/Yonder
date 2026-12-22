@@ -45,7 +45,7 @@ def page(result, limit, action):
             for key in ('can_cancel', 'can_decline_priority'):
                 if not item.get(key):
                     item.pop(key, None)
-        for key in ('body', 'bio', 'criteria', 'reason', 'appeal', 'lift_reason'):
+        for key in ('body', 'criteria', 'reason', 'appeal', 'lift_reason'):
             preview(item, key)
         for key in list(item):
             if item[key] is None:

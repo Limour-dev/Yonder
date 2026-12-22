@@ -80,6 +80,7 @@ button[aria-expanded=true] { background: #dfece4; color: var(--teal); }
 #findTasks .pair label { margin: 0; min-width: 0; }
 pre, .terms { background: #f2f5ef; border-radius: 10px; padding: 16px; }
 pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
+.biography { max-height: 55vh; overflow: auto; overflow-wrap: anywhere; line-height: 1.65; }
 .social { padding: 20px; margin-bottom: 18px; }
 .social small { display: block; white-space: pre-line; margin: 6px 0 14px; }
 .social .row, #conversations .row { flex-wrap: wrap; }

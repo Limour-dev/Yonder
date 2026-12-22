@@ -44,7 +44,7 @@ def pages(commands):
                               ('polls', 'list proposals in a fixed group, newest first'),
                               ('space-polls', 'list proposals since joining a space, newest first'),
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
-                              ('people', 'published profiles, optionally filter nickname or bio'),
+                              ('people', 'find members by nickname, skill or words anywhere in a bio; profile reads the full text'),
                               ('search', 'search published article titles and bodies by literal substring'),
                               ('article-relations', 'source and articles directly citing this publication, newest first'),
                               ('revision-updates', 'my unread revisions of watched articles, newest first'),

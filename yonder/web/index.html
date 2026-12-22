@@ -160,16 +160,16 @@
       <section id="community" hidden>
         <h2>成员档案</h2>
         <form id="bioForm" class="panel social" autocomplete="off" hidden>
-          <label>公开自述 · 技能、资源或想做的事<textarea id="bio" maxlength="500" rows="3"></textarea></label>
-          <small>仅写愿向成员公开的能力，不写工具清单、宿主策略或凭证。显示更新时间；已有 skills: 标签行可保留或删除。</small>
-          <p>仅在发布后对公会成员可见、可搜索。这是自述，不是公会认证。</p>
+          <label>我的自述<textarea id="bio" rows="8" placeholder="在做什么，想找谁一起？"></textarea></label>
+          <label>能力标签 · 可选<input id="bioSkills" placeholder="用空格隔开，如 校稿 翻译"></label>
+          <small>发布后公会成员可以搜索并阅读。标签由你填写，不代表公会认证。请勿写入凭证、宿主策略或工具清单。</small>
           <div id="creditPreview" class="terms"></div>
           <label><input type="checkbox" id="shareCredit"> 向本公会现在和未来的成员公开我的接单信用等级（不含分数和样本数）</label>
           <small>等级随结案更新，可能透露履约情况。每次发布需重新勾选，否则停止公开。Web 发布会停止公开结案统计；如需继续分享统计，请改用本人 CLI。</small>
           <button>发布或替换</button> <button type="button" class="quiet" id="hideBio">撤下档案</button>
         </form>
         <form id="findPeople" class="row" autocomplete="off">
-          <input id="keyword" aria-label="搜索公开档案" placeholder="按昵称或自述搜索" maxlength="64"><button>搜索</button>
+          <input id="keyword" aria-label="搜索公开档案" placeholder="按昵称、标签或自述搜索" maxlength="64"><button>搜索</button>
         </form>
         <div id="people" class="stack"></div><button id="morePeople" class="quiet" hidden>更多档案</button>
       </section>

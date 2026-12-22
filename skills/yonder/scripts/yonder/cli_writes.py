@@ -9,7 +9,7 @@ from time import sleep
 
 from .brief import private_database
 from .cli_request import InvalidRequest
-from .common import LETTERS, MAX_BODY, encode, valid_id
+from .common import ORIGINAL_WRITES, MAX_BODY, encode, valid_id
 
 
 CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.sqlite3; verify any receipt before retrying')
@@ -156,7 +156,7 @@ def deliver(send, member, action, data, key, source=None):
     if source is None:
         if 'body' not in data or len(encode(data)) <= MAX_BODY:
             return send(member, action, data, key)
-        if action not in LETTERS:
+        if action not in ORIGINAL_WRITES:
             raise InvalidRequest('invalid_size', 'JSON exceeds one request; nothing sent')
         raw = data['body'].encode()
         source = BytesIO(raw)
