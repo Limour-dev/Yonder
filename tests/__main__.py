@@ -70,11 +70,13 @@ DISPUTE_CLI = {
     'tests.test_cli.TwoClients.test_arbitration_replacement_and_appeal_restore',
     'tests.test_cli.TwoClients.test_fallback_cli_duration_and_restart_guard_without_panel',
 }
+HISTORY = AGENT_JOURNEY + '.Everyday.test_restore_history'
 # The projections observed by audit.verify also gate snapshot publication and restart.
 AUDIT = {'tests.test_outages', 'tests.test_audit', 'tests.test_upgrade', 'tests.test_discussion_storage', 'tests.test_backup.BackupPublication', 'tests.test_recovery.NodeRecovery'}
 # Public task pages and transactions are also exercised through real clients,
 # snapshot publication, deadline scans and restored receipts.
 TRADE = CONTRACTS | AUDIT | SKILL_TASKS | {
+    AGENT_JOURNEY + '.Everyday.test_market',
     'tests.test_service', 'tests.test_identity', 'tests.test_members', 'tests.test_server',
     'tests.test_cli', 'tests.test_crypto', 'tests.test_recovery.EncryptedRecovery',
     'tests.test_backup.OnlineBackup', 'tests.test_backup.PriorityRecovery', 'tests.test_backup.OutcomeRecovery',
@@ -110,15 +112,15 @@ IMPACT = {
     'yonder/delegation.py': {*AUDIT, 'tests.test_arbitration', 'tests.test_market', 'tests.test_fund', 'tests.test_extend',
                              'tests.test_delegation', 'tests.test_subcontract', 'tests.test_identity'},
     'yonder/bounties.py': {*AUDIT, 'tests.test_market', 'tests.test_income', 'tests.test_identity'},
-    'yonder/memory.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_service', 'tests.test_identity',
+    'yonder/memory.py': {HISTORY, 'tests.test_memory', 'tests.test_archive', 'tests.test_service', 'tests.test_identity',
                          'tests.test_resident.InstalledResident', 'tests.test_skill.MemorySkill', 'tests.test_skill.SkillInstallation'},
     # wake also checks disabled memory when no owner is configured.
-    'yonder/memory_client.py': {'tests.test_memory', 'tests.test_archive', 'tests.test_resident.InstalledResident',
+    'yonder/memory_client.py': {HISTORY, 'tests.test_memory', 'tests.test_archive', 'tests.test_resident.InstalledResident',
                                 *SKILL_ENTRY, 'tests.test_skill.MemorySkill', 'tests.test_skill.SpaceSkill',
                                 'tests.test_skill.PeerSkill', 'tests.test_skill.PollSkill', 'tests.test_skill.DiscoverySkill',
                                 'tests.test_skill.SubcontractSkill', 'tests.test_skill.CommissionSkill'},
     'yonder/brief.py': BUNDLE | {'tests.test_cli', 'tests.test_cli_units', 'tests.test_wait_client', AGENT_JOURNEY},
-    'yonder/library.py': {'tests.test_library', 'tests.test_library_boundary', 'tests.test_article_relations',
+    'yonder/library.py': {HISTORY, 'tests.test_library', 'tests.test_library_boundary', 'tests.test_article_relations',
                           'tests.test_guest_articles',
                           'tests.test_discussions', 'tests.test_discussion_inbox', 'tests.test_discussion_storage',
                           'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_cooperation',

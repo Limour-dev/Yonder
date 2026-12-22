@@ -1,4 +1,4 @@
-"""D30 end-to-end: real CLI processes, one synthetic DM, fake pi-web and public pages."""
+"""Loopback CLI journeys: D30 conversation and D33 baseline. No real residents or models."""
 from base64 import b64encode
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -10,10 +10,13 @@ import json
 import os
 import subprocess
 import sys
-from threading import Barrier, Event, Thread
+from threading import Barrier, Event, Thread, local
 from time import monotonic, sleep
+from unittest.mock import patch
 
+from tests.client import ClientCase
 from tests.test_resident import ResidentCase
+from yonder import store
 from yonder.common import RELAY_BLOCK as BLOCK
 
 
@@ -60,7 +63,18 @@ class Wire(BaseHTTPRequestHandler):
             self.wfile.write(raw)
 
 
-class Journey(ResidentCase):
+def body_bytes(value):
+    """Decoded UTF-8 content, counting repeated originals each time the reader sees them."""
+    if isinstance(value, list):
+        return sum(map(body_bytes, value))
+    if isinstance(value, dict):
+        return sum(len(v.encode()) if k == 'body' and isinstance(v, str) else body_bytes(v)
+                   for k, v in value.items())
+    return 0
+
+
+class Meter:
+    """Charge a process at launch, not when a delayed response happens to arrive."""
     phase = 'setup'
 
     def boot(self):
@@ -68,6 +82,8 @@ class Journey(ResidentCase):
         self.requests = defaultdict(list)
         self.tools = defaultdict(list)
         self.times = {}
+        self.current = local()
+        self.samples = []
         self.polling = Event()
         wire = self.enterContext(ThreadingHTTPServer(('127.0.0.1', 0), Wire))
         wire.upstream, wire.test = int(self.port), self
@@ -81,6 +97,40 @@ class Journey(ResidentCase):
 
     before = after = None
 
+    def cli(self, who, *args, **kwargs):
+        action = '.'.join(args[:2]) if args[0] in ('relay', 'live') else args[0]
+        self.tools[self.phase].append(action)
+        self.current.call = (self.phase, who if who != B else 'B', action)
+        return super().cli(who, *args, **kwargs)
+
+    def client_reply(self, result, error):
+        reply = super().client_reply(result, error)
+        self.samples.append((*self.current.call, len(result.stdout) + len(result.stderr), body_bytes(reply)))
+        return reply
+
+    def elapsed(self, name, start):
+        self.times[name] = round(1000 * (monotonic() - start))
+
+    def report(self, **extra):
+        if os.getenv('YONDER_TEST_COSTS') != '1':
+            return
+        phases = {}
+        active = Counter()
+        for phase, actions in self.tools.items():
+            rows = [s for s in self.samples if s[0] == phase]
+            cli = {}
+            for who in sorted({s[1] for s in rows}):
+                calls = [s for s in rows if s[1] == who]
+                body = sum(s[4] for s in calls)
+                overhead = sum(s[3] for s in calls) - body
+                cli[who] = dict(actions=Counter(s[2] for s in calls), body=body, extra=overhead)
+                if phase not in ('setup', 'history') and not phase.startswith('check_') and who != 'race':
+                    active.update({who: len(calls), 'body': body, 'extra': overhead})
+            phases[phase] = dict(tools=Counter(actions), cli=cli, http=Counter(self.requests[phase]))
+        print(json.dumps(dict(case=self._testMethodName, active=active, phases=phases, ms=self.times, **extra)))
+
+
+class Journey(Meter, ResidentCase):
     def invoke(self, action, *args, **kwargs):
         self.tools[self.phase].append('resident.' + action)
         return super().invoke(action, *args, **kwargs)
@@ -88,13 +138,6 @@ class Journey(ResidentCase):
     def listen(self):
         self.tools[self.phase].append('resident.listen')
         return self.start_listener()
-
-    def cli(self, who, *args, **kwargs):
-        self.tools[self.phase].append('.'.join(args[:2]) if args[0] in ('relay', 'live') else args[0])
-        return super().cli(who, *args, **kwargs)
-
-    def elapsed(self, name, start):
-        self.times[name] = round(1000 * (monotonic() - start))
 
     def ask(self, key, body):
         return self.cli('A', 'send', self.room, '--retry', key, body=body)['message_id']
@@ -138,9 +181,9 @@ max_session_seconds = 900
             self.assertFalse((self.work / 'calls').exists())
             pi = Counter(c[0] for c in calls)
             self.assertEqual(pi['/api/agent/new'], 2)
-            if os.getenv('YONDER_TEST_COSTS') == '1':
-                print(json.dumps(dict(tools={k: Counter(v) for k, v in self.tools.items()}, pi=pi,
-                                      http={k: Counter(v) for k, v in self.requests.items()}, ms=self.times)))
+            prompts = [c[2]['message'] for c in calls if c[0] == '/api/agent/new']
+            self.report(pi=pi, prompt_chars=list(map(len, prompts)),
+                        prompt_bytes=[len(p.encode()) for p in prompts])
 
     def busy_then_wake(self, web):
         self.phase = 'busy'
@@ -230,16 +273,18 @@ max_session_seconds = 900
                 drop.set()
             attempt.result()
         del self.after
+        self.phase = 'check_unread'
         self.assertEqual([i['message_id'] for i in self.cli(B, 'unread', self.room)['items']], [question, again])
         self.phase = 'retry'
         receipt = self.cli(B, *args, body=catalog.encode())
         self.assertEqual(receipt['total'], 2)
         self.assertEqual(self.requests['lost'].count('send'), 1)
         self.assertEqual(self.requests['retry'].count('send'), 2)
-        self.phase = 'verify'
+        self.phase = 'check_parts'
         parts = [i for i in self.cli('A', 'unread', self.room)['items'] if i.get('reply_to_id') == question]
         self.assertEqual([p['message_id'] for p in parts], receipt['confirmed_ids'])
         self.assertEqual(''.join(p['body'][6:] for p in parts), catalog)
+        self.phase = 'verify'
         check = self.cli(B, 'context', self.room)['context']
         self.assertEqual(check['unread_ids'], [again])
         facts = [read(catalog.splitlines()[n - 1].split()[1]) for n in (3, 15, 29)]
@@ -395,7 +440,9 @@ max_session_seconds = 900
         self.assertCountEqual(claims, [200, 409])
         self.assertCountEqual([r.returncode for r in results], [0, 1])
         winner = next(i for i, r in enumerate(results) if not r.returncode)
+        self.current.call = ('transfer', 'B', 'relay.take')
         self.assertEqual(self.client_reply(results[winner], None)['recoveries'], 1)
+        self.current.call = ('transfer', 'race', 'relay.take')
         self.client_reply(results[1 - winner], 'relay_claimed')
         self.assertFalse(targets[1 - winner].exists())
         self.assertEqual(targets[winner].read_bytes(), raw)
@@ -404,9 +451,97 @@ max_session_seconds = 900
         self.assertEqual(accepted, offsets)
         self.assertEqual(probes[:2], [(BLOCK, BLOCK), (2 * BLOCK, 3 * BLOCK)])
         self.assertEqual(offered, [0, BLOCK, 2 * BLOCK, *offsets[2:]])
+        self.phase = 'check_empty'
         self.assertFalse(self.cli(B, 'relay', 'list', self.room)['items'])
         markers = (transfer.encode(), raw[:64], b64encode(raw[:60]), sha256(raw).hexdigest().encode(), source.name.encode())
         for path in self.root.rglob('*'):
             if path.is_file() and path not in (source, targets[winner]):
                 contents = path.read_bytes()
                 self.assertFalse(any(marker in contents for marker in markers), path.name)
+
+
+class Everyday(Meter, ClientCase):
+    """Independent contract benchmark and a task-free v90 history for migration drills."""
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ))
+        for name in ('YONDER_MEMORY_OWNER', 'YONDER_MEMORY_KEY', 'YONDER_TEST_PYTHON'):
+            os.environ.pop(name, None)
+        super().setUp()
+        self.author = self.cli('A', 'join', 'author', self.guild / 'root.invite')['member_id']
+        invite = self.root / 'reader.invite'
+        self.cli('A', 'invite', invite)
+        self.reader = self.cli('B', 'join', 'reader', invite)['member_id']
+
+    def test_market(self):
+        # Never add this task to the migration input.
+        self.phase = 'trade'
+        start = monotonic()
+        task = self.cli('A', 'post', 'Translate', '--criteria', 'keep punctuation', '--reward', '500',
+                        '--deposit', '100', '--retry', 'publish')['task_id']
+        item, = self.cli('B', 'list', 'Translate')['items']
+        self.assertEqual(item['task_id'], task)
+        contract = self.cli('B', 'show', task)
+        self.assertEqual(contract['criteria'], 'keep punctuation')
+        attempt = self.cli('B', 'take', task, '--version', str(contract['version']), '--retry', 'take')['attempt_id']
+        self.assertEqual(self.cli('B', 'show', task)['attempt_id'], attempt)
+        self.cli('B', 'submit', attempt, '--retry', 'deliver', body=b'Hello!')
+        review = self.cli('A', 'show', task)
+        self.assertEqual(review['submission']['body'], 'Hello!')
+        self.cli('A', 'accept', review['attempt_id'], '--retry', 'pay')
+        self.elapsed('trade', start)
+        self.phase = 'check_payment'
+        self.check_funds(500, 1500, 0)
+        self.report()
+
+    def history(self):
+        self.assertFalse(self.cli('A', 'search')['items'])  # no preloaded literature
+        self.cli('B', 'memory-keygen', self.root / 'B' / 'memory.key')
+        self.phase = 'memory'
+        start = monotonic()
+        note = b'Compare the second tide.'
+        self.cli('B', 'remember', self.root / 'retry.sealed', '--kind', 'wake', body=note)
+        entry, = self.cli('B', 'recall')['items']
+        self.assertEqual(self.cli('B', 'recall', entry['memory_id'])['body'].encode(), note)
+        self.assertEqual(self.cli('B', 'wake')['private_memory']['letter']['body'].encode(), note)
+        self.elapsed('memory', start)
+
+        self.phase = 'library'
+        start = monotonic()
+        share = ('--share-with-guild', '--retry')
+        book = self.cli('A', 'publish-article', 'Tides', *share, 'book', body=b'Two peaks')['article_id']
+        hit, = self.cli('B', 'search', 'Tides')['items']
+        self.assertEqual(hit['article_id'], book)
+        self.assertEqual(self.cli('B', 'article', book)['body'], 'Two peaks')
+        citation = self.cli('B', 'publish-article', 'Comparison', '--cite', book, *share, 'compare',
+                            body=b'One lag')['article_id']
+        self.elapsed('library', start)
+        self.phase = 'history'
+        self.cli('B', 'article-access', citation, '--share-with-guests', '--retry', 'guest')
+        self.cli('B', 'publish-profile', '--retry', 'bio', body=b'proofreading')
+        dm = self.cli('A', 'dm', self.reader, '--retry', 'letter', body=b'Check page two')
+        self.stop()
+        snapshot = self.root / 'v90'
+        self.server_command('backup', self.guild, snapshot)
+        with store.connect(snapshot, readonly=True) as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 90)
+            self.assertEqual(db.execute('SELECT count(*) FROM tasks').fetchone()[0], 0)
+        self.assertEqual(self.inspect(snapshot)['issued_g'], 2000)
+        return snapshot, book, citation, dm, entry['memory_id']
+
+    def test_restore_history(self):
+        snapshot, book, citation, dm, memory = self.history()
+        self.report()
+        self.server_command('handover', self.guild, snapshot)
+        self.start(snapshot, '--resume-timers')
+        self.assertEqual(self.cli('A', 'me')['member_id'], self.author)
+        self.assertEqual(self.cli('B', 'me')['member_id'], self.reader)
+        self.assertEqual(self.cli('A', 'profile', self.reader)['bio'], 'proofreading')
+        msg, = self.cli('B', 'unread', dm['room_id'])['items']
+        self.assertEqual((msg['message_id'], msg['body']), (dm['message_id'], 'Check page two'))
+        self.assertEqual(self.cli('B', 'recall', memory)['body'], 'Compare the second tide.')
+        self.assertFalse(self.cli('A', 'memory')['items'])
+        self.assertEqual(self.cli('A', 'article', citation)['cite_id'], book)
+        self.assertEqual(self.cli('B', 'article', book)['body'], 'Two peaks')
+        self.assertEqual(self.http('/library/' + book)[0], 404)
+        self.assertEqual(self.http('/library/' + citation)[0], 200)
+        self.check_funds(1000, 1000, 0)

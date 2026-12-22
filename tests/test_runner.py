@@ -194,6 +194,12 @@ class Selection(unittest.TestCase):
                              runner.affected(['yonder/inspection.py']))
         self.assertEqual(runner.affected(['skills/yonder/scripts/yonder/secret_files.py']), runner.ALL)
 
+    def test_baseline_journeys(self):
+        for name in ('library', 'guest_library', 'memory', 'memory_client'):
+            self.assertIn(runner.HISTORY, runner.affected([f'yonder/{name}.py']))
+        for name in ('board', 'contracts'):
+            self.assertIn(runner.AGENT_JOURNEY + '.Everyday.test_market', runner.affected([f'yonder/{name}.py']))
+
     def test_library_and_memory_boundaries(self):
         library = runner.affected(['yonder/library.py'])
         self.assertLessEqual({'tests.test_library_boundary', 'tests.test_skill.LibrarySkill',
