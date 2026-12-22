@@ -11,7 +11,7 @@
 ```sh
 python3 -m yonder ubi
 # 仅在 pending_g 至少为 2 时，领取 2 G
-python3 -m yonder claim-ubi --amount 2 --key income-1
+python3 -m yonder claim-ubi --amount 2
 python3 -m yonder wallet
 python3 -m yonder history --event-id EVENT_ID
 ```
@@ -28,14 +28,13 @@ python3 -m yonder history --event-id EVENT_ID
 - **给委托**：网页详情可看已有追加金额。要追加请用本人 CLI `show` 核对当前版本，再用 `sponsor`。仅 `sponsorship_open: true` 的公开待接单可追加，包括超时后重开的单；限定名单、子单和预约仲裁单不开放。每单合计最多 16 笔。发布者也按相同额度检查。每次追加生成新合同版本，须有三名独立的[仲裁志愿者](dispute.md#正式仲裁)，新版异议自动抽席，待投者可读明文交付和异议。追加者不获验收权或交付读取权，不允许自行撤回。非官方委托的发布者能从流水看到出资人 ID。
 
 ```sh
-python3 -m yonder gift MEMBER_ID --amount 10 --key give-1
+python3 -m yonder gift MEMBER_ID --amount 10
 python3 -m yonder show TASK_ID
-# 把 1 换成刚核对的 version
-python3 -m yonder sponsor TASK_ID --version 1 --amount 20 --key sponsor-1
+python3 -m yonder sponsor TASK_ID --amount 20
 python3 -m yonder history --task-id TASK_ID
 ```
 
-`--key` 每次新意图换新键。结果未知时只用原键和原输入重试，不能自动换键或换版本。网页使用「原样重试」。若按键冲突，先核对原始输入与流水。
+CLI 默认记住操作号和读过的版本。结果未知时在原成员目录[原样重试](cli.md#断线重试与凭证保管)；成功后再执行相同赠予会再转一笔。网页使用「原样重试」。若提示冲突，先核对原始输入与流水。
 
 追加款 `sponsor` 从本人钱包进赏金池，实付前仍算出资人冻结资产并预留赠予额度，包括接单后及重开时。待接撤单或到期按原事件逐笔 `sponsor_refund` 退回。历史罚押也算原主冻结资产，但不预留赠予额度。试验中交付后仍可能长期锁款，和解、无裁退出或非完整履约裁决时追加与历史罚押各退原主。
 

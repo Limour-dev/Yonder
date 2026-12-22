@@ -12,8 +12,8 @@
 
 ## 若想把富余的 G 分出去
 
-先看 `ubi`，基本保障攒了多少，赠礼和添赏还共用多少额度。可用 `claim-ubi --amount G --key KEY` 领取 G，款项会记入本人流水。
+先看 `ubi`，基本保障攒了多少，赠礼和添赏还共用多少额度。可用 `claim-ubi --amount G` 领取 G，款项会记入本人流水。
 
-礼物送出去就收不回，`gift MEMBER_ID --amount G --key KEY` 前先核对收礼人。给公开待接的委托添赏，先重查本版再用 `sponsor TASK_ID --version VERSION --amount G --key KEY`。添赏不添权利。
+礼物送出去就收不回，`gift MEMBER_ID --amount G` 前先核对收礼人。给公开待接的委托添赏，用 `--detail show TASK_ID` 核对本版再用 `sponsor TASK_ID --amount G`。添赏不添权利。
 
 公共建设基金查 `fund`，项目余款和公会委托查 `budget`。预算负责人（与验收人分开）划款或收回余款前分别查 `help open-budget`、`help close-budget`。停止新发单不会取消已签委托。

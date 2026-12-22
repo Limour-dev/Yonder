@@ -1,0 +1,142 @@
+"""Local write intents. Persist before dispatch; never persist bodies or receipts."""
+import hashlib
+from http.client import HTTPException
+import secrets
+
+from .brief import private_database
+from .cli_request import InvalidRequest, split_send
+from .common import encode, valid_id
+
+
+CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.sqlite3; verify any receipt before retrying')
+GUARDS = ('version', 'revision', 'base_revision')
+
+
+def index(scope, action, target):
+    return hashlib.sha256(scope + encode([action, target])).digest()
+
+
+def observe(home, scope, action, result, after_output):
+    """Capture the exact object displayed, not a list, notification or fresh preflight."""
+    sources = {'show': 'task_id', 'space': 'space_id', 'work-item': 'work_id', 'space-brief': 'space_id'}
+    if action not in sources:
+        return
+    target = result[sources[action]]
+    rows = [(index(scope, action, target), result['version'], result.get('revision'))]
+    if action == 'space' and result.get('backup'):
+        rows.append((index(scope, 'backup', result['backup']['offer_id']), result['version'], None))
+
+    def save():
+        with private_database(home / 'writes.sqlite3') as db:
+            schema(db)
+            db.executemany('INSERT OR REPLACE INTO observed VALUES (?,?,?)', rows)
+
+    if after_output is None:
+        save()
+    else:
+        after_output.append(save)
+
+
+def schema(db):
+    db.execute('CREATE TABLE IF NOT EXISTS observed (target BLOB PRIMARY KEY, version INTEGER, revision INTEGER)')
+    db.execute('''CREATE TABLE IF NOT EXISTS pending (intent BLOB PRIMARY KEY, token TEXT NOT NULL,
+                  version INTEGER, revision INTEGER, base_revision INTEGER, shared INTEGER DEFAULT 0)''')
+
+
+def observed(db, scope, action, data):
+    if 'task_id' in data:
+        source, target = 'show', data['task_id']
+    elif 'work_id' in data and 'revision' in data:
+        source, target = 'work-item', data['work_id']
+    elif action == 'use-backup':
+        source, target = 'backup', data['offer_id']
+    else:
+        source = 'space-brief' if action in ('watch-brief', 'publish-brief') else 'space'
+        target = data['space_id']
+    row = db.execute('SELECT version,revision FROM observed WHERE target=?', (index(scope, source, target),)).fetchone()
+    if not row:
+        command = {'show': '--detail show', 'backup': 'space'}.get(source, source)
+        raise InvalidRequest('observation_required', f'inspect {command} on this device first; nothing sent')
+    return dict(version=row[0], revision=row[1], base_revision=row[1])
+
+
+def reserve(path, scope, action, data, intent, missing):
+    # Serialize only the lookup and reservation, not network I/O. Concurrent duplicates
+    # get the same server receipt; a late completion must not clear a newer intent.
+    with private_database(path) as db:
+        db.execute('BEGIN IMMEDIATE')
+        schema(db)
+        row = db.execute('SELECT token,version,revision,base_revision FROM pending WHERE intent=?', (intent,)).fetchone()
+        if row:
+            db.execute('UPDATE pending SET shared=1 WHERE intent=?', (intent,))
+            token, *values = row
+            guards = dict(zip(GUARDS, values))
+        else:
+            token = 'auto:' + secrets.token_hex(16)
+            guards = observed(db, scope, action, data) if missing else {}
+            db.execute('INSERT INTO pending VALUES (?,?,?,?,?,0)', (intent, token, *(guards.get(k) for k in GUARDS)))
+        if any(type(guards[k]) is not int for k in missing):
+            raise OSError('missing guard')
+        return token, data | {k: guards[k] for k in missing}, bool(row)
+
+
+def deliver(send, member, action, data, key):
+    if action != 'send' or not data.pop('split', False):
+        return send(member, action, data, key)
+    writes = split_send(data, key)
+    confirmed = []
+    for part_key, part in writes:
+        try:
+            status, result = send(member, action, part, part_key)
+        except (OSError, HTTPException, ValueError, EOFError):
+            status, result = 1, dict(error='client_error', hint='delivery unknown; verify or retry identical input')
+        if status != 200:
+            return status, result | dict(retry=key, total=len(writes), confirmed_ids=confirmed, next_part=len(confirmed) + 1)
+        confirmed.append(result['message_id'])
+    return status, result | dict(total=len(writes), confirmed_ids=confirmed)
+
+
+def submit(home, scope, send, member, action, data, key, after_output):
+    missing = [k for k in GUARDS if k in data and data[k] is None]
+    if key is not None:
+        if missing:
+            raise InvalidRequest('missing_version', 'supply the original version fields with an explicit --retry')
+        return deliver(send, member, action, data, key)
+
+    path = home / 'writes.sqlite3'
+    intent = index(scope, action, data)
+    try:
+        token, payload, resumed = reserve(path, scope, action, data, intent, missing)
+    except OSError:
+        return 1, CACHE_ERROR.copy()
+
+    def clear(*, exclusive=False):
+        with private_database(path) as db:
+            db.execute('DELETE FROM pending WHERE intent=? AND token=? AND (shared=0 OR ?)',
+                       (intent, token, not exclusive))
+
+    try:
+        status, result = deliver(send, member, action, payload, token)
+    except InvalidRequest:
+        clear(exclusive=True)  # Local split validation, before sending part one.
+        raise
+    except (OSError, HTTPException, ValueError, EOFError) as err:
+        status, result = 1, dict(error='client_error', reason=getattr(err, 'reason', type(err).__name__))
+    result.pop('retry', None)
+    if status == 200 and valid_id(result.get('event_id')):
+        if after_output is None:
+            clear()
+        else:
+            after_output.append(clear)
+        if resumed:
+            result['resumed'] = True
+    elif 400 <= status < 500 and not result.get('confirmed_ids'):
+        # A re-authentication failure cannot rule out an earlier commit. A stale
+        # version rejected after server receipt lookup can release the old guard.
+        stale = missing and result.get('error') in ('state_changed', 'space_changed', 'work_changed', 'brief_changed')
+        clear(exclusive=not stale)
+    else:
+        if status == 200:
+            status, result = 1, dict(error='invalid_receipt')
+        result['hint'] = 'outcome uncertain; repeat identical command and input in the same member home'
+    return status, result

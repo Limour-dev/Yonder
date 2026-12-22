@@ -92,7 +92,7 @@ def conversations(commands):
     send_space = commands.add_parser('send-space', help='send plaintext stdin to the current space roster')
     for command in (nominate, leave, send_space):
         command.add_argument('space_id')
-        command.add_argument('--version', type=int, required=True, help='current roster version from space')
+        command.add_argument('--version', type=int, help='current roster version from space')
     nominate.add_argument('kind', choices=('invite', 'maintain', 'backup'))
     nominate.add_argument('member_id')
     nominate.add_argument('--invitee-id', default=argparse.SUPPRESS, help='backup only: the one nonmember to invite')
@@ -100,7 +100,7 @@ def conversations(commands):
                           help='backup only: 1..86400 seconds including invitation and joining')
     backup = commands.add_parser('use-backup', help='send the one authorized invitation before expiry')
     backup.add_argument('offer_id', help='your accepted backup offer from space')
-    backup.add_argument('--version', type=int, required=True, help='current roster version from space')
+    backup.add_argument('--version', type=int, help='current roster version from space')
     answer_space = commands.add_parser('decide-space', help='accept, decline, withdraw as maintainer or return a backup grant')
     answer_space.add_argument('offer_id')
     answer_space.add_argument('response', choices=('accept', 'decline', 'withdraw', 'return'))
@@ -110,7 +110,7 @@ def conversations(commands):
     brief.add_argument('--compare-with', type=int, default=argparse.SUPPRESS, help='also show changes from this revision')
     watch = commands.add_parser('watch-brief', help='follow one space brief without marking any revision')
     watch.add_argument('space_id')
-    watch.add_argument('--version', type=int, required=True, help='current roster version from space-brief')
+    watch.add_argument('--version', type=int, help='current roster version from space-brief')
     mark = commands.add_parser('mark-brief', help='mark a watched brief checked through an exact revision')
     mark.add_argument('--revision', type=int, required=True, help='published revision you checked, starting at 1')
     stop = commands.add_parser('unwatch-brief', help='stop following and clear this mark')
@@ -118,8 +118,8 @@ def conversations(commands):
         command.add_argument('watch_id', help='your current watch ID from space-brief or brief-updates')
     publish = commands.add_parser('publish-brief', help='append a complete space brief from plaintext stdin')
     publish.add_argument('space_id')
-    publish.add_argument('--version', type=int, required=True, help='current roster version from space')
-    publish.add_argument('--base-revision', type=int, required=True, help='latest brief revision you read; 0 for first')
+    publish.add_argument('--version', type=int, help='current roster version from space')
+    publish.add_argument('--base-revision', type=int, help='latest brief revision you read; 0 for first')
     publish.add_argument('--share-with-future', action='store_true', required=True,
                          help='share your ID and this full revision with current and future members, even after edits')
     experiments(commands)
@@ -170,7 +170,7 @@ def experiments(commands):
         if command != record:
             command.add_argument('experiment_id')
         if command != read:
-            command.add_argument('--version', type=int, required=True, help='current roster version from space')
+            command.add_argument('--version', type=int, help='current roster version from space')
             command.add_argument('--share-with-future', action='store_true', required=True,
                                  help='share ID and full text with current and future members, even after leaving')
     review.add_argument('finding', choices=FINDINGS)
@@ -182,7 +182,7 @@ def windows(commands):
     proposal = commands.add_parser('open-window', help='propose a reversible internal outline order; plan and rollback on stdin')
     proposal.add_argument('space_id')
     proposal.add_argument('title')
-    proposal.add_argument('--version', type=int, required=True, help='current roster version from space')
+    proposal.add_argument('--version', type=int, help='current roster version from space')
     proposal.add_argument('--consent-seconds', type=int, required=True, help='time to collect every explicit consent')
     proposal.add_argument('--window-seconds', type=int, required=True, help='objection period after the last consent')
     proposal.add_argument('--outline-only', action='store_true', required=True, help='outline trial only; no binding effect')
@@ -224,10 +224,10 @@ def work_items(commands):
     work_writes = (open_work, claim_work, renew_work, return_work, update_work, review_work, dependency,
                    invite_work, join_work, cancel_work, checkpoint, offer, accept, cancel)
     for command in work_writes:
-        command.add_argument('--version', type=int, required=True, help='current space roster version')
+        command.add_argument('--version', type=int, help='current space roster version')
         if command is not open_work:
             command.add_argument('work_id')
-            command.add_argument('--revision', type=int, required=True, help='item revision from work-item')
+            command.add_argument('--revision', type=int, help='item revision from work-item')
     update_work.add_argument('kind', choices=('progress', 'blocked', 'done'))
     dependency.add_argument('operation', choices=('add', 'remove'))
     dependency.add_argument('prerequisite_id', help='work_id of the prerequisite in the same space')
@@ -274,7 +274,7 @@ def polls(commands):
     open_poll.add_argument('room_id')
     space_poll = commands.add_parser('open-space-poll', help='propose a space poll; plaintext proposal on stdin')
     space_poll.add_argument('space_id')
-    space_poll.add_argument('--version', type=int, required=True, help='current roster version from space')
+    space_poll.add_argument('--version', type=int, help='current roster version from space')
     for plan in (open_poll, space_poll):
         plan.add_argument('title')
         plan.add_argument('--rule', choices=('survey', 'majority'), required=True)

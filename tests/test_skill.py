@@ -270,13 +270,13 @@ class SkillEntry(unittest.TestCase):
                                                                cwd=home, timeout=10))
             self.assertFalse(list(Path(home).iterdir()))
 
-    def test_discussion_cli_requires_explicit_consent_and_key(self):
+    def test_discussion_cli_requires_explicit_consent_even_with_automatic_key(self):
         for client in [[sys.executable, '-m', 'yonder'], [sys.executable, '-I', '-B', SCRIPTS / 'run.py']]:
             for args in [('discuss', 'book'), ('reply-discussion', 'topic', 'target'),
                          ('publish-article', 'new', '--cite', 'book', '--relation', 'revision')]:
                 for flags, missing in [(('--key', 'post'), '--share-with-guild'),
                                        (('--share', '--key', 'post'), '--share-with-guild'),
-                                       (('--share-with-guild',), '--key')]:
+                                       ((), '--share-with-guild')]:
                     result = subprocess.run([*client, *args, *flags], input=b'draft', capture_output=True, timeout=10)
                     self.assertEqual(result.returncode, 2, result.stderr)
                     self.assertIn(missing, result.stderr.decode())

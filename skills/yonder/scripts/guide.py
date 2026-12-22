@@ -339,7 +339,7 @@ LEGEND = '''地图背面 · 随身物件
   --port PORT    可信本机端口 YONDER_PORT
   --home HOME    私人状态目录 YONDER_HOME，默认随身份文件
   --key FILE     成员身份 YONDER_KEY，默认 HOME/member.key；两项都未设时先查 ./.yonder，再查 ~/.yonder
-                 写在行动之后的 --retry KEY（旧名 --key）是重试号。
+                 行动后 --retry KEY（旧名 --key）可自管重试号。普通写入默认本机接续，见 references/seals.md。
 
   委托原件示例  --detail show TASK_ID
   --detail 完整文字与编号    --brief 短码摘要 JSON    --full 原始 JSON（三选一）
@@ -368,11 +368,12 @@ NOTES = {
     '--share-read': '仅私聊 show：会话已接受且双方展示并同意时提供已读位置。',
     '--for': '展示（默认 5m）或申请追加时长，最多 15m。',
     '--budget': '仅 renew：从邀请起累计含等待，只减不增，服务端上限 30m。',
-    '--split': '按结构分段编号（输入最多 32768 字节），末段才标读；中断后原号原文原参数重试，不回滚前段。',
+    '--split': '按结构分段编号（输入最多 32768 字节），末段才标读；中断后原文原参数重试，不回滚前段。',
     '--context': 'live wait 附本次私聊原件；wake 仅取本人另行授权的 YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID。',
     '--after': '用 next_after_id 继续查看未读，不可跳过前页标读。',
     '--if-no-unread': '仅 live end 私聊：沿用上次 context 版本，未读或版本变化不结束。检查 ended、reason 和新原件。',
-    '--retry': '动作重试号（旧名 --key），仅原样重试时沿用。',
+    '--retry': '可选自管重试号（旧名 --key），须自管版本。默认本机原样重试，成功后再做算新操作。',
+    '--version': '默认沿用本机读过的版本：委托 --detail show，空间 space，工作 work-item，简报 space-brief。',
     '--link': '关联同一私聊的其他消息，可重复至多 8 次。',
     '--save': '标准输入 JSON：goal 目标，选填 steps 已做、pending 待确认（各为短句列表）。整条替换并重开。',
     '--done': '仅将此目标记为完成。',

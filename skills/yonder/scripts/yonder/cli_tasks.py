@@ -40,7 +40,7 @@ def discovery(commands):
 def versioned(*commands):
     for command in commands:
         command.add_argument('task_id')
-        command.add_argument('--version', type=int, required=True)
+        command.add_argument('--version', type=int, help='default: last full show on this device')
 
 
 def contracts(commands):

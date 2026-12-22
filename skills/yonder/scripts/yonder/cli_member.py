@@ -117,6 +117,6 @@ def economy(commands):
     gift.add_argument('member_id', help='full recipient ID')
     sponsor = commands.add_parser('sponsor', help='add surplus; requires three volunteers; disputes draw a panel with plaintext access')
     sponsor.add_argument('task_id')
-    sponsor.add_argument('--version', type=int, required=True)
+    sponsor.add_argument('--version', type=int, help='default: last full show on this device')
     for command in (income, gift, sponsor, opening):
         command.add_argument('--amount', dest='amount_g', type=int, required=True, help='positive whole test G')

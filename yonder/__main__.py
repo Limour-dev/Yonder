@@ -7,7 +7,7 @@ import os
 import sys
 
 from . import (brief, cli_credentials, cli_member, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
-               client_rpc, memory_client, relay_client, wait_client)
+               cli_writes, client_rpc, memory_client, relay_client, wait_client)
 from .client_paths import MemberPaths, StateConflict
 from .common import WRITES, digest, encode
 from .secret_files import invite_file
@@ -49,8 +49,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     automatic = {'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
     for action in (WRITES & commands.choices.keys()) - automatic:
         command = commands.choices[action]
-        command.add_argument('--retry', '--key', dest='key', default='', required=action != 'live',
-                             help='unique request ID; reuse on retries only')
+        command.add_argument('--retry', '--key', dest='key', default='' if action == 'live' else None,
+                             help='explicit request ID instead of local recovery; reuse on retries only')
     for command in commands.choices.values():
         command.add_argument('--detail', dest='view', action='store_const', const='detail', default=argparse.SUPPRESS)
     output.add_argument('--detail', dest='view', action='store_const', const='detail',
@@ -134,6 +134,8 @@ def execute(data, compact, detail, after_output):
                 brief.resident_progress(home, refs.scope, action, data, reply, compact, after_output)
             except OSError:
                 result['progress_unavailable'] = True
+        if status == 200 and not (action == 'show' and compact):
+            cli_writes.observe(home, refs.scope, action, result, after_output)
         if status == 200 and 'context' in result:
             # Preserve originals and full IDs even in a compact Skill view. Only
             # explicit reads update the default guard, never a refused end.
@@ -181,7 +183,8 @@ def execute(data, compact, detail, after_output):
         except TransportError as err:
             return 1, {'error': 'client_error', 'reason': err.reason, 'hint': f'retry identical live action with --retry {key}'}
         return finish((status, result | {'retry': key}))
-    key = cli_request.retry_key(action, data, key)
+    if key is not None:
+        key = cli_request.retry_key(action, data, key)
     after_join = None
     if action == 'lobby':
         # An unreadable key or a failed request is never a reason to spend another invitation.
@@ -229,19 +232,8 @@ def execute(data, compact, detail, after_output):
     if action == 'wait':
         session = wait_client.WaitSession(member, port, origin, public)
         return finish(wait_client.wait(session, home, refs.scope, data, after_output))
-    if action == 'send' and data.pop('split', False):
-        writes = cli_request.split_send(data, key)
-        confirmed = []
-        for part_key, part in writes:
-            try:
-                status, result = send(member, action, part, part_key)
-            except (TransportError, OSError, HTTPException, ValueError, EOFError):
-                status, result = 1, dict(error='client_error', hint='delivery unknown; verify or retry identical input')
-            if status != 200:
-                return finish((status, result | dict(retry=key, total=len(writes), confirmed_ids=confirmed,
-                                                     next_part=len(confirmed) + 1)))
-            confirmed.append(result['message_id'])
-        return finish((status, result | dict(total=len(writes), confirmed_ids=confirmed)))
+    if action in WRITES:
+        return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
     return finish(send(member, action, data, key))
 
 
@@ -275,7 +267,8 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
             for commit in after_output:
                 commit()
         except OSError:
-            sys.stderr.buffer.write(encode(wait_client.CACHE_ERROR) + b'\n')
+            error = wait_client.CACHE_ERROR if action in ('wake', 'context', 'wait') else cli_writes.CACHE_ERROR
+            sys.stderr.buffer.write(encode(error) + b'\n')
             return 1
     return int(status != 200)
 

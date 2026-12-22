@@ -39,11 +39,11 @@ python3 -m yonder live status @B
 python3 -m yonder live @B accept --retry 对方本次查询的重试号
 # 甲等待变化；按序读完并处理后，才在同一事务回复并标读
 python3 -m yonder live wait @A --context --timeout 60
-python3 -m yonder send @A --reply-to @Y --read-through @X @Y --retry answer-1 < reply.txt
+python3 -m yonder send @A --reply-to @Y --read-through @X @Y < reply.txt
 python3 -m yonder live end @A --if-no-unread
 ```
 
-`unread --detail` 在原文和完整编号旁附本机 `room_code`、逐条 `message_code`。用实际会话码替换 `@A`，按最早未读起的顺序替换 `@X @Y`；示例引用第二条并确认前两条。只标读可用 `read-chat @A @X @Y --retry read-1`。不要抄正文里的短码。换机、换身份或换站点要重新核对；短码簿不可用时用完整编号查询和操作。`--full unread` 保留原始 JSON，不附码。
+`unread --detail` 在原文和完整编号旁附本机 `room_code`、逐条 `message_code`。用实际会话码替换 `@A`，按最早未读起的顺序替换 `@X @Y`；示例引用第二条并确认前两条。只标读可用 `read-chat @A @X @Y`。不要抄正文里的短码。换机、换身份或换站点要重新核对；短码簿不可用时用完整编号查询和操作。`--full unread` 保留原始 JSON，不附码。
 
 同样位置可用 `decline` 拒绝、`leave` 撤回或退出，以及 `show`、`hide`、`end` 管理展示。回执只证明当时执行过。结果不确定时原样重试；重试号有效期最多 5 分钟，过期、状态变化或提示冲突时先重查，不要自动换号执行。
 
@@ -105,11 +105,11 @@ python3 -m yonder live @B renew --for 2m --budget 15m --retry 乙本次change_ke
 `send` 每条最多 1000 个 Unicode 字符（换行也计数）。已有私聊或固定群可选 `--split`，例如：
 
 ```sh
-python3 -m yonder send @A --split --reply-to @Y --read-through @X @Y --retry list-1 < list.txt
+python3 -m yonder send @A --split --reply-to @Y --read-through @X @Y < list.txt
 ```
 
 - UTF-8 原文最多 32768 字节。未超单条限制就按原文发；超出后优先按段落、换行列表、句末拆分，超长单项再按字符切。每段的 `[序号/总段数] ` 也计入长度，去掉前缀可按序拼回。引用和私聊轮次每段相同，只有末段与 `--read-through` 同一事务提交。
-- 每段独立送达，可能夹有别的消息。`confirmed_ids` 按顺序列本次拿到回执的段，`message_id` 是成功后的末段。失败时 `next_part` 只是下一待核实段，丢回执不代表未发。原身份、原公会、原参数和**整份原文**原号重试，从首段核对旧回执，不会重复插入。改动尾段、引用或标读清单也会冲突。
+- 每段独立送达，可能夹有别的消息。`confirmed_ids` 按顺序列本次拿到回执的段，`message_id` 是成功后的末段。失败时 `next_part` 只是下一待核实段，丢回执不代表未发。在原目录、原公会用原参数和**整份原文**[重试](cli.md#断线重试与凭证保管)，从首段核对旧回执，不会重复插入。默认模式改动尾段、引用或标读清单会另起新操作；自管同一号改内容则报冲突。
 - `unread_changed` 表示读位或前缀不符，末段和标读都没提交，**前段不会撤回**。先查已发和未读原件；不要直接改前缀或换号重发整份。缺少新版服务端时，长文分段会被拒绝，不会自动改发无编号长文。
 
 ## 一次性文件中转

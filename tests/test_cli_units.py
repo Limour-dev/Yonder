@@ -188,7 +188,8 @@ class Tasks(Commands):
                          dict(title='@a', criteria='@b', reward_g=30, deposit_g=1, excluded_member_ids=[FIRST, SECOND],
                               communication={'offline_plan': '@b'}))
         self.assertNotIn('communication', cli_request.payload('post', {}))
-        self.rejected('--version', 'take', FIRST, '--retry', 'take')
+        self.assertEqual(self.arguments('take', FIRST), dict(action='take', task_id=FIRST, version=None, key=None))
+        self.rejected('invalid int', 'take', FIRST, '--version', 'bad')
 
     def test_preview_omits_evidence_not_amounts_or_deadlines(self):
         reply = dict(terms={'dispute': dict(fee_g=5, appeal_seconds=60, note='text')},
