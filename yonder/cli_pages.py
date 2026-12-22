@@ -151,6 +151,9 @@ def pages(commands):
                                 help='my questions with answers but no choice yet')
             status.add_argument('--unanswered', action='store_true', default=argparse.SUPPRESS,
                                 help='questions with no answers yet')
+        if action == 'search':
+            page.add_argument('--from-draft', dest='draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
+                              help='only articles drawn directly from this readable draft version')
         if action in ('search', 'questions'):
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my publications')
         if action == 'people':

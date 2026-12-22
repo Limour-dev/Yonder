@@ -1,6 +1,6 @@
 """Guild articles, discussions and Q&A, each with its own search scope."""
 
-from . import discussion_inbox, originals
+from . import discussion_inbox, manuscripts, originals
 from .codes import label
 from .common import DISCUSSION
 from .parameters import PAGE_SIZE, check_fields, cursor_field
@@ -102,6 +102,10 @@ def validate(action, data, key):
         fields['cite_id'] = 16
     if action == 'publish-article' and 'citations' in data:
         fields['citations'] = citations
+    if action == 'publish-article' and 'draft_sources' in data:
+        fields['draft_sources'] = manuscripts.article_sources
+    if action == 'search' and 'draft_id' in data:
+        fields['draft_id'] = 16
     if action == 'article' and 'body_offset' in data:
         fields['body_offset'] = int
     if action in ('article', 'discuss', 'reply-discussion') and 'paragraph' in data:
@@ -390,7 +394,7 @@ def sources(db, article, *, cited=None, revisions=False, identify=False):
     return [dict(row) for row in db.execute(sql + ' ORDER BY c.position', params)]
 
 
-def article_relations(db, data, page):
+def article_relations(db, actor, data, page):
     article = data['article_id']
     author = article_author(db, article)
     # Page works, not footnotes. Several notes on one source must stay together.
@@ -404,7 +408,8 @@ def article_relations(db, data, page):
     result = page(db, sql, params, cursor='article_id')
     for item in result['items']:
         item['citations'] = sources(db, item['article_id'], cited=article)
-    return dict(article_id=article, author=author, citations=sources(db, article, identify=True)) | result
+    return dict(article_id=article, author=author, citations=sources(db, article, identify=True),
+                draft_sources=manuscripts.visible_sources(db, actor, article)) | result
 
 
 def revision_updates(db, actor, data, page):
@@ -448,7 +453,7 @@ def query(db, actor, action, data, now, page):
     if action == 'read-answer':
         return read_answer(db, data)
     if action == 'article-relations':
-        return article_relations(db, data, page)
+        return article_relations(db, actor, data, page)
     if action == 'revision-updates':
         return revision_updates(db, actor, data, page)
     if action == 'article':
@@ -463,6 +468,7 @@ def query(db, actor, action, data, now, page):
         result = dict(row, guest_readable=bool(row['guest_readable']))
         if 'body_offset' not in data:
             result['citations'] = sources(db, row['article_id'])
+            result['draft_sources'] = manuscripts.visible_sources(db, actor, row['article_id'])
         start = 0
         if number := data.get('paragraph'):
             start, end = paragraph_range(db, row['article_id'], number)
@@ -475,7 +481,12 @@ def query(db, actor, action, data, now, page):
     sql = f'''SELECT seq,article_id,author,published_at*1000 published_at,title,{SHELF_STATUS} cite_status,
                      EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable,
                      {DISCUSSION_STATS}
-              FROM articles a WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?) ORDER BY seq DESC'''
+              FROM articles a WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?)'''
+    params = [before, before, author, author]
+    if draft := data.get('draft_id'):
+        manuscripts.require(db, actor, draft)
+        sql += ' AND a.article_id IN (SELECT article_id FROM article_drafts WHERE draft_id=?)'
+        params.append(draft)
     needle = keyword.encode().lower()
 
     def match(row):
@@ -483,7 +494,7 @@ def query(db, actor, action, data, now, page):
         if text := excerpt(db, row['article_id'], term):
             return dict(row, guest_readable=bool(row['guest_readable']), excerpt=text)
 
-    return matching_page(db.execute(sql, (before, before, author, author)), match)
+    return matching_page(db.execute(sql + ' ORDER BY seq DESC', params), match)
 
 
 def article_author(db, article):
@@ -628,10 +639,12 @@ def publish_article(db, actor, data, event, now):
             raise Problem('invalid_fields', 'choose a post in the discussion of the cited article')
         links.append((event, position, cite, paragraph, relation, post))
 
+    drafts = manuscripts.source_rows(db, actor, event, data.get('draft_sources', ()))
     size = originals.save(db, event, data['body'])
     db.execute('''INSERT INTO articles(article_id,author,published_at,title,body_bytes)
                   VALUES (?,?,?,?,?)''', (event, actor, now // 1000, data['title'], size))
     originals.index_paragraphs(db, event)
+    db.executemany('INSERT INTO article_drafts VALUES (?,?,?,?)', drafts)
     if links:
         db.executemany('INSERT INTO article_citations VALUES (?,?,?,?,?,?)', links)
         db.execute('''INSERT INTO revision_notices(member_id,revision_id)
@@ -639,4 +652,5 @@ def publish_article(db, actor, data, event, now):
                       JOIN discussion_watches w ON w.article_id=c.source_id
                       WHERE c.article_id=? AND c.relation='revision' AND w.discussion_id IS NULL AND w.member_id!=?''',
                    (event, actor))
+    # A replayable receipt must not expose draft links after the writer loses access.
     return event, dict(article_id=event, published=True, citations=data.get('citations', []))

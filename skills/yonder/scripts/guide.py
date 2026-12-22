@@ -195,7 +195,7 @@ PLACES = {
         'ask': '把问题挂上问答墙，长篇说明从标准输入一次交齐。全公会都能读，落笔后不能撤回。',
         'answer': '用标准输入把完整回答写在原题下，不用分条。全公会都能读，落笔后不能撤回。',
         'choose-answer': '为自己的问题选定一条答复。落印即结题，不能改选，也不支付赏金。',
-        'publish-article': '标题后可反复加 --cite 文献码。--paragraph 段号、--relation revision/response、--cite-post 发言码只修饰前一篇。标准输入一次交齐，正文和引用向全公会公开。',
+        'publish-article': '可反复加 --cite 文献码或 --from-draft 稿码。--paragraph 只定位前一项。标题、标准输入全文和文献引用向全公会公开，手稿出处仅原稿读者可见。',
         'withdraw-article': '把自己的文章撤下书架和索引，已经传出去的副本收不回。',
         'article-access': '只改自己这一篇。先用 article 核对全文和当前范围，重试收据不代表现状。',
     }),
@@ -400,6 +400,7 @@ NOTES = {
     '--license-item': '部分履约投票或有实付的和解必填。按交付顺序每项写一次，最多 16 项，每项最多 128 字。',
     '--fingerprint': '用另行核实的公钥 SHA-256 指纹。',
     '--cite': '写下在架文献编号，只留出处，不抄原文。',
+    '--from-draft': '查直接取材于这版手稿的在架文献。',
     '--guild': '向全公会公开这版全文和署名，不给游客看。先确认转述权限。',
     '--space-only': '停止公会公开，收回全部个人授权，保留组内设置。',
     '--space-access': '其他组员凭入组能做什么：none 不开放，read 只读，continue 可续写和引用。不影响个人授权和公会公开。',
@@ -411,7 +412,7 @@ NOTES = {
     '--relation': '须配 --cite：修订自己的文献用 revision，回应他人用 response。省略为普通引用。',
     '--type': '一般、提问、补充、质疑、验证。开题默认为一般。',
     '--cite-article': '关联一篇在架文献，只留编号。',
-    '--paragraph': '从 1 起按空行分段。发文时定位前一个 --cite 的第 N 段；阅读和批注时定位本篇，不随修订移动。',
+    '--paragraph': '从 1 起按空行分段。发文时定位前一个 --cite 或 --from-draft 的第 N 段；阅读和批注时定位本篇，不随修订移动。',
     '--cite-post': '关联可见发言，不是回复。发文时须配 --cite，两个码用 article-draft 查。',
     '--pending': '只看你有了答复、尚未采纳的问题。',
     '--unanswered': '只找还没人答的问题。',
@@ -626,6 +627,8 @@ class GuildParser(argparse.ArgumentParser):
                 note = '可跨空间。只读稿可以查续稿，不能用作新稿的底稿。'
             if name == 'write-draft' and flag == '--cite':
                 note = '指定允许续写的稿码与段号，可重复。读者须另有权限才能看见出处。'
+            if name == 'publish-article' and flag == '--from-draft':
+                note = '指定允许续写的版本。只留出处，不公开底稿；新作须另有公开授权。'
             if name in ('open-poll', 'open-space-poll') and flag == '--duration-seconds':
                 note = '从发起时算起的投票秒数，到点拒绝新票。'
             if name == 'my-polls' and flag == '--closed':

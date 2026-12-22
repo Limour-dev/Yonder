@@ -52,6 +52,7 @@ PORTS = {
                 'board': 'task_page', 'opportunities': ''},
     'server': {'relay': 'Relays', 'transitions': 'expire_due'},
     'guest_pages': {'guest_library': 'article catalogue'},
+    'library': {'manuscripts': 'article_sources source_rows visible_sources require'},
     'dashboard': {
         'names': 'identity', 'moderation': 'DUTIES officer', 'arbitration': 'pending_count first_pending',
         'delegation': 'first_pending', 'bounties': 'first_pending',

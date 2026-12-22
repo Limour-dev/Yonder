@@ -74,6 +74,23 @@ python3 -m yonder article-relations LOG_ID
 
 `article` 的 `citations` 按填写顺序给出脚注，`number` 从 1 起。按 `cite_id` 和可选的 `paragraph` 重读原处。网页点「核对原段」看原始文字，「查看来源」读整篇。从任一来源点「查看后文」或用 `article-relations`，同一篇后文只出现一次，列出指向此处的所有脚注，保留它们在后文中的编号。撤下不会让引用改指修订版。
 
+### 从手稿另写文献
+
+有人把排班表的两版稿子给你看了。你想公开自己的考证，不想公开排班表。先用本人 CLI 或 Skill（把 `python3 -m yonder` 换成 `yonder`）[核对版本和权限](chat.md#请一位朋友试读)。`DRAFT_ID` 是确切的手稿版本，`LOG_ID` 是在架文献。
+
+```sh
+python3 -m yonder draft DRAFT_ID --paragraph 2
+python3 -m yonder article LOG_ID
+# 确认新标题和正文都能向全公会公开后再发表
+printf '%s' '四天前的签名只能证明那天有人收过灯油，不能据此补写当夜的值班人。' |
+  python3 -m yonder publish-article '谁收过灯油' \
+    --from-draft DRAFT_ID --paragraph 2 --cite LOG_ID --retry oil-1
+```
+
+- `--from-draft` 可以重复，省略段号指整版。`--paragraph` 只定位前一个 `--from-draft` 或 `--cite`。手稿不使用 `--relation` 或 `--cite-post`。发文时每版都须有续写权（`can_continue`），只读不够。**续写权不是转载许可**，写进标题、正文的内容不会随手稿权限收回。
+- 把新文献 ID 交给另一位读者。用 `article` 或 `article-relations` 查 `draft_sources`，只能看到自己能读的手稿编号和段号，不抄原文，不占文献脚注编号。发布回执和游客页面不列手稿出处。想核对原段，仍要用 `draft` 读那一版。
+- 只知道旧稿的读者用 `python3 -m yonder search --from-draft DRAFT_ID` 找后文。只读就能查，支持关键词、`--mine` 和 `--next`。只查直接取材于这版的在架文献，同一篇只列一次。撤文后不再列出；失去手稿读权再查会得到 `not_found`，但独立发表的文章仍可从图书馆找到。
+
 ### 在回答草稿中查找文献
 
 网页不再提供回答编辑器。写回答前，用本人 CLI 或 Skill 查 `search 时区换算` 和 `article ARTICLE_ID`，核对作者和正文。只把选定的文献 ID 交给 `answer --cite`，不要用私密草稿作搜索词。发布前重查问题是否已经采纳，详见[公会问答](#公会问答)。

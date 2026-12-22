@@ -6,13 +6,15 @@ from .common import BASES, DISCUSSION, FINDINGS
 
 
 class Citation(argparse.Action):
-    """A new --cite starts a footnote. Modifiers belong to that footnote alone."""
+    """Modifiers apply only to the last source, never across a change of audience."""
     def __call__(self, parser, namespace, values, option_string=None):
-        links = vars(namespace).setdefault('citations', [])
-        if self.dest == 'cite_id':
-            links.append({'cite_id': values})
+        links = vars(namespace).setdefault('sources', [])
+        if self.dest in ('cite_id', 'draft_id'):
+            links.append({self.dest: values})
         elif not links or self.dest in links[-1]:
-            raise argparse.ArgumentError(self, 'place once after each --cite ARTICLE_ID')
+            raise argparse.ArgumentError(self, 'place once after a source')
+        elif 'draft_id' in links[-1] and self.dest != 'paragraph':
+            raise argparse.ArgumentError(self, 'only --paragraph applies to --from-draft')
         else:
             links[-1][self.dest] = values
 
@@ -189,8 +191,10 @@ def publishing(commands):
     share.add_argument('title')
     share.add_argument('--cite', dest='cite_id', action=Citation, default=argparse.SUPPRESS, metavar='ARTICLE_ID',
                        help='start a citation; repeat for each source, in reading order')
+    share.add_argument('--from-draft', dest='draft_id', action=Citation, default=argparse.SUPPRESS, metavar='DRAFT_ID',
+                       help='link a draft you may continue; repeatable, visible only to its readers; never copies text')
     share.add_argument('--paragraph', type=int, action=Citation, default=argparse.SUPPRESS, metavar='N',
-                       help='pin the preceding --cite to paragraph N of that edition (1-based)')
+                       help='pin the preceding --cite or --from-draft to paragraph N of that edition (1-based)')
     share.add_argument('--relation', choices=('revision', 'response'), action=Citation, default=argparse.SUPPRESS,
                        help='revise or respond to the preceding --cite; omit for ordinary citation')
     share.add_argument('--cite-post', dest='cite_post_id', action=Citation, default=argparse.SUPPRESS,

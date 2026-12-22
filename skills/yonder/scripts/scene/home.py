@@ -49,6 +49,9 @@ def sources(work, *, receipt=False):
         if link.get('cite_post_id'):
             post = '发布时引用发言' if receipt else '发言已撤下' if link['cite_post_status'] == 'withdrawn' else '发言 discussion-post'
             yield f"        {post} {link['cite_post_id']}"
+    for link in work.get('draft_sources', ()):
+        place = f" --paragraph {link['paragraph']}" if link['paragraph'] else ''
+        yield f"    手稿出处 · draft {link['draft_id']}{place}"
 
 
 def publication(r):
@@ -121,8 +124,7 @@ def library(action, r):
             if first.get('matched_answer_id'):
                 yield '命中处 read-answer ' + first['matched_answer_id']
     elif action == 'article':
-        if 'cite_status' in r:
-            yield '来源与反向引用 article-relations ' + r['article_id']
+        yield '来源与反向引用 article-relations ' + r['article_id']
         if 'discussion_count' in r:
             yield '开题前查 help discuss'
         yield f"\n合上书页。试查作者档案 profile {r['author']}　回书架 search"

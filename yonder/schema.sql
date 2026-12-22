@@ -991,6 +991,17 @@ CREATE TABLE article_citations (
     PRIMARY KEY (article_id,position)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX article_backlinks ON article_citations(source_id,article_id);
+
+-- Never number restricted sources among the public footnotes: a gap would disclose one.
+CREATE TABLE article_drafts (
+    article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    draft_id INTEGER NOT NULL REFERENCES drafts(draft_id) CHECK (draft_id < article_id),
+    paragraph INTEGER,
+    PRIMARY KEY (article_id,position),
+    FOREIGN KEY (draft_id,paragraph) REFERENCES draft_paragraphs(draft_id,paragraph)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX articles_from_draft ON article_drafts(draft_id,article_id);
 CREATE TABLE revision_notices (
     member_id INTEGER NOT NULL REFERENCES members(id),
     revision_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,

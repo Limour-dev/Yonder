@@ -169,6 +169,31 @@ class Writes(SerialClientCase):
         return subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / who,
                                         '--port', self.port, *args], input=body, cwd=self.root, timeout=10).decode()
 
+    def test_from_private_manuscript_to_library_and_back(self):
+        space = self.cli('A', 'create-space', 'Records')['space_id']
+        source = self.cli('A', 'write-draft', space, body=b'roster\n\n[?]')['draft_id']
+        old = self.cli('A', 'publish-article', 'Log', body=b'four days earlier')['article_id']
+        self.cli('A', 'draft-access', source, '--continue', self.b)
+        code = self.cli('B', '--brief', 'draft', source)['draft_id']
+        self.skill('B', 'publish-article', 'The empty line', '--from-draft', code, '--paragraph', '2',
+                   '--cite', old, '--paragraph', '1', '--from-draft', code, body=b'unresolved')
+        self.stop()
+        self.start(self.guild, '--resume-timers')
+        reader = self.cli('A', '--brief', 'draft', source)['draft_id']
+        self.assertIn('search --from-draft ' + reader, self.skill('A', 'draft', reader))
+        work, = self.cli('A', 'search', '--from-draft', reader)['items']
+        self.assertEqual(work['title'], 'The empty line')
+        ref = work['article_id']
+        self.assertIn(f'draft {reader} --paragraph 2', self.skill('A', 'article', ref))
+        page = self.cli('A', 'article-relations', ref)
+        self.assertEqual([r['paragraph'] for r in page['draft_sources']], [2, None])
+        self.assertEqual([(r['number'], r['paragraph']) for r in page['citations']], [(1, 1)])
+        # The restarted node has a different loopback port and short-code scope.
+        code = self.cli('B', '--brief', 'article', ref)['draft_sources'][0]['draft_id']
+        self.cli('A', 'draft-access', source, '--revoke', self.b)
+        self.cli('B', 'search', '--from-draft', code, error='not_found')
+        self.assertNotIn('手稿出处', self.skill('B', 'article-relations', ref))
+
     def test_footnotes_from_a_second_reader(self):
         book = self.cli('A', 'publish-article', 'Watch', body=b'first\n\nsecond')['article_id']
         log = self.cli('B', 'publish-article', 'Log', body=b'second log')['article_id']

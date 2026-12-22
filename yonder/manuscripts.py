@@ -18,13 +18,20 @@ def space_access(value):
         raise Problem('invalid_fields', 'choose none, read or continue for space_access')
 
 
-def citations(items):
+def citations(items, *, whole=False):
     if not isinstance(items, list) or not items:
-        raise Problem('invalid_fields', 'cite a draft and paragraph')
+        raise Problem('invalid_fields', 'provide draft sources or omit them')
     for item in items:
         if not isinstance(item, dict):
-            raise Problem('invalid_fields', 'cite a draft and paragraph')
-        check_fields(item, {'draft_id': 16, 'paragraph': int})
+            raise Problem('invalid_fields', 'choose a draft source')
+        fields = {'draft_id': 16}
+        if not whole or 'paragraph' in item:
+            fields['paragraph'] = int
+        check_fields(item, fields)
+
+
+def article_sources(items):
+    citations(items, whole=True)
 
 
 def validate(action, data, key):
@@ -67,7 +74,8 @@ DRAFT = VISIBLE + '''SELECT d.draft_id,d.home_id space_id,d.space_access,d.guild
     d.can_continue,d.body_bytes,d.author_id,d.written_at,
     (SELECT draft_id FROM visible WHERE draft_id=d.parent_draft_id) parent_draft_id,
     EXISTS(SELECT 1 FROM visible WHERE parent_draft_id=d.draft_id) continued,
-    EXISTS(SELECT 1 FROM draft_citations c JOIN visible v USING(draft_id) WHERE c.source_id=d.draft_id) cited
+    EXISTS(SELECT 1 FROM draft_citations c JOIN visible v USING(draft_id) WHERE c.source_id=d.draft_id) cited,
+    EXISTS(SELECT 1 FROM article_drafts a WHERE a.draft_id=d.draft_id) has_articles
     FROM visible d'''
 
 
@@ -157,6 +165,23 @@ def grants(db, actor, data, page):
     return dict(draft_id=ref, **row) | result
 
 
+def source_rows(db, actor, event, items):
+    links = []
+    for position, item in enumerate(items):
+        source, number = int(item['draft_id'], 16), item.get('paragraph')
+        require(db, actor, source, writing=True)
+        if number is not None:
+            paragraph_range(db, source, number)
+        links.append((event, position, source, number))
+    return links
+
+
+def visible_sources(db, actor, article):
+    return [dict(row) for row in db.execute(VISIBLE + '''
+        SELECT v.draft_id,c.paragraph FROM article_drafts c JOIN visible v USING(draft_id)
+        WHERE c.article_id=? ORDER BY c.position''', (actor, article))]
+
+
 def mutate(db, actor, action, data, event, now):
     if action == 'draft-access':
         return change_access(db, actor, data, event)
@@ -165,12 +190,7 @@ def mutate(db, actor, action, data, event, now):
     parent = data.get('parent_draft_id')
     if parent:
         require(db, actor, parent, writing=True)
-    links = []
-    for position, item in enumerate(data.get('citations', ())):
-        source, number = int(item['draft_id'], 16), item['paragraph']
-        require(db, actor, source, writing=True)
-        paragraph_range(db, source, number)
-        links.append((event, position, source, number))
+    links = source_rows(db, actor, event, data.get('citations', ()))
     guild = data.get('share_with_guild', False)
     size = originals.save(db, event, data['body'])
     db.execute('INSERT INTO drafts VALUES (?,?,?,?)', (event, space, parent, size))

@@ -1,5 +1,6 @@
 """Follow a manuscript both ways, without inheriting any of its readers."""
 from tests.guild import GuildTest
+from yonder import guest_library
 
 
 class Manuscripts(GuildTest):
@@ -19,6 +20,75 @@ class Manuscripts(GuildTest):
         offer = self.call(self.a, 'offer-space', dict(space_id=self.first, version=version, kind='invite',
                                                       member_id=self.reader), str(version))
         self.call(self.c, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'), str(version))
+
+    def test_private_sources_are_not_public_footnotes(self):
+        first = self.write(self.a, self.first, 'private log\n\nmissing signature')
+        other = self.write(self.b, self.second, 'other record')
+        author = self.read(self.b, 'me')['member_id']
+        target = dict(draft_id=first)
+        links = [dict(draft_id=other), dict(target, paragraph=2)]
+        book = dict(title='Watch', body='Who was there?', share_with_guild=True)
+        old = self.call(self.a, 'publish-article', book)['article_id']
+        essay = dict(book, title='The blank', draft_sources=links, citations=[dict(cite_id=old)])
+        publish = self.b, 'publish-article', essay, 'blank'
+        self.reject('not_found', *publish)
+        self.call(self.a, 'draft-access', dict(target, read_member_id=author), 'read')
+        self.reject('forbidden', *publish)
+        self.assertFalse(self.read(self.b, 'draft', draft_id=other)['has_articles'])
+        self.call(self.a, 'draft-access', dict(target, continue_member_id=author), 'allow')
+        for code, bad in [('invalid_fields', dict(target, relation='revision')),
+                          ('invalid_paragraph', dict(target, paragraph=3))]:
+            self.reject(code, self.b, 'publish-article', dict(essay, draft_sources=[bad]))
+        receipt = self.call(*publish)
+        ref = dict(article_id=receipt['article_id'])
+        self.assertNotIn(first, str(receipt))
+        self.assertEqual(self.read(self.b, 'article', **ref)['draft_sources'], [dict(links[0], paragraph=None), links[1]])
+        for action, options in [('article', {}), ('article-relations', dict(before=0))]:
+            partial = self.read(self.a, action, **ref, **options)
+            self.assertEqual(partial['draft_sources'], links[1:])
+            self.assertNotIn(other, str(partial))
+            hidden = self.read(self.c, action, **ref, **options)
+            self.assertEqual(hidden['draft_sources'], [])
+            self.assertEqual(hidden['citations'][0]['number'], 1)
+            self.assertNotIn(first, str(hidden))
+        self.reject('not_found', self.c, 'search', dict(target, before=0))
+        self.call(self.b, 'article-access', dict(ref, share_with_guests=True))
+        guest = guest_library.article(self.path, ref['article_id'])
+        self.assertEqual(set(guest), {'article_id', 'title', 'body', 'published_at'})
+        self.assertEqual(self.read(self.c, 'search', keyword='signature', before=0)['items'], [])
+
+        self.call(self.a, 'draft-access', dict(target, revoke_member_id=author), 'stop')
+        self.assertEqual(self.call(*publish), receipt)
+        self.reject('idempotency_conflict', self.b, 'publish-article', dict(essay, draft_sources=links[:1]), 'blank')
+        self.assertNotIn(first, str(self.read(self.b, 'article', **ref)))
+        self.reject('not_found', self.b, 'search', dict(target, before=0))
+        self.assertTrue(self.read(self.a, 'draft', **target)['has_articles'])
+        self.call(self.b, 'withdraw-article', ref)
+        self.assertFalse(self.read(self.a, 'draft', **target)['has_articles'])
+        self.assertEqual(self.read(self.a, 'search', **target, before=0)['items'], [])
+        self.assertIsNone(guest_library.article(self.path, ref['article_id']))
+        self.assert_ledger(3000)
+
+    def test_read_only_backlinks_page_by_work_not_passage_or_edition(self):
+        draft = self.write(self.a, self.first, 'first\n\nsecond')
+        target = dict(draft_id=draft)
+        self.call(self.a, 'draft-access', dict(target, read_member_id=self.reader))
+        later = self.write(self.a, self.first, 'replacement', parent_draft_id=draft)
+        works = []
+        for n in range(21):
+            data = dict(title='Witness', body=str(n), share_with_guild=True,
+                        draft_sources=[dict(target, paragraph=1), dict(target, paragraph=2)])
+            works.append(self.call(self.a, 'publish-article', data, str(n))['article_id'])
+        self.assertFalse(self.read(self.a, 'draft', draft_id=later)['has_articles'])
+        self.assertEqual(self.read(self.c, 'search', **target, before=0, mine=True)['items'], [])
+        query = dict(target, keyword='witness')
+        page = self.read(self.c, 'search', **query, before=0)
+        self.assertEqual([r['article_id'] for r in page['items']], works[:0:-1])
+        self.assertTrue(all(r['cite_status'] == 'none' for r in page['items']))
+        last = dict(query, before=page['next_before'])
+        self.assertEqual([r['article_id'] for r in self.read(self.c, 'search', **last)['items']], works[:1])
+        self.call(self.a, 'draft-access', dict(target, revoke_member_id=self.reader), 'stop')
+        self.reject('not_found', self.c, 'search', last)
 
     def test_join_for_discussion_then_read_and_continue_just_one_version(self):
         hidden = self.write(self.a, self.first, 'notes', space_access='none')

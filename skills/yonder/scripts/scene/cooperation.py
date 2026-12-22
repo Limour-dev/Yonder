@@ -188,8 +188,11 @@ def drafts(action, r):
         yield f'往下读 drafts --from {ref}'
     if r.get('cited'):
         yield f'谁引用了这版 drafts --citing {ref}'
+    if r.get('has_articles'):
+        yield f'从这版写成的文献 search --from-draft {ref}'
     if action == 'write-draft' or r['can_continue']:
         yield f"续写 write-draft {space or '自己的空间码'} --from {ref}　新稿默认给全组续写"
+        yield f'另写文献前核对公开授权　help publish-article　来源用 --from-draft {ref}'
     else:
         yield '仅供试读，不能续写或引用。'
 

@@ -1,4 +1,4 @@
-"""Once, offline: python3 -m tools.upgrade GUILD_DIRECTORY (v101–v106 → v107)."""
+"""Once, offline: python3 -m tools.upgrade GUILD_DIRECTORY (v101–v107 → v108)."""
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -14,16 +14,18 @@ def upgrade(directory):
         db.execute('PRAGMA foreign_keys=OFF')  # Rebuild referenced tables inside one transaction.
         db.execute('BEGIN IMMEDIATE')
         version = db.execute('PRAGMA user_version').fetchone()[0]
-        if store.SCHEMA_VERSION != 107 or version not in range(101, 107):
-            raise ValueError('expected v101–v106 guild and v107 code')
+        if store.SCHEMA_VERSION != 108 or version not in range(101, 108):
+            raise ValueError('expected v101–v107 guild and v108 code')
         node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
         ownership.require_active(directory, dict(node_id=f'{node:016x}', guild_id=f'{guild:016x}'))
         store.check_rules(db)
         store.check_database(db)
-        tables = {'article_citations', 'revision_notices'}
-        db.execute('CREATE TEMP TABLE notices AS SELECT * FROM revision_notices')
-        db.execute('DROP TABLE revision_notices')
-        db.execute('DROP INDEX article_backlinks')
+        tables = {'article_drafts'}
+        if version < 107:
+            tables.update(('article_citations', 'revision_notices'))
+            db.execute('CREATE TEMP TABLE notices AS SELECT * FROM revision_notices')
+            db.execute('DROP TABLE revision_notices')
+            db.execute('DROP INDEX article_backlinks')
         if version < 106:
             tables.add('space_drafts')
         if version < 105:
@@ -63,19 +65,20 @@ def upgrade(directory):
                 originals.index_paragraphs(db, draft, draft=True)
         if version < 106:
             db.execute("INSERT INTO space_drafts SELECT draft_id,'continue',draft_id FROM drafts")
-        db.execute('''INSERT INTO article_citations
-                      SELECT a.article_id,0,a.cite_id,NULL,
-                             CASE r.kind WHEN 0 THEN 'revision' WHEN 1 THEN 'response' ELSE 'citation' END,
-                             p.cite_post_id
-                      FROM articles a LEFT JOIN article_relations r USING(article_id)
-                      LEFT JOIN article_post_sources p USING(article_id) WHERE a.cite_id IS NOT NULL''')
-        db.execute('INSERT INTO revision_notices SELECT * FROM notices')
-        db.execute('DROP TABLE article_relations')
-        db.execute('DROP TABLE article_post_sources')
-        db.execute('ALTER TABLE articles DROP COLUMN cite_id')
+        if version < 107:
+            db.execute('''INSERT INTO article_citations
+                          SELECT a.article_id,0,a.cite_id,NULL,
+                                 CASE r.kind WHEN 0 THEN 'revision' WHEN 1 THEN 'response' ELSE 'citation' END,
+                                 p.cite_post_id
+                          FROM articles a LEFT JOIN article_relations r USING(article_id)
+                          LEFT JOIN article_post_sources p USING(article_id) WHERE a.cite_id IS NOT NULL''')
+            db.execute('INSERT INTO revision_notices SELECT * FROM notices')
+            db.execute('DROP TABLE article_relations')
+            db.execute('DROP TABLE article_post_sources')
+            db.execute('ALTER TABLE articles DROP COLUMN cite_id')
         store.check_database(db)
         audit.verify(db)
-        db.execute('PRAGMA user_version=107')
+        db.execute('PRAGMA user_version=108')
         db.commit()
 
 
