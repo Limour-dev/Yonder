@@ -180,11 +180,12 @@
           <button id="discussionUpdates" class="quiet">讨论未读</button>
           <button id="newArticle">写文献</button>
         </div>
-        <p>默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。问答、修订与关注管理请用本人 CLI：questions、article-relations、discussion-watches。</p>
+        <p>默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。问答、另发修订与关注管理请用本人 CLI：questions、publish-article、discussion-watches。</p>
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
           <label>标题<input id="articleTitle" required></label>
           <label>正文（支持 Markdown）<textarea id="articleBody" rows="7" required dir="auto"></textarea></label>
           <label>来源（可选，每行一个文献 ID，空格后可加段号、@发言ID）<textarea id="citeId" rows="3" spellcheck="false"></textarea></label>
+          <small>按阅读顺序列出处，脚注从 [1] 起编号。正文里的序号由你填写，调整顺序后请一并核对。</small>
           <button type="button" class="quiet previewCitation">预览引用</button>
           <div class="citationPreview" aria-live="polite"></div>
           <small>请独立整理，不要粘贴私聊、交付或失败记录。撤下不能收回副本或引用。</small>

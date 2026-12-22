@@ -120,6 +120,34 @@ class ArticleCitations(GuildTest):
         self.assertFalse(self.read(self.b, 'article-relations', article_id=other, before=0)['items'])
         self.assert_ledger(2000)
 
+    def test_filter_later_works_before_paging_and_keep_their_other_notes(self):
+        old = self.publish(self.a, 'old')
+        notes = [dict(cite_id=old, paragraph=1), dict(cite_id=old, relation='revision', paragraph=2)]
+        revision = self.publish(self.a, 'revision', notes)
+        indirect = self.publish(self.a, 'indirect', [dict(cite_id=revision, relation='revision')])
+        response = dict(cite_id=old, relation='response')
+        # Newer responses would fill the whole first unfiltered page.
+        ids = [self.publish(self.b, str(i), [response]) for i in range(21)]
+        query = dict(article_id=old, before=0)
+        self.reject('invalid_fields', self.b, 'article-relations', dict(query, relation='other'))
+        page = self.read(self.b, 'article-relations', **query, relation='revision')
+        item, = page['items']
+        self.assertEqual(item['article_id'], revision)
+        self.assertEqual([link['number'] for link in item['citations']], [1, 2])
+        self.assertIsNone(page['next_before'])
+        page = self.read(self.b, 'article-relations', **query, relation='response')
+        self.assertEqual([row['article_id'] for row in page['items']], ids[:0:-1])
+        query['before'] = page['next_before']
+        last, = self.read(self.b, 'article-relations', **query, relation='response')['items']
+        self.assertEqual(last['article_id'], ids[0])
+        self.call(self.a, 'withdraw-article', dict(article_id=revision))
+        for relation in ('revision', 'citation'):
+            self.assertFalse(self.read(self.b, 'article-relations', article_id=old, before=0, relation=relation)['items'])
+        note, = self.read(self.b, 'article', article_id=indirect)['citations']
+        self.assertEqual(note['cite_id'], revision)
+        self.assertIsNone(note['source_title'])
+        self.assertIsNone(note['source_author_id'])
+
     def test_page_counts_works_not_paragraphs(self):
         original = self.publish(self.a, 'original')
         links = [dict(cite_id=original, paragraph=n) for n in (2, 1)]

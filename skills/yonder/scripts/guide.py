@@ -188,7 +188,7 @@ PLACES = {
                                ('问答', 'questions', 'question'), ('指定回答', 'read-answer')), {
         'search': '在书名和正文里找原话。用 article 翻原文，有段号可直接核对。手稿另查 drafts --keyword 原话。',
         'article': '翻开在架原文。若有引文，再循文献码读一篇；撤下的那页就留白。',
-        'article-relations': '查直接来源和反向引用，区分修订、回应和普通引用。按码用 article 单查正文。',
+        'article-relations': '查直接来源和反向引用。只找原作者修订加 --relation revision，只找他人回应加 --relation response。按码用 article 单查正文。',
         'questions': '在问题和回答里找同一句话。搜到的回答不一定是提问者最终采纳的那一条。',
         'question': '翻开问题与众人的答复。再添一个词就只看含它的回答，采纳的那篇也不例外。',
         'read-answer': '凭回答码找回那一句和它的原题，看看提问者有没有采纳。',

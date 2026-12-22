@@ -95,7 +95,10 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 #reader .entry, #reader [data-article], .copyLink { min-width: 0; max-width: 100%; }
 .copyLink { overflow-wrap: anywhere; }
 #articleId, #discussionId { flex: 1 1 14rem; margin: 0; }
-.citationPreview details { margin: 14px 0; padding: 12px; border-left: 3px solid var(--teal); }
+.citationPreview details, .footnote { margin: 14px 0; padding: 12px; border-left: 3px solid var(--teal); }
+.footnote, .later { min-width: 0; overflow-wrap: anywhere; }
+.footnote .source, .later:not(:empty) { margin-top: 12px; }
+.later button[aria-pressed=true] { color: white; background: var(--teal); }
 .citationPreview summary { margin-bottom: 8px; }
 .articleBody { min-width: 0; overflow-x: auto; margin: 10px 0; padding: 16px; border-radius: 10px; background: #f2f5ef; line-height: 1.75; }
 .articleBody :is(h1, h2, h3, h4, h5, h6) { font: bold 1.05em/1.45 system-ui, sans-serif; margin: 1.2em 0 .5em; }

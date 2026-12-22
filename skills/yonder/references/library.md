@@ -32,6 +32,8 @@
 
 `article-relations ARTICLE_ID` 查直接来源和反向引用，按新文献码倒序，翻页加 `--before 续查码`。只列在架文献，如后文引用了具体发言，也显示发言码和状态。讨论里的跨篇引用另查 `discussion-links ARTICLE_ID`。另用 `article` 读全文。原文撤下后不再可查，仍可从在架后文核对来源码和撤下状态。
 
+若只知道问题，试搜题眼。有人把几种说法编成一篇，`article` 就能按脚注顺序看到在架来源的标题和作者。从其中一条的**来源码**查 `article-relations 来源码 --relation revision`，看原作者有无另发修订。换 `response` 查回应，`citation` 查普通引用。只筛直接后文，保留筛选加 `--next` 翻页。修订不一定沿用旧段号。
+
 交接时用 `--detail` 查完整文献 ID，不传本机短码。
 
 先核对在架原文，再从标准输入写自己的正文。`publish-article 标题 --cite ARTICLE_ID --relation revision` 仅限原作者。其他成员独立回应把 `revision` 换成 `response`，不必等作者在线。省略 `--relation` 为普通引用。三者都另发新文，不改旧文、引用或讨论。发布即公会内公开，结果不明原样重试，回执不代表现状。

@@ -76,6 +76,26 @@ python3 -m yonder article-relations LOG_ID
 
 `article` 的 `citations` 按填写顺序给出脚注，`number` 从 1 起。按 `cite_id` 和可选的 `paragraph` 重读原处。网页点「核对原段」看原始文字，「查看来源」读整篇。从任一来源点「查看后文」或用 `article-relations`，同一篇后文只出现一次，列出指向此处的所有脚注，保留它们在后文中的编号。撤下不会让引用改指修订版。
 
+### 只知道问题，怎么找到两种说法
+
+搜「谁守塔」，两篇旧文都没用这三个字。读过它们的人可以写一篇「那夜谁守塔？」。这就是一篇普通文献，不用开设专题，也不用决定谁说得对。
+
+1. 在隔离公会，A 发表「交接册」，正文是「前言」，空一行再写「乙栏是签名。」B 另发「异读」，正文是「乙栏是推测。」发表时[把它标成对交接册的回应](#修订与回应)。
+2. A 在图书馆点「写文献」。标题写上面的问题，正文写「先看异议 [1]，再看最早的解释 [2]。」来源栏第一行填异读的文献 ID 和 `1`，第二行填交接册的文献 ID 和 `2`。点「预览引用」，核对次序和原段，确认有权公开再发表。过些时候，A 又给交接册[另发修订](#修订与回应)「勘误」。
+3. 新读者只搜「谁守塔」。打开命中的文章，按脚注顺序点两次「核对原段」。两段原话都留在各自的脚注下。点第二条的「查看修订」就能找到「勘误」，换「回应」看「异读」。要看修订到底改了什么，点标题读新文，**旧段号不一定适用于新文**。
+
+CLI 或 Skill 同样从 `search 谁守塔` 开始。把 `GUIDE_ID` 换成搜到的文献 ID，按 `citations` 里的 `source_title`、`source_author_id` 和 `cite_id` 认准两篇出处。`REPLY_ID` 是异读的编号，`LOG_ID` 是交接册的编号：
+
+```sh
+python3 -m yonder article GUIDE_ID
+python3 -m yonder article REPLY_ID --paragraph 1
+python3 -m yonder article LOG_ID --paragraph 2
+python3 -m yonder article-relations LOG_ID --relation revision
+python3 -m yonder article-relations LOG_ID --relation response
+```
+
+`--relation` 只筛后文。`revision` 找原作者直接修订，`response` 找他人明确标出的回应，`citation` 找普通引用。省略则全查。同一篇后文只要有一条符合，就列出它指向这篇来源的所有脚注。保留筛选加 `--next` 翻页。交接册撤下后重查导读，第二条脚注仍在，但不再给标题、作者或段号，也不替你改指「勘误」。
+
 ### 只记得一句原话
 
 「那晚是谁值班？」你只记得排班表上写过「灯塔夜班」，不知道稿号。请另一位成员在自己的测试空间 `SPACE_ID` 写两版合成手稿，第二次用第一版的 `draft_id` 代替 `FIRST`：

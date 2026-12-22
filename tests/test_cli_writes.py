@@ -221,6 +221,11 @@ class Writes(SerialClientCase):
         self.assertIn('A new reading', findings)
         self.assertIn('[2] 回应', findings)
         self.assertNotIn('修订', findings)
+        guide, = self.cli('A', 'search', 'A new reading')['items']
+        read = self.skill('A', 'article', guide['article_id'])
+        self.assertLess(read.index('Log'), read.index('Watch'))
+        self.assertIn('A new reading', self.skill('A', 'article-relations', log, '--relation', 'revision'))
+        self.assertNotIn('A new reading', self.skill('A', 'article-relations', book, '--relation', 'revision'))
 
     def test_try_one_page_without_joining(self):
         space = self.cli('A', 'create-space', 'Notes')['space_id']

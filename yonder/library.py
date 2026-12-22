@@ -2,7 +2,7 @@
 
 from . import discussion_inbox, manuscripts, originals
 from .codes import label
-from .common import DISCUSSION
+from .common import ARTICLE_RELATIONS, DISCUSSION
 from .parameters import check_fields, cursor_field
 from .store import Problem
 
@@ -67,16 +67,19 @@ POSTS = '''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,
            LEFT JOIN discussion_posts cited ON cited.post_id=p.cite_post_id'''
 
 
+def check_relation(value):
+    if value not in ARTICLE_RELATIONS:
+        raise Problem('invalid_fields', 'choose citation, revision or response')
+
+
 def citations(items):
     if not isinstance(items, list) or not items:
         raise Problem('invalid_fields', 'provide citations or omit them')
-    optional = {'paragraph': int, 'relation': 8, 'cite_post_id': 16}
+    optional = {'paragraph': int, 'relation': check_relation, 'cite_post_id': 16}
     for item in items:
         if not isinstance(item, dict):
             raise Problem('invalid_fields', 'cite a published article')
         check_fields(item, {'cite_id': 16, **{k: v for k, v in optional.items() if k in item}})
-        if item.get('relation', 'citation') not in ('citation', 'revision', 'response'):
-            raise Problem('invalid_fields', 'choose citation, revision or response')
 
 
 def validate(action, data, key):
@@ -100,6 +103,8 @@ def validate(action, data, key):
             fields['unanswered'] = bool
     if action == 'answer' and 'cite_id' in data:
         fields['cite_id'] = 16
+    if action == 'article-relations' and 'relation' in data:
+        fields['relation'] = check_relation
     if action == 'publish-article' and 'citations' in data:
         fields['citations'] = citations
     if action == 'publish-article' and 'draft_sources' in data:
@@ -390,11 +395,17 @@ def article_relations(db, actor, data, page):
     sql = '''SELECT c.article_id,a.author,a.title,a.published_at*1000 published_at
              FROM article_citations c JOIN articles a USING(article_id) WHERE c.source_id=?'''
     params = [article]
+    if relation := data.get('relation'):
+        sql += ' AND c.relation=?'
+        params.append(relation)
     if before := data['before']:
         sql += ' AND c.article_id<?'
         params.append(before)
     sql += ' GROUP BY c.article_id ORDER BY c.article_id DESC LIMIT ?'
     result = page(db, sql, params, cursor='article_id')
+    if relation:
+        result['relation'] = relation
+    # Keep all notes to this source, even when only one made the work match.
     for item in result['items']:
         item['citations'] = sources(db, item['article_id'], cited=article)
     return dict(article_id=article, author=author, citations=sources(db, article, identify=True),
@@ -456,7 +467,7 @@ def query(db, actor, action, data, now, page):
             raise Problem(*MISSING)
         result = dict(row, guest_readable=bool(row['guest_readable']))
         if 'body_offset' not in data:
-            result['citations'] = sources(db, row['article_id'])
+            result['citations'] = sources(db, row['article_id'], identify=True)
             result['draft_sources'] = manuscripts.visible_sources(db, actor, row['article_id'])
         start = 0
         if number := data.get('paragraph'):

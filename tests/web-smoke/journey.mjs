@@ -86,6 +86,43 @@ test('Footnotes lead to the cited paragraphs and back to the later work', async 
 });
 
 
+test('A question leads to two readings and a later correction without replacing either paragraph', async t => {
+  const {cli, guild, root, login, click, check, evaluate} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  const log = cli(['publish-article', '交接册 <img>'], '前言\n\n乙栏是签名。', 'A').article_id;
+  const reply = cli(['publish-article', '异读', '--cite', log, '--relation', 'response'], '乙栏是推测。', 'B').article_id;
+  cli(['publish-article', '那夜谁守塔？', '--cite', reply, '--paragraph', '1', '--cite', log, '--paragraph', '2'],
+    '先看异议 [1]，再看最早的解释 [2]。', 'A');
+  cli(['publish-article', '勘误', '--cite', log, '--relation', 'revision'], '乙栏留白。', 'A');
+  await login('B');
+  await click('#library');
+  await evaluate(`q('articleKeyword').value = '谁守塔'`);
+  await click('#findArticles button');
+  await click('#articles button');
+  await check(`[...q('reader').querySelectorAll('.source a')].map(a => a.textContent).join('|') ===
+    '查看来源 · 异读|查看来源 · 交接册 <img>' && !q('reader').querySelector('img')`);
+  await click('#reader .footnote:first-of-type .pinpoint');
+  await click('#reader .footnote:last-of-type .pinpoint');
+  const second = '#reader .footnote:last-of-type';
+  await click(`${second} .source .row button:last-child`);
+  await check(`q('reader').querySelector('.footnote:last-of-type .later a').textContent === '勘误' &&
+    [...q('reader').querySelectorAll('pre')].map(n => n.textContent).join('|') === '乙栏是推测。|乙栏是签名。'`);
+  await click(`${second} .later button[value=response]`);
+  await check(`q('reader').querySelector('.footnote:last-of-type .later a').textContent === '异读' &&
+    !q('reader').textContent.includes('勘误')`);
+  // The response is visible twice: a source here, and a later work under the other source.
+  cli(['withdraw-article', reply], '', 'B');
+  await click('#reader .footnote:first-of-type .pinpoint');
+  await check(`q('reader').textContent.includes('[1] 普通引用 · ${reply}') && q('reader').textContent.includes('来源已撤下') &&
+    !/推测|异读|第 1 段/.test(q('reader').textContent) && q('reader').querySelector('pre').textContent === '乙栏是签名。'`);
+  cli(['withdraw-article', log], '', 'A');
+  await click(`${second} .source .row button:last-child`);
+  await check(`q('reader').textContent.includes('[2] 普通引用 · ${log}') && !/签名|交接册|第 2 段|勘误/.test(q('reader').textContent)`);
+});
+
+
 test('A reader finds an objection, checks the old paragraph and cites both without moving to a revision', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

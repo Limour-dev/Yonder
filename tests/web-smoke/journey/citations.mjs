@@ -42,7 +42,7 @@ export async function shareLessons({click, check, evaluate, cli}) {
   await check(`!q('articleForm').querySelector('details button') && !q('articleForm').textContent.includes('快8小时')`);
   await check(`!q('articleBody').value && !q('shareArticle').checked && q('citeId').value === '${example.article_id}'`);
   await click('#closeArticle');
-  await click('#reader button:last-child');
+  await click('#reader .source a');
   await check(`q('reader').textContent.includes('<img src=x>') && !q('reader').querySelector('img')`);
   await click('#reader button:first-child');
   await check(`q('citeId').value === '${example.article_id}\\n${lesson.article_id}' && !q('articleForm').querySelector('details')`);

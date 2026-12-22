@@ -24,6 +24,12 @@ $('articleId').oninput = $('discussionId').oninput = event => {
 export function removeArticle(id) {
   const selector = `[data-article="${id}"]`;
   for (const card of $('articles').querySelectorAll(selector)) card.remove();
+  // A source can appear in several notes. Keep their numbers and independent posts.
+  for (const source of reader.querySelectorAll(`.source${selector}`)) {
+    delete source.dataset.article;
+    source.replaceChildren(text('small', citationLabels.withdrawn));
+  }
+  for (const work of reader.querySelectorAll(`.later ${selector}`)) work.remove();
   if (reader.querySelector(selector)) clearReader();
   if (preview.querySelector(selector)) clearPreview();
 }
@@ -114,20 +120,32 @@ function citationLabel(link) {
   return relationLabels[link.relation] + place + post;
 }
 
-async function backlinks(article_id, panel, before = 0) {
-  const page = await api('article-relations', {article_id, before});
+async function backlinks(article_id, panel, relation = '', before = 0) {
+  const query = {article_id, before};
+  if (relation) query.relation = relation;
+  const page = await api('article-relations', query);
   if (!page) {
     removeArticle(article_id);
     return missingArticle;
   }
-  panel.replaceChildren(text('strong', '引用这篇文献的后文'));
+  const filters = text('div', '', 'row');
+  for (const [key, label] of Object.entries({'': '全部后文', ...relationLabels})) {
+    const button = socialButton(label, () => backlinks(article_id, panel, key));
+    button.value = key;
+    button.setAttribute('aria-pressed', String(key === relation));
+    filters.append(button);
+  }
+  panel.replaceChildren(text('strong', `直接引用 ${article_id} 的后文`), filters);
   for (const item of page.items) {
     const open = memberLink(item.title, `/library/${item.article_id}`, () => readArticle(item.article_id));
     const notes = item.citations.map(link => `[${link.number}] ${citationLabel(link)}`);
-    panel.append(open, text('small', `${item.article_id} · ${notes.join('；')}`));
+    const work = text('div', '');
+    work.dataset.article = item.article_id;
+    work.append(open, text('small', `${item.article_id} · ${notes.join('；')}`));
+    panel.append(work);
   }
   if (!page.items.length) panel.append(text('p', '这页没有在架的后文。'));
-  if (page.next_before) panel.append(socialButton('更早的后文', () => backlinks(article_id, panel, page.next_before)));
+  if (page.next_before) panel.append(socialButton('更早的后文', () => backlinks(article_id, panel, relation, page.next_before)));
   panel.scrollIntoView();
 }
 
@@ -150,6 +168,39 @@ async function readParagraph(link, panel) {
   panel.scrollIntoView();
 }
 
+function footnote(link) {
+  const {cite_id, number, paragraph} = link;
+  const note = text('section', '', 'footnote');
+  note.append(text('strong', `[${number}] ${relationLabels[link.relation]} · ${cite_id}`));
+  if (link.cite_post_status === 'published') {
+    const post = socialButton(`[${number}] 查看发言`, () => readDiscussion(link.cite_post_id, true));
+    post.classList.add('citedPost');
+    note.append(text('small', `发言 ${link.cite_post_id}`), post);
+  } else if (link.cite_post_id) {
+    removePost(link.cite_post_id);
+    note.append(text('small', `发言 ${link.cite_post_id} 已撤下`));
+  }
+  if (link.cite_status === 'withdrawn') {
+    removeArticle(cite_id);
+    note.append(text('small', citationLabels.withdrawn));
+    return note;
+  }
+  const source = text('div', '', 'source');
+  source.dataset.article = cite_id;
+  const open = memberLink(`查看来源 · ${link.source_title}`, `/library/${cite_id}`, () => readArticle(cite_id));
+  const actions = text('div', '', 'row');
+  const original = text('div', ''), later = text('div', '', 'later');
+  if (paragraph) {
+    const check = socialButton(`[${number}] 核对原段 · 第 ${paragraph} 段`, () => readParagraph(link, original));
+    check.classList.add('pinpoint');
+    actions.append(check);
+  }
+  actions.append(socialButton('查看修订', () => backlinks(cite_id, later, 'revision')));
+  source.append(open, text('small', `作者 ${link.source_author_id}`), actions, original, later);
+  note.append(source);
+  return note;
+}
+
 async function readArticle(article_id) {
   const path = `/library/${article_id}`;
   navigate(path, catalogueKey);
@@ -169,29 +220,10 @@ async function readArticle(article_id) {
   cite.onclick = () => editArticle(article_id);
   actions.append(cite, copyLink(path), discussButton(article_id));
   card.append(text('small', item.guest_readable ? '任何人都能凭链接阅读或保存。' : '复制链接不会开放游客阅读。'));
-  const later = text('div', '', 'later'), original = text('div', '');
+  const later = text('div', '', 'later');
   const follow = socialButton('查看后文', () => backlinks(article_id, later));
   follow.classList.add('backlinks');
   actions.append(follow);
-  for (const [i, link] of item.citations.entries()) {
-    const number = `[${i + 1}] `;
-    card.append(text('small', `${number}${link.cite_id} · ${citationLabel(link)} · ${citationLabels[link.cite_status]}`));
-    if (link.cite_post_status === 'published') {
-      const post = socialButton(number + '查看发言', () => readDiscussion(link.cite_post_id, true));
-      post.classList.add('citedPost');
-      actions.append(post);
-    } else if (link.cite_post_id) removePost(link.cite_post_id);
-    if (link.cite_status === 'withdrawn') {
-      removeArticle(link.cite_id);
-      continue;
-    }
-    if (link.paragraph) {
-      const check = socialButton(number + '核对原段', () => readParagraph(link, original));
-      check.classList.add('pinpoint');
-      actions.append(check);
-    }
-    actions.append(socialButton(number + '查看来源', () => readArticle(link.cite_id)));
-  }
   if (item.author === member) {
     actions.append(guestButton(item));
     actions.append(socialButton('撤下文献', () => {
@@ -203,7 +235,8 @@ async function readArticle(article_id) {
       });
     }));
   }
-  card.append(actions, original, later);
+  card.append(actions, later);
+  for (const link of item.citations) card.append(footnote(link));
   show(card);
 }
 $('findArticle').onsubmit = event => {

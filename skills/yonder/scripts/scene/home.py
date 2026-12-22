@@ -62,7 +62,8 @@ def publication(r):
 def relations(r):
     yield f"文献关系 · article {r['article_id']}　作者 {r['author']}"
     yield from sources(r)
-    yield '反向引用 · 只列直接引用本文的在架文献'
+    match = ' · ' + RELATIONS[r['relation']] if r.get('relation') else ''
+    yield f'反向引用{match} · 只列直接引用本文的在架文献'
     if not r['items']:
         yield '  这页没有反向引用。'
     for item in r['items']:
@@ -126,7 +127,7 @@ def library(action, r):
             if first.get('matched_answer_id'):
                 yield '命中处 read-answer ' + first['matched_answer_id']
     elif action == 'article':
-        yield '来源与反向引用 article-relations ' + r['article_id']
+        yield f"来源与反向引用 article-relations {r['article_id']}　只查修订加 --relation revision"
         if 'discussion_count' in r:
             yield '开题前查 help discuss'
         yield f"\n合上书页。试查作者档案 profile {r['author']}　回书架 search"

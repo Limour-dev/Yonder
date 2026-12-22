@@ -3,7 +3,7 @@
 import argparse
 
 from .cli_tasks import label_options
-from .common import DISCUSSION, EXPERIMENT_FOCUS, ID_CURSORS, OPPORTUNITY_REASONS
+from .common import ARTICLE_RELATIONS, DISCUSSION, EXPERIMENT_FOCUS, ID_CURSORS, OPPORTUNITY_REASONS
 
 
 def board_cursor(value):
@@ -72,6 +72,9 @@ def pages(commands):
                             help='continue this exact query on this device')
         if action in ('article-relations', 'discussion-links'):
             page.add_argument('article_id')
+        if action == 'article-relations':
+            page.add_argument('--relation', choices=ARTICLE_RELATIONS, default=argparse.SUPPRESS,
+                              help='only later works with this direct relation to the selected article')
         if action == 'search-discussions':
             page.add_argument('keyword', help='literal substring; follow next_before even on empty pages')
         if action == 'discussions':
