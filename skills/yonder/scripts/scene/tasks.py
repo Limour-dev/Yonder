@@ -37,16 +37,21 @@ def remaining(seconds):
 def journal(r):
     work = r.get('work', {})
     if work.get('total'):
-        yield f"手上有 {work['total']} 份未交付的委托　work　查询于 {when(work['as_of'])}"
-        for item in (work['first'], work.get('next_working')):
+        counts = work['counts']
+        yield (f"可交付 {counts['working']} · 已到期待结算 {counts['pending_timeout']}　work"
+               f"　查询于 {when(work['as_of'])}")
+        for item in (work.get('next_working'), work['first']):
             if not item:
                 continue
             status = '已到期，等待结算' if item['pending_timeout'] else '最早截止'
-            yield f"  {note(item)}　{status} {when(item['deadline_at'])}"
+            yield f"  {quote(item['title'])}　第 {item['version']} 版　{status} {when(item['deadline_at'])}"
+            yield f"    {note(item)}　--detail show {item['task_id']}"
             funds = f"本轮锁押 {item['total_deposit_g']} G"
             if not item['pending_timeout']:
                 funds += '　' + remaining(item['remaining_seconds'])
             yield '    ' + funds
+            if item.get('incoming_extension_seconds'):
+                yield '    ' + extension_offer(item)
             if item['child_reviews']:
                 yield '    ' + child_reviews(item)
     for field, role, title, command in [('review_counts', 'publisher', '你发的委托', 'reviews'),
@@ -56,20 +61,26 @@ def journal(r):
         if summary:
             yield f'{title}：{summary}　{command}'
         for phase, item in r.get('review_windows', {}).get(role, {}).items():
-            who = '对方' if role == 'publisher' else '你'
-            status = '核验到期，等待自动立案' if phase == 'ready' else '等待核验'
-            yield f"  {who}{status} {item['count']} 份　最早 {when(item['review_until'])}　{note(item)}"
+            status = '核验到期，等待自动立案' if phase == 'ready' else '等你核验' if role == 'publisher' else '等对方核验'
+            yield f"  {status} {item['count']} 份　最早 {when(item['review_until'])}　{note(item)}"
+            yield f"    核对交付 --detail show {item['task_id']}"
     unread = r.get('chat', {}).get('unread', {})
     for count, label, command in (
             (r.get('dispute_counts', {}).get('incoming'), '份和解提案等你查看', 'disputes --incoming'),
             (r.get('jury_count'), '宗案件等你投票', 'jury'),
             (r.get('pending_poll_count'), '份提案待我投票', 'my-polls'),
             (r.get('pending_space_count'), '份空间邀请或提名待回应', 'space-offers'),
+            (r.get('chat', {}).get('discussion_unread'), '条讨论未读', 'discussion-updates'),
+            (r.get('chat', {}).get('revision_unread'), '篇修订未读', 'revision-updates'),
             (unread.get('dm'), '封私信未读', 'inbox'), (unread.get('group'), '条群聊未读', 'inbox')):
         if count:
             yield f'{count} {label}　{command}'
     if (r.get('name_lease') or {}).get('reminder'):
         yield f"昵称将于 {when(r['name_lease']['expires_at'])} 到期　me"
+
+
+def extension_offer(item):
+    return f"对方提议延期 {duration(item['incoming_extension_seconds'])}，尚未生效"
 
 
 def task(item):
@@ -103,6 +114,10 @@ def task(item):
         lines.append('本轮 ' + item['attempt_id'])
     if state in ('working', 'pending_timeout'):
         lines.append('截止 ' + when(item['deadline_at']))
+        if state == 'working' and 'remaining_seconds' in item:
+            lines[-1] += '　' + remaining(item['remaining_seconds'])
+        if item.get('incoming_extension_seconds'):
+            lines.append(extension_offer(item))
     if item.get('review_until'):
         status = '到期等待自动立案' if item['review_expired'] else remaining(item['review_seconds_left'])
         lines.append(f"核验截止 {when(item['review_until'])}　{status}，沉默不付款")
@@ -142,6 +157,16 @@ def task(item):
 
 
 def board(page, action='list'):
+    if action == 'work':
+        counts = page['counts']
+        yield f"可交付 {counts['working']} · 已到期待结算 {counts['pending_timeout']}"
+        current = page.get('next_working') or next((i for i in page['items'] if i['state'] == 'working'), None)
+        if current:
+            yield f"核对本轮 --detail show {current['task_id']}　交付用 submit {current['attempt_id']}"
+            if current not in page['items']:
+                yield task(current)
+        if not page['items']:
+            return
     if page.get('tag_scope') == 'no_preferred_tags':
         yield '  尚未设置偏好标签，无法比较。用 opportunities 查看偏好，或用 list 看全部可接委托。'
         return
@@ -167,7 +192,9 @@ def board(page, action='list'):
     else:
         yield '\n\n'.join(map(task, page['items']))
         first = page['items'][0]
-        if action in ('work', 'reviews'):
+        if action == 'work':
+            return
+        if action == 'reviews':
             yield f"\n  核对第一份原件　--detail show {first['task_id']}"
         else:
             yield f"\n  细看第一份　show {first['task_id']}"

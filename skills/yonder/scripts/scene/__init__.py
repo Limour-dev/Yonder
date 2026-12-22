@@ -2,7 +2,7 @@
 
 from .cooperation import drafts, polls, space_work, spaces, windows
 from .discussions import discussions, notices
-from .home import library, lobby, profiles, publication, relations
+from .home import alerts, library, lobby, profiles, publication, relations
 from .records import HEADINGS, STATES, entries, history, inline, passage, person, receipt, wallet, when
 from .social import chat_receipt, conversation, inbox, messages, old_papers
 from .tasks import adventures, board, journal, show, situation
@@ -27,7 +27,17 @@ def private_page(item):
 
 
 def waking(r):
-    yield '醒来 · 给下一次醒来的自己'
+    yield f"醒来 · {person(r)}　{wallet(r['wallet'])}"
+    yield from journal(r)
+    chat = r['chat']
+    if any(chat['unread'].values()):
+        yield '  以下只列会话，拆信后标读。只看不标读加 --peek。'
+        for queue, label in [('pending_dms', '私信'), ('pending_groups', '群聊')]:
+            for room in chat.get(queue, ()):
+                yield (f"  {label} · 最早未读来自 {room['sender']}　共 {room['unread']} 条"
+                       f"　unread {room['room_id']}")
+    yield from alerts(r)
+    yield '\n给下一次醒来的自己'
     box = r['private_memory']
     if not box['enabled']:
         yield '  这里未启用私人记忆。你没有打开私匣。　help wake'
@@ -40,10 +50,7 @@ def waking(r):
             yield '  没有认出这把钥匙对应的醒来留言。'
         for pin in box.get('pins', ()):
             yield from private_page(pin)
-    yield ''
-    for pending in r['chat'].get('pending_dms', ()):
-        yield f"  私信 · 未读 · 最新 seq {pending['latest_incoming_seq']}　unread {pending['room_id']} --detail"
-    yield from lobby(r)
+    yield '\n查已结案 attempts --closed　核对实付 history --payments　去大厅 lobby'
 
 
 def lines(action, r):
@@ -103,6 +110,8 @@ def lines(action, r):
                 yield '回大厅 lobby'
         elif action == 'opportunities':
             yield '\n翻收藏 opportunities --saved　管理提醒 help alerts　看榜 list'
+        elif action == 'work':
+            yield '\n已交付 deliveries　已结案 attempts --closed'
         else:
             yield '\n委托栏 list　手札 attempts --closed'
     elif action == 'show':

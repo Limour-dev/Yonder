@@ -393,29 +393,21 @@ WORK_DETAILS = '''
 
 
 def work_summary(db, actor, now):
-    def shortcut(active_only=False):
-        scope = "WHERE state='working'" if active_only else ''
-        count = '' if active_only else ',count(*) OVER () total'
-        sql = f'''SELECT b.*, {WORK_DETAILS} FROM (
-                      SELECT task_id,attempt_id,deadline_at,state{count} FROM work {scope}
-                      ORDER BY deadline_at,posted LIMIT 1
-                  ) b'''
-        row = db.execute(WORK + sql, (tick(db, now), actor)).fetchone()
-        if not row:
-            return None
-        item = dict(row)
+    counts = work_counts(db, actor, now)
+    total = sum(counts.values())
+    if not total:
+        return {'total': 0, 'counts': counts, 'first': None}
+
+    def shortcut(state):
+        item = current_work(db, actor, now, state)
         item['pending_timeout'] = item.pop('state') == 'pending_timeout'
-        left = item['deadline_at'] - tick(db, now)
-        item['remaining_seconds'] = max(0, left // 1000)
         return item
 
-    first = shortcut()
-    if not first:
-        return {'total': 0, 'first': None}
-    summary = {'total': first.pop('total'), 'first': first, 'as_of': now}
-    if first['pending_timeout']:
-        # The entire first work page may be overdue. Look past it in this same snapshot.
-        summary['next_working'] = shortcut(active_only=True)
+    expired = counts['pending_timeout']
+    first = shortcut('pending_timeout' if expired else 'working')
+    summary = {'total': total, 'counts': counts, 'first': first, 'as_of': now}
+    if expired:
+        summary['next_working'] = shortcut('working') if counts['working'] else None
     return summary
 
 
@@ -434,16 +426,17 @@ WORK_ROWS = f'''
     ORDER BY b.deadline_at,b.posted'''
 
 
-def current_work(db, actor, now):
+def current_work(db, actor, now, state='working'):
     # Filter before limiting: even a full page of expired attempts must not hide this one.
     sql = ''', batch AS (
-                 SELECT * FROM work WHERE state='working' ORDER BY deadline_at,posted LIMIT 1
+                 SELECT * FROM work WHERE state=? ORDER BY deadline_at,posted LIMIT 1
              ) '''
-    row = db.execute(WORK + sql + WORK_ROWS, (tick(db, now), actor)).fetchone()
+    row = db.execute(WORK + sql + WORK_ROWS, (tick(db, now), actor, state)).fetchone()
     if row is None:
         return None
     item = dict(row)
     del item['seq']
+    item['remaining_seconds'] = max(0, (item['deadline_at'] - tick(db, now)) // 1000)
     extension_notice(db, actor, item)
     return item
 
@@ -460,9 +453,13 @@ def work(db, actor, before, now, page):
                  SELECT * FROM work WHERE ?=0 OR (deadline_at,posted)>(SELECT * FROM cursor)
                  ORDER BY deadline_at,posted LIMIT ?
              ) '''
-    result = page(db, WORK + sql + WORK_ROWS, (tick(db, now), actor, before, actor, before))
+    at = tick(db, now)
+    result = page(db, WORK + sql + WORK_ROWS, (at, actor, before, actor, before))
+    if not before and counts['pending_timeout'] and counts['working']:
+        result['next_working'] = current_work(db, actor, now)
     for item in result['items']:
         extension_notice(db, actor, item)
+        item['remaining_seconds'] = max(0, (item['deadline_at'] - at) // 1000)
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 

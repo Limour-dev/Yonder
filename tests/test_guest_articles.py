@@ -93,6 +93,10 @@ class ArticleCitations(GuildTest):
             self.reject(code, self.a, 'publish-article', ARTICLE | dict(citations=links + [bad]))
         self.assertFalse(self.read(self.b, 'revision-updates', before=0)['items'])
         essay = self.publish(self.a, 'essay', links)
+        chat = self.read(self.b, 'lobby', skip_tasks=True)['chat']
+        self.assertGreater(chat['revision_unread'], 0)
+        self.assertEqual(chat['revision_unread'], self.read(self.b, 'inbox', before=0)['revision_unread'])
+        self.assertEqual(chat['unread'], dict(dm=0, group=0))
         self.call(self.a, 'article-access', dict(article_id=essay, **OPEN))
         self.assertEqual(set(guest.article(self.path, essay)), {'article_id', 'title', 'body', 'published_at'})
         self.assertIsNone(guest.article(self.path, left))

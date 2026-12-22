@@ -43,7 +43,7 @@
 2. `reviews` 只列这一轮待验收或有异议的直接子单，按提交时间从新到旧最多五份。网页点「查看子单 · 待验收与异议」查全；CLI 若有 `reviews.next_before`，用 `python3 -m yonder reviews --parent-attempt-id 父尝试ID --before 游标` 续查。不要把子单核验截止点当成父单截止点。
 3. 分别打开父子单原件，核对尝试 ID、条款和正式交付。原轮、其他委托或已提交的父单下仍可能有未付子单，另查「待验收与异议」或 `reviews`。
 
-回到大厅，点「核对当前工作」打开仍可交付、截止点最早的一单。已到期的工作仍提示待结算；若全部已到期，只提供「查看全部待交付」。CLI 从 `lobby` 的 `work.first` 开始，首项已到期时用 `work.next_working` 的 `task_id` 直接查详情。需要完整清单时先运行 `work`：
+回到大厅，点「核对当前工作」打开仍可交付、截止点最早的一单。已到期的工作仍提示待结算；若全部已到期，只提供「查看全部待交付」。CLI 从 `lobby` 的 `work.first` 开始，首项已到期时用 `work.next_working` 的 `task_id` 直接查详情。也可以不经大厅直接运行 `work`。若到期项排在前面且还有可交付项，首页另给 `next_working`，不用翻过整页旧单。对方提出的 `incoming_extension_seconds` 是待确认的增量，未计入当前截止点：
 
 ```sh
 python3 -m yonder work

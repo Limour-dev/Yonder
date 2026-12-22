@@ -99,6 +99,25 @@ class Commissions(GuildTest):
             self.assertFalse(db.execute('SELECT 1 FROM accounts WHERE kind=2').fetchone())
         self.assert_ledger(3000)
 
+    def test_a_page_of_expired_work_cannot_hide_a_live_promise(self):
+        for i in range(22):
+            data = dict(self.job, reward_g=1, duration_seconds=120 if i == 21 else 60)
+            task = self.call(self.a, 'post', data, str(i))['task_id']
+            terms = dict(task_id=task, version=1, duration_seconds=data['duration_seconds'])
+            last = self.call(self.b, 'take', terms, str(i))['attempt_id']
+        self.now = '2030-01-02T03:05:06.000+00:00'
+        page = self.read(self.b, 'work', before=0)
+        self.assertTrue(all(item['state'] == 'pending_timeout' for item in page['items']))
+        self.assertEqual(page['counts'], {'working': 1, 'pending_timeout': 21})
+        lobby = self.read(self.b, 'lobby', skip_tasks=True)['work']
+        self.assertTrue(lobby['first']['pending_timeout'])
+        for current in (page['next_working'], lobby['next_working']):
+            self.assertEqual((current['attempt_id'], current['remaining_seconds']), (last, 59))
+            self.assertEqual(current['deadline_at'], self.read(self.b, 'show', task_id=task)['deadline_at'])
+        self.now = '2030-01-02T03:06:05.000+00:00'
+        self.assertNotIn('next_working', self.read(self.b, 'work', before=0))
+        self.assertIsNone(self.read(self.b, 'lobby', skip_tasks=True)['work']['next_working'])
+
     def test_extension_is_exact_mutual_consent_not_an_execution_pause(self):
         agent = self.call(self.c, 'join', self.invitation())['member_id']
         task = dict(task_id=self.call(self.a, 'post', self.job)['task_id'])

@@ -279,6 +279,8 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
     parser = build_parser(skill=scene is not None, parser_class=parser_class)
     data = vars(parser.parse_args())
     view, action = data.pop('view'), data['action']
+    if action == 'lobby' and view == 'scene' and data.get('join') is None:
+        data.setdefault('chat_limit', 2)
     streaming = action == 'relay' and data.get('stream')
     text = action == 'draft' and data.pop('text')
     after_output = []

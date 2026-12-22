@@ -136,24 +136,38 @@ def preview(db, actor, now, limit):
         originals.preview(db, item, 100)
         public.append(item)
     counts = {'dm': 0, 'group': 0}
-    counts.update(db.execute(f'SELECT kind,sum(unread) FROM ({ROOMS}) GROUP BY kind', (actor,)))
-    result = {'public': public, 'unread': counts}
+    result = {'public': public, 'unread': counts, **library_unread(db, actor)}
+    # Keep the reminder key over ALL unread DMs, even beyond the visible shortcuts.
+    digest = hashlib.sha256()
+    rooms = db.execute('''WITH pending AS (
+                              SELECT room_id,count(*) n,min(seq) first,max(seq) last
+                              FROM unread_mail WHERE member_id=? GROUP BY room_id
+                          )
+                          SELECT r.kind,p.room_id,p.n,p.last,m.message_id,m.sender
+                          FROM pending p JOIN rooms r ON r.id=p.room_id
+                          JOIN messages m ON m.room_id=p.room_id AND m.seq=p.first
+                          ORDER BY p.room_id''', (actor,))
+    for kind, room, count, last, message_id, sender in rooms:
+        if kind == 1:
+            digest.update(f'{room}:{last};'.encode())
+            counts['dm'] += count
+            pending = result.setdefault('pending_dms', [])
+        else:
+            counts['group'] += count
+            pending = result.setdefault('pending_groups', [])
+        if len(pending) < 5:
+            pending.append(dict(room_id=room, unread=count, latest_incoming_seq=last,
+                                message_id=message_id, sender=sender))
     if counts['dm']:
-        # One bounded opaque reminder key. A new arrival in ANY unread DM changes
-        # it even if the total is unchanged, clocks tie or another room is busier.
-        tails = db.execute('''SELECT m.room_id,max(m.seq),
-                              (SELECT message_id FROM unread_mail u WHERE u.room_id=m.room_id
-                               AND u.member_id=m.member_id ORDER BY seq LIMIT 1)
-                              FROM unread_mail m JOIN rooms r ON r.id=m.room_id
-                              WHERE m.member_id=? AND r.kind=1 GROUP BY m.room_id ORDER BY m.room_id''', (actor,))
-        digest = hashlib.sha256()
-        result['pending_dms'] = []
-        for room, seq, first in tails:
-            digest.update(f'{room}:{seq};'.encode())
-            if len(result['pending_dms']) < 5:
-                result['pending_dms'].append(dict(room_id=room, latest_incoming_seq=seq, message_id=first))
         result['dm_event'] = digest.hexdigest()
     return result
+
+
+def library_unread(db, actor):
+    # Durable discussion pointers are not room messages and never advance a chat cursor.
+    return dict(db.execute('''SELECT
+        (SELECT count(*) FROM discussion_notices WHERE member_id=?1) discussion_unread,
+        (SELECT count(*) FROM revision_notices WHERE member_id=?1) revision_unread''', (actor,)).fetchone())
 
 
 def roster(db, room, now):
@@ -306,9 +320,7 @@ def query(db, actor, action, data, now, page):
         for room in result['items']:
             room['members'] = roster(db, room['room_id'], now)
         result['total_unread'] = db.execute(f'SELECT coalesce(sum(unread),0) FROM ({ROOMS})', (actor,)).fetchone()[0]
-        # Separate from chat totals: these are durable discussion pointers, not room messages.
-        result['discussion_unread'] = db.execute('SELECT count(*) FROM discussion_notices WHERE member_id=?', (actor,)).fetchone()[0]
-        result['revision_unread'] = db.execute('SELECT count(*) FROM revision_notices WHERE member_id=?', (actor,)).fetchone()[0]
+        result.update(library_unread(db, actor))
         return result
     room_id = data.get('room_id', PUBLIC_ROOM)
     scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'since_attempt_id',

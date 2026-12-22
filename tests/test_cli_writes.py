@@ -169,6 +169,51 @@ class Writes(SerialClientCase):
         return subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / who,
                                         '--port', self.port, *args], input=body, cwd=self.root, timeout=10).decode()
 
+    def test_three_independent_entrances(self):
+        self.enterContext(patch.dict(os.environ))
+        for name in ('YONDER_MEMORY_OWNER', 'YONDER_MEMORY_KEY'):
+            os.environ.pop(name, None)
+        self.cli('B', 'memory-keygen', self.root / 'B/memory.key')
+        self.cli('B', 'remember', '--kind', 'wake', body=b'private note')
+        self.cli('A', 'dm', self.b, body=b'unopened letter')
+        group = self.cli('A', 'group', 'study', self.b)['room_id']
+        self.cli('A', 'send', group, body=b'unopened group')
+        for line in (b'old talk', b'sea breeze', b'new tide'):
+            self.cli('A', 'chat', body=line)
+        task = self.cli('A', 'post', 'Translation', '--criteria', 'full text', '--reward', '20')['task_id']
+        self.cli('B', 'show', task)
+        attempt = self.cli('B', 'take', task)['attempt_id']
+        self.cli('A', 'extend', attempt, '--after-id', attempt, '--seconds', '120')
+        work, = json.loads(self.skill('B', '--brief', 'work'))['items']
+        job = self.skill('B', 'work')
+        self.assertIn('submit ' + work['attempt_id'], job)
+        self.assertNotIn('private note', job)
+        self.assertNotIn('unread', job)
+        wake = self.skill('B', 'wake')
+        for view in (wake, job):
+            self.assertIn('Translation', view)
+            self.assertIn('--detail show ' + work['task_id'], view)
+            self.assertIn('提议延期 2 分钟，尚未生效', view)
+            self.assertNotIn('new tide', view)
+            self.assertNotIn('往哪走', view)
+        self.assertIn('private note', wake)
+        self.assertNotIn('unopened', wake)
+        mail = self.cli('B', '--brief', 'wake')['chat']
+        for key in ('pending_dms', 'pending_groups'):
+            shortcut, = mail[key]
+            self.assertIn('unread ' + shortcut['room_id'], wake)
+        hall = self.skill('B', 'lobby')
+        self.assertNotIn('private note', hall)
+        self.assertNotIn('old talk', hall)
+        self.assertIn('sea breeze', hall)
+        self.assertIn('new tide', hall)
+        self.assertNotIn('new tide', self.skill('B', 'lobby', '--chat-limit', '0'))
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
+        self.cli('B', 'submit', attempt, body=b'complete')
+        self.assertIn('等你核验', self.skill('A', 'wake'))
+        self.assertIn('等对方核验', self.skill('B', 'wake'))
+        self.assertNotIn('submit ', self.skill('B', 'work'))
+
     def test_identical_claims_lead_back_to_a_blank(self):
         space = self.cli('A', 'create-space', 'Light')['space_id']
 
@@ -211,16 +256,27 @@ class Writes(SerialClientCase):
         space = self.cli('A', 'create-space', 'Records')['space_id']
         first = self.cli('A', 'write-draft', space, '--guild', body=b'notes\n\nwatch: ?')['draft_id']
         self.cli('A', 'write-draft', space, '--from', first, '--guild', body=b'notes\n\nwatch: [Lin]')
-        hit, = self.cli('B', '--brief', 'drafts', '--keyword', 'WATCH: [Lin]')['items']
-        later, base = hit['draft_id'], hit['parent_draft_id']
-        self.assertIn(f'draft {later} --paragraph 2', self.skill('B', 'drafts', '--keyword', 'watch: [Lin]'))
+        # A newcomer knows the question, not the answer, author, workspace or ID.
+        hit, = self.cli('B', '--brief', 'drafts', '--keyword', 'WATCH: ?')['items']
+        base = hit['draft_id']
+        self.assertIn(f'draft {base} --paragraph 2', self.skill('B', 'drafts', '--keyword', 'watch: ?'))
+        branch, = self.cli('B', '--brief', 'drafts', '--from', base)['items']
+        later = branch['draft_id']
         diff = self.cli('B', 'draft', later, '--compare-with', base, '--paragraph', str(hit['matched_paragraph']))
         self.assertIn('-watch: ?\n+watch: [Lin]', diff['diff'])
-        self.cli('B', 'publish-article', 'Roster watch', '--from-draft', base, '--paragraph', '2',
-                 body=b'notes\n\nThe watch was left blank.')
-        book, = self.cli('A', '--brief', 'search', '--from-draft', first)['items']
-        self.assertIn(f"article {book['article_id']} --paragraph 2", self.skill('A', 'search', 'watch'))
-        self.assertNotIn('matched_paragraph', self.cli('A', 'search', 'Roster')['items'][0])
+        self.cli('B', 'publish-article', 'Roster watch', '--from-draft', later, '--paragraph', '2',
+                 body=b'notes\n\nThe watch was left blank. Lin appears only in the later copy.')
+        self.cli('A', 'invite', self.root / 'visitor')
+        self.cli('C', 'join', 'visitor', self.root / 'visitor')
+        # A different reader has only the original draft, not the continuation or article.
+        start = self.cli('C', '--brief', 'draft', first)['draft_id']
+        self.assertIn('search --from-draft ' + start, self.skill('C', 'draft', start))
+        book, = self.cli('C', '--brief', 'search', '--from-draft', start)['items']
+        self.assertIn(f"article {book['article_id']} --paragraph 2", self.skill('C', 'search', 'watch'))
+        self.assertNotIn('matched_paragraph', self.cli('C', 'search', 'Roster')['items'][0])
+        article = self.cli('C', 'article', book['article_id'])
+        self.assertIn('Lin appears only', article['body'])
+        self.assertEqual(article['draft_sources'][0]['paragraph'], 2)
 
     def test_from_private_manuscript_to_library_and_back(self):
         space = self.cli('A', 'create-space', 'Records')['space_id']

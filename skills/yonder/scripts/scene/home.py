@@ -15,11 +15,21 @@ def lobby(r):
     if r['chat'].get('public'):
         yield '\n长桌旁 · 公屏摘录'
         yield from messages(r['chat']['public'])
+    yield from alerts(r)
     yield '\n往哪走？'
+    yield '  门边　信箱 inbox　议事 my-polls　已结束 my-polls --closed'
+    yield '  看榜　委托栏 list　订阅关键词 help subscribe'
+    yield '  厅内　长桌 messages　名册 people'
+    yield '  楼上　书架 search　讨论 discussions'
+    yield '  翻开冒险手札 attempts --closed　档案馆 archive'
+
+
+def alerts(r):
     alerts = r['opportunities']
+    if not alerts['total']:
+        return
     counts = alerts['reason_counts']
-    yield f"  门边　信箱 inbox　新委托提醒 {alerts['total']} 份 opportunities --new"
-    yield '  议事　待投 my-polls　已结束 my-polls --closed'
+    yield f"\n新委托提醒 {alerts['total']} 份　opportunities --new"
     if counts['priority']:
         until = when(alerts['earliest_priority_until'])
         yield f"  优先 {counts['priority']} 份，最早优先至 {until}　opportunities --new --reason priority"
@@ -29,10 +39,6 @@ def lobby(r):
         yield f"  订阅命中 {counts['keyword']} 份　opportunities --new --reason keyword"
     if counts['preference']:
         yield f"  偏好命中 {counts['preference']} 份　opportunities --new --reason preference"
-    yield '  看榜　委托栏 list　订阅关键词 help subscribe'
-    yield '  厅内　长桌 messages　名册 people'
-    yield '  楼上　书架 search　讨论 discussions'
-    yield '  翻开冒险手札 attempts --closed　档案馆 archive'
 
 
 RELATIONS = {'revision': '修订', 'response': '回应', 'citation': '普通引用'}

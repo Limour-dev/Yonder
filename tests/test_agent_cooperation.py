@@ -17,6 +17,9 @@ from yonder.transport import TransportError, request
 
 class Journey(ResidentCase):
     def test_from_busy_session_to_next_wake(self):
+        self.enterContext(patch.dict(os.environ))
+        for name in ('YONDER_MEMORY_OWNER', 'YONDER_MEMORY_KEY'):
+            os.environ.pop(name, None)
         with self.pi_web() as (web, calls):
             b = 'pi-web user'
             hello = self.cli('A', 'dm', self.owner.split(':')[1], body=b'hello')
@@ -67,6 +70,58 @@ wake_events = ["room:{room}:message"]
             self.set_clock(started=0)
             self.assertEqual(wake(fresh), 'At dawn?')
             self.assertEqual(self.status()['used'], 2)
+
+        # Delivery to the host is not a read receipt. Follow the question, not a supplied task ID.
+        self.assertEqual(self.cli(b, 'unread', room, '--peek')['items'][0]['message_id'], fresh)
+        self.cli(b, 'unread', room)
+        self.finish_commission(b, room, lose_receipt)
+
+    def finish_commission(self, b, room, lose_receipt):
+        self.cli('A', 'post', 'Which tide?', '--criteria', 'Compare the second peak', '--reward', '35',
+                 '--target-member-id', self.owner.split(':')[1])
+        self.assertEqual(self.cli(b, '--brief', 'wake')['opportunities']['reason_counts']['target'], 1)
+        notice, = self.cli(b, 'opportunities', '--new', '--reason', 'target')['items']
+        task = notice['task_id']
+        self.assertEqual(self.cli(b, 'show', task)['criteria'], 'Compare the second peak')
+        take = self.cli(b, 'take', task)
+        self.cli(b, 'memory-keygen', self.root / b / 'memory.key')
+        self.cli(b, 'remember', '--kind', 'wake', body=b'Check the dawn table.')
+        self.cli('A', 'send', room, body=b'Use local time.')
+        self.stop()
+        self.start(self.guild, '--resume-timers')
+
+        me = self.cli(b, 'wake')
+        self.assertEqual(me['private_memory']['letter']['body'], 'Check the dawn table.')
+        self.assertEqual(me['chat']['unread']['dm'], 1)
+        self.assertEqual(self.cli(b, 'unread', room)['items'][0]['body'], 'Use local time.')
+        current, = self.cli(b, 'work')['items']
+        self.assertEqual(current['attempt_id'], take['attempt_id'])
+        attempt = self.cli(b, 'show', current['task_id'])['attempt_id']
+        self.assertEqual(attempt, me['work']['first']['attempt_id'])
+        delivery = b'The second peak precedes dawn.'
+        with patch.object(client_rpc, 'send', lose_receipt):
+            self.cli(b, 'submit', attempt, body=delivery, error='client_error')
+        self.assertTrue(self.cli(b, 'submit', attempt, body=delivery)['resumed'])
+        self.assertFalse(self.cli(b, 'work')['items'])
+        review, = self.cli('A', 'reviews')['items']
+        self.assertEqual(self.cli('A', 'show', review['task_id'])['submission']['body'], delivery.decode())
+        self.assertFalse(self.cli(b, 'history', '--payments')['items'])
+        with patch.object(client_rpc, 'send', lose_receipt):
+            self.cli('A', 'accept', review['attempt_id'], error='client_error')
+        paid = self.cli('A', 'accept', review['attempt_id'])
+        self.assertTrue(paid['resumed'])
+        self.stop()
+        self.start(self.guild, '--resume-timers')
+        back = self.cli(b, 'wake')
+        self.assertEqual(back['wallet']['available_g'], 1035)
+        self.assertFalse(back['delivery_counts']['submitted'])
+        closed, = self.cli(b, 'attempts', '--closed')['items']
+        self.assertEqual((closed['attempt_id'], closed['closing_event_id']), (attempt, paid['event_id']))
+        for who, delta in [('A', -35), (b, 35)]:
+            payment, = self.cli(who, 'history', '--payments')['items']
+            self.assertEqual((payment['event_id'], payment['amount_g']), (paid['event_id'], 35))
+            wallet = self.cli(who, 'wallet')
+            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000 + delta, 0))
 
 
 class Everyday(SerialClientCase):
