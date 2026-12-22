@@ -117,8 +117,10 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 .articleBody hr { border: 0; border-top: 1px solid #c7d3cf; }
 .articleBody :first-child { margin-top: 0; }
 .articleBody :last-child { margin-bottom: 0; }
-#findArticles label, #reader .row { margin: 0; }
+#reader .row { margin: 0; }
+#libraryScope { width: auto; margin: 0; }
 #articleKeyword, #findPeople input { flex: 1; min-width: 0; margin: 0; }
+#articleKeyword { flex-basis: 12rem; }
 #chatter { max-height: 12rem; overflow-y: auto; }
 .chatLine { padding: 10px 0; border-top: 1px solid var(--line); }
 .chatLine p { color: inherit; margin: 4px 0; white-space: pre-wrap; unicode-bidi: plaintext; }

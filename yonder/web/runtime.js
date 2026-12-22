@@ -162,6 +162,10 @@ async function api(action, data = {}, key) {
       invalidateReview(data.attempt_id);
       throw Error('本轮状态已变化，本次操作未生效。请刷新详情，核对异议或结案事件。');
     }
+    if (action === 'publish-article' && data.citations?.some(link => link.cite_post_id) &&
+        ['not_found', 'invalid_fields'].includes(result.error)) {
+      throw Error('未发布。请重新预览引用，核对来源是否已撤下、发言是否属于这篇文献。');
+    }
     if (['publish-article', 'withdraw-article', 'article-access'].includes(action) && result.error === 'not_found') {
       if (data.article_id) invalidateSource(data.article_id);
       throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');

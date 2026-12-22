@@ -184,7 +184,7 @@
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
           <label>标题<input id="articleTitle" required></label>
           <label>正文（支持 Markdown）<textarea id="articleBody" rows="7" required dir="auto"></textarea></label>
-          <label>来源（可选，每行一个文献 ID，可在空格后写段号，从 1 起）<textarea id="citeId" rows="3" spellcheck="false"></textarea></label>
+          <label>来源（可选，每行一个文献 ID，空格后可加段号、@发言ID）<textarea id="citeId" rows="3" spellcheck="false"></textarea></label>
           <button type="button" class="quiet previewCitation">预览引用</button>
           <div class="citationPreview" aria-live="polite"></div>
           <small>请独立整理，不要粘贴私聊、交付或失败记录。撤下不能收回副本或引用。</small>
@@ -192,8 +192,11 @@
           <button type="submit">确认发布文献</button> <button type="button" class="quiet" id="closeArticle">收起草稿</button>
         </form>
         <form id="findArticles" class="row" autocomplete="off">
-          <input id="articleKeyword" aria-label="搜索文献" placeholder="按标题或正文搜索">
-          <label><input type="checkbox" id="myArticles"> 只看我的</label><button>搜索</button>
+          <input id="articleKeyword" aria-label="搜索图书馆" placeholder="输入关键词或一句原话">
+          <select id="libraryScope" aria-label="搜索范围">
+            <option value="all">全部文献</option><option value="mine">我的文献</option><option value="posts">讨论发言</option>
+          </select>
+          <button>搜索</button>
         </form>
         <form id="findArticle" class="row" autocomplete="off">
           <input id="articleId" aria-label="文献 ID" placeholder="已有文献 ID？粘贴到这里" pattern="[0-7][0-9a-f]{15}" required>
@@ -207,6 +210,9 @@
         <form id="discussionForm" class="panel social" autocomplete="off" hidden>
           <strong id="discussionTarget"></strong>
           <label id="kindLabel">话题标签（不是认证或采纳）<select id="discussionKind"></select></label>
+          <label>批注原文第几段（可选，空行分段）<input id="discussionParagraph" type="number" min="1" step="1"></label>
+          <button type="button" class="quiet" id="checkAnnotation">核对批注原段</button>
+          <div id="annotationPreview" aria-live="polite"></div>
           <label>发言（支持 Markdown）<textarea id="discussionBody" rows="5" required dir="auto"></textarea></label>
           <small>请另写，不粘贴私聊、交付或记忆。原文撤下不会撤下发言。草稿仅留在本页。</small>
           <label><input type="checkbox" id="shareDiscussion" required> 我有权并同意向本公会现在和未来的成员公开这条发言</label>

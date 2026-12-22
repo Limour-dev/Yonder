@@ -11,7 +11,7 @@ export async function shareLessons({click, check, evaluate, cli}) {
   assert.deepEqual(cli(['search']).items, []);
   await click('#shareArticle');
   await click('#articleForm button[type=submit]');
-  await check(`q('articleForm').hidden && q('myArticles').checked && !q('articles').querySelector('img')`);
+  await check(`q('articleForm').hidden && q('libraryScope').value === 'mine' && !q('articles').querySelector('img')`);
   await click('#invite');
   const newcomer = (await evaluate(`q('issuedCode').value`)).value;
   await click('#issued button:last-child');
@@ -27,8 +27,7 @@ export async function shareLessons({click, check, evaluate, cli}) {
   for (const keyword of ['协调世界时', '已核对译名']) {
     assert.deepEqual(cli(['search', keyword], '', 'D').items, []);
   }
-  await click('#myArticles');
-  await evaluate(`q('articleKeyword').value = '10:00'`);
+  await evaluate(`q('libraryScope').value = 'all'; q('articleKeyword').value = '10:00'`);
   await click('#findArticles button');
   await check(`q('articles').textContent.includes('核对第 2 段')`);
   await click('#articles button:last-child');

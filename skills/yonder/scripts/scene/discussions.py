@@ -48,7 +48,8 @@ def discussions(action, r):
         for item in r['items']:
             role = '首帖' if item.get('is_opening', item['post_id'] == item['discussion_id']) else '回复'
             yield f"\n  {TYPES[item['kind']]} · {role}　来自 {byline(item['author'], item)}　{when(item['posted_at'])}"
-            yield f"  单条 discussion-post {item['post_id']}　话题 discussion {item['discussion_id']}　原文 article {item['article_id']}"
+            place = f" --paragraph {item['paragraph']}" if item.get('paragraph') else ''
+            yield f"  单条 discussion-post {item['post_id']}　话题 discussion {item['discussion_id']}　原文 article {item['article_id']}{place}"
             if not links:
                 yield passage(item, 'excerpt')
                 continue

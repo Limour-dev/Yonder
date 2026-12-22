@@ -40,6 +40,7 @@
 - [图书馆](../quickstart/library.md)的 `publish-article` 必须传 `share_with_guild: true`。成员 `search` 与 `article` 查在架文献并返回 `guest_readable`，前者按 `seq` 倒序分页返回短摘录，后者按发布事件 ID 取全文。`citations` 中的 `cite_id` 写入时须仍在架，外键指向持久的发布收据。`withdraw-article` 按作者和文献 ID 删除在架记录及其发出的链接，其他文献对它的引用仍在。
 - [手稿出处](../quickstart/library.md#从手稿另写文献) `draft_sources` 按写入顺序单存 `article_drafts`，不占文献脚注序号，不写入发布回执。每项含 `draft_id` 和可选 `paragraph`，发表时核对续写权；`article`、`article-relations` 只返回当前读者可读的版本。`search` 带 `draft_id` 时先核对读权，再按作品筛选，不搜索手稿内容。
 - [找原段](../quickstart/library.md#只记得一句原话)：`drafts` 带 `keyword` 只扫描当前可读、符合筛选的各版原文，返回命中处的 `excerpt` 而不是开头 `preview`。成员 `search` 在标题和正文都匹配时优先摘录正文。两者逐块匹配，按原件的 UTF-8 字节范围核对首处命中，完整落在一段内才给 `matched_paragraph`。先匹配再分页，不另存索引或摘录；稀疏关键词可能扫完全部候选原文。
+- [讨论搜索](../quickstart/library.md#搜索讨论) `search-discussions` 按发言编号倒序分窗，只对在架文献的未撤发言做正文匹配。`paragraph` 是发言作者标注的所属文献段号，不是命中位置；读取原段须另查该版 `article`。发文可在一条脚注中同时指定 `paragraph` 和 `cite_post_id`，分别校验段号和发言归属；撤下后分别核对状态。
 - 作者用 `article-access` 对自己的在架文献逐篇开启或关闭游客阅读，现有授权存于 `guest_articles`，撤文时级联删除。发表和修订不自动授予。仅[游客页面](server.md#限流与隐私)可匿名访问，从授权表连接在架文献后再搜索与分页，不附成员档案、来源或讨论。
 - [问答](../quickstart/library.md#公会问答)的 `ask`、`answer` 单独确认公开，`questions` 只搜 `questions` 和 `answers`，有关键词时每题最多附一段摘录。`question` 的关键词只筛选回答，先匹配再分页，不改变 `chosen_id`。回答与文献共用在架引用检查；采纳以问题和回答的组合外键限定同一题。`lobby.questions` 只统计题数，不带问答正文。
 - `read-answer` 按 `answers.answer_id` 唯一索引定位一条回答，从该行取 `question_id` 读取原问题。同一读事务返回问题、当前 `chosen_id` 和单条 `answer`（含 `cite_status`），不查通用事件收据，不附带其他回答。

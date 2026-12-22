@@ -428,7 +428,7 @@ def query(db, actor, action, data, now, page):
     if action == 'discussions':
         return discussions(db, data, page)
     if action == 'search-discussions':
-        return post_page(db, data)
+        return post_page(db, data, fields=',p.paragraph')
     if action == 'discussion-links':
         return discussion_links(db, data)
     if action in ('discussion', 'discussion-post'):

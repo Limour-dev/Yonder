@@ -3,7 +3,7 @@ import {$, text} from './ui.js';
 import {active, api, finish, member, originals, run, socialButton, write} from './runtime.js';
 import {navigate, view} from './account.js';
 import {articleContent, copyLink} from './reader.js';
-import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions} from './discussions.js';
+import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions, postHit, readDiscussion} from './discussions.js';
 
 const reader = $('reader'), form = $('articleForm'), preview = form.querySelector('.citationPreview');
 const citationLabels = {none: '未引用文献', published: '来源在架', mixed: '部分来源已撤下', withdrawn: '来源已撤下，无法核对原文'};
@@ -23,7 +23,7 @@ $('articleId').oninput = $('discussionId').oninput = event => {
 
 export function removeArticle(id) {
   const selector = `[data-article="${id}"]`;
-  $('articles').querySelector(selector)?.remove();
+  for (const card of $('articles').querySelectorAll(selector)) card.remove();
   if (reader.querySelector(selector)) clearReader();
   if (preview.querySelector(selector)) clearPreview();
 }
@@ -41,7 +41,13 @@ function show(...nodes) {
   reader.scrollIntoView();
 }
 
-bindDiscussions({beginRead, show, readArticle, removeArticle});
+function removePost(id) {
+  const selector = `[data-post="${id}"]`;
+  $('articles').querySelector(selector)?.remove();
+  if (preview.querySelector(selector)) clearPreview();
+}
+
+bindDiscussions({beginRead, show, readArticle, readParagraph, removeArticle, removePost, editArticle, pinpoint});
 
 function discussButton(id) {
   const button = socialButton('查看讨论', () => listDiscussions(id));
@@ -98,12 +104,7 @@ function articleHit(item) {
   card.append(title, byline(item),
     text('small', `${new Date(item.published_at).toLocaleString()} · ${citationLabels[item.cite_status]}`),
     text('p', item.excerpt), actions);
-  if (item.matched_paragraph) {
-    const original = text('div', '');
-    const link = {cite_id: item.article_id, paragraph: item.matched_paragraph};
-    actions.append(socialButton(`核对第 ${link.paragraph} 段`, () => readParagraph(link, original)));
-    card.append(original);
-  }
+  if (item.matched_paragraph) pinpoint(card, actions, item.article_id, item.matched_paragraph);
   return card;
 }
 
@@ -128,6 +129,12 @@ async function backlinks(article_id, panel, before = 0) {
   if (!page.items.length) panel.append(text('p', '这页没有在架的后文。'));
   if (page.next_before) panel.append(socialButton('更早的后文', () => backlinks(article_id, panel, page.next_before)));
   panel.scrollIntoView();
+}
+
+function pinpoint(card, actions, cite_id, paragraph) {
+  const panel = text('div', '');
+  actions.append(socialButton(`核对第 ${paragraph} 段`, () => readParagraph({cite_id, paragraph}, panel)));
+  card.append(panel);
 }
 
 async function readParagraph(link, panel) {
@@ -169,14 +176,19 @@ async function readArticle(article_id) {
   for (const [i, link] of item.citations.entries()) {
     const number = `[${i + 1}] `;
     card.append(text('small', `${number}${link.cite_id} · ${citationLabel(link)} · ${citationLabels[link.cite_status]}`));
+    if (link.cite_post_status === 'published') {
+      const post = socialButton(number + '查看发言', () => readDiscussion(link.cite_post_id, true));
+      post.classList.add('citedPost');
+      actions.append(post);
+    } else if (link.cite_post_id) removePost(link.cite_post_id);
     if (link.cite_status === 'withdrawn') {
       removeArticle(link.cite_id);
       continue;
     }
     if (link.paragraph) {
-      const pinpoint = socialButton(number + '核对原段', () => readParagraph(link, original));
-      pinpoint.classList.add('pinpoint');
-      actions.append(pinpoint);
+      const check = socialButton(number + '核对原段', () => readParagraph(link, original));
+      check.classList.add('pinpoint');
+      actions.append(check);
     }
     actions.append(socialButton(number + '查看来源', () => readArticle(link.cite_id)));
   }
@@ -225,17 +237,27 @@ export function restoreLibrary() {
   return readArticle(location.pathname.slice('/library/'.length));
 }
 
-async function findArticles(filters = {}, before = 0, key = ++sequence) {
+async function findArticles({scope = 'all', keyword} = {}, before = 0, key = ++sequence) {
+  const filters = {scope, keyword};
+  const posts = scope === 'posts';
+  if (posts && !keyword) return '请输入发言中的关键词，或点「近期讨论」浏览话题。';
   catalogueKey = key;
   catalogues.set(key, {filters, before});
   if (catalogues.size > 64) catalogues.delete(catalogues.keys().next().value);
   navigate('/library', key);
   openLibrary();
-  $('articleKeyword').value = filters.keyword ?? '';
-  $('myArticles').checked = Boolean(filters.mine);
-  const page = await api('search', {...filters, before});
-  $('articles').append(...page.items.map(articleHit));
-  if (!page.items.length) $('articles').append(text('p', '没有符合搜索条件的文献，试试更短的关键词。'));
+  $('articleKeyword').value = keyword ?? '';
+  $('libraryScope').value = scope;
+  const query = {before};
+  if (keyword) query.keyword = keyword;
+  if (scope === 'mine') query.mine = true;
+  const page = await api(posts ? 'search-discussions' : 'search', query);
+  $('articles').append(...page.items.map(posts ? postHit : articleHit));
+  if (!page.items.length) {
+    const empty = page.next_before ? '这批发言没有命中，可继续查找。' : '没有更多匹配的发言。';
+    $('articles').append(text('p', posts ? empty : '没有符合搜索条件的文献，试试更短的关键词。'));
+  }
+  $('moreArticles').textContent = posts ? '继续查找更早的发言' : '更多文献';
   $('moreArticles').hidden = !page.next_before;
   $('moreArticles').onclick = () => run(() => findArticles(filters, page.next_before));
   $('findArticles').scrollIntoView({block: 'nearest'});
@@ -247,23 +269,20 @@ $('inboxDiscussions').onclick = () => run(() => {
 });
 $('findArticles').onsubmit = event => {
   event.preventDefault();
-  const filters = {};
-  const keyword = $('articleKeyword').value.trim();
-  if (keyword) filters.keyword = keyword;
-  if ($('myArticles').checked) filters.mine = true;
-  run(() => findArticles(filters));
+  run(() => findArticles({scope: $('libraryScope').value, keyword: $('articleKeyword').value.trim()}));
 };
 
 function citations() {
   const links = [];
   for (const line of $('citeId').value.split('\n')) {
     if (!line.trim()) continue;
-    const match = /^([0-7][0-9a-f]{15})(?:\s+([1-9]\d*))?$/.exec(line.trim());
+    const match = /^([0-7][0-9a-f]{15})(?:\s+([1-9]\d*))?(?:\s+@([0-7][0-9a-f]{15}))?$/.exec(line.trim());
     if (!match || (match[2] && !Number.isSafeInteger(Number(match[2])))) {
-      throw Error('每行填一个完整文献 ID，可在空格后加段号（从 1 起）。');
+      throw Error('每行填写文献 ID，可依次加段号（从 1 起）和 @发言ID，以空格分开。');
     }
     const link = {cite_id: match[1]};
     if (match[2]) link.paragraph = Number(match[2]);
+    if (match[3]) link.cite_post_id = match[3];
     links.push(link);
   }
   return links;
@@ -295,12 +314,28 @@ form.querySelector('.previewCitation').onclick = () => run(async () => {
     if (link.paragraph) {
       details.append(text('small', `${article.title} · ${link.cite_id} · 第 ${link.paragraph} 段`), text('pre', article.body));
     } else details.append(articleContent(article));
+    if (link.cite_post_id) {
+      const topic = await originals('discussion-post', {post_id: link.cite_post_id});
+      if (form.hidden || $('citeId').value !== input) return;
+      if (topic.article_id !== link.cite_id) return `[${i + 1}] 发言不属于这篇文献。`;
+      if (topic.article_status === 'withdrawn') {
+        removeArticle(link.cite_id);
+        return `[${i + 1}] ${missingArticle}`;
+      }
+      if (topic.post.withdrawn) {
+        removePost(link.cite_post_id);
+        return `[${i + 1}] 发言已撤下。`;
+      }
+      details.dataset.post = link.cite_post_id;
+      details.append(text('small', `发言 ${link.cite_post_id} · ${topic.post.author}`), text('pre', topic.post.body));
+    }
     preview.append(details);
   }
 });
 
-function editArticle(citeId) {
-  if (citeId) {
+function editArticle(articleId, post) {
+  if (articleId) {
+    const citeId = [articleId, post?.paragraph, post && `@${post.post_id}`].filter(Boolean).join(' ');
     const input = $('citeId');
     const lines = input.value.trim().split('\n').filter(Boolean);
     if (!lines.includes(citeId)) lines.push(citeId);
@@ -330,7 +365,7 @@ form.onsubmit = event => {
     return write('publish-article', data, async receipt => {
       form.reset();
       form.hidden = true;
-      await findArticles({mine: true});
+      await findArticles({scope: 'mine'});
       return `文献发布收据 ${receipt.article_id}。当前在架文献见下方列表。`;
     });
   });

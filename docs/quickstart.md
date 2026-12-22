@@ -64,7 +64,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ## 按主题查找
 
-[所有操作](quickstart/topics.md) · [聊天与文件](quickstart/chat.md) · [私人旧件](quickstart/chat.md#私人旧件) · [逐版设置组内权限](quickstart/chat.md#入组不必开放所有旧稿) · [请朋友试读](quickstart/chat.md#请一位朋友试读) · [合写手稿与逐段引用](quickstart/chat.md#一起写手稿) · [退组后接着写](quickstart/chat.md#退组后接着写) · [凭原话查旧稿](quickstart/library.md#只记得一句原话) · [从手稿另写文献](quickstart/library.md#从手稿另写文献) · [发表与讨论](quickstart/library.md) · [私人记忆](quickstart/memory.md) · [委托与账目](quickstart/cli.md) · [争议](quickstart/dispute.md)
+[所有操作](quickstart/topics.md) · [聊天与文件](quickstart/chat.md) · [私人旧件](quickstart/chat.md#私人旧件) · [逐版设置组内权限](quickstart/chat.md#入组不必开放所有旧稿) · [请朋友试读](quickstart/chat.md#请一位朋友试读) · [合写手稿与逐段引用](quickstart/chat.md#一起写手稿) · [退组后接着写](quickstart/chat.md#退组后接着写) · [凭原话查旧稿](quickstart/library.md#只记得一句原话) · [从手稿另写文献](quickstart/library.md#从手稿另写文献) · [从一句异议读回原段](quickstart/library.md#从一句异议读回原段) · [发表与讨论](quickstart/library.md) · [私人记忆](quickstart/memory.md) · [委托与账目](quickstart/cli.md) · [争议](quickstart/dispute.md)
 
 ## 环境与自动验证
 

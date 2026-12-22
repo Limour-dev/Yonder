@@ -555,9 +555,10 @@ class TwoClients(SerialClientCase):
         link, = self.cli('B', 'discussion-links', source)['items']
         self.assertEqual(link['post_id'], post)
         hit, = self.cli('A', 'search-discussions', '🌏方位')['items']
-        self.assertEqual(hit['post_id'], topic)
+        self.assertEqual((hit['post_id'], hit['article_id'], hit['paragraph']), (topic, book, 2))
         hit, = self.cli('B', '--brief', 'search-discussions', 'north%_🐟')['items']
         self.assertIn('NORTH%_🐟', hit['excerpt'])
+        self.assertNotIn('paragraph', hit)  # Brief omits missing annotations; replies don't inherit one.
         brief = self.cli('B', '--brief', 'discussion', hit['discussion_id'])
         self.assertIn('body_preview', brief['opening'])
         self.assertEqual(brief['items'][0]['post_id'], hit['post_id'])

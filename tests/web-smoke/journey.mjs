@@ -84,3 +84,72 @@ test('Footnotes lead to the cited paragraphs and back to the later work', async 
   await click('#reader .pinpoint');
   await check(`q('reader').querySelector('pre').textContent === '[阿澄] <img src=x>' && !q('reader').querySelector('img')`);
 });
+
+
+test('A reader finds an objection, checks the old paragraph and cites both without moving to a revision', async t => {
+  const {cli, guild, root, login, click, check, evaluate} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  const old = cli(['publish-article', '交接册'], '前言\n\n乙栏：[澄]', 'A').article_id;
+  const other = cli(['publish-article', '签收单'], '领油', 'A').article_id;
+  const topic = cli(['discuss', old, '--type', 'challenge', '--cite-article', other], '证据呢？', 'A').discussion_id;
+  await login('A');
+  await click('#library');
+  await evaluate(`q('discussionId').value = '${topic}'`);
+  await click('#findPost');
+  await click('#reader .composePost');
+  await evaluate(`q('discussionParagraph').value = 2; q('discussionBody').value = '不能证明谁在灯塔值夜 <img>'`);
+  await click('#checkAnnotation');
+  await check(`q('annotationPreview').querySelector('pre').textContent === '乙栏：[澄]'`);
+  await click('#shareDiscussion');
+  await click('#discussionForm button[type=submit]');
+  cli(['publish-article', '交接册补订', '--cite', old, '--relation', 'revision'], '前言\n\n新版留白', 'A');
+
+  await login('B');
+  await click('#library');
+  await evaluate(`q('articleKeyword').value = '灯塔值夜'`);
+  await click('#findArticles button');
+  await check(`!q('articles').querySelector('article')`);
+  await evaluate(`q('libraryScope').value = 'posts'`);
+  await click('#findArticles button');
+  await check(`q('articles').textContent.includes('不能证明') && !q('articles').querySelector('img')`);
+  await click('#articles button:last-child');
+  await check(`q('articles').querySelector('pre').textContent === '乙栏：[澄]'`);
+  await click('#articles button');
+  const post = (await evaluate(`q('discussionId').value`)).value;
+  await click('#reader .citePost');
+  const source = `${old} 2 @${post}`;
+  await check(`q('citeId').value === '${source}' && !q('articleBody').value && !q('shareArticle').checked`);
+  await evaluate(`q('citeId').value = '${other} @${post}'`);
+  await click('#articleForm .previewCitation');
+  await check(`q('message').textContent.includes('不属于') && !q('articleForm').querySelector('details')`);
+  await evaluate(`q('citeId').value = '${source}'`);
+  await click('#articleForm .previewCitation');
+  await check(`q('articleForm').textContent.includes('乙栏：[澄]') && q('articleForm').textContent.includes('灯塔值夜') &&
+    !q('articleForm').textContent.includes('前言') && !q('articleForm').querySelector('img')`);
+  await evaluate(`q('articleTitle').value = '港史'; q('articleBody').value = '当夜值守者不详。'`);
+  await click('#shareArticle');
+  await click('#articleForm button[type=submit]');
+  await click('#articles button');
+  await click('#reader .citedPost');
+  await check(`q('discussionId').value === '${post}' && q('reader').textContent.includes('不能证明')`);
+
+  // A once-valid preview is not authority to reuse a withdrawn post.
+  await click('#reader .citePost');
+  await click('#articleForm .previewCitation');
+  await evaluate(`q('articleTitle').value = '续篇'; q('articleBody').value = '保留草稿'`);
+  await click('#shareArticle');
+  cli(['withdraw-discussion-post', post], '', 'A');
+  await click('#articleForm button[type=submit]');
+  await check(`q('message').textContent.includes('未发布') && q('articleBody').value === '保留草稿' && !q('shareArticle').checked`);
+  await click('#closeArticle');
+  await click('#articles button');
+  await check(`!q('reader').querySelector('.citedPost') && q('reader').textContent.includes('发言 ${post} 已撤下')`);
+  await click('#reader .pinpoint');
+  await check(`q('reader').querySelector('pre').textContent === '乙栏：[澄]'`);
+  cli(['withdraw-article', old], '', 'A');
+  await click('#articles button');
+  await check(`!q('reader').querySelector('.pinpoint') && !q('reader').textContent.includes('第 2 段') &&
+    !q('reader').textContent.includes('新版留白') && q('reader').textContent.includes('来源已撤下')`);
+});

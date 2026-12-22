@@ -5,6 +5,7 @@ import {articleBody} from './reader.js';
 
 const kinds = {general: '一般讨论', question: '提问', addition: '补充', challenge: '质疑', verification: '验证'};
 const reader = $('reader'), form = $('discussionForm');
+const annotation = $('discussionParagraph'), preview = $('annotationPreview');
 let library, draft;
 
 export function bindDiscussions(handlers) {
@@ -77,6 +78,7 @@ async function discussionUnread(discussion_id) {
     socialButton('全部未读话题', () => discussionUpdates()));
   const list = text('div', '', 'stack');
   for (const {post_id, author, posted_at, reply_to_id, withdrawn} of page.items) {
+    if (withdrawn) library.removePost(post_id);
     const card = text('article', '', 'panel entry');
     const actions = text('div', '', 'row');
     actions.append(socialButton('复查发言', () => readDiscussion(post_id, true)),
@@ -110,6 +112,7 @@ export async function listDiscussions(article_id, before = 0) {
   const topics = text('div', '', 'stack');
   topics.id = 'discussionList';
   for (const topic of page.items) {
+    if (topic.withdrawn) library.removePost(topic.discussion_id);
     const card = text('article', '', 'panel entry');
     card.append(text('strong', `${kinds[topic.kind]} · ${topic.reply_count} 条回复`),
       text('small', `发起者 ${credit(topic, topic.article_author_id)} · 最近活动 ${new Date(topic.last_post_at).toLocaleString()}`),
@@ -127,7 +130,22 @@ export async function listDiscussions(article_id, before = 0) {
   library.show(header, topics);
 }
 
-async function readDiscussion(id, single = false, before = 0) {
+export function postHit(item) {
+  const {article_id, discussion_id, post_id, paragraph} = item;
+  const card = text('article', '', 'panel entry');
+  card.dataset.article = article_id;
+  card.dataset.post = post_id;
+  const actions = text('div', '', 'row');
+  actions.append(socialButton('查看发言', () => readDiscussion(post_id, true)),
+    socialButton('打开话题', () => readDiscussion(discussion_id)), articleButton(article_id));
+  card.append(text('strong', `${kinds[item.kind]} · ${discussion_id === post_id ? '首帖' : '回复'} · ${credit(item, item.article_author_id)}`),
+    text('small', `文献 ${article_id} · 发言 ${post_id} · ${new Date(item.posted_at).toLocaleString()}`),
+    text('p', item.excerpt), actions);
+  if (paragraph) library.pinpoint(card, actions, article_id, paragraph);
+  return card;
+}
+
+export async function readDiscussion(id, single = false, before = 0) {
   library.beginRead('', id);
   const topic = single ? await originals('discussion-post', {post_id: id}) : await originals('discussion', {discussion_id: id, before});
   const {article_id, discussion_id} = topic;
@@ -164,15 +182,21 @@ function postCard(topic, post) {
   card.append(text('strong', `${credit(post, topic.article_author_id)} · ${role}`),
     text('small', `发言 ${post_id} · ${new Date(post.posted_at).toLocaleString()}`),
     post.withdrawn ? text('p', '发言已撤下') : articleBody(post.body));
-  if (post.paragraph) card.append(text('small', `批注第 ${post.paragraph} 段`));
+  if (post.withdrawn) library.removePost(post_id);
   if (reply_to_id) card.append(socialButton('查看回复对象', () => readDiscussion(reply_to_id, true)));
   if (post.cite_article_status === 'withdrawn') library.removeArticle(cite_article_id);
   if (cite_article_id) card.append(text('small', `引用文献 ${cite_article_id}${post.cite_article_status === 'withdrawn' ? ' 已撤下' : ''}`));
   if (cite_post_id) card.append(text('small', `引用发言 ${cite_post_id}${post.cite_post_status === 'withdrawn' ? ' 已撤下' : ''}`));
   const actions = text('div', '', 'row');
   actions.append(copyId('发言', post_id));
+  if (post.cite_article_status === 'published') actions.append(socialButton('查看引用文献', () => library.readArticle(cite_article_id)));
+  if (post.cite_post_status === 'published') actions.append(socialButton('查看引用发言', () => readDiscussion(cite_post_id, true)));
+  else if (cite_post_id) library.removePost(cite_post_id);
   if (!post.withdrawn && topic.article_status === 'published') {
     actions.append(draftButton(topic.article_id, post));
+    const cite = text('button', '引用发言写文献', 'quiet citePost');
+    cite.onclick = () => library.editArticle(topic.article_id, post);
+    actions.append(cite);
   } else recoverDraft(card, topic.article_id, post_id);
   if (!post.withdrawn && post.author === member) {
     const withdraw = text('button', '撤下发言', 'quiet withdrawPost');
@@ -186,12 +210,14 @@ function postCard(topic, post) {
     actions.append(withdraw);
   }
   card.append(actions);
+  if (post.paragraph) library.pinpoint(card, actions, topic.article_id, post.paragraph);
   return card;
 }
 
 // Keep one in-page draft. Bind the destination when composing, never from editable lookup fields.
 export function closeDraft() {
   form.hidden = true;
+  preview.replaceChildren();
   $('shareDiscussion').checked = false;
 }
 
@@ -201,6 +227,7 @@ function draftButton(article_id, post) {
     if (draft?.article_id !== article_id || draft?.reply_to_id !== post?.post_id) {
       if ($('discussionBody').value && !confirm('切换发言对象会丢弃上一个讨论草稿，继续？')) return;
       form.reset();
+      preview.replaceChildren();
       draft = {article_id, discussion_id: post?.discussion_id, reply_to_id: post?.post_id};
     }
     $('discussionTarget').textContent = `文献 ${article_id} · ` + (post
@@ -214,8 +241,18 @@ function draftButton(article_id, post) {
   return button;
 }
 
+$('checkAnnotation').onclick = () => run(() => {
+  const paragraph = annotation.valueAsNumber;
+  if (!Number.isSafeInteger(paragraph) || paragraph < 1) return '请先填写要批注的段号，从 1 起。';
+  // Replacing the panel on edits detaches a late response from the new draft.
+  const panel = text('div', '');
+  preview.replaceChildren(panel);
+  return library.readParagraph({cite_id: draft.article_id, paragraph}, panel);
+});
+
 $('closeDiscussion').onclick = closeDraft;
 form.oninput = event => {
+  if (event.target === annotation) preview.replaceChildren();
   if (event.target !== $('shareDiscussion')) $('shareDiscussion').checked = false;
 };
 form.onsubmit = event => {
@@ -223,6 +260,7 @@ form.onsubmit = event => {
   if (form.hidden || !$('shareDiscussion').checked) return;
   const {article_id, discussion_id, reply_to_id} = draft;
   const data = reply_to_id ? {discussion_id, reply_to_id} : {article_id, kind: $('discussionKind').value};
+  if (annotation.value) data.paragraph = annotation.valueAsNumber;
   data.body = $('discussionBody').value;
   data.share_with_guild = true;
   $('shareDiscussion').checked = false;
