@@ -127,7 +127,7 @@ def priority_active(db, terms, now):
 
 def deposit_limit(db, actor, now, funds=None):
     if restricted(db, actor, 'take', now):
-        return 0
+        return -1  # No eligible deposit, including zero.
     return funds['available_g'] if funds is not None else balance(db, actor)
 
 
@@ -136,9 +136,6 @@ def eligible(db, actor, row, terms, now):
         return False
     if actor == row['publisher']:
         return False
-    if 'official' in terms or terms.get('sponsorship_count'):
-        if not jury_pool.sufficient(db, row['task_id'], row['publisher'], terms, actor):
-            return False
     if jury_pool.judging_tree(db, row['task_id'], actor):
         return False
     if terms['eligible'] == 'one_other_member':
@@ -222,7 +219,7 @@ def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_s
     keywords = {rule['keyword'].casefold(): rule['keyword'] for rule in rules}
     labels = LabelFilter(prefs)
     limit = deposit_limit(db, actor, now, funds)
-    if not limit:
+    if limit < 0:
         return
     params = (actor, actor, limit)
     prefix = ''
@@ -366,6 +363,19 @@ def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False,
                       'subscriptions': rules, 'preferences': prefs, 'items': items, 'next_before': more}
 
 
+def latest_extension(db, attempt):
+    row = db.execute('''SELECT result FROM events WHERE object_id=? AND action IN (13,14)
+                        ORDER BY id DESC LIMIT 1''', (attempt,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def extension_notice(db, actor, item):
+    if item['state'] == 'working':
+        last = latest_extension(db, item['attempt_id'])
+        if last and 'after_id' in last and last['proposer_id'] != actor:
+            item['incoming_extension_seconds'] = last['extension_seconds']
+
+
 # Same order for the lobby shortcut and the full list.
 WORK = '''WITH work AS (
     SELECT t.seq posted,t.id task_id,t.version,t.publisher,a.id attempt_id,a.deadline_at,
@@ -377,7 +387,7 @@ WORK = '''WITH work AS (
 
 # Look up deposits and direct child deliveries only after selecting the shortcut or page.
 WORK_DETAILS = '''
-    (SELECT sum(amount_g) FROM transfers WHERE destination=b.attempt_id) total_deposit_g,
+    (SELECT coalesce(sum(amount_g),0) FROM transfers WHERE destination=b.attempt_id) total_deposit_g,
     (SELECT count(*) FROM contracts child JOIN tasks t ON t.id=child.task_id AND t.version=child.version
      WHERE child.parent_attempt_id=b.attempt_id AND t.state=2) child_reviews'''
 
@@ -434,6 +444,7 @@ def current_work(db, actor, now):
         return None
     item = dict(row)
     del item['seq']
+    extension_notice(db, actor, item)
     return item
 
 
@@ -450,6 +461,8 @@ def work(db, actor, before, now, page):
                  ORDER BY deadline_at,posted LIMIT ?
              ) '''
     result = page(db, WORK + sql + WORK_ROWS, (tick(db, now), actor, before, actor, before))
+    for item in result['items']:
+        extension_notice(db, actor, item)
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 

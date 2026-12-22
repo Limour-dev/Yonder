@@ -1,4 +1,4 @@
-"""Once, offline: python3 -m tools.upgrade GUILD_DIRECTORY (v101–v108 → v109)."""
+"""Once, offline: python3 -m tools.upgrade GUILD_DIRECTORY (v101–v109 → v110)."""
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -14,8 +14,8 @@ def upgrade(directory):
         db.execute('PRAGMA foreign_keys=OFF')  # Rebuild referenced tables inside one transaction.
         db.execute('BEGIN IMMEDIATE')
         version = db.execute('PRAGMA user_version').fetchone()[0]
-        if store.SCHEMA_VERSION != 109 or version not in range(101, 109):
-            raise ValueError('expected v101–v108 guild and v109 code')
+        if store.SCHEMA_VERSION != 110 or version not in range(101, 110):
+            raise ValueError('expected v101–v109 guild and v110 code')
         node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
         ownership.require_active(directory, dict(node_id=f'{node:016x}', guild_id=f'{guild:016x}'))
         store.check_rules(db)
@@ -25,7 +25,8 @@ def upgrade(directory):
             raise ValueError('existing commissions require separate settlement before conversion')
         if any(r['name'] == 'share_credit' for r in db.execute('PRAGMA table_info(profiles)')):
             db.execute('ALTER TABLE profiles DROP COLUMN share_credit')
-        tables = {'extensions', 'delegations'}
+        tables = {'contracts', 'extensions', 'delegations'}
+        db.execute('DROP TABLE contracts')
         db.execute('DROP TABLE extensions')
         db.execute('DROP TABLE delegations')
         if version < 108:
@@ -61,8 +62,8 @@ def upgrade(directory):
         with closing(sqlite3.connect(':memory:')) as schema:
             schema.executescript(Path(genesis.__file__).with_name('schema.sql').read_text(encoding='utf8'))
             genesis.install_guards(schema)
-            for name, sql in schema.execute('SELECT tbl_name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY rowid'):
-                if name in tables:
+            for name, table, sql in schema.execute('SELECT name,tbl_name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY rowid'):
+                if table in tables or name == 'extension_events':
                     db.execute(sql)
         if version < 103:
             db.execute('INSERT INTO spaces SELECT * FROM old_spaces')
@@ -87,7 +88,7 @@ def upgrade(directory):
             db.execute('ALTER TABLE articles DROP COLUMN cite_id')
         store.check_database(db)
         audit.verify(db)
-        db.execute('PRAGMA user_version=109')
+        db.execute('PRAGMA user_version=110')
         db.commit()
 
 

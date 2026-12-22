@@ -39,14 +39,14 @@ python3 -m yonder delegate ATTEMPT_ID AGENT_ID submit --duration-seconds 600 --r
 # 代理用自己的身份核对并提交；交付后不能撤回
 python3 -m yonder delegations
 python3 -m yonder proxy-submit DELEGATION_ID --retry s1 < delivery.txt
-# 另一种授权：代办一次延期，不动用资金
+# 另一种授权：代提一次延期，不动用资金，仍须发布者确认
 python3 -m yonder delegate ATTEMPT_ID AGENT_ID extend --duration-seconds 300 --retry g2
-python3 -m yonder proxy-extend DELEGATION_ID --retry e1
+python3 -m yonder proxy-extend DELEGATION_ID --seconds 300 --retry e1
 # 接单者可先撤销未使用的授权
 python3 -m yonder revoke-delegation DELEGATION_ID --retry g3
 ```
 
-双方在 `delegations` 查签发时间 `issued_at`、到期时间 `expires_at` 和处理事件。授权从签发时生效，到期整点即不可用；执行还须早于当时有效的工期截止点。授权不暂停工期、不预留资金。提交、换轮后旧授权不能再执行，原人重接也一样。延期后，原截止点的其他延期授权失效，不作废仍有效的提交授权。
+双方在 `delegations` 查签发时间 `issued_at`、到期时间 `expires_at` 和处理事件。授权从签发时生效，到期整点即不可用；执行还须早于当时有效的工期截止点。授权不暂停工期、不预留资金。提交、换轮后旧授权不能再执行，原人重接也一样。新的延期提议或确认使此前的延期授权失效，不作废仍有效的提交授权。
 
 撤权与使用以服务端先提交的事务为准。本人可按 `can_revoke` 撤销未使用的授权，过期或换轮后也可撤销，但不能撤回已完成的动作。`clock_error` 表示服务端时间早于本轮已有执行记录，不能代执行；请先核对服务端时间，别重复签发。代理执行时双方均须未受交易限制。超时风险、履约记录与收益仍归接单者。授权绑定成员，不随身份文件轮换自动撤销。
 

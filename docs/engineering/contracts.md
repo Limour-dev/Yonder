@@ -4,12 +4,12 @@
 
 ## 合同与时限
 
-- 所有独占委托的 `post` 和 `take` 按同一规则补全并核对 `duration_seconds`（86400）、`extension_seconds`（等于执行期）、`review_seconds` 和 `fallback_seconds`（各 259200），执行及延期各 1..604800 秒，核验及每轮仲裁各 1..259200 秒。只有 `working` 计算执行时限。任务换版不改变原始出资和兜底规则。
-- `contracts.terms` 只存本版参数和计算结果：四个时限、待接与执行截止、分包和扣罚约定、接单限制、初赏 `initial_reward_g`，以及适用的标签、预算和追加汇总。`show` 按 `genesis.contract_rules` 展开统一规则，包括仲裁、未交付、初赏退款上限与许可。受益人是个人单的发布者或官方单的公会；实付时另记许可收据。不能用新规则解释旧合同。
+- `post` 和 `take` 使用相同默认值：`duration_seconds` 为 86400（最多 604800），`review_seconds` 和 `fallback_seconds` 各 259200（也是上限），最小均为 1。只有 `working` 计算执行时限。收据 `specified_terms` 标识哪些可选条款由请求显式给出，供核账重建原请求。
+- `post.deposit_g` 默认为 0。零押金不建押金账户，不生成锁押或退押流水；正押金只在接单时锁定一次。`contracts.terms` 固定本版参数、时限、接单限制、初赏及适用的标签、预算和追加汇总。`show` 展开统一规则，结案按实付另记许可收据。
 
 ## 分包、名单与撤单
 
-- 限时单 `post` 和 `take` 都传 `allow_subcontract: true` 才允许分包。子单 `post` 另传 `parent_attempt_id`，写锁内先核对接单者、当前尝试、执行状态、条款和含延期的截止点，再创建新任务与独立托管。不可变的 `contracts.parent_attempt_id` 引用 `attempts.id`，重开照抄，无改绑接口。`list` 可按父尝试筛选直接子单，`show` 只从该历史尝试补充 `parent_task_id` 和 `parent_version`。
+- 限时单 `post` 和 `take` 默认 `allow_subcontract: true`；禁止分包时双方都传 `false`。子单 `post` 另传 `parent_attempt_id`，写锁内先核对接单者、当前尝试、执行状态、条款和含延期的截止点，再创建新任务与独立托管。不可变的 `contracts.parent_attempt_id` 引用 `attempts.id`，重开照抄，无改绑接口。`list` 可按父尝试筛选直接子单，`show` 只从该历史尝试补充 `parent_task_id` 和 `parent_version`。
 - `post` 可传 `target_member_id`、搭配目标的 `priority_seconds`（1..2147483647）和 `excluded_member_ids`（1..64 个不同 ID）。发布时在写锁内验证成员，把接取模式、可选绝对截止 `priority_until` 与 `member_filter` 写入不可变的 `contracts.terms`，仅发布者的 `show` 返回名单。`list`、`show` 的 `eligible_to_take` 按当前待接状态、成员限制、交易权限和可用押金判定，不预留资金。`take` 不接受名单或客户端时间，写锁内重新鉴权。开发库标识随条款语义变化，防止旧服务忽略限制。
 - `decline-priority` 传 `task_id` 和 `version`。写锁内核对指定成员、待接状态、当前版本和未结束的有限优先期。新版本在原条款上增加 `priority_declined_at`，保留 `priority_until`、名单、父尝试和金额。按任务唯一的事件保存收据，不创建尝试或转账。自然到期不增版。`list`、`show` 返回本人的 `can_decline_priority`；提前结束时间在列表项和详情的 `terms` 中可见，不附带操作人 ID。
 - `cancel` 传 `task_id` 和 `version`。首发和重开均须仍在待接期、签名人是发布者。`terms.open_until` 是排他截止，重开取尝试结束后 7 天与最后可完整接单时刻加 1 毫秒的较早者。`terms.execution_until` 固定为首发后 30 天，延期后还须不晚于接单后 7 天。审计逐版重算这两个时刻，核对 `tasks.open_until` 扫描索引。撤单、待接到期或不能重开均在写锁内原路退款并写入 `cancelled` 和 `cancelled_at`，`completed_at` 仍为空。
@@ -17,7 +17,7 @@
 ## 放弃、延期与交付草稿
 
 - `show.can_abandon` 只表示查询时本人是该轮接单者且仍在执行期内。`abandon` 传 `attempt_id` 和 `body`，在同一事务写入 `failure_notes`、退押分录、新合同版本或撤单记录和收据。`timeout` 与 `abandon` 共用按尝试唯一的索引。`failures` 传 `task_id` 和 `before`（首屏 0），按历史尝试双方过滤后按版本倒序分页，不向列表、合同、收据或流水附带正文。
-- `show.next_extension` 预览新截止点。`extend` 传 `attempt_id`，网页同时回传 `after_id`，防止另一端已延期后仍按旧预览操作。`extensions` 按尝试与段起点唯一，引用延期事件，不产生资金流水。`effective_attempts` 为列表、详情、状态推进与到期扫描提供同一截止点。
+- `extend` 固定本轮 `attempt_id` 和 `extension_seconds`。双方用 `show.next_extension.after_id` 提议或替换，首提用尝试 ID，此后用最近提议或确认事件 ID。对方改传 `offer_id` 确认最新原案。单次 `proxy-extend` 只能代提，任何新提议或确认使旧延期授权失效。截止与交付前才受理。提议只写事件，确认才在 `extensions` 追加新区间，不产生资金流水。`effective_attempts` 为列表、详情、状态推进与到期扫描提供同一截止点。
 - 网页切换委托时，交付草稿只在页面内存按委托 ID 暂存，附原尝试 ID。打开详情时取出并移除暂存项，仅当尝试匹配、本人仍可提交时回填。重载后不恢复，不随子单、私聊或查询请求发送。
 
 ## 异议、仲裁与和解
@@ -26,7 +26,7 @@
 - 网页[协商和解](../quickstart/dispute.md#在网页协商和解)用 `show` 返回的本轮交付和异议详情。确认只提交页面展示的尝试 ID、提案 ID、退款额和许可范围，不从改价输入框取值，也不在冲突后自动改用新提案。`submission.body` 或 `dispute.body` 有密文前缀时不提供网页协商操作；这只是入口提示，不验证密文。
 - `volunteer-pool-v1` 是所有独占委托的统一条款，不接收预定名单。`dispute` 同时是初审案件，`appeal` 为复审案件，未凑齐三席也保留案件和到期时钟。以服务端为本次抽签独立生成并记录的 16 字节随机数和成员 ID（均为小写十六进制）的 `SHA256(nonce + ':' + member_id)` 升序取前三，回避用新事件取一名。不能保证节点自身诚实生成随机数，也无法识别所有线下关联。
 - `tasks.root_task_id` 用于整树检索，审计按原父尝试独立回推校验。抽席排除本案已入席者，以及整树的发布者、授权人、追加者、历任接单者和代理。案件未结时，已入席者不得再接、代理同树任务或向主单追加。审计按事件序重建关系、报名和席位。
-- `show.jury_ready` 对待接抽席单按当前查看者接单估算。个人出资且无追加的抽席合同，`post`、`take` 也在同一写锁内复核并将该布尔值写入收据，前者排除指定对象，后者排除实际接单者。人手不足仍可签约，但公款或公众追加仍强制三人门槛。
+- `show.jury_ready` 按当前查看者接单估算。`post` 和 `take` 在写锁内复核并写入收据，前者排除指定对象，后者排除实际接单者。人手不足不阻止签约或追加。
 - 初审、候补和复审员默认未报名。`volunteer-jury` / `withdraw-jury` 只接受本人空参数写入；按 `events.rowid` 最新一条确定意愿，不按时间戳排序。退出不撤已有席位。`recuse` 追加 `seat_departures`，能补选则另抽补位，不清票、不顺延，不能由当事人换人。
 - [正式仲裁](../quickstart/dispute.md#正式仲裁)由 `dispute` 或 `review-expired` 立案。`jury`、`show`、投票和退席共用 `pending_seats` 和席位时间检查，投过票、已退席、已初裁、到期或已结案均不可再读证据。`ballots` 以尝试和仲裁员为唯一键，按案件分别计票。
 - `whole-delivery-v1`：`ballots.verdict` 存规范 JSON，按 `performance`、`initial_paid_g`、有序 `license_items` 和 `liability` 整票比对，理由另存。初赏固定，实付与退款一一对应。仅 `full` 可付追加；`partial` 即使退零也不得领取。系统结案收据保留胜出票面。审计独立重建金额、核对原请求摘要、整票多数及终裁分配，不输出理由和项目。

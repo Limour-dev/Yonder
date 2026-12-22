@@ -8,17 +8,17 @@ from .opportunities import priority_active
 from .outages import tick
 from .parameters import check_fields
 from .settlement import cancel_task, next_open_version
-from .store import FORBIDDEN, Problem, transfer, uid
+from .store import FORBIDDEN, MAX_G, Problem, transfer, uid
 from .task_state import (CONFLICT, check_execution_time, check_open_time, periods,
                          task_by_id, waiting_terms)
 from .transitions import advance, checked_task
 
 FIELDS = {
-    'post': {'title': None, 'criteria': originals.validate, 'reward_g': int, 'deposit_g': int},
+    'post': {'title': None, 'criteria': originals.validate, 'reward_g': int},
     'take': {'task_id': 16, 'version': int},
     'decline-priority': {'task_id': 16, 'version': int},
     'cancel': {'task_id': 16, 'version': int},
-    'extend': {'attempt_id': 16},
+    'extend': {'attempt_id': 16, 'extension_seconds': int},
     'submit': {'attempt_id': 16, 'body': originals.validate}, 'accept': {'attempt_id': 16},
     'abandon': {'attempt_id': 16, 'body': originals.validate},
 }
@@ -37,9 +37,16 @@ def check_communication(notes, criteria):
             originals.validate(value)
 
 
+def check_subcontract(value):
+    if type(value) is not bool:
+        raise Problem('invalid_fields', 'allow_subcontract must be boolean')
+
+
 def validate(action, data, key):
     fields = FIELDS[action].copy()
     if action == 'post':
+        if 'deposit_g' in data:
+            fields['deposit_g'] = int
         if 'parent_attempt_id' in data:
             fields['parent_attempt_id'] = 16
         fields.update({k: v for k, v in opportunities.LABELS.items() if k in data})
@@ -53,13 +60,14 @@ def validate(action, data, key):
                 fields['priority_seconds'] = int
         if 'excluded_member_ids' in data:
             fields['excluded_member_ids'] = list
-    if action == 'extend' and 'after_id' in data:
-        fields['after_id'] = 16
+    if action == 'extend':
+        fields['offer_id' if 'offer_id' in data else 'after_id'] = 16
     if action in ('post', 'take'):
         fields.update({key: int for key in periods(data) if key in data})
         if 'allow_subcontract' in data:
-            fields['allow_subcontract'] = bool
-    check_fields(data, fields, bounds={'review_seconds': (1, 259200), 'fallback_seconds': (1, 259200)})
+            fields['allow_subcontract'] = check_subcontract
+    check_fields(data, fields, bounds={'review_seconds': (1, 259200), 'fallback_seconds': (1, 259200),
+                                       'deposit_g': (0, MAX_G)})
 
 
 def eligibility_terms(db, publisher, data, now):
@@ -123,17 +131,15 @@ def mutate(db, actor, action, data, event, now):
         size, notes = originals.save_terms(db, event, data['criteria'], data.get('communication', {}))
         if notes:
             terms['communication'] = notes
-        terms['allow_subcontract'] = data.get('allow_subcontract', False)
-        screening = {}
+        deposit = data.get('deposit_g', 0)
+        terms['allow_subcontract'] = data.get('allow_subcontract', True)
         if official:
             terms['official'] = fund.authorize(db, actor, data)
-            jury_pool.require_available(db, root, actor, terms, data.get('target_member_id'))
-        else:
-            screening['jury_ready'] = jury_pool.sufficient(db, root, actor, terms, data.get('target_member_id'))
+        ready = jury_pool.sufficient(db, root, actor, terms, data.get('target_member_id'))
         seq = db.execute('''INSERT INTO tasks(id,root_task_id,publisher,version,state,created_at,open_until)
                             VALUES (?,?,?,1,0,?,?)''', (task, root, actor, now, terms['open_until'])).lastrowid
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?,?,NULL)',
-                   (task, data['title'], event, size, data['reward_g'], data['deposit_g'],
+                   (task, data['title'], event, size, data['reward_g'], deposit,
                     encode(terms).decode(), data.get('parent_attempt_id')))
         opportunities.index_open(db, seq, terms, data['title'], event)
         if 'official' in terms:
@@ -145,8 +151,9 @@ def mutate(db, actor, action, data, event, now):
         transfer(db, event, 'fund', task, source, task, data['reward_g'])
         return task, {'task_id': task, 'state': 'open', 'version': 1,
                       **({'official': terms['official']} if 'official' in terms else {}),
-                      'reward_g': data['reward_g'], 'deposit_g': data['deposit_g'],
-                      **times, **screening,
+                      'reward_g': data['reward_g'], 'deposit_g': deposit,
+                      **times, 'jury_ready': ready, 'allow_subcontract': terms['allow_subcontract'],
+                      'specified_terms': sorted(data.keys() & (times.keys() | {'deposit_g', 'allow_subcontract'})),
                       'parent_attempt_id': data.get('parent_attempt_id')}
     row = checked_task(db, actor, action, data, now)
     return advance(db, row, actor, action, data, event, now)

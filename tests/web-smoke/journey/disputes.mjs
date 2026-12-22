@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import {post, disputeTerms} from './terms.mjs';
+import {post, terms} from './terms.mjs';
 
 export async function resolveDisputes({open, upload, login, click, check, evaluate, cli}, {key, b}) {
   // Web worker submits; a CLI objection beats the publisher's stale acceptance page.
   const caseJob = cli(['post', '补充来源', '--reward', '10', '--deposit', '5', '--criteria', '出处',
-    ...disputeTerms, '--retry', 'source'], '', 'A');
+    ...terms, '--retry', 'source'], '', 'A');
   await login('D');
   await click('.card');
   await check(`!q('agreeTerms').checked && q('terms').textContent.includes('异议不可撤回')`);
@@ -34,8 +34,8 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   assert.equal(held.escrow_g, 5);
   assert.deepEqual(cli(['wallet'], '', 'D'), held);
 
-  // A is now the worker. Return the extra deposit too, even on a full publisher refund.
-  const extra = ['--duration-seconds', '600', '--extension-seconds', '60'];
+  // A is now the worker. The deposit does not change when the parties extend.
+  const extra = ['--duration-seconds', '600'];
   const workerCase = cli([...post, ...extra, '--retry', 'worker-case']);
   await click('#board');
   await click('.card');
@@ -45,10 +45,15 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   const attempt = cli(['show', workerCase.task_id]).attempt_id;
   // Extending in a second client invalidates the open page's deadline, not the delivery draft.
   await evaluate(`q('submit').elements.body.value = 'private delivery'`);
-  const longer = cli(['extend', attempt, '--retry', 'longer'], '', 'A');
+  const proposal = cli(['extend', attempt, '--seconds', '60', '--after-id', attempt, '--retry', 'longer']);
+  await evaluate(`q('extensionSeconds').value = 15`);
   await click('#extend');
   await check(`q('message').textContent.includes('状态已变化') && q('retry').hidden`);
   await click('#reload');
+  await check(`!q('agreeExtension').hidden && q('extensionQuote').textContent.includes('${proposal.proposed_deadline_at}')`);
+  await click('#agreeExtension');
+  const longer = cli(['show', workerCase.task_id]);
+  assert.equal(longer.deadline_at, proposal.proposed_deadline_at);
   await check(`q('terms').textContent.includes('${longer.deadline_at}') && q('extensionQuote').textContent.includes('押金不变')`);
   await check(`q('submit').elements.body.value === 'private delivery'`);
   await click('#submit button');
@@ -105,8 +110,8 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   await check(`q('deliveries').textContent === '我已提交' && q('listSummary').hidden && q('items').textContent.includes('只看结案')`);
 
   // The CLI court still exposes public status, not third-party evidence.
-  const privateCase = cli([...post, ...disputeTerms, '--retry', 'private-case']);
-  const privateWork = cli(['take', privateCase.task_id, '--version', '1', ...disputeTerms, '--retry', 'private'], '', 'C').attempt_id;
+  const privateCase = cli([...post, ...terms, '--retry', 'private-case']);
+  const privateWork = cli(['take', privateCase.task_id, '--version', '1', ...terms, '--retry', 'private'], '', 'C').attempt_id;
   cli(['submit', privateWork, '--retry', 'private-submit'], 'hidden delivery', 'C');
   const privateReason = cli(['dispute', privateWork, '--retry', 'private-dispute'], 'hidden reason');
   const hidden = cli(['propose', privateWork, '--after-id', privateReason.event_id, '--publisher-refund', '0', '--license-item', 'delivery', '--retry', 'private-offer']);

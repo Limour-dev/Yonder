@@ -7,7 +7,7 @@ from . import opportunities
 from .opportunities import open_clock_ok
 from .outages import tick
 from .parameters import check_fields
-from .store import Problem
+from .store import PUBLIC_FUND, Problem
 from .task_state import MISSING
 
 FIELDS = {
@@ -29,24 +29,17 @@ TAKES = '''WITH taken AS (
     FROM events e WHERE e.actor=? AND e.action=8
 ) '''
 
-# The single lock per attempt orders simultaneous takes.
-LOCKS = '''WITH taken AS (
-    SELECT l.seq,a.id attempt_id,a.task_id,a.version,a.taken_at,a.deadline_at
-    FROM transfers l JOIN effective_attempts a ON a.id=l.reference
-    WHERE l.source=? AND l.kind=2 AND a.worker=?
-) '''
-
-# Every closure returns the deposit in one transfer, even if no reward is due.
-CLOSURES = '''WITH taken AS (
-    SELECT b.seq,a.id attempt_id,a.task_id,a.version,a.taken_at,a.deadline_at
+# Event order survives zero deposits, simultaneous takes and unpaid closures.
+TAKE_HISTORY = '''WITH taken AS (
+    SELECT e.rowid seq,a.id attempt_id,a.task_id,a.version,a.taken_at,a.deadline_at
     FROM events e JOIN effective_attempts a ON a.id=e.object_id
-    JOIN transfers b ON b.kind=1 AND b.reference=a.id
     WHERE e.actor=? AND e.action=8
 ) '''
 
 # Keep the deadline last: counts need it only for unsubmitted, open attempts.
 CLASSIFIED = ''', mine AS (
     SELECT a.*,s.submitted_at,
+           CASE WHEN f.action IN (1,10) THEN f.rowid ELSE r.rowid END closed_seq,
            CASE WHEN d.attempt_id IS NULL AND f.action IN (1,10) THEN f.id ELSE r.id END closing_event_id,
            CASE WHEN d.attempt_id IS NULL AND f.action IN (1,10) THEN f.created_at ELSE r.created_at END closed_at,
            CASE WHEN d.attempt_id IS NOT NULL AND r.id IS NULL THEN 'disputed'
@@ -70,7 +63,7 @@ CLASSIFIED = ''', mine AS (
 # an earlier worker (even the same member) never earned a later round's pay.
 DETAILS = '''SELECT m.*,c.title,c.reward_g,c.parent_attempt_id,
                     EXISTS(SELECT 1 FROM contracts WHERE parent_attempt_id=m.attempt_id) has_children,
-                    (SELECT sum(amount_g) FROM transfers WHERE destination=m.attempt_id) total_deposit_g,
+                    c.deposit_g total_deposit_g,
                     coalesce(p.amount_g,0) worker_reward_g,coalesce(b.amount_g,0) deposit_returned_g
              FROM mine m JOIN contracts c ON c.task_id=m.task_id AND c.version=m.version
              LEFT JOIN transfers p ON p.kind=3 AND p.reference=m.task_id AND p.event_id=m.closing_event_id
@@ -164,27 +157,29 @@ def closed_counts(db, actor, now, *, profile=False):
 
 def lookup(db, actor, attempt_id, now):
     # A public parent link is not permission to read another worker's record.
-    sql = LOCKS + CLASSIFIED + DETAILS + ' WHERE m.attempt_id=?'
-    row = db.execute(sql, (actor, actor, tick(db, now), attempt_id)).fetchone()
+    sql = TAKE_HISTORY + CLASSIFIED + DETAILS + ' WHERE m.attempt_id=?'
+    row = db.execute(sql, (actor, tick(db, now), attempt_id)).fetchone()
     if row is None:
         return None
-    return dict(row) | {'has_children': bool(row['has_children'])}
+    item = dict(row)
+    del item['closed_seq']
+    return item | {'has_children': bool(row['has_children'])}
 
 
 def history(db, actor, before, now, page, closed=False):
-    if closed:
-        counts = closed_counts(db, actor, now)
-        sql = CLOSURES + CLASSIFIED + DETAILS
-        params = (actor, tick(db, now))
-    else:
-        counts = attempt_counts(db, actor, now)
-        sql = LOCKS + CLASSIFIED + DETAILS
-        params = (actor, actor, tick(db, now))
-    if before:  # Let by_source seek directly to the cursor for take order.
-        sql += ' WHERE m.seq<?'
+    counts = closed_counts(db, actor, now) if closed else attempt_counts(db, actor, now)
+    cursor = 'closed_seq' if closed else 'seq'
+    sql = TAKE_HISTORY + CLASSIFIED + DETAILS
+    params = (actor, tick(db, now))
+    if before:
+        sql += f' WHERE m.{cursor}<?'
         params += (before,)
-    result = page(db, sql + ' ORDER BY m.seq DESC LIMIT ?', params)
+    elif closed:
+        sql += ' WHERE m.closed_seq IS NOT NULL'
+    result = page(db, sql + f' ORDER BY m.{cursor} DESC LIMIT ?', params, cursor=cursor)
     for item in result['items']:
+        item['seq'] = item[cursor]
+        del item['closed_seq']
         item['has_children'] = bool(item['has_children'])
     return result | {'total': sum(counts.values()), 'counts': counts}
 
@@ -215,6 +210,7 @@ def postings(db, actor, before, now, page, *, parent_attempt_id=None):
     result = page(db, scope + sql, (*params, before, before))
     for item in result['items']:
         terms = json.loads(item.pop('terms'))
+        opportunities.extension_notice(db, actor, item)
         item['can_cancel'] = bool(item['can_cancel']) and open_clock_ok(db, item, terms, now)
         if item['state'] == 'open':
             item['open_until'] = terms['open_until']
@@ -289,7 +285,7 @@ def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=
              )
              SELECT p.*,
                     a.worker,c.title,c.reward_g,c.parent_attempt_id,c.terms,
-                    (SELECT sum(amount_g) FROM transfers WHERE destination=a.id) total_deposit_g,
+                    c.deposit_g total_deposit_g,
                     e.actor latest_offer_actor
              FROM batch p
              JOIN attempts a ON a.id=p.attempt_id
@@ -425,6 +421,13 @@ def closing(db, actor, task, now):
         record = lookup(db, actor, task['attempt_id'], now)
         fields += ('deposit_returned_g',)
     result = {key: record[key] for key in fields}
+    refund = db.execute('''SELECT destination,amount_g FROM transfers
+                           WHERE kind=1 AND reference=?''', (task['task_id'],)).fetchone()
+    if refund:
+        destination, amount = refund
+        target = 'publisher' if destination == task['publisher'] else (
+            'fund' if destination == PUBLIC_FUND else 'budget')
+        result.update(initial_refund_to=target, initial_refund_g=amount)
     if actor == task['publisher']:
         if record['budget_id']:
             result['budget_id'] = record['budget_id']

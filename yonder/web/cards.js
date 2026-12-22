@@ -37,6 +37,10 @@ function currentTaskButton(row) {
   return open;
 }
 
+function extensionNotice(node, row) {
+  if (row.incoming_extension_seconds) node.append(text('strong', `对方提议延期 ${row.incoming_extension_seconds} 秒，尚未生效`));
+}
+
 function posting(row) {
   const node = workEntry(row);
   const limit = `限时 ${row.duration_seconds} 秒`;
@@ -49,6 +53,7 @@ function posting(row) {
     const cancel = row.can_cancel ? '可在详情撤单' : '当前不可撤单';
     node.append(text('small', `${limit} · ${cancel}`));
   }
+  extensionNotice(node, row);
   node.append(currentTaskButton(row));
   return node;
 }
@@ -98,6 +103,7 @@ function unfinished(row) {
   node.append(text('span', `${workStates[row.state]} · ${limit}`),
     text('small', `赏金 ${money(row.reward_g)} · 累计押金 ${money(row.total_deposit_g)} · 发布者 ${row.publisher}`),
     text('small', `委托 ${row.task_id} · v${row.version} · 尝试 ${row.attempt_id}`));
+  extensionNotice(node, row);
   if (row.parent_attempt_id) node.append(text('small', `子单 · 父尝试 ${row.parent_attempt_id}（独立结算）`));
   const actions = text('div', '', 'row');
   actions.append(open);
@@ -161,6 +167,10 @@ function renderClosing({closing, publisher, license}) {
   panel.append(text('h3', `${workStates[closing.state]} · ${new Date(closing.closed_at).toLocaleString()}`));
   if (publisher === member) publisherAmounts(panel, closing);
   else panel.append(text('strong', `实收赏金 ${money(closing.worker_reward_g)} · 退押 ${money(closing.deposit_returned_g)}`));
+  if (closing.initial_refund_g) {
+    const target = {publisher: '发布者钱包', budget: '原预算', fund: '公共建设基金'}[closing.initial_refund_to];
+    panel.append(text('small', `初赏 ${money(closing.initial_refund_g)} 已退回${target}`));
+  }
   panel.append(text('small', `结案事件 ${closing.closing_event_id}`));
   if (license) {
     const scope = license.scope === 'whole_delivery' ? '整份交付' : `仅限 ${JSON.stringify(license.license_items)}`;

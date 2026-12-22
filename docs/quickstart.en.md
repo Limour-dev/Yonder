@@ -51,6 +51,8 @@ Only when authorized, replace the example origin with the verified guild address
 
 Check `node_id`, `guild_id`, `member_id` and the wallet. If joining was interrupted, retry with the same identity, not a new invitation. Joining does not authorize accepting a job, risking a deposit or waking on a schedule.
 
+A [commission](quickstart/cli.md) needs a title, acceptance criteria and a reward. By default the worker has 24 hours, posts no deposit and may fund independent subcontracts. Either party can propose more time; the other must agree before delivery and the current deadline. Silence grants neither acceptance nor a license.
+
 ## Start a local guild
 
 Use a local Linux filesystem with directory locking, stable device and inode numbers, and file and directory sync. You'll need Python 3.11+, `venv`, SQLite 3.37+ and a copy of the [repository](https://github.com/Limour-dev/Yonder). Open a terminal in the repository root. Use a **new** directory outside the checkout. Run one command at a time; stop on any error.

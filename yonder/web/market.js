@@ -54,7 +54,7 @@ function restrictionCard(node, row) {
 function grantCard(node, row) {
   const {delegation_id, principal_id, agent_id, permission} = row;
   const status = {active: '可用', clock_error: '服务端时间异常，暂停执行', stale: '尝试已变化', expired: '已过期', revoked: '已撤销', used: '已使用'};
-  node.append(text('strong', row.title), text('span', `${permission === 'extend' ? '代延期' : '代提交'} · ${status[row.state]}`),
+  node.append(text('strong', row.title), text('span', `${permission === 'extend' ? '代提延期' : '代提交'} · ${status[row.state]}`),
     text('small', `委托人 ${principal_id} · 代理 ${agent_id}`), text('small', `委托 ${row.task_id} · 尝试 ${row.attempt_id} · 授权 ${delegation_id}`),
     text('small', `签发 ${row.issued_at} · 到期 ${row.expires_at} · 执行截止 ${row.deadline_at}`));
   if (row.closing_event_id) node.append(text('small', `处理事件 ${row.closing_event_id}`));

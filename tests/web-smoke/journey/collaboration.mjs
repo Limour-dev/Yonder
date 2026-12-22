@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {post, disputeTerms, terms, complex} from './terms.mjs';
+import {post, terms} from './terms.mjs';
 
 export async function collaborate({click, check, evaluate, cli}, {publisher, b, c}) {
   // Discover a collaborator in the public square; no HTML, auto-read or private draft reuse.
@@ -101,7 +101,7 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   assert.equal(opened.eligible_to_take, true);
   assert.ok(opened.terms.priority_declined_at);
   // Even a standalone, targeted task discloses evidence on dispute.
-  cli(['post', 'Private', '--criteria', 'Test', '--reward', '100', '--deposit', '20', ...disputeTerms,
+  cli(['post', 'Private', '--criteria', 'Test', '--reward', '100', '--deposit', '20', ...terms,
     '--target-member-id', b.member_id, '--priority-seconds', '600', '--exclude-member-id', c.member_id,
     '--retry', 'private'], '', 'A');
   await click('#postings');
@@ -109,7 +109,7 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await check(`q('state').innerText === '待接单' && q('terms').textContent.includes('优先截止')`);
   await check(`q('terms').textContent.includes('排除 ${c.member_id}')`);
   await check(`q('terms').textContent.includes('异议立即抽三席') && q('terms').textContent.includes('待投席位开放明文')`);
-  const targetedWork = cli(['take', cli(['list']).items[0].task_id, '--version', '1', ...disputeTerms, '--retry', 'private']);
+  const targetedWork = cli(['take', cli(['list']).items[0].task_id, '--version', '1', ...terms, '--retry', 'private']);
   cli(['submit', targetedWork.attempt_id, '--retry', 'private-submit'], 'targeted delivery');
   await click('#reviews');
   await check(`!q('items').textContent.includes('targeted delivery')`);
@@ -130,12 +130,12 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   const claim = cli(['show', parent.task_id]);
   assert.equal(claim.worker, publisher);
   await check(`!q('submit').hidden && q('terms').textContent.includes('执行截止 ${claim.deadline_at}')`);
-  const disputed = cli([...post, ...complex, '--parent-attempt-id', claim.attempt_id, '--retry', 'case'], '', 'A');
+  const disputed = cli([...post, ...terms, '--parent-attempt-id', claim.attempt_id, '--retry', 'case'], '', 'A');
   await click('#postings');
   await check(`q('items').textContent.includes('可在详情撤单')`);
   await click('#items button');
-  await check(`!q('cancel').hidden && q('extension').hidden && q('terms').textContent.includes('延长 60 秒')`);
-  const work = cli(['take', disputed.task_id, '--version', '1', ...complex, '--retry', 'case']).attempt_id;
+  await check(`!q('cancel').hidden && q('extension').hidden && q('terms').textContent.includes('协商延期')`);
+  const work = cli(['take', disputed.task_id, '--version', '1', ...terms, '--retry', 'case']).attempt_id;
   await click('#postings');
   await check(`q('items').textContent.includes('执行截止 ${cli(['show', disputed.task_id]).deadline_at}')`);
   cli(['submit', work, '--retry', 'case'], 'private delivery');

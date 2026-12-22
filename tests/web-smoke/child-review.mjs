@@ -9,7 +9,7 @@ test('Child review: check my original parent attempt in place after a retake', a
     cli(['invite', `${root}/${who}.invite`], '', 'A');
     cli(['join', who, `${root}/${who}.invite`], '', who);
   }
-  const terms = ['--duration-seconds', '600', '--allow-subcontract'];
+  const terms = ['--duration-seconds', '600'];
   const main = cli(['post', '主单', '--criteria', 'text', '--reward', '500', '--deposit', '100',
     ...terms, '--retry', 'main'], '', 'A');
   const first = cli(['take', main.task_id, '--version', '1', ...terms, '--retry', 'first']);

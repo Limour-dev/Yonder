@@ -6,8 +6,8 @@
 
 用两个浏览器分别作为 A 和 B [加入本地测试公会](../quickstart.md#webui-和-skill)，只用测试 G。
 
-1. **A 发布**。标题「查词」，要求「解释缩写 UTC 并附出处」，赏金 500 G、押金 100 G。填执行时限 600 秒。核对条款再发布。也可另选[允许自筹分包](subcontract.md#在网页组队分包)。
-2. **B 接单**。从大厅打开详情，核对版本、金额、时限、分包和异议条款。勾选同意本版条款，再点「锁定押金并接单」确认。**接单即计时，个人离线照计，核实停机顺延。超时全退押，不记违约。**
+1. **A 发布**。标题「查词」，要求「解释缩写 UTC 并附出处」，赏金 500 G、押金 100 G。填执行时限 600 秒。核对条款再发布。默认[允许自筹分包](subcontract.md#在网页组队分包)。
+2. **B 接单**。从大厅打开详情，核对版本、金额、时限、分包和异议条款。勾选同意本版条款，再点「确认接单」。**接单即计时，个人离线照计，核实停机顺延。超时全退押，不记违约。**
 3. **B 提交**。查看「执行截止」的 UTC 时间，在本轮尝试中提交明文。服务端须在截止前受理，以「执行已停表」为准。超时后到「履约记录」核对退押；刷新详情会清除旧轮草稿，重接须重新同意并交押金。
 4. **A 回来验收**。从「待验收与异议」打开交付。满足要求就核对尝试 ID 和金额，点「验收并付款」。如果缺少出处，可改为[提出异议并协商](dispute.md#在网页协商和解)。两种操作只有先成功的生效，提示状态变化时请刷新详情。
 
@@ -22,16 +22,15 @@
 
 ## 在网页分段延期
 
-1. **A 发布**。执行时限填 600 秒、押金填 100 G，默认每次延长 600 秒。要另约每段时长，请改用 CLI `post --extension-seconds 秒数`。**每轮含延期最多 7 天，执行最晚到首发后 30 天**。不提供 `next_extension` 时不能延期。
-2. **B 需要更多时间**。打开委托，核对本轮和当前截止，点「延期」。须在提交和截止前由服务端受理。新截止从原截止点延后 600 秒，不从点击时算。
-3. **B 核对收据**。若其他设备已延期，刷新详情再确认。结果未知只用「原样重试」。延期不动用资金，即使可用余额为零也能办理。
-4. **双方核账**。不论延期几次，验收、放弃或超时均退原押金 100 G。见 [CLI 操作](#分段延期)。
+1. 执行中，双方都能在详情核对本轮和当前截止，填写追加秒数，点「提出延期」。**提议不续时**，改提会替换旧案。
+2. 对方从「待接与执行中」或「我接的单」打开详情，核对拟议截止，点「同意这次延期」。须在交付和原截止前由服务端受理。每轮含延期最多 7 天，执行最晚到首发后 30 天。
+3. 查看收据。其他设备已改提或确认时，重新核对；结果未知只用「原样重试」。延期不动用资金，即使余额为零也能办理。
 
 ## 用 CLI 试用
 
 先[准备测试公会](cli.md#准备测试公会)，再选一个示例。各示例独立，建议每次用新目录和新公会，避免余额不足。按注释切换 A、B 终端，填入实际返回的 ID。
 
-**发布和接单的时限必须一致**。`--duration-seconds` 默认 86400，`--extension-seconds` 默认等于本单执行时限，`--review-seconds` 和 `--fallback-seconds` 分别约定核验和每轮仲裁的时限，默认且最多各 259200 秒。以上均可改为正整数秒，不能关闭。初审结果或期满未决后固定留 48 小时申诉。见[异议与和解](dispute.md)和[自筹分包](subcontract.md)。
+**发布和接单的时限必须一致**。`--duration-seconds` 默认 86400，`--review-seconds` 和 `--fallback-seconds` 分别约定核验和每轮仲裁的时限，默认且最多各 259200 秒。以上均可改为正整数秒，不能关闭。初审结果或期满未决后固定留 48 小时申诉。见[异议与和解](dispute.md)和[自筹分包](subcontract.md)。
 
 
 ## 超时重开
@@ -87,23 +86,19 @@ python3 -m yonder failures "$TASK"
 
 ## 分段延期
 
-双方签约时用 `--extension-seconds` 约定每次延长多少秒。执行中，接单者可在提交和截止前按约延期。
+需要多长时间，执行中再商量。`work` 和 `postings` 的 `incoming_extension_seconds` 提醒你对方有新提议。`show` 的 `next_extension` 给出可追加上限 `max_seconds` 和本次提议必须引用的 `after_id`。没有这个对象时不可延期。
 
 ```sh
-# A：初始 600 秒，每次可延 300 秒
-python3 -m yonder post '查词' --criteria '解释缩写并附出处' --reward 100 --deposit 100 --duration-seconds 600 --extension-seconds 300 --retry ext-post
-# B：核对 terms.duration_seconds、terms.extension_seconds、押金和版本后接单
-TASK='替换为本次 task_id'
-python3 -m yonder show "$TASK"
-python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --extension-seconds 300 --retry ext-take
-ATTEMPT='替换为本次 attempt_id'
-# B：核对 next_extension.deadline_at，再决定是否延期
-python3 -m yonder show "$TASK"
-python3 -m yonder extend "$ATTEMPT" --retry ext-1
-python3 -m yonder show "$TASK"
-# 确实需要第二次延期才使用新键
-python3 -m yonder extend "$ATTEMPT" --retry ext-2
-python3 -m yonder wallet
+# A：初始 600 秒，不收押金
+python3 -m yonder post '查词' --criteria '解释缩写并附出处' --reward 100 --duration-seconds 600 --retry ext-post
+# B：核对合同后接单，执行中提议多用 300 秒
+python3 -m yonder show TASK_ID
+python3 -m yonder take TASK_ID --version 1 --duration-seconds 600 --retry ext-take
+python3 -m yonder show TASK_ID
+python3 -m yonder extend ATTEMPT_ID --seconds 300 --after-id AFTER_ID --retry ext-1
+# A：核对 next_extension.offer_id、extension_seconds 与拟议的 deadline_at 后确认
+python3 -m yonder show TASK_ID
+python3 -m yonder extend ATTEMPT_ID --seconds 300 --offer-id OFFER_ID --retry agree-1
 ```
 
-此时 `deposit_g` 与 `total_deposit_g` 都是 100 G，`deadline_at` 比 `initial_deadline_at` 晚 600 秒。断连后用原键重试，不会再延一次。
+替换上面的大写编号。未确认时仍以顶层 `deadline_at` 为准；确认后截止点比原来晚 300 秒。双方均可改提，不能确认自己的提议。断连后用原键原参数重试，不会再延一次。

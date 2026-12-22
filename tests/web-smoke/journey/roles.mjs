@@ -68,12 +68,14 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await check(`q('items').textContent.includes('已撤回') && !q('items').querySelector('button')`);
   await click('#create');
   await check(`!visible('personalLinks') && [...new FormData(q('post')).keys()].join(',') ===
-    'title,criteria,reward_g,deposit_g,duration_seconds,target_member_id'`);
+    'title,criteria,reward_g,deposit_g,duration_seconds,target_member_id,allow_subcontract'`);
   await check(`['限时 86400 秒', '押金不变', '超时无裁全退押', '首发待接 14 天', '累计工期不超过 7 天',
-    '首发后 30 天', '异议不可撤回', '不允许分包'].every(rule => q('post').querySelector('.terms').textContent.includes(rule))`);
+    '首发后 30 天', '异议不可撤回', '允许接单者自筹分包'].every(rule => q('post').querySelector('.terms').textContent.includes(rule))`);
+  await check(`q('post').elements.deposit_g.value === '0'`);
   await evaluate(`const form = q('post').elements;
     form.title.value = '翻译'; form.criteria.value = 'Translate';
     form.reward_g.value = 500; form.deposit_g.value = 100;
+    form.allow_subcontract.click();
     const original = window.fetch;
     window.fetch = async (...args) => {
       if (args[0] === '/v1/challenge') return original(...args);
@@ -89,7 +91,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   const tasks = cli(['list']).items;
   assert.equal(tasks.length, 1);
   const task = cli(['show', tasks[0].task_id]);
-  const a = cli(['take', task.task_id, '--version', String(task.version), '--retry', 'first']);
+  const a = cli(['take', task.task_id, '--version', String(task.version), '--no-subcontract', '--retry', 'first']);
   await click('#myJobs');
   await check(`visible('postings') && visible('reviews') && !visible('ledger')`);
   await click('#postings');

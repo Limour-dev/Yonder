@@ -217,8 +217,8 @@ def contract_details(db, row):
                           no_reopen='refund_all_including_deposit', refund='full_by_source'),
         abandon=dict(when='working_before_deadline', requires='nonblank_text_max_8192',
                      visibility='publisher_and_attempt_worker', refund='return_all_deposits_without_fault'),
-        extension=dict(when='working_before_deadline', period='append_extension_seconds_to_deadline',
-                       additional_deposit='none'),
+        extension=dict(when='working_before_deadline', period='append_agreed_seconds_to_deadline',
+                       release='other_party_confirms_latest_offer_id_and_seconds', additional_deposit='none'),
         subcontract=False)
     if terms.pop('allow_subcontract'):
         terms['subcontract'] = dict(when='working_before_deadline', who='attempt_worker',
@@ -276,14 +276,13 @@ def query(db, actor, action, data, now, page, *, funds=None):
             ready = jury_pool.sufficient(db, row['task_id'], row['publisher'], result['terms'], actor)
             result['jury_ready'] = ready
             if open_clock_ok(db, row, result['terms'], now):
-                result['sponsorship_open'] = ready and economy.sponsorship_open(db, actor, row, result['terms'])
+                result['sponsorship_open'] = economy.sponsorship_open(db, actor, row, result['terms'])
             else:
                 result.update(eligible_to_take=False, can_cancel=False, can_decline_priority=False)
         result['pending_timeout'] = row['state'] == 'working' and tick(db, now) >= row['deadline_at']
-        executing = (actor == row['worker'] and row['state'] == 'working' and not result['pending_timeout']
-                     and execution_clock_ok(db, row, now))
-        result['can_subcontract'] = executing and bool(result['terms']['subcontract'])
-        result['can_abandon'] = executing
+        executing = (row['state'] == 'working' and not result['pending_timeout'] and execution_clock_ok(db, row, now))
+        result['can_abandon'] = executing and actor == row['worker']
+        result['can_subcontract'] = result['can_abandon'] and bool(result['terms']['subcontract'])
         if actor != row['publisher']:
             result['terms'].pop('member_filter', None)
         if row['parent_attempt_id']:

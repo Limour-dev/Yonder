@@ -17,15 +17,15 @@ FIELDS = {
     'delegate': {'attempt_id': 16, 'agent_id': 16, 'permission': 6, 'duration_seconds': int},
     'revoke-delegation': {'delegation_id': 16},
     'proxy-submit': {'delegation_id': 16, 'body': originals.validate},
-    'proxy-extend': {'delegation_id': 16},
+    'proxy-extend': {'delegation_id': 16, 'extension_seconds': int},
 }
 GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.deadline_at,e.id closing_event_id,
                    CASE WHEN e.action=30 THEN 'revoked'
                         WHEN e.id IS NOT NULL THEN 'used'
                         WHEN g.expires_at<=?1 THEN 'expired'
                         WHEN t.current_attempt IS NOT g.attempt_id OR t.state!=1 OR a.deadline_at<=?2
-                             OR (g.permission=1 AND EXISTS (SELECT 1 FROM extensions x WHERE x.attempt_id=g.attempt_id
-                                  AND x.event_id>g.delegation_id)) THEN 'stale'
+                             OR (g.permission=1 AND EXISTS (SELECT 1 FROM events x WHERE x.object_id=g.attempt_id
+                                  AND x.action IN (13,14) AND x.id>g.delegation_id)) THEN 'stale'
                         ELSE 'active' END state
             FROM delegations g JOIN effective_attempts a ON a.id=g.attempt_id
             JOIN events i ON i.id=g.delegation_id

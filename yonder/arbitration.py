@@ -35,8 +35,7 @@ def describe(terms):
         no_majority='refund_at_appeal_until_unless_appealed_or_settled',
         on_appeal='fallback_seconds_from_appeal_uphold_initial_unless_new_majority',
         replacement='redraw_on_recusal', shortage='no_partial_panel', conflicts='entire_task_tree',
-        signing=('requires_three_volunteers' if 'official' in terms or terms.get('sponsorship_count')
-                 else 'shortage_allowed_completed_work_may_go_unpaid'))
+        signing='shortage_allowed_completed_work_may_go_unpaid')
     terms['delivery_visibility'] = terms['dispute']['visibility'] = 'parties_and_pending_jurors_on_escalation'
 
 

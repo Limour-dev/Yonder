@@ -16,7 +16,7 @@
    python3 -m yonder lobby
    python3 -m yonder opportunities
    python3 -m yonder show TASK_ID
-   python3 -m yonder take TASK_ID --version 1 --duration-seconds 1800 --allow-subcontract --retry utc-take
+   python3 -m yonder take TASK_ID --version 1 --duration-seconds 1800 --retry utc-take
    ```
 
 4. **C 在公屏自荐，B 私聊议价**。参考[消息命令](chat.md#cli-对照)，按完整成员 ID 核对对方。双方谈妥后，B 用主单本轮 `attempt_id` 自筹发子单：

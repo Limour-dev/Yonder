@@ -68,7 +68,7 @@ def contracts(commands):
     for field in COMMUNICATION:
         text_option(notes, field)
     post.add_argument('--reward', dest='reward_g', type=int, required=True)
-    post.add_argument('--deposit', dest='deposit_g', type=int, required=True)
+    post.add_argument('--deposit', dest='deposit_g', type=int, default=argparse.SUPPRESS, help='optional deposit in G (default 0)')
     post.add_argument('--budget-id', default=argparse.SUPPRESS,
                       help='official task: no parent or named panel; disputes draw three volunteers with plaintext access')
     post.add_argument('--parent-attempt-id', default=argparse.SUPPRESS,
@@ -79,15 +79,13 @@ def contracts(commands):
                       help='seconds from publication before others may take; the target can end priority early')
     post.add_argument('--exclude-member-id', dest='excluded_member_ids', action='append', default=argparse.SUPPRESS,
                       help='bar this member from taking this task, not its children (repeatable)')
-    take = commands.add_parser('take', help='agree to contract version and escrow deposit', description=jury_notice)
+    take = commands.add_parser('take', help='agree to contract version and lock any agreed deposit', description=jury_notice)
     decline = commands.add_parser('decline-priority', help='end my priority period early without taking the job')
     cancel = commands.add_parser('cancel', help='withdraw my open commission before expiry; refund each source')
     versioned(take, decline, cancel)
     for command in (post, take):
         command.add_argument('--duration-seconds', type=int, default=argparse.SUPPRESS,
                              help='execution seconds (default 86400); max 7 days including extensions, 30 days from post; verified outages excluded')
-        command.add_argument('--extension-seconds', type=int, default=argparse.SUPPRESS,
-                             help='period per extension (default execution limit); no further deposit')
         command.add_argument('--fallback-seconds', type=int, default=argparse.SUPPRESS,
                              help='seconds per jury round (default and maximum 259200); appeal once within '
                                   '48 hours of the first result or expiry, even without a panel; '
@@ -95,10 +93,14 @@ def contracts(commands):
         command.add_argument('--review-seconds', type=int, default=argparse.SUPPRESS,
                              help='manual review from submission (default and maximum 259200 seconds); '
                                   'expiry opens arbitration, never pays automatically')
-        command.add_argument('--allow-subcontract', action='store_true', default=argparse.SUPPRESS,
-                             help='worker may post independently funded children')
-    extend = commands.add_parser('extend', help='extend the current deadline without another deposit')
+        command.add_argument('--no-subcontract', dest='allow_subcontract', action='store_false', default=argparse.SUPPRESS,
+                             help='exclude independently funded children (allowed by default)')
+    extend = commands.add_parser('extend', help='propose or agree to extra time before the current deadline')
     extend.add_argument('attempt_id')
+    extend.add_argument('--seconds', dest='extension_seconds', required=True, type=int)
+    link = extend.add_mutually_exclusive_group(required=True)
+    link.add_argument('--after-id', default=argparse.SUPPRESS, help='propose using next_extension.after_id from show')
+    link.add_argument('--offer-id', default=argparse.SUPPRESS, help='agree to the other party’s exact offer and seconds')
     abandon = commands.add_parser('abandon', help='give up before deadline; full deposit refund; UTF-8 failure note on stdin')
     abandon.add_argument('attempt_id')
     submit = commands.add_parser('submit', help='deliver plaintext on stdin; parties and pending jurors can read it')

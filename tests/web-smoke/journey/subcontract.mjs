@@ -11,12 +11,12 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
     glossaryForm.title.value = '术语表'; glossaryForm.criteria.value = '解释 UTC';
     glossaryForm.reward_g.value = 100; glossaryForm.deposit_g.value = 25;
     glossaryForm.duration_seconds.value = 600;
-    glossaryForm.allow_subcontract.click();
+    glossaryForm.duration_seconds.dispatchEvent(new Event('input', {bubbles: true}));
     window.confirm = msg => { window.promptText = msg; return true; }`);
   await check(`['限时 600 秒', '允许接单者自筹分包'].every(rule => q('post').querySelector('.terms').textContent.includes(rule))`);
   await click('#post button');
   await check(`['异议不可撤回', '允许接单者自筹分包', '异议立即抽三席', '做完也可能无裁、无报酬'].every(rule => promptText.includes(rule))`);
-  await check(`!q('post').elements.allow_subcontract.checked && !q('post').elements.duration_seconds.value`);
+  await check(`q('post').elements.allow_subcontract.checked && !q('post').elements.duration_seconds.value`);
   await check(`!q('cancel').hidden && q('terms').textContent.includes('允许接单者自筹分包')`);
   await open();
   assert.equal(cli(['lobby']).opportunities.total, 1);

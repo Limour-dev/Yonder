@@ -4,7 +4,6 @@ from heapq import nsmallest
 import secrets
 
 from .common import digest
-from .store import Problem
 
 
 # All versions and attempts share one tree, even after closure or retake.
@@ -38,11 +37,6 @@ def sufficient(db, task, publisher, terms, participant):
     authorizer = terms.get('official', {}).get('authorizer_id')
     pool = candidates(db, task, publisher, authorizer, participant=participant)
     return all(next(pool, None) for _ in range(3))
-
-
-def require_available(db, task, publisher, terms, participant):
-    if not sufficient(db, task, publisher, terms, participant):
-        raise Problem('jury_unavailable', 'public funding requires three independent volunteers', 409)
 
 
 def draw(db, attempt, event, size=3):

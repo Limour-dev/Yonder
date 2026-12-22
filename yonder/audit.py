@@ -11,7 +11,7 @@ from .audit_eligibility import Eligibility, check_contract_request
 from .audit_execution import Execution
 from .audit_restrictions import DECISIONS, TRADES, Restrictions
 from . import codes
-from .common import DISPUTE_ACTIONS, deadline_after, encode
+from .common import DAY_MS, DISPUTE_ACTIONS, deadline_after, encode
 from .moderation import DUTIES
 from .outages import tick, validate
 
@@ -39,7 +39,6 @@ class Funding:
     fallback_seconds: int
     deposit: int
     duration_seconds: int
-    extension_seconds: int
     open_until: str
     execution_until: str
     delegable: bool = False
@@ -83,6 +82,57 @@ def check_bounty_request(db, action, data, fingerprint):
     require(fingerprint == digest, 'bounty request')
 
 
+@dataclass
+class Entitlement:
+    """Replay asset changes at UTC event times, independent of the ledger projection."""
+    owned: int
+    last: int
+    daily: int
+    cap: int
+    limit: int
+    threshold: int
+    units: int = 0
+    reserved: int = 0
+
+    def advance(self, at):
+        elapsed = max(0, at - self.last)
+        ceiling = DAY_MS * min(self.cap, self.limit - self.owned)
+        # Receiving a payment may pause accrual but never erases an earned fraction.
+        if self.units < ceiling:
+            self.units = min(ceiling, self.units + elapsed * self.daily)
+        self.last += elapsed
+
+    def change(self, at, value):
+        self.advance(at)
+        self.owned += value
+        require(self.owned >= 0, 'negative ownership')
+
+    def claim(self, at, amount):
+        self.change(at, amount)
+        self.units -= DAY_MS * amount
+        require(self.units >= 0, 'unearned basic income')
+
+    def surplus(self):
+        return max(0, self.owned + self.units // DAY_MS - self.threshold - self.reserved)
+
+    def give(self, at, amount, *, reserve=False):
+        self.advance(at)
+        require(amount <= self.surplus(), 'insufficient surplus')
+        if reserve:
+            self.reserved += amount
+        else:
+            self.owned -= amount
+
+    def check(self, at, available, status):
+        self.advance(at)
+        whole, fraction = divmod(self.units, DAY_MS)
+        require(status['pending_g'] == whole and status['pending_remainder'] == fraction
+                and status['total_whole_g'] == self.owned + whole
+                and status['giftable_g'] == min(available, self.surplus())
+                and status['owned_g'] == self.owned and status['reserved_sponsorship_g'] == self.reserved,
+                'basic income projection')
+
+
 class Replay:
     """Consume raw postings in seq order, in lockstep with independent receipt expectations."""
 
@@ -104,6 +154,9 @@ class Replay:
         self.grant, self.created_at, self.guild, self.seed_due = db.execute(
             'SELECT grant_g,created_at,guild_id,public_fund_g FROM genesis').fetchone()
         self.as_of = self.created_at
+        self.income_policy = tuple(db.execute('''SELECT daily_g,unclaimed_cap_g,asset_limit_g,gift_threshold_g
+                                                FROM genesis''').fetchone())
+        self.entitlements = {}
         self.open_bounties = {}  # bounty -> Bounty reconstructed from receipts
         self.entries = db.execute('SELECT seq,entry_id,bounty_id,author FROM bounty_entries ORDER BY seq')
         self.budgets = {}
@@ -159,7 +212,7 @@ class Replay:
             if action == 'take':
                 funding = self.stakes[data['task_id']]
                 request = dict(task_id=data['task_id'], version=funding.version)
-                check_contract_request(action, funding, request, fingerprint)
+                check_contract_request(action, funding, request, data['specified_terms'], fingerprint)
             elif action in ('cancel', 'sponsor', 'decline-priority'):
                 request = dict(task_id=obj, version=self.stakes[obj].version)
                 if action == 'sponsor':
@@ -186,6 +239,10 @@ class Replay:
                 if data['license_items']:
                     request['license_items'] = data['license_items']
                 require(fingerprint == store.request_digest(request), 'negotiation request')
+            elif action in ('claim-ubi', 'gift', 'open-budget', 'close-budget'):
+                fields = {'claim-ubi': ('amount_g',), 'gift': ('member_id', 'amount_g'),
+                          'open-budget': ('title', 'reviewer_id', 'amount_g'), 'close-budget': ('budget_id',)}
+                require(fingerprint == store.request_digest({k: data[k] for k in fields[action]}), 'funds request')
             bounty_action = action.endswith('-bounty') or action == 'reject-entry'
             if bounty_action and action != 'expire-bounty':
                 check_bounty_request(self.db, action, data, fingerprint)
@@ -271,12 +328,16 @@ class Replay:
             self.open(actor, 'wallet', actor)
             self.members.add(actor)
             self.move('grant', actor, store.ISSUANCE, actor, self.grant)
+            self.entitlements[actor] = Entitlement(self.grant, at, *self.income_policy)
         elif action == 'claim-ubi':
             require(actor == obj, 'claim recipient')
             self.move('ubi', event, store.ISSUANCE, actor, data['amount_g'])
+            self.entitlements[actor].claim(at, data['amount_g'])
         elif action == 'gift':
             require(obj == data['member_id'], 'gift recipient')
             self.move('gift', event, actor, obj, data['amount_g'])
+            self.entitlements[actor].give(at, data['amount_g'])
+            self.entitlements[obj].change(at, data['amount_g'])
         elif action == 'open-budget':
             require(event == obj == data['budget_id'], 'budget reference')
             require(actor == self.duties['budget'] and actor != data['reviewer_id'] and
@@ -356,6 +417,8 @@ class Replay:
                                                 rights='nonexclusive_use', basis='bounty_pay',
                                                 event_id=self.event, effective_at=at), 'bounty license')
             self.move('bounty_pay', bounty, pool, author, reward)
+            self.entitlements[publisher].change(at, -reward)
+            self.entitlements[author].change(at, reward)
         del self.open_bounties[bounty]
 
     def open_version(self, task, data, at, *, sponsor_event=None):
@@ -372,14 +435,14 @@ class Replay:
         require(reward == data['reward_g'] == self.balances[task], 'escrow balance', self.seq)
         require(parent == funding.parent and terms.get('official') == funding.official and
                 terms['initial_reward_g'] == funding.amount, 'contract origin', self.seq)
-        require(type(funding.deposit) is int and deposit == funding.deposit and
-                all(type(terms[k]) is int and type(value) is int and terms[k] == value > 0 for k, value in
-                    [('duration_seconds', funding.duration_seconds), ('extension_seconds', funding.extension_seconds)]),
+        require(type(funding.deposit) is int and 0 <= deposit == funding.deposit <= store.MAX_G and
+                type(funding.duration_seconds) is int and type(terms['duration_seconds']) is int and
+                terms['duration_seconds'] == funding.duration_seconds > 0 and 'extension_seconds' not in terms,
                 'execution terms', self.seq)
         if funding.version == 1:
             funding.publication = (self.event, title, size, terms.get('communication'))
         require((event, title, size, terms.get('communication')) == funding.publication, 'contract publication')
-        require(max(funding.duration_seconds, funding.extension_seconds) <= 604800 and
+        require(funding.duration_seconds <= 604800 and
                 terms['open_until'] == funding.open_until and terms['execution_until'] == funding.execution_until,
                 'execution windows')
         require(0 < terms['review_seconds'] == funding.review_seconds <= 259200, 'review period', self.seq)
@@ -389,10 +452,7 @@ class Replay:
             funding.subcontract = terms['allow_subcontract']
             target = terms.get('member_filter', {}).get('target_member_id')
             ready = len(self.disputes.eligible(task, self.volunteers) - {target}) >= 3
-            if funding.official:
-                require(ready, 'public jury at post')
-            else:
-                require(data['jury_ready'] is ready, 'tree jury at post')
+            require(data['jury_ready'] is ready and data['allow_subcontract'] is funding.subcontract, 'post terms')
             funding.eligibility = Eligibility.published(self.db, funding, data, terms, self.members)
             funding.delegable = not funding.official and funding.eligibility.unfiltered
         funding.eligibility.check_version(terms, at)
@@ -421,6 +481,7 @@ class Replay:
     def return_extras(self, task, pool):
         for kind, ref, owner, amount in self.extras[task]:
             self.move(kind, ref, pool, owner, amount)
+            self.entitlements[owner].reserved -= amount
 
     def task(self, action, actor, obj, data, at, immediate):
         timer = tick(self.db, at)
@@ -455,7 +516,7 @@ class Replay:
                 self.open(pool, 'reward', publisher)
             self.stakes[task] = Funding(publisher, source, reward, parent, official,
                                         data['review_seconds'], data['fallback_seconds'], data['deposit_g'],
-                                        data['duration_seconds'], data['extension_seconds'],
+                                        data['duration_seconds'],
                                         deadline_after(timer, 14 * 86400), deadline_after(timer, 30 * 86400))
             self.disputes.register(task, publisher, origin_task if parent else None, official)
             require(root == self.disputes.roots[task], 'task tree root')
@@ -478,8 +539,8 @@ class Replay:
             require(not funding.parent and funding.eligibility.unfiltered, 'sponsorship eligibility')
             require(obj == task and task not in self.active, 'sponsorship reference')
             self.disputes.participate(task, actor)
-            require(len(self.disputes.eligible(task, self.volunteers)) >= 3, 'public jury at sponsorship')
             self.move('sponsor', self.event, actor, pool, amount)
+            self.entitlements[actor].give(at, amount, reserve=True)
             self.sponsors[task].append((self.event, actor, amount))
             self.extras[task].append(('sponsor_refund', self.event, actor, amount))
             self.open_version(task, data, timer, sponsor_event=self.event)
@@ -504,15 +565,13 @@ class Replay:
             if funding.official:
                 require(actor != funding.official['authorizer_id'], 'official worker')
             self.disputes.participate(task, actor)
-            if funding.official or self.sponsors.get(task):
-                require(len(self.disputes.eligible(task, self.volunteers)) >= 3, 'public jury at take')
-            else:
-                require(data['jury_ready'] is (len(self.disputes.eligible(task, self.volunteers)) >= 3), 'tree jury at take')
+            require(data['jury_ready'] is (len(self.disputes.eligible(task, self.volunteers)) >= 3), 'tree jury at take')
             attempt = self.execution.take(data, actor, funding)
             attempt.receipt(data, 'working', self.balances[pool], funding.review_seconds)
             self.active[task] = attempt
-            self.open(deposit, 'deposit', actor)
-            self.move('lock', obj, actor, deposit, attempt.locked)
+            if attempt.locked:
+                self.open(deposit, 'deposit', actor)
+                self.move('lock', obj, actor, deposit, attempt.locked)
             return
 
         attempt = self.active[task]
@@ -531,7 +590,7 @@ class Replay:
             if action == 'proxy-extend' and attempt.last_extension:
                 require(data['delegation_id'] > attempt.last_extension, 'stale extension grant')
             self.execution.close_grant(action, obj, actor, data, worker)
-        elif action in ('submit', 'extend'):
+        elif action == 'submit':
             require(actor == worker, 'execution actor')
         if action in ('submit', 'proxy-submit'):
             attempt.receipt(data, 'submitted', self.balances[pool], funding.review_seconds)
@@ -540,7 +599,7 @@ class Replay:
             require(data['review_until'] == funding.review_until, 'submission record')
             return
         if action in ('extend', 'proxy-extend'):
-            self.execution.extend(attempt, data, funding)
+            self.execution.extend(attempt, data, funding, worker if action == 'proxy-extend' else actor)
             attempt.receipt(data, 'working', self.balances[pool], funding.review_seconds)
             return
         if action in ('timeout', 'abandon'):
@@ -572,7 +631,8 @@ class Replay:
         if action in ('timeout', 'abandon'):
             require('license' not in data, 'unearned license')
             self.execution.reopen(attempt, data, timer, funding, ended)
-            self.move('return', obj, deposit, wallet, locked)
+            if locked:
+                self.move('return', obj, deposit, wallet, locked)
             if data['state'] == 'cancelled':
                 self.cancel(task, data, at, refund_to)
                 return
@@ -596,6 +656,13 @@ class Replay:
             self.return_extras(task, pool)
         if payment:
             self.move('pay', task, pool, wallet, payment)
+            if not funding.official:
+                self.entitlements[publisher].change(at, refund - stake)
+            if not by_source:
+                for _, sponsor, amount in self.sponsors.get(task, ()):
+                    self.entitlements[sponsor].reserved -= amount
+                    self.entitlements[sponsor].change(at, -amount)
+            self.entitlements[worker].change(at, payment)
             if action == 'settle':
                 items = data['license_items']
             elif action == 'award-dispute':
@@ -610,7 +677,8 @@ class Replay:
             require(encode(data.get('license')) == encode(grant), 'delivery license')
         else:
             require('license' not in data, 'unearned license')
-        self.move('return', obj, deposit, wallet, locked)
+        if locked:
+            self.move('return', obj, deposit, wallet, locked)
         self.ends[task] = 'completed', obj, at
         if source in self.budgets:
             self.commitments[source]['spent_g'] += stake - refund
@@ -750,4 +818,5 @@ def verify(db):
             raise AuditError('invalid ownership history') from None
         require(status['owned_g'] == replay.owned[member] and status['available_g'] == available and
                 status['reserved_sponsorship_g'] == replay.reserved[member], 'ownership projection')
+        replay.entitlements[member].check(replay.as_of, available, status)
     return replay.issued

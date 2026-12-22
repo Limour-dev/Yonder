@@ -1,10 +1,9 @@
 """Bind the original member filter to publication and replay changes in take authority."""
 
 from dataclasses import dataclass
-from itertools import combinations
 
 from . import originals
-from .audit_checks import AuditError, require
+from .audit_checks import require
 from .common import deadline_after
 from .store import request_digest
 from .outages import tick
@@ -21,38 +20,32 @@ def check_post_request(db, funding, data, terms, options):
         FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=1 JOIN events e ON e.id=?
         WHERE t.id=?''', (data['event_id'], data['task_id'])).fetchone()
     require(created == data['at'], 'publication time')
-    request = dict(title=title, criteria=criteria, reward_g=funding.amount, deposit_g=funding.deposit, **options)
+    request = dict(title=title, criteria=criteria, reward_g=funding.amount, **options)
     request.update({k: terms[k] for k in ('tags', 'language', 'communication') if k in terms})
     if funding.official:
         request['budget_id'] = funding.official['budget_id']
     if funding.parent:
         request['parent_attempt_id'] = funding.parent
-    check_contract_request('post', funding, request, fingerprint,
+    check_contract_request('post', funding, request, data['specified_terms'], fingerprint,
                            digest=lambda values: originals.stored_digest(db, data['event_id'], values, 'criteria'))
 
 
-def check_contract_request(action, funding, request, fingerprint, digest=request_digest):
-    # Both parties must confirm the same periods and subcontract terms.
-    if funding.subcontract:
-        request['allow_subcontract'] = True
-
-    # Only the four periods can be supplied explicitly at their default
-    # values or omitted (at most 16 encodings, usually the first one).
-    defaults = dict(duration_seconds=86400, extension_seconds=funding.duration_seconds,
-                    review_seconds=259200, fallback_seconds=259200)
-    optional = []
-    for key, default in defaults.items():
-        value = getattr(funding, key)
-        if value == default:
-            optional.append(key)
-        else:
+def check_contract_request(action, funding, request, specified, fingerprint, digest=request_digest):
+    # Bind explicit defaults too, without rereading an unbounded original for each possible spelling.
+    defaults = dict(duration_seconds=86400, review_seconds=259200, fallback_seconds=259200,
+                    allow_subcontract=True)
+    values = dict(duration_seconds=funding.duration_seconds, review_seconds=funding.review_seconds,
+                  fallback_seconds=funding.fallback_seconds, allow_subcontract=funding.subcontract)
+    if action == 'post':
+        defaults['deposit_g'] = 0
+        values['deposit_g'] = funding.deposit
+    require(specified == sorted(set(specified) & values.keys()), 'contract options')
+    for key, value in values.items():
+        if key in specified:
             request[key] = value
-    for count in range(len(optional) + 1):
-        for keys in combinations(optional, count):
-            candidate = request | {key: defaults[key] for key in keys}
-            if digest(candidate) == fingerprint:
-                return
-    raise AuditError(action + ' request')
+        else:
+            require(value == defaults[key], 'unsigned contract term')
+    require(digest(request) == fingerprint, action + ' request')
 
 
 @dataclass

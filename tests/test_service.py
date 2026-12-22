@@ -3,7 +3,7 @@ import sqlite3
 from unittest.mock import patch
 
 from tests.guild import GuildTest, NOW, POST, key_hash
-from yonder import store
+from yonder import audit, income, store
 from yonder.common import DAY_MS, digest
 from yonder.secret_files import invite_code
 from yonder.genesis import initialize
@@ -23,6 +23,167 @@ class Issuance(GuildTest):
         self.now = '2030-02-02T03:04:05.000+00:00'
         self.assert_assets(self.b, 1000, pending=300)
         self.assert_ledger(102010)
+
+    def test_balanced_transfers_cannot_hide_an_early_claim(self):
+        # Simulate a faulty projection authorizing issuance one millisecond early.
+        self.now = '2030-01-02T05:28:04.999+00:00'
+        with patch.object(income, 'status', return_value=dict(pending_g=1)):
+            self.call(self.b, 'claim-ubi', dict(amount_g=1))
+        self.now = '2030-01-04T03:04:05.000+00:00'
+        self.call(self.a, 'claim-ubi', dict(amount_g=1))
+        with self.assertRaisesRegex(audit.AuditError, 'unearned basic income'):
+            self.assert_ledger(102002)
+
+    def test_audit_detects_missing_fractional_accrual(self):
+        self.now = '2030-01-02T04:16:05.000+00:00'
+        self.call(self.a, 'post', POST)
+        original = income.status
+
+        def rounded(*args):
+            return dict(original(*args), pending_remainder=0)
+
+        with patch.object(income, 'status', rounded):
+            with self.assertRaisesRegex(audit.AuditError, 'basic income projection'):
+                self.assert_ledger(102000)
+
+
+class Commissions(GuildTest):
+    job = dict(title='校对', criteria='列出异文', reward_g=100)
+
+    def test_unfunded_worker_can_take_but_restriction_still_applies(self):
+        self.call(self.b, 'post', dict(self.job, reward_g=1000))
+        worker = self.call(self.b, 'me')['member_id']
+        job = self.call(self.a, 'post', dict(self.job, target_member_id=worker))
+        task = dict(task_id=job['task_id'])
+        self.assertEqual(self.read(self.b, 'opportunities', before=0)['items'][0]['deposit_g'], 0)
+        self.assertTrue(self.read(self.b, 'show', **task)['eligible_to_take'])
+        self.appoint_appeals()
+        self.call(self.c, 'join', self.invitation())
+        complaint = self.call(self.c, 'report', dict(member_id=worker, body='check'))
+        self.call(self.a, 'restrict', dict(report_id=complaint['report_id'], scope='trade', duration_seconds=60, body='hold'))
+        self.assertFalse(self.read(self.b, 'show', **task)['eligible_to_take'])
+        self.assertFalse(self.read(self.b, 'opportunities', before=0)['items'])
+        self.reject('restricted', self.b, 'take', dict(task, version=1))
+        self.now = '2030-01-02T03:05:05.000+00:00'
+        self.assertEqual(self.read(self.b, 'list', before=0, max_deposit_g=0)['items'][0]['task_id'], job['task_id'])
+        self.call(self.b, 'take', dict(task, version=1))
+        self.assert_ledger(4000)
+
+    def test_zero_deposit_retake_and_child_are_independent(self):
+        self.call(self.c, 'join', self.invitation())
+        root = self.call(self.a, 'post', self.job)
+        task = dict(task_id=root['task_id'])
+        first = self.call(self.b, 'take', dict(task, version=1))['attempt_id']
+        child = self.call(self.b, 'post', dict(self.job, parent_attempt_id=first, deposit_g=0, allow_subcontract=False))
+        child_task = dict(task_id=child['task_id'], version=1)
+        self.reject('state_changed', self.c, 'take', child_task)
+        attempt = self.call(self.c, 'take', dict(child_task, allow_subcontract=False))['attempt_id']
+        self.reject('state_changed', self.c, 'post', dict(self.job, parent_attempt_id=attempt))
+        stop = self.call(self.b, 'abandon', dict(attempt_id=first, body='缺页'))
+        self.assertEqual(stop['refund_g'], 0)
+        second = self.call(self.b, 'take', dict(task, version=2), 'again')['attempt_id']
+        self.reject('state_changed', self.b, 'submit', dict(attempt_id=first, body='old'))
+        self.assert_ledger(3000)
+        self.call(self.c, 'submit', dict(attempt_id=attempt, body='异文'))
+        paid = self.call(self.b, 'accept', dict(attempt_id=attempt))
+        self.assertEqual(self.call(self.b, 'accept', dict(attempt_id=attempt)), paid)
+        view = self.read(self.c, 'show', task_id=child['task_id'])
+        self.assertEqual(view['parent_attempt_id'], first)
+        self.assertEqual(view['license']['beneficiary_id'], self.call(self.b, 'me')['member_id'])
+        self.assertNotIn('license', self.read(self.a, 'show', task_id=child['task_id']))
+        self.assertEqual(self.read(self.b, 'attempts', before=0, closed=True)['items'][0]['attempt_id'], first)
+        self.assertEqual(self.read(self.b, 'work', before=0)['items'][0]['attempt_id'], second)
+        self.assert_assets(self.b, 900)
+        self.assert_assets(self.c, 1100)
+        with connect(self.path, readonly=True) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM accounts WHERE kind=2').fetchone())
+        self.assert_ledger(3000)
+
+    def test_extension_is_exact_mutual_consent_not_an_execution_pause(self):
+        agent = self.call(self.c, 'join', self.invitation())['member_id']
+        task = dict(task_id=self.call(self.a, 'post', self.job)['task_id'])
+        take = self.call(self.b, 'take', dict(task, version=1))
+        attempt = take['attempt_id']
+        ref = dict(attempt_id=attempt)
+        proposal = dict(ref, after_id=attempt, extension_seconds=10)
+        self.reject('forbidden', self.c, 'extend', proposal)
+        self.reject('state_changed', self.a, 'extend', dict(proposal, extension_seconds=518401))
+        grant = self.call(self.b, 'delegate', dict(ref, permission='extend', duration_seconds=30, agent_id=agent))
+        proxy = dict(delegation_id=grant['delegation_id'], extension_seconds=10)
+        offer = self.call(self.c, 'proxy-extend', proxy)
+        self.assertEqual(self.read(self.a, 'postings', before=0)['items'][0]['incoming_extension_seconds'], 10)
+        self.assertEqual(offer['deadline_at'], take['deadline_at'])
+        confirm = dict(ref, offer_id=offer['event_id'], extension_seconds=10)
+        self.reject('state_changed', self.b, 'extend', confirm)
+        self.reject('state_changed', self.a, 'extend', dict(confirm, extension_seconds=11))
+        changed = self.call(self.a, 'extend', dict(ref, after_id=offer['event_id'], extension_seconds=60))
+        self.reject('state_changed', self.a, 'extend', confirm, 'old')
+        self.assertEqual(self.read(self.b, 'work', before=0)['items'][0]['incoming_extension_seconds'], 60)
+        yes = dict(ref, offer_id=changed['event_id'], extension_seconds=60)
+        results = self.race((self.b, 'extend', yes), (self.b, 'extend', yes, 'other'))
+        self.assertEqual(results.count('state_changed'), 1)
+        agreed = next(x for x in results if isinstance(x, dict))
+        self.assertEqual(agreed['deadline_at'], changed['proposed_deadline_at'])
+        self.assertEqual(self.call(self.c, 'proxy-extend', proxy), offer)
+        pending = self.call(self.b, 'extend', dict(proposal, after_id=agreed['event_id']), 'later')
+        self.assert_ledger(3000)
+        self.now = agreed['deadline_at']
+        self.reject('expired', self.a, 'extend', dict(confirm, offer_id=pending['event_id']), 'late')
+        self.assertEqual(self.read(self.b, 'attempt', **ref)['state'], 'timed_out')
+        self.assertEqual(self.read(self.b, 'show', **task)['version'], 2)
+        self.assert_ledger(3000)
+
+
+class PublicCommissions(GuildTest):
+    policy = dict(public_fund_g=500)
+    grant_g = 6000
+
+    def test_accrual_starts_at_payment_not_at_funding(self):
+        posted = self.call(self.a, 'post', dict(Commissions.job, reward_g=3500))
+        task = dict(task_id=posted['task_id'])
+        self.call(self.c, 'join', self.invitation())
+        self.call(self.c, 'sponsor', dict(task, version=1, amount_g=50))
+        self.assert_ledger(18500)
+        self.now = '2030-01-03T03:04:05.000+00:00'
+        self.assertEqual(self.read(self.a, 'ubi')['pending_g'], 0)
+        ref = dict(attempt_id=self.call(self.b, 'take', dict(task, version=2))['attempt_id'])
+        self.call(self.b, 'submit', dict(ref, body='异文'))
+        self.call(self.a, 'accept', ref)
+        self.now = '2030-01-04T03:04:05.000+00:00'
+        self.assert_assets(self.a, 2500, pending=10)
+        self.assert_assets(self.c, 5950, giftable=950)
+        self.call(self.a, 'claim-ubi', dict(amount_g=10))
+        self.assert_ledger(18510)
+
+    def test_silence_without_a_panel_returns_each_source(self):
+        self.call(self.c, 'join', self.invitation())
+        reviewer = self.call(self.b, 'me')['member_id']
+        budget = self.call(self.a, 'open-budget', dict(reviewer_id=reviewer, title='目录', amount_g=500))['budget_id']
+        periods = dict(review_seconds=1, fallback_seconds=1)
+        posted = self.call(self.b, 'post', dict(Commissions.job, budget_id=budget, **periods))
+        task = dict(task_id=posted['task_id'])
+        self.assertFalse(posted['jury_ready'])
+        extra = dict(task, version=1, amount_g=50)
+        self.call(self.a, 'sponsor', extra)
+        self.assertEqual(self.read(self.a, 'ubi')['reserved_sponsorship_g'], 50)
+        claim = self.call(self.c, 'take', dict(task, version=2, **periods))
+        self.call(self.a, 'close-budget', dict(budget_id=budget))
+        self.call(self.c, 'submit', dict(attempt_id=claim['attempt_id'], body='目录'))
+        self.now = '2030-01-02T03:04:06.000+00:00'
+        self.call(None, 'scan')
+        self.assertEqual(self.read(self.b, 'show', **task)['state'], 'disputed')
+        self.assert_ledger(18500)
+        self.now = '2030-01-04T03:04:07.000+00:00'
+        self.call(None, 'scan')
+        self.assertEqual(self.call(None, 'scan'), 0)
+        for who in (self.b, self.c):
+            view = self.read(who, 'show', **task)
+            self.assertNotIn('license', view)
+            self.assertEqual(view['closing']['initial_refund_to'], 'fund')
+            self.assertEqual(view['closing']['worker_reward_g'], 0)
+        self.assert_assets(self.a, 6000, giftable=1000)
+        self.assertEqual(self.read(self.a, 'fund', before=0)['available_g'], 500)
+        self.assert_ledger(18500)
 
 
 class Operations(GuildTest):
@@ -185,7 +346,8 @@ class Operations(GuildTest):
     def test_invalid_or_unfunded_mutations_are_atomic(self):
         for bad in (True, -1, 0, 1.5, '5', MAX_G + 1, 10**100):
             self.reject('invalid_integer', self.a, 'post', POST | {'reward_g': bad})
-            self.reject('invalid_integer', self.a, 'post', POST | {'deposit_g': bad})
+            if bad != 0:
+                self.reject('invalid_integer', self.a, 'post', POST | {'deposit_g': bad})
         self.reject('invalid_key', self.a, 'post', POST, '')
         self.reject('insufficient_funds', self.a, 'post', POST | {'reward_g': 1001})
         self.assertFalse(self.call(self.a, 'list', {'before': 0})['items'])

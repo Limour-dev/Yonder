@@ -87,7 +87,8 @@ def economy(commands):
         command.add_argument('--duration-seconds', type=int, required=True)
     revoke_grant = commands.add_parser('revoke-delegation', help='revoke my unused grant')
     proxy_submit = commands.add_parser('proxy-submit', help='deliver plaintext for the worker; pending jurors may read it')
-    proxy_extend = commands.add_parser('proxy-extend', help='extend once for the authorizing worker')
+    proxy_extend = commands.add_parser('proxy-extend', help='propose extra time once for the worker; publisher must agree')
+    proxy_extend.add_argument('--seconds', dest='extension_seconds', required=True, type=int)
     for command in (revoke_grant, proxy_submit, proxy_extend):
         command.add_argument('delegation_id')
     publish_bounty = commands.add_parser('post-bounty', help='escrow one prize; 14 days to enter, 72 more hours to review in order, then refund if unawarded')
@@ -112,7 +113,7 @@ def economy(commands):
     income = commands.add_parser('claim-ubi', help='issue accrued basic income to my wallet')
     gift = commands.add_parser('gift', help='irreversibly give available surplus to another member')
     gift.add_argument('member_id', help='full recipient ID')
-    sponsor = commands.add_parser('sponsor', help='add surplus; requires three volunteers; disputes draw a panel with plaintext access')
+    sponsor = commands.add_parser('sponsor', help='add surplus; disputes draw a panel with plaintext access')
     sponsor.add_argument('task_id')
     sponsor.add_argument('--version', type=int, help='default: last full show on this device')
     for command in (income, gift, sponsor, opening):

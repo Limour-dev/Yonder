@@ -31,6 +31,7 @@ class Attempt:
     start: int
     deadline: int
     last_extension: int | None = None
+    offer: tuple | None = None
 
     def record_execution(self, at):
         # A child publication also advances the parent's clock, not its deadline.
@@ -60,8 +61,11 @@ class Execution(Records):
             attempt = data['attempt_id']
             request = (dict(delegation_id=data['delegation_id']) if action.startswith('proxy-')
                        else dict(attempt_id=attempt))
-            if action == 'extend' and 'after_id' in data:
-                request['after_id'] = data['after_id']
+            if action in ('extend', 'proxy-extend'):
+                request['extension_seconds'] = data['extension_seconds']
+                if action == 'extend':
+                    link = 'after_id' if 'after_id' in data else 'offer_id'
+                    request[link] = data[link]
             if action == 'abandon':
                 row = next(self.rows['failure_notes'], None)
                 require(row is not None and row[:2] == (attempt, data['event_id']), 'failure_notes record')
@@ -86,20 +90,29 @@ class Execution(Records):
         self.record('attempts', obj, data['task_id'], funding.version, actor, at, deadline)
         return Attempt(obj, actor, funding.deposit, start, start, deadline)
 
-    def check_extension(self, attempt, funding):
-        end = deadline_after(attempt.deadline, funding.extension_seconds)
+    def check_extension(self, attempt, funding, seconds):
+        require(type(seconds) is int and 0 < seconds <= 604800, 'extension period')
+        end = deadline_after(attempt.deadline, seconds)
         require(end <= funding.execution_until and end <= deadline_after(attempt.start, 604800),
                 'extension limit')
         return end
 
-    def extend(self, attempt, data, funding):
-        end = self.check_extension(attempt, funding)
-        require(data['deadline_at'] == end, 'extension terms')
-        self.record('extensions', attempt.id, attempt.deadline, end, data['event_id'])
+    def extend(self, attempt, data, funding, actor):
+        seconds = data['extension_seconds']
+        end = self.check_extension(attempt, funding, seconds)
+        require(actor in (funding.publisher, attempt.worker), 'extension actor')
         if 'after_id' in data:
-            require(data['after_id'] == (attempt.last_extension or attempt.id), 'extension order')
+            require('offer_id' not in data and data['after_id'] == (attempt.last_extension or attempt.id)
+                    and data['proposer_id'] == actor and data['proposed_deadline_at'] == end, 'extension proposal')
+            attempt.offer = actor, seconds
+        else:
+            other = funding.publisher if actor == attempt.worker else attempt.worker
+            require('delegation_id' not in data and data['offer_id'] == attempt.last_extension
+                    and attempt.offer == (other, seconds), 'extension consent')
+            self.record('extensions', attempt.id, attempt.deadline, end, data['event_id'])
+            attempt.deadline = end
+            attempt.offer = None
         attempt.last_extension = data['event_id']
-        attempt.deadline = end
 
     def end(self, attempt, action, actor, data, at, funding):
         if action == 'timeout':
@@ -124,7 +137,7 @@ class Execution(Records):
     def grant(self, obj, actor, data, attempt, funding, accounts):
         agent, permission = data['agent_id'], data['permission']
         if permission == 'extend':
-            self.check_extension(attempt, funding)
+            self.check_extension(attempt, funding, 1)
         duration = data['duration_seconds']
         require(type(duration) is int and 0 < duration <= MAX_DURATION, 'delegation duration')
         expires = deadline_after(data['at'], duration)

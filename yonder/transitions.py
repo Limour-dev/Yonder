@@ -17,7 +17,7 @@ EXPIRED = ('expired', 'attempt timed out; refresh the task before taking a new v
 
 # Fetch contracts only for a due batch.
 ACTIVE = '''SELECT a.task_id,a.version,a.id attempt_id,a.deadline_at,
-                   (SELECT sum(amount_g) FROM transfers WHERE destination=a.id) total_deposit_g
+                   (SELECT coalesce(sum(amount_g),0) FROM transfers WHERE destination=a.id) total_deposit_g
             FROM tasks t JOIN effective_attempts a ON a.id=t.current_attempt
             WHERE t.state=1 '''
 DUE = f'''SELECT d.*,c.reward_g,c.terms,(SELECT worker FROM attempts WHERE id=d.attempt_id) worker
@@ -111,7 +111,7 @@ def current_task(db, actor, action, data, now):
         seated = db.execute('SELECT 1 FROM arbitration_seats WHERE attempt_id=? AND juror=?', (attempt, actor)).fetchone()
         if not seated or actor in (row['publisher'], requested['worker']):
             raise Problem(*FORBIDDEN)
-    elif action in DISPUTE_ACTIONS:
+    elif action in DISPUTE_ACTIONS or action == 'extend':
         if actor not in (row['publisher'], requested['worker']):
             raise Problem(*FORBIDDEN)
     elif actor != (row['publisher'] if action == 'accept' else requested['worker']):
@@ -149,18 +149,19 @@ def advance(db, row, actor, action, data, event, now):
     if action == 'take':
         if (row['state'] != 'open' or data['version'] != row['version'] or
                 any(value != terms[key] for key, value in periods(data).items()) or
-                data.get('allow_subcontract', False) != terms.get('allow_subcontract', False)):
+                data.get('allow_subcontract', True) != terms['allow_subcontract']):
             raise Problem(*CONFLICT)
         check_open_time(db, row, terms, now)
-        if not ('official' in terms or terms.get('sponsorship_count')):
-            screening['jury_ready'] = jury_pool.sufficient(db, task, row['publisher'], terms, actor)
+        screening['jury_ready'] = jury_pool.sufficient(db, task, row['publisher'], terms, actor)
+        screening['specified_terms'] = sorted(data.keys() & (periods(data).keys() | {'allow_subcontract'}))
         deadline = deadline_after(tick(db, now), terms['duration_seconds'])
         total = row['deposit_g']
         attempt = uid(db)
         db.execute('INSERT INTO attempts VALUES (?,?,?,?,?,?)',
                    (attempt, task, row['version'], actor, now, deadline))
-        db.execute("INSERT INTO accounts VALUES (?,2,?)", (attempt, actor))
-        transfer(db, event, 'lock', attempt, actor, attempt, row['deposit_g'])
+        if total:
+            db.execute('INSERT INTO accounts VALUES (?,2,?)', (attempt, actor))
+            transfer(db, event, 'lock', attempt, actor, attempt, total)
         db.execute("UPDATE tasks SET state=1,current_attempt=? WHERE id=?", (attempt, task))
         state = 'working'
     elif action == 'extend':
@@ -168,12 +169,22 @@ def advance(db, row, actor, action, data, event, now):
             raise Problem(*CONFLICT)
         check_execution_time(db, row, now)
         extension = next_extension(db, row, terms)
-        if not extension or ('after_id' in data and extension['after_id'] != data['after_id']):
+        seconds = data['extension_seconds']
+        if not extension or seconds > extension['max_seconds']:
             raise Problem(*CONFLICT)
-        start, deadline = deadline, extension['deadline_at']
-        db.execute('INSERT INTO extensions VALUES (?,?,?,?)', (attempt, start, deadline, event))
-        if 'after_id' in data:
-            screening['after_id'] = data['after_id']
+        end = deadline_after(deadline, seconds)
+        screening['extension_seconds'] = seconds
+        if 'offer_id' in data:
+            if (data['offer_id'] != extension.get('offer_id') or actor == extension['proposer_id']
+                    or seconds != extension['extension_seconds']):
+                raise Problem(*CONFLICT)
+            db.execute('INSERT INTO extensions VALUES (?,?,?,?)', (attempt, deadline, end, event))
+            deadline = end
+            screening['offer_id'] = data['offer_id']
+        else:
+            if 'delegation_id' not in data and extension['after_id'] != data['after_id']:
+                raise Problem(*CONFLICT)
+            screening.update(after_id=extension['after_id'], proposer_id=actor, proposed_deadline_at=end)
         state = 'working'
     elif action == 'abandon':
         if row['state'] != 'working':

@@ -63,7 +63,8 @@ def complete(db, row, event, now, basis, refund=0, *, full, items=()):
                                 task_id=task, version=row['version'], attempt_id=attempt, rights='nonexclusive_use',
                                 scope='whole_delivery' if full else 'listed_items_only', license_items=list(items),
                                 basis=basis, event_id=event, effective_at=now)
-    transfer(db, event, 'return', attempt, attempt, worker, row['total_deposit_g'])
+    if row['total_deposit_g']:
+        transfer(db, event, 'return', attempt, attempt, worker, row['total_deposit_g'])
     db.execute("UPDATE tasks SET state=3,completed_at=? WHERE id=?", (now, task))
     return split
 
@@ -92,7 +93,8 @@ def reopen(db, row, event, now, start):
     latest = terms['execution_until'] - terms['duration_seconds'] * 1000
     terms['open_until'] = min(deadline_after(start, WEEK), latest + 1)
     refund = row['total_deposit_g']
-    transfer(db, event, 'return', attempt, attempt, row['worker'], refund)
+    if refund:
+        transfer(db, event, 'return', attempt, attempt, row['worker'], refund)
     if tick(db, now) >= terms['open_until']:
         result = cancel_task(db, row, event, now)
     else:

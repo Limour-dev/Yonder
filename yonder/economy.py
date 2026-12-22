@@ -54,7 +54,6 @@ def mutate(db, actor, action, data, event, now):
         if data['version'] != row['version'] or not sponsorship_open(db, actor, row, terms):
             raise Problem(*CONFLICT)
         check_open_time(db, row, terms, now)
-        jury_pool.require_available(db, task, row['publisher'], terms, actor)
         income.check_surplus(db, actor, amount, now)
         transfer(db, event, 'sponsor', event, actor, task, amount)
         terms['sponsorship_count'] = terms.get('sponsorship_count', 0) + 1

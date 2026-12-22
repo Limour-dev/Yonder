@@ -215,7 +215,7 @@ class InstalledResident(ResidentCLI):
             self.cli('A', 'invite', invite)
             self.cli(who, 'join', who, invite)
         me = self.cli('B', 'me')
-        terms = ['--duration-seconds', '1800', '--allow-subcontract']
+        terms = ['--duration-seconds', '1800']
         task = self.cli('A', 'post', 'UTC', '--criteria', 'Expand UTC', '--reward', '500',
                         '--deposit', '100', *terms, '--retry', 'post')['task_id']
         parent = self.cli('B', 'take', task, '--version', '1', *terms, '--retry', 'take')

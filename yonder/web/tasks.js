@@ -27,10 +27,8 @@ function showCommunication(notes) {
   }
 }
 function timedOptions(terms) {
-  const options = {duration_seconds: terms.duration_seconds, extension_seconds: terms.extension_seconds,
+  return {duration_seconds: terms.duration_seconds, allow_subcontract: Boolean(terms.subcontract),
     review_seconds: terms.review_seconds, fallback_seconds: terms.dispute.fallback_seconds};
-  if (terms.subcontract) options.allow_subcontract = true;
-  return options;
 }
 function fallbackTerms({fallback_seconds}, official) {
   const source = official ? '初赏退回预算，预算关闭则回基金' : '初赏退回发布者';
@@ -41,14 +39,14 @@ function fallbackTerms({fallback_seconds}, official) {
 function signedTerms(row) {
   const {terms, jury_ready} = row;
   const shortage = jury_ready === false ? '按你接单复核，目前独立志愿者不足三人。' : '';
-  return shortage + `约定受益人 ${terms.license_rule.beneficiary_id}。` + timedTerms(timedOptions(terms), terms.official, terms.sponsorship_count);
+  return shortage + `约定受益人 ${terms.license_rule.beneficiary_id}。` + timedTerms(timedOptions(terms), terms.official);
 }
-function timedTerms(data, official, sponsored = false) {
-  const gate = official || sponsored ? '公款或含公众追加：须有三名独立志愿者。' : '个人出资且无追加：独立志愿者不足三人仍可签约。';
+function timedTerms(data, official) {
+  const gate = '独立志愿者不足三人仍可签约。';
   const arbitration = gate + '异议立即抽三席，核验到期未验收也自动立案抽席，向待投席位开放明文交付和异议；同一任务树相关方回避，另抽补位。两票整票一致形成初裁；复审另抽三人，可读申诉理由。复审整票多数立即结算，无多数维持有效初裁。仅完整履约付追加款，部分履约须列许可项目。拒付且终裁认定故意虚假交付记违约，不扣押。人手不足，做完也可能无裁、无报酬。';
   const seconds = data.duration_seconds || 86400;
   return `限时 ${seconds} 秒 · 单人独占，接单起计，核实停机据实顺延。截止前提交即停表，超时无裁全退押。` +
-    `接单者可在提交和截止前多次延期，每次从原截止点延长 ${data.extension_seconds || seconds} 秒，押金不变。累计工期不超过 7 天，执行不超过首发后 30 天。` +
+    '双方可在提交和截止前协商延期，对方确认才从原截止点续时，押金不变。累计工期不超过 7 天，执行不超过首发后 30 天。' +
     abandonRule() +
     (data.allow_subcontract ? '允许接单者自筹分包，关联公开、独立结算，主单责任不变，不授权转发资料。' : '不允许分包。') +
     `提交后 ${data.review_seconds || 259200} 秒内可验收或由任一方提出异议，个人离线照计。沉默不付款。异议不可撤回，冻结验收。和解仅分配初赏。` +
@@ -230,10 +228,23 @@ function renderExtension(row) {
   const offer = row.next_extension;
   $('extension').hidden = !offer;
   if (!offer) return;
-  const summary = `从 ${row.deadline_at} 延长 ${row.terms.extension_seconds} 秒至 ${offer.deadline_at}，押金不变。`;
-  $('extensionQuote').textContent = summary;
-  $('extend').onclick = () => commit('extend', {attempt_id: row.attempt_id, after_id: offer.after_id},
-    `确认延期一次？尝试 ${row.attempt_id}\n${summary}\n须在原截止前由服务端受理。`);
+  const {attempt_id, deadline_at} = row;
+  const {after_id, offer_id, proposer_id, max_seconds, extension_seconds} = offer;
+  const input = $('extensionSeconds');
+  input.max = max_seconds;
+  input.value = '';
+  const mine = proposer_id === member;
+  const quote = offer_id ? `${mine ? '你' : '对方'}提议延长 ${extension_seconds} 秒至 ${offer.deadline_at}。` : '';
+  const rule = `当前截止 ${deadline_at}。双方确认前不续时，押金不变。最多可追加 ${max_seconds} 秒。`;
+  $('extensionQuote').textContent = quote + rule;
+  $('agreeExtension').hidden = !offer_id || mine;
+  $('agreeExtension').onclick = () => commit('extend', {attempt_id, offer_id, extension_seconds},
+    `确认尝试 ${attempt_id} 的延期提议 ${offer_id}？\n${quote}\n须在 ${deadline_at} 前由服务端受理。`);
+  $('extend').textContent = offer_id ? '替换延期提议' : '提出延期';
+  $('extend').onclick = () => {
+    if (input.reportValidity()) commit('extend', {attempt_id, after_id, extension_seconds: input.valueAsNumber},
+      `尝试 ${attempt_id}：${offer_id ? '替换现有提议，' : ''}提议延长 ${input.value} 秒？\n${rule}`);
+  };
 }
 
 function staleReview(message) {
@@ -447,6 +458,7 @@ function commit(action, data, prompt) {
 
 function receiptMessage(action, receipt) {
   if (action === 'extend') {
+    if (receipt.after_id) return `已提议延期至 ${receipt.proposed_deadline_at}，等待对方确认 · 当时截止 ${receipt.deadline_at} · 收据 ${receipt.event_id}`;
     return `已为尝试 ${receipt.attempt_id} 延期 · 押金仍为 ${money(receipt.total_deposit_g)} ` +
       `· 延期至 ${receipt.deadline_at} · 收据 ${receipt.event_id}`;
   }
@@ -464,10 +476,10 @@ $('post').onsubmit = event => {
   data.deposit_g = Number(data.deposit_g);
   if (data.duration_seconds) data.duration_seconds = Number(data.duration_seconds);
   else delete data.duration_seconds;
-  if (data.allow_subcontract) data.allow_subcontract = true;
+  data.allow_subcontract = event.target.elements.allow_subcontract.checked;
   if (!data.target_member_id) delete data.target_member_id;
   const target = data.target_member_id ? `仅指定成员 ${data.target_member_id} 可接单。` : '';
-  commit('post', data, `确认托管 ${money(data.reward_g)} 并公开发布？${target}待接时可撤单。\n${timedTerms(data)}`);
+  commit('post', data, `确认托管 ${money(data.reward_g)} 并公开发布？接单押金 ${money(data.deposit_g)}。${target}待接时可撤单。\n${timedTerms(data)}`);
 };
 $('cancel').onclick = () => commit('cancel', {task_id: task.task_id, version: task.version},
   `确认撤销委托 ${task.task_id} v${task.version} 并${task.terms.official ? '退回公共' : '取回'}初赏 ${money(task.terms.dispute.max_publisher_refund_g)}？追加款各自退回。撤单不可恢复，合同仍对成员可见。`);
@@ -476,7 +488,7 @@ $('claim').onsubmit = event => {
   const {task_id, version, terms, deposit_g} = task;
   const data = {task_id, version, ...timedOptions(terms)};
   const warning = '\n' + signedTerms(task);
-  commit('take', data, `确认按 v${version} 接单并锁定 ${money(deposit_g)}？${warning}`);
+  commit('take', data, `确认按 v${version} 接单${deposit_g ? `并锁定 ${money(deposit_g)}` : '（免押）'}？${warning}`);
 };
 $('decline').onclick = () => commit('decline-priority', {task_id: task.task_id, version: task.version},
   `确认放弃 v${task.version} 的优先权？其他未被排除的成员将立即可以接单。此操作不可撤销，不扣押金，你仍可接单。`);

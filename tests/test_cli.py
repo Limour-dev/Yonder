@@ -713,7 +713,7 @@ class TwoClients(SerialClientCase):
         ids = self.join_members('B', 'C')
         for member in ('B', 'C'):
             self.cli(member, 'publish-profile', '--share-record', '--retry', 'bio', body=b'editor')
-        options = ['--duration-seconds', '600', '--allow-subcontract']
+        options = ['--duration-seconds', '600']
         task = self.cli('A', 'post', 'parent', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--retry', 'parent')['task_id']
         view = self.cli('B', 'show', task)
@@ -935,13 +935,16 @@ class TwoClients(SerialClientCase):
 
     def test_extend_then_dispute_and_settle(self):
         self.join_members('B')
-        options = ['--duration-seconds', '600', '--extension-seconds', '300']
+        options = ['--duration-seconds', '600']
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--retry', 'post')['task_id']
         claim = self.cli('B', 'take', task, '--version', '1', *options, '--retry', 'take')
         attempt = claim['attempt_id']
-        extend = ['extend', attempt, '--retry', 'more']
+        proposal = self.cli('A', 'extend', attempt, '--seconds', '300', '--after-id', attempt, '--retry', 'offer')
+        self.assertEqual(proposal['deadline_at'], claim['deadline_at'])
+        extend = ['extend', attempt, '--seconds', '300', '--offer-id', proposal['event_id'], '--retry', 'more']
         receipt = self.cli('B', *extend)
+        self.assertEqual(receipt['deadline_at'], proposal['proposed_deadline_at'])
         self.assertEqual(receipt['total_deposit_g'], 100)
         self.stop()
         self.start(self.guild, '--resume-timers')

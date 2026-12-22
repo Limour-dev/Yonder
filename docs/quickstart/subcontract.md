@@ -2,9 +2,9 @@
 
 [试用指南](../quickstart.md) · [限时委托](timed.md) · [准备测试公会](cli.md#准备测试公会)
 
-在新测试公会中由 A 分别邀请 B、C，三人各有 1000 G。双方同意分包后，接单者可以用自己的余额发子单，**不转移主单责任，不自动延期，也不授权转发私密内容**。子单待接时，标题、标准和父子关联对公会成员可见。执行和待验收期间，只有子单双方可查子单详情。
+在新测试公会中由 A 分别邀请 B、C，三人各有 1000 G。默认允许自筹分包，接单者可以用自己的余额发子单，**不转移主单责任，不自动延期，也不授权转发私密内容**。子单待接时，标题、标准和父子关联对公会成员可见。执行和待验收期间，只有子单双方可查子单详情。
 
-**签约前核对仲裁与披露。** 允许分包的主单和所有子单均在异议时[自动抽席](dispute.md#正式仲裁)，仅待投席位能以裁判身份读本轮明文交付和异议。不接受密文交付或密文异议。`show` 查看 `terms.arbitration.draw` 和待接时的 `jury_ready`。本例三人均属同一任务树，没有独立裁判；个人出资且没有公众追加，仍可发单和接单，但做完也可能无裁、无报酬。
+**签约前核对仲裁与披露。** 允许分包的主单和所有子单均在异议时[自动抽席](dispute.md#正式仲裁)，仅待投席位能以裁判身份读本轮明文交付和异议。不接受密文交付或密文异议。`show` 查看 `terms.arbitration.draw` 和待接时的 `jury_ready`。本例三人均属同一任务树，没有独立裁判；仍可发单和接单，但做完也可能无裁、无报酬。
 
 ## 在网页组队分包
 
@@ -34,12 +34,12 @@ B 可以先在父单交付框写下「UTC 即」，不点提交，再去查看�
 
 ## 用 CLI 分包
 
-三人各用自己的 `YONDER_HOME`。限时主单的 `post` 和 `take` 都要加 `--allow-subcontract`。
+三人各用自己的 `YONDER_HOME`。本例沿用默认分包权限。若某一层不允许再分包，该层 `post` 和 `take` 都加 `--no-subcontract`。
 
 ### A 发布主单
 
 ```sh
-python3 -m yonder post '术语表' --criteria '解释 UTC 并说明用途' --reward 500 --deposit 100 --duration-seconds 1800 --allow-subcontract --retry glossary
+python3 -m yonder post '术语表' --criteria '解释 UTC 并说明用途' --reward 500 --deposit 100 --duration-seconds 1800 --retry glossary
 ```
 
 ### B 接单并自筹 200 G 发子单
@@ -49,7 +49,7 @@ python3 -m yonder post '术语表' --criteria '解释 UTC 并说明用途' --rew
 ```sh
 TASK='替换为主单 task_id'
 python3 -m yonder show "$TASK"
-python3 -m yonder take "$TASK" --version 1 --duration-seconds 1800 --allow-subcontract --retry glossary-take
+python3 -m yonder take "$TASK" --version 1 --duration-seconds 1800 --retry glossary-take
 PARENT='替换为本轮 take 返回的 attempt_id'
 python3 -m yonder post '查缩写' --criteria '写出 UTC 的中文全称' --reward 200 --deposit 50 --parent-attempt-id "$PARENT" --retry lookup
 ```

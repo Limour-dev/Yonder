@@ -105,7 +105,7 @@ CREATE TABLE contracts (
     publication_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     criteria_bytes INTEGER NOT NULL CHECK (criteria_bytes>0),
     reward_g INTEGER NOT NULL CHECK (reward_g > 0),
-    deposit_g INTEGER NOT NULL CHECK (deposit_g > 0),
+    deposit_g INTEGER NOT NULL CHECK (deposit_g >= 0),
     -- Per-version parameters. All versions share genesis.contract_rules.
     terms TEXT NOT NULL,
     parent_attempt_id INTEGER REFERENCES attempts(id), -- same historical attempt across reopens
@@ -158,6 +158,7 @@ CREATE INDEX duty_changes ON events(object_id) WHERE action=21;
 CREATE UNIQUE INDEX invitation_events ON events(object_id) WHERE action=19;
 CREATE INDEX jury_choices ON events(actor) WHERE action IN (22,23);
 CREATE UNIQUE INDEX execution_end ON events(object_id) WHERE action IN (11,12,1,10);
+CREATE INDEX extension_events ON events(object_id,id) WHERE action IN (13,14);
 CREATE UNIQUE INDEX decline_priority_once ON events(object_id) WHERE action=18;
 
 -- A report is private evidence, not an automatic sanction. Decisions and lifts are final events.

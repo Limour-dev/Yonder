@@ -78,9 +78,9 @@ def measure_lobby(directory, db, handle, member, pending):
 
 
 def timed(fn, samples):
-    def call(*args):
+    def call(*args, **kwargs):
         start = time.monotonic()
-        result = fn(*args)
+        result = fn(*args, **kwargs)
         samples.append(time.monotonic() - start)
         return result
     return call
@@ -141,7 +141,7 @@ def reconcile(directory, publisher, pending, closed):
 
 def reopen_orders(directory, publisher, worker, number, records, closed):
     # Only these synthetic contracts use an accelerated clock. No live timers exist yet.
-    terms = dict(duration_seconds=2, extension_seconds=2)
+    terms = dict(duration_seconds=2)
     now = utc_now()
 
     def clock():
@@ -154,14 +154,18 @@ def reopen_orders(directory, publisher, worker, number, records, closed):
             take = terms | {'task_id': task, 'version': version}
             attempt = execute(directory, worker, 'take', take, f'{key}-{version}', clock=clock)['attempt_id']
             ref = {'attempt_id': attempt}
-            execute(directory, worker, 'extend', ref, attempt, clock=clock)
+            after = attempt
+            for segment in range(2 if version == 2 else 1):
+                retry = f'{attempt}-{segment}'
+                offer = execute(directory, worker, 'extend', dict(ref, after_id=after, extension_seconds=2), retry, clock=clock)
+                agree = dict(ref, offer_id=offer['event_id'], extension_seconds=2)
+                after = execute(directory, publisher, 'extend', agree, retry, clock=clock)['event_id']
             if version == 1:
                 now = deadline_after(now, 4)
                 if expire_due(directory, clock=clock) != 1:
                     raise RuntimeError('expected one timeout after extension')
                 records[task, attempt] = ('timed_out', 1, 2, 1, 0, 1)
             elif version == 2:
-                execute(directory, worker, 'extend', ref, key, clock=clock)
                 now = deadline_after(now, 5)  # halfway through the second extension
                 execute(directory, worker, 'abandon', ref | {'body': 'note'}, key, clock=clock)
                 records[task, attempt] = ('abandoned', 2, 2, 1, 0, 1)
