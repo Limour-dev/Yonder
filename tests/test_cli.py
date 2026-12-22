@@ -35,6 +35,7 @@ class Web(ClientCase):
         self.cli('A', 'discuss', book, '--paragraph', '4', body=b'talk', error='invalid_paragraph')
         hit, = self.cli('A', 'search', 'NEEDLE🌏')['items']
         self.assertIn('needle🌏', hit['excerpt'])
+        self.assertEqual(hit['matched_paragraph'], 2)
         url = '/library/' + book
         status, _, missing = self.http('/library/7fffffffffffffff')
         self.assertEqual(status, 404)

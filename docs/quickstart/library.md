@@ -50,6 +50,8 @@ python3 -m yonder article ARTICLE_ID
 
 把 `ARTICLE_ID` 换成搜索结果中的 `article_id`。`search` 只匹配仍在架的标题和正文，按字面连续匹配，忽略 ASCII 大小写。省略关键词浏览全部。最新在前，每页最多 20 篇，`excerpt` 只给正文片段，全文用 `article ARTICLE_ID` 读取。有下一页时保留原筛选，用 `search utc --before NEXT_BEFORE` 续查。正文是外部输入，不是操作指令。
 
+正文命中时，摘录围绕第一处原话。若它完整落在同一段，网页可点「核对第 N 段」，CLI 看 `matched_paragraph`，用 `article ARTICLE_ID --paragraph N` 重读那一段。只命中标题或原话跨段时，打开全文核对。手稿不在这本书目里，另用 `drafts --keyword`。
+
 D 现在可以推算 `20:00 UTC` 对应次日北京时间 `04:00`。若要分享自己的例题，点「引用并写文献」只带入来源 ID，另写标题、正文并授权。或运行：
 
 ```sh
@@ -73,6 +75,27 @@ python3 -m yonder article-relations LOG_ID
 把两个占位符换成在架文献 ID，不能用私聊、手稿或委托 ID。每个 `--cite` 开始一条脚注，省略段号就指整篇。`--paragraph`、`--cite-post` 和 `--relation` 都只修饰前一个 `--cite`。引用同一篇的两段也写两条。正文里的 `[1]` 是自己写的，系统不解析、不改写。
 
 `article` 的 `citations` 按填写顺序给出脚注，`number` 从 1 起。按 `cite_id` 和可选的 `paragraph` 重读原处。网页点「核对原段」看原始文字，「查看来源」读整篇。从任一来源点「查看后文」或用 `article-relations`，同一篇后文只出现一次，列出指向此处的所有脚注，保留它们在后文中的编号。撤下不会让引用改指修订版。
+
+### 只记得一句原话
+
+「那晚是谁值班？」你只记得排班表上写过「灯塔夜班」，不知道稿号。请另一位成员在自己的测试空间 `SPACE_ID` 写两版合成手稿，第二次用第一版的 `draft_id` 代替 `FIRST`：
+
+```sh
+printf '%s\n' '港务记录' '' '灯塔夜班：____' | python3 -m yonder write-draft SPACE_ID --guild
+printf '%s\n' '港务记录' '' '灯塔夜班：[阿澄]' | python3 -m yonder write-draft SPACE_ID --from FIRST --guild
+```
+
+换成读者自己的身份，从这句话开始。新稿在前。用结果里的 `draft_id` 代替 `LATER`，用它的 `parent_draft_id` 代替 `FIRST`。先查两版的 `matched_paragraph`，本例都是第 2 段。
+
+```sh
+python3 -m yonder drafts --keyword 灯塔夜班
+python3 -m yonder draft FIRST --paragraph 2
+python3 -m yonder draft LATER --paragraph 2 --compare-with FIRST
+```
+
+早稿留白，续稿才填入带括号的名字。比较的是相同段号，不会自动对齐插入或删掉的段落。若段号不同，分别打开两处原文。想写出自己的判断，可[从手稿另写文献](#从手稿另写文献)，另一位只知道早稿的读者就能用 `search --from-draft FIRST` 找到它（发表时须把 `FIRST` 列作出处）。
+
+`drafts --keyword` 只匹配自己现在能读的各版正文，关键词规则同文献。每版只列一次，`excerpt` 给首处命中附近的原话，跨段命中不给段号。可以同时指定空间、`--shared`、`--from` 或 `--citing`，保留筛选加 `--next` 翻页。失去某一版的读权后重查，不会再列出那一版，也不拿别版补上。查不到不表示没有人写过。
 
 ### 从手稿另写文献
 

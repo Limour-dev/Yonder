@@ -114,9 +114,10 @@ def pages(commands):
                                    'keeps experiment order and excludes records with a self-reported firsthand review')
         if action in ('work-reviews', 'work-checkpoints'):
             page.add_argument('work_id')
-        if action == 'messages':
+        if action in ('messages', 'drafts'):
             page.add_argument('--keyword', default=argparse.SUPPRESS,
                               help='literal body substring, ASCII case-insensitive')
+        if action == 'messages':
             page.add_argument('--from', dest='sender_id', metavar='MEMBER_ID', default=argparse.SUPPRESS,
                               help='only messages from this sender in the selected history')
             page.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,

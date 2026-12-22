@@ -3,7 +3,7 @@
 from . import discussion_inbox, manuscripts, originals
 from .codes import label
 from .common import DISCUSSION
-from .parameters import PAGE_SIZE, check_fields, cursor_field
+from .parameters import check_fields, cursor_field
 from .store import Problem
 
 FIELDS = {
@@ -134,17 +134,6 @@ def excerpt(db, event, keyword=''):
         return text
 
 
-def matching_page(rows, match, cursor='seq'):
-    """Filter originals before counting a page; resume at its last visible row."""
-    items = []
-    for row in rows:
-        if item := match(row):
-            if len(items) == PAGE_SIZE:
-                return dict(items=items, next_before=items[-1][cursor])
-            items.append(item)
-    return dict(items=items, next_before=None)
-
-
 def questions(db, actor, data):
     keyword = data.get('keyword', '')
     pending = data.get('pending', False)
@@ -172,7 +161,7 @@ def questions(db, actor, data):
         if text:
             return dict(item, excerpt=text)
 
-    return matching_page(rows, match)
+    return originals.matching_page(rows, match)
 
 
 def question_post(db, ref):
@@ -222,7 +211,7 @@ def question(db, data):
     pinned = match(db.execute(sql + ' AND answer_id=?', (ref, chosen)).fetchone()) if chosen else None
     rows = db.execute(sql + ' AND answer_id IS NOT ? AND (?=0 OR seq<?) ORDER BY seq DESC',
                       (ref, chosen, before, before))
-    others = matching_page(rows, match)
+    others = originals.matching_page(rows, match)
     if not preview:
         fields = [(post, 'question_id', 'body')]
         if pinned:
@@ -297,7 +286,7 @@ def post_page(db, data, fields='', joins='', condition=''):
         if text := excerpt(db, row['post_id'], data['keyword']):
             return dict(row, excerpt=text)
 
-    result = matching_page(rows, match, cursor='post_id')
+    result = originals.matching_page(rows, match, cursor='post_id')
     # A full page resumes after its last hit. Sparse pages (even empty ones) can skip the whole window.
     if floor and result['next_before'] is None:
         result['next_before'] = floor
@@ -490,11 +479,13 @@ def query(db, actor, action, data, now, page):
     needle = keyword.encode().lower()
 
     def match(row):
-        term = '' if needle in row['title'].encode().lower() else keyword
-        if text := excerpt(db, row['article_id'], term):
-            return dict(row, guest_readable=bool(row['guest_readable']), excerpt=text)
+        hit = originals.passage(db, row['article_id'], keyword) if keyword else None
+        if not hit and needle in row['title'].encode().lower():
+            hit = dict(excerpt=excerpt(db, row['article_id']))
+        if hit:
+            return dict(row, guest_readable=bool(row['guest_readable']), **hit)
 
-    return matching_page(db.execute(sql + ' ORDER BY seq DESC', params), match)
+    return originals.matching_page(db.execute(sql + ' ORDER BY seq DESC', params), match)
 
 
 def article_author(db, article):

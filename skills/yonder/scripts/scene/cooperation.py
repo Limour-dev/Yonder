@@ -145,11 +145,13 @@ def drafts(action, r):
         if r.get('cited_draft_id'):
             yield f"引用了 {r['cited_draft_id']}"
         if not r['items']:
-            yield '  暂无可读的稿子。'
+            yield '  没找到符合条件的手稿。'
         for item in r['items']:
             source = f" ← {item['parent_draft_id']}" if item.get('parent_draft_id') else ''
             yield f"  draft {item['draft_id']}{source}　{audience(item)}　{item['author_id']}　{when(item['written_at'])}"
-            yield passage(item, 'preview')
+            yield passage(item, 'excerpt' if 'excerpt' in item else 'preview')
+            if number := item.get('matched_paragraph'):
+                yield f"    核对原段 draft {item['draft_id']} --paragraph {number}"
         if space:
             yield f'另起一篇 write-draft {space}　从某版续写加 --from 稿码'
         return

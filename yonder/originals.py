@@ -7,10 +7,12 @@ import os
 import re
 
 from .common import MAX_REPLY, encode
+from .parameters import PAGE_SIZE
 from .store import Problem, utc_now
 
 BLOCK = 64 * 1024
 INLINE_BYTES = MAX_REPLY // 2  # Reserve space for context, metadata and the encrypted envelope.
+LEFT_CONTEXT = 48  # Characters before a match, including across storage blocks.
 INVALID = ('invalid_text', 'expected nonblank UTF-8 without NUL')
 
 
@@ -321,29 +323,66 @@ def evidence(db, page, action, requested, preview):
         raise Problem('not_found', 'check current evidence access', 404)
     return page
 
-def find(db, event, keyword, *, excerpt=None):
-    """First literal match as a character offset, or a window for the requested field."""
+
+def matching_page(rows, match, cursor='seq'):
+    """Filter originals before counting a page; resume at its last visible row."""
+    items = []
+    for row in rows:
+        if item := match(row):
+            if len(items) == PAGE_SIZE:
+                return dict(items=items, next_before=items[-1][cursor])
+            items.append(item)
+    return dict(items=items, next_before=None)
+
+
+def _first(source, keyword, margin, *, byte_offset=False):
+    """Keep enough overlap for both a split match and its left context."""
     pattern = re.compile(re.escape(keyword), re.I | re.ASCII)
-    source = blocks(db, event)
     tail, offset = '', 0
-    margin = 48 if excerpt else 0
     for block in source:
         text = tail + block
         if hit := pattern.search(text):
-            if not excerpt:
-                return offset + hit.start()
-            start = max(0, hit.start() - margin)
-            end = start + max(160, margin + len(keyword))
-            if len(text) <= end:
-                text += next(source, '')
-            if not offset and len(text) <= 160:
-                return {excerpt: text}
-            left = '…' if offset + start else ''
-            right = '…' if len(text) > end else ''
-            return {excerpt + '_preview': left + text[start:end] + right}
+            return offset, hit
         cut = max(0, len(text) - len(keyword) + 1 - margin)
-        offset += cut
+        offset += len(text[:cut].encode()) if byte_offset else cut
         tail = text[cut:]
-    if excerpt:
+    return offset, None
+
+
+def _window(source, offset, hit):
+    text = hit.string
+    start = max(0, hit.start() - LEFT_CONTEXT)
+    end = start + max(160, LEFT_CONTEXT + len(hit[0]))
+    if len(text) <= end:
+        text += next(source, '')
+    if not offset and len(text) <= 160:
+        return text, False
+    left = '…' if offset or start else ''
+    right = '…' if len(text) > end else ''
+    return left + text[start:end] + right, True
+
+
+def find(db, event, keyword, *, excerpt=None):
+    """First literal match as a character offset, or a window for the requested field."""
+    source = blocks(db, event)
+    offset, hit = _first(source, keyword, LEFT_CONTEXT if excerpt else 0)
+    if not excerpt:
+        return offset + hit.start() if hit else -1
+    if not hit:
         return None if keyword else {excerpt: ''}
-    return -1
+    text, clipped = _window(source, offset, hit)
+    return {excerpt + '_preview' if clipped else excerpt: text}
+
+
+def passage(db, event, keyword, *, draft=False):
+    """Locate the whole match in this edition's UTF-8 ranges, never just its first word."""
+    source = blocks(db, event)
+    offset, hit = _first(source, keyword, LEFT_CONTEXT, byte_offset=True)
+    if hit:
+        start = offset + len(hit.string[:hit.start()].encode())
+        end = start + len(hit[0].encode())
+        kind = 'draft' if draft else 'article'
+        row = db.execute(f'''SELECT paragraph FROM {kind}_paragraphs
+                             WHERE {kind}_id=? AND start<=? AND end>=?''', (event, start, end)).fetchone()
+        text, _ = _window(source, offset, hit)
+        return dict(excerpt=text, matched_paragraph=row[0] if row else None)

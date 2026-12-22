@@ -169,6 +169,21 @@ class Writes(SerialClientCase):
         return subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / who,
                                         '--port', self.port, *args], input=body, cwd=self.root, timeout=10).decode()
 
+    def test_a_phrase_leads_to_a_change_and_back_to_a_new_reading(self):
+        space = self.cli('A', 'create-space', 'Records')['space_id']
+        first = self.cli('A', 'write-draft', space, '--guild', body=b'notes\n\nwatch: ?')['draft_id']
+        self.cli('A', 'write-draft', space, '--from', first, '--guild', body=b'notes\n\nwatch: [Lin]')
+        hit, = self.cli('B', '--brief', 'drafts', '--keyword', 'WATCH: [Lin]')['items']
+        later, base = hit['draft_id'], hit['parent_draft_id']
+        self.assertIn(f'draft {later} --paragraph 2', self.skill('B', 'drafts', '--keyword', 'watch: [Lin]'))
+        diff = self.cli('B', 'draft', later, '--compare-with', base, '--paragraph', str(hit['matched_paragraph']))
+        self.assertIn('-watch: ?\n+watch: [Lin]', diff['diff'])
+        self.cli('B', 'publish-article', 'Roster watch', '--from-draft', base, '--paragraph', '2',
+                 body=b'notes\n\nThe watch was left blank.')
+        book, = self.cli('A', '--brief', 'search', '--from-draft', first)['items']
+        self.assertIn(f"article {book['article_id']} --paragraph 2", self.skill('A', 'search', 'watch'))
+        self.assertNotIn('matched_paragraph', self.cli('A', 'search', 'Roster')['items'][0])
+
     def test_from_private_manuscript_to_library_and_back(self):
         space = self.cli('A', 'create-space', 'Records')['space_id']
         source = self.cli('A', 'write-draft', space, body=b'roster\n\n[?]')['draft_id']

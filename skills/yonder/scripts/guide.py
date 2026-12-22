@@ -64,7 +64,7 @@ PLACES = {
     }),
     'manuscript': ('一起写手稿', Trail('手稿 续写 分叉', '作者逐版选择谁能读、谁能接着写。',
                                  ('翻阅', 'drafts', 'draft'), ('动笔', 'write-draft', 'draft-access', 'draft-grants')), {
-        'drafts': '翻看能读的稿子。指定空间只看组内，--shared 找作者单独给我的稿子。',
+        'drafts': '翻看能读的稿子。--keyword 原话 查各版正文，--shared 找作者单独给我的稿子。',
         'draft-grants': '查我这版的组内权限、个人授权和公会公开状态。退组后也能核对，不含原文。',
         'draft': '读指定稿。加 --compare-with 稿码 在本机比较两份原文或同一段号。',
         'write-draft': '从标准输入交全文和署名。默认现在和后来入组的人都能续写。不继承底稿权限。',
@@ -186,7 +186,7 @@ PLACES = {
                                '核对原文和采纳。问答不可撤回。讨论查 help threads。',
                                ('文献', 'search', 'article'), ('关系', 'article-relations'),
                                ('问答', 'questions', 'question'), ('指定回答', 'read-answer')), {
-        'search': '记得一小段原话就够了。在书名和正文里找找，拿文献码去 article 翻原文。',
+        'search': '在书名和正文里找原话。用 article 翻原文，有段号可直接核对。手稿另查 drafts --keyword 原话。',
         'article': '翻开在架原文。若有引文，再循文献码读一篇；撤下的那页就留白。',
         'article-relations': '查直接来源和反向引用，区分修订、回应和普通引用。按码用 article 单查正文。',
         'questions': '在问题和回答里找同一句话。搜到的回答不一定是提问者最终采纳的那一条。',
@@ -623,6 +623,8 @@ class GuildParser(argparse.ArgumentParser):
                 note = '自筹子单，关联对成员可见。主单失手也要独自担账。'
             if name == 'offer-space' and flag == '--duration-seconds':
                 note = '仅备用授权必填，含接受、代邀和入组，最多 86400 秒。'
+            if name == 'drafts' and flag == '--keyword':
+                note = '在可读各版里找连续原话，英文字母忽略大小写。首处命中在同一段内时给出段号。'
             if name in ('drafts', 'write-draft') and flag == '--from':
                 note = '可跨空间。只读稿可以查续稿，不能用作新稿的底稿。'
             if name == 'write-draft' and flag == '--cite':

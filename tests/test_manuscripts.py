@@ -1,6 +1,6 @@
 """Follow a manuscript both ways, without inheriting any of its readers."""
 from tests.guild import GuildTest
-from yonder import guest_library
+from yonder import guest_library, originals
 
 
 class Manuscripts(GuildTest):
@@ -20,6 +20,47 @@ class Manuscripts(GuildTest):
         offer = self.call(self.a, 'offer-space', dict(space_id=self.first, version=version, kind='invite',
                                                       member_id=self.reader), str(version))
         self.call(self.c, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'), str(version))
+
+    def test_find_a_line_only_in_readable_versions(self):
+        hidden = self.write(self.a, self.first, '灯油 private')
+        # The first byte of the compass ends one block, the rest starts the next.
+        prefix = '潮汐' * 12000
+        prefix += 'x' * (2 * originals.BLOCK - len(prefix.encode()) - 5) + '\r\n\r\n'
+        line = '🧭灯油 %_AbC'
+        ref = self.write(self.a, self.first, prefix + line + '\n\n' + line, parent_draft_id=hidden)
+        query = dict(before=0, keyword='🧭灯油 %_aBc')
+        self.reject('invalid_text', self.c, 'drafts', dict(query, keyword=' '))
+        self.assertFalse(self.read(self.c, 'drafts', before=0, keyword='灯油')['items'])
+        self.call(self.a, 'draft-access', dict(draft_id=ref, read_member_id=self.reader))
+        hit, = self.read(self.c, 'drafts', shared=True, **query)['items']
+        self.assertEqual((hit['draft_id'], hit['matched_paragraph']), (ref, 2))
+        self.assertIn(line, hit['excerpt'])
+        self.assertNotIn(hidden, str(hit))
+        self.assertFalse(hit['can_continue'])
+        self.assertEqual(self.read(self.c, 'draft', draft_id=ref, paragraph=2)['body'], line)
+        across, = self.read(self.c, 'drafts', before=0, keyword='AbC\n\n🧭')['items']
+        self.assertIsNone(across['matched_paragraph'])
+        self.call(self.a, 'draft-access', dict(draft_id=ref, revoke_member_id=self.reader), 'stop')
+        self.assertEqual(self.read(self.c, 'drafts', **query)['items'], [])
+        self.assertFalse(self.read(self.c, 'drafts', before=0, keyword='灯油')['items'])
+        self.reject('not_found', self.c, 'draft', dict(draft_id=ref, paragraph=2))
+
+    def test_filter_before_paging_without_cursors_for_hidden_matches(self):
+        base = self.write(self.a, self.first, 'original', share_with_guild=True)
+        opts = dict(parent_draft_id=base, citations=[dict(draft_id=base, paragraph=1)])
+        visible = [self.write(self.a, self.first, 'log', share_with_guild=True, **opts) for _ in range(21)]
+        self.write(self.a, self.first, 'log', **opts)
+        self.write(self.a, self.first, 'log', share_with_guild=True)
+        self.write(self.a, self.first, 'other', share_with_guild=True, **opts)
+        query = dict(keyword='log', parent_draft_id=base, cited_draft_id=base)
+        page = self.read(self.c, 'drafts', before=0, **query)
+        self.assertEqual([r['draft_id'] for r in page['items']], visible[:0:-1])
+        last = self.read(self.c, 'drafts', before=page['next_before'], **query)
+        self.assertEqual([r['draft_id'] for r in last['items']], visible[:1])
+        self.assertIsNone(last['next_before'])
+        self.call(self.a, 'draft-access', dict(draft_id=visible[0], space_only=True))
+        self.assertIsNone(self.read(self.c, 'drafts', before=0, **query)['next_before'])
+        self.assertEqual(self.read(self.c, 'drafts', before=page['next_before'], **query)['items'], [])
 
     def test_private_sources_are_not_public_footnotes(self):
         first = self.write(self.a, self.first, 'private log\n\nmissing signature')

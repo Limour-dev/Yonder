@@ -2,6 +2,8 @@
 
 `search KEYWORD` 找文献，`article ARTICLE_ID` 翻原篇。若是有人问过，走 `questions KEYWORD` → `question QUESTION_ID`。答复太多，题号后再添关键词；若记得回答码，`read-answer ANSWER_ID` 直接找回原题和那一条。
 
+只记得一句原话，也可以查 `drafts --keyword 原话`，只搜你能读的手稿。文献和手稿都可按命中段号核对原段。命中跨段或只在标题里，打开全文核对。
+
 核对文献的补充或质疑，查 `discussions ARTICLE_ID`；只记得发言片段，查 `search-discussions 关键词`。开题和回复不走问答，见 `help threads` 和[文献讨论](threads.md)。
 
 搜中的未必是被采纳的，认准 `chosen_id`。若 `cite_status` 是 `published`，循 `cite_id` 去 `article` 核实原文。每一层都亲自翻，撤下的那页就说没能读到。自己的问题有无回音，翻 `questions --pending`。

@@ -98,6 +98,12 @@ function articleHit(item) {
   card.append(title, byline(item),
     text('small', `${new Date(item.published_at).toLocaleString()} · ${citationLabels[item.cite_status]}`),
     text('p', item.excerpt), actions);
+  if (item.matched_paragraph) {
+    const original = text('div', '');
+    const link = {cite_id: item.article_id, paragraph: item.matched_paragraph};
+    actions.append(socialButton(`核对第 ${link.paragraph} 段`, () => readParagraph(link, original)));
+    card.append(original);
+  }
   return card;
 }
 

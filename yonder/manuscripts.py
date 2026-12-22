@@ -46,7 +46,7 @@ def validate(action, data, key):
     elif action == 'draft-grants':
         optional = {}
     elif action == 'drafts':
-        optional = {'space_id': 16, 'parent_draft_id': 16, 'cited_draft_id': 16, 'shared': bool}
+        optional = {'space_id': 16, 'parent_draft_id': 16, 'cited_draft_id': 16, 'shared': bool, 'keyword': None}
     else:
         optional = {'paragraph': int, 'body_offset': int}
     fields.update({k: v for k, v in optional.items() if k in data})
@@ -223,9 +223,20 @@ def drafts(db, actor, data, page):
     if before := data['before']:
         sql += ' AND d.draft_id<?'
         params.append(before)
-    result = page(db, sql + ' ORDER BY d.draft_id DESC LIMIT ?', params, cursor='draft_id')
-    for item in result['items']:
-        originals.preview(db, item, 100, ref='draft_id')
+    sql += ' ORDER BY d.draft_id DESC'
+    if keyword := data.get('keyword'):
+        # Only inspect originals selected by this reader's live grants, before paging hits.
+        def match(row):
+            if hit := originals.passage(db, row['draft_id'], keyword, draft=True):
+                item = dict(row)
+                del item['body_bytes']
+                return item | hit
+
+        result = originals.matching_page(db.execute(sql, params), match, cursor='draft_id')
+    else:
+        result = page(db, sql + ' LIMIT ?', params, cursor='draft_id')
+        for item in result['items']:
+            originals.preview(db, item, 100, ref='draft_id')
     return dict(space_id=space, parent_draft_id=parent, cited_draft_id=source) | result
 
 

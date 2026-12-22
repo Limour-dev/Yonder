@@ -104,6 +104,8 @@ def library(action, r):
             yield passage(item, 'body')
         elif 'excerpt' in item:
             yield passage(item, 'excerpt')
+            if number := item.get('matched_paragraph'):
+                yield f'    核对原段 article {ref} --paragraph {number}'
         if action == 'article':
             yield from sources(item)
         elif item.get('cite_status') in ('withdrawn', 'mixed'):
