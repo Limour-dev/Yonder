@@ -5,24 +5,17 @@ import json
 from . import arbitration, jury_pool
 from .codes import ACTION
 from .common import deadline_after, encode
-from .outages import tick
-from .settlement import complete, reopen
+from .settlement import complete
 from .store import Problem, uid
 
 
 def release_dispute(db, row, result, now, refund, action):
     # The system event, never an individual vote, owns the unique escrow release.
     event = uid(db)
-    if arbitration.penalty_claim(db, row['attempt_id']):
-        start = result.get('release_at', tick(db, now))
-        deduction = result.get('verdict', {}).get('deduction_g', 0)
-        outcome = reopen(db, row, event, now, start, deduction)
-        result.update(state=outcome['state'], reopening=outcome, closing_event_id=event)
-    else:
-        verdict = result.get('verdict', {})
-        split = complete(db, row, event, now, action, refund, full=verdict.get('performance') == 'full',
-                         items=verdict.get('license_items', []))
-        result.update(split, state='completed', closing_event_id=event)
+    verdict = result.get('verdict', {})
+    split = complete(db, row, event, now, action, refund, full=verdict.get('performance') == 'full',
+                     items=verdict.get('license_items', []))
+    result.update(split, state='completed', closing_event_id=event)
     db.execute('''INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,?)''',
                (event, ACTION[action], row['attempt_id'], now, encode(result).decode()))
     return result

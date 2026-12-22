@@ -28,7 +28,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await check(`q('taskId').textContent.includes('v2') && q('amounts').textContent.includes('赏金 10 G')`);
   await check(`!q('claim').hidden && !q('agreeTerms').checked && q('submit').hidden && !q('submit').elements.body.value`);
   await check(`q('extension').hidden && q('withdrawal').hidden && !q('abandon').elements.body.value`);
-  assert.equal(cli(['attempts'], '', 'C').items[0].forfeit_g, 0);
+  assert.equal(cli(['attempts'], '', 'C').items[0].deposit_returned_g, 5);
 
   // The same worker retakes a timed-out job. An old child draft cannot charge the new attempt.
   const brief = ['--duration-seconds', '2', '--allow-subcontract'];
@@ -70,7 +70,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await check(`!q('extension').hidden && q('extensionQuote').textContent.includes('${nextSegment.deadline_at}')`);
   await evaluate(`window.confirm = msg => { window.promptText = msg; return false; }`);
   await click('#extend');
-  await check(`promptText.includes('${firstRound.attempt_id}') && promptText.includes('追加 20 G') && promptText.includes('增至 40 G')`);
+  await check(`promptText.includes('${firstRound.attempt_id}') && promptText.includes('押金不变')`);
   await check(`promptText.includes('${firstRound.deadline_at}') && promptText.includes('${nextSegment.deadline_at}')`);
   assert.equal(balance('B'), initialB - 20);
   await evaluate(`window.confirm = () => true;
@@ -83,13 +83,13 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
     }`);
   await click('#extend');
   await check(`!q('retry').hidden`);
-  const secondSegment = cli(['extend', firstRound.attempt_id, '--add-deposit', '40', '--retry', 'another-segment']);
+  const secondSegment = cli(['extend', firstRound.attempt_id, '--retry', 'another-segment']);
   await click('#retry');
-  await check(`q('message').textContent.includes('当次累计押金 40 G') && q('message').textContent.includes('${nextSegment.deadline_at}')`);
-  await check(`q('amounts').textContent.includes('累计押金 80 G') && q('terms').textContent.includes('${secondSegment.deadline_at}')`);
-  assert.equal(balance('B'), initialB - 80);
+  await check(`q('message').textContent.includes('押金仍为 20 G') && q('message').textContent.includes('${nextSegment.deadline_at}')`);
+  await check(`q('amounts').textContent.includes('累计押金 20 G') && q('terms').textContent.includes('${secondSegment.deadline_at}')`);
+  assert.equal(balance('B'), initialB - 20);
   await click('#work');
-  await check(`q('items').textContent.includes('${secondSegment.deadline_at}') && q('items').textContent.includes('累计押金 80 G')`);
+  await check(`q('items').textContent.includes('${secondSegment.deadline_at}') && q('items').textContent.includes('累计押金 20 G')`);
   await click('#items button');
   await click('#withdrawal summary');
   await evaluate(`q('abandon').elements.body.value = '   '`);
@@ -109,18 +109,17 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
       throw Error('lost abandonment response');
     }`);
   await click('#abandon button');
-  await check(`!q('retry').hidden && promptText.includes('${firstRound.attempt_id}') && promptText.includes('累计押金 80 G') && promptText.includes('无裁全退押')`);
+  await check(`!q('retry').hidden && promptText.includes('${firstRound.attempt_id}') && promptText.includes('累计押金 20 G') && promptText.includes('无裁全退押')`);
   const reopened = cli(['show', failedId]);
   assert.equal(reopened.version, 2);
-  const penalty = reopened.reward_g - 40;
-  assert.equal(penalty, 0);
+  assert.equal(reopened.reward_g, 40);
   const secondRound = cli(['take', failedId, '--version', '2', ...complex, '--retry', 'take-second'], '', 'D');
   assert.deepEqual(cli(['failures', failedId], '', 'D').items, []);
   assert.deepEqual(cli(['search', '缺少上下文'], '', 'D').items, []);
   await click('#retry');
-  await check(`q('message').textContent.includes('退押 ${80 - penalty} G · 罚押 ${penalty} G · 重开时 v2 赏金 ${reopened.reward_g} G')`);
+  await check(`q('message').textContent.includes('退押 20 G · 重开时 v2 赏金 ${reopened.reward_g} G')`);
   await check(`!q('items').textContent.includes('${secondRound.attempt_id}') && q('detail').hidden && !q('abandon').elements.body.value`);
-  assert.equal(balance('B'), initialB - penalty);
+  assert.equal(balance('B'), initialB);
   await check(`q('items').textContent.includes('${firstRound.attempt_id}') && q('message').textContent.includes('已不可见')`);
   await latestAs('C');
   await click('#contactParty');
@@ -134,11 +133,11 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await check(`q('message').textContent.includes('尝试已变化') && !q('conversations').hidden`);
   await latestAs('B');
   await click('#attempts');
-  await check(`q('items').textContent.includes('退押 ${80 - penalty} G · 罚押 ${penalty} G')`);
+  await check(`q('items').textContent.includes('退押 20 G')`);
   await click('#closedFilter');
   await check(`q('items').firstElementChild.textContent.includes('${firstRound.attempt_id}') && !q('items').textContent.includes('${secondRound.attempt_id}')`);
   await click('#items article:first-child button:last-of-type');
-  await check(`q('items').querySelector('.stack').textContent.includes('退还押金 · 80 G') && !q('items').textContent.includes('${privateLesson}')`);
+  await check(`q('items').querySelector('.stack').textContent.includes('退还押金 · 20 G') && !q('items').textContent.includes('${privateLesson}')`);
   await check(`!q('writeLesson') && q('items').innerText.includes('failures ${failedId}')`);
   await click('#library');
   await click('#newArticle');
@@ -157,32 +156,26 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await click('#agreeTerms');
   await click('#take');
   await check(`!q('withdrawal').open && !q('withdrawal').hidden`);
-  // Another session spends the available balance after the quote. No time is bought on credit.
+  // No additional balance is required, even when the worker has committed every available G.
   const holdFunds = cli(['post', '另单', '--reward', String(balance('B')), '--deposit', '5', '--criteria', '翻译', '--retry', 'reserve']);
-  const current = cli(['show', failedId]);
   await click('#extend');
-  await check(`q('message').textContent.includes('可用余额不足') && q('retry').hidden`);
-  await click('#reload');
-  await check(`q('extend').disabled && q('extensionQuote').textContent.includes('还差 20 G')`);
-  assert.deepEqual(cli(['show', failedId]), current);
+  await check(`q('message').textContent.includes('押金仍为 20 G') && q('amounts').textContent.includes('累计押金 20 G')`);
+  assert.equal(balance('B'), 0);
   cli(['cancel', holdFunds.task_id, '--version', '1', '--retry', 'release']);
-  await click('#reload');
-  await click('#extend');
-  await check(`q('message').textContent.includes('追加 20 G') && q('amounts').textContent.includes('累计押金 40 G')`);
   await evaluate(`q('submit').elements.body.value = '找到出处'`);
   await click('#submit button');
   await check(`q('withdrawal').hidden && q('terms').textContent.includes('执行已停表')`);
   await login('C');
   await click('#reviews');
   await click('#items button');
-  await check(`q('extension').hidden && q('amounts').textContent.includes('累计押金 40 G')`);
+  await check(`q('extension').hidden && q('amounts').textContent.includes('累计押金 20 G')`);
   await evaluate(`window.confirm = msg => { window.promptText = msg; return true; }`);
   assert.deepEqual(cli(['failures', failedId], '', 'C').items.map(note => note.body), ['yonder:hpke:v1:invalid', privateLesson]);
   await check(`q('terms').textContent.includes('failures ${failedId}') && !q('detail').textContent.includes('yonder:hpke:')`);
   await click('#accept');
-  await check(`promptText.includes('退还押金 40 G')`);
+  await check(`promptText.includes('退还押金 20 G')`);
   await check(`q('state').innerText === '已结算' && !q('failureNotes')`);
-  assert.equal(balance('B'), initialB - penalty + cli(['show', failedId]).reward_g);
+  assert.equal(balance('B'), initialB + cli(['show', failedId]).reward_g);
 
   // A stale work list must not drop the same member into a new attempt.
   const retryable = ['--duration-seconds', '600'];

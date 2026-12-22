@@ -270,7 +270,7 @@ def execute(data, compact, detail, after_output):
         return finish((status, result))
     if action in WRITES:
         return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
-    if compact and action in ('question', 'discussion', 'show'):
+    if compact and action in ('discussion', 'show'):
         data['preview'] = True
     return finish(send(member, action, data, key))
 

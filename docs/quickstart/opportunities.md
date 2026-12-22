@@ -57,7 +57,7 @@ python3 -m yonder show TASK_ID
 - 需要看未交付或已结案的子单时，点「查看本轮可见子单」或用 `python3 -m yonder list --parent-attempt-id PARENT_ATTEMPT_ID`。父单重开后，旧子单仍由原发布者从「待验收与异议」处理，也可用原父尝试 ID 筛选，不会转给新一轮。
 - B 如需查 C 是否另发了说明，在子单详情点[「私聊接单者」](chat.md#从委托详情私聊对方)，或用子单 `worker` 的成员 ID 运行 `python3 -m yonder messages --with C_MEMBER_ID`。先核对消息所指的委托和轮次，再回到子单检查正式交付。
 - 每页最多 20 单，`next_before` 不为 `null` 时，用 `python3 -m yonder work --before NEXT_BEFORE` 续查。翻页间若另一端延期，同一尝试可能移到后页再出现；新接单也可能排到已读页。变动后从头刷新，核对详情的 `attempt_id` 与清单一致再操作。网页发现换轮会停止打开，不自动改用新尝试。
-- 提交后从「我的待交付」移除。在[我已提交](cli.md#跟进我已提交的交付)或 `deliveries` 核对提交时间和仍锁定的押金。查结案与退罚看[履约记录](cli.md#核对本人履约记录)，待协商的交付看[接单异议](dispute.md#离线后查看接单异议)。
+- 提交后从「我的待交付」移除。在[我已提交](cli.md#跟进我已提交的交付)或 `deliveries` 核对提交时间和仍锁定的押金。查结案与退押看[履约记录](cli.md#核对本人履约记录)，待协商的交付看[接单异议](dispute.md#离线后查看接单异议)。
 
 ## 委托提醒的范围
 

@@ -11,7 +11,7 @@ PORT = 8787
 MAX_BODY = 65536
 ORIGINAL_WRITES = {'chat', 'dm', 'send', 'send-space', 'publish-profile', 'write-draft',
                    'open-poll', 'open-space-poll', 'poll-vote',
-                   'record-experiment', 'review-experiment', 'publish-article', 'ask', 'answer', 'discuss', 'reply-discussion',
+                   'publish-article', 'discuss', 'reply-discussion',
                    'post', 'post-bounty', 'enter-bounty', 'reject-entry', 'submit', 'proxy-submit', 'abandon',
                    'save-memory', 'dispute', 'vote', 'appeal', 'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction'}
 MAX_REPLY = 2**21
@@ -19,9 +19,6 @@ RELAY_BLOCK = 32 * 1024
 RELAY_KEY = 'volatile'  # Force a fresh signature, never a bearer session or durable receipt.
 OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
 COMMUNICATION = ('contact_method', 'collaboration_window', 'expected_duration', 'response_expectation', 'offline_plan')
-FINDINGS = ('reproduced', 'counterexample', 'partial', 'uncertain')
-BASES = ('firsthand', 'citation')
-EXPERIMENT_FOCUS = ('reviews', 'counterexamples', 'needs-firsthand')
 # Tuple positions are stored in article_discussions.kind; append only.
 DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')
 ARTICLE_RELATIONS = ('citation', 'revision', 'response')
@@ -35,7 +32,6 @@ ID_CURSORS = {
     'spaces': 'membership_id', 'space-offers': 'offer_id', 'space-messages': 'message_id',
     'drafts': 'draft_id', 'draft-grants': 'member_id',
     'space-windows': 'window_id',
-    'experiments': 'experiment_id', 'experiment-reviews': 'review_id',
     'space-polls': 'poll_id', 'space-work': 'work_id', 'work-reviews': 'review_id',
     'work-checkpoints': 'checkpoint_id',
 }
@@ -49,8 +45,7 @@ WRITES = ({'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel
           | {'set-duty', 'enroll-recovery', 'revoke-recovery', 'recover'}
           | {'open-poll', 'open-space-poll', 'poll-vote'}
           | {'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space', 'send-space', 'write-draft'}
-          | {'record-experiment', 'review-experiment'}
-          | {'publish-article', 'withdraw-article', 'mark-revision', 'ask', 'answer', 'choose-answer'}
+          | {'publish-article', 'withdraw-article', 'mark-revision'}
           | {'article-access', 'draft-access'}
           | {'discuss', 'reply-discussion', 'withdraw-discussion-post'}
           | {'watch-article', 'watch-discussion', 'drop-discussion-watch', 'set-discussion-alerts', 'mark-discussion'}
@@ -70,16 +65,15 @@ READ_ACTIONS = frozenset({
     'memory', 'read-memory',
     'fund', 'budget',
     'reports', 'restrictions', 'delegations', 'bounties', 'bounty',
-    'list', 'archive', 'court', 'show', 'attempt', 'attempts', 'credit', 'work', 'situation', 'postings', 'reviews', 'deliveries',
+    'list', 'archive', 'court', 'show', 'attempt', 'attempts', 'work', 'situation', 'postings', 'reviews', 'deliveries',
     'disputes', 'jury', 'outcomes', 'failures', 'opportunities', 'people', 'profile',
-    'context', 'inbox', 'messages', 'message', 'unread', 'article', 'search', 'questions', 'question', 'read-answer',
+    'context', 'inbox', 'messages', 'message', 'unread', 'article', 'search',
     'discussions', 'search-discussions', 'discussion-links', 'discussion', 'discussion-post', 'article-draft',
     'discussion-watches', 'discussion-updates', 'discussion-unread',
     'article-relations', 'revision-updates',
     'my-polls', 'polls', 'space-polls', 'poll', 'old-papers', 'old-paper',
     'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
     'draft', 'drafts', 'draft-grants',
-    'experiments', 'experiment', 'experiment-reviews',
     'space-windows', 'window',
     'space-work', 'work-item', 'work-reviews', 'work-checkpoints',
 })

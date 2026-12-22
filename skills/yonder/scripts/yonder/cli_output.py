@@ -30,7 +30,7 @@ def page(result, limit, action):
             result['more'] = True
         elif action in ID_CURSORS:
             last = items[limit - 1]
-            cursor = 'review_id' if action == 'experiments' and 'review_id' in last else ID_CURSORS[action]
+            cursor = ID_CURSORS[action]
             result['next_before'] = last[cursor]
         elif 'seq' in items[limit - 1]:
             result['next_before'] = page_cursor(items[limit - 1], result.get('sort'))
@@ -85,7 +85,7 @@ def summary(action, result):
             result.pop(key, None)
         if not (result.get('name_lease') or {}).get('reminder'):
             result.pop('name_lease', None)
-        for key in ('review_counts', 'delivery_counts', 'dispute_counts', 'review_windows', 'questions'):
+        for key in ('review_counts', 'delivery_counts', 'dispute_counts', 'review_windows'):
             result[key] = {k: v for k, v in result[key].items() if v}
             if not result[key]:
                 del result[key]

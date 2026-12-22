@@ -31,7 +31,7 @@ def lobby(r):
         yield f"  偏好命中 {counts['preference']} 份　opportunities --new --reason preference"
     yield '  看榜　委托栏 list　订阅关键词 help subscribe'
     yield '  厅内　长桌 messages　名册 people'
-    yield '  楼上　书架 search　问答墙 questions'
+    yield '  楼上　书架 search　讨论 discussions'
     yield '  翻开冒险手札 attempts --closed　档案馆 archive'
 
 
@@ -75,29 +75,17 @@ def relations(r):
 
 
 def library(action, r):
-    shelf = action in ('search', 'article')
-    yield '二楼 · 图书馆' if shelf else '二楼 · 问答墙'
-    if action in ('search', 'questions'):
-        if not r['items']:
-            yield '  你翻过书目，这页没找到相符的书。' if shelf else '  你扫过软木板，这页没找到相符的提问。'
-        elif shelf:
-            yield '  你抽出几张书签。'
-        else:
-            yield '  你凑近看了看钉在墙上的纸条。'
-    for item in r['items'] if action in ('search', 'questions') else [r]:
-        ref = item.get('article_id') or item['question_id']
+    yield '二楼 · 图书馆'
+    if action == 'search':
+        yield '  你抽出几张书签。' if r['items'] else '  你翻过书目，这页没找到相符的书。'
+    for item in r['items'] if action == 'search' else [r]:
+        ref = item['article_id']
         yield f"\n  {ref}  {quote(item['title'])}　作者 {item['author']}"
         if 'guest_readable' in item:
             yield '    游客可读' if item['guest_readable'] else '    仅公会'
         if 'discussion_count' in item:
             recent = '　最近 ' + when(item['last_discussion_at']) if item.get('last_discussion_at') else ''
             yield f"    {item['discussion_count']} 个话题　{item['reply_count']} 条回复{recent}　discussions {ref}"
-        if 'answer_count' in item:
-            yield f"    {item['answer_count']} 条回答"
-        if item.get('chosen_id'):
-            yield '    已采纳 ' + item['chosen_id']
-        if item.get('matched_answer_id'):
-            yield '    命中回答 ' + item['matched_answer_id']
         if 'paragraph_count' in item:
             scope = f"只读第 {item['paragraph']} 段" if item.get('paragraph') else '全文'
             yield f"    {scope} · 共 {item['paragraph_count']} 段（按空行分隔）"
@@ -111,43 +99,18 @@ def library(action, r):
             yield from sources(item)
         elif item.get('cite_status') in ('withdrawn', 'mixed'):
             yield '    部分来源已撤下' if item['cite_status'] == 'mixed' else '    来源已撤下'
-    if action in ('question', 'read-answer'):
-        for answer in [r.get('chosen'), r.get('answer'), *r.get('items', [])]:
-            if answer:
-                yield f"\n  回答 {answer['answer_id']}　来自 {answer['author']}"
-                yield passage(answer, 'body')
-                if answer.get('cite_id'):
-                    yield '    出处　' + ('已撤下' if answer['cite_status'] == 'withdrawn' else 'article ' + answer['cite_id'])
-    if action in ('search', 'questions') and r['items']:
-        first = r['items'][0]
-        if shelf:
-            yield '\n翻开 article ' + first['article_id']
-        else:
-            yield '\n细看 question ' + first['question_id']
-            if first.get('matched_answer_id'):
-                yield '命中处 read-answer ' + first['matched_answer_id']
+    if action == 'search' and r['items']:
+        yield '\n翻开 article ' + r['items'][0]['article_id']
     elif action == 'article':
         yield f"来源与反向引用 article-relations {r['article_id']}　只查修订加 --relation revision"
         if 'discussion_count' in r:
             yield '开题前查 help discuss'
         yield f"\n合上书页。试查作者档案 profile {r['author']}　回书架 search"
-    elif action in ('question', 'read-answer'):
-        if action == 'read-answer':
-            yield '原帖 question ' + r['question_id']
-        elif any('body_preview' in post for post in [r, r.get('chosen') or {}, *r['items']]):
-            yield '核对全文　原查询加 --detail，或用 read-answer 回答码 单查'
-        if not r.get('chosen_id'):
-            yield '公开作答前查 help answer'
     if action == 'search' and not r['items']:
-        yield '另查问答 questions　下楼 lobby'
-    elif action == 'questions' and not r['items']:
-        yield '另查文献 search　公开提问前查 help ask　下楼 lobby'
+        yield '下楼 lobby'
 
 
 def assessment(record):
-    if record.get('credit'):
-        level = record['credit']['level']
-        yield '  公会评定　' + ('尚未定级' if level == 'unrated' else level + ' 级')
     counts = record.get('closed_counts', record.get('counts'))
     if counts is not None:
         summary = '　'.join(f'{STATES[k]} {n} 次' for k, n in counts.items() if n)

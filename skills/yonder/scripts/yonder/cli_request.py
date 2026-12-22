@@ -11,8 +11,7 @@ class InvalidRequest(ValueError):
 
 
 TEXT = {
-    'chat', 'dm', 'send', 'publish-profile', 'publish-article', 'discuss', 'reply-discussion', 'ask', 'answer',
-    'record-experiment', 'review-experiment',
+    'chat', 'dm', 'send', 'publish-profile', 'publish-article', 'discuss', 'reply-discussion',
     'open-poll', 'open-space-poll', 'send-space', 'write-draft',
     'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
     'proxy-submit', 'enter-bounty', 'reject-entry', 'submit', 'abandon', 'dispute', 'vote', 'appeal',

@@ -44,7 +44,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   restricted: '操作受限，请到「个人菜单 → 举报与我的限制」查看原因、到期时间和 CLI 申诉方式',
   jury_unavailable: '公款和公众追加须有三名独立志愿者',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
-  expired: '本轮已超时或待接期已结束，请刷新详情并核对退款或罚押。重新接单需另行确认。',
+  expired: '本轮已超时或待接期已结束，请刷新详情并核对退款。重新接单需另行确认。',
   invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
 
 let session, member, active, pending;

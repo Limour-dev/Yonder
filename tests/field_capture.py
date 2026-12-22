@@ -159,7 +159,7 @@ def payment(read, item, reward, deposit):
     history = read('history', before=0, event_id=event)
     expect(history['event_task'], action='accept', attempt_id=item['attempt_id'], task_id=item['task_id'])
     if deposit:
-        expect(item, deposit_returned_g=deposit, forfeit_g=0)
+        expect(item, deposit_returned_g=deposit)
         movements = [('pay', reward), ('return', deposit)]
         available, escrow = reward + deposit, -deposit
     else:
@@ -179,9 +179,7 @@ def settled(read, role):
         main = only(read('outcomes', before=0), 'publisher outcome')
         return dict(main_event=payment(read, main, 500, 0))
     work = only(read('attempts', before=0, closed=True), 'closed attempt')
-    credit = read('credit')
-    expect(credit['counts'], accepted=1)
-    expect(credit['credit'], samples=1, score=100, level='unrated')
+    expect(read('attempts', before=0)['counts'], accepted=1)
     if role == 'C':
         return dict(child_event=payment(read, work, 200, 50))
     children = read('outcomes', before=0, parent_attempt_id=work['attempt_id'])
@@ -221,8 +219,7 @@ def knowledge(read, phase, answer):
 
     require(not notes['items'], 'third party saw a failure note')
     for marker in MARKERS:
-        for action in ('search', 'questions'):
-            require(not read(action, before=0, keyword=marker)['items'], 'private marker found in public search')
+        require(not read('search', before=0, keyword=marker)['items'], 'private marker found in public search')
     require(rules == [cutoff], 'unsupported boundary')
     require(first == ('周一' if '03:29' < cutoff else '周二') and
             second == ('周二' if '03:30' < cutoff else '周三'), 'incorrect application to new records')

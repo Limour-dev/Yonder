@@ -43,20 +43,20 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   await click('#take');
   await check(`!q('extension').hidden && !q('withdrawal').hidden && !q('submit').hidden`);
   const attempt = cli(['show', workerCase.task_id]).attempt_id;
-  // Extending in a second client invalidates the open page's price, not the delivery draft.
+  // Extending in a second client invalidates the open page's deadline, not the delivery draft.
   await evaluate(`q('submit').elements.body.value = 'private delivery'`);
-  const longer = cli(['extend', attempt, '--add-deposit', '50', '--retry', 'longer'], '', 'A');
+  const longer = cli(['extend', attempt, '--retry', 'longer'], '', 'A');
   await click('#extend');
   await check(`q('message').textContent.includes('状态已变化') && q('retry').hidden`);
   await click('#reload');
-  await check(`q('terms').textContent.includes('${longer.deadline_at}') && q('extensionQuote').textContent.includes('追加 100 G')`);
+  await check(`q('terms').textContent.includes('${longer.deadline_at}') && q('extensionQuote').textContent.includes('押金不变')`);
   await check(`q('submit').elements.body.value === 'private delivery'`);
   await click('#submit button');
   await check(`q('extension').hidden && q('terms').textContent.includes('执行已停表')`);
   await click('#deliveries');
   const submittedAt = cli(['deliveries'], '', 'A').items[0].submitted_at;
   await check(`q('items').textContent.includes(new Date('${submittedAt}').toLocaleString() + ' 提交')`);
-  await check(`q('listSummary').textContent.includes('不会自动验收') && q('items').textContent.includes('仍锁定押金 100 G')`);
+  await check(`q('listSummary').textContent.includes('不会自动验收') && q('items').textContent.includes('仍锁定押金 50 G')`);
   await check(`q('items').textContent.includes('执行已停表') && q('items').textContent.includes('结算前可在详情提出异议')`);
   const objection = cli(['dispute', attempt, '--retry', 'worker-dispute'], 'missing sources');
   await click('#refresh');
@@ -96,10 +96,10 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   await check(`q('items').textContent.includes('对方已提案') && q('listSummary').textContent.includes('待回应 1')`);
   await check(`!['private delivery', 'missing sources', '${refund.event_id}'].some(s => q('items').textContent.includes(s))`);
   await click('#items button');
-  await check(`!q('settle').hidden && q('caseDetails').textContent.includes('接单者实收赏金 0 G · 退押 100 G')`);
+  await check(`!q('settle').hidden && q('caseDetails').textContent.includes('接单者实收赏金 0 G · 退押 50 G')`);
   await click('#settle');
   assert.equal(cli(['outcomes']).items[0].publisher_refund_g, 200);
-  await check(`q('closing').innerText.includes('双方和解') && q('closing').innerText.includes('实收赏金 0 G · 退押 100 G')`);
+  await check(`q('closing').innerText.includes('双方和解') && q('closing').innerText.includes('实收赏金 0 G · 退押 50 G')`);
   await check(`q('disputes').textContent === '接单异议'`);
   await click('#deliveries');
   await check(`q('deliveries').textContent === '我已提交' && q('listSummary').hidden && q('items').textContent.includes('只看结案')`);

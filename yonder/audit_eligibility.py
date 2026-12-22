@@ -35,8 +35,6 @@ def check_contract_request(action, funding, request, fingerprint, digest=request
     # Both parties must confirm the same periods and subcontract terms.
     if funding.subcontract:
         request['allow_subcontract'] = True
-    if funding.penalty:
-        request['penalty'] = True
 
     # Only the four periods can be supplied explicitly at their default
     # values or omitted (at most 16 encodings, usually the first one).

@@ -17,7 +17,7 @@ FIELDS = {'read': {'ref'}, 'chat': {'body'}, 'dm': {'member_id', 'body'}, 'send'
 READERS = {
     'U': ('profile', 'member_id'), 'D': ('article', 'article_id'), 'T': ('show', 'task_id'),
     'S': ('space', 'space_id'), 'P': ('discussion-post', 'post_id'), 'C': ('discussion', 'discussion_id'),
-    'Q': ('question', 'question_id'), 'N': ('read-answer', 'answer_id'), 'B': ('bounty', 'bounty_id'),
+    'B': ('bounty', 'bounty_id'),
     'W': ('work-item', 'work_id'), 'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
     'F': ('draft', 'draft_id'),
 }
@@ -53,7 +53,7 @@ def original(home, refs, member, send, ref, after_output):
         return 400, dict(error='unsupported_reference')
     action, field = reader
     data = {field: args['object_id']}
-    if action in ('discussion', 'question', 'messages'):
+    if action in ('discussion', 'messages'):
         data['before'] = 0
     status, result = send(member, action, data, '')
     if status == 200:

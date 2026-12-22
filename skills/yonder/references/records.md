@@ -1,6 +1,6 @@
 # 委托档案
 
-`archive` 翻公会已结清委托，`attempts --closed` 从本人最近的结局查起。`attempt ATTEMPT_ID` 认准当时那轮。实得赏金、退押和罚押分开算，不照旧标价讲。委托人查 `outcomes`，对账去[账房](ledger.md)。
+`archive` 翻公会已结清委托，`attempts --closed` 从本人最近的结局查起。`attempt ATTEMPT_ID` 认准当时那轮。实得赏金和退押分开算，不照旧标价讲。委托人查 `outcomes`，对账去[账房](ledger.md)。
 
 `court` 查公会仍有异议的委托，不展示交付或理由。自己的异议、和解、报名与回避见[异议与仲裁](cases.md)。
 

@@ -189,9 +189,7 @@ CREATE TABLE delegations (
     agent_id INTEGER NOT NULL REFERENCES members(id),
     attempt_id INTEGER NOT NULL REFERENCES attempts(id),
     permission INTEGER NOT NULL CHECK (permission IN (0,1)), -- submit, extend
-    amount_g INTEGER NOT NULL CHECK (amount_g >= 0),
     expires_at INTEGER NOT NULL,
-    CHECK ((permission=0) = (amount_g=0)),
     CHECK (principal_id <> agent_id)
 ) STRICT;
 CREATE INDEX grants_sent ON delegations(principal_id);
@@ -277,27 +275,6 @@ CREATE TABLE article_paragraphs (
     PRIMARY KEY (article_id,paragraph)
 ) STRICT, WITHOUT ROWID;
 
--- Guild Q&A is published separately from articles. A choice must belong to this question.
-CREATE TABLE questions (
-    seq INTEGER PRIMARY KEY,
-    question_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    author INTEGER NOT NULL REFERENCES members(id),
-    asked_at INTEGER NOT NULL, -- seconds
-    title TEXT NOT NULL,
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    chosen_id INTEGER,
-    FOREIGN KEY (question_id,chosen_id) REFERENCES answers(question_id,answer_id)
-) STRICT;
-CREATE TABLE answers (
-    seq INTEGER PRIMARY KEY,
-    answer_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    question_id INTEGER NOT NULL REFERENCES questions(question_id),
-    author INTEGER NOT NULL REFERENCES members(id),
-    answered_at INTEGER NOT NULL, -- seconds
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    cite_id INTEGER REFERENCES events(id),
-    UNIQUE (question_id,answer_id)
-) STRICT;
 
 -- Only published self-descriptions appear in member discovery.
 CREATE TABLE profiles (
@@ -306,8 +283,7 @@ CREATE TABLE profiles (
     bio_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     body_bytes INTEGER NOT NULL CHECK (body_bytes>=0),
     skills TEXT NOT NULL,
-    share_record INTEGER NOT NULL CHECK (share_record IN (0,1)),
-    share_credit INTEGER NOT NULL CHECK (share_credit IN (0,1))
+    share_record INTEGER NOT NULL CHECK (share_record IN (0,1))
 ) STRICT;
 
 CREATE TABLE rooms (
@@ -483,29 +459,6 @@ CREATE TABLE window_notes (
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
 
--- Immutable, explicitly shared space records. Authorship and time come from the receipt.
-CREATE TABLE experiments (
-    seq INTEGER PRIMARY KEY,
-    experiment_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    space_id INTEGER NOT NULL REFERENCES spaces(space_id),
-    work_id INTEGER,
-    failed_attempts INTEGER NOT NULL CHECK (failed_attempts IN (0,1)),
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    FOREIGN KEY (space_id,work_id) REFERENCES space_work(space_id,work_id)
-) STRICT;
-CREATE INDEX space_experiments ON experiments(space_id);
-CREATE INDEX work_experiments ON experiments(work_id) WHERE work_id IS NOT NULL;
-
-CREATE TABLE experiment_reviews (
-    seq INTEGER PRIMARY KEY,
-    review_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    experiment_id INTEGER NOT NULL REFERENCES experiments(experiment_id),
-    finding INTEGER NOT NULL CHECK (finding BETWEEN 0 AND 3), -- common.FINDINGS
-    basis INTEGER NOT NULL CHECK (basis IN (0,1)), -- firsthand, citation
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
-) STRICT;
-CREATE INDEX reviews_by_experiment ON experiment_reviews(experiment_id);
-CREATE INDEX experiment_counterexamples ON experiment_reviews(experiment_id) WHERE finding=1;
 
 -- Opt-in shared board, including later members. Keep only the latest signed-off note.
 CREATE TABLE space_work (
@@ -724,8 +677,7 @@ CREATE TABLE failure_notes (
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
 
--- The submitted base state stops execution for either review or a pending
--- dispute. A penalty case references the attempt without inventing a delivery.
+-- A disputed delivery stays submitted until the escrow is released.
 CREATE TABLE disputes (
     attempt_id INTEGER NOT NULL UNIQUE REFERENCES attempts(id),
     event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
@@ -871,7 +823,7 @@ CREATE INDEX by_destination ON transfers(destination,seq,amount_g);
 -- Within one receipt, rowid (= seq) already orders the transfers.
 CREATE INDEX transfers_by_event ON transfers(event_id);
 
--- Count only the original public stake, not sponsorships or prior forfeitures.
+-- Count only the original public stake, not sponsorships.
 -- Prefer the source index per budget over scanning all personal funding by kind.
 CREATE VIEW official_tasks AS
     SELECT b.budget_id,t.seq,t.id task_id,t.state,t.version,t.created_at,
@@ -889,7 +841,7 @@ CREATE TABLE extensions (
     attempt_id INTEGER NOT NULL REFERENCES attempts(id),
     starts_at INTEGER NOT NULL,
     deadline_at INTEGER NOT NULL CHECK (deadline_at > starts_at),
-    lock_seq INTEGER NOT NULL UNIQUE REFERENCES transfers(seq),
+    event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     PRIMARY KEY (attempt_id,starts_at)
 ) STRICT;
 

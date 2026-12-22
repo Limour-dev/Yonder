@@ -7,7 +7,7 @@ from .cases import open_case, release_dispute
 from .common import deadline_after
 from .outages import tick
 from .parameters import check_fields
-from .settlement import allocation, complete, own_forfeits
+from .settlement import allocation, complete
 from .store import FORBIDDEN, MAX_G, Problem
 from .task_state import CONFLICT
 from .transitions import checked_task, require_plaintext
@@ -39,11 +39,9 @@ def validate(action, data, key):
         fields['with_account'] = bool
     if action == 'disputes' and 'incoming' in data:
         fields['incoming'] = bool
-    if action == 'vote' and data.get('performance') == 'missing':
-        fields['deduction_g'] = int
     if action in ('vote', 'propose', 'settle') and 'license_items' in data:
         fields['license_items'] = license_items
-    check_fields(data, fields, bounds={'publisher_refund_g': (0, MAX_G), 'deduction_g': (0, MAX_G)})
+    check_fields(data, fields, bounds={'publisher_refund_g': (0, MAX_G)})
 
 
 def query(db, actor, action, data, now, page):
@@ -80,13 +78,8 @@ def dispute_details(db, row, dispute, now):
         award = None if fallback else arbitration.initial_award(db, row['attempt_id'])
         timer_info = dict(release_at=timer['release_at'], basis='fallback' if fallback else 'arbitrated',
                           due=tick(db, now) >= timer['release_at'])
-        if claim := arbitration.penalty_claim(db, row['attempt_id']):
-            result['penalty_claim'] = claim
-            result['auto_release'] = timer_info | dict(deduction_g=award['deduction_g'] if award else 0)
-        else:
-            full = bool(award and award['performance'] == 'full')
-            own = own_forfeits(db, row) if full else ()
-            result['auto_release'] = timer_info | allocation(row, refund, full=full, own=own)
+        full = bool(award and award['performance'] == 'full')
+        result['auto_release'] = timer_info | allocation(row, refund, full=full)
     offer = latest_offer(db, row['attempt_id'])
     if offer:
         result['offer'] = dict(offer) | allocation(row, offer['publisher_refund_g'])
@@ -136,15 +129,11 @@ def negotiate(db, row, actor, action, data, event, now, terms):
         arbitration.appeal(db, data, event, now, deadline)
         result['release_at'] = deadline
         return result | {'case_id': event, 'decision_id': data['decision_id']}
-    claim = arbitration.penalty_claim(db, attempt)
-    if claim and action != 'vote':
-        raise Problem(*CONFLICT)  # no delivery to purchase or license
     refund = data['publisher_refund_g']
     if refund > terms['initial_reward_g']:
         raise Problem('invalid_amount', 'refund cannot exceed the original publisher funding')
     if action == 'vote':
-        verdict = (arbitration.missing_verdict(data, claim) if claim else
-                   arbitration.delivery_verdict(data, terms['initial_reward_g']))
+        verdict = arbitration.delivery_verdict(data, terms['initial_reward_g'])
         result.update(case_id=data['case_id'], publisher_refund_g=refund, verdict=verdict)
         if not arbitration.vote(db, actor, data, event, now, verdict):
             return result

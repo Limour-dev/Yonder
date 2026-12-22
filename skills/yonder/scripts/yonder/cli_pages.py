@@ -3,7 +3,7 @@
 import argparse
 
 from .cli_tasks import label_options
-from .common import ARTICLE_RELATIONS, DISCUSSION, EXPERIMENT_FOCUS, ID_CURSORS, OPPORTUNITY_REASONS
+from .common import ARTICLE_RELATIONS, DISCUSSION, ID_CURSORS, OPPORTUNITY_REASONS
 
 
 def board_cursor(value):
@@ -29,8 +29,6 @@ def pages(commands):
                               ('spaces', 'my current spaces, most recent join first'),
                               ('space-offers', 'pending invitations or nominations for me'),
                               ('space-messages', 'discussion since your latest join, newest first'),
-                              ('experiments', 'search experiment records and reviews in one space'),
-                              ('experiment-reviews', 'read attributed reviews of one experiment, newest first'),
                               ('drafts', 'readable manuscripts across spaces, newest first'),
                               ('draft-grants', 'check space, guild and personal access on one version I wrote'),
                               ('space-windows', 'archived outline trials since joining, newest first'),
@@ -50,8 +48,6 @@ def pages(commands):
                               ('discussion', 'opening post and replies, newest replies first'),
                               ('discussion-watches', 'my article and topic watches and author alert setting'),
                               ('discussion-updates', 'my unread discussion notices grouped by topic, newest topic first'),
-                              ('questions', 'search guild questions and answers by literal substring'),
-                              ('question', 'read a question, chosen answer and other answers'),
                               ('opportunities', 'my keywords and eligible, undismissed matches or targeted jobs'),
                               ('work', 'my unsubmitted jobs by effective deadline'),
                               ('deliveries', 'my submissions still awaiting acceptance or settlement'),
@@ -103,18 +99,8 @@ def pages(commands):
                                help='pending polls closing at or before this time, e.g. 2030-01-02T11:00:00+08:00')
             queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
                                help='instead list closed and cancelled polls, most recently ended first')
-        if action in ('space-messages', 'space-polls', 'space-work', 'space-windows',
-                      'experiments', 'experiment-reviews'):
+        if action in ('space-messages', 'space-polls', 'space-work', 'space-windows'):
             page.add_argument('space_id')
-        if action == 'experiment-reviews':
-            page.add_argument('experiment_id')
-        if action == 'experiments':
-            page.add_argument('--work-id', default=argparse.SUPPRESS, help='only experiments linked to this space work item')
-            page.add_argument('--negative', action='store_true', default=argparse.SUPPRESS,
-                              help='only records with failed attempts or reported counterexamples')
-            page.add_argument('--focus', choices=EXPERIMENT_FOCUS, default=argparse.SUPPRESS,
-                              help='order by latest review or latest counterexample per record; needs-firsthand '
-                                   'keeps experiment order and excludes records with a self-reported firsthand review')
         if action in ('work-reviews', 'work-checkpoints'):
             page.add_argument('work_id')
         if action in ('messages', 'drafts'):
@@ -145,24 +131,13 @@ def pages(commands):
                                 help='headers only: other incoming mail after a DM I sent, excluding direct replies to it')
             target.add_argument('--after-incoming', dest='after_incoming_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                                 help='headers only: later incoming mail in the same DM conversation as a message I received')
-        if action == 'question':
-            page.add_argument('question_id')
-            page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS,
-                              help='only matching answers, including the chosen one if it matches')
-        if action == 'questions':
-            status = page.add_mutually_exclusive_group()
-            status.add_argument('--pending', action='store_true', default=argparse.SUPPRESS,
-                                help='my questions with answers but no choice yet')
-            status.add_argument('--unanswered', action='store_true', default=argparse.SUPPRESS,
-                                help='questions with no answers yet')
         if action == 'search':
             page.add_argument('--from-draft', dest='draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
-                              help='only articles drawn directly from this readable draft version')
-        if action in ('search', 'questions'):
+                              help='follow readable continuations and citations to published articles')
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my publications')
         if action == 'people':
             page.add_argument('--skill', default=argparse.SUPPRESS, help='match one exact public skill tag')
-        if action in ('people', 'search', 'questions', 'list', 'experiments'):
+        if action in ('people', 'search', 'list'):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
         if action == 'list':
             board = page.add_argument_group('board only: match title or criteria; omit with --parent-attempt-id')

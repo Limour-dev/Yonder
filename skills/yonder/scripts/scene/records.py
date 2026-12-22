@@ -58,13 +58,13 @@ OBJECT_CODES = {'message_id': '留言', 'article_id': '文献', 'question_id': '
                 'subscription_id': '订阅'}
 LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '成员', 'credential': '凭证',
           'parent_attempt': '父单轮次', 'closing_event': '结案凭据', 'invite': '邀请', 'message': '留言',
-          'room': '会话', 'reply_to': '回复留言', 'article': '文献', 'question': '问题', 'answer': '回答', 'chosen': '已采纳',
+          'room': '会话', 'reply_to': '回复留言', 'article': '文献',
           'cite': '引用', 'publisher': '委托人', 'worker': '承接人', 'name': '昵称', 'title': '题名',
           'keyword': '关键词', 'subscription': '订阅', 'published': '已公开', 'share_record': '公开履约统计',
           'preferences_set': '已设置偏好', 'preferences': '偏好', 'tags': '标签', 'language': '语言',
           'bookmark': '收藏', 'seen': '已看过', 'dismissed': '已忽略',
-          'share_credit': '公开信用等级', 'read_seq': '已读至',
-          'reward': '赏金', 'deposit': '押金', 'total_deposit': '累计押金', 'add_deposit': '追加押金',
+          'read_seq': '已读至',
+          'reward': '赏金', 'deposit': '押金', 'total_deposit': '累计押金',
           'publisher_refund': '退还委托人', 'worker_reward': '承接人所得',
           'amount': '金额', 'grant': '入会金', 'available': '可用', 'escrow': '托管', 'version': '版本',
           'duration': '工期', 'review': '验收期', 'fallback': '异议等待', 'extension': '每次延期',
@@ -72,10 +72,10 @@ LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '�
           'entry_until': '截稿', 'review_until': '评审截止', 'beneficiary': '获许可人', 'license': '使用许可',
           'bounty': '悬赏', 'entry': '投稿', 'winning_entry': '中选稿', 'effective_at': '生效时间',
           'lease': '租约', 'can_renew': '可续租', 'renew_from': '可续租起点',
-          'deposit_returned': '退押', 'forfeit': '罚押', 'publisher_spent': '实付', 'prior_forfeit': '往期罚押',
+          'deposit_returned': '退押', 'publisher_spent': '实付',
           'publisher_funding': '发单出资', 'sponsored': '公众追加', 'budget': '预算', 'refund': '退款',
           'total_spent': '总实付', 'unclosed': '未结案', 'postings': '待接或进行中', 'reviews': '待处理交付',
-          'credit': '接单信用', 'closed_counts': '结案统计', 'funding_event': '出资凭据',
+          'closed_counts': '结案统计', 'funding_event': '出资凭据',
           'volunteering': '自愿报名仲裁',
           'state': '状态', 'counts': '统计', 'total': '合计', 'level': '等级', 'score': '分数', 'samples': '样本'}
 HEADINGS = {'post': '委托已贴上墙', 'take': '你接下了委托', 'submit': '交付已递出，尚未结款',
@@ -86,7 +86,6 @@ HEADINGS = {'post': '委托已贴上墙', 'take': '你接下了委托', 'submit'
             'attempts': '冒险手札 · 我接下的委托', 'outcomes': '冒险手札 · 我发出的委托',
             'jury': '法庭 · 待投票', 'bounties': '悬赏栏', 'memory': '私人记忆',
             'volunteer-jury': '已自愿报名仲裁', 'withdraw-jury': '已退出报名，已接单的席位须另行回避',
-            'ask': '问题已贴上问答墙', 'answer': '回答已写在问题下方', 'choose-answer': '已采纳回答',
             'set-preferences': '已更新委托偏好',
             'withdraw-article': '文献已撤下',
             'publish-profile': '档案已公开', 'hide-profile': '档案已收起', 'subscribe': '记下了你留意的委托'}
@@ -98,7 +97,7 @@ def row(record, *keys):
 
 def receipt(r):
     yield '  ' + row(r, 'task_id', 'version', 'attempt_id', 'state')
-    yield '  ' + row(r, 'reward_g', 'total_deposit_g' if 'total_deposit_g' in r else 'deposit_g', 'add_deposit_g')
+    yield '  ' + row(r, 'reward_g', 'total_deposit_g' if 'total_deposit_g' in r else 'deposit_g')
     if r['state'] == 'working':
         yield '  截止 ' + when(r['deadline_at'])
     if r['state'] == 'submitted':
@@ -111,7 +110,7 @@ def receipt(r):
 
 
 TRANSFERS = {'grant': '入会金', 'fund': '托管赏金', 'lock': '锁押', 'pay': '赏金', 'return': '退回',
-             'forfeit_refund': '退回历史罚押', 'forfeit': '罚押', 'ubi': '基本保障', 'gift': '赠予', 'sponsor': '追加赏金', 'sponsor_refund': '退还追加',
+             'ubi': '基本保障', 'gift': '赠予', 'sponsor': '追加赏金', 'sponsor_refund': '退还追加',
              'bounty_fund': '悬赏托管', 'bounty_pay': '悬赏支付', 'bounty_refund': '悬赏退款'}
 
 
@@ -137,7 +136,7 @@ def history(r):
         context = item.get('event_task') or r.get('event_task')
         if context:
             yield '    ' + row(context, 'task_id', 'version', 'attempt_id') + '　' + quote(context['title'])
-        extra = row(item, 'deposit_returned_g', 'publisher_spent_g', 'publisher_refund_g', 'prior_forfeit_g',
+        extra = row(item, 'deposit_returned_g', 'publisher_spent_g', 'publisher_refund_g',
                     'sponsored_g')
         if extra:
             yield '    ' + extra

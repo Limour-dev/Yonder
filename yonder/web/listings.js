@@ -4,7 +4,7 @@ import {view, renderAccount, invitation} from './account.js';
 import {show} from './tasks.js';
 import {card, transfer, posting, review, outcome, unfinished, workerDispute, attempt, workEntry,
   currentTaskButton, appendChildReviews} from './cards.js';
-import {showUnread, chatLine, creditSummary} from './chat.js';
+import {showUnread, chatLine} from './chat.js';
 
 export {list, listing, renderLobby};
 
@@ -170,8 +170,6 @@ async function list(action, before = 0, filters = {}) {
 }
 
 function renderListSummary(action, page, incomingOnly) {
-  $('creditPanel').hidden = !page.credit;
-  $('creditSummary').textContent = page.credit ? creditSummary(page.credit) : '';
   const summary = $('listSummary');
   summary.hidden = !(page.total && page.counts);
   if (summary.hidden) {

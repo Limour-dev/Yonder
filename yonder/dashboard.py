@@ -1,6 +1,6 @@
 """Member summaries composed from the caller's read snapshot, never separate RPCs."""
 
-from . import (arbitration, attempts, bounties, delegation, library, moderation, names, opportunities,
+from . import (arbitration, attempts, bounties, delegation, moderation, names, opportunities,
                polls, social, spaces)
 from .parameters import PAGE_SIZE, check_fields
 from .store import wallet
@@ -75,5 +75,4 @@ def query(db, actor, action, data, now, task_page, *, credential):
                        'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0, funds=funds),
                        'work': opportunities.work_summary(db, actor, now),
                        'review_windows': attempts.review_windows(db, actor, now, identity),
-                       'questions': library.question_counts(db, actor),
                        'chat': social.preview(db, actor, now, data.get('chat_limit', 10))}

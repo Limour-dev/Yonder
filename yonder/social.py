@@ -5,7 +5,7 @@ import json
 import re
 
 from . import originals
-from .attempts import closed_counts, worker_credit
+from .attempts import closed_counts
 from .parameters import PAGE_SIZE, check_fields
 from .store import PUBLIC_ROOM, Problem, uid
 
@@ -37,7 +37,7 @@ ROOMS = f'''SELECT {ROOM_FIELDS},
                    (SELECT count(*) FROM unread_mail m WHERE m.room_id=p.room_id AND m.member_id=p.member_id) unread
             {ROOM_FROM}'''
 PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio_id,p.body_bytes,p.skills,
-                     p.share_record,p.share_credit,'self' bio_source,e.created_at bio_updated_at
+                     p.share_record,'self' bio_source,e.created_at bio_updated_at
               FROM profiles p JOIN events e ON e.id=p.bio_id
               LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
 
@@ -84,9 +84,8 @@ def validate(action, data, key):
     elif action == 'publish-profile':
         if 'skills' in data:
             fields['skills'] = validate_skills
-        for flag in ('share_record', 'share_credit'):
-            if flag in data:
-                fields[flag] = bool
+        if 'share_record' in data:
+            fields['share_record'] = bool
     check_fields(data, fields)
 
 
@@ -252,8 +251,7 @@ def validate_skills(tags):
 
 def profile_fields(row):
     item = dict(row)
-    for flag in ('share_record', 'share_credit'):
-        item[flag] = bool(item[flag])
+    item['share_record'] = bool(item['share_record'])
     if tags := json.loads(item.pop('skills')):
         item['skills'] = tags
     return item
@@ -296,14 +294,8 @@ def query(db, actor, action, data, now, page):
                 raise Problem('state_changed', 'profile replaced; read the current profile', 409)
             return {'member_id': row['member_id']} | originals.detail(db, row, data['body_offset'], ref='bio_id')
         profile = profile_fields(row)
-        if profile['share_record'] or profile['share_credit']:
-            # One snapshot, two independent grants. Never expose private score or sample size.
-            counts = closed_counts(db, row['member_id'], now, profile=True)
-            if profile['share_record']:
-                profile['closed_counts'] = counts
-            if profile['share_credit']:
-                rating = worker_credit(db, row['member_id'], counts)
-                profile['credit'] = {key: rating[key] for key in ('version', 'level')}
+        if profile['share_record']:
+            profile['closed_counts'] = closed_counts(db, row['member_id'], now, profile=True)
         return originals.detail(db, profile, None, ref='bio_id', field='bio')
     if action == 'people':
         return directory(db, data, now)
@@ -472,13 +464,12 @@ def mutate(db, actor, action, data, event, now):
             return actor, {'member_id': actor, 'published': False}
         size = originals.save(db, event, data['body'])
         record = data.get('share_record', False)
-        rating = data.get('share_credit', False)
-        db.execute('''INSERT INTO profiles(member_id,bio_id,body_bytes,skills,share_record,share_credit)
-                      VALUES (?,?,?,?,?,?) ON CONFLICT(member_id) DO UPDATE SET
+        db.execute('''INSERT INTO profiles(member_id,bio_id,body_bytes,skills,share_record)
+                      VALUES (?,?,?,?,?) ON CONFLICT(member_id) DO UPDATE SET
                       bio_id=excluded.bio_id,body_bytes=excluded.body_bytes,skills=excluded.skills,
-                      share_record=excluded.share_record,share_credit=excluded.share_credit''',
-                   (actor, event, size, json.dumps(data.get('skills', [])), record, rating))
-        return actor, {'member_id': actor, 'published': True, 'share_record': record, 'share_credit': rating}
+                      share_record=excluded.share_record''',
+                   (actor, event, size, json.dumps(data.get('skills', [])), record))
+        return actor, {'member_id': actor, 'published': True, 'share_record': record}
     if action == 'group':
         room_id = create_room(db, actor, data['member_ids'], data['title'])
         return room_id, {'room_id': room_id}

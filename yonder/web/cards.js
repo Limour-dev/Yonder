@@ -73,7 +73,7 @@ function review(row) {
   const mine = row.worker === member;
   const party = mine ? `发布者 ${row.publisher}` : `接单者 ${row.worker}`;
   const deposit = mine ? '仍锁定押金' : '累计押金';
-  const stage = row.submitted_at ? `${new Date(row.submitted_at).toLocaleString()} 提交` : '未交付判责';
+  const stage = `${new Date(row.submitted_at).toLocaleString()} 提交`;
   node.append(text('span', `${status} · ${stage}`),
     text('small', `约定赏金 ${money(row.reward_g)} · ${deposit} ${money(row.total_deposit_g)}`),
     text('small', `${party} · v${row.version} · 尝试 ${row.attempt_id}`));
@@ -142,11 +142,11 @@ function outcome(row) {
 
 function publisherAmounts(node, row) {
   node.append(text('strong', `${row.budget_id ? '预算' : '本人'}实付 ${money(row.publisher_spent_g)} · 出资 ${money(row.publisher_funding_g)} · 退款 ${money(row.publisher_refund_g)}`));
-  const extra = (row.sponsored_g || 0) + row.prior_forfeit_g;
+  const extra = row.sponsored_g || 0;
   if (extra) {
     const paid = row.worker_reward_g - row.publisher_spent_g;
     const disposition = paid === extra ? '已计入实收' : paid ? `计入实收 ${money(paid)}，其余退回原主` : '已退回原主';
-    node.append(text('span', `公众追加 ${money(row.sponsored_g || 0)} · 历史罚押 ${money(row.prior_forfeit_g)} · ${disposition}`));
+    node.append(text('span', `公众追加 ${money(row.sponsored_g || 0)} · ${disposition}`));
   }
   if (row.state !== 'cancelled') {
     node.append(text('small', `接单者实收赏金 ${money(row.worker_reward_g)}`));
@@ -181,9 +181,7 @@ function attemptCard(row, currentLink) {
     text('small', `约定赏金 ${money(row.reward_g)} · 累计押金 ${money(row.total_deposit_g)}`));
   if (row.closed_at) {
     node.append(text('span', `结案 ${when(row.closed_at)}`));
-    node.append(text('strong', `实收赏金 ${money(row.worker_reward_g)} · 退押 ${money(row.deposit_returned_g)} · 罚押 ${money(row.forfeit_g)}`));
-  } else if (row.state === 'disputed' && !row.submitted_at) {
-    node.append(text('span', '未交付判责中，押金继续托管'));
+    node.append(text('strong', `实收赏金 ${money(row.worker_reward_g)} · 退押 ${money(row.deposit_returned_g)}`));
   } else if (row.deadline_at && !row.submitted_at) {
     node.append(text('small', `执行截止 ${row.deadline_at}`));
   }
@@ -245,6 +243,6 @@ function transfer(row) {
   return node;
 }
 
-const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金', forfeit: '押金转赏金',
-  forfeit_refund: '退回历史罚押', ubi: '领取基本保障', sponsor: '追加赏金', sponsor_refund: '退回追加赏金',
+const kinds = {grant: '初始金', fund: '托管赏金', lock: '锁定押金',
+  ubi: '领取基本保障', sponsor: '追加赏金', sponsor_refund: '退回追加赏金',
   bounty_fund: '托管开放悬赏', bounty_pay: '开放悬赏付款', bounty_refund: '开放悬赏退款'};

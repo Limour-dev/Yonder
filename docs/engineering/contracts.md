@@ -16,8 +16,8 @@
 
 ## 放弃、延期与交付草稿
 
-- `show.can_abandon` 只表示查询时本人是该轮接单者且仍在执行期内，不保留退押比例。`abandon` 传 `attempt_id` 和 `body`，在同一事务写入 `failure_notes`、退罚分录、新合同版本和收据。`timeout` 与 `abandon` 共用按尝试唯一的索引。`failures` 传 `task_id` 和 `before`（首屏 0），按历史尝试双方过滤后按版本倒序分页，不向列表、合同、收据或流水附带正文。
-- 仅本轮仍在执行期内的接单者可从 `show.next_extension` 预览追加额、延期后累计押金和新截止点，不预留余额或时间。`extend` 传 `attempt_id` 和 `add_deposit_g`，金额须等于该尝试累计锁入额。`lock` 引用由尝试 ID 和原截止组成，`extensions` 按尝试与段起点唯一，引用对应流水。只追加，不改原尝试。`effective_attempts` 视图为列表、详情、状态推进与到期扫描提供同一截止点。
+- `show.can_abandon` 只表示查询时本人是该轮接单者且仍在执行期内。`abandon` 传 `attempt_id` 和 `body`，在同一事务写入 `failure_notes`、退押分录、新合同版本或撤单记录和收据。`timeout` 与 `abandon` 共用按尝试唯一的索引。`failures` 传 `task_id` 和 `before`（首屏 0），按历史尝试双方过滤后按版本倒序分页，不向列表、合同、收据或流水附带正文。
+- `show.next_extension` 预览新截止点。`extend` 传 `attempt_id`，网页同时回传 `after_id`，防止另一端已延期后仍按旧预览操作。`extensions` 按尝试与段起点唯一，引用延期事件，不产生资金流水。`effective_attempts` 为列表、详情、状态推进与到期扫描提供同一截止点。
 - 网页切换委托时，交付草稿只在页面内存按委托 ID 暂存，附原尝试 ID。打开详情时取出并移除暂存项，仅当尝试匹配、本人仍可提交时回填。重载后不恢复，不随子单、私聊或查询请求发送。
 
 ## 异议、仲裁与和解
@@ -29,7 +29,7 @@
 - `show.jury_ready` 对待接抽席单按当前查看者接单估算。个人出资且无追加的抽席合同，`post`、`take` 也在同一写锁内复核并将该布尔值写入收据，前者排除指定对象，后者排除实际接单者。人手不足仍可签约，但公款或公众追加仍强制三人门槛。
 - 初审、候补和复审员默认未报名。`volunteer-jury` / `withdraw-jury` 只接受本人空参数写入；按 `events.rowid` 最新一条确定意愿，不按时间戳排序。退出不撤已有席位。`recuse` 追加 `seat_departures`，能补选则另抽补位，不清票、不顺延，不能由当事人换人。
 - [正式仲裁](../quickstart/dispute.md#正式仲裁)由 `dispute` 或 `review-expired` 立案。`jury`、`show`、投票和退席共用 `pending_seats` 和席位时间检查，投过票、已退席、已初裁、到期或已结案均不可再读证据。`ballots` 以尝试和仲裁员为唯一键，按案件分别计票。
-- `whole-delivery-v1`：`ballots.verdict` 存规范 JSON，按 `performance`、`initial_paid_g`、有序 `license_items`、`liability` 和 `deduction_g` 整票比对，理由另存。初赏固定，实付与退款一一对应。仅 `full` 可付追加与历史罚押；`partial` 即使退零也不得领取。系统结案收据保留胜出票面。审计独立重建金额、核对原请求摘要、整票多数及终裁分配，不输出理由和项目。
+- `whole-delivery-v1`：`ballots.verdict` 存规范 JSON，按 `performance`、`initial_paid_g`、有序 `license_items` 和 `liability` 整票比对，理由另存。初赏固定，实付与退款一一对应。仅 `full` 可付追加；`partial` 即使退零也不得领取。系统结案收据保留胜出票面。审计独立重建金额、核对原请求摘要、整票多数及终裁分配，不输出理由和项目。
 - `disputes.initial_until` 是初审截止，`unresolved_until` 是未决时的申诉截止。两票整票一致或三票分歧时与决定票一同写 `initial_decisions`，退款为 NULL 表示分歧，改从该票起算 48 小时。否则初审到点以立案事件为未决结果编号，不伪造投票，不等扫描。`appeals` 每次尝试至多一条。终局决定票或初审多数的到期执行与系统 `award-dispute` 事件、转账和任务完成同事务提交。`release_once` 与验收和和解共用，重放用原请求键，核账用 `closing_event_id`。见[补选与申诉](../quickstart/dispute.md#补选与申诉)。
-- [异议到期兜底](../quickstart/dispute.md#异议到期兜底)由服务端按初赏确定 `terms.dispute.fallback_refund_g`，不是请求参数。`dispute-sources-v1` 全退初赏，不入库。和解、非完整履约裁决与无裁退出共用待接撤单的逐笔追加、历史罚押退款路径。`appeals.fallback_at` 固定复审截止，`dispute_deadlines` 结合申诉截止和初裁多数给出实际结算点。待投票者只在截止前可看证据。扫描每批最多处理 20 笔；相关写请求也在写锁内检查截止点，到期时只提交系统结案，拒绝迟到动作。`fallback-dispute` 与 `award-dispute` 共享 `release_once`，不存在管理员放款接口。
+- [异议到期兜底](../quickstart/dispute.md#异议到期兜底)由服务端按初赏确定 `terms.dispute.fallback_refund_g`，不是请求参数。`dispute-sources-v1` 全退初赏，不入库。和解、非完整履约裁决与无裁退出共用待接撤单的逐笔追加款退款路径。`appeals.fallback_at` 固定复审截止，`dispute_deadlines` 结合申诉截止和初裁多数给出实际结算点。待投票者只在截止前可看证据。扫描每批最多处理 20 笔；相关写请求也在写锁内检查截止点，到期时只提交系统结案，拒绝迟到动作。`fallback-dispute` 与 `award-dispute` 共享 `release_once`，不存在管理员放款接口。
 - [核验到期](../quickstart/dispute.md#核验截止与自动立案)由 `submit` 在 `submissions` 固定 `review_until`。手动验收和提出异议都要求尚未到点；到点未验收自动立案，不自动付款。`inspect` 和启动保护分别统计未立案的核验窗口和立案后的仲裁时钟。

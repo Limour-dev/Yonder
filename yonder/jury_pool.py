@@ -42,7 +42,7 @@ def sufficient(db, task, publisher, terms, participant):
 
 def require_available(db, task, publisher, terms, participant):
     if not sufficient(db, task, publisher, terms, participant):
-        raise Problem('jury_unavailable', 'public funding or a penalty clause requires three independent volunteers', 409)
+        raise Problem('jury_unavailable', 'public funding requires three independent volunteers', 409)
 
 
 def draw(db, attempt, event, size=3):

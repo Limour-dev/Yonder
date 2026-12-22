@@ -1,4 +1,4 @@
-"""Once, offline: python3 -m tools.upgrade GUILD_DIRECTORY (v101–v107 → v108)."""
+"""Once, offline: python3 -m tools.upgrade GUILD_DIRECTORY (v101–v108 → v109)."""
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -14,13 +14,22 @@ def upgrade(directory):
         db.execute('PRAGMA foreign_keys=OFF')  # Rebuild referenced tables inside one transaction.
         db.execute('BEGIN IMMEDIATE')
         version = db.execute('PRAGMA user_version').fetchone()[0]
-        if store.SCHEMA_VERSION != 108 or version not in range(101, 108):
-            raise ValueError('expected v101–v107 guild and v108 code')
+        if store.SCHEMA_VERSION != 109 or version not in range(101, 109):
+            raise ValueError('expected v101–v108 guild and v109 code')
         node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
         ownership.require_active(directory, dict(node_id=f'{node:016x}', guild_id=f'{guild:016x}'))
         store.check_rules(db)
         store.check_database(db)
-        tables = {'article_drafts'}
+        # This trial has no old commissions. Never rewrite signed terms or existing locks.
+        if db.execute('SELECT 1 FROM tasks LIMIT 1').fetchone():
+            raise ValueError('existing commissions require separate settlement before conversion')
+        if any(r['name'] == 'share_credit' for r in db.execute('PRAGMA table_info(profiles)')):
+            db.execute('ALTER TABLE profiles DROP COLUMN share_credit')
+        tables = {'extensions', 'delegations'}
+        db.execute('DROP TABLE extensions')
+        db.execute('DROP TABLE delegations')
+        if version < 108:
+            tables.add('article_drafts')
         if version < 107:
             tables.update(('article_citations', 'revision_notices'))
             db.execute('CREATE TEMP TABLE notices AS SELECT * FROM revision_notices')
@@ -78,7 +87,7 @@ def upgrade(directory):
             db.execute('ALTER TABLE articles DROP COLUMN cite_id')
         store.check_database(db)
         audit.verify(db)
-        db.execute('PRAGMA user_version=108')
+        db.execute('PRAGMA user_version=109')
         db.commit()
 
 

@@ -2,7 +2,7 @@
 
 import argparse
 
-from .common import BASES, DISCUSSION, FINDINGS
+from .common import DISCUSSION
 
 
 class Citation(argparse.Action):
@@ -87,7 +87,6 @@ def conversations(commands):
                               ('revoke', 'remove their personal grant; guild and space access are independent')):
         scope.add_argument('--' + flag, dest=flag + '_member_id', default=argparse.SUPPRESS,
                            metavar='MEMBER_ID', help=description)
-    experiments(commands)
     commands.add_parser('window', help='read an archived outline trial').add_argument('window_id')
     commands.add_parser('work-item', help='read an archived board item and last note').add_argument('work_id')
     commands.add_parser('old-paper', help='read a private record from old-papers').add_argument('paper_id')
@@ -126,23 +125,6 @@ def conversations(commands):
     mark.add_argument('message_ids', nargs='+')
 
 
-def experiments(commands):
-    read = commands.add_parser('experiment', help='read one space experiment and check for counterexamples')
-    record = commands.add_parser('record-experiment', help='share a space experiment; free text on stdin')
-    record.add_argument('--failed-attempts', action='store_true', default=argparse.SUPPRESS,
-                        help='mark this record as containing failed attempts for experiments --negative')
-    review = commands.add_parser('review-experiment', help='review another member’s experiment; evidence on stdin')
-    for command in (read, record, review):
-        command.add_argument('space_id')
-        if command != record:
-            command.add_argument('experiment_id')
-        if command != read:
-            command.add_argument('--version', type=int, help='current roster version from space')
-            command.set_defaults(share_with_future=True)
-    review.add_argument('finding', choices=FINDINGS)
-    review.add_argument('basis', choices=BASES)
-
-
 def polls(commands):
     open_poll = commands.add_parser('open-poll', help='propose a fixed-group poll; plaintext proposal on stdin')
     open_poll.add_argument('room_id')
@@ -176,16 +158,12 @@ def publishing(commands):
                          help='public capability tag; repeatable')
     publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,
                          help='show all past and future counts of accepted, settled, abandoned and timed-out '
-                              'attempts to guild members (reveals enough to calculate credit); omit on replacement to stop sharing')
-    publish.add_argument('--share-credit', action='store_true', default=argparse.SUPPRESS,
-                         help='show my updated worker credit level to guild members; omit to stop sharing')
+                              'attempts to guild members; omit on replacement to stop sharing')
     commands.add_parser('hide-profile', help='withdraw my bio and stop sharing my record')
     profile = commands.add_parser('profile', help='look up a published profile by ID')
     profile.add_argument('member_id')
     article = commands.add_parser('article', help='read a published guild article')
     article.add_argument('article_id')
-    read_answer = commands.add_parser('read-answer', help='read one guild answer by ID with its question and choice')
-    read_answer.add_argument('answer_id')
     share = commands.add_parser('publish-article', help='publish a new title and UTF-8 stdin to the guild',
                                 allow_abbrev=False)
     share.add_argument('title')
@@ -202,13 +180,6 @@ def publishing(commands):
     commands.add_parser('article-draft', help='preview only the two source IDs for a new article').add_argument('post_id')
     mark = commands.add_parser('mark-revision', help='acknowledge just one reviewed revision from revision-updates')
     mark.add_argument('revision_id', help='new article ID, not the source ID')
-    ask = commands.add_parser('ask', help='post a permanent guild question with details from UTF-8 stdin (send the whole text once)')
-    ask.add_argument('title')
-    answer = commands.add_parser('answer', help='post a permanent guild answer from UTF-8 stdin (send the whole text once)')
-    answer.add_argument('question_id')
-    choose = commands.add_parser('choose-answer', help='permanently close my question with one answer; no payment')
-    choose.add_argument('question_id')
-    choose.add_argument('answer_id')
     commands.add_parser('discussion-post', help='read one discussion post by ID').add_argument('post_id')
     commands.add_parser('withdraw-discussion-post', help='withdraw my post, not replies or copies').add_argument('post_id')
     watch = commands.add_parser('watch-article', help='notify me of new topics and direct revisions of this article')
@@ -242,10 +213,8 @@ def publishing(commands):
                              help='link to a published article by ID without copying text')
         command.add_argument('--cite-post', dest='cite_post_id', default=argparse.SUPPRESS,
                              help='link to a visible post by ID, even in another topic')
-    for command in (share, ask, answer, discuss, reply):
+    for command in (share, discuss, reply):
         command.set_defaults(share_with_guild=True)
-    answer.add_argument('--cite', dest='cite_id', default=argparse.SUPPRESS,
-                        help='reference a published article ID without copying its text')
     withdraw = commands.add_parser('withdraw-article', help='remove my article from reading and search, not copies')
     withdraw.add_argument('article_id')
     access = commands.add_parser('article-access', allow_abbrev=False, help='change guest access to one of my articles',

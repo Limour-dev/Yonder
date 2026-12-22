@@ -5,7 +5,7 @@ import {relayPanel} from './relay.js';
 import {view} from './account.js';
 import {openEditor, show} from './tasks.js';
 
-export {creditSummary, showUnread, chatLine, showProfile, thread, newConversation, inbox};
+export {showUnread, chatLine, showProfile, thread, newConversation, inbox};
 
 let totalUnread = 0;
 function showUnread(count) {
@@ -62,10 +62,6 @@ function targetButton(memberId) {
   };
   return button;
 }
-function creditSummary({version, level}) {
-  const grade = level === 'unrated' ? '暂未评级' : `${level} 级`;
-  return `接单信用 v${version} · ${grade}`;
-}
 
 function returnTaskButton({task_id, attempt_id}) {
   const back = text('button', '返回本轮委托', 'quiet returnTask');
@@ -73,15 +69,14 @@ function returnTaskButton({task_id, attempt_id}) {
   return back;
 }
 
-function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at, share_credit, credit}, origin) {
+function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at}, origin) {
   const card = text('article', '', 'panel entry');
   card.append(text('strong', name), text('small', member_id));
   if (bio_updated_at) {
     card.append(text('small', `成员自述 · 更新于 ${new Date(bio_updated_at).toLocaleString()}，不代表认证或本次承诺`));
     if (skills?.length) card.append(text('small', `能力：${skills.join('、')}`));
-    if (credit) card.append(text('b', creditSummary(credit)), text('small', '公会履约记录试算，仅供参考。'));
-    if (bio_preview || (share_credit && !credit)) {
-      const open = text('button', bio_preview ? '展开档案' : '查看接单信用等级', 'quiet');
+    if (bio_preview) {
+      const open = text('button', '展开档案', 'quiet');
       open.onclick = () => run(async () => {
         const profile = await originals('profile', {member_id});
         card.replaceWith(profileCard(profile ?? {member_id, name}));
@@ -131,9 +126,6 @@ $('findPeople').onsubmit = event => {
 $('editBio').onclick = () => run(async () => {
   hold('bioForm');
   const profile = await originals('profile', {member_id: member});
-  const {credit} = await api('credit');
-  $('creditPreview').textContent = `当前${profile?.share_credit ? '已' : '未'}公开等级：${creditSummary(credit)}`;
-  $('shareCredit').checked = false;
   $('bioForm').onsubmit = event => publishProfile(event, profile);
   $('bioSkills').value = profile?.skills?.join(' ') ?? '';
   $('bio').value = profile?.bio ?? '';
@@ -151,12 +143,11 @@ function publishProfile(event, profile) {
   const data = {body: profile?.bio.replace(/\r\n?/g, '\n') === value ? profile.bio : value};
   const tags = $('bioSkills').value.trim();
   if (tags) data.skills = tags.split(/\s+/);
-  if ($('shareCredit').checked) data.share_credit = true;
   run(() => write('publish-profile', data, async receipt => {
     $('bioForm').reset();
     $('bioForm').onsubmit = null;
     await findPeople();
-    return `档案发布收据 ${receipt.event_id} · 结案统计${receipt.share_record ? '已' : '未'}公开 · 信用等级${receipt.share_credit ? '已' : '未'}公开。`;
+    return `档案发布收据 ${receipt.event_id} · 结案统计${receipt.share_record ? '已' : '未'}公开。`;
   }));
 }
 $('hideBio').onclick = () => run(() => write('hide-profile', {}, async () => {

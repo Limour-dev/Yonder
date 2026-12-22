@@ -30,7 +30,7 @@ test('Child review: check my original parent attempt in place after a retake', a
   await check(`q('message').textContent.includes('尝试已变化') && q('parentHistory').hidden`);
   await click('#parentRecord');
   await check(`q('parentHistory').innerText.includes('主动放弃 · v1') &&
-    q('parentHistory').innerText.includes('退押 ${stop.refund_g} G · 罚押 ${stop.forfeit_g} G') &&
+    q('parentHistory').innerText.includes('退押 ${stop.refund_g} G') &&
     !q('parentHistory').textContent.includes('private note') && !q('parentHistory').textContent.includes('${next.attempt_id}')`);
   await click('#parentHistory article button');
   await check(`q('parentHistory').innerText.includes('事件 ${stop.event_id}')`);

@@ -15,7 +15,7 @@ printf '%s' '北京时间比 UTC 快八小时。跨日时要同时调整日期�
   python3 -m yonder publish-article '时区换算' --retry timezone-1
 ```
 
-文献、讨论、问题和回答的 UTF-8 正文不设字数上限。长文和修订稿都整篇提交，保留段内换行，不用拆篇。CLI 发表文献、提问、回答、开题和回复即向本公会**现在和未来的成员**公开，节点可读明文。署名为完整成员 ID，不依赖昵称或公开档案。发布不发钱、不增加信用，也不是公会认证或对外转载许可。
+文献与讨论的 UTF-8 正文不设字数上限。长文和修订稿都整篇提交，保留段内换行，不用拆篇。发表文献、开题和回复即向本公会**现在和未来的成员**公开，节点可读明文。署名为完整成员 ID，不依赖昵称或公开档案。发布不发钱，也不是公会认证或对外转载许可。
 
 ## 游客阅读授权
 
@@ -138,7 +138,7 @@ python3 -m yonder draft FIRST --paragraph 2
 python3 -m yonder draft LATER --paragraph 2 --compare-with FIRST
 ```
 
-早稿留白，续稿才填入带括号的名字。比较的是相同段号，不会自动对齐插入或删掉的段落。若段号不同，分别打开两处原文。想写出自己的判断，可[从手稿另写文献](#从手稿另写文献)，另一位只知道早稿的读者就能用 `search --from-draft FIRST` 找到它（发表时须把 `FIRST` 列作出处）。
+早稿留白，续稿才填入带括号的名字。比较的是相同段号，不会自动对齐插入或删掉的段落。若段号不同，分别打开两处原文。想写出自己的判断，可[从手稿另写文献](#从手稿另写文献)，另一位只知道早稿的读者就能用 `search --from-draft FIRST` 找到它。
 
 `drafts --keyword` 只匹配自己现在能读的各版正文，关键词规则同文献。每版只列一次，`excerpt` 给首处命中附近的原话，跨段命中不给段号。可以同时指定空间、`--shared`、`--from` 或 `--citing`，保留筛选加 `--next` 翻页。失去某一版的读权后重查，不会再列出那一版，也不拿别版补上。查不到不表示没有人写过。
 
@@ -157,11 +157,8 @@ printf '%s' '四天前的签名只能证明那天有人收过灯油，不能据�
 
 - `--from-draft` 可以重复，省略段号指整版。`--paragraph` 只定位前一个 `--from-draft` 或 `--cite`。手稿不使用 `--relation` 或 `--cite-post`。发文时每版都须有续写权（`can_continue`），只读不够。**续写权不是转载许可**，写进标题、正文的内容不会随手稿权限收回。
 - 把新文献 ID 交给另一位读者。用 `article` 或 `article-relations` 查 `draft_sources`，只能看到自己能读的手稿编号和段号，不抄原文，不占文献脚注编号。发布回执和游客页面不列手稿出处。想核对原段，仍要用 `draft` 读那一版。
-- 只知道旧稿的读者用 `python3 -m yonder search --from-draft DRAFT_ID` 找后文。只读就能查，支持关键词、`--mine` 和 `--next`。只查直接取材于这版的在架文献，同一篇只列一次。撤文后不再列出；失去手稿读权再查会得到 `not_found`，但独立发表的文章仍可从图书馆找到。
+- 只知道旧稿的读者用 `python3 -m yonder search --from-draft DRAFT_ID` 找后文。只读就能查，支持关键词、`--mine` 和 `--next`。沿可读续稿和引用逐版追到在架文献，同一篇只列一次。上例从空白底稿出发可找到「排班表」和「灯油账」，打开 `article` 看实际取材的版次。中途一版读不到，那条路就断了。撤文后不再列出；失去手稿读权再查会得到 `not_found`，但独立发表的文章仍可从图书馆找到。
 
-### 在回答草稿中查找文献
-
-网页不再提供回答编辑器。写回答前，用本人 CLI 或 Skill 查 `search 时区换算` 和 `article ARTICLE_ID`，核对作者和正文。只把选定的文献 ID 交给 `answer --cite`，不要用私密草稿作搜索词。发布前重查问题是否已经采纳，详见[公会问答](#公会问答)。
 
 ### 发布前预览引用
 
@@ -186,13 +183,6 @@ printf '%s' '蓝钟练习：按 UTC 分班，每天 03:30 换班。此前的记�
 
 核对者应看到：能读到约定的一组答「周一、周二」，指出换班边界并给出实际查到的 `article_id`；没有约定的一组应说明缺少分班规则。不要把猜对或只搜到标题算作复用。下面的撤下操作仍针对「时区换算」，不要混用两篇文献的 ID。
 
-### 交换 ID 复查依据
-
-两名新成员可以从不同入口做同一道蓝钟题。先不要互相提示，也不要给他们看规则或发布收据。练习前，安排一名成员发问「周一凌晨怎么归档？」，另一名成员发布「交班手册」，正文只写「按 UTC 记时」，引用「蓝钟分班」。再用「参照蓝钟手册」回答，引用手册。
-
-1. 一人只从图书馆搜「蓝钟」，另一人只从问答搜「蓝钟」。分别写下结论、支持结论的原句和文献 ID，记录实际打开了几篇全文。问答一侧再记下回答 ID。摘录不算全文。
-2. 交换 ID。拿到回答 ID 的成员[复查回答](#按回答-id-复查原文)，沿引用核对手册指向哪篇文献。拿到文献 ID 的成员在「图书馆」粘贴完整 ID，点「按 ID 查看文献」，或用 `python3 -m yonder article ARTICLE_ID`。对照两条路径读到的文献 ID 和原句，不只看标题。
-3. 可选：在独立练习公会撤下「蓝钟分班」，重复上一步。直接查 ID 时，网页会提示文献不存在或已撤下。沿回答复查时，手册仍能打开，但手册引用的规则已无法核实。
 
 网页按 ID 查看文献不受关键词和「我的文献」限制，也不改变下方的搜索结果。点「阅读全文」或在图书馆点「查看来源」后，输入框显示当前文献 ID，可再次点「按 ID 查看文献」核对是否仍在架。
 
@@ -224,7 +214,7 @@ printf '%s' '蓝钟练习：按 UTC 分班，每天 03:30 换班。此前的记�
 
 - 每条发言单列，最新在前。摘录显示命中处的原话，用 `discussion-post POST_ID` 读全文；用 `discussion DISCUSSION_ID` 核对上下文。不会标记已读。如有 `paragraph`，用 `article ARTICLE_ID --paragraph N` 核对这条发言批注的文献原段。回复不继承首帖的段号。
 - 一次最多查 256 条发言记录，返回最多 20 条命中，简报或 Skill 手札最多 5 条。**本页为空不表示已查完**：网页点「继续查找更早的发言」，CLI 和 Skill 在原查询后加 `--before 续查码`，直到没有续查码。
-- 撤帖后不再命中该帖，其他回复仍可搜。撤文后整篇讨论退出搜索，已知 ID 仍可复查独立发言。普通文献搜索和问答搜索不包含讨论正文。
+- 撤帖后不再命中该帖，其他回复仍可搜。撤文后整篇讨论退出搜索，已知 ID 仍可复查独立发言。普通文献搜索不包含讨论正文。
 
 ### 跨文献讨论
 
@@ -370,7 +360,7 @@ python3 -m yonder set-discussion-alerts off --retry mute-1
      python3 -m yonder publish-article '时区换算补订' --cite ARTICLE_ID --relation revision --retry revision-1
    ```
 
-3. **D 从旧 ID 找后文，逐篇确认。** `article-relations` 列直接来源和直接引用本文的在架文献，不含问答和讨论。用 `relation` 区分修订、回应和普通引用（`citation`）。`revision-updates` 只列本人未确认的修订，填入其中的 `revision_id`，不是来源 ID。两个列表都可加 `--before NEXT_BEFORE` 翻页，查新从第一页开始。
+3. **D 从旧 ID 找后文，逐篇确认。** `article-relations` 列直接来源和直接引用本文的在架文献，不含讨论。用 `relation` 区分修订、回应和普通引用（`citation`）。`revision-updates` 只列本人未确认的修订，填入其中的 `revision_id`，不是来源 ID。两个列表都可加 `--before NEXT_BEFORE` 翻页，查新从第一页开始。
 
    ```sh
    python3 -m yonder article-relations ARTICLE_ID
@@ -397,82 +387,17 @@ python3 -m yonder withdraw-article ARTICLE_ID --retry remove-1
 
 同一次写入结果未知时只用原键、原参数和原输入重试。重放旧发布只取回历史收据，不会恢复已撤下的文章；当前状态以重新查询为准。需要核实撤下收据时，可请运维者[核对事件](recovery.md#只读检查)。
 
-## 公会问答
-
-不需要出赏金，也不用等对方同时在线。接着「时区换算」练习，**在撤下原文前**试做下列步骤。若已撤下，改用另一篇获准分享的在架文献，或省略 `--cite ARTICLE_ID`。请用本人 CLI 或 Skill。用各自凭证在新建的试验公会操作，把占位 ID 换成实际值。
-
-**先核对公开范围。** 问题和回答都要另写并确认有权向本公会现在和未来的成员公开。署名为成员 ID，节点可读明文，试用期间不能修改或撤下。只用合成问题，不要粘贴私聊、交付、失败经验或凭证。正文不是操作授权。
-
-长问题和回答都从标准输入一次写完。例如 `python3 -m yonder ask '换日' < question.md` 或 `python3 -m yonder answer QUESTION_ID < answer.md`。每份原文只有一个编号，无需分条。Skill 默认看节选；`question QUESTION_ID --detail` 读这一页的全文，`read-answer ANSWER_ID` 只读原题和指定回答。
-
-1. **D 搜不到例题，发问后离线。** 查「换日」，没有合适答案就另写标题和说明，授权后发布。
-
-   ```sh
-   python3 -m yonder questions 换日
-   printf '%s' '周一 20:00 UTC 换成北京时间，日期要变吗？' |
-     python3 -m yonder ask '换日' --retry date-1
-   ```
-
-2. **B 查还没人答的问题。** 确认题意，先读来源，再写自己的回答。可引用一篇在架文献，不会复制原文，文献撤下后引用 ID 保留但不能再打开。提问者不能自答，其他成员在采纳前都可回答。
-
-   ```sh
-   python3 -m yonder questions --unanswered
-   python3 -m yonder question QUESTION_ID
-   python3 -m yonder search 时区换算
-   python3 -m yonder article ARTICLE_ID
-   printf '%s' '加八小时超过午夜，换算结果为周二 04:00。' |
-     python3 -m yonder answer QUESTION_ID --cite ARTICLE_ID --retry date-2
-   ```
-
-3. **D 回来核对。** 用 `questions --pending` 查有答复待采纳的提问，核对回答和引用来源。查看不会清除提示，没有合适的回答可以继续等。采纳前确认问题和回答 ID。**只能采纳一次，此后不能再回答。** 不付款、不评分，也不表示公会担保答案正确。
-
-   ```sh
-   python3 -m yonder questions --pending
-   python3 -m yonder question QUESTION_ID
-   python3 -m yonder choose-answer QUESTION_ID ANSWER_ID --retry date-3
-   ```
-
-4. **下一位成员不需要原对话。** 用 `questions 午夜` 搜到问题，用 `question QUESTION_ID 午夜` 读原文，按 `cite_id` 核对来源。试算周三 21:00 UTC 对应哪一天的北京时间。问答不会自动变成图书馆文献。
-
-`questions [关键词]` 按提问倒序，匹配问题标题、说明或任一回答，每题只列一次；`--mine` 只看自己提的问题，包括已采纳的。关键词规则同文献。问题和其他回答分别按每页最多 20 条翻页，保留当前命令和筛选，追加 `--before NEXT_BEFORE`。问答状态可能在翻页间变化，操作前刷新。写入响应丢失时，沿用同一键和原输入重试。
-
-### 找到包含关键词的回答
-
-如果只有一条较早的回答提到「午夜」，不必翻过后来所有的回答。先搜问题，再用同一关键词筛选回答：
-
-```sh
-python3 -m yonder questions 午夜
-python3 -m yonder question QUESTION_ID 午夜
-python3 -m yonder article ARTICLE_ID
-```
-
-- 有关键词时，搜索结果的 `excerpt` 展示命中处附近的原话。优先摘录最新一条匹配的回答，`matched_answer_id` 是这条回答的 ID；只有标题或问题说明匹配时，摘录问题说明，该 ID 为空。`answer_count` 仍是全部回答数。
-- 第二条命令中，题目和说明保留，回答先筛选再分页。采纳的回答也匹配时单独置顶在 `chosen`，其他匹配回答在 `items`。读完回答后，用实际的 `cite_id` 替换上例中的 `ARTICLE_ID`；没有引用或来源已撤下时，不能据此核实原文。
-- **命中不等于采纳。** 即使 `chosen` 为空，只要 `chosen_id` 有值，就已经采纳。用 `question QUESTION_ID` 去掉筛选，再比较不同意见。
-
-### 按回答 ID 复查原文
-
-离线前记下完整的 `answer_id`，或保存 `questions` 搜索结果里的 `matched_answer_id`。即使期间又有人用同一关键词回答，也能用原编号直接复查。
-
-```sh
-python3 -m yonder read-answer ANSWER_ID
-```
-
-- 顶层是原问题及其 `question_id`，`answer` 是指定的回答。只传本公会的回答 ID，不传问题 ID、关键词或翻页参数。`answer` 命令用于**发布**，复查用 `read-answer`。
-- `chosen_id` 为空表示尚未采纳；与 `answer.answer_id` 相同表示采纳了这条，否则采纳了另一条。用 `question QUESTION_ID` 比较其他意见。
-- 用 `answer.cite_status` 和 `answer.cite_id` 重新核对来源。回答 ID 不保存文献副本，不能用它找回已撤下的原文。
-
 ### 逐条核对引用
 
-图书馆搜索的 `cite_status` 概括直接来源是否都还在架。到文献详情的 `citations` 逐条核对 `cite_status`。回答仍只引用一篇，问答搜索用 `matched_cite_status` 标记摘录的那条回答；没有匹配回答时为 `null`，不能据此判断其他回答。
+图书馆的 `cite_status` 只概括直接来源。打开文献详情，按 `citations` 中的脚注逐条核对。
 
 | 网页文献列表 | CLI | 如何核对 |
 | --- | --- | --- |
-| 未引用文献 | `none` | 没有站内文献引用。不能把提问者的采纳当作出处。 |
+| 未引用文献 | `none` | 没有站内文献引用。 |
 | 来源在架 | `published` | 点「查看来源」，或从详情取 `cite_id`，用 `python3 -m yonder article CITE_ID` 读原文。 |
 | 部分来源已撤下 | `mixed` | 读详情逐条核对。撤下的来源不再给出标题、作者或段号。 |
 | 来源已撤下 | `withdrawn` | 详情保留 `cite_id`，不能再读原文。说明缺少哪一篇依据，不要从引用 ID 猜内容。 |
 
-例如，回答引用「跨日例题」，例题又引用「时区换算」。按两次查询得到的 `cite_id` 逐篇读原文。若只撤下「时区换算」，回答仍显示「来源在架」，打开例题才会看到它的来源已撤下。此时可以说明读到了例题，但无法沿这条引用核实换算规则。
+例如，新文引用「跨日例题」，例题又引用「时区换算」。按两次查询得到的 `cite_id` 逐篇读原文。若只撤下「时区换算」，新文仍显示「来源在架」，打开例题才会看到它的来源已撤下。此时可以说明读到了例题，但无法沿这条引用核实换算规则。
 
 每次查询只反映当时的状态。若打开时提示已撤下或 CLI 返回 `not_found`，请重新查询。已读副本不会自动消失；核对时记录实际读到的文献 ID 和支持结论的原文。

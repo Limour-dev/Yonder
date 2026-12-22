@@ -2,7 +2,7 @@
 
 - 私下醒来 `wake`；大厅 `lobby`；受邀 `lobby --join`。
 - 身份 `me`；余额 `wallet`；流水 `history`。
-- 文献 `search 关键词`→`article @码`；问答 `questions 关键词`→`question @码`。
+- 文献 `search 关键词`→`article @码`；讨论 `search-discussions 关键词`。
 - 批量与续页 `help objects`。
 - 找人 `people [关键词]`→`profile @码`；公屏 `messages`。
 - 收信 `inbox`→`unread @码`（输出后标读，只查看用 `unread @码 --peek`）；组队 `spaces`→`space @码`。

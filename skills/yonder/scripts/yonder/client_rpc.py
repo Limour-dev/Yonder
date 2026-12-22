@@ -107,12 +107,6 @@ def originals(action, page):
         for post in posts:
             yield post, 'discussion-post', dict(post_id=post['post_id']), 'post_id', 'body'
         return
-    if action in ('question', 'read-answer'):
-        yield page, 'question', dict(question_id=page['question_id']), 'question_id', 'body'
-        for answer in [page.get('answer'), page.get('chosen'), *page.get('items', ())]:
-            if answer:
-                yield answer, 'read-answer', dict(answer_id=answer['answer_id']), 'answer_id', 'body'
-        return
     if 'poll_id' in page:
         query = dict(poll_id=page['poll_id'])
         yield page, 'poll', query, 'poll_id', 'body'
@@ -123,13 +117,6 @@ def originals(action, page):
         yield page, action, query, 'window_id', 'body'
         if note := page.get('execution'):
             yield note, action, query | dict(note_id=note['note_id']), 'note_id', 'body'
-    elif action in ('experiment', 'experiment-reviews'):
-        target = dict(space_id=page['space_id'], experiment_id=page['experiment_id'])
-        if action == 'experiment':
-            yield page, action, target, 'experiment_id', 'body'
-        else:
-            for item in page['items']:
-                yield item, action, target | dict(review_id=item['review_id']), 'review_id', 'body'
     elif action in ('work-reviews', 'work-checkpoints'):
         ref = ID_CURSORS[action]
         for item in page['items']:

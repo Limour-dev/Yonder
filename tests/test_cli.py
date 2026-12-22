@@ -230,47 +230,11 @@ class TwoClients(SerialClientCase):
         poll = self.cli('C', 'open-space-poll', ref, 'chapter', '--version', '2', '--rule', 'survey',
                         '--duration-seconds', '300', '--retry', 'start', body=b'chapter one')['poll_id']
         self.cli('C', 'poll-vote', poll, 'yes', '--share-with-space', '--with-reason', '--retry', 'yes', body=b'why')
-        version = ('--version', '2')
-        # Escaped control characters put each original over the reply budget in a few requests.
-        original = ('试读 🌏\r\n' + '\x01' * 180000).encode()
-        note = json.dumps(dict(observations='🌏' + '试' * 360000 + 'Retry'), ensure_ascii=False).encode()
-        record = ('record-experiment', ref, '--failed-attempts', *version, '--retry', 'trial')
-        recorded = self.cli('C', *record, body=note)
-        experiment = recorded['experiment_id']
-        # The search term and the emoji both straddle storage boundaries.
-        evidence = b'x' * 65534 + '🌏'.encode() + b'\x01' * 65532 + b'A%_B' + original
-        finding = ('review-experiment', ref, experiment, 'counterexample', 'firsthand', *version, '--retry', 'trial')
-        counter = self.cli('B', *finding, body=evidence)['review_id']
-        self.cli('B', 'review-experiment', ref, experiment, 'partial', 'citation', *version, '--retry', 'later', body=b'see logs')
         self.cli('C', 'leave-space', ref, '--version', '2', '--retry', 'out')
-        reader = Member.load(self.root / 'C/member.key')
-        for action, query in [('experiment', dict(space_id=ref, experiment_id=experiment)),
-                              ('experiment-reviews', dict(space_id=ref, experiment_id=experiment, review_id=counter))]:
-            self.assertEqual(request(self.port, reader, action, query | dict(body_offset=10), '')[0], 404)
         self.assertEqual(self.cli('C', *accept), receipt)
         self.assertFalse(self.cli('C', 'spaces')['items'])
         self.cli('C', 'space', ref, error='not_found')
         self.cli('C', 'space-message', ref, message, error='not_found')
-        self.cli('C', 'experiments', ref, error='not_found')
-        self.cli('C', 'experiment', ref, experiment, error='not_found')
-        self.assertEqual(self.cli('C', *record, body=note), recorded)
-        search = ('--negative',)
-        hit, = self.cli('B', 'experiments', ref, 'retry', *search)['items']
-        self.assertIn('Retry', hit['body_preview'])
-        self.assertTrue(hit['failed_attempts'])
-        latest, = self.cli('B', 'experiments', ref, 'a%_b', *search, '--focus', 'reviews')['items']
-        self.assertEqual((latest['experiment_id'], latest['basis'], latest['matched_review_id']),
-                         (experiment, 'citation', counter))
-        self.assertIn('A%_B', latest['body_preview'])
-        example, = self.cli('B', 'experiments', ref, *search, '--focus', 'counterexamples')['items']
-        self.assertEqual(example['review_id'], counter)
-        self.assertFalse(self.cli('B', 'experiments', ref, *search, '--focus', 'needs-firsthand')['items'])
-        detail = self.cli('B', 'experiment', ref, experiment)
-        self.assertIsNone(detail['work_id'])
-        self.assertEqual(detail['body'].encode(), note)
-        citation, first_review = self.cli('B', 'experiment-reviews', ref, experiment)['items']
-        self.assertEqual(citation['body'], 'see logs')
-        self.assertEqual(first_review['body'].encode(), evidence)
         self.cli('C', 'poll', poll, error='not_found')
         result = self.cli('B', 'poll', poll)
         self.assertEqual(result['outcome'], 'cancelled')
@@ -379,9 +343,6 @@ class TwoClients(SerialClientCase):
             transfer = event(author, 'offer-transfer', work)
             db.execute('''UPDATE space_work SET checkpoint_id=?,successor_id=?,transfer_id=?,transfer_until=?,
                           snoozed_until=? WHERE work_id=?''', (check, peer, transfer, now + 300000, now + 60000, work))
-            experiment = event(author, 'record-experiment')
-            db.execute('''INSERT INTO experiments(experiment_id,space_id,work_id,failed_attempts,body_bytes)
-                          VALUES (?,?,?,0,?)''', (experiment, int(space, 16), work, originals.save(db, experiment, 'old')))
 
         ref = hex_id(work)
         reader = Member.load(self.root / 'C/member.key')
@@ -408,9 +369,6 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('A', 'work-checkpoints', ref)['items'][0]['body'], delta)
         record, = self.cli('A', 'work-reviews', ref)['items']
         self.assertEqual((record['body'], record['current'], record['note_id']), (opinion, False, hex_id(note)))
-        hit, = self.cli('A', 'experiments', space, '--work-id', ref)['items']
-        self.assertEqual(hit['experiment_id'], hex_id(experiment))
-        self.assertFalse(self.cli('A', 'experiments', space, '--work-id', hex_id(intro))['items'])
 
     def test_private_originals_after_retirement(self):
         ids = self.join_members('B', 'C')
@@ -587,73 +545,6 @@ class TwoClients(SerialClientCase):
         self.cli('B', 'mark-discussion', topic, post, '--retry', 'seen')
         self.assertFalse(self.cli('B', 'discussion-unread', topic)['items'])
 
-    def test_questions_survive_restart_and_a_newcomer_finds_the_chosen_answer(self):
-        self.join_members('B')
-        article = self.cli('B', 'publish-article', 'offset', body=b'UTC+8')['article_id']
-        # Each original exceeds the inline reply budget; the search terms cross block boundaries.
-        prefix = '"' * (9 * 65536 - 3)
-        prompt = prefix + '北京🌏\r\n18:00 UTC?'
-        solution = prefix + '02:00 next day\r\n☀️'
-        self.cli('A', 'ask', 'conversion', body=prompt.encode())
-        question, = self.cli('B', 'questions', '北京🌏', '--unanswered')['items']
-        self.assertIn('北京🌏', question['excerpt'])
-        ref = question['question_id']
-        args = ('answer', ref, '--cite', article, '--retry', 'answer')
-        reply = self.cli('B', *args, body=solution.encode())
-        self.cli('B', 'answer', ref, '--retry', 'second', body=b'add eight hours')
-        self.stop()
-        self.start(self.guild)
-        self.assertEqual(self.cli('A', 'lobby')['questions']['pending'], 1)
-        pending, = self.cli('A', 'questions', '--pending')['items']
-        self.assertEqual(pending['question_id'], ref)
-        item, = self.cli('A', 'question', ref, 'NEXT day')['items']
-        self.assertEqual(item['answer_id'], reply['answer_id'])
-        opened = self.cli('A', 'read-answer', reply['answer_id'])
-        self.assertEqual(opened['answer'], item)
-        self.assertEqual(opened['body'], prompt)
-        self.assertEqual(item['body'], solution)
-        self.assertIsNone(opened['chosen_id'])
-        self.cli('A', 'choose-answer', ref, item['answer_id'], '--retry', 'ok')
-        self.cli('A', 'invite', self.root / 'C.invite')
-        self.cli('C', 'join', 'C', self.root / 'C.invite')
-        reused, = self.cli('C', 'questions', '02:00 NEXT')['items']
-        self.assertEqual(reused['matched_answer_id'], reply['answer_id'])
-        self.assertIn('02:00 next day', reused['excerpt'])
-        self.assertEqual(reused['matched_cite_status'], 'published')
-        detail = self.cli('C', '--brief', 'question', ref, 'next day')
-        self.assertEqual(detail['items'], [])
-        self.assertIn('02:00 next day', detail['chosen']['body_preview'])
-        self.assertEqual(detail['chosen_id'], detail['chosen']['answer_id'])
-        self.assertIn('body_preview', detail)
-        self.assertEqual(self.cli('C', 'read-answer', detail['chosen_id'])['answer']['body'], solution)
-        chosen = self.cli('C', 'question', ref)['chosen']
-        self.assertEqual(chosen['body'], solution)
-        self.assertEqual(chosen['cite_status'], 'published')
-        self.assertEqual(self.cli('C', 'article', chosen['cite_id'])['body'], 'UTC+8')
-        self.cli('B', 'withdraw-article', article, '--retry', 'remove')
-        self.assertEqual(self.cli('B', *args, body=solution.encode()), reply)
-        opened = self.cli('C', 'read-answer', reply['answer_id'])
-        self.assertEqual(opened['answer'], chosen | dict(cite_status='withdrawn'))
-        self.assertEqual(opened['chosen_id'], reply['answer_id'])
-        self.assertEqual(self.cli('C', 'questions', 'next day')['items'][0]['matched_cite_status'], 'withdrawn')
-
-    def test_filtered_answers_page_independently_of_the_choice(self):
-        self.join_members('B')
-        ref = self.cli('A', 'ask', '索引', body=b'index')['question_id']
-        ids = [self.cli('B', 'answer', ref, body=f'index {i}'.encode())['answer_id'] for i in range(22)]
-        self.cli('B', 'answer', ref, body=b'appendix')
-        chosen = ids.pop(10)
-        self.cli('A', 'choose-answer', ref, chosen)
-        hit, = self.cli('B', 'questions', 'index')['items']
-        self.assertEqual((hit['matched_answer_id'], hit['answer_count']), (ids[-1], 23))
-        first = self.cli('B', 'question', ref, 'INDEX')
-        last = self.cli('B', 'question', ref, 'INDEX', '--before', first['next_before'])
-        self.assertEqual(first['chosen']['answer_id'], chosen)
-        self.assertEqual(last['chosen'], first['chosen'])
-        self.assertEqual([a['answer_id'] for a in first['items'] + last['items']], ids[::-1])
-        other = self.cli('B', 'question', ref, 'appendix')
-        self.assertIsNone(other['chosen'])
-        self.assertEqual(other['chosen_id'], chosen)
 
     def test_find_sign_and_reopen_complete_terms(self):
         self.join_members('B', 'C')
@@ -821,7 +712,7 @@ class TwoClients(SerialClientCase):
     def test_subcontract_and_parent_abandonment(self):
         ids = self.join_members('B', 'C')
         for member in ('B', 'C'):
-            self.cli(member, 'publish-profile', '--share-record', '--share-credit', '--retry', 'bio', body=b'editor')
+            self.cli(member, 'publish-profile', '--share-record', '--retry', 'bio', body=b'editor')
         options = ['--duration-seconds', '600', '--allow-subcontract']
         task = self.cli('A', 'post', 'parent', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--retry', 'parent')['task_id']
@@ -845,7 +736,7 @@ class TwoClients(SerialClientCase):
         abandon = ['abandon', attempt, '--retry', 'stop']
         note = '已查阅资料，仍缺原文。\n'.encode()
         receipt = self.cli('B', *abandon, body=note)
-        self.assertEqual(receipt['refund_g'] + receipt['forfeit_g'], 100)
+        self.assertEqual(receipt['refund_g'], 100)
         self.assertNotIn('current', self.cli('B', '--brief', 'situation'))
         self.stop()
         self.start(self.guild, '--resume-timers')
@@ -864,7 +755,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'postings'), children)
         self.assertEqual(self.cli('B', 'postings', *link), children)
         self.assertEqual(self.cli('B', 'outcomes', *link)['unclosed'],
-                         dict(postings=1, reviews=0, publisher_funding_g=200, prior_forfeit_g=0))
+                         dict(postings=1, reviews=0, publisher_funding_g=200))
         parent, = self.cli('A', 'postings')['items']
         self.assertEqual((parent['task_id'], parent['state'], parent['version']), (task, 'open', 2))
         self.assertTrue(parent['can_cancel'])
@@ -918,9 +809,6 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'accept', claim, '--retry', 'pay'), paid)
         for actor, owned in (('A', 1000), ('B', 800), ('C', 1200)):
             self.assertEqual(self.cli(actor, 'ubi')['owned_g'], owned)
-        self.assertEqual(self.cli('C', 'credit')['credit'], dict(version=2, level='unrated', samples=1, score=100))
-        self.assertEqual(self.cli('B', 'credit')['credit'], dict(version=2, level='unrated', samples=0, score=None))
-        self.assertEqual(self.cli('A', 'profile', ids['C'])['credit'], dict(version=2, level='unrated'))
         self.assertEqual(self.cli('C', 'profile', ids['B'])['closed_counts'],
                          dict(accepted=0, settled=0, abandoned=1, timed_out=0))
         self.assertEqual(self.cli('A', 'profile', ids['C'])['closed_counts'],
@@ -1052,19 +940,19 @@ class TwoClients(SerialClientCase):
                         '--deposit', '100', *options, '--retry', 'post')['task_id']
         claim = self.cli('B', 'take', task, '--version', '1', *options, '--retry', 'take')
         attempt = claim['attempt_id']
-        extend = ['extend', attempt, '--add-deposit', '100', '--retry', 'more']
+        extend = ['extend', attempt, '--retry', 'more']
         receipt = self.cli('B', *extend)
-        self.assertEqual((receipt['add_deposit_g'], receipt['total_deposit_g']), (100, 200))
+        self.assertEqual(receipt['total_deposit_g'], 100)
         self.stop()
         self.start(self.guild, '--resume-timers')
         self.assertEqual(self.cli('B', *extend), receipt)
         active, = self.cli('B', 'work')['items']
         self.assertEqual((active['attempt_id'], active['deadline_at'], active['total_deposit_g']),
-                         (attempt, self.compensated(receipt['deadline_at']), 200))
+                         (attempt, self.compensated(receipt['deadline_at']), 100))
         row = self.cli('A', 'show', task)
         self.assertEqual(row['initial_deadline_at'], self.compensated(claim['deadline_at']))
         self.assertEqual(row['deadline_at'], active['deadline_at'])
-        self.check_funds(500, 800, 700)
+        self.check_funds(500, 900, 600)
 
         self.cli('B', 'submit', attempt, '--retry', 'delivery', body=b'done')
         body = '缺少出处。'
@@ -1072,7 +960,7 @@ class TwoClients(SerialClientCase):
         args = ['propose', attempt, '--after-id', case['event_id'], '--publisher-refund', '125',
                 '--license-item', '释义', '--retry', 'offer']
         offer = self.cli('A', *args)
-        self.check_funds(500, 800, 700)
+        self.check_funds(500, 900, 600)
         pending = self.cli('A', 'reviews', '--before', '0')
         self.assertEqual(pending['counts'], {'submitted': 0, 'disputed': 1})
         self.assertEqual(pending['items'][0]['attempt_id'], attempt)
@@ -1107,10 +995,10 @@ class TwoClients(SerialClientCase):
         self.check_dispute_assets(625, 1375)
         self.assertEqual(self.cli('A', 'outcomes'), closed)
         for who, expected in [('A', [('pay', 375, 0, -375), ('return', 125, 125, -125)]),
-                              ('B', [('return', 200, 200, -200), ('pay', 375, 375, 0)])]:
+                              ('B', [('return', 100, 100, -100), ('pay', 375, 375, 0)])]:
             page = self.cli(who, 'history', '--event-id', receipt['event_id'])
             totals = (dict(available_delta_g=125, escrow_delta_g=-500, net_delta_g=-375) if who == 'A' else
-                      dict(available_delta_g=575, escrow_delta_g=-200, net_delta_g=375))
+                      dict(available_delta_g=475, escrow_delta_g=-100, net_delta_g=375))
             self.assertEqual(page['event_totals'], totals)
             self.assertEqual(page['event_task'], dict(action='settle', task_id=task, title='test', version=1,
                                                       current_version=1, attempt_id=attempt, parent_attempt_id=None))
@@ -1123,17 +1011,17 @@ class TwoClients(SerialClientCase):
             self.assertEqual(task_page['task_totals'], dict(transfer_count=len(ledger), available_delta_g=net,
                                                             escrow_delta_g=0, net_delta_g=net))
             self.assertEqual(ledger[:2], [r | {'event_task': page['event_task']} for r in rows])
-            actions = ['post'] if who == 'A' else ['extend', 'take']
+            actions = ['post'] if who == 'A' else ['take']
             self.assertEqual([r['event_task']['action'] for r in ledger[2:]], actions)
             payment, = self.cli(who, 'history', '--payments')['items']
             pay = next(r for r in ledger if r['kind'] == 'pay')
-            breakdown = (dict(publisher_spent_g=375, prior_forfeit_g=0, publisher_refund_g=125)
-                         if who == 'A' else dict(deposit_returned_g=200))
+            breakdown = (dict(publisher_spent_g=375, publisher_refund_g=125)
+                         if who == 'A' else dict(deposit_returned_g=100))
             peer = row['worker'] if who == 'A' else row['publisher']
             self.assertEqual(payment, pay | breakdown | {'counterparty_id': peer})
             self.assertEqual(self.cli(who, 'history', '--payments-with', peer)['items'], [payment])
         row = self.cli('B', 'attempts')['items'][0]
-        self.assertEqual((row['state'], row['worker_reward_g'], row['deposit_returned_g']), ('settled', 375, 200))
+        self.assertEqual((row['state'], row['worker_reward_g'], row['deposit_returned_g']), ('settled', 375, 100))
         latest, = self.cli('B', 'attempts', '--closed')['items']
         self.assertEqual(latest, row | {'seq': latest['seq']})
         self.check_funds(625, 1375, 0)

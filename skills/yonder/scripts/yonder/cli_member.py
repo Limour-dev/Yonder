@@ -41,8 +41,7 @@ def membership(commands):
     forget = commands.add_parser('forget-memory', help='delete one stored entry, not exports')
     forget.add_argument('memory_id')
     commands.add_parser('me', help='show my membership')
-    commands.add_parser('credit', help='my worker credit level, score and all-time closed attempt counts')
-    lobby = commands.add_parser('lobby', help='membership, wallet, board (omitted in --brief; use list), work, review windows, disputes, task alerts, Q&A and chat previews')
+    lobby = commands.add_parser('lobby', help='membership, wallet, board (omitted in --brief; use list), work, review windows, disputes, task alerts and chat previews')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS, help='0..20 previews (default 0 in brief, otherwise 10)')
     lobby.add_argument('--join', nargs='?', const='', metavar='NAME',
                        help='if no member file exists, join first using a single-use code on stdin (optional nickname)')
@@ -84,14 +83,11 @@ def economy(commands):
     delegate.add_argument('attempt_id')
     delegate.add_argument('agent_id')
     delegate.add_argument('permission', choices=('submit', 'extend'))
-    delegate.add_argument('--add-deposit', dest='add_deposit_g', type=int, default=argparse.SUPPRESS,
-                          help='extend only: exact additional deposit from my wallet')
     for command in (restrict, delegate):
         command.add_argument('--duration-seconds', type=int, required=True)
     revoke_grant = commands.add_parser('revoke-delegation', help='revoke my unused grant')
     proxy_submit = commands.add_parser('proxy-submit', help='deliver plaintext for the worker; pending jurors may read it')
-    proxy_extend = commands.add_parser('proxy-extend', help='lock additional deposit for the authorizing worker')
-    proxy_extend.add_argument('--add-deposit', dest='add_deposit_g', type=int, required=True)
+    proxy_extend = commands.add_parser('proxy-extend', help='extend once for the authorizing worker')
     for command in (revoke_grant, proxy_submit, proxy_extend):
         command.add_argument('delegation_id')
     publish_bounty = commands.add_parser('post-bounty', help='escrow one prize; 14 days to enter, 72 more hours to review in order, then refund if unawarded')

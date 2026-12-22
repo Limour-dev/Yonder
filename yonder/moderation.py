@@ -24,8 +24,7 @@ DUTIES = {'admin': 1, 'invite': 2, 'budget': 3, 'moderate': 4, 'appeals': 5}
 SCOPES = {
     'social': {'chat', 'dm', 'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote',
                'create-space', 'offer-space', 'decide-space', 'use-backup', 'send-space', 'write-draft', 'draft-access',
-               'record-experiment', 'review-experiment',
-               'publish-profile', 'publish-article', 'article-access', 'ask', 'answer', 'discuss', 'reply-discussion'},
+               'publish-profile', 'publish-article', 'article-access', 'discuss', 'reply-discussion'},
     'trade': {'post', 'take', 'sponsor', 'gift', 'post-bounty', 'enter-bounty',
               'delegate', 'proxy-submit', 'proxy-extend'},
 }

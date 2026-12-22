@@ -69,7 +69,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await click('#create');
   await check(`!visible('personalLinks') && [...new FormData(q('post')).keys()].join(',') ===
     'title,criteria,reward_g,deposit_g,duration_seconds,target_member_id'`);
-  await check(`['限时 86400 秒', '押金翻倍', '超时无裁全退押', '首发待接 14 天', '累计工期不超过 7 天',
+  await check(`['限时 86400 秒', '押金不变', '超时无裁全退押', '首发待接 14 天', '累计工期不超过 7 天',
     '首发后 30 天', '异议不可撤回', '不允许分包'].every(rule => q('post').querySelector('.terms').textContent.includes(rule))`);
   await evaluate(`const form = q('post').elements;
     form.title.value = '翻译'; form.criteria.value = 'Translate';
@@ -213,18 +213,13 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await check(`q('listSummary').textContent.includes('待验收 1') && !q('items').textContent.includes('实收赏金')`);
   await click('#closedFilter');
   await check(`q('listSummary').hidden && q('items').textContent.includes('还没有已结案')`);
-  await check(`!q('creditPanel').hidden && q('creditSummary').textContent === '接单信用 v2 · 暂未评级'`);
   cli(['accept', cli(['show', other.task_id]).attempt_id, '--retry', 'bpay']);
   await click('#refresh');
   await check(`q('listSummary').textContent.includes('手动验收 1') && q('items').textContent.includes('实收赏金 200 G · 退押 50 G')`);
   await check(`q('listSummary').textContent.includes('已结案 1 次') && q('heading').textContent.includes('最近结案')`);
-  await check(`q('creditSummary').textContent === '接单信用 v2 · 暂未评级'`);
   // Give A a private CLI home; Firefox can still change the download permissions.
   mkdirSync(`${root}/A`, {mode: 0o700});
   writeFileSync(`${root}/A/member.key`, readFileSync(key), {mode: 0o600, flag: 'wx'});
-  const {credit} = cli(['credit'], '', 'A');
-  assert.equal(credit.samples, 1);
-  assert.equal(credit.score, 100);
   await click('#items button:last-of-type');
   await check(`q('items').querySelector('.stack').textContent.includes('收到赏金 · 200 G') && q('items').querySelector('.stack').textContent.includes('退还押金 · 50 G')`);
   await click('#items button:last-of-type');

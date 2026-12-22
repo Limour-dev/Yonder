@@ -113,8 +113,7 @@ def open_clock_ok(db, row, terms, now):
                                 WHERE c.task_id=? AND c.version=?''', (task, version)).fetchone()
         if sponsor:
             return now >= sponsor[0]
-    # A penalty case reopens on release, not on the earlier execution end.
-    actions = '(9,15,5,6)' if terms.get('penalty') else '(11,12,1,10)'
+    actions = '(11,12,1,10)'
     failure = db.execute(f'''SELECT e.created_at FROM attempts a JOIN events e ON e.object_id=a.id
                              WHERE a.task_id=? AND a.version=? AND e.action IN {actions}''',
                          (task, version - 1)).fetchone()
@@ -137,7 +136,7 @@ def eligible(db, actor, row, terms, now):
         return False
     if actor == row['publisher']:
         return False
-    if terms.get('penalty') or 'official' in terms or terms.get('sponsorship_count'):
+    if 'official' in terms or terms.get('sponsorship_count'):
         if not jury_pool.sufficient(db, row['task_id'], row['publisher'], terms, actor):
             return False
     if jury_pool.judging_tree(db, row['task_id'], actor):
@@ -419,7 +418,7 @@ def work_counts(db, actor, now):
 WORK_ROWS = f'''
     SELECT b.task_id,b.attempt_id,b.version,b.publisher,b.state,b.deadline_at,
            c.title,c.reward_g,c.parent_attempt_id,
-           (SELECT max(seq) FROM transfers WHERE destination=b.attempt_id) seq,
+           coalesce((SELECT max(event_id) FROM extensions WHERE attempt_id=b.attempt_id),b.attempt_id) seq,
            {WORK_DETAILS}
     FROM batch b JOIN contracts c ON c.task_id=b.task_id AND c.version=b.version
     ORDER BY b.deadline_at,b.posted'''
@@ -440,14 +439,12 @@ def current_work(db, actor, now):
 
 def work(db, actor, before, now, page):
     counts = work_counts(db, actor, now)
-    # The last lock identifies the exact deadline seen on the previous page,
-    # even if that attempt was since extended, submitted or replaced.
+    # A cursor names the original attempt or the precise extension viewed on that page.
     sql = ''', cursor AS (
                  SELECT coalesce(x.deadline_at,a.deadline_at),t.seq
-                 FROM transfers l LEFT JOIN extensions x ON x.lock_seq=l.seq
-                 JOIN attempts a ON a.id=coalesce(x.attempt_id,l.reference)
-                 JOIN tasks t ON t.id=a.task_id
-                 WHERE l.seq=? AND l.kind=2 AND a.worker=?
+                 FROM (SELECT ? id) p LEFT JOIN extensions x ON x.event_id=p.id
+                 JOIN attempts a ON a.id=coalesce(x.attempt_id,p.id)
+                 JOIN tasks t ON t.id=a.task_id WHERE a.worker=?
              ), batch AS (
                  SELECT * FROM work WHERE ?=0 OR (deadline_at,posted)>(SELECT * FROM cursor)
                  ORDER BY deadline_at,posted LIMIT ?

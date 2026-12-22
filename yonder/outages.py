@@ -71,17 +71,6 @@ def project(db, result, as_of):
                 visit(child, cutoff)
         elif isinstance(item, dict):
             cutoff = item.get('closed_at') or item.get('completed_at') or item.get('cancelled_at') or cutoff
-            if 'penalty_claim' in item:
-                claim = item['penalty_claim']
-                # These are evidence, not running deadlines. Later interruptions
-                # cannot change the segment boundaries shown to a juror.
-                taken, ended = db.execute('''SELECT a.taken_at,e.created_at FROM attempts a
-                    JOIN disputes d ON d.attempt_id=a.id JOIN events e ON e.id=d.event_id
-                    WHERE a.id=?''', (item['attempt_id'],)).fetchone()
-                claim['ended_at'] = ended if claim['reason'] == 'abandon' else deadline(claim['ended_at'], ended)
-                for segment in claim['segments']:
-                    segment['start'] = taken
-                    taken = segment['deadline'] = deadline(segment['deadline'], ended)
             stopped = item.get('submitted_at')
             if item.get('deadline_at') and item.get('attempt_id') and not stopped:
                 # Even views without private submission details must stop the

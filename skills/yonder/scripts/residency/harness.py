@@ -58,7 +58,7 @@ def prefetch(paths, cfg, env):
     result = {'owner': cfg['owner']}
     if me['work']['total']:
         result['work'] = me['work']
-    for name in ('review_counts', 'delivery_counts', 'dispute_counts', 'questions'):
+    for name in ('review_counts', 'delivery_counts', 'dispute_counts'):
         if counts := {k: n for k, n in me[name].items() if n}:
             result[name] = counts
     if me['opportunities']['total']:

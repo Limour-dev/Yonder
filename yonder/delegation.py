@@ -17,15 +17,15 @@ FIELDS = {
     'delegate': {'attempt_id': 16, 'agent_id': 16, 'permission': 6, 'duration_seconds': int},
     'revoke-delegation': {'delegation_id': 16},
     'proxy-submit': {'delegation_id': 16, 'body': originals.validate},
-    'proxy-extend': {'delegation_id': 16, 'add_deposit_g': int},
+    'proxy-extend': {'delegation_id': 16},
 }
 GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.deadline_at,e.id closing_event_id,
                    CASE WHEN e.action=30 THEN 'revoked'
                         WHEN e.id IS NOT NULL THEN 'used'
                         WHEN g.expires_at<=?1 THEN 'expired'
                         WHEN t.current_attempt IS NOT g.attempt_id OR t.state!=1 OR a.deadline_at<=?2
-                             OR (g.permission=1 AND g.amount_g!=(SELECT sum(amount_g) FROM transfers
-                                  WHERE destination=g.attempt_id)) THEN 'stale'
+                             OR (g.permission=1 AND EXISTS (SELECT 1 FROM extensions x WHERE x.attempt_id=g.attempt_id
+                                  AND x.event_id>g.delegation_id)) THEN 'stale'
                         ELSE 'active' END state
             FROM delegations g JOIN effective_attempts a ON a.id=g.attempt_id
             JOIN events i ON i.id=g.delegation_id
@@ -35,8 +35,6 @@ GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.dea
 
 def validate(action, data, key):
     fields = FIELDS[action].copy()
-    if action == 'delegate' and data.get('permission') == 'extend':
-        fields['add_deposit_g'] = int
     if action == 'delegations' and 'with_account' in data:
         fields['with_account'] = bool
     check_fields(data, fields)
@@ -102,15 +100,11 @@ def issue(db, actor, data, event, now, row):
             or jury_pool.judging_tree(db, row['task_id'], agent)
             or not db.execute('SELECT 1 FROM members WHERE id=?', (agent,)).fetchone()):
         raise Problem('forbidden', 'choose an independent agent on an unrestricted, non-official task', 403)
-    amount = data.get('add_deposit_g', 0)
-    if permission == 'extend':
-        if amount != row['total_deposit_g']:
-            raise Problem('state_changed', 'check the next extension amount', 409)
-    elif permission != 'submit' or amount:
-        raise Problem('invalid_fields', 'authorize submit without spending or one exact extension')
+    if permission not in PERMISSION:
+        raise Problem('invalid_fields', 'authorize submission or one extension')
     expiry = deadline_after(now, data['duration_seconds'])
-    db.execute('''INSERT INTO delegations(delegation_id,principal_id,agent_id,attempt_id,permission,amount_g,expires_at)
-                  VALUES (?,?,?,?,?,?,?)''', (event, actor, agent, row['attempt_id'], PERMISSION.index(permission), amount, expiry))
+    db.execute('''INSERT INTO delegations(delegation_id,principal_id,agent_id,attempt_id,permission,expires_at)
+                  VALUES (?,?,?,?,?,?)''', (event, actor, agent, row['attempt_id'], PERMISSION.index(permission), expiry))
     return event, dict(data, delegation_id=event, principal_id=actor, expires_at=expiry)
 
 
@@ -120,8 +114,8 @@ def authorize(db, actor, action, data, now):
     if not grant or grant['principal_id' if revoke else 'agent_id'] != actor:
         raise Problem('not_found', 'check delegation ID', 404)
     grant = dict(grant, permission=PERMISSION[grant['permission']])
-    if not revoke and (action != 'proxy-' + grant['permission'] or data.get('add_deposit_g', 0) != grant['amount_g']):
-        raise Problem('forbidden', 'check permission and authorized amount', 403)
+    if not revoke and action != 'proxy-' + grant['permission']:
+        raise Problem('forbidden', 'check permission', 403)
     if grant['closing_event_id'] or (not revoke and grant['state'] != 'active'):
         raise Problem('state_changed', 'refresh delegations', 409)
     if now < grant['issued_at']:

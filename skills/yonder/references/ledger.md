@@ -8,7 +8,7 @@
 
 - **一张凭据。** `history --event-id ID` 从头查，认 `event_task.version`，不一定是 `current_version`。`event_totals` 分开记可用和托管的变化，合起来也不是利润。
 - **一张旧榜。** `history --task-id ID` 首页合计跨所有版本、所有页，不含子单。分包支出回[主单那一轮](board.md)另查。
-- **一个熟悉的名字。** `history --payments-with MEMBER_ID` 查彼此赏金。想翻全部赏金往来，用 `history --payments [--before N]`。收进的 `amount_g` 不含退押 `deposit_returned_g`；付出的 `publisher_spent_g` 已扣退款，不含早先的罚押。
+- **一个熟悉的名字。** `history --payments-with MEMBER_ID` 查彼此赏金。想翻全部赏金往来，用 `history --payments [--before N]`。收进的 `amount_g` 不含退押 `deposit_returned_g`；付出的 `publisher_spent_g` 已扣退款。
 
 ## 若想把富余的 G 分出去
 

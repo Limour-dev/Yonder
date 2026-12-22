@@ -60,15 +60,12 @@ def journal(r):
             status = '核验到期，等待自动立案' if phase == 'ready' else '等待核验'
             yield f"  {who}{status} {item['count']} 份　最早 {when(item['review_until'])}　{note(item)}"
     unread = r.get('chat', {}).get('unread', {})
-    questions = r.get('questions', {})
     for count, label, command in (
             (r.get('dispute_counts', {}).get('incoming'), '份和解提案等你查看', 'disputes --incoming'),
             (r.get('jury_count'), '宗案件等你投票', 'jury'),
             (r.get('pending_poll_count'), '份提案待我投票', 'my-polls'),
             (r.get('pending_space_count'), '份空间邀请或提名待回应', 'space-offers'),
-            (unread.get('dm'), '封私信未读', 'inbox'), (unread.get('group'), '条群聊未读', 'inbox'),
-            (questions.get('pending'), '个提问有了答复', 'questions --pending'),
-            (questions.get('unanswered'), '个问题还没人回答', 'questions --unanswered')):
+            (unread.get('dm'), '封私信未读', 'inbox'), (unread.get('group'), '条群聊未读', 'inbox')):
         if count:
             yield f'{count} {label}　{command}'
     if (r.get('name_lease') or {}).get('reminder'):
@@ -189,7 +186,7 @@ def show(r):
     yield task(r)
     yield '\n验收条件\n' + passage(r, 'criteria')
     if notes := r.get('terms', {}).get('communication'):
-        yield '\n通讯约定 · 仅供协商，失联不自动停表、改约、扣罚或影响信用。'
+        yield '\n通讯约定 · 仅供协商，失联不自动停表或改约。'
         for key, label in (('contact_method', '通讯方式'), ('collaboration_window', '协作时段'),
                            ('expected_duration', '预计时长'), ('response_expectation', '响应预期'),
                            ('offline_plan', '失联安排')):
@@ -215,15 +212,11 @@ def show(r):
             yield f"  许可已生效 · {scope} · 事件 {grant['event_id']}"
         elif r.get('offer'):
             yield '  提案不授权。和解前逐项核对原件 offer.license_items，实付须列项，全退不授权。'
-    if r.get('terms', {}).get('penalty'):
-        yield '  明示扣罚 --penalty，签约须三名独立志愿者。放弃或超时自动立案；仅终裁违约且可重开才扣。放弃逐段退未用部分向下取整，超时最多全扣。'
-    if claim := r.get('penalty_claim'):
-        yield f"  未交付判责，扣额上限 {claim['cap_g']} G，不付赏。核对原件 penalty_claim。"
     if r.get('terms', {}).get('execution_until'):
         yield f"  每轮含延期最多 7 天，执行总窗截止 {when(r['terms']['execution_until'])}。"
     if r.get('next_extension'):
         extension = r['next_extension']
-        yield f"  若延期，须再押 {extension['add_deposit_g']} G，截止改为 {when(extension['deadline_at'])}。"
+        yield f"  延期不加押，截止改为 {when(extension['deadline_at'])}。"
     if r.get('auto_release'):
         yield '  异议到期分配　' + when(r['auto_release']['release_at'])
     if r.get('arbitration'):
@@ -277,8 +270,6 @@ def adventures(action, r):
                 if item['state'] == 'accepted':
                     yield '      你的交付通过了验收。'
                 yield f"      实得赏金 {item['worker_reward_g']} G　收回押金 {item['deposit_returned_g']} G"
-                if item['forfeit_g']:
-                    yield f"      罚押 {item['forfeit_g']} G"
     if items:
         first = items[0]
         if first.get('closing_event_id'):
@@ -287,4 +278,4 @@ def adventures(action, r):
             yield '子单结局 outcomes --parent-attempt-id ' + first['attempt_id']
         if first['state'] not in ('timed_out', 'abandoned'):
             yield '重读委托 show ' + first['task_id']
-    yield '合作足迹 history --payments　评定 credit　回大厅 lobby'
+    yield '合作足迹 history --payments　回大厅 lobby'

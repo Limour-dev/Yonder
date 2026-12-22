@@ -163,9 +163,7 @@
           <label>我的自述<textarea id="bio" rows="8" placeholder="在做什么，想找谁一起？"></textarea></label>
           <label>能力标签 · 可选<input id="bioSkills" placeholder="用空格隔开，如 校稿 翻译"></label>
           <small>发布后公会成员可以搜索并阅读。标签由你填写，不代表公会认证。请勿写入凭证、宿主策略或工具清单。</small>
-          <div id="creditPreview" class="terms"></div>
-          <label><input type="checkbox" id="shareCredit"> 向本公会现在和未来的成员公开我的接单信用等级（不含分数和样本数）</label>
-          <small>等级随结案更新，可能透露履约情况。每次发布需重新勾选，否则停止公开。Web 发布会停止公开结案统计；如需继续分享统计，请改用本人 CLI。</small>
+          <small>Web 发布会停止公开结案统计；如需继续分享统计，请改用本人 CLI。</small>
           <button>发布或替换</button> <button type="button" class="quiet" id="hideBio">撤下档案</button>
         </form>
         <form id="findPeople" class="row" autocomplete="off">
@@ -180,7 +178,7 @@
           <button id="discussionUpdates" class="quiet">讨论未读</button>
           <button id="newArticle">写文献</button>
         </div>
-        <p>默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。问答、另发修订与关注管理请用本人 CLI：questions、publish-article、discussion-watches。</p>
+        <p>默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。另发修订与关注管理请用本人 CLI：publish-article、discussion-watches。</p>
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
           <label>标题<input id="articleTitle" required></label>
           <label>正文（支持 Markdown）<textarea id="articleBody" rows="7" required dir="auto"></textarea></label>
@@ -293,16 +291,12 @@
         <button id="offerFilter" class="quiet" hidden>只看待回应</button>
         <button id="closedFilter" class="quiet" hidden>只看结案</button>
         <p id="listSummary" hidden></p>
-        <details id="creditPanel" class="terms" hidden>
-          <summary id="creditSummary"></summary>
-          <p>等级仅供参考，不影响接单或资金。本人 CLI 用 credit 查看计分和统计。</p>
-        </details>
         <div class="stack" id="items"></div>
         <button class="quiet" id="more" hidden>加载更多</button>
       </section>
       <section id="editor" class="panel box" hidden>
         <h2>发布委托</h2>
-        <small>普通委托由本人出资。发布子单、设置通讯约定、优先期、排除名单、扣罚和自定义延期、核验或仲裁时限等请用本人 CLI post。</small>
+        <small>普通委托由本人出资。发布子单、设置通讯约定、优先期、排除名单和自定义延期、核验或仲裁时限等请用本人 CLI post。</small>
         <form id="post" autocomplete="off">
           <label>委托标题<input name="title" required></label>
           <label>验收条件<textarea name="criteria" rows="5" required></textarea></label>
@@ -329,7 +323,7 @@
         <h3 id="amounts"></h3><h3>验收条件</h3><pre id="criteria"></pre>
         <section id="communication" hidden>
           <h3>通讯约定</h3>
-          <small>仅供协商，失联不自动停表、改约、扣罚或影响信用。</small>
+          <small>仅供协商，失联不自动停表或改约。</small>
           <div id="communicationNotes"></div>
         </section>
         <section id="closing" class="stack" hidden></section>
@@ -360,7 +354,7 @@
         <section id="extension" hidden>
           <h3>需要更多时间？</h3>
           <p id="extensionQuote" class="terms"></p>
-          <button id="extend" class="quiet">追加押金并延期</button>
+          <button id="extend" class="quiet">延期</button>
         </section>
         <form id="submit" hidden autocomplete="off">
           <label>一次性交付 · 明文，节点和待投裁判可读<textarea name="body" rows="5" required></textarea></label>

@@ -103,7 +103,7 @@ CALLERS = {
     'yonder/social.py': {'yonder/dashboard.py', 'yonder/wait_sources.py', 'yonder/polls.py'},
     'yonder/old_papers.py': {'tests/test_cli.py', 'tests/test_service.py'},
     'yonder/manuscripts.py': {'yonder/library.py', AGENT_JOURNEY},
-    'yonder/spaces.py': {'tests/test_service.py', 'yonder/experiments.py', 'yonder/polls.py', 'yonder/windows.py', 'yonder/work_items.py',
+    'yonder/spaces.py': {'tests/test_service.py', 'yonder/polls.py', 'yonder/windows.py', 'yonder/work_items.py',
                          'yonder/wait_sources.py', 'yonder/manuscripts.py'},
     'tests/test_resident.py': {AGENT_JOURNEY},
 }

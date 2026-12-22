@@ -158,6 +158,14 @@ class Manuscripts(GuildTest):
         self.assertTrue(all(r['cite_status'] == 'none' for r in page['items']))
         last = dict(query, before=page['next_before'])
         self.assertEqual([r['article_id'] for r in self.read(self.c, 'search', **last)['items']], works[:1])
+        # A visible citation can lead to a book even without a parent link.
+        cited = self.write(self.a, self.first, 'margin', citations=[dict(target, paragraph=1)])
+        book = dict(title='Commentary', body='note', share_with_guild=True,
+                    draft_sources=[dict(draft_id=cited)])
+        ref = self.call(self.a, 'publish-article', book, 'commentary')['article_id']
+        self.assertNotIn(ref, [r['article_id'] for r in self.read(self.c, 'search', **target, before=0)['items']])
+        self.call(self.a, 'draft-access', dict(draft_id=cited, read_member_id=self.reader), 'reveal')
+        self.assertEqual(self.read(self.c, 'search', **target, before=0)['items'][0]['article_id'], ref)
         self.call(self.a, 'draft-access', dict(target, revoke_member_id=self.reader), 'stop')
         self.reject('not_found', self.c, 'search', last)
 

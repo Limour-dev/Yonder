@@ -54,17 +54,17 @@ def waiting_terms(times, now):
 
 
 def next_extension(db, row, terms):
-    total = row['total_deposit_g']
     end = deadline_after(row['deadline_at'], terms['extension_seconds'])
     if end > min(terms['execution_until'], deadline_after(tick(db, row['taken_at']), WEEK)):
         return None
-    return {'add_deposit_g': total, 'total_deposit_g': total * 2, 'deadline_at': end}
+    last, = db.execute('SELECT max(event_id) FROM extensions WHERE attempt_id=?', (row['attempt_id'],)).fetchone()
+    return {'deadline_at': end, 'after_id': last or row['attempt_id']}
 
 
 def execution_clock_ok(db, row, now):
     attempt = row['attempt_id']
-    latest = db.execute('''SELECT e.created_at FROM extensions x JOIN transfers t ON t.seq=x.lock_seq
-                           JOIN events e ON e.id=t.event_id WHERE x.attempt_id=?
+    latest = db.execute('''SELECT e.created_at FROM extensions x JOIN events e ON e.id=x.event_id
+                           WHERE x.attempt_id=?
                            ORDER BY x.starts_at DESC LIMIT 1''', (attempt,)).fetchone()
     if now < (latest[0] if latest else row['taken_at']):
         return False

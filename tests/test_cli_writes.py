@@ -197,7 +197,12 @@ class Writes(SerialClientCase):
         self.assertIn(f'draft {right} --compare-with {start}', scene)
         self.assertIn('-____\n+[Lin]', self.cli('B', 'draft', middle, '--compare-with', start, '--paragraph', '2')['diff'])
         self.assertIn('-[Lin]\n+Lin', self.cli('B', 'draft', left, '--compare-with', middle)['diff'])
+        def descendants():
+            return [item['article_id'] for item in self.cli('B', 'search', '--from-draft', base)['items']]
+
+        self.assertEqual(descendants(), works[::-1])
         self.cli('A', 'draft-access', guess, '--space-only')
+        self.assertEqual(descendants(), works[1:])
         scene = self.skill('B', *compare)
         self.assertNotIn(middle, scene)
         self.assertIn('不能据此断定两稿独立', scene)

@@ -3,7 +3,7 @@
 import json
 
 from . import bounties, jury_pool, names, originals
-from .cases import expire_review, open_case, release_due, review_window
+from .cases import expire_review, release_due, review_window
 from .common import DISPUTE_ACTIONS, deadline_after, encode, epoch_ms
 from .opportunities import eligible
 from .outages import record, tick
@@ -28,26 +28,7 @@ DUE = f'''SELECT d.*,c.reward_g,c.terms,(SELECT worker FROM attempts WHERE id=d.
 
 def end_execution(db, row, event, now, reason):
     end = row['deadline_at'] if reason == 'timeout' else tick(db, now)
-    if not json.loads(row['terms']).get('penalty'):
-        return reopen(db, row, event, now, end)
-    # Freeze both escrows. Use actual segment boundaries, not the earlier lock times.
-    attempt = row['attempt_id']
-    locks = db.execute('''SELECT a.taken_at,a.deadline_at,c.deposit_g FROM attempts a
-                          JOIN contracts c USING(task_id,version) WHERE a.id=?1
-                          UNION ALL SELECT x.starts_at,x.deadline_at,t.amount_g FROM extensions x
-                          JOIN transfers t ON t.seq=x.lock_seq WHERE x.attempt_id=?1 ORDER BY 2''', (attempt,))
-    segments = []
-    for index, (start, deadline, amount) in enumerate(locks):
-        if index == 0:
-            start = tick(db, start)  # subsequent segments start at a service deadline
-        duration = deadline - start
-        unused = deadline - min(deadline, max(start, end))
-        cap = amount - amount * unused // duration
-        segments.append(dict(start=start, deadline=deadline, lock_g=amount, cap_g=cap))
-    claim = dict(reason=reason, ended_at=end, segments=segments, cap_g=sum(s['cap_g'] for s in segments))
-    db.execute("UPDATE tasks SET state=2 WHERE id=?", (row['task_id'],))
-    body = '执行超时，按约送裁。' if reason == 'timeout' else '主动放弃，按约送裁。'
-    return open_case(db, row, event, end, body) | dict(penalty_claim=claim, event_id=event, at=now)
+    return reopen(db, row, event, now, end)
 
 
 def timeout(db, row, now):
@@ -168,10 +149,10 @@ def advance(db, row, actor, action, data, event, now):
     if action == 'take':
         if (row['state'] != 'open' or data['version'] != row['version'] or
                 any(value != terms[key] for key, value in periods(data).items()) or
-                any(data.get(k, False) != terms.get(k, False) for k in ('allow_subcontract', 'penalty'))):
+                data.get('allow_subcontract', False) != terms.get('allow_subcontract', False)):
             raise Problem(*CONFLICT)
         check_open_time(db, row, terms, now)
-        if not (terms.get('penalty') or 'official' in terms or terms.get('sponsorship_count')):
+        if not ('official' in terms or terms.get('sponsorship_count')):
             screening['jury_ready'] = jury_pool.sufficient(db, task, row['publisher'], terms, actor)
         deadline = deadline_after(tick(db, now), terms['duration_seconds'])
         total = row['deposit_g']
@@ -183,16 +164,16 @@ def advance(db, row, actor, action, data, event, now):
         db.execute("UPDATE tasks SET state=1,current_attempt=? WHERE id=?", (attempt, task))
         state = 'working'
     elif action == 'extend':
-        if row['state'] != 'working' or data['add_deposit_g'] != total:
+        if row['state'] != 'working':
             raise Problem(*CONFLICT)
         check_execution_time(db, row, now)
         extension = next_extension(db, row, terms)
-        if not extension:
+        if not extension or ('after_id' in data and extension['after_id'] != data['after_id']):
             raise Problem(*CONFLICT)
         start, deadline = deadline, extension['deadline_at']
-        lock = transfer(db, event, 'lock', event, actor, attempt, total)
-        db.execute('INSERT INTO extensions VALUES (?,?,?,?)', (attempt, start, deadline, lock))
-        total = extension['total_deposit_g']
+        db.execute('INSERT INTO extensions VALUES (?,?,?,?)', (attempt, start, deadline, event))
+        if 'after_id' in data:
+            screening['after_id'] = data['after_id']
         state = 'working'
     elif action == 'abandon':
         if row['state'] != 'working':
@@ -214,8 +195,6 @@ def advance(db, row, actor, action, data, event, now):
             raise Problem(*CONFLICT)
         paid = complete(db, row, event, now, action, full=True)
         screening['license'] = paid['license']
-        if 'own_forfeit_refund_g' in paid:
-            screening.update(worker_reward_g=paid['worker_reward_g'], own_forfeit_refund_g=paid['own_forfeit_refund_g'])
         state = 'completed'
     else:
         raise AssertionError('missing transition')
@@ -224,6 +203,4 @@ def advance(db, row, actor, action, data, event, now):
     result.update(review_seconds=terms['review_seconds'], total_deposit_g=total, **screening)
     if action == 'submit':
         result['review_until'] = until
-    if action == 'extend':
-        result['add_deposit_g'] = data['add_deposit_g']
     return attempt, result

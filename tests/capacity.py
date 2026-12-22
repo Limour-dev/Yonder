@@ -36,7 +36,7 @@ GRANT = 100_000
 POST = dict(title='test', criteria='text', reward_g=2, deposit_g=1)
 LOBBY_MODES = ('lobby-idle', 'lobby', 'lobby-all')
 ATTEMPT_FIELDS = ('state', 'version', 'reward_g', 'total_deposit_g',
-                  'worker_reward_g', 'deposit_returned_g', 'forfeit_g')
+                  'worker_reward_g', 'deposit_returned_g')
 
 
 def measure(fn, *args, check):
@@ -154,23 +154,23 @@ def reopen_orders(directory, publisher, worker, number, records, closed):
             take = terms | {'task_id': task, 'version': version}
             attempt = execute(directory, worker, 'take', take, f'{key}-{version}', clock=clock)['attempt_id']
             ref = {'attempt_id': attempt}
-            execute(directory, worker, 'extend', ref | {'add_deposit_g': 1}, attempt, clock=clock)
+            execute(directory, worker, 'extend', ref, attempt, clock=clock)
             if version == 1:
                 now = deadline_after(now, 4)
                 if expire_due(directory, clock=clock) != 1:
                     raise RuntimeError('expected one timeout after extension')
-                records[task, attempt] = ('timed_out', 1, 2, 2, 0, 2, 0)
+                records[task, attempt] = ('timed_out', 1, 2, 1, 0, 1)
             elif version == 2:
-                execute(directory, worker, 'extend', ref | {'add_deposit_g': 2}, key, clock=clock)
+                execute(directory, worker, 'extend', ref, key, clock=clock)
                 now = deadline_after(now, 5)  # halfway through the second extension
                 execute(directory, worker, 'abandon', ref | {'body': 'note'}, key, clock=clock)
-                records[task, attempt] = ('abandoned', 2, 2, 4, 0, 4, 0)
+                records[task, attempt] = ('abandoned', 2, 2, 1, 0, 1)
             else:
                 now = deadline_after(now, 3)
                 execute(directory, worker, 'submit', ref | {'body': 'done'}, key, clock=clock)
                 receipt = execute(directory, publisher, 'accept', ref, key, clock=clock)
                 closed[task, attempt] = receipt['event_id']
-                records[task, attempt] = ('accepted', 3, 2, 2, 2, 2, 0)
+                records[task, attempt] = ('accepted', 3, 2, 1, 2, 1)
 
 
 def attempt_totals(records):
@@ -227,11 +227,11 @@ def seed(directory, publisher, worker, history, active, pending, *, reconcile_or
             taken = execute(directory, worker, 'take', {'task_id': task, 'version': 1}, key)
             if records is not None:
                 if i >= history + pending:
-                    record = ('working', 1, 2, 1, 0, 0, 0)
+                    record = ('working', 1, 2, 1, 0, 0)
                 elif i < history or reconcile_orders:
-                    record = ('accepted', 1, 2, 1, 2, 1, 0)
+                    record = ('accepted', 1, 2, 1, 2, 1)
                 else:
-                    record = ('submitted', 1, 2, 1, 0, 0, 0)
+                    record = ('submitted', 1, 2, 1, 0, 0)
                 records[task, taken['attempt_id']] = record
             if i >= history + pending:
                 continue

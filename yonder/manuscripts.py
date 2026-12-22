@@ -178,6 +178,16 @@ def source_rows(db, actor, event, items):
     return links
 
 
+# Follow both kinds of links through readable drafts only. UNION visits each
+# version once even when branches rejoin. Filter works before search and paging.
+DERIVED = VISIBLE + ''', lineage(draft_id) AS (
+    SELECT ?
+    UNION SELECT v.draft_id FROM lineage l JOIN visible v ON v.parent_draft_id=l.draft_id
+    UNION SELECT v.draft_id FROM lineage l JOIN draft_citations c ON c.source_id=l.draft_id
+          JOIN visible v ON v.draft_id=c.draft_id
+), derived AS (SELECT article_id FROM article_drafts JOIN lineage USING(draft_id)) '''
+
+
 def visible_sources(db, actor, article):
     return [dict(row) for row in db.execute(VISIBLE + '''
         SELECT v.draft_id,c.paragraph FROM article_drafts c JOIN visible v USING(draft_id)

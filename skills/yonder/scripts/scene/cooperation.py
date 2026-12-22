@@ -3,61 +3,6 @@
 from .records import passage, quote, when
 
 
-def review_label(item):
-    labels = {'reproduced': '复现', 'counterexample': '反例', 'partial': '部分成立', 'uncertain': '不确定'}
-    basis = '自述亲测' if item['basis'] == 'firsthand' else '转引'
-    return f"{labels[item['finding']]} · {basis}"
-
-
-def experiments(action, r):
-    ref = r['space_id']
-    if 'event_id' in r:
-        route = 'experiment-reviews' if 'review_id' in r else 'experiment'
-        yield f"收据 {r['event_id']}　{route} {ref} {r['experiment_id']}"
-        return
-    yield f"空间实验 · 名单版本 {r['version']}"
-    if r.get('work_id'):
-        yield f"关联 work-item {r['work_id']}　同项实验 experiments {ref} --work-id {r['work_id']}"
-    if action == 'experiments':
-        if r.get('focus') == 'needs-firsthand':
-            yield '尚无自述亲测复核 · 自述亲测不证明独立验证'
-        elif r.get('focus'):
-            yield '按每份实验的最近反例排列' if r['focus'] == 'counterexamples' else '按每份实验的最近复核排列'
-        if not r['items']:
-            yield '未找到记录，不代表没人试过。'
-        for item in r['items']:
-            marker = '有反例' if item['has_counterexample'] else '有复核' if item['has_reviews'] else '未复核'
-            if item['failed_attempts']:
-                marker += ' · 有失败尝试'
-            yield f"{marker}　experiment {ref} {item['experiment_id']}"
-            if 'review_id' in item:
-                yield (f"  {review_label(item)} · {item['reviewer_id']} · {when(item['reviewed_at'])} · {item['review_id']}"
-                       f"　核对 experiment-reviews {ref} {item['experiment_id']}")
-            if 'matched_review_id' in item:
-                yield f"  命中复核 {item['matched_review_id']}　experiment-reviews {ref} {item['experiment_id']}"
-            yield passage(item, 'body')
-        yield '记录 help record-experiment'
-        return
-    target = f"{ref} {r['experiment_id']}"
-    if action == 'experiment-reviews':
-        yield f'原记录 experiment {target}'
-        if not r['items']:
-            yield '暂无复核。'
-        for item in r['items']:
-            yield f"{review_label(item)} · {item['author_id']} · {when(item['recorded_at'])} · {item['review_id']}"
-            yield passage(item, 'body')
-        if any('body_preview' in item for item in r['items']):
-            yield f'读复核全文 --detail experiment-reviews {target}'
-        return
-    yield f"{r['author_id']} · {when(r['recorded_at'])}"
-    if r['failed_attempts']:
-        yield '有失败尝试。'
-    yield passage(r, 'body')
-    if r['has_counterexample']:
-        yield '有反例。'
-    yield f'查复核 experiment-reviews {target}　复核他人记录 help review-experiment'
-
-
 def space_work(action, r):
     if action == 'work-checkpoints':
         yield f"旧检查点 · work-item {r['work_id']} · 引用不授权"
@@ -95,7 +40,6 @@ def space_work(action, r):
         yield f"最后记录 · {label} · {r['note_id']}　{r['note_author_id']}　{when(r['noted_at'])}"
         yield passage(r, 'note')
     yield f"检查点 work-checkpoints {r['work_id']}　复核 work-reviews {r['work_id']}"
-    yield f"原关联实验 experiments {r['space_id']} --work-id {r['work_id']}"
 
 
 def windows(action, r):
@@ -199,8 +143,8 @@ def drafts(action, r):
         yield f'往下读 drafts --from {ref}'
     if r.get('cited'):
         yield f'谁引用了这版 drafts --citing {ref}'
-    if r.get('has_articles'):
-        yield f'从这版写成的文献 search --from-draft {ref}'
+    if r.get('has_articles') or r.get('continued') or r.get('cited'):
+        yield f'沿续稿和引文找后作 search --from-draft {ref}'
     if action == 'write-draft' or r['can_continue']:
         yield f"续写 write-draft {space or '自己的空间码'} --from {ref}　新稿默认给全组续写"
         yield f'另写文献前核对公开授权　help publish-article　来源用 --from-draft {ref}'
@@ -230,7 +174,6 @@ def spaces(action, r):
         yield f"  讨论 space-messages {r['space_id']}　发言 help send-space"
         yield f"  提案 space-polls {r['space_id']}　发起 help open-space-poll"
         yield f"  手稿 drafts {r['space_id']}　动笔 help write-draft"
-        yield f"  实验 experiments {r['space_id']}　失败与反例 experiments {r['space_id']} --negative"
         if 'room_id' in r:
             yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"
         if 'outgoing' in r:

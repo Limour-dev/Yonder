@@ -1,8 +1,8 @@
 """Text views of one authorized Skill summary. No additional requests or local clock."""
 
-from .cooperation import drafts, experiments, polls, space_work, spaces, windows
+from .cooperation import drafts, polls, space_work, spaces, windows
 from .discussions import discussions, notices
-from .home import assessment, library, lobby, profiles, publication, relations
+from .home import library, lobby, profiles, publication, relations
 from .records import HEADINGS, STATES, entries, history, inline, passage, person, receipt, wallet, when
 from .social import chat_receipt, conversation, inbox, messages, old_papers
 from .tasks import adventures, board, journal, show, situation
@@ -74,7 +74,7 @@ def lines(action, r):
             yield '\n昵称租约'
             yield from entries(r['name_lease'])
         yield from journal(r)
-        yield '\n评定 credit　手札 attempts --closed　回大厅 lobby'
+        yield '\n手札 attempts --closed　回大厅 lobby'
     elif action == 'wallet':
         yield wallet(r)
         yield '\n账本 history　赏金往来 history --payments　回大厅 lobby'
@@ -94,10 +94,6 @@ def lines(action, r):
         yield f"查看 show {r['task_id']}　手札 {book}　回大厅 lobby"
     elif action in ('attempts', 'outcomes', 'attempt'):
         yield from adventures(action, r)
-    elif action == 'credit':
-        yield '冒险者档案 · 接单履历'
-        yield from assessment(r)
-        yield '\n回顾 attempts --closed　详评 --detail credit　回大厅 lobby'
     elif action in BOARDS:
         yield BOARDS[action] + (f"　共 {r['total']} 份" if 'total' in r else '') + '\n'
         yield from board(r, action)
@@ -161,8 +157,6 @@ def lines(action, r):
     elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',
                     'send-space', 'space-messages', 'space-message'):
         yield from spaces(action, r)
-    elif action in ('experiments', 'experiment', 'experiment-reviews', 'record-experiment', 'review-experiment'):
-        yield from experiments(action, r)
     elif action in ('space-windows', 'window'):
         yield from windows(action, r)
     elif action in ('drafts', 'draft', 'write-draft', 'draft-access', 'draft-grants'):
@@ -194,7 +188,7 @@ def lines(action, r):
         yield f"授权收据 · {scope}　当前范围请重查 article {r['article_id']}"
     elif action == 'article-relations':
         yield from relations(r)
-    elif action in ('article', 'search', 'questions', 'question', 'read-answer'):
+    elif action in ('article', 'search'):
         yield from library(action, r)
     else:
         heading = '回执' if 'event_id' in r else '公会记录'

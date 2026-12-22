@@ -1,6 +1,5 @@
 """Member-visible transfer history and payment details."""
 
-from . import attempts
 from .codes import ACCOUNT, ACTIONS, TRANSFER
 
 
@@ -26,8 +25,7 @@ def transfer_history(db, actor, page, before, event_id=None, task_id=None, payme
         sql += 't.event_id=? AND (s.owner=?1 OR d.owner=?1)'
         params += (event_id,)
     elif task_id is not None:
-        # A payment touches the task pool, not the deposit. A forfeiture touches
-        # both; match either endpoint once and still enforce account ownership.
+        # Match either escrow and still enforce account ownership.
         sql = '''WITH escrows(id) AS (
                      SELECT id FROM tasks WHERE id=?3
                      UNION ALL
@@ -97,7 +95,8 @@ def payment_breakdown(db, actor, rows):
         else:
             row['publisher_refund_g'] = returned
             row['publisher_spent_g'] = funding - returned
-            attempts.split_reward(db, row, row['reference'], row['amount_g'] - row['publisher_spent_g'])
+            if extra := row['amount_g'] - row['publisher_spent_g']:
+                row['sponsored_g'] = extra
 
 
 def transfer_contexts(db, event_ids):

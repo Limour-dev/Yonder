@@ -9,7 +9,7 @@ from .common import page_cursor
 from .opportunities import eligible, open_clock_ok, priority_active
 from .outages import tick
 from .parameters import MAX_DURATION, PAGE_SIZE, check_fields
-from .settlement import license_beneficiary, own_forfeits
+from .settlement import license_beneficiary
 from .store import MAX_G, Problem
 from .task_state import WEEK, execution_clock_ok, next_extension, visible_task
 
@@ -206,7 +206,7 @@ def contract_details(db, row):
                                  publication_and_sublicense=False)
     terms.update(
         window_rule='exclusive-window-v1', attempt_limit_seconds=WEEK,
-        non_delivery='adjudicated_v1' if terms.get('penalty') else 'refund_without_fault_v1',
+        non_delivery='refund_without_fault_v1',
         currency='G', delivery='text', rights='nonexclusive_use',
         contract_visibility='members', delivery_visibility='parties',
         acceptance='manual_before_review_until_else_automatic_case',
@@ -218,7 +218,7 @@ def contract_details(db, row):
         abandon=dict(when='working_before_deadline', requires='nonblank_text_max_8192',
                      visibility='publisher_and_attempt_worker', refund='return_all_deposits_without_fault'),
         extension=dict(when='working_before_deadline', period='append_extension_seconds_to_deadline',
-                       additional_deposit='equal_to_total_deposit_g'),
+                       additional_deposit='none'),
         subcontract=False)
     if terms.pop('allow_subcontract'):
         terms['subcontract'] = dict(when='working_before_deadline', who='attempt_worker',
@@ -232,9 +232,6 @@ def contract_details(db, row):
         extras='pay_only_on_full_performance_award_else_return_by_source',
         no_agreement='return_by_source_unless_awarded',
         fallback_seconds=terms.pop('fallback_seconds'))
-    if terms.get('penalty'):
-        terms['timeout'] = 'automatic_case_at_deadline_cap_total_deposit'
-        terms['abandon']['refund'] = 'automatic_case_cap_each_lock_less_floor_unused_share'
     arbitration.describe(terms)
     return terms
 
@@ -311,10 +308,5 @@ def query(db, actor, action, data, now, page, *, funds=None):
             result.update(disputes.dispute_details(db, row, result['terms']['dispute'], now))
         if row['state'] in ('disputed', 'completed'):
             result.update(arbitration.details(db, result, actor, now))
-        if (result['terms'].get('penalty') and row['worker'] and
-                (actor in (row['publisher'], row['worker']) or result.get('arbitration', {}).get('can_vote'))):
-            own = own_forfeits(db, row)
-            if own:
-                result['own_prior_forfeit_g'] = sum(amount for _, amount in own)
         return result
     raise AssertionError('missing board query')

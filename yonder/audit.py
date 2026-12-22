@@ -44,7 +44,6 @@ class Funding:
     execution_until: str
     delegable: bool = False
     subcontract: bool = False
-    penalty: bool = False
     publication: tuple | None = None
     eligibility: Eligibility | None = None
     submitted_at: str | None = None
@@ -112,7 +111,7 @@ class Replay:
         self.stakes = {}
         self.volunteers = set()
         self.sponsors = defaultdict(list)
-        self.extras = defaultdict(list)  # every contribution and penalty in posting order
+        self.extras = defaultdict(list)  # every contribution in posting order
         self.active = {}  # task -> unclosed attempt
         self.execution = Execution(db)
         self.disputes = Disputes(db)
@@ -378,11 +377,8 @@ class Replay:
                     [('duration_seconds', funding.duration_seconds), ('extension_seconds', funding.extension_seconds)]),
                 'execution terms', self.seq)
         if funding.version == 1:
-            funding.penalty = terms.get('penalty', False)
             funding.publication = (self.event, title, size, terms.get('communication'))
         require((event, title, size, terms.get('communication')) == funding.publication, 'contract publication')
-        require(type(funding.penalty) is bool and terms.get('penalty', False) is funding.penalty,
-                'non-delivery terms')
         require(max(funding.duration_seconds, funding.extension_seconds) <= 604800 and
                 terms['open_until'] == funding.open_until and terms['execution_until'] == funding.execution_until,
                 'execution windows')
@@ -393,7 +389,7 @@ class Replay:
             funding.subcontract = terms['allow_subcontract']
             target = terms.get('member_filter', {}).get('target_member_id')
             ready = len(self.disputes.eligible(task, self.volunteers) - {target}) >= 3
-            if funding.official or funding.penalty:
+            if funding.official:
                 require(ready, 'public jury at post')
             else:
                 require(data['jury_ready'] is ready, 'tree jury at post')
@@ -408,7 +404,7 @@ class Replay:
 
     def working_attempt(self, obj):
         task, = self.db.execute('SELECT task_id FROM attempts WHERE id=?', (obj,)).fetchone()
-        require(task in self.active and not self.active[task].claim and self.active[task].id == obj and
+        require(task in self.active and self.active[task].id == obj and
                 self.stakes[task].review_until is None, 'inactive attempt')
         return self.active[task], self.stakes[task]
 
@@ -508,7 +504,7 @@ class Replay:
             if funding.official:
                 require(actor != funding.official['authorizer_id'], 'official worker')
             self.disputes.participate(task, actor)
-            if funding.official or funding.penalty or self.sponsors.get(task):
+            if funding.official or self.sponsors.get(task):
                 require(len(self.disputes.eligible(task, self.volunteers)) >= 3, 'public jury at take')
             else:
                 require(data['jury_ready'] is (len(self.disputes.eligible(task, self.volunteers)) >= 3), 'tree jury at take')
@@ -524,38 +520,31 @@ class Replay:
         require(obj == attempt.id and locked == self.balances[deposit], 'inactive or underfunded attempt')
         wallet = worker
         if action in ('submit', 'proxy-submit', 'extend', 'proxy-extend', 'timeout', 'abandon'):
-            require(funding.review_until is None and not attempt.claim, 'execution after submission')
+            require(funding.review_until is None, 'execution after submission')
             if action != 'timeout':
                 attempt.record_execution(timer)
-        elif attempt.claim:
-            require(action in ('vote', 'recuse', 'appeal', 'award-dispute', 'fallback-dispute'), 'penalty action')
         else:
             require(funding.review_until is not None, 'missing submission')
             require(at >= funding.submitted_at, 'review before submission')
         if action in ('proxy-submit', 'proxy-extend'):
             self.restrictions.check_trade(worker, at)
+            if action == 'proxy-extend' and attempt.last_extension:
+                require(data['delegation_id'] > attempt.last_extension, 'stale extension grant')
             self.execution.close_grant(action, obj, actor, data, worker)
         elif action in ('submit', 'extend'):
             require(actor == worker, 'execution actor')
         if action in ('submit', 'proxy-submit'):
-            # A submission stops forfeiture but makes no posting.
             attempt.receipt(data, 'submitted', self.balances[pool], funding.review_seconds)
             funding.submitted_at = at
             funding.review_until = deadline_after(timer, funding.review_seconds)
             require(data['review_until'] == funding.review_until, 'submission record')
             return
         if action in ('extend', 'proxy-extend'):
-            self.move('lock', self.event, wallet, deposit, locked)
-            self.execution.extend(attempt, data, funding, self.seq)
+            self.execution.extend(attempt, data, funding)
             attempt.receipt(data, 'working', self.balances[pool], funding.review_seconds)
             return
         if action in ('timeout', 'abandon'):
             ended = self.execution.end(attempt, action, actor, data, timer, funding)
-            if attempt.claim:
-                require(data['version'] == funding.version and data['at'] == at and data['event_id'] == self.event,
-                        'penalty opening')
-                self.disputes.member(action, actor, data, funding, worker, False, self.volunteers, attempt.claim)
-                return
         if action in ('accept', 'dispute'):
             require(timer < funding.review_until, 'review deadline')
         if action == 'review-expired':
@@ -572,7 +561,7 @@ class Replay:
             if action != 'settle':
                 return
         elif action in ('award-dispute', 'fallback-dispute'):
-            require(data['closing_event_id'] == self.event and (attempt.claim or data['state'] == 'completed'),
+            require(data['closing_event_id'] == self.event and (data['state'] == 'completed'),
                     'dispute closure')
             self.disputes.release(action, data, timer, funding)
         else:
@@ -580,21 +569,10 @@ class Replay:
             if action == 'accept':
                 attempt.receipt(data, 'completed', self.balances[pool], funding.review_seconds)
         del self.active[task]
-        if attempt.claim or action in ('timeout', 'abandon'):
-            deduction = 0
+        if action in ('timeout', 'abandon'):
             require('license' not in data, 'unearned license')
-            if attempt.claim:
-                ended = data.get('release_at', timer)
-                deduction = data.get('verdict', {}).get('deduction_g', 0)
-                require(data['state'] == data['reopening']['state'] and data['reopening']['task_id'] == task,
-                        'penalty exit')
-                data = data['reopening']
-            self.execution.reopen(attempt, data, timer, funding, ended, deduction)
-            if data['refund_g']:
-                self.move('return', obj, deposit, wallet, data['refund_g'])
-            if data['forfeit_g']:
-                self.move('forfeit', obj, deposit, pool, deduction)
-                self.extras[task].append(('forfeit_refund', obj, worker, deduction))
+            self.execution.reopen(attempt, data, timer, funding, ended)
+            self.move('return', obj, deposit, wallet, locked)
             if data['state'] == 'cancelled':
                 self.cancel(task, data, at, refund_to)
                 return
@@ -609,13 +587,6 @@ class Replay:
         by_source = (action in ('settle', 'fallback-dispute') or
                      (action == 'award-dispute' and data['verdict']['performance'] != 'full'))
         extras = sum(entry[3] for entry in self.extras[task]) if by_source else 0
-        if not by_source:
-            own = 0
-            for kind, ref, owner, amount in self.extras[task]:
-                if kind == 'forfeit_refund' and worker == owner:
-                    self.move(kind, ref, pool, wallet, amount)
-                    own += amount
-            require(data.get('own_forfeit_refund_g', 0) == own, 'own forfeit refund')
         require(0 <= refund <= stake and data.get('extras_refund_g', 0) == extras and
                 refund + extras + payment == self.balances[pool] and locked == data['total_deposit_g'],
                 'settlement split')
@@ -670,7 +641,7 @@ class Replay:
                 require((state, current, completed) == self.ends[task], 'terminal task')
                 continue
             if task in self.active:
-                expected = 'submitted' if funding.review_until or self.active[task].claim else 'working'
+                expected = 'submitted' if funding.review_until else 'working'
                 require(state == expected and current == self.active[task].id, 'active task')
             else:
                 require(state == 'open', 'open task')

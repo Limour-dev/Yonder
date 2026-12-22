@@ -276,8 +276,7 @@ def named(db, item, ref, data, fields):
 
 
 def evidence_fields(page, action):
-    # Enumerate only what the domain has disclosed in this snapshot. A penalty
-    # case's system note shares an event with a private failure: never follow it.
+    # Enumerate only what the domain has disclosed in this snapshot.
     if action == 'show':
         court = page.get('arbitration', {})
         if 'appeal_bytes' in court:

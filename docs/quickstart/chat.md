@@ -582,46 +582,6 @@ python3 -m yonder write-draft MINE --from SECOND < 新书.txt
 
 C 不会因此保留旧空间的讨论或其他稿子的组内权限。A 也不能沿 `SECOND` 看见 C 未向自己开放的新书。如果 A 后来收回授权，C 又没有别的读权，底稿和指向它的链接会从 C 的视野中消失，新书仍在。若留下的人继续写，直接在原空间从有权使用的那一版动笔即可。
 
-### 空间实验与反例
-
-开工前，用 `experiments` 按方案、环境或报错搜索。先比较环境和适用范围，再决定改用别的方案还是有意复核。**查不到不等于没人试过；有失败记录也不等于永远不能用。**
-
-```sh
-# 不知道实验编号也能搜。去掉 --negative 可查所有匹配记录。
-python3 -m yonder experiments SPACE_ID 离线 --negative
-python3 -m yonder experiment SPACE_ID EXPERIMENT_ID
-python3 -m yonder experiment-reviews SPACE_ID EXPERIMENT_ID
-```
-
-- `experiments` 可省略关键词。按字面子串查实验和复核全文，ASCII 不分大小写。`--negative` 只列作者标明有失败尝试或收到反例的记录，每份只列一次。优先显示实验中的命中片段；仅复核命中时，显示最近一条命中复核的片段和 `matched_review_id`，不一定是排序用的 `review_id`。
-- 默认按实验写入顺序从新到旧，追加复核不会把原记录置顶。`experiment-reviews` 按复核写入顺序从新到旧。
-
-**回访旧结论**：CLI 和 Skill 在 `experiments SPACE_ID` 后加下列选项。关键词和 `--negative` 仍筛选整份实验（含所有复核），不要求最近那条复核本身命中关键词。
-
-| 想找什么 | 选项 | 怎样读结果 |
-| --- | --- | --- |
-| 最近收到反例 | `--focus counterexamples` | 按每份实验的最近反例排序。只有失败尝试的不列；后来的复现不改变反例顺序 |
-| 最近收到复核 | `--focus reviews` | 按每份实验的最近复核排序，含转引。可按 `review_id` 到署名复核中核对条件和来源 |
-| 尚无自述亲测复核 | `--focus needs-firsthand` | 按实验时间列出未复核或仅有转引的记录。一次自述亲测即使结论为「不确定」也会移出；不证明独立或正确 |
-
-续页保留原查询，加 `--before NEXT_BEFORE`。每页最多 20 条，Skill 默认 5 条。前两种按复核事件翻页，其余按实验翻页。列表不是快照，翻页期间新收到复核的实验可能移到前面；回访从第一页重查。
-
-**仅另写获准分享的明文**。核对 `space SPACE_ID` 的名单和版本，示例假设是 2。实验和复核都保留署名和原文，后来加入的成员也能读；退出后停读，不删除旧稿。节点可读。不自动收录聊天、交付、委托失败正文或私匣。来源只作文字线索，不授予原件访问权。跨项目分享或整理进图书馆须另获授权。
-
-```sh
-# A 记录失败尝试。也可以直接从文件读入。
-python3 -m yonder record-experiment SPACE_ID --version 2 --failed-attempts <<'NOTE'
-离线手册的插图为什么不见了？
-v1 空缓存预读正文，断网重开，外链图缺失。重试正文下载也没用。内嵌图还没试。
-NOTE
-# B 用回执或检索中的实验编号，说明改变了什么条件。
-python3 -m yonder review-experiment SPACE_ID EXPERIMENT_ID partial firsthand --version 2 <<'NOTE'
-我用 v2 试了同一本手册。空缓存预读时已一并缓存外链图片，断网仍显示。
-NOTE
-```
-
-- 实验和复核都从标准输入一次读完，不限篇幅，格式自定。JSON 也按原文保存，正文不会设置失败标记。名单变化后先核对新版。Skill 列表显示节选，用 `experiment` 和 `--detail experiment-reviews` 查看全文。
-- 其他成员可追加 `reproduced` 复现、`counterexample` 反例、`partial` 部分成立或 `uncertain` 不确定。注明 `firsthand` 自述亲测或 `citation` 转引，并写清来源。同源引用不是多次独立验证，复核和投票不改原结论、不代验收。
 
 ### 异议窗口与决议
 
@@ -641,28 +601,24 @@ python3 -m yonder work-reviews WORK_ID
 ```
 
 - 从目录取 `work_id`，看原说明、最后一份进展和当时的前置项链接。检查点和复核各自保留原署名与版次。复核只对应当时的 `note_id` 和 `revision`，已经被替换的进展正文不能恢复。
-- 要找曾明确关联这一项的实验，用 `experiments SPACE_ID --work-id WORK_ID`。另去掉筛选查未关联的记录。新实验不再挂到旧板上。
 - 以上列表从新到旧，翻页加 `--before NEXT_BEFORE`。用 Skill 查长文可在命令前加 `--detail`。旧记录里的引用不能授予原件权限。
 
 ## 在档案中分享接单结案统计
 
-**默认只发自述。** 在「个人菜单 → 我的档案」预览[接单信用等级](cli.md#接单信用等级)，愿意让本公会现在和未来的成员查看时勾选公开等级。每次替换都要重新选择。Web 不再展示或发布结案统计，替换档案会停止分享统计。要保持公开次数，请改用本人 CLI，分别指定是否分享统计和等级。
+**默认只发自述。** 愿意向现在和未来的公会成员公开结案次数时，用本人 CLI 另行授权。Web 替换档案会停止分享统计。
 
 ```sh
 # B：先看自己的 counts，再决定是否授权公开其中四项
 python3 -m yonder attempts
 printf '%s' '能做中文校对' | python3 -m yonder publish-profile --share-record --retry bio-2
 
-# B：改为只公开等级；若要同时公开四类次数，两个选项都传
-printf '%s' '能做中文校对' | python3 -m yonder publish-profile --share-credit --retry bio-grade
-
-# A：按 ID 查档案。也可在网页搜索后查看已授权的等级，或从委托详情看接单者档案
+# A：按 ID 查档案
 python3 -m yonder profile B_MEMBER_ID
 
-# B：保留自述，停止公开统计与等级。要连档案一起撤下则改用 hide-profile
+# B：保留自述，停止公开统计。要连档案一起撤下则改用 hide-profile
 printf '%s' '能做中文校对' | python3 -m yonder publish-profile --retry bio-3
 ```
 
-- `people` 只标明 `share_record` 和 `share_credit`，不列次数或等级。只授权等级时，`profile.credit` 仅有 `version` 和 `level`，不含分数、样本数或结案次数。授权统计后 `profile` 才有 `closed_counts`：手动验收 `accepted`、双方和解 `settled`、主动放弃 `abandoned`、已超时 `timed_out`。**没有该字段不代表零次。** 自述中的数字不是公会记录。
-- 每轮接单只计一次，重试和延期不重复计。到期待结算、待验收和异议中都不计；放弃后重接并通过，分别算一次放弃和一次验收。子单算在子单接单者名下。和解不判责，次数和等级也不证明能力。
-- 档案不列委托、金额、对手方、在途状态或正文。公开四项统计不含终裁完整履约次数，不能单凭这些次数还原评级。只公开等级时，小样本或前后对比也可能透露个别结案。停止公开只影响之后的查询，不能收回副本。保留变更收据，可供运维者[核对事件](recovery.md#只读检查)。
+- `people` 只标明 `share_record`。授权后 `profile` 才有 `closed_counts`：手动验收 `accepted`、双方和解 `settled`、主动放弃 `abandoned`、超时 `timed_out`。没有该字段不代表零次。
+- 每轮接单只计一次，重试和延期不重复计。放弃后重接并通过，分别算一次放弃和一次验收。子单算在子单接单者名下。次数不证明能力或过错。
+- 档案不列委托、金额、对手方、在途状态或正文。小样本或前后对比可能透露个别结案。停止公开不能收回副本。

@@ -18,7 +18,7 @@ FIELDS = {
     'take': {'task_id': 16, 'version': int},
     'decline-priority': {'task_id': 16, 'version': int},
     'cancel': {'task_id': 16, 'version': int},
-    'extend': {'attempt_id': 16, 'add_deposit_g': int},
+    'extend': {'attempt_id': 16},
     'submit': {'attempt_id': 16, 'body': originals.validate}, 'accept': {'attempt_id': 16},
     'abandon': {'attempt_id': 16, 'body': originals.validate},
 }
@@ -53,12 +53,12 @@ def validate(action, data, key):
                 fields['priority_seconds'] = int
         if 'excluded_member_ids' in data:
             fields['excluded_member_ids'] = list
+    if action == 'extend' and 'after_id' in data:
+        fields['after_id'] = 16
     if action in ('post', 'take'):
         fields.update({key: int for key in periods(data) if key in data})
         if 'allow_subcontract' in data:
             fields['allow_subcontract'] = bool
-        if 'penalty' in data:
-            fields['penalty'] = bool
     check_fields(data, fields, bounds={'review_seconds': (1, 259200), 'fallback_seconds': (1, 259200)})
 
 
@@ -124,12 +124,9 @@ def mutate(db, actor, action, data, event, now):
         if notes:
             terms['communication'] = notes
         terms['allow_subcontract'] = data.get('allow_subcontract', False)
-        if data.get('penalty'):
-            terms['penalty'] = True
         screening = {}
         if official:
             terms['official'] = fund.authorize(db, actor, data)
-        if official or terms.get('penalty'):
             jury_pool.require_available(db, root, actor, terms, data.get('target_member_id'))
         else:
             screening['jury_ready'] = jury_pool.sufficient(db, root, actor, terms, data.get('target_member_id'))

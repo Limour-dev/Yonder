@@ -5,7 +5,7 @@ from .store import ISSUANCE, Problem, balance, transfer
 
 
 # Funding and deposits move between the member's own accounts. Only actual
-# spending changes ownership. The publisher never owns penalties or top-ups.
+# spending changes ownership. The publisher never owns top-ups.
 # Refundable contributions and prior deposits remain their owners' frozen
 # assets until paid. Each outstanding voluntary contribution reserves surplus.
 CHANGES = '''
@@ -24,13 +24,11 @@ CHANGES = '''
         WHERE f.source=?1 AND +f.kind=0
         UNION ALL
         SELECT coalesce(p.seq,s.seq),iif(p.seq IS NULL,0,-s.amount_g),0,
-               iif(p.seq IS NULL AND s.kind=9,s.amount_g,0)
+               iif(p.seq IS NULL,s.amount_g,0)
         FROM transfers s JOIN tasks t ON t.id=s.destination
         LEFT JOIN transfers p ON p.kind=3 AND p.reference=t.id
-        -- Sponsor and forfeit refunds immediately follow their respective codes.
-        LEFT JOIN transfers r ON r.kind=s.kind+1 AND r.reference=s.reference
-        WHERE s.source IN (SELECT id FROM accounts WHERE owner=?1)
-          AND +s.kind IN (9,5) AND r.seq IS NULL
+        LEFT JOIN transfers r ON r.kind=10 AND r.reference=s.reference
+        WHERE s.source=?1 AND +s.kind=9 AND r.seq IS NULL
     )
     SELECT e.created_at,c.delta,c.claimed,c.reserved FROM changes c
     JOIN transfers t ON t.seq=c.seq JOIN events e ON e.id=t.event_id ORDER BY c.seq

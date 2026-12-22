@@ -26,7 +26,7 @@ def describe(terms):
         draw='volunteer-pool-v1', appeal_seconds=APPEAL_SECONDS, vote='whole-delivery-v1',
         when='automatic_on_dispute_or_review_expiry', consent='volunteers_at_draw',
         evidence='plaintext_submission_objection_and_on_appeal_appeal_reason', recusal='any_pending_seat',
-        majority='two_matching_performance_initial_pay_ordered_license_items_liability_and_deduction',
+        majority='two_matching_performance_initial_pay_ordered_license_items_liability',
         extras='full_performance_only', liability='intentional_false_delivery_only_on_rejection_no_deduction',
         appeal='either_party_once_after_first_majority_split_or_expiry_before_deadline',
         disclosure='ballots_to_parties_after_each_decision_or_split',
@@ -35,15 +35,8 @@ def describe(terms):
         no_majority='refund_at_appeal_until_unless_appealed_or_settled',
         on_appeal='fallback_seconds_from_appeal_uphold_initial_unless_new_majority',
         replacement='redraw_on_recusal', shortage='no_partial_panel', conflicts='entire_task_tree',
-        signing=('requires_three_volunteers' if terms.get('penalty') or 'official' in terms or terms.get('sponsorship_count')
+        signing=('requires_three_volunteers' if 'official' in terms or terms.get('sponsorship_count')
                  else 'shortage_allowed_completed_work_may_go_unpaid'))
-    if terms.get('penalty'):
-        terms['arbitration'].update(when='automatic_on_non_delivery_dispute_or_review_expiry',
-                                    non_delivery='final_breach_only_transfer_to_reopened_pool_else_refund',
-                                    failure_note='never_disclosed_to_jury',
-                                    liability='non_delivery_breach_or_intentional_false_on_rejection',
-                                    initial='fallback_seconds_from_execution_end_dispute_or_review_until',
-                                    no_majority='on_non_delivery_refund_deposit_then_reopen_if_possible_else_refund_all')
     terms['delivery_visibility'] = terms['dispute']['visibility'] = 'parties_and_pending_jurors_on_escalation'
 
 
@@ -94,20 +87,6 @@ def recuse(db, actor, data, event, now):
     return {'case_id': case, 'juror_id': actor, 'reserve_id': successor}
 
 
-def penalty_claim(db, attempt):
-    row = db.execute('''SELECT e.result FROM disputes d JOIN events e ON e.id=d.event_id
-                        WHERE d.attempt_id=? AND e.action IN (1,10)''', (attempt,)).fetchone()
-    return json.loads(row[0])['penalty_claim'] if row else None
-
-
-def missing_verdict(data, claim):
-    fault, amount = data['liability'], data.get('deduction_g')
-    if (data['performance'] != 'missing' or data['publisher_refund_g'] or 'license_items' in data or
-            fault not in ('none', 'breach') or amount > claim['cap_g'] or (fault == 'none' and amount)):
-        raise Problem('invalid_fields', 'vote only on non-delivery liability and a deduction within the cap')
-    return dict(performance='missing', initial_paid_g=0, license_items=[], liability=fault, deduction_g=amount)
-
-
 def delivery_verdict(data, initial):
     performance, liability = data['performance'], data['liability']
     items = data.get('license_items', [])
@@ -116,7 +95,7 @@ def delivery_verdict(data, initial):
             (performance == 'partial' and paid > 0 and items and liability == 'none') or
             (performance == 'rejected' and not paid and not items and liability in ('none', 'intentional_false'))):
         raise Problem('invalid_fields', 'check performance, refund, license items and liability together')
-    return dict(performance=performance, initial_paid_g=paid, license_items=items, liability=liability, deduction_g=0)
+    return dict(performance=performance, initial_paid_g=paid, license_items=items, liability=liability)
 
 
 def vote(db, actor, data, event, now, verdict):
@@ -195,8 +174,6 @@ def details(db, row, actor, now):
         result = {'arbitration': info, 'dispute': dict(objection.fetchone())}
         if delivery := submission.fetchone():
             result['submission'] = dict(delivery)
-        else:
-            result['penalty_claim'] = penalty_claim(db, attempt)
         return result
 
     # An empty draw is still a case, including an appeal without reviewers.
