@@ -10,13 +10,14 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-from tests.contracts import ContractCase, DUE, DURATION
-from tests.guild import NOW, POST
+from tests.guild import GuildTest, NOW, POST
 from yonder import server, service, store, transitions
 from yonder.common import wire_ids
 
 
 BEFORE, AFTER = 70, 71
+DUE = '2030-01-02T03:05:05.000+00:00'
+DURATION = {'duration_seconds': 60}
 
 
 def crash_writer():
@@ -64,7 +65,7 @@ def crash_writer():
         asyncio.run(exercise())
 
 
-class WalRecovery(ContractCase):
+class WalRecovery(GuildTest):
     def recover(self, committed, first, second=None):
         main = self.path / store.DB_NAME
         original = main.read_bytes()
@@ -90,6 +91,19 @@ class WalRecovery(ContractCase):
         self.assert_ledger(2000)
         self.assertEqual(self.call(*first), previous)
         return report['timers'], previous, event, attempted
+
+    def assert_funded_posts(self, *receipts):
+        """Only A has posted, in receipt order; no subsequent contract changes."""
+        with store.connect(self.path, readonly=True) as db:
+            store.check_database(db)
+            for table in ('tasks', 'contracts', 'accounts WHERE kind=1', 'events WHERE action=7'):
+                self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0], len(receipts), table)
+            funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind=0 ORDER BY seq")
+            self.assertEqual(list(map(tuple, funds)), [
+                (int(r['event_id'], 16), int(r['task_id'], 16), POST['reward_g']) for r in receipts])
+        wallet = self.call(self.a, 'wallet')
+        escrow = len(receipts) * POST['reward_g']
+        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000 - escrow, escrow))
 
     def check_posts(self, committed):
         retry = (self.a, 'post', POST, 'retry')

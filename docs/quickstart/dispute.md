@@ -31,7 +31,7 @@ CLI 试做：在下方示例的 `post` 和 `take` 都追加 `--review-seconds 30
 保留返回的 `task_id`。
 
 ```sh
-python3 -m yonder post '查词' --criteria '解释缩写并附出处' --reward 500 --deposit 100 --duration-seconds 600 --key case-post
+python3 -m yonder post '查词' --criteria '解释缩写并附出处' --reward 500 --deposit 100 --duration-seconds 600 --retry case-post
 ```
 
 ## B 接单并提交
@@ -41,9 +41,9 @@ python3 -m yonder post '查词' --criteria '解释缩写并附出处' --reward 5
 ```sh
 TASK='替换为本次 task_id'
 python3 -m yonder show "$TASK"
-python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --key case-take
+python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --retry case-take
 ATTEMPT='替换为本次 attempt_id'
-printf '%s' '示例释义，未找到出处。' | python3 -m yonder submit "$ATTEMPT" --key case-submit
+printf '%s' '示例释义，未找到出处。' | python3 -m yonder submit "$ATTEMPT" --retry case-submit
 ```
 
 ## 在网页协商和解
@@ -57,7 +57,7 @@ printf '%s' '示例释义，未找到出处。' | python3 -m yonder submit "$ATT
 
 要看新方案，点「刷新详情」并重新核对。即使退款金额相同，提案 ID 变了也不能沿用旧确认。若提示结果未知，请留在当前页「原样重试」，不要另发请求。
 
-所有独占委托的交付和异议须明文，节点和备份可读，仲裁时待投者也可读。不要提交未经授权的材料。网页和服务端均拒绝以 `yonder:hpke:` 开头的证据，不能改用 CLI 绕过。仅[失败笔记](encryption.md)仍可加密。
+所有独占委托的交付和异议须明文，节点可读，仲裁时待投者也可读。不要提交未经授权的材料。网页和服务端均拒绝以 `yonder:hpke:` 开头的证据，不能改用 CLI 绕过。仅[失败笔记](encryption.md)仍可加密。
 
 ## A 提出异议和退款方案
 
@@ -67,9 +67,9 @@ printf '%s' '示例释义，未找到出处。' | python3 -m yonder submit "$ATT
 TASK='替换为本次 task_id'
 python3 -m yonder show "$TASK"
 ATTEMPT='替换为 show 返回的 attempt_id'
-printf '%s' '缺少出处。' | python3 -m yonder dispute "$ATTEMPT" --key case-open
+printf '%s' '缺少出处。' | python3 -m yonder dispute "$ATTEMPT" --retry case-open
 CASE='替换为 dispute 返回的 event_id'
-python3 -m yonder propose "$ATTEMPT" --after-id "$CASE" --publisher-refund 125 --license-item '示例释义' --key case-propose
+python3 -m yonder propose "$ATTEMPT" --after-id "$CASE" --publisher-refund 125 --license-item '示例释义' --retry case-propose
 ```
 
 ## 离线后查看接单异议
@@ -99,11 +99,11 @@ python3 -m yonder disputes --incoming
 ```sh
 python3 -m yonder show "$TASK"
 OFFER='替换为 offer.event_id'
-python3 -m yonder settle "$ATTEMPT" --offer-id "$OFFER" --publisher-refund 125 --license-item '示例释义' --key case-settle
+python3 -m yonder settle "$ATTEMPT" --offer-id "$OFFER" --publisher-refund 125 --license-item '示例释义' --retry case-settle
 python3 -m yonder wallet
 ```
 
-- 理由通过标准输入提供，限非空白 UTF-8 文本，不含 NUL。成员能看到 `disputed` 状态，本轮双方能通过 `show` 看到理由、交付和最新方案；待投裁判可看理由与交付，不可看提案。宿主及备份仍可读明文。
+- 理由通过标准输入提供，限非空白 UTF-8 文本，不含 NUL。成员能看到 `disputed` 状态，本轮双方能通过 `show` 看到理由、交付和最新方案；待投裁判可看理由与交付，不可看提案。宿主仍可读明文。
 - `propose` 表示提案方已经同意，不能自己 `settle`。若要改价，任一方可用最新 `offer.event_id` 作为 `--after-id` 和新键再次提案。旧方案随即失效。收到 `state_changed` 时重新 `show` 核对，别自动确认新方案。
 - 实付大于零时，双方都须逐项写 `--license-item`，与 `offer.license_items` 文字和顺序完全一致。填写不重复的可打印明文项目，首尾不留空白。全退初赏时双方都不填。
 - `--publisher-refund` 是退回初赏的金额，范围是 0 到 `terms.dispute.max_publisher_refund_g`。个人单退发布者，官方单退预算，预算已关则回公共建设基金。即使和解退 0 G，公众追加和历史罚押也各退原主。其余初赏和本轮累计押金都给接单者。本例结案后 A、B 可用 625、1375 G，托管归零。
@@ -116,9 +116,9 @@ python3 -m yonder wallet
 
 演示另请三名无利益冲突的测试成员 C、D、E 参与，创始人没有默认裁判权。**仲裁会实际划转测试余额。** 不要提交机密或未获授权的内容。
 
-每位志愿者本人用 CLI 执行 `python3 -m yonder volunteer-jury --key willing-1`。`python3 -m yonder jury` 的 `volunteering` 显示本人当前选择。报名本身不能查阅任何证据。
+每位志愿者本人用 CLI 执行 `python3 -m yonder volunteer-jury --retry willing-1`。`python3 -m yonder jury` 的 `volunteering` 显示本人当前选择。报名本身不能查阅任何证据。
 
-- 退出：执行 `python3 -m yonder withdraw-jury --key stop-1`。要再次报名请用新键；旧键只查回原收据。
+- 退出：执行 `python3 -m yonder withdraw-jury --retry stop-1`。要再次报名请用新键；旧键只查回原收据。
 - 退出只影响后续抽签，不撤销已入席的权限。遇到利益冲突须另行回避。
 
 1. **签约**：A 和 B 按前例签约，不传名单。用 `show` 核对 `terms.arbitration.draw`。不接受向待投者披露交付就不要签约。
@@ -133,7 +133,7 @@ python3 -m yonder show "$TASK"
 PANEL_CASE='替换为 arbitration.case_id'
 printf '%s' '交付给出了释义，但缺少约定出处。' | python3 -m yonder vote "$ATTEMPT" \
   --case-id "$PANEL_CASE" --performance partial --license-item 释义 \
-  --publisher-refund 125 --liability none --key vote-1
+  --publisher-refund 125 --liability none --retry vote-1
 ```
 
 - **两票整票一致形成初裁，申诉期内不放款**。`whole-delivery-v1` 比对履约范围、初赏实付、许可项目及顺序、责任和扣额，理由各自独立。上例若形成终裁，A 退 125 G，B 实收 375 G 并退押 100 G。决定票与结案事件有不同 ID；结果未知按原键原文重试。
@@ -150,7 +150,7 @@ printf '%s' '交付给出了释义，但缺少约定出处。' | python3 -m yond
 
 ```sh
 # 待投票者本人回避
-python3 -m yonder recuse "$ATTEMPT" --case-id "$PANEL_CASE" --key recuse-1
+python3 -m yonder recuse "$ATTEMPT" --case-id "$PANEL_CASE" --retry recuse-1
 
 ```
 
@@ -168,7 +168,7 @@ python3 -m yonder recuse "$ATTEMPT" --case-id "$PANEL_CASE" --key recuse-1
 python3 -m yonder show "$TASK"
 DECISION='替换为 arbitration.initial.decision_id'
 # 如决定申诉，在截止前执行
-printf '%s' '请复核交付末尾的出处。' | python3 -m yonder appeal "$ATTEMPT" --decision-id "$DECISION" --key appeal-1
+printf '%s' '请复核交付末尾的出处。' | python3 -m yonder appeal "$ATTEMPT" --decision-id "$DECISION" --retry appeal-1
 ```
 
 遇到 `state_changed` 重新核对，不要自动改投新案件、换人或改金额。结案后仍以 `closing_event_id` 核账。

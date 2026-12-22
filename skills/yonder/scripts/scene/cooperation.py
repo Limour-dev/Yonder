@@ -426,7 +426,7 @@ def polls(action, r):
                 yield '截止前选民退出即终止。正常截止后向持续在组的原选民记名公开选择和理由。用 --share-with-space。'
             else:
                 yield '截止后群内公开成员编号、选择和理由。用 --share-with-group。'
-            yield '一人一票，不可改。节点及备份可读明文。'
+            yield '一人一票，不可改。节点可读明文。'
             if not r.get('my_choice'):
                 yield f"原件 --detail poll {r['poll_id']}　投票说明 help poll-vote"
         for vote in r['votes']:

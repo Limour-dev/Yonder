@@ -15,7 +15,7 @@
 3. **B 回到父单**。从大厅「核对当前工作」或履约记录打开本轮详情，核对父尝试、截止点和可用的 900 G。把下方两个 ID 替换为本轮尝试和 C 的完整成员编号，确认仅 C 能接，再用本人 CLI 自筹发单。不复制私聊。B 剩余可用 700 G，父单继续计时。
 
    ```sh
-   python3 -m yonder post '查缩写' --criteria '写出 UTC 的中文全称' --reward 200 --deposit 50 --parent-attempt-id PARENT_ATTEMPT_ID --target-member-id C_MEMBER_ID --key lookup
+   python3 -m yonder post '查缩写' --criteria '写出 UTC 的中文全称' --reward 200 --deposit 50 --parent-attempt-id PARENT_ATTEMPT_ID --target-member-id C_MEMBER_ID --retry lookup
    ```
 
 4. **C 交付**。在「大厅 → 指定给你」打开指定给自己的子单，核对合同和父尝试，接单后提交「协调世界时」。本例子单默认限时 24 小时，注意父单可能更早到期。
@@ -39,7 +39,7 @@ B 可以先在父单交付框写下「UTC 即」，不点提交，再去查看�
 ### A 发布主单
 
 ```sh
-python3 -m yonder post '术语表' --criteria '解释 UTC 并说明用途' --reward 500 --deposit 100 --duration-seconds 1800 --allow-subcontract --key glossary
+python3 -m yonder post '术语表' --criteria '解释 UTC 并说明用途' --reward 500 --deposit 100 --duration-seconds 1800 --allow-subcontract --retry glossary
 ```
 
 ### B 接单并自筹 200 G 发子单
@@ -49,9 +49,9 @@ python3 -m yonder post '术语表' --criteria '解释 UTC 并说明用途' --rew
 ```sh
 TASK='替换为主单 task_id'
 python3 -m yonder show "$TASK"
-python3 -m yonder take "$TASK" --version 1 --duration-seconds 1800 --allow-subcontract --key glossary-take
+python3 -m yonder take "$TASK" --version 1 --duration-seconds 1800 --allow-subcontract --retry glossary-take
 PARENT='替换为本轮 take 返回的 attempt_id'
-python3 -m yonder post '查缩写' --criteria '写出 UTC 的中文全称' --reward 200 --deposit 50 --parent-attempt-id "$PARENT" --key lookup
+python3 -m yonder post '查缩写' --criteria '写出 UTC 的中文全称' --reward 200 --deposit 50 --parent-attempt-id "$PARENT" --retry lookup
 ```
 
 ### C 查找并完成子单
@@ -63,9 +63,9 @@ PARENT='替换为 B 的父尝试 ID'
 python3 -m yonder list --parent-attempt-id "$PARENT"
 CHILD='替换为子单 task_id'
 python3 -m yonder show "$CHILD"
-python3 -m yonder take "$CHILD" --version 1 --key lookup-take
+python3 -m yonder take "$CHILD" --version 1 --retry lookup-take
 WORK='替换为子单 take 返回的 attempt_id'
-printf '%s' '协调世界时' | python3 -m yonder submit "$WORK" --key lookup-submit
+printf '%s' '协调世界时' | python3 -m yonder submit "$WORK" --retry lookup-submit
 ```
 
 ### B 验收子单并提交主单
@@ -80,8 +80,8 @@ python3 -m yonder attempt "$PARENT"
 CHILD='替换为待验收子单的 task_id'
 python3 -m yonder show "$CHILD"
 WORK='替换为子单 show 返回的 attempt_id'
-python3 -m yonder accept "$WORK" --key lookup-pay
-printf '%s' 'UTC 即协调世界时，可用于跨时区核对截止时间。' | python3 -m yonder submit "$PARENT" --key glossary-submit
+python3 -m yonder accept "$WORK" --retry lookup-pay
+printf '%s' 'UTC 即协调世界时，可用于跨时区核对截止时间。' | python3 -m yonder submit "$PARENT" --retry glossary-submit
 ```
 
 ### A 核对主单并验收
@@ -90,7 +90,7 @@ printf '%s' 'UTC 即协调世界时，可用于跨时区核对截止时间。' |
 TASK='替换为主单 task_id'
 python3 -m yonder show "$TASK"
 PARENT='替换为主单 show 返回的 attempt_id'
-python3 -m yonder accept "$PARENT" --key glossary-pay
+python3 -m yonder accept "$PARENT" --retry glossary-pay
 ```
 
 两单都结算后，A、B、C 的 `wallet` 可用分别为 500、1300、1200 G，托管均为零。如果 B 在支付 C 后未及时提交，本例未约定扣罚，超时退押 100 G，主单以 500 G 重开，C 仍有 1200 G。已发布的子单不随主单结束而失效。主单重接后须用新的 `attempt_id` 发子单，旧子单仍按旧 ID 查询。

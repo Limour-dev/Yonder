@@ -1,6 +1,6 @@
 # 377 · D34 L3g：问答一次写完，从命中处复查原题和回答
 
-[接续清单](../content-limits.md) · [公会问答](../../quickstart/library.md#公会问答) · [离线转换](../../quickstart/recovery.md#开发期数据目录)
+[接续清单](../content-limits.md) · [公会问答](../../quickstart/library.md#公会问答)
 
 删除问题说明与回答的 4096 字符限制。CLI 和随包 Skill 一次写完一份原文。搜索优先展示最新匹配回答的原话，采纳另列。Skill 浏览时只取节选，采纳码就是回答码，可直接 `read-answer` 核对原题和这一条。整页 `--detail` 按原编号取齐，采纳不占其他回答的翻页位置。来源撤文后保留引用编号，不附文献副本。
 

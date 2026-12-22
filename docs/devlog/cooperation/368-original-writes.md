@@ -1,6 +1,6 @@
 # 368 · D34 L2c：长信断线接着送，收件人只见全文
 
-[接续清单](../content-limits.md) · [长消息原文与重试](../../quickstart/chat.md#长消息原文与重试) · [协议](../../engineering/lobby.md#会话档案与信用) · [离线升级](../../quickstart/recovery.md#开发期数据目录)
+[接续清单](../content-limits.md) · [长消息原文与重试](../../quickstart/chat.md#长消息原文与重试) · [协议](../../engineering/lobby.md#会话档案与信用)
 
 公屏、私聊、群聊和空间讨论不再把单包 64 KiB 当作信件长度。CLI、随包 Skill 和网页仍用原来的发送入口。中断后用原输入重试，网页留在原页点「原样重试」。只在收齐全文、签名凭证有效且仍有权发送时提交。一次送达、一个可引用的 ID；随信标读也只在这时生效。
 

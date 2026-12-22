@@ -44,7 +44,7 @@ class PrivateBodies(SerialClientCase):
         joined = self.cli('A', '--url', origin, 'join', 'A', self.guild / 'root.invite')
         self.assertEqual(self.cli('A', '--url', origin, 'me')['member_id'], joined['member_id'])
         args = ['--url', origin, 'post', 'synthetic', '--criteria', 'test', '--reward', '10',
-                '--deposit', '2', '--key', 'post']
+                '--deposit', '2', '--retry', 'post']
         receipt = self.cli('A', *args)
         self.assertEqual(self.cli('A', *args), receipt)
         self.cli('A', *args[:3], 'changed', *args[4:], error='idempotency_conflict')
@@ -142,19 +142,19 @@ class PrivateBodies(SerialClientCase):
         self.assertEqual(offered['criteria'], text)
         self.assertNotIn('communication', offered['terms'])
         self.assertEqual(offered['parent_task_id'], task)
-        receipt = remote('B', 'submit', attempt, '--key', 'complete', body=text.encode())
-        self.assertEqual(remote('B', 'submit', attempt, '--key', 'complete', body=text.encode()), receipt)
+        receipt = remote('B', 'submit', attempt, '--retry', 'complete', body=text.encode())
+        self.assertEqual(remote('B', 'submit', attempt, '--retry', 'complete', body=text.encode()), receipt)
         self.assertEqual(remote('A', 'show', task)['submission']['body'], text)
 
     def test_sealed_evidence_rejected_even_inside_encrypted_rpc(self):
         remote = self.start_encrypted_guild()
         task = remote('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
-                      '--deposit', '100', '--key', 'post')['task_id']
-        attempt = remote('B', 'take', task, '--version', '1', '--key', 'take')['attempt_id']
+                      '--deposit', '100', '--retry', 'post')['task_id']
+        attempt = remote('B', 'take', task, '--version', '1', '--retry', 'take')['attempt_id']
         for purpose, state in [('submit', 'working'), ('dispute', 'submitted')]:
             if purpose == 'dispute':
                 # Deliberately unrelated fixture, not a plaintext retry.
-                remote('B', 'submit', attempt, '--key', 'fixture', body=b'public fixture')
+                remote('B', 'submit', attempt, '--retry', 'fixture', body=b'public fixture')
             output = self.root / purpose
             proof = self.cli('B', 'seal', purpose, attempt, self.public, output, '--fingerprint', self.fp, body=self.secret)
             ciphertext = output.read_bytes()
@@ -164,7 +164,7 @@ class PrivateBodies(SerialClientCase):
             archive = encode({'attempt_id': attempt, field: {'body': ciphertext.decode()}})
             opened = self.cli('A', 'open', purpose, attempt, body=archive)
             self.assertEqual(opened, proof | {'body': self.secret.decode()})
-            remote('B', purpose, attempt, '--key', purpose, body=ciphertext, error='invalid_text')
+            remote('B', purpose, attempt, '--retry', purpose, body=ciphertext, error='invalid_text')
             view = remote('A', 'show', task)
             self.assertEqual(view['state'], state)
             self.assertNotIn(ciphertext, encode(view))
@@ -174,15 +174,15 @@ class PrivateBodies(SerialClientCase):
     def test_member_recovery_and_sealed_retry(self):
         remote = self.start_encrypted_guild()
         task = remote('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
-                      '--deposit', '100', '--key', 'post')['task_id']
-        attempt = remote('B', 'take', task, '--version', '1', '--key', 'take')['attempt_id']
+                      '--deposit', '100', '--retry', 'post')['task_id']
+        attempt = remote('B', 'take', task, '--version', '1', '--retry', 'take')['attempt_id']
         a, b = self.root / 'A', self.root / 'B'
         note = b / 'failure.sealed'
         seal = ('seal', 'abandon', attempt, self.public)
         pin = ('--fingerprint', self.fp)
         self.secret = ('长篇密封 🌏\r\n' * 30000).encode()
         proof = self.cli('B', *seal, note, *pin, body=self.secret)
-        abandon = ('abandon', attempt, '--key', 'give-up')
+        abandon = ('abandon', attempt, '--retry', 'give-up')
         guard = ('--ciphertext-sha256', proof['ciphertext_sha256'])
 
         # Only the member file travels. No pin or decryption sidecar is available.
@@ -221,7 +221,7 @@ class PrivateBodies(SerialClientCase):
         remote('B', *abandon, body=replacement.read_bytes(), error='idempotency_conflict')
         shutil.copy2(retry_backup, note)
         self.assertEqual(remote('B', *abandon, *guard, body=note.read_bytes()), receipt)
-        remote('A', 'cancel', task, '--version', '2', '--key', 'cancel')
+        remote('A', 'cancel', task, '--version', '2', '--retry', 'cancel')
         self.assertEqual(remote('B', *abandon, *guard, body=note.read_bytes()), receipt)
         for who, available in [('A', 1000), ('B', 1000)]:
             wallet = remote(who, 'wallet')

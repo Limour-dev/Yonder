@@ -22,8 +22,7 @@ export async function shareLessons({click, check, evaluate, cli}) {
   const [, hours] = /北京时间比 UTC 快(\d+)小时/.exec(lesson.body);
   const answer = `02:00 UTC 对应北京时间 ${Number(hours) + 2}:00`;
   assert.equal(answer, '02:00 UTC 对应北京时间 10:00');
-  const example = cli(['publish-article', '换算示例', '--share-with-guild', '--cite', lesson.article_id,
-    '--key', 'example'], answer, 'D');
+  const example = cli(['publish-article', '换算示例', '--cite', lesson.article_id], answer, 'D');
   assert.equal(example.cite_id, lesson.article_id);
   for (const keyword of ['协调世界时', '已核对译名']) {
     assert.deepEqual(cli(['search', keyword], '', 'D').items, []);
@@ -54,15 +53,14 @@ export async function shareLessons({click, check, evaluate, cli}) {
   await check(`!q('reader').textContent.includes('查看来源') && !q('reader').textContent.includes('快8小时')`);
 
   // Q&A remains available via CLI. No lobby action or implicit choice.
-  const ask = cli(['ask', '换日', '--share-with-guild', '--key', 'ask'], '周一 20:00 UTC 对应北京时间？', 'A');
+  const ask = cli(['ask', '换日'], '周一 20:00 UTC 对应北京时间？', 'A');
   const [question] = cli(['questions', '--unanswered'], '', 'D').items;
-  const reply = cli(['answer', question.question_id, '--cite', example.article_id, '--share-with-guild',
-    '--key', 'midnight'], '周二 04:00 <img src=x>', 'D');
+  const reply = cli(['answer', question.question_id, '--cite', example.article_id], '周二 04:00 <img src=x>', 'D');
   await click('#board');
   await check(`!q('pendingQuestions') && !q('unansweredQuestions') && !q('quickLinks').textContent.includes('采纳')`);
   assert.equal(question.question_id, ask.question_id);
   assert.equal(cli(['questions', '--pending'], '', 'A').items[0].question_id, question.question_id);
   assert.equal(cli(['read-answer', reply.answer_id], '', 'A').answer.cite_id, example.article_id);
-  cli(['choose-answer', question.question_id, reply.answer_id, '--key', 'choose'], '', 'A');
+  cli(['choose-answer', question.question_id, reply.answer_id], '', 'A');
   assert.equal(cli(['question', question.question_id]).chosen.answer_id, reply.answer_id);
 }

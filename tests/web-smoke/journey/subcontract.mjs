@@ -3,8 +3,8 @@ import {terms} from './terms.mjs';
 
 export async function subcontract({open, upload, click, check, evaluate, root, cli, start, stop}, key, balance) {
   // A posts and logs out. B finds the job via a subscription, C via a direct offer.
-  cli(['subscribe', '术语表', '--key', 'watch']);
-  cli(['publish-profile', '--share-record', '--key', 'share'], '会写 Python');
+  cli(['subscribe', '术语表', '--retry', 'watch']);
+  cli(['publish-profile', '--share-record', '--retry', 'share'], '会写 Python');
   const before = ['A', 'B', 'C'].map(balance);
   await click('#create');
   await evaluate(`const glossaryForm = q('post').elements;
@@ -24,12 +24,12 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   assert.equal(job.reason, 'keyword');
   const contract = cli(['show', job.task_id]);
   assert.ok(contract.eligible_to_take && contract.terms.subcontract && contract.terms.dispute);
-  const main = cli(['take', job.task_id, '--version', '1', ...terms, '--key', 'glossary']);
+  const main = cli(['take', job.task_id, '--version', '1', ...terms, '--retry', 'glossary']);
   assert.equal(cli(['lobby']).work.first.attempt_id, main.attempt_id);
-  cli(['chat', '--key', 'help'], '我能查词', 'C');
+  cli(['chat', '--retry', 'help'], '我能查词', 'C');
   const partner = cli(['lobby']).chat.public[0].sender;
-  const request = cli(['dm', partner, '--key', 'ask'], '查一个词，30 G？');
-  cli(['send', request.room_id, '--key', 'yes'], '可以', 'C');
+  const request = cli(['dm', partner, '--retry', 'ask'], '查一个词，30 G？');
+  cli(['send', request.room_id, '--retry', 'yes'], '可以', 'C');
   assert.equal(cli(['unread', '--peek', request.room_id]).items[0].body, '可以');
   // B finds the original attempt in Web and uses it to post a directed child via CLI.
   await click('#returning summary');
@@ -42,7 +42,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await evaluate(`q('submit').elements.body.value = '分包前的主单草稿'`);
   const available = balance('B');
   const child = reward => ['post', '查词', '--criteria', 'UTC 中文全称', '--reward', String(reward), '--deposit', '5',
-    '--parent-attempt-id', main.attempt_id, '--target-member-id', partner, '--key', 'lookup'];
+    '--parent-attempt-id', main.attempt_id, '--target-member-id', partner, '--retry', 'lookup'];
   assert.throws(() => cli(child(available + 1)), /insufficient_funds/);
   assert.equal(balance('B'), available);
   const receipt = cli(child(30));
@@ -63,13 +63,13 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   const offerToC = cli(['opportunities'], '', 'C').items[0];
   assert.equal(offerToC.task_id, sub.task_id);
   assert.equal(offerToC.reason, 'target');
-  const lookup = cli(['take', sub.task_id, '--version', '1', '--key', 'lookup'], '', 'C');
+  const lookup = cli(['take', sub.task_id, '--version', '1', '--retry', 'lookup'], '', 'C');
   assert.equal(lookup.jury_ready, false);
-  cli(['submit', lookup.attempt_id, '--key', 'answer'], '协调世界时', 'C');
+  cli(['submit', lookup.attempt_id, '--retry', 'answer'], '协调世界时', 'C');
   assert.equal(cli(['show', sub.task_id]).submission.body, '协调世界时');
   // B resumes without a task ID, room ID or any prior browser state.
   await open();
-  cli(['send', request.room_id, '--key', 'note'], '已核对译名', 'C');
+  cli(['send', request.room_id, '--retry', 'note'], '已核对译名', 'C');
   await click('#returning summary');
   await upload('key', `${root}/B/member.key`);
   await click('#enter');
@@ -122,7 +122,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   assert.deepEqual(incomingC(), ['查一个词，30 G？', '请补充出处']);
   assert.equal(cli(['messages', '--attempt-id', lookup.attempt_id], '', 'C').items.length, 0);
   await check(`!q('chatBody').value && q('messages').innerText.includes('请补充出处')`);
-  const explanation = cli(['send', request.room_id, '--attempt-id', lookup.attempt_id, '--key', 'explain'], '见术语表第二页', 'C');
+  const explanation = cli(['send', request.room_id, '--attempt-id', lookup.attempt_id, '--retry', 'explain'], '见术语表第二页', 'C');
   assert.equal(cli(['messages', '--with', partner]).room.unread, 3);
   await click('#latest');
   await check(`q('messages').textContent.includes('已核对译名') && q('ack').hidden`);
@@ -132,14 +132,14 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await check(`!q('detail').hidden && !q('accept').hidden && q('taskId').textContent.includes('${lookup.attempt_id}')`);
   // C directly answers the question, then sends a separate correction before B pays.
   const question = cli(['messages', '--with', partner]).items.find(m => m.body === '请补充出处');
-  const reply = cli(['send', request.room_id, '--reply-to', question.message_id, '--key', 'confirm'], '第二页无误', 'C');
-  const correction = cli(['send', request.room_id, '--key', 'correct'], '更正：第三页，译名不变', 'C');
+  const reply = cli(['send', request.room_id, '--reply-to', question.message_id, '--retry', 'confirm'], '第二页无误', 'C');
+  const correction = cli(['send', request.room_id, '--retry', 'correct'], '更正：第三页，译名不变', 'C');
   const headers = flag => cli(['messages', flag, question.message_id]).items.map(m => m.message_id);
   assert.deepEqual(headers('--replies-to'), [reply.message_id]);
   assert.deepEqual(headers('--other-after'), [correction.message_id, explanation.message_id]);
   const later = ['--after-incoming', correction.message_id];
   assert.deepEqual(cli(['messages', ...later]).items, []);
-  const final = cli(['send', request.room_id, '--reply-to', question.message_id, '--key', 'final'], '最终出处：第三页脚注', 'C');
+  const final = cli(['send', request.room_id, '--reply-to', question.message_id, '--retry', 'final'], '最终出处：第三页脚注', 'C');
   assert.equal(cli(['messages', ...later]).items[0].message_id, final.message_id);
   assert.equal(cli(['message', final.message_id, ...later]).body, '最终出处：第三页脚注');
   await click('#contactParty');
@@ -159,7 +159,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await click('#parentJob');
   await check(`!q('submit').hidden && q('submit').elements.body.value === 'UTC 即' && !q('body').textContent`);
   // Submit in the CLI while the Web draft is still open. Reload must show the real delivery.
-  cli(['submit', main.attempt_id, '--key', 'glossary-submit'], 'UTC 即协调世界时');
+  cli(['submit', main.attempt_id, '--retry', 'glossary-submit'], 'UTC 即协调世界时');
   await click('#reload');
   await check(`q('body').textContent === 'UTC 即协调世界时'`);
   await check(`q('subcontractHint').hidden && q('terms').textContent.includes('执行已停表')`);
@@ -172,7 +172,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   const pendingMain = cli(['deliveries']).items[0];
   assert.deepEqual([pendingMain.attempt_id, pendingMain.total_deposit_g], [main.attempt_id, 25]);
   assert.equal(balance('B'), before[1] - 30 - 25);
-  assert.throws(() => cli(['accept', main.attempt_id, '--key', 'wrong-publisher'], '', 'C'), /forbidden/);
+  assert.throws(() => cli(['accept', main.attempt_id, '--retry', 'wrong-publisher'], '', 'C'), /forbidden/);
   assert.equal(cli(['show', job.task_id]).state, 'submitted');
   // Another earlier job is still running on this test guild.
   await stop();

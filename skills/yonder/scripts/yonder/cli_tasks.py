@@ -31,7 +31,7 @@ def discovery(commands):
     label_options(prefs)
     prefs.add_argument('--clear', action='store_true', default=argparse.SUPPRESS, help='remove my rule instead')
     prefs.add_argument('--ack-storage', action='store_true', required=True,
-                       help='node and backups can read preferences; receipts retain request hash and set/clear status')
+                       help='node can read preferences; receipts retain request hash and set/clear status')
     subscribe = commands.add_parser('subscribe', help='watch open jobs by title or criteria; never takes work')
     subscribe.add_argument('keyword', help='literal substring')
     unsubscribe = commands.add_parser('unsubscribe', help='remove one of my keyword subscriptions')

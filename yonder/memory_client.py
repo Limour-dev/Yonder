@@ -191,7 +191,7 @@ def journal(action, data, stdin, member, send, home, scope, after_output):
     owner = os.getenv('YONDER_MEMORY_OWNER')
     unavailable = {'error': 'memory_key_unavailable', 'hint': 'check private key path, permissions and format'}
     try:
-        path = journal_key(home, bool(owner)) if owner != '' else None
+        path = journal_key(home) if owner != '' else None
     except (OSError, ValueError):
         return 400, unavailable
     if not waking and path is None:

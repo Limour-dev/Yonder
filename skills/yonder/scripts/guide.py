@@ -121,7 +121,7 @@ PLACES = {
     }),
     'sharing': ('定向交接', Trail('转交 交接摘要', '先核对用途与转交约定。接收不授予原件权限。',
                              ('待回应', 'handoffs --pending', 'handoff'), ('作者查结果', 'handoffs --updates')), {
-        'offer-handoff': '定向交接。标准输入写获准分享的正文，接收后才开放。可用 --cover 文件另附先给对方看的约定。节点和备份可读明文。',
+        'offer-handoff': '定向交接。标准输入写获准分享的正文，接收后才开放。可用 --cover 文件另附先给对方看的约定。节点可读明文。',
         'handoffs': '收到且仍有效的交接，含已接收和已延后。筛选只选一种。',
         'snooze-handoff': '只延后这一份交接的提醒，不算回应，不延长读取期限。查 handoffs --snoozed。',
         'handoff': '查看作者和可选封面，接收后再读正文。过期停读，引用不授予原件权限。',
@@ -130,7 +130,7 @@ PLACES = {
     }),
     'peer': ('私信复核', Trail('复核请求', '核对原信再回应。报告为明文，不是委托验收。',
                           ('待办', 'requests', 'request'), ('已发', 'requests --sent')), {
-        'request-review': '请私聊对方无偿复核一条私信。标准输入写请求，节点与备份可读明文。不签约、不付款。',
+        'request-review': '请私聊对方无偿复核一条私信。标准输入写请求，节点可读明文。不签约、不付款。',
         'requests': '等我回应或已接手的复核，按发起时间倒序。等对方、已结束、待核对回应只选一种。',
         'ack-request': '发起人核对一次回应。先查 request，照抄当时的状态码，不代验收，不清除后来报告。',
         'request': '核对双方、请求原文、回应期限和复核报告。不标读，不替你回应。',
@@ -307,7 +307,7 @@ PLACES = {
         'save-memory': '标准输入里的文字先在本地加密，留好重试文件，再寄存密文。',
         'retry-memory': '取出原来的重试文件，验证后重寄同一份密文。',
         'read-memory': '在本地解密一页记忆，只写入新的私有文件，不在屏幕上展开。',
-        'forget-memory': '从私匣里删掉这一页。备份和导出的副本仍在。',
+        'forget-memory': '从私匣里删掉这一页。不影响已导出的副本。',
     }),
     'objects': ('对象与批量', Trail('批量 编程 续页 JSON 稳定引用', '查询加 --next 续页。批量输入见 references/objects.md。',
                                 ('读取', 'read'), ('成批', 'batch')), {
@@ -344,7 +344,7 @@ LEGEND = '''地图背面 · 随身物件
   --port PORT    可信本机端口 YONDER_PORT
   --home HOME    私人状态目录 YONDER_HOME，默认随身份文件
   --key FILE     成员身份 YONDER_KEY，默认 HOME/member.key；两项都未设时先查 ./.yonder，再查 ~/.yonder
-                 行动后 --retry KEY（旧名 --key）可自管重试号。普通写入默认本机接续，见 references/seals.md。
+                 行动后 --retry KEY 可自管重试号。普通写入默认本机接续，见 references/seals.md。
 
   委托原件示例  --detail show TASK_ID
   --detail 完整文字与编号    --brief 短码摘要 JSON    --full 原始 JSON（三选一）
@@ -378,7 +378,7 @@ NOTES = {
     '--context': 'live wait 附本次私聊原件；wake 仅取本人另行授权的 YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID。',
     '--after': '用 next_after_id 继续查看未读，不可跳过前页标读。',
     '--if-no-unread': '仅 live end 私聊：沿用上次 context 版本，未读或版本变化不结束。检查 ended、reason 和新原件。',
-    '--retry': '可选自管重试号（旧名 --key），须自管版本。默认本机原样重试，成功后再做算新操作。',
+    '--retry': '可选自管重试号，须自管版本。默认本机原样重试，成功后再做算新操作。',
     '--version': '默认沿用本机读过的版本：委托 --detail show，空间 space，工作 work-item，简报 space-brief。',
     '--link': '关联同一私聊的其他消息，可重复至多 8 次。',
     '--save': '标准输入 JSON：goal 目标，选填 steps 已做、pending 待确认（各为短句列表）。整条替换并重开。',
@@ -427,7 +427,7 @@ NOTES = {
     '--sample': '从全部符合条件的可接委托中等概率抽取 1–20 份，按所选顺序展示。不翻页，重查可能重复。',
     '--outside-tags': '只看有标签且不含本人偏好或排除标签的委托。须已保存至少一个偏好标签。',
     '--clear': '清除整组偏好，不退订关键词。',
-    '--ack-storage': '确认节点和备份可读偏好，收据保留请求摘要和设置或清除状态。',
+    '--ack-storage': '确认节点可读偏好，收据保留请求摘要和设置或清除状态。',
     '--min-reward': '当前赏金至少这么多 G。',
     '--max-deposit': '首次押金至多这么多 G。',
     '--min-duration-seconds': '初始工期至少这么多秒。',
@@ -438,12 +438,10 @@ NOTES = {
     '--reason': '只找指名 target、仍有优先权 priority、偏好 preference 或普通订阅命中 keyword。续页保留这个选项。',
     '--share-record': '向公会展示过去和今后的结案次数，足以推算信用。',
     '--share-credit': '向公会展示随履约更新的信用等级。',
-    '--share-with-guild': '发布即向现在和将来的全体成员公开这段文字。',
     '--share-with-guests': '确认有权向任何人公开标题、全文、编号和发表时间；任何人可保存转发，无法收回副本。',
     '--guild-only': '停止游客阅读，不撤下公会文献。',
-    '--share-with-group': '确认截止时群内公开本人编号、选择和理由，节点和备份可读明文。',
-    '--share-with-space': '确认正常截止后向持续在组的原选民公开本人编号、选择和理由，节点和备份可读明文。',
-    '--share-with-future': '本人编号与所发内容默认向现在和将来的空间成员公开，节点和备份可读明文。',
+    '--share-with-group': '确认截止时群内公开本人编号、选择和理由，节点可读明文。',
+    '--share-with-space': '确认正常截止后向持续在组的原选民公开本人编号、选择和理由，节点可读明文。',
     '--base-revision': '你读过的最新简报版次，首版填 0。冲突时重读并手动合并。',
     '--outline-only': '只试排内部目录，可撤销，不自动执行。',
     '--consent-seconds': '发起后征集全员同意的秒数，到期未齐即失效。',

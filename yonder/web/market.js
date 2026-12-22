@@ -16,7 +16,7 @@ async function loadSafety(action, before = 0) {
   $('marketTitle').textContent = tab.textContent;
   $('marketRules').textContent = grants ?
     '代理仅可用自己的身份代提交或从委托人钱包追加指定押金一次。责任与收益不变。授权及执行请用本人 CLI：delegations。' :
-    '举报不会自动处罚。节点和备份可读明文。本人 CLI 用 reports 查举报记录。以下仅列本人的限制，限制期间已有合同仍须履行。';
+    '举报不会自动处罚。节点可读明文。本人 CLI 用 reports 查举报记录。以下仅列本人的限制，限制期间已有合同仍须履行。';
   $('reportMember').hidden = grants;
   $('marketRefresh').onclick = () => run(() => loadSafety(action));
   $('marketMore').hidden = !info.next_before;

@@ -10,7 +10,7 @@
 
 ## 选测验证
 
-- 起始 `python3 -m tests --list` 无改动，`python3 -m tests --domain runner` 20 项通过。提取前后分别执行 `python3 -m tests tests.test_audit tests.test_archive tests.test_backup.BackupPublication tests.test_upgrade tests.test_recovery -j 3`，各 70 项通过。最终 `--domain runner` 24 项通过，变动 Python 文件 `python3 -m pyflakes` 通过；全目录另有 `tests/test_timed.py` 既有未使用导入，本轮未改。
+- 起始 `python3 -m tests --list` 无改动，`python3 -m tests --domain runner` 20 项通过。提取前后分别执行核账、归档和恢复相关测试，各 70 项通过。最终 `--domain runner` 24 项通过，变动 Python 文件 `python3 -m pyflakes` 通过；全目录另有 `tests/test_timed.py` 既有未使用导入，本轮未改。
 - `python3 -B -S -m unittest tests.test_wake_policy` 8 项通过；`python3 -m tests --fast skills/yonder/scripts/residency/policy.py` 14 项通过，仅策略、规则和静态检查，不启动 CLI 或公会。用 `--list` 预览 `library`、`history`、`snapshots` 文件，另查 `--integration` 的 `wait_sources` 和 `--fast` 的 `cli_social`。文献含成员摘要、权限与通知回环，不选整套备份；等待含监听和长轮询，不选整个服务生命周期。
 - 用 unittest 加载串行、并行分片、快速和集成选择，对照 16 个路径的用例 ID 多重集，无重复、无遗漏。以下为部分计数，非耗时基线。
 

@@ -1,6 +1,6 @@
 # 378 · D34 L3h：首帖和回复一次写完，撤文不撤发言
 
-[接续清单](../content-limits.md) · [文献讨论](../../quickstart/library.md#文献讨论) · [离线转换](../../quickstart/recovery.md#开发期数据目录)
+[接续清单](../content-limits.md) · [文献讨论](../../quickstart/library.md#文献讨论)
 
 删除首帖和回复的 4096 字符限制。CLI、随包 Skill 和网页一次发布整条发言。搜索给出命中处原话；Skill 浏览话题只取节选，不再下载长首帖再裁短。凭发言码核对单条，或用 `--detail` 读整页。批注指向原文段落，引用不复制正文，复查不标已读。
 

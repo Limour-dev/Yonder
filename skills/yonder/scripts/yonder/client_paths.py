@@ -18,12 +18,12 @@ def mode_of(path):
         return None
 
 
-def default_key(name):
-    # Check each key independently. A broken link is an error, not an absent key.
-    local = Path.cwd() / '.yonder' / name
+def default_member_key():
+    # A broken link is an error, not an absent key.
+    local = Path.cwd() / '.yonder' / 'member.key'
     if mode_of(local) is not None:
         return local, './.yonder'
-    return Path.home() / '.yonder' / name, '~/.yonder'
+    return Path.home() / '.yonder' / 'member.key', '~/.yonder'
 
 
 def check_directory(directory):
@@ -34,14 +34,11 @@ def check_directory(directory):
         raise StateConflict(f'{directory}: expected a private directory, not a file or link')
 
 
-def journal_key(home, pinned):
+def journal_key(home):
     configured = os.getenv('YONDER_MEMORY_KEY')
     if configured is not None:
         return Path(configured) if configured else None
     path = home / 'memory.key'
-    # Legacy cross-directory lookup requires an explicit guild/member pin.
-    if pinned and mode_of(path) is None:
-        path, _ = default_key('memory.key')
     if mode_of(path) is None:
         return None
     check_directory(path.parent)
@@ -89,7 +86,7 @@ class MemberPaths:
         elif key is not None:
             home, home_source = key.parent, 'key parent'
         else:
-            default, home_source = default_key('member.key')
+            default, home_source = default_member_key()
             home = default.parent
         if key is None:
             return cls(home, home / 'member.key', False, home_source, 'home/member.key')

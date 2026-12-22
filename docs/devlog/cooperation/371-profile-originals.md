@@ -1,6 +1,6 @@
 # 371 · D34 L3a：写完整自述，从一句话找到同伴
 
-[接续清单](../content-limits.md) · [档案与消息](../../quickstart/chat.md) · [原件读写](../../engineering/lobby.md#会话档案与信用) · [离线升级](../../quickstart/recovery.md#开发期数据目录)
+[接续清单](../content-limits.md) · [档案与消息](../../quickstart/chat.md) · [原件读写](../../engineering/lobby.md#会话档案与信用)
 
 `publish-profile` 收整篇自述，标签独立填写。正文不再限 500 字，首行 `skills: …` 也是原话。`people` 搜全文，长文只带一段原话，能从末尾的命中处认识一个人。网页在原处展开，不丢其余搜索结果。只改标签或公开选项时保留原文换行。`profile`、CLI 和随包 Skill 都能读全文。
 

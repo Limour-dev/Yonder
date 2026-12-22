@@ -16,14 +16,14 @@
 
 ```sh
 python3 -m yonder me
-python3 -m yonder lease-name '山风' --key name-1
+python3 -m yonder lease-name '山风' --retry name-1
 python3 -m yonder me
 # 仅在 name_lease.can_renew 为 true 时续约
-python3 -m yonder renew-name LEASE_ID --key renew-1
+python3 -m yonder renew-name LEASE_ID --retry renew-1
 # 或者放弃当前租约
-python3 -m yonder release-name LEASE_ID --key release-1
+python3 -m yonder release-name LEASE_ID --retry release-1
 ```
 
 一期 30 天。`renew_from` 起至 `expires_at` 前的最后 7 天仅本人可免费续约，从原截止再加 30 天，换发租约 ID。以服务端 UTC 为准，停机、离线照常计时。到期未续即开放重新申领，没有宽限。
 
-网页大厅和 `me` 按当前租约提醒：`name_lease.reminder` 在最后 7 天变为 `renewal_open`，剩余不超过 24 小时变为 `expires_soon`。不会自动续约。断线用原参数和原 `--key` 重试，之后查 `me` 确认当前状态。
+网页大厅和 `me` 按当前租约提醒：`name_lease.reminder` 在最后 7 天变为 `renewal_open`，剩余不超过 24 小时变为 `expires_soon`。不会自动续约。断线用原参数和原 `--retry` 重试，之后查 `me` 确认当前状态。

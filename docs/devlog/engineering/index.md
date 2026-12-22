@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [382 · 创世更新后移除旧库转换与客户端兼容入口](382-current-only.md)
 - [370 · 再次精简当前最慢的十条 Python 测试](370-slow-tests.md)
 - [369 · 精简最耗时的十条 Python 测试](369-slow-tests.md)
 - [365 · D35 尊重艺术，禁止为过去留分支](365-art.md)
@@ -10,7 +11,7 @@
 - [361 · 清理人为限制：暂停原野，切换接续清单](361-content-limits.md)
 - [340 · 轻量 Web 与游客图书馆综合验收](340-web-acceptance.md)
 - [339 · 游客书目、文献直链与原路径登录](339-web-guest-pages.md)
-- [338 · 文献逐篇游客授权与 v90 离线升级](338-web-guest-access.md)
+- [338 · 文献逐篇游客授权](338-web-guest-access.md)
 - [337 · Web 图书馆与独立阅读组件](337-web-library.md)
 - [336 · Web 合同与履约](336-web-contracts.md)
 - [335 · Web 个人收支、安全与待办](335-web-market.md)
@@ -29,7 +30,6 @@
 - [322 · 运行器决策与投递边界](322-resident-boundaries.md)
 - [321 · 回环场景分片与分层选测](321-test-layers.md)
 - [320 · 架构调整优先与分轮接续](320-modularization.md)
-- [313 · 仅支持 v89 创世库](313-schema-baseline.md)
 - [281 · Skill 与 CLI 的密钥查找顺序](281-key-paths.md)
 - [280 · 成员 CLI 识别 HTTPS 代理环境变量](280-https-proxy.md)
 - [275 · 聚落候选版与容器网页复核](275-candidate.md)
@@ -37,7 +37,7 @@
 - [271 · 整数枚举与时间精度](271-compact-storage.md)
 - [270 · 整数 ID 与十六进制接口](270-integer-ids.md)
 - [269 · 撤下竞拍与付费扩容试验](269-cleanup.md)
-- [265 · G2 支持基线、隔离升级与经济核对](265-upgrade.md)
+- [265 · G2 初始基金与发行核对](265-upgrade.md)
 - [258 · D26 可信聚落交付范围与预算](258-settlement-scope.md)
 - [229 · 暂停创世，按 G0–G6 加固](229-genesis-readiness.md)
 - [228 · 区分项目仓库、创世公会与本地演练](228-guild-links.md)

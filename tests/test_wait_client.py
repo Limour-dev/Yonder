@@ -25,7 +25,7 @@ class Waiting(SerialClientCase):
         for who in 'BC':
             self.cli('A', 'invite', self.root / who.lower())
             setattr(self, who, self.cli(who, 'join', who, self.root / who.lower())['member_id'])
-        self.room = self.cli('B', 'dm', self.C, '--key', 'hello', body=b'hello')['room_id']
+        self.room = self.cli('B', 'dm', self.C, '--retry', 'hello', body=b'hello')['room_id']
 
     def skill(self, *args):
         return [sys.executable, '-I', '-B', SCRIPTS / 'run.py', '--home', self.root / 'B', *args]
@@ -181,8 +181,8 @@ class Waiting(SerialClientCase):
         self.assertIn('双方重新确认', display)
 
     def test_interrupted_first_wait_resumes_each_source_without_partial_delivery(self):
-        group = self.cli('B', 'group', 'team', self.C, '--key', 'group')['room_id']
-        space = self.cli('B', 'create-space', group, 'team', '--key', 'space')['space_id']
+        group = self.cli('B', 'group', 'team', self.C, '--retry', 'group')['room_id']
+        space = self.cli('B', 'create-space', group, 'team', '--retry', 'space')['space_id']
         args = ['wait', '--room', self.room, '--public', '--room', group, '--space', space]
         # Interrupt exactly when the first long poll would park. The four
         # positions must already be durable, with nothing delivered yet.
@@ -194,11 +194,11 @@ class Waiting(SerialClientCase):
             self.client_command('--home', self.root / 'B', *args, '--timeout', '30')
         with closing(sqlite3.connect(self.root / 'B/wait.sqlite3')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM cursors').fetchone()[0], 4)
-        sent = [self.cli('C', 'send', self.room, '--key', key, body=b'private')['message_id'] for key in ('one', 'two')]
-        self.cli('C', 'chat', '--key', 'chat', body=b'public')
-        self.cli('C', 'send', group, '--key', 'group', body=b'group')
+        sent = [self.cli('C', 'send', self.room, '--retry', key, body=b'private')['message_id'] for key in ('one', 'two')]
+        self.cli('C', 'chat', '--retry', 'chat', body=b'public')
+        self.cli('C', 'send', group, '--retry', 'group', body=b'group')
         note = b'space' * 8000
-        self.cli('B', 'send-space', space, '--version', '1', '--key', 'space-msg', body=note)
+        self.cli('B', 'send-space', space, '--version', '1', '--retry', 'space-msg', body=note)
         item, = self.cli('B', 'space-messages', space)['items']
         self.assertEqual(item['body'].encode(), note)
         self.cli('B', *args, '--room', self.C, '--timeout', '0', error='not_found')
@@ -209,6 +209,6 @@ class Waiting(SerialClientCase):
         self.assertEqual(result['events'][1]['incoming_count'], 2)
         self.assertEqual(self.cli('B', 'wait', '--room', self.room, '--timeout', '0')['events'], [])
         self.assertEqual(self.cli('B', *args, '--timeout', '0')['events'], [])
-        self.cli('C', 'chat', '--key', 'again', body=b'old')
+        self.cli('C', 'chat', '--retry', 'again', body=b'old')
         self.assertEqual(self.cli('B', 'wait', '--public', '--reset', '--timeout', '0')['initialized'], ['public'])
         self.cli('C', 'wait', '--space', space, '--timeout', '0', error='not_found')

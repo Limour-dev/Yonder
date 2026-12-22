@@ -1,15 +1,39 @@
 from base64 import b64encode
 import sqlite3
+from unittest.mock import patch
 
 from tests.guild import GuildTest, NOW, POST, key_hash
-from yonder.common import digest
+from yonder import store
+from yonder.common import DAY_MS, digest
 from yonder.secret_files import invite_code
 from yonder.genesis import initialize
 from yonder.inspection import check_snapshot
 from yonder.store import MAX_G, connect
 
 
+class Issuance(GuildTest):
+    policy = dict(public_fund_g=100000)
+
+    def test_claim_once_and_keep_fractional_income(self):
+        self.now = '2030-01-03T09:04:05.000+00:00'  # 30 hours after joining
+        claim = (self.a, 'claim-ubi', dict(amount_g=10))
+        receipt = self.call(*claim)
+        self.assertEqual(self.call(*claim), receipt)
+        self.assert_assets(self.a, 1010, pending=2, remainder=DAY_MS // 2)
+        self.now = '2030-02-02T03:04:05.000+00:00'
+        self.assert_assets(self.b, 1000, pending=300)
+        self.assert_ledger(102010)
+
+
 class Operations(GuildTest):
+    def test_refuse_unrecognized_database(self):
+        for field, error in (('SCHEMA_VERSION', 'unsupported schema'),
+                             ('CONTRACT_RULES', 'unsupported guild rules'),
+                             ('INCOME_POLICY', 'unsupported guild rules')):
+            with self.subTest(field=field), patch.object(store, field, -1):
+                with self.assertRaisesRegex(ValueError, error):
+                    self.call(self.a, 'me')
+
     def test_evidence_continuation_stops_when_juror_votes(self):
         juror = next(iter(self.add_jury().values()))
         task = self.call(self.a, 'post', POST)['task_id']

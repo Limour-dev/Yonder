@@ -44,7 +44,7 @@ class Restart(SerialClientCase):
     def test_wrong_bounty_reference_blocks_inspection_and_startup_sweep(self):
         self.start_source()
         self.cli('A', 'join', '', self.guild / 'root.invite')
-        post = self.cli('A', 'post-bounty', 'job', '--criteria', 'text', '--reward', '40', '--key', 'post')
+        post = self.cli('A', 'post-bounty', 'job', '--criteria', 'text', '--reward', '40', '--retry', 'post')
         self.stop()
         self.assertEqual(self.inspect(self.guild)['bounty_timers']['due_count'], 1)
         with store.connect(self.guild) as db:
@@ -82,7 +82,7 @@ class Restart(SerialClientCase):
         options = ('--rpc-home', node, '--rpc-fingerprint', fp)
         self.start_source(*options)
         member = self.remote('join', '', self.guild / 'root.invite')
-        args = ('post-bounty', 'job', '--criteria', 'text', '--reward', '70', '--key', 'post')
+        args = ('post-bounty', 'job', '--criteria', 'text', '--reward', '70', '--retry', 'post')
         receipt = self.remote(*args)
         self.stop()
         before = self.inspect(self.guild)

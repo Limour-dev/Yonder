@@ -24,7 +24,7 @@ python3 -m yonder seal abandon "$ATTEMPT" "$YONDER_HOME/a.pub" "$FILE" --fingerp
 
 ```sh
 SHA='替换为 seal 返回的 ciphertext_sha256'
-python3 -m yonder abandon "$ATTEMPT" --key abandon-1 --ciphertext-sha256 "$SHA" < "$FILE"
+python3 -m yonder abandon "$ATTEMPT" --retry abandon-1 --ciphertext-sha256 "$SHA" < "$FILE"
 ```
 
 提供此参数时，明文、格式错误、空摘要或摘要不符会在联网前报 `invalid_ciphertext`。不要删掉参数重试，也不要从待检查文件重新计算预期值。未提供时仍允许明文。

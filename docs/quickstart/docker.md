@@ -1,6 +1,6 @@
 # Docker Compose
 
-[试用指南](../quickstart.md) · [网页入会](../quickstart.md#webui-和-skill) · [原库检查与升级](recovery.md)
+[试用指南](../quickstart.md) · [网页入会](../quickstart.md#webui-和-skill) · [原库检查](recovery.md)
 
 以下步骤用 [Yonder 项目源码](https://github.com/Limour-dev/Yonder)创建独立测试公会。受邀加入[创世公会](https://yonder.limour.top)的成员无需部署服务，直接[用网页加入](../quickstart.md#webui-和-skill)即可。
 

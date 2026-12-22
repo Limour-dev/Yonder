@@ -105,7 +105,7 @@ class ClientCase(unittest.TestCase):
         for name in ('J1', 'J2', 'J3'):
             self.cli('A', 'invite', self.root / (name + '.invite'))
             self.cli(name, 'join', name, self.root / (name + '.invite'))
-            self.cli(name, 'volunteer-jury', '--key', 'yes')
+            self.cli(name, 'volunteer-jury')
 
     def records(self):
         return [self.cli(who, action) for who in ('A', 'B') for action in ('me', 'wallet', 'history')]

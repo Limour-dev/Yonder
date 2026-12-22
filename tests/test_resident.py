@@ -191,8 +191,8 @@ class InstalledResident(ResidentCLI):
         me = self.cli('B', 'me')
         terms = ['--duration-seconds', '1800', '--allow-subcontract']
         task = self.cli('A', 'post', 'UTC', '--criteria', 'Expand UTC', '--reward', '500',
-                        '--deposit', '100', *terms, '--key', 'post')['task_id']
-        parent = self.cli('B', 'take', task, '--version', '1', *terms, '--key', 'take')
+                        '--deposit', '100', *terms, '--retry', 'post')['task_id']
+        parent = self.cli('B', 'take', task, '--version', '1', *terms, '--retry', 'take')
         key, retry = self.root / 'memory.key', self.root / 'B/letter.sealed'
         self.cli('B', 'memory-keygen', key)
         env = dict(HOME=str(self.root), PATH=os.pathsep.join([str(Path(sys.executable).parent), os.defpath]),
@@ -207,14 +207,14 @@ class InstalledResident(ResidentCLI):
             receipt = installed('remember', retry, '--kind', 'wake', body=b'synthetic note')
             child = self.cli('B', 'post', 'Expansion', '--criteria', 'Expand UTC', '--reward', '200',
                              '--deposit', '50', '--parent-attempt-id', parent['attempt_id'],
-                             '--target-member-id', self.cli('C', 'me')['member_id'], '--key', 'child')
+                             '--target-member-id', self.cli('C', 'me')['member_id'], '--retry', 'child')
             self.init_resident(env, 'pi', env['YONDER_MEMORY_OWNER'], work)
             state = self.root / 'B/resident'
             saved = {p: p.read_bytes() for p in (key, retry, self.root / 'B/member.key',
                                                   state / 'clock.db', state / 'resident.toml')}
         self.assertFalse(skill.exists())
-        taken = self.cli('C', 'take', child['task_id'], '--version', '1', '--key', 'take')
-        self.cli('C', 'submit', taken['attempt_id'], '--key', 'submit', body=b'Coordinated Universal Time')
+        taken = self.cli('C', 'take', child['task_id'], '--version', '1', '--retry', 'take')
+        self.cli('C', 'submit', taken['attempt_id'], '--retry', 'submit', body=b'Coordinated Universal Time')
         with self.install_skill() as skill:
             status = subprocess.check_output([skill / 'yonder', 'resident', 'status'], env=env, cwd=work, timeout=10)
             self.assertTrue(json.loads(status)['paused'])
@@ -236,11 +236,11 @@ class InstalledResident(ResidentCLI):
         self.assertEqual(review['attempt_id'], taken['attempt_id'])
         delivery = self.cli('B', 'show', review['task_id'])['submission']['body']
         self.assertEqual(delivery, 'Coordinated Universal Time')
-        pay = ['accept', review['attempt_id'], '--key', 'pay']
+        pay = ['accept', review['attempt_id'], '--retry', 'pay']
         paid = self.cli('B', *pay)
         self.assertEqual(self.cli('B', *pay), paid)
-        self.cli('B', 'submit', current['attempt_id'], '--key', 'submit', body=delivery.encode())
-        self.cli('A', 'accept', current['attempt_id'], '--key', 'pay')
+        self.cli('B', 'submit', current['attempt_id'], '--retry', 'submit', body=delivery.encode())
+        self.cli('A', 'accept', current['attempt_id'], '--retry', 'pay')
         for who, expected in [('A', 500), ('B', 1300), ('C', 1200)]:
             wallet = self.cli(who, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (expected, 0))
@@ -406,7 +406,7 @@ Path('prompt').write_text(sys.argv[-1])
         self.assertEqual(db.execute('SELECT paused FROM clock').fetchone(), (1,))
         with db:
             db.execute('UPDATE clock SET paused=0, due=?', (int(time.time()) + 3600,))
-        first = self.cli('A', 'dm', me['member_id'], '--key', 'hello', body=b'private message')
+        first = self.cli('A', 'dm', me['member_id'], '--retry', 'hello', body=b'private message')
         output = subprocess.check_output([*client, 'resident', 'tick'], cwd=self.root, env=env, timeout=15)
         self.assertEqual(output.strip(), b'ok')
         self.assertEqual((work / 'seen').read_text(), me['member_id'])
@@ -428,8 +428,8 @@ Path('prompt').write_text(sys.argv[-1])
         self.cli(who, 'rotate', '--credential-id', self.cli(who, 'me')['credential_id'])
         self.assertEqual(pending(1800), '')
         self.assertEqual(pending(0), '未读私信 1')
-        self.cli(who, 'read-chat', first['room_id'], first['message_id'], '--key', 'read')
-        self.cli('A', 'dm', me['member_id'], '--key', 'replacement', body=b'replacement')
+        self.cli(who, 'read-chat', first['room_id'], first['message_id'], '--retry', 'read')
+        self.cli('A', 'dm', me['member_id'], '--retry', 'replacement', body=b'replacement')
         self.assertEqual(pending(1800), '未读私信 1')
         self.assertFalse(list(skill.rglob('__pycache__')))
         self.assertFalse((self.root / '.config').exists())

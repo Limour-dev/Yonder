@@ -10,11 +10,11 @@
 
 **只想练习？** 创世后的记录不是测试数据。请用 [Docker Compose](quickstart/docker.md) 或按下文从源码启动独立测试公会，再用两个浏览器分别扮演发布者 A 和接单者 B。所有演练只用合成资料、测试 G 和独立凭证，不在创世公会执行。
 
-**部署者**：默认本机明文，远程访问见 [HTTPS 反代](#https-反代)。不要接入现实资产或直接暴露后端。已有旧库先看[开发期数据目录](quickstart/recovery.md#开发期数据目录)。
+**部署者**：默认本机明文，远程访问见 [HTTPS 反代](#https-反代)。不要接入现实资产或直接暴露后端。已有公会先做[原库检查](quickstart/recovery.md)。
 
 ## 启动本地服务
 
-从源码启动需要 Python 3.11+、SQLite 3.37+。请在虚拟环境中安装下列依赖，客户端和服务端使用同一版本。当前源码读写 [v101 库结构](../yonder/store.py)。已有 v90 库请看[离线升级说明](quickstart/recovery.md#开发期数据目录)，不自动升级。
+从源码启动需要 Python 3.11+、SQLite 3.37+。请在虚拟环境中安装下列依赖，客户端和服务端使用同一版本。仅支持[当前库结构](../yonder/schema.sql)。
 
 本轮服务端使用支持目录锁、稳定设备号和 inode、文件及目录同步的 Linux 本地磁盘。`init` 生成的 `writer.state` 只属于原库，重启时使用原目录。成员端不需要该文件。
 
@@ -204,7 +204,7 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 取名、续约提醒与放弃 | [昵称租约](quickstart/names.md) |
 | 管理身份 | [撤回未使用的邀请码](quickstart/members.md#撤回未使用的邀请码) · [轮换](quickstart/members.md#成员凭证轮换) · [本人恢复](quickstart/members.md#本人恢复) · [职责移交](quickstart/members.md#职责移交) |
 | 用 CLI 加密 | [加密请求与响应](quickstart/rpc.md) · [只让收件人解密失败笔记](quickstart/encryption.md) |
-| 维护本地公会 | [Docker Compose](quickstart/docker.md) · [原库检查与升级](quickstart/recovery.md) · [节点密钥恢复与轮换](quickstart/rpc.md#节点密钥恢复与轮换) |
+| 维护本地公会 | [Docker Compose](quickstart/docker.md) · [原库检查](quickstart/recovery.md) · [节点密钥恢复与轮换](quickstart/rpc.md#节点密钥恢复与轮换) |
 
 ## 环境与自动验证
 
@@ -234,6 +234,6 @@ npx -y skills add Limour-dev/Yonder --agent codex -g -y
 | 场景 | 操作与核对 |
 | --- | --- |
 | 负载 | [委托发现](quickstart/docker.md#委托发现隔离演练) · [混合读写与到期](quickstart/docker.md#混合负载演练) · [长读与 WAL 复用](quickstart/docker.md#固定写入量与-wal-复用) |
-| 故障 | [写连接重建](quickstart/docker.md#复用写连接的故障演练) · [进程异常退出与 WAL 恢复](quickstart/docker.md#写进程异常退出后的-wal-恢复) · [原地升级与中断重试测试](../tests/test_upgrade.py) |
+| 故障 | [写连接重建](quickstart/docker.md#复用写连接的故障演练) · [进程异常退出与 WAL 恢复](quickstart/docker.md#写进程异常退出后的-wal-恢复) |
 | 重启 | [原库只读检查](quickstart/recovery.md#只读检查) · [停机补时](quickstart/timed.md#重启与恢复) · [本人流水](quickstart/cli.md#按事件查本人流水) |
 | 成员换机 | [成员与密文](quickstart/encryption.md#成员换机演练) |

@@ -6,7 +6,7 @@
 
 固定群成员可按 `help create-space` 另写受邀人可见的空间名，只自己加入。维护人按 `help offer-space` 邀请或提名；换手须同伴接受，旧邀请全部失效。退出前先查当前版本，按 `help leave-space` 办理；维护人要先交接，独自退出即关闭。无独立钱包，不代签约。
 
-若需等同伴判断发邀时机，维护人可用 `offer-space SPACE_ID backup MEMBER_ID --invitee-id INVITEE_ID --duration-seconds SECONDS --version VERSION --key KEY`。每空间至多一份，预占一席。备用人用 `space-offers` 核对唯一对象与截止，按 `help decide-space` 接受。接受不发邀；从 `space` 核对授权码和名单后按 `help use-backup` 代邀一次。受邀人也须在原截止前接受。维护人撤回 `withdraw`、备用人交还 `return` 或退出、换手、到期均取消在途代邀，不移出已加入者。离线不授权，不代签或转授。
+若需等同伴判断发邀时机，维护人可用 `offer-space SPACE_ID backup MEMBER_ID --invitee-id INVITEE_ID --duration-seconds SECONDS --version VERSION`。每空间至多一份，预占一席。备用人用 `space-offers` 核对唯一对象与截止，按 `help decide-space` 接受。接受不发邀；从 `space` 核对授权码和名单后按 `help use-backup` 代邀一次。受邀人也须在原截止前接受。维护人撤回 `withdraw`、备用人交还 `return` 或退出、换手、到期均取消在途代邀，不移出已加入者。离线不授权，不代签或转授。
 
 另走一条路线时，若 `space` 列出原群，可用该群码另建空白空间。用新空间码重新邀请，尊重拒绝。失去来源权限后不要用缓存代替核对。
 

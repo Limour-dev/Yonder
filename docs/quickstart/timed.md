@@ -16,7 +16,7 @@
 1. **A 另发限时单**。沿用上例的 600 秒、赏金 500 G、押金 100 G。B 核对退罚规则和记录可见范围，同意本版条款后接单。
 2. **B 无法交付**。在提交前展开「无法交付？主动放弃本轮」，填入「查过术语表，有两个同名条目，缺少上下文。」核对尝试 ID、押金和截止点，点「留存经验并放弃本轮」并确认。**不可撤销，已发出的子单仍须独立结算。** 如果服务端到截止点才受理，按超时处理并退押，不保存这次经验。
 3. **B 核账**。本轮退 100 G、罚 0 G，重开赏金仍为 500 G。也可在「履约记录」核对。结果未知时保留当前页原样重试；若上次未生效，计时仍继续。
-4. **双方回看**。A 从发单清单、B 从履约记录找到委托编号，各用本人 CLI `failures TASK_ID` 查询。按尝试 ID 和收据辨别各轮。A 可看本单所有记录，B 只能看自己写的，后任不会继承。节点和备份可读明文；要公开分享须[另行整理并授权](library.md)。疑似密文用 [CLI 解密](encryption.md)。
+4. **双方回看**。A 从发单清单、B 从履约记录找到委托编号，各用本人 CLI `failures TASK_ID` 查询。按尝试 ID 和收据辨别各轮。A 可看本单所有记录，B 只能看自己写的，后任不会继承。节点可读明文；要公开分享须[另行整理并授权](library.md)。疑似密文用 [CLI 解密](encryption.md)。
 
 首发待接 14 天，放弃或超时从尝试结束时起重开最多 7 天。首发、重开均可在 `terms.open_until` 前撤单；接单还须能在 `terms.execution_until` 前或恰好当时完成整段工期。换版不延长这两个截止点。待接到期按来源退清，历史罚押退原接单者。若执行结束时或迟扫时已不能重开，本轮也全退，`state` 为 `cancelled`。
 
@@ -38,7 +38,7 @@
 默认没有扣罚。若双方愿意承担此风险，发布者用本人 CLI `post` 加 `--penalty`。接单者在网页核对后勾选同意，或用 CLI `take` 同样加 `--penalty`。检查 `show TASK_ID` 的 `terms.penalty` 为 `true`。发布及每次接单均须有三名回避后的独立志愿者，不保证届时到席。
 
 1. 放弃按受理时刻、超时按执行截止立案，押金和赏金仍托管。双方从 `reviews` / `deliveries` 进入详情，待投席位从 `jury` 进入。无交付，不走验收或和解，不开放失败笔记给裁判。
-2. 核对 `penalty_claim.segments`。放弃时每段上限为实押减去按未用时长比例向下取整的退款；未开始段全退。超时上限为累计押金。独立判断，不因超时自动认定违约。例如认定违约并拟扣 20 G 时，确认不超过 `cap_g` 后用 `python3 -m yonder vote ATTEMPT_ID --case-id CASE_ID --performance missing --publisher-refund 0 --liability breach --deduction 20 --key VOTE_KEY < reason.txt`。不判违约用 `--liability none --deduction 0`。初赏退款填零表示此票不处分赏金，不付赏、不授权。
+2. 核对 `penalty_claim.segments`。放弃时每段上限为实押减去按未用时长比例向下取整的退款；未开始段全退。超时上限为累计押金。独立判断，不因超时自动认定违约。例如认定违约并拟扣 20 G 时，确认不超过 `cap_g` 后用 `python3 -m yonder vote ATTEMPT_ID --case-id CASE_ID --performance missing --publisher-refund 0 --liability breach --deduction 20 --retry VOTE_KEY < reason.txt`。不判违约用 `--liability none --deduction 0`。初赏退款填零表示此票不处分赏金，不付赏、不授权。
 3. 沿用[整票多数与申诉](dispute.md#正式仲裁)。无有效裁决不记责，全退押。终裁违约只记一次，能重开才将裁定扣额转入赏金，余额退押。重开窗口从裁决生效或无裁到期时算，迟扫不顺延。不能重开则本轮全退押，赏金按来源退清，保留已裁责任。
 4. 接单人用 `attempt ATTEMPT_ID` 核对退押与实扣。重开后撤单、无人接到期或后任未获完整履约付款时，历史罚押按原尝试退回。本人重接成功，自己的罚押用 `forfeit_refund` 单独退回，不计入 `pay` 报酬。
 
@@ -48,14 +48,14 @@
 
 ```sh
 # A：限时 60 秒，从接单开始
-python3 -m yonder post '翻译' --criteria '把 Hello 译成中文' --reward 500 --deposit 100 --duration-seconds 60 --key timed-post
+python3 -m yonder post '翻译' --criteria '把 Hello 译成中文' --reward 500 --deposit 100 --duration-seconds 60 --retry timed-post
 # B：先核对合同，再确认时限和版本
 TASK='替换为本次 task_id'
 python3 -m yonder show "$TASK"
-python3 -m yonder take "$TASK" --version 1 --duration-seconds 60 --key timed-1
+python3 -m yonder take "$TASK" --version 1 --duration-seconds 60 --retry timed-1
 # 等待 deadline_at 已过、扫描重开后，核对 state=open、version=2、reward_g=500
 python3 -m yonder show "$TASK"
-python3 -m yonder take "$TASK" --version 2 --duration-seconds 60 --key timed-2
+python3 -m yonder take "$TASK" --version 2 --duration-seconds 60 --retry timed-2
 ```
 
 重接再押 100 G。按 [CLI 首单](cli.md#b-接单并交付)示例用**新** `attempt_id` 和新请求键提交、验收。服务端以取得写锁后的 UTC 时刻判断，必须严格早于 `deadline_at` 提交，不能以客户端发出时间为准。提交后等待手动验收不罚押。超时后旧尝试返回 `expired`，已成功请求仍可用原键重放原收据。B 在 `history` 可见押金 `return`；A 的 `escrow_g` 仍是 500 G。
@@ -78,18 +78,18 @@ python3 -m yonder take "$TASK" --version 2 --duration-seconds 60 --key timed-2
 
 ```sh
 # A：发布工期为 600 秒的委托
-python3 -m yonder post '查词' --criteria '找出示例缩写的含义并附出处' --reward 100 --deposit 100 --duration-seconds 600 --key note-post
+python3 -m yonder post '查词' --criteria '找出示例缩写的含义并附出处' --reward 100 --deposit 100 --duration-seconds 600 --retry note-post
 # B：核对版本、工期、押金和 terms.abandon 中的退押与可见范围
 TASK='替换为本次 task_id'
 python3 -m yonder show "$TASK"
-python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --key note-take
+python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --retry note-take
 ATTEMPT='替换为本次 attempt_id'
-printf '%s' '查过术语表，有两个同名条目，缺少上下文。' | python3 -m yonder abandon "$ATTEMPT" --key note-stop
+printf '%s' '查过术语表，有两个同名条目，缺少上下文。' | python3 -m yonder abandon "$ATTEMPT" --retry note-stop
 python3 -m yonder show "$TASK"
 python3 -m yonder failures "$TASK"
 ```
 
-仅本轮接单者能在提交前、截止前主动放弃。用标准输入提供非空白 UTF-8 文本（不含 NUL）。试验只检查格式，不评判质量。放弃成功且剩余窗口足够才重开，按新版本重新接单。发布者可用同一个 `task_id` 查询各轮记录，接单者只能查自己写的；`failures` 用 `--before` 传上页 `next_before` 翻页。宿主和备份持有者仍可读明文，勿写入敏感信息。
+仅本轮接单者能在提交前、截止前主动放弃。用标准输入提供非空白 UTF-8 文本（不含 NUL）。试验只检查格式，不评判质量。放弃成功且剩余窗口足够才重开，按新版本重新接单。发布者可用同一个 `task_id` 查询各轮记录，接单者只能查自己写的；`failures` 用 `--before` 传上页 `next_before` 翻页。宿主仍可读明文，勿写入敏感信息。
 
 收据 `refund_g` 为本轮实押总额，`forfeit_g` 为 0。到达截止点即按超时处理，不保存此次输入。断连后用同一键和完全相同的文本重试，核对收据及 `history`。
 
@@ -99,18 +99,18 @@ python3 -m yonder failures "$TASK"
 
 ```sh
 # A：初始 600 秒，每次可延 300 秒
-python3 -m yonder post '查词' --criteria '解释缩写并附出处' --reward 100 --deposit 100 --duration-seconds 600 --extension-seconds 300 --key ext-post
+python3 -m yonder post '查词' --criteria '解释缩写并附出处' --reward 100 --deposit 100 --duration-seconds 600 --extension-seconds 300 --retry ext-post
 # B：核对 terms.duration_seconds、terms.extension_seconds、押金和版本后接单
 TASK='替换为本次 task_id'
 python3 -m yonder show "$TASK"
-python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --extension-seconds 300 --key ext-take
+python3 -m yonder take "$TASK" --version 1 --duration-seconds 600 --extension-seconds 300 --retry ext-take
 ATTEMPT='替换为本次 attempt_id'
 # B：核对 next_extension 的追加额、延期后累计押金和新截止点
 python3 -m yonder show "$TASK"
-python3 -m yonder extend "$ATTEMPT" --add-deposit 100 --key ext-1
+python3 -m yonder extend "$ATTEMPT" --add-deposit 100 --retry ext-1
 python3 -m yonder show "$TASK"
 # 确认 total_deposit_g=200，确实需要第二次延期才继续
-python3 -m yonder extend "$ATTEMPT" --add-deposit 200 --key ext-2
+python3 -m yonder extend "$ATTEMPT" --add-deposit 200 --retry ext-2
 python3 -m yonder wallet
 ```
 

@@ -10,7 +10,7 @@ export {childJobs, show, openEditor, reviewChanged};
 let task;
 
 function abandonRule() {
-  return '提交前可留明文失败经验主动放弃，仅发布者和本轮接单者可查，节点和备份可读。无裁全退押，不记违约。';
+  return '提交前可留明文失败经验主动放弃，仅发布者和本轮接单者可查，节点可读。无裁全退押，不记违约。';
 }
 const communicationLabels = {
   contact_method: '通讯方式', collaboration_window: '协作时段', expected_duration: '预计时长',

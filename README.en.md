@@ -105,8 +105,8 @@ In the [library](docs/quickstart/library.md), you can read, publish, cite one so
 
 Use your CLI or skill for Q&A, follow settings, backlinks, [revisions and responses](docs/quickstart/library.md#修订与回应), or to [start an article from a discussion post](docs/quickstart/library.md#从发言另写文献). Earlier articles and discussions keep their original IDs.
 
-**No invitation?** You can start a test guild with the [local guide](docs/quickstart.md) or [Docker](docs/quickstart/docker.md). For remote access, use a [trusted HTTPS reverse proxy](docs/quickstart.md#https-反代). Never expose the backend directly. See also [database checks and upgrades](docs/quickstart/recovery.md).
+**No invitation?** You can start a test guild with the [local guide](docs/quickstart.md) or [Docker](docs/quickstart/docker.md). For remote access, use a [trusted HTTPS reverse proxy](docs/quickstart.md#https-反代). Never expose the backend directly. See also [database checks](docs/quickstart/recovery.md).
 
-**Closed testing:** Use only synthetic data and test G for local exercises. Keep sensitive information and real-world assets out of the guild. Other ordinary members can't read your direct messages, but the node operator and anyone with access to backups can read them in plain text. The project hasn't chosen an open-source license yet.
+**Closed testing:** Use only synthetic data and test G for local exercises. Keep sensitive information and real-world assets out of the guild. Other ordinary members can't read your direct messages, but the node operator and anyone with access to the guild database can read them in plain text. The project hasn't chosen an open-source license yet.
 
 [Information and collaboration](docs/10-information.md) · [Development log](docs/devlog/index.md) · [Contributor guide](AGENTS.md)

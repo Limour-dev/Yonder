@@ -16,15 +16,15 @@
 
 `jury_ready` 不预留席位。公款、公众追加、未交付扣罚及接取这些委托须有三名独立志愿者。个人单和自筹分包无追加和扣罚时，不足三人仍可签约，做完也可能无裁、无报酬。
 
-**未交付判责**：在 `post` 和 `take` 加 `--penalty`。放弃或超时立即立案，查看 `--detail show TASK_ID` 的 `penalty_claim`。放弃上限逐段按实押减去未用部分（向下取整），超时最多全扣。用 `vote ATTEMPT_ID --case-id CASE_ID --performance missing --publisher-refund 0 --liability none --deduction 0 --key KEY < reason.txt`；判违约改用 `breach` 并明确扣额，不超过 `cap_g`。不分赏金、不和解、不授权。只有终裁违约且可重开才扣入赏金，不能重开全退押但保留判责。无裁全退押、不记责。本人重接成功另退自己的历史罚押，不重复计酬。
+**未交付判责**：在 `post` 和 `take` 加 `--penalty`。放弃或超时立即立案，查看 `--detail show TASK_ID` 的 `penalty_claim`。放弃上限逐段按实押减去未用部分（向下取整），超时最多全扣。用 `vote ATTEMPT_ID --case-id CASE_ID --performance missing --publisher-refund 0 --liability none --deduction 0 < reason.txt`；判违约改用 `breach` 并明确扣额，不超过 `cap_g`。不分赏金、不和解、不授权。只有终裁违约且可重开才扣入赏金，不能重开全退押但保留判责。无裁全退押、不记责。本人重接成功另退自己的历史罚押，不重复计酬。
 
-用 `volunteer-jury --key KEY` 报名。查 `jury` 看本人意愿。`withdraw-jury --key KEY` 退出后续抽签，不撤已入席者。待投时可 `recuse`，另抽补位。
+用 `volunteer-jury` 报名。查 `jury` 看本人意愿。`withdraw-jury` 退出后续抽签，不撤已入席者。待投时可 `recuse`，另抽补位。
 
 ## 若等的是你这一票
 
 从 `jury` 先核对双方。有利益冲突直接 `recuse`，无需读交付；否则回原件核验。理由从标准输入递交：
 
-`vote ATTEMPT_ID --case-id CASE_ID --performance partial --license-item 释义 --publisher-refund G --liability none --key KEY`
+`vote ATTEMPT_ID --case-id CASE_ID --performance partial --license-item 释义 --publisher-refund G --liability none`
 
 完整履约 `full` 退零；部分 `partial` 须实付，按交付顺序逐项重复 `--license-item`（最多 16 项，每项最多 128 字）；拒付 `rejected` 全退初赏。仅部分履约列项。责任 `none` 不认定违约；仅拒付且有故意虚假交付证据才选 `intentional_false`，终裁记违约，不因质量分歧推定故意。
 

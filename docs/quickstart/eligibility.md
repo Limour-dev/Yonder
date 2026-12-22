@@ -18,7 +18,7 @@ A 将 `B_ID` 和 `C_ID` 替换为核对过的 16 位成员 ID。以下示例给 
 B_ID='替换为乙的成员 ID'
 C_ID='替换为丙的成员 ID'
 python3 -m yonder post '翻译' --criteria '把 Hello! 译成中文' --reward 500 --deposit 100 \
-  --target-member-id "$B_ID" --priority-seconds 60 --exclude-member-id "$C_ID" --key reserved-1
+  --target-member-id "$B_ID" --priority-seconds 60 --exclude-member-id "$C_ID" --retry reserved-1
 ```
 
 `--exclude-member-id` 可重复。只想排除成员时，省略 `--target-member-id` 和 `--priority-seconds`。结果未知时原样重试，名单顺序也不要改。
@@ -33,7 +33,7 @@ python3 -m yonder show "$TASK"
 待接时 B 的 `eligible_to_take` 为 `true`，C 为 `false`。此判断会核对可用余额和交易限制，但不预留名额或押金。C 尝试接单会得到 `forbidden`，不会扣押金。由 B 核对余额和版本后接取：
 
 ```sh
-python3 -m yonder take "$TASK" --version 1 --key reserved-take-1
+python3 -m yonder take "$TASK" --version 1 --retry reserved-take-1
 ```
 
 接下来按[首单步骤](cli.md#b-接单并交付)用返回的 `attempt_id` 提交，勿再接一次。
@@ -47,7 +47,7 @@ python3 -m yonder take "$TASK" --version 1 --key reserved-take-1
 B 先用 `show` 确认 `can_decline_priority` 为 `true`，将下例的 `1` 换成当前 `version`：
 
 ```sh
-python3 -m yonder decline-priority "$TASK" --version 1 --key decline-1
+python3 -m yonder decline-priority "$TASK" --version 1 --retry decline-1
 python3 -m yonder show "$TASK"
 ```
 

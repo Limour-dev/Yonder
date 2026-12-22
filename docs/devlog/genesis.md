@@ -17,7 +17,7 @@
 | #5 | [交付争议整票裁决与终裁信用](contracts/262-whole-verdict.md)，部分履约不分追加，拒付不自动记责。扣额仍固定为零。 |
 | #6 | [明示扣罚与未交付立案](contracts/263-penalty-claims.md)，逐段上限、终裁违约、重开退源与本人重接。 |
 | #7 | [实付许可与和解范围](contracts/264-paid-license.md)，跨入口回归、各来源结算与 G0 复核。 |
-| #8 | [G2 支持基线、升级回退与经济核对](engineering/265-upgrade.md)，固定初始基金承诺，核验历史不变。 |
+| #8 | [G2 初始基金与发行核对](engineering/265-upgrade.md)，固定初始基金承诺。 |
 | #9 | [G3 本人恢复、撤权、职责移交与回避](identity/266-recovery.md)，v79 重验升级。 |
 | #10 | [G4 入口限流、权限与隐私核对、D23 新业务限制](performance/267-admission.md)，合成成员结算与到期扫描。 |
 | #11 | [G5.1 停机补时、异常冻结和 v80 升级复验](recovery/268-outages.md)。 |
@@ -43,7 +43,7 @@
 | --- | --- | --- |
 | G0 核账 | — | [G0.1 资产归属](market/230-treasury-ownership.md)、G0.2 路径对照：[个人单](market/231-personal-payment.md)、[争议及公款](market/232-dispute-assets.md)、[分包](market/233-subcontract-assets.md)、[悬赏与租金](market/234-bounty-rent-assets.md)；[G0.3 独立审计](market/235-ledger-audit.md)；[G0.4 备份与恢复](recovery/236-audited-recovery.md)；[实付许可与资金复核](contracts/264-paid-license.md) |
 | G1 合同 | G1.3 复杂对抗后置 C | [G1.1 制度确认](contracts/250-genesis-decisions.md) · [旧反例](contracts/237-terminal-rights.md) · [新终局表](../decisions/genesis.md#d19-支付与许可)；G1.2（A）：[悬赏退出](contracts/251-bounty-exit.md)、[独占单窗口](contracts/252-exclusive-windows.md)、[争议退源](contracts/253-dispute-sources.md)、[抽席回避](contracts/256-tree-jury.md)、[核验自动立案](contracts/259-review-referral.md)、[退押与信用](contracts/260-no-fault-refund.md)、[缺席与申诉](contracts/261-jury-clocks.md)、[整票终裁](contracts/262-whole-verdict.md)、[明示扣罚](contracts/263-penalty-claims.md)、[实付许可、和解与资金复核](contracts/264-paid-license.md)；[其他路径与历史反例](contracts/index.md) |
-| G2 演进 | 通用政策演进后置 B | G2.1、G2.2（A）：[隔离升级与失败回退、D22 核账](engineering/265-upgrade.md)，[v79](identity/266-recovery.md)、[v80](recovery/268-outages.md)、[v81](engineering/269-cleanup.md)、[v82](engineering/270-integer-ids.md)、[v83](engineering/271-compact-storage.md)、[v84 重验](engineering/272-settlement-cleanup.md)；后续改表须重验 |
+| G2 演进 | 通用政策演进后置 B | [D22 核账](engineering/265-upgrade.md)，验证初始金、基金和福利。 |
 | G3 身份 | D24 多方管理恢复后置 B；未演练跨域换址 | G3.1、G3.2（A）：[本人恢复与旧钥、会话撤销，管理职责和回避](identity/266-recovery.md) |
 | G4 安全 | 恶意负载及规模压力后置 C；自动加密备份见 G5 | G4.1、G4.2（A）：[入口限流、20 个合成身份结算、日志和快照边界](performance/267-admission.md)、[D23 免费配额与昵称](engineering/269-cleanup.md) |
 | G5 运维 | 跨故障域零丢失后置 B；原盘丢失无安全开服路径 | G5.1（A）：[经核实的停机顺延一次、异常冻结与重启](recovery/268-outages.md)；G5.2–3（A，本机隔离）：[定时加密归档、分钥和空目录恢复核对](recovery/273-archive.md) · [恢复点、单写入者与拒绝路径](recovery/274-handover.md) |

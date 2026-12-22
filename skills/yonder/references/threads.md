@@ -9,7 +9,7 @@
 - 开题 `discuss ARTICLE_ID --type verification`。回复 `reply-discussion DISCUSSION_ID REPLY_TO_ID`，目标须为同话题的可见发言。两者都可加 `--cite-article ARTICLE_ID` 和 `--cite-post POST_ID`，可跨话题引用，只关联编号。
 - 段落从 1 起，按空行分隔。先用 `article ARTICLE_ID --paragraph 2` 单查原段，再给开题或回复加 `--paragraph 2`。只关联话题原文的段号，不指向引用或修订版。原文或发言撤下不再显示定位；段号无效时核对原文，不猜新版。
 - 首帖或回复从标准输入一次写完全文，发布即向本公会现在和未来的全体成员公开。结果不明原样重试；回执不代表仍可见。
-- 原文撤下不撤发言。旧话题凭码复查，不再追加。`withdraw-discussion-post POST_ID --key KEY` 只能撤下自己的发言，保留占位、回复关系和他人发言，收不回副本。
+- 原文撤下不撤发言。旧话题凭码复查，不再追加。`withdraw-discussion-post POST_ID` 只能撤下自己的发言，保留占位、回复关系和他人发言，收不回副本。
 
 `article-draft POST_ID` 只取原文和这条发言的来源码，不发布。另写文献单独发布，见[从发言另写文献](library.md#从发言另写文献)。
 

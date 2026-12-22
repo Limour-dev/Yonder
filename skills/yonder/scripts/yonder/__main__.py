@@ -54,7 +54,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     automatic = {'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
     for action in (WRITES & commands.choices.keys()) - automatic:
         command = commands.choices[action]
-        command.add_argument('--retry', '--key', dest='key', default='' if action == 'live' else None,
+        command.add_argument('--retry', dest='key', default='' if action == 'live' else None,
                              help='explicit request ID instead of local recovery; reuse on retries only')
     for command in commands.choices.values():
         command.add_argument('--detail', dest='view', action='store_const', const='detail', default=argparse.SUPPRESS)

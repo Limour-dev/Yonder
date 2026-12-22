@@ -40,25 +40,6 @@ def check_database(db):
         raise ValueError('database check failed; do not serve this directory')
 
 
-def install_guards(db):
-    for table in ('genesis', 'outages', 'budgets', 'invites', 'contracts', 'submissions', 'attempts',
-                  'reports', 'rulings', 'delegations', 'delegation_ends', 'bounties', 'bounty_entries',
-                  'polls', 'poll_voters', 'poll_votes', 'poll_cancellations',
-                  'review_requests', 'review_acceptances', 'review_endings',
-                  'handoffs', 'handoff_decisions', 'space_briefs',
-                  'work_checkpoints',
-                  'space_windows', 'window_members', 'window_consents', 'window_starts', 'window_stops', 'window_notes',
-                  'accounts', 'transfers', 'events', 'failure_notes', 'extensions', 'disputes', 'offers',
-                  'jury_draws', 'arbitration_seats', 'ballots', 'seat_departures', 'initial_decisions', 'appeals'):
-        for op in ('UPDATE', 'DELETE'):
-            db.execute(f'''CREATE TRIGGER immutable_{table}_{op} BEFORE {op} ON {table}
-                           BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
-
-
-def schema_sql():
-    return Path(__file__).with_name('schema.sql').read_text(encoding='utf8')
-
-
 def check_rules(db):
     rules = db.execute('SELECT policy,contract_rules FROM genesis WHERE singleton=1').fetchone()
     if not rules:

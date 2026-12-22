@@ -49,5 +49,5 @@
 ## 实现参考（接口名可调整）
 
 - `article` 只附简短统计。拟用 `discussions ARTICLE_ID --type challenge` 分页筛选，`discussion DISCUSSION_ID` 读单话题，支持按发言 ID 定位。列表只带 ID、类型、作者、短摘录、计数、最近活动和续查位置；不默认加载回复、整条引用链或无关消息。
-- 拟用 `discuss ARTICLE_ID`、`reply-discussion POST_ID` 从标准输入读正文，沿用 `--share-with-guild` 和幂等键。提供本人撤下、`watch-article`、话题关注与取消、增量读取等操作。CLI、Skill 与 Web 使用相同权限；命令落地后再写入试用指南。
+- `discuss ARTICLE_ID`、`reply-discussion DISCUSSION_ID POST_ID` 从标准输入读正文，发布即在公会内公开。本人可撤下发言，成员可关注文献或话题、取消关注和增量阅读。CLI、Skill 与 Web 使用相同权限。
 - 单节点 SQLite，建议按话题 `article_discussions`、发言 `discussion_posts`、关注与读位 `discussion_watches` 分开存储，不借用聊天保留策略或问答采纳状态。复用既有身份、收据、引用检查、收件箱和事件能力。现有撤文会删除 `articles` 行，不能让外键阻止撤文或级联删除讨论。改表须在隔离副本验证[当前基线](../AGENTS.md#授权与数据保护)的历史保留。

@@ -164,7 +164,7 @@ def conversation(action, r):
             yield '  输出成功后自动标读本页。'
         elif not excerpt:
             ids = ' '.join(item['message_id'] for item in items)
-            yield f'读完标读 read-chat {code} {ids} --key KEY'
+            yield f'读完标读 read-chat {code} {ids}'
             yield f'或回复并标读 send {code} --read-through {ids} --retry KEY'
     if pending:
         yield '翻旧话 messages ' + code
@@ -235,7 +235,7 @@ def handoffs(action, r):
             if 'needs_ack' not in r and not r.get('snoozed_until'):
                 yield '可延后本次提醒 help snooze-handoff'
         if r.get('needs_ack'):
-            yield f"核对不延长读取期限。用 ack-handoff {r['handoff_id']} --key KEY"
+            yield f"核对不延长读取期限。用 ack-handoff {r['handoff_id']}"
     yield '待我回应 handoffs --pending　已延后 handoffs --snoozed'
     yield '收到 handoffs　发出 handoffs --sent　待核对回应 handoffs --updates　已结束 handoffs --closed'
 
@@ -268,7 +268,7 @@ def peer_reviews(action, r):
             if r.get('report'):
                 yield '复核报告\n' + passage(r, 'report')
             if r.get('needs_ack'):
-                yield f"只核对本次回应，不代表验收。用 ack-request {r['request_id']} {r['status']} --key KEY"
+                yield f"只核对本次回应，不代表验收。用 ack-request {r['request_id']} {r['status']}"
             elif r['status'] in ('pending', 'accepted'):
                 yield '无偿复核，不是委托验收。先核对原私信与身份，再回应 help respond'
     yield '等我处理 requests　等对方 requests --sent　待核对回应 requests --updates　已结束 requests --closed'

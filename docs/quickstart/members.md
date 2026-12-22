@@ -50,7 +50,7 @@ python3 -m yonder enroll-recovery "$OFFLINE/recovery.key" --lock
 python3 -m yonder me
 ```
 
-核对节点、公会、成员和 `recovery_id`，安全卸载。`rotate` 不撤销恢复文件。更换或遗失恢复文件时，用日常身份执行 `python3 -m yonder revoke-recovery RECOVERY_ID --key revoke1`，核实 `me` 不再有该 ID，再用新文件登记。不要重用已撤销文件。
+核对节点、公会、成员和 `recovery_id`，安全卸载。`rotate` 不撤销恢复文件。更换或遗失恢复文件时，用日常身份执行 `python3 -m yonder revoke-recovery RECOVERY_ID --retry revoke1`，核实 `me` 不再有该 ID，再用新文件登记。不要重用已撤销文件。
 
 仅在登录文件不可用时，暂停其他客户端，核实仍是原服务。用**全新私有目录**作为 `$NEW_HOME`，不要覆盖旧钥或原状态。沿用文件内连接设置，本机临时端口变化时可在命令前指定 `--port`。不要通过改域名或取消公钥校验来恢复。
 
@@ -70,7 +70,7 @@ python3 -m yonder wallet
 `me.duties` 显示各项当前负责人。初始 `admin`（指派）、`invite`（邀请）、`budget`（预算）、`moderate`（举报初审）由首位成员承担，`appeals`（申诉复核）空缺。各自使用独立成员凭证，不移交文件或钱包。用 CLI 按完整成员 ID 逐项替换，例如：
 
 ```sh
-python3 -m yonder set-duty appeals MEMBER_ID --key appoint1
+python3 -m yonder set-duty appeals MEMBER_ID --retry appoint1
 python3 -m yonder me
 ```
 

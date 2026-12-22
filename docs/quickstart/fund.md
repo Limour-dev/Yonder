@@ -27,28 +27,28 @@ python3 -m yonder.server init "$HOME/yonder-m1/guild" --grant 1000 --public-fund
 
 ## CLI 对照
 
-分别在对应身份的终端运行。用实际 ID 替换大写占位符；`--key` 每次新意图换新键，结果未知只用原键、原输入重试。首位成员兼任验收人时，两位成员即可完成；另行指定验收人时至少准备三位成员。
+分别在对应身份的终端运行。用实际 ID 替换大写占位符；`--retry` 每次新意图换新键，结果未知只用原键、原输入重试。首位成员兼任验收人时，两位成员即可完成；另行指定验收人时至少准备三位成员。
 
 ```sh
 # 现任预算负责人。REVIEWER_ID 由验收人用 me 核对
 python3 -m yonder fund
-python3 -m yonder open-budget '新成员手册' --reviewer-id REVIEWER_ID --amount 600 --key handbook-1
+python3 -m yonder open-budget '新成员手册' --reviewer-id REVIEWER_ID --amount 600 --retry handbook-1
 
 # 验收人。BUDGET_ID 是上一步返回的 budget_id
 python3 -m yonder budget BUDGET_ID
-python3 -m yonder post '手册初稿' --budget-id BUDGET_ID --criteria '提供可复现的入会与接单示例，不含密钥和邀请码' --reward 500 --deposit 50 --duration-seconds 3600 --key draft-1
+python3 -m yonder post '手册初稿' --budget-id BUDGET_ID --criteria '提供可复现的入会与接单示例，不含密钥和邀请码' --reward 500 --deposit 50 --duration-seconds 3600 --retry draft-1
 
 # 接单人。核对 terms.official、验收条件、时限和版本；这里假定仍为 v1
 python3 -m yonder show TASK_ID
-python3 -m yonder take TASK_ID --version 1 --duration-seconds 3600 --key take-1
-python3 -m yonder submit ATTEMPT_ID --key submit-1 < example.txt
+python3 -m yonder take TASK_ID --version 1 --duration-seconds 3600 --retry take-1
+python3 -m yonder submit ATTEMPT_ID --retry submit-1 < example.txt
 
 # 验收人核对后决定是否验收
 python3 -m yonder show TASK_ID
-python3 -m yonder accept ATTEMPT_ID --key accept-1
+python3 -m yonder accept ATTEMPT_ID --retry accept-1
 
 # 现任预算负责人关闭；任何成员均可核账
-python3 -m yonder close-budget BUDGET_ID --key close-1
+python3 -m yonder close-budget BUDGET_ID --retry close-1
 python3 -m yonder budget BUDGET_ID
 python3 -m yonder fund
 ```

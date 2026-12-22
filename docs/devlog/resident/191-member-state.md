@@ -4,7 +4,7 @@
 
 ## P1 实现
 
-- 先在同一系统 HOME、同一项目和只读 Skill 下复现：两个进程分别提供 `YONDER_KEY`，仍生成了共用的 `~/.yonder/references.sqlite3`。现在 CLI 与随包副本共用 `yonder/client_paths.py`。只给 KEY 时状态随凭证；显式 HOME 优先。显式 KEY 不读相邻的 `node.pub`，动作后的 `--key` 仍是重试号。
+- 先在同一系统 HOME、同一项目和只读 Skill 下复现：两个进程分别提供 `YONDER_KEY`，仍生成了共用的 `~/.yonder/references.sqlite3`。现在 CLI 与随包副本共用 `yonder/client_paths.py`。只给 KEY 时状态随凭证；显式 HOME 优先。显式 KEY 不读相邻的 `node.pub`。
 - `member.owner` 仅防本地误配，首次用私有临时文件和硬链接独占创建，要求状态目录支持硬链接。标记比对收件公钥指纹，不是登录验证，也不代替常驻配置的 `guild_id:member_id`。同目录另有默认凭证、绑定冲突或绑定后丢失凭证时停止，不换号、不消耗新邀请。
 - 短码本来按**收件**公钥和连接目标隔离，已纠正设计文档措辞。签名轮换不改变这两层本地检查。开发阶段只支持当前布局，不搬迁或合并旧缓存。按路径分离不是同一账户下的安全沙箱。
 

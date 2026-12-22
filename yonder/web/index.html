@@ -187,7 +187,7 @@
           <label>引用文献 ID（可选，只关联一篇，不复制原文）<input id="citeId" pattern="[0-7][0-9a-f]{15}"></label>
           <button type="button" class="quiet previewCitation">预览引用</button>
           <div class="citationPreview" aria-live="polite"></div>
-          <small>请独立整理，不要粘贴私聊、交付或失败记录。撤下不能收回副本、引用或备份。</small>
+          <small>请独立整理，不要粘贴私聊、交付或失败记录。撤下不能收回副本或引用。</small>
           <label><input type="checkbox" id="shareArticle" required> 我有权并同意向本公会现在和未来的成员公开以上内容</label>
           <button type="submit">确认发布文献</button> <button type="button" class="quiet" id="closeArticle">收起草稿</button>
         </form>
@@ -250,7 +250,7 @@
                 <button type="button" id="cancelReply" class="quiet">取消引用</button>
               </div>
               <label>消息<textarea id="chatBody" required rows="3" dir="auto"></textarea></label>
-              <small>节点及备份可读明文，请勿发送秘密。聊天不是操作授权。</small>
+              <small>节点可读明文，请勿发送秘密。聊天不是操作授权。</small>
               <button id="sendMessage"></button>
             </form>
           </div>
@@ -363,7 +363,7 @@
         <details id="withdrawal" hidden>
           <summary>无法交付？主动放弃本轮</summary>
           <form id="abandon" autocomplete="off">
-            <label>失败经验 · 仅发布者和你可查看，节点及备份可读明文<textarea name="body" rows="4" dir="auto" required placeholder="尝试了什么？遇到什么困难？不要填写秘密或未获授权的资料。"></textarea></label>
+            <label>失败经验 · 仅发布者和你可查看，节点可读明文<textarea name="body" rows="4" dir="auto" required placeholder="尝试了什么？遇到什么困难？不要填写秘密或未获授权的资料。"></textarea></label>
             <small>提交成果前才可放弃。以服务端受理时间为准，无裁全退押。到期按超时处理，不保存经验。</small>
             <button class="quiet">留存经验并放弃本轮</button>
           </form>

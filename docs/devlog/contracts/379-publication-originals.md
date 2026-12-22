@@ -1,6 +1,6 @@
 # 379 · D34 L4a：整份约定签一单，悬赏按队首核对原稿
 
-[接续清单](../content-limits.md) · [发单](../../quickstart/cli.md#a-发单) · [开放悬赏](../../quickstart/market.md#开放悬赏) · [离线转换](../../quickstart/recovery.md#开发期数据目录)
+[接续清单](../content-limits.md) · [发单](../../quickstart/cli.md#a-发单) · [开放悬赏](../../quickstart/market.md#开放悬赏)
 
 验收条件、五项通讯约定、悬赏投稿和退回理由不再限字数。CLI 与随包 Skill 可混用短文本和 UTF-8 文件，网页可整篇填写验收条件。委托栏与订阅按验收条件原话展示命中处，不搜通讯约定。Skill 的 `show` 只取节选，`--detail show` 输出整版后才记住默认签约版本。重开、追加赏金共用首发原件，子单另写。
 

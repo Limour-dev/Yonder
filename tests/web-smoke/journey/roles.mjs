@@ -89,14 +89,14 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   const tasks = cli(['list']).items;
   assert.equal(tasks.length, 1);
   const task = cli(['show', tasks[0].task_id]);
-  const a = cli(['take', task.task_id, '--version', String(task.version), '--key', 'first']);
+  const a = cli(['take', task.task_id, '--version', String(task.version), '--retry', 'first']);
   await click('#myJobs');
   await check(`visible('postings') && visible('reviews') && !visible('ledger')`);
   await click('#postings');
   await check(`!visible('jobLinks')`);
   await check(`q('listSummary').textContent.includes('进行中 1') && q('items').textContent.includes('${b.member_id}')`);
   await check(`q('items').textContent.includes('${a.attempt_id}') && q('items').textContent.includes('执行截止')`);
-  cli(['submit', a.attempt_id, '--key', 'deliver'], '<img src=x>你好');
+  cli(['submit', a.attempt_id, '--retry', 'deliver'], '<img src=x>你好');
   await click('#refresh');
   await check(`q('listSummary').hidden && q('items').textContent.includes('暂无待接')`);
   await check(`q('reviews').textContent.includes('（1）')`);
@@ -141,7 +141,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await click('#items button');
   await check(`q('state').innerText === '已撤单' && q('cancel').hidden`);
 
-  const other = cli([...post, '--target-member-id', task.publisher, '--key', 'post2']);
+  const other = cli([...post, '--target-member-id', task.publisher, '--retry', 'post2']);
   await open();
   await click('#join summary');
   await upload('invitation', invite);
@@ -214,7 +214,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await click('#closedFilter');
   await check(`q('listSummary').hidden && q('items').textContent.includes('还没有已结案')`);
   await check(`!q('creditPanel').hidden && q('creditSummary').textContent === '接单信用 v2 · 暂未评级'`);
-  cli(['accept', cli(['show', other.task_id]).attempt_id, '--key', 'bpay']);
+  cli(['accept', cli(['show', other.task_id]).attempt_id, '--retry', 'bpay']);
   await click('#refresh');
   await check(`q('listSummary').textContent.includes('手动验收 1') && q('items').textContent.includes('实收赏金 200 G · 退押 50 G')`);
   await check(`q('listSummary').textContent.includes('已结案 1 次') && q('heading').textContent.includes('最近结案')`);

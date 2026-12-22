@@ -6,7 +6,7 @@ import {complex} from './terms.mjs';
 export async function checkRetakes({login, click, check, evaluate, cli}, balance) {
   // A late submission cannot cross into the reopened version or carry over consent.
   const short = cli(['post', '短时翻译', '--criteria', 'Hello', '--reward', '10', '--deposit', '5',
-    '--duration-seconds', '1', '--extension-seconds', '30', '--key', 'short'], '', 'D');
+    '--duration-seconds', '1', '--extension-seconds', '30', '--retry', 'short'], '', 'D');
   await click('#board');
   await click('.card');
   await click('#agreeTerms');
@@ -32,7 +32,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
 
   // The same worker retakes a timed-out job. An old child draft cannot charge the new attempt.
   const brief = ['--duration-seconds', '2', '--allow-subcontract'];
-  const late = cli(['post', '限时组队', '--criteria', '翻译', '--reward', '10', '--deposit', '5', ...brief, '--key', 'late']);
+  const late = cli(['post', '限时组队', '--criteria', '翻译', '--reward', '10', '--deposit', '5', ...brief, '--retry', 'late']);
   await click('#board');
   await click('.card');
   await click('#agreeTerms');
@@ -41,16 +41,16 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await check(`q('subcontractHint').textContent.includes('${oldParent}')`);
   await wait(2100);
   await until(() => cli(['show', late.task_id]).version === 2);
-  const again = cli(['take', late.task_id, '--version', '2', ...brief, '--key', 'again'], '', 'C');
+  const again = cli(['take', late.task_id, '--version', '2', ...brief, '--retry', 'again'], '', 'C');
   const afterRetake = balance('C');
   assert.throws(() => cli(['post', '旧草稿', '--criteria', '检查', '--reward', '10', '--deposit', '5',
-    '--parent-attempt-id', oldParent, '--key', 'stale'], '', 'C'), /expired/);
+    '--parent-attempt-id', oldParent, '--retry', 'stale'], '', 'C'), /expired/);
   assert.equal(balance('C'), afterRetake);
   assert.deepEqual(cli(['list', '--parent-attempt-id', again.attempt_id]).items, []);
 
   // C opts in; B leaves a private note. D takes the reopened job before B recovers the receipt.
   const failedId = cli(['post', '缩写', '--criteria', '找出处', '--reward', '40', '--deposit', '20',
-    ...complex, '--key', 'abbreviation'], '', 'C').task_id;
+    ...complex, '--retry', 'abbreviation'], '', 'C').task_id;
   const initialB = balance('B');
   async function latestAs(who) {
     await login(who);
@@ -83,7 +83,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
     }`);
   await click('#extend');
   await check(`!q('retry').hidden`);
-  const secondSegment = cli(['extend', firstRound.attempt_id, '--add-deposit', '40', '--key', 'another-segment']);
+  const secondSegment = cli(['extend', firstRound.attempt_id, '--add-deposit', '40', '--retry', 'another-segment']);
   await click('#retry');
   await check(`q('message').textContent.includes('当次累计押金 40 G') && q('message').textContent.includes('${nextSegment.deadline_at}')`);
   await check(`q('amounts').textContent.includes('累计押金 80 G') && q('terms').textContent.includes('${secondSegment.deadline_at}')`);
@@ -114,7 +114,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   assert.equal(reopened.version, 2);
   const penalty = reopened.reward_g - 40;
   assert.equal(penalty, 0);
-  const secondRound = cli(['take', failedId, '--version', '2', ...complex, '--key', 'take-second'], '', 'D');
+  const secondRound = cli(['take', failedId, '--version', '2', ...complex, '--retry', 'take-second'], '', 'D');
   assert.deepEqual(cli(['failures', failedId], '', 'D').items, []);
   assert.deepEqual(cli(['search', '缺少上下文'], '', 'D').items, []);
   await click('#retry');
@@ -129,7 +129,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   const otherWorker = cli(['show', failedId], '', 'C').worker;
   await check(`q('recipient').readOnly && q('recipient').value === '${otherWorker}'`);
   assert.equal(cli(['messages', '--with', otherWorker], '', 'C').room, null);
-  cli(['abandon', secondRound.attempt_id, '--key', 'other-note'], 'yonder:hpke:v1:invalid', 'D');
+  cli(['abandon', secondRound.attempt_id, '--retry', 'other-note'], 'yonder:hpke:v1:invalid', 'D');
   await click('#contactContext button');
   await check(`q('message').textContent.includes('尝试已变化') && !q('conversations').hidden`);
   await latestAs('B');
@@ -158,14 +158,14 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await click('#take');
   await check(`!q('withdrawal').open && !q('withdrawal').hidden`);
   // Another session spends the available balance after the quote. No time is bought on credit.
-  const holdFunds = cli(['post', '另单', '--reward', String(balance('B')), '--deposit', '5', '--criteria', '翻译', '--key', 'reserve']);
+  const holdFunds = cli(['post', '另单', '--reward', String(balance('B')), '--deposit', '5', '--criteria', '翻译', '--retry', 'reserve']);
   const current = cli(['show', failedId]);
   await click('#extend');
   await check(`q('message').textContent.includes('可用余额不足') && q('retry').hidden`);
   await click('#reload');
   await check(`q('extend').disabled && q('extensionQuote').textContent.includes('还差 20 G')`);
   assert.deepEqual(cli(['show', failedId]), current);
-  cli(['cancel', holdFunds.task_id, '--version', '1', '--key', 'release']);
+  cli(['cancel', holdFunds.task_id, '--version', '1', '--retry', 'release']);
   await click('#reload');
   await click('#extend');
   await check(`q('message').textContent.includes('追加 20 G') && q('amounts').textContent.includes('累计押金 40 G')`);
@@ -186,11 +186,11 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
 
   // A stale work list must not drop the same member into a new attempt.
   const retryable = ['--duration-seconds', '600'];
-  const jobToRetake = cli(['post', '换轮', '--criteria', '检查', '--reward', '10', '--deposit', '5', ...retryable, '--key', 'retake']);
-  const original = cli(['take', jobToRetake.task_id, '--version', '1', ...retryable, '--key', 'old'], '', 'C');
+  const jobToRetake = cli(['post', '换轮', '--criteria', '检查', '--reward', '10', '--deposit', '5', ...retryable, '--retry', 'retake']);
+  const original = cli(['take', jobToRetake.task_id, '--version', '1', ...retryable, '--retry', 'old'], '', 'C');
   await click('#work');
-  cli(['abandon', original.attempt_id, '--key', 'stop-old'], '退出', 'C');
-  const replacement = cli(['take', jobToRetake.task_id, '--version', '2', ...retryable, '--key', 'new'], '', 'C');
+  cli(['abandon', original.attempt_id, '--retry', 'stop-old'], '退出', 'C');
+  const replacement = cli(['take', jobToRetake.task_id, '--version', '2', ...retryable, '--retry', 'new'], '', 'C');
   await click(`[data-work="${jobToRetake.task_id}"] button`);
   await check(`q('message').textContent.includes('尝试已变化') && q('detail').hidden`);
   await click('#refresh');

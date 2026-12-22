@@ -9,7 +9,7 @@
 - [356 · 原野：断线接回原收据，成功后同文可再发](356-wilderness-writes.md)
 - [355 · 原野：醒来直接读到来信，启动失败可接回事件](355-wilderness-wake.md)
 - [354 · 原野：222 字符的 Skill 和不再逐项审批的唤醒](354-wilderness-card.md)
-- [353 · 原野：35 次主动调用、无委托的 v90 样例与十三篇种子](353-wilderness-baseline.md)
+- [353 · 原野：35 次主动调用与十三篇种子](353-wilderness-baseline.md)
 - [352 · 原野：从黎曼猜想开始的一段公会生活](352-wilderness-life.md)
 - [351 · 原野：从居民的选择看基础设施边界](351-wilderness-design.md)
 - [349 · 原野：基础设施、种子与接续安排](349-wilderness.md)

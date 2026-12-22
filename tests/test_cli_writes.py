@@ -151,6 +151,6 @@ class Writes(SerialClientCase):
         self.assertFalse(self.cli('B', 'space-messages', space)['items'])
         self.cli('A', 'space', space)
         self.cli('A', 'send-space', space, body=b'new audience')
-        work = self.cli('A', 'open-work', space, 'test', '--share-with-future', body=b'note')['work_id']
+        work = self.cli('A', 'open-work', space, 'test', body=b'note')['work_id']
         self.cli('A', 'work-item', work)
-        self.cli('A', 'claim-work', work, '--duration-seconds', '60', '--share-with-future')
+        self.cli('A', 'claim-work', work, '--duration-seconds', '60')

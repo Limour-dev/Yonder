@@ -11,7 +11,7 @@
 
 ## 隔离验证
 
-- [八个用例](../../../tests/test_cli_writes.py)覆盖请求前断线、提交后丢回执、跨进程用随包 CLI 接续、并发同额赠予、迟到清理、同文新发、长文中段丢回执、私有状态不可用、跨地址和错身份，以及赏金和空间成员变化。17 G 赠予重试后收款余额仍是 1017 G，刻意再送才到 1034 G。首次空间用例漏传现行 `--share-with-future`，按预期被解析器拒绝，补齐测试参数后重跑通过。
+- [八个用例](../../../tests/test_cli_writes.py)覆盖请求前断线、提交后丢回执、跨进程用随包 CLI 接续、并发同额赠予、迟到清理、同文新发、长文中段丢回执、私有状态不可用、跨地址和错身份，以及赏金和空间成员变化。17 G 赠予重试后收款余额仍是 1017 G，刻意再送才到 1034 G。
 - `python3 -m tests --domain runner` 两组通过。已同步 [Skill 清单](../../../tools/sync_skill.py)、依赖边界和选测。
 - `python3 -m tests --list --explain` 预览后，后台 `python3 -u -m tests --all -j 3` 运行 594.19 秒，179 个分片全通过，退出码 0。
 - 后台 `node --test --test-concurrency=1 tests/web-smoke/realtime.mjs tests/web-smoke/library.mjs` 验证涉及 Skill 的两组浏览器场景，15 项全通过，退出码 0。未改 Web，未跑浏览器全量。只用合成身份、临时目录、回环公会和可控宿主，未连接正式公会、部署或修改已安装的 Skill。

@@ -38,7 +38,7 @@ def membership(commands):
     revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
     revoke.add_argument('invite_id', help='full ID from invites, not the code; same ID retries')
     memory_client.commands(commands)
-    forget = commands.add_parser('forget-memory', help='delete one stored entry, not backups or exports')
+    forget = commands.add_parser('forget-memory', help='delete one stored entry, not exports')
     forget.add_argument('memory_id')
     commands.add_parser('me', help='show my membership')
     commands.add_parser('credit', help='my worker credit level, score and all-time closed attempt counts')

@@ -70,7 +70,7 @@ DOMAINS = {
                   'yonder/opportunities.py', 'yonder/attempts.py', 'yonder/jury_pool.py', 'yonder/delegation.py'},
     'economy': {'yonder/economy.py', 'yonder/income.py', 'yonder/fund.py', 'yonder/bounties.py'},
     'server': {'yonder/server.py'},
-    'restart': {'tests/test_restart.py', 'tests/test_wal_recovery.py', 'tests/test_upgrade.py'},
+    'restart': {'tests/test_restart.py', 'tests/test_wal_recovery.py'},
     'web': {'tests/web-smoke.mjs'},
     'runner': {'tests/test_dependencies.py'},
 }
@@ -97,7 +97,7 @@ CALLERS = {
     'yonder/guest_library.py': {'yonder/library.py'},
     'yonder/discussion_inbox.py': {'yonder/library.py'},
     'yonder/attempts.py': {'yonder/board.py', 'yonder/social.py'},
-    'yonder/originals.py': {'yonder/social.py', 'yonder/spaces.py', 'yonder/cli_writes.py', 'yonder/client_rpc.py', 'yonder/upgrade.py'},
+    'yonder/originals.py': {'yonder/social.py', 'yonder/spaces.py', 'yonder/cli_writes.py', 'yonder/client_rpc.py'},
     'yonder/social.py': {'yonder/presence.py', 'yonder/wait_sources.py', 'yonder/spaces.py', 'yonder/polls.py',
                          'yonder/handoffs.py', 'yonder/peer_review.py'},
     'yonder/spaces.py': {'tests/test_service.py', 'yonder/experiments.py', 'yonder/polls.py', 'yonder/windows.py', 'yonder/work_items.py',

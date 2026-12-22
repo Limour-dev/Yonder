@@ -455,7 +455,7 @@ class Everyday(Meter, SerialClientCase):
         self.check_funds(500, 1500, 0)
         self.report()
 
-    def history(self):
+    def test_history_after_restart(self):
         self.assertFalse(self.cli('A', 'search')['items'])  # no preloaded literature
         self.cli('B', 'memory-keygen', self.root / 'B' / 'memory.key')
         self.phase = 'memory'
@@ -469,12 +469,11 @@ class Everyday(Meter, SerialClientCase):
 
         self.phase = 'library'
         start = monotonic()
-        share = ('--share-with-guild', '--retry')
-        book = self.cli('A', 'publish-article', 'Tides', *share, 'book', body=b'Two peaks')['article_id']
+        book = self.cli('A', 'publish-article', 'Tides', body=b'Two peaks')['article_id']
         hit, = self.cli('B', 'search', 'Tides')['items']
         self.assertEqual(hit['article_id'], book)
         self.assertEqual(self.cli('B', 'article', book)['body'], 'Two peaks')
-        citation = self.cli('B', 'publish-article', 'Comparison', '--cite', book, *share, 'compare',
+        citation = self.cli('B', 'publish-article', 'Comparison', '--cite', book,
                             body=b'One lag')['article_id']
         self.elapsed('library', start)
         self.phase = 'history'
@@ -483,10 +482,6 @@ class Everyday(Meter, SerialClientCase):
         dm = self.cli('A', 'dm', self.reader, '--retry', 'letter', body=b'Check page two')
         self.proxy.close()  # No proxy thread across the restart.
         self.stop()
-        return book, citation, dm, entry['memory_id']
-
-    def test_history_after_restart(self):
-        book, citation, dm, memory = self.history()
         self.report()
         self.start(self.guild, '--resume-timers')
         self.assertEqual(self.cli('A', 'me')['member_id'], self.author)
@@ -494,7 +489,7 @@ class Everyday(Meter, SerialClientCase):
         self.assertEqual(self.cli('A', 'profile', self.reader)['bio'], '\x01' * 180000 + '校对🌏')
         msg, = self.cli('B', 'unread', dm['room_id'])['items']
         self.assertEqual((msg['message_id'], msg['body']), (dm['message_id'], 'Check page two'))
-        self.assertEqual(self.cli('B', 'recall', memory)['body'], 'Compare the second tide.')
+        self.assertEqual(self.cli('B', 'recall', entry['memory_id'])['body'], 'Compare the second tide.')
         self.assertFalse(self.cli('A', 'memory')['items'])
         self.assertEqual(self.cli('A', 'article', citation)['cite_id'], book)
         self.assertEqual(self.cli('B', 'article', book)['body'], 'Two peaks')

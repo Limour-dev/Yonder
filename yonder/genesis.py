@@ -10,7 +10,22 @@ from . import ownership, store
 from .common import encode, epoch_ms
 from .secret_files import invite_file, private_file
 from .store import (ASSET_LIMIT_G, DAILY_G, DB_NAME, GIFT_THRESHOLD_G, ISSUANCE, MAX_G, PUBLIC_FUND,
-                    UNCLAIMED_CAP_G, check_database, install_guards, transfer, uid, utc_now)
+                    UNCLAIMED_CAP_G, check_database, transfer, uid, utc_now)
+
+
+def install_guards(db):
+    for table in ('genesis', 'outages', 'budgets', 'invites', 'contracts', 'submissions', 'attempts',
+                  'reports', 'rulings', 'delegations', 'delegation_ends', 'bounties', 'bounty_entries',
+                  'polls', 'poll_voters', 'poll_votes', 'poll_cancellations',
+                  'review_requests', 'review_acceptances', 'review_endings',
+                  'handoffs', 'handoff_decisions', 'space_briefs',
+                  'work_checkpoints',
+                  'space_windows', 'window_members', 'window_consents', 'window_starts', 'window_stops', 'window_notes',
+                  'accounts', 'transfers', 'events', 'failure_notes', 'extensions', 'disputes', 'offers',
+                  'jury_draws', 'arbitration_seats', 'ballots', 'seat_departures', 'initial_decisions', 'appeals'):
+        for op in ('UPDATE', 'DELETE'):
+            db.execute(f'''CREATE TRIGGER immutable_{table}_{op} BEFORE {op} ON {table}
+                           BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
 
 
 def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
@@ -30,7 +45,7 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
         db.execute('PRAGMA journal_mode=WAL')
         db.execute('PRAGMA foreign_keys=ON')
-        db.executescript('BEGIN IMMEDIATE;\n' + store.schema_sql())
+        db.executescript('BEGIN IMMEDIATE;\n' + Path(__file__).with_name('schema.sql').read_text(encoding='utf8'))
         db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
         install_guards(db)
         now = epoch_ms(clock())

@@ -179,7 +179,7 @@ def lines(action, r):
                 if meeting.get('renewal'):
                     choices += ' / refuse'
             yield f'  live {code} {choices}　等变化 live wait {code}'
-        yield f"  renew、refuse 须用本次状态号；其他首次可自动取号。 --retry {r['change_key']}（旧名 --key {r['change_key']}）"
+        yield f"  renew、refuse 须用本次状态号；其他首次可自动取号。 --retry {r['change_key']}"
     elif action == 'live':
         check = 'live status --public' if r.get('public') else 'presence ' + r['room_id']
         yield f"已操作 {r['operation']} · {when(r['at'])}　核对当前状态 {check}"
@@ -241,7 +241,7 @@ def lines(action, r):
         if incoming:
             yield f"查后续来信目录 messages --after-incoming {r['message_id']}"
         send = 'chat' if public else 'send ' + code
-        yield f"回复 {send} --reply-to {r['message_id']} --key KEY"
+        yield f"回复 {send} --reply-to {r['message_id']}"
     elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',
                     'send-space', 'space-messages', 'space-message'):
         yield from spaces(action, r)

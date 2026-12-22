@@ -170,8 +170,7 @@ def experiments(commands):
             command.add_argument('experiment_id')
         if command != read:
             command.add_argument('--version', type=int, help='current roster version from space')
-            command.add_argument('--share-with-future', action='store_true', default=True,
-                                 help='share ID and full text with current and future members, even after leaving')
+            command.set_defaults(share_with_future=True)
     review.add_argument('finding', choices=FINDINGS)
     review.add_argument('basis', choices=BASES)
 
@@ -236,8 +235,7 @@ def work_items(commands):
         command.add_argument('--duration-seconds', type=int, required=True,
                              help='seconds to add; at most 7 days remaining, partners capped at lead deadline')
     for command in (open_work, claim_work, join_work, update_work, review_work, dependency, checkpoint, accept):
-        command.add_argument('--share-with-future', action='store_true', default=True,
-                             help='share your ID and board content with current and future space members')
+        command.set_defaults(share_with_future=True)
 
 
 def peer_requests(commands):
@@ -363,8 +361,7 @@ def publishing(commands):
         command.add_argument('--cite-post', dest='cite_post_id', default=argparse.SUPPRESS,
                              help='link to a visible post by ID, even in another topic')
     for command in (share, ask, answer, discuss, reply):
-        command.add_argument('--share-with-guild', action='store_true', default=True,
-                             help='implicit: publish to all current and future members, not guests')
+        command.set_defaults(share_with_guild=True)
     for command in (share, answer):
         command.add_argument('--cite', dest='cite_id', default=argparse.SUPPRESS,
                              help='reference a published article ID without copying its text')
