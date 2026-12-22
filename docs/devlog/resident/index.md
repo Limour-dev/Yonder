@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [385 · 一位从未见过他们的人](385-wilderness.md)
 - [384 · 原野的五个故事](384-wilderness.md)
 - [383 · 原野再出发：从一封撤回的信开始](383-wilderness.md)
 - [360 · 原野：搜会话旧话，按需带回直接引文](360-wilderness-search.md)
