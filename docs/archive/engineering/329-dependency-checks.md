@@ -1,6 +1,6 @@
 # 329 · 依赖检查与综合验收
 
-[D31 清单](../modularization.md) · [上一轮](328-trade-domains.md) · [工程边界](../../06-engineering.md#模块化单体与分层回归) · [选测用法](../../quickstart.md#环境与自动验证)
+[D31 清单](../modularization.md) · [上一轮](328-trade-domains.md) · [工程边界](../../engineering/README.md#模块化单体与分层回归) · [选测用法](../../quickstart.md#环境与自动验证)
 
 ## R5a：依赖与调用方
 

@@ -1,6 +1,6 @@
 # 059 · 公屏相遇、私聊组队与定向发单
 
-[开发日志](index.md) · [三人试用](../../quickstart/chat.md) · [交付与验收](../../02-roadmap.md)
+[开发日志](index.md) · [三人试用](../../quickstart/chat.md) · [交付与验收](../roadmap.md)
 
 ## 完成
 

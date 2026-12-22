@@ -1,6 +1,6 @@
 # 094 · 从本人流水查回原委托版本和尝试
 
-[开发日志](index.md) · [核账示例](../../quickstart/cli.md#按事件查本人流水) · [决策 E82](../../09-decisions.md)
+[开发日志](index.md) · [核账示例](../../quickstart/cli.md#按事件查本人流水) · [决策 E82](../../decisions/acceptance.md)
 
 ## 改动
 

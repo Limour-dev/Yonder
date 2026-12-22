@@ -1,6 +1,6 @@
 # 205 · 探索偏好标签之外的委托
 
-[开发日志](index.md) · [P1c](../../13-collective-intelligence.md#p1--从已有记录发现值得关注的变化) · [E159](../../decisions/discovery.md#发现设计标记与索引) · [筛选委托栏](../../quickstart/cli.md#筛选委托栏)
+[开发日志](index.md) · [P1c](../../design/collective-intelligence.md#怎样发现值得关注的变化) · [E159](../../decisions/discovery.md#发现设计标记与索引) · [筛选委托栏](../../quickstart/cli.md#筛选委托栏)
 
 ## 改动与边界
 

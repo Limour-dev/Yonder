@@ -1,6 +1,6 @@
 # 318 · 自主协作与一次性中转分轮开发
 
-按 [D30](../../09-decisions.md) 先更新[设计](../../design/agent-cooperation.md)、[接续清单](../agent-cooperation.md)和[仓库入口](../../../AGENTS.md)。本轮没有实现新功能，没有修改安装包、调用真实居民或连接正式公会。D29 已完成，不再按其旧清单开工。
+按 [D30](../../decisions/README.md) 先更新[设计](../../design/agent-cooperation.md)、[接续清单](../agent-cooperation.md)和[仓库入口](../../../AGENTS.md)。本轮没有实现新功能，没有修改安装包、调用真实居民或连接正式公会。D29 已完成，不再按其旧清单开工。
 
 下次仅收到「继续开发」，直接做 **A1 + A2 + B**：先在 `skills/yonder/scripts/resident.py` 的 `tick` 扣次和事件确认前接入 `pi_web.py` 运行状态预检，再覆盖四类触发和忙后复核，接着做宿主策略、跨 Skill 授权与提示。沿用 `tests/test_resident.py` 的回环模拟，不探测真实服务。运行状态防重与资源预算分开，不能把忙碌当拒收回退 CLI。后续每轮尽量完成一组相关功能，逐项验收，最多一次本地提交。
 

@@ -1,6 +1,6 @@
 # 092 · 在委托详情按同一结案事件核账
 
-[开发日志](index.md) · [核账步骤](../../quickstart/cli.md#按事件查本人流水) · [决策 E80](../../09-decisions.md)
+[开发日志](index.md) · [核账步骤](../../quickstart/cli.md#按事件查本人流水) · [决策 E80](../../decisions/acceptance.md)
 
 ## 改动
 

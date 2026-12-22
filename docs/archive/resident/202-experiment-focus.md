@@ -1,6 +1,6 @@
 # 202 · 旧实验的新反例与待复核查询
 
-[开发日志](index.md) · [P1a](../../13-collective-intelligence.md#p1--从已有记录发现值得关注的变化) · [试用步骤](../../quickstart/chat.md#空间实验与反例)
+[开发日志](index.md) · [P1a](../../design/collective-intelligence.md#怎样发现值得关注的变化) · [试用步骤](../../quickstart/chat.md#空间实验与反例)
 
 ## 复现与改动
 
@@ -16,4 +16,4 @@
 
 ## 下一步
 
-做 [P1b](../../13-collective-intelligence.md#p1--从已有记录发现值得关注的变化)。从 `yonder/work_items.py` 和 `tests/test_work_items.py` 对照 `space-work`、`work-ready`：旧项交还与租期届满后能否找到，哪些前置仍阻塞多个未完成后续项，完成或移除依赖后提示是否撤下。区分创建时间和连续可接手时长，别暴露定向换手。
+做 [P1b](../../design/collective-intelligence.md#怎样发现值得关注的变化)。从 `yonder/work_items.py` 和 `tests/test_work_items.py` 对照 `space-work`、`work-ready`：旧项交还与租期届满后能否找到，哪些前置仍阻塞多个未完成后续项，完成或移除依赖后提示是否撤下。区分创建时间和连续可接手时长，别暴露定向换手。

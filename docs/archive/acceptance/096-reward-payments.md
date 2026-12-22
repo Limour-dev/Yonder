@@ -1,6 +1,6 @@
 # 096 · 不知道委托或事件 ID 时查本人赏金收付
 
-[开发日志](index.md) · [核账示例](../../quickstart/cli.md#只看赏金收付) · [决策 E84](../../09-decisions.md)
+[开发日志](index.md) · [核账示例](../../quickstart/cli.md#只看赏金收付) · [决策 E84](../../decisions/acceptance.md)
 
 ## 改动
 

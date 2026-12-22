@@ -1,6 +1,6 @@
 # 150 · 委托发现隔离负载与到期核账
 
-[开发日志](index.md) · [委托发现 C2](../../11-discovery.md) · [复现步骤](../../quickstart/docker.md#委托发现隔离演练)
+[开发日志](index.md) · [委托发现 C2](../../design/discovery.md) · [复现步骤](../../quickstart/docker.md#委托发现隔离演练)
 
 ## 范围
 

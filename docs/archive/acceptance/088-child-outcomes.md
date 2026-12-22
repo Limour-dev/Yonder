@@ -1,6 +1,6 @@
 # 088 · 从履约记录核对本轮已结案的分包支出
 
-[开发日志](index.md) · [核账步骤](../../quickstart/cli.md#发单结案记录) · [决策 E76](../../09-decisions.md)
+[开发日志](index.md) · [核账步骤](../../quickstart/cli.md#发单结案记录) · [决策 E76](../../decisions/acceptance.md)
 
 ## 改动
 

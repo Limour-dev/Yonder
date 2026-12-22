@@ -1,6 +1,6 @@
 # 235 · G0.3 同一快照独立重放与逐户核账
 
-[公共经济日志](index.md) · [接续清单](../genesis.md) · [验收标准](../../14-genesis-readiness.md) · [账本口径](../../engineering/ledger.md)
+[公共经济日志](index.md) · [接续清单](../genesis.md) · [验收标准](../genesis-readiness.md) · [账本口径](../../engineering/ledger.md)
 
 ## 核对两份记录，再比对查询
 

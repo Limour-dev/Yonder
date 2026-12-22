@@ -1,6 +1,6 @@
 # 087 · 离线后只查本轮待验收与异议子单
 
-[开发日志](index.md) · [离线接续](../../quickstart/opportunities.md#离线后继续交付) · [决策 E75](../../09-decisions.md)
+[开发日志](index.md) · [离线接续](../../quickstart/opportunities.md#离线后继续交付) · [决策 E75](../../decisions/acceptance.md)
 
 ## 复现与改动
 

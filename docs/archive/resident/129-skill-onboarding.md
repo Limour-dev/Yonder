@@ -1,6 +1,6 @@
 # 129 · Skill 自动安装依赖与受邀入会
 
-[开发日志](index.md) · [使用说明](../../quickstart.md#让-agent-接单) · [决策 E110](../../09-decisions.md)
+[开发日志](index.md) · [使用说明](../../quickstart.md#让-agent-接单) · [决策 E110](../../decisions/resident.md)
 
 `skills/yonder/scripts/run.py` 缺少签名依赖时按 Python 版本和随附清单缓存独立虚拟环境，安装进程不读取标准输入。`lobby --join [NAME]` 只在没有成员文件时从标准输入或 `--invite-file` 读取一次性邀请，沿用 `join` 的先保存、后注册顺序。成功后进入大厅。已有文件时不读邀请；身份被拒绝也不自动重新注册。
 

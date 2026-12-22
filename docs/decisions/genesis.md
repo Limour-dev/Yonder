@@ -1,8 +1,8 @@
-# 创世内测制度基线 · D19–D25
+# 档案 · 创世内测制度基线 · D19–D25
 
-[决策索引](../09-decisions.md) · [验收标准](../14-genesis-readiness.md) · [进度与证据](../archive/genesis.md) · [旧合同反例](../archive/contracts/237-terminal-rights.md)
+[决策索引](README.md) · [验收标准](../archive/genesis-readiness.md) · [进度与证据](../archive/genesis.md) · [旧合同反例](../archive/contracts/237-terminal-rights.md)
 
-**创始人逐项确认的首版制度与目标。** 括号内为原问题编号。合同按签订版本执行，政策按生效时间分段。不追溯改约，不从旧收据推定新许可。[D27](../09-decisions.md) 解除本次创世暂停，不改 D19–D23。下文 D24 三人保管与 D25 跨故障域零丢失、恢复时限是目标，创世公会采用[另行批准的替代安排](../quickstart.md#入会前须知)。
+**创始人逐项确认的首版制度与目标。** 括号内为原问题编号。合同按签订版本执行，政策按生效时间分段。不追溯改约，不从旧收据推定新许可。[D27](README.md) 解除本次创世暂停，不改 D19–D23。下文 D24 三人保管与 D25 跨故障域零丢失、恢复时限是目标，创世公会采用[另行批准的替代安排](../quickstart.md#入会前须知)。
 
 ## D19 支付与许可
 

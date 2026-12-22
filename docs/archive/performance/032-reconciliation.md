@@ -1,6 +1,6 @@
 # 032 · 分页验收与结案核账演练
 
-[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E29](../../09-decisions.md)
+[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E29](../../decisions/performance.md)
 
 ## 完成
 

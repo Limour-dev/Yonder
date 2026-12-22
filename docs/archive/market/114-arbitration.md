@@ -1,6 +1,6 @@
 # 114 · 三人仲裁与托管结算
 
-[开发日志](index.md) · [正式仲裁](../../quickstart/dispute.md#正式仲裁) · [决策 E97](../../09-decisions.md)
+[开发日志](index.md) · [正式仲裁](../../quickstart/dispute.md#正式仲裁) · [决策 E97](../../decisions/market.md)
 
 独立限时单可在 Web 或 CLI 预先约定三名仲裁员。异议后任一方可立案。待投票者从大厅或 `jury` 查本轮交付和异议，一人一票，两票退款同额即结案。双方可在裁决前和解。`arbitrated` 与 `settled` 分列，核账使用结案事件而非投票收据。
 

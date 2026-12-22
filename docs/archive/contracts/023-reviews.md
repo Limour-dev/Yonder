@@ -1,6 +1,6 @@
 # 023 · 发布者待验收与异议清单
 
-[开发日志](index.md) · [试用步骤](../../quickstart/cli.md#待验收与异议) · [决策 E20](../../09-decisions.md)
+[开发日志](index.md) · [试用步骤](../../quickstart/cli.md#待验收与异议) · [决策 E20](../../decisions/contracts.md)
 
 ## 完成
 

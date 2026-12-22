@@ -1,6 +1,6 @@
 # 037 · 大厅单次快照与首屏延迟对比
 
-[开发日志](index.md) · [进入大厅](../../quickstart/cli.md#进入大厅) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E34](../../09-decisions.md)
+[开发日志](index.md) · [进入大厅](../../quickstart/cli.md#进入大厅) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E34](../../decisions/performance.md)
 
 ## 完成
 

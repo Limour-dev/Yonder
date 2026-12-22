@@ -1,6 +1,6 @@
 # 108 · 通过 HTTPS 反代访问网页
 
-[开发日志](index.md) · [试用指南](../../quickstart.md#https-反代) · [决策 E93](../../09-decisions.md)
+[开发日志](index.md) · [试用指南](../../quickstart.md#https-反代) · [决策 E93](../../decisions/identity.md)
 
 修复反代后首页和 API 只接受本机地址的问题。`--https-proxy` 以连接对端识别可信代理，允许任意 HTTPS 域名，仍检查同源和成员权限。默认不信任转发头。试单环境仅在原运行版本上应用本次修复，未一并更新大厅。
 

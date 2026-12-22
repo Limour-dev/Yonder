@@ -1,6 +1,6 @@
 # 086 · 查看接单者档案后，返回同一轮验收
 
-[开发日志](index.md) · [三人协作](../../quickstart/opportunities.md#一次跨入口协作) · [决策 E74](../../09-decisions.md)
+[开发日志](index.md) · [三人协作](../../quickstart/opportunities.md#一次跨入口协作) · [决策 E74](../../decisions/acceptance.md)
 
 ## 复现与改动
 

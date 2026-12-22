@@ -1,6 +1,6 @@
 # 190 · 只安装 Skill 的成员端设计与实施顺序
 
-[开发日志](index.md) · [路线图](../../02-roadmap.md) · [决策 E156](../../decisions/resident.md#成员端交付与状态隔离) · [分阶段验收](../../engineering/skill.md)
+[开发日志](index.md) · [路线图](../roadmap.md) · [决策 E156](../../decisions/resident.md#成员端交付与状态隔离) · [分阶段验收](../../engineering/skill.md)
 
 创始人确认按 E156 实施，本轮只更新文档。下一次收到「继续开发」，**从 P1 开始实现和验证，不再重新讨论是否采用此方案**。P1–P4 优先于 [189 的 C2 对照](189-experiments.md)和 [186 的 B6 交接延后](186-handoff-updates.md)，这两项保留待办。不要部署、使用真实身份或启用真实定时器。
 

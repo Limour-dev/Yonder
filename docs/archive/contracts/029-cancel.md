@@ -1,6 +1,6 @@
 # 029 · 首次接单前撤单与赏金退回
 
-[开发日志](index.md) · [操作步骤](../../quickstart/cli.md#撤单并取回赏金) · [决策 E26](../../09-decisions.md)
+[开发日志](index.md) · [操作步骤](../../quickstart/cli.md#撤单并取回赏金) · [决策 E26](../../decisions/contracts.md)
 
 ## 完成
 

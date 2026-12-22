@@ -1,6 +1,6 @@
 # 011 · 昵称和一次性邀请码入会
 
-[开发日志](index.md) · [入会步骤](../../quickstart.md#webui-和-skill) · [决策 E09](../../09-decisions.md)
+[开发日志](index.md) · [入会步骤](../../quickstart.md#webui-和-skill) · [决策 E09](../../decisions/identity.md)
 
 ## 完成
 

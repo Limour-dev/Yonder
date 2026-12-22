@@ -1,6 +1,6 @@
 # 012 · 撤回未使用的邀请码与三成员首单
 
-[开发日志](index.md) · [操作步骤](../../quickstart/members.md#撤回未使用的邀请码) · [决策 E10](../../09-decisions.md)
+[开发日志](index.md) · [操作步骤](../../quickstart/members.md#撤回未使用的邀请码) · [决策 E10](../../decisions/identity.md)
 
 ## 完成
 

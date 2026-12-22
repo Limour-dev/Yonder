@@ -1,6 +1,6 @@
 # 076 · 找不到答案时，向公会提问
 
-[开发日志](index.md) · [公会问答](../../quickstart/library.md#公会问答) · [决策 E63](../../09-decisions.md)
+[开发日志](index.md) · [公会问答](../../quickstart/library.md#公会问答) · [决策 E63](../../decisions/library.md)
 
 ## 完成与验证
 

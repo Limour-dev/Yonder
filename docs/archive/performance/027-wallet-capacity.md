@@ -1,6 +1,6 @@
 # 027 · 在途委托负载与钱包托管汇总
 
-[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E24](../../09-decisions.md)
+[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E24](../../decisions/performance.md)
 
 ## 完成
 

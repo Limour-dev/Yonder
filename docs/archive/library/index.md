@@ -1,6 +1,6 @@
 # 图书馆、问答与引用
 
-[全部日志](../index.md) · [工程决策](../../decisions/library.md) · [经验复用](../../10-information.md)
+[全部日志](../index.md) · [工程决策](../../decisions/library.md) · [经验复用](../../design/information.md)
 
 - [378 · D34 L3h：首帖和回复一次写完，撤文不撤发言](378-discussion-originals.md)
 - [377 · D34 L3g：问答一次写完，从命中处复查原题和回答](377-question-originals.md)

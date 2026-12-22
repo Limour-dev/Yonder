@@ -1,6 +1,6 @@
 # 079 · 按回答 ID 复查原题、采纳与来源
 
-[开发日志](index.md) · [复查步骤](../../quickstart/library.md#按回答-id-复查原文) · [决策 E66](../../09-decisions.md)
+[开发日志](index.md) · [复查步骤](../../quickstart/library.md#按回答-id-复查原文) · [决策 E66](../../decisions/library.md)
 
 ## 完成与验证
 

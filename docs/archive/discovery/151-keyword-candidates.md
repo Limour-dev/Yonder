@@ -1,6 +1,6 @@
 # 151 · 多关键词提醒先排除不可能的匹配
 
-[开发日志](index.md) · [上次隔离演练](150-discovery-load.md) · [工程说明](../../06-engineering.md) · [决策 E124](../../09-decisions.md)
+[开发日志](index.md) · [上次隔离演练](150-discovery-load.md) · [工程说明](../../engineering/README.md) · [决策 E124](../../decisions/discovery.md)
 
 ## 从哪里省时间
 

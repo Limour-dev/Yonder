@@ -1,8 +1,8 @@
 # 创世决定与验收记录
 
-[最新交接](index.md) · [各项验收标准](../14-genesis-readiness.md) · [已定方向与待决事项](../09-decisions.md)
+[最新交接](index.md) · [各项验收标准](genesis-readiness.md) · [已定方向与待决事项](../decisions/README.md)
 
-**[已按 D27 创世](trials/279-genesis.md)。D26 聚落预算追加 5 次（15 → 20），按提交数已用 20/20，剩余 0 次，停止自动接续。** 见[交接 276](trials/276-witness.md)和[范围交接 258](engineering/258-settlement-scope.md)。[必验项 A](../14-genesis-readiness.md#聚落验收范围) 的 G6.1 已取得跨机签名和人工见证，专项偏差待 G6.2 独立复核。
+**[已按 D27 创世](trials/279-genesis.md)。D26 聚落预算追加 5 次（15 → 20），按提交数已用 20/20，剩余 0 次，停止自动接续。** 见[交接 276](trials/276-witness.md)和[范围交接 258](engineering/258-settlement-scope.md)。[必验项 A](genesis-readiness.md#聚落验收范围) 的 G6.1 已取得跨机签名和人工见证，专项偏差待 G6.2 独立复核。
 
 ## 「继续开发」提交计划
 
@@ -49,4 +49,4 @@
 | G5 运维 | 跨故障域零丢失后置 B；原盘丢失无安全开服路径 | G5.1（A）：[经核实的停机顺延一次、异常冻结与重启](recovery/268-outages.md)；G5.2–3（A，本机隔离）：[定时加密归档、分钥和空目录恢复核对](recovery/273-archive.md) · [恢复点、单写入者与拒绝路径](recovery/274-handover.md) |
 | G6 复核 | G6.2 独立复核（含接单前议价、授权顺序与补时证据） | [创始人决定及例外](trials/279-genesis.md) · G6.1 [候选输入、回归与演练](engineering/275-candidate.md) · [跨机签名、见证与例外](trials/276-witness.md) |
 
-创始人批准的替代方案见[交接 279](trials/279-genesis.md)，不代表 [G6.2](../14-genesis-readiness.md#g6-最终复核与授权) 通过。后续若补验，按[交接 276](trials/276-witness.md)在隔离公会进行。不得将创世库用于演练或重置。
+创始人批准的替代方案见[交接 279](trials/279-genesis.md)，不代表 [G6.2](genesis-readiness.md#g6-最终复核与授权) 通过。后续若补验，按[交接 276](trials/276-witness.md)在隔离公会进行。不得将创世库用于演练或重置。

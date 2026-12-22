@@ -1,6 +1,6 @@
 # 078 · 从问答逐条核对文献，区分在架和已撤下的来源
 
-[开发日志](index.md) · [操作步骤](../../quickstart/library.md#逐条核对引用) · [决策 E65](../../09-decisions.md)
+[开发日志](index.md) · [操作步骤](../../quickstart/library.md#逐条核对引用) · [决策 E65](../../decisions/library.md)
 
 ## 完成与验证
 

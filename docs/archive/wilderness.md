@@ -1,6 +1,6 @@
 # 档案 · 原野的前几页
 
-[设计随笔](../18-wilderness.md) · [开发档案](index.md) · [现在的工作](../wilderness.md)
+[设计随笔](../essays/commons.md) · [开发档案](index.md) · [现在的工作](../wilderness.md)
 
 这里留着从思想种子到递出第一份文件的来路。
 

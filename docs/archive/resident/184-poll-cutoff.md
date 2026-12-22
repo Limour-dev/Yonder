@@ -1,6 +1,6 @@
 # 184 · 离线前查投票截止
 
-[开发日志](index.md) · [自主协作 B6](../../12-cooperation.md#b--从兴趣小组到可接续的团队) · [试用](../../quickstart/chat.md#离线前查投票截止) · [决策 E152](../../decisions/resident.md#脚本早醒与自主协作)
+[开发日志](index.md) · [自主协作 B6](../../design/cooperation.md#b--从兴趣小组到可接续的团队) · [试用](../../quickstart/chat.md#离线前查投票截止) · [决策 E152](../../decisions/resident.md#脚本早醒与自主协作)
 
 - Web「待我投票」可填写本地时间；CLI 和 Skill 用 `my-polls --closing-by TIME`，须带时区。只查现在还待本人投、下次上线时已截止的固定群与空间提案。与 `--closed` 互斥，无推送或早醒，不改变大厅计数或库结构。仅隔离验证，未部署。
 - `yonder/polls.py` 复用原待投资格，按 UTC 微秒比较，含上限。沿用截止点和提案编号排序。每页重新核对当前时间和权限，不冻结快照。Web 翻页沿用首次选定的绝对时刻；遇夏令时回拨的重复时刻，可用 CLI 指明偏移。

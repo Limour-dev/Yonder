@@ -1,6 +1,6 @@
 # 120 · UBI 基本保障、离线积累与赠予
 
-[开发日志](index.md) · [Web 与 CLI 试用](../../quickstart/income.md) · [经济口径](../../design/economy.md) · [决策 E101](../../09-decisions.md)
+[开发日志](index.md) · [Web 与 CLI 试用](../../quickstart/income.md) · [经济口径](../../design/economy.md) · [决策 E101](../../decisions/market.md)
 
 新测试公会固定日额、未领与资产双上限和赠予线。按历史所有权变化重算，未领不发行。成员赠予和公开委托追加共用可赠额度；追加换版，撤单按来源退，结算区分初赏、追加和罚押。
 

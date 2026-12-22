@@ -1,6 +1,6 @@
 # 009 · HTTPS 中转、断线重试与离线验钥
 
-[开发日志](index.md) · [操作步骤](../../quickstart/rpc.md#节点密钥恢复与轮换) · [加密边界](../../06-engineering.md#加密边界)
+[开发日志](index.md) · [操作步骤](../../quickstart/rpc.md#节点密钥恢复与轮换) · [加密边界](../../engineering/README.md#加密边界)
 
 ## 完成
 

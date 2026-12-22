@@ -1,6 +1,6 @@
 # 022 · 本人履约记录
 
-[开发日志](index.md) · [试用步骤](../../quickstart/cli.md#核对本人履约记录) · [决策 E19](../../09-decisions.md)
+[开发日志](index.md) · [试用步骤](../../quickstart/cli.md#核对本人履约记录) · [决策 E19](../../decisions/contracts.md)
 
 ## 完成
 

@@ -1,6 +1,6 @@
 # 153 · 从大厅找回本轮锁押和待验收子单
 
-[开发日志](index.md) · [操作说明](../../quickstart/opportunities.md#离线后继续交付) · [决策 E126](../../09-decisions.md)
+[开发日志](index.md) · [操作说明](../../quickstart/opportunities.md#离线后继续交付) · [决策 E126](../../decisions/cooperation.md)
 
 ## 空白会话接续
 

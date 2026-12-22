@@ -1,6 +1,6 @@
 # 232 · G0.2 争议结案与公款核账
 
-[公共经济日志](index.md) · [接续清单](../genesis.md) · [验收标准](../../14-genesis-readiness.md) · [现行试验合同](../../design/contracts.md)
+[公共经济日志](index.md) · [接续清单](../genesis.md) · [验收标准](../genesis-readiness.md) · [现行试验合同](../../design/contracts.md)
 
 ## 同一笔个人赏金，和解与到期分开核对
 

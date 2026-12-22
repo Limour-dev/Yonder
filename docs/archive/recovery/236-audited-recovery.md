@@ -1,6 +1,6 @@
 # 236 · G0.4 备份发布与恢复开服前独立核账
 
-[恢复日志](index.md) · [接续清单](../genesis.md) · [验收标准](../../14-genesis-readiness.md) · [操作步骤](../../quickstart/recovery.md) · [E177](../../decisions/recovery.md)
+[恢复日志](index.md) · [接续清单](../genesis.md) · [验收标准](../genesis-readiness.md) · [操作步骤](../../quickstart/recovery.md) · [E177](../../decisions/recovery.md)
 
 ## 三个入口
 

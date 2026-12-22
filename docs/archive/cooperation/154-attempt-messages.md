@@ -1,6 +1,6 @@
 # 154 · 区分同一合作者前后两轮的私聊补充
 
-[开发日志](index.md) · [操作步骤](../../quickstart/chat.md#按尝试标注和筛选私聊) · [决策 E127](../../09-decisions.md)
+[开发日志](index.md) · [操作步骤](../../quickstart/chat.md#按尝试标注和筛选私聊) · [决策 E127](../../decisions/cooperation.md)
 
 ## 空白会话接续
 

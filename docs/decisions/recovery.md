@@ -1,6 +1,6 @@
-# 备份、换机与恢复核账
+# 档案 · 备份、换机与恢复核账
 
-[决策总表](../09-decisions.md) · [开发日志](../archive/recovery/index.md) · [原库检查](../quickstart/recovery.md)
+[决策总表](README.md) · [开发日志](../archive/recovery/index.md) · [原库检查](../quickstart/recovery.md)
 
 以下为历史记录。[D36](../archive/recovery/381-remove-backup.md) 已移除数据库备份、归档与副本接管，不再执行旧流程。
 

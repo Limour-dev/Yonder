@@ -1,6 +1,6 @@
 # 034 · 多成员并发翻页与到期扫描选批
 
-[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E31](../../09-decisions.md)
+[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E31](../../decisions/performance.md)
 
 ## 完成
 

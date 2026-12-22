@@ -1,6 +1,6 @@
 # 026 · 历史委托负载与按流水顺序核余额
 
-[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E23](../../09-decisions.md)
+[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E23](../../decisions/performance.md)
 
 ## 完成
 

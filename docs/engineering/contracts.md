@@ -1,6 +1,6 @@
 # 限时委托与结算
 
-[工程总览](../06-engineering.md) · [合同规则](../design/contracts.md) · [履约记录](attempts.md) · [仲裁与统一合同决策](../decisions/market.md)
+[工程总览](README.md) · [合同规则](../design/contracts.md) · [履约记录](attempts.md)
 
 ## 合同与时限
 

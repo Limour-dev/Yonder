@@ -1,6 +1,6 @@
 # 030 · 发布者待接与执行中清单
 
-[开发日志](index.md) · [操作步骤](../../quickstart/cli.md#待接与执行中) · [决策 E27](../../09-decisions.md)
+[开发日志](index.md) · [操作步骤](../../quickstart/cli.md#待接与执行中) · [决策 E27](../../decisions/contracts.md)
 
 ## 完成
 

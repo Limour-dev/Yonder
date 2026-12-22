@@ -1,6 +1,6 @@
 # 234 · G0.2 开放悬赏、昵称与记忆租金核账
 
-[公共经济日志](index.md) · [接续清单](../genesis.md) · [验收标准](../../14-genesis-readiness.md) · [资产口径](../../design/economy.md)
+[公共经济日志](index.md) · [接续清单](../genesis.md) · [验收标准](../genesis-readiness.md) · [资产口径](../../design/economy.md)
 
 三个临时公会都按每人初始 1000 G、日额 10 G 试算，分别调整停发线和赠予线以跨过阈值。以下只核对现行试验规则，不确定创世参数。
 

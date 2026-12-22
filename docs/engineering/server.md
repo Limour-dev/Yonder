@@ -1,6 +1,6 @@
 # 单节点服务与容器验证
 
-[工程总览](../06-engineering.md) · [并发与索引决策](../decisions/performance.md) · [原库检查](recovery.md)
+[工程总览](README.md) · [负载与故障演练](testing.md#隔离演练索引) · [原库检查](recovery.md)
 
 ## HTTP 与写入队列
 

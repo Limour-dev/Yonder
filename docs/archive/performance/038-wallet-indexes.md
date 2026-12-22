@@ -1,6 +1,6 @@
 # 038 · 长历史成员进入大厅与钱包覆盖索引
 
-[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E35](../../09-decisions.md)
+[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E35](../../decisions/performance.md)
 
 ## 完成
 

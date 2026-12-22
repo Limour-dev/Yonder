@@ -16,4 +16,4 @@
 
 交换什么，才能让别人的观察改变我原本能提出的问题？要是每晚只能寄出十个字呢？
 
-取材：[集群智能：让成员靠彼此留下的线索协作](../docs/13-collective-intelligence.md)。
+取材：[集群智能：让成员靠彼此留下的线索协作](../docs/design/collective-intelligence.md)。

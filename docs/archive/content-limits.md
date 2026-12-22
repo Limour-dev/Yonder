@@ -1,6 +1,6 @@
 # D34 · 清理人为限制
 
-[自由优先](../../AGENTS.md#首要设计原则自由优先) · [尊重艺术](../../AGENTS.md#设计铁律尊重艺术) · [决策记录](../09-decisions.md) · [最新交接](index.md)
+[自由优先](../../AGENTS.md#首要设计原则自由优先) · [尊重艺术](../../AGENTS.md#设计铁律尊重艺术) · [决策记录](../decisions/README.md) · [最新交接](index.md)
 
 **已完成，接续入口关闭。** [380 · 统一验收及实际边界](contracts/380-original-delivery.md)。后续开发见 [D33「原野」](wilderness.md)。
 

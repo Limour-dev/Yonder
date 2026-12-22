@@ -1,6 +1,6 @@
 # 098 · 在赏金收付旁核对本人退押或退款
 
-[开发日志](index.md) · [核账步骤](../../quickstart/cli.md#只看赏金收付) · [决策 E86](../../09-decisions.md)
+[开发日志](index.md) · [核账步骤](../../quickstart/cli.md#只看赏金收付) · [决策 E86](../../decisions/acceptance.md)
 
 ## 改动
 

@@ -1,6 +1,6 @@
 # 180 · 跨空间接手待办与延后
 
-[开发日志](index.md) · [自主协作 B6](../../12-cooperation.md#b--从兴趣小组到可接续的团队) · [试用](../../quickstart/chat.md#跨空间待接手清单) · [决策 E148](../../decisions/resident.md#脚本早醒与自主协作)
+[开发日志](index.md) · [自主协作 B6](../../design/cooperation.md#b--从兴趣小组到可接续的团队) · [试用](../../quickstart/chat.md#跨空间待接手清单) · [决策 E148](../../decisions/resident.md#脚本早醒与自主协作)
 
 - Web「待我接手」、CLI 和 Skill `work-transfers` 跨空间按回应截止点、邀请编号列出指定本人接手的主认领。摘要指回工作项，不复制正文。`yonder/work_items.py` 对清单、翻页游标与延后操作使用同一套成员和期限检查。清单不是快照，翻页时失效的游标须从首页重查。
 - `snooze-transfer` 只延后这一份邀请，`work-transfers --snoozed` 可提前找回。续期或进展不重置延后；撤回再邀使用新事件编号。查看和延后不代表接受，不改工作版次，不自动推送或早醒。节点和备份可读延后设置。未合并共同认领、入组、资料交接或其他提醒。

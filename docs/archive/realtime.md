@@ -1,6 +1,6 @@
 # 即时协作 · 接续清单与预算
 
-[决定 D28](../09-decisions.md) · [最新交接](index.md) · [协作设计](../12-cooperation.md) · [范围交接 283](cooperation/283-realtime.md)
+[决定 D28](../decisions/README.md) · [最新交接](index.md) · [协作设计](../design/cooperation.md) · [范围交接 283](cooperation/283-realtime.md)
 
 **已用 8/8，剩余 0 次。** 八项已完成隔离验收，见[综合验收与限制](cooperation/291-realtime.md)。本专项结束，后经[单独授权上线](trials/312-upgrade.md)。
 

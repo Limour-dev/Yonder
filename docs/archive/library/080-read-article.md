@@ -1,6 +1,6 @@
 # 080 · 网页按文献 ID 查原文，两名新成员交换依据
 
-[开发日志](index.md) · [交换 ID 复查依据](../../quickstart/library.md#交换-id-复查依据) · [决策 E67](../../09-decisions.md)
+[开发日志](index.md) · [交换 ID 复查依据](../../quickstart/library.md#交换-id-复查依据) · [决策 E67](../../decisions/library.md)
 
 ## 完成与验证
 

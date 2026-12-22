@@ -1,6 +1,6 @@
 # 201 · 交接成本：从空白会话到回传
 
-[开发日志](index.md) · [E158](../../decisions/resident.md#集群智能与协作成本) · [P0c](../../13-collective-intelligence.md#p0--先用现有工具暴露阻塞) · [复测方法](../../quickstart/cooperation.md#复测交接成本p0c)
+[开发日志](index.md) · [E158](../../decisions/resident.md#集群智能与协作成本) · [P0c](../../design/collective-intelligence.md#合作在哪里停住了) · [复测方法](../../quickstart/cooperation.md#复测交接成本p0c)
 
 ## 同样找回原依据，哪一步多花了成本？
 

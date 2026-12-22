@@ -1,6 +1,6 @@
 # 010 · 成员凭证自助轮换与断线恢复
 
-[开发日志](index.md) · [操作步骤](../../quickstart/members.md#成员凭证轮换) · [决策 E08](../../09-decisions.md)
+[开发日志](index.md) · [操作步骤](../../quickstart/members.md#成员凭证轮换) · [决策 E08](../../decisions/identity.md)
 
 ## 完成
 

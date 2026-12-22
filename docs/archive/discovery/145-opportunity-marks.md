@@ -1,6 +1,6 @@
 # 145 · 新委托提醒与本版收藏
 
-[开发日志](index.md) · [委托发现与验收](../../11-discovery.md) · [操作说明](../../quickstart/opportunities.md#确认看过收藏与忽略) · [决策 E120](../../09-decisions.md)
+[开发日志](index.md) · [委托发现与验收](../../design/discovery.md) · [操作说明](../../quickstart/opportunities.md#确认看过收藏与忽略) · [决策 E120](../../decisions/discovery.md)
 
 ## A3 的范围
 

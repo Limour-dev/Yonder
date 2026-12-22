@@ -1,6 +1,6 @@
 # 233 · G0.2 分包、父单重开与已付子单核账
 
-[公共经济日志](index.md) · [接续清单](../genesis.md) · [验收标准](../../14-genesis-readiness.md) · [分包合同](../../design/contracts.md)
+[公共经济日志](index.md) · [接续清单](../genesis.md) · [验收标准](../genesis-readiness.md) · [分包合同](../../design/contracts.md)
 
 ## 子单先付，父单重开
 

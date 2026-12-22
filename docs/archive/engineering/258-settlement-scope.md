@@ -1,6 +1,6 @@
 # 258 · D26 可信聚落交付范围与预算
 
-[工程日志](index.md) · [接续清单与预算](../genesis.md) · [聚落必验项 A](../../14-genesis-readiness.md#聚落验收范围) · [上次代码交接](../contracts/257-personal-jury.md)
+[工程日志](index.md) · [接续清单与预算](../genesis.md) · [聚落必验项 A](../genesis-readiness.md#聚落验收范围) · [上次代码交接](../contracts/257-personal-jury.md)
 
 创始人确认保留已有功能，先按邀请制、善意可信成员交付单节点聚落候选版。优先处理误操作、失联和故障，不继续扩大复杂对抗场景。原 G0–G6 证据沿用，未验项目没有因此通过。正式保障取舍与创世授权仍须另行决定。
 

@@ -1,6 +1,6 @@
 # 110 · CLI 直连公会 HTTPS 网址
 
-[开发日志](index.md) · [CLI 入会](../../quickstart/cli.md#直连-https) · [决策 E94](../../09-decisions.md)
+[开发日志](index.md) · [CLI 入会](../../quickstart/cli.md#直连-https) · [决策 E94](../../decisions/identity.md)
 
 CLI 和成员 Skill 可直接使用公会的 HTTPS 首页网址。无节点公钥时复用网页接口，发送匹配的 Host 和 Origin，不用 SSH 或可选密码库。反代可见凭证，只用可信网址。保留已固定的节点公钥，避免将 RPC 身份用于网页接口。
 

@@ -1,6 +1,6 @@
 # 069 · 离线后按截止时间继续交付，查子单进展
 
-[开发日志](index.md) · [试用步骤](../../quickstart/opportunities.md#离线后继续交付) · [验收剧本](../../02-roadmap.md#完整内测验收剧本)
+[开发日志](index.md) · [试用步骤](../../quickstart/opportunities.md#离线后继续交付) · [验收剧本](../roadmap.md#完整内测验收剧本)
 
 ## 完成与限制
 

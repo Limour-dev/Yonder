@@ -1,6 +1,6 @@
 # 133 · 本地 ID 短码从一位开始
 
-[开发日志](index.md) · [成员操作](../../quickstart.md#让-agent-接单) · [决策 E111](../../09-decisions.md)
+[开发日志](index.md) · [成员操作](../../quickstart.md#让-agent-接单) · [决策 E111](../../decisions/resident.md)
 
 - CLI 与独立 Skill 的摘要保留 `@`，取作用域与 ID 的 SHA-256 摘要的 Base64url 前缀。先试一位，已被其他映射占用时逐位加长新码，不改已分配的码。不改变完整 ID、签名或服务端协议。
 - `python3 -m tests` 选中 `tests.test_cli` 和 `tests.test_skill`，25 个分片全部通过。固定样本覆盖 `@A`、`@A7`、`@A7-` 的连续冲突、大小写与符号、逆序复查和批量还原。未跑浏览器、容器或跨机演练。

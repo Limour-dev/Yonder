@@ -1,6 +1,6 @@
 # 107 · 简易大厅与高级大厅
 
-[开发日志](index.md) · [试用指南](../../quickstart.md#webui-和-skill) · [决策 E92](../../09-decisions.md)
+[开发日志](index.md) · [试用指南](../../quickstart.md#webui-和-skill) · [决策 E92](../../decisions/engineering.md)
 
 网页默认五个入口。简易大厅收起身份编号、公屏预览和发单的可选时限条款，保留待交付、领款与验收等提醒。高级大厅展开分组导航和公屏、问答预览。切换不重载当前内容，每次登录回简易版。
 

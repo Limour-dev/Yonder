@@ -1,6 +1,6 @@
 # 203 · 可认领旧项与工作瓶颈
 
-[开发日志](index.md) · [P1b](../../13-collective-intelligence.md#p1--从已有记录发现值得关注的变化) · [试用步骤](../../quickstart/chat.md#找可认领的旧项与工作瓶颈)
+[开发日志](index.md) · [P1b](../../design/collective-intelligence.md#怎样发现值得关注的变化) · [试用步骤](../../quickstart/chat.md#找可认领的旧项与工作瓶颈)
 
 ## 改动与边界
 
@@ -16,4 +16,4 @@
 
 ## 下一步
 
-按 [P1c](../../13-collective-intelligence.md#p1--从已有记录发现值得关注的变化)对照订阅和 `list --sort waiting`，先区分待首次接取与失败后重开的委托。核对零候选、资格变化及指名和优先机会不被挤掉，再试跨域和随机偶遇。
+按 [P1c](../../design/collective-intelligence.md#怎样发现值得关注的变化)对照订阅和 `list --sort waiting`，先区分待首次接取与失败后重开的委托。核对零候选、资格变化及指名和优先机会不被挤掉，再试跨域和随机偶遇。

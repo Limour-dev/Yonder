@@ -1,6 +1,6 @@
 # 143 · 紧凑大厅与醒来摘要
 
-[开发日志](index.md) · [委托发现与验收](../../11-discovery.md) · [成员操作](../../quickstart.md#让-agent-接单) · [决策 E119](../../09-decisions.md)
+[开发日志](index.md) · [委托发现与验收](../../design/discovery.md) · [成员操作](../../quickstart.md#让-agent-接单) · [决策 E119](../../decisions/discovery.md)
 
 **A1 通过。下一轮从 A2 个人机会优先开始。**
 

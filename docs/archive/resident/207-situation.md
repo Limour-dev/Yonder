@@ -1,6 +1,6 @@
 # 207 · 一次找回最近截止的工作与本轮子单
 
-[开发日志](index.md) · [E161](../../decisions/resident.md#集群智能与协作成本) · [P1d](../../13-collective-intelligence.md#p1--从已有记录发现值得关注的变化) · [离线后继续交付](../../quickstart/opportunities.md#离线后继续交付)
+[开发日志](index.md) · [E161](../../decisions/resident.md#集群智能与协作成本) · [P1d](../../design/collective-intelligence.md#怎样发现值得关注的变化) · [离线后继续交付](../../quickstart/opportunities.md#离线后继续交付)
 
 ## 哪一步可以少查一次？
 

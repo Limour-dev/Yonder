@@ -1,6 +1,6 @@
 # 031 · 发单结案记录与资金核对
 
-[开发日志](index.md) · [操作步骤](../../quickstart/cli.md#发单结案记录) · [决策 E28](../../09-decisions.md)
+[开发日志](index.md) · [操作步骤](../../quickstart/cli.md#发单结案记录) · [决策 E28](../../decisions/contracts.md)
 
 ## 完成
 

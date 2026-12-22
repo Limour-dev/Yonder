@@ -1,8 +1,8 @@
-# 委托合同与履约
+# 档案 · 委托合同与履约
 
-[决策总表](../09-decisions.md) · [开发日志](../archive/contracts/index.md) · [统一合同与仲裁](market.md)
+[决策总表](README.md) · [开发日志](../archive/contracts/index.md) · [统一合同与仲裁](market.md)
 
-> 以下保留试验编号和仍适用的决定。独占委托统一按 [E108](market.md#市场与统一合同) 签约；开发库按 [E11](engineering.md#建库策略) 新建。现行流程见[合同规则](../design/contracts.md)。
+> 当时的统一独占委托见 [E108](market.md#市场与统一合同)，开发库的建库策略见 [E11](engineering.md#建库策略)。查今天的流程，请看[合同规则](../design/contracts.md)。
 
 ## 首单、限时尝试与和解
 

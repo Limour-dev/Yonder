@@ -1,6 +1,6 @@
 # 091 · 从子单核对原父单履约记录
 
-[开发日志](index.md) · [网页分包](../../quickstart/subcontract.md#在网页组队分包) · [决策 E79](../../09-decisions.md)
+[开发日志](index.md) · [网页分包](../../quickstart/subcontract.md#在网页组队分包) · [决策 E79](../../decisions/acceptance.md)
 
 ## 改动
 

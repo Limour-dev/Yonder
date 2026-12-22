@@ -1,6 +1,6 @@
 # 履约记录与分包核账
 
-[工程总览](../06-engineering.md) · [合同与结算](contracts.md) · [账本与流水](ledger.md)
+[工程总览](README.md) · [合同与结算](contracts.md) · [账本与流水](ledger.md)
 
 ## 接单记录与待交付
 

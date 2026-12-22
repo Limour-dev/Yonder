@@ -1,6 +1,6 @@
 # 016 · 指定接单者、优先期与排除名单
 
-[开发日志](index.md) · [试用步骤](../../quickstart/eligibility.md) · [决策 E13](../../09-decisions.md)
+[开发日志](index.md) · [试用步骤](../../quickstart/eligibility.md) · [决策 E13](../../decisions/contracts.md)
 
 ## 完成
 

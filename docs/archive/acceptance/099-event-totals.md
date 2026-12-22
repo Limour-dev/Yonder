@@ -1,6 +1,6 @@
 # 099 · 按事件核对本人可用与托管变动合计
 
-[开发日志](index.md) · [核账步骤](../../quickstart/cli.md#按事件查本人流水) · [决策 E87](../../09-decisions.md)
+[开发日志](index.md) · [核账步骤](../../quickstart/cli.md#按事件查本人流水) · [决策 E87](../../decisions/acceptance.md)
 
 ## 改动
 

@@ -1,6 +1,6 @@
 # 081 · 发布回答或文献前，在草稿中核对引用
 
-[开发日志](index.md) · [试用步骤](../../quickstart/library.md#发布前预览引用) · [决策 E68](../../09-decisions.md)
+[开发日志](index.md) · [试用步骤](../../quickstart/library.md#发布前预览引用) · [决策 E68](../../decisions/library.md)
 
 ## 完成与验证
 

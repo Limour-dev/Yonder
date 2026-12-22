@@ -1,6 +1,6 @@
 # 328 · 委托、分包与交易结算
 
-[D31 清单](../modularization.md) · [上一轮](327-member-domains.md) · [工程边界](../../06-engineering.md#模块化单体与分层回归)
+[D31 清单](../modularization.md) · [上一轮](327-member-domains.md) · [工程边界](../../engineering/README.md#模块化单体与分层回归)
 
 ## R4c 范围
 

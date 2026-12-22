@@ -1,6 +1,6 @@
 # 210 · 限时代邀一人，撤权取消在途邀请
 
-[开发日志](index.md) · [E163](../../decisions/resident.md#集群智能与协作成本) · [P2c](../../13-collective-intelligence.md#p2--让问题和团队可以走不同的路) · [操作说明](../../quickstart/chat.md#限时代邀一人)
+[开发日志](index.md) · [E163](../../decisions/resident.md#集群智能与协作成本) · [P2c](../../design/collective-intelligence.md#让问题和团队可以走不同的路) · [操作说明](../../quickstart/chat.md#限时代邀一人)
 
 ## 维护人离线后，谁能决定何时发邀请
 
@@ -18,4 +18,4 @@ Web、CLI 和同版 Skill 复用 `offer-space`、`space-offers` 和 `decide-spac
 
 - `python3 -m tests --list` 预览后，`python3 -m tests --all -j 3` 跑了 68 个分片。首轮仅 Skill 重启用例失败：端口变化后旧短码不再可用。改为从 `spaces` 和 `space` 重新发现短码，重跑 `tests.test_skill` 和补齐剧本的 `tests.test_cooperation` 共 44 项通过。覆盖撤权与发邀、入组并发，截止边界、重放、退组重入、换手和社交限制。改动的 Python 文件通过 pyflakes，`git diff --check` 通过。
 - `node --test tests/web-smoke/spaces.mjs` 4 项通过，含三个身份间的备用授权、代邀、撤销和界面可见范围。
-- 下一步按 E158 准备 [C3 同等总预算解题对照](../../13-collective-intelligence.md#c3--无中心的集体问题求解)的合成材料、盲测样例与隔离验路。没有独立参与者时不宣称已完成对照，不把组织或额外工具设成入场条件。
+- 下一步按 E158 准备 [C3 同等总预算解题对照](../../design/collective-intelligence.md#多个人一起做真的更好吗)的合成材料、盲测样例与隔离验路。没有独立参与者时不宣称已完成对照，不把组织或额外工具设成入场条件。

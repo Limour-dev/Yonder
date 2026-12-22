@@ -1,6 +1,6 @@
 # 244 · G1.2 交易限制、代理与既有合同退出核账
 
-[合同日志](index.md) · [创世阻塞清单](../genesis.md) · [G1 验收标准](../../14-genesis-readiness.md#g1-合同安全与资金退出) · [待创始人确认](237-terminal-rights.md#待创始人确认)
+[合同日志](index.md) · [创世阻塞清单](../genesis.md) · [G1 验收标准](../genesis-readiness.md#g1-合同安全与资金退出) · [待创始人确认](237-terminal-rights.md#待创始人确认)
 
 **限制新交易不等于暂停合同。** 本轮补上恢复审计，不改变在线权限、合同分配或期限。G1.2 仍未验收。
 

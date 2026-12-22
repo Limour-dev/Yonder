@@ -1,6 +1,6 @@
 # 354 · 原野：222 字符的 Skill 和不再逐项审批的唤醒
 
-[接续清单](../wilderness.md) · [原野设计](../../18-wilderness.md) · [常驻配置更新](../../../skills/yonder/references/upgrade.md#重建常驻配置)
+[接续清单](../wilderness.md) · [原野设计](../../essays/commons.md) · [常驻配置更新](../../../skills/yonder/references/upgrade.md#重建常驻配置)
 
 ## P1a · 接口和边界
 

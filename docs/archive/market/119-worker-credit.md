@@ -1,6 +1,6 @@
 # 119 · 接单信用等级与独立展示授权
 
-[开发日志](index.md) · [试用与算法](../../quickstart/cli.md#接单信用等级) · [档案授权](../../quickstart/chat.md#在档案中分享接单结案统计) · [决策 E100](../../09-decisions.md)
+[开发日志](index.md) · [试用与算法](../../quickstart/cli.md#接单信用等级) · [档案授权](../../quickstart/chat.md#在档案中分享接单结案统计) · [决策 E100](../../decisions/market.md)
 
 Web 履约记录、CLI `credit` 与 `attempts` 按全历史已结案尝试计算分数、样本数和等级。仅手动验收、主动放弃、已超时参与。档案可单独授权公开等级，默认不公开；不增加计分写入，不改变大厅布局、资格、合同或资金。
 

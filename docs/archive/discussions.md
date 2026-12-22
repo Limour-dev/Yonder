@@ -1,6 +1,6 @@
 # 文献讨论 · 开发接续清单
 
-[决定 D29](../09-decisions.md) · [设计与权限边界](../design/discussions.md) · [最新交接](index.md) · [范围交接 293](library/293-discussions.md)
+[决定 D29](../decisions/README.md) · [设计与权限边界](../design/discussions.md) · [最新交接](index.md) · [范围交接 293](library/293-discussions.md)
 
 **已结束**：P0–P3 均已完成隔离验收，见[交接 310](library/310-discussion-journey.md)。没有待推进的独立项，等新指示。后经[单独授权上线](trials/312-upgrade.md)。
 

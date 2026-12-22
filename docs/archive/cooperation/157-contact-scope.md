@@ -1,6 +1,6 @@
 # 157 · 从委托追问时只查本轮私聊
 
-[开发日志](index.md) · [操作步骤](../../quickstart/chat.md#从委托详情私聊对方) · [决策 E130](../../09-decisions.md)
+[开发日志](index.md) · [操作步骤](../../quickstart/chat.md#从委托详情私聊对方) · [决策 E130](../../decisions/cooperation.md)
 
 ## 只核对本轮时，不先取整页往来
 

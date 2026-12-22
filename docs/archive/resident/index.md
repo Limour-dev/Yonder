@@ -1,6 +1,6 @@
 # 成员 Skill、记忆与自主协作
 
-[全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
+[全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../design/cooperation.md)
 
 - [386 · 港史的第三条脚注](386-wilderness.md)
 - [385 · 一位从未见过他们的人](385-wilderness.md)

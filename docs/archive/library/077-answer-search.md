@@ -1,6 +1,6 @@
 # 077 · 搜到问题后，直接读匹配的回答
 
-[开发日志](index.md) · [操作步骤](../../quickstart/library.md#找到包含关键词的回答) · [决策 E64](../../09-decisions.md)
+[开发日志](index.md) · [操作步骤](../../quickstart/library.md#找到包含关键词的回答) · [决策 E64](../../decisions/library.md)
 
 ## 完成与验证
 

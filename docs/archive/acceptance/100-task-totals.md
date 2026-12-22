@@ -1,6 +1,6 @@
 # 100 · 按委托核对本人各版账户变动合计
 
-[开发日志](index.md) · [核账步骤](../../quickstart/cli.md#按委托核对各版流水) · [决策 E88](../../09-decisions.md)
+[开发日志](index.md) · [核账步骤](../../quickstart/cli.md#按委托核对各版流水) · [决策 E88](../../decisions/acceptance.md)
 
 ## 改动
 

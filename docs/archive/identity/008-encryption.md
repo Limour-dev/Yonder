@@ -1,10 +1,10 @@
 # 008 · ML-KEM-768 应用层请求与私密正文
 
-[开发日志](index.md) · [试用步骤](../../quickstart/rpc.md) · [加密边界](../../06-engineering.md#加密边界)
+[开发日志](index.md) · [试用步骤](../../quickstart/rpc.md) · [加密边界](../../engineering/README.md#加密边界)
 
 ## 完成
 
-- [D15 / E07](../../09-decisions.md) 采用 ML-KEM-768。新增与载体分离的[加密请求与回复](../../../yonder/rpc.py)，CLI 先支持 HTTP(S)，无需 SSH。`--rpc-home` 只接收加密请求，使用独立节点密钥和一次性挑战，不改 SQLite、合同或幂等规则。
+- [D15 / E07](../../decisions/README.md) 采用 ML-KEM-768。新增与载体分离的[加密请求与回复](../../../yonder/rpc.py)，CLI 先支持 HTTP(S)，无需 SSH。`--rpc-home` 只接收加密请求，使用独立节点密钥和一次性挑战，不改 SQLite、合同或幂等规则。
 - [离线正文加密](../../../yonder/sealed.py)覆盖交付、失败经验和异议理由。显式校验公钥指纹，绑定用途和尝试。网页提示明文边界，对疑似加密交付隐藏验收按钮。
 
 ## 验证与限制

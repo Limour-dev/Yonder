@@ -1,6 +1,6 @@
 # 148 · 待接委托候选索引与读写对照
 
-[开发日志](index.md) · [委托发现 B3](../../11-discovery.md) · [工程说明](../../06-engineering.md) · [决策 E122](../../09-decisions.md)
+[开发日志](index.md) · [委托发现 B3](../../design/discovery.md) · [工程说明](../../engineering/README.md) · [决策 E122](../../decisions/discovery.md)
 
 ## 范围
 

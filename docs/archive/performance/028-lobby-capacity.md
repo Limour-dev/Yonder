@@ -1,6 +1,6 @@
 # 028 · 大厅读取与待验收索引
 
-[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E25](../../09-decisions.md)
+[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E25](../../decisions/performance.md)
 
 ## 完成
 

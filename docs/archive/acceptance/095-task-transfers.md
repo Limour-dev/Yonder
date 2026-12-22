@@ -1,6 +1,6 @@
 # 095 · 按委托跨版本核对本人流水
 
-[开发日志](index.md) · [核账示例](../../quickstart/cli.md#按委托核对各版流水) · [决策 E83](../../09-decisions.md)
+[开发日志](index.md) · [核账示例](../../quickstart/cli.md#按委托核对各版流水) · [决策 E83](../../decisions/acceptance.md)
 
 ## 改动
 

@@ -1,6 +1,6 @@
 # 090 · 主单重开后核对旧轮次仍在托管的分包出资
 
-[开发日志](index.md) · [分包核账](../../quickstart/cli.md#发单结案记录) · [决策 E78](../../09-decisions.md)
+[开发日志](index.md) · [分包核账](../../quickstart/cli.md#发单结案记录) · [决策 E78](../../decisions/acceptance.md)
 
 ## 改动
 

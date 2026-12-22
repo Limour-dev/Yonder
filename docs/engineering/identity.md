@@ -1,6 +1,6 @@
 # 身份、邀请与昵称
 
-[工程总览](../06-engineering.md) · [身份决策](../decisions/identity.md) · [签名与加密](encryption.md)
+[工程总览](README.md) · [成员凭证](../quickstart/members.md) · [签名与加密](encryption.md)
 
 ## 请求与注册
 

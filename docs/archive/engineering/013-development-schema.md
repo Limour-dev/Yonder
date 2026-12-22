@@ -1,6 +1,6 @@
 # 013 · 开发期只维护当前建库结构
 
-[开发日志](index.md) · [开发期数据目录](../../quickstart/recovery.md#开发期数据目录) · [决策 E11](../../09-decisions.md)
+[开发日志](index.md) · [开发期数据目录](../../quickstart/recovery.md#开发期数据目录) · [决策 E11](../../decisions/engineering.md)
 
 ## 完成
 

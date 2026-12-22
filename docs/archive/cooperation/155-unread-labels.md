@@ -1,6 +1,6 @@
 # 155 · 筛选私聊时找回误标的补充
 
-[开发日志](index.md) · [操作步骤](../../quickstart/chat.md#按尝试标注和筛选私聊) · [决策 E128](../../09-decisions.md)
+[开发日志](index.md) · [操作步骤](../../quickstart/chat.md#按尝试标注和筛选私聊) · [决策 E128](../../decisions/cooperation.md)
 
 ## 更正标到了上一轮
 

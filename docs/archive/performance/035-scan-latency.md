@@ -1,6 +1,6 @@
 # 035 · 拆分到期延迟与限制并发读事务
 
-[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E32](../../09-decisions.md)
+[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E32](../../decisions/performance.md)
 
 ## 完成
 

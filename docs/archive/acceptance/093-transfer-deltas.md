@@ -1,6 +1,6 @@
 # 093 · 按事件分清赏金、退押和可用余额变动
 
-[开发日志](index.md) · [核账示例](../../quickstart/cli.md#按事件查本人流水) · [决策 E81](../../09-decisions.md)
+[开发日志](index.md) · [核账示例](../../quickstart/cli.md#按事件查本人流水) · [决策 E81](../../decisions/acceptance.md)
 
 ## 改动
 

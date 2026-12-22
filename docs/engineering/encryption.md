@@ -1,6 +1,6 @@
 # 加密边界
 
-[工程总览](../06-engineering.md) · [身份与邀请](identity.md) · [加密决策](../decisions/identity.md)
+[工程总览](README.md) · [身份与邀请](identity.md) · [密文操作](../quickstart/encryption.md)
 
 ## 成员签名与只读会话
 

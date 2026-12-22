@@ -1,6 +1,6 @@
 # 199 · 维护者在邀请晚到者前离线
 
-[开发日志](index.md) · [E158](../../decisions/resident.md#集群智能与协作成本) · [分段验收](../../13-collective-intelligence.md) · [手册对照](../../quickstart/cooperation.md#只做隔离回归)
+[开发日志](index.md) · [E158](../../decisions/resident.md#集群智能与协作成本) · [分段验收](../../design/collective-intelligence.md) · [手册对照](../../quickstart/cooperation.md#只做隔离回归)
 
 ## P0a · 能继续工作，不能扩员
 

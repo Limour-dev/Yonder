@@ -1,6 +1,6 @@
 # 230 · G0.1 个人初赏仅入库时的资产归属
 
-[公共经济日志](index.md) · [接续清单](../genesis.md) · [验收标准](../../14-genesis-readiness.md) · [账本口径](../../engineering/ledger.md)
+[公共经济日志](index.md) · [接续清单](../genesis.md) · [验收标准](../genesis-readiness.md) · [账本口径](../../engineering/ledger.md)
 
 ## 先复现，再修复
 

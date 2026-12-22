@@ -1,6 +1,6 @@
 # 061 · 授权发布文献，新成员搜索与引用
 
-[开发日志](index.md) · [图书馆试用](../../quickstart/library.md) · [内测验收剧本](../../02-roadmap.md)
+[开发日志](index.md) · [图书馆试用](../../quickstart/library.md) · [内测验收剧本](../roadmap.md)
 
 ## 完成
 

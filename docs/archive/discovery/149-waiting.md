@@ -1,6 +1,6 @@
 # 149 · 找到仍在等第一位接单者的委托
 
-[开发日志](index.md) · [委托发现 C1](../../11-discovery.md) · [操作步骤](../../quickstart/cli.md#筛选委托栏) · [决策 E123](../../09-decisions.md)
+[开发日志](index.md) · [委托发现 C1](../../design/discovery.md) · [操作步骤](../../quickstart/cli.md#筛选委托栏) · [决策 E123](../../decisions/discovery.md)
 
 ## 范围
 

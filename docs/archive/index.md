@@ -2,9 +2,9 @@
 
 [项目首页](../../README.md) · [试用指南](../quickstart.md) · [现在的工作](../wilderness.md)
 
-这里保存当时的实现、取舍和验证。日志里的「下一步」属于写下它的那一天。查来历时可按主题翻阅，之后的变化见 Git 提交。
+这里保存当时的实现、取舍和验证。日志里的「下一步」属于写下它的那一天。查来历时可按主题翻阅，也可以[回到当时的版本](README.md#回到当时的版本)。
 
-[早期路线图](../02-roadmap.md) · [决策与试验](../09-decisions.md) · [创世准备](../14-genesis-readiness.md)
+[早期路线图](roadmap.md) · [决策与试验](../decisions/README.md) · [创世准备](genesis-readiness.md)
 
 ## 按主题或编号查找
 

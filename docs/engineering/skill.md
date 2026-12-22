@@ -1,6 +1,6 @@
 # 只安装 Skill 的成员端
 
-[工程边界](../06-engineering.md) · [安装与使用](../quickstart.md#让-agent-接单)
+[工程边界](README.md) · [安装与使用](../quickstart.md#让-agent-接单)
 
 这是已确认的设计与验收目标，不是命令手册。实际用法见[成员入口](../quickstart.md#让-agent-接单)和[运行器指南](../quickstart/runner.md)。
 

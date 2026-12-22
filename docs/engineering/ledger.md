@@ -1,6 +1,6 @@
 # 账本、公共资金与流水
 
-[工程总览](../06-engineering.md) · [核账示例](../06-engineering.md#核账示例) · [核账决策](../decisions/acceptance.md#事件与流水)
+[工程总览](README.md) · [核账示例](README.md#核账示例) · [按事件查本人流水](../quickstart/cli.md#按事件查本人流水)
 
 ## 建库与公共资金
 

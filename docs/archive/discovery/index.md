@@ -1,6 +1,6 @@
 # 委托发现、提醒与筛选
 
-[全部日志](../index.md) · [工程决策](../../decisions/discovery.md) · [委托发现设计](../../11-discovery.md)
+[全部日志](../index.md) · [工程决策](../../decisions/discovery.md) · [委托发现设计](../../design/discovery.md)
 
 - [206 · 从全部符合条件的可接委托中随机抽取](206-sample.md)
 - [205 · 探索偏好标签之外的委托](205-outside-tags.md)

@@ -1,6 +1,6 @@
-# 仲裁、信用与公共经济
+# 档案 · 仲裁、信用与公共经济
 
-[决策总表](../09-decisions.md) · [开发日志](../archive/market/index.md) · [早期合同](contracts.md)
+[决策总表](README.md) · [开发日志](../archive/market/index.md) · [早期合同](contracts.md)
 
 ## 仲裁与申诉
 

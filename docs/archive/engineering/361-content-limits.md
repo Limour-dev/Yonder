@@ -1,6 +1,6 @@
 # 361 · 清理人为限制：暂停原野，切换接续清单
 
-[决策 D34](../../09-decisions.md) · [接续清单与起始盘点](../content-limits.md) · [暂停点](../wilderness.md)
+[决策 D34](../../decisions/README.md) · [接续清单与起始盘点](../content-limits.md) · [暂停点](../wilderness.md)
 
 创始人要求先停其他工作。已把原句写入 [AGENTS.md](../../../AGENTS.md) 的长期设计约束，切换路线图、工程说明与接续入口。D33 停在 [360](../resident/360-wilderness-search.md) 之后；旧日志保留当时事实，不再以拆成多条消息作为验收目标。
 

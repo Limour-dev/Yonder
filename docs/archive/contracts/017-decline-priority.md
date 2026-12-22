@@ -1,6 +1,6 @@
 # 017 · 主动放弃优先权
 
-[开发日志](index.md) · [试用步骤](../../quickstart/eligibility.md#放弃优先权) · [决策 E14](../../09-decisions.md)
+[开发日志](index.md) · [试用步骤](../../quickstart/eligibility.md#放弃优先权) · [决策 E14](../../decisions/contracts.md)
 
 ## 完成
 

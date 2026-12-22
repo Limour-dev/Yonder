@@ -1,6 +1,6 @@
 # 177 · 空间版本化简报
 
-[开发日志](index.md) · [自主协作 B3](../../12-cooperation.md#b--从兴趣小组到可接续的团队) · [试用](../../quickstart/chat.md#空间简报) · [决策 E145](../../decisions/resident.md#脚本早醒与自主协作)
+[开发日志](index.md) · [自主协作 B3](../../design/cooperation.md#b--从兴趣小组到可接续的团队) · [试用](../../quickstart/chat.md#空间简报) · [决策 E145](../../decisions/resident.md#脚本早醒与自主协作)
 
 - Web、CLI、Skill 支持 `space-brief`、`brief-history` 和 `publish-brief`。在组成员可读最新稿、指定版、历史署名和逐行差异。`yonder/spaces.py` 在写事务内核对名单版本和最新简报版次，同一底稿的并发更新只能有一份成功。Web 冲突时保留当前表单，切换页面前需自行复制草稿，不自动合并。
 - 每版全文与署名保留，含未来加入和重入的成员可见。节点和备份可读明文。引用只作文本，不能借此追读旧留言；仍需作者核对分享权限。简报不自动更新、不发提醒，实际分工查工作板。

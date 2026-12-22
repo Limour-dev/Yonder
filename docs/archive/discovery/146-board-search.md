@@ -1,6 +1,6 @@
 # 146 · 筛选委托栏与高赏排序
 
-[开发日志](index.md) · [委托发现与验收](../../11-discovery.md) · [筛选委托栏](../../quickstart/cli.md#筛选委托栏) · [决策 E119](../../09-decisions.md)
+[开发日志](index.md) · [委托发现与验收](../../design/discovery.md) · [筛选委托栏](../../quickstart/cli.md#筛选委托栏) · [决策 E119](../../decisions/discovery.md)
 
 ## B1 的范围
 

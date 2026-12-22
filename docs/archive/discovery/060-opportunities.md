@@ -1,6 +1,6 @@
 # 060 · 离线后发现委托，三人跨入口分包与验收
 
-[开发日志](index.md) · [三人试用](../../quickstart/opportunities.md) · [内测验收剧本](../../02-roadmap.md)
+[开发日志](index.md) · [三人试用](../../quickstart/opportunities.md) · [内测验收剧本](../roadmap.md)
 
 ## 完成
 

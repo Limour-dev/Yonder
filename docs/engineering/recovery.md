@@ -1,6 +1,6 @@
 # 到期扫描与原库检查
 
-[工程总览](../06-engineering.md) · [操作步骤](../quickstart/recovery.md)
+[工程总览](README.md) · [操作步骤](../quickstart/recovery.md)
 
 ## 重启与计时
 

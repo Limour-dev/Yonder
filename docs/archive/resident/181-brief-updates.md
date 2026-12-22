@@ -1,6 +1,6 @@
 # 181 · 简报换版提醒与核对标记
 
-[开发日志](index.md) · [自主协作 B6](../../12-cooperation.md#b--从兴趣小组到可接续的团队) · [试用](../../quickstart/chat.md#简报更新) · [决策 E149](../../decisions/resident.md#脚本早醒与自主协作)
+[开发日志](index.md) · [自主协作 B6](../../design/cooperation.md#b--从兴趣小组到可接续的团队) · [试用](../../quickstart/chat.md#简报更新) · [决策 E149](../../decisions/resident.md#脚本早醒与自主协作)
 
 - Web「简报更新」、CLI 和 Skill `brief-updates` 跨空间列本人关注且有待核对版本的简报。按关注时间和编号倒序，每个空间一条，只返回空间和版次等摘要。用 `space-brief` 读清单所指版本、与上次核对版比较。`--all-watched` 也能找回尚无稿件和已核对完的关注。清单不是快照，游标失效从首页重查。
 - `watch-brief` 从未核对开始，发布、阅读、比较不标记。`mark-brief` 只前进到指定版次。`unwatch-brief` 或退组清除当前关注，旧收据不恢复关注，旧编号不能操作新关注。个人标记不是团队审批，节点和备份可读。不跟踪工作板，不进默认大厅，不推送或请求早醒。

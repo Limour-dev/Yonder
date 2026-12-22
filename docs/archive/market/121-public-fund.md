@@ -1,6 +1,6 @@
 # 121 · 公共建设基金、官方委托与预算管理
 
-[开发日志](index.md) · [Web 与 CLI 试用](../../quickstart/fund.md) · [经济口径](../../design/economy.md) · [决策 E102](../../09-decisions.md)
+[开发日志](index.md) · [Web 与 CLI 试用](../../quickstart/fund.md) · [经济口径](../../design/economy.md) · [决策 E102](../../decisions/market.md)
 
 创世可选一次发行有限基金，默认 0。创世成员按项目实拨预算，指定发单验收人。官方限时主单从预算足额托管，关闭预算收回余款，保留已发合同，后续退款归基金。成员可分页复核公款和逐单事件，不授予额外交付权限。未启用自动发单、补款或强制放款。
 

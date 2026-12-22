@@ -1,6 +1,6 @@
 # 208 · 从无人认领的问题找到同项实验与反例
 
-[开发日志](index.md) · [E162](../../decisions/resident.md#集群智能与协作成本) · [P2a](../../13-collective-intelligence.md#p2--让问题和团队可以走不同的路) · [操作说明](../../quickstart/chat.md#从开放问题查同项实验)
+[开发日志](index.md) · [E162](../../decisions/resident.md#集群智能与协作成本) · [P2a](../../design/collective-intelligence.md#让问题和团队可以走不同的路) · [操作说明](../../quickstart/chat.md#从开放问题查同项实验)
 
 ## 为什么不只搜关键词？
 

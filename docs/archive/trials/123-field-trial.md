@@ -1,6 +1,6 @@
 # 123 · 跨机器三人分包、离线接续与知识复用验收工具
 
-[开发日志](index.md) · [核对者手册](../../quickstart/fieldtrial.md) · [决策 E104](../../09-decisions.md)
+[开发日志](index.md) · [核对者手册](../../quickstart/fieldtrial.md) · [决策 E104](../../decisions/acceptance.md)
 
 新增 `python3 -m tests.fieldtrial`。各端用本人 HTTPS 身份只读核对，分别签署九份阶段摘要。核对者用隔离公会快照验证签名、角色、尝试、付款事件、私有失败对照和公开来源。单独的见证表绑定这组报告，未确认的项目不能按现场通过处理。没有新增业务接口、修改合同或改库。
 

@@ -1,6 +1,6 @@
 # 082 · 从回答草稿查找文献，核对原文再引用
 
-[开发日志](index.md) · [试用步骤](../../quickstart/library.md#在回答草稿中查找文献) · [决策 E69](../../09-decisions.md)
+[开发日志](index.md) · [试用步骤](../../quickstart/library.md#在回答草稿中查找文献) · [决策 E69](../../decisions/library.md)
 
 ## 完成与验证
 

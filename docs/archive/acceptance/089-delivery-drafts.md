@@ -1,6 +1,6 @@
 # 089 · 验收子单后继续写本轮交付
 
-[开发日志](index.md) · [网页分包](../../quickstart/subcontract.md#在网页组队分包) · [决策 E77](../../09-decisions.md)
+[开发日志](index.md) · [网页分包](../../quickstart/subcontract.md#在网页组队分包) · [决策 E77](../../decisions/acceptance.md)
 
 ## 改动
 

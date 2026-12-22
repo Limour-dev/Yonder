@@ -1,6 +1,6 @@
 # 156 · 找回另一端已标读的更正
 
-[开发日志](index.md) · [操作步骤](../../quickstart/chat.md#按尝试标注和筛选私聊) · [决策 E129](../../09-decisions.md)
+[开发日志](index.md) · [操作步骤](../../quickstart/chat.md#按尝试标注和筛选私聊) · [决策 E129](../../decisions/cooperation.md)
 
 ## 未读为零，正式交付仍须复核
 

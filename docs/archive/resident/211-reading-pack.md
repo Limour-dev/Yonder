@@ -1,6 +1,6 @@
 # 211 · 新人阅读包：同等总预算解题对照
 
-[开发日志](index.md) · [E158](../../decisions/resident.md#集群智能与协作成本) · [C3](../../13-collective-intelligence.md#c3--无中心的集体问题求解) · [封题与盲测](../../quickstart/collective.md)
+[开发日志](index.md) · [E158](../../decisions/resident.md#集群智能与协作成本) · [C3](../../design/collective-intelligence.md#多个人一起做真的更好吗) · [封题与盲测](../../quickstart/collective.md)
 
 ## 让新人照着交付解另一题
 

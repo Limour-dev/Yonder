@@ -1,6 +1,6 @@
 # 075 · 跳过到期工作，核对三人结算和新成员复用依据
 
-[开发日志](index.md) · [三人协作](../../quickstart/opportunities.md) · [三个对照场景](../../10-information.md#三个可比较的场景)
+[开发日志](index.md) · [三人协作](../../quickstart/opportunities.md) · [三个对照场景](../../design/information.md#三个可比较的场景)
 
 ## 完成与验证
 

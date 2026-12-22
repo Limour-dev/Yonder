@@ -1,6 +1,6 @@
 # 147 · 委托标签与私人提醒偏好
 
-[开发日志](index.md) · [委托发现与验收](../../11-discovery.md) · [操作步骤](../../quickstart/opportunities.md#标签与语言偏好) · [决策 E121](../../09-decisions.md)
+[开发日志](index.md) · [委托发现与验收](../../design/discovery.md) · [操作步骤](../../quickstart/opportunities.md#标签与语言偏好) · [决策 E121](../../decisions/discovery.md)
 
 ## B2 的范围
 

@@ -1,6 +1,6 @@
 # 006 · WebUI、轻量 Skill 与容器入口
 
-[开发日志](index.md) · [工程决策 E06](../../09-decisions.md) · [试用指南](../../quickstart.md#webui-和-skill)
+[开发日志](index.md) · [工程决策 E06](../../decisions/engineering.md) · [试用指南](../../quickstart.md#webui-和-skill)
 
 ## 完成
 

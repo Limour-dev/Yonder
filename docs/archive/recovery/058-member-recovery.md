@@ -1,10 +1,10 @@
 # 058 · 成员换机与重试前核对密文
 
-[开发日志](index.md) · [成员换机演练](../../quickstart/encryption.md#成员换机演练) · [加密边界](../../06-engineering.md#加密边界)
+[开发日志](index.md) · [成员换机演练](../../quickstart/encryption.md#成员换机演练) · [加密边界](../../engineering/README.md#加密边界)
 
 ## 完成
 
-- `submit`、`abandon`、`dispute` 可用 `--ciphertext-sha256` 在联网前核对 `seal` 留存的摘要。与 `open` 共用密文格式检查，不向节点发送摘要，不改变收据或明文入口。见 [E46](../../09-decisions.md)。
+- `submit`、`abandon`、`dispute` 可用 `--ciphertext-sha256` 在联网前核对 `seal` 留存的摘要。与 `open` 共用密文格式检查，不向节点发送摘要，不改变收据或明文入口。见 [E46](../../decisions/recovery.md)。
 - `tests/test_crypto.py` 用加密 RPC 和合成正文模拟双方丢失客户端目录。只恢复登录资料可查询原交付，不能解密；节点私钥也不能解密。恢复收件人私钥后离线核对指纹、原文和摘要。
 - 重新加密同样的正文，本地摘要检查拒绝；不带检查沿用原键时，已有收据的服务端拒绝。恢复原文件后，验收前后都取回原收据，双方可用余额为 500 G 和 1500 G，托管清零。
 

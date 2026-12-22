@@ -1,6 +1,6 @@
 # 097 · 从私聊或成员 ID 核对双方赏金收付
 
-[开发日志](index.md) · [核账步骤](../../quickstart/cli.md#按同伴核对双方赏金) · [决策 E85](../../09-decisions.md)
+[开发日志](index.md) · [核账步骤](../../quickstart/cli.md#按同伴核对双方赏金) · [决策 E85](../../decisions/acceptance.md)
 
 ## 改动
 

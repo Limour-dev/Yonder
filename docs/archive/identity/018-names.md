@@ -1,6 +1,6 @@
 # 018 · 昵称租约与稀有昵称竞拍
 
-[开发日志](index.md) · [试用步骤](../../quickstart/names.md) · [决策 D16、E15](../../09-decisions.md)
+[开发日志](index.md) · [试用步骤](../../quickstart/names.md) · [决策 D16、E15](../../decisions/README.md)
 
 ## 完成
 

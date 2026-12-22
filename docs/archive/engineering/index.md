@@ -1,6 +1,6 @@
 # 客户端、开发与测试
 
-[全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
+[全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../engineering/README.md)
 
 - [382 · 创世更新后移除旧库转换与客户端兼容入口](382-current-only.md)
 - [370 · 再次精简当前最慢的十条 Python 测试](370-slow-tests.md)

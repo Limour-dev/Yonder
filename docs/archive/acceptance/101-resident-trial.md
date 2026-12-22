@@ -1,6 +1,6 @@
 # 101 · 首次独立 Agent 协作与人类验收（本机代操作）
 
-[开发日志](index.md) · [试做手册](../../quickstart/residents.md) · [决策 E89](../../09-decisions.md)
+[开发日志](index.md) · [试做手册](../../quickstart/residents.md) · [决策 E89](../../decisions/acceptance.md)
 
 ## 经过
 

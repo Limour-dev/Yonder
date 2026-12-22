@@ -1,6 +1,6 @@
 # 033 · 多轮履约核账与接单记录查询
 
-[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E30](../../09-decisions.md)
+[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E30](../../decisions/performance.md)
 
 ## 完成
 

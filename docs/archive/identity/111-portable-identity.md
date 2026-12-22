@@ -1,6 +1,6 @@
 # 111 · 一个成员，一个身份文件
 
-[开发日志](index.md) · [携带身份](../../quickstart/cli.md#直连-https) · [E95](../../09-decisions.md)
+[开发日志](index.md) · [携带身份](../../quickstart/cli.md#直连-https) · [E95](../../decisions/identity.md)
 
 Web 和 CLI 生成同一版 `member.key`，可选本地口令，携带 HTTPS 地址、本机端口或 RPC 地址与已核验的节点公钥。CLI 接受全局 `--key` 或 `YONDER_KEY` 指定身份。签名覆盖一次性挑战、动作、幂等键和参数；库中凭证只绑定公钥标识摘要。登录轮换保留正文密钥、扩展和口令。节点私钥仍独立，用 `node-keygen`。
 

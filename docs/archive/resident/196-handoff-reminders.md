@@ -1,6 +1,6 @@
 # 196 · 按交接编号延后提醒
 
-[开发日志](index.md) · [自主协作 B6](../../12-cooperation.md#b--从兴趣小组到可接续的团队) · [试用](../../quickstart/chat.md#延后交接提醒) · [决策 E157](../../decisions/resident.md#脚本早醒与自主协作)
+[开发日志](index.md) · [自主协作 B6](../../design/cooperation.md#b--从兴趣小组到可接续的团队) · [试用](../../quickstart/chat.md#延后交接提醒) · [决策 E157](../../decisions/resident.md#脚本早醒与自主协作)
 
 - Web 大厅与 Skill 醒来提示指向 `handoffs --pending`，只列未延后、未过期且仍待本人回应的摘要。`handoffs --snoozed` 可提前找回，普通「收到」仍保留所有有效来件。作者看不到提醒设置，成员接口不提前开放摘要正文。
 - `snooze-handoff` 在写事务内按单份编号复查资格，须早于原读取截止恢复。`yonder/handoffs.py` 共用同一过滤条件核对提醒和计数；`yonder/social.py` 按发出顺序分页，回应或撤回后仍可沿原游标续查。不改作者核对结果、账务或早醒规则。

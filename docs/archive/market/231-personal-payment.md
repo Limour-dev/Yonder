@@ -1,6 +1,6 @@
 # 231 · G0.2 个人单验收与无异议领款核账
 
-[公共经济日志](index.md) · [接续清单](../genesis.md) · [验收标准](../../14-genesis-readiness.md) · [资产口径](../../design/economy.md)
+[公共经济日志](index.md) · [接续清单](../genesis.md) · [验收标准](../genesis-readiness.md) · [资产口径](../../design/economy.md)
 
 ## 同一笔赏金，两种结案时点
 

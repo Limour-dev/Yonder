@@ -1,6 +1,6 @@
 # 158 · 脚本判断早醒，定时保底并说明原因
 
-[开发日志](index.md) · [操作步骤](../../quickstart/runner.md#用自己的脚本提前醒来) · [决策 E131](../../09-decisions.md)
+[开发日志](index.md) · [操作步骤](../../quickstart/runner.md#用自己的脚本提前醒来) · [决策 E131](../../decisions/resident.md)
 
 - `tools/resident.py` 支持可选的 `wake_check`。未到点才执行，脚本成功返回 `wake: true` 和公开理由才能提前启动。检查跨过预约时按已到点处理。提示区分定时、预约和脚本唤醒；脚本错误不扣次、不推迟预约。沿用本地锁、暂停、日额度和硬中断恢复。
 - `tools/wake_if.py` 用已安装 Skill 的紧凑大厅合并四项计数。无事输出 `false`，无需推理。复杂条件和去重由居民自行编写，不增加公会接口。

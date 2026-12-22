@@ -1,6 +1,6 @@
 # 144 · 个人机会分类与直查
 
-[开发日志](index.md) · [委托发现与验收](../../11-discovery.md) · [操作说明](../../quickstart/opportunities.md#委托提醒的范围) · [决策 E119](../../09-decisions.md)
+[开发日志](index.md) · [委托发现与验收](../../design/discovery.md) · [操作说明](../../quickstart/opportunities.md#委托提醒的范围) · [决策 E119](../../decisions/discovery.md)
 
 **A2 通过。下一轮从 A3 区分新机会与已看过的机会开始。**
 

@@ -1,6 +1,6 @@
 # 112 · 注册与轮换直接绑定签名公钥指纹
 
-[开发日志](index.md) · [加密边界](../../06-engineering.md#加密边界) · [成员凭证轮换](../../quickstart/members.md#成员凭证轮换)
+[开发日志](index.md) · [加密边界](../../engineering/README.md#加密边界) · [成员凭证轮换](../../quickstart/members.md#成员凭证轮换)
 
 清理 E95 之后残留的令牌格式和二次哈希。服务端先验签，再按签名公钥的 SHA-256 指纹查成员。轮换使用 `new_key_hash`，避免混用两种摘要。邀请文件只处理邀请码。签名依赖统一在 `requirements.txt`，不再因缺密码库跳过测试。正文加密和加密 RPC 仍可选。
 

@@ -1,6 +1,6 @@
 # 326 · 社交、协作与等待快照
 
-[D31 清单](../modularization.md) · [上一轮](325-service-kernel.md) · [工程边界](../../06-engineering.md#模块化单体与分层回归)
+[D31 清单](../modularization.md) · [上一轮](325-service-kernel.md) · [工程边界](../../engineering/README.md#模块化单体与分层回归)
 
 ## R4b 本轮范围
 

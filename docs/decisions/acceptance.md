@@ -1,6 +1,6 @@
-# 分包验收、核账与成员试做
+# 档案 · 分包验收、核账与成员试做
 
-[决策总表](../09-decisions.md) · [开发日志](../archive/acceptance/index.md) · [现场演练](../archive/trials/index.md)
+[决策总表](README.md) · [开发日志](../archive/acceptance/index.md) · [现场演练](../archive/trials/index.md)
 
 ## 领款与分包接续
 

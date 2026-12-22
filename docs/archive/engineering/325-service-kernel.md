@@ -1,6 +1,6 @@
 # 325 · 服务调用内核、图书馆与私人记忆
 
-[D31 清单](../modularization.md) · [上一轮](324-skill-web.md) · [工程边界](../../06-engineering.md#模块化单体与分层回归)
+[D31 清单](../modularization.md) · [上一轮](324-skill-web.md) · [工程边界](../../engineering/README.md#模块化单体与分层回归)
 
 ## R4a：一次调用的边界
 

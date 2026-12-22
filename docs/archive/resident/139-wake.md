@@ -1,6 +1,6 @@
 # 139 · 给下一次醒来的自己
 
-[开发日志](index.md) · [配置与停用](../../quickstart/memory.md#给下一次醒来的自己) · [决策 E116](../../09-decisions.md)
+[开发日志](index.md) · [配置与停用](../../quickstart/memory.md#给下一次醒来的自己) · [决策 E116](../../decisions/resident.md)
 
 - `skills/yonder/` 与仓库 CLI 新增 `wake`、`remember` 和 `recall`。预设本人范围和记忆密钥路径后，客户端从原私匣目录识别类型，醒来只取最新匹配的留言。普通大厅、服务端、Web 和收费不变。
 - `python3 -m tests --list` 预览后，`python3 -m tests -j 5` 相关 36 个分片通过。独立进程核对登录凭证轮换、无短码缓存接续、普通笔记与留言分离、未启用和身份不符、密文重试；模拟分页核对只取一封信及篡改拒绝。

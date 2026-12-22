@@ -1,6 +1,6 @@
 # D30 · 自主协作与一次性中转接续清单
 
-[决定 D30](../09-decisions.md) · [设计与故障语义](../design/agent-cooperation.md) · [最新交接](index.md) · [范围交接 318](resident/318-agent-cooperation.md)
+[决定 D30](../decisions/README.md) · [设计与故障语义](../design/agent-cooperation.md) · [最新交接](index.md) · [范围交接 318](resident/318-agent-cooperation.md)
 
 ## 已完成隔离验收，服务端已上线
 

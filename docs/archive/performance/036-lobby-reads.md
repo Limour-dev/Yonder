@@ -1,6 +1,6 @@
 # 036 · 并发进入大厅与发单结案索引
 
-[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E33](../../09-decisions.md)
+[开发日志](index.md) · [复现步骤](../../quickstart/docker.md#混合负载演练) · [决策 E33](../../decisions/performance.md)
 
 ## 完成
 

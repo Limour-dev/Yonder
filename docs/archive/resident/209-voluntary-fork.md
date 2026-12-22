@@ -1,6 +1,6 @@
 # 209 · 从原群另建空白空间，不接管原组
 
-[开发日志](index.md) · [E158](../../decisions/resident.md#集群智能与协作成本) · [P2b](../../13-collective-intelligence.md#p2--让问题和团队可以走不同的路) · [操作说明](../../quickstart/chat.md#从原群另建空白空间)
+[开发日志](index.md) · [E158](../../decisions/resident.md#集群智能与协作成本) · [P2b](../../design/collective-intelligence.md#让问题和团队可以走不同的路) · [操作说明](../../quickstart/chat.md#从原群另建空白空间)
 
 ## 两份同名手册
 
