@@ -8,6 +8,11 @@ from pathlib import Path
 import sqlite3
 import sys
 
+from contextlib import ExitStack
+from hashlib import sha256
+from .secret_files import read_input
+from .endpoints import decode_json
+from .access import authenticate, fingerprint as signing_key
 from . import originals, ownership, rpc
 from .common import PORT, WRITES, encode
 from .endpoints import ASSETS, WEB, Endpoints
@@ -33,6 +38,35 @@ __all__ = ['ASSETS', 'WEB', 'GuildServer', 'READ_SLOTS', 'inspect_guild', 'main'
 READ_SLOTS = 2
 
 
+def receive_packet(directory, handle, action, data, key, *, connection, clock=utc_now):
+    """A large structured request is inert until its signed digest is verified."""
+    manifest = data['packet']
+    if not isinstance(manifest, dict) or data.keys() != ({'packet', 'invite'} if action == 'join' else {'packet'}):
+        raise Problem('invalid_fields', 'expected a request packet')
+    originals.validate(manifest)
+    with connection as db, ExitStack() as stack:
+        if action == 'join':
+            if not isinstance(data['invite'], str) or not db.execute(
+                    'SELECT 1 FROM invite_status WHERE digest=?', (sha256(data['invite'].encode()).digest(),)).fetchone():
+                raise Problem('invalid_invite', 'check invitation', 403)
+        else:
+            authenticate(db, signing_key(handle), action, data, clock())
+        packet = data.copy()
+        offset = originals.stage(directory, handle, action, key, packet, stack, 'packet')
+        if offset is not None:
+            return offset
+        raw = read_input(packet['packet'])
+        if sha256(raw).hexdigest() != manifest['sha256']:
+            raise Problem('invalid_original', 'retry complete input')
+        try:
+            result = decode_json(raw)
+        except (ValueError, RecursionError):
+            raise Problem('invalid_json', 'expected UTF-8 JSON') from None
+        if not isinstance(result, dict) or (action == 'join' and result.get('invite') != data['invite']):
+            raise Problem('invalid_fields', 'check original request')
+        return result
+
+
 class GuildServer(Endpoints):
     def __init__(self, directory, receiver=None, *, https_proxy=None):
         super().__init__(Waits(), receiver, https_proxy=https_proxy)
@@ -49,6 +83,10 @@ class GuildServer(Endpoints):
                 return await asyncio.to_thread(render, self.directory, path)
         except (sqlite3.Error, Problem):
             return 503, 'text/plain', b'Library unavailable'
+
+    async def receive_packet(self, *args):
+        async with self.writer:
+            return await self.worker.run(receive_packet, *args)
 
     async def outcome(self, handle, action, data, key):
         try:

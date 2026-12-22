@@ -8,7 +8,7 @@ from .social import membership
 from .store import MAX_G, Problem
 
 FIELDS = {
-    'create-space': {'room_id': 16, 'title': 48},
+    'create-space': {'room_id': 16, 'title': None},
     'offer-space': {'space_id': 16, 'version': int, 'member_id': 16, 'kind': 8},
     'decide-space': {'offer_id': 16, 'response': 8},
     'use-backup': {'offer_id': 16, 'version': int},
@@ -22,7 +22,6 @@ FIELDS = {
     'mark-brief': {'watch_id': 16, 'revision': int}, 'unwatch-brief': {'watch_id': 16},
     'publish-brief': {'space_id': 16, 'version': int, 'base_revision': int, 'body': originals.validate, 'share_with_future': bool},
 }
-MAX_SEATS = 32  # Includes pending invitations; keeps the roster and outgoing list bounded.
 MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 404)
 CHANGED = ('space_changed', 'refresh the roster and pending offers', 409)
 WATCH_MISSING = ('not_found', 'refresh brief-updates or space-brief', 404)
@@ -234,8 +233,6 @@ def mutate(db, actor, action, data, event, now):
                            WHERE space_id=? AND backup_id IS NULL''', (ref,)).fetchall()
     if any(o['target'] == target or (kind != 'invite' and OFFER[o['kind']] == kind) for o in offers):
         raise Problem(*CHANGED)
-    if kind != 'maintain' and len(members) + sum(OFFER[o['kind']] != 'maintain' for o in offers) >= MAX_SEATS:
-        raise Problem('space_full', 'pending invitations also reserve seats', 409)
     db.execute('''INSERT INTO space_offers(offer_id,space_id,member_id,kind,offered_at,invitee_id,expires_at)
                   VALUES (?,?,?,?,?,?,?)''', (event, ref, peer, OFFER.index(kind), now, data.get('invitee_id'), expires))
     result = dict(space_id=ref, offer_id=event, kind=kind, member_id=peer)

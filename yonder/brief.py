@@ -259,17 +259,15 @@ def observe_dm(home, scope, context):
 
 
 def goal_note(raw):
-    if len(raw) > 8192:
-        raise ValueError
     note = json.loads(raw.decode(), object_pairs_hook=unique_fields)
     if not isinstance(note, dict) or note.keys() - {'goal', 'steps', 'pending'}:
         raise ValueError
     for field in ('steps', 'pending'):
         values = note.setdefault(field, [])
-        if not isinstance(values, list) or len(values) > 10:
+        if not isinstance(values, list):
             raise ValueError
     for label in (note.get('goal'), *note['steps'], *note['pending']):
-        if (not isinstance(label, str) or not label.strip() or len(label) > 80 or not label.isprintable()
+        if (not isinstance(label, str) or not label.strip() or not label.isprintable()
                 or re.search('[0-9a-fA-F]{32}', label)):
             raise ValueError
     return note
@@ -279,14 +277,14 @@ def local_progress(home, scope, data, raw):
     """Manual, local-only checklist. Never infer completion from reads or replies."""
     room, mid, links = data['room_id'], data['message_id'], data['message_ids']
     operation = data['operation']
-    if ((operation and not mid) or (links and operation != 'save') or len(links) > 8 or
+    if ((operation and not mid) or (links and operation != 'save') or
             any(not valid_id(value) for value in (room, mid, *links) if value is not None)):
         return 400, dict(error='invalid_progress', hint='progress ROOM MESSAGE --save [--link MESSAGE ...] | --done | --forget')
     if operation == 'save':
         try:
             note = goal_note(raw)
         except (ValueError, RecursionError):
-            return 400, dict(error='invalid_progress', hint='stdin: goal, optional steps and pending lists; short labels, no bodies or transfers')
+            return 400, dict(error='invalid_progress', hint='stdin: goal, optional steps and pending lists; printable labels, no bodies or transfers')
         note['message_ids'] = list(dict.fromkeys([mid, *links]))
     key = (scope, room, mid)
     with progress_database(home / 'progress.sqlite3') as db:

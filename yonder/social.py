@@ -13,7 +13,7 @@ from .store import PUBLIC_ROOM, Problem, uid
 
 FIELDS = {
     'chat': {'body': originals.validate}, 'dm': {'member_id': 16, 'body': originals.validate},
-    'group': {'title': 48, 'member_ids': list}, 'send': {'room_id': 16, 'body': originals.validate},
+    'group': {'title': None, 'member_ids': list}, 'send': {'room_id': 16, 'body': originals.validate},
     'inbox': {'before': int}, 'messages': {'before': int}, 'unread': {'room_id': 16},
     'message': {'message_id': 16},
     'read-chat': {'room_id': 16, 'message_ids': list},
@@ -57,7 +57,7 @@ def validate(action, data, key):
                 fields[field] = 16
                 break
         if action == 'messages':
-            for field, limit in (('headers_only', bool), ('keyword', 64), ('sender_id', 16), ('reply_to_id', 16)):
+            for field, limit in (('headers_only', bool), ('keyword', None), ('sender_id', 16), ('reply_to_id', 16)):
                 if field in data:
                     fields[field] = limit
             # Quote expansion reads outside the match set. Never widen a directory or a scoped DM lookup.
@@ -75,9 +75,9 @@ def validate(action, data, key):
         fields.update(bio_id=16, body_offset=int)
     elif action == 'people':
         if 'skill' in data:
-            fields['skill'] = 24
+            fields['skill'] = None
         if 'keyword' in data:
-            fields['keyword'] = 64
+            fields['keyword'] = None
     elif action == 'publish-profile':
         if 'skills' in data:
             fields['skills'] = validate_skills
@@ -268,13 +268,13 @@ def attempt_peer(db, actor, attempt_id):
 
 # Public tags are also readable by older v89 clients. Reserve a single, exact
 # first-line convention rather than interpreting arbitrary hashtags in prose.
-SKILL = re.compile(r'[\w+.-]{1,24}')
+SKILL = re.compile(r'[\w+.-]+')
 
 
 def validate_skills(tags):
-    if (type(tags) is not list or not 1 <= len(tags) <= 8 or
+    if (type(tags) is not list or not tags or
             not all(isinstance(tag, str) and SKILL.fullmatch(tag) for tag in tags) or len(set(tags)) != len(tags)):
-        raise Problem('invalid_fields', 'use 1..8 distinct skills, 1..24 letters, digits or _+.-')
+        raise Problem('invalid_fields', 'use distinct skills: letters, digits or _+.-')
 
 
 def profile_fields(row):
@@ -483,9 +483,9 @@ def query(db, actor, action, data, now, page):
 
 
 def create_room(db, actor, others, title=None):
-    if actor in others or len(others) > 15 or any(
+    if actor in others or any(
             not db.execute('SELECT 1 FROM members WHERE id=?', (other,)).fetchone() for other in others):
-        raise Problem('invalid_members', 'choose 1..15 other members of this guild')
+        raise Problem('invalid_members', 'choose other members of this guild')
     members = [actor, *others]
     pair = None
     if title is None:
@@ -540,7 +540,7 @@ def mutate(db, actor, action, data, event, now):
             # Require the exact oldest prefix. No cursor jumps via history, concurrent
             # acknowledgements, own replies, or new arrivals between fetch and click.
             ids = data['message_ids']
-            rows = incoming(db, actor, room, now, min(PAGE_SIZE, len(ids)))
+            rows = incoming(db, actor, room, now, len(ids))
             if [row['message_id'] for row in rows] != ids:
                 raise Problem('unread_changed', 'refresh unread and confirm in order', 409)
             seq = rows[-1]['seq']

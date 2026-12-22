@@ -2,7 +2,7 @@
 
 import json
 
-from . import arbitration, attempts
+from . import arbitration, attempts, originals
 from .cases import open_case, release_dispute
 from .common import deadline_after
 from .outages import tick
@@ -14,23 +14,23 @@ from .transitions import checked_task, require_plaintext
 
 FIELDS = {
     'disputes': {'before': int},
-    'dispute': {'attempt_id': 16, 'body': 8192},
+    'dispute': {'attempt_id': 16, 'body': originals.validate},
     'volunteer-jury': {}, 'withdraw-jury': {},
     'jury': {'before': int},
-    'vote': {'attempt_id': 16, 'case_id': 16, 'publisher_refund_g': int, 'body': 2048,
+    'vote': {'attempt_id': 16, 'case_id': 16, 'publisher_refund_g': int, 'body': originals.validate,
              'performance': 8, 'liability': 24},
     'recuse': {'attempt_id': 16, 'case_id': 16},
-    'appeal': {'attempt_id': 16, 'decision_id': 16, 'body': 2048},
+    'appeal': {'attempt_id': 16, 'decision_id': 16, 'body': originals.validate},
     'propose': {'attempt_id': 16, 'after_id': 16, 'publisher_refund_g': int},
     'settle': {'attempt_id': 16, 'offer_id': 16, 'publisher_refund_g': int},
 }
 
 
 def license_items(items):
-    if (type(items) is not list or not 1 <= len(items) <= 16 or
-            any(type(s) is not str or not 1 <= len(s) <= 128 or s != s.strip() or not s.isprintable()
+    if (type(items) is not list or not items or
+            any(type(s) is not str or not s or s != s.strip() or not s.isprintable()
                 or s.startswith('yonder:hpke:') for s in items) or len(set(items)) != len(items)):
-        raise Problem('invalid_fields', 'list 1..16 distinct plaintext items, each 1..128 printable characters')
+        raise Problem('invalid_fields', 'list distinct printable plaintext items')
 
 
 def validate(action, data, key):
@@ -66,7 +66,7 @@ def mutate(db, actor, action, data, event, now):
 
 def dispute_details(db, row, dispute, now):
     """Only for the publisher and this attempt's worker, including after settlement."""
-    case = db.execute('''SELECT d.event_id,d.body,d.initial_until,e.actor,e.created_at FROM disputes d
+    case = db.execute('''SELECT d.event_id,d.system_note body,d.body_bytes,d.initial_until,e.actor,e.created_at FROM disputes d
                          JOIN events e ON e.id=d.event_id WHERE d.attempt_id=?''',
                       (row['attempt_id'],)).fetchone()
     if not case:
@@ -125,7 +125,7 @@ def negotiate(db, row, actor, action, data, event, now, terms):
     if action == 'dispute':
         if row['state'] != 'submitted':
             raise Problem(*CONFLICT)
-        return open_case(db, row, event, tick(db, now), data['body'])
+        return open_case(db, row, event, tick(db, now), body_bytes=originals.save(db, event, data['body']))
     if row['state'] != 'disputed':
         raise Problem(*CONFLICT)
     check_dispute_clock(db, attempt, now)

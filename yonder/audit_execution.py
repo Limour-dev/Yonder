@@ -6,6 +6,7 @@ from . import transitions
 from .audit_checks import Records, require
 from .codes import PERMISSION
 from .common import deadline_after, encode
+from . import originals
 from .store import request_digest
 from .outages import tick
 from .parameters import MAX_DURATION
@@ -14,8 +15,8 @@ from .parameters import MAX_DURATION
 RECORDS = {
     'attempts': 'id,task_id,version,worker,taken_at,deadline_at',
     'extensions': 'attempt_id,starts_at,deadline_at,lock_seq',
-    'failure_notes': 'attempt_id,event_id,body',
-    'submissions': 'attempt_id,submitted_at,review_until,body',
+    'failure_notes': 'attempt_id,event_id,body_bytes',
+    'submissions': 'attempt_id,submitted_at,review_until,event_id,body_bytes',
     'delegations': 'delegation_id,principal_id,agent_id,attempt_id,permission,amount_g,expires_at',
     'delegation_ends': 'delegation_id,event_id',
 }
@@ -71,13 +72,18 @@ class Execution(Records):
             elif action == 'abandon':
                 row = next(self.rows['failure_notes'], None)
                 require(row is not None and row[:2] == (attempt, data['event_id']), 'failure_notes record')
-                request['body'] = row['body']
+                request['body'] = row['body_bytes']
             else:
                 row = next(self.rows['submissions'], None)
                 require(row is not None and row[:3] == (attempt, data['at'], data['review_until']), 'submission record')
-                request['body'] = row['body']
+                request['body'] = row['body_bytes']
         problem = 'task delegation request' if 'delegation_id' in data else 'execution request'
-        require(request_digest(request) == fingerprint, problem)
+        if 'body' in request:
+            require(row['event_id'] == data['event_id'], problem)
+            digest = originals.stored_digest(self.db, row['event_id'], request, 'body')
+        else:
+            digest = request_digest(request)
+        require(digest == fingerprint, problem)
 
     def take(self, data, actor, funding):
         at, obj = data['at'], data['attempt_id']

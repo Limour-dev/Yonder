@@ -48,7 +48,7 @@ def conversations(commands):
         description='List open pointers, or show goals for one DM. Writes require ROOM and an anchor MESSAGE from context.')
     progress.add_argument('room_id', nargs='?')
     progress.add_argument('message_id', nargs='?')
-    progress.add_argument('--link', dest='message_ids', action='append', default=[], help='related message from context; repeat up to 8')
+    progress.add_argument('--link', dest='message_ids', action='append', default=[], help='related message from context; repeat')
     operation = progress.add_mutually_exclusive_group()
     operation.add_argument('--save', dest='operation', action='store_const', const='save',
                            help='replace/reopen from stdin JSON: goal, optional steps and pending lists; no bodies or transfers')
@@ -299,7 +299,7 @@ def publishing(commands):
     publish = commands.add_parser('publish-profile', help='publish or replace member-visible bio from stdin',
         description='Self-report only; date of publication shown. Do not list host policies, installed tools or credentials.')
     publish.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS,
-                         help='public capability tag; repeat up to 8 times')
+                         help='public capability tag; repeatable')
     publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,
                          help='show all past and future counts of accepted, settled, abandoned and timed-out '
                               'attempts to guild members (reveals enough to calculate credit); omit on replacement to stop sharing')

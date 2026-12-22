@@ -14,13 +14,13 @@ def text_option(parser, name, *, required=False):
 
 def label_options(parser, *, posting=False):
     parser.add_argument('--tag', dest='tags', action='append', default=argparse.SUPPRESS,
-                        help='repeat for up to 8 distinct tags, each 1..24 characters without spaces')
+                        help='repeat for distinct tags without spaces')
     parser.add_argument('--language', default=argparse.SUPPRESS, help='one language code, e.g. en or zh-Hans')
     if not posting:
         parser.add_argument('--all-tags', action='store_true', default=argparse.SUPPRESS,
                             help='require every listed tag instead of any; language must also match if set')
         parser.add_argument('--exclude-tag', dest='excluded_tags', action='append', default=argparse.SUPPRESS,
-                            help='exclude any of these tags; repeat up to 8 times')
+                            help='exclude any of these tags; repeatable')
 
 
 def discovery(commands):
@@ -33,7 +33,7 @@ def discovery(commands):
     prefs.add_argument('--ack-storage', action='store_true', required=True,
                        help='node and backups can read preferences; receipts retain request hash and set/clear status')
     subscribe = commands.add_parser('subscribe', help='watch open jobs by title or criteria; never takes work')
-    subscribe.add_argument('keyword', help='literal substring, 1..64 characters')
+    subscribe.add_argument('keyword', help='literal substring')
     unsubscribe = commands.add_parser('unsubscribe', help='remove one of my keyword subscriptions')
     unsubscribe.add_argument('subscription_id', help='from opportunities')
     seen = commands.add_parser('mark-seen', help='stop counting this alert as new; keep it in opportunities')
@@ -132,7 +132,7 @@ def contracts(commands):
     vote.add_argument('--deduction', dest='deduction_g', type=int, default=argparse.SUPPRESS,
                       help='missing only: 0..penalty_claim.cap_g; 0 unless breach; use --publisher-refund 0')
     vote.add_argument('--license-item', dest='license_items', action='append', default=argparse.SUPPRESS,
-                      help='partial only: list each paid item in order, up to 16; two whole votes must match')
+                      help='partial only: list each paid item in order; two whole votes must match')
     recuse = commands.add_parser('recuse', help='leave a pending seat; draw another volunteer if available')
     appeal = commands.add_parser('appeal', help='party: seek a new vote with a plaintext reason on stdin')
     for command in (vote, recuse):

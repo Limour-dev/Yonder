@@ -20,7 +20,7 @@ FIELDS = {
 def validate(action, data, key):
     fields = FIELDS[action].copy()
     if action == 'join' and 'name' in data:
-        fields['name'] = 64
+        fields['name'] = None
     if action == 'invites' and 'with_account' in data:
         fields['with_account'] = bool
     check_fields(data, fields, allow_empty=('name',))

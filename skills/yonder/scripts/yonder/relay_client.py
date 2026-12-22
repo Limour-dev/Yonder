@@ -9,12 +9,12 @@ import stat
 import sys
 from time import monotonic, sleep
 
-from .common import RELAY_BLOCK, RELAY_KEY, RELAY_LIMIT
+from .common import RELAY_BLOCK, RELAY_KEY
 from .transport import TransportError, encrypted_request, request
 
 
 def command(commands):
-    parser = commands.add_parser('relay', help='one-time private file transfer (1 MiB, server readable)',
+    parser = commands.add_parser('relay', help='one-time private file transfer (server readable)',
                                  description='put/list ROOM or take/revoke TRANSFER; automatic in-process resume only')
     parser.add_argument('operation', choices=('list', 'put', 'take', 'revoke'))
     parser.add_argument('target', metavar='ROOM_OR_TRANSFER')
@@ -58,8 +58,7 @@ def local_file(value, output):
 
         try:
             with os.fdopen(fd, 'r+b' if output else 'rb', buffering=0) as stream:
-                ensure(stat.S_ISREG(original.st_mode) and original.st_size <= RELAY_LIMIT,
-                       'expected a regular file up to 1 MiB')
+                ensure(stat.S_ISREG(original.st_mode), 'expected a regular file')
                 yield stream, original.st_size, unchanged
                 ensure(unchanged(), 'local file changed')
         except BaseException:
@@ -75,8 +74,12 @@ def local_file(value, output):
 def verify_output(dest, size, expected):
     # Read the pinned file, not the path or just the bytes received over the wire.
     dest.seek(0)
-    content = dest.read(size + 1)
-    ensure(len(content) == size and sha256(content).hexdigest() == expected, 'local file changed')
+    digest, count = sha256(), 0
+    while block := dest.read(65536):
+        count += len(block)
+        ensure(count <= size, 'local file changed')
+        digest.update(block)
+    ensure(count == size and digest.hexdigest() == expected, 'local file changed')
 
 
 class Session:
@@ -109,6 +112,8 @@ class Session:
                     # An accepted block with a lost receipt costs only a probe, not another upload.
                     data = dict(data, operation='probe')
                     data.pop('block', None)
+                continue
+            if status == 429 and result.get('error') == 'rate_limited':
                 continue
             if status != 200:
                 raise Refused(status, result)
@@ -150,6 +155,7 @@ class Session:
                     self.pause()
             digest.update(block)
             self.offset += len(block)
+            self.deadline = monotonic() + 300
             self.progress('uploaded')
         ensure(unchanged() and not source.read(1), 'source changed')
         result = self.call('finish', file_hash=digest.hexdigest())
@@ -160,7 +166,7 @@ class Session:
         self.binding = dict(transfer=transfer, secret=secrets.token_hex(32))
         info = self.call('claim')
         size = info['size']
-        ensure(info['transfer'] == transfer and type(size) is int and 0 <= size <= RELAY_LIMIT)
+        ensure(info['transfer'] == transfer and type(size) is int and 0 <= size)
         digest = sha256()
         while True:
             result = self.call('pull', offset=self.offset)
@@ -184,6 +190,7 @@ class Session:
             ensure(dest.write(block) == len(block), 'short local write')
             digest.update(block)
             self.offset += len(block)
+            self.deadline = monotonic() + 300
             self.progress('downloaded')
 
     def run(self, data):

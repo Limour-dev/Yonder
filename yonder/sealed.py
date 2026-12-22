@@ -9,8 +9,8 @@ from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hpke
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey, MLKEM768PublicKey
 
-from .common import MAX_SEALED_TEXT, SEALED_PREFIX, decode_sealed, digest, encode, unique_fields, valid_id
-from .secret_files import private_file
+from .common import SEALED_PREFIX, decode_sealed, digest, encode, unique_fields, valid_id
+from .secret_files import private_file, read_input
 from .client_paths import mode_of
 from .identity import Member, fingerprint
 
@@ -47,7 +47,7 @@ def context(public, purpose, attempt):
 
 def check_text(raw):
     text = raw.decode()
-    if not text.strip() or '\x00' in text or len(raw) > MAX_SEALED_TEXT:
+    if not text.strip() or '\x00' in text:
         raise ValueError('invalid text')
     return text
 
@@ -66,7 +66,7 @@ def verified_public(data):
 
 def seal(data, stream):
     public = verified_public(data)
-    raw = stream.read(MAX_SEALED_TEXT + 1)
+    raw = read_input(stream)
     check_text(raw)
     info = context(public, data['purpose'], data['attempt_id'])
     body = SEALED_PREFIX + base64.b64encode(suite().encrypt(raw, public, info)).decode()
@@ -86,10 +86,7 @@ def extract(result, purpose, attempt):
 
 
 def unseal(paths, purpose, attempt, stream):
-    # One page of failures, including JSON escaping of plain text.
-    page = stream.read(2**21 + 1)
-    if len(page) > 2**21:
-        raise ValueError('page too large')
+    page = read_input(stream)
     body = extract(json.loads(page, object_pairs_hook=unique_fields), purpose, attempt)
     ciphertext = decode_sealed(body)
     member = paths.load()

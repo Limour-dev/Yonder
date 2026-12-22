@@ -42,6 +42,9 @@ def memory_labels(item):
 
 
 def private_page(item):
+    if item.get('deferred'):
+        yield f"  长篇未预取　recall {item['memory_id']}"
+        return
     yield f"  {MEMORY_KINDS[item['kind']]}　{item['memory_id']}{memory_labels(item)}"
     yield passage(item, 'body')
 

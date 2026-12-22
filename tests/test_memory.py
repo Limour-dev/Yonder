@@ -54,10 +54,9 @@ class Memory(GuildTest):
             return who, action, data | dict(previous_memory_id=mid), key
 
         self.reject('memory_missing', *replace(self.a))
-        for _ in range(31):
-            self.call(*save(self.b, size=32768))
-        self.call(*save(self.b, size=32768 - 128))
-        self.reject('memory_full', *replace(self.b, 129))
+        self.call(*save(self.b, size=(1 << 20) + 1))
+        invalid = replace(self.b, 28)
+        self.reject('invalid_ciphertext', *invalid)
         self.assertEqual(self.read(self.b, 'read-memory', memory_id=mid)['ciphertext'], original[2]['ciphertext'])
         edits = replace(self.b), replace(self.b)
         results = self.race(*edits)
@@ -65,7 +64,7 @@ class Memory(GuildTest):
         winner, = [result for result in results if isinstance(result, dict)]
         self.assertEqual(self.call(*next(op for op in edits if op[-1] == winner['memory_id'])), winner)
         self.reject('memory_missing', self.b, 'read-memory', {'memory_id': mid})
-        self.assertEqual(self.listing(self.b)['usage']['used_bytes'], 1 << 20)
+        self.assertEqual(self.listing(self.b)['usage']['used_bytes'], (1 << 20) + 129)
 
     def test_rotation_blocks_old_reads_and_replays_but_keeps_owner(self):
         op = save(self.b)

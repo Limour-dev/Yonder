@@ -133,7 +133,7 @@ def query(db, actor, action, data, now, page):
         return outcomes(db, actor, before, page, parent_attempt_id=parent)
     if action == 'failures':
         # Filter by the historical worker, never by the task's current assignee.
-        return page(db, '''SELECT a.version seq,a.version,a.id attempt_id,a.worker,n.body,
+        return page(db, '''SELECT a.version seq,a.version,a.id attempt_id,a.worker,n.body_bytes,
                                   n.event_id,e.created_at
                            FROM tasks t JOIN attempts a ON a.task_id=t.id
                            JOIN failure_notes n ON n.attempt_id=a.id JOIN events e ON e.id=n.event_id

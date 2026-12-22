@@ -1,6 +1,10 @@
 """Signed HTTP requests shared by the member CLI and the field trial collector."""
 
+from secrets import randbits
 from base64 import b64encode
+from base64 import b64decode
+from hashlib import sha256
+from time import sleep
 from contextlib import closing, contextmanager
 import errno
 from http.client import HTTPConnection, HTTPSConnection, HTTPException, IncompleteRead
@@ -14,8 +18,8 @@ from urllib.parse import unquote_to_bytes, urlsplit
 from urllib.request import getproxies_environment, proxy_bypass_environment
 
 from . import rpc
-from .common import encode, rpc_body_size
-from .identity import signed_data
+from .common import MAX_BODY, encode, rpc_body_size
+from .identity import KEY_CHANGES, signed_data
 
 
 def read_rpc_body(headers, stream, limit):
@@ -117,7 +121,65 @@ def remaining(deadline):
     return seconds
 
 
+def transfer(exchange, action, data):
+    """Frame structured inputs and responses; each exchange gets a fresh proof."""
+    # Pin the draw, not the permissions or the candidate rows, across reply frames.
+    if action == 'list' and 'sample' in data:
+        data = data | {'sample_seed': randbits(48) + 1}
+    def send(values):
+        raw = encode(values)
+        if len(raw) <= MAX_BODY:
+            return exchange(values)
+        session = action == 'wait' and values.get('read_session') is True
+        if session:
+            raw = encode({k: v for k, v in values.items() if k != 'read_session'})
+        manifest = dict(bytes=len(raw), sha256=sha256(raw).hexdigest())
+        offset = 0
+        while offset < len(raw):
+            part = b64encode(raw[offset:offset + 45 * 1024]).decode()
+            packet = dict(packet=manifest | dict(offset=offset, part=part))
+            if session and offset + 45 * 1024 >= len(raw):
+                packet['read_session'] = True
+            if action == 'join':
+                packet['invite'] = values['invite']
+            status, reply = exchange(packet)
+            if status == 429 and reply.get('error') == 'rate_limited':
+                sleep(.25)
+                status, reply = exchange(packet)
+            if status != 200 or 'packet_offset' not in reply:
+                return status, reply
+            pos = reply['packet_offset']
+            if type(pos) is not int or not offset < pos < len(raw):
+                raise ValueError('incomplete input')
+            offset = pos
+
+    status, reply = send(data)
+    if status != 200 or 'reply_part' not in reply:
+        return status, reply
+    result, raw = reply['inline'] | {k: reply[k] for k in ('access_token', 'expires_in') if k in reply}, bytearray()
+    size, digest = reply['size'], reply['sha256']
+    while True:
+        part = b64decode(reply['reply_part'], validate=True)
+        if not part or reply['offset'] != len(raw) or reply['sha256'] != digest:
+            raise ValueError('incomplete response')
+        raw.extend(part)
+        if len(raw) >= size:
+            break
+        cursor = dict(fields=reply['fields'], offset=len(raw), sha256=digest)
+        status, reply = send(data | {'reply_cursor': cursor})
+        if status != 200:
+            return status, reply
+    if len(raw) != size or sha256(raw).hexdigest() != digest:
+        raise ValueError('invalid response')
+    return 200, result | json.loads(raw)
+
 def request(port, member, action, data, key, origin=None, *, bearer=None, timeout=15):
+    def exchange(values):
+        return http_frame(port, member, action, values, key, origin, bearer, timeout)
+    return exchange(data) if action in KEY_CHANGES else transfer(exchange, action, data)
+
+
+def http_frame(port, member, action, data, key, origin, bearer, timeout):
     deadline = monotonic() + timeout
     headers = {'Content-Type': 'application/json'}
     if origin is not None:
@@ -166,6 +228,12 @@ def request(port, member, action, data, key, origin=None, *, bearer=None, timeou
 
 
 def encrypted_request(origin, public, member, action, data, key, *, timeout=15):
+    def send(values):
+        return encrypted_frame(origin, public, member, action, values, key, timeout)
+    return send(data) if action in KEY_CHANGES else transfer(send, action, data)
+
+
+def encrypted_frame(origin, public, member, action, data, key, timeout):
     deadline = monotonic() + timeout
 
     def exchange(path, body, limit):

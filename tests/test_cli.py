@@ -84,7 +84,7 @@ class Web(ClientCase):
         self.assertEqual(self.http(url)[::2], (404, missing))
 
     def test_guest_request_boundary(self):
-        for q in ('q=' + 'x' * 65, 'q=%FF', 'q=%00', 'q=%', 'before=1', 'limit=200', 'q=x&q=y', 'q=x&login'):
+        for q in ('q=%FF', 'q=%00', 'q=%', 'before=1', 'limit=200', 'q=x&q=y', 'q=x&login'):
             self.assertEqual(self.http('/library?' + q)[0], 400, q)
         self.assertIn(b'&quot;&gt;&lt;img', self.http('/library?q=%22%3E%3Cimg')[2])
         self.assertEqual(self.http('/library', headers={'Host': 'other.example'})[0], 403)

@@ -220,6 +220,12 @@ class InstalledResident(ResidentCLI):
             self.assertTrue(json.loads(status)['paused'])
             wake = installed('wake')
             self.assertEqual(wake['private_memory']['letter']['body'], 'synthetic note')
+            long_note = '星图 🌏\r\n' * 100000
+            pin = installed('remember', self.root / 'pin.sealed', '--kind', 'pin', body=long_note.encode())
+            deferred, = installed('wake')['private_memory']['pins']
+            self.assertTrue(deferred['deferred'])
+            self.assertEqual(deferred['memory_id'], pin['memory_id'])
+            self.assertEqual(installed('recall', pin['memory_id'])['body'], long_note)
             current = wake['work']['first']
             self.assertEqual((current['attempt_id'], current['deadline_at'], current['child_reviews']),
                              (parent['attempt_id'], parent['deadline_at'], 1))

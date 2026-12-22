@@ -7,7 +7,6 @@ from .store import MAX_G, PUBLIC_ROOM, Problem
 from .task_state import TASK_STATES, visible_task
 
 FIELDS = {'wait': {'timeout_seconds': int}}
-MAX_SOURCES = 8
 
 LOST = ('cursor_lost', 'reload the original sources before waiting again', 409)
 
@@ -34,7 +33,7 @@ def validate(action, data, key):
             fields[field] = 16
             reserved += 1
         if not reserved or 'sources' in data:
-            fields['sources'] = lambda sources: wait_sources(sources, reserved)
+            fields['sources'] = wait_sources
     check_fields(data, fields, bounds={'timeout_seconds': (0, 10)})
     if data.get('context'):
         sources = data.get('sources', ())
@@ -43,8 +42,8 @@ def validate(action, data, key):
 
 
 def wait_baseline(sources):
-    if type(sources) is not list or not 1 <= len(sources) <= MAX_SOURCES:
-        raise Problem('invalid_fields', f'choose 1..{MAX_SOURCES} wait sources')
+    if type(sources) is not list or not sources:
+        raise Problem('invalid_fields', 'choose wait sources')
     seen = []
     for source in sources:
         if source in seen or not (source in ('public', 'discussion') or (
@@ -54,9 +53,9 @@ def wait_baseline(sources):
         seen.append(source)
 
 
-def wait_sources(sources, reserved):
-    if type(sources) is not list or not 1 <= len(sources) <= MAX_SOURCES - reserved:
-        raise Problem('invalid_fields', f'choose 1..{MAX_SOURCES} wait sources')
+def wait_sources(sources):
+    if type(sources) is not list or not sources:
+        raise Problem('invalid_fields', 'choose wait sources')
     seen = set()
     for source in sources:
         if type(source) is not dict:

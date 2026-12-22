@@ -325,7 +325,7 @@ wake_events = ["room:{self.room}:message"]
 
     def transfer(self):
         self.phase = 'transfer'
-        raw = os.urandom(3 * BLOCK + 17)
+        raw = os.urandom(33 * BLOCK + 17)
         source = self.root / 'synthetic-input'
         source.write_bytes(raw)
         targets = [self.root / 'one', self.root / 'two']

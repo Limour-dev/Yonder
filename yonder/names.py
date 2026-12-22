@@ -8,7 +8,7 @@ TERM = 30 * DAY_MS
 PRIORITY = 7 * DAY_MS
 URGENT = DAY_MS
 CHANGED = ('lease_changed', 'refresh me and confirm the current lease ID', 409)
-FIELDS = {'lease-name': {'name': 64}, 'renew-name': {'lease_id': 16}, 'release-name': {'lease_id': 16}}
+FIELDS = {'lease-name': {'name': None}, 'renew-name': {'lease_id': 16}, 'release-name': {'lease_id': 16}}
 
 
 def validate(action, data, key):

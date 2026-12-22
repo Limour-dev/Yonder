@@ -5,7 +5,7 @@ import json
 from .codes import ACTIONS
 from .common import deadline_after, encode
 from .outages import tick
-from . import jury_pool
+from . import jury_pool, originals
 from .store import Problem
 
 
@@ -128,7 +128,7 @@ def vote(db, actor, data, event, now, verdict):
     # The initial stake is fixed for this attempt, so initial_paid_g also fixes the refund.
     # Reasons stay independent; no field-by-field majorities.
     ballot = encode(verdict).decode()
-    db.execute('INSERT INTO ballots VALUES (?,?,?,?,?,?)', (attempt, actor, event, refund, ballot, data['body']))
+    db.execute('INSERT INTO ballots VALUES (?,?,?,?,?,?)', (attempt, actor, event, refund, ballot, originals.save(db, event, data['body'])))
     count, matches = db.execute('''SELECT count(*),sum(b.verdict=?) FROM arbitration_seats s
         JOIN ballots b USING(attempt_id,juror) WHERE s.attempt_id=? AND s.case_id=?''',
         (ballot, attempt, case)).fetchone()
@@ -165,13 +165,13 @@ def appeal(db, data, event, now, deadline):
     if (not first or data['decision_id'] != first['decision_id'] or tick(db, now) >= first['appeal_until'] or
             db.execute('SELECT 1 FROM appeals WHERE attempt_id=?', (attempt,)).fetchone()):
         raise Problem(*CONFLICT)
-    db.execute('INSERT INTO appeals VALUES (?,?,?,?)', (attempt, event, deadline, data['body']))
+    db.execute('INSERT INTO appeals VALUES (?,?,?,?)', (attempt, event, deadline, originals.save(db, event, data['body'])))
     reviewers = jury_pool.draw(db, attempt, event)
     seat(db, attempt, event, reviewers)
 
 
 def ballots(db, attempt, case):
-    rows = db.execute('''SELECT b.juror,b.event_id,b.publisher_refund_g,b.verdict,b.body,e.created_at
+    rows = db.execute('''SELECT b.juror,b.event_id,b.publisher_refund_g,b.verdict,b.body_bytes,e.created_at
         FROM arbitration_seats s JOIN ballots b USING(attempt_id,juror) JOIN events e ON e.id=b.event_id
         WHERE s.attempt_id=? AND s.case_id=? ORDER BY b.rowid''', (attempt, case))
     return [dict(b) | {'verdict': json.loads(b['verdict'])} for b in rows]
@@ -186,11 +186,11 @@ def details(db, row, actor, now):
             return {}
         info = {'case_id': current['case_id'], 'can_vote': True}
         info['release_at'] = current['release_at']
-        appeal = db.execute('SELECT body FROM appeals WHERE event_id=?', (current['case_id'],)).fetchone()
+        appeal = db.execute('SELECT body_bytes FROM appeals WHERE event_id=?', (current['case_id'],)).fetchone()
         if appeal:
-            info['appeal_body'] = appeal[0]
-        submission = db.execute('SELECT body,submitted_at FROM submissions WHERE attempt_id=?', (attempt,))
-        objection = db.execute('''SELECT d.event_id,d.body,e.actor,e.created_at FROM disputes d
+            info['appeal_bytes'] = appeal[0]
+        submission = db.execute('SELECT event_id,body_bytes,submitted_at FROM submissions WHERE attempt_id=?', (attempt,))
+        objection = db.execute('''SELECT d.event_id,d.system_note body,d.body_bytes,e.actor,e.created_at FROM disputes d
                                   JOIN events e ON e.id=d.event_id WHERE d.attempt_id=?''', (attempt,))
         result = {'arbitration': info, 'dispute': dict(objection.fetchone())}
         if delivery := submission.fetchone():
@@ -217,7 +217,7 @@ def details(db, row, actor, now):
         if first['case_id'] != case['case_id']:
             if not first['expired']:
                 info['initial']['ballots'] = ballots(db, attempt, first['case_id'])
-            info['appeal_body'] = db.execute('SELECT body FROM appeals WHERE attempt_id=?', (attempt,)).fetchone()[0]
+            info['appeal_bytes'] = db.execute('SELECT body_bytes FROM appeals WHERE attempt_id=?', (attempt,)).fetchone()[0]
         elif not closed and tick(db, now) < first['appeal_until']:
             status = 'appealable'
     if closed:

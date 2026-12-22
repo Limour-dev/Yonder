@@ -2,7 +2,7 @@
 import {api, member, run} from './runtime.js';
 import {download, hex, text} from './ui.js';
 
-const limit = 1024 * 1024, chunk = 32768;
+const chunk = 32768;
 const secret = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const hash = async bytes => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 const pause = () => new Promise(resolve => setTimeout(resolve, 400));
@@ -41,7 +41,7 @@ async function put(room_id, peer, file, progress) {
 }
 
 async function take({transfer, size}, progress) {
-  verify(Number.isInteger(size) && size >= 0 && size <= limit);
+  verify(Number.isSafeInteger(size) && size >= 0);
   const bytes = new Uint8Array(size);
   const binding = {transfer, secret: secret()};
   const item = await call('claim', binding);
@@ -77,7 +77,7 @@ export function relayPanel(room_id, peer) {
   refresh.id = 'relayList';
   upload.id = 'relayPut';
   const rows = text('div', ''), progress = text('small', '');
-  panel.append(text('summary', '一次性文件中转'), text('small', '限 1 MiB · 最长 5 分钟 · 服务端可读。仅一次领取，不预览、不执行。网页中断不能续传。'),
+  panel.append(text('summary', '一次性文件中转'), text('small', '无进展 5 分钟过期 · 服务端可读。仅一次领取，不预览、不执行。网页中断不能续传。'),
     file, upload, refresh, progress, rows);
   function transfer(fn) {
     run(async () => {
@@ -90,7 +90,7 @@ export function relayPanel(room_id, peer) {
   }
   upload.onclick = () => {
     const source = file.files[0];
-    if (!source || source.size > limit) return run(() => '请选择不超过 1 MiB 的文件。');
+    if (!source) return run(() => '请选择文件。');
     if (!confirm(`确认有权向 ${peer} 发送这份文件？服务端可读，领取后不能撤回。`)) return;
     file.value = '';
     transfer(() => put(room_id, peer, source, progress));

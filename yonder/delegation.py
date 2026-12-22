@@ -6,6 +6,7 @@ from . import jury_pool, moderation
 from .codes import PERMISSION
 from .common import deadline_after
 from .outages import tick
+from . import originals
 from .parameters import check_fields
 from .store import Problem
 from .task_state import CONFLICT, check_execution_time, execution_clock_ok, next_extension
@@ -15,7 +16,7 @@ FIELDS = {
     'delegations': {'before': int},
     'delegate': {'attempt_id': 16, 'agent_id': 16, 'permission': 6, 'duration_seconds': int},
     'revoke-delegation': {'delegation_id': 16},
-    'proxy-submit': {'delegation_id': 16, 'body': 8192},
+    'proxy-submit': {'delegation_id': 16, 'body': originals.validate},
     'proxy-extend': {'delegation_id': 16, 'add_deposit_g': int},
 }
 GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.deadline_at,e.id closing_event_id,

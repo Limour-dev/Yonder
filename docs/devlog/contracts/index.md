@@ -4,6 +4,7 @@
 
 以下是阶段性试验记录，不是当前操作步骤。独占委托按[统一合同](../../04-contracts.md)签订，开发库使用[独立新目录](../../quickstart/recovery.md#开发期数据目录)。
 
+- [380 · D34 收尾：交付、治理与记忆整份取回](380-original-delivery.md)
 - [379 · D34 L4a：整份约定签一单，悬赏按队首核对原稿](379-publication-originals.md)
 - [350 · 内测无旧委托，取消旧约兼容](350-no-legacy-tasks.md)
 - [290 · 委托通讯约定](290-communication.md)

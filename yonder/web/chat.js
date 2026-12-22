@@ -265,7 +265,7 @@ async function newConversation(kind, recipient = '', origin) {
   }
   composer(kind, {recipient, origin});
   $('roomName').textContent = kind === 'group' ? '新建群聊' : '发起私聊';
-  $('audience').textContent = kind === 'group' ? '加入 1–15 位同伴。名单对全群可见，创建后不可变更。'
+  $('audience').textContent = kind === 'group' ? '加入同伴。名单对全群可见，创建后不可变更。'
     : origin ? '暂无双方私聊。发送第一条消息后才会创建会话。' : '请核对成员 ID，不要使用昵称。';
   if (!origin) await inbox();
 }

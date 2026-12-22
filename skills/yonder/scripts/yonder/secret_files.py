@@ -7,6 +7,22 @@ import secrets
 from .common import INVITE_ALPHABET, parse_invite
 
 
+def read_input(stream, first=b''):
+    """Local one-shot codecs need the entire value plus space for copies."""
+    from io import BytesIO
+    data = BytesIO()
+    data.write(first)
+    try:
+        while block := stream.read(65536):
+            data.write(block)
+            if hasattr(os, 'sysconf') and 'SC_AVPHYS_PAGES' in os.sysconf_names:
+                free = os.sysconf('SC_AVPHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')
+                if free > 0 and data.tell() * 8 > free:
+                    raise OSError('insufficient memory for local operation')
+        return data.getvalue()
+    except MemoryError:
+        raise OSError('insufficient memory for local operation') from None
+
 def invite_code():
     return '-'.join(''.join(secrets.choice(INVITE_ALPHABET) for _ in range(4)) for _ in range(5))
 

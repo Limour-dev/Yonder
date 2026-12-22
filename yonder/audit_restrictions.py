@@ -6,7 +6,7 @@ from heapq import heappop, heappush
 from .audit_checks import Records, require
 from .codes import SCOPE
 from .common import deadline_after
-from .store import request_digest
+from . import originals
 from .parameters import MAX_DURATION
 
 
@@ -17,10 +17,11 @@ TRADES = {'post', 'take', 'sponsor', 'gift', 'post-bounty', 'enter-bounty',
 
 class Restrictions(Records):
     def __init__(self, db, members, duties):
+        self.db = db
         self.members = members  # Shared with the replay; only preceding joins count.
         self.duties = duties
-        super().__init__(db, {'reports': 'report_id,reporter_id,member_id,body',
-                              'rulings': 'report_id,ruling_id,scope,expires_at,reason'})
+        super().__init__(db, {'reports': 'report_id,reporter_id,member_id,body_bytes',
+                              'rulings': 'report_id,ruling_id,scope,expires_at,body_bytes'})
         self.pending = {}
         self.unlifted = {}
         self.appealed = set()
@@ -34,7 +35,7 @@ class Restrictions(Records):
             require(obj == event == data['report_id'] and target in self.members and target != actor and
                     row is not None and row[:3] == (event, actor, target), 'report record')
             self.pending[event] = target, at, actor
-            request = dict(member_id=target, body=row['body'])
+            request = dict(member_id=target, body=row['body_bytes'])
         elif action in ('restrict', 'dismiss-report'):
             require(obj in self.pending, 'pending report')
             target, reported, reporter = self.pending.pop(obj)
@@ -44,7 +45,7 @@ class Restrictions(Records):
             require(reported <= at and obj == data['report_id'] and event == data['ruling_id'] and
                     target == data['member_id'] and row is not None and row[:4] == (obj, event, SCOPE.index(scope), end),
                     'ruling record')
-            request = dict(report_id=obj, body=row['reason'])
+            request = dict(report_id=obj, body=row['body_bytes'])
             if action == 'dismiss-report':
                 require(scope == 'dismissed' and end is None, 'report dismissal')
             else:
@@ -67,9 +68,9 @@ class Restrictions(Records):
             else:
                 require(actor == self.duties['appeals'] and actor not in (target, reporter, original), 'restriction authority')
                 del self.unlifted[obj]
-            request = dict(ruling_id=obj, body=data['body'])
+            request = dict(ruling_id=obj, body=data['body_bytes'])
         # Check private inputs locally. Neither retain nor include them in diagnostics.
-        require(request_digest(request) == fingerprint, 'moderation request')
+        require(originals.stored_digest(self.db, event, request, 'body') == fingerprint, 'moderation request')
 
     def check_trade(self, member, at):
         queue = self.trade.get(member)

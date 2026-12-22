@@ -3,7 +3,6 @@
 from .common import DAY_MS
 from .store import ISSUANCE, Problem, balance, transfer
 
-MAX_SPONSORSHIPS = 16
 
 # Funding and deposits move between the member's own accounts. Only actual
 # spending changes ownership. The publisher never owns penalties or top-ups.

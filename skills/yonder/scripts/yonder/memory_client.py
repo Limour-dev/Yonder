@@ -11,16 +11,17 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .brief import private_database
+from .cli_writes import deliver
 from .client_paths import journal_key
 from .common import encode, hex_id, valid_id, unique_fields, unpack_memory
-from .secret_files import private_file
+from .secret_files import private_file, read_input
 from .identity import b64
 
 
 JOURNAL = ('wake', 'remember', 'recall')
 KINDS = ('wake', 'core', 'story', 'pin')
 ROUTES = KINDS + tuple('tags:' + kind for kind in KINDS)
-WAKE_LIMITS = {'wake': 4096, 'pin': 1024}
+PREFETCH = {'wake': 4096, 'pin': 1024}
 PINS = 3
 
 
@@ -90,12 +91,12 @@ def seal(raw, cipher, me, index_key=None, route=None):
 
 
 def save(raw, retry_file, cipher, me, member, send, *, index_key=None, route=None):
-    if not 1 <= len(raw) <= 32740:
-        return 400, {'error': 'invalid_memory_size', 'hint': 'use 1..32740 UTF-8 bytes'}
+    if not raw:
+        return 400, {'error': 'invalid_memory_size', 'hint': 'expected nonempty UTF-8'}
     raw.decode('utf8')
     note = seal(raw, cipher, me, index_key, route)
     persist(retry_file, encode(note))
-    return send(member, 'save-memory', note, note['memory_id'])
+    return deliver(send, member, 'save-memory', note, note['memory_id'])
 
 
 def decrypt(cipher, me, note, expected=None):
@@ -115,13 +116,13 @@ def run(action, data, stdin, member, send, home=None, *, scope=None, after_outpu
         if status != 200:
             return status, me
         if action == 'save-memory':
-            return save(stdin.read(32741), data['retry_file'], cipher, me, member, send)
+            return save(read_input(stdin), data['retry_file'], cipher, me, member, send)
         if action == 'retry-memory':
             with data['retry_file'].open('rb') as f:
-                note = json.loads(f.read(65536), object_pairs_hook=unique_fields)
+                note = json.loads(read_input(f), object_pairs_hook=unique_fields)
             decrypt(cipher, me, note)
             payload = {k: note[k] for k in ('memory_id', 'ciphertext')}
-            return send(member, 'save-memory', payload, note['memory_id'])
+            return deliver(send, member, 'save-memory', payload, note['memory_id'])
         status, note = send(member, 'read-memory', {'memory_id': data['memory_id']}, '')
         if status != 200:
             return status, note
@@ -155,8 +156,8 @@ def header(kind):
 
 
 def valid_tags(tags):
-    return (isinstance(tags, list) and len(tags) <= 12 and
-            all(isinstance(t, str) and t.strip() and t.isprintable() and len(t) <= 48 for t in tags) and
+    return (isinstance(tags, list) and
+            all(isinstance(t, str) and t.strip() and t.isprintable() for t in tags) and
             len(set(tags)) == len(tags))
 
 
@@ -175,8 +176,6 @@ def unpack_entry(me, cipher, note, mid, index_key):
             tags = json.loads(labels)
             if not separator or not valid_tags(tags):
                 raise InvalidTag
-        if len(raw) > WAKE_LIMITS.get(kind, 32740):
-            raise InvalidTag
     return dict(memory_id=mid, kind=kind, tags=tags, body=raw.decode('utf8'))
 
 
@@ -262,9 +261,9 @@ def remember(data, stdin, member, send, me, cipher, index_key, home, scope, afte
     if previous and manual:
         return 400, {'error': 'invalid_fields', 'hint': 'omit the manual retry file for revisions'}
     if not valid_tags(data['tag'] or []):
-        return 400, {'error': 'invalid_memory_tags', 'hint': 'up to 12 distinct printable labels of 1..48 characters'}
-    body = stdin.read(32741)
-    if len(body) > 32740 or not body.decode('utf8').strip():
+        return 400, {'error': 'invalid_memory_tags', 'hint': 'use distinct printable labels'}
+    body = read_input(stdin)
+    if not body.decode('utf8').strip():
         return 400, {'error': 'invalid_memory_size'}
     note = None
     if not manual:
@@ -284,9 +283,6 @@ def remember(data, stdin, member, send, me, cipher, index_key, home, scope, afte
         tags = [] if data['clear_tags'] else data['tag'] or original.get('tags', [])
         route = 'tags:' + kind if tags else kind
         prefix = header(route) + (encode(tags) + b'\n' if tags else b'')
-        limit = WAKE_LIMITS.get(kind, 32740 - len(prefix))
-        if len(body) > limit:
-            return 400, {'error': 'invalid_memory_size', 'hint': f'use nonblank text up to {limit} UTF-8 bytes'}
         if manual:
             return save(prefix + body, manual, cipher, me, member, send, index_key=index_key, route=route)
         candidate = seal(prefix + body, cipher, me, index_key, route)
@@ -300,7 +296,7 @@ def remember(data, stdin, member, send, me, cipher, index_key, home, scope, afte
                        (intent, encode(note), not exclusive))
 
     mid = note['memory_id']
-    status, result = send(member, 'save-memory', note, mid)
+    status, result = deliver(send, member, 'save-memory', note, mid)
     if status == 200:
         if result.get('memory_id') != mid or not valid_id(result.get('event_id')):
             return 1, {'error': 'invalid_receipt'}
@@ -310,9 +306,8 @@ def remember(data, stdin, member, send, me, cipher, index_key, home, scope, afte
             after_output.append(clear)
         if resumed:
             result['resumed'] = True
-    elif status in (400, 404, 409) and result.get('error') in ('memory_full', 'memory_missing', 'invalid_fields'):
-        # A concurrent writer might still succeed after quota is released.
-        clear(exclusive=result['error'] == 'memory_full')
+    elif status in (400, 404) and result.get('error') in ('memory_missing', 'invalid_fields'):
+        clear()
     return status, result
 
 
@@ -322,11 +317,16 @@ def directory(data, member, send, me, cipher, index_key):
         return 400, {'error': 'invalid_memory_filter'}
     before = data['before'] or 0
     matches, skipped = [], 0
-    for _ in range(52):  # At most 1024 entries, 20 per page.
+    while True:
         status, page = send(member, 'memory', {'before': before, 'sealed': True}, '')
         if status != 200:
             return status, page
         for item in page['items']:
+            if 'ciphertext' not in item:
+                status, note = send(member, 'read-memory', {'memory_id': item['memory_id']}, '')
+                if status != 200:
+                    return status, note
+                item['ciphertext'] = note['ciphertext']
             try:
                 entry = unpack_entry(me, cipher, item, item['memory_id'], index_key)
             except InvalidTag:
@@ -355,7 +355,7 @@ def directory(data, member, send, me, cipher, index_key):
 def wake(me, member, send, cipher, index_key):
     before = 0
     summary = {'enabled': True}
-    for _ in range(52):
+    while True:
         status, page = send(member, 'memory', {'before': before}, '')
         if status != 200:
             return status, page
@@ -366,11 +366,14 @@ def wake(me, member, send, cipher, index_key):
             kind = kind_of(index_key, mid, bytes.fromhex(item['iv'])).removeprefix('tags:')
             if ((kind == 'wake' and 'letter' not in summary) or
                     (kind == 'pin' and len(summary.get('pins', [])) < PINS)):
-                status, entry = read_entry(member, send, me, cipher, mid, index_key)
-                if status != 200:
-                    return status, entry
-                if entry['kind'] != kind:
-                    raise InvalidTag
+                if item['size_bytes'] > PREFETCH[kind] + len(header(kind)) + 28:
+                    entry = dict(memory_id=mid, kind=kind, deferred=True, size_bytes=item['size_bytes'])
+                else:
+                    status, entry = read_entry(member, send, me, cipher, mid, index_key)
+                    if status != 200:
+                        return status, entry
+                    if entry['kind'] != kind:
+                        raise InvalidTag
                 entry['created_at'] = item['created_at']
                 if kind == 'wake':
                     summary['letter'] = entry

@@ -42,7 +42,7 @@ def detail(directory, article_id, offset):
 
 
 def listings(directory, query):
-    if len(query) > 1024 or re.search(r'%(?![0-9a-fA-F]{2})', query):
+    if re.search(r'%(?![0-9a-fA-F]{2})', query):
         raise ValueError('invalid query')
     pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, errors='strict', max_num_fields=2)
     fields = dict(pairs)
@@ -61,7 +61,7 @@ def listings(directory, query):
     return document('图书馆', f'''<div class="panel box">
 <h1>图书馆</h1><p>仅展示作者允许游客阅读的在架文献，最新发表的在前。</p>
 <form id="searchBooks" hidden><label>搜索标题和正文
-<input type="search" maxlength="64" value="{escape(keyword)}"></label>
+<input type="search" value="{escape(keyword)}"></label>
 <div class="row"><button>搜索</button><a href="/library">最新文献</a></div></form></div>
 <section class="stack">{hits}</section>''')
 

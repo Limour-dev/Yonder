@@ -1,17 +1,16 @@
-"""Owner-only storage. The node checks framing and quotas, never decrypts."""
+"""Owner-only ciphertext. The node checks framing but never decrypts."""
 import base64
+from io import BytesIO
 
-from .common import unpack_memory
+from . import originals
 from .parameters import check_fields
 from .store import Problem
 
 FIELDS = {
     'memory': {'before': int}, 'read-memory': {'memory_id': 16},
-    'save-memory': {'memory_id': 16, 'ciphertext': 43700},
+    'save-memory': {'memory_id': 16, 'ciphertext': originals.validate},
     'forget-memory': {'memory_id': 16},
 }
-MAX_BYTES = 1 << 20
-MAX_ITEMS = 1024  # bound metadata even for one-byte notes
 MISSING = ('memory_missing', 'check your memory list', 404)
 
 
@@ -19,6 +18,8 @@ def validate(action, data, key):
     fields = FIELDS[action]
     if action == 'memory' and 'sealed' in data:
         fields = fields | {'sealed': bool}
+    if action == 'read-memory' and 'body_offset' in data:
+        fields = fields | {'body_offset': int}
     if action == 'save-memory' and 'previous_memory_id' in data:
         fields = fields | {'previous_memory_id': 16}
     check_fields(data, fields)
@@ -26,50 +27,75 @@ def validate(action, data, key):
         raise Problem('invalid_key', 'use memory_id as Idempotency-Key')
 
 
-def usage(db, actor):
-    count, size = db.execute('''SELECT count(*),coalesce(sum(length(payload)),0) FROM memories
-                                WHERE owner=?''', (actor,)).fetchone()
-    return dict(items=count, used_bytes=size, max_items=MAX_ITEMS, limit_bytes=MAX_BYTES)
+def envelope_bytes(size):
+    return 4 + 4 * ((size + 2) // 3)
 
 
 def query(db, actor, action, data, now, page):
     if action == 'read-memory':
-        row = db.execute('SELECT payload FROM memories WHERE owner=? AND memory_id=?',
+        row = db.execute('SELECT event_id,size_bytes FROM memories WHERE owner=? AND memory_id=?',
                          (actor, data['memory_id'])).fetchone()
         if not row:
             raise Problem(*MISSING)
-        return dict(member_id=actor, memory_id=data['memory_id'],
-                    ciphertext='ym2:' + base64.b64encode(row['payload']).decode())
+        event, size = row[0], envelope_bytes(row[1])
+        mid = data['memory_id']
+        if 'body_offset' in data:
+            return originals.chunk(db, 'memory_id', mid, data['body_offset'], event, 0, size)
+        item = dict(member_id=actor, memory_id=mid, body_bytes=size, event_id=event)
+        originals.fill(db, [item], ref='event_id', field='ciphertext')
+        del item['event_id']
+        return item
     before = data['before']
-    # Explicit owner search only. One page of 20 maximum envelopes fits the RPC reply budget.
-    column = 'payload' if data.get('sealed') else 'lower(hex(substr(payload,1,12))) iv'
-    listing = page(db, f'''SELECT seq,memory_id,created_at*1000 created_at,{column},length(payload) AS size_bytes
-                           FROM memories WHERE owner=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
+    listing = page(db, '''SELECT seq,memory_id,created_at*1000 created_at,event_id,lower(hex(iv)) iv,size_bytes
+                         FROM memories WHERE owner=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
                    (actor, before, before))
     if data.get('sealed'):
         for item in listing['items']:
-            item['ciphertext'] = 'ym2:' + base64.b64encode(item.pop('payload')).decode()
-    return listing | dict(member_id=actor, usage=usage(db, actor))
+            item['body_bytes'] = envelope_bytes(item['size_bytes'])
+            del item['iv']
+        originals.fill(db, listing['items'], ref='event_id', field='ciphertext')
+    for item in listing['items']:
+        del item['event_id']
+        item.pop('body_bytes', None)
+    count, size = db.execute('SELECT count(*),coalesce(sum(size_bytes),0) FROM memories WHERE owner=?', (actor,)).fetchone()
+    return listing | dict(member_id=actor, usage=dict(items=count, used_bytes=size))
+
+
+def framing(source):
+    if source.read(4) != b'ym2:':
+        raise ValueError
+    size, iv = 0, None
+    while block := source.read(originals.BLOCK):
+        raw = base64.b64decode(block, validate=True)
+        if base64.b64encode(raw) != block or (block.endswith(b'=') and source.read(1)):
+            raise ValueError
+        iv = iv or raw[:12]
+        size += len(raw)
+    if size < 29:
+        raise ValueError
+    source.seek(0)
+    return iv, size
 
 
 def mutate(db, actor, action, data, event, now):
     mid = data['memory_id']
-    # A replacement consumes the previous immutable ID in this same write
-    # transaction. Stale edits fail, and quota/insert failures restore the old row.
     previous = data.get('previous_memory_id')
     if action == 'forget-memory' or previous is not None:
-        if not db.execute('DELETE FROM memories WHERE owner=? AND memory_id=?', (actor, previous or mid)).rowcount:
+        removed = db.execute('DELETE FROM memories WHERE owner=? AND memory_id=? RETURNING event_id',
+                             (actor, previous or mid)).fetchone()
+        if not removed:
             raise Problem(*MISSING)
+        db.execute('DELETE FROM originals WHERE event_id=?', (removed[0],))
         if action == 'forget-memory':
             return mid, dict(memory_id=mid, forgotten=True)
-
+    source = data['ciphertext']
+    if isinstance(source, str):
+        source = BytesIO(source.encode())
     try:
-        payload = unpack_memory(data['ciphertext'])
+        iv, size = framing(source)
     except ValueError:
         raise Problem('invalid_ciphertext', 'expected a framed memory ciphertext') from None
-    used = usage(db, actor)
-    if used['items'] >= MAX_ITEMS or used['used_bytes'] + len(payload) > MAX_BYTES:
-        raise Problem('memory_full', 'check item and byte limits; export before forgetting', 409)
-    db.execute('INSERT INTO memories(owner,memory_id,created_at,payload) VALUES (?,?,?,?)',
-               (actor, mid, now // 1000, payload))
-    return mid, dict(memory_id=mid, size_bytes=len(payload))
+    originals.save(db, event, source)
+    db.execute('INSERT INTO memories(owner,memory_id,created_at,event_id,iv,size_bytes) VALUES (?,?,?,?,?,?)',
+               (actor, mid, now // 1000, event, iv, size))
+    return mid, dict(memory_id=mid, size_bytes=size)

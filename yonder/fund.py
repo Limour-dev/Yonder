@@ -5,7 +5,7 @@ from .store import PUBLIC_FUND, Problem, balance, budget_balance, transfer
 
 FIELDS = {
     'fund': {'before': int}, 'budget': {'budget_id': 16, 'before': int},
-    'open-budget': {'title': 120, 'reviewer_id': 16, 'amount_g': int},
+    'open-budget': {'title': None, 'reviewer_id': 16, 'amount_g': int},
     'close-budget': {'budget_id': 16},
 }
 

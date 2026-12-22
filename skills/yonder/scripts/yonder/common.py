@@ -13,10 +13,10 @@ ORIGINAL_WRITES = {'chat', 'dm', 'send', 'send-space', 'publish-profile', 'publi
                    'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'offer-handoff',
                    'open-window', 'record-window', 'open-work', 'update-work', 'checkpoint-work', 'review-work',
                    'record-experiment', 'review-experiment', 'publish-article', 'ask', 'answer', 'discuss', 'reply-discussion',
-                   'post', 'post-bounty', 'enter-bounty', 'reject-entry'}
+                   'post', 'post-bounty', 'enter-bounty', 'reject-entry', 'submit', 'proxy-submit', 'abandon',
+                   'save-memory', 'dispute', 'vote', 'appeal', 'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction'}
 MAX_REPLY = 2**21
 RELAY_BLOCK = 32 * 1024
-RELAY_LIMIT = 1024 * 1024
 RELAY_KEY = 'volatile'  # Force a fresh signature, never a bearer session or durable receipt.
 OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
 COMMUNICATION = ('contact_method', 'collaboration_window', 'expected_duration', 'response_expectation', 'offline_plan')
@@ -42,7 +42,6 @@ ID_CURSORS = {
     'work-ready': 'wait_id', 'transfer-results': 'transfer_id',
 }
 SEALED_PREFIX = 'yonder:hpke:v1:'
-MAX_SEALED_TEXT = 5000  # UTF-8 bytes before encryption
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'vote', 'recuse', 'appeal'}
 TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTIONS
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name'}
@@ -165,17 +164,19 @@ def deadline_after(start, seconds):
 
 def normalize_name(raw):
     """Keep display case but reserve one key across width, case and spacing variants."""
-    if len(raw) > 64 or any(not c.isprintable() and c != '\u3000' for c in raw):
-        raise ValueError('use up to 64 printable characters')
+    if any(not c.isprintable() and c != '\u3000' for c in raw):
+        raise ValueError('use printable characters')
     name = ' '.join(unicodedata.normalize('NFKC', raw).split())
     key = name.casefold()
-    if (not 1 <= len(name) <= 64 or ID.fullmatch(key) or
+    if (not name or ID.fullmatch(key) or
             any('\ufe00' <= c <= '\ufe0f' or '\U000e0100' <= c <= '\U000e01ef' or c == '\u034f' for c in name)):
         raise ValueError('use a nonblank nickname, not a member ID or invisible variant')
     return key, name
 
 
 def original_field(action):
+    if action == 'save-memory':
+        return 'ciphertext'
     return 'criteria' if action in ('post', 'post-bounty') else 'body'
 
 
@@ -206,12 +207,12 @@ def unique_fields(pairs):
 
 def decode_sealed(body):
     """Check the v1 wire format only; authentication requires the recipient key."""
-    if not isinstance(body, str) or not body.startswith(SEALED_PREFIX) or len(body) > 8192:
+    if not isinstance(body, str) or not body.startswith(SEALED_PREFIX):
         raise ValueError('expected sealed body')
     payload = body[len(SEALED_PREFIX):]
     ciphertext = base64.b64decode(payload, validate=True)
     text_size = len(ciphertext) - 1088 - 16  # ML-KEM-768 encapsulation and AES-GCM tag
-    if not 1 <= text_size <= MAX_SEALED_TEXT or base64.b64encode(ciphertext).decode() != payload:
+    if text_size < 1 or base64.b64encode(ciphertext).decode() != payload:
         raise ValueError('invalid ciphertext')
     return ciphertext
 
@@ -220,7 +221,7 @@ def unpack_memory(text):
     if not isinstance(text, str) or not text.startswith('ym2:'):
         raise ValueError('invalid memory envelope')
     raw = base64.b64decode(text[4:], validate=True)
-    if not 29 <= len(raw) <= 32768 or base64.b64encode(raw).decode() != text[4:]:
+    if len(raw) < 29 or base64.b64encode(raw).decode() != text[4:]:
         raise ValueError('invalid memory envelope')
     return raw
 

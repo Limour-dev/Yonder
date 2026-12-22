@@ -6,7 +6,6 @@ from .common import ID_CURSORS, valid_id
 from .store import MAX_G, Problem
 
 MAX_DURATION = 2**31 - 1  # positive signed 32-bit seconds; not a policy default
-MAX_EXCLUSIONS = 64
 PAGE_SIZE = 20
 
 
@@ -35,10 +34,8 @@ def check_fields(data, fields, *, allow_empty=(), bounds=None):
             if type(value) is not int or not lower <= value <= upper:
                 raise Problem('invalid_integer', f'{field}: expected integer {lower}..{upper}')
         elif limit is list:
-            if (type(value) is not list or not 1 <= len(value) <= MAX_EXCLUSIONS or
-                    any(not valid_id(v) for v in value) or
-                    len(set(value)) != len(value)):
-                raise Problem('invalid_fields', f'{field}: expected 1..{MAX_EXCLUSIONS} distinct IDs')
+            if type(value) is not list or not value or any(not valid_id(v) for v in value) or len(set(value)) != len(value):
+                raise Problem('invalid_fields', f'{field}: expected distinct IDs')
         elif callable(limit):
             limit(value)
         elif field.endswith('_id'):
@@ -49,5 +46,5 @@ def check_fields(data, fields, *, allow_empty=(), bounds=None):
         elif field.endswith('_hash'):
             if len(value) != limit or not re.fullmatch('[a-f0-9]+', value):
                 raise Problem('invalid_text', f'{field}: expected {limit} lowercase hex digits')
-        elif len(value) > limit:
+        elif limit is not None and len(value) > limit:
             raise Problem('invalid_text', f'check {field} format and length (max {limit})')

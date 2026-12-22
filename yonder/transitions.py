@@ -2,7 +2,7 @@
 
 import json
 
-from . import bounties, jury_pool, names
+from . import bounties, jury_pool, names, originals
 from .cases import expire_review, open_case, release_due, review_window
 from .common import DISPUTE_ACTIONS, deadline_after, encode, epoch_ms
 from .opportunities import eligible
@@ -142,8 +142,19 @@ def current_task(db, actor, action, data, now):
     return row
 
 
+def leading_text(body):
+    if isinstance(body, str):
+        return body.lstrip()
+    from codecs import getincrementaldecoder
+    decoder = getincrementaldecoder('utf8')()
+    prefix = ''
+    while len(prefix) < len('yonder:hpke:') and (raw := body.read(originals.BLOCK)):
+        prefix = (prefix + decoder.decode(raw)).lstrip()
+    body.seek(0)
+    return prefix
+
 def require_plaintext(body):
-    if body.lstrip().startswith('yonder:hpke:'):
+    if leading_text(body).startswith('yonder:hpke:'):
         raise Problem('invalid_text', 'arbitration requires plaintext evidence and reasons')
 
 
@@ -187,14 +198,15 @@ def advance(db, row, actor, action, data, event, now):
         if row['state'] != 'working':
             raise Problem(*CONFLICT)
         check_execution_time(db, row, now)
-        db.execute('INSERT INTO failure_notes VALUES (?,?,?)', (attempt, event, data['body']))
+        db.execute('INSERT INTO failure_notes VALUES (?,?,?)', (attempt, event, originals.save(db, event, data['body'])))
         return attempt, end_execution(db, row, event, now, 'abandon')
     elif action == 'submit':
         if row['state'] != 'working':
             raise Problem(*CONFLICT)
         check_execution_time(db, row, now)
         until = deadline_after(tick(db, now), terms['review_seconds'])
-        db.execute('INSERT INTO submissions VALUES (?,?,?,?)', (attempt, data['body'], now, until))
+        size = originals.save(db, event, data['body'])
+        db.execute('INSERT INTO submissions VALUES (?,?,?,?,?)', (attempt, event, size, now, until))
         db.execute("UPDATE tasks SET state=2 WHERE id=?", (task,))
         state = 'submitted'
     elif action == 'accept':

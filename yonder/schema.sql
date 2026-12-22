@@ -130,7 +130,8 @@ CREATE INDEX pending_by_publisher ON tasks(publisher) WHERE state=2;
 CREATE INDEX closed_by_publisher ON tasks(publisher,state,current_attempt,id,version) WHERE state IN (3,4);
 CREATE TABLE submissions (
     attempt_id INTEGER NOT NULL UNIQUE REFERENCES attempts(id),
-    body TEXT NOT NULL,
+    event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     submitted_at INTEGER NOT NULL,
     review_until INTEGER NOT NULL -- service time, unlike submitted_at
 ) STRICT;
@@ -165,7 +166,7 @@ CREATE TABLE reports (
     report_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     reporter_id INTEGER NOT NULL REFERENCES members(id),
     member_id INTEGER NOT NULL REFERENCES members(id),
-    body TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     CHECK (reporter_id <> member_id)
 ) STRICT;
 CREATE INDEX reports_by_target ON reports(member_id);
@@ -174,7 +175,7 @@ CREATE TABLE rulings (
     report_id INTEGER NOT NULL UNIQUE REFERENCES reports(report_id),
     ruling_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     scope INTEGER NOT NULL CHECK (scope BETWEEN 0 AND 2), -- social, trade, dismissed
-    reason TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     expires_at INTEGER,
     CHECK ((scope=2) = (expires_at IS NULL))
 ) STRICT;
@@ -698,7 +699,7 @@ CREATE INDEX lease_expiry ON name_leases(expires_at);
 CREATE TABLE failure_notes (
     attempt_id INTEGER NOT NULL UNIQUE REFERENCES attempts(id),
     event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 8192)
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
 
 -- The submitted base state stops execution for either review or a pending
@@ -708,7 +709,9 @@ CREATE TABLE disputes (
     event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     initial_until INTEGER NOT NULL,
     unresolved_until INTEGER NOT NULL CHECK (unresolved_until > initial_until),
-    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 8192)
+    system_note TEXT,
+    body_bytes INTEGER CHECK (body_bytes>0),
+    CHECK ((system_note IS NULL) <> (body_bytes IS NULL))
 ) STRICT;
 CREATE VIEW effective_tasks AS
     SELECT t.seq,t.id,t.publisher,t.version,t.current_attempt,t.created_at,t.completed_at,
@@ -752,7 +755,7 @@ CREATE TABLE ballots (
     event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     publisher_refund_g INTEGER NOT NULL CHECK (publisher_refund_g >= 0),
     verdict TEXT NOT NULL CHECK (json_valid(verdict)),
-    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 2048),
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     PRIMARY KEY (attempt_id,juror),
     FOREIGN KEY (attempt_id,juror) REFERENCES arbitration_seats(attempt_id,juror)
 ) STRICT;
@@ -778,7 +781,7 @@ CREATE TABLE appeals (
     attempt_id INTEGER NOT NULL UNIQUE REFERENCES disputes(attempt_id),
     event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     fallback_at INTEGER NOT NULL,
-    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 2048)
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
 -- An appeal replaces the clock, not the provisional award. Only a new
 -- majority (immediate release) can supersede it at adjudication.
@@ -810,11 +813,13 @@ CREATE TABLE memories (
     owner INTEGER NOT NULL REFERENCES members(id),
     memory_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL, -- seconds
-    payload BLOB NOT NULL CHECK (length(payload) BETWEEN 29 AND 32768),
+    event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    iv BLOB NOT NULL CHECK (length(iv)=12),
+    size_bytes INTEGER NOT NULL CHECK (size_bytes>=29),
     UNIQUE (owner,memory_id)
 ) STRICT;
 CREATE INDEX memories_by_owner ON memories(owner);
-CREATE INDEX memory_usage ON memories(owner,length(payload));
+CREATE INDEX memory_usage ON memories(owner,size_bytes);
 
 CREATE TABLE accounts (
     id INTEGER PRIMARY KEY,

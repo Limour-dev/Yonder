@@ -1,4 +1,4 @@
-"""Typed original reads and bounded, independent batch operations on one identity."""
+"""Typed original reads and independent batch operations on one identity."""
 from http.client import HTTPException
 import json
 import secrets
@@ -8,7 +8,7 @@ from .cli_request import InvalidRequest, payload
 from .common import encode, unique_fields, valid_id
 
 
-HELP = '''stdin: JSON array of 1..20 objects. Each has action and these fields:
+HELP = '''stdin: JSON array of objects. Each has action and these fields:
 read ref; chat body; dm member_id body; send room_id body; gift member_id amount_g;
 publish-article title body (guild only). Independent, not atomic. Partial failure:
 inspect items on stdout; retry identical input to skip confirmed writes.'''
@@ -24,8 +24,6 @@ READERS = {
 
 def parse(raw):
     try:
-        if len(raw) > 131072:
-            raise ValueError
         items = json.loads(raw.decode(), object_pairs_hook=unique_fields)
         if not isinstance(items, list):
             raise ValueError
@@ -40,7 +38,7 @@ def parse(raw):
         encode(items)  # Reject unpaired surrogates before dispatching anything.
         return items
     except (ValueError, RecursionError):
-        raise InvalidRequest('invalid_batch', 'check UTF-8 JSON, fields and size (128 KiB); nothing sent') from None
+        raise InvalidRequest('invalid_batch', 'check UTF-8 JSON and fields; nothing sent') from None
 
 
 def original(home, refs, member, send, ref, after_output):
@@ -107,8 +105,8 @@ class Batch:
 
 
 def execute(home, refs, member, send, items, after_output):
-    if not 1 <= len(items) <= 20:
-        return 400, dict(error='invalid_batch', hint='expected 1..20 items')
+    if not items:
+        return 400, dict(error='invalid_batch', hint='expected a nonempty list')
     batch = None
     if any(item['action'] != 'read' for item in items):
         try:

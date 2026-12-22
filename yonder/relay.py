@@ -8,9 +8,9 @@ import secrets
 from time import monotonic
 
 from . import moderation
-from .common import RELAY_BLOCK, RELAY_KEY, RELAY_LIMIT
+from .common import RELAY_BLOCK, RELAY_KEY
 from .parameters import check_fields
-from .store import Problem
+from .store import MAX_G, Problem
 
 FIELDS = {'relay': {}}
 TTL = 300_000
@@ -42,7 +42,7 @@ def validate(action, data, key):
         fields.update(file_hash=64)
     elif op not in ('list', 'claim', 'revoke', 'abort'):
         raise Problem('invalid_fields', 'unknown relay operation')
-    check_fields(data, fields, bounds={'size': (0, RELAY_LIMIT), 'offset': (0, RELAY_LIMIT)})
+    check_fields(data, fields, bounds={'size': (0, MAX_G), 'offset': (0, MAX_G)})
     if key != RELAY_KEY or any(not re.fullmatch('[0-9a-f]{%d}' % fields[k], data[k])
                                for k in ('boot', 'secret', 'transfer') if k in fields):
         raise Problem('invalid_fields', 'check relay identifiers')
@@ -79,6 +79,7 @@ class Transfer:
     blocks: deque = field(default_factory=deque)
     upload_until: int = 0
     download_until: int = 0
+    active_until: int = 0
     closed: str | None = None
 
     def close(self, reason):
@@ -108,7 +109,7 @@ class Transfer:
             return self.position()
         if offset != self.sent or self.file_hash or offset >= self.size:
             raise Problem(*CONFLICT)
-        if self.download and len(self.blocks) >= WINDOW:
+        if self.full():
             return dict(wait=True, received=self.sent)
         if data['operation'] == 'push':
             self.digest.update(block)
@@ -119,7 +120,11 @@ class Transfer:
 
     def position(self):
         # Tell the sender to probe for credit before sending another block.
-        return dict(received=self.sent, full=bool(self.download and len(self.blocks) >= WINDOW))
+        return dict(received=self.sent, full=self.full())
+
+    def full(self):
+        # Bound queued bytes, not the length of a file flowing through the window.
+        return len(self.blocks) >= (WINDOW if self.download else 32)
 
     def pull(self, offset):
         # The next request commits only the last block actually offered. A lost
@@ -191,7 +196,7 @@ class Relays:
     def sweep(self, directory=None, *, connection=None, clock=None):
         now = tick()
         for name, item in list(self.entries.items()):
-            if now >= item.issued + TTL:
+            if now >= max(item.issued + TTL, item.active_until):
                 del self.entries[name]
             elif not item.closed and ((not item.file_hash and now >= item.upload_until) or
                                       (item.download and now >= item.download_until)):
@@ -233,14 +238,19 @@ class Relays:
                         raise Problem(*CONFLICT)
                     return entry.info()
             active = [v for v in self.entries.values() if not v.closed]
-            if len(self.entries) >= 256 or len(active) >= 32 or sum(v.size for v in active) + data['size'] > 16 * RELAY_LIMIT:
+            if len(self.entries) >= 256 or len(active) >= 32:
                 raise Problem(*BUSY)
             for member in (actor, peer):
                 owned = [v for v in active if member in (v.sender, v.recipient)]
-                if len(owned) >= 4 or sum(v.size for v in owned) + data['size'] > 2 * RELAY_LIMIT:
+                if len(owned) >= 4:
                     raise Problem(*BUSY)
             item = Transfer(room, actor, peer, channel.credentials, data['size'], data['secret'], data['issued'],
                             call.now + TTL - (now - data['issued']), upload_until=now + GRACE)
             self.entries[item.transfer] = item
             return item.info()
-        return item.step(actor, data, now)
+        progress = item.sent, item.ack
+        result = item.step(actor, data, now)
+        if progress != (item.sent, item.ack):
+            item.active_until = now + TTL
+            item.expires_at = call.now + TTL
+        return result

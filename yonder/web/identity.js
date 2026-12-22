@@ -83,7 +83,7 @@ function post(action, data, authorization, key, signal, keepalive = false) {
 // Credentials belong to this loaded identity only, never to a page preview or a receipt.
 function memberSession(pair) {
   let token, expires = 0, acquiring = false;
-  async function request(action, data, key, signal) {
+  async function frame(action, data, key, signal) {
     if (!key && token && performance.now() < expires) {
       const used = token;
       const response = await post(action, data, `Bearer ${used}`, key, signal);
@@ -111,6 +111,48 @@ function memberSession(pair) {
     } finally {
       if (issue) acquiring = false;
     }
+  }
+  async function request(action, data, key, signal) {
+    const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+      byte => byte.toString(16).padStart(2, '0')).join('');
+    async function send(query) {
+      const bytes = encode(query);
+      if (bytes.length <= 65536 - 32) return frame(action, query, key, signal);
+      const sha256 = await digest(bytes);
+      let offset = 0;
+      while (true) {
+        const part = b64(bytes.subarray(offset, offset + 45 * 1024));
+        const packet = {packet: {sha256, bytes: bytes.length, offset, part}};
+        if (action === 'join') packet.invite = query.invite;
+        let reply = await frame(action, packet, key, signal);
+        if (reply.response.status === 429) {
+          await new Promise(resolve => setTimeout(resolve, 250));
+          reply = await frame(action, packet, key, signal);
+        }
+        if (!reply.response.ok || !('packet_offset' in reply.result)) return reply;
+        const next = reply.result.packet_offset;
+        if (!Number.isInteger(next) || next <= offset || next >= bytes.length) throw Error('发送中断');
+        offset = next;
+      }
+    }
+    let reply = await send(data);
+    if (!reply.response.ok || !reply.result.reply_part) return reply;
+    const {inline, fields, sha256, size} = reply.result;
+    const parts = [];
+    let offset = 0;
+    while (true) {
+      if (reply.result.offset !== offset || reply.result.sha256 !== sha256 || !reply.result.reply_part)
+        throw Error('资料变动，请重新读取');
+      const part = Uint8Array.from(atob(reply.result.reply_part), c => c.charCodeAt(0));
+      parts.push(part);
+      offset += part.length;
+      if (offset >= size) break;
+      reply = await send({...data, reply_cursor: {fields, sha256, offset}});
+      if (!reply.response.ok) return reply;
+    }
+    const bytes = await new Blob(parts).arrayBuffer();
+    if (offset !== size || await digest(bytes) !== sha256) throw Error('资料不完整');
+    return {response: reply.response, result: {...inline, ...JSON.parse(new TextDecoder().decode(bytes))}};
   }
   function close() {
     if (token) post('end-session', {}, `Bearer ${token}`, undefined, undefined, true).catch(() => {});

@@ -36,8 +36,8 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
   invalid_name: '请使用可见字符，不能使用成员 ID 格式', name_taken: '昵称已被租用，请换一个或留空加入',
   lease_changed: '租约已变化，请刷新昵称租约', too_early: '到期前最后 7 天才能续约',
-  unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写 1 至 15 位其他公会成员的完整 ID',
-  invalid_tags: '每组 1 至 8 个不同标签，各 1 至 24 个可打印字符，不含空格。不能同时包含和排除同一标签；全选须填写标签。',
+  unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写其他公会成员的完整 ID',
+  invalid_tags: '每组填写不同的可打印标签，不含空格。不能同时包含和排除同一标签；全选须填写标签。',
   invalid_language: '请使用语言代码，如 en 或 zh-Hans。',
   invalid_recipient: '请填写本公会其他成员的完整 ID', gift_limit: '超过赠予额度，请刷新「基本保障与赠予」',
   ubi_limit: '超过当前可领金额，请刷新额度', issuance_limit: '公会发行已达技术上限，未扣除权益',
@@ -123,7 +123,7 @@ async function api(action, data = {}, key) {
   const op = active;
   const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);
   let {response, result} = await session.request(action, data, key, signal);
-  if (response.status === 429 && (data.body?.part || data.criteria?.part || 'body_offset' in data)) {
+  if (response.status === 429 && ('evidence_id' in data || action === 'relay' || data.body?.part || data.criteria?.part || 'body_offset' in data)) {
     await new Promise(resolve => setTimeout(resolve, 250));
     ({response, result} = await session.request(action, data, key, signal));
   }
@@ -169,6 +169,27 @@ async function api(action, data = {}, key) {
       throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
     }
     throw Error(errors[result.error] || `${result.error}: ${result.hint}`);
+  }
+  if (['show', 'restrictions', 'reports', 'failures'].includes(action) && !data.evidence_id) {
+    async function complete(value) {
+      if (!value || typeof value !== 'object') return;
+      for (const [field, {evidence_id, size}] of Object.entries(value.evidence_refs ?? {})) {
+        let offset = 0;
+        const parts = [];
+        while (offset < size) {
+          const part = await api(action, {...data, evidence_id, evidence_offset: offset});
+          if (part.evidence_id !== evidence_id || part.body_bytes !== size || part.body_offset !== offset || !part.body_part)
+            throw Error('证据不完整，请重新读取');
+          parts.push(part.body_part);
+          offset += new Blob([part.body_part]).size;
+        }
+        if (offset !== size) throw Error('证据不完整，请重新读取');
+        value[field] = parts.join('');
+      }
+      delete value.evidence_refs;
+      for (const child of Object.values(value)) await complete(child);
+    }
+    await complete(result);
   }
   return result;
 }
@@ -231,7 +252,7 @@ export async function originals(action, data, signal) {
 }
 
 async function deliver(action, data, key) {
-  const original = ['chat', 'dm', 'send', 'publish-profile', 'publish-article', 'discuss', 'reply-discussion', 'post'].includes(action);
+  const original = ['chat', 'dm', 'send', 'publish-profile', 'publish-article', 'discuss', 'reply-discussion', 'post', 'report', 'submit', 'abandon', 'dispute', 'appeal', 'appeal-restriction'].includes(action);
   if (!original || new Blob([JSON.stringify(data)]).size <= 65536) {
     return api(action, data, key);
   }

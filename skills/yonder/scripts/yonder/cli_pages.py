@@ -77,7 +77,7 @@ def pages(commands):
         if action in ('article-relations', 'discussion-links'):
             page.add_argument('article_id')
         if action == 'search-discussions':
-            page.add_argument('keyword', help='literal substring, 1..64 characters; follow next_before even on empty pages')
+            page.add_argument('keyword', help='literal substring; follow next_before even on empty pages')
         if action == 'discussions':
             page.add_argument('article_id', nargs='?', default=argparse.SUPPRESS)
             page.add_argument('--type', dest='kind', choices=DISCUSSION, default=argparse.SUPPRESS,
@@ -131,7 +131,7 @@ def pages(commands):
             page.add_argument('work_id')
         if action == 'messages':
             page.add_argument('--keyword', default=argparse.SUPPRESS,
-                              help='literal body substring, 1..64 characters, ASCII case-insensitive')
+                              help='literal body substring, ASCII case-insensitive')
             page.add_argument('--from', dest='sender_id', metavar='MEMBER_ID', default=argparse.SUPPRESS,
                               help='only messages from this sender in the selected history')
             page.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
@@ -176,7 +176,7 @@ def pages(commands):
             board = page.add_argument_group('board only: match title or criteria; omit with --parent-attempt-id')
             label_options(board)
             board.add_argument('--sample', type=int, metavar='N', default=argparse.SUPPRESS,
-                               help='draw up to N (1-20) uniformly from all eligible matches; keep sort order; '
+                               help='draw up to N uniformly from all eligible matches; keep sort order; '
                                     'no pagination, repeats possible on refresh')
             board.add_argument('--outside-tags', action='store_true', default=argparse.SUPPRESS,
                                help='only tagged tasks sharing no saved preferred or excluded tags; '

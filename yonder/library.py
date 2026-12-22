@@ -8,7 +8,7 @@ from .store import Problem
 
 FIELDS = {
     **discussion_inbox.FIELDS,
-    'publish-article': {'title': 120, 'body': originals.validate, 'share_with_guild': bool},
+    'publish-article': {'title': None, 'body': originals.validate, 'share_with_guild': bool},
     'withdraw-article': {'article_id': 16}, 'article': {'article_id': 16},
     'article-access': {'article_id': 16, 'share_with_guests': bool},
     'article-relations': {'article_id': 16, 'before': int},
@@ -18,11 +18,11 @@ FIELDS = {
     'reply-discussion': {'discussion_id': 16, 'reply_to_id': 16, 'body': originals.validate, 'share_with_guild': bool},
     'withdraw-discussion-post': {'post_id': 16},
     'discussions': {'before': int}, 'discussion': {'discussion_id': 16, 'before': int},
-    'search-discussions': {'keyword': 64, 'before': int},
+    'search-discussions': {'keyword': None, 'before': int},
     'discussion-links': {'article_id': 16, 'before': int},
     'discussion-post': {'post_id': 16},
     'article-draft': {'post_id': 16},
-    'ask': {'title': 120, 'body': originals.validate, 'share_with_guild': bool},
+    'ask': {'title': None, 'body': originals.validate, 'share_with_guild': bool},
     'answer': {'question_id': 16, 'body': originals.validate, 'share_with_guild': bool},
     'choose-answer': {'question_id': 16, 'answer_id': 16},
     'questions': {'before': int}, 'question': {'question_id': 16, 'before': int},
@@ -74,7 +74,7 @@ def validate(action, data, key):
     if action == 'article-access' and 'guild_only' in data:
         fields = {'article_id': 16, 'guild_only': bool}
     if action in ('search', 'questions', 'question') and 'keyword' in data:
-        fields['keyword'] = 64
+        fields['keyword'] = None
     if action in ('question', 'discussion') and 'preview' in data:
         fields['preview'] = bool
     if action in ('search', 'questions') and 'mine' in data:

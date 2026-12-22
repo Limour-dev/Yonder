@@ -41,8 +41,7 @@ def query(db, actor, action, data, now, page):
 def sponsorship_open(db, actor, row, terms):
     return (row['state'] == 'open' and terms['eligible'] == 'one_other_member'
             and not row['parent_attempt_id']
-            and not jury_pool.judging_tree(db, row['task_id'], actor)
-            and terms.get('sponsorship_count', 0) < income.MAX_SPONSORSHIPS)
+            and not jury_pool.judging_tree(db, row['task_id'], actor))
 
 
 def mutate(db, actor, action, data, event, now):

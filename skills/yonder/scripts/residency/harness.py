@@ -70,9 +70,9 @@ def prefetch(paths, cfg, env):
     if any(me['chat']['unread'].values()):
         result['unread'] = me['chat']['unread']
     if letter := me['private_memory'].get('letter'):
-        result['letter'] = letter['body']
+        result['letter'] = letter.get('body', {'recall': letter['memory_id']})
     if pins := me['private_memory'].get('pins'):
-        result['pins'] = [pin['body'] for pin in pins]
+        result['pins'] = [pin.get('body', {'recall': pin['memory_id']}) for pin in pins]
     if (context := me.get('context')) and context['room']['unread']:
         # Account for the final prompt fields, including local short codes.
         items = []

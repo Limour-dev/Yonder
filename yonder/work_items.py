@@ -9,7 +9,7 @@ from .store import Problem
 TARGET = {'work_id': 16, 'revision': int, 'version': int}
 FIELDS = {
     'space-work': {'space_id': 16, 'before': int}, 'work-item': {'work_id': 16},
-    'open-work': {'space_id': 16, 'version': int, 'title': 120, 'body': originals.validate, 'share_with_future': bool},
+    'open-work': {'space_id': 16, 'version': int, 'title': None, 'body': originals.validate, 'share_with_future': bool},
     'claim-work': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
     'invite-work': {**TARGET, 'member_id': 16},
     'cancel-work-invite': TARGET,
@@ -34,7 +34,6 @@ FIELDS = {
 }
 HISTORY = {'work-checkpoints': ('work_checkpoints', 'checkpoint_id'), 'work-reviews': ('work_reviews', 'review_id')}
 MAX_LEASE = 7 * 86400  # Trial bound on remaining time, not a limit on voluntary renewals.
-MAX_PREREQUISITES = 10  # Bound the direct links returned with one work-item.
 MISSING = ('not_found', 'choose a work item in a current space', 404)
 CHANGED = ('work_changed', 'refresh work-item and check the revision and lease', 409)
 
@@ -136,8 +135,6 @@ def change_dependency(db, item, data):
     links = db.execute('SELECT prerequisite_id FROM work_dependencies WHERE work_id=?', (ref,)).fetchall()
     if any(row[0] == target for row in links):
         raise Problem('duplicate_dependency', 'already a direct prerequisite', 409)
-    if len(links) >= MAX_PREREQUISITES:
-        raise Problem('dependency_limit', f'at most {MAX_PREREQUISITES} direct prerequisites')
     # Include the target itself; UNION visits each reachable item once even on converging paths.
     cycle = db.execute('''WITH RECURSIVE reachable(id) AS (
                               SELECT ? UNION SELECT d.prerequisite_id FROM work_dependencies d

@@ -2,7 +2,7 @@
 
 from functools import partial
 
-from . import access, board, dashboard, kernel, members, opportunities
+from . import access, board, dashboard, kernel, members, opportunities, originals
 from .domains import BY_ACTION, TRANSIENT
 from .parameters import PAGE_SIZE
 from .store import Problem, utc_now, wallet
@@ -11,17 +11,23 @@ from .validation import validate
 
 def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None, presence=None):
     """Internal API. Pass a verified fingerprint, directly or via a scoped read session."""
+    evidence = None
+    if action in ('show', 'failures', 'reports', 'restrictions') and isinstance(data, dict) and 'evidence_id' in data:
+        data = data.copy()
+        evidence = (data.pop('evidence_id'), data.pop('evidence_offset', None))
     parsed = validate(action, data, key)
     return kernel.invoke(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
-                         access=access, read=partial(_read, presence=presence), write=_write,
+                         access=access, read=partial(_read, presence=presence, evidence=evidence), write=_write,
                          transient=action in TRANSIENT)
 
 
-def _read(call, presence):
+def _read(call, presence, evidence):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action in TRANSIENT:
         return TRANSIENT[action].transient(call, presence)
     result = query(db, actor, action, data, now, credential=call.credential)
+    if action in ('show', 'failures', 'reports', 'restrictions'):
+        return originals.evidence(db, result, action, evidence, data.get('preview'))
     if action == 'lobby' and 'context_room_id' in data:
         if presence is None:
             raise Problem('unavailable', 'use a running node', 503)

@@ -27,7 +27,7 @@ class Writes(SerialClientCase):
         options = vars(self.parser.parse_args(['--home', str(self.root / 'A'), '--port', self.port, *args]))
         options.pop('view')
         with patch.object(sys, 'stdin') as stdin:
-            stdin.buffer.read.return_value = body
+            stdin.buffer.read.side_effect = [body, b'']
             return run(options, after_output=after_output)
 
     def lose(self, *args, body=b'', before=False):

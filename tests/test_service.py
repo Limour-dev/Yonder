@@ -10,6 +10,21 @@ from yonder.store import MAX_G, connect
 
 
 class Operations(GuildTest):
+    def test_evidence_continuation_stops_when_juror_votes(self):
+        juror = next(iter(self.add_jury().values()))
+        task = self.call(self.a, 'post', POST)['task_id']
+        attempt = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
+        delivery = self.call(self.b, 'submit', dict(attempt_id=attempt, body='原文' * 100000))
+        case = self.call(self.a, 'dispute', dict(attempt_id=attempt, body='reason'))['case_id']
+        query = dict(task_id=task, evidence_id=delivery['event_id'], evidence_offset=0)
+        part = self.call(juror, 'show', query)
+        query['evidence_offset'] = len(part['body_part'].encode())
+        self.call(juror, 'vote', dict(attempt_id=attempt, case_id=case, publisher_refund_g=0,
+                                     performance='full', liability='none', body='checked'))
+        self.reject('not_found', juror, 'show', query)
+        self.assertTrue(self.call(self.a, 'show', query)['body_part'])
+        self.assert_ledger(5000)
+
     def test_terms_and_entry_continuations_recheck_authority(self):
         self.call(self.c, 'join', self.invitation())
         task = self.call(self.a, 'post', POST)['task_id']

@@ -6,10 +6,13 @@ import json
 from pathlib import Path
 import re
 
+from base64 import b64encode
+from hashlib import sha256
+
 from . import rpc
 from .common import MAX_BODY, WRITES, encode, rpc_body_size, unique_fields
 from .httpd import read_body
-from .identity import verify_request
+from .identity import KEY_CHANGES, verify_request
 from .limits import Buckets, client_address
 from .sessions import READ_ACTIONS, ReadSessions
 from .store import Problem
@@ -50,7 +53,38 @@ def decode_json(raw):
     return data
 
 
+def reply_page(result, cursor):
+    """Only large structured fields travel separately. Re-run authorization for each read."""
+    if cursor is None and len(encode(result)) < rpc.MAX_REPLY - 1024:
+        return 200, result
+    if cursor is None:
+        inline, large = {}, {}
+        budget = rpc.MAX_REPLY // 4
+        for name, value in result.items():
+            size = len(encode(value))
+            if size > budget:
+                large[name] = value
+            else:
+                inline[name] = value
+                budget -= size
+        offset = 0
+    else:
+        fields = cursor.get('fields')
+        if not isinstance(fields, list) or not all(type(k) is str and k in result for k in fields):
+            return 409, {'error': 'state_changed'}
+        inline, large = {}, {k: result[k] for k in fields}
+        offset = cursor['offset']
+    raw = encode(large)
+    digest = sha256(raw).hexdigest()
+    if offset >= len(raw) or (cursor and cursor['sha256'] != digest):
+        return 409, {'error': 'state_changed', 'hint': 'refresh the original request'}
+    return 200, dict(inline=inline, reply_part=b64encode(raw[offset:offset + rpc.MAX_REPLY // 2]).decode(),
+                     sha256=digest, offset=offset, fields=list(large), size=len(raw))
+
 class Endpoints(ABC):
+    async def receive_packet(self, handle, action, data, key):
+        raise NotImplementedError
+
     def __init__(self, waits, receiver=None, *, https_proxy=None):
         self.https_proxy = str(https_proxy) if https_proxy is not None else None
         self.waits = waits
@@ -185,6 +219,26 @@ class Endpoints(ABC):
         budget = self.write_limits if action in WRITES else self.read_limits
         if not budget.allow(handle):
             return 429, RATE_LIMITED
+        cursor = None
+        if isinstance(data, dict):
+            try:
+                if 'packet' in data:
+                    if action in KEY_CHANGES or not isinstance(data['packet'], dict):
+                        raise Problem('invalid_fields', 'expected a structured request')
+                    data = await self.receive_packet(handle, action, data, key)
+                    if type(data) is int:
+                        return 200, {'packet_offset': data}
+                if 'reply_cursor' in data:
+                    data = data.copy()
+                    cursor = data.pop('reply_cursor')
+                    if (not isinstance(cursor, dict) or type(cursor.get('offset')) is not int
+                            or cursor['offset'] <= 0 or not isinstance(cursor.get('sha256'), str)
+                            or action == 'live'):
+                        raise Problem('invalid_fields', 'check continuation')
+            except Problem as err:
+                return err.status, {'error': err.code, 'hint': err.hint}
+            except (OSError, MemoryError):
+                return 503, {'error': 'resource_unavailable', 'hint': 'check storage; retry same input'}
         if action == 'wait':
             def check_session():
                 if token is not None and self.sessions.resolve(token) != handle:
@@ -198,8 +252,11 @@ class Endpoints(ABC):
 
             reply = await self.waits.poll(reader, data, snapshot)
             check_session()  # Disconnect cleanup also yields to the event loop.
+        else:
+            reply = await self.outcome(handle, action, data, key)
+        if reply[0] != 200:
             return reply
-        return await self.outcome(handle, action, data, key)
+        return await asyncio.to_thread(reply_page, reply[1], cursor)
 
     @abstractmethod
     async def guest_page(self, path):

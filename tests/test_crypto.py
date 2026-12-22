@@ -116,6 +116,16 @@ class PrivateBodies(SerialClientCase):
         self.assertEqual([m['body'] for m in context['items']], [text, 'answer'])
         self.assertEqual(remote('A', 'inbox')['total_unread'], 1)
 
+    def test_metadata_crosses_request_and_reply_frames(self):
+        remote = self.start_encrypted_guild()
+        title = '星图e\u0301🌏' * 7000
+        tags = [str(i) + '远方' * 5000 for i in range(72)]
+        args = [arg for tag in tags for arg in ('--tag', tag)]
+        task = remote('A', 'post', title, '--criteria', 'text', '--reward', '50', '--deposit', '10', *args)
+        view = remote('B', 'show', task['task_id'])
+        self.assertEqual(view['title'], title)
+        self.assertCountEqual(view['terms']['tags'], tags)
+
     def test_encrypted_terms_and_independent_child(self):
         remote = self.start_encrypted_guild()
         path = self.root / 'terms'
@@ -132,6 +142,9 @@ class PrivateBodies(SerialClientCase):
         self.assertEqual(offered['criteria'], text)
         self.assertNotIn('communication', offered['terms'])
         self.assertEqual(offered['parent_task_id'], task)
+        receipt = remote('B', 'submit', attempt, '--key', 'complete', body=text.encode())
+        self.assertEqual(remote('B', 'submit', attempt, '--key', 'complete', body=text.encode()), receipt)
+        self.assertEqual(remote('A', 'show', task)['submission']['body'], text)
 
     def test_sealed_evidence_rejected_even_inside_encrypted_rpc(self):
         remote = self.start_encrypted_guild()
@@ -167,6 +180,7 @@ class PrivateBodies(SerialClientCase):
         note = b / 'failure.sealed'
         seal = ('seal', 'abandon', attempt, self.public)
         pin = ('--fingerprint', self.fp)
+        self.secret = ('长篇密封 🌏\r\n' * 30000).encode()
         proof = self.cli('B', *seal, note, *pin, body=self.secret)
         abandon = ('abandon', attempt, '--key', 'give-up')
         guard = ('--ciphertext-sha256', proof['ciphertext_sha256'])

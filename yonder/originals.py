@@ -28,7 +28,11 @@ def validate(body):
 
 def receive(directory, call, stack, field):
     """Under the single writer. Only the signed sender can advance this exact input."""
-    body = call.data[field]
+    return stage(directory, call.credential, call.action, call.key, call.data, stack, field)
+
+
+def stage(directory, credential, action, key, data, stack, field):
+    body = data[field]
     try:
         part = b64decode(body['part'], validate=True)
     except ValueError:
@@ -36,7 +40,7 @@ def receive(directory, call, stack, field):
     if not part or len(part) + body['offset'] > body['bytes']:
         raise Problem('invalid_size', 'check original bytes')
     manifest = dict(bytes=body['bytes'], sha256=body['sha256'])
-    scope = [call.credential, call.action, call.key, call.data | {field: manifest}]
+    scope = [credential, action, key, data | {field: manifest}]
     folder = directory / 'incoming'
     folder.mkdir(mode=0o700, exist_ok=True)
     path = folder / sha256(encode(scope)).hexdigest()
@@ -49,7 +53,7 @@ def receive(directory, call, stack, field):
     # The open descriptor now owns the bytes. No completed or rejected draft to sweep.
     path.unlink()
     source.seek(0)
-    call.data[field] = source
+    data[field] = source
     return None
 
 
@@ -267,6 +271,54 @@ def named(db, item, ref, data, fields):
         item.setdefault('deferred', {})[field] = end - start
     return item
 
+
+def evidence_fields(page, action):
+    # Enumerate only what the domain has disclosed in this snapshot. A penalty
+    # case's system note shares an event with a private failure: never follow it.
+    if action == 'show':
+        court = page.get('arbitration', {})
+        if 'appeal_bytes' in court:
+            yield court, 'appeal_body', court['case_id'], court.pop('appeal_bytes')
+        rows = [page.get('submission'), page.get('dispute'), *court.get('ballots', ()),
+                *court.get('initial', {}).get('ballots', ())]
+        for row in rows:
+            if row and (size := row.pop('body_bytes', None)):
+                yield row, 'body', row['event_id'], size
+    else:
+        for row in page['items']:
+            if 'body_bytes' in row:
+                ref = 'event_id' if action == 'failures' else 'report_id'
+                yield row, 'body', row[ref], row.pop('body_bytes')
+            if row.get('reason'):
+                yield row, 'reason', row['ruling_id'], row.pop('reason')
+            for name in ('appeal', 'lift_reason'):
+                if name + '_bytes' in row:
+                    yield row, name, row.pop(name + '_id'), row.pop(name + '_bytes')
+
+
+def evidence(db, page, action, requested, preview):
+    budget = INLINE_BYTES // 2
+    for row, field, event, size in evidence_fields(page, action):
+        if requested:
+            ref, offset = requested
+            if ref == f'{event:016x}' and type(offset) is int and 0 <= offset < size:
+                return chunk(db, 'evidence_id', event, offset, event, 0, size)
+            continue
+        row.pop(field, None)
+        if preview:
+            row[field + '_bytes'] = size
+            continue
+        if size <= budget:
+            text = portion(db, event, size, 0, size)
+            cost = len(encode(text))
+            if cost <= budget:
+                row[field] = text
+                budget -= cost
+                continue
+        row.setdefault('evidence_refs', {})[field] = dict(evidence_id=event, size=size)
+    if requested:
+        raise Problem('not_found', 'check current evidence access', 404)
+    return page
 
 def find(db, event, keyword, *, excerpt=None):
     """First literal match as a character offset, or a window for the requested field."""

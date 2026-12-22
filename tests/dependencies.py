@@ -84,7 +84,7 @@ PORTS = {
                 'task_state': 'CONFLICT check_open_time task_by_id'},
     'history': {'attempts': 'split_reward'},
     # Audit compares actual projections to independent replay. No settlement decisions.
-    'audit': {'moderation': 'DUTIES', 'fund': 'commitments', 'income': 'MAX_SPONSORSHIPS status'},
+    'audit': {'moderation': 'DUTIES', 'fund': 'commitments', 'income': 'status'},
     'audit_execution': {'transitions': 'ACTIVE'},
     'inspection': {'attempts': 'inspect_attempt', 'opportunities': 'open_clock_ok priority_active', 'transitions': 'ACTIVE'},
 }

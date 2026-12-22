@@ -14,13 +14,13 @@ from .task_state import (CONFLICT, check_execution_time, check_open_time, period
 from .transitions import advance, checked_task
 
 FIELDS = {
-    'post': {'title': 120, 'criteria': originals.validate, 'reward_g': int, 'deposit_g': int},
+    'post': {'title': None, 'criteria': originals.validate, 'reward_g': int, 'deposit_g': int},
     'take': {'task_id': 16, 'version': int},
     'decline-priority': {'task_id': 16, 'version': int},
     'cancel': {'task_id': 16, 'version': int},
     'extend': {'attempt_id': 16, 'add_deposit_g': int},
-    'submit': {'attempt_id': 16, 'body': 8192}, 'accept': {'attempt_id': 16},
-    'abandon': {'attempt_id': 16, 'body': 8192},
+    'submit': {'attempt_id': 16, 'body': originals.validate}, 'accept': {'attempt_id': 16},
+    'abandon': {'attempt_id': 16, 'body': originals.validate},
 }
 
 

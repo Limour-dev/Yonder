@@ -49,12 +49,12 @@ def review_window(db, attempt, now):
     return until
 
 
-def open_case(db, row, event, start, body):
+def open_case(db, row, event, start, system_note=None, *, body_bytes=None):
     terms = json.loads(row['terms'])
     attempt = row['attempt_id']
     initial = deadline_after(start, terms['fallback_seconds'])
     deadline = deadline_after(initial, arbitration.APPEAL_SECONDS)
-    db.execute('INSERT INTO disputes VALUES (?,?,?,?,?)', (attempt, event, initial, deadline, body))
+    db.execute('INSERT INTO disputes VALUES (?,?,?,?,?,?)', (attempt, event, initial, deadline, system_note, body_bytes))
     arbitration.seat(db, attempt, event, jury_pool.draw(db, attempt, event))
     return dict(task_id=row['task_id'], attempt_id=attempt, version=row['version'], state='disputed',
                 case_id=event, initial_until=initial, release_at=deadline)

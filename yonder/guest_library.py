@@ -35,7 +35,7 @@ def article(directory, article_id, offset=0):
 
 
 def catalogue(directory, keyword='', before=None):
-    if type(keyword) is not str or len(keyword) > 64 or '\x00' in keyword or (before is not None and not valid_id(before)):
+    if type(keyword) is not str or '\x00' in keyword or (before is not None and not valid_id(before)):
         raise ValueError('invalid catalogue query')
     ceiling = int(before, 16) - 1 if before else (1 << 63) - 1
     with connect(directory, readonly=True) as db:

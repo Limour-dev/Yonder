@@ -4,16 +4,17 @@ import json
 
 from .codes import SCOPE, label
 from .common import deadline_after
+from . import originals
 from .parameters import check_fields
 from .store import Problem
 
 FIELDS = {
     'set-duty': {'duty': 10, 'member_id': 16},
-    'report': {'member_id': 16, 'body': 2048}, 'reports': {'before': int},
-    'restrict': {'report_id': 16, 'scope': 6, 'duration_seconds': int, 'body': 1024},
-    'dismiss-report': {'report_id': 16, 'body': 1024}, 'restrictions': {'before': int},
-    'lift-restriction': {'ruling_id': 16, 'body': 1024},
-    'appeal-restriction': {'ruling_id': 16, 'body': 1024},
+    'report': {'member_id': 16, 'body': originals.validate}, 'reports': {'before': int},
+    'restrict': {'report_id': 16, 'scope': 6, 'duration_seconds': int, 'body': originals.validate},
+    'dismiss-report': {'report_id': 16, 'body': originals.validate}, 'restrictions': {'before': int},
+    'lift-restriction': {'ruling_id': 16, 'body': originals.validate},
+    'appeal-restriction': {'ruling_id': 16, 'body': originals.validate},
 }
 REQUIRED = {'set-duty': 'admin', 'invite': 'invite', 'invites': 'invite', 'revoke-invite': 'invite',
             'open-budget': 'budget', 'close-budget': 'budget', 'restrict': 'moderate',
@@ -84,8 +85,8 @@ def mutate(db, actor, action, data, event, now):
         target = data['member_id']
         if actor == target or not db.execute('SELECT 1 FROM members WHERE id=?', (target,)).fetchone():
             raise Problem('invalid_recipient', 'choose another member of this guild')
-        db.execute('INSERT INTO reports(report_id,reporter_id,member_id,body) VALUES (?,?,?,?)',
-                   (event, actor, target, data['body']))
+        db.execute('INSERT INTO reports(report_id,reporter_id,member_id,body_bytes) VALUES (?,?,?,?)',
+                   (event, actor, target, originals.save(db, event, data['body'])))
         return event, dict(report_id=event, member_id=target)
     if action in ('restrict', 'dismiss-report'):
         report = data['report_id']
@@ -102,7 +103,7 @@ def mutate(db, actor, action, data, event, now):
             if officer(db, 'appeals') in (None, actor, row['member_id'], row['reporter_id']):
                 raise Problem('no_reviewer', 'assign an independent appeals officer first', 409)
             expiry = deadline_after(now, data['duration_seconds'])
-        db.execute('INSERT INTO rulings VALUES (?,?,?,?,?)', (report, event, SCOPE.index(scope), data['body'], expiry))
+        db.execute('INSERT INTO rulings VALUES (?,?,?,?,?)', (report, event, SCOPE.index(scope), originals.save(db, event, data['body']), expiry))
         return report, dict(report_id=report, ruling_id=event, member_id=row['member_id'], scope=scope, expires_at=expiry)
     ruling = data['ruling_id']
     row = db.execute('SELECT r.member_id,r.reporter_id,v.actor,d.expires_at,l.id lifted,a.id appealed' + JOINS +
@@ -114,7 +115,7 @@ def mutate(db, actor, action, data, event, now):
         raise Problem('forbidden', 'independent reviewer required', 403)
     if not row['expires_at'] or now >= row['expires_at'] or row['lifted'] or (appeal and row['appealed']):
         raise Problem('state_changed', 'refresh restrictions', 409)
-    return ruling, data
+    return ruling, dict(ruling_id=ruling, body_bytes=originals.save(db, event, data['body']))
 
 
 def query(db, actor, action, data, now, page):
@@ -128,9 +129,9 @@ def query(db, actor, action, data, now, page):
     fields = f'''r.seq,r.member_id,{label('d.scope', SCOPE)} scope,d.expires_at,
                  v.created_at decided_at,l.created_at lifted_at'''
     if reports:
-        fields += ',r.report_id,r.reporter_id,r.body,e.created_at'
+        fields += ',r.report_id,r.reporter_id,r.body_bytes,e.created_at'
     if reviewer or not reports:
-        fields += ',d.ruling_id,d.reason,a.created_at appealed_at,a.result appeal,l.result lift_reason'
+        fields += ',d.ruling_id,d.body_bytes reason,a.created_at appealed_at,a.result appeal,l.result lift_reason'
     if reviewer:
         fields += ',v.actor decided_by'
     sql = 'SELECT ' + fields + JOINS + 'JOIN events e ON e.id=r.report_id WHERE (?=0 OR r.seq<?)'
@@ -154,5 +155,7 @@ def query(db, actor, action, data, now, page):
                     row.pop(key, None)
         for key in ('appeal', 'lift_reason'):
             if row.get(key):
-                row[key] = json.loads(row[key])['body']
+                receipt = json.loads(row.pop(key))
+                row[key + '_id'] = receipt['event_id']
+                row[key + '_bytes'] = receipt['body_bytes']
     return rows | {'reviewer': reviewer}

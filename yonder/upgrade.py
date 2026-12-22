@@ -1,5 +1,6 @@
 """Offline conversion of a stopped v90 guild. Never grant writer authority."""
 
+from base64 import b64encode
 from contextlib import closing
 import json
 import re
@@ -29,7 +30,8 @@ TEXT_EVENTS = {'messages': 'message_id', 'space_messages': 'message_id', 'space_
                'space_windows': 'window_id', 'window_notes': 'note_id', 'space_work': 'work_id',
                'work_checkpoints': 'checkpoint_id', 'work_reviews': 'review_id', 'articles': 'article_id',
                'questions': 'question_id', 'answers': 'answer_id', 'discussion_posts': 'post_id',
-               'bounty_entries': 'entry_id'}
+               'bounty_entries': 'entry_id', 'reports': 'report_id', 'failure_notes': 'event_id',
+               'appeals': 'event_id', 'ballots': 'event_id'}
 OPTIONAL_TEXT = {'poll_votes': 'reason', 'review_endings': 'report'}
 COVER = ('purpose', 'forwarding')
 MATERIAL = ('goal', 'progress', 'unverified', 'next_step', 'sources')
@@ -66,13 +68,29 @@ def v90_layout(target):
     ref = 'publication_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,\n    '
     original['contracts'] = target['contracts'].replace(ref + length, 'criteria TEXT NOT NULL')
     original['bounties'] = target['bounties'].replace(length, 'criteria TEXT NOT NULL')
+    size = 'body_bytes INTEGER NOT NULL CHECK (body_bytes>0)'
+    original['submissions'] = target['submissions'].replace(
+        'event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,\n    ' + size,
+        'body TEXT NOT NULL')
+    original['rulings'] = target['rulings'].replace(size, 'reason TEXT NOT NULL')
+    for table in ('failure_notes', 'ballots', 'appeals'):
+        limit = 8192 if table == 'failure_notes' else 2048
+        original[table] = original[table].replace('body TEXT NOT NULL', f'body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND {limit})')
+    original['disputes'] = target['disputes'].replace(
+        'system_note TEXT,\n    body_bytes INTEGER CHECK (body_bytes>0),\n    CHECK ((system_note IS NULL) <> (body_bytes IS NULL))',
+        'body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 8192)')
+    original['memories'] = target['memories'].replace(
+        'event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,\n    '
+        'iv BLOB NOT NULL CHECK (length(iv)=12),\n    size_bytes INTEGER NOT NULL CHECK (size_bytes>=29)',
+        'payload BLOB NOT NULL CHECK (length(payload) BETWEEN 29 AND 32768)')
+    original['memory_usage'] = target['memory_usage'].replace('size_bytes', 'length(payload)')
     return original
 
 
 def move_text(db, target):
     db.execute(target['originals'])
-    for table in (*TEXT_EVENTS, *JOURNAL, 'handoffs', 'contracts', 'bounties'):
-        attached = [sql for sql, in db.execute('''SELECT sql FROM sqlite_schema
+    for table in (*TEXT_EVENTS, *JOURNAL, 'handoffs', 'contracts', 'bounties', 'submissions', 'disputes', 'rulings', 'memories'):
+        attached = [target[name] for name, in db.execute('''SELECT name FROM sqlite_schema
             WHERE tbl_name=? AND type IN ('index','trigger') AND sql IS NOT NULL''', (table,))]
         db.execute(f'ALTER TABLE {table} RENAME TO previous')
         db.execute(target[table])
@@ -83,6 +101,27 @@ def move_text(db, target):
             move_contracts(db)
         elif table == 'bounties':
             move_column(db, table, 'bounty_id', 'criteria')
+        elif table == 'rulings':
+            move_column(db, table, 'ruling_id', 'reason')
+        elif table == 'memories':
+            db.execute("UPDATE sqlite_sequence SET name='memories' WHERE name='previous'")
+            for row in db.execute('SELECT * FROM previous'):
+                event, = db.execute('SELECT id FROM events WHERE actor=? AND action=? AND request_key=?',
+                                    (row['owner'], ACTION['save-memory'], f"{row['memory_id']:016x}")).fetchone()
+                raw = row['payload']
+                originals.save(db, event, 'ym2:' + b64encode(raw).decode())
+                db.execute('INSERT INTO memories VALUES (?,?,?,?,?,?,?)', (*row[:4], event, raw[:12], len(raw)))
+        elif table == 'submissions':
+            for row in db.execute('''SELECT s.*,e.id FROM previous s JOIN events e ON e.object_id=s.attempt_id
+                                     AND e.action IN (?,?) ORDER BY s.rowid''', (ACTION['submit'], ACTION['proxy-submit'])):
+                size = originals.save(db, row['id'], row['body'])
+                db.execute('INSERT INTO submissions VALUES (?,?,?,?,?)', (row[0], row['id'], size, *row[2:4]))
+        elif table == 'disputes':
+            for row in db.execute('SELECT d.*,e.action FROM previous d JOIN events e ON e.id=d.event_id ORDER BY d.rowid'):
+                note, size = row['body'], None
+                if row['action'] == ACTION['dispute']:
+                    note, size = None, originals.save(db, row['event_id'], note)
+                db.execute('INSERT INTO disputes VALUES (?,?,?,?,?,?)', (*row[:4], note, size))
         elif table == 'handoffs':
             for row in db.execute('SELECT * FROM previous'):
                 # Preserve every value as text, with only the original two terms visible before acceptance.
@@ -105,9 +144,11 @@ def move_text(db, target):
         for sql in attached:
             db.execute(sql)
     db.execute('DROP TRIGGER immutable_events_UPDATE')
-    for event, receipt in db.execute('SELECT id,result FROM events WHERE action=?', (ACTION['reject-entry'],)):
+    actions = (ACTION['reject-entry'], ACTION['appeal-restriction'], ACTION['lift-restriction'])
+    for event, action, receipt in db.execute('SELECT id,action,result FROM events WHERE action IN (?,?,?)', actions):
         data = json.loads(receipt)
-        data['reason_bytes'] = originals.save(db, event, data.pop('body'))
+        field = 'reason_bytes' if action == ACTION['reject-entry'] else 'body_bytes'
+        data[field] = originals.save(db, event, data.pop('body'))
         db.execute('UPDATE events SET result=? WHERE id=?', (encode(data).decode(), event))
     db.execute(target['immutable_events_UPDATE'])
     db.execute(target['article_paragraphs'])

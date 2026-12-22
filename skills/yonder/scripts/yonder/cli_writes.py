@@ -181,13 +181,13 @@ def spool(source, first, stream, data, cover=None):
 def deliver(send, member, action, data, key, source=None):
     field = original_field(action)
     if source is None:
-        if 'body' not in data or len(encode(data)) <= MAX_BODY:
+        if field not in data or len(encode(data)) <= MAX_BODY:
             return send(member, action, data, key)
         if action not in ORIGINAL_WRITES:
             raise InvalidRequest('invalid_size', 'JSON exceeds one request; nothing sent')
-        raw = data['body'].encode()
+        raw = data[field].encode()
         source = BytesIO(raw)
-        data = data | {'body': dict(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest())}
+        data = data | {field: dict(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest())}
     offset = 0
     while True:
         source.seek(offset)

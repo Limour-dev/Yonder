@@ -2,7 +2,7 @@
 
 import json
 import re
-from random import randrange
+from random import Random
 
 from . import arbitration, attempts, disputes, economy, jury_pool, names, opportunities, originals
 from .common import page_cursor
@@ -41,7 +41,7 @@ def task_page(db, actor, action, data, now, funds):
 
     rows = task_items(db, actor, action, data, now, funds, labels)
     if 'sample' in data:
-        result['items'], result['sample_pool'] = sample_tasks(rows, data['sample'])
+        result['items'], result['sample_pool'] = sample_tasks(rows, data['sample'], data.get('sample_seed'))
     else:
         items = result['items']
         for item in rows:
@@ -52,15 +52,16 @@ def task_page(db, actor, action, data, now, funds):
     return result
 
 
-def sample_tasks(rows, size):
+def sample_tasks(rows, size, seed):
     """Uniform reservoir over all matches. Restore board order only within the sample."""
+    draw = Random(seed).randrange
     selected = []
     count = 0
     for count, item in enumerate(rows, 1):
         if count <= size:
             selected.append((count, item))
         else:
-            slot = randrange(count)
+            slot = draw(count)
             if slot < size:
                 selected[slot] = (count, item)
     return [item for _, item in sorted(selected)], count
@@ -163,10 +164,12 @@ def validate(action, data, key):
             if data.get('before') != 0:
                 raise Problem('invalid_fields', 'a random sample has no cursor; start with before=0')
             fields['sample'] = int
+            if 'sample_seed' in data:
+                fields['sample_seed'] = int
         if 'outside_tags' in data:
             fields['outside_tags'] = bool
         if 'keyword' in data:
-            fields['keyword'] = 64
+            fields['keyword'] = None
         for field in ('min_reward_g', 'max_deposit_g', 'min_duration_seconds', 'max_duration_seconds'):
             if field in data:
                 fields[field] = int
@@ -187,8 +190,7 @@ def validate(action, data, key):
                     or int(cursor.split(':')[1]) > MAX_G):
                 raise Problem('invalid_fields', f'use next_before from the {sort} page')
             fields['before'] = 25
-    check_fields(data, fields, bounds={'min_reward_g': (0, MAX_G), 'max_deposit_g': (0, MAX_G),
-                                       'sample': (1, PAGE_SIZE)})
+    check_fields(data, fields, bounds={'min_reward_g': (0, MAX_G), 'max_deposit_g': (0, MAX_G)})
     if action == 'list' and data.get('min_duration_seconds', 1) > data.get('max_duration_seconds', MAX_DURATION):
         raise Problem('invalid_fields', 'minimum duration exceeds maximum')
 
@@ -300,10 +302,10 @@ def query(db, actor, action, data, now, page, *, funds=None):
                     receipt, = db.execute('SELECT result FROM events WHERE id=?',
                                           (result['closing']['closing_event_id'],)).fetchone()
                     result['license'] = json.loads(receipt)['license']
-            submission = db.execute('SELECT body,submitted_at,review_until FROM submissions WHERE attempt_id=?',
+            submission = db.execute('SELECT event_id,body_bytes,submitted_at,review_until FROM submissions WHERE attempt_id=?',
                                     (row['attempt_id'],)).fetchone()
             if submission:
-                result['submission'] = {k: submission[k] for k in ('body', 'submitted_at')}
+                result['submission'] = {k: submission[k] for k in ('event_id', 'body_bytes', 'submitted_at')}
                 if row['state'] == 'submitted':
                     result.update(attempts.review_status(submission['review_until'], tick(db, now)))
             result.update(disputes.dispute_details(db, row, result['terms']['dispute'], now))

@@ -172,6 +172,15 @@ class Replay:
                 require(fingerprint == store.request_digest({'attempt_id': obj}), 'payment request')
             elif action == 'vote':
                 check_vote_request(self.db, event, data, fingerprint)
+            elif action in ('dispute', 'appeal'):
+                table = 'disputes' if action == 'dispute' else 'appeals'
+                size = self.db.execute(f'SELECT body_bytes FROM {table} WHERE event_id=?', (event,)).fetchone()
+                require(size and size[0], 'missing evidence')
+                request = dict(attempt_id=obj, body=size[0])
+                if action == 'appeal':
+                    request['decision_id'] = self.db.execute('''SELECT coalesce(i.decision_id,d.event_id)
+                        FROM disputes d LEFT JOIN initial_decisions i USING(attempt_id) WHERE d.attempt_id=?''', (obj,)).fetchone()[0]
+                require(originals.stored_digest(self.db, event, request, 'body') == fingerprint, 'case request')
             elif action in ('propose', 'settle'):
                 link = 'after_id' if action == 'propose' else 'offer_id'
                 request = {'attempt_id': obj, link: data[link], 'publisher_refund_g': data['publisher_refund_g']}
@@ -470,9 +479,7 @@ class Replay:
             return
         if action == 'sponsor':
             amount = data['amount_g']
-            require(not funding.parent and funding.eligibility.unfiltered and
-                    len(self.sponsors[task]) < income.MAX_SPONSORSHIPS,
-                    'sponsorship eligibility')
+            require(not funding.parent and funding.eligibility.unfiltered, 'sponsorship eligibility')
             require(obj == task and task not in self.active, 'sponsorship reference')
             self.disputes.participate(task, actor)
             require(len(self.disputes.eligible(task, self.volunteers)) >= 3, 'public jury at sponsorship')

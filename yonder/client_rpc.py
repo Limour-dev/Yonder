@@ -12,8 +12,34 @@ from .transport import TransportError, encrypted_request, parse_origin, request
 def send(port, origin, public, identity, action, data, key):
     route = port, origin, public, identity
     reply = exchange(*route, action, data, key)
+    if reply[0] == 200 and action in ('show', 'failures', 'reports', 'restrictions'):
+        for row, field, ref in evidence_fields(reply[1]):
+            parts, offset = [], 0
+            while offset < ref['size']:
+                query = data | dict(evidence_id=ref['evidence_id'], evidence_offset=offset)
+                code, piece = exchange(*route, action, query, '')
+                if code != 200:
+                    return code, piece
+                if (piece['evidence_id'] != ref['evidence_id'] or piece['body_offset'] != offset or
+                        piece['body_bytes'] != ref['size'] or not piece['body_part']):
+                    raise ValueError('incomplete evidence')
+                parts.append(piece['body_part'])
+                offset += len(parts[-1].encode())
+            if offset != ref['size']:
+                raise ValueError('incomplete evidence')
+            row[field] = ''.join(parts)
     return complete(route, action, *reply)
 
+
+def evidence_fields(value):
+    if isinstance(value, list):
+        for child in value:
+            yield from evidence_fields(child)
+    elif isinstance(value, dict):
+        for child in list(value.values()):
+            yield from evidence_fields(child)
+        for field, ref in value.pop('evidence_refs', {}).items():
+            yield value, field, ref
 
 def complete(route, action, status, result):
     """Keep page order, quotes and read positions from the initial snapshot."""
@@ -67,6 +93,9 @@ def originals(action, page):
             if field == 'note':
                 query['note_id'] = page['note_id']
             yield page, action, query, ref, field
+        return
+    if action == 'read-memory':
+        yield page, action, dict(memory_id=page['memory_id']), 'memory_id', 'ciphertext'
         return
     if action == 'article':
         query = {k: page[k] for k in ('article_id', 'paragraph') if k in page}

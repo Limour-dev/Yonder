@@ -12,7 +12,7 @@ from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_
                cli_writes, client_rpc, memory_client, relay_client, wait_client)
 from .client_paths import MemberPaths, StateConflict
 from .common import ORIGINAL_WRITES, MAX_BODY, WRITES, digest, encode
-from .secret_files import invite_file
+from .secret_files import invite_file, read_input
 from .identity import Member, b64
 from .sealed import local, verified_public
 from .transport import TransportError
@@ -39,7 +39,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     commands.add_parser('doctor', help='inspect selected member paths and permissions locally without reading keys')
     cli_member.membership(commands)
     commands.add_parser('read', help='fetch originals by typed @code or stable reference').add_argument('refs', nargs='+')
-    commands.add_parser('batch', help='stdin: JSON array of 1..20 independent reads and writes',
+    commands.add_parser('batch', help='stdin: JSON array of independent reads and writes',
                         description=cli_objects.HELP)
     cli_tasks.discovery(commands)
     cli_social.conversations(commands)
@@ -114,7 +114,7 @@ def execute(data, compact, detail, after_output):
             data['room_id'] = data.pop('target')
         if action in ('read', 'batch'):
             items = ([dict(action='read', ref=value) for value in data['refs']] if action == 'read'
-                     else cli_objects.parse(sys.stdin.buffer.read(131073)))
+                     else cli_objects.parse(read_input(sys.stdin.buffer)))
             return cli_objects.execute(home, refs, member, send, items, after_output)
         codes = data.get('object_ids')
         try:
@@ -136,7 +136,7 @@ def execute(data, compact, detail, after_output):
     if action == 'progress':
         if not member:
             raise ValueError('missing member.key')
-        raw = sys.stdin.buffer.read(8193) if data['operation'] == 'save' else None
+        raw = read_input(sys.stdin.buffer) if data['operation'] == 'save' else None
         try:
             status, result = brief.local_progress(home, refs.scope, data, raw)
         except OSError:
@@ -250,6 +250,11 @@ def execute(data, compact, detail, after_output):
                 cli_writes.spool_terms(source, data)
                 return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))
         cover = data.pop('cover') if action == 'offer-handoff' else None
+        if data.get('ciphertext_sha256') is not None:
+            raw = read_input(sys.stdin.buffer, raw)
+            data = cli_request.payload(action, data, raw)
+            return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
+        data.pop('ciphertext_sha256', None)
         if cover is not None or (action in ORIGINAL_WRITES and raw and len(raw) > MAX_BODY):
             with TemporaryFile() as source:
                 cli_writes.spool(source, raw, sys.stdin.buffer, data, cover)

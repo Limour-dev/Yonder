@@ -18,12 +18,15 @@ NOTES = dict(goal='检查', progress='1', unverified='2', next_step='3', sources
 def v90_copy(source, target):
     """Put the fixture's short originals inline in the published layout, without changing its events."""
     with store.connect(source) as db:
+        from base64 import b64decode
+        db.create_function('decode_note', 1, lambda note: b64decode(note[4:]))
         db.execute('PRAGMA foreign_keys=OFF')
         db.execute('PRAGMA legacy_alter_table=ON')
         db.execute('BEGIN IMMEDIATE')
         layout = v90_layout(definitions(db))
         extra = dict(profiles='bio_id', handoffs='handoff_id', experiments='experiment_id', experiment_reviews='review_id',
-                     contracts='publication_id', bounties='bounty_id')
+                     contracts='publication_id', bounties='bounty_id', submissions='event_id', disputes='event_id',
+                     rulings='ruling_id', memories=None)
         for table, ref in (TEXT_EVENTS | extra).items():
             fields = [r[1] for r in db.execute(f'PRAGMA table_info({table})') if r[1] not in ('skills', 'bio_id')]
             text = f'(SELECT CAST(content AS TEXT) FROM originals o WHERE o.event_id=old.{ref})'
@@ -38,17 +41,23 @@ def v90_copy(source, target):
             elif table in JOURNAL:
                 fields = fields[:4 if table == 'experiments' else 5] + [
                     f"json_extract({text},'$.{name}')" for name in JOURNAL[table]]
+            elif table == 'submissions':
+                fields[1:3] = [text]
+            elif table == 'disputes':
+                fields[-2:] = [f'coalesce(system_note,{text})']
+            elif table == 'memories':
+                fields = ['seq', 'owner', 'memory_id', 'created_at', 'decode_note((SELECT content FROM originals WHERE event_id=old.event_id))']
             else:
                 fields[fields.index('body_bytes')] = text
                 if table == 'space_work':
                     fields[fields.index('note_bytes')] = text.replace('old.work_id', 'old.note_id')
-            attached = list(db.execute('SELECT sql FROM sqlite_schema WHERE tbl_name=? AND name!=? AND sql IS NOT NULL',
-                                       (table, table)))
+            attached = [layout[name] for name, in db.execute('SELECT name FROM sqlite_schema WHERE tbl_name=? AND name!=? AND sql IS NOT NULL',
+                                                              (table, table))]
             db.execute(f'ALTER TABLE {table} RENAME TO old')
             db.execute(layout[table])
             db.execute(f"INSERT INTO {table} SELECT {','.join(fields)} FROM old", values)
             db.execute('DROP TABLE old')
-            for sql, in attached:
+            for sql in attached:
                 db.execute(sql)
         db.execute('DROP TABLE article_paragraphs')
         db.execute('DROP TABLE originals')
@@ -66,6 +75,8 @@ class Upgrade(ContractCase):
     def test_resume_history_and_finish_contract(self):
         self.start_contract(OPTIONS)
         peer = self.call(self.b, 'me')
+        note = dict(memory_id='000000000000001a', ciphertext='ym2:' + 'abcd' * 20)
+        self.call(self.a, 'save-memory', note, note['memory_id'])
         self.call(self.b, 'publish-profile', dict(body='skills: 校订 C++\n夜航 🌏\r\n', share_credit=True))
         text = '  甲\r\n乙\r\n　\n🐟\n'
         article = self.call(self.b, 'publish-article', dict(title='潮汐', body=text, share_with_guild=True))['article_id']
@@ -111,6 +122,7 @@ upgrade.upgrade(Path(sys.argv[1]))'''
         self.assertEqual(subprocess.run([sys.executable, '-c', script, self.path], timeout=20).returncode, 27)
         upgrade(self.path)
         self.assertIsNone(ownership.read_state(self.path))
+        self.assertEqual(self.read(self.a, 'read-memory', memory_id=note['memory_id'])['ciphertext'], note['ciphertext'])
         upgrade(self.path)
         upgrade(original)
         ownership.handover(original, self.path)

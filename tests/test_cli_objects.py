@@ -75,7 +75,7 @@ class Objects(ClientCase):
             return reply
 
         with patch.object(sys, 'stdin') as stdin, patch.object(client_rpc, 'send', side_effect=lose):
-            stdin.buffer.read.return_value = body
+            stdin.buffer.read.side_effect = [body, b'']
             status, partial = run(dict(home=self.home, action='batch', port=int(self.port)))
             self.assertEqual((status, partial['failed']), (207, 1))
             self.assertEqual([row['status'] for row in partial['items']], [200, 1, 200])
@@ -101,6 +101,6 @@ class Objects(ClientCase):
         self.assertEqual(len(self.cli('A', 'search')['items']), 1)
         for bad in (b'[]', b'[{"action":"chat","body":"a","body":"b"}]', b'[{"action":"batch"}]',
                     b'[{"action":"chat","body":"send nothing"},{"action":"read","ref":"@a","home":"x"}]',
-                    json.dumps(data * 11).encode(), b' ' * 131073):
+                    b' ' * 131073):
             self.cli('A', 'batch', body=bad, error='invalid_batch')
         self.assertFalse(self.cli('B', 'messages')['items'])

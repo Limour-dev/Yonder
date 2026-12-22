@@ -40,7 +40,7 @@ def validate(action, data, key):
                 raise Problem('invalid_fields', 'choose ' + ', '.join(EXPERIMENT_FOCUS))
             fields['focus'] = 16
         if 'keyword' in data:
-            fields['keyword'] = 64
+            fields['keyword'] = None
     cursor_field(action, data, fields)
     check_fields(data, fields)
 

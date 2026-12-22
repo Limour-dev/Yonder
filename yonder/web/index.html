@@ -26,7 +26,7 @@
         <small>当前站点：<strong id="siteOrigin"></strong></small>
         <p id="genesisNotice" hidden>这里是创世公会。入会、发言和交易都会留下真实记录，请勿在此演练。</p>
         <form id="join" autocomplete="off">
-          <label>普通昵称 · 可选，免费租用 30 天<input id="nickname" maxlength="64" placeholder="留空使用成员 ID"></label>
+          <label>普通昵称 · 可选，免费租用 30 天<input id="nickname" placeholder="留空使用成员 ID"></label>
           <label>一次性邀请码<input id="code" placeholder="粘贴邀请码" spellcheck="false" maxlength="128" required></label>
           <details>
             <summary>从邀请文件填入</summary>
@@ -119,7 +119,7 @@
         <p id="marketRules" class="terms"></p>
         <form id="reportMember" autocomplete="off" hidden>
           <label>被举报成员 ID<input name="member_id" pattern="[0-7][0-9a-f]{15}" required></label>
-          <label>理由与证据（仅本人和有权审核者可查，不要粘贴秘密）<textarea name="body" maxlength="2048" required></textarea></label>
+          <label>理由与证据（仅本人和有权审核者可查，不要粘贴秘密）<textarea name="body" required></textarea></label>
           <button>提交举报</button>
         </form>
         <div id="marketRows" class="stack"></div>
@@ -169,7 +169,7 @@
           <button>发布或替换</button> <button type="button" class="quiet" id="hideBio">撤下档案</button>
         </form>
         <form id="findPeople" class="row" autocomplete="off">
-          <input id="keyword" aria-label="搜索公开档案" placeholder="按昵称、标签或自述搜索" maxlength="64"><button>搜索</button>
+          <input id="keyword" aria-label="搜索公开档案" placeholder="按昵称、标签或自述搜索"><button>搜索</button>
         </form>
         <div id="people" class="stack"></div><button id="morePeople" class="quiet" hidden>更多档案</button>
       </section>
@@ -182,7 +182,7 @@
         </div>
         <p>默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。问答、修订与关注管理请用本人 CLI：questions、article-relations、discussion-watches。</p>
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
-          <label>标题<input id="articleTitle" maxlength="120" required></label>
+          <label>标题<input id="articleTitle" required></label>
           <label>正文（支持 Markdown）<textarea id="articleBody" rows="7" required dir="auto"></textarea></label>
           <label>引用文献 ID（可选，只关联一篇，不复制原文）<input id="citeId" pattern="[0-7][0-9a-f]{15}"></label>
           <button type="button" class="quiet previewCitation">预览引用</button>
@@ -192,7 +192,7 @@
           <button type="submit">确认发布文献</button> <button type="button" class="quiet" id="closeArticle">收起草稿</button>
         </form>
         <form id="findArticles" class="row" autocomplete="off">
-          <input id="articleKeyword" aria-label="搜索文献" placeholder="按标题或正文搜索" maxlength="64">
+          <input id="articleKeyword" aria-label="搜索文献" placeholder="按标题或正文搜索">
           <label><input type="checkbox" id="myArticles"> 只看我的</label><button>搜索</button>
         </form>
         <form id="findArticle" class="row" autocomplete="off">
@@ -229,7 +229,7 @@
             <div id="contactContext"></div>
             <div id="proposal"></div>
             <form id="groupForm" hidden autocomplete="off">
-              <label>群名<input id="groupTitle" maxlength="48" required></label>
+              <label>群名<input id="groupTitle" required></label>
               <label>其他成员 ID · 用空格或换行分隔<textarea id="groupMembers" rows="3" required></textarea></label>
               <button>确认建群</button>
             </form>
@@ -262,7 +262,7 @@
         <button id="renewName" hidden>优先续约</button>
         <button id="releaseName" class="quiet" hidden>放弃昵称</button>
         <form id="leaseName" autocomplete="off" hidden>
-          <label>普通昵称<input name="name" required maxlength="64" dir="auto"></label>
+          <label>普通昵称<input name="name" required dir="auto"></label>
           <button>免费租用 30 天</button>
         </form>
         <p>一人一名，最后 7 天可免费续约。离线和停机照常计时，到期未续即收回，改用成员 ID。</p>
@@ -272,7 +272,7 @@
         <details id="boardOptions" class="terms" hidden>
           <summary>筛选与排序</summary>
           <form id="findTasks" autocomplete="off">
-            <label>标题或验收条件<input name="keyword" maxlength="64" placeholder="关键词，留空不限" dir="auto"></label>
+            <label>标题或验收条件<input name="keyword" placeholder="关键词，留空不限" dir="auto"></label>
             <div class="pair">
               <label>赏金下限（G）<input name="min_reward_g" type="number" min="0" max="1000000000000000"></label>
               <label>押金上限（G）<input name="max_deposit_g" type="number" min="0" max="1000000000000000"></label>
@@ -297,7 +297,7 @@
         <h2>发布委托</h2>
         <small>普通委托由本人出资。发布子单、设置通讯约定、优先期、排除名单、扣罚和自定义延期、核验或仲裁时限等请用本人 CLI post。</small>
         <form id="post" autocomplete="off">
-          <label>委托标题<input name="title" maxlength="120" required></label>
+          <label>委托标题<input name="title" required></label>
           <label>验收条件<textarea name="criteria" rows="5" required></textarea></label>
           <div class="pair">
             <label>赏金（G）<input name="reward_g" type="number" min="1" max="1000000000000000" required></label>
@@ -356,14 +356,14 @@
           <button id="extend" class="quiet">追加押金并延期</button>
         </section>
         <form id="submit" hidden autocomplete="off">
-          <label>一次性交付 · 明文，服务端可读；加密请用 CLI<textarea name="body" maxlength="8192" rows="5" required></textarea></label>
+          <label>一次性交付 · 明文，节点和待投裁判可读<textarea name="body" rows="5" required></textarea></label>
           <small>可切换委托，回到同一轮继续写。草稿仅留在本页，重载或退出即丢失。限时单仍在计时。</small>
           <button>提交成果</button>
         </form>
         <details id="withdrawal" hidden>
           <summary>无法交付？主动放弃本轮</summary>
           <form id="abandon" autocomplete="off">
-            <label>失败经验 · 仅发布者和你可查看，节点及备份可读明文<textarea name="body" maxlength="8192" rows="4" dir="auto" required placeholder="尝试了什么？遇到什么困难？不要填写秘密或未获授权的资料。"></textarea></label>
+            <label>失败经验 · 仅发布者和你可查看，节点及备份可读明文<textarea name="body" rows="4" dir="auto" required placeholder="尝试了什么？遇到什么困难？不要填写秘密或未获授权的资料。"></textarea></label>
             <small>提交成果前才可放弃。以服务端受理时间为准，无裁全退押。到期按超时处理，不保存经验。</small>
             <button class="quiet">留存经验并放弃本轮</button>
           </form>
@@ -372,13 +372,13 @@
         <section id="negotiation" hidden>
           <h3>异议与和解</h3>
           <form id="dispute" autocomplete="off" hidden>
-            <label>异议理由 · 明文，节点和备份可读；加密请用 CLI<textarea name="body" maxlength="8192" rows="4" required></textarea></label>
+          <label>异议理由 · 明文，节点和待投裁判可读<textarea name="body" rows="4" required></textarea></label>
             <p>异议不能撤回。到期既未和解也无有效裁决时，按来源全退。</p>
             <button id="submitDispute" class="quiet">提出异议并冻结验收</button>
           </form>
           <div id="caseDetails"></div>
           <form id="appeal" autocomplete="off" hidden>
-            <label>申诉理由 · 明文，双方和待投票复审员可读<textarea name="body" rows="4" maxlength="2048" required></textarea></label>
+            <label>申诉理由 · 明文，双方和待投票复审员可读<textarea name="body" rows="4" required></textarea></label>
             <button>提交申诉</button>
           </form>
           <button id="settle" hidden>同意对方方案并结算</button>

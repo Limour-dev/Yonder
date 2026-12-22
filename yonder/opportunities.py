@@ -11,9 +11,8 @@ from .outages import tick
 from .store import Problem, balance
 from .parameters import PAGE_SIZE, check_fields
 
-MAX_SUBSCRIPTIONS = 16
 FIELDS = {
-    'subscribe': {'keyword': 64}, 'unsubscribe': {'subscription_id': 16},
+    'subscribe': {'keyword': None}, 'unsubscribe': {'subscription_id': 16},
     'set-preferences': {'ack_storage': bool},
     'opportunities': {'before': int}, 'unbookmark': {'bookmark_id': 16},
     **{action: {'task_id': 16, 'version': int} for action in ('mark-seen', 'bookmark', 'dismiss')},
@@ -57,10 +56,10 @@ def query(db, actor, action, data, now, page, *, funds=None):
 
 
 def check_tags(tags):
-    if (type(tags) is not list or not 1 <= len(tags) <= 8 or
-            any(type(tag) is not str or not 1 <= len(tag) <= 24 or not tag.isprintable() or ' ' in tag
+    if (type(tags) is not list or not tags or
+            any(type(tag) is not str or not tag or not tag.isprintable() or ' ' in tag
                 for tag in tags) or len(tag_keys(tags)) != len(tags)):
-        raise Problem('invalid_tags', 'use 1..8 distinct printable tags, 1..24 characters each, without spaces')
+        raise Problem('invalid_tags', 'use distinct printable tags without spaces')
 
 
 def check_language(value):
@@ -469,8 +468,6 @@ def mutate(db, actor, action, data, event, now):
         rules = subscriptions(db, actor)
         if any(rule['keyword'].casefold() == keyword.casefold() for rule in rules):
             raise Problem('already_subscribed', 'keyword already present; refresh opportunities', 409)
-        if len(rules) >= MAX_SUBSCRIPTIONS:
-            raise Problem('subscription_limit', 'unsubscribe from a keyword first', 409)
         db.execute('INSERT INTO subscriptions VALUES (?,?,?)', (actor, event, keyword))
         return event, {'subscription_id': event, 'keyword': keyword}
     if action == 'unsubscribe':

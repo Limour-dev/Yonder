@@ -4,19 +4,19 @@ from dataclasses import dataclass, field
 
 from .audit_checks import Records, require
 from .common import deadline_after, digest, encode
-from .store import request_digest
+from . import originals
 from .outages import tick
 
 
 def check_items(items):
-    require(type(items) is list and len(items) <= 16 and
-            all(type(i) is str and 1 <= len(i) <= 128 and i.isprintable() and i.strip() == i and
+    require(type(items) is list and
+            all(type(i) is str and i and i.isprintable() and i.strip() == i and
                 not i.startswith('yonder:hpke:') for i in items) and len(items) == len(set(items)), 'license items')
 
 
 def check_vote_request(db, event, data, fingerprint):
     # Rebuild the signed request, not the derived payout or decision. Never print the rationale.
-    ballot = db.execute('SELECT body FROM ballots WHERE event_id=?', (event,)).fetchone()
+    ballot = db.execute('SELECT body_bytes FROM ballots WHERE event_id=?', (event,)).fetchone()
     require(ballot, 'missing ballots record')
     v = data['verdict']
     request = dict(attempt_id=data['attempt_id'], case_id=data['case_id'], body=ballot[0],
@@ -25,7 +25,7 @@ def check_vote_request(db, event, data, fingerprint):
         request['deduction_g'] = v['deduction_g']
     if v['license_items']:
         request['license_items'] = v['license_items']
-    require(request_digest(request) == fingerprint, 'ballots request')
+    require(originals.stored_digest(db, event, request, 'body') == fingerprint, 'ballots request')
 
 
 # Replay append-only records in event order, independently of request fingerprints.

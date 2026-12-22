@@ -7,7 +7,7 @@ from .parameters import check_fields, cursor_field
 from .store import Problem
 
 FIELDS = {
-    'open-window': {'space_id': 16, 'version': int, 'title': 120, 'body': originals.validate, 'outline_only': bool,
+    'open-window': {'space_id': 16, 'version': int, 'title': None, 'body': originals.validate, 'outline_only': bool,
                     'consent_seconds': int, 'window_seconds': int},
     'consent-window': {'window_id': 16, 'accept_silence': bool},
     'object-window': {'window_id': 16},

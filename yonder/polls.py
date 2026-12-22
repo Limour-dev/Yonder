@@ -9,7 +9,7 @@ from .parameters import check_fields, cursor_field
 from .social import membership
 from .store import Problem
 
-PLAN = {'title': 120, 'body': originals.validate, 'rule': 8, 'duration_seconds': int}
+PLAN = {'title': None, 'body': originals.validate, 'rule': 8, 'duration_seconds': int}
 FIELDS = {
     'open-poll': {'room_id': 16, **PLAN},
     'open-space-poll': {'space_id': 16, 'version': int, **PLAN},

@@ -10,7 +10,7 @@ from .store import Problem, transfer, uid
 
 FIELDS = {
     'bounties': {'before': int}, 'bounty': {'bounty_id': 16},
-    'post-bounty': {'title': 120, 'criteria': originals.validate, 'reward_g': int},
+    'post-bounty': {'title': None, 'criteria': originals.validate, 'reward_g': int},
     'cancel-bounty': {'bounty_id': 16}, 'enter-bounty': {'bounty_id': 16, 'body': originals.validate},
     'reject-entry': {'bounty_id': 16, 'entry_id': 16, 'body': originals.validate},
     'award-bounty': {'bounty_id': 16, 'entry_id': 16},
