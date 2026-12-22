@@ -36,8 +36,9 @@ def ensure(condition, hint='invalid relay response, offset or checksum'):
 def local_file(value, output):
     # Pin each directory, not just the leaf. Do not fall back to unsafe opens.
     ensure(os.name == 'posix' and hasattr(os, 'O_NOFOLLOW'), 'relay files require POSIX no-follow support')
+    # Path normalizes away a trailing slash or '/.'; neither names a file.
+    ensure(os.path.basename(value) not in ('', '.', '..'), 'expected a local file path')
     path = Path(value)
-    ensure(path.name and path.name != '..', 'expected a local file path')
     flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
     parent = os.open(path.anchor or '.', flags)
     try:
@@ -45,7 +46,7 @@ def local_file(value, output):
             child = os.open(component, flags, dir_fd=parent)
             os.close(parent)
             parent = child
-        mode = os.O_WRONLY | os.O_EXCL | os.O_CREAT if output else os.O_RDONLY | os.O_NONBLOCK
+        mode = os.O_RDWR | os.O_EXCL | os.O_CREAT if output else os.O_RDONLY | os.O_NONBLOCK
         fd = os.open(path.name, mode | os.O_NOFOLLOW, 0o600, dir_fd=parent)
         original = os.fstat(fd)
 
@@ -56,7 +57,7 @@ def local_file(value, output):
                 (original.st_size, original.st_mtime_ns, original.st_ctime_ns))
 
         try:
-            with os.fdopen(fd, 'wb' if output else 'rb', buffering=0) as stream:
+            with os.fdopen(fd, 'r+b' if output else 'rb', buffering=0) as stream:
                 ensure(stat.S_ISREG(original.st_mode) and original.st_size <= RELAY_LIMIT,
                        'expected a regular file up to 1 MiB')
                 yield stream, original.st_size, unchanged
@@ -69,6 +70,13 @@ def local_file(value, output):
             raise
     finally:
         os.close(parent)
+
+
+def verify_output(dest, size, expected):
+    # Read the pinned file, not the path or just the bytes received over the wire.
+    dest.seek(0)
+    content = dest.read(size + 1)
+    ensure(len(content) == size and sha256(content).hexdigest() == expected, 'local file changed')
 
 
 class Session:
@@ -161,9 +169,14 @@ class Session:
                 self.pause()
                 continue
             if 'file_hash' in result:
-                ensure(self.offset == size and result['file_hash'] == digest.hexdigest())
+                expected = digest.hexdigest()
+                ensure(self.offset == size and result['file_hash'] == expected)
                 os.fsync(dest.fileno())
-                ensure(self.call('complete', file_hash=digest.hexdigest())['complete'])
+                verify_output(dest, size, expected)
+                ensure(self.call('complete', file_hash=expected)['complete'])
+                self.binding.clear()  # A confirmed download can no longer be aborted.
+                # Waiting for the receipt can include a prolonged reconnect.
+                verify_output(dest, size, expected)
                 return dict(transfer=transfer, size=size, complete=True)
             block = b64decode(result['block'], validate=True)
             ensure(block and len(block) == min(RELAY_BLOCK, size - self.offset) and

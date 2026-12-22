@@ -219,6 +219,43 @@ class Clients(ClientCase):
         self.cli('B', 'relay', 'take', old, '--out', self.root / 'lost', error='relay_gone')
         self.assertFalse((self.root / 'lost').exists())
 
+    def test_directory_syntax_cannot_send_or_consume_a_transfer(self):
+        self.source.write_bytes(b'example')
+        for suffix in ('/', '/.'):
+            self.cli('A', 'relay', 'put', self.room, '--file', str(self.source) + suffix, error='relay_failed')
+        self.assertFalse(self.cli('A', 'relay', 'list', self.room)['items'])
+        transfer = self.cli('A', 'relay', 'put', self.room, '--file', self.source)['transfer']
+        for suffix in ('/', '/.'):
+            self.cli('B', 'relay', 'take', transfer, '--out', str(self.out) + suffix, error='relay_failed')
+            self.assertFalse(self.out.exists())
+        item, = self.cli('B', 'relay', 'list', self.room)['items']
+        self.assertFalse(item['claimed'])
+
+    def test_local_changes_before_and_during_completion(self):
+        member = Member.load(self.root / 'B/member.key')
+        self.source.write_bytes(b'abc')
+        for stage, changed in (('pull', b'xyz'), ('pull', b''), ('complete', b'abc!'), ('complete', b'xyz')):
+            with self.subTest(stage=stage, changed=changed):
+                transfer = self.cli('A', 'relay', 'put', self.room, '--file', self.source)['transfer']
+                dest = self.root / f'{stage}-{len(changed)}'
+                operations = []
+
+                def exchange(data, timeout):
+                    operations.append(data['operation'])
+                    reply = request(int(self.port), member, 'relay', data, RELAY_KEY, timeout=timeout)
+                    if data['operation'] == stage and (stage == 'complete' or 'file_hash' in reply[1]):
+                        self.assertEqual(dest.read_bytes(), b'abc')
+                        dest.write_bytes(changed)
+                    return reply
+
+                with self.assertRaises(Refused) as failure:
+                    Session(exchange).run(dict(operation='take', target=transfer, file=None, out=dest))
+                self.assertEqual(failure.exception.reply[1]['error'], 'relay_failed')
+                self.assertEqual(operations.count('complete'), int(stage == 'complete'))
+                self.assertEqual(operations.count('abort'), int(stage == 'pull'))
+                self.assertFalse(dest.exists())
+                self.assertFalse(self.cli('B', 'relay', 'list', self.room)['items'])
+
     def test_duplex_pause_both_disconnected_and_missing_receipts(self):
         raw = os.urandom(BLOCK * 6 + 7)
         self.source.write_bytes(raw)
