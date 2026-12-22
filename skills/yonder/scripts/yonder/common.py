@@ -9,6 +9,9 @@ import unicodedata
 
 PORT = 8787
 MAX_BODY = 65536
+RELAY_BLOCK = 32 * 1024
+RELAY_LIMIT = 1024 * 1024
+RELAY_KEY = 'volatile'  # Force a fresh signature, never a bearer session or durable receipt.
 OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
 COMMUNICATION = {'contact_method': 120, 'collaboration_window': 120, 'expected_duration': 120,
                  'response_expectation': 120, 'offline_plan': 512}
@@ -43,7 +46,7 @@ TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTION
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name'}
 SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile'}
 LIVE_OPS = ('show', 'hide', 'end', 'invite', 'accept', 'decline', 'leave', 'renew', 'refuse')
-WRITES = ({'live', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority'}
+WRITES = ({'live', 'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority'}
           | {'set-duty', 'enroll-recovery', 'revoke-recovery', 'recover'}
           | {'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'ack-request'}
           | {'offer-handoff', 'decide-handoff', 'ack-handoff', 'snooze-handoff'}

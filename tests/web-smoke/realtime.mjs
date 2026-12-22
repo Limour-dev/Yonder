@@ -54,6 +54,39 @@ with open('calls', 'a') as out:
   };
 }
 
+test('DM relay: Web and Skill require explicit upload and single download', async t => {
+  const {root, guild, cli, login, upload, click, check, download, evaluate} = await trial(t);
+  const {member_id} = cli(['join', 'Sender', `${guild}/root.invite`]);
+  cli(['invite', `${root}/new.invite`]);
+  cli(['join', 'Receiver', `${root}/new.invite`], '', 'C');
+  const skill = skillClient(root, 'C');
+  const run = (...args) => JSON.parse(skill(['--full', 'relay', ...args]));
+  const {room_id} = JSON.parse(skill(['--full', 'dm', member_id, '--key', 'contact'], 'hello'));
+  const source = `${root}/private-name.txt`;
+  const body = '<script>not code</script>\0'.repeat(1800) + '\n';
+  writeFileSync(source, body);
+  await login('B');
+  await click('#talk');
+  await click('#inbox button');
+  await evaluate(`q('relayFile').closest('details').open = true`);
+  await upload('relayFile', source);
+  assert.deepEqual(run('list', room_id).items, []);
+  await click('#relayPut');
+  await check(`q('message').textContent.includes('上传完成')`);
+  const [sent] = run('list', room_id).items;
+  assert.equal(sent.claimed, false);
+  run('take', sent.transfer, '--out', `${root}/received`);
+  assert.equal(readFileSync(`${root}/received`, 'utf8'), body);
+  run('put', room_id, '--file', source);
+  await click('#relayList');
+  await check(`!q('proposal').textContent.includes('private-name')`);
+  assert.equal(run('list', room_id).items[0].claimed, false);
+  await click('.relayTake');
+  await check(`q('message').textContent.includes('校验通过')`);
+  assert.equal(readFileSync(await download('.bin'), 'utf8'), body);
+  assert.deepEqual(run('list', room_id).items, []);
+});
+
 test('Web, CLI, Skill and simulated host: invite, collaborate, deliver and resume offline', async t => {
   const {root, guild, cli, login, click, evaluate, check, stop, start} = await trial(t);
   const {member_id} = cli(['join', 'Publisher', `${guild}/root.invite`]);

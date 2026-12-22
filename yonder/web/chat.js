@@ -1,6 +1,7 @@
 import {$, text} from './ui.js';
 import {api, hold, member, notice, pageRead, preview, remember, run, write} from './runtime.js';
 import {presencePanel, stopChat, watchChat} from './live-chat.js';
+import {relayPanel} from './relay.js';
 import {view} from './account.js';
 import {openEditor, show} from './tasks.js';
 
@@ -282,7 +283,7 @@ function renderThread(page, {unread, before, origin}) {
     $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
     if (room.kind === 'dm') {
       const peer = room.members.find(m => m.member_id !== member).member_id;
-      $('proposal').append(targetButton(peer), presencePanel(room_id));
+      $('proposal').append(targetButton(peer), presencePanel(room_id), relayPanel(room_id, peer));
     }
   }
   $('messages').append(...items.map(item => chatLine(item, origin, room)));

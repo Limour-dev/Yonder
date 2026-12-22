@@ -8,6 +8,7 @@ from . import moderation, social
 from .common import LIVE_OPS, encode
 from .parameters import check_fields
 from .store import Problem
+from .relay import Relays
 
 FIELDS = {'presence': {'room_id': 16}, 'context': {'room_id': 16}, 'live': {'room_id': 16, 'operation': 7}}
 
@@ -194,6 +195,7 @@ class Channel:
 
 class Presence:
     def __init__(self):
+        self.relays = Relays()
         self.rooms = {}
         self.receipts = OrderedDict()
         self.next_cleanup = 0

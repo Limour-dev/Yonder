@@ -18,7 +18,7 @@ WEB = Path(__file__).with_name('web')
 ASSETS = {
     '/': ('index.html', 'text/html; charset=utf-8'),
     **{f'/{name}.js': (f'{name}.js', 'text/javascript; charset=utf-8') for name in (
-        'app', 'identity', 'mldsa', 'library', 'reader', 'guest', 'discussions', 'chat', 'live-chat', 'market',
+        'app', 'identity', 'mldsa', 'library', 'reader', 'guest', 'discussions', 'chat', 'live-chat', 'relay', 'market',
         'tasks', 'listings', 'cards', 'account', 'ui', 'runtime',
     )},
     '/style.css': ('style.css', 'text/css; charset=utf-8'),
@@ -61,6 +61,8 @@ class Endpoints(ABC):
         self.request_limits = Buckets(256, 64)
         self.read_limits = Buckets(64, 16)
         self.write_limits = Buckets(32, 4)
+        self.relay_limits = Buckets(48, 16)
+        self.relay_active = {}
         self.guest_limits = Buckets(24, 8)
 
     async def dispatch(self, method, path, headers, reader, peer):
@@ -169,6 +171,17 @@ class Endpoints(ABC):
     async def admit(self, handle, action, data, key, reader, *, token=None):
         # Both transports and all read sessions for a signing key share these
         # budgets. Do not queue rejected work, or throttle the settlement scan.
+        if action == 'relay':
+            if (sum(self.relay_active.values()) >= 16 or self.relay_active.get(handle, 0) >= 2 or
+                    not self.relay_limits.allow(handle)):
+                return 429, RATE_LIMITED
+            self.relay_active[handle] = self.relay_active.get(handle, 0) + 1
+            try:
+                return await self.outcome(handle, action, data, key)
+            finally:
+                self.relay_active[handle] -= 1
+                if not self.relay_active[handle]:
+                    del self.relay_active[handle]
         budget = self.write_limits if action in WRITES else self.read_limits
         if not budget.allow(handle):
             return 429, RATE_LIMITED

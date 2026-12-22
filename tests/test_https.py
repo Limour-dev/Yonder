@@ -64,6 +64,8 @@ class Relay(BaseHTTPRequestHandler):
                     forwarded[key] = self.headers[key]
             forwarded['X-Forwarded-Proto'] = 'https'
         status, headers, reply = self.server.forward(self.path, headers=forwarded, data=body)
+        if reply is None:  # Test hook: disconnect after the upstream accepted the operation.
+            return
         length = len(reply)
         if self.path == '/v1/wait' and self.server.fault == 'drop_wait' and status == 200:
             self.server.fault = None

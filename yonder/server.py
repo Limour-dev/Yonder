@@ -54,7 +54,7 @@ class GuildServer(Endpoints):
             signals = action == 'wait' and isinstance(data, dict) and isinstance(data.get('sources'), list) and any(
                 isinstance(source, dict) and 'signal' in source for source in data['sources'])
             context = action == 'lobby' and isinstance(data, dict) and 'context_room_id' in data
-            if signals or context or action in ('presence', 'context', 'live', 'people', 'profile'):
+            if signals or context or action in ('presence', 'context', 'live', 'relay', 'people', 'profile'):
                 # Keep volatile state and credential checks on the same writer snapshot.
                 async with self.writer:
                     result = await self.worker.run(execute, handle, action, data, key, presence=self.presence)
@@ -77,6 +77,8 @@ class GuildServer(Endpoints):
 
     async def scan(self, *, outage_start=None):
         async with self.writer:
+            if self.presence.relays.entries:
+                await self.worker.run(self.presence.relays.sweep)
             if outage_start is None:
                 return await self.worker.run(expire_due)
             return await self.worker.run(expire_due, outage_start=outage_start)

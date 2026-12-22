@@ -7,7 +7,7 @@ import os
 import sys
 
 from . import (brief, cli_credentials, cli_member, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
-               client_rpc, memory_client, wait_client)
+               client_rpc, memory_client, relay_client, wait_client)
 from .client_paths import MemberPaths, StateConflict
 from .common import WRITES, digest, encode
 from .secret_files import invite_file
@@ -39,13 +39,14 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_tasks.discovery(commands)
     cli_social.conversations(commands)
     wait_client.command(commands)
+    relay_client.command(commands)
     cli_social.publishing(commands)
     cli_member.economy(commands)
     cli_pages.pages(commands)
     cli_tasks.contracts(commands)
 
     # These writes derive their retry key from the request or a local file.
-    automatic = {'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
+    automatic = {'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
     for action in (WRITES & commands.choices.keys()) - automatic:
         command = commands.choices[action]
         command.add_argument('--retry', '--key', dest='key', default='', required=action != 'live',
@@ -99,6 +100,8 @@ def execute(data, compact, detail, after_output):
     port, origin, public, endpoint = resolved
     if member:
         refs = brief.References(home, member, endpoint)
+        if action == 'relay' and data['operation'] in ('list', 'put'):
+            data['room_id'] = data.pop('target')
         try:
             refs.expand(data)
         except brief.UnknownReference:
@@ -107,6 +110,12 @@ def execute(data, compact, detail, after_output):
             return 400, {'error': 'reference_cache_unavailable', 'hint': 'check private cache or use full IDs'}
         if action == 'resolve':
             return 200, {'ids': data['object_ids']}
+
+    if action == 'relay':
+        if not member:
+            raise ValueError('missing member.key')
+        # Never pass transfer data through short codes, progress or receipt rendering.
+        return relay_client.run(member, port, origin, public, data)
 
     def finish(reply):
         status, result = reply

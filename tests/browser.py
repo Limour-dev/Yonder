@@ -8,6 +8,7 @@ TASKS = {'board', 'market', 'arbitration', 'delivery', 'child-review', 'spending
 PAGES = {
     'chat': CHAT,
     'live-chat': CHAT,
+    'relay': CHAT,
     'library': {'library'},
     'reader': {'library'},
     'guest': {'library'},

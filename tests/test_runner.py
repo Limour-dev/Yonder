@@ -160,7 +160,7 @@ class Selection(unittest.TestCase):
         self.assertIn('tests.test_collective', runner.SOCIAL & runner.CLIENTS)
         self.assertIn('tests.test_presence', runner.SOCIAL & runner.CLIENTS)
         self.assertEqual(runner.affected(['yonder/presence.py']),
-                         {'tests.test_dependencies', 'tests.test_presence', 'tests.test_identity', 'tests.test_wait_client'})
+                         {'tests.test_dependencies', 'tests.test_presence', 'tests.test_relay', 'tests.test_identity', 'tests.test_wait_client'})
         self.assertEqual(runner.affected(['tests/reading_pack.py']), {'tests.test_collective'})
         self.assertLessEqual({'tests.test_cooperation', 'tests.test_spaces.Experiments'},
                              runner.affected(['yonder/library.py']))

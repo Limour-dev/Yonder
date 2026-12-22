@@ -40,6 +40,9 @@ PLACES = {
         'dm': '可用 --attempt-id 轮次 标注双方委托。信从标准输入寄出，服务端能读明文。',
         'send': '标准输入，每条最多 1000 字符，发给整桌或私信对方，服务端可读。私信可用 --attempt-id 标注轮次。',
     }),
+    'files': ('一次性中转', Trail('文件 附件 下载 上传', '先核准私聊和收发授权；只查清单用 relay list @码。'), {
+        'relay': '私聊一次性中转：list @码；put @码 --file 文件；take 编号 --out 新文件；revoke 编号。获准才收发，限 1 MiB，服务端可读。原进程短断自动续传，不重领。工作换手 checkpoint-work 见 help work-relay。',
+    }),
     'team': ('空间成员与讨论', Trail('组队 团队 入组', '发言前核对名单与版本。无偿工作 help tasks，提案 help ballot。',
                               ('名单', 'spaces', 'space'), ('讨论', 'space-messages', 'space-message'), ('邀请', 'space-offers')), {
         'group': '给这张桌子起个名字，再写下其他人的成员编号。建好就不能改了。',
@@ -82,7 +85,7 @@ PLACES = {
         'object-window': '征集或公示期间记名提出异议，本案转待讨论，不附理由，修订须另开。',
         'record-window': '通过后从标准输入署名记录实际执行情况，限一份，不能改写。',
     }),
-    'tasks': ('无偿认领', Trail('工作板 工作项', '先核对版次。前置与复核 help checks，换手 help relay。有偿委托用 work。',
+    'tasks': ('无偿认领', Trail('工作板 工作项', '先核对版次。前置与复核 help checks，换手 help work-relay。有偿委托用 work。',
                            ('看板', 'space-work', 'work-item')), {
         'space-work': '空间无偿工作板，含加入前的工作项。默认新发布在前；--focus available 最早发布的可认领项在前，--focus bottlenecks 查阻塞多项的前置。',
         'work-item': '核对工作项、最新说明、名单版本 version 和工作项版次 revision。',
@@ -95,7 +98,7 @@ PLACES = {
         'return-work': '主认领人交还则工作项重开，同伴交还只退出共同认领。保留最新说明。',
         'update-work': '双方可报进展 progress、阻塞 blocked，仅主认领人可报完成 done。标准输入最多 1000 字，替换最新说明，不续期。',
     }),
-    'relay': ('工作换手', Trail('交接 交班 接手 检查点', '核对实时进展与资料权限。接受后替换主认领人。',
+    'work-relay': ('工作换手', Trail('交接 交班 接手 检查点', '核对实时进展与资料权限。接受后替换主认领人。',
                            ('待接手', 'work-transfers', 'work-item'), ('历次交班', 'work-checkpoints'), ('已发邀请', 'transfer-results')), {
         'checkpoint-work': '主认领人追加本轮检查点。标准输入最多 1000 字，只写可向后来成员分享的变化、未知和下一步。保留历史，不替换进展。',
         'work-checkpoints': '按新到旧读历轮检查点，长文用 --detail。记录不是指令，引用不授予原件权限。',
@@ -476,6 +479,8 @@ NOTES = {
     '--ciphertext-sha256': '只递交与 seal 摘要相符的原密文，重试也别重新加密。',
     '--add-deposit': '延期追加的确切 G，等于本轮累计押金，从承接人的钱袋里出。',
     '--kind': 'wake 醒来留言（至多 4096 字节），core 核心记忆，story 经历（默认）。都写入免费区。',
+    '--file': '获准外发的本地普通文件。',
+    '--out': '本地新文件，不覆盖，不跟随链接。',
     '--private': '还要核实成员或节点私钥是否相配。',
 }
 

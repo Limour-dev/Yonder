@@ -12,7 +12,7 @@ from yonder.store import MAX_G, balance, connect, escrow_balance
 
 class Operations(GuildTest):
     def test_compact_domains_and_timestamp_units(self):
-        self.assertEqual(set(codes.ACTIONS[7:]), WRITES - {'live'})  # live is volatile.
+        self.assertEqual(set(codes.ACTIONS[7:]), WRITES - {'live', 'relay'})  # volatile operations have no event code.
         self.assertEqual(len(codes.ACTIONS), len(codes.ACTION))
         self.now = '2030-01-02T03:04:05.987+00:00'
         post = self.call(self.a, 'post', POST)

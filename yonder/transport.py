@@ -2,10 +2,12 @@
 
 from base64 import b64encode
 from contextlib import closing, contextmanager
+import errno
 from http.client import HTTPConnection, HTTPSConnection, HTTPException, IncompleteRead
 from ipaddress import ip_address
 import json
 import re
+from socket import EAI_AGAIN, gaierror
 from ssl import SSLEOFError, SSLError
 from time import monotonic
 from urllib.parse import unquote_to_bytes, urlsplit
@@ -42,6 +44,12 @@ class TransportError(ValueError):
         # RemoteDisconnected is a ConnectionResetError. Never classify by exception text.
         self.transient = isinstance(cause, (TimeoutError, ConnectionResetError, ConnectionAbortedError,
                                              BrokenPipeError, IncompleteRead, SSLEOFError))
+        # Only an in-progress relay opts into waiting for a missing route. Do not
+        # broaden read retries or classify TLS and permanent DNS errors as offline.
+        self.offline = (isinstance(cause, ConnectionRefusedError) or
+                        isinstance(cause, gaierror) and cause.errno == EAI_AGAIN or
+                        type(cause) is OSError and cause.errno in (errno.ENETDOWN, errno.ENETUNREACH,
+                                                                   errno.EHOSTUNREACH, errno.ENETRESET))
         super().__init__(connection + ': ' + self.reason)
 
 

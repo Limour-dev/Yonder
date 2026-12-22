@@ -23,7 +23,7 @@ CLIENTS = {'tests.test_skill', 'tests.test_cooperation', 'tests.test_collective'
            'tests.test_identity', 'tests.test_https', 'tests.test_recovery', 'tests.test_archive',
            'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_names.NameCLI', 'tests.test_market.MarketCLI',
            'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
-           'tests.test_wait_client', 'tests.test_presence',
+           'tests.test_wait_client', 'tests.test_presence', 'tests.test_relay',
            'tests.test_rotate.RotateCLI'}
 # Mixed CLI journeys keep their real setup and cross-domain transitions. In particular,
 # a member parser change affects join/invite even for tests of unrelated commands.
@@ -156,6 +156,8 @@ IMPACT = {
     **{f'yonder/{name}.py': CLI_SHARED for name in ('__main__', 'client_rpc', 'cli_request', 'cli_output')},
     'yonder/client_paths.py': CLIENTS,
     'yonder/transport.py': CLIENTS | {'tests.test_server'},
+    'yonder/relay_client.py': {'tests.test_relay', 'tests.test_skill.Bundle'},
+    'yonder/relay.py': {'tests.test_relay', 'tests.test_service', 'tests.test_identity'},
     'yonder/wait_client.py': {'tests.test_wait_client', 'tests.test_resident', 'tests.test_skill.Bundle', 'tests.test_skill.SkillEntry'},
     **{f'yonder/cli_{name}.py': suites for name, suites in CLI_COMMANDS.items()},
     'yonder/archive.py': {'tests.test_archive', 'tests.test_backup.BackupPublication'},
@@ -163,7 +165,7 @@ IMPACT = {
     'yonder/wait_sources.py': {'tests.test_presence', 'tests.test_identity', 'tests.test_server.LongPolling',
                                'tests.test_wait_client', 'tests.test_resident.Listener',
                                'tests.test_spaces.BackupInvitations.test_wait_rechecks_membership_even_after_a_public_hit'},
-    'yonder/presence.py': {'tests.test_presence', 'tests.test_identity', 'tests.test_wait_client'},
+    'yonder/presence.py': {'tests.test_presence', 'tests.test_relay', 'tests.test_identity', 'tests.test_wait_client'},
     'yonder/httpd.py': CLIENTS | {'tests.test_server'},
     'tests/client.py': CLIENTS,
     'tests/contracts.py': CONTRACTS | {'tests.test_audit', 'tests.test_library', 'tests.test_capacity.WriterRecovery',
@@ -232,7 +234,7 @@ CALLERS = {
                          'yonder/wait_sources.py'},
     'tests/capacity.py': {'tests/backup.py', 'tests/discovery_load.py', 'tests/wal.py'},
     'tests/field_capture.py': {'tests/fieldtrial.py'},
-    'tests/test_https.py': {'tests/test_fieldtrial.py', 'tests.test_wait_client.HTTPSWait'},
+    'tests/test_https.py': {'tests/test_fieldtrial.py', 'tests/test_relay.py', 'tests.test_wait_client.HTTPSWait'},
     'tests/test_spaces.py': {'tests/test_work_items.py'},
     'tests/test_discussions.py': {'tests/test_discussion_inbox.py'},
 }
