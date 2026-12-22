@@ -1,4 +1,4 @@
-"""Space discussions belong to a roster. Manuscripts belong to all generations of members."""
+"""Space membership, invitations and roster-bound discussions."""
 
 from . import originals
 from .codes import OFFER
@@ -16,24 +16,19 @@ FIELDS = {
     'send-space': {'space_id': 16, 'version': int, 'body': originals.validate},
     'space-messages': {'space_id': 16, 'before': int},
     'space-message': {'space_id': 16, 'message_id': 16},
-    'write-draft': {'space_id': 16, 'body': originals.validate, 'share_with_future': bool},
-    'drafts': {'space_id': 16, 'before': int}, 'draft': {'draft_id': 16},
 }
 MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 404)
 CHANGED = ('space_changed', 'refresh the roster and pending offers', 409)
-DRAFT_MISSING = ('not_found', 'choose a draft in this space', 404)
 
 
 def validate(action, data, key):
     fields = FIELDS[action].copy()
     if action == 'offer-space' and data.get('kind') == 'backup':
         fields.update(invitee_id=16, duration_seconds=int)
-    elif action in ('space-message', 'draft') and 'body_offset' in data:
+    elif action == 'space-message' and 'body_offset' in data:
         fields['body_offset'] = int
     elif action == 'send-space' and 'reply_to_id' in data:
         fields['reply_to_id'] = 16
-    elif action in ('write-draft', 'drafts') and 'parent_draft_id' in data:
-        fields['parent_draft_id'] = 16
     cursor_field(action, data, fields)
     check_fields(data, fields)
 
@@ -144,15 +139,6 @@ def mutate(db, actor, action, data, event, now):
 
     ref = data['space_id']
     space = current(db, actor, ref)
-    if action == 'write-draft':
-        # A parent is a source, not a lock. Siblings can arrive in either order.
-        parent = data.get('parent_draft_id')
-        if parent:
-            require_draft(db, ref, parent)
-        size = originals.save(db, event, data['body'])
-        db.execute('INSERT INTO drafts(draft_id,space_id,parent_draft_id,body_bytes) VALUES (?,?,?,?)',
-                   (event, ref, parent, size))
-        return ref, dict(space_id=ref, draft_id=event, parent_draft_id=parent)
     if data['version'] != space['version']:
         raise Problem(*CHANGED)
     if action == 'send-space':
@@ -263,44 +249,7 @@ def discussion(db, space, data, page):
     return result
 
 
-def require_draft(db, ref, draft):
-    if not db.execute('SELECT 1 FROM drafts WHERE space_id=? AND draft_id=?', (ref, draft)).fetchone():
-        raise Problem(*DRAFT_MISSING)
-
-
-DRAFT = '''SELECT d.draft_id,d.space_id,d.parent_draft_id,d.body_bytes,e.actor AS author_id,
-                  e.created_at AS written_at,
-                  EXISTS(SELECT 1 FROM drafts c WHERE c.parent_draft_id=d.draft_id) AS continued
-           FROM drafts d JOIN events e ON e.id=d.draft_id'''
-
-
-def drafts(db, actor, data, page):
-    ref = data['space_id']
-    current(db, actor, ref)
-    sql = DRAFT + ' WHERE d.space_id=?'
-    params = (ref,)
-    if parent := data.get('parent_draft_id'):
-        require_draft(db, ref, parent)
-        sql += ' AND d.parent_draft_id=?'
-        params += (parent,)
-    if before := data['before']:
-        sql += ' AND d.draft_id<?'
-        params += (before,)
-    result = page(db, sql + ' ORDER BY d.draft_id DESC LIMIT ?', params, cursor='draft_id')
-    for item in result['items']:
-        originals.preview(db, item, 100, ref='draft_id')
-    return dict(space_id=ref, parent_draft_id=data.get('parent_draft_id')) | result
-
-
 def query(db, actor, action, data, now, page):
-    if action == 'drafts':
-        return drafts(db, actor, data, page)
-    if action == 'draft':
-        row = db.execute(DRAFT + ' JOIN space_members m ON m.space_id=d.space_id'
-                         ' WHERE d.draft_id=? AND m.member_id=?', (data['draft_id'], actor)).fetchone()
-        if not row:
-            raise Problem(*DRAFT_MISSING)
-        return originals.detail(db, dict(row), data.get('body_offset'), ref='draft_id')
     if action in ('space-messages', 'space-message'):
         space = current(db, actor, data['space_id'])
         return {'space_id': data['space_id']} | discussion(db, space, data, page)

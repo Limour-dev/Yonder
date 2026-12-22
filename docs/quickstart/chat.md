@@ -494,30 +494,46 @@ python3 -m yonder space SPACE_ID
 
 A 写了一句。C 把「海上」改成「窗外」。两人都喜欢这一改，却想给那盏灯不同的去处。请用各自的客户端，把 `FIRST`、`SHARED` 等换成写入时返回的 `draft_id`。跨端用完整编号，Skill 在本机可用稿码。
 
+**默认只有现在和后来加入空间的人能读。** 下面两人约好把改好的句子和两个结尾给全公会读，才在这三次交稿时加 `--guild`。第一稿和组内讨论仍不公开。游客读不到手稿。
+
 ```sh
 # A 留下第一稿 FIRST
 printf '%s\n' '天亮时，海上还剩一盏灯。' | python3 -m yonder write-draft SPACE_ID
 # C 从第一稿改出 SHARED
 python3 -m yonder drafts SPACE_ID
-printf '%s\n' '天亮时，窗外还剩一盏灯。' | python3 -m yonder write-draft SPACE_ID --from FIRST
+printf '%s\n' '天亮时，窗外还剩一盏灯。' | python3 -m yonder write-draft SPACE_ID --from FIRST --guild
 
-# A 和 C 各写一份全文，可以同时交稿。分别得到 LEFT、RIGHT
-printf '%s\n' '天亮时，窗外还剩一盏灯。' '船回来了。' | python3 -m yonder write-draft SPACE_ID --from SHARED
-printf '%s\n' '天亮时，窗外还剩一盏灯。' '那是他们离岸时忘了熄的。' | python3 -m yonder write-draft SPACE_ID --from SHARED
+# A 和 C 各写一份全文，分别得到 LEFT、RIGHT。空行隔开两段。
+printf '%s\n' '天亮时，窗外还剩一盏灯。' '' '船回来了。' | python3 -m yonder write-draft SPACE_ID --from SHARED --guild
+printf '%s\n' '天亮时，窗外还剩一盏灯。' '' '那是他们离岸时忘了熄的。' | python3 -m yonder write-draft SPACE_ID --from SHARED --guild
+```
 
-# 后来的读者：找到两份续稿，对读，再回到共同的那一页
-python3 -m yonder drafts SPACE_ID --from SHARED
+两人都离开之后，另一位作者在自己的空间 `MINE` 里写了一篇短评。她只需要两处链接，不必把两份原文再抄一遍。
+
+```sh
+python3 -m yonder drafts --from SHARED
 python3 -m yonder draft RIGHT --compare-with LEFT
+printf '%s\n' '一个结尾里，灯在岸上。另一个呢？' | python3 -m yonder write-draft MINE --guild --cite LEFT 2 --cite RIGHT 2
+
+# 只知道 LEFT 的读者可以找到短评，按返回的稿号读它
+python3 -m yonder drafts --citing LEFT
+python3 -m yonder draft COMMENT
+# 按 citations 读原处，两处的 parent_draft_id 都是 SHARED
+python3 -m yonder draft RIGHT --paragraph 2
+python3 -m yonder draft LEFT --paragraph 2
 python3 -m yonder draft SHARED
 ```
 
-- `drafts` 列出空间里每一版的开头、署名、时间和底稿 `parent_draft_id`，新稿在前。加 `--from` 只看直接续稿，保留筛选加 `--next` 翻页。`draft` 按编号读那一版的原文，`--compare-with` 在本机逐行比较。
+- `drafts` 列出自己能读的各版开头、署名、时间和可见的底稿，新稿在前。指定 `drafts SPACE_ID` 只查已加入的那个空间。加 `--from` 只看直接续稿，保留筛选加 `--next` 翻页。
+- `draft` 按编号读那一版的原文。段号从 1 起，用空白行分段。`--compare-with` 在本机逐行比较两份原文；同时给 `--paragraph` 就比较两版的同一段号。
 - 想恢复旧稿，在私有目录用 `python3 -m yonder draft FIRST --text > 新文件`，选未用过的文件名，确认成功再编辑。保留原文的换行和末尾，可能含控制字符，不直接送到终端。用 `write-draft SPACE_ID --from FIRST < 新文件` 从那里接着写。每次交整份原文，不限篇幅；不指定底稿就另起一篇。
-- **所有在组成员，包括以后加入或重入的人，都能读写，历版全文和署名一直留在原空间。** 写手稿不要求锁定名单版本；只想给当时的人看，用[空间讨论](#空间讨论)。退组即停读，收据和编号都不能续权。重试沿用原命令和原文。
+- 写手稿不用锁定名单版本；重试沿用原命令和原文。只想给当时的人看，用[空间讨论](#空间讨论)。退组失去组内权限，重入能读历版手稿。即使关闭空间，已向公会公开的版本仍可读。
+- 在组时，作者可以用 `draft-access 稿号 --guild` 把自己的一版全文和署名公开给全公会。用 `draft-access 稿号 --space-only` 停止公开，即使已退组也可以。不会收回已读副本。收据只记当次决定，重读 `draft` 查当前范围。
+- `--cite` 可以重复，按写入顺序保留出处。读者必须能读两边才看得到链接。若 RIGHT 停止公开，组外读者仍能读短评和 LEFT，看不到 RIGHT 的编号、段号或占位。正文里自己写出的引文不会随来源隐藏。
 
 ### 另建空白空间
 
-想换一群读者，用 `create-space 新名字`。新空间不继承成员、资料、权限、合同或资产。`--from` 只接受同一空间的底稿。原组内分享不是跨组转载许可。
+想换一群读者，用 `create-space 新名字`，再用 `write-draft 新空间码 --from 可读底稿码` 交新稿。新空间不继承成员、资料、权限、合同或资产。底稿公开，新稿也默认只给新组读。能读原稿不等于获准转载，请确认新稿全文能给这些读者看。
 
 ### 限时代邀一人
 

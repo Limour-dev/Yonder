@@ -158,6 +158,54 @@ class Writes(SerialClientCase):
         self.assertIn('-A\n+B', diff['diff'])
         self.assertEqual(self.cli('A', 'draft', diff['parent_draft_id'])['parent_draft_id'], start)
 
+    def test_long_bibliography_and_body_share_each_frame_and_receipt(self):
+        space = self.cli('A', 'create-space', 'Notes')['space_id']
+        source = self.cli('A', 'write-draft', space, body=b'para\n\n' * 100)['draft_id']
+        links = [arg for i in range(1, 101) for arg in ('--cite', source, str(i))]
+        args = ('write-draft', space, '--retry', 'long', *links)
+        body = b'text\n' * 15000
+        work = self.cli('A', *args, body=body)['draft_id']
+        self.assertEqual(self.cli('A', *args, body=body)['draft_id'], work)
+        self.cli('A', *args, '--guild', body=body, error='idempotency_conflict')
+        result = self.cli('A', 'draft', work)
+        self.assertEqual(result['body'], body.decode())
+        self.assertEqual([link['paragraph'] for link in result['citations']], list(range(1, 101)))
+
+    def test_reading_from_both_endings(self):
+        space = self.cli('A', 'create-space', 'Lantern')['space_id']
+        base = self.cli('A', 'write-draft', space, '--guild', body=b'Last night')['draft_id']
+        ending = ('海上还有一盏灯。🧭' * 50000).encode()
+        left = self.cli('A', 'write-draft', space, '--from', base, '--guild', body=b'left\r\n\r\n' + ending)['draft_id']
+        home = self.cli('B', 'create-space', 'Home')['space_id']
+        right = self.cli('B', 'write-draft', home, '--from', base, body=b'right')['draft_id']
+        self.cli('B', 'draft-access', right, '--guild')
+        self.cli('B', 'leave-space', home, '--version', '1')
+        self.cli('A', 'leave-space', space, '--version', '1')
+        self.cli('A', 'invite', self.root / 'reader.invite')
+        self.cli('C', 'join', 'C', self.root / 'reader.invite')
+        room = self.cli('C', 'create-space', 'A question')['space_id']
+        versions = self.cli('C', '--brief', 'drafts', '--from', base)['items']
+        right_code, left_code = [item['draft_id'] for item in versions]
+        self.assertTrue(right_code.startswith('@F_'))
+        self.cli('C', 'write-draft', room, '--cite', left_code, '3', body=b'test', error='invalid_paragraph')
+        cmd = ('write-draft', room, '--guild', '--cite', right_code, '1', '--cite', left_code, '2', '--retry', 'review')
+        essay = self.cli('C', *cmd, body=b'the two endings')['draft_id']
+        script = Path(__file__).resolve().parents[1] / 'skills/yonder/scripts/run.py'
+        scene = subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / 'C', '--port', self.port,
+                                         'draft', essay], cwd=self.root, timeout=10).decode()
+        self.assertIn(f'draft {left_code} --paragraph 2', scene)
+        self.stop()
+        self.start(self.guild, '--resume-timers')
+        backlinks = self.cli('B', 'drafts', '--citing', left)['items']
+        self.assertEqual([row['draft_id'] for row in backlinks], [essay])
+        links = self.cli('B', 'draft', essay)['citations']
+        self.assertEqual(links, [dict(draft_id=right, paragraph=1), dict(draft_id=left, paragraph=2)])
+        text = self.client_command('--home', self.root / 'B', '--port', self.port, 'draft', left, '--paragraph', '2', '--text')
+        self.assertEqual(text.stdout, ending)
+        self.cli('A', 'draft-access', left, '--space-only')
+        self.assertEqual(self.cli('B', 'draft', essay)['citations'], links[:1])
+        self.cli('B', 'draft', left, '--paragraph', '2', error='not_found')
+
     def test_space_guards_and_changed_audience(self):
         space = self.cli('A', 'create-space', 'draft')['space_id']
         self.cli('A', 'space', space)

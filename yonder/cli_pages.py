@@ -32,7 +32,7 @@ def pages(commands):
                               ('space-messages', 'discussion since your latest join, newest first'),
                               ('experiments', 'search experiment records and reviews in one space'),
                               ('experiment-reviews', 'read attributed reviews of one experiment, newest first'),
-                              ('drafts', 'manuscripts in this space, newest first'),
+                              ('drafts', 'readable manuscripts across spaces, newest first'),
                               ('space-windows', 'outline trials and decisions since joining, newest first'),
                               ('space-work', 'unpaid space board including items posted before you joined'),
                               ('work-reviews', 'read independent opinions on current and older work item revisions'),
@@ -97,6 +97,9 @@ def pages(commands):
                 queue.add_argument('--snoozed', action='store_true', default=argparse.SUPPRESS,
                                    help='only postponed reminders still awaiting my response')
         if action == 'drafts':
+            page.add_argument('space_id', nargs='?', default=argparse.SUPPRESS, help='limit to one of my spaces')
+            page.add_argument('--citing', dest='cited_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
+                              help='only drafts citing a paragraph of this version')
             page.add_argument('--from', dest='parent_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
                               help='only direct continuations of this draft')
         if action == 'work-transfers':
@@ -110,7 +113,7 @@ def pages(commands):
                                help='pending polls closing at or before this time, e.g. 2030-01-02T11:00:00+08:00')
             queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
                                help='instead list closed and cancelled polls, most recently ended first')
-        if action in ('space-messages', 'space-polls', 'space-work', 'drafts', 'space-windows',
+        if action in ('space-messages', 'space-polls', 'space-work', 'space-windows',
                       'experiments', 'experiment-reviews'):
             page.add_argument('space_id')
         if action == 'space-work':

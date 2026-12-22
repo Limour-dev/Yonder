@@ -100,8 +100,9 @@ CALLERS = {
     'yonder/originals.py': {'yonder/social.py', 'yonder/spaces.py', 'yonder/cli_writes.py', 'yonder/client_rpc.py'},
     'yonder/social.py': {'yonder/dashboard.py', 'yonder/wait_sources.py', 'yonder/polls.py',
                          'yonder/handoffs.py', 'yonder/peer_review.py'},
+    'yonder/manuscripts.py': {'tests/test_manuscripts.py', 'tests/test_cli_writes.py', AGENT_JOURNEY},
     'yonder/spaces.py': {'tests/test_service.py', 'yonder/experiments.py', 'yonder/polls.py', 'yonder/windows.py', 'yonder/work_items.py',
-                         'yonder/wait_sources.py'},
+                         'yonder/wait_sources.py', 'yonder/manuscripts.py'},
     'tests/test_resident.py': {AGENT_JOURNEY},
 }
 

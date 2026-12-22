@@ -1,10 +1,10 @@
-"""Once, offline: python3 -m tools.upgrade GUILD_DIRECTORY (v101 or v102 → v103)."""
+"""Once, offline: python3 -m tools.upgrade GUILD_DIRECTORY (v101–v103 → v104)."""
 from contextlib import closing
 from pathlib import Path
 import sqlite3
 import sys
 
-from yonder import audit, genesis, ownership, store
+from yonder import audit, genesis, originals, ownership, store
 
 
 def upgrade(directory):
@@ -14,38 +14,46 @@ def upgrade(directory):
         db.execute('PRAGMA foreign_keys=OFF')  # Rebuild referenced tables inside one transaction.
         db.execute('BEGIN IMMEDIATE')
         version = db.execute('PRAGMA user_version').fetchone()[0]
-        if store.SCHEMA_VERSION != 103 or version not in (101, 102):
-            raise ValueError('expected v101 or v102 guild and v103 code')
+        if store.SCHEMA_VERSION != 104 or version not in (101, 102, 103):
+            raise ValueError('expected v101–v103 guild and v104 code')
         node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
         ownership.require_active(directory, dict(node_id=f'{node:016x}', guild_id=f'{guild:016x}'))
         store.check_rules(db)
         store.check_database(db)
-        tables = {'events', 'spaces', 'drafts'}
+        tables = {'events', 'drafts', 'guild_drafts', 'draft_paragraphs', 'draft_citations'}
+        db.execute('CREATE TEMP TABLE receipts AS SELECT rowid,* FROM events')
+        db.execute('DROP TABLE events')
+        if version == 103:
+            db.execute('CREATE TEMP TABLE old_drafts AS SELECT * FROM drafts')
+            db.execute('DROP TABLE drafts')
+        else:
+            tables.add('spaces')
+            db.execute('CREATE TEMP TABLE old_spaces AS SELECT * FROM spaces')
+            db.execute('DROP TABLE spaces')
+            # Brief n was always written against n-1. Preserve each exact event as a private draft.
+            db.execute('''CREATE TEMP TABLE old_drafts AS
+                          SELECT brief_id,space_id,lag(brief_id) OVER (PARTITION BY space_id ORDER BY revision),body_bytes
+                          FROM space_briefs''')
+            db.execute('DROP TABLE space_briefs')
+            db.execute('DROP TABLE brief_watches')  # Private watch/mark receipts remain in events.
         if version == 101:
             tables.update(('letters', 'chat_blocks', 'unread_mail'))
         with closing(sqlite3.connect(':memory:')) as schema:
             schema.executescript(Path(genesis.__file__).with_name('schema.sql').read_text(encoding='utf8'))
             genesis.install_guards(schema)
-            db.execute('CREATE TEMP TABLE receipts AS SELECT rowid,* FROM events')
-            db.execute('CREATE TEMP TABLE old_spaces AS SELECT * FROM spaces')
-            db.execute('DROP TABLE events')
-            db.execute('DROP TABLE spaces')
             for name, sql in schema.execute('SELECT tbl_name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY rowid'):
                 if name in tables:
                     db.execute(sql)
         db.execute('''INSERT INTO events(rowid,id,actor,credential_id,action,request_key,request_hash,
                                           object_id,created_at,result) SELECT * FROM receipts''')
-        db.execute('INSERT INTO spaces SELECT * FROM old_spaces')
-        # Preserve every version's ID, attribution, original blocks and audience. The old
-        # publication rule guaranteed that revision n was written against n-1.
-        db.execute('''INSERT INTO drafts(draft_id,space_id,parent_draft_id,body_bytes)
-                      SELECT brief_id,space_id,lag(brief_id) OVER (PARTITION BY space_id ORDER BY revision),body_bytes
-                      FROM space_briefs''')
-        db.execute('DROP TABLE space_briefs')
-        db.execute('DROP TABLE brief_watches')  # The private watch/mark receipts remain in events.
+        if version < 103:
+            db.execute('INSERT INTO spaces SELECT * FROM old_spaces')
+        db.execute('INSERT INTO drafts(draft_id,space_id,parent_draft_id,body_bytes) SELECT * FROM old_drafts')
+        for draft, in db.execute('SELECT draft_id FROM drafts'):
+            originals.index_paragraphs(db, draft, draft=True)
         store.check_database(db)
         audit.verify(db)
-        db.execute('PRAGMA user_version=103')
+        db.execute('PRAGMA user_version=104')
         db.commit()
 
 

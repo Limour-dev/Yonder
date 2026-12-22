@@ -142,7 +142,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES members(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 130), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 131), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -402,12 +402,31 @@ CREATE INDEX space_discussion ON space_messages(space_id,version);
 CREATE TABLE drafts (
     draft_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
-    parent_draft_id INTEGER CHECK (parent_draft_id < draft_id),
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    UNIQUE (space_id,draft_id),
-    FOREIGN KEY (space_id,parent_draft_id) REFERENCES drafts(space_id,draft_id)
+    parent_draft_id INTEGER REFERENCES drafts(draft_id) CHECK (parent_draft_id < draft_id),
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
+CREATE INDEX drafts_by_space ON drafts(space_id);
 CREATE INDEX continuations ON drafts(parent_draft_id);
+CREATE TABLE guild_drafts (
+    draft_id INTEGER PRIMARY KEY REFERENCES drafts(draft_id),
+    grant_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+CREATE TABLE draft_paragraphs (
+    draft_id INTEGER NOT NULL REFERENCES drafts(draft_id),
+    paragraph INTEGER NOT NULL,
+    start INTEGER NOT NULL,
+    end INTEGER NOT NULL,
+    PRIMARY KEY (draft_id,paragraph)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE draft_citations (
+    draft_id INTEGER NOT NULL REFERENCES drafts(draft_id),
+    position INTEGER NOT NULL,
+    source_id INTEGER NOT NULL CHECK (source_id < draft_id),
+    paragraph INTEGER NOT NULL,
+    PRIMARY KEY (draft_id,position),
+    FOREIGN KEY (source_id,paragraph) REFERENCES draft_paragraphs(draft_id,paragraph)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX draft_backlinks ON draft_citations(source_id,draft_id);
 
 -- Advisory outline trials. No change to a contract, asset or the outline itself.
 CREATE TABLE space_windows (

@@ -21,7 +21,7 @@ GROUPS = {
     'library': 'library discussion_inbox guest_library',
     'memory': 'memory',
     'social': 'social peer_review handoffs',
-    'cooperation': 'spaces polls experiments windows work_items',
+    'cooperation': 'spaces manuscripts polls experiments windows work_items',
     'realtime': 'relay wait_sources',
     'tasks': 'contracts board opportunities attempts task_state delegation transitions',
     'cases': 'arbitration disputes cases jury_pool',

@@ -116,6 +116,8 @@ def execute(data, compact, detail, after_output):
             return cli_objects.execute(home, refs, member, send, items, after_output)
         codes = data.get('object_ids')
         try:
+            if action == 'write-draft' and 'citations' in data:
+                data['citations'] = cli_request.draft_citations(data['citations'], refs)
             refs.expand(data, action)
             if 'before' in data and (action != 'recall' or not data.get('memory_id')):
                 page = refs.page(action, data, after_output)
@@ -225,7 +227,7 @@ def execute(data, compact, detail, after_output):
         raise
     if action == 'draft' and 'compare_draft_id' in data:
         base = data.pop('compare_draft_id')
-        status, old = send(member, action, dict(draft_id=base), '')
+        status, old = send(member, action, data | dict(draft_id=base), '')
         if status != 200:
             return status, old
         status, result = send(member, action, data, '')

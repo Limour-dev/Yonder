@@ -191,9 +191,10 @@ def paragraphs(db, event):
         yield start, end
 
 
-def index_paragraphs(db, article):
-    db.executemany('INSERT INTO article_paragraphs VALUES (?,?,?,?)',
-                   ((article, i, start, end) for i, (start, end) in enumerate(paragraphs(db, article), 1)))
+def index_paragraphs(db, event, *, draft=False):
+    table = 'draft_paragraphs' if draft else 'article_paragraphs'
+    db.executemany(f'INSERT INTO {table} VALUES (?,?,?,?)',
+                   ((event, i, start, end) for i, (start, end) in enumerate(paragraphs(db, event), 1)))
 
 
 def portion(db, event, size, offset, count):

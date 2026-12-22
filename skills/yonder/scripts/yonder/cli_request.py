@@ -32,6 +32,16 @@ def retry_key(action, data, key):
     return key
 
 
+def draft_citations(pairs, refs):
+    ids = dict(draft_ids=[ref for ref, _ in pairs])
+    refs.expand(ids)
+    try:
+        return [dict(draft_id=ref, paragraph=int(number))
+                for ref, (_, number) in zip(ids['draft_ids'], pairs, strict=True)]
+    except ValueError:
+        raise InvalidRequest('invalid_integer', 'cite a paragraph number starting at 1') from None
+
+
 def needs_input(action, data):
     """Reject incomplete citations before asking for text; never read a body for a plain vote."""
     if action == 'send' and not ('room_id' in data or 'reply_to_id' in data):

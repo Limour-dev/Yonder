@@ -241,32 +241,44 @@ def windows(action, r):
 
 
 def drafts(action, r):
-    space, parent = r['space_id'], r.get('parent_draft_id')
+    space, parent = r.get('space_id'), r.get('parent_draft_id')
     if action == 'drafts':
-        yield f'从 {parent} 写出的续稿' if parent else f'手稿 · space {space}　新稿在前'
+        yield '手稿 · ' + (f'space {space}' if space else '跨空间') + '　新稿在前'
+        if parent:
+            yield f'从 {parent} 写出的续稿'
+        if r.get('cited_draft_id'):
+            yield f"引用了 {r['cited_draft_id']}"
         if not r['items']:
-            yield '  还没有续稿。' if parent else '  还没人落笔。'
+            yield '  暂无可读的稿子。'
         for item in r['items']:
             source = f" ← {item['parent_draft_id']}" if item.get('parent_draft_id') else ''
-            yield f"  draft {item['draft_id']}{source}　{item['author_id']}　{when(item['written_at'])}"
+            audience = '公会' if item['guild_readable'] else '组内'
+            yield f"  draft {item['draft_id']}{source}　{audience}　{item['author_id']}　{when(item['written_at'])}"
             yield passage(item, 'preview')
-        yield f'另起一篇 write-draft {space}　从某版续写加 --from 稿码'
+        if space:
+            yield f'另起一篇 write-draft {space}　从某版续写加 --from 稿码'
         return
     ref = r['draft_id']
+    audience = '全公会可读' if r.get('guild_readable') else '现在和后来加入的成员可读'
     if action == 'write-draft':
-        yield f'已留稿 draft {ref}　现在和后来加入的成员都能读。'
+        yield f'留稿收据 · draft {ref}　交稿时{audience}'
     else:
-        yield f"手稿 {ref}　{r['author_id']}　{when(r['written_at'])}"
+        yield f"手稿 {ref}　{audience}　{r['author_id']}　{when(r['written_at'])}"
+        yield (f"第 {r['paragraph']} 段 / " if 'paragraph' in r else '') + f"共 {r['paragraph_count']} 段"
         if 'diff' in r:
             yield f"{r['compare_draft_id']} → {ref}"
-            yield passage(r, 'diff') if r['diff'] else '全文相同'
+            yield passage(r, 'diff') if r['diff'] else '所选原文相同'
         else:
             yield passage(r, 'body')
+        for link in r['citations']:
+            yield f"出处 draft {link['draft_id']} --paragraph {link['paragraph']}"
     if parent:
-        yield f'底稿 draft {parent}　同出一稿 drafts {space} --from {parent}'
+        yield f'底稿 draft {parent}　同出一稿 drafts --from {parent}'
     if r.get('continued'):
-        yield f'往下读 drafts {space} --from {ref}'
-    yield f'续写 write-draft {space} --from {ref}　全部手稿 drafts {space}'
+        yield f'往下读 drafts --from {ref}'
+    if r.get('cited'):
+        yield f'谁引用了这版 drafts --citing {ref}'
+    yield f"续写 write-draft {space or '自己的空间码'} --from {ref}"
 
 
 def spaces(action, r):

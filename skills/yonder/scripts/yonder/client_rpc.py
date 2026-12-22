@@ -97,9 +97,10 @@ def originals(action, page):
     if action == 'read-memory':
         yield page, action, dict(memory_id=page['memory_id']), 'memory_id', 'ciphertext'
         return
-    if action == 'article':
-        query = {k: page[k] for k in ('article_id', 'paragraph') if k in page}
-        yield page, action, query, 'article_id', 'body'
+    if action in ('article', 'draft'):
+        ref = action + '_id'
+        query = {k: page[k] for k in (ref, 'paragraph') if k in page}
+        yield page, action, query, ref, 'body'
         return
     if action in ('discussion', 'discussion-post'):
         posts = [page['post']] if action == 'discussion-post' else [page['opening'], *page['items']]
@@ -133,8 +134,6 @@ def originals(action, page):
         ref = ID_CURSORS[action]
         for item in page['items']:
             yield item, action, {'work_id': page['work_id'], ref: item[ref]}, ref, 'body'
-    elif action == 'draft':
-        yield page, action, dict(draft_id=page['draft_id']), 'draft_id', 'body'
     elif 'bio_id' in page:
         yield page, 'profile', dict(member_id=page['member_id'], bio_id=page['bio_id']), 'bio_id', 'bio'
     elif 'body_bytes' in page or page.get('room') or 'space_id' in page:

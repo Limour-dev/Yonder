@@ -24,7 +24,7 @@ DUTIES = {'admin': 1, 'invite': 2, 'budget': 3, 'moderate': 4, 'appeals': 5}
 SCOPES = {
     'social': {'chat', 'dm', 'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond',
                'offer-handoff', 'decide-handoff',
-               'create-space', 'offer-space', 'decide-space', 'use-backup', 'send-space', 'write-draft',
+               'create-space', 'offer-space', 'decide-space', 'use-backup', 'send-space', 'write-draft', 'draft-access',
                'record-experiment', 'review-experiment',
                'open-window', 'consent-window', 'record-window',  # Text-free objections remain available.
                'open-work', 'claim-work', 'renew-work', 'update-work', 'review-work', 'work-dependency',

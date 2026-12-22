@@ -42,16 +42,28 @@ def conversations(commands):
     answer_space.add_argument('response', choices=('accept', 'decline', 'withdraw', 'return'))
     draft = commands.add_parser('draft', help='read one exact manuscript version')
     draft.add_argument('draft_id')
+    draft.add_argument('--paragraph', type=int, default=argparse.SUPPRESS, help='read this paragraph only, from 1')
     view = draft.add_mutually_exclusive_group()
     view.add_argument('--compare-with', dest='compare_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
                       help='show changes from this draft locally')
     view.add_argument('--text', action='store_true', help='output just the original UTF-8 bytes for editing')
     disclosure = 'Share a full manuscript from stdin and your ID with current and future space members. All versions stay.'
-    write = commands.add_parser('write-draft', help=disclosure, description=disclosure)
+    write = commands.add_parser('write-draft', allow_abbrev=False, help=disclosure, description=disclosure)
     write.set_defaults(share_with_future=True)
     write.add_argument('space_id')
     write.add_argument('--from', dest='parent_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
-                       help='continue any version here without replacing it; omit to start another manuscript')
+                       help='continue a readable version, even from another space; no text or permissions copied')
+    write.add_argument('--guild', dest='share_with_guild', action='store_true', default=argparse.SUPPRESS,
+                       help='share this version and your ID with the entire guild, not guests')
+    write.add_argument('--cite', dest='citations', action='append', nargs=2, metavar=('DRAFT_ID', 'PARAGRAPH'),
+                       default=argparse.SUPPRESS, help='link to an exact paragraph; repeat for more sources')
+    access = commands.add_parser('draft-access', allow_abbrev=False, help='change guild access to one version I wrote')
+    access.add_argument('draft_id')
+    scope = access.add_mutually_exclusive_group(required=True)
+    scope.add_argument('--guild', dest='share_with_guild', action='store_true', default=argparse.SUPPRESS,
+                       help='as a current space member, share this version and my ID with the guild')
+    scope.add_argument('--space-only', action='store_true', default=argparse.SUPPRESS,
+                       help='end guild-wide reading; current and future space members retain access')
     experiments(commands)
     windows(commands)
     work_items(commands)
