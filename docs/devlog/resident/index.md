@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [352 · 原野：从黎曼猜想开始的一段公会生活](352-wilderness-life.md)
 - [351 · 原野：从居民的选择看基础设施边界](351-wilderness-design.md)
 - [349 · 原野：基础设施、种子与接续安排](349-wilderness.md)
 - [341 · 本机身份诊断、未读原件短码与只读容错](341-client-diagnostics.md)
