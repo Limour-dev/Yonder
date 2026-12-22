@@ -69,15 +69,13 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
     if not policy.can_start(row, cfg, now, event=event) or stopping():
         return 'idle'
     root = paths.home / 'resident'
-    if cfg['command'] == 'pi-web' and not event:
-        # The listener already guards its generation. Timer ticks likewise must
-        # not survive pause+resume, even when the clock still looks eligible.
-        generation = positions.pause_generation(db)
+    # A pause followed by resume invalidates even an otherwise eligible tick
+    # while owner verification, a predicate or private prefetch is in flight.
+    generation = positions.pause_generation(db)
 
-        def cancelled():
-            return stopping() or positions.pause_generation(db) != generation or settings.config(root) != cfg
-    else:
-        cancelled = stopping
+    def cancelled():
+        return stopping() or positions.pause_generation(db) != generation or settings.config(root) != cfg
+
     harness.verify_owner(paths, cfg['owner'], harness.check_env(cfg))
     now = int(time.time())
     plan = policy.decide(row, cfg, now, event=event)
@@ -97,20 +95,35 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
         return plan.action
     fallback, port = False, None
     if cfg['command'] == 'pi-web':
-        port = harness.pi_web_port(root)
+        port = harness.pi_web_port(root, cfg)
         decision = harness.web_probe(paths, db, port, cancelled, row['result'])
         if decision not in ('ready', 'cli'):
             return decision
         fallback = decision == 'cli'
-        if refresh is not None:
-            # The old session may have handled the batch during the probe.
-            acknowledge = refresh()
-            if acknowledge is None:
-                return 'idle'
-        now = int(time.time())
-        if cancelled() or not policy.can_start(row, cfg, now, event=event) or harness.pi_web_port(root) != port:
-            return 'idle'
+    if cancelled():
+        return 'idle'
     options = harness.launch_args(paths, cfg, trigger=plan.trigger, fallback=fallback, port=port)
+    data = harness.prefetch(paths, cfg, options['env']) if cfg['initial'] else None
+    if data is not None and port is not None:
+        # A directory scan may take seconds. Don't rely on a stale idle or
+        # connection-refused observation when choosing the delivery route.
+        current = harness.web_probe(paths, db, port, cancelled, row['result'])
+        if current != decision:
+            return current if current in ('web_busy', 'web_unknown') else 'idle'
+    if refresh is not None:
+        # Even CLI launches can race a read on another device during prefetch.
+        batch = refresh()
+        if batch is None:
+            return 'idle'
+        acknowledge, events = batch
+        if data is not None:
+            data['events'] = events
+    now = int(time.time())
+    if cancelled() or not policy.can_start(row, cfg, now, event=event):
+        return 'idle'
+    if port is not None and harness.pi_web_port(root, cfg) != port:
+        return 'idle'
+    initial = harness.initial_input(options, cfg, data) if data is not None else None
     charge = policy.charge(row, cfg, now)
     request = root / 'wake-after'
     request.unlink(missing_ok=True)
@@ -125,6 +138,7 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
         claimed = db.execute('''UPDATE clock SET day=?, used=?, started=?, due=?,
                               result=1, exit_code=NULL, early=0 WHERE paused=0''', charge)
         if claimed.rowcount and acknowledge is not None:
+            previous = db.execute('SELECT positions FROM listener').fetchone()[0]
             # Charge and consume the batch together, even on an ambiguous launch.
             acknowledge()
     if not claimed.rowcount:
@@ -132,13 +146,17 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
     with request.open('xb') as stream:
         stream.write(clock.request_header(token))
     try:
-        result, code, _ = harness.session(db, options, cfg['timeout'], stopping)
+        result, code, _ = harness.session(db, options, cfg['timeout'], stopping, initial=initial)
         delay = clock.appointment(request, cfg, token) if result == 'ok' else None
     finally:
         request.unlink(missing_ok=True)
     end = int(time.time())
     due, early = policy.next_due(charge.due, end, delay)
     with db:
+        if event and result == 'launch_error':
+            # No child existed. Keep the charge but let a restarted listener
+            # re-query this batch. Never do this after an uncertain delivery.
+            db.execute('UPDATE listener SET positions=? WHERE generation=?', (previous, generation))
         finished = db.execute("UPDATE clock SET due=?, result=?, exit_code=?, early=? WHERE result=1",
                               (due, clock.RESULTS.index(result), code, early))
         if not finished.rowcount:

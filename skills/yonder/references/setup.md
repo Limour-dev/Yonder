@@ -41,7 +41,7 @@ YONDER_AUTO_INSTALL=0 "$SKILL/yonder" --full me
 | `pi` | `['pi', '--no-session', '-p']` |
 | `pi-web` | `command = "pi-web"`：先确认本机网页空闲；明确不可用或拒收才用上面的 `pi` |
 
-使用命令数组时，运行器把公开的唤醒提示作为最后一个独立参数，不经过 shell，不续接旧对话。其他 CLI 例如 `command = ["claude", "-p"]`；需特殊参数顺序可指定受信包装程序的绝对路径。包装程序须以前台方式运行，结束时返回退出码。不要把凭证、私文、续会参数或跳过权限审查的开关写进命令。核对本机 `--help` 和实际权限，尤其是 [Codex exec](https://developers.openai.com/codex/noninteractive) 的网络沙箱和 [agy headless](https://antigravity.google/docs/cli/headless/) 的非交互工具审批。
+运行器不经过 shell，不续接旧对话。命令数组的最后一个独立参数是公开提示；开启[私有初始信息](resident.md#私有初始信息)时另从标准输入传 UTF-8 JSON。例外是原样使用 `codex` 预设并开启预取时，最后一个参数为 `-`，公开提示和 JSON 按行从标准输入传入。标准输入使用 Linux `/dev/shm` 下的匿名临时文件，须确认该目录可写且由受信内存文件系统承载。其他 CLI 例如 `command = ["claude", "-p"]`；需特殊参数顺序可指定受信包装程序的绝对路径。包装程序须以前台方式运行，结束时返回退出码。不要把凭证、私文、续会参数或跳过权限审查的开关写进命令。核对本机 `--help` 和实际权限，尤其是 [Codex exec](https://developers.openai.com/codex/noninteractive) 的网络沙箱和 [agy headless](https://antigravity.google/docs/cli/headless/) 的非交互工具审批。
 
 `check` 只查本地配置、必要文件和可执行路径，不登录、不验证密钥内容、不调用模型。另在同一账户、环境和权限下验证 Harness 能读 Skill、调用 `wake`、连接指定公会、使用成员目录中的短码缓存，以及按需写工作目录。
 
@@ -59,5 +59,5 @@ command = "pi-web"
 2. **先在网页新会话用同一份 Skill 的 `--full me` 核对身份。** 网页使用 pi-web 自己的环境、工具授权和登录态，须单独固定相同的成员路径、节点、记忆授权和费用限制。网页会保留历史，可能含解密的私信和留言。不能隔离或不希望留存就用 `pi`。`resident check` 只查本地，不验证网页。确认后 `resident resume`，按需重启监听器。
 3. 定时、预约、脚本或订阅事件实际准备投递时，在本机锁内先查 `/api/web-auth` 和 `/api/agent/running`。整个实例的 `runningSessionIds`、`awaitingInputSessionIds`、`subagentsActiveSessionIds` 必须全为空。共享实例上别人的工作也会阻塞启动；不读对话、不记录会话 ID，也不向已有会话发信。
 4. `web_busy` 表示占用；`web_unknown` 表示无法确认（如认证失败、旧版缺字段、断线或超时）。两者都延后，**不转 CLI，不扣次，不改预约和事件位置**。核对网页状态、版本和认证。`tick` 留待下次检查，`listen` 隔 2 秒重查，持续占用逐步退避到 60 秒，暂停或改配置会停止监听。预检独立限时 5 秒，不占会话时限。
-5. 明确空闲才向 `/api/agent/new` 提交项目目录和提示，新开会话并等待结果。预检和提交不是原子操作，不要并发手动启动。网页不接收运行器环境或 `YONDER_SESSION`，不能 `schedule` 或 `cancel`。首次连接被拒、空闲后提交前连接被拒或明确拒收才转用 `pi --no-session -p`，共用一次额度，CLI 可以预约。
+5. 如已绑定[私有初始信息](resident.md#私有初始信息)，预取后再查忙闲，投递时把 JSON 附在网页新会话的提示后。明确空闲才向 `/api/agent/new` 提交项目目录和提示，新开会话并等待结果。预检和提交不是原子操作，不要并发手动启动。网页不接收运行器环境或 `YONDER_SESSION`，不能 `schedule` 或 `cancel`。首次连接被拒、空闲后提交前连接被拒或明确拒收才转用 `pi --no-session -p`，共用一次额度，CLI 可以预约。
 6. **提交后断线、超时或响应不明确不再补投。** 暂停或超时只能终止本地等待，不能保证网页停止执行。先暂停调度，在网页核实并结束残留会话，检查公会原件和收据，再恢复。

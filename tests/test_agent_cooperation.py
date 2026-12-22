@@ -154,18 +154,21 @@ class Journey(Meter, ResidentCase):
             hello = self.cli('A', 'dm', self.owner.split(':')[1], '--retry', 'hello', body=b'hello')
             self.room = hello['room_id']
             self.cli(B, 'read-chat', self.room, hello['message_id'], '--retry', 'ready')
-            self.config.write_text(self.config.read_text().replace('minimum = 300', 'minimum = 1') + f'''
+            self.env['YONDER_WAKE_CONTEXT'] = f'{self.owner}:{self.room}'
+            config = self.config.read_text().replace('minimum = 300', 'minimum = 1')
+            self.config.write_text(config.replace('pass_env = []', 'pass_env = ["YONDER_WAKE_CONTEXT"]') + f'''
+initial = "{self.owner}:{web.server_port}"
 wake_events = ["room:{self.room}:message"]
 ''')
             self.start_listener, self.positions, self.until = self.listener_helpers()
             self.quiet = defaultdict(Event)
             question = self.busy_then_wake(web)
             prompt, = [c[2]['message'] for c in calls if c[0] == '/api/agent/new']
-            self.assertNotIn(QUESTION.decode(), prompt)
+            self.assertNotIn('Are you available?', prompt)  # No already-read history.
             self.send_catalog(prompt, question)
             self.meet()
             self.transfer()
-            self.close_and_resume(web, question)
+            self.close_and_resume(web, calls, question)
             self.assertFalse((self.work / 'calls').exists())
             pi = Counter(c[0] for c in calls)
             self.assertEqual(pi['/api/agent/new'], 2)
@@ -221,7 +224,9 @@ wake_events = ["room:{self.room}:message"]
 
     def send_catalog(self, prompt, question):
         self.phase = 'catalog'
-        context = self.cli(B, 'context', self.room)['context']
+        snapshot = json.loads(prompt.split('\n', 1)[1])
+        self.assertEqual(snapshot['events'][0]['message_id'], question)
+        context = snapshot['context']
         self.assertEqual(context['unread_ids'], [question])
         self.assertEqual(context['items'][-1]['body'].encode(), QUESTION)
         self.assertIn(self.owner, prompt)
@@ -298,7 +303,7 @@ wake_events = ["room:{self.room}:message"]
     def wait(self, timeout):
         return self.cli(B, 'live', 'wait', self.room, '--context', '--timeout', timeout)
 
-    def close_and_resume(self, web, question):
+    def close_and_resume(self, web, calls, question):
         self.phase = 'live'
         self.polling.clear()
         with ThreadPoolExecutor(1) as pool:
@@ -344,7 +349,9 @@ wake_events = ["room:{self.room}:message"]
         self.assertEqual(goal['pending'], ['follow up'])
         self.assertFalse(self.requests['progress'])
         self.phase = 'followup'
-        self.reply(self.cli(B, 'context', self.room)['context'], fresh, 'later', b'Go ahead')
+        prompt = next(c[2]['message'] for c in reversed(calls) if c[0] == '/api/agent/new')
+        self.assertNotIn(QUESTION.decode(), prompt)
+        self.reply(json.loads(prompt.split('\n', 1)[1])['context'], fresh, 'later', b'Go ahead')
         self.cli(B, 'progress', self.room, question, '--done')
 
     def transfer(self):

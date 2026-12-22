@@ -72,6 +72,12 @@ def probe(port):
 def deliver(port, message):
     # Direct loopback only: no proxy, redirects or automatic POST retries.
     auth = headers()
+    # Read without advancing stdin: explicit CLI fallback uses the same snapshot.
+    size = os.fstat(0).st_size
+    if size:
+        if 'Authorization' not in auth:
+            raise ValueError('private pi-web delivery requires authentication')
+        message += '\n' + os.pread(0, size, 0).decode('utf8')
     body = json.dumps(dict(cwd=os.getcwd(), type='prompt', message=message)).encode('utf8')
     with closing(HTTPConnection('127.0.0.1', port, timeout=None)) as web:
         try:

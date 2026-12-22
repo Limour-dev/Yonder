@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [355 · 原野：醒来直接读到来信，启动失败可接回事件](355-wilderness-wake.md)
 - [354 · 原野：222 字符的 Skill 和不再逐项审批的唤醒](354-wilderness-card.md)
 - [353 · 原野：35 次主动调用、无委托的 v90 样例与十三篇种子](353-wilderness-baseline.md)
 - [352 · 原野：从黎曼猜想开始的一段公会生活](352-wilderness-life.md)

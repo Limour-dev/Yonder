@@ -61,23 +61,23 @@ def listen(paths, db, cfg, stopping, *, tick):
                 return None
             if seconds and reply.get('initialized'):
                 print('new listener positions; recheck originals for earlier changes', flush=True)
-            if matches(reply['events'], states):
-                return commits[0]
+            if events := [e for e in reply['events'] if matches([e], states)]:
+                return commits[0], events
             for commit in commits:
                 commit()
             return None
 
         backoff = 2
         while not cancelled():
-            acknowledge = poll(10)
-            if acknowledge:
+            batch = poll(10)
+            if batch:
                 with (root / 'clock.lock').open('a') as lock:
                     try:
                         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     except BlockingIOError:
                         result = 'busy'
                     else:
-                        result = tick(paths, db, cfg, cancelled, acknowledge=acknowledge, refresh=poll)
+                        result = tick(paths, db, cfg, cancelled, acknowledge=batch[0], refresh=poll)
             if cancelled():
                 break
             if status == 429 or 500 <= status < 600:
@@ -88,7 +88,7 @@ def listen(paths, db, cfg, stopping, *, tick):
             if status != 200:
                 raise ValueError('listener refused; recheck access and originals before reset-events')
             retry = 1
-            if not acknowledge:
+            if not batch:
                 backoff = 2
                 continue
             if result in ('web_busy', 'web_unknown'):

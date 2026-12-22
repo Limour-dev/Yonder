@@ -24,6 +24,16 @@ from yonder.transport import TransportError, parse_origin
 CLI = [sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py', 'resident']
 FAKE = '''import json, os, sys, time
 from pathlib import Path
+data = sys.stdin.buffer.read()
+if data:
+    assert os.fstat(0).st_nlink == 0
+    if sys.argv[-1] == '-':
+        prompt, data = data.split(b'\\n', 1)
+        assert '定时唤醒' in prompt.decode()
+    snapshot = json.loads(data)
+    if Path('expected').exists():
+        assert snapshot == json.loads(Path('expected').read_text())
+    Path('initial-received').touch()
 with open('calls', 'a') as f:
     print(json.dumps([sys.argv[1:], os.getenv('YONDER_KEY'), os.getenv('YONDER_MEMORY_KEY'),
                       os.getenv('UNRELATED'), os.getenv('EXAMPLE')]), file=f)
@@ -200,6 +210,36 @@ class ResidentCase(ClientCase):
 
 
 class PiWeb(ResidentCase):
+    def test_private_web_requires_binding_and_fallback_keeps_stdin(self):
+        with self.pi_web() as (server, calls):
+            root = self.home.parent
+            self.cli('pi-web user', 'memory-keygen', root / 'memory.key')
+            self.cli('pi-web user', 'remember', root / 'retry', '--kind', 'wake', body=b'private-letter')
+            self.cli('pi-web user', 'remember', root / 'story', body=b'private-story')
+            self.invoke('resume')
+            self.assertEqual(self.invoke('tick'), 'ok')
+            self.assertNotIn('private-', calls[-1][2]['message'])
+            base = self.config.read_text()
+            self.set_clock(started=0, due=0)
+            for binding in ('stdin', self.owner + ':0', self.owner + ':65536', 'wrong:' + str(server.server_port)):
+                self.config.write_text(base + f'initial = "{binding}"')
+                self.invoke('check', ok=False)
+            self.config.write_text(base + f'initial = "{self.owner}:{server.server_port}"')
+            self.invoke('check')
+            server.running = (200, server.idle | {'runningSessionIds': ['busy']})
+            self.assertEqual(self.invoke('tick'), 'web_busy')
+            server.running = (200, server.idle)
+            expected = {'owner': self.owner, 'letter': 'private-letter'}
+            (self.work / 'expected').write_text(json.dumps(expected))
+            server.result = (400, {'accepted': False})
+            self.assertEqual(self.invoke('tick'), 'ok')
+            self.assertEqual(json.loads(calls[-1][2]['message'].split('\n', 1)[1]), expected)
+            self.assertTrue((self.work / 'initial-received').exists())
+            self.assertNotIn('private-', self.prompts()[0])
+            self.assertNotIn(b'private-', (self.home / 'clock.db').read_bytes())
+            (self.home / 'pi-web.password').unlink()
+            self.invoke('check', ok=False)
+
     def test_pi_web_prefers_new_turn_only_when_waking(self):
         with self.pi_web() as (_, calls):
             self.invoke('check')
@@ -421,6 +461,31 @@ class PiWeb(ResidentCase):
 
 
 class Listener(ResidentCase):
+    def test_definite_launch_error_can_resume_after_restart(self):
+        self.config.write_text(self.config.read_text() + 'wake_events = ["public:message"]')
+        self.set_clock(paused=0, due=int(time.time()) + 3600)
+        start, saved, until = self.listener_helpers()
+        exe = self.base / 'pi'
+        good = exe.read_bytes()
+        exe.write_bytes(b'#!/no/such/interpreter\n')
+        proc = start()
+        until(saved)
+        before = saved()
+        sent = self.cli('A', 'chat', '--key', 'ping', body=b'private-example')
+        self.assertIn(b'launch_error', proc.communicate(timeout=7)[0])
+        self.assertEqual(saved(), before)
+        self.assertEqual(self.status()['used'], 1)
+        exe.write_bytes(good)
+        self.set_clock(started=0)
+        proc = start()
+        until(lambda: self.status()['result'] == 'ok')
+        self.assertEqual(saved()['public']['after'], sent['message_id'])
+        self.assertEqual(self.status()['used'], 2)
+        self.assertNotIn('private-example', self.prompts()[0])
+        proc.terminate()
+        self.cli('A', 'chat', '--key', 'end', body=b'end')
+        proc.communicate(timeout=4)
+
     def test_event_position_and_charge_roll_back_together(self):
         self.set_clock(paused=0, due=int(time.time()) + 3600)
         db = sqlite3.connect(self.home / 'clock.db')
@@ -820,6 +885,7 @@ class Predicate(ResidentCase):
 from pathlib import Path
 assert len(sys.argv) == 1 and Path(os.environ['YONDER_KEY']).is_file()
 assert not {'EXAMPLE', 'YONDER_MEMORY_KEY', 'UNRELATED', 'YONDER_SESSION'} & os.environ.keys()
+assert not sys.stdin.buffer.read()
 with open('checks', 'a') as f:
     print('checked', file=f)
 print('private error', file=sys.stderr)
@@ -828,6 +894,10 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         (self.work / 'request').write_text('900')
         self.invoke('check')
         self.invoke('resume')
+        self.invoke('tick', ok=False)  # Explicit memory grant, key not provisioned yet.
+        self.assertEqual(self.status()['used_today'], 0)
+        self.assertFalse((self.work / 'calls').exists())
+        self.cli('pi user', 'memory-keygen', self.env['YONDER_MEMORY_KEY'])
         self.assertEqual(self.invoke('tick'), 'ok')  # first scheduled wake, no predicate
         self.assertEqual(self.invoke('tick'), 'idle')  # minimum
         checks = self.home / 'checks'
@@ -880,7 +950,7 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         self.addCleanup(db.close)
         db.row_factory = sqlite3.Row
         paths = resident.MemberPaths.select(None, self.env['YONDER_KEY'])
-        with patch.dict(os.environ, self.env), patch.object(time, 'time', side_effect=[due - 1, due - 1, due, due]):
+        with patch.dict(os.environ, self.env), patch.object(time, 'time', side_effect=[due - 1, due - 1, due, due, due]):
             self.assertEqual(resident.tick(paths, db, settings.config(self.home), lambda: False), 'ok')
         self.set_clock(started=0)
         self.assertEqual(self.invoke('tick'), 'ok')
@@ -917,6 +987,31 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
 
 
 class Resident(ResidentCase):
+    def test_prefetch_rechecks_owner_pause_and_consumed_events_before_charge(self):
+        db = sqlite3.connect(self.home / 'clock.db')
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        paths = resident.MemberPaths.select(None, self.env['YONDER_KEY'])
+        self.set_clock(paused=0)
+        cfg = settings.config(self.home)
+
+        def pause_resume(*args):
+            self.invoke('pause')
+            self.invoke('resume')
+            return {'letter': 'private-letter'}
+
+        replies = [json.dumps(self.cli('pi user', 'me')), json.dumps(self.cli('A', 'wake'))]
+        with patch.dict(os.environ, self.env):
+            with patch.object(resident.harness, 'prefetch', side_effect=pause_resume):
+                self.assertEqual(resident.tick(paths, db, cfg, lambda: False), 'idle')
+            with patch.object(resident.harness, 'client_output', side_effect=replies):
+                with self.assertRaisesRegex(ValueError, 'owner mismatch'):
+                    resident.tick(paths, db, cfg, lambda: False)
+            self.assertEqual(resident.tick(paths, db, cfg, lambda: False, acknowledge=self.fail,
+                                           refresh=lambda: None), 'idle')
+        self.assertEqual(self.status()['used'], 0)
+        self.assertFalse((self.work / 'calls').exists())
+
     def test_presets_and_environment(self):
         for harness, flags in [('pi', ['--no-session', '-p']), ('agy', ['-p']),
                                ('codex', ['exec', '--ephemeral', '--skip-git-repo-check'])]:
@@ -932,8 +1027,9 @@ class Resident(ResidentCase):
                 self.assertEqual(self.invoke('tick'), 'idle')
                 args, key, memory, unrelated, example = json.loads((self.work / 'calls').read_text())
                 self.assertEqual(args[:-1], flags)
-                self.assertEqual(args[-1], f'Yonder · 定时唤醒 · {settings.SKILL}/SKILL.md'
-                                            ' · resident schedule 300–3599 秒 / resident cancel')
+                public = f'Yonder · 定时唤醒 · {settings.SKILL}/SKILL.md · resident schedule 300–3599 秒 / resident cancel'
+                self.assertEqual(args[-1], '-' if harness == 'codex' else public)
+                self.assertEqual((self.work / 'initial-received').exists(), harness != 'agy')
                 self.assertEqual(key, self.env['YONDER_KEY'])
                 self.assertEqual((memory, unrelated, example), (None, None, 'passed'))
                 self.assertEqual(self.status()['used'], 1)
@@ -1347,20 +1443,21 @@ skill = [sys.executable, '-I', '-B', Path(os.environ['SKILL']) / 'scripts/run.py
 assert os.environ['YONDER_AUTO_INSTALL'] == '0'
 with open('prompts', 'a') as f:
     print(sys.argv[-1], file=f)
-wake = json.loads(subprocess.check_output([*skill, 'wake']))
-letter = wake['private_memory'].get('letter')
+wake = json.load(sys.stdin)
+letter = wake.get('letter')
 if not letter:
     retry = Path(os.environ['YONDER_HOME']) / 'retry.sealed'
     subprocess.run([*skill, 'remember', retry, '--kind', 'wake'], input=b'synthetic', check=True)
     subprocess.run([*skill[:-1], 'resident', 'schedule', '1'], check=True)
-elif letter['body'] == 'synthetic':
-    Path('seen').write_text(wake['member_id'])
+elif letter == 'synthetic':
+    Path('seen').write_text(wake['owner'].split(':')[1])
 ''')
         command = json.dumps([sys.executable, '-I', str(probe)])
         cfg = (home / 'resident.toml').read_text().replace('["pi", "--no-session", "-p"]', command)
         cfg = cfg.replace('minimum = 300', 'minimum = 1')
         cfg = cfg.replace('pass_env = ["YONDER_PORT"]',
                           'pass_env = ["YONDER_PORT", "YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]')
+        cfg += 'initial = "stdin"\n'
         (home / 'resident.toml').write_text(cfg)
         run('resume')
         self.assertEqual(run('tick'), 'ok')

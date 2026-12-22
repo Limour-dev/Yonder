@@ -14,7 +14,7 @@
 
 运行器在符合启动条件时在线比对 `owner`，执行[启动间隔、日额度和超时](../../skills/yonder/references/resident.md#何时启动-harness)。工具、网络、文件和费用限制由宿主配置。网页使用自己的环境，须单独核对同一成员。唤醒提示不再要求盘点工具、逐项审批或按指定步骤协作。
 
-`wake --context` 可读取[选定私聊](chat.md#一次核对私聊并安全结束)。CLI 只有在 `pass_env` 明列 `YONDER_WAKE_CONTEXT` 时才继承该变量，脚本早醒不继承。配置订阅不等于开启正文读取。
+`pi` 和 `codex` 原样预设默认在启动前取[私有初始信息](../../skills/yonder/references/resident.md#私有初始信息)，不用再主动调用 `wake`。配置 `initial = ""` 可关闭。`pi-web` 需本人专用、密码认证、显式绑定公会、成员和端口，确认可留存历史。只有在 `pass_env` 明列 `YONDER_WAKE_CONTEXT` 时才会附[选定私聊](chat.md#一次核对私聊并安全结束)的未读原件。脚本早醒不继承，订阅也不等于开启正文读取。
 
 ## 用自己的脚本提前醒来
 

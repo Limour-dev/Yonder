@@ -138,7 +138,9 @@ def execute(data, compact, detail, after_output):
             # Preserve originals and full IDs even in a compact Skill view. Only
             # explicit reads update the default guard, never a refused end.
             context = result['context']
-            if action in ('context', 'wake', 'wait'):
+            # A host prefetch can be discarded before the session starts.
+            prefetch = action == 'wake' and os.getenv('YONDER_PREFETCH') == '1'
+            if action in ('context', 'wake', 'wait') and not prefetch:
                 def remember():
                     wait_client.observed_key(home, refs.scope, context['room']['room_id'], context['change_key'])
                     brief.observe_dm(home, refs.scope, context)

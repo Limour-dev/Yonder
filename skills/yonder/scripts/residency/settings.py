@@ -20,6 +20,8 @@ format = 2
 command = {command}
 owner = {owner}
 workspace = {workspace}
+# Private snapshot: pi/codex default to stdin. Other commands require opt-in.
+# initial = "stdin"  # pi-web instead requires "GUILD_ID:MEMBER_ID:PORT" and a password.
 interval = 3600
 minimum = 300
 # Session timeout in seconds: 0 waits for completion or host cancellation.
@@ -101,8 +103,10 @@ def config(root):
     cfg.setdefault('check_timeout', 15)
     cfg.setdefault('repeat_after', 0)
     cfg.setdefault('wake_events', [])
+    stdin = cfg.get('command') in (PRESETS['pi'], PRESETS['codex'])
+    cfg.setdefault('initial', 'stdin' if stdin else '')
     if cfg.keys() != {'format', 'owner', 'workspace', 'command', 'interval', 'minimum', 'timeout', 'daily_limit',
-                      'pass_env', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events'}:
+                      'initial', 'pass_env', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events'}:
         raise ValueError('check resident.toml fields')
     if not isinstance(cfg['owner'], str) or not re.fullmatch('[0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}', cfg['owner']):
         raise ValueError('expected owner = "guild_id:member_id" from --full me')
@@ -114,5 +118,11 @@ def config(root):
             raise ValueError(f'invalid {key}: expected string array')
     if not cfg['command'] or any(not name.isidentifier() for name in cfg['pass_env']):
         raise ValueError('check command and pass_env')
+    initial = cfg['initial']
+    if cfg['command'] == 'pi-web':
+        if not isinstance(initial, str) or (initial and not re.fullmatch(cfg['owner'] + r':[1-9][0-9]{0,4}', initial)):
+            raise ValueError('pi-web initial requires the same guild_id:member_id and port')
+    elif initial not in ('', 'stdin'):
+        raise ValueError('use initial = "stdin" or an empty string')
     subscriptions(cfg['wake_events'])
     return cfg

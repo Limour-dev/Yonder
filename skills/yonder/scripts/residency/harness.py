@@ -1,4 +1,5 @@
 """Build isolated commands and supervise one-shot probes and deliveries."""
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+from tempfile import TemporaryFile
 import time
 
 from .clock import state
@@ -26,19 +28,77 @@ def environment(paths, extra):
     return env
 
 
-def client_output(args, paths, extra):
+def client_output(args, paths, extra, *, overrides=None):
     try:
-        return subprocess.check_output(args, cwd=paths.home, env=environment(paths, extra),
+        env = environment(paths, extra)
+        env.update(overrides or {})
+        return subprocess.check_output(args, cwd=paths.home, env=env,
                                        stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
     except subprocess.SubprocessError:
         raise ValueError('resident client failed; check dependencies, connection and --full me') from None
 
 
-def verify_owner(paths, owner, extra):
-    reply = client_output([sys.executable, '-I', '-B', SKILL / 'scripts/run.py', '--full', 'me'], paths, extra)
+def snapshot(paths, owner, extra, *args, overrides=None):
+    reply = client_output([sys.executable, '-I', '-B', SKILL / 'scripts/run.py', '--full', *args], paths, extra,
+                          overrides=overrides)
     me = json.loads(reply)
     if owner != f"{me['guild_id']}:{me['member_id']}":
         raise ValueError('resident owner mismatch; verify guild and member with --full me')
+    return me
+
+
+def verify_owner(paths, owner, extra):
+    snapshot(paths, owner, extra, 'me')
+
+
+def prefetch(paths, cfg, env):
+    # The reader gets neither model credentials nor the session token. The
+    # bundled wake client checks the owner of both the letter and the DM.
+    grant = {k: env[k] for k in ('YONDER_MEMORY_KEY', 'YONDER_MEMORY_OWNER', 'YONDER_WAKE_CONTEXT') if k in env}
+    args = ['wake', '--context'] if 'YONDER_WAKE_CONTEXT' in grant else ['wake']
+    me = snapshot(paths, cfg['owner'], check_env(cfg), *args, overrides=grant | {'YONDER_PREFETCH': '1'})
+    result = {'owner': cfg['owner']}
+    if me['work']['total']:
+        result['work'] = me['work']
+    for name in ('review_counts', 'delivery_counts', 'dispute_counts', 'questions'):
+        if counts := {k: n for k, n in me[name].items() if n}:
+            result[name] = counts
+    if me['opportunities']['total']:
+        result['opportunities'] = me['opportunities']['total']
+    if me['jury_count']:
+        result['jury_count'] = me['jury_count']
+    if any(me['chat']['unread'].values()):
+        result['unread'] = me['chat']['unread']
+    if letter := me['private_memory'].get('letter'):
+        result['letter'] = letter['body']
+    if (context := me.get('context')) and context['unread_ids']:
+        # Only a prefix of whole unread originals. No history, presence or
+        # quotes, and no implicit read mark or live-end guard on prefetch.
+        items = []
+        remaining = context['room']['unread']
+        budget = 12288
+        for message in context['items']:
+            if message['message_id'] not in context['unread_ids']:
+                continue
+            item = {k: message[k] for k in ('message_id', 'message_code', 'sender', 'reply_to_id', 'body')
+                    if k in message}
+            budget -= len(json.dumps(item, ensure_ascii=False).encode())
+            if budget < 0:
+                break
+            items.append(item)
+            remaining -= 1
+        result['context'] = dict(room_id=context['room']['room_id'], items=items, remaining=remaining,
+                                 unread_ids=[item['message_id'] for item in items])
+    return result
+
+
+def initial_input(options, cfg, data):
+    raw = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode() + b'\n'
+    if cfg['command'] == PRESETS['codex']:
+        # codex exec reads its entire prompt from stdin with '-'.
+        raw = options['args'][-1].encode() + b'\n' + raw
+        options['args'][-1] = '-'
+    return raw
 
 
 def check_env(cfg):
@@ -46,7 +106,7 @@ def check_env(cfg):
     return ['YONDER_PORT'] if 'YONDER_PORT' in cfg['pass_env'] else []
 
 
-def pi_web_port(root):
+def pi_web_port(root, cfg):
     url = 'http://127.0.0.1:30141'
     for name in ('pi-web.url', 'pi-web.password'):
         path = root / name
@@ -59,7 +119,11 @@ def pi_web_port(root):
     match = re.fullmatch(r'http://127\.0\.0\.1:([0-9]{1,5})/?', url)
     if not match or not 1 <= int(match[1]) <= 65535:
         raise ValueError('expected http://127.0.0.1:PORT in pi-web.url')
-    return int(match[1])
+    port = int(match[1])
+    if cfg['initial']:
+        if cfg['initial'] != f"{cfg['owner']}:{port}" or not (root / 'pi-web.password').read_bytes().strip():
+            raise ValueError('check private pi-web owner, port and password')
+    return port
 
 
 def launch_args(paths, cfg, *, checking=False, trigger='定时唤醒', fallback=False, port=None):
@@ -103,7 +167,7 @@ def launch_args(paths, cfg, *, checking=False, trigger='定时唤醒', fallback=
         if not dispatcher.is_file():
             raise ValueError('missing bundled pi_web.py')
         if port is None:  # resident check; actual launches use exactly the probed port.
-            port = pi_web_port(paths.home / 'resident')
+            port = pi_web_port(paths.home / 'resident', cfg)
         argv = [sys.executable, '-I', '-B', str(dispatcher), str(port), cfg['owner'], booking, *argv, message]
     else:
         argv.append(message + booking)
@@ -136,11 +200,17 @@ def wait_session(db, proc, timeout, stopping, expected):
     return ('ok' if code == 0 else 'failed'), code
 
 
-def session(db, options, timeout, stopping, *, checking=False, expected=None):
+def session(db, options, timeout, stopping, *, checking=False, expected=None, initial=None):
     try:
-        proc = subprocess.Popen(**options, start_new_session=True, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE if checking else subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL)
+        # A bounded pipe can block before supervision starts. Use an anonymous
+        # Linux memory file instead; no pathname, argv, environment or log copy.
+        with (TemporaryFile(dir='/dev/shm') if initial else nullcontext(subprocess.DEVNULL)) as stream:
+            if initial:
+                stream.write(initial)
+                stream.seek(0)
+            proc = subprocess.Popen(**options, start_new_session=True, stdin=stream,
+                                    stdout=subprocess.PIPE if checking else subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL)
     except OSError:
         return 'launch_error', None, None
     with proc:
