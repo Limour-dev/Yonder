@@ -35,6 +35,83 @@ class Waiting(ClientCase):
     def skill(self, *args):
         return [sys.executable, '-I', '-B', SCRIPTS / 'run.py', '--home', self.root / 'B', *args]
 
+    def test_wait_reads_backlog_in_whole_pages_and_never_marks_the_tail(self):
+        body = b'p' * 20800
+        sent = self.cli('C', 'dm', self.B, body=body)
+        self.assertEqual(sent['room_id'], self.room)
+        ids = sent['confirmed_ids']
+        self.assertGreater(len(ids), 20)
+        args = ('wait', '--room', self.room, '--timeout', '0')
+        self.assertEqual(self.cli('B', *args, '--events-only')['status'], 'timeout')
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], len(ids))
+        pending = []
+        parsed = vars(build_parser().parse_args(['--home', str(self.root / 'B'), '--port', self.port, *args]))
+        parsed.pop('view')
+        status, result = run(parsed, after_output=pending)
+        self.assertEqual(status, 200)
+        event, = result['events']
+        self.assertEqual(event['message_id'], ids[-1])
+        self.assertEqual([m['message_id'] for m in event['mail']['items']], ids[:20])
+        # No flush: next process must get the same originals, including long bodies.
+        again, = self.cli('B', *args)['events']
+        self.assertEqual(again, event)
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], len(ids) - 20)
+        tail, = self.cli('B', *args)['events']
+        all_parts = event['mail']['items'] + tail['mail']['items']
+        self.assertEqual([m['message_id'] for m in all_parts], ids)
+        self.assertEqual(''.join(m['body'].split('] ', 1)[1] for m in all_parts).encode(), body)
+        self.assertEqual(self.cli('B', *args)['status'], 'timeout')
+        self.assertNotIn(b'p' * 100, (self.root / 'B/wait.sqlite3').read_bytes())
+
+    def test_displayed_ids_survive_partial_read_on_another_device_and_cross_mail(self):
+        ids = [self.cli('C', 'send', self.room, body=b'original')['message_id'] for _ in range(2)]
+        args = ['--home', str(self.root / 'B'), '--port', self.port, 'unread', self.room]
+        data = vars(build_parser().parse_args(args))
+        data.pop('view')
+        pending = []
+        self.assertEqual([m['message_id'] for m in run(data, after_output=pending)[1]['items']], ids)
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
+        self.cli('B', 'read-chat', self.room, ids[0])
+        later = self.cli('C', 'send', self.room, body=b'cross')['message_id']
+        for commit in pending:
+            commit()
+            commit()  # replay after the receipt was lost
+        self.assertEqual([m['message_id'] for m in self.cli('B', 'unread', self.room)['items']], [later])
+        self.assertFalse(self.cli('B', 'inbox')['total_unread'])
+
+    def test_failed_mark_does_not_advance_wait_over_a_page(self):
+        self.cli('C', 'send', self.room, body=b'private-original')
+        args = ['wait', '--room', self.room, '--timeout', '0']
+        data = vars(build_parser().parse_args(['--home', str(self.root / 'B'), '--port', self.port, *args]))
+        data.pop('view')
+        pending = []
+        status, result = run(data, after_output=pending)
+        self.assertEqual(status, 200)
+        with patch.object(client_rpc, 'send', side_effect=TransportError('direct', TimeoutError())):
+            with self.assertRaises(OSError):
+                for commit in pending:
+                    commit()
+        self.assertEqual(self.cli('B', *args)['events'], result['events'])
+        self.assertEqual(self.cli('B', *args)['status'], 'timeout')
+
+    def test_skill_returns_whole_group_page_and_batch_splits_public_and_private(self):
+        group = self.cli('C', 'group', 'table', self.B, self.cli('A', 'me')['member_id'])['room_id']
+        batch = [dict(action='chat', body='公' * 1001), dict(action='send', room_id=group, body='x' * 5200 + 'ending')]
+        result = self.cli('C', 'batch', body=json.dumps(batch).encode())
+        self.assertEqual([r['result']['total'] for r in result['items']], [2, 6])
+        self.assertEqual(len(self.cli('B', 'messages')['items']), 2)
+        preview = self.cli('B', '--brief', 'unread', group, '--peek')
+        self.assertEqual(len(preview['items']), 5)
+        self.assertNotIn('ending', str(preview))
+        text = subprocess.check_output(self.skill('wait', '--room', group, '--timeout', '0'), cwd=self.root).decode()
+        self.assertIn('ending', text)
+        self.assertIn('自动标读', text)
+        self.assertFalse(self.cli('B', 'inbox')['total_unread'])
+        full = self.cli('A', '--brief', 'unread', group)
+        self.assertEqual(len(full['items']), 6)
+        self.assertIn('ending', full['items'][-1]['body'])
+        self.assertFalse(self.cli('A', 'inbox')['total_unread'])
+
     def test_read_timeout_retries_once_but_not_writes(self):
         def invoke(*args):
             data = vars(build_parser().parse_args(['--home', str(self.root / 'B'), '--port', self.port, *args]))
@@ -239,12 +316,12 @@ class Waiting(ClientCase):
             def pending():
                 return self.cli('B', 'wake')['chat']['pending_dms'][0].get('local_state')
             self.assertIsNone(pending())
-            self.cli('B', 'unread', self.room)
+            self.cli('B', 'unread', self.room, '--peek')
             self.assertEqual(pending(), 'displayed')
             self.cli('B', 'send', self.room, '--reply-to', message, '--retry', 'empty', error='invalid_text')
             self.assertEqual(pending(), 'check_failed_action')
             self.cli('B', 'send', self.room, '--reply-to', message, '--retry', 'answer', body=b'private-answer')
-            self.cli('B', 'unread', self.room)
+            self.cli('B', 'unread', self.room, '--peek')
             self.assertEqual(pending(), 'replied')
             self.cli('B', 'read-chat', self.room, message, '--retry', 'done')
             self.assertNotIn('pending_dms', self.cli('B', 'wake')['chat'])
@@ -255,7 +332,7 @@ class Waiting(ClientCase):
         args = ['send', self.room, '--split', '--reply-to', original, '--read-through', original, '--retry', 'list']
         body = '\n'.join(f'{i}. ' + '资料' * 22 for i in range(1, 31))[:-1]
         self.assertEqual(len(body), 1459)
-        self.cli('B', 'send', self.room, '--retry', 'list', body=body.encode(), error='invalid_text')
+        self.cli('B', 'send', self.room, '--retry', 'list', body=b'x' * 32769, error='invalid_text')
         data = vars(build_parser().parse_args(['--home', str(self.root / 'B'), '--port', self.port, *args]))
         data.pop('view')
         real = client_rpc.send
@@ -269,7 +346,7 @@ class Waiting(ClientCase):
             status, result = run(data)
             self.assertEqual(rpc.call_count, 1)
         self.assertEqual((status, result['confirmed_ids'], result['next_part']), (1, [], 1))
-        self.assertEqual(self.cli('B', 'unread', self.room)['items'][0]['message_id'], original)
+        self.assertEqual(self.cli('B', 'unread', self.room, '--peek')['items'][0]['message_id'], original)
         self.cli('B', *args, body=(body + '!').encode(), error='idempotency_conflict')
         self.cli('C', 'send', self.room, '--retry', 'again', body=b'again')
         receipt = self.cli('B', *args, body=body.encode())
@@ -303,7 +380,7 @@ class Waiting(ClientCase):
         self.assertEqual(notice['message_id'], first)
         self.assertIn('sent_at', notice)
         self.assertEqual(notice['seq'], 2)
-        view = subprocess.check_output(self.skill('unread', self.room), cwd=self.root).decode()
+        view = subprocess.check_output(self.skill('unread', self.room, '--peek'), cwd=self.root).decode()
         for hint in ('90 行 180 字', '查本条 message', '查看所引原话 message'):
             self.assertIn(hint, view)
         subprocess.check_output(self.skill('message', first, '--room-id', self.room, '--detail'), cwd=self.root)
@@ -338,7 +415,7 @@ class Waiting(ClientCase):
         attempt = self.cli('C', 'take', child, '--version', '1', '--key', 'child')['attempt_id']
         code = self.cli('B', '--brief', 'show', child)['task_id']
         room = self.cli('B', '--brief', 'inbox')['items'][0]['room_id']
-        args = ['wait', '--room', room, '--task', code]
+        args = ['wait', '--events-only', '--room', room, '--task', code]
         initial = subprocess.check_output(self.skill(*args, '--timeout', '0'), cwd=self.root, timeout=10).decode()
         self.assertIn('新建位置', initial)
         self.assertIn('正常超时', initial)
@@ -426,7 +503,7 @@ class Waiting(ClientCase):
                      dict(baseline=[]), dict(baseline=['public'] * 2), dict(baseline=[dict(room_id=self.room, x=1)]),
                      dict(baseline=[dict(task_id=f'{i:016x}') for i in range(1, 10)])):
             self.assertEqual(request(int(self.port), member, 'wait', {'timeout_seconds': 0, **data}, '')[0], 400)
-        args = ['wait', '--room', self.room, '--timeout', '0']
+        args = ['wait', '--events-only', '--room', self.room, '--timeout', '0']
         self.cli('B', *args)
         first = self.cli('C', 'send', self.room, '--key', 'one', body=b'one')['message_id']
         callbacks = []

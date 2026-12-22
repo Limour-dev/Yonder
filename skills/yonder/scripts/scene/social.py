@@ -153,7 +153,9 @@ def conversation(action, r):
     if pending and items:
         if r.get('more') or place['unread'] > len(items):
             yield '  后面还有未读。'
-        if not excerpt:
+        if r.get('auto_read'):
+            yield '  输出成功后自动标读本页。'
+        elif not excerpt:
             ids = ' '.join(item['message_id'] for item in items)
             yield f'读完标读 read-chat {code} {ids} --key KEY'
             yield f'或回复并标读 send {code} --read-through {ids} --retry KEY'
@@ -162,7 +164,7 @@ def conversation(action, r):
     elif place['unread']:
         yield '从未读开始 unread ' + code
     reply = '回信' if dm else '向全组接话'
-    yield f'{reply} send {code} --key KEY　回信箱 inbox'
+    yield f'{reply} send {code}　回信箱 inbox'
     if not dm:
         yield f'看本群提案 polls {code}　发起议事 help open-poll'
     elif items:

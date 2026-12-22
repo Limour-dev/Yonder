@@ -61,7 +61,7 @@ chatTest('Voluntary DM availability and private invitations across Web and CLI',
   assert.ok(!status().peer_visible_until);
   await click('[data-live=leave]');
   assert.equal(status().meeting.state, 'ended');
-  assert.equal(cli(['unread', room_id]).items.length, 1);
+  assert.equal(cli(['unread', '--peek', room_id]).items.length, 1);
   const ask = cli(['send', room_id, '--retry', 'ask'], 'question');
   peer(['send', room_id, '--reply-to', ask.message_id, '--retry', 'answer'], 'reply');
   await click('#checkPresence');
@@ -94,24 +94,24 @@ chatTest('Live chat: CLI and Web exchange public, private and group replies with
   peer(['send', dm.room_id, '--key', 'late'], 'late');
   await expect(`bodies() === 'private|late'`);
   await check(`q('ack').textContent.includes('1 条') && q('talk').textContent.includes('2 未读')`);
-  assert.equal(cli(['unread', dm.room_id]).items.length, 2);
+  assert.equal(cli(['unread', '--peek', dm.room_id]).items.length, 2);
   await click('#ack');
   await check(`bodies() === 'late' && q('ack').textContent.includes('1 条')`);
   await click('#latest');
   await evaluate(`q('chatBody').value = 'private reply'`);
   await click('#sendMessage');
-  assert.equal(peer(['unread', dm.room_id]).items[0].body, 'private reply');
+  assert.equal(peer(['unread', '--peek', dm.room_id]).items[0].body, 'private reply');
   peer(['send', dm.room_id, '--key', 'later'], 'later');
   await expect(`bodies() === 'later|private reply|late|private'`);
   await check(`!visible('ack')`);
-  assert.equal(cli(['unread', dm.room_id]).items.length, 2);
+  assert.equal(cli(['unread', '--peek', dm.room_id]).items.length, 2);
 
   await click('#inbox button');
   peer(['send', group.room_id, '--key', 'hello'], 'group');
   await expect(`bodies() === 'group'`);
   await evaluate(`q('chatBody').value = 'group reply'`);
   await click('#sendMessage');
-  assert.equal(peer(['unread', group.room_id]).items[0].body, 'group reply');
+  assert.equal(peer(['unread', '--peek', group.room_id]).items[0].body, 'group reply');
   assert.equal(cli(['inbox']).total_unread, 3);
 });
 

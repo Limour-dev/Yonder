@@ -58,7 +58,7 @@ def validate(action, data, key):
             fields['attempt_id'] = 16
         if action == 'send' and 'message_ids' in data:
             fields['message_ids'] = list
-        if action == 'send' and 'split_hash' in data:
+        if 'split_hash' in data:
             # Included in the event request digest, never in the message or receipt.
             fields['split_hash'] = 64
         if 'reply_to_id' in data:

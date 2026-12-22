@@ -75,9 +75,9 @@ class Handbook(MeteredClientCase):
         return sample, team, correction
 
     def history_after_reading(self, sample, correction):
-        received = self.cli('C', 'unread', sample)['items']
+        received = self.cli('C', 'unread', sample, '--peek')['items']
         self.cli('C', 'read-chat', sample, *(m['message_id'] for m in received), '--key', 'read')
-        self.assertEqual(self.cli('C', 'unread', sample)['items'], [])
+        self.assertEqual(self.cli('C', 'unread', sample, '--peek')['items'], [])
         reply = self.cli('C', 'messages', sample)['items'][0]
         original = self.cli('C', 'message', reply['reply_to_id'], '--room-id', sample)
         self.assertEqual(original['message_id'], correction)
@@ -255,7 +255,7 @@ class Handbook(MeteredClientCase):
                         '--key', 'question', body='比较标读前后，保留未知条件。'.encode())['work_id']
 
         # Finish both trials before publishing either. No contract or work claim is needed.
-        first, reply = self.cli('B', 'unread', sample)['items']
+        first, reply = self.cli('B', 'unread', sample, '--peek')['items']
         self.assertEqual((first['body'], reply['reply_to_id']), ('第 7 页', first['message_id']))
         unread = dict(title='从未读找更正', hypothesis='有未读就够了', method='unread',
                       conditions='CLI 两条均未读', observations=f"未读首条是{first['body']}",
@@ -291,7 +291,7 @@ class Handbook(MeteredClientCase):
                              (ids['F'], finding, 'firsthand'))
             self.assertIn(condition, review['conditions'])
             self.assertIn(observation, review['observations'])
-        self.assertEqual(self.cli('B', 'unread', sample)['items'], [first, reply])
+        self.assertEqual(self.cli('B', 'unread', sample, '--peek')['items'], [first, reply])
         self.cli('D', 'experiment-reviews', space, hit['experiment_id'], error='not_found')
         self.revisit_question(space, work, ids['D'], history)
 
@@ -353,10 +353,10 @@ class Handbook(MeteredClientCase):
         self.assertEqual(by_method['messages → message']['conditions'], 'CLI 已标读两条')
 
         # All read vs none read is not a contradiction. Hold the nonempty-list premise true.
-        first, reply = visit('unread', room)['items']
+        first, reply = visit('unread', room, '--peek')['items']
         self.assertEqual(first['body'], '第 7 页')
         visit('read-chat', room, first['message_id'], '--key', 'first')
-        remaining, = visit('unread', room)['items']
+        remaining, = visit('unread', room, '--peek')['items']
         self.assertEqual(remaining, reply)
         self.assertEqual((remaining['reply_to_id'], remaining['body']), (first['message_id'], '已确认'))
         visit('read-chat', room, remaining['message_id'], '--key', 'second')
@@ -403,7 +403,7 @@ class Handbook(MeteredClientCase):
 
     def check_skill_history(self, room, first, reply):
         visit = self.late_reader
-        self.assertEqual(visit('unread', room)['items'], [])
+        self.assertEqual(visit('unread', room, '--peek')['items'], [])
         latest = visit('messages', room)['items'][0]
         self.assertEqual(latest, reply)
         original = visit('message', latest['reply_to_id'], '--room-id', room)
@@ -434,7 +434,7 @@ class Handbook(MeteredClientCase):
 
         # Deliberate comparison: change the read cursor, not the messages or membership.
         self.phase = 'reader.trial'
-        first, reply = visit('unread', room)['items']
+        first, reply = visit('unread', room, '--peek')['items']
         self.assertEqual(reply['reply_to_id'], first['message_id'])
         visit('read-chat', room, first['message_id'], reply['message_id'], '--key', 'read')
         original = self.check_skill_history(room, first, reply)

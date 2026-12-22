@@ -113,10 +113,10 @@ test('Web, CLI, Skill and simulated host: invite, collaborate, deliver and resum
     assert.equal(snapshot.meeting.state, 'pending');
     worker(['live', room_id, 'accept', '--key', snapshot.change_key]);
     attempt = worker(['take', task_id, '--version', '1', '--key', 'take']).attempt_id;
-    assert.match(skill(['wait', '--room', room_id, '--timeout', '0']), /正常超时/);
+    assert.match(skill(['wait', '--events-only', '--room', room_id, '--timeout', '0']), /正常超时/);
     await evaluate(`q('chatBody').value = 'private-ping'`);
     await click('#sendMessage');
-    const notice = skill(['wait', '--room', room_id, '--timeout', '1']);
+    const notice = skill(['wait', '--events-only', '--room', room_id, '--timeout', '1']);
     assert.match(notice, /message @/);
     assert.doesNotMatch(notice, /private-/);
     assert.equal(worker(['unread', room_id]).items[0].body, 'private-ping');
@@ -149,7 +149,7 @@ test('Web, CLI, Skill and simulated host: invite, collaborate, deliver and resum
     await evaluate(`q('logout').click()`);
     await until(async () => (await evaluate(`document.getElementById('gate')?.checkVisibility()`)).value);
 
-    const wait = ['wait', '--room', room_id, '--task', task_id, '--timeout', '0'];
+    const wait = ['wait', '--events-only', '--room', room_id, '--task', task_id, '--timeout', '0'];
     assert.equal(cli(wait).status, 'timeout');
     const sent = worker(['send', room_id, '--key', 'offline'], 'private-offline');
     worker(['submit', attempt, '--key', 'submit'], 'private-delivery');

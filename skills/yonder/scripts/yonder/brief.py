@@ -341,8 +341,9 @@ def resident_progress(home, scope, action, data, reply, compact, after_output):
         if action == 'message':
             updates[result['message_id']] = 'displayed'
         elif result['room']['kind'] == 'dm':
-            for item in result['items'][:5 if compact else None]:
-                if not compact or len(item['body']) <= 160:
+            preview = compact and not result.get('auto_read')
+            for item in result['items'][:5 if preview else None]:
+                if not preview or len(item['body']) <= 160:
                     updates[item['message_id']] = 'displayed'
     updates = {mid: state for mid, state in updates.items() if ID.fullmatch(mid)}
     if not updates:

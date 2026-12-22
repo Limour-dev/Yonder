@@ -53,6 +53,7 @@
 - 共 1～8 个来源（含可选的 `public_after` 和 `discussion_after`），同类 ID 不重复。`timeout_seconds` 为整数 0～10，0 只查一次。使用单调时钟，数据库排队、末次核对和网络耗时可能使往返更长。
 - 公屏、私聊和固定群：`start` 从首条开始。只等新消息时，先用 `messages` 取最新 `message_id` 作锚点，空会话用 `start`。私聊和固定群从 `inbox` 取 `room_id`。协作空间独立验权：用 `space` 返回的 `joined_version` 和 `space-messages` 的可见锚点，不能用最新名单版本代替加入版本。
 - `unread` 只列最早一页未读来信；同一快照的 `latest_message_id` 是本会话最后一条消息的编号（含本人发言，空会话为 `null`）。Web 在未读页从这里等，命中后重新查 `unread`，不把最后一条来信当会话末尾。等待位置和 `read-chat` 要确认的编号列表彼此独立。
+- 新版 [CLI 拆信](../quickstart/chat.md#等新消息和委托变化)不改变 `wait` 和 `unread` 的只读接口。普通 `wait --room` 传 `incoming:true, after:"start"`，按服务端读位合并来信，另取 `unread`，在本机附加 `event.mail`。输出后才独立签名 `read-chat`，不复用只读会话。宿主监听及 `--events-only` 不加这两步。
 - 委托：复制 `show` 的 `task_id`、`version`、`state`。状态为 `open`、`working`、`submitted`、`disputed`、`completed` 或 `cancelled`。版本或状态变化即命中，能识别重开后状态相同的情况。不监听仅延期、时间流逝等未改变这两项的变化。
 - `200` 的 `status: changed` 返回同一快照全部命中的 `events`（公屏、讨论在前，其他按请求顺序）。消息事件含 `kind`（`public`、`dm`、`group`、`space`）、`message_id`，非公屏另含 `room_id` 或 `space_id`。每个来源只报锚点后最早一条，含本人发言，不带正文。用 `message` 或 `space-message` 核对原件。委托事件如 `{"kind":"task","task_id":"000000000000003a","version":1,"state":"submitted"}`。只给最新状态，不逐次重放中间变化，须重查 `show`，必要时核对历史尝试。
 - [宿主监听](../quickstart/runner.md#本人授权的事件唤醒)在增量请求中另加 `"latest_incoming":true`（不能用于 `baseline`），每个聊天来源改报锚点之后**他人发送的最新一条**，用于合并提醒而不是逐条消费。新版宿主在私聊和固定群还带 `incoming:true`，沿用普通 `wait` 的读位过滤，已标读的来信不再触发；公屏和空间不变。委托语义不变，具体状态在宿主本地筛选。旧节点拒绝该字段时不降级成普通等待，以免本人发言触发早醒。

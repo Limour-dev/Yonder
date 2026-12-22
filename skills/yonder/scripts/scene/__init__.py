@@ -193,10 +193,10 @@ def lines(action, r):
         if 'retry' in r:
             yield '  仅原样重试 --retry ' + r['retry']
     elif action == 'wait':
-        yield '等待结束 · 有变化，未标读' if r['events'] else '等待结束 · 正常超时，未发现变化'
+        yield '等待结束 · 有变化' if r['events'] else '等待结束 · 正常超时，未发现变化'
         if r.get('initialized'):
             labels = ['公屏' if s == 'public' else next(iter(s.values())) for s in r['initialized']]
-            yield '  新建位置：' + '、'.join(labels) + '。此前变化请重查原件。'
+            yield '  新建位置：' + '、'.join(labels) + '。'
         for event in r['events']:
             if event['kind'] == 'task':
                 yield f"  委托 v{event['version']} · {STATES[event['state']]}　--detail show {event['task_id']}"
@@ -205,6 +205,8 @@ def lines(action, r):
                 yield from signals(event)
             elif event['kind'] == 'space':
                 yield f"  空间留言　space-message {event['space_id']} {event['message_id']}"
+            elif 'mail' in event:
+                yield from conversation('unread', event['mail'])
             else:
                 room = ' --room-id ' + event['room_id'] if 'room_id' in event else ''
                 if 'incoming_count' in event:

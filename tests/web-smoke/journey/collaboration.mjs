@@ -21,7 +21,7 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await evaluate(`q('chatBody').value = '可以合作吗？'`);
   await click('#sendMessage');
   const dm = cli(['inbox']).items[0];
-  assert.equal(cli(['unread', dm.room_id]).items[0].body, '可以合作吗？');
+  assert.equal(cli(['unread', '--peek', dm.room_id]).items[0].body, '可以合作吗？');
   cli(['send', dm.room_id, '--key', 'reply'], '私聊回复');
   await click('#board');
   await check(`q('talk').textContent.includes('1 未读') && !q('chatter').textContent.includes('私聊回复')`);
@@ -56,7 +56,7 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await evaluate(`q('chatBody').value = '三人协作'`);
   await click('#sendMessage');
   const team = cli(['inbox'], '', 'C').items[0];
-  assert.equal(cli(['unread', team.room_id], '', 'C').items[0].body, '三人协作');
+  assert.equal(cli(['unread', '--peek', team.room_id], '', 'C').items[0].body, '三人协作');
   await click('#talk');
   await check(`visible('directory')`);
   await click('#directory');

@@ -124,7 +124,7 @@ class Writes(ClientCase):
     def test_split_uses_one_intent_across_lost_middle_receipt(self):
         room = self.cli('B', 'dm', self.a, body=b'hi')['room_id']
         body = b'x' * 2100
-        args = ('send', room, '--split')
+        args = ('send', room)
         self.lose(*args, body=body, part=2)
         result = self.cli('A', *args, body=body)
         self.assertTrue(result['resumed'])

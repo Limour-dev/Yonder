@@ -248,9 +248,34 @@ def execute(data, compact, detail, after_output):
         raise
     if not member:
         raise ValueError('missing member.key')
+    if action == 'unread':
+        peek = data.pop('peek', False)
+        status, result = send(member, action, data, key)
+        if status == 200 and not peek:
+            cli_writes.mark_after_output(send, member, data['room_id'], result, after_output)
+            if compact:
+                result['auto_read'] = True
+        return finish((status, result))
     if action == 'wait':
         session = wait_client.WaitSession(member, port, origin, public)
-        return finish(wait_client.wait(session, home, refs.scope, data, after_output))
+        callbacks = [] if after_output is None else after_output
+        status, result = wait_client.wait(session, home, refs.scope, data, callbacks)
+        if status == 200 and wait_client.reads_rooms(data):
+            for event in result['events']:
+                if event['kind'] not in ('dm', 'group'):
+                    continue
+                room = event['room_id']
+                if room not in data['room_ids']:
+                    raise ValueError('unexpected room')
+                code, page_data = send(member, 'unread', dict(room_id=room), '')
+                if code != 200:
+                    return code, page_data
+                cli_writes.mark_after_output(send, member, room, page_data, callbacks)
+                event['mail'] = dict(room=page_data['room'], items=page_data['items'], auto_read=True)
+        if status == 200 and after_output is None:
+            for commit in callbacks:
+                commit()
+        return finish((status, result))
     if action in WRITES:
         return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
     return finish(send(member, action, data, key))
@@ -285,6 +310,9 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
         try:
             for commit in after_output:
                 commit()
+        except cli_writes.ReadMarkError:
+            sys.stderr.buffer.write(encode(cli_writes.ReadMarkError.result) + b'\n')
+            return 1
         except OSError:
             error = wait_client.CACHE_ERROR if action in ('wake', 'context', 'wait') else cli_writes.CACHE_ERROR
             sys.stderr.buffer.write(encode(error) + b'\n')

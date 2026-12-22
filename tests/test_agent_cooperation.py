@@ -244,7 +244,7 @@ wake_events = ["room:{self.room}:message"]
         tools = {'public_browser': browse}
         read = tools['public_browser']
         catalog = '\n'.join(read('index'))
-        args = ('send', self.room, '--split', '--reply-to', question, '--read-through', question, '--retry', 'list')
+        args = ('send', self.room, '--reply-to', question, '--read-through', question)
         self.phase = 'lost'
         committed, drop = Event(), Event()
 
@@ -267,7 +267,7 @@ wake_events = ["room:{self.room}:message"]
             attempt.result()
         del self.after
         self.phase = 'check_unread'
-        self.assertEqual([i['message_id'] for i in self.cli(B, 'unread', self.room)['items']], [question, again])
+        self.assertEqual([i['message_id'] for i in self.cli(B, 'unread', self.room, '--peek')['items']], [question, again])
         self.phase = 'retry'
         receipt = self.cli(B, *args, body=catalog.encode())
         self.assertEqual(receipt['total'], 2)

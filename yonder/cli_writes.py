@@ -12,6 +12,51 @@ CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.s
 GUARDS = ('version', 'revision', 'base_revision')
 
 
+class ReadMarkError(OSError):
+    result = dict(error='read_mark_unconfirmed', hint='originals already output; check inbox or unread --peek')
+
+
+def mark_after_output(send, member, room, page, after_output):
+    """Freeze only the displayed prefix, before presentation replaces IDs with short codes."""
+    items = page['items']
+    if not items:
+        return
+    if page['room']['room_id'] != room or not all(isinstance(m.get('body'), str) for m in items):
+        raise ValueError('invalid unread page')
+    ids = [m['message_id'] for m in items]
+
+    def mark():
+        pending = ids
+        try:
+            for attempt in range(2):
+                data = dict(room_id=room, message_ids=pending)
+                key = 'read:' + hashlib.sha256(encode(data)).hexdigest()
+                status, result = send(member, 'read-chat', data, key)
+                if status == 200:
+                    return
+                if attempt or status != 409 or result.get('error') != 'unread_changed':
+                    break
+                # Another device may already have read part or all of our page.
+                # Never adopt any ID from this fresh response as a new target.
+                status, fresh = send(member, 'unread', dict(room_id=room), '')
+                if status != 200:
+                    break
+                current = [m['message_id'] for m in fresh['items']]
+                if not current or current[0] not in ids:
+                    return
+                pending = ids[ids.index(current[0]):]
+                if current[:len(pending)] != pending:
+                    break
+        except (OSError, HTTPException, EOFError, ValueError, KeyError, TypeError):
+            raise ReadMarkError from None
+        raise ReadMarkError
+
+    if after_output is None:
+        mark()
+    else:
+        after_output.append(mark)
+
+
 def index(scope, action, target):
     return hashlib.sha256(scope + encode([action, target])).digest()
 
@@ -81,7 +126,7 @@ def reserve(path, scope, action, data, intent, missing):
 
 
 def deliver(send, member, action, data, key):
-    if action != 'send' or not data.pop('split', False):
+    if action not in ('send', 'dm', 'chat') or not data.pop('split', False):
         return send(member, action, data, key)
     writes = split_send(data, key)
     confirmed = []

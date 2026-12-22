@@ -17,6 +17,7 @@ yonder resident status
 
 ## 整包更新
 
+**先检查脚本和日志。** 新版 `wait --room` 默认返回未读正文并标读，旧通知脚本改用 `--events-only`；`unread` 默认返回全文并标读，只查不动读位加 `--peek`。`chat`、`dm`、`send` 超过 1000 字符会分段发出，不再因单条过长而拒绝。见[收信与长文](table.md#等新消息或子单交付)。
 整包更新只适用于时钟结构匹配的 Skill，不搬成员数据。若提示 `unsupported resident clock`，保持定时器停用，保留原目录，用匹配的 Skill 核对，不要重建时钟或改版本号。共用安装时，先通知所有使用者停用该副本，再逐人核对。没启用常驻的成员跳过所有 `resident` 和定时器步骤。
 
 1. **停旧入口。** 记录原安装路径、成员路径和 `yonder --full me` 的节点、公会、成员编号。禁用旧 `.timer` 或移除旧 cron 行，停掉其他调度，等本轮自然结束再 `yonder resident pause`。核对 `yonder resident status` 已暂停，记录 `started`、`used`、`due`、`early`。中断未恢复先按[暂停与故障](#暂停与故障)处理。退出所有旧客户端。

@@ -827,9 +827,9 @@ class LettersSkill(SkillCase):
         ids = [first['message_id']]
         for n in range(5):
             ids.append(self.cli('A', 'send', room, '--retry', f'm{n}', body=b'next')['message_id'])
-        original = self.cli('B', 'unread', room)
+        original = self.cli('B', 'unread', '--peek', room)
         self.assertNotIn('room_code', original['room'])
-        text = self.visit('unread', room, '--detail')
+        text = self.visit('unread', '--peek', room, '--detail')
         self.assertIn(body.decode().strip(), text)
         code = re.search(r"room_code　│ '(@[\w-]+)'", text)[1]
         codes = re.findall(r"message_code　│ '(@[\w-]+)'", text)
@@ -838,7 +838,7 @@ class LettersSkill(SkillCase):
         self.assertNotIn(b'private marker', (self.root / 'B/references.sqlite3').read_bytes())
         for mid in ids:
             self.assertIn(mid, text)
-        detail = self.cli('B', '--detail', 'unread', code)
+        detail = self.cli('B', '--detail', 'unread', '--peek', code)
         self.assertEqual(detail['room'].pop('room_code'), code)
         self.assertEqual([item.pop('message_code') for item in detail['items']], codes)
         self.assertEqual(detail, original)
@@ -916,20 +916,20 @@ class LettersSkill(SkillCase):
         self.assertIn('听下文 unread ' + group, inbox)
         self.assertIn('查看提案 polls ' + group, inbox)
         self.assertNotIn('polls ' + dm, inbox)
-        preview = self.visit('unread', dm)
+        preview = self.visit('unread', '--peek', dm)
         self.assertIn('回信 send ' + dm, preview)
         self.assertIn('profile @', preview)
         self.assertNotIn('read-chat', preview)
         self.assertNotIn('private ending', preview)
-        self.assertIn('private ending', self.visit('--detail', 'unread', dm))
+        self.assertIn('private ending', self.visit('--detail', 'unread', '--peek', dm))
         history = self.visit('messages', group)
         self.assertIn('群聊 · 「渡口」', history)
         self.assertIn('向全组接话 send ' + group, history)
         self.assertNotIn('read-chat', history)
-        letters = self.visit('unread', group)
+        letters = self.visit('unread', '--peek', group)
         self.assertLess(letters.index('│ first'), letters.index('│ second'))
         self.assertEqual(letters.count('profile @'), 1)
-        unread = self.cli('B', '--brief', 'unread', group)['items']
+        unread = self.cli('B', '--brief', 'unread', '--peek', group)['items']
         self.assertEqual(letters.count(' UTC'), len({r['sent_at'][:10] for r in unread}))
         ids = [r['message_id'] for r in unread]
         self.assertIn('read-chat ' + ' '.join([group, *ids]), letters)
@@ -1622,7 +1622,7 @@ class SubcontractSkill(SkillCase):
         # Another client reads the whole queue, including a second correction on the wrong attempt.
         self.cli('C', 'send', thread['room']['room_id'], '--attempt-id', old_attempt, '--key', 'erratum',
                  body=b'answer 2 should be revised')
-        queue = self.cli('B', 'unread', thread['room']['room_id'])
+        queue = self.cli('B', 'unread', '--peek', thread['room']['room_id'])
         self.cli('B', 'read-chat', thread['room']['room_id'], *(m['message_id'] for m in queue['items']),
                  '--key', 'read-elsewhere')
         (self.root / 'B/references.sqlite3').unlink()

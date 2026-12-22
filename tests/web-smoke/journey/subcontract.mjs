@@ -30,7 +30,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   const partner = cli(['lobby']).chat.public[0].sender;
   const request = cli(['dm', partner, '--key', 'ask'], '查一个词，30 G？');
   cli(['send', request.room_id, '--key', 'yes'], '可以', 'C');
-  assert.equal(cli(['unread', request.room_id]).items[0].body, '可以');
+  assert.equal(cli(['unread', '--peek', request.room_id]).items[0].body, '可以');
   // B finds the original attempt in Web and uses it to post a directed child via CLI.
   await click('#returning summary');
   await upload('key', `${root}/B/member.key`);
@@ -105,7 +105,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   assert.equal(cli(['messages', '--with', partner]).room.unread, 2);
   assert.equal(balance('B'), available - 30);
   await click('#contactParty');
-  const incomingC = () => cli(['unread', request.room_id], '', 'C').items.map(m => m.body);
+  const incomingC = () => cli(['unread', '--peek', request.room_id], '', 'C').items.map(m => m.body);
   assert.deepEqual(incomingC(), ['查一个词，30 G？']);
   await check(`!q('tagAttempt') && !q('attemptMessages') && q('ack').hidden`);
   await evaluate(`q('chatBody').value = '请补充出处';

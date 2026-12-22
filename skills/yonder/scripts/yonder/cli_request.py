@@ -120,12 +120,15 @@ def payload(action, options, raw=None):
         return data | structured(action, raw)
     expected = data.pop('ciphertext_sha256', None)
     if expected is None:
-        if action == 'send' and len(raw) > 32768:
-            raise InvalidRequest('invalid_text', 'send accepts at most 32768 UTF-8 bytes; nothing sent')
+        message = action in ('send', 'dm', 'chat')
+        if message and len(raw) > 32768:
+            raise InvalidRequest('invalid_text', 'messages accept at most 32768 UTF-8 bytes; nothing sent')
         data['body'] = raw.decode()
-        if action == 'send' and (not data['body'].strip() or '\x00' in data['body'] or
-                                 (len(data['body']) > 1000 and not data.get('split'))):
-            raise InvalidRequest('invalid_text', 'use 1..1000 characters without NUL or --split; nothing sent')
+        if message:
+            if not data['body'].strip() or '\x00' in data['body']:
+                raise InvalidRequest('invalid_text', 'use nonblank text without NUL; nothing sent')
+            if len(data['body']) > 1000:
+                data['split'] = True
     else:
         # Check the same bytes we send, before even requesting an RPC challenge.
         try:

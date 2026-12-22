@@ -129,7 +129,7 @@ def conversations(commands):
     polls(commands)
     send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
     send.add_argument('--split', action='store_true', default=argparse.SUPPRESS,
-                      help='split stdin into numbered messages of at most 1000 characters; only last marks read')
+                      help='include part counts even for short messages (long messages split automatically)')
     send.add_argument('--read-through', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                       help='all fully reviewed incoming IDs in order from oldest unread through target')
     send.add_argument('room_id')
@@ -151,7 +151,8 @@ def conversations(commands):
     for command in (dm, send):
         command.add_argument('--attempt-id', default=argparse.SUPPRESS,
                              help='label this DM with a commission attempt between the two parties')
-    unread = commands.add_parser('unread', help='oldest incoming unread messages; does not mark read')
+    unread = commands.add_parser('unread', help='read and acknowledge the oldest page after output')
+    unread.add_argument('--peek', action='store_true', help='preview without marking read')
     unread.add_argument('room_id')
     mark = commands.add_parser('read-chat', help='acknowledge consecutive message IDs from unread, oldest first')
     mark.add_argument('room_id')

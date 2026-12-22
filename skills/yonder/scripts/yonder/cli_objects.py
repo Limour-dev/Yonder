@@ -89,7 +89,8 @@ class Batch:
         if 'body' in data:
             raw = data.pop('body').encode()
             data = payload(action, data, raw)
-        status, result = send(member, action, data, f'batch:{self.token}:{slot}')
+        status, result = cli_writes.deliver(send, member, action, data, f'batch:{self.token}:{slot}')
+        result.pop('retry', None)
         if status != 200:
             return status, result
         if not valid_id(result.get('event_id')):

@@ -201,7 +201,7 @@ class TwoClients(ClientCase):
         self.cli('C', 'messages', room, error='not_found')
         self.assertEqual(self.cli('A', 'messages', '--with', peer), self.cli('A', 'messages', room))
         self.assertIsNone(self.cli('C', 'messages', '--with', peer)['room'])
-        self.assertEqual(self.cli('B', 'unread', room)['items'][0]['body'], 'interested?')
+        self.assertEqual(self.cli('B', 'unread', room, '--peek')['items'][0]['body'], 'interested?')
         self.cli('B', 'read-chat', room, first['message_id'], '--key', 'read')
         self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 0, 'group': 1})
         self.assertEqual(self.cli('C', 'messages', group)['items'][0]['body'], 'plan')

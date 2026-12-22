@@ -14,7 +14,8 @@ LOST = 409, {'error': 'cursor_lost', 'hint': 'recheck originals and identity bef
 
 
 def command(commands):
-    parser = commands.add_parser('wait', help='wait for new messages or task changes without marking read')
+    parser = commands.add_parser('wait', help='wait for changes; read incoming room messages after output')
+    parser.add_argument('--events-only', action='store_true', help='only notify; do not retrieve or mark room mail')
     parser.add_argument('--public', action='store_true', help='public chat')
     parser.add_argument('--presence', action='store_true', help='also watch temporary DM availability and invitations')
     parser.add_argument('--reply-to', dest='reply_to_id', help='wait for replies to my message in one room')
@@ -182,7 +183,7 @@ def live_events(events, previous):
 
 
 def resume(session, cache, sources, reset, deadline, after_output, *, latest_incoming=False,
-           presence=False, reply_to=None, context=False):
+           presence=False, reply_to=None, context=False, read_rooms=False):
     saved = {} if reset else {k: json.loads(v) for k, v in cache.previous.items() if v is not None}
     missing = {k: v for k, v in sources.items() if k not in saved}
     if missing:
@@ -213,6 +214,10 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
             watch = source | cursor
             if 'room_id' in source:  # Host listeners also skip messages already marked read.
                 watch['incoming'] = True
+                if read_rooms:
+                    # The server read mark, not the latest notification, is the
+                    # cursor. A burst can exceed a page and output can fail.
+                    watch['after'] = 'start'
                 if presence:
                     watch['signal'] = saved[k].get('signal', 'none')
                 if reply_to:
@@ -233,10 +238,13 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
     initialized = [k for k in sources if saved[k].get('fresh')]
     if initialized:
         result['initialized'] = [sources[k] for k in initialized]
-        result['hint'] = 'new baseline; recheck originals for earlier changes'
+        if not read_rooms or any('room_id' not in sources[k] for k in initialized):
+            result['hint'] = 'new baseline; recheck earlier changes outside the unread queue'
     updates = {k: dict(owner=owner, cursor=saved[k]['cursor']) for k in initialized}
     for event in events:
         kind = event['kind']
+        if read_rooms and kind in ('dm', 'group'):
+            continue
         if kind in ('public', 'discussion'):
             key = kind
         else:
@@ -261,6 +269,11 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
     return status, result
 
 
+def reads_rooms(data):
+    return bool(data.get('room_ids')) and not any(data.get(k) for k in (
+        'events_only', 'presence', 'reply_to_id', 'context', 'reset'))
+
+
 def wait(session, home, scope, data, after_output=None):
     presence, reply_to = data.get('presence'), data.get('reply_to_id')
     if (presence and not data['room_ids']) or (reply_to is not None and (
@@ -282,7 +295,7 @@ def wait(session, home, scope, data, after_output=None):
         try:
             cache = Positions(home, scope, sources)
             return resume(session, cache, sources, data['reset'], deadline, after_output,
-                          presence=presence, reply_to=reply_to, context=data.get('context'))
+                          presence=presence, reply_to=reply_to, context=data.get('context'), read_rooms=reads_rooms(data))
         except TransportError:
             raise
         except OSError:
