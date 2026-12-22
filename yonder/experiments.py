@@ -1,19 +1,19 @@
 """Space-local experiment journal. A review adds evidence, never a verdict."""
 
-from . import spaces
+from . import originals, spaces
 from .codes import label
-from .common import BASES, EVIDENCE, EXPERIMENT, EXPERIMENT_FOCUS, FINDINGS
-from .parameters import check_fields, cursor_field
+from .common import BASES, EXPERIMENT_FOCUS, FINDINGS
+from .parameters import PAGE_SIZE, check_fields, cursor_field
 from .store import Problem
 
 TARGET = {'space_id': 16, 'experiment_id': 16}
-SHARE = {'version': int, 'share_with_future': bool}
+SHARE = {'version': int, 'share_with_future': bool, 'body': originals.validate}
 FIELDS = {
     'experiments': {'space_id': 16, 'before': int},
     'experiment': TARGET,
     'experiment-reviews': {**TARGET, 'before': int},
-    'record-experiment': {'space_id': 16, **SHARE, **EXPERIMENT},
-    'review-experiment': {**TARGET, **SHARE, 'finding': 16, 'basis': 10, **EVIDENCE},
+    'record-experiment': {'space_id': 16, **SHARE},
+    'review-experiment': {**TARGET, **SHARE, 'finding': 16, 'basis': 10},
 }
 MISSING = ('not_found', 'refresh experiments in this space', 404)
 BYLINE = 'e.actor AS author_id,e.created_at AS recorded_at'
@@ -27,7 +27,11 @@ def validate(action, data, key):
     if action in ('experiments', 'record-experiment') and 'work_id' in data:
         fields['work_id'] = 16
     if action == 'record-experiment' and 'failed_attempts' in data:
-        fields['failed_attempts'] = 1000
+        fields['failed_attempts'] = bool
+    if action == 'experiment' and 'body_offset' in data:
+        fields['body_offset'] = int
+    if action == 'experiment-reviews' and 'body_offset' in data:
+        return check_fields(data, {**TARGET, 'review_id': 16, 'body_offset': int})
     if action == 'experiments':
         if 'negative' in data:
             fields['negative'] = bool
@@ -49,8 +53,7 @@ def check_work(db, data):
 
 
 def original(db, data):
-    row = db.execute(f'''SELECT x.experiment_id,x.work_id,{BYLINE},{FLAGS},x.title,x.hypothesis,x.conditions,x.method,
-                                x.observations,x.conclusion,x.scope,x.failed_attempts,x.unverified,x.sources
+    row = db.execute(f'''SELECT x.experiment_id,x.work_id,{BYLINE},{FLAGS},x.failed_attempts,x.body_bytes
                          FROM experiments x JOIN events e ON e.id=x.experiment_id
                          WHERE x.space_id=? AND x.experiment_id=?''',
                      (data['space_id'], data['experiment_id'])).fetchone()
@@ -65,42 +68,50 @@ def mutate(db, actor, action, data, event, now):
         raise Problem(*spaces.CHANGED)
     if action == 'record-experiment':
         check_work(db, data)
-        db.execute('''INSERT INTO experiments(experiment_id,space_id,work_id,title,hypothesis,conditions,method,
-                          observations,conclusion,scope,failed_attempts,unverified,sources)
-                      VALUES (:event,:space_id,:work_id,:title,:hypothesis,:conditions,:method,:observations,
-                              :conclusion,:scope,:failed_attempts,:unverified,:sources)''',
-                   {'work_id': None, 'failed_attempts': None, **data, 'event': event})
+        db.execute('''INSERT INTO experiments(experiment_id,space_id,work_id,failed_attempts,body_bytes)
+                      VALUES (?,?,?,?,?)''', (event, ref, data.get('work_id'), data.get('failed_attempts', False),
+                                              originals.save(db, event, data['body'])))
         return ref, dict(space_id=ref, experiment_id=event)
 
     if actor == original(db, data)['author_id']:
         raise Problem('forbidden', 'another member must review this experiment', 403)
     if data['finding'] not in FINDINGS or data['basis'] not in BASES:
         raise Problem('invalid_fields', 'check finding and basis in review-experiment')
-    db.execute('''INSERT INTO experiment_reviews(review_id,experiment_id,finding,basis,conditions,observations,sources)
-                  VALUES (:event,:experiment_id,:finding,:basis,:conditions,:observations,:sources)''',
-               data | dict(event=event, finding=FINDINGS.index(data['finding']), basis=BASES.index(data['basis'])))
+    db.execute('''INSERT INTO experiment_reviews(review_id,experiment_id,finding,basis,body_bytes)
+                  VALUES (?,?,?,?,?)''', (event, data['experiment_id'], FINDINGS.index(data['finding']),
+                                          BASES.index(data['basis']), originals.save(db, event, data['body'])))
     return ref, dict(space_id=ref, experiment_id=data['experiment_id'], review_id=event)
 
 
-def matches(alias, fields):
-    # Only fixed column names. Treat %, _ and other punctuation literally.
-    return ' OR '.join(f'instr(lower({alias}.{field}),lower(?2))' for field in fields)
+def excerpt(db, experiment, keyword):
+    hit = originals.find(db, experiment, keyword, excerpt='body')
+    if hit is not None:
+        return hit
+    for review, in db.execute('SELECT review_id FROM experiment_reviews WHERE experiment_id=? ORDER BY seq DESC',
+                              (experiment,)):
+        hit = originals.find(db, review, keyword, excerpt='body')
+        if hit is not None:
+            return hit | dict(matched_review_id=review)
 
 
 def query(db, actor, action, data, now, page):
     ref = data['space_id']
     result = dict(space_id=ref, version=spaces.current(db, actor, ref)['version'])
     if action == 'experiment':
-        return result | original(db, data)
-    before = data['before']
+        return result | originals.detail(db, original(db, data), data.get('body_offset'), ref='experiment_id')
     if action == 'experiment-reviews':
-        original(db, data)  # Check the parent in this space even for an empty page.
-        parent = data['experiment_id']
+        parent = original(db, data)['experiment_id']
+        if 'body_offset' in data:
+            row = db.execute('SELECT review_id,body_bytes FROM experiment_reviews WHERE experiment_id=? AND review_id=?',
+                             (parent, data['review_id'])).fetchone()
+            if not row:
+                raise Problem(*MISSING)
+            return originals.detail(db, row, data['body_offset'], ref='review_id')
         sql = f'''SELECT r.review_id,{BYLINE},{label('r.finding', FINDINGS)} finding,
-                         {label('r.basis', BASES)} basis,r.conditions,r.observations,r.sources
+                         {label('r.basis', BASES)} basis,r.body_bytes
                   FROM experiment_reviews r JOIN events e ON e.id=r.review_id WHERE r.experiment_id=?'''
         params = (parent,)
-        if before:
+        if before := data['before']:
             anchor = db.execute('SELECT seq FROM experiment_reviews WHERE experiment_id=? AND review_id=?',
                                 (parent, before)).fetchone()
             if not anchor:
@@ -108,7 +119,9 @@ def query(db, actor, action, data, now, page):
             sql += ' AND r.seq<?'
             params += (anchor[0],)
         result['experiment_id'] = parent
-        return result | page(db, sql + ' ORDER BY r.seq DESC LIMIT ?', params, cursor='review_id')
+        result.update(page(db, sql + ' ORDER BY r.seq DESC LIMIT ?', params, cursor='review_id'))
+        originals.fill(db, result['items'], ref='review_id')
+        return result
 
     check_work(db, data)
     focus = data.get('focus')
@@ -126,26 +139,20 @@ def query(db, actor, action, data, now, page):
                         SELECT r.seq FROM experiment_reviews r WHERE r.experiment_id=x.experiment_id{finding}
                         ORDER BY r.seq DESC LIMIT 1)
                     JOIN events v ON v.id=latest.review_id'''
-    sql = f'''SELECT x.experiment_id,{BYLINE},{FLAGS},x.title,substr(x.scope,1,160) AS scope_preview,
-                     substr(x.failed_attempts,1,160) AS failure_preview{columns}
+    sql = f'''SELECT x.experiment_id,{BYLINE},{FLAGS},x.failed_attempts{columns}
               FROM experiments x JOIN events e ON e.id=x.experiment_id {joins} WHERE x.space_id=?'''
     params = (ref,)
-    if keyword := data.get('keyword'):
-        sql += f''' AND ({matches('x', [*EXPERIMENT, 'failed_attempts'])} OR EXISTS (
-                        SELECT 1 FROM experiment_reviews r WHERE r.experiment_id=x.experiment_id
-                        AND ({matches('r', EVIDENCE)})))'''
-        params += (keyword,)
     if work := data.get('work_id'):
         result['work_id'] = work
         sql += ' AND x.work_id=?'
         params += (work,)
     if data.get('negative'):
-        sql += ' AND (x.failed_attempts IS NOT NULL OR has_counterexample)'
+        sql += ' AND (x.failed_attempts OR has_counterexample)'
     if focus == 'needs-firsthand':
         sql += """ AND NOT EXISTS (SELECT 1 FROM experiment_reviews r
                                    WHERE r.experiment_id=x.experiment_id AND r.basis=0)"""
     order, cursor = ('latest.seq', 'review_id') if changes else ('x.seq', 'experiment_id')
-    if before:
+    if before := data['before']:
         # Resolve the immutable event, even if this experiment was reviewed again.
         if changes:
             lookup = f'''SELECT r.seq FROM experiment_reviews r JOIN experiments x USING(experiment_id)
@@ -159,4 +166,12 @@ def query(db, actor, action, data, now, page):
             raise Problem(*MISSING)
         sql += f' AND {order}<?'
         params += (anchor[0],)
-    return result | page(db, sql + f' ORDER BY {order} DESC LIMIT ?', params, cursor=cursor)
+    items = []
+    for row in db.execute(sql + f' ORDER BY {order} DESC', params):
+        hit = excerpt(db, row['experiment_id'], data.get('keyword', ''))
+        if hit is None:
+            continue
+        if len(items) == PAGE_SIZE:
+            return result | dict(items=items, next_before=items[-1][cursor])
+        items.append(dict(row) | hit)
+    return result | dict(items=items, next_before=None)

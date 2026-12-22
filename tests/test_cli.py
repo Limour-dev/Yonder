@@ -247,14 +247,15 @@ class TwoClients(SerialClientCase):
         ack = ('ack-ready', ready['wait_id'], '--key', 'clear')
         cleared = self.cli('C', *ack)
         self.assertFalse(self.cli('C', 'work-ready')['items'])
-        evidence = dict(conditions='desktop', observations='timeout', sources='trial')
-        note = evidence | dict(title='cache', hypothesis='faster', method='preload', conclusion='avoid',
-                               scope='v1', unverified='v2', failed_attempts='retry')
-        record = ('record-experiment', ref, *share, '--key', 'trial')
-        self.cli('C', *record, body=json.dumps(note | dict(space_id=ref)).encode(), error='invalid_experiment')
-        experiment = self.cli('C', *record, body=json.dumps(note).encode())['experiment_id']
-        self.cli('B', 'review-experiment', ref, experiment, 'partial', 'firsthand', *share, '--key', 'trial',
-                 body=json.dumps(evidence).encode())
+        note = json.dumps(dict(space_id=room, observations='🌏' + '试' * 360000 + 'Retry'), ensure_ascii=False).encode()
+        record = ('record-experiment', ref, '--work-id', work, '--failed-attempts', *share, '--key', 'trial')
+        recorded = self.cli('C', *record, body=note)
+        experiment = recorded['experiment_id']
+        # The search term and the emoji both straddle storage boundaries.
+        evidence = b'x' * 65534 + '🌏'.encode() + b'\x01' * 65532 + b'A%_B' + original
+        finding = ('review-experiment', ref, experiment, 'counterexample', 'firsthand', *share, '--key', 'trial')
+        counter = self.cli('B', *finding, body=evidence)['review_id']
+        self.cli('B', 'review-experiment', ref, experiment, 'partial', 'citation', *share, '--key', 'later', body=b'see logs')
         publish = ('publish-brief', ref, '--version', '2', '--base-revision', '0', '--key', 'draft')
         draft = ('航海志 🧭\r\n' * 6000 + 'old plan').encode()
         first = self.cli('C', *publish, body=draft)
@@ -272,6 +273,8 @@ class TwoClients(SerialClientCase):
         self.cli('C', 'leave-space', ref, '--version', '2', '--key', 'out')
         reader = Member.load(self.root / 'C/member.key')
         for action, query in [('window', dict(window_id=window)),
+                              ('experiment', dict(space_id=ref, experiment_id=experiment)),
+                              ('experiment-reviews', dict(space_id=ref, experiment_id=experiment, review_id=counter)),
                               ('work-item', dict(work_id=work, body_field='note', note_id=saved['event_id'])),
                               ('work-reviews', dict(work_id=work, review_id=checked['review_id'])),
                               ('work-checkpoints', dict(work_id=intro, checkpoint_id=checkpoint['checkpoint_id']))]:
@@ -283,14 +286,25 @@ class TwoClients(SerialClientCase):
         self.cli('C', 'space-message', ref, message, error='not_found')
         self.cli('C', 'experiments', ref, error='not_found')
         self.cli('C', 'experiment', ref, experiment, error='not_found')
-        hit, = self.cli('B', 'experiments', ref, 'retry', '--negative')['items']
-        self.assertEqual(hit['experiment_id'], experiment)
-        latest, = self.cli('B', 'experiments', ref, 'retry', '--negative', '--focus', 'reviews')['items']
-        self.assertEqual((latest['experiment_id'], latest['basis']), (experiment, 'firsthand'))
-        for focus in ('needs-firsthand', 'counterexamples'):
-            self.assertFalse(self.cli('B', 'experiments', ref, '--focus', focus)['items'])
-        self.assertEqual(self.cli('B', 'experiment', ref, experiment)['method'], 'preload')
-        self.assertEqual(self.cli('B', 'experiment-reviews', ref, experiment)['items'][0]['finding'], 'partial')
+        self.assertEqual(self.cli('C', *record, body=note), recorded)
+        search = ('--negative', '--work-id', work)
+        hit, = self.cli('B', 'experiments', ref, 'retry', *search)['items']
+        self.assertIn('Retry', hit['body_preview'])
+        self.assertTrue(hit['failed_attempts'])
+        latest, = self.cli('B', 'experiments', ref, 'a%_b', *search, '--focus', 'reviews')['items']
+        self.assertEqual((latest['experiment_id'], latest['basis'], latest['matched_review_id']),
+                         (experiment, 'citation', counter))
+        self.assertIn('A%_B', latest['body_preview'])
+        example, = self.cli('B', 'experiments', ref, *search, '--focus', 'counterexamples')['items']
+        self.assertEqual(example['review_id'], counter)
+        self.assertFalse(self.cli('B', 'experiments', ref, '--work-id', intro)['items'])
+        self.assertFalse(self.cli('B', 'experiments', ref, *search, '--focus', 'needs-firsthand')['items'])
+        detail = self.cli('B', 'experiment', ref, experiment)
+        self.assertEqual(detail['work_id'], work)
+        self.assertEqual(detail['body'].encode(), note)
+        citation, first_review = self.cli('B', 'experiment-reviews', ref, experiment)['items']
+        self.assertEqual(citation['body'], 'see logs')
+        self.assertEqual(first_review['body'].encode(), evidence)
         self.cli('C', 'space-brief', ref, error='not_found')
         self.cli('C', 'brief-history', ref, error='not_found')
         self.cli('C', 'window', window, error='not_found')

@@ -1,8 +1,7 @@
 """Build CLI requests from expanded arguments and bounded input. No transport or local state."""
-import json
 
-from .common import (COMMUNICATION, EVIDENCE, EXPERIMENT, ORIGINAL_WRITES, MAX_BODY, REQUEST_KEY, WRITES, decode_sealed, digest,
-                     parse_invite, unique_fields, valid_id)
+from .common import (COMMUNICATION, ORIGINAL_WRITES, MAX_BODY, REQUEST_KEY, WRITES, decode_sealed, digest,
+                     parse_invite, valid_id)
 
 
 class InvalidRequest(ValueError):
@@ -11,13 +10,10 @@ class InvalidRequest(ValueError):
         self.result = {'error': error, 'hint': hint}
 
 
-STRUCTURED = {
-    'record-experiment': EXPERIMENT.keys(),
-    'review-experiment': EVIDENCE.keys(),
-}
 TEXT = {
     'chat', 'dm', 'send', 'publish-profile', 'publish-article', 'discuss', 'reply-discussion', 'ask', 'answer',
     'open-work', 'update-work', 'review-work', 'checkpoint-work', 'open-window', 'record-window',
+    'record-experiment', 'review-experiment',
     'open-poll', 'open-space-poll', 'request-review', 'offer-handoff', 'send-space', 'publish-brief',
     'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
     'proxy-submit', 'enter-bounty', 'reject-entry', 'submit', 'abandon', 'dispute', 'vote', 'appeal',
@@ -51,22 +47,7 @@ def needs_input(action, data):
         return data.pop('with_reason')
     if action == 'respond':
         return data['response'] == 'complete'
-    return action in TEXT or action in STRUCTURED
-
-
-def structured(action, raw):
-    # Never let stdin replace the target, sharing consent or other CLI arguments.
-    required = STRUCTURED[action]
-    optional = {'failed_attempts'} if action == 'record-experiment' else set()
-    try:
-        if len(raw) > 32768:
-            raise ValueError
-        fields = json.loads(raw.decode(), object_pairs_hook=unique_fields)
-        if not isinstance(fields, dict) or not required <= fields.keys() <= required | optional:
-            raise ValueError
-        return fields
-    except (ValueError, RecursionError):
-        raise InvalidRequest('invalid_experiment', f'check JSON fields in {action} --help; nothing sent') from None
+    return action in TEXT
 
 
 def payload(action, options, raw=None):
@@ -77,8 +58,6 @@ def payload(action, options, raw=None):
             data['communication'] = notes
     if raw is None:
         return data
-    if action in STRUCTURED:
-        return data | structured(action, raw)
     expected = data.pop('ciphertext_sha256', None)
     if expected is None:
         if action not in ORIGINAL_WRITES and len(raw) > MAX_BODY:

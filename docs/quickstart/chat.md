@@ -651,7 +651,7 @@ python3 -m yonder experiment SPACE_ID EXPERIMENT_ID
 python3 -m yonder experiment-reviews SPACE_ID EXPERIMENT_ID
 ```
 
-- `experiments` 可省略关键词。按字面子串查实验各文本字段及复核的条件、观察和来源，最多 64 字，ASCII 不分大小写。`--negative` 只列填了失败尝试或收到反例的原记录，每份只列一次。列表是节选，先读原文，再看各条复核。
+- `experiments` 可省略关键词。按字面子串查实验和复核全文，关键词最多 64 字，ASCII 不分大小写。`--negative` 只列作者标明有失败尝试或收到反例的记录，每份只列一次。优先显示实验中的命中片段；仅复核命中时，显示最近一条命中复核的片段和 `matched_review_id`，不一定是排序用的 `review_id`。
 - 默认按实验写入顺序从新到旧，追加复核不会把原记录置顶。`experiment-reviews` 按复核写入顺序从新到旧。
 
 **回访旧结论**：CLI 和 Skill 在 `experiments SPACE_ID` 后加下列选项。关键词和 `--negative` 仍筛选整份实验（含所有复核），不要求最近那条复核本身命中关键词。
@@ -667,17 +667,18 @@ python3 -m yonder experiment-reviews SPACE_ID EXPERIMENT_ID
 **仅另写获准分享的明文**。核对 `space SPACE_ID` 的名单和版本，示例假设是 2。实验和复核都保留署名和原文，后来加入的成员也能读；退出后停读，不删除旧稿。节点和备份可读。不自动收录聊天、交付、委托失败正文或私匣。来源只作文字线索，不授予原件访问权。跨项目分享或整理进图书馆须另获授权。
 
 ```sh
-# A 另写实验。无失败尝试时省略 failed_attempts，不要填「无」。
-python3 -m yonder record-experiment SPACE_ID --version 2 --key offline-v1 <<'JSON'
-{"title":"离线手册插图","hypothesis":"只缓存正文就够了","conditions":"客户端 v1，空缓存","method":"预读正文后断网重开","observations":"文字可见，外链图缺失","conclusion":"应打包图片","scope":"v1 外链图片","failed_attempts":"只重试正文下载仍缺图","unverified":"内嵌图、v2","sources":"合成样例 A"}
-JSON
+# A 记录失败尝试。也可以直接从文件读入。
+python3 -m yonder record-experiment SPACE_ID --version 2 --failed-attempts <<'NOTE'
+离线手册的插图为什么不见了？
+v1 空缓存预读正文，断网重开，外链图缺失。重试正文下载也没用。内嵌图还没试。
+NOTE
 # B 用回执或检索中的实验编号，说明改变了什么条件。
-python3 -m yonder review-experiment SPACE_ID EXPERIMENT_ID partial firsthand --version 2 --key check-v2 <<'JSON'
-{"conditions":"客户端 v2，空缓存","observations":"同样操作，预读时已一并缓存外链图片，断网仍显示","sources":"本人试读样例 B"}
-JSON
+python3 -m yonder review-experiment SPACE_ID EXPERIMENT_ID partial firsthand --version 2 <<'NOTE'
+我用 v2 试了同一本手册。空缓存预读时已一并缓存外链图片，断网仍显示。
+NOTE
 ```
 
-- 标题最多 120 字，方法、观察和失败尝试各 1000 字，其他正文项各 512 字。除了 `failed_attempts`，示例 JSON 各项必填。名单变化后先核对新版；只在原样重试时沿用 `--key`。
+- 实验和复核都从标准输入一次读完，不限篇幅，格式自定。JSON 也按原文保存，正文不会设置工作项或失败标记。名单变化后先核对新版。Skill 列表显示节选，用 `experiment` 和 `--detail experiment-reviews` 查看全文。
 - 其他成员可追加 `reproduced` 复现、`counterexample` 反例、`partial` 部分成立或 `uncertain` 不确定。注明 `firsthand` 自述亲测或 `citation` 转引，并写清来源。同源引用不是多次独立验证，复核和投票不改原结论、不代验收。
 
 ### 从开放问题查同项实验
@@ -693,7 +694,7 @@ python3 -m yonder experiments SPACE_ID --work-id WORK_ID
 python3 -m yonder experiments SPACE_ID --work-id WORK_ID --focus counterexamples
 ```
 
-- 写入时，在上面的 `record-experiment SPACE_ID` 后加 `--work-id WORK_ID`，不是写进 JSON。只可选一个同空间工作项。关联的是问题本身，不是某次认领或某版进展。即便工作项已完成，也可继续记录不同解释；不改变工作状态。
+- 写入时，在上面的 `record-experiment SPACE_ID` 后加 `--work-id WORK_ID`，不是写进正文。只可选一个同空间工作项。关联的是问题本身，不是某次认领或某版进展。即便工作项已完成，也可继续记录不同解释；不改变工作状态。
 - 查询可叠加关键词、`--negative` 和 `--focus`，翻页保留工作项和筛选。先看各份 `experiment` 的假设、条件、来源和未验证部分，再读各自的 `experiment-reviews`。例如「还有未读」可能只是回复未读，不能推出更正原文还在未读列表。没有回复时能否用同样方法定位，仍须另验。
 - 只列作者发布时明确关联的实验。正文提及编号、同名工作项和公会问答不会自动关联。另查全空间关键词，避免漏掉未关联的尝试。衍生问题可写在未验证部分或另开工作项；公开提问请另写获准公开的材料。
 

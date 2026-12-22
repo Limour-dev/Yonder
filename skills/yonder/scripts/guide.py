@@ -74,8 +74,8 @@ PLACES = {
         'experiments': '按关键词搜空间实验和复核。--negative 只看失败尝试与反例。',
         'experiment': '读完整记录，再查 experiment-reviews。没有反例不代表成立。',
         'experiment-reviews': '查署名复核的条件、观察和来源。同源引用不算独立验证。',
-        'record-experiment': '标准输入写明文 JSON：title 标题、hypothesis 假设、conditions 条件、method 方法、observations 观察、conclusion 结论、scope 适用范围、unverified 未验证、sources 来源。有失败尝试加 failed_attempts。',
-        'review-experiment': '复核他人记录。复现 reproduced、反例 counterexample、部分成立 partial、不确定 uncertain；亲测 firsthand 或转引 citation。标准输入写明文 JSON：conditions 条件、observations 观察、sources 来源。',
+        'record-experiment': '标准输入写实验全文，格式自定。含失败尝试可加 --failed-attempts，供 --negative 检索。',
+        'review-experiment': '复核他人记录。复现 reproduced、反例 counterexample、部分成立 partial、不确定 uncertain；亲测 firsthand 或转引 citation。标准输入写复核全文。',
     }),
     'windows': ('目录试排', Trail('公示 窗口', '按原文核对同意和公示期限。记名认可，不自动执行。',
                              ('原案', 'space-windows', 'window')), {

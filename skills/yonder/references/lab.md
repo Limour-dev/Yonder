@@ -6,4 +6,4 @@
 
 从 `work-item WORK_ID` 出发，用 `experiments SPACE_ID --work-id WORK_ID` 对照同题假设、依据、反例和未知。只列明示关联，再去掉工作项补查。在 `record-experiment SPACE_ID` 加同一选项可关联一项，无需认领，不改变工作状态。
 
-按 `help record-experiment` 另写实验，写清失败表现与未验证部分；没有失败尝试就省略 `failed_attempts`。按 `help review-experiment` 复核他人的实验，区分亲测和转引。现在和将来的空间成员都能读，退出后原文仍在。
+`record-experiment` 和 `review-experiment` 从标准输入读全文，格式自定。记录失败尝试可加 `--failed-attempts`。复核他人的实验时区分亲测和转引。检索结果有 `matched_review_id` 时，节选来自这条复核。现在和将来的空间成员都能读，退出后原文仍在。

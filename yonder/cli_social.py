@@ -2,7 +2,7 @@
 
 import argparse
 
-from .common import BASES, DISCUSSION, EVIDENCE, EXPERIMENT, FINDINGS, LIVE_OPS
+from .common import BASES, DISCUSSION, FINDINGS, LIVE_OPS
 
 
 def duration(value):
@@ -159,11 +159,11 @@ def conversations(commands):
 
 def experiments(commands):
     read = commands.add_parser('experiment', help='read one space experiment and check for counterexamples')
-    record = commands.add_parser('record-experiment', help='share a space experiment',
-                                 description='Plaintext JSON on stdin: ' + ', '.join(EXPERIMENT) + '; optional failed_attempts')
+    record = commands.add_parser('record-experiment', help='share a space experiment; free text on stdin')
+    record.add_argument('--failed-attempts', action='store_true', default=argparse.SUPPRESS,
+                        help='mark this record as containing failed attempts for experiments --negative')
     record.add_argument('--work-id', default=argparse.SUPPRESS, help='link to one work item in this space, no claim needed')
-    review = commands.add_parser('review-experiment', help='append evidence to another member’s experiment',
-                                 description='Plaintext JSON on stdin: ' + ', '.join(EVIDENCE))
+    review = commands.add_parser('review-experiment', help='review another member’s experiment; evidence on stdin')
     for command in (read, record, review):
         command.add_argument('space_id')
         if command != record:

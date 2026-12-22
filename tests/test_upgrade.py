@@ -8,7 +8,7 @@ from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import key_hash
 from yonder import ownership, snapshots, store
 from yonder.inspection import inspect_guild
-from yonder.upgrade import TEXT_EVENTS, definitions, upgrade, v90_layout
+from yonder.upgrade import JOURNAL, TEXT_EVENTS, definitions, upgrade, v90_layout
 
 TERMS = dict(purpose='草稿🌏', forwarding='no')
 NOTES = dict(goal='检查', progress='1', unverified='2', next_step='3', sources='正文\r\n')
@@ -21,13 +21,17 @@ def v90_copy(source, target):
         db.execute('PRAGMA legacy_alter_table=ON')
         db.execute('BEGIN IMMEDIATE')
         layout = v90_layout(definitions(db))
-        for table, ref in (TEXT_EVENTS | {'profiles': 'bio_id', 'handoffs': 'handoff_id'}).items():
+        extra = dict(profiles='bio_id', handoffs='handoff_id', experiments='experiment_id', experiment_reviews='review_id')
+        for table, ref in (TEXT_EVENTS | extra).items():
             fields = [r[1] for r in db.execute(f'PRAGMA table_info({table})') if r[1] not in ('skills', 'bio_id')]
             text = f'(SELECT CAST(content AS TEXT) FROM originals o WHERE o.event_id=old.{ref})'
             values = ()
             if table == 'handoffs':
                 values = (*TERMS.values(), *NOTES.values())
                 fields = fields[:6] + ['?'] * len(values)
+            elif table in JOURNAL:
+                fields = fields[:4 if table == 'experiments' else 5] + [
+                    f"json_extract({text},'$.{name}')" for name in JOURNAL[table]]
             else:
                 fields[fields.index('body_bytes')] = text
                 if table == 'space_work':
@@ -118,6 +122,14 @@ upgrade.upgrade(Path(sys.argv[1]))'''
         self.call(self.b, 'decide-space', dict(offer_id=invite['offer_id'], response='accept'))
         board = dict(space_id=space, version=2, share_with_future=True)
         work = self.call(self.a, 'open-work', board | dict(title='校订', body='说明 🌏\r\n'))['work_id']
+        journal = dict(title='初稿', hypothesis='换行', conditions='甲', method='校订', observations='🌏\r\n',
+                       conclusion='待定', scope='本版', failed_attempts='缺页', unverified='附录', sources='一')
+        evidence = dict(conditions='乙', observations='没有缺页', sources='二')
+        recorded = self.call(self.a, 'record-experiment', board | dict(work_id=work, body=json.dumps(journal),
+                                                                       failed_attempts=True))
+        trial = dict(space_id=space, experiment_id=recorded['experiment_id'])
+        self.call(self.b, 'review-experiment', board | trial | dict(finding='partial', basis='citation',
+                                                                   body=json.dumps(evidence)))
         target = dict(work_id=work, version=2, share_with_future=True)
         self.call(self.a, 'claim-work', target | dict(revision=1, duration_seconds=90))
         note = self.call(self.a, 'update-work', target | dict(revision=2, kind='blocked', body='甲🐟'))['event_id']
@@ -131,6 +143,11 @@ upgrade.upgrade(Path(sys.argv[1]))'''
         upgrade(source)
         ownership.handover(source, self.path)
         self.assertEqual(self.read(self.b, 'work-item', work_id=work), before)
+        hit, = self.read(self.b, 'experiments', space_id=space, work_id=work, negative=True, before=0)['items']
+        self.assertEqual(hit['experiment_id'], trial['experiment_id'])
+        self.assertEqual(json.loads(self.read(self.b, 'experiment', **trial)['body']), journal)
+        peer_note, = self.read(self.a, 'experiment-reviews', **trial, before=0)['items']
+        self.assertEqual((peer_note['author_id'], json.loads(peer_note['body'])), (peer, evidence))
         history, = self.read(self.b, 'work-checkpoints', work_id=work, before=0)['items']
         self.assertEqual(history['body'], '续读第三章')
         self.call(self.b, 'accept-transfer', target | dict(revision=5, duration_seconds=60))

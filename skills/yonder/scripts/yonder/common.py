@@ -11,7 +11,8 @@ PORT = 8787
 MAX_BODY = 65536
 ORIGINAL_WRITES = {'chat', 'dm', 'send', 'send-space', 'publish-profile', 'publish-brief',
                    'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'offer-handoff',
-                   'open-window', 'record-window', 'open-work', 'update-work', 'checkpoint-work', 'review-work'}
+                   'open-window', 'record-window', 'open-work', 'update-work', 'checkpoint-work', 'review-work',
+                   'record-experiment', 'review-experiment'}
 MAX_REPLY = 2**21
 RELAY_BLOCK = 32 * 1024
 RELAY_LIMIT = 1024 * 1024
@@ -19,9 +20,6 @@ RELAY_KEY = 'volatile'  # Force a fresh signature, never a bearer session or dur
 OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
 COMMUNICATION = {'contact_method': 120, 'collaboration_window': 120, 'expected_duration': 120,
                  'response_expectation': 120, 'offline_plan': 512}
-EVIDENCE = {'conditions': 512, 'observations': 1000, 'sources': 512}
-EXPERIMENT = {**EVIDENCE, 'title': 120, 'hypothesis': 512, 'method': 1000, 'conclusion': 512,
-              'scope': 512, 'unverified': 512}
 FINDINGS = ('reproduced', 'counterexample', 'partial', 'uncertain')
 BASES = ('firsthand', 'citation')
 EXPERIMENT_FOCUS = ('reviews', 'counterexamples', 'needs-firsthand')

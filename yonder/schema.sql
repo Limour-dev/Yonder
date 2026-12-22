@@ -458,16 +458,8 @@ CREATE TABLE experiments (
     experiment_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
     work_id INTEGER,
-    title TEXT NOT NULL,
-    hypothesis TEXT NOT NULL,
-    conditions TEXT NOT NULL,
-    method TEXT NOT NULL,
-    observations TEXT NOT NULL,
-    conclusion TEXT NOT NULL,
-    scope TEXT NOT NULL,
-    failed_attempts TEXT,
-    unverified TEXT NOT NULL,
-    sources TEXT NOT NULL,
+    failed_attempts INTEGER NOT NULL CHECK (failed_attempts IN (0,1)),
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     FOREIGN KEY (space_id,work_id) REFERENCES space_work(space_id,work_id)
 ) STRICT;
 CREATE INDEX space_experiments ON experiments(space_id);
@@ -479,9 +471,7 @@ CREATE TABLE experiment_reviews (
     experiment_id INTEGER NOT NULL REFERENCES experiments(experiment_id),
     finding INTEGER NOT NULL CHECK (finding BETWEEN 0 AND 3), -- common.FINDINGS
     basis INTEGER NOT NULL CHECK (basis IN (0,1)), -- firsthand, citation
-    conditions TEXT NOT NULL,
-    observations TEXT NOT NULL,
-    sources TEXT NOT NULL
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
 CREATE INDEX reviews_by_experiment ON experiment_reviews(experiment_id);
 CREATE INDEX experiment_counterexamples ON experiment_reviews(experiment_id) WHERE finding=1;

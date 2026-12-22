@@ -30,6 +30,11 @@ TEXT_EVENTS = {'messages': 'message_id', 'space_messages': 'message_id', 'space_
 OPTIONAL_TEXT = {'poll_votes': 'reason', 'review_endings': 'report'}
 COVER = ('purpose', 'forwarding')
 MATERIAL = ('goal', 'progress', 'unverified', 'next_step', 'sources')
+JOURNAL = {
+    'experiments': ('title', 'hypothesis', 'conditions', 'method', 'observations', 'conclusion', 'scope',
+                    'failed_attempts', 'unverified', 'sources'),
+    'experiment_reviews': ('conditions', 'observations', 'sources'),
+}
 
 
 def v90_layout(target):
@@ -46,12 +51,16 @@ def v90_layout(target):
     original['handoffs'] = target['handoffs'].replace(
         '    cover_bytes INTEGER NOT NULL CHECK (cover_bytes>=0),\n    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),',
         '\n'.join(f'    {field} TEXT NOT NULL,' for field in COVER + MATERIAL))
+    for table, fields in JOURNAL.items():
+        columns = ',\n'.join(f'    {name} TEXT' + ('' if name == 'failed_attempts' else ' NOT NULL') for name in fields)
+        flag = '    failed_attempts INTEGER NOT NULL CHECK (failed_attempts IN (0,1)),\n' if table == 'experiments' else ''
+        original[table] = target[table].replace(flag + '    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)', columns)
     return original
 
 
 def move_text(db, target):
     db.execute(target['originals'])
-    for table in (*TEXT_EVENTS, 'handoffs'):
+    for table in (*TEXT_EVENTS, *JOURNAL, 'handoffs'):
         attached = [sql for sql, in db.execute('''SELECT sql FROM sqlite_schema
             WHERE tbl_name=? AND type IN ('index','trigger') AND sql IS NOT NULL''', (table,))]
         db.execute(f'ALTER TABLE {table} RENAME TO previous')
@@ -64,6 +73,14 @@ def move_text(db, target):
                 size = originals.save(db, row['handoff_id'], cover + body)
                 boundary = len(cover.encode())
                 db.execute('INSERT INTO handoffs VALUES (?,?,?,?,?,?,?,?)', (*row[:6], boundary, size - boundary))
+        elif table in JOURNAL:
+            for row in db.execute('SELECT * FROM previous'):
+                body = {name: row[name] for name in JOURNAL[table] if row[name] is not None}
+                size = originals.save(db, row[1], json.dumps(body, ensure_ascii=False))
+                if table == 'experiments':
+                    db.execute('INSERT INTO experiments VALUES (?,?,?,?,?,?)', (*row[:4], 'failed_attempts' in body, size))
+                else:
+                    db.execute('INSERT INTO experiment_reviews VALUES (?,?,?,?,?,?)', (*row[:5], size))
         else:
             move_column(db, table, TEXT_EVENTS[table], OPTIONAL_TEXT.get(table, 'body'))
         db.execute('DROP TABLE previous')
