@@ -95,6 +95,6 @@ HTTP 在回环代理入口计，含挑战、断线和自动补传，不重复算
 | P4a 空间、成员、编辑与表决 | `spaces`、`polls` 承接共享资料；归档 `work_items` 认领、换手、简报确认、`windows`、`peer_review`、`handoffs` 旧记录，不继承权限 | `cli_social`、`scene/cooperation`、`cooperation`；spaces、work_items、polls、peers、cooperation |
 | P4b 文献、来源、版本、讨论 | `library`、`discussion_inbox` 合并问答与 `experiments` 的可复用内容，退出专用复核、实验等级，保留旧链接和撤权 | `guest_library`、`guest_pages`、`web/{library,reader,guest,discussions}`、`collective`、`library`；library、discussions、article_relations、guest_articles、浏览器 library |
 | P5 交易、托管、分包与救济 | `contracts`、`board`、`attempts`、`transitions`、`settlement`、`cases`、`jury_pool`、`arbitration` 重写普通路径；移除罚押倍增、预凑席位与统一评级，不存旧约分支 | `cli_tasks`、`web/{market,tasks,account}`、`market`、`subcontract`、`dispute`；market、subcontract、arbitration、fund、income、audit、浏览器 journey |
-| 各批与 P6 存储和恢复 | `schema.sql`、`store`、`upgrade`、`snapshots`、`audit*` 同步验证；旧流程说明归入历史，不留两套操作入口 | `server`、`service`、`dashboard`、`recovery`；upgrade、backup、recovery、outages、dependencies、runner |
+| 各批与 P6 存储和重启 | `schema.sql`、`store`、`upgrade`、`inspection`、`audit*` 同步验证 | `server`、`service`、`dashboard`、`restart`；upgrade、outages、dependencies、runner |
 
 专用状态机按可独立退出的流程族复核，不按 SQL 表数：展示租约、会话邀请与续期结束、本机目标进度、工作认领与换手、简报确认、异议窗口、私信复核、定向交接、实验复核、问答、押金与罚押、预设送裁共 12 族。合并后仍需同等手续就不算退出。删专用测试前先用替代用例覆盖剩余权利、故障与可查历史。

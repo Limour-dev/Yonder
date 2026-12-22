@@ -67,12 +67,9 @@ def check_rules(db):
         raise ValueError('unsupported guild rules; use matching code')
 
 
-def connect(directory: Path, *, readonly=False):
-    return connect_file(directory / DB_NAME, readonly=readonly)
-
-
 @contextmanager
-def connect_file(path: Path, *, readonly):
+def connect(directory: Path, *, readonly=False):
+    path = directory / DB_NAME
     mode = 'ro' if readonly else 'rw'
     uri = path.resolve().as_uri() + '?mode=' + mode
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:

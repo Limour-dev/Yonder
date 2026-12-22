@@ -97,4 +97,4 @@ python3 -m yonder accept "$PARENT" --key glossary-pay
 
 B 在「履约记录」找到原父尝试，点「本轮子单 · 结案」查单笔，再运行 `python3 -m yonder outcomes --parent-attempt-id "$PARENT"`。无论主单是否超时，该轮[已结案子单实付合计](cli.md#发单结案记录)都是 200 G。
 
-恢复备份前，按[父、子尝试 ID 核对付款和重开](recovery.md#启动前只读核对分包)。子单已结案不代表父单已停表。
+按[父、子尝试 ID 核对付款和重开](recovery.md#只读检查)。子单已结案不代表父单已停表。

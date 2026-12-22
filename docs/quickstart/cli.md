@@ -290,7 +290,7 @@ python3 -m yonder history --event-id "$EVENT"
 
 **合计不等于利润或本人实付。** 托管变动可能包含旧轮罚押，分包支出也有自己的结案事件。和解或撤单时，`return` 的 `source_kind` 为 `reward` 或 `official_reward` 时是退回初赏，为 `deposit` 时是退押。若本次只有退款或退押，可用增加、托管等额减少，合计为 0 G。
 
-空列表不代表事件缺失：提案不转账，别人的退款也不会出现在本人流水里。恢复时先[核对快照中的事件](recovery.md#启动前只读核对收据)，再由双方分别核账。
+空列表不代表事件缺失：提案不转账，别人的退款也不会出现在本人流水里。可请运维者[核对事件](recovery.md#只读检查)，再由双方分别核账。
 
 ### 按委托核对各版流水
 
@@ -365,7 +365,7 @@ python3 -m yonder history --event-id CLOSING_EVENT_ID
 - 执行中 `working`，提交后待验收 `submitted`，异议中 `disputed`。到期未提交、系统尚未结算时显示 `pending_timeout`，不能再提交；查询不触发退押。
 - 已结案分为手动验收 `accepted`、双方和解 `settled`、仲裁结案 `arbitrated`、到期兜底 `fallback`、主动放弃 `abandoned` 和超时 `timed_out`。`reward_g` 是接单时的赏金，`worker_reward_g` 才是已收到的赏金。`total_deposit_g` 含延期追加，结案后等于退押 `deposit_returned_g` 加罚押 `forfeit_g`。用 `closing_event_id` 对照 `history` 的 `event_id`。
 - 一次接单对应一个 `attempt_id`。重接另算，延期和放弃优先权不增加次数。网页「查看当前委托」与 `show` 打开的是任务最新版本，若已由别人重接，执行和待验收期间不能查看新一轮详情，操作前核对版本和尝试 ID。履约记录不含交付、异议或失败经验正文。
-- 子单的 `parent_attempt_id` 是发子单时绑定的父尝试，非子单为 `null`。网页可在履约记录的「核对时间与编号」或发单结案记录的「核对编号与流水」查看。父单重接后仍用原 ID [核对分包付款](recovery.md#分包付款与父单重开核账)。
+- 子单的 `parent_attempt_id` 是发子单时绑定的父尝试，非子单为 `null`。网页可在履约记录的「核对时间与编号」或发单结案记录的「核对编号与流水」查看。父单重接后仍用原 ID [核对分包付款](recovery.md#只读检查)。
 
 ## 接单信用等级
 

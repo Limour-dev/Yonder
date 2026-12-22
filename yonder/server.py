@@ -28,7 +28,6 @@ from .service import execute
 from .store import ASSET_LIMIT_G, DAILY_G, GIFT_THRESHOLD_G, UNCLAIMED_CAP_G
 from .store import Problem, utc_now
 from .genesis import initialize
-from .snapshots import backup
 from .upgrade import upgrade
 from .transitions import expire_due
 from .parameters import PAGE_SIZE
@@ -209,14 +208,8 @@ def main():
     serve.add_argument('--resume-timers', action='store_true',
                        help='confirm verified clock, outage and current ledger (requires --outage-start)')
     serve.add_argument('--outage-start', metavar='UTC', help='verified interruption start YYYY-MM-DDTHH:MM:SS.sss+00:00')
-    migrate = commands.add_parser('upgrade', help='upgrade a stopped v90 directory in place; back up first')
+    migrate = commands.add_parser('upgrade', help='upgrade a stopped v90 directory in place')
     migrate.add_argument('directory', type=Path)
-    save = commands.add_parser('backup', help='snapshot database into a NEW directory')
-    save.add_argument('directory', type=Path)
-    save.add_argument('target', type=Path)
-    move = commands.add_parser('handover', help='retire a stopped original and activate its exact restored copy')
-    move.add_argument('directory', type=Path, help='intact original guild directory')
-    move.add_argument('target', type=Path, help='isolated replacement directory')
     args = parser.parse_args()
     try:
         if args.action == 'init':
@@ -230,10 +223,6 @@ def main():
             sys.stdout.buffer.write(encode(report) + b'\n')
         elif args.action == 'upgrade':
             upgrade(args.directory)
-        elif args.action == 'backup':
-            backup(args.directory, args.target)
-        elif args.action == 'handover':
-            ownership.handover(args.directory, args.target)
         else:
             receiver = None
             if args.rpc_fingerprint is not None and args.rpc_home is None:

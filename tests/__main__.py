@@ -21,12 +21,12 @@ CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'requirements.docker
 AGENT_JOURNEY = 'tests.test_agent_cooperation'
 BUNDLE = {'tests.test_resident.InstalledResident'}
 CLIENTS = {'tests.test_resident', 'tests.test_crypto',
-           'tests.test_identity', 'tests.test_recovery', 'tests.test_archive',
+           'tests.test_identity', 'tests.test_restart',
            'tests.test_cli', 'tests.test_cli_writes', 'tests.test_cli_objects',
            'tests.test_wait_client', AGENT_JOURNEY}
-HISTORY = AGENT_JOURNEY + '.Everyday.test_restore_history'
+HISTORY = AGENT_JOURNEY + '.Everyday.test_history_after_restart'
 # Narrow only known boundaries. Shared code (service, schema, store, common), execution/dispute transitions
-# and audit modules gate recovery across domains and default to all.
+# and audit modules gate startup across domains and default to all.
 IMPACT = {
     'tests/dependencies.py': {'tests.test_dependencies'},
     'skills/yonder/yonder': {'tests.test_resident.InstalledResident'},
@@ -37,9 +37,9 @@ IMPACT = {
     **{f'skills/yonder/scripts/residency/{name}.py': {'tests.test_resident', AGENT_JOURNEY}
        for name in ('__init__', 'listener')},
     'tools/sync_skill.py': BUNDLE,
-    'yonder/memory.py': {HISTORY, 'tests.test_memory', 'tests.test_archive', 'tests.test_service', 'tests.test_identity',
+    'yonder/memory.py': {HISTORY, 'tests.test_memory', 'tests.test_service', 'tests.test_identity',
                          'tests.test_resident.InstalledResident'},
-    'yonder/memory_client.py': {HISTORY, 'tests.test_archive', 'tests.test_resident.InstalledResident'},
+    'yonder/memory_client.py': {HISTORY, 'tests.test_resident.InstalledResident'},
     'yonder/brief.py': BUNDLE | {'tests.test_cli', 'tests.test_wait_client', AGENT_JOURNEY},
     'yonder/library.py': {HISTORY,
                           'tests.test_guest_articles',
@@ -51,7 +51,6 @@ IMPACT = {
     'yonder/relay_client.py': {AGENT_JOURNEY},
     'yonder/relay.py': {AGENT_JOURNEY, 'tests.test_service', 'tests.test_identity'},
     'yonder/wait_client.py': {'tests.test_wait_client', AGENT_JOURNEY, 'tests.test_resident'},
-    'yonder/archive.py': {'tests.test_archive'},
     'yonder/httpd.py': CLIENTS,
     'tests/client.py': CLIENTS,
 }
@@ -71,8 +70,7 @@ DOMAINS = {
                   'yonder/opportunities.py', 'yonder/attempts.py', 'yonder/jury_pool.py', 'yonder/delegation.py'},
     'economy': {'yonder/economy.py', 'yonder/income.py', 'yonder/fund.py', 'yonder/bounties.py'},
     'server': {'yonder/server.py'},
-    'recovery': {'yonder/archive.py', 'tests/test_recovery.py',
-                 'tests/test_wal_recovery.py', 'tests/test_upgrade.py'},
+    'restart': {'tests/test_restart.py', 'tests/test_wal_recovery.py', 'tests/test_upgrade.py'},
     'web': {'tests/web-smoke.mjs'},
     'runner': {'tests/test_dependencies.py'},
 }
@@ -221,7 +219,7 @@ def main(argv=None):
         print(check, file=sys.stderr)
     if inputs.intersection(CONTAINER):
         print('Optional container drill (not run): python3 -m tests.compose_smoke', file=sys.stderr)
-    if inputs.intersection({'tests/capacity.py', 'tests/discovery_load.py', 'tests/wal.py', 'tests/backup.py',
+    if inputs.intersection({'tests/capacity.py', 'tests/discovery_load.py', 'tests/wal.py',
                            'yonder/server.py', 'yonder/endpoints.py', 'yonder/httpd.py', 'yonder/store.py'}):
         print('Optional capacity drill (not run): see docs/quickstart/docker.md', file=sys.stderr)
     causes = {name: {'--all'} for name in ALL} if args.all else reasons(paths, args.domain)

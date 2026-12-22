@@ -1,7 +1,8 @@
 # 备份、换机与恢复核账
 
-[全部日志](../index.md) · [工程决策](../../decisions/recovery.md) · [恢复步骤](../../quickstart/recovery.md)
+[全部日志](../index.md) · [工程决策](../../decisions/recovery.md) · [原库检查](../../quickstart/recovery.md)
 
+- [381 · D36 移除公会数据库备份与恢复](381-remove-backup.md)
 - [274 · G5 恢复点与唯一写入者](274-handover.md)
 - [273 · G5 定时加密归档与隔离恢复](273-archive.md)
 - [268 · G5.1 停机补时与异常冻结](268-outages.md)

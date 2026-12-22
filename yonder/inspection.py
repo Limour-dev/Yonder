@@ -1,14 +1,26 @@
-"""Read-only restart and recovery reports; never bind a listener or scan for expiry."""
+"""Read-only guild reports; never bind a listener or scan for expiry."""
 
 import json
 
+from . import audit, store
 from .attempts import inspect_attempt
 from .common import epoch_ms, valid_id, wire_ids
 from .opportunities import open_clock_ok, priority_active
 from .outages import project, tick
-from .snapshots import check_snapshot
 from .store import CONTRACT_RULES, INCOME_POLICY, connect, utc_now
 from .transitions import ACTIVE
+
+
+def check_snapshot(db):
+    """Check structure and money on the caller's read snapshot, without exposing raw records."""
+    store.check_database(db)
+    try:
+        return audit.verify(db)
+    except audit.AuditError as err:
+        raise ValueError(f'ledger audit failed: {err}') from None
+    except Exception:
+        # SQLite decoding errors and projection exceptions may contain private data.
+        raise ValueError('ledger audit could not complete') from None
 
 
 def checked_ids(ids):
@@ -52,8 +64,7 @@ def inspect_task(db, task_id, now):
                 priority_declined_at=terms.get('priority_declined_at'))
 
 
-# A restored snapshot may predate a dispute or acceptance. Confirm outstanding
-# reviews before the startup scan can refer or settle them.
+# Confirm outstanding reviews before the startup scan can refer or settle them.
 REVIEW_WINDOWS = '''SELECT s.review_until FROM effective_tasks t
                     JOIN submissions s ON s.attempt_id=t.current_attempt
                     WHERE t.base_state=2 AND t.state='submitted' '''

@@ -1,6 +1,5 @@
 """Exercise the shipped offline conversion on an isolated guild, including a killed writer."""
 import json
-import sqlite3
 import subprocess
 import sys
 from unittest.mock import patch
@@ -15,7 +14,7 @@ TERMS = dict(purpose='草稿🌏', forwarding='no')
 NOTES = dict(goal='检查', progress='1', unverified='2', next_step='3', sources='正文\r\n')
 
 
-def v90_copy(source, target):
+def use_v90_layout(source):
     """Put the fixture's short originals inline in the published layout, without changing its events."""
     with store.connect(source) as db:
         from base64 import b64decode
@@ -63,10 +62,6 @@ def v90_copy(source, target):
         db.execute('DROP TABLE originals')
         db.execute('PRAGMA user_version=90')
         db.commit()
-        target.mkdir()
-        with sqlite3.connect(target / store.DB_NAME) as copy:
-            db.backup(copy)
-        copy.close()
 
 
 class Upgrade(ContractCase):
@@ -110,8 +105,7 @@ class Upgrade(ContractCase):
         worker = key_hash()
         self.call(self.b, 'rotate', dict(credential_id=peer['credential_id'], new_key_hash=worker))
         contract = self.show()
-        original, self.path = self.path, self.path.parent / 'copy'
-        v90_copy(original, self.path)
+        use_v90_layout(self.path)
         with ownership.exclusive(self.path), self.assertRaisesRegex(ValueError, 'writer already running'):
             upgrade(self.path)
         script = '''import os, sys
@@ -121,11 +115,9 @@ originals.save = lambda *args: os._exit(27)
 upgrade.upgrade(Path(sys.argv[1]))'''
         self.assertEqual(subprocess.run([sys.executable, '-c', script, self.path], timeout=20).returncode, 27)
         upgrade(self.path)
-        self.assertIsNone(ownership.read_state(self.path))
+        ownership.require_active(self.path, inspect_guild(self.path, clock=lambda: self.now))
         self.assertEqual(self.read(self.a, 'read-memory', memory_id=note['memory_id'])['ciphertext'], note['ciphertext'])
         upgrade(self.path)
-        upgrade(original)
-        ownership.handover(original, self.path)
         self.assertEqual(self.read(self.a, 'space-messages', before=0, **ref), discussion)
         self.assertEqual(self.call(self.a, 'dm', dm), letter)
         pending = self.read(worker, 'handoff', **handoff)
@@ -179,11 +171,8 @@ upgrade.upgrade(Path(sys.argv[1]))'''
         self.call(self.a, 'checkpoint-work', target | dict(revision=3, body='续读第三章'))
         self.call(self.a, 'offer-transfer', dict(work_id=work, version=2, revision=4, member_id=peer))
         before = self.read(self.b, 'work-item', work_id=work)
-        source, self.path = self.path, self.path.parent / 'copy'
-        v90_copy(source, self.path)
+        use_v90_layout(self.path)
         upgrade(self.path)
-        upgrade(source)
-        ownership.handover(source, self.path)
         self.assertEqual(self.read(self.b, 'work-item', work_id=work), before)
         hit, = self.read(self.b, 'experiments', space_id=space, work_id=work, negative=True, before=0)['items']
         self.assertEqual(hit['experiment_id'], trial['experiment_id'])

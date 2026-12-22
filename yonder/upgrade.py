@@ -6,7 +6,7 @@ import json
 import re
 import sqlite3
 
-from . import originals, ownership, snapshots, store
+from . import inspection, originals, ownership, store
 from .codes import ACTION
 from .common import encode
 
@@ -229,9 +229,8 @@ def upgrade(directory):
             if version not in (90, store.SCHEMA_VERSION) or definitions(db) != (v90_layout(target) if version == 90 else target):
                 raise ValueError('expected published v90 or current layout')
             store.check_rules(db)
-            if ownership.read_state(directory) is not None:
-                node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
-                ownership.require_active(directory, dict(node_id=f'{node:016x}', guild_id=f'{guild:016x}'))
+            node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
+            ownership.require_active(directory, dict(node_id=f'{node:016x}', guild_id=f'{guild:016x}'))
             store.check_database(db)
             if version == 90:
                 move_text(db, target)
@@ -239,5 +238,5 @@ def upgrade(directory):
                 db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
                 if definitions(db) != target:
                     raise ValueError('upgrade verification failed')
-            snapshots.check_snapshot(db)
+            inspection.check_snapshot(db)
             db.commit()

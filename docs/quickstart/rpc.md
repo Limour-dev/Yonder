@@ -19,7 +19,7 @@ python3 -m yonder.server serve "$D/guild" --rpc-home "$D/node" --rpc-fingerprint
 
 ## 客户端核对公钥并加入
 
-服务端只分发 `node.pub`，单独安全备份 `$D/node/mlkem768.key`，数据库快照不含它。每个成员在自己的 `YONDER_HOME`（0700）中放入公钥副本 `node.pub`，再用**独立已认证渠道**取得 `node-keygen` 输出的完整 `fingerprint`。先离线核对，失败就停止。不要从未验证的服务自动下载或替换公钥。
+服务端只分发 `node.pub`，单独安全备份 `$D/node/mlkem768.key`，该文件不在数据库中。每个成员在自己的 `YONDER_HOME`（0700）中放入公钥副本 `node.pub`，再用**独立已认证渠道**取得 `node-keygen` 输出的完整 `fingerprint`。先离线核对，失败就停止。不要从未验证的服务自动下载或替换公钥。
 
 ```sh
 # 在客户端设置好独立的 YONDER_HOME、node.pub 和邀请后，同机先验证
@@ -48,10 +48,10 @@ python3 -m yonder --url "$ORIGIN" me
 python3 -m yonder --home "$D/restored-node" verify-key "$D/node.pub" --fingerprint "$FP" --private
 ```
 
-确认成功且 `private_checked` 为 `true` 后，按[备份和恢复](recovery.md)检查数据库与停机计时。指纹不能证明快照是正确的公会。保留备份原件，假设已[移交写入权](recovery.md#移交写入权)的工作副本在 `$D/restored-guild`，只启动一份服务：
+确认成功且 `private_checked` 为 `true` 后，[检查原库](recovery.md#只读检查)的公会身份与停机计时。使用原公会目录，只启动一份服务：
 
 ```sh
-python3 -m yonder.server serve "$D/restored-guild" \
+python3 -m yonder.server serve "$D/guild" \
   --rpc-home "$D/restored-node" --rpc-fingerprint "$FP"
 ```
 

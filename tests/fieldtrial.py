@@ -25,7 +25,7 @@ WITNESS = ('independent_machines_ABC', 'self_operated_without_hints', 'web_publi
 
 
 def pack(output):
-    # Fixed paths and timestamps: no local state, test fixtures, CLI or snapshot access.
+    # Fixed paths and timestamps: no local state, test fixtures, CLI or database access.
     root = Path(__file__).resolve().parents[1]
     data = BytesIO()
     with ZipFile(data, 'w') as archive:
@@ -90,7 +90,7 @@ def verify(db, files):
                     reuse=dict(failure=failure, article=source[0][0]))
     for phase in ROLES:
         expected[phase] = {k: hex_id(v) if type(v) is int else v for k, v in expected[phase].items()}
-        require(reports[phase] == expected[phase], f'{phase} does not match the snapshot')
+        require(reports[phase] == expected[phase], f'{phase} does not match the database')
     return hashlib.sha256(encode(signatures)).hexdigest()
 
 
@@ -115,8 +115,8 @@ def main():
     add_commands(commands)
     build = commands.add_parser('pack', help='build a standalone read-only zipapp for credential holders')
     build.add_argument('output', type=Path, help='new .pyz file')
-    audit = commands.add_parser('verify', help='check all signed reports against a local test snapshot')
-    audit.add_argument('snapshot', type=Path)
+    audit = commands.add_parser('verify', help='check all signed reports against a local test guild')
+    audit.add_argument('guild', type=Path)
     audit.add_argument('reports', nargs=len(ROLES), type=Path, metavar='REPORT')
     form = audit.add_mutually_exclusive_group()
     form.add_argument('--prepare', type=Path, help='write a blank witness form for these exact reports')
@@ -126,7 +126,7 @@ def main():
         if args.command == 'pack':
             result = pack(args.output)
         elif args.command == 'verify':
-            with connect(args.snapshot, readonly=True) as db:
+            with connect(args.guild, readonly=True) as db:
                 db.execute('BEGIN')
                 bundle = verify(db, args.reports)
             result = witness(args, bundle)

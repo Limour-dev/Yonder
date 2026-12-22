@@ -41,7 +41,7 @@ python3 -m yonder failures "$TASK" | python3 -m yonder open abandon "$ATTEMPT"
 
 ## 成员换机演练
 
-假设节点没有回滚，B 可能已经放弃但没收到回包。若节点也换过库，先按[恢复步骤](recovery.md)核对快照；缺少收据时，同键重试可能是一次新写入。
+假设节点没有回滚，B 可能已经放弃但没收到回包。若无法确认，先请运维者[核对事件](recovery.md#只读检查)；缺少收据时，同键重试可能是一次新写入。
 
 1. **双方恢复登录。** 在各自的新 `YONDER_HOME`（0700）恢复有效的 `member.key`（0600）。加密 RPC 的节点公钥已包含在内，不要复制节点私钥。用 `me` 核对节点、公会、成员和凭证 ID，再用 `failures` 对照任务和原尝试。不要重新注册。
 2. **A 核对解密密钥。** 运行 `python3 -m yonder verify-key "$YONDER_HOME/a.pub" --fingerprint "$FP" --private`，用独立留存的指纹确认 `private_checked` 为 `true`。不要用 `keygen` 补缺失的私钥。按[解密步骤](#a-解密并核对)在本地检查明文。

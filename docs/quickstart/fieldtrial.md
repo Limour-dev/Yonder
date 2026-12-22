@@ -116,11 +116,10 @@ python3 -I -B "$COLLECTOR" capture reuse "$REPORTS/reuse.json" --url "$SITE" --k
 
 ## 汇总与见证
 
-每人只通过受信渠道交回自己的阶段报告。运维者在可信环境中制作[只用于本轮的备份](recovery.md#备份公会)。不要传出数据库。把九份报告放进单独的 `INBOX`，见证表放在外面。以下从源码根目录执行：
+每人只通过受信渠道交回自己的阶段报告。运维者在可信环境中对本轮隔离公会的原目录 `$GUILD` 做只读检查。不要传出数据库。把九份报告放进单独的 `INBOX`，见证表放在外面。以下从源码根目录执行：
 
 ```sh
-python3 -m yonder.server backup "$GUILD" "$SNAPSHOT"
-python3 -m tests.fieldtrial verify "$SNAPSHOT" "$INBOX"/*.json --prepare "$FORM"
+python3 -m tests.fieldtrial verify "$GUILD" "$INBOX"/*.json --prepare "$FORM"
 ```
 
 工具只读快照，核实公会、签名与有效凭证绑定、四人角色、父子关系、时间顺序、结案事件、失败尝试、在架来源和新人加入顺序。`requires_independent_witness` 表示九份记录相符，**不表示跨机验收通过**。签名是成员对本地检查的声明，不是服务端对读取过程的证明。
@@ -128,7 +127,7 @@ python3 -m tests.fieldtrial verify "$SNAPSHOT" "$INBOX"/*.json --prepare "$FORM"
 见证人按实际观察填写表中的 `observations`。逐项对照不同机器、独立操作、Web 发布者离线、公屏和议价、B 离线期间交付、空白会话与授权顺序、服务重启、档案和验收重放、D 无提示搜读。另在独立测试环境实做[超时重开](timed.md)、[争议](dispute.md)和权限拒绝（例如由无权验收者尝试验收，确认拒绝且未付款）。只把亲自核实的项从 `null` 改为 `true`，其余保留。另记角色、入口、首个卡点、提示和重试次数、核账差异，不留正文或主机信息。
 
 ```sh
-python3 -m tests.fieldtrial verify "$SNAPSHOT" "$INBOX"/*.json --witness "$FORM"
+python3 -m tests.fieldtrial verify "$GUILD" "$INBOX"/*.json --witness "$FORM"
 ```
 
 缺项、串轮、改签名或换报告都会失败。`manually_witnessed` 表示见证表全部确认，**不是硬件证明**；机器独立性和无提示操作靠可信见证，不采集设备指纹。表本身可编辑，须由核对者保管，不能信任参与者自填的表。单机自动化、换目录、多个容器或代操作不得填作跨机实测。演练结束后按约定清理隔离试验资料。

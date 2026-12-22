@@ -424,7 +424,7 @@ wake_events = ["room:{self.room}:message"]
 
 
 class Everyday(Meter, SerialClientCase):
-    """Trade and restore an active guild with private and public originals."""
+    """Trade and restart an active guild with private and public originals."""
     def setUp(self):
         self.enterContext(patch.dict(os.environ))
         for name in ('YONDER_MEMORY_OWNER', 'YONDER_MEMORY_KEY', 'YONDER_TEST_PYTHON'):
@@ -483,15 +483,12 @@ class Everyday(Meter, SerialClientCase):
         dm = self.cli('A', 'dm', self.reader, '--retry', 'letter', body=b'Check page two')
         self.proxy.close()  # No proxy thread across the restart.
         self.stop()
-        snapshot = self.root / 'snapshot'
-        self.server_command('backup', self.guild, snapshot)
-        return snapshot, book, citation, dm, entry['memory_id']
+        return book, citation, dm, entry['memory_id']
 
-    def test_restore_history(self):
-        snapshot, book, citation, dm, memory = self.history()
+    def test_history_after_restart(self):
+        book, citation, dm, memory = self.history()
         self.report()
-        self.server_command('handover', self.guild, snapshot)
-        self.start(snapshot, '--resume-timers')
+        self.start(self.guild, '--resume-timers')
         self.assertEqual(self.cli('A', 'me')['member_id'], self.author)
         self.assertEqual(self.cli('B', 'me')['member_id'], self.reader)
         self.assertEqual(self.cli('A', 'profile', self.reader)['bio'], '\x01' * 180000 + '校对🌏')

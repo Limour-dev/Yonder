@@ -30,7 +30,7 @@ GROUPS = {
     'dashboard': 'dashboard',
     'assembly': 'access domains service validation',
     'audit': 'audit audit_checks audit_disputes audit_eligibility audit_execution audit_restrictions',
-    'recovery': 'genesis ownership inspection snapshots archive upgrade',
+    'lifecycle': 'genesis ownership inspection upgrade',
     'node': 'server endpoints guest_pages httpd limits sessions waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}
@@ -41,8 +41,8 @@ LOWER = {
     'client': {'commands', 'presentation', 'credentials', 'transport'},
     **{group: {'storage'} for group in BUSINESS | {'kernel', 'audit'}},
     'assembly': {'storage', 'kernel'},
-    'recovery': {'storage', 'credentials', 'audit'},
-    'node': {'storage', 'credentials', 'assembly', 'recovery'},
+    'lifecycle': {'storage', 'credentials', 'audit'},
+    'node': {'storage', 'credentials', 'assembly', 'lifecycle'},
 }
 
 # Explicit callers, not a list of entire domains allowed to import one another.

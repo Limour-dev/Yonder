@@ -172,14 +172,6 @@ class TwoClients(SerialClientCase):
         self.assertGreater(delta, 0)
         return (datetime.fromisoformat(deadline) + timedelta(milliseconds=delta)).isoformat(timespec='milliseconds')
 
-    def restore_snapshot(self, name, *options):
-        snapshot = self.root / name
-        self.server_command('backup', self.guild, snapshot)
-        self.stop()
-        self.server_command('handover', self.guild, snapshot)
-        self.guild = snapshot
-        self.start(snapshot, *options)
-
     def test_profile_continuation_cannot_cross_replacement_or_withdrawal(self):
         peer = self.join_members('B')['B']
         reader = Member.load(self.root / 'A/member.key')
@@ -223,7 +215,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 0, 'group': 1})
         self.assertEqual(self.cli('C', 'messages', group)['items'][0]['body'], 'plan')
 
-    def test_space_restore_and_replayed_acceptance_do_not_restore_access(self):
+    def test_replayed_space_acceptance_does_not_restore_access(self):
         ids = self.join_members('B', 'C')
         room = self.cli('A', 'group', 'private', ids['B'], '--key', 'group')['room_id']
         ref = self.cli('B', 'create-space', room, 'guide', '--key', 'start')['space_id']
@@ -311,7 +303,6 @@ class TwoClients(SerialClientCase):
                               ('work-reviews', dict(work_id=work, review_id=checked['review_id'])),
                               ('work-checkpoints', dict(work_id=intro, checkpoint_id=checkpoint['checkpoint_id']))]:
             self.assertEqual(request(self.port, reader, action, query | dict(body_offset=10), '')[0], 404)
-        self.restore_snapshot('space-backup')
         self.assertEqual(self.cli('C', *accept), receipt)
         self.assertFalse(self.cli('C', 'spaces')['items'])
         self.cli('C', 'space', ref, error='not_found')
@@ -386,7 +377,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'space-message', ref, message)['body'], 'notes')
         self.assertEqual(self.cli('B', 'space', ref)['member_ids'], [ids['B']])
 
-    def test_handoff_cover_and_private_text_survive_snapshot(self):
+    def test_handoff_cover_and_private_text(self):
         ids = self.join_members('B', 'C')
         path = self.root / 'cover.txt'
         cover = ('仅校对，不转交🌊\r\n' * 46000).encode()
@@ -404,7 +395,6 @@ class TwoClients(SerialClientCase):
         self.assertEqual(request(self.port, reader, 'handoff', past, '')[1]['error'], 'invalid_offset')
         snooze = ('snooze-handoff', ref, '--snooze-seconds', '30', '--key', 'later')
         snoozed = self.cli('C', *snooze)
-        self.restore_snapshot('snoozed-backup')
         self.assertFalse(self.cli('C', 'handoffs', '--pending')['items'])
         item, = self.cli('C', 'handoffs', '--snoozed')['items']
         self.assertEqual(item['snoozed_until'], snoozed['snoozed_until'])
@@ -414,7 +404,6 @@ class TwoClients(SerialClientCase):
         self.assertEqual((update['handoff_id'], update['outcome']), (ref, 'accepted'))
         check = ('ack-handoff', ref, '--key', 'seen')
         checked = self.cli('B', *check)
-        self.restore_snapshot('handoff-backup')
         self.assertEqual(self.cli('C', *snooze), snoozed)
         self.assertFalse(self.cli('C', 'handoffs', '--snoozed')['items'])
         self.assertEqual(self.cli('C', *accept), receipt)
@@ -429,7 +418,7 @@ class TwoClients(SerialClientCase):
             execute(self.guild, reader.handle, 'handoff', query, clock=lambda: received['expires_at'])
         self.assertEqual(ended.exception.code, 'not_found')
 
-    def test_resume_peer_review_and_replay_report_after_snapshot(self):
+    def test_resume_peer_review_and_replay_report(self):
         ids = self.join_members('B', 'C')
         message = self.cli('B', 'dm', ids['C'], '--key', 'dm', body=b'draft')['message_id']
         question = ('校对 🌏\r\n' * 96000).encode()
@@ -441,7 +430,6 @@ class TwoClients(SerialClientCase):
         self.assertFalse(self.cli('B', 'requests', '--updates')['items'])
         args = ('respond', ref, 'complete', '--key', 'report')
         receipt = self.cli('C', *args, body=report)
-        self.restore_snapshot('review-backup')
         self.assertEqual(self.cli('C', *args, body=report), receipt)
         self.assertEqual(self.cli('B', *check), seen)
         change, = self.cli('B', 'requests', '--updates')['items']
@@ -453,7 +441,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual(detail['report'].encode(), report)
         self.cli('A', 'request', ref, error='not_found')
 
-    def test_group_proposal_and_named_votes_survive_snapshot(self):
+    def test_group_proposal_and_named_votes(self):
         ids = self.join_members('B', 'C')
         room = self.cli('B', 'group', '校稿组', ids['C'], '--key', 'team')['room_id']
         plan = ('第七章 🌊\r\n' * 66000 + 'Use draft A?').encode()
@@ -467,14 +455,13 @@ class TwoClients(SerialClientCase):
         reason = ('异议\n' * 10000 + '另附地图').encode()
         receipt = self.cli('B', *args, body=reason)
         self.cli('C', 'poll-vote', poll, 'abstain', '--share-with-group', '--key', 'vote')
-        self.restore_snapshot('poll-backup')
         self.assertFalse(self.cli('B', *due)['items'])
         self.assertEqual(self.cli('B', *args, body=reason), receipt)
         mine = self.cli('B', 'poll', poll)
         self.assertEqual(mine['body'].encode(), plan)
         ballot, = mine['votes']
         self.assertEqual(ballot['reason'].encode(), reason)
-        # Advance the read clock on the restored database, without a sleep or a timer scan.
+        # Advance the read clock without a sleep or a timer scan.
         member = Member.load(self.root / 'C' / 'member.key')
         query = dict(poll_id=poll, vote_id=receipt['event_id'], body_offset=len(reason) - len('另附地图'.encode()))
         self.assertEqual(request(self.port, member, 'poll', query, '')[0], 404)
@@ -750,14 +737,13 @@ class TwoClients(SerialClientCase):
         self.cli('B', 'invite', self.root / 'c.invite', error='forbidden')
         self.check_funds(1000, 1000, 0)
 
-    def test_invite_withdrawal_survives_snapshot_and_two_new_members_trade(self):
+    def test_invite_withdrawal_and_two_new_members_trade(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         lost = self.root / 'lost.invite'
         issued = self.cli('A', 'invite', lost)
         revoke = ('revoke-invite', issued['invite_id'])
         receipt = self.cli('A', *revoke)
         self.assertEqual(receipt['state'], 'revoked')
-        self.restore_snapshot('revoked')
         self.assertEqual(self.cli('A', *revoke), receipt)
         self.assertEqual(self.cli('A', 'invite', lost), issued)
         self.assertEqual(self.cli('A', 'invites')['items'][0]['state'], 'revoked')
@@ -781,7 +767,7 @@ class TwoClients(SerialClientCase):
             wallet = self.cli(name, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (expected, 0))
 
-    def test_cancel_after_priority_decline_replays_across_snapshot(self):
+    def test_cancel_after_priority_decline_replays(self):
         target = self.join_members('B')['B']
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500', '--deposit', '100',
                         '--target-member-id', target, '--priority-seconds', '600',
@@ -792,12 +778,11 @@ class TwoClients(SerialClientCase):
         args = ['cancel', task, '--version', '2', '--key', 'cancel']
         receipt = self.cli('A', *args)
         self.assertEqual((receipt['state'], receipt['publisher_refund_g']), ('cancelled', 500))
-        self.restore_snapshot('cancelled')
         self.assertEqual(self.cli('A', *args), receipt)
         self.assertEqual(self.cli('B', 'show', task)['state'], 'cancelled')
         self.check_funds(1000, 1000, 0)
 
-    def test_subcontract_after_snapshot_and_parent_abandonment(self):
+    def test_subcontract_and_parent_abandonment(self):
         ids = self.join_members('B', 'C')
         for member in ('B', 'C'):
             self.cli(member, 'publish-profile', '--share-record', '--share-credit', '--key', 'bio', body=b'editor')
@@ -826,7 +811,8 @@ class TwoClients(SerialClientCase):
         receipt = self.cli('B', *abandon, body=note)
         self.assertEqual(receipt['refund_g'] + receipt['forfeit_g'], 100)
         self.assertNotIn('current', self.cli('B', '--brief', 'situation'))
-        self.restore_snapshot('abandoned', '--resume-timers')
+        self.stop()
+        self.start(self.guild, '--resume-timers')
         self.assertEqual(self.cli('B', *abandon, body=note), receipt)
         record = self.cli('B', 'attempts', '--before', '0')
         self.assertEqual(record['counts']['abandoned'], 1)
@@ -893,7 +879,6 @@ class TwoClients(SerialClientCase):
             closing = self.cli(actor, 'show', post['task_id'])['closing']
             self.assertEqual((closing['closing_event_id'], closing[amount]), (latest['closing_event_id'], expected))
         self.assertEqual(latest['deposit_returned_g'], child['total_deposit_g'])
-        self.restore_snapshot('child-paid', '--resume-timers')
         self.assertEqual(self.cli('B', 'accept', claim, '--key', 'pay'), paid)
         for actor, owned in (('A', 1000), ('B', 800), ('C', 1200)):
             self.assertEqual(self.cli(actor, 'ubi')['owned_g'], owned)
@@ -921,7 +906,7 @@ class TwoClients(SerialClientCase):
         self.stop()
         self.assert_resume_required(self.guild)
         self.assertEqual(self.inspect(self.guild)['arbitration_timers']['earliest_deadline_at'], receipt['initial_until'])
-        self.restore_snapshot('waiting', '--resume-timers')
+        self.start(self.guild, '--resume-timers')
         self.assertEqual(self.cli('B', *args, body=b'no reply'), receipt)
         restored = self.cli('A', 'show', task)
         self.assertEqual(restored['arbitration']['case_id'], receipt['event_id'])
@@ -930,7 +915,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual((timer['release_at'], timer['publisher_refund_g']), (self.compensated(receipt['release_at']), 500))
         self.check_dispute_assets(1000, 1000)
 
-    def test_arbitration_replacement_and_appeal_restore(self):
+    def test_arbitration_replacement_and_appeal(self):
         self.join_members('B', 'C', 'D', 'E', 'F', 'G', 'H', 'I')
         for who in 'CDE':
             self.cli(who, 'volunteer-jury', '--key', 'volunteer')
@@ -951,22 +936,20 @@ class TwoClients(SerialClientCase):
         self.assert_resume_required(self.guild)
         timers = self.inspect(self.guild)['arbitration_timers']
         self.assertEqual((timers['active_count'], timers['earliest_deadline_at']), (1, first['appeal_until']))
-        self.restore_snapshot('provisional', '--resume-timers')
+        self.start(self.guild, '--resume-timers')
         for who in 'GHI':
             self.cli(who, 'volunteer-jury', '--key', 'volunteer')
         args = ['appeal', attempt, '--decision-id', first['decision_id'], '--key', 'review']
         receipt = self.cli('B', *args, body=b'check again')
-        self.restore_snapshot('appealed', '--resume-timers')
         self.assertEqual(self.cli('B', *args, body=b'check again'), receipt)
         for actor in ('G', 'H'):
             self.cli(actor, 'vote', attempt, '--case-id', receipt['case_id'], '--publisher-refund', '0',
                      '--performance', 'full', '--liability', 'none', '--key', 'v', body=b'yes')
-        self.restore_snapshot('reviewed')
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1500)
         self.check_dispute_assets(500, 1500)
         self.assertEqual(self.cli('A', 'show', task)['arbitration']['status'], 'awarded')
 
-    def test_arbitration_full_refund_and_replay_after_restore(self):
+    def test_arbitration_full_refund_and_replay(self):
         self.join_members('B', 'C', 'D', 'E', 'F', 'G', 'H')
         for who in 'CDE':
             self.cli(who, 'volunteer-jury', '--key', 'volunteer')
@@ -979,7 +962,6 @@ class TwoClients(SerialClientCase):
         vote = ['vote', attempt, '--case-id', case['case_id'], '--publisher-refund', '500',
                 '--performance', 'rejected', '--liability', 'none', '--key', 'vote']
         self.cli('C', *vote, body=b'no citation')
-        self.restore_snapshot('voting', '--resume-timers')
         self.assertEqual(self.cli('D', 'jury')['items'][0]['case_id'], case['case_id'])
         first = self.cli('D', *vote, body=b'incomplete')
         for who in 'FGH':
@@ -988,7 +970,6 @@ class TwoClients(SerialClientCase):
         vote[3] = appeal['case_id']
         self.cli('F', *vote, body=b'no citation')
         receipt = self.cli('G', *vote, body=b'incomplete')
-        self.restore_snapshot('awarded')
         self.assertEqual(self.cli('G', *vote, body=b'incomplete'), receipt)
         self.assertFalse(self.cli('E', 'jury')['items'])
         report = self.inspect(self.guild, '--attempt-id', attempt)
@@ -999,7 +980,7 @@ class TwoClients(SerialClientCase):
             self.assertEqual(self.cli(actor, 'wallet')['available_g'], 1000)
         self.check_dispute_assets(1000, 1000)
 
-    def test_review_expiry_after_snapshot_and_replay(self):
+    def test_review_expiry_after_restart_and_replay(self):
         self.join_members('B')
         options = ['--duration-seconds', '600', '--review-seconds', '1']
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
@@ -1012,7 +993,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual(report['reviews']['active_count'], 1)
         self.assertEqual(report['reviews']['earliest_review_until'], submission['review_until'])
         self.assertEqual(report['attempt_states'][attempt]['state'], 'submitted')
-        self.restore_snapshot('submitted', '--resume-timers')
+        self.start(self.guild, '--resume-timers')
         for _ in range(40):
             time.sleep(.25)
             row = self.cli('B', 'show', task)
@@ -1021,7 +1002,6 @@ class TwoClients(SerialClientCase):
         self.assertEqual(row['state'], 'disputed')
         self.assertIsNone(row['dispute']['actor'])
         self.assertFalse(row['arbitration']['panel_formed'])
-        self.restore_snapshot('expired', '--resume-timers')
         self.assertEqual(self.cli('B', 'submit', attempt, '--key', 'submit', body=b'delivery'), submission)
         for actor in 'AB':
             self.assertEqual(self.cli(actor, 'show', task)['arbitration'], row['arbitration'])
@@ -1029,7 +1009,7 @@ class TwoClients(SerialClientCase):
             self.assertEqual(self.cli(actor, 'ubi')['owned_g'], 1000)
         self.check_funds(500, 900, 600)
 
-    def test_extend_then_dispute_and_settle_across_snapshots(self):
+    def test_extend_then_dispute_and_settle(self):
         self.join_members('B')
         options = ['--duration-seconds', '600', '--extension-seconds', '300']
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
@@ -1039,7 +1019,8 @@ class TwoClients(SerialClientCase):
         extend = ['extend', attempt, '--add-deposit', '100', '--key', 'more']
         receipt = self.cli('B', *extend)
         self.assertEqual((receipt['add_deposit_g'], receipt['total_deposit_g']), (100, 200))
-        self.restore_snapshot('extended', '--resume-timers')
+        self.stop()
+        self.start(self.guild, '--resume-timers')
         self.assertEqual(self.cli('B', *extend), receipt)
         active, = self.cli('B', 'work')['items']
         self.assertEqual((active['attempt_id'], active['deadline_at'], active['total_deposit_g']),
@@ -1065,7 +1046,6 @@ class TwoClients(SerialClientCase):
         self.assertEqual(incoming['items'][0]['attempt_id'], attempt)
         for hidden in (body, 'done', offer['event_id'], 'publisher_refund_g'):
             self.assertNotIn(hidden, str(incoming))
-        self.restore_snapshot('pending', '--resume-timers')
         self.check_dispute_assets(1000, 1000)
         self.assertEqual(self.cli('A', 'reviews'), pending)
         self.assertEqual(self.cli('B', 'deliveries'), pending)
@@ -1087,7 +1067,6 @@ class TwoClients(SerialClientCase):
         outcome, = closed['items']
         self.assertEqual((outcome['closing_event_id'], outcome['publisher_refund_g'], outcome['worker_reward_g']),
                          (receipt['event_id'], 125, 375))
-        self.restore_snapshot('settled')
         self.assertEqual(self.cli('B', *confirm), receipt)
         self.check_dispute_assets(625, 1375)
         self.assertEqual(self.cli('A', 'outcomes'), closed)
@@ -1169,26 +1148,22 @@ class TwoClients(SerialClientCase):
         self.check_funds(500, 1000, 500)
 
 
-class Recovery(SerialClientCase):
+class Restart(SerialClientCase):
     """Also run against the container by python -m tests.compose_smoke."""
 
     def recreate(self):
         self.stop()
         self.start(self.guild)
 
-    def backup(self, snapshot):
-        self.server_command('backup', self.guild, snapshot)
-
-    def activate(self, snapshot):
-        self.server_command('handover', self.guild, snapshot)
-        self.start(snapshot, '--resume-timers')
+    def resume(self):
+        self.start(self.guild, '--resume-timers')
 
     def stop_and_inspect(self):
         self.stop()
         self.assert_resume_required(self.guild)
         return self.inspect(self.guild)
 
-    def test_round_trip_restart_and_restore(self):
+    def test_round_trip_restart_with_and_without_timers(self):
         a = self.cli('A', 'join', '甲', self.guild / 'root.invite')
         invitation = self.root / 'b.invite'
         receipt = self.cli('A', 'invite', invitation)
@@ -1248,24 +1223,19 @@ class Recovery(SerialClientCase):
         verify_settlement(records)
         self.check_funds(500, 1500, 0)
 
-        # Back up with a live timer as well as a completed commission.
+        # Restart with a live timer as well as a completed commission.
         duration = ['--duration-seconds', '3600']
         timed = self.cli('A', 'post', 'timed', '--criteria', 'text', '--reward', '200',
                          '--deposit', '100', *duration, '--key', 'post.2')['task_id']
         claim = self.cli('B', 'take', timed, '--version', '1', *duration, '--key', 'claim.2')
         self.check_funds(300, 1400, 300)
         records = self.records()
-        snapshot = self.root / 'backup'
-        self.backup(snapshot)
-        self.assertFalse((snapshot / 'root.invite').exists())
-        source = self.stop_and_inspect()
-        restored = self.inspect(snapshot)
-        for report in (source, restored):
-            self.assertEqual((report['node_id'], report['guild_id']), (a['node_id'], a['guild_id']))
-            self.assertEqual(report['timers'], dict(active_count=1, active_deposit_g=100,
-                                                    earliest_deadline_at=claim['deadline_at'],
-                                                    due_count=0, due_deposit_g=0))
-        self.activate(snapshot)
+        report = self.stop_and_inspect()
+        self.assertEqual((report['node_id'], report['guild_id']), (a['node_id'], a['guild_id']))
+        self.assertEqual(report['timers'], dict(active_count=1, active_deposit_g=100,
+                                                earliest_deadline_at=claim['deadline_at'],
+                                                due_count=0, due_deposit_g=0))
+        self.resume()
         verify_settlement(records)
         self.assertEqual(self.cli('B', 'show', timed)['attempt_id'], claim['attempt_id'])
         self.check_funds(300, 1400, 300)

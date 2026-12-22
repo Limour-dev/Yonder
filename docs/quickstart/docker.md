@@ -1,6 +1,6 @@
 # Docker Compose
 
-[试用指南](../quickstart.md) · [网页入会](../quickstart.md#webui-和-skill) · [备份和恢复](recovery.md)
+[试用指南](../quickstart.md) · [网页入会](../quickstart.md#webui-和-skill) · [原库检查与升级](recovery.md)
 
 以下步骤用 [Yonder 项目源码](https://github.com/Limour-dev/Yonder)创建独立测试公会。受邀加入[创世公会](https://yonder.limour.top)的成员无需部署服务，直接[用网页加入](../quickstart.md#webui-和-skill)即可。
 
@@ -8,7 +8,7 @@
 
 请从干净的同版源码构建。[Dockerfile](../../Dockerfile) 按摘要选取 Python 基础镜像，安装时同时核对 [Python 依赖](../../requirements.txt)和[容器锁文件](../../requirements.docker.lock)。后者只接受列出的 Linux 二进制包；基础镜像或依赖升级时，重新核实各架构的包名、版本和 SHA-256，再跑演练。构建失败不要去掉摘要校验。
 
-**自动演练（可选）**：Linux 本地 Unix 套接字环境下，准备好 Python 3.11+、SQLite 3.37+ 并安装 `requirements.txt`，运行 `python3 -m tests.compose_smoke`。首次构建需拉取基础镜像。脚本独立生成 `yonder-drill-…` 项目名，逐项比对网页资源，完成交易、容器重建、在线备份、重启保护、宿主只读检查和卷内移交恢复。记录输出的本地镜像 ID，重建与接管后须一致。结束时清理该项目的容器、网络、卷和本地构建镜像。若强制中断，按输出的随机项目名核实残留资源，不要清理其他公会。
+**自动演练（可选）**：Linux 本地 Unix 套接字环境下，准备好 Python 3.11+、SQLite 3.37+ 并安装 `requirements.txt`，运行 `python3 -m tests.compose_smoke`。首次构建需拉取基础镜像。脚本独立生成 `yonder-drill-…` 项目名，逐项比对网页资源，完成交易、容器重建、重启保护、原卷只读检查和停机补时。记录输出的本地镜像 ID，重建与重启后须一致。结束时清理该项目的容器、网络、卷和本地构建镜像。若强制中断，按输出的随机项目名核实残留资源，不要清理其他公会。
 
 ## 首次启动
 
@@ -31,23 +31,6 @@ chmod 600 "$HOME/yonder-m1/root.invite"
 用 `docker compose down` 停止，**不要加 `-v`**。后续在同目录、同项目名下 `docker compose up -d --wait`，无需再次初始化。
 
 待接或执行中的委托、待验收交付、尚未结案的异议或在途开放悬赏会阻止重启。先查 `docker compose logs guild`，再用 `docker compose run --rm -T guild inspect /data/guild` 核对数据卷。参见[停机计时说明](timed.md#重启与恢复)，不要默认恢复计时。
-
-## 重建和恢复演练
-
-完成首单后，可做下列隔离演练。先记录 `me`、`wallet`、`history`，重建后核对；备份目标必须是新目录。仅在备份成功后复制，恢复只运行一份服务。
-
-```sh
-docker compose up -d --force-recreate --wait
-docker compose exec -T guild python -m yonder.server backup /data/guild /data/snapshot-1
-docker compose cp guild:/data/snapshot-1 "$HOME/yonder-m1/snapshot-1"
-docker compose down
-python3 -m yonder.server inspect "$HOME/yonder-m1/snapshot-1"
-docker compose run --rm -T guild inspect /data/guild
-# 按恢复指南逐项核对，原库和目标都保持停服，确认后才移交
-docker compose run --rm -T guild handover /data/guild /data/snapshot-1
-```
-
-宿主导出只用于保管和检查，不作为写入者。按[移交写入权](recovery.md#移交写入权)核实成功后，在隔离演练用的 Compose 覆盖配置中将 `guild` 的 `command` 设为 `["serve", "/data/snapshot-1", "--container"]`，用该配置重新 `up -d --wait`。这里假定没有在途计时；有则另按[停机计时说明](timed.md#重启与恢复)核实补时，不能将补时参数固化到后续重启。旧 `/data/guild` 不再可启动。若验收由 CLI 发起，可用原键原参数重放并核对余额不变。
 
 ## 委托发现隔离演练
 
@@ -195,31 +178,4 @@ done
 - 连续发单：第一笔 500 G 始终有效。第二笔用原键和原参数重试，再重放一次。两笔合计应只托管 1000 G；第二笔若已提交，重试应取回原收据。
 - 接单后扫描：固定测试时钟在截止点检查。扫描未提交时，应仍有一笔 100 G 到期押金；已提交时应为零。再扫两次，最终只应重开一次，赏金仍为 500 G，退押 100 G。
 
-这里只检查进程退出后的恢复，不模拟提交途中断电或介质损坏。不要据此删除或单独复制运行目录中的 WAL 文件；备份请用[快照命令](recovery.md)。
-
-## 在线备份与到期续扫
-
-在仓库根目录运行 `python3 -m tests tests.test_backup`，只使用临时公会：
-
-- `OnlineBackup` 让写线程分别停在第二批到期结算提交前、提交成功后，等在线备份完成再继续。快照应分别还剩 25 笔、5 笔到期押金，不允许只保存半批。
-- `BackupPublication` 在复制中断、目标库页数受限、检查失败、进程退出、目标目录被占用和文件改名失败时核对发布边界。重试后比较事件和流水，在新快照内重放和撤单，核对原库与旧快照的出资不变。实际操作见[备份失败或中断](recovery.md#备份失败或中断)。
-
-要观察不暂停写线程时的 WAL 长度和写锁等待，在隔离容器内执行：
-
-```sh
-(
-  set -e
-  image=$(docker build -q .)
-  for history in 0 1000; do
-    docker run --rm --network none --cpus 1 --memory 512m --memory-swap 512m \
-      -v "$PWD/tests:/app/tests:ro" --entrypoint python "$image" \
-      -m tests.backup --history "$history" --posts 256
-  done
-)
-```
-
-[演练脚本](../../tests/backup.py)每轮新建临时公会，先完成 `--history` 单（0–10000，默认 0），再准备 45 个同时到期的尝试。直接调用 `GuildServer`，手动触发三批扫描，扫描和恢复检查的时钟固定在截止点，不测 HTTP 或定时唤醒。
-
-- 先发一单并结算第一批 20 笔。另起线程运行与 `backup` 命令相同的复制、完整性和外键检查及独立核账，同时由两个协程共发 `--posts` 单（2–1000，默认 256），第二批 20 笔也加入写入队列。备份和并发发单都完成后，再结算最后 5 笔、发一单。每笔发单都用原键重放一次。`live_posts` 包括前后两单，不含造数。
-- `backup` 中的 `backup_ms` 含目标库检查。`wal_growth_bytes` 是备份结束和开始时源库 WAL 文件长度之差，不是写入量。`write_wait_ms` 只统计期间取得协程写锁的发单和重放，若没有则为 `null`。`scan_wait_ms` 是第二批扫描等锁时间，`scan_acquired_during_backup` 表示取得锁时备份是否仍在进行。不能由此判断某次写入是否进入快照。
-- 关闭原写连接后，逐行核对快照的事件与流水是否与原库从首笔到同一个提交点的记录一致，并检查出资、钱包和托管。`recovery.saved_posts` 与 `omitted_posts` 分别是快照内外的新单数。只对前者原键重放，核对完整收据。`due_count` 是恢复前仍需结算的尝试数，`restored_batches` 应为 `[20, 5, 0]` 或 `[5, 0, 0]`。最后检查每笔押金只退回原钱包一次，每单只重开一次。
+这里只检查进程退出后的恢复，不模拟提交途中断电或介质损坏。不要删除或单独复制运行目录中的 WAL 文件。

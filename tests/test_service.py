@@ -5,7 +5,7 @@ from tests.guild import GuildTest, NOW, POST, key_hash
 from yonder.common import digest
 from yonder.secret_files import invite_code
 from yonder.genesis import initialize
-from yonder.snapshots import backup, check_snapshot
+from yonder.inspection import check_snapshot
 from yonder.store import MAX_G, connect
 
 
@@ -87,16 +87,11 @@ class Operations(GuildTest):
                 self.assertNotIn(secret, dump)
         self.assert_ledger(3000)
 
-    def test_snapshot_preserves_attempt_receipt_and_immutable_records(self):
+    def test_attempt_receipt_and_immutable_records(self):
         task = {'task_id': self.call(self.a, 'post', POST)['task_id']}
         take = task | {'version': 1}
         claimed = self.call(self.b, 'take', take)
-        snapshot = self.path.parent / 'snapshot'
-        backup(self.path, snapshot)
-        with self.assertRaises(FileExistsError):
-            backup(self.path, snapshot)
-        self.path = snapshot
-        with connect(snapshot) as db:
+        with connect(self.path) as db:
             for table in ('attempts', 'transfers', 'events'):
                 with self.assertRaisesRegex(sqlite3.IntegrityError, 'immutable'):
                     db.execute(f'DELETE FROM {table}')

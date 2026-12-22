@@ -1,4 +1,4 @@
-"""Opt-in local Docker recovery drill. Run with python3 -m tests.compose_smoke."""
+"""Opt-in local Docker restart drill. Run with python3 -m tests.compose_smoke."""
 
 import json
 import os
@@ -13,7 +13,7 @@ from yonder.server import ASSETS, WEB
 from yonder.store import utc_now
 
 
-class ComposeRecovery(test_cli.Recovery):
+class ComposeRestart(test_cli.Restart):
     def compose(self, *args, timeout=90, check=True):
         return subprocess.run([*self.command, *args], check=check, timeout=timeout,
                               stdout=subprocess.PIPE, stderr=None if check else subprocess.PIPE,
@@ -78,11 +78,6 @@ class ComposeRecovery(test_cli.Recovery):
         self.up()
         self.assertNotEqual(self.compose('ps', '-q', 'guild').stdout.strip(), before)
 
-    def backup(self, snapshot):
-        self.compose('exec', '-T', 'guild', 'python', '-m', 'yonder.server',
-                     'backup', '/data/guild', '/data/snapshot')
-        self.compose('cp', 'guild:/data/snapshot', snapshot)
-
     def stop_and_inspect(self):
         self.compose('down')  # keep the named volume; no listener during inspection
         self.interrupted = iso_time(utc_now())
@@ -91,14 +86,9 @@ class ComposeRecovery(test_cli.Recovery):
         self.assertIn('--resume-timers', refused.stderr)
         return json.loads(self.compose('run', '--rm', '-T', 'guild', 'inspect', '/data/guild').stdout)
 
-    def activate(self, snapshot):
-        # The host export is for offline inspection only. Transfer authority within
-        # the persistent volume, not into a clone of the writer's state file.
-        self.compose('run', '--rm', '-T', 'guild', 'handover', '/data/guild', '/data/snapshot')
-        refused = self.compose('run', '--rm', '-T', 'guild', check=False)
-        self.assertIn('no active writer authority', refused.stderr)
-        command = ['serve', '/data/snapshot', '--container', '--resume-timers', '--outage-start', self.interrupted]
-        override = self.root / 'recovery.json'
+    def resume(self):
+        command = ['serve', '/data/guild', '--container', '--resume-timers', '--outage-start', self.interrupted]
+        override = self.root / 'resume.json'
         override.write_text(json.dumps({'services': {'guild': {'command': command}}}))
         self.command.extend(['-f', override])
         self.up()

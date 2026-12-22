@@ -1,6 +1,6 @@
-# 到期扫描、备份与恢复核对
+# 到期扫描与原库检查
 
-[工程总览](../06-engineering.md) · [恢复决策](../decisions/recovery.md) · [恢复步骤](../quickstart/recovery.md)
+[工程总览](../06-engineering.md) · [操作步骤](../quickstart/recovery.md)
 
 ## 重启与计时
 
@@ -14,17 +14,13 @@
 
 ## 本地写入权
 
-- `init` 在 SQLite 之外建立 `writer.state`，绑定节点、公会、目录 inode、数据库设备号与 inode。`serve` 从检查前到写线程退出持有目录上的非阻塞独占 `flock`；核账之后、监听和首扫之前要求状态为匹配的 `active`。不能用另一个端口或计时选项绕过。`inspect` 与备份仍可在线只读执行。
-- [`handover`](../quickstart/recovery.md#移交写入权) 独占两端，分别经 SQLite backup API 复制到新文件、独立审计、分块计算 SHA-256。两端都重取副本，以包含 WAL 已提交页并统一备份目标的页头计数。比较整个副本而非事件数量或主库文件；页布局不同也宁可拒绝。全量复制、核账与散列需预留停机时间与私有临时空间。
-- 目标先记 `pending` 和随机交接号。同步独立目标库及目录后，原端记 `retired`，绑定两端、快照摘要和交接号；最后目标改 `active`。状态文件先同步、替换、再同步目录。退休落盘前不得发放新权；退休后若中断，只有相同交接才能继续。只防受信本地环境中匹配版本的误操作，不防原盘或虚机回滚、覆盖原文件、绕过服务直接写库、旧程序或恶意宿主。
+- `init` 在 SQLite 之外建立 `writer.state`，绑定节点、公会、目录 inode、数据库设备号与 inode。`serve` 从检查前到写线程退出持有目录上的非阻塞独占 `flock`；核账之后、监听和首扫之前要求状态为匹配的 `active`。不能用另一个端口或计时选项绕过。`inspect` 可在线只读执行。
+- `upgrade` 同样持有独占锁，要求原目录和原库文件的写入权匹配。目录锁不能防止宿主直接改库或回滚整机。
 
-## 发布快照与逐项核对
+## 逐项核对
 
-- `backup` 在目标目录旁用私有临时目录复制数据库，暂存文件不使用 `inspect`、`serve` 识别的库名。关闭复制连接后，只读重开暂存文件，对同一快照检查完整性、外键与账本；通过并关闭连接后，独占创建目标目录，再在同一文件系统内改名发布 `guild.sqlite3`。文件改名与创建目录不是同一步，不能用目录存在代替命令成功退出。
-- [定时加密归档](../quickstart/recovery.md#定时加密归档)在公会目录中暂存同样的核账副本，向归档目录分块写密文。`backup`、归档与解包都先同步文件，改名后在 POSIX 同步目标目录和父目录。后两步失败时可能已能看到目标，不能据此判定成功。
-- `guild.yba` v1 的头依次为 `Yonder archive v1` 与一个零字节、12 字节随机 nonce、1136 字节 HPKE 包（ML-KEM-768 / HKDF-SHA256 / AES-256-GCM，info 为含零字节的格式标识，明文为本包随机 32 字节内容钥）。随后是以整个头为附加认证数据的 AES-256-GCM 数据库密文和 16 字节标签。解包只写私有暂存文件；通过标签和独立收据中的整包 SHA-256 校验后才交给 SQLite 核账。公钥加密不认证备份来源，也不判断新旧。
-- `inspect` 在同一个只读事务中检查数据库、计时和[指定凭证与邀请的状态](../quickstart/recovery.md#启动前只读核对撤权)。只按收据 ID 查 `credentials.revoked_at` 和注册时使用的 `invite_status`，不返回摘要，不通过 HTTP 开放。完整性检查无法判断备份是否包含最后一次撤权，须与库外留存的收据核对。
-- `inspect --event-id` 在上述事务中按 `events.id` 主键查[收据是否存在](../quickstart/recovery.md#启动前只读核对收据)。`event_states` 只含指定 ID 的 `present` 或 `missing`，未指定时省略。独立核账会读取资金事件的 `result`，但不导出收据，也不与库外副本比较内容。
-- `inspect --attempt-id` 在同一事务内按 `effective_attempts.id` 查[指定尝试](../quickstart/recovery.md#启动前只读核对限时尝试)。复用 `attempts` 的分类与押金流水查询，按报告的 `as_of` 判断是否待超时。放弃和超时只关联本轮版本加一的合同，不从任务当前版本推断。报告不含委托 ID、成员、标题或私密正文。
-- [分包核账](../quickstart/recovery.md#启动前只读核对分包)时，`inspect --attempt-id` 和本人 `attempts` 都从接单版本的合同读取 `parent_attempt_id`，按委托 ID 和该轮结案事件匹配 `pay` 得到 `worker_reward_g`，无付款则为零。报告可见直接父尝试 ID，但不展开未指定的尝试，也不汇总下游支出。
-- `inspect --task-id` 从 `effective_tasks` 和当前合同读取[委托版本与优先期](../quickstart/recovery.md#启动前只读核对优先权与撤单)。按 `as_of` 分别判断有限优先期和执行截止点，已放弃的优先权不因时间流逝改报自然到期。按 `return` 和委托 ID 查发布者退款，不混入退押。只列当前尝试 ID，不返回成员、名单、合同原文或历史尝试。
+`inspect` 在同一读事务中按[指定编号](../quickstart/recovery.md#只读检查)查询。凭证和邀请只查状态，不返回摘要。`event_states` 只含指定事件的 `present` 或 `missing`，不导出收据。
+
+`--attempt-id` 按 `as_of` 判断是否待超时。放弃和超时只关联本轮版本加一的合同。分包从接单版合同读取 `parent_attempt_id`，按委托 ID 和结案事件匹配 `pay` 得到实收 `worker_reward_g`，不展开未指定的尝试。
+
+`--task-id` 从当前合同核对版本、优先期和当前尝试。主动放弃优先权不因时间流逝改报自然到期。按 `return` 和委托 ID 查发布者退款，不混入退押，不返回名单或正文。

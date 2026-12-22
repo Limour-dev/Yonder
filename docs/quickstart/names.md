@@ -1,6 +1,6 @@
 # 昵称租约
 
-[试用指南](../quickstart.md) · [CLI 注册](cli.md) · [备份与恢复](recovery.md)
+[试用指南](../quickstart.md) · [CLI 注册](cli.md) · [只读检查](recovery.md)
 
 **成员 ID 永久，昵称可能换人。** 委托详情显示当前昵称，核对身份要看完整 ID。没有昵称或到期未续时，显示名就是成员 ID，不影响登录、钱包或合同。
 
