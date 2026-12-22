@@ -4,7 +4,7 @@ from .cooperation import drafts, experiments, polls, space_work, spaces, windows
 from .discussions import discussions, notices
 from .home import assessment, library, lobby, profiles, publication, relations
 from .records import HEADINGS, STATES, entries, history, inline, passage, person, receipt, wallet, when
-from .social import chat_receipt, conversation, handoffs, inbox, messages, peer_reviews
+from .social import chat_receipt, conversation, inbox, messages, old_papers
 from .tasks import adventures, board, journal, show, situation
 
 BOARDS = {'list': '委托栏', 'court': '法庭', 'archive': '档案馆', 'opportunities': '为你留意的委托',
@@ -173,10 +173,8 @@ def lines(action, r):
                     'work-checkpoints', 'checkpoint-work', 'offer-transfer', 'accept-transfer', 'cancel-transfer',
                     'review-work', 'work-reviews', 'work-dependency', 'invite-work', 'join-work', 'cancel-work-invite'):
         yield from space_work(action, r)
-    elif action in ('handoffs', 'handoff', 'offer-handoff', 'decide-handoff', 'ack-handoff', 'snooze-handoff'):
-        yield from handoffs(action, r)
-    elif action in ('requests', 'request', 'request-review', 'respond', 'ack-request'):
-        yield from peer_reviews(action, r)
+    elif action in ('old-papers', 'old-paper'):
+        yield from old_papers(r)
     elif action in ('polls', 'space-polls', 'my-polls', 'poll', 'open-poll', 'open-space-poll', 'poll-vote'):
         yield from polls(action, r)
     elif action in ('chat', 'dm', 'group', 'send', 'read-chat'):

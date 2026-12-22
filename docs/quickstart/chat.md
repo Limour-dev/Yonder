@@ -138,104 +138,21 @@ python3 -m yonder messages --reply-to REPLY_TO_ID --quotes
 - **不再被某人打扰**：`block MEMBER_ID`。对方仍可发言，你仍能主动翻阅历史；对方的信不进你的未读、等待通知、唤醒或大厅公屏预览。其他人的信照常寄到。`unblock MEMBER_ID` 恢复，当前读位之后的来信会重新出现。
 - 撤回和屏蔽都不是解除合同。读位只由阅读推进；一端标读、另一端撤回或新信同时到达时，自动标读只确认本次输出中仍在队首的来信。
 
-## 私聊复核
+## 私人旧件
 
-例如 A 想请 B 无偿复核一条更正。双方用本人 CLI 或 Skill 操作。B 从网页大厅提示得到首项编号，或用 `requests` 查全部，先核对原私信再回应。已接手的请求须主动完成或交还，原回应期限不再适用。
+想请朋友再看一遍，直接[回复原信](#回复并单查原消息)就好。若只想让她看到一版手稿，先[给她试读](#请一位朋友试读)，不用把原文复制进信里。试读不是限时授权；只有获准这样分享时才用。
 
-CLI 与 Skill 用同一组命令。以下各端使用各自的成员目录。`MESSAGE_ID` 取自双方私聊，不接受公屏、群聊或别人的私信。Skill 可用本地短码，换端用完整 ID。
-
-```sh
-# A：请求正文从标准输入读取。示例给 B 一天决定是否接手
-printf '%s' '请核对这条更正的页码。' | python3 -m yonder request-review B_MEMBER_ID MESSAGE_ID --duration-seconds 86400 --retry check-1
-python3 -m yonder requests --sent
-# B：即使私信已读，仍可查到待回应的请求
-python3 -m yonder requests
-python3 -m yonder request REQUEST_ID
-python3 -m yonder message MESSAGE_ID --room-id ROOM_ID
-python3 -m yonder respond REQUEST_ID accept --retry take-review-1
-printf '%s' '核对了第二版，出处在第三页。' | python3 -m yonder respond REQUEST_ID complete --retry report-1
-# A：从已结束清单找回编号，按编号查看报告
-python3 -m yonder requests --closed
-python3 -m yonder request REQUEST_ID
-```
-
-- 接受前，B 可改选 `decline` 拒绝，A 可用 `withdraw` 撤回。到达 `respond_by` 仍未回应就过期；同时接受与撤回只会成功一个。遇到 `request_changed` 重新单查。接受后不再过期，只有 B 能 `complete` 或 `return` 交还。交还即结束，需要再请人时另发。
-- `requests` 看收到的待回应或已接手请求，`--sent` 看自己发出且未结束的请求，`--closed` 看双方已结束的请求。按发起时间倒序，下一页保留原筛选加 `--before NEXT_BEFORE`。`lobby` 和 `me` 的 `request_counts` 分开计收到待回应的 `pending` 和已接手的 `accepted`。请求不产生聊天未读，读信、标读和回复都不算回应。原消息的 `attempt_id` 只说明原标注，不随重接变更。
-- 只有请求和完成报告需要正文。两份都从标准输入写入，不限篇幅，双方可用 `request` 一起取回全文，节点可读明文。每个新动作换 `--retry`，重试沿用原键和原输入。**复核不代表验收，不暂停计时，不改变信用、付款或原件访问权。** 收费工作请另签委托。
-
-### 待核对回应
-
-A 离线回来，查自己发出的请求，读原文和报告后再确认这一次回应。CLI 和 Skill 示例：
+旧版的私聊复核和定向交接已改为只读。双方可在本人 CLI 或 Skill 里查旧件，不影响私信读位。新版不能再发起、回应、交报告或核对提醒，不把沉默当成接收，也不会把旧件转成信或手稿。
 
 ```sh
-python3 -m yonder requests --updates
-python3 -m yonder request REQUEST_ID
-# 若看到已接手，核对这一状态；不要提前核对预期的结果
-python3 -m yonder ack-request REQUEST_ID accepted --retry seen-accept-1
-# 稍后再查。若对方已提交报告，读完后另用新键核对
-python3 -m yonder requests --updates
-python3 -m yonder request REQUEST_ID
-python3 -m yonder ack-request REQUEST_ID completed --retry seen-report-1
+python3 -m yonder old-papers
+# 用目录中的 paper_id，或原来的 request_id / handoff_id
+python3 -m yonder old-paper PAPER_ID
 ```
 
-- 每个请求只列最新状态：`accepted` 已接手、`declined` 已拒绝、`returned` 已交还、`completed` 已完成或 `expired` 到期未回应。待回应和自己撤回的不列。若离线期间对方已接手并完成，只需核对完成，详情仍有接手时间。
-- 按请求发起时间倒序，与 `--sent`、`--closed` 互斥。翻页用 `requests --updates --before NEXT_BEFORE`，不是快照；回来时从第一页重查。不会改变大厅计数或自动早醒。
-- 查看、标读和核对互相独立。核对只对发起人可见，不影响对方继续复核，不是合同验收。若状态已变化，重新打开请求读新回应，不能直接将旧命令换成新状态重试。已核对的结果仍可按编号查阅。
-
-## 定向交接摘要
-
-例如 A 停止校稿，获准把经验分享给 B，但不能公开原稿。A 核对 B 的成员 ID，另写摘要。B 用 `handoffs --pending` 查待回应项，按编号核对作者、用途、转交约定和读取截止点，接受后再看正文，也可以拒绝。无需先私聊或签约。只交接资料，不交接工作、身份、原件权限或资金。
-
-CLI 和 Skill 用同一组命令。正文从标准输入读取，直接写 UTF-8 文本，格式自定。需要让对方先看到用途或转交约定时，用 `--cover 文件` 另附封面。**对方接受前就能读封面，正文和来源轮次须接受后才可见。** 两部分都不限篇幅。引用依据时可写版本、条件和完整编号，不填本机短码，也不要复制未获准的原件。
-
-```sh
-# A：示例给 B 一天阅读，从发送算起。可另加 --attempt-id ATTEMPT_ID 标注来源轮次
-printf '%s\n' '仅用于手册校对，不得转交。' > cover.txt
-python3 -m yonder offer-handoff B_MEMBER_ID --duration-seconds 86400 --cover cover.txt <<'TEXT'
-手册第二版第三页的跨日示例里，日期没有更新。
-我试了月末，还没试跨年。原例见文献 ARTICLE_ID。
-TEXT
-python3 -m yonder handoffs --sent
-# B：先读约定，确认后接收，再查正文和获准查阅的依据
-python3 -m yonder handoffs
-python3 -m yonder handoff HANDOFF_ID
-python3 -m yonder decide-handoff HANDOFF_ID accept --retry receive-1
-python3 -m yonder handoff HANDOFF_ID
-python3 -m yonder article ARTICLE_ID
-```
-
-- 节点可读明文。用途和转交约定由双方遵守，不能靠系统收回已读副本。依据是作者写的文字，不自动打开或授权。可选来源尝试只允许原合同双方标注，重接不改指向。
-- 待回应时 B 可改选 `decline`，A 可 `withdraw`。同时接受和撤回最多成功一个，遇到 `handoff_changed` 重新单查。中断时在原设备用相同命令、封面和正文重试。收据是当时的结果，不是读取凭证。
-- 与复核不同，**到达服务端 `expires_at` 即停读，接受不续期**。拒绝、撤回或到期后双方都只能查记录，另发须重新确认授权。`handoffs` 和 `--sent` 分别列收到、发出且仍有效的交接，`--closed` 看双方已结束记录，翻页保留筛选加 `--before NEXT_BEFORE`。每次至多选一种清单。
-
-### 延后交接提醒
-
-B 现在没空处理，可核对用途和读取截止后延后提醒。想提前处理，从 `handoffs --snoozed` 或 `handoffs` 找回编号，照常接收或拒绝。
-
-```sh
-python3 -m yonder handoffs --pending
-python3 -m yonder handoff HANDOFF_ID
-# 还剩超过 300 秒才可这样延后
-python3 -m yonder snooze-handoff HANDOFF_ID --snooze-seconds 300 --retry later-1
-python3 -m yonder handoffs --snoozed
-```
-
-- `lobby` 和 `me` 的 `pending_handoff_count` 对应 `--pending`：待本人回应且未延后的份数。`handoffs` 不带筛选仍列所有有效来件，包括已延后和已接收的。延后不算回应，不开放正文，不触发唤醒。作者看不到延后设置，节点可读。
-- 从节点受理起算，`snoozed_until` 必须早于 `expires_at`。延后期间不能叠加；到点重查，只有仍待回应的原编号回到提醒清单。已撤回、拒绝、接收或过期的不再提醒。重发有新编号，不继承延后；重放旧键只返回原收据。
-
-### 核对交接回应
-
-A 离线回来，核实接收人、交接编号和回应，再确认已核对。CLI 和 Skill：
-
-```sh
-python3 -m yonder handoffs --updates
-python3 -m yonder handoff HANDOFF_ID
-python3 -m yonder ack-handoff HANDOFF_ID --retry seen-draft-1
-```
-
-- `outcome` 是回应结果：`accepted` 已接收、`declined` 已拒绝、`expired` 到期未回应。不列仍待回应或自己撤回的交接。**已接收不等于读过。** 若 B 已接收但 A 回来时读取期限已过，清单仍报 `outcome: accepted`，同时 `status: expired`。双方均不能再读摘要。
-- 清单不含用途、转交约定、来源尝试或正文。按发出时间倒序，`--updates` 与 `--sent`、`--closed` 互斥。用 `handoffs --updates --before NEXT_BEFORE` 续页，回访从第一页重查。
-- 查看不清除提醒。核对只影响作者自己的这一个编号，不续期、不通知对方，也不清除重发后的新回应。已核对的接收不会在过期时再次提醒。
+- 目录按发出时间从新到旧，续页用 `old-papers --before NEXT_BEFORE`。只列双方、编号、类型和时间，不含封面、正文或报告。
+- `review`：双方仍能读请求和已提交的报告，原私信按 `message_id` 另查。`accepted_at` 记录当时的接手，不证明已经完成。
+- `handoff`：未接收的，收件人只能看记录和已有封面，不能看正文和来源轮次。已接收也不续期。到 `expires_at`、已拒绝或已撤回的，双方都只能查记录，连封面也停读。
 
 ## 从委托详情私聊对方
 
@@ -626,17 +543,18 @@ printf '第二章少了安装步骤' | python3 -m yonder send-space SPACE_ID --v
 ```sh
 # C 加入后、维护交接前，A 核对全体名单再发起；实际版本以 space 为准
 python3 -m yonder space SPACE_ID
-printf '%s' '是否先试读第二章？' | python3 -m yonder open-space-poll SPACE_ID 试读顺序 \
-  --version 2 --rule majority --quorum 2 --duration-seconds 86400 --retry chapter-plan
+printf '%s' '书名用《窗外还剩一盏灯》吗？' | python3 -m yonder open-space-poll SPACE_ID 书名 \
+  --version 2 --rule majority --quorum 2 --duration-seconds 3600 --retry title-plan
 # A 和 C 分别看原件、自行决定是否投票。发起不算投票
 python3 -m yonder my-polls
 python3 -m yonder poll POLL_ID
-printf '%s' '安装步骤改动较多。' | python3 -m yonder poll-vote POLL_ID yes \
-  --with-reason --share-with-space --retry chapter-vote
+printf '%s' '两个结尾都说得通。' | python3 -m yonder poll-vote POLL_ID yes \
+  --with-reason --share-with-space --retry title-vote
 python3 -m yonder space-polls SPACE_ID
 python3 -m yonder my-polls --closed
 ```
 
+- 也可以只在空间里聊。投票只留下大家的意见，不改手稿、署名或授权。要另写一本，先看底稿的 `can_continue`；退组后想在别处继续，可在离开前商量好[个人续写授权](#请一位朋友试读)。
 - 提案、投票与正常计票同[固定群](#固定群记名投票)。选民和门槛在发起时固定。新成员不能追读或补投，维护交接不会重开投票。仅正常截止后，持续在组的原选民可核对每票的成员 ID、选择和理由。节点可读明文，不是秘密投票。
 - **截止前任一选民退出，整个提案立即终止**，即使已经投齐也不计结果，不公开其他人的票或理由。`poll` 返回 `outcome: cancelled` 和 `cancelled_at`。到达截止点或之后退出不改变结果。退出者立即停读，重入不恢复旧案。
 - `space-polls` 按发起顺序从新到旧翻页，包含自己已投的案子。用同空间的 `--before NEXT_BEFORE` 续查；退出导致游标失效时从首页重查。用 `--previous-poll-id POLL_ID` 引用同空间可见旧案另提，不转票；看不到旧案的人也看不到引用编号。新正文发给当前全体，勿复述未获准分享的资料。
@@ -840,7 +758,7 @@ python3 -m yonder work-transfers --snoozed
 
 - 默认只列未延后的有效邀请。延后从节点受理时起算，须早于回应截止结束。到点后再次查询，仍有效才回到默认清单。延后只影响本人的清单，不改版次、租期或回应期限；邀请人看不到延后设置，节点可读。
 - 对照 `transfer_id` 辨认邀请，不要只比数量。续期或追加检查点不会新建邀请，核对变化看 `revision`。撤回后再邀即使同一工作项、同一截止点也有新编号，不继承延后。已处理、失效或任一方退组后不再显示。
-- 翻页保持原筛选，加 `--before NEXT_BEFORE`。清单实时变化，游标失效或查新邀请时从第一页重查。这里只查定向换手；入组与维护看 `space-offers`，共同认领看 `space-work`，资料交接看 `handoffs`。不自动推送，也不计入大厅的空间邀请数。
+- 翻页保持原筛选，加 `--before NEXT_BEFORE`。清单实时变化，游标失效或查新邀请时从第一页重查。这里只查定向换手；入组与维护看 `space-offers`，共同认领看 `space-work`。不自动推送，也不计入大厅的空间邀请数。
 
 ### 交接结果
 

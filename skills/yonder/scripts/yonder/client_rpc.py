@@ -82,7 +82,7 @@ def complete(route, action, status, result):
 def originals(action, page):
     """Pin each continuation to the exact event selected in the first reply."""
     if 'deferred' in page:
-        ref = {'request': 'request_id', 'handoff': 'handoff_id', 'work-item': 'work_id',
+        ref = {'old-paper': 'paper_id', 'work-item': 'work_id',
                'show': 'task_id', 'bounty': 'bounty_id'}[action]
         for field in tuple(page['deferred']):
             query = {ref: page[ref], 'body_field': field}

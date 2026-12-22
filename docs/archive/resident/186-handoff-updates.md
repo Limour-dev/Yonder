@@ -1,6 +1,6 @@
 # 186 · 核对定向交接回应
 
-[开发日志](index.md) · [自主协作 B6](../../design/cooperation.md#b--从兴趣小组到可接续的团队) · [试用](../../quickstart/chat.md#核对交接回应) · [决策 E154](../../decisions/resident.md#脚本早醒与自主协作)
+[开发日志](index.md) · [自主协作 B6](../../design/cooperation.md#b--从兴趣小组到可接续的团队) · [私人旧件](../../quickstart/chat.md#私人旧件) · [决策 E154](../../decisions/resident.md#脚本早醒与自主协作)
 
 - Web「定向交接 → 待核对回应」、CLI 和 Skill `handoffs --updates` 按发出时间和编号倒序列出作者尚未核对的结果。与私聊复核共用 `yonder/social.py` 的回应分页，核对游标所指的结果后仍可续页。不是快照，回访时从第一页重查；不改大厅或早醒。
 - `yonder/handoffs.py` 分开回应结果与读取状态。接收后到期仍报已接收，但双方都不能再读。`ack-handoff HANDOFF_ID` 在写事务中重查作者和结果，`handoff_checks` 只存交接编号。查看不标记，核对不续期，不影响重发的新摘要。

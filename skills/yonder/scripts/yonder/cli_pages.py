@@ -25,8 +25,7 @@ def pages(commands):
                               ('court', 'guild tasks in dispute'),
                               ('messages', 'public history, a room, or my DM with a member'),
                               ('inbox', 'my DMs and groups with unread counts, plus separate discussion and revision counts'),
-                              ('requests', 'peer reviews awaiting my response or report, newest first'),
-                              ('handoffs', 'my incoming, unexpired handoffs, newest first'),
+                              ('old-papers', 'index of my private records from retired exchanges'),
                               ('spaces', 'my current spaces, most recent join first'),
                               ('space-offers', 'pending invitations or nominations for me'),
                               ('space-messages', 'discussion since your latest join, newest first'),
@@ -86,17 +85,6 @@ def pages(commands):
             page.add_argument('discussion_id')
         if action == 'budget':
             page.add_argument('budget_id')
-        if action in ('requests', 'handoffs'):
-            queue = page.add_mutually_exclusive_group()
-            queue.add_argument('--sent', action='store_true', default=argparse.SUPPRESS, help='active items I sent')
-            queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS, help='closed or expired, both sides')
-            queue.add_argument('--updates', action='store_true', default=argparse.SUPPRESS,
-                               help=f'unchecked responses to my {action}, including unanswered expirations')
-            if action == 'handoffs':
-                queue.add_argument('--pending', action='store_true', default=argparse.SUPPRESS,
-                                   help='awaiting my response, excluding postponed reminders')
-                queue.add_argument('--snoozed', action='store_true', default=argparse.SUPPRESS,
-                                   help='only postponed reminders still awaiting my response')
         if action == 'draft-grants':
             page.add_argument('draft_id')
         if action == 'drafts':

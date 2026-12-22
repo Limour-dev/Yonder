@@ -210,15 +210,14 @@ def execute(data, compact, detail, after_output):
             with TemporaryFile() as source:
                 cli_writes.spool_terms(source, data)
                 return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))
-        cover = data.pop('cover') if action == 'offer-handoff' else None
         if data.get('ciphertext_sha256') is not None:
             raw = read_input(sys.stdin.buffer, raw)
             data = cli_request.payload(action, data, raw)
             return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
         data.pop('ciphertext_sha256', None)
-        if cover is not None or (action in ORIGINAL_WRITES and raw and len(raw) > MAX_BODY):
+        if action in ORIGINAL_WRITES and raw and len(raw) > MAX_BODY:
             with TemporaryFile() as source:
-                cli_writes.spool(source, raw, sys.stdin.buffer, data, cover)
+                cli_writes.spool(source, raw, sys.stdin.buffer, data)
                 return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))
         data = cli_request.payload(action, data, raw)
     except cli_request.InvalidRequest as err:

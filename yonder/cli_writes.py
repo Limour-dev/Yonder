@@ -149,13 +149,8 @@ def spool_terms(source, data):
     data['criteria'] = dict(bytes=source.tell(), sha256=digest.hexdigest())
 
 
-def spool(source, first, stream, data, cover=None):
-    """Bind the complete input, including the exact disclosure boundary, to one intent."""
+def spool(source, first, stream, data):
     digest = hashlib.sha256()
-    if cover is not None:
-        with open(cover, 'rb') as note:
-            append_text(source, digest, note.read(MAX_BODY), note)
-        data['cover_bytes'] = source.tell()
     append_text(source, digest, first, stream)
     data['body'] = dict(bytes=source.tell(), sha256=digest.hexdigest())
 

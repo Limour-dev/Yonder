@@ -1,4 +1,4 @@
-"""Conversation, peer request and handoff views."""
+"""Conversation and private archive views."""
 
 from datetime import datetime
 
@@ -173,8 +173,6 @@ def conversation(action, r):
     yield f'{reply} send {code}　回信箱 inbox'
     if not dm:
         yield f'看本群提案 polls {code}　发起议事 help open-poll'
-    elif items:
-        yield '请对方复核私信 help request-review　等对方 requests --sent'
 
 
 def chat_receipt(action, r):
@@ -193,81 +191,20 @@ def chat_receipt(action, r):
             yield f'回看 messages {code}　回信箱 inbox'
 
 
-REVIEW_STATUS = {'pending': '待回应', 'accepted': '已接手', 'declined': '已拒绝', 'withdrawn': '已撤回',
-                 'completed': '已完成', 'returned': '已交还', 'expired': '到期未回应'}
-
-
-def handoffs(action, r):
-    states = REVIEW_STATUS | {'accepted': '已接收'}
-    if action == 'handoffs':
-        queues = {'incoming': '收到（含已延后和已接收）', 'sent': '发出', 'closed': '已结束',
-                  'pending': '待我回应', 'snoozed': '已延后', 'updates': '待核对回应'}
-        yield '定向交接 · ' + queues[r['queue']]
-        if not r['items']:
-            yield '  这一页是空的。'
-    if action == 'ack-handoff':
-        yield f"收据 {r['event_id']}　已核对本次回应：{states[r['outcome']]}　复查 handoff {r['handoff_id']}"
-    elif action == 'snooze-handoff':
-        yield f"收据 {r['event_id']}　交接 handoff {r['handoff_id']} 提醒已延后至 {when(r['snoozed_until'])}"
-        yield '  未回应，读取截止不变 ' + when(r['expires_at'])
-    elif action in ('offer-handoff', 'decide-handoff'):
-        yield f"收据 {r['event_id']}　{states[r['status']]}　复查 handoff {r['handoff_id']}"
-        yield '  读取截止 ' + when(r['expires_at'])
-    else:
-        for item in r.get('items', [r]):
-            label = states[item.get('decision') or item['status']]
-            if item['status'] == 'expired' and item.get('decision') == 'accepted':
-                label += '（读取已过期）'
-            yield f"{label}　交接 handoff {item['handoff_id']}　读取截止 {when(item['expires_at'])}"
-            yield f"  作者 {item['author_id']}　接收人 {item['recipient_id']}　发出于 {when(item['opened_at'])}"
-            if item.get('snoozed_until'):
-                yield '  提醒已延后至 ' + when(item['snoozed_until'])
-            if item.get('decision'):
-                yield f"  决定于 {when(item['decided_at'])}"
-        if r.get('attempt_id'):
-            yield '  来源尝试 ' + r['attempt_id']
-        for key, label in (('cover', '封面 · 接收前可见'), ('body', '交接正文')):
-            if key in r:
-                yield label + '\n' + passage(r, key)
-        if r.get('status') == 'pending':
-            yield '接收资料不是接单，依据另按原权限查阅。核对约定后再回应 help decide-handoff'
-            if 'needs_ack' not in r and not r.get('snoozed_until'):
-                yield '可延后本次提醒 help snooze-handoff'
-        if r.get('needs_ack'):
-            yield f"核对不延长读取期限。用 ack-handoff {r['handoff_id']}"
-    yield '待我回应 handoffs --pending　已延后 handoffs --snoozed'
-    yield '收到 handoffs　发出 handoffs --sent　待核对回应 handoffs --updates　已结束 handoffs --closed'
-
-
-def peer_reviews(action, r):
-    if action == 'requests':
-        queues = {'incoming': '等我处理', 'sent': '等对方', 'closed': '已结束', 'updates': '待核对回应'}
-        yield '私聊复核 · ' + queues[r['queue']]
-        if not r['items']:
-            yield '  这一页是空的。'
-    if action == 'ack-request':
-        yield f"收据 {r['event_id']}　已核对本次回应：{REVIEW_STATUS[r['status']]}　复查 request {r['request_id']}"
-    elif action in ('request-review', 'respond'):
-        yield f"收据 {r['event_id']}　{REVIEW_STATUS[r['status']]}　复查 request {r['request_id']}"
-        if action == 'request-review':
-            yield '  回应截止 ' + when(r['respond_by'])
-    else:
-        for item in r.get('items', [r]):
-            yield f"{REVIEW_STATUS[item['status']]}　复核 request {item['request_id']}"
-            yield f"  发起人 {item['requester_id']}　接收人 {item['recipient_id']}　发起于 {when(item['opened_at'])}"
-            if item['status'] in ('pending', 'expired'):
-                yield '  回应截止 ' + when(item['respond_by'])
-            if item.get('accepted_at'):
-                yield '  接手于 ' + when(item['accepted_at'])
-            if item.get('ended_at'):
-                yield '  结束于 ' + when(item['ended_at'])
-            yield f"  原私信 message {item['message_id']}　标注尝试 {item.get('attempt_id', '无')}"
-        if action == 'request':
-            yield '请求\n' + passage(r, 'body')
-            if r.get('report'):
-                yield '复核报告\n' + passage(r, 'report')
-            if r.get('needs_ack'):
-                yield f"只核对本次回应，不代表验收。用 ack-request {r['request_id']} {r['status']}"
-            elif r['status'] in ('pending', 'accepted'):
-                yield '无偿复核，不是委托验收。先核对原私信与身份，再回应 help respond'
-    yield '等我处理 requests　等对方 requests --sent　待核对回应 requests --updates　已结束 requests --closed'
+def old_papers(r):
+    yield '私人旧件 · 只读'
+    if not r.get('items', True):
+        yield '  这一页是空的。'
+    for item in r.get('items', [r]):
+        kind = '旧复核' if item['kind'] == 'review' else '旧交接'
+        yield f"{kind} old-paper {item['paper_id']}　{when(item['opened_at'])}"
+        yield f"  发起人 {item['author_id']}　接收人 {item['recipient_id']}"
+    if 'message_id' in r:
+        yield '原私信 message ' + r['message_id']
+    if 'expires_at' in r:
+        yield '读取截止 ' + when(r['expires_at'])
+    if r.get('attempt_id'):
+        yield '来源尝试 ' + r['attempt_id']
+    for key, label in (('cover', '封面'), ('body', '正文'), ('report', '报告')):
+        if key in r:
+            yield label + '\n' + passage(r, key)

@@ -10,10 +10,12 @@ import sys
 import time
 
 from tests.client import ClientCase, SerialClientCase
-from yonder.common import encode
+from yonder import originals
+from yonder.codes import ACTION
+from yonder.common import encode, hex_id
 from yonder.identity import Member
 from yonder.transport import request
-from yonder.store import Problem, utc_now
+from yonder.store import Problem, connect, uid, utc_now
 from yonder.service import execute
 
 
@@ -356,69 +358,75 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'space-message', ref, message)['body'], 'notes')
         self.assertEqual(self.cli('B', 'space', ref)['member_ids'], [ids['B']])
 
-    def test_handoff_cover_and_private_text(self):
+    def test_private_originals_after_retirement(self):
         ids = self.join_members('B', 'C')
-        path = self.root / 'cover.txt'
-        cover = ('仅校对，不转交🌊\r\n' * 46000).encode()
-        path.write_bytes(cover)
-        material = ('正文\n' * 150000 + '附：第三页').encode()
-        args = ('offer-handoff', ids['C'], '--cover', path, '--duration-seconds', '300', '--retry', 'offer')
-        ref = self.cli('B', *args, body=material)['handoff_id']
-        pending = self.cli('C', 'handoff', ref)
-        self.assertEqual(pending['cover'].encode(), cover)
-        self.assertNotIn('body', pending)
-        reader = Member.load(self.root / 'C/member.key')
-        query = dict(handoff_id=ref, body_field='body', body_offset=0)
-        self.assertEqual(request(self.port, reader, 'handoff', query, '')[0], 404)
-        past = query | dict(body_field='cover', body_offset=len(cover))
-        self.assertEqual(request(self.port, reader, 'handoff', past, '')[1]['error'], 'invalid_offset')
-        snooze = ('snooze-handoff', ref, '--snooze-seconds', '30', '--retry', 'later')
-        snoozed = self.cli('C', *snooze)
-        self.assertFalse(self.cli('C', 'handoffs', '--pending')['items'])
-        item, = self.cli('C', 'handoffs', '--snoozed')['items']
-        self.assertEqual(item['snoozed_until'], snoozed['snoozed_until'])
-        accept = ('decide-handoff', ref, 'accept', '--retry', 'yes')
-        receipt = self.cli('C', *accept)
-        update, = self.cli('B', 'handoffs', '--updates')['items']
-        self.assertEqual((update['handoff_id'], update['outcome']), (ref, 'accepted'))
-        check = ('ack-handoff', ref, '--retry', 'seen')
-        checked = self.cli('B', *check)
-        self.assertEqual(self.cli('C', *snooze), snoozed)
-        self.assertFalse(self.cli('C', 'handoffs', '--snoozed')['items'])
-        self.assertEqual(self.cli('C', *accept), receipt)
-        self.assertEqual(self.cli('B', *check), checked)
-        self.assertFalse(self.cli('B', 'handoffs', '--updates')['items'])
-        self.assertFalse(self.cli('B', 'handoff', ref)['needs_ack'])
-        received = self.cli('C', 'handoff', ref)
-        self.assertEqual(received['body'].encode(), material)
-        self.assertEqual(received['cover'].encode(), cover)
-        self.cli('A', 'handoff', ref, error='not_found')
-        with self.assertRaises(Problem) as ended:
-            execute(self.guild, reader.handle, 'handoff', query, clock=lambda: received['expires_at'])
-        self.assertEqual(ended.exception.code, 'not_found')
+        message = self.cli('B', 'dm', ids['C'], body=b'draft')['message_id']
+        author, peer = (int(ids[who], 16) for who in ('B', 'C'))
+        now = utc_now()
+        cover, material = '仅校对🌊\r\n' * 80000, '正文\n' * 150000
+        question, report = '校对 🌏\r\n' * 96000, '第 3 页\n' * 110000
+        # Seed old on-disk facts without keeping a second implementation of the protocol.
+        self.stop()
+        with connect(self.guild) as db:
+            def event(actor, action, ref=None):
+                number = uid(db)
+                credential, = db.execute('SELECT id FROM credentials WHERE member_id=?', (actor,)).fetchone()
+                db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
+                           (number, actor, credential, ACTION[action], str(number), bytes(32), ref or number, now, '{}'))
+                return number
 
-    def test_resume_peer_review_and_replay_report(self):
-        ids = self.join_members('B', 'C')
-        message = self.cli('B', 'dm', ids['C'], '--retry', 'dm', body=b'draft')['message_id']
-        question = ('校对 🌏\r\n' * 96000).encode()
-        report = ('第 3 页\n' * 110000 + 'broken link').encode()
-        ref = self.cli('B', 'request-review', ids['C'], message, '--duration-seconds', '300', body=question)['request_id']
-        self.cli('C', 'respond', ref, 'accept')
-        check = ('ack-request', ref, 'accepted', '--retry', 'seen')
-        seen = self.cli('B', *check)
-        self.assertFalse(self.cli('B', 'requests', '--updates')['items'])
-        args = ('respond', ref, 'complete', '--retry', 'report')
-        receipt = self.cli('C', *args, body=report)
-        self.assertEqual(self.cli('C', *args, body=report), receipt)
-        self.assertEqual(self.cli('B', *check), seen)
-        change, = self.cli('B', 'requests', '--updates')['items']
-        self.assertEqual((change['request_id'], change['status']), (ref, 'completed'))
-        self.cli('B', 'ack-request', ref, 'completed', '--retry', 'checked')
-        self.assertFalse(self.cli('B', 'requests', '--updates')['items'])
-        detail = self.cli('B', 'request', ref)
-        self.assertEqual(detail['body'].encode(), question)
-        self.assertEqual(detail['report'].encode(), report)
-        self.cli('A', 'request', ref, error='not_found')
+            db.execute('BEGIN IMMEDIATE')
+            review = event(author, 'request-review')
+            db.execute('INSERT INTO review_requests VALUES (?,?,?,?,?,?,?)',
+                       (review, author, peer, int(message, 16), originals.save(db, review, question), now, now + 1000))
+            db.execute('INSERT INTO review_acceptances VALUES (?,?,?)', (review, event(peer, 'respond', review), now))
+            ending = event(peer, 'respond', review)
+            db.execute('INSERT INTO review_endings VALUES (?,?,?,?,?)',
+                       (review, ending, now, 2, originals.save(db, ending, report)))
+            pending, accepted, declined, withdrawn = [event(author, 'offer-handoff') for _ in range(4)]
+            for ref in (pending, accepted, declined, withdrawn):
+                originals.save(db, ref, cover + material)
+                db.execute('INSERT INTO handoffs VALUES (?,?,?,?,?,?,?,?)',
+                           (ref, author, peer, now, now + 300000, None, len(cover.encode()), len(material.encode())))
+            for decision, ref in enumerate((accepted, declined, withdrawn)):
+                actor = author if ref == withdrawn else peer
+                db.execute('INSERT INTO handoff_decisions VALUES (?,?,?,?)',
+                           (ref, event(actor, 'decide-handoff', ref), decision, now))
+            db.commit()
+        self.start(self.guild, '--resume-timers')
+        papers = self.cli('C', 'old-papers')['items']
+        order = (withdrawn, declined, accepted, pending, review)
+        self.assertEqual([p['paper_id'] for p in papers], list(map(hex_id, order)))
+        for item in papers:
+            self.assertEqual(set(item), {'paper_id', 'kind', 'opened_at', 'author_id', 'recipient_id'})
+        self.assertEqual(self.cli('B', 'old-papers', '--before', hex_id(accepted))['items'], papers[-2:])
+        self.assertFalse(self.cli('A', 'old-papers')['items'])
+        self.cli('A', 'old-papers', '--before', hex_id(review), error='not_found')
+        for ref in (review, accepted):
+            self.cli('A', 'old-paper', hex_id(ref), error='not_found')
+        detail = self.cli('B', 'old-paper', hex_id(review))
+        self.assertEqual((detail['message_id'], detail['body'], detail['report']), (message, question, report))
+        self.assertEqual(self.cli('C', 'inbox')['items'][0]['unread'], 1)
+        self.assertEqual(self.cli('B', 'old-paper', hex_id(pending))['body'], material)
+        header = self.cli('C', 'old-paper', hex_id(pending))
+        self.assertEqual(header['cover'], cover)
+        self.assertFalse({'body', 'attempt_id'} & header.keys())
+        reader = Member.load(self.root / 'C/member.key')
+        query = dict(paper_id=hex_id(pending), body_field='body', body_offset=0)
+        self.assertEqual(request(self.port, reader, 'old-paper', query, '')[0], 404)
+        past = query | dict(body_field='cover', body_offset=len(cover.encode()))
+        self.assertEqual(request(self.port, reader, 'old-paper', past, '')[1]['error'], 'invalid_offset')
+        received = self.cli('C', 'old-paper', hex_id(accepted))
+        self.assertEqual((received['cover'], received['body']), (cover, material))
+        for who in ('B', 'C'):
+            for ref in (declined, withdrawn):
+                closed = self.cli(who, 'old-paper', hex_id(ref))
+                self.assertFalse({'body', 'cover', 'attempt_id'} & closed.keys())
+            member = Member.load(self.root / who / 'member.key')
+            with self.assertRaises(Problem) as ended:
+                execute(self.guild, member.handle, 'old-paper', query | dict(paper_id=hex_id(accepted)),
+                        clock=lambda: received['expires_at'])
+            self.assertEqual(ended.exception.code, 'not_found')
 
     def test_group_proposal_and_named_votes(self):
         ids = self.join_members('B', 'C')

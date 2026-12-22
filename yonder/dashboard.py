@@ -1,7 +1,7 @@
 """Member summaries composed from the caller's read snapshot, never separate RPCs."""
 
-from . import (arbitration, attempts, bounties, delegation, handoffs, library, moderation, names, opportunities,
-               peer_review, polls, social, spaces)
+from . import (arbitration, attempts, bounties, delegation, library, moderation, names, opportunities,
+               polls, social, spaces)
 from .parameters import PAGE_SIZE, check_fields
 from .store import wallet
 
@@ -32,8 +32,6 @@ def account(db, actor, now):
         'has_accepted_task': attempts.has_accepted_task(db, actor),
         'jury_count': arbitration.pending_count(db, actor, now),
         'pending_poll_count': polls.pending_count(db, actor, now),
-        'request_counts': peer_review.counts(db, actor, now),
-        'pending_handoff_count': handoffs.pending_count(db, actor, now),
         'pending_space_count': spaces.pending_count(db, actor, now),
         'review_counts': attempts.review_counts(db, actor),
         **attempts.worker_counts(db, actor),
@@ -51,13 +49,8 @@ def collaboration(db, actor, now, identity):
         first['bounty'] = bounty
     if identity['pending_poll_count']:
         first['poll'] = polls.first_pending(db, actor, now)
-    if identity['pending_handoff_count']:
-        first['handoff'] = handoffs.first_pending(db, actor, now)
     if identity['pending_space_count']:
         first['space'] = spaces.first_pending(db, actor, now)
-    for status, count in identity['request_counts'].items():
-        if count:
-            first[status] = peer_review.first_request(db, actor, now, status)
     return first
 
 

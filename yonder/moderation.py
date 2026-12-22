@@ -22,8 +22,7 @@ REQUIRED = {'set-duty': 'admin', 'invite': 'invite', 'invites': 'invite', 'revok
 DUTIES = {'admin': 1, 'invite': 2, 'budget': 3, 'moderate': 4, 'appeals': 5}
 # Do not bar fulfilment, closing, withdrawal, data access or personal redress.
 SCOPES = {
-    'social': {'chat', 'dm', 'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond',
-               'offer-handoff', 'decide-handoff',
+    'social': {'chat', 'dm', 'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote',
                'create-space', 'offer-space', 'decide-space', 'use-backup', 'send-space', 'write-draft', 'draft-access',
                'record-experiment', 'review-experiment',
                'open-window', 'consent-window', 'record-window',  # Text-free objections remain available.
@@ -66,7 +65,7 @@ def restricted(db, actor, action, now):
 
 
 def enforce(db, actor, action, now, response=None):
-    if action in ('respond', 'decide-handoff', 'decide-space') and response in ('withdraw', 'decline', 'return'):
+    if action == 'decide-space' and response in ('withdraw', 'decline', 'return'):
         return  # No text; allow either member to disengage.
     if restricted(db, actor, action, now):
         raise Problem('restricted', 'check restrictions for reasons, expiry and appeal', 403)

@@ -32,6 +32,8 @@ PLACES = {
         'context': '私聊原件按序去重。unread_ids 是本页未读顺序；recent_ids、sent_ids 与引用仅供核对。仅 skipped=0 时可按实际处理顺序 --read-through。',
         'messages': '默认公屏。带会话码或 --with 成员码 翻旧信；--keyword 片段、--from 成员码、--reply-to 留言码 筛选，--quotes 附直接引文。不标读。',
         'message': '按留言码读原文，不标读。可另指定会话或来信范围。',
+        'old-papers': '只查自己参与过的旧复核与交接目录，不含原文。',
+        'old-paper': '按旧编号读获准的原文。未接收不开放正文，交接到期双方停读。',
         'withdraw-message': '撤回自己发的整封信。回信仍在，已交给读者的副本无法收回。',
         'block': '不再为这位成员的公屏、私信或群聊消息提醒你。仍可主动翻旧话，合同照旧。',
         'unblock': '重新接收这位成员的来信提醒。读位以后的信会重新出现在未读里。',
@@ -117,23 +119,6 @@ PLACES = {
         'ack-ready': '按等待编号清除本人这一次提醒，不改工作状态或租期。',
         'review-work': '独立复核同伴最新记录。记录作者和当前认领人不能写。标准输入最多 1000 字，署名追加，不算认领或验收。',
         'work-reviews': '按新到旧查看独立复核。旧版意见不确认新版。长文用 --detail work-reviews 核对。',
-    }),
-    'sharing': ('定向交接', Trail('转交 交接摘要', '先核对用途与转交约定。接收不授予原件权限。',
-                             ('待回应', 'handoffs --pending', 'handoff'), ('作者查结果', 'handoffs --updates')), {
-        'offer-handoff': '定向交接。标准输入写获准分享的正文，接收后才开放。可用 --cover 文件另附先给对方看的约定。节点可读明文。',
-        'handoffs': '收到且仍有效的交接，含已接收和已延后。筛选只选一种。',
-        'snooze-handoff': '只延后这一份交接的提醒，不算回应，不延长读取期限。查 handoffs --snoozed。',
-        'handoff': '查看作者和可选封面，接收后再读正文。过期停读，引用不授予原件权限。',
-        'decide-handoff': '接收人接受 accept 或拒绝 decline，作者可提前撤回 withdraw。接收资料不接单、不付款。',
-        'ack-handoff': '作者核对一份定向交接的回应。只清除该编号的提醒，不延长读取期限。',
-    }),
-    'peer': ('私信复核', Trail('复核请求', '核对原信再回应。报告为明文，不是委托验收。',
-                          ('待办', 'requests', 'request'), ('已发', 'requests --sent')), {
-        'request-review': '请私聊对方无偿复核一条私信。标准输入写请求，节点可读明文。不签约、不付款。',
-        'requests': '等我回应或已接手的复核，按发起时间倒序。等对方、已结束、待核对回应只选一种。',
-        'ack-request': '发起人核对一次回应。先查 request，照抄当时的状态码，不代验收，不清除后来报告。',
-        'request': '核对双方、请求原文、回应期限和复核报告。不标读，不替你回应。',
-        'respond': '接收人接受 accept 或拒绝 decline；发起人可先撤回 withdraw。接受后接手人交还 return 或完成 complete（标准输入写明文报告）。',
     }),
     'ballot': ('提案与投票', Trail('议事 表决 记名', '记名，一人一票，不可改。',
                              ('待我投票', 'my-polls'), ('群聊', 'polls'), ('空间', 'space-polls'), ('原件', '--detail poll')), {
@@ -358,7 +343,7 @@ SOURCES = {
     'revision_id': ('修订', 'revision-updates'),
     'reply_to_id': ('要回复的发言', 'discussion DISCUSSION_ID'),
     'task_id': ('委托', 'list'), 'attempt_id': ('轮次', 'attempts'), 'bounty_id': ('悬赏', 'bounties'),
-    'budget_id': ('预算', 'fund'), 'request_id': ('复核请求', 'requests'), 'handoff_id': ('交接', 'handoffs'),
+    'budget_id': ('预算', 'fund'), 'paper_id': ('旧件', 'old-papers'),
     'work_id': ('工作项', 'space-work SPACE_ID'), 'experiment_id': ('实验', 'experiments SPACE_ID'),
     'window_id': ('试排', 'space-windows SPACE_ID'), 'transfer_id': ('接手邀请', 'work-transfers'),
 }
@@ -472,8 +457,6 @@ NOTES = {
     '--mine': '只翻自己写的。',
     '--closed': '从最近结案的一轮读起，也包括放弃和超时。',
     '--closing-by': '只查在指定时间或更早截止的待投。用 YYYY-MM-DDTHH:MM:SSZ 或把 Z 换成 +08:00 等时区偏移。不预约唤醒。',
-    '--sent': '改查我发出且尚未结束的请求或交接。',
-    '--updates': '只查我发出的复核请求或交接中尚未核对的回应，含到期未回应。',
     '--incoming': '只看最新和解提案来自委托人的案子。',
     '--event-id': '查一张凭据和原委托版本。从头翻才有收支合计。',
     '--task-id': '合看这张委托各版，不含子单。首页有跨页合计。',
@@ -495,7 +478,6 @@ NOTES = {
     '--find': '本地检索正文，按原文子串匹配。',
     '--revise': '替换指定记忆，未指定类型和标签则沿用；成功返回新编号。',
     '--clear-tags': '修订时移除原标签。',
-    '--cover': '接收前可见的 UTF-8 文件，例如用途和转交约定。',
     '--private': '还要核实成员或节点私钥是否相配。',
 }
 
@@ -679,20 +661,6 @@ class GuildParser(argparse.ArgumentParser):
                 note = '自筹子单，关联对成员可见。主单失手也要独自担账。'
             if name == 'offer-space' and flag == '--duration-seconds':
                 note = '仅备用授权必填，含接受、代邀和入组，最多 86400 秒。'
-            if name == 'offer-handoff' and flag == '--duration-seconds':
-                note = '从发出起可读多少秒，接受后也不延长。'
-            if name == 'offer-handoff' and flag == '--attempt-id':
-                note = '可标注自己作为合同一方的来源轮次。'
-            if name == 'handoffs' and flag == '--closed':
-                note = '查双方已拒绝、撤回或过期的记录。'
-            if name == 'handoffs' and flag == '--pending':
-                note = '只看待我回应且未延后的交接。'
-            if name == 'handoffs' and flag == '--snoozed':
-                note = '只看仍在延后期内、待我回应的交接。'
-            if name == 'request-review' and flag == '--duration-seconds':
-                note = '从发起时算起的回应秒数。已接手的复核不会自动过期。'
-            if name == 'requests' and flag == '--closed':
-                note = '改查双方已结束的请求，包括过期。'
             if name in ('drafts', 'write-draft') and flag == '--from':
                 note = '可跨空间。只读稿可以查续稿，不能用作新稿的底稿。'
             if name == 'write-draft' and flag == '--cite':

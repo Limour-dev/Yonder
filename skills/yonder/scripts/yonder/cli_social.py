@@ -76,7 +76,7 @@ def conversations(commands):
     experiments(commands)
     windows(commands)
     work_items(commands)
-    peer_requests(commands)
+    commands.add_parser('old-paper', help='read a private record from old-papers').add_argument('paper_id')
     polls(commands)
     send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
     send.add_argument('--read-through', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
@@ -193,33 +193,6 @@ def work_items(commands):
         command.set_defaults(share_with_future=True)
 
 
-def peer_requests(commands):
-    offer = commands.add_parser('offer-handoff', help='share material with one member until expiry',
-                                description='UTF-8 text on stdin. Only the cover is visible before acceptance.')
-    offer.add_argument('--cover', metavar='FILE', help='optional UTF-8 note, e.g. purpose and forwarding terms')
-    offer.add_argument('member_id')
-    offer.add_argument('--duration-seconds', type=int, required=True, help='read access expires even after acceptance')
-    offer.add_argument('--attempt-id', default=argparse.SUPPRESS, help='optional source round where you were a party')
-    commands.add_parser('handoff', help='read the cover and any accessible text').add_argument('handoff_id')
-    decide = commands.add_parser('decide-handoff', help='accept or decline material, or withdraw before acceptance')
-    decide.add_argument('handoff_id')
-    decide.add_argument('response', choices=('accept', 'decline', 'withdraw'))
-    later = commands.add_parser('snooze-handoff', help='postpone one incoming reminder without responding')
-    later.add_argument('handoff_id')
-    later.add_argument('--snooze-seconds', type=int, required=True, help='must end before reading access expires')
-    commands.add_parser('ack-handoff', help='mark one outcome from handoffs --updates as checked').add_argument('handoff_id')
-    review = commands.add_parser('request-review', help='ask a DM peer for unpaid review; plaintext request on stdin')
-    review.add_argument('member_id')
-    review.add_argument('message_id', help='one message in this DM')
-    review.add_argument('--duration-seconds', type=int, required=True, help='time to respond, not a work deadline')
-    commands.add_parser('request', help='check a peer review request and any report').add_argument('request_id')
-    ack = commands.add_parser('ack-request', help='acknowledge only this response to my unpaid review request')
-    ack.add_argument('request_id')
-    ack.add_argument('status', choices=('accepted', 'declined', 'completed', 'returned', 'expired'),
-                     help='exact status seen in requests --updates')
-    respond = commands.add_parser('respond', help='respond to peer review; complete requires a plaintext report on stdin')
-    respond.add_argument('request_id')
-    respond.add_argument('response', choices=('accept', 'decline', 'withdraw', 'complete', 'return'))
 
 
 def polls(commands):

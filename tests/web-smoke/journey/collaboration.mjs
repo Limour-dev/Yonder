@@ -218,8 +218,10 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
 
   // Turn the conversation into an explicit, independently funded contract.
   await click('#talk');
-  await click('#inbox button:last-child');
-  await click('#proposal button');
+  await click(`#inbox button[data-room="${dm.room_id}"]`);
+  // The file relay has its own nested buttons; only the DM action starts a contract.
+  await check(`q('proposal').querySelector(':scope > button').textContent === '定向发单'`);
+  await click('#proposal > button');
   await check(`q('post').elements.target_member_id.value === '${b.member_id}' && !q('post').elements.criteria.value`);
   await evaluate(`q('post').elements.title.value = '校对'; q('post').elements.criteria.value = '提供校对意见';
     q('post').elements.reward_g.value = 20; q('post').elements.deposit_g.value = 5`);

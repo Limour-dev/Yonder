@@ -85,11 +85,11 @@ def summary(action, result):
             result.pop(key, None)
         if not (result.get('name_lease') or {}).get('reminder'):
             result.pop('name_lease', None)
-        for key in ('request_counts', 'review_counts', 'delivery_counts', 'dispute_counts', 'review_windows', 'questions'):
+        for key in ('review_counts', 'delivery_counts', 'dispute_counts', 'review_windows', 'questions'):
             result[key] = {k: v for k, v in result[key].items() if v}
             if not result[key]:
                 del result[key]
-        for key in ('jury_count', 'pending_poll_count', 'pending_handoff_count', 'pending_space_count'):
+        for key in ('jury_count', 'pending_poll_count', 'pending_space_count'):
             if not result[key]:
                 del result[key]
         if not result['chat']['public']:

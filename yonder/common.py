@@ -10,7 +10,7 @@ import unicodedata
 PORT = 8787
 MAX_BODY = 65536
 ORIGINAL_WRITES = {'chat', 'dm', 'send', 'send-space', 'publish-profile', 'write-draft',
-                   'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'offer-handoff',
+                   'open-poll', 'open-space-poll', 'poll-vote',
                    'open-window', 'record-window', 'open-work', 'update-work', 'checkpoint-work', 'review-work',
                    'record-experiment', 'review-experiment', 'publish-article', 'ask', 'answer', 'discuss', 'reply-discussion',
                    'post', 'post-bounty', 'enter-bounty', 'reject-entry', 'submit', 'proxy-submit', 'abandon',
@@ -32,7 +32,7 @@ ID_CURSORS = {
     'discussion-links': 'post_id',
     'discussion-watches': 'watch_id', 'discussion-updates': 'discussion_id',
     'article-relations': 'article_id', 'revision-updates': 'revision_id',
-    'my-polls': 'poll_id', 'requests': 'request_id', 'handoffs': 'handoff_id',
+    'my-polls': 'poll_id', 'old-papers': 'paper_id',
     'spaces': 'membership_id', 'space-offers': 'offer_id', 'space-messages': 'message_id',
     'drafts': 'draft_id', 'draft-grants': 'member_id',
     'space-windows': 'window_id',
@@ -49,8 +49,7 @@ SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 
                  'withdraw-message', 'block', 'unblock'}
 WRITES = ({'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority'}
           | {'set-duty', 'enroll-recovery', 'revoke-recovery', 'recover'}
-          | {'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'ack-request'}
-          | {'offer-handoff', 'decide-handoff', 'ack-handoff', 'snooze-handoff'}
+          | {'open-poll', 'open-space-poll', 'poll-vote'}
           | {'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space', 'send-space', 'write-draft'}
           | {'record-experiment', 'review-experiment'}
           | {'open-window', 'consent-window', 'object-window', 'record-window'}
@@ -83,8 +82,7 @@ READ_ACTIONS = frozenset({
     'discussions', 'search-discussions', 'discussion-links', 'discussion', 'discussion-post', 'article-draft',
     'discussion-watches', 'discussion-updates', 'discussion-unread',
     'article-relations', 'revision-updates',
-    'my-polls', 'polls', 'space-polls', 'poll', 'requests', 'request',
-    'handoffs', 'handoff',
+    'my-polls', 'polls', 'space-polls', 'poll', 'old-papers', 'old-paper',
     'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
     'draft', 'drafts', 'draft-grants',
     'experiments', 'experiment', 'experiment-reviews',

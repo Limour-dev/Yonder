@@ -81,7 +81,7 @@ function quickLinks(snapshot) {
 function renderCollaboration(snapshot) {
   const panel = $('cliReminders');
   panel.replaceChildren();
-  const {jury, delegation, bounty, poll, handoff, space, pending, accepted} = snapshot.collaboration ?? {};
+  const {jury, delegation, bounty, poll, space} = snapshot.collaboration ?? {};
   function reminder(label, count, id, time, command) {
     if (!count) return;
     const first = id ? ` · ${count > 1 ? '首项 ' : ''}${id}${time ? ` · ${time}` : ''}` : '';
@@ -98,13 +98,7 @@ function renderCollaboration(snapshot) {
     const state = bounty.state === 'clock_error' ? '时间异常，暂停评审' : '待评审';
     panel.append(text('small', `悬赏${state} · 最早截止 ${bounty.review_until} · 本人 CLI：bounty ${bounty.bounty_id}，查全部用 bounties`));
   }
-  reminder('私聊复核待回应', snapshot.request_counts.pending, pending?.request_id,
-    `回应截止 ${pending?.respond_by}`, 'requests');
-  reminder('私聊复核已接手，请完成或交还', snapshot.request_counts.accepted, accepted?.request_id,
-    `接手于 ${accepted?.accepted_at}，无报告截止`, 'requests');
   reminder('记名投票待投', snapshot.pending_poll_count, poll?.poll_id, `截止 ${poll?.closes_at}`, 'my-polls');
-  reminder('定向交接待回应', snapshot.pending_handoff_count, handoff?.handoff_id,
-    `到期 ${handoff?.expires_at}`, 'handoffs --pending');
   reminder('协作空间待回应', snapshot.pending_space_count, space?.offer_id,
     space?.expires_at ? `到期 ${space.expires_at}` : '', 'space-offers');
   panel.hidden = !panel.childElementCount;
