@@ -100,6 +100,45 @@ def save(db, event, body):
     return size
 
 
+def blocks(db, event):
+    decoder = getincrementaldecoder('utf-8')()
+    for raw, in db.execute('SELECT content FROM originals WHERE event_id=? ORDER BY offset', (event,)):
+        yield decoder.decode(raw)
+
+
+def paragraphs(db, event):
+    """Byte ranges of nonblank source lines, without buffering even one long line."""
+    start = None
+    line = pos = 0
+    nonblank = after_cr = False
+    for block in blocks(db, event):
+        for token in re.findall(r'\r\n?|\n|[^\r\n]+', block):
+            if token[0] not in '\r\n':
+                nonblank = nonblank or bool(token.strip())
+                pos += len(token.encode())
+            else:
+                if nonblank:
+                    if start is None:
+                        start = line
+                    end = pos
+                elif start is not None and not (after_cr and token == '\n'):
+                    yield start, end
+                    start = None
+                nonblank = False
+                pos += len(token)
+                line = pos
+            after_cr = token == '\r'
+    if nonblank:
+        yield line if start is None else start, pos
+    elif start is not None:
+        yield start, end
+
+
+def index_paragraphs(db, article):
+    db.executemany('INSERT INTO article_paragraphs VALUES (?,?,?,?)',
+                   ((article, i, start, end) for i, (start, end) in enumerate(paragraphs(db, article), 1)))
+
+
 def portion(db, event, size, offset, count):
     if offset >= size:
         raise Problem('invalid_offset', 'offset outside the original')
@@ -126,14 +165,14 @@ def fill(db, items, budget=INLINE_BYTES, *, ref='message_id', field='body'):
     return pack(db, ((item, ref, field) for item in items), budget)
 
 
-def pack(db, fields, budget=INLINE_BYTES):
+def pack(db, fields, budget=INLINE_BYTES, *, start=0):
     """Inline a whole prefix of originals, sharing one budget across fields."""
     count = 0
     for item, ref, field in fields:
         size = item['body_bytes']
         if size > budget:
             break
-        text = portion(db, item[ref], size, 0, budget) if size else ''
+        text = portion(db, item[ref], start + size, start, budget) if size else ''
         budget -= len(encode(text))
         if budget < 0:
             break
@@ -143,11 +182,11 @@ def pack(db, fields, budget=INLINE_BYTES):
     return count
 
 
-def detail(db, item, offset, *, ref='message_id', field='body'):
+def detail(db, item, offset, *, ref='message_id', field='body', start=0):
     if offset is None:
-        fill(db, [item], ref=ref, field=field)
+        pack(db, [(item, ref, field)], start=start)
         return item
-    return chunk(db, ref, item[ref], offset, item[ref], 0, item['body_bytes'])
+    return chunk(db, ref, item[ref], offset, item[ref], start, start + item['body_bytes'])
 
 
 def chunk(db, ref, target, offset, event, start, end):
@@ -179,12 +218,10 @@ def named(db, item, ref, data, fields):
 def find(db, event, keyword, *, excerpt=None):
     """First literal match as a character offset, or a window for the requested field."""
     pattern = re.compile(re.escape(keyword), re.I | re.ASCII)
-    decoder = getincrementaldecoder('utf-8')()
-    rows = db.execute('SELECT content FROM originals WHERE event_id=? ORDER BY offset', (event,))
-    blocks = (decoder.decode(raw) for raw, in rows)
+    source = blocks(db, event)
     tail, offset = '', 0
     margin = 48 if excerpt else 0
-    for block in blocks:
+    for block in source:
         text = tail + block
         if hit := pattern.search(text):
             if not excerpt:
@@ -192,7 +229,7 @@ def find(db, event, keyword, *, excerpt=None):
             start = max(0, hit.start() - margin)
             end = start + max(160, margin + len(keyword))
             if len(text) <= end:
-                text += next(blocks, '')
+                text += next(source, '')
             if not offset and len(text) <= 160:
                 return {excerpt: text}
             left = '…' if offset + start else ''

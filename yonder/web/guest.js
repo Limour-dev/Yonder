@@ -20,5 +20,31 @@ if (search) {
 const original = $('original');
 if (original) {
   $('shareLink').append(copyLink(location.pathname));
-  original.replaceWith(articleBody(original.textContent));
+  loadArticle().catch(() => {
+    original.textContent = '未能读完文献，请刷新重试。';
+  });
+}
+
+// Follow the same reading links as a script-free visitor. Markdown may span pages.
+async function loadArticle() {
+  const parts = [original.textContent];
+  const link = document.querySelector('a[rel=next]');
+  let next = link?.getAttribute('href');
+  if (link) {
+    link.remove();
+    original.textContent = '正在读取全文…';
+  }
+  while (next) {
+    let response = await fetch(next);
+    if (response.status === 429) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      response = await fetch(next);
+    }
+    if (response.status === 404) return location.replace(location.pathname);
+    if (!response.ok) throw Error();
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    parts.push(page.getElementById('original').textContent);
+    next = page.querySelector('a[rel=next]')?.getAttribute('href');
+  }
+  original.replaceWith(articleBody(parts.join('')));
 }

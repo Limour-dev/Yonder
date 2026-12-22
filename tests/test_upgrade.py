@@ -44,6 +44,7 @@ def v90_copy(source, target):
             db.execute('DROP TABLE old')
             for sql, in attached:
                 db.execute(sql)
+        db.execute('DROP TABLE article_paragraphs')
         db.execute('DROP TABLE originals')
         db.execute('PRAGMA user_version=90')
         db.commit()
@@ -58,6 +59,9 @@ class Upgrade(ContractCase):
         self.start_contract(OPTIONS)
         peer = self.call(self.b, 'me')
         self.call(self.b, 'publish-profile', dict(body='skills: 校订 C++\n夜航 🌏\r\n', share_credit=True))
+        text = '  甲\r\n乙\r\n　\n🐟\n'
+        article = self.call(self.b, 'publish-article', dict(title='潮汐', body=text, share_with_guild=True))['article_id']
+        self.call(self.b, 'article-access', dict(article_id=article, share_with_guests=True))
         dm = dict(member_id=peer['member_id'], body='\ufeff[1/2] 夜航 🌏\r\n')
         letter = self.call(self.a, 'dm', dm)
         to_peer = dict(member_id=peer['member_id'], duration_seconds=3600)
@@ -104,6 +108,10 @@ upgrade.upgrade(Path(sys.argv[1]))'''
         profile = self.read(self.a, 'profile', member_id=peer['member_id'])
         self.assertEqual((profile['skills'], profile['bio']), (['校订', 'C++'], '夜航 🌏\r\n'))
         self.assertIn('credit', profile)
+        book = self.read(worker, 'article', article_id=article)
+        self.assertTrue(book['guest_readable'])
+        self.assertEqual((book['body'], book['author'], book['paragraph_count']), (text, peer['member_id'], 2))
+        self.assertEqual(self.read(worker, 'article', article_id=article, paragraph=1)['body'], '  甲\r\n乙')
         self.assertNotIn('closed_counts', profile)
         item, = self.read(worker, 'unread', room_id=letter['room_id'])['items']
         self.assertEqual((item['message_id'], item['body']), (letter['message_id'], dm['body']))

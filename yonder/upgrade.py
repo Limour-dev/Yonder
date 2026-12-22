@@ -26,7 +26,7 @@ def definitions(db):
 TEXT_EVENTS = {'messages': 'message_id', 'space_messages': 'message_id', 'space_briefs': 'brief_id',
                'polls': 'poll_id', 'poll_votes': 'event_id', 'review_requests': 'request_id', 'review_endings': 'event_id',
                'space_windows': 'window_id', 'window_notes': 'note_id', 'space_work': 'work_id',
-               'work_checkpoints': 'checkpoint_id', 'work_reviews': 'review_id'}
+               'work_checkpoints': 'checkpoint_id', 'work_reviews': 'review_id', 'articles': 'article_id'}
 OPTIONAL_TEXT = {'poll_votes': 'reason', 'review_endings': 'report'}
 COVER = ('purpose', 'forwarding')
 MATERIAL = ('goal', 'progress', 'unverified', 'next_step', 'sources')
@@ -40,6 +40,7 @@ JOURNAL = {
 def v90_layout(target):
     original = target.copy()
     del original['originals']
+    del original['article_paragraphs']
     original['profiles'] = V90_PROFILES
     for table in TEXT_EVENTS:
         original[table] = target[table].replace('body_bytes INTEGER NOT NULL CHECK (body_bytes>0)', 'body TEXT NOT NULL')
@@ -65,6 +66,9 @@ def move_text(db, target):
             WHERE tbl_name=? AND type IN ('index','trigger') AND sql IS NOT NULL''', (table,))]
         db.execute(f'ALTER TABLE {table} RENAME TO previous')
         db.execute(target[table])
+        if table == 'articles':
+            # Preserve search cursors even if the last publication was withdrawn.
+            db.execute("UPDATE sqlite_sequence SET name='articles' WHERE name='previous'")
         if table == 'handoffs':
             for row in db.execute('SELECT * FROM previous'):
                 # Preserve every value as text, with only the original two terms visible before acceptance.
@@ -86,6 +90,9 @@ def move_text(db, target):
         db.execute('DROP TABLE previous')
         for sql in attached:
             db.execute(sql)
+    db.execute(target['article_paragraphs'])
+    for article, in db.execute('SELECT article_id FROM articles'):
+        originals.index_paragraphs(db, article)
 
 
 def move_column(db, table, event, field):

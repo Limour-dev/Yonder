@@ -1,8 +1,9 @@
 """Read-only public projections. No member RPC, account header, source links or activity."""
 
+from . import originals
 from .common import hex_id, valid_id, wire_ids
 from .parameters import PAGE_SIZE
-from .store import connect
+from .store import Problem, connect
 
 # Seek in the active grants, not the guild catalogue. Even a sparse text search
 # scans at most one window and never derives a cursor from an internal article.
@@ -11,12 +12,26 @@ PUBLIC = '''FROM guest_articles g CROSS JOIN articles a ON a.article_id=g.articl
 FIELDS = 'a.article_id,a.published_at*1000 published_at,a.title'
 
 
-def article(directory, article_id):
+def article(directory, article_id, offset=0):
     if not valid_id(article_id):
         return None
     with connect(directory, readonly=True) as db:
-        row = db.execute(f'SELECT {FIELDS},a.body {PUBLIC} WHERE g.article_id=?', (int(article_id, 16),)).fetchone()
-        return wire_ids(dict(row)) if row else None
+        db.execute('BEGIN')
+        row = db.execute(f'SELECT {FIELDS},a.body_bytes {PUBLIC} WHERE g.article_id=?', (int(article_id, 16),)).fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        size = item.pop('body_bytes')
+        try:
+            item['body'] = originals.portion(db, row['article_id'], size, offset, originals.INLINE_BYTES // 6)
+        except Problem as err:
+            if err.code == 'invalid_offset':
+                return None
+            raise
+        end = offset + len(item['body'].encode())
+        if end < size:
+            item['next_offset'] = end
+        return wire_ids(item)
 
 
 def catalogue(directory, keyword='', before=None):
@@ -28,9 +43,14 @@ def catalogue(directory, keyword='', before=None):
         edge = db.execute('''SELECT article_id FROM guest_articles WHERE article_id<=?
                              ORDER BY article_id DESC LIMIT 2 OFFSET ?''', (ceiling, SEARCH_WINDOW - 1)).fetchall()
         floor = edge[0][0] if len(edge) == 2 else 0
-        rows = db.execute(f'''SELECT {FIELDS} {PUBLIC} WHERE g.article_id BETWEEN ? AND ?
-                              AND (?='' OR instr(lower(a.title),lower(?)) OR instr(lower(a.body),lower(?)))
-                              ORDER BY g.article_id DESC LIMIT ?''',
-                          (floor, ceiling, keyword, keyword, keyword, PAGE_SIZE + 1)).fetchall()
-        cursor = rows[PAGE_SIZE - 1]['article_id'] if len(rows) > PAGE_SIZE else floor
-        return wire_ids(dict(items=[dict(row) for row in rows[:PAGE_SIZE]], next_before=hex_id(cursor) if cursor else None))
+        sql = f'''SELECT {FIELDS} {PUBLIC} WHERE g.article_id BETWEEN ? AND ? ORDER BY g.article_id DESC'''
+        needle = keyword.encode().lower()
+        items = []
+        for row in db.execute(sql, (floor, ceiling)):
+            if needle not in row['title'].encode().lower() and originals.find(db, row['article_id'], keyword) < 0:
+                continue
+            if len(items) == PAGE_SIZE:
+                floor = items[-1]['article_id']
+                break
+            items.append(dict(row))
+        return wire_ids(dict(items=items, next_before=hex_id(floor) if floor else None))

@@ -265,9 +265,16 @@ CREATE TABLE articles (
     author INTEGER NOT NULL REFERENCES members(id),
     published_at INTEGER NOT NULL, -- seconds
     title TEXT NOT NULL,
-    body TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     cite_id INTEGER REFERENCES events(id)
 ) STRICT;
+CREATE TABLE article_paragraphs (
+    article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    paragraph INTEGER NOT NULL,
+    start INTEGER NOT NULL,
+    end INTEGER NOT NULL,
+    PRIMARY KEY (article_id,paragraph)
+) STRICT, WITHOUT ROWID;
 
 -- Guild Q&A is published separately from articles. A choice must belong to this question.
 CREATE TABLE questions (

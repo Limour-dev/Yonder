@@ -1,16 +1,14 @@
 """Guild articles, discussions and Q&A, each with its own search scope."""
 
-import re
-
-from . import discussion_inbox
+from . import discussion_inbox, originals
 from .codes import label
 from .common import DISCUSSION
-from .parameters import check_fields, cursor_field
+from .parameters import PAGE_SIZE, check_fields, cursor_field
 from .store import Problem
 
 FIELDS = {
     **discussion_inbox.FIELDS,
-    'publish-article': {'title': 120, 'body': 8192, 'share_with_guild': bool},
+    'publish-article': {'title': 120, 'body': originals.validate, 'share_with_guild': bool},
     'withdraw-article': {'article_id': 16}, 'article': {'article_id': 16},
     'article-access': {'article_id': 16, 'share_with_guests': bool},
     'article-relations': {'article_id': 16, 'before': int},
@@ -87,6 +85,8 @@ def validate(action, data, key):
             fields['relation'] = 8
         if action == 'publish-article' and 'cite_post_id' in data:
             fields['cite_post_id'] = 16
+    if action == 'article' and 'body_offset' in data:
+        fields['body_offset'] = int
     if action in ('article', 'discuss', 'reply-discussion') and 'paragraph' in data:
         fields['paragraph'] = int
     if action in ('discuss', 'reply-discussion'):
@@ -310,22 +310,12 @@ def revision_updates(db, actor, data, page):
     return page(db, sql + ' ORDER BY n.revision_id DESC LIMIT ?', params, cursor='revision_id')
 
 
-def article_paragraphs(body, number):
-    # Stable source blocks, not rendered Markdown. Keep indentation and internal line endings.
-    blocks = []
-    start = None
-    # The final empty match flushes the last block even without a trailing newline.
-    for line in re.finditer(r'([^\r\n]*)(?:\r\n?|\n|$)', body):
-        if line[1].strip():
-            if start is None:
-                start = line.start()
-            end = line.end(1)
-        elif start is not None:
-            blocks.append(body[start:end])
-            start = None
-    if number is not None and number > len(blocks):
-        raise Problem('invalid_paragraph', f'choose paragraph 1..{len(blocks)} of this article')
-    return blocks
+def paragraph_range(db, article, number):
+    row = db.execute('SELECT start,end FROM article_paragraphs WHERE article_id=? AND paragraph=?',
+                     (article, number)).fetchone()
+    if not row:
+        raise Problem('invalid_paragraph', 'choose a paragraph of this article')
+    return row
 
 
 def query(db, actor, action, data, now, page):
@@ -360,7 +350,8 @@ def query(db, actor, action, data, now, page):
     if action == 'revision-updates':
         return revision_updates(db, actor, data, page)
     if action == 'article':
-        row = db.execute(f'''SELECT a.article_id,author,published_at*1000 published_at,title,body,cite_id,
+        row = db.execute(f'''SELECT a.article_id,author,published_at*1000 published_at,title,body_bytes,cite_id,
+                                    (SELECT max(paragraph) FROM article_paragraphs WHERE article_id=a.article_id) paragraph_count,
                                     EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable,
                                     {RELATION} relation,{CITE_STATUS} cite_status,{POST_SOURCE},{DISCUSSION_STATS}
                              FROM articles a LEFT JOIN article_relations r USING(article_id)
@@ -368,29 +359,32 @@ def query(db, actor, action, data, now, page):
                          (data['article_id'],)).fetchone()
         if not row:
             raise Problem(*MISSING)
-        number = data.get('paragraph')
-        blocks = article_paragraphs(row['body'], number)
-        result = dict(row, paragraph_count=len(blocks))
-        result['guest_readable'] = bool(row['guest_readable'])
-        if number is not None:
-            result.update(paragraph=number, body=blocks[number - 1])
-        return result
+        result = dict(row, guest_readable=bool(row['guest_readable']))
+        start = 0
+        if number := data.get('paragraph'):
+            start, end = paragraph_range(db, row['article_id'], number)
+            result.update(paragraph=number, body_bytes=end - start)
+        return originals.detail(db, result, data.get('body_offset'), ref='article_id', start=start)
 
     keyword = data.get('keyword', '')
     before = data['before']
     author = actor if data.get('mine') else None
-    # SQLite lower() folds ASCII, leaving character offsets intact even in mixed text.
-    result = page(db, f'''SELECT seq,article_id,author,published_at*1000 published_at,title,{CITE_STATUS} cite_status,
-                          EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable,
-                          {DISCUSSION_STATS},
-                          substr(body,max(1,instr(lower(body),lower(?))-32),120) excerpt
-                       FROM articles a WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?)
-                         AND (instr(lower(title),lower(?)) OR instr(lower(body),lower(?)))
-                       ORDER BY seq DESC LIMIT ?''',
-                  (keyword, before, before, author, author, keyword, keyword))
-    for item in result['items']:
-        item['guest_readable'] = bool(item['guest_readable'])
-    return result
+    sql = f'''SELECT seq,article_id,author,published_at*1000 published_at,title,{CITE_STATUS} cite_status,
+                     EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable,
+                     {DISCUSSION_STATS}
+              FROM articles a WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?) ORDER BY seq DESC'''
+    items = []
+    needle = keyword.encode().lower()
+    for row in db.execute(sql, (before, before, author, author)):
+        term = '' if needle in row['title'].encode().lower() else keyword
+        hit = originals.find(db, row['article_id'], term, excerpt='body')
+        if not hit:
+            continue
+        if len(items) == PAGE_SIZE:
+            return dict(items=items, next_before=items[-1]['seq'])
+        excerpt, = hit.values()
+        items.append(dict(row, guest_readable=bool(row['guest_readable']), excerpt=excerpt))
+    return dict(items=items, next_before=None)
 
 
 def article_author(db, article):
@@ -423,13 +417,9 @@ def add_post(db, actor, data, event, now):
 
     # Resolve against the topic's live article, never a citation, receipt or newer edition.
     paragraph = data.get('paragraph')
-    if paragraph is None:
-        checked_article(db, article)
-    else:
-        source = db.execute('SELECT body FROM articles WHERE article_id=?', (article,)).fetchone()
-        if not source:
-            raise Problem(*MISSING)
-        article_paragraphs(source['body'], paragraph)
+    checked_article(db, article)
+    if paragraph is not None:
+        paragraph_range(db, article, paragraph)
     cite_article = checked_article(db, data.get('cite_article_id'))
     cite_post = data.get('cite_post_id')
     if cite_post and not db.execute('SELECT 1 FROM discussion_posts WHERE post_id=? AND withdrawn_id IS NULL',
@@ -513,6 +503,7 @@ def mutate(db, actor, action, data, event, now):
         deleted = db.execute('DELETE FROM articles WHERE article_id=? AND author=?', (article, actor))
         if not deleted.rowcount:
             raise Problem(*MISSING)
+        db.execute('DELETE FROM originals WHERE event_id=?', (article,))
         return article, {'article_id': article, 'published': False}
 
     return publish_article(db, actor, data, event, now)
@@ -531,8 +522,10 @@ def publish_article(db, actor, data, event, now):
         if (relation == 'revision') != (source_author == actor):
             raise Problem('forbidden', 'only the source author can revise; other members can respond', 403)
 
-    db.execute('''INSERT INTO articles(article_id,author,published_at,title,body,cite_id)
-                  VALUES (?,?,?,?,?,?)''', (event, actor, now // 1000, data['title'], data['body'], cite))
+    size = originals.save(db, event, data['body'])
+    db.execute('''INSERT INTO articles(article_id,author,published_at,title,body_bytes,cite_id)
+                  VALUES (?,?,?,?,?,?)''', (event, actor, now // 1000, data['title'], size, cite))
+    originals.index_paragraphs(db, event)
     result = dict(article_id=event, published=True, cite_id=cite)
     if post is not None:
         db.execute('INSERT INTO article_post_sources(article_id,cite_post_id) VALUES (?,?)', (event, post))

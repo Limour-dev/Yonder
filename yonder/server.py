@@ -47,7 +47,7 @@ class GuildServer(Endpoints):
         try:
             async with self.readers:
                 return await asyncio.to_thread(render, self.directory, path)
-        except sqlite3.Error:
+        except (sqlite3.Error, Problem):
             return 503, 'text/plain', b'Library unavailable'
 
     async def outcome(self, handle, action, data, key):

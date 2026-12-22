@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/library.md) · [经验复用](../../10-information.md)
 
+- [376 · D34 L3f：文献整篇发表，按段核对，游客逐页验权](376-article-originals.md)
 - [311 · 清理讨论中已撤文献的网页预览](311-discussion-citation.md)
 - [310 · 文献讨论三端综合验收](310-discussion-journey.md)
 - [309 · 双向查找跨文献讨论引用](309-discussion-links.md)

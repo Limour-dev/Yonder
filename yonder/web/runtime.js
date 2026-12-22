@@ -123,7 +123,7 @@ async function api(action, data = {}, key) {
   const op = active;
   const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);
   let {response, result} = await session.request(action, data, key, signal);
-  if (response.status === 429 && data.body?.part) {
+  if (response.status === 429 && (data.body?.part || 'body_offset' in data)) {
     await new Promise(resolve => setTimeout(resolve, 250));
     ({response, result} = await session.request(action, data, key, signal));
   }
@@ -197,14 +197,16 @@ export async function originals(action, data, signal) {
   if (!page) return null;
   for (const item of page.items ?? [page]) {
     if (!('body_bytes' in item)) continue;
-    const {body_bytes, bio_id, member_id, message_id} = item;
-    const query = bio_id ? {member_id, bio_id} : {room_id: (page.room ?? page).room_id, message_id};
+    const {body_bytes, bio_id, member_id, message_id, article_id} = item;
+    const [name, ref, query] = article_id ? ['article', 'article_id', {article_id}] :
+      bio_id ? ['profile', 'bio_id', {member_id, bio_id}] :
+      ['message', 'message_id', {room_id: (page.room ?? page).room_id, message_id}];
     const parts = [];
     let offset = 0;
     while (offset < body_bytes) {
-      const part = await read(bio_id ? 'profile' : 'message', {...query, body_offset: offset});
+      const part = await read(name, {...query, body_offset: offset});
       if (!part) return null;
-      if ((part.bio_id ?? part.message_id) !== (bio_id ?? message_id) || part.body_offset !== offset ||
+      if (part[ref] !== item[ref] || part.body_offset !== offset ||
           part.body_bytes !== body_bytes || !part.body_part) throw Error('原文不完整，请重新读取');
       parts.push(part.body_part);
       offset += new Blob([part.body_part]).size;
@@ -217,7 +219,7 @@ export async function originals(action, data, signal) {
 }
 
 async function deliver(action, data, key) {
-  if (!['chat', 'dm', 'send', 'publish-profile'].includes(action) || new Blob([JSON.stringify(data)]).size <= 65536) {
+  if (!['chat', 'dm', 'send', 'publish-profile', 'publish-article'].includes(action) || new Blob([JSON.stringify(data)]).size <= 65536) {
     return api(action, data, key);
   }
   const bytes = new TextEncoder().encode(data.body);

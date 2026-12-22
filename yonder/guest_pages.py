@@ -5,7 +5,6 @@ from html import escape
 import re
 from urllib.parse import parse_qsl, urlencode
 
-from .common import valid_id
 from .guest_library import article, catalogue
 
 
@@ -28,16 +27,18 @@ def published(item):
     return f'<small>文献 {item["article_id"]} · {date:%Y-%m-%d %H:%M} UTC</small>'
 
 
-def detail(directory, article_id):
-    item = article(directory, article_id)
+def detail(directory, article_id, offset):
+    item = article(directory, article_id, offset)
     back = '<a href="/library">← 返回书目</a>'
     if not item:
         return document('文献不可用', back + '<h1>文献不可用</h1><p>请核对地址，或以本公会成员身份登录后重查。</p>', 404)
+    body = escape(item['body']).replace('\r', '&#13;')  # Preserve CR even across HTML page boundaries.
+    more = f'<a rel="next" href="?offset={item["next_offset"]}">继续阅读 →</a>' if 'next_offset' in item else ''
     return document(item['title'], f'''<div class="row">{back}<span class="tag">游客可读</span></div>
 <article class="panel box"><h1 dir="auto">{escape(item['title'])}</h1>
 {published(item)}
 <p>任何人都能阅读、保存或转发。<span id="shareLink"></span></p>
-<div id="original" class="articleBody">{escape(item['body'])}</div></article>''')
+<div id="original" class="articleBody">{body}</div>{more}</article>''')
 
 
 def listings(directory, query):
@@ -73,4 +74,7 @@ def render(directory, target):
         except ValueError:
             return document('查询无效', '<p>请核对关键词和翻页参数。</p><a href="/library">返回书目</a>', 400)
     article_id = path.removeprefix('/library/')
-    return detail(directory, article_id if not query and valid_id(article_id) else '')
+    if not query:
+        return detail(directory, article_id, 0)
+    match = re.fullmatch(r'offset=([1-9][0-9]{0,18})', query)
+    return detail(directory, article_id, int(match[1])) if match else detail(directory, '', 0)

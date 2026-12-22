@@ -1,6 +1,6 @@
 // Signed member catalogue, single-article reads and publication.
 import {$, text} from './ui.js';
-import {active, api, finish, member, run, socialButton, write} from './runtime.js';
+import {active, api, finish, member, originals, run, socialButton, write} from './runtime.js';
 import {navigate, view} from './account.js';
 import {articleContent, copyLink} from './reader.js';
 import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions} from './discussions.js';
@@ -105,7 +105,7 @@ async function readArticle(article_id) {
   const path = `/library/${article_id}`;
   navigate(path, catalogueKey);
   beginRead(article_id);
-  const item = await api('article', {article_id});
+  const item = await originals('article', {article_id});
   if (!item) {
     removeArticle(article_id);
     return missingArticle;
@@ -210,7 +210,7 @@ form.querySelector('.previewCitation').onclick = () => run(async () => {
   clearPreview();
   const article_id = $('citeId').value;
   if (!article_id || !$('citeId').validity.valid) return '请先填写完整的 16 位文献 ID。';
-  const article = await api('article', {article_id});
+  const article = await originals('article', {article_id});
   if (!article) {
     removeArticle(article_id);
     return missingArticle;

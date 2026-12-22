@@ -2,8 +2,10 @@
 
 import asyncio
 from datetime import datetime, timedelta
+from html import unescape
 from http.client import HTTPConnection
 import json
+import re
 import sys
 import time
 
@@ -20,9 +22,17 @@ class Web(ClientCase):
         author = self.cli('A', 'join', 'internal-author', self.guild / 'root.invite')['member_id']
         share = ('--share-with-guild', '--key')
         source = self.cli('A', 'publish-article', 'internal-source', *share, 'one', body=b'hidden')['article_id']
+        # CRLF and a literal search term straddle storage blocks. Paragraph 2 itself needs several replies.
+        first = 'x' * 65535 + '\r\n  甲'
+        prefix = first + '\r\n　\r\n'
+        second = '"' * (9 * 65536 - len(prefix.encode()) - 2) + 'needle🌏 </div><img src="/private">'
+        original = prefix + second + '\n\n尾声\r\n'
         book = self.cli('A', 'publish-article', '</title><script>alert(1)</script>', '--cite', source,
-                        *share, 'two', body=b'needle </div><img src="/private">')['article_id']
-        self.cli('A', 'discuss', book, *share, 'talk', body=b'internal-discussion')
+                        *share, 'two', body=original.encode())['article_id']
+        self.cli('A', 'discuss', book, '--paragraph', '2', *share, 'talk', body=b'internal-discussion')
+        self.cli('A', 'discuss', book, '--paragraph', '4', *share, 'past', body=b'talk', error='invalid_paragraph')
+        hit, = self.cli('A', 'search', 'NEEDLE🌏')['items']
+        self.assertIn('needle🌏', hit['excerpt'])
         url = '/library/' + book
         status, _, missing = self.http('/library/7fffffffffffffff')
         self.assertEqual(status, 404)
@@ -32,6 +42,12 @@ class Web(ClientCase):
         self.cli('A', 'article-access', book, '--share-with-guests', '--key', 'share')
         self.stop()
         self.start(self.guild)
+        member = Member.load(self.root / 'A/member.key')
+        part = dict(article_id=book, paragraph=2, body_offset=1)
+        article = self.cli('A', 'article', book)
+        self.assertEqual((article['body'], article['paragraph_count']), (original, 3))
+        self.assertEqual(self.cli('A', 'article', book, '--paragraph', '2')['body'], second)
+        self.assertEqual(self.cli('A', 'article', book, '--paragraph', '1')['body'], first)
         for path in (url, '/library?q=NEEDLE'):
             status, headers, body = self.http(path)
             self.assertEqual(status, 200)
@@ -41,14 +57,30 @@ class Web(ClientCase):
             self.assertIn(book.encode(), body)
             for secret in ('internal-', source, author, 'app.js', '<img', '<script>'):
                 self.assertNotIn(secret.encode(), body)
-            self.assertEqual(b'needle &lt;/div&gt;' in body, path == url)
+        path = url
+        pages = []
+        while True:
+            status, _, page = self.http(path)
+            self.assertEqual(status, 200)
+            self.assertNotIn(b'<img', page)
+            pages.append(unescape(page.decode().split('class="articleBody">')[1].split('</div>')[0]))
+            link = re.search(rb'rel="next" href="(\?offset=\d+)"', page)
+            if not link:
+                break
+            path = url + link[1].decode()
+        self.assertNotEqual(path, url)
+        self.assertEqual(''.join(pages), original)
         self.assertNotIn(book.encode(), self.http('/library?q=internal')[2])
         self.cli('A', 'article-access', book, '--guild-only', '--key', 'close')
+        self.assertEqual(self.http(path)[::2], (404, missing))
+        self.assertEqual(request(self.port, member, 'article', part, '')[0], 200)
         self.assertEqual(self.http(url)[::2], (404, missing))
         self.assertNotIn(book.encode(), self.http('/library')[2])
         self.cli('A', 'article-access', book, '--share-with-guests', '--key', 'again')
         self.assertEqual(self.http(url)[0], 200)
         self.cli('A', 'withdraw-article', book, '--key', 'gone')
+        self.assertEqual(self.http(path)[::2], (404, missing))
+        self.assertEqual(request(self.port, member, 'article', part, '')[0], 404)
         self.assertEqual(self.http(url)[::2], (404, missing))
 
     def test_guest_request_boundary(self):
