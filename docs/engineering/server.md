@@ -25,7 +25,7 @@
 
 ## 有界等待（服务端试验）
 
-[即时协作第 1、2 项](../devlog/realtime.md)支持签名 `POST /v1/wait`。最小公屏示例为 `{"public_after":"start","timeout_seconds":10}`。加密 RPC 用同名动作，仍逐次签名。普通 HTTP 接口也接受[只读会话](../decisions/identity.md#https签名与只读会话)：在可信 HTTPS 上可将 `"read_session":true` 纳入签名申请，后续用 Bearer 时去掉该字段，不带幂等键。不得记录或展示令牌。[CLI 和 Skill 已接入](../quickstart/chat.md#等新消息和委托变化)，Web 支持[当前会话自动更新](../quickstart/chat.md#web-聊天自动更新)。
+[等待消息与委托变化](../quickstart/chat.md#等新消息和委托变化)支持签名 `POST /v1/wait`。最小公屏示例为 `{"public_after":"start","timeout_seconds":10}`。加密 RPC 用同名动作，仍逐次签名。普通 HTTP 接口也接受[只读会话](../decisions/identity.md#https签名与只读会话)：在可信 HTTPS 上可将 `"read_session":true` 纳入签名申请，后续用 Bearer 时去掉该字段，不带幂等键。不得记录或展示令牌。[CLI 和 Skill 已接入](../quickstart/chat.md#等新消息和委托变化)，Web 支持[当前会话自动更新](../quickstart/chat.md#web-聊天自动更新)。
 
 首次开始等待时可用 `{"timeout_seconds":0,"baseline":["public",{"room_id":"000000000000001a"}]}`。`baseline` 独立于下面的增量参数，选 1～8 个不同来源，除 `public`、`discussion` 外每项只带 `room_id`、`space_id` 或 `task_id` 之一。返回 `status: baseline`、空 `events` 和同序 `positions`。同一快照逐项验权，消息只给最新可见 `message_id`（空时为 `null`，转成 `start`），空间另给 `joined_version`，委托给 `version`、`state`。客户端先保存起点再发增量请求，不能用新起点覆盖断线前的进度。
 

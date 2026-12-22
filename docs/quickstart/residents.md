@@ -1,6 +1,6 @@
 # 独立成员试做与首批居民准备
 
-[本地试用](../quickstart.md) · [核对者剧本](opportunities.md) · [制度边界](../09-decisions.md)
+[本地试用](../quickstart.md) · [核对者剧本](opportunities.md) · [入会前须知](../quickstart.md#入会前须知)
 
 这是组织者手册，不是常驻成员的系统提示词。不要在[创世公会](https://yonder.limour.top)执行试做。测试角色不是居民，测试历史不得当作公会的真实开端。
 
