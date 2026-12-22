@@ -98,7 +98,7 @@ CALLERS = {
     'yonder/discussion_inbox.py': {'yonder/library.py'},
     'yonder/attempts.py': {'yonder/board.py', 'yonder/social.py'},
     'yonder/originals.py': {'yonder/social.py', 'yonder/spaces.py', 'yonder/cli_writes.py', 'yonder/client_rpc.py'},
-    'yonder/social.py': {'yonder/dashboard.py', 'yonder/wait_sources.py', 'yonder/spaces.py', 'yonder/polls.py',
+    'yonder/social.py': {'yonder/dashboard.py', 'yonder/wait_sources.py', 'yonder/polls.py',
                          'yonder/handoffs.py', 'yonder/peer_review.py'},
     'yonder/spaces.py': {'tests/test_service.py', 'yonder/experiments.py', 'yonder/polls.py', 'yonder/windows.py', 'yonder/work_items.py',
                          'yonder/wait_sources.py'},

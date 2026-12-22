@@ -187,7 +187,7 @@ class Waiting(SerialClientCase):
 
     def test_interrupted_first_wait_resumes_each_source_without_partial_delivery(self):
         group = self.cli('B', 'group', 'team', self.C, '--retry', 'group')['room_id']
-        space = self.cli('B', 'create-space', group, 'team', '--retry', 'space')['space_id']
+        space = self.cli('B', 'create-space', 'team', '--retry', 'space')['space_id']
         args = ['wait', '--room', self.room, '--public', '--room', group, '--space', space]
         # Interrupt exactly when the first long poll would park. The four
         # positions must already be durable, with nothing delivered yet.

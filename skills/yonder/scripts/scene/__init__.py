@@ -1,6 +1,6 @@
 """Text views of one authorized Skill summary. No additional requests or local clock."""
 
-from .cooperation import briefs, experiments, polls, space_work, spaces, windows
+from .cooperation import drafts, experiments, polls, space_work, spaces, windows
 from .discussions import discussions, notices
 from .home import assessment, library, lobby, profiles, publication, relations
 from .records import HEADINGS, STATES, entries, history, inline, passage, person, receipt, wallet, when
@@ -165,9 +165,8 @@ def lines(action, r):
         yield from experiments(action, r)
     elif action in ('space-windows', 'window', 'open-window', 'consent-window', 'object-window', 'record-window'):
         yield from windows(action, r)
-    elif action in ('space-brief', 'brief-history', 'publish-brief', 'brief-updates',
-                    'watch-brief', 'unwatch-brief', 'mark-brief'):
-        yield from briefs(action, r)
+    elif action in ('drafts', 'draft', 'write-draft'):
+        yield from drafts(action, r)
     elif action in ('space-work', 'work-item', 'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work',
                     'work-transfers', 'snooze-transfer', 'work-ready', 'ack-ready',
                     'transfer-results', 'ack-transfer',

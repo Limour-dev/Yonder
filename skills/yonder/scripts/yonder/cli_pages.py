@@ -32,8 +32,7 @@ def pages(commands):
                               ('space-messages', 'discussion since your latest join, newest first'),
                               ('experiments', 'search experiment records and reviews in one space'),
                               ('experiment-reviews', 'read attributed reviews of one experiment, newest first'),
-                              ('brief-history', 'space brief revisions and authors, latest first'),
-                              ('brief-updates', 'space briefs newer than my explicit marks, most recent watch first'),
+                              ('drafts', 'manuscripts in this space, newest first'),
                               ('space-windows', 'outline trials and decisions since joining, newest first'),
                               ('space-work', 'unpaid space board including items posted before you joined'),
                               ('work-reviews', 'read independent opinions on current and older work item revisions'),
@@ -97,9 +96,9 @@ def pages(commands):
                                    help='awaiting my response, excluding postponed reminders')
                 queue.add_argument('--snoozed', action='store_true', default=argparse.SUPPRESS,
                                    help='only postponed reminders still awaiting my response')
-        if action == 'brief-updates':
-            page.add_argument('--all-watched', action='store_true', default=argparse.SUPPRESS,
-                              help='include watches with no pending updates')
+        if action == 'drafts':
+            page.add_argument('--from', dest='parent_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
+                              help='only direct continuations of this draft')
         if action == 'work-transfers':
             page.add_argument('--snoozed', action='store_true', default=argparse.SUPPRESS,
                               help='instead show only invitations I postponed')
@@ -111,7 +110,7 @@ def pages(commands):
                                help='pending polls closing at or before this time, e.g. 2030-01-02T11:00:00+08:00')
             queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
                                help='instead list closed and cancelled polls, most recently ended first')
-        if action in ('space-messages', 'space-polls', 'space-work', 'brief-history', 'space-windows',
+        if action in ('space-messages', 'space-polls', 'space-work', 'drafts', 'space-windows',
                       'experiments', 'experiment-reviews'):
             page.add_argument('space_id')
         if action == 'space-work':

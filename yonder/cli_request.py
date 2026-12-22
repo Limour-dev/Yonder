@@ -14,7 +14,7 @@ TEXT = {
     'chat', 'dm', 'send', 'publish-profile', 'publish-article', 'discuss', 'reply-discussion', 'ask', 'answer',
     'open-work', 'update-work', 'review-work', 'checkpoint-work', 'open-window', 'record-window',
     'record-experiment', 'review-experiment',
-    'open-poll', 'open-space-poll', 'request-review', 'offer-handoff', 'send-space', 'publish-brief',
+    'open-poll', 'open-space-poll', 'request-review', 'offer-handoff', 'send-space', 'write-draft',
     'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
     'proxy-submit', 'enter-bounty', 'reject-entry', 'submit', 'abandon', 'dispute', 'vote', 'appeal',
 }

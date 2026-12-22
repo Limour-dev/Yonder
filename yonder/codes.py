@@ -28,6 +28,7 @@ ACTIONS = (
     'mark-revision',  # 125
     'article-access',  # 126
     'withdraw-message', 'block', 'unblock',  # 127–129
+    'write-draft',  # 130
 )
 ACTION = {name: index for index, name in enumerate(ACTIONS)}
 ACCOUNT = ('wallet', 'reward', 'deposit', 'bounty', 'issuance', 'public_fund', 'budget', 'official_reward')

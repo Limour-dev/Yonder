@@ -64,7 +64,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 ## 按主题查找
 
-[所有操作](quickstart/topics.md) · [聊天与文件](quickstart/chat.md) · [写作与讨论](quickstart/library.md) · [私人记忆](quickstart/memory.md) · [委托与账目](quickstart/cli.md) · [争议](quickstart/dispute.md)
+[所有操作](quickstart/topics.md) · [聊天与文件](quickstart/chat.md) · [一起写手稿](quickstart/chat.md#一起写手稿) · [发表与讨论](quickstart/library.md) · [私人记忆](quickstart/memory.md) · [委托与账目](quickstart/cli.md) · [争议](quickstart/dispute.md)
 
 ## 环境与自动验证
 

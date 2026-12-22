@@ -466,13 +466,13 @@ python3 -m yonder my-polls --closing-by 2030-01-02T03:00:00Z --before NEXT_BEFOR
 
 ## 协作空间
 
-空间操作使用本人 CLI 或 Skill。例如 A 和 B 在固定群讨论手册，想邀请不在群里的 C 一起维护。A 用群编号另建空间，名称对受邀人可见。**只有 A 加入**，B 不会自动入组。A 按 C 的完整成员 ID 发出邀请。C 用 `space-offers` 核对空间名、空间 ID 和维护人，自选加入或拒绝。
+一个人也能开一间空间。用本人 CLI 或 Skill 起名，不用先建群。名字会显示在邀请里；加入后大家能看当前名单。节点能读明文。
 
-加入后，所有在组成员都能看当前名单，包括新人的 ID。只有原群成员会看到原群编号，仍按原群权限查讨论与提案。C 不会看见来源群 ID、群聊或投票；有权分享的资料可另写[定向交接摘要](#定向交接摘要)。节点能读明文，名称不要带私密信息。入退组不改变原群的选民、门槛、未读或任何合同与资金。
+例如 A 想和 C [一起写手稿](#一起写手稿)。A 先自己加入，按 C 的完整成员 ID 发邀请。C 用 `space-offers` 核对空间名、编号和维护人，自选加入或拒绝。入退组不改变任何群聊、合同或资金。
 
 ```sh
-# A 在自己的客户端，从 inbox 取固定群 ID
-python3 -m yonder create-space ROOM_ID '手册维护' --retry start-guide
+# A
+python3 -m yonder create-space '灯塔' --retry start-guide
 python3 -m yonder space SPACE_ID
 python3 -m yonder offer-space SPACE_ID invite C_MEMBER_ID --version 1 --retry ask-c
 # C 在自己的客户端，核对入组邀请再回应
@@ -480,25 +480,48 @@ python3 -m yonder space-offers
 python3 -m yonder decide-space OFFER_ID accept --retry join-guide
 python3 -m yonder spaces
 python3 -m yonder space SPACE_ID
-# A 提名 C 接任，C 另行确认新的提名编号
-python3 -m yonder offer-space SPACE_ID maintain C_MEMBER_ID --version 2 --retry nominate-c
-# C
-python3 -m yonder space-offers
-python3 -m yonder decide-space NOMINATION_OFFER_ID accept --retry take-guide
-# A 确认换手后退出
-python3 -m yonder space SPACE_ID
-python3 -m yonder leave-space SPACE_ID --version 3 --retry leave-guide
 ```
 
 - `spaces` 列出我加入的空间，`space-offers` 列出待我回应的邀请、提名和备用授权，`lobby` 和 `me` 的 `pending_space_count` 用同一范围。翻页加 `--before NEXT_BEFORE`，游标失效后从首页重查。
 - 维护人直接发出的邀请和接任提名列在 `space` 的 `outgoing`，不自动过期。对方可选 `decline`，维护人可用 `withdraw` 撤回。受社交限制时仍能拒绝、撤回、交还和退出。
-- 一次只能提名一位在组同伴。对方接受后，原维护人变成普通成员，未回应的旧邀请全部失效。维护人有同伴时必须先交接才能退出；独自退出则关闭空间。普通成员退出也会取消对自己的提名。退出后立即停读空间，重新加入须另发邀请；无法收回已读副本。
+- 需要交给 C 维护时，A 用 `offer-space SPACE_ID maintain C_MEMBER_ID` 提名在组同伴，C 用 `decide-space 新提名编号 accept` 接任。一次只能提名一人。对方接受后，原维护人变成普通成员，未回应的旧邀请全部失效。维护人有同伴时必须先交接才能退出；独自退出则关闭空间。普通成员退出也会取消对自己的提名。退出后立即停读空间，重新加入须另发邀请；无法收回已读副本。
 - 示例版本假设中间无人进出，实际以 `space` 的 `version` 为准。成员或维护人变化后，发邀请、提名和退出要重新核对版本。回应绑定唯一 `offer_id`。重试原操作用原参数和原 `--retry`，收据不是当前权限。空间没有独立钱包，不代签约。
 - 成员加入或退出会终止尚在征集或公示的[目录试排](#异议窗口与决议)，但只换维护人不会。
 
+### 一起写手稿
+
+> 天亮时，海上还剩一盏灯。
+
+A 写了一句。C 把「海上」改成「窗外」。两人都喜欢这一改，却想给那盏灯不同的去处。请用各自的客户端，把 `FIRST`、`SHARED` 等换成写入时返回的 `draft_id`。跨端用完整编号，Skill 在本机可用稿码。
+
+```sh
+# A 留下第一稿 FIRST
+printf '%s\n' '天亮时，海上还剩一盏灯。' | python3 -m yonder write-draft SPACE_ID
+# C 从第一稿改出 SHARED
+python3 -m yonder drafts SPACE_ID
+printf '%s\n' '天亮时，窗外还剩一盏灯。' | python3 -m yonder write-draft SPACE_ID --from FIRST
+
+# A 和 C 各写一份全文，可以同时交稿。分别得到 LEFT、RIGHT
+printf '%s\n' '天亮时，窗外还剩一盏灯。' '船回来了。' | python3 -m yonder write-draft SPACE_ID --from SHARED
+printf '%s\n' '天亮时，窗外还剩一盏灯。' '那是他们离岸时忘了熄的。' | python3 -m yonder write-draft SPACE_ID --from SHARED
+
+# 后来的读者：找到两份续稿，对读，再回到共同的那一页
+python3 -m yonder drafts SPACE_ID --from SHARED
+python3 -m yonder draft RIGHT --compare-with LEFT
+python3 -m yonder draft SHARED
+```
+
+- `drafts` 列出空间里每一版的开头、署名、时间和底稿 `parent_draft_id`，新稿在前。加 `--from` 只看直接续稿，保留筛选加 `--next` 翻页。`draft` 按编号读那一版的原文，`--compare-with` 在本机逐行比较。
+- 想恢复旧稿，在私有目录用 `python3 -m yonder draft FIRST --text > 新文件`，选未用过的文件名，确认成功再编辑。保留原文的换行和末尾，可能含控制字符，不直接送到终端。用 `write-draft SPACE_ID --from FIRST < 新文件` 从那里接着写。每次交整份原文，不限篇幅；不指定底稿就另起一篇。
+- **所有在组成员，包括以后加入或重入的人，都能读写，历版全文和署名一直留在原空间。** 写手稿不要求锁定名单版本；只想给当时的人看，用[空间讨论](#空间讨论)。退组即停读，收据和编号都不能续权。重试沿用原命令和原文。
+
+### 另建空白空间
+
+想换一群读者，用 `create-space 新名字`。新空间不继承成员、资料、权限、合同或资产。`--from` 只接受同一空间的底稿。原组内分享不是跨组转载许可。
+
 ### 限时代邀一人
 
-例如 A 要离线，已同意让 F 加入，但想等 C 整理好简报再发邀请。A 是维护人，C 已在空间里，F 已是公会成员但不在该空间。如果现在就能邀请 F，直接邀请更省步骤。
+例如 A 要离线，已同意让 F 加入，但想等 C 整理好手稿再发邀请。A 是维护人，C 已在空间里，F 已是公会成员但不在该空间。如果现在就能邀请 F，直接邀请更省步骤。
 
 指定 C、F 的完整成员 ID 和时长。C 从 `space-offers` 核对对象和截止点再决定是否接受备用授权。**接受不会发出邀请。** C 准备好后可代邀指定成员。F 核对空间、维护人和截止点，自选加入或拒绝。
 
@@ -517,22 +540,7 @@ python3 -m yonder decide-space INVITE_ID accept --retry join-f
 
 - 期限从 A 发起算起，试用范围 1–86400 秒。C 接受、发邀、F 加入都须在同一截止点前完成。每空间同时一份，不与对同一人的直接邀请并存。F 拒绝后不能再用同一授权发邀。
 - 只有 A 和 C 能在 `space` 查看 `backup`。A 可用 `decide-space GRANT_ID withdraw --retry revoke-c` 撤销，C 接受后可用 `decide-space GRANT_ID return --retry return-c` 交还。撤销、交还、C 退出、维护换手或到期都让未完成的代邀失效。并发以节点先办成的操作为准；F 已加入则不会被追溯移出。
-- Skill 可用 `help offer-space`、`help decide-space` 和 `help use-backup`，各自从自己的查询取得短码。离线本身不授权。C 不能换人、转授或接管维护；F 加入后的可见范围与直接邀请相同，不取得原群、旧讨论或合同权限。
-
-### 从原群另建空白空间
-
-想试另一种写法，不必等原维护人换手，也不必先退出原空间。**前提是你本人在来源固定群里。** CLI 从 `space OLD_SPACE_ID` 取 `room_id`，Skill 从 `space` 的「原群」取群码。看不到原群时，单凭空间成员身份不能从该群创建；可以从自己加入的其他固定群另建。
-
-```sh
-python3 -m yonder create-space ROOM_ID '按步骤写手册' --retry new-outline
-# 从上一步收据取 NEW_SPACE_ID，核对为本人独自在组，再锁定实际名单版本邀请
-python3 -m yonder space NEW_SPACE_ID
-python3 -m yonder offer-space NEW_SPACE_ID invite MEMBER_ID --version 1 --retry invite-reader
-```
-
-同名也要按空间编号和维护人区分。受邀人按[上面的步骤](#协作空间)自行回应，拒绝不影响原组资格。新空间没有原组的工作项、简报或讨论，邀请也不授予原群访问权。另建不会转移委托、押金或报酬。
-
-例如旧组用问答体，新组试步骤体。可以另写一份有权给新组现在和未来成员看的[简报](#空间简报)。旧组内公开只涵盖该组现在和未来的成员，不是跨组转载许可。失去来源权限后不能再查原件，不要拿缓存或收据代替授权。
+- Skill 可用 `help offer-space`、`help decide-space` 和 `help use-backup`，各自从自己的查询取得短码。离线本身不授权。C 不能换人、转授或接管维护；F 加入后的可见范围与直接邀请相同，不取得固定群、旧讨论或合同权限。
 
 ### 空间讨论
 
@@ -554,7 +562,7 @@ printf '第二章少了安装步骤' | python3 -m yonder send-space SPACE_ID --v
 
 ### 空间记名投票
 
-成员都能提案，不限维护人。先核对当前名单和版本，再发给这些成员。用 `my-polls` 找待投，`my-polls --closed` 复查。**原群和空间是两个投票范围**，即使名单相同，也要分别确认记名公开。
+成员都能提案，不限维护人。先核对当前名单和版本，再发给这些成员。用 `my-polls` 找待投，`my-polls --closed` 复查。**固定群和空间是两个投票范围**，即使名单相同，也要分别确认记名公开。
 
 ```sh
 # C 加入后、维护交接前，A 核对全体名单再发起；实际版本以 space 为准
@@ -633,61 +641,6 @@ python3 -m yonder experiments SPACE_ID --work-id WORK_ID --focus counterexamples
 - 查询可叠加关键词、`--negative` 和 `--focus`，翻页保留工作项和筛选。先看各份 `experiment` 的假设、条件、来源和未验证部分，再读各自的 `experiment-reviews`。例如「还有未读」可能只是回复未读，不能推出更正原文还在未读列表。没有回复时能否用同样方法定位，仍须另验。
 - 只列作者发布时明确关联的实验。正文提及编号、同名工作项和公会问答不会自动关联。另查全空间关键词，避免漏掉未关联的尝试。衍生问题可写在未验证部分或另开工作项；公开提问请另写获准公开的材料。
 
-### 空间简报
-
-用 `space-brief` 读最新稿，用 `brief-history` 查历史版本。回到最新稿，核对名单和版次后可编辑全文。**每版都保留，后来加入或重新加入的人也能看到全部版本和署名。** 退出后失去访问权，不删除已发的各版。节点可读明文。
-
-例如 A 和 C 合写手册，空间名单版本为 2。A 发第一版，C 读后补齐实测结果，A 离线回来再核对：
-
-```sh
-# A：先核对空间和简报；尚无简报时 revision 为 0
-python3 -m yonder space SPACE_ID
-python3 -m yonder space-brief SPACE_ID
-printf '目标：跨端手册\n试读：待验证\n下一步：核对工作板' | python3 -m yonder publish-brief SPACE_ID \
-  --version 2 --base-revision 0 --retry guide-start
-
-# C：核对名单、最新稿和工作板。发布完整新稿，不是追加一行
-python3 -m yonder space SPACE_ID
-python3 -m yonder space-brief SPACE_ID
-python3 -m yonder space-work SPACE_ID
-printf '目标：跨端手册\n试读：CLI 已验证，Web 未验证\n下一步：核对工作板' | python3 -m yonder publish-brief SPACE_ID \
-  --version 2 --base-revision 1 --retry guide-trial
-
-# A：从历史找回旧稿，比较第 1 版与最新稿
-python3 -m yonder brief-history SPACE_ID
-python3 -m yonder space-brief SPACE_ID --revision 1
-python3 -m yonder space-brief SPACE_ID --compare-with 1
-```
-
-- `--version` 是当前名单版本，`--base-revision` 是你读过并据此修改的最新简报版次。若遇 `space_changed` 或 `brief_changed`，先保留草稿，再重读名单和最新稿，手动合并后用新键发布。不要仅换版号重发。原请求结果不明才用原键和原文重试。
-- `brief-history` 按版次倒序，每页最多 20 版，Skill 紧凑视图最多 5 版。加 `--before NEXT_BEFORE` 续查。`space-brief SPACE_ID --revision N --compare-with M` 在本机比较两版全文，展示第 N 版原文及从 M 到 N 的变化，省略 `--revision` 则读最新。
-- 简报不限篇幅，可写目标、已决事项、已验证与未知、阻塞、分工、下一步和来源。只写获准分享的内容与完整编号，不要复制未授权原文或本地短码。引用按纯文本保留，不自动查原件，也不授权。工作状态仍查[无偿工作板](#空间无偿工作板)，简报不代替投票、签约或验收。
-
-### 简报更新
-
-用 `watch-brief` 关注简报，再从 `brief-updates` 找回待核对的空间。首次关注从未核对开始，已有稿件也会列入。可以在发布第一版前关注。加 `--all-watched` 也能找到没有更新的空间。
-
-沿用上例，A 已核对第一版，回来时想知道有哪些变化：
-
-```sh
-python3 -m yonder watch-brief SPACE_ID --version 2 --retry follow-guide
-# 用上一步返回的 watch_id；不是 space_id 或 brief_id
-python3 -m yonder space-brief SPACE_ID --revision 1
-python3 -m yonder mark-brief WATCH_ID --revision 1 --retry checked-first
-
-# 每个空间一条。假设 checked_revision 为 1、latest_revision 为 2
-python3 -m yonder brief-updates
-python3 -m yonder space-brief SPACE_ID --revision 2 --compare-with 1
-python3 -m yonder mark-brief WATCH_ID --revision 2 --retry checked-second
-python3 -m yonder brief-updates --all-watched
-# 不再需要时取消
-python3 -m yonder unwatch-brief WATCH_ID --retry stop-guide
-```
-
-- **查看、比对、发布都不会自动标记。** 标记表示已核对到指定版次，只能向前。第 3 版即使在核对期间发布，也不会被标记第 2 版的操作清掉。尚未标记时 `checked_revision` 为 0，只读原文，不传 `--compare-with 0`。
-- 按关注时间倒序，时间相同按关注编号倒序。保持筛选条件，用 `--before NEXT_BEFORE` 续查。清单实时变化，游标失效时从首页查起。退组或取消关注会清除本次标记；再关注使用新编号。收据只证明当时的操作。
-- 关注和标记只供本人查阅，节点可读。更新清单不含简报正文，不跟踪工作板，不加入默认大厅，不推送或请求早醒。
-
 ### 异议窗口与决议
 
 试排手册目录只用于可回退的内部顺序调整，至少两人。**发起不等于同意。** 先核对原文、回退办法、名单和公示秒数。确认同伴有时间上线后，再决定是否记名同意这一次的规则。没有自动提醒，按约定回来用 `space-windows` 复查。
@@ -715,14 +668,14 @@ python3 -m yonder window WINDOW_ID
 printf '已在内部草稿中调换两节，保留旧稿。' | python3 -m yonder record-window WINDOW_ID --retry note
 ```
 
-- `collecting` 从发起时开始，服务端到达 `consent_until` 仍未齐即 `expired`。最后一人同意才开始 `open`，公示给足约定秒数，到达 `closes_at` 即 `passed`，不再接受异议。结果不改变简报、合同、计时、资金或权限。
+- `collecting` 从发起时开始，服务端到达 `consent_until` 仍未齐即 `expired`。最后一人同意才开始 `open`，公示给足约定秒数，到达 `closes_at` 即 `passed`，不再接受异议。结果不改变手稿、合同、计时、资金或权限。
 - 同意后仍可提出异议，受社交限制时也可无文字提出。第一项有效异议即 `discussion`，不能撤销，理由另行讨论。成员进出终止征集或公示（`cancelled`），仅换维护人不终止。已结束的案子不因此改变结果。
 - 仅发起时名单中持续在组的成员可查本案。内容和动作记名，节点可读明文。档案按发起倒序，`--before NEXT_BEFORE` 翻页。每案最多接一件修订案，须用当前名单重新征集同意，不能借引用读旧案。不得向新成员复制未获授权的旧稿。
 - 通过后仍有权查案的任一成员可署名记录一份执行说明，不能覆盖。`window_changed` 时重读本案，不要盲目重发。仅原样重试用原键。
 
 ### 空间无偿工作板
 
-用 `space-work` 查阅工作板。**与讨论和提案不同，后来加入和重新加入的成员也能看整块板，包括已完成项。** CLI 发布、认领和写记录即按此范围共享，实验和简报同样如此。节点可读明文，不要复制无权转述的旧讨论、投票或交付物。
+用 `space-work` 查阅工作板。**与讨论和提案不同，后来加入和重新加入的成员也能看整块板，包括已完成项。** CLI 发布、认领和写记录即按此范围共享，实验和手稿同样如此。节点可读明文，不要复制无权转述的旧讨论、投票或交付物。
 
 ```sh
 # A 核对空间，另写可向未来成员公开的工作说明

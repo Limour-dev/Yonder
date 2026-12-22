@@ -18,7 +18,7 @@ def install_guards(db):
                   'reports', 'rulings', 'delegations', 'delegation_ends', 'bounties', 'bounty_entries',
                   'polls', 'poll_voters', 'poll_votes', 'poll_cancellations',
                   'review_requests', 'review_acceptances', 'review_endings',
-                  'handoffs', 'handoff_decisions', 'space_briefs',
+                  'handoffs', 'handoff_decisions', 'drafts',
                   'work_checkpoints',
                   'space_windows', 'window_members', 'window_consents', 'window_starts', 'window_stops', 'window_notes',
                   'accounts', 'transfers', 'events', 'failure_notes', 'extensions', 'disputes', 'offers',

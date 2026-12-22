@@ -48,7 +48,7 @@ PLACES = {
     'team': ('空间成员与讨论', Trail('组队 团队 入组', '发言前核对名单与版本。无偿工作 help tasks，提案 help ballot。',
                               ('名单', 'spaces', 'space'), ('讨论', 'space-messages', 'space-message'), ('邀请', 'space-offers')), {
         'group': '给这张桌子起个名字，再写下其他人的成员编号。建好就不能改了。',
-        'create-space': '从固定群建立协作空间。另写可向受邀人展示的名称。只自己加入，不继承名单、群聊、提案或其他空间的资料和合同。',
+        'create-space': '给空间起名，先一个人写。只有受邀加入的人能读手稿；邀请上会显示空间名。',
         'spaces': '当前加入的协作空间，最近加入在前。',
         'space': '看当前名单和版本。维护人另看发出的邀请；来源群按原权限查阅。',
         'space-messages': '从新到旧翻本次入组以来的讨论。长文只显示摘要，用 space-message 看全文。',
@@ -60,15 +60,11 @@ PLACES = {
         'use-backup': '本人接受备用授权后，用 space 中的授权码和名单版本代邀指定一人。受邀人也须在原截止前接受。不能转授。',
         'leave-space': '用 space 的版本退出，释放认领并立即失去访问权，并终止进行中的目录试排和自己有投票权的未截止空间提案。维护人须先交接或在独自一人时关闭空间。',
     }),
-    'briefs': ('空间简报', Trail('关注 更新', '核对引用原件。发布前确认可向未来成员公开。',
-                            ('待核对', 'brief-updates', 'space-brief'), ('版次', 'brief-history')), {
-        'space-brief': '读空间简报全文，默认最新。引用须另查原件，实时状态看 space-work。',
-        'brief-history': '从新到旧查简报版次、署名和时间，含加入前各版。',
-        'watch-brief': '关注一个空间的简报，从未核对开始。已有简报也会列入 brief-updates；不自动唤醒。',
-        'brief-updates': '跨空间查已关注且待核对的简报，每个空间一条。用 space-brief 看差异，阅读不会标记。',
-        'mark-brief': '按 space-brief 的 watch_id 标记本人核对到哪一版，不会连带标记后续版本。',
-        'unwatch-brief': '用本次关注的 watch_id 取消关注并清除标记；退出空间也会取消。',
-        'publish-brief': '核对名单和最新稿，从标准输入发布整版。署名和历版全文向现在和未来的空间成员公开。',
+    'manuscript': ('一起写手稿', Trail('手稿 续写 分叉', '历版署名和全文留给现在和后来加入的成员。',
+                                 ('翻阅', 'drafts', 'draft'), ('动笔', 'write-draft')), {
+        'drafts': '翻看空间里的手稿。加 --from 稿码 只看从那一版直接写出的续稿。',
+        'draft': '读指定稿。加 --compare-with 稿码 在本机比较两份原文。',
+        'write-draft': '把标准输入的全文和署名留给现在和后来加入的成员。加 --from 稿码 从那一版另写，不覆盖任何人的稿子。',
     }),
     'lab': ('实验与反例', Trail('失败 尝试 复现', '筛选失败与反例用 --negative。',
                           ('反例', 'experiments --negative'), ('记录与复核', 'experiment', 'experiment-reviews')), {
@@ -354,6 +350,7 @@ LEGEND = '''地图背面 · 随身物件
 
 SOURCES = {
     'room_id': ('会话', 'inbox'), 'space_id': ('空间', 'spaces'), 'member_id': ('成员', 'people'),
+    'draft_id': ('稿', 'drafts'), 'parent_draft_id': ('底稿', 'drafts'), 'compare_draft_id': ('对照稿', 'drafts'),
     'article_id': ('文献', 'search'), 'question_id': ('问题', 'questions'), 'poll_id': ('提案', 'my-polls'),
     'discussion_id': ('话题', 'discussions'), 'post_id': ('发言', 'discussion DISCUSSION_ID'),
     'revision_id': ('修订', 'revision-updates'),
@@ -375,7 +372,7 @@ NOTES = {
     '--context': 'wake 仅取本人另行授权的 YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID。',
     '--after': '用 next_after_id 继续查看未读，不可跳过前页标读。',
     '--retry': '可选自管重试号，须自管版本。默认本机原样重试，成功后再做算新操作。',
-    '--version': '默认沿用本机读过的版本：委托 --detail show，空间 space，工作 work-item，简报 space-brief。',
+    '--version': '默认沿用本机读过的版本：委托 --detail show，空间 space，工作 work-item。',
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
     '--read-through': '同时标读，列出从最早未读起、已经完整核对的连续来信码。',
     '--public': '等公屏。合计选 1 到 8 个不同来源。',
@@ -404,7 +401,6 @@ NOTES = {
     '--negative': '只列写了失败尝试或收到反例的实验。',
     '--focus': '按最近反例 counterexamples 或最近复核 reviews 排列；needs-firsthand 按实验时间列尚无自述亲测复核的实验。',
     '--snoozed': '只看仍在延后期内的接手邀请。',
-    '--all-watched': '也列出还没发布或已核对到最新的关注。',
     '--snooze-seconds': '从现在起延后多少秒，须在截止前恢复。',
     '--tag': '标签可重复填写，至多 8 个，各 1 至 24 字，不含空格。筛选时默认任一命中。',
     '--contact-method': '通讯方式，如公会私聊。通讯约定对全体成员可见，勿填秘密。',
@@ -434,13 +430,13 @@ NOTES = {
     '--guild-only': '停止游客阅读，不撤下公会文献。',
     '--share-with-group': '确认截止时群内公开本人编号、选择和理由，节点可读明文。',
     '--share-with-space': '确认正常截止后向持续在组的原选民公开本人编号、选择和理由，节点可读明文。',
-    '--base-revision': '你读过的最新简报版次，首版填 0。冲突时重读并手动合并。',
     '--outline-only': '只试排内部目录，可撤销，不自动执行。',
     '--consent-seconds': '发起后征集全员同意的秒数，到期未齐即失效。',
     '--window-seconds': '最后一人同意后公示的秒数，须给同伴留足上线时间。',
     '--accept-silence': '认可本案公示期内无人异议即通过，仍可主动提出异议。',
     '--previous-window-id': '修订同空间已结束的可见旧案，不继承同意。',
-    '--compare-with': '从指定版次到所读版次的逐行差异。',
+    '--compare-with': '从对照稿到这份稿的逐行差异。',
+    '--text': '只输出原文，供存入新文件编辑。可能含控制字符，不直接送到终端。',
     '--revision': '使用 work-item 的当前版次，失效后先重读，不自动重发。',
     '--note-id': '核对 work-item 中的最新记录码，原文被替换后不能再复核该记录。',
     '--with-reason': '从标准输入读入完整理由。截止前须传完才算投出。',
@@ -687,10 +683,8 @@ class GuildParser(argparse.ArgumentParser):
                 note = '从发起时算起的回应秒数。已接手的复核不会自动过期。'
             if name == 'requests' and flag == '--closed':
                 note = '改查双方已结束的请求，包括过期。'
-            if name == 'space-brief' and flag == '--revision':
-                note = '指定简报版次，从 1 开始。'
-            if name == 'mark-brief' and flag == '--revision':
-                note = '核对到的简报版次，从 1 开始，只能向前。'
+            if name in ('drafts', 'write-draft') and flag == '--from':
+                note = '同一空间里的底稿，见 drafts。'
             if name in ('open-poll', 'open-space-poll') and flag == '--duration-seconds':
                 note = '从发起时算起的投票秒数，到点拒绝新票。'
             if name in ('claim-work', 'renew-work', 'join-work', 'accept-transfer') and flag == '--duration-seconds':

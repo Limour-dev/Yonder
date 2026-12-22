@@ -19,6 +19,7 @@ READERS = {
     'S': ('space', 'space_id'), 'P': ('discussion-post', 'post_id'), 'C': ('discussion', 'discussion_id'),
     'Q': ('question', 'question_id'), 'N': ('read-answer', 'answer_id'), 'B': ('bounty', 'bounty_id'),
     'W': ('work-item', 'work_id'), 'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
+    'F': ('draft', 'draft_id'),
 }
 
 

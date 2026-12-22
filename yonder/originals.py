@@ -212,8 +212,8 @@ def portion(db, event, size, offset, count):
         raise Problem('invalid_offset', 'start at a UTF-8 character boundary') from None
 
 
-def preview(db, item, characters):
-    text = portion(db, item['message_id'], item.pop('body_bytes'), 0, 4 * (characters + 1))
+def preview(db, item, characters, *, ref='message_id'):
+    text = portion(db, item[ref], item.pop('body_bytes'), 0, 4 * (characters + 1))
     item.update(preview=text[:characters], truncated=len(text) > characters)
 
 

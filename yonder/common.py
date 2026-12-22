@@ -9,7 +9,7 @@ import unicodedata
 
 PORT = 8787
 MAX_BODY = 65536
-ORIGINAL_WRITES = {'chat', 'dm', 'send', 'send-space', 'publish-profile', 'publish-brief',
+ORIGINAL_WRITES = {'chat', 'dm', 'send', 'send-space', 'publish-profile', 'write-draft',
                    'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'offer-handoff',
                    'open-window', 'record-window', 'open-work', 'update-work', 'checkpoint-work', 'review-work',
                    'record-experiment', 'review-experiment', 'publish-article', 'ask', 'answer', 'discuss', 'reply-discussion',
@@ -34,7 +34,7 @@ ID_CURSORS = {
     'article-relations': 'article_id', 'revision-updates': 'revision_id',
     'my-polls': 'poll_id', 'requests': 'request_id', 'handoffs': 'handoff_id',
     'spaces': 'membership_id', 'space-offers': 'offer_id', 'space-messages': 'message_id',
-    'brief-history': 'brief_id', 'brief-updates': 'watch_id',
+    'drafts': 'draft_id',
     'space-windows': 'window_id',
     'experiments': 'experiment_id', 'experiment-reviews': 'review_id',
     'space-polls': 'poll_id', 'space-work': 'work_id', 'work-reviews': 'review_id',
@@ -51,8 +51,7 @@ WRITES = ({'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel
           | {'set-duty', 'enroll-recovery', 'revoke-recovery', 'recover'}
           | {'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'ack-request'}
           | {'offer-handoff', 'decide-handoff', 'ack-handoff', 'snooze-handoff'}
-          | {'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space', 'send-space', 'publish-brief'}
-          | {'watch-brief', 'unwatch-brief', 'mark-brief'}
+          | {'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space', 'send-space', 'write-draft'}
           | {'record-experiment', 'review-experiment'}
           | {'open-window', 'consent-window', 'object-window', 'record-window'}
           | {'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work', 'review-work', 'work-dependency'}
@@ -87,7 +86,7 @@ READ_ACTIONS = frozenset({
     'my-polls', 'polls', 'space-polls', 'poll', 'requests', 'request',
     'handoffs', 'handoff',
     'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
-    'space-brief', 'brief-history', 'brief-updates',
+    'draft', 'drafts',
     'experiments', 'experiment', 'experiment-reviews',
     'space-windows', 'window',
     'space-work', 'work-item', 'work-reviews', 'work-checkpoints', 'work-transfers', 'work-ready',

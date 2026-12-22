@@ -133,19 +133,38 @@ class Writes(SerialClientCase):
         self.assertEqual(self.cli('A', 'wallet')['available_g'], 1000)
         self.assertEqual(self.cli('A', 'take', task)['version'], 2)
 
+    def test_two_endings(self):
+        space = self.cli('A', 'create-space', 'At sea')['space_id']
+        original = ('潮汐 🧭\r\n' * 80000 + 'Last night').encode()
+        start = self.cli('A', 'write-draft', space, body=original)['draft_id']
+        offer = self.cli('A', 'offer-space', space, 'invite', self.b, '--version', '1')['offer_id']
+        self.cli('B', 'decide-space', offer, 'accept')
+        copy = self.client_command('--home', self.root / 'B', '--port', self.port, 'draft', start, '--text')
+        self.assertEqual(copy.stdout, original)
+        shared = self.cli('B', 'write-draft', space, '--from', start, body=b'The lantern went out.')['draft_id']
+        write = ('write-draft', space, '--from', shared)
+        with ThreadPoolExecutor(2) as pool:
+            left, right = pool.map(lambda who: self.cli(who, *write, body=who.encode()), ('A', 'B'))
+        self.cli('B', 'leave-space', space, '--version', '2')
+        self.cli('B', 'draft', right['draft_id'], error='not_found')
+        elsewhere = self.cli('B', 'create-space', 'At sea')['space_id']
+        self.cli('B', 'write-draft', elsewhere, '--from', shared, body=b'copy', error='not_found')
+        self.stop()
+        self.start(self.guild, '--resume-timers')
+        endings = self.cli('A', 'drafts', space, '--from', shared)['items']
+        self.assertEqual({(v['draft_id'], v['author_id']) for v in endings},
+                         {(left['draft_id'], self.a), (right['draft_id'], self.b)})
+        diff = self.cli('A', 'draft', right['draft_id'], '--compare-with', left['draft_id'])
+        self.assertIn('-A\n+B', diff['diff'])
+        self.assertEqual(self.cli('A', 'draft', diff['parent_draft_id'])['parent_draft_id'], start)
+
     def test_space_guards_and_changed_audience(self):
-        group = self.cli('A', 'group', 'notes', self.b)['room_id']
-        space = self.cli('A', 'create-space', group, 'draft')['space_id']
+        space = self.cli('A', 'create-space', 'draft')['space_id']
         self.cli('A', 'space', space)
-        self.cli('A', 'space-brief', space)
-        original = ('后来的读者 🧭\r\n' * 50000 + '尾声').encode()
-        self.cli('A', 'publish-brief', space, body=original)
-        self.cli('A', 'publish-brief', space, body=b'stale', error='brief_changed')
         poll = self.cli('A', 'open-space-poll', space, 'private', '--rule', 'survey', '--duration-seconds', '60',
                         body=b'only us')['poll_id']
         offer = self.cli('A', 'offer-space', space, 'invite', self.b)['offer_id']
         self.cli('B', 'decide-space', offer, 'accept')
-        self.assertEqual(self.cli('B', 'space-brief', space)['body'].encode(), original)
         self.cli('B', 'poll', poll, error='not_found')
         self.cli('A', 'send-space', space, body=b'private', error='space_changed')
         self.assertFalse(self.cli('B', 'space-messages', space)['items'])

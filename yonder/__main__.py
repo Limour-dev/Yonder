@@ -223,16 +223,16 @@ def execute(data, compact, detail, after_output):
         if action == 'send':
             return finish((400, err.result))
         raise
-    if action == 'space-brief' and 'compare_with' in data:
-        base = data.pop('compare_with')
-        status, old = send(member, action, dict(space_id=data['space_id'], revision=base), '')
+    if action == 'draft' and 'compare_draft_id' in data:
+        base = data.pop('compare_draft_id')
+        status, old = send(member, action, dict(draft_id=base), '')
         if status != 200:
             return status, old
         status, result = send(member, action, data, '')
         if status == 200:
             diff = unified_diff(old['body'].split('\n'), result['body'].split('\n'),
-                                f'r{base}', f"r{result['revision']}", lineterm='')
-            result.update(compare_with=base, diff='\n'.join(diff))
+                                base, result['draft_id'], lineterm='')
+            result.update(compare_draft_id=base, diff='\n'.join(diff))
         return finish((status, result))
     if action == 'unread':
         peek = data.pop('peek', False)
@@ -274,6 +274,7 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
     data = vars(parser.parse_args())
     view, action = data.pop('view'), data['action']
     streaming = action == 'relay' and data.get('stream')
+    text = action == 'draft' and data.pop('text')
     after_output = []
     try:
         status, result = run(data, compact=view in ('brief', 'scene'), detail=view == 'detail', after_output=after_output)
@@ -288,7 +289,7 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
         result = {'error': 'client_error', 'reason': type(err).__name__,
                   'hint': 'check member file (doctor, 0600), passphrase, origin, UTF-8 and server; retry same key/input'}
     stream = sys.stdout if not streaming and status in (200, 207) else sys.stderr
-    stream.buffer.write(cli_output.output(action, result, view, scene))
+    stream.buffer.write(result['body'].encode() if text and status == 200 else cli_output.output(action, result, view, scene))
     if status in (200, 207) and after_output:
         stream.buffer.flush()
         try:

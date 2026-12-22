@@ -24,7 +24,7 @@ KINDS = {
     'D': 'article cite revision', 'T': 'task', 'A': 'attempt current_attempt', 'R': 'room', 'S': 'space',
     'M': 'message confirmed replies_to other_after after_incoming after next_after', 'P': 'post',
     'C': 'discussion', 'Q': 'question', 'N': 'answer chosen', 'B': 'bounty', 'W': 'work prerequisite example_dependent', 'L': 'poll',
-    'E': 'event', 'K': 'memory', 'X': '',
+    'E': 'event', 'K': 'memory', 'F': 'draft', 'X': '',
 }
 TYPE = {key: kind for kind, fields in KINDS.items() for key in fields.split()}
 STABLE = re.compile(r'([A-Z]):([0-9a-f]{16}):([0-7][0-9a-f]{15})')

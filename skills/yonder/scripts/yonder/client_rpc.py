@@ -133,8 +133,8 @@ def originals(action, page):
         ref = ID_CURSORS[action]
         for item in page['items']:
             yield item, action, {'work_id': page['work_id'], ref: item[ref]}, ref, 'body'
-    elif 'brief_id' in page:
-        yield page, 'space-brief', dict(space_id=page['space_id'], revision=page['revision']), 'brief_id', 'body'
+    elif action == 'draft':
+        yield page, action, dict(draft_id=page['draft_id']), 'draft_id', 'body'
     elif 'bio_id' in page:
         yield page, 'profile', dict(member_id=page['member_id'], bio_id=page['bio_id']), 'bio_id', 'bio'
     elif 'body_bytes' in page or page.get('room') or 'space_id' in page:

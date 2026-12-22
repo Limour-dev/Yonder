@@ -216,13 +216,11 @@ class TwoClients(SerialClientCase):
 
     def test_replayed_space_acceptance_does_not_restore_access(self):
         ids = self.join_members('B', 'C')
-        room = self.cli('A', 'group', 'private', ids['B'], '--retry', 'group')['room_id']
-        ref = self.cli('B', 'create-space', room, 'guide', '--retry', 'start')['space_id']
+        ref = self.cli('B', 'create-space', 'guide')['space_id']
         self.cli('B', 'offer-space', ref, 'invite', ids['C'], '--version', '1', '--retry', 'offer')
         offer, = self.cli('C', 'space-offers')['items']
         accept = ('decide-space', offer['offer_id'], 'accept', '--retry', 'yes')
         receipt = self.cli('C', *accept)
-        self.assertNotIn('room_id', self.cli('C', 'space', ref))
         message = self.cli('C', 'send-space', ref, '--version', '2', '--retry', 'note', body=b'notes')['message_id']
         self.cli('B', 'send-space', ref, '--version', '2', '--reply-to', message, '--retry', 'reply', body=b'thanks')
         poll = self.cli('C', 'open-space-poll', ref, 'chapter', '--version', '2', '--rule', 'survey',
@@ -270,7 +268,7 @@ class TwoClients(SerialClientCase):
         ack = ('ack-ready', ready['wait_id'], '--retry', 'clear')
         cleared = self.cli('C', *ack)
         self.assertFalse(self.cli('C', 'work-ready')['items'])
-        note = json.dumps(dict(space_id=room, observations='🌏' + '试' * 360000 + 'Retry'), ensure_ascii=False).encode()
+        note = json.dumps(dict(observations='🌏' + '试' * 360000 + 'Retry'), ensure_ascii=False).encode()
         record = ('record-experiment', ref, '--work-id', work, '--failed-attempts', *version, '--retry', 'trial')
         recorded = self.cli('C', *record, body=note)
         experiment = recorded['experiment_id']
@@ -279,14 +277,6 @@ class TwoClients(SerialClientCase):
         finding = ('review-experiment', ref, experiment, 'counterexample', 'firsthand', *version, '--retry', 'trial')
         counter = self.cli('B', *finding, body=evidence)['review_id']
         self.cli('B', 'review-experiment', ref, experiment, 'partial', 'citation', *version, '--retry', 'later', body=b'see logs')
-        publish = ('publish-brief', ref, '--version', '2', '--base-revision', '0', '--retry', 'draft')
-        draft = ('航海志 🧭\r\n' * 6000 + 'old plan').encode()
-        first = self.cli('C', *publish, body=draft)
-        watch = self.cli('B', 'watch-brief', ref, '--version', '2', '--retry', 'watch')['watch_id']
-        mark = ('mark-brief', watch, '--revision', '1', '--retry', 'checked')
-        self.cli('B', *mark)
-        revised = draft.replace(b'old plan', b'new plan')
-        self.cli('B', 'publish-brief', ref, '--version', '2', '--base-revision', '1', '--retry', 'edit', body=revised)
         trial = self.cli('B', 'open-window', ref, 'outline', '--version', '2', '--outline-only',
                          '--consent-seconds', '300', '--window-seconds', '300', '--retry', 'trial', body=original)
         window = trial['window_id']
@@ -327,22 +317,12 @@ class TwoClients(SerialClientCase):
         citation, first_review = self.cli('B', 'experiment-reviews', ref, experiment)['items']
         self.assertEqual(citation['body'], 'see logs')
         self.assertEqual(first_review['body'].encode(), evidence)
-        self.cli('C', 'space-brief', ref, error='not_found')
-        self.cli('C', 'brief-history', ref, error='not_found')
         self.cli('C', 'window', window, error='not_found')
         self.assertEqual(self.cli('C', 'object-window', window, '--retry', 'stop'), objection)
         self.assertEqual(self.cli('B', 'space-windows', ref)['items'][0]['status'], 'discussion')
         trial = self.cli('B', 'window', window)
         self.assertEqual(trial['objector_id'], ids['C'])
         self.assertEqual(trial['body'].encode(), original)
-        self.assertEqual(self.cli('C', *publish, body=draft), first)
-        compared = self.cli('B', 'space-brief', ref, '--compare-with', '1')
-        self.assertEqual(compared['body'].encode(), revised)
-        self.assertIn('-old plan\n+new plan', compared['diff'])
-        brief, = self.cli('B', 'brief-updates')['items']
-        self.assertEqual((brief['watch_id'], brief['checked_revision'], brief['latest_revision']), (watch, 1, 2))
-        self.cli('B', 'unwatch-brief', watch, '--retry', 'stop')
-        self.assertFalse(self.cli('B', 'brief-updates', '--all-watched')['items'])
         self.cli('C', 'poll', poll, error='not_found')
         self.cli('C', 'work-item', work, error='not_found')
         self.cli('C', 'work-reviews', work, error='not_found')

@@ -1,14 +1,13 @@
-"""Opt-in spaces. A source room is a link, never an access grant in either direction."""
+"""Space discussions belong to a roster. Manuscripts belong to all generations of members."""
 
 from . import originals
 from .codes import OFFER
 from .common import deadline_after
 from .parameters import check_fields, cursor_field
-from .social import membership
-from .store import MAX_G, Problem
+from .store import Problem
 
 FIELDS = {
-    'create-space': {'room_id': 16, 'title': None},
+    'create-space': {'title': None},
     'offer-space': {'space_id': 16, 'version': int, 'member_id': 16, 'kind': 8},
     'decide-space': {'offer_id': 16, 'response': 8},
     'use-backup': {'offer_id': 16, 'version': int},
@@ -17,33 +16,26 @@ FIELDS = {
     'send-space': {'space_id': 16, 'version': int, 'body': originals.validate},
     'space-messages': {'space_id': 16, 'before': int},
     'space-message': {'space_id': 16, 'message_id': 16},
-    'space-brief': {'space_id': 16}, 'brief-history': {'space_id': 16, 'before': int},
-    'brief-updates': {'before': int}, 'watch-brief': {'space_id': 16, 'version': int},
-    'mark-brief': {'watch_id': 16, 'revision': int}, 'unwatch-brief': {'watch_id': 16},
-    'publish-brief': {'space_id': 16, 'version': int, 'base_revision': int, 'body': originals.validate, 'share_with_future': bool},
+    'write-draft': {'space_id': 16, 'body': originals.validate, 'share_with_future': bool},
+    'drafts': {'space_id': 16, 'before': int}, 'draft': {'draft_id': 16},
 }
 MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 404)
 CHANGED = ('space_changed', 'refresh the roster and pending offers', 409)
-WATCH_MISSING = ('not_found', 'refresh brief-updates or space-brief', 404)
+DRAFT_MISSING = ('not_found', 'choose a draft in this space', 404)
 
 
 def validate(action, data, key):
     fields = FIELDS[action].copy()
     if action == 'offer-space' and data.get('kind') == 'backup':
         fields.update(invitee_id=16, duration_seconds=int)
-    elif action == 'space-message' and 'body_offset' in data:
+    elif action in ('space-message', 'draft') and 'body_offset' in data:
         fields['body_offset'] = int
     elif action == 'send-space' and 'reply_to_id' in data:
         fields['reply_to_id'] = 16
-    elif action == 'space-brief':
-        if 'body_offset' in data:
-            fields.update(revision=int, body_offset=int)
-        elif 'revision' in data:
-            fields['revision'] = int
-    elif action == 'brief-updates' and 'all_watched' in data:
-        fields['all_watched'] = bool
+    elif action in ('write-draft', 'drafts') and 'parent_draft_id' in data:
+        fields['parent_draft_id'] = 16
     cursor_field(action, data, fields)
-    check_fields(data, fields, bounds={'base_revision': (0, MAX_G)})
+    check_fields(data, fields)
 
 
 def current(db, actor, ref):
@@ -141,37 +133,28 @@ def decide(db, actor, data, event, now):
 
 def mutate(db, actor, action, data, event, now):
     if action == 'create-space':
-        room = membership(db, actor, data['room_id'])
-        if room['kind'] != 'group':
-            raise Problem('invalid_fields', 'start from a fixed group')
-        db.execute('INSERT INTO spaces VALUES (?,?,?,?,1)', (event, room['room_id'], data['title'], actor))
+        db.execute('INSERT INTO spaces(space_id,title,maintainer_id,version) VALUES (?,?,?,1)',
+                   (event, data['title'], actor))
         db.execute('INSERT INTO space_members VALUES (?,?,?,?,1)', (event, actor, event, now))
         return event, dict(space_id=event, version=1)
     if action == 'decide-space':
         return decide(db, actor, data, event, now)
     if action == 'use-backup':
         return use_backup(db, actor, data, event, now)
-    if action in ('mark-brief', 'unwatch-brief'):
-        return change_watch(db, actor, action, data)
 
     ref = data['space_id']
     space = current(db, actor, ref)
+    if action == 'write-draft':
+        # A parent is a source, not a lock. Siblings can arrive in either order.
+        parent = data.get('parent_draft_id')
+        if parent:
+            require_draft(db, ref, parent)
+        size = originals.save(db, event, data['body'])
+        db.execute('INSERT INTO drafts(draft_id,space_id,parent_draft_id,body_bytes) VALUES (?,?,?,?)',
+                   (event, ref, parent, size))
+        return ref, dict(space_id=ref, draft_id=event, parent_draft_id=parent)
     if data['version'] != space['version']:
         raise Problem(*CHANGED)
-    if action == 'watch-brief':
-        added = db.execute('''INSERT INTO brief_watches(watch_id,space_id,member_id,watched_at) VALUES (?,?,?,?)
-                              ON CONFLICT(space_id,member_id) DO NOTHING''', (event, ref, actor, now))
-        if not added.rowcount:
-            raise Problem('already_watching', 'read space-brief for your current watch', 409)
-        return ref, dict(space_id=ref, watch_id=event, checked_revision=0)
-    if action == 'publish-brief':
-        latest = latest_brief(db, ref)
-        if data['base_revision'] != latest:
-            raise Problem('brief_changed', 'read space-brief and merge changes before publishing', 409)
-        size = originals.save(db, event, data['body'])
-        db.execute('INSERT INTO space_briefs(space_id,revision,brief_id,body_bytes) VALUES (?,?,?,?)',
-                   (ref, latest + 1, event, size))
-        return ref, dict(space_id=ref, revision=latest + 1)
     if action == 'send-space':
         reply = data.get('reply_to_id')
         if reply:
@@ -280,89 +263,44 @@ def discussion(db, space, data, page):
     return result
 
 
-def latest_brief(db, ref):
-    return db.execute('SELECT coalesce(max(revision),0) FROM space_briefs WHERE space_id=?', (ref,)).fetchone()[0]
+def require_draft(db, ref, draft):
+    if not db.execute('SELECT 1 FROM drafts WHERE space_id=? AND draft_id=?', (ref, draft)).fetchone():
+        raise Problem(*DRAFT_MISSING)
 
 
-def change_watch(db, actor, action, data):
-    # The membership FK removes the watch on exit. Never retarget a stale request by space ID.
-    watch = data['watch_id']
-    row = db.execute('SELECT space_id,checked_revision FROM brief_watches WHERE watch_id=? AND member_id=?',
-                     (watch, actor)).fetchone()
-    if not row:
-        raise Problem(*WATCH_MISSING)
-    ref = row['space_id']
-    result = dict(space_id=ref, watch_id=watch)
-    if action == 'unwatch-brief':
-        db.execute('DELETE FROM brief_watches WHERE watch_id=?', (watch,))
-    else:
-        revision = data['revision']
-        if not row['checked_revision'] < revision <= latest_brief(db, ref):
-            raise Problem('invalid_brief_mark', 'choose a newer published revision from space-brief', 409)
-        db.execute('UPDATE brief_watches SET checked_revision=? WHERE watch_id=?', (revision, watch))
-        result['checked_revision'] = revision
-    return ref, result
+DRAFT = '''SELECT d.draft_id,d.space_id,d.parent_draft_id,d.body_bytes,e.actor AS author_id,
+                  e.created_at AS written_at,
+                  EXISTS(SELECT 1 FROM drafts c WHERE c.parent_draft_id=d.draft_id) AS continued
+           FROM drafts d JOIN events e ON e.id=d.draft_id'''
 
 
-def brief_updates(db, actor, data, page):
-    # Stable order across publications. Only look up the newest version per watched space.
-    all_watched = data.get('all_watched', False)
-    sql = '''SELECT w.watch_id,w.space_id,s.title,w.checked_revision,w.watched_at,
-                    (SELECT coalesce(max(revision),0) FROM space_briefs b WHERE b.space_id=w.space_id) AS latest_revision
-             FROM brief_watches w JOIN spaces s USING(space_id) WHERE w.member_id=?'''
-    if not all_watched:
-        sql += ' AND EXISTS (SELECT 1 FROM space_briefs b WHERE b.space_id=w.space_id AND b.revision>w.checked_revision)'
-    params = (actor,)
+def drafts(db, actor, data, page):
+    ref = data['space_id']
+    current(db, actor, ref)
+    sql = DRAFT + ' WHERE d.space_id=?'
+    params = (ref,)
+    if parent := data.get('parent_draft_id'):
+        require_draft(db, ref, parent)
+        sql += ' AND d.parent_draft_id=?'
+        params += (parent,)
     if before := data['before']:
-        anchor = db.execute(sql + ' AND w.watch_id=?', (actor, before)).fetchone()
-        if not anchor:
-            raise Problem(*WATCH_MISSING)
-        sql += ' AND (w.watched_at,w.watch_id)<(?,?)'
-        params += (anchor['watched_at'], before)
-    sql += ' ORDER BY w.watched_at DESC,w.watch_id DESC LIMIT ?'
-    return dict(all_watched=all_watched) | page(db, sql, params, cursor='watch_id')
-
-
-def brief(db, space, data, page):
-    # References are plain text. Never resolve or embed the source on behalf of readers.
-    ref = space['space_id']
-    latest = latest_brief(db, ref)
-    result = dict(space_id=ref, version=space['version'], latest_revision=latest)
-    columns = 'b.revision,b.brief_id,e.actor AS author_id,e.created_at AS published_at'
-    source = 'FROM space_briefs b JOIN events e ON e.id=b.brief_id WHERE b.space_id=?'
-    missing = ('not_found', 'choose a revision from brief-history in this space', 404)
-    if 'before' in data:
-        bound = latest + 1
-        if before := data['before']:
-            anchor = db.execute('SELECT revision FROM space_briefs WHERE space_id=? AND brief_id=?',
-                                (ref, before)).fetchone()
-            if not anchor:
-                raise Problem(*missing)
-            bound = anchor[0]
-        sql = f'SELECT {columns} {source} AND b.revision<? ORDER BY b.revision DESC LIMIT ?'
-        return result | page(db, sql, (ref, bound), cursor='brief_id')
-
-    revision = data.get('revision', latest)
-    if not revision:
-        return result | dict(revision=0)
-    row = db.execute(f'SELECT {columns},b.body_bytes {source} AND b.revision=?', (ref, revision)).fetchone()
-    if not row:
-        raise Problem(*missing)
-    return originals.detail(db, result | dict(row), data.get('body_offset'), ref='brief_id')
+        sql += ' AND d.draft_id<?'
+        params += (before,)
+    result = page(db, sql + ' ORDER BY d.draft_id DESC LIMIT ?', params, cursor='draft_id')
+    for item in result['items']:
+        originals.preview(db, item, 100, ref='draft_id')
+    return dict(space_id=ref, parent_draft_id=data.get('parent_draft_id')) | result
 
 
 def query(db, actor, action, data, now, page):
-    if action == 'brief-updates':
-        return brief_updates(db, actor, data, page)
-    if action in ('space-brief', 'brief-history'):
-        ref = data['space_id']
-        result = brief(db, current(db, actor, ref), data, page)
-        if action == 'space-brief' and 'body_offset' not in data:
-            watch = db.execute('SELECT watch_id,checked_revision FROM brief_watches WHERE space_id=? AND member_id=?',
-                               (ref, actor)).fetchone()
-            if watch:
-                result.update(watch)
-        return result
+    if action == 'drafts':
+        return drafts(db, actor, data, page)
+    if action == 'draft':
+        row = db.execute(DRAFT + ' JOIN space_members m ON m.space_id=d.space_id'
+                         ' WHERE d.draft_id=? AND m.member_id=?', (data['draft_id'], actor)).fetchone()
+        if not row:
+            raise Problem(*DRAFT_MISSING)
+        return originals.detail(db, dict(row), data.get('body_offset'), ref='draft_id')
     if action in ('space-messages', 'space-message'):
         space = current(db, actor, data['space_id'])
         return {'space_id': data['space_id']} | discussion(db, space, data, page)

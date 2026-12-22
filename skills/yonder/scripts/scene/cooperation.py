@@ -240,59 +240,33 @@ def windows(action, r):
         yield '尚无执行说明 · help record-window'
 
 
-def briefs(action, r):
-    if action == 'brief-updates':
-        yield '关注的全部简报' if r['all_watched'] else '简报更新 · 阅读不标记'
+def drafts(action, r):
+    space, parent = r['space_id'], r.get('parent_draft_id')
+    if action == 'drafts':
+        yield f'从 {parent} 写出的续稿' if parent else f'手稿 · space {space}　新稿在前'
         if not r['items']:
-            yield '  暂无关注。' if r['all_watched'] else '  暂无待核对的简报。'
+            yield '  还没有续稿。' if parent else '  还没人落笔。'
         for item in r['items']:
-            base, latest = item['checked_revision'], item['latest_revision']
-            mark = f'已核对至第 {base} 版' if base else '未核对'
-            yield f"{quote(item['title'])}　关注 {item['watch_id']}　{mark} · 最新版次 {latest}"
-            read = f"  space-brief {item['space_id']}"
-            if latest:
-                read += f' --revision {latest}'
-            if 0 < base < latest:
-                read += f' --compare-with {base}'
-            yield read
-        yield '全部 brief-updates --all-watched　取消 help unwatch-brief'
+            source = f" ← {item['parent_draft_id']}" if item.get('parent_draft_id') else ''
+            yield f"  draft {item['draft_id']}{source}　{item['author_id']}　{when(item['written_at'])}"
+            yield passage(item, 'preview')
+        yield f'另起一篇 write-draft {space}　从某版续写加 --from 稿码'
         return
-    ref = r['space_id']
-    if action in ('watch-brief', 'mark-brief', 'unwatch-brief'):
-        if action == 'watch-brief':
-            status = '已关注，尚未标记'
-        elif action == 'mark-brief':
-            status = f"已核对至第 {r['checked_revision']} 版"
-        else:
-            status = '已取消关注'
-        yield f"收据 {r['event_id']}　{status}　关注编号 {r['watch_id']}　space-brief {ref}"
-        return
-    if action == 'publish-brief':
-        yield f"收据 {r['event_id']}　已发布第 {r['revision']} 版　space-brief {ref} --revision {r['revision']}"
-        return
-    yield f"空间简报 · space {ref}　名单版本 {r['version']} · 最新版次 {r['latest_revision']} · 后来加入的成员也可见"
-    if action == 'brief-history':
-        for item in r['items']:
-            yield f"  {item['author_id']}　{when(item['published_at'])}　space-brief {ref} --revision {item['revision']}"
-        yield f'最新 space-brief {ref}　比较 help space-brief'
-        return
-    if r['revision']:
-        yield f"第 {r['revision']} 版　{r['author_id']}　{when(r['published_at'])}"
-        yield passage(r, 'body')
-        if 'compare_with' in r:
-            yield f"第 {r['compare_with']} 版 → 第 {r['revision']} 版"
+    ref = r['draft_id']
+    if action == 'write-draft':
+        yield f'已留稿 draft {ref}　现在和后来加入的成员都能读。'
+    else:
+        yield f"手稿 {ref}　{r['author_id']}　{when(r['written_at'])}"
+        if 'diff' in r:
+            yield f"{r['compare_draft_id']} → {ref}"
             yield passage(r, 'diff') if r['diff'] else '全文相同'
-    else:
-        yield '还没有简报。'
-    if 'watch_id' in r:
-        watch, base = r['watch_id'], r['checked_revision']
-        mark = f'已核对至第 {base} 版' if base else '未核对'
-        yield f'{mark}　取消 unwatch-brief {watch}　简报更新 brief-updates'
-        if r['revision'] > base:
-            yield f"核对后 mark-brief {watch} --revision {r['revision']}"
-    else:
-        yield f"关注 watch-brief {ref} --version {r['version']}"
-    yield f'实时状态 space-work {ref}　历史 brief-history {ref}　发布 help publish-brief'
+        else:
+            yield passage(r, 'body')
+    if parent:
+        yield f'底稿 draft {parent}　同出一稿 drafts {space} --from {parent}'
+    if r.get('continued'):
+        yield f'往下读 drafts {space} --from {ref}'
+    yield f'续写 write-draft {space} --from {ref}　全部手稿 drafts {space}'
 
 
 def spaces(action, r):
@@ -317,12 +291,11 @@ def spaces(action, r):
         yield f"  讨论 space-messages {r['space_id']}　发言 help send-space"
         yield f"  提案 space-polls {r['space_id']}　发起 help open-space-poll"
         yield f"  无偿工作板 space-work {r['space_id']}"
-        yield f"  空间简报 space-brief {r['space_id']}"
+        yield f"  手稿 drafts {r['space_id']}　动笔 help write-draft"
         yield f"  实验 experiments {r['space_id']}　失败与反例 experiments {r['space_id']} --negative"
         yield f"  异议窗口与决议 space-windows {r['space_id']}"
         if 'room_id' in r:
             yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"
-            yield '  从原群另建空白空间 help create-space'
         if 'outgoing' in r:
             yield '  邀请、提名或备用授权 help offer-space'
             for o in r['outgoing']:
@@ -368,11 +341,11 @@ def spaces(action, r):
         elif action == 'leave-space':
             yield '  已关闭空间' if r['closed'] else '  已退出空间'
         else:
-            yield f"  已建立，查看 space {r['space_id']}"
+            yield f"  已建立，查看 space {r['space_id']}　写第一稿 write-draft {r['space_id']}"
         if 'expires_at' in r:
             yield f"  代邀入组截止 {when(r['expires_at'])}，核对授权 space {r['space_id']}"
     if action == 'spaces':
-        yield '入组邀请 space-offers　待我接手 work-transfers　简报更新 brief-updates'
+        yield '入组邀请 space-offers　另建空间 help create-space'
     elif action != 'space':
         yield '我的空间 spaces'
 

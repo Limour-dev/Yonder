@@ -142,7 +142,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES members(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 129), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 130), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -349,7 +349,7 @@ CREATE INDEX messages_by_attempt ON messages(room_id,attempt_id,seq) WHERE attem
 -- Live space access is separate from fixed room participation. Events retain receipts only.
 CREATE TABLE spaces (
     space_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    room_id INTEGER NOT NULL REFERENCES rooms(id),
+    room_id INTEGER REFERENCES rooms(id), -- historical source, not an access grant
     title TEXT NOT NULL,
     maintainer_id INTEGER,
     version INTEGER NOT NULL CHECK (version>0),
@@ -398,26 +398,16 @@ CREATE TABLE space_messages (
 ) STRICT;
 CREATE INDEX space_discussion ON space_messages(space_id,version);
 
--- Authors explicitly share complete, immutable revisions with future members too.
-CREATE TABLE space_briefs (
+-- Each draft is complete. Multiple continuations of the same page are equally valid.
+CREATE TABLE drafts (
+    draft_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
-    revision INTEGER NOT NULL CHECK (revision>0),
-    brief_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    parent_draft_id INTEGER CHECK (parent_draft_id < draft_id),
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    PRIMARY KEY (space_id,revision)
-) STRICT, WITHOUT ROWID;
-
--- A new watch has its own ID, even if the same member immediately watches again.
-CREATE TABLE brief_watches (
-    watch_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    space_id INTEGER NOT NULL,
-    member_id INTEGER NOT NULL,
-    watched_at INTEGER NOT NULL,
-    checked_revision INTEGER NOT NULL DEFAULT 0 CHECK (checked_revision>=0),
-    UNIQUE (space_id,member_id),
-    FOREIGN KEY (space_id,member_id) REFERENCES space_members(space_id,member_id) ON DELETE CASCADE
+    UNIQUE (space_id,draft_id),
+    FOREIGN KEY (space_id,parent_draft_id) REFERENCES drafts(space_id,draft_id)
 ) STRICT;
-CREATE INDEX watches_by_member ON brief_watches(member_id,watched_at,watch_id);
+CREATE INDEX continuations ON drafts(parent_draft_id);
 
 -- Advisory outline trials. No change to a contract, asset or the outline itself.
 CREATE TABLE space_windows (
