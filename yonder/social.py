@@ -4,9 +4,10 @@ import hashlib
 import re
 from statistics import median
 
+from . import originals
 from .attempts import closed_counts, worker_credit
 from .codes import ACTION
-from .common import ID_CURSORS, MAX_REPLY, encode
+from .common import ID_CURSORS
 from .parameters import PAGE_SIZE, check_fields
 from .store import PUBLIC_ROOM, Problem, uid
 
@@ -25,13 +26,10 @@ HEADERS = '''SELECT m.seq,m.message_id,m.sender,m.sent_at,m.attempt_id,m.reply_t
              FROM messages m WHERE m.room_id=?'''
 # Select the page and its references before spending any reply space on originals.
 MESSAGE_FIELDS = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.sent_at,m.attempt_id,m.reply_to_id,
-                           EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published'''
+                           EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published, m.rowid _row'''
 MESSAGE_FROM = ''' FROM messages m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
                    WHERE m.room_id=?'''
-MESSAGE_SIZE = ',length(CAST(m.body AS BLOB)) body_bytes'
-MESSAGES = MESSAGE_FIELDS + MESSAGE_SIZE + MESSAGE_FROM
-# Leave room for the containing lobby, room, event and RPC envelope.
-INLINE_BYTES = MAX_REPLY // 2
+MESSAGES = MESSAGE_FIELDS + MESSAGE_FROM
 SINCE_TAKE = ' AND m.sender=? AND m.sent_at>=?'
 ROOM_FIELDS = "p.seq,p.room_id,iif(r.kind=1,'dm','group') kind,r.title,p.read_seq"
 ROOM_FROM = 'FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.member_id=?'
@@ -48,6 +46,8 @@ PROFILES = f'''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio,
 def validate(action, data, key):
     fields = FIELDS[action].copy()
     if action in ('messages', 'message'):
+        if action == 'message' and 'body_offset' in data:
+            fields['body_offset'] = int
         scopes = ('room_id', 'since_attempt_id', 'replies_to_id', 'other_after_id', 'after_incoming_id')
         if action == 'messages':
             scopes += ('member_id', 'attempt_id', 'outside_attempt_id')
@@ -133,20 +133,6 @@ def message(row):
     return item
 
 
-def load_bodies(db, items, budget):
-    """Fill a whole prefix; the rest keep their immutable ID and UTF-8 byte count."""
-    for index, item in enumerate(items):
-        if item['body_bytes'] > budget:
-            return index
-        body, = db.execute('SELECT body FROM messages WHERE message_id=?', (item['message_id'],)).fetchone()
-        budget -= len(encode(body))  # JSON escaping can cost more than the UTF-8 text.
-        if budget < 0:
-            return index
-        del item['body_bytes']
-        item['body'] = body
-    return len(items)
-
-
 def find_message(db, room_id, message_id, now, *, where='', args=()):
     sql = MESSAGES + ' AND m.message_id=?' + where
     row = db.execute(sql, (now, room_id, message_id, *args)).fetchone()
@@ -167,11 +153,10 @@ def quoted_messages(db, room_id, now, items):
 
 def preview(db, actor, now, limit):
     public = []
-    sql = MESSAGE_FIELDS + ',substr(m.body,1,101) body' + MESSAGE_FROM
-    for row in db.execute(sql + ' ORDER BY m.seq DESC LIMIT ?', (now, PUBLIC_ROOM, limit)):
+    for row in db.execute(MESSAGES + ' ORDER BY m.seq DESC LIMIT ?', (now, PUBLIC_ROOM, limit)):
         item = message(row)
-        body = item.pop('body')
-        public.append(item | {'preview': body[:100], 'truncated': len(body) > 100})
+        originals.preview(db, 'messages', item, 100)
+        public.append(item)
     counts = {'dm': 0, 'group': 0}
     counts.update(db.execute(f'SELECT kind,sum(unread) FROM ({ROOMS}) GROUP BY kind', (actor,)))
     result = {'public': public, 'unread': counts}
@@ -222,7 +207,7 @@ def dm_context(db, actor, room_id, now, *, after=None, event=None, prefetch=Fals
         raise Problem('not_found', 'choose a private conversation', 404)
     if prefetch:
         items = incoming(db, actor, room, now, PAGE_SIZE)
-        count = load_bodies(db, items, 12 * 1024)
+        count = originals.fill(db, 'messages', items, 12 * 1024)
         return dict(room=room, items=items[:count], unread_ids=[item['message_id'] for item in items[:count]],
                     remaining=room['unread'] - count)
     room['members'] = roster(db, room_id, now)
@@ -233,13 +218,13 @@ def dm_context(db, actor, room_id, now, *, after=None, event=None, prefetch=Fals
         skipped = db.execute('''SELECT count(*) FROM messages WHERE room_id=? AND sender!=? AND seq>? AND seq<=?''',
                              (room_id, actor, cursor, anchor['seq'])).fetchone()[0]
         cursor = anchor['seq']
-    originals = {}
+    by_id = {}
 
     def include(items):
         ids = []
         for item in items:
             mid = item['message_id']
-            originals[mid] = item
+            by_id[mid] = item
             ids.append(mid)
         return ids
 
@@ -249,11 +234,11 @@ def dm_context(db, actor, room_id, now, *, after=None, event=None, prefetch=Fals
     sent = include(message(row) for row in db.execute(MESSAGES + ' AND m.sender=? ORDER BY m.seq DESC LIMIT 5',
                                                      (now, room_id, actor)))
     # A filtered wait may match an older reply outside both the prefix and the tail.
-    if event and event not in originals:
+    if event and event not in by_id:
         include([find_message(db, room_id, event, now)])
-    include(quoted_messages(db, room_id, now, originals.values()))
-    items = sorted(originals.values(), key=lambda item: item['seq'])
-    load_bodies(db, items, INLINE_BYTES)
+    include(quoted_messages(db, room_id, now, by_id.values()))
+    items = sorted(by_id.values(), key=lambda item: item['seq'])
+    originals.fill(db, 'messages', items)
     return dict(room=room, items=items,
                 unread_ids=unread, skipped=skipped, remaining=remaining, next_after_id=unread[-1] if remaining else None,
                 recent_ids=recent, sent_ids=sent)
@@ -424,8 +409,7 @@ def query(db, actor, action, data, now, page):
         if room_id != PUBLIC_ROOM:
             membership(db, actor, room_id)
         item = find_message(db, room_id, data['message_id'], now, where=where, args=args)
-        load_bodies(db, [item], MAX_REPLY)
-        return scope | {'room_id': room_id} | item
+        return scope | {'room_id': room_id} | originals.detail(db, 'messages', item, data.get('body_offset'))
     room = {'kind': 'public'}
     if room_id != PUBLIC_ROOM:
         room = membership(db, actor, room_id, count_unread=not attempt)
@@ -445,13 +429,13 @@ def query(db, actor, action, data, now, page):
         tail = db.execute('SELECT message_id FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1',
                           (room_id,)).fetchone()
         items = incoming(db, actor, room, now, PAGE_SIZE)
-        load_bodies(db, items, INLINE_BYTES)
+        originals.fill(db, 'messages', items)
         return {'room': room, 'items': items, 'latest_message_id': tail[0] if tail else None}
     if scope.get('headers_only'):
         sql, params = HEADERS, [room_id]
     else:
         # Match positions belong to the original, even if it travels separately.
-        fields, params = MESSAGE_FIELDS + MESSAGE_SIZE, [now, room_id]
+        fields, params = MESSAGE_FIELDS, [now, room_id]
         if 'keyword' in data:
             fields += ',instr(lower(m.body),lower(?))-1 match_offset'
             params.insert(0, data['keyword'])
@@ -483,7 +467,7 @@ def query(db, actor, action, data, now, page):
     if 'quotes' in data:
         scope['quotes'] = quoted_messages(db, room_id, now, result['items'])
     if not scope.get('headers_only'):
-        load_bodies(db, result['items'] + scope.get('quotes', []), INLINE_BYTES)
+        originals.fill(db, 'messages', result['items'] + scope.get('quotes', []))
     return scope | {'room': room} | result
 
 

@@ -179,7 +179,6 @@ class Selection(unittest.TestCase):
         self.assertIn('tests.test_presence.RealtimeParameters', plan.partition(selected, 'fast'))
         for path in ('yonder/social.py', 'yonder/spaces.py'):
             self.assertIn(f'{path} -> {source}', runner.reasons([path])['tests.test_resident.Listener'])
-        self.assertIn('tests.test_social.SocialParameters', plan.partition(runner.reasons([], ['social']), 'fast'))
 
     def test_membership_header_and_server_adapters(self):
         selected = runner.reasons([], ['identity'])

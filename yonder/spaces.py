@@ -2,6 +2,7 @@
 
 from difflib import unified_diff
 
+from . import originals
 from .codes import OFFER
 from .common import deadline_after
 from .parameters import check_fields, cursor_field
@@ -33,6 +34,8 @@ def validate(action, data, key):
     fields = FIELDS[action].copy()
     if action == 'offer-space' and data.get('kind') == 'backup':
         fields.update(invitee_id=16, duration_seconds=int)
+    elif action == 'space-message' and 'body_offset' in data:
+        fields['body_offset'] = int
     elif action == 'send-space' and 'reply_to_id' in data:
         fields['reply_to_id'] = 16
     elif action == 'space-brief':
@@ -259,7 +262,7 @@ def locate(db, space, message_id):
 
 def discussion(db, space, data, page):
     # A newcomer may see a fresh reply without learning even the ID of its parent.
-    sql = '''SELECT m.message_id,m.sender,m.sent_at*1000 sent_at,m.body,p.message_id AS reply_to_id
+    sql = '''SELECT m.message_id,m.sender,m.sent_at*1000 sent_at,m.rowid _row,p.message_id AS reply_to_id
              FROM space_messages m LEFT JOIN space_messages p
              ON p.message_id=m.reply_to_id AND p.space_id=m.space_id AND p.version>=?
              WHERE m.space_id=? AND m.version>=?'''
@@ -268,11 +271,13 @@ def discussion(db, space, data, page):
     if 'message_id' in data:
         position = locate(db, space, data['message_id'])
         row = db.execute(sql + ' AND (m.version,m.seq)=(?,?)', params + position).fetchone()
-        return dict(row)
+        return originals.detail(db, 'space_messages', dict(row), data.get('body_offset'))
     if data['before']:
         sql += ' AND (m.version,m.seq)<(?,?)'
         params += locate(db, space, data['before'])
-    return page(db, sql + ' ORDER BY m.version DESC,m.seq DESC LIMIT ?', params, cursor='message_id')
+    result = page(db, sql + ' ORDER BY m.version DESC,m.seq DESC LIMIT ?', params, cursor='message_id')
+    originals.fill(db, 'space_messages', result['items'])
+    return result
 
 
 def latest_brief(db, ref):

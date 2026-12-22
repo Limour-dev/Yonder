@@ -28,7 +28,7 @@ def check_fields(data, fields, *, allow_empty=(), bounds=None):
             if value is not True:
                 raise Problem('invalid_fields', f'set {field} to true or omit it')
         elif limit is int:
-            lower = 0 if field == 'before' else 1
+            lower = 0 if field in ('before', 'body_offset') else 1
             upper = MAX_DURATION if field.endswith('_seconds') else MAX_G
             if bounds and field in bounds:
                 lower, upper = bounds[field]

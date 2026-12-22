@@ -89,6 +89,32 @@ export function presencePanel(room_id) {
   return panel;
 }
 
+// Foreground and live views share the same read. Each exchange has its own
+// timeout; leaving the conversation cancels the entire read.
+export async function letters(action, data, signal) {
+  const read = signal ? (name, query) => chatRead(name, query, signal) : api;
+  const page = await read(action, data);
+  for (const item of page.items ?? [page]) {
+    if (!('body_bytes' in item)) continue;
+    const {message_id, body_bytes} = item;
+    const room_id = (page.room ?? page).room_id;
+    const parts = [];
+    let offset = 0;
+    while (offset < body_bytes) {
+      const part = await read('message', {room_id, message_id, body_offset: offset});
+      if (part.message_id !== message_id || part.body_offset !== offset || part.body_bytes !== body_bytes || !part.body_part) {
+        throw Error('消息原文不完整，请重新读取');
+      }
+      parts.push(part.body_part);
+      offset += new Blob([part.body_part]).size;
+    }
+    if (offset !== body_bytes) throw Error('消息原文不完整，请重新读取');
+    item.body = parts.join('');
+    delete item.body_bytes;
+  }
+  return page;
+}
+
 export function watchChat(page, unread, update) {
   stopChat();
   controller = new AbortController();
@@ -111,8 +137,8 @@ export function watchChat(page, unread, update) {
       change = await chatRead('wait', {...source, timeout_seconds: 10}, signal);
       if (signal.aborted) return;
       if (change.status === 'changed') {
-        next = unread ? await chatRead('unread', target, signal)
-                      : await chatRead('messages', {...target, before: 0}, signal);
+        next = unread ? await letters('unread', target, signal)
+                      : await letters('messages', {...target, before: 0}, signal);
       }
     } catch (error) {
       if (signal.aborted) return;

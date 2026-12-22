@@ -1,6 +1,6 @@
 import {$, text} from './ui.js';
 import {api, hold, member, notice, pageRead, preview, remember, run, write} from './runtime.js';
-import {presencePanel, stopChat, watchChat} from './live-chat.js';
+import {letters, presencePanel, stopChat, watchChat} from './live-chat.js';
 import {relayPanel} from './relay.js';
 import {view} from './account.js';
 import {openEditor, show} from './tasks.js';
@@ -44,7 +44,7 @@ function chatLine(item, origin, room) {
           toggle.textContent = label;
           return;
         }
-        const parent = await api('message', {room_id: room.room_id, message_id: reply_to_id});
+        const parent = await letters('message', {room_id: room.room_id, message_id: reply_to_id});
         source.append(text('small', `原消息 #${parent.seq} · 不计入本页`), chatLine(parent, origin, room));
         toggle.textContent = '收起原消息';
       });
@@ -257,7 +257,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
 async function newConversation(kind, recipient = '', origin) {
   if (origin) {
     hold('compose', 'groupForm');
-    const [page] = await Promise.all([api('messages', {member_id: recipient, before: 0}), inbox()]);
+    const [page] = await Promise.all([letters('messages', {member_id: recipient, before: 0}), inbox()]);
     if (page.room) return renderThread(page, {origin});
   }
   composer(kind, {recipient, origin});
@@ -278,7 +278,7 @@ async function thread(room_id, {unread = false, before = 0, origin} = {}) {
   stopChat(before ? '查看更早的消息时暂停自动更新，刷新历史可继续。' : '');
   if (!before) hold('compose', 'groupForm');
   const target = room_id ? {room_id} : {};
-  const page = unread ? await api('unread', target) : await api('messages', {...target, before});
+  const page = unread ? await letters('unread', target) : await letters('messages', {...target, before});
   renderThread(page, {unread, before, origin});
 }
 

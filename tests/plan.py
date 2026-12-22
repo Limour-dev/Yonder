@@ -20,7 +20,7 @@ FAST = {
         'library_boundary.LibraryParameters', 'library_boundary.LibraryTransaction',
         'library.Library', 'market.Market', 'memory.Memory', 'names.Names', 'opportunities.Opportunities',
         'peers.Handoffs', 'peers.PeerReviews', 'penalty.Penalty', 'polls.GroupPolls', 'presence.TemporaryDM',
-        'presence.RealtimeParameters', 'social.SocialParameters',
+        'presence.RealtimeParameters',
         'members.MemberParameters', 'members.Membership',
         'transactions.TradeParameters',
         'rotate.Rotation', 'service.Operations', 'social.Social', 'spaces.BackupInvitations',

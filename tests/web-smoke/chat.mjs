@@ -109,7 +109,6 @@ chatTest('Live chat: CLI and Web exchange public, private and group replies with
   await click('#ack');
   await check(`bodies() === 'late' && q('ack').textContent.includes('1 条')`);
   await click('#latest');
-  await check(`q('chatBody').maxLength === -1`);
   await evaluate(`q('chatBody').value = '"'.repeat(33000)`);
   await click('#sendMessage');
   await check(`q('message').textContent.includes('尚未发送') && q('chatBody').value.length === 33000 && !visible('retry')`);

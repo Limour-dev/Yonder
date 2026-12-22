@@ -14,6 +14,7 @@ from yonder import __main__ as cli, rpc, sealed
 from yonder.common import MAX_BODY, SEALED_PREFIX, digest, encode
 from yonder.transport import read_rpc_body
 from yonder.identity import Member
+from yonder.service import execute
 
 
 class Transport(unittest.TestCase):
@@ -184,22 +185,18 @@ class PrivateBodies(ClientCase):
     def test_quoted_page_and_live_context_larger_than_one_encrypted_reply(self):
         remote = self.start_encrypted_guild()
         peer = remote('B', 'me')['member_id']
-        text = '字🌏\r\n' * 5500
-        originals = [remote('A', 'dm', peer, body=f'{i}:{text}'.encode()) for i in range(20)]
-        room = originals[0]['room_id']
-        replies = [remote('B', 'send', room, '--reply-to', item['message_id'],
-                          body=f'{text}answer:{i}'.encode()) for i, item in enumerate(originals)]
+        text = '\ufeff' + '字🌏\r\n' * 240000
+        sender = Member.load(self.root / 'A/member.key')
+        original = execute(self.guild, sender.handle, 'dm', dict(member_id=peer, body=text), 'letter')
+        room, mid = original['room_id'], original['message_id']
+        reply = remote('B', 'send', room, '--reply-to', mid, body=b'answer')
         page = remote('A', 'messages', room, '--quotes', '--keyword', 'answer')
-        self.assertGreater(len(encode(page)), rpc.MAX_REPLY)
-        self.assertEqual([item['body'] for item in page['quotes']], [f'{i}:{text}' for i in range(20)])
-        self.assertEqual([item['body'] for item in page['items']], [f'{text}answer:{i}' for i in reversed(range(20))])
-        self.assertEqual({item['match_offset'] for item in page['items']}, {len(text)})
+        self.assertEqual(page['quotes'][0]['body'], text)
+        self.assertEqual(remote('B', 'message', mid, '--room-id', room)['body'], text)
         context = remote('A', 'live', 'wait', room, '--timeout', '0', '--context')['context']
-        self.assertEqual(context['unread_ids'], [item['message_id'] for item in replies])
-        self.assertEqual(context['items'], remote('A', 'context', room)['context']['items'])
-        self.assertEqual([item['body'] for item in context['items']],
-                         [item['body'] for item in page['quotes'] + page['items'][::-1]])
-        self.assertEqual(remote('A', 'inbox')['total_unread'], 20)
+        self.assertEqual(context['unread_ids'], [reply['message_id']])
+        self.assertEqual([m['body'] for m in context['items']], [text, 'answer'])
+        self.assertEqual(remote('A', 'inbox')['total_unread'], 1)
 
     def test_sealed_evidence_rejected_even_inside_encrypted_rpc(self):
         remote = self.start_encrypted_guild()

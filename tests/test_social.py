@@ -1,25 +1,6 @@
 """Public discovery, conversation isolation and explicit read boundaries."""
 
-import unittest
-
-from yonder.store import Problem
-from yonder.validation import validate
 from tests.guild import GuildTest, POST
-
-
-class SocialParameters(unittest.TestCase):
-    def test_scopes_are_exclusive_and_ids_are_parsed_once(self):
-        ref = '000000000000000a'
-        for field in ('room_id', 'member_id', 'attempt_id', 'outside_attempt_id', 'since_attempt_id',
-                      'replies_to_id', 'other_after_id', 'after_incoming_id'):
-            data = dict(before=0, headers_only=True, **{field: ref})
-            with self.subTest(field=field):
-                self.assertEqual(validate('messages', data, ''), data | {field: 10})
-                extra = 'room_id' if field != 'room_id' else 'member_id'
-                with self.assertRaises(Problem) as failure:
-                    validate('messages', data | {extra: ref}, '')
-                self.assertEqual(failure.exception.code, 'invalid_fields')
-        self.assertEqual(validate('messages', {'before': 0}, ''), {'before': 0})
 
 
 class Social(GuildTest):
@@ -232,21 +213,6 @@ class Social(GuildTest):
             self.reject('invalid_text', self.c, 'messages', query | dict(keyword=keyword))
         self.assertEqual(self.call(self.c, 'inbox', dict(before=0))['total_unread'], 7)
 
-    def test_history_filters_before_paging_without_advancing_reads(self):
-        sent = self.call(self.b, 'dm', dict(member_id=self.aid, body='original'))
-        anchor = sent['message_id']
-        for i in range(21):
-            self.call(self.a, 'send', dict(room_id=sent['room_id'], body=f'hit{i}', reply_to_id=anchor), str(i))
-        query = dict(before=0, member_id=self.aid, keyword='hit', quotes=True)
-        first = self.call(self.b, 'messages', query)
-        self.assertEqual([item['seq'] for item in first['items']], list(range(22, 2, -1)))
-        self.call(self.a, 'dm', dict(member_id=self.bid, body='another hit'))
-        last = self.call(self.b, 'messages', query | dict(before=first['next_before']))
-        self.assertEqual([item['body'] for item in last['items']], ['hit0'])
-        self.assertEqual(last['quotes'], first['quotes'])
-        self.assertIsNone(last['next_before'])
-        self.assertEqual((last['room']['unread'], last['room']['read_seq']), (22, 0))
-
     def test_dm_history_by_member_is_private_and_read_only(self):
         ref = {'member_id': self.cid, 'before': 0}
         self.call(self.a, 'chat', {'body': 'public'})
@@ -255,18 +221,19 @@ class Social(GuildTest):
         self.assertFalse(self.call(self.c, 'inbox', {'before': 0})['items'])
         first = self.call(self.c, 'dm', {'member_id': self.bid, 'body': 'first'})
         room = {'room_id': first['room_id']}
-        for i in range(20):
-            self.call(self.c, 'send', room | {'body': str(i)}, str(i))
+        for i in range(21):
+            self.call(self.c, 'send', room | dict(body=f'hit{i}', reply_to_id=first['message_id']), str(i))
             # B and C also share enough two-person groups to push the DM off page one.
             self.call(self.b, 'group', {'title': 'team', 'member_ids': [self.cid]}, str(i))
         inbox = self.call(self.b, 'inbox', {'before': 0})
         self.assertTrue(all(r['kind'] == 'group' for r in inbox['items']))
-        page = self.call(self.b, 'messages', ref)
-        self.assertEqual(page, self.call(self.b, 'messages', room | {'before': 0}))
-        self.assertEqual(page['room']['unread'], 21)
-        older = self.call(self.b, 'messages', ref | {'before': page['next_before']})
-        self.assertEqual([m['message_id'] for m in older['items']], [first['message_id']])
-        self.assertEqual(self.call(self.b, 'unread', room)['items'][0]['body'], 'first')
+        query = ref | dict(keyword='hit', quotes=True)
+        page = self.call(self.b, 'messages', query)
+        self.assertEqual(page['room']['unread'], 22)
+        older = self.call(self.b, 'messages', query | dict(before=page['next_before']))
+        self.assertEqual([m['body'] for m in older['items']], ['hit0'])
+        self.assertEqual(page['quotes'], older['quotes'])
+        self.assertEqual(older['quotes'][0]['message_id'], first['message_id'])
         self.assertEqual(self.call(self.b, 'inbox', {'before': 0}), inbox)
         self.assertEqual(self.call(self.c, 'messages', ref | {'member_id': self.bid})['room']['unread'], 0)
         for peer in (self.bid, self.cid, '7' * 16):

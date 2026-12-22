@@ -20,21 +20,38 @@ def complete(route, status, result):
     if status != 200:
         return status, result
     page = result.get('context', result)
-    if not isinstance(page, dict) or not page.get('room'):
+    if not isinstance(page, dict):
         return status, result
-    for item in page['items'] + page.get('quotes', []):
+    if 'body_bytes' in page:
+        items = [page]
+    elif page.get('room') or 'space_id' in page:
+        items = page.get('items', []) + page.get('quotes', [])
+    else:
+        return status, result
+    for item in items:
         if 'body_bytes' not in item:
             continue
-        query = dict(message_id=item['message_id'])
-        if 'room_id' in page['room']:
-            query['room_id'] = page['room']['room_id']
-        code, original = exchange(*route, 'message', query, '')
-        if code != 200:
-            return code, original
-        body = original['body']
-        if original['message_id'] != item['message_id'] or len(body.encode()) != item.pop('body_bytes'):
+        action, query = 'message', dict(message_id=item['message_id'])
+        if 'space_id' in page:
+            action = 'space-message'
+            query['space_id'] = page['space_id']
+        elif room := page.get('room', page).get('room_id'):
+            query['room_id'] = room
+        size, offset, parts = item['body_bytes'], 0, []
+        while offset < size:
+            code, reply = exchange(*route, action, query | {'body_offset': offset}, '')
+            if code != 200:
+                return code, reply
+            part = reply['body_part']
+            if (reply['message_id'] != item['message_id'] or reply['body_offset'] != offset or
+                    reply['body_bytes'] != size or not part):
+                raise ValueError('incomplete original')
+            offset += len(part.encode())
+            parts.append(part)
+        if offset != size:
             raise ValueError('incomplete original')
-        item['body'] = body
+        item['body'] = ''.join(parts)
+        del item['body_bytes']
     return status, result
 
 

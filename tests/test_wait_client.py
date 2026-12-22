@@ -18,6 +18,7 @@ from yonder import client_rpc, wait_client
 from yonder.__main__ import build_parser, run
 from yonder.common import WRITES
 from yonder.identity import Member
+from yonder.service import execute
 from yonder.transport import TransportError, parse_origin, request
 from yonder.wait_client import WaitSession
 
@@ -61,29 +62,27 @@ class Waiting(ClientCase):
         self.assertEqual(self.cli('B', *args)['status'], 'timeout')
         self.assertNotIn(b'p' * 100, (self.root / 'B/wait.sqlite3').read_bytes())
 
-    def test_unread_rechecks_credential_between_originals_before_marking_any(self):
+    def test_unread_rechecks_credential_mid_letter_before_marking_any(self):
         me = self.cli('B', 'me')
         sender = Member.load(self.root / 'C/member.key')
-        bodies = [f'{i}:' + '🌏' * 15000 for i in range(20)]
-        for i, body in enumerate(bodies):
-            status, _ = request(self.port, sender, 'send', dict(room_id=self.room, body=body), f'mail{i}')
-            self.assertEqual(status, 200)
+        body = '🌏' * 300000
+        execute(self.guild, sender.handle, 'send', dict(room_id=self.room, body=body), 'mail')
 
-        def rotate_after_page(port, member, action, *args, **kwargs):
-            reply = request(port, member, action, *args, **kwargs)
-            if action == 'unread':
+        def rotate_midway(port, member, action, data, *args, **kwargs):
+            reply = request(port, member, action, data, *args, **kwargs)
+            if action == 'message' and data['body_offset'] == 0:
                 self.cli('B', 'rotate', '--credential-id', me['credential_id'])
             return reply
 
         pending = []
-        with patch.object(client_rpc, 'request', side_effect=rotate_after_page):
+        with patch.object(client_rpc, 'request', side_effect=rotate_midway):
             status, failure = run(dict(home=self.root / 'B', port=int(self.port), action='unread', room_id=self.room),
                                   after_output=pending)
         self.assertEqual((status, failure['error']), (401, 'unauthorized'))
         self.assertNotIn('items', failure)
         self.assertFalse(pending)
-        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 20)
-        self.assertEqual([item['body'] for item in self.cli('B', 'unread', self.room)['items']], bodies)
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
+        self.assertEqual(self.cli('B', 'unread', self.room)['items'][0]['body'], body)
         self.assertFalse(self.cli('B', 'inbox')['total_unread'])
 
     def test_displayed_ids_survive_partial_read_on_another_device_and_cross_mail(self):

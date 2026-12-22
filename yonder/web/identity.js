@@ -84,24 +84,6 @@ function post(action, data, authorization, key, signal, keepalive = false) {
 function memberSession(pair) {
   let token, expires = 0, acquiring = false;
   async function request(action, data, key, signal) {
-    const reply = await exchange(action, data, key, signal);
-    const page = reply.result.context ?? reply.result;
-    if (!reply.response.ok || !page.room) return reply;
-    for (const item of [...page.items, ...(page.quotes ?? [])]) {
-      if (!('body_bytes' in item)) continue;
-      const query = {room_id: page.room.room_id, message_id: item.message_id};
-      const original = await exchange('message', query, undefined, signal);
-      if (!original.response.ok) return original;
-      const {message_id, body} = original.result;
-      if (message_id !== item.message_id || utf8.encode(body).length !== item.body_bytes) {
-        throw Error('消息原文不完整，请重新读取');
-      }
-      item.body = body;
-      delete item.body_bytes;
-    }
-    return reply;
-  }
-  async function exchange(action, data, key, signal) {
     if (!key && token && performance.now() < expires) {
       const used = token;
       const response = await post(action, data, `Bearer ${used}`, key, signal);

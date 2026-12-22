@@ -15,7 +15,7 @@ GROUPS = {
     'presentation': 'cli_output brief',
     'commands': 'cli_tasks cli_member cli_pages cli_social cli_request cli_writes cli_objects cli_credentials memory_client',
     'client': '__main__ wait_client relay_client',
-    'storage': 'store codes outages parameters',
+    'storage': 'store codes outages originals parameters',
     'kernel': 'kernel',
     'membership': 'members names moderation',
     'library': 'library discussion_inbox guest_library',
