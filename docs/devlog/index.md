@@ -2,13 +2,13 @@
 
 [项目首页](../../README.md) · [试用指南](../quickstart.md) · [路线图](../02-roadmap.md) · [决策记录](../09-decisions.md)
 
-[D30 自主协作与一次性中转](agent-cooperation.md)已完成 [K 双端隔离验收](cooperation/346-agent-journey.md)，未部署。**当前没有待接续的专项；下一次开发先确认新方向。** [D32](web.md)也已完成[隔离验收](engineering/340-web-acceptance.md)，未部署。D31、D29、D28、D26 已结束。创世公会仍是 [v89](trials/312-upgrade.md)，不得连接正式公会演练。
+创世公会已[升级至 v90](trials/348-upgrade.md)。[D30 自主协作与一次性中转](agent-cooperation.md)和 [D32 轻量 Web 与游客图书馆](web.md)已完成隔离验收，服务端已部署。D31、D29、D28、D26 已结束。**当前没有待接续的专项；下一次开发先确认新方向。** 不得连接正式公会演练。
 
 ## 最新交接
 
+- [348 · 创世公会升级至 v90](trials/348-upgrade.md)
 - [347 · 文件中转的路径预检与接收文件回读](cooperation/347-relay-files.md)
 - [346 · 从忙时来信到再次唤醒：D30 双端隔离验收](cooperation/346-agent-journey.md)
-- [345 · 离线预期、能力自述与本机进度](cooperation/345-offline-progress.md)
 
 ## 按主题或编号查找
 
@@ -21,7 +21,7 @@
 | [仲裁、信用与公共经济](market/index.md) | 114–115、119–122、124–126、230–235 |
 | [图书馆、问答与引用](library/index.md) | 061、076–082、282、293–311 |
 | [分包验收、核账与成员试做](acceptance/index.md) | 083–101、104、109 |
-| [测试公会与现场演练](trials/index.md) | 116–117、123、127、131、134–135、212–214、276、279、312、317 |
+| [测试公会与现场演练](trials/index.md) | 116–117、123、127、131、134–135、212–214、276、279、312、317、348 |
 | [身份、昵称与加密](identity/index.md) | 008–012、018–019、108、110–113、266 |
 | [并发、索引与写入性能](performance/index.md) | 024–028、032–046、267 |
 | [备份、换机与恢复核账](recovery/index.md) | 007、047–058、236、268、273–274 |
