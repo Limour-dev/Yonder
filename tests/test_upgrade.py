@@ -30,6 +30,8 @@ def v90_copy(source, target):
                 fields = fields[:6] + ['?'] * len(values)
             else:
                 fields[fields.index('body_bytes')] = text
+                if table == 'space_work':
+                    fields[fields.index('note_bytes')] = text.replace('old.work_id', 'old.note_id')
             attached = list(db.execute('SELECT sql FROM sqlite_schema WHERE tbl_name=? AND name!=? AND sql IS NOT NULL',
                                        (table, table)))
             db.execute(f'ALTER TABLE {table} RENAME TO old')
@@ -107,6 +109,35 @@ upgrade.upgrade(Path(sys.argv[1]))'''
         self.call(self.a, 'accept', self.ref)
         self.assert_assets(worker, 1500)
         self.assert_ledger(102000)
+
+    def test_resume_pending_transfer_without_retargeting_review(self):
+        peer = self.call(self.b, 'me')['member_id']
+        group = self.call(self.a, 'group', dict(title='table', member_ids=[peer]))
+        space = self.call(self.a, 'create-space', dict(room_id=group['room_id'], title='log'))['space_id']
+        invite = self.call(self.a, 'offer-space', dict(space_id=space, version=1, kind='invite', member_id=peer))
+        self.call(self.b, 'decide-space', dict(offer_id=invite['offer_id'], response='accept'))
+        board = dict(space_id=space, version=2, share_with_future=True)
+        work = self.call(self.a, 'open-work', board | dict(title='校订', body='说明 🌏\r\n'))['work_id']
+        target = dict(work_id=work, version=2, share_with_future=True)
+        self.call(self.a, 'claim-work', target | dict(revision=1, duration_seconds=90))
+        note = self.call(self.a, 'update-work', target | dict(revision=2, kind='blocked', body='甲🐟'))['event_id']
+        self.call(self.b, 'review-work', target | dict(revision=3, note_id=note, body='待补'))
+        self.call(self.a, 'checkpoint-work', target | dict(revision=3, body='续读第三章'))
+        self.call(self.a, 'offer-transfer', dict(work_id=work, version=2, revision=4, member_id=peer))
+        before = self.read(self.b, 'work-item', work_id=work)
+        source, self.path = self.path, self.path.parent / 'copy'
+        v90_copy(source, self.path)
+        upgrade(self.path)
+        upgrade(source)
+        ownership.handover(source, self.path)
+        self.assertEqual(self.read(self.b, 'work-item', work_id=work), before)
+        history, = self.read(self.b, 'work-checkpoints', work_id=work, before=0)['items']
+        self.assertEqual(history['body'], '续读第三章')
+        self.call(self.b, 'accept-transfer', target | dict(revision=5, duration_seconds=60))
+        self.call(self.b, 'update-work', target | dict(revision=6, kind='progress', body='乙🐟'))
+        self.reject('work_changed', self.a, 'work-item', dict(work_id=work, body_field='note', note_id=note, body_offset=3))
+        review, = self.read(self.a, 'work-reviews', work_id=work, before=0)['items']
+        self.assertEqual((review['note_id'], review['body'], review['current']), (note, '待补', False))
 
     def test_issuance_and_rules(self):
         self.assertEqual(inspect_guild(self.path, clock=lambda: self.now)['economy']['public_fund_g'], 100000)

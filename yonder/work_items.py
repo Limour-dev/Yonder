@@ -1,6 +1,6 @@
 """Unpaid space board. A revision fences every write, including a new lease by the same member."""
 
-from . import spaces
+from . import originals, spaces
 from .codes import DECISION, NOTE, PARTNER, WORK
 from .common import WORK_FOCUS, deadline_after
 from .parameters import check_fields, cursor_field
@@ -9,11 +9,11 @@ from .store import Problem
 TARGET = {'work_id': 16, 'revision': int, 'version': int}
 FIELDS = {
     'space-work': {'space_id': 16, 'before': int}, 'work-item': {'work_id': 16},
-    'open-work': {'space_id': 16, 'version': int, 'title': 120, 'body': 2000, 'share_with_future': bool},
+    'open-work': {'space_id': 16, 'version': int, 'title': 120, 'body': originals.validate, 'share_with_future': bool},
     'claim-work': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
     'invite-work': {**TARGET, 'member_id': 16},
     'cancel-work-invite': TARGET,
-    'checkpoint-work': {**TARGET, 'body': 1000, 'share_with_future': bool},
+    'checkpoint-work': {**TARGET, 'body': originals.validate, 'share_with_future': bool},
     'work-checkpoints': {'work_id': 16, 'before': int},
     'offer-transfer': {**TARGET, 'member_id': 16},
     'work-transfers': {'before': int},
@@ -27,11 +27,12 @@ FIELDS = {
     'join-work': {**TARGET, 'duration_seconds': int, 'share_with_future': bool},
     'renew-work': {**TARGET, 'duration_seconds': int},
     'return-work': TARGET,
-    'update-work': {**TARGET, 'kind': 8, 'body': 1000, 'share_with_future': bool},
-    'review-work': {**TARGET, 'note_id': 16, 'body': 1000, 'share_with_future': bool},
+    'update-work': {**TARGET, 'kind': 8, 'body': originals.validate, 'share_with_future': bool},
+    'review-work': {**TARGET, 'note_id': 16, 'body': originals.validate, 'share_with_future': bool},
     'work-reviews': {'work_id': 16, 'before': int},
     'work-dependency': {**TARGET, 'operation': 6, 'prerequisite_id': 16, 'share_with_future': bool},
 }
+HISTORY = {'work-checkpoints': ('work_checkpoints', 'checkpoint_id'), 'work-reviews': ('work_reviews', 'review_id')}
 MAX_LEASE = 7 * 86400  # Trial bound on remaining time, not a limit on voluntary renewals.
 MAX_PREREQUISITES = 10  # Bound the direct links returned with one work-item.
 MISSING = ('not_found', 'choose a work item in a current space', 404)
@@ -40,6 +41,12 @@ CHANGED = ('work_changed', 'refresh work-item and check the revision and lease',
 
 def validate(action, data, key):
     fields = FIELDS[action].copy()
+    if action in HISTORY and 'body_offset' in data:
+        return check_fields(data, {'work_id': 16, HISTORY[action][1]: 16, 'body_offset': int})
+    if action == 'work-item' and 'body_offset' in data:
+        fields.update(body_offset=int, body_field=4)
+        if data.get('body_field') == 'note':
+            fields['note_id'] = 16
     if action == 'space-work' and 'focus' in data:
         if data['focus'] not in WORK_FOCUS:
             raise Problem('invalid_fields', 'choose ' + ', '.join(WORK_FOCUS))
@@ -144,13 +151,18 @@ def change_dependency(db, item, data):
 def history(db, actor, action, data, now, page):
     item = detail(db, actor, data['work_id'], now)
     params = (item['work_id'],)
+    table, cursor = HISTORY[action]
+    if 'body_offset' in data:
+        row = db.execute(f'SELECT {cursor},body_bytes FROM {table} WHERE work_id=? AND {cursor}=?',
+                         (*params, data[cursor])).fetchone()
+        if not row:
+            raise Problem(*MISSING)
+        return originals.detail(db, row, data['body_offset'], ref=cursor)
     if action == 'work-checkpoints':
-        table, cursor = 'work_checkpoints', 'checkpoint_id'
-        sql = '''SELECT r.checkpoint_id,r.revision,r.body,e.actor AS author_id,e.created_at
+        sql = '''SELECT r.checkpoint_id,r.revision,r.body_bytes,e.actor AS author_id,e.created_at
                  FROM work_checkpoints r JOIN events e ON e.id=r.checkpoint_id WHERE r.work_id=?'''
     else:
-        table, cursor = 'work_reviews', 'review_id'
-        sql = '''SELECT r.review_id,r.revision,r.note_id,r.body,
+        sql = '''SELECT r.review_id,r.revision,r.note_id,r.body_bytes,
                         e.actor AS reviewer_id,e.created_at AS reviewed_at,
                         n.actor AS note_author_id,n.created_at AS noted_at
                  FROM work_reviews r JOIN events e ON e.id=r.review_id JOIN events n ON n.id=r.note_id
@@ -162,6 +174,7 @@ def history(db, actor, action, data, now, page):
         sql += ' AND r.seq<?'
         params += (anchor[0],)
     result = page(db, sql + ' ORDER BY r.seq DESC LIMIT ?', params, cursor=cursor)
+    originals.fill(db, result['items'], ref=cursor)
     if action == 'work-checkpoints':
         return dict(work_id=item['work_id'], checkpoint_id=item['checkpoint_id'], **result)
     for review in result['items']:
@@ -260,9 +273,18 @@ def query(db, actor, action, data, now, page):
         return transfers(db, actor, data, now, page)
     if action == 'work-item':
         item = detail(db, actor, data['work_id'], now)
-        item['prerequisites'] = prerequisites(db, item, now)
-        return visible(item, actor)
-    if action in ('work-reviews', 'work-checkpoints'):
+        fields = {'body': (item['work_id'], 0, item.pop('body_bytes'))}
+        size = item.pop('note_bytes')
+        if size:
+            fields['note'] = (item['note_id'], 0, size)
+        else:
+            item['note'] = None
+        if 'note_id' in data and data['note_id'] != item['note_id']:
+            raise Problem(*CHANGED)
+        if 'body_offset' not in data:
+            item['prerequisites'] = prerequisites(db, item, now)
+        return originals.named(db, visible(item, actor), 'work_id', data, fields)
+    if action in HISTORY:
         return history(db, actor, action, data, now, page)
     return board(db, actor, data, now, page)
 
@@ -368,8 +390,9 @@ def mutate(db, actor, action, data, event, now):
         space = spaces.current(db, actor, data['space_id'])
         if space['version'] != data['version']:
             raise Problem(*spaces.CHANGED)
-        db.execute('INSERT INTO space_work(work_id,space_id,author_id,title,body) VALUES (?,?,?,?,?)',
-                   (event, space['space_id'], actor, data['title'], data['body']))
+        size = originals.save(db, event, data['body'])
+        db.execute('INSERT INTO space_work(work_id,space_id,author_id,title,body_bytes) VALUES (?,?,?,?,?)',
+                   (event, space['space_id'], actor, data['title'], size))
         return event, dict(space_id=space['space_id'], work_id=event, revision=1, status='open')
 
     ref = data['work_id']
@@ -387,8 +410,9 @@ def mutate(db, actor, action, data, event, now):
         if lead or partner or actor == item['note_author_id']:
             raise Problem('not_independent', 'the note author and active claimants cannot review', 403)
         # No lease or revision change: concurrent opinions can address exactly the same note.
-        db.execute('INSERT INTO work_reviews(review_id,work_id,revision,note_id,body) VALUES (?,?,?,?,?)',
-                   (event, ref, item['revision'], item['note_id'], data['body']))
+        size = originals.save(db, event, data['body'])
+        db.execute('INSERT INTO work_reviews(review_id,work_id,revision,note_id,body_bytes) VALUES (?,?,?,?,?)',
+                   (event, ref, item['revision'], item['note_id'], size))
         return ref, dict(work_id=ref, revision=item['revision'], note_id=item['note_id'], review_id=event)
     if action == 'claim-work':
         if item['status'] != 'open':
@@ -424,8 +448,9 @@ def mutate(db, actor, action, data, event, now):
     elif action == 'checkpoint-work':
         if not lead:
             raise Problem(*CHANGED)
-        db.execute('INSERT INTO work_checkpoints(checkpoint_id,work_id,revision,body) VALUES (?,?,?,?)',
-                   (event, ref, item['revision'] + 1, data['body']))
+        size = originals.save(db, event, data['body'])
+        db.execute('INSERT INTO work_checkpoints(checkpoint_id,work_id,revision,body_bytes) VALUES (?,?,?,?)',
+                   (event, ref, item['revision'] + 1, size))
         item['checkpoint_id'] = event
     elif action == 'work-dependency':
         if not lead:
@@ -435,14 +460,16 @@ def mutate(db, actor, action, data, event, now):
         kind = data['kind']
         if kind not in ('progress', 'blocked', 'done'):
             raise Problem('invalid_fields', 'choose progress, blocked or done')
-        item.update(note_id=event, note=data['body'], note_kind=kind, noted_at=now, note_author_id=actor,
-                    status='claimed' if kind == 'progress' else kind)
+        item['status'] = 'claimed' if kind == 'progress' else kind
         if kind == 'done':
             if not lead:
                 raise Problem(*CHANGED)
             if any(p['status'] != 'done' for p in prerequisites(db, item, now)):
                 raise Problem('unfinished_prerequisites', 'check work-item for unfinished prerequisites', 409)
             end_lease(item, 'done')
+        db.execute('DELETE FROM originals WHERE event_id=?', (item['note_id'],))
+        item.update(note_id=event, note_bytes=originals.save(db, event, data['body']),
+                    note_kind=kind, noted_at=now, note_author_id=actor)
 
     if action in ('claim-work', 'accept-transfer', 'work-dependency'):
         pending = any(p['status'] != 'done' for p in prerequisites(db, item, now))
@@ -461,7 +488,7 @@ def mutate(db, actor, action, data, event, now):
                   partner_id=:partner_id,partner_state=:partner_state,partner_until=:partner_until,
                   checkpoint_id=:checkpoint_id,successor_id=:successor_id,transfer_until=:transfer_until,
                   wait_id=:wait_id,transfer_id=:transfer_id,snoozed_until=:snoozed_until,
-                  expires_at=:expires_at,note=:note,note_kind=:note_kind,note_author_id=:note_author_id,
+                  expires_at=:expires_at,note_bytes=:note_bytes,note_kind=:note_kind,note_author_id=:note_author_id,
                   note_id=:note_id,noted_at=:noted_at WHERE work_id=:work_id''',
                item | dict(status=WORK.index(item['status']),
                            partner_state=PARTNER.index(item['partner_state']) if item['partner_state'] else None,

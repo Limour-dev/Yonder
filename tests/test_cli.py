@@ -207,12 +207,15 @@ class TwoClients(SerialClientCase):
         self.cli('C', 'poll-vote', poll, 'yes', '--share-with-space', '--with-reason', '--key', 'yes', body=b'why')
         share = ('--version', '2', '--share-with-future')
         intro = self.cli('B', 'open-work', ref, 'intro', *share, '--key', 'intro', body=b'intro')['work_id']
-        work = self.cli('B', 'open-work', ref, 'trial', *share, '--key', 'post', body=b'read')['work_id']
+        # Escaped control characters put each original over the reply budget in a few requests.
+        original = ('试读 🌏\r\n' + '\x01' * 180000).encode()
+        progress, opinion_text, delta_text = (original + suffix for suffix in (b'missing intro', b'confirmed', b'appendix'))
+        work = self.cli('B', 'open-work', ref, 'trial', *share, '--key', 'post', body=original)['work_id']
         self.cli('C', 'claim-work', work, *share, '--revision', '1', '--duration-seconds', '300', '--key', 'take')
         update = ('update-work', work, 'blocked', *share, '--revision', '2', '--key', 'stop')
-        saved = self.cli('C', *update, body=b'missing intro')
+        saved = self.cli('C', *update, body=progress)
         review = ('review-work', work, *share, '--revision', '3', '--note-id', saved['event_id'], '--key', 'check')
-        checked = self.cli('B', *review, body=b'confirmed')
+        checked = self.cli('B', *review, body=opinion_text)
         depend = ('work-dependency', work, 'add', intro, *share, '--revision', '3', '--key', 'link')
         linked = self.cli('C', *depend)
         available, = self.cli('B', 'space-work', ref, '--focus', 'available')['items']
@@ -223,7 +226,7 @@ class TwoClients(SerialClientCase):
         joined = self.cli('B', *pair)
         self.cli('C', 'claim-work', intro, *share, '--revision', '1', '--duration-seconds', '300', '--key', 'start')
         delta = ('checkpoint-work', intro, *share, '--revision', '2', '--key', 'delta')
-        checkpoint = self.cli('C', *delta, body=b'try appendix')
+        checkpoint = self.cli('C', *delta, body=delta_text)
         self.cli('C', 'offer-transfer', intro, ids['B'], '--version', '2', '--revision', '3', '--key', 'offer')
         pending, = self.cli('B', 'work-transfers')['items']
         self.assertEqual(pending['work_id'], intro)
@@ -261,12 +264,18 @@ class TwoClients(SerialClientCase):
         revised = draft.replace(b'old plan', b'new plan')
         self.cli('B', 'publish-brief', ref, '--version', '2', '--base-revision', '1', '--key', 'edit', body=revised)
         trial = self.cli('B', 'open-window', ref, 'outline', '--version', '2', '--outline-only',
-                         '--consent-seconds', '300', '--window-seconds', '300', '--key', 'trial', body=b'swap')
+                         '--consent-seconds', '300', '--window-seconds', '300', '--key', 'trial', body=original)
         window = trial['window_id']
         self.cli('B', 'consent-window', window, '--accept-silence', '--key', 'consent')
         self.cli('C', 'consent-window', window, '--accept-silence', '--key', 'consent')
         objection = self.cli('C', 'object-window', window, '--key', 'stop')
         self.cli('C', 'leave-space', ref, '--version', '2', '--key', 'out')
+        reader = Member.load(self.root / 'C/member.key')
+        for action, query in [('window', dict(window_id=window)),
+                              ('work-item', dict(work_id=work, body_field='note', note_id=saved['event_id'])),
+                              ('work-reviews', dict(work_id=work, review_id=checked['review_id'])),
+                              ('work-checkpoints', dict(work_id=intro, checkpoint_id=checkpoint['checkpoint_id']))]:
+            self.assertEqual(request(self.port, reader, action, query | dict(body_offset=10), '')[0], 404)
         self.restore_snapshot('space-backup')
         self.assertEqual(self.cli('C', *accept), receipt)
         self.assertFalse(self.cli('C', 'spaces')['items'])
@@ -287,7 +296,9 @@ class TwoClients(SerialClientCase):
         self.cli('C', 'window', window, error='not_found')
         self.assertEqual(self.cli('C', 'object-window', window, '--key', 'stop'), objection)
         self.assertEqual(self.cli('B', 'space-windows', ref)['items'][0]['status'], 'discussion')
-        self.assertEqual(self.cli('B', 'window', window)['objector_id'], ids['C'])
+        trial = self.cli('B', 'window', window)
+        self.assertEqual(trial['objector_id'], ids['C'])
+        self.assertEqual(trial['body'].encode(), original)
         self.assertEqual(self.cli('C', *publish, body=draft), first)
         compared = self.cli('B', 'space-brief', ref, '--compare-with', '1')
         self.assertEqual(compared['body'].encode(), revised)
@@ -300,25 +311,28 @@ class TwoClients(SerialClientCase):
         self.cli('C', 'work-item', work, error='not_found')
         self.cli('C', 'work-reviews', work, error='not_found')
         self.cli('C', 'work-checkpoints', intro, error='not_found')
-        self.assertEqual(self.cli('C', *delta, body=b'try appendix'), checkpoint)
+        self.assertEqual(self.cli('C', *delta, body=delta_text), checkpoint)
         self.assertEqual(self.cli('B', *take), taken)
         self.assertEqual(self.cli('B', *snooze), later)
         self.assertFalse(self.cli('B', 'work-transfers', '--snoozed')['items'])
         self.assertEqual(self.cli('C', *ack), cleared)
         self.assertEqual(self.cli('C', *clear_result), seen)
         self.assertEqual(self.cli('B', 'work-item', intro)['status'], 'done')
-        self.assertEqual(self.cli('B', 'work-checkpoints', intro)['items'][0]['body'], 'try appendix')
+        self.assertEqual(self.cli('B', 'work-checkpoints', intro)['items'][0]['body'].encode(), delta_text)
         self.assertEqual(self.cli('C', *depend), linked)
-        self.assertEqual(self.cli('B', 'work-item', work)['prerequisites'][0]['work_id'], intro)
-        self.assertEqual(self.cli('B', *review, body=b'confirmed'), checked)
+        detail = self.cli('B', 'work-item', work)
+        self.assertEqual(detail['prerequisites'][0]['work_id'], intro)
+        self.assertEqual(detail['body'].encode(), original)
+        self.assertEqual(detail['note'].encode(), progress)
+        self.assertEqual(self.cli('B', *review, body=opinion_text), checked)
         opinion, = self.cli('B', 'work-reviews', work)['items']
-        self.assertEqual((opinion['body'], opinion['current'], opinion['note_id']), ('confirmed', False, saved['event_id']))
-        self.assertEqual(self.cli('C', *update, body=b'missing intro'), saved)
+        self.assertEqual((opinion['current'], opinion['note_id']), (False, saved['event_id']))
+        self.assertEqual(opinion['body'].encode(), opinion_text)
+        self.assertEqual(self.cli('C', *update, body=progress), saved)
         self.assertNotIn('missing intro', str(saved))
         board = self.cli('B', 'space-work', ref)['items'][0]
         self.assertEqual((board['status'], board['revision'], board['partner_id']), ('open', 7, None))
         self.assertEqual(self.cli('B', *pair), joined)
-        self.assertEqual(self.cli('B', 'work-item', work)['note'], 'missing intro')
         result = self.cli('B', 'poll', poll)
         self.assertEqual(result['outcome'], 'cancelled')
         self.assertFalse(result['votes'])

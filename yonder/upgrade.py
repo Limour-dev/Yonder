@@ -24,7 +24,9 @@ def definitions(db):
 
 # Event IDs survive the conversion; no inference from body text or publication order.
 TEXT_EVENTS = {'messages': 'message_id', 'space_messages': 'message_id', 'space_briefs': 'brief_id',
-               'polls': 'poll_id', 'poll_votes': 'event_id', 'review_requests': 'request_id', 'review_endings': 'event_id'}
+               'polls': 'poll_id', 'poll_votes': 'event_id', 'review_requests': 'request_id', 'review_endings': 'event_id',
+               'space_windows': 'window_id', 'window_notes': 'note_id', 'space_work': 'work_id',
+               'work_checkpoints': 'checkpoint_id', 'work_reviews': 'review_id'}
 OPTIONAL_TEXT = {'poll_votes': 'reason', 'review_endings': 'report'}
 COVER = ('purpose', 'forwarding')
 MATERIAL = ('goal', 'progress', 'unverified', 'next_step', 'sources')
@@ -39,6 +41,8 @@ def v90_layout(target):
     for table, field in OPTIONAL_TEXT.items():
         original[table] = target[table].replace('body_bytes INTEGER CHECK (body_bytes>0)', f'{field} TEXT').replace(
             'body_bytes IS NOT NULL', f'{field} IS NOT NULL')
+    original['space_work'] = original['space_work'].replace(
+        'note_bytes INTEGER CHECK (note_bytes>0)', 'note TEXT').replace('note_bytes IS NULL', 'note IS NULL')
     original['handoffs'] = target['handoffs'].replace(
         '    cover_bytes INTEGER NOT NULL CHECK (cover_bytes>=0),\n    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),',
         '\n'.join(f'    {field} TEXT NOT NULL,' for field in COVER + MATERIAL))
@@ -70,6 +74,10 @@ def move_text(db, target):
 def move_column(db, table, event, field):
     columns = [row['name'] for row in db.execute('PRAGMA table_info(previous)')]
     columns[columns.index(field)] = f'length(CAST({field} AS BLOB))'
+    if table == 'space_work':
+        columns[columns.index('note')] = 'length(CAST(note AS BLOB))'
+        for ref, note in db.execute('SELECT note_id,note FROM previous WHERE note IS NOT NULL'):
+            originals.save(db, ref, note)
     db.execute(f"INSERT INTO {table} SELECT {','.join(columns)} FROM previous")
     if event == 'message_id':
         for rowid, mid in db.execute('SELECT rowid,message_id FROM previous'):

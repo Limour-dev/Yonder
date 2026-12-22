@@ -3,7 +3,7 @@ from time import monotonic, sleep
 
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
-from .common import PORT, READ_ACTIONS
+from .common import ID_CURSORS, PORT, READ_ACTIONS
 from .identity import unpack
 from .sealed import read_public
 from .transport import TransportError, encrypted_request, parse_origin, request
@@ -12,17 +12,17 @@ from .transport import TransportError, encrypted_request, parse_origin, request
 def send(port, origin, public, identity, action, data, key):
     route = port, origin, public, identity
     reply = exchange(*route, action, data, key)
-    return complete(route, *reply)
+    return complete(route, action, *reply)
 
 
-def complete(route, status, result):
+def complete(route, action, status, result):
     """Keep page order, quotes and read positions from the initial snapshot."""
     if status != 200:
         return status, result
     page = result.get('context', result)
     if not isinstance(page, dict):
         return status, result
-    for item, action, query, ref, field in originals(page):
+    for item, read, query, ref, field in originals(action, page):
         if 'body_field' in query:
             size = item['deferred'].pop(field)
             if not item['deferred']:
@@ -33,7 +33,7 @@ def complete(route, status, result):
             continue
         offset, parts = 0, []
         while offset < size:
-            code, reply = exchange(*route, action, query | {'body_offset': offset}, '')
+            code, reply = exchange(*route, read, query | {'body_offset': offset}, '')
             if code != 200:
                 return code, reply
             part = reply['body_part']
@@ -48,18 +48,30 @@ def complete(route, status, result):
     return status, result
 
 
-def originals(page):
+def originals(action, page):
     """Pin each continuation to the exact event selected in the first reply."""
     if 'deferred' in page:
-        action, ref = ('request', 'request_id') if 'request_id' in page else ('handoff', 'handoff_id')
+        ref = {'request': 'request_id', 'handoff': 'handoff_id', 'work-item': 'work_id'}[action]
         for field in tuple(page['deferred']):
-            yield page, action, {ref: page[ref], 'body_field': field}, ref, field
+            query = {ref: page[ref], 'body_field': field}
+            if field == 'note':
+                query['note_id'] = page['note_id']
+            yield page, action, query, ref, field
         return
     if 'poll_id' in page:
         query = dict(poll_id=page['poll_id'])
         yield page, 'poll', query, 'poll_id', 'body'
         for vote in page.get('votes', ()):
             yield vote, 'poll', query | dict(vote_id=vote['vote_id']), 'vote_id', 'reason'
+    elif action == 'window':
+        query = dict(window_id=page['window_id'])
+        yield page, action, query, 'window_id', 'body'
+        if note := page.get('execution'):
+            yield note, action, query | dict(note_id=note['note_id']), 'note_id', 'body'
+    elif action in ('work-reviews', 'work-checkpoints'):
+        ref = ID_CURSORS[action]
+        for item in page['items']:
+            yield item, action, {'work_id': page['work_id'], ref: item[ref]}, ref, 'body'
     elif 'brief_id' in page:
         yield page, 'space-brief', dict(space_id=page['space_id'], revision=page['revision']), 'brief_id', 'body'
     elif 'bio_id' in page:

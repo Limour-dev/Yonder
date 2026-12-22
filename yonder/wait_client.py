@@ -98,7 +98,7 @@ class WaitSession:
             if (self._https and not used_token and status == 200 and type(ttl) is int and ttl > 0
                     and isinstance(token, str) and re.fullmatch('[A-Za-z0-9_-]{43}', token)):
                 self._token, self._expires = token, monotonic() + min(900, ttl)
-            return client_rpc.complete((self._port, self._origin, self._public, self._member), status, result)
+            return client_rpc.complete((self._port, self._origin, self._public, self._member), 'wait', status, result)
 
     def poll(self, query, deadline):
         while True:

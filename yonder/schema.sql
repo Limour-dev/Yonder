@@ -417,7 +417,7 @@ CREATE TABLE space_windows (
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
     version INTEGER NOT NULL,
     title TEXT NOT NULL,
-    body TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     consent_until INTEGER NOT NULL,
     window_seconds INTEGER NOT NULL CHECK (window_seconds>0),
     previous_window_id INTEGER UNIQUE REFERENCES space_windows(window_id)
@@ -449,7 +449,7 @@ CREATE TABLE window_stops (
 CREATE TABLE window_notes (
     window_id INTEGER PRIMARY KEY REFERENCES space_windows(window_id),
     note_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    body TEXT NOT NULL
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
 
 -- Immutable, explicitly shared space records. Authorship and time come from the receipt.
@@ -493,7 +493,7 @@ CREATE TABLE space_work (
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
     author_id INTEGER NOT NULL REFERENCES members(id),
     title TEXT NOT NULL,
-    body TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     revision INTEGER NOT NULL DEFAULT 1 CHECK (revision>0),
     status INTEGER NOT NULL DEFAULT 0 CHECK (status BETWEEN 0 AND 3), -- open, claimed, blocked, done
     claimant_id INTEGER,
@@ -508,7 +508,7 @@ CREATE TABLE space_work (
     transfer_id INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     snoozed_until INTEGER,
     note_id INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    note TEXT,
+    note_bytes INTEGER CHECK (note_bytes>0),
     note_kind INTEGER CHECK (note_kind BETWEEN 0 AND 2), -- progress, blocked, done
     note_author_id INTEGER REFERENCES members(id),
     noted_at INTEGER,
@@ -527,8 +527,8 @@ CREATE TABLE space_work (
     CHECK (partner_id IS NULL OR (claimant_id IS NOT NULL AND partner_id<>claimant_id AND partner_until<=expires_at)),
     CHECK ((status IN (1,2)) = (claimant_id IS NOT NULL)),
     CHECK ((claimant_id IS NULL) = (expires_at IS NULL)),
-    CHECK ((note IS NULL) = (note_kind IS NULL) AND (note IS NULL) = (note_author_id IS NULL)
-           AND (note IS NULL) = (noted_at IS NULL) AND (note IS NULL) = (note_id IS NULL))
+    CHECK ((note_bytes IS NULL) = (note_kind IS NULL) AND (note_bytes IS NULL) = (note_author_id IS NULL)
+           AND (note_bytes IS NULL) = (noted_at IS NULL) AND (note_bytes IS NULL) = (note_id IS NULL))
 ) STRICT;
 CREATE INDEX work_board ON space_work(space_id);
 CREATE INDEX work_by_claimant ON space_work(space_id,claimant_id);
@@ -558,7 +558,7 @@ CREATE TABLE work_checkpoints (
     checkpoint_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     work_id INTEGER NOT NULL REFERENCES space_work(work_id),
     revision INTEGER NOT NULL CHECK (revision>0),
-    body TEXT NOT NULL
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
 CREATE INDEX checkpoints_by_work ON work_checkpoints(work_id);
 
@@ -576,7 +576,7 @@ CREATE TABLE work_reviews (
     work_id INTEGER NOT NULL REFERENCES space_work(work_id),
     revision INTEGER NOT NULL CHECK (revision>0),
     note_id INTEGER NOT NULL REFERENCES events(id),
-    body TEXT NOT NULL
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
 CREATE INDEX reviews_by_work ON work_reviews(work_id);
 
