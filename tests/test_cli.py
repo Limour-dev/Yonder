@@ -1,13 +1,16 @@
 """Real loopback HTTP, separate clients and a restartable service process."""
 
+import asyncio
 from datetime import datetime, timedelta
 from http.client import HTTPConnection
 import json
+import sys
 import time
 
 from tests.client import ClientCase, SerialClientCase
 from yonder.common import encode
 from yonder.identity import Member
+from yonder.store import utc_now
 from yonder.service import execute
 
 
@@ -103,6 +106,22 @@ class Web(ClientCase):
         self.assertEqual(json.loads(body)['member_id'], me['member_id'])
         for bad in ('null', 'http://' + host, origin + ':8443', origin + '.other', 'http://localhost'):
             self.assertEqual(self.http('/v1/me', headers=headers | {'Origin': bad}, data=b'{}')[0], 403)
+
+
+def serve_timed():
+    # Run the original writer in the past. Each periodic scan advances its
+    # clock by the requested delay; recovery uses the normal UTC clock.
+    from yonder import server
+    now = utc_now() - 86_400_000
+
+    async def advance(seconds):
+        nonlocal now
+        await asyncio.sleep(.005)
+        now += seconds * 1000
+
+    server.Guard = lambda floor: lambda: now
+    server.sleep = advance
+    server.main()
 
 
 class TwoClients(SerialClientCase):
@@ -878,6 +897,14 @@ class TwoClients(SerialClientCase):
         self.check_funds(625, 1375, 0)
 
     def test_timer_scan_and_restart_guard(self):
+        from yonder.genesis import initialize
+        self.stop()
+        self.guild = self.root / 'timed'
+        initialize(self.guild, 1000, clock=lambda: utc_now() - 2 * 86_400_000)
+        if sys.platform == 'linux':
+            self.fork_server(serve_timed, self.guild)
+        else:
+            self.start_process('-c', 'from tests.test_cli import serve_timed; serve_timed()', 'serve', self.guild)
         self.join_members('B')
         task = self.cli('A', 'post', 'timed', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', '--duration-seconds', '1', '--key', 'post')['task_id']
@@ -888,15 +915,14 @@ class TwoClients(SerialClientCase):
         limit = time.monotonic() + 8
         while self.cli('A', 'show', task)['state'] != 'open':
             self.assertLess(time.monotonic(), limit, 'automatic scan did not reopen task')
-            time.sleep(0.1)
+            time.sleep(.005)
         self.cli('B', 'submit', claim['attempt_id'], '--key', 'late', body=b'late', error='expired')
         self.check_funds(500, 1000, 500)
         self.stop()
-        # Let the second attempt expire offline. Backdating it before the
-        # reopening would fail the ledger audit before the restart guard.
+        # The second attempt began after reopening and expired before recovery.
         handle = Member.load(self.root / 'B' / 'member.key').handle
-        execute(self.guild, handle, 'take', {'task_id': task, 'version': 2, 'duration_seconds': 1}, 'retry')
-        time.sleep(1)
+        execute(self.guild, handle, 'take', {'task_id': task, 'version': 2, 'duration_seconds': 1}, 'retry',
+                clock=lambda: utc_now() - 2000)
         self.assert_resume_required(self.guild)
         self.assert_serve_refused(self.guild, b'--outage-start', '--resume-timers')
         self.assert_serve_refused(self.guild, b'unverified outage', '--resume-timers', '--outage-start', claim['at'])

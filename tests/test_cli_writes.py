@@ -9,12 +9,12 @@ from threading import Barrier
 from unittest.mock import patch
 
 from yonder import client_rpc
-from yonder.__main__ import build_parser, run
+from yonder.__main__ import run
 from yonder.transport import TransportError
-from .client import ClientCase
+from .client import ClientCase, SerialClientCase
 
 
-class Writes(ClientCase):
+class Writes(SerialClientCase):
     def boot(self):
         self.server_command('init', self.guild, '--grant', '1000', '--ubi-limit', '700', '--gift-threshold', '800')
         self.start(self.guild)
@@ -22,7 +22,6 @@ class Writes(ClientCase):
         self.cli('A', 'invite', self.root / 'inv')
         self.b = self.cli('B', 'join', 'B', self.root / 'inv')['member_id']
         self.state = self.root / 'A' / 'writes.sqlite3'
-        self.parser = build_parser()
 
     def invoke(self, *args, body=b'', after_output=None):
         options = vars(self.parser.parse_args(['--home', str(self.root / 'A'), '--port', self.port, *args]))
@@ -109,7 +108,7 @@ class Writes(ClientCase):
         status, first = self.invoke(*message, body=body, after_output=pending)
         self.assertEqual(status, 200)
         # Start a second CLI before the first one has flushed stdout.
-        other = self.cli('A', *message, body=body)
+        other = ClientCase.cli(self, 'A', *message, body=body)
         self.assertTrue(other['resumed'])
         self.assertEqual(first['message_id'], other['message_id'])
         self.lose(*message, body=body)

@@ -5,15 +5,13 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from cryptography.exceptions import InvalidTag
 
-from tests.client import ClientCase
+from tests.client import SerialClientCase
 from yonder import archive, audit, genesis, ownership, snapshots, store
 from yonder.common import iso_time
 from yonder.server import inspect_guild
@@ -114,8 +112,7 @@ class Publication(unittest.TestCase):
         ownership.require_active(alternate, inspect_guild(alternate))
 
 
-class ArchiveRecovery(ClientCase):
-    command = [sys.executable, '-m', 'yonder.archive']
+class ArchiveRecovery(SerialClientCase):
 
     def test_running_writer_blocks_restart_and_handover_even_without_timers(self):
         target = self.root / 'restored'
@@ -156,39 +153,39 @@ class ArchiveRecovery(ClientCase):
 
     def test_scheduled_archive_and_isolated_restart(self):
         offline = self.root / 'offline'
-        pin = subprocess.check_output([*self.command, 'keygen', offline], timeout=10).strip().decode()
+        pin = archive.keygen(offline)
         public = self.root / 'archive.pub'
         shutil.copyfile(offline / 'archive.pub', public)
         vault = self.root / 'vault'
         vault.mkdir(mode=0o700)
-        save = [*self.command, 'save', self.guild, vault, '--public', public, '--fingerprint', pin]
         self.cli('A', 'join', '', self.guild / 'root.invite')
         old = self.cli('A', 'me')['credential_id']
         shutil.copytree(self.root / 'A', self.root / 'old')
         key = self.root / 'memory.key'
         self.cli('A', 'memory-keygen', key)
         note = self.cli('A', 'save-memory', key, self.root / 'retry', body=b'forget this')
-        stale = json.loads(subprocess.check_output(save, timeout=10))['sha256']
+        stale = archive.save(self.guild, vault, public, pin)['sha256']
         forget = self.cli('A', 'forget-memory', note['memory_id'])
         new = self.cli('A', 'rotate', '--credential-id', old)['credential_id']
         args = ('post', 'private-marker', '--criteria', 'text', '--reward', '100', '--deposit', '10', '--key', 'job')
         post = self.cli('A', *args)
 
-        # The writer is quiescent from here until stopped, with all writes known.
-        with subprocess.Popen([*save, '--interval', '1'], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
-            try:
-                first = json.loads(proc.stdout.readline())
-                second = json.loads(proc.stdout.readline())
-                # Swapping the recipient stops the loop rather than falling back to plaintext.
+        # Advance on each completed save, not on wall time. Swap the recipient
+        # after the second receipt: the next run must fail rather than publish.
+        def interval(seconds):
+            self.assertEqual(seconds, 1)
+            self.assertLessEqual(timer.sleep.call_count, 2)
+            if timer.sleep.call_count == 2:
                 archive.keygen(self.root / 'other')
                 shutil.copyfile(self.root / 'other' / 'archive.pub', public)
-                extra, errors = proc.communicate(timeout=10)
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-        self.assertEqual(proc.returncode, 1)
-        self.assertIn(b'fingerprint mismatch', errors)
-        self.assertFalse(extra)
+
+        with patch.object(archive, 'time') as timer:
+            timer.sleep.side_effect = interval
+            result = self.command(archive.main, 'save', self.guild, vault, '--public', public,
+                                  '--fingerprint', pin, '--interval', '1')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b'fingerprint mismatch', result.stderr)
+        first, second = map(json.loads, result.stdout.splitlines())
         self.assertNotEqual(first['sha256'], second['sha256'])
         self.stop()
         start = iso_time(store.utc_now())
@@ -207,12 +204,11 @@ class ArchiveRecovery(ClientCase):
         before = self.inspect(self.guild, *options)
         self.guild.rename(self.root / 'retired')
         restore = ['--home', offline, '--sha256', digest]
-        rejected = subprocess.run([*self.command, 'restore', vault / stale / archive.NAME, target, *restore],
-                                  capture_output=True, timeout=10)
+        rejected = self.command(archive.main, 'restore', vault / stale / archive.NAME, target, *restore)
         self.assertEqual(rejected.returncode, 1)
         self.assertIn(b'receipt mismatch', rejected.stderr)
         self.assertFalse(target.exists())
-        subprocess.run([*self.command, 'restore', packed, target, *restore], check=True, timeout=10)
+        self.command(archive.main, 'restore', packed, target, *restore).check_returncode()
         report = self.inspect(target, *options)
         self.assertEqual(report, before | {'as_of': report['as_of']})
         self.assertEqual(report['credential_states'], {old: 'revoked', new: 'active'})

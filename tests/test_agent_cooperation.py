@@ -2,7 +2,7 @@
 from base64 import b64encode
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, suppress
+from contextlib import ExitStack, closing, suppress
 from hashlib import sha256
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,7 +14,7 @@ from threading import Barrier, Event, Thread, local
 from time import monotonic
 from unittest.mock import patch
 
-from tests.client import ClientCase
+from tests.client import SerialClientCase
 from tests.test_resident import ResidentCase
 from yonder.common import RELAY_BLOCK as BLOCK
 
@@ -85,12 +85,13 @@ class Meter:
         wire = self.enterContext(ThreadingHTTPServer(('127.0.0.1', 0), Wire))
         wire.upstream, wire.test = int(self.port), self
         self.port = str(wire.server_port)
-        thread = Thread(target=wire.serve_forever, args=(.05,))
+        thread = Thread(target=wire.serve_forever, args=(.005,))
         thread.start()
-        self.addCleanup(thread.join)
-        self.addCleanup(wire.shutdown)
+        self.proxy = self.enterContext(ExitStack())
+        self.proxy.callback(thread.join)
+        self.proxy.callback(wire.shutdown)
         wire.stopping = False
-        self.addCleanup(setattr, wire, 'stopping', True)
+        self.proxy.callback(setattr, wire, 'stopping', True)
 
     before = after = None
 
@@ -422,7 +423,7 @@ wake_events = ["room:{self.room}:message"]
                 self.assertFalse(any(marker in contents for marker in markers), path.name)
 
 
-class Everyday(Meter, ClientCase):
+class Everyday(Meter, SerialClientCase):
     """Trade and restore an active guild with private and public originals."""
     def setUp(self):
         self.enterContext(patch.dict(os.environ))
@@ -480,6 +481,7 @@ class Everyday(Meter, ClientCase):
         self.cli('B', 'article-access', citation, '--share-with-guests', '--retry', 'guest')
         self.cli('B', 'publish-profile', '--retry', 'bio', body=b'proofreading')
         dm = self.cli('A', 'dm', self.reader, '--retry', 'letter', body=b'Check page two')
+        self.proxy.close()  # No proxy thread across the restart.
         self.stop()
         snapshot = self.root / 'snapshot'
         self.server_command('backup', self.guild, snapshot)

@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from http.client import HTTPConnection
 from io import BytesIO, TextIOWrapper
 import json
@@ -132,11 +133,17 @@ class ClientCase(unittest.TestCase):
             conn.close()
 
 
+@lru_cache(maxsize=1)
+def cli_parser(port):
+    # YONDER_PORT is the only environment default captured by build_parser.
+    from yonder import __main__ as client
+    return client.build_parser()
+
+
 class SerialClientCase(ClientCase):
     """Reuse the CLI parser, not identities or responses. Only for serial calls: stdio is global."""
     def setUp(self):
-        from yonder import __main__ as client
-        self.parser = client.build_parser()
+        self.parser = cli_parser(os.getenv('YONDER_PORT'))
         super().setUp()
 
     def serve(self, guild, *options):
@@ -146,34 +153,27 @@ class SerialClientCase(ClientCase):
         from yonder import server
         self.fork_server(server.main, guild, *options)
 
-    def fork_server(self, main, guild, *options, refused=None):
+    def fork_server(self, main, guild, *options):
         read, write = os.pipe()
         with os.fdopen(read) as output:
             argv = ['yonder.server', 'serve', str(guild), *map(str, options), '--port', '0']
-            with os.fdopen(write, 'w') as stream, patch.multiple(sys, argv=argv, stdout=stream,
-                                                                 stderr=refused or sys.stderr):
+            with os.fdopen(write, 'w') as stream, patch.multiple(sys, argv=argv, stdout=stream):
                 self.server = multiprocessing.get_context('fork').Process(target=main)
                 self.server.start()
             self.assertTrue(select([output], [], [], 10)[0], 'service startup timed out')
             line = output.readline()
-        if refused is not None:
-            self.assertFalse(line)
-        else:
-            self.port = line.strip().split(':')[-1]
-            self.assertTrue(self.port.isdigit())
+        self.port = line.strip().split(':')[-1]
+        self.assertTrue(self.port.isdigit())
 
     def assert_serve_refused(self, directory, message, *options, code=1):
-        if sys.platform != 'linux':
-            return super().assert_serve_refused(directory, message, *options, code=code)
         from yonder import server
-        with tempfile.TemporaryFile('w+') as errors:
-            self.fork_server(server.main, directory, *options, refused=errors)
-            self.server.join(10)
-            self.assertEqual(self.server.exitcode, code)
-            self.server.close()
-            self.server = None
-            errors.seek(0)
-            self.assertIn(message.decode(), errors.read())
+        # Run the real startup checks, but fail instead of parking if the
+        # service unexpectedly reaches its main loop.
+        with patch.object(server.GuildServer, 'scan_periodically', side_effect=AssertionError('unexpected start')):
+            result = self.command(server.main, 'serve', directory, '--port', '0', *options)
+        self.assertEqual(result.returncode, code)
+        self.assertFalse(result.stdout)
+        self.assertIn(message, result.stderr)
 
     def stop(self):
         if self.server is None or isinstance(self.server, subprocess.Popen):
@@ -188,7 +188,10 @@ class SerialClientCase(ClientCase):
         stdout, stderr = TextIOWrapper(BytesIO()), TextIOWrapper(BytesIO())
         argv = [main.__module__, *map(str, args)]
         with patch.multiple(sys, argv=argv, stdin=stdin, stdout=stdout, stderr=stderr):
-            code = main()
+            try:
+                code = main()
+            except SystemExit as exc:
+                code = exc.code
             stdout.flush()
             stderr.flush()
             return subprocess.CompletedProcess(argv, code or 0, stdout.buffer.getvalue(), stderr.buffer.getvalue())
@@ -206,7 +209,9 @@ class SerialClientCase(ClientCase):
 
     def server_command(self, *args):
         from yonder import server
-        return self.command(server.main, *args).stdout
+        result = self.command(server.main, *args)
+        result.check_returncode()
+        return result.stdout
 
     def inspect(self, directory, *options):
         return json.loads(self.server_command('inspect', directory, *options))

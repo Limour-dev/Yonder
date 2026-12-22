@@ -7,18 +7,18 @@ import os
 import sqlite3
 import subprocess
 import sys
-from time import sleep
 from unittest.mock import patch
 
-from tests.client import ClientCase
+from tests.client import ClientCase, SerialClientCase
 from tools.sync_skill import SCRIPTS
 from yonder import client_rpc
-from yonder.__main__ import build_parser, run
+from yonder.__main__ import run
 from yonder.identity import Member
 from yonder.transport import request
+from yonder.wait_client import WaitSession
 
 
-class Waiting(ClientCase):
+class Waiting(SerialClientCase):
     def boot(self):
         super().boot()
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
@@ -39,7 +39,7 @@ class Waiting(ClientCase):
         self.assertEqual(self.cli('B', *args, '--events-only')['status'], 'timeout')
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], len(ids))
         pending = []
-        parsed = vars(build_parser().parse_args(['--home', str(self.root / 'B'), '--port', self.port, *args]))
+        parsed = vars(self.parser.parse_args(['--home', str(self.root / 'B'), '--port', self.port, *args]))
         parsed.pop('view')
         status, result = run(parsed, after_output=pending)
         self.assertEqual(status, 200)
@@ -47,7 +47,7 @@ class Waiting(ClientCase):
         self.assertEqual(event['message_id'], ids[-1])
         self.assertEqual([m['message_id'] for m in event['mail']['items']], ids[:20])
         # No flush: next process must get the same originals, including long bodies.
-        again, = self.cli('B', *args)['events']
+        again, = ClientCase.cli(self, 'B', *args)['events']
         self.assertEqual(again, event)
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], len(ids) - 20)
         tail, = self.cli('B', *args)['events']
@@ -127,6 +127,19 @@ class Waiting(ClientCase):
         self.assertEqual(reply['body'].encode(), raw)
 
     def test_reply_and_ack_exact_prefix_atomic_and_retry_safe(self):
+        from skills.yonder.scripts.guide import GuildParser
+        from skills.yonder.scripts.scene import render
+        from yonder import __main__ as client
+
+        parser = client.build_parser(skill=True, parser_class=GuildParser)
+
+        def skill(*args, body=b''):
+            with patch.object(client, 'build_parser', lambda **kw: parser):
+                result = self.command(lambda: client.main(scene=render, parser_class=GuildParser),
+                                      '--home', self.root / 'B', *args, body=body)
+            result.check_returncode()
+            return result.stdout.decode()
+
         poll = ('wait', '--room', self.room, '--timeout', '0')
         self.cli('B', *poll)
         original = self.cli('B', 'messages', self.room)['items'][0]['message_id']
@@ -136,10 +149,10 @@ class Waiting(ClientCase):
         self.assertEqual(notice['message_id'], first)
         self.assertIn('sent_at', notice)
         self.assertEqual(notice['seq'], 2)
-        view = subprocess.check_output(self.skill('unread', self.room, '--peek'), cwd=self.root).decode()
+        view = skill('unread', self.room, '--peek')
         for hint in ('90 行 180 字', '查本条 message', '查看所引原话 message'):
             self.assertIn(hint, view)
-        subprocess.check_output(self.skill('message', first, '--room-id', self.room, '--detail'), cwd=self.root)
+        skill('message', first, '--room-id', self.room, '--detail')
         self.cli('B', 'send', self.room, '--read-through', second, '--retry', 'skip', body=b'x' * 1001, error='unread_changed')
         self.cli('B', 'send', self.room, '--read-through', first, '--reply-to', self.B,
                  '--retry', 'invalid', body=b'fail', error='not_found')
@@ -149,7 +162,7 @@ class Waiting(ClientCase):
         result = self.cli('B', *args, body=body)
         self.assertEqual(result['read_seq'], 2)
         self.cli('B', *args, body=body + b'!', error='idempotency_conflict')
-        again = subprocess.check_output(self.skill('--full', *args), input=body, cwd=self.root)
+        again = skill('--full', *args, body=body)
         self.assertEqual(json.loads(again), result)
         _, reply = self.cli('C', 'unread', self.room)['items']
         self.assertEqual((reply['message_id'], reply['reply_to_id'], reply['body'].encode()),
@@ -162,7 +175,7 @@ class Waiting(ClientCase):
         self.assertEqual(progress['reply_metrics']['replied'], 1)
         self.assertEqual(progress['reply_metrics']['replied_unread'], 0)
         self.assertEqual(progress['peer_reply_metrics']['replied'], 1)
-        display = subprocess.check_output(self.skill('presence', self.room), cwd=self.root).decode()
+        display = skill('presence', self.room)
         self.assertIn('对方首次引用回复：1 条样本', display)
         self.assertIn('本人首次引用回复：1 条样本', display)
         self.assertIn('双方重新确认', display)
@@ -171,21 +184,16 @@ class Waiting(ClientCase):
         group = self.cli('B', 'group', 'team', self.C, '--key', 'group')['room_id']
         space = self.cli('B', 'create-space', group, 'team', '--key', 'space')['space_id']
         args = ['wait', '--room', self.room, '--public', '--room', group, '--space', space]
-        with subprocess.Popen(self.skill(*args, '--timeout', '30'), stdout=subprocess.PIPE, cwd=self.root) as process:
-            try:
-                path = self.root / 'B/wait.sqlite3'
-                for _ in range(100):
-                    if path.exists():
-                        with closing(sqlite3.connect(path)) as db:
-                            if db.execute("SELECT 1 FROM sqlite_master WHERE name='cursors'").fetchone():
-                                if db.execute('SELECT count(*) FROM cursors').fetchone()[0] == 4:
-                                    break
-                    sleep(0.05)
-                else:
-                    self.fail('no durable baseline')
-            finally:
-                process.kill()
-                self.assertFalse(process.communicate(timeout=5)[0])
+        # Interrupt exactly when the first long poll would park. The four
+        # positions must already be durable, with nothing delivered yet.
+        def interrupt(*_):
+            self.assertFalse(sys.stdout.buffer.getvalue())
+            raise KeyboardInterrupt
+
+        with patch.object(WaitSession, 'poll', interrupt), self.assertRaises(KeyboardInterrupt):
+            self.client_command('--home', self.root / 'B', *args, '--timeout', '30')
+        with closing(sqlite3.connect(self.root / 'B/wait.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM cursors').fetchone()[0], 4)
         sent = [self.cli('C', 'send', self.room, '--key', key, body=b'private')['message_id'] for key in ('one', 'two')]
         self.cli('C', 'chat', '--key', 'chat', body=b'public')
         self.cli('C', 'send', group, '--key', 'group', body=b'group')

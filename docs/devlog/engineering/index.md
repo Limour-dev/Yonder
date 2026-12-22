@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/engineering.md) · [工程说明](../../06-engineering.md)
 
+- [370 · 再次精简当前最慢的十条 Python 测试](370-slow-tests.md)
 - [369 · 精简最耗时的十条 Python 测试](369-slow-tests.md)
 - [365 · D35 尊重艺术，禁止为过去留分支](365-art.md)
 - [363 · 测试随行为退役，删除旧分段单测](363-retire-tests.md)

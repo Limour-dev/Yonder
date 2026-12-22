@@ -4,13 +4,13 @@ from io import BytesIO
 import shutil
 from unittest.mock import patch
 
-from tests.client import ClientCase
+from tests.client import SerialClientCase
 from yonder import __main__ as cli, rpc, sealed
-from yonder.common import digest, encode
+from yonder.common import MAX_REPLY, digest, encode
 from yonder.identity import Member
 
 
-class PrivateBodies(ClientCase):
+class PrivateBodies(SerialClientCase):
     def setUp(self):
         super().setUp()
         self.public = self.root / 'recipient.pub'
@@ -102,7 +102,9 @@ class PrivateBodies(ClientCase):
     def test_quoted_page_and_live_context_larger_than_one_encrypted_reply(self):
         remote = self.start_encrypted_guild()
         peer = remote('B', 'me')['member_id']
-        text = '\ufeff' + '字🌏\r\n' * 240000
+        # Each control character needs six bytes on the JSON wire.
+        text = '\ufeff字🌏\r\n' + '\x01' * (MAX_REPLY // 6) + '尾'
+        self.assertGreater(len(encode(text)), MAX_REPLY)
         original = remote('A', 'dm', peer, body=text.encode())
         room, mid = original['room_id'], original['message_id']
         reply = remote('B', 'send', room, '--reply-to', mid, body=b'answer')

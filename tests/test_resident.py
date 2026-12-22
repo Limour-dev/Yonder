@@ -1,7 +1,9 @@
 """Real runner processes, isolated loopback guild and fake Harness; no model calls."""
-from contextlib import closing, contextmanager
+from contextlib import chdir, closing, contextmanager, redirect_stdout
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from io import StringIO
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import shutil
@@ -19,9 +21,6 @@ from skills.yonder.scripts import resident, wake_if
 from skills.yonder.scripts.residency import settings
 
 
-CLI = [sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py', 'resident']
-
-
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
 class ResidentCLI(SerialClientCase):
     def init_resident(self, env, harness, owner, work):
@@ -36,6 +35,10 @@ class ResidentCLI(SerialClientCase):
     def client_output(self, args, paths, extra, *, overrides=None):
         env = resident.harness.environment(paths, extra) | (overrides or {})
         with patch.dict(os.environ, env, clear=True):
+            if args == settings.BUILTIN:
+                lobby = self.client_command('--brief', 'lobby', '--chat-limit', '0')
+                lobby.check_returncode()
+                return json.dumps(wake_if.wake_decision(json.loads(lobby.stdout))).encode()
             reply = self.client_command(*args[args.index('--full'):])
         reply.check_returncode()
         return reply.stdout
@@ -248,21 +251,40 @@ class InstalledResident(ResidentCLI):
         # Both Harnesses have to reach the same project concurrently, but only
         # authorized outputs go there. The appointment commands inherit their session.
         harness = self.root / 'pi'
-        harness.write_text(f'#!{sys.executable}\n' + '''import json, os, subprocess, sys, time
+        harness.write_text(f'#!{sys.executable} -IB\n' + '''import json, os, sys, time
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
-cmd = [sys.executable, '-I', '-B', Path(os.environ['SKILL']) / 'scripts/run.py', 'resident']
-assert json.loads(subprocess.check_output([*cmd, 'status']))['result'] == 'running'
-assert subprocess.call([*cmd, 'pause']) != 0
-assert subprocess.call([*cmd, 'schedule', '299']) != 0
-assert subprocess.call([*cmd, 'schedule', '3600']) != 0
-subprocess.run([*cmd, 'schedule', '900'], check=True)
-assert subprocess.call([*cmd, 'cancel'], env=dict(os.environ, YONDER_SESSION='stale')) != 0
+sys.path.insert(0, str(Path(os.environ['SKILL']) / 'scripts'))
+import resident
+
+def refused(*args):
+    try:
+        resident.main(args)
+    except SystemExit as exc:
+        assert exc.code
+    else:
+        raise AssertionError(args)
+
+with redirect_stdout(StringIO()) as out:
+    assert resident.run(['status']) == 0
+assert json.loads(out.getvalue())['result'] == 'running'
+refused('pause')
+refused('schedule', '299')
+refused('schedule', '3600')
+assert resident.run(['schedule', '900']) == 0
+session = os.environ['YONDER_SESSION']
+os.environ['YONDER_SESSION'] = 'stale'
+refused('cancel')
+os.environ['YONDER_SESSION'] = session
 who = Path(os.environ['YONDER_HOME']).name
 if who == 'B':
-    subprocess.run([*cmd, 'cancel'], check=True)
+    assert resident.run(['cancel']) == 0
 Path(who + '.out').touch()
+deadline = time.monotonic() + 5
 while not (Path('A.out').exists() and Path('B.out').exists()):
-    time.sleep(0.05)
+    assert time.monotonic() < deadline
+    time.sleep(.005)
 ''')
         harness.chmod(0o700)
         env = dict(os.environ, HOME=str(self.root), PATH=os.pathsep.join(['.', str(work), str(self.root), os.defpath]))
@@ -271,35 +293,49 @@ while not (Path('A.out').exists() and Path('B.out').exists()):
         self.cli('A', 'invite', self.root / 'invite')
         self.cli('B', 'join', 'two', self.root / 'invite')
 
-        def member(who):
-            return dict(env, YONDER_KEY=str(self.root / who / 'member.key'))
+        self.addCleanup(os.umask, os.umask(0o077))
+        self.enterContext(patch.object(resident, 'signal'))
+        self.enterContext(patch.object(resident.harness, 'client_output', self.client_output))
+        timer = self.enterContext(patch.object(resident.harness, 'time', wraps=time))
+        timer.sleep.side_effect = lambda delay: time.sleep(min(delay, .005))
 
-        def run(who, *args, ok=True):
-            proc = subprocess.run([*CLI, *args], env=member(who), cwd=work, text=True, capture_output=True, timeout=15)
-            self.assertEqual(proc.returncode == 0, ok, proc)
-            return proc.stdout.strip()
+        def run(who, *args):
+            member = dict(env, YONDER_KEY=str(self.root / who / 'member.key'))
+            with patch.dict(os.environ, member, clear=True), chdir(work), redirect_stdout(StringIO()) as out:
+                self.assertEqual(resident.run(list(map(str, args))), 0)
+            return out.getvalue().strip()
 
         def status(who):
             return json.loads(run(who, 'status'))
 
         for who in 'AB':
             me = self.cli(who, 'me')
+            if who == 'A':
+                credential = me['credential_id']
             owner = f"{me['guild_id']}:{me['member_id']}"
             run(who, 'init', '--workspace', work, '--owner', owner, '--harness', 'pi')
             run(who, 'resume')
-        with subprocess.Popen([*CLI, 'tick'], env=member('A'), cwd=work, stdout=subprocess.PIPE) as proc:
-            try:
-                self.assertEqual(run('B', 'tick'), 'ok')
-                self.assertEqual(proc.communicate(timeout=10)[0].strip(), b'ok')
-            finally:
-                if proc.poll() is None:
-                    proc.terminate()
+
+        def tick(who):
+            self.assertEqual(run(who, 'tick'), 'ok')
+
+        other = multiprocessing.get_context('fork').Process(target=tick, args=('A',))
+        other.start()
+        try:
+            tick('B')
+            other.join(10)
+            self.assertEqual(other.exitcode, 0)
+        finally:
+            if other.is_alive():
+                other.kill()
+                other.join()
+            other.close()
         a, b = status('A'), status('B')
         self.assertEqual((a['early'], b['early'], a['used'], b['used']), (1, 0, 1, 1))
         self.assertEqual({p: p.read_bytes() for p in work.iterdir() if p.suffix != '.out'}, original)
         run('A', 'pause')
         self.assertEqual(status('B'), b)
-        self.cli('A', 'rotate', '--credential-id', self.cli('A', 'me')['credential_id'])
+        self.cli('A', 'rotate', '--credential-id', credential)
         run('A', 'resume')
         self.assertEqual(status('A'), a)
         self.assertEqual(run('A', 'probe'), 'false')
@@ -311,8 +347,9 @@ while not (Path('A.out').exists() and Path('B.out').exists()):
         with db:
             db.execute('UPDATE clock SET started=0, due=0')
         run('A', 'check')  # Local validation is not authentication.
-        run('A', 'probe', ok=False)
-        run('A', 'tick', ok=False)
+        for action in ('probe', 'tick'):
+            with self.assertRaisesRegex(ValueError, 'owner mismatch'):
+                run('A', action)
         self.assertEqual(status('A')['used'], 1)
         self.assertEqual(status('B'), b)
 
