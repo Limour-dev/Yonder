@@ -62,6 +62,11 @@ def originals(action, page):
         query = {k: page[k] for k in ('article_id', 'paragraph') if k in page}
         yield page, action, query, 'article_id', 'body'
         return
+    if action in ('discussion', 'discussion-post'):
+        posts = [page['post']] if action == 'discussion-post' else [page['opening'], *page['items']]
+        for post in posts:
+            yield post, 'discussion-post', dict(post_id=post['post_id']), 'post_id', 'body'
+        return
     if action in ('question', 'read-answer'):
         yield page, 'question', dict(question_id=page['question_id']), 'question_id', 'body'
         for answer in [page.get('answer'), page.get('chosen'), *page.get('items', ())]:

@@ -906,7 +906,7 @@ CREATE TABLE discussion_posts (
     reply_to_id INTEGER,
     author INTEGER NOT NULL REFERENCES members(id),
     posted_at INTEGER NOT NULL,
-    body TEXT,
+    body_bytes INTEGER CHECK (body_bytes>0),
     cite_article_id INTEGER REFERENCES events(id),
     cite_post_id INTEGER REFERENCES discussion_posts(post_id),
     paragraph INTEGER CHECK (paragraph IS NULL OR (paragraph>0 AND withdrawn_id IS NULL)), -- v89: on topic's article
@@ -916,8 +916,8 @@ CREATE TABLE discussion_posts (
     CHECK ((reply_to_id IS NULL) = (post_id=discussion_id)),
     CHECK (reply_to_id IS NULL OR reply_to_id<post_id),
     CHECK (cite_post_id IS NULL OR cite_post_id<post_id),
-    CHECK ((withdrawn_id IS NULL AND body IS NOT NULL AND length(body)>0) OR
-           (withdrawn_id IS NOT NULL AND body IS NULL AND cite_article_id IS NULL AND cite_post_id IS NULL))
+    CHECK ((withdrawn_id IS NULL AND body_bytes IS NOT NULL) OR
+           (withdrawn_id IS NOT NULL AND body_bytes IS NULL AND cite_article_id IS NULL AND cite_post_id IS NULL))
 ) STRICT;
 
 -- Private subscriptions. A topic watch, like an article watch, ends on withdrawal

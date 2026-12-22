@@ -39,3 +39,24 @@ test('A long article is one Markdown document for both the author and a guest', 
   await open(path);
   await until(async () => (await evaluate(complete)).value);
 });
+
+test('Discussion posts and replies open as complete Markdown, together or separately', async t => {
+  const {cli, guild, login, click, check, evaluate} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['publish-article', '夜航'], '航线', 'A');
+  await login('A');
+  await click('#library');
+  await click('#articles .discuss');
+  for (const label of ['首帖', '回复']) {
+    await click('#reader .composePost');
+    await evaluate(`q('discussionBody').value = '~~~\\n' + '海🌏'.repeat(151000) + '${label}\\n~~~'`);
+    await click('#shareDiscussion');
+    await click('#discussionForm button[type=submit]');
+  }
+  await check(`[...q('discussionPosts').querySelectorAll('code')].map(n => n.textContent).join('') ===
+    '海🌏'.repeat(151000) + '首帖' + '海🌏'.repeat(151000) + '回复'`);
+  const {post_id} = cli(['search-discussions', '回复'], '', 'A').items[0];
+  await evaluate(`q('discussionId').value = '${post_id}'`);
+  await click('#findPost');
+  await check(`q('discussionPosts').querySelector('code').textContent === '海🌏'.repeat(151000) + '回复'`);
+});

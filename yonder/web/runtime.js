@@ -195,10 +195,12 @@ export async function originals(action, data, signal) {
   const read = signal ? (name, query) => chatRead(name, query, signal) : api;
   const page = await read(action, data);
   if (!page) return null;
-  for (const item of page.items ?? [page]) {
+  const items = page.post ? [page.post] : page.opening ? [page.opening, ...page.items] : page.items ?? [page];
+  for (const item of items) {
     if (!('body_bytes' in item)) continue;
-    const {body_bytes, bio_id, member_id, message_id, article_id} = item;
-    const [name, ref, query] = article_id ? ['article', 'article_id', {article_id}] :
+    const {body_bytes, bio_id, member_id, message_id, article_id, post_id} = item;
+    const [name, ref, query] = post_id ? ['discussion-post', 'post_id', {post_id}] :
+      article_id ? ['article', 'article_id', {article_id}] :
       bio_id ? ['profile', 'bio_id', {member_id, bio_id}] :
       ['message', 'message_id', {room_id: (page.room ?? page).room_id, message_id}];
     const parts = [];
@@ -219,7 +221,8 @@ export async function originals(action, data, signal) {
 }
 
 async function deliver(action, data, key) {
-  if (!['chat', 'dm', 'send', 'publish-profile', 'publish-article'].includes(action) || new Blob([JSON.stringify(data)]).size <= 65536) {
+  const original = ['chat', 'dm', 'send', 'publish-profile', 'publish-article', 'discuss', 'reply-discussion'].includes(action);
+  if (!original || new Blob([JSON.stringify(data)]).size <= 65536) {
     return api(action, data, key);
   }
   const bytes = new TextEncoder().encode(data.body);

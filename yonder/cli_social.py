@@ -343,7 +343,7 @@ def publishing(commands):
     mark = commands.add_parser('mark-discussion', help='acknowledge my notices through a reviewed post in this topic')
     mark.add_argument('discussion_id')
     mark.add_argument('post_id', help='pending post from discussion-unread; also confirms all earlier notices in this topic')
-    notice = ('Write your own text on UTF-8 stdin (up to 4096 characters). This post stays public to the guild '
+    notice = ('Send the entire post once on UTF-8 stdin. This post stays public to the guild '
               'even if the article is withdrawn. Reuse the same key and input only for a retry.')
     discuss = commands.add_parser('discuss', help='open a topic on a published article', description=notice,
                                   allow_abbrev=False)

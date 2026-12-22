@@ -103,8 +103,6 @@ def summary(action, result):
         terms['dispute'] = {k: v for k, v in terms['dispute'].items() if k.endswith(('_g', '_seconds'))}
         preview(result, 'criteria')
         omit_evidence(result)
-    elif action == 'discussion':
-        preview(result['opening'], 'body')  # Like the replies; discussion-post reads the full text.
     if isinstance(result.get('items'), list) and not result.get('auto_read'):
         page(result, 5, action)
     elif action == 'situation' and 'reviews' in result:

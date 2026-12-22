@@ -27,7 +27,7 @@ TEXT_EVENTS = {'messages': 'message_id', 'space_messages': 'message_id', 'space_
                'polls': 'poll_id', 'poll_votes': 'event_id', 'review_requests': 'request_id', 'review_endings': 'event_id',
                'space_windows': 'window_id', 'window_notes': 'note_id', 'space_work': 'work_id',
                'work_checkpoints': 'checkpoint_id', 'work_reviews': 'review_id', 'articles': 'article_id',
-               'questions': 'question_id', 'answers': 'answer_id'}
+               'questions': 'question_id', 'answers': 'answer_id', 'discussion_posts': 'post_id'}
 OPTIONAL_TEXT = {'poll_votes': 'reason', 'review_endings': 'report'}
 COVER = ('purpose', 'forwarding')
 MATERIAL = ('goal', 'progress', 'unverified', 'next_step', 'sources')
@@ -48,6 +48,9 @@ def v90_layout(target):
     for table, field in OPTIONAL_TEXT.items():
         original[table] = target[table].replace('body_bytes INTEGER CHECK (body_bytes>0)', f'{field} TEXT').replace(
             'body_bytes IS NOT NULL', f'{field} IS NOT NULL')
+    original['discussion_posts'] = target['discussion_posts'].replace(
+        'body_bytes INTEGER CHECK (body_bytes>0)', 'body TEXT').replace(
+        'body_bytes IS NOT NULL', 'body IS NOT NULL AND length(body)>0').replace('body_bytes IS NULL', 'body IS NULL')
     original['space_work'] = original['space_work'].replace(
         'note_bytes INTEGER CHECK (note_bytes>0)', 'note TEXT').replace('note_bytes IS NULL', 'note IS NULL')
     original['handoffs'] = target['handoffs'].replace(

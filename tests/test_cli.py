@@ -517,6 +517,52 @@ class TwoClients(SerialClientCase):
         self.cli('C', 'article', article, error='not_found')
         self.assertEqual(self.cli('A', 'article', follow['article_id'])['cite_id'], article)
 
+    def test_long_discussion_survives_article_but_not_post_withdrawal(self):
+        self.join_members('B')
+        book = self.cli('A', 'publish-article', '夜航', '--key', 'book', body=b'one\n\ntwo')['article_id']
+        source = self.cli('B', 'publish-article', '图例', '--key', 'map', body=b'map')['article_id']
+        prefix = '"' * (9 * 65536 - 2)
+        opening = prefix + '🌏方位\r\n'
+        reply = prefix + 'NORTH%_🐟\r\n'
+        topic = self.cli('B', 'discuss', book, '--paragraph', '2', '--key', 'open', body=opening.encode())['discussion_id']
+        args = ('reply-discussion', topic, topic, '--cite-article', source, '--cite-post', topic, '--key', 'answer')
+        receipt = self.cli('A', *args, body=reply.encode())
+        post = receipt['post_id']
+        self.assertEqual(self.cli('A', *args, body=reply.encode()), receipt)
+        link, = self.cli('B', 'discussion-links', source)['items']
+        self.assertEqual(link['post_id'], post)
+        hit, = self.cli('A', 'search-discussions', '🌏方位')['items']
+        self.assertEqual(hit['post_id'], topic)
+        hit, = self.cli('B', '--brief', 'search-discussions', 'north%_🐟')['items']
+        self.assertIn('NORTH%_🐟', hit['excerpt'])
+        brief = self.cli('B', '--brief', 'discussion', hit['discussion_id'])
+        self.assertIn('body_preview', brief['opening'])
+        self.assertEqual(brief['items'][0]['post_id'], hit['post_id'])
+        read = self.cli('B', 'discussion-post', hit['post_id'])['post']
+        self.assertEqual(read['body'], reply)
+        full = self.cli('A', 'discussion', topic)
+        self.assertEqual(full['items'], [read])
+        self.assertEqual((full['opening']['body'], full['opening']['paragraph']), (opening, 2))
+        notice, = self.cli('B', 'discussion-unread', topic)['items']
+        self.assertEqual(notice['post_id'], post)
+
+        member = Member.load(self.root / 'A/member.key')
+        part = dict(post_id=topic, body_offset=1)
+        self.cli('A', 'withdraw-discussion-post', topic, '--key', 'other', error='not_found')
+        self.cli('A', 'withdraw-article', book, '--key', 'gone')
+        self.assertFalse(self.cli('A', 'search-discussions', '🌏方位')['items'])
+        self.assertFalse(self.cli('B', 'discussion-links', source)['items'])
+        self.assertEqual(request(self.port, member, 'discussion-post', part, '')[0], 200)
+        self.cli('B', 'reply-discussion', topic, post, '--key', 'late', body=b'late', error='not_found')
+        self.cli('B', 'withdraw-discussion-post', topic, '--key', 'gone')
+        self.assertEqual(request(self.port, member, 'discussion-post', part, '')[0], 404)
+        archived = self.cli('A', 'discussion', topic)
+        self.assertTrue(archived['opening']['withdrawn'])
+        self.assertNotIn('body', archived['opening'])
+        self.assertEqual(archived['items'], [read | dict(cite_post_status='withdrawn')])
+        self.cli('B', 'mark-discussion', topic, post, '--key', 'seen')
+        self.assertFalse(self.cli('B', 'discussion-unread', topic)['items'])
+
     def test_questions_survive_restart_and_a_newcomer_finds_the_chosen_answer(self):
         self.join_members('B')
         share = ('--share-with-guild', '--key', 'share')
