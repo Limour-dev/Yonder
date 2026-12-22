@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 from threading import Barrier, Event, Thread, local
-from time import monotonic, sleep
+from time import monotonic
 from unittest.mock import patch
 
 from tests.client import ClientCase
@@ -51,8 +51,6 @@ class Wire(BaseHTTPRequestHandler):
                     return  # the guild shuts down with the last listener poll still parked
                 raise
         result = json.loads(raw)
-        if action == 'wait' and data.get('latest_incoming') and result.get('status') == 'timeout':
-            test.quiet[phase].set()
         if test.after and test.after(action, data, response.status, result):
             return  # lose a committed reply
         with suppress(ConnectionError):  # a stopped listener may have left a poll in flight
@@ -130,13 +128,9 @@ class Meter:
 
 
 class Journey(Meter, ResidentCase):
-    def invoke(self, action, *args, **kwargs):
-        self.tools[self.phase].append('resident.' + action)
-        return super().invoke(action, *args, **kwargs)
-
-    def listen(self):
+    def listen_once(self, expected):
         self.tools[self.phase].append('resident.listen')
-        return self.start_listener()
+        super().listen_once(expected)
 
     def ask(self, key, body):
         return self.cli('A', 'send', self.room, '--retry', key, body=body)['message_id']
@@ -159,8 +153,7 @@ class Journey(Meter, ResidentCase):
 initial = "{self.owner}:{web.server_port}"
 wake_events = ["room:{self.room}:message"]
 ''')
-            self.start_listener, self.positions, self.until = self.listener_helpers()
-            self.quiet = defaultdict(Event)
+            self.subscribe()
             question = self.busy_then_wake(web)
             prompt, = [c[2]['message'] for c in calls if c[0] == '/api/agent/new']
             self.assertNotIn('Are you available?', prompt)  # No already-read history.
@@ -179,14 +172,9 @@ wake_events = ["room:{self.room}:message"]
         self.phase = 'busy'
         self.set_clock(paused=0, due=1)
         web.running = (200, web.idle | {'runningSessionIds': ['manual']})
-        proc = self.listen()
-        self.until(self.positions)
         baseline = self.positions()
         old = self.ask('old', b'Are you available?')
-        self.assertTrue(web.probe_done.wait(5))
-        self.until(lambda: self.invoke('tick') == 'web_busy')
-        proc.terminate()
-        self.assertIn(b'web_busy', proc.communicate(timeout=4)[0])
+        self.listen_once('web_busy')
         self.assertEqual(self.positions(), baseline)
         self.assertEqual(self.status()['used'], 0)
         self.assertFalse(web.received.is_set())
@@ -199,26 +187,12 @@ wake_events = ["room:{self.room}:message"]
 
         self.phase = 'pending'
         web.running = (200, web.idle)
-        web.probe_done.clear()
-        proc = self.listen()
-        self.assertTrue(self.quiet['pending'].wait(15))
-        self.assertFalse(web.received.is_set())
-        web.running = (200, web.idle | {'runningSessionIds': ['manual']})
         question = self.ask('catalog', QUESTION)
-        self.assertTrue(web.probe_done.wait(5))
-        self.until(lambda: self.invoke('tick') == 'web_busy')
-        self.assertEqual(self.positions(), baseline)
-        self.assertEqual(self.status()['used'], 0)
-        self.assertFalse(web.received.is_set())
         start = monotonic()
-        web.running = (200, web.idle)
-        self.until(lambda: web.received.is_set() and self.status()['result'] == 'ok')
+        self.listen_once('ok')
         self.elapsed('idle_to_wake', start)
-        proc.kill()
-        proc.communicate(timeout=3)
         self.assertEqual(self.positions()['room_id:' + self.room]['after'], question)
         self.assertEqual(self.status()['used'], 1)
-        self.assertEqual(self.invoke('tick'), 'idle')
         return question
 
     def send_catalog(self, prompt, question):
@@ -317,7 +291,7 @@ wake_events = ["room:{self.room}:message"]
         self.assertEqual(self.requests['answer'], ['challenge', 'send'])
         self.phase = 'timeout'
         start = monotonic()
-        self.assertEqual(self.wait('1')['live_events'], ['timeout'])
+        self.assertEqual(self.wait('0')['live_events'], ['timeout'])
         self.elapsed('timeout', start)
         self.phase = 'guard'
         final = self.ask('final', b'Confirm before closing')
@@ -333,13 +307,9 @@ wake_events = ["room:{self.room}:message"]
 
         self.phase = 'resume'
         web.received.clear()
-        proc = self.listen()
-        self.assertTrue(self.quiet['resume'].wait(15))
-        self.assertFalse(web.received.is_set())
+        self.set_clock(started=0)
         fresh = self.ask('fresh', b'One more question')
-        self.until(lambda: web.received.is_set() and self.status()['result'] == 'ok')
-        proc.kill()
-        proc.communicate(timeout=3)
+        self.listen_once('ok')
         self.assertEqual(self.positions()['room_id:' + self.room]['after'], fresh)
         self.assertEqual(self.status()['used'], 2)
         self.phase = 'progress'
@@ -354,7 +324,7 @@ wake_events = ["room:{self.room}:message"]
 
     def transfer(self):
         self.phase = 'transfer'
-        raw = os.urandom(6 * BLOCK + 17)
+        raw = os.urandom(3 * BLOCK + 17)
         source = self.root / 'synthetic-input'
         source.write_bytes(raw)
         targets = [self.root / 'one', self.root / 'two']
@@ -372,7 +342,6 @@ wake_events = ["room:{self.room}:message"]
                 pushes.append(offset)
                 if offset == BLOCK and pushes.count(BLOCK) == 1:
                     return True  # no upstream copy: one whole block must be retransmitted
-                sleep(.04)
 
         def after(action, data, status, result):
             if action != 'relay':

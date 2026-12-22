@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 
-from tests.client import ClientCase
+from tests.client import SerialClientCase
 from yonder import server, store
 from yonder.genesis import initialize
 from yonder.store import DB_NAME
@@ -24,12 +24,14 @@ def serve_source():
     server.main()
 
 
-class RecoveryCase(ClientCase):
+class RecoveryCase(SerialClientCase):
     def boot(self):
         initialize(self.guild, 1000, clock=source_time)
         self.port = '0'  # allow offline key checks before starting a service
 
     def start_source(self, *options):
+        if sys.platform == 'linux':
+            return self.fork_server(serve_source, self.guild, *options)
         self.start_process('-c', 'from tests.test_recovery import serve_source; serve_source()',
                            'serve', self.guild, *options)
 

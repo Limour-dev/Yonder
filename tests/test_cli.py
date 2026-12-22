@@ -5,7 +5,7 @@ from http.client import HTTPConnection
 import json
 import time
 
-from tests.client import ClientCase
+from tests.client import ClientCase, SerialClientCase
 from yonder.common import encode
 from yonder.identity import Member
 from yonder.service import execute
@@ -105,7 +105,7 @@ class Web(ClientCase):
             self.assertEqual(self.http('/v1/me', headers=headers | {'Origin': bad}, data=b'{}')[0], 403)
 
 
-class TwoClients(ClientCase):
+class TwoClients(SerialClientCase):
     def join_members(self, *others):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         ids = {}
@@ -914,7 +914,7 @@ class TwoClients(ClientCase):
         self.check_funds(500, 1000, 500)
 
 
-class Recovery(ClientCase):
+class Recovery(SerialClientCase):
     """Also run against the container by python -m tests.compose_smoke."""
 
     def recreate(self):

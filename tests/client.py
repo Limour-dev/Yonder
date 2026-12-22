@@ -3,13 +3,18 @@
 from collections import defaultdict
 from dataclasses import asdict, dataclass
 from http.client import HTTPConnection
+from io import BytesIO, TextIOWrapper
 import json
+import multiprocessing
 import os
 from pathlib import Path
+from select import select
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from unittest.mock import patch
 
 
 class ClientCase(unittest.TestCase):
@@ -60,6 +65,9 @@ class ClientCase(unittest.TestCase):
             from yonder.common import iso_time
             from yonder.store import utc_now
             options += ('--outage-start', iso_time(utc_now()))
+        self.serve(guild, *options)
+
+    def serve(self, guild, *options):
         self.start_process('-m', 'yonder.server', 'serve', guild, *options)
 
     def start_process(self, *args):
@@ -122,6 +130,86 @@ class ClientCase(unittest.TestCase):
             return response.status, response.headers, response.read()
         finally:
             conn.close()
+
+
+class SerialClientCase(ClientCase):
+    """Reuse the CLI parser, not identities or responses. Only for serial calls: stdio is global."""
+    def setUp(self):
+        from yonder import __main__ as client
+        self.parser = client.build_parser()
+        super().setUp()
+
+    def serve(self, guild, *options):
+        # Each restart still gets a new process, writer, sockets and database connections.
+        if sys.platform != 'linux':
+            return super().serve(guild, *options)
+        from yonder import server
+        self.fork_server(server.main, guild, *options)
+
+    def fork_server(self, main, guild, *options, refused=None):
+        read, write = os.pipe()
+        with os.fdopen(read) as output:
+            argv = ['yonder.server', 'serve', str(guild), *map(str, options), '--port', '0']
+            with os.fdopen(write, 'w') as stream, patch.multiple(sys, argv=argv, stdout=stream,
+                                                                 stderr=refused or sys.stderr):
+                self.server = multiprocessing.get_context('fork').Process(target=main)
+                self.server.start()
+            self.assertTrue(select([output], [], [], 10)[0], 'service startup timed out')
+            line = output.readline()
+        if refused is not None:
+            self.assertFalse(line)
+        else:
+            self.port = line.strip().split(':')[-1]
+            self.assertTrue(self.port.isdigit())
+
+    def assert_serve_refused(self, directory, message, *options, code=1):
+        if sys.platform != 'linux':
+            return super().assert_serve_refused(directory, message, *options, code=code)
+        from yonder import server
+        with tempfile.TemporaryFile('w+') as errors:
+            self.fork_server(server.main, directory, *options, refused=errors)
+            self.server.join(10)
+            self.assertEqual(self.server.exitcode, code)
+            self.server.close()
+            self.server = None
+            errors.seek(0)
+            self.assertIn(message.decode(), errors.read())
+
+    def stop(self):
+        if self.server is None or isinstance(self.server, subprocess.Popen):
+            return super().stop()
+        self.server.kill()
+        self.server.join(10)
+        self.server.close()
+        self.server = None
+
+    def command(self, main, *args, body=b''):
+        stdin = TextIOWrapper(BytesIO(body))
+        stdout, stderr = TextIOWrapper(BytesIO()), TextIOWrapper(BytesIO())
+        argv = [main.__module__, *map(str, args)]
+        with patch.multiple(sys, argv=argv, stdin=stdin, stdout=stdout, stderr=stderr):
+            code = main()
+            stdout.flush()
+            stderr.flush()
+            return subprocess.CompletedProcess(argv, code or 0, stdout.buffer.getvalue(), stderr.buffer.getvalue())
+
+    def cli(self, who, *args, body=b'', error=None):
+        if threading.current_thread() != threading.main_thread() or (who == 'B' and os.getenv('YONDER_TEST_PYTHON')):
+            return super().cli(who, *args, body=body, error=error)
+        result = self.client_command('--port', self.port, '--home', self.root / who, *args, body=body)
+        return self.client_reply(result, error)
+
+    def client_command(self, *args, body=b''):
+        from yonder import __main__ as client
+        with patch.object(client, 'build_parser', lambda **kw: self.parser):
+            return self.command(client.main, *args, body=body)
+
+    def server_command(self, *args):
+        from yonder import server
+        return self.command(server.main, *args).stdout
+
+    def inspect(self, directory, *options):
+        return json.loads(self.server_command('inspect', directory, *options))
 
 
 @dataclass

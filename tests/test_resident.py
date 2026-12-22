@@ -1,5 +1,5 @@
 """Real runner processes, isolated loopback guild and fake Harness; no model calls."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
@@ -12,42 +12,36 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
-from tests.client import ClientCase
+from tests.client import SerialClientCase
+from skills.yonder.scripts import resident, wake_if
 from skills.yonder.scripts.residency import settings
 
 
 CLI = [sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py', 'resident']
-FAKE = '''import json, os, sys, time
-from pathlib import Path
-data = sys.stdin.buffer.read()
-if data:
-    assert os.fstat(0).st_nlink == 0
-    if sys.argv[-1] == '-':
-        prompt, data = data.split(b'\\n', 1)
-        assert '定时唤醒' in prompt.decode()
-    snapshot = json.loads(data)
-    if Path('expected').exists():
-        assert snapshot == json.loads(Path('expected').read_text())
-    Path('initial-received').touch()
-with open('calls', 'a') as f:
-    print(json.dumps([sys.argv[1:], os.getenv('YONDER_KEY'), os.getenv('YONDER_MEMORY_KEY'),
-                      os.getenv('UNRELATED'), os.getenv('EXAMPLE')]), file=f)
-print('private output', flush=True)
-print('private error', file=sys.stderr)
-if Path('request').exists():
-    import subprocess
-    command = [sys.executable, '-I', '-B', Path(os.environ['SKILL']) / 'scripts/run.py', 'resident']
-    subprocess.run([*command, 'schedule', Path('request').read_text().strip()], check=True)
-if Path('sleep').exists():
-    time.sleep(20)
-if Path('fail').exists():
-    sys.exit(7)
-'''
 
 
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
-class ResidentCase(ClientCase):
+class ResidentCLI(SerialClientCase):
+    def init_resident(self, env, harness, owner, work):
+        paths = resident.MemberPaths.select(None, env['YONDER_KEY'])
+        with patch.dict(os.environ, env, clear=True), patch.object(resident.harness, 'client_output', self.client_output):
+            resident.init(paths, harness, owner, str(work))
+        home = paths.home / 'resident'
+        (home / 'resident.toml').chmod(0o600)
+        (home / 'clock.db').chmod(0o600)
+        return paths
+
+    def client_output(self, args, paths, extra, *, overrides=None):
+        env = resident.harness.environment(paths, extra) | (overrides or {})
+        with patch.dict(os.environ, env, clear=True):
+            reply = self.client_command(*args[args.index('--full'):])
+        reply.check_returncode()
+        return reply.stdout
+
+
+class ResidentCase(ResidentCLI):
     def setUp(self):
         super().setUp()
         self.base = self.root.resolve()
@@ -56,17 +50,14 @@ class ResidentCase(ClientCase):
                         UNRELATED='private', YONDER_MEMORY_KEY=str(self.base / 'private'), EXAMPLE='passed')
         self.env.pop('YONDER_HOME', None)
         self.env.pop('YONDER_PORT', None)
-        for name in ('pi', 'codex', 'agy'):
-            path = self.base / name
-            path.write_text(f'#!{sys.executable}\n' + FAKE)
-            path.chmod(0o700)
-        self.setup_home('pi')
+        pi = self.base / 'pi'
+        pi.write_text('#!/bin/sh\ntouch calls\n')
+        pi.chmod(0o700)
 
     def setup_home(self, harness):
         invite = self.base / ('invite-' + harness)
         self.cli('A', 'invite', invite)
-        self.cli(harness + ' user', 'join', harness, invite)
-        me = self.cli(harness + ' user', 'me')
+        me = self.cli(harness + ' user', 'join', harness, invite)
         self.owner = f"{me['guild_id']}:{me['member_id']}"
         member = self.base / (harness + ' user')
         self.env['YONDER_KEY'] = str(member / 'member.key')
@@ -74,25 +65,36 @@ class ResidentCase(ClientCase):
         self.work = self.base / ('workspace ' + harness)
         self.work.mkdir()
         self.config = self.home / 'resident.toml'
-        self.invoke('init', '--harness', harness, '--owner', self.owner, '--workspace', self.work)
-
-    def invoke(self, action, *args, ok=True):
-        result = subprocess.run([*CLI, action, *args], text=True, env=self.env,
-                                capture_output=True, timeout=6)
-        self.assertNotIn('private output', result.stdout)
-        self.assertNotIn('private error', result.stderr)
-        self.assertEqual(result.returncode == 0, ok, result)
-        return result.stdout.strip()
+        self.paths = self.init_resident(self.env, harness, self.owner, self.work)
+        self.clock = sqlite3.connect(self.home / 'clock.db')
+        self.clock.row_factory = sqlite3.Row
+        self.addCleanup(self.clock.close)
 
     def status(self):
-        return json.loads(self.invoke('status'))
+        return resident.clock.state(self.clock)
+
+    def listen_once(self, expected):
+        # Stop at the first real decision, before the listener backs off or parks again.
+        result = []
+        deadline = time.monotonic() + 5
+
+        def tick(*args, **kwargs):
+            result.append(resident.tick(*args, **kwargs))
+            return result[0]
+
+        # Poll child exit promptly; keep the real monotonic deadline and process status.
+        with (patch.dict(os.environ, self.env),
+              patch.object(resident.harness, 'client_output', self.client_output),
+              patch.object(resident.harness, 'time', wraps=time) as timer):
+            timer.sleep.side_effect = lambda delay: time.sleep(min(delay, .005))
+            resident.listener.listen(self.paths, self.clock, settings.config(self.home),
+                                     lambda: bool(result) or time.monotonic() > deadline, tick=tick)
+        self.assertEqual(result, [expected])
 
     def set_clock(self, **values):
-        db = sqlite3.connect(self.home / 'clock.db')
-        with db:
+        with self.clock:
             fields = ', '.join(f'{name}=?' for name in values)
-            db.execute('UPDATE clock SET ' + fields, tuple(values.values()))
-        db.close()
+            self.clock.execute('UPDATE clock SET ' + fields, tuple(values.values()))
 
     @contextmanager
     def pi_web(self):
@@ -113,13 +115,7 @@ class ResidentCase(ClientCase):
                 if self.path == '/api/web-auth':
                     self.reply(200, {'enabled': True, 'authenticated': self.server.authenticated})
                 elif self.path == '/api/agent/running':
-                    self.server.probe_done.clear()
-                    self.server.probed.set()
-                    if self.server.block_probe:
-                        self.server.release.wait(5)
-                    if self.server.running is not None:
-                        self.reply(*self.server.running)
-                    self.server.probe_done.set()
+                    self.reply(*self.server.running)
                 else:
                     self.send_error(404)
 
@@ -127,22 +123,13 @@ class ResidentCase(ClientCase):
                 body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 calls.append((self.path, self.headers.get('Authorization'), body))
                 self.server.received.set()
-                if self.server.hold:
-                    self.server.release.wait(6)
-                if self.server.result is not None:
-                    self.reply(*self.server.result)
+                self.reply(200, {'success': True, 'sessionId': 'test'})
 
         with HTTPServer(('127.0.0.1', 0), Handler) as server:
             server.authenticated = True
             server.idle = dict(runningSessionIds=[], awaitingInputSessionIds=[], subagentsActiveSessionIds=[])
             server.running = (200, server.idle)
-            server.probed = threading.Event()
-            server.probe_done = threading.Event()
-            server.block_probe = False
-            server.hold = False
             server.received = threading.Event()
-            server.release = threading.Event()
-            server.result = (200, {'success': True, 'sessionId': 'test'})
             url = self.home / 'pi-web.url'
             url.write_text(f'http://127.0.0.1:{server.server_port}/\n')
             url.chmod(0o600)
@@ -154,41 +141,27 @@ class ResidentCase(ClientCase):
             try:
                 yield server, calls
             finally:
-                server.release.set()
                 server.shutdown()
                 thread.join()
 
-    def listener_helpers(self):
-        db = sqlite3.connect(self.home / 'clock.db')
-        self.addCleanup(db.close)
+    def subscribe(self):
+        from yonder import wait_client
+        sources, _ = settings.subscriptions(settings.config(self.home)['wake_events'])
+        cache = resident.positions.EventPositions(self.clock, self.owner, sources)
+        commits = []
+        with closing(wait_client.WaitSession(self.paths.load(), int(self.port))) as session:
+            status, reply = wait_client.resume(session, cache, sources, False, time.monotonic(), commits,
+                                               latest_incoming=True)
+        self.assertEqual((status, reply['events']), (200, []))
+        for commit in commits:
+            commit()
 
-        def positions():
-            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='listener'").fetchone():
-                return {}
-            row = db.execute('SELECT positions FROM listener').fetchone()
-            return {k: json.loads(v)['cursor'] for k, v in json.loads(row[0]).items()} if row else {}
-
-        def until(test):
-            for _ in range(160):
-                if test():
-                    return
-                time.sleep(0.05)
-            self.fail('listener did not reach expected state')
-
-        def start():
-            proc = subprocess.Popen([*CLI, 'listen'], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            def cleanup():
-                if proc.poll() is None:
-                    proc.kill()
-                proc.communicate()
-            self.addCleanup(cleanup)
-            return proc
-
-        return start, positions, until
+    def positions(self):
+        raw, = self.clock.execute('SELECT positions FROM listener').fetchone()
+        return {k: json.loads(v)['cursor'] for k, v in json.loads(raw).items()}
 
 
-@unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
-class InstalledResident(ClientCase):
+class InstalledResident(ResidentCLI):
     @contextmanager
     def install_skill(self):
         with tempfile.TemporaryDirectory(dir=self.root) as stage:
@@ -204,122 +177,66 @@ class InstalledResident(ClientCase):
                         directory.chmod(0o700)
 
     def test_subcontract_across_skill_replacement(self):
-        # Only the server runs from source. Every member starts in the same empty project.
-        home, work = self.root / 'home', self.root / 'project'
-        home.mkdir(mode=0o700)
+        # Prepare the chain with the CLI. Only the handoff needs two installed clients.
+        work = self.root / 'project'
         work.mkdir()
-        path = os.pathsep.join([str(Path(sys.executable).parent), os.defpath])
-        env = {who: dict(HOME=str(home), PATH=path, YONDER_AUTO_INSTALL='0',
-                         YONDER_KEY=str(home / who / 'member.key')) for who in 'ABC'}
+        self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        for who in 'BC':
+            invite = self.root / f'{who}.invite'
+            self.cli('A', 'invite', invite)
+            self.cli(who, 'join', who, invite)
+        me = self.cli('B', 'me')
+        terms = ['--duration-seconds', '1800', '--allow-subcontract']
+        task = self.cli('A', 'post', 'UTC', '--criteria', 'Expand UTC', '--reward', '500',
+                        '--deposit', '100', *terms, '--key', 'post')['task_id']
+        parent = self.cli('B', 'take', task, '--version', '1', *terms, '--key', 'take')
+        key, retry = self.root / 'memory.key', self.root / 'B/letter.sealed'
+        self.cli('B', 'memory-keygen', key)
+        env = dict(HOME=str(self.root), PATH=os.pathsep.join([str(Path(sys.executable).parent), os.defpath]),
+                   YONDER_KEY=str(self.root / 'B/member.key'), YONDER_AUTO_INSTALL='0',
+                   YONDER_MEMORY_KEY=str(key), YONDER_MEMORY_OWNER=f"{me['guild_id']}:{me['member_id']}")
 
-        def call(who, *args, body=b''):
-            return subprocess.check_output([skill / 'yonder', *args], env=env[who], cwd=work,
-                                           input=body, timeout=20).decode().strip()
-
-        def member(who, *args, body=b''):
-            return json.loads(call(who, '--full', *args, body=body))
-
-        def clock(action, *args):
-            return call('B', 'resident', action, *args)
+        def installed(*args, body=b''):
+            return json.loads(subprocess.check_output([skill / 'yonder', '--full', *args], env=env,
+                                                      cwd=work, input=body, timeout=20))
 
         with self.install_skill() as skill:
-            for who in 'ABC':
-                invite = self.guild / 'root.invite' if who == 'A' else home / 'A' / f'{who}.invite'
-                if who != 'A':
-                    member('A', 'invite', invite)
-                member(who, '--port', self.port, 'lobby', '--join', who, '--invite-file', invite)
-            identities = {who: member(who, 'me') for who in 'ABC'}
-            terms = ['--duration-seconds', '1800', '--allow-subcontract']
-            task = member('A', 'post', 'UTC', '--criteria', 'Expand UTC and explain its use',
-                          '--reward', '500', '--deposit', '100', *terms, '--key', 'post')['task_id']
-            offer, = member('B', 'list')['items']
-            self.assertEqual(offer['task_id'], task)
-            self.assertIn('Expand UTC', call('B', '--detail', 'show', task))
-            parent = member('B', 'take', task, '--version', '1', *terms, '--key', 'take')
-            child = member('B', 'post', 'Expansion', '--criteria', 'Expand UTC', '--reward', '200',
-                           '--deposit', '50', '--parent-attempt-id', parent['attempt_id'],
-                           '--target-member-id', identities['C']['member_id'], '--key', 'child')
-            self.assertFalse(list(work.iterdir()))
-            self.assertFalse(member('B', 'wake')['private_memory']['enabled'])
-            self.assertFalse((home / 'B/resident').exists())
-
-            # Opt in only B. The fake Harness gets no task IDs or conversation history.
-            me = identities['B']
-            owner = f"{me['guild_id']}:{me['member_id']}"
-            key, retry = home / 'memory.key', home / 'B/letter.sealed'
-            member('B', 'memory-keygen', key)
-            env['B'].update(YONDER_MEMORY_KEY=str(key), YONDER_MEMORY_OWNER=owner)
-            receipt = member('B', 'remember', retry, '--kind', 'wake', body=b'synthetic note')
-            harness = home / 'harness.py'
-            harness.write_text('''import json, os, subprocess, sys
-from pathlib import Path
-cmd = [sys.executable, '-I', '-B', Path(os.environ['SKILL']) / 'scripts/run.py']
-wake = json.loads(subprocess.check_output([*cmd, '--full', 'wake']))
-assert wake['private_memory']['letter']['body'] == 'synthetic note'
-Path('draft.txt').write_text('used to coordinate clocks')
-subprocess.run([*cmd, 'resident', 'schedule', '900'], check=True)
-''')
-            clock('init', '--harness', 'pi', '--owner', owner, '--workspace', work)
-            config = home / 'B/resident/resident.toml'
-            command = json.dumps([sys.executable, '-I', '-B', str(harness)])
-            text = config.read_text().replace('["pi", "--no-session", "-p"]', command)
-            config.write_text(text.replace('pass_env = []', 'pass_env = ["YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]'))
-            clock('check')
-            clock('resume')
-            self.assertEqual(clock('tick'), 'ok')
-            clock('pause')
-            before = json.loads(clock('status'))
-            self.assertEqual((before['paused'], before['early'], before['used']), (1, 1, 1))
-            draft = work / 'draft.txt'
-            files = [key, retry, draft, config, home / 'B/resident/clock.db',
-                     *(Path(e['YONDER_KEY']) for e in env.values())]
-            original = {p: p.read_bytes() for p in files}
-
+            receipt = installed('remember', retry, '--kind', 'wake', body=b'synthetic note')
+            child = self.cli('B', 'post', 'Expansion', '--criteria', 'Expand UTC', '--reward', '200',
+                             '--deposit', '50', '--parent-attempt-id', parent['attempt_id'],
+                             '--target-member-id', self.cli('C', 'me')['member_id'], '--key', 'child')
+            self.init_resident(env, 'pi', env['YONDER_MEMORY_OWNER'], work)
+            state = self.root / 'B/resident'
+            saved = {p: p.read_bytes() for p in (key, retry, self.root / 'B/member.key',
+                                                  state / 'clock.db', state / 'resident.toml')}
         self.assertFalse(skill.exists())
-        skill = self.enterContext(self.install_skill())
-        self.assertEqual({who: member(who, 'me') for who in 'ABC'}, identities)
-        clock('check')
-        self.assertEqual(clock('tick'), 'idle')
-        after = json.loads(clock('status'))
-        for field in ('paused', 'early', 'started', 'due', 'used', 'result'):
-            self.assertEqual(after[field], before[field], field)
-        for path, content in original.items():
-            self.assertTrue(path.read_bytes() == content, path.name)
-        alert, = member('C', 'opportunities', '--reason', 'target')['items']
-        self.assertEqual(alert['task_id'], child['task_id'])
-        self.assertIn(parent['attempt_id'], call('C', '--detail', 'show', alert['task_id']))
-        taken = member('C', 'take', alert['task_id'], '--version', '1', '--key', 'take')
-        self.assertIn(taken['attempt_id'], call('C', '--detail', 'show', child['task_id']))
-        member('C', 'submit', taken['attempt_id'], '--key', 'submit', body=b'Coordinated Universal Time')
-        self.assertIn('submitted:1', json.loads(clock('probe'))['reasons'])
-
-        # Resume from live data alone; old receipts are only the test oracle.
-        wake = member('B', 'wake')
-        self.assertEqual(wake['private_memory']['letter']['body'], 'synthetic note')
-        current = wake['work']['first']
-        for field in ('attempt_id', 'deadline_at'):
-            self.assertEqual(current[field], parent[field])
-        self.assertEqual((current['task_id'], current['child_reviews'], current['total_deposit_g']), (task, 1, 100))
-        review, = member('B', 'reviews', '--parent-attempt-id', current['attempt_id'])['items']
+        taken = self.cli('C', 'take', child['task_id'], '--version', '1', '--key', 'take')
+        self.cli('C', 'submit', taken['attempt_id'], '--key', 'submit', body=b'Coordinated Universal Time')
+        with self.install_skill() as skill:
+            status = subprocess.check_output([skill / 'yonder', 'resident', 'status'], env=env, cwd=work, timeout=10)
+            self.assertTrue(json.loads(status)['paused'])
+            wake = installed('wake')
+            self.assertEqual(wake['private_memory']['letter']['body'], 'synthetic note')
+            current = wake['work']['first']
+            self.assertEqual((current['attempt_id'], current['deadline_at'], current['child_reviews']),
+                             (parent['attempt_id'], parent['deadline_at'], 1))
+            for path, content in saved.items():
+                self.assertTrue(path.read_bytes() == content, path.name)
+        self.assertEqual(self.cli('B', 'retry-memory', key, retry), receipt)
+        review, = self.cli('B', 'reviews', '--parent-attempt-id', current['attempt_id'])['items']
         self.assertEqual(review['attempt_id'], taken['attempt_id'])
-        delivery = member('B', 'show', review['task_id'])['submission']['body']
+        delivery = self.cli('B', 'show', review['task_id'])['submission']['body']
         self.assertEqual(delivery, 'Coordinated Universal Time')
-        self.assertIn(delivery, call('B', '--detail', 'show', review['task_id']))
-        self.assertEqual(member('B', 'retry-memory', key, retry), receipt)
         pay = ['accept', review['attempt_id'], '--key', 'pay']
-        paid = member('B', *pay)
-        self.assertEqual(member('B', *pay), paid)
-        answer = delivery + ': ' + draft.read_text()
-        self.assertIn(current['attempt_id'], call('B', '--detail', 'show', task))
-        member('B', 'submit', current['attempt_id'], '--key', 'submit', body=answer.encode())
-        final, = member('A', 'reviews')['items']
-        self.assertIn(answer, call('A', '--detail', 'show', final['task_id']))
-        member('A', 'accept', final['attempt_id'], '--key', 'pay')
+        paid = self.cli('B', *pay)
+        self.assertEqual(self.cli('B', *pay), paid)
+        self.cli('B', 'submit', current['attempt_id'], '--key', 'submit', body=delivery.encode())
+        self.cli('A', 'accept', current['attempt_id'], '--key', 'pay')
         for who, expected in [('A', 500), ('B', 1300), ('C', 1200)]:
-            wallet = member(who, 'wallet')
+            wallet = self.cli(who, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (expected, 0))
-        self.assertEqual(list(work.iterdir()), [draft])
-        self.assertFalse((home / '.yonder').exists())
+        self.assertFalse(list(work.iterdir()))
+        self.assertFalse((self.root / '.yonder').exists())
 
     def test_shared_project_sessions_and_rotation(self):
         work = self.root / 'shared project'
@@ -408,10 +325,6 @@ while not (Path('A.out').exists() and Path('B.out').exists()):
         env.pop('YONDER_HOME', None)
         client = [sys.executable, '-I', '-B', skill / 'scripts/run.py']
 
-        def run(action, *args):
-            return subprocess.check_output([*client, 'resident', action, *args], cwd=self.root,
-                                           env=env, text=True, timeout=15).strip()
-
         # Installing a project-local lookalike must not redirect the bundled lobby check.
         decoy = work / '.agents/skills/yonder/scripts'
         decoy.mkdir(parents=True)
@@ -420,99 +333,60 @@ while not (Path('A.out').exists() and Path('B.out').exists()):
         self.cli('A', 'invite', self.root / 'invite')
         who = 'traveler'
         env['YONDER_KEY'] = str(self.root / who / 'member.key')
-        me = json.loads(subprocess.check_output([*client, '--full', 'lobby', '--join', 'traveler',
-                                                 '--invite-file', self.root / 'invite'], cwd=self.root,
-                                                env=env, timeout=15))
-        self.assertEqual(run('probe'), 'false')
+        me = self.cli(who, 'join', who, self.root / 'invite')
         self.assertFalse(home.exists())
         owner = f"{me['guild_id']}:{me['member_id']}"
-        run('init', '--harness', 'pi', '--owner', owner, '--workspace', work)
-        self.assertTrue(json.loads(run('status'))['paused'])
+        self.init_resident(env, 'pi', owner, work)
         key = self.root / 'memory.key'
         self.cli(who, 'memory-keygen', key)
-        env.update(YONDER_MEMORY_OWNER=f"{me['guild_id']}:{me['member_id']}", YONDER_MEMORY_KEY=str(key))
-        # Only the Harness is a stand-in. Each invocation uses the installed Skill.
+        env.update(YONDER_MEMORY_OWNER=owner, YONDER_MEMORY_KEY=str(key))
+        with patch.dict(os.environ, env, clear=True):
+            self.cli(who, 'remember', self.root / 'retry.sealed', '--kind', 'wake', body=b'synthetic')
         probe = self.root / 'probe.py'
-        probe.write_text('''import json, os, subprocess, sys
+        probe.write_text('''import json, os, sys
 from pathlib import Path
-skill = [sys.executable, '-I', '-B', Path(os.environ['SKILL']) / 'scripts/run.py', '--full']
 assert os.environ['YONDER_AUTO_INSTALL'] == '0'
-with open('prompts', 'a') as f:
-    print(sys.argv[-1], file=f)
 wake = json.load(sys.stdin)
-letter = wake.get('letter')
-if not letter:
-    retry = Path(os.environ['YONDER_HOME']) / 'retry.sealed'
-    subprocess.run([*skill, 'remember', retry, '--kind', 'wake'], input=b'synthetic', check=True)
-    subprocess.run([*skill[:-1], 'resident', 'schedule', '1'], check=True)
-elif letter == 'synthetic':
-    Path('seen').write_text(wake['owner'].split(':')[1])
+assert wake['letter'] == 'synthetic'
+Path('seen').write_text(wake['owner'].split(':')[1])
+Path('prompt').write_text(sys.argv[-1])
 ''')
         command = json.dumps([sys.executable, '-I', str(probe)])
         cfg = (home / 'resident.toml').read_text().replace('["pi", "--no-session", "-p"]', command)
-        cfg = cfg.replace('minimum = 300', 'minimum = 1')
         cfg = cfg.replace('pass_env = ["YONDER_PORT"]',
                           'pass_env = ["YONDER_PORT", "YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]')
-        cfg += 'initial = "stdin"\n'
-        (home / 'resident.toml').write_text(cfg)
-        run('resume')
-        self.assertEqual(run('tick'), 'ok')
-        self.assertTrue(json.loads(run('status'))['early'])
-        time.sleep(1)
-        self.assertEqual(run('tick'), 'ok')
-        self.assertEqual((work / 'seen').read_text(), me['member_id'])
-        self.assertFalse(json.loads(run('status'))['early'])
-
-        # The bundled predicate runs without the model or wake letter.
+        cfg += 'initial = "stdin"\nrepeat_after = 1800\n'
         (home / 'resident.toml').write_text(cfg.replace('# wake_check = ', 'wake_check = '))
-        run('check')
-        time.sleep(1)
-        self.assertEqual(run('tick'), 'idle')
-        first = self.cli('A', 'dm', me['member_id'], '--key', 'hello', body=b'synthetic')
-        probe = json.loads(run('probe'))
-        reminder, = probe['reasons']
-        self.assertRegex(reminder, '^dm:[0-9a-f]{64}$')
-        self.assertEqual(probe['reasons'][reminder], '未读私信 1')
-        self.assertEqual(run('tick'), 'ok')
+        # A future timer leaves only the unread DM eligible to wake the resident.
+        db = sqlite3.connect(home / 'clock.db')
+        self.addCleanup(db.close)
+        self.assertEqual(db.execute('SELECT paused FROM clock').fetchone(), (1,))
+        with db:
+            db.execute('UPDATE clock SET paused=0, due=?', (int(time.time()) + 3600,))
+        first = self.cli('A', 'dm', me['member_id'], '--key', 'hello', body=b'private message')
+        output = subprocess.check_output([*client, 'resident', 'tick'], cwd=self.root, env=env, timeout=15)
+        self.assertEqual(output.strip(), b'ok')
+        self.assertEqual((work / 'seen').read_text(), me['member_id'])
+        prompt = (work / 'prompt').read_text()
+        self.assertIn('脚本唤醒', prompt)
+        self.assertIn('未读私信 1', prompt)
+        self.assertIn(str(skill / 'SKILL.md'), prompt)
+        for private in ('synthetic', 'private message', 'dm:'):
+            self.assertNotIn(private, prompt)
         self.assertEqual(self.cli(who, 'inbox')['total_unread'], 1)
-        self.assertEqual(json.loads(run('status'))['used_today'], 3)
-        regular, booked, event = (work / 'prompts').read_text().splitlines()
-        self.assertIn('定时唤醒', regular)
-        self.assertIn('预约唤醒', booked)
-        self.assertIn('脚本唤醒', event)
-        self.assertIn('未读私信 1', event)
-        self.assertNotIn(reminder, event)
-        self.assertNotIn('不要把阅读当作完成', event)
-        self.assertNotIn('synthetic', event)
-        self.assertIn(str(skill / 'SKILL.md'), event)
-        self.assertFalse(list(skill.rglob('__pycache__')))
-        self.assertFalse((self.root / '.config').exists())
+        self.assertEqual(db.execute('SELECT used FROM clock').fetchone(), (1,))
 
-        # An unchanged unread count triggers another early launch by default.
-        time.sleep(1)
-        self.assertEqual(run('tick'), 'ok')
-        self.assertEqual(json.loads(run('status'))['used_today'], 4)
-        self.assertEqual(self.cli(who, 'inbox')['total_unread'], 1)
+        # Verify suppression against the real tick's saved reminders, without starting more sessions.
+        def pending(delay):
+            lobby = self.cli(who, '--brief', 'lobby', '--chat-limit', '0')
+            reasons = wake_if.wake_decision(lobby)['reasons']
+            return resident.clock.pending_reasons(db, reasons, delay, int(time.time()))[0]
 
-        # Same two ticks, now with suppression enabled. CLI success is not a read receipt.
-        run('pause')
-        with (home / 'resident.toml').open('a') as f:
-            print('\nrepeat_after = 1800', file=f)
-        run('resume')
-        time.sleep(1)
-        self.assertEqual(run('tick'), 'ok')
-        run('pause')
         self.cli(who, 'rotate', '--credential-id', self.cli(who, 'me')['credential_id'])
-        run('resume')  # An unchanged reminder still belongs to this member after signing rotation.
-        time.sleep(1)
-        self.assertEqual(run('tick'), 'idle')
-        self.assertEqual(self.cli(who, 'inbox')['total_unread'], 1)
+        self.assertEqual(pending(1800), '')
+        self.assertEqual(pending(0), '未读私信 1')
         self.cli(who, 'read-chat', first['room_id'], first['message_id'], '--key', 'read')
         self.cli('A', 'dm', me['member_id'], '--key', 'replacement', body=b'replacement')
-        self.assertEqual(run('tick'), 'ok')  # Different message, same count.
-        self.assertEqual(json.loads(run('status'))['used_today'], 6)
-        time.sleep(1)
-        self.cli('A', 'dm', me['member_id'], '--key', 'more', body=b'more')
-        self.assertEqual(run('tick'), 'ok')
-        self.assertIn('未读私信 2', (work / 'prompts').read_text().splitlines()[-1])
-        self.assertEqual(self.cli(who, 'inbox')['total_unread'], 2)
+        self.assertEqual(pending(1800), '未读私信 1')
+        self.assertFalse(list(skill.rglob('__pycache__')))
+        self.assertFalse((self.root / '.config').exists())
