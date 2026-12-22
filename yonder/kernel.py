@@ -1,11 +1,13 @@
 """One authenticated snapshot or one atomic event, independent of business actions."""
 
+from contextlib import ExitStack
 from dataclasses import dataclass
 import json
 import sqlite3
 
+from . import originals
 from .codes import ACTION
-from .common import WRITES, encode, epoch_ms, wire_ids
+from .common import LETTERS, WRITES, encode, epoch_ms, wire_ids
 from .outages import project
 from .store import INCOME_POLICY, Problem, connect, request_digest, uid
 
@@ -37,7 +39,16 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, access,
         origin = dict(node_id=guild['node_id'], guild_id=guild['guild_id'], currency='G',
                       policy=f'income-test-v{INCOME_POLICY}')
         if writing:
-            result = _record(call, origin, access, write)
+            with ExitStack() as stack:
+                if action in LETTERS and isinstance(data['body'], dict):
+                    expected = data['body']['sha256']
+                    offset = originals.receive(directory, call, stack)
+                    if offset is not None:
+                        return {'body_offset': offset}
+                    request_hash = originals.verified_digest(data, expected)
+                else:
+                    request_hash = request_digest(data)
+                result = _record(call, origin, access, write, request_hash)
         else:
             result = origin | read(call)
             if not transient:
@@ -45,9 +56,8 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, access,
     return wire_ids(result, action)
 
 
-def _record(call, origin, access, write):
+def _record(call, origin, access, write, request_hash):
     db, now = call.db, call.now
-    request_hash = request_digest(call.data)
     scope = (call.actor, ACTION[call.action], call.key)
     prior = db.execute('''SELECT request_hash,result FROM events
                           WHERE actor=? AND action=? AND request_key=?''', scope).fetchone()

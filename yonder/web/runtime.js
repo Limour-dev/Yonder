@@ -122,7 +122,11 @@ export async function chatRead(action, data, lifetime) {
 async function api(action, data = {}, key) {
   const op = active;
   const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);
-  const {response, result} = await session.request(action, data, key, signal);
+  let {response, result} = await session.request(action, data, key, signal);
+  if (response.status === 429 && data.body?.part) {
+    await new Promise(resolve => setTimeout(resolve, 250));
+    ({response, result} = await session.request(action, data, key, signal));
+  }
   // Even a response already buffered when navigation cancelled cannot mutate the next view or pending write.
   signal.throwIfAborted();
   if (response.status === 429) throw Error('请求过于频繁，请稍后原样重试');
@@ -185,11 +189,30 @@ export function snoozeForm(action, target, refresh) {
   return form;
 }
 
+async function deliver(action, data, key) {
+  if (!['chat', 'dm', 'send'].includes(action) || new Blob([JSON.stringify(data)]).size <= 65536) {
+    return api(action, data, key);
+  }
+  const bytes = new TextEncoder().encode(data.body);
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  const sha256 = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+  let offset = 0;
+  while (true) {
+    const part = btoa(String.fromCharCode(...bytes.subarray(offset, offset + 45 * 1024)));
+    const result = await api(action, {...data, body: {bytes: bytes.length, sha256, offset, part}}, key);
+    if (result.event_id) return result;
+    const next = result.body_offset;
+    if (!Number.isInteger(next) || next <= offset || next >= bytes.length) throw Error('发送中断');
+    offset = next;
+    $('progress').textContent = `正在发送信件 · ${Math.floor(100 * offset / bytes.length)}%`;
+  }
+}
+
 function write(action, data, done, key = crypto.randomUUID()) {
   lock();
   pages.clear();
   pending = async () => {
-    const receipt = await api(action, data, key);
+    const receipt = await deliver(action, data, key);
     pending = null;
     try {
       return await done(receipt);

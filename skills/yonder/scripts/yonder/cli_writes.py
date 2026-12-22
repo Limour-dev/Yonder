@@ -1,11 +1,15 @@
 """Local write intents. Persist before dispatch; never persist bodies or receipts."""
+from base64 import b64encode
+from codecs import getincrementaldecoder
 import hashlib
 from http.client import HTTPException
 import secrets
+from io import BytesIO
+from time import sleep
 
 from .brief import private_database
 from .cli_request import InvalidRequest
-from .common import MAX_BODY, encode, valid_id
+from .common import LETTERS, MAX_BODY, encode, valid_id
 
 
 CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.sqlite3; verify any receipt before retrying')
@@ -125,19 +129,61 @@ def reserve(path, scope, action, data, intent, missing):
         return token, data | {k: guards[k] for k in missing}, bool(row)
 
 
-def deliver(send, member, action, data, key):
-    # Count the final JSON, including escaped text, expanded references and observed versions.
-    if 'body' in data and len(encode(data)) > MAX_BODY:
-        raise InvalidRequest('invalid_size', 'JSON exceeds one request; nothing sent')
-    return send(member, action, data, key)
+def spool(source, first, stream):
+    """Bind a pipe to one retry intent before sending anything, even across UTF-8 boundaries."""
+    decoder = getincrementaldecoder('utf-8')()
+    digest = hashlib.sha256()
+    nonblank = False
+    raw = first
+    try:
+        while raw:
+            text = decoder.decode(raw)
+            if '\x00' in text:
+                raise ValueError
+            nonblank = nonblank or bool(text.strip())
+            digest.update(raw)
+            source.write(raw)
+            raw = stream.read(MAX_BODY)
+        decoder.decode(b'', final=True)
+        if not nonblank:
+            raise ValueError
+    except ValueError:
+        raise InvalidRequest('invalid_text', 'expected nonblank UTF-8 without NUL; nothing sent') from None
+    return dict(bytes=source.tell(), sha256=digest.hexdigest())
 
 
-def submit(home, scope, send, member, action, data, key, after_output):
+def deliver(send, member, action, data, key, source=None):
+    if source is None:
+        if 'body' not in data or len(encode(data)) <= MAX_BODY:
+            return send(member, action, data, key)
+        if action not in LETTERS:
+            raise InvalidRequest('invalid_size', 'JSON exceeds one request; nothing sent')
+        raw = data['body'].encode()
+        source = BytesIO(raw)
+        data = data | {'body': dict(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest())}
+    offset = 0
+    while True:
+        source.seek(offset)
+        part = b64encode(source.read(45 * 1024)).decode()
+        payload = data | {'body': data['body'] | dict(offset=offset, part=part)}
+        status, result = send(member, action, payload, key)
+        if status == 429:
+            sleep(0.25)
+            status, result = send(member, action, payload, key)
+        if status != 200 or 'body_offset' not in result:
+            return status, result
+        next_offset = result['body_offset']
+        if type(next_offset) is not int or not offset < next_offset < data['body']['bytes']:
+            raise ValueError('interrupted upload; retry original input')
+        offset = next_offset
+
+
+def submit(home, scope, send, member, action, data, key, after_output, source=None):
     missing = [k for k in GUARDS if k in data and data[k] is None]
     if key is not None:
         if missing:
             raise InvalidRequest('missing_version', 'supply the original version fields with an explicit --retry')
-        return deliver(send, member, action, data, key)
+        return deliver(send, member, action, data, key, source)
 
     path = home / 'writes.sqlite3'
     intent = index(scope, action, data)
@@ -152,7 +198,7 @@ def submit(home, scope, send, member, action, data, key, after_output):
                        (intent, token, not exclusive))
 
     try:
-        status, result = deliver(send, member, action, payload, token)
+        status, result = deliver(send, member, action, payload, token, source)
     except InvalidRequest:
         clear(exclusive=True)
         raise

@@ -232,7 +232,7 @@ CALLERS = {
     'yonder/guest_library.py': {'yonder/library.py'},
     'yonder/discussion_inbox.py': {'yonder/library.py'},
     'yonder/attempts.py': {'tests/test_transactions.py', 'yonder/board.py', 'yonder/social.py', 'tests/test_members.py'},
-    'yonder/originals.py': {'yonder/social.py', 'yonder/spaces.py', 'yonder/client_rpc.py'},
+    'yonder/originals.py': {'yonder/social.py', 'yonder/spaces.py', 'yonder/cli_writes.py', 'yonder/client_rpc.py', 'yonder/upgrade.py'},
     'yonder/social.py': {'tests/test_members.py', 'yonder/presence.py', 'yonder/wait_sources.py', 'yonder/spaces.py', 'yonder/polls.py',
                          'yonder/handoffs.py', 'yonder/peer_review.py'},
     'yonder/spaces.py': {'tests/test_members.py', 'tests/test_service.py', 'yonder/experiments.py', 'yonder/polls.py', 'yonder/windows.py', 'yonder/work_items.py',

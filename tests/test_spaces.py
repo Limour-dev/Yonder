@@ -1,5 +1,8 @@
 """Space membership, discussion and voting boundaries."""
 
+from base64 import b64encode
+from hashlib import sha256
+
 from tests.guild import GuildTest
 
 
@@ -782,6 +785,23 @@ class Spaces(SpaceTest):
             self.assertEqual(item['poll_id'], group['poll_id'])
         self.reject('not_found', self.c, 'my-polls', pending | dict(before=ids[0]))
 
+    def test_incoming_letter_is_bound_to_the_sender_and_audience_at_commit(self):
+        raw = '夜航🌏'.encode()
+
+        def send(actor, version, start, part):
+            body = dict(sha256=sha256(raw).hexdigest(), bytes=len(raw), offset=start, part=b64encode(part).decode())
+            return actor, 'send-space', self.ref | dict(version=version, body=body)
+
+        self.call(*send(self.b, 1, 0, raw[:4]))
+        self.call(self.a, 'decide-space', self.offer(self.aid) | dict(response='accept'))
+        self.assertEqual(self.call(*send(self.a, 1, 4, raw[4:])), {'body_offset': 0})
+        self.assertEqual(self.call(*send(self.b, 2, 4, raw[4:])), {'body_offset': 0})
+        self.reject('space_changed', *send(self.b, 1, 4, raw[4:]))
+        self.call(*send(self.a, 2, 0, raw[:4]))
+        self.call(self.a, 'leave-space', self.ref | dict(version=2))
+        self.reject('not_found', *send(self.a, 2, 4, raw[4:]))
+        self.assertFalse(self.call(self.b, 'space-messages', self.ref | dict(before=0))['items'])
+
     def test_discussion_rejoin_resets_history_even_for_own_messages_and_replies(self):
         page = self.ref | dict(before=0)
         old = self.call(self.b, 'send-space', self.ref | dict(version=1, body='old'))['message_id']
@@ -791,7 +811,6 @@ class Spaces(SpaceTest):
             self.reject('not_found', actor, 'space-message', self.ref | dict(message_id=old))
             self.reject('not_found', actor, 'send-space', self.ref | dict(version=1, body='outside'))
         self.call(self.a, 'decide-space', offer | dict(response='accept'))
-        self.reject('space_changed', self.b, 'send-space', self.ref | dict(version=1, body='draft'), 'stale')
         note = self.ref | dict(version=2, body='新🌏' * 160000, reply_to_id=old)
         reply = self.call(self.b, 'send-space', note, 'reply')['message_id']
         item, = self.call(self.a, 'space-messages', page)['items']

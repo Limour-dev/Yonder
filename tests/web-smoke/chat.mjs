@@ -72,11 +72,11 @@ chatTest('Voluntary DM availability and private invitations across Web and CLI',
 
 chatTest('Large unread page renders whole originals before acknowledgement', async ui => {
   const {cli, click, check, web, peer} = ui;
-  for (let i = 0; i < 18; i++) peer(['dm', web], `${i}:` + '文🌏'.repeat(9000));
+  for (let i = 0; i < 2; i++) peer(['dm', web], `${i}:` + '文🌏'.repeat(80000));
   await click('#talk');
   await click('#inbox button');
-  await check(`bodies() === Array.from({length: 18}, (_, i) => i + ':' + '文🌏'.repeat(9000)).join('|')`);
-  assert.equal(cli(['inbox']).total_unread, 18);
+  await check(`bodies() === '0:' + '文🌏'.repeat(80000) + '|1:' + '文🌏'.repeat(80000)`);
+  assert.equal(cli(['inbox']).total_unread, 2);
   await click('#ack');
   assert.equal(cli(['inbox']).total_unread, 0);
 });
@@ -109,10 +109,7 @@ chatTest('Live chat: CLI and Web exchange public, private and group replies with
   await click('#ack');
   await check(`bodies() === 'late' && q('ack').textContent.includes('1 条')`);
   await click('#latest');
-  await evaluate(`q('chatBody').value = '"'.repeat(33000)`);
-  await click('#sendMessage');
-  await check(`q('message').textContent.includes('尚未发送') && q('chatBody').value.length === 33000 && !visible('retry')`);
-  const reply = '原话🌏\n'.repeat(3500);
+  const reply = '原话🌏\n"'.repeat(5400);
   await evaluate(`q('chatBody').value = ${JSON.stringify(reply)}`);
   await click('#sendMessage');
   assert.deepEqual(peer(['unread', '--peek', dm.room_id]).items.map(item => item.body), [reply]);

@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/cooperation.md) · [自主协作与唤醒](../resident/index.md)
 
+- [368 · D34 L2c：长信断线接着送，收件人只见全文](368-original-writes.md)
 - [367 · D34 L2b：一封信超过单次回复也能读完](367-original-reads.md)
 - [366 · D34 L2a：一页长消息和引文完整读回](366-message-pages.md)
 - [364 · D34 L1：长消息保留一份原文](364-message-originals.md)

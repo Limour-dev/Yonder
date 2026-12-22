@@ -1,4 +1,6 @@
 """Isolated CLI/Skill handoffs and process-local wait sessions."""
+from base64 import b64encode
+from hashlib import sha256
 from contextlib import closing
 from http.client import IncompleteRead, RemoteDisconnected
 import json
@@ -18,7 +20,6 @@ from yonder import client_rpc, wait_client
 from yonder.__main__ import build_parser, run
 from yonder.common import WRITES
 from yonder.identity import Member
-from yonder.service import execute
 from yonder.transport import TransportError, parse_origin, request
 from yonder.wait_client import WaitSession
 
@@ -64,9 +65,8 @@ class Waiting(ClientCase):
 
     def test_unread_rechecks_credential_mid_letter_before_marking_any(self):
         me = self.cli('B', 'me')
-        sender = Member.load(self.root / 'C/member.key')
         body = '🌏' * 300000
-        execute(self.guild, sender.handle, 'send', dict(room_id=self.room, body=body), 'mail')
+        self.cli('C', 'send', self.room, body=body.encode())
 
         def rotate_midway(port, member, action, data, *args, **kwargs):
             reply = request(port, member, action, data, *args, **kwargs)
@@ -118,7 +118,7 @@ class Waiting(ClientCase):
 
     def test_skill_returns_whole_group_message_and_batch_preserves_originals(self):
         group = self.cli('C', 'group', 'table', self.B, self.cli('A', 'me')['member_id'])['room_id']
-        body = 'x' * 991 + '原话🌏\r\n' + 'y' * 34000 + 'ending'
+        body = 'x' * 65534 + '原话🌏\r\n' + 'y' * 34000 + 'ending'
         batch = [dict(action='chat', body='公' * 1001), dict(action='send', room_id=group, body=body)]
         public, sent = self.cli('C', 'batch', body=json.dumps(batch).encode())['items']
         message, = self.cli('B', 'messages')['items']
@@ -365,6 +365,33 @@ class Waiting(ClientCase):
             self.assertNotIn('pending_dms', self.cli('B', 'wake')['chat'])
             self.assertNotIn(b'private-', (self.root / 'B/progress.sqlite3').read_bytes())
 
+    def test_interrupted_reply_resumes_after_restart_and_marks_only_on_commit(self):
+        incoming = self.cli('C', 'send', self.room, body=b'question')['message_id']
+        raw = ('月光\r\n🌏' * 13000).encode()
+        data = dict(room_id=self.room, message_ids=[incoming], reply_to_id=incoming)
+        sender = Member.load(self.root / 'B/member.key')
+
+        def send(key, start, part):
+            body = dict(bytes=len(raw), sha256=sha256(raw).hexdigest(), offset=start, part=b64encode(part).decode())
+            return request(self.port, sender, 'send', data | dict(body=body), key)
+
+        send('abandoned', 0, raw[:100])
+        stale, = (self.guild / 'incoming').iterdir()
+        os.utime(stale, (1, 1))
+        send('reply', 0, raw[:40000])
+        send('reply', 40000, raw[40000:80000])
+        self.stop()
+        self.start(self.guild)
+        self.assertFalse(stale.exists())
+        self.assertEqual(send('reply', 0, raw[:10]), (200, {'body_offset': 80000}))
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
+        self.assertEqual(self.cli('C', 'inbox')['total_unread'], 1)
+        self.cli('B', 'send', self.room, '--reply-to', incoming, '--read-through', incoming, '--retry', 'reply', body=raw)
+        self.assertFalse(list((self.guild / 'incoming').iterdir()))
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 0)
+        _, reply = self.cli('C', 'unread', self.room)['items']
+        self.assertEqual(reply['body'].encode(), raw)
+
     def test_reply_and_ack_exact_prefix_atomic_and_retry_safe(self):
         poll = ('wait', '--room', self.room, '--timeout', '0')
         self.cli('B', *poll)
@@ -384,9 +411,7 @@ class Waiting(ClientCase):
                  '--retry', 'invalid', body=b'fail', error='not_found')
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
         args = ('send', self.room, '--reply-to', first, '--read-through', first, '--retry', 'answer')
-        body = (' ' + '答🌏\r\n' * 4000 + '尾\n').encode()
-        for excess in (b'x' * 65537, b'"' * 33000):
-            self.cli('B', *args, body=excess, error='invalid_size')
+        body = (' ' + '答🌏\r\n' * 14000 + '尾\n').encode()
         result = self.cli('B', *args, body=body)
         self.assertEqual(result['read_seq'], 2)
         self.cli('B', *args, body=body + b'!', error='idempotency_conflict')

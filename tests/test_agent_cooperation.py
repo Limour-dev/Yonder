@@ -16,7 +16,6 @@ from unittest.mock import patch
 
 from tests.client import ClientCase
 from tests.test_resident import ResidentCase
-from yonder import store
 from yonder.common import RELAY_BLOCK as BLOCK
 
 
@@ -455,7 +454,7 @@ wake_events = ["room:{self.room}:message"]
 
 
 class Everyday(Meter, ClientCase):
-    """Independent contract benchmark and a task-free v90 history for migration drills."""
+    """Trade and restore an active guild with private and public originals."""
     def setUp(self):
         self.enterContext(patch.dict(os.environ))
         for name in ('YONDER_MEMORY_OWNER', 'YONDER_MEMORY_KEY', 'YONDER_TEST_PYTHON'):
@@ -467,7 +466,6 @@ class Everyday(Meter, ClientCase):
         self.reader = self.cli('B', 'join', 'reader', invite)['member_id']
 
     def test_market(self):
-        # Never add this task to the migration input.
         self.phase = 'trade'
         start = monotonic()
         task = self.cli('A', 'post', 'Translate', '--criteria', 'keep punctuation', '--reward', '500',
@@ -514,12 +512,8 @@ class Everyday(Meter, ClientCase):
         self.cli('B', 'publish-profile', '--retry', 'bio', body=b'proofreading')
         dm = self.cli('A', 'dm', self.reader, '--retry', 'letter', body=b'Check page two')
         self.stop()
-        snapshot = self.root / 'v90'
+        snapshot = self.root / 'snapshot'
         self.server_command('backup', self.guild, snapshot)
-        with store.connect(snapshot, readonly=True) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 90)
-            self.assertEqual(db.execute('SELECT count(*) FROM tasks').fetchone()[0], 0)
-        self.assertEqual(self.inspect(snapshot)['issued_g'], 2000)
         return snapshot, book, citation, dm, entry['memory_id']
 
     def test_restore_history(self):

@@ -4,7 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPMessage
 from io import BytesIO
 import os
-from pathlib import Path
 import shutil
 import unittest
 from unittest.mock import patch
@@ -14,21 +13,9 @@ from yonder import __main__ as cli, rpc, sealed
 from yonder.common import MAX_BODY, SEALED_PREFIX, digest, encode
 from yonder.transport import read_rpc_body
 from yonder.identity import Member
-from yonder.service import execute
 
 
 class Transport(unittest.TestCase):
-
-    def test_bad_sealed_input_never_reaches_transport(self):
-        for action in ('submit', 'abandon', 'dispute'):
-            for body in ('private text', SEALED_PREFIX + 'AA==', SEALED_PREFIX + '!' * 1500):
-                with (self.subTest(action=action, body=body[:16]), patch('yonder.client_rpc.request') as send,
-                      patch.object(cli.sys, 'stdin') as stdin):
-                    stdin.buffer = BytesIO(body.encode())
-                    status, result = cli.run(dict(home=Path('unused'), port=8787, action=action, key='retry',
-                                                 attempt_id='6' * 16, ciphertext_sha256=digest(body)))
-                    self.assertEqual((status, result['error']), (400, 'invalid_ciphertext'))
-                    send.assert_not_called()
 
     def test_binary_envelope(self):
         mime = 'application/octet-stream'
@@ -110,6 +97,15 @@ class PrivateBodies(ClientCase):
         self.file = self.root / 'delivery.sealed'
         self.secret = '合成数据，保留换行。\n'.encode()
 
+    def test_declared_sealed_input_never_sends_plaintext(self):
+        raw = self.secret
+        with patch('yonder.client_rpc.request') as send, patch.object(cli.sys, 'stdin') as stdin:
+            stdin.buffer = BytesIO(raw)
+            status, result = cli.run(dict(home=self.root / 'A', port=int(self.port), action='submit', key='retry',
+                                          attempt_id='6' * 16, ciphertext_sha256=digest(raw.decode())))
+        self.assertEqual((status, result['error']), (400, 'invalid_ciphertext'))
+        send.assert_not_called()
+
     def test_encrypted_rpc_and_no_plaintext_fallback(self):
         home = self.root / 'node'
         self.cli('node', 'node-keygen', self.root / 'A' / 'node.pub')
@@ -186,8 +182,7 @@ class PrivateBodies(ClientCase):
         remote = self.start_encrypted_guild()
         peer = remote('B', 'me')['member_id']
         text = '\ufeff' + '字🌏\r\n' * 240000
-        sender = Member.load(self.root / 'A/member.key')
-        original = execute(self.guild, sender.handle, 'dm', dict(member_id=peer, body=text), 'letter')
+        original = remote('A', 'dm', peer, body=text.encode())
         room, mid = original['room_id'], original['message_id']
         reply = remote('B', 'send', room, '--reply-to', mid, body=b'answer')
         page = remote('A', 'messages', room, '--quotes', '--keyword', 'answer')

@@ -5,11 +5,12 @@ from getpass import getpass
 from http.client import HTTPException
 import os
 import sys
+from tempfile import TemporaryFile
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, memory_client, relay_client, wait_client)
 from .client_paths import MemberPaths, StateConflict
-from .common import MAX_BODY, WRITES, digest, encode
+from .common import LETTERS, MAX_BODY, WRITES, digest, encode
 from .secret_files import invite_file
 from .identity import Member, b64
 from .sealed import local, verified_public
@@ -239,15 +240,19 @@ def execute(data, compact, detail, after_output):
             raise ValueError('missing member.key')
         code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
+    if not member:
+        raise ValueError('missing member.key')
     raw = sys.stdin.buffer.read(MAX_BODY + 1) if cli_request.needs_input(action, data) else None
     try:
+        if action in LETTERS and len(raw) > MAX_BODY:
+            with TemporaryFile() as source:
+                data['body'] = cli_writes.spool(source, raw, sys.stdin.buffer)
+                return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))
         data = cli_request.payload(action, data, raw)
     except cli_request.InvalidRequest as err:
         if action == 'send':
             return finish((400, err.result))
         raise
-    if not member:
-        raise ValueError('missing member.key')
     if action == 'unread':
         peek = data.pop('peek', False)
         status, result = send(member, action, data, key)

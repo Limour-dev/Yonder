@@ -242,10 +242,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
     if (action === 'dm') data.member_id = origin ? recipient : $('recipient').value;
     if (action === 'send') data.room_id = room_id;
     if ($('replyTarget').dataset.id) data.reply_to_id = $('replyTarget').dataset.id;
-    // Check the actual UTF-8 JSON before reserving a retry or asking for a challenge.
-    if (data.body.length > 65536 || new Blob([JSON.stringify(data)]).size > 65536) {
-      return notice('消息超过单次请求容量（含 JSON 共 64 KiB），尚未发送。');
-    }
+    if (!data.body.isWellFormed()) return notice('消息含不完整的字符，请检查原文。');
     run(() => write(action, data, async receipt => {
       $('chatBody').value = '';
       selectReply(null);

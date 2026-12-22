@@ -327,7 +327,7 @@ CREATE TABLE messages (
     seq INTEGER NOT NULL,
     message_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     sender INTEGER NOT NULL REFERENCES members(id),
-    body TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     sent_at INTEGER NOT NULL,
     attempt_id INTEGER REFERENCES attempts(id), -- optional DM label, not a submission
     reply_to_id INTEGER REFERENCES messages(message_id), -- same room, no inherited attempt label
@@ -382,7 +382,7 @@ CREATE TABLE space_messages (
     version INTEGER NOT NULL CHECK (version>0),
     sender INTEGER NOT NULL REFERENCES members(id),
     sent_at INTEGER NOT NULL, -- seconds
-    body TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     reply_to_id INTEGER REFERENCES space_messages(message_id)
 ) STRICT;
 CREATE INDEX space_discussion ON space_messages(space_id,version);
@@ -983,3 +983,11 @@ CREATE TABLE guest_articles (
     article_id INTEGER PRIMARY KEY REFERENCES articles(article_id) ON DELETE CASCADE,
     grant_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
+
+-- Both rooms and spaces identify an original by its unique sending event.
+CREATE TABLE originals (
+    message_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    offset INTEGER NOT NULL,
+    content BLOB NOT NULL,
+    PRIMARY KEY (message_id,offset)
+) STRICT, WITHOUT ROWID;

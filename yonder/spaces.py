@@ -16,7 +16,7 @@ FIELDS = {
     'use-backup': {'offer_id': 16, 'version': int},
     'leave-space': {'space_id': 16, 'version': int},
     'space': {'space_id': 16}, 'spaces': {'before': int}, 'space-offers': {'before': int},
-    'send-space': {'space_id': 16, 'version': int, 'body': str},
+    'send-space': {'space_id': 16, 'version': int, 'body': originals.validate},
     'space-messages': {'space_id': 16, 'before': int},
     'space-message': {'space_id': 16, 'message_id': 16},
     'space-brief': {'space_id': 16}, 'brief-history': {'space_id': 16, 'before': int},
@@ -175,8 +175,9 @@ def mutate(db, actor, action, data, event, now):
         reply = data.get('reply_to_id')
         if reply:
             locate(db, space, reply)
-        db.execute('''INSERT INTO space_messages(message_id,space_id,version,sender,sent_at,body,reply_to_id)
-                      VALUES (?,?,?,?,?,?,?)''', (event, ref, space['version'], actor, now // 1000, data['body'], reply))
+        size = originals.save(db, event, data['body'])
+        db.execute('''INSERT INTO space_messages(message_id,space_id,version,sender,sent_at,body_bytes,reply_to_id)
+                      VALUES (?,?,?,?,?,?,?)''', (event, ref, space['version'], actor, now // 1000, size, reply))
         return ref, dict(space_id=ref, message_id=event, version=space['version'])
     managing = actor == space['maintainer_id']
     members = roster(db, ref)
@@ -262,7 +263,7 @@ def locate(db, space, message_id):
 
 def discussion(db, space, data, page):
     # A newcomer may see a fresh reply without learning even the ID of its parent.
-    sql = '''SELECT m.message_id,m.sender,m.sent_at*1000 sent_at,m.rowid _row,p.message_id AS reply_to_id
+    sql = '''SELECT m.message_id,m.sender,m.sent_at*1000 sent_at,m.body_bytes,p.message_id AS reply_to_id
              FROM space_messages m LEFT JOIN space_messages p
              ON p.message_id=m.reply_to_id AND p.space_id=m.space_id AND p.version>=?
              WHERE m.space_id=? AND m.version>=?'''
@@ -271,12 +272,12 @@ def discussion(db, space, data, page):
     if 'message_id' in data:
         position = locate(db, space, data['message_id'])
         row = db.execute(sql + ' AND (m.version,m.seq)=(?,?)', params + position).fetchone()
-        return originals.detail(db, 'space_messages', dict(row), data.get('body_offset'))
+        return originals.detail(db, dict(row), data.get('body_offset'))
     if data['before']:
         sql += ' AND (m.version,m.seq)<(?,?)'
         params += locate(db, space, data['before'])
     result = page(db, sql + ' ORDER BY m.version DESC,m.seq DESC LIMIT ?', params, cursor='message_id')
-    originals.fill(db, 'space_messages', result['items'])
+    originals.fill(db, result['items'])
     return result
 
 

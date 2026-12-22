@@ -12,8 +12,8 @@ from .parameters import PAGE_SIZE, check_fields
 from .store import PUBLIC_ROOM, Problem, uid
 
 FIELDS = {
-    'chat': {'body': str}, 'dm': {'member_id': 16, 'body': str},
-    'group': {'title': 48, 'member_ids': list}, 'send': {'room_id': 16, 'body': str},
+    'chat': {'body': originals.validate}, 'dm': {'member_id': 16, 'body': originals.validate},
+    'group': {'title': 48, 'member_ids': list}, 'send': {'room_id': 16, 'body': originals.validate},
     'inbox': {'before': int}, 'messages': {'before': int}, 'unread': {'room_id': 16},
     'message': {'message_id': 16},
     'read-chat': {'room_id': 16, 'message_ids': list},
@@ -26,7 +26,7 @@ HEADERS = '''SELECT m.seq,m.message_id,m.sender,m.sent_at,m.attempt_id,m.reply_t
              FROM messages m WHERE m.room_id=?'''
 # Select the page and its references before spending any reply space on originals.
 MESSAGE_FIELDS = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.sent_at,m.attempt_id,m.reply_to_id,
-                           EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published, m.rowid _row'''
+                           EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published, m.body_bytes'''
 MESSAGE_FROM = ''' FROM messages m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
                    WHERE m.room_id=?'''
 MESSAGES = MESSAGE_FIELDS + MESSAGE_FROM
@@ -155,7 +155,7 @@ def preview(db, actor, now, limit):
     public = []
     for row in db.execute(MESSAGES + ' ORDER BY m.seq DESC LIMIT ?', (now, PUBLIC_ROOM, limit)):
         item = message(row)
-        originals.preview(db, 'messages', item, 100)
+        originals.preview(db, item, 100)
         public.append(item)
     counts = {'dm': 0, 'group': 0}
     counts.update(db.execute(f'SELECT kind,sum(unread) FROM ({ROOMS}) GROUP BY kind', (actor,)))
@@ -207,7 +207,7 @@ def dm_context(db, actor, room_id, now, *, after=None, event=None, prefetch=Fals
         raise Problem('not_found', 'choose a private conversation', 404)
     if prefetch:
         items = incoming(db, actor, room, now, PAGE_SIZE)
-        count = originals.fill(db, 'messages', items, 12 * 1024)
+        count = originals.fill(db, items, 12 * 1024)
         return dict(room=room, items=items[:count], unread_ids=[item['message_id'] for item in items[:count]],
                     remaining=room['unread'] - count)
     room['members'] = roster(db, room_id, now)
@@ -238,7 +238,7 @@ def dm_context(db, actor, room_id, now, *, after=None, event=None, prefetch=Fals
         include([find_message(db, room_id, event, now)])
     include(quoted_messages(db, room_id, now, by_id.values()))
     items = sorted(by_id.values(), key=lambda item: item['seq'])
-    originals.fill(db, 'messages', items)
+    originals.fill(db, items)
     return dict(room=room, items=items,
                 unread_ids=unread, skipped=skipped, remaining=remaining, next_after_id=unread[-1] if remaining else None,
                 recent_ids=recent, sent_ids=sent)
@@ -409,7 +409,7 @@ def query(db, actor, action, data, now, page):
         if room_id != PUBLIC_ROOM:
             membership(db, actor, room_id)
         item = find_message(db, room_id, data['message_id'], now, where=where, args=args)
-        return scope | {'room_id': room_id} | originals.detail(db, 'messages', item, data.get('body_offset'))
+        return scope | {'room_id': room_id} | originals.detail(db, item, data.get('body_offset'))
     room = {'kind': 'public'}
     if room_id != PUBLIC_ROOM:
         room = membership(db, actor, room_id, count_unread=not attempt)
@@ -429,7 +429,7 @@ def query(db, actor, action, data, now, page):
         tail = db.execute('SELECT message_id FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1',
                           (room_id,)).fetchone()
         items = incoming(db, actor, room, now, PAGE_SIZE)
-        originals.fill(db, 'messages', items)
+        originals.fill(db, items)
         return {'room': room, 'items': items, 'latest_message_id': tail[0] if tail else None}
     if scope.get('headers_only'):
         sql, params = HEADERS, [room_id]
@@ -437,8 +437,7 @@ def query(db, actor, action, data, now, page):
         # Match positions belong to the original, even if it travels separately.
         fields, params = MESSAGE_FIELDS, [now, room_id]
         if 'keyword' in data:
-            fields += ',instr(lower(m.body),lower(?))-1 match_offset'
-            params.insert(0, data['keyword'])
+            fields += ',match_offset(m.message_id) match_offset'
         sql = fields + MESSAGE_FROM
     if where:
         sql += where
@@ -457,8 +456,8 @@ def query(db, actor, action, data, now, page):
         sql += ' AND m.reply_to_id=?'
         params.append(data['reply_to_id'])
     if 'keyword' in data:
-        sql += ' AND instr(lower(m.body),lower(?))'
-        params.append(data['keyword'])
+        db.create_function('match_offset', 1, lambda mid: originals.find(db, mid, data['keyword']))
+        sql += ' AND match_offset(m.message_id)>=0'
     if before:
         sql += ' AND m.seq<?'
         params.append(before)
@@ -467,7 +466,7 @@ def query(db, actor, action, data, now, page):
     if 'quotes' in data:
         scope['quotes'] = quoted_messages(db, room_id, now, result['items'])
     if not scope.get('headers_only'):
-        originals.fill(db, 'messages', result['items'] + scope.get('quotes', []))
+        originals.fill(db, result['items'] + scope.get('quotes', []))
     return scope | {'room': room} | result
 
 
@@ -545,7 +544,8 @@ def mutate(db, actor, action, data, event, now):
         # Resolve only after determining the audience; never copy the original body or label.
         find_message(db, room_id, reply, now)
     seq = db.execute('SELECT coalesce(max(seq),0)+1 FROM messages WHERE room_id=?', (room_id,)).fetchone()[0]
-    db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?)', (room_id, seq, event, actor, data['body'], now, attempt, reply))
+    size = originals.save(db, event, data['body'])
+    db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?)', (room_id, seq, event, actor, size, now, attempt, reply))
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
     if 'message_ids' in data:
         receipt['read_seq'] = rows[-1]['seq']

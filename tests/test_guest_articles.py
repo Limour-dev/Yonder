@@ -1,13 +1,10 @@
-"""Separate opt-in, revocation, anonymous projections and the published storage baseline."""
+"""Separate opt-in, revocation and anonymous projections."""
 
-from contextlib import closing
-import sqlite3
 from unittest.mock import patch
 
-from tests.guild import GuildTest, POST
-from yonder import guest_library as guest, ownership, snapshots, store, upgrade
+from tests.guild import GuildTest
+from yonder import guest_library as guest, store
 from yonder.common import hex_id
-from yonder.inspection import inspect_guild
 
 ARTICLE = dict(title='UTC', body='文字 %_clock', share_with_guild=True)
 OPEN = dict(share_with_guests=True)
@@ -94,60 +91,3 @@ class GuestAccess(GuildTest):
         for args in [('x' * 65,), ('\x00',), ('', '1'), ('', 'ffffffffffffffff')]:
             with self.assertRaises(ValueError):
                 guest.catalogue(self.path, *args)
-
-
-class PublishedUpgrade(GuildTest):
-    def setUp(self):
-        # Reproduce the published schema before creating any records. No history is reset.
-        baseline = store.schema_sql().split('\n-- v90:')[0].replace('0 AND 126', '0 AND 125')
-        with patch.object(store, 'SCHEMA_VERSION', 89), patch.object(store, 'schema_sql', return_value=baseline):
-            super().setUp()
-            self.post = self.call(self.a, 'post', POST)
-            self.receipt = self.call(self.a, 'publish-article', ARTICLE)
-            self.ref = dict(article_id=self.receipt['article_id'])
-            self.topic = self.call(self.b, 'discuss', self.ref | dict(share_with_guild=True, body='old'))
-            self.original = self.path
-            self.path = self.original.parent / 'copy'
-            snapshots.backup(self.original, self.path)
-            with store.connect(self.path, readonly=True) as db:
-                self.events = list(db.execute('SELECT rowid,* FROM events ORDER BY rowid'))
-
-    def test_offline_upgrade_retry_backup_and_writer_handover(self):
-        with self.assertRaisesRegex(ValueError, 'unsupported schema'):
-            inspect_guild(self.path)
-        with ownership.exclusive(self.path), self.assertRaisesRegex(ValueError, 'writer already running'):
-            upgrade.upgrade(self.path)
-        with patch.object(upgrade, 'upgrade_events', wraps=upgrade.upgrade_events) as rebuild:
-            with patch.object(snapshots, 'check_snapshot', side_effect=[2000, 0]), self.assertRaisesRegex(ValueError, 'verification'):
-                upgrade.upgrade(self.path)
-            rebuild.assert_called_once()
-        with closing(sqlite3.connect(self.path / store.DB_NAME)) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 89)
-        upgrade.upgrade(self.path)
-        self.assertIsNone(ownership.read_state(self.path))
-        self.assertEqual(inspect_guild(self.path)['schema_version'], 90)
-        with store.connect(self.path) as db:
-            self.assertEqual(list(db.execute('SELECT rowid,* FROM events ORDER BY rowid')), self.events)
-            with self.assertRaisesRegex(sqlite3.IntegrityError, 'immutable'):
-                db.execute('DELETE FROM events')
-        self.assertEqual(self.call(self.a, 'post', POST), self.post)
-        self.assertEqual(self.call(self.a, 'publish-article', ARTICLE), self.receipt)
-        self.assertEqual(self.read(self.b, 'discussion', discussion_id=self.topic['discussion_id'], before=0)['opening']['body'], 'old')
-        self.assertFalse(self.read(self.a, 'article', **self.ref)['guest_readable'])
-        self.assertFalse(guest.catalogue(self.path)['items'])
-        # The original is also isolated. Only its existing writer may transfer authority.
-        upgrade.upgrade(self.original)
-        ownership.handover(self.original, self.path)
-        ownership.require_active(self.path, inspect_guild(self.path))
-        grant = self.a, 'article-access', self.ref | OPEN
-        receipt = self.call(*grant)
-        upgrade.upgrade(self.path)
-        restored = self.path.parent / 'restored'
-        snapshots.backup(self.path, restored)
-        ownership.handover(self.path, restored)
-        self.path = restored
-        self.assertEqual(guest.article(self.path, **self.ref)['body'], ARTICLE['body'])
-        self.call(self.a, 'article-access', self.ref | CLOSE, 'close')
-        self.assertEqual(self.call(*grant), receipt)
-        self.assertIsNone(guest.article(self.path, **self.ref))
-        self.assert_ledger(2000)

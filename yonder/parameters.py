@@ -39,7 +39,7 @@ def check_fields(data, fields, *, allow_empty=(), bounds=None):
                     any(not valid_id(v) for v in value) or
                     len(set(value)) != len(value)):
                 raise Problem('invalid_fields', f'{field}: expected 1..{MAX_EXCLUSIONS} distinct IDs')
-        elif limit is not str and callable(limit):
+        elif callable(limit):
             limit(value)
         elif field.endswith('_id'):
             if not valid_id(value):
@@ -49,5 +49,5 @@ def check_fields(data, fields, *, allow_empty=(), bounds=None):
         elif field.endswith('_hash'):
             if len(value) != limit or not re.fullmatch('[a-f0-9]+', value):
                 raise Problem('invalid_text', f'{field}: expected {limit} lowercase hex digits')
-        elif limit is not str and len(value) > limit:
+        elif len(value) > limit:
             raise Problem('invalid_text', f'check {field} format and length (max {limit})')

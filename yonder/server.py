@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 import sys
 
-from . import ownership, rpc
+from . import originals, ownership, rpc
 from .common import PORT, WRITES, encode
 from .endpoints import ASSETS, WEB, Endpoints
 from .guest_pages import render
@@ -41,6 +41,7 @@ class GuildServer(Endpoints):
         self.presence = Presence()
         self.worker = Writer(directory, self.waits.notify)
         self.readers = asyncio.Semaphore(READ_SLOTS)
+        self.next_sweep = 0
 
     async def guest_page(self, path):
         try:
@@ -68,8 +69,8 @@ class GuildServer(Endpoints):
                 return 200, await asyncio.to_thread(execute, self.directory, handle, action, data, key)
         except Problem as err:
             return err.status, {'error': err.code, 'hint': err.hint}
-        except sqlite3.Error as err:
-            print('database error:', getattr(err, 'sqlite_errorname', 'unknown'), file=sys.stderr)
+        except (sqlite3.Error, OSError) as err:
+            print('storage error:', getattr(err, 'sqlite_errorname', type(err).__name__), file=sys.stderr)
             return 503, {'error': 'storage_error', 'hint': 'check storage; retry same key'}
         except Exception as err:
             print('request error:', type(err).__name__, file=sys.stderr)
@@ -77,6 +78,13 @@ class GuildServer(Endpoints):
 
     async def scan(self, *, outage_start=None):
         async with self.writer:
+            now = asyncio.get_running_loop().time()
+            if now >= self.next_sweep:
+                self.next_sweep = now + 60
+                try:
+                    await self.worker.run(originals.sweep)
+                except OSError:
+                    print('incoming cleanup failed', file=sys.stderr)
             if self.presence.relays.entries:
                 await self.worker.run(self.presence.relays.sweep)
             if outage_start is None:
@@ -163,7 +171,7 @@ def main():
     serve.add_argument('--resume-timers', action='store_true',
                        help='confirm verified clock, outage and current ledger (requires --outage-start)')
     serve.add_argument('--outage-start', metavar='UTC', help='verified interruption start YYYY-MM-DDTHH:MM:SS.sss+00:00')
-    migrate = commands.add_parser('upgrade', help='upgrade a stopped v89 directory in place; back up first')
+    migrate = commands.add_parser('upgrade', help='upgrade a stopped v90 directory in place; back up first')
     migrate.add_argument('directory', type=Path)
     save = commands.add_parser('backup', help='snapshot database into a NEW directory')
     save.add_argument('directory', type=Path)
