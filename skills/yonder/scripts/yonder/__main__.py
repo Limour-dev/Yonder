@@ -196,12 +196,30 @@ def execute(data, compact, detail, after_output):
         code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
     raw = sys.stdin.buffer.read(32769) if cli_request.needs_input(action, data) else None
-    data = cli_request.payload(action, data, raw)
+    try:
+        data = cli_request.payload(action, data, raw)
+    except cli_request.InvalidRequest as err:
+        if action == 'send':
+            return finish((400, err.result))
+        raise
     if not member:
         raise ValueError('missing member.key')
     if action == 'wait':
         session = wait_client.WaitSession(member, port, origin, public)
         return finish(wait_client.wait(session, home, refs.scope, data, after_output))
+    if action == 'send' and data.pop('split', False):
+        writes = cli_request.split_send(data, key)
+        confirmed = []
+        for part_key, part in writes:
+            try:
+                status, result = send(member, action, part, part_key)
+            except (TransportError, OSError, HTTPException, ValueError, EOFError):
+                status, result = 1, dict(error='client_error', hint='delivery unknown; verify or retry identical input')
+            if status != 200:
+                return finish((status, result | dict(retry=key, total=len(writes), confirmed_ids=confirmed,
+                                                     next_part=len(confirmed) + 1)))
+            confirmed.append(result['message_id'])
+        return finish((status, result | dict(total=len(writes), confirmed_ids=confirmed)))
     return finish(send(member, action, data, key))
 
 

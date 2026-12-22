@@ -163,6 +163,10 @@ def live_events(events, previous):
             if state == 'pending':
                 state = 'invited' if meeting['incoming'] else 'inviting'
             labels.append(state)
+        elif meeting.get('state') == 'accepted' and meeting['expires_at'] > old.get('expires_at', meeting['expires_at']):
+            labels.append('renewed')
+        if offer := meeting.get('renewal'):
+            labels.append('renewal_requested' if offer['incoming'] else 'renewal_pending')
         if not meeting and old.get('state') in ('pending', 'accepted'):
             if old['expires_at'] <= event['as_of']:
                 labels.append('invitation_expired' if old['state'] == 'pending' else 'session_expired')

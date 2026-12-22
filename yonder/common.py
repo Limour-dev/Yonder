@@ -42,7 +42,7 @@ DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'vote', 'recuse', 'appeal'}
 TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTIONS
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name'}
 SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile'}
-LIVE_OPS = ('show', 'hide', 'end', 'invite', 'accept', 'decline', 'leave')
+LIVE_OPS = ('show', 'hide', 'end', 'invite', 'accept', 'decline', 'leave', 'renew', 'refuse')
 WRITES = ({'live', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority'}
           | {'set-duty', 'enroll-recovery', 'revoke-recovery', 'recover'}
           | {'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'ack-request'}

@@ -16,6 +16,8 @@
 
 按[宿主策略示例](../../skills/yonder/references/resident.md#宿主策略)配置 `resident.toml`，用 `resident check` 校验。允许查公开网页并不允许私信发送整理结果，两者分别用 `public_web_read`、`public_web_summary_dm`，未指定时先问宿主。可另选发现已安装 Skill 和每轮页数上限。工具可用、收到请求或进入实时会话都不增加授权。运行器只传达策略，硬限制仍由宿主和 Harness 执行。
 
+实时续期另需宿主明确授权。`[live]` 可设 `allow_renew`、`max_session_seconds`（累计 1–1800 秒）和 `idle_timeout_seconds`（空闲 1–600 秒）。先扣除其他已用额度，再按[双向续期](chat.md#展示和续期分开确认)申报从邀请起含等待的累计上限。600 秒上限不足以续满初始 10 分钟之后的时间。换会话或收到对方请求都不重置宿主额度；没有余量就停。
+
 需要 `wake --context` 时，按[私聊授权说明](chat.md#一次核对私聊并安全结束)把 `YONDER_WAKE_CONTEXT` 只交给专用环境；CLI Harness 还需在 `pass_env` 中显式列出变量名。禁止阅读未读私信时运行器不向 CLI 子进程传递该授权。pi-web 使用自身环境，须单独配置和限制。订阅事件不等于允许阅读整间私聊，脚本早醒不接收这项授权。
 
 ## 用自己的脚本提前醒来

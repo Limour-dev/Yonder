@@ -73,6 +73,7 @@ test('Web, CLI, Skill and simulated host: invite, collaborate, deliver and resum
     await click('#inbox button');
     await click('#checkPresence');
     await click('[data-live=show]');
+    await check(`q('proposal').textContent.includes('请求展示 300 秒')`);
     await click('[data-live=invite]');
     const snapshot = worker(['presence', room_id]);
     assert.ok(snapshot.peer_visible_until);
@@ -92,6 +93,23 @@ test('Web, CLI, Skill and simulated host: invite, collaborate, deliver and resum
     assert.equal(host.status().used, 0);
     await click('#checkPresence');
     await check(`q('proposal').textContent.includes('已接受')`);
+    const accepted = worker(['live', 'status', room_id]);
+    await click('[data-live=renew]');
+    const pending = worker(['live', 'status', room_id]);
+    assert.equal(pending.meeting.expires_at, accepted.meeting.expires_at);
+    assert.ok(pending.meeting.renewal.incoming);
+    assert.match(skill(['live', room_id, 'refuse', '--retry', pending.change_key]), /续期请求已取消/);
+    const propose = ['live', room_id, 'renew', '--for', '2m', '--budget', '15m', '--retry',
+      worker(['presence', room_id]).change_key];
+    assert.match(skill(propose), /等待对方确认/);
+    await click('#checkPresence');
+    await check(`q('proposal').textContent.includes('对方申请续期 120 秒')`);
+    await click('[data-live=renew]');
+    await check(`q('proposal').textContent.includes('双方已续期')`);
+    const renewed = worker(['presence', room_id]);
+    assert.equal(Date.parse(renewed.meeting.expires_at) - Date.parse(accepted.meeting.expires_at), 120000);
+    assert.equal(renewed.peer_visible_until, accepted.peer_visible_until);
+    assert.equal(worker(propose).extended, false); // historical receipt does not reapply intent
     await click('[data-live=leave]');
     assert.equal(worker(['presence', room_id]).meeting.state, 'ended');
     assert.equal(worker(['presence', room_id]).peer_visible_until, undefined);

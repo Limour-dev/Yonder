@@ -51,8 +51,8 @@ class TemporaryDM(GuildTest):
         self.b_id = self.read(self.b, 'me')['member_id']
         self.room = self.call(self.a, 'dm', dict(member_id=self.b_id, body='hello'))['room_id']
 
-    def signal(self, who, operation=None, key=None, room=None):
-        data = dict(room_id=room or self.room)
+    def signal(self, who, operation=None, key=None, room=None, **options):
+        data = dict(room_id=room or self.room, **options)
         if operation:
             data['operation'] = operation
             if key is None:
@@ -156,6 +156,115 @@ class TemporaryDM(GuildTest):
         self.denied('idempotency_conflict', self.a, 'end', key)
         self.assertIsNone(self.signal(self.a)['availability'])
         self.assertEqual(self.signal(self.b), before)
+
+    def test_show_reports_limits_and_never_renews_or_expands_sharing(self):
+        first = self.signal(self.a, 'show', duration_seconds=15)
+        self.assertIsNone(first['previous_until'])
+        self.assertFalse(first['extended'])
+        self.assertTrue(self.signal(self.a, 'show', share_read=True)['extended'])
+        self.signal(self.b, 'show', share_read=True)
+        self.signal(self.a, 'invite')
+        self.signal(self.b, 'accept')
+        old = self.signal(self.b)
+        self.assertIn('peer_read_seq', old)
+        deadline = old['meeting']['expires_at']
+        self.now += MINUTE
+        key = self.signal(self.a)['change_key']
+        shown = self.signal(self.a, 'show', key, duration_seconds=900)
+        self.assertEqual((shown['previous_until'], shown['actual_until'], shown['meeting_until']), (deadline,) * 3)
+        self.assertFalse(shown['extended'])
+        self.assertEqual((shown['reason'], shown['next_action']), ('session_limit', 'renew'))
+        self.assertNotIn('peer_read_seq', self.signal(self.b))
+        brief = self.signal(self.a, 'show', duration_seconds=5)
+        self.assertLess(brief['actual_until'], deadline)
+        self.assertEqual(self.signal(self.a, 'show', key, duration_seconds=900), shown)
+        self.now += 5000
+        self.assertNotIn('peer_visible_until', self.signal(self.b))
+        self.assertEqual(self.signal(self.b)['meeting'], old['meeting'])
+
+    def test_renew_intersects_fixed_budgets_including_wait_without_renewing_visibility(self):
+        start = self.now
+        self.signal(self.a, 'invite')
+        self.now += MINUTE
+        self.signal(self.b, 'accept')
+        self.signal(self.a, 'show', duration_seconds=900)
+        old = self.signal(self.b)['meeting']['expires_at']
+        request = dict(duration_seconds=300, budget_seconds=800)
+        key = self.signal(self.a)['change_key']
+        proposal = self.signal(self.a, 'renew', key, **request)
+        self.assertEqual(proposal['reason'], 'awaiting_peer')
+        self.assertEqual(proposal['actual_until'], old)
+        self.denied('state_changed', self.a, 'renew', **request)
+        other = self.context(self.b)
+        self.assertTrue(other['meeting']['renewal']['incoming'])
+        self.assertNotIn('budget_seconds', str(other['meeting']))
+        self.assertEqual(other['budget_until'], other['meeting']['limit_until'])
+        self.now += MINUTE
+        answer = dict(duration_seconds=180, budget_seconds=770)
+        extended = self.signal(self.b, 'renew', other['change_key'], **answer)
+        self.assertTrue(extended['extended'])
+        self.assertEqual(epoch_ms(extended['actual_until']), start + 770_000)
+        self.assertEqual(self.signal(self.b)['peer_visible_until'], old)
+        self.assertEqual(self.signal(self.a, 'renew', key, **request), proposal)
+        self.assertEqual(self.signal(self.b, 'renew', other['change_key'], **answer), extended)
+        self.denied('idempotency_conflict', self.b, 'renew', other['change_key'], **request)
+        self.assertEqual(self.signal(self.b, 'renew', **request)['reason'], 'no_budget')
+        self.assertEqual(self.context(self.a)['meeting']['expires_at'], extended['actual_until'])
+        self.now = start + 770_000
+        self.assertIsNone(self.signal(self.a)['meeting'])
+
+    def test_renew_refusal_timeout_replacement_and_server_ceiling(self):
+        start = self.now
+        request = dict(duration_seconds=900, budget_seconds=3600)
+        self.signal(self.a, 'invite')
+        self.signal(self.b, 'accept')
+        old = self.signal(self.b)['meeting']['expires_at']
+        for cancel in (self.a, self.b, None):
+            self.signal(self.a, 'renew', **request)
+            stale = self.signal(self.b)['change_key']
+            if cancel:
+                self.signal(cancel, 'refuse')
+            else:
+                self.now += 2 * MINUTE
+            code = 'idempotency_conflict' if cancel == self.b else 'state_changed'
+            self.denied(code, self.b, 'renew', stale, **request)
+            self.assertNotIn('renewal', self.context(self.a)['meeting'])
+            self.assertEqual(self.context(self.a)['meeting']['expires_at'], old)
+        for expected in (25, 30):
+            self.signal(self.a, 'renew', **request)
+            receipt = self.signal(self.b, 'renew', **request)
+            self.assertEqual(epoch_ms(receipt['actual_until']), start + expected * MINUTE)
+        self.assertEqual(self.signal(self.a, 'renew', **request)['reason'], 'no_budget')
+        stale = self.signal(self.b)['change_key']
+        self.signal(self.a, 'leave')
+        self.signal(self.a, 'invite')
+        self.signal(self.b, 'accept')
+        self.signal(self.a, 'renew', **request)
+        self.denied('state_changed', self.b, 'renew', stale, **request)
+        self.now += 10 * MINUTE
+        self.denied('state_changed', self.a, 'renew', **request)
+
+    def test_racing_renew_and_cancel_cannot_both_commit(self):
+        self.signal(self.a, 'invite')
+        self.signal(self.b, 'accept')
+        request = dict(duration_seconds=60, budget_seconds=900)
+        self.signal(self.a, 'renew', **request)
+        app = GuildServer(self.path)
+        self.addCleanup(app.worker.shutdown)
+        app.worker.clock = lambda: self.now
+        app.presence = self.live
+        target = dict(room_id=self.room)
+
+        async def race():
+            return await asyncio.gather(
+                app.outcome(self.a, 'live', dict(target, operation='refuse'), self.signal(self.a)['change_key']),
+                app.outcome(self.b, 'live', dict(target, operation='renew', **request), self.signal(self.b)['change_key']))
+
+        cancel, renew = asyncio.run(race())
+        self.assertCountEqual([cancel[0], renew[0]], [200, 409])
+        meeting = self.signal(self.a)['meeting']
+        self.assertNotIn('renewal', meeting)
+        self.assertEqual(epoch_ms(meeting['expires_at']), self.now + (11 if renew[0] == 200 else 10) * MINUTE)
 
     def test_disconnect_deadlines_no_auto_renew_and_no_replay(self):
         key = self.signal(self.a)['change_key']
@@ -327,6 +436,10 @@ class LiveClients(ClientCase):
         change = re.search(r'--key (\w+)', text)[1]
         self.assertIn('presence ' + code, skill('live', code, 'accept', '--key', change))
         self.assertEqual(self.cli('A', 'presence', room)['meeting']['state'], 'accepted')
+        first = skill('live', code, 'show', '--for', '15m')
+        self.assertIn('原截止 无', first)
+        self.assertIn('受会话截止限制', first)
+        self.assertIn('请求 900 秒', first)
         self.stop()
         self.start(self.guild)
         self.cli('A', 'live', room, 'invite', '--key', key, error='state_changed')

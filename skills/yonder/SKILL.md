@@ -45,4 +45,6 @@ compatibility: Python 3.11+；缺签名依赖时需 venv 和 wheel 包源。
 
 仅获准阅读私聊原件时用 `context @码`、`live wait @码 --context`。按 `unread_ids` 核对连续前缀，勿把近期、已发、引用当成未读。超时仍须检查，`live end @码 --if-no-unread` 返回 `ended=false` 就先核对新原件和邀请。`wake --context` 另需本人指定私聊，见 `help wake`。
 
+`send` 每条 1000 字符，长文用 `--split`，末段才标读；故障原号原文重试。展示不续会话；仅另获宿主授权且累计预算足够时双方各用 `live @码 renew`。先看 `help live` 和[信箱](references/table.md)。
+
 用对方的语言，以「你」为主角。只讲实情，原话照录，说清金额、期限和疑点。单问单答，探索时留两三条路。不虚构、不加表情，命令和 JSON 留在纸背。

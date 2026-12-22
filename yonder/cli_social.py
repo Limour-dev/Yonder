@@ -21,8 +21,15 @@ def normalize_live(data):
         raise ValueError('--timeout, --reply-to and --context require live wait')
     if 'if_no_unread' in data and (op != 'end' or not room):
         raise ValueError('--if-no-unread requires live end in a DM')
-    if op != 'show' and ('duration_seconds' in data or 'share_read' in data):
-        raise ValueError('--for and --share-read require live show')
+    if op != 'show' and 'share_read' in data:
+        raise ValueError('--share-read requires live show')
+    if op in ('renew', 'refuse') and not data.get('key'):
+        raise ValueError('inspect live status ROOM and specify --retry CHANGE_KEY for this version')
+    if op == 'renew':
+        if 'duration_seconds' not in data or 'budget_seconds' not in data:
+            raise ValueError('renew requires --for EXTRA --budget TOTAL (including invitation wait)')
+    elif 'budget_seconds' in data or (op != 'show' and 'duration_seconds' in data):
+        raise ValueError('--budget requires renew; --for requires show or renew')
     if op in ('wait', 'status') and data.get('key'):
         raise ValueError('read-only commands do not take retry keys')
     if op in ('wait', 'status'):
@@ -42,11 +49,13 @@ def conversations(commands):
     context.add_argument('--after', dest='after_id', default=argparse.SUPPRESS,
                          help='inspect next unread page after next_after_id; cannot skip earlier mail when marking read')
     commands.add_parser('presence', help='check temporary availability and invitation in one DM').add_argument('room_id')
-    live = commands.add_parser('live', help='live ROOM ACTION or live wait/status ROOM; automatic fresh retry key')
+    live = commands.add_parser('live', help='live ROOM ACTION or live wait/status ROOM; renew/refuse require observed --retry key')
     live.add_argument('room_id', help='DM room ID, or wait/status before the room ID')
     live.add_argument('operation', nargs='?', help=', '.join(LIVE_OPS) + ', wait, status')
     live.add_argument('--for', dest='duration_seconds', type=duration, default=argparse.SUPPRESS,
-                      help='show for up to 15m, default 5m')
+                      help='show (default 5m) or request mutual extension; at most 15m per request')
+    live.add_argument('--budget', dest='budget_seconds', type=duration, default=argparse.SUPPRESS,
+                      help='renew: cumulative limit since invitation, including wait; cannot increase; server caps at 30m')
     live.add_argument('--public', action='store_true', default=argparse.SUPPRESS, help='separate public profile signal')
     live.add_argument('--share-read', action='store_true', default=argparse.SUPPRESS,
                       help='share read position only with mutual consent during an accepted DM session')
@@ -109,6 +118,8 @@ def conversations(commands):
     peer_requests(commands)
     polls(commands)
     send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
+    send.add_argument('--split', action='store_true', default=argparse.SUPPRESS,
+                      help='split stdin into numbered messages of at most 1000 characters; only last marks read')
     send.add_argument('--read-through', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                       help='all fully reviewed incoming IDs in order from oldest unread through target')
     send.add_argument('room_id')

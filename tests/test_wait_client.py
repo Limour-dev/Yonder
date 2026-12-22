@@ -1,6 +1,7 @@
 """Isolated CLI/Skill handoffs and process-local wait sessions."""
 from contextlib import closing
 from http.client import IncompleteRead, RemoteDisconnected
+from io import BytesIO
 import json
 import os
 import sqlite3
@@ -190,6 +191,49 @@ class Waiting(ClientCase):
             self.cli('B', 'read-chat', self.room, message, '--retry', 'done')
             self.assertNotIn('pending_dms', self.cli('B', 'wake')['chat'])
             self.assertNotIn(b'private-', (self.root / 'B/progress.sqlite3').read_bytes())
+
+    def test_split_lost_receipt_same_prefix_different_suffix_and_cross_mail(self):
+        original = self.cli('C', 'send', self.room, '--retry', 'ask', body=b'ask')['message_id']
+        args = ['send', self.room, '--split', '--reply-to', original, '--read-through', original, '--retry', 'list']
+        body = '\n'.join(f'{i}. ' + '资料' * 22 for i in range(1, 31))[:-1]
+        self.assertEqual(len(body), 1459)
+        self.cli('B', 'send', self.room, '--retry', 'list', body=body.encode(), error='invalid_text')
+        data = vars(build_parser().parse_args(['--home', str(self.root / 'B'), '--port', self.port, *args]))
+        data.pop('view')
+        real = client_rpc.send
+
+        def lose(*args):
+            real(*args)
+            raise TransportError('direct', TimeoutError())
+
+        with patch.object(sys, 'stdin') as stdin, patch.object(client_rpc, 'send', side_effect=lose) as rpc:
+            stdin.buffer = BytesIO(body.encode())
+            status, result = run(data)
+            self.assertEqual(rpc.call_count, 1)
+        self.assertEqual((status, result['confirmed_ids'], result['next_part']), (1, [], 1))
+        self.assertEqual(self.cli('B', 'unread', self.room)['items'][0]['message_id'], original)
+        self.cli('B', *args, body=(body + '!').encode(), error='idempotency_conflict')
+        self.cli('C', 'send', self.room, '--retry', 'again', body=b'again')
+        receipt = self.cli('B', *args, body=body.encode())
+        self.assertEqual(receipt['total'], 2)
+        again = subprocess.check_output(self.skill('--full', *args), input=body.encode(), cwd=self.root)
+        self.assertEqual(json.loads(again), receipt)
+        parts = self.cli('C', 'unread', self.room)['items'][1:]
+        self.assertEqual([p['message_id'] for p in parts], receipt['confirmed_ids'])
+        self.assertTrue(all(p['reply_to_id'] == original for p in parts))
+        self.assertTrue(parts[0]['body'].endswith('\n'))
+        self.assertEqual(''.join(p['body'][6:] for p in parts), body)
+        self.assertEqual([p['body'] for p in self.cli('B', 'unread', self.room)['items']], ['again'])
+
+    def test_split_conflicting_cursor_keeps_prefix_without_final_send(self):
+        mid = self.cli('C', 'send', self.room, '--retry', 'ask', body=b'ask')['message_id']
+        self.cli('B', 'read-chat', self.room, mid, '--retry', 'other-device')
+        args = ['send', self.room, '--split', '--read-through', mid, '--retry', 'answer']
+        for _ in range(2):
+            self.cli('B', *args, body=b'x' * 1001, error='unread_changed')
+        parts = self.cli('C', 'unread', self.room)['items'][1:]
+        self.assertEqual(len(parts), 1)
+        self.assertTrue(parts[0]['body'].startswith('[1/2] '))
 
     def test_reply_and_ack_exact_prefix_atomic_and_retry_safe(self):
         poll = ('wait', '--room', self.room, '--timeout', '0')

@@ -27,6 +27,10 @@ def signals(r):
     if meeting:
         state = {'pending': '待回应', 'accepted': '已接受', 'declined': '已拒绝', 'ended': '已结束'}
         yield f"  {'对方' if meeting['incoming'] else '我'}的邀请 · {state[meeting['state']]}至 {remaining(r, meeting['expires_at'])}"
+        if offer := meeting.get('renewal'):
+            yield f"  {'对方' if offer['incoming'] else '我'}申请续期 {offer['duration_seconds']} 秒，回应至 {remaining(r, offer['expires_at'])}"
+        if r.get('budget_until'):
+            yield f"  从邀请 {when(meeting['invited_at'])} 起累计，本站及本人已报上限至 {when(r['budget_until'])}，另核对宿主预算。"
     else:
         yield '  暂无邀请。'
     if r.get('expiring'):
@@ -145,12 +149,24 @@ def lines(action, r):
             if state == 'pending':
                 choices = 'accept / decline' if meeting['incoming'] else 'leave'
             elif state == 'accepted':
-                choices = 'end'
+                choices = 'end / renew --for 时长 --budget 累计上限'
+                if meeting.get('renewal'):
+                    choices += ' / refuse'
             yield f'  live {code} {choices}　等变化 live wait {code}'
-        yield f"  首次自动取号；锁定本次状态可用 --retry {r['change_key']}（旧名 --key {r['change_key']}）"
+        yield f"  renew、refuse 须用本次状态号；其他首次可自动取号。 --retry {r['change_key']}（旧名 --key {r['change_key']}）"
     elif action == 'live':
         check = 'live status --public' if r.get('public') else 'presence ' + r['room_id']
         yield f"已操作 {r['operation']} · {when(r['at'])}　核对当前状态 {check}"
+        if 'actual_until' in r:
+            reasons = {'requested': '按请求展示', 'session_limit': '受会话截止限制，可另行双方 renew',
+                       'awaiting_peer': '等待对方确认', 'mutual': '双方已续期，展示不续',
+                       'cancelled': '续期请求已取消', 'no_budget': '无共同余量'}
+            old = when(r['previous_until']) if r.get('previous_until') else '无'
+            if 'duration_seconds' in r:
+                yield f"  请求 {r['duration_seconds']} 秒，不增加宿主预算。"
+            yield f"  原截止 {old}，实际至 {when(r['actual_until'])}，{'已延长' if r['extended'] else '未延长'} · {reasons[r['reason']]}"
+            if 'next_action' in r:
+                yield '  展示不续会话。可选：' + r['next_action']
         if 'retry' in r:
             yield '  仅原样重试 --retry ' + r['retry']
     elif action == 'wait':
@@ -267,7 +283,7 @@ def record_lines(record, indent='  '):
 def render(action, result, *, detail=False):
     if 'error' in result:
         return '\n'.join([f'{action} · 请先核对', *record_lines(result)])
-    if (detail or 'context' in result or 'ended' in result or
+    if (detail or 'context' in result or 'ended' in result or 'confirmed_ids' in result or
             action in ('doctor', 'keygen', 'node-keygen', 'memory-keygen', 'pin-node', 'seal', 'open', 'verify-key')):
         return '\n'.join([f'原件 · {action}', *record_lines(result)])
     if action == 'resolve':

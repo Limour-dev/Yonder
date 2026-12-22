@@ -44,6 +44,7 @@ pass_env = {pass_env}
 # [live]
 # allow_presence = false
 # allow_accept_invitation = false
+# allow_renew = false
 # max_session_seconds = 600
 # idle_timeout_seconds = 120
 # [permissions]

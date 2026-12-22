@@ -24,6 +24,9 @@ class WakePolicy(unittest.TestCase):
         for value in (False, 0, 601):
             with self.assertRaisesRegex(ValueError, 'idle_timeout_seconds'):
                 policy.guidance({'live': {'idle_timeout_seconds': value}})
+        with self.assertRaisesRegex(ValueError, 'max_session_seconds'):
+            policy.guidance({'live': {'max_session_seconds': 1801}})
+        self.assertIn('禁止申请或同意实时续期', policy.guidance({'live': {'allow_renew': False, 'max_session_seconds': 1800}}))
         guidance = policy.guidance({'live': {'max_session_seconds': 600, 'idle_timeout_seconds': 1},
                                     'resources': {'max_pages': 10000}})
         for bound in ('600 秒', '1 秒', '10000 页'):

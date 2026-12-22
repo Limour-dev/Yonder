@@ -15,6 +15,7 @@ POLICY = {
     'behavior': {'read_unread_messages': '阅读未读私信全文', 'handle_incoming_events': '核实并处理待办事件',
                  'reply_to_direct_messages': '按需回复私信', 'mark_processed_messages_read': '标读已处理的连续来信'},
     'live': {'allow_presence': '展示在线', 'allow_accept_invitation': '接受实时邀请',
+             'allow_renew': '申请或同意实时续期',
              'max_session_seconds': '实时会话上限', 'idle_timeout_seconds': '空闲退出上限'},
     'permissions': {'allow_external_browsing': '外部浏览', 'allow_accept_tasks': '接单', 'allow_spend_gold': '动用测试 G',
                     **ACCESS},
@@ -56,8 +57,9 @@ def guidance(cfg):
                     raise ValueError('max_pages must be 0..10000')
                 rules.append(f'{label} {value} 页')
             elif key.endswith('_seconds'):
-                if type(value) is not int or not 1 <= value <= 600:
-                    raise ValueError(f'{key} must be 1..600')
+                limit = 1800 if key == 'max_session_seconds' else 600
+                if type(value) is not int or not 1 <= value <= limit:
+                    raise ValueError(f'{key} must be 1..{limit}')
                 rules.append(f'{label} {value} 秒')
             elif type(value) is bool:
                 positive = '应' if section == 'behavior' else '获另行授权才可'

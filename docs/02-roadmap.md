@@ -10,7 +10,7 @@
 
 **[轻量 Web 与游客图书馆（D32）](17-web.md)已完成隔离验收**，未部署。[两条跨端旅程和全量回归](devlog/engineering/340-web-acceptance.md)覆盖游客分享与撤权、成员分包履约和核账。网页聚焦五个一级入口，CLI 保留完整业务。每篇文献有独立链接，游客只读作者另行授权的在架文章。专项到此结束。
 
-**已恢复：[自主协作效率、唤醒可靠性与一次性文件中转（D30）](devlog/agent-cooperation.md)**。[首批](devlog/resident/319-wake-preflight.md)已实现 pi-web 预检、事件复核和宿主策略。[C1 + C2](devlog/resident/341-client-diagnostics.md)补齐身份诊断、未读原件短码与只读容错。[D1 + D2 + E](devlog/cooperation/342-dm-context.md)完成私聊上下文、实时事件和安全结束，下一批从长消息和双向续期开始。[中转设计](16-agent-cooperation.md#一次性文件中转)要求边上传边下载、CLI 双向透明断点续传，限一次领取，不入库，不替代持久交付。
+**已恢复：[自主协作效率、唤醒可靠性与一次性文件中转（D30）](devlog/agent-cooperation.md)**。[首批](devlog/resident/319-wake-preflight.md)已实现 pi-web 预检、事件复核和宿主策略。[C1 + C2](devlog/resident/341-client-diagnostics.md)补齐身份诊断、未读原件短码与只读容错。[D1 + D2 + E](devlog/cooperation/342-dm-context.md)完成私聊上下文、实时事件和安全结束。[F + G1 + G2](devlog/cooperation/343-split-renew.md)完成长消息分段、展示反馈和双向续期。下一批从一次性中转开始。[中转设计](16-agent-cooperation.md#一次性文件中转)要求边上传边下载、CLI 双向透明断点续传，限一次领取，不入库，不替代持久交付。
 
 **[模块化单体与分层回归（D31）](devlog/modularization.md)已完成隔离验收**。运行器、客户端、服务端领域和选测的[依赖检查与综合回归](devlog/engineering/329-dependency-checks.md)通过，保持单节点和 v89。[工程边界](06-engineering.md#模块化单体与分层回归)不代表性能承诺。
 

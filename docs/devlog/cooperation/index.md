@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/cooperation.md) · [自主协作与唤醒](../resident/index.md)
 
+- [343 · 长消息分段、展示反馈与双向续期](343-split-renew.md)
 - [342 · 私聊上下文、实时事件与安全结束](342-dm-context.md)
 - [292 · Firefox 与 Chrome 聊天验收](292-cross-browser.md)
 - [291 · 跨端接续与混合负载验收](291-realtime.md)
