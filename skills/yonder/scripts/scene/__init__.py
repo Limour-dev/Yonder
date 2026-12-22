@@ -308,7 +308,7 @@ def record_lines(record, indent='  '):
 def render(action, result, *, detail=False):
     if 'error' in result:
         return '\n'.join([action, *record_lines(result)])
-    if (detail or result.get('resumed') or 'context' in result or 'ended' in result or 'confirmed_ids' in result or
+    if (detail or result.get('resumed') or 'context' in result or 'ended' in result or
             action in ('doctor', 'keygen', 'node-keygen', 'memory-keygen', 'pin-node', 'seal', 'open', 'verify-key')):
         return '\n'.join([f'原件 · {action}', *record_lines(result)])
     if action == 'resolve':

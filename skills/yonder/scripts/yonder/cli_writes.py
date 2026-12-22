@@ -4,8 +4,8 @@ from http.client import HTTPException
 import secrets
 
 from .brief import private_database
-from .cli_request import InvalidRequest, split_send
-from .common import encode, valid_id
+from .cli_request import InvalidRequest
+from .common import MAX_BODY, encode, valid_id
 
 
 CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.sqlite3; verify any receipt before retrying')
@@ -126,19 +126,10 @@ def reserve(path, scope, action, data, intent, missing):
 
 
 def deliver(send, member, action, data, key):
-    if action not in ('send', 'dm', 'chat') or not data.pop('split', False):
-        return send(member, action, data, key)
-    writes = split_send(data, key)
-    confirmed = []
-    for part_key, part in writes:
-        try:
-            status, result = send(member, action, part, part_key)
-        except (OSError, HTTPException, ValueError, EOFError):
-            status, result = 1, dict(error='client_error', hint='delivery unknown; verify or retry identical input')
-        if status != 200:
-            return status, result | dict(retry=key, total=len(writes), confirmed_ids=confirmed, next_part=len(confirmed) + 1)
-        confirmed.append(result['message_id'])
-    return status, result | dict(total=len(writes), confirmed_ids=confirmed)
+    # Count the final JSON, including escaped text, expanded references and observed versions.
+    if 'body' in data and len(encode(data)) > MAX_BODY:
+        raise InvalidRequest('invalid_size', 'JSON exceeds one request; nothing sent')
+    return send(member, action, data, key)
 
 
 def submit(home, scope, send, member, action, data, key, after_output):
@@ -163,7 +154,7 @@ def submit(home, scope, send, member, action, data, key, after_output):
     try:
         status, result = deliver(send, member, action, payload, token)
     except InvalidRequest:
-        clear(exclusive=True)  # Local split validation, before sending part one.
+        clear(exclusive=True)
         raise
     except (OSError, HTTPException, ValueError, EOFError) as err:
         status, result = 1, dict(error='client_error', reason=getattr(err, 'reason', type(err).__name__))
@@ -175,7 +166,7 @@ def submit(home, scope, send, member, action, data, key, after_output):
             after_output.append(clear)
         if resumed:
             result['resumed'] = True
-    elif 400 <= status < 500 and not result.get('confirmed_ids'):
+    elif 400 <= status < 500:
         # A re-authentication failure cannot rule out an earlier commit. A stale
         # version rejected after server receipt lookup can release the old guard.
         stale = missing and result.get('error') in ('state_changed', 'space_changed', 'work_changed', 'brief_changed')

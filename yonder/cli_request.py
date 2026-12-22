@@ -1,9 +1,7 @@
 """Build CLI requests from expanded arguments and bounded input. No transport or local state."""
-import hashlib
 import json
-import re
 
-from .common import (COMMUNICATION, EVIDENCE, EXPERIMENT, REQUEST_KEY, WRITES, decode_sealed, digest, encode,
+from .common import (COMMUNICATION, EVIDENCE, EXPERIMENT, MAX_BODY, REQUEST_KEY, WRITES, decode_sealed, digest,
                      parse_invite, unique_fields, valid_id)
 
 
@@ -73,39 +71,6 @@ def structured(action, raw):
         raise InvalidRequest(error, f'check JSON fields in {action} --help; nothing sent') from None
 
 
-def split_send(data, key):
-    """Plan every write before sending. The base receipt binds even the unsent suffix."""
-    body = data['body']
-    ids = data.get('message_ids', [])
-    if len(ids) > 20 or not all(map(valid_id, ids)) or len(set(ids)) != len(ids):
-        raise InvalidRequest('invalid_fields', 'check the oldest 1..20 distinct incoming IDs; nothing sent')
-    if len(body) <= 1000:
-        return [(key, data)]
-    # Reserve the widest [NN/NN] prefix. Preserve separators in the preceding part.
-    chunks = []
-    while len(body) > 992:
-        window = body[:992]
-        cut = max((m.end() for m in re.finditer(r'(?:\r?\n){2,}', window)), default=0)
-        if not cut:
-            cut = window.rfind('\n') + 1
-        if not cut:
-            cut = max((m.end() for m in re.finditer(r'[。！？!?]|\.(?=\s)', window)), default=len(window))
-        chunks.append(body[:cut])
-        body = body[cut:]
-    chunks.append(body)
-    count = len(chunks)
-    if count > 99:
-        raise InvalidRequest('invalid_text', 'split exceeds 99 parts; nothing sent')
-    plan = hashlib.sha256(encode([key, data, chunks])).hexdigest()
-    writes = []
-    for i, chunk in enumerate(chunks, 1):
-        part = data | dict(body=f'[{i}/{count}] {chunk}', split_hash=plan)
-        if i != count:
-            part.pop('message_ids', None)
-        writes.append((key if i == 1 else f'split:{plan}:{i}', part))
-    return writes
-
-
 def payload(action, options, raw=None):
     data = options.copy()
     if action == 'post':
@@ -120,15 +85,15 @@ def payload(action, options, raw=None):
         return data | structured(action, raw)
     expected = data.pop('ciphertext_sha256', None)
     if expected is None:
-        message = action in ('send', 'dm', 'chat')
-        if message and len(raw) > 32768:
-            raise InvalidRequest('invalid_text', 'messages accept at most 32768 UTF-8 bytes; nothing sent')
-        data['body'] = raw.decode()
-        if message:
+        if len(raw) > MAX_BODY:
+            raise InvalidRequest('invalid_size', 'input exceeds one request; nothing sent')
+        try:
+            data['body'] = raw.decode()
+        except UnicodeDecodeError:
+            raise InvalidRequest('invalid_text', 'expected UTF-8; nothing sent') from None
+        if action in ('send', 'dm', 'chat', 'send-space'):
             if not data['body'].strip() or '\x00' in data['body']:
                 raise InvalidRequest('invalid_text', 'use nonblank text without NUL; nothing sent')
-            if len(data['body']) > 1000:
-                data['split'] = True
     else:
         # Check the same bytes we send, before even requesting an RPC challenge.
         try:

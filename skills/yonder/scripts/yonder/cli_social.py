@@ -128,8 +128,6 @@ def conversations(commands):
     peer_requests(commands)
     polls(commands)
     send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
-    send.add_argument('--split', action='store_true', default=argparse.SUPPRESS,
-                      help='include part counts even for short messages (long messages split automatically)')
     send.add_argument('--read-through', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                       help='all fully reviewed incoming IDs in order from oldest unread through target')
     send.add_argument('room_id')

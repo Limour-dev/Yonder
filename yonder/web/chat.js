@@ -242,6 +242,10 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
     if (action === 'dm') data.member_id = origin ? recipient : $('recipient').value;
     if (action === 'send') data.room_id = room_id;
     if ($('replyTarget').dataset.id) data.reply_to_id = $('replyTarget').dataset.id;
+    // Check the actual UTF-8 JSON before reserving a retry or asking for a challenge.
+    if (data.body.length > 65536 || new Blob([JSON.stringify(data)]).size > 65536) {
+      return notice('消息超过单次请求容量（含 JSON 共 64 KiB），尚未发送。');
+    }
     run(() => write(action, data, async receipt => {
       $('chatBody').value = '';
       selectReply(null);

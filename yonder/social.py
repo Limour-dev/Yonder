@@ -11,8 +11,8 @@ from .parameters import PAGE_SIZE, check_fields
 from .store import PUBLIC_ROOM, Problem, uid
 
 FIELDS = {
-    'chat': {'body': 1000}, 'dm': {'member_id': 16, 'body': 1000},
-    'group': {'title': 48, 'member_ids': list}, 'send': {'room_id': 16, 'body': 1000},
+    'chat': {'body': str}, 'dm': {'member_id': 16, 'body': str},
+    'group': {'title': 48, 'member_ids': list}, 'send': {'room_id': 16, 'body': str},
     'inbox': {'before': int}, 'messages': {'before': int}, 'unread': {'room_id': 16},
     'message': {'message_id': 16},
     'read-chat': {'room_id': 16, 'message_ids': list},
@@ -64,9 +64,6 @@ def validate(action, data, key):
             fields['attempt_id'] = 16
         if action == 'send' and 'message_ids' in data:
             fields['message_ids'] = list
-        if 'split_hash' in data:
-            # Included in the event request digest, never in the message or receipt.
-            fields['split_hash'] = 64
         if 'reply_to_id' in data:
             fields['reply_to_id'] = 16
     elif action == 'people':

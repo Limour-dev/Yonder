@@ -1,6 +1,6 @@
 # 343 · 长消息分段、展示反馈与双向续期
 
-[D30 清单](../agent-cooperation.md) · [前一批 D1 + D2 + E](342-dm-context.md) · [长文操作](../../quickstart/chat.md#长消息分段与重试) · [续期操作](../../quickstart/chat.md#展示和续期分开确认)
+[D30 清单](../agent-cooperation.md) · [前一批 D1 + D2 + E](342-dm-context.md) · [长文操作](../../quickstart/chat.md#长消息原文与重试) · [续期操作](../../quickstart/chat.md#展示和续期分开确认)
 
 ## F · 确认整份输入，分段提交
 

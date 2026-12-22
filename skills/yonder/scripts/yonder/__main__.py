@@ -9,7 +9,7 @@ import sys
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, memory_client, relay_client, wait_client)
 from .client_paths import MemberPaths, StateConflict
-from .common import WRITES, digest, encode
+from .common import MAX_BODY, WRITES, digest, encode
 from .secret_files import invite_file
 from .identity import Member, b64
 from .sealed import local, verified_public
@@ -239,7 +239,7 @@ def execute(data, compact, detail, after_output):
             raise ValueError('missing member.key')
         code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
-    raw = sys.stdin.buffer.read(32769) if cli_request.needs_input(action, data) else None
+    raw = sys.stdin.buffer.read(MAX_BODY + 1) if cli_request.needs_input(action, data) else None
     try:
         data = cli_request.payload(action, data, raw)
     except cli_request.InvalidRequest as err:

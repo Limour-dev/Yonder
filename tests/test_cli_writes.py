@@ -31,7 +31,7 @@ class Writes(ClientCase):
             stdin.buffer.read.return_value = body
             return run(options, after_output=after_output)
 
-    def lose(self, *args, body=b'', before=False, part=1):
+    def lose(self, *args, body=b'', before=False):
         original = client_rpc.send
         sent = []
 
@@ -40,15 +40,13 @@ class Writes(ClientCase):
             if not before:
                 status, reply = original(*request)
                 self.assertEqual(status, 200, reply)
-                if len(sent) < part:
-                    return status, reply
             raise TransportError('direct', ConnectionResetError())
 
         with patch.object(client_rpc, 'send', side_effect=disconnect):
             status, error = self.invoke(*args, body=body)
         self.assertEqual(status, 1)
         self.assertNotIn('retry', error)
-        self.assertEqual(len(sent), part)
+        self.assertEqual(len(sent), 1)
         return sent[0]
 
     def test_lost_gift_restarts_in_skill_and_deliberate_repeat_is_new(self):
@@ -106,31 +104,21 @@ class Writes(ClientCase):
 
     def test_overlapping_processes_and_late_output_do_not_erase_next_intent(self):
         message = ('dm', self.b)
+        body = b'yes' * 12000
         pending = []
-        status, first = self.invoke(*message, body=b'yes', after_output=pending)
+        status, first = self.invoke(*message, body=body, after_output=pending)
         self.assertEqual(status, 200)
         # Start a second CLI before the first one has flushed stdout.
-        other = self.cli('A', *message, body=b'yes')
+        other = self.cli('A', *message, body=body)
         self.assertTrue(other['resumed'])
         self.assertEqual(first['message_id'], other['message_id'])
-        self.lose(*message, body=b'yes')
+        self.lose(*message, body=body)
         for commit in pending:
             commit()
-        latest = self.cli('A', *message, body=b'yes')
+        latest = self.cli('A', *message, body=body)
         self.assertTrue(latest['resumed'])
         self.assertNotEqual(latest['message_id'], first['message_id'])
         self.assertEqual(len(self.cli('B', 'unread', first['room_id'])['items']), 2)
-
-    def test_split_uses_one_intent_across_lost_middle_receipt(self):
-        room = self.cli('B', 'dm', self.a, body=b'hi')['room_id']
-        body = b'x' * 2100
-        args = ('send', room)
-        self.lose(*args, body=body, part=2)
-        result = self.cli('A', *args, body=body)
-        self.assertTrue(result['resumed'])
-        items = self.cli('B', 'unread', room)['items']
-        self.assertEqual([m['message_id'] for m in items], result['confirmed_ids'])
-        self.assertEqual(len(items), 3)
 
     def test_guard_pinned_across_disconnect_and_later_full_read(self):
         task = self.cli('B', 'post', 'test', '--reward', '10', '--criteria', 'text', '--deposit', '1')['task_id']

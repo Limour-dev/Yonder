@@ -15,7 +15,7 @@ FIELDS = {
     'use-backup': {'offer_id': 16, 'version': int},
     'leave-space': {'space_id': 16, 'version': int},
     'space': {'space_id': 16}, 'spaces': {'before': int}, 'space-offers': {'before': int},
-    'send-space': {'space_id': 16, 'version': int, 'body': 1000},
+    'send-space': {'space_id': 16, 'version': int, 'body': str},
     'space-messages': {'space_id': 16, 'before': int},
     'space-message': {'space_id': 16, 'message_id': 16},
     'space-brief': {'space_id': 16}, 'brief-history': {'space_id': 16, 'before': int},

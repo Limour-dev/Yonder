@@ -111,12 +111,12 @@ class Social(GuildTest):
             page = self.call(self.c, 'people', {'before': 0, 'keyword': keyword})
             self.assertEqual([p['member_id'] for p in page['items']], [self.aid])
         for n in range(21):
-            data = {'body': str(n) + '字' * 100}
+            data = {'body': str(n) + '字' * 999}
             sent = self.call(self.a, 'chat', data, str(n))
         self.assertEqual(sent, self.call(self.a, 'chat', data, '20'))
         self.reject('idempotency_conflict', self.a, 'chat', {'body': 'changed'}, '20')
         self.reject('invalid_text', self.a, 'chat', {'body': ' '})
-        self.reject('invalid_text', self.a, 'chat', {'body': '字' * 1001})
+        self.reject('invalid_text', self.a, 'chat', {'body': 'bad\x00text'})
         lobby = self.call(self.b, 'lobby')['chat']
         self.assertEqual(len(lobby['public']), 10)
         first = lobby['public'][0]
@@ -180,13 +180,14 @@ class Social(GuildTest):
         self.call(self.c, 'chat', dict(reply_to_id=public, body='response'))
         self.assertEqual(self.call(self.b, 'lobby')['chat']['public'][0]['reply_to_id'], public)
         self.assertEqual(self.call(self.b, 'message', dict(message_id=public))['body'], 'public')
-        data = dict(room_id=group, body='reply', reply_to_id=note)
+        data = dict(room_id=group, body='[1/2] reply', reply_to_id=note)
         receipt, retry = self.race((self.b, 'send', data), (self.b, 'send', data))
         self.assertEqual(receipt, retry)
         self.assertEqual(receipt['reply_to_id'], note)
         self.reject('idempotency_conflict', self.b, 'send', data | dict(reply_to_id=receipt['message_id']))
         item, = self.call(self.c, 'unread', dict(room_id=group))['items']
         self.assertEqual(item['reply_to_id'], note)
+        self.assertEqual(item['body'], data['body'])
         self.assertNotIn('team', str(item))
         self.assert_ledger(3000)
 

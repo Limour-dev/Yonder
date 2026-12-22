@@ -98,11 +98,16 @@ chatTest('Live chat: CLI and Web exchange public, private and group replies with
   await click('#ack');
   await check(`bodies() === 'late' && q('ack').textContent.includes('1 条')`);
   await click('#latest');
-  await evaluate(`q('chatBody').value = 'private reply'`);
+  await check(`q('chatBody').maxLength === -1`);
+  await evaluate(`q('chatBody').value = '"'.repeat(33000)`);
   await click('#sendMessage');
-  assert.equal(peer(['unread', '--peek', dm.room_id]).items[0].body, 'private reply');
+  await check(`q('message').textContent.includes('尚未发送') && q('chatBody').value.length === 33000 && !visible('retry')`);
+  const reply = '原话🌏\n'.repeat(3500);
+  await evaluate(`q('chatBody').value = ${JSON.stringify(reply)}`);
+  await click('#sendMessage');
+  assert.deepEqual(peer(['unread', '--peek', dm.room_id]).items.map(item => item.body), [reply]);
   peer(['send', dm.room_id, '--key', 'later'], 'later');
-  await expect(`bodies() === 'later|private reply|late|private'`);
+  await expect(`bodies() === 'later|' + ${JSON.stringify(reply)} + '|late|private'`);
   await check(`!visible('ack')`);
   assert.equal(cli(['unread', '--peek', dm.room_id]).items.length, 2);
 

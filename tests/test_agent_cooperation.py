@@ -249,7 +249,7 @@ wake_events = ["room:{self.room}:message"]
         committed, drop = Event(), Event()
 
         def lose_first(action, data, status, result):
-            if action == 'send' and data.get('split_hash') and status == 200:
+            if action == 'send' and data.get('reply_to_id') == question and status == 200:
                 committed.set()
                 drop.wait(5)
                 return True
@@ -267,16 +267,15 @@ wake_events = ["room:{self.room}:message"]
             attempt.result()
         del self.after
         self.phase = 'check_unread'
-        self.assertEqual([i['message_id'] for i in self.cli(B, 'unread', self.room, '--peek')['items']], [question, again])
+        self.assertEqual([i['message_id'] for i in self.cli(B, 'unread', self.room, '--peek')['items']], [again])
         self.phase = 'retry'
         receipt = self.cli(B, *args, body=catalog.encode())
-        self.assertEqual(receipt['total'], 2)
-        self.assertEqual(self.requests['lost'].count('send'), 1)
-        self.assertEqual(self.requests['retry'].count('send'), 2)
-        self.phase = 'check_parts'
-        parts = [i for i in self.cli('A', 'unread', self.room)['items'] if i.get('reply_to_id') == question]
-        self.assertEqual([p['message_id'] for p in parts], receipt['confirmed_ids'])
-        self.assertEqual(''.join(p['body'][6:] for p in parts), catalog)
+        self.assertTrue(receipt['resumed'])
+        for phase in ('lost', 'retry'):
+            self.assertEqual(self.requests[phase].count('send'), 1)
+        self.phase = 'check_reply'
+        reply, = [i for i in self.cli('A', 'unread', self.room)['items'] if i.get('reply_to_id') == question]
+        self.assertEqual((reply['message_id'], reply['body']), (receipt['message_id'], catalog))
         self.phase = 'verify'
         check = self.cli(B, 'context', self.room)['context']
         self.assertEqual(check['unread_ids'], [again])
