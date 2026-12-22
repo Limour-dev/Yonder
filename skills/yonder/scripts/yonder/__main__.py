@@ -245,6 +245,10 @@ def execute(data, compact, detail, after_output):
         raise ValueError('missing member.key')
     raw = sys.stdin.buffer.read(MAX_BODY + 1) if cli_request.needs_input(action, data) else None
     try:
+        if action in ('post', 'post-bounty'):
+            with TemporaryFile() as source:
+                cli_writes.spool_terms(source, data)
+                return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))
         cover = data.pop('cover') if action == 'offer-handoff' else None
         if cover is not None or (action in ORIGINAL_WRITES and raw and len(raw) > MAX_BODY):
             with TemporaryFile() as source:
@@ -296,7 +300,7 @@ def execute(data, compact, detail, after_output):
         return finish((status, result))
     if action in WRITES:
         return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
-    if compact and action in ('question', 'discussion'):
+    if compact and action in ('question', 'discussion', 'show'):
         data['preview'] = True
     return finish(send(member, action, data, key))
 

@@ -123,7 +123,7 @@ async function api(action, data = {}, key) {
   const op = active;
   const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);
   let {response, result} = await session.request(action, data, key, signal);
-  if (response.status === 429 && (data.body?.part || 'body_offset' in data)) {
+  if (response.status === 429 && (data.body?.part || data.criteria?.part || 'body_offset' in data)) {
     await new Promise(resolve => setTimeout(resolve, 250));
     ({response, result} = await session.request(action, data, key, signal));
   }
@@ -196,42 +196,53 @@ export async function originals(action, data, signal) {
   const page = await read(action, data);
   if (!page) return null;
   const items = page.post ? [page.post] : page.opening ? [page.opening, ...page.items] : page.items ?? [page];
+  const reads = [];
+  for (const [body_field, size] of Object.entries(page.deferred ?? {})) {
+    const {task_id, version} = page;
+    const target = body_field === 'criteria' ? page : page.terms.communication;
+    reads.push([target, body_field, size, 'show', 'task_id', {task_id, version, body_field}]);
+  }
+  delete page.deferred;
   for (const item of items) {
     if (!('body_bytes' in item)) continue;
     const {body_bytes, bio_id, member_id, message_id, article_id, post_id} = item;
-    const [name, ref, query] = post_id ? ['discussion-post', 'post_id', {post_id}] :
+    const route = post_id ? ['discussion-post', 'post_id', {post_id}] :
       article_id ? ['article', 'article_id', {article_id}] :
       bio_id ? ['profile', 'bio_id', {member_id, bio_id}] :
       ['message', 'message_id', {room_id: (page.room ?? page).room_id, message_id}];
+    reads.push([item, bio_id ? 'bio' : 'body', body_bytes, ...route]);
+    delete item.body_bytes;
+  }
+  for (const [item, field, body_bytes, name, ref, query] of reads) {
     const parts = [];
     let offset = 0;
     while (offset < body_bytes) {
       const part = await read(name, {...query, body_offset: offset});
       if (!part) return null;
-      if (part[ref] !== item[ref] || part.body_offset !== offset ||
+      if (part[ref] !== query[ref] || part.body_offset !== offset ||
           part.body_bytes !== body_bytes || !part.body_part) throw Error('原文不完整，请重新读取');
       parts.push(part.body_part);
       offset += new Blob([part.body_part]).size;
     }
     if (offset !== body_bytes) throw Error('原文不完整，请重新读取');
-    item[bio_id ? 'bio' : 'body'] = parts.join('');
-    delete item.body_bytes;
+    item[field] = parts.join('');
   }
   return page;
 }
 
 async function deliver(action, data, key) {
-  const original = ['chat', 'dm', 'send', 'publish-profile', 'publish-article', 'discuss', 'reply-discussion'].includes(action);
+  const original = ['chat', 'dm', 'send', 'publish-profile', 'publish-article', 'discuss', 'reply-discussion', 'post'].includes(action);
   if (!original || new Blob([JSON.stringify(data)]).size <= 65536) {
     return api(action, data, key);
   }
-  const bytes = new TextEncoder().encode(data.body);
+  const field = action === 'post' ? 'criteria' : 'body';
+  const bytes = new TextEncoder().encode(data[field]);
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   const sha256 = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   let offset = 0;
   while (true) {
     const part = btoa(String.fromCharCode(...bytes.subarray(offset, offset + 45 * 1024)));
-    const result = await api(action, {...data, body: {bytes: bytes.length, sha256, offset, part}}, key);
+    const result = await api(action, {...data, [field]: {bytes: bytes.length, sha256, offset, part}}, key);
     if (result.event_id) return result;
     const next = result.body_offset;
     if (!Number.isInteger(next) || next <= offset || next >= bytes.length) throw Error('发送中断');

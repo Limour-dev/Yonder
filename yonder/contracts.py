@@ -2,7 +2,7 @@
 
 import json
 
-from . import fund, jury_pool, opportunities
+from . import fund, jury_pool, opportunities, originals
 from .common import COMMUNICATION, deadline_after, encode
 from .opportunities import priority_active
 from .outages import tick
@@ -14,7 +14,7 @@ from .task_state import (CONFLICT, check_execution_time, check_open_time, period
 from .transitions import advance, checked_task
 
 FIELDS = {
-    'post': {'title': 120, 'criteria': 4096, 'reward_g': int, 'deposit_g': int},
+    'post': {'title': 120, 'criteria': originals.validate, 'reward_g': int, 'deposit_g': int},
     'take': {'task_id': 16, 'version': int},
     'decline-priority': {'task_id': 16, 'version': int},
     'cancel': {'task_id': 16, 'version': int},
@@ -24,13 +24,17 @@ FIELDS = {
 }
 
 
-def check_communication(notes):
-    if type(notes) is not dict or not notes or not notes.keys() <= COMMUNICATION.keys():
+def check_communication(notes, criteria):
+    if type(notes) is not dict or not notes or not notes.keys() <= set(COMMUNICATION):
         raise Problem('invalid_fields', 'supply known communication fields or omit communication')
-    for field, value in notes.items():
-        limit = COMMUNICATION[field]
-        if type(value) is not str or not value.strip() or '\x00' in value or len(value) > limit:
-            raise Problem('invalid_text', f'communication.{field}: expected nonblank text (max {limit})')
+    if isinstance(criteria, dict):
+        if any(type(n) is not int or n <= 0 for n in notes.values()) or sum(notes.values()) >= criteria['bytes']:
+            raise Problem('invalid_fields', 'check note lengths and criteria')
+    else:
+        for value in notes.values():
+            if not isinstance(value, str):
+                raise Problem(*originals.INVALID)
+            originals.validate(value)
 
 
 def validate(action, data, key):
@@ -40,7 +44,7 @@ def validate(action, data, key):
             fields['parent_attempt_id'] = 16
         fields.update({k: v for k, v in opportunities.LABELS.items() if k in data})
         if 'communication' in data:
-            fields['communication'] = check_communication
+            fields['communication'] = lambda notes: check_communication(notes, data['criteria'])
         if 'budget_id' in data and 'parent_attempt_id' not in data:
             fields['budget_id'] = 16
         if 'target_member_id' in data:
@@ -116,8 +120,9 @@ def mutate(db, actor, action, data, event, now):
         terms.update(waiting_terms(times, tick(db, now)))
         terms['initial_reward_g'] = data['reward_g']
         terms.update({k: data[k] for k in opportunities.LABELS if k in data})
-        if 'communication' in data:
-            terms['communication'] = data['communication']
+        size, notes = originals.save_terms(db, event, data['criteria'], data.get('communication', {}))
+        if notes:
+            terms['communication'] = notes
         terms['allow_subcontract'] = data.get('allow_subcontract', False)
         if data.get('penalty'):
             terms['penalty'] = True
@@ -130,10 +135,10 @@ def mutate(db, actor, action, data, event, now):
             screening['jury_ready'] = jury_pool.sufficient(db, root, actor, terms, data.get('target_member_id'))
         seq = db.execute('''INSERT INTO tasks(id,root_task_id,publisher,version,state,created_at,open_until)
                             VALUES (?,?,?,1,0,?,?)''', (task, root, actor, now, terms['open_until'])).lastrowid
-        db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?,NULL)',
-                   (task, data['title'], data['criteria'], data['reward_g'], data['deposit_g'],
+        db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?,?,NULL)',
+                   (task, data['title'], event, size, data['reward_g'], data['deposit_g'],
                     encode(terms).decode(), data.get('parent_attempt_id')))
-        opportunities.index_open(db, seq, terms, data['title'], data['criteria'])
+        opportunities.index_open(db, seq, terms, data['title'], event)
         if 'official' in terms:
             source = data['budget_id']
             db.execute("INSERT INTO accounts VALUES (?,7,NULL)", (task,))

@@ -44,16 +44,26 @@ def complete(route, action, status, result):
             parts.append(part)
         if offset != size:
             raise ValueError('incomplete original')
-        item[field] = ''.join(parts)
+        target = item
+        if action == 'show' and field != 'criteria':
+            target = page['terms']['communication']
+        if action == 'bounty' and field != 'criteria':
+            target = page.get('review') or page['my_entry']
+        target[field] = ''.join(parts)
     return status, result
 
 
 def originals(action, page):
     """Pin each continuation to the exact event selected in the first reply."""
     if 'deferred' in page:
-        ref = {'request': 'request_id', 'handoff': 'handoff_id', 'work-item': 'work_id'}[action]
+        ref = {'request': 'request_id', 'handoff': 'handoff_id', 'work-item': 'work_id',
+               'show': 'task_id', 'bounty': 'bounty_id'}[action]
         for field in tuple(page['deferred']):
             query = {ref: page[ref], 'body_field': field}
+            if action == 'show':
+                query['version'] = page['version']
+            if action == 'bounty' and field != 'criteria':
+                query['entry_id'] = (page.get('review') or page['my_entry'])['entry_id']
             if field == 'note':
                 query['note_id'] = page['note_id']
             yield page, action, query, ref, field

@@ -18,6 +18,7 @@ function card(item) {
     text('b', money(item.reward_g)));
   node.onclick = () => run(() => show(item.task_id));
   if (item.tags || item.language) node.append(text('small', taskLabels(item)));
+  if (item.keyword_match?.excerpt) node.append(text('small', `验收条件节选：${item.keyword_match.excerpt}`));
   return node;
 }
 

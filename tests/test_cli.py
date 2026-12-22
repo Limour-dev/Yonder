@@ -632,6 +632,67 @@ class TwoClients(SerialClientCase):
         self.assertIsNone(other['chosen'])
         self.assertEqual(other['chosen_id'], chosen)
 
+    def test_find_sign_and_reopen_complete_terms(self):
+        self.join_members('B', 'C')
+        self.cli('B', 'subscribe', 'STRASSE🌏')
+        plan = '只在约定出现' + '🌊\r\n' + '\x01' * 180000
+        notes = self.root / 'plan'
+        notes.write_bytes(plan.encode())
+        criteria = self.root / 'criteria'
+        prefix = '\x02' * (6 * 65536 - len(('私聊' + plan).encode()) - 5)
+        text = prefix + 'Straße🌏\r\n  结尾  '
+        criteria.write_bytes(text.encode())
+        args = ('post', '译文', '--criteria-file', criteria, '--contact-method', '私聊',
+                '--offline-plan-file', notes, '--reward', '100', '--deposit', '10', '--key', 'once')
+        receipt = self.cli('A', *args)
+        self.assertEqual(self.cli('A', *args), receipt)
+        task = receipt['task_id']
+        notes.write_bytes((plan + '!').encode())
+        self.cli('A', *args, error='idempotency_conflict')
+        self.assertFalse(self.cli('B', 'list', '只在约定出现')['items'])
+        hit, = self.cli('B', 'list', 'STRASSE🌏')['items']
+        alert, = self.cli('B', 'opportunities')['items']
+        self.assertEqual(hit['keyword_match'], alert['keyword_match'])
+        self.assertIn('Straße🌏', hit['keyword_match']['excerpt'])
+        contract = self.cli('B', 'show', task)
+        self.assertEqual(contract['criteria'], text)
+        self.assertEqual(contract['terms']['communication'], dict(offline_plan=plan, contact_method='私聊'))
+        attempt = self.cli('B', 'take', task)['attempt_id']
+        self.cli('C', 'show', task, error='not_found')
+        self.cli('B', 'abandon', attempt, body=b'no time')
+        reopened = self.cli('C', 'show', task)
+        self.assertEqual(reopened['version'], 2)
+        self.assertEqual(reopened['criteria'], text)
+        self.assertEqual(reopened['terms']['communication'], contract['terms']['communication'])
+        self.assertEqual(self.cli('B', 'opportunities')['items'][0]['version'], 2)
+        self.inspect(self.guild)
+
+    def test_long_bounty_queue_rejection_and_single_payment(self):
+        self.join_members('B', 'C')
+        body = '🌏\r\n' + '\x01' * 180000
+        path = self.root / 'terms'
+        path.write_bytes(body.encode())
+        bounty = self.cli('A', 'post-bounty', '海图', '--criteria-file', path, '--reward', '10')['bounty_id']
+        self.assertIn('criteria_preview', self.cli('B', 'bounties')['items'][0])
+        first = self.cli('B', 'enter-bounty', bounty, body=(body + '一').encode())['entry_id']
+        second = self.cli('C', 'enter-bounty', bounty, body=(body + '二').encode())['entry_id']
+        row = self.cli('A', 'bounty', bounty)
+        self.assertEqual(row['criteria'], body)
+        self.assertEqual(row['review']['body'], body + '一')
+        reject = ('reject-entry', bounty, first, '--key', 'reason')
+        reason = (body + '三').encode()
+        receipt = self.cli('A', *reject, body=reason)
+        self.assertEqual(self.cli('A', *reject, body=reason), receipt)
+        entry = self.cli('B', 'bounty', bounty)['my_entry']
+        self.assertEqual(entry['rejection_reason'], reason.decode())
+        self.assertEqual(entry['body'], body + '一')
+        self.assertEqual(self.cli('A', 'bounty', bounty)['review']['body'], body + '二')
+        award = ('award-bounty', bounty, second, '--key', 'award')
+        payment = self.cli('A', *award)
+        self.assertEqual(self.cli('A', *award), payment)
+        self.assertEqual(self.cli('C', 'wallet')['available_g'], 1010)
+        self.inspect(self.guild)
+
     def test_resume_subscription_and_dismissal_on_another_session(self):
         self.join_members('B')
         rule = self.cli('B', 'subscribe', 'translation', '--key', 'watch')
@@ -1096,8 +1157,10 @@ class TwoClients(SerialClientCase):
         self.start(self.guild, '--resume-timers')
         row = self.cli('B', 'list')['items'][0]
         self.assertEqual((row['version'], row['reward_g'], row['duration_seconds']), (3, 500, 1))
-        self.assertEqual(self.cli('B', 'list', 'text', '--sort', 'reward', '--min-reward', '500',
-                                  '--max-deposit', '100', '--max-duration-seconds', '1')['items'], [row])
+        hit, = self.cli('B', 'list', 'text', '--sort', 'reward', '--min-reward', '500',
+                        '--max-deposit', '100', '--max-duration-seconds', '1')['items']
+        self.assertEqual(hit['task_id'], row['task_id'])
+        self.assertEqual(hit['version'], 3)
         reopened, = self.cli('B', 'list', '--sort', 'reopened')['items']
         self.assertTrue(reopened.pop('first_posted_at'))
         self.assertEqual(reopened, row | dict(reopened=True))

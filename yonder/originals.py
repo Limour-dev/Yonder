@@ -26,9 +26,9 @@ def validate(body):
         raise Problem('invalid_fields', 'check original size, digest and byte position')
 
 
-def receive(directory, call, stack):
+def receive(directory, call, stack, field):
     """Under the single writer. Only the signed sender can advance this exact input."""
-    body = call.data['body']
+    body = call.data[field]
     try:
         part = b64decode(body['part'], validate=True)
     except ValueError:
@@ -36,7 +36,7 @@ def receive(directory, call, stack):
     if not part or len(part) + body['offset'] > body['bytes']:
         raise Problem('invalid_size', 'check original bytes')
     manifest = dict(bytes=body['bytes'], sha256=body['sha256'])
-    scope = [call.credential, call.action, call.key, call.data | {'body': manifest}]
+    scope = [call.credential, call.action, call.key, call.data | {field: manifest}]
     folder = directory / 'incoming'
     folder.mkdir(mode=0o700, exist_ok=True)
     path = folder / sha256(encode(scope)).hexdigest()
@@ -49,7 +49,7 @@ def receive(directory, call, stack):
     # The open descriptor now owns the bytes. No completed or rejected draft to sweep.
     path.unlink()
     source.seek(0)
-    call.data['body'] = source
+    call.data[field] = source
     return None
 
 
@@ -63,32 +63,81 @@ def sweep(directory, *, connection, clock=utc_now):
                     os.unlink(entry.path)
 
 
-def verified_digest(data, expected):
-    """Hash exactly encode(parsed_input), even for a retry sent with different framing."""
-    source = data['body']
-    prefix, suffix = encode(data | {'body': ''}).split(b'"body":""', 1)
-    request = sha256(prefix + b'"body":"')
-    content = sha256()
-    decoder = getincrementaldecoder('utf-8')()
-    nonblank = False
-    try:
-        while raw := source.read(BLOCK):
-            content.update(raw)
-            text = decoder.decode(raw)
+def stream_digest(data, field, size, blocks, expected=None):
+    """Hash encode(parsed_input) in key order. Sorted notes precede the main text."""
+    request, content = sha256(), sha256()
+    pending = b''
+
+    def string(length):
+        nonlocal pending
+        request.update(b'"')
+        decoder = getincrementaldecoder('utf-8')()
+        nonblank = False
+        while length > 0:
+            if not pending:
+                pending = next(blocks, b'')
+                if not pending:
+                    raise Problem('invalid_original', 'missing original bytes')
+                content.update(pending)
+            raw, pending = pending[:length], pending[length:]
+            length -= len(raw)
+            text = decoder.decode(raw, final=not length)
             if '\x00' in text:
                 raise Problem(*INVALID)
             nonblank = nonblank or bool(text.strip())
             request.update(encode(text)[1:-1])
-        decoder.decode(b'', final=True)
+        if not nonblank:
+            raise Problem(*INVALID)
+        request.update(b'"')
+
+    def mapping(values, notes=False):
+        request.update(b'{')
+        for i, key in enumerate(sorted(values)):
+            request.update((b',' if i else b'') + encode(key) + b':')
+            if notes:
+                string(values[key])
+            elif key == 'communication':
+                mapping(values[key], True)
+            elif key == field:
+                string(size)
+            else:
+                request.update(encode(values[key]))
+        request.update(b'}')
+
+    try:
+        mapping(data)
     except UnicodeDecodeError:
         raise Problem(*INVALID) from None
-    if not nonblank:
-        raise Problem(*INVALID)
-    if content.hexdigest() != expected:
+    if pending or next(blocks, None) is not None or (expected and content.hexdigest() != expected):
         raise Problem('invalid_original', 'retry with the complete original')
-    request.update(b'"' + suffix)
-    source.seek(0)
     return request.digest()
+
+
+def verified_digest(data, field, manifest):
+    source = data[field]
+    size = manifest['bytes'] - sum(data.get('communication', {}).values())
+    result = stream_digest(data, field, size, iter(lambda: source.read(BLOCK), b''), manifest['sha256'])
+    source.seek(0)
+    return result
+
+
+def stored_digest(db, event, data, field):
+    def source():
+        pos = 0
+        for offset, raw in db.execute('SELECT offset,content FROM originals WHERE event_id=? ORDER BY offset', (event,)):
+            if offset != pos:
+                raise Problem('invalid_original', 'missing original bytes')
+            yield raw
+            pos += len(raw)
+    return stream_digest(data, field, data[field], source())
+
+
+def save_terms(db, event, criteria, notes):
+    if isinstance(criteria, str):
+        criteria = ''.join(notes[k] for k in sorted(notes)) + criteria
+        notes = {k: len(v.encode()) for k, v in notes.items()}
+    total = save(db, event, criteria)
+    return total - sum(notes.values()), notes
 
 
 def save(db, event, body):
@@ -100,10 +149,14 @@ def save(db, event, body):
     return size
 
 
-def blocks(db, event):
+def blocks(db, event, start=0):
     decoder = getincrementaldecoder('utf-8')()
-    for raw, in db.execute('SELECT content FROM originals WHERE event_id=? ORDER BY offset', (event,)):
-        yield decoder.decode(raw)
+    rows = db.execute('SELECT content FROM originals WHERE event_id=? AND offset>=? ORDER BY offset',
+                      (event, start - start % BLOCK))
+    skip = start % BLOCK
+    for raw, in rows:
+        yield decoder.decode(raw[skip:])
+        skip = 0
 
 
 def paragraphs(db, event):

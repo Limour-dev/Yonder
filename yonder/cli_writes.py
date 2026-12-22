@@ -8,7 +8,7 @@ from io import BytesIO
 
 from .brief import private_database
 from .cli_request import InvalidRequest
-from .common import ORIGINAL_WRITES, MAX_BODY, encode, valid_id
+from .common import COMMUNICATION, ORIGINAL_WRITES, MAX_BODY, encode, original_field, valid_id
 
 
 CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.sqlite3; verify any receipt before retrying')
@@ -128,13 +128,10 @@ def reserve(path, scope, action, data, intent, missing):
         return token, data | {k: guards[k] for k in missing}, bool(row)
 
 
-def spool(source, first, stream, data, cover=None):
-    """Bind the complete input, including the exact disclosure boundary, to one intent."""
-    digest = hashlib.sha256()
-
-    def append(raw, reader):
-        decoder = getincrementaldecoder('utf-8')()
-        nonblank = False
+def append_text(source, digest, raw, reader):
+    decoder = getincrementaldecoder('utf-8')()
+    nonblank = False
+    try:
         while raw:
             text = decoder.decode(raw)
             if '\x00' in text:
@@ -146,19 +143,43 @@ def spool(source, first, stream, data, cover=None):
         decoder.decode(b'', final=True)
         if not nonblank:
             raise ValueError
-
-    try:
-        if cover is not None:
-            with open(cover, 'rb') as note:
-                append(note.read(MAX_BODY), note)
-            data['cover_bytes'] = source.tell()
-        append(first, stream)
     except ValueError:
         raise InvalidRequest('invalid_text', 'expected nonblank UTF-8 without NUL; nothing sent') from None
+
+
+def spool_terms(source, data):
+    digest = hashlib.sha256()
+    notes = {}
+    for field in [*sorted(COMMUNICATION), 'criteria']:
+        start = source.tell()
+        if field in data:
+            reader = BytesIO(data.pop(field).encode())
+            append_text(source, digest, reader.read(MAX_BODY), reader)
+        elif field + '_file' in data:
+            with open(data.pop(field + '_file'), 'rb') as reader:
+                append_text(source, digest, reader.read(MAX_BODY), reader)
+        else:
+            continue
+        if field != 'criteria':
+            notes[field] = source.tell() - start
+    if notes:
+        data['communication'] = notes
+    data['criteria'] = dict(bytes=source.tell(), sha256=digest.hexdigest())
+
+
+def spool(source, first, stream, data, cover=None):
+    """Bind the complete input, including the exact disclosure boundary, to one intent."""
+    digest = hashlib.sha256()
+    if cover is not None:
+        with open(cover, 'rb') as note:
+            append_text(source, digest, note.read(MAX_BODY), note)
+        data['cover_bytes'] = source.tell()
+    append_text(source, digest, first, stream)
     data['body'] = dict(bytes=source.tell(), sha256=digest.hexdigest())
 
 
 def deliver(send, member, action, data, key, source=None):
+    field = original_field(action)
     if source is None:
         if 'body' not in data or len(encode(data)) <= MAX_BODY:
             return send(member, action, data, key)
@@ -171,12 +192,12 @@ def deliver(send, member, action, data, key, source=None):
     while True:
         source.seek(offset)
         part = b64encode(source.read(45 * 1024)).decode()
-        payload = data | {'body': data['body'] | dict(offset=offset, part=part)}
+        payload = data | {field: data[field] | dict(offset=offset, part=part)}
         status, result = send(member, action, payload, key)
         if status != 200 or 'body_offset' not in result:
             return status, result
         next_offset = result['body_offset']
-        if type(next_offset) is not int or not offset < next_offset < data['body']['bytes']:
+        if type(next_offset) is not int or not offset < next_offset < data[field]['bytes']:
             raise ValueError('interrupted upload; retry original input')
         offset = next_offset
 

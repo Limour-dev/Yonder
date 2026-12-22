@@ -1,12 +1,13 @@
 """Exercise the shipped offline conversion on an isolated guild, including a killed writer."""
 import json
+import sqlite3
 import subprocess
 import sys
 from unittest.mock import patch
 
 from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import key_hash
-from yonder import ownership, snapshots, store
+from yonder import ownership, store
 from yonder.inspection import inspect_guild
 from yonder.upgrade import JOURNAL, TEXT_EVENTS, definitions, upgrade, v90_layout
 
@@ -21,12 +22,17 @@ def v90_copy(source, target):
         db.execute('PRAGMA legacy_alter_table=ON')
         db.execute('BEGIN IMMEDIATE')
         layout = v90_layout(definitions(db))
-        extra = dict(profiles='bio_id', handoffs='handoff_id', experiments='experiment_id', experiment_reviews='review_id')
+        extra = dict(profiles='bio_id', handoffs='handoff_id', experiments='experiment_id', experiment_reviews='review_id',
+                     contracts='publication_id', bounties='bounty_id')
         for table, ref in (TEXT_EVENTS | extra).items():
             fields = [r[1] for r in db.execute(f'PRAGMA table_info({table})') if r[1] not in ('skills', 'bio_id')]
             text = f'(SELECT CAST(content AS TEXT) FROM originals o WHERE o.event_id=old.{ref})'
             values = ()
-            if table == 'handoffs':
+            if table == 'contracts':
+                fields[3:5] = [text]
+            elif table == 'bounties':
+                fields[fields.index('criteria_bytes')] = text
+            elif table == 'handoffs':
                 values = (*TERMS.values(), *NOTES.values())
                 fields = fields[:6] + ['?'] * len(values)
             elif table in JOURNAL:
@@ -48,8 +54,10 @@ def v90_copy(source, target):
         db.execute('DROP TABLE originals')
         db.execute('PRAGMA user_version=90')
         db.commit()
-    with patch.object(store, 'SCHEMA_VERSION', 90):
-        snapshots.backup(source, target)
+        target.mkdir()
+        with sqlite3.connect(target / store.DB_NAME) as copy:
+            db.backup(copy)
+        copy.close()
 
 
 class Upgrade(ContractCase):

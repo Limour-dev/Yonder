@@ -1,14 +1,58 @@
+from base64 import b64encode
 import sqlite3
 
 from tests.guild import GuildTest, NOW, POST, key_hash
 from yonder.common import digest
 from yonder.secret_files import invite_code
 from yonder.genesis import initialize
-from yonder.snapshots import backup
+from yonder.snapshots import backup, check_snapshot
 from yonder.store import MAX_G, connect
 
 
 class Operations(GuildTest):
+    def test_terms_and_entry_continuations_recheck_authority(self):
+        self.call(self.c, 'join', self.invitation())
+        task = self.call(self.a, 'post', POST)['task_id']
+        part = dict(task_id=task, version=1, body_offset=0, body_field='criteria')
+        self.assertEqual(self.call(self.c, 'show', part)['body_part'], POST['criteria'])
+        attempt = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
+        self.reject('not_found', self.c, 'show', part)
+        self.call(self.b, 'abandon', dict(attempt_id=attempt, body='stop'))
+        self.reject('state_changed', self.c, 'show', part)
+        bounty = self.call(self.a, 'post-bounty', dict(title='map', criteria='a', reward_g=20))['bounty_id']
+        first, second = [self.call(who, 'enter-bounty', dict(bounty_id=bounty, body='map'))['entry_id']
+                         for who in (self.b, self.c)]
+        read = dict(bounty_id=bounty, entry_id=first, body_field='body', body_offset=0)
+        self.reject('not_found', self.c, 'bounty', read)
+        self.reject('not_found', self.a, 'bounty', read | dict(entry_id=second))
+        self.call(self.a, 'reject-entry', dict(bounty_id=bounty, entry_id=first, body='missing scale'))
+        self.reject('not_found', self.a, 'bounty', read)
+        self.assertEqual(self.call(self.b, 'bounty', read | dict(body_field='rejection_reason'))['body_part'], 'missing scale')
+        self.assert_ledger(3000)
+
+    def test_publication_incomplete_retry_and_original_audit(self):
+        notes = {'offline_plan': '🌊', 'contact_method': '私聊'}
+        content = '私聊🌊text'
+        raw = content.encode()
+        lengths = {k: len(v.encode()) for k, v in notes.items()}
+
+        def packet(start, end):
+            manifest = dict(bytes=len(raw), sha256=digest(content), offset=start, part=b64encode(raw[start:end]).decode())
+            return POST | dict(criteria=manifest, communication=lengths)
+
+        self.assertEqual(self.call(self.a, 'post', packet(0, 8)), dict(body_offset=8))
+        self.assert_assets(self.a, 1000)
+        self.assertFalse(self.read(self.b, 'list', before=0)['items'])
+        receipt = self.call(self.a, 'post', packet(8, None))
+        self.assertEqual(receipt, self.call(self.a, 'post', POST | dict(communication=notes)))
+        self.assert_assets(self.a, 500, frozen=500, escrow=500)
+        self.assert_ledger(2000)
+        with connect(self.path) as db:
+            db.execute('BEGIN')
+            db.execute('UPDATE originals SET content=? WHERE event_id=?', (raw[:-1] + b'X', int(receipt['event_id'], 16)))
+            with self.assertRaisesRegex(ValueError, 'ledger audit failed'):
+                check_snapshot(db)
+
     def test_genesis_racing_join_and_immutable_records(self):
         with self.assertRaises(FileExistsError):
             initialize(self.path, 999)

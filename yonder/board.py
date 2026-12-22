@@ -4,7 +4,7 @@ import json
 import re
 from random import randrange
 
-from . import arbitration, attempts, disputes, economy, jury_pool, names, opportunities
+from . import arbitration, attempts, disputes, economy, jury_pool, names, opportunities, originals
 from .common import page_cursor
 from .opportunities import eligible, open_clock_ok, priority_active
 from .outages import tick
@@ -79,7 +79,7 @@ def task_items(db, actor, action, data, now, funds, labels):
         order = 'c.reward_g DESC, t.seq DESC'
     extra = ',t.created_at first_posted_at' if by_take_history else ''
     sql = f'''SELECT t.seq,t.id task_id,t.publisher,t.state,t.version,t.cancellable,t.created_at,c.title,c.reward_g{extra},
-                    c.deposit_g,c.terms,c.parent_attempt_id,a.deadline_at{',c.criteria' if keyword else ''}
+                    c.deposit_g,c.terms,c.parent_attempt_id,a.deadline_at{',c.publication_id' if keyword else ''}
              FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
              LEFT JOIN effective_attempts a ON a.id=t.current_attempt WHERE 1=1'''
     params = ()
@@ -131,9 +131,11 @@ def task_items(db, actor, action, data, now, funds, labels):
             if not min_duration <= terms['duration_seconds'] <= max_duration:
                 continue
             if keyword:
-                criteria = item.pop('criteria')
-                if keyword not in item['title'].casefold() and keyword not in criteria.casefold():
+                hit = opportunities.keyword_match(db, item, terms, {keyword: data['keyword']})
+                if not hit:
                     continue
+                del item['publication_id']
+                item['keyword_match'] = hit
         del item['cancellable'], item['created_at']
         if sort == 'reopened':
             item['reopened'] = True
@@ -146,6 +148,11 @@ def task_items(db, actor, action, data, now, funds, labels):
 
 def validate(action, data, key):
     fields = FIELDS[action].copy()
+    if action == 'show':
+        if 'body_offset' in data:
+            fields.update(body_field=32, body_offset=int, version=int)
+        elif 'preview' in data:
+            fields['preview'] = bool
     if 'with_account' in data:
         fields['with_account'] = bool
     if action == 'list' and 'parent_attempt_id' in data:
@@ -236,11 +243,33 @@ def query(db, actor, action, data, now, page, *, funds=None):
     if action == 'show':
         row = visible_task(db, actor, data['task_id'])
         result = dict(row)
+        event = result.pop('publication_id')
+        size = result.pop('criteria_bytes')
+        result['terms'] = contract_details(db, row)
+        notes = result['terms'].pop('communication', {})
+        fields = {}
+        start = 0
+        for name in sorted(notes):
+            fields[name] = event, start, start + notes[name]
+            start += notes[name]
+        fields['criteria'] = event, start, start + size
+        if 'body_offset' in data:
+            if row['version'] != data['version']:
+                raise Problem('state_changed', 'read the current contract', 409)
+            return originals.named(db, result, 'task_id', data, fields)
+        if data.get('preview'):
+            result['preview'] = True
+            for name, (ref, left, right) in fields.items():
+                text = originals.portion(db, ref, right, left, 4 * 161)
+                result[name] = text[:160] + ('…' if len(text) > 160 else '')
+        else:
+            originals.named(db, result, 'task_id', data, fields)
+        if notes:
+            result['terms']['communication'] = {k: result.pop(k) for k in notes if k in result}
         del result['cancellable']
         for role in ('publisher', 'worker'):
             if row[role]:
                 result[role + '_name'] = names.display(db, row[role], now)
-        result['terms'] = contract_details(db, row)
         limit = opportunities.deposit_limit(db, actor, now, funds) if row['state'] == 'open' else 0
         result.update(eligibility_status(db, actor, row, result['terms'], now, limit))
         result['sponsorship_open'] = False

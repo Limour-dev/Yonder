@@ -102,7 +102,8 @@ CREATE TABLE contracts (
     task_id INTEGER NOT NULL REFERENCES tasks(id),
     version INTEGER NOT NULL,
     title TEXT NOT NULL,
-    criteria TEXT NOT NULL,
+    publication_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    criteria_bytes INTEGER NOT NULL CHECK (criteria_bytes>0),
     reward_g INTEGER NOT NULL CHECK (reward_g > 0),
     deposit_g INTEGER NOT NULL CHECK (deposit_g > 0),
     -- Per-version parameters. All versions share genesis.contract_rules.
@@ -206,7 +207,7 @@ CREATE TABLE bounties (
     bounty_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     publisher INTEGER NOT NULL REFERENCES members(id),
     title TEXT NOT NULL,
-    criteria TEXT NOT NULL,
+    criteria_bytes INTEGER NOT NULL CHECK (criteria_bytes>0),
     reward_g INTEGER NOT NULL CHECK (reward_g > 0)
 ) STRICT;
 CREATE TABLE bounty_entries (
@@ -214,7 +215,7 @@ CREATE TABLE bounty_entries (
     entry_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     bounty_id INTEGER NOT NULL REFERENCES bounties(bounty_id),
     author INTEGER NOT NULL REFERENCES members(id),
-    body TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     UNIQUE (bounty_id,author)
 ) STRICT;
 CREATE INDEX bounty_queue ON bounty_entries(bounty_id);

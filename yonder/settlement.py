@@ -12,14 +12,14 @@ from .task_state import WEEK
 
 def next_open_version(db, row, terms, increase=0, *, sponsor_event=None):
     task = row['task_id']
-    title, criteria = db.execute('''INSERT INTO contracts
-                                    SELECT task_id,version+1,title,criteria,reward_g+?,deposit_g,?,parent_attempt_id,?
-                                    FROM contracts WHERE task_id=? AND version=? RETURNING title,criteria''',
-                                 (increase, terms, sponsor_event, task, row['version'])).fetchone()
+    title, publication = db.execute('''INSERT INTO contracts
+        SELECT task_id,version+1,title,publication_id,criteria_bytes,reward_g+?,deposit_g,?,parent_attempt_id,?
+        FROM contracts WHERE task_id=? AND version=? RETURNING title,publication_id''',
+        (increase, terms, sponsor_event, task, row['version'])).fetchone()
     rules = json.loads(terms)
     seq = db.execute("""UPDATE tasks SET state=0,version=version+1,current_attempt=NULL,open_until=?
                         WHERE id=? RETURNING seq""", (rules['open_until'], task)).fetchone()[0]
-    opportunities.index_open(db, seq, rules, title, criteria)
+    opportunities.index_open(db, seq, rules, title, publication)
     return {'task_id': task, 'state': 'open', 'version': row['version'] + 1,
             'reward_g': row['reward_g'] + increase}
 

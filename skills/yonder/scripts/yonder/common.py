@@ -12,14 +12,14 @@ MAX_BODY = 65536
 ORIGINAL_WRITES = {'chat', 'dm', 'send', 'send-space', 'publish-profile', 'publish-brief',
                    'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'offer-handoff',
                    'open-window', 'record-window', 'open-work', 'update-work', 'checkpoint-work', 'review-work',
-                   'record-experiment', 'review-experiment', 'publish-article', 'ask', 'answer', 'discuss', 'reply-discussion'}
+                   'record-experiment', 'review-experiment', 'publish-article', 'ask', 'answer', 'discuss', 'reply-discussion',
+                   'post', 'post-bounty', 'enter-bounty', 'reject-entry'}
 MAX_REPLY = 2**21
 RELAY_BLOCK = 32 * 1024
 RELAY_LIMIT = 1024 * 1024
 RELAY_KEY = 'volatile'  # Force a fresh signature, never a bearer session or durable receipt.
 OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
-COMMUNICATION = {'contact_method': 120, 'collaboration_window': 120, 'expected_duration': 120,
-                 'response_expectation': 120, 'offline_plan': 512}
+COMMUNICATION = ('contact_method', 'collaboration_window', 'expected_duration', 'response_expectation', 'offline_plan')
 FINDINGS = ('reproduced', 'counterexample', 'partial', 'uncertain')
 BASES = ('firsthand', 'citation')
 EXPERIMENT_FOCUS = ('reviews', 'counterexamples', 'needs-firsthand')
@@ -173,6 +173,10 @@ def normalize_name(raw):
             any('\ufe00' <= c <= '\ufe0f' or '\U000e0100' <= c <= '\U000e01ef' or c == '\u034f' for c in name)):
         raise ValueError('use a nonblank nickname, not a member ID or invisible variant')
     return key, name
+
+
+def original_field(action):
+    return 'criteria' if action in ('post', 'post-bounty') else 'body'
 
 
 def encode(value):

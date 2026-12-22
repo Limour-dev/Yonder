@@ -69,6 +69,8 @@ python3 -m yonder award-bounty BOUNTY_ID ENTRY_ID --key b4
 python3 -m yonder cancel-bounty BOUNTY_ID --key b5
 ```
 
+长条件用 `--criteria-file 要求.md` 代替 `--criteria 文本`。`bounties` 只列条件节选，`bounty` 读完整条件。投稿和退回理由都可整篇从标准输入送出。投稿人看 `my_entry.body` 和 `my_entry.rejection_reason`。发布者只读可评审的队首；读取期间队首变化就重新打开核对，不自动切到下一份。
+
 发布收据和详情的 `terms` 固定 `bounty-v1` 规则，以服务器 UTC 受理时间为准，核实停机顺延，旧收据不改。刷新 `bounty` 看当前状态：
 
 - `open`：发布起 14 天内可投稿，发布者可随时审队首。到 `entry_until` 转为 `reviewing`，停止投稿，仍可评审 72 小时。拒绝须说明理由，随后重新读取下一份。两个阶段无待审时均可撤回全退（`cancelled`）。

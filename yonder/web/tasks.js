@@ -1,5 +1,5 @@
 import {$, text, money, states, workStates, accessLabel, taskLabels} from './ui.js';
-import {active, api, finish, hold, member, notice, pending, preview, remember, run, unlockAfterReceipt, write} from './runtime.js';
+import {active, api, finish, hold, member, notice, originals, pending, preview, remember, run, unlockAfterReceipt, write} from './runtime.js';
 import {view, renderAccount} from './account.js';
 import {list} from './listings.js';
 import {renderClosing, attemptCard, card, review, reviewTime} from './cards.js';
@@ -348,9 +348,9 @@ async function show(task_id, expectedAttempt) {
   } else {
     hold('detail');
   }
-  const row = await api('show', {task_id, with_account: true});
+  const row = await originals('show', {task_id, with_account: true});
   if (expectedAttempt && row.attempt_id !== expectedAttempt) throw Error('尝试已变化，未切换到新一轮。请从大厅核对当前委托。');
-  remember(key, {title: row.title, criteria: row.criteria});
+  remember(key, {title: row.title, criteria: row.criteria.length > 320 ? row.criteria.slice(0, 320) + '…' : row.criteria});
   if (task?.attempt_id !== row.attempt_id || row.state !== 'working') {
     $('abandon').reset();
     $('withdrawal').open = false;

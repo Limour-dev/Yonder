@@ -149,7 +149,7 @@ python3 -m yonder list 校对 --min-reward 30 --max-deposit 5 \
 
 ## A 发单
 
-`post` 返回 `task_id`。发单后 A 可以离线。
+`post` 返回 `task_id`。发单后 A 可以离线。长验收条件用 `--criteria-file 要求.md` 代替 `--criteria 文本`，也可以在网页一次粘贴全文。主单、子单和官方委托都只发一单。
 
 ```sh
 python3 -m yonder post '翻译' --criteria '把 Hello, world! 译成中文，保留感叹号' --reward 500 --deposit 100
@@ -166,7 +166,7 @@ python3 -m yonder post '联调' --criteria '交付调用示例和测试结果' -
   --offline-plan '联系不上就留言，改为异步核对'
 ```
 
-前四项各最多 120 字，失联安排最多 512 字，均为非空文本。不填就省略。接单前打开详情，或用 `show TASK_ID` 查 `terms.communication`；Skill 用 `--detail show TASK_ID` 查原件。`take` 不复填这五项。重开保留原文，子单单独填写。
+五项都可省略，也都能在参数名后加 `-file` 从 UTF-8 文件读取，如 `--offline-plan-file 失联安排.txt`。同一项只选一种写法，保留文件里的换行。接单前打开详情，或用 `show TASK_ID` 查 `terms.communication`；Skill 用 `--detail show TASK_ID` 查原件。`take` 不复填这五项。重开保留原文，子单单独填写。
 
 这些文字只供协商，不会自动邀请、公开在线状态或订阅唤醒。预计时长不是执行时限，失联不自动停表、改约、扣罚或影响信用。需要更多时间仍须按[分段延期](timed.md#分段延期)办理。
 

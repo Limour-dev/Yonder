@@ -4,7 +4,7 @@ import json
 import re
 import unicodedata
 
-from . import jury_pool
+from . import jury_pool, originals
 from .common import OPPORTUNITY_REASONS
 from .moderation import restricted
 from .outages import tick
@@ -157,12 +157,11 @@ def subscriptions(db, actor):
                                                WHERE member_id=? ORDER BY rowid''', (actor,))]
 
 
-def text_signature(*folded_fields):
-    # A substring must contribute all its character and adjacent-pair bits. Keep
-    # each mask within SQLite's positive 63 bits. Collisions only add candidates.
+def signature(blocks):
+    # Adjacent pairs span storage blocks. Collisions only add candidates.
     chars = pairs = 0
-    for field in folded_fields:
-        previous = None
+    previous = None
+    for field in blocks:
         for code in map(ord, field):
             chars |= 1 << (code % 63)
             if previous is not None:
@@ -173,9 +172,14 @@ def text_signature(*folded_fields):
 
 UNICODE_VERSION = int.from_bytes(bytes(map(int, unicodedata.unidata_version.split('.'))), 'big')
 
-def index_open(db, seq, terms, title, criteria):
+def criteria_blocks(db, event, terms):
+    return originals.blocks(db, event, sum(terms.get('communication', {}).values()))
+
+
+def index_open(db, seq, terms, title, event):
     # clear_open_keys removes the previous version on take, cancellation or replacement.
-    masks = text_signature(title.casefold(), criteria.casefold())
+    body = signature(block.casefold() for block in criteria_blocks(db, event, terms))
+    masks = tuple(a | b for a, b in zip(signature([title.casefold()]), body))
     target = terms.get('member_filter', {}).get('target_member_id') if 'priority_declined_at' not in terms else None
     db.execute('INSERT INTO open_signatures VALUES (?,?,?,?,?)', (seq, UNICODE_VERSION, *masks, target))
     keys = [(0, tag, seq) for tag in tag_keys(terms.get('tags', []))]
@@ -209,7 +213,7 @@ def keyword_seqs(keywords):
     sql = 'SELECT seq FROM open_signatures WHERE unicode_version!=?'
     params = [UNICODE_VERSION]
     for word in keywords:
-        chars, pairs = text_signature(word)
+        chars, pairs = signature([word])
         sql += ' OR ((chars & ?)=? AND (pairs & ?)=?)'
         params.extend((chars, chars, pairs, pairs))
     return sql, tuple(params)
@@ -223,17 +227,14 @@ def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_s
     if not limit:
         return
     params = (actor, actor, limit)
-    prefix, candidate = '', '1'
+    prefix = ''
     if task_id is not None:
         where = 't.id=?'
         params += (task_id,)
     else:
         seqs, keys = candidate_seqs(labels, actor, include_saved=include_saved)
         if keywords:
-            # A signature can match by accident. Remember the other sources so
-            # we can skip decoding unrelated terms even for saturated masks.
             prefix = f'WITH other(seq) AS ({seqs})'
-            candidate = 't.seq IN other'
             hits, words = keyword_seqs(keywords)
             where = f't.seq IN (SELECT seq FROM other UNION ALL {hits})'
             params = keys + params + words
@@ -241,44 +242,68 @@ def matches(db, actor, now, rules, prefs, task_id=None, funds=None, *, include_s
             where = f't.seq IN ({seqs})'
             params += keys
     sql = f'''{prefix}
-              SELECT t.seq,t.id task_id,t.version,t.publisher,t.created_at,c.title,c.criteria,c.terms,c.parent_attempt_id,c.reward_g,c.deposit_g,
-                     m.seen,m.dismissed,m.bookmark_id,{candidate} AS candidate
+              SELECT t.seq,t.id task_id,t.version,t.publisher,t.created_at,c.title,c.publication_id,c.terms,c.parent_attempt_id,c.reward_g,c.deposit_g,
+                     m.seen,m.dismissed,m.bookmark_id
               FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
               LEFT JOIN opportunity_marks m ON m.member_id=? AND m.task_id=t.id AND m.version=t.version
               WHERE t.state=0 AND t.publisher!=? AND c.deposit_g<=? AND {where} ORDER BY t.seq DESC'''
     for row in db.execute(sql, params):
-        keyword_hit = None
-        if keywords:
-            title, criteria = row['title'].casefold(), row['criteria'].casefold()
-            keyword_hit = next((original for word, original in keywords.items()
-                                if word in title or word in criteria), None)
-            if not keyword_hit and not row['candidate']:
-                continue
         terms = json.loads(row['terms'])
         if not eligible(db, actor, row, terms, now) or not open_clock_ok(db, row, terms, now):
             continue
         reason = None
+        keyword_hit = None
         if terms['eligible'] == 'target_only':
             reason = 'target'
         elif priority_active(db, terms, now):
             reason = 'priority'
         elif (labels.tags or labels.language) and labels.allows(terms):
             reason = 'preference'
-        elif keyword_hit and labels.allows(terms, keyword=True):
-            reason = 'keyword'
+        elif keywords and labels.allows(terms, keyword=True):
+            keyword_hit = keyword_match(db, row, terms, keywords)
+            if keyword_hit:
+                reason = 'keyword'
         # A saved version remains retrievable even after dismissal or unsubscribing.
         if (reason and not row['dismissed']) or (include_saved and row['bookmark_id']):
             yield row, terms, reason, keyword_hit
 
 
-def keyword_match(row, keyword):
-    """Explain only the selected page, quoting the original text rather than its casefold."""
-    word = keyword.casefold()
-    if word in row['title'].casefold():
-        return {'keyword': keyword, 'field': 'title'}
-    text = row['criteria']
+def keyword_match(db, row, terms, keywords):
+    """Respect subscription order even when an earlier rule matches later in the text."""
+    title = row['title'].casefold()
+    pending = list(keywords)
+    best = None
+    for i, word in enumerate(pending):
+        if word in title:
+            best = {'keyword': keywords[word], 'field': 'title'}
+            pending = pending[:i]
+            break
+    if not pending:
+        return best
+    tail = ''
+    keep = max(map(len, pending)) + 24
+    source = criteria_blocks(db, row['publication_id'], terms)
+    block = next(source, '')
+    for following in source:
+        text = tail + block + following[:24]
+        best, pending = first_match(text, pending, keywords, best)
+        if not pending:
+            return best
+        tail, block = (tail + block)[-keep:], following
+    return first_match(tail + block, pending, keywords, best)[0]
+
+
+def first_match(text, pending, keywords, best):
     folded = text.casefold()
-    start = folded.index(word)
+    for i, word in enumerate(pending):
+        start = folded.find(word)
+        if start >= 0:
+            return {'keyword': keywords[word], 'field': 'criteria',
+                    'excerpt': excerpt(text, folded, start, word)}, pending[:i]
+    return best, pending
+
+
+def excerpt(text, folded, start, word):
     end = start + len(word)
     if len(text) != len(folded):
         # A match can even begin or end inside an expansion such as ß → ss.
@@ -290,7 +315,7 @@ def keyword_match(row, keyword):
             if offset >= end:
                 start, end = first, i + 1
                 break
-    return {'keyword': keyword, 'field': 'criteria', 'excerpt': text[max(0, start - 24):end + 24]}
+    return text[max(0, start - 24):end + 24]
 
 
 def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False, saved=False):
@@ -329,7 +354,7 @@ def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False,
         if 'official' in terms:
             item['official'] = terms['official']
         if live and match == 'keyword':
-            item['keyword_match'] = keyword_match(row, keyword)
+            item['keyword_match'] = keyword
         items.append(item | {'reason': match, 'duration_seconds': terms['duration_seconds'],
                              'seen': bool(row['seen']), 'dismissed': bool(row['dismissed']),
                              'bookmark_id': row['bookmark_id'],

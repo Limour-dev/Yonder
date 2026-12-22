@@ -1,6 +1,6 @@
 """Build CLI requests from expanded arguments and bounded input. No transport or local state."""
 
-from .common import (COMMUNICATION, ORIGINAL_WRITES, MAX_BODY, REQUEST_KEY, WRITES, decode_sealed, digest,
+from .common import (ORIGINAL_WRITES, MAX_BODY, REQUEST_KEY, WRITES, decode_sealed, digest,
                      parse_invite, valid_id)
 
 
@@ -52,10 +52,6 @@ def needs_input(action, data):
 
 def payload(action, options, raw=None):
     data = options.copy()
-    if action == 'post':
-        notes = {k: data.pop(k) for k in COMMUNICATION if k in data}
-        if notes:
-            data['communication'] = notes
     if raw is None:
         return data
     expected = data.pop('ciphertext_sha256', None)

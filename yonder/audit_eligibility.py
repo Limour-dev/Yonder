@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from itertools import combinations
 
+from . import originals
 from .audit_checks import AuditError, require
 from .common import deadline_after
 from .store import request_digest
@@ -16,7 +17,7 @@ FIELDS = {'eligible', 'member_filter', 'eligibility_scope', 'has_exclusions', 'p
 def check_post_request(db, funding, data, terms, options):
     # The post receipt omits the private filter, but the idempotency fingerprint
     # covers it. Reconstruct only this request; never report its contents.
-    title, criteria, created, fingerprint = db.execute('''SELECT c.title,c.criteria,t.created_at,e.request_hash
+    title, criteria, created, fingerprint = db.execute('''SELECT c.title,c.criteria_bytes,t.created_at,e.request_hash
         FROM tasks t JOIN contracts c ON c.task_id=t.id AND c.version=1 JOIN events e ON e.id=?
         WHERE t.id=?''', (data['event_id'], data['task_id'])).fetchone()
     require(created == data['at'], 'publication time')
@@ -26,10 +27,11 @@ def check_post_request(db, funding, data, terms, options):
         request['budget_id'] = funding.official['budget_id']
     if funding.parent:
         request['parent_attempt_id'] = funding.parent
-    check_contract_request('post', funding, request, fingerprint)
+    check_contract_request('post', funding, request, fingerprint,
+                           digest=lambda values: originals.stored_digest(db, data['event_id'], values, 'criteria'))
 
 
-def check_contract_request(action, funding, request, fingerprint):
+def check_contract_request(action, funding, request, fingerprint, digest=request_digest):
     # Both parties must confirm the same periods and subcontract terms.
     if funding.subcontract:
         request['allow_subcontract'] = True
@@ -50,7 +52,7 @@ def check_contract_request(action, funding, request, fingerprint):
     for count in range(len(optional) + 1):
         for keys in combinations(optional, count):
             candidate = request | {key: defaults[key] for key in keys}
-            if request_digest(candidate) == fingerprint:
+            if digest(candidate) == fingerprint:
                 return
     raise AuditError(action + ' request')
 

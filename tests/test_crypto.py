@@ -116,6 +116,23 @@ class PrivateBodies(SerialClientCase):
         self.assertEqual([m['body'] for m in context['items']], [text, 'answer'])
         self.assertEqual(remote('A', 'inbox')['total_unread'], 1)
 
+    def test_encrypted_terms_and_independent_child(self):
+        remote = self.start_encrypted_guild()
+        path = self.root / 'terms'
+        text = '原文🌏\r\n' + '\x01' * (MAX_REPLY // 6) + '终'
+        path.write_bytes(text.encode())
+        task = remote('A', 'post', 'job', '--criteria', 'main', '--offline-plan-file', path,
+                      '--reward', '50', '--deposit', '10', '--allow-subcontract')['task_id']
+        contract = remote('B', 'show', task)
+        self.assertEqual(contract['terms']['communication']['offline_plan'], text)
+        attempt = remote('B', 'take', task, '--allow-subcontract')['attempt_id']
+        child = remote('B', 'post', 'child', '--parent-attempt-id', attempt, '--criteria-file', path,
+                       '--reward', '10', '--deposit', '2')['task_id']
+        offered = remote('A', 'show', child)
+        self.assertEqual(offered['criteria'], text)
+        self.assertNotIn('communication', offered['terms'])
+        self.assertEqual(offered['parent_task_id'], task)
+
     def test_sealed_evidence_rejected_even_inside_encrypted_rpc(self):
         remote = self.start_encrypted_guild()
         task = remote('A', 'post', 'test', '--criteria', 'text', '--reward', '500',

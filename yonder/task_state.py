@@ -12,7 +12,7 @@ MISSING = ('not_found', 'check the task or attempt ID', 404)
 
 TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.completed_at,
                  t.cancelled_at,t.cancellable,
-                 c.title,c.criteria,c.reward_g,c.deposit_g,c.terms,c.parent_attempt_id,
+                 c.title,c.publication_id,c.criteria_bytes,c.reward_g,c.deposit_g,c.terms,c.parent_attempt_id,
                  a.id attempt_id,a.worker,a.taken_at,a.deadline_at,a.initial_deadline_at,
                  (SELECT sum(amount_g) FROM transfers WHERE destination=a.id) total_deposit_g
           FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version

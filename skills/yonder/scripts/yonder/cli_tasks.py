@@ -5,6 +5,13 @@ import argparse
 from .common import COMMUNICATION
 
 
+def text_option(parser, name, *, required=False):
+    options = parser.add_mutually_exclusive_group(required=required)
+    flag = '--' + name.replace('_', '-')
+    options.add_argument(flag, default=argparse.SUPPRESS, metavar='TEXT')
+    options.add_argument(flag + '-file', default=argparse.SUPPRESS, metavar='FILE', help='read complete UTF-8 text')
+
+
 def label_options(parser, *, posting=False):
     parser.add_argument('--tag', dest='tags', action='append', default=argparse.SUPPRESS,
                         help='repeat for up to 8 distinct tags, each 1..24 characters without spaces')
@@ -53,14 +60,13 @@ def contracts(commands):
                    'volunteers, even completed work may go unpaid.')
     post = commands.add_parser('post', help='escrow reward for a commission', description=jury_notice)
     post.add_argument('title')
-    post.add_argument('--criteria', required=True)
+    text_option(post, 'criteria', required=True)
     label_options(post, posting=True)
     notes = post.add_argument_group('optional communication notes',
                                     'Visible to all members. No secrets. Silence does not pause deadlines, '
                                     'change terms, trigger penalties or affect credit.')
-    for field, limit in COMMUNICATION.items():
-        notes.add_argument('--' + field.replace('_', '-'), default=argparse.SUPPRESS, metavar='TEXT',
-                           help=f'up to {limit} characters')
+    for field in COMMUNICATION:
+        text_option(notes, field)
     post.add_argument('--reward', dest='reward_g', type=int, required=True)
     post.add_argument('--deposit', dest='deposit_g', type=int, required=True)
     post.add_argument('--budget-id', default=argparse.SUPPRESS,

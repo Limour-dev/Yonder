@@ -7,6 +7,7 @@ import sqlite3
 
 from . import originals, ownership, snapshots, store
 from .codes import ACTION
+from .common import encode
 
 V90_PROFILES = '''CREATE TABLE profiles (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -27,7 +28,8 @@ TEXT_EVENTS = {'messages': 'message_id', 'space_messages': 'message_id', 'space_
                'polls': 'poll_id', 'poll_votes': 'event_id', 'review_requests': 'request_id', 'review_endings': 'event_id',
                'space_windows': 'window_id', 'window_notes': 'note_id', 'space_work': 'work_id',
                'work_checkpoints': 'checkpoint_id', 'work_reviews': 'review_id', 'articles': 'article_id',
-               'questions': 'question_id', 'answers': 'answer_id', 'discussion_posts': 'post_id'}
+               'questions': 'question_id', 'answers': 'answer_id', 'discussion_posts': 'post_id',
+               'bounty_entries': 'entry_id'}
 OPTIONAL_TEXT = {'poll_votes': 'reason', 'review_endings': 'report'}
 COVER = ('purpose', 'forwarding')
 MATERIAL = ('goal', 'progress', 'unverified', 'next_step', 'sources')
@@ -60,12 +62,16 @@ def v90_layout(target):
         columns = ',\n'.join(f'    {name} TEXT' + ('' if name == 'failed_attempts' else ' NOT NULL') for name in fields)
         flag = '    failed_attempts INTEGER NOT NULL CHECK (failed_attempts IN (0,1)),\n' if table == 'experiments' else ''
         original[table] = target[table].replace(flag + '    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)', columns)
+    length = 'criteria_bytes INTEGER NOT NULL CHECK (criteria_bytes>0)'
+    ref = 'publication_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,\n    '
+    original['contracts'] = target['contracts'].replace(ref + length, 'criteria TEXT NOT NULL')
+    original['bounties'] = target['bounties'].replace(length, 'criteria TEXT NOT NULL')
     return original
 
 
 def move_text(db, target):
     db.execute(target['originals'])
-    for table in (*TEXT_EVENTS, *JOURNAL, 'handoffs'):
+    for table in (*TEXT_EVENTS, *JOURNAL, 'handoffs', 'contracts', 'bounties'):
         attached = [sql for sql, in db.execute('''SELECT sql FROM sqlite_schema
             WHERE tbl_name=? AND type IN ('index','trigger') AND sql IS NOT NULL''', (table,))]
         db.execute(f'ALTER TABLE {table} RENAME TO previous')
@@ -73,7 +79,11 @@ def move_text(db, target):
         if table == 'articles':
             # Preserve search cursors even if the last publication was withdrawn.
             db.execute("UPDATE sqlite_sequence SET name='articles' WHERE name='previous'")
-        if table == 'handoffs':
+        if table == 'contracts':
+            move_contracts(db)
+        elif table == 'bounties':
+            move_column(db, table, 'bounty_id', 'criteria')
+        elif table == 'handoffs':
             for row in db.execute('SELECT * FROM previous'):
                 # Preserve every value as text, with only the original two terms visible before acceptance.
                 cover = json.dumps({k: row[k] for k in COVER}, ensure_ascii=False)
@@ -94,9 +104,32 @@ def move_text(db, target):
         db.execute('DROP TABLE previous')
         for sql in attached:
             db.execute(sql)
+    db.execute('DROP TRIGGER immutable_events_UPDATE')
+    for event, receipt in db.execute('SELECT id,result FROM events WHERE action=?', (ACTION['reject-entry'],)):
+        data = json.loads(receipt)
+        data['reason_bytes'] = originals.save(db, event, data.pop('body'))
+        db.execute('UPDATE events SET result=? WHERE id=?', (encode(data).decode(), event))
+    db.execute(target['immutable_events_UPDATE'])
     db.execute(target['article_paragraphs'])
     for article, in db.execute('SELECT article_id FROM articles'):
         originals.index_paragraphs(db, article)
+
+
+def move_contracts(db):
+    rows = db.execute('''SELECT c.*,e.id publication FROM previous c JOIN events e
+                         ON e.object_id=c.task_id AND e.action=? ORDER BY c.task_id,c.version''', (ACTION['post'],))
+    for row in rows:
+        terms = json.loads(row['terms'])
+        texts = row['title'], row['criteria'], terms.get('communication', {})
+        if row['version'] == 1:
+            original = texts
+            size, notes = originals.save_terms(db, row['publication'], texts[1], texts[2])
+        elif texts != original:
+            raise ValueError('inconsistent publication across contract versions')
+        if notes:
+            terms['communication'] = notes
+        db.execute('INSERT INTO contracts VALUES (?,?,?,?,?,?,?,?,?,?)',
+                   (*row[:3], row['publication'], size, *row[4:6], encode(terms).decode(), *row[7:9]))
 
 
 def move_column(db, table, event, field):
@@ -158,11 +191,12 @@ def upgrade(directory):
             if ownership.read_state(directory) is not None:
                 node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
                 ownership.require_active(directory, dict(node_id=f'{node:016x}', guild_id=f'{guild:016x}'))
-            issued = snapshots.check_snapshot(db)
+            store.check_database(db)
             if version == 90:
                 move_text(db, target)
                 move_profiles(db, target)
                 db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
-                if definitions(db) != target or snapshots.check_snapshot(db) != issued:
+                if definitions(db) != target:
                     raise ValueError('upgrade verification failed')
+            snapshots.check_snapshot(db)
             db.commit()

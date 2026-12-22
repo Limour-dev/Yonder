@@ -96,12 +96,10 @@ def summary(action, result):
             del result['chat']['public']
     elif action == 'show':
         # Discovery only. Never imply a preview is the full contract or a reviewed delivery.
-        result['preview'] = True
         terms = result['terms']
         for key in ('abandon', 'cancellation', 'extension', 'acceptance', 'release', 'timer_stops'):
             terms.pop(key, None)
         terms['dispute'] = {k: v for k, v in terms['dispute'].items() if k.endswith(('_g', '_seconds'))}
-        preview(result, 'criteria')
         omit_evidence(result)
     if isinstance(result.get('items'), list) and not result.get('auto_read'):
         page(result, 5, action)

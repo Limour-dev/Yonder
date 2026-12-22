@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 
 from . import brief, memory_client
+from .cli_tasks import text_option
 
 
 def membership(commands):
@@ -95,7 +96,7 @@ def economy(commands):
         command.add_argument('delegation_id')
     publish_bounty = commands.add_parser('post-bounty', help='escrow one prize; 14 days to enter, 72 more hours to review in order, then refund if unawarded')
     publish_bounty.add_argument('title')
-    publish_bounty.add_argument('--criteria', required=True)
+    text_option(publish_bounty, 'criteria', required=True)
     publish_bounty.add_argument('--reward', dest='reward_g', type=int, required=True)
     bounty = commands.add_parser('bounty', help='show terms, my entry or next review')
     enter = commands.add_parser('enter-bounty', help='submit once before entry_until; stdin; only payment grants publisher nonexclusive use')

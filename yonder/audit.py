@@ -4,7 +4,7 @@ from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 import json
 
-from . import fund, income, store
+from . import fund, income, originals, store
 from .audit_checks import AuditError, require
 from .audit_disputes import Disputes, check_vote_request
 from .audit_eligibility import Eligibility, check_contract_request
@@ -45,7 +45,7 @@ class Funding:
     delegable: bool = False
     subcontract: bool = False
     penalty: bool = False
-    communication: dict | None = None
+    publication: tuple | None = None
     eligibility: Eligibility | None = None
     submitted_at: str | None = None
     review_until: str | None = None
@@ -67,18 +67,21 @@ def check_bounty_request(db, action, data, fingerprint):
     bounty = data['bounty_id']
     request = dict(bounty_id=bounty)
     if action == 'post-bounty':
-        request = dict(db.execute('SELECT title,criteria,reward_g FROM bounties WHERE bounty_id=?',
+        request = dict(db.execute('SELECT title,criteria_bytes criteria,reward_g FROM bounties WHERE bounty_id=?',
                                   (bounty,)).fetchone())
+        digest = originals.stored_digest(db, bounty, request, 'criteria')
     elif action == 'enter-bounty':
-        row = db.execute('SELECT body FROM bounty_entries WHERE entry_id=?', (data['entry_id'],)).fetchone()
+        row = db.execute('SELECT body_bytes FROM bounty_entries WHERE entry_id=?', (data['entry_id'],)).fetchone()
         require(row is not None, 'bounty entry')
-        request['body'] = row[0]
-    elif action in ('reject-entry', 'award-bounty'):
-        request['entry_id'] = data['entry_id']
-        if action == 'reject-entry':
-            request['body'] = data['body']
-            require(isinstance(data['body'], str) and data['body'].strip(), 'bounty rejection')
-    require(fingerprint == store.request_digest(request), 'bounty request')
+        digest = originals.stored_digest(db, data['entry_id'], request | dict(body=row[0]), 'body')
+    elif action == 'reject-entry':
+        request.update(entry_id=data['entry_id'], body=data['reason_bytes'])
+        digest = originals.stored_digest(db, data['event_id'], request, 'body')
+    else:
+        if action == 'award-bounty':
+            request['entry_id'] = data['entry_id']
+        digest = store.request_digest(request)
+    require(fingerprint == digest, 'bounty request')
 
 
 class Replay:
@@ -353,8 +356,9 @@ class Replay:
         funding = self.stakes[task]
         funding.version += 1
         require(data['state'] == 'open' and data['version'] == funding.version, 'contract version', self.seq)
-        reward, deposit, parent, raw, sponsor = self.db.execute('''SELECT reward_g,deposit_g,parent_attempt_id,
-            terms,sponsor_event_id FROM contracts WHERE task_id=? AND version=?''', (task, funding.version)).fetchone()
+        row = self.db.execute('''SELECT reward_g,deposit_g,parent_attempt_id,terms,sponsor_event_id,
+            publication_id,title,criteria_bytes FROM contracts WHERE task_id=? AND version=?''', (task, funding.version)).fetchone()
+        reward, deposit, parent, raw, sponsor, event, title, size = row
         require(sponsor == sponsor_event, 'sponsorship reference', self.seq)
         terms = json.loads(raw)
         require(reward == data['reward_g'] == self.balances[task], 'escrow balance', self.seq)
@@ -366,9 +370,8 @@ class Replay:
                 'execution terms', self.seq)
         if funding.version == 1:
             funding.penalty = terms.get('penalty', False)
-            funding.communication = terms.get('communication')
-        require(terms.get('communication') == funding.communication and
-                ('communication' in terms) == (funding.communication is not None), 'communication terms')
+            funding.publication = (self.event, title, size, terms.get('communication'))
+        require((event, title, size, terms.get('communication')) == funding.publication, 'contract publication')
         require(type(funding.penalty) is bool and terms.get('penalty', False) is funding.penalty,
                 'non-delivery terms')
         require(max(funding.duration_seconds, funding.extension_seconds) <= 604800 and
@@ -747,7 +750,7 @@ def verify(db):
         check_credentials(db)
     except AuditError:
         raise
-    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError, store.Problem):
         raise AuditError(f'invalid financial record after transfer {replay.seq}') from None
 
     # Production projections are observations only. Never feed them into replay.

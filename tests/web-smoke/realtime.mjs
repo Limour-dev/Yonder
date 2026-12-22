@@ -94,9 +94,12 @@ test('Web, CLI, Skill and simulated host: invite, collaborate, deliver and resum
   cli(['join', 'Worker', `${root}/worker.invite`], '', 'C');
   const skill = skillClient(root, 'C');
   const worker = (args, input) => JSON.parse(skill(['--full', ...args], input));
+  writeFileSync(`${root}/plan`, '留言后提交' + '\x01'.repeat(180000) + '约定末尾');
   const {task_id} = cli(['post', '联调', '--criteria', '记录', '--reward', '100', '--deposit', '10',
-    '--contact-method', '公会私聊', '--offline-plan', '留言后提交', '--key', 'job']);
-  assert.match(skill(['show', task_id]), /留言后提交/);
+    '--contact-method', '公会私聊', '--offline-plan-file', `${root}/plan`, '--key', 'job']);
+  const preview = skill(['show', task_id]);
+  assert.match(preview, /留言后提交/);
+  assert.doesNotMatch(preview, /约定末尾/);
   const {room_id} = worker(['dm', member_id, '--key', 'hello'], 'private-hello');
   const host = subscribe(root, `${cli(['me']).guild_id}:${member_id}`, task_id);
   let attempt;

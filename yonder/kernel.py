@@ -7,7 +7,7 @@ import sqlite3
 
 from . import originals
 from .codes import ACTION
-from .common import ORIGINAL_WRITES, WRITES, encode, epoch_ms, wire_ids
+from .common import ORIGINAL_WRITES, WRITES, encode, epoch_ms, original_field, wire_ids
 from .outages import project
 from .store import INCOME_POLICY, Problem, connect, request_digest, uid
 
@@ -40,12 +40,13 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, access,
                       policy=f'income-test-v{INCOME_POLICY}')
         if writing:
             with ExitStack() as stack:
-                if action in ORIGINAL_WRITES and isinstance(data.get('body'), dict):
-                    expected = data['body']['sha256']
-                    offset = originals.receive(directory, call, stack)
+                field = original_field(action)
+                if action in ORIGINAL_WRITES and isinstance(data.get(field), dict):
+                    manifest = data[field]
+                    offset = originals.receive(directory, call, stack, field)
                     if offset is not None:
                         return {'body_offset': offset}
-                    request_hash = originals.verified_digest(data, expected)
+                    request_hash = originals.verified_digest(data, field, manifest)
                 else:
                     request_hash = request_digest(data)
                 result = _record(call, origin, access, write, request_hash)
